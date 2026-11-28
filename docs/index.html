@@ -353,6 +353,7 @@ h2 { font-size: var(--step-3); line-height: 1.1; margin: 0 0 var(--space-1); }
   let drawing = false;
   let history = [];
   let lastPt = null;
+  let midPt = null;
   let filtX = null;
   let filtY = null;
 
@@ -408,7 +409,7 @@ h2 { font-size: var(--step-3); line-height: 1.1; margin: 0 0 var(--space-1); }
     };
   }
 
-  function strokeSegment(a, b) {
+  function strokeSegment(a, b, ctrl) {
     const baseSize = Number(sizeInput.value);
     const baseAlpha = Number(alphaInput.value) / 100;
     const dist = Math.hypot(b.x - a.x, b.y - a.y);
@@ -438,7 +439,11 @@ h2 { font-size: var(--step-3); line-height: 1.1; margin: 0 0 var(--space-1); }
 
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
+    if (ctrl) {
+      ctx.quadraticCurveTo(ctrl.x, ctrl.y, b.x, b.y);
+    } else {
+      ctx.lineTo(b.x, b.y);
+    }
     ctx.stroke();
 
     if (symmetry) {
@@ -446,7 +451,11 @@ h2 { font-size: var(--step-3); line-height: 1.1; margin: 0 0 var(--space-1); }
       const mx2 = canvas.width - b.x;
       ctx.beginPath();
       ctx.moveTo(mx1, a.y);
-      ctx.lineTo(mx2, b.y);
+      if (ctrl) {
+        ctx.quadraticCurveTo(canvas.width - ctrl.x, ctrl.y, mx2, b.y);
+      } else {
+        ctx.lineTo(mx2, b.y);
+      }
       ctx.stroke();
     }
     ctx.restore();
@@ -458,23 +467,38 @@ h2 { font-size: var(--step-3); line-height: 1.1; margin: 0 0 var(--space-1); }
     pushHistory();
     drawing = true;
     const p = posFromEvent(e);
-    filtX = makeOneEuro(1.8, 0.015);
-    filtY = makeOneEuro(1.8, 0.015);
+    filtX = makeOneEuro(0.7, 0.004);
+    filtY = makeOneEuro(0.7, 0.004);
     const t = performance.now();
     lastPt = smoothInput.checked ? { x: filtX(p.x, t), y: filtY(p.y, t) } : p;
-    strokeSegment(lastPt, { x: lastPt.x + 0.1, y: lastPt.y + 0.1 });
+    midPt = lastPt;
+    strokeSegment(lastPt, { x: lastPt.x + 0.1, y: lastPt.y + 0.1 }, null);
   });
 
   canvas.addEventListener("pointermove", function (e) {
     if (!drawing) return;
     const p = posFromEvent(e);
     const t = performance.now();
-    const nextPt = smoothInput.checked ? { x: filtX(p.x, t), y: filtY(p.y, t) } : p;
-    strokeSegment(lastPt, nextPt);
-    lastPt = nextPt;
+    if (smoothInput.checked) {
+      const nextPt = { x: filtX(p.x, t), y: filtY(p.y, t) };
+      const nextMid = { x: (lastPt.x + nextPt.x) / 2, y: (lastPt.y + nextPt.y) / 2 };
+      strokeSegment(midPt, nextMid, lastPt);
+      lastPt = nextPt;
+      midPt = nextMid;
+    } else {
+      strokeSegment(lastPt, p, null);
+      lastPt = p;
+    }
   });
 
-  function endStroke() { drawing = false; lastPt = null; }
+  function endStroke() {
+    if (drawing && smoothInput.checked && midPt && lastPt) {
+      strokeSegment(midPt, lastPt, null);
+    }
+    drawing = false;
+    lastPt = null;
+    midPt = null;
+  }
   canvas.addEventListener("pointerup", endStroke);
   canvas.addEventListener("pointercancel", endStroke);
 
