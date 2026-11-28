@@ -20,3 +20,8 @@ local.properties
 
 # Build hôte du moteur
 build-host*/
+
+# Native CMake / NDK build outputs
+.cxx/
+*.o
+*.so
