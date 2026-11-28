@@ -1,0 +1,147 @@
+#include "doc/crc32.hpp"
+#include "doc/doc_state.hpp"
+#include "doc/tile_pack.hpp"
+#include "test_temp_dir.hpp"
+
+#include <cstdint>
+#include <fcntl.h>
+#include <gtest/gtest.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <vector>
+
+namespace esquisse {
+namespace {
+
+std::vector<std::uint8_t> makeBlock(std::uint8_t seed, std::size_t len) {
+    std::vector<std::uint8_t> out(len);
+    for (std::size_t i = 0; i < len; ++i) {
+        out[i] = static_cast<std::uint8_t>((seed + i * 13) & 0xFFu);
+    }
+    return out;
+}
+
+TEST(TilePackTest, PutGetAppendAndCorruptionDetection) {
+    test::TempDir dir;
+    const std::string pack_path = dir.file("tiles.pack");
+
+    const std::vector<std::uint8_t> b1 = makeBlock(1, 128);
+    const std::vector<std::uint8_t> b2; // bloc vide autorisé
+    const std::vector<std::uint8_t> b3 = makeBlock(99, 4096);
+
+    ColdHandle h1 = 0;
+    ColdHandle h2 = 0;
+    ColdHandle h3 = 0;
+
+    {
+        TilePack pack;
+        ASSERT_EQ(pack.open(pack_path), DocStatus::Ok);
+        ColdStorage& storage = pack;
+        h1 = storage.put(makeTileKey(1, 2, 3), b1);
+        h2 = storage.put(makeTileKey(1, 2, 4), b2);
+        ASSERT_EQ(pack.flush(), DocStatus::Ok);
+    }
+
+    {
+        // Réouverture en mode ajout : l'ancien contenu reste intact.
+        TilePack pack;
+        ASSERT_EQ(pack.open(pack_path), DocStatus::Ok);
+        h3 = pack.put(makeTileKey(2, 0, 1), b3);
+        ASSERT_EQ(pack.flush(), DocStatus::Ok);
+
+        std::vector<std::uint8_t> read_back;
+        EXPECT_TRUE(pack.get(h1, read_back));
+        EXPECT_EQ(read_back, b1);
+
+        EXPECT_TRUE(pack.get(h2, read_back));
+        EXPECT_EQ(read_back, b2);
+
+        EXPECT_TRUE(pack.get(h3, read_back));
+        EXPECT_EQ(read_back, b3);
+
+        // Handle invalide hors fichier.
+        EXPECT_FALSE(pack.get(pack.fileSize() + 8, read_back));
+    }
+
+    // Corrompt un octet du premier bloc et vérifie que get renvoie false.
+    const int fd = ::open(pack_path.c_str(), O_RDWR);
+    ASSERT_GE(fd, 0);
+    std::uint8_t byte = 0;
+    ASSERT_EQ(::pread(fd, &byte, 1, static_cast<off_t>(h1 + TilePack::kHeaderSize + 10)), 1);
+    byte ^= 0xFFu;
+    ASSERT_EQ(::pwrite(fd, &byte, 1, static_cast<off_t>(h1 + TilePack::kHeaderSize + 10)), 1);
+    ::close(fd);
+
+    TilePack pack;
+    ASSERT_EQ(pack.open(pack_path), DocStatus::Ok);
+    std::vector<std::uint8_t> out = {42};
+    EXPECT_FALSE(pack.get(h1, out));
+    EXPECT_EQ(out, std::vector<std::uint8_t>({42}));
+    EXPECT_TRUE(pack.get(h3, out));
+    EXPECT_EQ(out, b3);
+}
+
+TEST(DocStateTest, FullRoundTripAndInvalidCrcRejected) {
+    test::TempDir dir;
+
+    // Écrit quelques entrées dans undo.pack pour vérifier la cohérence complète.
+    TilePack undo_pack;
+    ASSERT_EQ(undo_pack.open(dir.file("undo.pack")), DocStatus::Ok);
+    const ColdHandle u1 = undo_pack.put(makeTileKey(0, 1, 1), makeBlock(7, 64));
+    const ColdHandle u2 = undo_pack.put(makeTileKey(0, 1, 2), makeBlock(8, 32));
+    ASSERT_EQ(undo_pack.flush(), DocStatus::Ok);
+
+    DocState expected;
+    expected.canvas_width = 2048;
+    expected.canvas_height = 1536;
+    expected.seq = 123456789ull;
+    expected.pack_filename = "tiles.pack";
+    expected.layers = {
+        LayerState{1, 0, 1.0f, 0, true, false, false},
+        LayerState{2, 1, 0.75f, 3, true, true, false},
+        LayerState{5, 2, 0.25f, 1, false, false, true},
+    };
+    expected.tile_index[makeTileKey(1, 0, 0)] = 0;
+    expected.tile_index[makeTileKey(2, 4, 7)] = 512;
+    expected.undo_history = {
+        UndoEntryIndex{{UndoTileRef{makeTileKey(0, 1, 1), u1}, UndoTileRef{makeTileKey(0, 1, 2), u2}}},
+        UndoEntryIndex{{UndoTileRef{makeTileKey(0, 1, 1), u1}}},
+    };
+
+    ASSERT_EQ(saveDocStateAtomic(dir.path(), expected), DocStatus::Ok);
+
+    DocState loaded;
+    ASSERT_EQ(loadDocState(dir.path(), loaded), DocStatus::Ok);
+    EXPECT_EQ(loaded, expected);
+
+    // Corrompt un octet de state.bin : doit renvoyer Corrupted sans planter.
+    const std::string state_path = dir.file(kStateFileName);
+    struct stat st {};
+    ASSERT_EQ(::stat(state_path.c_str(), &st), 0);
+    ASSERT_GT(st.st_size, 10);
+
+    const int fd = ::open(state_path.c_str(), O_RDWR);
+    ASSERT_GE(fd, 0);
+    std::uint8_t byte = 0;
+    ASSERT_EQ(::pread(fd, &byte, 1, st.st_size / 2), 1);
+    byte ^= 0x01u;
+    ASSERT_EQ(::pwrite(fd, &byte, 1, st.st_size / 2), 1);
+    ::close(fd);
+
+    DocState rejected;
+    EXPECT_EQ(loadDocState(dir.path(), rejected), DocStatus::Corrupted);
+
+    // Vérifie le rejet d'une version inconnue même avec un CRC valide.
+    std::vector<std::uint8_t> raw = serializeDocState(expected);
+    raw[0] = 99;
+    const std::uint32_t new_crc = crc32(raw.data(), raw.size() - 4);
+    raw[raw.size() - 4] = static_cast<std::uint8_t>(new_crc & 0xFFu);
+    raw[raw.size() - 3] = static_cast<std::uint8_t>((new_crc >> 8) & 0xFFu);
+    raw[raw.size() - 2] = static_cast<std::uint8_t>((new_crc >> 16) & 0xFFu);
+    raw[raw.size() - 1] = static_cast<std::uint8_t>((new_crc >> 24) & 0xFFu);
+    DocState unsupported;
+    EXPECT_EQ(deserializeDocState(raw.data(), raw.size(), unsupported), DocStatus::UnsupportedVersion);
+}
+
+} // namespace
+} // namespace esquisse

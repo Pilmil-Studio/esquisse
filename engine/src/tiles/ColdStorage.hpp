@@ -1,0 +1,26 @@
+#pragma once
+// Contrat partagé entre le magasin de tuiles (T2) et le fichier tiles.pack (T3).
+// Ne pas modifier sans mettre à jour docs/architecture.md.
+#include <cstdint>
+#include <vector>
+
+namespace esquisse {
+
+using TileKey = std::uint64_t;      // (calque:u16 << 32) | (tx:u16 << 16) | ty:u16
+using ColdHandle = std::uint64_t;   // position opaque dans le stockage froid
+
+inline TileKey makeTileKey(std::uint16_t layer, std::uint16_t tx, std::uint16_t ty) {
+    return (static_cast<TileKey>(layer) << 32) | (static_cast<TileKey>(tx) << 16) | ty;
+}
+
+// Stockage froid des tuiles déjà compressées (blocs opaques pour lui).
+class ColdStorage {
+public:
+    virtual ~ColdStorage() = default;
+    // Enregistre un bloc et renvoie son handle. Ne garde pas de pointeur sur `block`.
+    virtual ColdHandle put(TileKey key, const std::vector<std::uint8_t>& block) = 0;
+    // Relit le bloc. Renvoie false si le handle est inconnu ou le bloc corrompu.
+    virtual bool get(ColdHandle handle, std::vector<std::uint8_t>& out) = 0;
+};
+
+} // namespace esquisse

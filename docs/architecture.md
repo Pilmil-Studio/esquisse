@@ -1,0 +1,333 @@
+# Architecture du moteur — Esquisse
+
+Ce document fixe les choix techniques du noyau graphique (Phases 0 et 1 de la `ROADMAP.md`) et les contrats entre modules, pour que les tâches d'implémentation puissent avancer en parallèle sans se contredire.
+
+Statut : **décisions de conception, à confirmer par le test de faisabilité sur l'appareil témoin `SM-T510`** (critères en section 10). Toute valeur marquée *(à mesurer)* est une hypothèse.
+
+---
+
+## 1. Décisions
+
+| # | Décision | Raison | Alternative écartée |
+| :--- | :--- | :--- | :--- |
+| D1 | **Moteur raster maison** (C++17, NDK) | Contrôle total de la mémoire (pool de tuiles hors tas Java), testable sur PC, réutilisable plus tard sur iOS via KMP `cinterop` | `androidx.ink` : modèle de traits vectoriels avec son propre rendu, sans magasin de tuiles, sans estompe ni mélange de pigments |
+| D2 | **Rendu OpenGL ES 3.0 minimum**, en C++ | Instanciation (tampons de brosse en un appel), PBO pour la relecture asynchrone, textures `R8`. Présent sur la quasi-totalité des tablettes visées (Mali-G71 sur la `SM-T510`) | GLES 2.0 : pas de PBO ni d'instanciation, double travail pour un parc devenu marginal ; Vulkan : pilotes instables sur l'entrée de gamme |
+| D3 | **`androidx.graphics:graphics-core`** (`GLFrontBufferedRenderer`) sur une `SurfaceView` intégrée à Compose par `AndroidView` | Rendu *front-buffer* basse latence sans écrire de gestion EGL | `GLSurfaceView` seule : latence d'une à deux images de plus |
+| D4 | **Interface en Kotlin + Jetpack Compose**, avec `pilmil-core` en build composite, comme les autres applis Pilmil | Cohérence de l'écosystème, chemin KMP déjà documenté | — |
+| D5 | **Partage du travail entre Kotlin et C++** : Kotlin décide *ce que la main a voulu tracer* (classification des contacts, filtrage, pression simulée) ; C++ décide *comment l'encre se dépose* (courbe, rééchantillonnage, tampons, composition) | Le journal enregistre la sortie de Kotlin : le rejeu (récupération après arrêt brutal, timelapse) se fait entièrement en C++, sans dépendre des réglages de filtrage du moment | Tout en C++ : réglage du filtrage plus lent à itérer et à tester |
+| D6 | **Le GPU est un cache, jamais la source de vérité** | Tout contenu GPU doit pouvoir être reconstruit à partir du magasin de tuiles. Permet de libérer le contexte GL en arrière-plan et de survivre à sa perte | — |
+| D7 | **8 bits par canal, alpha prémultiplié, mélange en espace sRGB** (v1) | Budget mémoire ; c'est le comportement attendu par la plupart des dessinateurs | Espace linéaire ou flottant : double la mémoire |
+| D8 | **minSdk 29** *(à confirmer en tâche T1 : `GLFrontBufferedRenderer` est-il annoté `@RequiresApi(29)` ?)* | Couvre l'appareil témoin (Android 11) et les tablettes livrées sous Android 10 | minSdk 26 des autres applis : sans intérêt si l'API de rendu ne le permet pas |
+
+Bibliothèques tierces prévues, toutes compatibles avec la MPL-2.0 : **LZ4** (BSD-2, fichiers `lz4.c`/`lz4.h` embarqués avec leur licence dans `licences/`), **zlib** du NDK (export PNG), **GoogleTest** (BSD-3, tests sur PC uniquement). Aucun code repris de Krita, MyPaint (moteur), Drawpile ni GIMP (licences GPL).
+
+---
+
+## 2. Modules et arborescence
+
+```
+esquisse/
+├── app/                      Kotlin/Compose : écrans, gestes, cycle de vie
+│   └── src/main/java/.../
+│       ├── input/            Pipeline d'entrée (section 5), Kotlin pur, testable sur JVM
+│       ├── engine/           EsquisseEngine.kt : enveloppe JNI du moteur
+│       └── canvas/           SurfaceView + GLFrontBufferedRenderer
+├── engine/                   C++17, sans dépendance Android ni GL : testable sur PC
+│   ├── include/esquisse_engine.h   API C publique (section 9)
+│   ├── src/tiles/            Pool, magasin de tuiles, compression, éviction
+│   ├── src/doc/              Document, calques, journal, checkpoints, historique
+│   ├── src/brush/            Courbe, rééchantillonnage, dynamique, génération des tampons
+│   ├── third_party/lz4/
+│   └── tests/                GoogleTest, lancés par CTest sur la machine de dev
+├── render/                   C++17 + GLES 3.0 : textures, shaders, composition
+└── pilmil-core/              sous-module (build composite)
+```
+
+Règle de dépendance : `render` dépend de `engine`, jamais l'inverse. `engine` ne contient aucun appel GL ni Android, pour rester testable sur PC et réutilisable.
+
+Pour cela, `engine` définit une interface **`RenderBackend`** (envoyer une tuile, tamponner dans `wet` ou `active`, fusionner `wet`, recomposer un rectangle, relire une tuile, reconstruire `below`/`above`) et ne parle au GPU que par elle. `render` l'implémente en GLES 3.0. Les tests sur PC utilisent un **backend factice** qui enregistre les appels et rend des tuiles calculées sur CPU : c'est ce qui permet de tester l'historique, le rejeu et le cycle de vie sans tablette. Un futur portage iOS n'aurait qu'un backend Metal à écrire.
+
+---
+
+## 3. Threads et propriété des données
+
+| Thread | Rôle | Possède |
+| :--- | :--- | :--- |
+| **UI** (principal) | `MotionEvent`, pipeline d'entrée Kotlin, Compose | état d'interface |
+| **GL** (créé par `GLFrontBufferedRenderer`) | toutes les fonctions `es_*` du moteur, rendu, commits | **le magasin de tuiles, le document, l'historique** |
+| **IO** (interne au moteur, `std::thread`) | ajouts au journal, écriture et lecture des tuiles froides, checkpoints | aucune donnée partagée : reçoit des copies |
+
+Règles :
+1. **Un seul propriétaire** : seul le thread GL modifie les tuiles, le document et l'historique. Pas de verrou sur les données de pixels.
+2. Le thread IO reçoit des **blocs compressés immuables** (copie au moment de l'éviction) et renvoie les lectures par une file vers le thread GL.
+3. Le thread UI ne touche jamais au moteur directement : il passe des lots d'échantillons par `renderFrontBufferedLayer(lot)`, qui les transmet au thread GL.
+4. Seule exception : `es_mem_stats` peut être lu depuis n'importe quel thread (compteurs atomiques).
+
+---
+
+## 4. Mémoire
+
+### 4.1 Magasin de tuiles
+
+Une tuile fait `256×256` pixels RGBA8 prémultipliés, soit 256 Ko décompressée. Clé : `(calque:u16, tx:u16, ty:u16)` empaquetée en `u64`.
+
+Chaque tuile est dans un de ces états :
+
+| État | Contenu | Coût |
+| :--- | :--- | :--- |
+| `EMPTY` | rien (entièrement transparente) | 0 |
+| `UNIFORM` | une seule couleur `u32` | 4 octets |
+| `HOT` | emplacement dans le pool décompressé | 256 Ko |
+| `WARM` | bloc LZ4 dans l'arène compressée en RAM | taille compressée |
+| `COLD` | position dans `tiles.pack` sur disque | 0 en RAM |
+| `GPU_PENDING` | contenu à jour seulement sur le GPU, relecture en cours (§6.4) | ne peut pas être évincée |
+
+- **Pool décompressé** : emplacements de 256 Ko réservés par blocs de 4 Mo au démarrage, selon le budget (§4.2). Aucune allocation pendant un tracé. Liste libre des emplacements.
+- **Arène compressée** : classes de taille fixes (8, 16, 32, 64, 128 et 256 Ko) pour éviter la fragmentation dans l'espace d'adressage 32 bits. Une tuile qui se compresse mal (> 128 Ko) reste en classe 256 Ko sans compression.
+- **Détection à la relecture** : une tuile entièrement transparente devient `EMPTY`, une tuile d'une seule couleur devient `UNIFORM` (boucle simple, vectorisable plus tard en NEON).
+- **Éviction LRU** à deux niveaux : `HOT → WARM` quand le pool est plein, `WARM → COLD` quand l'arène dépasse son budget. Les tuiles du calque actif dans la zone visible sont épinglées.
+
+### 4.2 Budget cible sur la `SM-T510` (révise `docs/conception.md` §8)
+
+L'architecture ajoute trois postes au budget initial : le masque de trait humide, l'anneau de relecture et les tuiles de travail. Le pool est réduit d'autant.
+
+| Poste | Mo |
+| :--- | ---: |
+| Base de l'appli | ~60 |
+| Tampons d'affichage | ~28 |
+| Composite « dessous » + composite « dessus » (RGBA8 `2048²`) | 32 |
+| Calque actif (RGBA8 `2048²`) | 16 |
+| **Masque de trait humide** (`R8` `2048²`, §6.2) | 4 |
+| **Anneau de relecture** (8 PBO de tuile) | 2 |
+| **Tuiles de travail GPU** (composition tuile par tuile) | 1 |
+| Pool décompressé | 26 |
+| Arène compressée | 16 |
+| Historique en RAM | 8 |
+| Brosses et textures | 5 |
+| **Total** | **~198** |
+
+Le composite « dessus » n'est pas alloué si le calque actif est le plus haut (16 Mo économisés).
+
+### 4.3 Calcul du budget au démarrage
+
+`budget = min(200 Mo, 0,45 × MemoryInfo.availMem, 0,8 × memoryClass_large)` *(coefficients à mesurer)*, moins la base mesurée de l'appli. Le reste est réparti dans l'ordre : textures GPU (imposées par la taille de toile), puis pool, puis arène, puis historique. Si le reste ne couvre pas les textures d'une toile `2048²`, la toile par défaut descend à la taille de l'écran (`1920×1200`).
+
+### 4.4 Réaction à `onTrimMemory`
+
+| Niveau reçu | Action |
+| :--- | :--- |
+| `TRIM_MEMORY_RUNNING_LOW` | vider le cache de miniatures, `HOT → WARM` pour tout ce qui est hors écran |
+| `TRIM_MEMORY_RUNNING_CRITICAL` | en plus : `WARM → COLD` hors calque actif, historique en RAM → disque |
+| `TRIM_MEMORY_UI_HIDDEN` et au-delà | traité par le passage en arrière-plan (§8) |
+
+---
+
+## 5. Pipeline d'entrée (Kotlin, thread UI)
+
+Ordre de traitement d'un `MotionEvent` :
+
+1. **`requestUnbufferedDispatch`** au `ACTION_DOWN` pour recevoir les événements sans attendre la synchronisation de l'affichage.
+2. **Lecture des points historiques** (`getHistoricalX/Y/Pressure/EventTime`) : tous les échantillons, pas seulement le dernier.
+3. **Classification** : outil (`TOOL_TYPE_STYLUS`, `ERASER`, `FINGER`), paume (`getTouchMajor()` au-delà d'un seuil *(à mesurer sur la dalle)*), mode « stylet uniquement ».
+4. **Désambiguïsation des gestes** : le trait démarre en état **provisoire**. Si un deuxième doigt ou une paume arrive dans les **40 ms** *(à régler)*, le trait est annulé (`es_stroke_cancel`, sans entrée d'historique) et l'événement part au détecteur de gestes (zoom, rotation, annuler).
+5. **1€ Filter** sur x et y, par profil :
+   - doigt : `fcmin` 1,0 Hz, `beta` 0,02 (unités : px de toile / s) *(à régler)* ;
+   - stylet actif : `fcmin` 3,0 Hz, `beta` 0,05 *(à régler)* ;
+   - `dcutoff` 1 Hz.
+   Préservation des sommets : si la direction tourne de plus de ~60° entre deux segments courts, ou si la vitesse passe sous un seuil (micro-arrêt), l'état du filtre est remis sur le point brut pour ne pas arrondir l'angle.
+6. **Pression** :
+   - stylet actif : `getPressure()` normalisé par `InputDevice.getMotionRange(AXIS_PRESSURE)`, puis courbe globale ;
+   - sans stylet : `p = mix(p_vitesse, p_contact, w)` avec `p_vitesse = 1 − smoothstep(v_bas, v_haut, v)` (lent = appui fort), `v` lissé, et `p_contact` issu de `getTouchMajor()` normalisé par plage observée pendant la session (si la dalle le remonte). Les seuils sont *(à régler)*.
+7. **Prédiction** : `MotionEventPredictor` d'AndroidX. Les points prédits sont envoyés **à part** : ils ne sont jamais enregistrés ni commités.
+8. **Envoi** : lot `FloatArray` d'échantillons au format `StrokeSample` (§9) vers `renderFrontBufferedLayer`.
+
+Tout le pipeline est en **Kotlin pur** sur un type d'échantillon propre (pas de `MotionEvent` après l'étape 2), pour être testé sur JVM et passer plus tard en `commonMain`.
+
+---
+
+## 6. Rendu (C++, thread GL)
+
+### 6.1 Ce que le GPU contient
+- `below` : composite de tous les calques sous le calque actif ;
+- `active` : le calque actif ;
+- `wet` : masque `R8` du trait en cours ;
+- `above` : composite de tous les calques au-dessus du calque actif ;
+- les textures de brosse (pointes et grains).
+
+Le nombre de calques ne change pas la mémoire GPU.
+
+**Limite connue** : un composite « dessus » autonome n'est juste que si **tous les calques au-dessus du calque actif sont en mode Normal** (le mode Normal est associatif, Produit ou Superposition ne le sont pas). Si un calque au-dessus utilise un autre mode, le moteur recompose la zone modifiée tuile par tuile à partir du magasin à chaque image (plus coûteux, *à mesurer*). Même traitement pour un calque actif écrêté (*clipping mask*) : le moteur garde en plus le masque alpha de la base du groupe (`R8`, 4 Mo).
+
+### 6.2 Trait en cours : le masque humide
+Pour les brosses à couleur uniforme (crayon, feutre, encre, aquarelle simple, gomme) :
+1. Les tampons du trait sont dessinés en **un appel instancié par image** dans `wet` (accumulation de couverture, plafonnée par l'opacité du trait). Le recouvrement des tampons d'un même trait ne fonce donc pas le trait.
+2. L'affichage recompose **seulement le rectangle modifié** : `below`, puis `active` combiné à `wet` × couleur, puis `above`, avec la transformation de vue (zoom, rotation), limité par `glScissor`.
+3. Les tampons **prédits** sont dessinés par-dessus, à l'écran seulement. L'image suivante recompose aussi le rectangle de la prédiction précédente : elle disparaît d'elle-même.
+4. **Annuler un trait provisoire** = effacer `wet` sur sa zone et recomposer. Rien à restaurer.
+
+Brosses à **mélange** (estompe, mélange de pigments, gouache qui tire la couleur) : tampons appliqués directement dans `active`, avec lecture du pixel existant par `EXT/ARM_shader_framebuffer_fetch` si disponible, sinon copie de la zone dans une tuile de travail avant chaque lot (FBO ping-pong). L'annulation provisoire recharge alors la zone depuis le magasin, qui contient encore l'état d'avant le trait.
+
+### 6.3 Fin du trait (`es_stroke_end`)
+1. **Effilement final** : la fin du trait n'est connue qu'au lever du doigt. Le moteur efface `wet` sur la zone du trait et **retamponne le trait complet** avec l'effilement de fin. Coût : un appel instancié de quelques milliers de tampons.
+2. Fusion de `wet` dans `active` (couleur, opacité, mode ; gomme = *destination-out*), sur la zone du trait.
+3. Effacement de `wet` sur cette zone.
+4. Les tuiles touchées passent en `GPU_PENDING` et entrent dans la file de relecture.
+
+### 6.4 Relecture vers le magasin
+- Anneau de **8 PBO d'une tuile** : `glReadPixels` vers un PBO, `glFenceSync`, lecture de la tuile quelques images plus tard sans bloquer.
+- Les relectures sont traitées **dans l'ordre de commit (FIFO)**. Quand une tuile relue arrive, le magasin contient encore la version précédente : c'est elle qui part dans l'entrée d'historique. L'ordre FIFO garantit que l'historique est juste même si un deuxième trait commence avant la fin des relectures du premier.
+- Avant tout `undo`, `redo`, checkpoint ou libération GL, la file est **vidée** (attente bloquante acceptable : rare et courte).
+
+### 6.5 Changement de calque actif, modification d'un calque inactif
+Les composites `below` et `above` sont reconstruits **tuile par tuile** : pour chaque emplacement de tuile non vide, les tuiles des calques concernés sont envoyées une à une dans une tuile de travail GPU et fusionnées dans le composite avec leur mode et leur opacité. La mémoire reste bornée quel que soit le nombre de calques. Durée attendue : quelques centaines de ms pour 10 calques en `2048²` *(à mesurer)*.
+
+### 6.6 Déplacement, zoom et rotation de la toile
+Rendu complet de la couche multi-tampons : trois quadrilatères texturés (`below`, `active`, `above`) avec filtrage linéaire. v1 : pas de mipmaps (+33 % de mémoire). Si le crénelage gêne sous 50 % de zoom, prévoir un composite réduit au quart, reconstruit à la demande.
+
+---
+
+## 7. Persistance
+
+### 7.1 Fichiers d'un feuillet
+
+```
+carnets/<carnet>/<feuillet>/
+├── state.bin      métadonnées, calques, index des tuiles, index de l'historique, position du journal
+├── tiles.pack     tuiles compressées, en ajout seulement
+├── journal.bin    commandes, en ajout seulement, jamais tronqué
+├── undo.pack      entrées d'historique déchargées de la RAM
+├── assets/        images importées (photos, références), référencées par le journal
+└── thumb.png      miniature pour la galerie
+```
+
+### 7.2 Journal (`journal.bin`)
+Enregistrement : `[longueur:u32][type:u8][seq:u64][charge utile][crc32:u32]`.
+
+Types : `STROKE_BEGIN` (calque, brosse et paramètres complets, couleur, graine aléatoire), `STROKE_SAMPLES`, `STROKE_END`, `STROKE_CANCEL`, `UNDO`, `REDO`, `LAYER_OP` (ajout, suppression, ordre, opacité, mode, visibilité, verrou), `FILL`, `IMPORT` (chemin dans `assets/`), `TRANSFORM`.
+
+- Le journal enregistre les **échantillons déjà filtrés** sortis du pipeline Kotlin (D5). Le rejeu ne dépend donc ni du filtre ni de ses réglages.
+- La génération des tampons est **déterministe** : graine aléatoire enregistrée par trait, aucun appel à l'horloge ni à un aléa global.
+- Écriture par le thread IO, `fdatasync` à chaque `STROKE_END` (quelques ms sur eMMC, hors du thread GL).
+- Le journal **n'est jamais tronqué**, sauf pour une seule chose : à la réouverture, l'enregistrement coupé par un arrêt brutal est retiré avant tout nouvel ajout (sinon les traits suivants seraient écrits derrière lui et deviendraient illisibles). Il sert aussi au timelapse et à l'historique non linéaire. Taille attendue : ~2 à 3 Ko par trait, soit quelques Mo pour un dessin de mille traits.
+
+### 7.3 Checkpoint
+Déclenché tous les **50 traits**, toutes les **30 s** d'activité, et à chaque passage en arrière-plan :
+1. Vider la file de relecture (§6.4).
+2. Ajouter les tuiles modifiées depuis le dernier checkpoint à `tiles.pack`, `fsync`.
+3. Écrire `state.tmp` (avec la position `seq` du journal couverte par ce checkpoint), `fsync`, **renommer** en `state.bin`, `fsync` du dossier.
+
+Le renommage est l'unique point de bascule : avant, l'ancien `state.bin` est valide ; après, le nouveau. Aucune coupure ne peut produire un état mélangé.
+
+### 7.4 Récupération à l'ouverture
+1. Lire `state.bin` (toujours cohérent).
+2. Rejouer les enregistrements du journal dont `seq` est postérieur au checkpoint, en s'arrêtant au premier CRC invalide (écriture interrompue).
+3. Perte maximale : le trait qui était en cours au moment de l'arrêt.
+
+### 7.5 Compactage
+À la fermeture d'un feuillet, si plus de la moitié de `tiles.pack` est obsolète : réécriture dans `tiles.tmp`, puis bascule par un checkpoint qui pointe vers le nouveau fichier.
+
+### 7.6 Historique
+- Entrée = liste de `(clé, ancienne tuile)` avec l'ancienne tuile en `EMPTY`, `UNIFORM` ou bloc LZ4.
+- RAM limitée à 8 Mo (§4.2), au-delà déchargée dans `undo.pack`. Limite totale : 200 étapes ou 64 Mo sur disque *(à régler)*, les plus anciennes sont abandonnées.
+- L'historique **survit à un arrêt brutal** : la partie antérieure au checkpoint est dans `undo.pack` (indexée par `state.bin`), la partie postérieure est reconstruite par le rejeu.
+
+---
+
+## 8. Cycle de vie
+
+| Événement | Action |
+| :--- | :--- |
+| `onStart` | recréer le contexte GL si besoin, renvoyer les tuiles du calque actif dans `active`, reconstruire `below` et `above`, restaurer outil, zoom et angle |
+| `onStop` | vider la relecture, **checkpoint**, puis libérer textures, contexte GL, pool au-delà de la zone visible et caches. L'appli en arrière-plan ne garde que le document compressé et l'état d'interface |
+| Process tué par le système | rien à faire : le dernier checkpoint plus le journal suffisent (§7.4) |
+| Perte de contexte GL | même chemin que `onStart` (D6) |
+| Fermeture d'un feuillet | checkpoint, compactage éventuel, miniature, libération de sa mémoire |
+
+Aucun service d'arrière-plan, aucune tâche planifiée.
+
+---
+
+## 9. Contrats entre modules
+
+### 9.1 Échantillon (Kotlin → C++, et journal)
+Six `float` consécutifs dans un `FloatArray` :
+
+| Champ | Unité |
+| :--- | :--- |
+| `x`, `y` | pixels de toile (transformation de vue déjà inversée côté Kotlin) |
+| `t` | ms depuis le début du trait |
+| `pressure` | 0..1, déjà réelle ou simulée |
+| `tilt` | radians, 0 = vertical (0 si inconnu) |
+| `orientation` | radians (0 si inconnu) |
+
+### 9.2 API C du moteur (`engine/include/esquisse_engine.h`)
+
+```c
+typedef struct es_engine es_engine;
+
+typedef struct {
+  uint32_t budget_bytes;      /* budget total moteur (§4.3) */
+  uint32_t canvas_w, canvas_h;
+  const char* cache_dir;      /* stockage interne de l'appli */
+} es_config;
+
+typedef struct {
+  uint32_t pool_used, pool_total;       /* emplacements */
+  uint32_t arena_bytes, undo_ram_bytes;
+  uint32_t tiles_hot, tiles_warm, tiles_cold;
+  uint32_t readback_pending;
+} es_mem_stats;
+
+/* Cycle de vie : thread GL sauf mention contraire */
+es_engine* es_engine_create(const es_config* cfg);
+void es_engine_destroy(es_engine* e);
+int  es_doc_open(es_engine* e, const char* dir);   /* inclut la récupération */
+int  es_doc_checkpoint(es_engine* e);
+int  es_doc_close(es_engine* e);
+
+/* Calques */
+int  es_layer_add(es_engine* e, int index);         /* renvoie l'id */
+int  es_layer_remove(es_engine* e, int id);
+int  es_layer_set_active(es_engine* e, int id);
+int  es_layer_set_props(es_engine* e, int id, float opacity, int blend_mode, int visible, int alpha_lock, int clip);
+
+/* Trait */
+void es_stroke_begin(es_engine* e, int brush_id, const float* brush_params, int n_params, uint32_t rgba, uint64_t seed);
+void es_stroke_add(es_engine* e, const float* samples, int n_samples);
+void es_stroke_cancel(es_engine* e);
+void es_stroke_end(es_engine* e);
+
+/* Historique */
+int  es_undo(es_engine* e);
+int  es_redo(es_engine* e);
+
+/* Rendu : contexte GL courant */
+int  es_gl_init(es_engine* e);
+void es_gl_release(es_engine* e);
+void es_render_front(es_engine* e, const float view[9], const float* predicted, int n_predicted);
+void es_render_full(es_engine* e, const float view[9]);
+
+/* Mémoire */
+void es_trim(es_engine* e, int level);
+void es_mem_stats_get(const es_engine* e, es_mem_stats* out);   /* tout thread */
+```
+
+Codes de retour : `0` = succès, négatif = erreur (`-1` mémoire, `-2` E/S, `-3` fichier corrompu, `-4` argument). Aucune exception C++ ne traverse l'API.
+
+Côté Kotlin, `EsquisseEngine` expose les mêmes fonctions en `external fun` et vérifie qu'elles sont appelées sur le thread GL (assertion en debug).
+
+---
+
+## 10. Critères de réussite du test de faisabilité (`SM-T510`)
+
+Le projet continue si **toutes** ces conditions sont remplies :
+
+| Critère | Seuil | Mesure |
+| :--- | :--- | :--- |
+| Fluidité pendant un trait | 60 images/s sans saut sur 30 s de hachures rapides | `dumpsys gfxinfo` (images lentes < 1 %) |
+| Latence perçue | aucune « traîne » visible au doigt *(seuil chiffré à fixer après une première mesure au ralenti 240 i/s)* | vidéo au ralenti d'un téléphone |
+| Mémoire | PSS ≤ 200 Mo avec 10 calques et 500 traits en `2048²` | `dumpsys meminfo` |
+| Survie à l'arrêt brutal | rien de perdu sauf le trait en cours, historique utilisable | `adb shell am kill` en plein dessin, 20 fois |
+| Changement de calque | ≤ 500 ms avec 10 calques | chronométrage dans le moteur |
+
+Si la latence ou la fluidité échouent alors que la mémoire tient, chercher d'abord du côté de `GLFrontBufferedRenderer` sous Android 11 avant de remettre en cause l'architecture.
