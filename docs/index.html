@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Esquisse : carnet de dessin libre et hors-ligne</title>
+<meta name="description" content="Esquisse est une application libre de dessin et de croquis sur tablette et mobile Android : fluide dès 2 Go de RAM, utilisable sans stylet actif, sans publicité, sans compte et sans accès à Internet.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Esquisse : carnet de dessin libre et hors-ligne">
+<meta property="og:description" content="Carnet de dessin tactile, léger et souverain. Mode Carnet puis Atelier, stabilisation 1€ Filter, format OpenRaster (.ora), 100 % hors-ligne.">
+<meta property="og:url" content="https://pilmil-studio.github.io/esquisse/">
+<link rel="canonical" href="https://pilmil-studio.github.io/esquisse/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231E6B7B'/%3E%3Cpath d='M18 46c8-4 14-14 28-28l4 4c-14 14-24 20-28 28z' fill='%23F7F4EE'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #F7F4EE; --fg: #181A1F; --muted: #565B64; --line: #DDD6C8;
+  --accent: #1E6B7B; --accent-solid: #1E6B7B; --warm: #B85D38; --on-accent: #FFFFFF;
+  --panel: color-mix(in srgb, #000 3%, transparent);
+  --card: color-mix(in srgb, var(--accent-solid) 7%, var(--bg));
+  --serif: 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color-scheme: light;
+  --step--1: clamp(.875rem, .85rem + .12vw, .9375rem);
+  --step-0: clamp(1.0625rem, 1.03rem + .15vw, 1.125rem);
+  --step-1: clamp(1.125rem, 1.07rem + .25vw, 1.25rem);
+  --step-2: clamp(1.25rem, 1.15rem + .5vw, 1.5rem);
+  --step-3: clamp(1.6rem, 1.3rem + 1.4vw, 2.3rem);
+  --step-4: clamp(2.2rem, 1.55rem + 3.2vw, 3.8rem);
+  --space-1: .5rem; --space-2: .75rem; --space-3: 1rem; --space-4: 1.5rem; --space-5: 2.5rem; --space-6: 4rem;
+  --radius-s: 8px; --radius-m: 20px; --radius-l: 28px; --radius-pill: 999px;
+  --border: 1px solid var(--line);
+  --shadow-s: 0 1px 2px rgb(0 0 0 / .08), 0 4px 14px rgb(0 0 0 / .08);
+  --shadow-m: 0 28px 64px -20px rgb(0 0 0 / .32);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161719; --fg: #F0EEE9; --muted: #A3A8B2; --line: #2B2E35;
+    --accent: #67C3D4; --accent-solid: #1E6B7B; --warm: #E08E6B;
+    --panel: color-mix(in srgb, #fff 5%, transparent);
+    --card: color-mix(in srgb, var(--accent-solid) 14%, var(--bg));
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(48rem 34rem at 92% -6%, color-mix(in srgb, var(--accent-solid) 22%, transparent), transparent 62%),
+    radial-gradient(44rem 32rem at -8% 24%, color-mix(in srgb, var(--warm) 14%, transparent), transparent 62%),
+    radial-gradient(46rem 34rem at 100% 72%, color-mix(in srgb, var(--accent-solid) 12%, transparent), transparent 62%);
+  background-repeat: no-repeat;
+  color: var(--fg);
+  font-family: var(--sans);
+  font-size: var(--step-0);
+  line-height: 1.6;
+}
+a { color: inherit; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+.wrap { max-width: 1060px; margin: 0 auto; padding-inline: var(--space-3); }
+.top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding-block: var(--space-2); flex-wrap: wrap; }
+.brand { font-family: var(--serif); font-weight: 700; font-size: var(--step-2); text-decoration: none; }
+.nav { display: flex; gap: var(--space-3) var(--space-4); flex-wrap: wrap; font-size: var(--step--1); color: var(--muted); }
+.nav a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
+.nav a:hover { color: var(--fg); text-decoration: underline; }
+.skip { position: absolute; left: var(--space-3); top: -4rem; z-index: 10; display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--space-3); border-radius: var(--radius-s); background: var(--accent-solid); color: var(--on-accent); font-weight: 700; text-decoration: none; }
+.skip:focus { top: var(--space-1); }
+
+.hero { display: grid; gap: var(--space-5); padding-block: var(--space-4) var(--space-5); align-items: center; }
+@media (min-width: 860px) { .hero { grid-template-columns: 1.15fr .85fr; } }
+.kicker { font-size: var(--step--1); font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin: 0 0 var(--space-2); }
+h1, h2, h3 { font-family: var(--serif); text-wrap: balance; }
+h1 { font-size: var(--step-4); line-height: 1.05; letter-spacing: -.02em; margin: 0; }
+.lead { color: var(--muted); font-size: var(--step-1); max-width: 36em; margin: var(--space-4) 0 0; }
+.cta { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-4); }
+.btn { display: inline-flex; align-items: center; min-height: 3rem; padding: 0 var(--space-4); border-radius: var(--radius-pill); font-weight: 700; text-decoration: none; border: 1px solid var(--muted); }
+.btn.primary { background: var(--accent-solid); border-color: var(--accent-solid); color: var(--on-accent); }
+.btn:hover { border-color: var(--fg); }
+.btn.primary:hover { filter: brightness(1.08); }
+.meta-note { margin: var(--space-3) 0 0; color: var(--muted); font-size: var(--step--1); }
+
+.hero-art {
+  justify-self: center;
+  width: min(360px, 100%);
+  border-radius: var(--radius-l);
+  border: var(--border);
+  background: #F7F4EE;
+  color: #181A1F;
+  padding: var(--space-3);
+  box-shadow: var(--shadow-m);
+}
+.hero-art svg { display: block; width: 100%; height: auto; }
+
+section { padding-block: var(--space-4); }
+h2 { font-size: var(--step-3); line-height: 1.1; margin: 0 0 var(--space-1); }
+.sub { color: var(--muted); margin: 0 0 var(--space-4); max-width: 60ch; }
+.cards { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.card { padding: var(--space-4); border-radius: var(--radius-m); border: var(--border); background: var(--card); min-width: 0; }
+.card h3 { margin: 0 0 var(--space-1); font-size: var(--step-1); }
+.card p { margin: 0; color: var(--muted); font-size: var(--step-0); line-height: 1.5; }
+
+.modes { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.mode-box { padding: var(--space-4); border-radius: var(--radius-m); border: var(--border); background: var(--panel); }
+.mode-box h3 { margin: 0 0 var(--space-2); font-size: var(--step-2); }
+.mode-box ul { margin: 0; padding-left: 1.2em; color: var(--muted); }
+.mode-box li { margin-bottom: .45rem; }
+
+.rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); border-top: var(--border); list-style: none; padding: 0; margin: 0; }
+.rules li { padding: var(--space-3) var(--space-3) var(--space-3) 0; border-bottom: var(--border); min-width: 0; }
+.rules strong { display: block; font-size: var(--step-1); }
+.rules span { color: var(--muted); font-size: var(--step--1); }
+
+/* Simulateur */
+.pad-shell {
+  border: 6px solid #24262B;
+  border-radius: var(--radius-l);
+  background: #24262B;
+  color: #F0EEE9;
+  box-shadow: var(--shadow-m);
+  overflow: hidden;
+  max-width: 820px;
+  margin: 0 auto;
+}
+.pad-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  padding: .65rem .9rem;
+  background: #1C1E22;
+  border-bottom: 1px solid #343740;
+  font-size: .88rem;
+}
+.pad-group { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.pad-btn {
+  min-height: 40px;
+  padding: 0 .75rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid #3E424D;
+  background: #2A2D35;
+  color: #F0EEE9;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pad-btn[aria-pressed="true"] {
+  background: #1E6B7B;
+  border-color: #67C3D4;
+  color: #FFFFFF;
+}
+.pad-btn:hover { border-color: #9AA1AE; }
+.swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+}
+.swatch[aria-pressed="true"] { border-color: #FFFFFF; transform: scale(1.1); }
+.pad-stage {
+  position: relative;
+  background: #F7F4EE;
+  touch-action: none;
+  cursor: crosshair;
+}
+.pad-stage canvas { display: block; width: 100%; height: 380px; }
+.pad-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .6rem .9rem;
+  background: #1C1E22;
+  border-top: 1px solid #343740;
+  font-size: .85rem;
+  color: #C4C8D0;
+}
+.pad-foot label { display: inline-flex; align-items: center; gap: .45rem; }
+.pad-foot input[type="range"] { width: 96px; accent-color: #67C3D4; }
+
+.foot { border-top: var(--border); padding-block: var(--space-4) var(--space-5); color: var(--muted); font-size: var(--step--1); display: grid; gap: var(--space-2); }
+.foot p { margin: 0; line-height: 2.4; }
+.foot a { color: var(--fg); display: inline-block; line-height: 1.2; padding-block: 12px; margin-block: -12px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+@media print { body { background: #fff; color: #000; } .nav, .skip, .cta, #simulateur { display: none; } a, .sub, .lead, .card p, .rules span, .foot { color: #000; } }
+</style>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"MobileApplication","name":"Esquisse","operatingSystem":"Android","applicationCategory":"DesignApplication","description":"Application libre de dessin et de croquis sur tablette et mobile : 100 % hors-ligne, sans publicité, sans traceur, sans compte et compatible OpenRaster (.ora).","url":"https://pilmil-studio.github.io/esquisse/","inLanguage":"fr","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"isAccessibleForFree":true,"license":"https://www.mozilla.org/MPL/2.0/","author":{"@type":"Organization","name":"Pilmil Studio","url":"https://pilmil-studio.github.io/"}}</script>
+</head>
+<body>
+<a class="skip" href="#contenu">Aller au contenu</a>
+<header class="wrap top">
+  <a class="brand" href="./">Esquisse</a>
+  <nav class="nav" aria-label="Navigation">
+    <a href="#fonctions">Fonctions</a>
+    <a href="#simulateur">Essayer</a>
+    <a href="sources.html">Sources</a>
+    <a href="confidentialite.html">Confidentialité</a>
+    <a href="https://github.com/Pilmil-Studio/esquisse">Code source</a>
+  </nav>
+</header>
+
+<main id="contenu">
+  <section class="wrap hero">
+    <div>
+      <p class="kicker">Carnet de dessin libre</p>
+      <h1>Dessiner au doigt ou au stylet, sans bruit.</h1>
+      <p class="lead">Esquisse est un carnet de croquis tactile pour tablette et téléphone Android : fluide dès 2 Go de RAM, utilisable sans stylet actif, sans publicité, sans compte et sans accès à Internet.</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/Pilmil-Studio/esquisse">Voir le code sur GitHub</a>
+        <a class="btn" href="#simulateur">Essayer le trait</a>
+        <a class="btn" href="sources.html">Choix techniques</a>
+      </div>
+      <p class="meta-note">En développement (v0.1.0) · Licence MPL-2.0 · Zéro permission Internet · Format ouvert OpenRaster (<code>.ora</code>)</p>
+    </div>
+    <div class="hero-art" aria-hidden="true">
+      <svg viewBox="0 0 320 240" role="presentation">
+        <rect x="6" y="6" width="308" height="228" rx="18" fill="#FAF8F3" stroke="#DDD6C8" stroke-width="2"/>
+        <g stroke="#E8E2D6" stroke-width="1">
+          <line x1="6" y1="60" x2="314" y2="60"/><line x1="6" y1="120" x2="314" y2="120"/><line x1="6" y1="180" x2="314" y2="180"/>
+          <line x1="80" y1="6" x2="80" y2="234"/><line x1="160" y1="6" x2="160" y2="234"/><line x1="240" y1="6" x2="240" y2="234"/>
+        </g>
+        <path d="M52 162 C 88 92, 128 74, 152 118 C 176 162, 218 148, 258 76" fill="none" stroke="#1E6B7B" stroke-width="8" stroke-linecap="round"/>
+        <path d="M52 162 C 88 92, 128 74, 152 118 C 176 162, 218 148, 258 76" fill="none" stroke="#B85D38" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="6 8" opacity=".75"/>
+        <rect x="18" y="42" width="12" height="156" rx="6" fill="#2A2D35" opacity=".88"/>
+        <rect x="20" y="54" width="8" height="44" rx="4" fill="#67C3D4"/>
+        <rect x="20" y="138" width="8" height="38" rx="4" fill="#E08E6B"/>
+        <circle cx="258" cy="76" r="6" fill="#1E6B7B"/>
+      </svg>
+    </div>
+  </section>
+
+  <section class="wrap" id="fonctions">
+    <h2>Conçu pour les tablettes du quotidien</h2>
+    <p class="sub">Pensé à partir d'un appareil témoin modeste (2 Go de RAM, Android 11, sans stylet actif), tout en exploitant les écrans 120 Hz et la pression des stylets sur matériel récent.</p>
+    <div class="cards">
+      <article class="card">
+        <h3>Mode Carnet, puis Atelier</h3>
+        <p>À l'ouverture, la toile occupe 90 à 95 % de l'écran avec deux curseurs latéraux sous le pouce (taille, opacité). Le mode Atelier déplie calques, masques d'écrêtage, symétrie et guides en un geste.</p>
+      </article>
+      <article class="card">
+        <h3>Fluide même sans stylet actif</h3>
+        <p>Lissage adaptatif <em>1€ Filter</em>, interpolation Catmull-Rom, effilement cinématique selon la vitesse et rejet de paume logiciel. Avec un stylet actif, pression et inclinaison sont exploitées directement.</p>
+      </article>
+      <article class="card">
+        <h3>Architecture par tuiles 256×256</h3>
+        <p>Seules les tuiles touchées sont allouées en mémoire. Le cache LRU compressé en LZ4 et le rendu OpenGL ES basse latence permettent de travailler avec un budget cible de ~200 Mo.</p>
+      </article>
+      <article class="card">
+        <h3>Formats ouverts, zéro nuage</h3>
+        <p>Enregistrement local automatique et échange au format standard <strong>OpenRaster (<code>.ora</code>)</strong> compatible avec Krita et GIMP, plus export PNG et JPG.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="wrap" id="modes">
+    <h2>Deux niveaux de profondeur</h2>
+    <p class="sub">Une interface progressive : rien ne gêne le premier croquis, mais les outils d'illustration sont là quand on les appelle.</p>
+    <div class="modes">
+      <div class="mode-box">
+        <h3>Mode Carnet (par défaut)</h3>
+        <ul>
+          <li>Papier teinté doux (<code>#F7F4EE</code>) plutôt qu'un blanc clinique</li>
+          <li>Curseurs verticaux taille et opacité placés côté main non dominante</li>
+          <li>Gestes directs : pincer/pivoter à 2 doigts, tap 2 doigts pour annuler, 3 doigts pour rétablir</li>
+          <li>Pipette couleur par appui long avec loupe décalée au-dessus du doigt</li>
+        </ul>
+      </div>
+      <div class="mode-box">
+        <h3>Mode Atelier (en 1 tap)</h3>
+        <ul>
+          <li>Calques, opacité, verrouillage alpha, masques d'écrêtage et modes de fusion</li>
+          <li>Symétrie axiale et radiale, grilles discrètes, miroir horizontal instantané</li>
+          <li>Remplissage intelligent avec tolérance et référence de calque</li>
+          <li>Import photo « Extraire le trait » par shader et fenêtre de référence flottante</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap" id="simulateur">
+    <h2>Essayer le trait en direct</h2>
+    <p class="sub">Un aperçu simplifié dans le navigateur avec papier teinté, lissage adaptatif <em>1€ Filter</em>, symétrie verticale et annulation.</p>
+    <div class="pad-shell">
+      <div class="pad-bar">
+        <div class="pad-group" role="group" aria-label="Outils">
+          <button type="button" class="pad-btn" data-tool="pencil" aria-pressed="true">Crayon</button>
+          <button type="button" class="pad-btn" data-tool="pen" aria-pressed="false">Feutre</button>
+          <button type="button" class="pad-btn" data-tool="brush" aria-pressed="false">Pinceau</button>
+          <button type="button" class="pad-btn" data-tool="eraser" aria-pressed="false">Gomme</button>
+        </div>
+        <div class="pad-group" role="group" aria-label="Couleurs">
+          <button type="button" class="swatch" data-color="#181A1F" style="background:#181A1F" aria-label="Encre noire" aria-pressed="true"></button>
+          <button type="button" class="swatch" data-color="#1E6B7B" style="background:#1E6B7B" aria-label="Bleu pétrole" aria-pressed="false"></button>
+          <button type="button" class="swatch" data-color="#B85D38" style="background:#B85D38" aria-label="Terre cuite" aria-pressed="false"></button>
+          <button type="button" class="swatch" data-color="#2F6B4F" style="background:#2F6B4F" aria-label="Vert sauge" aria-pressed="false"></button>
+          <button type="button" class="swatch" data-color="#92406B" style="background:#92406B" aria-label="Prune" aria-pressed="false"></button>
+        </div>
+        <div class="pad-group">
+          <button type="button" class="pad-btn" id="es-sym" aria-pressed="false">Symétrie</button>
+          <button type="button" class="pad-btn" id="es-undo">Annuler</button>
+          <button type="button" class="pad-btn" id="es-clear">Effacer</button>
+        </div>
+      </div>
+      <div class="pad-stage">
+        <canvas id="es-canvas" width="820" height="380" aria-label="Zone de dessin interactive"></canvas>
+      </div>
+      <div class="pad-foot">
+        <div class="pad-group">
+          <label>Taille <input type="range" id="es-size" min="1" max="32" value="5"></label>
+          <label>Opacité <input type="range" id="es-alpha" min="15" max="100" value="90"></label>
+        </div>
+        <label><input type="checkbox" id="es-smooth" checked> Lissage 1€ Filter</label>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap" aria-labelledby="engagements">
+    <h2 id="engagements">Ce qu'Esquisse ne fait jamais</h2>
+    <ul class="rules">
+      <li><strong>Aucun compte</strong><span>Vous ouvrez le carnet, vous dessinez.</span></li>
+      <li><strong>Aucune publicité</strong><span>Ni bannière, ni abonnement, ni verrou payant.</span></li>
+      <li><strong>Aucun traceur</strong><span>Aucune télémétrie ni mesure d'usage.</span></li>
+      <li><strong>Aucun accès réseau</strong><span>Zéro permission <code>INTERNET</code> dans le manifeste.</span></li>
+      <li><strong>Code ouvert</strong><span>Publié sous licence libre MPL-2.0.</span></li>
+    </ul>
+  </section>
+</main>
+
+<footer class="wrap foot">
+  <p><img src="pilmil-logo.svg" alt="" width="20" height="20" style="vertical-align:-4px;margin-right:6px">Esquisse fait partie des applis de <a href="https://pilmil-studio.github.io/">Pilmil Studio</a> (France).</p>
+  <p>Contact : pilmil.studio@proton.me · <a href="https://github.com/Pilmil-Studio/esquisse/blob/main/LICENSE">Licence MPL-2.0</a></p>
+</footer>
+
+<script>
+(function () {
+  const canvas = document.getElementById("es-canvas");
+  const ctx = canvas.getContext("2d");
+  const sizeInput = document.getElementById("es-size");
+  const alphaInput = document.getElementById("es-alpha");
+  const smoothInput = document.getElementById("es-smooth");
+  const symBtn = document.getElementById("es-sym");
+  const undoBtn = document.getElementById("es-undo");
+  const clearBtn = document.getElementById("es-clear");
+
+  const PAPER = "#F7F4EE";
+  let tool = "pencil";
+  let color = "#181A1F";
+  let symmetry = false;
+  let drawing = false;
+  let history = [];
+  let lastPt = null;
+  let filtX = null;
+  let filtY = null;
+
+  function makeOneEuro(minCutoff, beta) {
+    let prevX = null, prevDx = 0, prevT = null;
+    function alpha(cutoff, dt) {
+      const tau = 1 / (2 * Math.PI * cutoff);
+      return 1 / (1 + tau / dt);
+    }
+    return function (x, t) {
+      if (prevT === null) { prevX = x; prevT = t; return x; }
+      const dt = Math.max(0.001, (t - prevT) / 1000);
+      prevT = t;
+      const dx = (x - prevX) / dt;
+      const edx = alpha(1.0, dt) * dx + (1 - alpha(1.0, dt)) * prevDx;
+      prevDx = edx;
+      const cutoff = minCutoff + beta * Math.abs(edx);
+      const a = alpha(cutoff, dt);
+      prevX = a * x + (1 - a) * prevX;
+      return prevX;
+    };
+  }
+
+  function resetPaper(save) {
+    ctx.fillStyle = PAPER;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (symmetry) drawSymGuide();
+    if (save) pushHistory();
+  }
+
+  function drawSymGuide() {
+    ctx.save();
+    ctx.strokeStyle = "rgba(30, 107, 123, 0.25)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.moveTo(canvas.width / 2, 0);
+    ctx.lineTo(canvas.width / 2, canvas.height);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function pushHistory() {
+    if (history.length >= 20) history.shift();
+    history.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+  }
+
+  function posFromEvent(e) {
+    const r = canvas.getBoundingClientRect();
+    return {
+      x: (e.clientX - r.left) * (canvas.width / r.width),
+      y: (e.clientY - r.top) * (canvas.height / r.height)
+    };
+  }
+
+  function strokeSegment(a, b) {
+    const baseSize = Number(sizeInput.value);
+    const baseAlpha = Number(alphaInput.value) / 100;
+    const dist = Math.hypot(b.x - a.x, b.y - a.y);
+
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    if (tool === "eraser") {
+      ctx.strokeStyle = PAPER;
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = baseSize * 1.8;
+    } else if (tool === "pencil") {
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = baseAlpha * 0.72;
+      ctx.lineWidth = Math.max(1, baseSize * 0.65);
+    } else if (tool === "pen") {
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = baseAlpha;
+      const taper = Math.max(0.65, 1.15 - Math.min(dist, 30) / 60);
+      ctx.lineWidth = Math.max(1, baseSize * taper);
+    } else {
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = baseAlpha * 0.45;
+      ctx.lineWidth = baseSize * 2.1;
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+
+    if (symmetry) {
+      const mx1 = canvas.width - a.x;
+      const mx2 = canvas.width - b.x;
+      ctx.beginPath();
+      ctx.moveTo(mx1, a.y);
+      ctx.lineTo(mx2, b.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  canvas.addEventListener("pointerdown", function (e) {
+    e.preventDefault();
+    canvas.setPointerCapture(e.pointerId);
+    pushHistory();
+    drawing = true;
+    const p = posFromEvent(e);
+    filtX = makeOneEuro(1.8, 0.015);
+    filtY = makeOneEuro(1.8, 0.015);
+    const t = performance.now();
+    lastPt = smoothInput.checked ? { x: filtX(p.x, t), y: filtY(p.y, t) } : p;
+    strokeSegment(lastPt, { x: lastPt.x + 0.1, y: lastPt.y + 0.1 });
+  });
+
+  canvas.addEventListener("pointermove", function (e) {
+    if (!drawing) return;
+    const p = posFromEvent(e);
+    const t = performance.now();
+    const nextPt = smoothInput.checked ? { x: filtX(p.x, t), y: filtY(p.y, t) } : p;
+    strokeSegment(lastPt, nextPt);
+    lastPt = nextPt;
+  });
+
+  function endStroke() { drawing = false; lastPt = null; }
+  canvas.addEventListener("pointerup", endStroke);
+  canvas.addEventListener("pointercancel", endStroke);
+
+  document.querySelectorAll("[data-tool]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      tool = btn.dataset.tool;
+      document.querySelectorAll("[data-tool]").forEach(function (b) {
+        b.setAttribute("aria-pressed", String(b === btn));
+      });
+    });
+  });
+
+  document.querySelectorAll("[data-color]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      color = btn.dataset.color;
+      document.querySelectorAll("[data-color]").forEach(function (b) {
+        b.setAttribute("aria-pressed", String(b === btn));
+      });
+      if (tool === "eraser") {
+        document.querySelector('[data-tool="pencil"]').click();
+      }
+    });
+  });
+
+  symBtn.addEventListener("click", function () {
+    symmetry = !symmetry;
+    symBtn.setAttribute("aria-pressed", String(symmetry));
+    if (symmetry) drawSymGuide();
+  });
+
+  undoBtn.addEventListener("click", function () {
+    if (history.length > 1) {
+      const prev = history.pop();
+      ctx.putImageData(prev, 0, 0);
+    }
+  });
+
+  clearBtn.addEventListener("click", function () {
+    pushHistory();
+    resetPaper(false);
+  });
+
+  resetPaper(true);
+})();
+</script>
+</body>
+</html>
