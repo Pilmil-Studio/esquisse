@@ -14,7 +14,7 @@ Statut : **décisions de conception, à confirmer par le test de faisabilité su
 | D2 | **Rendu OpenGL ES 3.0 minimum**, en C++ | Instanciation (tampons de brosse en un appel), PBO pour la relecture asynchrone, textures `R8`. Présent sur la quasi-totalité des tablettes visées (Mali-G71 sur la `SM-T510`) | GLES 2.0 : pas de PBO ni d'instanciation, double travail pour un parc devenu marginal ; Vulkan : pilotes instables sur l'entrée de gamme |
 | D3 | **`androidx.graphics:graphics-core`** (`GLFrontBufferedRenderer`) sur une `SurfaceView` intégrée à Compose par `AndroidView` | Rendu *front-buffer* basse latence sans écrire de gestion EGL | `GLSurfaceView` seule : latence d'une à deux images de plus |
 | D4 | **Interface en Kotlin + Jetpack Compose**, avec `pilmil-core` en build composite, comme les autres applis Pilmil | Cohérence de l'écosystème, chemin KMP déjà documenté | — |
-| D5 | **Partage du travail entre Kotlin et C++** : Kotlin décide *ce que la main a voulu tracer* (classification des contacts, filtrage, pression simulée) ; C++ décide *comment l'encre se dépose* (courbe, rééchantillonnage, tampons, composition) | Le journal enregistre la sortie de Kotlin : le rejeu (récupération après arrêt brutal, timelapse) se fait entièrement en C++, sans dépendre des réglages de filtrage du moment | Tout en C++ : réglage du filtrage plus lent à itérer et à tester |
+| D5 | **Deux étages dans le moteur C++** : `engine/src/input` décide *ce que la main a voulu tracer* (1€ Filter, préservation des sommets, pression réelle ou simulée) ; `engine/src/brush` décide *comment l'encre se dépose* (courbe, rééchantillonnage, dynamique, effilements, tampons). Kotlin ne fait que convertir les `MotionEvent` et arbitrer trait / geste. *(Révisé le 28 nov. 2026 : le prototype de ressenti a tout écrit en C++, et ses réglages se reprennent tels quels.)* | Le journal enregistre la **sortie de l'étage `input`** : le rejeu ne dépend ni du filtre ni de ses réglages. Les deux étages se testent sur PC et resteront communs à un futur portage iOS | Filtrage et pression en Kotlin : obligerait à réécrire le prototype et à dupliquer la logique pour iOS |
 | D6 | **Le GPU est un cache, jamais la source de vérité** | Tout contenu GPU doit pouvoir être reconstruit à partir du magasin de tuiles. Permet de libérer le contexte GL en arrière-plan et de survivre à sa perte | — |
 | D7 | **8 bits par canal, alpha prémultiplié, mélange en espace sRGB** (v1) | Budget mémoire ; c'est le comportement attendu par la plupart des dessinateurs | Espace linéaire ou flottant : double la mémoire |
 | D8 | **minSdk 29** *(à confirmer en tâche T1 : `GLFrontBufferedRenderer` est-il annoté `@RequiresApi(29)` ?)* | Couvre l'appareil témoin (Android 11) et les tablettes livrées sous Android 10 | minSdk 26 des autres applis : sans intérêt si l'API de rendu ne le permet pas |
@@ -36,6 +36,7 @@ esquisse/
 │   ├── include/esquisse_engine.h   API C publique (section 9)
 │   ├── src/tiles/            Pool, magasin de tuiles, compression, éviction
 │   ├── src/doc/              Document, calques, journal, checkpoints, historique
+│   ├── src/input/            1€ Filter, sommets, pression réelle ou simulée (sortie = échantillons du journal)
 │   ├── src/brush/            Courbe, rééchantillonnage, dynamique, génération des tampons
 │   ├── third_party/lz4/
 │   └── tests/                GoogleTest, lancés par CTest sur la machine de dev
@@ -122,7 +123,7 @@ Le composite « dessus » n'est pas alloué si le calque actif est le plus haut 
 
 ---
 
-## 5. Pipeline d'entrée (Kotlin, thread UI)
+## 5. Pipeline d'entrée (Kotlin pour les étapes 1 à 4 et 7, `engine/src/input` pour les étapes 5 et 6)
 
 Ordre de traitement d'un `MotionEvent` :
 
@@ -141,7 +142,7 @@ Ordre de traitement d'un `MotionEvent` :
 7. **Prédiction** : `MotionEventPredictor` d'AndroidX. Les points prédits sont envoyés **à part** : ils ne sont jamais enregistrés ni commités.
 8. **Envoi** : lot `FloatArray` d'échantillons au format `StrokeSample` (§9) vers `renderFrontBufferedLayer`.
 
-Tout le pipeline est en **Kotlin pur** sur un type d'échantillon propre (pas de `MotionEvent` après l'étape 2), pour être testé sur JVM et passer plus tard en `commonMain`.
+Côté Kotlin, les étapes 1 à 4 et 7 travaillent sur un type d'échantillon propre (pas de `MotionEvent` après l'étape 2), testable sur JVM. Les étapes 5 et 6 (filtre et pression) sont dans `engine/src/input`, en C++, testées sur PC.
 
 ---
 
@@ -205,7 +206,7 @@ Enregistrement : `[longueur:u32][type:u8][seq:u64][charge utile][crc32:u32]`.
 
 Types : `STROKE_BEGIN` (calque, brosse et paramètres complets, couleur, graine aléatoire), `STROKE_SAMPLES`, `STROKE_END`, `STROKE_CANCEL`, `UNDO`, `REDO`, `LAYER_OP` (ajout, suppression, ordre, opacité, mode, visibilité, verrou), `FILL`, `IMPORT` (chemin dans `assets/`), `TRANSFORM`.
 
-- Le journal enregistre les **échantillons déjà filtrés** sortis du pipeline Kotlin (D5). Le rejeu ne dépend donc ni du filtre ni de ses réglages.
+- Le journal enregistre les **échantillons déjà filtrés** sortis de l'étage `engine/src/input` (D5). Le rejeu ne dépend donc ni du filtre ni de ses réglages.
 - La génération des tampons est **déterministe** : graine aléatoire enregistrée par trait, aucun appel à l'horloge ni à un aléa global.
 - Écriture par le thread IO, `fdatasync` à chaque `STROKE_END` (quelques ms sur eMMC, hors du thread GL).
 - Le journal **n'est jamais tronqué**, sauf pour une seule chose : à la réouverture, l'enregistrement coupé par un arrêt brutal est retiré avant tout nouvel ajout (sinon les traits suivants seraient écrits derrière lui et deviendraient illisibles). Il sert aussi au timelapse et à l'historique non linéaire. Taille attendue : ~2 à 3 Ko par trait, soit quelques Mo pour un dessin de mille traits.

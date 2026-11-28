@@ -20,6 +20,8 @@ T1 ──┬── T2 (tuiles) ──────┐
 
 T2, T3, T4 et T5 touchent des dossiers disjoints et peuvent tourner en parallèle après T1.
 
+> **État au 28 nov. 2026** : T1 est remplacée par le prototype de ressenti (`app/`). T2 et T3 sont livrées. Après la révision de D5, le filtrage et la pression passent du Kotlin (T4) au C++ : ils font l'objet de **T5a** (`engine/src/input`), et le générateur de tampons de **T5b** (`engine/src/brush`), tous deux repris des réglages du prototype. T4 se réduit à la conversion des `MotionEvent` et à l'arbitrage trait / geste.
+
 ---
 
 ## T1 — Squelette du projet

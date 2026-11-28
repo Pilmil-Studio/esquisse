@@ -44,7 +44,7 @@ Objectif : valider d'abord la **fluidité du trait sur matériel modeste** avant
 - [ ] Symétrie axiale / radiale, règle droite / ellipse simple, miroir horizontal instantané (*Flip Canvas*) et aperçu niveaux de gris
 - [ ] Remplissage intelligent (*Flood Fill* avec tolérance, *gap closing* et référence de calque) + import photo « Extraire le trait » par shader
 - [ ] Historique non linéaire léger : curseur de frise pour forker une variante depuis n'importe quelle étape du journal de commandes
-- [ ] Import / Export **OpenRaster (`.ora`)** complet (`stack.xml`, calques PNG, miniature) + export PNG/JPG
+- [ ] Import / Export **OpenRaster (`.ora`)** complet (`stack.xml`, calques PNG, miniature) + **Import PSD** (calques, opacité, modes de fusion, pour reprendre un dessin exporté en `.psd` depuis une autre appli) + export PNG/JPG
 - [ ] Budget mémoire adaptatif selon la RAM disponible de l'appareil, réaction à `onTrimMemory` et export en flux bande par bande
 
 ## Phase 5 — Finitions & écosystème Pilmil Studio

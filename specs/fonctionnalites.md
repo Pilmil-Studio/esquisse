@@ -140,6 +140,7 @@ Contraintes mesurées sur l'appareil témoin `SM-T510` : tas Java plafonné à *
 - **Enregistrement interne rapide** + **Export / Import OpenRaster (`.ora`)** :
   - Archive ZIP standard (`mimetype`, `stack.xml`, `Thumbnails/thumbnail.png`, `mergedimage.png`, `data/layer*.png`).
   - Ouverture directe dans Krita et GIMP.
+- **Import PSD** : lecture des calques raster, opacités et modes de fusion standards des fichiers `.psd`. C'est le format natif de Photoshop et le format d'export proposé par la plupart des applis de dessin (ibisPaint X, Procreate, Sketchbook, Infinite Painter, Krita) : on peut donc reprendre dans Esquisse un dessin **exporté en PSD** depuis l'une d'elles. Les formats natifs de ces applis (`.ipv`, `.procreate`, `.kra`…) ne sont pas lus.
 - **Export image, carnet & processus** : PNG (avec ou sans transparence), JPG, **export d'un carnet complet en PDF multi-pages hors-ligne**, timelapse MP4 local et **export ultra-léger du journal de commandes seul** (quelques Ko, archivage possible dans le coffre `.pilmil`).
 - **Zéro réseau** : aucune permission `INTERNET`, aucun traceur, aucun compte.
 - **Aucune permission de stockage** : stockage interne de l'appli pour les carnets, sélecteur système (SAF) pour importer et exporter, partage par `Intent`.
