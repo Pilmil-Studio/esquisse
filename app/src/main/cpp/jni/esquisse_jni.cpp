@@ -503,6 +503,13 @@ ES_JNI(jint, nativeStrokeConstrain)(JNIEnv*, jobject, jlong handle, jint constra
     return e != nullptr ? es_stroke_constrain(e, constrained) : ES_ERR_ARGUMENT;
 }
 
+static_assert(ES_QUICKSHAPE_HOLD_MS == 1000, "EsquisseConstants.QUICKSHAPE_HOLD_MS doit rester égal à ES_QUICKSHAPE_HOLD_MS");
+
+ES_JNI(jint, nativeStrokeShapeState)(JNIEnv*, jobject, jlong handle) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_stroke_shape_state(e) : 0;
+}
+
 ES_JNI(jint, nativeSetInputOptions)(JNIEnv*, jobject, jlong handle, jfloat pullDp, jint quickShape) {
     es_engine* e = engineOf(handle);
     return e != nullptr ? es_set_input_options(e, pullDp, quickShape) : ES_ERR_ARGUMENT;

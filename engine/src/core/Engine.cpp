@@ -1813,6 +1813,7 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     strokeSymmetry_ = symmetry_;
     strokeQuickShapeEnabled_ = quickShapeEnabled_;
     strokeQuickShapeApplied_ = false;
+    strokeQuickShapeTriedCount_ = 0;
     strokeShapeEdited_ = false;
     strokeShapeMoved_ = false;
     strokeConstrained_ = false;
@@ -1834,9 +1835,7 @@ bool Engine::tryApplyQuickShape() {
     if (!strokeQuickShapeEnabled_ || strokeQuickShapeApplied_) {
         return false;
     }
-    if (input_.holdDurationMs() < 450.0) {
-        return false;
-    }
+    strokeQuickShapeTriedCount_ = strokeBrushSamples_.size();
     const QuickShapeResult qs = detectQuickShape(
         strokeBrushSamples_.data(), static_cast<int>(strokeBrushSamples_.size()));
     if (qs.type == QuickShapeType::None) {
@@ -1886,15 +1885,21 @@ bool Engine::tryApplyQuickShape() {
     strokeShapeMoved_ = false;
     strokeConstrained_ = false;
     input_.lastRawCanvas(strokeShapeAnchorX_, strokeShapeAnchorY_);
+    {
+        float tilt = 0.0f;
+        float ori = 0.0f;
+        input_.lastRawScreen(strokeShapeAnchorSx_, strokeShapeAnchorSy_, tilt, ori);
+    }
     strokeFingerX_ = strokeShapeAnchorX_;
     strokeFingerY_ = strokeShapeAnchorY_;
     renderQuickShapeSamples(gen);
     return true;
 }
 
-// Remplace le tracé provisoire par `gen` (sans toucher au journal).
+// Remplace le tracé provisoire par `gen` (sans toucher au journal) : toute la forme finie est tamponnée dans la
+// zone de travail, et l'ancienne zone (tracé + queue vive d'écran) est salie pour que le front buffer la redessine.
 void Engine::renderQuickShapeSamples(const std::vector<BrushSample>& gen) {
-    const CanvasRect oldBounds = strokeBounds_;
+    const CanvasRect oldBounds = unionRect(strokeBounds_, strokePrevScreenOnlyBounds_);
     const int activeIdx = findLayerIndex(strokeLayerId_);
     const bool alphaLock = (activeIdx >= 0) ? layers_[static_cast<std::size_t>(activeIdx)].alpha_lock : false;
 
@@ -1909,22 +1914,28 @@ void Engine::renderQuickShapeSamples(const std::vector<BrushSample>& gen) {
     strokeBuilder_.begin(strokeParams_, strokeSeed_);
     std::vector<Dab> committed;
     strokeBuilder_.add(gen.data(), static_cast<int>(gen.size()), committed, strokeProvisionalDabs_);
+    // Forme finie : la fin est tamponnée tout de suite (aucune queue provisoire à afficher).
+    StrokeBuilder preview = strokeBuilder_;
+    std::vector<Dab> fullDabs;
+    preview.finish(fullDabs);
+    strokeProvisionalDabs_.clear();
+    strokePrevScreenOnlyBounds_ = CanvasRect{};
 
     strokeBounds_ = CanvasRect{};
     strokeFrameDirty_ = unionRect(strokeFrameDirty_, oldBounds);
     finalDirtyRect_ = unionRect(finalDirtyRect_, oldBounds);
 
-    if (!committed.empty()) {
+    if (!fullDabs.empty()) {
         if (strokeIsDirect_) {
-            backend_->stampDirect(committed.data(), static_cast<int>(committed.size()), DirectParams{0.6f});
-            directStampedCount_ += committed.size();
-            const CanvasRect addedRect = computeDabBounds(committed.data(), static_cast<int>(committed.size()));
+            backend_->stampDirect(fullDabs.data(), static_cast<int>(fullDabs.size()), DirectParams{0.6f});
+            directStampedCount_ = fullDabs.size();
+            const CanvasRect addedRect = computeDabBounds(fullDabs.data(), static_cast<int>(fullDabs.size()));
             strokeBounds_ = addedRect;
             strokeFrameDirty_ = unionRect(strokeFrameDirty_, addedRect);
             finalDirtyRect_ = unionRect(finalDirtyRect_, addedRect);
         } else {
             std::vector<Dab> symDabs;
-            expandSymmetryDabs(committed, strokeSymmetry_, symDabs);
+            expandSymmetryDabs(fullDabs, strokeSymmetry_, symDabs);
             backend_->stampWet(symDabs.data(), static_cast<int>(symDabs.size()));
             const CanvasRect addedRect = computeDabBounds(symDabs.data(), static_cast<int>(symDabs.size()));
             strokeBounds_ = addedRect;
@@ -1986,14 +1997,29 @@ int Engine::addStrokeSamples(const es_raw_sample* samples, int n) {
     strokeHadAdd_ = true;
 
     for (int i = 0; i < n; ++i) {
+        // Arrêt long suivi d'un nouveau mouvement : reconnaître la forme avant que le mouvement ne relance le trait.
+        if (strokeQuickShapeEnabled_ && !strokeQuickShapeApplied_ &&
+            (samples[i].t_ms - input_.lastSampleTimeMs()) >= 50.0 &&
+            input_.holdDurationAt(samples[i].t_ms) >= static_cast<double>(ES_QUICKSHAPE_HOLD_MS)) {
+            input_.flushPending(stepFiltered);
+            for (const StrokeSample& s : stepFiltered) {
+                strokeBrushSamples_.push_back(toBrushSample(s));
+            }
+            batchFiltered.insert(batchFiltered.end(), stepFiltered.begin(), stepFiltered.end());
+            stepFiltered.clear();
+            if (tryApplyQuickShape()) {
+                batchFiltered.clear();
+            }
+        }
         if (strokeQuickShapeApplied_) {
             // Forme redressée : le doigt édite la forme au lieu de tracer (coordonnées de toile via la vue du trait).
             const float w = strokeView_[6] * samples[i].sx + strokeView_[7] * samples[i].sy + strokeView_[8];
             const float invW = (std::abs(w) > 1e-6f) ? 1.0f / w : 1.0f;
             strokeFingerX_ = (strokeView_[0] * samples[i].sx + strokeView_[1] * samples[i].sy + strokeView_[2]) * invW;
             strokeFingerY_ = (strokeView_[3] * samples[i].sx + strokeView_[4] * samples[i].sy + strokeView_[5]) * invW;
-            if (!strokeShapeMoved_ && std::hypot(strokeFingerX_ - strokeShapeAnchorX_,
-                                                 strokeFingerY_ - strokeShapeAnchorY_) > 6.0f) {
+            // Zone morte testée en pixels d'écran (indépendante du zoom).
+            if (!strokeShapeMoved_ && std::hypot(samples[i].sx - strokeShapeAnchorSx_,
+                                                 samples[i].sy - strokeShapeAnchorSy_) > 4.0f * cfg_.dp_per_px) {
                 strokeShapeMoved_ = true; // au-delà du tremblement : la forme suit désormais le doigt
             }
             continue;
@@ -2007,7 +2033,9 @@ int Engine::addStrokeSamples(const es_raw_sample* samples, int n) {
                 strokeBrushSamples_.push_back(toBrushSample(s));
             }
         }
-        if (strokeQuickShapeEnabled_ && !strokeQuickShapeApplied_ && input_.holdDurationMs() >= 450.0) {
+        if (strokeQuickShapeEnabled_ && !strokeQuickShapeApplied_ &&
+            input_.holdDurationMs() >= static_cast<double>(ES_QUICKSHAPE_HOLD_MS) &&
+            strokeBrushSamples_.size() != strokeQuickShapeTriedCount_) {
             if (tryApplyQuickShape()) {
                 batchFiltered.clear();
             }
@@ -2880,6 +2908,34 @@ void Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
                 rawScreenDabs.insert(rawScreenDabs.end(), predProvisional.begin(), predProvisional.end());
             }
         }
+        // Sans prédiction : la queue vive relie le dernier point émis au doigt (au rayon de zone morte près),
+        // pour que le trait affiché aille jusqu'au doigt sans attendre le lever.
+        if ((predicted == nullptr || n <= 0) && !strokeQuickShapeApplied_ &&
+            input_.stringPullDp() <= 0.0f && !input_.hasPendingFirst()) {
+            float rsx = 0.0f, rsy = 0.0f, rtilt = 0.0f, rori = 0.0f, esx = 0.0f, esy = 0.0f;
+            input_.lastRawScreen(rsx, rsy, rtilt, rori);
+            input_.lastEmittedScreen(esx, esy);
+            const float d = std::hypot(rsx - esx, rsy - esy);
+            const float dead = input_.stillRadiusPx();
+            if (d > dead && d > 1e-4f) {
+                const float r = (d - dead) / d;
+                float cx = 0.0f;
+                float cy = 0.0f;
+                transformPoint(strokeView_, esx + (rsx - esx) * r, esy + (rsy - esy) * r, cx, cy);
+                const BrushSample tail{cx, cy,
+                                       static_cast<float>(std::max(0.0, input_.lastSampleTimeMs() - strokeFirstRaw_.tMs)),
+                                       strokeLastPressure_, rtilt, rori};
+                StrokeBuilder tb = strokeBuilder_;
+                std::vector<Dab> tc;
+                std::vector<Dab> tp;
+                tb.add(&tail, 1, tc, tp);
+                if (!tc.empty() || !tp.empty()) {
+                    // tc réévalue le dernier segment ouvert : remplace (et non complète) le provisoire.
+                    rawScreenDabs = std::move(tc);
+                    rawScreenDabs.insert(rawScreenDabs.end(), tp.begin(), tp.end());
+                }
+            }
+        }
         expandSymmetryDabs(rawScreenDabs, strokeSymmetry_, screenOnlyDabs);
     }
 
@@ -2891,6 +2947,11 @@ void Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
     if (finalMode_ && !finalDirtyRect_.empty()) {
         updateFinalTilesForRect(finalDirtyRect_);
         finalDirtyRect_ = CanvasRect{};
+    }
+
+    // Trait en cours et rien de changé depuis la dernière image : inutile de représenter (dirty vide = image complète).
+    if (strokeActive_ && dirty.empty() && screenOnlyDabs.empty()) {
+        return;
     }
 
     backend_->present(viewCanvasToScreen, dirty,

@@ -423,6 +423,7 @@ public:
                  const Dab* screenOnlyDabs, int nScreenOnly) override {
         (void)view;
         lastScreenOnlyCount_ = nScreenOnly;
+        lastScreenOnlyDabs_.assign(screenOnlyDabs, screenOnlyDabs + (screenOnlyDabs ? nScreenOnly : 0));
         ++presentCalls_;
         if (!ready_) {
             return;
@@ -483,6 +484,7 @@ public:
     }
 
     // --- Méthodes d'inspection pour les tests ---
+    const std::vector<Dab>& lastScreenOnlyDabs() const noexcept { return lastScreenOnlyDabs_; }
     std::vector<std::uint8_t> readActiveTile(int tx, int ty) const {
         return readTileFromBuffer(active_, tx, ty);
     }
@@ -845,6 +847,7 @@ private:
     int stampDirectCalls_ = 0;
     int setPresentOptionsCalls_ = 0;
     int lastScreenOnlyCount_ = 0;
+    std::vector<Dab> lastScreenOnlyDabs_;
 };
 
 } // namespace esquisse::test

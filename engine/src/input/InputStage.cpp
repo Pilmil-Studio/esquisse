@@ -55,7 +55,14 @@ double InputStage::holdDurationMs() const noexcept {
     if (!active_) {
         return 0.0;
     }
-    return std::max(0.0, lastSampleTimeMs_ - lastEmittedTimeMs_);
+    return std::max(0.0, std::min(lastSampleTimeMs_ - lastEmittedTimeMs_, lastSampleTimeMs_ - rawStillStartMs_));
+}
+
+double InputStage::holdDurationAt(double tMs) const noexcept {
+    if (!active_) {
+        return 0.0;
+    }
+    return std::max(0.0, std::min(tMs - lastEmittedTimeMs_, tMs - rawStillStartMs_));
 }
 
 void InputStage::lastRawCanvas(float& outX, float& outY) const noexcept {
@@ -63,13 +70,11 @@ void InputStage::lastRawCanvas(float& outX, float& outY) const noexcept {
     outY = prevRawCanvasY_;
 }
 
-void InputStage::resetNotch(float originSx, float originSy) noexcept {
-    notchOriginX_ = originSx;
-    notchOriginY_ = originSy;
-    notchZ1X_ = 0.0f;
-    notchZ2X_ = 0.0f;
-    notchZ1Y_ = 0.0f;
-    notchZ2Y_ = 0.0f;
+void InputStage::resetNotch(float sx, float sy) noexcept {
+    notchIc1X_ = 0.0;
+    notchIc2X_ = sx;
+    notchIc1Y_ = 0.0;
+    notchIc2Y_ = sy;
 }
 
 void InputStage::filterTremorNotch(float rawSx, float rawSy, double dtSec, float& outSx, float& outSy) noexcept {
@@ -82,37 +87,34 @@ void InputStage::filterTremorNotch(float rawSx, float rawSy, double dtSec, float
     const double fs = std::clamp(1.0 / std::max(dtSec, 1e-4), 30.0, 500.0);
     const float spdEst = std::hypot(filter_.smoothedDx(), filter_.smoothedDy());
     const float tSpd = std::clamp((spdEst - 300.0f) / 1200.0f, 0.0f, 1.0f);
-    const float q = std::max(0.2f, profile_.tremorNotchQMin + tSpd * (profile_.tremorNotchQMax - profile_.tremorNotchQMin));
+    const double q = std::max(0.2, static_cast<double>(profile_.tremorNotchQMin + tSpd * (profile_.tremorNotchQMax - profile_.tremorNotchQMin)));
     const double f0 = std::min(static_cast<double>(profile_.tremorNotchFreqHz), 0.42 * fs);
-    const double w0 = 2.0 * static_cast<double>(kPi) * f0 / fs;
-    const double sinW0 = std::sin(w0);
-    const double cosW0 = std::cos(w0);
-    const double alpha = sinW0 / (2.0 * static_cast<double>(q));
-    const double invA0 = 1.0 / (1.0 + alpha);
-    const float b0 = static_cast<float>(invA0);
-    const float b1 = static_cast<float>(-2.0 * cosW0 * invA0);
-    const float b2 = b0;
-    const float a1 = b1;
-    const float a2 = static_cast<float>((1.0 - alpha) * invA0);
 
-    const float ux = rawSx - notchOriginX_;
-    const float uy = rawSy - notchOriginY_;
+    // SVF trapézoïdal sans saut DC
+    const double g = std::tan(static_cast<double>(kPi) * f0 / fs);
+    const double k = 1.0 / q;
+    const double a1 = 1.0 / (1.0 + g * (g + k));
+    const double a2 = g * a1;
+    const double a3 = g * a2;
 
-    const float fx = b0 * ux + notchZ1X_;
-    notchZ1X_ = b1 * ux - a1 * fx + notchZ2X_;
-    notchZ2X_ = b2 * ux - a2 * fx;
+    const double v3x = static_cast<double>(rawSx) - notchIc2X_;
+    const double v1x = a1 * notchIc1X_ + a2 * v3x;
+    const double v2x = notchIc2X_ + a2 * notchIc1X_ + a3 * v3x;
+    notchIc1X_ = 2.0 * v1x - notchIc1X_;
+    notchIc2X_ = 2.0 * v2x - notchIc2X_;
+    outSx = rawSx - blend * static_cast<float>(k * v1x);
 
-    const float fy = b0 * uy + notchZ1Y_;
-    notchZ1Y_ = b1 * uy - a1 * fy + notchZ2Y_;
-    notchZ2Y_ = b2 * uy - a2 * fy;
-
-    outSx = rawSx + blend * ((notchOriginX_ + fx) - rawSx);
-    outSy = rawSy + blend * ((notchOriginY_ + fy) - rawSy);
+    const double v3y = static_cast<double>(rawSy) - notchIc2Y_;
+    const double v1y = a1 * notchIc1Y_ + a2 * v3y;
+    const double v2y = notchIc2Y_ + a2 * notchIc1Y_ + a3 * v3y;
+    notchIc1Y_ = 2.0 * v1y - notchIc1Y_;
+    notchIc2Y_ = 2.0 * v2y - notchIc2Y_;
+    outSy = rawSy - blend * static_cast<float>(k * v1y);
 }
 
 void InputStage::updateStillWindow(const RawSample& s) noexcept {
     stillWindow_.push_back(s);
-    const double maxKeepMs = std::max(100.0, static_cast<double>(profile_.stillCatchUpWindowMs) + 20.0);
+    const double maxKeepMs = std::max(100.0, static_cast<double>(profile_.stillCatchUpWindowMs) + 12.0);
     while (stillWindow_.size() > 1u && (s.tMs - stillWindow_.front().tMs) > maxKeepMs) {
         stillWindow_.pop_front();
     }
@@ -194,7 +196,7 @@ float InputStage::computeEffectivePressure(
     const float safeRange = std::max(profile_.simSpeedRangeDpPerMs, 1e-6f);
     const float speedNorm = std::clamp((smoothedSpeedDpPerMs_ - profile_.simSpeedMinDpPerMs) / safeRange, 0.0f, 1.0f);
     const float curvedSpeed = std::pow(speedNorm, profile_.simSpeedExponent);
-    const float pSpeed = 1.0f - curvedSpeed * profile_.simSpeedAttenuation + dwellAccumulator_ * profile_.simDwellBoost;
+    const float pSpeed = profile_.simBodyBasePressure - curvedSpeed * profile_.simBodySpeedAttenuation + dwellAccumulator_ * profile_.simDwellBoost;
 
     float p = pSpeed;
     if (touchMajor >= 0.0f && profile_.touchMajorWeight > 0.0f) {
@@ -282,7 +284,7 @@ void InputStage::flushPending(std::vector<StrokeSample>& out) {
         for (const auto& w : stillWindow_) {
             maxDist = std::max(maxDist, std::hypot(w.sx - meanSx, w.sy - meanSy));
         }
-        const float stillR = std::max(2.6f, profile_.stillCatchUpRadiusDp * dpPerPx_);
+        const float stillR = std::max(2.0f, profile_.stillCatchUpRadiusDp * dpPerPx_);
         if (maxDist <= stillR) {
             targetSx = meanSx;
             targetSy = meanSy;
@@ -355,6 +357,9 @@ void InputStage::begin(const RawSample& s, const InputProfile& p, const float vi
     caughtUpInHold_ = false;
     holdAnchorSx_ = s.sx;
     holdAnchorSy_ = s.sy;
+    rawStillAnchorSx_ = s.sx;
+    rawStillAnchorSy_ = s.sy;
+    rawStillStartMs_ = s.tMs;
     const auto [fx, fy] = filter_.filter(s.sx, s.sy, s.tMs);
 
     float cx = 0.0f;
@@ -398,18 +403,27 @@ void InputStage::add(const RawSample& s, std::vector<StrokeSample>& out) {
         return;
     }
 
+    const double rawDtMs = s.tMs - prevRaw_.tMs;
+    const float curSegLenPx = std::hypot(s.sx - prevRaw_.sx, s.sy - prevRaw_.sy);
     lastSampleTimeMs_ = std::max(lastSampleTimeMs_, s.tMs);
+    if (rawDtMs <= 1e-4 && curSegLenPx <= 1e-4f) {
+        return; // doublon historique/courant MotionEvent
+    }
+    const double rawDtSec = (rawDtMs > 1e-4) ? rawDtMs * 0.001 : (1.0 / 120.0);
+
+    const float rawDx = (s.sx - prevRaw_.sx) / static_cast<float>(rawDtSec);
+    const float rawDy = (s.sy - prevRaw_.sy) / static_cast<float>(rawDtSec);
+    const float rawSpeedSq = rawDx * rawDx + rawDy * rawDy;
 
     updateTouchMajorRange(s.touchMajor);
     updateStillWindow(s);
 
-    const double actualDtSec = (s.tMs - filter_.prevTimestampMs()) * 0.001;
-    const double segDtSec = (actualDtSec > 1e-4) ? actualDtSec : (1.0 / 120.0);
-
-    const float rawDx = (s.sx - prevRaw_.sx) / static_cast<float>(segDtSec);
-    const float rawDy = (s.sy - prevRaw_.sy) / static_cast<float>(segDtSec);
-    const float rawSpeedSq = rawDx * rawDx + rawDy * rawDy;
-    const float curSegLenPx = std::hypot(s.sx - prevRaw_.sx, s.sy - prevRaw_.sy);
+    const float stillR = std::max(2.0f, profile_.stillCatchUpRadiusDp * dpPerPx_);
+    if (!caughtUpInHold_ && std::hypot(s.sx - rawStillAnchorSx_, s.sy - rawStillAnchorSy_) > stillR) {
+        rawStillAnchorSx_ = s.sx;
+        rawStillAnchorSy_ = s.sy;
+        rawStillStartMs_ = s.tMs;
+    }
 
     float rawCx = 0.0f;
     float rawCy = 0.0f;
@@ -417,13 +431,12 @@ void InputStage::add(const RawSample& s, std::vector<StrokeSample>& out) {
 
     const bool useStringPull = profile_.stringPullDp > 0.0f;
 
-    // Rattrapage d'immobilité (après que le trait a démarré) : après ~85 ms dans le rayon de tremblement,
+    // Rattrapage d'immobilité (après que le trait a démarré) : après ~85-95 ms dans le rayon de tremblement,
     // on émet un unique point vers la moyenne lissée du doigt (pas le point brut) sans attendre la sortie
     // de la zone morte, puis on ignore les oscillations suivantes tant que le doigt reste immobile.
     if (!hasPendingFirst_ && hasLastEmitted_) {
-        const float stillR = std::max(2.6f, profile_.stillCatchUpRadiusDp * dpPerPx_);
         if (caughtUpInHold_) {
-            if (std::hypot(s.sx - holdAnchorSx_, s.sy - holdAnchorSy_) <= stillR * 1.15f) {
+            if (std::hypot(s.sx - holdAnchorSx_, s.sy - holdAnchorSy_) <= stillR * 1.35f) {
                 prevRawSegLenPx_ = curSegLenPx;
                 prevRaw_ = s;
                 prevRawCanvasX_ = rawCx;
@@ -433,12 +446,18 @@ void InputStage::add(const RawSample& s, std::vector<StrokeSample>& out) {
             caughtUpInHold_ = false;
             stillWindow_.clear();
             stillWindow_.push_back(s);
+            const double exitDt = std::max(0.016, rawDtSec);
+            filter_.resetTo(holdAnchorSx_, holdAnchorSy_,
+                            (s.sx - holdAnchorSx_) / static_cast<float>(exitDt),
+                            (s.sy - holdAnchorSy_) / static_cast<float>(exitDt),
+                            prevRaw_.tMs);
+            resetNotch(holdAnchorSx_, holdAnchorSy_);
         } else {
             // Vérifie si le doigt est resté dans un rayon fixe (anchor) et faible dispersion sur la fenêtre.
             bool windowStill = false;
             float meanSx = s.sx;
             float meanSy = s.sy;
-            if (stillWindow_.size() >= 3u &&
+            if (stillWindow_.size() >= 4u &&
                 (s.tMs - stillWindow_.front().tMs) >= static_cast<double>(profile_.stillCatchUpWindowMs)) {
                 double sumX = 0.0, sumY = 0.0;
                 for (const auto& w : stillWindow_) {
@@ -451,21 +470,23 @@ void InputStage::add(const RawSample& s, std::vector<StrokeSample>& out) {
                 for (const auto& w : stillWindow_) {
                     maxDist = std::max(maxDist, std::hypot(w.sx - meanSx, w.sy - meanSy));
                 }
-                const std::size_t kEdge = std::min<std::size_t>(3u, stillWindow_.size() / 2u);
+                const std::size_t kHalf = stillWindow_.size() / 2u;
                 double fX = 0.0, fY = 0.0, bX = 0.0, bY = 0.0;
-                for (std::size_t i = 0; i < kEdge; ++i) {
+                for (std::size_t i = 0; i < kHalf; ++i) {
                     fX += stillWindow_[i].sx;
                     fY += stillWindow_[i].sy;
                     const std::size_t bi = stillWindow_.size() - 1u - i;
                     bX += stillWindow_[bi].sx;
                     bY += stillWindow_[bi].sy;
                 }
-                const float drift = std::hypot(
-                    static_cast<float>((bX - fX) / static_cast<double>(kEdge)),
-                    static_cast<float>((bY - fY) / static_cast<double>(kEdge)));
-                // Rejette un mouvement lent continu (ex. 30 px/s) tout en acceptant le tremblement sur place.
-                windowStill = (maxDist <= stillR) && (drift <= stillR * 0.80f) &&
-                              (std::hypot(s.sx - meanSx, s.sy - meanSy) <= stillR);
+                const float driftDist = std::hypot(
+                    static_cast<float>((bX - fX) / static_cast<double>(kHalf)),
+                    static_cast<float>((bY - fY) / static_cast<double>(kHalf)));
+                const double spanSec = (s.tMs - stillWindow_.front().tMs) * 0.001;
+                const float driftSpeedHalfToHalf = (spanSec > 1e-4) ? (driftDist / static_cast<float>(spanSec)) : 0.0f;
+                windowStill = (maxDist <= stillR) &&
+                              (std::hypot(s.sx - meanSx, s.sy - meanSy) <= stillR) &&
+                              (driftSpeedHalfToHalf <= profile_.stillMaxDriftPxPerSec);
             }
 
             if (windowStill) {
@@ -578,14 +599,14 @@ void InputStage::add(const RawSample& s, std::vector<StrokeSample>& out) {
         // Après un sommet, le filtre repart à la vitesse réelle du doigt (et non de zéro, ce qui recréait le retard).
         filter_.resetTo(s.sx, s.sy, rawDx, rawDy, s.tMs);
         resetNotch(s.sx, s.sy);
-    } else if (actualDtSec * 1000.0 >= profile_.microStopMinGapMs && rawSpeedSq < microStopSq) {
+    } else if (rawDtSec * 1000.0 >= profile_.microStopMinGapMs && rawSpeedSq < microStopSq) {
         // Micro-arrêt : recaler l'état du filtre sur le point brut pour supprimer le retard accumulé.
         filter_.resetTo(s.sx, s.sy, 0.0f, 0.0f, s.tMs);
         resetNotch(s.sx, s.sy);
     } else {
         float notchSx = s.sx;
         float notchSy = s.sy;
-        filterTremorNotch(s.sx, s.sy, actualDtSec, notchSx, notchSy);
+        filterTremorNotch(s.sx, s.sy, rawDtSec, notchSx, notchSy);
         const auto filtered = filter_.filter(notchSx, notchSy, s.tMs);
         fx = filtered.first;
         fy = filtered.second;
@@ -661,6 +682,9 @@ void InputStage::end() {
     lastSampleTimeMs_ = 0.0;
     stillWindow_.clear();
     caughtUpInHold_ = false;
+    rawStillAnchorSx_ = 0.0f;
+    rawStillAnchorSy_ = 0.0f;
+    rawStillStartMs_ = 0.0;
     resetNotch(0.0f, 0.0f);
     filter_.reset();
 }

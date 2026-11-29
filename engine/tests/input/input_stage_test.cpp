@@ -1,4 +1,5 @@
 #include "input/InputStage.hpp"
+#include "brush/StrokeBuilder.hpp"
 
 #include <gtest/gtest.h>
 
@@ -798,6 +799,95 @@ TEST(InputStageTest, StabilizationBenchmarkAndCornerPreservation) {
         }
         if (stab == 0.0f) {
             EXPECT_LE(lag05, 9.5f);
+        }
+    }
+}
+
+TEST(InputStageTest, FingerSlowEllipseContinuousCoverageAndStableRadius) {
+    const double dt = 1000.0 / 120.0;
+    constexpr float kTwoPi = 6.28318530717958647692f;
+    const float cx = 400.0f;
+    const float cy = 400.0f;
+    const float rx = 180.0f;
+    const float ry = 60.0f;
+
+    std::vector<RawSample> raws;
+    double t = 0.0;
+    float theta = 0.0f;
+    while (theta < kTwoPi) {
+        const float sTheta = std::sin(theta);
+        const float speedPxMs = 0.05f + 0.75f * (sTheta * sTheta);
+
+        const float ex = cx + rx * std::cos(theta);
+        const float ey = cy + ry * std::sin(theta);
+
+        const float sec = static_cast<float>(t * 0.001);
+        const float tremX = 0.55f * std::sin(kTwoPi * 5.2f * sec) + 0.45f * std::cos(kTwoPi * 9.7f * sec);
+        const float tremY = 0.50f * std::cos(kTwoPi * 6.8f * sec) + 0.50f * std::sin(kTwoPi * 11.3f * sec);
+
+        raws.push_back(makeRaw(ex + tremX, ey + tremY, t, -1.0f, 9.0f));
+
+        const float ds = speedPxMs * static_cast<float>(dt);
+        const float drDtheta = std::hypot(rx * std::sin(theta), ry * std::cos(theta));
+        const float dTheta = (drDtheta > 1e-4f) ? (ds / drDtheta) : 0.01f;
+        theta += dTheta;
+        t += dt;
+    }
+
+    for (BrushPreset preset : {BrushPreset::Pencil, BrushPreset::Pen}) {
+        const BrushParams bp = presetParams(preset);
+        for (float stab : {0.0f, 0.5f}) {
+            InputStage stage;
+            const InputProfile prof = InputProfile::fromStabilization(stab);
+            stage.begin(raws.front(), prof, kIdentityView, kSmT510DpPerPx);
+            std::vector<StrokeSample> out;
+            for (std::size_t i = 1; i < raws.size(); ++i) {
+                stage.add(raws[i], out);
+            }
+            stage.flushPending(out);
+            stage.end();
+
+            ASSERT_GT(out.size(), 20u);
+
+            std::vector<BrushSample> bs;
+            bs.reserve(out.size());
+            for (const auto& s : out) {
+                bs.push_back(BrushSample{s.x, s.y, s.t, s.pressure, s.tilt, s.orientation});
+            }
+
+            const std::vector<Dab> dabs = buildStroke(bp, 12345u, bs.data(), static_cast<int>(bs.size()));
+            ASSERT_GT(dabs.size(), 30u);
+
+            for (std::size_t i = 0; i + 1 < dabs.size(); ++i) {
+                const float dist = std::hypot(dabs[i + 1].x - dabs[i].x, dabs[i + 1].y - dabs[i].y);
+                const float avgR = 0.5f * (dabs[i].radius + dabs[i + 1].radius);
+                const float maxAllowedDist = std::max(1.5f, avgR * bp.spacingRatio * 1.25f);
+                EXPECT_LE(dist, maxAllowedDist) << "Trou détecté entre tampons " << i << " et " << (i + 1)
+                                                << " pour preset " << static_cast<int>(preset) << " stab " << stab;
+            }
+
+            const std::size_t iStart = dabs.size() / 10u;
+            const std::size_t iEnd = dabs.size() - dabs.size() / 10u;
+            ASSERT_LT(iStart, iEnd);
+
+            std::vector<float> radii;
+            radii.reserve(iEnd - iStart);
+            for (std::size_t i = iStart; i < iEnd; ++i) {
+                radii.push_back(dabs[i].radius);
+            }
+            std::vector<float> sortedRadii = radii;
+            std::sort(sortedRadii.begin(), sortedRadii.end());
+            const float medianR = sortedRadii[sortedRadii.size() / 2u];
+            ASSERT_GT(medianR, 0.1f);
+
+            for (std::size_t i = 0; i < radii.size(); ++i) {
+                EXPECT_GE(radii[i], 0.70f * medianR)
+                    << "Rayon trop fin à l'indice " << (iStart + i) << " (rayon=" << radii[i]
+                    << ", médian=" << medianR << ") pour preset " << static_cast<int>(preset) << " stab " << stab;
+                EXPECT_LE(radii[i], 1.30f * medianR)
+                    << "Rayon trop épais à l'indice " << (iStart + i) << " (rayon=" << radii[i]
+                    << ", médian=" << medianR << ") pour preset " << static_cast<int>(preset) << " stab " << stab;
+            }
         }
     }
 }

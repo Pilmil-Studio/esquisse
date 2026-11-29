@@ -1896,10 +1896,11 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
                 }
             }
         }
-        const int sx0 = std::max(0, static_cast<int>(std::floor(minX)));
-        const int sy0 = std::max(0, static_cast<int>(std::floor(minY)));
-        const int sx1 = std::min(vp[2], static_cast<int>(std::ceil(maxX)));
-        const int sy1 = std::min(vp[3], static_cast<int>(std::ceil(maxY)));
+        // Marge de 2 px : évite une frange GL_LINEAR au bord d'une zone effacée (clearWet).
+        const int sx0 = std::max(0, static_cast<int>(std::floor(minX)) - 2);
+        const int sy0 = std::max(0, static_cast<int>(std::floor(minY)) - 2);
+        const int sx1 = std::min(vp[2], static_cast<int>(std::ceil(maxX)) + 2);
+        const int sy1 = std::min(vp[3], static_cast<int>(std::ceil(maxY)) + 2);
         if (sx0 >= sx1 || sy0 >= sy1) {
             return;
         }

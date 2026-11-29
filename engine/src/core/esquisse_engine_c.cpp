@@ -237,6 +237,10 @@ int es_stroke_constrain(es_engine* e, int constrained) {
     });
 }
 
+int es_stroke_shape_state(es_engine* e) {
+    return (e != nullptr && e->impl) ? e->impl->strokeShapeState() : 0;
+}
+
 int es_set_present_options(es_engine* e, uint32_t paper_color, float paper_grain, int grayscale,
                            int grid, float grid_spacing, uint32_t grid_color) {
     return guardCall(e, [=](esquisse::Engine& eng) {
