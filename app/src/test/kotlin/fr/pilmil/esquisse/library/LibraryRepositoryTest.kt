@@ -1,0 +1,113 @@
+package fr.pilmil.esquisse.library
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class LibraryRepositoryTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    @Test
+    fun createRenameDuplicateDeleteCarnetAndFeuillet() {
+        var now = 1_000L
+        val repo = LibraryRepository(tempFolder.root) {
+            now += 100L
+            now
+        }
+
+        val carnet = repo.createCarnet("Croquis de voyage")
+        assertTrue(File(tempFolder.root, "carnets/${carnet.meta.id}/meta.json").isFile)
+
+        val feuillet = repo.createFeuillet(
+            carnetId = carnet.meta.id,
+            title = "Gare du Nord",
+            paperColorArgb = PaperTint.GOLDEN_CREAM.argb,
+            gridType = GridType.DOTS,
+            widthPx = 1200,
+            heightPx = 1920,
+        )
+        assertNotNull(feuillet)
+        val sheet = feuillet!!
+        assertTrue(File(tempFolder.root, "carnets/${carnet.meta.id}/${sheet.meta.id}/meta.json").isFile)
+
+        // Simule un fichier moteur dans le dossier du feuillet
+        File(sheet.dir, "journal.bin").writeBytes(byteArrayOf(1, 2, 3, 4))
+
+        // Renommage
+        val renamedSheet = repo.renameFeuillet(carnet.meta.id, sheet.meta.id, "Quai 4")
+        assertEquals("Quai 4", renamedSheet?.title)
+        val renamedCarnet = repo.renameCarnet(carnet.meta.id, "Paris")
+        assertEquals("Paris", renamedCarnet?.title)
+
+        // Duplication de feuillet
+        val dupSheet = repo.duplicateFeuillet(carnet.meta.id, sheet.meta.id, "copie")
+        assertNotNull(dupSheet)
+        assertEquals("Quai 4 (copie)", dupSheet!!.meta.title)
+        assertEquals(PaperTint.GOLDEN_CREAM.argb, dupSheet.meta.paperColorArgb)
+        assertEquals(GridType.DOTS, dupSheet.meta.gridType)
+        assertTrue(File(dupSheet.dir, "journal.bin").isFile)
+
+        // Duplication de carnet
+        val dupCarnet = repo.duplicateCarnet(carnet.meta.id, "copie")
+        assertNotNull(dupCarnet)
+        assertEquals("Paris (copie)", dupCarnet!!.meta.title)
+        assertEquals(2, dupCarnet.feuillets.size)
+
+        // Suppression feuillet puis carnet
+        assertTrue(repo.deleteFeuillet(carnet.meta.id, dupSheet.meta.id))
+        assertEquals(1, repo.listFeuillets(carnet.meta.id).size)
+        assertTrue(repo.deleteCarnet(dupCarnet.meta.id))
+        assertEquals(1, repo.listCarnets().size)
+    }
+
+    @Test
+    fun corruptedMetaJsonFallsBackGracefullyWithoutCrashing() {
+        val repo = LibraryRepository(tempFolder.root) { 5000L }
+        val carnet = repo.createCarnet("Test")
+        val sheet = repo.createFeuillet(carnet.meta.id, "Feuille")!!
+
+        // Fichier JSON tronqué, fichier binaire aléatoire, et JSON avec mauvais types
+        File(carnet.dir, LibraryRepository.META_FILE).writeText("{ \"title\": \"abc")
+        File(sheet.dir, LibraryRepository.META_FILE).writeText(
+            """{"title": 42, "paperColorArgb": "not_int", "gridType": "bad", "widthPx": -10}""",
+        )
+
+        val carnets = repo.listCarnets()
+        assertEquals(1, carnets.size)
+        assertEquals(carnet.meta.id, carnets[0].meta.title)
+        val loadedSheet = carnets[0].feuillets.first()
+        assertEquals(sheet.meta.id, loadedSheet.meta.title)
+        assertEquals(PaperTint.DEFAULT.argb, loadedSheet.meta.paperColorArgb)
+        assertEquals(GridType.NONE, loadedSheet.meta.gridType)
+        assertEquals(0, loadedSheet.meta.widthPx)
+    }
+
+    @Test
+    fun pureWhitePaperTintIsNeverStored() {
+        val repo = LibraryRepository(tempFolder.root) { 1000L }
+        val carnet = repo.createCarnet("Carnet")
+        val sheet = repo.createFeuillet(
+            carnetId = carnet.meta.id,
+            title = "Test",
+            paperColorArgb = 0xFFFFFFFF.toInt(),
+        )!!
+        assertFalse(sheet.meta.paperColorArgb == 0xFFFFFFFF.toInt())
+        assertEquals(PaperTint.DEFAULT.argb, sheet.meta.paperColorArgb)
+
+        val updated = repo.updateFeuilletStyle(
+            carnet.meta.id,
+            sheet.meta.id,
+            paperColorArgb = 0xFFFFFFFF.toInt(),
+            gridType = GridType.ISO,
+        )!!
+        assertEquals(PaperTint.DEFAULT.argb, updated.paperColorArgb)
+        assertEquals(GridType.ISO, updated.gridType)
+    }
+}

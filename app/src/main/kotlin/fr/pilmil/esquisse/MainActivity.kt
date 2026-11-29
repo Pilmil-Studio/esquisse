@@ -6,8 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.MaterialTheme
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
-import fr.pilmil.esquisse.ui.SketchScreen
-import java.io.File
+import fr.pilmil.esquisse.ui.EsquisseApp
 
 /**
  * Activité principale d'Esquisse.
@@ -19,11 +18,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val defaultDocDir = File(filesDir, "carnets/carnet-1/feuillet-1").absolutePath
+        val launchNewSketch = intent?.action == ACTION_NEW_SKETCH
         setContent {
             MaterialTheme {
-                SketchScreen(
-                    documentDir = defaultDocDir,
+                EsquisseApp(
+                    launchNewSketch = launchNewSketch,
                     onCanvasCreated = { canvasViewRef = it },
                 )
             }
@@ -33,5 +32,9 @@ class MainActivity : ComponentActivity() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         canvasViewRef?.onHostTrimMemory(level)
+    }
+
+    companion object {
+        const val ACTION_NEW_SKETCH = "fr.pilmil.esquisse.ACTION_NEW_SKETCH"
     }
 }

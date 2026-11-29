@@ -1,0 +1,468 @@
+package fr.pilmil.esquisse.ui
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.canvas.EsquisseCanvasView
+import fr.pilmil.esquisse.engine.MemoryBudget
+import fr.pilmil.esquisse.library.CarnetEntry
+import fr.pilmil.esquisse.library.FeuilletEntry
+import fr.pilmil.esquisse.library.GridType
+import fr.pilmil.esquisse.library.LibraryRepository
+import fr.pilmil.esquisse.library.PaperTint
+import fr.pilmil.esquisse.prefs.OnboardingState
+import fr.pilmil.esquisse.prefs.OnboardingStep
+import fr.pilmil.esquisse.prefs.UserPreferencesStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+
+private enum class AppRoute {
+    WELCOME,
+    GALLERY,
+    CANVAS,
+}
+
+@Composable
+fun EsquisseApp(
+    launchNewSketch: Boolean,
+    onCanvasCreated: (EsquisseCanvasView?) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefsStore = remember(context) { UserPreferencesStore(context) }
+    val repository = remember(context) { LibraryRepository(context.filesDir) }
+    val prefsOrNull by prefsStore.preferencesFlow.collectAsState(initial = null)
+
+    val dm = context.resources.displayMetrics
+    val defaultPortraitSize = remember(dm.widthPixels, dm.heightPixels) {
+        val budget = MemoryBudget.measureAndCalculate(
+            context = context,
+            screenWidthPx = dm.widthPixels.coerceAtLeast(1920),
+            screenHeightPx = dm.heightPixels.coerceAtLeast(1200),
+        )
+        MemoryBudget.defaultPortraitCanvasSize(budget, dm.widthPixels, dm.heightPixels)
+    }
+
+    var route by rememberSaveable { mutableStateOf<AppRoute?>(null) }
+    var activeCarnetId by rememberSaveable { mutableStateOf("") }
+    var activeFeuilletId by rememberSaveable { mutableStateOf("") }
+    var activePromptBanner by rememberSaveable { mutableStateOf<String?>(null) }
+
+    var carnets by remember { mutableStateOf<List<CarnetEntry>>(emptyList()) }
+    var thumbVersion by remember { mutableIntStateOf(0) }
+    var onboardingState by remember { mutableStateOf(OnboardingState(step = OnboardingStep.COMPLETED)) }
+
+    val defaultCarnetName = context.getString(R.string.carnet_default_title, 1)
+    val defaultFeuilletName = context.getString(R.string.feuillet_default_title, 1)
+    val copySuffix = context.getString(R.string.copy_suffix)
+
+    suspend fun reloadLibrary() {
+        carnets = withContext(Dispatchers.IO) { repository.listCarnets() }
+    }
+
+    LaunchedEffect(prefsOrNull) {
+        val prefs = prefsOrNull ?: return@LaunchedEffect
+        if (route != null) {
+            if (carnets.isEmpty()) reloadLibrary()
+            return@LaunchedEffect
+        }
+
+        val initialData = withContext(Dispatchers.IO) {
+            val existing = repository.listCarnets()
+            if (launchNewSketch) {
+                val carnet = existing.firstOrNull() ?: repository.createCarnet(defaultCarnetName)
+                val sheet = repository.createFeuillet(
+                    carnetId = carnet.meta.id,
+                    title = context.getString(R.string.feuillet_default_title, carnet.feuillets.size + 1),
+                    widthPx = defaultPortraitSize.first,
+                    heightPx = defaultPortraitSize.second,
+                )!!
+                Triple(repository.listCarnets(), sheet, AppRoute.CANVAS)
+            } else if (!prefs.onboardingCompleted) {
+                val first = repository.ensureInitialFeuillet(
+                    defaultCarnetTitle = defaultCarnetName,
+                    defaultFeuilletTitle = defaultFeuilletName,
+                    widthPx = defaultPortraitSize.first,
+                    heightPx = defaultPortraitSize.second,
+                )
+                Triple(repository.listCarnets(), first, AppRoute.WELCOME)
+            } else {
+                val last = repository.findFeuillet(prefs.lastCarnetId, prefs.lastFeuilletId)
+                if (last != null) {
+                    Triple(existing, last, AppRoute.CANVAS)
+                } else {
+                    Triple(existing, null, AppRoute.GALLERY)
+                }
+            }
+        }
+
+        carnets = initialData.first
+        val targetSheet = initialData.second
+        if (targetSheet != null) {
+            activeCarnetId = targetSheet.carnetId
+            activeFeuilletId = targetSheet.meta.id
+            if (initialData.third == AppRoute.CANVAS) {
+                prefsStore.setLastOpenedFeuillet(targetSheet.carnetId, targetSheet.meta.id)
+            }
+        } else {
+            activeCarnetId = carnets.firstOrNull()?.meta?.id ?: ""
+        }
+        onboardingState = if (!prefs.onboardingCompleted && !launchNewSketch) {
+            OnboardingState(
+                step = OnboardingStep.WELCOME,
+                handedness = prefs.handedness,
+                inputProfile = prefs.inputProfile,
+            )
+        } else {
+            OnboardingState(
+                step = OnboardingStep.COMPLETED,
+                handedness = prefs.handedness,
+                inputProfile = prefs.inputProfile,
+            )
+        }
+        route = initialData.third
+    }
+
+    val prefs = prefsOrNull
+    val currentRoute = route
+    if (prefs == null || currentRoute == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(EsquisseColors.StationeryBg),
+        )
+        return
+    }
+
+    fun openFeuillet(feuillet: FeuilletEntry, promptBanner: String? = null) {
+        activeCarnetId = feuillet.carnetId
+        activeFeuilletId = feuillet.meta.id
+        activePromptBanner = promptBanner
+        route = AppRoute.CANVAS
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                repository.markFeuilletOpened(feuillet.carnetId, feuillet.meta.id)
+            }
+            prefsStore.setLastOpenedFeuillet(feuillet.carnetId, feuillet.meta.id)
+            reloadLibrary()
+        }
+    }
+
+    when (currentRoute) {
+        AppRoute.WELCOME -> {
+            WelcomeOnboardingScreen(
+                handedness = onboardingState.handedness,
+                inputProfile = onboardingState.inputProfile,
+                onSelectHandedness = { hand ->
+                    onboardingState = onboardingState.updatePreferences(handedness = hand)
+                },
+                onSelectInputProfile = { profile ->
+                    onboardingState = onboardingState.updatePreferences(inputProfile = profile)
+                },
+                onStart = {
+                    val chosen = onboardingState
+                    onboardingState = chosen.startSandbox()
+                    scope.launch {
+                        prefsStore.setOnboardingResult(
+                            completed = false,
+                            handedness = chosen.handedness,
+                            inputProfile = chosen.inputProfile,
+                        )
+                        val sheet = withContext(Dispatchers.IO) {
+                            repository.findFeuillet(activeCarnetId, activeFeuilletId)
+                                ?: repository.ensureInitialFeuillet(
+                                    defaultCarnetTitle = defaultCarnetName,
+                                    defaultFeuilletTitle = defaultFeuilletName,
+                                    widthPx = defaultPortraitSize.first,
+                                    heightPx = defaultPortraitSize.second,
+                                )
+                        }
+                        openFeuillet(sheet)
+                    }
+                },
+                onSkip = {
+                    val skipped = onboardingState.skipWelcome()
+                    onboardingState = skipped
+                    scope.launch {
+                        prefsStore.setOnboardingResult(
+                            completed = true,
+                            handedness = skipped.handedness,
+                            inputProfile = skipped.inputProfile,
+                        )
+                        val sheet = withContext(Dispatchers.IO) {
+                            repository.findFeuillet(activeCarnetId, activeFeuilletId)
+                                ?: repository.ensureInitialFeuillet(
+                                    defaultCarnetTitle = defaultCarnetName,
+                                    defaultFeuilletTitle = defaultFeuilletName,
+                                    widthPx = defaultPortraitSize.first,
+                                    heightPx = defaultPortraitSize.second,
+                                )
+                        }
+                        openFeuillet(sheet)
+                    }
+                },
+            )
+        }
+
+        AppRoute.GALLERY -> {
+            GalleryScreen(
+                carnets = carnets,
+                selectedCarnetId = activeCarnetId,
+                thumbVersion = thumbVersion,
+                onSelectCarnet = { id -> activeCarnetId = id },
+                onOpenFeuillet = { feuillet -> openFeuillet(feuillet) },
+                onCreateQuickFeuillet = { carnetId, w, h ->
+                    scope.launch {
+                        val sheet = withContext(Dispatchers.IO) {
+                            val existingCount = repository.listFeuillets(carnetId).size
+                            repository.createFeuillet(
+                                carnetId = carnetId,
+                                title = context.getString(R.string.feuillet_default_title, existingCount + 1),
+                                paperColorArgb = PaperTint.DEFAULT.argb,
+                                gridType = GridType.NONE,
+                                widthPx = w,
+                                heightPx = h,
+                            )
+                        }
+                        reloadLibrary()
+                        if (sheet != null) openFeuillet(sheet)
+                    }
+                },
+                onCreateCustomFeuillet = { carnetId, title, paperArgb, gridType, w, h ->
+                    scope.launch {
+                        val sheet = withContext(Dispatchers.IO) {
+                            repository.createFeuillet(
+                                carnetId = carnetId,
+                                title = title,
+                                paperColorArgb = paperArgb,
+                                gridType = gridType,
+                                widthPx = w,
+                                heightPx = h,
+                            )
+                        }
+                        reloadLibrary()
+                        if (sheet != null) openFeuillet(sheet)
+                    }
+                },
+                onRenameFeuillet = { carnetId, feuilletId, newTitle ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            repository.renameFeuillet(carnetId, feuilletId, newTitle)
+                        }
+                        reloadLibrary()
+                    }
+                },
+                onUpdateFeuilletStyle = { carnetId, feuilletId, paperArgb, gridType ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            repository.updateFeuilletStyle(carnetId, feuilletId, paperArgb, gridType)
+                        }
+                        reloadLibrary()
+                    }
+                },
+                onDuplicateFeuillet = { carnetId, feuilletId ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            repository.duplicateFeuillet(carnetId, feuilletId, copySuffix)
+                        }
+                        reloadLibrary()
+                    }
+                },
+                onDeleteFeuillet = { carnetId, feuilletId ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            repository.deleteFeuillet(carnetId, feuilletId)
+                        }
+                        reloadLibrary()
+                    }
+                },
+                onCreateCarnet = { title, coverColorArgb ->
+                    scope.launch {
+                        val created = withContext(Dispatchers.IO) {
+                            repository.createCarnet(title, coverColorArgb)
+                        }
+                        activeCarnetId = created.meta.id
+                        reloadLibrary()
+                    }
+                },
+                onRenameCarnet = { carnetId, newTitle ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            repository.renameCarnet(carnetId, newTitle)
+                        }
+                        reloadLibrary()
+                    }
+                },
+                onDuplicateCarnet = { carnetId ->
+                    scope.launch {
+                        val dup = withContext(Dispatchers.IO) {
+                            repository.duplicateCarnet(carnetId, copySuffix)
+                        }
+                        reloadLibrary()
+                        if (dup != null) activeCarnetId = dup.meta.id
+                    }
+                },
+                onDeleteCarnet = { carnetId ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            repository.deleteCarnet(carnetId)
+                        }
+                        reloadLibrary()
+                        if (activeCarnetId == carnetId) {
+                            activeCarnetId = carnets.firstOrNull()?.meta?.id ?: ""
+                        }
+                    }
+                },
+                onOpenWithPrompt = { carnetId, promptText, w, h ->
+                    scope.launch {
+                        val sheet = withContext(Dispatchers.IO) {
+                            val existingCount = repository.listFeuillets(carnetId).size
+                            repository.createFeuillet(
+                                carnetId = carnetId,
+                                title = context.getString(R.string.feuillet_default_title, existingCount + 1),
+                                paperColorArgb = PaperTint.DEFAULT.argb,
+                                gridType = GridType.NONE,
+                                widthPx = w,
+                                heightPx = h,
+                            )
+                        }
+                        reloadLibrary()
+                        if (sheet != null) openFeuillet(sheet, promptBanner = promptText)
+                    }
+                },
+                onReplayGestures = {
+                    scope.launch {
+                        val target = withContext(Dispatchers.IO) {
+                            repository.findFeuillet(activeCarnetId, activeFeuilletId)
+                                ?: carnets.firstOrNull { it.meta.id == activeCarnetId }?.feuillets?.firstOrNull()
+                                ?: repository.ensureInitialFeuillet(
+                                    defaultCarnetTitle = defaultCarnetName,
+                                    defaultFeuilletTitle = defaultFeuilletName,
+                                    widthPx = defaultPortraitSize.first,
+                                    heightPx = defaultPortraitSize.second,
+                                )
+                        }
+                        reloadLibrary()
+                        onboardingState = onboardingState.replayGestures()
+                        openFeuillet(target)
+                    }
+                },
+            )
+        }
+
+        AppRoute.CANVAS -> {
+            val activeFeuillet = remember(carnets, activeCarnetId, activeFeuilletId) {
+                carnets.firstOrNull { it.meta.id == activeCarnetId }
+                    ?.feuillets?.firstOrNull { it.meta.id == activeFeuilletId }
+                    ?: repository.findFeuillet(activeCarnetId, activeFeuilletId)
+            }
+            if (activeFeuillet == null) {
+                route = AppRoute.GALLERY
+                return
+            }
+
+            SketchScreen(
+                feuillet = activeFeuillet,
+                preferences = prefs,
+                onboardingState = onboardingState,
+                initialPromptBanner = activePromptBanner,
+                onBackToGallery = { thumbBitmap ->
+                    route = AppRoute.GALLERY
+                    if (thumbBitmap != null) {
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                val out = ByteArrayOutputStream()
+                                thumbBitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+                                thumbBitmap.recycle()
+                                LibraryRepository.atomicWriteBytes(
+                                    activeFeuillet.thumbFile,
+                                    out.toByteArray(),
+                                )
+                            }
+                            thumbVersion++
+                            reloadLibrary()
+                        }
+                    } else {
+                        scope.launch { reloadLibrary() }
+                    }
+                },
+                onCanvasCreated = onCanvasCreated,
+                onGestureEvent = { event ->
+                    onboardingState = onboardingState.onGestureEvent(event)
+                },
+                onStylusAutoDetected = {
+                    scope.launch { prefsStore.markStylusAutoDetected() }
+                },
+                onToggleStylusOnly = { enabled ->
+                    scope.launch { prefsStore.setStylusOnlyMode(enabled) }
+                },
+                onPalmThresholdChange = { mm ->
+                    scope.launch { prefsStore.setPalmThresholdMm(mm) }
+                },
+                onChangeHandedness = { hand ->
+                    scope.launch { prefsStore.setHandedness(hand) }
+                },
+                onCommitColor = { argb ->
+                    scope.launch { prefsStore.pushRecentColor(argb) }
+                },
+                onFinishSandbox = {
+                    val wasReplay = onboardingState.replayMode
+                    onboardingState = onboardingState.finishSandbox()
+                    if (wasReplay) {
+                        scope.launch {
+                            prefsStore.setOnboardingResult(
+                                completed = true,
+                                handedness = prefs.handedness,
+                                inputProfile = prefs.inputProfile,
+                            )
+                        }
+                    }
+                },
+                onChooseBlankSheet = {
+                    val done = onboardingState.chooseBlankSheet()
+                    onboardingState = done
+                    scope.launch {
+                        prefsStore.setOnboardingResult(
+                            completed = true,
+                            handedness = prefs.handedness,
+                            inputProfile = prefs.inputProfile,
+                        )
+                    }
+                },
+                onChooseIcebreaker = {
+                    val done = onboardingState.chooseIcebreaker()
+                    onboardingState = done
+                    scope.launch {
+                        prefsStore.setOnboardingResult(
+                            completed = true,
+                            handedness = prefs.handedness,
+                            inputProfile = prefs.inputProfile,
+                        )
+                    }
+                },
+                onDismissIcebreaker = {
+                    onboardingState = onboardingState.dismissIcebreaker()
+                },
+                onReplayGestures = {
+                    onboardingState = onboardingState.replayGestures()
+                },
+            )
+        }
+    }
+}

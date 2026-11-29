@@ -2,11 +2,15 @@ package fr.pilmil.esquisse.canvas
 
 import android.content.ComponentCallbacks2
 import android.content.Context
+import android.graphics.Bitmap
 import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.EGLContext
 import android.opengl.GLES20
+import android.os.Handler
+import android.os.Looper
 import android.view.MotionEvent
+import android.view.PixelCopy
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.compose.runtime.Composable
@@ -23,6 +27,7 @@ import fr.pilmil.esquisse.engine.EsquisseEngine
 import fr.pilmil.esquisse.engine.MemoryBudget
 import fr.pilmil.esquisse.engine.RawSampleBuffer
 import fr.pilmil.esquisse.input.GestureArbiter
+import fr.pilmil.esquisse.input.GestureEvent
 import fr.pilmil.esquisse.input.MotionEventConverter
 import fr.pilmil.esquisse.input.PointerTool
 import fr.pilmil.esquisse.input.TouchAction
@@ -30,6 +35,8 @@ import fr.pilmil.esquisse.input.ViewTransform
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 /**
  * Spécification EGL demandant un contexte OpenGL ES 3.0 avec repli sur EGLSpec.V14.
@@ -103,11 +110,16 @@ class StrokeRenderBatch {
 class EsquisseCanvasView(
     context: Context,
     private val documentDir: String,
+    requestedCanvasWidth: Int = 0,
+    requestedCanvasHeight: Int = 0,
     initialTransform: ViewTransform,
     hasRestoredTransform: Boolean,
     private val onHistoryChanged: (canUndo: Boolean, canRedo: Boolean) -> Unit,
-    private val onHistoryActionConfirmed: () -> Unit,
+    private val onHistoryActionConfirmed: (isUndo: Boolean) -> Unit,
     private val onTransformChanged: (ViewTransform) -> Unit,
+    private val onViewReset: () -> Unit = {},
+    private val onStrokeDrawingChanged: (Boolean) -> Unit = {},
+    private val onGestureEvent: (GestureEvent) -> Unit = {},
 ) : SurfaceView(context), GLFrontBufferedRenderer.Callback<StrokeRenderBatch> {
 
     var brushType: Int = EsquisseConstants.BRUSH_PENCIL
@@ -115,17 +127,40 @@ class EsquisseCanvasView(
     var brushOpacity: Float = 0.95f
     var brushColorArgb: Int = 0xFF1E1E20.toInt()
 
+    var stylusOnly: Boolean
+        get() = arbiter.stylusOnly
+        set(value) {
+            arbiter.stylusOnly = value
+        }
+
+    var allowUndoRedoGestures: Boolean
+        get() = arbiter.allowUndoRedoGestures
+        set(value) {
+            arbiter.allowUndoRedoGestures = value
+        }
+
+    var palmThresholdMm: Float = GestureArbiter.DEFAULT_PALM_THRESHOLD_MM
+        set(value) {
+            field = value
+            arbiter.palmTouchMajorPx = GestureArbiter.mmToPx(value, resources.displayMetrics.xdpi)
+        }
+
     private val budget = MemoryBudget.measureAndCalculate(
         context = context,
         screenWidthPx = context.resources.displayMetrics.widthPixels.coerceAtLeast(1920),
         screenHeightPx = context.resources.displayMetrics.heightPixels.coerceAtLeast(1200),
     )
+    private val resolvedCanvasSize = if (requestedCanvasWidth > 0 && requestedCanvasHeight > 0) {
+        MemoryBudget.clampDimensionsToBudget(requestedCanvasWidth, requestedCanvasHeight, budget)
+    } else {
+        budget.canvasWidth to budget.canvasHeight
+    }
     private val dpPerPx: Float = context.resources.displayMetrics.density.coerceAtLeast(1f)
 
     private val engine = EsquisseEngine(
         budgetBytes = budget.engineBudgetBytes,
-        canvasWidth = budget.canvasWidth,
-        canvasHeight = budget.canvasHeight,
+        canvasWidth = resolvedCanvasSize.first,
+        canvasHeight = resolvedCanvasSize.second,
         dpPerPx = dpPerPx,
     )
 
@@ -185,6 +220,10 @@ class EsquisseCanvasView(
 
     private val arbiter = GestureArbiter(
         initialTransform = initialTransform,
+        palmTouchMajorPx = GestureArbiter.mmToPx(
+            GestureArbiter.DEFAULT_PALM_THRESHOLD_MM,
+            context.resources.displayMetrics.xdpi,
+        ),
         listener = object : GestureArbiter.Listener {
             override fun onStrokeBegin(
                 sx: Float,
@@ -198,9 +237,14 @@ class EsquisseCanvasView(
             ) {
                 activeStrokeTrack = true
                 wasStrokeEnding = false
+                post { onStrokeDrawingChanged(true) }
                 val batch = acquireBatch()
                 batch.isBegin = true
-                batch.brush = if (isEraser) EsquisseConstants.BRUSH_ERASER else brushType
+                batch.brush = if (isEraser) {
+                    EsquisseConstants.BRUSH_ERASER
+                } else {
+                    EsquisseConstants.toV1EngineBrush(brushType)
+                }
                 batch.baseRadius = brushRadiusPx
                 batch.colorArgb = brushColorArgb
                 batch.opacity = brushOpacity
@@ -224,11 +268,13 @@ class EsquisseCanvasView(
             override fun onStrokeEnd() {
                 activeStrokeTrack = false
                 wasStrokeEnding = true
+                post { onStrokeDrawingChanged(false) }
             }
 
             override fun onStrokeCancel() {
                 activeStrokeTrack = false
                 wasStrokeEnding = false
+                post { onStrokeDrawingChanged(false) }
                 frontBufferedRenderer.cancel()
                 commandQueue.add(acquireBatch().apply { isCancel = true })
                 frontBufferedRenderer.renderMultiBufferedLayer(mutableListOf())
@@ -251,9 +297,14 @@ class EsquisseCanvasView(
 
             override fun onResetView() {
                 resetView()
+                post { onViewReset() }
             }
         },
-    )
+    ).apply {
+        gestureEventObserver = { event ->
+            post { onGestureEvent(event) }
+        }
+    }
 
     private val surfaceSizeCallback = object : SurfaceHolder.Callback {
         override fun surfaceCreated(holder: SurfaceHolder) = Unit
@@ -449,15 +500,29 @@ class EsquisseCanvasView(
         val action = MotionEventConverter.toTouchAction(event) ?: return super.onTouchEvent(event)
         if (action == TouchAction.DOWN) {
             requestUnbufferedDispatch(event)
+            activePointerId = event.getPointerId(0)
+            activeToolIsStylus = MotionEventConverter.toPointerTool(event, 0).isStylusOrEraser()
         }
         motionPredictor?.record(event)
 
         MotionEventConverter.resolveTwoPointers(event, action, pointerCoords)
-        val primaryTool = MotionEventConverter.toPointerTool(event, 0)
-        val pressure0 = MotionEventConverter.normalizePressure(event, 0, event.getPressure(0))
-        val touchMajor0 = MotionEventConverter.sanitizeTouchMajor(event.getTouchMajor(0))
-        val tilt0 = MotionEventConverter.sanitizeAngle(event.getAxisValue(MotionEvent.AXIS_TILT, 0))
-        val ori0 = MotionEventConverter.sanitizeAngle(event.getOrientation(0))
+        val trackedIdx = if (activeStrokeTrack && activeToolIsStylus && activePointerId != MotionEvent.INVALID_POINTER_ID) {
+            event.findPointerIndex(activePointerId).takeIf { it >= 0 } ?: 0
+        } else {
+            0
+        }
+        val primaryTool = MotionEventConverter.toPointerTool(event, trackedIdx)
+        val pressure0 = MotionEventConverter.normalizePressure(event, trackedIdx, event.getPressure(trackedIdx))
+        val touchMajor0 = MotionEventConverter.sanitizeTouchMajor(event.getTouchMajor(trackedIdx))
+        val tilt0 = MotionEventConverter.sanitizeAngle(event.getAxisValue(MotionEvent.AXIS_TILT, trackedIdx))
+        val ori0 = MotionEventConverter.sanitizeAngle(event.getOrientation(trackedIdx))
+        val secondaryTool = if (action == TouchAction.POINTER_DOWN) {
+            MotionEventConverter.toPointerTool(event, event.actionIndex)
+        } else {
+            PointerTool.FINGER
+        }
+        val isActivePointerUp = action == TouchAction.POINTER_UP &&
+            event.getPointerId(event.actionIndex) == activePointerId
 
         wasStrokeEnding = false
         arbiter.onTouchEvent(
@@ -465,19 +530,25 @@ class EsquisseCanvasView(
             pointerCount = event.pointerCount,
             tMs = event.eventTime.toDouble(),
             primaryTool = primaryTool,
-            sx0 = pointerCoords[0],
-            sy0 = pointerCoords[1],
+            sx0 = if (activeStrokeTrack && activeToolIsStylus) event.getX(trackedIdx) else pointerCoords[0],
+            sy0 = if (activeStrokeTrack && activeToolIsStylus) event.getY(trackedIdx) else pointerCoords[1],
             pressure0 = pressure0,
             touchMajor0 = touchMajor0,
             tilt0 = tilt0,
             orientation0 = ori0,
             sx1 = pointerCoords[2],
             sy1 = pointerCoords[3],
+            isStylusPrimaryButton = MotionEventConverter.isStylusPrimaryButtonPressed(event),
+            secondaryTool = secondaryTool,
+            isActiveStrokePointerUp = isActivePointerUp,
         )
 
-        if (action == TouchAction.MOVE && activeStrokeTrack && event.pointerCount == 1 && primaryTool != PointerTool.UNKNOWN) {
+        if (action == TouchAction.MOVE && activeStrokeTrack &&
+            (event.pointerCount == 1 || activeToolIsStylus) &&
+            primaryTool != PointerTool.UNKNOWN
+        ) {
             val batch = acquireBatch()
-            MotionEventConverter.extractSamplesInto(event, batch.samples, 0)
+            MotionEventConverter.extractSamplesInto(event, batch.samples, trackedIdx)
             val predEvent = motionPredictor?.predict()
             if (predEvent != null) {
                 MotionEventConverter.extractSamplesInto(predEvent, batch.predicted, 0)
@@ -485,12 +556,18 @@ class EsquisseCanvasView(
             }
             commandQueue.add(batch)
             requestFrontFrame()
-        } else if ((action == TouchAction.UP || action == TouchAction.POINTER_DOWN) && wasStrokeEnding) {
+        } else if ((action == TouchAction.UP || action == TouchAction.POINTER_DOWN || action == TouchAction.POINTER_UP) &&
+            wasStrokeEnding
+        ) {
             val endBatch = acquireBatch()
             endBatch.isEnd = true
             commandQueue.add(endBatch)
             // Le rendu multi-tampons vide la file (fin du trait comprise) puis redessine tout.
             frontBufferedRenderer.commit()
+        }
+        if (action == TouchAction.UP || action == TouchAction.CANCEL) {
+            activePointerId = MotionEvent.INVALID_POINTER_ID
+            activeToolIsStylus = false
         }
         wasStrokeEnding = false
         return true
@@ -498,6 +575,8 @@ class EsquisseCanvasView(
 
     private var activeStrokeTrack = false
     private var wasStrokeEnding = false
+    private var activePointerId = MotionEvent.INVALID_POINTER_ID
+    private var activeToolIsStylus = false
 
     fun undo() {
         frontBufferedRenderer.execute {
@@ -508,7 +587,7 @@ class EsquisseCanvasView(
                     canUndoState = true
                     canRedoState = true
                     post {
-                        onHistoryActionConfirmed()
+                        onHistoryActionConfirmed(true)
                         onHistoryChanged(canUndoState, canRedoState)
                     }
                 } else if (rc == 0) {
@@ -529,7 +608,7 @@ class EsquisseCanvasView(
                     canUndoState = true
                     canRedoState = true
                     post {
-                        onHistoryActionConfirmed()
+                        onHistoryActionConfirmed(false)
                         onHistoryChanged(canUndoState, canRedoState)
                     }
                 } else if (rc == 0) {
@@ -580,6 +659,50 @@ class EsquisseCanvasView(
             if (docOpened && glInitialized) {
                 engine.docCheckpoint()
             }
+        }
+    }
+
+    /**
+     * Capture la surface courante via [PixelCopy], puis renvoie une miniature réduite
+     * à [maxSide] pixels maximum (512 px par défaut).
+     */
+    fun captureThumbnail(maxSide: Int = 512, onResult: (Bitmap?) -> Unit) {
+        val w = width
+        val h = height
+        if (destroyed || w <= 0 || h <= 0 || !holder.surface.isValid) {
+            onResult(null)
+            return
+        }
+        val raw = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        try {
+            PixelCopy.request(
+                this,
+                raw,
+                { copyResult ->
+                    if (copyResult != PixelCopy.SUCCESS) {
+                        raw.recycle()
+                        onResult(null)
+                        return@request
+                    }
+                    val longest = max(w, h)
+                    if (longest <= maxSide) {
+                        onResult(raw)
+                    } else {
+                        val scale = maxSide.toFloat() / longest.toFloat()
+                        val targetW = (w * scale).roundToInt().coerceAtLeast(1)
+                        val targetH = (h * scale).roundToInt().coerceAtLeast(1)
+                        val scaled = Bitmap.createScaledBitmap(raw, targetW, targetH, true)
+                        if (scaled !== raw) {
+                            raw.recycle()
+                        }
+                        onResult(scaled)
+                    }
+                },
+                Handler(Looper.getMainLooper()),
+            )
+        } catch (_: IllegalArgumentException) {
+            raw.recycle()
+            onResult(null)
         }
     }
 

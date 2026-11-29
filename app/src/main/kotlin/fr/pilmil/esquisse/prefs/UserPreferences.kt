@@ -1,0 +1,253 @@
+package fr.pilmil.esquisse.prefs
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import fr.pilmil.esquisse.input.GestureArbiter
+import fr.pilmil.esquisse.input.GestureEvent
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+enum class Handedness {
+    RIGHT_HANDED, // Curseurs à gauche
+    LEFT_HANDED, // Curseurs à droite
+}
+
+enum class InputProfile {
+    FINGER_OR_SIMPLE_STYLUS,
+    PRESSURE_STYLUS,
+}
+
+enum class OnboardingStep {
+    WELCOME,
+    SANDBOX,
+    ICEBREAKER_CHOICE,
+    COMPLETED,
+}
+
+/**
+ * État pur de l'onboarding (3 étapes légères selon `specs/ux-onboarding.md`),
+ * testable directement sur JVM.
+ */
+data class OnboardingState(
+    val step: OnboardingStep = OnboardingStep.WELCOME,
+    val handedness: Handedness = Handedness.RIGHT_HANDED,
+    val inputProfile: InputProfile = InputProfile.FINGER_OR_SIMPLE_STYLUS,
+    val hasDrawnStroke: Boolean = false,
+    val hasUndoneTwoFingers: Boolean = false,
+    val hasTransformedCanvas: Boolean = false,
+    val icebreakerActive: Boolean = false,
+    val replayMode: Boolean = false,
+) {
+    val allGesturesCompleted: Boolean
+        get() = hasDrawnStroke && hasUndoneTwoFingers && hasTransformedCanvas
+
+    fun updatePreferences(
+        handedness: Handedness = this.handedness,
+        inputProfile: InputProfile = this.inputProfile,
+    ): OnboardingState = copy(handedness = handedness, inputProfile = inputProfile)
+
+    fun startSandbox(): OnboardingState = copy(
+        step = OnboardingStep.SANDBOX,
+        hasDrawnStroke = false,
+        hasUndoneTwoFingers = false,
+        hasTransformedCanvas = false,
+        replayMode = false,
+    )
+
+    fun skipWelcome(): OnboardingState = copy(
+        step = OnboardingStep.COMPLETED,
+        handedness = Handedness.RIGHT_HANDED,
+        inputProfile = InputProfile.FINGER_OR_SIMPLE_STYLUS,
+        icebreakerActive = false,
+        replayMode = false,
+    )
+
+    fun onGestureEvent(event: GestureEvent): OnboardingState {
+        if (step != OnboardingStep.SANDBOX) return this
+        return when (event) {
+            GestureEvent.StrokeStarted -> copy(hasDrawnStroke = true)
+            GestureEvent.TwoFingerUndo -> copy(hasUndoneTwoFingers = true)
+            GestureEvent.CanvasTransformed -> copy(hasTransformedCanvas = true)
+            else -> this
+        }
+    }
+
+    fun finishSandbox(): OnboardingState = if (replayMode) {
+        copy(step = OnboardingStep.COMPLETED, replayMode = false)
+    } else {
+        copy(step = OnboardingStep.ICEBREAKER_CHOICE)
+    }
+
+    fun chooseBlankSheet(): OnboardingState = copy(
+        step = OnboardingStep.COMPLETED,
+        icebreakerActive = false,
+        replayMode = false,
+    )
+
+    fun chooseIcebreaker(): OnboardingState = copy(
+        step = OnboardingStep.COMPLETED,
+        icebreakerActive = true,
+        replayMode = false,
+    )
+
+    fun dismissIcebreaker(): OnboardingState = copy(icebreakerActive = false)
+
+    fun replayGestures(): OnboardingState = copy(
+        step = OnboardingStep.SANDBOX,
+        hasDrawnStroke = false,
+        hasUndoneTwoFingers = false,
+        hasTransformedCanvas = false,
+        replayMode = true,
+    )
+}
+
+data class UserPrefsData(
+    val onboardingCompleted: Boolean = false,
+    val handedness: Handedness = Handedness.RIGHT_HANDED,
+    val inputProfile: InputProfile = InputProfile.FINGER_OR_SIMPLE_STYLUS,
+    val stylusOnlyMode: Boolean = false,
+    val stylusAutoDetected: Boolean = false,
+    val palmThresholdMm: Float = GestureArbiter.DEFAULT_PALM_THRESHOLD_MM,
+    val recentColors: List<Int> = DEFAULT_RECENT_COLORS,
+    val lastCarnetId: String = "",
+    val lastFeuilletId: String = "",
+) {
+    companion object {
+        const val MAX_RECENT_COLORS = 8
+        val DEFAULT_RECENT_COLORS: List<Int> = listOf(
+            0xFF1E1E20.toInt(),
+            0xFF2D4A6E.toInt(),
+            0xFF8C3B2B.toInt(),
+            0xFF3E6B48.toInt(),
+            0xFFC78A28.toInt(),
+            0xFF6A3D6B.toInt(),
+            0xFF2B5B9E.toInt(),
+            0xFF5C5A55.toInt(),
+        )
+
+        fun pushRecentColor(current: List<Int>, argb: Int): List<Int> {
+            val opaque = argb or 0xFF000000.toInt()
+            return (listOf(opaque) + current.filter { it != opaque }).take(MAX_RECENT_COLORS)
+        }
+
+        fun encodeColors(colors: List<Int>): String =
+            colors.take(MAX_RECENT_COLORS).joinToString(",") { it.toString() }
+
+        fun decodeColors(raw: String?): List<Int> {
+            if (raw.isNullOrBlank()) return DEFAULT_RECENT_COLORS
+            val parsed = raw.split(",")
+                .mapNotNull { it.trim().toIntOrNull() }
+                .distinct()
+                .take(MAX_RECENT_COLORS)
+            return if (parsed.isEmpty()) DEFAULT_RECENT_COLORS else parsed
+        }
+    }
+}
+
+private val Context.esquisseDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "esquisse_preferences",
+)
+
+class UserPreferencesStore(context: Context) {
+    private val dataStore = context.applicationContext.esquisseDataStore
+
+    val preferencesFlow: Flow<UserPrefsData> = dataStore.data.map { prefs ->
+        val hand = when (prefs[KEY_HANDEDNESS]) {
+            Handedness.LEFT_HANDED.name -> Handedness.LEFT_HANDED
+            else -> Handedness.RIGHT_HANDED
+        }
+        val profile = when (prefs[KEY_INPUT_PROFILE]) {
+            InputProfile.PRESSURE_STYLUS.name -> InputProfile.PRESSURE_STYLUS
+            else -> InputProfile.FINGER_OR_SIMPLE_STYLUS
+        }
+        UserPrefsData(
+            onboardingCompleted = prefs[KEY_ONBOARDING_COMPLETED] ?: false,
+            handedness = hand,
+            inputProfile = profile,
+            stylusOnlyMode = prefs[KEY_STYLUS_ONLY] ?: false,
+            stylusAutoDetected = prefs[KEY_STYLUS_AUTO_DETECTED] ?: false,
+            palmThresholdMm = (prefs[KEY_PALM_THRESHOLD_MM] ?: GestureArbiter.DEFAULT_PALM_THRESHOLD_MM)
+                .coerceIn(1.5f, 10.0f),
+            recentColors = UserPrefsData.decodeColors(prefs[KEY_RECENT_COLORS]),
+            lastCarnetId = prefs[KEY_LAST_CARNET_ID] ?: "",
+            lastFeuilletId = prefs[KEY_LAST_FEUILLET_ID] ?: "",
+        )
+    }
+
+    suspend fun setOnboardingResult(
+        completed: Boolean,
+        handedness: Handedness,
+        inputProfile: InputProfile,
+    ) {
+        dataStore.edit { prefs ->
+            prefs[KEY_ONBOARDING_COMPLETED] = completed
+            prefs[KEY_HANDEDNESS] = handedness.name
+            prefs[KEY_INPUT_PROFILE] = inputProfile.name
+            if (inputProfile == InputProfile.PRESSURE_STYLUS &&
+                prefs[KEY_STYLUS_AUTO_DETECTED] != true
+            ) {
+                prefs[KEY_STYLUS_ONLY] = true
+            }
+        }
+    }
+
+    suspend fun setHandedness(handedness: Handedness) {
+        dataStore.edit { prefs ->
+            prefs[KEY_HANDEDNESS] = handedness.name
+        }
+    }
+
+    suspend fun setStylusOnlyMode(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_STYLUS_ONLY] = enabled
+        }
+    }
+
+    suspend fun markStylusAutoDetected() {
+        dataStore.edit { prefs ->
+            if (prefs[KEY_STYLUS_AUTO_DETECTED] != true) {
+                prefs[KEY_STYLUS_AUTO_DETECTED] = true
+                prefs[KEY_STYLUS_ONLY] = true
+            }
+        }
+    }
+
+    suspend fun setPalmThresholdMm(mm: Float) {
+        dataStore.edit { prefs ->
+            prefs[KEY_PALM_THRESHOLD_MM] = mm.coerceIn(1.5f, 10.0f)
+        }
+    }
+
+    suspend fun pushRecentColor(argb: Int) {
+        dataStore.edit { prefs ->
+            val current = UserPrefsData.decodeColors(prefs[KEY_RECENT_COLORS])
+            val updated = UserPrefsData.pushRecentColor(current, argb)
+            prefs[KEY_RECENT_COLORS] = UserPrefsData.encodeColors(updated)
+        }
+    }
+
+    suspend fun setLastOpenedFeuillet(carnetId: String, feuilletId: String) {
+        dataStore.edit { prefs ->
+            prefs[KEY_LAST_CARNET_ID] = carnetId
+            prefs[KEY_LAST_FEUILLET_ID] = feuilletId
+        }
+    }
+
+    private companion object {
+        val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val KEY_HANDEDNESS = stringPreferencesKey("handedness")
+        val KEY_INPUT_PROFILE = stringPreferencesKey("input_profile")
+        val KEY_STYLUS_ONLY = booleanPreferencesKey("stylus_only_mode")
+        val KEY_STYLUS_AUTO_DETECTED = booleanPreferencesKey("stylus_auto_detected")
+        val KEY_PALM_THRESHOLD_MM = floatPreferencesKey("palm_threshold_mm")
+        val KEY_RECENT_COLORS = stringPreferencesKey("recent_colors")
+        val KEY_LAST_CARNET_ID = stringPreferencesKey("last_carnet_id")
+        val KEY_LAST_FEUILLET_ID = stringPreferencesKey("last_feuillet_id")
+    }
+}

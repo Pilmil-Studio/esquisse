@@ -20,6 +20,20 @@ enum class PointerTool {
     STYLUS,
     ERASER,
     UNKNOWN,
+    ;
+
+    fun isStylusOrEraser(): Boolean = this == STYLUS || this == ERASER
+}
+
+sealed interface GestureEvent {
+    data object StrokeStarted : GestureEvent
+    data object TwoFingerUndo : GestureEvent
+    data object ThreeFingerRedo : GestureEvent
+    data object CanvasTransformed : GestureEvent
+    data object ViewReset : GestureEvent
+    data object StylusDetected : GestureEvent
+    data object PalmRejected : GestureEvent
+    data object FingerIgnoredDuringStylus : GestureEvent
 }
 
 /**
@@ -27,7 +41,9 @@ enum class PointerTool {
  * - annulation du trait provisoire (`onStrokeCancel`) si un second doigt arrive dans les 40 ms ;
  * - tap 2 doigts = annuler, tap 3 doigts = rétablir ;
  * - pincement / déplacement / rotation à 2 doigts ;
- * - double pincement rapide = réinitialiser la vue.
+ * - double pincement rapide = réinitialiser la vue ;
+ * - mode stylet uniquement, gomme arrière / bouton stylet, rejet de paume et rejet des doigts
+ *   pendant un tracé au stylet.
  */
 class GestureArbiter(
     private val listener: Listener,
@@ -38,8 +54,9 @@ class GestureArbiter(
     private val doublePinchWindowMs: Double = DEFAULT_DOUBLE_PINCH_WINDOW_MS,
     private val doublePinchSingleMaxMs: Double = DEFAULT_DOUBLE_PINCH_SINGLE_MAX_MS,
     private val doublePinchMinScaleDelta: Float = DEFAULT_DOUBLE_PINCH_MIN_SCALE_DELTA,
-    private val palmTouchMajorPx: Float = DEFAULT_PALM_TOUCH_MAJOR_PX,
+    var palmTouchMajorPx: Float = DEFAULT_PALM_TOUCH_MAJOR_PX,
     var stylusOnly: Boolean = false,
+    var allowUndoRedoGestures: Boolean = true,
 ) {
     interface Listener {
         fun onStrokeBegin(
@@ -69,7 +86,10 @@ class GestureArbiter(
             field = value.clamped()
         }
 
+    var gestureEventObserver: ((GestureEvent) -> Unit)? = null
+
     private var mode = Mode.IDLE
+    private var activeStrokeTool = PointerTool.UNKNOWN
     private var strokeStartMs = 0.0
     private var maxPointersInGesture = 0
     private var gestureDownMs = 0.0
@@ -84,8 +104,12 @@ class GestureArbiter(
     private var pinchMaxScaleDeviation = 0f
     private var lastQuickPinchEndMs = -1.0
 
+    val isDrawingStroke: Boolean
+        get() = mode == Mode.STROKE
+
     fun resetState() {
         mode = Mode.IDLE
+        activeStrokeTool = PointerTool.UNKNOWN
         maxPointersInGesture = 0
         totalMoveDistPx = 0f
         pinchMaxScaleDeviation = 0f
@@ -104,6 +128,9 @@ class GestureArbiter(
         orientation0: Float = 0f,
         sx1: Float = 0f,
         sy1: Float = 0f,
+        isStylusPrimaryButton: Boolean = false,
+        secondaryTool: PointerTool = PointerTool.FINGER,
+        isActiveStrokePointerUp: Boolean = false,
     ) {
         when (action) {
             TouchAction.DOWN -> {
@@ -112,16 +139,27 @@ class GestureArbiter(
                 totalMoveDistPx = 0f
                 pinchMaxScaleDeviation = 0f
 
+                if (primaryTool.isStylusOrEraser()) {
+                    gestureEventObserver?.invoke(GestureEvent.StylusDetected)
+                }
+
                 val rejectedPalm = primaryTool == PointerTool.FINGER &&
-                    touchMajor0 > 0f && touchMajor0 >= palmTouchMajorPx
+                    touchMajor0 > 0f && palmTouchMajorPx > 0f && touchMajor0 >= palmTouchMajorPx
                 val rejectedFinger = stylusOnly && primaryTool == PointerTool.FINGER
                 if (rejectedPalm || rejectedFinger) {
                     mode = Mode.IGNORED
+                    activeStrokeTool = PointerTool.UNKNOWN
+                    if (rejectedPalm) {
+                        gestureEventObserver?.invoke(GestureEvent.PalmRejected)
+                    }
                     return
                 }
 
                 mode = Mode.STROKE
+                activeStrokeTool = primaryTool
                 strokeStartMs = tMs
+                val useEraser = primaryTool == PointerTool.ERASER ||
+                    (primaryTool == PointerTool.STYLUS && isStylusPrimaryButton)
                 listener.onStrokeBegin(
                     sx = sx0,
                     sy = sy0,
@@ -130,11 +168,23 @@ class GestureArbiter(
                     touchMajor = touchMajor0,
                     tilt = tilt0,
                     orientation = orientation0,
-                    isEraser = primaryTool == PointerTool.ERASER,
+                    isEraser = useEraser,
                 )
+                gestureEventObserver?.invoke(GestureEvent.StrokeStarted)
             }
 
             TouchAction.POINTER_DOWN -> {
+                if (secondaryTool.isStylusOrEraser()) {
+                    gestureEventObserver?.invoke(GestureEvent.StylusDetected)
+                }
+                // Tout contact doigt pendant un tracé au stylet est ignoré.
+                if (mode == Mode.STROKE && activeStrokeTool.isStylusOrEraser() &&
+                    !secondaryTool.isStylusOrEraser()
+                ) {
+                    gestureEventObserver?.invoke(GestureEvent.FingerIgnoredDuringStylus)
+                    return
+                }
+
                 maxPointersInGesture = max(maxPointersInGesture, pointerCount)
                 if (mode == Mode.STROKE) {
                     if (tMs - strokeStartMs <= cancelWindowMs) {
@@ -142,6 +192,7 @@ class GestureArbiter(
                     } else {
                         listener.onStrokeEnd()
                     }
+                    activeStrokeTool = PointerTool.UNKNOWN
                     mode = Mode.MULTITOUCH
                 } else if (mode == Mode.IGNORED && pointerCount >= 2) {
                     mode = Mode.MULTITOUCH
@@ -157,22 +208,34 @@ class GestureArbiter(
             }
 
             TouchAction.POINTER_UP -> {
+                if (mode == Mode.STROKE && activeStrokeTool.isStylusOrEraser()) {
+                    if (isActiveStrokePointerUp) {
+                        listener.onStrokeEnd()
+                        activeStrokeTool = PointerTool.UNKNOWN
+                        mode = Mode.IGNORED
+                    }
+                    return
+                }
                 if (mode == Mode.MULTITOUCH && pointerCount - 1 == 2) {
                     updateTwoFingerBaseline(sx0, sy0, sx1, sy1)
                 }
             }
 
             TouchAction.MOVE -> {
-                if (mode == Mode.STROKE && pointerCount == 1) {
+                if (mode == Mode.STROKE && activeStrokeTool.isStylusOrEraser()) {
+                    listener.onStrokeMove()
+                } else if (mode == Mode.STROKE && pointerCount == 1) {
                     if (primaryTool == PointerTool.FINGER &&
-                        touchMajor0 > 0f && touchMajor0 >= palmTouchMajorPx
+                        touchMajor0 > 0f && palmTouchMajorPx > 0f && touchMajor0 >= palmTouchMajorPx
                     ) {
                         if (tMs - strokeStartMs <= cancelWindowMs) {
                             listener.onStrokeCancel()
                         } else {
                             listener.onStrokeEnd()
                         }
+                        activeStrokeTool = PointerTool.UNKNOWN
                         mode = Mode.IGNORED
+                        gestureEventObserver?.invoke(GestureEvent.PalmRejected)
                         return
                     }
                     listener.onStrokeMove()
@@ -209,6 +272,7 @@ class GestureArbiter(
                     prevAngle = angle
 
                     listener.onTransformChanged(transform)
+                    gestureEventObserver?.invoke(GestureEvent.CanvasTransformed)
                 }
             }
 
@@ -229,10 +293,16 @@ class GestureArbiter(
 
                     if (isTap && maxPointersInGesture == 2) {
                         lastQuickPinchEndMs = -1.0
-                        listener.onUndo()
+                        if (allowUndoRedoGestures) {
+                            listener.onUndo()
+                            gestureEventObserver?.invoke(GestureEvent.TwoFingerUndo)
+                        }
                     } else if (isTap && maxPointersInGesture >= 3) {
                         lastQuickPinchEndMs = -1.0
-                        listener.onRedo()
+                        if (allowUndoRedoGestures) {
+                            listener.onRedo()
+                            gestureEventObserver?.invoke(GestureEvent.ThreeFingerRedo)
+                        }
                     } else if (maxPointersInGesture == 2 &&
                         duration <= doublePinchSingleMaxMs &&
                         pinchMaxScaleDeviation >= doublePinchMinScaleDelta
@@ -242,6 +312,7 @@ class GestureArbiter(
                         ) {
                             lastQuickPinchEndMs = -1.0
                             listener.onResetView()
+                            gestureEventObserver?.invoke(GestureEvent.ViewReset)
                         } else {
                             lastQuickPinchEndMs = tMs
                         }
@@ -249,6 +320,7 @@ class GestureArbiter(
                         lastQuickPinchEndMs = -1.0
                     }
                 }
+                activeStrokeTool = PointerTool.UNKNOWN
                 mode = Mode.IDLE
             }
         }
@@ -269,6 +341,13 @@ class GestureArbiter(
         const val DEFAULT_DOUBLE_PINCH_WINDOW_MS = 500.0
         const val DEFAULT_DOUBLE_PINCH_SINGLE_MAX_MS = 400.0
         const val DEFAULT_DOUBLE_PINCH_MIN_SCALE_DELTA = 0.15f
+        const val DEFAULT_PALM_THRESHOLD_MM = 3.5f
         const val DEFAULT_PALM_TOUCH_MAJOR_PX = 180f
+
+        /** Convertit un diamètre physique en millimètres vers des pixels d'écran. */
+        fun mmToPx(mm: Float, xdpi: Float): Float {
+            val safeDpi = if (xdpi.isFinite() && xdpi > 0f) xdpi else 160f
+            return mm.coerceAtLeast(0.5f) * (safeDpi / 25.4f)
+        }
     }
 }

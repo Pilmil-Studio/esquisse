@@ -3,7 +3,10 @@ package fr.pilmil.esquisse.engine
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Debug
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 data class MemoryBudgetResult(
     val totalCeilingBytes: Long,
@@ -95,5 +98,39 @@ object MemoryBudget {
             fallbackWidth = screenWidthPx,
             fallbackHeight = screenHeightPx,
         )
+    }
+
+    /**
+     * Calcule la taille par défaut d'un nouveau feuillet : résolution de l'écran en portrait,
+     * plafonnée selon le budget mémoire disponible.
+     */
+    fun defaultPortraitCanvasSize(
+        budget: MemoryBudgetResult,
+        screenWidthPx: Int,
+        screenHeightPx: Int,
+    ): Pair<Int, Int> {
+        val rawW = min(screenWidthPx, screenHeightPx).coerceAtLeast(256)
+        val rawH = max(screenWidthPx, screenHeightPx).coerceAtLeast(256)
+        return clampDimensionsToBudget(rawW, rawH, budget)
+    }
+
+    fun clampDimensionsToBudget(
+        requestedWidth: Int,
+        requestedHeight: Int,
+        budget: MemoryBudgetResult,
+    ): Pair<Int, Int> {
+        val w = requestedWidth.coerceAtLeast(256)
+        val h = requestedHeight.coerceAtLeast(256)
+        val maxSide = max(budget.canvasWidth, budget.canvasHeight).coerceAtLeast(256)
+        val maxPixels = budget.canvasWidth.toDouble() * budget.canvasHeight.toDouble()
+
+        val sideScale = min(1.0, maxSide.toDouble() / max(w, h).toDouble())
+        val areaScale = min(1.0, sqrt(maxPixels / (w.toDouble() * h.toDouble())))
+        val scale = min(sideScale, areaScale)
+        if (scale >= 1.0) return w to h
+
+        val scaledW = ((w * scale).roundToInt() / 8 * 8).coerceAtLeast(256)
+        val scaledH = ((h * scale).roundToInt() / 8 * 8).coerceAtLeast(256)
+        return scaledW to scaledH
     }
 }
