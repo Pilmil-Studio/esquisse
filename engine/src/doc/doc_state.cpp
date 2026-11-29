@@ -11,7 +11,8 @@ namespace esquisse {
 
 namespace {
 
-constexpr std::size_t kLayerSerializedBytes = 4 + 4 + 4 + 4 + 1;
+constexpr std::size_t kLayerSerializedBytesV1 = 4 + 4 + 4 + 4 + 1;
+constexpr std::size_t kLayerSerializedMinBytesV2 = kLayerSerializedBytesV1 + 4;
 constexpr std::size_t kTileEntrySerializedBytes = 8 + 8;
 
 struct ScopedFd {
@@ -38,8 +39,13 @@ void invokeHook(const CheckpointFaultHook& hook, CheckpointStep step) {
 } // namespace
 
 std::vector<std::uint8_t> serializeDocState(const DocState& state) {
+    std::size_t namesBytes = 0;
+    for (const auto& layer : state.layers) {
+        namesBytes += layer.name.size();
+    }
     std::vector<std::uint8_t> buf;
-    buf.reserve(64 + state.pack_filename.size() + state.layers.size() * kLayerSerializedBytes +
+    buf.reserve(64 + state.pack_filename.size() +
+                state.layers.size() * kLayerSerializedMinBytesV2 + namesBytes +
                 state.tile_index.size() * kTileEntrySerializedBytes);
 
     detail::appendU8(buf, kDocStateVersion);
@@ -61,6 +67,8 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
             (layer.alpha_lock ? 2u : 0u) |
             (layer.clip ? 4u : 0u);
         detail::appendU8(buf, flags);
+        detail::appendU32Le(buf, static_cast<std::uint32_t>(layer.name.size()));
+        buf.insert(buf.end(), layer.name.begin(), layer.name.end());
     }
 
     detail::appendU32Le(buf, static_cast<std::uint32_t>(state.tile_index.size()));
@@ -101,7 +109,7 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
     if (!cursor.readU8(version)) {
         return DocStatus::Corrupted;
     }
-    if (version != kDocStateVersion) {
+    if (version != kDocStateVersionV1 && version != kDocStateVersion) {
         return DocStatus::UnsupportedVersion;
     }
 
@@ -121,9 +129,11 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
         return DocStatus::Corrupted;
     }
 
+    const std::size_t minLayerBytes =
+        (version == kDocStateVersionV1) ? kLayerSerializedBytesV1 : kLayerSerializedMinBytesV2;
     std::uint32_t layer_count = 0;
     if (!cursor.readU32Le(layer_count) ||
-        static_cast<std::size_t>(layer_count) > cursor.remaining() / kLayerSerializedBytes) {
+        static_cast<std::size_t>(layer_count) > cursor.remaining() / minLayerBytes) {
         return DocStatus::Corrupted;
     }
     parsed.layers.resize(layer_count);
@@ -147,6 +157,16 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
         layer.visible = (flags & 1u) != 0u;
         layer.alpha_lock = (flags & 2u) != 0u;
         layer.clip = (flags & 4u) != 0u;
+        if (version >= 2u) {
+            std::uint32_t name_len = 0;
+            if (!cursor.readU32Le(name_len) || cursor.remaining() < name_len) {
+                return DocStatus::Corrupted;
+            }
+            layer.name.resize(name_len);
+            if (name_len > 0 && !cursor.readBytes(&layer.name[0], name_len)) {
+                return DocStatus::Corrupted;
+            }
+        }
     }
 
     std::uint32_t tile_count = 0;

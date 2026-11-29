@@ -104,6 +104,10 @@ TEST(RecordCodecTest, RoundTripsAllPayloadTypes) {
     sb.params.baseRadius = 14.5f;
     sb.params.scatter = 0.25f;
     sb.params.angleJitter = 0.5f;
+    sb.symmetryMode = ES_SYM_RADIAL;
+    sb.symmetryCx = 256.0f;
+    sb.symmetryCy = 192.0f;
+    sb.symmetryRadialCount = 6;
 
     const auto sbBytes = encodeStrokeBegin(sb);
     ASSERT_EQ(sbBytes[0], kRecordPayloadVersion);
@@ -117,6 +121,18 @@ TEST(RecordCodecTest, RoundTripsAllPayloadTypes) {
     EXPECT_FLOAT_EQ(sbOut.params.baseRadius, sb.params.baseRadius);
     EXPECT_FLOAT_EQ(sbOut.params.hardness, sb.params.hardness);
     EXPECT_EQ(sbOut.params.erase, sb.params.erase);
+    EXPECT_EQ(sbOut.symmetryMode, sb.symmetryMode);
+    EXPECT_FLOAT_EQ(sbOut.symmetryCx, sb.symmetryCx);
+    EXPECT_FLOAT_EQ(sbOut.symmetryCy, sb.symmetryCy);
+    EXPECT_EQ(sbOut.symmetryRadialCount, sb.symmetryRadialCount);
+
+    // Rétrocompatibilité v1 : STROKE_BEGIN de 75 octets avec octet version = 1.
+    std::vector<std::uint8_t> sbV1(sbBytes.begin(), sbBytes.begin() + 75);
+    sbV1[0] = 1u;
+    StrokeBeginPayload sbV1Out{};
+    ASSERT_TRUE(decodeStrokeBegin(sbV1, sbV1Out));
+    EXPECT_EQ(sbV1Out.symmetryMode, 0u);
+    EXPECT_EQ(sbV1Out.layerId, sb.layerId);
 
     const std::vector<StrokeSample> samples = {
         {10.5f, 20.5f, 0.0f, 0.4f, 0.1f, 0.2f},
@@ -153,6 +169,26 @@ TEST(RecordCodecTest, RoundTripsAllPayloadTypes) {
     EXPECT_FALSE(loOut.visible);
     EXPECT_TRUE(loOut.alphaLock);
     EXPECT_TRUE(loOut.clip);
+
+    LayerOpPayload loMove;
+    loMove.op = LayerOpKind::Move;
+    loMove.layerId = 4;
+    loMove.index = 2;
+    LayerOpPayload loMoveOut{};
+    ASSERT_TRUE(decodeLayerOp(encodeLayerOp(loMove), loMoveOut));
+    EXPECT_EQ(loMoveOut.op, LayerOpKind::Move);
+    EXPECT_EQ(loMoveOut.layerId, 4u);
+    EXPECT_EQ(loMoveOut.index, 2);
+
+    LayerOpPayload loName;
+    loName.op = LayerOpKind::SetName;
+    loName.layerId = 5;
+    loName.name = "Calque d'encrage";
+    LayerOpPayload loNameOut{};
+    ASSERT_TRUE(decodeLayerOp(encodeLayerOp(loName), loNameOut));
+    EXPECT_EQ(loNameOut.op, LayerOpKind::SetName);
+    EXPECT_EQ(loNameOut.layerId, 5u);
+    EXPECT_EQ(loNameOut.name, "Calque d'encrage");
 }
 
 TEST(EngineTest, StrokeTilesInStoreMatchFakeBackendPixels) {
@@ -505,7 +541,7 @@ TEST(EngineTest, GlReleaseAndInitPreservesContentAndHistory) {
     es_engine_destroy(e);
 }
 
-TEST(EngineTest, LayersCompositeBelowAndRejectMultiplyAboveActive) {
+TEST(EngineTest, AllBlendModesAndMultiplyAboveActiveEnablesFinalMode) {
     test::TempDir dir;
     test::FakeBackend backend(0);
     const es_config cfg = makeConfig(256, 256);
@@ -514,29 +550,105 @@ TEST(EngineTest, LayersCompositeBelowAndRejectMultiplyAboveActive) {
     ASSERT_EQ(es_gl_init(e), ES_OK);
     ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
 
-    // Calque 1 (bas) : dessine un trait rouge.
-    drawSimpleStroke(e, ES_BRUSH_PEN, 40.0f, 40.0f, 120.0f, 120.0f, 0xFFFF0000u, 12.0f, 1.0f, 1u, 0.0);
-    es_render_full(e, kIdentityView);
-    const auto layer1Tile = backend.readActiveTile(0, 0);
-
-    // Ajoute calque 2 au-dessus et l'active : below doit correspondre au calque 1.
+    // Calque 1 (bas) : trait gris moyen (0xFF808080) couvrant (80,80).
+    drawSimpleStroke(e, ES_BRUSH_MARKER, 70.0f, 80.0f, 90.0f, 80.0f, 0xFF808080u, 18.0f, 1.0f, 1u, 0.0);
     const int layer2 = es_layer_add(e, 1);
     ASSERT_GT(layer2, 1);
     ASSERT_EQ(es_layer_set_active(e, layer2), ES_OK);
-    EXPECT_EQ(fnv1a(backend.readBelowTile(0, 0)), fnv1a(layer1Tile));
+    // Calque 2 : trait bleu-orange (0xFFC04020) au même endroit.
+    drawSimpleStroke(e, ES_BRUSH_MARKER, 70.0f, 80.0f, 90.0f, 80.0f, 0xFFC04020u, 18.0f, 1.0f, 2u, 200.0);
 
-    // Calque 2 en Multiply alors qu'il est actif est autorisé (rien en Multiply au-dessus).
-    EXPECT_EQ(es_layer_set_props(e, layer2, 1.0f, ES_BLEND_MULTIPLY, 1, 0, 0), ES_OK);
+    const int layer3 = es_layer_add(e, 2);
+    ASSERT_GT(layer3, 2);
+    ASSERT_EQ(es_layer_set_active(e, layer3), ES_OK);
 
-    // Revenir sur calque 1 mettrait calque 2 (Multiply) AU-DESSUS de l'actif -> ES_ERR_UNSUPPORTED.
-    EXPECT_EQ(es_layer_set_active(e, 1), ES_ERR_UNSUPPORTED);
+    // Vérifie chacun des 6 modes de fusion dans `below` au pixel (80, 80).
+    // Base (128,128,128), Source (192,64,32) :
+    // - Normal: (192, 64, 32)
+    // - Multiply: (96, 32, 16)
+    // - Screen: (224, 160, 144)
+    // - Overlay (base ~0.502): ~ (192, 64, 32)
+    // - Darken: (128, 64, 32)
+    // - Lighten: (192, 128, 128)
+    struct ExpectedBlend {
+        int mode;
+        std::uint8_t r, g, b;
+    };
+    const ExpectedBlend cases[] = {
+        {ES_BLEND_NORMAL,   192, 64,  32},
+        {ES_BLEND_MULTIPLY, 96,  32,  16},
+        {ES_BLEND_SCREEN,   224, 160, 144},
+        {ES_BLEND_OVERLAY,  192, 65,  33},
+        {ES_BLEND_DARKEN,   128, 64,  32},
+        {ES_BLEND_LIGHTEN,  192, 128, 128},
+    };
+    for (const auto& c : cases) {
+        ASSERT_EQ(es_layer_set_props(e, layer2, 1.0f, c.mode, 1, 0, 0), ES_OK);
+        const auto px = backend.readBelowPixel(80, 80);
+        EXPECT_NEAR(px[0], c.r, 2) << "mode=" << c.mode;
+        EXPECT_NEAR(px[1], c.g, 2) << "mode=" << c.mode;
+        EXPECT_NEAR(px[2], c.b, 2) << "mode=" << c.mode;
+        EXPECT_EQ(px[3], 255u) << "mode=" << c.mode;
+    }
 
-    // Repasse calque 2 en Normal -> activation du calque 1 redevient possible.
-    EXPECT_EQ(es_layer_set_props(e, layer2, 1.0f, ES_BLEND_NORMAL, 1, 0, 0), ES_OK);
-    EXPECT_EQ(es_layer_set_active(e, 1), ES_OK);
+    // Repasse calque 2 en Multiply et active calque 1 : calque 2 est AU-DESSUS -> plus d'erreur, mode final !
+    ASSERT_EQ(es_layer_set_props(e, layer2, 1.0f, ES_BLEND_MULTIPLY, 1, 0, 0), ES_OK);
+    ASSERT_EQ(es_layer_set_active(e, 1), ES_OK);
+    EXPECT_TRUE(backend.finalModeEnabled());
 
-    // Tenter de passer calque 2 (au-dessus de l'actif 1) en Multiply -> ES_ERR_UNSUPPORTED.
-    EXPECT_EQ(es_layer_set_props(e, layer2, 1.0f, ES_BLEND_MULTIPLY, 1, 0, 0), ES_ERR_UNSUPPORTED);
+    const int beginBefore = backend.finalTileBeginCalls();
+    const int applyBefore = backend.finalTileApplyCalls();
+    const int endBefore = backend.finalTileEndCalls();
+
+    es_render_full(e, kIdentityView);
+    const auto beforeStrokeDisplay = backend.readDisplayPixel(80, 80);
+    // Sur papier #F7F4EE, above_ (96, 32, 16) opaque s'affiche tel quel.
+    EXPECT_NEAR(beforeStrokeDisplay[0], 96, 2);
+    EXPECT_NEAR(beforeStrokeDisplay[1], 32, 2);
+    EXPECT_NEAR(beforeStrokeDisplay[2], 16, 2);
+
+    // Trait provisoire blanc sur calque 1 sous calque 2 (Multiply avec (192, 64, 32)) -> image finale = (192, 64, 32).
+    const es_raw_sample s0 = makeRaw(70.0f, 80.0f, 400.0, 1.0f);
+    ASSERT_EQ(es_stroke_begin(e, ES_BRUSH_MARKER, 18.0f, 0xFFFFFFFFu, 1.0f, 5u, kIdentityView, &s0), ES_OK);
+    const es_raw_sample s1 = makeRaw(90.0f, 80.0f, 420.0, 1.0f);
+    ASSERT_EQ(es_stroke_add(e, &s1, 1), ES_OK);
+    const es_raw_sample s2 = makeRaw(110.0f, 80.0f, 440.0, 1.0f);
+    ASSERT_EQ(es_stroke_add(e, &s2, 1), ES_OK);
+    es_render_front(e, kIdentityView, nullptr, 0);
+
+    EXPECT_GT(backend.finalTileBeginCalls(), beginBefore);
+    EXPECT_GT(backend.finalTileApplyCalls(), applyBefore);
+    EXPECT_GT(backend.finalTileEndCalls(), endBefore);
+
+    const auto midStrokeDisplay = backend.readDisplayPixel(80, 80);
+    EXPECT_NEAR(midStrokeDisplay[0], 192, 2);
+    EXPECT_NEAR(midStrokeDisplay[1], 64, 2);
+    EXPECT_NEAR(midStrokeDisplay[2], 32, 2);
+
+    // Fin du trait : l'image finale reste exacte.
+    ASSERT_EQ(es_stroke_end(e), ES_OK);
+    es_render_full(e, kIdentityView);
+    const auto endStrokeDisplay = backend.readDisplayPixel(80, 80);
+    EXPECT_NEAR(endStrokeDisplay[0], 192, 2);
+    EXPECT_NEAR(endStrokeDisplay[1], 64, 2);
+    EXPECT_NEAR(endStrokeDisplay[2], 32, 2);
+
+    // Un trait provisoire annulé en mode final restaure l'image finale précédente.
+    const es_raw_sample c0 = makeRaw(200.0f, 200.0f, 500.0, 1.0f);
+    ASSERT_EQ(es_stroke_begin(e, ES_BRUSH_MARKER, 12.0f, 0xFF0000FFu, 1.0f, 6u, kIdentityView, &c0), ES_OK);
+    const es_raw_sample cMid = makeRaw(220.0f, 200.0f, 520.0, 1.0f);
+    ASSERT_EQ(es_stroke_add(e, &cMid, 1), ES_OK);
+    const es_raw_sample c2 = makeRaw(240.0f, 200.0f, 540.0, 1.0f);
+    ASSERT_EQ(es_stroke_add(e, &c2, 1), ES_OK);
+    es_render_front(e, kIdentityView, nullptr, 0);
+    EXPECT_LT(backend.readDisplayPixel(205, 200)[0], 200u);
+    ASSERT_EQ(es_stroke_cancel(e), ES_OK);
+    es_render_full(e, kIdentityView);
+    EXPECT_EQ(backend.readDisplayPixel(205, 200), (std::array<std::uint8_t, 4>{0xF7, 0xF4, 0xEE, 255}));
+
+    // Repasser calque 2 en Normal désactive le mode final.
+    ASSERT_EQ(es_layer_set_props(e, layer2, 1.0f, ES_BLEND_NORMAL, 1, 0, 0), ES_OK);
+    EXPECT_FALSE(backend.finalModeEnabled());
 
     ASSERT_EQ(es_doc_close(e), ES_OK);
     es_engine_destroy(e);
@@ -744,6 +856,377 @@ TEST(EngineTest, NullEngineAndInvalidArgumentsReturnErrorsWithoutCrashing) {
     es_render_front(e, nullptr, nullptr, 0);
     es_render_full(e, nullptr);
     es_mem_stats_get(e, nullptr);
+
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
+}
+
+TEST(EngineTest, AlphaLockPreservesAlphaOnActiveLayer) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    const es_config cfg = makeConfig(256, 256);
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_NE(e, nullptr);
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+
+    // Trace un disque rouge à mi-opacité autour de (80, 80).
+    drawSimpleStroke(e, ES_BRUSH_MARKER, 70.0f, 80.0f, 90.0f, 80.0f, 0xFFFF0000u, 14.0f, 0.5f, 1u, 0.0);
+    const auto beforeTile = backend.readActiveTile(0, 0);
+    const auto beforeCenter = backend.readActivePixel(80, 80);
+    const auto beforeOutside = backend.readActivePixel(140, 80);
+    ASSERT_GT(beforeCenter[3], 0u);
+    ASSERT_LT(beforeCenter[3], 255u);
+    ASSERT_EQ(beforeOutside[3], 0u);
+
+    // Active le verrou alpha et peint en bleu en traversant le trait et le vide.
+    ASSERT_EQ(es_layer_set_props(e, 1, 1.0f, ES_BLEND_NORMAL, 1, 1, 0), ES_OK);
+    drawSimpleStroke(e, ES_BRUSH_MARKER, 60.0f, 80.0f, 150.0f, 80.0f, 0xFF0000FFu, 14.0f, 1.0f, 2u, 200.0);
+
+    const auto afterTile = backend.readActiveTile(0, 0);
+    // L'alpha de chaque pixel doit être strictement inchangé.
+    for (std::size_t i = 3; i < afterTile.size(); i += 4) {
+        EXPECT_EQ(afterTile[i], beforeTile[i]);
+    }
+    // Le centre peint change de couleur (bleu) tout en conservant son alpha.
+    const auto afterCenter = backend.readActivePixel(80, 80);
+    EXPECT_GT(afterCenter[2], afterCenter[0]);
+    EXPECT_EQ(afterCenter[3], beforeCenter[3]);
+    // Le vide traversé reste entièrement transparent.
+    EXPECT_EQ(backend.readActivePixel(140, 80), (std::array<std::uint8_t, 4>{0, 0, 0, 0}));
+
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
+}
+
+TEST(EngineTest, ClippingMaskClipsCompositeAndActiveLayer) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    const es_config cfg = makeConfig(256, 256);
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_NE(e, nullptr);
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+
+    // Calque 1 (base) : trait rouge opaque sur [40..100], transparent à 150.
+    drawSimpleStroke(e, ES_BRUSH_MARKER, 40.0f, 80.0f, 100.0f, 80.0f, 0xFFFF0000u, 14.0f, 1.0f, 1u, 0.0);
+    const int layer2 = es_layer_add(e, 1);
+    ASSERT_GT(layer2, 1);
+    ASSERT_EQ(es_layer_set_active(e, layer2), ES_OK);
+    // Calque 2 : trait vert opaque de 40 à 180, écrêté sur le calque 1.
+    drawSimpleStroke(e, ES_BRUSH_MARKER, 40.0f, 80.0f, 180.0f, 80.0f, 0xFF00FF00u, 14.0f, 1.0f, 2u, 200.0);
+    ASSERT_EQ(es_layer_set_props(e, layer2, 1.0f, ES_BLEND_NORMAL, 1, 0, 1), ES_OK);
+
+    // En tant que calque actif écrêté :
+    EXPECT_TRUE(backend.activeClipped());
+    es_render_full(e, kIdentityView);
+    const auto insideClip = backend.readDisplayPixel(65, 80);
+    const auto outsideClip = backend.readDisplayPixel(150, 80);
+    // À (65, 80), la base est opaque -> le vert du calque 2 apparaît.
+    EXPECT_EQ(insideClip, (std::array<std::uint8_t, 4>{0, 255, 0, 255}));
+    // À (150, 80), la base est transparente -> rien ne s'affiche (couleur du papier #F7F4EE).
+    EXPECT_EQ(outsideClip, (std::array<std::uint8_t, 4>{0xF7, 0xF4, 0xEE, 255}));
+
+    // En tant que calque composite dans `below` (quand un calque 3 au-dessus est actif) :
+    const int layer3 = es_layer_add(e, 2);
+    ASSERT_EQ(es_layer_set_active(e, layer3), ES_OK);
+    EXPECT_FALSE(backend.activeClipped());
+    EXPECT_EQ(backend.readBelowPixel(65, 80), (std::array<std::uint8_t, 4>{0, 255, 0, 255}));
+    EXPECT_EQ(backend.readBelowPixel(150, 80), (std::array<std::uint8_t, 4>{0, 0, 0, 0}));
+
+    // En tant que calque écrêté AU-DESSUS du calque actif (calque 1 actif, mode final) :
+    ASSERT_EQ(es_layer_set_active(e, 1), ES_OK);
+    EXPECT_TRUE(backend.finalModeEnabled());
+    es_render_full(e, kIdentityView);
+    EXPECT_EQ(backend.readDisplayPixel(65, 80), (std::array<std::uint8_t, 4>{0, 255, 0, 255}));
+    EXPECT_EQ(backend.readDisplayPixel(150, 80), (std::array<std::uint8_t, 4>{0xF7, 0xF4, 0xEE, 255}));
+
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
+}
+
+TEST(EngineTest, LayerCountGetMoveNameAndThumbnailAndPersistsAcrossReopen) {
+    test::TempDir dir;
+    {
+        test::FakeBackend backend(0);
+        const es_config cfg = makeConfig(512, 256);
+        es_engine* e = es_engine_create(&cfg, &backend);
+        ASSERT_NE(e, nullptr);
+        ASSERT_EQ(es_gl_init(e), ES_OK);
+        ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+
+        EXPECT_EQ(es_layer_count(e), 1);
+        ASSERT_EQ(es_layer_set_name(e, 1, "Croquis"), ES_OK);
+
+        const int l2 = es_layer_add(e, 1);
+        ASSERT_GT(l2, 1);
+        ASSERT_EQ(es_layer_set_name(e, l2, "Couleur"), ES_OK);
+        const int l3 = es_layer_add(e, 2);
+        ASSERT_GT(l3, 2);
+        ASSERT_EQ(es_layer_set_name(e, l3, "Lumière"), ES_OK);
+
+        EXPECT_EQ(es_layer_count(e), 3);
+        ASSERT_EQ(es_layer_move(e, l3, 0), ES_OK);
+
+        es_layer_info info{};
+        ASSERT_EQ(es_layer_get(e, 0, &info), ES_OK);
+        EXPECT_EQ(info.id, l3);
+        EXPECT_STREQ(info.name, "Lumière");
+        ASSERT_EQ(es_layer_get(e, 1, &info), ES_OK);
+        EXPECT_EQ(info.id, 1);
+        EXPECT_STREQ(info.name, "Croquis");
+        ASSERT_EQ(es_layer_get(e, 2, &info), ES_OK);
+        EXPECT_EQ(info.id, l2);
+        EXPECT_STREQ(info.name, "Couleur");
+
+        // Dessine sur calque 1 puis extrait une miniature depuis le magasin (même après gl_release).
+        ASSERT_EQ(es_layer_set_active(e, 1), ES_OK);
+        drawSimpleStroke(e, ES_BRUSH_MARKER, 100.0f, 128.0f, 400.0f, 128.0f, 0xFFCC2211u, 16.0f, 1.0f, 9u, 0.0);
+        es_gl_release(e);
+
+        std::vector<std::uint8_t> thumb(64u * 64u * 4u, 0u);
+        int tw = 0, th = 0;
+        ASSERT_EQ(es_layer_thumbnail(e, 1, 64, thumb.data(), &tw, &th), ES_OK);
+        EXPECT_EQ(tw, 64);
+        EXPECT_EQ(th, 32);
+        bool hasColored = false;
+        for (int y = 0; y < th; ++y) {
+            for (int x = 0; x < tw; ++x) {
+                const std::size_t idx = (static_cast<std::size_t>(y) * tw + x) * 4u;
+                if (thumb[idx + 3] > 0 && thumb[idx] > thumb[idx + 2]) {
+                    hasColored = true;
+                }
+            }
+        }
+        EXPECT_TRUE(hasColored);
+
+        ASSERT_EQ(es_doc_close(e), ES_OK);
+        es_engine_destroy(e);
+    }
+
+    // Réouverture : les noms et l'ordre persistent via state.bin v2.
+    {
+        test::FakeBackend backend(0);
+        const es_config cfg = makeConfig(512, 256);
+        es_engine* e = es_engine_create(&cfg, &backend);
+        ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+        ASSERT_EQ(es_layer_count(e), 3);
+        es_layer_info info{};
+        ASSERT_EQ(es_layer_get(e, 0, &info), ES_OK);
+        EXPECT_STREQ(info.name, "Lumière");
+        ASSERT_EQ(es_layer_get(e, 1, &info), ES_OK);
+        EXPECT_STREQ(info.name, "Croquis");
+        ASSERT_EQ(es_layer_get(e, 2, &info), ES_OK);
+        EXPECT_STREQ(info.name, "Couleur");
+        ASSERT_EQ(es_doc_close(e), ES_OK);
+        es_engine_destroy(e);
+    }
+}
+
+TEST(EngineTest, SymmetryAllFourModesAndBrutalReplay) {
+    const struct SymCase {
+        int mode;
+        int radialCount;
+        std::vector<std::pair<int, int>> expectedPts;
+    } symCases[] = {
+        {ES_SYM_VERTICAL, 0, {{64, 64}, {192, 64}}},
+        {ES_SYM_HORIZONTAL, 0, {{64, 64}, {64, 192}}},
+        {ES_SYM_BOTH, 0, {{64, 64}, {192, 64}, {64, 192}, {192, 192}}},
+        {ES_SYM_RADIAL, 6, {{64, 64}}}, // plus 5 copies tournées à 60° autour de (128,128)
+    };
+
+    for (const auto& sc : symCases) {
+        test::TempDir dir;
+        std::vector<std::uint8_t> crashTile;
+        {
+            test::FakeBackend backend(0);
+            const es_config cfg = makeConfig(256, 256);
+            es_engine* e = es_engine_create(&cfg, &backend);
+            ASSERT_NE(e, nullptr);
+            ASSERT_EQ(es_gl_init(e), ES_OK);
+            ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+
+            ASSERT_EQ(es_set_symmetry(e, sc.mode, 128.0f, 128.0f, sc.radialCount), ES_OK);
+
+            // Vérifie aussi le rendu provisoire avant finish().
+            const es_raw_sample s0 = makeRaw(64.0f, 64.0f, 0.0, 0.9f);
+            ASSERT_EQ(es_stroke_begin(e, ES_BRUSH_MARKER, 8.0f, 0xFF11AA44u, 1.0f, 7u, kIdentityView, &s0), ES_OK);
+            const es_raw_sample s1 = makeRaw(64.0f, 84.0f, 16.0, 0.9f);
+            ASSERT_EQ(es_stroke_add(e, &s1, 1), ES_OK);
+            es_render_front(e, kIdentityView, nullptr, 0);
+
+            if (sc.mode == ES_SYM_RADIAL) {
+                for (int k = 0; k < 6; ++k) {
+                    const float theta = 2.0f * 3.14159265f * static_cast<float>(k) / 6.0f;
+                    const float rx = 128.0f + (-64.0f) * std::cos(theta) - (-64.0f) * std::sin(theta);
+                    const float ry = 128.0f + (-64.0f) * std::sin(theta) + (-64.0f) * std::cos(theta);
+                    const auto px = backend.readDisplayPixel(
+                        static_cast<int>(std::lround(rx)), static_cast<int>(std::lround(ry)));
+                    EXPECT_GT(px[1], px[0]) << "branch=" << k;
+                }
+            } else {
+                for (const auto& pt : sc.expectedPts) {
+                    const auto px = backend.readDisplayPixel(pt.first, pt.second);
+                    EXPECT_GT(px[1], px[0]) << "mode=" << sc.mode << " pt=" << pt.first << "," << pt.second;
+                }
+            }
+
+            ASSERT_EQ(es_stroke_end(e), ES_OK);
+            crashTile = backend.readActiveTile(0, 0);
+            // Arrêt brutal sans checkpoint pour forcer le rejeu du journal.
+            es_engine_destroy(e);
+        }
+
+        // Rejeu après arrêt brutal : les tuiles doivent être identiques bit pour bit.
+        test::FakeBackend backendReplay(0);
+        const es_config cfg = makeConfig(256, 256);
+        es_engine* e2 = es_engine_create(&cfg, &backendReplay);
+        ASSERT_EQ(es_gl_init(e2), ES_OK);
+        ASSERT_EQ(es_doc_open(e2, dir.path().c_str()), ES_OK);
+        EXPECT_EQ(fnv1a(backendReplay.readActiveTile(0, 0)), fnv1a(crashTile)) << "mode=" << sc.mode;
+        ASSERT_EQ(es_doc_close(e2), ES_OK);
+        es_engine_destroy(e2);
+    }
+}
+
+TEST(EngineTest, QuickShapeStraightensLineAfterHoldAndReplaysIdentically) {
+    test::TempDir dir;
+    std::vector<std::uint8_t> liveTile;
+    {
+        test::FakeBackend backend(0);
+        const es_config cfg = makeConfig(256, 256);
+        es_engine* e = es_engine_create(&cfg, &backend);
+        ASSERT_NE(e, nullptr);
+        ASSERT_EQ(es_gl_init(e), ES_OK);
+        ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+        ASSERT_EQ(es_set_input_options(e, 0.0f, 1), ES_OK);
+
+        // Trait presque droit de (20, 128) à (220, 128) avec léger arc/bruit de ±1 px.
+        const es_raw_sample s0 = makeRaw(20.0f, 128.0f, 0.0, 0.8f);
+        ASSERT_EQ(es_stroke_begin(e, ES_BRUSH_MARKER, 4.0f, 0xFF000000u, 1.0f, 11u, kIdentityView, &s0), ES_OK);
+        std::vector<es_raw_sample> pts;
+        for (int i = 1; i <= 20; ++i) {
+            const float u = static_cast<float>(i) / 20.0f;
+            const float x = 20.0f + u * 200.0f;
+            const float y = 128.0f + 2.5f * std::sin(u * 3.14159265f); // déviation < 3,2 %
+            pts.push_back(makeRaw(x, y, i * 10.0, 0.8f));
+        }
+        ASSERT_EQ(es_stroke_add(e, pts.data(), static_cast<int>(pts.size())), ES_OK);
+
+        // Maintien immobile pendant 500 ms (t = 200 + 500 = 700 ms).
+        const es_raw_sample hold = makeRaw(220.0f, 128.0f, 700.0, 0.8f);
+        ASSERT_EQ(es_stroke_add(e, &hold, 1), ES_OK);
+        ASSERT_EQ(es_stroke_end(e), ES_OK);
+
+        // Sur la ligne droite (20, 128) -> (220, 128), le milieu (120, 128) doit être opaque.
+        const auto midPx = backend.readActivePixel(120, 128);
+        EXPECT_GT(midPx[3], 200u);
+        // Au-dessus de la bosse initiale (120, 134), doit être transparent après redressement.
+        const auto offPx = backend.readActivePixel(120, 135);
+        EXPECT_EQ(offPx[3], 0u);
+
+        liveTile = backend.readActiveTile(0, 0);
+        // Arrêt brutal : rejoue STROKE_CANCEL + nouveau STROKE_BEGIN + STROKE_SAMPLES(QuickShape) + STROKE_END.
+        es_engine_destroy(e);
+    }
+
+    test::FakeBackend backendReplay(0);
+    const es_config cfg = makeConfig(256, 256);
+    es_engine* e2 = es_engine_create(&cfg, &backendReplay);
+    ASSERT_EQ(es_gl_init(e2), ES_OK);
+    ASSERT_EQ(es_doc_open(e2, dir.path().c_str()), ES_OK);
+    EXPECT_EQ(fnv1a(backendReplay.readActiveTile(0, 0)), fnv1a(liveTile));
+    ASSERT_EQ(es_doc_close(e2), ES_OK);
+    es_engine_destroy(e2);
+}
+
+TEST(EngineTest, SmudgeMovesColorAndCancelRestoresExactTiles) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    const es_config cfg = makeConfig(256, 256);
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_NE(e, nullptr);
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+
+    // Peint une tache bleue à gauche (40..68, 128), totalement transparente à (86, 128).
+    drawSimpleStroke(e, ES_BRUSH_MARKER, 40.0f, 128.0f, 68.0f, 128.0f, 0xFF0000FFu, 14.0f, 1.0f, 1u, 0.0);
+    const auto beforeTile = backend.readActiveTile(0, 0);
+    ASSERT_EQ(backend.readActivePixel(86, 128)[3], 0u);
+
+    // 1. Trait d'estompe annulé : déplace temporairement la couleur puis l'annulation restaure les tuiles exactes.
+    {
+        const es_raw_sample s0 = makeRaw(55.0f, 128.0f, 200.0, 0.9f);
+        ASSERT_EQ(es_stroke_begin(e, ES_BRUSH_SMUDGE, 16.0f, 0xFF000000u, 1.0f, 2u, kIdentityView, &s0), ES_OK);
+        std::vector<es_raw_sample> pts;
+        for (int i = 1; i <= 20; ++i) {
+            pts.push_back(makeRaw(55.0f + i * 3.0f, 128.0f, 200.0 + i * 10.0, 0.9f));
+        }
+        ASSERT_EQ(es_stroke_add(e, pts.data(), static_cast<int>(pts.size())), ES_OK);
+        EXPECT_GT(backend.stampDirectCalls(), 0);
+        // De la couleur bleue a été entraînée vers (86, 128).
+        EXPECT_GT(backend.readActivePixel(86, 128)[2], 0u);
+
+        ASSERT_EQ(es_stroke_cancel(e), ES_OK);
+        EXPECT_EQ(fnv1a(backend.readActiveTile(0, 0)), fnv1a(beforeTile));
+    }
+
+    // 2. Trait d'estompe validé : persiste dans le magasin et peut être annulé par Undo.
+    {
+        const es_raw_sample s0 = makeRaw(55.0f, 128.0f, 500.0, 0.9f);
+        ASSERT_EQ(es_stroke_begin(e, ES_BRUSH_SMUDGE, 16.0f, 0xFF000000u, 1.0f, 3u, kIdentityView, &s0), ES_OK);
+        std::vector<es_raw_sample> pts;
+        for (int i = 1; i <= 20; ++i) {
+            pts.push_back(makeRaw(55.0f + i * 3.0f, 128.0f, 500.0 + i * 10.0, 0.9f));
+        }
+        ASSERT_EQ(es_stroke_add(e, pts.data(), static_cast<int>(pts.size())), ES_OK);
+        ASSERT_EQ(es_stroke_end(e), ES_OK);
+        EXPECT_GT(backend.readActivePixel(86, 128)[2], 0u);
+
+        EXPECT_EQ(es_undo(e), 1);
+        EXPECT_EQ(fnv1a(backend.readActiveTile(0, 0)), fnv1a(beforeTile));
+    }
+
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
+}
+
+TEST(EngineTest, PresentOptionsReappliedAfterGlInitAndNewBrushesAccepted) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    const es_config cfg = makeConfig(256, 256);
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_NE(e, nullptr);
+
+    ASSERT_EQ(es_set_present_options(e, 0xFFEDE8D8u, 0.08f, 1, ES_GRID_DOTS, 32.0f, 0x44112233u), ES_OK);
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+    EXPECT_EQ(backend.presentOptions().paperColor, 0xFFEDE8D8u);
+    EXPECT_FLOAT_EQ(backend.presentOptions().paperGrain, 0.08f);
+    EXPECT_TRUE(backend.presentOptions().grayscale);
+    EXPECT_EQ(backend.presentOptions().grid, GridType::Dots);
+    EXPECT_FLOAT_EQ(backend.presentOptions().gridSpacing, 32.0f);
+    EXPECT_EQ(backend.presentOptions().gridColor, 0x44112233u);
+
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+    drawSimpleStroke(e, ES_BRUSH_SOFT, 20.0f, 40.0f, 80.0f, 40.0f, 0xFF336699u, 10.0f, 1.0f, 1u, 0.0);
+    drawSimpleStroke(e, ES_BRUSH_WATERCOLOR, 20.0f, 80.0f, 80.0f, 80.0f, 0xFFDDCC11u, 10.0f, 1.0f, 2u, 200.0);
+
+    // Corde tirée : avec 20 dp (= 30 px), un déplacement de 10 px n'avance pas le trait au-delà du point de départ.
+    ASSERT_EQ(es_set_input_options(e, 20.0f, 0), ES_OK);
+    const es_raw_sample sp0 = makeRaw(150.0f, 150.0f, 400.0, 0.8f);
+    ASSERT_EQ(es_stroke_begin(e, ES_BRUSH_MARKER, 4.0f, 0xFF000000u, 1.0f, 3u, kIdentityView, &sp0), ES_OK);
+    const es_raw_sample sp1 = makeRaw(162.0f, 150.0f, 416.0, 0.8f);
+    ASSERT_EQ(es_stroke_add(e, &sp1, 1), ES_OK);
+    ASSERT_EQ(es_stroke_end(e), ES_OK);
+    EXPECT_EQ(backend.readActivePixel(162, 150)[3], 0u);
+
+    // Cycle release -> init : les options d'affichage doivent être ré-appliquées.
+    es_gl_release(e);
+    const int callsBefore = backend.setPresentOptionsCalls();
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+    EXPECT_GT(backend.setPresentOptionsCalls(), callsBefore);
+    EXPECT_TRUE(backend.presentOptions().grayscale);
+    EXPECT_EQ(backend.presentOptions().grid, GridType::Dots);
 
     ASSERT_EQ(es_doc_close(e), ES_OK);
     es_engine_destroy(e);

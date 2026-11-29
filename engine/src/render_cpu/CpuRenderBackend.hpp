@@ -40,8 +40,21 @@ public:
 
     void beginComposite(Composite which) override;
     void compositeTile(Composite which, int tx, int ty, const std::uint8_t* pixels,
-                       float opacity, BlendMode mode) override;
+                       float opacity, BlendMode mode, const std::uint8_t* clipBase) override;
     void endComposite(Composite which) override;
+
+    void setActiveClipped(bool clipped) override;
+    void uploadClipBaseTile(int tx, int ty, const std::uint8_t* pixels) override;
+
+    void setFinalMode(bool enabled) override;
+    void finalTileBegin(int tx, int ty) override;
+    void finalTileApply(const std::uint8_t* pixels, float opacity, BlendMode mode,
+                        const std::uint8_t* clipBase) override;
+    void finalTileEnd() override;
+
+    void stampDirect(const Dab* dabs, int n, const DirectParams& params) override;
+
+    void setPresentOptions(const PresentOptions& options) override;
 
     void present(const float view[9], const CanvasRect& dirty,
                  const Dab* screenOnlyDabs, int nScreenOnly) override;
@@ -55,6 +68,7 @@ public:
     const std::vector<std::uint8_t>& active() const noexcept { return active_; }
     const std::vector<std::uint8_t>& above() const noexcept { return above_; }
     const std::vector<std::uint16_t>& wet() const noexcept { return wet_; }
+    const PresentOptions& presentOptions() const noexcept { return options_; }
     // Valeur du masque ramenée sur 8 bits, pour les tests.
     std::uint8_t wetByte(std::size_t idx) const noexcept { return pixel_math::wetToByte(wet_[idx]); }
 
@@ -71,9 +85,12 @@ private:
 
     CanvasRect clipToCanvas(const CanvasRect& r) const noexcept;
     std::vector<std::uint8_t>& compositeBuffer(Composite which) noexcept;
-    void applyWetToPixel(std::uint8_t* rgba, std::uint8_t wetValue) const noexcept;
+    void applyWetToPixel(std::uint8_t* rgba, std::uint16_t wetU16) const noexcept;
     void drawScreenOnlyDab(const Dab& dab, const double invView[9], const double view[9],
                            int sx0, int sy0, int sx1, int sy1);
+    float samplePaperGrain(double cx, double cy) const noexcept;
+    float computeGridCoverage(double cx, double cy, const double view[9],
+                              const double invView[9]) const noexcept;
 
     int canvasW_ = 0;
     int canvasH_ = 0;
@@ -87,7 +104,20 @@ private:
     std::vector<std::uint8_t> above_;
     std::vector<std::uint16_t> wet_;
     std::vector<std::uint8_t> screen_;
+    std::vector<std::uint8_t> paperGrain_;
 
+    bool activeClipped_ = false;
+    std::vector<std::uint8_t> clipBaseAlpha_;
+
+    bool finalMode_ = false;
+    int finalTx_ = 0;
+    int finalTy_ = 0;
+    std::vector<std::uint8_t> finalTileBuf_;
+
+    bool hasPrevDirectDab_ = false;
+    Dab prevDirectDab_{};
+
+    PresentOptions options_{};
     StrokeStyle style_{};
 
     int readbackLatency_ = 0;

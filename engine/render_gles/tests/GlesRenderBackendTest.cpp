@@ -532,17 +532,17 @@ TEST_F(GlesRenderBackendTest, CompositesNormalAndMultiplyMatchCpu) {
 
     auto runComposite = [&](RenderBackend& rb) {
         rb.beginComposite(RenderBackend::Composite::Below);
-        rb.compositeTile(RenderBackend::Composite::Below, 0, 0, l0t0.data(), 1.0f, BlendMode::Normal);
-        rb.compositeTile(RenderBackend::Composite::Below, 1, 0, l0t1.data(), 0.9f, BlendMode::Normal);
-        rb.compositeTile(RenderBackend::Composite::Below, 0, 0, l1t0.data(), 0.65f, BlendMode::Normal);
-        rb.compositeTile(RenderBackend::Composite::Below, 0, 1, l1t2.data(), 0.8f, BlendMode::Normal);
-        rb.compositeTile(RenderBackend::Composite::Below, 0, 0, l2t0.data(), 0.75f, BlendMode::Multiply);
-        rb.compositeTile(RenderBackend::Composite::Below, 1, 0, l2t1.data(), 0.55f, BlendMode::Multiply);
+        rb.compositeTile(RenderBackend::Composite::Below, 0, 0, l0t0.data(), 1.0f, BlendMode::Normal, nullptr);
+        rb.compositeTile(RenderBackend::Composite::Below, 1, 0, l0t1.data(), 0.9f, BlendMode::Normal, nullptr);
+        rb.compositeTile(RenderBackend::Composite::Below, 0, 0, l1t0.data(), 0.65f, BlendMode::Normal, nullptr);
+        rb.compositeTile(RenderBackend::Composite::Below, 0, 1, l1t2.data(), 0.8f, BlendMode::Normal, nullptr);
+        rb.compositeTile(RenderBackend::Composite::Below, 0, 0, l2t0.data(), 0.75f, BlendMode::Multiply, nullptr);
+        rb.compositeTile(RenderBackend::Composite::Below, 1, 0, l2t1.data(), 0.55f, BlendMode::Multiply, nullptr);
         rb.endComposite(RenderBackend::Composite::Below);
 
         rb.beginComposite(RenderBackend::Composite::Above);
-        rb.compositeTile(RenderBackend::Composite::Above, 0, 0, l1t0.data(), 0.5f, BlendMode::Normal);
-        rb.compositeTile(RenderBackend::Composite::Above, 0, 0, l2t0.data(), 0.8f, BlendMode::Multiply);
+        rb.compositeTile(RenderBackend::Composite::Above, 0, 0, l1t0.data(), 0.5f, BlendMode::Normal, nullptr);
+        rb.compositeTile(RenderBackend::Composite::Above, 0, 0, l2t0.data(), 0.8f, BlendMode::Multiply, nullptr);
         rb.endComposite(RenderBackend::Composite::Above);
     };
 
@@ -662,14 +662,16 @@ TEST_F(GlesRenderBackendTest, PresentIdentityAndRotatedZoomedMatchesCpu) {
     }
 
     // 3. Test dirty rect : ne modifie pas les pixels hors dirty.
-    gles_->setWorkspaceColor(0xFF101010u);
+    PresentOptions dirtyOpts{};
+    dirtyOpts.workspaceColor = 0xFF101010u;
+    gles_->setPresentOptions(dirtyOpts);
     gles_->present(identity, CanvasRect{8, 8, 24, 24}, nullptr, 0);
     glPixels = target.readTopDown();
-    // (100, 100) hors dirty garde l'ancienne couleur (ici issue du rot90Zoom2 = papier #F7F4EE ± 1).
-    EXPECT_NEAR(glPixels[wsIdx + 0], 0xF7u, 2);
+    // (100, 100) hors dirty garde l'ancienne couleur (issue du rot90Zoom2 = papier #F7F4EE + grain).
+    EXPECT_NEAR(glPixels[wsIdx + 0], cpu.screen()[wsIdx + 0], 2);
 
     // 4. Test zoom < 1 (GL_LINEAR) : un damier 1x1 réduit à 0.5x se moyenne autour de 128.
-    gles_->setWorkspaceColor(0xFF262628u);
+    gles_->setPresentOptions(PresentOptions{});
     std::vector<std::uint8_t> checkerTile(kTileBytes, 0);
     for (int y = 0; y < kCanvasH; ++y) {
         for (int x = 0; x < kCanvasW; ++x) {
@@ -726,10 +728,10 @@ TEST_F(GlesRenderBackendTest, EdgeTilesNonMultipleOf256UploadReadbackAndComposit
     // Composite Normal + Multiply sur la tuile de bord (1, 0).
     gles_->beginComposite(RenderBackend::Composite::Below);
     cpu.beginComposite(RenderBackend::Composite::Below);
-    gles_->compositeTile(RenderBackend::Composite::Below, 1, 0, edgeTile.data(), 0.7f, BlendMode::Normal);
-    cpu.compositeTile(RenderBackend::Composite::Below, 1, 0, edgeTile.data(), 0.7f, BlendMode::Normal);
-    gles_->compositeTile(RenderBackend::Composite::Below, 1, 0, edgeTile.data(), 0.6f, BlendMode::Multiply);
-    cpu.compositeTile(RenderBackend::Composite::Below, 1, 0, edgeTile.data(), 0.6f, BlendMode::Multiply);
+    gles_->compositeTile(RenderBackend::Composite::Below, 1, 0, edgeTile.data(), 0.7f, BlendMode::Normal, nullptr);
+    cpu.compositeTile(RenderBackend::Composite::Below, 1, 0, edgeTile.data(), 0.7f, BlendMode::Normal, nullptr);
+    gles_->compositeTile(RenderBackend::Composite::Below, 1, 0, edgeTile.data(), 0.6f, BlendMode::Multiply, nullptr);
+    cpu.compositeTile(RenderBackend::Composite::Below, 1, 0, edgeTile.data(), 0.6f, BlendMode::Multiply, nullptr);
     gles_->endComposite(RenderBackend::Composite::Below);
     cpu.endComposite(RenderBackend::Composite::Below);
 
@@ -843,12 +845,18 @@ TEST_F(GlesRenderBackendTest, ReleaseThenReinitLeaksNoGlObjects) {
     EXPECT_EQ(afterFirstRelease.programs, baseline.programs);
     EXPECT_EQ(afterFirstRelease.shaders, baseline.shaders);
 
-    // Deuxième init -> travail -> release.
+    // Deuxième init -> travail (y compris ressources paresseuses) -> release.
     ASSERT_TRUE(gles_->init(256, 256));
     StrokeStyle style{};
     gles_->beginStroke(style);
     const Dab dab{32.0f, 32.0f, 8.0f, 0.5f, 0.0f};
     gles_->stampWet(&dab, 1);
+    std::vector<std::uint8_t> clipTile(kTileBytes, 128);
+    gles_->uploadClipBaseTile(0, 0, clipTile.data());
+    gles_->setFinalMode(true);
+    gles_->finalTileBegin(0, 0);
+    gles_->finalTileApply(clipTile.data(), 0.5f, BlendMode::Normal, clipTile.data());
+    gles_->finalTileEnd();
     const ReadbackTicket t = gles_->requestReadback(0, 0);
     EXPECT_NE(t, 0u);
     gles_->release();
@@ -861,6 +869,362 @@ TEST_F(GlesRenderBackendTest, ReleaseThenReinitLeaksNoGlObjects) {
     EXPECT_EQ(afterSecondRelease.vertexArrays, baseline.vertexArrays);
     EXPECT_EQ(afterSecondRelease.programs, baseline.programs);
     EXPECT_EQ(afterSecondRelease.shaders, baseline.shaders);
+}
+
+TEST_F(GlesRenderBackendTest, BlendModesScreenOverlayDarkenLightenAndClipBaseMatchCpu) {
+    constexpr int kW = 128;
+    constexpr int kH = 128;
+    ASSERT_TRUE(gles_->init(kW, kH));
+    CpuRenderBackend cpu;
+    ASSERT_TRUE(cpu.init(kW, kH));
+    cpu.setScreenSize(kW, kH);
+
+    std::vector<std::uint8_t> baseTile(kTileBytes, 0);
+    std::vector<std::uint8_t> topTile(kTileBytes, 0);
+    std::vector<std::uint8_t> clipTile(kTileBytes, 0);
+    for (int y = 0; y < kH; ++y) {
+        for (int x = 0; x < kW; ++x) {
+            const std::size_t idx = (static_cast<std::size_t>(y) * kTileWidth + static_cast<std::size_t>(x)) * 4u;
+            baseTile[idx + 0] = static_cast<std::uint8_t>((x * 2) & 0xFF);
+            baseTile[idx + 1] = 180;
+            baseTile[idx + 2] = 70;
+            baseTile[idx + 3] = 220;
+
+            topTile[idx + 0] = 190;
+            topTile[idx + 1] = static_cast<std::uint8_t>((y * 2) & 0xFF);
+            topTile[idx + 2] = 110;
+            topTile[idx + 3] = 200;
+
+            if (x < 96 && y < 96) {
+                clipTile[idx + 3] = (x < 48) ? 255 : 128;
+            }
+        }
+    }
+
+    const BlendMode modes[5] = {
+        BlendMode::Multiply,
+        BlendMode::Screen,
+        BlendMode::Overlay,
+        BlendMode::Darken,
+        BlendMode::Lighten,
+    };
+
+    OffscreenTarget target;
+    ASSERT_TRUE(target.create(kW, kH));
+    const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+
+    for (int useClip = 0; useClip < 2; ++useClip) {
+        const std::uint8_t* clipPtr = (useClip == 1) ? clipTile.data() : nullptr;
+        for (BlendMode mode : modes) {
+            gles_->beginComposite(RenderBackend::Composite::Below);
+            cpu.beginComposite(RenderBackend::Composite::Below);
+            gles_->compositeTile(RenderBackend::Composite::Below, 0, 0, baseTile.data(), 1.0f, BlendMode::Normal, nullptr);
+            cpu.compositeTile(RenderBackend::Composite::Below, 0, 0, baseTile.data(), 1.0f, BlendMode::Normal, nullptr);
+            gles_->compositeTile(RenderBackend::Composite::Below, 0, 0, topTile.data(), 0.85f, mode, clipPtr);
+            cpu.compositeTile(RenderBackend::Composite::Below, 0, 0, topTile.data(), 0.85f, mode, clipPtr);
+            gles_->endComposite(RenderBackend::Composite::Below);
+            cpu.endComposite(RenderBackend::Composite::Below);
+
+            glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+            glViewport(0, 0, kW, kH);
+            gles_->present(identity, CanvasRect{}, nullptr, 0);
+            cpu.present(identity, CanvasRect{}, nullptr, 0);
+
+            const auto glScreen = target.readTopDown();
+            for (std::size_t i = 0; i < glScreen.size(); ++i) {
+                EXPECT_NEAR(glScreen[i], cpu.screen()[i], 2)
+                    << "mode=" << static_cast<int>(mode) << " clip=" << useClip << " octet=" << i;
+            }
+        }
+    }
+}
+
+TEST_F(GlesRenderBackendTest, AlphaLockAndPigmentMatchCpu) {
+    constexpr int kW = 256;
+    constexpr int kH = 256;
+    ASSERT_TRUE(gles_->init(kW, kH));
+    CpuRenderBackend cpu;
+    ASSERT_TRUE(cpu.init(kW, kH));
+
+    // Base : moitié gauche bleu pigmentaire opaque, bande centrale semi-transparente, droite transparente.
+    std::vector<std::uint8_t> initTile(kTileBytes, 0);
+    for (int y = 0; y < kH; ++y) {
+        for (int x = 0; x < 180; ++x) {
+            const std::size_t idx = (static_cast<std::size_t>(y) * kTileWidth + static_cast<std::size_t>(x)) * 4u;
+            if (x < 100) {
+                initTile[idx + 0] = 0x10;
+                initTile[idx + 1] = 0x50;
+                initTile[idx + 2] = 0xD0;
+                initTile[idx + 3] = 0xFF;
+            } else {
+                initTile[idx + 0] = 0x08;
+                initTile[idx + 1] = 0x28;
+                initTile[idx + 2] = 0x68;
+                initTile[idx + 3] = 0x80;
+            }
+        }
+    }
+    gles_->uploadActiveTile(0, 0, initTile.data());
+    cpu.uploadActiveTile(0, 0, initTile.data());
+
+    // 1. Verrou alpha Normal.
+    StrokeStyle lockNormal{};
+    lockNormal.rgba = 0xFF20C040u;
+    lockNormal.opacity = 0.6f;
+    lockNormal.hardness = 0.7f;
+    lockNormal.alphaLock = true;
+    gles_->beginStroke(lockNormal);
+    cpu.beginStroke(lockNormal);
+    const Dab dab1{160.0f, 80.0f, 40.0f, 0.8f, 0.0f};
+    gles_->stampWet(&dab1, 1);
+    cpu.stampWet(&dab1, 1);
+    gles_->commitWet(CanvasRect{100, 20, 220, 140});
+    cpu.commitWet(CanvasRect{100, 20, 220, 140});
+    expectTilesNear(readTileBlocking(0, 0), extractCpuTile(cpu, 0, 0), 1, "AlphaLock Normal");
+
+    // 2. Gomme verrouillée en alpha : sans effet.
+    StrokeStyle lockErase{};
+    lockErase.opacity = 1.0f;
+    lockErase.erase = true;
+    lockErase.hardness = 1.0f;
+    lockErase.alphaLock = true;
+    gles_->beginStroke(lockErase);
+    cpu.beginStroke(lockErase);
+    gles_->stampWet(&dab1, 1);
+    cpu.stampWet(&dab1, 1);
+    gles_->commitWet(CanvasRect{100, 20, 220, 140});
+    cpu.commitWet(CanvasRect{100, 20, 220, 140});
+    expectTilesNear(readTileBlocking(0, 0), extractCpuTile(cpu, 0, 0), 1, "AlphaLock Erase sans effet");
+
+    // 3. Mélange pigmentaire (bleu + jaune -> vert) sur zone opaque, semi-transparente et vide.
+    StrokeStyle pigment{};
+    pigment.rgba = 0xFFF0D010u;
+    pigment.opacity = 0.55f;
+    pigment.hardness = 0.8f;
+    pigment.pigment = true;
+    gles_->beginStroke(pigment);
+    cpu.beginStroke(pigment);
+    const Dab dab2{120.0f, 160.0f, 90.0f, 0.9f, 0.0f};
+    gles_->stampWet(&dab2, 1);
+    cpu.stampWet(&dab2, 1);
+    gles_->commitWet(CanvasRect{0, 60, 256, 256});
+    cpu.commitWet(CanvasRect{0, 60, 256, 256});
+
+    const auto gt = readTileBlocking(0, 0);
+    const auto ct = extractCpuTile(cpu, 0, 0);
+    expectTilesNear(gt, ct, 2, "Mélange pigmentaire Kubelka-Munk");
+    const std::size_t greenIdx = (160u * kTileWidth + 60u) * 4u;
+    EXPECT_GT(gt[greenIdx + 1], gt[greenIdx + 0]);
+    EXPECT_GT(gt[greenIdx + 1], gt[greenIdx + 2]);
+}
+
+TEST_F(GlesRenderBackendTest, ActiveClippedAndFinalModeMatchCpu) {
+    constexpr int kW = 128;
+    constexpr int kH = 128;
+    ASSERT_TRUE(gles_->init(kW, kH));
+    CpuRenderBackend cpu;
+    ASSERT_TRUE(cpu.init(kW, kH));
+    cpu.setScreenSize(kW, kH);
+
+    // Compter les textures avant d'activer l'écrêtage : clipBaseTex_ ne doit pas être allouée avant besoin.
+    auto countTextures = []() {
+        int n = 0;
+        for (GLuint id = 1; id <= 512; ++id) {
+            if (glIsTexture(id) == GL_TRUE) ++n;
+        }
+        return n;
+    };
+    const int texBeforeClip = countTextures();
+
+    gles_->setActiveClipped(true);
+    cpu.setActiveClipped(true);
+    EXPECT_EQ(countTextures(), texBeforeClip);
+
+    std::vector<std::uint8_t> belowTile(kTileBytes, 0);
+    std::vector<std::uint8_t> clipTile(kTileBytes, 0);
+    std::vector<std::uint8_t> topTile(kTileBytes, 0);
+    for (int y = 0; y < kH; ++y) {
+        for (int x = 0; x < kW; ++x) {
+            const std::size_t idx = (static_cast<std::size_t>(y) * kTileWidth + static_cast<std::size_t>(x)) * 4u;
+            belowTile[idx + 1] = 160;
+            belowTile[idx + 3] = 220;
+            if (x >= 20 && x < 100 && y >= 20 && y < 100) {
+                clipTile[idx + 3] = (x < 60) ? 255 : 128;
+            }
+            topTile[idx + 0] = 200;
+            topTile[idx + 1] = 140;
+            topTile[idx + 2] = 60;
+            topTile[idx + 3] = 240;
+        }
+    }
+
+    gles_->beginComposite(RenderBackend::Composite::Below);
+    cpu.beginComposite(RenderBackend::Composite::Below);
+    gles_->compositeTile(RenderBackend::Composite::Below, 0, 0, belowTile.data(), 1.0f, BlendMode::Normal, nullptr);
+    cpu.compositeTile(RenderBackend::Composite::Below, 0, 0, belowTile.data(), 1.0f, BlendMode::Normal, nullptr);
+    gles_->endComposite(RenderBackend::Composite::Below);
+    cpu.endComposite(RenderBackend::Composite::Below);
+
+    gles_->uploadClipBaseTile(0, 0, clipTile.data());
+    cpu.uploadClipBaseTile(0, 0, clipTile.data());
+    EXPECT_GT(countTextures(), texBeforeClip);
+
+    StrokeStyle style{};
+    style.rgba = 0xFFDD2211u;
+    style.opacity = 0.8f;
+    style.hardness = 0.8f;
+    gles_->beginStroke(style);
+    cpu.beginStroke(style);
+    const Dab dab{64.0f, 64.0f, 45.0f, 0.9f, 0.0f};
+    gles_->stampWet(&dab, 1);
+    cpu.stampWet(&dab, 1);
+
+    OffscreenTarget target;
+    ASSERT_TRUE(target.create(kW, kH));
+    const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+
+    // 1. Affichage avec calque actif écrêté + masque humide.
+    glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+    glViewport(0, 0, kW, kH);
+    gles_->present(identity, CanvasRect{}, nullptr, 0);
+    cpu.present(identity, CanvasRect{}, nullptr, 0);
+    auto glScreen = target.readTopDown();
+    for (std::size_t i = 0; i < glScreen.size(); ++i) {
+        EXPECT_NEAR(glScreen[i], cpu.screen()[i], 2) << "Écrêtage octet " << i;
+    }
+
+    // 2. Mode final avec un calque Screen + clipBase au-dessus.
+    gles_->setFinalMode(true);
+    cpu.setFinalMode(true);
+    gles_->finalTileBegin(0, 0);
+    cpu.finalTileBegin(0, 0);
+    gles_->finalTileApply(topTile.data(), 0.7f, BlendMode::Screen, clipTile.data());
+    cpu.finalTileApply(topTile.data(), 0.7f, BlendMode::Screen, clipTile.data());
+    gles_->finalTileEnd();
+    cpu.finalTileEnd();
+
+    glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+    glViewport(0, 0, kW, kH);
+    gles_->present(identity, CanvasRect{}, nullptr, 0);
+    cpu.present(identity, CanvasRect{}, nullptr, 0);
+    glScreen = target.readTopDown();
+    for (std::size_t i = 0; i < glScreen.size(); ++i) {
+        EXPECT_NEAR(glScreen[i], cpu.screen()[i], 2) << "Mode final octet " << i;
+    }
+}
+
+TEST_F(GlesRenderBackendTest, StampDirectSmudgeMatchesCpu) {
+    constexpr int kW = 256;
+    constexpr int kH = 256;
+    ASSERT_TRUE(gles_->init(kW, kH));
+    CpuRenderBackend cpu;
+    ASSERT_TRUE(cpu.init(kW, kH));
+
+    std::vector<std::uint8_t> tile(kTileBytes, 0);
+    for (int y = 0; y < kH; ++y) {
+        for (int x = 0; x < kW; ++x) {
+            const std::size_t idx = (static_cast<std::size_t>(y) * kTileWidth + static_cast<std::size_t>(x)) * 4u;
+            if (x < 128) {
+                tile[idx + 0] = 220;
+                tile[idx + 1] = 40;
+                tile[idx + 2] = 30;
+                tile[idx + 3] = 255;
+            } else if (y < 200) {
+                tile[idx + 0] = 30;
+                tile[idx + 1] = 80;
+                tile[idx + 2] = 230;
+                tile[idx + 3] = 255;
+            }
+        }
+    }
+    gles_->uploadActiveTile(0, 0, tile.data());
+    cpu.uploadActiveTile(0, 0, tile.data());
+
+    StrokeStyle style{};
+    style.hardness = 0.5f;
+    gles_->beginStroke(style);
+    cpu.beginStroke(style);
+
+    std::vector<Dab> dabs;
+    for (int i = 0; i < 12; ++i) {
+        dabs.push_back(Dab{118.0f + static_cast<float>(i) * 3.7f,
+                           100.0f + static_cast<float>(i) * 1.4f,
+                           18.0f, 0.85f, 0.0f});
+    }
+    const DirectParams params{0.75f};
+    gles_->stampDirect(dabs.data(), static_cast<int>(dabs.size()), params);
+    cpu.stampDirect(dabs.data(), static_cast<int>(dabs.size()), params);
+
+    expectTilesNear(readTileBlocking(0, 0), extractCpuTile(cpu, 0, 0), 2, "Estompe stampDirect");
+}
+
+TEST_F(GlesRenderBackendTest, PresentOptionsGrayscalePaperAndGridsMatchCpu) {
+    constexpr int kCanvasW = 96;
+    constexpr int kCanvasH = 96;
+    constexpr int kScreenW = 128;
+    constexpr int kScreenH = 128;
+    ASSERT_TRUE(gles_->init(kCanvasW, kCanvasH));
+    CpuRenderBackend cpu;
+    ASSERT_TRUE(cpu.init(kCanvasW, kCanvasH));
+    cpu.setScreenSize(kScreenW, kScreenH);
+
+    std::vector<std::uint8_t> tile(kTileBytes, 0);
+    for (int y = 16; y < 64; ++y) {
+        for (int x = 16; x < 64; ++x) {
+            const std::size_t idx = (static_cast<std::size_t>(y) * kTileWidth + static_cast<std::size_t>(x)) * 4u;
+            tile[idx + 0] = 240;
+            tile[idx + 1] = 60;
+            tile[idx + 2] = 40;
+            tile[idx + 3] = 255;
+        }
+    }
+    gles_->uploadActiveTile(0, 0, tile.data());
+    cpu.uploadActiveTile(0, 0, tile.data());
+
+    OffscreenTarget target;
+    ASSERT_TRUE(target.create(kScreenW, kScreenH));
+
+    const float rotZoom[9] = {
+        std::cos(0.35f) * 1.25f, -std::sin(0.35f) * 1.25f, 24.0f,
+        std::sin(0.35f) * 1.25f,  std::cos(0.35f) * 1.25f, -4.0f,
+        0.0f,                     0.0f,                    1.0f,
+    };
+
+    const GridType grids[5] = {
+        GridType::None, GridType::Dots, GridType::Squares, GridType::Isometric, GridType::Thirds
+    };
+    for (int gi = 0; gi < 5; ++gi) {
+        PresentOptions opts{};
+        opts.paperColor = 0xFFE8E2D0u;
+        opts.paperGrain = (gi == 0) ? 0.12f : 0.0f;
+        opts.workspaceColor = 0xFF1E2228u;
+        opts.grayscale = (gi % 2 == 0);
+        opts.grid = grids[gi];
+        opts.gridSpacing = 24.0f;
+        opts.gridColor = 0x80104080u;
+        gles_->setPresentOptions(opts);
+        cpu.setPresentOptions(opts);
+
+        glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+        glViewport(0, 0, kScreenW, kScreenH);
+        gles_->present(rotZoom, CanvasRect{}, nullptr, 0);
+        cpu.present(rotZoom, CanvasRect{}, nullptr, 0);
+
+        const auto glScreen = target.readTopDown();
+        int mismatches = 0;
+        for (int y = 0; y < kScreenH; ++y) {
+            for (int x = 0; x < kScreenW; ++x) {
+                const std::size_t idx = (static_cast<std::size_t>(y) * kScreenW + static_cast<std::size_t>(x)) * 4u;
+                for (int c = 0; c < 4; ++c) {
+                    if (std::abs(static_cast<int>(glScreen[idx + c]) - static_cast<int>(cpu.screen()[idx + c])) > 2) {
+                        ++mismatches;
+                    }
+                }
+            }
+        }
+        // Tolérance d'échantillonnage sur les bords obliques du quadrilatère sous rotation.
+        EXPECT_LE(mismatches, 60) << "PresentOptions gi=" << gi;
+    }
 }
 
 } // namespace

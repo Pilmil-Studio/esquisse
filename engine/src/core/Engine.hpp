@@ -45,6 +45,17 @@ public:
     int removeLayer(int id);
     int setActiveLayer(int id);
     int setLayerProps(int id, float opacity, int blendMode, bool visible, bool alphaLock, bool clip);
+    int layerCount() const noexcept;
+    int getLayerInfo(int index, es_layer_info* out) const noexcept;
+    int moveLayer(int id, int newIndex);
+    int setLayerName(int id, const char* utf8);
+    int layerThumbnail(int id, int maxSide, std::uint8_t* out, int* outW, int* outH);
+
+    // --- Options de trait et d'affichage ---
+    int setSymmetry(int mode, float cx, float cy, int radialCount);
+    int setInputOptions(float stringPullDp, bool quickshape);
+    int setPresentOptions(std::uint32_t paperColor, float paperGrain, bool grayscale,
+                          int grid, float gridSpacing, std::uint32_t gridColor);
 
     // --- Trait ---
     int beginStroke(int brush, float baseRadius, std::uint32_t color, float opacity,
@@ -101,11 +112,19 @@ private:
         std::uint64_t undoEntryId = 0;
     };
 
+    struct SymmetryOptions {
+        int mode = ES_SYM_NONE;
+        float cx = 0.0f;
+        float cy = 0.0f;
+        int radialCount = 0;
+    };
+
     // --- Helpers internes ---
     int docStatusToEs(DocStatus s) const noexcept;
     bool backendReady() const noexcept;
     int findLayerIndex(std::uint32_t id) const noexcept;
-    bool hasMultiplyAbove(int layerIndex) const noexcept;
+    int findClipBaseIndex(int layerIndex) const noexcept;
+    bool needsFinalMode(int activeIdx) const noexcept;
     void renumberLayers() noexcept;
 
     int appendJournal(RecordType type, const std::vector<std::uint8_t>& payload, std::uint64_t* outSeq = nullptr);
@@ -122,8 +141,18 @@ private:
     void recomputeUndoRamBytes() noexcept;
 
     void uploadActiveLayerToBackend(bool clearEmptyTiles);
+    void syncActiveClipBase();
     void rebuildComposite(RenderBackend::Composite which);
-    void rebuildAllComposites();
+    void updateFinalTile(int tx, int ty);
+    void updateFinalTilesForRect(const CanvasRect& r);
+    void syncBackendLayersAndComposites();
+    void restoreActiveTilesInRect(const CanvasRect& r);
+
+    static int symmetryBranchCount(const SymmetryOptions& sym) noexcept;
+    static Dab transformDabForBranch(const Dab& d, const SymmetryOptions& sym, int branch) noexcept;
+    static void expandSymmetryDabs(const std::vector<Dab>& in, const SymmetryOptions& sym, std::vector<Dab>& out);
+    static std::vector<std::uint32_t> collectTouchedTiles(const std::vector<Dab>& dabs, std::uint32_t canvasW, std::uint32_t canvasH);
+    bool tryApplyQuickShape();
 
     int applyLayerOp(const LayerOpPayload& op, bool updateBackend);
     int applyUndoRedo(bool isUndo);
@@ -162,15 +191,29 @@ private:
     std::unordered_set<TileKey> dirtyKeys_;
     std::vector<JournalRecord> deferredReplay_;
 
+    // --- Options globales du moteur (v2) ---
+    SymmetryOptions symmetry_{};
+    float inputStringPullDp_ = 0.0f;
+    bool quickShapeEnabled_ = false;
+    PresentOptions presentOptions_{};
+    bool finalMode_ = false;
+    CanvasRect finalDirtyRect_{};
+
     // --- Trait actif ---
     bool strokeActive_ = false;
     InputStage input_{};
     StrokeBuilder strokeBuilder_{};
     std::uint32_t strokeLayerId_ = 0;
+    int strokeBrush_ = ES_BRUSH_PENCIL;
+    bool strokeIsDirect_ = false;
     BrushParams strokeParams_{};
     std::uint32_t strokeColor_ = 0xFF000000u;
     float strokeOpacity_ = 1.0f;
     std::uint64_t strokeSeed_ = 0;
+    SymmetryOptions strokeSymmetry_{};
+    bool strokeQuickShapeEnabled_ = false;
+    bool strokeQuickShapeApplied_ = false;
+    std::size_t directStampedCount_ = 0;
     float strokeView_[9] = {1.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f};
     RawSample strokeFirstRaw_{};
     bool strokeHadAdd_ = false;
@@ -179,6 +222,7 @@ private:
     CanvasRect strokeFrameDirty_{};
     CanvasRect strokePrevScreenOnlyBounds_{};
     std::vector<Dab> strokeProvisionalDabs_;
+    std::vector<BrushSample> strokeBrushSamples_;
 
     // --- Relectures et historique ---
     std::deque<ReadbackItem> readbackQueue_;

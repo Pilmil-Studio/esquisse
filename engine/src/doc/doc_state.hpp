@@ -19,6 +19,7 @@ struct LayerState {
     bool visible = true;
     bool alpha_lock = false;
     bool clip = false;
+    std::string name;
 
     bool operator==(const LayerState& other) const {
         return id == other.id &&
@@ -27,7 +28,8 @@ struct LayerState {
                blend_mode == other.blend_mode &&
                visible == other.visible &&
                alpha_lock == other.alpha_lock &&
-               clip == other.clip;
+               clip == other.clip &&
+               name == other.name;
     }
     bool operator!=(const LayerState& other) const { return !(*this == other); }
 };
@@ -73,7 +75,8 @@ struct DocState {
     bool operator!=(const DocState& other) const { return !(*this == other); }
 };
 
-inline constexpr std::uint8_t kDocStateVersion = 1;
+inline constexpr std::uint8_t kDocStateVersionV1 = 1;
+inline constexpr std::uint8_t kDocStateVersion = 2;
 inline constexpr const char* kStateFileName = "state.bin";
 inline constexpr const char* kStateTmpFileName = "state.tmp";
 

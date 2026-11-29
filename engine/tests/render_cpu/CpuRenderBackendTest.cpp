@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -174,8 +175,8 @@ TEST(CpuRenderBackendTest, CompositeNormalAndMultiplyExactValues) {
 
     // Test Normal sur Below.
     rb.beginComposite(RenderBackend::Composite::Below);
-    rb.compositeTile(RenderBackend::Composite::Below, 0, 0, tileA.data(), 1.0f, BlendMode::Normal);
-    rb.compositeTile(RenderBackend::Composite::Below, 0, 0, tileB.data(), 0.5f, BlendMode::Normal);
+    rb.compositeTile(RenderBackend::Composite::Below, 0, 0, tileA.data(), 1.0f, BlendMode::Normal, nullptr);
+    rb.compositeTile(RenderBackend::Composite::Below, 0, 0, tileB.data(), 0.5f, BlendMode::Normal, nullptr);
     rb.endComposite(RenderBackend::Composite::Below);
 
     // Calcul à la main pour (1, 2) Normal :
@@ -188,8 +189,8 @@ TEST(CpuRenderBackendTest, CompositeNormalAndMultiplyExactValues) {
 
     // Test Multiply sur Above (même pixel (1, 2) et (3, 4)).
     rb.beginComposite(RenderBackend::Composite::Above);
-    rb.compositeTile(RenderBackend::Composite::Above, 0, 0, tileA.data(), 1.0f, BlendMode::Normal);
-    rb.compositeTile(RenderBackend::Composite::Above, 0, 0, tileB.data(), 1.0f, BlendMode::Multiply);
+    rb.compositeTile(RenderBackend::Composite::Above, 0, 0, tileA.data(), 1.0f, BlendMode::Normal, nullptr);
+    rb.compositeTile(RenderBackend::Composite::Above, 0, 0, tileB.data(), 1.0f, BlendMode::Multiply, nullptr);
     rb.endComposite(RenderBackend::Composite::Above);
 
     // Pour (1, 2) Multiply :
@@ -202,6 +203,9 @@ TEST(CpuRenderBackendTest, PresentIdentityAndRotatedZoomedTransform) {
     CpuRenderBackend rb;
     ASSERT_TRUE(rb.init(10, 10));
     rb.setScreenSize(20, 20);
+    PresentOptions opts{};
+    opts.paperGrain = 0.0f;
+    rb.setPresentOptions(opts);
 
     // Peindre uniquement le pixel de toile (2, 3) en rouge opaque via uploadActiveTile.
     std::vector<std::uint8_t> tile(kTileBytes, 0);
@@ -245,6 +249,9 @@ TEST(CpuRenderBackendTest, PresentIdentityAndRotatedZoomedTransform) {
 TEST(CpuRenderBackendTest, PresentDirtyOnlyUpdatesDirtyRegion) {
     CpuRenderBackend rb;
     ASSERT_TRUE(rb.init(16, 16));
+    PresentOptions opts{};
+    opts.paperGrain = 0.0f;
+    rb.setPresentOptions(opts);
 
     const float identity[9] = {
         1.0f, 0.0f, 0.0f,
@@ -350,7 +357,7 @@ TEST(CpuRenderBackendTest, DeterministicScreenHashAcrossRuns) {
             }
         }
         rb.beginComposite(RenderBackend::Composite::Below);
-        rb.compositeTile(RenderBackend::Composite::Below, 0, 0, belowTile.data(), 0.75f, BlendMode::Normal);
+        rb.compositeTile(RenderBackend::Composite::Below, 0, 0, belowTile.data(), 0.75f, BlendMode::Normal, nullptr);
         rb.endComposite(RenderBackend::Composite::Below);
 
         StrokeStyle s1{};
@@ -406,6 +413,325 @@ TEST(CpuRenderBackendTest, LowFlowReachesFullOpacityWith16BitMask) {
     EXPECT_EQ(rb.wetByte(16 * 32 + 16), 255);
     rb.commitWet(CanvasRect{0, 0, 32, 32});
     EXPECT_EQ(readPixel(rb.active(), 32, 16, 16)[3], 255);
+}
+
+TEST(CpuRenderBackendTest, BlendModesScreenOverlayDarkenLightenAndClipBase) {
+    CpuRenderBackend rb;
+    ASSERT_TRUE(rb.init(16, 16));
+
+    std::vector<std::uint8_t> baseTile(kTileBytes, 0);
+    std::vector<std::uint8_t> topTile(kTileBytes, 0);
+    std::vector<std::uint8_t> clipTile(kTileBytes, 0);
+
+    const std::size_t idx = (1u * kTileWidth + 1u) * 4u;
+    // Dessous : (102, 204, 51, 255)
+    baseTile[idx + 0] = 102;
+    baseTile[idx + 1] = 204;
+    baseTile[idx + 2] = 51;
+    baseTile[idx + 3] = 255;
+
+    // Dessus : (153, 102, 204, 255)
+    topTile[idx + 0] = 153;
+    topTile[idx + 1] = 102;
+    topTile[idx + 2] = 204;
+    topTile[idx + 3] = 255;
+
+    auto runMode = [&](BlendMode mode, const std::uint8_t* clip) {
+        rb.beginComposite(RenderBackend::Composite::Below);
+        rb.compositeTile(RenderBackend::Composite::Below, 0, 0, baseTile.data(), 1.0f, BlendMode::Normal, nullptr);
+        rb.compositeTile(RenderBackend::Composite::Below, 0, 0, topTile.data(), 1.0f, mode, clip);
+        rb.endComposite(RenderBackend::Composite::Below);
+        return readPixel(rb.below(), 16, 1, 1);
+    };
+
+    // Screen : Cr = Cs + Cb - Cs*Cb -> (194, 224, 214, 255)
+    EXPECT_EQ(runMode(BlendMode::Screen, nullptr), (std::array<std::uint8_t, 4>{194, 224, 214, 255}));
+    // Overlay : R=122, G=194, B=82
+    EXPECT_EQ(runMode(BlendMode::Overlay, nullptr), (std::array<std::uint8_t, 4>{122, 194, 82, 255}));
+    // Darken : min -> (102, 102, 51, 255)
+    EXPECT_EQ(runMode(BlendMode::Darken, nullptr), (std::array<std::uint8_t, 4>{102, 102, 51, 255}));
+    // Lighten : max -> (153, 204, 204, 255)
+    EXPECT_EQ(runMode(BlendMode::Lighten, nullptr), (std::array<std::uint8_t, 4>{153, 204, 204, 255}));
+
+    // clipBase avec alpha 0 en (1, 1) : dessous intact.
+    EXPECT_EQ(runMode(BlendMode::Normal, clipTile.data()), (std::array<std::uint8_t, 4>{102, 204, 51, 255}));
+
+    // clipBase avec alpha 128 en (1, 1) : source divisée par ~2 avant fusion Normal.
+    clipTile[idx + 3] = 128;
+    // src' = mul255((153, 102, 204, 255), 128) = (77, 51, 102, 128), invA = 127
+    // R = 77 + mul255(102, 127) = 77 + 51 = 128
+    // G = 51 + mul255(204, 127) = 51 + 102 = 153
+    // B = 102 + mul255(51, 127) = 102 + 25 = 127
+    EXPECT_EQ(runMode(BlendMode::Normal, clipTile.data()), (std::array<std::uint8_t, 4>{128, 153, 127, 255}));
+}
+
+TEST(CpuRenderBackendTest, AlphaLockPreservesAlphaForPaintAndIgnoresErase) {
+    CpuRenderBackend rb;
+    ASSERT_TRUE(rb.init(16, 16));
+
+    std::vector<std::uint8_t> tile(kTileBytes, 0);
+    const std::size_t idx = (2u * kTileWidth + 2u) * 4u;
+    tile[idx + 0] = 200;
+    tile[idx + 1] = 100;
+    tile[idx + 2] = 50;
+    tile[idx + 3] = 200;
+    rb.uploadActiveTile(0, 0, tile.data());
+
+    // Peindre en vert à opacité 0.5 avec alphaLock = true sur toute la zone.
+    StrokeStyle lockPaint{};
+    lockPaint.rgba = 0xFF00FF00u;
+    lockPaint.opacity = 0.5f;
+    lockPaint.hardness = 1.0f;
+    lockPaint.alphaLock = true;
+    rb.beginStroke(lockPaint);
+    const Dab dab{8.0f, 8.0f, 12.0f, 1.0f, 0.0f};
+    rb.stampWet(&dab, 1);
+    rb.commitWet(CanvasRect{0, 0, 16, 16});
+
+    // Pixel transparent (10, 10) reste transparent.
+    EXPECT_EQ(readPixel(rb.active(), 16, 10, 10), (std::array<std::uint8_t, 4>{0, 0, 0, 0}));
+    // Pixel (2, 2) garde alpha = 200 : R=100, G=150, B=25, A=200.
+    EXPECT_EQ(readPixel(rb.active(), 16, 2, 2), (std::array<std::uint8_t, 4>{100, 150, 25, 200}));
+
+    // Gomme avec alphaLock = true : sans effet sur l'alpha (ni le RVB).
+    StrokeStyle lockErase{};
+    lockErase.opacity = 1.0f;
+    lockErase.erase = true;
+    lockErase.hardness = 1.0f;
+    lockErase.alphaLock = true;
+    rb.beginStroke(lockErase);
+    rb.stampWet(&dab, 1);
+    rb.commitWet(CanvasRect{0, 0, 16, 16});
+    EXPECT_EQ(readPixel(rb.active(), 16, 2, 2), (std::array<std::uint8_t, 4>{100, 150, 25, 200}));
+}
+
+TEST(CpuRenderBackendTest, PigmentBluePlusYellowProducesGreenAndSourceOverOnEmpty) {
+    CpuRenderBackend rb;
+    ASSERT_TRUE(rb.init(16, 16));
+
+    // Peindre du bleu pigmentaire (#1050D0) sur [0, 8) x [0, 8), laisser [8, 16) transparent.
+    std::vector<std::uint8_t> tile(kTileBytes, 0);
+    for (int y = 0; y < 8; ++y) {
+        for (int x = 0; x < 8; ++x) {
+            const std::size_t i = (static_cast<std::size_t>(y) * kTileWidth + static_cast<std::size_t>(x)) * 4u;
+            tile[i + 0] = 0x10;
+            tile[i + 1] = 0x50;
+            tile[i + 2] = 0xD0;
+            tile[i + 3] = 0xFF;
+        }
+    }
+    rb.uploadActiveTile(0, 0, tile.data());
+
+    // Mélange pigmentaire avec jaune (#F0D010) à opacité 0.5.
+    StrokeStyle pig{};
+    pig.rgba = 0xFFF0D010u;
+    pig.opacity = 0.5f;
+    pig.hardness = 1.0f;
+    pig.pigment = true;
+    rb.beginStroke(pig);
+    const Dab dab{8.0f, 8.0f, 12.0f, 1.0f, 0.0f};
+    rb.stampWet(&dab, 1);
+    rb.commitWet(CanvasRect{0, 0, 16, 16});
+
+    // Bleu + jaune -> vert franc : G > R et G > B.
+    const auto mixed = readPixel(rb.active(), 16, 4, 4);
+    EXPECT_EQ(mixed[3], 255);
+    EXPECT_GT(mixed[1], mixed[0]);
+    EXPECT_GT(mixed[1], mixed[2]);
+
+    // Sur zone transparente (10, 10) : source-over normal du jaune à opacité 0.5.
+    const auto onEmpty = readPixel(rb.active(), 16, 10, 10);
+    EXPECT_EQ(onEmpty[3], 128);
+    EXPECT_EQ(onEmpty[0], pixel_math::mul255(0xF0, 128));
+    EXPECT_EQ(onEmpty[1], pixel_math::mul255(0xD0, 128));
+    EXPECT_EQ(onEmpty[2], pixel_math::mul255(0x10, 128));
+}
+
+TEST(CpuRenderBackendTest, ActiveClippedMasksActiveAndWetAtPresent) {
+    CpuRenderBackend rb;
+    ASSERT_TRUE(rb.init(16, 16));
+    PresentOptions opts{};
+    opts.paperColor = 0xFFFFFFFFu;
+    opts.paperGrain = 0.0f;
+    rb.setPresentOptions(opts);
+
+    std::vector<std::uint8_t> clipTile(kTileBytes, 0);
+    // (1, 1) alpha 0 ; (5, 5) alpha 128 ; (8, 8) alpha 255
+    clipTile[(5u * kTileWidth + 5u) * 4u + 3] = 128;
+    clipTile[(8u * kTileWidth + 8u) * 4u + 3] = 255;
+    rb.uploadClipBaseTile(0, 0, clipTile.data());
+    rb.setActiveClipped(true);
+
+    StrokeStyle style{};
+    style.rgba = 0xFFFF0000u;
+    style.opacity = 1.0f;
+    style.hardness = 1.0f;
+    rb.beginStroke(style);
+    const Dab dab{8.0f, 8.0f, 12.0f, 1.0f, 0.0f};
+    rb.stampWet(&dab, 1);
+
+    const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    rb.present(identity, CanvasRect{}, nullptr, 0);
+
+    // (1, 1) masqué -> blanc papier
+    EXPECT_EQ(readPixel(rb.screen(), 16, 1, 1), (std::array<std::uint8_t, 4>{255, 255, 255, 255}));
+    // (5, 5) alpha base 128 -> rouge à ~50 % sur blanc = (255, 127, 127, 255)
+    EXPECT_EQ(readPixel(rb.screen(), 16, 5, 5), (std::array<std::uint8_t, 4>{255, 127, 127, 255}));
+    // (8, 8) alpha base 255 -> rouge plein
+    EXPECT_EQ(readPixel(rb.screen(), 16, 8, 8), (std::array<std::uint8_t, 4>{255, 0, 0, 255}));
+
+    // Sans écrêtage, (1, 1) redevient rouge.
+    rb.setActiveClipped(false);
+    rb.present(identity, CanvasRect{}, nullptr, 0);
+    EXPECT_EQ(readPixel(rb.screen(), 16, 1, 1), (std::array<std::uint8_t, 4>{255, 0, 0, 255}));
+}
+
+TEST(CpuRenderBackendTest, FinalModeCompositesFullStackIntoAbove) {
+    CpuRenderBackend rb;
+    ASSERT_TRUE(rb.init(16, 16));
+    PresentOptions opts{};
+    opts.paperColor = 0xFFFFFFFFu;
+    opts.paperGrain = 0.0f;
+    rb.setPresentOptions(opts);
+
+    // below = vert opaque en (4, 4)
+    std::vector<std::uint8_t> belowTile(kTileBytes, 0);
+    const std::size_t idx = (4u * kTileWidth + 4u) * 4u;
+    belowTile[idx + 1] = 255;
+    belowTile[idx + 3] = 255;
+    rb.beginComposite(RenderBackend::Composite::Below);
+    rb.compositeTile(RenderBackend::Composite::Below, 0, 0, belowTile.data(), 1.0f, BlendMode::Normal, nullptr);
+    rb.endComposite(RenderBackend::Composite::Below);
+
+    // active = rouge à 50 % (128, 0, 0, 128) en (4, 4) -> (128, 127, 0, 255)
+    std::vector<std::uint8_t> activeTile(kTileBytes, 0);
+    activeTile[idx + 0] = 128;
+    activeTile[idx + 3] = 128;
+    rb.uploadActiveTile(0, 0, activeTile.data());
+
+    // calque du dessus en mode Darken : (60, 200, 100, 255) -> min avec (128, 127, 0) = (60, 127, 0, 255)
+    std::vector<std::uint8_t> topTile(kTileBytes, 0);
+    topTile[idx + 0] = 60;
+    topTile[idx + 1] = 200;
+    topTile[idx + 2] = 100;
+    topTile[idx + 3] = 255;
+
+    rb.setFinalMode(true);
+    rb.finalTileBegin(0, 0);
+    rb.finalTileApply(topTile.data(), 1.0f, BlendMode::Darken, nullptr);
+    rb.finalTileEnd();
+
+    // Vider active pour prouver que present() en mode final n'affiche que above (+ papier).
+    rb.uploadActiveTile(0, 0, nullptr);
+    const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    rb.present(identity, CanvasRect{}, nullptr, 0);
+    EXPECT_EQ(readPixel(rb.screen(), 16, 4, 4), (std::array<std::uint8_t, 4>{60, 127, 0, 255}));
+}
+
+TEST(CpuRenderBackendTest, StampDirectSmudgesColorAlongGestureDirection) {
+    CpuRenderBackend rb;
+    ASSERT_TRUE(rb.init(32, 32));
+
+    // Moitié gauche rouge, moitié droite bleue.
+    std::vector<std::uint8_t> tile(kTileBytes, 0);
+    for (int y = 0; y < 32; ++y) {
+        for (int x = 0; x < 32; ++x) {
+            const std::size_t i = (static_cast<std::size_t>(y) * kTileWidth + static_cast<std::size_t>(x)) * 4u;
+            if (x < 16) {
+                tile[i + 0] = 255;
+            } else {
+                tile[i + 2] = 255;
+            }
+            tile[i + 3] = 255;
+        }
+    }
+    rb.uploadActiveTile(0, 0, tile.data());
+
+    StrokeStyle style{};
+    style.hardness = 1.0f;
+    rb.beginStroke(style);
+
+    // Le 1er tampon ne modifie rien ; le 2e déplace de dx=+4 vers la droite (zone bleue reçoit du rouge).
+    const Dab dabs[2] = {
+        {15.5f, 16.5f, 6.0f, 1.0f, 0.0f},
+        {19.5f, 16.5f, 6.0f, 1.0f, 0.0f},
+    };
+    rb.stampDirect(&dabs[0], 1, DirectParams{0.8f});
+    EXPECT_EQ(readPixel(rb.active(), 32, 19, 16), (std::array<std::uint8_t, 4>{0, 0, 255, 255}));
+
+    rb.stampDirect(&dabs[1], 1, DirectParams{0.8f});
+    // En (19, 16) : active_avant(15, 16) = (255, 0, 0, 255), active(19, 16) = (0, 0, 255, 255)
+    // Résultat à k = 0.8 : (204, 0, 51, 255)
+    EXPECT_EQ(readPixel(rb.active(), 32, 19, 16), (std::array<std::uint8_t, 4>{204, 0, 51, 255}));
+}
+
+TEST(CpuRenderBackendTest, PresentOptionsGrayscalePaperWorkspaceAndGrids) {
+    CpuRenderBackend rb;
+    ASSERT_TRUE(rb.init(64, 64));
+    rb.setScreenSize(80, 80);
+
+    // 1. Niveaux de gris Rec. 709 sur fond rouge pur (255, 0, 0) : Y = round(0.2126 * 255) = 54.
+    PresentOptions opts{};
+    opts.paperColor = 0xFFFF0000u;
+    opts.paperGrain = 0.0f;
+    opts.workspaceColor = 0xFF102030u;
+    opts.grayscale = true;
+    rb.setPresentOptions(opts);
+
+    const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    rb.present(identity, CanvasRect{}, nullptr, 0);
+    EXPECT_EQ(readPixel(rb.screen(), 80, 10, 10), (std::array<std::uint8_t, 4>{54, 54, 54, 255}));
+    // Espace de travail hors toile (70, 70) converti aussi en niveaux de gris : round(0.2126*16 + 0.7152*32 + 0.0722*48) = 30.
+    EXPECT_EQ(readPixel(rb.screen(), 80, 70, 70), (std::array<std::uint8_t, 4>{30, 30, 30, 255}));
+
+    // 2. Grain papier : variation présente quand paperGrain > 0, nulle quand 0.
+    opts.paperColor = 0xFFF7F4EEu;
+    opts.paperGrain = 0.25f;
+    opts.grayscale = false;
+    rb.setPresentOptions(opts);
+    rb.present(identity, CanvasRect{}, nullptr, 0);
+    bool hasGrainVariation = false;
+    const auto p0 = readPixel(rb.screen(), 80, 0, 0);
+    for (int y = 0; y < 16; ++y) {
+        for (int x = 0; x < 16; ++x) {
+            if (readPixel(rb.screen(), 80, x, y) != p0) {
+                hasGrainVariation = true;
+            }
+        }
+    }
+    EXPECT_TRUE(hasGrainVariation);
+
+    // 3. Présence des 4 types de grilles (points, carreaux, isométrique, tiers),
+    // avec rotation + zoom.
+    const float rotZoom[9] = {
+        std::cos(0.4f) * 1.5f, -std::sin(0.4f) * 1.5f, 20.0f,
+        std::sin(0.4f) * 1.5f,  std::cos(0.4f) * 1.5f, -5.0f,
+        0.0f,                   0.0f,                   1.0f,
+    };
+    const GridType grids[4] = {GridType::Dots, GridType::Squares, GridType::Isometric, GridType::Thirds};
+    for (GridType g : grids) {
+        PresentOptions gOpts{};
+        gOpts.paperColor = 0xFFFFFFFFu;
+        gOpts.paperGrain = 0.0f;
+        gOpts.workspaceColor = 0xFF262628u;
+        gOpts.grid = g;
+        gOpts.gridSpacing = 16.0f;
+        gOpts.gridColor = 0xFF000000u;
+        rb.setPresentOptions(gOpts);
+        rb.present(rotZoom, CanvasRect{}, nullptr, 0);
+
+        int darkPixels = 0;
+        for (int sy = 0; sy < 80; ++sy) {
+            for (int sx = 0; sx < 80; ++sx) {
+                const auto px = readPixel(rb.screen(), 80, sx, sy);
+                // Dans la feuille blanche, un pixel de grille est plus sombre que 250.
+                if (px[0] < 250 && px != std::array<std::uint8_t, 4>{0x26, 0x26, 0x28, 0xFF}) {
+                    ++darkPixels;
+                }
+            }
+        }
+        EXPECT_GT(darkPixels, 0) << "Grille absente pour GridType=" << static_cast<int>(g);
+    }
 }
 
 } // namespace

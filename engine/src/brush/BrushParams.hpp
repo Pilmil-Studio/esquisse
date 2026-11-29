@@ -47,10 +47,14 @@ struct BrushParams {
 };
 
 enum class BrushPreset {
-    Pencil,
-    Pen,
-    Brush,
-    Eraser,
+    Pencil = 0,
+    Pen = 1,
+    Brush = 2,
+    Eraser = 3,
+    Marker = 4,
+    Soft = 5,
+    Watercolor = 6,
+    Smudge = 7,
 };
 
 BrushParams presetParams(BrushPreset p) noexcept;

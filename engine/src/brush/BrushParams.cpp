@@ -57,6 +57,58 @@ BrushParams presetParams(BrushPreset p) noexcept {
             params.dwellBoost = 0.0f;
             params.erase = true;
             break;
+        case BrushPreset::Marker:
+            params.minRadiusFactor = 0.75f;
+            params.maxRadiusFactor = 1.0f;
+            params.minOpacityFactor = 1.0f;
+            params.maxOpacityFactor = 1.0f;
+            params.hardness = 0.90f;
+            params.grainStrength = 0.0f;
+            params.spacingRatio = 0.15f;
+            params.taperLengthPx = 8.0f;
+            params.speedSensitivity = 0.50f;
+            params.dwellBoost = 0.0f;
+            params.erase = false;
+            break;
+        case BrushPreset::Soft:
+            params.minRadiusFactor = 0.45f;
+            params.maxRadiusFactor = 1.05f;
+            params.minOpacityFactor = 0.25f;
+            params.maxOpacityFactor = 0.35f;
+            params.hardness = 0.15f;
+            params.grainStrength = 0.0f;
+            params.spacingRatio = 0.12f;
+            params.taperLengthPx = 18.0f;
+            params.speedSensitivity = 0.60f;
+            params.dwellBoost = 0.15f;
+            params.erase = false;
+            break;
+        case BrushPreset::Watercolor:
+            params.minRadiusFactor = 0.40f;
+            params.maxRadiusFactor = 1.15f;
+            params.minOpacityFactor = 0.15f;
+            params.maxOpacityFactor = 0.25f;
+            params.hardness = 0.20f;
+            params.grainStrength = 0.20f;
+            params.spacingRatio = 0.15f;
+            params.taperLengthPx = 16.0f;
+            params.speedSensitivity = 0.65f;
+            params.dwellBoost = 0.20f;
+            params.erase = false;
+            break;
+        case BrushPreset::Smudge:
+            params.minRadiusFactor = 0.50f;
+            params.maxRadiusFactor = 1.0f;
+            params.minOpacityFactor = 0.60f;
+            params.maxOpacityFactor = 1.0f;
+            params.hardness = 0.35f;
+            params.grainStrength = 0.0f;
+            params.spacingRatio = 0.15f;
+            params.taperLengthPx = 0.0f;
+            params.speedSensitivity = 0.50f;
+            params.dwellBoost = 0.0f;
+            params.erase = false;
+            break;
     }
     return params;
 }

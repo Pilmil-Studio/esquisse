@@ -14,11 +14,15 @@ bool isFiniteF32(float v) noexcept {
     return std::isfinite(v);
 }
 
+bool isSupportedVersion(std::uint8_t v) noexcept {
+    return v == kRecordPayloadVersionV1 || v == kRecordPayloadVersion;
+}
+
 } // namespace
 
 std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
     std::vector<std::uint8_t> buf;
-    buf.reserve(75);
+    buf.reserve(88);
     detail::appendU8(buf, kRecordPayloadVersion);
     detail::appendU32Le(buf, in.layerId);
     detail::appendU8(buf, in.preset);
@@ -40,13 +44,18 @@ std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
     detail::appendU8(buf, in.params.erase ? 1u : 0u);
     detail::appendF32Le(buf, in.params.scatter);
     detail::appendF32Le(buf, in.params.angleJitter);
+
+    detail::appendU8(buf, in.symmetryMode);
+    detail::appendF32Le(buf, in.symmetryCx);
+    detail::appendF32Le(buf, in.symmetryCy);
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(in.symmetryRadialCount));
     return buf;
 }
 
 bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload& out) {
     detail::ByteCursor cursor(buf.data(), buf.size());
     std::uint8_t version = 0;
-    if (!cursor.readU8(version) || version != kRecordPayloadVersion) {
+    if (!cursor.readU8(version) || !isSupportedVersion(version)) {
         return false;
     }
 
@@ -73,11 +82,29 @@ bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload&
         !cursor.readF32Le(parsed.params.angleJitter)) {
         return false;
     }
-    if (cursor.remaining() != 0 || eraseFlag > 1u || !isFiniteF32(parsed.opacity) ||
+    if (eraseFlag > 1u || !isFiniteF32(parsed.opacity) ||
         !isFiniteF32(parsed.params.baseRadius)) {
         return false;
     }
     parsed.params.erase = (eraseFlag != 0u);
+
+    if (version >= 2u) {
+        std::uint32_t rawRadial = 0;
+        if (!cursor.readU8(parsed.symmetryMode) ||
+            !cursor.readF32Le(parsed.symmetryCx) ||
+            !cursor.readF32Le(parsed.symmetryCy) ||
+            !cursor.readU32Le(rawRadial)) {
+            return false;
+        }
+        if (!isFiniteF32(parsed.symmetryCx) || !isFiniteF32(parsed.symmetryCy)) {
+            return false;
+        }
+        parsed.symmetryRadialCount = static_cast<std::int32_t>(rawRadial);
+    }
+
+    if (cursor.remaining() != 0) {
+        return false;
+    }
     out = parsed;
     return true;
 }
@@ -102,7 +129,7 @@ bool decodeStrokeSamples(const std::vector<std::uint8_t>& buf, std::vector<Strok
     detail::ByteCursor cursor(buf.data(), buf.size());
     std::uint8_t version = 0;
     std::uint32_t count = 0;
-    if (!cursor.readU8(version) || version != kRecordPayloadVersion || !cursor.readU32Le(count)) {
+    if (!cursor.readU8(version) || !isSupportedVersion(version) || !cursor.readU32Le(count)) {
         return false;
     }
     if (static_cast<std::size_t>(count) > cursor.remaining() / kStrokeSampleBytes) {
@@ -137,18 +164,19 @@ std::vector<std::uint8_t> encodeEmptyRecordPayload() {
 }
 
 bool decodeEmptyRecordPayload(const std::vector<std::uint8_t>& buf) {
-    return buf.size() == 1 && buf[0] == kRecordPayloadVersion;
+    return buf.size() == 1 && isSupportedVersion(buf[0]);
 }
 
 std::vector<std::uint8_t> encodeLayerOp(const LayerOpPayload& in) {
     std::vector<std::uint8_t> buf;
-    buf.reserve(15);
+    buf.reserve(15 + in.name.size());
     detail::appendU8(buf, kRecordPayloadVersion);
     detail::appendU8(buf, static_cast<std::uint8_t>(in.op));
     detail::appendU32Le(buf, in.layerId);
 
     switch (in.op) {
     case LayerOpKind::Add:
+    case LayerOpKind::Move:
         detail::appendU32Le(buf, static_cast<std::uint32_t>(in.index));
         break;
     case LayerOpKind::Remove:
@@ -164,6 +192,10 @@ std::vector<std::uint8_t> encodeLayerOp(const LayerOpPayload& in) {
         detail::appendU8(buf, flags);
         break;
     }
+    case LayerOpKind::SetName:
+        detail::appendU32Le(buf, static_cast<std::uint32_t>(in.name.size()));
+        buf.insert(buf.end(), in.name.begin(), in.name.end());
+        break;
     }
     return buf;
 }
@@ -173,7 +205,7 @@ bool decodeLayerOp(const std::vector<std::uint8_t>& buf, LayerOpPayload& out) {
     std::uint8_t version = 0;
     std::uint8_t rawOp = 0;
     std::uint32_t layerId = 0;
-    if (!cursor.readU8(version) || version != kRecordPayloadVersion ||
+    if (!cursor.readU8(version) || !isSupportedVersion(version) ||
         !cursor.readU8(rawOp) || !cursor.readU32Le(layerId)) {
         return false;
     }
@@ -222,11 +254,38 @@ bool decodeLayerOp(const std::vector<std::uint8_t>& buf, LayerOpPayload& out) {
         parsed.clip = (flags & 4u) != 0u;
         break;
     }
+    case static_cast<std::uint8_t>(LayerOpKind::Move): {
+        if (version < 2u) {
+            return false;
+        }
+        parsed.op = LayerOpKind::Move;
+        std::uint32_t rawIdx = 0;
+        if (!cursor.readU32Le(rawIdx) || cursor.remaining() != 0) {
+            return false;
+        }
+        parsed.index = static_cast<std::int32_t>(rawIdx);
+        break;
+    }
+    case static_cast<std::uint8_t>(LayerOpKind::SetName): {
+        if (version < 2u) {
+            return false;
+        }
+        parsed.op = LayerOpKind::SetName;
+        std::uint32_t nameLen = 0;
+        if (!cursor.readU32Le(nameLen) || cursor.remaining() != nameLen) {
+            return false;
+        }
+        parsed.name.resize(nameLen);
+        if (nameLen > 0 && !cursor.readBytes(&parsed.name[0], nameLen)) {
+            return false;
+        }
+        break;
+    }
     default:
         return false;
     }
 
-    out = parsed;
+    out = std::move(parsed);
     return true;
 }
 

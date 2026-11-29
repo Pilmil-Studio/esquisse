@@ -185,4 +185,112 @@ void es_mem_stats_get(const es_engine* e, es_mem_stats* out) {
     e->impl->memStats(out);
 }
 
+/* ===================================== v2 (29 nov. 2026) ===================================== */
+
+int es_layer_count(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.layerCount(); });
+}
+
+int es_layer_get(es_engine* e, int index, es_layer_info* out) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.getLayerInfo(index, out); });
+}
+
+int es_layer_move(es_engine* e, int id, int new_index) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.moveLayer(id, new_index); });
+}
+
+int es_layer_set_name(es_engine* e, int id, const char* utf8) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.setLayerName(id, utf8); });
+}
+
+int es_layer_thumbnail(es_engine* e, int id, int max_side, uint8_t* out, int* out_w, int* out_h) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.layerThumbnail(id, max_side, out, out_w, out_h);
+    });
+}
+
+int es_set_symmetry(es_engine* e, int mode, float cx, float cy, int radial_count) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.setSymmetry(mode, cx, cy, radial_count);
+    });
+}
+
+int es_set_input_options(es_engine* e, float string_pull_dp, int quickshape) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.setInputOptions(string_pull_dp, quickshape != 0);
+    });
+}
+
+int es_set_present_options(es_engine* e, uint32_t paper_color, float paper_grain, int grayscale,
+                           int grid, float grid_spacing, uint32_t grid_color) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.setPresentOptions(paper_color, paper_grain, grayscale != 0,
+                                     grid, grid_spacing, grid_color);
+    });
+}
+
+/* Fonctions v2 laissées à la tâche suivante (renvoient ES_ERR_UNSUPPORTED). */
+int es_pick_color(es_engine* e, float, float, uint32_t*) {
+    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+}
+
+int es_read_composite_patch(es_engine* e, int, int, int, int, uint8_t*) {
+    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+}
+
+int es_fill(es_engine* e, float, float, uint32_t, float, int, int) {
+    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+}
+
+int es_import_image(es_engine* e, const uint8_t*, int, int, int) {
+    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+}
+
+int es_export_ora(es_engine* e, const char*) {
+    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+}
+
+int es_export_png(es_engine* e, const char*, int) {
+    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+}
+
+int es_export_jpg(es_engine* e, const char*, int) {
+    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+}
+
+int es_import_document(const char*, const char*, int, char*, int) {
+    return ES_ERR_UNSUPPORTED;
+}
+
+int es_export_band(es_engine* e, float, int, int, uint8_t*) {
+    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+}
+
+int es_render_thumbnail(es_engine* e, int, uint8_t*, int*, int*) {
+    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+}
+
+int es_history_count(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+}
+
+int es_history_fork(es_engine* e, int, const char*) {
+    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+}
+
+int es_history_preview(es_engine* e, int, int, uint8_t*, int*, int*) {
+    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+}
+
+int es_timelapse_open(es_engine* e, int, int) {
+    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+}
+
+int es_timelapse_next(es_engine* e, uint8_t*, int*, int*) {
+    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+}
+
+void es_timelapse_close(es_engine*) {
+}
+
 } // extern "C"

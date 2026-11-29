@@ -19,10 +19,6 @@ struct GlesCapabilities {
 
 class GlesRenderBackend : public RenderBackend {
 public:
-    // Couleur du fond de feuille (non prémultipliée, 0xAARRGGBB) : #F7F4EE par défaut.
-    virtual void setPaperColor(std::uint32_t rgba) = 0;
-    // Couleur de l'espace de travail autour de la feuille : #262628 par défaut (specs/design-system.md).
-    virtual void setWorkspaceColor(std::uint32_t rgba) = 0;
     virtual GlesCapabilities capabilities() const = 0;
 };
 

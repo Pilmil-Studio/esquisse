@@ -1,5 +1,6 @@
 #include "doc/crc32.hpp"
 #include "doc/doc_state.hpp"
+#include "doc/posix_io.hpp"
 #include "doc/tile_pack.hpp"
 #include "test_temp_dir.hpp"
 
@@ -97,9 +98,9 @@ TEST(DocStateTest, FullRoundTripAndInvalidCrcRejected) {
     expected.seq = 123456789ull;
     expected.pack_filename = "tiles.pack";
     expected.layers = {
-        LayerState{1, 0, 1.0f, 0, true, false, false},
-        LayerState{2, 1, 0.75f, 3, true, true, false},
-        LayerState{5, 2, 0.25f, 1, false, false, true},
+        LayerState{1, 0, 1.0f, 0, true, false, false, "Fond"},
+        LayerState{2, 1, 0.75f, 3, true, true, false, "Encrage"},
+        LayerState{5, 2, 0.25f, 1, false, false, true, "Ombre portée"},
     };
     expected.tile_index[makeTileKey(1, 0, 0)] = 0;
     expected.tile_index[makeTileKey(2, 4, 7)] = 512;
@@ -141,6 +142,67 @@ TEST(DocStateTest, FullRoundTripAndInvalidCrcRejected) {
     raw[raw.size() - 1] = static_cast<std::uint8_t>((new_crc >> 24) & 0xFFu);
     DocState unsupported;
     EXPECT_EQ(deserializeDocState(raw.data(), raw.size(), unsupported), DocStatus::UnsupportedVersion);
+}
+
+// Ancien encodeur v1 conservé pour vérifier la rétrocompatibilité de lecture de state.bin v1.
+std::vector<std::uint8_t> serializeDocStateV1Fixture(const DocState& state) {
+    std::vector<std::uint8_t> buf;
+    detail::appendU8(buf, 1u);
+    detail::appendU32Le(buf, state.canvas_width);
+    detail::appendU32Le(buf, state.canvas_height);
+    detail::appendU64Le(buf, state.seq);
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(state.pack_filename.size()));
+    buf.insert(buf.end(), state.pack_filename.begin(), state.pack_filename.end());
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(state.layers.size()));
+    for (const auto& layer : state.layers) {
+        detail::appendU32Le(buf, layer.id);
+        detail::appendU32Le(buf, static_cast<std::uint32_t>(layer.order));
+        detail::appendF32Le(buf, layer.opacity);
+        detail::appendU32Le(buf, static_cast<std::uint32_t>(layer.blend_mode));
+        const std::uint8_t flags =
+            (layer.visible ? 1u : 0u) |
+            (layer.alpha_lock ? 2u : 0u) |
+            (layer.clip ? 4u : 0u);
+        detail::appendU8(buf, flags);
+    }
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(state.tile_index.size()));
+    for (const auto& [key, handle] : state.tile_index) {
+        detail::appendU64Le(buf, key);
+        detail::appendU64Le(buf, handle);
+    }
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(state.undo_history.size()));
+    for (const auto& entry : state.undo_history) {
+        detail::appendU32Le(buf, static_cast<std::uint32_t>(entry.tiles.size()));
+        for (const auto& ref : entry.tiles) {
+            detail::appendU64Le(buf, ref.key);
+            detail::appendU64Le(buf, ref.handle);
+        }
+    }
+    const std::uint32_t crc = crc32(buf.data(), buf.size());
+    detail::appendU32Le(buf, crc);
+    return buf;
+}
+
+TEST(DocStateTest, ReadsLegacyV1StateBinWithEmptyLayerNames) {
+    DocState v1State;
+    v1State.canvas_width = 1024;
+    v1State.canvas_height = 768;
+    v1State.seq = 42ull;
+    v1State.pack_filename = "tiles.pack";
+    v1State.layers = {
+        LayerState{1, 0, 1.0f, 0, true, false, false, ""},
+        LayerState{2, 1, 0.5f, 1, false, true, true, ""},
+    };
+    v1State.tile_index[makeTileKey(1, 0, 0)] = 128;
+
+    const std::vector<std::uint8_t> v1Bytes = serializeDocStateV1Fixture(v1State);
+    ASSERT_EQ(v1Bytes[0], 1u);
+
+    DocState decoded;
+    ASSERT_EQ(deserializeDocState(v1Bytes.data(), v1Bytes.size(), decoded), DocStatus::Ok);
+    EXPECT_EQ(decoded, v1State);
+    EXPECT_TRUE(decoded.layers[0].name.empty());
+    EXPECT_TRUE(decoded.layers[1].name.empty());
 }
 
 } // namespace
