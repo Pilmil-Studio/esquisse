@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -700,6 +701,21 @@ private:
 
 // --- TimelapseState -----------------------------------------------------------------------------
 
+namespace {
+thread_local Engine::TimelapseStats g_lastTimelapseStats{};
+
+std::uint64_t steadyNowNs() noexcept {
+    return static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch())
+            .count());
+}
+} // namespace
+
+const Engine::TimelapseStats& Engine::lastGlobalTimelapseStats() noexcept {
+    return g_lastTimelapseStats;
+}
+
 struct Engine::TimelapseState {
     TempDirGuard tempDir;
     std::unique_ptr<CpuRenderBackend> backend;
@@ -714,6 +730,22 @@ struct Engine::TimelapseState {
     bool inStroke = false;
     StrokeBeginPayload strokeBegin{};
     std::vector<StrokeSample> strokeSamples;
+
+    // --- Cache pour mise à jour tuile par tuile ---
+    bool initialized = false;
+    int scaledW = 0;
+    int scaledH = 0;
+    std::vector<int> dstXTable;
+    std::vector<int> dstYTable;
+    std::vector<std::uint32_t> cntTable;
+    std::vector<std::int32_t> accumulators;
+    std::vector<std::uint8_t> composedTiles;
+    std::vector<std::uint8_t> cachedRgba;
+    std::vector<std::uint8_t> dirtyTileFlags;
+    std::vector<std::uint8_t> scratchCompTile;
+    std::vector<std::uint8_t> scratchLayerTile;
+    std::vector<std::uint8_t> scratchClipTile;
+    bool allTilesDirty = true;
 };
 
 void Engine::TimelapseDeleter::operator()(TimelapseState* p) const noexcept {
@@ -2071,12 +2103,16 @@ int Engine::importDocument(const char* srcPath, const char* destDir, int canvasM
 
 // --- Bandes et miniature ------------------------------------------------------------------------
 
-int Engine::renderScaledBand(int scaledW, int scaledH, int y0, int h, std::uint8_t* outRgba) const {
+int Engine::renderScaledBand(int scaledW, int scaledH, int y0, int h, std::uint8_t* outRgba,
+                             std::uint64_t* outComposeNs, std::uint64_t* outDownscaleNs) const {
     const int cw = static_cast<int>(cfg_.canvas_w);
     const int ch = static_cast<int>(cfg_.canvas_h);
     if (scaledW <= 0 || scaledH <= 0 || y0 < 0 || h <= 0 || y0 + h > scaledH || outRgba == nullptr) {
         return ES_ERR_ARGUMENT;
     }
+
+    const std::uint64_t tBand0 = (outDownscaleNs != nullptr) ? steadyNowNs() : 0u;
+    std::uint64_t composeSumNs = 0u;
 
     const int cyStart = (y0 == 0)
         ? 0
@@ -2101,8 +2137,12 @@ int Engine::renderScaledBand(int scaledW, int scaledH, int y0, int h, std::uint8
             for (int tx = 0; tx < static_cast<int>(tilesX_); ++tx) {
                 const int cStart = tx * kTileSize;
                 const int cEnd = std::min(cw, cStart + kTileSize);
+                const std::uint64_t tComp0 = (outComposeNs != nullptr) ? steadyNowNs() : 0u;
                 composeTileRowsWithScratch(tx, ty, rStart - ty * kTileSize, rEnd - ty * kTileSize,
                                            compTile.data(), true, layerTile, clipTile);
+                if (outComposeNs != nullptr) {
+                    composeSumNs += (steadyNowNs() - tComp0);
+                }
 
                 for (int cy = rStart; cy < rEnd; ++cy) {
                     const int dstY = static_cast<int>(
@@ -2153,6 +2193,13 @@ int Engine::renderScaledBand(int scaledW, int scaledH, int y0, int h, std::uint8
                 formats::premulToStraight(premul, dst);
             }
         }
+    }
+    if (outComposeNs != nullptr) {
+        *outComposeNs += composeSumNs;
+    }
+    if (outDownscaleNs != nullptr) {
+        const std::uint64_t bandTotal = steadyNowNs() - tBand0;
+        *outDownscaleNs += (bandTotal > composeSumNs) ? (bandTotal - composeSumNs) : 0u;
     }
     return ES_OK;
 }
@@ -2387,6 +2434,8 @@ int Engine::historyPreview(int step, int maxSide, std::uint8_t* out, int* outW, 
 }
 
 int Engine::timelapseOpen(int maxSide, int strokesPerFrame) {
+    const std::uint64_t tOpen0 = steadyNowNs();
+    g_lastTimelapseStats = TimelapseStats{};
     if (!docOpen_ || !tileStore_ || strokeActive_ || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
@@ -2439,6 +2488,7 @@ int Engine::timelapseOpen(int maxSide, int strokesPerFrame) {
     tl->finished = false;
 
     timelapse_ = std::move(tl);
+    g_lastTimelapseStats.openNs += (steadyNowNs() - tOpen0);
     return ES_OK;
 }
 
@@ -2454,19 +2504,252 @@ int Engine::timelapseNext(std::uint8_t* out, int* outW, int* outH) {
         return 0;
     }
 
+    auto renderMeasuredThumb = [&]() -> int {
+        const int cw = static_cast<int>(tl.engine->cfg_.canvas_w);
+        const int ch = static_cast<int>(tl.engine->cfg_.canvas_h);
+        const int tilesX = static_cast<int>(tl.engine->tilesX_);
+        const int tilesY = static_cast<int>(tl.engine->tilesY_);
+
+        if (!tl.initialized) {
+            computeScaledDimensions(cw, ch, tl.maxSide, tl.scaledW, tl.scaledH);
+            if (tl.scaledW <= 0 || tl.scaledH <= 0) {
+                return ES_ERR_ARGUMENT;
+            }
+            tl.dstXTable.resize(static_cast<std::size_t>(cw));
+            tl.dstYTable.resize(static_cast<std::size_t>(ch));
+            for (int cx = 0; cx < cw; ++cx) {
+                tl.dstXTable[static_cast<std::size_t>(cx)] =
+                    static_cast<int>((static_cast<std::uint64_t>(cx) * static_cast<std::uint64_t>(tl.scaledW)) /
+                                     static_cast<std::uint64_t>(cw));
+            }
+            for (int cy = 0; cy < ch; ++cy) {
+                tl.dstYTable[static_cast<std::size_t>(cy)] =
+                    static_cast<int>((static_cast<std::uint64_t>(cy) * static_cast<std::uint64_t>(tl.scaledH)) /
+                                     static_cast<std::uint64_t>(ch));
+            }
+
+            const std::size_t numDstPixels = static_cast<std::size_t>(tl.scaledW) * static_cast<std::size_t>(tl.scaledH);
+            tl.cntTable.assign(numDstPixels, 0u);
+            for (int cy = 0; cy < ch; ++cy) {
+                const int dy = tl.dstYTable[static_cast<std::size_t>(cy)];
+                const std::size_t rowOffset = static_cast<std::size_t>(dy) * static_cast<std::size_t>(tl.scaledW);
+                for (int cx = 0; cx < cw; ++cx) {
+                    const int dx = tl.dstXTable[static_cast<std::size_t>(cx)];
+                    tl.cntTable[rowOffset + static_cast<std::size_t>(dx)] += 1u;
+                }
+            }
+
+            tl.accumulators.assign(numDstPixels * 4u, 0);
+            const std::size_t numTiles = static_cast<std::size_t>(tilesX) * static_cast<std::size_t>(tilesY);
+            tl.composedTiles.resize(numTiles * kTileBytes);
+            tl.dirtyTileFlags.assign(numTiles, 0u);
+            tl.cachedRgba.resize(numDstPixels * 4u);
+            tl.scratchCompTile.resize(kTileBytes);
+            tl.scratchLayerTile.resize(kTileBytes);
+            tl.scratchClipTile.clear();
+
+            const std::uint64_t tComp0 = steadyNowNs();
+            for (int ty = 0; ty < tilesY; ++ty) {
+                for (int tx = 0; tx < tilesX; ++tx) {
+                    const std::size_t tileIdx = static_cast<std::size_t>(ty) * static_cast<std::size_t>(tilesX) + static_cast<std::size_t>(tx);
+                    std::uint8_t* compTilePtr = tl.composedTiles.data() + tileIdx * kTileBytes;
+                    tl.engine->composeTileRowsWithScratch(tx, ty, 0, kTileSize, compTilePtr, true,
+                                                           tl.scratchLayerTile, tl.scratchClipTile);
+                }
+            }
+            const std::uint64_t compNs = steadyNowNs() - tComp0;
+
+            const std::uint64_t tDown0 = steadyNowNs();
+            for (int ty = 0; ty < tilesY; ++ty) {
+                const int rStart = ty * kTileSize;
+                const int rEnd = std::min(ch, rStart + kTileSize);
+                for (int tx = 0; tx < tilesX; ++tx) {
+                    const std::size_t tileIdx = static_cast<std::size_t>(ty) * static_cast<std::size_t>(tilesX) + static_cast<std::size_t>(tx);
+                    const std::uint8_t* compTilePtr = tl.composedTiles.data() + tileIdx * kTileBytes;
+                    const int cStart = tx * kTileSize;
+                    const int cEnd = std::min(cw, cStart + kTileSize);
+
+                    for (int cy = rStart; cy < rEnd; ++cy) {
+                        const int dy = tl.dstYTable[static_cast<std::size_t>(cy)];
+                        const int ly = cy - rStart;
+                        const std::size_t rowOffset = static_cast<std::size_t>(dy) * static_cast<std::size_t>(tl.scaledW);
+                        for (int cx = cStart; cx < cEnd; ++cx) {
+                            const int dx = tl.dstXTable[static_cast<std::size_t>(cx)];
+                            const int lx = cx - cStart;
+                            const std::size_t pxIdx = (static_cast<std::size_t>(ly) * kTileSize + static_cast<std::size_t>(lx)) * 4u;
+                            const std::size_t accIdx = (rowOffset + static_cast<std::size_t>(dx)) * 4u;
+                            tl.accumulators[accIdx + 0u] += compTilePtr[pxIdx + 0u];
+                            tl.accumulators[accIdx + 1u] += compTilePtr[pxIdx + 1u];
+                            tl.accumulators[accIdx + 2u] += compTilePtr[pxIdx + 2u];
+                            tl.accumulators[accIdx + 3u] += compTilePtr[pxIdx + 3u];
+                        }
+                    }
+                }
+            }
+
+            for (std::size_t idx = 0u; idx < numDstPixels; ++idx) {
+                const std::size_t accIdx = idx * 4u;
+                const std::uint32_t cnt = tl.cntTable[idx];
+                std::uint8_t* dst = tl.cachedRgba.data() + idx * 4u;
+                if (cnt == 0u) {
+                    std::memset(dst, 0, 4u);
+                } else {
+                    const std::int32_t half = static_cast<std::int32_t>(cnt / 2u);
+                    const std::int32_t icnt = static_cast<std::int32_t>(cnt);
+                    const std::uint8_t premul[4] = {
+                        static_cast<std::uint8_t>(std::clamp((tl.accumulators[accIdx + 0u] + half) / icnt, 0, 255)),
+                        static_cast<std::uint8_t>(std::clamp((tl.accumulators[accIdx + 1u] + half) / icnt, 0, 255)),
+                        static_cast<std::uint8_t>(std::clamp((tl.accumulators[accIdx + 2u] + half) / icnt, 0, 255)),
+                        static_cast<std::uint8_t>(std::clamp((tl.accumulators[accIdx + 3u] + half) / icnt, 0, 255)),
+                    };
+                    formats::premulToStraight(premul, dst);
+                }
+            }
+            const std::uint64_t downNs = steadyNowNs() - tDown0;
+
+            tl.engine->dirtyKeys_.clear();
+            tl.allTilesDirty = false;
+            tl.initialized = true;
+
+            g_lastTimelapseStats.composeNs += compNs;
+            g_lastTimelapseStats.downscaleNs += downNs;
+        } else {
+            if (tl.allTilesDirty) {
+                std::fill(tl.dirtyTileFlags.begin(), tl.dirtyTileFlags.end(), 1u);
+                tl.allTilesDirty = false;
+            } else {
+                for (const TileKey key : tl.engine->dirtyKeys_) {
+                    const int tx = static_cast<int>((key >> 16) & 0xFFFFu);
+                    const int ty = static_cast<int>(key & 0xFFFFu);
+                    if (tx < tilesX && ty < tilesY) {
+                        tl.dirtyTileFlags[static_cast<std::size_t>(ty) * static_cast<std::size_t>(tilesX) + static_cast<std::size_t>(tx)] = 1u;
+                    }
+                }
+            }
+            tl.engine->dirtyKeys_.clear();
+
+            std::uint64_t compNs = 0u;
+            std::uint64_t downNs = 0u;
+
+            for (int ty = 0; ty < tilesY; ++ty) {
+                const int rStart = ty * kTileSize;
+                const int rEnd = std::min(ch, rStart + kTileSize);
+                for (int tx = 0; tx < tilesX; ++tx) {
+                    const std::size_t tileIdx = static_cast<std::size_t>(ty) * static_cast<std::size_t>(tilesX) + static_cast<std::size_t>(tx);
+                    if (tl.dirtyTileFlags[tileIdx] == 0u) {
+                        continue;
+                    }
+                    tl.dirtyTileFlags[tileIdx] = 0u;
+
+                    const std::uint64_t tComp0 = steadyNowNs();
+                    tl.engine->composeTileRowsWithScratch(tx, ty, 0, kTileSize, tl.scratchCompTile.data(), true,
+                                                           tl.scratchLayerTile, tl.scratchClipTile);
+                    compNs += (steadyNowNs() - tComp0);
+
+                    const std::uint64_t tDown0 = steadyNowNs();
+                    std::uint8_t* oldTilePtr = tl.composedTiles.data() + tileIdx * kTileBytes;
+                    const int cStart = tx * kTileSize;
+                    const int cEnd = std::min(cw, cStart + kTileSize);
+
+                    const int minDstX = tl.dstXTable[static_cast<std::size_t>(cStart)];
+                    const int maxDstX = tl.dstXTable[static_cast<std::size_t>(cEnd - 1)];
+                    const int minDstY = tl.dstYTable[static_cast<std::size_t>(rStart)];
+                    const int maxDstY = tl.dstYTable[static_cast<std::size_t>(rEnd - 1)];
+
+                    bool anyDiff = false;
+                    for (int cy = rStart; cy < rEnd; ++cy) {
+                        const int dy = tl.dstYTable[static_cast<std::size_t>(cy)];
+                        const int ly = cy - rStart;
+                        const std::size_t rowOffset = static_cast<std::size_t>(dy) * static_cast<std::size_t>(tl.scaledW);
+                        for (int cx = cStart; cx < cEnd; ++cx) {
+                            const int dx = tl.dstXTable[static_cast<std::size_t>(cx)];
+                            const int lx = cx - cStart;
+                            const std::size_t pxIdx = (static_cast<std::size_t>(ly) * kTileSize + static_cast<std::size_t>(lx)) * 4u;
+
+                            const int dR = static_cast<int>(tl.scratchCompTile[pxIdx + 0u]) - static_cast<int>(oldTilePtr[pxIdx + 0u]);
+                            const int dG = static_cast<int>(tl.scratchCompTile[pxIdx + 1u]) - static_cast<int>(oldTilePtr[pxIdx + 1u]);
+                            const int dB = static_cast<int>(tl.scratchCompTile[pxIdx + 2u]) - static_cast<int>(oldTilePtr[pxIdx + 2u]);
+                            const int dA = static_cast<int>(tl.scratchCompTile[pxIdx + 3u]) - static_cast<int>(oldTilePtr[pxIdx + 3u]);
+
+                            if ((dR | dG | dB | dA) != 0) {
+                                anyDiff = true;
+                                const std::size_t accIdx = (rowOffset + static_cast<std::size_t>(dx)) * 4u;
+                                tl.accumulators[accIdx + 0u] += dR;
+                                tl.accumulators[accIdx + 1u] += dG;
+                                tl.accumulators[accIdx + 2u] += dB;
+                                tl.accumulators[accIdx + 3u] += dA;
+                            }
+                        }
+                    }
+
+                    if (anyDiff) {
+                        std::memcpy(oldTilePtr, tl.scratchCompTile.data(), kTileBytes);
+                        for (int dy = minDstY; dy <= maxDstY; ++dy) {
+                            const std::size_t rowOffset = static_cast<std::size_t>(dy) * static_cast<std::size_t>(tl.scaledW);
+                            for (int dx = minDstX; dx <= maxDstX; ++dx) {
+                                const std::size_t idx = rowOffset + static_cast<std::size_t>(dx);
+                                const std::size_t accIdx = idx * 4u;
+                                const std::uint32_t cnt = tl.cntTable[idx];
+                                std::uint8_t* dst = tl.cachedRgba.data() + idx * 4u;
+                                if (cnt == 0u) {
+                                    std::memset(dst, 0, 4u);
+                                } else {
+                                    const std::int32_t half = static_cast<std::int32_t>(cnt / 2u);
+                                    const std::int32_t icnt = static_cast<std::int32_t>(cnt);
+                                    const std::uint8_t premul[4] = {
+                                        static_cast<std::uint8_t>(std::clamp((tl.accumulators[accIdx + 0u] + half) / icnt, 0, 255)),
+                                        static_cast<std::uint8_t>(std::clamp((tl.accumulators[accIdx + 1u] + half) / icnt, 0, 255)),
+                                        static_cast<std::uint8_t>(std::clamp((tl.accumulators[accIdx + 2u] + half) / icnt, 0, 255)),
+                                        static_cast<std::uint8_t>(std::clamp((tl.accumulators[accIdx + 3u] + half) / icnt, 0, 255)),
+                                    };
+                                    formats::premulToStraight(premul, dst);
+                                }
+                            }
+                        }
+                    }
+                    downNs += (steadyNowNs() - tDown0);
+                }
+            }
+            g_lastTimelapseStats.composeNs += compNs;
+            g_lastTimelapseStats.downscaleNs += downNs;
+        }
+
+        *outW = tl.scaledW;
+        *outH = tl.scaledH;
+        const std::size_t totalBytes = static_cast<std::size_t>(tl.scaledW) * static_cast<std::size_t>(tl.scaledH) * 4u;
+        std::memcpy(out, tl.cachedRgba.data(), totalBytes);
+        ++g_lastTimelapseStats.frames;
+        return ES_OK;
+    };
+
     if (tl.totalSteps == 0) {
         tl.finished = true;
-        const int rc = tl.engine->renderThumbnail(tl.maxSide, out, outW, outH);
+        const int rc = renderMeasuredThumb();
         return (rc == ES_OK) ? 1 : rc;
     }
 
+    const std::uint64_t tReplay0 = steadyNowNs();
     while (tl.cursor < tl.records.size()) {
         bool stepCompleted = false;
+        const RecordType rType = tl.records[tl.cursor].type;
         const int rc = tl.engine->replaySingleRecord(
             tl.records[tl.cursor], tl.inStroke, tl.strokeBegin, tl.strokeSamples, stepCompleted);
         ++tl.cursor;
         if (rc != ES_OK) {
+            g_lastTimelapseStats.replayNs += (steadyNowNs() - tReplay0);
             return rc;
+        }
+        // Les enregistrements autres que traits et remplissages peuvent changer la composition
+        // sans passer par les tuiles sales (propriétés de calque, undo/redo, import, transformation).
+        // Changer de calque actif ne modifie pas l'image : on évite alors la recomposition complète.
+        if (rType == RecordType::LAYER_OP) {
+            LayerOpPayload op{};
+            if (!decodeLayerOp(tl.records[tl.cursor - 1u].payload, op) || op.op != LayerOpKind::SetActive) {
+                tl.allTilesDirty = true;
+            }
+        } else if (rType == RecordType::UNDO || rType == RecordType::REDO ||
+                   rType == RecordType::IMPORT || rType == RecordType::TRANSFORM) {
+            tl.allTilesDirty = true;
         }
         if (stepCompleted) {
             ++tl.completedSteps;
@@ -2474,26 +2757,30 @@ int Engine::timelapseNext(std::uint8_t* out, int* outW, int* outH) {
             const bool isFinal = (tl.completedSteps >= tl.totalSteps);
             if (isInterval || isFinal) {
                 tl.engine->flushAndCollectReadbacks();
+                g_lastTimelapseStats.replayNs += (steadyNowNs() - tReplay0);
                 if (isFinal) {
                     tl.finished = true;
                 }
-                const int trc = tl.engine->renderThumbnail(tl.maxSide, out, outW, outH);
+                const int trc = renderMeasuredThumb();
                 return (trc == ES_OK) ? 1 : trc;
             }
         }
     }
+    g_lastTimelapseStats.replayNs += (steadyNowNs() - tReplay0);
 
     tl.finished = true;
     return 0;
 }
 
 void Engine::timelapseClose() {
+    const std::uint64_t tClose0 = steadyNowNs();
     if (timelapse_) {
         if (timelapse_->engine) {
             timelapse_->engine->resetDocumentState();
         }
         timelapse_.reset();
     }
+    g_lastTimelapseStats.closeNs += (steadyNowNs() - tClose0);
 }
 
 } // namespace esquisse

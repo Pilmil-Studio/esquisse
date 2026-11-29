@@ -100,7 +100,17 @@ public:
     void trim(int level);
     void memStats(es_mem_stats* out) const noexcept;
 
+    struct TimelapseStats {
+        std::uint64_t openNs = 0;
+        std::uint64_t replayNs = 0;
+        std::uint64_t composeNs = 0;
+        std::uint64_t downscaleNs = 0;
+        std::uint64_t closeNs = 0;
+        int frames = 0;
+    };
+
     // --- Accesseurs internes pour tests ---
+    static const TimelapseStats& lastGlobalTimelapseStats() noexcept;
     bool isDocumentOpen() const noexcept { return docOpen_; }
     std::uint32_t activeLayerId() const noexcept { return activeLayerId_; }
     const std::vector<LayerState>& layers() const noexcept { return layers_; }
@@ -193,7 +203,9 @@ private:
                           std::vector<std::uint8_t>& compTile,
                           std::vector<std::uint8_t>& layerTile,
                           std::vector<std::uint8_t>& clipTile) const;
-    int renderScaledBand(int scaledW, int scaledH, int y0, int h, std::uint8_t* outRgba) const;
+    int renderScaledBand(int scaledW, int scaledH, int y0, int h, std::uint8_t* outRgba,
+                         std::uint64_t* outComposeNs = nullptr,
+                         std::uint64_t* outDownscaleNs = nullptr) const;
     int executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t argb,
                     float tolerance, int gapPx, bool referenceAll,
                     bool recordUndo, bool updateBackend);

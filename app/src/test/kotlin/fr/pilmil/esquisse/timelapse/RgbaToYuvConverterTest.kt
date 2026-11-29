@@ -99,6 +99,74 @@ class RgbaToYuvConverterTest {
         }
     }
 
+    @Test
+    fun benchmark448x720RgbaToYuv420() {
+        val w = 448
+        val h = 720
+        val rgba = ByteArray(w * h * 4)
+        for (i in 0 until w * h) {
+            rgba[i * 4] = ((i * 37) and 0xFF).toByte()
+            rgba[i * 4 + 1] = ((i * 73 + 50) and 0xFF).toByte()
+            rgba[i * 4 + 2] = ((i * 19 + 120) and 0xFF).toByte()
+            rgba[i * 4 + 3] = 255.toByte()
+        }
+        val ySize = w * h
+        val directBuf = ByteBuffer.allocateDirect(ySize * 3 / 2)
+        val ySlice = directBuf.duplicate().apply { position(0) }.slice()
+        val uSlice = directBuf.duplicate().apply { position(ySize) }.slice()
+        val vSlice = directBuf.duplicate().apply { position(ySize + 1) }.slice()
+        val yRowScratch = ByteArray(w)
+
+        repeat(15) {
+            RgbaToYuvConverter.convertRgbaToYuv420Planes(
+                rgba = rgba,
+                srcWidth = w,
+                srcHeight = h,
+                dstWidth = w,
+                dstHeight = h,
+                yBuf = ySlice,
+                yRowStride = w,
+                yPixelStride = 1,
+                uBuf = uSlice,
+                uRowStride = w,
+                uPixelStride = 2,
+                vBuf = vSlice,
+                vRowStride = w,
+                vPixelStride = 2,
+                yRowScratch = yRowScratch,
+            )
+        }
+
+        val iterations = 60
+        val t0 = System.nanoTime()
+        repeat(iterations) {
+            RgbaToYuvConverter.convertRgbaToYuv420Planes(
+                rgba = rgba,
+                srcWidth = w,
+                srcHeight = h,
+                dstWidth = w,
+                dstHeight = h,
+                yBuf = ySlice,
+                yRowStride = w,
+                yPixelStride = 1,
+                uBuf = uSlice,
+                uRowStride = w,
+                uPixelStride = 2,
+                vBuf = vSlice,
+                vRowStride = w,
+                vPixelStride = 2,
+                yRowScratch = yRowScratch,
+            )
+        }
+        val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
+        val perFrameMs = elapsedMs / iterations
+        println(
+            "=== BENCH RGBA->YUV Kotlin 448x720 === " +
+                String.format("%.3f ms/image (%.1f ms pour 304 images)", perFrameMs, perFrameMs * 304.0),
+        )
+        assertTrue(perFrameMs > 0.0)
+    }
+
     private fun assertWithin2(expected: Int, actual: Int) {
         assertTrue(
             "Attendu $expected ± 2, obtenu $actual",

@@ -513,7 +513,9 @@ class AtelierController(
                 if (count <= 0) {
                     rc = EsquisseConstants.ES_ERR_STATE
                 } else {
-                    val per = max(1, count / 240)
+                    // Vise ~10 s de vidéo (DEFAULT_FPS images par seconde).
+                    val per = max(1, (count + TimelapseEncoder.DEFAULT_FPS * TIMELAPSE_TARGET_SECONDS - 1) /
+                        (TimelapseEncoder.DEFAULT_FPS * TIMELAPSE_TARGET_SECONDS))
                     val src = EngineFrames(TIMELAPSE_SIDE, per)
                     if (!src.open()) {
                         rc = src.openRc
@@ -590,6 +592,7 @@ class AtelierController(
     companion object {
         private const val THUMB_SIDE = 64
         private const val TIMELAPSE_SIDE = 720
+        private const val TIMELAPSE_TARGET_SECONDS = 10
         private const val HEADLESS_BUDGET = 24L * 1024L * 1024L
     }
 }

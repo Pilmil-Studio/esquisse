@@ -667,6 +667,31 @@ object EsquisseFiles {
         return if (nativeReadDocSize(docDir, dims) == EsquisseConstants.ES_OK) dims[0] to dims[1] else null
     }
 
+    /**
+     * Conversion RGBA8 -> YUV 4:2:0 en C++ dans des plans à tampons directs (mêmes formules que
+     * `RgbaToYuvConverter`). Renvoie `false` si les plans ne conviennent pas : l'appelant utilise Kotlin.
+     */
+    fun rgbaToYuv420(
+        rgba: ByteArray, srcW: Int, srcH: Int, dstW: Int, dstH: Int,
+        yBuf: java.nio.ByteBuffer, yOff: Int, yRow: Int, yPix: Int,
+        uBuf: java.nio.ByteBuffer, uOff: Int, uRow: Int, uPix: Int,
+        vBuf: java.nio.ByteBuffer, vOff: Int, vRow: Int, vPix: Int,
+    ): Boolean {
+        if (!yBuf.isDirect || !uBuf.isDirect || !vBuf.isDirect) return false
+        return nativeRgbaToYuv420(
+            rgba, srcW, srcH, dstW, dstH,
+            yBuf, yOff, yRow, yPix, uBuf, uOff, uRow, uPix, vBuf, vOff, vRow, vPix,
+        ) == 1
+    }
+
+    @JvmStatic
+    private external fun nativeRgbaToYuv420(
+        rgba: ByteArray, srcW: Int, srcH: Int, dstW: Int, dstH: Int,
+        yBuf: java.nio.ByteBuffer, yOff: Int, yRow: Int, yPix: Int,
+        uBuf: java.nio.ByteBuffer, uOff: Int, uRow: Int, uPix: Int,
+        vBuf: java.nio.ByteBuffer, vOff: Int, vRow: Int, vPix: Int,
+    ): Int
+
     @JvmStatic
     private external fun nativeImportDocument(src: String, dest: String, maxSide: Int, warnings: ByteArray): Int
 
