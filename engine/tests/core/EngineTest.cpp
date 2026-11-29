@@ -202,8 +202,10 @@ TEST(EngineTest, StrokeTilesInStoreMatchFakeBackendPixels) {
 
     // Trait traversant plusieurs tuiles (0,0) -> (1,1).
     drawSimpleStroke(e, ES_BRUSH_PEN, 220.0f, 220.0f, 300.0f, 300.0f, 0xFFCC3311u, 12.0f, 0.85f);
-    // Déclenche le relevé des relectures et l'affichage.
+    // L'affichage ne relève que 2 tuiles par image : le reste passe par le travail de fond.
     es_render_full(e, kIdentityView);
+    while (es_idle(e, 1000) == 1) {
+    }
 
     es_mem_stats stats{};
     es_mem_stats_get(e, &stats);

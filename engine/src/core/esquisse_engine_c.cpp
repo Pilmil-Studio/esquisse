@@ -164,6 +164,10 @@ void es_render_full(es_engine* e, const float view_canvas_to_screen[9]) {
     }
 }
 
+int es_idle(es_engine* e, int budget_us) {
+    return guardCall(e, [budget_us](esquisse::Engine& eng) { return eng.idle(budget_us); });
+}
+
 void es_trim(es_engine* e, int level) {
     if (e == nullptr || !e->impl) {
         return;

@@ -14,9 +14,10 @@
 #include "brush/StrokeBuilder.hpp"
 #include "core/RecordCodec.hpp"
 #include "core/RenderBackend.hpp"
+#include "doc/async_tile_pack.hpp"
 #include "doc/doc_state.hpp"
+#include "doc/io_worker.hpp"
 #include "doc/journal.hpp"
-#include "doc/tile_pack.hpp"
 #include "esquisse_engine.h"
 #include "input/InputStage.hpp"
 #include "tiles/TileStore.hpp"
@@ -28,6 +29,10 @@ public:
     static constexpr std::size_t kMaxUndoRamBytes = 8u * 1024u * 1024u;
     static constexpr std::size_t kMaxUndoSteps = 200u;
     static constexpr std::uint32_t kCheckpointStrokeInterval = 50u;
+    // Relectures rangées dans l'historique par image (dessin) ; le reste passe par es_idle.
+    static constexpr std::size_t kMaxReadbackTilesPerFrame = 2u;
+    // Au-delà, les relectures en attente (256 Ko chacune côté rendu) sont relevées plus vite.
+    static constexpr std::size_t kReadbackHighWater = 96u;
 
     Engine(const es_config& cfg, RenderBackend* backend);
     ~Engine();
@@ -39,6 +44,9 @@ public:
     int openDocument(const char* dir);
     int checkpoint();
     int closeDocument();
+
+    // --- Travail de fond (es_idle) : renvoie 1 s'il reste du travail ---
+    int idle(int budgetUs);
 
     // --- Calques ---
     int addLayer(int index);
@@ -106,6 +114,10 @@ public:
     const std::vector<LayerState>& layers() const noexcept { return layers_; }
     const TileStore* tileStore() const noexcept { return tileStore_.get(); }
     TileStore* tileStore() noexcept { return tileStore_.get(); }
+    std::size_t readbackQueueSize() const noexcept { return readbackQueue_.size(); }
+    IoWorker& ioWorker() noexcept { return ioWorker_; }
+    AsyncTilePack& tilesPack() noexcept { return tilesPack_; }
+    AsyncTilePack& undoPack() noexcept { return undoPack_; }
 
 private:
     struct UndoTileSnapshot {
@@ -151,7 +163,8 @@ private:
     void renumberLayers() noexcept;
 
     int appendJournal(RecordType type, const std::vector<std::uint8_t>& payload, std::uint64_t* outSeq = nullptr);
-    void collectReadyReadbacks();
+    std::size_t collectReadyReadbacks(std::size_t maxTiles = static_cast<std::size_t>(-1));
+    void collectFrameReadbacks();
     void flushAndCollectReadbacks();
     void enqueueTileReadback(TileKey key, std::uint64_t undoEntryId, ReadbackTicket ticket);
 
@@ -216,8 +229,11 @@ private:
 
     bool docOpen_ = false;
     std::string docDir_;
-    TilePack tilesPack_;
-    TilePack undoPack_;
+    // Un seul thread d'écriture par document, un seul écrivain par fichier (checkpoint compris).
+    IoWorker ioWorker_;
+    AsyncTilePack tilesPack_{ioWorker_};
+    AsyncTilePack undoPack_{ioWorker_};
+    bool checkpointDue_ = false;
     JournalWriter journal_;
     std::unique_ptr<TileStore> tileStore_;
     std::atomic<const TileStore*> atomicTileStore_{nullptr};
