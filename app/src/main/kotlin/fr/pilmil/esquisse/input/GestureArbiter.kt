@@ -389,7 +389,10 @@ class GestureArbiter(
                 } else if (mode == Mode.STROKE && activeStrokeTool.isStylusOrEraser()) {
                     listener.onStrokeMove()
                 } else if (mode == Mode.STROKE && (pointerCount == 1 || constraining)) {
-                    if (primaryTool == PointerTool.FINGER &&
+                    // Doigt immobile depuis la pose (pipette possible) : passé la fenêtre d'annulation, la surface de
+                    // contact qui grossit en appuyant n'est pas une paume (une paume s'aplatit dans les premières ms).
+                    val pressingStill = longPressArmed && tMs - strokeStartMs > cancelWindowMs
+                    if (primaryTool == PointerTool.FINGER && !pressingStill &&
                         touchMajor0 > 0f && palmTouchMajorPx > 0f && touchMajor0 >= palmTouchMajorPx
                     ) {
                         if (tMs - strokeStartMs <= cancelWindowMs) {

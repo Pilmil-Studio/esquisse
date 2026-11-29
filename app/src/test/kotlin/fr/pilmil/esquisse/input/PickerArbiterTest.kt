@@ -54,6 +54,17 @@ class PickerArbiterTest {
     }
 
     @Test
+    fun contactGrowingWhilePressingStillStartsPicker() {
+        val l = Rec()
+        val a = GestureArbiter(l, palmTouchMajorPx = 40f)
+        a.onTouchEvent(TouchAction.DOWN, 1, 1000.0, PointerTool.FINGER, 100f, 200f, touchMajor0 = 20f)
+        a.onTouchEvent(TouchAction.MOVE, 1, 1150.0, PointerTool.FINGER, 101f, 201f, touchMajor0 = 45f)
+        a.onTouchEvent(TouchAction.MOVE, 1, 1300.0, PointerTool.FINGER, 102f, 201f, touchMajor0 = 55f)
+        assertTrue(a.onLongPressTimeout(1450.0))
+        assertTrue(a.isPicking)
+    }
+
+    @Test
     fun movementBeyondSlopKeepsDrawing() {
         val l = Rec()
         val a = GestureArbiter(l)
