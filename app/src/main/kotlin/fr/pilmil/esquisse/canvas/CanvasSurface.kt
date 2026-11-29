@@ -147,7 +147,7 @@ class EsquisseCanvasView(
     var mirror: Boolean = false
         set(value) {
             field = value
-            frontBufferedRenderer.renderMultiBufferedLayer(mutableListOf())
+            requestMulti("L150")
         }
 
     /** Réglages poussés au moteur après chaque (ré)initialisation du rendu ; exécuté sur le thread GL. */
@@ -188,7 +188,7 @@ class EsquisseCanvasView(
             ensureDocumentAndGlOnGlThread()
             if (docOpened && glInitialized) block(engine)
         }
-        if (redraw) frontBufferedRenderer.renderMultiBufferedLayer(mutableListOf())
+        if (redraw) requestMulti("L191")
     }
 
     val canvasWidthPx: Int get() = engine.canvasWidth
@@ -429,7 +429,7 @@ class EsquisseCanvasView(
                 frontBufferedRenderer.cancel()
                 frontRequested.set(false)
                 commandQueue.add(acquireBatch().apply { isCancel = true })
-                frontBufferedRenderer.renderMultiBufferedLayer(mutableListOf())
+                requestMulti("L432")
             }
 
             override fun onTransformChanged(transform: ViewTransform) {
@@ -437,7 +437,7 @@ class EsquisseCanvasView(
                 hasUserTransform = true
                 // Rappel du constructeur (et non cette méthode elle-même : récursion infinie au premier zoom).
                 this@EsquisseCanvasView.onTransformChanged(transform)
-                frontBufferedRenderer.renderMultiBufferedLayer(mutableListOf())
+                requestMulti("L440")
             }
 
             override fun onUndo() {
@@ -492,7 +492,7 @@ class EsquisseCanvasView(
                 hasUserTransform = true
                 post { onTransformChanged(fitted) }
             }
-            frontBufferedRenderer.renderMultiBufferedLayer(mutableListOf())
+            requestMulti("L495")
         }
 
         override fun surfaceDestroyed(holder: SurfaceHolder) = Unit
@@ -658,6 +658,39 @@ class EsquisseCanvasView(
     }
 
     /** force = début de trait : on demande toujours une image, quel que soit l'état du drapeau. */
+    /**
+     * Une seule image multi-tampon en attente à la fois. Mesuré sur SM-T510 : chaque événement de zoom/déplacement
+     * demandait un rendu complet, la tablette n'en produit qu'un toutes les ~24 ms ; la file s'allongeait et le trait
+     * suivant attendait qu'elle se vide (300 à 1 200 ms). Le rendu lit la vue au moment où il s'exécute : regrouper les
+     * demandes ne perd rien, et une demande arrivée pendant un rendu en relance un seul derrière.
+     */
+    private val multiPending = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var multiDirty = false
+    @Volatile private var multiRequestNs = 0L
+
+    private fun requestMulti(site: String) {
+        val now = System.nanoTime()
+        if (multiPending.compareAndSet(false, true) || now - multiRequestNs > MULTI_REQUEST_STALE_NS) {
+            multiPending.set(true)
+            multiDirty = false
+            multiRequestNs = now
+            android.os.Trace.beginSection("esq.reqMulti " + site)
+            frontBufferedRenderer.renderMultiBufferedLayer(mutableListOf())
+            android.os.Trace.endSection()
+        } else {
+            multiDirty = true
+        }
+    }
+
+    /** Fin d'un rendu multi-tampon (thread GL) : libère la place et relance si une demande a été regroupée. */
+    private fun onMultiRendered() {
+        multiPending.set(false)
+        if (multiDirty) {
+            multiDirty = false
+            post { requestMulti("relance") }
+        }
+    }
+
     private fun requestFrontFrame(force: Boolean = false) {
         if (force) {
             frontRequested.set(true)
@@ -849,6 +882,7 @@ class EsquisseCanvasView(
         // commit() peut abandonner une demande de rendu front en attente : sans cette remise à zéro, le drapeau
         // restait bloqué et plus aucune image front n'était dessinée (trait visible seulement au lever du doigt).
         frontRequested.set(false)
+        onMultiRendered()
         val cr = commitRequestedNs
         if (cr != 0L) {
             commitRequestedNs = 0L
@@ -989,7 +1023,7 @@ class EsquisseCanvasView(
                 }
             }
         }
-        frontBufferedRenderer.renderMultiBufferedLayer(mutableListOf())
+        requestMulti("L992")
     }
 
     fun redo() {
@@ -1010,7 +1044,7 @@ class EsquisseCanvasView(
                 }
             }
         }
-        frontBufferedRenderer.renderMultiBufferedLayer(mutableListOf())
+        requestMulti("L1013")
     }
 
     fun resetView() {
@@ -1025,14 +1059,14 @@ class EsquisseCanvasView(
         arbiter.transform = fitted
         hasUserTransform = true
         onTransformChanged(fitted)
-        frontBufferedRenderer.renderMultiBufferedLayer(mutableListOf())
+        requestMulti("L1028")
     }
 
     fun onHostStart() {
         frontBufferedRenderer.execute {
             ensureDocumentAndGlOnGlThread()
         }
-        frontBufferedRenderer.renderMultiBufferedLayer(mutableListOf())
+        requestMulti("L1035")
     }
 
     fun onHostStop(thumbFile: File? = null) {
@@ -1176,6 +1210,9 @@ private const val FRONT_REQUEST_STALE_NS = 35_000_000L
  * le report tombait pile au moment où l'on repose le doigt pour le trait suivant ; 2,5 s le renvoie aux vraies pauses.
  */
 private const val IDLE_COMMIT_DELAY_MS = 2500L
+
+/** Une demande de rendu multi-tampon restée sans rappel plus longtemps est considérée perdue. */
+private const val MULTI_REQUEST_STALE_NS = 150_000_000L
 
 /** Côté du pavé lu sous le doigt par la pipette (impair : un pixel central). */
 const val PICKER_PATCH = 21
