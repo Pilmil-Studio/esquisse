@@ -283,7 +283,8 @@ class EsquisseCanvasView(
             override fun onTransformChanged(transform: ViewTransform) {
                 activeTransform = transform
                 hasUserTransform = true
-                onTransformChanged(transform)
+                // Rappel du constructeur (et non cette méthode elle-même : récursion infinie au premier zoom).
+                this@EsquisseCanvasView.onTransformChanged(transform)
                 frontBufferedRenderer.renderMultiBufferedLayer(mutableListOf())
             }
 
