@@ -67,6 +67,43 @@ DocStatus Checkpointer::run(
     return DocStatus::Ok;
 }
 
+DocStatus Checkpointer::run(
+    AsyncTilePack& pack,
+    const std::string& doc_dir,
+    const DocState& base_state,
+    std::uint64_t new_seq,
+    const std::vector<DirtyTile>& dirty_tiles,
+    DocState& committed_state,
+    const CheckpointFaultHook& fault_hook) {
+    DocState next_state = base_state;
+    if (next_state.pack_filename.empty()) {
+        next_state.pack_filename = "tiles.pack";
+    }
+    next_state.seq = new_seq;
+
+    invokeStep(fault_hook, CheckpointStep::BeforePackAppend);
+    if (!pack.isOpen()) {
+        return DocStatus::IoError;
+    }
+    for (const auto& dt : dirty_tiles) {
+        next_state.tile_index[dt.key] = pack.put(dt.key, dt.block);
+    }
+    invokeStep(fault_hook, CheckpointStep::AfterPackAppend);
+
+    const DocStatus flush_status = pack.flush();
+    if (flush_status != DocStatus::Ok) {
+        return flush_status;
+    }
+    invokeStep(fault_hook, CheckpointStep::AfterPackFsync);
+
+    const DocStatus state_status = saveDocStateAtomicWithHook(doc_dir, next_state, fault_hook);
+    if (state_status != DocStatus::Ok) {
+        return state_status;
+    }
+    committed_state = std::move(next_state);
+    return DocStatus::Ok;
+}
+
 OpenDocumentResult openDocument(const std::string& doc_dir) {
     OpenDocumentResult res;
     res.status = loadDocState(doc_dir, res.state);

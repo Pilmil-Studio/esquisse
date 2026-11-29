@@ -48,6 +48,9 @@ public:
 
     /// Ouvre le fichier journal en mode ajout sans jamais le tronquer.
     DocStatus open(const std::string& path);
+    /// Variante sans relecture du journal : `valid_end_offset` est la fin du préfixe sain déjà
+    /// établie par `JournalReader` (l'ouverture du document vient de le lire). Retire la fin coupée.
+    DocStatus openAt(const std::string& path, std::uint64_t valid_end_offset);
     void close();
     bool isOpen() const { return fd_ >= 0; }
 

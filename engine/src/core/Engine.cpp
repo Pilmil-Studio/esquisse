@@ -1,6 +1,7 @@
 #include "core/Engine.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cerrno>
 #include <cmath>
 #include <cstring>
@@ -305,6 +306,8 @@ int Engine::openDocument(const char* dir) {
     const bool hasExistingState = fileExists(statePath);
 
     std::vector<JournalRecord> pendingJournal;
+    bool journalEndKnown = false;
+    std::uint64_t journalValidEnd = 0;
     if (!hasExistingState) {
         DocState initial;
         initial.canvas_width = cfg_.canvas_w;
@@ -338,6 +341,8 @@ int Engine::openDocument(const char* dir) {
         }
         committedState_ = std::move(res.state);
         pendingJournal = std::move(res.pending_journal);
+        journalEndKnown = true;  // evite de relire tout le journal à l'ouverture de l'écrivain
+        journalValidEnd = res.journal_valid_end_offset;
 
         layers_ = committedState_.layers;
         std::sort(layers_.begin(), layers_.end(), [](const LayerState& a, const LayerState& b) {
@@ -376,7 +381,9 @@ int Engine::openDocument(const char* dir) {
         resetDocumentState();
         return ES_ERR_IO;
     }
-    const DocStatus jStatus = journal_.open(detail::joinPath(docDir_, kJournalFileName));
+    const std::string journalPath = detail::joinPath(docDir_, kJournalFileName);
+    const DocStatus jStatus = journalEndKnown ? journal_.openAt(journalPath, journalValidEnd)
+                                              : journal_.open(journalPath);
     if (jStatus != DocStatus::Ok) {
         resetDocumentState();
         return docStatusToEs(jStatus);
@@ -419,7 +426,11 @@ int Engine::openDocument(const char* dir) {
 
     if (backendReady()) {
         uploadActiveLayerToBackend(true);
-        syncBackendLayersAndComposites();
+        if (pendingJournal.empty()) {
+            syncBackendLayersAndComposites();
+        } else {
+            syncActiveClipBase();  // les composites ne servent qu'après le rejeu
+        }
         if (!pendingJournal.empty()) {
             const int replayRc = replayJournal(pendingJournal);
             if (replayRc != ES_OK) {
@@ -722,13 +733,21 @@ void Engine::purgeLayerHistory(std::uint32_t layerId) {
     recomputeUndoRamBytes();
 }
 
-void Engine::collectReadyReadbacks() {
+void Engine::collectFrameReadbacks() {
+    const std::size_t size = readbackQueue_.size();
+    const std::size_t cap = std::max(kMaxReadbackTilesPerFrame,
+                                     size > kReadbackHighWater ? size - kReadbackHighWater : std::size_t{0});
+    collectReadyReadbacks(cap);
+}
+
+std::size_t Engine::collectReadyReadbacks(std::size_t maxTiles) {
     if (!backendReady()) {
-        return;
+        return 0;
     }
 
+    std::size_t collected = 0;
     std::vector<std::uint32_t> activeUpdatedTiles;
-    while (!readbackQueue_.empty()) {
+    while (!readbackQueue_.empty() && collected < maxTiles) {
         const ReadbackItem& front = readbackQueue_.front();
         if (!backend_->pollReadback(front.ticket, scratchTileB_.data())) {
             break; // Ordre FIFO strict
@@ -768,6 +787,7 @@ void Engine::collectReadyReadbacks() {
         }
 
         readbackQueue_.pop_front();
+        ++collected;
 
         while (!pendingUndoEntries_.empty() && pendingUndoEntries_.front().remainingTiles == 0u) {
             UndoEntry completed = std::move(pendingUndoEntries_.front().entry);
@@ -801,6 +821,37 @@ void Engine::collectReadyReadbacks() {
 
     readbackPendingAtomic_.store(static_cast<std::uint32_t>(readbackQueue_.size()), std::memory_order_relaxed);
     recomputeUndoRamBytes();
+    return collected;
+}
+
+int Engine::idle(int budgetUs) {
+    if (!docOpen_ || !backendReady()) {
+        return 0;
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    auto overBudget = [&]() {
+        return std::chrono::duration_cast<std::chrono::microseconds>(
+                   std::chrono::steady_clock::now() - t0).count() >= budgetUs;
+    };
+    bool flushed = false;
+    // Au moins une tuile par appel, pour toujours avancer même avec un budget minuscule.
+    while (!readbackQueue_.empty()) {
+        if (collectReadyReadbacks(1) == 0) {
+            if (flushed) {
+                break;
+            }
+            // Relecture pas encore prête : au calme, on attend la fin des transferts GPU une fois.
+            backend_->flushReadbacks();
+            flushed = true;
+        } else if (overBudget()) {
+            break;
+        }
+    }
+    if (readbackQueue_.empty() && checkpointDue_ && !strokeActive_ && deferredReplay_.empty() && !overBudget()) {
+        (void)runCheckpointInternal();
+    }
+    const bool checkpointPending = checkpointDue_ && !strokeActive_ && deferredReplay_.empty();
+    return (!readbackQueue_.empty() || checkpointPending) ? 1 : 0;
 }
 
 void Engine::flushAndCollectReadbacks() {
@@ -1704,7 +1755,7 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
         // Garantit que tileStore_ contient l'état exact d'avant le trait (annulation provisoire).
         flushAndCollectReadbacks();
     } else {
-        collectReadyReadbacks();
+        collectFrameReadbacks();
     }
 
     BrushParams bp = presetParams(static_cast<BrushPreset>(brush));
@@ -1869,7 +1920,7 @@ int Engine::addStrokeSamples(const es_raw_sample* samples, int n) {
         }
     }
 
-    collectReadyReadbacks();
+    collectFrameReadbacks();
 
     std::vector<StrokeSample> batchFiltered;
     batchFiltered.reserve(static_cast<std::size_t>(n) + 2u);
@@ -1971,7 +2022,7 @@ int Engine::cancelStroke() {
         return ES_ERR_STATE;
     }
 
-    collectReadyReadbacks();
+    collectFrameReadbacks();
 
     std::uint64_t seq = 0;
     const int jrc = appendJournal(RecordType::STROKE_CANCEL, encodeEmptyRecordPayload(), &seq);
@@ -2010,7 +2061,7 @@ int Engine::endStroke() {
         return ES_ERR_STATE;
     }
 
-    collectReadyReadbacks();
+    collectFrameReadbacks();
 
     // Point de départ encore en attente (appui bref, ou doigt resté dans la zone morte) : l'émettre avant finish().
     {
@@ -2127,6 +2178,9 @@ int Engine::endStroke() {
 
     ++strokesSinceCheckpoint_;
     if (strokesSinceCheckpoint_ >= kCheckpointStrokeInterval) {
+        checkpointDue_ = true;  // fait par es_idle, au calme
+    }
+    if (strokesSinceCheckpoint_ >= 2u * kCheckpointStrokeInterval) {
         const int ckRc = runCheckpointInternal();
         if (ckRc != ES_OK) {
             return ckRc;
@@ -2569,27 +2623,17 @@ int Engine::runCheckpointInternal() {
         dirtyTiles.push_back(std::move(dt));
     }
 
-    // Ferme tilesPack_ avant que Checkpointer::run n'écrive dans le même fichier.
-    tilesPack_.close();
-
+    // Même instance d'écriture que le magasin de tuiles : un seul écrivain sur tiles.pack.
     DocState newCommitted;
     const DocStatus ckStatus = Checkpointer::run(
-        docDir_, nextBase, lastCompletedSeq_, dirtyTiles, newCommitted);
-
-    const std::string packName = (ckStatus == DocStatus::Ok && !newCommitted.pack_filename.empty())
-        ? newCommitted.pack_filename
-        : (committedState_.pack_filename.empty() ? std::string(kDefaultTilePackFileName)
-                                                 : committedState_.pack_filename);
-    const DocStatus reopenPack = tilesPack_.open(detail::joinPath(docDir_, packName));
+        tilesPack_, docDir_, nextBase, lastCompletedSeq_, dirtyTiles, newCommitted);
 
     if (ckStatus != DocStatus::Ok) {
         return docStatusToEs(ckStatus);
     }
-    if (reopenPack != DocStatus::Ok) {
-        return docStatusToEs(reopenPack);
-    }
 
     committedState_ = std::move(newCommitted);
+    checkpointDue_ = false;
     dirtyKeys_.clear();
     strokesSinceCheckpoint_ = 0;
     return ES_OK;
@@ -2640,7 +2684,11 @@ int Engine::glInit() {
     backend_->setPresentOptions(presentOptions_);
     if (docOpen_) {
         uploadActiveLayerToBackend(false);
-        syncBackendLayersAndComposites();
+        if (deferredReplay_.empty()) {
+            syncBackendLayersAndComposites();
+        } else {
+            syncActiveClipBase();  // les composites ne servent qu'après le rejeu
+        }
         if (!deferredReplay_.empty()) {
             const std::vector<JournalRecord> toReplay = std::move(deferredReplay_);
             deferredReplay_.clear();
@@ -2688,7 +2736,7 @@ void Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
         }
     }
 
-    collectReadyReadbacks();
+    collectFrameReadbacks();
 
     std::vector<Dab> rawScreenDabs;
     std::vector<Dab> screenOnlyDabs;
@@ -2753,7 +2801,7 @@ void Engine::renderFull(const float viewCanvasToScreen[9]) {
         }
     }
 
-    collectReadyReadbacks();
+    collectFrameReadbacks();
     if (finalMode_ && !finalDirtyRect_.empty()) {
         updateFinalTilesForRect(finalDirtyRect_);
         finalDirtyRect_ = CanvasRect{};
