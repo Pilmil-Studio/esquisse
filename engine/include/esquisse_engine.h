@@ -166,6 +166,12 @@ int  es_timelapse_open(es_engine* e, int max_side, int strokes_per_frame);
 int  es_timelapse_next(es_engine* e, uint8_t* out, int* out_w, int* out_h);   /* 1 = image, 0 = fin */
 void es_timelapse_close(es_engine* e);
 
+/* --- Travail de fond (v2.1, 29 nov. 2026) ------------------------------------------------------- */
+/* À appeler sur le thread de rendu quand rien ne se dessine (après un trait, au calme) : relève les relectures
+   prêtes, range les tuiles dans l'historique, compresse et écrit ce qui doit l'être, par petites tranches, sans
+   dépasser budget_us microsecondes. Renvoie 1 s'il reste du travail, 0 sinon. */
+int  es_idle(es_engine* e, int budget_us);
+
 #ifdef __cplusplus
 }
 #endif
