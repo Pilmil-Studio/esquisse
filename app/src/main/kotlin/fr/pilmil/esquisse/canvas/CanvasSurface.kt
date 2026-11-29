@@ -203,7 +203,8 @@ class EsquisseCanvasView(
     private var canUndoState = true
     private var canRedoState = false
 
-    private val motionPredictor: MotionEventPredictor? = MotionEventPredictor.newInstance(this)
+    private val motionPredictor: MotionEventPredictor? =
+        if (USE_MOTION_PREDICTION) MotionEventPredictor.newInstance(this) else null
 
     private val glRenderer = GLRenderer(eglSpecFactory = { Gles3EglSpec }).apply {
         start("EsquisseGL")
@@ -423,7 +424,7 @@ class EsquisseCanvasView(
                         glLastSampleT = batch.samples.timestamps[batch.samples.count - 1]
                     }
                     if (batch.predicted.count > 0 || batch.samples.count > 0) {
-                        glPredicted.copyFrom(batch.predicted)
+                        if (USE_MOTION_PREDICTION) glPredicted.copyFrom(batch.predicted) else glPredicted.clear()
                     }
                     if (batch.isEnd && engine.strokeEnd() == EsquisseConstants.ES_OK) {
                         endedStroke = true
@@ -784,6 +785,13 @@ class EsquisseCanvasView(
         glRenderer.stop(false)
     }
 }
+
+/**
+ * Prédiction du tracé désactivée : au doigt, MotionEventPredictor est bruité ; filmé sur SM-T510, la pointe du trait
+ * avançait par sauts et reculait (écart-type de la vitesse apparente 0,32 px/ms, 4 reculs sur un trait de 2 s) contre
+ * un trait régulier sans prédiction (0,10 px/ms, aucun recul). Gain perdu : une image environ.
+ */
+private const val USE_MOTION_PREDICTION = false
 
 private const val IDLE_COMMIT_DELAY_MS = 400L
 

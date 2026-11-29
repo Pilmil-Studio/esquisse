@@ -148,9 +148,6 @@ fun SketchScreen(
     var promptBanner by rememberSaveable(docDir) { mutableStateOf(initialPromptBanner) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
     var toastNonce by remember { mutableIntStateOf(0) }
-
-    val msgUndone = stringResource(R.string.toast_undone)
-    val msgRedone = stringResource(R.string.toast_redone)
     val msgViewReset = stringResource(R.string.toast_view_reset)
     val msgStylusDetected = stringResource(R.string.toast_stylus_detected)
     val msgFreeSketchDone = stringResource(R.string.toast_free_sketch_done)
@@ -190,9 +187,9 @@ fun SketchScreen(
                 canUndo = u
                 canRedo = r
             },
-            onHistoryActionConfirmed = { isUndo ->
+            onHistoryActionConfirmed = { _ ->
+                // Retour haptique seul : la bulle « Annulé / Rétabli » était superflue (retour de test).
                 haptic.pulseClick()
-                showToast(if (isUndo) msgUndone else msgRedone)
             },
             onTransformChanged = { t ->
                 savedPanX = t.panX
