@@ -1,0 +1,139 @@
+#pragma once
+
+#include "input/OneEuroFilter.hpp"
+
+#include <vector>
+
+namespace esquisse {
+
+struct RawSample {          // un point de MotionEvent, historiques compris
+    float sx, sy;           // pixels d'écran
+    double tMs;             // horodatage de l'événement, en ms
+    float pressure;         // 0..1 normalisée par la plage du périphérique, ou < 0 si pas de stylet à pression
+    float touchMajor;       // pixels d'écran, ou < 0 si inconnu
+    float tilt, orientation;// radians, 0 si inconnus
+};
+
+struct StrokeSample {       // docs/architecture.md §9.1 ; c'est ce qui part au journal
+    float x, y;             // pixels de toile
+    float t;                // ms depuis le début du trait
+    float pressure;         // 0..1, réelle ou simulée
+    float tilt, orientation;
+};
+
+/**
+ * Réglages de l'étage d'entrée (filtre 1€, sommets, pression stylet et simulée).
+ * Les valeurs par défaut reprennent le prototype (SM-T510, 240 dpi = 1,5 px/dp),
+ * avec vitesses de pression simulée converties en dp d'écran par ms.
+ */
+struct InputProfile {
+    // --- 1€ Filter (coordonnées d'écran, vitesses en px d'écran / s) ---
+    float minCutoffHz = 1.2f;
+    float beta = 0.015f;
+    float dCutoffHz = 1.0f;
+
+    // --- Préservation des sommets et micro-arrêts ---
+    float cornerAngleDeg = 60.0f;
+    float cornerMinPrevSpeedPxPerSec = 100.0f; // évite de déclencher sur du bruit lent
+    float cornerMinCurSpeedPxPerSec = 100.0f;  // seuil du prototype (sqrt(10000))
+    float microStopSpeedPxPerSec = 15.0f;      // vitesse sous laquelle le filtre se cale sur le brut
+
+    // --- Filtrage spatial (pixels de toile) ---
+    float minCanvasStepPx = 0.6f;
+    // Zone morte à l'écran : tant que le doigt reste à moins de ce rayon du dernier point émis,
+    // rien n'est émis. Un doigt immobile tremble de ~1 px : sans cela, le trait repasse sur
+    // place et dépose un gros point quand on reste appuyé.
+    float stillRadiusDp = 1.0f;
+
+    // --- Pression stylet (pressure >= 0) ---
+    float stylusMinPressure = 0.08f;
+    float stylusMaxPressure = 1.0f;
+    float stylusPressureGamma = 1.0f;
+
+    // --- Pression simulée (sans stylet : vitesse en dp d'écran / ms + touchMajor) ---
+    // Prototype calibré sur SM-T510 (1,5 px/dp) à zoom 1 : valeurs divisées par 1,5.
+    float simInitialPressure = 0.78f;
+    float simInitialSpeedDpPerMs = 0.35f / 1.5f;
+    float simMinDtMs = 1.5f;
+    float simSpeedAlphaUp = 0.35f;
+    float simSpeedAlphaDown = 0.18f;
+    float simDwellSpeedThresholdDpPerMs = 0.20f / 1.5f;
+    float simDwellGainPerMs = 0.0020f;
+    float simDwellDecayPerMs = 0.0040f;
+    float simDwellBoost = 0.25f;
+    float simSpeedMinDpPerMs = 0.08f / 1.5f;
+    float simSpeedRangeDpPerMs = (2.2f * 0.65f) / 1.5f;
+    float simSpeedExponent = 0.75f;
+    float simSpeedAttenuation = 0.92f;
+    float simMinPressure = 0.05f;
+    float simMaxPressure = 1.0f;
+    // La pression simulée ne peut monter que de cette valeur par dp parcouru à l'écran.
+    // Le modèle « lent = appui fort » ferait sinon gonfler le trait quand on ralentit ou
+    // qu'on s'arrête (fin de trait, pause). Immobile, la pression ne bouge plus ; la baisse
+    // (accélération) reste immédiate.
+    float simPressureRisePerDp = 0.02f;
+
+    // Poids de la surface de contact (touchMajor) dans mix(p_vitesse, p_contact, w).
+    float touchMajorWeight = 0.0f;
+};
+
+class InputStage {
+public:
+    // view = matrice 3×3 (ligne par ligne) écran → toile ; dpPerPx = densité d'écran (1 dp = dpPerPx px)
+    void begin(const RawSample& s, const InputProfile& p, const float view[9], float dpPerPx);
+    // Ajoute les échantillons produits (zéro ou plus) à `out`.
+    void add(const RawSample& s, std::vector<StrokeSample>& out);
+    void end();
+
+    /// Réinitialise la plage de touchMajor observée sur la session.
+    void resetSession() noexcept;
+
+private:
+    void screenToCanvas(float sx, float sy, float& cx, float& cy) const noexcept;
+    void updateTouchMajorRange(float touchMajor) noexcept;
+    float computeInitialPressure(const RawSample& s) noexcept;
+    float computeEffectivePressure(float fx, float fy, double timestampMs, float hwPressure, float touchMajor) noexcept;
+    StrokeSample makeSample(float cx, float cy, double timestampMs, float pressure, float tilt, float orientation) const noexcept;
+    bool tryEmitSample(const StrokeSample& sample, std::vector<StrokeSample>& out) noexcept;
+
+    InputProfile profile_{};
+    float view_[9] = {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f};
+    float dpPerPx_ = 1.5f;
+
+    OneEuroFilter filter_{};
+    bool active_ = false;
+    double startTimeMs_ = 0.0;
+
+    // Échantillon initial produit par begin(), émis lors du premier add().
+    bool hasPendingFirst_ = false;
+    StrokeSample pendingFirst_{};
+
+    // Dernier échantillon brut reçu (détection de sommet entre deux segments).
+    RawSample prevRaw_{};
+    float prevRawPressure_ = 0.0f;
+    float prevRawCanvasX_ = 0.0f;
+    float prevRawCanvasY_ = 0.0f;
+
+    // Dernier point émis en coordonnées de toile (seuil 0,6 px).
+    bool hasLastEmitted_ = false;
+    float lastEmittedX_ = 0.0f;
+    float lastEmittedY_ = 0.0f;
+    // Même point en coordonnées d'écran filtrées (zone morte stillRadiusDp).
+    float lastEmittedSx_ = 0.0f;
+    float lastEmittedSy_ = 0.0f;
+
+    // État de la pression simulée (coordonnées d'écran filtrées).
+    float prevPressureScreenX_ = 0.0f;
+    float prevPressureScreenY_ = 0.0f;
+    double lastPressureTimeMs_ = 0.0;
+    float smoothedSpeedDpPerMs_ = 0.0f;
+    float dwellAccumulator_ = 0.0f;
+    float lastSimPressure_ = 0.0f;   // dernière pression simulée émise (limite de montée)
+
+    // Plage de touchMajor observée depuis le début de la session.
+    bool hasTouchMajorRange_ = false;
+    float touchMajorMin_ = 0.0f;
+    float touchMajorMax_ = 0.0f;
+};
+
+} // namespace esquisse

@@ -1,0 +1,362 @@
+#include "brush/StrokeBuilder.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace esquisse {
+
+namespace {
+
+constexpr float kPi = 3.14159265358979323846f;
+constexpr float kTwoPi = 6.28318530717958647692f;
+constexpr float kMinDist = 1e-4f;
+
+struct Vec2 {
+    float x = 0.0f;
+    float y = 0.0f;
+};
+
+float mapRadius(const BrushParams& params, float pressure, float arcLenPx) noexcept {
+    const float p = std::clamp(pressure, 0.0f, 1.0f);
+    const float attack = (params.taperLengthPx > 0.0f)
+        ? std::clamp(arcLenPx / params.taperLengthPx, 0.25f, 1.0f)
+        : 1.0f;
+    const float factor = params.minRadiusFactor +
+                         (params.maxRadiusFactor - params.minRadiusFactor) * p;
+    return std::max(1.0f, params.baseRadius * factor * attack);
+}
+
+float mapFlow(const BrushParams& params, float pressure) noexcept {
+    const float p = std::clamp(pressure, 0.0f, 1.0f);
+    const float factor = params.minOpacityFactor +
+                         (params.maxOpacityFactor - params.minOpacityFactor) * p;
+    return std::clamp(factor, 0.04f, 1.0f);
+}
+
+float lerpAngle(float a, float b, float t) noexcept {
+    float diff = std::fmod(b - a, kTwoPi);
+    if (diff > kPi) {
+        diff -= kTwoPi;
+    } else if (diff < -kPi) {
+        diff += kTwoPi;
+    }
+    return a + diff * t;
+}
+
+Vec2 evalCentripetalCatmullRom(Vec2 p0, Vec2 p1, Vec2 p2, Vec2 p3, float u) noexcept {
+    auto knotStep = [](Vec2 a, Vec2 b) noexcept -> float {
+        const float d = std::hypot(b.x - a.x, b.y - a.y);
+        return (d > kMinDist) ? std::sqrt(d) : 1e-2f;
+    };
+
+    const float dt0 = knotStep(p0, p1);
+    const float dt1 = knotStep(p1, p2);
+    const float dt2 = knotStep(p2, p3);
+
+    const float t0 = 0.0f;
+    const float t1 = t0 + dt0;
+    const float t2 = t1 + dt1;
+    const float t3 = t2 + dt2;
+
+    const float t = t1 + u * (t2 - t1);
+
+    auto lerpPt = [](Vec2 a, Vec2 b, float ta, float tb, float tv) noexcept -> Vec2 {
+        const float w = (tv - ta) / (tb - ta);
+        return {a.x + (b.x - a.x) * w, a.y + (b.y - a.y) * w};
+    };
+
+    const Vec2 a1 = lerpPt(p0, p1, t0, t1, t);
+    const Vec2 a2 = lerpPt(p1, p2, t1, t2, t);
+    const Vec2 a3 = lerpPt(p2, p3, t2, t3, t);
+
+    const Vec2 b1 = lerpPt(a1, a2, t0, t2, t);
+    const Vec2 b2 = lerpPt(a2, a3, t1, t3, t);
+
+    return lerpPt(b1, b2, t1, t2, t);
+}
+
+Vec2 resolvePrevControlPoint(const std::vector<BrushSample>& samples, std::size_t segIndex) noexcept {
+    const Vec2 p1{samples[segIndex].x, samples[segIndex].y};
+    const Vec2 p2{samples[segIndex + 1].x, samples[segIndex + 1].y};
+    for (std::size_t i = segIndex; i > 0; --i) {
+        const Vec2 candidate{samples[i - 1].x, samples[i - 1].y};
+        if (std::hypot(candidate.x - p1.x, candidate.y - p1.y) >= kMinDist) {
+            return candidate;
+        }
+    }
+    return {2.0f * p1.x - p2.x, 2.0f * p1.y - p2.y};
+}
+
+Vec2 resolveNextControlPoint(const std::vector<BrushSample>& samples, std::size_t segIndex,
+                             bool useEndPhantom) noexcept {
+    const Vec2 p1{samples[segIndex].x, samples[segIndex].y};
+    const Vec2 p2{samples[segIndex + 1].x, samples[segIndex + 1].y};
+    if (!useEndPhantom && segIndex + 2 < samples.size()) {
+        const Vec2 candidate{samples[segIndex + 2].x, samples[segIndex + 2].y};
+        if (std::hypot(candidate.x - p2.x, candidate.y - p2.y) >= kMinDist) {
+            return candidate;
+        }
+    }
+    return {2.0f * p2.x - p1.x, 2.0f * p2.y - p1.y};
+}
+
+} // namespace
+
+std::uint64_t StrokeBuilder::Rng::nextU64() noexcept {
+    state += 0x9e3779b97f4a7c15ULL;
+    std::uint64_t z = state;
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+    return z ^ (z >> 31);
+}
+
+float StrokeBuilder::Rng::nextFloat01() noexcept {
+    return static_cast<float>(nextU64() >> 40) * (1.0f / 16777216.0f);
+}
+
+float StrokeBuilder::Rng::nextSigned() noexcept {
+    return nextFloat01() * 2.0f - 1.0f;
+}
+
+void StrokeBuilder::applyJitter(const BrushParams& params, Rng& rng, float radius,
+                                float& x, float& y, float& angle) noexcept {
+    if (params.scatter > 0.0f) {
+        const float theta = rng.nextFloat01() * kTwoPi;
+        const float dist = std::sqrt(rng.nextFloat01()) * params.scatter * radius;
+        x += std::cos(theta) * dist;
+        y += std::sin(theta) * dist;
+    }
+    if (params.angleJitter > 0.0f) {
+        angle += rng.nextSigned() * params.angleJitter;
+    }
+}
+
+void StrokeBuilder::begin(const BrushParams& params, std::uint64_t seed) {
+    params_ = params;
+    samples_.clear();
+    committedDabs_.clear();
+    state_ = SegmentState{};
+    state_.rng = Rng(seed);
+    nextSegmentToCommit_ = 0;
+}
+
+void StrokeBuilder::evaluateSegment(std::size_t segIndex, bool useEndPhantom, SegmentState& state,
+                                    std::vector<InternalDab>* outInternal,
+                                    std::vector<Dab>* outDabs) const {
+    const BrushSample& s1 = samples_[segIndex];
+    const BrushSample& s2 = samples_[segIndex + 1];
+
+    const Vec2 p1{s1.x, s1.y};
+    const Vec2 p2{s2.x, s2.y};
+    const float chord = std::hypot(p2.x - p1.x, p2.y - p1.y);
+    if (chord < kMinDist) {
+        return;
+    }
+
+    const Vec2 p0 = resolvePrevControlPoint(samples_, segIndex);
+    const Vec2 p3 = resolveNextControlPoint(samples_, segIndex, useEndPhantom);
+
+    const int subSteps = std::clamp(static_cast<int>(std::ceil(chord / 0.5f)), 4, 2048);
+
+    auto emit = [&](float x, float y, float radius, float flow, float angle,
+                    float arcPos, float timeMs) {
+        applyJitter(params_, state.rng, radius, x, y, angle);
+        const Dab dab{x, y, radius, flow, angle};
+        if (outInternal != nullptr) {
+            outInternal->push_back(InternalDab{dab, arcPos, timeMs});
+        }
+        if (outDabs != nullptr) {
+            outDabs->push_back(dab);
+        }
+    };
+
+    float prevX = p1.x;
+    float prevY = p1.y;
+    float prevP = std::clamp(s1.pressure, 0.0f, 1.0f);
+    float prevTime = s1.t;
+    float prevAngle = s1.orientation;
+    float prevR = mapRadius(params_, prevP, state.arcLen);
+
+    for (int i = 1; i <= subSteps; ++i) {
+        const float u = static_cast<float>(i) / static_cast<float>(subSteps);
+        const Vec2 pt = evalCentripetalCatmullRom(p0, p1, p2, p3, u);
+        const float ds = std::hypot(pt.x - prevX, pt.y - prevY);
+        const float p = std::clamp(s1.pressure + (s2.pressure - s1.pressure) * u, 0.0f, 1.0f);
+        const float timeMs = s1.t + (s2.t - s1.t) * u;
+        const float angle = lerpAngle(s1.orientation, s2.orientation, u);
+
+        if (ds > 1e-6f) {
+            const float r = mapRadius(params_, p, state.arcLen + ds);
+            const float avgR = 0.5f * (prevR + r);
+            const float step = std::max(1.2f, avgR * params_.spacingRatio);
+            const float dPhase = ds / step;
+
+            float remainingPhase = dPhase;
+            float baseAlpha = 0.0f;
+            while (state.phase + remainingPhase >= 1.0f) {
+                const float needPhase = 1.0f - state.phase;
+                const float alpha = std::clamp(baseAlpha + needPhase / dPhase, 0.0f, 1.0f);
+                const float dabArc = state.arcLen + ds * alpha;
+                const float dabP = std::clamp(prevP + (p - prevP) * alpha, 0.0f, 1.0f);
+                const float dabR = mapRadius(params_, dabP, dabArc);
+                const float dabFlow = mapFlow(params_, dabP);
+                const float dabTime = prevTime + (timeMs - prevTime) * alpha;
+                const float dabAngle = lerpAngle(prevAngle, angle, alpha);
+                const float dabX = prevX + (pt.x - prevX) * alpha;
+                const float dabY = prevY + (pt.y - prevY) * alpha;
+
+                emit(dabX, dabY, dabR, dabFlow, dabAngle, dabArc, dabTime);
+
+                remainingPhase -= needPhase;
+                baseAlpha = alpha;
+                state.phase = 0.0f;
+            }
+            state.phase += remainingPhase;
+            state.arcLen += ds;
+            prevR = r;
+        }
+
+        prevX = pt.x;
+        prevY = pt.y;
+        prevP = p;
+        prevTime = timeMs;
+        prevAngle = angle;
+    }
+}
+
+void StrokeBuilder::add(const BrushSample* samples, int n,
+                        std::vector<Dab>& committed, std::vector<Dab>& provisional) {
+    committed.clear();
+    provisional.clear();
+
+    if (samples != nullptr && n > 0) {
+        for (int i = 0; i < n; ++i) {
+            samples_.push_back(samples[i]);
+            if (samples_.size() == 1) {
+                const BrushSample& s0 = samples_[0];
+                float x = s0.x;
+                float y = s0.y;
+                const float radius = mapRadius(params_, s0.pressure, 0.0f);
+                const float flow = mapFlow(params_, s0.pressure);
+                float angle = s0.orientation;
+                applyJitter(params_, state_.rng, radius, x, y, angle);
+                const Dab dab{x, y, radius, flow, angle};
+                committedDabs_.push_back(InternalDab{dab, 0.0f, s0.t});
+                committed.push_back(dab);
+            }
+
+            while (samples_.size() >= nextSegmentToCommit_ + 3) {
+                evaluateSegment(nextSegmentToCommit_, false, state_, &committedDabs_, &committed);
+                ++nextSegmentToCommit_;
+            }
+        }
+    }
+
+    if (samples_.size() >= 2 && nextSegmentToCommit_ == samples_.size() - 2) {
+        SegmentState tempState = state_;
+        evaluateSegment(nextSegmentToCommit_, true, tempState, nullptr, &provisional);
+    }
+}
+
+void StrokeBuilder::finish(std::vector<Dab>& all) {
+    all.clear();
+    if (samples_.empty()) {
+        return;
+    }
+
+    std::vector<InternalDab> finalDabs = committedDabs_;
+    SegmentState finalState = state_;
+    if (samples_.size() >= 2 && nextSegmentToCommit_ == samples_.size() - 2) {
+        evaluateSegment(nextSegmentToCommit_, true, finalState, &finalDabs, nullptr);
+    }
+
+    if (params_.taperLengthPx > 0.0f && !finalDabs.empty()) {
+        const float sEnd = finalDabs.back().arcPos;
+        const float sStart = std::max(0.0f, sEnd - params_.taperLengthPx);
+
+        // Ignorer la décélération des 40 dernières ms : référence prise avant cette fenêtre.
+        const double cutoffMs = static_cast<double>(samples_.back().t) - 40.0;
+        bool hasPreCutoff = false;
+        float refRadius = finalDabs.front().dab.radius;
+        float refFlow = finalDabs.front().dab.flow;
+
+        for (const auto& idab : finalDabs) {
+            if (static_cast<double>(idab.timeMs) <= cutoffMs) {
+                refRadius = idab.dab.radius;
+                refFlow = idab.dab.flow;
+                hasPreCutoff = true;
+            }
+        }
+
+        if (hasPreCutoff) {
+            for (auto& idab : finalDabs) {
+                if (static_cast<double>(idab.timeMs) > cutoffMs) {
+                    idab.dab.radius = std::min(idab.dab.radius, refRadius);
+                    idab.dab.flow = std::min(idab.dab.flow, refFlow);
+                }
+            }
+        } else {
+            bool foundTaperStart = false;
+            for (auto& idab : finalDabs) {
+                if (idab.arcPos >= sStart) {
+                    if (!foundTaperStart) {
+                        refRadius = idab.dab.radius;
+                        refFlow = idab.dab.flow;
+                        foundTaperStart = true;
+                    }
+                    idab.dab.radius = std::min(idab.dab.radius, refRadius);
+                    idab.dab.flow = std::min(idab.dab.flow, refFlow);
+                }
+            }
+        }
+
+        const float minEndBase = std::max(0.75f, params_.baseRadius * params_.minRadiusFactor * 0.45f);
+        if (finalDabs.size() == 1) {
+            auto& d = finalDabs[0].dab;
+            const float baseR = d.radius;
+            const float baseF = d.flow;
+            const float minEndR = std::min(baseR, minEndBase);
+            constexpr float t = 0.5f;
+            constexpr float taper = 1.0f - (t * t);
+            d.radius = minEndR + (baseR - minEndR) * taper;
+            d.flow = std::clamp(baseF * (0.20f + 0.80f * taper), 0.03f, 1.0f);
+        } else {
+            const float taperSpan = sEnd - sStart;
+            const std::size_t count = finalDabs.size();
+            for (std::size_t i = 0; i < count; ++i) {
+                auto& idab = finalDabs[i];
+                if (taperSpan > kMinDist && idab.arcPos < sStart) {
+                    continue;
+                }
+                const float t = (taperSpan > kMinDist)
+                    ? std::clamp((idab.arcPos - sStart) / taperSpan, 0.0f, 1.0f)
+                    : static_cast<float>(i) / static_cast<float>(count - 1);
+                const float taper = 1.0f - (t * t);
+                const float baseR = idab.dab.radius;
+                const float baseF = idab.dab.flow;
+                const float minEndR = std::min(baseR, minEndBase);
+                idab.dab.radius = minEndR + (baseR - minEndR) * taper;
+                idab.dab.flow = std::clamp(baseF * (0.20f + 0.80f * taper), 0.03f, 1.0f);
+            }
+        }
+    }
+
+    all.reserve(finalDabs.size());
+    for (const auto& idab : finalDabs) {
+        all.push_back(idab.dab);
+    }
+}
+
+std::vector<Dab> buildStroke(const BrushParams& params, std::uint64_t seed,
+                             const BrushSample* samples, int n) {
+    StrokeBuilder builder;
+    builder.begin(params, seed);
+    std::vector<Dab> committed;
+    std::vector<Dab> provisional;
+    builder.add(samples, n, committed, provisional);
+    std::vector<Dab> all;
+    builder.finish(all);
+    return all;
+}
+
+} // namespace esquisse

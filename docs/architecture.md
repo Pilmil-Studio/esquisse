@@ -139,6 +139,7 @@ Ordre de traitement d'un `MotionEvent` :
 6. **Pression** :
    - stylet actif : `getPressure()` normalisé par `InputDevice.getMotionRange(AXIS_PRESSURE)`, puis courbe globale ;
    - sans stylet : `p = mix(p_vitesse, p_contact, w)` avec `p_vitesse = 1 − smoothstep(v_bas, v_haut, v)` (lent = appui fort), `v` lissé, et `p_contact` issu de `getTouchMajor()` normalisé par plage observée pendant la session (si la dalle le remonte). Les seuils sont *(à régler)*.
+   - **Pas de gros point à l'arrêt** (règles ajoutées le 29 nov. 2026, testées dans `engine/tests/input/`) : (a) **zone morte** de 1 dp à l'écran autour du dernier point émis, pour qu'un doigt immobile qui tremble ne fasse pas repasser le trait sur place ; (b) la pression simulée ne peut **monter que de 0,02 par dp parcouru** : ralentir en fin de trait ou rester appuyé ne fait plus gonfler le trait, alors que la baisse (accélération) reste immédiate. Le rendu, de son côté, plafonne la couverture d'un trait à son opacité (§6.2) : un passage répété ne fonce pas.
 7. **Prédiction** : `MotionEventPredictor` d'AndroidX. Les points prédits sont envoyés **à part** : ils ne sont jamais enregistrés ni commités.
 8. **Envoi** : lot `FloatArray` d'échantillons au format `StrokeSample` (§9) vers `renderFrontBufferedLayer`.
 
