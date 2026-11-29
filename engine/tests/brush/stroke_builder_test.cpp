@@ -470,5 +470,36 @@ TEST(StrokeBuilderTest, HandlesEmptySingleAndTwoSampleStrokes) {
     }
 }
 
+// Attaque selon la vitesse de départ : rapide → pointe fine et longue ; lente → bout rond, jamais plus épais
+// que le corps du trait (plus de « tas » au début).
+TEST(StrokeBuilderTest, AttackShapeDependsOnStartSpeed) {
+    auto radiusAt = [](float speedPxPerMs, float arc) {
+        std::vector<BrushSample> s;
+        for (int i = 0; i < 40; ++i) {
+            const float t = i * 8.0f;
+            s.push_back({10.0f + speedPxPerMs * t, 50.0f, t, 0.6f, 0.0f, 0.0f});
+        }
+        const auto dabs = buildStroke(presetParams(BrushPreset::Pencil), 1, s.data(), static_cast<int>(s.size()));
+        float best = 0.0f, bestD = 1e9f, body = 0.0f;
+        for (const Dab& d : dabs) {
+            const float a = d.x - 10.0f;
+            if (std::fabs(a - arc) < bestD) { bestD = std::fabs(a - arc); best = d.radius; }
+            if (std::fabs(a - 0.5f * speedPxPerMs * 39 * 8.0f) < 3.0f) body = d.radius;
+        }
+        return std::make_pair(best, body);
+    };
+    const auto fast = radiusAt(2.0f, 4.0f);
+    const auto slow = radiusAt(0.2f, 4.0f);
+    EXPECT_LT(fast.first / fast.second, slow.first / slow.second);   // départ rapide plus pointu
+    EXPECT_LT(fast.first / fast.second, 0.35f);
+    // Départ lent : jamais plus épais que le corps.
+    std::vector<BrushSample> s;
+    for (int i = 0; i < 40; ++i) s.push_back({10.0f + 0.2f * i * 8.0f, 50.0f, i * 8.0f, 0.6f, 0.0f, 0.0f});
+    const auto dabs = buildStroke(presetParams(BrushPreset::Pencil), 1, s.data(), static_cast<int>(s.size()));
+    float maxStart = 0.0f;
+    for (const Dab& d : dabs) if (d.x - 10.0f < 15.0f) maxStart = std::max(maxStart, d.radius);
+    EXPECT_LE(maxStart, slow.second * 1.01f);
+}
+
 } // namespace
 } // namespace esquisse

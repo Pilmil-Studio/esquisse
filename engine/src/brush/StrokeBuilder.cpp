@@ -16,11 +16,15 @@ struct Vec2 {
     float y = 0.0f;
 };
 
-float mapRadius(const BrushParams& params, float pressure, float arcLenPx) noexcept {
+float mapRadius(const BrushParams& params, float pressure, float arcLenPx,
+                float attackLenPx, float attackMin) noexcept {
     const float p = std::clamp(pressure, 0.0f, 1.0f);
-    const float attack = (params.taperLengthPx > 0.0f)
-        ? std::clamp(arcLenPx / params.taperLengthPx, 0.25f, 1.0f)
-        : 1.0f;
+    float attack = 1.0f;
+    if (attackLenPx > 0.0f && arcLenPx < attackLenPx) {
+        // Montée douce (smoothstep) de attackMin à 1 sur la longueur d'attaque.
+        const float u = std::clamp(arcLenPx / attackLenPx, 0.0f, 1.0f);
+        attack = attackMin + (1.0f - attackMin) * (u * u * (3.0f - 2.0f * u));
+    }
     const float factor = params.minRadiusFactor +
                          (params.maxRadiusFactor - params.minRadiusFactor) * p;
     return std::max(1.0f, params.baseRadius * factor * attack);
@@ -131,6 +135,22 @@ void StrokeBuilder::applyJitter(const BrushParams& params, Rng& rng, float radiu
     }
 }
 
+void StrokeBuilder::updateAttackFromStart() noexcept {
+    if (attackKnown_ || samples_.size() < 3) {
+        return;
+    }
+    float arc = 0.0f;
+    for (std::size_t i = 1; i < 3; ++i) {
+        arc += std::hypot(samples_[i].x - samples_[i - 1].x, samples_[i].y - samples_[i - 1].y);
+    }
+    const float dt = std::max(1.0f, samples_[2].t - samples_[0].t);
+    const float v0 = arc / dt;                                          // px de toile / ms
+    const float speedNorm = std::clamp((v0 - 0.15f) / (1.5f - 0.15f), 0.0f, 1.0f);
+    attackLenPx_ = params_.taperLengthPx * (0.6f + 2.4f * speedNorm);   // lent : 0,6× ; rapide : 3×
+    attackMin_ = 0.55f - 0.45f * speedNorm;                             // lent : bout rond ; rapide : pointe
+    attackKnown_ = true;
+}
+
 void StrokeBuilder::begin(const BrushParams& params, std::uint64_t seed) {
     params_ = params;
     samples_.clear();
@@ -138,6 +158,9 @@ void StrokeBuilder::begin(const BrushParams& params, std::uint64_t seed) {
     state_ = SegmentState{};
     state_.rng = Rng(seed);
     nextSegmentToCommit_ = 0;
+    attackKnown_ = false;
+    attackLenPx_ = params.taperLengthPx;   // provisoire tant que la vitesse de départ n'est pas connue
+    attackMin_ = 0.4f;
 }
 
 void StrokeBuilder::evaluateSegment(std::size_t segIndex, bool useEndPhantom, SegmentState& state,
@@ -175,7 +198,7 @@ void StrokeBuilder::evaluateSegment(std::size_t segIndex, bool useEndPhantom, Se
     float prevP = std::clamp(s1.pressure, 0.0f, 1.0f);
     float prevTime = s1.t;
     float prevAngle = s1.orientation;
-    float prevR = mapRadius(params_, prevP, state.arcLen);
+    float prevR = mapRadius(params_, prevP, state.arcLen, attackLenPx_, attackMin_);
 
     for (int i = 1; i <= subSteps; ++i) {
         const float u = static_cast<float>(i) / static_cast<float>(subSteps);
@@ -186,7 +209,7 @@ void StrokeBuilder::evaluateSegment(std::size_t segIndex, bool useEndPhantom, Se
         const float angle = lerpAngle(s1.orientation, s2.orientation, u);
 
         if (ds > 1e-6f) {
-            const float r = mapRadius(params_, p, state.arcLen + ds);
+            const float r = mapRadius(params_, p, state.arcLen + ds, attackLenPx_, attackMin_);
             const float avgR = 0.5f * (prevR + r);
             const float step = std::max(1.2f, avgR * params_.spacingRatio);
             const float dPhase = ds / step;
@@ -198,7 +221,7 @@ void StrokeBuilder::evaluateSegment(std::size_t segIndex, bool useEndPhantom, Se
                 const float alpha = std::clamp(baseAlpha + needPhase / dPhase, 0.0f, 1.0f);
                 const float dabArc = state.arcLen + ds * alpha;
                 const float dabP = std::clamp(prevP + (p - prevP) * alpha, 0.0f, 1.0f);
-                const float dabR = mapRadius(params_, dabP, dabArc);
+                const float dabR = mapRadius(params_, dabP, dabArc, attackLenPx_, attackMin_);
                 const float dabFlow = mapFlow(params_, dabP);
                 const float dabTime = prevTime + (timeMs - prevTime) * alpha;
                 const float dabAngle = lerpAngle(prevAngle, angle, alpha);
@@ -236,7 +259,7 @@ void StrokeBuilder::add(const BrushSample* samples, int n,
                 const BrushSample& s0 = samples_[0];
                 float x = s0.x;
                 float y = s0.y;
-                const float radius = mapRadius(params_, s0.pressure, 0.0f);
+                const float radius = mapRadius(params_, s0.pressure, 0.0f, attackLenPx_, attackMin_);
                 const float flow = mapFlow(params_, s0.pressure);
                 float angle = s0.orientation;
                 applyJitter(params_, state_.rng, radius, x, y, angle);
@@ -245,6 +268,7 @@ void StrokeBuilder::add(const BrushSample* samples, int n,
                 committed.push_back(dab);
             }
 
+            updateAttackFromStart();
             while (samples_.size() >= nextSegmentToCommit_ + 3) {
                 evaluateSegment(nextSegmentToCommit_, false, state_, &committedDabs_, &committed);
                 ++nextSegmentToCommit_;

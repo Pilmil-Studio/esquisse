@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <vector>
 
@@ -501,8 +502,9 @@ TEST(InputStageTest, StringPullStraightLineStopsRopeLengthBehindFingerAndNoCatch
         const float p = 0.2f + 0.7f * (static_cast<float>(i) / moveSteps);
         stage.add(makeRaw(x, startY, t, p), out);
     }
-    // Quelques échantillons immobiles au bout pour laisser le filtre 1€ se caler sur le doigt.
-    for (int i = 0; i < 6; ++i) {
+    // Arrêt de 250 ms au bout pour laisser le filtre 1€ se caler sur le doigt (le recalage immédiat sur le point
+    // brut a été retiré : il laissait passer le tremblement).
+    for (int i = 0; i < 30; ++i) {
         t += dt;
         stage.add(makeRaw(fingerTargetX, startY, t, 0.9f), out);
     }
@@ -600,6 +602,27 @@ TEST(InputStageTest, FirstPointPressureFollowsGestureSpeed) {
     const float slow = firstPressure(2.0f);   // 0,25 px/ms
     EXPECT_LT(fast, 0.45f);
     EXPECT_GT(slow, fast + 0.25f);
+}
+
+// Démarrage du trait : un doigt qui part du repos à 0,5 px/ms (120 Hz). Avant correction, la dérivée du 1€ Filter
+// partait de zéro (lissée à 1 Hz) : le trait rampait ~300 ms derrière le doigt avant de rattraper.
+TEST(InputStageTest, StrokeStartLagIsSmall) {
+    InputStage stage;
+    InputProfile profile;
+    stage.begin(makeRaw(100.0f, 100.0f, 0.0), profile, kIdentityView, kSmT510DpPerPx);
+    std::vector<StrokeSample> out;
+    const double dt = 1000.0 / 120.0;
+    float lagAt50 = -1.0f, lagAt100 = -1.0f;
+    for (int i = 1; i <= 12; ++i) {
+        const float x = 100.0f + 0.5f * static_cast<float>(i * dt);
+        stage.add(makeRaw(x, 100.0f, i * dt), out);
+        const float lag = out.empty() ? (x - 100.0f) : (x - out.back().x);
+        if (i == 6) lagAt50 = lag;
+        if (i == 12) lagAt100 = lag;
+    }
+    std::printf("retard au demarrage : %.1f px a 50 ms, %.1f px a 100 ms\n", lagAt50, lagAt100);
+    EXPECT_LT(lagAt50, 10.0f);
+    EXPECT_LT(lagAt100, 12.0f);
 }
 
 } // namespace
