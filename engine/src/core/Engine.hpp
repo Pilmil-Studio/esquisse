@@ -57,6 +57,29 @@ public:
     int setPresentOptions(std::uint32_t paperColor, float paperGrain, bool grayscale,
                           int grid, float gridSpacing, std::uint32_t gridColor);
 
+    // --- Pipette, loupe, remplissage, import (v2) ---
+    int pickColor(float cx, float cy, std::uint32_t* outArgb);
+    int readCompositePatch(int x, int y, int w, int h, std::uint8_t* out);
+    int fill(float cx, float cy, std::uint32_t argb, float tolerance, int gapPx, bool referenceAll);
+    int importImage(const std::uint8_t* rgba, int w, int h, int mode);
+
+    // --- Fichiers et rendu hors écran (v2) ---
+    int exportOra(const char* path);
+    int exportPng(const char* path, bool withPaper);
+    int exportJpg(const char* path, int quality);
+    static int importDocument(const char* srcPath, const char* destDir, int canvasMaxSide,
+                              char* warnings, int warningsSize);
+    int exportBand(float scale, int y0, int h, std::uint8_t* outRgba);
+    int renderThumbnail(int maxSide, std::uint8_t* out, int* outW, int* outH);
+
+    // --- Historique non linéaire et timelapse (v2) ---
+    int historyCount();
+    int historyFork(int step, const char* destDir);
+    int historyPreview(int step, int maxSide, std::uint8_t* out, int* outW, int* outH);
+    int timelapseOpen(int maxSide, int strokesPerFrame);
+    int timelapseNext(std::uint8_t* out, int* outW, int* outH);
+    void timelapseClose();
+
     // --- Trait ---
     int beginStroke(int brush, float baseRadius, std::uint32_t color, float opacity,
                     std::uint64_t seed, const float viewScreenToCanvas[9],
@@ -158,6 +181,25 @@ private:
     int applyUndoRedo(bool isUndo);
     int replayJournal(const std::vector<JournalRecord>& records);
     int replaySingleStroke(const StrokeBeginPayload& beginData, const std::vector<StrokeSample>& samples);
+    int replaySingleRecord(const JournalRecord& rec, bool& inStroke, StrokeBeginPayload& strokeBegin,
+                           std::vector<StrokeSample>& strokeSamples, bool& outStepCompleted);
+
+    void composeTile(int tx, int ty, std::uint8_t* outPremul, bool withPaper) const;
+    void composeTileRowsWithScratch(int tx, int ty, int ly0, int ly1,
+                                    std::uint8_t* outPremul, bool withPaper,
+                                    std::vector<std::uint8_t>& layerTile,
+                                    std::vector<std::uint8_t>& clipTile) const;
+    void composeStripRows(int cy0, int rows, bool withPaper, std::uint8_t* stripPremul,
+                          std::vector<std::uint8_t>& compTile,
+                          std::vector<std::uint8_t>& layerTile,
+                          std::vector<std::uint8_t>& clipTile) const;
+    int renderScaledBand(int scaledW, int scaledH, int y0, int h, std::uint8_t* outRgba) const;
+    int executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t argb,
+                    float tolerance, int gapPx, bool referenceAll,
+                    bool recordUndo, bool updateBackend);
+    int executeImportImage(const std::uint8_t* rgba, int w, int h, int mode,
+                           std::uint32_t layerId, std::int32_t insertIndex, bool updateBackend);
+    int replayImportRecord(const ImportPayload& imp);
 
     void abortProvisionalStroke(bool writeJournal);
     int runCheckpointInternal();
@@ -240,6 +282,13 @@ private:
     std::vector<std::uint8_t> scratchTileA_;
     std::vector<std::uint8_t> scratchTileB_;
     std::vector<std::uint8_t> scratchCompress_;
+
+    std::string assetSourceDir_;
+    struct TimelapseState;
+    struct TimelapseDeleter {
+        void operator()(TimelapseState* p) const noexcept;
+    };
+    std::unique_ptr<TimelapseState, TimelapseDeleter> timelapse_;
 };
 
 } // namespace esquisse

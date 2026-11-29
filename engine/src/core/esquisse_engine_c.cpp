@@ -229,68 +229,91 @@ int es_set_present_options(es_engine* e, uint32_t paper_color, float paper_grain
     });
 }
 
-/* Fonctions v2 laissées à la tâche suivante (renvoient ES_ERR_UNSUPPORTED). */
-int es_pick_color(es_engine* e, float, float, uint32_t*) {
-    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+int es_pick_color(es_engine* e, float cx, float cy, uint32_t* out_argb) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.pickColor(cx, cy, out_argb); });
 }
 
-int es_read_composite_patch(es_engine* e, int, int, int, int, uint8_t*) {
-    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+int es_read_composite_patch(es_engine* e, int x, int y, int w, int h, uint8_t* out) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.readCompositePatch(x, y, w, h, out); });
 }
 
-int es_fill(es_engine* e, float, float, uint32_t, float, int, int) {
-    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+int es_fill(es_engine* e, float cx, float cy, uint32_t argb, float tolerance, int gap_px, int reference_all) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.fill(cx, cy, argb, tolerance, gap_px, reference_all != 0);
+    });
 }
 
-int es_import_image(es_engine* e, const uint8_t*, int, int, int) {
-    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+int es_import_image(es_engine* e, const uint8_t* rgba, int w, int h, int mode) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.importImage(rgba, w, h, mode); });
 }
 
-int es_export_ora(es_engine* e, const char*) {
-    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+int es_export_ora(es_engine* e, const char* path) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.exportOra(path); });
 }
 
-int es_export_png(es_engine* e, const char*, int) {
-    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+int es_export_png(es_engine* e, const char* path, int with_paper) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.exportPng(path, with_paper != 0); });
 }
 
-int es_export_jpg(es_engine* e, const char*, int) {
-    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+int es_export_jpg(es_engine* e, const char* path, int quality) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.exportJpg(path, quality); });
 }
 
-int es_import_document(const char*, const char*, int, char*, int) {
-    return ES_ERR_UNSUPPORTED;
+int es_import_document(const char* src_path, const char* dest_dir, int canvas_max_side,
+                       char* warnings, int warnings_size) {
+    try {
+        return esquisse::Engine::importDocument(src_path, dest_dir, canvas_max_side, warnings, warnings_size);
+    } catch (const std::bad_alloc&) {
+        return ES_ERR_MEMORY;
+    } catch (...) {
+        return ES_ERR_STATE;
+    }
 }
 
-int es_export_band(es_engine* e, float, int, int, uint8_t*) {
-    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+int es_export_band(es_engine* e, float scale, int y0, int h, uint8_t* out_rgba) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.exportBand(scale, y0, h, out_rgba); });
 }
 
-int es_render_thumbnail(es_engine* e, int, uint8_t*, int*, int*) {
-    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+int es_render_thumbnail(es_engine* e, int max_side, uint8_t* out, int* out_w, int* out_h) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.renderThumbnail(max_side, out, out_w, out_h);
+    });
 }
 
 int es_history_count(es_engine* e) {
-    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.historyCount(); });
 }
 
-int es_history_fork(es_engine* e, int, const char*) {
-    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+int es_history_fork(es_engine* e, int step, const char* dest_dir) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.historyFork(step, dest_dir); });
 }
 
-int es_history_preview(es_engine* e, int, int, uint8_t*, int*, int*) {
-    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+int es_history_preview(es_engine* e, int step, int max_side, uint8_t* out, int* out_w, int* out_h) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.historyPreview(step, max_side, out, out_w, out_h);
+    });
 }
 
-int es_timelapse_open(es_engine* e, int, int) {
-    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+int es_timelapse_open(es_engine* e, int max_side, int strokes_per_frame) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.timelapseOpen(max_side, strokes_per_frame);
+    });
 }
 
-int es_timelapse_next(es_engine* e, uint8_t*, int*, int*) {
-    return guardCall(e, [](esquisse::Engine&) { return ES_ERR_UNSUPPORTED; });
+int es_timelapse_next(es_engine* e, uint8_t* out, int* out_w, int* out_h) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.timelapseNext(out, out_w, out_h);
+    });
 }
 
-void es_timelapse_close(es_engine*) {
+void es_timelapse_close(es_engine* e) {
+    if (e == nullptr || !e->impl) {
+        return;
+    }
+    try {
+        e->impl->timelapseClose();
+    } catch (...) {
+    }
 }
 
 } // extern "C"

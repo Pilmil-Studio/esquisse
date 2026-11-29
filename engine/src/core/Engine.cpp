@@ -236,6 +236,8 @@ void Engine::renumberLayers() noexcept {
 }
 
 void Engine::resetDocumentState() noexcept {
+    timelapseClose();
+    assetSourceDir_.clear();
     atomicTileStore_.store(nullptr, std::memory_order_release);
     tileStore_.reset();
     tilesPack_.close();
@@ -2353,109 +2355,158 @@ int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::v
     return ES_OK;
 }
 
-int Engine::replayJournal(const std::vector<JournalRecord>& records) {
-    bool inStroke = false;
-    StrokeBeginPayload strokeBegin{};
-    std::vector<StrokeSample> strokeSamples;
-
+int Engine::replaySingleRecord(const JournalRecord& rec, bool& inStroke,
+                               StrokeBeginPayload& strokeBegin,
+                               std::vector<StrokeSample>& strokeSamples,
+                               bool& outStepCompleted) {
+    outStepCompleted = false;
     auto discardOpenStroke = [&]() {
         inStroke = false;
         strokeSamples.clear();
     };
 
-    for (const JournalRecord& rec : records) {
-        switch (rec.type) {
-        case RecordType::STROKE_BEGIN: {
-            discardOpenStroke();
-            if (!decodeStrokeBegin(rec.payload, strokeBegin)) {
-                return ES_ERR_CORRUPTED;
-            }
-            inStroke = true;
+    switch (rec.type) {
+    case RecordType::STROKE_BEGIN: {
+        discardOpenStroke();
+        if (!decodeStrokeBegin(rec.payload, strokeBegin)) {
+            return ES_ERR_CORRUPTED;
+        }
+        inStroke = true;
+        break;
+    }
+    case RecordType::STROKE_SAMPLES: {
+        if (!inStroke) {
             break;
         }
-        case RecordType::STROKE_SAMPLES: {
-            if (!inStroke) {
-                break;
-            }
-            std::vector<StrokeSample> chunk;
-            if (!decodeStrokeSamples(rec.payload, chunk)) {
-                return ES_ERR_CORRUPTED;
-            }
-            strokeSamples.insert(strokeSamples.end(), chunk.begin(), chunk.end());
-            break;
+        std::vector<StrokeSample> chunk;
+        if (!decodeStrokeSamples(rec.payload, chunk)) {
+            return ES_ERR_CORRUPTED;
         }
-        case RecordType::STROKE_CANCEL: {
-            if (!decodeEmptyRecordPayload(rec.payload)) {
-                return ES_ERR_CORRUPTED;
-            }
-            discardOpenStroke();
-            lastCompletedSeq_ = rec.seq;
-            break;
+        strokeSamples.insert(strokeSamples.end(), chunk.begin(), chunk.end());
+        break;
+    }
+    case RecordType::STROKE_CANCEL: {
+        if (!decodeEmptyRecordPayload(rec.payload)) {
+            return ES_ERR_CORRUPTED;
         }
-        case RecordType::STROKE_END: {
-            if (!decodeEmptyRecordPayload(rec.payload)) {
-                return ES_ERR_CORRUPTED;
-            }
-            if (inStroke) {
-                const int rc = replaySingleStroke(strokeBegin, strokeSamples);
-                if (rc != ES_OK) {
-                    return rc;
-                }
-                discardOpenStroke();
-            }
-            lastCompletedSeq_ = rec.seq;
-            break;
+        discardOpenStroke();
+        lastCompletedSeq_ = rec.seq;
+        break;
+    }
+    case RecordType::STROKE_END: {
+        if (!decodeEmptyRecordPayload(rec.payload)) {
+            return ES_ERR_CORRUPTED;
         }
-        case RecordType::UNDO: {
-            if (!decodeEmptyRecordPayload(rec.payload)) {
-                return ES_ERR_CORRUPTED;
-            }
-            discardOpenStroke();
-            flushAndCollectReadbacks();
-            const int rc = applyUndoRedo(true);
-            if (rc < 0) {
-                return rc;
-            }
-            lastCompletedSeq_ = rec.seq;
-            break;
-        }
-        case RecordType::REDO: {
-            if (!decodeEmptyRecordPayload(rec.payload)) {
-                return ES_ERR_CORRUPTED;
-            }
-            discardOpenStroke();
-            flushAndCollectReadbacks();
-            const int rc = applyUndoRedo(false);
-            if (rc < 0) {
-                return rc;
-            }
-            lastCompletedSeq_ = rec.seq;
-            break;
-        }
-        case RecordType::LAYER_OP: {
-            LayerOpPayload op{};
-            if (!decodeLayerOp(rec.payload, op)) {
-                return ES_ERR_CORRUPTED;
-            }
-            discardOpenStroke();
-            flushAndCollectReadbacks();
-            const int rc = applyLayerOp(op, false);
+        if (inStroke) {
+            const int rc = replaySingleStroke(strokeBegin, strokeSamples);
             if (rc != ES_OK) {
                 return rc;
             }
-            if (op.op == LayerOpKind::Remove || op.op == LayerOpKind::SetActive) {
-                uploadActiveLayerToBackend(true);
-            }
-            lastCompletedSeq_ = rec.seq;
-            break;
+            discardOpenStroke();
+            outStepCompleted = true;
         }
-        default:
-            break;
+        lastCompletedSeq_ = rec.seq;
+        break;
+    }
+    case RecordType::UNDO: {
+        if (!decodeEmptyRecordPayload(rec.payload)) {
+            return ES_ERR_CORRUPTED;
+        }
+        discardOpenStroke();
+        flushAndCollectReadbacks();
+        const int rc = applyUndoRedo(true);
+        if (rc < 0) {
+            return rc;
+        }
+        lastCompletedSeq_ = rec.seq;
+        outStepCompleted = true;
+        break;
+    }
+    case RecordType::REDO: {
+        if (!decodeEmptyRecordPayload(rec.payload)) {
+            return ES_ERR_CORRUPTED;
+        }
+        discardOpenStroke();
+        flushAndCollectReadbacks();
+        const int rc = applyUndoRedo(false);
+        if (rc < 0) {
+            return rc;
+        }
+        lastCompletedSeq_ = rec.seq;
+        outStepCompleted = true;
+        break;
+    }
+    case RecordType::LAYER_OP: {
+        LayerOpPayload op{};
+        if (!decodeLayerOp(rec.payload, op)) {
+            return ES_ERR_CORRUPTED;
+        }
+        discardOpenStroke();
+        flushAndCollectReadbacks();
+        const int rc = applyLayerOp(op, false);
+        if (rc != ES_OK) {
+            return rc;
+        }
+        if ((op.op == LayerOpKind::Remove || op.op == LayerOpKind::SetActive) && backendReady()) {
+            uploadActiveLayerToBackend(true);
+        }
+        lastCompletedSeq_ = rec.seq;
+        outStepCompleted = true;
+        break;
+    }
+    case RecordType::FILL: {
+        FillPayload fp{};
+        if (!decodeFill(rec.payload, fp)) {
+            return ES_ERR_CORRUPTED;
+        }
+        discardOpenStroke();
+        flushAndCollectReadbacks();
+        const int rc = executeFill(fp.layerId, fp.cx, fp.cy, fp.argb, fp.tolerance,
+                                   fp.gapPx, fp.referenceAll, true, backendReady());
+        if (rc != ES_OK) {
+            return rc;
+        }
+        lastCompletedSeq_ = rec.seq;
+        outStepCompleted = true;
+        break;
+    }
+    case RecordType::IMPORT: {
+        ImportPayload imp{};
+        if (!decodeImport(rec.payload, imp)) {
+            return ES_ERR_CORRUPTED;
+        }
+        discardOpenStroke();
+        flushAndCollectReadbacks();
+        const int rc = replayImportRecord(imp);
+        if (rc != ES_OK) {
+            return rc;
+        }
+        lastCompletedSeq_ = rec.seq;
+        outStepCompleted = true;
+        break;
+    }
+    default:
+        break;
+    }
+    return ES_OK;
+}
+
+int Engine::replayJournal(const std::vector<JournalRecord>& records) {
+    bool inStroke = false;
+    StrokeBeginPayload strokeBegin{};
+    std::vector<StrokeSample> strokeSamples;
+
+    for (const JournalRecord& rec : records) {
+        bool stepCompleted = false;
+        const int rc = replaySingleRecord(rec, inStroke, strokeBegin, strokeSamples, stepCompleted);
+        if (rc != ES_OK) {
+            return rc;
         }
     }
 
     // Un STROKE_BEGIN sans STROKE_END final est ignoré.
-    discardOpenStroke();
+    inStroke = false;
+    strokeSamples.clear();
     flushAndCollectReadbacks();
     return ES_OK;
 }

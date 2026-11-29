@@ -289,4 +289,90 @@ bool decodeLayerOp(const std::vector<std::uint8_t>& buf, LayerOpPayload& out) {
     return true;
 }
 
+std::vector<std::uint8_t> encodeFill(const FillPayload& in) {
+    std::vector<std::uint8_t> buf;
+    buf.reserve(26);
+    detail::appendU8(buf, kRecordPayloadVersion);
+    detail::appendU32Le(buf, in.layerId);
+    detail::appendF32Le(buf, in.cx);
+    detail::appendF32Le(buf, in.cy);
+    detail::appendU32Le(buf, in.argb);
+    detail::appendF32Le(buf, in.tolerance);
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(in.gapPx));
+    detail::appendU8(buf, in.referenceAll ? 1u : 0u);
+    return buf;
+}
+
+bool decodeFill(const std::vector<std::uint8_t>& buf, FillPayload& out) {
+    detail::ByteCursor cursor(buf.data(), buf.size());
+    std::uint8_t version = 0;
+    if (!cursor.readU8(version) || !isSupportedVersion(version)) {
+        return false;
+    }
+
+    FillPayload parsed{};
+    std::uint32_t rawGap = 0;
+    std::uint8_t refFlag = 0;
+    if (!cursor.readU32Le(parsed.layerId) ||
+        !cursor.readF32Le(parsed.cx) ||
+        !cursor.readF32Le(parsed.cy) ||
+        !cursor.readU32Le(parsed.argb) ||
+        !cursor.readF32Le(parsed.tolerance) ||
+        !cursor.readU32Le(rawGap) ||
+        !cursor.readU8(refFlag) ||
+        cursor.remaining() != 0) {
+        return false;
+    }
+    parsed.gapPx = static_cast<std::int32_t>(rawGap);
+    if (!isFiniteF32(parsed.cx) || !isFiniteF32(parsed.cy) ||
+        !isFiniteF32(parsed.tolerance) || parsed.tolerance < 0.0f || parsed.tolerance > 1.0f ||
+        parsed.gapPx < 0 || refFlag > 1u) {
+        return false;
+    }
+    parsed.referenceAll = (refFlag != 0u);
+    out = parsed;
+    return true;
+}
+
+std::vector<std::uint8_t> encodeImport(const ImportPayload& in) {
+    std::vector<std::uint8_t> buf;
+    buf.reserve(14 + in.assetPath.size());
+    detail::appendU8(buf, kRecordPayloadVersion);
+    detail::appendU32Le(buf, in.layerId);
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(in.insertIndex));
+    detail::appendU8(buf, in.mode);
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(in.assetPath.size()));
+    buf.insert(buf.end(), in.assetPath.begin(), in.assetPath.end());
+    return buf;
+}
+
+bool decodeImport(const std::vector<std::uint8_t>& buf, ImportPayload& out) {
+    detail::ByteCursor cursor(buf.data(), buf.size());
+    std::uint8_t version = 0;
+    if (!cursor.readU8(version) || !isSupportedVersion(version)) {
+        return false;
+    }
+
+    ImportPayload parsed{};
+    std::uint32_t rawIdx = 0;
+    std::uint32_t pathLen = 0;
+    if (!cursor.readU32Le(parsed.layerId) ||
+        !cursor.readU32Le(rawIdx) ||
+        !cursor.readU8(parsed.mode) ||
+        !cursor.readU32Le(pathLen) ||
+        cursor.remaining() != pathLen) {
+        return false;
+    }
+    parsed.insertIndex = static_cast<std::int32_t>(rawIdx);
+    if (parsed.mode > 1u || pathLen == 0u || parsed.insertIndex < 0) {
+        return false;
+    }
+    parsed.assetPath.resize(pathLen);
+    if (!cursor.readBytes(&parsed.assetPath[0], pathLen)) {
+        return false;
+    }
+    out = std::move(parsed);
+    return true;
+}
+
 } // namespace esquisse
