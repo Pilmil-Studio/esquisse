@@ -209,6 +209,7 @@ void InputStage::begin(const RawSample& s, const InputProfile& p, const float vi
     dpPerPx_ = (dpPerPx > 1e-4f) ? dpPerPx : 1.5f;
 
     filter_.setParams(profile_.minCutoffHz, profile_.beta, profile_.dCutoffHz);
+    derivativeSeeded_ = false;
     filter_.reset();
     const auto [fx, fy] = filter_.filter(s.sx, s.sy, s.tMs);
 
@@ -264,6 +265,23 @@ void InputStage::add(const RawSample& s, std::vector<StrokeSample>& out) {
     const float rawDy = (s.sy - prevRaw_.sy) / static_cast<float>(segDtSec);
     const float rawSpeedSq = rawDx * rawDx + rawDy * rawDy;
 
+    // Démarrage : la dérivée du 1€ Filter part de zéro et se lisse à dCutoff (1 Hz) : il lui fallait ~300 ms pour
+    // atteindre la vitesse du doigt, et le trait rampait derrière lui au début (mesuré : 16 px de retard à 50 ms).
+    // On l'initialise avec la vitesse brute du premier segment.
+    // Seulement quand le doigt a vraiment quitté la zone morte : un tremblement sur place ne doit pas compter.
+    if (!derivativeSeeded_) {
+        const float mdx = s.sx - firstRawSx_;
+        const float mdy = s.sy - firstRawSy_;
+        const float stillPx = std::max(0.0f, profile_.stillRadiusDp) * dpPerPx_;
+        const double elapsedSec = (s.tMs - firstRawT_) * 0.001;
+        if (elapsedSec > 1e-4 && mdx * mdx + mdy * mdy > stillPx * stillPx) {
+            const float vx = mdx / static_cast<float>(elapsedSec);
+            const float vy = mdy / static_cast<float>(elapsedSec);
+            filter_.resetTo(filter_.prevX(), filter_.prevY(), vx, vy, filter_.prevTimestampMs());
+            derivativeSeeded_ = true;
+        }
+    }
+
     const float prevDx = filter_.smoothedDx();
     const float prevDy = filter_.smoothedDy();
     const float prevSpeedSq = prevDx * prevDx + prevDy * prevDy;
@@ -301,7 +319,8 @@ void InputStage::add(const RawSample& s, std::vector<StrokeSample>& out) {
                 lastPressureTimeMs_ = prevRaw_.tMs;
             }
         }
-        filter_.resetTo(s.sx, s.sy, 0.0f, 0.0f, s.tMs);
+        // Après un sommet, le filtre repart à la vitesse réelle du doigt (et non de zéro, ce qui recréait le retard).
+        filter_.resetTo(s.sx, s.sy, rawDx, rawDy, s.tMs);
     } else if (actualDtSec > 1e-4 && rawSpeedSq < microStopSq) {
         // Micro-arrêt : recaler l'état du filtre sur le point brut pour supprimer le retard accumulé.
         filter_.resetTo(s.sx, s.sy, 0.0f, 0.0f, s.tMs);

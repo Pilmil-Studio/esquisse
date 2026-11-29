@@ -112,6 +112,7 @@ private:
     void emitPendingFirst(float rawSx, float rawSy, double tMs, std::vector<StrokeSample>& out) noexcept;
     float pressureFromSpeed(float speedDpPerMs) const noexcept;
     bool firstIsSimulated_ = false;
+    bool derivativeSeeded_ = false;   // vitesse du filtre initialisée sur le premier segment brut
     float firstTouchMajor_ = -1.0f;
     float firstRawSx_ = 0.0f, firstRawSy_ = 0.0f;
     double firstRawT_ = 0.0;
