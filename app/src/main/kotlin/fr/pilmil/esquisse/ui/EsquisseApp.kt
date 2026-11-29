@@ -1,6 +1,7 @@
 package fr.pilmil.esquisse.ui
 
 import android.graphics.Bitmap
+import android.provider.DocumentsContract
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +18,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.backup.CarnetBackupException
+import fr.pilmil.esquisse.backup.CarnetBackupVault
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
 import fr.pilmil.esquisse.engine.MemoryBudget
 import fr.pilmil.esquisse.library.CarnetEntry
@@ -47,6 +50,7 @@ fun EsquisseApp(
     val scope = rememberCoroutineScope()
     val prefsStore = remember(context) { UserPreferencesStore(context) }
     val repository = remember(context) { LibraryRepository(context.filesDir) }
+    val backupVault = remember(repository) { CarnetBackupVault(repository) }
     val prefsOrNull by prefsStore.preferencesFlow.collectAsState(initial = null)
 
     val dm = context.resources.displayMetrics
@@ -327,6 +331,59 @@ fun EsquisseApp(
                         if (activeCarnetId == carnetId) {
                             activeCarnetId = carnets.firstOrNull()?.meta?.id ?: ""
                         }
+                    }
+                },
+                onMeasureCarnetBytes = { carnet ->
+                    withContext(Dispatchers.IO) {
+                        backupVault.measureCarnetBytes(carnet.dir)
+                    }
+                },
+                onBackupCarnet = { carnet, uri, passphrase ->
+                    val openOnCanvas = currentRoute == AppRoute.CANVAS && activeCarnetId == carnet.meta.id
+                    try {
+                        withContext(Dispatchers.IO) {
+                            val out = context.contentResolver.openOutputStream(uri)
+                                ?: throw CarnetBackupException.IoFailureException("Flux de sortie indisponible")
+                            out.use { stream ->
+                                backupVault.exportCarnetToStream(
+                                    carnetDir = carnet.dir,
+                                    passphrase = passphrase,
+                                    output = stream,
+                                    isCarnetOpenOnCanvas = openOnCanvas,
+                                )
+                            }
+                        }
+                        Result.success(Unit)
+                    } catch (e: Throwable) {
+                        passphrase.fill('\u0000')
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                DocumentsContract.deleteDocument(context.contentResolver, uri)
+                            }
+                        }
+                        Result.failure(e)
+                    }
+                },
+                onRestoreCarnet = { uri, passphrase ->
+                    val restoredSuffix = context.getString(R.string.restored_suffix)
+                    try {
+                        val restored = withContext(Dispatchers.IO) {
+                            val input = context.contentResolver.openInputStream(uri)
+                                ?: throw CarnetBackupException.IoFailureException("Flux d’entrée indisponible")
+                            input.use { stream ->
+                                backupVault.restoreCarnetFromStream(
+                                    input = stream,
+                                    passphrase = passphrase,
+                                    restoredSuffix = restoredSuffix,
+                                )
+                            }
+                        }
+                        reloadLibrary()
+                        activeCarnetId = restored.meta.id
+                        Result.success(restored)
+                    } catch (e: Throwable) {
+                        passphrase.fill('\u0000')
+                        Result.failure(e)
                     }
                 },
                 onOpenWithPrompt = { carnetId, promptText, w, h ->

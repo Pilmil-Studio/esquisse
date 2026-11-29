@@ -21,21 +21,65 @@ internal object SimpleJson {
 
     fun formatObject(fields: Map<String, Any?>): String {
         val sb = StringBuilder()
-        sb.append("{\n")
-        val entries = fields.entries.toList()
-        entries.forEachIndexed { idx, (key, value) ->
-            sb.append("  ")
-            appendJsonString(sb, key)
-            sb.append(": ")
-            appendJsonValue(sb, value)
-            if (idx < entries.lastIndex) sb.append(',')
-            sb.append('\n')
-        }
-        sb.append('}')
+        appendJsonObject(sb, fields, indent = 0, pretty = true)
         return sb.toString()
     }
 
-    private fun appendJsonValue(sb: StringBuilder, value: Any?) {
+    fun formatCompactObject(fields: Map<String, Any?>): String {
+        val sb = StringBuilder()
+        appendJsonObject(sb, fields, indent = 0, pretty = false)
+        return sb.toString()
+    }
+
+    private fun appendJsonObject(
+        sb: StringBuilder,
+        fields: Map<*, *>,
+        indent: Int,
+        pretty: Boolean,
+    ) {
+        if (fields.isEmpty()) {
+            sb.append("{}")
+            return
+        }
+        sb.append('{')
+        if (pretty) sb.append('\n')
+        val entries = fields.entries.toList()
+        entries.forEachIndexed { idx, (key, value) ->
+            if (pretty) repeat(indent + 2) { sb.append(' ') }
+            appendJsonString(sb, key.toString())
+            sb.append(if (pretty) ": " else ":")
+            appendJsonValue(sb, value, indent + 2, pretty)
+            if (idx < entries.lastIndex) sb.append(',')
+            if (pretty) sb.append('\n')
+        }
+        if (pretty) repeat(indent) { sb.append(' ') }
+        sb.append('}')
+    }
+
+    private fun appendJsonArray(
+        sb: StringBuilder,
+        items: List<*>,
+        indent: Int,
+        pretty: Boolean,
+    ) {
+        if (items.isEmpty()) {
+            sb.append("[]")
+            return
+        }
+        sb.append('[')
+        items.forEachIndexed { idx, item ->
+            appendJsonValue(sb, item, indent, pretty)
+            if (idx < items.lastIndex) sb.append(',')
+        }
+        sb.append(']')
+    }
+
+    private fun appendJsonValue(
+        sb: StringBuilder,
+        value: Any?,
+        indent: Int = 0,
+        pretty: Boolean = false,
+    ) {
         when (value) {
             null -> sb.append("null")
             is Boolean -> sb.append(if (value) "true" else "false")
@@ -43,6 +87,8 @@ internal object SimpleJson {
             is Long -> sb.append(value)
             is Float -> sb.append(if (value.isFinite()) value else 0f)
             is Double -> sb.append(if (value.isFinite()) value else 0.0)
+            is Map<*, *> -> appendJsonObject(sb, value, indent, pretty)
+            is List<*> -> appendJsonArray(sb, value, indent, pretty)
             else -> appendJsonString(sb, value.toString())
         }
     }

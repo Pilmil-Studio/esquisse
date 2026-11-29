@@ -180,6 +180,9 @@ class EsquisseCanvasView(
     private val frameToken = StrokeRenderBatch()
     private val glPredicted = RawSampleBuffer(16)
     private var glLastSampleT = -1.0
+    private var glStrokeDownT = -1.0
+    private var glStartFrames = 0
+    private var glStartSamples = 0
 
     // Matrices pré-allouées sur le thread GL uniquement
     private val glBaseViewMatrix = FloatArray(9)
@@ -392,8 +395,12 @@ class EsquisseCanvasView(
                             orientation = batch.firstOrientation,
                         )
                         glPredicted.clear()
+                        glStrokeDownT = batch.firstTMs
+                        glStartFrames = 0
+                        glStartSamples = 0
                     }
                     if (batch.samples.count > 0) {
+                        glStartSamples += batch.samples.count
                         engine.strokeAdd(batch.samples)
                         glLastSampleT = batch.samples.timestamps[batch.samples.count - 1]
                     }
@@ -468,6 +475,15 @@ class EsquisseCanvasView(
             engine.renderFront(view, glPredicted)
         }
         val t2 = System.nanoTime()
+        if (glStrokeDownT >= 0 && glStartFrames < 4) {
+            glStartFrames++
+            android.util.Log.i(
+                "EsqStart",
+                "image %d : +%.0f ms depuis le toucher, %d points reçus, rendu %.1f ms".format(
+                    glStartFrames, android.os.SystemClock.uptimeMillis() - glStrokeDownT, glStartSamples, (t2 - t0) / 1e6,
+                ),
+            )
+        }
         if (glLastSampleT >= 0) {
             PerfProbe.record(android.os.SystemClock.uptimeMillis() - glLastSampleT, t1 - t0, t2 - t1)
         }

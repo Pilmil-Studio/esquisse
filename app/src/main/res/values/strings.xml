@@ -139,4 +139,37 @@
     <string name="toast_view_reset">Vue recentrée</string>
     <string name="toast_stylus_detected">Stylet détecté : mode stylet uniquement activé</string>
     <string name="toast_free_sketch_done">Séance terminée</string>
+
+    <string name="action_backup_pilmil">Sauvegarder dans un coffre .pilmil</string>
+    <string name="action_restore_carnet">Restaurer un carnet</string>
+    <string name="restored_suffix">restauré</string>
+
+    <string name="backup_dialog_title">Sauvegarder dans un coffre .pilmil</string>
+    <string name="backup_dialog_desc">Saisissez deux fois une phrase secrète (8 caractères minimum). Elle n’est jamais enregistrée.</string>
+    <string name="backup_passphrase_label">Phrase secrète</string>
+    <string name="backup_passphrase_confirm_label">Confirmer la phrase secrète</string>
+    <string name="backup_passphrase_too_short">Au moins 8 caractères requis</string>
+    <string name="backup_passphrase_mismatch">Les deux phrases secrètes sont différentes</string>
+    <string name="backup_choose_destination">Choisir l’emplacement…</string>
+    <string name="backup_in_progress">Chiffrement du carnet…</string>
+    <string name="backup_success_title">Sauvegarde terminée</string>
+    <string name="backup_success_message">Le carnet « %s » a été chiffré dans le coffre .pilmil.</string>
+
+    <string name="restore_dialog_title">Restaurer un carnet</string>
+    <string name="restore_dialog_desc">Saisissez la phrase secrète de ce coffre .pilmil. Il sera importé comme un nouveau carnet.</string>
+    <string name="restore_action">Restaurer</string>
+    <string name="restore_in_progress">Restauration du carnet…</string>
+    <string name="restore_success_title">Carnet restauré</string>
+    <string name="restore_success_message">Le carnet « %s » a été restauré dans la galerie.</string>
+
+    <string name="backup_error_title">Sauvegarde impossible</string>
+    <string name="restore_error_title">Restauration impossible</string>
+    <string name="backup_error_too_large">Ce carnet pèse %d Mo, ce qui dépasse la limite de 35 Mo du coffre .pilmil. Utilisez plutôt l’export OpenRaster (.ora) à venir.</string>
+    <string name="backup_error_open_canvas">Fermez ce carnet depuis la toile avant de le sauvegarder.</string>
+    <string name="backup_error_wrong_passphrase">Mot de passe incorrect ou fichier altéré.</string>
+    <string name="backup_error_corrupted">Fichier corrompu ou incompatible avec Esquisse.</string>
+    <string name="backup_error_restore_too_large">Ce fichier dépasse la limite de 50 Mo décompressés.</string>
+    <string name="backup_error_io">Impossible de lire ou d’écrire le fichier choisi.</string>
+
+    <string name="timelapse_share_title">Partager le timelapse</string>
 </resources>

@@ -2,6 +2,9 @@ package fr.pilmil.esquisse.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -37,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -50,11 +54,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +81,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.backup.CarnetBackupException
+import fr.pilmil.esquisse.backup.CarnetBackupVault
 import fr.pilmil.esquisse.engine.MemoryBudget
 import fr.pilmil.esquisse.library.CarnetEntry
 import fr.pilmil.esquisse.library.CarnetMeta
@@ -84,6 +92,7 @@ import fr.pilmil.esquisse.library.PaperTint
 import fr.pilmil.esquisse.prompts.PromptCatalog
 import fr.pilmil.esquisse.prompts.PromptRoller
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
@@ -118,10 +127,14 @@ fun GalleryScreen(
     onRenameCarnet: (carnetId: String, newTitle: String) -> Unit,
     onDuplicateCarnet: (carnetId: String) -> Unit,
     onDeleteCarnet: (carnetId: String) -> Unit,
+    onMeasureCarnetBytes: suspend (carnet: CarnetEntry) -> Long,
+    onBackupCarnet: suspend (carnet: CarnetEntry, uri: Uri, passphrase: CharArray) -> Result<Unit>,
+    onRestoreCarnet: suspend (uri: Uri, passphrase: CharArray) -> Result<CarnetEntry>,
     onOpenWithPrompt: (carnetId: String, promptText: String, widthPx: Int, heightPx: Int) -> Unit,
     onReplayGestures: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val dm = context.resources.displayMetrics
     val budget = remember(dm.widthPixels, dm.heightPixels) {
         MemoryBudget.measureAndCalculate(
@@ -151,6 +164,55 @@ fun GalleryScreen(
     var feuilletToRename by remember { mutableStateOf<FeuilletEntry?>(null) }
     var feuilletToStyle by remember { mutableStateOf<FeuilletEntry?>(null) }
     var feuilletToDelete by remember { mutableStateOf<FeuilletEntry?>(null) }
+    var carnetToBackup by remember { mutableStateOf<CarnetEntry?>(null) }
+    var pendingBackupCarnet by remember { mutableStateOf<CarnetEntry?>(null) }
+    var pendingBackupPassphrase by remember { mutableStateOf<CharArray?>(null) }
+    var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
+    var vaultProgressMessage by remember { mutableStateOf<String?>(null) }
+    var vaultResultDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            pendingBackupPassphrase?.fill('\u0000')
+            pendingBackupPassphrase = null
+        }
+    }
+
+    val createBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        val carnet = pendingBackupCarnet
+        val passphrase = pendingBackupPassphrase
+        pendingBackupCarnet = null
+        pendingBackupPassphrase = null
+        if (uri == null || carnet == null || passphrase == null) {
+            passphrase?.fill('\u0000')
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            vaultProgressMessage = context.getString(R.string.backup_in_progress)
+            val result = onBackupCarnet(carnet, uri, passphrase)
+            vaultProgressMessage = null
+            vaultResultDialog = result.fold(
+                onSuccess = {
+                    context.getString(R.string.backup_success_title) to
+                        context.getString(R.string.backup_success_message, carnet.meta.title)
+                },
+                onFailure = { error ->
+                    context.getString(R.string.backup_error_title) to
+                        mapBackupErrorMessage(context, error, isRestore = false)
+                },
+            )
+        }
+    }
+
+    val openRestoreLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            pendingRestoreUri = uri
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -213,6 +275,36 @@ fun GalleryScreen(
                             .height(44.dp)
                             .border(1.dp, EsquisseColors.StationeryBorder, RoundedCornerShape(20.dp))
                             .clip(RoundedCornerShape(20.dp))
+                            .clickable(role = Role.Button) {
+                                openRestoreLauncher.launch(arrayOf("*/*"))
+                            },
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.FileOpen,
+                                contentDescription = null,
+                                tint = EsquisseColors.StationeryInk,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.action_restore_carnet),
+                                color = EsquisseColors.StationeryInk,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                    Surface(
+                        color = EsquisseColors.StationerySurface,
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier
+                            .height(44.dp)
+                            .border(1.dp, EsquisseColors.StationeryBorder, RoundedCornerShape(20.dp))
+                            .clip(RoundedCornerShape(20.dp))
                             .clickable(role = Role.Button) { showNewCarnetDialog = true },
                     ) {
                         Row(
@@ -253,6 +345,21 @@ fun GalleryScreen(
                         onSelect = { onSelectCarnet(carnet.meta.id) },
                         onRename = { carnetToRename = carnet },
                         onDuplicate = { onDuplicateCarnet(carnet.meta.id) },
+                        onBackupPilmil = {
+                            scope.launch {
+                                val bytes = onMeasureCarnetBytes(carnet)
+                                if (bytes > CarnetBackupVault.MAX_RAW_CARNET_BYTES) {
+                                    val err = CarnetBackupException.TooLargeException(
+                                        actualBytes = bytes,
+                                        maxBytes = CarnetBackupVault.MAX_RAW_CARNET_BYTES,
+                                    )
+                                    vaultResultDialog = context.getString(R.string.backup_error_title) to
+                                        mapBackupErrorMessage(context, err, isRestore = false)
+                                } else {
+                                    carnetToBackup = carnet
+                                }
+                            }
+                        },
                         onDelete = { carnetToDelete = carnet },
                     )
                 }
@@ -574,6 +681,54 @@ fun GalleryScreen(
             },
         )
     }
+
+    carnetToBackup?.let { carnet ->
+        BackupPassphraseDialog(
+            onDismiss = { carnetToBackup = null },
+            onConfirm = { passphraseChars ->
+                carnetToBackup = null
+                pendingBackupCarnet = carnet
+                pendingBackupPassphrase = passphraseChars
+                createBackupLauncher.launch(sanitizePilmilFileName(carnet.meta.title))
+            },
+        )
+    }
+
+    pendingRestoreUri?.let { uri ->
+        RestorePassphraseDialog(
+            onDismiss = { pendingRestoreUri = null },
+            onConfirm = { passphraseChars ->
+                pendingRestoreUri = null
+                scope.launch {
+                    vaultProgressMessage = context.getString(R.string.restore_in_progress)
+                    val result = onRestoreCarnet(uri, passphraseChars)
+                    vaultProgressMessage = null
+                    vaultResultDialog = result.fold(
+                        onSuccess = { restored ->
+                            context.getString(R.string.restore_success_title) to
+                                context.getString(R.string.restore_success_message, restored.meta.title)
+                        },
+                        onFailure = { error ->
+                            context.getString(R.string.restore_error_title) to
+                                mapBackupErrorMessage(context, error, isRestore = true)
+                        },
+                    )
+                }
+            },
+        )
+    }
+
+    vaultProgressMessage?.let { progressMsg ->
+        BackupProgressDialog(message = progressMsg)
+    }
+
+    vaultResultDialog?.let { (title, message) ->
+        BackupResultDialog(
+            title = title,
+            message = message,
+            onDismiss = { vaultResultDialog = null },
+        )
+    }
 }
 
 @Composable
@@ -583,6 +738,7 @@ private fun CarnetCoverCard(
     onSelect: () -> Unit,
     onRename: () -> Unit,
     onDuplicate: () -> Unit,
+    onBackupPilmil: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -648,6 +804,13 @@ private fun CarnetCoverCard(
                         onClick = {
                             menuExpanded = false
                             onDuplicate()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.action_backup_pilmil)) },
+                        onClick = {
+                            menuExpanded = false
+                            onBackupPilmil()
                         },
                     )
                     DropdownMenuItem(
