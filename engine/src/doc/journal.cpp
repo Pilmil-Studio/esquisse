@@ -179,16 +179,86 @@ DocStatus JournalWriter::openAt(const std::string& path, std::uint64_t valid_end
     fd_ = fd;
     has_last_seq_ = false;
     last_seq_ = 0;
+    write_seq_ = 0;
+    sync_request_seq_ = 0;
+    sync_started_seq_ = 0;
+    sync_done_seq_ = 0;
+    sync_in_progress_ = false;
+    sync_error_ = false;
+    stop_requested_ = false;
+    sync_thread_ = std::thread(&JournalWriter::syncWorkerLoop, this);
     return DocStatus::Ok;
 }
 
 void JournalWriter::close() {
+    if (sync_thread_.joinable()) {
+        {
+            std::lock_guard<std::mutex> lock(sync_mutex_);
+            // Arrêt propre après une dernière synchronisation :
+            // On s'assure que toutes les écritures sont persistées sur disque.
+            const std::uint64_t target = std::max(write_seq_, sync_done_seq_ + 1);
+            sync_request_seq_ = std::max(sync_request_seq_, target);
+            stop_requested_ = true;
+        }
+        sync_cv_.notify_all();
+        sync_thread_.join();
+    }
     if (fd_ >= 0) {
         ::close(fd_);
         fd_ = -1;
     }
     has_last_seq_ = false;
     last_seq_ = 0;
+    write_seq_ = 0;
+    sync_request_seq_ = 0;
+    sync_started_seq_ = 0;
+    sync_done_seq_ = 0;
+    sync_in_progress_ = false;
+    sync_error_ = false;
+    stop_requested_ = false;
+}
+
+void JournalWriter::syncWorkerLoop() {
+    while (true) {
+        std::uint64_t target_seq = 0;
+        int fd = -1;
+        SyncFn sync_fn;
+
+        {
+            std::unique_lock<std::mutex> lock(sync_mutex_);
+            sync_cv_.wait(lock, [this] {
+                return stop_requested_ || (sync_request_seq_ > sync_done_seq_);
+            });
+
+            if (stop_requested_ && sync_request_seq_ <= sync_done_seq_) {
+                break;
+            }
+
+            // Fusion des demandes en attente en une seule synchronisation
+            target_seq = sync_request_seq_;
+            sync_started_seq_ = target_seq;
+            sync_in_progress_ = true;
+            fd = fd_;
+            sync_fn = sync_fn_;
+        }
+
+        // Pas de verrou tenu pendant fdatasync
+        const bool ok = (fd >= 0) ? (sync_fn ? sync_fn(fd) : detail::fdatasyncFd(fd)) : true;
+
+        {
+            std::lock_guard<std::mutex> lock(sync_mutex_);
+            sync_in_progress_ = false;
+            if (!ok) {
+                sync_error_ = true;
+            }
+            sync_done_seq_ = std::max(sync_done_seq_, target_seq);
+            sync_cv_.notify_all();
+
+            if (stop_requested_ && sync_request_seq_ <= sync_done_seq_) {
+                break;
+            }
+        }
+    }
 }
 
 DocStatus JournalWriter::append(
@@ -218,6 +288,7 @@ DocStatus JournalWriter::append(
     const std::uint32_t crc = crc32(frame.data() + 4, length);
     detail::appendU32Le(frame, crc);
 
+    // L'écriture reste synchrone et dans l'ordre
     if (!detail::writeAll(fd_, frame.data(), frame.size())) {
         return DocStatus::IoError;
     }
@@ -225,9 +296,18 @@ DocStatus JournalWriter::append(
     has_last_seq_ = true;
     last_seq_ = seq;
 
-    if (type == RecordType::STROKE_END) {
-        if (!detail::fdatasyncFd(fd_)) {
-            return DocStatus::IoError;
+    // Décision d'architecture (docs/architecture.md §7.4) :
+    // Le fdatasync ne protège que d'une coupure de courant brutale (une appli tuée
+    // par le système ne perd pas ce qui est écrit, le cache du système le garde).
+    // En cas de coupure de courant, au plus le dernier trait est perdu, comme le prévoit
+    // docs/architecture.md §7.4. Le fdatasync déclenché par STROKE_END est donc confié
+    // à un thread de fond propre au JournalWriter pour ne pas bloquer le thread de rendu.
+    {
+        std::lock_guard<std::mutex> lock(sync_mutex_);
+        ++write_seq_;
+        if (type == RecordType::STROKE_END) {
+            sync_request_seq_ = write_seq_;
+            sync_cv_.notify_one();
         }
     }
     return DocStatus::Ok;
@@ -237,7 +317,20 @@ DocStatus JournalWriter::sync() {
     if (fd_ < 0) {
         return DocStatus::IoError;
     }
-    return detail::fdatasyncFd(fd_) ? DocStatus::Ok : DocStatus::IoError;
+    std::unique_lock<std::mutex> lock(sync_mutex_);
+    const std::uint64_t target_seq =
+        std::max(write_seq_, sync_done_seq_ + (sync_in_progress_ ? 0 : 1));
+    sync_request_seq_ = std::max(sync_request_seq_, target_seq);
+    sync_cv_.notify_all();
+    sync_cv_.wait(lock, [this, target_seq] {
+        return sync_done_seq_ >= target_seq || stop_requested_;
+    });
+    return sync_error_ ? DocStatus::IoError : DocStatus::Ok;
+}
+
+void JournalWriter::setSyncFnForTesting(SyncFn sync_fn) {
+    std::lock_guard<std::mutex> lock(sync_mutex_);
+    sync_fn_ = std::move(sync_fn);
 }
 
 JournalReadResult JournalReader::readFrom(const std::string& path, std::uint64_t min_seq) {
