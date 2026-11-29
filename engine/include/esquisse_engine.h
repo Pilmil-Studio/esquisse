@@ -185,6 +185,12 @@ int  es_stroke_constrain(es_engine* e, int constrained);
    dépasser budget_us microsecondes. Renvoie 1 s'il reste du travail, 0 sinon. */
 int  es_idle(es_engine* e, int budget_us);
 
+/* --- QuickShape en direct (v2.4) ------------------------------------------------------------------ */
+/* Immobilité (ms) après avoir tracé pour que la forme soit reconnue : une seule valeur pour le moteur et l'appli. */
+enum { ES_QUICKSHAPE_HOLD_MS = 1000 };
+/* 0 = aucune forme active, 1 = forme QuickShape reconnue (le retour haptique ne part que dans ce cas). */
+int  es_stroke_shape_state(es_engine* e);
+
 #ifdef __cplusplus
 }
 #endif

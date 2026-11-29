@@ -103,6 +103,7 @@ public:
     int cancelStroke();
     int endStroke();
     int strokeConstrain(bool constrained);
+    int strokeShapeState() const noexcept { return (strokeActive_ && strokeQuickShapeApplied_) ? 1 : 0; }
 
     // --- Historique ---
     int undo();
@@ -305,6 +306,9 @@ private:
     bool strokeConstrained_ = false;   // second doigt posé
     float strokeShapeAnchorX_ = 0.0f;
     float strokeShapeAnchorY_ = 0.0f;
+    float strokeShapeAnchorSx_ = 0.0f;   // même ancre en pixels d'écran (zone morte d'édition)
+    float strokeShapeAnchorSy_ = 0.0f;
+    std::size_t strokeQuickShapeTriedCount_ = 0;   // nombre de points lors de la dernière détection tentée
     float strokeFingerX_ = 0.0f;
     float strokeFingerY_ = 0.0f;
     std::size_t directStampedCount_ = 0;

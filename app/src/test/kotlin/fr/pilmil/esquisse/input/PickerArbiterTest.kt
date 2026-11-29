@@ -160,7 +160,7 @@ class PickerArbiterTest {
             a.onTouchEvent(TouchAction.MOVE, 1, t, PointerTool.FINGER, x, 100f)
             t += 8.3
         }
-        while (t < 900.0) { // doigt immobile avec tremblement de +-2 px
+        while (t < 1400.0) { // doigt immobile (QuickShape : 1 s) avec tremblement de +-2 px
             a.onTouchEvent(TouchAction.MOVE, 1, t, PointerTool.FINGER, x + (if (t.toInt() % 2 == 0) 2f else -2f), 100f)
             t += 8.3
         }
@@ -184,5 +184,65 @@ class PickerArbiterTest {
         a.onTouchEvent(TouchAction.POINTER_DOWN, 2, 200.0, PointerTool.FINGER, 160f, 100f, sx1 = 50f, sy1 = 300f)
         assertEquals(0, l.constrains.size)
         assertEquals(1, l.ends)
+    }
+
+    @Test
+    fun holdTickWithoutMoveEventTriggersShapeHoldAfterOneSecond() {
+        val l = Rec()
+        val a = GestureArbiter(l)
+        a.onTouchEvent(TouchAction.DOWN, 1, 0.0, PointerTool.FINGER, 100f, 100f)
+        var t = 8.0
+        var x = 100f
+        while (t < 300.0) {
+            x += 6f
+            a.onTouchEvent(TouchAction.MOVE, 1, t, PointerTool.FINGER, x, 100f)
+            t += 8.3
+        }
+        val lastMove = t - 8.3
+        // Le doigt ne bouge plus : Android n'envoie aucun MOVE, seul le battement de l'hôte avance.
+        a.onHoldTick(lastMove + 900.0)
+        assertEquals(0, l.holds)
+        a.onHoldTick(lastMove + 1050.0)
+        assertEquals(1, l.holds)
+        a.onHoldTick(lastMove + 1100.0)
+        assertEquals(1, l.holds) // une seule fois
+    }
+
+    @Test
+    fun unrecognizedHoldIsAbandonedWhenFingerMovesAgain() {
+        val l = Rec()
+        val a = GestureArbiter(l)
+        a.onTouchEvent(TouchAction.DOWN, 1, 0.0, PointerTool.FINGER, 100f, 100f)
+        var t = 8.0
+        var x = 100f
+        while (t < 300.0) {
+            x += 6f
+            a.onTouchEvent(TouchAction.MOVE, 1, t, PointerTool.FINGER, x, 100f)
+            t += 8.3
+        }
+        val lastMove = t - 8.3
+        a.onHoldTick(lastMove + 1050.0)
+        assertEquals(1, l.holds)
+        // Le moteur n'a pas reconnu de forme (shapeRecognized reste faux) : le doigt repart, le délai recommence.
+        val t1 = lastMove + 1100.0
+        a.onTouchEvent(TouchAction.MOVE, 1, t1, PointerTool.FINGER, x + 40f, 100f)
+        a.onHoldTick(t1 + 900.0)
+        assertEquals(1, l.holds)
+        a.onHoldTick(t1 + 1050.0)
+        assertEquals(2, l.holds)
+    }
+
+    @Test
+    fun recognizedShapeStaysHeldWhenFingerMoves() {
+        val l = Rec()
+        val a = GestureArbiter(l)
+        a.onTouchEvent(TouchAction.DOWN, 1, 0.0, PointerTool.FINGER, 100f, 100f)
+        a.onTouchEvent(TouchAction.MOVE, 1, 100.0, PointerTool.FINGER, 160f, 100f)
+        a.onHoldTick(1200.0)
+        assertEquals(1, l.holds)
+        a.shapeRecognized = true
+        a.onTouchEvent(TouchAction.MOVE, 1, 1300.0, PointerTool.FINGER, 200f, 140f)
+        a.onHoldTick(2500.0)
+        assertEquals(1, l.holds) // la forme reste tenue : l'édition continue, pas de nouveau maintien
     }
 }

@@ -1126,8 +1126,8 @@ TEST(EngineTest, QuickShapeStraightensLineAfterHoldAndReplaysIdentically) {
         }
         ASSERT_EQ(es_stroke_add(e, pts.data(), static_cast<int>(pts.size())), ES_OK);
 
-        // Maintien immobile pendant 500 ms (t = 200 + 500 = 700 ms).
-        const es_raw_sample hold = makeRaw(220.0f, 128.0f, 700.0, 0.8f);
+        // Maintien immobile pendant 1 s (t = 200 + 1050 = 1250 ms).
+        const es_raw_sample hold = makeRaw(220.0f, 128.0f, 1250.0, 0.8f);
         ASSERT_EQ(es_stroke_add(e, &hold, 1), ES_OK);
         ASSERT_EQ(es_stroke_end(e), ES_OK);
 
@@ -1178,12 +1178,12 @@ TEST(EngineTest, QuickShapeFollowsFingerThenConstrainsAndReplaysFinalShape) {
         ASSERT_EQ(es_stroke_add(e, pts.data(), static_cast<int>(pts.size())), ES_OK);
         // Maintien : la ligne est redressée, puis le doigt descend : l'extrémité le suit.
         // (le doigt reste posé : la dalle continue d'envoyer des événements avec ±0,4 px de tremblement)
-        for (int i = 1; i <= 80; ++i) {
+        for (int i = 1; i <= 130; ++i) {
             const es_raw_sample hold = makeRaw(220.0f + 0.4f * ((i % 2) ? 1.0f : -1.0f), 100.0f, 200.0 + i * 8.33, 0.8f);
             ASSERT_EQ(es_stroke_add(e, &hold, 1), ES_OK);
         }
         for (int i = 1; i <= 5; ++i) {
-            const es_raw_sample drag = makeRaw(220.0f, 100.0f + 6.0f * i, 900.0 + i * 8.33, 0.8f);
+            const es_raw_sample drag = makeRaw(220.0f, 100.0f + 6.0f * i, 1350.0 + i * 8.33, 0.8f);
             ASSERT_EQ(es_stroke_add(e, &drag, 1), ES_OK);
         }
         // Second doigt : pas de 15° (atan(30/200) = 8,5° -> 15°).
@@ -1204,6 +1204,116 @@ TEST(EngineTest, QuickShapeFollowsFingerThenConstrainsAndReplaysFinalShape) {
     EXPECT_EQ(fnv1a(backendReplay.readActiveTile(0, 0)), fnv1a(liveTile));
     ASSERT_EQ(es_doc_close(e2), ES_OK);
     es_engine_destroy(e2);
+}
+
+TEST(EngineTest, LiveFrontRenderReachesFingerBeforeStrokeEnd) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    const es_config cfg = makeConfig(256, 256);
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_NE(e, nullptr);
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+    ASSERT_EQ(es_set_input_options(e, 0.0f, 0), ES_OK);
+    ASSERT_EQ(es_set_stabilization(e, 0.0f), ES_OK);
+    es_render_full(e, kIdentityView); // initialise l'affichage de test (papier partout)
+
+    const es_raw_sample s0 = makeRaw(20.0f, 128.0f, 0.0, 0.8f);
+    ASSERT_EQ(es_stroke_begin(e, ES_BRUSH_MARKER, 5.0f, 0xFF000000u, 1.0f, 3u, kIdentityView, &s0), ES_OK);
+    // Trait rapide (~0,6 px/ms), aucune prédiction : le trait affiché doit aller jusqu'au doigt.
+    for (int i = 1; i <= 30; ++i) {
+        const float x = 20.0f + 5.0f * static_cast<float>(i);
+        const es_raw_sample s = makeRaw(x, 128.0f, i * 8.33, 0.8f);
+        ASSERT_EQ(es_stroke_add(e, &s, 1), ES_OK);
+        es_render_front(e, kIdentityView, nullptr, 0);
+        if (i >= 5) {
+            // Plus loin point encré à l'écran (tampons déjà posés ou queue vive d'écran), avant es_stroke_end.
+            float front = 0.0f;
+            for (int px = 0; px < 256; ++px) {
+                if (backend.readDisplayPixel(px, 128)[0] < 120u) {
+                    front = std::max(front, static_cast<float>(px));
+                }
+            }
+            for (const Dab& d : backend.lastScreenOnlyDabs()) {
+                front = std::max(front, d.x);
+            }
+            EXPECT_GE(front, x - 4.5f) << "i=" << i; // zone morte (1,5 px) + 2 px + pas de tampon
+        }
+    }
+    ASSERT_EQ(es_stroke_end(e), ES_OK);
+    es_engine_destroy(e);
+}
+
+TEST(EngineTest, QuickShapeStateAndLiveEditUpdateDisplayBeforeEnd) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    const es_config cfg = makeConfig(256, 256);
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_NE(e, nullptr);
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+    ASSERT_EQ(es_set_input_options(e, 0.0f, 1), ES_OK);
+    ASSERT_EQ(es_set_stabilization(e, 0.0f), ES_OK);
+    EXPECT_EQ(es_stroke_shape_state(e), 0);
+    EXPECT_EQ(es_stroke_shape_state(nullptr), 0);
+
+    // 1. Gribouillis : jamais de forme, même après 1,3 s d'immobilité.
+    {
+        const es_raw_sample g0 = makeRaw(40.0f, 60.0f, 0.0, 0.8f);
+        ASSERT_EQ(es_stroke_begin(e, ES_BRUSH_MARKER, 4.0f, 0xFF000000u, 1.0f, 8u, kIdentityView, &g0), ES_OK);
+        for (int i = 1; i <= 24; ++i) {
+            const float x = 40.0f + 8.0f * static_cast<float>(i % 6);
+            const float y = 60.0f + 11.0f * static_cast<float>((i * 7) % 5);
+            const es_raw_sample g = makeRaw(x, y, i * 10.0, 0.8f);
+            ASSERT_EQ(es_stroke_add(e, &g, 1), ES_OK);
+        }
+        for (int i = 1; i <= 130; ++i) {
+            const es_raw_sample h = makeRaw(40.0f, 60.0f, 240.0 + i * 8.33, 0.8f);
+            ASSERT_EQ(es_stroke_add(e, &h, 1), ES_OK);
+        }
+        EXPECT_EQ(es_stroke_shape_state(e), 0);
+        ASSERT_EQ(es_stroke_cancel(e), ES_OK);
+        EXPECT_EQ(es_stroke_shape_state(e), 0);
+    }
+
+    // 2. Ligne : pas de forme avant 1 s, forme active dès 1 s.
+    const es_raw_sample s0 = makeRaw(20.0f, 128.0f, 0.0, 0.8f);
+    ASSERT_EQ(es_stroke_begin(e, ES_BRUSH_MARKER, 4.0f, 0xFF000000u, 1.0f, 9u, kIdentityView, &s0), ES_OK);
+    for (int i = 1; i <= 20; ++i) {
+        const float u = static_cast<float>(i) / 20.0f;
+        const es_raw_sample s = makeRaw(20.0f + u * 200.0f, 128.0f + 2.5f * std::sin(u * 3.14159265f), i * 10.0, 0.8f);
+        ASSERT_EQ(es_stroke_add(e, &s, 1), ES_OK);
+    }
+    for (int i = 1; i <= 100; ++i) { // jusqu'à t = 200 + 833 = 1033 ms de tremblement ±0,4 px
+        const es_raw_sample h = makeRaw(220.0f + 0.4f * ((i % 2) ? 1.0f : -1.0f), 128.0f, 200.0 + i * 8.33, 0.8f);
+        ASSERT_EQ(es_stroke_add(e, &h, 1), ES_OK);
+        if (i <= 90) {
+            EXPECT_EQ(es_stroke_shape_state(e), 0) << "i=" << i; // < 1 s d'immobilité
+        }
+    }
+    for (int i = 101; i <= 140; ++i) {
+        const es_raw_sample h = makeRaw(220.0f + 0.4f * ((i % 2) ? 1.0f : -1.0f), 128.0f, 200.0 + i * 8.33, 0.8f);
+        ASSERT_EQ(es_stroke_add(e, &h, 1), ES_OK);
+    }
+    ASSERT_EQ(es_stroke_shape_state(e), 1);
+    es_render_full(e, kIdentityView); // initialise l'affichage de test (papier partout)
+    es_render_front(e, kIdentityView, nullptr, 0);
+    EXPECT_LT(backend.readDisplayPixel(120, 128)[0], 120u);  // ligne droite affichée
+    EXPECT_GT(backend.readDisplayPixel(120, 150)[0], 200u);  // rien à l'endroit futur
+
+    // 3. Le doigt descend, l'extrémité suit : l'écran change avant le lever.
+    for (int i = 1; i <= 8; ++i) {
+        const es_raw_sample d = makeRaw(220.0f, 128.0f + 5.0f * static_cast<float>(i), 1400.0 + i * 8.33, 0.8f);
+        ASSERT_EQ(es_stroke_add(e, &d, 1), ES_OK);
+        es_render_front(e, kIdentityView, nullptr, 0);
+    }
+    EXPECT_EQ(es_stroke_shape_state(e), 1);
+    // Ligne (20,128) -> (220,168) : milieu à y = 148 ; l'ancienne droite à y = 128 est effacée.
+    EXPECT_LT(backend.readDisplayPixel(120, 148)[0], 120u);
+    EXPECT_GT(backend.readDisplayPixel(120, 128)[0], 200u);
+    ASSERT_EQ(es_stroke_end(e), ES_OK);
+    EXPECT_EQ(es_stroke_shape_state(e), 0);
+    es_engine_destroy(e);
 }
 
 TEST(EngineTest, SmudgeMovesColorAndCancelRestoresExactTiles) {

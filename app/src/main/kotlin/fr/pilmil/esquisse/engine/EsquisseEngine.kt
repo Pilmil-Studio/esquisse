@@ -14,6 +14,9 @@ object EsquisseConstants {
     const val ES_ERR_UNSUPPORTED = -5
     const val ES_ERR_STATE = -6
 
+    /** Immobilité (ms) après avoir tracé pour que QuickShape reconnaisse la forme (miroir de ES_QUICKSHAPE_HOLD_MS). */
+    const val QUICKSHAPE_HOLD_MS = 1000
+
     const val BRUSH_PENCIL = 0
     const val BRUSH_PEN = 1
     const val BRUSH_BRUSH = 2
@@ -414,6 +417,9 @@ class EsquisseEngine(
     /** Second doigt posé pendant le maintien d'une forme QuickShape : contraint la forme (15°, cercle, carré, équilatéral). */
     fun strokeConstrain(constrained: Boolean): Int = callInt { nativeStrokeConstrain(it, if (constrained) 1 else 0) }
 
+    /** 0 = aucune forme QuickShape active, 1 = forme reconnue (le retour haptique ne part que dans ce cas). */
+    fun strokeShapeState(): Int = callInt { nativeStrokeShapeState(it) }
+
     fun setPresentOptions(
         paperArgb: Int,
         paperGrain: Float,
@@ -593,6 +599,7 @@ class EsquisseEngine(
     private external fun nativeSetInputOptions(handle: Long, pullDp: Float, quickShape: Int): Int
     private external fun nativeSetStabilization(handle: Long, amount: Float): Int
     private external fun nativeStrokeConstrain(handle: Long, constrained: Int): Int
+    private external fun nativeStrokeShapeState(handle: Long): Int
     private external fun nativeSetPresentOptions(
         handle: Long,
         paper: Int,

@@ -1,5 +1,6 @@
 package fr.pilmil.esquisse.input
 
+import fr.pilmil.esquisse.engine.EsquisseConstants
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -48,7 +49,7 @@ sealed interface GestureEvent {
  *   L'arbitre n'a pas d'horloge : l'hôte appelle [onLongPressTimeout] après [longPressMs].
  *   Règle d'arbitrage : immobile depuis la pose (tremblement toléré dans [longPressSlopPx]) -> pipette ;
  *   dès que le doigt a tracé au-delà, la pipette est désarmée pour ce toucher et c'est le moteur qui prend le relais
- *   (rattrapage du doigt immobile, puis QuickShape à 450 ms). Pendant [longPressSettleMs] après la pose, le doigt qui
+ *   (rattrapage du doigt immobile, puis QuickShape à 1 s). Pendant [longPressSettleMs] après la pose, le doigt qui
  *   s'écrase et glisse un peu ne compte pas : le point d'ancrage suit le doigt.
  */
 class GestureArbiter(
@@ -121,6 +122,8 @@ class GestureArbiter(
     private var totalMoveDistPx = 0f
 
     // Appui long : position du toucher initial et dernière position connue ; armé tant que le doigt reste dans la zone morte.
+    private var downX = 0f
+    private var downY = 0f
     private var pressX = 0f
     private var pressY = 0f
     private var lastX = 0f
@@ -133,6 +136,9 @@ class GestureArbiter(
     private var lastMotionMs = 0.0
     private var shapeHeld = false
     private var constraining = false
+
+    /** Posé par l'hôte quand le moteur a réellement reconnu une forme (es_stroke_shape_state = 1). */
+    var shapeRecognized = false
 
     private var prevMidX = 0f
     private var prevMidY = 0f
@@ -166,9 +172,34 @@ class GestureArbiter(
         return true
     }
 
+    /**
+     * Battement de l'hôte (une image) sans nouvel événement tactile : Android n'envoie plus d'ACTION_MOVE quand le doigt
+     * est parfaitement immobile, mais le maintien doit quand même aboutir. Équivalent d'un MOVE à la dernière position.
+     */
+    fun onHoldTick(tMs: Double) {
+        if (mode == Mode.STROKE) updateHold(lastX, lastY, tMs)
+    }
+
+    private fun updateHold(sx: Float, sy: Float, tMs: Double) {
+        val moved = hypot(sx - motionAnchorX, sy - motionAnchorY) > longPressSlopPx * 0.25f
+        if (moved && (!shapeHeld || !shapeRecognized)) {
+            // Le doigt rebouge : un maintien non reconnu par le moteur est abandonné, le délai repart de zéro.
+            shapeHeld = false
+            motionAnchorX = sx
+            motionAnchorY = sy
+            lastMotionMs = tMs
+        } else if (!shapeHeld && tMs - lastMotionMs >= quickShapeHoldMs && tMs - strokeStartMs > quickShapeHoldMs &&
+            !longPressArmed
+        ) {
+            shapeHeld = true
+            listener.onShapeHold()
+        }
+    }
+
     fun resetState() {
         longPressArmed = false
         shapeHeld = false
+        shapeRecognized = false
         constraining = false
         mode = Mode.IDLE
         activeStrokeTool = PointerTool.UNKNOWN
@@ -222,12 +253,15 @@ class GestureArbiter(
                 strokeStartMs = tMs
                 val useEraser = primaryTool == PointerTool.ERASER ||
                     (primaryTool == PointerTool.STYLUS && isStylusPrimaryButton)
+                downX = sx0
+                downY = sy0
                 pressX = sx0
                 pressY = sy0
                 motionAnchorX = sx0
                 motionAnchorY = sy0
                 lastMotionMs = tMs
                 shapeHeld = false
+                shapeRecognized = false
                 constraining = false
                 lastX = sx0
                 lastY = sy0
@@ -332,23 +366,19 @@ class GestureArbiter(
                     lastX = sx0
                     lastY = sy0
                     if (mode == Mode.STROKE) {
-                        // Maintien : le doigt reste dans la zone de tremblement ; ~450 ms plus tard le moteur redresse la forme.
-                        if (hypot(sx0 - motionAnchorX, sy0 - motionAnchorY) > longPressSlopPx * 0.25f && !shapeHeld) {
-                            motionAnchorX = sx0
-                            motionAnchorY = sy0
-                            lastMotionMs = tMs
-                        } else if (!shapeHeld && tMs - lastMotionMs >= quickShapeHoldMs && tMs - strokeStartMs > quickShapeHoldMs &&
-                            !longPressArmed
-                        ) {
-                            shapeHeld = true
-                            listener.onShapeHold()
-                        }
+                        // Maintien : le doigt reste dans la zone de tremblement ; ~1 s plus tard le moteur redresse la forme.
+                        updateHold(sx0, sy0, tMs)
                     }
                     if (longPressArmed) {
                         if (tMs - strokeStartMs < longPressSettleMs) {
-                            // Pose du doigt : la surface de contact s'étale et le centre glisse ; on réancre.
-                            pressX = sx0
-                            pressY = sy0
+                            // Pose du doigt : la surface de contact s'étale et le centre glisse ; on réancre tant que
+                            // le doigt reste près du point de pose (sinon c'est un tracé, la pipette est désarmée).
+                            if (hypot(sx0 - downX, sy0 - downY) <= longPressSlopPx) {
+                                pressX = sx0
+                                pressY = sy0
+                            } else {
+                                longPressArmed = false
+                            }
                         } else if (hypot(sx0 - pressX, sy0 - pressY) > longPressSlopPx) {
                             longPressArmed = false
                         }
@@ -415,6 +445,7 @@ class GestureArbiter(
                 longPressArmed = false
                 constraining = false
                 shapeHeld = false
+                shapeRecognized = false
                 if (mode == Mode.PICKER) {
                     if (isCancel) listener.onPickerCancel() else listener.onPickerEnd(sx0, sy0)
                 } else if (mode == Mode.STROKE) {
@@ -486,7 +517,7 @@ class GestureArbiter(
         // alors que le centre du doigt glisse de plusieurs dizaines de px à l'écrasement et que le désarmement était définitif.
         const val DEFAULT_LONG_PRESS_SLOP_PX = 36f
         const val DEFAULT_LONG_PRESS_SETTLE_MS = 120.0
-        const val DEFAULT_QUICKSHAPE_HOLD_MS = 450.0
+        const val DEFAULT_QUICKSHAPE_HOLD_MS = EsquisseConstants.QUICKSHAPE_HOLD_MS.toDouble()
         const val DEFAULT_PALM_THRESHOLD_MM = 3.5f
         const val DEFAULT_PALM_TOUCH_MAJOR_PX = 180f
 

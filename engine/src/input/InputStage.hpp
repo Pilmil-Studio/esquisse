@@ -40,8 +40,9 @@ struct InputProfile {
     float tremorNotchQMax = 1.75f;    // Q à haute vitesse (>= 1500 px/s)
 
     // --- Rattrapage d'immobilité (prolongement vers la moyenne du doigt posé) ---
-    float stillCatchUpWindowMs = 90.0f;
-    float stillCatchUpRadiusDp = 1.95f;
+    float stillCatchUpWindowMs = 95.0f;
+    float stillCatchUpRadiusDp = 1.35f;
+    float stillMaxDriftPxPerSec = 14.0f;
 
     // --- Préservation des sommets et micro-arrêts ---
     float cornerAngleDeg = 60.0f;
@@ -75,16 +76,18 @@ struct InputProfile {
     float simInitialPressure = 0.78f;
     float simInitialSpeedDpPerMs = 0.35f / 1.5f;
     float simMinDtMs = 1.5f;
-    float simSpeedAlphaUp = 0.35f;
-    float simSpeedAlphaDown = 0.18f;
+    float simSpeedAlphaUp = 0.15f;
+    float simSpeedAlphaDown = 0.15f;
     float simDwellSpeedThresholdDpPerMs = 0.20f / 1.5f;
     float simDwellGainPerMs = 0.0020f;
     float simDwellDecayPerMs = 0.0040f;
-    float simDwellBoost = 0.25f;
+    float simDwellBoost = 0.02f;
     float simSpeedMinDpPerMs = 0.08f / 1.5f;
     float simSpeedRangeDpPerMs = (2.2f * 0.65f) / 1.5f;
     float simSpeedExponent = 0.75f;
     float simSpeedAttenuation = 0.92f;
+    float simBodyBasePressure = 0.72f;
+    float simBodySpeedAttenuation = 0.34f;
     float simMinPressure = 0.05f;
     float simMaxPressure = 1.0f;
     // La pression simulée ne peut monter que de cette valeur par dp parcouru à l'écran.
@@ -120,11 +123,29 @@ public:
     /// Temps écoulé en ms depuis le dernier point émis, mis à jour à chaque add().
     double holdDurationMs() const noexcept;
 
+    /// Temps écoulé en ms d'immobilité à l'instant tMs.
+    double holdDurationAt(double tMs) const noexcept;
+
     /// Dernière position brute connue en coordonnées de toile.
     void lastRawCanvas(float& outX, float& outY) const noexcept;
 
+    bool hasPendingFirst() const noexcept { return hasPendingFirst_; }
+    float stringPullDp() const noexcept { return profile_.stringPullDp; }
+    float stillRadiusPx() const noexcept { return std::max(0.0f, profile_.stillRadiusDp) * dpPerPx_; }
+    double lastSampleTimeMs() const noexcept { return lastSampleTimeMs_; }
+    void lastRawScreen(float& sx, float& sy, float& tilt, float& ori) const noexcept {
+        sx = prevRaw_.sx;
+        sy = prevRaw_.sy;
+        tilt = prevRaw_.tilt;
+        ori = prevRaw_.orientation;
+    }
+    void lastEmittedScreen(float& sx, float& sy) const noexcept {
+        sx = lastEmittedSx_;
+        sy = lastEmittedSy_;
+    }
+
 private:
-    void resetNotch(float originSx, float originSy) noexcept;
+    void resetNotch(float sx, float sy) noexcept;
     void filterTremorNotch(float rawSx, float rawSy, double dtSec, float& outSx, float& outSy) noexcept;
     void updateStillWindow(const RawSample& s) noexcept;
     void screenToCanvas(float sx, float sy, float& cx, float& cy) const noexcept;
@@ -179,19 +200,20 @@ private:
     double lastEmittedTimeMs_ = 0.0;
     double lastSampleTimeMs_ = 0.0;
 
-    // Filtre coupe-bande 4-12 Hz (Direct Form II transposé relatif à l'origine locale).
-    float notchOriginX_ = 0.0f;
-    float notchOriginY_ = 0.0f;
-    float notchZ1X_ = 0.0f;
-    float notchZ2X_ = 0.0f;
-    float notchZ1Y_ = 0.0f;
-    float notchZ2Y_ = 0.0f;
+    // Filtre coupe-bande 4-12 Hz (State Variable Filter trapézoïdal).
+    double notchIc1X_ = 0.0;
+    double notchIc2X_ = 0.0;
+    double notchIc1Y_ = 0.0;
+    double notchIc2Y_ = 0.0;
 
     // Fenêtre glissante de détection d'immobilité (rattrapage sans bruit vers la moyenne du doigt).
     std::deque<RawSample> stillWindow_;
     bool caughtUpInHold_ = false;
     float holdAnchorSx_ = 0.0f;
     float holdAnchorSy_ = 0.0f;
+    float rawStillAnchorSx_ = 0.0f;
+    float rawStillAnchorSy_ = 0.0f;
+    double rawStillStartMs_ = 0.0;
 
     // État de la pression simulée (coordonnées d'écran filtrées).
     float prevPressureScreenX_ = 0.0f;

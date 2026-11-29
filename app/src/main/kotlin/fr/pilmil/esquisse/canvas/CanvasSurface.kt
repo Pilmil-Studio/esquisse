@@ -251,6 +251,9 @@ class EsquisseCanvasView(
      */
     private val commandQueue = ConcurrentLinkedQueue<StrokeRenderBatch>()
     private val frontRequested = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Instant (System.nanoTime) de la dernière demande d'image front : détecte un drapeau resté bloqué. */
+    @Volatile private var frontRequestNs = 0L
     private val frameToken = StrokeRenderBatch()
     private val glPredicted = RawSampleBuffer(16)
     private var glLastSampleT = -1.0
@@ -326,7 +329,13 @@ class EsquisseCanvasView(
                     return
                 }
                 activeStrokeTrack = true
-                wasStrokeEnding = false
+                lastStrokeSx = sx
+                lastStrokeSy = sy
+                lastStrokePressure = pressure
+                lastStrokeTouchMajor = touchMajor
+                lastStrokeTilt = tilt
+                lastStrokeOrientation = orientation
+                lastStrokeTMs = tMs
                 post { onStrokeDrawingChanged(true) }
                 val batch = acquireBatch()
                 batch.isBegin = true
@@ -349,9 +358,8 @@ class EsquisseCanvasView(
                 ensureFrameCallback()
             }
 
-            override fun onShapeHold() {
-                post { onShapeHeld() }
-            }
+            // onShapeHold() de l'arbitre ne déclenche plus le retour haptique : il part quand le moteur annonce une
+            // forme reconnue (drainCommandsOnGlThread, es_stroke_shape_state).
 
             override fun onStrokeConstrain(constrained: Boolean) {
                 val batch = acquireBatch()
@@ -397,15 +405,22 @@ class EsquisseCanvasView(
                     return
                 }
                 activeStrokeTrack = false
-                wasStrokeEnding = true
                 post { onStrokeDrawingChanged(false) }
+                // Fin du trait traitée sur la couche front ; le commit (passage à la couche multi-tampons) est
+                // différé à un moment calme : fait à chaque lever, il retardait de 60 à 90 ms la première image du
+                // trait suivant, et le rangement des tuiles relues tombait au début de ce trait (mesuré sur SM-T510).
+                val endBatch = acquireBatch()
+                endBatch.isEnd = true
+                commandQueue.add(endBatch)
+                requestFrontFrame(force = true)
+                ensureFrameCallback()
+                scheduleIdleCommit()
             }
 
             override fun onStrokeCancel() {
                 idleHandler.removeCallbacks(longPressRunnable)
                 fillPending = false
                 activeStrokeTrack = false
-                wasStrokeEnding = false
                 post { onStrokeDrawingChanged(false) }
                 frontBufferedRenderer.cancel()
                 frontRequested.set(false)
@@ -579,6 +594,20 @@ class EsquisseCanvasView(
                 return
             }
             if (activeStrokeTrack || !commandQueue.isEmpty()) {
+                if (activeStrokeTrack && !fillPending && !arbiter.isPicking) {
+                    // Doigt posé sans nouvel événement (Android n'envoie plus d'ACTION_MOVE quand il est immobile) :
+                    // le battement relance le dernier point brut pour le rattrapage et pour le délai QuickShape.
+                    val nowMs = max(lastStrokeTMs, frameTimeNanos / 1_000_000.0)
+                    if (nowMs - lastStrokeTMs >= HOLD_TICK_MIN_GAP_MS) {
+                        arbiter.onHoldTick(nowMs)
+                        val tick = acquireBatch()
+                        tick.samples.add(
+                            lastStrokeSx, lastStrokeSy, nowMs,
+                            lastStrokePressure, lastStrokeTouchMajor, lastStrokeTilt, lastStrokeOrientation,
+                        )
+                        commandQueue.add(tick)
+                    }
+                }
                 requestFrontFrame()
                 choreographer.postFrameCallback(this)
             } else {
@@ -605,15 +634,23 @@ class EsquisseCanvasView(
     private fun requestFrontFrame(force: Boolean = false) {
         if (force) {
             frontRequested.set(true)
+            frontRequestNs = System.nanoTime()
             frontBufferedRenderer.renderFrontBufferedLayer(frameToken)
-        } else if (frontRequested.compareAndSet(false, true)) {
-            frontBufferedRenderer.renderFrontBufferedLayer(frameToken)
+        } else {
+            // Un drapeau resté levé plus de 35 ms sans rappel (image abandonnée) ne doit plus bloquer les suivantes.
+            val now = System.nanoTime()
+            if (frontRequested.compareAndSet(false, true) || now - frontRequestNs > FRONT_REQUEST_STALE_NS) {
+                frontRequestNs = now
+                frontBufferedRenderer.renderFrontBufferedLayer(frameToken)
+            }
         }
     }
 
     /** Vide toute la file de commandes, dans l'ordre. Renvoie true si un trait a été terminé. */
     private fun drainCommandsOnGlThread(): Boolean {
         var endedStroke = false
+        val canQueryShape = docOpened && glInitialized && !commandQueue.isEmpty()
+        val shapeBefore = if (canQueryShape) engine.strokeShapeState() else 0
         while (true) {
             val batch = commandQueue.poll() ?: break
             if (docOpened && glInitialized) {
@@ -659,6 +696,13 @@ class EsquisseCanvasView(
                 }
             }
             recycleBatch(batch)
+        }
+        // Retour haptique seulement si le moteur a réellement reconnu une forme (transition 0 -> 1).
+        if (canQueryShape && shapeBefore != 1 && engine.strokeShapeState() == 1) {
+            post {
+                arbiter.shapeRecognized = true
+                onShapeHeld()
+            }
         }
         return endedStroke
     }
@@ -750,9 +794,6 @@ class EsquisseCanvasView(
         transform: FloatArray,
         params: Collection<StrokeRenderBatch>,
     ) {
-        // commit() peut abandonner une demande de rendu front en attente : sans cette remise à zéro, le drapeau
-        // restait bloqué et plus aucune image front n'était dessinée (trait visible seulement au lever du doigt).
-        frontRequested.set(false)
         GLES20.glViewport(0, 0, bufferInfo.width, bufferInfo.height)
         ensureDocumentAndGlOnGlThread()
         val td = System.nanoTime()
@@ -771,6 +812,9 @@ class EsquisseCanvasView(
                 logOpen("première image complète (rendu %.0f ms)".format((System.nanoTime() - t) / 1e6))
             }
         }
+        // commit() peut abandonner une demande de rendu front en attente : sans cette remise à zéro, le drapeau
+        // restait bloqué et plus aucune image front n'était dessinée (trait visible seulement au lever du doigt).
+        frontRequested.set(false)
     }
 
     private fun notifyStrokeEnded() {
@@ -814,7 +858,6 @@ class EsquisseCanvasView(
         val isActivePointerUp = action == TouchAction.POINTER_UP &&
             event.getPointerId(event.actionIndex) == activePointerId
 
-        wasStrokeEnding = false
         arbiter.onTouchEvent(
             action = action,
             pointerCount = event.pointerCount,
@@ -854,31 +897,37 @@ class EsquisseCanvasView(
                 MotionEventConverter.extractSamplesInto(predEvent, batch.predicted, 0)
                 predEvent.recycle()
             }
+            val n = batch.samples.count
+            if (n > 0) {
+                val b = (n - 1) * EsquisseConstants.SAMPLE_FLOAT_STRIDE
+                lastStrokeSx = batch.samples.floats[b]
+                lastStrokeSy = batch.samples.floats[b + 1]
+                lastStrokePressure = batch.samples.floats[b + 2]
+                lastStrokeTouchMajor = batch.samples.floats[b + 3]
+                lastStrokeTilt = batch.samples.floats[b + 4]
+                lastStrokeOrientation = batch.samples.floats[b + 5]
+                lastStrokeTMs = batch.samples.timestamps[n - 1]
+            }
             commandQueue.add(batch)
             ensureFrameCallback()
-        } else if ((action == TouchAction.UP || action == TouchAction.POINTER_DOWN || action == TouchAction.POINTER_UP) &&
-            wasStrokeEnding
-        ) {
-            val endBatch = acquireBatch()
-            endBatch.isEnd = true
-            commandQueue.add(endBatch)
-            // Fin du trait traitée sur la couche front ; le commit (passage à la couche multi-tampons) est
-            // différé à un moment calme : fait à chaque lever, il retardait de 60 à 90 ms la première image du
-            // trait suivant, et le rangement des tuiles relues tombait au début de ce trait (mesuré sur SM-T510).
-            requestFrontFrame(force = true)
-            ensureFrameCallback()
-            scheduleIdleCommit()
         }
         if (action == TouchAction.UP || action == TouchAction.CANCEL) {
             activePointerId = MotionEvent.INVALID_POINTER_ID
             activeToolIsStylus = false
         }
-        wasStrokeEnding = false
         return true
     }
 
     private var activeStrokeTrack = false
-    private var wasStrokeEnding = false
+
+    // Dernier échantillon brut envoyé au moteur (thread UI) : relancé par le battement quand le doigt ne bouge plus.
+    private var lastStrokeSx = 0f
+    private var lastStrokeSy = 0f
+    private var lastStrokePressure = -1f
+    private var lastStrokeTouchMajor = -1f
+    private var lastStrokeTilt = 0f
+    private var lastStrokeOrientation = 0f
+    private var lastStrokeTMs = 0.0
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
     private var activeToolIsStylus = false
 
@@ -1074,6 +1123,12 @@ class EsquisseCanvasView(
  * un trait régulier sans prédiction (0,10 px/ms, aucun recul). Gain perdu : une image environ.
  */
 private const val USE_MOTION_PREDICTION = false
+
+/** Écart minimal sans événement tactile avant que le battement relance le dernier point (le 120 Hz envoie toutes les 8 ms). */
+private const val HOLD_TICK_MIN_GAP_MS = 12.0
+
+/** Une demande d'image front restée sans rappel plus longtemps est considérée perdue. */
+private const val FRONT_REQUEST_STALE_NS = 35_000_000L
 
 private const val IDLE_COMMIT_DELAY_MS = 400L
 
