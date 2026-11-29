@@ -164,7 +164,10 @@ void main() {
         fragColor = vec4(uColor * t, t);
         return;
     }
-    vec3 dstSrgb = clamp(d.rgb / d.a, 0.0, 1.0);
+    // Recalage sur la couleur du trait dans le bruit de quantification du dessous (cf. PixelMath.hpp).
+    float snapE = 0.75 / (255.0 * d.a);
+    vec3 dstRaw = clamp(d.rgb / d.a, 0.0, 1.0);
+    vec3 dstSrgb = mix(dstRaw, uColor, vec3(lessThanEqual(abs(dstRaw - uColor), vec3(snapE))));
     vec3 rd = clamp(pow(dstSrgb, vec3(2.2)), vec3(0.001), vec3(1.0));
     vec3 rs = clamp(pow(clamp(uColor, 0.0, 1.0), vec3(2.2)), vec3(0.001), vec3(1.0));
     vec3 ksd = (1.0 - rd) * (1.0 - rd) / (2.0 * rd);
@@ -276,7 +279,12 @@ vec4 applyWetToActive(vec4 act, float w) {
             }
             return vec4(uStrokeColor * wa, wa);
         }
-        vec3 dstSrgb = clamp(act.rgb / act.a, 0.0, 1.0);
+        // Le dessous est quantifié en 8 bits prémultipliés : sa couleur dé-prémultipliée n'est connue qu'à
+        // 0,75/(255*alpha) près. Si elle est dans ce bruit de la couleur du trait, c'est la même couleur : on la
+        // recale dessus, sinon le liseré à faible alpha se fige quand le trait repasse (cf. PixelMath.hpp).
+        float snapE = 0.75 / (255.0 * act.a);
+        vec3 dstRaw = clamp(act.rgb / act.a, 0.0, 1.0);
+        vec3 dstSrgb = mix(dstRaw, uStrokeColor, vec3(lessThanEqual(abs(dstRaw - uStrokeColor), vec3(snapE))));
         vec3 rd = clamp(pow(dstSrgb, vec3(2.2)), vec3(0.001), vec3(1.0));
         vec3 rs = clamp(pow(clamp(uStrokeColor, 0.0, 1.0), vec3(2.2)), vec3(0.001), vec3(1.0));
         vec3 ksd = (1.0 - rd) * (1.0 - rd) / (2.0 * rd);
@@ -451,7 +459,12 @@ vec4 applyWetToActive(vec4 act, float w) {
             }
             return vec4(uStrokeColor * wa, wa);
         }
-        vec3 dstSrgb = clamp(act.rgb / act.a, 0.0, 1.0);
+        // Le dessous est quantifié en 8 bits prémultipliés : sa couleur dé-prémultipliée n'est connue qu'à
+        // 0,75/(255*alpha) près. Si elle est dans ce bruit de la couleur du trait, c'est la même couleur : on la
+        // recale dessus, sinon le liseré à faible alpha se fige quand le trait repasse (cf. PixelMath.hpp).
+        float snapE = 0.75 / (255.0 * act.a);
+        vec3 dstRaw = clamp(act.rgb / act.a, 0.0, 1.0);
+        vec3 dstSrgb = mix(dstRaw, uStrokeColor, vec3(lessThanEqual(abs(dstRaw - uStrokeColor), vec3(snapE))));
         vec3 rd = clamp(pow(dstSrgb, vec3(2.2)), vec3(0.001), vec3(1.0));
         vec3 rs = clamp(pow(clamp(uStrokeColor, 0.0, 1.0), vec3(2.2)), vec3(0.001), vec3(1.0));
         vec3 ksd = (1.0 - rd) * (1.0 - rd) / (2.0 * rd);

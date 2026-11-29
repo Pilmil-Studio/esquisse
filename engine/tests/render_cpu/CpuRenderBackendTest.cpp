@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -29,6 +30,35 @@ std::uint64_t fnv1a64(const std::vector<std::uint8_t>& data) noexcept {
     return hash;
 }
 
+// Liseré aquarelle : un trait de couleur unie qui repasse sur lui-même ne doit pas changer la teinte des
+// pixels de bord. Tolérance = demi-pas de quantification du prémultiplié ramené en non-prémultiplié (255 / alpha).
+// Renvoie le pire dépassement (en octets) sur les pixels d'alpha > 0,02 ; <= 0 si tout est dans la tolérance.
+double worstHueExcess(const std::uint8_t* rgba, int w, int h, std::uint32_t colorRgba, int stride, int* outPixels) {
+    const int cr = static_cast<int>((colorRgba >> 16) & 0xFFu);
+    const int cg = static_cast<int>((colorRgba >> 8) & 0xFFu);
+    const int cb = static_cast<int>(colorRgba & 0xFFu);
+    const int want[3] = {cr, cg, cb};
+    double worst = -1e9;
+    int n = 0;
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const std::uint8_t* p = rgba + (static_cast<std::size_t>(y) * static_cast<std::size_t>(stride) + static_cast<std::size_t>(x)) * 4u;
+            if (p[3] <= 5) {
+                continue;
+            }
+            ++n;
+            for (int c = 0; c < 3; ++c) {
+                const double un = static_cast<double>(p[c]) * 255.0 / static_cast<double>(p[3]);
+                const double tol = 0.75 * 255.0 / static_cast<double>(p[3]) + 1.5;
+                worst = std::max(worst, std::fabs(un - static_cast<double>(want[c])) - tol);
+            }
+        }
+    }
+    if (outPixels != nullptr) {
+        *outPixels = n;
+    }
+    return worst;
+}
 TEST(CpuRenderBackendTest, IsolatedDabCenterZeroOutsideAndSymmetric) {
     CpuRenderBackend rb;
     ASSERT_TRUE(rb.init(64, 64));
@@ -545,6 +575,37 @@ TEST(CpuRenderBackendTest, PigmentBluePlusYellowProducesGreenAndSourceOverOnEmpt
     EXPECT_EQ(onEmpty[0], pixel_math::mul255(0xF0, 128));
     EXPECT_EQ(onEmpty[1], pixel_math::mul255(0xD0, 128));
     EXPECT_EQ(onEmpty[2], pixel_math::mul255(0x10, 128));
+}
+
+TEST(CpuRenderBackendTest, WatercolorSelfOverlapKeepsHueOnEdges) {
+    CpuRenderBackend rb;
+    ASSERT_TRUE(rb.init(256, 256));
+
+    // Trait A horizontal, trait B vertical qui le recoupe, trait C qui repasse exactement sur A : même couleur.
+    StrokeStyle st{};
+    st.rgba = 0xFF1B365Du; // bleu outremer (ARGB : R=0x1B, G=0x36, B=0x5D)
+    st.opacity = 0.8f;
+    st.hardness = 0.2f;
+    st.pigment = true;
+    const CanvasRect all{0, 0, 256, 256};
+    auto pass = [&](bool horizontal) {
+        rb.beginStroke(st);
+        for (int i = 0; i <= 40; ++i) {
+            const float u = static_cast<float>(i) / 40.0f;
+            const Dab d = horizontal ? Dab{40.0f + 160.0f * u, 100.0f, 14.0f, 0.7f, 0.0f}
+                                     : Dab{120.0f, 40.0f + 120.0f * u, 14.0f, 0.7f, 0.0f};
+            rb.stampWet(&d, 1);
+        }
+        rb.commitWet(all);
+    };
+    pass(true);
+    pass(false);
+    pass(true);
+    pass(false);
+    int n = 0;
+    const double excess = worstHueExcess(rb.active().data(), 256, 256, st.rgba, 256, &n);
+    EXPECT_GT(n, 1000);
+    EXPECT_LE(excess, 0.0) << "pixel de bord dont la teinte dérive de la couleur choisie";
 }
 
 TEST(CpuRenderBackendTest, ActiveClippedMasksActiveAndWetAtPresent) {

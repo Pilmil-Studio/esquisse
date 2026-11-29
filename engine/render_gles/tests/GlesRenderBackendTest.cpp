@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
@@ -939,6 +941,36 @@ TEST_F(GlesRenderBackendTest, BlendModesScreenOverlayDarkenLightenAndClipBaseMat
     }
 }
 
+// Liseré aquarelle : un trait de couleur unie qui repasse sur lui-même ne doit pas changer la teinte des
+// pixels de bord. Tolérance = demi-pas de quantification du prémultiplié ramené en non-prémultiplié (255 / alpha).
+// Renvoie le pire dépassement (en octets) sur les pixels d'alpha > 0,02 ; <= 0 si tout est dans la tolérance.
+double worstHueExcess(const std::uint8_t* rgba, int w, int h, std::uint32_t colorRgba, int stride, int* outPixels) {
+    const int cr = static_cast<int>((colorRgba >> 16) & 0xFFu);
+    const int cg = static_cast<int>((colorRgba >> 8) & 0xFFu);
+    const int cb = static_cast<int>(colorRgba & 0xFFu);
+    const int want[3] = {cr, cg, cb};
+    double worst = -1e9;
+    int n = 0;
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const std::uint8_t* p = rgba + (static_cast<std::size_t>(y) * static_cast<std::size_t>(stride) + static_cast<std::size_t>(x)) * 4u;
+            if (p[3] <= 5) {
+                continue;
+            }
+            ++n;
+            for (int c = 0; c < 3; ++c) {
+                const double un = static_cast<double>(p[c]) * 255.0 / static_cast<double>(p[3]);
+                const double tol = 0.75 * 255.0 / static_cast<double>(p[3]) + 1.5;
+                worst = std::max(worst, std::fabs(un - static_cast<double>(want[c])) - tol);
+            }
+        }
+    }
+    if (outPixels != nullptr) {
+        *outPixels = n;
+    }
+    return worst;
+}
+
 TEST_F(GlesRenderBackendTest, AlphaLockAndPigmentMatchCpu) {
     constexpr int kW = 256;
     constexpr int kH = 256;
@@ -1016,6 +1048,145 @@ TEST_F(GlesRenderBackendTest, AlphaLockAndPigmentMatchCpu) {
     const std::size_t greenIdx = (160u * kTileWidth + 60u) * 4u;
     EXPECT_GT(gt[greenIdx + 1], gt[greenIdx + 0]);
     EXPECT_GT(gt[greenIdx + 1], gt[greenIdx + 2]);
+}
+
+TEST_F(GlesRenderBackendTest, WatercolorSelfOverlapKeepsHueAndMatchesCpu) {
+    ASSERT_TRUE(gles_->init(256, 256));
+    CpuRenderBackend cpu;
+    ASSERT_TRUE(cpu.init(256, 256));
+
+    // Trait A horizontal, trait B vertical qui le recoupe, trait C qui repasse exactement sur A : même couleur.
+    StrokeStyle st{};
+    st.rgba = 0xFF1B365Du; // bleu outremer (ARGB : R=0x1B, G=0x36, B=0x5D)
+    st.opacity = 0.8f;
+    st.hardness = 0.2f;
+    st.pigment = true;
+    const CanvasRect all{0, 0, 256, 256};
+    auto pass = [&](bool horizontal) {
+        gles_->beginStroke(st);
+        cpu.beginStroke(st);
+        for (int i = 0; i <= 40; ++i) {
+            const float u = static_cast<float>(i) / 40.0f;
+            const Dab d = horizontal ? Dab{40.0f + 160.0f * u, 100.0f, 14.0f, 0.7f, 0.0f}
+                                     : Dab{120.0f, 40.0f + 120.0f * u, 14.0f, 0.7f, 0.0f};
+            gles_->stampWet(&d, 1);
+            cpu.stampWet(&d, 1);
+        }
+        gles_->commitWet(all);
+        cpu.commitWet(all);
+    };
+    pass(true);
+    pass(false);
+    pass(true);
+    pass(false);
+    const auto gt = readTileBlocking(0, 0);
+    // Image de contrôle (PPM, composée sur blanc, zoom x4 sur le croisement) si ESQUISSE_AQ2_DUMP=<fichier>.
+    if (const char* dump = std::getenv("ESQUISSE_AQ2_DUMP")) {
+        if (FILE* f = std::fopen(dump, "wb")) {
+            constexpr int kX0 = 90, kY0 = 70, kSpan = 64, kZoom = 8;
+            std::fprintf(f, "P6\n%d %d\n255\n", kSpan * kZoom, kSpan * kZoom);
+            for (int y = 0; y < kSpan * kZoom; ++y) {
+                for (int x = 0; x < kSpan * kZoom; ++x) {
+                    const std::uint8_t* p = &gt[(static_cast<std::size_t>(kY0 + y / kZoom) * kTileWidth +
+                                                  static_cast<std::size_t>(kX0 + x / kZoom)) * 4u];
+                    for (int c = 0; c < 3; ++c) {
+                        std::fputc(std::min(255, p[c] + 255 - p[3]), f);
+                    }
+                }
+            }
+            std::fclose(f);
+        }
+    }
+    int n = 0;
+    const double excess = worstHueExcess(gt.data(), 256, 256, st.rgba, static_cast<int>(kTileWidth), &n);
+    EXPECT_GT(n, 1000);
+    EXPECT_LE(excess, 0.0) << "GLES : pixel de bord dont la teinte dérive de la couleur choisie";
+    expectTilesNear(gt, extractCpuTile(cpu, 0, 0), 2, "Aquarelle qui repasse sur elle-même");
+}
+
+TEST_F(GlesRenderBackendTest, WatercolorTwoColorsOverlapStaysPlausible) {
+    ASSERT_TRUE(gles_->init(256, 256));
+    CpuRenderBackend cpu;
+    ASSERT_TRUE(cpu.init(256, 256));
+    auto pass = [&](std::uint32_t rgba, bool horizontal) {
+        StrokeStyle st{};
+        st.rgba = rgba;
+        st.opacity = 0.7f;
+        st.hardness = 0.2f;
+        st.pigment = true;
+        gles_->beginStroke(st);
+        cpu.beginStroke(st);
+        for (int i = 0; i <= 40; ++i) {
+            const float u = static_cast<float>(i) / 40.0f;
+            const Dab d = horizontal ? Dab{40.0f + 160.0f * u, 100.0f, 14.0f, 0.7f, 0.0f}
+                                     : Dab{120.0f, 40.0f + 120.0f * u, 14.0f, 0.7f, 0.0f};
+            gles_->stampWet(&d, 1);
+            cpu.stampWet(&d, 1);
+        }
+        gles_->commitWet(CanvasRect{0, 0, 256, 256});
+        cpu.commitWet(CanvasRect{0, 0, 256, 256});
+    };
+    pass(0xFFD05010u, true);  // rouge-orangé
+    pass(0xFF10D0F0u, false); // cyan
+    const auto gt = readTileBlocking(0, 0);
+    // Tolérance 4 (valeur d avant correction identique) : sur 40 000 px, quelques pixels de bord arrondissent différemment (pow/sqrt GPU vs CPU).
+    expectTilesNear(gt, extractCpuTile(cpu, 0, 0), 4, "Deux couleurs qui se recoupent");
+    // Le mélange Kubelka-Munk de deux complémentaires assombrit franchement (canal à réflectance 0,001 -> K/S très
+    // grand), y compris sur des bords à faible alpha : c'est le modèle, pas un artefact. On vérifie seulement que
+    // les pixels bien couverts ne tombent pas vers le noir.
+    for (int y = 0; y < 256; ++y) {
+        for (int x = 0; x < 256; ++x) {
+            const std::uint8_t* p = &gt[(static_cast<std::size_t>(y) * kTileWidth + static_cast<std::size_t>(x)) * 4u];
+            if (p[3] < 200) {
+                continue;
+            }
+            const double lum = (0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]) * 255.0 / p[3];
+            ASSERT_GE(lum, 25.0) << "x=" << x << " y=" << y;
+        }
+    }
+}
+
+TEST_F(GlesRenderBackendTest, PigmentCommitAcrossLargeChunksMatchesCpu) {
+    // Zone de commit plus large que le bloc de 1024 px : deux blocs, jonction vers x = 1024 + origine.
+    constexpr int kW = 1400;
+    constexpr int kH = 300;
+    ASSERT_TRUE(gles_->init(kW, kH));
+    CpuRenderBackend cpu;
+    ASSERT_TRUE(cpu.init(kW, kH));
+    std::vector<std::uint8_t> base(kTileBytes, 0);
+    for (std::size_t i = 0; i < kTileBytes; i += 4) {
+        base[i + 0] = 0x10;
+        base[i + 1] = 0x50;
+        base[i + 2] = 0xD0;
+        base[i + 3] = 0xFF;
+    }
+    const int tilesX = (kW + kTileSize - 1) / kTileSize;
+    const int tilesY = (kH + kTileSize - 1) / kTileSize;
+    for (int ty = 0; ty < tilesY; ++ty) {
+        for (int tx = 0; tx < tilesX; ++tx) {
+            gles_->uploadActiveTile(tx, ty, base.data());
+            cpu.uploadActiveTile(tx, ty, base.data());
+        }
+    }
+    StrokeStyle st{};
+    st.rgba = 0xFFF0D010u;
+    st.opacity = 0.6f;
+    st.hardness = 0.5f;
+    st.pigment = true;
+    gles_->beginStroke(st);
+    cpu.beginStroke(st);
+    for (int i = 0; i <= 60; ++i) {
+        const Dab d{100.0f + 20.0f * static_cast<float>(i), 150.0f, 40.0f, 0.8f, 0.0f};
+        gles_->stampWet(&d, 1);
+        cpu.stampWet(&d, 1);
+    }
+    gles_->commitWet(CanvasRect{50, 90, 1350, 210});
+    cpu.commitWet(CanvasRect{50, 90, 1350, 210});
+    for (int ty = 0; ty < tilesY; ++ty) {
+        for (int tx = 0; tx < tilesX; ++tx) {
+            expectTilesNear(readTileBlocking(tx, ty), extractCpuTile(cpu, tx, ty), 2, "Commit pigmentaire en gros blocs");
+        }
+    }
 }
 
 TEST_F(GlesRenderBackendTest, ActiveClippedAndFinalModeMatchCpu) {

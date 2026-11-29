@@ -270,6 +270,9 @@ void Engine::resetDocumentState() noexcept {
     strokeBounds_ = CanvasRect{};
     strokeFrameDirty_ = CanvasRect{};
     strokePrevScreenOnlyBounds_ = CanvasRect{};
+    postStrokeDirty_ = CanvasRect{};
+    strokePresentedAnyFrame_ = false;
+    strokePendingWetDabs_.clear();
     strokeProvisionalDabs_.clear();
     strokeBrushSamples_.clear();
 
@@ -1742,6 +1745,13 @@ int Engine::setPresentOptions(std::uint32_t paperColor, float paperGrain, bool g
     return ES_OK;
 }
 
+void Engine::flushPendingWetDabs() {
+    if (!strokePendingWetDabs_.empty() && backendReady()) {
+        backend_->stampWet(strokePendingWetDabs_.data(), static_cast<int>(strokePendingWetDabs_.size()));
+        strokePendingWetDabs_.clear();
+    }
+}
+
 int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float opacity,
                         std::uint64_t seed, const float viewScreenToCanvas[9],
                         const es_raw_sample* first) {
@@ -1824,6 +1834,9 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     strokeBounds_ = CanvasRect{};
     strokeFrameDirty_ = CanvasRect{};
     strokePrevScreenOnlyBounds_ = CanvasRect{};
+    postStrokeDirty_ = CanvasRect{};
+    strokePresentedAnyFrame_ = false;
+    strokePendingWetDabs_.clear();
     strokeProvisionalDabs_.clear();
     strokeBrushSamples_.clear();
 
@@ -1980,9 +1993,9 @@ int Engine::addStrokeSamples(const es_raw_sample* samples, int n) {
 
     collectFrameReadbacks();
 
-    std::vector<StrokeSample> batchFiltered;
-    batchFiltered.reserve(static_cast<std::size_t>(n) + 2u);
-    std::vector<StrokeSample> stepFiltered;
+    scratchBatchFiltered_.clear();
+    scratchBatchFiltered_.reserve(static_cast<std::size_t>(n) + 2u);
+    scratchStepFiltered_.clear();
     strokeHadAdd_ = true;
 
     for (int i = 0; i < n; ++i) {
@@ -1998,18 +2011,19 @@ int Engine::addStrokeSamples(const es_raw_sample* samples, int n) {
             }
             continue;
         }
-        stepFiltered.clear();
-        input_.add(toInternalRaw(samples[i]), stepFiltered);
-        if (!stepFiltered.empty()) {
-            strokeLastPressure_ = stepFiltered.back().pressure;
-            batchFiltered.insert(batchFiltered.end(), stepFiltered.begin(), stepFiltered.end());
-            for (const StrokeSample& s : stepFiltered) {
+        scratchStepFiltered_.clear();
+        input_.add(toInternalRaw(samples[i]), scratchStepFiltered_);
+        if (!scratchStepFiltered_.empty()) {
+            strokeLastPressure_ = scratchStepFiltered_.back().pressure;
+            scratchBatchFiltered_.insert(scratchBatchFiltered_.end(), scratchStepFiltered_.begin(), scratchStepFiltered_.end());
+            for (const StrokeSample& s : scratchStepFiltered_) {
                 strokeBrushSamples_.push_back(toBrushSample(s));
             }
         }
         if (strokeQuickShapeEnabled_ && !strokeQuickShapeApplied_ && input_.holdDurationMs() >= 450.0) {
+            flushPendingWetDabs();
             if (tryApplyQuickShape()) {
-                batchFiltered.clear();
+                scratchBatchFiltered_.clear();
             }
         }
     }
@@ -2018,35 +2032,35 @@ int Engine::addStrokeSamples(const es_raw_sample* samples, int n) {
         refreshQuickShape();
     }
 
-    if (!batchFiltered.empty()) {
-        const int jrc = appendJournal(RecordType::STROKE_SAMPLES, encodeStrokeSamples(batchFiltered));
+    if (!scratchBatchFiltered_.empty()) {
+        const int jrc = appendJournal(RecordType::STROKE_SAMPLES, encodeStrokeSamples(scratchBatchFiltered_));
         if (jrc != ES_OK) {
             return jrc;
         }
 
-        std::vector<BrushSample> brushSamples;
-        brushSamples.reserve(batchFiltered.size());
-        for (const StrokeSample& s : batchFiltered) {
-            brushSamples.push_back(toBrushSample(s));
+        scratchBrushSamples_.clear();
+        scratchBrushSamples_.reserve(scratchBatchFiltered_.size());
+        for (const StrokeSample& s : scratchBatchFiltered_) {
+            scratchBrushSamples_.push_back(toBrushSample(s));
         }
 
-        std::vector<Dab> committed;
-        strokeBuilder_.add(brushSamples.data(), static_cast<int>(brushSamples.size()),
-                           committed, strokeProvisionalDabs_);
+        scratchCommitted_.clear();
+        strokeBuilder_.add(scratchBrushSamples_.data(), static_cast<int>(scratchBrushSamples_.size()),
+                           scratchCommitted_, strokeProvisionalDabs_);
 
-        if (!committed.empty()) {
+        if (!scratchCommitted_.empty()) {
             if (strokeIsDirect_) {
-                backend_->stampDirect(committed.data(), static_cast<int>(committed.size()), DirectParams{0.6f});
-                directStampedCount_ += committed.size();
-                const CanvasRect addedRect = computeDabBounds(committed.data(), static_cast<int>(committed.size()));
+                backend_->stampDirect(scratchCommitted_.data(), static_cast<int>(scratchCommitted_.size()), DirectParams{0.6f});
+                directStampedCount_ += scratchCommitted_.size();
+                const CanvasRect addedRect = computeDabBounds(scratchCommitted_.data(), static_cast<int>(scratchCommitted_.size()));
                 strokeBounds_ = unionRect(strokeBounds_, addedRect);
                 strokeFrameDirty_ = unionRect(strokeFrameDirty_, addedRect);
                 finalDirtyRect_ = unionRect(finalDirtyRect_, addedRect);
             } else {
-                std::vector<Dab> symDabs;
-                expandSymmetryDabs(committed, strokeSymmetry_, symDabs);
-                backend_->stampWet(symDabs.data(), static_cast<int>(symDabs.size()));
-                const CanvasRect addedRect = computeDabBounds(symDabs.data(), static_cast<int>(symDabs.size()));
+                scratchSymDabs_.clear();
+                expandSymmetryDabs(scratchCommitted_, strokeSymmetry_, scratchSymDabs_);
+                strokePendingWetDabs_.insert(strokePendingWetDabs_.end(), scratchSymDabs_.begin(), scratchSymDabs_.end());
+                const CanvasRect addedRect = computeDabBounds(scratchSymDabs_.data(), static_cast<int>(scratchSymDabs_.size()));
                 strokeBounds_ = unionRect(strokeBounds_, addedRect);
                 strokeFrameDirty_ = unionRect(strokeFrameDirty_, addedRect);
                 finalDirtyRect_ = unionRect(finalDirtyRect_, addedRect);
@@ -2083,6 +2097,9 @@ void Engine::abortProvisionalStroke(bool writeJournal) {
     strokeIsDirect_ = false;
     strokeQuickShapeApplied_ = false;
     directStampedCount_ = 0;
+    strokePresentedAnyFrame_ = false;
+    strokePendingWetDabs_.clear();
+    postStrokeDirty_ = CanvasRect{};
     strokeProvisionalDabs_.clear();
     strokeBrushSamples_.clear();
     strokeBounds_ = CanvasRect{};
@@ -2121,6 +2138,9 @@ int Engine::cancelStroke() {
     strokeIsDirect_ = false;
     strokeQuickShapeApplied_ = false;
     directStampedCount_ = 0;
+    strokePresentedAnyFrame_ = false;
+    strokePendingWetDabs_.clear();
+    postStrokeDirty_ = CanvasRect{};
     strokeProvisionalDabs_.clear();
     strokeBrushSamples_.clear();
     strokeBounds_ = CanvasRect{};
@@ -2200,6 +2220,9 @@ int Engine::endStroke() {
     expandSymmetryDabs(allDabs, strokeSymmetry_, symDabs);
     const CanvasRect allBounds = computeDabBounds(symDabs.data(), static_cast<int>(symDabs.size()));
     const CanvasRect clearRect = unionRect(strokeBounds_, allBounds);
+    postStrokeDirty_ = strokePresentedAnyFrame_
+        ? unionRect(strokeFrameDirty_, unionRect(allBounds, strokePrevScreenOnlyBounds_))
+        : allBounds;
 
     if (strokeIsDirect_) {
         if (strokeSymmetry_.mode == ES_SYM_NONE) {
@@ -2270,6 +2293,8 @@ int Engine::endStroke() {
     strokeIsDirect_ = false;
     strokeQuickShapeApplied_ = false;
     directStampedCount_ = 0;
+    strokePresentedAnyFrame_ = false;
+    strokePendingWetDabs_.clear();
     strokeProvisionalDabs_.clear();
     strokeBrushSamples_.clear();
     strokeBounds_ = CanvasRect{};
@@ -2849,14 +2874,15 @@ void Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
     }
 
     collectFrameReadbacks();
+    flushPendingWetDabs();
 
-    std::vector<Dab> rawScreenDabs;
-    std::vector<Dab> screenOnlyDabs;
+    scratchRawScreen_.clear();
+    scratchScreenOnly_.clear();
     if (strokeActive_ && !strokeIsDirect_) {
-        rawScreenDabs = strokeProvisionalDabs_;
+        scratchRawScreen_ = strokeProvisionalDabs_;
         if (predicted != nullptr && n > 0) {
-            std::vector<BrushSample> predSamples;
-            predSamples.reserve(static_cast<std::size_t>(n));
+            scratchBrushSamples_.clear();
+            scratchBrushSamples_.reserve(static_cast<std::size_t>(n));
             for (int i = 0; i < n; ++i) {
                 if (!isFiniteRawSample(predicted[i])) {
                     continue;
@@ -2868,25 +2894,32 @@ void Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
                 const float p = (predicted[i].pressure >= 0.0f)
                     ? std::clamp(predicted[i].pressure, 0.0f, 1.0f)
                     : strokeLastPressure_;
-                predSamples.push_back(BrushSample{cx, cy, t, p, predicted[i].tilt, predicted[i].orientation});
+                scratchBrushSamples_.push_back(BrushSample{cx, cy, t, p, predicted[i].tilt, predicted[i].orientation});
             }
-            if (!predSamples.empty()) {
+            if (!scratchBrushSamples_.empty()) {
                 StrokeBuilder tempBuilder = strokeBuilder_;
-                std::vector<Dab> predCommitted;
+                scratchCommitted_.clear();
                 std::vector<Dab> predProvisional;
-                tempBuilder.add(predSamples.data(), static_cast<int>(predSamples.size()),
-                                predCommitted, predProvisional);
-                rawScreenDabs.insert(rawScreenDabs.end(), predCommitted.begin(), predCommitted.end());
-                rawScreenDabs.insert(rawScreenDabs.end(), predProvisional.begin(), predProvisional.end());
+                tempBuilder.add(scratchBrushSamples_.data(), static_cast<int>(scratchBrushSamples_.size()),
+                                scratchCommitted_, predProvisional);
+                scratchRawScreen_.insert(scratchRawScreen_.end(), scratchCommitted_.begin(), scratchCommitted_.end());
+                scratchRawScreen_.insert(scratchRawScreen_.end(), predProvisional.begin(), predProvisional.end());
             }
         }
-        expandSymmetryDabs(rawScreenDabs, strokeSymmetry_, screenOnlyDabs);
+        expandSymmetryDabs(scratchRawScreen_, strokeSymmetry_, scratchScreenOnly_);
     }
 
     const CanvasRect curScreenOnlyBounds =
-        computeDabBounds(screenOnlyDabs.data(), static_cast<int>(screenOnlyDabs.size()));
+        computeDabBounds(scratchScreenOnly_.data(), static_cast<int>(scratchScreenOnly_.size()));
     const CanvasRect dirty = clipToCanvas(
-        unionRect(strokeFrameDirty_, unionRect(strokePrevScreenOnlyBounds_, curScreenOnlyBounds)));
+        unionRect(postStrokeDirty_,
+                  unionRect(strokeFrameDirty_,
+                            unionRect(strokePrevScreenOnlyBounds_, curScreenOnlyBounds))));
+    postStrokeDirty_ = CanvasRect{};
+
+    if (dirty.empty()) {
+        return; // CRUCIAL : empêche present(dirty={}) = recomposition plein écran !
+    }
 
     if (finalMode_ && !finalDirtyRect_.empty()) {
         updateFinalTilesForRect(finalDirtyRect_);
@@ -2894,8 +2927,9 @@ void Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
     }
 
     backend_->present(viewCanvasToScreen, dirty,
-                      screenOnlyDabs.empty() ? nullptr : screenOnlyDabs.data(),
-                      static_cast<int>(screenOnlyDabs.size()));
+                      scratchScreenOnly_.empty() ? nullptr : scratchScreenOnly_.data(),
+                      static_cast<int>(scratchScreenOnly_.size()));
+    strokePresentedAnyFrame_ = true;
 
     if (strokeActive_) {
         strokeFrameDirty_ = CanvasRect{};
@@ -2914,6 +2948,7 @@ void Engine::renderFull(const float viewCanvasToScreen[9]) {
     }
 
     collectFrameReadbacks();
+    flushPendingWetDabs();
     if (finalMode_ && !finalDirtyRect_.empty()) {
         updateFinalTilesForRect(finalDirtyRect_);
         finalDirtyRect_ = CanvasRect{};

@@ -24,6 +24,7 @@ namespace esquisse {
 namespace {
 
 constexpr int kTileSize = static_cast<int>(kTileWidth);
+constexpr int kCommitChunk = 1024;
 constexpr int kDirectChunkSize = kTileSize - 2; // marge de 1 px pour l'interpolation bilinéaire
 constexpr int kPboRingSize = 8;
 constexpr std::size_t kInitialInstanceCapacity = 4096;
@@ -337,6 +338,10 @@ private:
     // Tuiles de travail (256×256) et texture de grain papier
     GLuint workTileTex_ = 0;
     GLuint pingPongTex_ = 0;
+    // Copie du dessous pour commitWet pigmentaire : grands blocs (au lieu de tuiles 256) = moins de vidanges FBO.
+    GLuint commitPingTex_ = 0;
+    int commitPingW_ = 0;
+    int commitPingH_ = 0;
     GLuint workClipTex_ = 0; // R8 256×256 alloué uniquement si nécessaire
     GLuint finalTileTex_ = 0;
     GLuint finalTileFbo_ = 0;
@@ -912,6 +917,9 @@ void GlesRenderBackendImpl::release() {
     delTex(clipBaseTex_);
     delTex(workTileTex_);
     delTex(pingPongTex_);
+    delTex(commitPingTex_);
+    commitPingW_ = 0;
+    commitPingH_ = 0;
     delTex(workClipTex_);
     delTex(finalTileTex_);
     delTex(paperTex_);
@@ -1097,14 +1105,27 @@ void GlesRenderBackendImpl::commitWet(const CanvasRect& r) {
 
     if (!style_.erase && style_.pigment) {
         ScopedFboViewport scoped;
-        for (int y0 = clipped.y0; y0 < clipped.y1; y0 += kTileSize) {
-            const int subH = std::min(kTileSize, clipped.y1 - y0);
-            for (int x0 = clipped.x0; x0 < clipped.x1; x0 += kTileSize) {
-                const int subW = std::min(kTileSize, clipped.x1 - x0);
+        if (commitPingTex_ == 0) {
+            commitPingW_ = std::min(kCommitChunk, canvasW_);
+            commitPingH_ = std::min(kCommitChunk, canvasH_);
+            glGenTextures(1, &commitPingTex_);
+            glBindTexture(GL_TEXTURE_2D, commitPingTex_);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, commitPingW_, commitPingH_, 0, GL_RGBA,
+                         GL_UNSIGNED_BYTE, nullptr);
+            glBindTexture(GL_TEXTURE_2D, 0);
+        }
+        for (int y0 = clipped.y0; y0 < clipped.y1; y0 += commitPingH_) {
+            const int subH = std::min(commitPingH_, clipped.y1 - y0);
+            for (int x0 = clipped.x0; x0 < clipped.x1; x0 += commitPingW_) {
+                const int subW = std::min(commitPingW_, clipped.x1 - x0);
 
                 // Ping-pong de la sous-zone pour lire le dessous en linéaire Kubelka-Munk.
                 glBindFramebuffer(GL_READ_FRAMEBUFFER, activeFbo_);
-                glBindTexture(GL_TEXTURE_2D, pingPongTex_);
+                glBindTexture(GL_TEXTURE_2D, commitPingTex_);
                 glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, x0, y0, subW, subH);
                 glBindTexture(GL_TEXTURE_2D, 0);
 
@@ -1134,7 +1155,7 @@ void GlesRenderBackendImpl::commitWet(const CanvasRect& r) {
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
                 glUniform1i(commitPigWetTexLoc_, 0);
                 glActiveTexture(GL_TEXTURE1);
-                glBindTexture(GL_TEXTURE_2D, pingPongTex_);
+                glBindTexture(GL_TEXTURE_2D, commitPingTex_);
                 glUniform1i(commitPigDstTexLoc_, 1);
 
                 glBindVertexArray(vao_);

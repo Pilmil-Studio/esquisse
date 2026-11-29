@@ -209,7 +209,12 @@ inline void blendPigment(std::uint8_t* dst, std::uint8_t srcR, std::uint8_t srcG
         static_cast<float>(srcB) / 255.0f,
     };
     for (int c = 0; c < 3; ++c) {
-        const float dstSrgb = std::clamp((static_cast<float>(dst[c]) / 255.0f) / da, 0.0f, 1.0f);
+        // Le dessous est quantifié en 8 bits prémultipliés : sa couleur dé-prémultipliée n'est connue qu'à
+        // 0,75 / (255 * alpha) près. Si elle est dans ce bruit de la couleur du trait, c'est la même couleur : on la
+        // recale dessus. Sinon le bruit des bords à faible alpha se fige en liseré quand le trait repasse.
+        const float dstRaw = std::clamp((static_cast<float>(dst[c]) / 255.0f) / da, 0.0f, 1.0f);
+        const float snapE = 0.75f / (255.0f * da);
+        const float dstSrgb = (std::fabs(dstRaw - srcSrgb[c]) <= snapE) ? srcSrgb[c] : dstRaw;
         const float rd = std::clamp(std::pow(dstSrgb, 2.2f), 0.001f, 1.0f);
         const float rs = std::clamp(std::pow(srcSrgb[c], 2.2f), 0.001f, 1.0f);
         const float ksd = (1.0f - rd) * (1.0f - rd) / (2.0f * rd);

@@ -245,6 +245,7 @@ private:
     CanvasRect computeDabBounds(const Dab* dabs, int n) const noexcept;
     static CanvasRect unionRect(const CanvasRect& a, const CanvasRect& b) noexcept;
     CanvasRect clipToCanvas(const CanvasRect& r) const noexcept;
+    void flushPendingWetDabs();
 
     es_config cfg_{};
     RenderBackend* backend_ = nullptr;
@@ -314,6 +315,16 @@ private:
     CanvasRect strokeBounds_{};
     CanvasRect strokeFrameDirty_{};
     CanvasRect strokePrevScreenOnlyBounds_{};
+    CanvasRect postStrokeDirty_{};
+    bool strokePresentedAnyFrame_ = false;
+    std::vector<Dab> strokePendingWetDabs_;
+    std::vector<Dab> scratchCommitted_;
+    std::vector<Dab> scratchSymDabs_;
+    std::vector<Dab> scratchRawScreen_;
+    std::vector<Dab> scratchScreenOnly_;
+    std::vector<StrokeSample> scratchBatchFiltered_;
+    std::vector<StrokeSample> scratchStepFiltered_;
+    std::vector<BrushSample> scratchBrushSamples_;
     std::vector<Dab> strokeProvisionalDabs_;
     std::vector<BrushSample> strokeBrushSamples_;
 
