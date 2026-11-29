@@ -502,8 +502,9 @@ TEST(InputStageTest, StringPullStraightLineStopsRopeLengthBehindFingerAndNoCatch
         const float p = 0.2f + 0.7f * (static_cast<float>(i) / moveSteps);
         stage.add(makeRaw(x, startY, t, p), out);
     }
-    // Quelques échantillons immobiles au bout pour laisser le filtre 1€ se caler sur le doigt.
-    for (int i = 0; i < 6; ++i) {
+    // Arrêt de 250 ms au bout pour laisser le filtre 1€ se caler sur le doigt (le recalage immédiat sur le point
+    // brut a été retiré : il laissait passer le tremblement).
+    for (int i = 0; i < 30; ++i) {
         t += dt;
         stage.add(makeRaw(fingerTargetX, startY, t, 0.9f), out);
     }
