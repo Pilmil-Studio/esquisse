@@ -1,8 +1,12 @@
 package fr.pilmil.esquisse.canvas
 
 import android.util.Log
+import fr.pilmil.esquisse.BuildConfig
 
-/** Mesure temporaire (diagnostic de latence) : statistiques toutes les 60 images, tag « EsqPerf ». */
+/**
+ * Mesure de latence : statistiques toutes les 60 images, tag « EsqPerf ».
+ * Inactive hors debug et variante « mesure » (`BuildConfig.DIAGNOSTIC_LOGS`).
+ */
 internal object PerfProbe {
     private var n = 0
     private var latSum = 0.0
@@ -13,6 +17,7 @@ internal object PerfProbe {
     private var renMax = 0L
 
     fun record(latencyMs: Double, addNs: Long, renderNs: Long) {
+        if (!BuildConfig.DIAGNOSTIC_LOGS) return
         n++
         latSum += latencyMs
         if (latencyMs > latMax) latMax = latencyMs

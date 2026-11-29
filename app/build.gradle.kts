@@ -13,8 +13,10 @@ android {
         applicationId = "fr.pilmil.esquisse"
         minSdk = 29
         targetSdk = 36
-        versionCode = 10000
-        versionName = "0.1.0"
+        versionCode = System.getenv("ESQUISSE_VERSION_CODE")?.toIntOrNull() ?: 10000
+        versionName = System.getenv("ESQUISSE_VERSION_NAME") ?: "0.1.0"
+        // Journaux de diagnostic (EsqPerf, EsqStart, EsqOpen) : actifs seulement en debug et en « mesure ».
+        buildConfigField("boolean", "DIAGNOSTIC_LOGS", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
@@ -35,7 +37,24 @@ android {
         }
     }
 
+    signingConfigs {
+        // Clé de release fournie par l'environnement : aucun secret dans le dépôt.
+        val keystore = System.getenv("RELEASE_KEYSTORE")
+        if (keystore != null && file(keystore).exists()) {
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("RELEASE_STORE_PASSWORD")
+                keyAlias = System.getenv("RELEASE_KEY_ALIAS")
+                // Mot de passe de clé distinct si fourni, sinon celui du keystore (cas courant).
+                keyPassword = System.getenv("RELEASE_KEY_PASSWORD") ?: System.getenv("RELEASE_STORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            buildConfigField("boolean", "DIAGNOSTIC_LOGS", "true")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -43,6 +62,18 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            // Jamais de repli sur la clé de debug : un APK release mal signé serait inutilisable pour les mises à jour.
+            // L'absence de keystore est refusée plus bas, au moment où une tâche release est demandée.
+            signingConfig = signingConfigs.findByName("release")
+        }
+        // Mesure de performance sur appareil : mêmes optimisations que la release, mais signée avec la clé de
+        // debug et installée à côté de l'appli de debug (autre identifiant, autres données).
+        create("mesure") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            applicationIdSuffix = ".mesure"
+            matchingFallbacks += listOf("release")
+            buildConfigField("boolean", "DIAGNOSTIC_LOGS", "true")
         }
     }
 
@@ -58,6 +89,25 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+}
+
+// Le debug, la mesure et les tests n'ont pas besoin de keystore : on n'échoue que si une tâche release est demandée.
+gradle.taskGraph.whenReady {
+    val releaseTasks = setOf("assembleRelease", "bundleRelease", "packageRelease", "validateSigningRelease")
+    if (allTasks.any { it.project == project && it.name in releaseTasks }) {
+        val keystore = System.getenv("RELEASE_KEYSTORE")
+        if (keystore.isNullOrBlank() || !file(keystore).exists()) {
+            throw GradleException(
+                "Signature release impossible : RELEASE_KEYSTORE est absent ou ne pointe pas vers un fichier existant " +
+                    "(valeur : ${keystore ?: "non définie"}). Définissez RELEASE_KEYSTORE, RELEASE_STORE_PASSWORD, " +
+                    "RELEASE_KEY_ALIAS (et RELEASE_KEY_PASSWORD si elle diffère du mot de passe du keystore).",
+            )
+        }
+        val missing = listOf("RELEASE_STORE_PASSWORD", "RELEASE_KEY_ALIAS").filter { System.getenv(it).isNullOrBlank() }
+        if (missing.isNotEmpty()) {
+            throw GradleException("Signature release impossible : variable(s) manquante(s) : ${missing.joinToString()}.")
+        }
     }
 }
 
