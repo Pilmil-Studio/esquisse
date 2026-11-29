@@ -2,8 +2,12 @@
 
 #include "doc/doc_types.hpp"
 
+#include <condition_variable>
 #include <cstdint>
+#include <functional>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace esquisse {
@@ -37,9 +41,17 @@ struct JournalRecord {
 };
 
 /// Rédacteur de journal en ajout seul.
-/// ATTENTION : non thread-safe ; ne doit être utilisé que depuis le thread IO (`IoWorker`).
+/// ATTENTION : non thread-safe ; les écritures doivent être effectuées depuis un thread unique.
+///
+/// Note d'architecture (§7.4) : la persistance par fdatasync après STROKE_END est confiée
+/// à un thread d'arrière-plan dédié propre au JournalWriter. Ce fdatasync ne protège que d'une
+/// coupure de courant (une appli tuée par le système ne perd pas ce qui est écrit, le cache
+/// du système le garde). En cas de coupure de courant, au plus le dernier trait est perdu,
+/// comme le prévoit docs/architecture.md §7.4.
 class JournalWriter {
 public:
+    using SyncFn = std::function<bool(int fd)>;
+
     JournalWriter() = default;
     ~JournalWriter();
 
@@ -56,16 +68,34 @@ public:
 
     /// Ajoute un enregistrement en fin de fichier.
     /// `seq` doit être strictement croissante par rapport aux écritures précédentes de cette session.
-    /// Appelle `fdatasync` après chaque `STROKE_END`.
+    /// Déclenche une synchronisation en arrière-plan après chaque `STROKE_END`.
     DocStatus append(RecordType type, std::uint64_t seq, const std::vector<std::uint8_t>& payload);
 
-    /// Force l'écriture sur disque (`fdatasync`).
+    /// Force l'écriture sur disque (`fdatasync`) et attend la fin de toute synchronisation en cours.
     DocStatus sync();
 
+    /// Injecte une fonction de synchronisation personnalisée (point de test).
+    void setSyncFnForTesting(SyncFn sync_fn);
+
 private:
+    void syncWorkerLoop();
+
     int fd_ = -1;
     bool has_last_seq_ = false;
     std::uint64_t last_seq_ = 0;
+
+    // Synchronisation en arrière-plan (fdatasync)
+    SyncFn sync_fn_;
+    std::thread sync_thread_;
+    std::mutex sync_mutex_;
+    std::condition_variable sync_cv_;
+    std::uint64_t write_seq_ = 0;
+    std::uint64_t sync_request_seq_ = 0;
+    std::uint64_t sync_started_seq_ = 0;
+    std::uint64_t sync_done_seq_ = 0;
+    bool sync_in_progress_ = false;
+    bool sync_error_ = false;
+    bool stop_requested_ = false;
 };
 
 /// Résultat d'une lecture de journal.
