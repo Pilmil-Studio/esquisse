@@ -346,6 +346,9 @@ TEST(InputStageTest, TouchMajorRangePersistsAcrossStrokes) {
     InputStage stage;
     InputProfile profile;
     profile.touchMajorWeight = 1.0f;
+    // Ce test porte sur la surface de contact, pas sur la limite de pression au départ.
+    profile.simStartPressureMax = 1.0f;
+    profile.simPressureRisePerDp = 1.0f;
 
     // Trait 1 : établit la plage [10, 30] sur la session.
     stage.begin(makeRaw(0.0f, 0.0f, 0.0, -1.0f, 10.0f), profile, kIdentityView, kSmT510DpPerPx);

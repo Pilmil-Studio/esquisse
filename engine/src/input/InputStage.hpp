@@ -80,10 +80,10 @@ struct InputProfile {
     // Le modèle « lent = appui fort » ferait sinon gonfler le trait quand on ralentit ou
     // qu'on s'arrête (fin de trait, pause). Immobile, la pression ne bouge plus ; la baisse
     // (accélération) reste immédiate.
-    float simPressureRisePerDp = 0.02f;
+    float simPressureRisePerDp = 0.012f;
     // Pression maximale du premier point (simulée) : un doigt part toujours lentement, et « lent = appui fort »
     // donnait un tas au début de chaque trait. La pression monte ensuite avec la distance (simPressureRisePerDp).
-    float simStartPressureMax = 0.6f;
+    float simStartPressureMax = 0.35f;
 
     // Poids de la surface de contact (touchMajor) dans mix(p_vitesse, p_contact, w).
     float touchMajorWeight = 0.0f;
