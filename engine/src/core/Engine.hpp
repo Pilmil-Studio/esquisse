@@ -25,6 +25,8 @@
 
 namespace esquisse {
 
+class HistoryPreviewCache;
+
 class Engine {
 public:
     static constexpr std::size_t kMaxUndoRamBytes = 8u * 1024u * 1024u;
@@ -86,6 +88,9 @@ public:
     int historyCount();
     int historyFork(int step, const char* destDir);
     int historyPreview(int step, int maxSide, std::uint8_t* out, int* outW, int* outH);
+    void historyPreviewEnd();
+    // Ancienne implémentation (rejeu complet à chaque appel), gardée comme référence pour les tests.
+    int historyPreviewReference(int step, int maxSide, std::uint8_t* out, int* outW, int* outH);
     int timelapseOpen(int maxSide, int strokesPerFrame);
     int timelapseNext(std::uint8_t* out, int* outW, int* outH);
     void timelapseClose();
@@ -198,6 +203,8 @@ private:
     int applyLayerOp(const LayerOpPayload& op, bool updateBackend);
     int applyUndoRedo(bool isUndo);
     int replayJournal(const std::vector<JournalRecord>& records);
+    // Rejeu incrémental de records[begin, end) sans réinitialiser (fin sur une frontière d'étape).
+    int replayRecords(const std::vector<JournalRecord>& records, std::size_t begin, std::size_t end);
     int replaySingleStroke(const StrokeBeginPayload& beginData, const std::vector<StrokeSample>& samples);
     int replaySingleRecord(const JournalRecord& rec, bool& inStroke, StrokeBeginPayload& strokeBegin,
                            std::vector<StrokeSample>& strokeSamples, bool& outStepCompleted);
@@ -321,6 +328,10 @@ private:
         void operator()(TimelapseState* p) const noexcept;
     };
     std::unique_ptr<TimelapseState, TimelapseDeleter> timelapse_;
+
+    // Aperçus de la frise : moteur temporaire persistant (cf. HistoryPreview.hpp).
+    friend class HistoryPreviewCache;
+    std::unique_ptr<HistoryPreviewCache> historyPreview_;
 };
 
 } // namespace esquisse

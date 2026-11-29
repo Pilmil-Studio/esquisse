@@ -310,6 +310,10 @@ int es_history_preview(es_engine* e, int step, int max_side, uint8_t* out, int* 
     });
 }
 
+void es_history_preview_end(es_engine* e) {
+    guardCall(e, [](esquisse::Engine& eng) { eng.historyPreviewEnd(); return 0; });
+}
+
 int es_timelapse_open(es_engine* e, int max_side, int strokes_per_frame) {
     return guardCall(e, [=](esquisse::Engine& eng) {
         return eng.timelapseOpen(max_side, strokes_per_frame);

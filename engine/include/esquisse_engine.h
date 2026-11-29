@@ -165,6 +165,8 @@ int  es_history_preview(es_engine* e, int step, int max_side, uint8_t* out, int*
 int  es_timelapse_open(es_engine* e, int max_side, int strokes_per_frame);
 int  es_timelapse_next(es_engine* e, uint8_t* out, int* out_w, int* out_h);   /* 1 = image, 0 = fin */
 void es_timelapse_close(es_engine* e);
+/* v2.3 : libère le moteur d'aperçu persistant de la frise (appeler à la fermeture de la frise). */
+void es_history_preview_end(es_engine* e);
 
 /* --- Stabilisation (v2.2, 29 nov. 2026) ------------------------------------------------------------ */
 /* amount 0..1 : 0 = trait brut (seul le filtrage minimal anti-tremblement), 1 = encrage très lissé. Règle d'un seul

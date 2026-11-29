@@ -16,6 +16,7 @@
 
 #include "doc/checkpointer.hpp"
 #include "doc/posix_io.hpp"
+#include "core/HistoryPreview.hpp"
 #include "formats/FormatTypes.hpp"
 #include "formats/JpegWriter.hpp"
 #include "formats/OraCodec.hpp"
@@ -2328,6 +2329,24 @@ int Engine::historyFork(int step, const char* destDir) {
 }
 
 int Engine::historyPreview(int step, int maxSide, std::uint8_t* out, int* outW, int* outH) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    if (step < 0 || maxSide <= 0 || out == nullptr || outW == nullptr || outH == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    flushAndCollectReadbacks();
+    if (!historyPreview_) {
+        historyPreview_ = std::make_unique<HistoryPreviewCache>(*this);
+    }
+    return historyPreview_->preview(step, maxSide, out, outW, outH);
+}
+
+void Engine::historyPreviewEnd() {
+    historyPreview_.reset();
+}
+
+int Engine::historyPreviewReference(int step, int maxSide, std::uint8_t* out, int* outW, int* outH) {
     if (!docOpen_ || !tileStore_ || strokeActive_ || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }

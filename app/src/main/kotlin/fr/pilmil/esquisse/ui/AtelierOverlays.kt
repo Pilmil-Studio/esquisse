@@ -25,6 +25,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -204,7 +205,10 @@ fun HistoryStrip(
     var step by remember(count) { mutableIntStateOf(count) }
     var big by remember(count) { mutableStateOf<Bitmap?>(null) }
 
-    // Les vignettes sont demandées une par une : chacune relit le journal sur le thread de rendu.
+    // Fermeture de la frise : libère le moteur d'aperçu persistant.
+    DisposableEffect(controller) { onDispose { controller.endPreview() } }
+
+    // Les vignettes sont demandées une par une ; le moteur d'aperçu rejoue seulement les étapes manquantes.
     LaunchedEffect(samples) {
         for (s in samples) {
             if (cache.containsKey(s)) continue
@@ -214,6 +218,9 @@ fun HistoryStrip(
     }
     LaunchedEffect(step, count) {
         if (count <= 0) return@LaunchedEffect
+        // Basse résolution pendant le glissement, résolution finale quand le curseur s'arrête.
+        val low = suspendCoroutine<Bitmap?> { k -> controller.requestPreview(step, 128) { k.resume(it) } }
+        if (low != null) big = low
         kotlinx.coroutines.delay(300)
         val bmp = suspendCoroutine<Bitmap?> { k -> controller.requestPreview(step, 192) { k.resume(it) } }
         if (bmp != null) big = bmp

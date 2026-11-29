@@ -1,4 +1,5 @@
 #include "core/Engine.hpp"
+#include "core/HistoryPreview.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -448,6 +449,7 @@ int Engine::openDocument(const char* dir) {
 }
 
 int Engine::appendJournal(RecordType type, const std::vector<std::uint8_t>& payload, std::uint64_t* outSeq) {
+    historyPreview_.reset();  // le journal change : le moteur d'aperçu est périmé
     const std::uint64_t seq = nextSeq_;
     const DocStatus st = journal_.append(type, seq, payload);
     if (st != DocStatus::Ok) {
@@ -2664,6 +2666,16 @@ int Engine::replayJournal(const std::vector<JournalRecord>& records) {
     return ES_OK;
 }
 
+int Engine::replayRecords(const std::vector<JournalRecord>& records, std::size_t begin, std::size_t end) {
+    end = std::min(end, records.size());
+    if (begin >= end) {
+        return ES_OK;
+    }
+    const std::vector<JournalRecord> slice(records.begin() + static_cast<std::ptrdiff_t>(begin),
+                                           records.begin() + static_cast<std::ptrdiff_t>(end));
+    return replayJournal(slice);
+}
+
 int Engine::runCheckpointInternal() {
     if (!docOpen_) {
         return ES_ERR_STATE;
@@ -2749,6 +2761,7 @@ int Engine::closeDocument() {
     if (!docOpen_) {
         return ES_ERR_STATE;
     }
+    historyPreview_.reset();
     if (strokeActive_) {
         abortProvisionalStroke(true);
     }
@@ -2913,6 +2926,9 @@ void Engine::trim(int level) {
         return;
     }
     tileStore_->trim(level);
+    if (level >= 1) {
+        historyPreview_.reset();
+    }
     if (level >= 2) {
         spillAllUndoToDisk();
         for (auto& entry : redoStack_) {

@@ -21,11 +21,14 @@ import fr.pilmil.esquisse.export.PdfSheetInput
 import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.timelapse.TimelapseEncoder
 import fr.pilmil.esquisse.timelapse.TimelapseFrameSource
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.ByteBuffer
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -374,21 +377,42 @@ class AtelierController(
 
     // ---- Frise d'historique ----
 
+    private class PreviewRequest(val step: Int, val onReady: (Bitmap?) -> Unit)
+
+    // Une seule demande en attente par taille (les vignettes 96 px de la frise et l'aperçu courant ne
+    // s'écrasent pas entre eux) : une demande remplacée avant d'être servie reçoit null.
+    private val pendingPreview = ConcurrentHashMap<Int, AtomicReference<PreviewRequest?>>()
+    private val previewScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     fun requestPreview(step: Int, maxSide: Int, onReady: (Bitmap?) -> Unit) {
+        val slot = pendingPreview.getOrPut(maxSide) { AtomicReference(null) }
+        slot.getAndSet(PreviewRequest(step, onReady))?.let { old -> postMain { old.onReady(null) } }
         view.runOnEngine { e ->
+            // Dernière valeur demandée ; null si une tâche précédente l'a déjà servie.
+            val req = slot.getAndSet(null) ?: return@runOnEngine
             val raw = ByteArray(maxSide * maxSide * 4)
-            val dims = e.historyPreview(step, maxSide, raw)
-            val bmp = dims?.let {
-                val px = IntArray(it.first * it.second)
-                for (i in px.indices) {
-                    val o = i * 4
-                    px[i] = 0xFF000000.toInt() or ((raw[o].toInt() and 0xFF) shl 16) or
-                        ((raw[o + 1].toInt() and 0xFF) shl 8) or (raw[o + 2].toInt() and 0xFF)
-                }
-                Bitmap.createBitmap(px, it.first, it.second, Bitmap.Config.ARGB_8888)
+            val dims = e.historyPreview(req.step, maxSide, raw)
+            if (dims == null) {
+                postMain { req.onReady(null) }
+                return@runOnEngine
             }
-            postMain { onReady(bmp) }
+            // Conversion hors du thread moteur : RGBA du moteur = ordre mémoire d'ARGB_8888 ; vignette opaque.
+            previewScope.launch {
+                val bmp = runCatching {
+                    Bitmap.createBitmap(dims.first, dims.second, Bitmap.Config.ARGB_8888).also {
+                        it.copyPixelsFromBuffer(ByteBuffer.wrap(raw, 0, dims.first * dims.second * 4))
+                        it.setHasAlpha(false)
+                    }
+                }.getOrNull()
+                postMain { req.onReady(bmp) }
+            }
         }
+    }
+
+    /** La frise se ferme : libère le moteur d'aperçu persistant. */
+    fun endPreview() {
+        pendingPreview.values.forEach { slot -> slot.getAndSet(null)?.let { old -> postMain { old.onReady(null) } } }
+        view.runOnEngine { e -> e.historyPreviewEnd() }
     }
 
     fun createVariant(step: Int, scope: kotlinx.coroutines.CoroutineScope) {

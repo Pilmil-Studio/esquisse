@@ -463,6 +463,13 @@ class EsquisseEngine(
         return if (rc == EsquisseConstants.ES_OK) dims[0] to dims[1] else null
     }
 
+    /** Libère le moteur d'aperçu persistant de la frise (à appeler quand elle se ferme). */
+    fun historyPreviewEnd() {
+        assertGlThread()
+        val h = handle
+        if (h != 0L) nativeHistoryPreviewEnd(h)
+    }
+
     fun timelapseOpen(maxSide: Int, strokesPerFrame: Int): Int =
         callInt { nativeTimelapseOpen(it, maxSide, strokesPerFrame) }
 
@@ -642,6 +649,7 @@ class EsquisseEngine(
     private external fun nativeTimelapseOpen(handle: Long, maxSide: Int, strokesPerFrame: Int): Int
     private external fun nativeTimelapseNext(handle: Long, out: ByteArray, dims: IntArray): Int
     private external fun nativeTimelapseClose(handle: Long)
+    private external fun nativeHistoryPreviewEnd(handle: Long)
     private external fun nativeIdle(handle: Long, budgetUs: Int): Int
 
     companion object {

@@ -680,6 +680,13 @@ ES_JNI(void, nativeTimelapseClose)(JNIEnv*, jobject, jlong handle) {
     }
 }
 
+ES_JNI(void, nativeHistoryPreviewEnd)(JNIEnv*, jobject, jlong handle) {
+    es_engine* e = engineOf(handle);
+    if (e != nullptr) {
+        es_history_preview_end(e);
+    }
+}
+
 ES_JNI(jint, nativeIdle)(JNIEnv*, jobject, jlong handle, jint budgetUs) {
     es_engine* e = engineOf(handle);
     return e != nullptr ? es_idle(e, budgetUs) : 0;
