@@ -1,0 +1,201 @@
+#pragma once
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+#include "brush/BrushParams.hpp"
+#include "brush/StrokeBuilder.hpp"
+#include "core/RecordCodec.hpp"
+#include "core/RenderBackend.hpp"
+#include "doc/doc_state.hpp"
+#include "doc/journal.hpp"
+#include "doc/tile_pack.hpp"
+#include "esquisse_engine.h"
+#include "input/InputStage.hpp"
+#include "tiles/TileStore.hpp"
+
+namespace esquisse {
+
+class Engine {
+public:
+    static constexpr std::size_t kMaxUndoRamBytes = 8u * 1024u * 1024u;
+    static constexpr std::size_t kMaxUndoSteps = 200u;
+    static constexpr std::uint32_t kCheckpointStrokeInterval = 50u;
+
+    Engine(const es_config& cfg, RenderBackend* backend);
+    ~Engine();
+
+    Engine(const Engine&) = delete;
+    Engine& operator=(const Engine&) = delete;
+
+    // --- Cycle de vie du document ---
+    int openDocument(const char* dir);
+    int checkpoint();
+    int closeDocument();
+
+    // --- Calques ---
+    int addLayer(int index);
+    int removeLayer(int id);
+    int setActiveLayer(int id);
+    int setLayerProps(int id, float opacity, int blendMode, bool visible, bool alphaLock, bool clip);
+
+    // --- Trait ---
+    int beginStroke(int brush, float baseRadius, std::uint32_t color, float opacity,
+                    std::uint64_t seed, const float viewScreenToCanvas[9],
+                    const es_raw_sample* first);
+    int addStrokeSamples(const es_raw_sample* samples, int n);
+    int cancelStroke();
+    int endStroke();
+
+    // --- Historique ---
+    int undo();
+    int redo();
+
+    // --- Rendu et mémoire ---
+    int glInit();
+    void glRelease();
+    void renderFront(const float viewCanvasToScreen[9], const es_raw_sample* predicted, int n);
+    void renderFull(const float viewCanvasToScreen[9]);
+    void trim(int level);
+    void memStats(es_mem_stats* out) const noexcept;
+
+    // --- Accesseurs internes pour tests ---
+    bool isDocumentOpen() const noexcept { return docOpen_; }
+    std::uint32_t activeLayerId() const noexcept { return activeLayerId_; }
+    const std::vector<LayerState>& layers() const noexcept { return layers_; }
+    const TileStore* tileStore() const noexcept { return tileStore_.get(); }
+    TileStore* tileStore() noexcept { return tileStore_.get(); }
+
+private:
+    struct UndoTileSnapshot {
+        enum class Kind : std::uint8_t { Empty, Uniform, Compressed, Raw, Spilled };
+        TileKey key = 0;
+        Kind kind = Kind::Empty;
+        std::uint32_t uniformColor = 0;
+        std::vector<std::uint8_t> data;
+        ColdHandle coldHandle = 0;
+    };
+
+    struct UndoEntry {
+        std::vector<UndoTileSnapshot> tiles;
+        bool spilled = false;
+        std::size_t ramBytes = 0;
+    };
+
+    struct PendingUndoEntry {
+        std::uint64_t id = 0;
+        std::size_t remainingTiles = 0;
+        UndoEntry entry;
+    };
+
+    struct ReadbackItem {
+        ReadbackTicket ticket = 0;
+        TileKey key = 0;
+        std::uint64_t undoEntryId = 0;
+    };
+
+    // --- Helpers internes ---
+    int docStatusToEs(DocStatus s) const noexcept;
+    bool backendReady() const noexcept;
+    int findLayerIndex(std::uint32_t id) const noexcept;
+    bool hasMultiplyAbove(int layerIndex) const noexcept;
+    void renumberLayers() noexcept;
+
+    int appendJournal(RecordType type, const std::vector<std::uint8_t>& payload, std::uint64_t* outSeq = nullptr);
+    void collectReadyReadbacks();
+    void flushAndCollectReadbacks();
+    void enqueueTileReadback(TileKey key, std::uint64_t undoEntryId, ReadbackTicket ticket);
+
+    UndoTileSnapshot captureSnapshotFromStore(TileKey key);
+    bool decodeSnapshotToPixels(const UndoTileSnapshot& snap, std::vector<std::uint8_t>& outPixels, bool& outIsEmpty);
+    void enforceUndoLimits();
+    bool spillUndoEntry(UndoEntry& entry);
+    void spillAllUndoToDisk();
+    void purgeLayerHistory(std::uint32_t layerId);
+    void recomputeUndoRamBytes() noexcept;
+
+    void uploadActiveLayerToBackend(bool clearEmptyTiles);
+    void rebuildComposite(RenderBackend::Composite which);
+    void rebuildAllComposites();
+
+    int applyLayerOp(const LayerOpPayload& op, bool updateBackend);
+    int applyUndoRedo(bool isUndo);
+    int replayJournal(const std::vector<JournalRecord>& records);
+    int replaySingleStroke(const StrokeBeginPayload& beginData, const std::vector<StrokeSample>& samples);
+
+    void abortProvisionalStroke(bool writeJournal);
+    int runCheckpointInternal();
+    void resetDocumentState() noexcept;
+
+    CanvasRect computeDabBounds(const Dab* dabs, int n) const noexcept;
+    static CanvasRect unionRect(const CanvasRect& a, const CanvasRect& b) noexcept;
+    CanvasRect clipToCanvas(const CanvasRect& r) const noexcept;
+
+    es_config cfg_{};
+    RenderBackend* backend_ = nullptr;
+    std::uint16_t tilesX_ = 0;
+    std::uint16_t tilesY_ = 0;
+
+    bool docOpen_ = false;
+    std::string docDir_;
+    TilePack tilesPack_;
+    TilePack undoPack_;
+    JournalWriter journal_;
+    std::unique_ptr<TileStore> tileStore_;
+    std::atomic<const TileStore*> atomicTileStore_{nullptr};
+
+    DocState committedState_{};
+    std::vector<LayerState> layers_;
+    std::uint32_t nextLayerId_ = 1;
+    std::uint32_t activeLayerId_ = 1;
+
+    std::uint64_t nextSeq_ = 1;
+    std::uint64_t lastCompletedSeq_ = 0;
+    std::uint32_t strokesSinceCheckpoint_ = 0;
+    std::unordered_set<TileKey> dirtyKeys_;
+    std::vector<JournalRecord> deferredReplay_;
+
+    // --- Trait actif ---
+    bool strokeActive_ = false;
+    InputStage input_{};
+    StrokeBuilder strokeBuilder_{};
+    std::uint32_t strokeLayerId_ = 0;
+    BrushParams strokeParams_{};
+    std::uint32_t strokeColor_ = 0xFF000000u;
+    float strokeOpacity_ = 1.0f;
+    std::uint64_t strokeSeed_ = 0;
+    float strokeView_[9] = {1.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f};
+    RawSample strokeFirstRaw_{};
+    bool strokeHadAdd_ = false;
+    float strokeLastPressure_ = 0.5f;
+    CanvasRect strokeBounds_{};
+    CanvasRect strokeFrameDirty_{};
+    CanvasRect strokePrevScreenOnlyBounds_{};
+    std::vector<Dab> strokeProvisionalDabs_;
+
+    // --- Relectures et historique ---
+    std::deque<ReadbackItem> readbackQueue_;
+    std::unordered_map<TileKey, std::uint32_t> pendingCountPerKey_;
+    std::deque<PendingUndoEntry> pendingUndoEntries_;
+    std::uint64_t nextUndoEntryId_ = 1;
+
+    std::deque<UndoEntry> undoStack_;
+    std::deque<UndoEntry> redoStack_;
+    std::size_t undoRamBytesCur_ = 0;
+    std::atomic<std::uint32_t> undoRamBytesAtomic_{0};
+    std::atomic<std::uint32_t> readbackPendingAtomic_{0};
+
+    // Tampons temporaires réutilisables (thread GL uniquement)
+    std::vector<std::uint8_t> scratchTileA_;
+    std::vector<std::uint8_t> scratchTileB_;
+    std::vector<std::uint8_t> scratchCompress_;
+};
+
+} // namespace esquisse

@@ -1,0 +1,85 @@
+#pragma once
+// Contrat entre le cœur du moteur (engine/src/core) et un rendu (CPU de référence, GLES 3.0, plus tard Metal).
+// Référence : docs/architecture.md §2, §6. Ne pas modifier sans mettre à jour ce document.
+//
+// Conventions :
+// - pixels RGBA8, alpha prémultiplié, mélange en espace sRGB (D7) ;
+// - coordonnées de toile en pixels, origine en haut à gauche ;
+// - tuile = 256×256 pixels (kTileSize), indices (tx, ty) ;
+// - toutes les méthodes sont appelées depuis un seul thread (le thread GL sur Android).
+#include <cstdint>
+#include <vector>
+
+#include "brush/BrushParams.hpp"
+
+namespace esquisse {
+
+struct CanvasRect {            // rectangle en pixels de toile, bornes incluses-exclues [x0, x1) × [y0, y1)
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    bool empty() const noexcept { return x1 <= x0 || y1 <= y0; }
+};
+
+enum class BlendMode : std::int32_t { Normal = 0, Multiply = 1 };
+
+// Style d'un trait en cours, fixé à beginStroke.
+struct StrokeStyle {
+    std::uint32_t rgba = 0xFF000000u;  // couleur non prémultipliée, 0xAARRGGBB (A ignoré)
+    float opacity = 1.0f;              // opacité du trait : plafond de couverture appliqué à la fusion
+    bool erase = false;                // gomme : destination-out
+    float hardness = 0.7f;             // dureté de la pointe (BrushParams::hardness)
+    float grainStrength = 0.0f;        // grain papier ; un rendu peut l'ignorer (le CPU de référence l'ignore)
+};
+
+// Ticket de relecture asynchrone d'une tuile du calque actif.
+using ReadbackTicket = std::uint64_t;
+
+class RenderBackend {
+public:
+    virtual ~RenderBackend() = default;
+
+    // --- Ressources -----------------------------------------------------------------------------
+    // Alloue below, active, wet (couverture 16 bits : en 8 bits l'accumulation plafonne sous l'opacité aux faibles flows), above à la taille de la toile. Contenu initial : transparent.
+    virtual bool init(int canvasW, int canvasH) = 0;
+    // Libère toutes les ressources. Toute relecture en cours est perdue : l'appelant fait flushReadbacks() avant.
+    virtual void release() = 0;
+    virtual bool ready() const = 0;
+
+    // --- Calque actif ---------------------------------------------------------------------------
+    // Remplace une tuile du calque actif. pixels == nullptr : tuile transparente.
+    virtual void uploadActiveTile(int tx, int ty, const std::uint8_t* pixels) = 0;
+
+    // --- Trait en cours (masque humide, §6.2) ---------------------------------------------------
+    virtual void beginStroke(const StrokeStyle& style) = 0;
+    // Tamponne dans le masque humide. Accumulation : wet = wet + (1 − wet) × couverture × flow, bornée à 1.
+    // Un passage répété au même endroit ne dépasse donc jamais l'opacité du trait.
+    virtual void stampWet(const Dab* dabs, int n) = 0;
+    // Remet le masque humide à zéro sur ce rectangle (annulation d'un trait provisoire, ou avant de retamponner).
+    virtual void clearWet(const CanvasRect& r) = 0;
+    // Fusionne le masque humide dans le calque actif sur ce rectangle, avec le style du trait, puis l'efface.
+    // Normal : active = active ⊕ (couleur × wet × opacité) ; gomme : active × (1 − wet × opacité).
+    virtual void commitWet(const CanvasRect& r) = 0;
+
+    // --- Relecture du calque actif vers le magasin (§6.4) ---------------------------------------
+    virtual ReadbackTicket requestReadback(int tx, int ty) = 0;
+    // true quand la tuile est disponible ; écrit alors 256×256×4 octets dans out. Un ticket ne se lit qu'une fois.
+    virtual bool pollReadback(ReadbackTicket t, std::uint8_t* out) = 0;
+    // Termine toutes les relectures en cours (attente bloquante). Les tickets restent lisibles par pollReadback.
+    virtual void flushReadbacks() = 0;
+
+    // --- Composites below / above, reconstruits tuile par tuile (§6.5) --------------------------
+    enum class Composite { Below, Above };
+    // Vide le composite (transparent), puis l'appelant envoie les tuiles des calques du bas vers le haut.
+    virtual void beginComposite(Composite which) = 0;
+    virtual void compositeTile(Composite which, int tx, int ty, const std::uint8_t* pixels,
+                               float opacity, BlendMode mode) = 0;
+    virtual void endComposite(Composite which) = 0;
+
+    // --- Affichage --------------------------------------------------------------------------------
+    // view : matrice 3×3 ligne par ligne, toile → écran. Compose : fond papier, below, active (+ wet avec le style
+    // du trait), above, puis les tampons provisoires et prédits, à l'écran seulement (jamais dans wet ni active).
+    // dirty : rectangle de toile à recomposer ; vide = tout l'écran.
+    virtual void present(const float view[9], const CanvasRect& dirty,
+                         const Dab* screenOnlyDabs, int nScreenOnly) = 0;
+};
+
+} // namespace esquisse

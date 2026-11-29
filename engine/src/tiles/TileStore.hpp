@@ -64,6 +64,10 @@ public:
     // level 2 : en plus, WARM non épinglées/non GPU_PENDING -> COLD.
     void trim(int level);
 
+    // Passage en arrière-plan : trim(2) puis libération des blocs de 4 Mo vides du pool.
+    // Renvoie le nombre d'octets rendus au système par le pool.
+    std::size_t releaseMemory();
+
     TileState state(TileKey key) const noexcept;
 
     // Lecture sans verrou des compteurs atomiques (appelable depuis tout thread).
@@ -71,6 +75,9 @@ public:
 
     // Mémoire réellement réservée par l'arène, tampons libres compris (thread GL).
     std::size_t arenaBackingBytes() const noexcept { return arena_.backingBytes(); }
+
+    // Nombre de blocs de 4 Mo actuellement alloués par le pool (thread GL).
+    std::size_t poolChunkCount() const noexcept { return pool_.chunkCount(); }
 
 private:
     static constexpr std::uint32_t kInvalidIndex = 0xFFFFFFFFu;

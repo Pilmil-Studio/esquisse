@@ -11,7 +11,7 @@ Statut : **décisions de conception, à confirmer par le test de faisabilité su
 | # | Décision | Raison | Alternative écartée |
 | :--- | :--- | :--- | :--- |
 | D1 | **Moteur raster maison** (C++17, NDK) | Contrôle total de la mémoire (pool de tuiles hors tas Java), testable sur PC, réutilisable plus tard sur iOS via KMP `cinterop` | `androidx.ink` : modèle de traits vectoriels avec son propre rendu, sans magasin de tuiles, sans estompe ni mélange de pigments |
-| D2 | **Rendu OpenGL ES 3.0 minimum**, en C++ | Instanciation (tampons de brosse en un appel), PBO pour la relecture asynchrone, textures `R8`. Présent sur la quasi-totalité des tablettes visées (Mali-G71 sur la `SM-T510`) | GLES 2.0 : pas de PBO ni d'instanciation, double travail pour un parc devenu marginal ; Vulkan : pilotes instables sur l'entrée de gamme |
+| D2 | **Rendu OpenGL ES 3.0 minimum**, en C++ | Instanciation (tampons de brosse en un appel), PBO pour la relecture asynchrone, textures 16 bits pour le masque humide. Présent sur la quasi-totalité des tablettes visées (Mali-G71 sur la `SM-T510`) | GLES 2.0 : pas de PBO ni d'instanciation, double travail pour un parc devenu marginal ; Vulkan : pilotes instables sur l'entrée de gamme |
 | D3 | **`androidx.graphics:graphics-core`** (`GLFrontBufferedRenderer`) sur une `SurfaceView` intégrée à Compose par `AndroidView` | Rendu *front-buffer* basse latence sans écrire de gestion EGL | `GLSurfaceView` seule : latence d'une à deux images de plus |
 | D4 | **Interface en Kotlin + Jetpack Compose**, avec `pilmil-core` en build composite, comme les autres applis Pilmil | Cohérence de l'écosystème, chemin KMP déjà documenté | — |
 | D5 | **Deux étages dans le moteur C++** : `engine/src/input` décide *ce que la main a voulu tracer* (1€ Filter, préservation des sommets, pression réelle ou simulée) ; `engine/src/brush` décide *comment l'encre se dépose* (courbe, rééchantillonnage, dynamique, effilements, tampons). Kotlin ne fait que convertir les `MotionEvent` et arbitrer trait / geste. *(Révisé le 28 nov. 2026 : le prototype de ressenti a tout écrit en C++, et ses réglages se reprennent tels quels.)* | Le journal enregistre la **sortie de l'étage `input`** : le rejeu ne dépend ni du filtre ni de ses réglages. Les deux étages se testent sur PC et resteront communs à un futur portage iOS | Filtrage et pression en Kotlin : obligerait à réécrire le prototype et à dupliquer la logique pour iOS |
@@ -90,7 +90,7 @@ Chaque tuile est dans un de ces états :
 
 ### 4.2 Budget cible sur la `SM-T510` (révise `docs/conception.md` §8)
 
-L'architecture ajoute trois postes au budget initial : le masque de trait humide, l'anneau de relecture et les tuiles de travail. Le pool est réduit d'autant.
+L'architecture ajoute trois postes au budget initial : le masque de trait humide, l'anneau de relecture et les tuiles de travail. Le pool est réduit d'autant (29 nov. 2026 : masque passé en 16 bits, +4 Mo pris sur le pool).
 
 | Poste | Mo |
 | :--- | ---: |
@@ -98,10 +98,10 @@ L'architecture ajoute trois postes au budget initial : le masque de trait humide
 | Tampons d'affichage | ~28 |
 | Composite « dessous » + composite « dessus » (RGBA8 `2048²`) | 32 |
 | Calque actif (RGBA8 `2048²`) | 16 |
-| **Masque de trait humide** (`R8` `2048²`, §6.2) | 4 |
+| **Masque de trait humide** (16 bits `2048²`, §6.2) | 8 |
 | **Anneau de relecture** (8 PBO de tuile) | 2 |
 | **Tuiles de travail GPU** (composition tuile par tuile) | 1 |
-| Pool décompressé | 26 |
+| Pool décompressé | 22 |
 | Arène compressée | 16 |
 | Historique en RAM | 8 |
 | Brosses et textures | 5 |
@@ -152,7 +152,7 @@ Côté Kotlin, les étapes 1 à 4 et 7 travaillent sur un type d'échantillon pr
 ### 6.1 Ce que le GPU contient
 - `below` : composite de tous les calques sous le calque actif ;
 - `active` : le calque actif ;
-- `wet` : masque `R8` du trait en cours ;
+- `wet` : masque 16 bits du trait en cours ;
 - `above` : composite de tous les calques au-dessus du calque actif ;
 - les textures de brosse (pointes et grains).
 
@@ -166,6 +166,7 @@ Pour les brosses à couleur uniforme (crayon, feutre, encre, aquarelle simple, g
 2. L'affichage recompose **seulement le rectangle modifié** : `below`, puis `active` combiné à `wet` × couleur, puis `above`, avec la transformation de vue (zoom, rotation), limité par `glScissor`.
 3. Les tampons **prédits** sont dessinés par-dessus, à l'écran seulement. L'image suivante recompose aussi le rectangle de la prédiction précédente : elle disparaît d'elle-même.
 4. **Annuler un trait provisoire** = effacer `wet` sur sa zone et recomposer. Rien à restaurer.
+5. **Masque en 16 bits** (décision du 29 nov. 2026) : en 8 bits, l'accumulation `wet + (1 − wet) × c` arrondie cessait de progresser avant le plein aux faibles flows (~254/255 à 0,3, ~245/255 à 0,05) : le cœur du trait restait sous l'opacité demandée. Le masque passe en 16 bits (`R16F` ou `R16` normalisé sur GPU, `uint16` dans le rendu CPU), pour 4 Mo de plus en `2048²`, pris sur le pool. Testé dans `engine/tests/render_cpu/`.
 
 Brosses à **mélange** (estompe, mélange de pigments, gouache qui tire la couleur) : tampons appliqués directement dans `active`, avec lecture du pixel existant par `EXT/ARM_shader_framebuffer_fetch` si disponible, sinon copie de la zone dans une tuile de travail avant chaque lot (FBO ping-pong). L'annulation provisoire recharge alors la zone depuis le magasin, qui contient encore l'état d'avant le trait.
 
@@ -262,59 +263,13 @@ Six `float` consécutifs dans un `FloatArray` :
 | `tilt` | radians, 0 = vertical (0 si inconnu) |
 | `orientation` | radians (0 si inconnu) |
 
-### 9.2 API C du moteur (`engine/include/esquisse_engine.h`)
+### 9.2 API C du moteur et interface de rendu
 
-```c
-typedef struct es_engine es_engine;
+Les deux contrats sont écrits en code et **font foi** :
+- **`engine/include/esquisse_engine.h`** : l'API C appelée par Kotlin (JNI). Révisée le 29 nov. 2026 après D5 : le trait reçoit des **échantillons bruts d'écran** (`es_raw_sample`) avec la matrice de vue, et le moteur fait le filtrage et la pression lui-même. Le rendu est fourni à `es_engine_create`.
+- **`engine/src/core/RenderBackend.hpp`** : l'interface entre le cœur du moteur et un rendu (CPU de référence pour les tests, GLES 3.0 sur Android, plus tard Metal). Masque humide, fusion, relecture asynchrone, composites tuile par tuile, affichage.
 
-typedef struct {
-  uint32_t budget_bytes;      /* budget total moteur (§4.3) */
-  uint32_t canvas_w, canvas_h;
-  const char* cache_dir;      /* stockage interne de l'appli */
-} es_config;
-
-typedef struct {
-  uint32_t pool_used, pool_total;       /* emplacements */
-  uint32_t arena_bytes, undo_ram_bytes;
-  uint32_t tiles_hot, tiles_warm, tiles_cold;
-  uint32_t readback_pending;
-} es_mem_stats;
-
-/* Cycle de vie : thread GL sauf mention contraire */
-es_engine* es_engine_create(const es_config* cfg);
-void es_engine_destroy(es_engine* e);
-int  es_doc_open(es_engine* e, const char* dir);   /* inclut la récupération */
-int  es_doc_checkpoint(es_engine* e);
-int  es_doc_close(es_engine* e);
-
-/* Calques */
-int  es_layer_add(es_engine* e, int index);         /* renvoie l'id */
-int  es_layer_remove(es_engine* e, int id);
-int  es_layer_set_active(es_engine* e, int id);
-int  es_layer_set_props(es_engine* e, int id, float opacity, int blend_mode, int visible, int alpha_lock, int clip);
-
-/* Trait */
-void es_stroke_begin(es_engine* e, int brush_id, const float* brush_params, int n_params, uint32_t rgba, uint64_t seed);
-void es_stroke_add(es_engine* e, const float* samples, int n_samples);
-void es_stroke_cancel(es_engine* e);
-void es_stroke_end(es_engine* e);
-
-/* Historique */
-int  es_undo(es_engine* e);
-int  es_redo(es_engine* e);
-
-/* Rendu : contexte GL courant */
-int  es_gl_init(es_engine* e);
-void es_gl_release(es_engine* e);
-void es_render_front(es_engine* e, const float view[9], const float* predicted, int n_predicted);
-void es_render_full(es_engine* e, const float view[9]);
-
-/* Mémoire */
-void es_trim(es_engine* e, int level);
-void es_mem_stats_get(const es_engine* e, es_mem_stats* out);   /* tout thread */
-```
-
-Codes de retour : `0` = succès, négatif = erreur (`-1` mémoire, `-2` E/S, `-3` fichier corrompu, `-4` argument). Aucune exception C++ ne traverse l'API.
+Codes de retour : `0` = succès, négatif = erreur. Aucune exception C++ ne traverse l'API.
 
 Côté Kotlin, `EsquisseEngine` expose les mêmes fonctions en `external fun` et vérifie qu'elles sont appelées sur le thread GL (assertion en debug).
 
