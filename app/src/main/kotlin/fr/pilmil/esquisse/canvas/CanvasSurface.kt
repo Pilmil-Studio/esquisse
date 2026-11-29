@@ -35,6 +35,7 @@ import fr.pilmil.esquisse.input.PointerTool
 import fr.pilmil.esquisse.input.TouchAction
 import fr.pilmil.esquisse.input.ViewTransform
 import fr.pilmil.esquisse.library.ThumbnailService
+import fr.pilmil.esquisse.library.ViewRestore
 import java.io.File
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -124,6 +125,8 @@ class EsquisseCanvasView(
     requestedCanvasHeight: Int = 0,
     initialTransform: ViewTransform,
     hasRestoredTransform: Boolean,
+    private val restoredViewWidth: Int = 0,
+    private val restoredViewHeight: Int = 0,
     private val onHistoryChanged: (canUndo: Boolean, canRedo: Boolean) -> Unit,
     private val onHistoryActionConfirmed: (isUndo: Boolean) -> Unit,
     private val onTransformChanged: (ViewTransform) -> Unit,
@@ -275,6 +278,7 @@ class EsquisseCanvasView(
     @Volatile
     private var activeTransform: ViewTransform = initialTransform
     private var hasUserTransform = hasRestoredTransform
+    private var restoredBoundsPending = hasRestoredTransform
     private var nextSeed = System.nanoTime()
 
     private var canUndoState = true
@@ -459,7 +463,24 @@ class EsquisseCanvasView(
         override fun surfaceCreated(holder: SurfaceHolder) = Unit
 
         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-            if (!hasUserTransform && width > 0 && height > 0) {
+            if (restoredBoundsPending && width > 0 && height > 0) {
+                // Vue restaurée : on l'adapte à l'écran réel (taille/orientation changées) une seule fois.
+                restoredBoundsPending = false
+                val bounded = ViewRestore.fitToView(
+                    t = activeTransform,
+                    canvasWidth = engine.canvasWidth,
+                    canvasHeight = engine.canvasHeight,
+                    viewWidth = width,
+                    viewHeight = height,
+                    savedViewWidth = restoredViewWidth,
+                    savedViewHeight = restoredViewHeight,
+                )
+                if (bounded != activeTransform) {
+                    activeTransform = bounded
+                    arbiter.transform = bounded
+                    post { onTransformChanged(bounded) }
+                }
+            } else if (!hasUserTransform && width > 0 && height > 0) {
                 val fitted = ViewTransform.fitToScreen(
                     canvasWidth = engine.canvasWidth,
                     canvasHeight = engine.canvasHeight,
@@ -550,8 +571,12 @@ class EsquisseCanvasView(
     }
 
     private val idleHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    @Volatile private var commitRequestedNs = 0L
     private val idleCommit = Runnable {
+        commitRequestedNs = System.nanoTime()
+        android.os.Trace.beginSection("esq.commit")
         frontBufferedRenderer.commit()
+        android.os.Trace.endSection()
         scheduleEngineIdle()
     }
 
@@ -565,7 +590,9 @@ class EsquisseCanvasView(
             var more = false
             if (docOpened && glInitialized && !activeStrokeTrack && commandQueue.isEmpty()) {
                 val ti = System.nanoTime()
+                android.os.Trace.beginSection("esq.idle")
                 more = engine.idle(4000) == 1
+                android.os.Trace.endSection()
                 val idleMs = (System.nanoTime() - ti) / 1e6
                 if (idleMs > 15.0) android.util.Log.i("EsqBlock", "engine.idle %.0f ms".format(idleMs))
             }
@@ -635,13 +662,17 @@ class EsquisseCanvasView(
         if (force) {
             frontRequested.set(true)
             frontRequestNs = System.nanoTime()
+            android.os.Trace.beginSection("esq.reqFront.force q=" + commandQueue.size)
             frontBufferedRenderer.renderFrontBufferedLayer(frameToken)
+            android.os.Trace.endSection()
         } else {
             // Un drapeau resté levé plus de 35 ms sans rappel (image abandonnée) ne doit plus bloquer les suivantes.
             val now = System.nanoTime()
             if (frontRequested.compareAndSet(false, true) || now - frontRequestNs > FRONT_REQUEST_STALE_NS) {
                 frontRequestNs = now
+                android.os.Trace.beginSection("esq.reqFront q=" + commandQueue.size)
                 frontBufferedRenderer.renderFrontBufferedLayer(frameToken)
+                android.os.Trace.endSection()
             }
         }
     }
@@ -762,6 +793,7 @@ class EsquisseCanvasView(
         GLES20.glViewport(0, 0, bufferInfo.width, bufferInfo.height)
         ensureDocumentAndGlOnGlThread()
         glLastSampleT = -1.0
+        android.os.Trace.beginSection("esq.drawFront q=" + commandQueue.size)
         val t0 = System.nanoTime()
         val ended = drainCommandsOnGlThread()
         if (ended) notifyStrokeEnded()
@@ -784,6 +816,7 @@ class EsquisseCanvasView(
         if (BuildConfig.DIAGNOSTIC_LOGS && glLastSampleT >= 0) {
             PerfProbe.record(android.os.SystemClock.uptimeMillis() - glLastSampleT, t1 - t0, t2 - t1)
         }
+        android.os.Trace.endSection()
     }
 
     override fun onDrawMultiBufferedLayer(
@@ -796,6 +829,7 @@ class EsquisseCanvasView(
     ) {
         GLES20.glViewport(0, 0, bufferInfo.width, bufferInfo.height)
         ensureDocumentAndGlOnGlThread()
+        android.os.Trace.beginSection("esq.drawMulti q=" + commandQueue.size)
         val td = System.nanoTime()
         val ended = drainCommandsOnGlThread()
         val drainMs = (System.nanoTime() - td) / 1e6
@@ -815,6 +849,12 @@ class EsquisseCanvasView(
         // commit() peut abandonner une demande de rendu front en attente : sans cette remise à zéro, le drapeau
         // restait bloqué et plus aucune image front n'était dessinée (trait visible seulement au lever du doigt).
         frontRequested.set(false)
+        val cr = commitRequestedNs
+        if (cr != 0L) {
+            commitRequestedNs = 0L
+            android.util.Log.i("EsqBlock", "commit -> fin du rendu multi %.0f ms".format((System.nanoTime() - cr) / 1e6))
+        }
+        android.os.Trace.endSection()
     }
 
     private fun notifyStrokeEnded() {
@@ -1130,7 +1170,12 @@ private const val HOLD_TICK_MIN_GAP_MS = 12.0
 /** Une demande d'image front restée sans rappel plus longtemps est considérée perdue. */
 private const val FRONT_REQUEST_STALE_NS = 35_000_000L
 
-private const val IDLE_COMMIT_DELAY_MS = 400L
+/**
+ * Délai de calme avant de reporter le front buffer dans la couche multi-tampon. Mesuré sur SM-T510 : un trait commencé
+ * pendant ce report attend 250 à 700 ms sa première image (et plus la feuille est chargée, plus c'est long). À 400 ms,
+ * le report tombait pile au moment où l'on repose le doigt pour le trait suivant ; 2,5 s le renvoie aux vraies pauses.
+ */
+private const val IDLE_COMMIT_DELAY_MS = 2500L
 
 /** Côté du pavé lu sous le doigt par la pipette (impair : un pixel central). */
 const val PICKER_PATCH = 21

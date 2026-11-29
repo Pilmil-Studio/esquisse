@@ -559,6 +559,9 @@ fun EsquisseApp(
                 onBrushOpacityChange = { brushId, opacity ->
                     scope.launch { prefsStore.setBrushOpacity(brushId, opacity) }
                 },
+                onActiveToolChange = { brushId, eraser ->
+                    scope.launch { prefsStore.setActiveTool(brushId, eraser) }
+                },
             )
         }
     }

@@ -73,6 +73,8 @@ data class FeuilletMeta(
     val heightPx: Int = 0,
     val createdAtMs: Long,
     val updatedAtMs: Long,
+    /** Dernière vue (zoom, déplacement, rotation), pour la reprise exacte après arrêt forcé. */
+    val view: SavedView? = null,
 )
 
 data class FeuilletEntry(

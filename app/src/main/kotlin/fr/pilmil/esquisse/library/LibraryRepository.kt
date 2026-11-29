@@ -345,12 +345,22 @@ class LibraryRepository(
             heightPx = heightPx,
             createdAtMs = created,
             updatedAtMs = updated,
+            view = SavedView.fromJson(map),
         )
+    }
+
+    /** Écrit la vue du feuillet sans toucher à `updatedAtMs` (la vue n'est pas une modification). */
+    fun saveFeuilletView(feuilletDir: File, view: SavedView) {
+        synchronized(VIEW_LOCK) {
+            if (!File(feuilletDir, META_FILE).isFile) return
+            val current = readFeuilletMeta(feuilletDir)
+            writeFeuilletMeta(feuilletDir, current.copy(view = view))
+        }
     }
 
     private fun writeCarnetMeta(carnetDir: File, meta: CarnetMeta) {
         val content = SimpleJson.formatObject(
-            linkedMapOf(
+            linkedMapOf<String, Any?>(
                 "id" to meta.id,
                 "title" to meta.title,
                 "coverColorArgb" to meta.coverColorArgb,
@@ -363,7 +373,7 @@ class LibraryRepository(
 
     private fun writeFeuilletMeta(feuilletDir: File, meta: FeuilletMeta) {
         val content = SimpleJson.formatObject(
-            linkedMapOf(
+            linkedMapOf<String, Any?>(
                 "id" to meta.id,
                 "title" to meta.title,
                 "paperColorArgb" to meta.paperColorArgb,
@@ -372,7 +382,7 @@ class LibraryRepository(
                 "heightPx" to meta.heightPx,
                 "createdAtMs" to meta.createdAtMs,
                 "updatedAtMs" to meta.updatedAtMs,
-            ),
+            ).apply { meta.view?.let { putAll(it.toJsonFields()) } },
         )
         atomicWriteText(File(feuilletDir, META_FILE), content)
     }
@@ -393,6 +403,7 @@ class LibraryRepository(
 
     companion object {
         const val CARNETS_DIR = "carnets"
+        private val VIEW_LOCK = Any()
         const val META_FILE = "meta.json"
         const val THUMB_FILE = "thumb.png"
         const val DEFAULT_CARNET_TITLE = "Mon carnet"

@@ -17,6 +17,11 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import fr.pilmil.esquisse.library.GridType
 import fr.pilmil.esquisse.library.ThumbnailService
+import fr.pilmil.esquisse.library.LibraryRepository
+import fr.pilmil.esquisse.library.SavedView
+import fr.pilmil.esquisse.library.ViewRestore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedVisibility
@@ -158,6 +163,7 @@ fun SketchScreen(
     onFeuilletStyleChanged: (paperArgb: Int, grid: GridType) -> Unit,
     onBrushSizeChange: (brushId: Int, sizePx: Float) -> Unit = { _, _ -> },
     onBrushOpacityChange: (brushId: Int, opacity: Float) -> Unit = { _, _ -> },
+    onActiveToolChange: (brushId: Int, eraserSelected: Boolean) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -168,8 +174,10 @@ fun SketchScreen(
     var canUndo by remember(docDir) { mutableStateOf(true) }
     var canRedo by remember(docDir) { mutableStateOf(false) }
 
-    var activeBrush by rememberSaveable { mutableIntStateOf(EsquisseConstants.BRUSH_PENCIL) }
-    var isEraserSelected by rememberSaveable { mutableStateOf(false) }
+    // Priorité à l'état d'instance, sinon dernier outil persisté (reprise après arrêt forcé).
+    var activeBrush by rememberSaveable { mutableIntStateOf(preferences.activeBrush) }
+    var isEraserSelected by rememberSaveable { mutableStateOf(preferences.eraserSelected) }
+    LaunchedEffect(activeBrush, isEraserSelected) { onActiveToolChange(activeBrush, isEraserSelected) }
 
     var freeSketchRemainingSec by rememberSaveable { mutableStateOf<Int?>(null) }
     val isFreeSketch = freeSketchRemainingSec != null
@@ -330,19 +338,39 @@ fun SketchScreen(
     var savedRotation by rememberSaveable(docDir) { mutableFloatStateOf(0f) }
     var hasSavedTransform by rememberSaveable(docDir) { mutableStateOf(false) }
 
+    // Vue persistée dans meta.json (lue sur disque : l'entrée de bibliothèque peut être périmée).
+    val libraryRepo = remember(context) { LibraryRepository(context.filesDir) }
+    val initialView = remember(docDir) {
+        ViewRestore.choose(
+            instance = if (hasSavedTransform) {
+                ViewTransform(panX = savedPanX, panY = savedPanY, zoom = savedZoom, rotationRad = savedRotation)
+            } else {
+                null
+            },
+            persisted = libraryRepo.readFeuilletMeta(feuillet.dir).view,
+        )
+    }
+    // Écritures sur un scope IO propre : elles doivent survivre à la sortie de l'écran.
+    val ioScope = remember { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
+    var viewSaveTick by remember(docDir) { mutableIntStateOf(0) }
+    val latestView = remember(docDir) { arrayOfNulls<SavedView>(1) }
+    fun flushView() {
+        val v = latestView[0] ?: return
+        latestView[0] = null
+        val dir = feuillet.dir
+        ioScope.launch { runCatching { libraryRepo.saveFeuilletView(dir, v) } }
+    }
+
     val canvasView = remember(docDir) {
         EsquisseCanvasView(
             context = context,
             documentDir = docDir,
             requestedCanvasWidth = feuillet.meta.widthPx,
             requestedCanvasHeight = feuillet.meta.heightPx,
-            initialTransform = ViewTransform(
-                panX = savedPanX,
-                panY = savedPanY,
-                zoom = savedZoom,
-                rotationRad = savedRotation,
-            ),
-            hasRestoredTransform = hasSavedTransform,
+            initialTransform = initialView.transform,
+            hasRestoredTransform = initialView.restored,
+            restoredViewWidth = initialView.savedViewWidth,
+            restoredViewHeight = initialView.savedViewHeight,
             onHistoryChanged = { u, r ->
                 canUndo = u
                 canRedo = r
@@ -358,6 +386,8 @@ fun SketchScreen(
                 savedZoom = t.zoom
                 savedRotation = t.rotationRad
                 hasSavedTransform = true
+                latestView[0] = SavedView.of(t, rootSize.width, rootSize.height)
+                viewSaveTick++
             },
             onViewReset = {
                 haptic.pulseClick()
@@ -391,6 +421,13 @@ fun SketchScreen(
     canvasView.palmThresholdMm = preferences.palmThresholdMm
     canvasView.allowUndoRedoGestures = !isFreeSketch
     canvasView.allowQuickPinchReset = preferences.quickPinchReset
+
+    // Écriture regroupée : 500 ms après la dernière transformation (et à ON_STOP / sortie).
+    LaunchedEffect(viewSaveTick) {
+        if (viewSaveTick == 0) return@LaunchedEffect
+        delay(500L)
+        flushView()
+    }
 
     val controller = remember(canvasView) { AtelierController(canvasView, context, feuillet, sheetOps) }
     controller.onMessage = { showToast(it) }
@@ -503,6 +540,7 @@ fun SketchScreen(
                 }
                 Lifecycle.Event.ON_STOP -> {
                     isStarted = false
+                    flushView()
                     canvasView.onHostStop(feuillet.thumbFile)
                 }
                 else -> Unit
@@ -512,6 +550,7 @@ fun SketchScreen(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             onCanvasCreated(null)
+            flushView()
             canvasView.releaseAll(feuillet.thumbFile)
         }
     }

@@ -6,8 +6,10 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.input.GestureArbiter
 import fr.pilmil.esquisse.input.GestureEvent
 import kotlinx.coroutines.flow.Flow
@@ -117,6 +119,9 @@ data class UserPrefsData(
     val recentColors: List<Int> = DEFAULT_RECENT_COLORS,
     val lastCarnetId: String = "",
     val lastFeuilletId: String = "",
+    /** Dernière brosse active et état de la gomme (reprise du « même outil »). */
+    val activeBrush: Int = EsquisseConstants.BRUSH_PENCIL,
+    val eraserSelected: Boolean = false,
     /** Corde tirée en dp (0 = désactivée). */
     val stringPullDp: Float = 0f,
     val quickShape: Boolean = true,
@@ -212,6 +217,8 @@ class UserPreferencesStore(context: Context) {
             recentColors = UserPrefsData.decodeColors(prefs[KEY_RECENT_COLORS]),
             lastCarnetId = prefs[KEY_LAST_CARNET_ID] ?: "",
             lastFeuilletId = prefs[KEY_LAST_FEUILLET_ID] ?: "",
+            activeBrush = prefs[KEY_ACTIVE_BRUSH] ?: EsquisseConstants.BRUSH_PENCIL,
+            eraserSelected = prefs[KEY_ERASER_SELECTED] ?: false,
             stringPullDp = (prefs[KEY_STRING_PULL_DP] ?: 0f).coerceIn(0f, 30f),
             quickShape = prefs[KEY_QUICKSHAPE] ?: true,
             stabilizationPct = (prefs[KEY_STABILIZATION_PCT] ?: UserPrefsData.DEFAULT_STABILIZATION_PCT).coerceIn(0f, 100f),
@@ -324,6 +331,13 @@ class UserPreferencesStore(context: Context) {
         }
     }
 
+    suspend fun setActiveTool(brushId: Int, eraserSelected: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_ACTIVE_BRUSH] = brushId
+            prefs[KEY_ERASER_SELECTED] = eraserSelected
+        }
+    }
+
     private companion object {
         val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val KEY_HANDEDNESS = stringPreferencesKey("handedness")
@@ -338,6 +352,8 @@ class UserPreferencesStore(context: Context) {
         val KEY_RECENT_COLORS = stringPreferencesKey("recent_colors")
         val KEY_LAST_CARNET_ID = stringPreferencesKey("last_carnet_id")
         val KEY_LAST_FEUILLET_ID = stringPreferencesKey("last_feuillet_id")
+        val KEY_ACTIVE_BRUSH = intPreferencesKey("active_brush")
+        val KEY_ERASER_SELECTED = booleanPreferencesKey("eraser_selected")
         val KEY_BRUSH_SIZES = stringPreferencesKey("brush_sizes")
         val KEY_BRUSH_OPACITIES = stringPreferencesKey("brush_opacities")
     }
