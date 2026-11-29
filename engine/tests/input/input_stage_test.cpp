@@ -314,9 +314,9 @@ TEST(InputStageTest, DropsSubThresholdCanvasPoints) {
     InputProfile profile;
     stage.begin(makeRaw(10.0f, 10.0f, 0.0), profile, kIdentityView, kSmT510DpPerPx);
     std::vector<StrokeSample> out;
-    // Déplacement de 0,2 px (< 0,6 px) : ignoré (seul l'échantillon initial est émis).
+    // Déplacement de 0,2 px (< 0,6 px) : ignoré. Le point de départ n'est émis qu'avec le premier vrai point.
     stage.add(makeRaw(10.2f, 10.0f, 16.0), out);
-    EXPECT_EQ(out.size(), 1u);
+    EXPECT_EQ(out.size(), 0u);
     // Déplacement net au-delà de la zone morte (1 dp = 1,5 px, après retard du filtre) : émis.
     stage.add(makeRaw(30.0f, 10.0f, 32.0), out);
     EXPECT_EQ(out.size(), 2u);
@@ -395,8 +395,10 @@ TEST(InputStageTest, StillFingerWithTremorEmitsNothing) {
     for (int i = 1; i <= 120; ++i) {
         stage.add(makeRaw(100.0f + jitter(), 100.0f + jitter(), i * (1000.0 / 120.0)), out);
     }
+    EXPECT_EQ(out.size(), 0u);  // rien pendant l'appui immobile
+    stage.flushPending(out);
     stage.end();
-    EXPECT_EQ(out.size(), 1u);  // seulement le point de départ
+    EXPECT_EQ(out.size(), 1u);  // seulement le point de départ, émis en fin de trait
 }
 
 // Trait à vitesse moyenne, puis on reste appuyé 600 ms (avec tremblement), puis on repart
@@ -449,6 +451,155 @@ TEST(InputStageTest, HoldDoesNotInflateSimulatedPressure) {
         const float allowed = pBeforeHold + profile.simPressureRisePerDp * (travelledPx / kSmT510DpPerPx);
         EXPECT_LE(out[i].pressure, allowed + 1e-3f);
     }
+}
+
+TEST(InputStageTest, StringPullTremorWithinRopeDoesNotMoveStroke) {
+    InputStage stage;
+    InputProfile profile;
+    profile.stringPullDp = 10.0f;
+
+    const float originX = 100.0f;
+    const float originY = 120.0f;
+    stage.begin(makeRaw(originX, originY, 0.0), profile, kIdentityView, kSmT510DpPerPx);
+
+    std::vector<StrokeSample> out;
+    std::uint32_t rng = 424242u;
+    auto jitter3Dp = [&rng]() {
+        rng = rng * 1664525u + 1013904223u;
+        const float u = static_cast<float>(rng >> 8) / 16777216.0f;
+        return (u * 2.0f - 1.0f) * 3.0f * kSmT510DpPerPx; // ±3 dp
+    };
+
+    for (int i = 1; i <= 120; ++i) {
+        stage.add(makeRaw(originX + jitter3Dp(), originY + jitter3Dp(), i * (1000.0 / 120.0)), out);
+    }
+    stage.flushPending(out);
+    stage.end();
+
+    ASSERT_EQ(out.size(), 1u); // seul le point initial émis
+    EXPECT_FLOAT_EQ(out[0].x, originX);
+    EXPECT_FLOAT_EQ(out[0].y, originY);
+}
+
+TEST(InputStageTest, StringPullStraightLineStopsRopeLengthBehindFingerAndNoCatchUpOnEnd) {
+    InputStage stage;
+    InputProfile profile;
+    profile.stringPullDp = 10.0f;
+
+    const float startX = 20.0f;
+    const float startY = 50.0f;
+    const float fingerTargetX = startX + 50.0f * kSmT510DpPerPx; // +50 dp
+    stage.begin(makeRaw(startX, startY, 0.0, 0.6f), profile, kIdentityView, kSmT510DpPerPx);
+
+    std::vector<StrokeSample> out;
+    double t = 0.0;
+    const double dt = 1000.0 / 120.0;
+    const int moveSteps = 25; // pas de 2 dp (> zone morte de 1 dp)
+    for (int i = 1; i <= moveSteps; ++i) {
+        t += dt;
+        const float x = startX + (50.0f * static_cast<float>(i) / moveSteps) * kSmT510DpPerPx;
+        const float p = 0.2f + 0.7f * (static_cast<float>(i) / moveSteps);
+        stage.add(makeRaw(x, startY, t, p), out);
+    }
+    // Quelques échantillons immobiles au bout pour laisser le filtre 1€ se caler sur le doigt.
+    for (int i = 0; i < 6; ++i) {
+        t += dt;
+        stage.add(makeRaw(fingerTargetX, startY, t, 0.9f), out);
+    }
+    const std::size_t countBeforeEnd = out.size();
+    stage.end();
+
+    // Aucun rattrapage automatique au lever.
+    EXPECT_EQ(out.size(), countBeforeEnd);
+    ASSERT_GT(out.size(), 5u);
+
+    const float expectedEndX = fingerTargetX - 10.0f * kSmT510DpPerPx;
+    EXPECT_NEAR(out.back().x, expectedEndX, 1.0f * kSmT510DpPerPx);
+    EXPECT_NEAR(out.back().y, startY, 0.5f);
+    // La pression suit le doigt.
+    EXPECT_NEAR(out.back().pressure, 0.9f, 1e-4f);
+}
+
+TEST(InputStageTest, StringPullAppliesDeadZoneAndPressureRiseLimitAfterRope) {
+    InputStage stage;
+    InputProfile profile;
+    profile.stringPullDp = 10.0f;
+
+    stage.begin(makeRaw(0.0f, 0.0f, 0.0, -1.0f), profile, kIdentityView, kSmT510DpPerPx);
+    std::vector<StrokeSample> out;
+    double t = 0.0;
+    const double dt = 1000.0 / 120.0;
+    float x = 0.0f;
+    for (int i = 0; i < 40; ++i) {
+        t += dt;
+        x += 6.0f;
+        stage.add(makeRaw(x, 0.0f, t, -1.0f), out);
+    }
+    ASSERT_GT(out.size(), 2u);
+    const float p0 = out[0].pressure;
+    float travelledPx = 0.0f;
+    for (std::size_t i = 1; i < out.size(); ++i) {
+        travelledPx += std::hypot(out[i].x - out[i - 1].x, out[i].y - out[i - 1].y);
+        const float allowed = p0 + profile.simPressureRisePerDp * (travelledPx / kSmT510DpPerPx);
+        EXPECT_LE(out[i].pressure, allowed + 1e-3f);
+    }
+    stage.end();
+}
+
+TEST(InputStageTest, HoldDurationGrowsDuringTremorAndResetsOnEmit) {
+    InputStage stage;
+    InputProfile profile;
+    EXPECT_DOUBLE_EQ(stage.holdDurationMs(), 0.0);
+
+    stage.begin(makeRaw(50.0f, 50.0f, 100.0), profile, kIdentityView, kSmT510DpPerPx);
+    EXPECT_DOUBLE_EQ(stage.holdDurationMs(), 0.0);
+
+    std::vector<StrokeSample> out;
+    // Tremblement de ±0,5 px (< zone morte de 1 dp = 1,5 px) pendant 500 ms.
+    std::uint32_t rng = 999u;
+    auto tinyJitter = [&rng]() {
+        rng = rng * 1664525u + 1013904223u;
+        return (static_cast<float>(rng >> 8) / 16777216.0f - 0.5f) * 1.0f;
+    };
+    double prevHold = 0.0;
+    for (int i = 1; i <= 50; ++i) {
+        const double tMs = 100.0 + i * 10.0;
+        stage.add(makeRaw(50.0f + tinyJitter(), 50.0f + tinyJitter(), tMs), out);
+        EXPECT_GE(stage.holdDurationMs(), prevHold);
+        prevHold = stage.holdDurationMs();
+    }
+    EXPECT_EQ(out.size(), 0u);  // le point de départ attend le premier vrai mouvement
+    EXPECT_NEAR(stage.holdDurationMs(), 500.0, 1e-6);
+
+    // Un déplacement net émet un point et remet holdDurationMs à ~0.
+    const std::size_t beforeEmit = out.size();
+    stage.add(makeRaw(80.0f, 50.0f, 610.0), out);
+    ASSERT_GT(out.size(), beforeEmit);
+    EXPECT_NEAR(stage.holdDurationMs(), 0.0, 1e-6);
+
+    stage.end();
+    EXPECT_DOUBLE_EQ(stage.holdDurationMs(), 0.0);
+}
+
+// Le début du trait suit la vitesse réelle du geste : rapide → fin, lent → plus épais
+// (avant, la vitesse lissée partait d'une valeur lente fixe et tout début de trait était épais).
+TEST(InputStageTest, FirstPointPressureFollowsGestureSpeed) {
+    auto firstPressure = [](float stepPx) {
+        InputStage stage;
+        InputProfile profile;
+        stage.begin(makeRaw(100.0f, 100.0f, 0.0), profile, kIdentityView, kSmT510DpPerPx);
+        std::vector<StrokeSample> out;
+        for (int i = 1; i <= 10; ++i) {
+            stage.add(makeRaw(100.0f + stepPx * i, 100.0f, i * 8.0), out);
+        }
+        stage.end();
+        EXPECT_FALSE(out.empty());
+        return out.empty() ? -1.0f : out[0].pressure;
+    };
+    const float fast = firstPressure(20.0f);  // 2,5 px/ms
+    const float slow = firstPressure(2.0f);   // 0,25 px/ms
+    EXPECT_LT(fast, 0.45f);
+    EXPECT_GT(slow, fast + 0.25f);
 }
 
 } // namespace

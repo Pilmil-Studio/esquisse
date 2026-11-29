@@ -36,7 +36,8 @@ inline void removeDirRecursive(const std::string& path) {
 class TempDir {
 public:
     TempDir() {
-        std::string tmpl = "/tmp/esquisse_t3_XXXXXX";
+        const char* base = std::getenv("TMPDIR");  // sur la tablette : TMPDIR=/data/local/tmp
+        std::string tmpl = std::string((base != nullptr && *base != '\0') ? base : "/tmp") + "/esquisse_t3_XXXXXX";
         char* created = ::mkdtemp(&tmpl[0]);
         if (created == nullptr) {
             throw std::runtime_error("Impossible de créer un dossier temporaire sous /tmp");

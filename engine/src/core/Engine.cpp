@@ -1243,10 +1243,10 @@ int Engine::endStroke() {
 
     collectReadyReadbacks();
 
-    // Si aucun add() n'a été appelé (clic court), émettre le premier point avant finish().
-    if (!strokeHadAdd_) {
+    // Point de départ encore en attente (appui bref, ou doigt resté dans la zone morte) : l'émettre avant finish().
+    {
         std::vector<StrokeSample> filtered;
-        input_.add(strokeFirstRaw_, filtered);
+        input_.flushPending(filtered);
         if (!filtered.empty()) {
             const int jrc = appendJournal(RecordType::STROKE_SAMPLES, encodeStrokeSamples(filtered));
             if (jrc != ES_OK) {

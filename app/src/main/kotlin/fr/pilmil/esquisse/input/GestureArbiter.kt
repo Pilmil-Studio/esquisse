@@ -1,0 +1,274 @@
+package fr.pilmil.esquisse.input
+
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
+import kotlin.math.max
+
+enum class TouchAction {
+    DOWN,
+    POINTER_DOWN,
+    MOVE,
+    POINTER_UP,
+    UP,
+    CANCEL,
+}
+
+enum class PointerTool {
+    FINGER,
+    STYLUS,
+    ERASER,
+    UNKNOWN,
+}
+
+/**
+ * Arbitre pur (sans dépendance Android) entre tracé provisoire et gestes multi-touch :
+ * - annulation du trait provisoire (`onStrokeCancel`) si un second doigt arrive dans les 40 ms ;
+ * - tap 2 doigts = annuler, tap 3 doigts = rétablir ;
+ * - pincement / déplacement / rotation à 2 doigts ;
+ * - double pincement rapide = réinitialiser la vue.
+ */
+class GestureArbiter(
+    private val listener: Listener,
+    initialTransform: ViewTransform = ViewTransform(),
+    private val cancelWindowMs: Double = DEFAULT_CANCEL_WINDOW_MS,
+    private val tapMaxDurationMs: Double = DEFAULT_TAP_MAX_DURATION_MS,
+    private val tapMaxMovePx: Float = DEFAULT_TAP_MAX_MOVE_PX,
+    private val doublePinchWindowMs: Double = DEFAULT_DOUBLE_PINCH_WINDOW_MS,
+    private val doublePinchSingleMaxMs: Double = DEFAULT_DOUBLE_PINCH_SINGLE_MAX_MS,
+    private val doublePinchMinScaleDelta: Float = DEFAULT_DOUBLE_PINCH_MIN_SCALE_DELTA,
+    private val palmTouchMajorPx: Float = DEFAULT_PALM_TOUCH_MAJOR_PX,
+    var stylusOnly: Boolean = false,
+) {
+    interface Listener {
+        fun onStrokeBegin(
+            sx: Float,
+            sy: Float,
+            tMs: Double,
+            pressure: Float,
+            touchMajor: Float,
+            tilt: Float,
+            orientation: Float,
+            isEraser: Boolean,
+        )
+
+        fun onStrokeMove()
+        fun onStrokeEnd()
+        fun onStrokeCancel()
+        fun onTransformChanged(transform: ViewTransform)
+        fun onUndo()
+        fun onRedo()
+        fun onResetView()
+    }
+
+    private enum class Mode { IDLE, STROKE, MULTITOUCH, IGNORED }
+
+    var transform: ViewTransform = initialTransform
+        set(value) {
+            field = value.clamped()
+        }
+
+    private var mode = Mode.IDLE
+    private var strokeStartMs = 0.0
+    private var maxPointersInGesture = 0
+    private var gestureDownMs = 0.0
+    private var totalMoveDistPx = 0f
+
+    private var prevMidX = 0f
+    private var prevMidY = 0f
+    private var prevSpan = 1f
+    private var prevAngle = 0f
+
+    private var pinchStartSpan = 1f
+    private var pinchMaxScaleDeviation = 0f
+    private var lastQuickPinchEndMs = -1.0
+
+    fun resetState() {
+        mode = Mode.IDLE
+        maxPointersInGesture = 0
+        totalMoveDistPx = 0f
+        pinchMaxScaleDeviation = 0f
+    }
+
+    fun onTouchEvent(
+        action: TouchAction,
+        pointerCount: Int,
+        tMs: Double,
+        primaryTool: PointerTool,
+        sx0: Float,
+        sy0: Float,
+        pressure0: Float = -1f,
+        touchMajor0: Float = -1f,
+        tilt0: Float = 0f,
+        orientation0: Float = 0f,
+        sx1: Float = 0f,
+        sy1: Float = 0f,
+    ) {
+        when (action) {
+            TouchAction.DOWN -> {
+                maxPointersInGesture = 1
+                gestureDownMs = tMs
+                totalMoveDistPx = 0f
+                pinchMaxScaleDeviation = 0f
+
+                val rejectedPalm = primaryTool == PointerTool.FINGER &&
+                    touchMajor0 > 0f && touchMajor0 >= palmTouchMajorPx
+                val rejectedFinger = stylusOnly && primaryTool == PointerTool.FINGER
+                if (rejectedPalm || rejectedFinger) {
+                    mode = Mode.IGNORED
+                    return
+                }
+
+                mode = Mode.STROKE
+                strokeStartMs = tMs
+                listener.onStrokeBegin(
+                    sx = sx0,
+                    sy = sy0,
+                    tMs = tMs,
+                    pressure = pressure0,
+                    touchMajor = touchMajor0,
+                    tilt = tilt0,
+                    orientation = orientation0,
+                    isEraser = primaryTool == PointerTool.ERASER,
+                )
+            }
+
+            TouchAction.POINTER_DOWN -> {
+                maxPointersInGesture = max(maxPointersInGesture, pointerCount)
+                if (mode == Mode.STROKE) {
+                    if (tMs - strokeStartMs <= cancelWindowMs) {
+                        listener.onStrokeCancel()
+                    } else {
+                        listener.onStrokeEnd()
+                    }
+                    mode = Mode.MULTITOUCH
+                } else if (mode == Mode.IGNORED && pointerCount >= 2) {
+                    mode = Mode.MULTITOUCH
+                }
+
+                if (mode == Mode.MULTITOUCH && pointerCount >= 2) {
+                    updateTwoFingerBaseline(sx0, sy0, sx1, sy1)
+                    if (pointerCount == 2) {
+                        pinchStartSpan = prevSpan
+                        pinchMaxScaleDeviation = 0f
+                    }
+                }
+            }
+
+            TouchAction.POINTER_UP -> {
+                if (mode == Mode.MULTITOUCH && pointerCount - 1 == 2) {
+                    updateTwoFingerBaseline(sx0, sy0, sx1, sy1)
+                }
+            }
+
+            TouchAction.MOVE -> {
+                if (mode == Mode.STROKE && pointerCount == 1) {
+                    if (primaryTool == PointerTool.FINGER &&
+                        touchMajor0 > 0f && touchMajor0 >= palmTouchMajorPx
+                    ) {
+                        if (tMs - strokeStartMs <= cancelWindowMs) {
+                            listener.onStrokeCancel()
+                        } else {
+                            listener.onStrokeEnd()
+                        }
+                        mode = Mode.IGNORED
+                        return
+                    }
+                    listener.onStrokeMove()
+                } else if (mode == Mode.MULTITOUCH && pointerCount == 2 && maxPointersInGesture == 2) {
+                    val midX = (sx0 + sx1) * 0.5f
+                    val midY = (sy0 + sy1) * 0.5f
+                    val span = hypot(sx1 - sx0, sy1 - sy0).coerceAtLeast(1f)
+                    val angle = atan2(sy1 - sy0, sx1 - sx0)
+
+                    val dx = midX - prevMidX
+                    val dy = midY - prevMidY
+                    totalMoveDistPx += hypot(dx, dy)
+
+                    val scaleFactor = span / prevSpan
+                    var dAngle = angle - prevAngle
+                    if (dAngle > PI) dAngle -= (2.0 * PI).toFloat()
+                    if (dAngle < -PI) dAngle += (2.0 * PI).toFloat()
+
+                    val scaleFromStart = span / pinchStartSpan.coerceAtLeast(1f)
+                    pinchMaxScaleDeviation = max(pinchMaxScaleDeviation, abs(scaleFromStart - 1f))
+
+                    transform = transform.applyTwoFingerGesture(
+                        prevMidX = prevMidX,
+                        prevMidY = prevMidY,
+                        midX = midX,
+                        midY = midY,
+                        scaleFactor = scaleFactor,
+                        deltaAngleRad = dAngle,
+                    )
+
+                    prevMidX = midX
+                    prevMidY = midY
+                    prevSpan = span
+                    prevAngle = angle
+
+                    listener.onTransformChanged(transform)
+                }
+            }
+
+            TouchAction.UP, TouchAction.CANCEL -> {
+                val isCancel = action == TouchAction.CANCEL
+                if (mode == Mode.STROKE) {
+                    if (isCancel) {
+                        listener.onStrokeCancel()
+                    } else {
+                        listener.onStrokeEnd()
+                    }
+                } else if (mode == Mode.MULTITOUCH && !isCancel) {
+                    val duration = tMs - gestureDownMs
+                    val isTap = duration <= tapMaxDurationMs &&
+                        (maxPointersInGesture >= 3 ||
+                            (totalMoveDistPx < tapMaxMovePx &&
+                                pinchMaxScaleDeviation < DEFAULT_TAP_MAX_SCALE_DELTA))
+
+                    if (isTap && maxPointersInGesture == 2) {
+                        lastQuickPinchEndMs = -1.0
+                        listener.onUndo()
+                    } else if (isTap && maxPointersInGesture >= 3) {
+                        lastQuickPinchEndMs = -1.0
+                        listener.onRedo()
+                    } else if (maxPointersInGesture == 2 &&
+                        duration <= doublePinchSingleMaxMs &&
+                        pinchMaxScaleDeviation >= doublePinchMinScaleDelta
+                    ) {
+                        if (lastQuickPinchEndMs >= 0.0 &&
+                            (tMs - lastQuickPinchEndMs) <= doublePinchWindowMs
+                        ) {
+                            lastQuickPinchEndMs = -1.0
+                            listener.onResetView()
+                        } else {
+                            lastQuickPinchEndMs = tMs
+                        }
+                    } else {
+                        lastQuickPinchEndMs = -1.0
+                    }
+                }
+                mode = Mode.IDLE
+            }
+        }
+    }
+
+    private fun updateTwoFingerBaseline(sx0: Float, sy0: Float, sx1: Float, sy1: Float) {
+        prevMidX = (sx0 + sx1) * 0.5f
+        prevMidY = (sy0 + sy1) * 0.5f
+        prevSpan = hypot(sx1 - sx0, sy1 - sy0).coerceAtLeast(1f)
+        prevAngle = atan2(sy1 - sy0, sx1 - sx0)
+    }
+
+    companion object {
+        const val DEFAULT_CANCEL_WINDOW_MS = 40.0
+        const val DEFAULT_TAP_MAX_DURATION_MS = 350.0
+        const val DEFAULT_TAP_MAX_MOVE_PX = 40f
+        const val DEFAULT_TAP_MAX_SCALE_DELTA = 0.08f
+        const val DEFAULT_DOUBLE_PINCH_WINDOW_MS = 500.0
+        const val DEFAULT_DOUBLE_PINCH_SINGLE_MAX_MS = 400.0
+        const val DEFAULT_DOUBLE_PINCH_MIN_SCALE_DELTA = 0.15f
+        const val DEFAULT_PALM_TOUCH_MAJOR_PX = 180f
+    }
+}

@@ -44,6 +44,9 @@ struct InputProfile {
     // rien n'est émis. Un doigt immobile tremble de ~1 px : sans cela, le trait repasse sur
     // place et dépose un gros point quand on reste appuyé.
     float stillRadiusDp = 1.0f;
+    // Corde tirée à l'écran (dp, 0 = désactivée). Tant que la distance doigt–point reste sous
+    // cette longueur, le trait n'avance pas ; au-delà, il avance de (distance − longueur).
+    float stringPullDp = 0.0f;
 
     // --- Pression stylet (pressure >= 0) ---
     float stylusMinPressure = 0.08f;
@@ -84,17 +87,34 @@ public:
     // Ajoute les échantillons produits (zéro ou plus) à `out`.
     void add(const RawSample& s, std::vector<StrokeSample>& out);
     void end();
+    // Fin de trait : émet le point de départ s'il n'a pas encore été émis (appui bref, doigt resté dans
+    // la zone morte). À appeler avant end().
+    void flushPending(std::vector<StrokeSample>& out);
 
     /// Réinitialise la plage de touchMajor observée sur la session.
     void resetSession() noexcept;
+
+    /// Temps écoulé en ms depuis le dernier point émis, mis à jour à chaque add().
+    double holdDurationMs() const noexcept;
 
 private:
     void screenToCanvas(float sx, float sy, float& cx, float& cy) const noexcept;
     void updateTouchMajorRange(float touchMajor) noexcept;
     float computeInitialPressure(const RawSample& s) noexcept;
-    float computeEffectivePressure(float fx, float fy, double timestampMs, float hwPressure, float touchMajor) noexcept;
+    float computeEffectivePressure(float fx, float fy, float strokeDistDp, bool useStringPull,
+                                   double timestampMs, float hwPressure, float touchMajor) noexcept;
     StrokeSample makeSample(float cx, float cy, double timestampMs, float pressure, float tilt, float orientation) const noexcept;
     bool tryEmitSample(const StrokeSample& sample, std::vector<StrokeSample>& out) noexcept;
+    // Émet le point de départ juste avant le premier vrai point, avec une pression calculée sur la vitesse
+    // du premier segment (sans cela, la vitesse lissée partait d'une valeur lente fixe et tout début de trait
+    // était épais, quelle que soit la vitesse du geste).
+    // rawSx/rawSy : position BRUTE du point courant (le filtre 1€ sous-estime la vitesse au démarrage).
+    void emitPendingFirst(float rawSx, float rawSy, double tMs, std::vector<StrokeSample>& out) noexcept;
+    float pressureFromSpeed(float speedDpPerMs) const noexcept;
+    bool firstIsSimulated_ = false;
+    float firstTouchMajor_ = -1.0f;
+    float firstRawSx_ = 0.0f, firstRawSy_ = 0.0f;
+    double firstRawT_ = 0.0;
 
     InputProfile profile_{};
     float view_[9] = {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f};
@@ -121,6 +141,12 @@ private:
     // Même point en coordonnées d'écran filtrées (zone morte stillRadiusDp).
     float lastEmittedSx_ = 0.0f;
     float lastEmittedSy_ = 0.0f;
+    // Position courante de la corde tirée en coordonnées d'écran.
+    float pullSx_ = 0.0f;
+    float pullSy_ = 0.0f;
+    // Horodatages pour holdDurationMs().
+    double lastEmittedTimeMs_ = 0.0;
+    double lastSampleTimeMs_ = 0.0;
 
     // État de la pression simulée (coordonnées d'écran filtrées).
     float prevPressureScreenX_ = 0.0f;

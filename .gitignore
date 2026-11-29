@@ -25,3 +25,4 @@ build-host*/
 .cxx/
 *.o
 *.so
+build-ndk*/

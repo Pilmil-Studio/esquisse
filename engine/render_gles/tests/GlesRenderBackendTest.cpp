@@ -1,0 +1,867 @@
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <GLES3/gl3.h>
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "GlesRenderBackend.hpp"
+#include "render_cpu/CpuRenderBackend.hpp"
+#include "render_cpu/PixelMath.hpp"
+#include "tiles/TileConstants.hpp"
+
+#ifndef EGL_PLATFORM_SURFACELESS_MESA
+#define EGL_PLATFORM_SURFACELESS_MESA 0x31DD
+#endif
+
+namespace esquisse {
+namespace {
+
+constexpr int kTileSize = static_cast<int>(kTileWidth);
+
+class EglHeadlessContext {
+public:
+    ~EglHeadlessContext() { destroy(); }
+
+    bool init(std::string& errorOut) {
+        auto tryDisplay = [](EGLDisplay dpy) -> bool {
+            if (dpy == EGL_NO_DISPLAY) {
+                return false;
+            }
+            EGLint maj = 0, min = 0;
+            if (!eglInitialize(dpy, &maj, &min)) {
+                return false;
+            }
+            return true;
+        };
+
+        // 1. Priorité : EGL_PLATFORM_SURFACELESS_MESA.
+        auto getPlatformDpy = reinterpret_cast<PFNEGLGETPLATFORMDISPLAYEXTPROC>(
+            eglGetProcAddress("eglGetPlatformDisplayEXT"));
+        if (getPlatformDpy != nullptr) {
+            display_ = getPlatformDpy(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, nullptr);
+            if (!tryDisplay(display_)) {
+                display_ = EGL_NO_DISPLAY;
+            }
+        }
+        // 2. Repli : eglGetDisplay standard.
+        if (display_ == EGL_NO_DISPLAY) {
+            display_ = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+            if (!tryDisplay(display_)) {
+                display_ = EGL_NO_DISPLAY;
+                errorOut = "Impossible d'initialiser un EGLDisplay (surfaceless ou défaut)";
+                return false;
+            }
+        }
+
+        if (!eglBindAPI(EGL_OPENGL_ES_API)) {
+            errorOut = "eglBindAPI(EGL_OPENGL_ES_API) a échoué";
+            destroy();
+            return false;
+        }
+
+        const EGLint surfacelessAttribs[] = {
+            EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
+            EGL_RED_SIZE, 8,
+            EGL_GREEN_SIZE, 8,
+            EGL_BLUE_SIZE, 8,
+            EGL_ALPHA_SIZE, 8,
+            EGL_NONE,
+        };
+        const EGLint pbufferAttribs[] = {
+            EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
+            EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
+            EGL_RED_SIZE, 8,
+            EGL_GREEN_SIZE, 8,
+            EGL_BLUE_SIZE, 8,
+            EGL_ALPHA_SIZE, 8,
+            EGL_NONE,
+        };
+
+        EGLConfig cfg = nullptr;
+        EGLint numCfg = 0;
+        bool usePbuffer = false;
+        if (!eglChooseConfig(display_, surfacelessAttribs, &cfg, 1, &numCfg) || numCfg < 1) {
+            if (!eglChooseConfig(display_, pbufferAttribs, &cfg, 1, &numCfg) || numCfg < 1) {
+                errorOut = "Aucune configuration EGL GLES 3 disponible";
+                destroy();
+                return false;
+            }
+            usePbuffer = true;
+        }
+
+        const EGLint ctxAttribs[] = {
+            EGL_CONTEXT_CLIENT_VERSION, 3,
+            EGL_NONE,
+        };
+        context_ = eglCreateContext(display_, cfg, EGL_NO_CONTEXT, ctxAttribs);
+        if (context_ == EGL_NO_CONTEXT) {
+            errorOut = "eglCreateContext GLES 3 a échoué";
+            destroy();
+            return false;
+        }
+
+        if (!usePbuffer) {
+            if (!eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, context_)) {
+                usePbuffer = true;
+            }
+        }
+        if (usePbuffer) {
+            const EGLint pbSize[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+            surface_ = eglCreatePbufferSurface(display_, cfg, pbSize);
+            if (surface_ == EGL_NO_SURFACE ||
+                !eglMakeCurrent(display_, surface_, surface_, context_)) {
+                errorOut = "eglMakeCurrent (surfaceless et pbuffer) a échoué";
+                destroy();
+                return false;
+            }
+        }
+
+        GLint glMajor = 0;
+        glGetIntegerv(GL_MAJOR_VERSION, &glMajor);
+        if (glMajor < 3) {
+            errorOut = "Contexte GLES < 3.0";
+            destroy();
+            return false;
+        }
+        return true;
+    }
+
+    void destroy() {
+        if (display_ != EGL_NO_DISPLAY) {
+            eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+            if (surface_ != EGL_NO_SURFACE) {
+                eglDestroySurface(display_, surface_);
+                surface_ = EGL_NO_SURFACE;
+            }
+            if (context_ != EGL_NO_CONTEXT) {
+                eglDestroyContext(display_, context_);
+                context_ = EGL_NO_CONTEXT;
+            }
+            eglTerminate(display_);
+            display_ = EGL_NO_DISPLAY;
+        }
+    }
+
+private:
+    EGLDisplay display_ = EGL_NO_DISPLAY;
+    EGLSurface surface_ = EGL_NO_SURFACE;
+    EGLContext context_ = EGL_NO_CONTEXT;
+};
+
+class GlesRenderBackendTest : public ::testing::Test {
+protected:
+    void SetUp() override {
+        std::string err;
+        if (!egl_.init(err)) {
+            GTEST_SKIP() << err;
+        }
+        gles_ = createGlesRenderBackend();
+        ASSERT_NE(gles_, nullptr);
+        EXPECT_FALSE(gles_->ready());
+    }
+
+    void TearDown() override {
+        if (gles_) {
+            gles_->release();
+            gles_.reset();
+        }
+        egl_.destroy();
+    }
+
+    std::vector<std::uint8_t> readTileBlocking(int tx, int ty) {
+        const ReadbackTicket ticket = gles_->requestReadback(tx, ty);
+        EXPECT_NE(ticket, 0u);
+        gles_->flushReadbacks();
+        std::vector<std::uint8_t> out(kTileBytes, 0);
+        EXPECT_TRUE(gles_->pollReadback(ticket, out.data()));
+        return out;
+    }
+
+    EglHeadlessContext egl_;
+    std::unique_ptr<GlesRenderBackend> gles_;
+};
+
+std::vector<std::uint8_t> extractCpuTile(const CpuRenderBackend& cpu, int tx, int ty) {
+    std::vector<std::uint8_t> tile(kTileBytes, 0);
+    const int baseX = tx * kTileSize;
+    const int baseY = ty * kTileSize;
+    const int x0 = std::max(0, baseX);
+    const int y0 = std::max(0, baseY);
+    const int x1 = std::min(cpu.canvasWidth(), baseX + kTileSize);
+    const int y1 = std::min(cpu.canvasHeight(), baseY + kTileSize);
+    for (int y = y0; y < y1; ++y) {
+        for (int x = x0; x < x1; ++x) {
+            const std::size_t srcIdx =
+                (static_cast<std::size_t>(y) * static_cast<std::size_t>(cpu.canvasWidth()) +
+                 static_cast<std::size_t>(x)) * 4u;
+            const std::size_t dstIdx =
+                (static_cast<std::size_t>(y - baseY) * kTileWidth +
+                 static_cast<std::size_t>(x - baseX)) * 4u;
+            for (std::size_t c = 0; c < 4u; ++c) {
+                tile[dstIdx + c] = cpu.active()[srcIdx + c];
+            }
+        }
+    }
+    return tile;
+}
+
+void expectTilesNear(const std::vector<std::uint8_t>& actual,
+                     const std::vector<std::uint8_t>& expected,
+                     int tolerance,
+                     const char* label) {
+    ASSERT_EQ(actual.size(), kTileBytes);
+    ASSERT_EQ(expected.size(), kTileBytes);
+    int maxDiff = 0;
+    int mismatchCount = 0;
+    std::size_t firstBadIdx = 0;
+    for (std::size_t i = 0; i < kTileBytes; ++i) {
+        const int diff = std::abs(static_cast<int>(actual[i]) - static_cast<int>(expected[i]));
+        if (diff > maxDiff) {
+            maxDiff = diff;
+        }
+        if (diff > tolerance) {
+            if (mismatchCount == 0) {
+                firstBadIdx = i;
+            }
+            ++mismatchCount;
+        }
+    }
+    EXPECT_EQ(mismatchCount, 0)
+        << label << " : maxDiff=" << maxDiff << " (tolérance=" << tolerance
+        << "), premier écart à l'octet " << firstBadIdx
+        << " (gles=" << static_cast<int>(actual[firstBadIdx])
+        << ", cpu=" << static_cast<int>(expected[firstBadIdx]) << ")";
+}
+
+// Crée un FBO hors écran pour tester present() et lit ses pixels en origine haut-gauche.
+struct OffscreenTarget {
+    GLuint tex = 0;
+    GLuint fbo = 0;
+    int w = 0;
+    int h = 0;
+
+    bool create(int width, int height) {
+        w = width;
+        h = height;
+        glGenTextures(1, &tex);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glBindTexture(GL_TEXTURE_2D, 0);
+
+        glGenFramebuffers(1, &fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+        return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    }
+
+    std::vector<std::uint8_t> readTopDown() const {
+        std::vector<std::uint8_t> raw(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4u);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+        glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, raw.data());
+        std::vector<std::uint8_t> topDown(raw.size());
+        const std::size_t rowBytes = static_cast<std::size_t>(w) * 4u;
+        for (int y = 0; y < h; ++y) {
+            const std::size_t srcRow = static_cast<std::size_t>(h - 1 - y) * rowBytes;
+            const std::size_t dstRow = static_cast<std::size_t>(y) * rowBytes;
+            std::copy_n(raw.data() + srcRow, rowBytes, topDown.data() + dstRow);
+        }
+        return topDown;
+    }
+
+    ~OffscreenTarget() {
+        if (fbo != 0) {
+            glDeleteFramebuffers(1, &fbo);
+        }
+        if (tex != 0) {
+            glDeleteTextures(1, &tex);
+        }
+    }
+};
+
+TEST_F(GlesRenderBackendTest, MatchesCpuReferenceAcrossDabsStrokeClearAndErase) {
+    constexpr int kW = 256;
+    constexpr int kH = 256;
+    ASSERT_TRUE(gles_->init(kW, kH));
+    EXPECT_TRUE(gles_->ready());
+    const GlesCapabilities caps = gles_->capabilities();
+    EXPECT_TRUE(caps.halfFloatRenderable)
+        << "Mesa GLES 3.2 devrait supporter R16F pour le masque humide";
+    EXPECT_GE(caps.maxTextureSize, kW);
+
+    CpuRenderBackend cpu;
+    ASSERT_TRUE(cpu.init(kW, kH));
+
+    // 1. Un tampon isolé.
+    StrokeStyle sSingle{};
+    sSingle.rgba = 0xFFCC4422u;
+    sSingle.opacity = 0.8f;
+    sSingle.hardness = 0.5f;
+    sSingle.grainStrength = 0.0f;
+    gles_->beginStroke(sSingle);
+    cpu.beginStroke(sSingle);
+
+    const Dab singleDab{40.5f, 40.5f, 12.0f, 0.7f, 0.0f};
+    gles_->stampWet(&singleDab, 1);
+    cpu.stampWet(&singleDab, 1);
+    gles_->commitWet(CanvasRect{0, 0, kW, kH});
+    cpu.commitWet(CanvasRect{0, 0, kW, kH});
+    expectTilesNear(readTileBlocking(0, 0), extractCpuTile(cpu, 0, 0), 1, "Un tampon");
+
+    // 2. Trait de 200 tampons.
+    StrokeStyle sStroke{};
+    sStroke.rgba = 0xFFAA5511u;
+    sStroke.opacity = 0.75f;
+    sStroke.hardness = 0.4f;
+    gles_->beginStroke(sStroke);
+    cpu.beginStroke(sStroke);
+
+    std::vector<Dab> stroke200;
+    stroke200.reserve(200);
+    for (int i = 0; i < 200; ++i) {
+        const float t = static_cast<float>(i) / 199.0f;
+        const float x = 20.0f + t * 210.0f;
+        const float y = 130.0f + 25.0f * std::sin(t * 6.28318f);
+        const float r = 4.0f + 5.0f * (1.0f - std::abs(2.0f * t - 1.0f));
+        const float flow = 0.25f + 0.5f * t;
+        stroke200.push_back(Dab{x, y, r, flow, 0.0f});
+    }
+    gles_->stampWet(stroke200.data(), static_cast<int>(stroke200.size()));
+    cpu.stampWet(stroke200.data(), static_cast<int>(stroke200.size()));
+    gles_->commitWet(CanvasRect{0, 90, kW, 180});
+    cpu.commitWet(CanvasRect{0, 90, kW, 180});
+    expectTilesNear(readTileBlocking(0, 0), extractCpuTile(cpu, 0, 0), 1, "Trait 200 tampons");
+
+    // 3. Annulation via clearWet ne modifie pas active.
+    gles_->beginStroke(sSingle);
+    cpu.beginStroke(sSingle);
+    const Dab cancelDab{200.0f, 200.0f, 15.0f, 1.0f, 0.0f};
+    gles_->stampWet(&cancelDab, 1);
+    cpu.stampWet(&cancelDab, 1);
+    gles_->clearWet(CanvasRect{180, 180, 220, 220});
+    cpu.clearWet(CanvasRect{180, 180, 220, 220});
+    gles_->commitWet(CanvasRect{180, 180, 220, 220});
+    cpu.commitWet(CanvasRect{180, 180, 220, 220});
+    expectTilesNear(readTileBlocking(0, 0), extractCpuTile(cpu, 0, 0), 1, "clearWet sans commit");
+
+    // 4. Gomme à couverture pleine puis gomme progressive sur le trait.
+    StrokeStyle sEraseFull{};
+    sEraseFull.opacity = 1.0f;
+    sEraseFull.erase = true;
+    sEraseFull.hardness = 1.0f;
+    gles_->beginStroke(sEraseFull);
+    cpu.beginStroke(sEraseFull);
+    const Dab eraseCircle{40.5f, 40.5f, 14.0f, 1.0f, 0.0f};
+    gles_->stampWet(&eraseCircle, 1);
+    cpu.stampWet(&eraseCircle, 1);
+    gles_->commitWet(CanvasRect{20, 20, 64, 64});
+    cpu.commitWet(CanvasRect{20, 20, 64, 64});
+    expectTilesNear(readTileBlocking(0, 0), extractCpuTile(cpu, 0, 0), 1, "Gomme pleine");
+
+    // 5. Gomme progressive sur la tuile déjà peinte (écart composé max ±2 : ±1 trait + ±1 gomme).
+    StrokeStyle sEraseSoft{};
+    sEraseSoft.opacity = 0.85f;
+    sEraseSoft.erase = true;
+    sEraseSoft.hardness = 0.6f;
+    gles_->beginStroke(sEraseSoft);
+    cpu.beginStroke(sEraseSoft);
+    std::vector<Dab> eraseDabs;
+    for (int i = 0; i < 20; ++i) {
+        eraseDabs.push_back(Dab{40.0f + static_cast<float>(i) * 8.0f, 130.0f, 9.0f, 0.6f, 0.0f});
+    }
+    gles_->stampWet(eraseDabs.data(), static_cast<int>(eraseDabs.size()));
+    cpu.stampWet(eraseDabs.data(), static_cast<int>(eraseDabs.size()));
+    gles_->commitWet(CanvasRect{20, 110, 220, 160});
+    cpu.commitWet(CanvasRect{20, 110, 220, 160});
+    expectTilesNear(readTileBlocking(0, 0), extractCpuTile(cpu, 0, 0), 2, "Gomme progressive sur trait");
+
+    // 6. Gomme progressive sur une tuile identique téléversée (écart ±1).
+    std::vector<std::uint8_t> solidTile(kTileBytes, 0);
+    for (std::size_t p = 0; p < kTilePixels; ++p) {
+        solidTile[p * 4u + 0] = 160;
+        solidTile[p * 4u + 1] = 100;
+        solidTile[p * 4u + 2] = 60;
+        solidTile[p * 4u + 3] = 200;
+    }
+    gles_->uploadActiveTile(0, 0, solidTile.data());
+    cpu.uploadActiveTile(0, 0, solidTile.data());
+    gles_->beginStroke(sEraseSoft);
+    cpu.beginStroke(sEraseSoft);
+    gles_->stampWet(eraseDabs.data(), static_cast<int>(eraseDabs.size()));
+    cpu.stampWet(eraseDabs.data(), static_cast<int>(eraseDabs.size()));
+    gles_->commitWet(CanvasRect{20, 110, 220, 160});
+    cpu.commitWet(CanvasRect{20, 110, 220, 160});
+    expectTilesNear(readTileBlocking(0, 0), extractCpuTile(cpu, 0, 0), 1, "Gomme progressive sur tuile");
+}
+
+TEST_F(GlesRenderBackendTest, Stacked500DabsAtSameSpotFlow03And005) {
+    constexpr int kW = 256;
+    constexpr int kH = 256;
+    ASSERT_TRUE(gles_->init(kW, kH));
+    CpuRenderBackend cpu;
+    ASSERT_TRUE(cpu.init(kW, kH));
+
+    // 500 tampons au même endroit à flow 0,3 (opacité 0,6).
+    StrokeStyle sHigh{};
+    sHigh.rgba = 0xFF2288AAu;
+    sHigh.opacity = 0.6f;
+    sHigh.hardness = 0.7f;
+    gles_->beginStroke(sHigh);
+    cpu.beginStroke(sHigh);
+
+    const Dab d3{64.5f, 64.5f, 10.0f, 0.3f, 0.0f};
+    std::vector<Dab> dabs500(500, d3);
+    gles_->stampWet(dabs500.data(), static_cast<int>(dabs500.size()));
+    cpu.stampWet(dabs500.data(), static_cast<int>(dabs500.size()));
+    gles_->commitWet(CanvasRect{48, 48, 80, 80});
+    cpu.commitWet(CanvasRect{48, 48, 80, 80});
+
+    // 500 tampons au même endroit à flow 0,05 (opacité 1,0).
+    StrokeStyle sLow{};
+    sLow.rgba = 0xFF113399u;
+    sLow.opacity = 1.0f;
+    sLow.hardness = 0.7f;
+    gles_->beginStroke(sLow);
+    cpu.beginStroke(sLow);
+
+    const Dab d05{150.5f, 64.5f, 10.0f, 0.05f, 0.0f};
+    std::vector<Dab> dabsLow(500, d05);
+    gles_->stampWet(dabsLow.data(), static_cast<int>(dabsLow.size()));
+    cpu.stampWet(dabsLow.data(), static_cast<int>(dabsLow.size()));
+    gles_->commitWet(CanvasRect{134, 48, 166, 80});
+    cpu.commitWet(CanvasRect{134, 48, 166, 80});
+
+    const auto gt = readTileBlocking(0, 0);
+    const auto ct = extractCpuTile(cpu, 0, 0);
+
+    // Au cœur (couverture = 1) : flow 0.3 correspond à ±1, flow 0.05 atteint >= 253/255 en R16F
+    // (sur R16F fp16, la troncature ROP sous 2^-11 plafonne vers 253 au lieu de 255 en uint16 CPU).
+    const std::size_t c3 = (64u * kTileWidth + 64u) * 4u;
+    for (int c = 0; c < 4; ++c) {
+        EXPECT_NEAR(gt[c3 + c], ct[c3 + c], 1) << "Centre flow 0.3 canal " << c;
+    }
+    const std::size_t c05 = (64u * kTileWidth + 150u) * 4u;
+    EXPECT_GE(gt[c05 + 3], 252);
+    for (int c = 0; c < 4; ++c) {
+        EXPECT_NEAR(gt[c05 + c], ct[c05 + c], 2) << "Centre flow 0.05 canal " << c;
+    }
+
+    // Sans tamponnement hors des deux disques : strictement transparent.
+    const std::size_t outside = (10u * kTileWidth + 10u) * 4u;
+    EXPECT_EQ(gt[outside + 3], 0);
+}
+
+TEST_F(GlesRenderBackendTest, PaperGrainModulatesStampWhenEnabled) {
+    constexpr int kW = 256;
+    constexpr int kH = 256;
+    ASSERT_TRUE(gles_->init(kW, kH));
+
+    StrokeStyle sNoGrain{};
+    sNoGrain.rgba = 0xFF000000u;
+    sNoGrain.opacity = 1.0f;
+    sNoGrain.hardness = 1.0f;
+    sNoGrain.grainStrength = 0.0f;
+    gles_->beginStroke(sNoGrain);
+    const Dab dab{64.0f, 64.0f, 24.0f, 0.8f, 0.0f};
+    gles_->stampWet(&dab, 1);
+    gles_->commitWet(CanvasRect{0, 0, kW, kH});
+    const auto flat = readTileBlocking(0, 0);
+
+    gles_->uploadActiveTile(0, 0, nullptr);
+
+    StrokeStyle sGrain = sNoGrain;
+    sGrain.grainStrength = 0.8f;
+    gles_->beginStroke(sGrain);
+    gles_->stampWet(&dab, 1);
+    gles_->commitWet(CanvasRect{0, 0, kW, kH});
+    const auto grained = readTileBlocking(0, 0);
+
+    bool anyDifference = false;
+    for (int y = 50; y < 78; ++y) {
+        for (int x = 50; x < 78; ++x) {
+            const std::size_t idx = (static_cast<std::size_t>(y) * kTileWidth + static_cast<std::size_t>(x)) * 4u;
+            EXPECT_LE(grained[idx + 3], flat[idx + 3]);
+            if (grained[idx + 3] < flat[idx + 3]) {
+                anyDifference = true;
+            }
+        }
+    }
+    EXPECT_TRUE(anyDifference) << "grainStrength > 0 doit moduler la couverture par le grain papier";
+}
+
+TEST_F(GlesRenderBackendTest, CompositesNormalAndMultiplyMatchCpu) {
+    constexpr int kW = 512;
+    constexpr int kH = 512;
+    ASSERT_TRUE(gles_->init(kW, kH));
+
+    CpuRenderBackend cpu;
+    ASSERT_TRUE(cpu.init(kW, kH));
+    cpu.setScreenSize(kW, kH);
+
+    auto makeTile = [](std::uint8_t r, std::uint8_t g, std::uint8_t b, std::uint8_t a, int x0, int y0) {
+        std::vector<std::uint8_t> tile(kTileBytes, 0);
+        for (int y = y0; y < std::min(kTileSize, y0 + 120); ++y) {
+            for (int x = x0; x < std::min(kTileSize, x0 + 120); ++x) {
+                const std::size_t idx =
+                    (static_cast<std::size_t>(y) * kTileWidth + static_cast<std::size_t>(x)) * 4u;
+                tile[idx + 0] = r;
+                tile[idx + 1] = g;
+                tile[idx + 2] = b;
+                tile[idx + 3] = a;
+            }
+        }
+        return tile;
+    };
+
+    // 3 calques pour Below (tuiles (0,0), (1,0), (0,1)) en Normal puis Multiply.
+    const auto l0t0 = makeTile(200, 120, 60, 220, 10, 10);
+    const auto l0t1 = makeTile(80, 180, 140, 200, 5, 20);
+    const auto l1t0 = makeTile(40, 100, 200, 200, 40, 40);
+    const auto l1t2 = makeTile(180, 40, 90, 190, 30, 15);
+    const auto l2t0 = makeTile(160, 210, 90, 210, 20, 30);
+    const auto l2t1 = makeTile(220, 180, 60, 220, 15, 25);
+
+    auto runComposite = [&](RenderBackend& rb) {
+        rb.beginComposite(RenderBackend::Composite::Below);
+        rb.compositeTile(RenderBackend::Composite::Below, 0, 0, l0t0.data(), 1.0f, BlendMode::Normal);
+        rb.compositeTile(RenderBackend::Composite::Below, 1, 0, l0t1.data(), 0.9f, BlendMode::Normal);
+        rb.compositeTile(RenderBackend::Composite::Below, 0, 0, l1t0.data(), 0.65f, BlendMode::Normal);
+        rb.compositeTile(RenderBackend::Composite::Below, 0, 1, l1t2.data(), 0.8f, BlendMode::Normal);
+        rb.compositeTile(RenderBackend::Composite::Below, 0, 0, l2t0.data(), 0.75f, BlendMode::Multiply);
+        rb.compositeTile(RenderBackend::Composite::Below, 1, 0, l2t1.data(), 0.55f, BlendMode::Multiply);
+        rb.endComposite(RenderBackend::Composite::Below);
+
+        rb.beginComposite(RenderBackend::Composite::Above);
+        rb.compositeTile(RenderBackend::Composite::Above, 0, 0, l1t0.data(), 0.5f, BlendMode::Normal);
+        rb.compositeTile(RenderBackend::Composite::Above, 0, 0, l2t0.data(), 0.8f, BlendMode::Multiply);
+        rb.endComposite(RenderBackend::Composite::Above);
+    };
+
+    runComposite(*gles_);
+    runComposite(cpu);
+
+    OffscreenTarget target;
+    ASSERT_TRUE(target.create(kW, kH));
+    glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+    glViewport(0, 0, kW, kH);
+
+    const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    gles_->present(identity, CanvasRect{}, nullptr, 0);
+    cpu.present(identity, CanvasRect{}, nullptr, 0);
+
+    const std::vector<std::uint8_t> glScreen = target.readTopDown();
+    const std::vector<std::uint8_t>& cpuScreen = cpu.screen();
+    ASSERT_EQ(glScreen.size(), cpuScreen.size());
+
+    // Hors grain papier (±1..2), les composites Normal + Multiply sur 3 calques doivent correspondre à ±2.
+    int maxDiff = 0;
+    int mismatches = 0;
+    for (std::size_t i = 0; i < glScreen.size(); ++i) {
+        const int diff = std::abs(static_cast<int>(glScreen[i]) - static_cast<int>(cpuScreen[i]));
+        maxDiff = std::max(maxDiff, diff);
+        if (diff > 2) {
+            ++mismatches;
+        }
+    }
+    EXPECT_EQ(mismatches, 0) << "Composites Normal/Multiply : maxDiff=" << maxDiff;
+}
+
+TEST_F(GlesRenderBackendTest, PresentIdentityAndRotatedZoomedMatchesCpu) {
+    constexpr int kCanvasW = 64;
+    constexpr int kCanvasH = 64;
+    constexpr int kScreenW = 128;
+    constexpr int kScreenH = 128;
+
+    ASSERT_TRUE(gles_->init(kCanvasW, kCanvasH));
+    CpuRenderBackend cpu;
+    ASSERT_TRUE(cpu.init(kCanvasW, kCanvasH));
+    cpu.setScreenSize(kScreenW, kScreenH);
+
+    // Remplir une zone connue sur below, active (+ wet), above et screenOnlyDabs.
+    std::vector<std::uint8_t> tile(kTileBytes, 0);
+    for (int y = 8; y < 32; ++y) {
+        for (int x = 8; x < 32; ++x) {
+            const std::size_t i = (static_cast<std::size_t>(y) * kTileWidth + static_cast<std::size_t>(x)) * 4u;
+            tile[i + 0] = 200;
+            tile[i + 1] = 40;
+            tile[i + 2] = 40;
+            tile[i + 3] = 255;
+        }
+    }
+    gles_->uploadActiveTile(0, 0, tile.data());
+    cpu.uploadActiveTile(0, 0, tile.data());
+
+    StrokeStyle style{};
+    style.rgba = 0xFF208040u;
+    style.opacity = 0.8f;
+    style.hardness = 1.0f;
+    gles_->beginStroke(style);
+    cpu.beginStroke(style);
+    const Dab wetDab{44.0f, 20.0f, 6.0f, 1.0f, 0.0f};
+    gles_->stampWet(&wetDab, 1);
+    cpu.stampWet(&wetDab, 1);
+    const Dab screenOnly{20.0f, 48.0f, 5.0f, 1.0f, 0.0f};
+
+    OffscreenTarget target;
+    ASSERT_TRUE(target.create(kScreenW, kScreenH));
+
+    // 1. Vue identité : vérifier la feuille [0, 64) x [0, 64) vs CPU et le fond workspace #262628 autour.
+    const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+    glViewport(0, 0, kScreenW, kScreenH);
+    gles_->present(identity, CanvasRect{}, &screenOnly, 1);
+    cpu.present(identity, CanvasRect{}, &screenOnly, 1);
+
+    std::vector<std::uint8_t> glPixels = target.readTopDown();
+    for (int y = 1; y < kCanvasH - 1; ++y) {
+        for (int x = 1; x < kCanvasW - 1; ++x) {
+            const std::size_t idx = (static_cast<std::size_t>(y) * kScreenW + static_cast<std::size_t>(x)) * 4u;
+            for (int c = 0; c < 4; ++c) {
+                EXPECT_NEAR(glPixels[idx + c], cpu.screen()[idx + c], 2)
+                    << "Identité à (" << x << ", " << y << ") canal " << c;
+            }
+        }
+    }
+    // Hors feuille : espace de travail #262628.
+    const std::size_t wsIdx = (100u * kScreenW + 100u) * 4u;
+    EXPECT_EQ(glPixels[wsIdx + 0], 0x26u);
+    EXPECT_EQ(glPixels[wsIdx + 1], 0x26u);
+    EXPECT_EQ(glPixels[wsIdx + 2], 0x28u);
+    EXPECT_EQ(glPixels[wsIdx + 3], 0xFFu);
+
+    // 2. Rotation 90° + zoom ×2 : sx = -2*cy + 128, sy = 2*cx.
+    // La toile [0, 64) x [0, 64) couvre exactement tout l'écran [0, 128) x [0, 128).
+    const float rot90Zoom2[9] = {
+        0.0f, -2.0f, 128.0f,
+        2.0f,  0.0f,   0.0f,
+        0.0f,  0.0f,   1.0f,
+    };
+    glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+    glViewport(0, 0, kScreenW, kScreenH);
+    gles_->present(rot90Zoom2, CanvasRect{}, &screenOnly, 1);
+    cpu.present(rot90Zoom2, CanvasRect{}, &screenOnly, 1);
+
+    glPixels = target.readTopDown();
+    for (int y = 2; y < kScreenH - 2; ++y) {
+        for (int x = 2; x < kScreenW - 2; ++x) {
+            const std::size_t idx = (static_cast<std::size_t>(y) * kScreenW + static_cast<std::size_t>(x)) * 4u;
+            for (int c = 0; c < 4; ++c) {
+                EXPECT_NEAR(glPixels[idx + c], cpu.screen()[idx + c], 2)
+                    << "Rot90+Zoom2 à (" << x << ", " << y << ") canal " << c;
+            }
+        }
+    }
+
+    // 3. Test dirty rect : ne modifie pas les pixels hors dirty.
+    gles_->setWorkspaceColor(0xFF101010u);
+    gles_->present(identity, CanvasRect{8, 8, 24, 24}, nullptr, 0);
+    glPixels = target.readTopDown();
+    // (100, 100) hors dirty garde l'ancienne couleur (ici issue du rot90Zoom2 = papier #F7F4EE ± 1).
+    EXPECT_NEAR(glPixels[wsIdx + 0], 0xF7u, 2);
+
+    // 4. Test zoom < 1 (GL_LINEAR) : un damier 1x1 réduit à 0.5x se moyenne autour de 128.
+    gles_->setWorkspaceColor(0xFF262628u);
+    std::vector<std::uint8_t> checkerTile(kTileBytes, 0);
+    for (int y = 0; y < kCanvasH; ++y) {
+        for (int x = 0; x < kCanvasW; ++x) {
+            const std::size_t idx = (static_cast<std::size_t>(y) * kTileWidth + static_cast<std::size_t>(x)) * 4u;
+            const std::uint8_t v = ((x + y) & 1) ? 255 : 0;
+            checkerTile[idx + 0] = v;
+            checkerTile[idx + 1] = v;
+            checkerTile[idx + 2] = v;
+            checkerTile[idx + 3] = 255;
+        }
+    }
+    gles_->uploadActiveTile(0, 0, checkerTile.data());
+    gles_->clearWet(CanvasRect{0, 0, kCanvasW, kCanvasH});
+    const float zoomHalf[9] = {0.5f, 0.0f, 0.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 1.0f};
+    glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+    glViewport(0, 0, kScreenW, kScreenH);
+    gles_->present(zoomHalf, CanvasRect{}, nullptr, 0);
+    glPixels = target.readTopDown();
+    const std::size_t midIdx = (16u * kScreenW + 16u) * 4u;
+    EXPECT_GT(glPixels[midIdx + 0], 60);
+    EXPECT_LT(glPixels[midIdx + 0], 200);
+}
+
+TEST_F(GlesRenderBackendTest, EdgeTilesNonMultipleOf256UploadReadbackAndComposite) {
+    constexpr int kW = 300;
+    constexpr int kH = 200;
+    ASSERT_TRUE(gles_->init(kW, kH));
+
+    CpuRenderBackend cpu;
+    ASSERT_TRUE(cpu.init(kW, kH));
+    cpu.setScreenSize(kW, kH);
+
+    // Tuile de bord (1, 0) couvrant x=[256..300), y=[0..200).
+    std::vector<std::uint8_t> edgeTile(kTileBytes, 0);
+    for (int y = 0; y < kTileSize; ++y) {
+        for (int x = 0; x < kTileSize; ++x) {
+            const std::size_t idx = (static_cast<std::size_t>(y) * kTileWidth + static_cast<std::size_t>(x)) * 4u;
+            edgeTile[idx + 0] = static_cast<std::uint8_t>((x * 3) & 0xFF);
+            edgeTile[idx + 1] = static_cast<std::uint8_t>((y * 5) & 0xFF);
+            edgeTile[idx + 2] = 180;
+            edgeTile[idx + 3] = 220;
+        }
+    }
+
+    gles_->uploadActiveTile(1, 0, edgeTile.data());
+    cpu.uploadActiveTile(1, 0, edgeTile.data());
+    expectTilesNear(readTileBlocking(1, 0), extractCpuTile(cpu, 1, 0), 0, "Relecture tuile de bord (1,0)");
+
+    // Effacement via uploadActiveTile(1, 0, nullptr).
+    gles_->uploadActiveTile(1, 0, nullptr);
+    cpu.uploadActiveTile(1, 0, nullptr);
+    expectTilesNear(readTileBlocking(1, 0), extractCpuTile(cpu, 1, 0), 0, "Effacement tuile de bord (1,0)");
+
+    // Composite Normal + Multiply sur la tuile de bord (1, 0).
+    gles_->beginComposite(RenderBackend::Composite::Below);
+    cpu.beginComposite(RenderBackend::Composite::Below);
+    gles_->compositeTile(RenderBackend::Composite::Below, 1, 0, edgeTile.data(), 0.7f, BlendMode::Normal);
+    cpu.compositeTile(RenderBackend::Composite::Below, 1, 0, edgeTile.data(), 0.7f, BlendMode::Normal);
+    gles_->compositeTile(RenderBackend::Composite::Below, 1, 0, edgeTile.data(), 0.6f, BlendMode::Multiply);
+    cpu.compositeTile(RenderBackend::Composite::Below, 1, 0, edgeTile.data(), 0.6f, BlendMode::Multiply);
+    gles_->endComposite(RenderBackend::Composite::Below);
+    cpu.endComposite(RenderBackend::Composite::Below);
+
+    OffscreenTarget target;
+    ASSERT_TRUE(target.create(kW, kH));
+    glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+    glViewport(0, 0, kW, kH);
+    const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    gles_->present(identity, CanvasRect{}, nullptr, 0);
+    cpu.present(identity, CanvasRect{}, nullptr, 0);
+
+    const auto glScreen = target.readTopDown();
+    for (int y = 0; y < kH; ++y) {
+        for (int x = 256; x < kW; ++x) {
+            const std::size_t idx = (static_cast<std::size_t>(y) * kW + static_cast<std::size_t>(x)) * 4u;
+            for (int c = 0; c < 4; ++c) {
+                EXPECT_NEAR(glScreen[idx + c], cpu.screen()[idx + c], 2)
+                    << "Tuile de bord à (" << x << ", " << y << ") canal " << c;
+            }
+        }
+    }
+}
+
+TEST_F(GlesRenderBackendTest, ReadbackRing20RequestsInOrderAndExact) {
+    constexpr int kW = 512;
+    constexpr int kH = 512;
+    ASSERT_TRUE(gles_->init(kW, kH));
+
+    struct RequestData {
+        ReadbackTicket ticket = 0;
+        std::vector<std::uint8_t> expected;
+    };
+
+    std::vector<RequestData> requests;
+    requests.reserve(20);
+
+    for (int i = 0; i < 20; ++i) {
+        const int tx = i % 2;
+        const int ty = (i / 2) % 2;
+        std::vector<std::uint8_t> tile(kTileBytes, 0);
+        const std::uint8_t r = static_cast<std::uint8_t>(10 + i * 11);
+        const std::uint8_t g = static_cast<std::uint8_t>(20 + i * 7);
+        const std::uint8_t b = static_cast<std::uint8_t>(240 - i * 9);
+        const std::uint8_t a = 255;
+        for (std::size_t p = 0; p < kTilePixels; ++p) {
+            tile[p * 4u + 0] = r;
+            tile[p * 4u + 1] = g;
+            tile[p * 4u + 2] = b;
+            tile[p * 4u + 3] = a;
+        }
+        gles_->uploadActiveTile(tx, ty, tile.data());
+        const ReadbackTicket ticket = gles_->requestReadback(tx, ty);
+        ASSERT_NE(ticket, 0u);
+        requests.push_back(RequestData{ticket, std::move(tile)});
+    }
+
+    gles_->flushReadbacks();
+
+    std::vector<std::uint8_t> actual(kTileBytes, 0);
+    for (int i = 0; i < 20; ++i) {
+        ASSERT_TRUE(gles_->pollReadback(requests[static_cast<std::size_t>(i)].ticket, actual.data()))
+            << "Ticket " << i << " non disponible après flushReadbacks";
+        EXPECT_EQ(actual, requests[static_cast<std::size_t>(i)].expected)
+            << "Contenu relu incorrect pour la demande " << i;
+        // Usage unique vérifié.
+        EXPECT_FALSE(gles_->pollReadback(requests[static_cast<std::size_t>(i)].ticket, actual.data()));
+    }
+}
+
+TEST_F(GlesRenderBackendTest, ReleaseThenReinitLeaksNoGlObjects) {
+    struct LiveObjectCounts {
+        int textures = 0;
+        int framebuffers = 0;
+        int buffers = 0;
+        int vertexArrays = 0;
+        int programs = 0;
+        int shaders = 0;
+    };
+
+    auto countLiveObjects = []() -> LiveObjectCounts {
+        LiveObjectCounts c;
+        for (GLuint id = 1; id <= 512; ++id) {
+            if (glIsTexture(id) == GL_TRUE) ++c.textures;
+            if (glIsFramebuffer(id) == GL_TRUE) ++c.framebuffers;
+            if (glIsBuffer(id) == GL_TRUE) ++c.buffers;
+            if (glIsVertexArray(id) == GL_TRUE) ++c.vertexArrays;
+            if (glIsProgram(id) == GL_TRUE) ++c.programs;
+            if (glIsShader(id) == GL_TRUE) ++c.shaders;
+        }
+        return c;
+    };
+
+    const LiveObjectCounts baseline = countLiveObjects();
+
+    ASSERT_TRUE(gles_->init(256, 256));
+    const LiveObjectCounts duringFirst = countLiveObjects();
+    EXPECT_GT(duringFirst.textures, baseline.textures);
+    EXPECT_GT(duringFirst.framebuffers, baseline.framebuffers);
+    EXPECT_GT(duringFirst.buffers, baseline.buffers);
+    EXPECT_GT(duringFirst.vertexArrays, baseline.vertexArrays);
+    EXPECT_GT(duringFirst.programs, baseline.programs);
+    EXPECT_EQ(duringFirst.shaders, baseline.shaders);
+
+    gles_->release();
+    EXPECT_FALSE(gles_->ready());
+    const LiveObjectCounts afterFirstRelease = countLiveObjects();
+    EXPECT_EQ(afterFirstRelease.textures, baseline.textures);
+    EXPECT_EQ(afterFirstRelease.framebuffers, baseline.framebuffers);
+    EXPECT_EQ(afterFirstRelease.buffers, baseline.buffers);
+    EXPECT_EQ(afterFirstRelease.vertexArrays, baseline.vertexArrays);
+    EXPECT_EQ(afterFirstRelease.programs, baseline.programs);
+    EXPECT_EQ(afterFirstRelease.shaders, baseline.shaders);
+
+    // Deuxième init -> travail -> release.
+    ASSERT_TRUE(gles_->init(256, 256));
+    StrokeStyle style{};
+    gles_->beginStroke(style);
+    const Dab dab{32.0f, 32.0f, 8.0f, 0.5f, 0.0f};
+    gles_->stampWet(&dab, 1);
+    const ReadbackTicket t = gles_->requestReadback(0, 0);
+    EXPECT_NE(t, 0u);
+    gles_->release();
+    EXPECT_FALSE(gles_->ready());
+
+    const LiveObjectCounts afterSecondRelease = countLiveObjects();
+    EXPECT_EQ(afterSecondRelease.textures, baseline.textures);
+    EXPECT_EQ(afterSecondRelease.framebuffers, baseline.framebuffers);
+    EXPECT_EQ(afterSecondRelease.buffers, baseline.buffers);
+    EXPECT_EQ(afterSecondRelease.vertexArrays, baseline.vertexArrays);
+    EXPECT_EQ(afterSecondRelease.programs, baseline.programs);
+    EXPECT_EQ(afterSecondRelease.shaders, baseline.shaders);
+}
+
+} // namespace
+} // namespace esquisse

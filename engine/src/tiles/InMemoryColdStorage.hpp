@@ -10,6 +10,9 @@
 namespace esquisse {
 
 // Implémentation en mémoire de ColdStorage pour les tests hôtes.
+// Un nouveau bloc pour une clé remplace l'ancien : dans le TileStore, l'ancien handle n'est plus référencé
+// une fois la tuile réécrite. Sans cela, un test de charge gardait chaque version et montait à plus de 1 Go
+// (assez pour faire redémarrer le système d'une tablette de 2 Go).
 class InMemoryColdStorage final : public ColdStorage {
 public:
     InMemoryColdStorage() = default;
@@ -24,6 +27,7 @@ private:
     ColdHandle nextHandle_ = 1;
     std::size_t totalBytes_ = 0;
     std::unordered_map<ColdHandle, std::vector<std::uint8_t>> blocks_;
+    std::unordered_map<TileKey, ColdHandle> latestByKey_;
 };
 
 } // namespace esquisse

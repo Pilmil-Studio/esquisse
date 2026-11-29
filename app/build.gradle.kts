@@ -5,13 +5,13 @@ plugins {
 }
 
 android {
-    namespace = "fr.esquisse.app"
-    compileSdk = 35
+    namespace = "fr.pilmil.esquisse"
+    compileSdk = 36
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
-        applicationId = "fr.esquisse.app"
-        minSdk = 26
+        applicationId = "fr.pilmil.esquisse"
+        minSdk = 29
         targetSdk = 36
         versionCode = 10000
         versionName = "0.1.0"
@@ -22,7 +22,7 @@ android {
 
         externalNativeBuild {
             cmake {
-                cppFlags += listOf("-std=c++20", "-O2", "-Wall", "-Wextra")
+                cppFlags += listOf("-std=c++17", "-O2", "-Wall", "-Wextra")
             }
         }
     }
@@ -56,11 +56,13 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
 dependencies {
     implementation("fr.pilmil.core:core-platform:0.1.0")
+    implementation("fr.pilmil.core:core-designsystem:0.1.0")
 
     val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
     implementation(composeBom)
@@ -71,6 +73,8 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.graphics:graphics-core:1.0.2")
+    implementation("androidx.input:input-motionprediction:1.0.0-beta05")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation(kotlin("test"))
 }

@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Esquisse</string>
+    <string name="action_undo">Annuler</string>
+    <string name="action_redo">Rétablir</string>
+    <string name="tool_pencil">Crayon</string>
+    <string name="tool_pen">Plume</string>
+    <string name="tool_brush">Pinceau</string>
+    <string name="tool_eraser">Gomme</string>
+    <string name="color_swatch">Couleur</string>
+    <string name="slider_size">Taille</string>
+    <string name="slider_opacity">Opacité</string>
 </resources>
