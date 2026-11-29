@@ -37,6 +37,12 @@ struct InputProfile {
     float cornerMinPrevSpeedPxPerSec = 100.0f; // évite de déclencher sur du bruit lent
     float cornerMinCurSpeedPxPerSec = 100.0f;  // seuil du prototype (sqrt(10000))
     float microStopSpeedPxPerSec = 15.0f;      // vitesse sous laquelle le filtre se cale sur le brut
+    // Le recalage « micro-arrêt » n'a lieu qu'après une vraie pause sans événement : pendant un mouvement lent
+    // continu, il laissait passer le tremblement du doigt tel quel (zigzag en fin de rond).
+    float microStopMinGapMs = 50.0f;
+    // Un sommet n'est reconnu que si les deux segments bruts font au moins cette longueur : un tremblement
+    // (~1 px) inverse la direction et passait pour un angle vif, ce qui injectait le bruit dans le trait.
+    float cornerMinSegmentDp = 3.0f;
 
     // --- Filtrage spatial (pixels de toile) ---
     float minCanvasStepPx = 0.6f;
@@ -75,6 +81,9 @@ struct InputProfile {
     // qu'on s'arrête (fin de trait, pause). Immobile, la pression ne bouge plus ; la baisse
     // (accélération) reste immédiate.
     float simPressureRisePerDp = 0.02f;
+    // Pression maximale du premier point (simulée) : un doigt part toujours lentement, et « lent = appui fort »
+    // donnait un tas au début de chaque trait. La pression monte ensuite avec la distance (simPressureRisePerDp).
+    float simStartPressureMax = 0.6f;
 
     // Poids de la surface de contact (touchMajor) dans mix(p_vitesse, p_contact, w).
     float touchMajorWeight = 0.0f;
@@ -112,7 +121,8 @@ private:
     void emitPendingFirst(float rawSx, float rawSy, double tMs, std::vector<StrokeSample>& out) noexcept;
     float pressureFromSpeed(float speedDpPerMs) const noexcept;
     bool firstIsSimulated_ = false;
-    bool derivativeSeeded_ = false;   // vitesse du filtre initialisée sur le premier segment brut
+    bool derivativeSeeded_ = false;
+    float prevRawSegLenPx_ = 0.0f;    // longueur du segment brut précédent   // vitesse du filtre initialisée sur le premier segment brut
     float firstTouchMajor_ = -1.0f;
     float firstRawSx_ = 0.0f, firstRawSy_ = 0.0f;
     double firstRawT_ = 0.0;

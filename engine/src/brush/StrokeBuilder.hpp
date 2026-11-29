@@ -57,6 +57,13 @@ private:
     std::vector<InternalDab> committedDabs_;
     SegmentState state_;
     std::size_t nextSegmentToCommit_ = 0;
+
+    // Attaque du trait selon la vitesse de départ (3 premiers échantillons) : un départ rapide donne une pointe
+    // longue et fine, un départ lent un bout rond et modéré (sans « tas » au début).
+    void updateAttackFromStart() noexcept;
+    float attackLenPx_ = 0.0f;
+    float attackMin_ = 0.25f;
+    bool attackKnown_ = false;
 };
 
 /**

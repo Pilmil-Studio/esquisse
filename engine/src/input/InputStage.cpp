@@ -154,6 +154,7 @@ void InputStage::emitPendingFirst(float rawSx, float rawSy, double tMs, std::vec
                 p = std::clamp(p + w * (pContact - p), profile_.simMinPressure, profile_.simMaxPressure);
             }
         }
+        p = std::min(p, profile_.simStartPressureMax);
         pendingFirst_.pressure = p;
         lastSimPressure_ = p;
     }
@@ -209,6 +210,7 @@ void InputStage::begin(const RawSample& s, const InputProfile& p, const float vi
     dpPerPx_ = (dpPerPx > 1e-4f) ? dpPerPx : 1.5f;
 
     filter_.setParams(profile_.minCutoffHz, profile_.beta, profile_.dCutoffHz);
+    prevRawSegLenPx_ = 0.0f;
     derivativeSeeded_ = false;
     filter_.reset();
     const auto [fx, fy] = filter_.filter(s.sx, s.sy, s.tMs);
@@ -291,7 +293,10 @@ void InputStage::add(const RawSample& s, std::vector<StrokeSample>& out) {
     const float microStopSq = profile_.microStopSpeedPxPerSec * profile_.microStopSpeedPxPerSec;
 
     bool cornerDetected = false;
-    if (prevSpeedSq > minPrevSq && rawSpeedSq > minCurSq) {
+    const float curSegLenPx = std::hypot(s.sx - prevRaw_.sx, s.sy - prevRaw_.sy);
+    const float minSegPx = std::max(0.0f, profile_.cornerMinSegmentDp) * dpPerPx_;
+    if (prevSpeedSq > minPrevSq && rawSpeedSq > minCurSq &&
+        curSegLenPx >= minSegPx && prevRawSegLenPx_ >= minSegPx) {
         const float dot = (prevDx * rawDx + prevDy * rawDy) /
                           (std::sqrt(prevSpeedSq) * std::sqrt(rawSpeedSq));
         const float cosThreshold = std::cos(profile_.cornerAngleDeg * kPi / 180.0f);
@@ -321,7 +326,7 @@ void InputStage::add(const RawSample& s, std::vector<StrokeSample>& out) {
         }
         // Après un sommet, le filtre repart à la vitesse réelle du doigt (et non de zéro, ce qui recréait le retard).
         filter_.resetTo(s.sx, s.sy, rawDx, rawDy, s.tMs);
-    } else if (actualDtSec > 1e-4 && rawSpeedSq < microStopSq) {
+    } else if (actualDtSec * 1000.0 >= profile_.microStopMinGapMs && rawSpeedSq < microStopSq) {
         // Micro-arrêt : recaler l'état du filtre sur le point brut pour supprimer le retard accumulé.
         filter_.resetTo(s.sx, s.sy, 0.0f, 0.0f, s.tMs);
     } else {
@@ -367,6 +372,7 @@ void InputStage::add(const RawSample& s, std::vector<StrokeSample>& out) {
     if (hasLastEmitted_ &&
         (zeroMoveWithString || insideDeadZone ||
          stepDx * stepDx + stepDy * stepDy < profile_.minCanvasStepPx * profile_.minCanvasStepPx)) {
+        prevRawSegLenPx_ = curSegLenPx;
         prevRaw_ = s;
         prevRawCanvasX_ = rawCx;
         prevRawCanvasY_ = rawCy;
@@ -386,6 +392,7 @@ void InputStage::add(const RawSample& s, std::vector<StrokeSample>& out) {
         lastEmittedTimeMs_ = std::max(lastEmittedTimeMs_, s.tMs);
     }
 
+    prevRawSegLenPx_ = curSegLenPx;
     prevRaw_ = s;
     prevRawPressure_ = effP;
     prevRawCanvasX_ = rawCx;
