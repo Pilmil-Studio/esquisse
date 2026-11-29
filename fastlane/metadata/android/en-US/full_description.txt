@@ -1,0 +1,27 @@
+Esquisse is a sketchbook for tablets and phones, designed for fingers as well as styluses. It works entirely offline, with no account, no ads and no trackers.
+
+WHAT VERSION 0.1 OFFERS
+
+• Notebooks and sheets stored on the device: portrait, square, A4 or custom formats; rename, duplicate, delete.
+• Drawing: pencil, pen, brush and eraser, with adjustable size and opacity. Stroke smoothing and speed-based tapering help when drawing with a finger.
+• Stylus: pressure and tilt, back eraser and stylus button, "stylus only" mode, adjustable palm rejection.
+• Colours: palettes, harmonies (complementary, triad, tetrad) and recent colours.
+• Canvas: two-finger pan, zoom and rotation, double pinch to reset view, two-finger tap to undo, three-finger tap to redo.
+• Getting started: random sketch ideas, a light erasable warm-up mark, and a "free sketch" mode with a timer and no undo.
+• Left- and right-handed layouts: sliders on either side.
+• Backup of a notebook into an encrypted `.pilmil` vault protected by a passphrase (8 characters minimum), and restore into a new notebook.
+• Interface in French and English.
+
+DATA AND PRIVACY
+
+• The only permission is vibration (haptic feedback).
+• No Internet access: the app sends no data.
+• Drawings stay on the device.
+
+NOT YET IN THE INTERFACE
+
+The drawing engine already handles layers with blend modes, symmetry, flood fill, image import, OpenRaster, PSD, PNG and JPEG files, a history timeline, timelapse and PDF export, but the version 0.1 interface does not offer them yet. Paper tint and grid can be chosen when a sheet is created, but are not yet shown on the canvas. Marker, soft brush, watercolour and smudge are listed in the brush menu, but currently draw like the pen or the brush.
+
+Free software (MPL-2.0), made by Pilmil Studio (France).
+
+Source code: https://github.com/Pilmil-Studio/esquisse

@@ -1,0 +1,27 @@
+Esquisse est un carnet de dessin pour tablette et téléphone, pensé pour le doigt comme pour le stylet. Elle fonctionne entièrement hors ligne, sans compte, sans publicité et sans traceur.
+
+CE QUE LA VERSION 0.1 PROPOSE
+
+• Carnets et feuillets enregistrés sur l'appareil : formats portrait, carré, A4 ou personnalisé ; renommer, dupliquer, supprimer.
+• Trait : crayon, plume, pinceau et gomme, avec taille et opacité réglables. Le lissage du trait et l'effilement selon la vitesse aident à dessiner au doigt.
+• Stylet : pression et inclinaison, gomme arrière et bouton du stylet, mode « stylet uniquement », rejet de paume réglable.
+• Couleurs : palettes, harmonies (complémentaire, triade, tétrade) et couleurs récentes.
+• Toile : déplacement, zoom et rotation à deux doigts, double pincement pour recentrer, annuler d'un tap à deux doigts, rétablir d'un tap à trois doigts.
+• Pour se lancer : idées de croquis tirées au sort, amorce légère effaçable, mode « croquis libre » avec minuteur et sans annulation.
+• Gauchers et droitiers : curseurs placés de chaque côté.
+• Sauvegarde d'un carnet dans un coffre chiffré `.pilmil`, protégé par une phrase secrète (8 caractères minimum), et restauration dans un nouveau carnet.
+• Interface en français et en anglais.
+
+DONNÉES ET VIE PRIVÉE
+
+• Aucune permission n'est demandée, hormis la vibration (retour tactile).
+• Pas d'accès à Internet : l'application n'envoie aucune donnée.
+• Les dessins restent sur l'appareil.
+
+CE QUI N'EST PAS ENCORE DANS L'INTERFACE
+
+Le moteur de dessin gère déjà des calques avec modes de fusion, la symétrie, le remplissage, l'import d'image, les formats OpenRaster, PSD, PNG et JPEG, la frise d'historique, le timelapse et l'export PDF, mais l'interface de la version 0.1 ne les propose pas encore. La teinte du papier et la grille se choisissent à la création du feuillet, sans être encore affichées sur la toile. Feutre, pinceau doux, aquarelle et estompe sont listés dans le menu des brosses, mais se dessinent pour l'instant comme la plume ou le pinceau.
+
+Application libre (MPL-2.0), développée par Pilmil Studio (France).
+
+Code source : https://github.com/Pilmil-Studio/esquisse

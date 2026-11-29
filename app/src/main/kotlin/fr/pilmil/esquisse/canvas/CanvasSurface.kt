@@ -22,6 +22,7 @@ import androidx.graphics.opengl.GLRenderer
 import androidx.graphics.opengl.egl.EGLManager
 import androidx.graphics.opengl.egl.EGLSpec
 import androidx.input.motionprediction.MotionEventPredictor
+import fr.pilmil.esquisse.BuildConfig
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.engine.EsquisseEngine
 import fr.pilmil.esquisse.engine.MemoryBudget
@@ -494,7 +495,8 @@ class EsquisseCanvasView(
             engine.renderFront(view, glPredicted)
         }
         val t2 = System.nanoTime()
-        if (glStrokeDownT >= 0 && glStartFrames < 4) {
+        // Diagnostic du début de trait : debug et variante « mesure » seulement.
+        if (BuildConfig.DIAGNOSTIC_LOGS && glStrokeDownT >= 0 && glStartFrames < 4) {
             glStartFrames++
             android.util.Log.i(
                 "EsqStart",
@@ -503,7 +505,7 @@ class EsquisseCanvasView(
                 ),
             )
         }
-        if (glLastSampleT >= 0) {
+        if (BuildConfig.DIAGNOSTIC_LOGS && glLastSampleT >= 0) {
             PerfProbe.record(android.os.SystemClock.uptimeMillis() - glLastSampleT, t1 - t0, t2 - t1)
         }
     }

@@ -4,7 +4,8 @@ project(esquisse LANGUAGES CXX C)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-add_compile_options(-O2)
+# Optimisation -O2 et sections séparées pour que l'éditeur de liens retire le code mort.
+add_compile_options(-O2 -ffunction-sections -fdata-sections -fvisibility=hidden $<$<COMPILE_LANGUAGE:CXX>:-fvisibility-inlines-hidden>)
 
 set(ESQUISSE_BUILD_GLES ON CACHE BOOL "Construire le rendu GLES 3.0" FORCE)
 add_subdirectory(
@@ -19,6 +20,10 @@ add_library(
 )
 
 target_compile_options(esquisse PRIVATE -O2 -Wall -Wextra)
+
+# Symboles retirés : seuls les points d'entrée JNI (JNIEXPORT, visibilité par défaut) restent exportés ;
+# --strip-all supprime la table des symboles de la bibliothèque finale.
+target_link_options(esquisse PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,--strip-all)
 
 find_library(log-lib log)
 find_library(android-lib android)
