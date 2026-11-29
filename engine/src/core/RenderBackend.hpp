@@ -19,7 +19,29 @@ struct CanvasRect {            // rectangle en pixels de toile, bornes incluses-
     bool empty() const noexcept { return x1 <= x0 || y1 <= y0; }
 };
 
-enum class BlendMode : std::int32_t { Normal = 0, Multiply = 1 };
+// Contrat v2 (29 nov. 2026). Noms français (Photoshop FR) : Produit, Superposition (Screen), Incrustation (Overlay),
+// Assombrir, Éclaircir. Formules séparables standard sur couleurs prémultipliées (W3C Compositing Level 1).
+enum class BlendMode : std::int32_t { Normal = 0, Multiply = 1, Screen = 2, Overlay = 3, Darken = 4, Lighten = 5 };
+
+// Options d'affichage (n'affectent jamais les pixels du document).
+enum class GridType : std::int32_t { None = 0, Dots = 1, Squares = 2, Isometric = 3, Thirds = 4 };
+struct PresentOptions {
+    std::uint32_t paperColor = 0xFFF7F4EEu;    // fond de feuille, non prémultiplié
+    float paperGrain = 0.03f;                  // grain visuel du papier (0 = uni)
+    std::uint32_t workspaceColor = 0xFF262628u;
+    bool grayscale = false;                    // aperçu en niveaux de gris (luminance Rec. 709)
+    GridType grid = GridType::None;
+    float gridSpacing = 64.0f;                 // pixels de toile
+    std::uint32_t gridColor = 0x33000000u;     // ARGB, alpha = opacité de la grille
+};
+
+// Brosses à mélange (estompe) : appliquées directement au calque actif, tampon par tampon, dans l'ordre.
+// Pour chaque tampon (couverture c, flow f) : k = c × f × strength ;
+// active(p) = active(p) × (1 − k) + active_avant(p − d) × k, où d = déplacement depuis le tampon précédent
+// et active_avant = le calque actif lu AVANT ce tampon. Le premier tampon d'un trait ne fait rien.
+struct DirectParams {
+    float strength = 0.6f;
+};
 
 // Style d'un trait en cours, fixé à beginStroke.
 struct StrokeStyle {
@@ -28,6 +50,12 @@ struct StrokeStyle {
     bool erase = false;                // gomme : destination-out
     float hardness = 0.7f;             // dureté de la pointe (BrushParams::hardness)
     float grainStrength = 0.0f;        // grain papier ; un rendu peut l'ignorer (le CPU de référence l'ignore)
+    bool alphaLock = false;            // verrou alpha : la fusion ne change pas l'alpha du calque actif
+    // Mélange pigmentaire approché à la fusion : Kubelka-Munk par canal, en linéaire (sRGB → linéaire par
+    // puissance 2,2). Pour chaque canal R : K/S = (1 − R)² / (2R) (R borné à [0,001 ; 1]) ;
+    // K/S mélangé = (1 − t) × K/S(dessous) + t × K/S(couleur), t = wet × opacité ;
+    // R = 1 + K/S − sqrt(K/S² + 2 K/S) ; alpha = a + t(1 − a). Si le dessous est transparent : source-over.
+    bool pigment = false;
 };
 
 // Ticket de relecture asynchrone d'une tuile du calque actif.
@@ -70,9 +98,33 @@ public:
     enum class Composite { Below, Above };
     // Vide le composite (transparent), puis l'appelant envoie les tuiles des calques du bas vers le haut.
     virtual void beginComposite(Composite which) = 0;
+    // clipBase non nul : masque d'écrêtage, la source est multipliée par l'alpha de cette tuile de base.
     virtual void compositeTile(Composite which, int tx, int ty, const std::uint8_t* pixels,
-                               float opacity, BlendMode mode) = 0;
+                               float opacity, BlendMode mode, const std::uint8_t* clipBase) = 0;
     virtual void endComposite(Composite which) = 0;
+
+    // --- Calque actif écrêté (v2) ------------------------------------------------------------------
+    // Quand le calque actif est écrêté, l'affichage multiplie (active + wet) par l'alpha de la base.
+    virtual void setActiveClipped(bool clipped) = 0;
+    virtual void uploadClipBaseTile(int tx, int ty, const std::uint8_t* pixels) = 0;  // nullptr = transparent
+
+    // --- Mode « final » (v2, §6.1) ------------------------------------------------------------------
+    // Quand un calque non Normal est au-dessus du calque actif, `above` ne peut pas être pré-fusionné. Le moteur
+    // passe alors en mode final : il recompose lui-même, tuile par tuile, l'image finale dans la texture `above`
+    // (below + active + wet + pile du dessus) pour les tuiles touchées, et present() affiche `above` seule.
+    virtual void setFinalMode(bool enabled) = 0;
+    virtual void finalTileBegin(int tx, int ty) = 0;   // copie below + active (+ wet, écrêtage) de la tuile
+    virtual void finalTileApply(const std::uint8_t* pixels, float opacity, BlendMode mode,
+                                const std::uint8_t* clipBase) = 0;
+    virtual void finalTileEnd() = 0;                   // écrit le résultat dans `above` à (tx, ty)
+
+    // --- Brosses à mélange (v2) ---------------------------------------------------------------------
+    virtual void stampDirect(const Dab* dabs, int n, const DirectParams& params) = 0;
+    // Annule l'effet des stampDirect du trait en cours sur ce rectangle en rechargeant les tuiles d'avant :
+    // l'appelant renvoie lui-même les tuiles par uploadActiveTile. (Aucune méthode dédiée.)
+
+    // --- Affichage (v2) -----------------------------------------------------------------------------
+    virtual void setPresentOptions(const PresentOptions& options) = 0;
 
     // --- Affichage --------------------------------------------------------------------------------
     // view : matrice 3×3 ligne par ligne, toile → écran. Compose : fond papier, below, active (+ wet avec le style
