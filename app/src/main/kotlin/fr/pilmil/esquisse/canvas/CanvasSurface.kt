@@ -549,7 +549,10 @@ class EsquisseCanvasView(
             engineIdleQueued.set(false)
             var more = false
             if (docOpened && glInitialized && !activeStrokeTrack && commandQueue.isEmpty()) {
+                val ti = System.nanoTime()
                 more = engine.idle(4000) == 1
+                val idleMs = (System.nanoTime() - ti) / 1e6
+                if (idleMs > 15.0) android.util.Log.i("EsqBlock", "engine.idle %.0f ms".format(idleMs))
             }
             if (more) idleHandler.post { scheduleEngineIdle() }
         }
@@ -752,12 +755,17 @@ class EsquisseCanvasView(
         frontRequested.set(false)
         GLES20.glViewport(0, 0, bufferInfo.width, bufferInfo.height)
         ensureDocumentAndGlOnGlThread()
+        val td = System.nanoTime()
         val ended = drainCommandsOnGlThread()
+        val drainMs = (System.nanoTime() - td) / 1e6
+        if (drainMs > 15.0) android.util.Log.i("EsqBlock", "drain (multi) %.0f ms".format(drainMs))
         if (ended) notifyStrokeEnded()
         if (docOpened && glInitialized) {
             val t = System.nanoTime()
             val view = computeEffectiveCanvasToScreen(transform, bufferInfo.height)
             engine.renderFull(view)
+            val fullMs = (System.nanoTime() - t) / 1e6
+            if (fullMs > 15.0) android.util.Log.i("EsqBlock", "renderFull %.0f ms".format(fullMs))
             if (!firstFrameLogged) {
                 firstFrameLogged = true
                 logOpen("première image complète (rendu %.0f ms)".format((System.nanoTime() - t) / 1e6))
