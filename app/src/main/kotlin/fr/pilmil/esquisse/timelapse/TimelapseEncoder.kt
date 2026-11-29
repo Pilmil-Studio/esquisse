@@ -9,6 +9,7 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import androidx.core.content.FileProvider
 import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.engine.EsquisseFiles
 import java.io.File
 import java.nio.ByteBuffer
 import java.util.concurrent.CancellationException
@@ -398,6 +399,60 @@ class TimelapseEncoder {
         }
     }
 
+    /** Désactivé au premier échec du chemin natif (bibliothèque absente, plans inadaptés). */
+    private var nativeYuvEnabled = true
+
+    /** Conversion en C++ si possible (sans allocation), sinon version Kotlin. */
+    private fun convertFrame(
+        rgba: ByteArray,
+        srcW: Int,
+        srcH: Int,
+        encW: Int,
+        encH: Int,
+        yBuf: ByteBuffer,
+        yRowStride: Int,
+        yPixelStride: Int,
+        uBuf: ByteBuffer,
+        uRowStride: Int,
+        uPixelStride: Int,
+        vBuf: ByteBuffer,
+        vRowStride: Int,
+        vPixelStride: Int,
+        yRowScratch: ByteArray,
+    ) {
+        if (nativeYuvEnabled) {
+            val done = try {
+                EsquisseFiles.rgbaToYuv420(
+                    rgba, srcW, srcH, encW, encH,
+                    yBuf, yBuf.position(), yRowStride, yPixelStride,
+                    uBuf, uBuf.position(), uRowStride, uPixelStride,
+                    vBuf, vBuf.position(), vRowStride, vPixelStride,
+                )
+            } catch (_: LinkageError) {
+                false
+            }
+            if (done) return
+            nativeYuvEnabled = false
+        }
+        RgbaToYuvConverter.convertRgbaToYuv420Planes(
+            rgba = rgba,
+            srcWidth = srcW,
+            srcHeight = srcH,
+            dstWidth = encW,
+            dstHeight = encH,
+            yBuf = yBuf,
+            yRowStride = yRowStride,
+            yPixelStride = yPixelStride,
+            uBuf = uBuf,
+            uRowStride = uRowStride,
+            uPixelStride = uPixelStride,
+            vBuf = vBuf,
+            vRowStride = vRowStride,
+            vPixelStride = vPixelStride,
+            yRowScratch = yRowScratch,
+        )
+    }
+
     private fun fillInputBuffer(
         codec: MediaCodec,
         inputIndex: Int,
@@ -414,12 +469,12 @@ class TimelapseEncoder {
             if (image != null) {
                 try {
                     val planes = image.planes
-                    RgbaToYuvConverter.convertRgbaToYuv420Planes(
+                    convertFrame(
                         rgba = rgba,
-                        srcWidth = srcW,
-                        srcHeight = srcH,
-                        dstWidth = encW,
-                        dstHeight = encH,
+                        srcW = srcW,
+                        srcH = srcH,
+                        encW = encW,
+                        encH = encH,
                         yBuf = planes[0].buffer,
                         yRowStride = planes[0].rowStride,
                         yPixelStride = planes[0].pixelStride,
@@ -465,12 +520,12 @@ class TimelapseEncoder {
             uvPixelStride = 1
         }
 
-        RgbaToYuvConverter.convertRgbaToYuv420Planes(
+        convertFrame(
             rgba = rgba,
-            srcWidth = srcW,
-            srcHeight = srcH,
-            dstWidth = encW,
-            dstHeight = encH,
+            srcW = srcW,
+            srcH = srcH,
+            encW = encW,
+            encH = encH,
             yBuf = ySlice,
             yRowStride = encW,
             yPixelStride = 1,

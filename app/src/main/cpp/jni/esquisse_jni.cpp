@@ -727,4 +727,141 @@ Java_fr_pilmil_esquisse_engine_EsquisseFiles_nativeReadDocSize(JNIEnv* env, jcla
     return ES_OK;
 }
 
+// Conversion RGBA8 -> YUV 4:2:0 (BT.601, plage limitée), mêmes formules entières que
+// RgbaToYuvConverter.kt. Écrit directement dans les plans (tampons directs), sans allocation.
+// Renvoie 0 si les tampons ne sont pas utilisables : l'appelant retombe alors sur Kotlin.
+namespace {
+
+inline std::uint8_t clampLimited(int v, int lo, int hi) {
+    return static_cast<std::uint8_t>(v < lo ? lo : (v > hi ? hi : v));
+}
+
+inline std::uint8_t yOf(int r, int g, int b) {
+    return clampLimited(((66 * r + 129 * g + 25 * b + 128) >> 8) + 16, 16, 235);
+}
+
+inline std::uint8_t uOf(int r, int g, int b) {
+    return clampLimited(((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128, 16, 240);
+}
+
+inline std::uint8_t vOf(int r, int g, int b) {
+    return clampLimited(((112 * r - 94 * g - 18 * b + 128) >> 8) + 128, 16, 240);
+}
+
+struct PlaneView {
+    std::uint8_t* base = nullptr;
+    int rowStride = 0;
+    int pixelStride = 0;
+};
+
+bool planeView(JNIEnv* env, jobject buf, jint offset, jint rowStride, jint pixelStride,
+               int rows, int cols, PlaneView& out) {
+    if (buf == nullptr || offset < 0 || rowStride <= 0 || pixelStride <= 0 || rows <= 0 || cols <= 0) {
+        return false;
+    }
+    auto* addr = static_cast<std::uint8_t*>(env->GetDirectBufferAddress(buf));
+    const jlong cap = env->GetDirectBufferCapacity(buf);
+    if (addr == nullptr || cap < 0) {
+        return false;
+    }
+    const jlong last = static_cast<jlong>(offset) + static_cast<jlong>(rows - 1) * rowStride +
+                       static_cast<jlong>(cols - 1) * pixelStride;
+    if (last >= cap) {
+        return false;
+    }
+    out.base = addr + offset;
+    out.rowStride = rowStride;
+    out.pixelStride = pixelStride;
+    return true;
+}
+
+} // namespace
+
+JNIEXPORT jint JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseFiles_nativeRgbaToYuv420(
+    JNIEnv* env, jclass, jbyteArray rgba, jint srcW, jint srcH, jint dstW, jint dstH,
+    jobject yBuf, jint yOff, jint yRow, jint yPix,
+    jobject uBuf, jint uOff, jint uRow, jint uPix,
+    jobject vBuf, jint vOff, jint vRow, jint vPix
+) {
+    if (rgba == nullptr || srcW <= 0 || srcH <= 0 || dstW <= 0 || dstH <= 0 || (dstW & 1) != 0 ||
+        (dstH & 1) != 0 || env->GetArrayLength(rgba) < static_cast<jsize>(srcW) * srcH * 4) {
+        return 0;
+    }
+    PlaneView yp, up, vp;
+    if (!planeView(env, yBuf, yOff, yRow, yPix, dstH, dstW, yp) ||
+        !planeView(env, uBuf, uOff, uRow, uPix, dstH / 2, dstW / 2, up) ||
+        !planeView(env, vBuf, vOff, vRow, vPix, dstH / 2, dstW / 2, vp)) {
+        return 0;
+    }
+    void* raw = env->GetPrimitiveArrayCritical(rgba, nullptr);
+    if (raw == nullptr) {
+        return 0;
+    }
+    const auto* src = static_cast<const std::uint8_t*>(raw);
+    const int activeW = std::min(srcW, dstW);
+    const int activeH = std::min(srcH, dstH);
+
+    for (int y = 0; y < dstH; ++y) {
+        std::uint8_t* row = yp.base + static_cast<std::size_t>(y) * yp.rowStride;
+        if (y < activeH) {
+            const std::uint8_t* s = src + static_cast<std::size_t>(y) * srcW * 4u;
+            if (yp.pixelStride == 1) {
+                for (int x = 0; x < activeW; ++x) {
+                    row[x] = yOf(s[4 * x], s[4 * x + 1], s[4 * x + 2]);
+                }
+                for (int x = activeW; x < dstW; ++x) {
+                    row[x] = 16;
+                }
+            } else {
+                for (int x = 0; x < activeW; ++x) {
+                    row[static_cast<std::size_t>(x) * yp.pixelStride] = yOf(s[4 * x], s[4 * x + 1], s[4 * x + 2]);
+                }
+                for (int x = activeW; x < dstW; ++x) {
+                    row[static_cast<std::size_t>(x) * yp.pixelStride] = 16;
+                }
+            }
+        } else {
+            for (int x = 0; x < dstW; ++x) {
+                row[static_cast<std::size_t>(x) * yp.pixelStride] = 16;
+            }
+        }
+    }
+
+    for (int by = 0; by < dstH / 2; ++by) {
+        std::uint8_t* uRowPtr = up.base + static_cast<std::size_t>(by) * up.rowStride;
+        std::uint8_t* vRowPtr = vp.base + static_cast<std::size_t>(by) * vp.rowStride;
+        for (int bx = 0; bx < dstW / 2; ++bx) {
+            int rs = 0, gs = 0, bs = 0, count = 0;
+            for (int dy = 0; dy < 2; ++dy) {
+                const int sy = by * 2 + dy;
+                if (sy >= srcH) continue;
+                for (int dx = 0; dx < 2; ++dx) {
+                    const int sx = bx * 2 + dx;
+                    if (sx >= srcW) continue;
+                    const std::uint8_t* p = src + (static_cast<std::size_t>(sy) * srcW + sx) * 4u;
+                    rs += p[0];
+                    gs += p[1];
+                    bs += p[2];
+                    ++count;
+                }
+            }
+            std::uint8_t uVal = 128, vVal = 128;
+            if (count > 0) {
+                const int half = count / 2;
+                const int r = (rs + half) / count;
+                const int g = (gs + half) / count;
+                const int b = (bs + half) / count;
+                uVal = uOf(r, g, b);
+                vVal = vOf(r, g, b);
+            }
+            uRowPtr[static_cast<std::size_t>(bx) * up.pixelStride] = uVal;
+            vRowPtr[static_cast<std::size_t>(bx) * vp.pixelStride] = vVal;
+        }
+    }
+    env->ReleasePrimitiveArrayCritical(rgba, raw, JNI_ABORT);
+    return 1;
+}
+
+
 } // extern "C"
