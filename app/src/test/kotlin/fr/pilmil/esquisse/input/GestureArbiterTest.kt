@@ -194,8 +194,9 @@ class GestureArbiterTest {
     }
 
     @Test
-    fun twoFingerPinchZoomsRotatesAndRapidDoublePinchResetsView() {
+    fun doublePinchWithQuickPinchResetDisabledDoesNotResetView() {
         val listener = RecordingListener()
+        // allowQuickPinchReset est false par défaut
         val arbiter = GestureArbiter(listener, initialTransform = ViewTransform(zoom = 1f))
 
         // Premier pincement rapide (écart 100 -> 200)
@@ -228,7 +229,71 @@ class GestureArbiterTest {
         assertEquals(0, listener.undos)
         assertEquals(0, listener.resets)
 
-        // Deuxième pincement rapide dans la fenêtre de 500 ms
+        // Deuxième pincement rapide dans la fenêtre de 500 ms : zoome normalement, pas de reset
+        arbiter.onTouchEvent(TouchAction.DOWN, 1, 350.0, PointerTool.FINGER, 350f, 400f)
+        arbiter.onTouchEvent(
+            TouchAction.POINTER_DOWN,
+            2,
+            365.0,
+            PointerTool.FINGER,
+            350f,
+            400f,
+            sx1 = 550f,
+            sy1 = 400f,
+        )
+        arbiter.onTouchEvent(
+            TouchAction.MOVE,
+            2,
+            410.0,
+            PointerTool.FINGER,
+            400f,
+            400f,
+            sx1 = 500f,
+            sy1 = 400f,
+        )
+        arbiter.onTouchEvent(TouchAction.UP, 1, 450.0, PointerTool.FINGER, 400f, 400f)
+
+        val afterSecond = listener.lastTransform
+        assertTrue(afterSecond != null)
+        assertEquals(0, listener.resets)
+    }
+
+    @Test
+    fun doublePinchWithQuickPinchResetEnabledResetsView() {
+        val listener = RecordingListener()
+        val arbiter = GestureArbiter(
+            listener,
+            initialTransform = ViewTransform(zoom = 1f),
+            allowQuickPinchReset = true,
+        )
+
+        // Premier pincement rapide (écart 100 -> 200)
+        arbiter.onTouchEvent(TouchAction.DOWN, 1, 100.0, PointerTool.FINGER, 400f, 400f)
+        arbiter.onTouchEvent(
+            TouchAction.POINTER_DOWN,
+            2,
+            115.0,
+            PointerTool.FINGER,
+            400f,
+            400f,
+            sx1 = 500f,
+            sy1 = 400f,
+        )
+        arbiter.onTouchEvent(
+            TouchAction.MOVE,
+            2,
+            160.0,
+            PointerTool.FINGER,
+            350f,
+            400f,
+            sx1 = 550f,
+            sy1 = 450f,
+        )
+        arbiter.onTouchEvent(TouchAction.UP, 1, 220.0, PointerTool.FINGER, 350f, 400f)
+
+        assertEquals(0, listener.resets)
+
+        // Deuxième pincement rapide dans la fenêtre de 500 ms : déclenche onResetView()
         arbiter.onTouchEvent(TouchAction.DOWN, 1, 350.0, PointerTool.FINGER, 350f, 400f)
         arbiter.onTouchEvent(
             TouchAction.POINTER_DOWN,
@@ -253,6 +318,16 @@ class GestureArbiterTest {
         arbiter.onTouchEvent(TouchAction.UP, 1, 450.0, PointerTool.FINGER, 400f, 400f)
 
         assertEquals(1, listener.resets)
+    }
+
+    @Test
+    fun dynamicToggleOfAllowQuickPinchReset() {
+        val listener = RecordingListener()
+        val arbiter = GestureArbiter(listener, initialTransform = ViewTransform(zoom = 1f))
+        assertEquals(false, arbiter.allowQuickPinchReset)
+
+        arbiter.allowQuickPinchReset = true
+        assertEquals(true, arbiter.allowQuickPinchReset)
     }
 
     @Test

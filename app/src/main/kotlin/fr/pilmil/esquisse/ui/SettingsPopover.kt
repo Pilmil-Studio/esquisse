@@ -33,12 +33,14 @@ fun SettingsPopover(
     stringPullDp: Float,
     quickShape: Boolean,
     stabilizationPct: Float,
+    quickPinchReset: Boolean = false,
     onToggleStylusOnly: (Boolean) -> Unit,
     onPalmThresholdChange: (Float) -> Unit,
     onChangeHandedness: (Handedness) -> Unit,
     onStringPullChange: (Float) -> Unit,
     onQuickShapeChange: (Boolean) -> Unit,
     onStabilizationChange: (Float) -> Unit,
+    onQuickPinchResetChange: (Boolean) -> Unit = {},
     onReplayGestures: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -92,6 +94,8 @@ fun SettingsPopover(
 
             SwitchRow(stringResource(R.string.settings_quickshape), quickShape, onQuickShapeChange)
             Text(stringResource(R.string.settings_quickshape_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
+
+            SwitchRow(stringResource(R.string.settings_quick_pinch_reset), quickPinchReset, onQuickPinchResetChange)
 
             HorizontalDivider(color = EsquisseColors.StudioBorder)
             Row(

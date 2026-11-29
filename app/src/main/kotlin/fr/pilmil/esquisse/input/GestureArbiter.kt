@@ -63,6 +63,7 @@ class GestureArbiter(
     var palmTouchMajorPx: Float = DEFAULT_PALM_TOUCH_MAJOR_PX,
     var stylusOnly: Boolean = false,
     var allowUndoRedoGestures: Boolean = true,
+    var allowQuickPinchReset: Boolean = false,
     val longPressMs: Double = DEFAULT_LONG_PRESS_MS,
     val longPressSlopPx: Float = DEFAULT_LONG_PRESS_SLOP_PX,
     val longPressSettleMs: Double = DEFAULT_LONG_PRESS_SETTLE_MS,
@@ -445,14 +446,15 @@ class GestureArbiter(
                         duration <= doublePinchSingleMaxMs &&
                         pinchMaxScaleDeviation >= doublePinchMinScaleDelta
                     ) {
-                        if (lastQuickPinchEndMs >= 0.0 &&
+                        if (allowQuickPinchReset &&
+                            lastQuickPinchEndMs >= 0.0 &&
                             (tMs - lastQuickPinchEndMs) <= doublePinchWindowMs
                         ) {
                             lastQuickPinchEndMs = -1.0
                             listener.onResetView()
                             gestureEventObserver?.invoke(GestureEvent.ViewReset)
                         } else {
-                            lastQuickPinchEndMs = tMs
+                            lastQuickPinchEndMs = if (allowQuickPinchReset) tMs else -1.0
                         }
                     } else {
                         lastQuickPinchEndMs = -1.0

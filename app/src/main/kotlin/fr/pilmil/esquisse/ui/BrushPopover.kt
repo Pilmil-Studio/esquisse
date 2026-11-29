@@ -42,17 +42,86 @@ import kotlin.math.sin
 data class BrushDescriptor(
     val id: Int,
     @StringRes val nameRes: Int,
+    val minSizePx: Float = 2f,
+    val maxSizePx: Float = 64f,
+    val defaultSizePx: Float = 16f,
+    val defaultOpacity: Float = 1.0f,
+)
+
+val ERASER_DESCRIPTOR: BrushDescriptor = BrushDescriptor(
+    id = EsquisseConstants.BRUSH_ERASER,
+    nameRes = R.string.tool_eraser,
+    minSizePx = 2f,
+    maxSizePx = 128f,
+    defaultSizePx = 16f,
+    defaultOpacity = 1.0f,
 )
 
 val ALL_BRUSHES: List<BrushDescriptor> = listOf(
-    BrushDescriptor(EsquisseConstants.BRUSH_PENCIL, R.string.tool_pencil),
-    BrushDescriptor(EsquisseConstants.BRUSH_PEN, R.string.tool_pen),
-    BrushDescriptor(EsquisseConstants.BRUSH_BRUSH, R.string.tool_brush),
-    BrushDescriptor(EsquisseConstants.BRUSH_MARKER, R.string.tool_marker),
-    BrushDescriptor(EsquisseConstants.BRUSH_SOFT, R.string.tool_soft_brush),
-    BrushDescriptor(EsquisseConstants.BRUSH_WATERCOLOR, R.string.tool_watercolor),
-    BrushDescriptor(EsquisseConstants.BRUSH_SMUDGE, R.string.tool_smudge),
+    BrushDescriptor(
+        id = EsquisseConstants.BRUSH_PENCIL,
+        nameRes = R.string.tool_pencil,
+        minSizePx = 1f,
+        maxSizePx = 32f,
+        defaultSizePx = 4f,
+        defaultOpacity = 0.90f,
+    ),
+    BrushDescriptor(
+        id = EsquisseConstants.BRUSH_PEN,
+        nameRes = R.string.tool_pen,
+        minSizePx = 1f,
+        maxSizePx = 24f,
+        defaultSizePx = 3f,
+        defaultOpacity = 1.0f,
+    ),
+    BrushDescriptor(
+        id = EsquisseConstants.BRUSH_BRUSH,
+        nameRes = R.string.tool_brush,
+        minSizePx = 2f,
+        maxSizePx = 96f,
+        defaultSizePx = 16f,
+        defaultOpacity = 0.85f,
+    ),
+    BrushDescriptor(
+        id = EsquisseConstants.BRUSH_MARKER,
+        nameRes = R.string.tool_marker,
+        minSizePx = 4f,
+        maxSizePx = 64f,
+        defaultSizePx = 14f,
+        defaultOpacity = 1.0f,
+    ),
+    BrushDescriptor(
+        id = EsquisseConstants.BRUSH_SOFT,
+        nameRes = R.string.tool_soft_brush,
+        minSizePx = 2f,
+        maxSizePx = 96f,
+        defaultSizePx = 24f,
+        defaultOpacity = 0.60f,
+    ),
+    BrushDescriptor(
+        id = EsquisseConstants.BRUSH_WATERCOLOR,
+        nameRes = R.string.tool_watercolor,
+        minSizePx = 8f,
+        maxSizePx = 160f,
+        defaultSizePx = 40f,
+        defaultOpacity = 0.60f,
+    ),
+    BrushDescriptor(
+        id = EsquisseConstants.BRUSH_SMUDGE,
+        nameRes = R.string.tool_smudge,
+        minSizePx = 4f,
+        maxSizePx = 128f,
+        defaultSizePx = 24f,
+        defaultOpacity = 0.70f,
+    ),
 )
+
+val ALL_BRUSHES_INCLUDING_ERASER: List<BrushDescriptor> = ALL_BRUSHES + ERASER_DESCRIPTOR
+
+fun getBrushDescriptor(brushId: Int): BrushDescriptor {
+    if (brushId == EsquisseConstants.BRUSH_ERASER) return ERASER_DESCRIPTOR
+    return ALL_BRUSHES.firstOrNull { it.id == brushId } ?: ALL_BRUSHES.first()
+}
 
 @Composable
 fun BrushPopover(

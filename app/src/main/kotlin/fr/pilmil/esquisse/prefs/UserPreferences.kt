@@ -122,7 +122,17 @@ data class UserPrefsData(
     val quickShape: Boolean = true,
     /** Lissage des tremblements, 0 à 100 %. */
     val stabilizationPct: Float = DEFAULT_STABILIZATION_PCT,
+    val quickPinchReset: Boolean = false,
+    val brushSizes: Map<Int, Float> = emptyMap(),
+    val brushOpacities: Map<Int, Float> = emptyMap(),
 ) {
+    val allowQuickPinchReset: Boolean get() = quickPinchReset
+    fun getBrushSize(brushId: Int, defaultSizePx: Float): Float =
+        brushSizes[brushId] ?: defaultSizePx
+
+    fun getBrushOpacity(brushId: Int, defaultOpacity: Float): Float =
+        brushOpacities[brushId] ?: defaultOpacity
+
     companion object {
         const val MAX_RECENT_COLORS = 8
         const val DEFAULT_STABILIZATION_PCT = 25f
@@ -152,6 +162,25 @@ data class UserPrefsData(
                 .distinct()
                 .take(MAX_RECENT_COLORS)
             return if (parsed.isEmpty()) DEFAULT_RECENT_COLORS else parsed
+        }
+
+        fun encodeBrushFloats(values: Map<Int, Float>): String =
+            values.entries.joinToString(";") { "${it.key}:${it.value}" }
+
+        fun decodeBrushFloats(raw: String?): Map<Int, Float> {
+            if (raw.isNullOrBlank()) return emptyMap()
+            return raw.split(";")
+                .mapNotNull { entry ->
+                    val parts = entry.split(":")
+                    if (parts.size == 2) {
+                        val key = parts[0].trim().toIntOrNull()
+                        val value = parts[1].trim().toFloatOrNull()
+                        if (key != null && value != null && value.isFinite()) {
+                            key to value
+                        } else null
+                    } else null
+                }
+                .toMap()
         }
     }
 }
@@ -186,6 +215,9 @@ class UserPreferencesStore(context: Context) {
             stringPullDp = (prefs[KEY_STRING_PULL_DP] ?: 0f).coerceIn(0f, 30f),
             quickShape = prefs[KEY_QUICKSHAPE] ?: true,
             stabilizationPct = (prefs[KEY_STABILIZATION_PCT] ?: UserPrefsData.DEFAULT_STABILIZATION_PCT).coerceIn(0f, 100f),
+            quickPinchReset = prefs[KEY_QUICK_PINCH_RESET] ?: false,
+            brushSizes = UserPrefsData.decodeBrushFloats(prefs[KEY_BRUSH_SIZES]),
+            brushOpacities = UserPrefsData.decodeBrushFloats(prefs[KEY_BRUSH_OPACITIES]),
         )
     }
 
@@ -245,11 +277,43 @@ class UserPreferencesStore(context: Context) {
         dataStore.edit { prefs -> prefs[KEY_QUICKSHAPE] = enabled }
     }
 
+    suspend fun setQuickPinchReset(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[KEY_QUICK_PINCH_RESET] = enabled }
+    }
+
     suspend fun pushRecentColor(argb: Int) {
         dataStore.edit { prefs ->
             val current = UserPrefsData.decodeColors(prefs[KEY_RECENT_COLORS])
             val updated = UserPrefsData.pushRecentColor(current, argb)
             prefs[KEY_RECENT_COLORS] = UserPrefsData.encodeColors(updated)
+        }
+    }
+
+    suspend fun setBrushSize(brushId: Int, sizePx: Float) {
+        dataStore.edit { prefs ->
+            val current = UserPrefsData.decodeBrushFloats(prefs[KEY_BRUSH_SIZES]).toMutableMap()
+            current[brushId] = sizePx
+            prefs[KEY_BRUSH_SIZES] = UserPrefsData.encodeBrushFloats(current)
+        }
+    }
+
+    suspend fun setBrushOpacity(brushId: Int, opacity: Float) {
+        dataStore.edit { prefs ->
+            val current = UserPrefsData.decodeBrushFloats(prefs[KEY_BRUSH_OPACITIES]).toMutableMap()
+            current[brushId] = opacity
+            prefs[KEY_BRUSH_OPACITIES] = UserPrefsData.encodeBrushFloats(current)
+        }
+    }
+
+    suspend fun setBrushSettings(brushId: Int, sizePx: Float, opacity: Float) {
+        dataStore.edit { prefs ->
+            val sizes = UserPrefsData.decodeBrushFloats(prefs[KEY_BRUSH_SIZES]).toMutableMap()
+            sizes[brushId] = sizePx
+            prefs[KEY_BRUSH_SIZES] = UserPrefsData.encodeBrushFloats(sizes)
+
+            val opacities = UserPrefsData.decodeBrushFloats(prefs[KEY_BRUSH_OPACITIES]).toMutableMap()
+            opacities[brushId] = opacity
+            prefs[KEY_BRUSH_OPACITIES] = UserPrefsData.encodeBrushFloats(opacities)
         }
     }
 
@@ -270,8 +334,11 @@ class UserPreferencesStore(context: Context) {
         val KEY_STRING_PULL_DP = floatPreferencesKey("string_pull_dp")
         val KEY_QUICKSHAPE = booleanPreferencesKey("quickshape")
         val KEY_STABILIZATION_PCT = floatPreferencesKey("stabilization_pct")
+        val KEY_QUICK_PINCH_RESET = booleanPreferencesKey("quick_pinch_reset")
         val KEY_RECENT_COLORS = stringPreferencesKey("recent_colors")
         val KEY_LAST_CARNET_ID = stringPreferencesKey("last_carnet_id")
         val KEY_LAST_FEUILLET_ID = stringPreferencesKey("last_feuillet_id")
+        val KEY_BRUSH_SIZES = stringPreferencesKey("brush_sizes")
+        val KEY_BRUSH_OPACITIES = stringPreferencesKey("brush_opacities")
     }
 }

@@ -252,5 +252,6 @@
     <string name="settings_stabilization_desc">Reduces hand tremor; above 60 %%, the string pull turns on.</string>
     <string name="settings_quickshape">QuickShape</string>
     <string name="settings_quickshape_desc">Holding at the end of a stroke straightens it to a line, arc, circle, ellipse, rectangle, triangle or polyline; keep the finger down to edit it, a second finger constrains it.</string>
+    <string name="settings_quick_pinch_reset">Quick double pinch: fit page</string>
     <string name="picker_loupe_cd">Color picker</string>
 </resources>

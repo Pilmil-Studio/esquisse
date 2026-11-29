@@ -545,12 +545,19 @@ fun EsquisseApp(
                 onStringPullChange = { dp -> scope.launch { prefsStore.setStringPullDp(dp) } },
                 onQuickShapeChange = { on -> scope.launch { prefsStore.setQuickShape(on) } },
                 onStabilizationChange = { pct -> scope.launch { prefsStore.setStabilizationPct(pct) } },
+                onQuickPinchResetChange = { on -> scope.launch { prefsStore.setQuickPinchReset(on) } },
                 onFeuilletStyleChanged = { paperArgb, grid ->
                     scope.launch {
                         withContext(Dispatchers.IO) {
                             repository.updateFeuilletStyle(activeCarnetId, activeFeuilletId, paperArgb, grid)
                         }
                     }
+                },
+                onBrushSizeChange = { brushId, sizePx ->
+                    scope.launch { prefsStore.setBrushSize(brushId, sizePx) }
+                },
+                onBrushOpacityChange = { brushId, opacity ->
+                    scope.launch { prefsStore.setBrushOpacity(brushId, opacity) }
                 },
             )
         }

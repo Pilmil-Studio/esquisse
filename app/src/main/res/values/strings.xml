@@ -252,5 +252,6 @@
     <string name="settings_stabilization_desc">Atténue les tremblements de la main ; au-delà de 60 %%, la corde tirée s’active.</string>
     <string name="settings_quickshape">QuickShape</string>
     <string name="settings_quickshape_desc">Maintenir en fin de trait redresse en ligne, arc, cercle, ellipse, rectangle, triangle ou polyligne ; garder le doigt posé modifie la forme, un second doigt la contraint.</string>
+    <string name="settings_quick_pinch_reset">Double pincement rapide : ajuster la page</string>
     <string name="picker_loupe_cd">Pipette</string>
 </resources>

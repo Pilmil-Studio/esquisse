@@ -9,8 +9,12 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.unit.IntSize
+import kotlin.math.max
+import kotlin.math.roundToInt
 import fr.pilmil.esquisse.library.GridType
 import fr.pilmil.esquisse.library.ThumbnailService
 import kotlinx.coroutines.Dispatchers
@@ -150,7 +154,10 @@ fun SketchScreen(
     onStringPullChange: (Float) -> Unit,
     onQuickShapeChange: (Boolean) -> Unit,
     onStabilizationChange: (Float) -> Unit,
+    onQuickPinchResetChange: (Boolean) -> Unit = {},
     onFeuilletStyleChanged: (paperArgb: Int, grid: GridType) -> Unit,
+    onBrushSizeChange: (brushId: Int, sizePx: Float) -> Unit = { _, _ -> },
+    onBrushOpacityChange: (brushId: Int, opacity: Float) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -163,8 +170,115 @@ fun SketchScreen(
 
     var activeBrush by rememberSaveable { mutableIntStateOf(EsquisseConstants.BRUSH_PENCIL) }
     var isEraserSelected by rememberSaveable { mutableStateOf(false) }
-    var radiusPx by rememberSaveable { mutableFloatStateOf(16f) }
-    var opacity by rememberSaveable { mutableFloatStateOf(0.95f) }
+
+    var freeSketchRemainingSec by rememberSaveable { mutableStateOf<Int?>(null) }
+    val isFreeSketch = freeSketchRemainingSec != null
+
+    val currentBrushId = if (isEraserSelected && !isFreeSketch) {
+        EsquisseConstants.BRUSH_ERASER
+    } else {
+        activeBrush
+    }
+    val currentDescriptor = remember(currentBrushId) { getBrushDescriptor(currentBrushId) }
+
+    val brushSizes = rememberSaveable(
+        saver = listSaver<SnapshotStateMap<Int, Float>, String>(
+            save = { map -> map.entries.map { "${it.key}:${it.value}" } },
+            restore = { list ->
+                val restored = mutableStateMapOf<Int, Float>()
+                list.forEach { item ->
+                    val parts = item.split(":")
+                    if (parts.size == 2) {
+                        val k = parts[0].toIntOrNull()
+                        val v = parts[1].toFloatOrNull()
+                        if (k != null && v != null) restored[k] = v
+                    }
+                }
+                restored
+            },
+        ),
+    ) {
+        mutableStateMapOf<Int, Float>().apply {
+            ALL_BRUSHES_INCLUDING_ERASER.forEach { desc ->
+                this[desc.id] = preferences.getBrushSize(desc.id, desc.defaultSizePx)
+            }
+        }
+    }
+
+    val brushOpacities = rememberSaveable(
+        saver = listSaver<SnapshotStateMap<Int, Float>, String>(
+            save = { map -> map.entries.map { "${it.key}:${it.value}" } },
+            restore = { list ->
+                val restored = mutableStateMapOf<Int, Float>()
+                list.forEach { item ->
+                    val parts = item.split(":")
+                    if (parts.size == 2) {
+                        val k = parts[0].toIntOrNull()
+                        val v = parts[1].toFloatOrNull()
+                        if (k != null && v != null) restored[k] = v
+                    }
+                }
+                restored
+            },
+        ),
+    ) {
+        mutableStateMapOf<Int, Float>().apply {
+            ALL_BRUSHES_INCLUDING_ERASER.forEach { desc ->
+                this[desc.id] = preferences.getBrushOpacity(desc.id, desc.defaultOpacity)
+            }
+        }
+    }
+
+    var radiusPx by rememberSaveable {
+        mutableFloatStateOf(
+            (brushSizes[currentBrushId]
+                ?: preferences.getBrushSize(currentBrushId, currentDescriptor.defaultSizePx))
+                .coerceIn(currentDescriptor.minSizePx, currentDescriptor.maxSizePx)
+        )
+    }
+    var opacity by rememberSaveable {
+        mutableFloatStateOf(
+            (brushOpacities[currentBrushId]
+                ?: preferences.getBrushOpacity(currentBrushId, currentDescriptor.defaultOpacity))
+                .coerceIn(0.1f, 1.0f)
+        )
+    }
+
+    var lastBrushId by rememberSaveable { mutableIntStateOf(currentBrushId) }
+
+    if (currentBrushId != lastBrushId) {
+        // Sauvegarde de l'ancienne brosse
+        brushSizes[lastBrushId] = radiusPx
+        brushOpacities[lastBrushId] = opacity
+        onBrushSizeChange(lastBrushId, radiusPx)
+        onBrushOpacityChange(lastBrushId, opacity)
+
+        // Chargement des réglages de la nouvelle brosse
+        val newDesc = getBrushDescriptor(currentBrushId)
+        val newSize = (brushSizes[currentBrushId]
+            ?: preferences.getBrushSize(currentBrushId, newDesc.defaultSizePx))
+            .coerceIn(newDesc.minSizePx, newDesc.maxSizePx)
+        val newOpacity = (brushOpacities[currentBrushId]
+            ?: preferences.getBrushOpacity(currentBrushId, newDesc.defaultOpacity))
+            .coerceIn(0.1f, 1.0f)
+
+        radiusPx = newSize
+        opacity = newOpacity
+        lastBrushId = currentBrushId
+    }
+
+    LaunchedEffect(currentBrushId, radiusPx) {
+        brushSizes[currentBrushId] = radiusPx
+        delay(200L)
+        onBrushSizeChange(currentBrushId, radiusPx)
+    }
+
+    LaunchedEffect(currentBrushId, opacity) {
+        brushOpacities[currentBrushId] = opacity
+        delay(200L)
+        onBrushOpacityChange(currentBrushId, opacity)
+    }
+
     var selectedColor by rememberSaveable {
         mutableIntStateOf(preferences.recentColors.firstOrNull() ?: 0xFF1E1E20.toInt())
     }
@@ -172,9 +286,6 @@ fun SketchScreen(
     var activePopover by remember { mutableStateOf(ActivePopover.NONE) }
     var isActivelyDrawing by remember { mutableStateOf(false) }
     var isExiting by remember { mutableStateOf(false) }
-
-    var freeSketchRemainingSec by rememberSaveable { mutableStateOf<Int?>(null) }
-    val isFreeSketch = freeSketchRemainingSec != null
 
     var promptBanner by rememberSaveable(docDir) { mutableStateOf(initialPromptBanner) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
@@ -279,6 +390,7 @@ fun SketchScreen(
     canvasView.stylusOnly = preferences.stylusOnlyMode
     canvasView.palmThresholdMm = preferences.palmThresholdMm
     canvasView.allowUndoRedoGestures = !isFreeSketch
+    canvasView.allowQuickPinchReset = preferences.quickPinchReset
 
     val controller = remember(canvasView) { AtelierController(canvasView, context, feuillet, sheetOps) }
     controller.onMessage = { showToast(it) }
@@ -733,12 +845,14 @@ fun SketchScreen(
                             stringPullDp = preferences.stringPullDp,
                             quickShape = preferences.quickShape,
                             stabilizationPct = preferences.stabilizationPct,
+                            quickPinchReset = preferences.quickPinchReset,
                             onToggleStylusOnly = onToggleStylusOnly,
                             onPalmThresholdChange = onPalmThresholdChange,
                             onChangeHandedness = onChangeHandedness,
                             onStringPullChange = onStringPullChange,
                             onQuickShapeChange = onQuickShapeChange,
                             onStabilizationChange = onStabilizationChange,
+                            onQuickPinchResetChange = onQuickPinchResetChange,
                             onReplayGestures = {
                                 activePopover = ActivePopover.NONE
                                 onReplayGestures()
@@ -778,17 +892,31 @@ fun SketchScreen(
                     modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
                 ) {
                     Text(
-                        text = "${radiusPx.toInt()}",
+                        text = "${radiusPx.roundToInt()}",
                         color = EsquisseColors.StudioPaperDefault,
                         fontSize = 11.sp,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     VerticalTrackSlider(
                         value = radiusPx,
-                        valueRange = 2f..64f,
-                        stepForHaptic = 4f,
+                        valueRange = currentDescriptor.minSizePx..currentDescriptor.maxSizePx,
+                        stepForHaptic = max(1f, (currentDescriptor.maxSizePx - currentDescriptor.minSizePx) / 16f),
                         label = stringResource(R.string.slider_size),
                         haptic = haptic,
+                        fractionToValue = { f ->
+                            BrushSizeScale.fractionToSize(
+                                f,
+                                currentDescriptor.minSizePx,
+                                currentDescriptor.maxSizePx,
+                            )
+                        },
+                        valueToFraction = { v ->
+                            BrushSizeScale.sizeToFraction(
+                                v,
+                                currentDescriptor.minSizePx,
+                                currentDescriptor.maxSizePx,
+                            )
+                        },
                         onValueChange = { radiusPx = it },
                     )
                     Spacer(modifier = Modifier.height(14.dp))
@@ -1005,11 +1133,18 @@ private fun VerticalTrackSlider(
     stepForHaptic: Float,
     label: String,
     haptic: HapticFeedback,
+    fractionToValue: (Float) -> Float = { f ->
+        val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1e-4f)
+        valueRange.start + f.coerceIn(0f, 1f) * span
+    },
+    valueToFraction: (Float) -> Float = { v ->
+        val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1e-4f)
+        ((v - valueRange.start) / span).coerceIn(0f, 1f)
+    },
     onValueChange: (Float) -> Unit,
 ) {
-    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1e-4f)
-    val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
-    var lastBucket by remember {
+    val fraction = valueToFraction(value).coerceIn(0f, 1f)
+    var lastBucket by remember(valueRange) {
         mutableIntStateOf(((value - valueRange.start) / stepForHaptic).toInt())
     }
 
@@ -1018,11 +1153,11 @@ private fun VerticalTrackSlider(
             .width(48.dp)
             .height(132.dp)
             .semantics { contentDescription = label }
-            .pointerInput(valueRange) {
+            .pointerInput(valueRange, fractionToValue) {
                 detectVerticalDragGestures { change, _ ->
                     change.consume()
                     val f = (1f - (change.position.y / size.height.toFloat())).coerceIn(0f, 1f)
-                    val newVal = valueRange.start + f * span
+                    val newVal = fractionToValue(f)
                     val bucket = ((newVal - valueRange.start) / stepForHaptic).toInt()
                     if (bucket != lastBucket) {
                         lastBucket = bucket

@@ -205,6 +205,12 @@ class EsquisseCanvasView(
             arbiter.allowUndoRedoGestures = value
         }
 
+    var allowQuickPinchReset: Boolean
+        get() = arbiter.allowQuickPinchReset
+        set(value) {
+            arbiter.allowQuickPinchReset = value
+        }
+
     var palmThresholdMm: Float = GestureArbiter.DEFAULT_PALM_THRESHOLD_MM
         set(value) {
             field = value
