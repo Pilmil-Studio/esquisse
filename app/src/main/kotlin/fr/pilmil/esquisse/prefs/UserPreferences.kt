@@ -120,9 +120,12 @@ data class UserPrefsData(
     /** Corde tirée en dp (0 = désactivée). */
     val stringPullDp: Float = 0f,
     val quickShape: Boolean = true,
+    /** Lissage des tremblements, 0 à 100 %. */
+    val stabilizationPct: Float = DEFAULT_STABILIZATION_PCT,
 ) {
     companion object {
         const val MAX_RECENT_COLORS = 8
+        const val DEFAULT_STABILIZATION_PCT = 25f
         val DEFAULT_RECENT_COLORS: List<Int> = listOf(
             0xFF1E1E20.toInt(),
             0xFF2D4A6E.toInt(),
@@ -182,6 +185,7 @@ class UserPreferencesStore(context: Context) {
             lastFeuilletId = prefs[KEY_LAST_FEUILLET_ID] ?: "",
             stringPullDp = (prefs[KEY_STRING_PULL_DP] ?: 0f).coerceIn(0f, 30f),
             quickShape = prefs[KEY_QUICKSHAPE] ?: true,
+            stabilizationPct = (prefs[KEY_STABILIZATION_PCT] ?: UserPrefsData.DEFAULT_STABILIZATION_PCT).coerceIn(0f, 100f),
         )
     }
 
@@ -233,6 +237,10 @@ class UserPreferencesStore(context: Context) {
         dataStore.edit { prefs -> prefs[KEY_STRING_PULL_DP] = dp.coerceIn(0f, 30f) }
     }
 
+    suspend fun setStabilizationPct(pct: Float) {
+        dataStore.edit { prefs -> prefs[KEY_STABILIZATION_PCT] = pct.coerceIn(0f, 100f) }
+    }
+
     suspend fun setQuickShape(enabled: Boolean) {
         dataStore.edit { prefs -> prefs[KEY_QUICKSHAPE] = enabled }
     }
@@ -261,6 +269,7 @@ class UserPreferencesStore(context: Context) {
         val KEY_PALM_THRESHOLD_MM = floatPreferencesKey("palm_threshold_mm")
         val KEY_STRING_PULL_DP = floatPreferencesKey("string_pull_dp")
         val KEY_QUICKSHAPE = booleanPreferencesKey("quickshape")
+        val KEY_STABILIZATION_PCT = floatPreferencesKey("stabilization_pct")
         val KEY_RECENT_COLORS = stringPreferencesKey("recent_colors")
         val KEY_LAST_CARNET_ID = stringPreferencesKey("last_carnet_id")
         val KEY_LAST_FEUILLET_ID = stringPreferencesKey("last_feuillet_id")

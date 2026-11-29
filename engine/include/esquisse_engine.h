@@ -166,6 +166,17 @@ int  es_timelapse_open(es_engine* e, int max_side, int strokes_per_frame);
 int  es_timelapse_next(es_engine* e, uint8_t* out, int* out_w, int* out_h);   /* 1 = image, 0 = fin */
 void es_timelapse_close(es_engine* e);
 
+/* --- Stabilisation (v2.2, 29 nov. 2026) ------------------------------------------------------------ */
+/* amount 0..1 : 0 = trait brut (seul le filtrage minimal anti-tremblement), 1 = encrage très lissé. Règle d'un seul
+   curseur l'ensemble lissage / corde tirée / suppression des tremblements (specs/fonctionnalites.md §1 « Réglage de
+   stabilisation »). Enregistré dans STROKE_BEGIN pour un rejeu exact. */
+int  es_set_stabilization(es_engine* e, float amount);
+
+/* QuickShape (v2.2) : pendant l'appui maintenu qui a redressé la forme, les échantillons suivants l'éditent
+   (déplacer l'extrémité d'une ligne, rayon/orientation d'une ellipse) au lieu de tracer ; un second doigt posé
+   pendant ce maintien contraint la forme (ligne à 15°, cercle parfait, carré). Le second doigt est signalé par : */
+int  es_stroke_constrain(es_engine* e, int constrained);
+
 /* --- Travail de fond (v2.1, 29 nov. 2026) ------------------------------------------------------- */
 /* À appeler sur le thread de rendu quand rien ne se dessine (après un trait, au calme) : relève les relectures
    prêtes, range les tuiles dans l'historique, compresse et écrit ce qui doit l'être, par petites tranches, sans

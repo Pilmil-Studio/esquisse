@@ -408,6 +408,12 @@ class EsquisseEngine(
     fun setInputOptions(stringPullDp: Float, quickShape: Boolean): Int =
         callInt { nativeSetInputOptions(it, stringPullDp, if (quickShape) 1 else 0) }
 
+    /** Lissage des tremblements : un seul curseur [0, 1] (filtre, suppression des tremblements, corde tirée). */
+    fun setStabilization(amount: Float): Int = callInt { nativeSetStabilization(it, amount) }
+
+    /** Second doigt posé pendant le maintien d'une forme QuickShape : contraint la forme (15°, cercle, carré, équilatéral). */
+    fun strokeConstrain(constrained: Boolean): Int = callInt { nativeStrokeConstrain(it, if (constrained) 1 else 0) }
+
     fun setPresentOptions(
         paperArgb: Int,
         paperGrain: Float,
@@ -578,6 +584,8 @@ class EsquisseEngine(
 
     private external fun nativeSetSymmetry(handle: Long, mode: Int, cx: Float, cy: Float, count: Int): Int
     private external fun nativeSetInputOptions(handle: Long, pullDp: Float, quickShape: Int): Int
+    private external fun nativeSetStabilization(handle: Long, amount: Float): Int
+    private external fun nativeStrokeConstrain(handle: Long, constrained: Int): Int
     private external fun nativeSetPresentOptions(
         handle: Long,
         paper: Int,

@@ -108,11 +108,22 @@ TEST(RecordCodecTest, RoundTripsAllPayloadTypes) {
     sb.symmetryCx = 256.0f;
     sb.symmetryCy = 192.0f;
     sb.symmetryRadialCount = 6;
+    sb.stabilization = 0.5f;
 
     const auto sbBytes = encodeStrokeBegin(sb);
-    ASSERT_EQ(sbBytes[0], kRecordPayloadVersion);
+    ASSERT_EQ(sbBytes[0], 3u); // STROKE_BEGIN v3 : niveau de stabilisation ajouté en fin de charge utile
+    {
+        // Les journaux v2 (sans niveau de stabilisation) restent lisibles.
+        std::vector<std::uint8_t> v2(sbBytes.begin(), sbBytes.end() - 4);
+        v2[0] = 2;
+        StrokeBeginPayload old{};
+        ASSERT_TRUE(decodeStrokeBegin(v2, old));
+        EXPECT_FLOAT_EQ(old.stabilization, 0.0f);
+        EXPECT_EQ(old.symmetryRadialCount, 6);
+    }
     StrokeBeginPayload sbOut{};
     ASSERT_TRUE(decodeStrokeBegin(sbBytes, sbOut));
+    EXPECT_FLOAT_EQ(sbOut.stabilization, 0.5f);
     EXPECT_EQ(sbOut.layerId, sb.layerId);
     EXPECT_EQ(sbOut.preset, sb.preset);
     EXPECT_EQ(sbOut.color, sb.color);
@@ -1132,6 +1143,59 @@ TEST(EngineTest, QuickShapeStraightensLineAfterHoldAndReplaysIdentically) {
         es_engine_destroy(e);
     }
 
+    test::FakeBackend backendReplay(0);
+    const es_config cfg = makeConfig(256, 256);
+    es_engine* e2 = es_engine_create(&cfg, &backendReplay);
+    ASSERT_EQ(es_gl_init(e2), ES_OK);
+    ASSERT_EQ(es_doc_open(e2, dir.path().c_str()), ES_OK);
+    EXPECT_EQ(fnv1a(backendReplay.readActiveTile(0, 0)), fnv1a(liveTile));
+    ASSERT_EQ(es_doc_close(e2), ES_OK);
+    es_engine_destroy(e2);
+}
+
+TEST(EngineTest, QuickShapeFollowsFingerThenConstrainsAndReplaysFinalShape) {
+    test::TempDir dir;
+    std::vector<std::uint8_t> liveTile;
+    {
+        test::FakeBackend backend(0);
+        const es_config cfg = makeConfig(256, 256);
+        es_engine* e = es_engine_create(&cfg, &backend);
+        ASSERT_NE(e, nullptr);
+        ASSERT_EQ(es_gl_init(e), ES_OK);
+        ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+        ASSERT_EQ(es_set_input_options(e, 0.0f, 1), ES_OK);
+        ASSERT_EQ(es_set_stabilization(e, 0.0f), ES_OK);
+        EXPECT_EQ(es_set_stabilization(e, 1.5f), ES_ERR_ARGUMENT);
+        EXPECT_EQ(es_stroke_constrain(e, 1), ES_ERR_STATE); // aucun trait en cours
+
+        const es_raw_sample s0 = makeRaw(20.0f, 100.0f, 0.0, 0.8f);
+        ASSERT_EQ(es_stroke_begin(e, ES_BRUSH_MARKER, 4.0f, 0xFF000000u, 1.0f, 11u, kIdentityView, &s0), ES_OK);
+        std::vector<es_raw_sample> pts;
+        for (int i = 1; i <= 20; ++i) {
+            const float u = static_cast<float>(i) / 20.0f;
+            pts.push_back(makeRaw(20.0f + u * 200.0f, 100.0f + 2.0f * std::sin(u * 3.14159265f), i * 10.0, 0.8f));
+        }
+        ASSERT_EQ(es_stroke_add(e, pts.data(), static_cast<int>(pts.size())), ES_OK);
+        // Maintien : la ligne est redressée, puis le doigt descend : l'extrémité le suit.
+        // (le doigt reste posé : la dalle continue d'envoyer des événements avec ±0,4 px de tremblement)
+        for (int i = 1; i <= 80; ++i) {
+            const es_raw_sample hold = makeRaw(220.0f + 0.4f * ((i % 2) ? 1.0f : -1.0f), 100.0f, 200.0 + i * 8.33, 0.8f);
+            ASSERT_EQ(es_stroke_add(e, &hold, 1), ES_OK);
+        }
+        for (int i = 1; i <= 5; ++i) {
+            const es_raw_sample drag = makeRaw(220.0f, 100.0f + 6.0f * i, 900.0 + i * 8.33, 0.8f);
+            ASSERT_EQ(es_stroke_add(e, &drag, 1), ES_OK);
+        }
+        // Second doigt : pas de 15° (atan(30/200) = 8,5° -> 15°).
+        ASSERT_EQ(es_stroke_constrain(e, 1), ES_OK);
+        ASSERT_EQ(es_stroke_end(e), ES_OK);
+        // Forme finale : (20,100) -> 15° ; milieu à y = 100 + 100 tan 15° = 126,8 ; rien sur l'ancienne droite ni sur 8,5°.
+        EXPECT_GT(backend.readActivePixel(120, 127)[3], 100u);
+        EXPECT_EQ(backend.readActivePixel(120, 100)[3], 0u);
+        EXPECT_EQ(backend.readActivePixel(120, 115)[3], 0u);
+        liveTile = backend.readActiveTile(0, 0);
+        es_engine_destroy(e);
+    }
     test::FakeBackend backendReplay(0);
     const es_config cfg = makeConfig(256, 256);
     es_engine* e2 = es_engine_create(&cfg, &backendReplay);

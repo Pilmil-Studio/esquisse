@@ -73,6 +73,7 @@ struct StrokeBeginPayload {
     float symmetryCx = 0.0f;
     float symmetryCy = 0.0f;
     std::int32_t symmetryRadialCount = 0;
+    float stabilization = 0.0f; // v3 : niveau de stabilisation [0,1] (0 pour les anciens journaux)
 };
 
 enum class LayerOpKind : std::uint8_t {

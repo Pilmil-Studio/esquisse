@@ -149,6 +149,7 @@ fun SketchScreen(
     onOpenFeuillet: (FeuilletEntry) -> Unit,
     onStringPullChange: (Float) -> Unit,
     onQuickShapeChange: (Boolean) -> Unit,
+    onStabilizationChange: (Float) -> Unit,
     onFeuilletStyleChanged: (paperArgb: Int, grid: GridType) -> Unit,
 ) {
     val context = LocalContext.current
@@ -296,8 +297,10 @@ fun SketchScreen(
     canvasView.fillTool = fillActive && !isFreeSketch
     val fillSettings = FillSettings(fillTolerance, fillGap, fillRefAll)
     val currentFill = rememberUpdatedState(fillSettings)
+    val currentQuickShape = rememberUpdatedState(preferences.quickShape)
     val currentColor = rememberUpdatedState(selectedColor)
     canvasView.onFillTap = { cx, cy -> controller.fillAt(cx, cy, currentColor.value, currentFill.value) }
+    canvasView.onShapeHeld = { if (currentQuickShape.value) haptic.pulseClick() }
     canvasView.onPickerChanged = { active, x, y ->
         pickerActive = active
         pickerX = x
@@ -318,10 +321,10 @@ fun SketchScreen(
     }
 
     LaunchedEffect(controller) {
-        controller.install(display, paperArgb, preferences.stringPullDp, preferences.quickShape)
+        controller.install(display, paperArgb, preferences.stringPullDp, preferences.quickShape, preferences.stabilizationPct)
     }
-    LaunchedEffect(preferences.stringPullDp, preferences.quickShape) {
-        controller.setInputOptions(preferences.stringPullDp, preferences.quickShape)
+    LaunchedEffect(preferences.stringPullDp, preferences.quickShape, preferences.stabilizationPct) {
+        controller.setInputOptions(preferences.stringPullDp, preferences.quickShape, preferences.stabilizationPct)
     }
     // Miniatures et nombre d'étapes : rafraîchis après un trait, au calme, seulement si l'Atelier est visible.
     LaunchedEffect(historyTick, activePopover, historyOpen) {
@@ -729,11 +732,13 @@ fun SketchScreen(
                             handedness = preferences.handedness,
                             stringPullDp = preferences.stringPullDp,
                             quickShape = preferences.quickShape,
+                            stabilizationPct = preferences.stabilizationPct,
                             onToggleStylusOnly = onToggleStylusOnly,
                             onPalmThresholdChange = onPalmThresholdChange,
                             onChangeHandedness = onChangeHandedness,
                             onStringPullChange = onStringPullChange,
                             onQuickShapeChange = onQuickShapeChange,
+                            onStabilizationChange = onStabilizationChange,
                             onReplayGestures = {
                                 activePopover = ActivePopover.NONE
                                 onReplayGestures()

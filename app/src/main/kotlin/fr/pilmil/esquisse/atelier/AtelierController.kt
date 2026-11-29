@@ -81,6 +81,7 @@ class AtelierController(
     private var paperArgb = feuillet.meta.paperColorArgb
     private var stringPullDp = 0f
     private var quickShape = true
+    private var stabilizationPct = 25f
 
     private fun str(id: Int) = context.getString(id)
 
@@ -106,14 +107,16 @@ class AtelierController(
             DisplayOptions.GRID_COLOR_ARGB,
         )
         e.setInputOptions(stringPullDp, quickShape)
+        e.setStabilization(stabilizationPct / 100f)
     }
 
     /** À appeler une fois à la création : le moteur reçoit les réglages après chaque initialisation du rendu. */
-    fun install(initial: DisplayOptions, paper: Int, pullDp: Float, quick: Boolean) {
+    fun install(initial: DisplayOptions, paper: Int, pullDp: Float, quick: Boolean, stabilization: Float) {
         display = initial
         paperArgb = paper
         stringPullDp = pullDp
         quickShape = quick
+        stabilizationPct = stabilization
         view.mirror = initial.mirror
         view.engineSetup = { e -> applyTo(e) }
         view.runOnEngine(redraw = true) { applyTo(it) }
@@ -131,10 +134,14 @@ class AtelierController(
         view.runOnEngine(redraw = true) { applyTo(it) }
     }
 
-    fun setInputOptions(pullDp: Float, quick: Boolean) {
+    fun setInputOptions(pullDp: Float, quick: Boolean, stabilization: Float) {
         stringPullDp = pullDp
         quickShape = quick
-        view.runOnEngine { it.setInputOptions(pullDp, quick) }
+        stabilizationPct = stabilization
+        view.runOnEngine {
+            it.setInputOptions(pullDp, quick)
+            it.setStabilization(stabilization / 100f)
+        }
     }
 
     // ---- Calques ----

@@ -247,7 +247,10 @@
     <string name="settings_pull">Corde tirée</string>
     <string name="settings_pull_off">désactivée</string>
     <string name="settings_pull_fmt">%d dp</string>
+    <string name="settings_stabilization">Lissage du trait</string>
+    <string name="settings_stabilization_fmt">%d %%</string>
+    <string name="settings_stabilization_desc">Atténue les tremblements de la main ; au-delà de 60 %%, la corde tirée s’active.</string>
     <string name="settings_quickshape">QuickShape</string>
-    <string name="settings_quickshape_desc">Maintenir en fin de trait redresse en ligne, arc ou ellipse.</string>
+    <string name="settings_quickshape_desc">Maintenir en fin de trait redresse en ligne, arc, cercle, ellipse, rectangle, triangle ou polyligne ; garder le doigt posé modifie la forme, un second doigt la contraint.</string>
     <string name="picker_loupe_cd">Pipette</string>
 </resources>

@@ -849,6 +849,310 @@ QuickShapeResult tryDetectArc(const BrushSample* samples, int n,
     return res;
 }
 
+// --- Polygones et polylignes ------------------------------------------------------------------------------------
+
+double distPointSegment(const Vec2d& p, const Vec2d& a, const Vec2d& b) noexcept {
+    const double dx = b.x - a.x;
+    const double dy = b.y - a.y;
+    const double l2 = dx * dx + dy * dy;
+    const double u = (l2 > 1e-12) ? std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / l2, 0.0, 1.0) : 0.0;
+    return std::hypot(p.x - (a.x + dx * u), p.y - (a.y + dy * u));
+}
+
+// Douglas-Peucker sur pts[i0..i1] (bornes incluses) : ajoute à `keep` les indices conservés, bornes exclues.
+void douglasPeucker(const std::vector<Vec2d>& pts, int i0, int i1, double eps, std::vector<int>& keep) {
+    if (i1 - i0 < 2) {
+        return;
+    }
+    double best = -1.0;
+    int bi = -1;
+    for (int i = i0 + 1; i < i1; ++i) {
+        const double d = distPointSegment(pts[static_cast<std::size_t>(i)], pts[static_cast<std::size_t>(i0)],
+                                          pts[static_cast<std::size_t>(i1)]);
+        if (d > best) {
+            best = d;
+            bi = i;
+        }
+    }
+    if (best > eps) {
+        douglasPeucker(pts, i0, bi, eps, keep);
+        keep.push_back(bi);
+        douglasPeucker(pts, bi, i1, eps, keep);
+    }
+}
+
+// Déviation (rad) au sommet i : angle entre les directions d'entrée et de sortie.
+double vertexDeflection(const std::vector<Vec2d>& v, std::size_t i, bool closed) noexcept {
+    const std::size_t k = v.size();
+    if (!closed && (i == 0 || i + 1 == k)) {
+        return kPi;
+    }
+    const Vec2d& a = v[(i + k - 1) % k];
+    const Vec2d& b = v[i];
+    const Vec2d& c = v[(i + 1) % k];
+    const double a1 = std::atan2(b.y - a.y, b.x - a.x);
+    const double a2 = std::atan2(c.y - b.y, c.x - b.x);
+    return std::abs(wrapAngleDelta(a2 - a1));
+}
+
+double polyLength(const std::vector<Vec2d>& v, bool closed) noexcept {
+    double len = 0.0;
+    for (std::size_t i = 0; i + 1 < v.size(); ++i) {
+        len += std::hypot(v[i + 1].x - v[i].x, v[i + 1].y - v[i].y);
+    }
+    if (closed && v.size() > 2) {
+        len += std::hypot(v.front().x - v.back().x, v.front().y - v.back().y);
+    }
+    return len;
+}
+
+bool lineIntersection(const Vec2d& a, const Vec2d& b, const Vec2d& c, const Vec2d& d, Vec2d& out) noexcept {
+    const double r1x = b.x - a.x, r1y = b.y - a.y;
+    const double r2x = d.x - c.x, r2y = d.y - c.y;
+    const double den = r1x * r2y - r1y * r2x;
+    if (std::abs(den) < 1e-9) {
+        return false;
+    }
+    const double t = ((c.x - a.x) * r2y - (c.y - a.y) * r2x) / den;
+    out = {a.x + r1x * t, a.y + r1y * t};
+    return true;
+}
+
+// Nettoie la liste de sommets : retire les quasi-alignés (< 20°), les extrémités courtes (bouts de lever de doigt) et
+// fusionne les côtés courts (coins arrondis) en l'intersection des deux côtés voisins.
+void simplifyVertices(std::vector<Vec2d>& v, bool closed, double minSeg, double collinearRad) {
+    for (int guard = 0; guard < 64; ++guard) {
+        bool changed = false;
+        // Sommets quasi alignés.
+        if (v.size() >= 3) {
+            double smallest = collinearRad;
+            int idx = -1;
+            for (std::size_t i = 0; i < v.size(); ++i) {
+                const double d = vertexDeflection(v, i, closed);
+                if (d < smallest) {
+                    smallest = d;
+                    idx = static_cast<int>(i);
+                }
+            }
+            if (idx >= 0) {
+                v.erase(v.begin() + idx);
+                changed = true;
+            }
+        }
+        // Extrémités courtes d'une polyligne ouverte.
+        if (!closed && v.size() >= 3) {
+            if (std::hypot(v[1].x - v[0].x, v[1].y - v[0].y) < minSeg) {
+                v.erase(v.begin());
+                changed = true;
+            } else if (std::hypot(v[v.size() - 1].x - v[v.size() - 2].x,
+                                  v[v.size() - 1].y - v[v.size() - 2].y) < minSeg) {
+                v.pop_back();
+                changed = true;
+            }
+        }
+        // Côté intérieur court : coin arrondi.
+        const std::size_t k = v.size();
+        if (!changed && k >= (closed ? 4u : 4u)) {
+            double shortest = minSeg;
+            int si = -1;
+            const std::size_t segCount = closed ? k : k - 1;
+            for (std::size_t i = 0; i < segCount; ++i) {
+                if (!closed && (i == 0 || i + 1 == segCount)) {
+                    continue; // les côtés d'extrémité sont traités plus haut
+                }
+                const Vec2d& a = v[i];
+                const Vec2d& b = v[(i + 1) % k];
+                const double l = std::hypot(b.x - a.x, b.y - a.y);
+                if (l < shortest) {
+                    shortest = l;
+                    si = static_cast<int>(i);
+                }
+            }
+            if (si >= 0) {
+                const std::size_t i = static_cast<std::size_t>(si);
+                const std::size_t j = (i + 1) % k;
+                const Vec2d& pPrev = v[(i + k - 1) % k];
+                const Vec2d& pNext = v[(j + 1) % k];
+                Vec2d x{};
+                const Vec2d mid{(v[i].x + v[j].x) * 0.5, (v[i].y + v[j].y) * 0.5};
+                if (!lineIntersection(pPrev, v[i], v[j], pNext, x) ||
+                    std::hypot(x.x - mid.x, x.y - mid.y) > 4.0 * minSeg) {
+                    x = mid;
+                }
+                v[i] = x;
+                v.erase(v.begin() + static_cast<std::ptrdiff_t>(j));
+                if (j < i) {
+                    // le sommet effacé précédait i : rien d'autre à décaler (anneau)
+                }
+                changed = true;
+            }
+        }
+        if (!changed) {
+            break;
+        }
+    }
+}
+
+QuickShapeResult tryDetectPolygon(const BrushSample* samples, int n, const std::vector<Vec2d>& fitPts,
+                                  double arcLength, double diag, bool isClosed,
+                                  const QuickShapeParams& params) {
+    const int m = static_cast<int>(fitPts.size());
+    if (m < 8) {
+        return {};
+    }
+    const double eps = std::max(3.0, 0.015 * diag);
+
+    std::vector<Vec2d> v;
+    if (isClosed) {
+        int far = 0;
+        double best = -1.0;
+        for (int i = 0; i < m; ++i) {
+            const double d = std::hypot(fitPts[static_cast<std::size_t>(i)].x - fitPts[0].x,
+                                        fitPts[static_cast<std::size_t>(i)].y - fitPts[0].y);
+            if (d > best) {
+                best = d;
+                far = i;
+            }
+        }
+        if (far < 2 || far > m - 3) {
+            return {};
+        }
+        // Anneau : [0 .. far] puis [far .. m-1, 0].
+        std::vector<Vec2d> ring(fitPts.begin(), fitPts.end());
+        ring.push_back(fitPts.front());
+        std::vector<int> keep{0};
+        douglasPeucker(ring, 0, far, eps, keep);
+        keep.push_back(far);
+        douglasPeucker(ring, far, m, eps, keep);
+        for (int i : keep) {
+            v.push_back(ring[static_cast<std::size_t>(i)]);
+        }
+    } else {
+        std::vector<int> keep{0};
+        douglasPeucker(fitPts, 0, m - 1, eps, keep);
+        keep.push_back(m - 1);
+        for (int i : keep) {
+            v.push_back(fitPts[static_cast<std::size_t>(i)]);
+        }
+    }
+    if (v.size() < 3) {
+        return {};
+    }
+
+    const double minSeg = std::max(8.0, static_cast<double>(params.polyMinSegmentRatio) * polyLength(v, isClosed));
+    simplifyVertices(v, isClosed, minSeg, 0.35);
+    const std::size_t maxV = static_cast<std::size_t>(isClosed ? params.maxClosedPolylineVertices
+                                                               : params.maxOpenPolylineVertices);
+    if (v.size() < 3 || v.size() > maxV) {
+        return {};
+    }
+    for (std::size_t i = 0; i < v.size(); ++i) {
+        if (vertexDeflection(v, i, isClosed) < static_cast<double>(params.minCornerDeflectionRad)) {
+            return {};
+        }
+    }
+
+    // Le tracé doit coller au polygone et le parcourir en entier.
+    const double polyLen = polyLength(v, isClosed);
+    if (polyLen < 1e-6 || arcLength < 0.85 * polyLen || arcLength > 1.25 * polyLen + 8.0) {
+        return {};
+    }
+    const double tol = std::max(static_cast<double>(params.polyFitMinPx),
+                                static_cast<double>(params.polyFitRelError) * diag);
+    double maxDev = 0.0;
+    for (const Vec2d& p : fitPts) {
+        double dmin = 1e18;
+        const std::size_t k = v.size();
+        const std::size_t segCount = isClosed ? k : k - 1;
+        for (std::size_t i = 0; i < segCount; ++i) {
+            dmin = std::min(dmin, distPointSegment(p, v[i], v[(i + 1) % k]));
+        }
+        maxDev = std::max(maxDev, dmin);
+    }
+    if (maxDev > tol) {
+        return {};
+    }
+
+    QuickShapeResult res;
+    res.score = static_cast<float>(std::clamp(1.0 - maxDev / (tol * 1.25), 0.0, 1.0));
+    res.closed = isClosed;
+
+    auto assign = [&](QuickShapeType type, const std::vector<Vec2d>& pts) {
+        res.type = type;
+        res.pts.clear();
+        for (const Vec2d& p : pts) {
+            res.pts.push_back({static_cast<float>(p.x), static_cast<float>(p.y)});
+        }
+    };
+
+    if (isClosed && v.size() == 3) {
+        assign(QuickShapeType::Triangle, v);
+    } else if (isClosed && v.size() == 4) {
+        bool rect = true;
+        for (std::size_t i = 0; i < 4 && rect; ++i) {
+            rect = std::abs(vertexDeflection(v, i, true) - kPi * 0.5) <= static_cast<double>(params.rectAngleTolRad);
+        }
+        double len[4];
+        for (std::size_t i = 0; i < 4; ++i) {
+            len[i] = std::hypot(v[(i + 1) % 4].x - v[i].x, v[(i + 1) % 4].y - v[i].y);
+        }
+        const double r = static_cast<double>(params.rectOppositeRatio);
+        rect = rect && len[0] <= r * len[2] && len[2] <= r * len[0] && len[1] <= r * len[3] && len[3] <= r * len[1];
+        if (rect) {
+            // Orientation : moyenne pondérée des directions des côtés modulo 90°.
+            double sx = 0.0, sy = 0.0;
+            for (std::size_t i = 0; i < 4; ++i) {
+                const double a = std::atan2(v[(i + 1) % 4].y - v[i].y, v[(i + 1) % 4].x - v[i].x);
+                sx += len[i] * std::cos(4.0 * a);
+                sy += len[i] * std::sin(4.0 * a);
+            }
+            double theta = std::atan2(sy, sx) / 4.0; // (-45°, 45°]
+            if (std::abs(theta) < static_cast<double>(params.rectSnapRad)) {
+                theta = 0.0;
+            }
+            const double ux = std::cos(theta), uy = std::sin(theta);
+            const double vx = -uy, vy = ux;
+            double cx = 0.0, cy = 0.0;
+            for (const Vec2d& p : v) {
+                cx += p.x * 0.25;
+                cy += p.y * 0.25;
+            }
+            double hw = 0.0, hh = 0.0;
+            for (const Vec2d& p : v) {
+                hw += std::abs((p.x - cx) * ux + (p.y - cy) * uy) * 0.25;
+                hh += std::abs((p.x - cx) * vx + (p.y - cy) * vy) * 0.25;
+            }
+            std::vector<Vec2d> corners;
+            for (const Vec2d& p : v) {
+                const double sa = ((p.x - cx) * ux + (p.y - cy) * uy) >= 0.0 ? 1.0 : -1.0;
+                const double sb = ((p.x - cx) * vx + (p.y - cy) * vy) >= 0.0 ? 1.0 : -1.0;
+                corners.push_back({cx + sa * hw * ux + sb * hh * vx, cy + sa * hw * uy + sb * hh * vy});
+            }
+            assign(QuickShapeType::Rectangle, corners);
+            res.rotation = static_cast<float>(theta);
+        } else {
+            assign(QuickShapeType::Polyline, v);
+        }
+    } else {
+        assign(QuickShapeType::Polyline, v);
+    }
+
+    // Sommet saisi par le doigt : le plus proche de la fin du tracé (le dernier pour une polyligne ouverte).
+    if (isClosed) {
+        double best = 1e18;
+        for (std::size_t i = 0; i < v.size(); ++i) {
+            const double d = std::hypot(v[i].x - samples[n - 1].x, v[i].y - samples[n - 1].y);
+            if (d < best) {
+                best = d;
+                res.drag = static_cast<int>(i);
+            }
+        }
+    } else {
+        res.drag = static_cast<int>(v.size()) - 1;
+    }
+    return res;
+}
+
 } // namespace
 
 QuickShapeResult detectQuickShape(const BrushSample* samples, int n,
@@ -893,7 +1197,11 @@ QuickShapeResult detectQuickShape(const BrushSample* samples, int n,
     const std::vector<Vec2d> fitPts = resampleUniform(samples, n, arcLength);
 
     if (isClosed) {
-        return tryDetectEllipse(samples, n, fitPts, arcLength, params);
+        if (const QuickShapeResult ell = tryDetectEllipse(samples, n, fitPts, arcLength, params);
+            ell.type != QuickShapeType::None) {
+            return ell;
+        }
+        return tryDetectPolygon(samples, n, fitPts, arcLength, diag, true, params);
     }
 
     if (const QuickShapeResult line = tryDetectLine(samples, n, fitPts, params);
@@ -901,7 +1209,145 @@ QuickShapeResult detectQuickShape(const BrushSample* samples, int n,
         return line;
     }
 
+    if (const QuickShapeResult poly = tryDetectPolygon(samples, n, fitPts, arcLength, diag, false, params);
+        poly.type != QuickShapeType::None) {
+        return poly;
+    }
+
     return tryDetectArc(samples, n, fitPts, arcLength, startEndDist, params);
+}
+
+QuickShapeResult editQuickShape(const QuickShapeResult& base, float fx, float fy, bool constrained) {
+    QuickShapeResult r = base;
+    constexpr float kStep = 3.14159265358979323846f / 12.0f; // 15°
+    auto snapAngle = [&](float a) noexcept { return std::round(a / kStep) * kStep; };
+
+    switch (base.type) {
+    case QuickShapeType::Line: {
+        float dx = fx - base.x0;
+        float dy = fy - base.y0;
+        if (constrained) {
+            const float len = std::hypot(dx, dy);
+            const float a = snapAngle(std::atan2(dy, dx));
+            dx = len * std::cos(a);
+            dy = len * std::sin(a);
+        }
+        r.x1 = base.x0 + dx;
+        r.y1 = base.y0 + dy;
+        break;
+    }
+    case QuickShapeType::Arc: {
+        // L'arc reste semblable à lui-même : seule sa corde (début -> doigt) change d'échelle et d'angle.
+        const float a0 = base.startAngle;
+        const float a1 = base.startAngle + base.sweepAngle;
+        const float p0x = base.cx + base.rx * std::cos(a0), p0y = base.cy + base.rx * std::sin(a0);
+        const float p1x = base.cx + base.rx * std::cos(a1), p1y = base.cy + base.rx * std::sin(a1);
+        const float oldLen = std::hypot(p1x - p0x, p1y - p0y);
+        float dx = fx - p0x, dy = fy - p0y;
+        float newLen = std::hypot(dx, dy);
+        if (oldLen < 1e-3f || newLen < 1.0f) {
+            break;
+        }
+        float newAng = std::atan2(dy, dx);
+        if (constrained) {
+            newAng = snapAngle(newAng);
+        }
+        const float k = newLen / oldLen;
+        const float rot = newAng - std::atan2(p1y - p0y, p1x - p0x);
+        const float cosR = std::cos(rot), sinR = std::sin(rot);
+        const float vx = base.cx - p0x, vy = base.cy - p0y;
+        r.cx = p0x + k * (vx * cosR - vy * sinR);
+        r.cy = p0y + k * (vx * sinR + vy * cosR);
+        r.rx = r.ry = base.rx * k;
+        r.startAngle = base.startAngle + rot;
+        break;
+    }
+    case QuickShapeType::Ellipse: {
+        const float dx = fx - base.cx, dy = fy - base.cy;
+        const float len = std::hypot(dx, dy);
+        if (len < 1.0f) {
+            break;
+        }
+        const float ratio = (base.rx > 1e-3f) ? base.ry / base.rx : 1.0f;
+        r.rx = len;
+        r.ry = constrained ? len : std::max(1.0f, len * ratio);
+        if (!constrained) {
+            r.rotation = std::atan2(dy, dx);
+        }
+        break;
+    }
+    case QuickShapeType::Polyline: {
+        if (base.drag < 0 || base.drag >= static_cast<int>(base.pts.size())) {
+            break;
+        }
+        const std::size_t d = static_cast<std::size_t>(base.drag);
+        float x = fx, y = fy;
+        if (constrained && base.pts.size() >= 2) {
+            const std::size_t nb = (d > 0) ? d - 1 : d + 1;
+            const float dx = fx - base.pts[nb][0], dy = fy - base.pts[nb][1];
+            const float len = std::hypot(dx, dy);
+            const float a = snapAngle(std::atan2(dy, dx));
+            x = base.pts[nb][0] + len * std::cos(a);
+            y = base.pts[nb][1] + len * std::sin(a);
+        }
+        r.pts[d] = {x, y};
+        break;
+    }
+    case QuickShapeType::Triangle: {
+        if (base.drag < 0 || base.drag >= 3) {
+            break;
+        }
+        const std::size_t d = static_cast<std::size_t>(base.drag);
+        r.pts[d] = {fx, fy};
+        if (constrained) {
+            const std::size_t o = (d + 1) % 3;
+            const std::size_t t = (d + 2) % 3;
+            const float ex = fx - base.pts[o][0], ey = fy - base.pts[o][1];
+            const float mx = (fx + base.pts[o][0]) * 0.5f, my = (fy + base.pts[o][1]) * 0.5f;
+            const float h = 0.8660254f; // sqrt(3)/2
+            const float px = -ey * h, py = ex * h;
+            // Côté du troisième sommet d'origine.
+            const float side = ((base.pts[t][0] - mx) * px + (base.pts[t][1] - my) * py) >= 0.0f ? 1.0f : -1.0f;
+            r.pts[t] = {mx + side * px, my + side * py};
+        }
+        break;
+    }
+    case QuickShapeType::Rectangle: {
+        if (base.drag < 0 || base.drag >= 4) {
+            break;
+        }
+        const std::size_t d = static_cast<std::size_t>(base.drag);
+        const std::size_t opp = (d + 2) % 4;
+        const std::size_t n1 = (d + 1) % 4;
+        const std::size_t n2 = (d + 3) % 4;
+        const float ux = std::cos(base.rotation), uy = std::sin(base.rotation);
+        const float vx = -uy, vy = ux;
+        const float fxo = base.pts[opp][0], fyo = base.pts[opp][1];
+        float a = (fx - fxo) * ux + (fy - fyo) * uy;
+        float b = (fx - fxo) * vx + (fy - fyo) * vy;
+        if (constrained) {
+            const float sz = std::max(std::abs(a), std::abs(b));
+            a = (a >= 0.0f ? 1.0f : -1.0f) * sz;
+            b = (b >= 0.0f ? 1.0f : -1.0f) * sz;
+        }
+        r.pts[d] = {fxo + a * ux + b * vx, fyo + a * uy + b * vy};
+        const float e1u = (base.pts[n1][0] - fxo) * ux + (base.pts[n1][1] - fyo) * uy;
+        const float e1v = (base.pts[n1][0] - fxo) * vx + (base.pts[n1][1] - fyo) * vy;
+        const std::array<float, 2> alongU{fxo + a * ux, fyo + a * uy};
+        const std::array<float, 2> alongV{fxo + b * vx, fyo + b * vy};
+        if (std::abs(e1u) >= std::abs(e1v)) {
+            r.pts[n1] = alongU;
+            r.pts[n2] = alongV;
+        } else {
+            r.pts[n1] = alongV;
+            r.pts[n2] = alongU;
+        }
+        break;
+    }
+    case QuickShapeType::None:
+        break;
+    }
+    return r;
 }
 
 std::vector<BrushSample> generateQuickShape(const QuickShapeResult& shape,
@@ -957,6 +1403,38 @@ std::vector<BrushSample> generateQuickShape(const QuickShapeResult& shape,
             const float u = static_cast<float>(i) / static_cast<float>(steps);
             out.push_back(makePt(shape.x0 + dx * u, shape.y0 + dy * u, u));
         }
+        return out;
+    }
+
+    if (shape.type == QuickShapeType::Rectangle || shape.type == QuickShapeType::Triangle ||
+        shape.type == QuickShapeType::Polyline) {
+        const std::size_t k = shape.pts.size();
+        if (k < 2) {
+            return {};
+        }
+        const std::size_t segCount = shape.closed ? k : k - 1;
+        std::vector<float> segLen(segCount);
+        float total = 0.0f;
+        for (std::size_t i = 0; i < segCount; ++i) {
+            const auto& a = shape.pts[i];
+            const auto& b = shape.pts[(i + 1) % k];
+            segLen[i] = std::hypot(b[0] - a[0], b[1] - a[1]);
+            total += segLen[i];
+        }
+        float acc = 0.0f;
+        for (std::size_t i = 0; i < segCount; ++i) {
+            const auto& a = shape.pts[i];
+            const auto& b = shape.pts[(i + 1) % k];
+            const int steps = std::max(1, static_cast<int>(std::round(segLen[i] / safeSpacing)));
+            for (int j = 0; j < steps; ++j) {
+                const float u = static_cast<float>(j) / static_cast<float>(steps);
+                out.push_back(makePt(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u,
+                                     total > 0.0f ? (acc + segLen[i] * u) / total : 0.0f));
+            }
+            acc += segLen[i];
+        }
+        const auto& last = shape.closed ? shape.pts[0] : shape.pts[k - 1];
+        out.push_back(makePt(last[0], last[1], 1.0f));
         return out;
     }
 
