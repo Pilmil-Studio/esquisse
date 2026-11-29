@@ -35,6 +35,7 @@ import fr.pilmil.esquisse.input.ViewTransform
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -126,6 +127,60 @@ class EsquisseCanvasView(
     var brushRadiusPx: Float = 16f
     var brushOpacity: Float = 0.95f
     var brushColorArgb: Int = 0xFF1E1E20.toInt()
+
+    // ---- Atelier (U2) : miroir de vue, pipette, réglages du moteur, travail de fond ----
+
+    /** Miroir horizontal de la vue : appliqué à la matrice de rendu et aux coordonnées tactiles, jamais au document. */
+    @Volatile
+    var mirror: Boolean = false
+        set(value) {
+            field = value
+            frontBufferedRenderer.renderMultiBufferedLayer(mutableListOf())
+        }
+
+    /** Réglages poussés au moteur après chaque (ré)initialisation du rendu ; exécuté sur le thread GL. */
+    @Volatile
+    var engineSetup: ((EsquisseEngine) -> Unit)? = null
+
+    /** Pipette : état lu par l'interface (le pavé est réécrit sur le thread GL, une lecture déchirée est sans gravité). */
+    val pickerPatch = IntArray(PICKER_PATCH * PICKER_PATCH)
+    @Volatile
+    var pickerColor: Int = 0
+    var onPickerChanged: (active: Boolean, screenX: Float, screenY: Float) -> Unit = { _, _, _ -> }
+    var onColorPicked: (argb: Int?, rc: Int) -> Unit = { _, _ -> }
+
+    /** Outil de remplissage : un tap (sans glissement) appelle [onFillTap] avec le point de toile, aucun trait n'est tracé. */
+    @Volatile
+    var fillTool: Boolean = false
+    var onFillTap: (cx: Float, cy: Float) -> Unit = { _, _ -> }
+    private var fillPending = false
+    private var fillCanvasX = 0f
+    private var fillCanvasY = 0f
+    private var fillDownRawX = 0f
+    private var fillDownRawY = 0f
+    private var lastRawX = 0f
+    private var lastRawY = 0f
+
+    private val pickerBytes = ByteArray(PICKER_PATCH * PICKER_PATCH * 4)
+    private val pickerReadQueued = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var pickerX = 0f
+    @Volatile private var pickerY = 0f
+    private val longPressRunnable = Runnable { arbiter.onLongPressTimeout(android.os.SystemClock.uptimeMillis().toDouble()) }
+
+    /** Exécute [block] sur le thread de rendu, document ouvert et rendu prêt. */
+    fun runOnEngine(redraw: Boolean = false, block: (EsquisseEngine) -> Unit) {
+        if (destroyed) return
+        frontBufferedRenderer.execute {
+            ensureDocumentAndGlOnGlThread()
+            if (docOpened && glInitialized) block(engine)
+        }
+        if (redraw) frontBufferedRenderer.renderMultiBufferedLayer(mutableListOf())
+    }
+
+    val canvasWidthPx: Int get() = engine.canvasWidth
+    val canvasHeightPx: Int get() = engine.canvasHeight
+
+    val currentTransform: ViewTransform get() = activeTransform
 
     var stylusOnly: Boolean
         get() = arbiter.stylusOnly
@@ -222,7 +277,7 @@ class EsquisseCanvasView(
 
     private val frontBufferedRenderer: GLFrontBufferedRenderer<StrokeRenderBatch>
 
-    private val arbiter = GestureArbiter(
+    private val arbiter: GestureArbiter = GestureArbiter(
         initialTransform = initialTransform,
         palmTouchMajorPx = GestureArbiter.mmToPx(
             GestureArbiter.DEFAULT_PALM_THRESHOLD_MM,
@@ -240,16 +295,23 @@ class EsquisseCanvasView(
                 isEraser: Boolean,
             ) {
                 cancelIdleCommit()
+                idleHandler.removeCallbacks(longPressRunnable)
+                idleHandler.postDelayed(longPressRunnable, GestureArbiter.DEFAULT_LONG_PRESS_MS.toLong())
+                if (fillTool && !isEraser) {
+                    val c = activeTransform.screenToCanvas(sx, sy)
+                    fillCanvasX = c.x
+                    fillCanvasY = c.y
+                    fillDownRawX = lastRawX
+                    fillDownRawY = lastRawY
+                    fillPending = true
+                    return
+                }
                 activeStrokeTrack = true
                 wasStrokeEnding = false
                 post { onStrokeDrawingChanged(true) }
                 val batch = acquireBatch()
                 batch.isBegin = true
-                batch.brush = if (isEraser) {
-                    EsquisseConstants.BRUSH_ERASER
-                } else {
-                    EsquisseConstants.toV1EngineBrush(brushType)
-                }
+                batch.brush = if (isEraser) EsquisseConstants.BRUSH_ERASER else brushType
                 batch.baseRadius = brushRadiusPx
                 batch.colorArgb = brushColorArgb
                 batch.opacity = brushOpacity
@@ -270,13 +332,45 @@ class EsquisseCanvasView(
                 // Les échantillons sont extraits et envoyés juste après arbitrage dans onTouchEvent.
             }
 
+            override fun onPickerBegin(sx: Float, sy: Float) = pickerAt(sx, sy)
+
+            override fun onPickerMove(sx: Float, sy: Float) = pickerAt(sx, sy)
+
+            override fun onPickerEnd(sx: Float, sy: Float) {
+                val c = activeTransform.screenToCanvas(sx, sy)
+                post { onPickerChanged(false, 0f, 0f) }
+                if (c.x < 0f || c.y < 0f || c.x >= engine.canvasWidth || c.y >= engine.canvasHeight) return
+                runOnEngine { e ->
+                    val v = e.pickColor(c.x, c.y)
+                    val argb = if (v >= 0L) v.toInt() or 0xFF000000.toInt() else null
+                    post { onColorPicked(argb, if (v >= 0L) EsquisseConstants.ES_OK else v.toInt()) }
+                }
+            }
+
+            override fun onPickerCancel() {
+                post { onPickerChanged(false, 0f, 0f) }
+            }
+
             override fun onStrokeEnd() {
+                idleHandler.removeCallbacks(longPressRunnable)
+                if (fillPending) {
+                    fillPending = false
+                    if (hypot(lastRawX - fillDownRawX, lastRawY - fillDownRawY) < FILL_TAP_SLOP_PX &&
+                        fillCanvasX >= 0f && fillCanvasY >= 0f &&
+                        fillCanvasX < engine.canvasWidth && fillCanvasY < engine.canvasHeight
+                    ) {
+                        post { onFillTap(fillCanvasX, fillCanvasY) }
+                    }
+                    return
+                }
                 activeStrokeTrack = false
                 wasStrokeEnding = true
                 post { onStrokeDrawingChanged(false) }
             }
 
             override fun onStrokeCancel() {
+                idleHandler.removeCallbacks(longPressRunnable)
+                fillPending = false
                 activeStrokeTrack = false
                 wasStrokeEnding = false
                 post { onStrokeDrawingChanged(false) }
@@ -341,6 +435,33 @@ class EsquisseCanvasView(
         frontBufferedRenderer = GLFrontBufferedRenderer(this, this, glRenderer)
     }
 
+    /** Lit le pavé 21 x 21 sous le doigt (en coordonnées de l'arbitre) ; une seule lecture en attente à la fois. */
+    private fun pickerAt(sx: Float, sy: Float) {
+        pickerX = sx
+        pickerY = sy
+        val realX = if (mirror) width - sx else sx
+        post { onPickerChanged(true, realX, sy) }
+        if (!pickerReadQueued.compareAndSet(false, true)) return
+        runOnEngine { e ->
+            pickerReadQueued.set(false)
+            val c = activeTransform.screenToCanvas(pickerX, pickerY)
+            val half = PICKER_PATCH / 2
+            val rc = e.readCompositePatch(
+                Math.floor(c.x.toDouble()).toInt() - half, Math.floor(c.y.toDouble()).toInt() - half,
+                PICKER_PATCH, PICKER_PATCH, pickerBytes,
+            )
+            if (rc == EsquisseConstants.ES_OK) {
+                for (i in pickerPatch.indices) {
+                    val o = i * 4
+                    pickerPatch[i] = 0xFF000000.toInt() or ((pickerBytes[o].toInt() and 0xFF) shl 16) or
+                        ((pickerBytes[o + 1].toInt() and 0xFF) shl 8) or (pickerBytes[o + 2].toInt() and 0xFF)
+                }
+                pickerColor = pickerPatch[pickerPatch.size / 2]
+            }
+            post { onPickerChanged(true, if (mirror) width - pickerX else pickerX, pickerY) }
+        }
+    }
+
     private fun acquireBatch(): StrokeRenderBatch =
         (batchPool.poll() ?: StrokeRenderBatch()).apply { reset() }
 
@@ -362,12 +483,31 @@ class EsquisseCanvasView(
         if (docOpened && !glInitialized) {
             if (engine.glInit() == EsquisseConstants.ES_OK) {
                 glInitialized = true
+                engineSetup?.invoke(engine)
             }
         }
     }
 
     private val idleHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private val idleCommit = Runnable { frontBufferedRenderer.commit() }
+    private val idleCommit = Runnable {
+        frontBufferedRenderer.commit()
+        scheduleEngineIdle()
+    }
+
+    private val engineIdleQueued = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Travail de fond du moteur par tranches de 4 ms, tant qu'il en reste et qu'aucun trait n'est en cours. */
+    private fun scheduleEngineIdle() {
+        if (destroyed || activeStrokeTrack || !engineIdleQueued.compareAndSet(false, true)) return
+        frontBufferedRenderer.execute {
+            engineIdleQueued.set(false)
+            var more = false
+            if (docOpened && glInitialized && !activeStrokeTrack && commandQueue.isEmpty()) {
+                more = engine.idle(4000) == 1
+            }
+            if (more) idleHandler.post { scheduleEngineIdle() }
+        }
+    }
 
     private fun scheduleIdleCommit() {
         idleHandler.removeCallbacks(idleCommit)
@@ -455,6 +595,13 @@ class EsquisseCanvasView(
 
     private fun computeBufferCanvasToScreen(transform4x4: FloatArray): FloatArray {
         activeTransform.writeCanvasToScreenMatrix(glBaseViewMatrix)
+        if (mirror) {
+            // Miroir horizontal de l'écran : x' = largeur - x, appliqué à la vue seulement.
+            val w = width.toFloat()
+            glBaseViewMatrix[0] = -glBaseViewMatrix[0]
+            glBaseViewMatrix[1] = -glBaseViewMatrix[1]
+            glBaseViewMatrix[2] = w - glBaseViewMatrix[2]
+        }
         if (transform4x4.size < 16) {
             return glBaseViewMatrix
         }
@@ -545,6 +692,13 @@ class EsquisseCanvasView(
         motionPredictor?.record(event)
 
         MotionEventConverter.resolveTwoPointers(event, action, pointerCoords)
+        lastRawX = event.x
+        lastRawY = event.y
+        val mirrorW = if (mirror) width.toFloat() else -1f
+        if (mirrorW >= 0f) {
+            pointerCoords[0] = mirrorW - pointerCoords[0]
+            pointerCoords[2] = mirrorW - pointerCoords[2]
+        }
         val trackedIdx = if (activeStrokeTrack && activeToolIsStylus && activePointerId != MotionEvent.INVALID_POINTER_ID) {
             event.findPointerIndex(activePointerId).takeIf { it >= 0 } ?: 0
         } else {
@@ -569,7 +723,11 @@ class EsquisseCanvasView(
             pointerCount = event.pointerCount,
             tMs = event.eventTime.toDouble(),
             primaryTool = primaryTool,
-            sx0 = if (activeStrokeTrack && activeToolIsStylus) event.getX(trackedIdx) else pointerCoords[0],
+            sx0 = if (activeStrokeTrack && activeToolIsStylus) {
+                if (mirrorW >= 0f) mirrorW - event.getX(trackedIdx) else event.getX(trackedIdx)
+            } else {
+                pointerCoords[0]
+            },
             sy0 = if (activeStrokeTrack && activeToolIsStylus) event.getY(trackedIdx) else pointerCoords[1],
             pressure0 = pressure0,
             touchMajor0 = touchMajor0,
@@ -588,6 +746,12 @@ class EsquisseCanvasView(
         ) {
             val batch = acquireBatch()
             MotionEventConverter.extractSamplesInto(event, batch.samples, trackedIdx)
+            if (mirrorW >= 0f) {
+                for (i in 0 until batch.samples.count) {
+                    batch.samples.floats[i * EsquisseConstants.SAMPLE_FLOAT_STRIDE] =
+                        mirrorW - batch.samples.floats[i * EsquisseConstants.SAMPLE_FLOAT_STRIDE]
+                }
+            }
             val predEvent = motionPredictor?.predict()
             if (predEvent != null) {
                 MotionEventConverter.extractSamplesInto(predEvent, batch.predicted, 0)
@@ -794,6 +958,11 @@ class EsquisseCanvasView(
 private const val USE_MOTION_PREDICTION = false
 
 private const val IDLE_COMMIT_DELAY_MS = 400L
+
+/** Côté du pavé lu sous le doigt par la pipette (impair : un pixel central). */
+const val PICKER_PATCH = 21
+
+private const val FILL_TAP_SLOP_PX = 24f
 
 @Composable
 fun CanvasSurface(

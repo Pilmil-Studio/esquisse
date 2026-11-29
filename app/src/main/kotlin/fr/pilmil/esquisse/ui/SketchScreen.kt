@@ -2,6 +2,16 @@ package fr.pilmil.esquisse.ui
 
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.ui.unit.IntSize
+import fr.pilmil.esquisse.library.GridType
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -75,6 +85,10 @@ import fr.pilmil.core.platform.haptic.AndroidHapticFeedback
 import fr.pilmil.core.platform.haptic.HapticFeedback
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.canvas.CanvasSurface
+import fr.pilmil.esquisse.atelier.AtelierController
+import fr.pilmil.esquisse.atelier.DisplayOptions
+import fr.pilmil.esquisse.atelier.FillSettings
+import fr.pilmil.esquisse.atelier.SheetOps
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.input.GestureEvent
@@ -87,11 +101,17 @@ import fr.pilmil.esquisse.prefs.UserPrefsData
 import kotlinx.coroutines.delay
 import java.util.Locale
 
+private val displaySaver = listSaver<DisplayOptions, Any?>(
+    save = { it.toList() },
+    restore = { DisplayOptions.fromList(it) },
+)
+
 private enum class ActivePopover {
     NONE,
     BRUSHES,
     COLOR,
     ATELIER,
+    SETTINGS,
 }
 
 /**
@@ -121,8 +141,15 @@ fun SketchScreen(
     onChooseIcebreaker: () -> Unit,
     onDismissIcebreaker: () -> Unit,
     onReplayGestures: () -> Unit,
+    sheetOps: SheetOps,
+    carnetTitle: String,
+    onOpenFeuillet: (FeuilletEntry) -> Unit,
+    onStringPullChange: (Float) -> Unit,
+    onQuickShapeChange: (Boolean) -> Unit,
+    onFeuilletStyleChanged: (paperArgb: Int, grid: GridType) -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     val haptic: HapticFeedback = remember(context) { AndroidHapticFeedback(context) }
 
@@ -164,6 +191,24 @@ fun SketchScreen(
         }
     }
 
+    // ---- Atelier ----
+    var paperArgb by rememberSaveable(docDir) { mutableIntStateOf(feuillet.meta.paperColorArgb) }
+    var display by rememberSaveable(docDir, stateSaver = displaySaver) {
+        mutableStateOf(DisplayOptions(gridType = feuillet.meta.gridType.engineCode))
+    }
+    var fillActive by rememberSaveable { mutableStateOf(false) }
+    var fillTolerance by rememberSaveable { mutableFloatStateOf(0.15f) }
+    var fillGap by rememberSaveable { mutableIntStateOf(0) }
+    var fillRefAll by rememberSaveable { mutableStateOf(false) }
+    var historyOpen by rememberSaveable { mutableStateOf(false) }
+    var historyTick by remember { mutableIntStateOf(0) }
+    var pickerActive by remember { mutableStateOf(false) }
+    var pickerX by remember { mutableFloatStateOf(0f) }
+    var pickerY by remember { mutableFloatStateOf(0f) }
+    var pickerTick by remember { mutableIntStateOf(0) }
+    var rootSize by remember { mutableStateOf(IntSize.Zero) }
+    val msgNotAvailable = stringResource(R.string.msg_not_available)
+
     var savedPanX by rememberSaveable(docDir) { mutableFloatStateOf(0f) }
     var savedPanY by rememberSaveable(docDir) { mutableFloatStateOf(0f) }
     var savedZoom by rememberSaveable(docDir) { mutableFloatStateOf(1f) }
@@ -186,6 +231,7 @@ fun SketchScreen(
             onHistoryChanged = { u, r ->
                 canUndo = u
                 canRedo = r
+                historyTick++
             },
             onHistoryActionConfirmed = { _ ->
                 // Retour haptique seul : la bulle « Annulé / Rétabli » était superflue (retour de test).
@@ -229,6 +275,92 @@ fun SketchScreen(
     canvasView.stylusOnly = preferences.stylusOnlyMode
     canvasView.palmThresholdMm = preferences.palmThresholdMm
     canvasView.allowUndoRedoGestures = !isFreeSketch
+
+    val controller = remember(canvasView) { AtelierController(canvasView, context, feuillet, sheetOps) }
+    controller.onMessage = { showToast(it) }
+    controller.onOpenSheet = { sheet -> onOpenFeuillet(sheet) }
+    canvasView.fillTool = fillActive && !isFreeSketch
+    val fillSettings = FillSettings(fillTolerance, fillGap, fillRefAll)
+    val currentFill = rememberUpdatedState(fillSettings)
+    val currentColor = rememberUpdatedState(selectedColor)
+    canvasView.onFillTap = { cx, cy -> controller.fillAt(cx, cy, currentColor.value, currentFill.value) }
+    canvasView.onPickerChanged = { active, x, y ->
+        pickerActive = active
+        pickerX = x
+        pickerY = y
+        pickerTick++
+        if (active) activePopover = ActivePopover.NONE
+    }
+    canvasView.onColorPicked = { argb, rc ->
+        if (argb != null) {
+            previousColor = selectedColor
+            selectedColor = argb
+            isEraserSelected = false
+            onCommitColor(argb)
+            haptic.pulseClick()
+        } else if (rc == EsquisseConstants.ES_ERR_UNSUPPORTED) {
+            showToast(msgNotAvailable)
+        }
+    }
+
+    LaunchedEffect(controller) {
+        controller.install(display, paperArgb, preferences.stringPullDp, preferences.quickShape)
+    }
+    LaunchedEffect(preferences.stringPullDp, preferences.quickShape) {
+        controller.setInputOptions(preferences.stringPullDp, preferences.quickShape)
+    }
+    // Miniatures et nombre d'étapes : rafraîchis après un trait, au calme, seulement si l'Atelier est visible.
+    LaunchedEffect(historyTick, activePopover, historyOpen) {
+        if (activePopover == ActivePopover.ATELIER || historyOpen) {
+            delay(350L)
+            controller.refreshLayers(withThumbs = activePopover == ActivePopover.ATELIER)
+        }
+    }
+
+    var pendingPhotoExtract by remember { mutableStateOf(false) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val extract = pendingPhotoExtract
+        if (uri != null) controller.importPhoto(uri, extract)
+    }
+    val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) controller.importDocument(uri, scope)
+    }
+    val pdfSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) controller.exportPdf(uri, carnetTitle, scope)
+    }
+    val atelierActions = AtelierActions(
+        onPickPhoto = { extract ->
+            pendingPhotoExtract = extract
+            activePopover = ActivePopover.NONE
+            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        },
+        onImportDocument = {
+            activePopover = ActivePopover.NONE
+            documentPicker.launch(arrayOf("*/*"))
+        },
+        onExportPdf = {
+            activePopover = ActivePopover.NONE
+            pdfSaver.launch("${feuillet.meta.title.ifBlank { "carnet" }}.pdf")
+        },
+        onExportTimelapse = {
+            activePopover = ActivePopover.NONE
+            controller.exportTimelapse(scope)
+        },
+        onToggleHistory = {
+            historyOpen = !historyOpen
+            activePopover = ActivePopover.NONE
+        },
+        onStartFreeSketch = { minutes ->
+            activePopover = ActivePopover.NONE
+            isEraserSelected = false
+            freeSketchRemainingSec = minutes * 60
+        },
+        onResetView = {
+            activePopover = ActivePopover.NONE
+            canvasView.resetView()
+            showToast(msgViewReset)
+        },
+    )
 
     var isStarted by remember { mutableStateOf(false) }
 
@@ -322,12 +454,28 @@ fun SketchScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .onSizeChanged { rootSize = it }
             .background(EsquisseColors.StudioWorkspaceBg),
     ) {
         CanvasSurface(
             view = canvasView,
             modifier = Modifier.fillMaxSize(),
         )
+
+        // Axes de symétrie en surimpression (hors document)
+        if (!isFreeSketch) {
+            SymmetryOverlay(
+                display = display,
+                transform = currentViewTransform,
+                canvasW = canvasView.canvasWidthPx,
+                canvasH = canvasView.canvasHeightPx,
+                onCenterChange = { x, y ->
+                    val next = display.withCenter(x, y, canvasView.canvasWidthPx, canvasView.canvasHeightPx)
+                    display = next
+                    controller.applyDisplay(next)
+                },
+            )
+        }
 
         // Amorce « Briser la glace » en surimpression Compose (hors document)
         if (onboardingState.icebreakerActive) {
@@ -536,22 +684,42 @@ fun SketchScreen(
                     ActivePopover.ATELIER -> {
                         Spacer(modifier = Modifier.height(PilmilSpacing.sm))
                         AtelierPopover(
+                            controller = controller,
+                            paperArgb = paperArgb,
+                            onPaperChange = { argb ->
+                                paperArgb = argb
+                                controller.setPaper(argb)
+                                onFeuilletStyleChanged(argb, GridType.fromCode(display.gridType))
+                            },
+                            fillActive = fillActive,
+                            fillSettings = fillSettings,
+                            onFillActive = {
+                                fillActive = it
+                                if (it) activePopover = ActivePopover.NONE
+                            },
+                            onFillSettings = { f ->
+                                fillTolerance = f.tolerance
+                                fillGap = f.gapPx
+                                fillRefAll = f.referenceAll
+                            },
+                            historyOpen = historyOpen,
+                            actions = atelierActions,
+                            onOpenSettings = { activePopover = ActivePopover.SETTINGS },
+                        )
+                    }
+                    ActivePopover.SETTINGS -> {
+                        Spacer(modifier = Modifier.height(PilmilSpacing.sm))
+                        SettingsPopover(
                             stylusOnlyMode = preferences.stylusOnlyMode,
                             palmThresholdMm = preferences.palmThresholdMm,
                             handedness = preferences.handedness,
+                            stringPullDp = preferences.stringPullDp,
+                            quickShape = preferences.quickShape,
                             onToggleStylusOnly = onToggleStylusOnly,
                             onPalmThresholdChange = onPalmThresholdChange,
                             onChangeHandedness = onChangeHandedness,
-                            onStartFreeSketch = { minutes ->
-                                activePopover = ActivePopover.NONE
-                                isEraserSelected = false
-                                freeSketchRemainingSec = minutes * 60
-                            },
-                            onResetView = {
-                                activePopover = ActivePopover.NONE
-                                canvasView.resetView()
-                                showToast(msgViewReset)
-                            },
+                            onStringPullChange = onStringPullChange,
+                            onQuickShapeChange = onQuickShapeChange,
                             onReplayGestures = {
                                 activePopover = ActivePopover.NONE
                                 onReplayGestures()
@@ -701,6 +869,51 @@ fun SketchScreen(
                     }
                 }
             }
+        }
+
+        // Loupe de la pipette
+        if (pickerActive) {
+            PickerLoupe(
+                view = canvasView,
+                tick = pickerTick,
+                fingerX = pickerX,
+                fingerY = pickerY,
+                screenW = rootSize.width.toFloat(),
+                screenH = rootSize.height.toFloat(),
+                currentColor = selectedColor,
+            )
+        }
+
+        // Frise d'historique escamotable
+        if (historyOpen && !isFreeSketch) {
+            HistoryStrip(
+                controller = controller,
+                onFork = { step -> historyOpen = false; controller.createVariant(step, scope) },
+                onClose = { historyOpen = false },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 12.dp, start = 12.dp, end = 12.dp)
+                    .alpha(chromeAlpha),
+            )
+        }
+
+        // Travail en cours (importation, exports) ou outil de remplissage actif
+        val busy = controller.busyLabel
+        if (busy != null) {
+            StatusPill(
+                text = busy,
+                actionLabel = stringResource(R.string.busy_cancel),
+                onAction = { controller.cancelBusy() },
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 80.dp),
+            )
+        } else if (fillActive && !isFreeSketch) {
+            StatusPill(
+                text = stringResource(R.string.fill_active_hint),
+                actionLabel = stringResource(R.string.fill_stop),
+                onAction = { fillActive = false },
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 80.dp).alpha(chromeAlpha),
+            )
         }
 
         // Étape 3 d'onboarding : choix Feuille vierge vs Briser la glace

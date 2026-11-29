@@ -20,6 +20,10 @@ import androidx.compose.ui.platform.LocalContext
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.backup.CarnetBackupException
 import fr.pilmil.esquisse.backup.CarnetBackupVault
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import fr.pilmil.esquisse.atelier.SheetOps
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
 import fr.pilmil.esquisse.engine.MemoryBudget
 import fr.pilmil.esquisse.library.CarnetEntry
@@ -54,14 +58,17 @@ fun EsquisseApp(
     val prefsOrNull by prefsStore.preferencesFlow.collectAsState(initial = null)
 
     val dm = context.resources.displayMetrics
-    val defaultPortraitSize = remember(dm.widthPixels, dm.heightPixels) {
-        val budget = MemoryBudget.measureAndCalculate(
+    val memoryBudget = remember(dm.widthPixels, dm.heightPixels) {
+        MemoryBudget.measureAndCalculate(
             context = context,
             screenWidthPx = dm.widthPixels.coerceAtLeast(1920),
             screenHeightPx = dm.heightPixels.coerceAtLeast(1200),
         )
-        MemoryBudget.defaultPortraitCanvasSize(budget, dm.widthPixels, dm.heightPixels)
     }
+    val defaultPortraitSize = remember(memoryBudget) {
+        MemoryBudget.defaultPortraitCanvasSize(memoryBudget, dm.widthPixels, dm.heightPixels)
+    }
+    val sheetOps = remember(repository, memoryBudget) { SheetOps(repository, memoryBudget) }
 
     var route by rememberSaveable { mutableStateOf<AppRoute?>(null) }
     var activeCarnetId by rememberSaveable { mutableStateOf("") }
@@ -145,6 +152,14 @@ fun EsquisseApp(
 
     val prefs = prefsOrNull
     val currentRoute = route
+
+    // Icônes de la barre d'état : sombres sur les écrans clairs (accueil, galerie), claires sur la toile.
+    val hostView = LocalView.current
+    SideEffect {
+        val window = (hostView.context as? android.app.Activity)?.window ?: return@SideEffect
+        WindowCompat.getInsetsController(window, hostView).isAppearanceLightStatusBars =
+            currentRoute != AppRoute.CANVAS
+    }
     if (prefs == null || currentRoute == null) {
         Box(
             modifier = Modifier
@@ -518,6 +533,23 @@ fun EsquisseApp(
                 },
                 onReplayGestures = {
                     onboardingState = onboardingState.replayGestures()
+                },
+                sheetOps = sheetOps,
+                carnetTitle = carnets.firstOrNull { it.meta.id == activeCarnetId }?.meta?.title ?: "",
+                onOpenFeuillet = { sheet ->
+                    scope.launch {
+                        reloadLibrary()
+                        openFeuillet(sheet)
+                    }
+                },
+                onStringPullChange = { dp -> scope.launch { prefsStore.setStringPullDp(dp) } },
+                onQuickShapeChange = { on -> scope.launch { prefsStore.setQuickShape(on) } },
+                onFeuilletStyleChanged = { paperArgb, grid ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            repository.updateFeuilletStyle(activeCarnetId, activeFeuilletId, paperArgb, grid)
+                        }
+                    }
                 },
             )
         }

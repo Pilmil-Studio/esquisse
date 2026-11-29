@@ -202,6 +202,20 @@ class LibraryRepository(
         return updated
     }
 
+    /** Enregistre la taille réelle de la toile (feuillet importé ou variante). */
+    fun updateFeuilletSize(carnetId: String, feuilletId: String, widthPx: Int, heightPx: Int): FeuilletMeta? {
+        val carnetDir = File(carnetsRoot, carnetId)
+        val dir = File(carnetDir, feuilletId)
+        if (!dir.isDirectory) return null
+        val updated = readFeuilletMeta(dir).copy(
+            widthPx = widthPx.coerceAtLeast(0),
+            heightPx = heightPx.coerceAtLeast(0),
+            updatedAtMs = clockMs(),
+        )
+        writeFeuilletMeta(dir, updated)
+        return updated
+    }
+
     fun markFeuilletOpened(carnetId: String, feuilletId: String) {
         val carnetDir = File(carnetsRoot, carnetId)
         val dir = File(carnetDir, feuilletId)

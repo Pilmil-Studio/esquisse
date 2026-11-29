@@ -43,7 +43,9 @@ sealed interface GestureEvent {
  * - pincement / déplacement / rotation à 2 doigts ;
  * - double pincement rapide = réinitialiser la vue ;
  * - mode stylet uniquement, gomme arrière / bouton stylet, rejet de paume et rejet des doigts
- *   pendant un tracé au stylet.
+ *   pendant un tracé au stylet ;
+ * - appui long immobile (pipette) : le trait provisoire est annulé, puis la pipette suit le doigt jusqu'au lever.
+ *   L'arbitre n'a pas d'horloge : l'hôte appelle [onLongPressTimeout] après [longPressMs].
  */
 class GestureArbiter(
     private val listener: Listener,
@@ -57,6 +59,8 @@ class GestureArbiter(
     var palmTouchMajorPx: Float = DEFAULT_PALM_TOUCH_MAJOR_PX,
     var stylusOnly: Boolean = false,
     var allowUndoRedoGestures: Boolean = true,
+    val longPressMs: Double = DEFAULT_LONG_PRESS_MS,
+    val longPressSlopPx: Float = DEFAULT_LONG_PRESS_SLOP_PX,
 ) {
     interface Listener {
         fun onStrokeBegin(
@@ -77,9 +81,17 @@ class GestureArbiter(
         fun onUndo()
         fun onRedo()
         fun onResetView()
+
+        /** L'appui long a annulé le trait provisoire : la pipette commence en ([sx], [sy]). */
+        fun onPickerBegin(sx: Float, sy: Float) = Unit
+        fun onPickerMove(sx: Float, sy: Float) = Unit
+
+        /** Lever du doigt : la couleur sous ([sx], [sy]) devient active. */
+        fun onPickerEnd(sx: Float, sy: Float) = Unit
+        fun onPickerCancel() = Unit
     }
 
-    private enum class Mode { IDLE, STROKE, MULTITOUCH, IGNORED }
+    private enum class Mode { IDLE, STROKE, MULTITOUCH, IGNORED, PICKER }
 
     var transform: ViewTransform = initialTransform
         set(value) {
@@ -95,6 +107,13 @@ class GestureArbiter(
     private var gestureDownMs = 0.0
     private var totalMoveDistPx = 0f
 
+    // Appui long : position du toucher initial et dernière position connue ; armé tant que le doigt reste dans la zone morte.
+    private var pressX = 0f
+    private var pressY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
+    private var longPressArmed = false
+
     private var prevMidX = 0f
     private var prevMidY = 0f
     private var prevSpan = 1f
@@ -107,7 +126,24 @@ class GestureArbiter(
     val isDrawingStroke: Boolean
         get() = mode == Mode.STROKE
 
+    val isPicking: Boolean
+        get() = mode == Mode.PICKER
+
+    /**
+     * Appelé par l'hôte [longPressMs] après le toucher. Bascule en pipette si le doigt n'a pas quitté la zone morte.
+     * Renvoie true si la pipette a démarré.
+     */
+    fun onLongPressTimeout(tMs: Double): Boolean {
+        if (mode != Mode.STROKE || !longPressArmed || tMs - strokeStartMs < longPressMs) return false
+        longPressArmed = false
+        mode = Mode.PICKER
+        listener.onStrokeCancel()
+        listener.onPickerBegin(lastX, lastY)
+        return true
+    }
+
     fun resetState() {
+        longPressArmed = false
         mode = Mode.IDLE
         activeStrokeTool = PointerTool.UNKNOWN
         maxPointersInGesture = 0
@@ -160,6 +196,11 @@ class GestureArbiter(
                 strokeStartMs = tMs
                 val useEraser = primaryTool == PointerTool.ERASER ||
                     (primaryTool == PointerTool.STYLUS && isStylusPrimaryButton)
+                pressX = sx0
+                pressY = sy0
+                lastX = sx0
+                lastY = sy0
+                longPressArmed = !useEraser
                 listener.onStrokeBegin(
                     sx = sx0,
                     sy = sy0,
@@ -178,7 +219,7 @@ class GestureArbiter(
                     gestureEventObserver?.invoke(GestureEvent.StylusDetected)
                 }
                 // Tout contact doigt pendant un tracé au stylet est ignoré.
-                if (mode == Mode.STROKE && activeStrokeTool.isStylusOrEraser() &&
+                if ((mode == Mode.STROKE || mode == Mode.PICKER) && activeStrokeTool.isStylusOrEraser() &&
                     !secondaryTool.isStylusOrEraser()
                 ) {
                     gestureEventObserver?.invoke(GestureEvent.FingerIgnoredDuringStylus)
@@ -186,7 +227,12 @@ class GestureArbiter(
                 }
 
                 maxPointersInGesture = max(maxPointersInGesture, pointerCount)
-                if (mode == Mode.STROKE) {
+                longPressArmed = false
+                if (mode == Mode.PICKER) {
+                    listener.onPickerCancel()
+                    activeStrokeTool = PointerTool.UNKNOWN
+                    mode = Mode.MULTITOUCH
+                } else if (mode == Mode.STROKE) {
                     if (tMs - strokeStartMs <= cancelWindowMs) {
                         listener.onStrokeCancel()
                     } else {
@@ -208,6 +254,14 @@ class GestureArbiter(
             }
 
             TouchAction.POINTER_UP -> {
+                if (mode == Mode.PICKER) {
+                    if (isActiveStrokePointerUp) {
+                        listener.onPickerEnd(lastX, lastY)
+                        activeStrokeTool = PointerTool.UNKNOWN
+                        mode = Mode.IGNORED
+                    }
+                    return
+                }
                 if (mode == Mode.STROKE && activeStrokeTool.isStylusOrEraser()) {
                     if (isActiveStrokePointerUp) {
                         listener.onStrokeEnd()
@@ -222,7 +276,16 @@ class GestureArbiter(
             }
 
             TouchAction.MOVE -> {
-                if (mode == Mode.STROKE && activeStrokeTool.isStylusOrEraser()) {
+                if (mode == Mode.STROKE || mode == Mode.PICKER) {
+                    lastX = sx0
+                    lastY = sy0
+                    if (longPressArmed && hypot(sx0 - pressX, sy0 - pressY) > longPressSlopPx) {
+                        longPressArmed = false
+                    }
+                }
+                if (mode == Mode.PICKER) {
+                    listener.onPickerMove(sx0, sy0)
+                } else if (mode == Mode.STROKE && activeStrokeTool.isStylusOrEraser()) {
                     listener.onStrokeMove()
                 } else if (mode == Mode.STROKE && pointerCount == 1) {
                     if (primaryTool == PointerTool.FINGER &&
@@ -278,7 +341,10 @@ class GestureArbiter(
 
             TouchAction.UP, TouchAction.CANCEL -> {
                 val isCancel = action == TouchAction.CANCEL
-                if (mode == Mode.STROKE) {
+                longPressArmed = false
+                if (mode == Mode.PICKER) {
+                    if (isCancel) listener.onPickerCancel() else listener.onPickerEnd(sx0, sy0)
+                } else if (mode == Mode.STROKE) {
                     if (isCancel) {
                         listener.onStrokeCancel()
                     } else {
@@ -341,6 +407,8 @@ class GestureArbiter(
         const val DEFAULT_DOUBLE_PINCH_WINDOW_MS = 500.0
         const val DEFAULT_DOUBLE_PINCH_SINGLE_MAX_MS = 400.0
         const val DEFAULT_DOUBLE_PINCH_MIN_SCALE_DELTA = 0.15f
+        const val DEFAULT_LONG_PRESS_MS = 450.0
+        const val DEFAULT_LONG_PRESS_SLOP_PX = 20f
         const val DEFAULT_PALM_THRESHOLD_MM = 3.5f
         const val DEFAULT_PALM_TOUCH_MAJOR_PX = 180f
 

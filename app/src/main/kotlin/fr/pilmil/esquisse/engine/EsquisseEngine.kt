@@ -19,7 +19,7 @@ object EsquisseConstants {
     const val BRUSH_BRUSH = 2
     const val BRUSH_ERASER = 3
 
-    // Constantes v2 (préparation de l'interface, sans appel JNI v2)
+    // Constantes v2
     const val BRUSH_MARKER = 4
     const val BRUSH_SOFT = 5
     const val BRUSH_WATERCOLOR = 6
@@ -44,19 +44,14 @@ object EsquisseConstants {
     const val GRID_ISO = 3
     const val GRID_THIRDS = 4
 
+    const val IMPORT_NORMAL = 0
+    const val IMPORT_EXTRACT_LINE = 1
+
     const val TRIM_RUNNING_LOW = 1
     const val TRIM_RUNNING_CRITICAL = 2
 
     const val SAMPLE_FLOAT_STRIDE = 6
     const val MEM_STATS_COUNT = 8
-
-    /** Repli vers les identifiants v1 supportés par `es_stroke_begin` tant que l'API v2 n'est pas branchée. */
-    fun toV1EngineBrush(brush: Int): Int = when (brush) {
-        BRUSH_PENCIL, BRUSH_PEN, BRUSH_BRUSH, BRUSH_ERASER -> brush
-        BRUSH_MARKER -> BRUSH_PEN
-        BRUSH_SOFT, BRUSH_WATERCOLOR, BRUSH_SMUDGE -> BRUSH_BRUSH
-        else -> BRUSH_PENCIL
-    }
 }
 
 /**
@@ -122,15 +117,28 @@ class RawSampleBuffer(initialCapacity: Int = 64) {
     }
 }
 
+/** Calque tel que le moteur le décrit (index 0 = calque du bas). */
+data class EngineLayer(
+    val id: Int,
+    val name: String,
+    val opacity: Float,
+    val blendMode: Int,
+    val visible: Boolean,
+    val alphaLock: Boolean,
+    val clip: Boolean,
+)
+
 /**
  * Enveloppe JNI du moteur C++ Esquisse.
- * Toutes les méthodes (hors [memStatsGet]) doivent être appelées sur le thread GL.
+ * Toutes les méthodes (hors [memStatsGet]) doivent être appelées sur le thread GL, ou, pour un moteur
+ * [headless] (rendu CPU jamais initialisé, lecture des tuiles seule), sur un unique thread de travail.
  */
 class EsquisseEngine(
     budgetBytes: Long,
     val canvasWidth: Int,
     val canvasHeight: Int,
     dpPerPx: Float,
+    headless: Boolean = false,
 ) {
     @Volatile
     private var handle: Long = 0L
@@ -141,7 +149,11 @@ class EsquisseEngine(
     private val lifecycleLock = Any()
 
     init {
-        handle = nativeCreate(budgetBytes, canvasWidth, canvasHeight, dpPerPx)
+        handle = if (headless) {
+            nativeCreateHeadless(budgetBytes, canvasWidth, canvasHeight, dpPerPx)
+        } else {
+            nativeCreate(budgetBytes, canvasWidth, canvasHeight, dpPerPx)
+        }
     }
 
     val isCreated: Boolean
@@ -342,6 +354,132 @@ class EsquisseEngine(
         }
     }
 
+    // ---- API v2 ----
+
+    private inline fun callInt(block: (Long) -> Int): Int {
+        assertGlThread()
+        val h = handle
+        return if (h != 0L) block(h) else EsquisseConstants.ES_ERR_STATE
+    }
+
+    // Tampons réutilisés (thread du moteur uniquement) : aucune allocation par appel de la pipette ou des miniatures.
+    private val layerInts = IntArray(5)
+    private val layerFloat = FloatArray(1)
+    private val dims = IntArray(2)
+
+    fun layerCount(): Int = callInt { nativeLayerCount(it) }
+
+    fun layerGet(index: Int): EngineLayer? {
+        assertGlThread()
+        val h = handle
+        if (h == 0L) return null
+        val name = nativeLayerGet(h, index, layerInts, layerFloat) ?: return null
+        return EngineLayer(
+            id = layerInts[0],
+            name = name,
+            opacity = layerFloat[0],
+            blendMode = layerInts[1],
+            visible = layerInts[2] != 0,
+            alphaLock = layerInts[3] != 0,
+            clip = layerInts[4] != 0,
+        )
+    }
+
+    /** Liste complète, du calque du bas au calque du haut. */
+    fun layers(): List<EngineLayer> {
+        val n = layerCount()
+        if (n <= 0) return emptyList()
+        return (0 until n).mapNotNull { layerGet(it) }
+    }
+
+    fun layerMove(id: Int, newIndex: Int): Int = callInt { nativeLayerMove(it, id, newIndex) }
+
+    fun layerSetName(id: Int, name: String): Int = callInt { nativeLayerSetName(it, id, name) }
+
+    /** Miniature RGBA8 du calque dans [out] ; renvoie (largeur, hauteur) ou null en cas d'erreur. */
+    fun layerThumbnail(id: Int, maxSide: Int, out: ByteArray): Pair<Int, Int>? {
+        val rc = callInt { nativeLayerThumbnail(it, id, maxSide, out, dims) }
+        return if (rc == EsquisseConstants.ES_OK) dims[0] to dims[1] else null
+    }
+
+    fun setSymmetry(mode: Int, cx: Float, cy: Float, radialCount: Int): Int =
+        callInt { nativeSetSymmetry(it, mode, cx, cy, radialCount) }
+
+    fun setInputOptions(stringPullDp: Float, quickShape: Boolean): Int =
+        callInt { nativeSetInputOptions(it, stringPullDp, if (quickShape) 1 else 0) }
+
+    fun setPresentOptions(
+        paperArgb: Int,
+        paperGrain: Float,
+        grayscale: Boolean,
+        grid: Int,
+        gridSpacing: Float,
+        gridColorArgb: Int,
+    ): Int = callInt {
+        nativeSetPresentOptions(it, paperArgb, paperGrain, if (grayscale) 1 else 0, grid, gridSpacing, gridColorArgb)
+    }
+
+    /** Couleur affichée en un point de toile (0xAARRGGBB, entre 0 et 2^32-1), ou un code d'erreur négatif. */
+    fun pickColor(cx: Float, cy: Float): Long {
+        assertGlThread()
+        val h = handle
+        return if (h != 0L) nativePickColor(h, cx, cy) else EsquisseConstants.ES_ERR_STATE.toLong()
+    }
+
+    fun readCompositePatch(x: Int, y: Int, w: Int, h: Int, out: ByteArray): Int =
+        callInt { nativeReadCompositePatch(it, x, y, w, h, out) }
+
+    fun fill(cx: Float, cy: Float, argb: Int, tolerance: Float, gapPx: Int, referenceAll: Boolean): Int =
+        callInt { nativeFill(it, cx, cy, argb, tolerance, gapPx, if (referenceAll) 1 else 0) }
+
+    /** [rgba] : tampon direct RGBA8 non prémultiplié (w × h × 4 octets). Renvoie l'id du calque ou une erreur. */
+    fun importImage(rgba: java.nio.ByteBuffer, w: Int, h: Int, mode: Int): Int =
+        callInt { nativeImportImage(it, rgba, w, h, mode) }
+
+    fun exportOra(path: String): Int = callInt { nativeExportOra(it, path) }
+    fun exportPng(path: String, withPaper: Boolean): Int =
+        callInt { nativeExportPng(it, path, if (withPaper) 1 else 0) }
+    fun exportJpg(path: String, quality: Int): Int = callInt { nativeExportJpg(it, path, quality) }
+
+    fun exportBand(scale: Float, y0: Int, rows: Int, out: ByteArray): Int =
+        callInt { nativeExportBand(it, scale, y0, rows, out, out.size) }
+
+    fun renderThumbnail(maxSide: Int, out: ByteArray): Pair<Int, Int>? {
+        val rc = callInt { nativeRenderThumbnail(it, maxSide, out, dims) }
+        return if (rc == EsquisseConstants.ES_OK) dims[0] to dims[1] else null
+    }
+
+    fun historyCount(): Int = callInt { nativeHistoryCount(it) }
+    fun historyFork(step: Int, destDir: String): Int = callInt { nativeHistoryFork(it, step, destDir) }
+
+    fun historyPreview(step: Int, maxSide: Int, out: ByteArray): Pair<Int, Int>? {
+        val rc = callInt { nativeHistoryPreview(it, step, maxSide, out, dims) }
+        return if (rc == EsquisseConstants.ES_OK) dims[0] to dims[1] else null
+    }
+
+    fun timelapseOpen(maxSide: Int, strokesPerFrame: Int): Int =
+        callInt { nativeTimelapseOpen(it, maxSide, strokesPerFrame) }
+
+    /** 1 = image copiée dans [out], 0 = fin, négatif = erreur. */
+    fun timelapseNext(out: ByteArray): Int = callInt { nativeTimelapseNext(it, out, dims) }
+
+    fun timelapseClose() {
+        assertGlThread()
+        val h = handle
+        if (h != 0L) nativeTimelapseClose(h)
+    }
+
+    /** Travail de fond par tranches : 1 s'il en reste, 0 sinon. */
+    fun idle(budgetUs: Int): Int {
+        assertGlThread()
+        val h = handle
+        return if (h != 0L) nativeIdle(h, budgetUs) else 0
+    }
+
+    /** Dimensions de la dernière image renvoyée par [layerThumbnail], [renderThumbnail], [historyPreview] ou [timelapseNext]. */
+    val lastWidth: Int get() = dims[0]
+    val lastHeight: Int get() = dims[1]
+
     fun destroy() {
         assertGlThread()
         synchronized(lifecycleLock) {
@@ -419,9 +557,119 @@ class EsquisseEngine(
     private external fun nativeTrim(handle: Long, level: Int)
     private external fun nativeMemStatsGet(handle: Long, outStats: LongArray)
 
+    private external fun nativeCreateHeadless(
+        budgetBytes: Long,
+        canvasW: Int,
+        canvasH: Int,
+        dpPerPx: Float,
+    ): Long
+
+    private external fun nativeLayerCount(handle: Long): Int
+    private external fun nativeLayerGet(handle: Long, index: Int, ints: IntArray, floats: FloatArray): String?
+    private external fun nativeLayerMove(handle: Long, id: Int, newIndex: Int): Int
+    private external fun nativeLayerSetName(handle: Long, id: Int, name: String): Int
+    private external fun nativeLayerThumbnail(
+        handle: Long,
+        id: Int,
+        maxSide: Int,
+        out: ByteArray,
+        dims: IntArray,
+    ): Int
+
+    private external fun nativeSetSymmetry(handle: Long, mode: Int, cx: Float, cy: Float, count: Int): Int
+    private external fun nativeSetInputOptions(handle: Long, pullDp: Float, quickShape: Int): Int
+    private external fun nativeSetPresentOptions(
+        handle: Long,
+        paper: Int,
+        grain: Float,
+        grayscale: Int,
+        grid: Int,
+        spacing: Float,
+        gridColor: Int,
+    ): Int
+
+    private external fun nativePickColor(handle: Long, cx: Float, cy: Float): Long
+    private external fun nativeReadCompositePatch(handle: Long, x: Int, y: Int, w: Int, h: Int, out: ByteArray): Int
+    private external fun nativeFill(
+        handle: Long,
+        cx: Float,
+        cy: Float,
+        argb: Int,
+        tolerance: Float,
+        gapPx: Int,
+        referenceAll: Int,
+    ): Int
+
+    private external fun nativeImportImage(
+        handle: Long,
+        rgba: java.nio.ByteBuffer,
+        w: Int,
+        h: Int,
+        mode: Int,
+    ): Int
+
+    private external fun nativeExportOra(handle: Long, path: String): Int
+    private external fun nativeExportPng(handle: Long, path: String, withPaper: Int): Int
+    private external fun nativeExportJpg(handle: Long, path: String, quality: Int): Int
+    private external fun nativeExportBand(
+        handle: Long,
+        scale: Float,
+        y0: Int,
+        rows: Int,
+        out: ByteArray,
+        outSize: Int,
+    ): Int
+
+    private external fun nativeRenderThumbnail(handle: Long, maxSide: Int, out: ByteArray, dims: IntArray): Int
+    private external fun nativeHistoryCount(handle: Long): Int
+    private external fun nativeHistoryFork(handle: Long, step: Int, destDir: String): Int
+    private external fun nativeHistoryPreview(
+        handle: Long,
+        step: Int,
+        maxSide: Int,
+        out: ByteArray,
+        dims: IntArray,
+    ): Int
+
+    private external fun nativeTimelapseOpen(handle: Long, maxSide: Int, strokesPerFrame: Int): Int
+    private external fun nativeTimelapseNext(handle: Long, out: ByteArray, dims: IntArray): Int
+    private external fun nativeTimelapseClose(handle: Long)
+    private external fun nativeIdle(handle: Long, budgetUs: Int): Int
+
     companion object {
         init {
             System.loadLibrary("esquisse")
         }
     }
+}
+
+/** Fonctions du moteur qui n'ont pas besoin d'un document ouvert. */
+object EsquisseFiles {
+    init {
+        System.loadLibrary("esquisse")
+    }
+
+    /**
+     * Crée un nouveau document dans [destDir] à partir d'un `.ora` ou d'un `.psd`.
+     * Renvoie le code du moteur ; [warnings] reçoit les avertissements (séparés par des sauts de ligne).
+     */
+    fun importDocument(srcPath: String, destDir: String, canvasMaxSide: Int, warnings: StringBuilder): Int {
+        val buf = ByteArray(2048)
+        val rc = nativeImportDocument(srcPath, destDir, canvasMaxSide, buf)
+        val end = buf.indexOf(0).let { if (it < 0) buf.size else it }
+        warnings.append(String(buf, 0, end, Charsets.UTF_8))
+        return rc
+    }
+
+    /** Dimensions (largeur, hauteur) de la toile d'un document existant, ou null. */
+    fun readDocSize(docDir: String): Pair<Int, Int>? {
+        val dims = IntArray(2)
+        return if (nativeReadDocSize(docDir, dims) == EsquisseConstants.ES_OK) dims[0] to dims[1] else null
+    }
+
+    @JvmStatic
+    private external fun nativeImportDocument(src: String, dest: String, maxSide: Int, warnings: ByteArray): Int
+
+    @JvmStatic
+    private external fun nativeReadDocSize(dir: String, dims: IntArray): Int
 }

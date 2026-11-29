@@ -1,0 +1,595 @@
+package fr.pilmil.esquisse.atelier
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.FileProvider
+import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.canvas.EsquisseCanvasView
+import fr.pilmil.esquisse.engine.EngineLayer
+import fr.pilmil.esquisse.engine.EsquisseConstants
+import fr.pilmil.esquisse.engine.EsquisseEngine
+import fr.pilmil.esquisse.export.BandSource
+import fr.pilmil.esquisse.export.PdfNotebookExporter
+import fr.pilmil.esquisse.export.PdfSheetInput
+import fr.pilmil.esquisse.library.FeuilletEntry
+import fr.pilmil.esquisse.timelapse.TimelapseEncoder
+import fr.pilmil.esquisse.timelapse.TimelapseFrameSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.nio.ByteBuffer
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/** Réglages du remplissage (outil « un tap remplit »). */
+data class FillSettings(
+    val tolerance: Float = 0.15f,
+    val gapPx: Int = 0,
+    val referenceAll: Boolean = false,
+)
+
+enum class ExportFormat(val ext: String, val mime: String) {
+    ORA("ora", "image/openraster"),
+    PNG("png", "image/png"),
+    JPG("jpg", "image/jpeg"),
+}
+
+/**
+ * Passerelle entre l'interface Atelier et le moteur. Tous les appels au moteur passent par le thread de rendu
+ * ([EsquisseCanvasView.runOnEngine]) ; les résultats reviennent sur le thread principal.
+ * Une fonction qui renvoie ES_ERR_UNSUPPORTED affiche « pas encore disponible » sans rien casser.
+ */
+class AtelierController(
+    private val view: EsquisseCanvasView,
+    private val context: Context,
+    private val feuillet: FeuilletEntry,
+    private val sheetOps: SheetOps,
+) {
+    // ---- État observé par l'interface ----
+    var layers by mutableStateOf<List<EngineLayer>>(emptyList())
+        private set
+    var activeLayerId by mutableStateOf(-1)
+        private set
+    val thumbs = mutableStateMapOf<Int, Bitmap>()
+    var historyCount by mutableStateOf(0)
+        private set
+    var busyLabel by mutableStateOf<String?>(null)
+        private set
+    var display by mutableStateOf(DisplayOptions())
+        private set
+
+    /** Message court affiché par l'écran (toast). */
+    var onMessage: (String) -> Unit = {}
+
+    /** Ouvre un feuillet créé par l'Atelier (variante, importation). */
+    var onOpenSheet: (FeuilletEntry) -> Unit = {}
+
+    private val cancelFlag = AtomicBoolean(false)
+    private val refreshQueued = AtomicBoolean(false)
+    private var paperArgb = feuillet.meta.paperColorArgb
+    private var stringPullDp = 0f
+    private var quickShape = true
+
+    private fun str(id: Int) = context.getString(id)
+
+    private fun report(rc: Int) {
+        when {
+            rc >= 0 -> Unit
+            rc == EsquisseConstants.ES_ERR_UNSUPPORTED -> onMessage(str(R.string.msg_not_available))
+            else -> onMessage(str(R.string.msg_action_failed))
+        }
+    }
+
+    private fun postMain(block: () -> Unit) {
+        view.post(block)
+    }
+
+    // ---- Réglages du moteur ----
+
+    private fun applyTo(e: EsquisseEngine) {
+        val (cx, cy) = display.resolvedCenter(e.canvasWidth, e.canvasHeight)
+        e.setSymmetry(display.symmetryMode, cx, cy, display.radialCount)
+        e.setPresentOptions(
+            paperArgb, DisplayOptions.PAPER_GRAIN, display.grayscale, display.gridType, display.gridSpacing,
+            DisplayOptions.GRID_COLOR_ARGB,
+        )
+        e.setInputOptions(stringPullDp, quickShape)
+    }
+
+    /** À appeler une fois à la création : le moteur reçoit les réglages après chaque initialisation du rendu. */
+    fun install(initial: DisplayOptions, paper: Int, pullDp: Float, quick: Boolean) {
+        display = initial
+        paperArgb = paper
+        stringPullDp = pullDp
+        quickShape = quick
+        view.mirror = initial.mirror
+        view.engineSetup = { e -> applyTo(e) }
+        view.runOnEngine(redraw = true) { applyTo(it) }
+        refreshLayers()
+    }
+
+    fun applyDisplay(options: DisplayOptions) {
+        display = options
+        view.mirror = options.mirror
+        view.runOnEngine(redraw = true) { applyTo(it) }
+    }
+
+    fun setPaper(argb: Int) {
+        paperArgb = argb
+        view.runOnEngine(redraw = true) { applyTo(it) }
+    }
+
+    fun setInputOptions(pullDp: Float, quick: Boolean) {
+        stringPullDp = pullDp
+        quickShape = quick
+        view.runOnEngine { it.setInputOptions(pullDp, quick) }
+    }
+
+    // ---- Calques ----
+
+    /** Relit la liste et les miniatures sur le thread de rendu, sans bloquer l'interface. */
+    fun refreshLayers(withThumbs: Boolean = true) {
+        if (!refreshQueued.compareAndSet(false, true)) return
+        view.runOnEngine { e ->
+            refreshQueued.set(false)
+            val list = e.layers()
+            val count = e.historyCount()
+            val bufs = HashMap<Int, Bitmap>()
+            if (withThumbs) {
+                val raw = ByteArray(THUMB_SIDE * THUMB_SIDE * 4)
+                for (l in list) {
+                    val dims = e.layerThumbnail(l.id, THUMB_SIDE, raw) ?: continue
+                    val px = IntArray(dims.first * dims.second)
+                    for (i in px.indices) {
+                        val o = i * 4
+                        px[i] = ((raw[o + 3].toInt() and 0xFF) shl 24) or ((raw[o].toInt() and 0xFF) shl 16) or
+                            ((raw[o + 1].toInt() and 0xFF) shl 8) or (raw[o + 2].toInt() and 0xFF)
+                    }
+                    bufs[l.id] = Bitmap.createBitmap(px, dims.first, dims.second, Bitmap.Config.ARGB_8888)
+                }
+            }
+            postMain {
+                layers = list
+                historyCount = max(count, 0)
+                if (activeLayerId !in list.map { it.id }) activeLayerId = list.lastOrNull()?.id ?: -1
+                thumbs.keys.retainAll(list.map { it.id }.toSet())
+                bufs.forEach { (id, bmp) -> thumbs[id] = bmp }
+            }
+        }
+    }
+
+    private fun layerOp(redraw: Boolean = true, op: (EsquisseEngine) -> Int) {
+        view.runOnEngine(redraw) { e ->
+            val rc = op(e)
+            if (rc < 0) postMain { report(rc) }
+        }
+        refreshQueued.set(false)
+        refreshLayers()
+    }
+
+    fun addLayer() {
+        val activeId = activeLayerId
+        layerOp { e ->
+            val list = e.layers()
+            val activeIdx = list.indexOfFirst { it.id == activeId }.let { if (it < 0) list.size - 1 else it }
+            val rc = e.layerAdd(LayerListModel.insertAbove(activeIdx, list.size))
+            if (rc > 0) {
+                e.layerSetActive(rc)
+                postMain { activeLayerId = rc }
+            }
+            rc
+        }
+    }
+
+    fun removeLayer(id: Int) {
+        val list = layers
+        val idx = list.indexOfFirst { it.id == id }
+        if (idx < 0 || list.size <= 1) return
+        val next = list[LayerListModel.neighborAfterRemove(idx, list.size)].id.let { if (it == id) list.first { l -> l.id != id }.id else it }
+        layerOp { e ->
+            val rc = e.layerRemove(id)
+            if (rc >= 0) {
+                e.layerSetActive(next)
+                postMain { activeLayerId = next }
+            }
+            rc
+        }
+    }
+
+    fun selectLayer(id: Int) {
+        activeLayerId = id
+        view.runOnEngine { it.layerSetActive(id) }
+    }
+
+    fun updateLayer(layer: EngineLayer) {
+        layers = layers.map { if (it.id == layer.id) layer else it }
+        layerOp { e ->
+            e.layerSetProps(layer.id, layer.opacity, layer.blendMode, layer.visible, layer.alphaLock, layer.clip)
+        }
+    }
+
+    fun renameLayer(id: Int, name: String) {
+        val clean = name.trim().take(60)
+        if (clean.isEmpty()) return
+        layers = layers.map { if (it.id == id) it.copy(name = clean) else it }
+        layerOp(redraw = false) { it.layerSetName(id, clean) }
+    }
+
+    /** Glisser-déposer : [from] et [to] sont des indices d'affichage (0 = haut). */
+    fun moveLayer(from: Int, to: Int) {
+        val display = layers.asReversed()
+        if (from !in display.indices || from == to) return
+        val id = display[from].id
+        val target = LayerListModel.moveTarget(display.size, from, to)
+        layers = LayerListModel.reordered(display, from, to).asReversed()
+        layerOp { it.layerMove(id, target) }
+    }
+
+    // ---- Remplissage ----
+
+    fun fillAt(cx: Float, cy: Float, argb: Int, settings: FillSettings) {
+        view.runOnEngine(redraw = true) { e ->
+            val rc = e.fill(cx, cy, argb or 0xFF000000.toInt(), settings.tolerance, settings.gapPx, settings.referenceAll)
+            postMain { report(rc) }
+        }
+        refreshLayers()
+    }
+
+    // ---- Photo ----
+
+    fun importPhoto(uri: Uri, extractLine: Boolean) {
+        busyLabel = str(R.string.busy_import)
+        Thread {
+            var rc = EsquisseConstants.ES_ERR_IO
+            try {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                val limit = max(view.canvasWidthPx, view.canvasHeightPx) * 2
+                var sample = 1
+                while (max(bounds.outWidth, bounds.outHeight) / sample > limit) sample *= 2
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                    inPremultiplied = false
+                }
+                val bmp = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+                if (bmp != null) {
+                    val buf = ByteBuffer.allocateDirect(bmp.width * bmp.height * 4)
+                    bmp.copyPixelsToBuffer(buf)
+                    buf.rewind()
+                    val w = bmp.width
+                    val h = bmp.height
+                    bmp.recycle()
+                    val mode = if (extractLine) EsquisseConstants.IMPORT_EXTRACT_LINE else EsquisseConstants.IMPORT_NORMAL
+                    rc = callOnEngine { e -> e.importImage(buf, w, h, mode) } ?: EsquisseConstants.ES_ERR_STATE
+                }
+            } catch (_: Throwable) {
+                rc = EsquisseConstants.ES_ERR_IO
+            }
+            postMain {
+                busyLabel = null
+                report(rc)
+                if (rc >= 0) {
+                    view.runOnEngine(redraw = true) { }
+                    refreshLayers()
+                }
+            }
+        }.start()
+    }
+
+    // ---- Fichiers ----
+
+    private fun exportDir(): File = File(context.cacheDir, "exports").apply {
+        mkdirs()
+        // Les fichiers partagés ne servent plus après un jour.
+        listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 24L * 3600_000L }?.forEach { it.delete() }
+    }
+
+    private fun safeName(): String =
+        feuillet.meta.title.replace(Regex("[^A-Za-z0-9_-]"), "_").take(40).ifEmpty { "esquisse" }
+
+    fun export(format: ExportFormat, withPaper: Boolean = true) {
+        val out = File(exportDir(), "${safeName()}_${System.currentTimeMillis() % 100000}.${format.ext}")
+        busyLabel = str(R.string.busy_export)
+        view.runOnEngine { e ->
+            val rc = when (format) {
+                ExportFormat.ORA -> e.exportOra(out.absolutePath)
+                ExportFormat.PNG -> e.exportPng(out.absolutePath, withPaper)
+                ExportFormat.JPG -> e.exportJpg(out.absolutePath, 92)
+            }
+            postMain {
+                busyLabel = null
+                if (rc == EsquisseConstants.ES_OK && out.isFile) share(out, format.mime) else {
+                    out.delete()
+                    report(if (rc >= 0) EsquisseConstants.ES_ERR_IO else rc)
+                }
+            }
+        }
+    }
+
+    private fun share(file: File, mime: String) {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(
+            Intent.createChooser(send, str(R.string.atelier_export_share)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+
+    /** Copie le fichier choisi dans le cache (le moteur lit un chemin et se fie à l'extension), puis l'importe. */
+    fun importDocument(uri: Uri, scope: kotlinx.coroutines.CoroutineScope) {
+        busyLabel = str(R.string.busy_import)
+        scope.launch(Dispatchers.IO) {
+            val name = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "import"
+            val lower = name.lowercase()
+            val ext = when {
+                lower.endsWith(".psd") -> "psd"
+                lower.endsWith(".ora") -> "ora"
+                else -> ""
+            }
+            if (ext.isEmpty()) {
+                withContext(Dispatchers.Main) { busyLabel = null; onMessage(str(R.string.msg_import_format)) }
+                return@launch
+            }
+            val tmp = File(exportDir(), "import_${System.nanoTime()}.$ext")
+            val copied = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { i -> tmp.outputStream().use { o -> i.copyTo(o) } } != null
+            }.getOrDefault(false)
+            val outcome = if (copied) sheetOps.importDocument(feuillet.carnetId, tmp, name.substringBeforeLast('.').take(40))
+            else ImportOutcome(null, EsquisseConstants.ES_ERR_IO, "")
+            tmp.delete()
+            withContext(Dispatchers.Main) {
+                busyLabel = null
+                val sheet = outcome.sheet
+                if (sheet == null) report(if (outcome.rc >= 0) EsquisseConstants.ES_ERR_IO else outcome.rc) else {
+                    if (outcome.warnings.isNotBlank()) onMessage(outcome.warnings.lines().first())
+                    onOpenSheet(sheet)
+                }
+            }
+        }
+    }
+
+    // ---- Frise d'historique ----
+
+    fun requestPreview(step: Int, maxSide: Int, onReady: (Bitmap?) -> Unit) {
+        view.runOnEngine { e ->
+            val raw = ByteArray(maxSide * maxSide * 4)
+            val dims = e.historyPreview(step, maxSide, raw)
+            val bmp = dims?.let {
+                val px = IntArray(it.first * it.second)
+                for (i in px.indices) {
+                    val o = i * 4
+                    px[i] = 0xFF000000.toInt() or ((raw[o].toInt() and 0xFF) shl 16) or
+                        ((raw[o + 1].toInt() and 0xFF) shl 8) or (raw[o + 2].toInt() and 0xFF)
+                }
+                Bitmap.createBitmap(px, it.first, it.second, Bitmap.Config.ARGB_8888)
+            }
+            postMain { onReady(bmp) }
+        }
+    }
+
+    fun createVariant(step: Int, scope: kotlinx.coroutines.CoroutineScope) {
+        busyLabel = str(R.string.busy_variant)
+        scope.launch {
+            val title = str(R.string.variant_title_fmt).format(feuillet.meta.title)
+            val sheet = sheetOps.createVariantSheet(feuillet, title, view.canvasWidthPx, view.canvasHeightPx)
+            if (sheet == null) {
+                busyLabel = null
+                report(EsquisseConstants.ES_ERR_IO)
+                return@launch
+            }
+            view.runOnEngine { e ->
+                val rc = e.historyFork(step, sheet.dir.absolutePath)
+                postMain {
+                    if (rc >= 0) {
+                        busyLabel = null
+                        onOpenSheet(sheet)
+                    } else {
+                        scope.launch {
+                            sheetOps.discardSheet(sheet)
+                            busyLabel = null
+                            report(rc)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- PDF et timelapse (threads de travail) ----
+
+    /** Exécute [block] sur le thread de rendu et attend le résultat (ne jamais appeler depuis le thread principal). */
+    private fun <T> callOnEngine(block: (EsquisseEngine) -> T): T? {
+        val result = AtomicReference<T?>(null)
+        val latch = CountDownLatch(1)
+        view.runOnEngine { e ->
+            try {
+                result.set(block(e))
+            } finally {
+                latch.countDown()
+            }
+        }
+        return if (latch.await(120, TimeUnit.SECONDS)) result.get() else null
+    }
+
+    fun cancelBusy() {
+        cancelFlag.set(true)
+    }
+
+    fun exportPdf(uri: Uri, carnetTitle: String, scope: kotlinx.coroutines.CoroutineScope) {
+        busyLabel = str(R.string.busy_pdf)
+        cancelFlag.set(false)
+        scope.launch(Dispatchers.IO) {
+            var rc = EsquisseConstants.ES_OK
+            try {
+                val sheets = sheetOps.listSheets(feuillet.carnetId).map { sheet ->
+                    val source: BandSource = if (sheet.meta.id == feuillet.meta.id) {
+                        MainEngineBands(view.canvasWidthPx, view.canvasHeightPx)
+                    } else {
+                        HeadlessBands(sheet.dir.absolutePath)
+                    }
+                    PdfSheetInput(sheet.meta.title, source)
+                }.filter { it.source.width > 0 }
+                PdfNotebookExporter().exportToUri(context, uri, carnetTitle, sheets, isCancelled = { cancelFlag.get() })
+            } catch (_: java.util.concurrent.CancellationException) {
+                rc = EsquisseConstants.ES_OK
+            } catch (_: Throwable) {
+                rc = EsquisseConstants.ES_ERR_IO
+            }
+            withContext(Dispatchers.Main) {
+                busyLabel = null
+                report(rc)
+                if (rc == EsquisseConstants.ES_OK && !cancelFlag.get()) onMessage(str(R.string.msg_pdf_done))
+            }
+        }
+    }
+
+    private inner class MainEngineBands(override val width: Int, override val height: Int) : BandSource {
+        override fun readBand(scale: Float, y0: Int, h: Int, out: ByteArray) {
+            val rc = callOnEngine { e -> e.exportBand(scale, y0, h, out) }
+            if (rc == null || rc < 0) throw java.io.IOException("Lecture de bande impossible ($rc)")
+        }
+    }
+
+    /** Feuillet autre que l'ouvert : second moteur sans écran, ouvert à la première bande, refermé après la dernière. */
+    private inner class HeadlessBands(private val dir: String) : BandSource {
+        private val size = fr.pilmil.esquisse.engine.EsquisseFiles.readDocSize(dir)
+        override val width: Int get() = size?.first ?: 0
+        override val height: Int get() = size?.second ?: 0
+        private var engine: EsquisseEngine? = null
+
+        override fun readBand(scale: Float, y0: Int, h: Int, out: ByteArray) {
+            val sz = size ?: throw java.io.IOException("Feuillet illisible")
+            val e = engine ?: EsquisseEngine(HEADLESS_BUDGET, sz.first, sz.second, 1f, headless = true).also {
+                if (!it.isCreated || it.docOpen(dir) != EsquisseConstants.ES_OK) {
+                    it.destroy()
+                    throw java.io.IOException("Ouverture du feuillet impossible")
+                }
+                engine = it
+            }
+            try {
+                val rc = e.exportBand(scale, y0, h, out)
+                if (rc < 0) throw java.io.IOException("Lecture de bande impossible ($rc)")
+            } catch (t: Throwable) {
+                close()
+                throw t
+            }
+            if (y0 + h >= (sz.second * scale).roundToInt().coerceAtLeast(1)) close()
+        }
+
+        private fun close() {
+            engine?.let {
+                it.docClose()
+                it.destroy()
+            }
+            engine = null
+        }
+    }
+
+    fun exportTimelapse(scope: kotlinx.coroutines.CoroutineScope) {
+        busyLabel = str(R.string.busy_timelapse)
+        cancelFlag.set(false)
+        scope.launch(Dispatchers.IO) {
+            var file: File? = null
+            var rc = EsquisseConstants.ES_OK
+            try {
+                val count = callOnEngine { it.historyCount() } ?: 0
+                if (count <= 0) {
+                    rc = EsquisseConstants.ES_ERR_STATE
+                } else {
+                    val per = max(1, count / 240)
+                    val src = EngineFrames(TIMELAPSE_SIDE, per)
+                    if (!src.open()) {
+                        rc = src.openRc
+                    } else {
+                        try {
+                            file = TimelapseEncoder().encodeToCacheMp4(
+                                context, src, safeName(), totalFramesHint = count / per + 1,
+                                isCancelled = { cancelFlag.get() },
+                            )
+                        } finally {
+                            src.close()
+                        }
+                    }
+                }
+            } catch (_: java.util.concurrent.CancellationException) {
+                file = null
+            } catch (_: Throwable) {
+                rc = EsquisseConstants.ES_ERR_IO
+            }
+            withContext(Dispatchers.Main) {
+                busyLabel = null
+                val f = file
+                if (f != null) {
+                    context.startActivity(TimelapseEncoder.createShareIntent(context, f).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } else {
+                    report(rc)
+                }
+            }
+        }
+    }
+
+    private inner class EngineFrames(private val maxSide: Int, private val per: Int) : TimelapseFrameSource {
+        override var width: Int = 0
+        override var height: Int = 0
+        var openRc = EsquisseConstants.ES_OK
+        private var first: ByteArray? = null
+        private var opened = false
+
+        /** Ouvre le rejeu et lit la première image pour connaître la taille. */
+        fun open(): Boolean {
+            val raw = ByteArray(maxSide * maxSide * 4)
+            val got = callOnEngine { e ->
+                val rc = e.timelapseOpen(maxSide, per)
+                if (rc != EsquisseConstants.ES_OK) return@callOnEngine rc
+                opened = true
+                val n = e.timelapseNext(raw)
+                if (n == 1) {
+                    width = e.lastWidth
+                    height = e.lastHeight
+                }
+                n
+            }
+            openRc = if (got == null) EsquisseConstants.ES_ERR_STATE else if (got < 0) got else EsquisseConstants.ES_OK
+            if (got != 1) return false.also { if (got == 0) openRc = EsquisseConstants.ES_ERR_STATE }
+            first = raw.copyOf(width * height * 4)
+            return true
+        }
+
+        override fun next(out: ByteArray): Boolean {
+            first?.let {
+                System.arraycopy(it, 0, out, 0, minOf(it.size, out.size))
+                first = null
+                return true
+            }
+            val n = callOnEngine { e -> e.timelapseNext(out) } ?: 0
+            return n == 1
+        }
+
+        fun close() {
+            if (opened) callOnEngine { e -> e.timelapseClose() }
+        }
+    }
+
+    companion object {
+        private const val THUMB_SIDE = 64
+        private const val TIMELAPSE_SIDE = 720
+        private const val HEADLESS_BUDGET = 24L * 1024L * 1024L
+    }
+}

@@ -117,6 +117,9 @@ data class UserPrefsData(
     val recentColors: List<Int> = DEFAULT_RECENT_COLORS,
     val lastCarnetId: String = "",
     val lastFeuilletId: String = "",
+    /** Corde tirée en dp (0 = désactivée). */
+    val stringPullDp: Float = 0f,
+    val quickShape: Boolean = true,
 ) {
     companion object {
         const val MAX_RECENT_COLORS = 8
@@ -177,6 +180,8 @@ class UserPreferencesStore(context: Context) {
             recentColors = UserPrefsData.decodeColors(prefs[KEY_RECENT_COLORS]),
             lastCarnetId = prefs[KEY_LAST_CARNET_ID] ?: "",
             lastFeuilletId = prefs[KEY_LAST_FEUILLET_ID] ?: "",
+            stringPullDp = (prefs[KEY_STRING_PULL_DP] ?: 0f).coerceIn(0f, 30f),
+            quickShape = prefs[KEY_QUICKSHAPE] ?: true,
         )
     }
 
@@ -224,6 +229,14 @@ class UserPreferencesStore(context: Context) {
         }
     }
 
+    suspend fun setStringPullDp(dp: Float) {
+        dataStore.edit { prefs -> prefs[KEY_STRING_PULL_DP] = dp.coerceIn(0f, 30f) }
+    }
+
+    suspend fun setQuickShape(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[KEY_QUICKSHAPE] = enabled }
+    }
+
     suspend fun pushRecentColor(argb: Int) {
         dataStore.edit { prefs ->
             val current = UserPrefsData.decodeColors(prefs[KEY_RECENT_COLORS])
@@ -246,6 +259,8 @@ class UserPreferencesStore(context: Context) {
         val KEY_STYLUS_ONLY = booleanPreferencesKey("stylus_only_mode")
         val KEY_STYLUS_AUTO_DETECTED = booleanPreferencesKey("stylus_auto_detected")
         val KEY_PALM_THRESHOLD_MM = floatPreferencesKey("palm_threshold_mm")
+        val KEY_STRING_PULL_DP = floatPreferencesKey("string_pull_dp")
+        val KEY_QUICKSHAPE = booleanPreferencesKey("quickshape")
         val KEY_RECENT_COLORS = stringPreferencesKey("recent_colors")
         val KEY_LAST_CARNET_ID = stringPreferencesKey("last_carnet_id")
         val KEY_LAST_FEUILLET_ID = stringPreferencesKey("last_feuillet_id")
