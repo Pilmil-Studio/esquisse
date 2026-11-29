@@ -139,15 +139,16 @@ void StrokeBuilder::updateAttackFromStart() noexcept {
     if (attackKnown_ || samples_.size() < 3) {
         return;
     }
-    float arc = 0.0f;
-    for (std::size_t i = 1; i < 3; ++i) {
-        arc += std::hypot(samples_[i].x - samples_[i - 1].x, samples_[i].y - samples_[i - 1].y);
-    }
-    const float dt = std::max(1.0f, samples_[2].t - samples_[0].t);
+    // Vitesse du premier segment réel : on saute l'échantillon 0 (point de pose) car le doigt y reste
+    // 30 à 80 ms avant de partir (zone morte) ; ce délai faisait passer tout départ pour un départ lent.
+    const float arc = std::hypot(samples_[2].x - samples_[1].x, samples_[2].y - samples_[1].y);
+    const float dt = std::max(1.0f, samples_[2].t - samples_[1].t);
     const float v0 = arc / dt;                                          // px de toile / ms
     const float speedNorm = std::clamp((v0 - 0.15f) / (1.5f - 0.15f), 0.0f, 1.0f);
-    attackLenPx_ = params_.taperLengthPx * (0.6f + 2.4f * speedNorm);   // lent : 0,6× ; rapide : 3×
-    attackMin_ = 0.55f - 0.45f * speedNorm;                             // lent : bout rond ; rapide : pointe
+    // Le doigt accélère après la pose : la vitesse mesurée ici sous-estime celle du trait. L'attaque reste
+    // donc longue même au plus lent (1,5× l'effilement) pour que le début ne dépasse pas le corps du trait.
+    attackLenPx_ = params_.taperLengthPx * (1.5f + 1.5f * speedNorm);   // lent : 1,5× ; rapide : 3×
+    attackMin_ = 0.30f - 0.20f * speedNorm;                             // lent : bout rond ; rapide : pointe
     attackKnown_ = true;
 }
 
@@ -159,8 +160,8 @@ void StrokeBuilder::begin(const BrushParams& params, std::uint64_t seed) {
     state_.rng = Rng(seed);
     nextSegmentToCommit_ = 0;
     attackKnown_ = false;
-    attackLenPx_ = params.taperLengthPx;   // provisoire tant que la vitesse de départ n'est pas connue
-    attackMin_ = 0.4f;
+    attackLenPx_ = params.taperLengthPx * 1.5f;   // provisoire (= départ lent) tant que la vitesse n'est pas connue
+    attackMin_ = 0.30f;
 }
 
 void StrokeBuilder::evaluateSegment(std::size_t segIndex, bool useEndPhantom, SegmentState& state,

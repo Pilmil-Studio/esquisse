@@ -9,6 +9,7 @@ import android.opengl.EGLContext
 import android.opengl.GLES20
 import android.os.Handler
 import android.os.Looper
+import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.PixelCopy
 import android.view.SurfaceHolder
@@ -211,6 +212,8 @@ class EsquisseCanvasView(
         budget.canvasWidth to budget.canvasHeight
     }
     private val dpPerPx: Float = context.resources.displayMetrics.density.coerceAtLeast(1f)
+    private val createdAtNs = System.nanoTime()
+    private var firstFrameLogged = false
 
     private val engine = EsquisseEngine(
         budgetBytes = budget.engineBudgetBytes,
@@ -227,7 +230,7 @@ class EsquisseCanvasView(
     /**
      * Commandes de trait (début, points, fin, annulation) déposées par le thread UI et vidées EN ENTIER à
      * chaque image sur le thread GL. Une seule demande de rendu front est en attente à la fois : sinon
-     * GLFrontBufferedRenderer rend une image par événement tactile, calée sur l'écran, et la file grossit
+     * GLFrontBufferedRenderer rend une image par événement tactile, et la file grossit
      * pendant tout le trait (mesuré sur SM-T510 : jusqu'à 750 ms de retard sous le doigt).
      */
     private val commandQueue = ConcurrentLinkedQueue<StrokeRenderBatch>()
@@ -325,7 +328,9 @@ class EsquisseCanvasView(
                 batch.firstTilt = tilt
                 batch.firstOrientation = orientation
                 commandQueue.add(batch)
+                // Premier point affiché tout de suite ; les suivants partent au vsync.
                 requestFrontFrame(force = true)
+                ensureFrameCallback()
             }
 
             override fun onStrokeMove() {
@@ -430,6 +435,7 @@ class EsquisseCanvasView(
     }
 
     init {
+        logOpen("vue créée, moteur créé")
         glRenderer.registerEGLContextCallback(eglContextCallback)
         holder.addCallback(surfaceSizeCallback)
         frontBufferedRenderer = GLFrontBufferedRenderer(this, this, glRenderer)
@@ -476,16 +482,28 @@ class EsquisseCanvasView(
         if (destroyed || !engine.isCreated) return
         engine.bindGlThread()
         if (!docOpened) {
+            val t = System.nanoTime()
             if (engine.docOpen(documentDir) == EsquisseConstants.ES_OK) {
                 docOpened = true
             }
+            logOpen("es_doc_open terminé en %.0f ms".format((System.nanoTime() - t) / 1e6))
         }
         if (docOpened && !glInitialized) {
+            val t = System.nanoTime()
             if (engine.glInit() == EsquisseConstants.ES_OK) {
                 glInitialized = true
                 engineSetup?.invoke(engine)
             }
+            logOpen("es_gl_init terminé en %.0f ms".format((System.nanoTime() - t) / 1e6))
         }
+    }
+
+    /** Diagnostic d'ouverture : temps écoulé depuis la création de la vue, tag « EsqOpen ». */
+    private fun logOpen(what: String) {
+        android.util.Log.i(
+            "EsqOpen",
+            "+%.0f ms depuis la création de la vue : %s".format((System.nanoTime() - createdAtNs) / 1e6, what),
+        )
     }
 
     private val idleHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -516,6 +534,40 @@ class EsquisseCanvasView(
 
     private fun cancelIdleCommit() {
         idleHandler.removeCallbacks(idleCommit)
+    }
+
+    /**
+     * Une image front par rafraîchissement de l'écran : les événements remplissent la file, ce rappel (thread UI,
+     * au vsync) demande l'image qui les ajoute tous. Il se re-poste tant qu'un trait est actif ou que la file
+     * n'est pas vide, puis s'arrête (aucun travail à vide).
+     */
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (destroyed) {
+                frameCallbackPosted = false
+                return
+            }
+            if (activeStrokeTrack || !commandQueue.isEmpty()) {
+                requestFrontFrame()
+                choreographer.postFrameCallback(this)
+            } else {
+                frameCallbackPosted = false
+            }
+        }
+    }
+    private val choreographer: Choreographer = Choreographer.getInstance()
+    private var frameCallbackPosted = false
+
+    private fun ensureFrameCallback() {
+        if (!frameCallbackPosted) {
+            frameCallbackPosted = true
+            choreographer.postFrameCallback(frameCallback)
+        }
+    }
+
+    private fun stopFrameCallback() {
+        choreographer.removeFrameCallback(frameCallback)
+        frameCallbackPosted = false
     }
 
     /** force = début de trait : on demande toujours une image, quel que soit l'état du drapeau. */
@@ -671,8 +723,13 @@ class EsquisseCanvasView(
         val ended = drainCommandsOnGlThread()
         if (ended) notifyStrokeEnded()
         if (docOpened && glInitialized) {
+            val t = System.nanoTime()
             val view = computeEffectiveCanvasToScreen(transform, bufferInfo.height)
             engine.renderFull(view)
+            if (!firstFrameLogged) {
+                firstFrameLogged = true
+                logOpen("première image complète (rendu %.0f ms)".format((System.nanoTime() - t) / 1e6))
+            }
         }
     }
 
@@ -758,7 +815,7 @@ class EsquisseCanvasView(
                 predEvent.recycle()
             }
             commandQueue.add(batch)
-            requestFrontFrame()
+            ensureFrameCallback()
         } else if ((action == TouchAction.UP || action == TouchAction.POINTER_DOWN || action == TouchAction.POINTER_UP) &&
             wasStrokeEnding
         ) {
@@ -769,6 +826,7 @@ class EsquisseCanvasView(
             // différé à un moment calme : fait à chaque lever, il retardait de 60 à 90 ms la première image du
             // trait suivant, et le rangement des tuiles relues tombait au début de ce trait (mesuré sur SM-T510).
             requestFrontFrame(force = true)
+            ensureFrameCallback()
             scheduleIdleCommit()
         }
         if (action == TouchAction.UP || action == TouchAction.CANCEL) {
@@ -850,6 +908,7 @@ class EsquisseCanvasView(
 
     fun onHostStop() {
         cancelIdleCommit()
+        stopFrameCallback()
         val latch = CountDownLatch(1)
         frontBufferedRenderer.execute {
             if (docOpened) {
@@ -930,6 +989,7 @@ class EsquisseCanvasView(
 
     fun releaseAll() {
         cancelIdleCommit()
+        stopFrameCallback()
         if (destroyed) return
         destroyed = true
         val latch = CountDownLatch(1)
