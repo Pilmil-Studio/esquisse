@@ -164,6 +164,10 @@ void InputStage::emitPendingFirst(float rawSx, float rawSy, double tMs, std::vec
 void InputStage::flushPending(std::vector<StrokeSample>& out) {
     if (hasPendingFirst_) {
         hasPendingFirst_ = false;               // appui bref : pression initiale du profil
+        if (firstIsSimulated_) {
+            // Sans mouvement, la pression initiale (0,78) donnait un point plus gros qu'un début de trait.
+            pendingFirst_.pressure = std::min(pendingFirst_.pressure, profile_.simStartPressureMax);
+        }
         out.push_back(pendingFirst_);
     }
 }
