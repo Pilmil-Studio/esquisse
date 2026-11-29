@@ -15,6 +15,7 @@ android {
         targetSdk = 36
         versionCode = 10000
         versionName = "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a")
@@ -72,9 +73,14 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("androidx.graphics:graphics-core:1.0.2")
     implementation("androidx.input:input-motionprediction:1.0.0-beta05")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation(kotlin("test"))
+
+    androidTestImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

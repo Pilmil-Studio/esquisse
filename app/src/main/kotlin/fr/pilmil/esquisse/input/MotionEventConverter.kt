@@ -59,6 +59,9 @@ object MotionEventConverter {
 
     fun sanitizeAngle(raw: Float): Float = if (raw.isFinite()) raw else 0f
 
+    fun isStylusPrimaryButtonPressed(event: MotionEvent): Boolean =
+        (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
+
     /**
      * Remplit [outBuffer] avec tous les points historiques puis le point courant du pointeur 0,
      * sans aucune allocation par événement.

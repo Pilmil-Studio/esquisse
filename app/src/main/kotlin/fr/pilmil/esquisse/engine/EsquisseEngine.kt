@@ -19,14 +19,44 @@ object EsquisseConstants {
     const val BRUSH_BRUSH = 2
     const val BRUSH_ERASER = 3
 
+    // Constantes v2 (préparation de l'interface, sans appel JNI v2)
+    const val BRUSH_MARKER = 4
+    const val BRUSH_SOFT = 5
+    const val BRUSH_WATERCOLOR = 6
+    const val BRUSH_SMUDGE = 7
+
     const val BLEND_NORMAL = 0
     const val BLEND_MULTIPLY = 1
+    const val BLEND_SCREEN = 2
+    const val BLEND_OVERLAY = 3
+    const val BLEND_DARKEN = 4
+    const val BLEND_LIGHTEN = 5
+
+    const val SYM_NONE = 0
+    const val SYM_VERTICAL = 1
+    const val SYM_HORIZONTAL = 2
+    const val SYM_BOTH = 3
+    const val SYM_RADIAL = 4
+
+    const val GRID_NONE = 0
+    const val GRID_DOTS = 1
+    const val GRID_SQUARES = 2
+    const val GRID_ISO = 3
+    const val GRID_THIRDS = 4
 
     const val TRIM_RUNNING_LOW = 1
     const val TRIM_RUNNING_CRITICAL = 2
 
     const val SAMPLE_FLOAT_STRIDE = 6
     const val MEM_STATS_COUNT = 8
+
+    /** Repli vers les identifiants v1 supportés par `es_stroke_begin` tant que l'API v2 n'est pas branchée. */
+    fun toV1EngineBrush(brush: Int): Int = when (brush) {
+        BRUSH_PENCIL, BRUSH_PEN, BRUSH_BRUSH, BRUSH_ERASER -> brush
+        BRUSH_MARKER -> BRUSH_PEN
+        BRUSH_SOFT, BRUSH_WATERCOLOR, BRUSH_SMUDGE -> BRUSH_BRUSH
+        else -> BRUSH_PENCIL
+    }
 }
 
 /**

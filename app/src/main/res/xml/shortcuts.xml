@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_sketch"
+        android:enabled="true"
+        android:shortcutShortLabel="@string/shortcut_new_sketch_short"
+        android:shortcutLongLabel="@string/shortcut_new_sketch_long">
+        <intent
+            android:action="fr.pilmil.esquisse.ACTION_NEW_SKETCH"
+            android:targetPackage="fr.pilmil.esquisse"
+            android:targetClass="fr.pilmil.esquisse.MainActivity" />
+    </shortcut>
+</shortcuts>

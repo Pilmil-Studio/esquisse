@@ -9,6 +9,7 @@ class GestureArbiterTest {
 
     private class RecordingListener : GestureArbiter.Listener {
         var begins = 0
+        var lastIsEraser = false
         var moves = 0
         var ends = 0
         var cancels = 0
@@ -28,6 +29,7 @@ class GestureArbiterTest {
             isEraser: Boolean,
         ) {
             begins++
+            lastIsEraser = isEraser
         }
 
         override fun onStrokeMove() {
@@ -251,5 +253,184 @@ class GestureArbiterTest {
         arbiter.onTouchEvent(TouchAction.UP, 1, 450.0, PointerTool.FINGER, 400f, 400f)
 
         assertEquals(1, listener.resets)
+    }
+
+    @Test
+    fun palmTouchMajorExceedingThresholdIsRejectedAtDownAndMove() {
+        val listener = RecordingListener()
+        val thresholdPx = GestureArbiter.mmToPx(3.5f, 224f)
+        assertTrue(thresholdPx in 28f..34f)
+        val arbiter = GestureArbiter(listener, palmTouchMajorPx = thresholdPx)
+        val events = mutableListOf<GestureEvent>()
+        arbiter.gestureEventObserver = { events.add(it) }
+
+        // Contact paume au DOWN : ignoré sans commencer de trait
+        arbiter.onTouchEvent(
+            TouchAction.DOWN,
+            1,
+            100.0,
+            PointerTool.FINGER,
+            300f,
+            300f,
+            touchMajor0 = thresholdPx + 5f,
+        )
+        arbiter.onTouchEvent(
+            TouchAction.MOVE,
+            1,
+            120.0,
+            PointerTool.FINGER,
+            320f,
+            320f,
+            touchMajor0 = thresholdPx + 5f,
+        )
+        arbiter.onTouchEvent(TouchAction.UP, 1, 140.0, PointerTool.FINGER, 320f, 320f)
+
+        assertEquals(0, listener.begins)
+        assertTrue(events.contains(GestureEvent.PalmRejected))
+
+        // Contact normal qui s'aplatit en paume dans les 40 ms : annulé
+        arbiter.onTouchEvent(
+            TouchAction.DOWN,
+            1,
+            200.0,
+            PointerTool.FINGER,
+            300f,
+            300f,
+            touchMajor0 = thresholdPx - 10f,
+        )
+        arbiter.onTouchEvent(
+            TouchAction.MOVE,
+            1,
+            215.0,
+            PointerTool.FINGER,
+            305f,
+            305f,
+            touchMajor0 = thresholdPx + 2f,
+        )
+        arbiter.onTouchEvent(TouchAction.UP, 1, 240.0, PointerTool.FINGER, 305f, 305f)
+
+        assertEquals(1, listener.begins)
+        assertEquals(1, listener.cancels)
+    }
+
+    @Test
+    fun stylusOnlyModeIgnoresSingleFingerDrawButAllowsGesturesAndStylus() {
+        val listener = RecordingListener()
+        val arbiter = GestureArbiter(listener, stylusOnly = true)
+
+        // 1 doigt ignoré pour tracer
+        arbiter.onTouchEvent(TouchAction.DOWN, 1, 100.0, PointerTool.FINGER, 200f, 200f)
+        arbiter.onTouchEvent(TouchAction.MOVE, 1, 120.0, PointerTool.FINGER, 240f, 240f)
+        arbiter.onTouchEvent(TouchAction.UP, 1, 140.0, PointerTool.FINGER, 240f, 240f)
+        assertEquals(0, listener.begins)
+
+        // 2 doigts : tap annuler + zoom fonctionnent toujours
+        arbiter.onTouchEvent(TouchAction.DOWN, 1, 200.0, PointerTool.FINGER, 200f, 200f)
+        arbiter.onTouchEvent(
+            TouchAction.POINTER_DOWN,
+            2,
+            210.0,
+            PointerTool.FINGER,
+            200f,
+            200f,
+            sx1 = 350f,
+            sy1 = 200f,
+        )
+        arbiter.onTouchEvent(
+            TouchAction.POINTER_UP,
+            2,
+            260.0,
+            PointerTool.FINGER,
+            200f,
+            200f,
+            sx1 = 350f,
+            sy1 = 200f,
+        )
+        arbiter.onTouchEvent(TouchAction.UP, 1, 270.0, PointerTool.FINGER, 200f, 200f)
+        assertEquals(1, listener.undos)
+
+        // Stylet dessine normalement
+        arbiter.onTouchEvent(TouchAction.DOWN, 1, 300.0, PointerTool.STYLUS, 250f, 250f, pressure0 = 0.5f)
+        arbiter.onTouchEvent(TouchAction.MOVE, 1, 320.0, PointerTool.STYLUS, 280f, 260f, pressure0 = 0.7f)
+        arbiter.onTouchEvent(TouchAction.UP, 1, 340.0, PointerTool.STYLUS, 280f, 260f)
+        assertEquals(1, listener.begins)
+        assertEquals(1, listener.ends)
+        assertEquals(false, listener.lastIsEraser)
+    }
+
+    @Test
+    fun fingerContactDuringStylusStrokeIsIgnoredAndEraserInputsAreDetected() {
+        val listener = RecordingListener()
+        val arbiter = GestureArbiter(listener)
+
+        // Tracé au stylet avec paume/doigt posé ensuite : ne doit ni annuler ni passer en multitouch
+        arbiter.onTouchEvent(TouchAction.DOWN, 1, 100.0, PointerTool.STYLUS, 200f, 200f, pressure0 = 0.4f)
+        arbiter.onTouchEvent(
+            TouchAction.POINTER_DOWN,
+            2,
+            115.0,
+            PointerTool.STYLUS,
+            200f,
+            200f,
+            sx1 = 420f,
+            sy1 = 300f,
+            secondaryTool = PointerTool.FINGER,
+        )
+        arbiter.onTouchEvent(TouchAction.MOVE, 2, 130.0, PointerTool.STYLUS, 240f, 220f, pressure0 = 0.6f)
+        arbiter.onTouchEvent(
+            TouchAction.POINTER_UP,
+            2,
+            150.0,
+            PointerTool.STYLUS,
+            240f,
+            220f,
+            isActiveStrokePointerUp = true,
+        )
+        arbiter.onTouchEvent(TouchAction.UP, 1, 180.0, PointerTool.FINGER, 420f, 300f)
+
+        assertEquals(1, listener.begins)
+        assertEquals(1, listener.moves)
+        assertEquals(1, listener.ends)
+        assertEquals(0, listener.cancels)
+        assertEquals(0, listener.undos)
+
+        // Gomme arrière et bouton primaire du stylet maintenu
+        arbiter.onTouchEvent(TouchAction.DOWN, 1, 200.0, PointerTool.ERASER, 100f, 100f)
+        arbiter.onTouchEvent(TouchAction.UP, 1, 240.0, PointerTool.ERASER, 100f, 100f)
+        assertEquals(true, listener.lastIsEraser)
+
+        arbiter.onTouchEvent(
+            TouchAction.DOWN,
+            1,
+            300.0,
+            PointerTool.STYLUS,
+            100f,
+            100f,
+            isStylusPrimaryButton = true,
+        )
+        arbiter.onTouchEvent(TouchAction.UP, 1, 340.0, PointerTool.STYLUS, 100f, 100f)
+        assertEquals(true, listener.lastIsEraser)
+    }
+
+    @Test
+    fun disablingUndoRedoGesturesBlocksTwoAndThreeFingerTaps() {
+        val listener = RecordingListener()
+        val arbiter = GestureArbiter(listener, allowUndoRedoGestures = false)
+
+        arbiter.onTouchEvent(TouchAction.DOWN, 1, 100.0, PointerTool.FINGER, 200f, 200f)
+        arbiter.onTouchEvent(
+            TouchAction.POINTER_DOWN,
+            2,
+            115.0,
+            PointerTool.FINGER,
+            200f,
+            200f,
+            sx1 = 350f,
+            sy1 = 200f,
+        )
+        arbiter.onTouchEvent(TouchAction.UP, 1, 160.0, PointerTool.FINGER, 200f, 200f)
+
+        assertEquals(0, listener.undos)
+        assertEquals(0, listener.redos)
     }
 }
