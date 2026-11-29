@@ -196,6 +196,7 @@ class EsquisseCanvasView(
                 orientation: Float,
                 isEraser: Boolean,
             ) {
+                cancelIdleCommit()
                 activeStrokeTrack = true
                 wasStrokeEnding = false
                 val batch = acquireBatch()
@@ -214,7 +215,7 @@ class EsquisseCanvasView(
                 batch.firstTilt = tilt
                 batch.firstOrientation = orientation
                 commandQueue.add(batch)
-                requestFrontFrame()
+                requestFrontFrame(force = true)
             }
 
             override fun onStrokeMove() {
@@ -230,6 +231,7 @@ class EsquisseCanvasView(
                 activeStrokeTrack = false
                 wasStrokeEnding = false
                 frontBufferedRenderer.cancel()
+                frontRequested.set(false)
                 commandQueue.add(acquireBatch().apply { isCancel = true })
                 frontBufferedRenderer.renderMultiBufferedLayer(mutableListOf())
             }
@@ -309,8 +311,24 @@ class EsquisseCanvasView(
         }
     }
 
-    private fun requestFrontFrame() {
-        if (frontRequested.compareAndSet(false, true)) {
+    private val idleHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val idleCommit = Runnable { frontBufferedRenderer.commit() }
+
+    private fun scheduleIdleCommit() {
+        idleHandler.removeCallbacks(idleCommit)
+        idleHandler.postDelayed(idleCommit, IDLE_COMMIT_DELAY_MS)
+    }
+
+    private fun cancelIdleCommit() {
+        idleHandler.removeCallbacks(idleCommit)
+    }
+
+    /** force = début de trait : on demande toujours une image, quel que soit l'état du drapeau. */
+    private fun requestFrontFrame(force: Boolean = false) {
+        if (force) {
+            frontRequested.set(true)
+            frontBufferedRenderer.renderFrontBufferedLayer(frameToken)
+        } else if (frontRequested.compareAndSet(false, true)) {
             frontBufferedRenderer.renderFrontBufferedLayer(frameToken)
         }
     }
@@ -430,6 +448,9 @@ class EsquisseCanvasView(
         transform: FloatArray,
         params: Collection<StrokeRenderBatch>,
     ) {
+        // commit() peut abandonner une demande de rendu front en attente : sans cette remise à zéro, le drapeau
+        // restait bloqué et plus aucune image front n'était dessinée (trait visible seulement au lever du doigt).
+        frontRequested.set(false)
         GLES20.glViewport(0, 0, bufferInfo.width, bufferInfo.height)
         ensureDocumentAndGlOnGlThread()
         val ended = drainCommandsOnGlThread()
@@ -490,8 +511,11 @@ class EsquisseCanvasView(
             val endBatch = acquireBatch()
             endBatch.isEnd = true
             commandQueue.add(endBatch)
-            // Le rendu multi-tampons vide la file (fin du trait comprise) puis redessine tout.
-            frontBufferedRenderer.commit()
+            // Fin du trait traitée sur la couche front ; le commit (passage à la couche multi-tampons) est
+            // différé à un moment calme : fait à chaque lever, il retardait de 60 à 90 ms la première image du
+            // trait suivant, et le rangement des tuiles relues tombait au début de ce trait (mesuré sur SM-T510).
+            requestFrontFrame(force = true)
+            scheduleIdleCommit()
         }
         wasStrokeEnding = false
         return true
@@ -565,6 +589,7 @@ class EsquisseCanvasView(
     }
 
     fun onHostStop() {
+        cancelIdleCommit()
         val latch = CountDownLatch(1)
         frontBufferedRenderer.execute {
             if (docOpened) {
@@ -600,6 +625,7 @@ class EsquisseCanvasView(
     }
 
     fun releaseAll() {
+        cancelIdleCommit()
         if (destroyed) return
         destroyed = true
         val latch = CountDownLatch(1)
@@ -619,6 +645,8 @@ class EsquisseCanvasView(
         glRenderer.stop(false)
     }
 }
+
+private const val IDLE_COMMIT_DELAY_MS = 400L
 
 @Composable
 fun CanvasSurface(
