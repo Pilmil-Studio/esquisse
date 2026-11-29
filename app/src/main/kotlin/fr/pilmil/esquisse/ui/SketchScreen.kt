@@ -12,6 +12,9 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.unit.IntSize
 import fr.pilmil.esquisse.library.GridType
+import fr.pilmil.esquisse.library.ThumbnailService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -278,7 +281,18 @@ fun SketchScreen(
 
     val controller = remember(canvasView) { AtelierController(canvasView, context, feuillet, sheetOps) }
     controller.onMessage = { showToast(it) }
-    controller.onOpenSheet = { sheet -> onOpenFeuillet(sheet) }
+    controller.onOpenSheet = { sheet ->
+        canvasView.checkpoint()
+        canvasView.captureThumbnail(maxSide = 512) { bmp ->
+            if (bmp != null) {
+                scope.launch(Dispatchers.IO) {
+                    ThumbnailService.saveThumbnailBitmap(feuillet.thumbFile, bmp)
+                    bmp.recycle()
+                }
+            }
+            onOpenFeuillet(sheet)
+        }
+    }
     canvasView.fillTool = fillActive && !isFreeSketch
     val fillSettings = FillSettings(fillTolerance, fillGap, fillRefAll)
     val currentFill = rememberUpdatedState(fillSettings)
@@ -374,7 +388,7 @@ fun SketchScreen(
                 }
                 Lifecycle.Event.ON_STOP -> {
                     isStarted = false
-                    canvasView.onHostStop()
+                    canvasView.onHostStop(feuillet.thumbFile)
                 }
                 else -> Unit
             }
@@ -383,7 +397,7 @@ fun SketchScreen(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             onCanvasCreated(null)
-            canvasView.releaseAll()
+            canvasView.releaseAll(feuillet.thumbFile)
         }
     }
 
