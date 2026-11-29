@@ -31,6 +31,7 @@ import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.library.GridType
 import fr.pilmil.esquisse.library.LibraryRepository
 import fr.pilmil.esquisse.library.PaperTint
+import fr.pilmil.esquisse.library.ThumbnailService
 import fr.pilmil.esquisse.prefs.OnboardingState
 import fr.pilmil.esquisse.prefs.OnboardingStep
 import fr.pilmil.esquisse.prefs.UserPreferencesStore
@@ -244,6 +245,7 @@ fun EsquisseApp(
                 carnets = carnets,
                 selectedCarnetId = activeCarnetId,
                 thumbVersion = thumbVersion,
+                onThumbnailGenerated = { thumbVersion++ },
                 onSelectCarnet = { id -> activeCarnetId = id },
                 onOpenFeuillet = { feuillet -> openFeuillet(feuillet) },
                 onCreateQuickFeuillet = { carnetId, w, h ->
@@ -459,13 +461,11 @@ fun EsquisseApp(
                     if (thumbBitmap != null) {
                         scope.launch {
                             withContext(Dispatchers.IO) {
-                                val out = ByteArrayOutputStream()
-                                thumbBitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
-                                thumbBitmap.recycle()
-                                LibraryRepository.atomicWriteBytes(
+                                ThumbnailService.saveThumbnailBitmap(
                                     activeFeuillet.thumbFile,
-                                    out.toByteArray(),
+                                    thumbBitmap,
                                 )
+                                thumbBitmap.recycle()
                             }
                             thumbVersion++
                             reloadLibrary()

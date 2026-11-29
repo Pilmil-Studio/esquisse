@@ -55,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -89,9 +90,11 @@ import fr.pilmil.esquisse.library.CarnetMeta
 import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.library.GridType
 import fr.pilmil.esquisse.library.PaperTint
+import fr.pilmil.esquisse.library.ThumbnailService
 import fr.pilmil.esquisse.prompts.PromptCatalog
 import fr.pilmil.esquisse.prompts.PromptRoller
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -103,6 +106,7 @@ fun GalleryScreen(
     carnets: List<CarnetEntry>,
     selectedCarnetId: String,
     thumbVersion: Int,
+    onThumbnailGenerated: () -> Unit = {},
     onSelectCarnet: (String) -> Unit,
     onOpenFeuillet: (FeuilletEntry) -> Unit,
     onCreateQuickFeuillet: (carnetId: String, widthPx: Int, heightPx: Int) -> Unit,
@@ -175,6 +179,42 @@ fun GalleryScreen(
         onDispose {
             pendingBackupPassphrase?.fill('\u0000')
             pendingBackupPassphrase = null
+        }
+    }
+
+    val failedFeuilletIds = remember { mutableSetOf<String>() }
+
+    // Rendu en arrière-plan des vignettes manquantes (un feuillet à la fois, sans dépasser le budget mémoire)
+    LaunchedEffect(activeCarnetId, carnets) {
+        val allFeuillets = buildList {
+            if (activeCarnet != null) {
+                addAll(activeCarnet.feuillets)
+            }
+            carnets.forEach { carnet ->
+                if (carnet.meta.id != activeCarnetId) {
+                    addAll(carnet.feuillets)
+                }
+            }
+        }
+
+        val missing = allFeuillets.filter { feuillet ->
+            feuillet.meta.id !in failedFeuilletIds && ThumbnailService.isThumbnailMissing(feuillet)
+        }
+
+        if (missing.isNotEmpty()) {
+            withContext(Dispatchers.IO) {
+                for (feuillet in missing) {
+                    if (!isActive) break
+                    val success = ThumbnailService.generateThumbnailHeadless(feuillet)
+                    if (success) {
+                        withContext(Dispatchers.Main) {
+                            onThumbnailGenerated()
+                        }
+                    } else {
+                        failedFeuilletIds.add(feuillet.meta.id)
+                    }
+                }
+            }
         }
     }
 
@@ -867,7 +907,7 @@ private fun FeuilletCard(
                     Image(
                         bitmap = bmp,
                         contentDescription = feuillet.meta.title,
-                        contentScale = ContentScale.Crop,
+                        contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {

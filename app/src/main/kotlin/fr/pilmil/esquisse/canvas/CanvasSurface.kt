@@ -34,6 +34,9 @@ import fr.pilmil.esquisse.input.MotionEventConverter
 import fr.pilmil.esquisse.input.PointerTool
 import fr.pilmil.esquisse.input.TouchAction
 import fr.pilmil.esquisse.input.ViewTransform
+import fr.pilmil.esquisse.library.ThumbnailService
+import java.io.File
+import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -908,12 +911,20 @@ class EsquisseCanvasView(
         frontBufferedRenderer.renderMultiBufferedLayer(mutableListOf())
     }
 
-    fun onHostStop() {
+    fun onHostStop(thumbFile: File? = null) {
         cancelIdleCommit()
         stopFrameCallback()
         val latch = CountDownLatch(1)
         frontBufferedRenderer.execute {
             if (docOpened) {
+                try {
+                    engine.docCheckpoint()
+                    if (thumbFile != null && glInitialized) {
+                        saveThumbnailDirect(engine, thumbFile)
+                    }
+                } catch (t: Throwable) {
+                    android.util.Log.w("EsquisseCanvasView", "Erreur checkpoint/thumbnail dans onHostStop", t)
+                }
                 engine.glRelease()
                 glInitialized = false
             }
@@ -931,47 +942,49 @@ class EsquisseCanvasView(
     }
 
     /**
-     * Capture la surface courante via [PixelCopy], puis renvoie une miniature réduite
+     * Rendu d'une miniature du document via [EsquisseEngine.renderThumbnail], réduite
      * à [maxSide] pixels maximum (512 px par défaut).
      */
     fun captureThumbnail(maxSide: Int = 512, onResult: (Bitmap?) -> Unit) {
-        val w = width
-        val h = height
-        if (destroyed || w <= 0 || h <= 0 || !holder.surface.isValid) {
+        if (destroyed) {
             onResult(null)
             return
         }
-        val raw = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        try {
-            PixelCopy.request(
-                this,
-                raw,
-                { copyResult ->
-                    if (copyResult != PixelCopy.SUCCESS) {
-                        raw.recycle()
-                        onResult(null)
-                        return@request
-                    }
-                    val longest = max(w, h)
-                    if (longest <= maxSide) {
-                        onResult(raw)
-                    } else {
-                        val scale = maxSide.toFloat() / longest.toFloat()
-                        val targetW = (w * scale).roundToInt().coerceAtLeast(1)
-                        val targetH = (h * scale).roundToInt().coerceAtLeast(1)
-                        val scaled = Bitmap.createScaledBitmap(raw, targetW, targetH, true)
-                        if (scaled !== raw) {
-                            raw.recycle()
-                        }
-                        onResult(scaled)
-                    }
-                },
-                Handler(Looper.getMainLooper()),
-            )
-        } catch (_: IllegalArgumentException) {
-            raw.recycle()
-            onResult(null)
+        frontBufferedRenderer.execute {
+            ensureDocumentAndGlOnGlThread()
+            if (!docOpened || !glInitialized) {
+                post { onResult(null) }
+                return@execute
+            }
+            try {
+                val side = maxSide.coerceIn(1, 512)
+                val raw = ByteArray(side * side * 4)
+                val dims = engine.renderThumbnail(side, raw)
+                if (dims != null && dims.first > 0 && dims.second > 0) {
+                    val (w, h) = dims
+                    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    bmp.copyPixelsFromBuffer(ByteBuffer.wrap(raw, 0, w * h * 4))
+                    post { onResult(bmp) }
+                } else {
+                    post { onResult(null) }
+                }
+            } catch (t: Throwable) {
+                android.util.Log.w("EsquisseCanvasView", "Erreur captureThumbnail", t)
+                post { onResult(null) }
+            }
         }
+    }
+
+    private fun saveThumbnailDirect(engine: EsquisseEngine, target: File, maxSide: Int = 512) {
+        val side = maxSide.coerceIn(1, 512)
+        val raw = ByteArray(side * side * 4)
+        val dims = engine.renderThumbnail(side, raw) ?: return
+        val (w, h) = dims
+        if (w <= 0 || h <= 0) return
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        bmp.copyPixelsFromBuffer(ByteBuffer.wrap(raw, 0, w * h * 4))
+        ThumbnailService.saveThumbnailBitmap(target, bmp)
+        bmp.recycle()
     }
 
     fun onHostTrimMemory(level: Int) {
@@ -989,7 +1002,7 @@ class EsquisseCanvasView(
         }
     }
 
-    fun releaseAll() {
+    fun releaseAll(thumbFile: File? = null) {
         cancelIdleCommit()
         stopFrameCallback()
         if (destroyed) return
@@ -997,6 +1010,14 @@ class EsquisseCanvasView(
         val latch = CountDownLatch(1)
         frontBufferedRenderer.execute {
             if (docOpened) {
+                try {
+                    engine.docCheckpoint()
+                    if (thumbFile != null && glInitialized) {
+                        saveThumbnailDirect(engine, thumbFile)
+                    }
+                } catch (t: Throwable) {
+                    android.util.Log.w("EsquisseCanvasView", "Erreur checkpoint/thumbnail dans releaseAll", t)
+                }
                 engine.docClose()
                 docOpened = false
             }
