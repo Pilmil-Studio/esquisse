@@ -2,6 +2,7 @@
 
 #include "doc/posix_io.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace esquisse {
@@ -14,6 +15,9 @@ bool isFiniteF32(float v) noexcept {
     return std::isfinite(v);
 }
 
+// STROKE_BEGIN passe en version 3 (niveau de stabilisation en fin de charge utile) ; les versions 1 et 2 restent lues.
+constexpr std::uint8_t kStrokeBeginVersion = 3;
+
 bool isSupportedVersion(std::uint8_t v) noexcept {
     return v == kRecordPayloadVersionV1 || v == kRecordPayloadVersion;
 }
@@ -23,7 +27,7 @@ bool isSupportedVersion(std::uint8_t v) noexcept {
 std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
     std::vector<std::uint8_t> buf;
     buf.reserve(88);
-    detail::appendU8(buf, kRecordPayloadVersion);
+    detail::appendU8(buf, kStrokeBeginVersion);
     detail::appendU32Le(buf, in.layerId);
     detail::appendU8(buf, in.preset);
     detail::appendU32Le(buf, in.color);
@@ -49,13 +53,14 @@ std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
     detail::appendF32Le(buf, in.symmetryCx);
     detail::appendF32Le(buf, in.symmetryCy);
     detail::appendU32Le(buf, static_cast<std::uint32_t>(in.symmetryRadialCount));
+    detail::appendF32Le(buf, in.stabilization);
     return buf;
 }
 
 bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload& out) {
     detail::ByteCursor cursor(buf.data(), buf.size());
     std::uint8_t version = 0;
-    if (!cursor.readU8(version) || !isSupportedVersion(version)) {
+    if (!cursor.readU8(version) || !(isSupportedVersion(version) || version == kStrokeBeginVersion)) {
         return false;
     }
 
@@ -100,6 +105,12 @@ bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload&
             return false;
         }
         parsed.symmetryRadialCount = static_cast<std::int32_t>(rawRadial);
+    }
+    if (version >= 3u) {
+        if (!cursor.readF32Le(parsed.stabilization) || !isFiniteF32(parsed.stabilization)) {
+            return false;
+        }
+        parsed.stabilization = std::clamp(parsed.stabilization, 0.0f, 1.0f);
     }
 
     if (cursor.remaining() != 0) {

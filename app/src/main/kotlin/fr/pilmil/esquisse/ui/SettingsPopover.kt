@@ -32,11 +32,13 @@ fun SettingsPopover(
     handedness: Handedness,
     stringPullDp: Float,
     quickShape: Boolean,
+    stabilizationPct: Float,
     onToggleStylusOnly: (Boolean) -> Unit,
     onPalmThresholdChange: (Float) -> Unit,
     onChangeHandedness: (Handedness) -> Unit,
     onStringPullChange: (Float) -> Unit,
     onQuickShapeChange: (Boolean) -> Unit,
+    onStabilizationChange: (Float) -> Unit,
     onReplayGestures: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -68,6 +70,14 @@ fun SettingsPopover(
                 Text("$displayMm mm", color = EsquisseColors.StudioAccent, fontSize = 12.sp)
             }
             Slider(value = palmThresholdMm, onValueChange = onPalmThresholdChange, valueRange = 2.0f..6.5f, colors = sliderColors)
+
+            val stab = stabilizationPct.roundToInt()
+            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.settings_stabilization), color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
+                Text(stringResource(R.string.settings_stabilization_fmt, stab), color = EsquisseColors.StudioAccent, fontSize = 12.sp)
+            }
+            Slider(value = stabilizationPct, onValueChange = { onStabilizationChange(it.roundToInt().toFloat()) }, valueRange = 0f..100f, colors = sliderColors)
+            Text(stringResource(R.string.settings_stabilization_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
 
             val pull = stringPullDp.roundToInt()
             Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {

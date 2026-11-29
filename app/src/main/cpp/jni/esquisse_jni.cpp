@@ -493,6 +493,16 @@ ES_JNI(jint, nativeSetSymmetry)(JNIEnv*, jobject, jlong handle, jint mode, jfloa
     return e != nullptr ? es_set_symmetry(e, mode, cx, cy, count) : ES_ERR_ARGUMENT;
 }
 
+ES_JNI(jint, nativeSetStabilization)(JNIEnv*, jobject, jlong handle, jfloat amount) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_set_stabilization(e, amount) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeStrokeConstrain)(JNIEnv*, jobject, jlong handle, jint constrained) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_stroke_constrain(e, constrained) : ES_ERR_ARGUMENT;
+}
+
 ES_JNI(jint, nativeSetInputOptions)(JNIEnv*, jobject, jlong handle, jfloat pullDp, jint quickShape) {
     es_engine* e = engineOf(handle);
     return e != nullptr ? es_set_input_options(e, pullDp, quickShape) : ES_ERR_ARGUMENT;

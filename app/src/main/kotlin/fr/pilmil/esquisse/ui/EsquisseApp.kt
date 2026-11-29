@@ -544,6 +544,7 @@ fun EsquisseApp(
                 },
                 onStringPullChange = { dp -> scope.launch { prefsStore.setStringPullDp(dp) } },
                 onQuickShapeChange = { on -> scope.launch { prefsStore.setQuickShape(on) } },
+                onStabilizationChange = { pct -> scope.launch { prefsStore.setStabilizationPct(pct) } },
                 onFeuilletStyleChanged = { paperArgb, grid ->
                     scope.launch {
                         withContext(Dispatchers.IO) {

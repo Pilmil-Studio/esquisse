@@ -75,6 +75,9 @@ class StrokeRenderBatch {
     var isBegin: Boolean = false
     var isEnd: Boolean = false
     var isCancel: Boolean = false
+
+    /** -1 : aucune ; 0 / 1 : retire / pose la contrainte (second doigt) sur la forme QuickShape en cours. */
+    var constrainCmd: Int = -1
     var processed: Boolean = false
 
     var brush: Int = EsquisseConstants.BRUSH_PENCIL
@@ -99,6 +102,7 @@ class StrokeRenderBatch {
         isBegin = false
         isEnd = false
         isCancel = false
+        constrainCmd = -1
         processed = false
         samples.clear()
         predicted.clear()
@@ -148,6 +152,8 @@ class EsquisseCanvasView(
     @Volatile
     var pickerColor: Int = 0
     var onPickerChanged: (active: Boolean, screenX: Float, screenY: Float) -> Unit = { _, _, _ -> }
+    /** Le doigt est resté posé ~450 ms après un tracé : le moteur redresse la forme (vibration légère). */
+    var onShapeHeld: () -> Unit = {}
     var onColorPicked: (argb: Int?, rc: Int) -> Unit = { _, _ -> }
 
     /** Outil de remplissage : un tap (sans glissement) appelle [onFillTap] avec le point de toile, aucun trait n'est tracé. */
@@ -329,6 +335,18 @@ class EsquisseCanvasView(
                 batch.firstOrientation = orientation
                 commandQueue.add(batch)
                 // Premier point affiché tout de suite ; les suivants partent au vsync.
+                requestFrontFrame(force = true)
+                ensureFrameCallback()
+            }
+
+            override fun onShapeHold() {
+                post { onShapeHeld() }
+            }
+
+            override fun onStrokeConstrain(constrained: Boolean) {
+                val batch = acquireBatch()
+                batch.constrainCmd = if (constrained) 1 else 0
+                commandQueue.add(batch)
                 requestFrontFrame(force = true)
                 ensureFrameCallback()
             }
@@ -589,6 +607,9 @@ class EsquisseCanvasView(
                 if (batch.isCancel) {
                     engine.strokeCancel()
                 } else {
+                    if (batch.constrainCmd >= 0) {
+                        engine.strokeConstrain(batch.constrainCmd == 1)
+                    }
                     if (batch.isBegin) {
                         engine.strokeBegin(
                             brush = batch.brush,
@@ -798,7 +819,7 @@ class EsquisseCanvasView(
         )
 
         if (action == TouchAction.MOVE && activeStrokeTrack &&
-            (event.pointerCount == 1 || activeToolIsStylus) &&
+            (event.pointerCount == 1 || activeToolIsStylus || arbiter.isConstraining) &&
             primaryTool != PointerTool.UNKNOWN
         ) {
             val batch = acquireBatch()

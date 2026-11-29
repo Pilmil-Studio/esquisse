@@ -2,6 +2,7 @@
 
 #include "brush/BrushParams.hpp"
 
+#include <array>
 #include <vector>
 
 namespace esquisse {
@@ -10,7 +11,10 @@ enum class QuickShapeType {
     None,
     Line,
     Arc,
-    Ellipse,
+    Ellipse,   // cercle si rx == ry
+    Rectangle, // 4 sommets dans `pts`, orientation dans `rotation`
+    Triangle,  // 3 sommets dans `pts`
+    Polyline,  // suite de segments (fermée si `closed`)
 };
 
 struct QuickShapeParams {
@@ -46,6 +50,20 @@ struct QuickShapeParams {
 
     // Inversion angulaire maximale tolérée (radians) le long d'un arc ou d'une ellipse.
     float maxAngleReversalRad = 0.35f;
+
+    // Polygones et polylignes : angle de déviation minimal d'un sommet (rad), nombre maximal de sommets,
+    // écart maximal du tracé au polygone (relatif à la diagonale, plancher en px) et part minimale d'un côté.
+    float minCornerDeflectionRad = 0.61f; // ~35°
+    int maxOpenPolylineVertices = 5;
+    int maxClosedPolylineVertices = 6;
+    float polyFitRelError = 0.03f;
+    float polyFitMinPx = 4.5f;
+    float polyMinSegmentRatio = 0.09f;
+    // Rectangle : écart maximal des angles à 90° (rad) et rapport maximal des côtés opposés.
+    float rectAngleTolRad = 0.42f; // ~24°
+    float rectOppositeRatio = 1.5f;
+    // Orientation d'un rectangle proche de l'horizontale ramenée à 0 sous cet écart (rad).
+    float rectSnapRad = 0.105f; // ~6°
 };
 
 struct QuickShapeResult {
@@ -67,11 +85,19 @@ struct QuickShapeResult {
     float startAngle = 0.0f;
     float sweepAngle = 0.0f;
     bool closed = false;
+
+    // Rectangle, Triangle, Polyline : sommets dans l'ordre du tracé ; `drag` = sommet que suit le doigt (-1 = aucun).
+    std::vector<std::array<float, 2>> pts;
+    int drag = -1;
 };
 
 /// Détecte si une liste d'échantillons correspond à une droite, un arc de cercle ou une ellipse.
 QuickShapeResult detectQuickShape(const BrushSample* samples, int n,
                                   const QuickShapeParams& params = QuickShapeParams{});
+
+/// Modifie la forme `base` (telle que détectée) pour que son point de saisie suive le doigt en (fx, fy), en coordonnées de
+/// toile. `constrained` : ligne par pas de 15°, ellipse -> cercle, rectangle -> carré, triangle -> équilatéral.
+QuickShapeResult editQuickShape(const QuickShapeResult& base, float fx, float fy, bool constrained);
 
 /// Génère des échantillons régulièrement espacés (~1 dp = 1,5 px par défaut) le long de la forme.
 std::vector<BrushSample> generateQuickShape(const QuickShapeResult& shape,

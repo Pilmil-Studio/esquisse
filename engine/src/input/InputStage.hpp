@@ -2,6 +2,7 @@
 
 #include "input/OneEuroFilter.hpp"
 
+#include <deque>
 #include <vector>
 
 namespace esquisse {
@@ -22,7 +23,7 @@ struct StrokeSample {       // docs/architecture.md §9.1 ; c'est ce qui part au
 };
 
 /**
- * Réglages de l'étage d'entrée (filtre 1€, sommets, pression stylet et simulée).
+ * Réglages de l'étage d'entrée (filtre 1€, suppression des tremblements, sommets, pression stylet et simulée).
  * Les valeurs par défaut reprennent le prototype (SM-T510, 240 dpi = 1,5 px/dp),
  * avec vitesses de pression simulée converties en dp d'écran par ms.
  */
@@ -31,6 +32,16 @@ struct InputProfile {
     float minCutoffHz = 1.2f;
     float beta = 0.015f;
     float dCutoffHz = 1.0f;
+
+    // --- Suppression des tremblements (motion filtering, filtre coupe-bande 4-12 Hz) ---
+    float tremorNotchBlend = 0.0f;    // 0..1 (0 = désactivé)
+    float tremorNotchFreqHz = 7.2f;   // fréquence centrale (Hz)
+    float tremorNotchQMin = 0.95f;    // Q à basse vitesse
+    float tremorNotchQMax = 1.75f;    // Q à haute vitesse (>= 1500 px/s)
+
+    // --- Rattrapage d'immobilité (prolongement vers la moyenne du doigt posé) ---
+    float stillCatchUpWindowMs = 90.0f;
+    float stillCatchUpRadiusDp = 1.95f;
 
     // --- Préservation des sommets et micro-arrêts ---
     float cornerAngleDeg = 60.0f;
@@ -87,6 +98,9 @@ struct InputProfile {
 
     // Poids de la surface de contact (touchMajor) dans mix(p_vitesse, p_contact, w).
     float touchMajorWeight = 0.0f;
+
+    /// Construit un profil à partir d'un unique niveau de stabilisation dans [0, 1].
+    static InputProfile fromStabilization(float amount) noexcept;
 };
 
 class InputStage {
@@ -106,7 +120,13 @@ public:
     /// Temps écoulé en ms depuis le dernier point émis, mis à jour à chaque add().
     double holdDurationMs() const noexcept;
 
+    /// Dernière position brute connue en coordonnées de toile.
+    void lastRawCanvas(float& outX, float& outY) const noexcept;
+
 private:
+    void resetNotch(float originSx, float originSy) noexcept;
+    void filterTremorNotch(float rawSx, float rawSy, double dtSec, float& outSx, float& outSy) noexcept;
+    void updateStillWindow(const RawSample& s) noexcept;
     void screenToCanvas(float sx, float sy, float& cx, float& cy) const noexcept;
     void updateTouchMajorRange(float touchMajor) noexcept;
     float computeInitialPressure(const RawSample& s) noexcept;
@@ -158,6 +178,20 @@ private:
     // Horodatages pour holdDurationMs().
     double lastEmittedTimeMs_ = 0.0;
     double lastSampleTimeMs_ = 0.0;
+
+    // Filtre coupe-bande 4-12 Hz (Direct Form II transposé relatif à l'origine locale).
+    float notchOriginX_ = 0.0f;
+    float notchOriginY_ = 0.0f;
+    float notchZ1X_ = 0.0f;
+    float notchZ2X_ = 0.0f;
+    float notchZ1Y_ = 0.0f;
+    float notchZ2Y_ = 0.0f;
+
+    // Fenêtre glissante de détection d'immobilité (rattrapage sans bruit vers la moyenne du doigt).
+    std::deque<RawSample> stillWindow_;
+    bool caughtUpInHold_ = false;
+    float holdAnchorSx_ = 0.0f;
+    float holdAnchorSy_ = 0.0f;
 
     // État de la pression simulée (coordonnées d'écran filtrées).
     float prevPressureScreenX_ = 0.0f;

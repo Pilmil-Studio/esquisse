@@ -628,5 +628,179 @@ TEST(InputStageTest, StrokeStartLagIsSmall) {
     EXPECT_LT(lagAt100, 12.0f);
 }
 
+// C.1 : Après un trait puis 120 ms d'immobilité avec tremblement (4–12 Hz, 0,5–2 px), le trait rattrape
+// la moyenne du doigt (retard résiduel <= 1 px) et aucun point de bruit n'est émis ensuite.
+TEST(InputStageTest, HoldCatchUpReachesFingerAverageWithinOnePxAndEmitsNoNoiseAfter) {
+    for (float stab : {0.0f, 0.5f}) {
+        InputStage stage;
+        const InputProfile profile = InputProfile::fromStabilization(stab);
+        stage.begin(makeRaw(50.0f, 100.0f, 0.0), profile, kIdentityView, kSmT510DpPerPx);
+
+        std::vector<StrokeSample> out;
+        double t = 0.0;
+        const double dt = 1000.0 / 120.0;
+        float x = 50.0f;
+        for (int i = 1; i <= 36; ++i) { // ~0,6 px/ms sur 300 ms
+            t += dt;
+            x += 5.0f;
+            stage.add(makeRaw(x, 100.0f, t), out);
+        }
+        ASSERT_GT(out.size(), 5u);
+        const float holdX = x;
+        const float holdY = 100.0f;
+
+        // Immobilité de 350 ms avec tremblement 4-12 Hz (±1,2 px).
+        std::size_t countAt120ms = 0;
+        for (int i = 1; i <= 42; ++i) {
+            t += dt;
+            const double sec = t * 0.001;
+            const float jx = 0.6f * std::sin(2.0 * 3.14159265 * 5.2 * sec) +
+                             0.5f * std::cos(2.0 * 3.14159265 * 9.7 * sec);
+            const float jy = 0.7f * std::cos(2.0 * 3.14159265 * 6.4 * sec) +
+                             0.5f * std::sin(2.0 * 3.14159265 * 11.1 * sec);
+            stage.add(makeRaw(holdX + jx, holdY + jy, t), out);
+            if (i == 15) { // 15 * 8.33 = 125 ms
+                countAt120ms = out.size();
+                const float err120 = std::hypot(out.back().x - holdX, out.back().y - holdY);
+                EXPECT_LE(err120, 1.0f) << "stab=" << stab;
+            }
+        }
+        // Aucun point de bruit émis entre 125 ms et 350 ms.
+        EXPECT_EQ(out.size(), countAt120ms) << "stab=" << stab;
+        EXPECT_GE(stage.holdDurationMs(), 300.0);
+        stage.end();
+    }
+}
+
+// B.2 : Au lever sans corde tirée, le trait rejoint le doigt ; avec corde tirée (100 %), il ne saute pas.
+TEST(InputStageTest, LiftJoinsFingerUnlessStringPullActive) {
+    const double dt = 1000.0 / 120.0;
+    {
+        InputStage stage;
+        stage.begin(makeRaw(20.0f, 80.0f, 0.0), InputProfile::fromStabilization(0.5f),
+                    kIdentityView, kSmT510DpPerPx);
+        std::vector<StrokeSample> out;
+        for (int i = 1; i <= 24; ++i) {
+            stage.add(makeRaw(20.0f + i * 5.0f, 80.0f, i * dt), out);
+        }
+        stage.flushPending(out);
+        stage.end();
+        ASSERT_FALSE(out.empty());
+        EXPECT_NEAR(out.back().x, 140.0f, 0.5f);
+        EXPECT_NEAR(out.back().y, 80.0f, 0.5f);
+    }
+    {
+        InputStage stage;
+        const InputProfile prof = InputProfile::fromStabilization(1.0f); // stringPullDp = 20 dp = 30 px
+        stage.begin(makeRaw(20.0f, 80.0f, 0.0), prof, kIdentityView, kSmT510DpPerPx);
+        std::vector<StrokeSample> out;
+        for (int i = 1; i <= 30; ++i) {
+            stage.add(makeRaw(20.0f + i * 5.0f, 80.0f, i * dt), out);
+        }
+        const std::size_t beforeFlush = out.size();
+        stage.flushPending(out);
+        stage.end();
+        EXPECT_EQ(out.size(), beforeFlush);
+        EXPECT_LT(out.back().x, 170.0f - 25.0f);
+    }
+}
+
+// B.1–B.3 : Mesures de lissage (0, 25, 50, 100 %), retard à 0,5 et 1,5 px/ms, et préservation d'angles Z / carré.
+TEST(InputStageTest, StabilizationBenchmarkAndCornerPreservation) {
+    const double dt = 1000.0 / 120.0;
+    constexpr float kTwoPi = 6.28318530717958647692f;
+
+    auto runNoisyLine = [&](float stab, float speedPxMs, float& outRms, float& outLag) {
+        InputStage stage;
+        const InputProfile prof = InputProfile::fromStabilization(stab);
+        stage.begin(makeRaw(50.0f, 200.0f, 0.0), prof, kIdentityView, kSmT510DpPerPx);
+        std::vector<StrokeSample> out;
+        std::uint32_t rng = 13579u;
+        auto noise = [&rng]() {
+            rng = rng * 1664525u + 1013904223u;
+            return (static_cast<float>(rng >> 8) / 16777216.0f - 0.5f) * 1.0f; // ±0.5 px capteur
+        };
+        float lastX = 50.0f;
+        for (int i = 1; i <= 120; ++i) {
+            const double tMs = i * dt;
+            const float sec = static_cast<float>(tMs * 0.001);
+            const float x = 50.0f + speedPxMs * static_cast<float>(tMs);
+            const float tremY = 0.55f * std::sin(kTwoPi * 4.7f * sec) +
+                                0.50f * std::sin(kTwoPi * 8.1f * sec + 1.1f) +
+                                0.45f * std::sin(kTwoPi * 11.4f * sec + 2.3f) +
+                                noise();
+            const float tremX = 0.30f * std::cos(kTwoPi * 6.3f * sec) + noise() * 0.5f;
+            lastX = x + tremX;
+            stage.add(makeRaw(lastX, 200.0f + tremY, tMs), out);
+        }
+        stage.end();
+        ASSERT_GT(out.size(), 25u);
+        double sq = 0.0;
+        std::size_t count = 0;
+        for (std::size_t i = out.size() / 4u; i < out.size(); ++i) {
+            const double dy = static_cast<double>(out[i].y) - 200.0;
+            sq += dy * dy;
+            ++count;
+        }
+        outRms = static_cast<float>(std::sqrt(sq / static_cast<double>(count)));
+        outLag = lastX - out.back().x;
+    };
+
+    auto measureZCornerError = [&](float stab) {
+        InputStage stage;
+        const InputProfile prof = InputProfile::fromStabilization(stab);
+        const struct { float x, y; } pts[] = {
+            {40.0f, 40.0f}, {240.0f, 40.0f}, {40.0f, 240.0f}, {240.0f, 240.0f}
+        };
+        std::vector<RawSample> raws;
+        double t = 0.0;
+        const float speed = 0.8f; // tracé rapide
+        for (int s = 0; s < 3; ++s) {
+            const float dx = pts[s + 1].x - pts[s].x;
+            const float dy = pts[s + 1].y - pts[s].y;
+            const float len = std::hypot(dx, dy);
+            const int steps = std::max(2, static_cast<int>(len / (speed * static_cast<float>(dt))));
+            const int i0 = (s == 0) ? 0 : 1;
+            for (int i = i0; i <= steps; ++i) {
+                const float u = static_cast<float>(i) / static_cast<float>(steps);
+                raws.push_back(makeRaw(pts[s].x + dx * u, pts[s].y + dy * u, t));
+                t += dt;
+            }
+        }
+        stage.begin(raws.front(), prof, kIdentityView, kSmT510DpPerPx);
+        std::vector<StrokeSample> out;
+        for (std::size_t i = 1; i < raws.size(); ++i) {
+            stage.add(raws[i], out);
+        }
+        stage.flushPending(out);
+        stage.end();
+        const float d1 = minDistanceToPolyline(240.0f, 40.0f, out);
+        const float d2 = minDistanceToPolyline(40.0f, 240.0f, out);
+        return std::max(d1, d2);
+    };
+
+    float rmsPrev = 1e9f;
+    for (float stab : {0.0f, 0.25f, 0.50f, 1.00f}) {
+        float rms02 = 0.0f, lag02 = 0.0f;
+        float rms05 = 0.0f, lag05 = 0.0f;
+        float rms15 = 0.0f, lag15 = 0.0f;
+        runNoisyLine(stab, 0.2f, rms02, lag02);
+        runNoisyLine(stab, 0.5f, rms05, lag05);
+        runNoisyLine(stab, 1.5f, rms15, lag15);
+        const float cornerErr = measureZCornerError(stab);
+        std::printf("stab=%3.0f%% | rms@0.2=%.3f rms@0.5=%.3f rms@1.5=%.3f | lag@0.5=%.1fpx lag@1.5=%.1fpx | z_err=%.2fpx\n",
+                    stab * 100.0f, rms02, rms05, rms15, lag05, lag15, cornerErr);
+        EXPECT_LE(rms05, rmsPrev + 1e-4f);
+        rmsPrev = rms05;
+        if (stab <= 0.50f + 1e-4f) {
+            EXPECT_LE(lag05, 15.0f);
+            EXPECT_LE(cornerErr, 3.0f);
+        }
+        if (stab == 0.0f) {
+            EXPECT_LE(lag05, 9.5f);
+        }
+    }
+}
+
 } // namespace
 } // namespace esquisse

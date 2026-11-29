@@ -29,6 +29,10 @@ class PickerArbiterTest {
         override fun onPickerMove(sx: Float, sy: Float) { pickMoves += sx to sy }
         override fun onPickerEnd(sx: Float, sy: Float) { pickEnds += sx to sy }
         override fun onPickerCancel() { pickCancels++ }
+        var holds = 0
+        val constrains = ArrayList<Boolean>()
+        override fun onShapeHold() { holds++ }
+        override fun onStrokeConstrain(constrained: Boolean) { constrains += constrained }
     }
 
     @Test
@@ -54,7 +58,7 @@ class PickerArbiterTest {
         val l = Rec()
         val a = GestureArbiter(l)
         a.onTouchEvent(TouchAction.DOWN, 1, 0.0, PointerTool.FINGER, 100f, 200f)
-        a.onTouchEvent(TouchAction.MOVE, 1, 100.0, PointerTool.FINGER, 160f, 200f)
+        a.onTouchEvent(TouchAction.MOVE, 1, 200.0, PointerTool.FINGER, 160f, 200f)
         assertFalse(a.onLongPressTimeout(500.0))
         assertTrue(a.isDrawingStroke)
         assertEquals(0, l.pickBegins.size)
@@ -98,5 +102,87 @@ class PickerArbiterTest {
         a.onLongPressTimeout(500.0)
         a.onTouchEvent(TouchAction.CANCEL, 1, 600.0, PointerTool.FINGER, 10f, 10f)
         assertEquals(1, l.pickCancels)
+    }
+
+    @Test
+    fun longPressWithFingerJitterStartsPicker() {
+        val l = Rec()
+        val a = GestureArbiter(l)
+        a.onTouchEvent(TouchAction.DOWN, 1, 0.0, PointerTool.FINGER, 300f, 400f)
+        // Écrasement du doigt : le centre glisse de 25 px pendant la pose, puis tremblement de +-2 px à 120 Hz.
+        a.onTouchEvent(TouchAction.MOVE, 1, 30.0, PointerTool.FINGER, 312f, 410f)
+        a.onTouchEvent(TouchAction.MOVE, 1, 60.0, PointerTool.FINGER, 322f, 418f)
+        var t = 90.0
+        var i = 0
+        while (t < 440.0) {
+            val jx = if (i % 2 == 0) 2f else -2f
+            val jy = if (i % 3 == 0) -2f else 1.5f
+            a.onTouchEvent(TouchAction.MOVE, 1, t, PointerTool.FINGER, 322f + jx, 418f + jy)
+            t += 8.3
+            i++
+        }
+        assertTrue(a.onLongPressTimeout(450.0))
+        assertTrue(a.isPicking)
+        assertEquals(1, l.cancels)
+    }
+
+    @Test
+    fun strokeThenHoldNeverStartsPicker() {
+        val l = Rec()
+        val a = GestureArbiter(l)
+        a.onTouchEvent(TouchAction.DOWN, 1, 0.0, PointerTool.FINGER, 100f, 100f)
+        var t = 8.0
+        var x = 100f
+        while (t < 300.0) {
+            x += 6f
+            a.onTouchEvent(TouchAction.MOVE, 1, t, PointerTool.FINGER, x, 100f)
+            t += 8.3
+        }
+        // Le doigt s'immobilise avec tremblement : le moteur rattrape puis QuickShape ; pas de pipette.
+        while (t < 800.0) {
+            a.onTouchEvent(TouchAction.MOVE, 1, t, PointerTool.FINGER, x + (if (t.toInt() % 2 == 0) 2f else -2f), 100f)
+            t += 8.3
+        }
+        assertFalse(a.onLongPressTimeout(900.0))
+        assertTrue(a.isDrawingStroke)
+        assertEquals(0, l.cancels)
+    }
+
+    @Test
+    fun secondFingerAfterHoldConstrainsInsteadOfCancelling() {
+        val l = Rec()
+        val a = GestureArbiter(l)
+        a.onTouchEvent(TouchAction.DOWN, 1, 0.0, PointerTool.FINGER, 100f, 100f)
+        var t = 8.0
+        var x = 100f
+        while (t < 300.0) {
+            x += 6f
+            a.onTouchEvent(TouchAction.MOVE, 1, t, PointerTool.FINGER, x, 100f)
+            t += 8.3
+        }
+        while (t < 900.0) { // doigt immobile avec tremblement de +-2 px
+            a.onTouchEvent(TouchAction.MOVE, 1, t, PointerTool.FINGER, x + (if (t.toInt() % 2 == 0) 2f else -2f), 100f)
+            t += 8.3
+        }
+        assertEquals(1, l.holds)
+        a.onTouchEvent(TouchAction.POINTER_DOWN, 2, t, PointerTool.FINGER, x, 100f, sx1 = 50f, sy1 = 300f)
+        assertEquals(listOf(true), l.constrains)
+        assertTrue(a.isConstraining)
+        assertEquals(0, l.cancels)
+        assertEquals(0, l.ends)
+        a.onTouchEvent(TouchAction.POINTER_UP, 2, t + 100, PointerTool.FINGER, x, 100f, sx1 = 50f, sy1 = 300f)
+        assertEquals(listOf(true, false), l.constrains)
+        assertTrue(a.isDrawingStroke)
+    }
+
+    @Test
+    fun secondFingerWhileDrawingStillEndsStroke() {
+        val l = Rec()
+        val a = GestureArbiter(l)
+        a.onTouchEvent(TouchAction.DOWN, 1, 0.0, PointerTool.FINGER, 100f, 100f)
+        a.onTouchEvent(TouchAction.MOVE, 1, 100.0, PointerTool.FINGER, 160f, 100f)
+        a.onTouchEvent(TouchAction.POINTER_DOWN, 2, 200.0, PointerTool.FINGER, 160f, 100f, sx1 = 50f, sy1 = 300f)
+        assertEquals(0, l.constrains.size)
+        assertEquals(1, l.ends)
     }
 }

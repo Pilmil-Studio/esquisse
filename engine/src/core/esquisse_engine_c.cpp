@@ -221,6 +221,18 @@ int es_set_input_options(es_engine* e, float string_pull_dp, int quickshape) {
     });
 }
 
+int es_set_stabilization(es_engine* e, float amount) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.setStabilization(amount);
+    });
+}
+
+int es_stroke_constrain(es_engine* e, int constrained) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.strokeConstrain(constrained != 0);
+    });
+}
+
 int es_set_present_options(es_engine* e, uint32_t paper_color, float paper_grain, int grayscale,
                            int grid, float grid_spacing, uint32_t grid_color) {
     return guardCall(e, [=](esquisse::Engine& eng) {

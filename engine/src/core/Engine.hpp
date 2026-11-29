@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "brush/BrushParams.hpp"
+#include "brush/QuickShape.hpp"
 #include "brush/StrokeBuilder.hpp"
 #include "core/RecordCodec.hpp"
 #include "core/RenderBackend.hpp"
@@ -54,6 +55,7 @@ public:
     // --- Options de trait et d'affichage ---
     int setSymmetry(int mode, float cx, float cy, int radialCount);
     int setInputOptions(float stringPullDp, bool quickshape);
+    int setStabilization(float amount);
     int setPresentOptions(std::uint32_t paperColor, float paperGrain, bool grayscale,
                           int grid, float gridSpacing, std::uint32_t gridColor);
 
@@ -87,6 +89,7 @@ public:
     int addStrokeSamples(const es_raw_sample* samples, int n);
     int cancelStroke();
     int endStroke();
+    int strokeConstrain(bool constrained);
 
     // --- Historique ---
     int undo();
@@ -176,6 +179,8 @@ private:
     static void expandSymmetryDabs(const std::vector<Dab>& in, const SymmetryOptions& sym, std::vector<Dab>& out);
     static std::vector<std::uint32_t> collectTouchedTiles(const std::vector<Dab>& dabs, std::uint32_t canvasW, std::uint32_t canvasH);
     bool tryApplyQuickShape();
+    void renderQuickShapeSamples(const std::vector<BrushSample>& gen);
+    void refreshQuickShape();
 
     int applyLayerOp(const LayerOpPayload& op, bool updateBackend);
     int applyUndoRedo(bool isUndo);
@@ -236,6 +241,7 @@ private:
     // --- Options globales du moteur (v2) ---
     SymmetryOptions symmetry_{};
     float inputStringPullDp_ = 0.0f;
+    float stabilization_ = 0.0f;
     bool quickShapeEnabled_ = false;
     PresentOptions presentOptions_{};
     bool finalMode_ = false;
@@ -253,8 +259,18 @@ private:
     float strokeOpacity_ = 1.0f;
     std::uint64_t strokeSeed_ = 0;
     SymmetryOptions strokeSymmetry_{};
+    float strokeStabilization_ = 0.0f;
     bool strokeQuickShapeEnabled_ = false;
     bool strokeQuickShapeApplied_ = false;
+    // Édition de la forme redressée tant que le doigt reste posé (coordonnées de toile).
+    QuickShapeResult strokeShape_{};
+    bool strokeShapeEdited_ = false;   // la forme a changé depuis son redressement : à réécrire dans le journal
+    bool strokeShapeMoved_ = false;    // le doigt a quitté la zone morte d'édition
+    bool strokeConstrained_ = false;   // second doigt posé
+    float strokeShapeAnchorX_ = 0.0f;
+    float strokeShapeAnchorY_ = 0.0f;
+    float strokeFingerX_ = 0.0f;
+    float strokeFingerY_ = 0.0f;
     std::size_t directStampedCount_ = 0;
     float strokeView_[9] = {1.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f};
     RawSample strokeFirstRaw_{};

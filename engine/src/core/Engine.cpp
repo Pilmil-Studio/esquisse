@@ -1656,6 +1656,14 @@ int Engine::setInputOptions(float stringPullDp, bool quickshape) {
     return ES_OK;
 }
 
+int Engine::setStabilization(float amount) {
+    if (!std::isfinite(amount) || amount < 0.0f || amount > 1.0f) {
+        return ES_ERR_ARGUMENT;
+    }
+    stabilization_ = amount;
+    return ES_OK;
+}
+
 int Engine::setPresentOptions(std::uint32_t paperColor, float paperGrain, bool grayscale,
                               int grid, float gridSpacing, std::uint32_t gridColor) {
     if (!std::isfinite(paperGrain) || paperGrain < 0.0f || paperGrain > 1.0f) {
@@ -1721,6 +1729,7 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     payload.symmetryCx = symmetry_.cx;
     payload.symmetryCy = symmetry_.cy;
     payload.symmetryRadialCount = symmetry_.radialCount;
+    payload.stabilization = stabilization_;
 
     const int jrc = appendJournal(RecordType::STROKE_BEGIN, encodeStrokeBegin(payload));
     if (jrc != ES_OK) {
@@ -1731,8 +1740,11 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     const bool alphaLock = (activeIdx >= 0) ? layers_[static_cast<std::size_t>(activeIdx)].alpha_lock : false;
 
     const RawSample rawFirst = toInternalRaw(*first);
-    InputProfile profile{};
-    profile.stringPullDp = inputStringPullDp_;
+    // Un seul curseur règle filtre 1€, suppression des tremblements et corde tirée ; la corde des réglages d'entrée
+    // reste un plancher (la plus grande des deux s'applique).
+    InputProfile profile = InputProfile::fromStabilization(stabilization_);
+    profile.stringPullDp = std::max(profile.stringPullDp, inputStringPullDp_);
+    strokeStabilization_ = stabilization_;
     input_.begin(rawFirst, profile, viewScreenToCanvas, cfg_.dp_per_px);
     strokeBuilder_.begin(bp, seed);
     backend_->beginStroke(makeStrokeStyle(brush, bp, color, opacity, alphaLock));
@@ -1748,6 +1760,9 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     strokeSymmetry_ = symmetry_;
     strokeQuickShapeEnabled_ = quickShapeEnabled_;
     strokeQuickShapeApplied_ = false;
+    strokeShapeEdited_ = false;
+    strokeShapeMoved_ = false;
+    strokeConstrained_ = false;
     directStampedCount_ = 0;
     std::memcpy(strokeView_, viewScreenToCanvas, sizeof(strokeView_));
     strokeFirstRaw_ = rawFirst;
@@ -1804,6 +1819,7 @@ bool Engine::tryApplyQuickShape() {
     payload.symmetryCx = strokeSymmetry_.cx;
     payload.symmetryCy = strokeSymmetry_.cy;
     payload.symmetryRadialCount = strokeSymmetry_.radialCount;
+    payload.stabilization = strokeStabilization_;
 
     if (appendJournal(RecordType::STROKE_BEGIN, encodeStrokeBegin(payload)) != ES_OK) {
         return false;
@@ -1812,6 +1828,19 @@ bool Engine::tryApplyQuickShape() {
         return false;
     }
 
+    strokeShape_ = qs;
+    strokeShapeEdited_ = false;
+    strokeShapeMoved_ = false;
+    strokeConstrained_ = false;
+    input_.lastRawCanvas(strokeShapeAnchorX_, strokeShapeAnchorY_);
+    strokeFingerX_ = strokeShapeAnchorX_;
+    strokeFingerY_ = strokeShapeAnchorY_;
+    renderQuickShapeSamples(gen);
+    return true;
+}
+
+// Remplace le tracé provisoire par `gen` (sans toucher au journal).
+void Engine::renderQuickShapeSamples(const std::vector<BrushSample>& gen) {
     const CanvasRect oldBounds = strokeBounds_;
     const int activeIdx = findLayerIndex(strokeLayerId_);
     const bool alphaLock = (activeIdx >= 0) ? layers_[static_cast<std::size_t>(activeIdx)].alpha_lock : false;
@@ -1853,7 +1882,34 @@ bool Engine::tryApplyQuickShape() {
 
     strokeBrushSamples_ = gen;
     strokeLastPressure_ = gen.back().pressure;
-    return true;
+}
+
+// Applique l'édition en cours (doigt qui suit, second doigt) à la forme redressée.
+void Engine::refreshQuickShape() {
+    if (!strokeQuickShapeApplied_ || (!strokeShapeMoved_ && !strokeConstrained_)) {
+        return;
+    }
+    const float tx = strokeShapeMoved_ ? strokeFingerX_ : strokeShapeAnchorX_;
+    const float ty = strokeShapeMoved_ ? strokeFingerY_ : strokeShapeAnchorY_;
+    const QuickShapeResult cur = editQuickShape(strokeShape_, tx, ty, strokeConstrained_);
+    const std::vector<BrushSample> gen = generateQuickShape(
+        cur, strokeBrushSamples_.data(), static_cast<int>(strokeBrushSamples_.size()));
+    if (gen.empty()) {
+        return;
+    }
+    strokeShapeEdited_ = true;
+    renderQuickShapeSamples(gen);
+}
+
+int Engine::strokeConstrain(bool constrained) {
+    if (!docOpen_ || !strokeActive_) {
+        return ES_ERR_STATE;
+    }
+    if (strokeConstrained_ != constrained) {
+        strokeConstrained_ = constrained;
+        refreshQuickShape();
+    }
+    return ES_OK;
 }
 
 int Engine::addStrokeSamples(const es_raw_sample* samples, int n) {
@@ -1877,6 +1933,18 @@ int Engine::addStrokeSamples(const es_raw_sample* samples, int n) {
     strokeHadAdd_ = true;
 
     for (int i = 0; i < n; ++i) {
+        if (strokeQuickShapeApplied_) {
+            // Forme redressée : le doigt édite la forme au lieu de tracer (coordonnées de toile via la vue du trait).
+            const float w = strokeView_[6] * samples[i].sx + strokeView_[7] * samples[i].sy + strokeView_[8];
+            const float invW = (std::abs(w) > 1e-6f) ? 1.0f / w : 1.0f;
+            strokeFingerX_ = (strokeView_[0] * samples[i].sx + strokeView_[1] * samples[i].sy + strokeView_[2]) * invW;
+            strokeFingerY_ = (strokeView_[3] * samples[i].sx + strokeView_[4] * samples[i].sy + strokeView_[5]) * invW;
+            if (!strokeShapeMoved_ && std::hypot(strokeFingerX_ - strokeShapeAnchorX_,
+                                                 strokeFingerY_ - strokeShapeAnchorY_) > 6.0f) {
+                strokeShapeMoved_ = true; // au-delà du tremblement : la forme suit désormais le doigt
+            }
+            continue;
+        }
         stepFiltered.clear();
         input_.add(toInternalRaw(samples[i]), stepFiltered);
         if (!stepFiltered.empty()) {
@@ -1891,6 +1959,10 @@ int Engine::addStrokeSamples(const es_raw_sample* samples, int n) {
                 batchFiltered.clear();
             }
         }
+    }
+
+    if (strokeQuickShapeApplied_ && strokeShapeMoved_) {
+        refreshQuickShape();
     }
 
     if (!batchFiltered.empty()) {
@@ -2013,7 +2085,7 @@ int Engine::endStroke() {
     collectReadyReadbacks();
 
     // Point de départ encore en attente (appui bref, ou doigt resté dans la zone morte) : l'émettre avant finish().
-    {
+    if (!strokeQuickShapeApplied_) {
         std::vector<StrokeSample> filtered;
         input_.flushPending(filtered);
         if (!filtered.empty()) {
@@ -2033,6 +2105,33 @@ int Engine::endStroke() {
     }
 
     input_.end();
+
+    // Forme éditée : la forme finale (après édition et contrainte) est ce qui est journalisé, pour un rejeu exact.
+    if (strokeQuickShapeApplied_ && strokeShapeEdited_) {
+        std::vector<StrokeSample> finalSamples;
+        finalSamples.reserve(strokeBrushSamples_.size());
+        for (const BrushSample& b : strokeBrushSamples_) {
+            finalSamples.push_back(StrokeSample{b.x, b.y, b.t, b.pressure, b.tilt, b.orientation});
+        }
+        StrokeBeginPayload payload{};
+        payload.layerId = strokeLayerId_;
+        payload.preset = static_cast<std::uint8_t>(strokeBrush_);
+        payload.color = strokeColor_;
+        payload.opacity = strokeOpacity_;
+        payload.seed = strokeSeed_;
+        payload.params = strokeParams_;
+        payload.symmetryMode = static_cast<std::uint8_t>(strokeSymmetry_.mode);
+        payload.symmetryCx = strokeSymmetry_.cx;
+        payload.symmetryCy = strokeSymmetry_.cy;
+        payload.symmetryRadialCount = strokeSymmetry_.radialCount;
+        payload.stabilization = strokeStabilization_;
+        int rc = appendJournal(RecordType::STROKE_CANCEL, encodeEmptyRecordPayload());
+        if (rc == ES_OK) rc = appendJournal(RecordType::STROKE_BEGIN, encodeStrokeBegin(payload));
+        if (rc == ES_OK) rc = appendJournal(RecordType::STROKE_SAMPLES, encodeStrokeSamples(finalSamples));
+        if (rc != ES_OK) {
+            return rc;
+        }
+    }
 
     std::vector<Dab> allDabs;
     strokeBuilder_.finish(allDabs);

@@ -46,6 +46,10 @@ sealed interface GestureEvent {
  *   pendant un tracé au stylet ;
  * - appui long immobile (pipette) : le trait provisoire est annulé, puis la pipette suit le doigt jusqu'au lever.
  *   L'arbitre n'a pas d'horloge : l'hôte appelle [onLongPressTimeout] après [longPressMs].
+ *   Règle d'arbitrage : immobile depuis la pose (tremblement toléré dans [longPressSlopPx]) -> pipette ;
+ *   dès que le doigt a tracé au-delà, la pipette est désarmée pour ce toucher et c'est le moteur qui prend le relais
+ *   (rattrapage du doigt immobile, puis QuickShape à 450 ms). Pendant [longPressSettleMs] après la pose, le doigt qui
+ *   s'écrase et glisse un peu ne compte pas : le point d'ancrage suit le doigt.
  */
 class GestureArbiter(
     private val listener: Listener,
@@ -61,6 +65,8 @@ class GestureArbiter(
     var allowUndoRedoGestures: Boolean = true,
     val longPressMs: Double = DEFAULT_LONG_PRESS_MS,
     val longPressSlopPx: Float = DEFAULT_LONG_PRESS_SLOP_PX,
+    val longPressSettleMs: Double = DEFAULT_LONG_PRESS_SETTLE_MS,
+    val quickShapeHoldMs: Double = DEFAULT_QUICKSHAPE_HOLD_MS,
 ) {
     interface Listener {
         fun onStrokeBegin(
@@ -89,6 +95,12 @@ class GestureArbiter(
         /** Lever du doigt : la couleur sous ([sx], [sy]) devient active. */
         fun onPickerEnd(sx: Float, sy: Float) = Unit
         fun onPickerCancel() = Unit
+
+        /** Le doigt est resté immobile [quickShapeHoldMs] après avoir tracé : le moteur redresse la forme (retour haptique). */
+        fun onShapeHold() = Unit
+
+        /** Second doigt posé (true) ou levé (false) pendant le maintien d'une forme : contrainte 15°, cercle, carré. */
+        fun onStrokeConstrain(constrained: Boolean) = Unit
     }
 
     private enum class Mode { IDLE, STROKE, MULTITOUCH, IGNORED, PICKER }
@@ -114,6 +126,13 @@ class GestureArbiter(
     private var lastY = 0f
     private var longPressArmed = false
 
+    // Maintien après tracé (QuickShape) : dernier mouvement notable et état de la contrainte par un second doigt.
+    private var motionAnchorX = 0f
+    private var motionAnchorY = 0f
+    private var lastMotionMs = 0.0
+    private var shapeHeld = false
+    private var constraining = false
+
     private var prevMidX = 0f
     private var prevMidY = 0f
     private var prevSpan = 1f
@@ -128,6 +147,10 @@ class GestureArbiter(
 
     val isPicking: Boolean
         get() = mode == Mode.PICKER
+
+    /** Un second doigt contraint la forme : le premier doigt continue d'envoyer ses points au moteur. */
+    val isConstraining: Boolean
+        get() = constraining && mode == Mode.STROKE
 
     /**
      * Appelé par l'hôte [longPressMs] après le toucher. Bascule en pipette si le doigt n'a pas quitté la zone morte.
@@ -144,6 +167,8 @@ class GestureArbiter(
 
     fun resetState() {
         longPressArmed = false
+        shapeHeld = false
+        constraining = false
         mode = Mode.IDLE
         activeStrokeTool = PointerTool.UNKNOWN
         maxPointersInGesture = 0
@@ -198,6 +223,11 @@ class GestureArbiter(
                     (primaryTool == PointerTool.STYLUS && isStylusPrimaryButton)
                 pressX = sx0
                 pressY = sy0
+                motionAnchorX = sx0
+                motionAnchorY = sy0
+                lastMotionMs = tMs
+                shapeHeld = false
+                constraining = false
                 lastX = sx0
                 lastY = sy0
                 longPressArmed = !useEraser
@@ -223,6 +253,17 @@ class GestureArbiter(
                     !secondaryTool.isStylusOrEraser()
                 ) {
                     gestureEventObserver?.invoke(GestureEvent.FingerIgnoredDuringStylus)
+                    return
+                }
+
+                // Second doigt pendant un maintien (forme redressée ou en cours d'édition) : contrainte, ni annuler ni zoom.
+                if (mode == Mode.STROKE && !activeStrokeTool.isStylusOrEraser() && pointerCount == 2 &&
+                    (shapeHeld || tMs - lastMotionMs >= quickShapeHoldMs)
+                ) {
+                    shapeHeld = true
+                    constraining = true
+                    longPressArmed = false
+                    listener.onStrokeConstrain(true)
                     return
                 }
 
@@ -254,6 +295,16 @@ class GestureArbiter(
             }
 
             TouchAction.POINTER_UP -> {
+                if (mode == Mode.STROKE && constraining) {
+                    constraining = false
+                    listener.onStrokeConstrain(false)
+                    if (isActiveStrokePointerUp) {
+                        listener.onStrokeEnd()
+                        activeStrokeTool = PointerTool.UNKNOWN
+                        mode = Mode.IGNORED
+                    }
+                    return
+                }
                 if (mode == Mode.PICKER) {
                     if (isActiveStrokePointerUp) {
                         listener.onPickerEnd(lastX, lastY)
@@ -279,15 +330,34 @@ class GestureArbiter(
                 if (mode == Mode.STROKE || mode == Mode.PICKER) {
                     lastX = sx0
                     lastY = sy0
-                    if (longPressArmed && hypot(sx0 - pressX, sy0 - pressY) > longPressSlopPx) {
-                        longPressArmed = false
+                    if (mode == Mode.STROKE) {
+                        // Maintien : le doigt reste dans la zone de tremblement ; ~450 ms plus tard le moteur redresse la forme.
+                        if (hypot(sx0 - motionAnchorX, sy0 - motionAnchorY) > longPressSlopPx * 0.25f && !shapeHeld) {
+                            motionAnchorX = sx0
+                            motionAnchorY = sy0
+                            lastMotionMs = tMs
+                        } else if (!shapeHeld && tMs - lastMotionMs >= quickShapeHoldMs && tMs - strokeStartMs > quickShapeHoldMs &&
+                            !longPressArmed
+                        ) {
+                            shapeHeld = true
+                            listener.onShapeHold()
+                        }
+                    }
+                    if (longPressArmed) {
+                        if (tMs - strokeStartMs < longPressSettleMs) {
+                            // Pose du doigt : la surface de contact s'étale et le centre glisse ; on réancre.
+                            pressX = sx0
+                            pressY = sy0
+                        } else if (hypot(sx0 - pressX, sy0 - pressY) > longPressSlopPx) {
+                            longPressArmed = false
+                        }
                     }
                 }
                 if (mode == Mode.PICKER) {
                     listener.onPickerMove(sx0, sy0)
                 } else if (mode == Mode.STROKE && activeStrokeTool.isStylusOrEraser()) {
                     listener.onStrokeMove()
-                } else if (mode == Mode.STROKE && pointerCount == 1) {
+                } else if (mode == Mode.STROKE && (pointerCount == 1 || constraining)) {
                     if (primaryTool == PointerTool.FINGER &&
                         touchMajor0 > 0f && palmTouchMajorPx > 0f && touchMajor0 >= palmTouchMajorPx
                     ) {
@@ -342,6 +412,8 @@ class GestureArbiter(
             TouchAction.UP, TouchAction.CANCEL -> {
                 val isCancel = action == TouchAction.CANCEL
                 longPressArmed = false
+                constraining = false
+                shapeHeld = false
                 if (mode == Mode.PICKER) {
                     if (isCancel) listener.onPickerCancel() else listener.onPickerEnd(sx0, sy0)
                 } else if (mode == Mode.STROKE) {
@@ -408,7 +480,11 @@ class GestureArbiter(
         const val DEFAULT_DOUBLE_PINCH_SINGLE_MAX_MS = 400.0
         const val DEFAULT_DOUBLE_PINCH_MIN_SCALE_DELTA = 0.15f
         const val DEFAULT_LONG_PRESS_MS = 450.0
-        const val DEFAULT_LONG_PRESS_SLOP_PX = 20f
+        // Cause du bug « la pipette ne se déclenche jamais » : tolérance de 20 px mesurée depuis le point de pose brut,
+        // alors que le centre du doigt glisse de plusieurs dizaines de px à l'écrasement et que le désarmement était définitif.
+        const val DEFAULT_LONG_PRESS_SLOP_PX = 36f
+        const val DEFAULT_LONG_PRESS_SETTLE_MS = 120.0
+        const val DEFAULT_QUICKSHAPE_HOLD_MS = 450.0
         const val DEFAULT_PALM_THRESHOLD_MM = 3.5f
         const val DEFAULT_PALM_TOUCH_MAJOR_PX = 180f
 
