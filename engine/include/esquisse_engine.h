@@ -121,6 +121,10 @@ int  es_layer_thumbnail(es_engine* e, int id, int max_side, uint8_t* out, int* o
 int  es_set_symmetry(es_engine* e, int mode, float cx, float cy, int radial_count);  /* centre en px de toile */
 /* string_pull_dp : corde tirée (0 = désactivée) ; quickshape : redresser ligne/arc/ellipse après 450 ms d'appui */
 int  es_set_input_options(es_engine* e, float string_pull_dp, int quickshape);
+/* Mode ombrage : au doigt (sans inclinaison réelle), les échantillons reçoivent l'inclinaison virtuelle tilt_rad
+   (0 < tilt_rad <= pi/2, défaut conseillé 1,05 ≈ 60°) et un azimut simulé le long du trait ; les brosses à réponse
+   à l'inclinaison (crayon, pinceau doux, estompe) couchent alors la mine. Un stylet incliné n'est pas modifié. */
+int  es_set_shading(es_engine* e, int on, float tilt_rad);
 
 /* --- Affichage ---------------------------------------------------------------------------------- */
 int  es_set_present_options(es_engine* e, uint32_t paper_color, float paper_grain, int grayscale,

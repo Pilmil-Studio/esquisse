@@ -411,6 +411,13 @@ class EsquisseEngine(
     fun setInputOptions(stringPullDp: Float, quickShape: Boolean): Int =
         callInt { nativeSetInputOptions(it, stringPullDp, if (quickShape) 1 else 0) }
 
+    /**
+     * Mode ombrage : au doigt, inclinaison virtuelle [tiltRad] (radians, 0 < tiltRad <= pi/2) et azimut simulé le long du
+     * trait ; les brosses sensibles à l'inclinaison couchent alors la mine.
+     */
+    fun setShading(on: Boolean, tiltRad: Float): Int =
+        callInt { nativeSetShading(it, if (on) 1 else 0, tiltRad) }
+
     /** Lissage des tremblements : un seul curseur [0, 1] (filtre, suppression des tremblements, corde tirée). */
     fun setStabilization(amount: Float): Int = callInt { nativeSetStabilization(it, amount) }
 
@@ -597,6 +604,7 @@ class EsquisseEngine(
 
     private external fun nativeSetSymmetry(handle: Long, mode: Int, cx: Float, cy: Float, count: Int): Int
     private external fun nativeSetInputOptions(handle: Long, pullDp: Float, quickShape: Int): Int
+    private external fun nativeSetShading(handle: Long, on: Int, tiltRad: Float): Int
     private external fun nativeSetStabilization(handle: Long, amount: Float): Int
     private external fun nativeStrokeConstrain(handle: Long, constrained: Int): Int
     private external fun nativeStrokeShapeState(handle: Long): Int

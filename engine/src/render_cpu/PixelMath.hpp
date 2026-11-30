@@ -332,4 +332,34 @@ inline float dabCoverage(float dist, float radius, float hardness) noexcept {
     return 1.0f - (t * t * (3.0f - 2.0f * t));
 }
 
+/// Repère d'un tampon elliptique (grand axe `radius` orienté selon `angle`, petit axe `radius * aspect`).
+/// Un tampon rond (aspect >= 1) garde le calcul de distance d'origine, au bit près.
+struct DabFrame {
+    bool round = true;
+    float c = 1.0f;
+    float s = 0.0f;
+    float invAspect = 1.0f;
+};
+
+inline DabFrame makeDabFrame(const Dab& dab) noexcept {
+    DabFrame f;
+    if (dab.aspect < 1.0f) {
+        f.round = false;
+        f.c = std::cos(dab.angle);
+        f.s = std::sin(dab.angle);
+        f.invAspect = 1.0f / std::max(dab.aspect, 0.05f);
+    }
+    return f;
+}
+
+/// Distance au centre dans le repère du tampon, ramenée au grand axe (comparable à `radius`).
+inline float dabDistance(const DabFrame& f, float dx, float dy) noexcept {
+    if (f.round) {
+        return std::sqrt(dx * dx + dy * dy);
+    }
+    const float u = dx * f.c + dy * f.s;
+    const float v = (-dx * f.s + dy * f.c) * f.invAspect;
+    return std::sqrt(u * u + v * v);
+}
+
 } // namespace esquisse::pixel_math

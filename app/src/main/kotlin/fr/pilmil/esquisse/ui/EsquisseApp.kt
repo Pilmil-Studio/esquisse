@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.backup.CarnetBackupException
 import fr.pilmil.esquisse.backup.CarnetBackupVault
+import fr.pilmil.esquisse.backup.JournalArchiveException
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -403,6 +404,24 @@ fun EsquisseApp(
                         Result.failure(e)
                     }
                 },
+                onImportJournal = { carnetId, uri ->
+                    val suffix = context.getString(R.string.journal_import_suffix)
+                    try {
+                        val sheet = withContext(Dispatchers.IO) {
+                            val input = context.contentResolver.openInputStream(uri)
+                                ?: throw JournalArchiveException(
+                                    JournalArchiveException.Reason.IO,
+                                    "Flux d’entrée indisponible",
+                                )
+                            input.use { stream -> sheetOps.importJournalArchive(carnetId, stream, suffix) }
+                        }
+                        reloadLibrary()
+                        activeCarnetId = carnetId
+                        Result.success(sheet)
+                    } catch (e: Throwable) {
+                        Result.failure(e)
+                    }
+                },
                 onOpenWithPrompt = { carnetId, promptText, w, h ->
                     scope.launch {
                         val sheet = withContext(Dispatchers.IO) {
@@ -546,6 +565,9 @@ fun EsquisseApp(
                 onQuickShapeChange = { on -> scope.launch { prefsStore.setQuickShape(on) } },
                 onStabilizationChange = { pct -> scope.launch { prefsStore.setStabilizationPct(pct) } },
                 onQuickPinchResetChange = { on -> scope.launch { prefsStore.setQuickPinchReset(on) } },
+                onShadingModeChange = { on -> scope.launch { prefsStore.setShadingMode(on) } },
+                onShadingAngleChange = { deg -> scope.launch { prefsStore.setShadingAngleDeg(deg) } },
+                onPressureCurveChange = { c -> scope.launch { prefsStore.setPressureCurve(c) } },
                 onFeuilletStyleChanged = { paperArgb, grid ->
                     scope.launch {
                         withContext(Dispatchers.IO) {

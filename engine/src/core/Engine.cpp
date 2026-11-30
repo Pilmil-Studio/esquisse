@@ -1712,6 +1712,14 @@ int Engine::setInputOptions(float stringPullDp, bool quickshape) {
     return ES_OK;
 }
 
+int Engine::setShading(bool on, float tiltRad) {
+    if (!std::isfinite(tiltRad) || tiltRad <= 0.0f || tiltRad > 1.5707964f) {
+        return ES_ERR_ARGUMENT;
+    }
+    shading_.setOptions(on, tiltRad);
+    return ES_OK;
+}
+
 int Engine::setStabilization(float amount) {
     if (!std::isfinite(amount) || amount < 0.0f || amount > 1.0f) {
         return ES_ERR_ARGUMENT;
@@ -1810,6 +1818,7 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     strokeStabilization_ = stabilization_;
     input_.begin(rawFirst, profile, viewScreenToCanvas, cfg_.dp_per_px);
     strokeBuilder_.begin(bp, seed);
+    shading_.beginStroke();
     backend_->beginStroke(makeStrokeStyle(brush, bp, color, opacity, alphaLock));
 
     strokeActive_ = true;
@@ -2015,6 +2024,7 @@ int Engine::addStrokeSamples(const es_raw_sample* samples, int n) {
             (samples[i].t_ms - input_.lastSampleTimeMs()) >= 50.0 &&
             input_.holdDurationAt(samples[i].t_ms) >= static_cast<double>(ES_QUICKSHAPE_HOLD_MS)) {
             input_.flushPending(scratchStepFiltered_);
+            shading_.apply(scratchStepFiltered_);
             for (const StrokeSample& s : scratchStepFiltered_) {
                 strokeBrushSamples_.push_back(toBrushSample(s));
             }
@@ -2039,6 +2049,7 @@ int Engine::addStrokeSamples(const es_raw_sample* samples, int n) {
         }
         scratchStepFiltered_.clear();
         input_.add(toInternalRaw(samples[i]), scratchStepFiltered_);
+        shading_.apply(scratchStepFiltered_);
         if (!scratchStepFiltered_.empty()) {
             strokeLastPressure_ = scratchStepFiltered_.back().pressure;
             scratchBatchFiltered_.insert(scratchBatchFiltered_.end(), scratchStepFiltered_.begin(), scratchStepFiltered_.end());
@@ -2189,6 +2200,7 @@ int Engine::endStroke() {
     if (!strokeQuickShapeApplied_) {
         std::vector<StrokeSample> filtered;
         input_.flushPending(filtered);
+        shading_.apply(filtered);
         if (!filtered.empty()) {
             const int jrc = appendJournal(RecordType::STROKE_SAMPLES, encodeStrokeSamples(filtered));
             if (jrc != ES_OK) {
@@ -2922,7 +2934,11 @@ void Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
                 const float p = (predicted[i].pressure >= 0.0f)
                     ? std::clamp(predicted[i].pressure, 0.0f, 1.0f)
                     : strokeLastPressure_;
-                scratchBrushSamples_.push_back(BrushSample{cx, cy, t, p, predicted[i].tilt, predicted[i].orientation});
+                // Mode ombrage : les points prédits (affichage seul) reprennent l'inclinaison virtuelle et le dernier azimut.
+                const bool virtualTilt = shading_.enabled() && predicted[i].tilt == 0.0f;
+                scratchBrushSamples_.push_back(BrushSample{cx, cy, t, p,
+                                                           virtualTilt ? shading_.tiltRad() : predicted[i].tilt,
+                                                           virtualTilt ? shading_.azimuth() : predicted[i].orientation});
             }
             if (!scratchBrushSamples_.empty()) {
                 StrokeBuilder tempBuilder = strokeBuilder_;
@@ -2935,9 +2951,10 @@ void Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
             }
         }
         // Sans prédiction : la queue vive relie le dernier point émis au doigt (au rayon de zone morte près),
-        // pour que le trait affiché aille jusqu'au doigt sans attendre le lever.
+        // pour que le trait affiché aille jusqu'au doigt sans attendre le lever. Avant le premier point émis,
+        // elle part du point de départ en attente (sinon rien ne s'affichait pendant 2 à 5 images, puis un saut).
         if ((predicted == nullptr || n <= 0) && !strokeQuickShapeApplied_ &&
-            input_.stringPullDp() <= 0.0f && !input_.hasPendingFirst()) {
+            input_.stringPullDp() <= 0.0f && (tailFromPendingStart_ || !input_.hasPendingFirst())) {
             float rsx = 0.0f, rsy = 0.0f, rtilt = 0.0f, rori = 0.0f, esx = 0.0f, esy = 0.0f;
             input_.lastRawScreen(rsx, rsy, rtilt, rori);
             input_.lastEmittedScreen(esx, esy);
@@ -2950,11 +2967,20 @@ void Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
                 transformPoint(strokeView_, esx + (rsx - esx) * r, esy + (rsy - esy) * r, cx, cy);
                 const BrushSample tail{cx, cy,
                                        static_cast<float>(std::max(0.0, input_.lastSampleTimeMs() - strokeFirstRaw_.tMs)),
-                                       strokeLastPressure_, rtilt, rori};
+                                       (tailFromPendingStart_ && input_.hasPendingFirst()) ? input_.pendingFirstForDisplay().pressure : strokeLastPressure_,
+                                       (shading_.enabled() && rtilt == 0.0f) ? shading_.tiltRad() : rtilt,
+                                       (shading_.enabled() && rtilt == 0.0f) ? shading_.azimuth() : rori};
                 StrokeBuilder tb = strokeBuilder_;
                 std::vector<Dab> tc;
                 std::vector<Dab> tp;
-                tb.add(&tail, 1, tc, tp);
+                if (tailFromPendingStart_ && input_.hasPendingFirst()) {
+                    // Début de trait : le point de départ n'est pas encore émis (doigt dans la zone morte ou filtre en
+                    // retard). Affichage seul : départ + queue, sans rien changer au trait enregistré.
+                    const BrushSample pair[2] = {toBrushSample(input_.pendingFirstForDisplay()), tail};
+                    tb.add(pair, 2, tc, tp);
+                } else {
+                    tb.add(&tail, 1, tc, tp);
+                }
                 if (!tc.empty() || !tp.empty()) {
                     // tc réévalue le dernier segment ouvert : remplace (et non complète) le provisoire.
                     scratchRawScreen_ = std::move(tc);

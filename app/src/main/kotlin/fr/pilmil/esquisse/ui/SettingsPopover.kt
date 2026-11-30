@@ -21,7 +21,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.input.PressureCurve
 import fr.pilmil.esquisse.prefs.Handedness
+import fr.pilmil.esquisse.prefs.UserPrefsData
 import kotlin.math.roundToInt
 
 /** Petit panneau Réglages : options d'entrée (stylet, paume, corde tirée, QuickShape) et côté des curseurs. */
@@ -34,6 +36,9 @@ fun SettingsPopover(
     quickShape: Boolean,
     stabilizationPct: Float,
     quickPinchReset: Boolean = false,
+    shadingMode: Boolean = false,
+    shadingAngleDeg: Float = UserPrefsData.DEFAULT_SHADING_ANGLE_DEG,
+    pressureCurve: PressureCurve = PressureCurve.LINEAR,
     onToggleStylusOnly: (Boolean) -> Unit,
     onPalmThresholdChange: (Float) -> Unit,
     onChangeHandedness: (Handedness) -> Unit,
@@ -41,6 +46,9 @@ fun SettingsPopover(
     onQuickShapeChange: (Boolean) -> Unit,
     onStabilizationChange: (Float) -> Unit,
     onQuickPinchResetChange: (Boolean) -> Unit = {},
+    onShadingModeChange: (Boolean) -> Unit = {},
+    onShadingAngleChange: (Float) -> Unit = {},
+    onPressureCurveChange: (PressureCurve) -> Unit = {},
     onReplayGestures: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -95,7 +103,33 @@ fun SettingsPopover(
             SwitchRow(stringResource(R.string.settings_quickshape), quickShape, onQuickShapeChange)
             Text(stringResource(R.string.settings_quickshape_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
 
+            SwitchRow(stringResource(R.string.settings_shading), shadingMode, onShadingModeChange)
+            Text(stringResource(R.string.settings_shading_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
+            if (shadingMode) {
+                val angle = shadingAngleDeg.roundToInt()
+                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.settings_shading_angle), color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
+                    Text(stringResource(R.string.settings_shading_angle_fmt, angle), color = EsquisseColors.StudioAccent, fontSize = 12.sp)
+                }
+                Slider(
+                    value = shadingAngleDeg,
+                    onValueChange = { onShadingAngleChange(it.roundToInt().toFloat()) },
+                    valueRange = UserPrefsData.MIN_SHADING_ANGLE_DEG..UserPrefsData.MAX_SHADING_ANGLE_DEG,
+                    colors = sliderColors,
+                )
+            }
+
             SwitchRow(stringResource(R.string.settings_quick_pinch_reset), quickPinchReset, onQuickPinchResetChange)
+
+            HorizontalDivider(color = EsquisseColors.StudioBorder)
+            Text(
+                stringResource(R.string.pressure_curve_title),
+                color = EsquisseColors.StudioPaperDefault,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(stringResource(R.string.pressure_curve_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
+            PressureCurveEditor(curve = pressureCurve, onCurveChange = onPressureCurveChange)
 
             HorizontalDivider(color = EsquisseColors.StudioBorder)
             Row(

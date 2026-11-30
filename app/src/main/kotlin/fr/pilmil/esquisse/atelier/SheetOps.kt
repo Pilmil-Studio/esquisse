@@ -1,5 +1,6 @@
 package fr.pilmil.esquisse.atelier
 
+import fr.pilmil.esquisse.backup.JournalArchiveReader
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.engine.EsquisseFiles
 import fr.pilmil.esquisse.engine.MemoryBudgetResult
@@ -9,6 +10,7 @@ import fr.pilmil.esquisse.library.LibraryRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.InputStream
 import kotlin.math.floor
 import kotlin.math.sqrt
 
@@ -33,9 +35,22 @@ class SheetOps(
             repository.deleteFeuillet(carnetId, sheet.meta.id)
             return@withContext ImportOutcome(null, if (rc == EsquisseConstants.ES_OK) EsquisseConstants.ES_ERR_UNSUPPORTED else rc, warnings.toString())
         }
-        val meta = repository.updateFeuilletSize(carnetId, sheet.meta.id, size.first, size.second) ?: sheet.meta
+        val sized = repository.updateFeuilletSize(carnetId, sheet.meta.id, size.first, size.second) ?: sheet.meta
+        val meta = repository.markImportedBase(carnetId, sheet.meta.id) ?: sized
         ImportOutcome(sheet.copy(meta = meta), EsquisseConstants.ES_OK, warnings.toString())
     }
+
+    /**
+     * Importe une archive de journal (`.esqj`) en nouveau feuillet du carnet [carnetId] ; le moteur le reconstruit par
+     * rejeu à la première ouverture. La toile de l'archive doit passer `clampDimensionsToBudget` intacte (le rejeu
+     * suppose les mêmes coordonnées). Lève `JournalArchiveException`.
+     */
+    suspend fun importJournalArchive(carnetId: String, input: InputStream, titleSuffix: String): FeuilletEntry =
+        withContext(Dispatchers.IO) {
+            JournalArchiveReader(repository).importInto(carnetId, input, titleSuffix) { w, h ->
+                MemoryBudget.clampDimensionsToBudget(w, h, budget) == (w to h)
+            }
+        }
 
     /** Crée le feuillet vide qui recevra la variante (même carnet, même papier, même taille). */
     suspend fun createVariantSheet(from: FeuilletEntry, title: String, width: Int, height: Int): FeuilletEntry? =

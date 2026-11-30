@@ -216,6 +216,15 @@ class LibraryRepository(
         return updated
     }
 
+    /** Note que l'état initial du feuillet vient d'une importation ORA / PSD (hors journal). */
+    fun markImportedBase(carnetId: String, feuilletId: String): FeuilletMeta? {
+        val dir = File(File(carnetsRoot, carnetId), feuilletId)
+        if (!dir.isDirectory) return null
+        val updated = readFeuilletMeta(dir).copy(importedBase = true)
+        writeFeuilletMeta(dir, updated)
+        return updated
+    }
+
     fun markFeuilletOpened(carnetId: String, feuilletId: String) {
         val carnetDir = File(carnetsRoot, carnetId)
         val dir = File(carnetDir, feuilletId)
@@ -346,6 +355,7 @@ class LibraryRepository(
             createdAtMs = created,
             updatedAtMs = updated,
             view = SavedView.fromJson(map),
+            importedBase = map?.get("importedBase") == true,
         )
     }
 
@@ -382,7 +392,10 @@ class LibraryRepository(
                 "heightPx" to meta.heightPx,
                 "createdAtMs" to meta.createdAtMs,
                 "updatedAtMs" to meta.updatedAtMs,
-            ).apply { meta.view?.let { putAll(it.toJsonFields()) } },
+            ).apply {
+                meta.view?.let { putAll(it.toJsonFields()) }
+                if (meta.importedBase) put("importedBase", true)
+            },
         )
         atomicWriteText(File(feuilletDir, META_FILE), content)
     }

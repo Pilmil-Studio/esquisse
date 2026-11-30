@@ -5,12 +5,16 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.backup.JournalArchiveException
+import fr.pilmil.esquisse.backup.JournalArchiveWriter
+import fr.pilmil.esquisse.backup.journalArchiveErrorRes
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
 import fr.pilmil.esquisse.engine.EngineLayer
 import fr.pilmil.esquisse.engine.EsquisseConstants
@@ -20,6 +24,8 @@ import fr.pilmil.esquisse.export.MediaStoreSaver
 import fr.pilmil.esquisse.export.PdfNotebookExporter
 import fr.pilmil.esquisse.export.PdfSheetInput
 import fr.pilmil.esquisse.library.FeuilletEntry
+import fr.pilmil.esquisse.library.LibraryRepository
+import fr.pilmil.esquisse.prefs.UserPrefsData
 import fr.pilmil.esquisse.timelapse.TimelapseEncoder
 import fr.pilmil.esquisse.timelapse.TimelapseFrameSource
 import kotlinx.coroutines.CoroutineScope
@@ -91,6 +97,8 @@ class AtelierController(
     private var stringPullDp = 0f
     private var quickShape = true
     private var stabilizationPct = 25f
+    private var shadingOn = false
+    private var shadingAngleDeg = UserPrefsData.DEFAULT_SHADING_ANGLE_DEG
 
     private fun str(id: Int) = context.getString(id)
 
@@ -117,6 +125,7 @@ class AtelierController(
         )
         e.setInputOptions(stringPullDp, quickShape)
         e.setStabilization(stabilizationPct / 100f)
+        e.setShading(shadingOn, UserPrefsData.shadingAngleRad(shadingAngleDeg))
     }
 
     /** À appeler une fois à la création : le moteur reçoit les réglages après chaque initialisation du rendu. */
@@ -151,6 +160,13 @@ class AtelierController(
             it.setInputOptions(pullDp, quick)
             it.setStabilization(stabilization / 100f)
         }
+    }
+
+    /** Mode ombrage (coucher la mine au doigt) : appliqué tout de suite et réappliqué après chaque initialisation. */
+    fun setShading(on: Boolean, angleDeg: Float) {
+        shadingOn = on
+        shadingAngleDeg = angleDeg
+        view.runOnEngine { it.setShading(on, UserPrefsData.shadingAngleRad(angleDeg)) }
     }
 
     // ---- Calques ----
@@ -632,6 +648,34 @@ class AtelierController(
                 } else {
                     report(rc)
                 }
+            }
+        }
+    }
+
+    /**
+     * Archive le journal du feuillet seul (sans tuiles) dans [uri] (document créé par le sélecteur système).
+     * Le journal est relu directement sur disque : le moteur l'écrit au fil des traits, aucun appel au moteur n'est
+     * nécessaire hormis la taille de toile. En cas d'échec le document vide est supprimé.
+     */
+    fun archiveJournal(uri: Uri, scope: kotlinx.coroutines.CoroutineScope) {
+        busyLabel = str(R.string.busy_journal_archive)
+        val width = view.canvasWidthPx
+        val height = view.canvasHeightPx
+        scope.launch(Dispatchers.IO) {
+            var failure: Throwable? = null
+            try {
+                val meta = LibraryRepository(context.filesDir).readFeuilletMeta(feuillet.dir)
+                val out = context.contentResolver.openOutputStream(uri)
+                    ?: throw JournalArchiveException(JournalArchiveException.Reason.IO, "Flux de sortie indisponible")
+                out.use { JournalArchiveWriter.export(feuillet.dir, meta, width, height, it) }
+            } catch (t: Throwable) {
+                failure = t
+                runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+            }
+            withContext(Dispatchers.Main) {
+                busyLabel = null
+                val error = failure
+                onMessage(str(if (error == null) R.string.msg_journal_archived else journalArchiveErrorRes(error)))
             }
         }
     }

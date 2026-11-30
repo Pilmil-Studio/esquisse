@@ -253,12 +253,13 @@ void CpuRenderBackend::stampWet(const Dab* dabs, int n) {
             continue;
         }
 
+        const pixel_math::DabFrame frame = pixel_math::makeDabFrame(dab);
         for (int y = y0; y < y1; ++y) {
             const float dy = static_cast<float>(y) + 0.5f - dab.y;
             const std::size_t rowOffset = static_cast<std::size_t>(y) * static_cast<std::size_t>(canvasW_);
             for (int x = x0; x < x1; ++x) {
                 const float dx = static_cast<float>(x) + 0.5f - dab.x;
-                const float dist = std::sqrt(dx * dx + dy * dy);
+                const float dist = pixel_math::dabDistance(frame, dx, dy);
                 const float cov = pixel_math::dabCoverage(dist, dab.radius, style_.hardness);
                 if (cov <= 0.0f) {
                     continue;
@@ -722,12 +723,13 @@ void CpuRenderBackend::stampDirect(const Dab* dabs, int n, const DirectParams& p
             }
         };
 
+        const pixel_math::DabFrame frame = pixel_math::makeDabFrame(dab);
         for (int y = y0; y < y1; ++y) {
             const float py = static_cast<float>(y) + 0.5f - dab.y;
             const std::size_t rowOff = static_cast<std::size_t>(y) * static_cast<std::size_t>(canvasW_);
             for (int x = x0; x < x1; ++x) {
                 const float px = static_cast<float>(x) + 0.5f - dab.x;
-                const float dist = std::sqrt(px * px + py * py);
+                const float dist = pixel_math::dabDistance(frame, px, py);
                 const float cov = pixel_math::dabCoverage(dist, dab.radius, style_.hardness);
                 if (cov <= 0.0f) {
                     continue;
@@ -887,6 +889,7 @@ void CpuRenderBackend::drawScreenOnlyDab(const Dab& dab, const double invView[9]
         unpackColorRgb(style_.rgba, colR, colG, colB);
     }
 
+    const pixel_math::DabFrame frame = pixel_math::makeDabFrame(dab);
     for (int sy = by0; sy < by1; ++sy) {
         const double syCenter = static_cast<double>(sy) + 0.5;
         const std::size_t rowIdx = static_cast<std::size_t>(sy) * static_cast<std::size_t>(screenW_);
@@ -897,7 +900,7 @@ void CpuRenderBackend::drawScreenOnlyDab(const Dab& dab, const double invView[9]
             transformPoint(invView, sxCenter, syCenter, cx, cy);
             const float dx = static_cast<float>(cx) - dab.x;
             const float dy = static_cast<float>(cy) - dab.y;
-            const float dist = std::sqrt(dx * dx + dy * dy);
+            const float dist = pixel_math::dabDistance(frame, dx, dy);
             const float cov = pixel_math::dabCoverage(dist, dab.radius, style_.hardness);
             if (cov <= 0.0f) {
                 continue;

@@ -33,6 +33,11 @@ jobs:
           EGL_PLATFORM: surfaceless
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: ctest --test-dir build --output-on-failure -j4 -E "Stress100k"
+      - name: Banc de régularité de la pointe (diagnostic)
+        if: always()
+        env:
+          ESQ_TIP_VERBOSE: "1"
+        run: build/engine_tests --gtest_filter='TipSmoothness*' || true
       - name: Tests GLES
         if: always()
         env:
@@ -61,7 +66,7 @@ jobs:
           echo "sdk.dir=$ANDROID_HOME" > local.properties
       - uses: gradle/actions/setup-gradle@v4
       - name: Compiler et tester
-        run: ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
+        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest
       - name: Permissions du manifeste (aucune permission réseau)
         run: |
           M=$(find app/build/intermediates -path "*merged_manifest*debug*" -name AndroidManifest.xml | head -1)
@@ -72,6 +77,12 @@ jobs:
         with:
           name: esquisse-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+      - name: APK de test instrumenté (scénario mémoire, scripts/scenario-memoire.sh)
+        uses: actions/upload-artifact@v4
+        with:
+          name: esquisse-test-apk
+          path: app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           retention-days: 14
       - name: Rapports de tests
         if: always()

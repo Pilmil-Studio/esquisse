@@ -225,6 +225,12 @@ int es_set_input_options(es_engine* e, float string_pull_dp, int quickshape) {
     });
 }
 
+int es_set_shading(es_engine* e, int on, float tilt_rad) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.setShading(on != 0, tilt_rad);
+    });
+}
+
 int es_set_stabilization(es_engine* e, float amount) {
     return guardCall(e, [=](esquisse::Engine& eng) {
         return eng.setStabilization(amount);

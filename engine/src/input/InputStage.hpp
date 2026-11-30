@@ -2,6 +2,7 @@
 
 #include "input/OneEuroFilter.hpp"
 
+#include <algorithm>
 #include <deque>
 #include <vector>
 
@@ -108,6 +109,11 @@ struct InputProfile {
 
 class InputStage {
 public:
+    // Issue du dernier add() : sert au banc de diagnostic (pourquoi un point n'a pas été émis).
+    enum class Outcome : unsigned char {
+        None, Duplicate, HoldIgnored, HoldCatchUp, Corner, DeadZone, MinStep, Emitted
+    };
+    Outcome lastOutcome() const noexcept { return outcome_; }
     // view = matrice 3×3 (ligne par ligne) écran → toile ; dpPerPx = densité d'écran (1 dp = dpPerPx px)
     void begin(const RawSample& s, const InputProfile& p, const float view[9], float dpPerPx);
     // Ajoute les échantillons produits (zéro ou plus) à `out`.
@@ -130,6 +136,15 @@ public:
     void lastRawCanvas(float& outX, float& outY) const noexcept;
 
     bool hasPendingFirst() const noexcept { return hasPendingFirst_; }
+    // Point de départ encore en attente, tel qu'il sera émis (pression de départ plafonnée) : sert à l'affichage
+    // seul d'un début de trait (queue vive) avant que le doigt ne sorte de la zone morte.
+    StrokeSample pendingFirstForDisplay() const noexcept {
+        StrokeSample s = pendingFirst_;
+        if (firstIsSimulated_) {
+            s.pressure = std::min(s.pressure, profile_.simStartPressureMax);
+        }
+        return s;
+    }
     float stringPullDp() const noexcept { return profile_.stringPullDp; }
     float stillRadiusPx() const noexcept { return std::max(0.0f, profile_.stillRadiusDp) * dpPerPx_; }
     double lastSampleTimeMs() const noexcept { return lastSampleTimeMs_; }
@@ -161,6 +176,7 @@ private:
     // rawSx/rawSy : position BRUTE du point courant (le filtre 1€ sous-estime la vitesse au démarrage).
     void emitPendingFirst(float rawSx, float rawSy, double tMs, std::vector<StrokeSample>& out) noexcept;
     float pressureFromSpeed(float speedDpPerMs) const noexcept;
+    Outcome outcome_ = Outcome::None;
     bool firstIsSimulated_ = false;
     bool derivativeSeeded_ = false;
     float prevRawSegLenPx_ = 0.0f;    // longueur du segment brut précédent   // vitesse du filtre initialisée sur le premier segment brut

@@ -30,8 +30,10 @@ import fr.pilmil.esquisse.engine.MemoryBudget
 import fr.pilmil.esquisse.engine.RawSampleBuffer
 import fr.pilmil.esquisse.input.GestureArbiter
 import fr.pilmil.esquisse.input.GestureEvent
+import fr.pilmil.esquisse.input.DisplayResampler
 import fr.pilmil.esquisse.input.MotionEventConverter
 import fr.pilmil.esquisse.input.PointerTool
+import fr.pilmil.esquisse.input.PressureCurve
 import fr.pilmil.esquisse.input.TouchAction
 import fr.pilmil.esquisse.input.ViewTransform
 import fr.pilmil.esquisse.library.ThumbnailService
@@ -214,6 +216,10 @@ class EsquisseCanvasView(
             arbiter.allowQuickPinchReset = value
         }
 
+    /** Courbe de pression du stylet (réglage global) ; lue sur le thread UI à chaque événement tactile. */
+    @Volatile
+    var pressureCurve: PressureCurve = PressureCurve.LINEAR
+
     var palmThresholdMm: Float = GestureArbiter.DEFAULT_PALM_THRESHOLD_MM
         set(value) {
             field = value
@@ -245,6 +251,10 @@ class EsquisseCanvasView(
         repeat(16) { add(StrokeRenderBatch()) }
     }
     private val pointerCoords = FloatArray(4)
+
+    /** Tampon des échantillons de tracé rééchantillonnés au rythme de l'affichage (thread UI uniquement). */
+    private val resampler = DisplayResampler()
+    private val moveScratch = RawSampleBuffer(64)
 
     /**
      * Commandes de trait (début, points, fin, annulation) déposées par le thread UI et vidées EN ENTIER à
@@ -340,6 +350,9 @@ class EsquisseCanvasView(
                 lastStrokeTilt = tilt
                 lastStrokeOrientation = orientation
                 lastStrokeTMs = tMs
+                if (USE_DISPLAY_RESAMPLING) {
+                    resampler.begin(sx, sy, tMs, pressure, touchMajor, tilt, orientation)
+                }
                 post { onStrokeDrawingChanged(true) }
                 val batch = acquireBatch()
                 batch.isBegin = true
@@ -366,6 +379,8 @@ class EsquisseCanvasView(
             // forme reconnue (drainCommandsOnGlThread, es_stroke_shape_state).
 
             override fun onStrokeConstrain(constrained: Boolean) {
+                // La commande passe après les échantillons déjà reçus.
+                flushResampler()
                 val batch = acquireBatch()
                 batch.constrainCmd = if (constrained) 1 else 0
                 commandQueue.add(batch)
@@ -410,6 +425,9 @@ class EsquisseCanvasView(
                 }
                 activeStrokeTrack = false
                 post { onStrokeDrawingChanged(false) }
+                // Tout le tampon part avant la fin du trait, dans l'ordre.
+                flushResampler()
+                resampler.reset()
                 // Fin du trait traitée sur la couche front ; le commit (passage à la couche multi-tampons) est
                 // différé à un moment calme : fait à chaque lever, il retardait de 60 à 90 ms la première image du
                 // trait suivant, et le rangement des tuiles relues tombait au début de ce trait (mesuré sur SM-T510).
@@ -425,6 +443,7 @@ class EsquisseCanvasView(
                 idleHandler.removeCallbacks(longPressRunnable)
                 fillPending = false
                 activeStrokeTrack = false
+                resampler.reset()
                 post { onStrokeDrawingChanged(false) }
                 frontBufferedRenderer.cancel()
                 frontRequested.set(false)
@@ -625,7 +644,16 @@ class EsquisseCanvasView(
                     // Doigt posé sans nouvel événement (Android n'envoie plus d'ACTION_MOVE quand il est immobile) :
                     // le battement relance le dernier point brut pour le rattrapage et pour le délai QuickShape.
                     val nowMs = max(lastStrokeTMs, frameTimeNanos / 1_000_000.0)
-                    if (nowMs - lastStrokeTMs >= HOLD_TICK_MIN_GAP_MS) {
+                    if (USE_DISPLAY_RESAMPLING) {
+                        // Échantillons réels (et synthétique) dus à cette image ; sinon, doigt immobile : le
+                        // battement répète le dernier point par le même tampon (jamais en double).
+                        val frameMs = frameTimeNanos / 1_000_000.0
+                        val batch = acquireBatch()
+                        resampler.drain(frameMs, batch.samples)
+                        if (batch.samples.count == 0) resampler.holdSample(frameMs, batch.samples)
+                        if (batch.samples.count > 0) commandQueue.add(batch) else recycleBatch(batch)
+                        if (nowMs - lastStrokeTMs >= HOLD_TICK_MIN_GAP_MS) arbiter.onHoldTick(nowMs)
+                    } else if (nowMs - lastStrokeTMs >= HOLD_TICK_MIN_GAP_MS) {
                         arbiter.onHoldTick(nowMs)
                         val tick = acquireBatch()
                         tick.samples.add(
@@ -644,6 +672,14 @@ class EsquisseCanvasView(
     }
     private val choreographer: Choreographer = Choreographer.getInstance()
     private var frameCallbackPosted = false
+
+    /** Envoie tout le tampon de rééchantillonnage au moteur tout de suite, sans échantillon synthétique. */
+    private fun flushResampler() {
+        if (!USE_DISPLAY_RESAMPLING || resampler.pendingCount == 0) return
+        val batch = acquireBatch()
+        resampler.flush(batch.samples)
+        if (batch.samples.count > 0) commandQueue.add(batch) else recycleBatch(batch)
+    }
 
     private fun ensureFrameCallback() {
         if (!frameCallbackPosted) {
@@ -958,31 +994,35 @@ class EsquisseCanvasView(
             (event.pointerCount == 1 || activeToolIsStylus || arbiter.isConstraining) &&
             primaryTool != PointerTool.UNKNOWN
         ) {
-            val batch = acquireBatch()
-            MotionEventConverter.extractSamplesInto(event, batch.samples, trackedIdx)
+            // Rééchantillonnage : les échantillons vont au tampon, la file de commandes les reçoit à l'image (doFrame).
+            val batch = if (USE_DISPLAY_RESAMPLING) null else acquireBatch()
+            val samples = batch?.samples ?: moveScratch
+            MotionEventConverter.extractSamplesInto(event, samples, trackedIdx, pressureCurve)
             if (mirrorW >= 0f) {
-                for (i in 0 until batch.samples.count) {
-                    batch.samples.floats[i * EsquisseConstants.SAMPLE_FLOAT_STRIDE] =
-                        mirrorW - batch.samples.floats[i * EsquisseConstants.SAMPLE_FLOAT_STRIDE]
+                for (i in 0 until samples.count) {
+                    samples.floats[i * EsquisseConstants.SAMPLE_FLOAT_STRIDE] =
+                        mirrorW - samples.floats[i * EsquisseConstants.SAMPLE_FLOAT_STRIDE]
                 }
             }
-            val predEvent = motionPredictor?.predict()
-            if (predEvent != null) {
-                MotionEventConverter.extractSamplesInto(predEvent, batch.predicted, 0)
-                predEvent.recycle()
+            if (batch != null) {
+                val predEvent = motionPredictor?.predict()
+                if (predEvent != null) {
+                    MotionEventConverter.extractSamplesInto(predEvent, batch.predicted, 0, pressureCurve)
+                    predEvent.recycle()
+                }
             }
-            val n = batch.samples.count
+            val n = samples.count
             if (n > 0) {
                 val b = (n - 1) * EsquisseConstants.SAMPLE_FLOAT_STRIDE
-                lastStrokeSx = batch.samples.floats[b]
-                lastStrokeSy = batch.samples.floats[b + 1]
-                lastStrokePressure = batch.samples.floats[b + 2]
-                lastStrokeTouchMajor = batch.samples.floats[b + 3]
-                lastStrokeTilt = batch.samples.floats[b + 4]
-                lastStrokeOrientation = batch.samples.floats[b + 5]
-                lastStrokeTMs = batch.samples.timestamps[n - 1]
+                lastStrokeSx = samples.floats[b]
+                lastStrokeSy = samples.floats[b + 1]
+                lastStrokePressure = samples.floats[b + 2]
+                lastStrokeTouchMajor = samples.floats[b + 3]
+                lastStrokeTilt = samples.floats[b + 4]
+                lastStrokeOrientation = samples.floats[b + 5]
+                lastStrokeTMs = samples.timestamps[n - 1]
             }
-            commandQueue.add(batch)
+            if (batch != null) commandQueue.add(batch) else resampler.push(moveScratch)
             ensureFrameCallback()
         }
         if (action == TouchAction.UP || action == TouchAction.CANCEL) {
@@ -1197,6 +1237,14 @@ class EsquisseCanvasView(
  * un trait régulier sans prédiction (0,10 px/ms, aucun recul). Gain perdu : une image environ.
  */
 private const val USE_MOTION_PREDICTION = false
+
+/**
+ * Rééchantillonnage des échantillons de tracé au rythme de l'affichage (DisplayResampler) : Android livre 0 à 3
+ * échantillons par image, et la pointe affichée recopiait cette irrégularité (avancée de 0,5x à 1,5x par image à
+ * vitesse constante). Coût : un retard d'environ 1,25 intervalle d'échantillons. Mettre à false pour revenir à l'envoi
+ * direct.
+ */
+private const val USE_DISPLAY_RESAMPLING = true
 
 /** Écart minimal sans événement tactile avant que le battement relance le dernier point (le 120 Hz envoie toutes les 8 ms). */
 private const val HOLD_TICK_MIN_GAP_MS = 12.0
