@@ -111,10 +111,20 @@ TEST(RecordCodecTest, RoundTripsAllPayloadTypes) {
     sb.stabilization = 0.5f;
 
     const auto sbBytes = encodeStrokeBegin(sb);
-    ASSERT_EQ(sbBytes[0], 3u); // STROKE_BEGIN v3 : niveau de stabilisation ajouté en fin de charge utile
+    ASSERT_EQ(sbBytes[0], 4u); // STROKE_BEGIN v4 : styles de début et de fin de trait en fin de charge utile
     {
-        // Les journaux v2 (sans niveau de stabilisation) restent lisibles.
-        std::vector<std::uint8_t> v2(sbBytes.begin(), sbBytes.end() - 4);
+        // Les journaux v3 (sans styles) restent lisibles : styles Legacy, comportement d'origine.
+        std::vector<std::uint8_t> v3(sbBytes.begin(), sbBytes.end() - 2);
+        v3[0] = 3;
+        StrokeBeginPayload old{};
+        ASSERT_TRUE(decodeStrokeBegin(v3, old));
+        EXPECT_EQ(old.params.startStyle, EdgeStyle::Legacy);
+        EXPECT_EQ(old.params.endStyle, EdgeStyle::Legacy);
+        EXPECT_FLOAT_EQ(old.stabilization, 0.5f);
+    }
+    {
+        // Les journaux v2 (sans niveau de stabilisation ni styles) restent lisibles.
+        std::vector<std::uint8_t> v2(sbBytes.begin(), sbBytes.end() - 6);
         v2[0] = 2;
         StrokeBeginPayload old{};
         ASSERT_TRUE(decodeStrokeBegin(v2, old));
@@ -124,6 +134,8 @@ TEST(RecordCodecTest, RoundTripsAllPayloadTypes) {
     StrokeBeginPayload sbOut{};
     ASSERT_TRUE(decodeStrokeBegin(sbBytes, sbOut));
     EXPECT_FLOAT_EQ(sbOut.stabilization, 0.5f);
+    EXPECT_EQ(sbOut.params.startStyle, EdgeStyle::Soft);   // Brush : Soft / Tapered
+    EXPECT_EQ(sbOut.params.endStyle, EdgeStyle::Tapered);
     EXPECT_EQ(sbOut.layerId, sb.layerId);
     EXPECT_EQ(sbOut.preset, sb.preset);
     EXPECT_EQ(sbOut.color, sb.color);

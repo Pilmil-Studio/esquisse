@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Esquisse : carnet de dessin libre et hors-ligne</title>
-<meta name="description" content="Esquisse est une application libre de dessin et de croquis sur tablette et mobile Android : fluide dès 2 Go de RAM, utilisable sans stylet actif, sans publicité, sans compte et sans accès à Internet.">
+<title>Esquisse : dessiner sur tablette, sans pub, sans compte, sans Internet</title>
+<meta name="description" content="Esquisse est une appli de dessin gratuite pour tablette et téléphone Android : sans publicité, sans compte, sans Internet, et assez légère pour une vieille tablette. Au doigt ou au stylet.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Esquisse : carnet de dessin libre et hors-ligne">
-<meta property="og:description" content="Carnet de dessin tactile, léger et souverain. Mode Carnet puis Atelier, stabilisation 1€ Filter, format OpenRaster (.ora), 100 % hors-ligne.">
+<meta property="og:title" content="Esquisse : dessiner sur tablette, sans pub, sans compte, sans Internet">
+<meta property="og:description" content="Une appli de dessin simple, gratuite et hors ligne, qui tourne même sur une tablette modeste.">
 <meta property="og:url" content="https://pilmil-studio.github.io/esquisse/">
 <link rel="canonical" href="https://pilmil-studio.github.io/esquisse/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231E6B7B'/%3E%3Cpath d='M18 46c8-4 14-14 28-28l4 4c-14 14-24 20-28 28z' fill='%23F7F4EE'/%3E%3C/svg%3E">
@@ -187,34 +187,55 @@ h2 { font-size: var(--step-3); line-height: 1.1; margin: 0 0 var(--space-1); }
 .foot a { color: var(--fg); display: inline-block; line-height: 1.2; padding-block: 12px; margin-block: -12px; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 @media print { body { background: #fff; color: #000; } .nav, .skip, .cta, #simulateur { display: none; } a, .sub, .lead, .card p, .rules span, .foot { color: #000; } }
+
+/* Besoins */
+.need { display: grid; gap: var(--space-3) var(--space-5); padding-block: var(--space-5); border-top: var(--border); align-items: start; }
+@media (min-width: 760px) { .need { grid-template-columns: 1fr 1.25fr; } }
+.need .num { font-family: var(--serif); color: var(--warm); font-weight: 700; letter-spacing: .08em; font-size: var(--step--1); text-transform: uppercase; margin: 0 0 var(--space-1); }
+.need h3 { font-size: var(--step-3); line-height: 1.12; margin: 0; }
+.need .body p { margin: 0 0 var(--space-3); }
+.need .body ul { margin: 0; padding-left: 1.2em; color: var(--muted); }
+.need .body li { margin-bottom: .4rem; }
+.need .body li strong { color: var(--fg); }
+.steps { counter-reset: s; list-style: none; padding: 0; margin: 0; display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.steps li { counter-increment: s; padding: var(--space-4); border-radius: var(--radius-m); border: var(--border); background: var(--card); }
+.steps li::before { content: counter(s); display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border-radius: 50%; background: var(--accent-solid); color: var(--on-accent); font-weight: 700; margin-bottom: var(--space-2); }
+.steps strong { display: block; font-family: var(--serif); font-size: var(--step-1); }
+.steps span { color: var(--muted); font-size: var(--step--1); }
+.soon { margin: 0; padding-left: 1.2em; color: var(--muted); max-width: 60ch; }
+.soon li { margin-bottom: .5rem; }
+details { border-top: var(--border); padding-block: var(--space-2); max-width: 70ch; }
+details:last-of-type { border-bottom: var(--border); }
+summary { cursor: pointer; font-weight: 700; min-height: 44px; display: flex; align-items: center; }
+details p { margin: 0 0 var(--space-2); color: var(--muted); }
+.doc-link { color: var(--muted); font-size: var(--step--1); }
+.sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 </style>
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"MobileApplication","name":"Esquisse","operatingSystem":"Android","applicationCategory":"DesignApplication","description":"Application libre de dessin et de croquis sur tablette et mobile : 100 % hors-ligne, sans publicité, sans traceur, sans compte et compatible OpenRaster (.ora).","url":"https://pilmil-studio.github.io/esquisse/","inLanguage":"fr","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"isAccessibleForFree":true,"license":"https://www.mozilla.org/MPL/2.0/","author":{"@type":"Organization","name":"Pilmil Studio","url":"https://pilmil-studio.github.io/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"MobileApplication","name":"Esquisse","operatingSystem":"Android","applicationCategory":"DesignApplication","description":"Application de dessin gratuite pour tablette et téléphone Android : sans publicité, sans compte, sans Internet, adaptée aux tablettes modestes.","url":"https://pilmil-studio.github.io/esquisse/","inLanguage":"fr","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"isAccessibleForFree":true,"license":"https://www.mozilla.org/MPL/2.0/","author":{"@type":"Organization","name":"Pilmil Studio","url":"https://pilmil-studio.github.io/"}}</script>
 </head>
 <body>
 <a class="skip" href="#contenu">Aller au contenu</a>
 <header class="wrap top">
   <a class="brand" href="./">Esquisse</a>
   <nav class="nav" aria-label="Navigation">
-    <a href="#fonctions">Fonctions</a>
+    <a href="#besoins">Ce que vous y trouvez</a>
     <a href="#simulateur">Essayer</a>
-    <a href="sources.html">Sources</a>
+    <a href="#questions">Questions</a>
     <a href="confidentialite.html">Confidentialité</a>
-    <a href="https://github.com/Pilmil-Studio/esquisse">Code source</a>
   </nav>
 </header>
 
 <main id="contenu">
   <section class="wrap hero">
     <div>
-      <p class="kicker">Carnet de dessin libre</p>
-      <h1>Dessiner au doigt ou au stylet, sans bruit.</h1>
-      <p class="lead">Esquisse est un carnet de croquis tactile pour tablette et téléphone Android : fluide dès 2 Go de RAM, utilisable sans stylet actif, sans publicité, sans compte et sans accès à Internet.</p>
+      <p class="kicker">Appli de dessin pour Android</p>
+      <h1>Dessiner, tout simplement.</h1>
+      <p class="lead">Esquisse est un carnet de dessin pour tablette et téléphone Android. Il est gratuit, sans publicité, sans compte et sans Internet. Il reste fluide sur une tablette modeste, et vous dessinez au doigt ou au stylet.</p>
       <div class="cta">
-        <a class="btn primary" href="https://github.com/Pilmil-Studio/esquisse">Voir le code sur GitHub</a>
-        <a class="btn" href="#simulateur">Essayer le trait</a>
-        <a class="btn" href="sources.html">Choix techniques</a>
+        <a class="btn primary" href="https://github.com/Pilmil-Studio/esquisse">Obtenir Esquisse</a>
+        <a class="btn" href="#simulateur">Essayer dans la page</a>
       </div>
-      <p class="meta-note">En développement (v0.1.0) · Licence MPL-2.0 · Zéro permission Internet · Format ouvert OpenRaster (<code>.ora</code>)</p>
+      <p class="meta-note">En développement · Android 10 ou plus · Libre et gratuit</p>
     </div>
     <div class="hero-art" aria-hidden="true">
       <svg viewBox="0 0 320 240" role="presentation">
@@ -233,62 +254,113 @@ h2 { font-size: var(--step-3); line-height: 1.1; margin: 0 0 var(--space-1); }
     </div>
   </section>
 
-  <section class="wrap" id="fonctions">
-    <h2>Conçu pour les tablettes du quotidien</h2>
-    <p class="sub">Pensé à partir d'un appareil témoin modeste (2 Go de RAM, Android 11, sans stylet actif), tout en exploitant les écrans 120 Hz et la pression des stylets sur matériel récent.</p>
-    <div class="cards">
-      <article class="card">
-        <h3>Mode Carnet, puis Atelier</h3>
-        <p>À l'ouverture, la toile occupe 90 à 95 % de l'écran avec deux curseurs latéraux sous le pouce (taille, opacité). Le mode Atelier déplie calques, masques d'écrêtage, symétrie et guides en un geste.</p>
-      </article>
-      <article class="card">
-        <h3>Fluide même sans stylet actif</h3>
-        <p>Lissage adaptatif <em>1€ Filter</em>, interpolation Catmull-Rom, effilement cinématique selon la vitesse et rejet de paume logiciel. Avec un stylet actif, pression et inclinaison sont exploitées directement.</p>
-      </article>
-      <article class="card">
-        <h3>Architecture par tuiles 256×256</h3>
-        <p>Seules les tuiles touchées sont allouées en mémoire. Le cache LRU compressé en LZ4 et le rendu OpenGL ES basse latence permettent de travailler avec un budget cible de ~200 Mo.</p>
-      </article>
-      <article class="card">
-        <h3>Formats ouverts, zéro nuage</h3>
-        <p>Enregistrement local automatique et échange au format standard <strong>OpenRaster (<code>.ora</code>)</strong> compatible avec Krita et GIMP, plus export PNG et JPG.</p>
-      </article>
-    </div>
+  <section class="wrap" aria-labelledby="promesses">
+    <h2 id="promesses" class="sr">En bref</h2>
+    <ul class="rules">
+      <li><strong>Gratuit</strong><span>Pas d'abonnement, pas d'achat caché.</span></li>
+      <li><strong>Sans publicité</strong><span>Rien ne vient interrompre le dessin.</span></li>
+      <li><strong>Sans compte</strong><span>Vous ouvrez, vous dessinez.</span></li>
+      <li><strong>Sans Internet</strong><span>Tout reste sur votre appareil.</span></li>
+    </ul>
   </section>
 
-  <section class="wrap" id="modes">
-    <h2>Deux niveaux de profondeur</h2>
-    <p class="sub">Une interface progressive : rien ne gêne le premier croquis, mais les outils d'illustration sont là quand on les appelle.</p>
-    <div class="modes">
-      <div class="mode-box">
-        <h3>Mode Carnet (par défaut)</h3>
+  <section class="wrap" id="besoins">
+    <h2>Ce dont vous avez besoin, Esquisse s'en occupe</h2>
+    <p class="sub">Voici les questions qu'on se pose le plus souvent avant de dessiner sur une tablette, et ce que fait Esquisse pour y répondre.</p>
+
+    <article class="need">
+      <div><p class="num">Besoin n° 1</p><h3>Ma tablette est lente et les applis de dessin plantent.</h3></div>
+      <div class="body">
+        <p>Esquisse est pensée pour les appareils modestes : elle fonctionne dès 2 Go de mémoire, sous Android 10 ou plus. Elle ne garde en mémoire que ce que vous avez réellement dessiné.</p>
         <ul>
-          <li>Papier teinté doux (<code>#F7F4EE</code>) plutôt qu'un blanc clinique</li>
-          <li>Curseurs verticaux taille et opacité placés côté main non dominante</li>
-          <li>Gestes directs : pincer/pivoter à 2 doigts, tap 2 doigts pour annuler, 3 doigts pour rétablir</li>
-          <li>Pipette couleur par appui long avec loupe décalée au-dessus du doigt</li>
+          <li><strong>Le trait est pensé pour suivre votre doigt</strong> de près, même sur une tablette ancienne.</li>
+          <li><strong>Si la tablette coupe l'appli</strong> (manque de mémoire, appel, batterie), vous la rouvrez et retrouvez le dessin exactement là où vous l'aviez laissé.</li>
         </ul>
       </div>
-      <div class="mode-box">
-        <h3>Mode Atelier (en 1 tap)</h3>
+    </article>
+
+    <article class="need">
+      <div><p class="num">Besoin n° 2</p><h3>Je veux dessiner sans pub, sans compte, sans abonnement.</h3></div>
+      <div class="body">
+        <p>Esquisse n'a pas d'accès à Internet : elle ne peut donc rien envoyer, ni vous suivre, ni vous montrer de publicité. Aucune donnée n'est collectée. Vos dessins restent chez vous.</p>
         <ul>
-          <li>Calques, opacité, verrouillage alpha, masques d'écrêtage et modes de fusion</li>
-          <li>Symétrie axiale et radiale, grilles discrètes, miroir horizontal instantané</li>
-          <li>Remplissage intelligent avec tolérance et référence de calque</li>
-          <li>Import photo « Extraire le trait » par shader et fenêtre de référence flottante</li>
+          <li>Pas de création de compte, pas d'identifiant à retenir.</li>
+          <li>Pas d'abonnement ni de fonction verrouillée.</li>
+          <li>Le code est ouvert : chacun peut vérifier ce que fait l'appli.</li>
         </ul>
       </div>
-    </div>
+    </article>
+
+    <article class="need">
+      <div><p class="num">Besoin n° 3</p><h3>Je ne sais pas par où commencer. La page blanche me bloque.</h3></div>
+      <div class="body">
+        <p>Esquisse vous propose de quoi vous lancer sans pression, ou de vous laisser faire sans vous juger.</p>
+        <ul>
+          <li><strong>Des amorces</strong> : de petites idées pour s'échauffer, sans connexion.</li>
+          <li><strong>Le croquis libre</strong> : un mode sans gomme, pour oser le trait et ne pas viser la perfection.</li>
+          <li><strong>Un papier chaleureux</strong> plutôt qu'un blanc aveuglant, et un petit tour des gestes à la première ouverture.</li>
+          <li><strong>Une photo comme point de départ</strong> : vous importez une photo, Esquisse en extrait les contours, et vous repassez dessus à votre façon.</li>
+        </ul>
+      </div>
+    </article>
+
+    <article class="need">
+      <div><p class="num">Besoin n° 4</p><h3>Je veux garder mes dessins et les retrouver.</h3></div>
+      <div class="body">
+        <p>Vos dessins sont rangés dans des carnets, avec des feuillets qu'on reconnaît en un coup d'œil grâce à leur petite vignette. Tout est enregistré automatiquement : il n'y a pas de bouton « Enregistrer » à chercher.</p>
+        <ul>
+          <li><strong>Carnets et feuillets</strong> pour s'y retrouver, comme dans un vrai cahier.</li>
+          <li><strong>Revenir en arrière</strong> : une frise vous permet de revenir à n'importe quelle étape de votre dessin, et de repartir dans une autre direction sans perdre l'original.</li>
+          <li><strong>Une copie de sécurité</strong> : vous pouvez enregistrer un carnet entier dans un fichier, pour le ranger ou changer de tablette.</li>
+          <li><strong>Des fichiers que d'autres logiciels savent lire</strong> : image PNG ou JPG, fichier à calques OpenRaster, ou un PDF de tout le carnet. Les fichiers PSD (Photoshop) peuvent aussi être ouverts.</li>
+        </ul>
+      </div>
+    </article>
+
+    <article class="need">
+      <div><p class="num">Besoin n° 5</p><h3>Je veux partager une vidéo de mon dessin.</h3></div>
+      <div class="body">
+        <p>Esquisse peut rejouer votre dessin en accéléré, du premier trait jusqu'au dernier. Vous obtenez une courte vidéo, à enregistrer dans la galerie de la tablette ou à envoyer à vos proches avec l'appli de votre choix.</p>
+        <ul>
+          <li>La vidéo est fabriquée sur votre appareil, sans passer par un site.</li>
+          <li>Vous choisissez ce que vous partagez, et avec qui.</li>
+        </ul>
+      </div>
+    </article>
+
+    <article class="need">
+      <div><p class="num">Besoin n° 6</p><h3>Je dessine au doigt, ou avec un stylet.</h3></div>
+      <div class="body">
+        <p>Les deux fonctionnent. Au doigt, le trait est lissé pour rester propre, avec un réglage pour choisir la douceur que vous préférez. Avec un stylet, Esquisse tient compte de la pression, de l'inclinaison et de la gomme située au dos du stylet.</p>
+        <ul>
+          <li><strong>Huit outils</strong> : crayon, plume, pinceau, marqueur, pinceau doux, aquarelle, estompe et gomme.</li>
+          <li><strong>Une pipette</strong> pour reprendre une couleur : un appui long, et une loupe s'affiche au-dessus du doigt.</li>
+          <li><strong>Des formes bien nettes</strong> : tracez une ligne, un cercle ou un rectangle, gardez le doigt appuyé, et le trait se redresse.</li>
+          <li><strong>Pour aller plus loin</strong> : des calques (comme des feuilles transparentes superposées), la symétrie, le remplissage d'une zone et des mélanges de calques, dans un espace qu'on ouvre quand on en a envie.</li>
+        </ul>
+      </div>
+    </article>
+  </section>
+
+  <section class="wrap" id="demarrer">
+    <h2>Comment ça se passe</h2>
+    <p class="sub">Rien à installer à part l'appli, rien à configurer avant de dessiner.</p>
+    <ol class="steps">
+      <li><strong>Ouvrez</strong><span>Choisissez votre main et essayez les gestes sur un petit espace d'essai.</span></li>
+      <li><strong>Dessinez</strong><span>Une toile presque plein écran, deux curseurs sous le pouce : taille et opacité.</span></li>
+      <li><strong>Gardez</strong><span>Tout est enregistré tout seul dans votre carnet.</span></li>
+      <li><strong>Partagez</strong><span>Image, PDF ou vidéo accélérée, quand vous le décidez.</span></li>
+    </ol>
   </section>
 
   <section class="wrap" id="simulateur">
-    <h2>Essayer le trait en direct</h2>
-    <p class="sub">Un aperçu simplifié dans le navigateur avec papier teinté, lissage adaptatif <em>1€ Filter</em>, symétrie verticale et annulation.</p>
+    <h2>Essayez le trait, ici même</h2>
+    <p class="sub">Un petit aperçu dans votre navigateur : dessinez avec le doigt ou la souris. Ce n'est qu'un avant-goût, l'appli offre bien davantage.</p>
     <div class="pad-shell">
       <div class="pad-bar">
         <div class="pad-group" role="group" aria-label="Outils">
           <button type="button" class="pad-btn" data-tool="pencil" aria-pressed="true">Crayon</button>
-          <button type="button" class="pad-btn" data-tool="pen" aria-pressed="false">Feutre</button>
+          <button type="button" class="pad-btn" data-tool="pen" aria-pressed="false">Plume</button>
           <button type="button" class="pad-btn" data-tool="brush" aria-pressed="false">Pinceau</button>
           <button type="button" class="pad-btn" data-tool="eraser" aria-pressed="false">Gomme</button>
         </div>
@@ -313,7 +385,7 @@ h2 { font-size: var(--step-3); line-height: 1.1; margin: 0 0 var(--space-1); }
           <label>Taille <input type="range" id="es-size" min="1" max="32" value="5"></label>
           <label>Opacité <input type="range" id="es-alpha" min="15" max="100" value="90"></label>
         </div>
-        <label><input type="checkbox" id="es-smooth" checked> Lissage 1€ Filter</label>
+        <label><input type="checkbox" id="es-smooth" checked> Lisser le trait</label>
       </div>
     </div>
   </section>
@@ -321,18 +393,43 @@ h2 { font-size: var(--step-3); line-height: 1.1; margin: 0 0 var(--space-1); }
   <section class="wrap" aria-labelledby="engagements">
     <h2 id="engagements">Ce qu'Esquisse ne fait jamais</h2>
     <ul class="rules">
-      <li><strong>Aucun compte</strong><span>Vous ouvrez le carnet, vous dessinez.</span></li>
-      <li><strong>Aucune publicité</strong><span>Ni bannière, ni abonnement, ni verrou payant.</span></li>
-      <li><strong>Aucun traceur</strong><span>Aucune télémétrie ni mesure d'usage.</span></li>
-      <li><strong>Aucun accès réseau</strong><span>Zéro permission <code>INTERNET</code> dans le manifeste.</span></li>
-      <li><strong>Code ouvert</strong><span>Publié sous licence libre MPL-2.0.</span></li>
+      <li><strong>Pas de compte</strong><span>Vous ouvrez le carnet, vous dessinez.</span></li>
+      <li><strong>Pas de publicité</strong><span>Ni bannière, ni abonnement, ni verrou payant.</span></li>
+      <li><strong>Pas de suivi</strong><span>Aucune mesure de ce que vous faites.</span></li>
+      <li><strong>Pas de connexion</strong><span>L'appli n'a même pas l'autorisation d'accéder à Internet.</span></li>
+      <li><strong>Pas de boîte noire</strong><span>Code ouvert, sous licence libre.</span></li>
     </ul>
+    <p class="meta-note"><a href="confidentialite.html">Lire la page de confidentialité</a></p>
+  </section>
+
+  <section class="wrap" id="bientot">
+    <h2>Bientôt</h2>
+    <p class="sub">Esquisse est en cours de développement. Voici ce qui se prépare, sans date annoncée.</p>
+    <ul class="soon">
+      <li>Un trait encore plus régulier sous le doigt sur certaines tablettes.</li>
+      <li>Une courbe de pression réglable pour les stylets.</li>
+      <li>Une règle et une ellipse à manipuler librement.</li>
+      <li>Un style propre à chaque brosse, dès les premiers millimètres du trait.</li>
+      <li>Des essais plus larges avec différents stylets et différentes tablettes.</li>
+    </ul>
+  </section>
+
+  <section class="wrap" id="questions">
+    <h2>Questions fréquentes</h2>
+    <p class="sub">Les réponses courtes.</p>
+    <details><summary>Est-ce vraiment gratuit ?</summary><p>Oui. Il n'y a ni abonnement, ni achat dans l'appli, ni publicité.</p></details>
+    <details><summary>Faut-il un stylet ?</summary><p>Non. Esquisse se prend en main au doigt. Avec un stylet, elle tient compte de la pression et de l'inclinaison.</p></details>
+    <details><summary>Ma tablette est ancienne. Ça marchera ?</summary><p>Esquisse vise les appareils modestes : 2 Go de mémoire et Android 10 ou plus suffisent. Chaque tablette est différente, et nous continuons de la tester sur du matériel ancien.</p></details>
+    <details><summary>Que deviennent mes dessins ?</summary><p>Ils restent sur votre appareil. Rien n'est envoyé, puisque l'appli n'a pas accès à Internet. Pour les mettre à l'abri, enregistrez un carnet dans un fichier.</p></details>
+    <details><summary>Puis-je continuer un dessin commencé dans un autre logiciel ?</summary><p>Souvent, oui : Esquisse ouvre les fichiers à calques OpenRaster (lus par Krita ou GIMP) et PSD. Ces fonctions viennent d'être mises en place et restent à éprouver sur davantage d'appareils.</p></details>
+    <details><summary>Qui est derrière Esquisse ?</summary><p>Esquisse est conçue par Pilmil Studio, en France, qui publie des applis libres qui fonctionnent hors ligne.</p></details>
+    <p class="doc-link" style="margin-top:var(--space-3)">Pour les curieux : <a href="https://github.com/Pilmil-Studio/esquisse/tree/main/docs">la documentation technique</a> et <a href="sources.html">les choix de conception</a>.</p>
   </section>
 </main>
 
 <footer class="wrap foot">
   <p><img src="pilmil-logo.svg" alt="" width="20" height="20" style="vertical-align:-4px;margin-right:6px">Esquisse fait partie des applis de <a href="https://pilmil-studio.github.io/">Pilmil Studio</a> (France).</p>
-  <p>Contact : pilmil.studio@proton.me · <a href="https://github.com/Pilmil-Studio/esquisse/blob/main/LICENSE">Licence MPL-2.0</a></p>
+  <p><a href="confidentialite.html">Confidentialité</a> · <a href="sources.html">Sources</a> · <a href="https://github.com/Pilmil-Studio/esquisse">Code source</a> · <a href="https://github.com/Pilmil-Studio/esquisse/blob/main/LICENSE">Licence MPL-2.0</a> · Contact : pilmil.studio@proton.me</p>
 </footer>
 
 <script>
