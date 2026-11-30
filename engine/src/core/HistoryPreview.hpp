@@ -18,9 +18,15 @@ class CpuRenderBackend;
 
 /// Aperçus de la frise d'historique. Garde un moteur temporaire CPU persistant et un curseur « étape
 /// rejouée » : demander l'étape s ≥ curseur ne rejoue que les enregistrements manquants.
-/// Pas de points de reprise dans cette version : une étape en arrière réinitialise le moteur
-/// temporaire et rejoue 0..s (coût O(s)). La frise se parcourt surtout par petits pas ; un cache LRU
-/// de vignettes par (étape, taille) rend instantanés les retours sur les étapes déjà vues.
+/// Points de reprise : au passage des multiples de K étapes (K adaptatif), l'état du moteur temporaire
+/// (tuiles de tous les calques, calques, piles undo/redo) est figé dans un instantané compressé. Reculer
+/// vers une étape inédite restaure l'instantané le plus proche en amont puis rejoue au plus K étapes.
+/// Instantanés : tuiles uniformes en 4 octets, tuiles mixtes en LZ4, tuiles inchangées d'un instantané
+/// à l'autre partagées (shared_ptr, détectées par empreinte 64 bits) ; les entrées undo/redo sont
+/// versées dans `undo.pack` du dossier temporaire, l'instantané ne garde que leurs poignées.
+/// Budget : instantanés <= kMaxSnapshotBytes ; au-delà, K double (on garde les multiples du nouveau K)
+/// puis, à défaut, on évince les plus éloignés du curseur. Un cache LRU de vignettes par (étape, taille)
+/// rend instantanés les retours sur les étapes déjà vues (vignettes <= kMaxThumbBytes).
 /// Thread moteur uniquement. Possédé par `Engine` (`historyPreview_`), libéré par `historyPreviewEnd()`.
 class HistoryPreviewCache {
 public:
@@ -35,6 +41,20 @@ public:
     static constexpr std::size_t kMaxThumbs = 32;
     static constexpr std::size_t kMaxThumbBytes = 8u * 1024u * 1024u;
     static constexpr std::uint32_t kMaxBudgetBytes = 24u * 1024u * 1024u;
+    // Instantanés + vignettes = au plus 24 Mo (16 + 8).
+    static constexpr std::size_t kMaxSnapshotBytes = 8u * 1024u * 1024u;  // + 8 Mo de vignettes + moteur temporaire : reste sous ~40 Mo au total
+    static constexpr int kInitialStride = 8;
+    static constexpr int kMaxStride = 1024;
+
+    struct Stats {
+        std::size_t snapshotBytes = 0;
+        std::size_t thumbBytes = 0;
+        std::size_t peakBytes = 0;      // plus haut de snapshotBytes + thumbBytes
+        std::size_t snapshotCount = 0;
+        int stride = 0;
+        std::uint32_t enginePoolBytes = 0;   // mémoire du magasin de tuiles du moteur temporaire
+    };
+    Stats stats() const;
 
 private:
     struct Thumb {
@@ -45,7 +65,16 @@ private:
         std::vector<std::uint8_t> rgba;
     };
 
+    struct Snapshot;
+    struct SnapTile;
+
     int reloadJournalIfChanged();
+    bool takeSnapshot(int step, std::size_t idx);
+    bool restoreSnapshot(const Snapshot& snap);
+    void clearSnapshots();
+    void enforceSnapshotBudget();
+    std::size_t snapshotBytes() const;
+    void notePeak();
     int rebuildTempEngine();
     void destroyTempEngine();
     bool presentOptionsChanged() const;
@@ -65,6 +94,10 @@ private:
 
     int cursorStep_ = 0;                 // dernière étape rejouée dans engine_
     std::size_t cursorIdx_ = 0;          // enregistrements déjà rejoués
+
+    std::vector<std::unique_ptr<Snapshot>> snapshots_;   // triés par étape croissante ; [0] = étape 0
+    int stride_ = kInitialStride;
+    std::size_t peakBytes_ = 0;
 
     std::list<Thumb> thumbs_;            // tête = plus récent
     std::size_t thumbBytes_ = 0;

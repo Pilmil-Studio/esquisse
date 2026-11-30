@@ -2393,6 +2393,20 @@ void Engine::historyPreviewEnd() {
     historyPreview_.reset();
 }
 
+HistoryPreviewStats Engine::historyPreviewStats() const {
+    HistoryPreviewStats out;
+    if (historyPreview_) {
+        const HistoryPreviewCache::Stats st = historyPreview_->stats();
+        out.snapshotBytes = st.snapshotBytes;
+        out.thumbBytes = st.thumbBytes;
+        out.peakBytes = st.peakBytes;
+        out.snapshotCount = st.snapshotCount;
+        out.stride = st.stride;
+        out.enginePoolBytes = st.enginePoolBytes;
+    }
+    return out;
+}
+
 int Engine::historyPreviewReference(int step, int maxSide, std::uint8_t* out, int* outW, int* outH) {
     if (!docOpen_ || !tileStore_ || strokeActive_ || !deferredReplay_.empty()) {
         return ES_ERR_STATE;

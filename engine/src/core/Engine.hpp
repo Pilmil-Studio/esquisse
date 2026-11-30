@@ -27,6 +27,15 @@ namespace esquisse {
 
 class HistoryPreviewCache;
 
+struct HistoryPreviewStats {
+    std::size_t snapshotBytes = 0;
+    std::size_t thumbBytes = 0;
+    std::size_t peakBytes = 0;
+    std::size_t snapshotCount = 0;
+    int stride = 0;
+    std::uint32_t enginePoolBytes = 0;
+};
+
 class Engine {
 public:
     static constexpr std::size_t kMaxUndoRamBytes = 8u * 1024u * 1024u;
@@ -89,6 +98,8 @@ public:
     int historyFork(int step, const char* destDir);
     int historyPreview(int step, int maxSide, std::uint8_t* out, int* outW, int* outH);
     void historyPreviewEnd();
+    // Mémoire de la prévisualisation (instantanés + vignettes), pour les tests ; zéros si fermée.
+    HistoryPreviewStats historyPreviewStats() const;
     // Ancienne implémentation (rejeu complet à chaque appel), gardée comme référence pour les tests.
     int historyPreviewReference(int step, int maxSide, std::uint8_t* out, int* outW, int* outH);
     int timelapseOpen(int maxSide, int strokesPerFrame);
