@@ -120,6 +120,112 @@ class DisplayResamplerTest {
         assertTrue("p90/p10 = $ratio", ratio <= 1.4)
     }
 
+    /** Une image toutes les 1000/60 ms, un réel livré par image avec l'âge [ageMs] ; renvoie le nombre d'images jouées. */
+    private fun feedAges(r: DisplayResampler, ageMs: Double, frames: Int, startFrame: Double = 100.0) {
+        val out = RawSampleBuffer(64)
+        for (k in 0 until frames) {
+            val f = startFrame + k * 1000.0 / 60.0
+            r.push(k.toFloat(), 0f, f - ageMs)
+            r.drain(f, out)
+            out.clear()
+        }
+    }
+
+    @Test
+    fun delayFollowsTheAgeOfTheNewestRealSample() {
+        val r = DisplayResampler()
+        r.start(0f, 0f, 0.0)
+        feedAges(r, 12.0, 10)
+        assertEquals(13.0, r.delayMs, 0.01) // p90 des âges (12) + 1 ms
+        // La livraison s'améliore : les anciens âges sortent de la fenêtre de 30.
+        feedAges(r, 4.0, 40, startFrame = 1000.0)
+        assertEquals(6.0, r.delayMs, 1e-9) // 4 + 1 = 5, borné à 6
+    }
+
+    @Test
+    fun delayUsesNinetiethPercentileOfAges() {
+        val r = DisplayResampler()
+        r.start(0f, 0f, 0.0)
+        val out = RawSampleBuffer(64)
+        // 30 âges : 27 à 8 ms et 3 à 20 ms. Le 90e centile (rang 27) reste à 8 ms : un âge isolé ne compte pas.
+        for (k in 0 until 30) {
+            val f = 100.0 + k * 16.0
+            r.push(k.toFloat(), 0f, f - (if (k % 10 == 9) 20.0 else 8.0))
+            r.drain(f, out)
+            out.clear()
+        }
+        assertEquals(9.0, r.delayMs, 0.01)
+    }
+
+    @Test
+    fun delayIsBoundedWhateverTheAges() {
+        val r = DisplayResampler()
+        r.start(0f, 0f, 0.0)
+        feedAges(r, 80.0, 40)
+        assertEquals(30.0, r.delayMs, 1e-9)
+        r.start(0f, 0f, 0.0)
+        feedAges(r, 1.0, 40)
+        assertEquals(6.0, r.delayMs, 1e-9)
+    }
+
+    @Test
+    fun delayStartsOnTheIntervalFormulaUntilFiveAgesAreKnown() {
+        val r = DisplayResampler()
+        r.start(0f, 0f, 0.0)
+        val out = RawSampleBuffer(64)
+        // Intervalles de 8 ms : ancienne formule 1,25 x 8 = 10 ; âges de 25 ms, ignorés tant qu'il y en a moins de 5.
+        for (k in 1..4) {
+            val t = k * 8.0
+            r.push(k.toFloat(), 0f, t)
+            r.drain(t + 25.0, out)
+            out.clear()
+        }
+        assertEquals(10.0, r.delayMs, 1e-9)
+        r.push(5f, 0f, 40.0)
+        r.drain(65.0, out) // 5e âge
+        assertEquals(26.0, r.delayMs, 1e-9)
+    }
+
+    @Test
+    fun drainWithoutNewRealSampleAddsNoAge() {
+        val r = DisplayResampler()
+        r.start(0f, 0f, 0.0)
+        val out = RawSampleBuffer(64)
+        r.push(1f, 0f, 8.0)
+        for (k in 0 until 20) {
+            r.drain(100.0 + k * 16.0, out) // aucun réel nouveau après le premier : un seul âge
+            out.clear()
+        }
+        assertEquals(10.0, r.delayMs, 1e-9) // moins de 5 âges : formule de départ
+    }
+
+    @Test
+    fun beginForgetsTheAges() {
+        val r = DisplayResampler()
+        r.start(0f, 0f, 0.0)
+        feedAges(r, 20.0, 10)
+        assertEquals(21.0, r.delayMs, 0.01)
+        r.start(0f, 0f, 5000.0)
+        assertEquals(10.0, r.delayMs, 1e-9)
+    }
+
+    @Test
+    fun steadyAdvanceAt120HzWithDeliveryJitter() {
+        for (seed in 10L..14L) {
+            val ratio = runScenario(1000.0 / 120.0, 1.0, 5.0, 3.0, resample = true, seed = seed)
+            assertTrue("seed $seed : p90/p10 = $ratio", ratio <= 1.4)
+        }
+    }
+
+    @Test
+    fun steadyAdvanceWithLateDeliveryShiftedBy12Ms() {
+        // Livraison décalée : d suit l'âge et la pointe reste régulière.
+        for (period in doubleArrayOf(1000.0 / 120.0, 10.0, 1000.0 / 90.0)) {
+            val ratio = runScenario(period, 1.0, 12.0, 2.0, resample = true, seed = 21)
+            assertTrue("période $period : p90/p10 = $ratio", ratio <= 1.4)
+        }
+    }
+
     @Test
     fun emittedTimesAreStrictlyIncreasing() {
         val times = ArrayList<Double>()

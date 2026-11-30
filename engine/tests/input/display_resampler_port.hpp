@@ -1,6 +1,6 @@
 // Port C++ fidèle de app/src/main/kotlin/fr/pilmil/esquisse/input/DisplayResampler.kt
-// Version portée : dernier commit touchant ce fichier = f0df8c2b640d671ef7d84f6e2f1b5bcbb8efbb0b
-// (git log -1 --format=%H -- app/src/main/kotlin/fr/pilmil/esquisse/input/DisplayResampler.kt).
+// Version portée : DisplayResampler.kt avec d = 90e centile des âges + 1 ms (modification de la branche
+// perf/fluidite-moteur, au-dessus de f0df8c2b640d671ef7d84f6e2f1b5bcbb8efbb0b ; voir git log -1 --format=%H -- ce fichier Kotlin).
 // À resynchroniser à la main si le Kotlin change : mêmes constantes, mêmes gardes, même ordre des opérations.
 // Différence de forme seulement : RawSampleBuffer (Kotlin) devient std::vector<ResamplerSample>.
 #pragma once
@@ -29,13 +29,29 @@ public:
     static constexpr int kMinIntervals = 3;
     static constexpr double kHoldMinGapMs = 12.0;
     static constexpr int kWindow = 15;
+    static constexpr int kMinAges = 5;
+    static constexpr double kAgeMarginMs = 1.0;
+    static constexpr int kAgeWindow = 30;
 
     explicit DisplayResamplerPort(int capacity = kDefaultCapacity)
         : capacity_(capacity), buf_(static_cast<std::size_t>(capacity)) {}
 
+    // Diagnostic du banc (absent du Kotlin) : nombre de drains et de drains sans échantillon synthétique.
+    int drains = 0;
+    int drainsNoSynthetic = 0;
+    // Faux : ancienne formule de d (1,25 x médiane des intervalles), pour comparer avant/après dans le banc.
+    bool useAgeDelay = true;
+
     int pendingCount() const { return size_ + static_cast<int>(spill_.size()); }
 
     double delayMs() const {
+        if (useAgeDelay && ageCount_ >= kMinAges) {
+            std::array<float, kAgeWindow> sorted{};
+            for (int i = 0; i < ageCount_; ++i) sorted[i] = ages_[i];
+            std::sort(sorted.begin(), sorted.begin() + ageCount_);
+            const double p90 = static_cast<double>(sorted[(9 * ageCount_ + 9) / 10 - 1]);
+            return std::clamp(p90 + kAgeMarginMs, kMinDelayMs, kMaxDelayMs);
+        }
         if (intervalCount_ < kMinIntervals) return kDefaultDelayMs;
         std::array<float, kWindow> sorted{};
         for (int i = 0; i < intervalCount_; ++i) sorted[i] = intervals_[i];
@@ -50,6 +66,9 @@ public:
         spill_.clear();
         intervalCount_ = 0;
         intervalPos_ = 0;
+        ageCount_ = 0;
+        agePos_ = 0;
+        newRealSinceDrain_ = false;
         prev_ = s;
         lastSentT_ = s.t;
         maxT_ = s.t;
@@ -63,6 +82,9 @@ public:
         spill_.clear();
         intervalCount_ = 0;
         intervalPos_ = 0;
+        ageCount_ = 0;
+        agePos_ = 0;
+        newRealSinceDrain_ = false;
         lastSentT_ = -std::numeric_limits<double>::infinity();
         maxT_ = -std::numeric_limits<double>::infinity();
         started_ = false;
@@ -78,6 +100,7 @@ public:
         }
         lastRealT_ = s.t;
         maxT_ = s.t;
+        newRealSinceDrain_ = true;
         if (size_ == capacity_) {
             spill_.push_back(buf_[static_cast<std::size_t>(head_)]);
             head_ = (head_ + 1) % capacity_;
@@ -90,6 +113,14 @@ public:
 
     void drain(double frameMs, std::vector<ResamplerSample>& out) {
         if (!started_) return;
+        ++drains;
+        bool synthetic = false;
+        if (newRealSinceDrain_) {
+            ages_[agePos_] = static_cast<float>(frameMs - lastRealT_);
+            agePos_ = (agePos_ + 1) % kAgeWindow;
+            if (ageCount_ < kAgeWindow) ++ageCount_;
+            newRealSinceDrain_ = false;
+        }
         const double tAff = frameMs - delayMs();
         emitSpill(out);
         while (size_ > 0 && buf_[static_cast<std::size_t>(head_)].t <= tAff) {
@@ -111,7 +142,9 @@ public:
             out.push_back(o);
             // prev_ reste le voisin réel de gauche.
             lastSentT_ = tAff;
+            synthetic = true;
         }
+        if (!synthetic) ++drainsNoSynthetic;
     }
 
     void flush(std::vector<ResamplerSample>& out) {
@@ -165,6 +198,10 @@ private:
     double maxT_ = -std::numeric_limits<double>::infinity();
     double lastRealT_ = 0.0;
     bool started_ = false;
+    std::array<float, kAgeWindow> ages_{};
+    int ageCount_ = 0;
+    int agePos_ = 0;
+    bool newRealSinceDrain_ = false;
     std::array<float, kWindow> intervals_{};
     int intervalCount_ = 0;
     int intervalPos_ = 0;

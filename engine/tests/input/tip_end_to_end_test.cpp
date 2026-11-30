@@ -115,12 +115,14 @@ struct Stats {
     std::vector<double> adv;      // avancée de la pointe par image (px), phases retenues
     std::vector<double> norm;     // avancée de la pointe / avancée du doigt (accélérations)
     std::vector<double> lag;      // retard en ms
+    int drains = 0, noSynthetic = 0;   // rééchantillonneur : images sans échantillon synthétique
+    double noSynthShare() const { return drains > 0 ? static_cast<double>(noSynthetic) / drains : 0.0; }
 };
 
 // Une exécution : renvoie les mesures de la phase retenue.
 // cutScale : 0 = livraison sans gigue de coupe (toujours image - 5 ms). Sert au diagnostic des causes.
 void runOnce(const Gesture& gs, int brush, const Sensor& sn, bool resample, unsigned seed, Stats& st,
-             double cutScale = 1.0) {
+             double cutScale = 1.0, bool legacyDelay = false) {
     test::TempDir dir;
     TipBackend backend;
     es_config cfg{};
@@ -189,6 +191,7 @@ void runOnce(const Gesture& gs, int brush, const Sensor& sn, bool resample, unsi
 
     ASSERT_EQ(eng.beginStroke(brush, 6.0f, 0xFF000000u, 1.0f, 7u, kView, &raw[0]), ES_OK);
     test::DisplayResamplerPort rs;
+    rs.useAgeDelay = !legacyDelay;
     rs.begin(toPort(raw[0]));
 
     std::vector<Frame> frames;
@@ -236,6 +239,8 @@ void runOnce(const Gesture& gs, int brush, const Sensor& sn, bool resample, unsi
     }
     eng.endStroke();
 
+    st.drains += rs.drains;
+    st.noSynthetic += rs.drainsNoSynthetic;
     for (std::size_t i = 1; i < frames.size(); ++i) {
         const Frame& a = frames[i - 1];
         const Frame& b = frames[i];
@@ -280,26 +285,30 @@ TEST(TipEndToEnd, RegularityAndLagWithDisplayResampler) {
     constexpr int kSeeds = 3;
 
     std::printf("\nBanc bout en bout (60 Hz, stabilisation 25 %%, corde 0, QuickShape actif). Avancee par image, phases hors %.0f ms de bord.\n"
-                "RS = avec rééchantillonnage, DIR = envoi direct. r = p90/p10 ; sd = ecart-type relatif ; retard en ms (p50/p90/max).\n"
-                "%-6s %-7s %-6s %-10s | %6s %5s %5s %5s %5s | %6s %5s | %3s\n",
-                kEdgeMs, "capteur", "chemin", "vitesse", "brosse", "RS r", "RS sd", "lg50", "lg90", "lgMax", "DIR r", "DIR sd", "n");
+                "RS = rééchantillonneur (d = p90 des ages + 1 ms), AV = ancien d (1,25 x mediane), DIR = envoi direct.\n"
+                "r = p90/p10 ; sd = ecart-type relatif ; lg = retard en ms (p50/p90) ; ss = part d'images sans synthetique (%%).\n"
+                "%-6s %-6s %-9s %-9s | %5s %5s %5s %5s %5s | %5s %5s %5s %5s | %5s %5s\n",
+                kEdgeMs, "capteur", "chemin", "vitesse", "brosse", "RS r", "RS sd", "lg50", "lg90", "ss%", "AV r", "lg50", "lg90",
+                "ss%", "DIR r", "DIR sd");
     bool directWitness = false;
     for (const Sensor& sn : sensors) {
         for (const Gesture& gs : gestures) {
             for (const auto& br : brushes) {
-                Stats rs, dir;
+                Stats rs, av, dir;
                 for (unsigned seed = 1; seed <= kSeeds; ++seed) {
                     runOnce(gs, br.first, sn, true, 100u * seed + 7u, rs);
+                    runOnce(gs, br.first, sn, true, 100u * seed + 7u, av, 1.0, true);
                     runOnce(gs, br.first, sn, false, 100u * seed + 7u, dir);
                 }
                 const bool inf = !gs.constant;
                 const double rRs = inf ? ratio(rs.norm) : ratio(rs.adv);
+                const double rAv = inf ? ratio(av.norm) : ratio(av.adv);
                 const double rDir = inf ? ratio(dir.norm) : ratio(dir.adv);
-                const double sdRs = relStd(inf ? rs.norm : rs.adv);
-                const double sdDir = relStd(inf ? dir.norm : dir.adv);
-                std::printf("%3.0fHz  %-6s %-10s %-9s | %6.2f %5.2f %5.1f %5.1f %5.1f | %6.2f %5.2f | %3zu%s\n", sn.hz,
-                            gs.path.c_str(), (gs.speed + " px/ms").c_str(), br.second, rRs, sdRs, pct(rs.lag, 0.5),
-                            pct(rs.lag, 0.9), pct(rs.lag, 1.0), rDir, sdDir, rs.adv.size(), inf ? "  (accel : avancee normalisee par celle du doigt, informatif)" : "");
+                std::printf("%3.0fHz  %-6s %-9s %-9s | %5.2f %5.2f %5.1f %5.1f %5.1f | %5.2f %5.1f %5.1f %5.1f | %5.2f %5.2f%s\n", sn.hz,
+                            gs.path.c_str(), (gs.speed + " px/ms").c_str(), br.second, rRs, relStd(inf ? rs.norm : rs.adv),
+                            pct(rs.lag, 0.5), pct(rs.lag, 0.9), 100.0 * rs.noSynthShare(), rAv, pct(av.lag, 0.5),
+                            pct(av.lag, 0.9), 100.0 * av.noSynthShare(), rDir, relStd(inf ? dir.norm : dir.adv),
+                            inf ? "  (accel : avancee normalisee, informatif)" : "");
                 if (gs.constant) {
                     EXPECT_LE(rRs, 1.4) << sn.hz << " Hz " << gs.path << " " << gs.speed << " " << br.second;
                     if (rDir > 1.3) directWitness = true;
