@@ -134,10 +134,13 @@ class SelectionController(
 
     private fun idle(): Boolean = active && transform == null && !beginPending
 
+    /** Sélection modifiable : hors transformation (le moteur refuse tout pendant une transformation). */
+    private fun editable(): Boolean = transform == null && !beginPending
+
     // ---- Modifier la sélection ----
 
     private fun selectionOp(engineOp: (fr.pilmil.esquisse.engine.EsquisseEngine) -> Int, onOk: () -> Unit) {
-        if (!idle()) return
+        if (!editable()) return
         view.runOnEngine { e ->
             val rc = engineOp(e)
             view.post {
@@ -155,7 +158,11 @@ class SelectionController(
     fun invert() = selectionOp({ it.selectionInvert() }) { model.invert() }
     fun clear() = selectionOp({ it.selectionClear() }) { model.clear() }
 
+    /** Croix du badge « Dans la sélection » : désélectionner depuis l'outil de dessin. */
+    fun deselect() = clear()
+
     private fun applyLasso(xy: FloatArray) {
+        if (!idle()) return
         val m = mode
         selectionOp({ it.selectionLasso(xy, xy.size / 2, m.engineCode) }) { model.applyLasso(xy, m.engineCode) }
     }
@@ -249,12 +256,40 @@ class SelectionController(
         g.writeMatrix(m)
         transform = null
         updateMode()
+        // La sélection suit le contenu : ses polygones passent par la matrice validée (absence de sélection : inchangée).
+        val moved = if (g.isIdentity) null else model.transformedSnapshot(m)
         view.runOnEngine(redraw = true) { e ->
             e.transformUpdate(m)
             val rc = e.transformCommit()
             if (rc < 0 && e.transformActive()) e.transformCancel()
-            view.post { if (rc >= 0) afterOperation() else reportOp(rc) }
+            val followed = moved != null && rc >= 0 && rebuildSelection(e, moved)
+            if (moved != null && rc >= 0 && !followed) e.selectionClear()
+            view.post {
+                if (rc >= 0) {
+                    if (moved != null) {
+                        if (followed) model.restore(moved) else model.clear()
+                        bump()
+                    }
+                    afterOperation()
+                } else {
+                    reportOp(rc)
+                }
+            }
         }
+    }
+
+    /**
+     * Renvoie au moteur la sélection transformée : désélectionner, partir d'une sélection vide (inverser une absence de
+     * sélection), ajouter ou retirer chaque polygone dans l'ordre, puis inverser si besoin. Faux au premier refus.
+     */
+    private fun rebuildSelection(e: fr.pilmil.esquisse.engine.EsquisseEngine, snap: SelectionModel.Snapshot): Boolean {
+        if (e.selectionClear() < 0 || e.selectionInvert() < 0) return false
+        for (p in snap.polygons) {
+            val mode = if (p.subtract) EsquisseConstants.SELECTION_SUBTRACT else EsquisseConstants.SELECTION_ADD
+            if (e.selectionLasso(p.xy, p.pointCount, mode) < 0) return false
+        }
+        if (snap.inverted && e.selectionInvert() < 0) return false
+        return true
     }
 
     fun cancelTransform() {
@@ -310,10 +345,9 @@ class SelectionController(
     override fun lassoMove(cx: Float, cy: Float) {
         val n = lasso.count
         if (n > 0) {
+            // Pas minimal de 2,5 px d'écran, quel que soit le zoom (points historiques compris).
             val minD = LASSO_MIN_STEP_PX / view.currentTransform.zoom
-            val dx = cx - lasso.x(n - 1)
-            val dy = cy - lasso.y(n - 1)
-            if (dx * dx + dy * dy < minD * minD) return
+            if (!SelectionModel.isFarEnough(lasso.x(n - 1), lasso.y(n - 1), cx, cy, minD)) return
         }
         lasso.add(cx, cy)
     }

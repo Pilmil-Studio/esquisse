@@ -118,6 +118,9 @@ bool CpuRenderBackend::init(int canvasW, int canvasH) {
     finalTy_ = 0;
     finalTileBuf_.clear();
     hasPrevDirectDab_ = false;
+    selActive_ = false;
+    selTilesX_ = (canvasW_ + kTileSize - 1) / kTileSize;
+    selTiles_.clear();
 
     if (!customScreenSize_ || screenW_ <= 0 || screenH_ <= 0) {
         screenW_ = canvasW_;
@@ -162,6 +165,8 @@ void CpuRenderBackend::release() {
     finalTx_ = 0;
     finalTy_ = 0;
     hasPrevDirectDab_ = false;
+    selActive_ = false;
+    selTiles_.clear();
     pendingReadbacks_.clear();
     style_ = StrokeStyle{};
 }
@@ -344,6 +349,49 @@ void CpuRenderBackend::applyWetToPixel(std::uint8_t* rgba, std::uint16_t wetU16)
     }
 }
 
+void CpuRenderBackend::setSelectionActive(bool active) {
+    selActive_ = active;
+    if (!active) {
+        selTiles_.clear();
+    }
+}
+
+void CpuRenderBackend::setSelectionTile(int tx, int ty, const std::uint8_t* cov) {
+    if (!ready_ || tx < 0 || ty < 0 || tx >= selTilesX_) {
+        return;
+    }
+    const int key = ty * selTilesX_ + tx;
+    if (cov == nullptr) {
+        selTiles_.erase(key);
+        return;
+    }
+    selTiles_[key].assign(cov, cov + kTileSize * kTileSize);
+}
+
+std::uint8_t CpuRenderBackend::selectionCoverage(int x, int y) const noexcept {
+    if (!selActive_) {
+        return 255;
+    }
+    const auto it = selTiles_.find((y / kTileSize) * selTilesX_ + (x / kTileSize));
+    if (it == selTiles_.end()) {
+        return 0;
+    }
+    return it->second[static_cast<std::size_t>(y % kTileSize) * kTileSize +
+                      static_cast<std::size_t>(x % kTileSize)];
+}
+
+// wet × couverture / 255, arrondi au plus proche ; identique au bit près quand la sélection n'est pas active.
+std::uint16_t CpuRenderBackend::maskWet(std::uint16_t w, int x, int y) const noexcept {
+    if (!selActive_ || w == 0) {
+        return w;
+    }
+    const std::uint8_t c = selectionCoverage(x, y);
+    if (c == 255) {
+        return w;
+    }
+    return static_cast<std::uint16_t>((static_cast<std::uint32_t>(w) * c + 127u) / 255u);
+}
+
 void CpuRenderBackend::commitWet(const CanvasRect& r) {
     if (!ready_) {
         return;
@@ -358,7 +406,10 @@ void CpuRenderBackend::commitWet(const CanvasRect& r) {
             const std::size_t pixelIdx = rowIdx + static_cast<std::size_t>(x);
             std::uint16_t& w = wet_[pixelIdx];
             if (w != 0) {
-                applyWetToPixel(active_.data() + pixelIdx * kTileChannels, w);
+                const std::uint16_t eff = maskWet(w, x, y);
+                if (eff != 0) {
+                    applyWetToPixel(active_.data() + pixelIdx * kTileChannels, eff);
+                }
                 w = 0;
             }
         }
@@ -597,7 +648,11 @@ void CpuRenderBackend::finalTileBegin(int tx, int ty) {
                 active_[rgbaIdx + 2],
                 active_[rgbaIdx + 3],
             };
-            const std::uint16_t w = wet_[canvasIdx];
+            std::uint16_t w = wet_[canvasIdx];
+            if (w != 0 && selActive_) {
+                w = maskWet(w, static_cast<int>(canvasIdx % static_cast<std::size_t>(canvasW_)),
+                            static_cast<int>(canvasIdx / static_cast<std::size_t>(canvasW_)));
+            }
             if (w != 0) {
                 applyWetToPixel(act, w);
             }
@@ -737,7 +792,10 @@ void CpuRenderBackend::stampDirect(const Dab* dabs, int n, const DirectParams& p
                 if (cov <= 0.0f) {
                     continue;
                 }
-                const float k = std::clamp(cov * clampedFlow * strength, 0.0f, 1.0f);
+                float k = std::clamp(cov * clampedFlow * strength, 0.0f, 1.0f);
+                if (selActive_) {
+                    k *= static_cast<float>(selectionCoverage(x, y)) / 255.0f;
+                }
                 if (k <= 0.0f) {
                     continue;
                 }
@@ -908,7 +966,16 @@ void CpuRenderBackend::drawScreenOnlyDab(const Dab& dab, const double invView[9]
             if (cov <= 0.0f) {
                 continue;
             }
-            const std::uint8_t cFlow = pixel_math::floatToByte(cov * clampedFlow);
+            std::uint8_t cFlow = pixel_math::floatToByte(cov * clampedFlow);
+            if (selActive_) {
+                // Le tampon provisoire est limité à la sélection comme le sera le trait fusionné.
+                const int ix = static_cast<int>(std::floor(cx));
+                const int iy = static_cast<int>(std::floor(cy));
+                if (ix < 0 || iy < 0 || ix >= canvasW_ || iy >= canvasH_) {
+                    continue;
+                }
+                cFlow = pixel_math::mul255(cFlow, selectionCoverage(ix, iy));
+            }
             const std::uint8_t a = pixel_math::mul255(cFlow, opByte);
             if (a == 0) {
                 continue;
@@ -1117,7 +1184,11 @@ void CpuRenderBackend::present(const float view[9], const CanvasRect& dirty,
                         active_[rgbaIdx + 2],
                         active_[rgbaIdx + 3],
                     };
-                    const std::uint16_t w = wet_[canvasIdx];
+                    std::uint16_t w = wet_[canvasIdx];
+                    if (w != 0 && selActive_) {
+                        w = maskWet(w, static_cast<int>(canvasIdx % static_cast<std::size_t>(canvasW_)),
+                                    static_cast<int>(canvasIdx / static_cast<std::size_t>(canvasW_)));
+                    }
                     if (w != 0) {
                         applyWetToPixel(act, w);
                     }

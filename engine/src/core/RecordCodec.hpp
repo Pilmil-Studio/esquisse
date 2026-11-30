@@ -37,6 +37,13 @@ inline constexpr std::uint8_t kSelectionRecordVersion = 1;
  *    - v3 uniquement (+4 octets) : stabilization:f32
  *    - v4 uniquement (+2 octets) : startStyle:u8, endStyle:u8 (0=Legacy, 1=Round, 2=Soft, 3=Tapered) ;
  *      absents en v1 à v3 : Legacy (comportement d'avant les styles de trait)
+ *    - v6 (v5 + bloc « sélection », voir 7) : la sélection active pendant le trait. Les traits, la gomme, l'estompe
+ *      et l'aquarelle sont limités à sa couverture (peindre dans la sélection, partie C). Écrite seulement si une
+ *      sélection existe : sans sélection la charge utile reste en v5, octet pour octet (anciens journaux inchangés).
+ *      Choix : la description complète est répétée dans chaque STROKE_BEGIN / FILL concerné (plutôt qu'un
+ *      enregistrement SELECTION_STATE à état) : comme SELECTION_ERASE / TRANSFORM, chaque enregistrement se rejoue seul,
+ *      sans dépendre de ce qui précède (point de reprise, aperçu de la frise, rejeu partiel). Coût : un trait sous
+ *      sélection pèse ~8 octets par point de contour de plus dans le journal.
  *    - v5 (+4 octets) : tiltResponse:f32 (0..1, réponse du tampon à l'inclinaison) ; absent en v1 à v4 : 0, donc
  *      l'inclinaison n'a aucun effet et les anciens journaux se rejouent au pixel près.
  *
@@ -67,9 +74,11 @@ inline constexpr std::uint8_t kSelectionRecordVersion = 1;
  *                       flags:u8 (b0=visible, b1=alpha_lock, b2=clip) -> 15 octets
  *      - SetName (6) : name_len:u32, utf8[name_len]
  *
- * 5. FILL (26 octets) :
- *    - version:u8 (= 2)
+ * 5. FILL (26 octets, v3 : 26 + bloc sélection) :
+ *    - version:u8 (= 2 ou 3)
  *    - layer_id:u32, cx:f32, cy:f32, argb:u32, tolerance:f32, gap_px:i32 (u32), reference_all:u8 (0|1)
+ *    - v3 uniquement : bloc « sélection » (voir 7) : la sélection active ; le remplissage est multiplié par sa couverture.
+ *      Écrite seulement si une sélection existe : sans sélection la charge utile reste en v2, octet pour octet.
  *
  * 6. IMPORT (14 + path_len octets) :
  *    - version:u8 (= 2)
@@ -102,6 +111,7 @@ struct StrokeBeginPayload {
     float symmetryCy = 0.0f;
     std::int32_t symmetryRadialCount = 0;
     float stabilization = 0.0f; // v3 : niveau de stabilisation [0,1] (0 pour les anciens journaux)
+    SelectionDesc selection{};  // v6 : sélection active pendant le trait (whole = pas de sélection : charge utile v5)
 };
 
 enum class LayerOpKind : std::uint8_t {
@@ -133,6 +143,7 @@ struct FillPayload {
     float tolerance = 0.0f;
     std::int32_t gapPx = 0;
     bool referenceAll = false;
+    SelectionDesc selection{};  // v3 : sélection active pendant le remplissage (whole = pas de sélection : charge utile v2)
 };
 
 struct ImportPayload {

@@ -268,6 +268,9 @@ public:
 
     void stampDirect(const Dab* dabs, int n, const DirectParams& params) override;
 
+    void setSelectionActive(bool active) override;
+    void setSelectionTile(int tx, int ty, const std::uint8_t* cov) override;
+
     bool liftedBegin(int originX, int originY, int texW, int texH, int texel) override;
     void liftedUploadRect(int x, int y, int w, int h, const std::uint8_t* rgba) override;
     void liftedSetTransform(const float m[6]) override;
@@ -311,6 +314,9 @@ private:
                           int copyW, int copyH, int localX, int localY,
                           const std::uint8_t* pixels, float opacity, BlendMode mode,
                           const std::uint8_t* clipBase) noexcept;
+    // Peindre dans la sélection : lie la couverture sur l'unité 7 pour le programme courant (ou désactive).
+    void bindSelection(GLint hasLoc, GLint texLoc) noexcept;
+    void unbindSelection() noexcept;
     int acquireFreePboSlot() noexcept;
     void completeEntryToCpu(ReadbackEntry& entry) noexcept;
 
@@ -341,6 +347,17 @@ private:
     GLuint clipBaseTex_ = 0; // R8 alloué uniquement si nécessaire
     GLuint clipBaseFbo_ = 0;
     GLint presentFilter_ = GL_NEAREST;
+
+    // Couverture de sélection R8 pleine toile, allouée à la première utilisation (peindre dans la sélection).
+    GLuint selTex_ = 0;
+    GLuint selFbo_ = 0;
+    bool selActive_ = false;
+    GLint commitWetHasSelLoc_ = -1, commitWetSelTexLoc_ = -1;
+    GLint commitPigHasSelLoc_ = -1, commitPigSelTexLoc_ = -1;
+    GLint finBegHasSelLoc_ = -1, finBegSelTexLoc_ = -1;
+    GLint dirHasSelLoc_ = -1, dirSelTexLoc_ = -1;
+    GLint presCanHasSelLoc_ = -1, presCanSelTexLoc_ = -1;
+    GLint presDabsHasSelLoc_ = -1, presDabsSelTexLoc_ = -1;
 
     // Aperçu de transformation (v3) : texture réduite du contenu soulevé, lue par texelFetch dans present()
     GLuint liftTex_ = 0;
@@ -669,6 +686,19 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     presDabsPaperTexLoc_ = glGetUniformLocation(presentDabsProg_, "uPaperTex");
     presDabsGrayscaleLoc_ = glGetUniformLocation(presentDabsProg_, "uGrayscale");
 
+    commitWetHasSelLoc_ = glGetUniformLocation(commitWetProg_, "uHasSel");
+    commitWetSelTexLoc_ = glGetUniformLocation(commitWetProg_, "uSelTex");
+    commitPigHasSelLoc_ = glGetUniformLocation(commitWetPigmentProg_, "uHasSel");
+    commitPigSelTexLoc_ = glGetUniformLocation(commitWetPigmentProg_, "uSelTex");
+    finBegHasSelLoc_ = glGetUniformLocation(finalBeginProg_, "uHasSel");
+    finBegSelTexLoc_ = glGetUniformLocation(finalBeginProg_, "uSelTex");
+    dirHasSelLoc_ = glGetUniformLocation(stampDirectProg_, "uHasSel");
+    dirSelTexLoc_ = glGetUniformLocation(stampDirectProg_, "uSelTex");
+    presCanHasSelLoc_ = glGetUniformLocation(presentCanvasProg_, "uHasSel");
+    presCanSelTexLoc_ = glGetUniformLocation(presentCanvasProg_, "uSelTex");
+    presDabsHasSelLoc_ = glGetUniformLocation(presentDabsProg_, "uHasSel");
+    presDabsSelTexLoc_ = glGetUniformLocation(presentDabsProg_, "uSelTex");
+
     return true;
 }
 
@@ -946,6 +976,9 @@ void GlesRenderBackendImpl::release() {
     delFbo(wetFbo_);
     delFbo(clipBaseFbo_);
     delFbo(finalTileFbo_);
+    delFbo(selFbo_);
+    delTex(selTex_);
+    selActive_ = false;
 
     delTex(belowTex_);
     delTex(activeTex_);
@@ -1036,6 +1069,75 @@ void GlesRenderBackendImpl::uploadActiveTile(int tx, int ty, const std::uint8_t*
         glBindTexture(GL_TEXTURE_2D, 0);
     }
     checkGlError("uploadActiveTile");
+}
+
+void GlesRenderBackendImpl::bindSelection(GLint hasLoc, GLint texLoc) noexcept {
+    const bool on = selActive_ && selTex_ != 0;
+    glUniform1i(hasLoc, on ? 1 : 0);
+    if (on) {
+        glUniform1i(texLoc, 7);
+        glActiveTexture(GL_TEXTURE7);
+        glBindTexture(GL_TEXTURE_2D, selTex_);
+        glActiveTexture(GL_TEXTURE0);
+    }
+}
+
+void GlesRenderBackendImpl::unbindSelection() noexcept {
+    if (selActive_ && selTex_ != 0) {
+        glActiveTexture(GL_TEXTURE7);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glActiveTexture(GL_TEXTURE0);
+    }
+}
+
+void GlesRenderBackendImpl::setSelectionActive(bool active) {
+    if (!ready_) {
+        return;
+    }
+    if (active && selTex_ == 0) {
+        // Tuiles jamais fournies = couverture 0 : la texture démarre vide.
+        ScopedFboViewport scoped;
+        if (!createRenderTarget(selTex_, selFbo_, GL_R8, GL_RED, GL_UNSIGNED_BYTE, canvasW_, canvasH_, GL_NEAREST)) {
+            selTex_ = 0;
+            selFbo_ = 0;
+            selActive_ = false;
+            return;
+        }
+    }
+    selActive_ = active;
+    checkGlError("setSelectionActive");
+}
+
+void GlesRenderBackendImpl::setSelectionTile(int tx, int ty, const std::uint8_t* cov) {
+    if (!ready_ || !selActive_ || selTex_ == 0) {
+        return;
+    }
+    const int baseX = tx * kTileSize;
+    const int baseY = ty * kTileSize;
+    const CanvasRect clipped = clipToCanvas(CanvasRect{baseX, baseY, baseX + kTileSize, baseY + kTileSize});
+    if (clipped.empty()) {
+        return;
+    }
+    const int copyW = clipped.x1 - clipped.x0;
+    const int copyH = clipped.y1 - clipped.y0;
+    const int localX = clipped.x0 - baseX;
+    const int localY = clipped.y0 - baseY;
+    clipScratch_.assign(static_cast<std::size_t>(copyW) * static_cast<std::size_t>(copyH), 0);
+    if (cov != nullptr) {
+        for (int row = 0; row < copyH; ++row) {
+            std::memcpy(clipScratch_.data() + static_cast<std::size_t>(row) * static_cast<std::size_t>(copyW),
+                        cov + static_cast<std::size_t>(localY + row) * static_cast<std::size_t>(kTileSize) +
+                            static_cast<std::size_t>(localX),
+                        static_cast<std::size_t>(copyW));
+        }
+    }
+    glBindTexture(GL_TEXTURE_2D, selTex_);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, clipped.x0, clipped.y0, copyW, copyH,
+                    GL_RED, GL_UNSIGNED_BYTE, clipScratch_.data());
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    checkGlError("setSelectionTile");
 }
 
 void GlesRenderBackendImpl::beginStroke(const StrokeStyle& style) {
@@ -1187,6 +1289,7 @@ void GlesRenderBackendImpl::commitWet(const CanvasRect& r) {
                 glUniform3fv(commitPigColorLoc_, 1, color);
                 glUniform1f(commitPigOpacityLoc_, opacity);
                 glUniform1i(commitPigAlphaLockLoc_, style_.alphaLock ? 1 : 0);
+                bindSelection(commitPigHasSelLoc_, commitPigSelTexLoc_);
 
                 glActiveTexture(GL_TEXTURE0);
                 glBindTexture(GL_TEXTURE_2D, wetTex_);
@@ -1205,6 +1308,7 @@ void GlesRenderBackendImpl::commitWet(const CanvasRect& r) {
                 glBindTexture(GL_TEXTURE_2D, 0);
                 glActiveTexture(GL_TEXTURE0);
                 glBindTexture(GL_TEXTURE_2D, 0);
+                unbindSelection();
             }
         }
         clearWet(clipped);
@@ -1243,6 +1347,7 @@ void GlesRenderBackendImpl::commitWet(const CanvasRect& r) {
         glUniform3fv(commitWetColorLoc_, 1, color);
         glUniform1f(commitWetOpacityLoc_, opacity);
         glUniform1i(commitWetEraseLoc_, style_.erase ? 1 : 0);
+        bindSelection(commitWetHasSelLoc_, commitWetSelTexLoc_);
 
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, wetTex_);
@@ -1255,6 +1360,7 @@ void GlesRenderBackendImpl::commitWet(const CanvasRect& r) {
         glBindVertexArray(0);
 
         glBindTexture(GL_TEXTURE_2D, 0);
+        unbindSelection();
         glDisable(GL_BLEND);
         glDisable(GL_SCISSOR_TEST);
     }
@@ -1705,6 +1811,7 @@ void GlesRenderBackendImpl::finalTileBegin(int tx, int ty) {
     glUniform1i(finBegStrokePigmentLoc_, style_.pigment ? 1 : 0);
     glUniform1i(finBegActiveClippedLoc_, activeClipped_ ? 1 : 0);
     glUniform1i(finBegHasClipBaseTexLoc_, clipBaseTex_ != 0 ? 1 : 0);
+    bindSelection(finBegHasSelLoc_, finBegSelTexLoc_);
 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, belowTex_);
@@ -1727,6 +1834,7 @@ void GlesRenderBackendImpl::finalTileBegin(int tx, int ty) {
         glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + unit));
         glBindTexture(GL_TEXTURE_2D, 0);
     }
+    unbindSelection();
     checkGlError("finalTileBegin");
 }
 
@@ -1876,6 +1984,7 @@ void GlesRenderBackendImpl::stampDirect(const Dab* dabs, int n, const DirectPara
                 glUniform1f(dirFlowLoc_, clampedFlow);
                 glUniform1f(dirStrengthLoc_, strength);
                 glUniform2f(dirDeltaLoc_, dx, dy);
+                bindSelection(dirHasSelLoc_, dirSelTexLoc_);
 
                 glActiveTexture(GL_TEXTURE0);
                 glBindTexture(GL_TEXTURE_2D, workTileTex_);
@@ -1892,6 +2001,7 @@ void GlesRenderBackendImpl::stampDirect(const Dab* dabs, int n, const DirectPara
                 glBindTexture(GL_TEXTURE_2D, 0);
                 glActiveTexture(GL_TEXTURE0);
                 glBindTexture(GL_TEXTURE_2D, 0);
+                unbindSelection();
             }
         }
     }
@@ -2099,6 +2209,7 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
     glUniform4fv(presCanGridColorLoc_, 1, gridColor);
     glUniform4f(presCanView2x2Loc_, viewRow[0], viewRow[1], viewRow[3], viewRow[4]);
     glUniform4f(presCanInvView2x2Loc_, invViewRow[0], invViewRow[1], invViewRow[3], invViewRow[4]);
+    bindSelection(presCanHasSelLoc_, presCanSelTexLoc_);
 
     const bool drawLift = (liftTex_ != 0 && liftDrawn_);
     glUniform1i(presCanHasLiftLoc_, drawLift ? 1 : 0);
@@ -2154,13 +2265,14 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
         glUniform1f(presDabsGrainStrengthLoc_, std::max(0.0f, style_.grainStrength));
         glUniform1i(presDabsPaperTexLoc_, 4);
         glUniform1i(presDabsGrayscaleLoc_, options_.grayscale ? 1 : 0);
+        bindSelection(presDabsHasSelLoc_, presDabsSelTexLoc_);
 
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, nScreenOnly);
         glDisable(GL_BLEND);
     }
 
     glBindVertexArray(0);
-    for (int unit = 6; unit >= 0; --unit) {
+    for (int unit = 7; unit >= 0; --unit) {
         glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + unit));
         glBindTexture(GL_TEXTURE_2D, 0);
     }

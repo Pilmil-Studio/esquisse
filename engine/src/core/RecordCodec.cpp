@@ -20,6 +20,14 @@ bool isFiniteF32(float v) noexcept {
 constexpr std::uint8_t kStrokeBeginVersion = 5;
 constexpr std::uint8_t kStrokeBeginVersionV3 = 3;
 constexpr std::uint8_t kStrokeBeginVersionV4 = 4;
+// Version 6 = version 5 + bloc « sélection » en fin de charge utile. Elle n'est écrite que si une sélection est
+// active pendant le trait : sans sélection, la charge utile reste celle de la version 5, octet pour octet.
+constexpr std::uint8_t kStrokeBeginVersionSelection = 6;
+// FILL passe en version 3 (version 2 + bloc « sélection »), écrite seulement avec une sélection active.
+constexpr std::uint8_t kFillVersionSelection = 3;
+
+void appendSelection(std::vector<std::uint8_t>& buf, const SelectionDesc& sel);
+bool readSelection(detail::ByteCursor& cursor, SelectionDesc& out);
 
 bool isSupportedVersion(std::uint8_t v) noexcept {
     return v == kRecordPayloadVersionV1 || v == kRecordPayloadVersion;
@@ -30,7 +38,7 @@ bool isSupportedVersion(std::uint8_t v) noexcept {
 std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
     std::vector<std::uint8_t> buf;
     buf.reserve(98);
-    detail::appendU8(buf, kStrokeBeginVersion);
+    detail::appendU8(buf, in.selection.whole ? kStrokeBeginVersion : kStrokeBeginVersionSelection);
     detail::appendU32Le(buf, in.layerId);
     detail::appendU8(buf, in.preset);
     detail::appendU32Le(buf, in.color);
@@ -60,6 +68,9 @@ std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
     detail::appendU8(buf, static_cast<std::uint8_t>(in.params.startStyle));
     detail::appendU8(buf, static_cast<std::uint8_t>(in.params.endStyle));
     detail::appendF32Le(buf, in.params.tiltResponse);
+    if (!in.selection.whole) {
+        appendSelection(buf, in.selection);
+    }
     return buf;
 }
 
@@ -67,7 +78,8 @@ bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload&
     detail::ByteCursor cursor(buf.data(), buf.size());
     std::uint8_t version = 0;
     if (!cursor.readU8(version) || !(isSupportedVersion(version) || version == kStrokeBeginVersionV3 ||
-                                                                   version == kStrokeBeginVersionV4 || version == kStrokeBeginVersion)) {
+                                                                   version == kStrokeBeginVersionV4 || version == kStrokeBeginVersion ||
+                                                                   version == kStrokeBeginVersionSelection)) {
         return false;
     }
 
@@ -135,6 +147,11 @@ bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload&
             return false;
         }
         parsed.params.tiltResponse = std::clamp(parsed.params.tiltResponse, 0.0f, 1.0f);
+    }
+    if (version >= kStrokeBeginVersionSelection) {
+        if (!readSelection(cursor, parsed.selection)) {
+            return false;
+        }
     }
 
     if (cursor.remaining() != 0) {
@@ -327,7 +344,7 @@ bool decodeLayerOp(const std::vector<std::uint8_t>& buf, LayerOpPayload& out) {
 std::vector<std::uint8_t> encodeFill(const FillPayload& in) {
     std::vector<std::uint8_t> buf;
     buf.reserve(26);
-    detail::appendU8(buf, kRecordPayloadVersion);
+    detail::appendU8(buf, in.selection.whole ? kRecordPayloadVersion : kFillVersionSelection);
     detail::appendU32Le(buf, in.layerId);
     detail::appendF32Le(buf, in.cx);
     detail::appendF32Le(buf, in.cy);
@@ -335,13 +352,16 @@ std::vector<std::uint8_t> encodeFill(const FillPayload& in) {
     detail::appendF32Le(buf, in.tolerance);
     detail::appendU32Le(buf, static_cast<std::uint32_t>(in.gapPx));
     detail::appendU8(buf, in.referenceAll ? 1u : 0u);
+    if (!in.selection.whole) {
+        appendSelection(buf, in.selection);
+    }
     return buf;
 }
 
 bool decodeFill(const std::vector<std::uint8_t>& buf, FillPayload& out) {
     detail::ByteCursor cursor(buf.data(), buf.size());
     std::uint8_t version = 0;
-    if (!cursor.readU8(version) || !isSupportedVersion(version)) {
+    if (!cursor.readU8(version) || !(isSupportedVersion(version) || version == kFillVersionSelection)) {
         return false;
     }
 
@@ -354,8 +374,13 @@ bool decodeFill(const std::vector<std::uint8_t>& buf, FillPayload& out) {
         !cursor.readU32Le(parsed.argb) ||
         !cursor.readF32Le(parsed.tolerance) ||
         !cursor.readU32Le(rawGap) ||
-        !cursor.readU8(refFlag) ||
-        cursor.remaining() != 0) {
+        !cursor.readU8(refFlag)) {
+        return false;
+    }
+    if (version == kFillVersionSelection && !readSelection(cursor, parsed.selection)) {
+        return false;
+    }
+    if (cursor.remaining() != 0) {
         return false;
     }
     parsed.gapPx = static_cast<std::int32_t>(rawGap);

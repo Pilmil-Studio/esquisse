@@ -1069,7 +1069,7 @@ int Engine::readCompositePatch(int x, int y, int w, int h, std::uint8_t* out) {
 
 int Engine::executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t argb,
                         float tolerance, int gapPx, bool referenceAll,
-                        bool recordUndo, bool updateBackend) {
+                        bool recordUndo, bool updateBackend, const SelectionDesc& sel) {
     const int layerIdx = findLayerIndex(layerId);
     if (layerIdx < 0) {
         return ES_ERR_CORRUPTED;
@@ -1372,10 +1372,19 @@ int Engine::executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t
     }
 
     const std::uint8_t fillA = static_cast<std::uint8_t>((argb >> 24) & 0xFFu);
-    const std::uint8_t fillR = pixel_math::mul255(static_cast<std::uint8_t>((argb >> 16) & 0xFFu), fillA);
-    const std::uint8_t fillG = pixel_math::mul255(static_cast<std::uint8_t>((argb >> 8) & 0xFFu), fillA);
-    const std::uint8_t fillB = pixel_math::mul255(static_cast<std::uint8_t>(argb & 0xFFu), fillA);
+    const std::uint8_t rawR = static_cast<std::uint8_t>((argb >> 16) & 0xFFu);
+    const std::uint8_t rawG = static_cast<std::uint8_t>((argb >> 8) & 0xFFu);
+    const std::uint8_t rawB = static_cast<std::uint8_t>(argb & 0xFFu);
+    const std::uint8_t fillR = pixel_math::mul255(rawR, fillA);
+    const std::uint8_t fillG = pixel_math::mul255(rawG, fillA);
+    const std::uint8_t fillB = pixel_math::mul255(rawB, fillA);
     const bool alphaLock = layers_[static_cast<std::size_t>(layerIdx)].alpha_lock;
+
+    // Peindre dans la sélection : la zone remplie est multipliée par la couverture (sans sélection : inchangé).
+    std::unique_ptr<SelectionMaskCache> selCache;
+    if (!sel.whole) {
+        selCache = std::make_unique<SelectionMaskCache>(sel);
+    }
 
     UndoEntry undoEntry;
     std::vector<std::uint32_t> modifiedTiles;
@@ -1387,6 +1396,14 @@ int Engine::executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t
             const TileBits* bits = outputMask->getTile(tx, ty);
             if (bits == nullptr) {
                 continue;
+            }
+            const std::uint8_t* selMask = nullptr;
+            SelectionTileKind selKind = SelectionTileKind::Full;
+            if (selCache) {
+                selKind = selCache->get(tx, ty, selMask);
+                if (selKind == SelectionTileKind::Empty) {
+                    continue;   // tuile hors de la sélection : ni modification ni instantané d'annulation
+                }
             }
             const TileKey key = makeTileKey(refLid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
             if (recordUndo) {
@@ -1408,10 +1425,27 @@ int Engine::executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t
                     }
                     std::uint8_t* dst = scratchTileA_.data() +
                         (static_cast<std::size_t>(ly) * kTileSize + static_cast<std::size_t>(lx)) * 4u;
+                    std::uint8_t pa = fillA;
+                    std::uint8_t pr = fillR;
+                    std::uint8_t pg = fillG;
+                    std::uint8_t pb = fillB;
+                    if (selKind == SelectionTileKind::Partial) {
+                        const std::uint8_t c = selMask[static_cast<std::size_t>(ly) * kTileSize +
+                                                       static_cast<std::size_t>(lx)];
+                        if (c == 0) {
+                            continue;
+                        }
+                        if (c != 255) {
+                            pa = pixel_math::mul255(fillA, c);
+                            pr = pixel_math::mul255(rawR, pa);
+                            pg = pixel_math::mul255(rawG, pa);
+                            pb = pixel_math::mul255(rawB, pa);
+                        }
+                    }
                     if (alphaLock) {
-                        pixel_math::blendSourceOverAlphaLock(dst, fillR, fillG, fillB, fillA);
+                        pixel_math::blendSourceOverAlphaLock(dst, pr, pg, pb, pa);
                     } else {
-                        pixel_math::blendSourceOver(dst, fillR, fillG, fillB, fillA);
+                        pixel_math::blendSourceOver(dst, pr, pg, pb, pa);
                     }
                 }
             }
@@ -1485,6 +1519,7 @@ int Engine::fill(float cx, float cy, std::uint32_t argb, float tolerance, int ga
     fp.tolerance = tolerance;
     fp.gapPx = gapPx;
     fp.referenceAll = referenceAll;
+    fp.selection = selection_;   // peindre dans la sélection : v3 du FILL si une sélection existe
 
     std::uint64_t seq = 0;
     const int jrc = appendJournal(RecordType::FILL, encodeFill(fp), &seq);
@@ -1492,7 +1527,7 @@ int Engine::fill(float cx, float cy, std::uint32_t argb, float tolerance, int ga
         return jrc;
     }
 
-    const int rc = executeFill(activeLayerId_, cx, cy, argb, tolerance, gapPx, referenceAll, true, true);
+    const int rc = executeFill(activeLayerId_, cx, cy, argb, tolerance, gapPx, referenceAll, true, true, selection_);
     if (rc != ES_OK) {
         return rc;
     }

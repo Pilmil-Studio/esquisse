@@ -322,3 +322,40 @@ private fun RowScope.BarButton(
         )
     }
 }
+
+/**
+ * Badge « Dans la sélection » près de la pilule : rappelle que les traits, la gomme, l'estompe et le remplissage sont
+ * limités à la sélection ; la croix la désélectionne.
+ */
+@Composable
+fun SelectionBadge(onClear: () -> Unit, modifier: Modifier = Modifier) {
+    val clearLabel = stringResource(R.string.sel_clear)
+    Surface(
+        color = EsquisseColors.StudioFloatingBg,
+        shape = RoundedCornerShape(18.dp),
+        modifier = modifier.border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(18.dp)),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp)) {
+            Text(
+                text = stringResource(R.string.sel_badge),
+                color = EsquisseColors.StudioAccent,
+                fontSize = 12.sp,
+            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable(role = Role.Button, onClick = onClear)
+                    .semantics { contentDescription = clearLabel },
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = null,
+                    tint = EsquisseColors.StudioPaperDefault,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}

@@ -322,4 +322,5 @@
     <string name="sel_msg_copied">Copié sur un nouveau calque</string>
     <string name="sel_msg_cut">Coupé vers un nouveau calque</string>
     <string name="sel_msg_too_complex">Sélection trop complexe : désélectionnez d’abord</string>
+    <string name="sel_badge">Dans la sélection</string>
 </resources>

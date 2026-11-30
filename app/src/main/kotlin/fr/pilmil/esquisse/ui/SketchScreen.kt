@@ -659,6 +659,11 @@ fun SketchScreen(
         if (selection.transforming) activePopover = ActivePopover.NONE
     }
 
+    // Badge « Dans la sélection » : visible quand l'outil de dessin est revenu et qu'une sélection limite les traits.
+    val badgeVisible = !isFreeSketch && !selection.transforming && !selection.active &&
+        selectionVersion >= 0 && selection.model.hasSelection
+    val statusTop = if (badgeVisible) 124.dp else 80.dp
+
     val chromeAlpha by animateFloatAsState(
         targetValue = if (isActivelyDrawing) 0f else 1f,
         label = "chromeAlpha",
@@ -698,7 +703,8 @@ fun SketchScreen(
         }
 
         // Sélection : fourmis, tracé du lasso, cadre et poignées de transformation (hors document)
-        if (!isFreeSketch && (selection.active || selection.transforming)) {
+        // Les fourmis restent affichées tant qu'une sélection existe, même quand l'outil de dessin est revenu.
+        if (!isFreeSketch && (selection.active || selection.transforming || selection.model.hasSelection)) {
             SelectionOverlay(
                 controller = selection,
                 transform = currentViewTransform,
@@ -875,6 +881,11 @@ fun SketchScreen(
                                 )
                             }
                         }
+                    }
+
+                    if (badgeVisible) {
+                        Spacer(modifier = Modifier.height(PilmilSpacing.sm))
+                        SelectionBadge(onClear = { selection.deselect() })
                     }
 
                     // Popovers ancrés sous la pilule
@@ -1181,14 +1192,14 @@ fun SketchScreen(
                 text = busy,
                 actionLabel = stringResource(R.string.busy_cancel),
                 onAction = { controller.cancelBusy() },
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 80.dp),
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = statusTop),
             )
         } else if (fillActive && !isFreeSketch) {
             StatusPill(
                 text = stringResource(R.string.fill_active_hint),
                 actionLabel = stringResource(R.string.fill_stop),
                 onAction = { fillActive = false },
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 80.dp).alpha(chromeAlpha),
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = statusTop).alpha(chromeAlpha),
             )
         } else if (selection.active && !selection.transforming && !isFreeSketch &&
             selectionVersion >= 0 && !selection.model.hasSelection
@@ -1197,7 +1208,7 @@ fun SketchScreen(
                 text = stringResource(R.string.sel_hint),
                 actionLabel = null,
                 onAction = {},
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 80.dp).alpha(chromeAlpha),
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = statusTop).alpha(chromeAlpha),
             )
         }
 

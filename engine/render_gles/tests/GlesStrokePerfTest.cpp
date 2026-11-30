@@ -294,6 +294,12 @@ public:
     void stampDirect(const Dab* dabs, int n, const DirectParams& params) override {
         if (inner) inner->stampDirect(dabs, n, params);
     }
+    void setSelectionActive(bool active) override {
+        if (inner) inner->setSelectionActive(active);
+    }
+    void setSelectionTile(int tx, int ty, const std::uint8_t* cov) override {
+        if (inner) inner->setSelectionTile(tx, ty, cov);
+    }
     void setPresentOptions(const PresentOptions& options) override {
         if (inner) inner->setPresentOptions(options);
     }
@@ -592,6 +598,117 @@ TEST(GlesStrokePerfTest, StrokeBenchmark2s) {
     }
     std::cout << "========================================================================================\n\n";
 
+    gles->release();
+}
+
+// Peindre dans la sélection : le coût par image d'un trait avec une sélection active reste dans le budget du trait
+// sans sélection (même banc, mêmes mesures). La sélection ne coûte qu'une lecture de texture R8 par pixel dans les
+// programmes de fusion et d'affichage, et l'envoi de chaque tuile touchée une seule fois par trait.
+TEST(GlesStrokePerfTest, StrokeWithActiveSelectionStaysWithinTheBudgetOfAPlainStroke) {
+    EglHeadlessContext egl;
+    std::string err;
+    if (!egl.init(err)) {
+        GTEST_SKIP() << "EGL non disponible: " << err;
+    }
+    constexpr int kCanvasW = 1200;
+    constexpr int kCanvasH = 1920;
+    auto gles = createGlesRenderBackend();
+    ASSERT_NE(gles, nullptr);
+    ASSERT_TRUE(gles->init(kCanvasW, kCanvasH));
+    OffscreenTarget target;
+    ASSERT_TRUE(target.create(kCanvasW, kCanvasH));
+    glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+    glViewport(0, 0, kCanvasW, kCanvasH);
+
+    const float zoom = 0.92f;
+    const float tx = 600.0f * (1.0f - zoom);
+    const float ty = 960.0f * (1.0f - zoom);
+    const float viewCanvasToScreen[9] = {zoom, 0.0f, tx, 0.0f, zoom, ty, 0.0f, 0.0f, 1.0f};
+    const float invZoom = 1.0f / zoom;
+    const float viewScreenToCanvas[9] = {invZoom, 0.0f, -tx * invZoom, 0.0f, invZoom, -ty * invZoom, 0.0f, 0.0f, 1.0f};
+
+    struct Result {
+        double gpuMedian = 0.0;
+        double cpuMedian = 0.0;
+        double endStrokeMs = 0.0;
+    };
+    auto run = [&](bool withSelection, int brush, float radius) -> Result {
+        TimingBackend timing;
+        timing.inner = gles.get();
+        std::vector<std::uint8_t> wash(kTileBytes, 0);
+        for (std::size_t i = 0; i < kTileBytes; i += 4) {
+            wash[i + 0] = 0x20; wash[i + 1] = 0x40; wash[i + 2] = 0x60; wash[i + 3] = 0x80;
+        }
+        for (int j = 0; j < (kCanvasH + 255) / 256; ++j) {
+            for (int i = 0; i < (kCanvasW + 255) / 256; ++i) {
+                timing.uploadActiveTile(i, j, wash.data());
+            }
+        }
+        es_config cfg{};
+        cfg.canvas_w = kCanvasW;
+        cfg.canvas_h = kCanvasH;
+        cfg.budget_bytes = 64 * 1024 * 1024;
+        cfg.dp_per_px = 1.0f;
+        Engine engine(cfg, &timing);
+        TempDir dir;
+        EXPECT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
+        if (withSelection) {
+            // Rectangle au milieu de la toile, que le trait traverse (bords à demi couverts).
+            const float poly[8] = {300.5f, 600.0f, 900.0f, 600.0f, 900.0f, 1300.0f, 300.5f, 1300.0f};
+            EXPECT_EQ(engine.selectionLasso(poly, 4, 0), ES_OK);
+        }
+        constexpr int kFrames = 60;
+        std::vector<es_raw_sample> samples(kFrames * 2);
+        for (int i = 0; i < kFrames * 2; ++i) {
+            const float u = static_cast<float>(i) / static_cast<float>(kFrames * 2 - 1);
+            const float cx = 240.0f + 720.0f * u;
+            const float cy = 960.0f + 100.0f * std::sin(u * 2.0f * 3.1415926535f * 2.0f);
+            samples[i].sx = zoom * cx + tx;
+            samples[i].sy = zoom * cy + ty;
+            samples[i].t_ms = u * 1000.0;
+            samples[i].pressure = 0.7f;
+            samples[i].touch_major = -1.0f;
+        }
+        EXPECT_EQ(engine.beginStroke(brush, radius, 0xFF1B365D, 0.85f, 42ULL, viewScreenToCanvas, &samples[0]), ES_OK);
+        std::vector<double> gpu, cpu;
+        for (int f = 0; f < kFrames; ++f) {
+            timing.curFrame = {};
+            const es_raw_sample frameSamples[2] = {samples[f * 2], samples[f * 2 + 1]};
+            const double c0 = getThreadCpuMs();
+            engine.addStrokeSamples(frameSamples, 2);
+            const double c1 = getThreadCpuMs();
+            const es_raw_sample predicted[2] = {samples[std::min(f * 2 + 2, kFrames * 2 - 1)],
+                                                samples[std::min(f * 2 + 3, kFrames * 2 - 1)]};
+            engine.renderFront(viewCanvasToScreen, predicted, 2);
+            const double c2 = getThreadCpuMs();
+            gpu.push_back(timing.curFrame.stampWetGpuMs + timing.curFrame.presentGpuMs);
+            cpu.push_back((c1 - c0) + (c2 - c1));
+        }
+        const double e0 = getThreadCpuMs();
+        engine.endStroke();
+        Result r;
+        r.endStrokeMs = getThreadCpuMs() - e0;
+        r.gpuMedian = computeStats(gpu).median;
+        r.cpuMedian = computeStats(cpu).median;
+        engine.closeDocument();
+        return r;
+    };
+
+    const struct { const char* name; int brush; float radius; } cases[] = {
+        {"Feutre 16px", ES_BRUSH_MARKER, 16.0f},
+        {"Aquarelle 48px", ES_BRUSH_WATERCOLOR, 48.0f},
+    };
+    for (const auto& c : cases) {
+        const Result plain = run(false, c.brush, c.radius);
+        const Result masked = run(true, c.brush, c.radius);
+        std::cout << std::fixed << std::setprecision(2) << "[Sélection] " << c.name
+                  << " : GPU/image sans=" << plain.gpuMedian << " ms, avec=" << masked.gpuMedian
+                  << " ms ; CPU/image sans=" << plain.cpuMedian << " ms, avec=" << masked.cpuMedian
+                  << " ms ; endStroke sans=" << plain.endStrokeMs << " ms, avec=" << masked.endStrokeMs << " ms\n";
+        // Budget : la sélection ne doit pas faire plus que doubler le coût d'une image (marge pour le bruit de Mesa).
+        EXPECT_LE(masked.gpuMedian, plain.gpuMedian * 2.0 + 1.0) << c.name;
+        EXPECT_LE(masked.cpuMedian, plain.cpuMedian * 2.0 + 1.0) << c.name;
+    }
     gles->release();
 }
 

@@ -123,6 +123,8 @@ precision highp float;
 precision highp sampler2D;
 
 uniform sampler2D uWetTex;
+uniform sampler2D uSelTex;     // couverture de sélection R8, pleine toile (peindre dans la sélection)
+uniform int uHasSel;
 uniform vec3 uColor;
 uniform float uOpacity;
 uniform int uErase;
@@ -133,6 +135,9 @@ out vec4 fragColor;
 
 void main() {
     float w = texture(uWetTex, vUv).r;
+    if (uHasSel != 0) {
+        w *= texture(uSelTex, vUv).r;
+    }
     float a = clamp(w * uOpacity, 0.0, 1.0);
     if (a <= 0.0) {
         discard;
@@ -150,6 +155,8 @@ precision highp float;
 precision highp sampler2D;
 
 uniform sampler2D uWetTex;
+uniform sampler2D uSelTex;     // couverture de sélection R8, pleine toile (peindre dans la sélection)
+uniform int uHasSel;
 uniform sampler2D uDstTex;
 uniform ivec2 uDstOrigin;
 uniform vec3 uColor;
@@ -162,6 +169,9 @@ out vec4 fragColor;
 
 void main() {
     float w = texture(uWetTex, vUv).r;
+    if (uHasSel != 0) {
+        w *= texture(uSelTex, vUv).r;
+    }
     float t = clamp(w * uOpacity, 0.0, 1.0);
     if (t <= 0.0) {
         discard;
@@ -258,6 +268,8 @@ precision highp sampler2D;
 uniform sampler2D uBelowTex;
 uniform sampler2D uActiveTex;
 uniform sampler2D uWetTex;
+uniform sampler2D uSelTex;     // couverture de sélection R8, pleine toile (peindre dans la sélection)
+uniform int uHasSel;
 uniform sampler2D uClipBaseTex;
 uniform vec3 uStrokeColor;
 uniform float uStrokeOpacity;
@@ -270,6 +282,15 @@ uniform int uHasClipBaseTex;
 in vec2 vUv;
 
 out vec4 fragColor;
+
+// Masque humide limité à la sélection (peindre dans la sélection).
+float wetAt(vec2 uv) {
+    float w = texture(uWetTex, uv).r;
+    if (uHasSel != 0) {
+        w *= texture(uSelTex, uv).r;
+    }
+    return w;
+}
 
 vec4 applyWetToActive(vec4 act, float w) {
     float wa = clamp(w * uStrokeOpacity, 0.0, 1.0);
@@ -317,7 +338,7 @@ vec4 applyWetToActive(vec4 act, float w) {
 
 void main() {
     vec4 col = texture(uBelowTex, vUv);
-    vec4 act = applyWetToActive(texture(uActiveTex, vUv), texture(uWetTex, vUv).r);
+    vec4 act = applyWetToActive(texture(uActiveTex, vUv), wetAt(vUv));
     if (uActiveClipped != 0) {
         float baseA = (uHasClipBaseTex != 0) ? texture(uClipBaseTex, vUv).r : 0.0;
         act *= baseA;
@@ -332,6 +353,8 @@ precision highp sampler2D;
 
 uniform sampler2D uDstTex;
 uniform sampler2D uSrcTex;
+uniform sampler2D uSelTex;     // couverture de sélection R8, pleine toile (peindre dans la sélection)
+uniform int uHasSel;
 uniform ivec2 uDstOrigin;
 uniform ivec2 uSrcOrigin;
 uniform ivec2 uSrcSize;
@@ -388,6 +411,9 @@ void main() {
     }
     float cov = dabCoverage(dist, uRadius, uHardness);
     float k = clamp(cov * uFlow * uStrength, 0.0, 1.0);
+    if (uHasSel != 0) {
+        k *= texelFetch(uSelTex, p, 0).r;
+    }
     if (k <= 0.0) {
         fragColor = dst;
         return;
@@ -433,6 +459,8 @@ precision highp sampler2D;
 uniform sampler2D uBelowTex;
 uniform sampler2D uActiveTex;
 uniform sampler2D uWetTex;
+uniform sampler2D uSelTex;     // couverture de sélection R8, pleine toile (peindre dans la sélection)
+uniform int uHasSel;
 uniform sampler2D uAboveTex;
 uniform sampler2D uPaperTex;
 uniform sampler2D uClipBaseTex;
@@ -464,6 +492,15 @@ uniform vec2 uLiftInvT;           // M⁻¹ : (tx', ty')
 in vec2 vUv;
 
 out vec4 fragColor;
+
+// Masque humide limité à la sélection (peindre dans la sélection).
+float wetAt(vec2 uv) {
+    float w = texture(uWetTex, uv).r;
+    if (uHasSel != 0) {
+        w *= texture(uSelTex, uv).r;
+    }
+    return w;
+}
 
 vec4 applyWetToActive(vec4 act, float w) {
     float wa = clamp(w * uStrokeOpacity, 0.0, 1.0);
@@ -594,7 +631,7 @@ void main() {
         vec4 b = texture(uBelowTex, vUv);
         col = b.rgb + col * (1.0 - b.a);
 
-        vec4 act = applyWetToActive(texture(uActiveTex, vUv), texture(uWetTex, vUv).r);
+        vec4 act = applyWetToActive(texture(uActiveTex, vUv), wetAt(vUv));
         if (uActiveClipped != 0) {
             float baseA = (uHasClipBaseTex != 0) ? texture(uClipBaseTex, vUv).r : 0.0;
             act *= baseA;
@@ -679,6 +716,8 @@ uniform float uOpacity;
 uniform vec3 uColor;
 uniform float uGrainStrength;
 uniform sampler2D uPaperTex;
+uniform sampler2D uSelTex;     // couverture de sélection R8, pleine toile (peindre dans la sélection)
+uniform int uHasSel;
 uniform int uGrayscale;
 
 in vec2 vLocal;
@@ -720,6 +759,14 @@ void main() {
     if (uGrainStrength > 0.0) {
         float grain = texture(uPaperTex, vCanvasPos / 256.0).r;
         cov *= mix(1.0, grain, clamp(uGrainStrength, 0.0, 1.0));
+    }
+    if (uHasSel != 0) {
+        ivec2 q = ivec2(floor(vCanvasPos));
+        ivec2 sz = textureSize(uSelTex, 0);
+        if (q.x < 0 || q.y < 0 || q.x >= sz.x || q.y >= sz.y) {
+            discard;
+        }
+        cov *= texelFetch(uSelTex, q, 0).r;
     }
     float c = clamp(cov * vFlow, 0.0, 1.0);
     float a = clamp(c * uOpacity, 0.0, 1.0);

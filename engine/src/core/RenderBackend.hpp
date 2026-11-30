@@ -146,6 +146,18 @@ public:
     // Libère la texture : l'affichage redevient normal.
     virtual void liftedEnd() {}
 
+    // --- Peindre dans la sélection (v3, partie C) -------------------------------------------------------
+    // Quand elle est active, la couverture de sélection (8 bits, par tuile) multiplie :
+    //  - le masque humide, à la fusion (commitWet), à l'affichage (present, finalTileBegin) et pour les tampons
+    //    provisoires dessinés à l'écran seulement : wet' = wet × couverture / 255 (gomme et pigment compris, la
+    //    couche humide de l'aquarelle est masquée comme les autres) ;
+    //  - le coefficient k de l'estompe (stampDirect) : k' = k × couverture / 255.
+    // Une tuile dont la couverture n'a pas été fournie compte pour 0. Inactive : comportement d'origine, au bit près.
+    // L'appelant fournit les tuiles touchées par le trait avant de tamponner. Implémentations par défaut : sans effet.
+    virtual void setSelectionActive(bool active) { (void)active; }
+    // cov : 256×256 octets (ligne par ligne, tuile entière même au bord de la toile), nullptr = couverture 0.
+    virtual void setSelectionTile(int tx, int ty, const std::uint8_t* cov) { (void)tx; (void)ty; (void)cov; }
+
     // --- Affichage --------------------------------------------------------------------------------
     // view : matrice 3×3 ligne par ligne, toile → écran. Compose : fond papier, below, active (+ wet avec le style
     // du trait), above, puis les tampons provisoires et prédits, à l'écran seulement (jamais dans wet ni active).

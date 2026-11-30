@@ -322,4 +322,5 @@
     <string name="sel_msg_copied">Copied to a new layer</string>
     <string name="sel_msg_cut">Cut to a new layer</string>
     <string name="sel_msg_too_complex">Selection too complex: deselect first</string>
+    <string name="sel_badge">In selection</string>
 </resources>

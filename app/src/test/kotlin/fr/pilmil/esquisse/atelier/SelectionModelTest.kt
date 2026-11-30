@@ -1,6 +1,7 @@
 package fr.pilmil.esquisse.atelier
 
 import fr.pilmil.esquisse.engine.EsquisseConstants
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -147,5 +148,63 @@ class SelectionModelTest {
         val reversed = floatArrayOf(0f, 10f, 10f, 10f, 10f, 0f, 0f, 0f)
         assertEquals(100f, a, 1e-4f)
         assertEquals(100f, SelectionModel.area(reversed), 1e-4f)
+    }
+
+    @Test
+    fun snapshotAfterTranslationMovesEveryPolygonAndKeepsModes() {
+        val m = SelectionModel()
+        m.applyLasso(square(0f, 0f, 50f), EsquisseConstants.SELECTION_REPLACE)
+        m.applyLasso(square(100f, 100f, 20f), EsquisseConstants.SELECTION_ADD)
+        m.applyLasso(square(10f, 10f, 10f), EsquisseConstants.SELECTION_SUBTRACT)
+        m.invert()
+        val snap = m.transformedSnapshot(floatArrayOf(1f, 0f, 0f, 1f, 30f, -5f))!!
+        assertTrue(snap.inverted)
+        assertEquals(3, snap.polygons.size)
+        assertEquals(listOf(false, false, true), snap.polygons.map { it.subtract })
+        assertArrayEquals(floatArrayOf(30f, -5f, 80f, -5f, 80f, 45f, 30f, 45f), snap.polygons[0].xy, 1e-4f)
+        assertArrayEquals(floatArrayOf(130f, 95f, 150f, 95f, 150f, 115f, 130f, 115f), snap.polygons[1].xy, 1e-4f)
+        // Le modèle d'origine n'a pas bougé tant qu'on ne restaure pas.
+        assertArrayEquals(square(0f, 0f, 50f), m.polygons[0].xy, 1e-6f)
+        m.restore(snap)
+        assertArrayEquals(floatArrayOf(30f, -5f, 80f, -5f, 80f, 45f, 30f, 45f), m.polygons[0].xy, 1e-4f)
+        assertTrue(m.inverted)
+        assertTrue(m.hasSelection)
+    }
+
+    @Test
+    fun snapshotAfterARotationOf90DegreesAroundTheCenter() {
+        val m = SelectionModel()
+        m.applyLasso(floatArrayOf(10f, 20f, 110f, 20f, 110f, 80f, 10f, 80f), EsquisseConstants.SELECTION_REPLACE)
+        // Rotation de 90° autour de (60, 50) : {cos, sin, -sin, cos, cx - cx cos + cy sin, cy - cx sin - cy cos}.
+        val rot = floatArrayOf(0f, 1f, -1f, 0f, 110f, -10f)
+        val snap = m.transformedSnapshot(rot)!!
+        // (10, 20) -> (90, 0) ; (110, 20) -> (90, 100) ; (110, 80) -> (30, 100) ; (10, 80) -> (30, 0).
+        assertArrayEquals(floatArrayOf(90f, 0f, 90f, 100f, 30f, 100f, 30f, 0f), snap.polygons[0].xy, 1e-4f)
+    }
+
+    @Test
+    fun snapshotOfAnAbsenceOfSelectionIsNothing() {
+        val m = SelectionModel()
+        assertEquals(null, m.transformedSnapshot(floatArrayOf(1f, 0f, 0f, 1f, 5f, 5f)))
+    }
+
+    @Test
+    fun snapshotOfSelectAllKeepsItsInversion() {
+        val m = SelectionModel()
+        m.selectAll()
+        val snap = m.transformedSnapshot(floatArrayOf(2f, 0f, 0f, 2f, 0f, 0f))!!
+        assertTrue(snap.inverted)
+        assertEquals(0, snap.polygons.size)
+        m.restore(snap)
+        assertTrue(m.inverted)
+        assertTrue(m.hasSelection)
+    }
+
+    @Test
+    fun lassoStepIsAtLeastTheMinimumDistance() {
+        assertFalse(SelectionModel.isFarEnough(0f, 0f, 1f, 1f, 2.5f))
+        assertTrue(SelectionModel.isFarEnough(0f, 0f, 2.5f, 0f, 2.5f))
+        assertTrue(SelectionModel.isFarEnough(10f, 10f, 10f, 7f, 2.5f))
+        assertFalse(SelectionModel.isFarEnough(10f, 10f, 10f, 10f, 2.5f))
     }
 }

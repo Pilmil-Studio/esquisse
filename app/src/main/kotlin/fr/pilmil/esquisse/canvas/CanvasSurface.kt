@@ -1085,6 +1085,19 @@ class EsquisseCanvasView(
         val isActivePointerUp = action == TouchAction.POINTER_UP &&
             event.getPointerId(event.actionIndex) == activePointerId
 
+        // Lasso : Android regroupe plusieurs positions dans un MOVE ; les points historiques passent avant le point
+        // courant (le pas minimal de 2,5 px d'écran est appliqué par la sélection).
+        if (action == TouchAction.MOVE && arbiter.isLassoing) {
+            val host = selectionHost
+            if (host != null) {
+                for (h in 0 until event.historySize) {
+                    val hx = event.getHistoricalX(0, h).let { if (mirrorW >= 0f) mirrorW - it else it }
+                    val c = activeTransform.screenToCanvas(hx, event.getHistoricalY(0, h))
+                    host.lassoMove(c.x, c.y)
+                }
+            }
+        }
+
         arbiter.onTouchEvent(
             action = action,
             pointerCount = event.pointerCount,

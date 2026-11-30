@@ -206,6 +206,10 @@ class GestureArbiter(
     val isPicking: Boolean
         get() = mode == Mode.PICKER
 
+    /** Un contour de sélection est en cours de tracé (l'hôte y ajoute les points historiques des MotionEvent). */
+    val isLassoing: Boolean
+        get() = mode == Mode.LASSO
+
     /** Un second doigt contraint la forme : le premier doigt continue d'envoyer ses points au moteur. */
     val isConstraining: Boolean
         get() = constraining && mode == Mode.STROKE

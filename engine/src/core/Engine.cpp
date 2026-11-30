@@ -1763,6 +1763,7 @@ int Engine::setPresentOptions(std::uint32_t paperColor, float paperGrain, bool g
 
 void Engine::flushPendingWetDabs() {
     if (!strokePendingWetDabs_.empty() && backendReady()) {
+        ensureSelectionTilesForDabs(strokePendingWetDabs_.data(), static_cast<int>(strokePendingWetDabs_.size()));
         backend_->stampWet(strokePendingWetDabs_.data(), static_cast<int>(strokePendingWetDabs_.size()));
         strokePendingWetDabs_.clear();
     }
@@ -1809,6 +1810,7 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     payload.symmetryCy = symmetry_.cy;
     payload.symmetryRadialCount = symmetry_.radialCount;
     payload.stabilization = stabilization_;
+    payload.selection = selection_;   // peindre dans la sélection : v6 du STROKE_BEGIN si une sélection existe
 
     const int jrc = appendJournal(RecordType::STROKE_BEGIN, encodeStrokeBegin(payload));
     if (jrc != ES_OK) {
@@ -1828,6 +1830,8 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     strokeBuilder_.begin(bp, seed);
     shading_.beginStroke();
     backend_->beginStroke(makeStrokeStyle(brush, bp, color, opacity, alphaLock));
+    endSelectionPaint();
+    beginSelectionPaint(selection_);
 
     strokeActive_ = true;
     strokeLayerId_ = activeLayerId_;
@@ -1957,6 +1961,7 @@ void Engine::renderQuickShapeSamples(const std::vector<BrushSample>& gen) {
 
     if (!fullDabs.empty()) {
         if (strokeIsDirect_) {
+            ensureSelectionTilesForDabs(fullDabs.data(), static_cast<int>(fullDabs.size()));
             backend_->stampDirect(fullDabs.data(), static_cast<int>(fullDabs.size()), DirectParams{0.6f});
             directStampedCount_ = fullDabs.size();
             const CanvasRect addedRect = computeDabBounds(fullDabs.data(), static_cast<int>(fullDabs.size()));
@@ -1966,6 +1971,7 @@ void Engine::renderQuickShapeSamples(const std::vector<BrushSample>& gen) {
         } else {
             std::vector<Dab> symDabs;
             expandSymmetryDabs(fullDabs, strokeSymmetry_, symDabs);
+            ensureSelectionTilesForDabs(symDabs.data(), static_cast<int>(symDabs.size()));
             backend_->stampWet(symDabs.data(), static_cast<int>(symDabs.size()));
             const CanvasRect addedRect = computeDabBounds(symDabs.data(), static_cast<int>(symDabs.size()));
             strokeBounds_ = addedRect;
@@ -2097,6 +2103,7 @@ int Engine::addStrokeSamples(const es_raw_sample* samples, int n) {
 
         if (!scratchCommitted_.empty()) {
             if (strokeIsDirect_) {
+                ensureSelectionTilesForDabs(scratchCommitted_.data(), static_cast<int>(scratchCommitted_.size()));
                 backend_->stampDirect(scratchCommitted_.data(), static_cast<int>(scratchCommitted_.size()), DirectParams{0.6f});
                 directStampedCount_ += scratchCommitted_.size();
                 const CanvasRect addedRect = computeDabBounds(scratchCommitted_.data(), static_cast<int>(scratchCommitted_.size()));
@@ -2140,6 +2147,7 @@ void Engine::abortProvisionalStroke(bool writeJournal) {
         }
     }
     input_.end();
+    endSelectionPaint();
     strokeActive_ = false;
     strokeIsDirect_ = false;
     strokeQuickShapeApplied_ = false;
@@ -2181,6 +2189,7 @@ int Engine::cancelStroke() {
         }
     }
     input_.end();
+    endSelectionPaint();
     strokeActive_ = false;
     strokeIsDirect_ = false;
     strokeQuickShapeApplied_ = false;
@@ -2246,6 +2255,7 @@ int Engine::endStroke() {
         payload.symmetryCy = strokeSymmetry_.cy;
         payload.symmetryRadialCount = strokeSymmetry_.radialCount;
         payload.stabilization = strokeStabilization_;
+        payload.selection = strokeSelection_;
         int rc = appendJournal(RecordType::STROKE_CANCEL, encodeEmptyRecordPayload());
         if (rc == ES_OK) rc = appendJournal(RecordType::STROKE_BEGIN, encodeStrokeBegin(payload));
         if (rc == ES_OK) rc = appendJournal(RecordType::STROKE_SAMPLES, encodeStrokeSamples(finalSamples));
@@ -2271,6 +2281,8 @@ int Engine::endStroke() {
     postStrokeDirty_ = strokePresentedAnyFrame_
         ? unionRect(strokeFrameDirty_, unionRect(allBounds, strokePrevScreenOnlyBounds_))
         : allBounds;
+    // Toutes les tuiles du trait (symétries comprises) ont leur couverture avant la fusion finale.
+    ensureSelectionTiles(allBounds);
 
     if (strokeIsDirect_) {
         if (strokeSymmetry_.mode == ES_SYM_NONE) {
@@ -2337,6 +2349,7 @@ int Engine::endStroke() {
     redoStack_.clear();
     recomputeUndoRamBytes();
 
+    endSelectionPaint();
     strokeActive_ = false;
     strokeIsDirect_ = false;
     strokeQuickShapeApplied_ = false;
@@ -2590,6 +2603,13 @@ int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::v
         const StrokeStyle style = makeStrokeStyle(
             beginData.preset, beginData.params, beginData.color, beginData.opacity, alphaLock);
 
+        // Peindre dans la sélection : la description vient du STROKE_BEGIN lui-même (v6), le rejeu est autonome.
+        endSelectionPaint();
+        if (!beginData.selection.whole) {
+            beginSelectionPaint(beginData.selection);
+            ensureSelectionTiles(allBounds);
+        }
+
         if (beginData.preset == ES_BRUSH_SMUDGE) {
             if (sym.mode == ES_SYM_NONE) {
                 backend_->beginStroke(style);
@@ -2612,6 +2632,7 @@ int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::v
             backend_->stampWet(symDabs.data(), static_cast<int>(symDabs.size()));
             backend_->commitWet(allBounds);
         }
+        endSelectionPaint();
 
         const std::vector<std::uint32_t> touched = collectTouchedTiles(symDabs, cfg_.canvas_w, cfg_.canvas_h);
         if (!touched.empty()) {
@@ -2747,7 +2768,7 @@ int Engine::replaySingleRecord(const JournalRecord& rec, bool& inStroke,
         discardOpenStroke();
         flushAndCollectReadbacks();
         const int rc = executeFill(fp.layerId, fp.cx, fp.cy, fp.argb, fp.tolerance,
-                                   fp.gapPx, fp.referenceAll, true, backendReady());
+                                   fp.gapPx, fp.referenceAll, true, backendReady(), fp.selection);
         if (rc != ES_OK) {
             return rc;
         }
@@ -3135,6 +3156,7 @@ void Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
         return;
     }
 
+    ensureSelectionTiles(curScreenOnlyBounds);
     backend_->present(viewCanvasToScreen, dirty,
                       scratchScreenOnly_.empty() ? nullptr : scratchScreenOnly_.data(),
                       static_cast<int>(scratchScreenOnly_.size()));

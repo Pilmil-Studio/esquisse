@@ -288,7 +288,7 @@ private:
                          std::uint64_t* outDownscaleNs = nullptr) const;
     int executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t argb,
                     float tolerance, int gapPx, bool referenceAll,
-                    bool recordUndo, bool updateBackend);
+                    bool recordUndo, bool updateBackend, const SelectionDesc& sel);
     int executeImportImage(const std::uint8_t* rgba, int w, int h, int mode,
                            std::uint32_t layerId, std::int32_t insertIndex, bool updateBackend);
     int replayImportRecord(const ImportPayload& imp);
@@ -316,6 +316,14 @@ private:
     static CanvasRect unionRect(const CanvasRect& a, const CanvasRect& b) noexcept;
     CanvasRect clipToCanvas(const CanvasRect& r) const noexcept;
     void flushPendingWetDabs();
+
+    // --- v3 partie C : peindre dans la sélection (EngineSelection.cpp) ---
+    // La sélection active au début d'un trait le limite jusqu'à sa fin (elle ne peut pas changer pendant un trait).
+    // Le rendu multiplie le masque humide (fusion et aperçu) et l'estompe par la couverture, tuile par tuile.
+    void beginSelectionPaint(const SelectionDesc& desc);
+    void ensureSelectionTiles(const CanvasRect& r);          // envoie au rendu la couverture des tuiles de r
+    void ensureSelectionTilesForDabs(const Dab* dabs, int n);
+    void endSelectionPaint();
 
     es_config cfg_{};
     RenderBackend* backend_ = nullptr;
@@ -358,6 +366,13 @@ private:
     // --- Sélection (v3) : description non persistée, et transformation en cours ---
     SelectionDesc selection_{};
     TransformSession transform_{};
+
+    // Peindre dans la sélection : copie de la sélection du trait en cours, son cache de masques (qui la référence),
+    // et les tuiles déjà envoyées au rendu pour ce trait.
+    SelectionDesc strokeSelection_{};
+    std::unique_ptr<SelectionMaskCache> strokeSelCache_;
+    std::unordered_set<std::uint32_t> strokeSelUploaded_;
+    bool strokeSelActive_ = false;
 
     // --- Trait actif ---
     bool strokeActive_ = false;

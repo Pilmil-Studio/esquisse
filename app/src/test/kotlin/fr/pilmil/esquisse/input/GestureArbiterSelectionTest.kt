@@ -257,4 +257,19 @@ class GestureArbiterSelectionTest {
         a.onTouchEvent(TouchAction.DOWN, 1, 100.0, PointerTool.FINGER, 200f, 300f, touchMajor0 = 400f)
         assertEquals(0, l.lassoBegins)
     }
+
+    @Test
+    fun isLassoingIsTrueOnlyWhileAContourIsBeingTraced() {
+        val l = Recorder()
+        val a = GestureArbiter(l)
+        assertTrue(!a.isLassoing)
+        a.interaction = InteractionMode.SELECT
+        a.finger(TouchAction.DOWN, 1, 100.0, 200f, 300f)
+        assertTrue(a.isLassoing)
+        a.finger(TouchAction.UP, 1, 150.0, 200f, 300f)
+        assertTrue(!a.isLassoing)
+        a.finger(TouchAction.DOWN, 1, 300.0, 200f, 300f)
+        a.finger(TouchAction.POINTER_DOWN, 2, 320.0, 200f, 300f, 400f, 300f)
+        assertTrue(!a.isLassoing)
+    }
 }

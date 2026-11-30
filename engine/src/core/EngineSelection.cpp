@@ -919,4 +919,75 @@ int Engine::transformCommit() {
     return ES_OK;
 }
 
+
+// --- Peindre dans la sélection (partie C) -----------------------------------------------------------------------
+// Mémoire : le cache de masques (32 tuiles, 2 Mo) plus, côté GPU, une texture R8 de la taille de la toile allouée à la
+// première utilisation (16 Mo pour 4096²) ; côté CPU de référence, les tuiles envoyées (64 Ko chacune).
+
+void Engine::beginSelectionPaint(const SelectionDesc& desc) {
+    if (!backendReady() || desc.whole) {
+        return;
+    }
+    strokeSelCache_.reset();
+    strokeSelection_ = desc;
+    strokeSelCache_ = std::make_unique<SelectionMaskCache>(strokeSelection_);
+    strokeSelUploaded_.clear();
+    strokeSelActive_ = true;
+    backend_->setSelectionActive(true);
+}
+
+void Engine::ensureSelectionTiles(const CanvasRect& rect) {
+    if (!strokeSelActive_ || !strokeSelCache_ || !backendReady()) {
+        return;
+    }
+    const CanvasRect r = clipToCanvas(rect);
+    if (r.empty()) {
+        return;
+    }
+    static const std::vector<std::uint8_t> kFullTile(kSelectionTilePixels, 255);
+    const int tx0 = r.x0 / kTile;
+    const int ty0 = r.y0 / kTile;
+    const int tx1 = (r.x1 - 1) / kTile;
+    const int ty1 = (r.y1 - 1) / kTile;
+    for (int ty = ty0; ty <= ty1; ++ty) {
+        for (int tx = tx0; tx <= tx1; ++tx) {
+            if (!strokeSelUploaded_.insert(packTile(tx, ty)).second) {
+                continue;
+            }
+            const std::uint8_t* mask = nullptr;
+            switch (strokeSelCache_->get(tx, ty, mask)) {
+            case SelectionTileKind::Empty:
+                backend_->setSelectionTile(tx, ty, nullptr);
+                break;
+            case SelectionTileKind::Full:
+                backend_->setSelectionTile(tx, ty, kFullTile.data());
+                break;
+            case SelectionTileKind::Partial:
+                backend_->setSelectionTile(tx, ty, mask);
+                break;
+            }
+        }
+    }
+}
+
+void Engine::ensureSelectionTilesForDabs(const Dab* dabs, int n) {
+    if (!strokeSelActive_ || dabs == nullptr || n <= 0) {
+        return;
+    }
+    ensureSelectionTiles(computeDabBounds(dabs, n));
+}
+
+void Engine::endSelectionPaint() {
+    if (!strokeSelActive_) {
+        return;
+    }
+    strokeSelActive_ = false;
+    strokeSelUploaded_.clear();
+    strokeSelCache_.reset();
+    strokeSelection_ = SelectionDesc{};
+    if (backendReady()) {
+        backend_->setSelectionActive(false);
+    }
+}
+
 } // namespace esquisse
