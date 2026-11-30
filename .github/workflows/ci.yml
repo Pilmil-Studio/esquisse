@@ -1,0 +1,79 @@
+# Intégration continue : compile et teste le moteur (C++) et l'appli (Android) sur les serveurs de GitHub,
+# pour ne jamais compiler sur le poste de développement.
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  moteur:
+    name: Moteur (tests hôte + GLES Mesa)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dépendances
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build cmake zlib1g-dev \
+            libegl-dev libgles-dev libegl-mesa0 libgl1-mesa-dri python3-pil
+      - name: Configurer
+        run: cmake -S engine -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Compiler
+        run: cmake --build build -j4
+      - name: Tests moteur
+        env:
+          EGL_PLATFORM: surfaceless
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: ctest --test-dir build --output-on-failure -j4 -E "Stress100k"
+      - name: Tests GLES
+        if: always()
+        env:
+          EGL_PLATFORM: surfaceless
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          if [ -x build/gles_tests ]; then build/gles_tests; else echo "gles_tests absent"; fi
+
+  appli:
+    name: Appli Android (assembleDebug + tests unitaires)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: NDK et CMake Android
+        run: sdkmanager "ndk;28.2.13676358" "cmake;4.1.2" "platforms;android-36"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compiler et tester
+        run: ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
+      - name: Permissions du manifeste (aucune permission réseau)
+        run: |
+          M=$(find app/build/intermediates -path "*merged_manifest*debug*" -name AndroidManifest.xml | head -1)
+          grep -o 'uses-permission android:name="[^"]*"' "$M" || true
+          if grep -q 'android.permission.INTERNET' "$M"; then echo "Permission INTERNET présente" ; exit 1; fi
+      - name: APK de débogage
+        uses: actions/upload-artifact@v4
+        with:
+          name: esquisse-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+      - name: Rapports de tests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapports-tests-appli
+          path: app/build/reports/tests/
+          retention-days: 7
