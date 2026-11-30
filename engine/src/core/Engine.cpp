@@ -3084,13 +3084,13 @@ void Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
                                                            virtualTilt ? shading_.azimuth() : predicted[i].orientation});
             }
             if (!scratchBrushSamples_.empty()) {
-                StrokeBuilder tempBuilder = strokeBuilder_;
-                scratchCommitted_.clear();
-                std::vector<Dab> predProvisional;
-                tempBuilder.add(scratchBrushSamples_.data(), static_cast<int>(scratchBrushSamples_.size()),
-                                scratchCommitted_, predProvisional);
-                scratchRawScreen_.insert(scratchRawScreen_.end(), scratchCommitted_.begin(), scratchCommitted_.end());
-                scratchRawScreen_.insert(scratchRawScreen_.end(), predProvisional.begin(), predProvisional.end());
+                // Aperçu constant (aucune copie du constructeur) : tampons identiques à add() sur une copie.
+                strokeBuilder_.preview(scratchBrushSamples_.data(), static_cast<int>(scratchBrushSamples_.size()),
+                                       scratchPreviewCommitted_, scratchPreviewProvisional_);
+                scratchRawScreen_.insert(scratchRawScreen_.end(), scratchPreviewCommitted_.begin(),
+                                         scratchPreviewCommitted_.end());
+                scratchRawScreen_.insert(scratchRawScreen_.end(), scratchPreviewProvisional_.begin(),
+                                         scratchPreviewProvisional_.end());
             }
         }
         // Sans prédiction : la queue vive relie le dernier point émis au doigt (au rayon de zone morte près),
@@ -3113,21 +3113,19 @@ void Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
                                        (tailFromPendingStart_ && input_.hasPendingFirst()) ? input_.pendingFirstForDisplay().pressure : strokeLastPressure_,
                                        (shading_.enabled() && rtilt == 0.0f) ? shading_.tiltRad() : rtilt,
                                        (shading_.enabled() && rtilt == 0.0f) ? shading_.azimuth() : rori};
-                StrokeBuilder tb = strokeBuilder_;
-                std::vector<Dab> tc;
-                std::vector<Dab> tp;
                 if (tailFromPendingStart_ && input_.hasPendingFirst()) {
                     // Début de trait : le point de départ n'est pas encore émis (doigt dans la zone morte ou filtre en
                     // retard). Affichage seul : départ + queue, sans rien changer au trait enregistré.
                     const BrushSample pair[2] = {toBrushSample(input_.pendingFirstForDisplay()), tail};
-                    tb.add(pair, 2, tc, tp);
+                    strokeBuilder_.preview(pair, 2, scratchPreviewCommitted_, scratchPreviewProvisional_);
                 } else {
-                    tb.add(&tail, 1, tc, tp);
+                    strokeBuilder_.preview(&tail, 1, scratchPreviewCommitted_, scratchPreviewProvisional_);
                 }
-                if (!tc.empty() || !tp.empty()) {
-                    // tc réévalue le dernier segment ouvert : remplace (et non complète) le provisoire.
-                    scratchRawScreen_ = std::move(tc);
-                    scratchRawScreen_.insert(scratchRawScreen_.end(), tp.begin(), tp.end());
+                if (!scratchPreviewCommitted_.empty() || !scratchPreviewProvisional_.empty()) {
+                    // Le committed de l'aperçu réévalue le dernier segment ouvert : remplace (et non complète) le provisoire.
+                    scratchRawScreen_.assign(scratchPreviewCommitted_.begin(), scratchPreviewCommitted_.end());
+                    scratchRawScreen_.insert(scratchRawScreen_.end(), scratchPreviewProvisional_.begin(),
+                                             scratchPreviewProvisional_.end());
                 }
             }
         }

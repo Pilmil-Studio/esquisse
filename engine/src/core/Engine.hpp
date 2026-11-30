@@ -168,6 +168,11 @@ public:
     const TileStore* tileStore() const noexcept { return tileStore_.get(); }
     TileStore* tileStore() noexcept { return tileStore_.get(); }
     std::size_t readbackQueueSize() const noexcept { return readbackQueue_.size(); }
+    // Capacité cumulée des tampons scratch de l'aperçu de la queue vive (tests : ne doit plus bouger en régime établi).
+    std::size_t previewScratchCapacity() const noexcept {
+        return scratchPreviewCommitted_.capacity() + scratchPreviewProvisional_.capacity() +
+               scratchRawScreen_.capacity() + scratchScreenOnly_.capacity();
+    }
     IoWorker& ioWorker() noexcept { return ioWorker_; }
     AsyncTilePack& tilesPack() noexcept { return tilesPack_; }
     AsyncTilePack& undoPack() noexcept { return undoPack_; }
@@ -413,6 +418,8 @@ private:
     bool strokePresentedAnyFrame_ = false;
     std::vector<Dab> strokePendingWetDabs_;
     std::vector<Dab> scratchCommitted_;
+    std::vector<Dab> scratchPreviewCommitted_;   // aperçu de la queue vive (renderFront), capacité réutilisée
+    std::vector<Dab> scratchPreviewProvisional_;
     std::vector<Dab> scratchSymDabs_;
     std::vector<Dab> scratchRawScreen_;
     std::vector<Dab> scratchScreenOnly_;
