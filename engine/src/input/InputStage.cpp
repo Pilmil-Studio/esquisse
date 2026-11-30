@@ -406,7 +406,9 @@ void InputStage::add(const RawSample& s, std::vector<StrokeSample>& out) {
     const double rawDtMs = s.tMs - prevRaw_.tMs;
     const float curSegLenPx = std::hypot(s.sx - prevRaw_.sx, s.sy - prevRaw_.sy);
     lastSampleTimeMs_ = std::max(lastSampleTimeMs_, s.tMs);
+    outcome_ = Outcome::None;
     if (rawDtMs <= 1e-4 && curSegLenPx <= 1e-4f) {
+        outcome_ = Outcome::Duplicate;
         return; // doublon historique/courant MotionEvent
     }
     const double rawDtSec = (rawDtMs > 1e-4) ? rawDtMs * 0.001 : (1.0 / 120.0);
@@ -437,6 +439,7 @@ void InputStage::add(const RawSample& s, std::vector<StrokeSample>& out) {
     if (!hasPendingFirst_ && hasLastEmitted_) {
         if (caughtUpInHold_) {
             if (std::hypot(s.sx - holdAnchorSx_, s.sy - holdAnchorSy_) <= stillR * 1.35f) {
+                outcome_ = Outcome::HoldIgnored;
                 prevRawSegLenPx_ = curSegLenPx;
                 prevRaw_ = s;
                 prevRawCanvasX_ = rawCx;
@@ -490,6 +493,7 @@ void InputStage::add(const RawSample& s, std::vector<StrokeSample>& out) {
             }
 
             if (windowStill) {
+                outcome_ = Outcome::HoldCatchUp;
                 caughtUpInHold_ = true;
                 holdAnchorSx_ = meanSx;
                 holdAnchorSy_ = meanSy;
@@ -645,6 +649,7 @@ void InputStage::add(const RawSample& s, std::vector<StrokeSample>& out) {
     if (hasLastEmitted_ &&
         (zeroMoveWithString || insideDeadZone ||
          stepDx * stepDx + stepDy * stepDy < profile_.minCanvasStepPx * profile_.minCanvasStepPx)) {
+        outcome_ = insideDeadZone ? Outcome::DeadZone : Outcome::MinStep;
         prevRawSegLenPx_ = curSegLenPx;
         prevRaw_ = s;
         prevRawCanvasX_ = rawCx;
@@ -660,6 +665,7 @@ void InputStage::add(const RawSample& s, std::vector<StrokeSample>& out) {
         fx, fy, strokeDistDp, useStringPull, s.tMs, s.pressure, s.touchMajor);
     const StrokeSample emitted = makeSample(cx, cy, s.tMs, effP, s.tilt, s.orientation);
     if (tryEmitSample(emitted, out)) {
+        outcome_ = Outcome::Emitted;
         lastEmittedSx_ = strokeSx;
         lastEmittedSy_ = strokeSy;
         lastEmittedTimeMs_ = std::max(lastEmittedTimeMs_, s.tMs);
