@@ -12,6 +12,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.input.GestureArbiter
 import fr.pilmil.esquisse.input.GestureEvent
+import fr.pilmil.esquisse.input.PressureCurve
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -128,6 +129,8 @@ data class UserPrefsData(
     /** Lissage des tremblements, 0 à 100 %. */
     val stabilizationPct: Float = DEFAULT_STABILIZATION_PCT,
     val quickPinchReset: Boolean = false,
+    /** Courbe de pression du stylet (linéaire par défaut). */
+    val pressureCurve: PressureCurve = PressureCurve.LINEAR,
     val brushSizes: Map<Int, Float> = emptyMap(),
     val brushOpacities: Map<Int, Float> = emptyMap(),
 ) {
@@ -223,6 +226,12 @@ class UserPreferencesStore(context: Context) {
             quickShape = prefs[KEY_QUICKSHAPE] ?: true,
             stabilizationPct = (prefs[KEY_STABILIZATION_PCT] ?: UserPrefsData.DEFAULT_STABILIZATION_PCT).coerceIn(0f, 100f),
             quickPinchReset = prefs[KEY_QUICK_PINCH_RESET] ?: false,
+            pressureCurve = PressureCurve.of(
+                x = prefs[KEY_PRESSURE_CURVE_X] ?: PressureCurve.LINEAR.x,
+                y = prefs[KEY_PRESSURE_CURVE_Y] ?: PressureCurve.LINEAR.y,
+                minP = prefs[KEY_PRESSURE_CURVE_MIN] ?: 0f,
+                maxP = prefs[KEY_PRESSURE_CURVE_MAX] ?: 1f,
+            ),
             brushSizes = UserPrefsData.decodeBrushFloats(prefs[KEY_BRUSH_SIZES]),
             brushOpacities = UserPrefsData.decodeBrushFloats(prefs[KEY_BRUSH_OPACITIES]),
         )
@@ -288,6 +297,15 @@ class UserPreferencesStore(context: Context) {
         dataStore.edit { prefs -> prefs[KEY_QUICK_PINCH_RESET] = enabled }
     }
 
+    suspend fun setPressureCurve(curve: PressureCurve) {
+        dataStore.edit { prefs ->
+            prefs[KEY_PRESSURE_CURVE_X] = curve.x
+            prefs[KEY_PRESSURE_CURVE_Y] = curve.y
+            prefs[KEY_PRESSURE_CURVE_MIN] = curve.minP
+            prefs[KEY_PRESSURE_CURVE_MAX] = curve.maxP
+        }
+    }
+
     suspend fun pushRecentColor(argb: Int) {
         dataStore.edit { prefs ->
             val current = UserPrefsData.decodeColors(prefs[KEY_RECENT_COLORS])
@@ -349,6 +367,10 @@ class UserPreferencesStore(context: Context) {
         val KEY_QUICKSHAPE = booleanPreferencesKey("quickshape")
         val KEY_STABILIZATION_PCT = floatPreferencesKey("stabilization_pct")
         val KEY_QUICK_PINCH_RESET = booleanPreferencesKey("quick_pinch_reset")
+        val KEY_PRESSURE_CURVE_X = floatPreferencesKey("pressure_curve_x")
+        val KEY_PRESSURE_CURVE_Y = floatPreferencesKey("pressure_curve_y")
+        val KEY_PRESSURE_CURVE_MIN = floatPreferencesKey("pressure_curve_min")
+        val KEY_PRESSURE_CURVE_MAX = floatPreferencesKey("pressure_curve_max")
         val KEY_RECENT_COLORS = stringPreferencesKey("recent_colors")
         val KEY_LAST_CARNET_ID = stringPreferencesKey("last_carnet_id")
         val KEY_LAST_FEUILLET_ID = stringPreferencesKey("last_feuillet_id")

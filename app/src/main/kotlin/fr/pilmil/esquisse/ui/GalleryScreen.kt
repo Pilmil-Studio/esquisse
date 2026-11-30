@@ -41,6 +41,7 @@ import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -84,6 +85,7 @@ import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.backup.CarnetBackupException
 import fr.pilmil.esquisse.backup.CarnetBackupVault
+import fr.pilmil.esquisse.backup.journalArchiveErrorRes
 import fr.pilmil.esquisse.engine.MemoryBudget
 import fr.pilmil.esquisse.library.CarnetEntry
 import fr.pilmil.esquisse.library.CarnetMeta
@@ -134,6 +136,7 @@ fun GalleryScreen(
     onMeasureCarnetBytes: suspend (carnet: CarnetEntry) -> Long,
     onBackupCarnet: suspend (carnet: CarnetEntry, uri: Uri, passphrase: CharArray) -> Result<Unit>,
     onRestoreCarnet: suspend (uri: Uri, passphrase: CharArray) -> Result<CarnetEntry>,
+    onImportJournal: suspend (carnetId: String, uri: Uri) -> Result<FeuilletEntry>,
     onOpenWithPrompt: (carnetId: String, promptText: String, widthPx: Int, heightPx: Int) -> Unit,
     onReplayGestures: () -> Unit,
 ) {
@@ -254,6 +257,28 @@ fun GalleryScreen(
         }
     }
 
+    val openJournalLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                vaultProgressMessage = context.getString(R.string.journal_import_in_progress)
+                val result = onImportJournal(activeCarnetId, uri)
+                vaultProgressMessage = null
+                vaultResultDialog = result.fold(
+                    onSuccess = { sheet ->
+                        context.getString(R.string.journal_import_success_title) to
+                            context.getString(R.string.journal_import_success_message, sheet.meta.title)
+                    },
+                    onFailure = { error ->
+                        context.getString(R.string.journal_import_error_title) to
+                            context.getString(journalArchiveErrorRes(error))
+                    },
+                )
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -337,6 +362,16 @@ fun GalleryScreen(
                                 fontWeight = FontWeight.Medium,
                             )
                         }
+                    }
+                    IconButton(
+                        onClick = { openJournalLauncher.launch(arrayOf("*/*")) },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.History,
+                            contentDescription = stringResource(R.string.action_open_journal_archive),
+                            tint = EsquisseColors.StationeryInk,
+                        )
                     }
                     Surface(
                         color = EsquisseColors.StationerySurface,

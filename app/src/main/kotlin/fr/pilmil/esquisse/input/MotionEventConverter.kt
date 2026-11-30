@@ -35,11 +35,13 @@ object MotionEventConverter {
     /**
      * Pression normalisée dans `[0, 1]` pour un stylet via `getMotionRange(AXIS_PRESSURE)`,
      * ou `< 0` pour un tracé au doigt / sans capteur de pression.
+     * [curve] (réglage utilisateur) ne s'applique qu'à la pression stylet, jamais au doigt (`-1`).
      */
     fun normalizePressure(
         event: MotionEvent,
         pointerIndex: Int,
         rawPressure: Float,
+        curve: PressureCurve = PressureCurve.LINEAR,
     ): Float {
         if (pointerIndex !in 0 until event.pointerCount) return -1f
         val toolType = event.getToolType(pointerIndex)
@@ -51,7 +53,7 @@ object MotionEventConverter {
             ?: device.getMotionRange(MotionEvent.AXIS_PRESSURE)
             ?: return -1f
         if (range.range <= 0f || !rawPressure.isFinite()) return -1f
-        return ((rawPressure - range.min) / range.range).coerceIn(0f, 1f)
+        return curve.apply((rawPressure - range.min) / range.range)
     }
 
     fun sanitizeTouchMajor(rawTouchMajor: Float): Float =
@@ -70,6 +72,7 @@ object MotionEventConverter {
         event: MotionEvent,
         outBuffer: RawSampleBuffer,
         pointerIndex: Int = 0,
+        curve: PressureCurve = PressureCurve.LINEAR,
     ) {
         outBuffer.clear()
         if (pointerIndex !in 0 until event.pointerCount) return
@@ -79,7 +82,7 @@ object MotionEventConverter {
             val sx = event.getHistoricalX(pointerIndex, h)
             val sy = event.getHistoricalY(pointerIndex, h)
             val tMs = event.getHistoricalEventTime(h).toDouble()
-            val p = normalizePressure(event, pointerIndex, event.getHistoricalPressure(pointerIndex, h))
+            val p = normalizePressure(event, pointerIndex, event.getHistoricalPressure(pointerIndex, h), curve)
             val tm = sanitizeTouchMajor(event.getHistoricalTouchMajor(pointerIndex, h))
             val tilt = sanitizeAngle(event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, pointerIndex, h))
             val ori = sanitizeAngle(event.getHistoricalOrientation(pointerIndex, h))
@@ -89,7 +92,7 @@ object MotionEventConverter {
         val sx = event.getX(pointerIndex)
         val sy = event.getY(pointerIndex)
         val tMs = event.eventTime.toDouble()
-        val p = normalizePressure(event, pointerIndex, event.getPressure(pointerIndex))
+        val p = normalizePressure(event, pointerIndex, event.getPressure(pointerIndex), curve)
         val tm = sanitizeTouchMajor(event.getTouchMajor(pointerIndex))
         val tilt = sanitizeAngle(event.getAxisValue(MotionEvent.AXIS_TILT, pointerIndex))
         val ori = sanitizeAngle(event.getOrientation(pointerIndex))

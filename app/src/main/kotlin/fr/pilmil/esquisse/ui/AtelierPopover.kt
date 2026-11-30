@@ -87,6 +87,7 @@ class AtelierActions(
     val onImportDocument: () -> Unit,
     val onExportPdf: () -> Unit,
     val onExportTimelapse: () -> Unit,
+    val onArchiveJournal: () -> Unit,
     val onToggleHistory: () -> Unit,
     val onStartFreeSketch: (minutes: Int) -> Unit,
     val onResetView: () -> Unit,
@@ -536,6 +537,9 @@ private fun ActionsTab(
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         AtelierChip(stringResource(R.string.export_pdf), false, actions.onExportPdf)
         AtelierChip(stringResource(R.string.export_timelapse), false, actions.onExportTimelapse)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        AtelierChip(stringResource(R.string.export_journal), false, actions.onArchiveJournal)
     }
 
     HorizontalDivider(color = EsquisseColors.StudioBorder)

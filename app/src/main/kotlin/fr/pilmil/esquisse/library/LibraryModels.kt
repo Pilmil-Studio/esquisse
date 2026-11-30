@@ -75,6 +75,11 @@ data class FeuilletMeta(
     val updatedAtMs: Long,
     /** Dernière vue (zoom, déplacement, rotation), pour la reprise exacte après arrêt forcé. */
     val view: SavedView? = null,
+    /**
+     * `true` si le dessin de départ vient d'une importation ORA / PSD : cet état initial est dans les tuiles et non
+     * dans `journal.bin`, donc l'archive « journal seul » ne peut pas le reconstruire.
+     */
+    val importedBase: Boolean = false,
 )
 
 data class FeuilletEntry(

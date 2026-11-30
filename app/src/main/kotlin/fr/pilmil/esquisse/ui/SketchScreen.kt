@@ -105,7 +105,9 @@ import fr.pilmil.esquisse.atelier.FillSettings
 import fr.pilmil.esquisse.atelier.SheetOps
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
 import fr.pilmil.esquisse.engine.EsquisseConstants
+import fr.pilmil.esquisse.backup.JournalArchiveFormat
 import fr.pilmil.esquisse.input.GestureEvent
+import fr.pilmil.esquisse.input.PressureCurve
 import fr.pilmil.esquisse.input.ViewTransform
 import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.prefs.Handedness
@@ -162,6 +164,7 @@ fun SketchScreen(
     onQuickShapeChange: (Boolean) -> Unit,
     onStabilizationChange: (Float) -> Unit,
     onQuickPinchResetChange: (Boolean) -> Unit = {},
+    onPressureCurveChange: (PressureCurve) -> Unit = {},
     onFeuilletStyleChanged: (paperArgb: Int, grid: GridType) -> Unit,
     onBrushSizeChange: (brushId: Int, sizePx: Float) -> Unit = { _, _ -> },
     onBrushOpacityChange: (brushId: Int, opacity: Float) -> Unit = { _, _ -> },
@@ -423,6 +426,7 @@ fun SketchScreen(
     canvasView.palmThresholdMm = preferences.palmThresholdMm
     canvasView.allowUndoRedoGestures = !isFreeSketch
     canvasView.allowQuickPinchReset = preferences.quickPinchReset
+    canvasView.pressureCurve = preferences.pressureCurve
 
     // Écriture regroupée : 500 ms après la dernière transformation (et à ON_STOP / sortie).
     LaunchedEffect(viewSaveTick) {
@@ -496,6 +500,9 @@ fun SketchScreen(
     val pdfSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         if (uri != null) controller.exportPdf(uri, carnetTitle, scope)
     }
+    val journalSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null) controller.archiveJournal(uri, scope)
+    }
     val atelierActions = AtelierActions(
         onPickPhoto = { extract ->
             pendingPhotoExtract = extract
@@ -513,6 +520,10 @@ fun SketchScreen(
         onExportTimelapse = {
             activePopover = ActivePopover.NONE
             controller.exportTimelapse(scope)
+        },
+        onArchiveJournal = {
+            activePopover = ActivePopover.NONE
+            journalSaver.launch(JournalArchiveFormat.fileName(feuillet.meta.title, System.currentTimeMillis()))
         },
         onToggleHistory = {
             historyOpen = !historyOpen
@@ -887,6 +898,7 @@ fun SketchScreen(
                             quickShape = preferences.quickShape,
                             stabilizationPct = preferences.stabilizationPct,
                             quickPinchReset = preferences.quickPinchReset,
+                            pressureCurve = preferences.pressureCurve,
                             onToggleStylusOnly = onToggleStylusOnly,
                             onPalmThresholdChange = onPalmThresholdChange,
                             onChangeHandedness = onChangeHandedness,
@@ -894,6 +906,7 @@ fun SketchScreen(
                             onQuickShapeChange = onQuickShapeChange,
                             onStabilizationChange = onStabilizationChange,
                             onQuickPinchResetChange = onQuickPinchResetChange,
+                            onPressureCurveChange = onPressureCurveChange,
                             onReplayGestures = {
                                 activePopover = ActivePopover.NONE
                                 onReplayGestures()

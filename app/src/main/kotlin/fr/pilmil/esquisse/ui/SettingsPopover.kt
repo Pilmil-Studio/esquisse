@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.input.PressureCurve
 import fr.pilmil.esquisse.prefs.Handedness
 import kotlin.math.roundToInt
 
@@ -34,6 +35,7 @@ fun SettingsPopover(
     quickShape: Boolean,
     stabilizationPct: Float,
     quickPinchReset: Boolean = false,
+    pressureCurve: PressureCurve = PressureCurve.LINEAR,
     onToggleStylusOnly: (Boolean) -> Unit,
     onPalmThresholdChange: (Float) -> Unit,
     onChangeHandedness: (Handedness) -> Unit,
@@ -41,6 +43,7 @@ fun SettingsPopover(
     onQuickShapeChange: (Boolean) -> Unit,
     onStabilizationChange: (Float) -> Unit,
     onQuickPinchResetChange: (Boolean) -> Unit = {},
+    onPressureCurveChange: (PressureCurve) -> Unit = {},
     onReplayGestures: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -96,6 +99,16 @@ fun SettingsPopover(
             Text(stringResource(R.string.settings_quickshape_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
 
             SwitchRow(stringResource(R.string.settings_quick_pinch_reset), quickPinchReset, onQuickPinchResetChange)
+
+            HorizontalDivider(color = EsquisseColors.StudioBorder)
+            Text(
+                stringResource(R.string.pressure_curve_title),
+                color = EsquisseColors.StudioPaperDefault,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(stringResource(R.string.pressure_curve_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
+            PressureCurveEditor(curve = pressureCurve, onCurveChange = onPressureCurveChange)
 
             HorizontalDivider(color = EsquisseColors.StudioBorder)
             Row(

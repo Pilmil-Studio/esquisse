@@ -32,6 +32,7 @@ import fr.pilmil.esquisse.input.GestureArbiter
 import fr.pilmil.esquisse.input.GestureEvent
 import fr.pilmil.esquisse.input.MotionEventConverter
 import fr.pilmil.esquisse.input.PointerTool
+import fr.pilmil.esquisse.input.PressureCurve
 import fr.pilmil.esquisse.input.TouchAction
 import fr.pilmil.esquisse.input.ViewTransform
 import fr.pilmil.esquisse.library.ThumbnailService
@@ -213,6 +214,10 @@ class EsquisseCanvasView(
         set(value) {
             arbiter.allowQuickPinchReset = value
         }
+
+    /** Courbe de pression du stylet (réglage global) ; lue sur le thread UI à chaque événement tactile. */
+    @Volatile
+    var pressureCurve: PressureCurve = PressureCurve.LINEAR
 
     var palmThresholdMm: Float = GestureArbiter.DEFAULT_PALM_THRESHOLD_MM
         set(value) {
@@ -959,7 +964,7 @@ class EsquisseCanvasView(
             primaryTool != PointerTool.UNKNOWN
         ) {
             val batch = acquireBatch()
-            MotionEventConverter.extractSamplesInto(event, batch.samples, trackedIdx)
+            MotionEventConverter.extractSamplesInto(event, batch.samples, trackedIdx, pressureCurve)
             if (mirrorW >= 0f) {
                 for (i in 0 until batch.samples.count) {
                     batch.samples.floats[i * EsquisseConstants.SAMPLE_FLOAT_STRIDE] =
@@ -968,7 +973,7 @@ class EsquisseCanvasView(
             }
             val predEvent = motionPredictor?.predict()
             if (predEvent != null) {
-                MotionEventConverter.extractSamplesInto(predEvent, batch.predicted, 0)
+                MotionEventConverter.extractSamplesInto(predEvent, batch.predicted, 0, pressureCurve)
                 predEvent.recycle()
             }
             val n = batch.samples.count
