@@ -12,8 +12,13 @@ import fr.pilmil.esquisse.engine.RawSampleBuffer
  * plus un échantillon synthétique interpolé à `T_aff` s'il tombe strictement entre deux échantillons réels.
  * La pointe avance donc proportionnellement au temps écoulé entre deux images.
  *
- * `d` = 1,25 x médiane glissante des intervalles entre échantillons réels du trait en cours, bornée à
- * [[MIN_DELAY_MS], [MAX_DELAY_MS]] ([DEFAULT_DELAY_MS] tant que [MIN_INTERVALS] intervalles ne sont pas connus).
+ * `d` = 90e centile des 30 derniers âges + 1 ms, borné à [[MIN_DELAY_MS], [MAX_DELAY_MS]]. L'âge est mesuré à chaque
+ * [drain] qui suit l'arrivée d'au moins un échantillon réel nouveau : `age = frameMs - temps du plus récent réel connu`.
+ * Pourquoi : pour interpoler il faut `T_aff <= temps du plus récent réel livré` ; l'âge de ce réel au moment de
+ * l'image (délai de livraison Android + phase du capteur par rapport à l'image) est exactement la grandeur que `d`
+ * doit couvrir, quelle que soit la fréquence du capteur (une formule en 1,25 x intervalle ne la couvre pas à 120 Hz).
+ * Tant que moins de [MIN_AGES] âges sont connus : ancienne formule (1,25 x médiane glissante des intervalles entre
+ * réels, [DEFAULT_DELAY_MS] tant que [MIN_INTERVALS] intervalles ne sont pas connus), bornée pareil.
  *
  * Aucune extrapolation : sans échantillon nouveau, rien n'est inventé (seul [holdSample] répète le dernier point).
  * Les temps émis sont strictement croissants. Un échantillon réel de temps <= au dernier temps accepté est ignoré.
@@ -41,6 +46,12 @@ class DisplayResampler(private val capacity: Int = DEFAULT_CAPACITY) {
     private var lastRealT = 0.0
     private var started = false
 
+    private val ages = FloatArray(AGE_WINDOW)
+    private val agesSorted = FloatArray(AGE_WINDOW)
+    private var ageCount = 0
+    private var agePos = 0
+    private var newRealSinceDrain = false
+
     private val intervals = FloatArray(WINDOW)
     private val sorted = FloatArray(WINDOW)
     private var intervalCount = 0
@@ -52,6 +63,21 @@ class DisplayResampler(private val capacity: Int = DEFAULT_CAPACITY) {
     /** Retard `d` courant, en ms. */
     val delayMs: Double
         get() {
+            if (ageCount >= MIN_AGES) {
+                for (i in 0 until ageCount) agesSorted[i] = ages[i]
+                for (i in 1 until ageCount) {
+                    val v = agesSorted[i]
+                    var j = i - 1
+                    while (j >= 0 && agesSorted[j] > v) {
+                        agesSorted[j + 1] = agesSorted[j]
+                        j--
+                    }
+                    agesSorted[j + 1] = v
+                }
+                // Rang le plus proche du 90e centile : ceil(0,9 n) - 1.
+                val p90 = agesSorted[(9 * ageCount + 9) / 10 - 1].toDouble()
+                return (p90 + AGE_MARGIN_MS).coerceIn(MIN_DELAY_MS, MAX_DELAY_MS)
+            }
             if (intervalCount < MIN_INTERVALS) return DEFAULT_DELAY_MS
             for (i in 0 until intervalCount) sorted[i] = intervals[i]
             for (i in 1 until intervalCount) {
@@ -82,6 +108,9 @@ class DisplayResampler(private val capacity: Int = DEFAULT_CAPACITY) {
         spill.clear()
         intervalCount = 0
         intervalPos = 0
+        ageCount = 0
+        agePos = 0
+        newRealSinceDrain = false
         prev[0] = sx
         prev[1] = sy
         prev[2] = pressure
@@ -102,6 +131,9 @@ class DisplayResampler(private val capacity: Int = DEFAULT_CAPACITY) {
         spill.clear()
         intervalCount = 0
         intervalPos = 0
+        ageCount = 0
+        agePos = 0
+        newRealSinceDrain = false
         lastSentT = Double.NEGATIVE_INFINITY
         maxT = Double.NEGATIVE_INFINITY
         started = false
@@ -137,6 +169,7 @@ class DisplayResampler(private val capacity: Int = DEFAULT_CAPACITY) {
         }
         lastRealT = tMs
         maxT = tMs
+        newRealSinceDrain = true
         if (size == capacity) {
             // Débordement : le plus ancien part avec le prochain lot, sans interpolation.
             val b = head * STRIDE
@@ -166,6 +199,12 @@ class DisplayResampler(private val capacity: Int = DEFAULT_CAPACITY) {
      */
     fun drain(frameMs: Double, out: RawSampleBuffer) {
         if (!started) return
+        if (newRealSinceDrain) {
+            ages[agePos] = (frameMs - lastRealT).toFloat()
+            agePos = (agePos + 1) % AGE_WINDOW
+            if (ageCount < AGE_WINDOW) ageCount++
+            newRealSinceDrain = false
+        }
         val tAff = frameMs - delayMs
         emitSpill(out)
         while (size > 0 && times[head] <= tAff) {
@@ -249,6 +288,9 @@ class DisplayResampler(private val capacity: Int = DEFAULT_CAPACITY) {
         const val DELAY_FACTOR = 1.25
         const val MIN_INTERVALS = 3
         const val HOLD_MIN_GAP_MS = 12.0
+        const val MIN_AGES = 5
+        const val AGE_MARGIN_MS = 1.0
+        private const val AGE_WINDOW = 30
         private const val WINDOW = 15
         private const val STRIDE = EsquisseConstants.SAMPLE_FLOAT_STRIDE
     }

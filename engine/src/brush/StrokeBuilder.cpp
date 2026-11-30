@@ -126,7 +126,8 @@ Vec2 evalCentripetalCatmullRom(Vec2 p0, Vec2 p1, Vec2 p2, Vec2 p3, float u) noex
     return lerpPt(b1, b2, t1, t2, t);
 }
 
-Vec2 resolvePrevControlPoint(const std::vector<BrushSample>& samples, std::size_t segIndex) noexcept {
+template <class Samples>
+Vec2 resolvePrevControlPoint(const Samples& samples, std::size_t segIndex) noexcept {
     const Vec2 p1{samples[segIndex].x, samples[segIndex].y};
     const Vec2 p2{samples[segIndex + 1].x, samples[segIndex + 1].y};
     for (std::size_t i = segIndex; i > 0; --i) {
@@ -138,7 +139,8 @@ Vec2 resolvePrevControlPoint(const std::vector<BrushSample>& samples, std::size_
     return {2.0f * p1.x - p2.x, 2.0f * p1.y - p2.y};
 }
 
-Vec2 resolveNextControlPoint(const std::vector<BrushSample>& samples, std::size_t segIndex,
+template <class Samples>
+Vec2 resolveNextControlPoint(const Samples& samples, std::size_t segIndex,
                              bool useEndPhantom) noexcept {
     const Vec2 p1{samples[segIndex].x, samples[segIndex].y};
     const Vec2 p2{samples[segIndex + 1].x, samples[segIndex + 1].y};
@@ -194,21 +196,23 @@ Dab StrokeBuilder::applyTilt(const Dab& dab, float tiltK) noexcept {
     return out;
 }
 
-void StrokeBuilder::updateAttackFromStart() noexcept {
-    if (attackKnown_ || samples_.size() < 3) {
+void StrokeBuilder::updateAttack(const SampleView& samples, Attack& attack) const noexcept {
+    if (attack.known || samples.size() < 3) {
         return;
     }
     // Vitesse du premier segment réel : on saute l'échantillon 0 (point de pose) car le doigt y reste
     // 30 à 80 ms avant de partir (zone morte) ; ce délai faisait passer tout départ pour un départ lent.
-    const float arc = std::hypot(samples_[2].x - samples_[1].x, samples_[2].y - samples_[1].y);
-    const float dt = std::max(1.0f, samples_[2].t - samples_[1].t);
+    const BrushSample& s1 = samples[1];
+    const BrushSample& s2 = samples[2];
+    const float arc = std::hypot(s2.x - s1.x, s2.y - s1.y);
+    const float dt = std::max(1.0f, s2.t - s1.t);
     const float v0 = arc / dt;                                          // px de toile / ms
     const float speedNorm = std::clamp((v0 - 0.15f) / (1.5f - 0.15f), 0.0f, 1.0f);
     // Le doigt accélère après la pose : la vitesse mesurée ici sous-estime celle du trait. L'attaque reste
     // donc longue même au plus lent (1,5× l'effilement) pour que le début ne dépasse pas le corps du trait.
-    attackLenPx_ = params_.taperLengthPx * (1.5f + 1.5f * speedNorm);   // lent : 1,5× ; rapide : 3×
-    attackMin_ = 0.30f - 0.20f * speedNorm;                             // lent : bout rond ; rapide : pointe
-    attackKnown_ = true;
+    attack.lenPx = params_.taperLengthPx * (1.5f + 1.5f * speedNorm);   // lent : 1,5× ; rapide : 3×
+    attack.minF = 0.30f - 0.20f * speedNorm;                            // lent : bout rond ; rapide : pointe
+    attack.known = true;
 }
 
 void StrokeBuilder::begin(const BrushParams& params, std::uint64_t seed) {
@@ -218,16 +222,30 @@ void StrokeBuilder::begin(const BrushParams& params, std::uint64_t seed) {
     state_ = SegmentState{};
     state_.rng = Rng(seed);
     nextSegmentToCommit_ = 0;
-    attackKnown_ = false;
-    attackLenPx_ = params.taperLengthPx * 1.5f;   // provisoire (= départ lent) tant que la vitesse n'est pas connue
-    attackMin_ = 0.30f;
+    attack_ = Attack{};
+    attack_.lenPx = params.taperLengthPx * 1.5f;   // provisoire (= départ lent) tant que la vitesse n'est pas connue
+    attack_.minF = 0.30f;
 }
 
-void StrokeBuilder::evaluateSegment(std::size_t segIndex, bool useEndPhantom, SegmentState& state,
+Dab StrokeBuilder::firstDab(const BrushSample& s0, const Attack& attack, Rng& rng, float& tiltK) const noexcept {
+    float x = s0.x;
+    float y = s0.y;
+    const float radius = mapRadius(params_, s0.pressure, s0.pressure, 0.0f, attack.lenPx, attack.minF);
+    const float flow = mapFlow(params_, s0.pressure);
+    float angle = s0.orientation;
+    applyJitter(params_, rng, radius, x, y, angle);
+    tiltK = tiltFactor(params_, s0.tilt);
+    return Dab{x, y, radius, flow, angle};
+}
+
+void StrokeBuilder::evaluateSegment(const SampleView& samples, const Attack& attack, std::size_t segIndex,
+                                    bool useEndPhantom, SegmentState& state,
                                     std::vector<InternalDab>* outInternal,
                                     std::vector<Dab>* outDabs) const {
-    const BrushSample& s1 = samples_[segIndex];
-    const BrushSample& s2 = samples_[segIndex + 1];
+    const float attackLenPx = attack.lenPx;
+    const float attackMin = attack.minF;
+    const BrushSample& s1 = samples[segIndex];
+    const BrushSample& s2 = samples[segIndex + 1];
 
     const Vec2 p1{s1.x, s1.y};
     const Vec2 p2{s2.x, s2.y};
@@ -236,8 +254,8 @@ void StrokeBuilder::evaluateSegment(std::size_t segIndex, bool useEndPhantom, Se
         return;
     }
 
-    const Vec2 p0 = resolvePrevControlPoint(samples_, segIndex);
-    const Vec2 p3 = resolveNextControlPoint(samples_, segIndex, useEndPhantom);
+    const Vec2 p0 = resolvePrevControlPoint(samples, segIndex);
+    const Vec2 p3 = resolveNextControlPoint(samples, segIndex, useEndPhantom);
 
     const int subSteps = std::clamp(static_cast<int>(std::ceil(chord / 0.5f)), 4, 2048);
 
@@ -259,8 +277,8 @@ void StrokeBuilder::evaluateSegment(std::size_t segIndex, bool useEndPhantom, Se
     float prevTime = s1.t;
     float prevAngle = s1.orientation;
     float prevTilt = s1.tilt;
-    const float startP = std::clamp(samples_[0].pressure, 0.0f, 1.0f);
-    float prevR = mapRadius(params_, prevP, startP, state.arcLen, attackLenPx_, attackMin_);
+    const float startP = std::clamp(samples[0].pressure, 0.0f, 1.0f);
+    float prevR = mapRadius(params_, prevP, startP, state.arcLen, attackLenPx, attackMin);
 
     for (int i = 1; i <= subSteps; ++i) {
         const float u = static_cast<float>(i) / static_cast<float>(subSteps);
@@ -272,7 +290,7 @@ void StrokeBuilder::evaluateSegment(std::size_t segIndex, bool useEndPhantom, Se
         const float tilt = s1.tilt + (s2.tilt - s1.tilt) * u;
 
         if (ds > 1e-6f) {
-            const float r = mapRadius(params_, p, startP, state.arcLen + ds, attackLenPx_, attackMin_);
+            const float r = mapRadius(params_, p, startP, state.arcLen + ds, attackLenPx, attackMin);
             const float avgR = 0.5f * (prevR + r);
             const float step = std::max(1.2f, avgR * params_.spacingRatio);
             const float dPhase = ds / step;
@@ -284,7 +302,7 @@ void StrokeBuilder::evaluateSegment(std::size_t segIndex, bool useEndPhantom, Se
                 const float alpha = std::clamp(baseAlpha + needPhase / dPhase, 0.0f, 1.0f);
                 const float dabArc = state.arcLen + ds * alpha;
                 const float dabP = std::clamp(prevP + (p - prevP) * alpha, 0.0f, 1.0f);
-                const float dabR = mapRadius(params_, dabP, startP, dabArc, attackLenPx_, attackMin_);
+                const float dabR = mapRadius(params_, dabP, startP, dabArc, attackLenPx, attackMin);
                 const float dabFlow = mapFlow(params_, dabP);
                 const float dabTime = prevTime + (timeMs - prevTime) * alpha;
                 const float dabAngle = lerpAngle(prevAngle, angle, alpha);
@@ -320,23 +338,17 @@ void StrokeBuilder::add(const BrushSample* samples, int n,
     if (samples != nullptr && n > 0) {
         for (int i = 0; i < n; ++i) {
             samples_.push_back(samples[i]);
+            const SampleView view{samples_.data(), samples_.size(), nullptr, 0};
             if (samples_.size() == 1) {
-                const BrushSample& s0 = samples_[0];
-                float x = s0.x;
-                float y = s0.y;
-                const float radius = mapRadius(params_, s0.pressure, s0.pressure, 0.0f, attackLenPx_, attackMin_);
-                const float flow = mapFlow(params_, s0.pressure);
-                float angle = s0.orientation;
-                applyJitter(params_, state_.rng, radius, x, y, angle);
-                const Dab dab{x, y, radius, flow, angle};
-                const float tiltK = tiltFactor(params_, s0.tilt);
-                committedDabs_.push_back(InternalDab{dab, 0.0f, s0.t, tiltK});
+                float tiltK = 0.0f;
+                const Dab dab = firstDab(samples_[0], attack_, state_.rng, tiltK);
+                committedDabs_.push_back(InternalDab{dab, 0.0f, samples_[0].t, tiltK});
                 committed.push_back(applyTilt(dab, tiltK));
             }
 
-            updateAttackFromStart();
+            updateAttack(view, attack_);
             while (samples_.size() >= nextSegmentToCommit_ + 3) {
-                evaluateSegment(nextSegmentToCommit_, false, state_, &committedDabs_, &committed);
+                evaluateSegment(view, attack_, nextSegmentToCommit_, false, state_, &committedDabs_, &committed);
                 ++nextSegmentToCommit_;
             }
         }
@@ -344,7 +356,43 @@ void StrokeBuilder::add(const BrushSample* samples, int n,
 
     if (samples_.size() >= 2 && nextSegmentToCommit_ == samples_.size() - 2) {
         SegmentState tempState = state_;
-        evaluateSegment(nextSegmentToCommit_, true, tempState, nullptr, &provisional);
+        const SampleView view{samples_.data(), samples_.size(), nullptr, 0};
+        evaluateSegment(view, attack_, nextSegmentToCommit_, true, tempState, nullptr, &provisional);
+    }
+}
+
+void StrokeBuilder::preview(const BrushSample* extra, int n,
+                            std::vector<Dab>& outCommitted, std::vector<Dab>& outProvisional) const {
+    outCommitted.clear();
+    outProvisional.clear();
+
+    // Même déroulé que add(), sur un état local de taille fixe : les échantillons déjà reçus restent en place
+    // (lus à travers la vue), seuls l'état du segment (dont le Rng), l'attaque et le compteur sont copiés.
+    SegmentState state = state_;
+    Attack attack = attack_;
+    std::size_t nextSeg = nextSegmentToCommit_;
+    SampleView view{samples_.data(), samples_.size(), extra, 0};
+
+    if (extra != nullptr && n > 0) {
+        for (int i = 0; i < n; ++i) {
+            view.nb = static_cast<std::size_t>(i) + 1;
+            if (view.size() == 1) {
+                float tiltK = 0.0f;
+                const Dab dab = firstDab(view[0], attack, state.rng, tiltK);
+                outCommitted.push_back(applyTilt(dab, tiltK));
+            }
+
+            updateAttack(view, attack);
+            while (view.size() >= nextSeg + 3) {
+                evaluateSegment(view, attack, nextSeg, false, state, nullptr, &outCommitted);
+                ++nextSeg;
+            }
+        }
+    }
+
+    if (view.size() >= 2 && nextSeg == view.size() - 2) {
+        SegmentState tempState = state;
+        evaluateSegment(view, attack, nextSeg, true, tempState, nullptr, &outProvisional);
     }
 }
 
@@ -357,7 +405,8 @@ void StrokeBuilder::finish(std::vector<Dab>& all) {
     std::vector<InternalDab> finalDabs = committedDabs_;
     SegmentState finalState = state_;
     if (samples_.size() >= 2 && nextSegmentToCommit_ == samples_.size() - 2) {
-        evaluateSegment(nextSegmentToCommit_, true, finalState, &finalDabs, nullptr);
+        const SampleView view{samples_.data(), samples_.size(), nullptr, 0};
+        evaluateSegment(view, attack_, nextSegmentToCommit_, true, finalState, &finalDabs, nullptr);
     }
 
     const bool taperedEnd = (params_.endStyle == EdgeStyle::Legacy || params_.endStyle == EdgeStyle::Tapered);

@@ -38,6 +38,9 @@ jobs:
         env:
           ESQ_TIP_VERBOSE: "1"
         run: build/engine_tests --gtest_filter='TipSmoothness*' || true
+      - name: Banc bout en bout de la pointe (tableau des mesures)
+        if: always()
+        run: build/engine_tests --gtest_filter='TipEndToEnd*'
       - name: Tests GLES
         if: always()
         env:

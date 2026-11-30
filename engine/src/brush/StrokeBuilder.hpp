@@ -20,6 +20,13 @@ public:
     void add(const BrushSample* samples, int n,
              std::vector<Dab>& committed, std::vector<Dab>& provisional);
 
+    // Aperçu sans modifier le constructeur : produit exactement les tampons que
+    // `copie.add(extra, n, outCommitted, outProvisional)` donnerait sur une copie complète, sans rien copier
+    // de proportionnel au trait (état de segment, compteurs et attaque seulement ; les échantillons déjà reçus
+    // sont lus en place, les `extra` sont ajoutés virtuellement). Les sorties sont vidées (capacité conservée).
+    void preview(const BrushSample* extra, int n,
+                 std::vector<Dab>& outCommitted, std::vector<Dab>& outProvisional) const;
+
     // Fin du trait : renvoie la liste complète et définitive des tampons du trait, effilement de fin compris.
     void finish(std::vector<Dab>& all);
 
@@ -47,14 +54,35 @@ private:
         Rng rng;
     };
 
+    // Échantillons vus comme une suite unique : `a` (déjà reçus) suivis de `b` (extra d'un aperçu), sans copie.
+    struct SampleView {
+        const BrushSample* a = nullptr;
+        std::size_t na = 0;
+        const BrushSample* b = nullptr;
+        std::size_t nb = 0;
+        std::size_t size() const noexcept { return na + nb; }
+        const BrushSample& operator[](std::size_t i) const noexcept { return i < na ? a[i] : b[i - na]; }
+    };
+
+    // Attaque du trait (cf. le commentaire de attack_), calculée sur les échantillons 1 et 2.
+    struct Attack {
+        float lenPx = 0.0f;
+        float minF = 0.25f;
+        bool known = false;
+    };
+
     // Mine couchée : étire le tampon sur son grand axe (angle = azimut), garde le petit axe au rayon d'origine
     // et réduit le dépôt. tiltK = 0 : tampon inchangé.
     static Dab applyTilt(const Dab& dab, float tiltK) noexcept;
     static void applyJitter(const BrushParams& params, Rng& rng, float radius,
                             float& x, float& y, float& angle) noexcept;
-    void evaluateSegment(std::size_t segIndex, bool useEndPhantom, SegmentState& state,
+    void evaluateSegment(const SampleView& samples, const Attack& attack, std::size_t segIndex,
+                         bool useEndPhantom, SegmentState& state,
                          std::vector<InternalDab>* outInternal,
                          std::vector<Dab>* outDabs) const;
+    void updateAttack(const SampleView& samples, Attack& attack) const noexcept;
+    // Tampon du tout premier échantillon (point de pose).
+    Dab firstDab(const BrushSample& s0, const Attack& attack, Rng& rng, float& tiltK) const noexcept;
 
     BrushParams params_;
     std::vector<BrushSample> samples_;
@@ -65,10 +93,7 @@ private:
     // Attaque du trait selon la vitesse de départ (3 premiers échantillons) : un départ rapide donne une pointe
     // longue et fine, un départ lent un bout rond et modéré (sans « tas » au début). Ne sert qu'aux styles de
     // début Legacy et Tapered (Round et Soft ont une attaque fixe, cf. EdgeStyle).
-    void updateAttackFromStart() noexcept;
-    float attackLenPx_ = 0.0f;
-    float attackMin_ = 0.25f;
-    bool attackKnown_ = false;
+    Attack attack_;
 };
 
 /**
