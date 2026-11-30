@@ -55,8 +55,11 @@ jobs:
             echo "::error::Étiquette '$tag' invalide (attendu vMAJEUR.MINEUR.CORRECTIF)."; exit 1
           fi
           # Étiquette déjà publiée : on compile exactement son code, même lancé depuis une autre branche.
-          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
-            git fetch -q --depth=1 origin "refs/tags/$tag:refs/tags/$tag"
+          if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]; then
+            # Déclenché par l'étiquette : elle existe et c'est déjà son code qui est extrait.
+            echo "TAG_EXISTS=1" >> "$GITHUB_ENV"
+          elif git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            git fetch -q --force --depth=1 origin "+refs/tags/$tag:refs/tags/$tag"
             git checkout -q "$tag"
             git submodule update -q --init --recursive
             echo "TAG_EXISTS=1" >> "$GITHUB_ENV"
