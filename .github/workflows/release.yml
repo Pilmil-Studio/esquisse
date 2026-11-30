@@ -54,6 +54,13 @@ jobs:
           if ! [[ "$maj" =~ ^[0-9]+$ && "$min" =~ ^[0-9]+$ && "$pat" =~ ^[0-9]+$ ]]; then
             echo "::error::Étiquette '$tag' invalide (attendu vMAJEUR.MINEUR.CORRECTIF)."; exit 1
           fi
+          # Étiquette déjà publiée : on compile exactement son code, même lancé depuis une autre branche.
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            git fetch -q --depth=1 origin "refs/tags/$tag:refs/tags/$tag"
+            git checkout -q "$tag"
+            git submodule update -q --init --recursive
+            echo "TAG_EXISTS=1" >> "$GITHUB_ENV"
+          fi
           {
             echo "RELEASE_TAG=$tag"
             echo "VERSION_NAME=$name"
@@ -87,6 +94,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" \
+          # Étiquette existante : pas de --target. GitHub refuse au jeton du workflow (403) de viser un commit qui
+          # modifie des workflows (il faudrait la permission « workflows », que ce jeton ne peut pas avoir).
+          target=()
+          [ "${TAG_EXISTS:-0}" = 1 ] && target=(--verify-tag) || target=(--target "$GITHUB_SHA")
+          gh release create "$RELEASE_TAG" "${target[@]}" \
             "Esquisse-$VERSION_NAME.apk" "Esquisse-$VERSION_NAME.apk.sha256" \
             --title "Esquisse $VERSION_NAME" --generate-notes
