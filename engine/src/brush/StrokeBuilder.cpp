@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace esquisse {
 
@@ -16,18 +17,55 @@ struct Vec2 {
     float y = 0.0f;
 };
 
-float mapRadius(const BrushParams& params, float pressure, float arcLenPx,
+float smoothstep01(float u) noexcept {
+    const float c = std::clamp(u, 0.0f, 1.0f);
+    return c * c * (3.0f - 2.0f * c);
+}
+
+// `startPressure` : pression du premier échantillon (point de pose), référence neutre de la zone de départ.
+float mapRadius(const BrushParams& params, float pressure, float startPressure, float arcLenPx,
                 float attackLenPx, float attackMin) noexcept {
     const float p = std::clamp(pressure, 0.0f, 1.0f);
-    float attack = 1.0f;
-    if (attackLenPx > 0.0f && arcLenPx < attackLenPx) {
-        // Montée douce (smoothstep) de attackMin à 1 sur la longueur d'attaque.
-        const float u = std::clamp(arcLenPx / attackLenPx, 0.0f, 1.0f);
-        attack = attackMin + (1.0f - attackMin) * (u * u * (3.0f - 2.0f * u));
-    }
     const float factor = params.minRadiusFactor +
                          (params.maxRadiusFactor - params.minRadiusFactor) * p;
-    return std::max(1.0f, params.baseRadius * factor * attack);
+
+    if (params.startStyle == EdgeStyle::Legacy) {
+        float attack = 1.0f;
+        if (attackLenPx > 0.0f && arcLenPx < attackLenPx) {
+            // Montée douce (smoothstep) de attackMin à 1 sur la longueur d'attaque.
+            const float u = std::clamp(arcLenPx / attackLenPx, 0.0f, 1.0f);
+            attack = attackMin + (1.0f - attackMin) * (u * u * (3.0f - 2.0f * u));
+        }
+        return std::max(1.0f, params.baseRadius * factor * attack);
+    }
+
+    const float nominal = params.baseRadius;
+    float attack = 1.0f;
+    float attackSpan = 0.0f;
+    if (params.startStyle == EdgeStyle::Soft) {
+        attackSpan = nominal;
+        attack = 0.7f + 0.3f * smoothstep01(arcLenPx / std::max(nominal, 1e-3f));
+    } else if (params.startStyle == EdgeStyle::Tapered) {
+        attackSpan = attackLenPx;
+        if (attackLenPx > 0.0f && arcLenPx < attackLenPx) {
+            attack = attackMin + (1.0f - attackMin) * smoothstep01(arcLenPx / attackLenPx);
+        }
+    }
+
+    // Zone de départ : pas de bourrelet. Le facteur de vitesse (porté par la pression) est neutralisé au départ
+    // (on part du facteur de la pression de pose) puis rendu progressivement ; le rayon ne dépasse pas le nominal.
+    const float zone = std::max(attackSpan, 2.0f * nominal);
+    float effFactor = factor;
+    float cap = std::numeric_limits<float>::max();
+    if (arcLenPx < zone) {
+        const float ps = std::clamp(startPressure, 0.0f, 1.0f);
+        const float startFactor = params.minRadiusFactor +
+                                  (params.maxRadiusFactor - params.minRadiusFactor) * ps;
+        const float ramp = smoothstep01(arcLenPx / zone);
+        effFactor = startFactor + (factor - startFactor) * ramp;
+        cap = nominal;
+    }
+    return std::max(1.0f, std::min(params.baseRadius * effFactor * attack, cap));
 }
 
 float mapFlow(const BrushParams& params, float pressure) noexcept {
@@ -199,7 +237,8 @@ void StrokeBuilder::evaluateSegment(std::size_t segIndex, bool useEndPhantom, Se
     float prevP = std::clamp(s1.pressure, 0.0f, 1.0f);
     float prevTime = s1.t;
     float prevAngle = s1.orientation;
-    float prevR = mapRadius(params_, prevP, state.arcLen, attackLenPx_, attackMin_);
+    const float startP = std::clamp(samples_[0].pressure, 0.0f, 1.0f);
+    float prevR = mapRadius(params_, prevP, startP, state.arcLen, attackLenPx_, attackMin_);
 
     for (int i = 1; i <= subSteps; ++i) {
         const float u = static_cast<float>(i) / static_cast<float>(subSteps);
@@ -210,7 +249,7 @@ void StrokeBuilder::evaluateSegment(std::size_t segIndex, bool useEndPhantom, Se
         const float angle = lerpAngle(s1.orientation, s2.orientation, u);
 
         if (ds > 1e-6f) {
-            const float r = mapRadius(params_, p, state.arcLen + ds, attackLenPx_, attackMin_);
+            const float r = mapRadius(params_, p, startP, state.arcLen + ds, attackLenPx_, attackMin_);
             const float avgR = 0.5f * (prevR + r);
             const float step = std::max(1.2f, avgR * params_.spacingRatio);
             const float dPhase = ds / step;
@@ -222,7 +261,7 @@ void StrokeBuilder::evaluateSegment(std::size_t segIndex, bool useEndPhantom, Se
                 const float alpha = std::clamp(baseAlpha + needPhase / dPhase, 0.0f, 1.0f);
                 const float dabArc = state.arcLen + ds * alpha;
                 const float dabP = std::clamp(prevP + (p - prevP) * alpha, 0.0f, 1.0f);
-                const float dabR = mapRadius(params_, dabP, dabArc, attackLenPx_, attackMin_);
+                const float dabR = mapRadius(params_, dabP, startP, dabArc, attackLenPx_, attackMin_);
                 const float dabFlow = mapFlow(params_, dabP);
                 const float dabTime = prevTime + (timeMs - prevTime) * alpha;
                 const float dabAngle = lerpAngle(prevAngle, angle, alpha);
@@ -260,7 +299,7 @@ void StrokeBuilder::add(const BrushSample* samples, int n,
                 const BrushSample& s0 = samples_[0];
                 float x = s0.x;
                 float y = s0.y;
-                const float radius = mapRadius(params_, s0.pressure, 0.0f, attackLenPx_, attackMin_);
+                const float radius = mapRadius(params_, s0.pressure, s0.pressure, 0.0f, attackLenPx_, attackMin_);
                 const float flow = mapFlow(params_, s0.pressure);
                 float angle = s0.orientation;
                 applyJitter(params_, state_.rng, radius, x, y, angle);
@@ -295,7 +334,37 @@ void StrokeBuilder::finish(std::vector<Dab>& all) {
         evaluateSegment(nextSegmentToCommit_, true, finalState, &finalDabs, nullptr);
     }
 
-    if (params_.taperLengthPx > 0.0f && !finalDabs.empty()) {
+    const bool taperedEnd = (params_.endStyle == EdgeStyle::Legacy || params_.endStyle == EdgeStyle::Tapered);
+    if (!taperedEnd && finalDabs.size() > 1) {
+        // Fin Round/Soft : pas de bourrelet (vitesse neutralisée et rayon borné au nominal sur les
+        // max(longueur, 2 × rayon) derniers px), puis rampe courte vers 0,7 du rayon pour Soft.
+        const float nominal = params_.baseRadius;
+        const float sEnd = finalDabs.back().arcPos;
+        const float sZone = std::max(0.0f, sEnd - 2.0f * nominal);
+
+        float refRadius = finalDabs.front().dab.radius;
+        float refFlow = finalDabs.front().dab.flow;
+        for (const auto& idab : finalDabs) {
+            if (idab.arcPos <= sZone) {
+                refRadius = idab.dab.radius;
+                refFlow = idab.dab.flow;
+            }
+        }
+        const float sSoft = sEnd - nominal;
+        for (auto& idab : finalDabs) {
+            if (idab.arcPos <= sZone) {
+                continue;
+            }
+            idab.dab.radius = std::min({idab.dab.radius, refRadius, nominal});
+            idab.dab.flow = std::min(idab.dab.flow, refFlow);
+            if (params_.endStyle == EdgeStyle::Soft) {
+                const float t = smoothstep01((idab.arcPos - sSoft) / std::max(nominal, 1e-3f));
+                idab.dab.radius = std::max(1.0f, idab.dab.radius * (1.0f - 0.3f * t));
+            }
+        }
+    }
+
+    if (taperedEnd && params_.taperLengthPx > 0.0f && !finalDabs.empty()) {
         const float sEnd = finalDabs.back().arcPos;
         const float sStart = std::max(0.0f, sEnd - params_.taperLengthPx);
 

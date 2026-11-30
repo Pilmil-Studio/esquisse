@@ -32,6 +32,9 @@ inline constexpr std::uint8_t kRecordPayloadVersion = 2;
  *        scatter:f32, angleJitter:f32
  *    - v2 uniquement (+13 octets) :
  *        symmetryMode:u8 (0..4), symmetryCx:f32, symmetryCy:f32, symmetryRadialCount:i32 (u32)
+ *    - v3 uniquement (+4 octets) : stabilization:f32
+ *    - v4 uniquement (+2 octets) : startStyle:u8, endStyle:u8 (0=Legacy, 1=Round, 2=Soft, 3=Tapered) ;
+ *      absents en v1 à v3 : Legacy (comportement d'avant les styles de trait)
  *
  * 2. STROKE_SAMPLES (5 + 24*N octets) :
  *    - version:u8 (= 1 ou 2)
