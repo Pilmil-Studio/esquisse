@@ -58,10 +58,12 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -1107,6 +1109,25 @@ fun SketchScreen(
             IcebreakerChoiceOverlay(
                 onChooseBlank = onChooseBlankSheet,
                 onChooseIcebreaker = onChooseIcebreaker,
+            )
+        }
+
+        controller.pendingExport?.let { pending ->
+            AlertDialog(
+                onDismissRequest = { controller.discardExport() },
+                title = { Text(stringResource(R.string.export_ready_title)) },
+                text = { Text(stringResource(if (pending.mime.startsWith("video/")) R.string.export_ready_video else R.string.export_ready_image)) },
+                confirmButton = {
+                    TextButton(onClick = { controller.saveExport(scope) }) {
+                        Text(stringResource(if (pending.mime.startsWith("video/")) R.string.export_save_videos else R.string.export_save_pictures))
+                    }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = { controller.shareExport() }) { Text(stringResource(R.string.export_share)) }
+                        TextButton(onClick = { controller.discardExport() }) { Text(stringResource(R.string.action_cancel)) }
+                    }
+                },
             )
         }
 

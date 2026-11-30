@@ -16,6 +16,7 @@ import fr.pilmil.esquisse.engine.EngineLayer
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.engine.EsquisseEngine
 import fr.pilmil.esquisse.export.BandSource
+import fr.pilmil.esquisse.export.MediaStoreSaver
 import fr.pilmil.esquisse.export.PdfNotebookExporter
 import fr.pilmil.esquisse.export.PdfSheetInput
 import fr.pilmil.esquisse.library.FeuilletEntry
@@ -49,6 +50,9 @@ enum class ExportFormat(val ext: String, val mime: String) {
     JPG("jpg", "image/jpeg"),
 }
 
+/** Export prêt dans le cache, en attente du choix Enregistrer / Partager. */
+class PendingExport(val file: File, val mime: String)
+
 /**
  * Passerelle entre l'interface Atelier et le moteur. Tous les appels au moteur passent par le thread de rendu
  * ([EsquisseCanvasView.runOnEngine]) ; les résultats reviennent sur le thread principal.
@@ -71,6 +75,8 @@ class AtelierController(
     var busyLabel by mutableStateOf<String?>(null)
         private set
     var display by mutableStateOf(DisplayOptions())
+        private set
+    var pendingExport by mutableStateOf<PendingExport?>(null)
         private set
 
     /** Message court affiché par l'écran (toast). */
@@ -321,10 +327,61 @@ class AtelierController(
             }
             postMain {
                 busyLabel = null
-                if (rc == EsquisseConstants.ES_OK && out.isFile) share(out, format.mime) else {
+                if (rc == EsquisseConstants.ES_OK && out.isFile) {
+                    if (format == ExportFormat.ORA) share(out, format.mime) else offer(out, format.mime)
+                } else {
                     out.delete()
                     report(if (rc >= 0) EsquisseConstants.ES_ERR_IO else rc)
                 }
+            }
+        }
+    }
+
+    private fun offer(file: File, mime: String) {
+        pendingExport?.file?.delete()
+        pendingExport = PendingExport(file, mime)
+    }
+
+    /** Ferme la boîte et supprime le fichier du cache. */
+    fun discardExport() {
+        pendingExport?.file?.delete()
+        pendingExport = null
+    }
+
+    /** Partage : le fichier reste en cache (le destinataire le lit après coup), le balayage de 24 h le retire. */
+    fun shareExport() {
+        val p = pendingExport ?: return
+        pendingExport = null
+        if (p.mime.startsWith("video/")) {
+            context.startActivity(TimelapseEncoder.createShareIntent(context, p.file).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } else {
+            share(p.file, p.mime)
+        }
+    }
+
+    /** Copie en flux vers la médiathèque (Movies/Esquisse ou Pictures/Esquisse) hors du thread principal. */
+    fun saveExport(scope: kotlinx.coroutines.CoroutineScope) {
+        val p = pendingExport ?: return
+        pendingExport = null
+        val name = MediaStoreSaver.displayName(feuillet.meta.title, p.file.extension)
+        scope.launch(Dispatchers.IO) {
+            val ok = try {
+                MediaStoreSaver.save(context, p.file, p.mime, name)
+                true
+            } catch (_: Throwable) {
+                false
+            }
+            p.file.delete()
+            withContext(Dispatchers.Main) {
+                onMessage(
+                    str(
+                        when {
+                            !ok -> R.string.msg_save_failed
+                            p.mime.startsWith("video/") -> R.string.msg_video_saved
+                            else -> R.string.msg_image_saved
+                        },
+                    ),
+                )
             }
         }
     }
@@ -536,6 +593,7 @@ class AtelierController(
     fun exportTimelapse(scope: kotlinx.coroutines.CoroutineScope) {
         busyLabel = str(R.string.busy_timelapse)
         cancelFlag.set(false)
+        exportDir() // balaie les exports de plus d'un jour avant d'en créer un nouveau
         scope.launch(Dispatchers.IO) {
             var file: File? = null
             var rc = EsquisseConstants.ES_OK
@@ -570,7 +628,7 @@ class AtelierController(
                 busyLabel = null
                 val f = file
                 if (f != null) {
-                    context.startActivity(TimelapseEncoder.createShareIntent(context, f).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    offer(f, "video/mp4")
                 } else {
                     report(rc)
                 }

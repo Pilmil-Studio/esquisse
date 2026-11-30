@@ -176,6 +176,15 @@
     <string name="msg_not_available">Not available yet</string>
     <string name="msg_action_failed">Action failed</string>
     <string name="msg_import_format">Choose an .ora or .psd file</string>
+    <string name="export_ready_title">Export ready</string>
+    <string name="export_ready_video">Save the video to this device or share it?</string>
+    <string name="export_ready_image">Save the image to this device or share it?</string>
+    <string name="export_save_videos">Save to Videos</string>
+    <string name="export_save_pictures">Save to Pictures</string>
+    <string name="export_share">Share</string>
+    <string name="msg_video_saved">Video saved to Movies/Esquisse</string>
+    <string name="msg_image_saved">Image saved to Pictures/Esquisse</string>
+    <string name="msg_save_failed">Could not save</string>
     <string name="msg_pdf_done">PDF saved</string>
     <string name="busy_import">Importing…</string>
     <string name="busy_export">Exporting…</string>

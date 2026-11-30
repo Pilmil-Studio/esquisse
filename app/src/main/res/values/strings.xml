@@ -176,6 +176,15 @@
     <string name="msg_not_available">Pas encore disponible</string>
     <string name="msg_action_failed">Action impossible</string>
     <string name="msg_import_format">Choisissez un fichier .ora ou .psd</string>
+    <string name="export_ready_title">Export prêt</string>
+    <string name="export_ready_video">Enregistrer la vidéo sur l’appareil ou la partager ?</string>
+    <string name="export_ready_image">Enregistrer l’image sur l’appareil ou la partager ?</string>
+    <string name="export_save_videos">Enregistrer dans Vidéos</string>
+    <string name="export_save_pictures">Enregistrer dans Images</string>
+    <string name="export_share">Partager</string>
+    <string name="msg_video_saved">Vidéo enregistrée dans Vidéos/Esquisse</string>
+    <string name="msg_image_saved">Image enregistrée dans Images/Esquisse</string>
+    <string name="msg_save_failed">Enregistrement impossible</string>
     <string name="msg_pdf_done">PDF enregistré</string>
     <string name="busy_import">Importation…</string>
     <string name="busy_export">Export…</string>
