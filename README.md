@@ -79,7 +79,7 @@ RELEASE_KEYSTORE=/chemin/cle.jks RELEASE_STORE_PASSWORD=… RELEASE_KEY_ALIAS=�
 ```
 
 - **Release** : la clé n'est jamais dans le dépôt ; sans `RELEASE_KEYSTORE`, `assembleRelease` s'arrête avec un message explicite. `RELEASE_KEY_PASSWORD` est facultatif (par défaut, le mot de passe du keystore). `ESQUISSE_VERSION_CODE` et `ESQUISSE_VERSION_NAME` remplacent la version par défaut. Aucun journal de diagnostic en release.
-- **Mesure** : même optimisation que la release, signée avec la clé de debug, identifiant `fr.pilmil.esquisse.mesure` et nom « Esquisse (mesure) » ; elle s'installe à côté de l'appli de debug sans toucher à ses dessins. Elle garde les journaux `EsqPerf` et `EsqStart` pour relever la latence.
+- **Mesure** : même optimisation que la release, signée avec la clé de debug, identifiant `fr.esquisse.app.mesure` et nom « Esquisse (mesure) » ; elle s'installe à côté de l'appli de debug sans toucher à ses dessins. Elle garde les journaux `EsqPerf` et `EsqStart` pour relever la latence.
 
 ### Tests du moteur (C++17, sur PC)
 

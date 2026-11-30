@@ -11,6 +11,7 @@
 <meta property="og:url" content="https://pilmil-studio.github.io/esquisse/">
 <link rel="canonical" href="https://pilmil-studio.github.io/esquisse/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231E6B7B'/%3E%3Cpath d='M18 46c8-4 14-14 28-28l4 4c-14 14-24 20-28 28z' fill='%23F7F4EE'/%3E%3C/svg%3E">
+<script>document.documentElement.classList.add("js")</script>
 <style>
 :root {
   --bg: #F7F4EE; --fg: #181A1F; --muted: #565B64; --line: #DDD6C8;
@@ -210,6 +211,26 @@ summary { cursor: pointer; font-weight: 700; min-height: 44px; display: flex; al
 details p { margin: 0 0 var(--space-2); color: var(--muted); }
 .doc-link { color: var(--muted); font-size: var(--step--1); }
 .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+/* Mouvement : tout est décoratif, rien n'est caché sans JS ni si l'utilisateur réduit les animations */
+.pad-shell :focus-visible { outline-color: #67C3D4; }
+.pad-demo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem; padding: .55rem .9rem; background: #1C1E22; border-top: 1px solid #343740; font-size: .85rem; color: #C4C8D0; }
+.pad-demo[hidden] { display: none; }
+.pad-cap { flex: 1 1 16rem; margin: 0; min-height: 1.4em; }
+@media (max-width: 600px) { .pad-cap { min-height: 2.8em; } }
+@media (prefers-reduced-motion: no-preference) {
+  .js .hero-art .t-main { stroke-dasharray: 1 2; stroke-dashoffset: 1; animation: es-trace 2.1s linear .25s forwards; }
+  .js .hero-art .t-dash { opacity: 0; animation: es-dash .7s ease 1.9s forwards; }
+  .js .hero-art .t-fade { opacity: 0; animation: es-show .6s ease .1s forwards; }
+  .js .hero-art .t-dot { opacity: 0; animation: es-show .4s ease 2.1s forwards; }
+  @keyframes es-trace { 0% { stroke-dashoffset: 1; } 10% { stroke-dashoffset: .94; } 35% { stroke-dashoffset: .55; } 65% { stroke-dashoffset: .2; } 90% { stroke-dashoffset: .03; } 100% { stroke-dashoffset: 0; } }
+  @keyframes es-dash { to { opacity: .75; } }
+  @keyframes es-show { to { opacity: 1; } }
+  .js .rv { opacity: 0; transform: translateY(10px); }
+  .js .rv.in { opacity: 1; transform: none; transition: opacity .6s ease var(--d, 0s), transform .6s cubic-bezier(.2, .7, .2, 1) var(--d, 0s); }
+  .js h2.rv-h { padding-bottom: .3em; background: linear-gradient(var(--warm), var(--warm)) 0 100% / 0 3px no-repeat; }
+  .js h2.rv-h.in { background-size: 3.5rem 3px; transition: opacity .6s ease, transform .6s cubic-bezier(.2, .7, .2, 1), background-size .8s cubic-bezier(.4, 0, .2, 1) .2s; }
+}
+@media print { .js .rv { opacity: 1; transform: none; } }
 </style>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"MobileApplication","name":"Esquisse","operatingSystem":"Android","applicationCategory":"DesignApplication","description":"Application de dessin gratuite pour tablette et téléphone Android : sans publicité, sans compte, sans Internet, adaptée aux tablettes modestes.","url":"https://pilmil-studio.github.io/esquisse/","inLanguage":"fr","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"isAccessibleForFree":true,"license":"https://www.mozilla.org/MPL/2.0/","author":{"@type":"Organization","name":"Pilmil Studio","url":"https://pilmil-studio.github.io/"}}</script>
 </head>
@@ -244,12 +265,14 @@ details p { margin: 0 0 var(--space-2); color: var(--muted); }
           <line x1="6" y1="60" x2="314" y2="60"/><line x1="6" y1="120" x2="314" y2="120"/><line x1="6" y1="180" x2="314" y2="180"/>
           <line x1="80" y1="6" x2="80" y2="234"/><line x1="160" y1="6" x2="160" y2="234"/><line x1="240" y1="6" x2="240" y2="234"/>
         </g>
-        <path d="M52 162 C 88 92, 128 74, 152 118 C 176 162, 218 148, 258 76" fill="none" stroke="#1E6B7B" stroke-width="8" stroke-linecap="round"/>
-        <path d="M52 162 C 88 92, 128 74, 152 118 C 176 162, 218 148, 258 76" fill="none" stroke="#B85D38" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="6 8" opacity=".75"/>
-        <rect x="18" y="42" width="12" height="156" rx="6" fill="#2A2D35" opacity=".88"/>
-        <rect x="20" y="54" width="8" height="44" rx="4" fill="#67C3D4"/>
-        <rect x="20" y="138" width="8" height="38" rx="4" fill="#E08E6B"/>
-        <circle cx="258" cy="76" r="6" fill="#1E6B7B"/>
+        <path class="t-main" pathLength="1" d="M52 162 C 88 92, 128 74, 152 118 C 176 162, 218 148, 258 76" fill="none" stroke="#1E6B7B" stroke-width="8" stroke-linecap="round"/>
+        <path class="t-dash" d="M52 162 C 88 92, 128 74, 152 118 C 176 162, 218 148, 258 76" fill="none" stroke="#B85D38" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="6 8" opacity=".75"/>
+        <g class="t-fade">
+          <rect x="18" y="42" width="12" height="156" rx="6" fill="#2A2D35" opacity=".88"/>
+          <rect x="20" y="54" width="8" height="44" rx="4" fill="#67C3D4"/>
+          <rect x="20" y="138" width="8" height="38" rx="4" fill="#E08E6B"/>
+        </g>
+        <circle class="t-dot" cx="258" cy="76" r="6" fill="#1E6B7B"/>
       </svg>
     </div>
   </section>
@@ -379,6 +402,13 @@ details p { margin: 0 0 var(--space-2); color: var(--muted); }
       </div>
       <div class="pad-stage">
         <canvas id="es-canvas" width="820" height="380" aria-label="Zone de dessin interactive"></canvas>
+      </div>
+      <div class="pad-demo" hidden>
+        <p class="pad-cap" id="es-demo-cap"></p>
+        <div class="pad-group">
+          <button type="button" class="pad-btn" id="es-demo-toggle" aria-pressed="false">Pause</button>
+          <button type="button" class="pad-btn" id="es-demo-again">Revoir l'exemple</button>
+        </div>
       </div>
       <div class="pad-foot">
         <div class="pad-group">
@@ -639,6 +669,276 @@ details p { margin: 0 0 var(--space-2); color: var(--muted); }
   });
 
   resetPaper(true);
+
+  /* Exemple automatique : le trait s'écrit seul tant que la zone n'a pas été touchée */
+  (function () {
+    const shell = document.querySelector(".pad-shell");
+    const bar = shell.querySelector(".pad-demo");
+    const toggle = document.getElementById("es-demo-toggle");
+    const again = document.getElementById("es-demo-again");
+    const cap = document.getElementById("es-demo-cap");
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const CAPS = [
+      "Un trait au crayon, tel qu'on l'écrit.",
+      "Cercle à main levée, puis doigt appuyé : le trait se redresse.",
+      "Le dessin se rejoue en accéléré, comme dans la vidéo."
+    ];
+    const DUR = [4300, 4000, 2700];
+    const N0 = 200, N1 = 50, NC = 120, TOT = N0 + N1 + NC;
+    const TAU = Math.PI * 2;
+    const INK = "#4A4D55", TEAL = "#1E6B7B";
+    const loops = new Float32Array(N0 * 2);
+    const line = new Float32Array(N1 * 2);
+    const wob = new Float32Array(NC * 2);
+    const perf = new Float32Array(NC * 2);
+    let off = null, offCtx = null;
+    let scene = -1, st = 0, sh0 = 0, sh1 = 0, shC = 0, settled = false;
+    let sx = 1, sy = 1;
+    let raf = 0, last = -1;
+    let inView = !("IntersectionObserver" in window);
+    let userPaused = reduce.matches, stopped = false, onCanvas = false;
+
+    function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+    // vitesse de geste : départ et arrivée lents, milieu plus vif
+    function gest(p) {
+      if (p <= 0) return 0;
+      if (p >= 1) return 1;
+      return 0.65 * p * p * (3 - 2 * p) + 0.35 * p;
+    }
+
+    // Géométrie calculée en pixels d'affichage (le canvas est étiré en largeur sur petit écran)
+    function layout() {
+      const r = canvas.getBoundingClientRect();
+      const w = r.width > 0 ? r.width : canvas.width;
+      sx = w / canvas.width;
+      sy = r.height > 0 ? r.height / canvas.height : 1;
+      const m = w * 0.1;
+      const a = (w - 2 * m) / 19.4;
+      const b = Math.min(46, a * 1.35);
+      const x0 = m + a * 0.2;
+      const yc = 34 + b;
+      for (let k = 0; k < N0; k++) {
+        const th = 0.6 + 6 * Math.PI * k / (N0 - 1);
+        loops[2 * k] = x0 + a * th - b * Math.sin(th);
+        loops[2 * k + 1] = yc - b * Math.cos(th);
+      }
+      const u0 = m * 1.4, u1 = w - m * 1.4;
+      for (let k = 0; k < N1; k++) {
+        const u = k / (N1 - 1);
+        line[2 * k] = u0 + (u1 - u0) * u;
+        line[2 * k + 1] = 152 - 6 * u + 2.5 * Math.sin(5 * u);
+      }
+      const R = Math.min(84, w * 0.28), cx = w / 2, cy = 262;
+      for (let k = 0; k < NC; k++) {
+        const f = k / (NC - 1);
+        const th = -Math.PI / 2 + TAU * 1.06 * f;
+        const rw = R * (1 + 0.05 * Math.sin(2 * th + 1) + 0.03 * Math.sin(3 * th + 2) + 0.045 * f);
+        wob[2 * k] = cx + rw * Math.cos(th);
+        wob[2 * k + 1] = cy + rw * Math.sin(th);
+        perf[2 * k] = cx + R * Math.cos(th);
+        perf[2 * k + 1] = cy + R * Math.sin(th);
+      }
+    }
+
+    function begin() {
+      ctx.save();
+      ctx.setTransform(1 / sx, 0, 0, 1 / sy, 0, 0);
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.globalAlpha = 1;
+    }
+
+    // Dessine les segments entre les points déjà visibles (from) et les nouveaux (to)
+    function range(arr, n, from, to, color, base, taper) {
+      ctx.strokeStyle = color;
+      for (let i = from < 1 ? 1 : from; i < to; i++) {
+        let w = base;
+        if (taper) w = base * (0.4 + 0.6 * Math.min(i / 10, (n - 1 - i) / 14, 1));
+        ctx.lineWidth = w;
+        ctx.beginPath();
+        ctx.moveTo(arr[2 * i - 2], arr[2 * i - 1]);
+        ctx.lineTo(arr[2 * i], arr[2 * i + 1]);
+        ctx.stroke();
+      }
+    }
+
+    // Cercle entier, de la version tremblée (m = 0) à la version nette (m = 1)
+    function circle(m) {
+      ctx.strokeStyle = TEAL;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      for (let k = 0; k < NC; k++) {
+        const x = wob[2 * k] + (perf[2 * k] - wob[2 * k]) * m;
+        const y = wob[2 * k + 1] + (perf[2 * k + 1] - wob[2 * k + 1]) * m;
+        if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+
+    function startScene() {
+      st = 0; sh0 = 0; sh1 = 0; shC = 0; settled = false;
+      cap.textContent = CAPS[scene];
+      if (scene === 0) {
+        layout();
+        resetPaper(false);
+        onCanvas = true;
+      } else if (scene === 1) {
+        if (!off) {
+          off = document.createElement("canvas");
+          off.width = canvas.width;
+          off.height = canvas.height;
+          offCtx = off.getContext("2d");
+        }
+        offCtx.drawImage(canvas, 0, 0);
+      } else {
+        resetPaper(false);
+      }
+    }
+
+    function tick(dt) {
+      st += dt;
+      if (scene === 0) {
+        const n0 = Math.floor(gest((st - 400) / 2200) * N0);
+        const n1 = Math.floor(gest((st - 2850) / 700) * N1);
+        if (n0 > sh0 || n1 > sh1) {
+          begin();
+          range(loops, N0, sh0, n0, INK, 3.4, true);
+          range(line, N1, sh1, n1, INK, 3.4, true);
+          ctx.restore();
+          sh0 = n0; sh1 = n1;
+        }
+      } else if (scene === 1) {
+        if (st < 1500) {
+          const n = Math.floor(gest(st / 1500) * NC);
+          if (n > shC) {
+            begin();
+            range(wob, NC, shC, n, TEAL, 4, false);
+            ctx.restore();
+            shC = n;
+          }
+        } else if (!settled) {
+          // doigt appuyé (anneau qui pulse), puis le cercle se redresse
+          ctx.drawImage(off, 0, 0);
+          begin();
+          circle(gest((st - 2500) / 550));
+          if (st < 2500) {
+            ctx.strokeStyle = "rgba(30,107,123,.4)";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(wob[2 * NC - 2], wob[2 * NC - 1], 9 + 3 * Math.sin(st / 160), 0, TAU);
+            ctx.stroke();
+          }
+          ctx.restore();
+          if (st >= 3050) settled = true;
+        }
+      } else {
+        const idx = Math.floor(clamp(st / 1700, 0, 1) * TOT);
+        const c0 = clamp(idx, 0, N0), c1 = clamp(idx - N0, 0, N1), cc = clamp(idx - N0 - N1, 0, NC);
+        if (c0 > sh0 || c1 > sh1 || cc > shC) {
+          begin();
+          range(loops, N0, sh0, c0, INK, 3.4, true);
+          range(line, N1, sh1, c1, INK, 3.4, true);
+          range(perf, NC, shC, cc, TEAL, 4, false);
+          ctx.restore();
+          sh0 = c0; sh1 = c1; shC = cc;
+        }
+      }
+      if (st >= DUR[scene]) {
+        scene = (scene + 1) % 3;
+        startScene();
+      }
+    }
+
+    function running() { return inView && !userPaused && !stopped && !document.hidden; }
+
+    function frame(now) {
+      raf = 0;
+      if (!running()) return;
+      const dt = last < 0 ? 0 : Math.min(Math.max(now - last, 0), 100);
+      last = now;
+      tick(dt);
+      raf = requestAnimationFrame(frame);
+    }
+
+    function sync() {
+      if (running()) {
+        if (!raf) {
+          if (scene < 0) { scene = 0; startScene(); }
+          last = -1;
+          raf = requestAnimationFrame(frame);
+        }
+      } else if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+    }
+
+    function setPaused(p) {
+      userPaused = p;
+      toggle.setAttribute("aria-pressed", String(p));
+      sync();
+    }
+
+    toggle.addEventListener("click", function () {
+      setPaused(toggle.getAttribute("aria-pressed") !== "true");
+    });
+
+    again.addEventListener("click", function () {
+      stopped = false;
+      toggle.hidden = false;
+      if (!onCanvas) pushHistory();
+      scene = 0;
+      startScene();
+      setPaused(false);
+    });
+
+    // Dès que l'utilisateur touche à la zone, elle lui appartient
+    shell.addEventListener("pointerdown", function (e) {
+      if (bar.contains(e.target)) return;
+      if (e.target === canvas && onCanvas) {
+        resetPaper(false);
+        onCanvas = false;
+      }
+      if (!stopped) {
+        stopped = true;
+        toggle.hidden = true;
+        cap.textContent = "À vous de dessiner.";
+        sync();
+      }
+    }, true);
+
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver(function (entries) {
+        inView = entries[entries.length - 1].isIntersecting;
+        sync();
+      }, { threshold: 0.25 }).observe(shell);
+    }
+    document.addEventListener("visibilitychange", sync);
+    reduce.addEventListener("change", function () { if (reduce.matches) setPaused(true); });
+
+    bar.hidden = false;
+    toggle.setAttribute("aria-pressed", String(userPaused));
+    cap.textContent = userPaused ? "Exemple en pause. Lancez-le avec « Revoir l'exemple »." : CAPS[0];
+    sync();
+  })();
+})();
+</script>
+<script>
+(function () {
+  if (!("IntersectionObserver" in window)) return;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
+    });
+  }, { threshold: 0.12, rootMargin: "0px 0px -5% 0px" });
+  document.querySelectorAll("main h2:not(.sr), .rules li, .need, .steps li").forEach(function (el) {
+    el.classList.add("rv");
+    if (el.tagName === "H2") el.classList.add("rv-h");
+    // petit décalage entre éléments d'une grille
+    else if (el.tagName === "LI") el.style.setProperty("--d", Math.min(Array.prototype.indexOf.call(el.parentNode.children, el), 5) * 70 + "ms");
+    io.observe(el);
+  });
 })();
 </script>
 </body>
