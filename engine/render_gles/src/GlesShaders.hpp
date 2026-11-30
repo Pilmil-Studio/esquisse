@@ -8,6 +8,7 @@ precision highp float;
 
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec4 aDab; // x, y, radius, flow
+layout(location = 2) in vec2 aShape; // angle du grand axe, aspect (petit axe / grand axe)
 
 uniform vec2 uCanvasSize;
 
@@ -15,6 +16,7 @@ out vec2 vLocal;
 out vec2 vCanvasPos;
 out float vRadius;
 out float vFlow;
+out vec3 vFrame; // cos(angle), sin(angle), 1 / aspect ; 0 = tampon rond
 
 void main() {
     float r = aDab.z;
@@ -25,6 +27,7 @@ void main() {
         vCanvasPos = vec2(0.0);
         vRadius = 0.0;
         vFlow = 0.0;
+        vFrame = vec3(0.0);
         return;
     }
     float padR = r + 0.5;
@@ -36,6 +39,7 @@ void main() {
     vCanvasPos = pos;
     vRadius = r;
     vFlow = flow;
+    vFrame = (aShape.y < 1.0) ? vec3(cos(aShape.x), sin(aShape.x), 1.0 / max(aShape.y, 0.05)) : vec3(0.0);
 }
 )";
 
@@ -51,6 +55,7 @@ in vec2 vLocal;
 in vec2 vCanvasPos;
 in float vRadius;
 in float vFlow;
+in vec3 vFrame;
 
 out vec4 fragColor;
 
@@ -73,6 +78,11 @@ float dabCoverage(float dist, float radius, float hardness) {
 
 void main() {
     float dist = length(vLocal);
+    if (vFrame.z > 0.0) {
+        float u = vLocal.x * vFrame.x + vLocal.y * vFrame.y;
+        float v = (-vLocal.x * vFrame.y + vLocal.y * vFrame.x) * vFrame.z;
+        dist = length(vec2(u, v));
+    }
     float cov = dabCoverage(dist, vRadius, uHardness);
     if (cov <= 0.0) {
         discard;
@@ -332,6 +342,7 @@ uniform float uHardness;
 uniform float uFlow;
 uniform float uStrength;
 uniform vec2 uDelta;
+uniform vec3 uFrame; // cos(angle), sin(angle), 1 / aspect ; 0 = tampon rond
 
 in vec2 vUv; // coordonnées de toile exactes
 
@@ -368,7 +379,13 @@ vec4 sampleSrcPixel(ivec2 c) {
 void main() {
     ivec2 p = ivec2(floor(vUv));
     vec4 dst = texelFetch(uDstTex, p - uDstOrigin, 0);
-    float dist = length((vec2(p) + 0.5) - uDabCenter);
+    vec2 rel = (vec2(p) + 0.5) - uDabCenter;
+    float dist = length(rel);
+    if (uFrame.z > 0.0) {
+        float u = rel.x * uFrame.x + rel.y * uFrame.y;
+        float v = (-rel.x * uFrame.y + rel.y * uFrame.x) * uFrame.z;
+        dist = length(vec2(u, v));
+    }
     float cov = dabCoverage(dist, uRadius, uHardness);
     float k = clamp(cov * uFlow * uStrength, 0.0, 1.0);
     if (k <= 0.0) {
@@ -578,6 +595,7 @@ precision highp float;
 
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec4 aDab; // x, y, radius, flow
+layout(location = 2) in vec2 aShape; // angle du grand axe, aspect (petit axe / grand axe)
 
 uniform mat3 uView;
 uniform vec2 uViewportSize;
@@ -586,6 +604,7 @@ out vec2 vLocal;
 out vec2 vCanvasPos;
 out float vRadius;
 out float vFlow;
+out vec3 vFrame; // cos(angle), sin(angle), 1 / aspect ; 0 = tampon rond
 
 void main() {
     float r = aDab.z;
@@ -596,6 +615,7 @@ void main() {
         vCanvasPos = vec2(0.0);
         vRadius = 0.0;
         vFlow = 0.0;
+        vFrame = vec3(0.0);
         return;
     }
     float padR = r + 0.5;
@@ -610,6 +630,7 @@ void main() {
     vCanvasPos = canvasPos;
     vRadius = r;
     vFlow = flow;
+    vFrame = (aShape.y < 1.0) ? vec3(cos(aShape.x), sin(aShape.x), 1.0 / max(aShape.y, 0.05)) : vec3(0.0);
 }
 )";
 
@@ -628,6 +649,7 @@ in vec2 vLocal;
 in vec2 vCanvasPos;
 in float vRadius;
 in float vFlow;
+in vec3 vFrame;
 
 out vec4 fragColor;
 
@@ -650,6 +672,11 @@ float dabCoverage(float dist, float radius, float hardness) {
 
 void main() {
     float dist = length(vLocal);
+    if (vFrame.z > 0.0) {
+        float u = vLocal.x * vFrame.x + vLocal.y * vFrame.y;
+        float v = (-vLocal.x * vFrame.y + vLocal.y * vFrame.x) * vFrame.z;
+        dist = length(vec2(u, v));
+    }
     float cov = dabCoverage(dist, vRadius, uHardness);
     if (cov <= 0.0) {
         discard;

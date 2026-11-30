@@ -164,6 +164,8 @@ fun SketchScreen(
     onQuickShapeChange: (Boolean) -> Unit,
     onStabilizationChange: (Float) -> Unit,
     onQuickPinchResetChange: (Boolean) -> Unit = {},
+    onShadingModeChange: (Boolean) -> Unit = {},
+    onShadingAngleChange: (Float) -> Unit = {},
     onPressureCurveChange: (PressureCurve) -> Unit = {},
     onFeuilletStyleChanged: (paperArgb: Int, grid: GridType) -> Unit,
     onBrushSizeChange: (brushId: Int, sizePx: Float) -> Unit = { _, _ -> },
@@ -480,6 +482,9 @@ fun SketchScreen(
     }
     LaunchedEffect(preferences.stringPullDp, preferences.quickShape, preferences.stabilizationPct) {
         controller.setInputOptions(preferences.stringPullDp, preferences.quickShape, preferences.stabilizationPct)
+    }
+    LaunchedEffect(preferences.shadingMode, preferences.shadingAngleDeg) {
+        controller.setShading(preferences.shadingMode, preferences.shadingAngleDeg)
     }
     // Miniatures et nombre d'étapes : rafraîchis après un trait, au calme, seulement si l'Atelier est visible.
     LaunchedEffect(historyTick, activePopover, historyOpen) {
@@ -898,6 +903,8 @@ fun SketchScreen(
                             quickShape = preferences.quickShape,
                             stabilizationPct = preferences.stabilizationPct,
                             quickPinchReset = preferences.quickPinchReset,
+                            shadingMode = preferences.shadingMode,
+                            shadingAngleDeg = preferences.shadingAngleDeg,
                             pressureCurve = preferences.pressureCurve,
                             onToggleStylusOnly = onToggleStylusOnly,
                             onPalmThresholdChange = onPalmThresholdChange,
@@ -906,6 +913,8 @@ fun SketchScreen(
                             onQuickShapeChange = onQuickShapeChange,
                             onStabilizationChange = onStabilizationChange,
                             onQuickPinchResetChange = onQuickPinchResetChange,
+                            onShadingModeChange = onShadingModeChange,
+                            onShadingAngleChange = onShadingAngleChange,
                             onPressureCurveChange = onPressureCurveChange,
                             onReplayGestures = {
                                 activePopover = ActivePopover.NONE

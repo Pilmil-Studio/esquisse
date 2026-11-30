@@ -565,6 +565,8 @@ fun EsquisseApp(
                 onQuickShapeChange = { on -> scope.launch { prefsStore.setQuickShape(on) } },
                 onStabilizationChange = { pct -> scope.launch { prefsStore.setStabilizationPct(pct) } },
                 onQuickPinchResetChange = { on -> scope.launch { prefsStore.setQuickPinchReset(on) } },
+                onShadingModeChange = { on -> scope.launch { prefsStore.setShadingMode(on) } },
+                onShadingAngleChange = { deg -> scope.launch { prefsStore.setShadingAngleDeg(deg) } },
                 onPressureCurveChange = { c -> scope.launch { prefsStore.setPressureCurve(c) } },
                 onFeuilletStyleChanged = { paperArgb, grid ->
                     scope.launch {

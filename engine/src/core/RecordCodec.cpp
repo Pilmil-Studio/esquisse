@@ -15,10 +15,11 @@ bool isFiniteF32(float v) noexcept {
     return std::isfinite(v);
 }
 
-// STROKE_BEGIN passe en version 4 (styles de début et de fin de trait en fin de charge utile, après le niveau de
-// stabilisation de la version 3) ; les versions 1 à 3 restent lues (styles = Legacy, comportement d'origine).
-constexpr std::uint8_t kStrokeBeginVersion = 4;
+// STROKE_BEGIN passe en version 5 (réponse à l'inclinaison en fin de charge utile, après les styles de la version 4) ;
+// les versions 1 à 4 restent lues (tiltResponse = 0 : l'inclinaison n'a aucun effet, rendu d'origine).
+constexpr std::uint8_t kStrokeBeginVersion = 5;
 constexpr std::uint8_t kStrokeBeginVersionV3 = 3;
+constexpr std::uint8_t kStrokeBeginVersionV4 = 4;
 
 bool isSupportedVersion(std::uint8_t v) noexcept {
     return v == kRecordPayloadVersionV1 || v == kRecordPayloadVersion;
@@ -28,7 +29,7 @@ bool isSupportedVersion(std::uint8_t v) noexcept {
 
 std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
     std::vector<std::uint8_t> buf;
-    buf.reserve(94);
+    buf.reserve(98);
     detail::appendU8(buf, kStrokeBeginVersion);
     detail::appendU32Le(buf, in.layerId);
     detail::appendU8(buf, in.preset);
@@ -58,13 +59,15 @@ std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
     detail::appendF32Le(buf, in.stabilization);
     detail::appendU8(buf, static_cast<std::uint8_t>(in.params.startStyle));
     detail::appendU8(buf, static_cast<std::uint8_t>(in.params.endStyle));
+    detail::appendF32Le(buf, in.params.tiltResponse);
     return buf;
 }
 
 bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload& out) {
     detail::ByteCursor cursor(buf.data(), buf.size());
     std::uint8_t version = 0;
-    if (!cursor.readU8(version) || !(isSupportedVersion(version) || version == kStrokeBeginVersionV3 || version == kStrokeBeginVersion)) {
+    if (!cursor.readU8(version) || !(isSupportedVersion(version) || version == kStrokeBeginVersionV3 ||
+                                                                   version == kStrokeBeginVersionV4 || version == kStrokeBeginVersion)) {
         return false;
     }
 
@@ -126,6 +129,12 @@ bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload&
         }
         parsed.params.startStyle = static_cast<EdgeStyle>(rawStart);
         parsed.params.endStyle = static_cast<EdgeStyle>(rawEnd);
+    }
+    if (version >= 5u) {
+        if (!cursor.readF32Le(parsed.params.tiltResponse) || !isFiniteF32(parsed.params.tiltResponse)) {
+            return false;
+        }
+        parsed.params.tiltResponse = std::clamp(parsed.params.tiltResponse, 0.0f, 1.0f);
     }
 
     if (cursor.remaining() != 0) {

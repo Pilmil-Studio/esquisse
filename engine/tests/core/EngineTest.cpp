@@ -111,10 +111,10 @@ TEST(RecordCodecTest, RoundTripsAllPayloadTypes) {
     sb.stabilization = 0.5f;
 
     const auto sbBytes = encodeStrokeBegin(sb);
-    ASSERT_EQ(sbBytes[0], 4u); // STROKE_BEGIN v4 : styles de début et de fin de trait en fin de charge utile
+    ASSERT_EQ(sbBytes[0], 5u); // STROKE_BEGIN v5 : réponse à l'inclinaison après les styles de début et de fin de trait
     {
         // Les journaux v3 (sans styles) restent lisibles : styles Legacy, comportement d'origine.
-        std::vector<std::uint8_t> v3(sbBytes.begin(), sbBytes.end() - 2);
+        std::vector<std::uint8_t> v3(sbBytes.begin(), sbBytes.end() - 6);
         v3[0] = 3;
         StrokeBeginPayload old{};
         ASSERT_TRUE(decodeStrokeBegin(v3, old));
@@ -124,7 +124,7 @@ TEST(RecordCodecTest, RoundTripsAllPayloadTypes) {
     }
     {
         // Les journaux v2 (sans niveau de stabilisation ni styles) restent lisibles.
-        std::vector<std::uint8_t> v2(sbBytes.begin(), sbBytes.end() - 6);
+        std::vector<std::uint8_t> v2(sbBytes.begin(), sbBytes.end() - 10);
         v2[0] = 2;
         StrokeBeginPayload old{};
         ASSERT_TRUE(decodeStrokeBegin(v2, old));
