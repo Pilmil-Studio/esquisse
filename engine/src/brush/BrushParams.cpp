@@ -17,6 +17,8 @@ BrushParams presetParams(BrushPreset p) noexcept {
             params.speedSensitivity = 0.90f;
             params.dwellBoost = 0.20f;
             params.erase = false;
+            params.startStyle = EdgeStyle::Soft;
+            params.endStyle = EdgeStyle::Soft;
             break;
         case BrushPreset::Pen:
             params.minRadiusFactor = 0.12f;
@@ -30,6 +32,8 @@ BrushParams presetParams(BrushPreset p) noexcept {
             params.speedSensitivity = 0.65f;
             params.dwellBoost = 0.12f;
             params.erase = false;
+            params.startStyle = EdgeStyle::Tapered;
+            params.endStyle = EdgeStyle::Tapered;
             break;
         case BrushPreset::Brush:
             params.minRadiusFactor = 0.30f;
@@ -43,6 +47,8 @@ BrushParams presetParams(BrushPreset p) noexcept {
             params.speedSensitivity = 0.68f;
             params.dwellBoost = 0.25f;
             params.erase = false;
+            params.startStyle = EdgeStyle::Soft;
+            params.endStyle = EdgeStyle::Tapered;
             break;
         case BrushPreset::Eraser:
             params.minRadiusFactor = 0.75f;
@@ -56,6 +62,8 @@ BrushParams presetParams(BrushPreset p) noexcept {
             params.speedSensitivity = 0.40f;
             params.dwellBoost = 0.0f;
             params.erase = true;
+            params.startStyle = EdgeStyle::Round;
+            params.endStyle = EdgeStyle::Round;
             break;
         case BrushPreset::Marker:
             params.minRadiusFactor = 0.75f;
@@ -69,6 +77,8 @@ BrushParams presetParams(BrushPreset p) noexcept {
             params.speedSensitivity = 0.50f;
             params.dwellBoost = 0.0f;
             params.erase = false;
+            params.startStyle = EdgeStyle::Round;
+            params.endStyle = EdgeStyle::Round;
             break;
         case BrushPreset::Soft:
             params.minRadiusFactor = 0.45f;
@@ -82,6 +92,8 @@ BrushParams presetParams(BrushPreset p) noexcept {
             params.speedSensitivity = 0.60f;
             params.dwellBoost = 0.15f;
             params.erase = false;
+            params.startStyle = EdgeStyle::Round;
+            params.endStyle = EdgeStyle::Round;
             break;
         case BrushPreset::Watercolor:
             params.minRadiusFactor = 0.40f;
@@ -95,6 +107,8 @@ BrushParams presetParams(BrushPreset p) noexcept {
             params.speedSensitivity = 0.65f;
             params.dwellBoost = 0.20f;
             params.erase = false;
+            params.startStyle = EdgeStyle::Round;
+            params.endStyle = EdgeStyle::Round;
             break;
         case BrushPreset::Smudge:
             params.minRadiusFactor = 0.50f;
@@ -108,6 +122,8 @@ BrushParams presetParams(BrushPreset p) noexcept {
             params.speedSensitivity = 0.50f;
             params.dwellBoost = 0.0f;
             params.erase = false;
+            params.startStyle = EdgeStyle::Round;
+            params.endStyle = EdgeStyle::Round;
             break;
     }
     return params;
