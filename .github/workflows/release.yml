@@ -1,0 +1,85 @@
+# Publication d'une version : à chaque étiquette vX.Y.Z, GitHub compile l'APK release signé, vérifie sa
+# signature et l'absence de permission réseau, puis crée la release avec l'APK et son empreinte SHA-256.
+# La clé de signature n'est jamais dans le dépôt : elle vient des secrets du dépôt (voir docs/publier.md).
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Étiquette existante à publier (ex. v0.1.0)"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    name: APK release signé
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          submodules: recursive
+      - name: Version depuis l'étiquette
+        run: |
+          V="${TAG#v}"
+          if ! [[ "$V" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then echo "Étiquette invalide : $TAG (attendu vX.Y.Z)"; exit 1; fi
+          CODE=$(( ${BASH_REMATCH[1]} * 10000 + ${BASH_REMATCH[2]} * 100 + ${BASH_REMATCH[3]} ))
+          echo "ESQUISSE_VERSION_NAME=$V" >> "$GITHUB_ENV"
+          echo "ESQUISSE_VERSION_CODE=$CODE" >> "$GITHUB_ENV"
+          echo "Version $V (code $CODE)"
+      - name: Clé de signature (secrets du dépôt)
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "Secret RELEASE_KEYSTORE_BASE64 absent : voir docs/publier.md"; exit 1; fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          echo "RELEASE_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: NDK et CMake Android (SDK préinstallé sur le runner)
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "ndk;28.2.13676358" "cmake;4.1.2" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compiler l'APK release
+        env:
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon :app:testReleaseUnitTest :app:assembleRelease
+      - name: Vérifier la signature et les permissions
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          "$BT/apksigner" verify --print-certs "$APK" | grep -E "Signer #1 certificate (DN|SHA-256)"
+          if "$BT/aapt2" dump permissions "$APK" | grep -q "android.permission.INTERNET"; then echo "Permission INTERNET présente"; exit 1; fi
+          OUT="Esquisse-$ESQUISSE_VERSION_NAME.apk"
+          cp "$APK" "$OUT"
+          sha256sum "$OUT" > "$OUT.sha256"
+          echo "APK_OUT=$OUT" >> "$GITHUB_ENV"
+      - name: Créer la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_OUT" "$APK_OUT.sha256" --clobber
+          else
+            gh release create "$TAG" "$APK_OUT" "$APK_OUT.sha256" --title "Esquisse $ESQUISSE_VERSION_NAME" --generate-notes --prerelease
+          fi
+          rm -f "$RUNNER_TEMP/release.keystore"
