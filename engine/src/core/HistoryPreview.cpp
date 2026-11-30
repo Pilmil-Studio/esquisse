@@ -42,6 +42,9 @@ bool completesStep(RecordType t, bool& inStroke) noexcept {
     case RecordType::LAYER_OP:
     case RecordType::FILL:
     case RecordType::IMPORT:
+    case RecordType::TRANSFORM:
+    case RecordType::SELECTION_ERASE:
+    case RecordType::SELECTION_TO_LAYER:
         inStroke = false;
         return true;
     default:

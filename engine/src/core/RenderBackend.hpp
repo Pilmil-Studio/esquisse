@@ -126,6 +126,26 @@ public:
     // --- Affichage (v2) -----------------------------------------------------------------------------
     virtual void setPresentOptions(const PresentOptions& options) = 0;
 
+    // --- Aperçu de transformation (v3) --------------------------------------------------------------
+    // Contenu soulevé d'une transformation : texture réduite (au plus 2048 px de côté) couvrant la boîte de toile
+    // [originX, originX + texW × texel) × [originY, originY + texH × texel), un texel = moyenne de texel × texel
+    // pixels (texel = 1 ou une puissance de 2). Contenu initial : indéfini, l'appelant envoie tous les sous-rectangles.
+    // Implémentations par défaut : sans effet (un rendu qui ne gère pas l'aperçu renvoie false).
+    virtual bool liftedBegin(int originX, int originY, int texW, int texH, int texel) {
+        (void)originX; (void)originY; (void)texW; (void)texH; (void)texel;
+        return false;
+    }
+    // Envoie le sous-rectangle [x, x + w) × [y, y + h) de la texture (en texels) : RGBA8 prémultiplié, w×h×4 octets.
+    virtual void liftedUploadRect(int x, int y, int w, int h, const std::uint8_t* rgba) {
+        (void)x; (void)y; (void)w; (void)h; (void)rgba;
+    }
+    // m = {a, b, c, d, tx, ty} : x' = a·x + c·y + tx, y' = b·x + d·y + ty (toile → toile, pixels d'origine → arrivée).
+    // L'affichage dessine le contenu par-dessus le calque actif (au-dessus de tout en mode final), en mode Normal,
+    // échantillonné en bilinéaire ; hors de la texture : transparent. Une matrice non inversible masque le contenu.
+    virtual void liftedSetTransform(const float m[6]) { (void)m; }
+    // Libère la texture : l'affichage redevient normal.
+    virtual void liftedEnd() {}
+
     // --- Affichage --------------------------------------------------------------------------------
     // view : matrice 3×3 ligne par ligne, toile → écran. Compose : fond papier, below, active (+ wet avec le style
     // du trait), above, puis les tampons provisoires et prédits, à l'écran seulement (jamais dans wet ni active).

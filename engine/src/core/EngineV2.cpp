@@ -421,6 +421,9 @@ bool isCompletedStepRecord(RecordType t, bool& inStroke) noexcept {
     case RecordType::LAYER_OP:
     case RecordType::FILL:
     case RecordType::IMPORT:
+    case RecordType::TRANSFORM:
+    case RecordType::SELECTION_ERASE:
+    case RecordType::SELECTION_TO_LAYER:
         inStroke = false;
         return true;
     default:
@@ -1457,7 +1460,7 @@ int Engine::executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t
 }
 
 int Engine::fill(float cx, float cy, std::uint32_t argb, float tolerance, int gapPx, bool referenceAll) {
-    if (!docOpen_ || !tileStore_ || strokeActive_ || !deferredReplay_.empty()) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
     if (!std::isfinite(cx) || !std::isfinite(cy) ||
@@ -1654,7 +1657,7 @@ int Engine::replayImportRecord(const ImportPayload& imp) {
 }
 
 int Engine::importImage(const std::uint8_t* rgba, int w, int h, int mode) {
-    if (!docOpen_ || !tileStore_ || strokeActive_ || !deferredReplay_.empty()) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
     if (rgba == nullptr || w <= 0 || h <= 0 ||
@@ -2306,7 +2309,10 @@ int Engine::historyFork(int step, const char* destDir) {
                    prefix[i].type == RecordType::REDO ||
                    prefix[i].type == RecordType::LAYER_OP ||
                    prefix[i].type == RecordType::FILL ||
-                   prefix[i].type == RecordType::IMPORT) {
+                   prefix[i].type == RecordType::IMPORT ||
+                   prefix[i].type == RecordType::TRANSFORM ||
+                   prefix[i].type == RecordType::SELECTION_ERASE ||
+                   prefix[i].type == RecordType::SELECTION_TO_LAYER) {
             inStroke = false;
         }
     }
@@ -2781,7 +2787,8 @@ int Engine::timelapseNext(std::uint8_t* out, int* outW, int* outH) {
                 tl.allTilesDirty = true;
             }
         } else if (rType == RecordType::UNDO || rType == RecordType::REDO ||
-                   rType == RecordType::IMPORT || rType == RecordType::TRANSFORM) {
+                   rType == RecordType::IMPORT || rType == RecordType::TRANSFORM ||
+                   rType == RecordType::SELECTION_ERASE || rType == RecordType::SELECTION_TO_LAYER) {
             tl.allTilesDirty = true;
         }
         if (stepCompleted) {

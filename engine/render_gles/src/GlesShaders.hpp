@@ -453,6 +453,13 @@ uniform float uGridSpacing;
 uniform vec4 uGridColor;
 uniform vec4 uView2x2;    // (m00, m01, m10, m11)
 uniform vec4 uInvView2x2; // (i00, i01, i10, i11)
+uniform int uHasLift;             // aperçu de transformation : contenu soulevé
+uniform sampler2D uLiftTex;
+uniform vec2 uLiftTexSize;        // texels
+uniform vec2 uLiftOrigin;         // pixels de toile
+uniform float uLiftTexel;         // pixels de toile par texel
+uniform vec4 uLiftInv;            // M⁻¹ : (a', b', c', d')
+uniform vec2 uLiftInvT;           // M⁻¹ : (tx', ty')
 
 in vec2 vUv;
 
@@ -500,6 +507,26 @@ vec4 applyWetToActive(vec4 act, float w) {
         return vec4(srgb * act.a + act.rgb * (1.0 - wa), act.a);
     }
     return vec4(srgb, wa) + act * (1.0 - wa);
+}
+
+vec4 liftFetch(ivec2 p) {
+    if (p.x < 0 || p.y < 0 || p.x >= int(uLiftTexSize.x) || p.y >= int(uLiftTexSize.y)) {
+        return vec4(0.0);
+    }
+    return texelFetch(uLiftTex, p, 0);
+}
+
+// Bilinéaire manuelle (texels hors texture = transparents), identique au rendu CPU de référence.
+vec4 sampleLift(vec2 c) {
+    vec2 o = vec2(uLiftInv.x * c.x + uLiftInv.z * c.y + uLiftInvT.x,
+                  uLiftInv.y * c.x + uLiftInv.w * c.y + uLiftInvT.y);
+    vec2 t = (o - uLiftOrigin) / uLiftTexel - 0.5;
+    vec2 fl = floor(t);
+    vec2 f = t - fl;
+    ivec2 i0 = ivec2(fl);
+    vec4 top = mix(liftFetch(i0), liftFetch(i0 + ivec2(1, 0)), f.x);
+    vec4 bot = mix(liftFetch(i0 + ivec2(0, 1)), liftFetch(i0 + ivec2(1, 1)), f.x);
+    return mix(top, bot, f.y);
 }
 
 float lineScreenDist(float dCanvas, float nx, float ny) {
@@ -559,6 +586,10 @@ void main() {
     if (uFinalMode != 0) {
         vec4 ab = texture(uAboveTex, vUv);
         col = ab.rgb + col * (1.0 - ab.a);
+        if (uHasLift != 0) {
+            vec4 lf = sampleLift(canvasPos);
+            col = lf.rgb + col * (1.0 - lf.a);
+        }
     } else {
         vec4 b = texture(uBelowTex, vUv);
         col = b.rgb + col * (1.0 - b.a);
@@ -569,6 +600,11 @@ void main() {
             act *= baseA;
         }
         col = act.rgb + col * (1.0 - act.a);
+
+        if (uHasLift != 0) {
+            vec4 lf = sampleLift(canvasPos);
+            col = lf.rgb + col * (1.0 - lf.a);
+        }
 
         vec4 ab = texture(uAboveTex, vUv);
         col = ab.rgb + col * (1.0 - ab.a);

@@ -1427,5 +1427,107 @@ TEST_F(GlesRenderBackendTest, PresentOptionsGrayscalePaperAndGridsMatchCpu) {
     }
 }
 
+// Aperçu de transformation (v3) : le contenu soulevé affiché par le rendu GLES correspond au rendu CPU de référence,
+// en mode normal puis en mode final, avec une texture réduite (texel = 2) et sans.
+TEST_F(GlesRenderBackendTest, LiftedTransformPreviewMatchesCpu) {
+    constexpr int kW = 128;
+    constexpr int kH = 128;
+    ASSERT_TRUE(gles_->init(kW, kH));
+    CpuRenderBackend cpu;
+    ASSERT_TRUE(cpu.init(kW, kH));
+    cpu.setScreenSize(kW, kH);
+
+    std::vector<std::uint8_t> active(kTileBytes, 0);
+    std::vector<std::uint8_t> lifted(40 * 40 * 4, 0);
+    for (int y = 0; y < kH; ++y) {
+        for (int x = 0; x < kW; ++x) {
+            const std::size_t i = (static_cast<std::size_t>(y) * kTileWidth + static_cast<std::size_t>(x)) * 4u;
+            active[i + 0] = static_cast<std::uint8_t>(x * 2);
+            active[i + 1] = static_cast<std::uint8_t>(y * 2);
+            active[i + 2] = 90;
+            active[i + 3] = 255;
+        }
+    }
+    for (int y = 0; y < 40; ++y) {
+        for (int x = 0; x < 40; ++x) {
+            const std::size_t i = (static_cast<std::size_t>(y) * 40 + static_cast<std::size_t>(x)) * 4u;
+            const std::uint8_t a = static_cast<std::uint8_t>(60 + (x * 5 + y * 3) % 190);
+            lifted[i + 0] = static_cast<std::uint8_t>(a * (x % 7) / 7);
+            lifted[i + 1] = static_cast<std::uint8_t>(a * (y % 5) / 5);
+            lifted[i + 2] = static_cast<std::uint8_t>(a / 2);
+            lifted[i + 3] = a;
+        }
+    }
+    gles_->uploadActiveTile(0, 0, active.data());
+    cpu.uploadActiveTile(0, 0, active.data());
+
+    // Texture de 40×40 texels couvrant la boîte de toile (20, 30) - (100, 110) : un texel = 2 px.
+    ASSERT_TRUE(gles_->liftedBegin(20, 30, 40, 40, 2));
+    ASSERT_TRUE(cpu.liftedBegin(20, 30, 40, 40, 2));
+    gles_->liftedUploadRect(0, 0, 40, 40, lifted.data());
+    cpu.liftedUploadRect(0, 0, 40, 40, lifted.data());
+    const float m[6] = {0.9f, 0.35f, -0.35f, 0.9f, 25.0f, -8.0f};
+    gles_->liftedSetTransform(m);
+    cpu.liftedSetTransform(m);
+
+    OffscreenTarget target;
+    ASSERT_TRUE(target.create(kW, kH));
+    const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+
+    auto compare = [&](const char* label) {
+        glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+        glViewport(0, 0, kW, kH);
+        gles_->present(identity, CanvasRect{}, nullptr, 0);
+        cpu.present(identity, CanvasRect{}, nullptr, 0);
+        const auto glScreen = target.readTopDown();
+        int bad = 0;
+        for (std::size_t i = 0; i < glScreen.size(); ++i) {
+            if (std::abs(static_cast<int>(glScreen[i]) - static_cast<int>(cpu.screen()[i])) > 3) {
+                ++bad;
+            }
+        }
+        EXPECT_EQ(bad, 0) << label;
+    };
+    compare("aperçu normal");
+
+    // Le contenu soulevé est bien visible : l'image diffère de celle sans aperçu.
+    cpu.liftedEnd();
+    gles_->liftedEnd();
+    glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+    glViewport(0, 0, kW, kH);
+    gles_->present(identity, CanvasRect{}, nullptr, 0);
+    const auto without = target.readTopDown();
+    cpu.present(identity, CanvasRect{}, nullptr, 0);
+    int bad = 0;
+    for (std::size_t i = 0; i < without.size(); ++i) {
+        if (std::abs(static_cast<int>(without[i]) - static_cast<int>(cpu.screen()[i])) > 3) {
+            ++bad;
+        }
+    }
+    EXPECT_EQ(bad, 0) << "sans aperçu";
+
+    // Mode final : le contenu soulevé est dessiné après `above`.
+    ASSERT_TRUE(gles_->liftedBegin(20, 30, 80, 80, 1));
+    ASSERT_TRUE(cpu.liftedBegin(20, 30, 80, 80, 1));
+    std::vector<std::uint8_t> big(80 * 80 * 4, 0);
+    for (std::size_t i = 0; i < big.size(); i += 4) {
+        big[i + 0] = 200;
+        big[i + 1] = static_cast<std::uint8_t>((i / 4) % 200);
+        big[i + 3] = 220;
+    }
+    gles_->liftedUploadRect(0, 0, 80, 80, big.data());
+    cpu.liftedUploadRect(0, 0, 80, 80, big.data());
+    const float shift[6] = {1.0f, 0.0f, 0.0f, 1.0f, 7.0f, 5.0f};
+    gles_->liftedSetTransform(shift);
+    cpu.liftedSetTransform(shift);
+    gles_->setFinalMode(true);
+    cpu.setFinalMode(true);
+    gles_->finalTileBegin(0, 0);
+    cpu.finalTileBegin(0, 0);
+    gles_->finalTileEnd();
+    cpu.finalTileEnd();
+    compare("mode final");
+}
+
 } // namespace
 } // namespace esquisse

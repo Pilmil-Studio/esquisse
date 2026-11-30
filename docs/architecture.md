@@ -187,6 +187,15 @@ Les composites `below` et `above` sont reconstruits **tuile par tuile** : pour c
 ### 6.6 Déplacement, zoom et rotation de la toile
 Rendu complet de la couche multi-tampons : trois quadrilatères texturés (`below`, `active`, `above`) avec filtrage linéaire. v1 : pas de mipmaps (+33 % de mémoire). Si le crénelage gêne sous 50 % de zoom, prévoir un composite réduit au quart, reconstruit à la demande.
 
+### 6.7 Sélection et transformation (v3)
+
+La sélection suit le modèle du remplissage : opération CPU sur les tuiles du calque, une entrée d'historique par instantanés de tuiles, un enregistrement au journal (`SELECTION_ERASE`, `SELECTION_TO_LAYER`, `TRANSFORM`, voir `RecordCodec.hpp`) qui contient la description complète de la sélection, donc rejouable à l'identique.
+
+- **Masque** : couverture 8 bits par tuile 256×256, calculée à la demande (`engine/src/selection/SelectionMask.*`) : règle non-nul, 8 sous-échantillons verticaux, couverture horizontale exacte, cache LRU de 32 tuiles (2 Mo). Jamais de tampon pleine toile.
+- **Transformation** : `begin` n'écrit rien. L'aperçu envoie au rendu les tuiles du calque vidées de la sélection et une texture réduite (≤ 2048 px de côté, texel = 1 ou 2 px) du contenu soulevé, dessinée par le shader d'affichage (bilinéaire par `texelFetch`) par-dessus le calque actif, en Normal et pleine opacité (comme le calque actif ; après `above` en mode final). `commit` recalcule tout sur le CPU, tuile de destination par tuile (`TransformSampler.*`), depuis les pixels d'origine (relus dans les instantanés d'historique pour les tuiles déjà réécrites).
+- **Mémoire** (calque 4096² entier) : masque 2 Mo + fenêtre source 4 Mo et pyramide ~1,4 Mo + 4 tuiles de travail 1 Mo + au plus ~4 Mo d'instantanés en RAM (le reste part dans `undo.pack` au fil de l'eau), soit ~13 Mo côté CPU ; GPU : texture d'aperçu 16 Mo au plus.
+- **Checkpoint** : `state.bin` ne porte pas les changements de calque ; l'historique antérieur à la dernière étape « vers un nouveau calque » est abandonné au checkpoint.
+
 ---
 
 ## 7. Persistance

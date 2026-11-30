@@ -238,6 +238,11 @@ void Engine::renumberLayers() noexcept {
 }
 
 void Engine::resetDocumentState() noexcept {
+    if (transform_.active && backendReady()) {
+        backend_->liftedEnd();
+    }
+    transform_ = TransformSession{};
+    selection_ = SelectionDesc{};
     timelapseClose();
     assetSourceDir_.clear();
     atomicTileStore_.store(nullptr, std::memory_order_release);
@@ -721,6 +726,9 @@ void Engine::enforceUndoLimits() {
 
 void Engine::purgeLayerHistory(std::uint32_t layerId) {
     auto touchesLayer = [layerId](const UndoEntry& e) {
+        if (e.layerChange != LayerChange::None && e.layerState.id == layerId) {
+            return true;
+        }
         for (const auto& t : e.tiles) {
             if (keyLayerId(t.key) == layerId) {
                 return true;
@@ -1330,7 +1338,7 @@ int Engine::addLayer(int index) {
     if (!docOpen_) {
         return ES_ERR_STATE;
     }
-    if (strokeActive_ || !deferredReplay_.empty()) {
+    if (strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
     if (index < 0 || index > static_cast<int>(layers_.size())) {
@@ -1366,7 +1374,7 @@ int Engine::removeLayer(int id) {
     if (!docOpen_) {
         return ES_ERR_STATE;
     }
-    if (strokeActive_ || !deferredReplay_.empty()) {
+    if (strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
     if (id <= 0) {
@@ -1403,7 +1411,7 @@ int Engine::setActiveLayer(int id) {
     if (!docOpen_) {
         return ES_ERR_STATE;
     }
-    if (strokeActive_ || !deferredReplay_.empty()) {
+    if (strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
     if (id <= 0) {
@@ -1521,7 +1529,7 @@ int Engine::moveLayer(int id, int newIndex) {
     if (!docOpen_) {
         return ES_ERR_STATE;
     }
-    if (strokeActive_ || !deferredReplay_.empty()) {
+    if (strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
     if (id <= 0 || newIndex < 0 || newIndex >= static_cast<int>(layers_.size())) {
@@ -1763,7 +1771,7 @@ void Engine::flushPendingWetDabs() {
 int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float opacity,
                         std::uint64_t seed, const float viewScreenToCanvas[9],
                         const es_raw_sample* first) {
-    if (!docOpen_ || !backendReady() || strokeActive_ || !deferredReplay_.empty()) {
+    if (!docOpen_ || !backendReady() || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
     if (brush < ES_BRUSH_PENCIL || brush > ES_BRUSH_SMUDGE ||
@@ -2371,6 +2379,23 @@ int Engine::applyUndoRedo(bool isUndo) {
     inverse.ramBytes = 0;
     inverse.tiles.reserve(entry.tiles.size());
 
+    // v3 : une étape « vers un nouveau calque » change la structure. Réinsertion avant les tuiles (rétablir) ;
+    // retrait après les tuiles de la source (annuler).
+    const bool layerStructureChanged = (entry.layerChange != LayerChange::None);
+    const std::uint32_t changedLayerId = entry.layerState.id;
+    if (entry.layerChange == LayerChange::Insert) {
+        if (findLayerIndex(changedLayerId) >= 0) {
+            recomputeUndoRamBytes();
+            return ES_ERR_CORRUPTED;
+        }
+        const int at = std::clamp(static_cast<int>(entry.layerIndex), 0, static_cast<int>(layers_.size()));
+        layers_.insert(layers_.begin() + at, entry.layerState);
+        renumberLayers();
+        nextLayerId_ = std::max(nextLayerId_, changedLayerId + 1u);
+        inverse.layerChange = LayerChange::Remove;
+        inverse.layerState.id = changedLayerId;
+    }
+
     const int activeIdx = findLayerIndex(activeLayerId_);
     const int activeBaseIdx = findClipBaseIndex(activeIdx);
     const std::uint32_t activeBaseId =
@@ -2389,11 +2414,14 @@ int Engine::applyUndoRedo(bool isUndo) {
             continue;
         }
 
-        // Sauvegarde l'état courant avant de restaurer l'ancien (pour redo / undo).
-        UndoTileSnapshot currentSnap = captureSnapshotFromStore(snap.key);
-        inverse.ramBytes +=
-            (currentSnap.kind == UndoTileSnapshot::Kind::Uniform) ? 4u : currentSnap.data.size();
-        inverse.tiles.push_back(std::move(currentSnap));
+        // Sauvegarde l'état courant avant de restaurer l'ancien (pour redo / undo). Les tuiles d'un calque réinséré
+        // n'ont pas d'inverse : l'étape inverse retire le calque entier.
+        if (!(entry.layerChange == LayerChange::Insert && lid == changedLayerId)) {
+            UndoTileSnapshot currentSnap = captureSnapshotFromStore(snap.key);
+            inverse.ramBytes +=
+                (currentSnap.kind == UndoTileSnapshot::Kind::Uniform) ? 4u : currentSnap.data.size();
+            inverse.tiles.push_back(std::move(currentSnap));
+        }
 
         bool isEmpty = false;
         if (!decodeSnapshotToPixels(snap, restoredPixels, isEmpty)) {
@@ -2420,7 +2448,44 @@ int Engine::applyUndoRedo(bool isUndo) {
         }
     }
 
-    if (backendReady()) {
+    if (entry.layerChange == LayerChange::Remove) {
+        const int rIdx = findLayerIndex(changedLayerId);
+        if (rIdx < 0) {
+            recomputeUndoRamBytes();
+            return ES_ERR_CORRUPTED;
+        }
+        inverse.layerChange = LayerChange::Insert;
+        inverse.layerState = layers_[static_cast<std::size_t>(rIdx)];
+        inverse.layerIndex = rIdx;
+        // Contenu du calque retiré, gardé pour rétablir.
+        std::memset(scratchTileB_.data(), 0, kTileBytes);
+        for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
+            for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
+                const TileKey k = makeTileKey(static_cast<std::uint16_t>(changedLayerId), tx, ty);
+                if (tileStore_->state(k) == TileState::Empty) {
+                    continue;
+                }
+                UndoTileSnapshot cur = captureSnapshotFromStore(k);
+                inverse.ramBytes += (cur.kind == UndoTileSnapshot::Kind::Uniform) ? 4u : cur.data.size();
+                inverse.tiles.push_back(std::move(cur));
+                tileStore_->write(k, scratchTileB_.data());
+                dirtyKeys_.insert(k);
+            }
+        }
+        layers_.erase(layers_.begin() + rIdx);
+        renumberLayers();
+        if (changedLayerId == activeLayerId_) {
+            const int newActive = std::max(0, std::min(rIdx - 1, static_cast<int>(layers_.size()) - 1));
+            activeLayerId_ = layers_[static_cast<std::size_t>(newActive)].id;
+            if (backendReady()) {
+                uploadActiveLayerToBackend(true);
+            }
+        }
+    }
+
+    if (backendReady() && layerStructureChanged) {
+        syncBackendLayersAndComposites();
+    } else if (backendReady()) {
         if (rebuildBelow) {
             rebuildComposite(RenderBackend::Composite::Below);
         }
@@ -2446,7 +2511,7 @@ int Engine::applyUndoRedo(bool isUndo) {
 }
 
 int Engine::undo() {
-    if (!docOpen_ || strokeActive_ || !deferredReplay_.empty()) {
+    if (!docOpen_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
     flushAndCollectReadbacks();
@@ -2469,7 +2534,7 @@ int Engine::undo() {
 }
 
 int Engine::redo() {
-    if (!docOpen_ || strokeActive_ || !deferredReplay_.empty()) {
+    if (!docOpen_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
     flushAndCollectReadbacks();
@@ -2690,6 +2755,51 @@ int Engine::replaySingleRecord(const JournalRecord& rec, bool& inStroke,
         outStepCompleted = true;
         break;
     }
+    case RecordType::SELECTION_ERASE: {
+        SelectionEraseRecord sr{};
+        if (!decodeSelectionErase(rec.payload, sr)) {
+            return ES_ERR_CORRUPTED;
+        }
+        discardOpenStroke();
+        flushAndCollectReadbacks();
+        const int rc = executeSelectionErase(sr.layerId, sr.selection, backendReady());
+        if (rc != ES_OK) {
+            return rc;
+        }
+        lastCompletedSeq_ = rec.seq;
+        outStepCompleted = true;
+        break;
+    }
+    case RecordType::SELECTION_TO_LAYER: {
+        SelectionToLayerRecord sr{};
+        if (!decodeSelectionToLayer(rec.payload, sr)) {
+            return ES_ERR_CORRUPTED;
+        }
+        discardOpenStroke();
+        flushAndCollectReadbacks();
+        const int rc = executeSelectionToLayer(sr.layerId, sr.newLayerId, sr.cut, sr.selection, backendReady());
+        if (rc != ES_OK) {
+            return rc;
+        }
+        lastCompletedSeq_ = rec.seq;
+        outStepCompleted = true;
+        break;
+    }
+    case RecordType::TRANSFORM: {
+        TransformRecord tr{};
+        if (!decodeTransform(rec.payload, tr)) {
+            return ES_ERR_CORRUPTED;
+        }
+        discardOpenStroke();
+        flushAndCollectReadbacks();
+        const int rc = executeTransform(tr.layerId, affineFromFloats(tr.m), tr.selection, backendReady(), nullptr);
+        if (rc != ES_OK) {
+            return rc;
+        }
+        lastCompletedSeq_ = rec.seq;
+        outStepCompleted = true;
+        break;
+    }
     case RecordType::IMPORT: {
         ImportPayload imp{};
         if (!decodeImport(rec.payload, imp)) {
@@ -2757,6 +2867,15 @@ int Engine::runCheckpointInternal() {
     const DocStatus undoFlush = undoPack_.flush();
     if (undoFlush != DocStatus::Ok) {
         return docStatusToEs(undoFlush);
+    }
+
+    // state.bin ne sait pas porter un changement de calque : l'historique jusqu'à la dernière étape « vers un nouveau
+    // calque » est abandonné (en mémoire aussi, pour que le direct et la reprise annulent la même chose).
+    for (std::size_t i = undoStack_.size(); i > 0; --i) {
+        if (undoStack_[i - 1].layerChange != LayerChange::None) {
+            undoStack_.erase(undoStack_.begin(), undoStack_.begin() + static_cast<std::ptrdiff_t>(i));
+            break;
+        }
     }
 
     DocState nextBase = committedState_;
@@ -2875,6 +2994,9 @@ int Engine::glInit() {
             }
             uploadActiveLayerToBackend(true);
             syncBackendLayersAndComposites();
+        }
+        if (transform_.active) {
+            transformSetupPreview();   // contexte recréé : aperçu et tuiles vidées sont à renvoyer
         }
     }
     return ES_OK;
