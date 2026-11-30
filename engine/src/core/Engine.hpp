@@ -75,7 +75,7 @@ public:
     int setSymmetry(int mode, float cx, float cy, int radialCount);
     int setInputOptions(float stringPullDp, bool quickshape);
     int setStabilization(float amount);
-    // Affichage seul : queue vive dès le début du trait, avant l'émission du premier point (défaut : désactivée).
+    // Affichage seul : queue vive dès le début du trait, avant l'émission du premier point (défaut : activée).
     void setTailFromPendingStart(bool on) noexcept { tailFromPendingStart_ = on; }
     int setPresentOptions(std::uint32_t paperColor, float paperGrain, bool grayscale,
                           int grid, float gridSpacing, std::uint32_t gridColor);
@@ -291,7 +291,7 @@ private:
     // --- Options globales du moteur (v2) ---
     SymmetryOptions symmetry_{};
     float inputStringPullDp_ = 0.0f;
-    bool tailFromPendingStart_ = false;
+    bool tailFromPendingStart_ = true;
     float stabilization_ = 0.0f;
     bool quickShapeEnabled_ = false;
     PresentOptions presentOptions_{};
