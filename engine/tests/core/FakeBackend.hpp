@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/RenderBackend.hpp"
+#include "render_cpu/PixelMath.hpp"
 #include "tiles/TileConstants.hpp"
 
 #include <algorithm>
@@ -87,11 +88,12 @@ public:
             const int y0 = std::max(0, static_cast<int>(std::floor(d.y - r)));
             const int x1 = std::min(width_, static_cast<int>(std::ceil(d.x + r)));
             const int y1 = std::min(height_, static_cast<int>(std::ceil(d.y + r)));
+            const pixel_math::DabFrame frame = pixel_math::makeDabFrame(d);
             for (int y = y0; y < y1; ++y) {
                 const float dy = (static_cast<float>(y) + 0.5f) - d.y;
                 for (int x = x0; x < x1; ++x) {
                     const float dx = (static_cast<float>(x) + 0.5f) - d.x;
-                    const float dist = std::sqrt(dx * dx + dy * dy);
+                    const float dist = pixel_math::dabDistance(frame, dx, dy);
                     const float cov = dabCoverage(dist, r, style_.hardness);
                     if (cov <= 0.0f) {
                         continue;

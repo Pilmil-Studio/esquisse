@@ -277,6 +277,10 @@
     <string name="settings_stabilization_desc">Reduces hand tremor; above 60 %%, the string pull turns on.</string>
     <string name="settings_quickshape">QuickShape</string>
     <string name="settings_quickshape_desc">Holding at the end of a stroke straightens it to a line, arc, circle, ellipse, rectangle, triangle or polyline; keep the finger down to edit it, a second finger constrains it.</string>
+    <string name="settings_shading">Tilt the lead (finger)</string>
+    <string name="settings_shading_desc">Pencil, soft brush and smudge widen like a pencil held flat, along the direction of the stroke.</string>
+    <string name="settings_shading_angle">Tilt</string>
+    <string name="settings_shading_angle_fmt">%d °</string>
     <string name="settings_quick_pinch_reset">Quick double pinch: fit page</string>
     <string name="pressure_curve_title">Pressure curve</string>
     <string name="pressure_curve_desc">Applies to the stylus only (touch is not affected). Drag the point to make strokes softer or firmer.</string>

@@ -28,6 +28,7 @@ private:
         Dab dab;
         float arcPos = 0.0f;
         float timeMs = 0.0f;
+        float tiltK = 0.0f; // tiltResponse * sin(inclinaison) au tampon ; appliqué à la sortie (applyTilt)
     };
 
     struct Rng {
@@ -46,6 +47,9 @@ private:
         Rng rng;
     };
 
+    // Mine couchée : étire le tampon sur son grand axe (angle = azimut), garde le petit axe au rayon d'origine
+    // et réduit le dépôt. tiltK = 0 : tampon inchangé.
+    static Dab applyTilt(const Dab& dab, float tiltK) noexcept;
     static void applyJitter(const BrushParams& params, Rng& rng, float radius,
                             float& x, float& y, float& angle) noexcept;
     void evaluateSegment(std::size_t segIndex, bool useEndPhantom, SegmentState& state,

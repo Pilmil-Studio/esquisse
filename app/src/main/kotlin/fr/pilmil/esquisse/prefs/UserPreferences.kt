@@ -129,6 +129,9 @@ data class UserPrefsData(
     /** Lissage des tremblements, 0 à 100 %. */
     val stabilizationPct: Float = DEFAULT_STABILIZATION_PCT,
     val quickPinchReset: Boolean = false,
+    /** Mode ombrage : coucher la mine au doigt (inclinaison virtuelle), angle en degrés. */
+    val shadingMode: Boolean = false,
+    val shadingAngleDeg: Float = DEFAULT_SHADING_ANGLE_DEG,
     /** Courbe de pression du stylet (linéaire par défaut). */
     val pressureCurve: PressureCurve = PressureCurve.LINEAR,
     val brushSizes: Map<Int, Float> = emptyMap(),
@@ -144,6 +147,13 @@ data class UserPrefsData(
     companion object {
         const val MAX_RECENT_COLORS = 8
         const val DEFAULT_STABILIZATION_PCT = 25f
+        const val MIN_SHADING_ANGLE_DEG = 30f
+        const val MAX_SHADING_ANGLE_DEG = 75f
+        const val DEFAULT_SHADING_ANGLE_DEG = 60f
+
+        /** Angle d'inclinaison virtuelle en radians pour le moteur, borné à 30–75°. */
+        fun shadingAngleRad(angleDeg: Float): Float =
+            Math.toRadians(angleDeg.coerceIn(MIN_SHADING_ANGLE_DEG, MAX_SHADING_ANGLE_DEG).toDouble()).toFloat()
         val DEFAULT_RECENT_COLORS: List<Int> = listOf(
             0xFF1E1E20.toInt(),
             0xFF2D4A6E.toInt(),
@@ -226,6 +236,9 @@ class UserPreferencesStore(context: Context) {
             quickShape = prefs[KEY_QUICKSHAPE] ?: true,
             stabilizationPct = (prefs[KEY_STABILIZATION_PCT] ?: UserPrefsData.DEFAULT_STABILIZATION_PCT).coerceIn(0f, 100f),
             quickPinchReset = prefs[KEY_QUICK_PINCH_RESET] ?: false,
+            shadingMode = prefs[KEY_SHADING_MODE] ?: false,
+            shadingAngleDeg = (prefs[KEY_SHADING_ANGLE_DEG] ?: UserPrefsData.DEFAULT_SHADING_ANGLE_DEG)
+                .coerceIn(UserPrefsData.MIN_SHADING_ANGLE_DEG, UserPrefsData.MAX_SHADING_ANGLE_DEG),
             pressureCurve = PressureCurve.of(
                 x = prefs[KEY_PRESSURE_CURVE_X] ?: PressureCurve.LINEAR.x,
                 y = prefs[KEY_PRESSURE_CURVE_Y] ?: PressureCurve.LINEAR.y,
@@ -291,6 +304,17 @@ class UserPreferencesStore(context: Context) {
 
     suspend fun setQuickShape(enabled: Boolean) {
         dataStore.edit { prefs -> prefs[KEY_QUICKSHAPE] = enabled }
+    }
+
+    suspend fun setShadingMode(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[KEY_SHADING_MODE] = enabled }
+    }
+
+    suspend fun setShadingAngleDeg(deg: Float) {
+        dataStore.edit { prefs ->
+            prefs[KEY_SHADING_ANGLE_DEG] =
+                deg.coerceIn(UserPrefsData.MIN_SHADING_ANGLE_DEG, UserPrefsData.MAX_SHADING_ANGLE_DEG)
+        }
     }
 
     suspend fun setQuickPinchReset(enabled: Boolean) {
@@ -367,6 +391,8 @@ class UserPreferencesStore(context: Context) {
         val KEY_QUICKSHAPE = booleanPreferencesKey("quickshape")
         val KEY_STABILIZATION_PCT = floatPreferencesKey("stabilization_pct")
         val KEY_QUICK_PINCH_RESET = booleanPreferencesKey("quick_pinch_reset")
+        val KEY_SHADING_MODE = booleanPreferencesKey("shading_mode")
+        val KEY_SHADING_ANGLE_DEG = floatPreferencesKey("shading_angle_deg")
         val KEY_PRESSURE_CURVE_X = floatPreferencesKey("pressure_curve_x")
         val KEY_PRESSURE_CURVE_Y = floatPreferencesKey("pressure_curve_y")
         val KEY_PRESSURE_CURVE_MIN = floatPreferencesKey("pressure_curve_min")

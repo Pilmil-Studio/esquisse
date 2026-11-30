@@ -33,6 +33,8 @@ static_assert(offsetof(Dab, x) == 0, "Dab::x doit être à l'offset 0");
 static_assert(offsetof(Dab, y) == sizeof(float), "Dab::y doit suivre Dab::x");
 static_assert(offsetof(Dab, radius) == 2 * sizeof(float), "Dab::radius doit suivre Dab::y");
 static_assert(offsetof(Dab, flow) == 3 * sizeof(float), "Dab::flow doit suivre Dab::radius");
+static_assert(offsetof(Dab, angle) == 4 * sizeof(float), "Dab::angle doit suivre Dab::flow");
+static_assert(offsetof(Dab, aspect) == 5 * sizeof(float), "Dab::aspect doit suivre Dab::angle");
 
 #ifndef NDEBUG
 inline void checkGlError(const char* where) noexcept {
@@ -434,6 +436,7 @@ private:
     GLint dirCanvasSizeILoc_ = -1;
     GLint dirDabCenterLoc_ = -1;
     GLint dirRadiusLoc_ = -1;
+    GLint dirFrameLoc_ = -1;
     GLint dirHardnessLoc_ = -1;
     GLint dirFlowLoc_ = -1;
     GLint dirStrengthLoc_ = -1;
@@ -596,6 +599,7 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     dirCanvasSizeILoc_ = glGetUniformLocation(stampDirectProg_, "uCanvasSizeI");
     dirDabCenterLoc_ = glGetUniformLocation(stampDirectProg_, "uDabCenter");
     dirRadiusLoc_ = glGetUniformLocation(stampDirectProg_, "uRadius");
+    dirFrameLoc_ = glGetUniformLocation(stampDirectProg_, "uFrame");
     dirHardnessLoc_ = glGetUniformLocation(stampDirectProg_, "uHardness");
     dirFlowLoc_ = glGetUniformLocation(stampDirectProg_, "uFlow");
     dirStrengthLoc_ = glGetUniformLocation(stampDirectProg_, "uStrength");
@@ -688,6 +692,10 @@ bool GlesRenderBackendImpl::createGeometry() noexcept {
     glEnableVertexAttribArray(1);
     glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, static_cast<GLsizei>(sizeof(Dab)), nullptr);
     glVertexAttribDivisor(1, 1);
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, static_cast<GLsizei>(sizeof(Dab)),
+                          reinterpret_cast<const void*>(offsetof(Dab, angle)));
+    glVertexAttribDivisor(2, 1);
 
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindVertexArray(0);
@@ -1762,6 +1770,7 @@ void GlesRenderBackendImpl::stampDirect(const Dab* dabs, int n, const DirectPara
             continue;
         }
         const float clampedFlow = std::clamp(dab.flow, 0.0f, 1.0f);
+        const pixel_math::DabFrame frame = pixel_math::makeDabFrame(dab);
         const int x0 = std::max(0, static_cast<int>(std::floor(dab.x - dab.radius)));
         const int y0 = std::max(0, static_cast<int>(std::floor(dab.y - dab.radius)));
         const int x1 = std::min(canvasW_, static_cast<int>(std::ceil(dab.x + dab.radius)));
@@ -1827,6 +1836,11 @@ void GlesRenderBackendImpl::stampDirect(const Dab* dabs, int n, const DirectPara
                 glUniform2i(dirCanvasSizeILoc_, canvasW_, canvasH_);
                 glUniform2f(dirDabCenterLoc_, dab.x, dab.y);
                 glUniform1f(dirRadiusLoc_, dab.radius);
+                if (frame.round) {
+                    glUniform3f(dirFrameLoc_, 0.0f, 0.0f, 0.0f);
+                } else {
+                    glUniform3f(dirFrameLoc_, frame.c, frame.s, frame.invAspect);
+                }
                 glUniform1f(dirHardnessLoc_, style_.hardness);
                 glUniform1f(dirFlowLoc_, clampedFlow);
                 glUniform1f(dirStrengthLoc_, strength);

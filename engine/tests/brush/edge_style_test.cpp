@@ -153,7 +153,7 @@ TEST(EdgeStyleTest, LegacyReplayKeepsPreviousBehaviour) {
     StrokeBeginPayload payload{};
     payload.params = legacy;
     auto bytes = encodeStrokeBegin(payload);
-    bytes.resize(bytes.size() - 2);   // charge v3 : sans les deux octets de style
+    bytes.resize(bytes.size() - 6);   // charge v3 : sans les deux octets de style ni la réponse à l'inclinaison
     bytes[0] = 3;
     StrokeBeginPayload decoded{};
     ASSERT_TRUE(decodeStrokeBegin(bytes, decoded));

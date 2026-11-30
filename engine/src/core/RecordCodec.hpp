@@ -17,8 +17,8 @@ inline constexpr std::uint8_t kRecordPayloadVersion = 2;
  * Chaque charge utile commence par un octet de version (`kRecordPayloadVersion = 2` ;
  * la lecture de la version 1 reste prise en charge).
  *
- * 1. STROKE_BEGIN (v1 : 75 octets, v2 : 88 octets) :
- *    - version:u8 (= 1 ou 2)
+ * 1. STROKE_BEGIN (v1 : 75 octets, v2 : 88 octets, v3 : 92, v4 : 94, v5 : 98) :
+ *    - version:u8 (= 1 à 5)
  *    - layer_id:u32
  *    - preset:u8 (0=Pencil..3=Eraser, 4=Marker, 5=Soft, 6=Watercolor, 7=Smudge)
  *    - color:u32 (0xAARRGGBB)
@@ -35,6 +35,15 @@ inline constexpr std::uint8_t kRecordPayloadVersion = 2;
  *    - v3 uniquement (+4 octets) : stabilization:f32
  *    - v4 uniquement (+2 octets) : startStyle:u8, endStyle:u8 (0=Legacy, 1=Round, 2=Soft, 3=Tapered) ;
  *      absents en v1 à v3 : Legacy (comportement d'avant les styles de trait)
+ *    - v5 (+4 octets) : tiltResponse:f32 (0..1, réponse du tampon à l'inclinaison) ; absent en v1 à v4 : 0, donc
+ *      l'inclinaison n'a aucun effet et les anciens journaux se rejouent au pixel près.
+ *
+ *    Mode ombrage (inclinaison virtuelle au doigt) : AUCUN champ dédié. Le moteur applique l'inclinaison
+ *    virtuelle et l'azimut simulé (état lissé par 1€ filter, donc dépendant de l'historique du trait) AVANT
+ *    d'écrire les STROKE_SAMPLES : les échantillons journalisés portent déjà `tilt` et `orientation` transformés,
+ *    comme ils portent déjà la sortie de l'étage d'entrée (filtre, pression simulée). Le rejeu applique
+ *    buildStroke(params avec tiltResponse, échantillons) et obtient exactement les mêmes tampons que le direct,
+ *    sans connaître l'option ni refaire le lissage.
  *
  * 2. STROKE_SAMPLES (5 + 24*N octets) :
  *    - version:u8 (= 1 ou 2)

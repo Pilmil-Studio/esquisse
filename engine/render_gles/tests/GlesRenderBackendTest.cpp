@@ -405,6 +405,35 @@ TEST_F(GlesRenderBackendTest, MatchesCpuReferenceAcrossDabsStrokeClearAndErase) 
     expectTilesNear(readTileBlocking(0, 0), extractCpuTile(cpu, 0, 0), 1, "Gomme progressive sur tuile");
 }
 
+// Tampons elliptiques (mode ombrage) : le shader tourne dans le repère du grand axe comme le rendu CPU.
+TEST_F(GlesRenderBackendTest, EllipticalDabsMatchCpuReference) {
+    constexpr int kW = 256;
+    constexpr int kH = 256;
+    ASSERT_TRUE(gles_->init(kW, kH));
+    CpuRenderBackend cpu;
+    ASSERT_TRUE(cpu.init(kW, kH));
+
+    StrokeStyle style{};
+    style.rgba = 0xFF334455u;
+    style.opacity = 0.9f;
+    style.hardness = 0.5f;
+    style.grainStrength = 0.0f;
+    gles_->beginStroke(style);
+    cpu.beginStroke(style);
+
+    std::vector<Dab> dabs;
+    dabs.push_back(Dab{60.5f, 60.5f, 24.0f, 0.8f, 0.0f, 0.4f});
+    dabs.push_back(Dab{150.3f, 70.7f, 28.0f, 0.7f, 0.6f, 0.5f});
+    dabs.push_back(Dab{70.0f, 170.0f, 26.0f, 0.9f, 1.5707963f, 0.35f});
+    dabs.push_back(Dab{180.0f, 180.0f, 22.0f, 0.6f, 2.4f, 0.6f});
+    dabs.push_back(Dab{128.0f, 128.0f, 12.0f, 0.8f, 1.0f, 1.0f}); // rond : l'angle ne change rien
+    gles_->stampWet(dabs.data(), static_cast<int>(dabs.size()));
+    cpu.stampWet(dabs.data(), static_cast<int>(dabs.size()));
+    gles_->commitWet(CanvasRect{0, 0, kW, kH});
+    cpu.commitWet(CanvasRect{0, 0, kW, kH});
+    expectTilesNear(readTileBlocking(0, 0), extractCpuTile(cpu, 0, 0), 2, "Tampons elliptiques");
+}
+
 TEST_F(GlesRenderBackendTest, Stacked500DabsAtSameSpotFlow03And005) {
     constexpr int kW = 256;
     constexpr int kH = 256;

@@ -515,6 +515,11 @@ ES_JNI(jint, nativeSetInputOptions)(JNIEnv*, jobject, jlong handle, jfloat pullD
     return e != nullptr ? es_set_input_options(e, pullDp, quickShape) : ES_ERR_ARGUMENT;
 }
 
+ES_JNI(jint, nativeSetShading)(JNIEnv*, jobject, jlong handle, jint on, jfloat tiltRad) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_set_shading(e, on, tiltRad) : ES_ERR_ARGUMENT;
+}
+
 ES_JNI(jint, nativeSetPresentOptions)(
     JNIEnv*, jobject, jlong handle, jint paper, jfloat grain, jint grayscale, jint grid, jfloat spacing, jint gridColor
 ) {

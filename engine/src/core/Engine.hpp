@@ -21,6 +21,7 @@
 #include "doc/journal.hpp"
 #include "esquisse_engine.h"
 #include "input/InputStage.hpp"
+#include "input/ShadingStage.hpp"
 #include "tiles/TileStore.hpp"
 
 namespace esquisse {
@@ -75,6 +76,9 @@ public:
     int setSymmetry(int mode, float cx, float cy, int radialCount);
     int setInputOptions(float stringPullDp, bool quickshape);
     int setStabilization(float amount);
+    // Mode ombrage : au doigt (sans inclinaison réelle), le tampon reçoit une inclinaison virtuelle `tiltRad`
+    // (0 < tiltRad <= pi/2) et un azimut simulé le long du trait. Sans effet sur les brosses à tiltResponse = 0.
+    int setShading(bool on, float tiltRad);
     // Affichage seul : queue vive dès le début du trait, avant l'émission du premier point (défaut : activée).
     void setTailFromPendingStart(bool on) noexcept { tailFromPendingStart_ = on; }
     int setPresentOptions(std::uint32_t paperColor, float paperGrain, bool grayscale,
@@ -293,6 +297,7 @@ private:
     float inputStringPullDp_ = 0.0f;
     bool tailFromPendingStart_ = true;
     float stabilization_ = 0.0f;
+    ShadingStage shading_{};
     bool quickShapeEnabled_ = false;
     PresentOptions presentOptions_{};
     bool finalMode_ = false;

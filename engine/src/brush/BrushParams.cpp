@@ -19,6 +19,7 @@ BrushParams presetParams(BrushPreset p) noexcept {
             params.erase = false;
             params.startStyle = EdgeStyle::Soft;
             params.endStyle = EdgeStyle::Soft;
+            params.tiltResponse = 0.8f;
             break;
         case BrushPreset::Pen:
             params.minRadiusFactor = 0.12f;
@@ -94,6 +95,7 @@ BrushParams presetParams(BrushPreset p) noexcept {
             params.erase = false;
             params.startStyle = EdgeStyle::Round;
             params.endStyle = EdgeStyle::Round;
+            params.tiltResponse = 0.6f;
             break;
         case BrushPreset::Watercolor:
             params.minRadiusFactor = 0.40f;
@@ -124,6 +126,7 @@ BrushParams presetParams(BrushPreset p) noexcept {
             params.erase = false;
             params.startStyle = EdgeStyle::Round;
             params.endStyle = EdgeStyle::Round;
+            params.tiltResponse = 0.5f;
             break;
     }
     return params;

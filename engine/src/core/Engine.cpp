@@ -1712,6 +1712,14 @@ int Engine::setInputOptions(float stringPullDp, bool quickshape) {
     return ES_OK;
 }
 
+int Engine::setShading(bool on, float tiltRad) {
+    if (!std::isfinite(tiltRad) || tiltRad <= 0.0f || tiltRad > 1.5707964f) {
+        return ES_ERR_ARGUMENT;
+    }
+    shading_.setOptions(on, tiltRad);
+    return ES_OK;
+}
+
 int Engine::setStabilization(float amount) {
     if (!std::isfinite(amount) || amount < 0.0f || amount > 1.0f) {
         return ES_ERR_ARGUMENT;
@@ -1810,6 +1818,7 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     strokeStabilization_ = stabilization_;
     input_.begin(rawFirst, profile, viewScreenToCanvas, cfg_.dp_per_px);
     strokeBuilder_.begin(bp, seed);
+    shading_.beginStroke();
     backend_->beginStroke(makeStrokeStyle(brush, bp, color, opacity, alphaLock));
 
     strokeActive_ = true;
@@ -2015,6 +2024,7 @@ int Engine::addStrokeSamples(const es_raw_sample* samples, int n) {
             (samples[i].t_ms - input_.lastSampleTimeMs()) >= 50.0 &&
             input_.holdDurationAt(samples[i].t_ms) >= static_cast<double>(ES_QUICKSHAPE_HOLD_MS)) {
             input_.flushPending(scratchStepFiltered_);
+            shading_.apply(scratchStepFiltered_);
             for (const StrokeSample& s : scratchStepFiltered_) {
                 strokeBrushSamples_.push_back(toBrushSample(s));
             }
@@ -2039,6 +2049,7 @@ int Engine::addStrokeSamples(const es_raw_sample* samples, int n) {
         }
         scratchStepFiltered_.clear();
         input_.add(toInternalRaw(samples[i]), scratchStepFiltered_);
+        shading_.apply(scratchStepFiltered_);
         if (!scratchStepFiltered_.empty()) {
             strokeLastPressure_ = scratchStepFiltered_.back().pressure;
             scratchBatchFiltered_.insert(scratchBatchFiltered_.end(), scratchStepFiltered_.begin(), scratchStepFiltered_.end());
@@ -2189,6 +2200,7 @@ int Engine::endStroke() {
     if (!strokeQuickShapeApplied_) {
         std::vector<StrokeSample> filtered;
         input_.flushPending(filtered);
+        shading_.apply(filtered);
         if (!filtered.empty()) {
             const int jrc = appendJournal(RecordType::STROKE_SAMPLES, encodeStrokeSamples(filtered));
             if (jrc != ES_OK) {
@@ -2922,7 +2934,11 @@ void Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
                 const float p = (predicted[i].pressure >= 0.0f)
                     ? std::clamp(predicted[i].pressure, 0.0f, 1.0f)
                     : strokeLastPressure_;
-                scratchBrushSamples_.push_back(BrushSample{cx, cy, t, p, predicted[i].tilt, predicted[i].orientation});
+                // Mode ombrage : les points prédits (affichage seul) reprennent l'inclinaison virtuelle et le dernier azimut.
+                const bool virtualTilt = shading_.enabled() && predicted[i].tilt == 0.0f;
+                scratchBrushSamples_.push_back(BrushSample{cx, cy, t, p,
+                                                           virtualTilt ? shading_.tiltRad() : predicted[i].tilt,
+                                                           virtualTilt ? shading_.azimuth() : predicted[i].orientation});
             }
             if (!scratchBrushSamples_.empty()) {
                 StrokeBuilder tempBuilder = strokeBuilder_;
@@ -2952,7 +2968,8 @@ void Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
                 const BrushSample tail{cx, cy,
                                        static_cast<float>(std::max(0.0, input_.lastSampleTimeMs() - strokeFirstRaw_.tMs)),
                                        (tailFromPendingStart_ && input_.hasPendingFirst()) ? input_.pendingFirstForDisplay().pressure : strokeLastPressure_,
-                                       rtilt, rori};
+                                       (shading_.enabled() && rtilt == 0.0f) ? shading_.tiltRad() : rtilt,
+                                       (shading_.enabled() && rtilt == 0.0f) ? shading_.azimuth() : rori};
                 StrokeBuilder tb = strokeBuilder_;
                 std::vector<Dab> tc;
                 std::vector<Dab> tp;

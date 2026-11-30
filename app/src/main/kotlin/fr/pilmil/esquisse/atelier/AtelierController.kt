@@ -25,6 +25,7 @@ import fr.pilmil.esquisse.export.PdfNotebookExporter
 import fr.pilmil.esquisse.export.PdfSheetInput
 import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.library.LibraryRepository
+import fr.pilmil.esquisse.prefs.UserPrefsData
 import fr.pilmil.esquisse.timelapse.TimelapseEncoder
 import fr.pilmil.esquisse.timelapse.TimelapseFrameSource
 import kotlinx.coroutines.CoroutineScope
@@ -96,6 +97,8 @@ class AtelierController(
     private var stringPullDp = 0f
     private var quickShape = true
     private var stabilizationPct = 25f
+    private var shadingOn = false
+    private var shadingAngleDeg = UserPrefsData.DEFAULT_SHADING_ANGLE_DEG
 
     private fun str(id: Int) = context.getString(id)
 
@@ -122,6 +125,7 @@ class AtelierController(
         )
         e.setInputOptions(stringPullDp, quickShape)
         e.setStabilization(stabilizationPct / 100f)
+        e.setShading(shadingOn, UserPrefsData.shadingAngleRad(shadingAngleDeg))
     }
 
     /** À appeler une fois à la création : le moteur reçoit les réglages après chaque initialisation du rendu. */
@@ -156,6 +160,13 @@ class AtelierController(
             it.setInputOptions(pullDp, quick)
             it.setStabilization(stabilization / 100f)
         }
+    }
+
+    /** Mode ombrage (coucher la mine au doigt) : appliqué tout de suite et réappliqué après chaque initialisation. */
+    fun setShading(on: Boolean, angleDeg: Float) {
+        shadingOn = on
+        shadingAngleDeg = angleDeg
+        view.runOnEngine { it.setShading(on, UserPrefsData.shadingAngleRad(angleDeg)) }
     }
 
     // ---- Calques ----

@@ -75,6 +75,15 @@ float mapFlow(const BrushParams& params, float pressure) noexcept {
     return std::clamp(factor, 0.04f, 1.0f);
 }
 
+// Facteur d'effet de l'inclinaison : tiltResponse * sin(tilt), tilt borné à [0, pi/2].
+float tiltFactor(const BrushParams& params, float tilt) noexcept {
+    if (params.tiltResponse <= 0.0f) {
+        return 0.0f;
+    }
+    const float t = std::clamp(tilt, 0.0f, 0.5f * kPi);
+    return std::clamp(params.tiltResponse, 0.0f, 1.0f) * std::sin(t);
+}
+
 float lerpAngle(float a, float b, float t) noexcept {
     float diff = std::fmod(b - a, kTwoPi);
     if (diff > kPi) {
@@ -173,6 +182,18 @@ void StrokeBuilder::applyJitter(const BrushParams& params, Rng& rng, float radiu
     }
 }
 
+Dab StrokeBuilder::applyTilt(const Dab& dab, float tiltK) noexcept {
+    if (tiltK <= 0.0f) {
+        return dab;
+    }
+    const float stretch = 1.0f + 1.5f * tiltK;
+    Dab out = dab;
+    out.radius = dab.radius * stretch;
+    out.aspect = dab.aspect / stretch;
+    out.flow = dab.flow * (1.0f - 0.45f * tiltK);
+    return out;
+}
+
 void StrokeBuilder::updateAttackFromStart() noexcept {
     if (attackKnown_ || samples_.size() < 3) {
         return;
@@ -221,14 +242,14 @@ void StrokeBuilder::evaluateSegment(std::size_t segIndex, bool useEndPhantom, Se
     const int subSteps = std::clamp(static_cast<int>(std::ceil(chord / 0.5f)), 4, 2048);
 
     auto emit = [&](float x, float y, float radius, float flow, float angle,
-                    float arcPos, float timeMs) {
+                    float arcPos, float timeMs, float tiltK) {
         applyJitter(params_, state.rng, radius, x, y, angle);
         const Dab dab{x, y, radius, flow, angle};
         if (outInternal != nullptr) {
-            outInternal->push_back(InternalDab{dab, arcPos, timeMs});
+            outInternal->push_back(InternalDab{dab, arcPos, timeMs, tiltK});
         }
         if (outDabs != nullptr) {
-            outDabs->push_back(dab);
+            outDabs->push_back(applyTilt(dab, tiltK));
         }
     };
 
@@ -237,6 +258,7 @@ void StrokeBuilder::evaluateSegment(std::size_t segIndex, bool useEndPhantom, Se
     float prevP = std::clamp(s1.pressure, 0.0f, 1.0f);
     float prevTime = s1.t;
     float prevAngle = s1.orientation;
+    float prevTilt = s1.tilt;
     const float startP = std::clamp(samples_[0].pressure, 0.0f, 1.0f);
     float prevR = mapRadius(params_, prevP, startP, state.arcLen, attackLenPx_, attackMin_);
 
@@ -247,6 +269,7 @@ void StrokeBuilder::evaluateSegment(std::size_t segIndex, bool useEndPhantom, Se
         const float p = std::clamp(s1.pressure + (s2.pressure - s1.pressure) * u, 0.0f, 1.0f);
         const float timeMs = s1.t + (s2.t - s1.t) * u;
         const float angle = lerpAngle(s1.orientation, s2.orientation, u);
+        const float tilt = s1.tilt + (s2.tilt - s1.tilt) * u;
 
         if (ds > 1e-6f) {
             const float r = mapRadius(params_, p, startP, state.arcLen + ds, attackLenPx_, attackMin_);
@@ -267,8 +290,9 @@ void StrokeBuilder::evaluateSegment(std::size_t segIndex, bool useEndPhantom, Se
                 const float dabAngle = lerpAngle(prevAngle, angle, alpha);
                 const float dabX = prevX + (pt.x - prevX) * alpha;
                 const float dabY = prevY + (pt.y - prevY) * alpha;
+                const float dabTiltK = tiltFactor(params_, prevTilt + (tilt - prevTilt) * alpha);
 
-                emit(dabX, dabY, dabR, dabFlow, dabAngle, dabArc, dabTime);
+                emit(dabX, dabY, dabR, dabFlow, dabAngle, dabArc, dabTime, dabTiltK);
 
                 remainingPhase -= needPhase;
                 baseAlpha = alpha;
@@ -284,6 +308,7 @@ void StrokeBuilder::evaluateSegment(std::size_t segIndex, bool useEndPhantom, Se
         prevP = p;
         prevTime = timeMs;
         prevAngle = angle;
+        prevTilt = tilt;
     }
 }
 
@@ -304,8 +329,9 @@ void StrokeBuilder::add(const BrushSample* samples, int n,
                 float angle = s0.orientation;
                 applyJitter(params_, state_.rng, radius, x, y, angle);
                 const Dab dab{x, y, radius, flow, angle};
-                committedDabs_.push_back(InternalDab{dab, 0.0f, s0.t});
-                committed.push_back(dab);
+                const float tiltK = tiltFactor(params_, s0.tilt);
+                committedDabs_.push_back(InternalDab{dab, 0.0f, s0.t, tiltK});
+                committed.push_back(applyTilt(dab, tiltK));
             }
 
             updateAttackFromStart();
@@ -437,7 +463,7 @@ void StrokeBuilder::finish(std::vector<Dab>& all) {
 
     all.reserve(finalDabs.size());
     for (const auto& idab : finalDabs) {
-        all.push_back(idab.dab);
+        all.push_back(applyTilt(idab.dab, idab.tiltK));
     }
 }
 

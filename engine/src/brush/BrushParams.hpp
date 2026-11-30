@@ -26,6 +26,9 @@ struct Dab {
     float radius = 1.0f;
     float flow = 1.0f;
     float angle = 0.0f;
+    // Rapport petit axe / grand axe (0 < aspect <= 1, 1 = rond). Demi-grand axe = radius, orienté selon `angle` ;
+    // demi-petit axe = radius * aspect. Les couches GPU lisent angle et aspect à la suite de flow (offsets 16 et 20).
+    float aspect = 1.0f;
 };
 
 /**
@@ -63,6 +66,9 @@ struct BrushParams {
     float angleJitter = 0.0f;       // amplitude de rotation aléatoire en radians (0 dans les profils de base)
     EdgeStyle startStyle = EdgeStyle::Legacy; // Legacy par défaut : les anciens journaux se rejouent à l'identique
     EdgeStyle endStyle = EdgeStyle::Legacy;
+    // Réponse à l'inclinaison 0..1 : la mine couchée s'étale (tampon elliptique, grand axe sur l'azimut) et dépose moins.
+    // 0 par défaut : l'inclinaison n'a aucun effet (anciens journaux, brosses sans réponse).
+    float tiltResponse = 0.0f;
 };
 
 enum class BrushPreset {

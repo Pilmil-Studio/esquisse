@@ -277,6 +277,10 @@
     <string name="settings_stabilization_desc">Atténue les tremblements de la main ; au-delà de 60 %%, la corde tirée s’active.</string>
     <string name="settings_quickshape">QuickShape</string>
     <string name="settings_quickshape_desc">Maintenir en fin de trait redresse en ligne, arc, cercle, ellipse, rectangle, triangle ou polyligne ; garder le doigt posé modifie la forme, un second doigt la contraint.</string>
+    <string name="settings_shading">Coucher la mine (doigt)</string>
+    <string name="settings_shading_desc">Le crayon, le pinceau doux et l’estompe s’élargissent comme une mine couchée, dans le sens du geste.</string>
+    <string name="settings_shading_angle">Inclinaison</string>
+    <string name="settings_shading_angle_fmt">%d °</string>
     <string name="settings_quick_pinch_reset">Double pincement rapide : ajuster la page</string>
     <string name="pressure_curve_title">Courbe de pression</string>
     <string name="pressure_curve_desc">S’applique au stylet uniquement (le doigt n’est pas concerné). Glissez le point pour adoucir ou raffermir le trait.</string>
