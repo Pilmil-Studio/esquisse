@@ -144,7 +144,7 @@ TEST(CpuSelectionTest, DirectBrushCoefficientIsMasked) {
     b.setSelectionActive(true);
     b.setSelectionTile(0, 0, mask.data());
     b.beginStroke(opaqueRed());
-    const Dab dabs[2] = {bigDab(60.0f, 100.0f, 30.0f), bigDab(140.0f, 100.0f, 30.0f)};
+    const Dab dabs[2] = {bigDab(60.0f, 100.0f, 30.0f), bigDab(135.0f, 100.0f, 30.0f)};
     b.stampDirect(dabs, 2, DirectParams{0.6f});
     int changedOutside = 0;
     int changedInside = 0;
