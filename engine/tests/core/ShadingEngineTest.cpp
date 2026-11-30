@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <initializer_list>
 #include <vector>
 
 #include "../doc/test_temp_dir.hpp"
@@ -94,7 +95,7 @@ TEST(ShadingEngineTest, ShadingChangesTheStrokeAndRejectsBadAngles) {
 }
 
 TEST(ShadingEngineTest, ReplayInShadingModeMatchesLiveRenderPixelForPixel) {
-    for (int brush : {ES_BRUSH_PENCIL, ES_BRUSH_SOFT}) {
+    for (int brush : std::initializer_list<int>{ES_BRUSH_PENCIL, ES_BRUSH_SOFT}) {
         test::TempDir dir;
         std::vector<std::uint8_t> liveTile;
         {
