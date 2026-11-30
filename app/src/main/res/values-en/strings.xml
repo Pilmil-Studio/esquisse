@@ -293,4 +293,33 @@
     <string name="pressure_test_hint">Test area: press with the stylus (white line: measured pressure, gauge: corrected pressure).</string>
     <string name="pressure_test_idle">Rest the stylus here</string>
     <string name="picker_loupe_cd">Color picker</string>
+
+    <!-- Selection and transform -->
+    <string name="actions_selection">Selection</string>
+    <string name="sel_enter_hint">Circle an area with your finger to move, copy or erase it.</string>
+    <string name="sel_start">Selection</string>
+    <string name="sel_hint">Circle the area to select</string>
+    <string name="sel_mode_new">New</string>
+    <string name="sel_mode_add">Add</string>
+    <string name="sel_mode_sub">Subtract</string>
+    <string name="sel_all">All</string>
+    <string name="sel_invert">Invert</string>
+    <string name="sel_clear">Deselect</string>
+    <string name="sel_transform">Transform</string>
+    <string name="sel_copy">Copy</string>
+    <string name="sel_copy_cd">Copy to a layer</string>
+    <string name="sel_cut">Cut</string>
+    <string name="sel_cut_cd">Cut to a layer</string>
+    <string name="sel_erase">Erase</string>
+    <string name="sel_done">Done</string>
+    <string name="xf_mirror_h">Flip H</string>
+    <string name="xf_mirror_h_cd">Flip horizontally</string>
+    <string name="xf_mirror_v">Flip V</string>
+    <string name="xf_mirror_v_cd">Flip vertically</string>
+    <string name="xf_apply">Apply</string>
+    <string name="sel_msg_locked">Layer locked: unlock alpha to edit</string>
+    <string name="sel_msg_empty">Nothing is selected</string>
+    <string name="sel_msg_copied">Copied to a new layer</string>
+    <string name="sel_msg_cut">Cut to a new layer</string>
+    <string name="sel_msg_too_complex">Selection too complex: deselect first</string>
 </resources>

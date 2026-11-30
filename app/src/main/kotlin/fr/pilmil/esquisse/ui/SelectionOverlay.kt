@@ -1,0 +1,324 @@
+package fr.pilmil.esquisse.ui
+
+import android.provider.Settings
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Deselect
+import androidx.compose.material.icons.filled.Gesture
+import androidx.compose.material.icons.filled.InvertColors
+import androidx.compose.material.icons.filled.OpenWith
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.atelier.SelectionController
+import fr.pilmil.esquisse.atelier.SelectionMode
+import fr.pilmil.esquisse.input.ViewTransform
+
+/** Vrai si l'utilisateur a réduit ou coupé les animations du système : les fourmis s'arrêtent alors. */
+private fun animationsReduced(context: android.content.Context): Boolean =
+    Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+
+/**
+ * Surimpression de la sélection (hors document), projetée par [ViewTransform] comme les autres surimpressions :
+ * - contour du lasso en cours de tracé ;
+ * - fourmis animées sur les polygones retenus (immobiles si les animations sont réduites) ;
+ * - pendant une transformation : cadre, quatre poignées d'angle et poignée de rotation.
+ * [mirror] = miroir de vue (le dessin Compose doit suivre la surface).
+ */
+@Composable
+fun SelectionOverlay(
+    controller: SelectionController,
+    transform: ViewTransform,
+    mirror: Boolean,
+    canvasW: Int,
+    canvasH: Int,
+) {
+    val context = LocalContext.current
+    var boxSize by remember { mutableStateOf(IntSize.Zero) }
+    val reduced = remember { animationsReduced(context) }
+    // Lecture des versions : l'aperçu se redessine quand le modèle, le tracé ou la transformation changent.
+    val modelVersion = controller.modelVersion
+    val lassoVersion = controller.lasso.version
+    val transformVersion = controller.transformVersion
+    val gesture = controller.transform
+
+    fun project(x: Float, y: Float): Offset {
+        val p = transform.canvasToScreen(x, y)
+        return Offset(if (mirror) boxSize.width - p.x else p.x, p.y)
+    }
+
+    val antsPath = remember(modelVersion, transform, mirror, boxSize, canvasW, canvasH, gesture == null) {
+        val path = Path()
+        if (gesture == null) {
+            val model = controller.model
+            if (model.inverted) {
+                // Sélection inversée : le contour de la toile borde aussi la zone retenue.
+                val a = project(0f, 0f)
+                val b = project(canvasW.toFloat(), 0f)
+                val c = project(canvasW.toFloat(), canvasH.toFloat())
+                val d = project(0f, canvasH.toFloat())
+                path.moveTo(a.x, a.y)
+                path.lineTo(b.x, b.y)
+                path.lineTo(c.x, c.y)
+                path.lineTo(d.x, d.y)
+                path.close()
+            }
+            for (poly in model.polygons) {
+                val n = poly.pointCount
+                for (i in 0 until n) {
+                    val p = project(poly.xy[2 * i], poly.xy[2 * i + 1])
+                    if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
+                }
+                path.close()
+            }
+        }
+        path
+    }
+
+    val phaseState = if (reduced) {
+        null
+    } else {
+        rememberInfiniteTransition(label = "ants").animateFloat(
+            initialValue = 0f,
+            targetValue = 2f,
+            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+            label = "antsPhase",
+        )
+    }
+
+    Box(modifier = Modifier.fillMaxSize().onSizeChanged { boxSize = it }) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            // Lectures forcées pour que le dessin dépende des versions.
+            if (modelVersion < 0 || lassoVersion < 0 || transformVersion < 0) return@Canvas
+            val dash = 8.dp.toPx()
+            val phase = (phaseState?.value ?: 0f) * dash
+            drawAnts(antsPath, dash, phase)
+
+            val lasso = controller.lasso
+            if (lasso.count > 1) {
+                val path = Path()
+                for (i in 0 until lasso.count) {
+                    val p = project(lasso.x(i), lasso.y(i))
+                    if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
+                }
+                // Fermeture indiquée par le trait pointillé vers le point de départ.
+                drawAnts(path, dash, 0f)
+                val first = project(lasso.x(0), lasso.y(0))
+                val last = project(lasso.x(lasso.count - 1), lasso.y(lasso.count - 1))
+                drawLine(Color(0x99FFFFFF), last, first, strokeWidth = 1.dp.toPx())
+            }
+
+            if (gesture != null) {
+                val corners = FloatArray(8)
+                gesture.writeCorners(corners)
+                val quad = Path()
+                for (i in 0 until 4) {
+                    val p = project(corners[2 * i], corners[2 * i + 1])
+                    if (i == 0) quad.moveTo(p.x, p.y) else quad.lineTo(p.x, p.y)
+                }
+                quad.close()
+                drawPath(quad, Color(0xAA000000), style = Stroke(3.5.dp.toPx()))
+                drawPath(quad, EsquisseColors.StudioAccent, style = Stroke(2.dp.toPx()))
+
+                val rot = FloatArray(2)
+                gesture.writeRotationHandle(controller.rotationOffset(transform.zoom), rot)
+                val top = project((corners[0] + corners[2]) * 0.5f, (corners[1] + corners[3]) * 0.5f)
+                val rotP = project(rot[0], rot[1])
+                drawLine(EsquisseColors.StudioAccent, top, rotP, strokeWidth = 2.dp.toPx())
+                drawHandle(rotP, 9.dp.toPx())
+                for (i in 0 until 4) drawHandle(project(corners[2 * i], corners[2 * i + 1]), 8.dp.toPx())
+            }
+        }
+    }
+}
+
+/** Fourmis : un trait sombre continu sous un trait clair pointillé qu'on fait glisser avec [phase]. */
+private fun DrawScope.drawAnts(path: Path, dash: Float, phase: Float) {
+    drawPath(path, Color(0xCC000000), style = Stroke(2.5.dp.toPx()))
+    drawPath(
+        path,
+        Color.White,
+        style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash), phase)),
+    )
+}
+
+private fun DrawScope.drawHandle(center: Offset, radius: Float) {
+    drawCircle(Color.White, radius, center)
+    drawCircle(EsquisseColors.StudioAccent, radius, center, style = Stroke(2.dp.toPx()))
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Barres d'actions
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Barre flottante du mode Sélection : mode du lasso, Tout / Inverser / Désélectionner, actions, Terminer. */
+@Composable
+fun SelectionBar(controller: SelectionController, modifier: Modifier = Modifier) {
+    // Lecture de la version : Effacer et Couper s'activent quand une sélection existe.
+    val hasSelection = controller.modelVersion >= 0 && controller.model.hasSelection
+    val mode = controller.mode
+    FloatingBar(modifier) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+            when (mode) {
+                SelectionMode.NEW -> BarButton(
+                    Icons.Default.Gesture, stringResource(R.string.sel_mode_new), highlighted = false,
+                ) { controller.cycleMode() }
+                SelectionMode.ADD -> BarButton(
+                    Icons.Default.Add, stringResource(R.string.sel_mode_add), highlighted = true,
+                ) { controller.cycleMode() }
+                SelectionMode.SUBTRACT -> BarButton(
+                    Icons.Default.Remove, stringResource(R.string.sel_mode_sub), highlighted = true,
+                ) { controller.cycleMode() }
+            }
+            BarButton(Icons.Default.SelectAll, stringResource(R.string.sel_all)) { controller.selectAll() }
+            BarButton(Icons.Default.InvertColors, stringResource(R.string.sel_invert)) { controller.invert() }
+            BarButton(Icons.Default.Deselect, stringResource(R.string.sel_clear), enabled = hasSelection) {
+                controller.clear()
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+            BarButton(Icons.Default.OpenWith, stringResource(R.string.sel_transform)) { controller.beginTransform() }
+            BarButton(
+                Icons.Default.ContentCopy, stringResource(R.string.sel_copy),
+                description = stringResource(R.string.sel_copy_cd),
+            ) { controller.toNewLayer(cut = false) }
+            BarButton(
+                Icons.Default.ContentCut, stringResource(R.string.sel_cut),
+                description = stringResource(R.string.sel_cut_cd), enabled = hasSelection,
+            ) { controller.toNewLayer(cut = true) }
+            BarButton(Icons.Default.Delete, stringResource(R.string.sel_erase), enabled = hasSelection) {
+                controller.erase()
+            }
+            BarButton(Icons.Default.Check, stringResource(R.string.sel_done), highlighted = true) { controller.finish() }
+        }
+    }
+}
+
+/** Barre flottante de la transformation : Miroir horizontal, Miroir vertical, Annuler, Valider. */
+@Composable
+fun TransformBar(controller: SelectionController, modifier: Modifier = Modifier) {
+    FloatingBar(modifier) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+            BarButton(
+                Icons.Default.SwapHoriz, stringResource(R.string.xf_mirror_h),
+                description = stringResource(R.string.xf_mirror_h_cd),
+            ) { controller.mirrorHorizontal() }
+            BarButton(
+                Icons.Default.SwapVert, stringResource(R.string.xf_mirror_v),
+                description = stringResource(R.string.xf_mirror_v_cd),
+            ) { controller.mirrorVertical() }
+            BarButton(Icons.Default.Close, stringResource(R.string.action_cancel)) { controller.cancelTransform() }
+            BarButton(Icons.Default.Check, stringResource(R.string.xf_apply), highlighted = true) {
+                controller.commitTransform()
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingBar(modifier: Modifier, content: @Composable () -> Unit) {
+    Surface(
+        color = EsquisseColors.StudioFloatingBg,
+        shape = RoundedCornerShape(20.dp),
+        modifier = modifier
+            .widthIn(max = 480.dp)
+            .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(20.dp)),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(6.dp)) {
+            content()
+        }
+    }
+}
+
+/** Bouton de barre : icône et libellé court, zone tactile d'au moins 48 dp. */
+@Composable
+private fun RowScope.BarButton(
+    icon: ImageVector,
+    label: String,
+    description: String = label,
+    highlighted: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val tint = when {
+        !enabled -> Color(0x55FFFFFF)
+        highlighted -> EsquisseColors.StudioAccent
+        else -> EsquisseColors.StudioPaperDefault
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .weight(1f)
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description }
+            .padding(horizontal = 2.dp, vertical = 4.dp),
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+        Text(
+            text = label,
+            color = tint,
+            fontSize = 10.sp,
+            maxLines = 1,
+            textAlign = TextAlign.Center,
+        )
+    }
+}

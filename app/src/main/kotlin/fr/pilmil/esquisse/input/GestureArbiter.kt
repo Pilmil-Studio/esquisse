@@ -26,6 +26,16 @@ enum class PointerTool {
     fun isStylusOrEraser(): Boolean = this == STYLUS || this == ERASER
 }
 
+/**
+ * Ce que fait un doigt posé sur la toile : tracer un trait, entourer une zone (sélection) ou agir sur la sélection
+ * soulevée (transformation). Dans les deux derniers modes le doigt ne dessine jamais.
+ */
+enum class InteractionMode {
+    DRAW,
+    SELECT,
+    TRANSFORM,
+}
+
 sealed interface GestureEvent {
     data object StrokeStarted : GestureEvent
     data object TwoFingerUndo : GestureEvent
@@ -45,6 +55,9 @@ sealed interface GestureEvent {
  * - double pincement rapide = réinitialiser la vue ;
  * - mode stylet uniquement, gomme arrière / bouton stylet, rejet de paume et rejet des doigts
  *   pendant un tracé au stylet ;
+ * - mode « sélection » : un doigt trace le contour du lasso (jamais un trait), deux doigts naviguent dans la vue ;
+ * - mode « transformation » : un doigt déplace la sélection ou tire une poignée (l'hôte teste ce qui est touché), deux
+ *   doigts la transforment (la vue ne bouge pas), tape à 2 ou 3 doigts = annuler la transformation ;
  * - appui long immobile (pipette) : le trait provisoire est annulé, puis la pipette suit le doigt jusqu'au lever.
  *   L'arbitre n'a pas d'horloge : l'hôte appelle [onLongPressTimeout] après [longPressMs].
  *   Règle d'arbitrage : immobile depuis la pose (tremblement toléré dans [longPressSlopPx]) -> pipette ;
@@ -103,9 +116,47 @@ class GestureArbiter(
 
         /** Second doigt posé (true) ou levé (false) pendant le maintien d'une forme : contrainte 15°, cercle, carré. */
         fun onStrokeConstrain(constrained: Boolean) = Unit
+
+        // ---- Mode sélection : coordonnées d'écran du doigt, l'hôte les passe en coordonnées de toile ----
+        fun onLassoBegin(sx: Float, sy: Float) = Unit
+        fun onLassoMove(sx: Float, sy: Float) = Unit
+
+        /** Lever du doigt : le contour se ferme tout seul. */
+        fun onLassoEnd() = Unit
+
+        /** Second doigt, annulation du système ou rejet : le contour en cours est abandonné. */
+        fun onLassoCancel() = Unit
+
+        // ---- Mode transformation ----
+
+        /** Un doigt est posé en ([sx], [sy]) ; l'hôte décide s'il touche le cadre (déplacement ou poignée). */
+        fun onTransformDown(sx: Float, sy: Float) = Unit
+        fun onTransformDragMove(sx: Float, sy: Float) = Unit
+
+        /** Lever du doigt, ou arrivée d'un second doigt : le glisser à un doigt s'arrête. */
+        fun onTransformDragEnd() = Unit
+
+        /** Le doigt est resté immobile [longPressMs] sur place : mise à l'échelle libre des poignées d'angle. */
+        fun onTransformLongPress() = Unit
+
+        /** Deux doigts : déplacement du milieu, facteur d'échelle et rotation depuis la dernière image (coordonnées d'écran). */
+        fun onTransformPinch(
+            prevMidX: Float,
+            prevMidY: Float,
+            midX: Float,
+            midY: Float,
+            scaleFactor: Float,
+            deltaAngleRad: Float,
+        ) = Unit
+
+        /** Tape à 2 ou 3 doigts : annuler la transformation. */
+        fun onTransformCancelRequest() = Unit
     }
 
-    private enum class Mode { IDLE, STROKE, MULTITOUCH, IGNORED, PICKER }
+    private enum class Mode { IDLE, STROKE, MULTITOUCH, IGNORED, PICKER, LASSO, XFORM_DRAG }
+
+    /** Mode de l'interface ; l'hôte le fixe quand la sélection ou la transformation commence ou finit. */
+    var interaction: InteractionMode = InteractionMode.DRAW
 
     var transform: ViewTransform = initialTransform
         set(value) {
@@ -164,6 +215,11 @@ class GestureArbiter(
      * Renvoie true si la pipette a démarré.
      */
     fun onLongPressTimeout(tMs: Double): Boolean {
+        if (mode == Mode.XFORM_DRAG && longPressArmed && tMs - strokeStartMs >= longPressMs) {
+            longPressArmed = false
+            listener.onTransformLongPress()
+            return true
+        }
         if (mode != Mode.STROKE || !longPressArmed || tMs - strokeStartMs < longPressMs) return false
         longPressArmed = false
         mode = Mode.PICKER
@@ -248,6 +304,29 @@ class GestureArbiter(
                     return
                 }
 
+                if (interaction == InteractionMode.SELECT) {
+                    mode = Mode.LASSO
+                    activeStrokeTool = primaryTool
+                    lastX = sx0
+                    lastY = sy0
+                    listener.onLassoBegin(sx0, sy0)
+                    return
+                }
+                if (interaction == InteractionMode.TRANSFORM) {
+                    mode = Mode.XFORM_DRAG
+                    activeStrokeTool = primaryTool
+                    strokeStartMs = tMs
+                    downX = sx0
+                    downY = sy0
+                    pressX = sx0
+                    pressY = sy0
+                    lastX = sx0
+                    lastY = sy0
+                    longPressArmed = true
+                    listener.onTransformDown(sx0, sy0)
+                    return
+                }
+
                 mode = Mode.STROKE
                 activeStrokeTool = primaryTool
                 strokeStartMs = tMs
@@ -284,7 +363,8 @@ class GestureArbiter(
                     gestureEventObserver?.invoke(GestureEvent.StylusDetected)
                 }
                 // Tout contact doigt pendant un tracé au stylet est ignoré.
-                if ((mode == Mode.STROKE || mode == Mode.PICKER) && activeStrokeTool.isStylusOrEraser() &&
+                if ((mode == Mode.STROKE || mode == Mode.PICKER || mode == Mode.LASSO || mode == Mode.XFORM_DRAG) &&
+                    activeStrokeTool.isStylusOrEraser() &&
                     !secondaryTool.isStylusOrEraser()
                 ) {
                     gestureEventObserver?.invoke(GestureEvent.FingerIgnoredDuringStylus)
@@ -316,6 +396,15 @@ class GestureArbiter(
                     }
                     activeStrokeTool = PointerTool.UNKNOWN
                     mode = Mode.MULTITOUCH
+                } else if (mode == Mode.LASSO) {
+                    // Un contour ne se fait pas à deux doigts : le second doigt l'abandonne et navigue dans la vue.
+                    listener.onLassoCancel()
+                    activeStrokeTool = PointerTool.UNKNOWN
+                    mode = Mode.MULTITOUCH
+                } else if (mode == Mode.XFORM_DRAG) {
+                    listener.onTransformDragEnd()
+                    activeStrokeTool = PointerTool.UNKNOWN
+                    mode = Mode.MULTITOUCH
                 } else if (mode == Mode.IGNORED && pointerCount >= 2) {
                     mode = Mode.MULTITOUCH
                 }
@@ -343,6 +432,14 @@ class GestureArbiter(
                 if (mode == Mode.PICKER) {
                     if (isActiveStrokePointerUp) {
                         listener.onPickerEnd(lastX, lastY)
+                        activeStrokeTool = PointerTool.UNKNOWN
+                        mode = Mode.IGNORED
+                    }
+                    return
+                }
+                if ((mode == Mode.LASSO || mode == Mode.XFORM_DRAG) && activeStrokeTool.isStylusOrEraser()) {
+                    if (isActiveStrokePointerUp) {
+                        if (mode == Mode.LASSO) listener.onLassoEnd() else listener.onTransformDragEnd()
                         activeStrokeTool = PointerTool.UNKNOWN
                         mode = Mode.IGNORED
                     }
@@ -384,7 +481,17 @@ class GestureArbiter(
                         }
                     }
                 }
-                if (mode == Mode.PICKER) {
+                if (mode == Mode.LASSO) {
+                    lastX = sx0
+                    lastY = sy0
+                    listener.onLassoMove(sx0, sy0)
+                } else if (mode == Mode.XFORM_DRAG) {
+                    lastX = sx0
+                    lastY = sy0
+                    // Même règle de zone morte que l'appui long de la pipette : un doigt qui glisse n'est pas un appui long.
+                    if (longPressArmed && hypot(sx0 - pressX, sy0 - pressY) > longPressSlopPx) longPressArmed = false
+                    listener.onTransformDragMove(sx0, sy0)
+                } else if (mode == Mode.PICKER) {
                     listener.onPickerMove(sx0, sy0)
                 } else if (mode == Mode.STROKE && activeStrokeTool.isStylusOrEraser()) {
                     listener.onStrokeMove()
@@ -424,22 +531,28 @@ class GestureArbiter(
                     val scaleFromStart = span / pinchStartSpan.coerceAtLeast(1f)
                     pinchMaxScaleDeviation = max(pinchMaxScaleDeviation, abs(scaleFromStart - 1f))
 
-                    transform = transform.applyTwoFingerGesture(
-                        prevMidX = prevMidX,
-                        prevMidY = prevMidY,
-                        midX = midX,
-                        midY = midY,
-                        scaleFactor = scaleFactor,
-                        deltaAngleRad = dAngle,
-                    )
-
+                    val oldMidX = prevMidX
+                    val oldMidY = prevMidY
                     prevMidX = midX
                     prevMidY = midY
                     prevSpan = span
                     prevAngle = angle
 
-                    listener.onTransformChanged(transform)
-                    gestureEventObserver?.invoke(GestureEvent.CanvasTransformed)
+                    if (interaction == InteractionMode.TRANSFORM) {
+                        // Deux doigts agissent sur la sélection soulevée, la vue ne bouge pas.
+                        listener.onTransformPinch(oldMidX, oldMidY, midX, midY, scaleFactor, dAngle)
+                    } else {
+                        transform = transform.applyTwoFingerGesture(
+                            prevMidX = oldMidX,
+                            prevMidY = oldMidY,
+                            midX = midX,
+                            midY = midY,
+                            scaleFactor = scaleFactor,
+                            deltaAngleRad = dAngle,
+                        )
+                        listener.onTransformChanged(transform)
+                        gestureEventObserver?.invoke(GestureEvent.CanvasTransformed)
+                    }
                 }
             }
 
@@ -457,6 +570,10 @@ class GestureArbiter(
                     } else {
                         listener.onStrokeEnd()
                     }
+                } else if (mode == Mode.LASSO) {
+                    if (isCancel) listener.onLassoCancel() else listener.onLassoEnd()
+                } else if (mode == Mode.XFORM_DRAG) {
+                    listener.onTransformDragEnd()
                 } else if (mode == Mode.MULTITOUCH && !isCancel) {
                     val duration = tMs - gestureDownMs
                     val isTap = duration <= tapMaxDurationMs &&
@@ -464,7 +581,11 @@ class GestureArbiter(
                             (totalMoveDistPx < tapMaxMovePx &&
                                 pinchMaxScaleDeviation < DEFAULT_TAP_MAX_SCALE_DELTA))
 
-                    if (isTap && maxPointersInGesture == 2) {
+                    if (interaction == InteractionMode.TRANSFORM) {
+                        // Pas d'annuler / rétablir pendant une transformation : le tape annule la transformation.
+                        lastQuickPinchEndMs = -1.0
+                        if (isTap && maxPointersInGesture >= 2) listener.onTransformCancelRequest()
+                    } else if (isTap && maxPointersInGesture == 2) {
                         lastQuickPinchEndMs = -1.0
                         if (allowUndoRedoGestures) {
                             listener.onUndo()

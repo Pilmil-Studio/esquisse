@@ -91,6 +91,8 @@ class AtelierActions(
     val onToggleHistory: () -> Unit,
     val onStartFreeSketch: (minutes: Int) -> Unit,
     val onResetView: () -> Unit,
+    /** Entre dans le mode Sélection, ou en sort s'il est déjà actif. */
+    val onToggleSelection: () -> Unit = {},
 )
 
 /**
@@ -110,6 +112,7 @@ fun AtelierPopover(
     actions: AtelierActions,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    selectionActive: Boolean = false,
 ) {
     var tab by rememberSaveable { mutableStateOf(AtelierTab.LAYERS) }
     Surface(
@@ -145,6 +148,7 @@ fun AtelierPopover(
                     AtelierTab.GUIDES -> GuidesTab(controller, paperArgb, onPaperChange)
                     AtelierTab.ACTIONS -> ActionsTab(
                         controller, fillActive, fillSettings, onFillActive, onFillSettings, historyOpen, actions,
+                        selectionActive,
                     )
                 }
             }
@@ -495,7 +499,13 @@ private fun ActionsTab(
     onFill: (FillSettings) -> Unit,
     historyOpen: Boolean,
     actions: AtelierActions,
+    selectionActive: Boolean,
 ) {
+    SectionTitle(stringResource(R.string.actions_selection))
+    Text(stringResource(R.string.sel_enter_hint), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
+    AtelierChip(stringResource(R.string.sel_start), selectionActive, actions.onToggleSelection)
+
+    HorizontalDivider(color = EsquisseColors.StudioBorder)
     SectionTitle(stringResource(R.string.actions_fill))
     SwitchRow(stringResource(R.string.actions_fill), fillActive) { onFillActive(it) }
     Text(stringResource(R.string.fill_tolerance_fmt, (fill.tolerance * 100).roundToInt()), color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
