@@ -33,6 +33,11 @@ jobs:
           EGL_PLATFORM: surfaceless
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: ctest --test-dir build --output-on-failure -j4 -E "Stress100k"
+      - name: Banc de régularité de la pointe (diagnostic)
+        if: always()
+        env:
+          ESQ_TIP_VERBOSE: "1"
+        run: build/engine_tests --gtest_filter='TipSmoothness*' || true
       - name: Tests GLES
         if: always()
         env:

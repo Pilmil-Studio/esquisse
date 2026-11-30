@@ -2935,9 +2935,10 @@ void Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
             }
         }
         // Sans prédiction : la queue vive relie le dernier point émis au doigt (au rayon de zone morte près),
-        // pour que le trait affiché aille jusqu'au doigt sans attendre le lever.
+        // pour que le trait affiché aille jusqu'au doigt sans attendre le lever. Avant le premier point émis,
+        // elle part du point de départ en attente (sinon rien ne s'affichait pendant 2 à 5 images, puis un saut).
         if ((predicted == nullptr || n <= 0) && !strokeQuickShapeApplied_ &&
-            input_.stringPullDp() <= 0.0f && !input_.hasPendingFirst()) {
+            input_.stringPullDp() <= 0.0f && (tailFromPendingStart_ || !input_.hasPendingFirst())) {
             float rsx = 0.0f, rsy = 0.0f, rtilt = 0.0f, rori = 0.0f, esx = 0.0f, esy = 0.0f;
             input_.lastRawScreen(rsx, rsy, rtilt, rori);
             input_.lastEmittedScreen(esx, esy);
@@ -2950,11 +2951,19 @@ void Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
                 transformPoint(strokeView_, esx + (rsx - esx) * r, esy + (rsy - esy) * r, cx, cy);
                 const BrushSample tail{cx, cy,
                                        static_cast<float>(std::max(0.0, input_.lastSampleTimeMs() - strokeFirstRaw_.tMs)),
-                                       strokeLastPressure_, rtilt, rori};
+                                       (tailFromPendingStart_ && input_.hasPendingFirst()) ? input_.pendingFirstForDisplay().pressure : strokeLastPressure_,
+                                       rtilt, rori};
                 StrokeBuilder tb = strokeBuilder_;
                 std::vector<Dab> tc;
                 std::vector<Dab> tp;
-                tb.add(&tail, 1, tc, tp);
+                if (tailFromPendingStart_ && input_.hasPendingFirst()) {
+                    // Début de trait : le point de départ n'est pas encore émis (doigt dans la zone morte ou filtre en
+                    // retard). Affichage seul : départ + queue, sans rien changer au trait enregistré.
+                    const BrushSample pair[2] = {toBrushSample(input_.pendingFirstForDisplay()), tail};
+                    tb.add(pair, 2, tc, tp);
+                } else {
+                    tb.add(&tail, 1, tc, tp);
+                }
                 if (!tc.empty() || !tp.empty()) {
                     // tc réévalue le dernier segment ouvert : remplace (et non complète) le provisoire.
                     scratchRawScreen_ = std::move(tc);

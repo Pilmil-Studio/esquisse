@@ -13,7 +13,7 @@
 
 namespace esquisse::test {
 
-class FakeBackend final : public RenderBackend {
+class FakeBackend : public RenderBackend {
 public:
     explicit FakeBackend(int readbackLatency = 0)
         : readbackLatency_(readbackLatency) {}
