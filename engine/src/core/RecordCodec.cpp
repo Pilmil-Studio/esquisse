@@ -19,6 +19,7 @@ bool isFiniteF32(float v) noexcept {
 // les versions 1 à 4 restent lues (tiltResponse = 0 : l'inclinaison n'a aucun effet, rendu d'origine).
 constexpr std::uint8_t kStrokeBeginVersion = 5;
 constexpr std::uint8_t kStrokeBeginVersionV3 = 3;
+constexpr std::uint8_t kStrokeBeginVersionV4 = 4;
 
 bool isSupportedVersion(std::uint8_t v) noexcept {
     return v == kRecordPayloadVersionV1 || v == kRecordPayloadVersion;
@@ -65,7 +66,8 @@ std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
 bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload& out) {
     detail::ByteCursor cursor(buf.data(), buf.size());
     std::uint8_t version = 0;
-    if (!cursor.readU8(version) || !(isSupportedVersion(version) || version == kStrokeBeginVersionV3 || version == kStrokeBeginVersion)) {
+    if (!cursor.readU8(version) || !(isSupportedVersion(version) || version == kStrokeBeginVersionV3 ||
+                                                                   version == kStrokeBeginVersionV4 || version == kStrokeBeginVersion)) {
         return false;
     }
 
