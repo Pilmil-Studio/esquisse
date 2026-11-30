@@ -13,8 +13,8 @@ android {
         applicationId = "fr.esquisse.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10000
-        versionName = "0.1.0"
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 10000
+        versionName = System.getenv("VERSION_NAME") ?: "0.1.0"
 
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a")
@@ -34,8 +34,21 @@ android {
         }
     }
 
+    signingConfigs {
+        val ks = System.getenv("RELEASE_KEYSTORE")
+        if (ks != null) {
+            create("release") {
+                storeFile = file(ks)
+                storePassword = System.getenv("RELEASE_STORE_PASSWORD")
+                keyAlias = System.getenv("RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
