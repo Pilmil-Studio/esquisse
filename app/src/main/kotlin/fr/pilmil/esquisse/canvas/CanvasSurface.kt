@@ -30,6 +30,7 @@ import fr.pilmil.esquisse.engine.MemoryBudget
 import fr.pilmil.esquisse.engine.RawSampleBuffer
 import fr.pilmil.esquisse.input.GestureArbiter
 import fr.pilmil.esquisse.input.GestureEvent
+import fr.pilmil.esquisse.input.InteractionMode
 import fr.pilmil.esquisse.input.DisplayResampler
 import fr.pilmil.esquisse.input.MotionEventConverter
 import fr.pilmil.esquisse.input.PointerTool
@@ -117,6 +118,38 @@ class StrokeRenderBatch {
 }
 
 /**
+ * Pont entre les gestes de l'arbitre (mode sélection ou transformation) et l'état de la sélection côté appli.
+ * Tous les appels arrivent sur le thread UI, en coordonnées de toile.
+ */
+interface SelectionTouchHost {
+    fun lassoBegin(cx: Float, cy: Float)
+    fun lassoMove(cx: Float, cy: Float)
+
+    /** Lever du doigt : le contour se ferme et part au moteur s'il est assez grand. */
+    fun lassoEnd()
+    fun lassoCancel()
+
+    /** Renvoie true si le doigt touche le cadre ou une poignée ; [zoom] = pixels d'écran par pixel de toile. */
+    fun transformDown(cx: Float, cy: Float, zoom: Float): Boolean
+    fun transformDrag(cx: Float, cy: Float)
+    fun transformDragEnd()
+
+    /** Appui long sur une poignée d'angle : mise à l'échelle libre. */
+    fun transformFreeScale()
+    fun transformPinch(
+        prevMidX: Float,
+        prevMidY: Float,
+        midX: Float,
+        midY: Float,
+        scaleFactor: Float,
+        deltaAngleRad: Float,
+    )
+
+    /** Tape à 2 ou 3 doigts : équivalent du bouton Annuler. */
+    fun transformCancelRequested()
+}
+
+/**
  * Surface de dessin basse latence basée sur [SurfaceView] et [GLFrontBufferedRenderer].
  * Tous les appels au moteur C++ sont exécutés sur le thread GL du [GLRenderer].
  */
@@ -151,6 +184,25 @@ class EsquisseCanvasView(
             field = value
             requestMulti("L150")
         }
+
+    // ---- Sélection et transformation : l'arbitre aiguille les doigts, l'état vit dans [SelectionTouchHost] ----
+
+    /** Ce que fait un doigt posé : tracer, entourer une zone, transformer. Fixé par l'interface (thread UI). */
+    var interactionMode: InteractionMode
+        get() = arbiter.interaction
+        set(value) {
+            arbiter.interaction = value
+        }
+
+    var selectionHost: SelectionTouchHost? = null
+    private var transformDragging = false
+
+    /** Le moteur a gagné une étape d'historique hors trait (sélection effacée, copiée, transformation validée). */
+    fun notifyHistoryExtended() {
+        canUndoState = true
+        canRedoState = false
+        post { onHistoryChanged(canUndoState, canRedoState) }
+    }
 
     /** Réglages poussés au moteur après chaque (ré)initialisation du rendu ; exécuté sur le thread GL. */
     @Volatile
@@ -390,6 +442,71 @@ class EsquisseCanvasView(
 
             override fun onStrokeMove() {
                 // Les échantillons sont extraits et envoyés juste après arbitrage dans onTouchEvent.
+            }
+
+            override fun onLassoBegin(sx: Float, sy: Float) {
+                cancelIdleCommit()
+                val c = activeTransform.screenToCanvas(sx, sy)
+                post { onStrokeDrawingChanged(true) }
+                selectionHost?.lassoBegin(c.x, c.y)
+            }
+
+            override fun onLassoMove(sx: Float, sy: Float) {
+                val c = activeTransform.screenToCanvas(sx, sy)
+                selectionHost?.lassoMove(c.x, c.y)
+            }
+
+            override fun onLassoEnd() {
+                post { onStrokeDrawingChanged(false) }
+                selectionHost?.lassoEnd()
+            }
+
+            override fun onLassoCancel() {
+                post { onStrokeDrawingChanged(false) }
+                selectionHost?.lassoCancel()
+            }
+
+            override fun onTransformDown(sx: Float, sy: Float) {
+                val c = activeTransform.screenToCanvas(sx, sy)
+                transformDragging = selectionHost?.transformDown(c.x, c.y, activeTransform.zoom) == true
+                idleHandler.removeCallbacks(longPressRunnable)
+                if (transformDragging) {
+                    idleHandler.postDelayed(longPressRunnable, GestureArbiter.DEFAULT_LONG_PRESS_MS.toLong())
+                }
+            }
+
+            override fun onTransformDragMove(sx: Float, sy: Float) {
+                if (!transformDragging) return
+                val c = activeTransform.screenToCanvas(sx, sy)
+                selectionHost?.transformDrag(c.x, c.y)
+            }
+
+            override fun onTransformDragEnd() {
+                idleHandler.removeCallbacks(longPressRunnable)
+                if (!transformDragging) return
+                transformDragging = false
+                selectionHost?.transformDragEnd()
+            }
+
+            override fun onTransformLongPress() {
+                if (transformDragging) selectionHost?.transformFreeScale()
+            }
+
+            override fun onTransformPinch(
+                prevMidX: Float,
+                prevMidY: Float,
+                midX: Float,
+                midY: Float,
+                scaleFactor: Float,
+                deltaAngleRad: Float,
+            ) {
+                val p = activeTransform.screenToCanvas(prevMidX, prevMidY)
+                val m = activeTransform.screenToCanvas(midX, midY)
+                selectionHost?.transformPinch(p.x, p.y, m.x, m.y, scaleFactor, deltaAngleRad)
+            }
+
+            override fun onTransformCancelRequest() {
+                selectionHost?.transformCancelRequested()
             }
 
             override fun onPickerBegin(sx: Float, sy: Float) = pickerAt(sx, sy)
@@ -968,6 +1085,19 @@ class EsquisseCanvasView(
         val isActivePointerUp = action == TouchAction.POINTER_UP &&
             event.getPointerId(event.actionIndex) == activePointerId
 
+        // Lasso : Android regroupe plusieurs positions dans un MOVE ; les points historiques passent avant le point
+        // courant (le pas minimal de 2,5 px d'écran est appliqué par la sélection).
+        if (action == TouchAction.MOVE && arbiter.isLassoing) {
+            val host = selectionHost
+            if (host != null) {
+                for (h in 0 until event.historySize) {
+                    val hx = event.getHistoricalX(0, h).let { if (mirrorW >= 0f) mirrorW - it else it }
+                    val c = activeTransform.screenToCanvas(hx, event.getHistoricalY(0, h))
+                    host.lassoMove(c.x, c.y)
+                }
+            }
+        }
+
         arbiter.onTouchEvent(
             action = action,
             pointerCount = event.pointerCount,
@@ -1046,6 +1176,8 @@ class EsquisseCanvasView(
     private var activeToolIsStylus = false
 
     fun undo() {
+        // Pendant une transformation, annuler / rétablir seraient refusés par le moteur (ES_ERR_STATE).
+        if (arbiter.interaction == InteractionMode.TRANSFORM) return
         frontBufferedRenderer.execute {
             ensureDocumentAndGlOnGlThread()
             if (docOpened && glInitialized) {
@@ -1067,6 +1199,7 @@ class EsquisseCanvasView(
     }
 
     fun redo() {
+        if (arbiter.interaction == InteractionMode.TRANSFORM) return
         frontBufferedRenderer.execute {
             ensureDocumentAndGlOnGlThread()
             if (docOpened && glInitialized) {

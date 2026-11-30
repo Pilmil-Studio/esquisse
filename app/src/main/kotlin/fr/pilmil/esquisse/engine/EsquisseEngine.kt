@@ -53,6 +53,15 @@ object EsquisseConstants {
     const val TRIM_RUNNING_LOW = 1
     const val TRIM_RUNNING_CRITICAL = 2
 
+    // Sélection (es_selection_lasso : mode)
+    const val SELECTION_REPLACE = 0
+    const val SELECTION_ADD = 1
+    const val SELECTION_SUBTRACT = 2
+
+    /** Échelles admises par es_transform_update : de 1/256 à 256. */
+    const val TRANSFORM_MIN_SCALE = 1f / 256f
+    const val TRANSFORM_MAX_SCALE = 256f
+
     const val SAMPLE_FLOAT_STRIDE = 6
     const val MEM_STATS_COUNT = 8
 }
@@ -455,6 +464,39 @@ class EsquisseEngine(
     fun importImage(rgba: java.nio.ByteBuffer, w: Int, h: Int, mode: Int): Int =
         callInt { nativeImportImage(it, rgba, w, h, mode) }
 
+    // ---- API v3 : sélection et transformation (coordonnées en pixels de toile) ----
+
+    /** [xy] : x0, y0, x1, y1... ; [mode] : [EsquisseConstants.SELECTION_REPLACE], `_ADD` ou `_SUBTRACT`. */
+    fun selectionLasso(xy: FloatArray, nPoints: Int, mode: Int): Int =
+        callInt { nativeSelectionLasso(it, xy, nPoints, mode) }
+
+    fun selectionAll(): Int = callInt { nativeSelectionAll(it) }
+    fun selectionInvert(): Int = callInt { nativeSelectionInvert(it) }
+    fun selectionClear(): Int = callInt { nativeSelectionClear(it) }
+
+    /** Remplit [out] (x, y, largeur, hauteur) et renvoie true si la sélection est non vide. */
+    fun selectionBounds(out: FloatArray): Boolean {
+        require(out.size >= 4)
+        return callInt { nativeSelectionBounds(it, out) } == 1
+    }
+
+    fun selectionErase(): Int = callInt { nativeSelectionErase(it) }
+
+    /** Renvoie l'id du nouveau calque (non activé) ou un code d'erreur négatif. */
+    fun selectionToNewLayer(cut: Boolean): Int = callInt { nativeSelectionToNewLayer(it, if (cut) 1 else 0) }
+
+    fun transformBegin(): Int = callInt { nativeTransformBegin(it) }
+
+    /** [m] = {a, b, c, d, tx, ty}, relative à l'état de [transformBegin]. */
+    fun transformUpdate(m: FloatArray): Int {
+        require(m.size >= 6)
+        return callInt { nativeTransformUpdate(it, m) }
+    }
+
+    fun transformCommit(): Int = callInt { nativeTransformCommit(it) }
+    fun transformCancel(): Int = callInt { nativeTransformCancel(it) }
+    fun transformActive(): Boolean = callInt { nativeTransformActive(it) } == 1
+
     fun exportOra(path: String): Int = callInt { nativeExportOra(it, path) }
     fun exportPng(path: String, withPaper: Boolean): Int =
         callInt { nativeExportPng(it, path, if (withPaper) 1 else 0) }
@@ -661,6 +703,18 @@ class EsquisseEngine(
         dims: IntArray,
     ): Int
 
+    private external fun nativeSelectionLasso(handle: Long, xy: FloatArray, n: Int, mode: Int): Int
+    private external fun nativeSelectionAll(handle: Long): Int
+    private external fun nativeSelectionInvert(handle: Long): Int
+    private external fun nativeSelectionClear(handle: Long): Int
+    private external fun nativeSelectionBounds(handle: Long, out: FloatArray): Int
+    private external fun nativeSelectionErase(handle: Long): Int
+    private external fun nativeSelectionToNewLayer(handle: Long, cut: Int): Int
+    private external fun nativeTransformBegin(handle: Long): Int
+    private external fun nativeTransformUpdate(handle: Long, m: FloatArray): Int
+    private external fun nativeTransformCommit(handle: Long): Int
+    private external fun nativeTransformCancel(handle: Long): Int
+    private external fun nativeTransformActive(handle: Long): Int
     private external fun nativeTimelapseOpen(handle: Long, maxSide: Int, strokesPerFrame: Int): Int
     private external fun nativeTimelapseNext(handle: Long, out: ByteArray, dims: IntArray): Int
     private external fun nativeTimelapseClose(handle: Long)

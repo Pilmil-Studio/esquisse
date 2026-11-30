@@ -22,6 +22,8 @@
 #include "esquisse_engine.h"
 #include "input/InputStage.hpp"
 #include "input/ShadingStage.hpp"
+#include "selection/SelectionMask.hpp"
+#include "selection/TransformSampler.hpp"
 #include "tiles/TileStore.hpp"
 
 namespace esquisse {
@@ -89,6 +91,21 @@ public:
     int readCompositePatch(int x, int y, int w, int h, std::uint8_t* out);
     int fill(float cx, float cy, std::uint32_t argb, float tolerance, int gapPx, bool referenceAll);
     int importImage(const std::uint8_t* rgba, int w, int h, int mode);
+
+    // --- Sélection et transformation (v3, voir esquisse_engine.h) ---
+    int selectionLasso(const float* xy, int nPoints, int mode);
+    int selectionAll();
+    int selectionInvert();
+    int selectionClear();
+    int selectionBounds(float outXywh[4]) const;
+    int selectionErase();
+    int selectionToNewLayer(bool cut);
+    int transformBegin();
+    int transformUpdate(const float m[6]);
+    int transformCommit();
+    int transformCancel();
+    int transformActive() const noexcept { return transform_.active ? 1 : 0; }
+    const SelectionDesc& selection() const noexcept { return selection_; }
 
     // --- Fichiers et rendu hors écran (v2) ---
     int exportOra(const char* path);
@@ -165,10 +182,30 @@ private:
         ColdHandle coldHandle = 0;
     };
 
+    // Changement de structure porté par une étape (v3 : « copier / couper vers un nouveau calque »).
+    // Remove : appliquer l'entrée retire le calque layerState.id ; Insert : elle le réinsère à layerIndex.
+    // Les entrées avec changement de calque ne sont pas persistées dans state.bin (voir runCheckpointInternal).
+    enum class LayerChange : std::uint8_t { None, Remove, Insert };
+
     struct UndoEntry {
         std::vector<UndoTileSnapshot> tiles;
         bool spilled = false;
         std::size_t ramBytes = 0;
+        LayerChange layerChange = LayerChange::None;
+        LayerState layerState;
+        std::int32_t layerIndex = 0;
+    };
+
+    // Transformation en cours (aperçu GPU, rien n'est écrit dans le magasin avant commit).
+    struct TransformSession {
+        bool active = false;
+        std::uint32_t layerId = 0;
+        SelectionDesc desc;
+        CanvasRect liftBox{};        // zone soulevée (tuiles non vides ∩ sélection), en pixels de toile
+        Affine m{};
+        CanvasRect lastDirty{};      // image de la zone soulevée à la dernière matrice (pour redessiner)
+        int texel = 1;               // pixels de toile par texel de la texture d'aperçu
+        bool previewReady = false;   // texture d'aperçu et tuiles vidées envoyées au rendu
     };
 
     struct PendingUndoEntry {
@@ -251,10 +288,25 @@ private:
                          std::uint64_t* outDownscaleNs = nullptr) const;
     int executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t argb,
                     float tolerance, int gapPx, bool referenceAll,
-                    bool recordUndo, bool updateBackend);
+                    bool recordUndo, bool updateBackend, const SelectionDesc& sel);
     int executeImportImage(const std::uint8_t* rgba, int w, int h, int mode,
                            std::uint32_t layerId, std::int32_t insertIndex, bool updateBackend);
     int replayImportRecord(const ImportPayload& imp);
+
+    // --- v3 : sélection et transformation (EngineSelection.cpp) ---
+    int executeSelectionErase(std::uint32_t layerId, const SelectionDesc& desc, bool updateBackend);
+    int executeSelectionToLayer(std::uint32_t layerId, std::uint32_t newLayerId, bool cut,
+                                const SelectionDesc& desc, bool updateBackend);
+    int executeTransform(std::uint32_t layerId, const Affine& m, const SelectionDesc& desc, bool updateBackend,
+                         std::vector<std::uint32_t>* outTouched);
+    CanvasRect computeLiftBox(std::uint32_t layerId, const SelectionDesc& desc, SelectionMaskCache& cache);
+    void spillGrowingEntry(UndoEntry& entry);
+    void refreshBackendAfterTileEdits(std::uint32_t layerId, const std::vector<std::uint32_t>& packedTiles);
+    void uploadTilesFromStore(std::uint32_t layerId, const std::vector<std::uint32_t>& packedTiles);
+    bool transformSetupPreview();
+    void transformTeardownPreview();
+    CanvasRect transformPreviewDirty() const;
+    bool guardNoTransform() const noexcept { return !transform_.active; }
 
     void abortProvisionalStroke(bool writeJournal);
     int runCheckpointInternal();
@@ -264,6 +316,14 @@ private:
     static CanvasRect unionRect(const CanvasRect& a, const CanvasRect& b) noexcept;
     CanvasRect clipToCanvas(const CanvasRect& r) const noexcept;
     void flushPendingWetDabs();
+
+    // --- v3 partie C : peindre dans la sélection (EngineSelection.cpp) ---
+    // La sélection active au début d'un trait le limite jusqu'à sa fin (elle ne peut pas changer pendant un trait).
+    // Le rendu multiplie le masque humide (fusion et aperçu) et l'estompe par la couverture, tuile par tuile.
+    void beginSelectionPaint(const SelectionDesc& desc);
+    void ensureSelectionTiles(const CanvasRect& r);          // envoie au rendu la couverture des tuiles de r
+    void ensureSelectionTilesForDabs(const Dab* dabs, int n);
+    void endSelectionPaint();
 
     es_config cfg_{};
     RenderBackend* backend_ = nullptr;
@@ -302,6 +362,17 @@ private:
     PresentOptions presentOptions_{};
     bool finalMode_ = false;
     CanvasRect finalDirtyRect_{};
+
+    // --- Sélection (v3) : description non persistée, et transformation en cours ---
+    SelectionDesc selection_{};
+    TransformSession transform_{};
+
+    // Peindre dans la sélection : copie de la sélection du trait en cours, son cache de masques (qui la référence),
+    // et les tuiles déjà envoyées au rendu pour ce trait.
+    SelectionDesc strokeSelection_{};
+    std::unique_ptr<SelectionMaskCache> strokeSelCache_;
+    std::unordered_set<std::uint32_t> strokeSelUploaded_;
+    bool strokeSelActive_ = false;
 
     // --- Trait actif ---
     bool strokeActive_ = false;

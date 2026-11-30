@@ -54,6 +54,14 @@ public:
 
     void stampDirect(const Dab* dabs, int n, const DirectParams& params) override;
 
+    void setSelectionActive(bool active) override;
+    void setSelectionTile(int tx, int ty, const std::uint8_t* cov) override;
+
+    bool liftedBegin(int originX, int originY, int texW, int texH, int texel) override;
+    void liftedUploadRect(int x, int y, int w, int h, const std::uint8_t* rgba) override;
+    void liftedSetTransform(const float m[6]) override;
+    void liftedEnd() override;
+
     void setPresentOptions(const PresentOptions& options) override;
 
     void present(const float view[9], const CanvasRect& dirty,
@@ -84,8 +92,13 @@ private:
     };
 
     CanvasRect clipToCanvas(const CanvasRect& r) const noexcept;
+    // Contenu soulevé échantillonné en (cx, cy) (coordonnées de toile continues) : RGBA prémultiplié, 0 hors texture.
+    bool sampleLifted(double cx, double cy, std::uint8_t out[4]) const noexcept;
     std::vector<std::uint8_t>& compositeBuffer(Composite which) noexcept;
     void applyWetToPixel(std::uint8_t* rgba, std::uint16_t wetU16) const noexcept;
+    // Couverture de sélection au pixel (255 si la sélection n'est pas active, 0 si la tuile n'a pas été fournie).
+    std::uint8_t selectionCoverage(int x, int y) const noexcept;
+    std::uint16_t maskWet(std::uint16_t w, int x, int y) const noexcept;
     void drawScreenOnlyDab(const Dab& dab, const double invView[9], const double view[9],
                            int sx0, int sy0, int sx1, int sy1);
     float samplePaperGrain(double cx, double cy) const noexcept;
@@ -106,6 +119,17 @@ private:
     std::vector<std::uint8_t> screen_;
     std::vector<std::uint8_t> paperGrain_;
 
+    // Aperçu de transformation (v3)
+    bool liftActive_ = false;
+    bool liftDrawn_ = false;          // matrice inversible
+    int liftOriginX_ = 0;
+    int liftOriginY_ = 0;
+    int liftW_ = 0;
+    int liftH_ = 0;
+    int liftTexel_ = 1;
+    double liftInv_[6] = {1, 0, 0, 1, 0, 0};   // a', b', c', d', tx', ty' de M⁻¹
+    std::vector<std::uint8_t> lift_;
+
     bool activeClipped_ = false;
     std::vector<std::uint8_t> clipBaseAlpha_;
 
@@ -116,6 +140,11 @@ private:
 
     bool hasPrevDirectDab_ = false;
     Dab prevDirectDab_{};
+
+    // Peindre dans la sélection (v3, partie C) : couverture par tuile, indexée par ty × tilesX + tx.
+    bool selActive_ = false;
+    int selTilesX_ = 0;
+    std::unordered_map<int, std::vector<std::uint8_t>> selTiles_;
 
     PresentOptions options_{};
     StrokeStyle style_{};

@@ -1,0 +1,267 @@
+#include "selection/SelectionMask.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace esquisse {
+
+namespace {
+
+struct Crossing {
+    std::int32_t sub;   // indice de sous-ligne dans la tuile (0 .. 256 × kSelectionSubsamples − 1)
+    float x;            // abscisse de toile du croisement
+    std::int32_t dir;   // +1 arête descendante, −1 montante
+};
+
+struct PolyBox {
+    float x0, y0, x1, y1;
+};
+
+bool polyBox(const SelectionPolygon& p, PolyBox& out) {
+    const std::size_t n = p.xy.size() / 2u;
+    if (n < 3u) {
+        return false;
+    }
+    out = PolyBox{p.xy[0], p.xy[1], p.xy[0], p.xy[1]};
+    for (std::size_t i = 1; i < n; ++i) {
+        out.x0 = std::min(out.x0, p.xy[2 * i]);
+        out.x1 = std::max(out.x1, p.xy[2 * i]);
+        out.y0 = std::min(out.y0, p.xy[2 * i + 1]);
+        out.y1 = std::max(out.y1, p.xy[2 * i + 1]);
+    }
+    return true;
+}
+
+bool boxHitsTile(const PolyBox& b, int tx, int ty) {
+    const float tx0 = static_cast<float>(tx * kSelectionTileSize);
+    const float ty0 = static_cast<float>(ty * kSelectionTileSize);
+    return b.x1 > tx0 && b.x0 < tx0 + static_cast<float>(kSelectionTileSize) &&
+           b.y1 > ty0 && b.y0 < ty0 + static_cast<float>(kSelectionTileSize);
+}
+
+// Couverture d'un seul polygone sur la tuile (tx, ty), règle non-nul. `acc` : 65 536 flottants (remis à zéro ici).
+void rasterizePolygonTile(const SelectionPolygon& poly, int tx, int ty,
+                          std::vector<Crossing>& crossings, std::vector<float>& acc, std::uint8_t* out) {
+    const std::size_t n = poly.xy.size() / 2u;
+    const float X0 = static_cast<float>(tx * kSelectionTileSize);
+    const float Y0 = static_cast<float>(ty * kSelectionTileSize);
+    constexpr int kSubRows = kSelectionTileSize * kSelectionSubsamples;
+    constexpr float kInvSub = 1.0f / static_cast<float>(kSelectionSubsamples);
+
+    crossings.clear();
+    for (std::size_t i = 0; i < n; ++i) {
+        const std::size_t j = (i + 1u == n) ? 0u : i + 1u;
+        float ax = poly.xy[2 * i];
+        float ay = poly.xy[2 * i + 1];
+        float bx = poly.xy[2 * j];
+        float by = poly.xy[2 * j + 1];
+        if (ay == by) {
+            continue;   // arête horizontale : aucun croisement de sous-ligne
+        }
+        std::int32_t dir = 1;
+        if (ay > by) {
+            std::swap(ax, bx);
+            std::swap(ay, by);
+            dir = -1;
+        }
+        // Sous-lignes dont le centre ys = Y0 + (k + 0,5) / S tombe dans [ay, by[.
+        const float fs = static_cast<float>(kSelectionSubsamples);
+        const double lim = static_cast<double>(kSubRows) + 1.0;
+        const double sA = std::clamp((static_cast<double>(ay) - Y0) * fs - 0.5, -1.0, lim);
+        const double sB = std::clamp((static_cast<double>(by) - Y0) * fs - 0.5, -1.0, lim);
+        const int kStart = std::max(0, static_cast<int>(std::ceil(sA)));
+        const int kEnd = std::min(kSubRows, static_cast<int>(std::ceil(sB)));
+        if (kStart >= kEnd) {
+            continue;
+        }
+        const double slope = (static_cast<double>(bx) - ax) / (static_cast<double>(by) - ay);
+        for (int k = kStart; k < kEnd; ++k) {
+            const double ys = static_cast<double>(Y0) + (static_cast<double>(k) + 0.5) / fs;
+            const double x = ax + (ys - ay) * slope;
+            crossings.push_back(Crossing{k, static_cast<float>(x), dir});
+        }
+    }
+    std::sort(crossings.begin(), crossings.end(), [](const Crossing& a, const Crossing& b) {
+        return a.sub != b.sub ? a.sub < b.sub : a.x < b.x;
+    });
+
+    std::fill(acc.begin(), acc.end(), 0.0f);
+    std::size_t i = 0;
+    while (i < crossings.size()) {
+        const std::int32_t sub = crossings[i].sub;
+        std::size_t end = i;
+        while (end < crossings.size() && crossings[end].sub == sub) {
+            ++end;
+        }
+        float* row = acc.data() + static_cast<std::size_t>(sub / kSelectionSubsamples) *
+                                      static_cast<std::size_t>(kSelectionTileSize);
+        int winding = 0;
+        for (std::size_t c = i; c + 1u < end; ++c) {
+            winding += crossings[c].dir;
+            if (winding == 0) {
+                continue;
+            }
+            const float xa = std::clamp(crossings[c].x - X0, 0.0f, static_cast<float>(kSelectionTileSize));
+            const float xb = std::clamp(crossings[c + 1u].x - X0, 0.0f, static_cast<float>(kSelectionTileSize));
+            if (xb <= xa) {
+                continue;
+            }
+            const int ia = static_cast<int>(std::floor(xa));
+            const int ib = std::min(kSelectionTileSize - 1, static_cast<int>(std::ceil(xb)) - 1);
+            for (int px = ia; px <= ib; ++px) {
+                const float lo = std::max(xa, static_cast<float>(px));
+                const float hi = std::min(xb, static_cast<float>(px + 1));
+                if (hi > lo) {
+                    row[px] += (hi - lo) * kInvSub;
+                }
+            }
+        }
+        i = end;
+    }
+    for (std::size_t p = 0; p < kSelectionTilePixels; ++p) {
+        const float v = acc[p] * 255.0f + 0.5f;
+        out[p] = static_cast<std::uint8_t>(v >= 255.0f ? 255 : (v <= 0.0f ? 0 : static_cast<int>(v)));
+    }
+}
+
+} // namespace
+
+std::size_t SelectionDesc::pointCount() const noexcept {
+    std::size_t n = 0;
+    for (const auto& p : polys) {
+        n += p.xy.size() / 2u;
+    }
+    return n;
+}
+
+CanvasRect selectionBounds(const SelectionDesc& desc, int canvasW, int canvasH) {
+    const CanvasRect full{0, 0, canvasW, canvasH};
+    if (desc.whole || desc.invert) {
+        return full;
+    }
+    bool any = false;
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    for (const auto& p : desc.polys) {
+        PolyBox b{};
+        if (p.mode != kSelectionModeAdd || !polyBox(p, b)) {
+            continue;
+        }
+        if (!any) {
+            x0 = b.x0; y0 = b.y0; x1 = b.x1; y1 = b.y1;
+            any = true;
+        } else {
+            x0 = std::min(x0, b.x0); y0 = std::min(y0, b.y0);
+            x1 = std::max(x1, b.x1); y1 = std::max(y1, b.y1);
+        }
+    }
+    if (!any) {
+        return CanvasRect{};
+    }
+    // Rognage en flottant avant conversion (évite tout dépassement d'entier sur des coordonnées extrêmes).
+    const float fw = static_cast<float>(canvasW);
+    const float fh = static_cast<float>(canvasH);
+    CanvasRect r{
+        static_cast<int>(std::floor(std::clamp(x0, 0.0f, fw))),
+        static_cast<int>(std::floor(std::clamp(y0, 0.0f, fh))),
+        static_cast<int>(std::ceil(std::clamp(x1, 0.0f, fw))),
+        static_cast<int>(std::ceil(std::clamp(y1, 0.0f, fh))),
+    };
+    return r.empty() ? CanvasRect{} : r;
+}
+
+SelectionTileKind computeSelectionMaskTile(const SelectionDesc& desc, int tx, int ty, std::uint8_t* out) {
+    if (desc.whole) {
+        std::memset(out, 255, kSelectionTilePixels);
+        return SelectionTileKind::Full;
+    }
+
+    std::vector<PolyBox> boxes(desc.polys.size());
+    std::vector<bool> valid(desc.polys.size(), false);
+    bool anyHit = false;
+    for (std::size_t i = 0; i < desc.polys.size(); ++i) {
+        valid[i] = polyBox(desc.polys[i], boxes[i]);
+        if (valid[i] && boxHitsTile(boxes[i], tx, ty)) {
+            anyHit = true;
+        }
+    }
+    if (!anyHit) {
+        const bool full = desc.invert;
+        std::memset(out, full ? 255 : 0, kSelectionTilePixels);
+        return full ? SelectionTileKind::Full : SelectionTileKind::Empty;
+    }
+
+    std::vector<Crossing> crossings;
+    std::vector<float> acc(kSelectionTilePixels);
+    std::vector<std::uint8_t> poly(kSelectionTilePixels);
+    std::memset(out, 0, kSelectionTilePixels);
+    for (std::size_t i = 0; i < desc.polys.size(); ++i) {
+        if (!valid[i] || !boxHitsTile(boxes[i], tx, ty)) {
+            continue;
+        }
+        rasterizePolygonTile(desc.polys[i], tx, ty, crossings, acc, poly.data());
+        if (desc.polys[i].mode == kSelectionModeSubtract) {
+            for (std::size_t p = 0; p < kSelectionTilePixels; ++p) {
+                out[p] = static_cast<std::uint8_t>(out[p] > poly[p] ? out[p] - poly[p] : 0);
+            }
+        } else {
+            for (std::size_t p = 0; p < kSelectionTilePixels; ++p) {
+                const unsigned s = static_cast<unsigned>(out[p]) + poly[p];
+                out[p] = static_cast<std::uint8_t>(s > 255u ? 255u : s);
+            }
+        }
+    }
+    if (desc.invert) {
+        for (std::size_t p = 0; p < kSelectionTilePixels; ++p) {
+            out[p] = static_cast<std::uint8_t>(255 - out[p]);
+        }
+    }
+
+    bool allZero = true;
+    bool allFull = true;
+    for (std::size_t p = 0; p < kSelectionTilePixels && (allZero || allFull); ++p) {
+        allZero = allZero && out[p] == 0;
+        allFull = allFull && out[p] == 255;
+    }
+    return allZero ? SelectionTileKind::Empty : (allFull ? SelectionTileKind::Full : SelectionTileKind::Partial);
+}
+
+SelectionMaskCache::SelectionMaskCache(const SelectionDesc& desc, std::size_t capacity)
+    : desc_(desc), capacity_(std::max<std::size_t>(1, capacity)) {
+    slots_.reserve(capacity_);
+}
+
+SelectionTileKind SelectionMaskCache::get(int tx, int ty, const std::uint8_t*& mask) {
+    ++clock_;
+    for (Slot& s : slots_) {
+        if (s.tx == tx && s.ty == ty) {
+            s.lastUse = clock_;
+            mask = (s.kind == SelectionTileKind::Partial) ? s.data.data() : nullptr;
+            return s.kind;
+        }
+    }
+    Slot* slot = nullptr;
+    if (slots_.size() < capacity_) {
+        slots_.emplace_back();
+        slot = &slots_.back();
+    } else {
+        slot = &slots_.front();
+        for (Slot& s : slots_) {
+            if (s.lastUse < slot->lastUse) {
+                slot = &s;
+            }
+        }
+    }
+    if (slot->data.size() != kSelectionTilePixels) {
+        slot->data.assign(kSelectionTilePixels, 0);
+    }
+    slot->kind = computeSelectionMaskTile(desc_, tx, ty, slot->data.data());
+    ++computeCount_;
+    slot->tx = tx;
+    slot->ty = ty;
+    slot->lastUse = clock_;
+    mask = (slot->kind == SelectionTileKind::Partial) ? slot->data.data() : nullptr;
+    return slot->kind;
+}
+
+} // namespace esquisse

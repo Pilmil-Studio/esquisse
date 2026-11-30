@@ -126,6 +126,38 @@ public:
     // --- Affichage (v2) -----------------------------------------------------------------------------
     virtual void setPresentOptions(const PresentOptions& options) = 0;
 
+    // --- Aperçu de transformation (v3) --------------------------------------------------------------
+    // Contenu soulevé d'une transformation : texture réduite (au plus 2048 px de côté) couvrant la boîte de toile
+    // [originX, originX + texW × texel) × [originY, originY + texH × texel), un texel = moyenne de texel × texel
+    // pixels (texel = 1 ou une puissance de 2). Contenu initial : indéfini, l'appelant envoie tous les sous-rectangles.
+    // Implémentations par défaut : sans effet (un rendu qui ne gère pas l'aperçu renvoie false).
+    virtual bool liftedBegin(int originX, int originY, int texW, int texH, int texel) {
+        (void)originX; (void)originY; (void)texW; (void)texH; (void)texel;
+        return false;
+    }
+    // Envoie le sous-rectangle [x, x + w) × [y, y + h) de la texture (en texels) : RGBA8 prémultiplié, w×h×4 octets.
+    virtual void liftedUploadRect(int x, int y, int w, int h, const std::uint8_t* rgba) {
+        (void)x; (void)y; (void)w; (void)h; (void)rgba;
+    }
+    // m = {a, b, c, d, tx, ty} : x' = a·x + c·y + tx, y' = b·x + d·y + ty (toile → toile, pixels d'origine → arrivée).
+    // L'affichage dessine le contenu par-dessus le calque actif (au-dessus de tout en mode final), en mode Normal,
+    // échantillonné en bilinéaire ; hors de la texture : transparent. Une matrice non inversible masque le contenu.
+    virtual void liftedSetTransform(const float m[6]) { (void)m; }
+    // Libère la texture : l'affichage redevient normal.
+    virtual void liftedEnd() {}
+
+    // --- Peindre dans la sélection (v3, partie C) -------------------------------------------------------
+    // Quand elle est active, la couverture de sélection (8 bits, par tuile) multiplie :
+    //  - le masque humide, à la fusion (commitWet), à l'affichage (present, finalTileBegin) et pour les tampons
+    //    provisoires dessinés à l'écran seulement : wet' = wet × couverture / 255 (gomme et pigment compris, la
+    //    couche humide de l'aquarelle est masquée comme les autres) ;
+    //  - le coefficient k de l'estompe (stampDirect) : k' = k × couverture / 255.
+    // Une tuile dont la couverture n'a pas été fournie compte pour 0. Inactive : comportement d'origine, au bit près.
+    // L'appelant fournit les tuiles touchées par le trait avant de tamponner. Implémentations par défaut : sans effet.
+    virtual void setSelectionActive(bool active) { (void)active; }
+    // cov : 256×256 octets (ligne par ligne, tuile entière même au bord de la toile), nullptr = couverture 0.
+    virtual void setSelectionTile(int tx, int ty, const std::uint8_t* cov) { (void)tx; (void)ty; (void)cov; }
+
     // --- Affichage --------------------------------------------------------------------------------
     // view : matrice 3×3 ligne par ligne, toile → écran. Compose : fond papier, below, active (+ wet avec le style
     // du trait), above, puis les tampons provisoires et prédits, à l'écran seulement (jamais dans wet ni active).

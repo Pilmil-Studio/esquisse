@@ -1427,5 +1427,288 @@ TEST_F(GlesRenderBackendTest, PresentOptionsGrayscalePaperAndGridsMatchCpu) {
     }
 }
 
+// Aperçu de transformation (v3) : le contenu soulevé affiché par le rendu GLES correspond au rendu CPU de référence,
+// en mode normal puis en mode final, avec une texture réduite (texel = 2) et sans.
+TEST_F(GlesRenderBackendTest, LiftedTransformPreviewMatchesCpu) {
+    constexpr int kW = 128;
+    constexpr int kH = 128;
+    ASSERT_TRUE(gles_->init(kW, kH));
+    CpuRenderBackend cpu;
+    ASSERT_TRUE(cpu.init(kW, kH));
+    cpu.setScreenSize(kW, kH);
+
+    std::vector<std::uint8_t> active(kTileBytes, 0);
+    std::vector<std::uint8_t> lifted(40 * 40 * 4, 0);
+    for (int y = 0; y < kH; ++y) {
+        for (int x = 0; x < kW; ++x) {
+            const std::size_t i = (static_cast<std::size_t>(y) * kTileWidth + static_cast<std::size_t>(x)) * 4u;
+            active[i + 0] = static_cast<std::uint8_t>(x * 2);
+            active[i + 1] = static_cast<std::uint8_t>(y * 2);
+            active[i + 2] = 90;
+            active[i + 3] = 255;
+        }
+    }
+    for (int y = 0; y < 40; ++y) {
+        for (int x = 0; x < 40; ++x) {
+            const std::size_t i = (static_cast<std::size_t>(y) * 40 + static_cast<std::size_t>(x)) * 4u;
+            const std::uint8_t a = static_cast<std::uint8_t>(60 + (x * 5 + y * 3) % 190);
+            lifted[i + 0] = static_cast<std::uint8_t>(a * (x % 7) / 7);
+            lifted[i + 1] = static_cast<std::uint8_t>(a * (y % 5) / 5);
+            lifted[i + 2] = static_cast<std::uint8_t>(a / 2);
+            lifted[i + 3] = a;
+        }
+    }
+    gles_->uploadActiveTile(0, 0, active.data());
+    cpu.uploadActiveTile(0, 0, active.data());
+
+    // Texture de 40×40 texels couvrant la boîte de toile (20, 30) - (100, 110) : un texel = 2 px.
+    ASSERT_TRUE(gles_->liftedBegin(20, 30, 40, 40, 2));
+    ASSERT_TRUE(cpu.liftedBegin(20, 30, 40, 40, 2));
+    gles_->liftedUploadRect(0, 0, 40, 40, lifted.data());
+    cpu.liftedUploadRect(0, 0, 40, 40, lifted.data());
+    const float m[6] = {0.9f, 0.35f, -0.35f, 0.9f, 25.0f, -8.0f};
+    gles_->liftedSetTransform(m);
+    cpu.liftedSetTransform(m);
+
+    OffscreenTarget target;
+    ASSERT_TRUE(target.create(kW, kH));
+    const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+
+    auto compare = [&](const char* label) {
+        glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+        glViewport(0, 0, kW, kH);
+        gles_->present(identity, CanvasRect{}, nullptr, 0);
+        cpu.present(identity, CanvasRect{}, nullptr, 0);
+        const auto glScreen = target.readTopDown();
+        int bad = 0;
+        for (std::size_t i = 0; i < glScreen.size(); ++i) {
+            if (std::abs(static_cast<int>(glScreen[i]) - static_cast<int>(cpu.screen()[i])) > 3) {
+                ++bad;
+            }
+        }
+        EXPECT_EQ(bad, 0) << label;
+    };
+    compare("aperçu normal");
+
+    // Le contenu soulevé est bien visible : l'image diffère de celle sans aperçu.
+    cpu.liftedEnd();
+    gles_->liftedEnd();
+    glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+    glViewport(0, 0, kW, kH);
+    gles_->present(identity, CanvasRect{}, nullptr, 0);
+    const auto without = target.readTopDown();
+    cpu.present(identity, CanvasRect{}, nullptr, 0);
+    int bad = 0;
+    for (std::size_t i = 0; i < without.size(); ++i) {
+        if (std::abs(static_cast<int>(without[i]) - static_cast<int>(cpu.screen()[i])) > 3) {
+            ++bad;
+        }
+    }
+    EXPECT_EQ(bad, 0) << "sans aperçu";
+
+    // Mode final : le contenu soulevé est dessiné après `above`.
+    ASSERT_TRUE(gles_->liftedBegin(20, 30, 80, 80, 1));
+    ASSERT_TRUE(cpu.liftedBegin(20, 30, 80, 80, 1));
+    std::vector<std::uint8_t> big(80 * 80 * 4, 0);
+    for (std::size_t i = 0; i < big.size(); i += 4) {
+        big[i + 0] = 200;
+        big[i + 1] = static_cast<std::uint8_t>((i / 4) % 200);
+        big[i + 3] = 220;
+    }
+    gles_->liftedUploadRect(0, 0, 80, 80, big.data());
+    cpu.liftedUploadRect(0, 0, 80, 80, big.data());
+    const float shift[6] = {1.0f, 0.0f, 0.0f, 1.0f, 7.0f, 5.0f};
+    gles_->liftedSetTransform(shift);
+    cpu.liftedSetTransform(shift);
+    gles_->setFinalMode(true);
+    cpu.setFinalMode(true);
+    gles_->finalTileBegin(0, 0);
+    cpu.finalTileBegin(0, 0);
+    gles_->finalTileEnd();
+    cpu.finalTileEnd();
+    compare("mode final");
+}
+
+// --- Peindre dans la sélection (v3, partie C) : GLES ≈ CPU ---------------------------------------------------------
+
+// Couverture d'essai d'une tuile : dégradés, plages nulles et pleines, pour exercer toutes les valeurs.
+std::vector<std::uint8_t> selectionTestTile(int tx, int ty) {
+    std::vector<std::uint8_t> m(kTileBytes / 4u, 0);
+    for (int y = 0; y < kTileSize; ++y) {
+        for (int x = 0; x < kTileSize; ++x) {
+            const int gx = tx * kTileSize + x;
+            const int gy = ty * kTileSize + y;
+            int v = (gx * 3 + gy * 2) % 300 - 20;   // rampe de -20 à 279
+            v = std::clamp(v, 0, 255);
+            if ((gx / 40 + gy / 40) % 5 == 0) v = 0;
+            if ((gx / 40 + gy / 40) % 5 == 1) v = 255;
+            m[static_cast<std::size_t>(y) * kTileWidth + static_cast<std::size_t>(x)] = static_cast<std::uint8_t>(v);
+        }
+    }
+    return m;
+}
+
+void provideSelection(RenderBackend& b, bool withLastTile) {
+    b.setSelectionActive(true);
+    for (int ty = 0; ty < 2; ++ty) {
+        for (int tx = 0; tx < 2; ++tx) {
+            if (tx == 1 && ty == 1 && !withLastTile) {
+                continue;   // jamais fournie : couverture 0
+            }
+            const auto m = selectionTestTile(tx, ty);
+            b.setSelectionTile(tx, ty, m.data());
+        }
+    }
+}
+
+TEST_F(GlesRenderBackendTest, SelectionMaskedCommitMatchesCpuForNormalEraseAndPigment) {
+    constexpr int kW = 300;
+    constexpr int kH = 300;
+    ASSERT_TRUE(gles_->init(kW, kH));
+    CpuRenderBackend cpu;
+    ASSERT_TRUE(cpu.init(kW, kH));
+
+    // Calque actif de départ : aplat bleu semi-opaque sur les quatre tuiles.
+    std::vector<std::uint8_t> base(kTileBytes, 0);
+    for (std::size_t i = 0; i < kTileBytes; i += 4) {
+        base[i + 0] = 10; base[i + 1] = 30; base[i + 2] = 120; base[i + 3] = 160;
+    }
+    for (int ty = 0; ty < 2; ++ty) {
+        for (int tx = 0; tx < 2; ++tx) {
+            gles_->uploadActiveTile(tx, ty, base.data());
+            cpu.uploadActiveTile(tx, ty, base.data());
+        }
+    }
+    provideSelection(*gles_, false);
+    provideSelection(cpu, false);
+
+    std::vector<Dab> dabs;
+    for (int i = 0; i < 40; ++i) {
+        dabs.push_back(Dab{30.0f + static_cast<float>(i) * 6.0f, 40.0f + static_cast<float>(i) * 6.0f,
+                           26.0f, 0.8f, 0.0f});
+    }
+    struct Case { const char* name; bool erase; bool pigment; };
+    const Case cases[] = {{"normal", false, false}, {"gomme", true, false}, {"pigment", false, true}};
+    for (const Case& c : cases) {
+        StrokeStyle st{};
+        st.rgba = 0xFFD04010u;
+        st.opacity = 0.9f;
+        st.hardness = 0.6f;
+        st.erase = c.erase;
+        st.pigment = c.pigment;
+        gles_->beginStroke(st);
+        cpu.beginStroke(st);
+        gles_->stampWet(dabs.data(), static_cast<int>(dabs.size()));
+        cpu.stampWet(dabs.data(), static_cast<int>(dabs.size()));
+        gles_->commitWet(CanvasRect{0, 0, kW, kH});
+        cpu.commitWet(CanvasRect{0, 0, kW, kH});
+        for (int ty = 0; ty < 2; ++ty) {
+            for (int tx = 0; tx < 2; ++tx) {
+                expectTilesNear(readTileBlocking(tx, ty), extractCpuTile(cpu, tx, ty), 4, c.name);
+            }
+        }
+    }
+}
+
+TEST_F(GlesRenderBackendTest, SelectionMaskedPresentWetAndProvisionalDabsMatchCpu) {
+    constexpr int kW = 300;
+    constexpr int kH = 300;
+    ASSERT_TRUE(gles_->init(kW, kH));
+    CpuRenderBackend cpu;
+    ASSERT_TRUE(cpu.init(kW, kH));
+    cpu.setScreenSize(kW, kH);
+
+    provideSelection(*gles_, true);
+    provideSelection(cpu, true);
+    StrokeStyle st{};
+    st.rgba = 0xFF208040u;
+    st.opacity = 0.85f;
+    st.hardness = 0.7f;
+    gles_->beginStroke(st);
+    cpu.beginStroke(st);
+    std::vector<Dab> dabs;
+    for (int i = 0; i < 30; ++i) {
+        dabs.push_back(Dab{20.0f + static_cast<float>(i) * 9.0f, 150.0f + 40.0f * std::sin(static_cast<float>(i) * 0.4f),
+                           22.0f, 0.7f, 0.0f});
+    }
+    gles_->stampWet(dabs.data(), static_cast<int>(dabs.size()));
+    cpu.stampWet(dabs.data(), static_cast<int>(dabs.size()));
+    const Dab provisional[2] = {{120.0f, 220.0f, 18.0f, 1.0f, 0.0f}, {160.0f, 230.0f, 18.0f, 1.0f, 0.0f}};
+
+    OffscreenTarget target;
+    ASSERT_TRUE(target.create(kW, kH));
+    const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+    glViewport(0, 0, kW, kH);
+    gles_->present(identity, CanvasRect{}, provisional, 2);
+    cpu.present(identity, CanvasRect{}, provisional, 2);
+    const std::vector<std::uint8_t> glPixels = target.readTopDown();
+    int bad = 0;
+    for (int y = 1; y < kH - 1; ++y) {
+        for (int x = 1; x < kW - 1; ++x) {
+            const std::size_t idx = (static_cast<std::size_t>(y) * kW + static_cast<std::size_t>(x)) * 4u;
+            for (int c = 0; c < 3; ++c) {
+                if (std::abs(static_cast<int>(glPixels[idx + c]) - static_cast<int>(cpu.screen()[idx + c])) > 4) {
+                    ++bad;
+                }
+            }
+        }
+    }
+    EXPECT_EQ(bad, 0);
+}
+
+TEST_F(GlesRenderBackendTest, SelectionMaskedSmudgeMatchesCpuAndInactiveLeavesTheOriginalBehaviour) {
+    constexpr int kW = 300;
+    constexpr int kH = 300;
+    ASSERT_TRUE(gles_->init(kW, kH));
+    CpuRenderBackend cpu;
+    ASSERT_TRUE(cpu.init(kW, kH));
+    std::vector<std::uint8_t> tile(kTileBytes, 0);
+    for (int y = 0; y < kTileSize; ++y) {
+        for (int x = 0; x < kTileSize; ++x) {
+            const std::size_t i = (static_cast<std::size_t>(y) * kTileWidth + static_cast<std::size_t>(x)) * 4u;
+            const std::uint8_t v = ((x / 6) % 2 == 0) ? 230 : 20;
+            tile[i + 0] = v; tile[i + 1] = static_cast<std::uint8_t>(255 - v); tile[i + 2] = 90; tile[i + 3] = 255;
+        }
+    }
+    for (int ty = 0; ty < 2; ++ty) {
+        for (int tx = 0; tx < 2; ++tx) {
+            gles_->uploadActiveTile(tx, ty, tile.data());
+            cpu.uploadActiveTile(tx, ty, tile.data());
+        }
+    }
+    provideSelection(*gles_, true);
+    provideSelection(cpu, true);
+    StrokeStyle st{};
+    st.hardness = 0.5f;
+    gles_->beginStroke(st);
+    cpu.beginStroke(st);
+    std::vector<Dab> dabs;
+    for (int i = 0; i < 20; ++i) {
+        dabs.push_back(Dab{60.0f + static_cast<float>(i) * 8.0f, 90.0f + static_cast<float>(i) * 5.0f, 24.0f, 0.9f, 0.0f});
+    }
+    const DirectParams params{0.7f};
+    gles_->stampDirect(dabs.data(), static_cast<int>(dabs.size()), params);
+    cpu.stampDirect(dabs.data(), static_cast<int>(dabs.size()), params);
+    for (int ty = 0; ty < 2; ++ty) {
+        for (int tx = 0; tx < 2; ++tx) {
+            expectTilesNear(readTileBlocking(tx, ty), extractCpuTile(cpu, tx, ty), 3, "Estompe sous sélection");
+        }
+    }
+
+    // Désactivée : retour exact au comportement d'origine (la texture reste allouée mais n'est plus lue).
+    gles_->setSelectionActive(false);
+    cpu.setSelectionActive(false);
+    gles_->beginStroke(st);
+    cpu.beginStroke(st);
+    gles_->stampDirect(dabs.data(), static_cast<int>(dabs.size()), params);
+    cpu.stampDirect(dabs.data(), static_cast<int>(dabs.size()), params);
+    for (int ty = 0; ty < 2; ++ty) {
+        for (int tx = 0; tx < 2; ++tx) {
+            expectTilesNear(readTileBlocking(tx, ty), extractCpuTile(cpu, tx, ty), 3, "Estompe sans sélection");
+        }
+    }
+}
+
 } // namespace
 } // namespace esquisse

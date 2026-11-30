@@ -293,4 +293,34 @@
     <string name="pressure_test_hint">Zone d’essai : appuyez avec le stylet (trait blanc : pression mesurée, jauge : pression corrigée).</string>
     <string name="pressure_test_idle">Posez le stylet ici</string>
     <string name="picker_loupe_cd">Pipette</string>
+
+    <!-- Sélection et transformation -->
+    <string name="actions_selection">Sélection</string>
+    <string name="sel_enter_hint">Entourez une zone du doigt pour la déplacer, la copier ou l’effacer.</string>
+    <string name="sel_start">Sélection</string>
+    <string name="sel_hint">Entourez la zone à sélectionner</string>
+    <string name="sel_mode_new">Nouveau</string>
+    <string name="sel_mode_add">Ajouter</string>
+    <string name="sel_mode_sub">Retirer</string>
+    <string name="sel_all">Tout</string>
+    <string name="sel_invert">Inverser</string>
+    <string name="sel_clear">Désélectionner</string>
+    <string name="sel_transform">Transformer</string>
+    <string name="sel_copy">Copier</string>
+    <string name="sel_copy_cd">Copier sur un calque</string>
+    <string name="sel_cut">Couper</string>
+    <string name="sel_cut_cd">Couper vers un calque</string>
+    <string name="sel_erase">Effacer</string>
+    <string name="sel_done">Terminer</string>
+    <string name="xf_mirror_h">Miroir H</string>
+    <string name="xf_mirror_h_cd">Miroir horizontal</string>
+    <string name="xf_mirror_v">Miroir V</string>
+    <string name="xf_mirror_v_cd">Miroir vertical</string>
+    <string name="xf_apply">Valider</string>
+    <string name="sel_msg_locked">Calque verrouillé : déverrouillez l’alpha pour modifier</string>
+    <string name="sel_msg_empty">Rien n’est sélectionné</string>
+    <string name="sel_msg_copied">Copié sur un nouveau calque</string>
+    <string name="sel_msg_cut">Coupé vers un nouveau calque</string>
+    <string name="sel_msg_too_complex">Sélection trop complexe : désélectionnez d’abord</string>
+    <string name="sel_badge">Dans la sélection</string>
 </resources>

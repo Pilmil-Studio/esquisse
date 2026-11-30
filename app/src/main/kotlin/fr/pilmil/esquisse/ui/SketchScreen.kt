@@ -102,6 +102,7 @@ import fr.pilmil.esquisse.canvas.CanvasSurface
 import fr.pilmil.esquisse.atelier.AtelierController
 import fr.pilmil.esquisse.atelier.DisplayOptions
 import fr.pilmil.esquisse.atelier.FillSettings
+import fr.pilmil.esquisse.atelier.SelectionController
 import fr.pilmil.esquisse.atelier.SheetOps
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
 import fr.pilmil.esquisse.engine.EsquisseConstants
@@ -439,7 +440,15 @@ fun SketchScreen(
 
     val controller = remember(canvasView) { AtelierController(canvasView, context, feuillet, sheetOps) }
     controller.onMessage = { showToast(it) }
+    // Sélection et transformation : l'état vit avec la vue, donc il est vidé quand on change de feuillet.
+    val selection = remember(canvasView) { SelectionController(canvasView, context, controller) }
+    canvasView.selectionHost = selection
+    selection.onMessage = { showToast(it) }
+    selection.onFreeScale = { haptic.pulseClick() }
+    // Lecture pour que l'écran se recompose quand la sélection change (conseil affiché tant qu'il n'y en a pas).
+    val selectionVersion = selection.modelVersion
     controller.onOpenSheet = { sheet ->
+        selection.commitIfTransforming()
         canvasView.checkpoint()
         canvasView.captureThumbnail(maxSide = 512) { bmp ->
             if (bmp != null) {
@@ -536,6 +545,7 @@ fun SketchScreen(
         },
         onStartFreeSketch = { minutes ->
             activePopover = ActivePopover.NONE
+            selection.finish()
             isEraserSelected = false
             freeSketchRemainingSec = minutes * 60
         },
@@ -543,6 +553,17 @@ fun SketchScreen(
             activePopover = ActivePopover.NONE
             canvasView.resetView()
             showToast(msgViewReset)
+        },
+        onToggleSelection = {
+            activePopover = ActivePopover.NONE
+            if (selection.active) {
+                selection.finish()
+            } else {
+                // Le doigt entoure une zone : ni remplissage ni frise d'historique en même temps.
+                fillActive = false
+                historyOpen = false
+                selection.enter()
+            }
         },
     )
 
@@ -558,6 +579,8 @@ fun SketchScreen(
                 }
                 Lifecycle.Event.ON_STOP -> {
                     isStarted = false
+                    // Mise en arrière-plan pendant une transformation : on valide (rien ne se perd).
+                    selection.commitIfTransforming()
                     flushView()
                     canvasView.onHostStop(feuillet.thumbFile)
                 }
@@ -569,6 +592,7 @@ fun SketchScreen(
             lifecycleOwner.lifecycle.removeObserver(observer)
             onCanvasCreated(null)
             flushView()
+            selection.commitIfTransforming()
             canvasView.releaseAll(feuillet.thumbFile)
         }
     }
@@ -611,6 +635,7 @@ fun SketchScreen(
         if (isExiting) return
         isExiting = true
         activePopover = ActivePopover.NONE
+        selection.commitIfTransforming()
         canvasView.checkpoint()
         canvasView.captureThumbnail(maxSide = 512) { bmp ->
             onBackToGallery(bmp)
@@ -620,10 +645,24 @@ fun SketchScreen(
     BackHandler(enabled = !isFreeSketch) {
         if (activePopover != ActivePopover.NONE) {
             activePopover = ActivePopover.NONE
+        } else if (selection.transforming) {
+            selection.commitTransform()
+        } else if (selection.active) {
+            selection.finish()
         } else {
             exitToGallery()
         }
     }
+
+    // Une transformation commence : le popover ouvert se ferme (la pilule et ses outils sont retirés).
+    LaunchedEffect(selection.transforming) {
+        if (selection.transforming) activePopover = ActivePopover.NONE
+    }
+
+    // Badge « Dans la sélection » : visible quand l'outil de dessin est revenu et qu'une sélection limite les traits.
+    val badgeVisible = !isFreeSketch && !selection.transforming && !selection.active &&
+        selectionVersion >= 0 && selection.model.hasSelection
+    val statusTop = if (badgeVisible) 124.dp else 80.dp
 
     val chromeAlpha by animateFloatAsState(
         targetValue = if (isActivelyDrawing) 0f else 1f,
@@ -663,6 +702,18 @@ fun SketchScreen(
             )
         }
 
+        // Sélection : fourmis, tracé du lasso, cadre et poignées de transformation (hors document)
+        // Les fourmis restent affichées tant qu'une sélection existe, même quand l'outil de dessin est revenu.
+        if (!isFreeSketch && (selection.active || selection.transforming || selection.model.hasSelection)) {
+            SelectionOverlay(
+                controller = selection,
+                transform = currentViewTransform,
+                mirror = display.mirror,
+                canvasW = canvasView.canvasWidthPx,
+                canvasH = canvasView.canvasHeightPx,
+            )
+        }
+
         // Amorce « Briser la glace » en surimpression Compose (hors document)
         if (onboardingState.icebreakerActive) {
             IcebreakerComposeOverlay(
@@ -675,334 +726,346 @@ fun SketchScreen(
 
         // Interface normale (masquée pendant le mode Croquis libre)
         if (!isFreeSketch) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(top = 10.dp, start = 12.dp, end = 12.dp)
-                    .alpha(chromeAlpha),
-            ) {
-                // Pilule supérieure complète (`specs/design-system.md` §2)
-                Surface(
-                    color = EsquisseColors.StudioFloatingBg,
-                    shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.border(
-                        1.dp,
-                        EsquisseColors.StudioBorder,
-                        RoundedCornerShape(24.dp),
-                    ),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(PilmilSpacing.xs),
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    ) {
-                        IconButton(
-                            onClick = { exitToGallery() },
-                            enabled = !isExiting,
-                            modifier = Modifier.size(48.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.action_back_gallery),
-                                tint = EsquisseColors.StudioPaperDefault,
-                            )
-                        }
-
-                        // Brosses (ouvre le popover avec les 7 brosses)
-                        ToolButton(
-                            selected = !isEraserSelected || activePopover == ActivePopover.BRUSHES,
-                            contentDescription = stringResource(R.string.tool_brushes_menu),
-                            onClick = {
-                                if (isEraserSelected) {
-                                    isEraserSelected = false
-                                }
-                                activePopover = if (activePopover == ActivePopover.BRUSHES) {
-                                    ActivePopover.NONE
-                                } else {
-                                    ActivePopover.BRUSHES
-                                }
-                                haptic.pulseClick()
-                            },
-                        ) { tint ->
-                            Icon(
-                                imageVector = brushIconFor(activeBrush),
-                                contentDescription = null,
-                                tint = tint,
-                            )
-                        }
-
-                        // Gomme
-                        ToolButton(
-                            selected = isEraserSelected,
-                            contentDescription = stringResource(R.string.tool_eraser),
-                            onClick = {
-                                isEraserSelected = true
-                                activePopover = ActivePopover.NONE
-                                haptic.pulseClick()
-                            },
-                        ) { tint ->
-                            Icon(
-                                imageVector = Icons.Default.CleaningServices,
-                                contentDescription = null,
-                                tint = tint,
-                            )
-                        }
-
-                        // Couleur active
-                        val colorDesc = stringResource(R.string.color_swatch)
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .clickable(role = Role.Button) {
-                                    activePopover = if (activePopover == ActivePopover.COLOR) {
-                                        ActivePopover.NONE
-                                    } else {
-                                        ActivePopover.COLOR
-                                    }
-                                    haptic.pulseClick()
-                                }
-                                .semantics { contentDescription = colorDesc },
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(selectedColor))
-                                    .border(
-                                        width = if (activePopover == ActivePopover.COLOR) 2.5.dp else 1.5.dp,
-                                        color = if (activePopover == ActivePopover.COLOR) {
-                                            EsquisseColors.StudioAccent
-                                        } else {
-                                            EsquisseColors.StudioPaperDefault
-                                        },
-                                        shape = CircleShape,
-                                    ),
-                            )
-                        }
-
-                        // Annuler / Rétablir
-                        IconButton(
-                            onClick = { canvasView.undo() },
-                            enabled = canUndo,
-                            modifier = Modifier.size(48.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Undo,
-                                contentDescription = stringResource(R.string.action_undo),
-                                tint = if (canUndo) EsquisseColors.StudioPaperDefault else Color.Gray,
-                            )
-                        }
-                        IconButton(
-                            onClick = { canvasView.redo() },
-                            enabled = canRedo,
-                            modifier = Modifier.size(48.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Redo,
-                                contentDescription = stringResource(R.string.action_redo),
-                                tint = if (canRedo) EsquisseColors.StudioPaperDefault else Color.Gray,
-                            )
-                        }
-
-                        // Atelier
-                        ToolButton(
-                            selected = activePopover == ActivePopover.ATELIER,
-                            contentDescription = stringResource(R.string.atelier_button_cd),
-                            onClick = {
-                                activePopover = if (activePopover == ActivePopover.ATELIER) {
-                                    ActivePopover.NONE
-                                } else {
-                                    ActivePopover.ATELIER
-                                }
-                                haptic.pulseClick()
-                            },
-                        ) { tint ->
-                            Icon(
-                                imageVector = Icons.Default.Tune,
-                                contentDescription = null,
-                                tint = tint,
-                            )
-                        }
-                    }
-                }
-
-                // Popovers ancrés sous la pilule
-                when (activePopover) {
-                    ActivePopover.BRUSHES -> {
-                        Spacer(modifier = Modifier.height(PilmilSpacing.sm))
-                        BrushPopover(
-                            selectedBrushId = activeBrush,
-                            isEraserActive = isEraserSelected,
-                            previewColorArgb = selectedColor,
-                            onSelectBrush = { brushId ->
-                                activeBrush = brushId
-                                isEraserSelected = false
-                                activePopover = ActivePopover.NONE
-                                haptic.pulseClick()
-                            },
-                        )
-                    }
-                    ActivePopover.COLOR -> {
-                        Spacer(modifier = Modifier.height(PilmilSpacing.sm))
-                        ColorPopover(
-                            currentColorArgb = selectedColor,
-                            previousColorArgb = previousColor,
-                            recentColors = preferences.recentColors,
-                            onColorPreview = { argb ->
-                                selectedColor = argb
-                                isEraserSelected = false
-                            },
-                            onColorCommitted = { argb ->
-                                if (argb != selectedColor) {
-                                    previousColor = selectedColor
-                                }
-                                selectedColor = argb
-                                isEraserSelected = false
-                                onCommitColor(argb)
-                                haptic.pulseClick()
-                            },
-                        )
-                    }
-                    ActivePopover.ATELIER -> {
-                        Spacer(modifier = Modifier.height(PilmilSpacing.sm))
-                        AtelierPopover(
-                            controller = controller,
-                            paperArgb = paperArgb,
-                            onPaperChange = { argb ->
-                                paperArgb = argb
-                                controller.setPaper(argb)
-                                onFeuilletStyleChanged(argb, GridType.fromCode(display.gridType))
-                            },
-                            fillActive = fillActive,
-                            fillSettings = fillSettings,
-                            onFillActive = {
-                                fillActive = it
-                                if (it) activePopover = ActivePopover.NONE
-                            },
-                            onFillSettings = { f ->
-                                fillTolerance = f.tolerance
-                                fillGap = f.gapPx
-                                fillRefAll = f.referenceAll
-                            },
-                            historyOpen = historyOpen,
-                            actions = atelierActions,
-                            onOpenSettings = { activePopover = ActivePopover.SETTINGS },
-                        )
-                    }
-                    ActivePopover.SETTINGS -> {
-                        Spacer(modifier = Modifier.height(PilmilSpacing.sm))
-                        SettingsPopover(
-                            stylusOnlyMode = preferences.stylusOnlyMode,
-                            palmThresholdMm = preferences.palmThresholdMm,
-                            handedness = preferences.handedness,
-                            stringPullDp = preferences.stringPullDp,
-                            quickShape = preferences.quickShape,
-                            stabilizationPct = preferences.stabilizationPct,
-                            quickPinchReset = preferences.quickPinchReset,
-                            shadingMode = preferences.shadingMode,
-                            shadingAngleDeg = preferences.shadingAngleDeg,
-                            pressureCurve = preferences.pressureCurve,
-                            onToggleStylusOnly = onToggleStylusOnly,
-                            onPalmThresholdChange = onPalmThresholdChange,
-                            onChangeHandedness = onChangeHandedness,
-                            onStringPullChange = onStringPullChange,
-                            onQuickShapeChange = onQuickShapeChange,
-                            onStabilizationChange = onStabilizationChange,
-                            onQuickPinchResetChange = onQuickPinchResetChange,
-                            onShadingModeChange = onShadingModeChange,
-                            onShadingAngleChange = onShadingAngleChange,
-                            onPressureCurveChange = onPressureCurveChange,
-                            onReplayGestures = {
-                                activePopover = ActivePopover.NONE
-                                onReplayGestures()
-                            },
-                        )
-                    }
-                    ActivePopover.NONE -> Unit
-                }
-
-                // Pastilles du bac à sable (étape 2 de l'onboarding ou Aide → Gestes)
-                if (onboardingState.step == OnboardingStep.SANDBOX && activePopover == ActivePopover.NONE) {
-                    Spacer(modifier = Modifier.height(PilmilSpacing.sm))
-                    SandboxPillsOverlay(
-                        state = onboardingState,
-                        onFinish = onFinishSandbox,
-                    )
-                }
-            }
-
-            // Curseurs latéraux (gauche pour droitier, droite pour gaucher)
-            val sliderAlignment = if (preferences.handedness == Handedness.RIGHT_HANDED) {
-                Alignment.CenterStart
-            } else {
-                Alignment.CenterEnd
-            }
-            Surface(
-                color = EsquisseColors.StudioFloatingBg,
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier
-                    .align(sliderAlignment)
-                    .padding(horizontal = 10.dp)
-                    .alpha(chromeAlpha)
-                    .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(18.dp)),
-            ) {
+            // Pendant une transformation, seule la barre de transformation reste : les outils de dessin sont refusés.
+            if (!selection.transforming) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 10.dp, start = 12.dp, end = 12.dp)
+                        .alpha(chromeAlpha),
                 ) {
-                    Text(
-                        text = "${radiusPx.roundToInt()}",
-                        color = EsquisseColors.StudioPaperDefault,
-                        fontSize = 11.sp,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    VerticalTrackSlider(
-                        value = radiusPx,
-                        valueRange = currentDescriptor.minSizePx..currentDescriptor.maxSizePx,
-                        stepForHaptic = max(1f, (currentDescriptor.maxSizePx - currentDescriptor.minSizePx) / 16f),
-                        label = stringResource(R.string.slider_size),
-                        haptic = haptic,
-                        fractionToValue = { f ->
-                            BrushSizeScale.fractionToSize(
-                                f,
-                                currentDescriptor.minSizePx,
-                                currentDescriptor.maxSizePx,
+                    // Pilule supérieure complète (`specs/design-system.md` §2)
+                    Surface(
+                        color = EsquisseColors.StudioFloatingBg,
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier.border(
+                            1.dp,
+                            EsquisseColors.StudioBorder,
+                            RoundedCornerShape(24.dp),
+                        ),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(PilmilSpacing.xs),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            IconButton(
+                                onClick = { exitToGallery() },
+                                enabled = !isExiting,
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = stringResource(R.string.action_back_gallery),
+                                    tint = EsquisseColors.StudioPaperDefault,
+                                )
+                            }
+
+                            // Brosses (ouvre le popover avec les 7 brosses)
+                            ToolButton(
+                                selected = !isEraserSelected || activePopover == ActivePopover.BRUSHES,
+                                contentDescription = stringResource(R.string.tool_brushes_menu),
+                                onClick = {
+                                    if (isEraserSelected) {
+                                        isEraserSelected = false
+                                    }
+                                    activePopover = if (activePopover == ActivePopover.BRUSHES) {
+                                        ActivePopover.NONE
+                                    } else {
+                                        ActivePopover.BRUSHES
+                                    }
+                                    haptic.pulseClick()
+                                },
+                            ) { tint ->
+                                Icon(
+                                    imageVector = brushIconFor(activeBrush),
+                                    contentDescription = null,
+                                    tint = tint,
+                                )
+                            }
+
+                            // Gomme
+                            ToolButton(
+                                selected = isEraserSelected,
+                                contentDescription = stringResource(R.string.tool_eraser),
+                                onClick = {
+                                    isEraserSelected = true
+                                    activePopover = ActivePopover.NONE
+                                    haptic.pulseClick()
+                                },
+                            ) { tint ->
+                                Icon(
+                                    imageVector = Icons.Default.CleaningServices,
+                                    contentDescription = null,
+                                    tint = tint,
+                                )
+                            }
+
+                            // Couleur active
+                            val colorDesc = stringResource(R.string.color_swatch)
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable(role = Role.Button) {
+                                        activePopover = if (activePopover == ActivePopover.COLOR) {
+                                            ActivePopover.NONE
+                                        } else {
+                                            ActivePopover.COLOR
+                                        }
+                                        haptic.pulseClick()
+                                    }
+                                    .semantics { contentDescription = colorDesc },
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(selectedColor))
+                                        .border(
+                                            width = if (activePopover == ActivePopover.COLOR) 2.5.dp else 1.5.dp,
+                                            color = if (activePopover == ActivePopover.COLOR) {
+                                                EsquisseColors.StudioAccent
+                                            } else {
+                                                EsquisseColors.StudioPaperDefault
+                                            },
+                                            shape = CircleShape,
+                                        ),
+                                )
+                            }
+
+                            // Annuler / Rétablir
+                            IconButton(
+                                onClick = { canvasView.undo() },
+                                enabled = canUndo,
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Undo,
+                                    contentDescription = stringResource(R.string.action_undo),
+                                    tint = if (canUndo) EsquisseColors.StudioPaperDefault else Color.Gray,
+                                )
+                            }
+                            IconButton(
+                                onClick = { canvasView.redo() },
+                                enabled = canRedo,
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Redo,
+                                    contentDescription = stringResource(R.string.action_redo),
+                                    tint = if (canRedo) EsquisseColors.StudioPaperDefault else Color.Gray,
+                                )
+                            }
+
+                            // Atelier
+                            ToolButton(
+                                selected = activePopover == ActivePopover.ATELIER,
+                                contentDescription = stringResource(R.string.atelier_button_cd),
+                                onClick = {
+                                    activePopover = if (activePopover == ActivePopover.ATELIER) {
+                                        ActivePopover.NONE
+                                    } else {
+                                        ActivePopover.ATELIER
+                                    }
+                                    haptic.pulseClick()
+                                },
+                            ) { tint ->
+                                Icon(
+                                    imageVector = Icons.Default.Tune,
+                                    contentDescription = null,
+                                    tint = tint,
+                                )
+                            }
+                        }
+                    }
+
+                    if (badgeVisible) {
+                        Spacer(modifier = Modifier.height(PilmilSpacing.sm))
+                        SelectionBadge(onClear = { selection.deselect() })
+                    }
+
+                    // Popovers ancrés sous la pilule
+                    when (activePopover) {
+                        ActivePopover.BRUSHES -> {
+                            Spacer(modifier = Modifier.height(PilmilSpacing.sm))
+                            BrushPopover(
+                                selectedBrushId = activeBrush,
+                                isEraserActive = isEraserSelected,
+                                previewColorArgb = selectedColor,
+                                onSelectBrush = { brushId ->
+                                    activeBrush = brushId
+                                    isEraserSelected = false
+                                    activePopover = ActivePopover.NONE
+                                    haptic.pulseClick()
+                                },
                             )
-                        },
-                        valueToFraction = { v ->
-                            BrushSizeScale.sizeToFraction(
-                                v,
-                                currentDescriptor.minSizePx,
-                                currentDescriptor.maxSizePx,
+                        }
+                        ActivePopover.COLOR -> {
+                            Spacer(modifier = Modifier.height(PilmilSpacing.sm))
+                            ColorPopover(
+                                currentColorArgb = selectedColor,
+                                previousColorArgb = previousColor,
+                                recentColors = preferences.recentColors,
+                                onColorPreview = { argb ->
+                                    selectedColor = argb
+                                    isEraserSelected = false
+                                },
+                                onColorCommitted = { argb ->
+                                    if (argb != selectedColor) {
+                                        previousColor = selectedColor
+                                    }
+                                    selectedColor = argb
+                                    isEraserSelected = false
+                                    onCommitColor(argb)
+                                    haptic.pulseClick()
+                                },
                             )
-                        },
-                        onValueChange = { radiusPx = it },
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text(
-                        text = "${(opacity * 100).toInt()}%",
-                        color = EsquisseColors.StudioPaperDefault,
-                        fontSize = 11.sp,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    VerticalTrackSlider(
-                        value = opacity,
-                        valueRange = 0.1f..1.0f,
-                        stepForHaptic = 0.1f,
-                        label = stringResource(R.string.slider_opacity),
-                        haptic = haptic,
-                        onValueChange = { opacity = it },
-                    )
+                        }
+                        ActivePopover.ATELIER -> {
+                            Spacer(modifier = Modifier.height(PilmilSpacing.sm))
+                            AtelierPopover(
+                                controller = controller,
+                                paperArgb = paperArgb,
+                                onPaperChange = { argb ->
+                                    paperArgb = argb
+                                    controller.setPaper(argb)
+                                    onFeuilletStyleChanged(argb, GridType.fromCode(display.gridType))
+                                },
+                                fillActive = fillActive,
+                                fillSettings = fillSettings,
+                                selectionActive = selection.active,
+                                onFillActive = {
+                                    fillActive = it
+                                    if (it) {
+                                        selection.finish()
+                                        activePopover = ActivePopover.NONE
+                                    }
+                                },
+                                onFillSettings = { f ->
+                                    fillTolerance = f.tolerance
+                                    fillGap = f.gapPx
+                                    fillRefAll = f.referenceAll
+                                },
+                                historyOpen = historyOpen,
+                                actions = atelierActions,
+                                onOpenSettings = { activePopover = ActivePopover.SETTINGS },
+                            )
+                        }
+                        ActivePopover.SETTINGS -> {
+                            Spacer(modifier = Modifier.height(PilmilSpacing.sm))
+                            SettingsPopover(
+                                stylusOnlyMode = preferences.stylusOnlyMode,
+                                palmThresholdMm = preferences.palmThresholdMm,
+                                handedness = preferences.handedness,
+                                stringPullDp = preferences.stringPullDp,
+                                quickShape = preferences.quickShape,
+                                stabilizationPct = preferences.stabilizationPct,
+                                quickPinchReset = preferences.quickPinchReset,
+                                shadingMode = preferences.shadingMode,
+                                shadingAngleDeg = preferences.shadingAngleDeg,
+                                pressureCurve = preferences.pressureCurve,
+                                onToggleStylusOnly = onToggleStylusOnly,
+                                onPalmThresholdChange = onPalmThresholdChange,
+                                onChangeHandedness = onChangeHandedness,
+                                onStringPullChange = onStringPullChange,
+                                onQuickShapeChange = onQuickShapeChange,
+                                onStabilizationChange = onStabilizationChange,
+                                onQuickPinchResetChange = onQuickPinchResetChange,
+                                onShadingModeChange = onShadingModeChange,
+                                onShadingAngleChange = onShadingAngleChange,
+                                onPressureCurveChange = onPressureCurveChange,
+                                onReplayGestures = {
+                                    activePopover = ActivePopover.NONE
+                                    onReplayGestures()
+                                },
+                            )
+                        }
+                        ActivePopover.NONE -> Unit
+                    }
+
+                    // Pastilles du bac à sable (étape 2 de l'onboarding ou Aide → Gestes)
+                    if (onboardingState.step == OnboardingStep.SANDBOX && activePopover == ActivePopover.NONE) {
+                        Spacer(modifier = Modifier.height(PilmilSpacing.sm))
+                        SandboxPillsOverlay(
+                            state = onboardingState,
+                            onFinish = onFinishSandbox,
+                        )
+                    }
+                }
+
+                // Curseurs latéraux (gauche pour droitier, droite pour gaucher)
+                val sliderAlignment = if (preferences.handedness == Handedness.RIGHT_HANDED) {
+                    Alignment.CenterStart
+                } else {
+                    Alignment.CenterEnd
+                }
+                Surface(
+                    color = EsquisseColors.StudioFloatingBg,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier
+                        .align(sliderAlignment)
+                        .padding(horizontal = 10.dp)
+                        .alpha(chromeAlpha)
+                        .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(18.dp)),
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
+                    ) {
+                        Text(
+                            text = "${radiusPx.roundToInt()}",
+                            color = EsquisseColors.StudioPaperDefault,
+                            fontSize = 11.sp,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        VerticalTrackSlider(
+                            value = radiusPx,
+                            valueRange = currentDescriptor.minSizePx..currentDescriptor.maxSizePx,
+                            stepForHaptic = max(1f, (currentDescriptor.maxSizePx - currentDescriptor.minSizePx) / 16f),
+                            label = stringResource(R.string.slider_size),
+                            haptic = haptic,
+                            fractionToValue = { f ->
+                                BrushSizeScale.fractionToSize(
+                                    f,
+                                    currentDescriptor.minSizePx,
+                                    currentDescriptor.maxSizePx,
+                                )
+                            },
+                            valueToFraction = { v ->
+                                BrushSizeScale.sizeToFraction(
+                                    v,
+                                    currentDescriptor.minSizePx,
+                                    currentDescriptor.maxSizePx,
+                                )
+                            },
+                            onValueChange = { radiusPx = it },
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Text(
+                            text = "${(opacity * 100).toInt()}%",
+                            color = EsquisseColors.StudioPaperDefault,
+                            fontSize = 11.sp,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        VerticalTrackSlider(
+                            value = opacity,
+                            valueRange = 0.1f..1.0f,
+                            stepForHaptic = 0.1f,
+                            label = stringResource(R.string.slider_opacity),
+                            haptic = haptic,
+                            onValueChange = { opacity = it },
+                        )
+                    }
                 }
             }
 
             // Consigne d'amorce issue du dé (si ouverte avec une amorce)
             promptBanner?.let { bannerText ->
-                if (!onboardingState.icebreakerActive) {
+                if (!onboardingState.icebreakerActive && !selection.active) {
                     Surface(
                         color = EsquisseColors.StudioFloatingBg,
                         shape = RoundedCornerShape(18.dp),
@@ -1108,6 +1171,20 @@ fun SketchScreen(
             )
         }
 
+        // Barres d'actions de la sélection (en bas) : sélection ou transformation
+        if (!isFreeSketch && selection.active) {
+            val barModifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 12.dp, start = 12.dp, end = 12.dp)
+                .alpha(chromeAlpha)
+            if (selection.transforming) {
+                TransformBar(selection, barModifier)
+            } else {
+                SelectionBar(selection, barModifier)
+            }
+        }
+
         // Travail en cours (importation, exports) ou outil de remplissage actif
         val busy = controller.busyLabel
         if (busy != null) {
@@ -1115,14 +1192,23 @@ fun SketchScreen(
                 text = busy,
                 actionLabel = stringResource(R.string.busy_cancel),
                 onAction = { controller.cancelBusy() },
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 80.dp),
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = statusTop),
             )
         } else if (fillActive && !isFreeSketch) {
             StatusPill(
                 text = stringResource(R.string.fill_active_hint),
                 actionLabel = stringResource(R.string.fill_stop),
                 onAction = { fillActive = false },
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 80.dp).alpha(chromeAlpha),
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = statusTop).alpha(chromeAlpha),
+            )
+        } else if (selection.active && !selection.transforming && !isFreeSketch &&
+            selectionVersion >= 0 && !selection.model.hasSelection
+        ) {
+            StatusPill(
+                text = stringResource(R.string.sel_hint),
+                actionLabel = null,
+                onAction = {},
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = statusTop).alpha(chromeAlpha),
             )
         }
 
@@ -1161,7 +1247,7 @@ fun SketchScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 66.dp),
+                .padding(bottom = if (selection.active) 150.dp else 66.dp),
         ) {
             toastMessage?.let { text ->
                 Surface(

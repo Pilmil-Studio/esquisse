@@ -704,6 +704,95 @@ ES_JNI(jint, nativeIdle)(JNIEnv*, jobject, jlong handle, jint budgetUs) {
     return e != nullptr ? es_idle(e, budgetUs) : 0;
 }
 
+// --- v3 : sélection et transformation ---
+
+// xy : x0,y0,x1,y1... (n points) ; copié dans le tampon réutilisé du handle.
+ES_JNI(jint, nativeSelectionLasso)(JNIEnv* env, jobject, jlong handle, jfloatArray xy, jint n, jint mode) {
+    auto* h = fromJlong(handle);
+    if (h == nullptr || h->engine == nullptr || xy == nullptr || n < 3 ||
+        env->GetArrayLength(xy) < n * 2) {
+        return ES_ERR_ARGUMENT;
+    }
+    const std::size_t need = static_cast<std::size_t>(n) * 2u;
+    if (h->floatScratch.size() < need) {
+        h->floatScratch.resize(need);
+    }
+    env->GetFloatArrayRegion(xy, 0, n * 2, h->floatScratch.data());
+    if (env->ExceptionCheck()) {
+        return ES_ERR_ARGUMENT;
+    }
+    return es_selection_lasso(h->engine, h->floatScratch.data(), n, mode);
+}
+
+ES_JNI(jint, nativeSelectionAll)(JNIEnv*, jobject, jlong handle) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_selection_all(e) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeSelectionInvert)(JNIEnv*, jobject, jlong handle) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_selection_invert(e) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeSelectionClear)(JNIEnv*, jobject, jlong handle) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_selection_clear(e) : ES_ERR_ARGUMENT;
+}
+
+// out : [x, y, largeur, hauteur] ; renvoie 1 si la sélection est non vide.
+ES_JNI(jint, nativeSelectionBounds)(JNIEnv* env, jobject, jlong handle, jfloatArray out) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr || out == nullptr || env->GetArrayLength(out) < 4) {
+        return 0;
+    }
+    float b[4] = {0.f, 0.f, 0.f, 0.f};
+    const int rc = es_selection_bounds(e, b);
+    if (rc == 1) {
+        env->SetFloatArrayRegion(out, 0, 4, b);
+    }
+    return rc;
+}
+
+ES_JNI(jint, nativeSelectionErase)(JNIEnv*, jobject, jlong handle) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_selection_erase(e) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeSelectionToNewLayer)(JNIEnv*, jobject, jlong handle, jint cut) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_selection_to_new_layer(e, cut) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeTransformBegin)(JNIEnv*, jobject, jlong handle) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_transform_begin(e) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeTransformUpdate)(JNIEnv* env, jobject, jlong handle, jfloatArray m) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr || m == nullptr || env->GetArrayLength(m) < 6) {
+        return ES_ERR_ARGUMENT;
+    }
+    float mm[6];
+    env->GetFloatArrayRegion(m, 0, 6, mm);
+    return env->ExceptionCheck() ? ES_ERR_ARGUMENT : es_transform_update(e, mm);
+}
+
+ES_JNI(jint, nativeTransformCommit)(JNIEnv*, jobject, jlong handle) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_transform_commit(e) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeTransformCancel)(JNIEnv*, jobject, jlong handle) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_transform_cancel(e) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeTransformActive)(JNIEnv*, jobject, jlong handle) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_transform_active(e) : 0;
+}
+
 // --- Fonctions sans moteur (classe EsquisseFiles) ---
 
 // warnings : tableau d'octets UTF-8 rempli par le moteur (avertissements séparés par '\n').
