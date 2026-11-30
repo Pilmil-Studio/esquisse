@@ -10,7 +10,7 @@ android {
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
-        applicationId = "fr.pilmil.esquisse"
+        applicationId = "fr.esquisse.app"
         minSdk = 29
         targetSdk = 36
         versionCode = System.getenv("ESQUISSE_VERSION_CODE")?.toIntOrNull() ?: 10000

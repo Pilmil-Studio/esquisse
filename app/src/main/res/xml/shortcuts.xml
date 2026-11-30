@@ -7,7 +7,7 @@
         android:shortcutLongLabel="@string/shortcut_new_sketch_long">
         <intent
             android:action="fr.pilmil.esquisse.ACTION_NEW_SKETCH"
-            android:targetPackage="fr.pilmil.esquisse"
+            android:targetPackage="fr.esquisse.app"
             android:targetClass="fr.pilmil.esquisse.MainActivity" />
     </shortcut>
 </shortcuts>
