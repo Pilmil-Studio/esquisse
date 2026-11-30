@@ -16,12 +16,108 @@ float applyStylusCurve(float hwPressure, const InputProfile& p) noexcept {
     return std::clamp(curved, p.stylusMinPressure, p.stylusMaxPressure);
 }
 
+float interp4(float t, float v0, float v25, float v50, float v100) noexcept {
+    if (t <= 0.25f) {
+        return v0 + (v25 - v0) * (t / 0.25f);
+    }
+    if (t <= 0.50f) {
+        return v25 + (v50 - v25) * ((t - 0.25f) / 0.25f);
+    }
+    return v50 + (v100 - v50) * ((t - 0.50f) / 0.50f);
+}
+
 } // namespace
+
+InputProfile InputProfile::fromStabilization(float amount) noexcept {
+    InputProfile p{};
+    const float t = std::clamp(amount, 0.0f, 1.0f);
+    if (t <= 0.0f) {
+        return p;
+    }
+    p.minCutoffHz = interp4(t, 1.20f, 0.90f, 0.60f, 0.30f);
+    p.beta = interp4(t, 0.015f, 0.020f, 0.032f, 0.022f);
+    p.dCutoffHz = interp4(t, 1.00f, 0.85f, 0.70f, 0.45f);
+    p.tremorNotchBlend = interp4(t, 0.0f, 0.50f, 0.90f, 1.00f);
+    p.tremorNotchFreqHz = (t <= 0.50f) ? 7.2f : (7.2f - 0.2f * ((t - 0.50f) / 0.50f));
+    p.tremorNotchQMin = (t <= 0.50f) ? 0.95f : (0.95f - 0.20f * ((t - 0.50f) / 0.50f));
+    p.tremorNotchQMax = (t <= 0.50f) ? 1.75f : (1.75f - 0.35f * ((t - 0.50f) / 0.50f));
+    p.stringPullDp = (t <= 0.60f) ? 0.0f : (20.0f * ((t - 0.60f) / 0.40f));
+    return p;
+}
 
 void InputStage::resetSession() noexcept {
     hasTouchMajorRange_ = false;
     touchMajorMin_ = 0.0f;
     touchMajorMax_ = 0.0f;
+}
+
+double InputStage::holdDurationMs() const noexcept {
+    if (!active_) {
+        return 0.0;
+    }
+    return std::max(0.0, std::min(lastSampleTimeMs_ - lastEmittedTimeMs_, lastSampleTimeMs_ - rawStillStartMs_));
+}
+
+double InputStage::holdDurationAt(double tMs) const noexcept {
+    if (!active_) {
+        return 0.0;
+    }
+    return std::max(0.0, std::min(tMs - lastEmittedTimeMs_, tMs - rawStillStartMs_));
+}
+
+void InputStage::lastRawCanvas(float& outX, float& outY) const noexcept {
+    outX = prevRawCanvasX_;
+    outY = prevRawCanvasY_;
+}
+
+void InputStage::resetNotch(float sx, float sy) noexcept {
+    notchIc1X_ = 0.0;
+    notchIc2X_ = sx;
+    notchIc1Y_ = 0.0;
+    notchIc2Y_ = sy;
+}
+
+void InputStage::filterTremorNotch(float rawSx, float rawSy, double dtSec, float& outSx, float& outSy) noexcept {
+    const float blend = std::clamp(profile_.tremorNotchBlend, 0.0f, 1.0f);
+    if (blend <= 0.0f) {
+        outSx = rawSx;
+        outSy = rawSy;
+        return;
+    }
+    const double fs = std::clamp(1.0 / std::max(dtSec, 1e-4), 30.0, 500.0);
+    const float spdEst = std::hypot(filter_.smoothedDx(), filter_.smoothedDy());
+    const float tSpd = std::clamp((spdEst - 300.0f) / 1200.0f, 0.0f, 1.0f);
+    const double q = std::max(0.2, static_cast<double>(profile_.tremorNotchQMin + tSpd * (profile_.tremorNotchQMax - profile_.tremorNotchQMin)));
+    const double f0 = std::min(static_cast<double>(profile_.tremorNotchFreqHz), 0.42 * fs);
+
+    // SVF trapézoïdal sans saut DC
+    const double g = std::tan(static_cast<double>(kPi) * f0 / fs);
+    const double k = 1.0 / q;
+    const double a1 = 1.0 / (1.0 + g * (g + k));
+    const double a2 = g * a1;
+    const double a3 = g * a2;
+
+    const double v3x = static_cast<double>(rawSx) - notchIc2X_;
+    const double v1x = a1 * notchIc1X_ + a2 * v3x;
+    const double v2x = notchIc2X_ + a2 * notchIc1X_ + a3 * v3x;
+    notchIc1X_ = 2.0 * v1x - notchIc1X_;
+    notchIc2X_ = 2.0 * v2x - notchIc2X_;
+    outSx = rawSx - blend * static_cast<float>(k * v1x);
+
+    const double v3y = static_cast<double>(rawSy) - notchIc2Y_;
+    const double v1y = a1 * notchIc1Y_ + a2 * v3y;
+    const double v2y = notchIc2Y_ + a2 * notchIc1Y_ + a3 * v3y;
+    notchIc1Y_ = 2.0 * v1y - notchIc1Y_;
+    notchIc2Y_ = 2.0 * v2y - notchIc2Y_;
+    outSy = rawSy - blend * static_cast<float>(k * v1y);
+}
+
+void InputStage::updateStillWindow(const RawSample& s) noexcept {
+    stillWindow_.push_back(s);
+    const double maxKeepMs = std::max(100.0, static_cast<double>(profile_.stillCatchUpWindowMs) + 12.0);
+    while (stillWindow_.size() > 1u && (s.tMs - stillWindow_.front().tMs) > maxKeepMs) {
+        stillWindow_.pop_front();
+    }
 }
 
 void InputStage::screenToCanvas(float sx, float sy, float& cx, float& cy) const noexcept {
@@ -69,7 +165,8 @@ float InputStage::computeInitialPressure(const RawSample& s) noexcept {
 }
 
 float InputStage::computeEffectivePressure(
-    float fx, float fy, double timestampMs, float hwPressure, float touchMajor
+    float fx, float fy, float strokeDistDp, bool useStringPull,
+    double timestampMs, float hwPressure, float touchMajor
 ) noexcept {
     if (hwPressure >= 0.0f) {
         return applyStylusCurve(hwPressure, profile_);
@@ -99,7 +196,7 @@ float InputStage::computeEffectivePressure(
     const float safeRange = std::max(profile_.simSpeedRangeDpPerMs, 1e-6f);
     const float speedNorm = std::clamp((smoothedSpeedDpPerMs_ - profile_.simSpeedMinDpPerMs) / safeRange, 0.0f, 1.0f);
     const float curvedSpeed = std::pow(speedNorm, profile_.simSpeedExponent);
-    const float pSpeed = 1.0f - curvedSpeed * profile_.simSpeedAttenuation + dwellAccumulator_ * profile_.simDwellBoost;
+    const float pSpeed = profile_.simBodyBasePressure - curvedSpeed * profile_.simBodySpeedAttenuation + dwellAccumulator_ * profile_.simDwellBoost;
 
     float p = pSpeed;
     if (touchMajor >= 0.0f && profile_.touchMajorWeight > 0.0f) {
@@ -111,11 +208,102 @@ float InputStage::computeEffectivePressure(
         }
     }
     p = std::clamp(p, profile_.simMinPressure, profile_.simMaxPressure);
-    // Montée limitée par la distance parcourue : ralentir ou s'arrêter ne fait plus grossir le trait.
-    const float maxRise = std::max(0.0f, profile_.simPressureRisePerDp) * distDp;
+    // Montée limitée par la distance parcourue (après la corde) : ralentir ou s'arrêter ne fait plus grossir le trait.
+    const float riseDistDp = useStringPull ? strokeDistDp : distDp;
+    const float maxRise = std::max(0.0f, profile_.simPressureRisePerDp) * riseDistDp;
     p = std::min(p, lastSimPressure_ + maxRise);
     lastSimPressure_ = p;
     return p;
+}
+
+float InputStage::pressureFromSpeed(float speedDpPerMs) const noexcept {
+    const float safeRange = std::max(profile_.simSpeedRangeDpPerMs, 1e-6f);
+    const float speedNorm = std::clamp((speedDpPerMs - profile_.simSpeedMinDpPerMs) / safeRange, 0.0f, 1.0f);
+    const float curvedSpeed = std::pow(speedNorm, profile_.simSpeedExponent);
+    return std::clamp(1.0f - curvedSpeed * profile_.simSpeedAttenuation, profile_.simMinPressure, profile_.simMaxPressure);
+}
+
+void InputStage::emitPendingFirst(float rawSx, float rawSy, double tMs, std::vector<StrokeSample>& out) noexcept {
+    if (!hasPendingFirst_) {
+        return;
+    }
+    hasPendingFirst_ = false;
+    if (firstIsSimulated_) {
+        const float dxDp = (rawSx - firstRawSx_) / dpPerPx_;
+        const float dyDp = (rawSy - firstRawSy_) / dpPerPx_;
+        const double dtMs = std::max(static_cast<double>(profile_.simMinDtMs), tMs - firstRawT_);
+        const float speed = std::sqrt(dxDp * dxDp + dyDp * dyDp) / static_cast<float>(dtMs);
+        smoothedSpeedDpPerMs_ = speed;          // la vitesse lissée part de la vitesse réelle du geste
+        float p = pressureFromSpeed(speed);
+        if (firstTouchMajor_ >= 0.0f && profile_.touchMajorWeight > 0.0f) {
+            const float span = touchMajorMax_ - touchMajorMin_;
+            if (span > 1e-4f) {
+                const float pContact = std::clamp((firstTouchMajor_ - touchMajorMin_) / span, 0.0f, 1.0f);
+                const float w = std::clamp(profile_.touchMajorWeight, 0.0f, 1.0f);
+                p = std::clamp(p + w * (pContact - p), profile_.simMinPressure, profile_.simMaxPressure);
+            }
+        }
+        p = std::min(p, profile_.simStartPressureMax);
+        pendingFirst_.pressure = p;
+        lastSimPressure_ = p;
+    }
+    out.push_back(pendingFirst_);
+}
+
+void InputStage::flushPending(std::vector<StrokeSample>& out) {
+    if (hasPendingFirst_) {
+        hasPendingFirst_ = false;               // appui bref : pression initiale du profil
+        if (firstIsSimulated_) {
+            // Sans mouvement, la pression initiale (0,78) donnait un point plus gros qu'un début de trait.
+            pendingFirst_.pressure = std::min(pendingFirst_.pressure, profile_.simStartPressureMax);
+        }
+        out.push_back(pendingFirst_);
+        return;
+    }
+
+    // Au lever, le trait rejoint le doigt (sauf si la corde tirée est active).
+    if (!active_ || !hasLastEmitted_ || profile_.stringPullDp > 0.0f) {
+        return;
+    }
+
+    float targetSx = prevRaw_.sx;
+    float targetSy = prevRaw_.sy;
+    if (caughtUpInHold_) {
+        targetSx = holdAnchorSx_;
+        targetSy = holdAnchorSy_;
+    } else if (stillWindow_.size() >= 3u &&
+               (lastSampleTimeMs_ - stillWindow_.front().tMs) >= static_cast<double>(profile_.stillCatchUpWindowMs)) {
+        double sumX = 0.0, sumY = 0.0;
+        for (const auto& w : stillWindow_) {
+            sumX += w.sx;
+            sumY += w.sy;
+        }
+        const float meanSx = static_cast<float>(sumX / static_cast<double>(stillWindow_.size()));
+        const float meanSy = static_cast<float>(sumY / static_cast<double>(stillWindow_.size()));
+        float maxDist = 0.0f;
+        for (const auto& w : stillWindow_) {
+            maxDist = std::max(maxDist, std::hypot(w.sx - meanSx, w.sy - meanSy));
+        }
+        const float stillR = std::max(2.0f, profile_.stillCatchUpRadiusDp * dpPerPx_);
+        if (maxDist <= stillR) {
+            targetSx = meanSx;
+            targetSy = meanSy;
+        }
+    }
+
+    float cx = 0.0f, cy = 0.0f;
+    screenToCanvas(targetSx, targetSy, cx, cy);
+    if (std::hypot(cx - lastEmittedX_, cy - lastEmittedY_) > 0.25f) {
+        const float p = (prevRaw_.pressure >= 0.0f)
+            ? applyStylusCurve(prevRaw_.pressure, profile_)
+            : lastSimPressure_;
+        const StrokeSample catchUp = makeSample(cx, cy, lastSampleTimeMs_, p, prevRaw_.tilt, prevRaw_.orientation);
+        lastEmittedX_ = cx;
+        lastEmittedY_ = cy;
+        lastEmittedSx_ = targetSx;
+        lastEmittedSy_ = targetSy;
+        out.push_back(catchUp);
+    }
 }
 
 StrokeSample InputStage::makeSample(
@@ -160,7 +348,18 @@ void InputStage::begin(const RawSample& s, const InputProfile& p, const float vi
     dpPerPx_ = (dpPerPx > 1e-4f) ? dpPerPx : 1.5f;
 
     filter_.setParams(profile_.minCutoffHz, profile_.beta, profile_.dCutoffHz);
+    prevRawSegLenPx_ = 0.0f;
+    derivativeSeeded_ = false;
     filter_.reset();
+    resetNotch(s.sx, s.sy);
+    stillWindow_.clear();
+    stillWindow_.push_back(s);
+    caughtUpInHold_ = false;
+    holdAnchorSx_ = s.sx;
+    holdAnchorSy_ = s.sy;
+    rawStillAnchorSx_ = s.sx;
+    rawStillAnchorSy_ = s.sy;
+    rawStillStartMs_ = s.tMs;
     const auto [fx, fy] = filter_.filter(s.sx, s.sy, s.tMs);
 
     float cx = 0.0f;
@@ -169,6 +368,8 @@ void InputStage::begin(const RawSample& s, const InputProfile& p, const float vi
 
     active_ = true;
     startTimeMs_ = s.tMs;
+    lastEmittedTimeMs_ = s.tMs;
+    lastSampleTimeMs_ = s.tMs;
     updateTouchMajorRange(s.touchMajor);
 
     prevPressureScreenX_ = fx;
@@ -177,12 +378,19 @@ void InputStage::begin(const RawSample& s, const InputProfile& p, const float vi
 
     pendingFirst_ = makeSample(cx, cy, s.tMs, effP, s.tilt, s.orientation);
     hasPendingFirst_ = true;
+    firstIsSimulated_ = (s.pressure < 0.0f);
+    firstTouchMajor_ = s.touchMajor;
+    firstRawSx_ = s.sx;
+    firstRawSy_ = s.sy;
+    firstRawT_ = s.tMs;
 
     hasLastEmitted_ = true;
     lastEmittedX_ = cx;
     lastEmittedY_ = cy;
     lastEmittedSx_ = fx;
     lastEmittedSy_ = fy;
+    pullSx_ = fx;
+    pullSy_ = fy;
 
     prevRaw_ = s;
     prevRawPressure_ = effP;
@@ -195,19 +403,160 @@ void InputStage::add(const RawSample& s, std::vector<StrokeSample>& out) {
         return;
     }
 
-    if (hasPendingFirst_) {
-        out.push_back(pendingFirst_);
-        hasPendingFirst_ = false;
+    const double rawDtMs = s.tMs - prevRaw_.tMs;
+    const float curSegLenPx = std::hypot(s.sx - prevRaw_.sx, s.sy - prevRaw_.sy);
+    lastSampleTimeMs_ = std::max(lastSampleTimeMs_, s.tMs);
+    if (rawDtMs <= 1e-4 && curSegLenPx <= 1e-4f) {
+        return; // doublon historique/courant MotionEvent
     }
+    const double rawDtSec = (rawDtMs > 1e-4) ? rawDtMs * 0.001 : (1.0 / 120.0);
+
+    const float rawDx = (s.sx - prevRaw_.sx) / static_cast<float>(rawDtSec);
+    const float rawDy = (s.sy - prevRaw_.sy) / static_cast<float>(rawDtSec);
+    const float rawSpeedSq = rawDx * rawDx + rawDy * rawDy;
 
     updateTouchMajorRange(s.touchMajor);
+    updateStillWindow(s);
 
-    const double actualDtSec = (s.tMs - filter_.prevTimestampMs()) * 0.001;
-    const double segDtSec = (actualDtSec > 1e-4) ? actualDtSec : (1.0 / 120.0);
+    const float stillR = std::max(2.0f, profile_.stillCatchUpRadiusDp * dpPerPx_);
+    if (!caughtUpInHold_ && std::hypot(s.sx - rawStillAnchorSx_, s.sy - rawStillAnchorSy_) > stillR) {
+        rawStillAnchorSx_ = s.sx;
+        rawStillAnchorSy_ = s.sy;
+        rawStillStartMs_ = s.tMs;
+    }
 
-    const float rawDx = (s.sx - prevRaw_.sx) / static_cast<float>(segDtSec);
-    const float rawDy = (s.sy - prevRaw_.sy) / static_cast<float>(segDtSec);
-    const float rawSpeedSq = rawDx * rawDx + rawDy * rawDy;
+    float rawCx = 0.0f;
+    float rawCy = 0.0f;
+    screenToCanvas(s.sx, s.sy, rawCx, rawCy);
+
+    const bool useStringPull = profile_.stringPullDp > 0.0f;
+
+    // Rattrapage d'immobilité (après que le trait a démarré) : après ~85-95 ms dans le rayon de tremblement,
+    // on émet un unique point vers la moyenne lissée du doigt (pas le point brut) sans attendre la sortie
+    // de la zone morte, puis on ignore les oscillations suivantes tant que le doigt reste immobile.
+    if (!hasPendingFirst_ && hasLastEmitted_) {
+        if (caughtUpInHold_) {
+            if (std::hypot(s.sx - holdAnchorSx_, s.sy - holdAnchorSy_) <= stillR * 1.35f) {
+                prevRawSegLenPx_ = curSegLenPx;
+                prevRaw_ = s;
+                prevRawCanvasX_ = rawCx;
+                prevRawCanvasY_ = rawCy;
+                return;
+            }
+            caughtUpInHold_ = false;
+            stillWindow_.clear();
+            stillWindow_.push_back(s);
+            const double exitDt = std::max(0.016, rawDtSec);
+            filter_.resetTo(holdAnchorSx_, holdAnchorSy_,
+                            (s.sx - holdAnchorSx_) / static_cast<float>(exitDt),
+                            (s.sy - holdAnchorSy_) / static_cast<float>(exitDt),
+                            prevRaw_.tMs);
+            resetNotch(holdAnchorSx_, holdAnchorSy_);
+        } else {
+            // Vérifie si le doigt est resté dans un rayon fixe (anchor) et faible dispersion sur la fenêtre.
+            bool windowStill = false;
+            float meanSx = s.sx;
+            float meanSy = s.sy;
+            if (stillWindow_.size() >= 4u &&
+                (s.tMs - stillWindow_.front().tMs) >= static_cast<double>(profile_.stillCatchUpWindowMs)) {
+                double sumX = 0.0, sumY = 0.0;
+                for (const auto& w : stillWindow_) {
+                    sumX += w.sx;
+                    sumY += w.sy;
+                }
+                meanSx = static_cast<float>(sumX / static_cast<double>(stillWindow_.size()));
+                meanSy = static_cast<float>(sumY / static_cast<double>(stillWindow_.size()));
+                float maxDist = 0.0f;
+                for (const auto& w : stillWindow_) {
+                    maxDist = std::max(maxDist, std::hypot(w.sx - meanSx, w.sy - meanSy));
+                }
+                const std::size_t kHalf = stillWindow_.size() / 2u;
+                double fX = 0.0, fY = 0.0, bX = 0.0, bY = 0.0;
+                for (std::size_t i = 0; i < kHalf; ++i) {
+                    fX += stillWindow_[i].sx;
+                    fY += stillWindow_[i].sy;
+                    const std::size_t bi = stillWindow_.size() - 1u - i;
+                    bX += stillWindow_[bi].sx;
+                    bY += stillWindow_[bi].sy;
+                }
+                const float driftDist = std::hypot(
+                    static_cast<float>((bX - fX) / static_cast<double>(kHalf)),
+                    static_cast<float>((bY - fY) / static_cast<double>(kHalf)));
+                const double spanSec = (s.tMs - stillWindow_.front().tMs) * 0.001;
+                const float driftSpeedHalfToHalf = (spanSec > 1e-4) ? (driftDist / static_cast<float>(spanSec)) : 0.0f;
+                windowStill = (maxDist <= stillR) &&
+                              (std::hypot(s.sx - meanSx, s.sy - meanSy) <= stillR) &&
+                              (driftSpeedHalfToHalf <= profile_.stillMaxDriftPxPerSec);
+            }
+
+            if (windowStill) {
+                caughtUpInHold_ = true;
+                holdAnchorSx_ = meanSx;
+                holdAnchorSy_ = meanSy;
+                filter_.resetTo(meanSx, meanSy, 0.0f, 0.0f, s.tMs);
+                resetNotch(meanSx, meanSy);
+
+                float targetSx = meanSx;
+                float targetSy = meanSy;
+                if (useStringPull) {
+                    const float pullPx = profile_.stringPullDp * dpPerPx_;
+                    const float pdx = meanSx - pullSx_;
+                    const float pdy = meanSy - pullSy_;
+                    const float pdist = std::hypot(pdx, pdy);
+                    if (pdist > pullPx && pdist > 1e-6f) {
+                        const float ratio = (pdist - pullPx) / pdist;
+                        pullSx_ += pdx * ratio;
+                        pullSy_ += pdy * ratio;
+                    }
+                    targetSx = pullSx_;
+                    targetSy = pullSy_;
+                }
+
+                float catchCx = 0.0f, catchCy = 0.0f;
+                screenToCanvas(targetSx, targetSy, catchCx, catchCy);
+                if (std::hypot(catchCx - lastEmittedX_, catchCy - lastEmittedY_) > 0.25f) {
+                    const float p = (s.pressure >= 0.0f)
+                        ? applyStylusCurve(s.pressure, profile_)
+                        : lastSimPressure_;
+                    const StrokeSample catchSample = makeSample(
+                        catchCx, catchCy, s.tMs, p, s.tilt, s.orientation);
+                    lastEmittedX_ = catchCx;
+                    lastEmittedY_ = catchCy;
+                    lastEmittedSx_ = targetSx;
+                    lastEmittedSy_ = targetSy;
+                    // La durée de maintien compte depuis le début de l'immobilité (début de la fenêtre), pas depuis
+                    // les derniers points du filtre émis pendant qu'il rattrapait : QuickShape à ~450 ms d'arrêt.
+                    lastEmittedTimeMs_ = std::min(lastEmittedTimeMs_, stillWindow_.front().tMs);
+                    prevPressureScreenX_ = meanSx;
+                    prevPressureScreenY_ = meanSy;
+                    lastPressureTimeMs_ = s.tMs;
+                    out.push_back(catchSample);
+                }
+                prevRawSegLenPx_ = curSegLenPx;
+                prevRaw_ = s;
+                prevRawCanvasX_ = rawCx;
+                prevRawCanvasY_ = rawCy;
+                return;
+            }
+        }
+    }
+
+    // Démarrage : la dérivée du 1€ Filter part de zéro et se lisse à dCutoff (1 Hz) : il lui fallait ~300 ms pour
+    // atteindre la vitesse du doigt, et le trait rampait derrière lui au début (mesuré : 16 px de retard à 50 ms).
+    // On l'initialise avec la vitesse brute du premier segment.
+    // Seulement quand le doigt a vraiment quitté la zone morte : un tremblement sur place ne doit pas compter.
+    if (!derivativeSeeded_) {
+        const float mdx = s.sx - firstRawSx_;
+        const float mdy = s.sy - firstRawSy_;
+        const float stillPx = std::max(0.0f, profile_.stillRadiusDp) * dpPerPx_;
+        const double elapsedSec = (s.tMs - firstRawT_) * 0.001;
+        if (elapsedSec > 1e-4 && mdx * mdx + mdy * mdy > stillPx * stillPx) {
+            const float vx = mdx / static_cast<float>(elapsedSec);
+            const float vy = mdy / static_cast<float>(elapsedSec);
+            filter_.resetTo(filter_.prevX(), filter_.prevY(), vx, vy, filter_.prevTimestampMs());
+            derivativeSeeded_ = true;
+        }
+    }
 
     const float prevDx = filter_.smoothedDx();
     const float prevDy = filter_.smoothedDy();
@@ -218,7 +567,9 @@ void InputStage::add(const RawSample& s, std::vector<StrokeSample>& out) {
     const float microStopSq = profile_.microStopSpeedPxPerSec * profile_.microStopSpeedPxPerSec;
 
     bool cornerDetected = false;
-    if (prevSpeedSq > minPrevSq && rawSpeedSq > minCurSq) {
+    const float minSegPx = std::max(0.0f, profile_.cornerMinSegmentDp) * dpPerPx_;
+    if (prevSpeedSq > minPrevSq && rawSpeedSq > minCurSq &&
+        curSegLenPx >= minSegPx && prevRawSegLenPx_ >= minSegPx) {
         const float dot = (prevDx * rawDx + prevDy * rawDy) /
                           (std::sqrt(prevSpeedSq) * std::sqrt(rawSpeedSq));
         const float cosThreshold = std::cos(profile_.cornerAngleDeg * kPi / 180.0f);
@@ -230,57 +581,91 @@ void InputStage::add(const RawSample& s, std::vector<StrokeSample>& out) {
     float fx = s.sx;
     float fy = s.sy;
     if (cornerDetected) {
-        // Émettre le sommet brut précédent si distinct, puis recaler le filtre sur le point courant.
-        const StrokeSample vertexSample = makeSample(
-            prevRawCanvasX_, prevRawCanvasY_, prevRaw_.tMs,
-            prevRawPressure_, prevRaw_.tilt, prevRaw_.orientation);
-        if (tryEmitSample(vertexSample, out)) {
-            lastEmittedSx_ = prevRaw_.sx;
-            lastEmittedSy_ = prevRaw_.sy;
-            prevPressureScreenX_ = prevRaw_.sx;
-            prevPressureScreenY_ = prevRaw_.sy;
-            lastPressureTimeMs_ = prevRaw_.tMs;
+        if (!useStringPull) {
+            // Émettre le sommet brut précédent si distinct, puis recaler le filtre sur le point courant.
+            const StrokeSample vertexSample = makeSample(
+                prevRawCanvasX_, prevRawCanvasY_, prevRaw_.tMs,
+                prevRawPressure_, prevRaw_.tilt, prevRaw_.orientation);
+            emitPendingFirst(prevRaw_.sx, prevRaw_.sy, prevRaw_.tMs, out);
+            if (tryEmitSample(vertexSample, out)) {
+                lastEmittedSx_ = prevRaw_.sx;
+                lastEmittedSy_ = prevRaw_.sy;
+                lastEmittedTimeMs_ = std::max(lastEmittedTimeMs_, prevRaw_.tMs);
+                prevPressureScreenX_ = prevRaw_.sx;
+                prevPressureScreenY_ = prevRaw_.sy;
+                lastPressureTimeMs_ = prevRaw_.tMs;
+            }
         }
-        filter_.resetTo(s.sx, s.sy, 0.0f, 0.0f, s.tMs);
-    } else if (actualDtSec > 1e-4 && rawSpeedSq < microStopSq) {
+        // Après un sommet, le filtre repart à la vitesse réelle du doigt (et non de zéro, ce qui recréait le retard).
+        filter_.resetTo(s.sx, s.sy, rawDx, rawDy, s.tMs);
+        resetNotch(s.sx, s.sy);
+    } else if (rawDtSec * 1000.0 >= profile_.microStopMinGapMs && rawSpeedSq < microStopSq) {
         // Micro-arrêt : recaler l'état du filtre sur le point brut pour supprimer le retard accumulé.
         filter_.resetTo(s.sx, s.sy, 0.0f, 0.0f, s.tMs);
+        resetNotch(s.sx, s.sy);
     } else {
-        const auto filtered = filter_.filter(s.sx, s.sy, s.tMs);
+        float notchSx = s.sx;
+        float notchSy = s.sy;
+        filterTremorNotch(s.sx, s.sy, rawDtSec, notchSx, notchSy);
+        const auto filtered = filter_.filter(notchSx, notchSy, s.tMs);
         fx = filtered.first;
         fy = filtered.second;
     }
 
+    float strokeSx = fx;
+    float strokeSy = fy;
+    if (useStringPull) {
+        const float pullPx = profile_.stringPullDp * dpPerPx_;
+        const float pullDx = fx - pullSx_;
+        const float pullDy = fy - pullSy_;
+        const float pullDist = std::hypot(pullDx, pullDy);
+        if (pullDist > pullPx && pullDist > 1e-6f) {
+            const float advance = pullDist - pullPx;
+            const float ratio = advance / pullDist;
+            pullSx_ += pullDx * ratio;
+            pullSy_ += pullDy * ratio;
+        }
+        strokeSx = pullSx_;
+        strokeSy = pullSy_;
+    }
+
     float cx = 0.0f;
     float cy = 0.0f;
-    screenToCanvas(fx, fy, cx, cy);
+    screenToCanvas(strokeSx, strokeSy, cx, cy);
 
-    float rawCx = 0.0f;
-    float rawCy = 0.0f;
-    screenToCanvas(s.sx, s.sy, rawCx, rawCy);
-
-    // Vérifier la distance minimale de 0,6 px de toile avant de faire avancer l'état de pression.
+    // Vérifier la distance minimale de 0,6 px de toile et la zone morte avant de faire avancer la pression.
     const float stepDx = cx - lastEmittedX_;
     const float stepDy = cy - lastEmittedY_;
     const float stillPx = std::max(0.0f, profile_.stillRadiusDp) * dpPerPx_;
-    const float sDx = fx - lastEmittedSx_;
-    const float sDy = fy - lastEmittedSy_;
-    const bool insideDeadZone = (sDx * sDx + sDy * sDy) < stillPx * stillPx;
+    const float sDx = strokeSx - lastEmittedSx_;
+    const float sDy = strokeSy - lastEmittedSy_;
+    const float strokeMoveSq = sDx * sDx + sDy * sDy;
+    const bool insideDeadZone = strokeMoveSq < stillPx * stillPx;
+    const bool zeroMoveWithString = useStringPull && strokeMoveSq <= 1e-12f;
     if (hasLastEmitted_ &&
-        (insideDeadZone || stepDx * stepDx + stepDy * stepDy < profile_.minCanvasStepPx * profile_.minCanvasStepPx)) {
+        (zeroMoveWithString || insideDeadZone ||
+         stepDx * stepDx + stepDy * stepDy < profile_.minCanvasStepPx * profile_.minCanvasStepPx)) {
+        prevRawSegLenPx_ = curSegLenPx;
         prevRaw_ = s;
         prevRawCanvasX_ = rawCx;
         prevRawCanvasY_ = rawCy;
         return;
     }
 
-    const float effP = computeEffectivePressure(fx, fy, s.tMs, s.pressure, s.touchMajor);
+    const float strokeDistDp = std::sqrt(strokeMoveSq) / dpPerPx_;
+    // D'abord le point de départ : sa pression se calcule sur le segment départ → ce point,
+    // avant que computeEffectivePressure ne déplace la référence de vitesse.
+    emitPendingFirst(s.sx, s.sy, s.tMs, out);
+    const float effP = computeEffectivePressure(
+        fx, fy, strokeDistDp, useStringPull, s.tMs, s.pressure, s.touchMajor);
     const StrokeSample emitted = makeSample(cx, cy, s.tMs, effP, s.tilt, s.orientation);
     if (tryEmitSample(emitted, out)) {
-        lastEmittedSx_ = fx;
-        lastEmittedSy_ = fy;
+        lastEmittedSx_ = strokeSx;
+        lastEmittedSy_ = strokeSy;
+        lastEmittedTimeMs_ = std::max(lastEmittedTimeMs_, s.tMs);
     }
 
+    prevRawSegLenPx_ = curSegLenPx;
     prevRaw_ = s;
     prevRawPressure_ = effP;
     prevRawCanvasX_ = rawCx;
@@ -291,6 +676,16 @@ void InputStage::end() {
     active_ = false;
     hasPendingFirst_ = false;
     hasLastEmitted_ = false;
+    pullSx_ = 0.0f;
+    pullSy_ = 0.0f;
+    lastEmittedTimeMs_ = 0.0;
+    lastSampleTimeMs_ = 0.0;
+    stillWindow_.clear();
+    caughtUpInHold_ = false;
+    rawStillAnchorSx_ = 0.0f;
+    rawStillAnchorSy_ = 0.0f;
+    rawStillStartMs_ = 0.0;
+    resetNotch(0.0f, 0.0f);
     filter_.reset();
 }
 

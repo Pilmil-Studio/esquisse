@@ -1,0 +1,375 @@
+#pragma once
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+#include "brush/BrushParams.hpp"
+#include "brush/QuickShape.hpp"
+#include "brush/StrokeBuilder.hpp"
+#include "core/RecordCodec.hpp"
+#include "core/RenderBackend.hpp"
+#include "doc/async_tile_pack.hpp"
+#include "doc/doc_state.hpp"
+#include "doc/io_worker.hpp"
+#include "doc/journal.hpp"
+#include "esquisse_engine.h"
+#include "input/InputStage.hpp"
+#include "tiles/TileStore.hpp"
+
+namespace esquisse {
+
+class HistoryPreviewCache;
+
+struct HistoryPreviewStats {
+    std::size_t snapshotBytes = 0;
+    std::size_t thumbBytes = 0;
+    std::size_t peakBytes = 0;
+    std::size_t snapshotCount = 0;
+    int stride = 0;
+    std::uint32_t enginePoolBytes = 0;
+};
+
+class Engine {
+public:
+    static constexpr std::size_t kMaxUndoRamBytes = 8u * 1024u * 1024u;
+    static constexpr std::size_t kMaxUndoSteps = 200u;
+    static constexpr std::uint32_t kCheckpointStrokeInterval = 50u;
+    // Relectures rangées dans l'historique par image (dessin) ; le reste passe par es_idle.
+    static constexpr std::size_t kMaxReadbackTilesPerFrame = 2u;
+    // Au-delà, les relectures en attente (256 Ko chacune côté rendu) sont relevées plus vite.
+    static constexpr std::size_t kReadbackHighWater = 96u;
+
+    Engine(const es_config& cfg, RenderBackend* backend);
+    ~Engine();
+
+    Engine(const Engine&) = delete;
+    Engine& operator=(const Engine&) = delete;
+
+    // --- Cycle de vie du document ---
+    int openDocument(const char* dir);
+    int checkpoint();
+    int closeDocument();
+
+    // --- Travail de fond (es_idle) : renvoie 1 s'il reste du travail ---
+    int idle(int budgetUs);
+
+    // --- Calques ---
+    int addLayer(int index);
+    int removeLayer(int id);
+    int setActiveLayer(int id);
+    int setLayerProps(int id, float opacity, int blendMode, bool visible, bool alphaLock, bool clip);
+    int layerCount() const noexcept;
+    int getLayerInfo(int index, es_layer_info* out) const noexcept;
+    int moveLayer(int id, int newIndex);
+    int setLayerName(int id, const char* utf8);
+    int layerThumbnail(int id, int maxSide, std::uint8_t* out, int* outW, int* outH);
+
+    // --- Options de trait et d'affichage ---
+    int setSymmetry(int mode, float cx, float cy, int radialCount);
+    int setInputOptions(float stringPullDp, bool quickshape);
+    int setStabilization(float amount);
+    int setPresentOptions(std::uint32_t paperColor, float paperGrain, bool grayscale,
+                          int grid, float gridSpacing, std::uint32_t gridColor);
+
+    // --- Pipette, loupe, remplissage, import (v2) ---
+    int pickColor(float cx, float cy, std::uint32_t* outArgb);
+    int readCompositePatch(int x, int y, int w, int h, std::uint8_t* out);
+    int fill(float cx, float cy, std::uint32_t argb, float tolerance, int gapPx, bool referenceAll);
+    int importImage(const std::uint8_t* rgba, int w, int h, int mode);
+
+    // --- Fichiers et rendu hors écran (v2) ---
+    int exportOra(const char* path);
+    int exportPng(const char* path, bool withPaper);
+    int exportJpg(const char* path, int quality);
+    static int importDocument(const char* srcPath, const char* destDir, int canvasMaxSide,
+                              char* warnings, int warningsSize);
+    int exportBand(float scale, int y0, int h, std::uint8_t* outRgba);
+    int renderThumbnail(int maxSide, std::uint8_t* out, int* outW, int* outH);
+
+    // --- Historique non linéaire et timelapse (v2) ---
+    int historyCount();
+    int historyFork(int step, const char* destDir);
+    int historyPreview(int step, int maxSide, std::uint8_t* out, int* outW, int* outH);
+    void historyPreviewEnd();
+    // Mémoire de la prévisualisation (instantanés + vignettes), pour les tests ; zéros si fermée.
+    HistoryPreviewStats historyPreviewStats() const;
+    // Ancienne implémentation (rejeu complet à chaque appel), gardée comme référence pour les tests.
+    int historyPreviewReference(int step, int maxSide, std::uint8_t* out, int* outW, int* outH);
+    int timelapseOpen(int maxSide, int strokesPerFrame);
+    int timelapseNext(std::uint8_t* out, int* outW, int* outH);
+    void timelapseClose();
+
+    // --- Trait ---
+    int beginStroke(int brush, float baseRadius, std::uint32_t color, float opacity,
+                    std::uint64_t seed, const float viewScreenToCanvas[9],
+                    const es_raw_sample* first);
+    int addStrokeSamples(const es_raw_sample* samples, int n);
+    int cancelStroke();
+    int endStroke();
+    int strokeConstrain(bool constrained);
+    int strokeShapeState() const noexcept { return (strokeActive_ && strokeQuickShapeApplied_) ? 1 : 0; }
+
+    // --- Historique ---
+    int undo();
+    int redo();
+
+    // --- Rendu et mémoire ---
+    int glInit();
+    void glRelease();
+    void renderFront(const float viewCanvasToScreen[9], const es_raw_sample* predicted, int n);
+    void renderFull(const float viewCanvasToScreen[9]);
+    void trim(int level);
+    void memStats(es_mem_stats* out) const noexcept;
+
+    struct TimelapseStats {
+        std::uint64_t openNs = 0;
+        std::uint64_t replayNs = 0;
+        std::uint64_t composeNs = 0;
+        std::uint64_t downscaleNs = 0;
+        std::uint64_t closeNs = 0;
+        int frames = 0;
+    };
+
+    // --- Accesseurs internes pour tests ---
+    static const TimelapseStats& lastGlobalTimelapseStats() noexcept;
+    bool isDocumentOpen() const noexcept { return docOpen_; }
+    std::uint32_t activeLayerId() const noexcept { return activeLayerId_; }
+    const std::vector<LayerState>& layers() const noexcept { return layers_; }
+    const TileStore* tileStore() const noexcept { return tileStore_.get(); }
+    TileStore* tileStore() noexcept { return tileStore_.get(); }
+    std::size_t readbackQueueSize() const noexcept { return readbackQueue_.size(); }
+    IoWorker& ioWorker() noexcept { return ioWorker_; }
+    AsyncTilePack& tilesPack() noexcept { return tilesPack_; }
+    AsyncTilePack& undoPack() noexcept { return undoPack_; }
+
+private:
+    struct UndoTileSnapshot {
+        enum class Kind : std::uint8_t { Empty, Uniform, Compressed, Raw, Spilled };
+        TileKey key = 0;
+        Kind kind = Kind::Empty;
+        std::uint32_t uniformColor = 0;
+        std::vector<std::uint8_t> data;
+        ColdHandle coldHandle = 0;
+    };
+
+    struct UndoEntry {
+        std::vector<UndoTileSnapshot> tiles;
+        bool spilled = false;
+        std::size_t ramBytes = 0;
+    };
+
+    struct PendingUndoEntry {
+        std::uint64_t id = 0;
+        std::size_t remainingTiles = 0;
+        UndoEntry entry;
+    };
+
+    struct ReadbackItem {
+        ReadbackTicket ticket = 0;
+        TileKey key = 0;
+        std::uint64_t undoEntryId = 0;
+    };
+
+    struct SymmetryOptions {
+        int mode = ES_SYM_NONE;
+        float cx = 0.0f;
+        float cy = 0.0f;
+        int radialCount = 0;
+    };
+
+    // --- Helpers internes ---
+    int docStatusToEs(DocStatus s) const noexcept;
+    bool backendReady() const noexcept;
+    int findLayerIndex(std::uint32_t id) const noexcept;
+    int findClipBaseIndex(int layerIndex) const noexcept;
+    bool needsFinalMode(int activeIdx) const noexcept;
+    void renumberLayers() noexcept;
+
+    int appendJournal(RecordType type, const std::vector<std::uint8_t>& payload, std::uint64_t* outSeq = nullptr);
+    std::size_t collectReadyReadbacks(std::size_t maxTiles = static_cast<std::size_t>(-1));
+    void collectFrameReadbacks();
+    void flushAndCollectReadbacks();
+    void enqueueTileReadback(TileKey key, std::uint64_t undoEntryId, ReadbackTicket ticket);
+
+    UndoTileSnapshot captureSnapshotFromStore(TileKey key);
+    bool decodeSnapshotToPixels(const UndoTileSnapshot& snap, std::vector<std::uint8_t>& outPixels, bool& outIsEmpty);
+    void enforceUndoLimits();
+    bool spillUndoEntry(UndoEntry& entry);
+    void spillAllUndoToDisk();
+    void purgeLayerHistory(std::uint32_t layerId);
+    void recomputeUndoRamBytes() noexcept;
+
+    void uploadActiveLayerToBackend(bool clearEmptyTiles);
+    void syncActiveClipBase();
+    void rebuildComposite(RenderBackend::Composite which);
+    void updateFinalTile(int tx, int ty);
+    void updateFinalTilesForRect(const CanvasRect& r);
+    void syncBackendLayersAndComposites();
+    void restoreActiveTilesInRect(const CanvasRect& r);
+
+    static int symmetryBranchCount(const SymmetryOptions& sym) noexcept;
+    static Dab transformDabForBranch(const Dab& d, const SymmetryOptions& sym, int branch) noexcept;
+    static void expandSymmetryDabs(const std::vector<Dab>& in, const SymmetryOptions& sym, std::vector<Dab>& out);
+    static std::vector<std::uint32_t> collectTouchedTiles(const std::vector<Dab>& dabs, std::uint32_t canvasW, std::uint32_t canvasH);
+    bool tryApplyQuickShape();
+    void renderQuickShapeSamples(const std::vector<BrushSample>& gen);
+    void refreshQuickShape();
+
+    int applyLayerOp(const LayerOpPayload& op, bool updateBackend);
+    int applyUndoRedo(bool isUndo);
+    int replayJournal(const std::vector<JournalRecord>& records);
+    // Rejeu incrémental de records[begin, end) sans réinitialiser (fin sur une frontière d'étape).
+    int replayRecords(const std::vector<JournalRecord>& records, std::size_t begin, std::size_t end);
+    int replaySingleStroke(const StrokeBeginPayload& beginData, const std::vector<StrokeSample>& samples);
+    int replaySingleRecord(const JournalRecord& rec, bool& inStroke, StrokeBeginPayload& strokeBegin,
+                           std::vector<StrokeSample>& strokeSamples, bool& outStepCompleted);
+
+    void composeTile(int tx, int ty, std::uint8_t* outPremul, bool withPaper) const;
+    void composeTileRowsWithScratch(int tx, int ty, int ly0, int ly1,
+                                    std::uint8_t* outPremul, bool withPaper,
+                                    std::vector<std::uint8_t>& layerTile,
+                                    std::vector<std::uint8_t>& clipTile) const;
+    void composeStripRows(int cy0, int rows, bool withPaper, std::uint8_t* stripPremul,
+                          std::vector<std::uint8_t>& compTile,
+                          std::vector<std::uint8_t>& layerTile,
+                          std::vector<std::uint8_t>& clipTile) const;
+    int renderScaledBand(int scaledW, int scaledH, int y0, int h, std::uint8_t* outRgba,
+                         std::uint64_t* outComposeNs = nullptr,
+                         std::uint64_t* outDownscaleNs = nullptr) const;
+    int executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t argb,
+                    float tolerance, int gapPx, bool referenceAll,
+                    bool recordUndo, bool updateBackend);
+    int executeImportImage(const std::uint8_t* rgba, int w, int h, int mode,
+                           std::uint32_t layerId, std::int32_t insertIndex, bool updateBackend);
+    int replayImportRecord(const ImportPayload& imp);
+
+    void abortProvisionalStroke(bool writeJournal);
+    int runCheckpointInternal();
+    void resetDocumentState() noexcept;
+
+    CanvasRect computeDabBounds(const Dab* dabs, int n) const noexcept;
+    static CanvasRect unionRect(const CanvasRect& a, const CanvasRect& b) noexcept;
+    CanvasRect clipToCanvas(const CanvasRect& r) const noexcept;
+    void flushPendingWetDabs();
+
+    es_config cfg_{};
+    RenderBackend* backend_ = nullptr;
+    std::uint16_t tilesX_ = 0;
+    std::uint16_t tilesY_ = 0;
+
+    bool docOpen_ = false;
+    std::string docDir_;
+    // Un seul thread d'écriture par document, un seul écrivain par fichier (checkpoint compris).
+    IoWorker ioWorker_;
+    AsyncTilePack tilesPack_{ioWorker_};
+    AsyncTilePack undoPack_{ioWorker_};
+    bool checkpointDue_ = false;
+    JournalWriter journal_;
+    std::unique_ptr<TileStore> tileStore_;
+    std::atomic<const TileStore*> atomicTileStore_{nullptr};
+
+    DocState committedState_{};
+    std::vector<LayerState> layers_;
+    std::uint32_t nextLayerId_ = 1;
+    std::uint32_t activeLayerId_ = 1;
+
+    std::uint64_t nextSeq_ = 1;
+    std::uint64_t lastCompletedSeq_ = 0;
+    std::uint32_t strokesSinceCheckpoint_ = 0;
+    std::unordered_set<TileKey> dirtyKeys_;
+    std::vector<JournalRecord> deferredReplay_;
+
+    // --- Options globales du moteur (v2) ---
+    SymmetryOptions symmetry_{};
+    float inputStringPullDp_ = 0.0f;
+    float stabilization_ = 0.0f;
+    bool quickShapeEnabled_ = false;
+    PresentOptions presentOptions_{};
+    bool finalMode_ = false;
+    CanvasRect finalDirtyRect_{};
+
+    // --- Trait actif ---
+    bool strokeActive_ = false;
+    InputStage input_{};
+    StrokeBuilder strokeBuilder_{};
+    std::uint32_t strokeLayerId_ = 0;
+    int strokeBrush_ = ES_BRUSH_PENCIL;
+    bool strokeIsDirect_ = false;
+    BrushParams strokeParams_{};
+    std::uint32_t strokeColor_ = 0xFF000000u;
+    float strokeOpacity_ = 1.0f;
+    std::uint64_t strokeSeed_ = 0;
+    SymmetryOptions strokeSymmetry_{};
+    float strokeStabilization_ = 0.0f;
+    bool strokeQuickShapeEnabled_ = false;
+    bool strokeQuickShapeApplied_ = false;
+    // Édition de la forme redressée tant que le doigt reste posé (coordonnées de toile).
+    QuickShapeResult strokeShape_{};
+    bool strokeShapeEdited_ = false;   // la forme a changé depuis son redressement : à réécrire dans le journal
+    bool strokeShapeMoved_ = false;    // le doigt a quitté la zone morte d'édition
+    bool strokeConstrained_ = false;   // second doigt posé
+    float strokeShapeAnchorX_ = 0.0f;
+    float strokeShapeAnchorY_ = 0.0f;
+    float strokeShapeAnchorSx_ = 0.0f;   // même ancre en pixels d'écran (zone morte d'édition)
+    float strokeShapeAnchorSy_ = 0.0f;
+    std::size_t strokeQuickShapeTriedCount_ = 0;   // nombre de points lors de la dernière détection tentée
+    float strokeFingerX_ = 0.0f;
+    float strokeFingerY_ = 0.0f;
+    std::size_t directStampedCount_ = 0;
+    float strokeView_[9] = {1.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f};
+    RawSample strokeFirstRaw_{};
+    bool strokeHadAdd_ = false;
+    float strokeLastPressure_ = 0.5f;
+    CanvasRect strokeBounds_{};
+    CanvasRect strokeFrameDirty_{};
+    CanvasRect strokePrevScreenOnlyBounds_{};
+    CanvasRect postStrokeDirty_{};
+    bool strokePresentedAnyFrame_ = false;
+    std::vector<Dab> strokePendingWetDabs_;
+    std::vector<Dab> scratchCommitted_;
+    std::vector<Dab> scratchSymDabs_;
+    std::vector<Dab> scratchRawScreen_;
+    std::vector<Dab> scratchScreenOnly_;
+    std::vector<StrokeSample> scratchBatchFiltered_;
+    std::vector<StrokeSample> scratchStepFiltered_;
+    std::vector<BrushSample> scratchBrushSamples_;
+    std::vector<Dab> strokeProvisionalDabs_;
+    std::vector<BrushSample> strokeBrushSamples_;
+
+    // --- Relectures et historique ---
+    std::deque<ReadbackItem> readbackQueue_;
+    std::unordered_map<TileKey, std::uint32_t> pendingCountPerKey_;
+    std::deque<PendingUndoEntry> pendingUndoEntries_;
+    std::uint64_t nextUndoEntryId_ = 1;
+
+    std::deque<UndoEntry> undoStack_;
+    std::deque<UndoEntry> redoStack_;
+    std::size_t undoRamBytesCur_ = 0;
+    std::atomic<std::uint32_t> undoRamBytesAtomic_{0};
+    std::atomic<std::uint32_t> readbackPendingAtomic_{0};
+
+    // Tampons temporaires réutilisables (thread GL uniquement)
+    std::vector<std::uint8_t> scratchTileA_;
+    std::vector<std::uint8_t> scratchTileB_;
+    std::vector<std::uint8_t> scratchCompress_;
+
+    std::string assetSourceDir_;
+    struct TimelapseState;
+    struct TimelapseDeleter {
+        void operator()(TimelapseState* p) const noexcept;
+    };
+    std::unique_ptr<TimelapseState, TimelapseDeleter> timelapse_;
+
+    // Aperçus de la frise : moteur temporaire persistant (cf. HistoryPreview.hpp).
+    friend class HistoryPreviewCache;
+    std::unique_ptr<HistoryPreviewCache> historyPreview_;
+};
+
+} // namespace esquisse

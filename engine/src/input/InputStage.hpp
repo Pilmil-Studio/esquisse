@@ -2,6 +2,7 @@
 
 #include "input/OneEuroFilter.hpp"
 
+#include <deque>
 #include <vector>
 
 namespace esquisse {
@@ -22,7 +23,7 @@ struct StrokeSample {       // docs/architecture.md §9.1 ; c'est ce qui part au
 };
 
 /**
- * Réglages de l'étage d'entrée (filtre 1€, sommets, pression stylet et simulée).
+ * Réglages de l'étage d'entrée (filtre 1€, suppression des tremblements, sommets, pression stylet et simulée).
  * Les valeurs par défaut reprennent le prototype (SM-T510, 240 dpi = 1,5 px/dp),
  * avec vitesses de pression simulée converties en dp d'écran par ms.
  */
@@ -32,11 +33,28 @@ struct InputProfile {
     float beta = 0.015f;
     float dCutoffHz = 1.0f;
 
+    // --- Suppression des tremblements (motion filtering, filtre coupe-bande 4-12 Hz) ---
+    float tremorNotchBlend = 0.0f;    // 0..1 (0 = désactivé)
+    float tremorNotchFreqHz = 7.2f;   // fréquence centrale (Hz)
+    float tremorNotchQMin = 0.95f;    // Q à basse vitesse
+    float tremorNotchQMax = 1.75f;    // Q à haute vitesse (>= 1500 px/s)
+
+    // --- Rattrapage d'immobilité (prolongement vers la moyenne du doigt posé) ---
+    float stillCatchUpWindowMs = 95.0f;
+    float stillCatchUpRadiusDp = 1.35f;
+    float stillMaxDriftPxPerSec = 14.0f;
+
     // --- Préservation des sommets et micro-arrêts ---
     float cornerAngleDeg = 60.0f;
     float cornerMinPrevSpeedPxPerSec = 100.0f; // évite de déclencher sur du bruit lent
     float cornerMinCurSpeedPxPerSec = 100.0f;  // seuil du prototype (sqrt(10000))
     float microStopSpeedPxPerSec = 15.0f;      // vitesse sous laquelle le filtre se cale sur le brut
+    // Le recalage « micro-arrêt » n'a lieu qu'après une vraie pause sans événement : pendant un mouvement lent
+    // continu, il laissait passer le tremblement du doigt tel quel (zigzag en fin de rond).
+    float microStopMinGapMs = 50.0f;
+    // Un sommet n'est reconnu que si les deux segments bruts font au moins cette longueur : un tremblement
+    // (~1 px) inverse la direction et passait pour un angle vif, ce qui injectait le bruit dans le trait.
+    float cornerMinSegmentDp = 3.0f;
 
     // --- Filtrage spatial (pixels de toile) ---
     float minCanvasStepPx = 0.6f;
@@ -44,6 +62,9 @@ struct InputProfile {
     // rien n'est émis. Un doigt immobile tremble de ~1 px : sans cela, le trait repasse sur
     // place et dépose un gros point quand on reste appuyé.
     float stillRadiusDp = 1.0f;
+    // Corde tirée à l'écran (dp, 0 = désactivée). Tant que la distance doigt–point reste sous
+    // cette longueur, le trait n'avance pas ; au-delà, il avance de (distance − longueur).
+    float stringPullDp = 0.0f;
 
     // --- Pression stylet (pressure >= 0) ---
     float stylusMinPressure = 0.08f;
@@ -55,26 +76,34 @@ struct InputProfile {
     float simInitialPressure = 0.78f;
     float simInitialSpeedDpPerMs = 0.35f / 1.5f;
     float simMinDtMs = 1.5f;
-    float simSpeedAlphaUp = 0.35f;
-    float simSpeedAlphaDown = 0.18f;
+    float simSpeedAlphaUp = 0.15f;
+    float simSpeedAlphaDown = 0.15f;
     float simDwellSpeedThresholdDpPerMs = 0.20f / 1.5f;
     float simDwellGainPerMs = 0.0020f;
     float simDwellDecayPerMs = 0.0040f;
-    float simDwellBoost = 0.25f;
+    float simDwellBoost = 0.02f;
     float simSpeedMinDpPerMs = 0.08f / 1.5f;
     float simSpeedRangeDpPerMs = (2.2f * 0.65f) / 1.5f;
     float simSpeedExponent = 0.75f;
     float simSpeedAttenuation = 0.92f;
+    float simBodyBasePressure = 0.72f;
+    float simBodySpeedAttenuation = 0.34f;
     float simMinPressure = 0.05f;
     float simMaxPressure = 1.0f;
     // La pression simulée ne peut monter que de cette valeur par dp parcouru à l'écran.
     // Le modèle « lent = appui fort » ferait sinon gonfler le trait quand on ralentit ou
     // qu'on s'arrête (fin de trait, pause). Immobile, la pression ne bouge plus ; la baisse
     // (accélération) reste immédiate.
-    float simPressureRisePerDp = 0.02f;
+    float simPressureRisePerDp = 0.012f;
+    // Pression maximale du premier point (simulée) : un doigt part toujours lentement, et « lent = appui fort »
+    // donnait un tas au début de chaque trait. La pression monte ensuite avec la distance (simPressureRisePerDp).
+    float simStartPressureMax = 0.35f;
 
     // Poids de la surface de contact (touchMajor) dans mix(p_vitesse, p_contact, w).
     float touchMajorWeight = 0.0f;
+
+    /// Construit un profil à partir d'un unique niveau de stabilisation dans [0, 1].
+    static InputProfile fromStabilization(float amount) noexcept;
 };
 
 class InputStage {
@@ -84,17 +113,60 @@ public:
     // Ajoute les échantillons produits (zéro ou plus) à `out`.
     void add(const RawSample& s, std::vector<StrokeSample>& out);
     void end();
+    // Fin de trait : émet le point de départ s'il n'a pas encore été émis (appui bref, doigt resté dans
+    // la zone morte). À appeler avant end().
+    void flushPending(std::vector<StrokeSample>& out);
 
     /// Réinitialise la plage de touchMajor observée sur la session.
     void resetSession() noexcept;
 
+    /// Temps écoulé en ms depuis le dernier point émis, mis à jour à chaque add().
+    double holdDurationMs() const noexcept;
+
+    /// Temps écoulé en ms d'immobilité à l'instant tMs.
+    double holdDurationAt(double tMs) const noexcept;
+
+    /// Dernière position brute connue en coordonnées de toile.
+    void lastRawCanvas(float& outX, float& outY) const noexcept;
+
+    bool hasPendingFirst() const noexcept { return hasPendingFirst_; }
+    float stringPullDp() const noexcept { return profile_.stringPullDp; }
+    float stillRadiusPx() const noexcept { return std::max(0.0f, profile_.stillRadiusDp) * dpPerPx_; }
+    double lastSampleTimeMs() const noexcept { return lastSampleTimeMs_; }
+    void lastRawScreen(float& sx, float& sy, float& tilt, float& ori) const noexcept {
+        sx = prevRaw_.sx;
+        sy = prevRaw_.sy;
+        tilt = prevRaw_.tilt;
+        ori = prevRaw_.orientation;
+    }
+    void lastEmittedScreen(float& sx, float& sy) const noexcept {
+        sx = lastEmittedSx_;
+        sy = lastEmittedSy_;
+    }
+
 private:
+    void resetNotch(float sx, float sy) noexcept;
+    void filterTremorNotch(float rawSx, float rawSy, double dtSec, float& outSx, float& outSy) noexcept;
+    void updateStillWindow(const RawSample& s) noexcept;
     void screenToCanvas(float sx, float sy, float& cx, float& cy) const noexcept;
     void updateTouchMajorRange(float touchMajor) noexcept;
     float computeInitialPressure(const RawSample& s) noexcept;
-    float computeEffectivePressure(float fx, float fy, double timestampMs, float hwPressure, float touchMajor) noexcept;
+    float computeEffectivePressure(float fx, float fy, float strokeDistDp, bool useStringPull,
+                                   double timestampMs, float hwPressure, float touchMajor) noexcept;
     StrokeSample makeSample(float cx, float cy, double timestampMs, float pressure, float tilt, float orientation) const noexcept;
     bool tryEmitSample(const StrokeSample& sample, std::vector<StrokeSample>& out) noexcept;
+    // Émet le point de départ juste avant le premier vrai point, avec une pression calculée sur la vitesse
+    // du premier segment (sans cela, la vitesse lissée partait d'une valeur lente fixe et tout début de trait
+    // était épais, quelle que soit la vitesse du geste).
+    // rawSx/rawSy : position BRUTE du point courant (le filtre 1€ sous-estime la vitesse au démarrage).
+    void emitPendingFirst(float rawSx, float rawSy, double tMs, std::vector<StrokeSample>& out) noexcept;
+    float pressureFromSpeed(float speedDpPerMs) const noexcept;
+    bool firstIsSimulated_ = false;
+    bool derivativeSeeded_ = false;
+    float prevRawSegLenPx_ = 0.0f;    // longueur du segment brut précédent   // vitesse du filtre initialisée sur le premier segment brut
+    float firstTouchMajor_ = -1.0f;
+    float firstRawSx_ = 0.0f, firstRawSy_ = 0.0f;
+    double firstRawT_ = 0.0;
 
     InputProfile profile_{};
     float view_[9] = {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f};
@@ -121,6 +193,27 @@ private:
     // Même point en coordonnées d'écran filtrées (zone morte stillRadiusDp).
     float lastEmittedSx_ = 0.0f;
     float lastEmittedSy_ = 0.0f;
+    // Position courante de la corde tirée en coordonnées d'écran.
+    float pullSx_ = 0.0f;
+    float pullSy_ = 0.0f;
+    // Horodatages pour holdDurationMs().
+    double lastEmittedTimeMs_ = 0.0;
+    double lastSampleTimeMs_ = 0.0;
+
+    // Filtre coupe-bande 4-12 Hz (State Variable Filter trapézoïdal).
+    double notchIc1X_ = 0.0;
+    double notchIc2X_ = 0.0;
+    double notchIc1Y_ = 0.0;
+    double notchIc2Y_ = 0.0;
+
+    // Fenêtre glissante de détection d'immobilité (rattrapage sans bruit vers la moyenne du doigt).
+    std::deque<RawSample> stillWindow_;
+    bool caughtUpInHold_ = false;
+    float holdAnchorSx_ = 0.0f;
+    float holdAnchorSy_ = 0.0f;
+    float rawStillAnchorSx_ = 0.0f;
+    float rawStillAnchorSy_ = 0.0f;
+    double rawStillStartMs_ = 0.0;
 
     // État de la pression simulée (coordonnées d'écran filtrées).
     float prevPressureScreenX_ = 0.0f;

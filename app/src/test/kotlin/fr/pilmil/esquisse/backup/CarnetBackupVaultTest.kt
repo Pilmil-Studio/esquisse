@@ -1,0 +1,236 @@
+package fr.pilmil.esquisse.backup
+
+import fr.pilmil.core.platform.backup.AndroidBackupVault
+import fr.pilmil.core.platform.backup.BackupVault
+import fr.pilmil.esquisse.library.GridType
+import fr.pilmil.esquisse.library.LibraryRepository
+import fr.pilmil.esquisse.library.PaperTint
+import fr.pilmil.esquisse.library.SimpleJson
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.RandomAccessFile
+import java.util.Base64
+
+class CarnetBackupVaultTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    @Test
+    fun roundTripWithRealAndroidBackupVaultPreservesAllFilesAndCreatesNewCarnet() {
+        var now = 10_000L
+        val repo = LibraryRepository(tempFolder.root) {
+            now += 100L
+            now
+        }
+        val backupVault = CarnetBackupVault(
+            repository = repo,
+            vault = AndroidBackupVault(iterations = 1_000),
+            clockMs = { now },
+        )
+
+        val carnet = repo.createCarnet("Croquis Bretagne", coverColorArgb = 0xFFBAC6CF.toInt())
+        val sheet = repo.createFeuillet(
+            carnetId = carnet.meta.id,
+            title = "Phare",
+            paperColorArgb = PaperTint.MIST_BLUE.argb,
+            gridType = GridType.DOTS,
+            widthPx = 1200,
+            heightPx = 1920,
+        )!!
+
+        val stateBytes = byteArrayOf(10, 20, 30, 40)
+        val tilesBytes = byteArrayOf(1, 2, 3, 4, 5, 6)
+        val journalBytes = byteArrayOf(7, 8, 9)
+        val undoBytes = byteArrayOf(11, 12)
+        val thumbBytes = byteArrayOf(-119, 80, 78, 71)
+        val assetBytes = byteArrayOf(42, 43, 44, 45)
+
+        File(sheet.dir, "state.bin").writeBytes(stateBytes)
+        File(sheet.dir, "tiles.pack").writeBytes(tilesBytes)
+        File(sheet.dir, "journal.bin").writeBytes(journalBytes)
+        File(sheet.dir, "undo.pack").writeBytes(undoBytes)
+        File(sheet.dir, "thumb.png").writeBytes(thumbBytes)
+        File(sheet.dir, "assets/photo.png").apply {
+            parentFile?.mkdirs()
+            writeBytes(assetBytes)
+        }
+        // Fichier temporaire et fichier inconnu qui ne doivent pas être inclus
+        File(sheet.dir, "state.tmp").writeBytes(byteArrayOf(99))
+
+        val exportPass = "phrase-secrete-esquisse".toCharArray()
+        val container = backupVault.exportCarnetToBytes(carnet.dir, exportPass)
+        assertTrue(exportPass.all { it == '\u0000' })
+
+        // Vérification de la structure JSON interne via déchiffrement direct
+        val rawJson = AndroidBackupVault(iterations = 1_000).decrypt(
+            container,
+            "phrase-secrete-esquisse".toCharArray(),
+        )
+        val jsonObj = SimpleJson.parseObjectOrNull(rawJson)!!
+        assertEquals("esquisse-carnet", jsonObj["format"])
+        assertEquals(1L, jsonObj["version"])
+        assertTrue(jsonObj["carnet"] is Map<*, *>)
+
+        val restorePass = "phrase-secrete-esquisse".toCharArray()
+        val restored = backupVault.restoreCarnetFromBytes(
+            container = container,
+            passphrase = restorePass,
+            restoredSuffix = "restauré",
+        )
+        assertTrue(restorePass.all { it == '\u0000' })
+
+        // Nouveau carnet créé sans écraser l'original
+        assertNotEquals(carnet.meta.id, restored.meta.id)
+        assertEquals("Croquis Bretagne (restauré)", restored.meta.title)
+        assertEquals(0xFFBAC6CF.toInt(), restored.meta.coverColorArgb)
+        assertEquals(2, repo.listCarnets().size)
+
+        val restoredSheet = restored.feuillets.single()
+        assertEquals("Phare", restoredSheet.meta.title)
+        assertEquals(PaperTint.MIST_BLUE.argb, restoredSheet.meta.paperColorArgb)
+        assertEquals(GridType.DOTS, restoredSheet.meta.gridType)
+        assertEquals(1200, restoredSheet.meta.widthPx)
+        assertEquals(1920, restoredSheet.meta.heightPx)
+
+        assertArrayEquals(stateBytes, File(restoredSheet.dir, "state.bin").readBytes())
+        assertArrayEquals(tilesBytes, File(restoredSheet.dir, "tiles.pack").readBytes())
+        assertArrayEquals(journalBytes, File(restoredSheet.dir, "journal.bin").readBytes())
+        assertArrayEquals(undoBytes, File(restoredSheet.dir, "undo.pack").readBytes())
+        assertArrayEquals(thumbBytes, File(restoredSheet.dir, "thumb.png").readBytes())
+        assertArrayEquals(assetBytes, File(restoredSheet.dir, "assets/photo.png").readBytes())
+    }
+
+    @Test
+    fun wrongPassphraseAndCorruptedContainerThrowTypedExceptions() {
+        val repo = LibraryRepository(tempFolder.root) { 1000L }
+        val backupVault = CarnetBackupVault(repo, AndroidBackupVault(iterations = 1_000))
+        val carnet = repo.createCarnet("Test")
+        repo.createFeuillet(carnet.meta.id, "Feuille 1")
+
+        val container = backupVault.exportCarnetToBytes(carnet.dir, "bon-mot-de-passe".toCharArray())
+
+        val badPass = "mauvais-mot-de-passe".toCharArray()
+        try {
+            backupVault.restoreCarnetFromBytes(container, badPass)
+            fail("Une exception WrongPassphraseException était attendue")
+        } catch (_: CarnetBackupException.WrongPassphraseException) {
+            // Attendu
+        }
+        assertTrue(badPass.all { it == '\u0000' })
+
+        try {
+            backupVault.restoreCarnetFromBytes(byteArrayOf(1, 2, 3, 4), "bon-mot-de-passe".toCharArray())
+            fail("Une exception CorruptedArchiveException était attendue")
+        } catch (_: CarnetBackupException.CorruptedArchiveException) {
+            // Attendu
+        }
+    }
+
+    @Test
+    fun rejectsTrappedAndUnknownPathsOnRestore() {
+        val repo = LibraryRepository(tempFolder.root) { 1000L }
+        val fakeVault = object : BackupVault {
+            override fun encrypt(payloadUtf8: String, passphrase: CharArray): ByteArray =
+                payloadUtf8.toByteArray(Charsets.UTF_8)
+
+            override fun decrypt(container: ByteArray, passphrase: CharArray): String =
+                String(container, Charsets.UTF_8)
+        }
+        val backupVault = CarnetBackupVault(repo, fakeVault)
+
+        val trappedPaths = listOf(
+            "../evil/state.bin",
+            "feuillet1/../../etc/passwd",
+            "/abs/feuillet1/state.bin",
+            "feuillet1\\state.bin",
+            "feuillet1/secret.txt",
+            "feuillet1/.hidden",
+            "feuillet1/state.bin.tmp",
+            "feuillet1/assets/../state.bin",
+            "feuillet1/assets",
+            "seul",
+        )
+
+        val emptyB64 = Base64.getEncoder().encodeToString(byteArrayOf(1, 2))
+        for (badPath in trappedPaths) {
+            val payload = SimpleJson.formatCompactObject(
+                linkedMapOf(
+                    "format" to "esquisse-carnet",
+                    "version" to 1,
+                    "carnet" to linkedMapOf("title" to "Test"),
+                    "files" to listOf(
+                        linkedMapOf("path" to badPath, "data" to emptyB64),
+                    ),
+                ),
+            )
+            try {
+                backupVault.restoreCarnetFromBytes(
+                    payload.toByteArray(Charsets.UTF_8),
+                    "passphrase123".toCharArray(),
+                )
+                fail("Chemin piégé accepté : $badPath")
+            } catch (_: CarnetBackupException.CorruptedArchiveException) {
+                // Attendu
+            }
+        }
+    }
+
+    @Test
+    fun refusesCarnetAbove35MiBWithoutWritingPartialOutput() {
+        val repo = LibraryRepository(tempFolder.root) { 1000L }
+        val backupVault = CarnetBackupVault(repo, AndroidBackupVault(iterations = 1_000))
+        val carnet = repo.createCarnet("Gros carnet")
+        val sheet = repo.createFeuillet(carnet.meta.id, "Lourd")!!
+
+        // Fichier creux de 35 Mo + 1024 octets
+        val oversizeFile = File(sheet.dir, "tiles.pack")
+        RandomAccessFile(oversizeFile, "rw").use { raf ->
+            raf.setLength(CarnetBackupVault.MAX_RAW_CARNET_BYTES + 1024L)
+        }
+
+        val baos = ByteArrayOutputStream()
+        val pass = "mot-de-passe-valide".toCharArray()
+        try {
+            backupVault.exportCarnetToStream(carnet.dir, pass, baos)
+            fail("Une exception TooLargeException était attendue")
+        } catch (e: CarnetBackupException.TooLargeException) {
+            assertTrue(e.actualBytes > CarnetBackupVault.MAX_RAW_CARNET_BYTES)
+        }
+        assertEquals(0, baos.size())
+        assertTrue(pass.all { it == '\u0000' })
+    }
+
+    @Test
+    fun refusesShortPassphraseAndOpenCanvasCarnet() {
+        val repo = LibraryRepository(tempFolder.root) { 1000L }
+        val backupVault = CarnetBackupVault(repo, AndroidBackupVault(iterations = 1_000))
+        val carnet = repo.createCarnet("Carnet")
+
+        val shortPass = "1234567".toCharArray()
+        try {
+            backupVault.exportCarnetToBytes(carnet.dir, shortPass)
+            fail("Mot de passe trop court accepté")
+        } catch (_: CarnetBackupException.InvalidPassphraseFormatException) {
+            // Attendu
+        }
+        assertTrue(shortPass.all { it == '\u0000' })
+
+        val okPass = "12345678".toCharArray()
+        try {
+            backupVault.exportCarnetToBytes(carnet.dir, okPass, isCarnetOpenOnCanvas = true)
+            fail("Carnet ouvert sur toile accepté")
+        } catch (_: CarnetBackupException.CarnetOpenOnCanvasException) {
+            // Attendu
+        }
+        assertTrue(okPass.all { it == '\u0000' })
+    }
+}

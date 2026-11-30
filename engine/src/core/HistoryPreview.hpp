@@ -1,0 +1,106 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <list>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "core/RenderBackend.hpp"
+#include "doc/journal.hpp"
+#include "esquisse_engine.h"
+
+namespace esquisse {
+
+class Engine;
+class CpuRenderBackend;
+
+/// Aperçus de la frise d'historique. Garde un moteur temporaire CPU persistant et un curseur « étape
+/// rejouée » : demander l'étape s ≥ curseur ne rejoue que les enregistrements manquants.
+/// Points de reprise : au passage des multiples de K étapes (K adaptatif), l'état du moteur temporaire
+/// (tuiles de tous les calques, calques, piles undo/redo) est figé dans un instantané compressé. Reculer
+/// vers une étape inédite restaure l'instantané le plus proche en amont puis rejoue au plus K étapes.
+/// Instantanés : tuiles uniformes en 4 octets, tuiles mixtes en LZ4, tuiles inchangées d'un instantané
+/// à l'autre partagées (shared_ptr, détectées par empreinte 64 bits) ; les entrées undo/redo sont
+/// versées dans `undo.pack` du dossier temporaire, l'instantané ne garde que leurs poignées.
+/// Budget : instantanés <= kMaxSnapshotBytes ; au-delà, K double (on garde les multiples du nouveau K)
+/// puis, à défaut, on évince les plus éloignés du curseur. Un cache LRU de vignettes par (étape, taille)
+/// rend instantanés les retours sur les étapes déjà vues (vignettes <= kMaxThumbBytes).
+/// Thread moteur uniquement. Possédé par `Engine` (`historyPreview_`), libéré par `historyPreviewEnd()`.
+class HistoryPreviewCache {
+public:
+    explicit HistoryPreviewCache(Engine& owner);
+    ~HistoryPreviewCache();
+
+    HistoryPreviewCache(const HistoryPreviewCache&) = delete;
+    HistoryPreviewCache& operator=(const HistoryPreviewCache&) = delete;
+
+    int preview(int step, int maxSide, std::uint8_t* out, int* outW, int* outH);
+
+    static constexpr std::size_t kMaxThumbs = 32;
+    static constexpr std::size_t kMaxThumbBytes = 8u * 1024u * 1024u;
+    static constexpr std::uint32_t kMaxBudgetBytes = 24u * 1024u * 1024u;
+    // Instantanés + vignettes = au plus 24 Mo (16 + 8).
+    static constexpr std::size_t kMaxSnapshotBytes = 8u * 1024u * 1024u;  // + 8 Mo de vignettes + moteur temporaire : reste sous ~40 Mo au total
+    static constexpr int kInitialStride = 8;
+    static constexpr int kMaxStride = 1024;
+
+    struct Stats {
+        std::size_t snapshotBytes = 0;
+        std::size_t thumbBytes = 0;
+        std::size_t peakBytes = 0;      // plus haut de snapshotBytes + thumbBytes
+        std::size_t snapshotCount = 0;
+        int stride = 0;
+        std::uint32_t enginePoolBytes = 0;   // mémoire du magasin de tuiles du moteur temporaire
+    };
+    Stats stats() const;
+
+private:
+    struct Thumb {
+        int step = 0;
+        int maxSide = 0;
+        int w = 0;
+        int h = 0;
+        std::vector<std::uint8_t> rgba;
+    };
+
+    struct Snapshot;
+    struct SnapTile;
+
+    int reloadJournalIfChanged();
+    bool takeSnapshot(int step, std::size_t idx);
+    bool restoreSnapshot(const Snapshot& snap);
+    void clearSnapshots();
+    void enforceSnapshotBudget();
+    std::size_t snapshotBytes() const;
+    void notePeak();
+    int rebuildTempEngine();
+    void destroyTempEngine();
+    bool presentOptionsChanged() const;
+    const Thumb* findThumb(int step, int maxSide);
+    void storeThumb(int step, int maxSide, int w, int h, const std::uint8_t* rgba);
+
+    Engine& owner_;
+    std::string tempDir_;
+    std::unique_ptr<CpuRenderBackend> backend_;
+    std::unique_ptr<Engine> engine_;
+    PresentOptions presentOptions_{};
+
+    std::vector<JournalRecord> records_;
+    std::vector<std::size_t> stepEnd_;   // stepEnd_[s - 1] = indice de fin (exclu) de l'étape s
+    bool journalLoaded_ = false;
+    std::int64_t journalSize_ = -1;
+
+    int cursorStep_ = 0;                 // dernière étape rejouée dans engine_
+    std::size_t cursorIdx_ = 0;          // enregistrements déjà rejoués
+
+    std::vector<std::unique_ptr<Snapshot>> snapshots_;   // triés par étape croissante ; [0] = étape 0
+    int stride_ = kInitialStride;
+    std::size_t peakBytes_ = 0;
+
+    std::list<Thumb> thumbs_;            // tête = plus récent
+    std::size_t thumbBytes_ = 0;
+};
+
+} // namespace esquisse

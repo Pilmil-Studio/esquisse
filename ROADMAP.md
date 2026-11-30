@@ -2,53 +2,56 @@
 
 Objectif : valider d'abord la **fluidité du trait sur matériel modeste** avant d'empiler des fonctionnalités.
 
+*État au 30 nov. 2026 (version 0.1) : une case n'est cochée que si la fonction est réellement utilisable dans l'appli et couverte par du code ou des tests. « Partiel » signale une fonction branchée dont une partie reste à faire, ou une fonction faite dans le moteur (`engine/`) mais pas encore exposée dans l'interface. Appareil témoin : Samsung SM-T510 (2 Go, `armeabi-v7a`, Android 11, doigt seulement).*
+
 ---
 
 ## Phase 0 — Cadrage & maquettes UX
-- [ ] Valider les gabarits d'interface (10" paysage et portrait, option droitier/gaucher)
-- [ ] Définir les écrans du parcours d'onboarding (voir `specs/ux-onboarding.md`)
-- [ ] Choisir le socle de rendu : moteur custom OpenGL ES par tuiles (`256×256`) + `GLFrontBufferedRenderer` vs prototype `androidx.ink` — *décidé sur le papier (moteur maison, voir `docs/architecture.md` §1), à confirmer par les critères de §10*
-- [ ] Initialiser le squelette Android / KMP avec `pilmil-core` (zéro permission `INTERNET`)
+- [ ] Valider les gabarits d'interface (10" paysage et portrait, option droitier/gaucher) *(partiel : disposition droitier/gaucher et curseurs latéraux en place ; pas de validation sur maquettes ni de gabarit 10" distinct)*
+- [x] Définir les écrans du parcours d'onboarding (voir `specs/ux-onboarding.md`)
+- [ ] Choisir le socle de rendu : moteur custom OpenGL ES par tuiles (`256×256`) + `GLFrontBufferedRenderer` vs prototype `androidx.ink` — *décidé sur le papier (moteur maison, voir `docs/architecture.md` §1), à confirmer par les critères de §10* *(partiel : moteur maison GLES 3.0 par tuiles et `GLFrontBufferedRenderer` en service ; première image d'un trait en 4 à 30 ms sur SM-T510 ; sur Android 11 la bibliothèque n'a pas de vrai front buffer, d'où 1 à 2 rafraîchissements de latence incompressible ; pas de prototype `androidx.ink` comparé)*
+- [x] Initialiser le squelette Android / KMP avec `pilmil-core` (zéro permission `INTERNET`)
 
 ## Phase 1 — Noyau graphique « Trait pur » *(Vertical Slice)*
-- [ ] Canevas par tuiles `256×256` RGBA8888 (allocation paresseuse des tuiles non vides)
-- [ ] Rendu basse latence (front-buffer pendant `ACTION_MOVE`, validation au `ACTION_UP`)
-- [ ] Navigation fluide à 2 doigts : zoom, pan et rotation libre de la toile
-- [ ] 1 brosse ronde douce paramétrable (taille, opacité) + gomme
-- [ ] Historique Annuler / Rétablir par deltas de tuiles compressés (LZ4), gestes tap 2/3 doigts
-- [ ] Pool de tuiles en mémoire native et budget calculé sur la mémoire disponible (aucune allocation pendant un tracé)
-- [ ] Journal d'écriture continu + sauvegarde atomique + libération des ressources GL à `onStop` (test : tuer l'appli en plein dessin avec `adb shell am kill`, rien ne doit être perdu sauf le trait en cours)
-- [ ] Banc de test sur matériel modeste réel (2 Go RAM, `armeabi-v7a`, Android 11)
-- [ ] Scénario mémoire scripté sur `SM-T510` (calques, centaines de traits, import photo, export) avec relevé `dumpsys meminfo` : comparer au budget de `docs/conception.md` (section 8, cible 200 Mo de PSS) et le corriger avec les valeurs mesurées ; à rejouer avant chaque version
+- [x] Canevas par tuiles `256×256` RGBA8888 (allocation paresseuse des tuiles non vides)
+- [x] Rendu basse latence (front-buffer pendant `ACTION_MOVE`, validation au `ACTION_UP`)
+- [x] Navigation fluide à 2 doigts : zoom, pan et rotation libre de la toile
+- [x] 1 brosse ronde douce paramétrable (taille, opacité) + gomme
+- [x] Historique Annuler / Rétablir par deltas de tuiles compressés (LZ4), gestes tap 2/3 doigts
+- [x] Pool de tuiles en mémoire native et budget calculé sur la mémoire disponible (aucune allocation pendant un tracé)
+- [x] Journal d'écriture continu + sauvegarde atomique + libération des ressources GL à `onStop` (test : tuer l'appli en plein dessin avec `adb shell am kill`, rien ne doit être perdu sauf le trait en cours) *(SM-T510 : reprise après `am kill` avec image identique au pixel, vue et outil restaurés ; PC : 20 arrêts brutaux simulés ; synchronisation disque du journal hors du thread de rendu)*
+- [ ] Banc de test sur matériel modeste réel (2 Go RAM, `armeabi-v7a`, Android 11) *(partiel : latence, début de trait, mémoire et arrêt brutal relevés à la main sur SM-T510 ; pas de banc de fluidité automatisé)*
+- [ ] Scénario mémoire scripté sur `SM-T510` (calques, centaines de traits, import photo, export) avec relevé `dumpsys meminfo` : comparer au budget de `docs/conception.md` (section 8, cible 200 Mo de PSS) et le corriger avec les valeurs mesurées ; à rejouer avant chaque version *(partiel : relevé manuel de la version publiable sur un feuillet chargé, 114 Mo de PSS ; la version de débogage affiche environ 210 Mo, dont 67 Mo de code non compressé ; aucun script rejouable dans le dépôt)*
 
 ## Phase 2 — Confort tactile, stylet actif & adaptation sans capteur
-- [ ] Interpolation Catmull-Rom / Bézier à partir de `MotionEvent.getHistoricalX/Y`
-- [ ] Stabilisation adaptative *1€ Filter* avec préservation automatique des sommets + mode optionnel « corde tirée » (*string-pull*)
-- [ ] Support natif pression et inclinaison (`getPressure()` normalisé via `MotionRange`, `AXIS_TILT`, `AXIS_ORIENTATION`) avec courbe globale réglable, boutons stylet (`BUTTON_STYLUS_PRIMARY`), `TOOL_TYPE_ERASER` et mode « Stylet uniquement pour tracer »
-- [ ] Adaptation automatique sans stylet actif : pression simulée (vitesse + effilement + `getTouchMajor()` + dépôt au temps de pause), modulation bimanuelle et orientation/inclinaison simulée (azimut lissé + mode ombrage)
-- [ ] Rejet de paume logiciel et verrouillage geste 2 doigts (éviter les traits parasites au zoom)
-- [ ] Pipette couleur par appui long avec loupe décalée au-dessus du doigt
+- [x] Interpolation Catmull-Rom / Bézier à partir de `MotionEvent.getHistoricalX/Y`
+- [x] Stabilisation adaptative *1€ Filter* avec préservation automatique des sommets + mode optionnel « corde tirée » (*string-pull*) *(lissage et corde tirée réglables dans les Réglages ; coupe-bande de tremblement ; rattrapage du trait quand le doigt s'immobilise)*
+- [ ] Support natif pression et inclinaison (`getPressure()` normalisé via `MotionRange`, `AXIS_TILT`, `AXIS_ORIENTATION`) avec courbe globale réglable, boutons stylet (`BUTTON_STYLUS_PRIMARY`), `TOOL_TYPE_ERASER` et mode « Stylet uniquement pour tracer » *(partiel : pression, inclinaison, gomme arrière, bouton stylet et mode « stylet uniquement » en service et testés sur PC ; pas de courbe de pression réglable ; non validé sur un appareil à stylet actif)*
+- [ ] Adaptation automatique sans stylet actif : pression simulée (vitesse + effilement + `getTouchMajor()` + dépôt au temps de pause), modulation bimanuelle et orientation/inclinaison simulée (azimut lissé + mode ombrage) *(partiel : pression simulée par la vitesse et effilement dans le moteur, `getTouchMajor()` pour le rejet de paume ; ni modulation bimanuelle, ni orientation/inclinaison simulée, ni mode ombrage)*
+- [x] Rejet de paume logiciel et verrouillage geste 2 doigts (éviter les traits parasites au zoom) *(un doigt immobile qui s'écrase pendant l'appui long n'est plus pris pour une paume)*
+- [x] Pipette couleur par appui long avec loupe décalée au-dessus du doigt *(validée au doigt sur SM-T510)*
+- [ ] Trait parfaitement régulier sous le doigt *(ajouté le 30 nov. 2026 : sur SM-T510 le trait peut encore avancer par petits sauts pendant le tracé ; cause en cours d'analyse dans le pipeline d'entrée)*
 
 ## Phase 3 — Mode *Carnet*, Onboarding & Anti-page blanche
-- [ ] Onboarding interactif de première ouverture (choix main/outil + mini bac à sable des gestes)
-- [ ] Bibliothèque visuelle de carnets et feuillets (sauvegarde locale automatique)
-- [ ] Fonds papier teintés, textures légères et grilles discrètes (points, carreaux, isométrique, tiers) par défaut (éviter le `#FFFFFF` brut)
-- [ ] Set de brosses essentielles : crayon graphite, feutre fin, pinceau doux, aquarelle/lavis simple, estompe
-- [ ] Mélange de pigments réaliste en fragment shader (LUT spectrale légère) + gammes chromatiques guidées
-- [ ] Bouton optionnel « Échauffement / Amorces » hors-ligne et mode « Croquis libre / Sans gomme » (2–5 min) contre le perfectionnisme
+- [x] Onboarding interactif de première ouverture (choix main/outil + mini bac à sable des gestes)
+- [x] Bibliothèque visuelle de carnets et feuillets (sauvegarde locale automatique, vignettes des feuillets)
+- [ ] Fonds papier teintés, textures légères et grilles discrètes (points, carreaux, isométrique, tiers) par défaut (éviter le `#FFFFFF` brut) *(partiel : teinte et grain appliqués à la toile, papier chaud par défaut ; grilles disponibles à la création et dans l'Atelier mais désactivées par défaut)*
+- [ ] Set de brosses essentielles : crayon graphite, feutre fin, pinceau doux, aquarelle/lavis simple, estompe *(partiel : sept brosses + gomme dans le menu (crayon, plume, pinceau, marqueur, pinceau doux, aquarelle, estompe), chacune avec sa plage de taille et sa taille mémorisée ; le début de trait est encore le même pour toutes, un style par brosse est spécifié)*
+- [x] Mélange de pigments réaliste en fragment shader (LUT spectrale légère) + gammes chromatiques guidées *(Kubelka-Munk approché par canal, sans LUT spectrale, appliqué automatiquement à l'aquarelle ; plus de liseré sombre quand le trait repasse sur lui-même ; harmonies de couleurs dans l'interface)*
+- [x] Bouton optionnel « Échauffement / Amorces » hors-ligne et mode « Croquis libre / Sans gomme » (2–5 min) contre le perfectionnisme
 
 ## Phase 4 — Mode *Atelier* & Formats ouverts
-- [ ] Gestion des calques : ajout, réorganisation, opacité, visibilité, verrouillage alpha
-- [ ] Modes de fusion essentiels (Normal, Produit, Superposition, Éclaircir, Incrustation)
-- [ ] Masques d'écrêtage (*clipping masks*)
-- [ ] Symétrie axiale / radiale, règle droite / ellipse simple, miroir horizontal instantané (*Flip Canvas*) et aperçu niveaux de gris
-- [ ] Remplissage intelligent (*Flood Fill* avec tolérance, *gap closing* et référence de calque) + import photo « Extraire le trait » par shader
-- [ ] Historique non linéaire léger : curseur de frise pour forker une variante depuis n'importe quelle étape du journal de commandes
-- [ ] Import / Export **OpenRaster (`.ora`)** complet (`stack.xml`, calques PNG, miniature) + **Import PSD** (calques, opacité, modes de fusion, pour reprendre un dessin exporté en `.psd` depuis une autre appli) + export PNG/JPG
-- [ ] Budget mémoire adaptatif selon la RAM disponible de l'appareil, réaction à `onTrimMemory` et export en flux bande par bande
+- [x] Gestion des calques : ajout, réorganisation, opacité, visibilité, verrouillage alpha
+- [x] Modes de fusion essentiels (Normal, Produit, Superposition, Éclaircir, Incrustation)
+- [x] Masques d'écrêtage (*clipping masks*)
+- [ ] Symétrie axiale / radiale, règle droite / ellipse simple, miroir horizontal instantané (*Flip Canvas*) et aperçu niveaux de gris *(partiel : symétries, miroir de la vue, niveaux de gris et QuickShape (ligne, arc, cercle, ellipse, rectangle, triangle, ligne brisée, éditables en gardant l'appui) dans l'Atelier ; pas de règle ni d'ellipse interactives)*
+- [x] Remplissage intelligent (*Flood Fill* avec tolérance, *gap closing* et référence de calque) + import photo « Extraire le trait » par shader
+- [x] Historique non linéaire léger : curseur de frise pour forker une variante depuis n'importe quelle étape du journal de commandes *(aperçus incrémentaux et points de reprise : reculer vers une étape jamais vue est 22 à 38 fois plus rapide que le rejeu complet)*
+- [ ] Import / Export **OpenRaster (`.ora`)** complet (`stack.xml`, calques PNG, miniature) + **Import PSD** (calques, opacité, modes de fusion, pour reprendre un dessin exporté en `.psd` depuis une autre appli) + export PNG/JPG *(partiel : boutons d'import ORA/PSD et d'export ORA, PNG, JPG dans l'Atelier ; PNG/JPG enregistrables dans Images/Esquisse ; formats testés dans le moteur (fuzzing, vérification externe avec Pillow) mais pas encore essayés sur appareil)*
+- [x] Budget mémoire adaptatif selon la RAM disponible de l'appareil, réaction à `onTrimMemory` et export en flux bande par bande *(export PNG 4096×4096 sous 4 Mo de pic dans le moteur ; PDF par bandes ; `onTrimMemory` reçu et transmis au moteur sur SM-T510)*
 
 ## Phase 5 — Finitions & écosystème Pilmil Studio
-- [ ] Enregistrement timelapse local optionnel (export MP4 et export/archivage ultra-léger du journal de commandes seul)
-- [ ] Export d'un carnet complet en PDF multi-pages hors-ligne
-- [ ] Sauvegarde / restauration dans le coffre `.pilmil` via `pilmil-core`
-- [ ] Évaluation du portage iOS / Desktop via Kotlin Multiplatform
+- [ ] Enregistrement timelapse local optionnel (export MP4 et export/archivage ultra-léger du journal de commandes seul) *(partiel : MP4 depuis l'Atelier, enregistrable dans Vidéos/Esquisse ou partageable ; reconstruction 84,6 s → 5,6 s sur SM-T510 pour 331 étapes ; pas d'archivage du journal seul)*
+- [x] Export d'un carnet complet en PDF multi-pages hors-ligne *(test instrumenté validé sur SM-T510)*
+- [x] Sauvegarde / restauration dans le coffre `.pilmil` via `pilmil-core`
+- [ ] Évaluation du portage iOS / Desktop via Kotlin Multiplatform *(non fait)*

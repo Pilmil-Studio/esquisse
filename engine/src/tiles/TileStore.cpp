@@ -549,6 +549,13 @@ void TileStore::trim(int level) {
     publishMemoryStats();
 }
 
+std::size_t TileStore::releaseMemory() {
+    trim(2);
+    const std::size_t freed = pool_.releaseEmptyChunks();
+    publishMemoryStats();
+    return freed;
+}
+
 TileState TileStore::state(TileKey key) const noexcept {
     const std::uint32_t idx = findEntry(key);
     if (idx == kInvalidIndex) {

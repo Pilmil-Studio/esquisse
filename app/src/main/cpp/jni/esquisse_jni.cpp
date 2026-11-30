@@ -1,112 +1,874 @@
-#include "render/GlCanvasEngine.hpp"
+#include "esquisse_engine.h"
+#include "GlesRenderBackend.hpp"
+#include "core/RenderBackend.hpp"
+#include "doc/doc_state.hpp"
+#include "render_cpu/CpuRenderBackend.hpp"
 
 #include <jni.h>
 
-using esquisse::GlCanvasEngine;
+#include <algorithm>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace {
+
+constexpr int kSampleFloatStride = 6;
+constexpr std::size_t kInitialScratchCapacity = 256u;
+
+struct NativeHandle {
+    es_engine* engine = nullptr;
+    std::unique_ptr<esquisse::RenderBackend> backend;
+    std::vector<float> floatScratch;
+    std::vector<double> doubleScratch;
+    std::vector<es_raw_sample> sampleScratch;
+    // Tampon d'octets réutilisé pour les sorties (pipette, miniatures, bandes) : pas d'allocation par appel.
+    std::vector<std::uint8_t> byteScratch;
+};
+
+NativeHandle* fromJlong(jlong handle) noexcept {
+    return reinterpret_cast<NativeHandle*>(handle);
+}
+
+bool readMatrix9(JNIEnv* env, jfloatArray arr, float out[9]) noexcept {
+    if (arr == nullptr || env->GetArrayLength(arr) < 9) {
+        return false;
+    }
+    env->GetFloatArrayRegion(arr, 0, 9, out);
+    return !env->ExceptionCheck();
+}
+
+const es_raw_sample* unpackSamples(
+    JNIEnv* env,
+    NativeHandle* h,
+    jfloatArray floats,
+    jdoubleArray timestamps,
+    jint count
+) {
+    if (count <= 0 || floats == nullptr || timestamps == nullptr) {
+        return nullptr;
+    }
+    const jint floatNeed = count * kSampleFloatStride;
+    if (env->GetArrayLength(floats) < floatNeed || env->GetArrayLength(timestamps) < count) {
+        return nullptr;
+    }
+
+    const std::size_t uCount = static_cast<std::size_t>(count);
+    const std::size_t uFloats = static_cast<std::size_t>(floatNeed);
+    if (h->floatScratch.size() < uFloats) {
+        h->floatScratch.resize(uFloats);
+    }
+    if (h->doubleScratch.size() < uCount) {
+        h->doubleScratch.resize(uCount);
+    }
+    if (h->sampleScratch.size() < uCount) {
+        h->sampleScratch.resize(uCount);
+    }
+
+    env->GetFloatArrayRegion(floats, 0, floatNeed, h->floatScratch.data());
+    env->GetDoubleArrayRegion(timestamps, 0, count, h->doubleScratch.data());
+    if (env->ExceptionCheck()) {
+        return nullptr;
+    }
+
+    const float* f = h->floatScratch.data();
+    const double* t = h->doubleScratch.data();
+    es_raw_sample* dst = h->sampleScratch.data();
+    for (jint i = 0; i < count; ++i) {
+        const jint base = i * kSampleFloatStride;
+        dst[i].sx = f[base + 0];
+        dst[i].sy = f[base + 1];
+        dst[i].t_ms = t[i];
+        dst[i].pressure = f[base + 2];
+        dst[i].touch_major = f[base + 3];
+        dst[i].tilt = f[base + 4];
+        dst[i].orientation = f[base + 5];
+    }
+    return dst;
+}
+
+es_engine* engineOf(jlong handle) noexcept {
+    auto* h = fromJlong(handle);
+    return h != nullptr ? h->engine : nullptr;
+}
+
+// Prépare le tampon d'octets réutilisable (agrandi seulement si besoin).
+std::uint8_t* scratchBytes(NativeHandle* h, std::size_t size) {
+    if (h->byteScratch.size() < size) {
+        h->byteScratch.resize(size);
+    }
+    return h->byteScratch.data();
+}
+
+// Recopie [size] octets du tampon vers le tableau Java, si l'appel natif a réussi.
+bool copyOut(JNIEnv* env, jbyteArray out, const std::uint8_t* src, std::size_t size) {
+    if (out == nullptr || static_cast<std::size_t>(env->GetArrayLength(out)) < size) {
+        return false;
+    }
+    env->SetByteArrayRegion(out, 0, static_cast<jsize>(size), reinterpret_cast<const jbyte*>(src));
+    return !env->ExceptionCheck();
+}
+
+void writeDims(JNIEnv* env, jintArray dims, int w, int hh) {
+    if (dims != nullptr && env->GetArrayLength(dims) >= 2) {
+        const jint v[2] = {w, hh};
+        env->SetIntArrayRegion(dims, 0, 2, v);
+    }
+}
+
+// Chaîne Java -> std::string UTF-8 ; false si null ou échec.
+bool readString(JNIEnv* env, jstring js, std::string& out) {
+    if (js == nullptr) {
+        return false;
+    }
+    const char* c = env->GetStringUTFChars(js, nullptr);
+    if (c == nullptr) {
+        return false;
+    }
+    out.assign(c);
+    env->ReleaseStringUTFChars(js, c);
+    return true;
+}
+
+} // namespace
 
 extern "C" {
 
+static jlong createHandle(bool headless, jlong budgetBytes, jint canvasW, jint canvasH, jfloat dpPerPx) {
+    if (budgetBytes <= 0 || canvasW <= 0 || canvasH <= 0) {
+        return 0;
+    }
+    auto handle = std::make_unique<NativeHandle>();
+    if (headless) {
+        // Rendu CPU jamais initialisé (pas d'es_gl_init) : aucun tampon pleine toile, lecture des tuiles seule.
+        handle->backend = std::make_unique<esquisse::CpuRenderBackend>();
+    } else {
+        handle->backend = esquisse::createGlesRenderBackend();
+    }
+    if (!handle->backend) {
+        return 0;
+    }
+
+    es_config cfg{};
+    cfg.budget_bytes = static_cast<uint32_t>(std::min<jlong>(budgetBytes, 0xFFFFFFFFLL));
+    cfg.canvas_w = static_cast<uint32_t>(canvasW);
+    cfg.canvas_h = static_cast<uint32_t>(canvasH);
+    cfg.dp_per_px = dpPerPx;
+
+    handle->engine = es_engine_create(&cfg, static_cast<esquisse::RenderBackend*>(handle->backend.get()));
+    if (handle->engine == nullptr) {
+        return 0;
+    }
+
+    handle->floatScratch.resize(kInitialScratchCapacity * kSampleFloatStride);
+    handle->doubleScratch.resize(kInitialScratchCapacity);
+    handle->sampleScratch.resize(kInitialScratchCapacity);
+    return reinterpret_cast<jlong>(handle.release());
+}
+
 JNIEXPORT jlong JNICALL
-Java_fr_esquisse_app_canvas_NativeCanvasBridge_nativeCreate(
-    JNIEnv*, jobject, jint canvasWidth, jint canvasHeight
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeCreate(
+    JNIEnv*, jobject,
+    jlong budgetBytes, jint canvasW, jint canvasH, jfloat dpPerPx
 ) {
-    return reinterpret_cast<jlong>(new GlCanvasEngine(canvasWidth, canvasHeight));
+    return createHandle(false, budgetBytes, canvasW, canvasH, dpPerPx);
 }
 
-JNIEXPORT void JNICALL
-Java_fr_esquisse_app_canvas_NativeCanvasBridge_nativeDestroy(JNIEnv*, jobject, jlong handle) {
-    delete reinterpret_cast<GlCanvasEngine*>(handle);
-}
-
-JNIEXPORT void JNICALL
-Java_fr_esquisse_app_canvas_NativeCanvasBridge_nativeOnSurfaceCreated(JNIEnv*, jobject, jlong handle) {
-    if (auto* engine = reinterpret_cast<GlCanvasEngine*>(handle)) {
-        engine->onSurfaceCreated();
-    }
-}
-
-JNIEXPORT void JNICALL
-Java_fr_esquisse_app_canvas_NativeCanvasBridge_nativeOnSurfaceChanged(
-    JNIEnv*, jobject, jlong handle, jint width, jint height
+JNIEXPORT jlong JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeCreateHeadless(
+    JNIEnv*, jobject,
+    jlong budgetBytes, jint canvasW, jint canvasH, jfloat dpPerPx
 ) {
-    if (auto* engine = reinterpret_cast<GlCanvasEngine*>(handle)) {
-        engine->onSurfaceChanged(width, height);
-    }
+    return createHandle(true, budgetBytes, canvasW, canvasH, dpPerPx);
 }
 
 JNIEXPORT void JNICALL
-Java_fr_esquisse_app_canvas_NativeCanvasBridge_nativeOnDrawFrame(JNIEnv*, jobject, jlong handle) {
-    if (auto* engine = reinterpret_cast<GlCanvasEngine*>(handle)) {
-        engine->onDrawFrame();
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeDestroy(JNIEnv*, jobject, jlong handle) {
+    auto* h = fromJlong(handle);
+    if (h == nullptr) {
+        return;
     }
+    if (h->engine != nullptr) {
+        es_engine_destroy(h->engine);
+        h->engine = nullptr;
+    }
+    // Détruit le rendu après le moteur conformément au contrat.
+    h->backend.reset();
+    delete h;
 }
 
-JNIEXPORT void JNICALL
-Java_fr_esquisse_app_canvas_NativeCanvasBridge_nativeSetCamera(
-    JNIEnv*, jobject, jlong handle, jfloat panX, jfloat panY, jfloat zoom, jfloat rotationRad
+JNIEXPORT jint JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeDocOpen(
+    JNIEnv* env, jobject, jlong handle, jstring dir
 ) {
-    if (auto* engine = reinterpret_cast<GlCanvasEngine*>(handle)) {
-        engine->setCamera(panX, panY, zoom, rotationRad);
+    auto* h = fromJlong(handle);
+    if (h == nullptr || h->engine == nullptr || dir == nullptr) {
+        return ES_ERR_ARGUMENT;
     }
+    const char* cDir = env->GetStringUTFChars(dir, nullptr);
+    if (cDir == nullptr) {
+        return ES_ERR_MEMORY;
+    }
+    const int rc = es_doc_open(h->engine, cDir);
+    env->ReleaseStringUTFChars(dir, cDir);
+    return rc;
 }
 
-JNIEXPORT void JNICALL
-Java_fr_esquisse_app_canvas_NativeCanvasBridge_nativeBeginStroke(
-    JNIEnv*, jobject, jlong handle,
-    jfloat x, jfloat y, jdouble timestampMs, jfloat pressure,
-    jint rgba, jfloat radius, jfloat opacity, jint brushType
+JNIEXPORT jint JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeDocCheckpoint(JNIEnv*, jobject, jlong handle) {
+    auto* h = fromJlong(handle);
+    return (h != nullptr && h->engine != nullptr) ? es_doc_checkpoint(h->engine) : ES_ERR_ARGUMENT;
+}
+
+JNIEXPORT jint JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeDocClose(JNIEnv*, jobject, jlong handle) {
+    auto* h = fromJlong(handle);
+    return (h != nullptr && h->engine != nullptr) ? es_doc_close(h->engine) : ES_ERR_ARGUMENT;
+}
+
+JNIEXPORT jint JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeLayerAdd(
+    JNIEnv*, jobject, jlong handle, jint index
 ) {
-    if (auto* engine = reinterpret_cast<GlCanvasEngine*>(handle)) {
-        engine->beginStroke(x, y, timestampMs, pressure,
-                            static_cast<uint32_t>(rgba), radius, opacity, brushType);
-    }
+    auto* h = fromJlong(handle);
+    return (h != nullptr && h->engine != nullptr) ? es_layer_add(h->engine, index) : ES_ERR_ARGUMENT;
 }
 
-JNIEXPORT void JNICALL
-Java_fr_esquisse_app_canvas_NativeCanvasBridge_nativeMoveStroke(
-    JNIEnv*, jobject, jlong handle, jfloat x, jfloat y, jdouble timestampMs, jfloat pressure
+JNIEXPORT jint JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeLayerRemove(
+    JNIEnv*, jobject, jlong handle, jint id
 ) {
-    if (auto* engine = reinterpret_cast<GlCanvasEngine*>(handle)) {
-        engine->moveStroke(x, y, timestampMs, pressure);
+    auto* h = fromJlong(handle);
+    return (h != nullptr && h->engine != nullptr) ? es_layer_remove(h->engine, id) : ES_ERR_ARGUMENT;
+}
+
+JNIEXPORT jint JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeLayerSetActive(
+    JNIEnv*, jobject, jlong handle, jint id
+) {
+    auto* h = fromJlong(handle);
+    return (h != nullptr && h->engine != nullptr) ? es_layer_set_active(h->engine, id) : ES_ERR_ARGUMENT;
+}
+
+JNIEXPORT jint JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeLayerSetProps(
+    JNIEnv*, jobject, jlong handle, jint id, jfloat opacity, jint blendMode,
+    jboolean visible, jboolean alphaLock, jboolean clip
+) {
+    auto* h = fromJlong(handle);
+    if (h == nullptr || h->engine == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    return es_layer_set_props(
+        h->engine, id, opacity, blendMode,
+        visible == JNI_TRUE ? 1 : 0,
+        alphaLock == JNI_TRUE ? 1 : 0,
+        clip == JNI_TRUE ? 1 : 0
+    );
+}
+
+JNIEXPORT jint JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeStrokeBegin(
+    JNIEnv* env, jobject, jlong handle,
+    jint brush, jfloat baseRadius, jint color, jfloat opacity, jlong seed,
+    jfloatArray viewScreenToCanvas,
+    jfloat sx, jfloat sy, jdouble tMs, jfloat pressure,
+    jfloat touchMajor, jfloat tilt, jfloat orientation
+) {
+    auto* h = fromJlong(handle);
+    if (h == nullptr || h->engine == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    float view[9];
+    if (!readMatrix9(env, viewScreenToCanvas, view)) {
+        return ES_ERR_ARGUMENT;
+    }
+    es_raw_sample first{};
+    first.sx = sx;
+    first.sy = sy;
+    first.t_ms = tMs;
+    first.pressure = pressure;
+    first.touch_major = touchMajor;
+    first.tilt = tilt;
+    first.orientation = orientation;
+
+    return es_stroke_begin(
+        h->engine, brush, baseRadius, static_cast<uint32_t>(color), opacity,
+        static_cast<uint64_t>(seed), view, &first
+    );
+}
+
+JNIEXPORT jint JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeStrokeAdd(
+    JNIEnv* env, jobject, jlong handle,
+    jfloatArray floats, jdoubleArray timestamps, jint count
+) {
+    auto* h = fromJlong(handle);
+    if (h == nullptr || h->engine == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    const es_raw_sample* samples = unpackSamples(env, h, floats, timestamps, count);
+    if (samples == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    return es_stroke_add(h->engine, samples, count);
+}
+
+JNIEXPORT jint JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeStrokeCancel(JNIEnv*, jobject, jlong handle) {
+    auto* h = fromJlong(handle);
+    return (h != nullptr && h->engine != nullptr) ? es_stroke_cancel(h->engine) : ES_ERR_ARGUMENT;
+}
+
+JNIEXPORT jint JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeStrokeEnd(JNIEnv*, jobject, jlong handle) {
+    auto* h = fromJlong(handle);
+    return (h != nullptr && h->engine != nullptr) ? es_stroke_end(h->engine) : ES_ERR_ARGUMENT;
+}
+
+JNIEXPORT jint JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeUndo(JNIEnv*, jobject, jlong handle) {
+    auto* h = fromJlong(handle);
+    return (h != nullptr && h->engine != nullptr) ? es_undo(h->engine) : ES_ERR_ARGUMENT;
+}
+
+JNIEXPORT jint JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeRedo(JNIEnv*, jobject, jlong handle) {
+    auto* h = fromJlong(handle);
+    return (h != nullptr && h->engine != nullptr) ? es_redo(h->engine) : ES_ERR_ARGUMENT;
+}
+
+JNIEXPORT jint JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeGlInit(JNIEnv*, jobject, jlong handle) {
+    auto* h = fromJlong(handle);
+    return (h != nullptr && h->engine != nullptr) ? es_gl_init(h->engine) : ES_ERR_ARGUMENT;
+}
+
+JNIEXPORT void JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeGlRelease(JNIEnv*, jobject, jlong handle) {
+    auto* h = fromJlong(handle);
+    if (h != nullptr && h->engine != nullptr) {
+        es_gl_release(h->engine);
     }
 }
 
 JNIEXPORT void JNICALL
-Java_fr_esquisse_app_canvas_NativeCanvasBridge_nativeEndStroke(JNIEnv*, jobject, jlong handle) {
-    if (auto* engine = reinterpret_cast<GlCanvasEngine*>(handle)) {
-        engine->endStroke();
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeRenderFront(
+    JNIEnv* env, jobject, jlong handle,
+    jfloatArray viewCanvasToScreen,
+    jfloatArray predFloats, jdoubleArray predTimestamps, jint predCount
+) {
+    auto* h = fromJlong(handle);
+    if (h == nullptr || h->engine == nullptr) {
+        return;
+    }
+    float view[9];
+    if (!readMatrix9(env, viewCanvasToScreen, view)) {
+        return;
+    }
+    const es_raw_sample* predicted = nullptr;
+    jint n = 0;
+    if (predCount > 0 && predFloats != nullptr && predTimestamps != nullptr) {
+        predicted = unpackSamples(env, h, predFloats, predTimestamps, predCount);
+        if (predicted != nullptr) {
+            n = predCount;
+        }
+    }
+    es_render_front(h->engine, view, predicted, n);
+}
+
+JNIEXPORT void JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeRenderFull(
+    JNIEnv* env, jobject, jlong handle, jfloatArray viewCanvasToScreen
+) {
+    auto* h = fromJlong(handle);
+    if (h == nullptr || h->engine == nullptr) {
+        return;
+    }
+    float view[9];
+    if (!readMatrix9(env, viewCanvasToScreen, view)) {
+        return;
+    }
+    es_render_full(h->engine, view);
+}
+
+JNIEXPORT void JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeTrim(
+    JNIEnv*, jobject, jlong handle, jint level
+) {
+    auto* h = fromJlong(handle);
+    if (h != nullptr && h->engine != nullptr) {
+        es_trim(h->engine, level);
     }
 }
 
 JNIEXPORT void JNICALL
-Java_fr_esquisse_app_canvas_NativeCanvasBridge_nativeCancelStroke(JNIEnv*, jobject, jlong handle) {
-    if (auto* engine = reinterpret_cast<GlCanvasEngine*>(handle)) {
-        engine->cancelStroke();
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeMemStatsGet(
+    JNIEnv* env, jobject, jlong handle, jlongArray outStats
+) {
+    auto* h = fromJlong(handle);
+    if (h == nullptr || h->engine == nullptr || outStats == nullptr || env->GetArrayLength(outStats) < 8) {
+        return;
+    }
+    es_mem_stats st{};
+    es_mem_stats_get(h->engine, &st);
+    const jlong values[8] = {
+        static_cast<jlong>(st.pool_used),
+        static_cast<jlong>(st.pool_total),
+        static_cast<jlong>(st.arena_bytes),
+        static_cast<jlong>(st.undo_ram_bytes),
+        static_cast<jlong>(st.tiles_hot),
+        static_cast<jlong>(st.tiles_warm),
+        static_cast<jlong>(st.tiles_cold),
+        static_cast<jlong>(st.readback_pending),
+    };
+    env->SetLongArrayRegion(outStats, 0, 8, values);
+}
+
+// ===================================== API v2 =====================================
+
+#define ES_JNI(ret, name) JNIEXPORT ret JNICALL Java_fr_pilmil_esquisse_engine_EsquisseEngine_##name
+
+ES_JNI(jint, nativeLayerCount)(JNIEnv*, jobject, jlong handle) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_layer_count(e) : ES_ERR_ARGUMENT;
+}
+
+// ints = [id, blend, visible, alphaLock, clip], floats = [opacité]. Renvoie le nom, ou null si erreur.
+ES_JNI(jstring, nativeLayerGet)(JNIEnv* env, jobject, jlong handle, jint index, jintArray ints, jfloatArray floats) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr || ints == nullptr || floats == nullptr || env->GetArrayLength(ints) < 5 ||
+        env->GetArrayLength(floats) < 1) {
+        return nullptr;
+    }
+    es_layer_info info{};
+    if (es_layer_get(e, index, &info) != ES_OK) {
+        return nullptr;
+    }
+    const jint iv[5] = {info.id, info.blend_mode, info.visible, info.alpha_lock, info.clip};
+    env->SetIntArrayRegion(ints, 0, 5, iv);
+    env->SetFloatArrayRegion(floats, 0, 1, &info.opacity);
+    info.name[sizeof(info.name) - 1] = '\0';
+    return env->NewStringUTF(info.name);
+}
+
+ES_JNI(jint, nativeLayerMove)(JNIEnv*, jobject, jlong handle, jint id, jint newIndex) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_layer_move(e, id, newIndex) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeLayerSetName)(JNIEnv* env, jobject, jlong handle, jint id, jstring name) {
+    es_engine* e = engineOf(handle);
+    std::string utf8;
+    if (e == nullptr || !readString(env, name, utf8)) {
+        return ES_ERR_ARGUMENT;
+    }
+    return es_layer_set_name(e, id, utf8.c_str());
+}
+
+ES_JNI(jint, nativeLayerThumbnail)(
+    JNIEnv* env, jobject, jlong handle, jint id, jint maxSide, jbyteArray out, jintArray dims
+) {
+    auto* h = fromJlong(handle);
+    if (h == nullptr || h->engine == nullptr || maxSide <= 0 || maxSide > 1024) {
+        return ES_ERR_ARGUMENT;
+    }
+    const std::size_t size = static_cast<std::size_t>(maxSide) * maxSide * 4u;
+    std::uint8_t* buf = scratchBytes(h, size);
+    int w = 0, hh = 0;
+    const int rc = es_layer_thumbnail(h->engine, id, maxSide, buf, &w, &hh);
+    if (rc != ES_OK) {
+        return rc;
+    }
+    if (!copyOut(env, out, buf, static_cast<std::size_t>(w) * hh * 4u)) {
+        return ES_ERR_ARGUMENT;
+    }
+    writeDims(env, dims, w, hh);
+    return ES_OK;
+}
+
+ES_JNI(jint, nativeSetSymmetry)(JNIEnv*, jobject, jlong handle, jint mode, jfloat cx, jfloat cy, jint count) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_set_symmetry(e, mode, cx, cy, count) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeSetStabilization)(JNIEnv*, jobject, jlong handle, jfloat amount) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_set_stabilization(e, amount) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeStrokeConstrain)(JNIEnv*, jobject, jlong handle, jint constrained) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_stroke_constrain(e, constrained) : ES_ERR_ARGUMENT;
+}
+
+static_assert(ES_QUICKSHAPE_HOLD_MS == 1000, "EsquisseConstants.QUICKSHAPE_HOLD_MS doit rester égal à ES_QUICKSHAPE_HOLD_MS");
+
+ES_JNI(jint, nativeStrokeShapeState)(JNIEnv*, jobject, jlong handle) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_stroke_shape_state(e) : 0;
+}
+
+ES_JNI(jint, nativeSetInputOptions)(JNIEnv*, jobject, jlong handle, jfloat pullDp, jint quickShape) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_set_input_options(e, pullDp, quickShape) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeSetPresentOptions)(
+    JNIEnv*, jobject, jlong handle, jint paper, jfloat grain, jint grayscale, jint grid, jfloat spacing, jint gridColor
+) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr
+        ? es_set_present_options(e, static_cast<uint32_t>(paper), grain, grayscale, grid, spacing,
+                                 static_cast<uint32_t>(gridColor))
+        : ES_ERR_ARGUMENT;
+}
+
+// Couleur 0xAARRGGBB (0..2^32-1) ou code d'erreur négatif.
+ES_JNI(jlong, nativePickColor)(JNIEnv*, jobject, jlong handle, jfloat cx, jfloat cy) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    uint32_t argb = 0;
+    const int rc = es_pick_color(e, cx, cy, &argb);
+    return rc == ES_OK ? static_cast<jlong>(argb) : static_cast<jlong>(rc);
+}
+
+ES_JNI(jint, nativeReadCompositePatch)(
+    JNIEnv* env, jobject, jlong handle, jint x, jint y, jint w, jint hh, jbyteArray out
+) {
+    auto* h = fromJlong(handle);
+    if (h == nullptr || h->engine == nullptr || w <= 0 || hh <= 0 || w > 256 || hh > 256) {
+        return ES_ERR_ARGUMENT;
+    }
+    const std::size_t size = static_cast<std::size_t>(w) * hh * 4u;
+    std::uint8_t* buf = scratchBytes(h, size);
+    const int rc = es_read_composite_patch(h->engine, x, y, w, hh, buf);
+    if (rc != ES_OK) {
+        return rc;
+    }
+    return copyOut(env, out, buf, size) ? ES_OK : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeFill)(
+    JNIEnv*, jobject, jlong handle, jfloat cx, jfloat cy, jint argb, jfloat tol, jint gapPx, jint refAll
+) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_fill(e, cx, cy, static_cast<uint32_t>(argb), tol, gapPx, refAll) : ES_ERR_ARGUMENT;
+}
+
+// rgba : ByteBuffer direct (RGBA8 non prémultiplié, w * h * 4 octets).
+ES_JNI(jint, nativeImportImage)(JNIEnv* env, jobject, jlong handle, jobject rgba, jint w, jint hh, jint mode) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr || rgba == nullptr || w <= 0 || hh <= 0) {
+        return ES_ERR_ARGUMENT;
+    }
+    const auto* data = static_cast<const uint8_t*>(env->GetDirectBufferAddress(rgba));
+    if (data == nullptr || static_cast<std::int64_t>(env->GetDirectBufferCapacity(rgba)) <
+                               static_cast<std::int64_t>(w) * hh * 4) {
+        return ES_ERR_ARGUMENT;
+    }
+    return es_import_image(e, data, w, hh, mode);
+}
+
+ES_JNI(jint, nativeExportOra)(JNIEnv* env, jobject, jlong handle, jstring path) {
+    es_engine* e = engineOf(handle);
+    std::string p;
+    return (e != nullptr && readString(env, path, p)) ? es_export_ora(e, p.c_str()) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeExportPng)(JNIEnv* env, jobject, jlong handle, jstring path, jint withPaper) {
+    es_engine* e = engineOf(handle);
+    std::string p;
+    return (e != nullptr && readString(env, path, p)) ? es_export_png(e, p.c_str(), withPaper) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeExportJpg)(JNIEnv* env, jobject, jlong handle, jstring path, jint quality) {
+    es_engine* e = engineOf(handle);
+    std::string p;
+    return (e != nullptr && readString(env, path, p)) ? es_export_jpg(e, p.c_str(), quality) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeExportBand)(
+    JNIEnv* env, jobject, jlong handle, jfloat scale, jint y0, jint rows, jbyteArray out, jint outSize
+) {
+    auto* h = fromJlong(handle);
+    if (h == nullptr || h->engine == nullptr || rows <= 0 || outSize <= 0) {
+        return ES_ERR_ARGUMENT;
+    }
+    std::uint8_t* buf = scratchBytes(h, static_cast<std::size_t>(outSize));
+    const int rc = es_export_band(h->engine, scale, y0, rows, buf);
+    if (rc != ES_OK) {
+        return rc;
+    }
+    return copyOut(env, out, buf, static_cast<std::size_t>(outSize)) ? ES_OK : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeRenderThumbnail)(JNIEnv* env, jobject, jlong handle, jint maxSide, jbyteArray out, jintArray dims) {
+    auto* h = fromJlong(handle);
+    if (h == nullptr || h->engine == nullptr || maxSide <= 0 || maxSide > 2048) {
+        return ES_ERR_ARGUMENT;
+    }
+    std::uint8_t* buf = scratchBytes(h, static_cast<std::size_t>(maxSide) * maxSide * 4u);
+    int w = 0, hh = 0;
+    const int rc = es_render_thumbnail(h->engine, maxSide, buf, &w, &hh);
+    if (rc != ES_OK) {
+        return rc;
+    }
+    if (!copyOut(env, out, buf, static_cast<std::size_t>(w) * hh * 4u)) {
+        return ES_ERR_ARGUMENT;
+    }
+    writeDims(env, dims, w, hh);
+    return ES_OK;
+}
+
+ES_JNI(jint, nativeHistoryCount)(JNIEnv*, jobject, jlong handle) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_history_count(e) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeHistoryFork)(JNIEnv* env, jobject, jlong handle, jint step, jstring destDir) {
+    es_engine* e = engineOf(handle);
+    std::string d;
+    return (e != nullptr && readString(env, destDir, d)) ? es_history_fork(e, step, d.c_str()) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeHistoryPreview)(
+    JNIEnv* env, jobject, jlong handle, jint step, jint maxSide, jbyteArray out, jintArray dims
+) {
+    auto* h = fromJlong(handle);
+    if (h == nullptr || h->engine == nullptr || maxSide <= 0 || maxSide > 1024) {
+        return ES_ERR_ARGUMENT;
+    }
+    std::uint8_t* buf = scratchBytes(h, static_cast<std::size_t>(maxSide) * maxSide * 4u);
+    int w = 0, hh = 0;
+    const int rc = es_history_preview(h->engine, step, maxSide, buf, &w, &hh);
+    if (rc != ES_OK) {
+        return rc;
+    }
+    if (!copyOut(env, out, buf, static_cast<std::size_t>(w) * hh * 4u)) {
+        return ES_ERR_ARGUMENT;
+    }
+    writeDims(env, dims, w, hh);
+    return ES_OK;
+}
+
+ES_JNI(jint, nativeTimelapseOpen)(JNIEnv*, jobject, jlong handle, jint maxSide, jint strokesPerFrame) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_timelapse_open(e, maxSide, strokesPerFrame) : ES_ERR_ARGUMENT;
+}
+
+// Renvoie 1 (image copiée dans out), 0 (fin) ou une erreur négative.
+ES_JNI(jint, nativeTimelapseNext)(JNIEnv* env, jobject, jlong handle, jbyteArray out, jintArray dims) {
+    auto* h = fromJlong(handle);
+    if (h == nullptr || h->engine == nullptr || out == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    const std::size_t size = static_cast<std::size_t>(env->GetArrayLength(out));
+    std::uint8_t* buf = scratchBytes(h, size);
+    int w = 0, hh = 0;
+    const int rc = es_timelapse_next(h->engine, buf, &w, &hh);
+    if (rc != 1) {
+        return rc;
+    }
+    if (!copyOut(env, out, buf, static_cast<std::size_t>(w) * hh * 4u)) {
+        return ES_ERR_ARGUMENT;
+    }
+    writeDims(env, dims, w, hh);
+    return 1;
+}
+
+ES_JNI(void, nativeTimelapseClose)(JNIEnv*, jobject, jlong handle) {
+    es_engine* e = engineOf(handle);
+    if (e != nullptr) {
+        es_timelapse_close(e);
     }
 }
 
-JNIEXPORT jboolean JNICALL
-Java_fr_esquisse_app_canvas_NativeCanvasBridge_nativeUndo(JNIEnv*, jobject, jlong handle) {
-    auto* engine = reinterpret_cast<GlCanvasEngine*>(handle);
-    return (engine && engine->undo()) ? JNI_TRUE : JNI_FALSE;
+ES_JNI(void, nativeHistoryPreviewEnd)(JNIEnv*, jobject, jlong handle) {
+    es_engine* e = engineOf(handle);
+    if (e != nullptr) {
+        es_history_preview_end(e);
+    }
 }
 
-JNIEXPORT jboolean JNICALL
-Java_fr_esquisse_app_canvas_NativeCanvasBridge_nativeRedo(JNIEnv*, jobject, jlong handle) {
-    auto* engine = reinterpret_cast<GlCanvasEngine*>(handle);
-    return (engine && engine->redo()) ? JNI_TRUE : JNI_FALSE;
+ES_JNI(jint, nativeIdle)(JNIEnv*, jobject, jlong handle, jint budgetUs) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_idle(e, budgetUs) : 0;
 }
 
-JNIEXPORT jboolean JNICALL
-Java_fr_esquisse_app_canvas_NativeCanvasBridge_nativeCanUndo(JNIEnv*, jobject, jlong handle) {
-    auto* engine = reinterpret_cast<GlCanvasEngine*>(handle);
-    return (engine && engine->canUndo()) ? JNI_TRUE : JNI_FALSE;
+// --- Fonctions sans moteur (classe EsquisseFiles) ---
+
+// warnings : tableau d'octets UTF-8 rempli par le moteur (avertissements séparés par '\n').
+JNIEXPORT jint JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseFiles_nativeImportDocument(
+    JNIEnv* env, jclass, jstring src, jstring dest, jint maxSide, jbyteArray warnings
+) {
+    std::string s, d;
+    if (!readString(env, src, s) || !readString(env, dest, d) || warnings == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    const jsize cap = env->GetArrayLength(warnings);
+    std::vector<char> buf(static_cast<std::size_t>(cap > 0 ? cap : 1), '\0');
+    const int rc = es_import_document(s.c_str(), d.c_str(), maxSide, buf.data(), static_cast<int>(buf.size()));
+    if (cap > 0) {
+        env->SetByteArrayRegion(warnings, 0, cap, reinterpret_cast<const jbyte*>(buf.data()));
+    }
+    return rc;
 }
 
-JNIEXPORT jboolean JNICALL
-Java_fr_esquisse_app_canvas_NativeCanvasBridge_nativeCanRedo(JNIEnv*, jobject, jlong handle) {
-    auto* engine = reinterpret_cast<GlCanvasEngine*>(handle);
-    return (engine && engine->canRedo()) ? JNI_TRUE : JNI_FALSE;
+// Dimensions de la toile d'un document existant : dims = [largeur, hauteur].
+JNIEXPORT jint JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseFiles_nativeReadDocSize(JNIEnv* env, jclass, jstring dir, jintArray dims) {
+    std::string d;
+    if (!readString(env, dir, d)) {
+        return ES_ERR_ARGUMENT;
+    }
+    esquisse::DocState st;
+    if (esquisse::loadDocState(d, st) != esquisse::DocStatus::Ok) {
+        return ES_ERR_CORRUPTED;
+    }
+    writeDims(env, dims, static_cast<int>(st.canvas_width), static_cast<int>(st.canvas_height));
+    return ES_OK;
 }
+
+// Conversion RGBA8 -> YUV 4:2:0 (BT.601, plage limitée), mêmes formules entières que
+// RgbaToYuvConverter.kt. Écrit directement dans les plans (tampons directs), sans allocation.
+// Renvoie 0 si les tampons ne sont pas utilisables : l'appelant retombe alors sur Kotlin.
+namespace {
+
+inline std::uint8_t clampLimited(int v, int lo, int hi) {
+    return static_cast<std::uint8_t>(v < lo ? lo : (v > hi ? hi : v));
+}
+
+inline std::uint8_t yOf(int r, int g, int b) {
+    return clampLimited(((66 * r + 129 * g + 25 * b + 128) >> 8) + 16, 16, 235);
+}
+
+inline std::uint8_t uOf(int r, int g, int b) {
+    return clampLimited(((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128, 16, 240);
+}
+
+inline std::uint8_t vOf(int r, int g, int b) {
+    return clampLimited(((112 * r - 94 * g - 18 * b + 128) >> 8) + 128, 16, 240);
+}
+
+struct PlaneView {
+    std::uint8_t* base = nullptr;
+    int rowStride = 0;
+    int pixelStride = 0;
+};
+
+bool planeView(JNIEnv* env, jobject buf, jint offset, jint rowStride, jint pixelStride,
+               int rows, int cols, PlaneView& out) {
+    if (buf == nullptr || offset < 0 || rowStride <= 0 || pixelStride <= 0 || rows <= 0 || cols <= 0) {
+        return false;
+    }
+    auto* addr = static_cast<std::uint8_t*>(env->GetDirectBufferAddress(buf));
+    const jlong cap = env->GetDirectBufferCapacity(buf);
+    if (addr == nullptr || cap < 0) {
+        return false;
+    }
+    const jlong last = static_cast<jlong>(offset) + static_cast<jlong>(rows - 1) * rowStride +
+                       static_cast<jlong>(cols - 1) * pixelStride;
+    if (last >= cap) {
+        return false;
+    }
+    out.base = addr + offset;
+    out.rowStride = rowStride;
+    out.pixelStride = pixelStride;
+    return true;
+}
+
+} // namespace
+
+JNIEXPORT jint JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseFiles_nativeRgbaToYuv420(
+    JNIEnv* env, jclass, jbyteArray rgba, jint srcW, jint srcH, jint dstW, jint dstH,
+    jobject yBuf, jint yOff, jint yRow, jint yPix,
+    jobject uBuf, jint uOff, jint uRow, jint uPix,
+    jobject vBuf, jint vOff, jint vRow, jint vPix
+) {
+    if (rgba == nullptr || srcW <= 0 || srcH <= 0 || dstW <= 0 || dstH <= 0 || (dstW & 1) != 0 ||
+        (dstH & 1) != 0 || env->GetArrayLength(rgba) < static_cast<jsize>(srcW) * srcH * 4) {
+        return 0;
+    }
+    PlaneView yp, up, vp;
+    if (!planeView(env, yBuf, yOff, yRow, yPix, dstH, dstW, yp) ||
+        !planeView(env, uBuf, uOff, uRow, uPix, dstH / 2, dstW / 2, up) ||
+        !planeView(env, vBuf, vOff, vRow, vPix, dstH / 2, dstW / 2, vp)) {
+        return 0;
+    }
+    void* raw = env->GetPrimitiveArrayCritical(rgba, nullptr);
+    if (raw == nullptr) {
+        return 0;
+    }
+    const auto* src = static_cast<const std::uint8_t*>(raw);
+    const int activeW = std::min(srcW, dstW);
+    const int activeH = std::min(srcH, dstH);
+
+    for (int y = 0; y < dstH; ++y) {
+        std::uint8_t* row = yp.base + static_cast<std::size_t>(y) * yp.rowStride;
+        if (y < activeH) {
+            const std::uint8_t* s = src + static_cast<std::size_t>(y) * srcW * 4u;
+            if (yp.pixelStride == 1) {
+                for (int x = 0; x < activeW; ++x) {
+                    row[x] = yOf(s[4 * x], s[4 * x + 1], s[4 * x + 2]);
+                }
+                for (int x = activeW; x < dstW; ++x) {
+                    row[x] = 16;
+                }
+            } else {
+                for (int x = 0; x < activeW; ++x) {
+                    row[static_cast<std::size_t>(x) * yp.pixelStride] = yOf(s[4 * x], s[4 * x + 1], s[4 * x + 2]);
+                }
+                for (int x = activeW; x < dstW; ++x) {
+                    row[static_cast<std::size_t>(x) * yp.pixelStride] = 16;
+                }
+            }
+        } else {
+            for (int x = 0; x < dstW; ++x) {
+                row[static_cast<std::size_t>(x) * yp.pixelStride] = 16;
+            }
+        }
+    }
+
+    for (int by = 0; by < dstH / 2; ++by) {
+        std::uint8_t* uRowPtr = up.base + static_cast<std::size_t>(by) * up.rowStride;
+        std::uint8_t* vRowPtr = vp.base + static_cast<std::size_t>(by) * vp.rowStride;
+        for (int bx = 0; bx < dstW / 2; ++bx) {
+            int rs = 0, gs = 0, bs = 0, count = 0;
+            for (int dy = 0; dy < 2; ++dy) {
+                const int sy = by * 2 + dy;
+                if (sy >= srcH) continue;
+                for (int dx = 0; dx < 2; ++dx) {
+                    const int sx = bx * 2 + dx;
+                    if (sx >= srcW) continue;
+                    const std::uint8_t* p = src + (static_cast<std::size_t>(sy) * srcW + sx) * 4u;
+                    rs += p[0];
+                    gs += p[1];
+                    bs += p[2];
+                    ++count;
+                }
+            }
+            std::uint8_t uVal = 128, vVal = 128;
+            if (count > 0) {
+                const int half = count / 2;
+                const int r = (rs + half) / count;
+                const int g = (gs + half) / count;
+                const int b = (bs + half) / count;
+                uVal = uOf(r, g, b);
+                vVal = vOf(r, g, b);
+            }
+            uRowPtr[static_cast<std::size_t>(bx) * up.pixelStride] = uVal;
+            vRowPtr[static_cast<std::size_t>(bx) * vp.pixelStride] = vVal;
+        }
+    }
+    env->ReleasePrimitiveArrayCritical(rgba, raw, JNI_ABORT);
+    return 1;
+}
+
 
 } // extern "C"

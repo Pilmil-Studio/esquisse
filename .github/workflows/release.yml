@@ -58,6 +58,8 @@ jobs:
             echo "RELEASE_TAG=$tag"
             echo "VERSION_NAME=$name"
             echo "VERSION_CODE=$((maj*10000 + min*100 + pat))"
+            echo "ESQUISSE_VERSION_NAME=$name"
+            echo "ESQUISSE_VERSION_CODE=$((maj*10000 + min*100 + pat))"
           } >> "$GITHUB_ENV"
 
       - name: Restaurer la clé de signature

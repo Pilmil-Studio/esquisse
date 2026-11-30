@@ -1,8 +1,10 @@
 #include "input/InputStage.hpp"
+#include "brush/StrokeBuilder.hpp"
 
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <vector>
 
@@ -314,9 +316,9 @@ TEST(InputStageTest, DropsSubThresholdCanvasPoints) {
     InputProfile profile;
     stage.begin(makeRaw(10.0f, 10.0f, 0.0), profile, kIdentityView, kSmT510DpPerPx);
     std::vector<StrokeSample> out;
-    // Déplacement de 0,2 px (< 0,6 px) : ignoré (seul l'échantillon initial est émis).
+    // Déplacement de 0,2 px (< 0,6 px) : ignoré. Le point de départ n'est émis qu'avec le premier vrai point.
     stage.add(makeRaw(10.2f, 10.0f, 16.0), out);
-    EXPECT_EQ(out.size(), 1u);
+    EXPECT_EQ(out.size(), 0u);
     // Déplacement net au-delà de la zone morte (1 dp = 1,5 px, après retard du filtre) : émis.
     stage.add(makeRaw(30.0f, 10.0f, 32.0), out);
     EXPECT_EQ(out.size(), 2u);
@@ -345,6 +347,9 @@ TEST(InputStageTest, TouchMajorRangePersistsAcrossStrokes) {
     InputStage stage;
     InputProfile profile;
     profile.touchMajorWeight = 1.0f;
+    // Ce test porte sur la surface de contact, pas sur la limite de pression au départ.
+    profile.simStartPressureMax = 1.0f;
+    profile.simPressureRisePerDp = 1.0f;
 
     // Trait 1 : établit la plage [10, 30] sur la session.
     stage.begin(makeRaw(0.0f, 0.0f, 0.0, -1.0f, 10.0f), profile, kIdentityView, kSmT510DpPerPx);
@@ -395,8 +400,10 @@ TEST(InputStageTest, StillFingerWithTremorEmitsNothing) {
     for (int i = 1; i <= 120; ++i) {
         stage.add(makeRaw(100.0f + jitter(), 100.0f + jitter(), i * (1000.0 / 120.0)), out);
     }
+    EXPECT_EQ(out.size(), 0u);  // rien pendant l'appui immobile
+    stage.flushPending(out);
     stage.end();
-    EXPECT_EQ(out.size(), 1u);  // seulement le point de départ
+    EXPECT_EQ(out.size(), 1u);  // seulement le point de départ, émis en fin de trait
 }
 
 // Trait à vitesse moyenne, puis on reste appuyé 600 ms (avec tremblement), puis on repart
@@ -448,6 +455,440 @@ TEST(InputStageTest, HoldDoesNotInflateSimulatedPressure) {
         travelledPx += std::hypot(out[i].x - out[i - 1].x, out[i].y - out[i - 1].y);
         const float allowed = pBeforeHold + profile.simPressureRisePerDp * (travelledPx / kSmT510DpPerPx);
         EXPECT_LE(out[i].pressure, allowed + 1e-3f);
+    }
+}
+
+TEST(InputStageTest, StringPullTremorWithinRopeDoesNotMoveStroke) {
+    InputStage stage;
+    InputProfile profile;
+    profile.stringPullDp = 10.0f;
+
+    const float originX = 100.0f;
+    const float originY = 120.0f;
+    stage.begin(makeRaw(originX, originY, 0.0), profile, kIdentityView, kSmT510DpPerPx);
+
+    std::vector<StrokeSample> out;
+    std::uint32_t rng = 424242u;
+    auto jitter3Dp = [&rng]() {
+        rng = rng * 1664525u + 1013904223u;
+        const float u = static_cast<float>(rng >> 8) / 16777216.0f;
+        return (u * 2.0f - 1.0f) * 3.0f * kSmT510DpPerPx; // ±3 dp
+    };
+
+    for (int i = 1; i <= 120; ++i) {
+        stage.add(makeRaw(originX + jitter3Dp(), originY + jitter3Dp(), i * (1000.0 / 120.0)), out);
+    }
+    stage.flushPending(out);
+    stage.end();
+
+    ASSERT_EQ(out.size(), 1u); // seul le point initial émis
+    EXPECT_FLOAT_EQ(out[0].x, originX);
+    EXPECT_FLOAT_EQ(out[0].y, originY);
+}
+
+TEST(InputStageTest, StringPullStraightLineStopsRopeLengthBehindFingerAndNoCatchUpOnEnd) {
+    InputStage stage;
+    InputProfile profile;
+    profile.stringPullDp = 10.0f;
+
+    const float startX = 20.0f;
+    const float startY = 50.0f;
+    const float fingerTargetX = startX + 50.0f * kSmT510DpPerPx; // +50 dp
+    stage.begin(makeRaw(startX, startY, 0.0, 0.6f), profile, kIdentityView, kSmT510DpPerPx);
+
+    std::vector<StrokeSample> out;
+    double t = 0.0;
+    const double dt = 1000.0 / 120.0;
+    const int moveSteps = 25; // pas de 2 dp (> zone morte de 1 dp)
+    for (int i = 1; i <= moveSteps; ++i) {
+        t += dt;
+        const float x = startX + (50.0f * static_cast<float>(i) / moveSteps) * kSmT510DpPerPx;
+        const float p = 0.2f + 0.7f * (static_cast<float>(i) / moveSteps);
+        stage.add(makeRaw(x, startY, t, p), out);
+    }
+    // Arrêt de 250 ms au bout pour laisser le filtre 1€ se caler sur le doigt (le recalage immédiat sur le point
+    // brut a été retiré : il laissait passer le tremblement).
+    for (int i = 0; i < 30; ++i) {
+        t += dt;
+        stage.add(makeRaw(fingerTargetX, startY, t, 0.9f), out);
+    }
+    const std::size_t countBeforeEnd = out.size();
+    stage.end();
+
+    // Aucun rattrapage automatique au lever.
+    EXPECT_EQ(out.size(), countBeforeEnd);
+    ASSERT_GT(out.size(), 5u);
+
+    const float expectedEndX = fingerTargetX - 10.0f * kSmT510DpPerPx;
+    EXPECT_NEAR(out.back().x, expectedEndX, 1.0f * kSmT510DpPerPx);
+    EXPECT_NEAR(out.back().y, startY, 0.5f);
+    // La pression suit le doigt.
+    EXPECT_NEAR(out.back().pressure, 0.9f, 1e-4f);
+}
+
+TEST(InputStageTest, StringPullAppliesDeadZoneAndPressureRiseLimitAfterRope) {
+    InputStage stage;
+    InputProfile profile;
+    profile.stringPullDp = 10.0f;
+
+    stage.begin(makeRaw(0.0f, 0.0f, 0.0, -1.0f), profile, kIdentityView, kSmT510DpPerPx);
+    std::vector<StrokeSample> out;
+    double t = 0.0;
+    const double dt = 1000.0 / 120.0;
+    float x = 0.0f;
+    for (int i = 0; i < 40; ++i) {
+        t += dt;
+        x += 6.0f;
+        stage.add(makeRaw(x, 0.0f, t, -1.0f), out);
+    }
+    ASSERT_GT(out.size(), 2u);
+    const float p0 = out[0].pressure;
+    float travelledPx = 0.0f;
+    for (std::size_t i = 1; i < out.size(); ++i) {
+        travelledPx += std::hypot(out[i].x - out[i - 1].x, out[i].y - out[i - 1].y);
+        const float allowed = p0 + profile.simPressureRisePerDp * (travelledPx / kSmT510DpPerPx);
+        EXPECT_LE(out[i].pressure, allowed + 1e-3f);
+    }
+    stage.end();
+}
+
+TEST(InputStageTest, HoldDurationGrowsDuringTremorAndResetsOnEmit) {
+    InputStage stage;
+    InputProfile profile;
+    EXPECT_DOUBLE_EQ(stage.holdDurationMs(), 0.0);
+
+    stage.begin(makeRaw(50.0f, 50.0f, 100.0), profile, kIdentityView, kSmT510DpPerPx);
+    EXPECT_DOUBLE_EQ(stage.holdDurationMs(), 0.0);
+
+    std::vector<StrokeSample> out;
+    // Tremblement de ±0,5 px (< zone morte de 1 dp = 1,5 px) pendant 500 ms.
+    std::uint32_t rng = 999u;
+    auto tinyJitter = [&rng]() {
+        rng = rng * 1664525u + 1013904223u;
+        return (static_cast<float>(rng >> 8) / 16777216.0f - 0.5f) * 1.0f;
+    };
+    double prevHold = 0.0;
+    for (int i = 1; i <= 50; ++i) {
+        const double tMs = 100.0 + i * 10.0;
+        stage.add(makeRaw(50.0f + tinyJitter(), 50.0f + tinyJitter(), tMs), out);
+        EXPECT_GE(stage.holdDurationMs(), prevHold);
+        prevHold = stage.holdDurationMs();
+    }
+    EXPECT_EQ(out.size(), 0u);  // le point de départ attend le premier vrai mouvement
+    EXPECT_NEAR(stage.holdDurationMs(), 500.0, 1e-6);
+
+    // Un déplacement net émet un point et remet holdDurationMs à ~0.
+    const std::size_t beforeEmit = out.size();
+    stage.add(makeRaw(80.0f, 50.0f, 610.0), out);
+    ASSERT_GT(out.size(), beforeEmit);
+    EXPECT_NEAR(stage.holdDurationMs(), 0.0, 1e-6);
+
+    stage.end();
+    EXPECT_DOUBLE_EQ(stage.holdDurationMs(), 0.0);
+}
+
+// Le début du trait suit la vitesse réelle du geste : rapide → fin, lent → plus épais
+// (avant, la vitesse lissée partait d'une valeur lente fixe et tout début de trait était épais).
+TEST(InputStageTest, FirstPointPressureFollowsGestureSpeed) {
+    auto firstPressure = [](float stepPx) {
+        InputStage stage;
+        InputProfile profile;
+        stage.begin(makeRaw(100.0f, 100.0f, 0.0), profile, kIdentityView, kSmT510DpPerPx);
+        std::vector<StrokeSample> out;
+        for (int i = 1; i <= 10; ++i) {
+            stage.add(makeRaw(100.0f + stepPx * i, 100.0f, i * 8.0), out);
+        }
+        stage.end();
+        EXPECT_FALSE(out.empty());
+        return out.empty() ? -1.0f : out[0].pressure;
+    };
+    const float fast = firstPressure(20.0f);  // 2,5 px/ms
+    const float slow = firstPressure(2.0f);   // 0,25 px/ms
+    EXPECT_LT(fast, 0.45f);
+    EXPECT_GT(slow, fast + 0.25f);
+}
+
+// Démarrage du trait : un doigt qui part du repos à 0,5 px/ms (120 Hz). Avant correction, la dérivée du 1€ Filter
+// partait de zéro (lissée à 1 Hz) : le trait rampait ~300 ms derrière le doigt avant de rattraper.
+TEST(InputStageTest, StrokeStartLagIsSmall) {
+    InputStage stage;
+    InputProfile profile;
+    stage.begin(makeRaw(100.0f, 100.0f, 0.0), profile, kIdentityView, kSmT510DpPerPx);
+    std::vector<StrokeSample> out;
+    const double dt = 1000.0 / 120.0;
+    float lagAt50 = -1.0f, lagAt100 = -1.0f;
+    for (int i = 1; i <= 12; ++i) {
+        const float x = 100.0f + 0.5f * static_cast<float>(i * dt);
+        stage.add(makeRaw(x, 100.0f, i * dt), out);
+        const float lag = out.empty() ? (x - 100.0f) : (x - out.back().x);
+        if (i == 6) lagAt50 = lag;
+        if (i == 12) lagAt100 = lag;
+    }
+    std::printf("retard au demarrage : %.1f px a 50 ms, %.1f px a 100 ms\n", lagAt50, lagAt100);
+    EXPECT_LT(lagAt50, 10.0f);
+    EXPECT_LT(lagAt100, 12.0f);
+}
+
+// C.1 : Après un trait puis 120 ms d'immobilité avec tremblement (4–12 Hz, 0,5–2 px), le trait rattrape
+// la moyenne du doigt (retard résiduel <= 1 px) et aucun point de bruit n'est émis ensuite.
+TEST(InputStageTest, HoldCatchUpReachesFingerAverageWithinOnePxAndEmitsNoNoiseAfter) {
+    for (float stab : {0.0f, 0.5f}) {
+        InputStage stage;
+        const InputProfile profile = InputProfile::fromStabilization(stab);
+        stage.begin(makeRaw(50.0f, 100.0f, 0.0), profile, kIdentityView, kSmT510DpPerPx);
+
+        std::vector<StrokeSample> out;
+        double t = 0.0;
+        const double dt = 1000.0 / 120.0;
+        float x = 50.0f;
+        for (int i = 1; i <= 36; ++i) { // ~0,6 px/ms sur 300 ms
+            t += dt;
+            x += 5.0f;
+            stage.add(makeRaw(x, 100.0f, t), out);
+        }
+        ASSERT_GT(out.size(), 5u);
+        const float holdX = x;
+        const float holdY = 100.0f;
+
+        // Immobilité de 350 ms avec tremblement 4-12 Hz (±1,2 px).
+        std::size_t countAt120ms = 0;
+        for (int i = 1; i <= 42; ++i) {
+            t += dt;
+            const double sec = t * 0.001;
+            const float jx = 0.6f * std::sin(2.0 * 3.14159265 * 5.2 * sec) +
+                             0.5f * std::cos(2.0 * 3.14159265 * 9.7 * sec);
+            const float jy = 0.7f * std::cos(2.0 * 3.14159265 * 6.4 * sec) +
+                             0.5f * std::sin(2.0 * 3.14159265 * 11.1 * sec);
+            stage.add(makeRaw(holdX + jx, holdY + jy, t), out);
+            if (i == 15) { // 15 * 8.33 = 125 ms
+                countAt120ms = out.size();
+                const float err120 = std::hypot(out.back().x - holdX, out.back().y - holdY);
+                EXPECT_LE(err120, 1.0f) << "stab=" << stab;
+            }
+        }
+        // Aucun point de bruit émis entre 125 ms et 350 ms.
+        EXPECT_EQ(out.size(), countAt120ms) << "stab=" << stab;
+        EXPECT_GE(stage.holdDurationMs(), 300.0);
+        stage.end();
+    }
+}
+
+// B.2 : Au lever sans corde tirée, le trait rejoint le doigt ; avec corde tirée (100 %), il ne saute pas.
+TEST(InputStageTest, LiftJoinsFingerUnlessStringPullActive) {
+    const double dt = 1000.0 / 120.0;
+    {
+        InputStage stage;
+        stage.begin(makeRaw(20.0f, 80.0f, 0.0), InputProfile::fromStabilization(0.5f),
+                    kIdentityView, kSmT510DpPerPx);
+        std::vector<StrokeSample> out;
+        for (int i = 1; i <= 24; ++i) {
+            stage.add(makeRaw(20.0f + i * 5.0f, 80.0f, i * dt), out);
+        }
+        stage.flushPending(out);
+        stage.end();
+        ASSERT_FALSE(out.empty());
+        EXPECT_NEAR(out.back().x, 140.0f, 0.5f);
+        EXPECT_NEAR(out.back().y, 80.0f, 0.5f);
+    }
+    {
+        InputStage stage;
+        const InputProfile prof = InputProfile::fromStabilization(1.0f); // stringPullDp = 20 dp = 30 px
+        stage.begin(makeRaw(20.0f, 80.0f, 0.0), prof, kIdentityView, kSmT510DpPerPx);
+        std::vector<StrokeSample> out;
+        for (int i = 1; i <= 30; ++i) {
+            stage.add(makeRaw(20.0f + i * 5.0f, 80.0f, i * dt), out);
+        }
+        const std::size_t beforeFlush = out.size();
+        stage.flushPending(out);
+        stage.end();
+        EXPECT_EQ(out.size(), beforeFlush);
+        EXPECT_LT(out.back().x, 170.0f - 25.0f);
+    }
+}
+
+// B.1–B.3 : Mesures de lissage (0, 25, 50, 100 %), retard à 0,5 et 1,5 px/ms, et préservation d'angles Z / carré.
+TEST(InputStageTest, StabilizationBenchmarkAndCornerPreservation) {
+    const double dt = 1000.0 / 120.0;
+    constexpr float kTwoPi = 6.28318530717958647692f;
+
+    auto runNoisyLine = [&](float stab, float speedPxMs, float& outRms, float& outLag) {
+        InputStage stage;
+        const InputProfile prof = InputProfile::fromStabilization(stab);
+        stage.begin(makeRaw(50.0f, 200.0f, 0.0), prof, kIdentityView, kSmT510DpPerPx);
+        std::vector<StrokeSample> out;
+        std::uint32_t rng = 13579u;
+        auto noise = [&rng]() {
+            rng = rng * 1664525u + 1013904223u;
+            return (static_cast<float>(rng >> 8) / 16777216.0f - 0.5f) * 1.0f; // ±0.5 px capteur
+        };
+        float lastX = 50.0f;
+        for (int i = 1; i <= 120; ++i) {
+            const double tMs = i * dt;
+            const float sec = static_cast<float>(tMs * 0.001);
+            const float x = 50.0f + speedPxMs * static_cast<float>(tMs);
+            const float tremY = 0.55f * std::sin(kTwoPi * 4.7f * sec) +
+                                0.50f * std::sin(kTwoPi * 8.1f * sec + 1.1f) +
+                                0.45f * std::sin(kTwoPi * 11.4f * sec + 2.3f) +
+                                noise();
+            const float tremX = 0.30f * std::cos(kTwoPi * 6.3f * sec) + noise() * 0.5f;
+            lastX = x + tremX;
+            stage.add(makeRaw(lastX, 200.0f + tremY, tMs), out);
+        }
+        stage.end();
+        ASSERT_GT(out.size(), 25u);
+        double sq = 0.0;
+        std::size_t count = 0;
+        for (std::size_t i = out.size() / 4u; i < out.size(); ++i) {
+            const double dy = static_cast<double>(out[i].y) - 200.0;
+            sq += dy * dy;
+            ++count;
+        }
+        outRms = static_cast<float>(std::sqrt(sq / static_cast<double>(count)));
+        outLag = lastX - out.back().x;
+    };
+
+    auto measureZCornerError = [&](float stab) {
+        InputStage stage;
+        const InputProfile prof = InputProfile::fromStabilization(stab);
+        const struct { float x, y; } pts[] = {
+            {40.0f, 40.0f}, {240.0f, 40.0f}, {40.0f, 240.0f}, {240.0f, 240.0f}
+        };
+        std::vector<RawSample> raws;
+        double t = 0.0;
+        const float speed = 0.8f; // tracé rapide
+        for (int s = 0; s < 3; ++s) {
+            const float dx = pts[s + 1].x - pts[s].x;
+            const float dy = pts[s + 1].y - pts[s].y;
+            const float len = std::hypot(dx, dy);
+            const int steps = std::max(2, static_cast<int>(len / (speed * static_cast<float>(dt))));
+            const int i0 = (s == 0) ? 0 : 1;
+            for (int i = i0; i <= steps; ++i) {
+                const float u = static_cast<float>(i) / static_cast<float>(steps);
+                raws.push_back(makeRaw(pts[s].x + dx * u, pts[s].y + dy * u, t));
+                t += dt;
+            }
+        }
+        stage.begin(raws.front(), prof, kIdentityView, kSmT510DpPerPx);
+        std::vector<StrokeSample> out;
+        for (std::size_t i = 1; i < raws.size(); ++i) {
+            stage.add(raws[i], out);
+        }
+        stage.flushPending(out);
+        stage.end();
+        const float d1 = minDistanceToPolyline(240.0f, 40.0f, out);
+        const float d2 = minDistanceToPolyline(40.0f, 240.0f, out);
+        return std::max(d1, d2);
+    };
+
+    float rmsPrev = 1e9f;
+    for (float stab : {0.0f, 0.25f, 0.50f, 1.00f}) {
+        float rms02 = 0.0f, lag02 = 0.0f;
+        float rms05 = 0.0f, lag05 = 0.0f;
+        float rms15 = 0.0f, lag15 = 0.0f;
+        runNoisyLine(stab, 0.2f, rms02, lag02);
+        runNoisyLine(stab, 0.5f, rms05, lag05);
+        runNoisyLine(stab, 1.5f, rms15, lag15);
+        const float cornerErr = measureZCornerError(stab);
+        std::printf("stab=%3.0f%% | rms@0.2=%.3f rms@0.5=%.3f rms@1.5=%.3f | lag@0.5=%.1fpx lag@1.5=%.1fpx | z_err=%.2fpx\n",
+                    stab * 100.0f, rms02, rms05, rms15, lag05, lag15, cornerErr);
+        EXPECT_LE(rms05, rmsPrev + 1e-4f);
+        rmsPrev = rms05;
+        if (stab <= 0.50f + 1e-4f) {
+            EXPECT_LE(lag05, 15.0f);
+            EXPECT_LE(cornerErr, 3.0f);
+        }
+        if (stab == 0.0f) {
+            EXPECT_LE(lag05, 9.5f);
+        }
+    }
+}
+
+TEST(InputStageTest, FingerSlowEllipseContinuousCoverageAndStableRadius) {
+    const double dt = 1000.0 / 120.0;
+    constexpr float kTwoPi = 6.28318530717958647692f;
+    const float cx = 400.0f;
+    const float cy = 400.0f;
+    const float rx = 180.0f;
+    const float ry = 60.0f;
+
+    std::vector<RawSample> raws;
+    double t = 0.0;
+    float theta = 0.0f;
+    while (theta < kTwoPi) {
+        const float sTheta = std::sin(theta);
+        const float speedPxMs = 0.05f + 0.75f * (sTheta * sTheta);
+
+        const float ex = cx + rx * std::cos(theta);
+        const float ey = cy + ry * std::sin(theta);
+
+        const float sec = static_cast<float>(t * 0.001);
+        const float tremX = 0.55f * std::sin(kTwoPi * 5.2f * sec) + 0.45f * std::cos(kTwoPi * 9.7f * sec);
+        const float tremY = 0.50f * std::cos(kTwoPi * 6.8f * sec) + 0.50f * std::sin(kTwoPi * 11.3f * sec);
+
+        raws.push_back(makeRaw(ex + tremX, ey + tremY, t, -1.0f, 9.0f));
+
+        const float ds = speedPxMs * static_cast<float>(dt);
+        const float drDtheta = std::hypot(rx * std::sin(theta), ry * std::cos(theta));
+        const float dTheta = (drDtheta > 1e-4f) ? (ds / drDtheta) : 0.01f;
+        theta += dTheta;
+        t += dt;
+    }
+
+    for (BrushPreset preset : {BrushPreset::Pencil, BrushPreset::Pen}) {
+        const BrushParams bp = presetParams(preset);
+        for (float stab : {0.0f, 0.5f}) {
+            InputStage stage;
+            const InputProfile prof = InputProfile::fromStabilization(stab);
+            stage.begin(raws.front(), prof, kIdentityView, kSmT510DpPerPx);
+            std::vector<StrokeSample> out;
+            for (std::size_t i = 1; i < raws.size(); ++i) {
+                stage.add(raws[i], out);
+            }
+            stage.flushPending(out);
+            stage.end();
+
+            ASSERT_GT(out.size(), 20u);
+
+            std::vector<BrushSample> bs;
+            bs.reserve(out.size());
+            for (const auto& s : out) {
+                bs.push_back(BrushSample{s.x, s.y, s.t, s.pressure, s.tilt, s.orientation});
+            }
+
+            const std::vector<Dab> dabs = buildStroke(bp, 12345u, bs.data(), static_cast<int>(bs.size()));
+            ASSERT_GT(dabs.size(), 30u);
+
+            for (std::size_t i = 0; i + 1 < dabs.size(); ++i) {
+                const float dist = std::hypot(dabs[i + 1].x - dabs[i].x, dabs[i + 1].y - dabs[i].y);
+                const float avgR = 0.5f * (dabs[i].radius + dabs[i + 1].radius);
+                const float maxAllowedDist = std::max(1.5f, avgR * bp.spacingRatio * 1.25f);
+                EXPECT_LE(dist, maxAllowedDist) << "Trou détecté entre tampons " << i << " et " << (i + 1)
+                                                << " pour preset " << static_cast<int>(preset) << " stab " << stab;
+            }
+
+            const std::size_t iStart = dabs.size() / 10u;
+            const std::size_t iEnd = dabs.size() - dabs.size() / 10u;
+            ASSERT_LT(iStart, iEnd);
+
+            std::vector<float> radii;
+            radii.reserve(iEnd - iStart);
+            for (std::size_t i = iStart; i < iEnd; ++i) {
+                radii.push_back(dabs[i].radius);
+            }
+            std::vector<float> sortedRadii = radii;
+            std::sort(sortedRadii.begin(), sortedRadii.end());
+            const float medianR = sortedRadii[sortedRadii.size() / 2u];
+            ASSERT_GT(medianR, 0.1f);
+
+            for (std::size_t i = 0; i < radii.size(); ++i) {
+                EXPECT_GE(radii[i], 0.70f * medianR)
+                    << "Rayon trop fin à l'indice " << (iStart + i) << " (rayon=" << radii[i]
+                    << ", médian=" << medianR << ") pour preset " << static_cast<int>(preset) << " stab " << stab;
+                EXPECT_LE(radii[i], 1.30f * medianR)
+                    << "Rayon trop épais à l'indice " << (iStart + i) << " (rayon=" << radii[i]
+                    << ", médian=" << medianR << ") pour preset " << static_cast<int>(preset) << " stab " << stab;
+            }
+        }
     }
 }
 

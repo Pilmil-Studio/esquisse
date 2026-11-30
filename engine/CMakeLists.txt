@@ -21,8 +21,29 @@ target_include_directories(esquisse_engine PUBLIC
 if(NOT MSVC)
   target_compile_options(esquisse_engine PRIVATE -Wall -Wextra)
 endif()
+# zlib (PNG, ZIP/OpenRaster) : fournie par le système sur PC et par le NDK sur Android.
+target_link_libraries(esquisse_engine PUBLIC z)
 
-if(NOT ANDROID)
+# Rendu GLES 3.0 : bibliothèque séparée (le cœur du moteur reste sans GL).
+# Sur PC, elle se teste avec EGL sans écran (Mesa) ; option désactivable si EGL/GLES manquent.
+option(ESQUISSE_BUILD_GLES "Construire le rendu GLES 3.0" ON)
+if(ESQUISSE_BUILD_GLES)
+  file(GLOB_RECURSE GLES_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/render_gles/src/*.cpp)
+  add_library(esquisse_render_gles STATIC ${GLES_SOURCES})
+  target_include_directories(esquisse_render_gles PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/render_gles/include)
+  target_link_libraries(esquisse_render_gles PUBLIC esquisse_engine)
+  if(ANDROID)
+    target_link_libraries(esquisse_render_gles PUBLIC GLESv3 EGL)
+  else()
+    find_library(EGL_LIB EGL REQUIRED)
+    find_library(GLES_LIB GLESv2 REQUIRED)
+    target_link_libraries(esquisse_render_gles PUBLIC ${EGL_LIB} ${GLES_LIB})
+  endif()
+endif()
+
+# Tests : sur PC, et sur la tablette si ESQUISSE_DEVICE_TESTS=ON (binaire lancé par adb shell).
+option(ESQUISSE_DEVICE_TESTS "Construire les tests pour Android (adb shell)" OFF)
+if(NOT ANDROID OR ESQUISSE_DEVICE_TESTS)
   include(FetchContent)
   FetchContent_Declare(googletest
     URL https://github.com/google/googletest/archive/refs/tags/v1.15.2.tar.gz
@@ -34,4 +55,12 @@ if(NOT ANDROID)
   target_link_libraries(engine_tests PRIVATE esquisse_engine GTest::gtest_main)
   include(GoogleTest)
   gtest_discover_tests(engine_tests)
+  if(ESQUISSE_BUILD_GLES)
+    file(GLOB_RECURSE GLES_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/render_gles/tests/*.cpp)
+    if(GLES_TEST_SOURCES)
+      add_executable(gles_tests ${GLES_TEST_SOURCES})
+      target_link_libraries(gles_tests PRIVATE esquisse_render_gles GTest::gtest_main)
+      gtest_discover_tests(gles_tests DISCOVERY_TIMEOUT 30)
+    endif()
+  endif()
 endif()

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 namespace esquisse {
 
 /**
@@ -27,6 +29,21 @@ struct Dab {
 };
 
 /**
+ * Style du début ou de la fin d'un trait.
+ * `Legacy` : comportement d'avant le style par brosse (valeur des anciens journaux), sans borne ni neutralisation.
+ * `Round`  : aucun effilement, le tampon d'extrémité est au rayon nominal (feutre posé sur le papier).
+ * `Soft`   : rampe courte de 0,7 à 1,0 du rayon nominal sur un rayon de long, sans pointe.
+ * `Tapered`: effilement piloté par la vitesse (comportement d'avant), mais borné au rayon nominal.
+ * Sauf `Legacy`, la dynamique de vitesse est neutralisée sur les premiers/derniers max(longueur, 2 × rayon) px.
+ */
+enum class EdgeStyle : std::uint8_t {
+    Legacy = 0,
+    Round = 1,
+    Soft = 2,
+    Tapered = 3,
+};
+
+/**
  * Paramètres d'une brosse (champs du prototype BrushProfile + rayon de base et aléa).
  */
 struct BrushParams {
@@ -44,13 +61,19 @@ struct BrushParams {
     bool erase = false;
     float scatter = 0.0f;           // dispersion en multiple du rayon (0 dans les profils de base)
     float angleJitter = 0.0f;       // amplitude de rotation aléatoire en radians (0 dans les profils de base)
+    EdgeStyle startStyle = EdgeStyle::Legacy; // Legacy par défaut : les anciens journaux se rejouent à l'identique
+    EdgeStyle endStyle = EdgeStyle::Legacy;
 };
 
 enum class BrushPreset {
-    Pencil,
-    Pen,
-    Brush,
-    Eraser,
+    Pencil = 0,
+    Pen = 1,
+    Brush = 2,
+    Eraser = 3,
+    Marker = 4,
+    Soft = 5,
+    Watercolor = 6,
+    Smudge = 7,
 };
 
 BrushParams presetParams(BrushPreset p) noexcept;

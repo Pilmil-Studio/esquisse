@@ -1,0 +1,1 @@
+First release: local notebooks and sheets, pencil, pen, brush and eraser, two- and three-finger gestures, stylus support, encrypted .pilmil vault. Offline, no account, no ads.

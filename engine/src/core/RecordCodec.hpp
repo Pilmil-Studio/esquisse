@@ -1,0 +1,138 @@
+#pragma once
+
+#include "brush/BrushParams.hpp"
+#include "input/InputStage.hpp"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace esquisse {
+
+inline constexpr std::uint8_t kRecordPayloadVersionV1 = 1;
+inline constexpr std::uint8_t kRecordPayloadVersion = 2;
+
+/*
+ * Encodage binaire petit-boutiste des charges utiles du journal (`journal.bin`).
+ * Chaque charge utile commence par un octet de version (`kRecordPayloadVersion = 2` ;
+ * la lecture de la version 1 reste prise en charge).
+ *
+ * 1. STROKE_BEGIN (v1 : 75 octets, v2 : 88 octets) :
+ *    - version:u8 (= 1 ou 2)
+ *    - layer_id:u32
+ *    - preset:u8 (0=Pencil..3=Eraser, 4=Marker, 5=Soft, 6=Watercolor, 7=Smudge)
+ *    - color:u32 (0xAARRGGBB)
+ *    - opacity:f32
+ *    - seed:u64
+ *    - BrushParams (53 octets) :
+ *        baseRadius:f32, minRadiusFactor:f32, maxRadiusFactor:f32,
+ *        minOpacityFactor:f32, maxOpacityFactor:f32, hardness:f32,
+ *        grainStrength:f32, spacingRatio:f32, taperLengthPx:f32,
+ *        speedSensitivity:f32, dwellBoost:f32, erase:u8 (0|1),
+ *        scatter:f32, angleJitter:f32
+ *    - v2 uniquement (+13 octets) :
+ *        symmetryMode:u8 (0..4), symmetryCx:f32, symmetryCy:f32, symmetryRadialCount:i32 (u32)
+ *    - v3 uniquement (+4 octets) : stabilization:f32
+ *    - v4 uniquement (+2 octets) : startStyle:u8, endStyle:u8 (0=Legacy, 1=Round, 2=Soft, 3=Tapered) ;
+ *      absents en v1 à v3 : Legacy (comportement d'avant les styles de trait)
+ *
+ * 2. STROKE_SAMPLES (5 + 24*N octets) :
+ *    - version:u8 (= 1 ou 2)
+ *    - count:u32
+ *    - count × StrokeSample (24 octets chacun) :
+ *        x:f32, y:f32, t:f32, pressure:f32, tilt:f32, orientation:f32
+ *
+ * 3. STROKE_END / STROKE_CANCEL / UNDO / REDO (1 octet) :
+ *    - version:u8 (= 1 ou 2)
+ *
+ * 4. LAYER_OP :
+ *    - version:u8 (= 1 ou 2)
+ *    - op:u8 (1=Add, 2=Remove, 3=SetActive, 4=SetProps, 5=Move [v2], 6=SetName [v2])
+ *    - layer_id:u32
+ *    - selon op :
+ *      - Add (1) / Move (5) : index:i32 (encodé u32)      -> 10 octets
+ *      - Remove (2) / SetActive (3) : (rien)             ->  6 octets
+ *      - SetProps (4) : opacity:f32, blend_mode:i32,
+ *                       flags:u8 (b0=visible, b1=alpha_lock, b2=clip) -> 15 octets
+ *      - SetName (6) : name_len:u32, utf8[name_len]
+ *
+ * 5. FILL (26 octets) :
+ *    - version:u8 (= 2)
+ *    - layer_id:u32, cx:f32, cy:f32, argb:u32, tolerance:f32, gap_px:i32 (u32), reference_all:u8 (0|1)
+ *
+ * 6. IMPORT (14 + path_len octets) :
+ *    - version:u8 (= 2)
+ *    - layer_id:u32, insert_index:i32 (u32), mode:u8, path_len:u32, utf8[path_len]
+ */
+
+struct StrokeBeginPayload {
+    std::uint32_t layerId = 0;
+    std::uint8_t preset = 0;
+    std::uint32_t color = 0xFF000000u;
+    float opacity = 1.0f;
+    std::uint64_t seed = 0;
+    BrushParams params{};
+    std::uint8_t symmetryMode = 0;
+    float symmetryCx = 0.0f;
+    float symmetryCy = 0.0f;
+    std::int32_t symmetryRadialCount = 0;
+    float stabilization = 0.0f; // v3 : niveau de stabilisation [0,1] (0 pour les anciens journaux)
+};
+
+enum class LayerOpKind : std::uint8_t {
+    Add = 1,
+    Remove = 2,
+    SetActive = 3,
+    SetProps = 4,
+    Move = 5,
+    SetName = 6
+};
+
+struct LayerOpPayload {
+    LayerOpKind op = LayerOpKind::Add;
+    std::uint32_t layerId = 0;
+    std::int32_t index = 0;
+    float opacity = 1.0f;
+    std::int32_t blendMode = 0;
+    bool visible = true;
+    bool alphaLock = false;
+    bool clip = false;
+    std::string name;
+};
+
+struct FillPayload {
+    std::uint32_t layerId = 0;
+    float cx = 0.0f;
+    float cy = 0.0f;
+    std::uint32_t argb = 0;
+    float tolerance = 0.0f;
+    std::int32_t gapPx = 0;
+    bool referenceAll = false;
+};
+
+struct ImportPayload {
+    std::uint32_t layerId = 0;
+    std::int32_t insertIndex = 0;
+    std::uint8_t mode = 0;
+    std::string assetPath;
+};
+
+std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in);
+bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload& out);
+
+std::vector<std::uint8_t> encodeStrokeSamples(const std::vector<StrokeSample>& samples);
+bool decodeStrokeSamples(const std::vector<std::uint8_t>& buf, std::vector<StrokeSample>& out);
+
+std::vector<std::uint8_t> encodeEmptyRecordPayload();
+bool decodeEmptyRecordPayload(const std::vector<std::uint8_t>& buf);
+
+std::vector<std::uint8_t> encodeLayerOp(const LayerOpPayload& in);
+bool decodeLayerOp(const std::vector<std::uint8_t>& buf, LayerOpPayload& out);
+
+std::vector<std::uint8_t> encodeFill(const FillPayload& in);
+bool decodeFill(const std::vector<std::uint8_t>& buf, FillPayload& out);
+
+std::vector<std::uint8_t> encodeImport(const ImportPayload& in);
+bool decodeImport(const std::vector<std::uint8_t>& buf, ImportPayload& out);
+
+} // namespace esquisse

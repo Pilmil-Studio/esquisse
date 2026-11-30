@@ -1,0 +1,128 @@
+#pragma once
+
+#include <cstdint>
+#include <unordered_map>
+#include <vector>
+
+#include "core/RenderBackend.hpp"
+#include "render_cpu/PixelMath.hpp"
+
+namespace esquisse {
+
+/**
+ * Rendu CPU de référence implémentant RenderBackend.
+ * Sert aux tests hôtes du moteur et de référence de pixels pour le rendu GLES.
+ *
+ * Conventions :
+ * - below_, active_, above_ et screen_ sont en RGBA8 prémultiplié, origine en haut à gauche ;
+ * - wet_ est un masque 16 bits pleine toile (en 8 bits, l'accumulation plafonnait sous l'opacité aux faibles flows) ;
+ * - grainStrength de StrokeStyle est volontairement ignoré dans cette implémentation de référence.
+ */
+class CpuRenderBackend final : public RenderBackend {
+public:
+    CpuRenderBackend() = default;
+    ~CpuRenderBackend() override = default;
+
+    bool init(int canvasW, int canvasH) override;
+    void release() override;
+    bool ready() const override;
+
+    void uploadActiveTile(int tx, int ty, const std::uint8_t* pixels) override;
+
+    void beginStroke(const StrokeStyle& style) override;
+    void stampWet(const Dab* dabs, int n) override;
+    void clearWet(const CanvasRect& r) override;
+    void commitWet(const CanvasRect& r) override;
+
+    ReadbackTicket requestReadback(int tx, int ty) override;
+    bool pollReadback(ReadbackTicket t, std::uint8_t* out) override;
+    void flushReadbacks() override;
+
+    void beginComposite(Composite which) override;
+    void compositeTile(Composite which, int tx, int ty, const std::uint8_t* pixels,
+                       float opacity, BlendMode mode, const std::uint8_t* clipBase) override;
+    void endComposite(Composite which) override;
+
+    void setActiveClipped(bool clipped) override;
+    void uploadClipBaseTile(int tx, int ty, const std::uint8_t* pixels) override;
+
+    void setFinalMode(bool enabled) override;
+    void finalTileBegin(int tx, int ty) override;
+    void finalTileApply(const std::uint8_t* pixels, float opacity, BlendMode mode,
+                        const std::uint8_t* clipBase) override;
+    void finalTileEnd() override;
+
+    void stampDirect(const Dab* dabs, int n, const DirectParams& params) override;
+
+    void setPresentOptions(const PresentOptions& options) override;
+
+    void present(const float view[9], const CanvasRect& dirty,
+                 const Dab* screenOnlyDabs, int nScreenOnly) override;
+
+    // --- Réglages et accès pour les tests -------------------------------------------------------
+    void setScreenSize(int w, int h);
+    void setReadbackLatency(int n);
+
+    const std::vector<std::uint8_t>& screen() const noexcept { return screen_; }
+    const std::vector<std::uint8_t>& below() const noexcept { return below_; }
+    const std::vector<std::uint8_t>& active() const noexcept { return active_; }
+    const std::vector<std::uint8_t>& above() const noexcept { return above_; }
+    const std::vector<std::uint16_t>& wet() const noexcept { return wet_; }
+    const PresentOptions& presentOptions() const noexcept { return options_; }
+    // Valeur du masque ramenée sur 8 bits, pour les tests.
+    std::uint8_t wetByte(std::size_t idx) const noexcept { return pixel_math::wetToByte(wet_[idx]); }
+
+    int canvasWidth() const noexcept { return canvasW_; }
+    int canvasHeight() const noexcept { return canvasH_; }
+    int screenWidth() const noexcept { return screenW_; }
+    int screenHeight() const noexcept { return screenH_; }
+
+private:
+    struct PendingReadback {
+        std::vector<std::uint8_t> pixels;
+        int remainingPolls = 0;
+    };
+
+    CanvasRect clipToCanvas(const CanvasRect& r) const noexcept;
+    std::vector<std::uint8_t>& compositeBuffer(Composite which) noexcept;
+    void applyWetToPixel(std::uint8_t* rgba, std::uint16_t wetU16) const noexcept;
+    void drawScreenOnlyDab(const Dab& dab, const double invView[9], const double view[9],
+                           int sx0, int sy0, int sx1, int sy1);
+    float samplePaperGrain(double cx, double cy) const noexcept;
+    float computeGridCoverage(double cx, double cy, const double view[9],
+                              const double invView[9]) const noexcept;
+
+    int canvasW_ = 0;
+    int canvasH_ = 0;
+    int screenW_ = 0;
+    int screenH_ = 0;
+    bool ready_ = false;
+    bool customScreenSize_ = false;
+
+    std::vector<std::uint8_t> below_;
+    std::vector<std::uint8_t> active_;
+    std::vector<std::uint8_t> above_;
+    std::vector<std::uint16_t> wet_;
+    std::vector<std::uint8_t> screen_;
+    std::vector<std::uint8_t> paperGrain_;
+
+    bool activeClipped_ = false;
+    std::vector<std::uint8_t> clipBaseAlpha_;
+
+    bool finalMode_ = false;
+    int finalTx_ = 0;
+    int finalTy_ = 0;
+    std::vector<std::uint8_t> finalTileBuf_;
+
+    bool hasPrevDirectDab_ = false;
+    Dab prevDirectDab_{};
+
+    PresentOptions options_{};
+    StrokeStyle style_{};
+
+    int readbackLatency_ = 0;
+    ReadbackTicket nextTicket_ = 1;
+    std::unordered_map<ReadbackTicket, PendingReadback> pendingReadbacks_;
+};
+
+} // namespace esquisse

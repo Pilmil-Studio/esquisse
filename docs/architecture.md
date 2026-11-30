@@ -11,7 +11,7 @@ Statut : **décisions de conception, à confirmer par le test de faisabilité su
 | # | Décision | Raison | Alternative écartée |
 | :--- | :--- | :--- | :--- |
 | D1 | **Moteur raster maison** (C++17, NDK) | Contrôle total de la mémoire (pool de tuiles hors tas Java), testable sur PC, réutilisable plus tard sur iOS via KMP `cinterop` | `androidx.ink` : modèle de traits vectoriels avec son propre rendu, sans magasin de tuiles, sans estompe ni mélange de pigments |
-| D2 | **Rendu OpenGL ES 3.0 minimum**, en C++ | Instanciation (tampons de brosse en un appel), PBO pour la relecture asynchrone, textures `R8`. Présent sur la quasi-totalité des tablettes visées (Mali-G71 sur la `SM-T510`) | GLES 2.0 : pas de PBO ni d'instanciation, double travail pour un parc devenu marginal ; Vulkan : pilotes instables sur l'entrée de gamme |
+| D2 | **Rendu OpenGL ES 3.0 minimum**, en C++ | Instanciation (tampons de brosse en un appel), PBO pour la relecture asynchrone, textures 16 bits pour le masque humide. Présent sur la quasi-totalité des tablettes visées (Mali-G71 sur la `SM-T510`) | GLES 2.0 : pas de PBO ni d'instanciation, double travail pour un parc devenu marginal ; Vulkan : pilotes instables sur l'entrée de gamme |
 | D3 | **`androidx.graphics:graphics-core`** (`GLFrontBufferedRenderer`) sur une `SurfaceView` intégrée à Compose par `AndroidView` | Rendu *front-buffer* basse latence sans écrire de gestion EGL | `GLSurfaceView` seule : latence d'une à deux images de plus |
 | D4 | **Interface en Kotlin + Jetpack Compose**, avec `pilmil-core` en build composite, comme les autres applis Pilmil | Cohérence de l'écosystème, chemin KMP déjà documenté | — |
 | D5 | **Deux étages dans le moteur C++** : `engine/src/input` décide *ce que la main a voulu tracer* (1€ Filter, préservation des sommets, pression réelle ou simulée) ; `engine/src/brush` décide *comment l'encre se dépose* (courbe, rééchantillonnage, dynamique, effilements, tampons). Kotlin ne fait que convertir les `MotionEvent` et arbitrer trait / geste. *(Révisé le 28 nov. 2026 : le prototype de ressenti a tout écrit en C++, et ses réglages se reprennent tels quels.)* | Le journal enregistre la **sortie de l'étage `input`** : le rejeu ne dépend ni du filtre ni de ses réglages. Les deux étages se testent sur PC et resteront communs à un futur portage iOS | Filtrage et pression en Kotlin : obligerait à réécrire le prototype et à dupliquer la logique pour iOS |
@@ -90,7 +90,7 @@ Chaque tuile est dans un de ces états :
 
 ### 4.2 Budget cible sur la `SM-T510` (révise `docs/conception.md` §8)
 
-L'architecture ajoute trois postes au budget initial : le masque de trait humide, l'anneau de relecture et les tuiles de travail. Le pool est réduit d'autant.
+L'architecture ajoute trois postes au budget initial : le masque de trait humide, l'anneau de relecture et les tuiles de travail. Le pool est réduit d'autant (29 nov. 2026 : masque passé en 16 bits, +4 Mo pris sur le pool).
 
 | Poste | Mo |
 | :--- | ---: |
@@ -98,10 +98,10 @@ L'architecture ajoute trois postes au budget initial : le masque de trait humide
 | Tampons d'affichage | ~28 |
 | Composite « dessous » + composite « dessus » (RGBA8 `2048²`) | 32 |
 | Calque actif (RGBA8 `2048²`) | 16 |
-| **Masque de trait humide** (`R8` `2048²`, §6.2) | 4 |
+| **Masque de trait humide** (16 bits `2048²`, §6.2) | 8 |
 | **Anneau de relecture** (8 PBO de tuile) | 2 |
 | **Tuiles de travail GPU** (composition tuile par tuile) | 1 |
-| Pool décompressé | 26 |
+| Pool décompressé | 22 |
 | Arène compressée | 16 |
 | Historique en RAM | 8 |
 | Brosses et textures | 5 |
@@ -152,7 +152,7 @@ Côté Kotlin, les étapes 1 à 4 et 7 travaillent sur un type d'échantillon pr
 ### 6.1 Ce que le GPU contient
 - `below` : composite de tous les calques sous le calque actif ;
 - `active` : le calque actif ;
-- `wet` : masque `R8` du trait en cours ;
+- `wet` : masque 16 bits du trait en cours ;
 - `above` : composite de tous les calques au-dessus du calque actif ;
 - les textures de brosse (pointes et grains).
 
@@ -166,6 +166,7 @@ Pour les brosses à couleur uniforme (crayon, feutre, encre, aquarelle simple, g
 2. L'affichage recompose **seulement le rectangle modifié** : `below`, puis `active` combiné à `wet` × couleur, puis `above`, avec la transformation de vue (zoom, rotation), limité par `glScissor`.
 3. Les tampons **prédits** sont dessinés par-dessus, à l'écran seulement. L'image suivante recompose aussi le rectangle de la prédiction précédente : elle disparaît d'elle-même.
 4. **Annuler un trait provisoire** = effacer `wet` sur sa zone et recomposer. Rien à restaurer.
+5. **Masque en 16 bits** (décision du 29 nov. 2026) : en 8 bits, l'accumulation `wet + (1 − wet) × c` arrondie cessait de progresser avant le plein aux faibles flows (~254/255 à 0,3, ~245/255 à 0,05) : le cœur du trait restait sous l'opacité demandée. Le masque passe en 16 bits (`R16F` ou `R16` normalisé sur GPU, `uint16` dans le rendu CPU), pour 4 Mo de plus en `2048²`, pris sur le pool. Testé dans `engine/tests/render_cpu/`.
 
 Brosses à **mélange** (estompe, mélange de pigments, gouache qui tire la couleur) : tampons appliqués directement dans `active`, avec lecture du pixel existant par `EXT/ARM_shader_framebuffer_fetch` si disponible, sinon copie de la zone dans une tuile de travail avant chaque lot (FBO ping-pong). L'annulation provisoire recharge alors la zone depuis le magasin, qui contient encore l'état d'avant le trait.
 
@@ -262,59 +263,13 @@ Six `float` consécutifs dans un `FloatArray` :
 | `tilt` | radians, 0 = vertical (0 si inconnu) |
 | `orientation` | radians (0 si inconnu) |
 
-### 9.2 API C du moteur (`engine/include/esquisse_engine.h`)
+### 9.2 API C du moteur et interface de rendu
 
-```c
-typedef struct es_engine es_engine;
+Les deux contrats sont écrits en code et **font foi** :
+- **`engine/include/esquisse_engine.h`** : l'API C appelée par Kotlin (JNI). Révisée le 29 nov. 2026 après D5 : le trait reçoit des **échantillons bruts d'écran** (`es_raw_sample`) avec la matrice de vue, et le moteur fait le filtrage et la pression lui-même. Le rendu est fourni à `es_engine_create`.
+- **`engine/src/core/RenderBackend.hpp`** : l'interface entre le cœur du moteur et un rendu (CPU de référence pour les tests, GLES 3.0 sur Android, plus tard Metal). Masque humide, fusion, relecture asynchrone, composites tuile par tuile, affichage.
 
-typedef struct {
-  uint32_t budget_bytes;      /* budget total moteur (§4.3) */
-  uint32_t canvas_w, canvas_h;
-  const char* cache_dir;      /* stockage interne de l'appli */
-} es_config;
-
-typedef struct {
-  uint32_t pool_used, pool_total;       /* emplacements */
-  uint32_t arena_bytes, undo_ram_bytes;
-  uint32_t tiles_hot, tiles_warm, tiles_cold;
-  uint32_t readback_pending;
-} es_mem_stats;
-
-/* Cycle de vie : thread GL sauf mention contraire */
-es_engine* es_engine_create(const es_config* cfg);
-void es_engine_destroy(es_engine* e);
-int  es_doc_open(es_engine* e, const char* dir);   /* inclut la récupération */
-int  es_doc_checkpoint(es_engine* e);
-int  es_doc_close(es_engine* e);
-
-/* Calques */
-int  es_layer_add(es_engine* e, int index);         /* renvoie l'id */
-int  es_layer_remove(es_engine* e, int id);
-int  es_layer_set_active(es_engine* e, int id);
-int  es_layer_set_props(es_engine* e, int id, float opacity, int blend_mode, int visible, int alpha_lock, int clip);
-
-/* Trait */
-void es_stroke_begin(es_engine* e, int brush_id, const float* brush_params, int n_params, uint32_t rgba, uint64_t seed);
-void es_stroke_add(es_engine* e, const float* samples, int n_samples);
-void es_stroke_cancel(es_engine* e);
-void es_stroke_end(es_engine* e);
-
-/* Historique */
-int  es_undo(es_engine* e);
-int  es_redo(es_engine* e);
-
-/* Rendu : contexte GL courant */
-int  es_gl_init(es_engine* e);
-void es_gl_release(es_engine* e);
-void es_render_front(es_engine* e, const float view[9], const float* predicted, int n_predicted);
-void es_render_full(es_engine* e, const float view[9]);
-
-/* Mémoire */
-void es_trim(es_engine* e, int level);
-void es_mem_stats_get(const es_engine* e, es_mem_stats* out);   /* tout thread */
-```
-
-Codes de retour : `0` = succès, négatif = erreur (`-1` mémoire, `-2` E/S, `-3` fichier corrompu, `-4` argument). Aucune exception C++ ne traverse l'API.
+Codes de retour : `0` = succès, négatif = erreur. Aucune exception C++ ne traverse l'API.
 
 Côté Kotlin, `EsquisseEngine` expose les mêmes fonctions en `external fun` et vérifie qu'elles sont appelées sur le thread GL (assertion en debug).
 
@@ -333,3 +288,20 @@ Le projet continue si **toutes** ces conditions sont remplies :
 | Changement de calque | ≤ 500 ms avec 10 calques | chronométrage dans le moteur |
 
 Si la latence ou la fluidité échouent alors que la mémoire tient, chercher d'abord du côté de `GLFrontBufferedRenderer` sous Android 11 avant de remettre en cause l'architecture.
+
+---
+
+## 11. Journal des décisions
+
+*29 nov. 2026.* Choix faits après la rédaction initiale, avec la mesure ou le test qui les a motivés. Les mesures « SM-T510 » ont été relevées sur la tablette de référence (images filmées ou journaux de l'appli en debug) ; les autres sont des tests sur PC.
+
+- **Contrat v2** (`engine/include/esquisse_engine.h`, `engine/src/core/RenderBackend.hpp`) : l'API C et l'interface de rendu sont étendues aux calques (6 modes de fusion, verrou alpha, écrêtage, mode final), à la symétrie, à la pipette, au remplissage, à l'import d'image, aux fichiers ORA/PNG/JPG/PSD, à l'historique non linéaire et au timelapse. *Mesure : aucune, décision de périmètre pour les phases 2 à 5 ; la couverture est celle des tests `EngineV2Test`, `EngineTest` et `CpuRenderBackendTest`.* Au 29 nov., le JNI de l'appli n'expose encore que les fonctions v1 et les calques de base, et `es_idle` (v2.1) est un bouchon qui renvoie 0 (`engine/src/core/es_idle_stub.cpp`).
+- **Masque humide en 16 bits** : en 8 bits, l'accumulation arrondie cessait de progresser avant le plein (~254/255 à flow 0,3, ~245/255 à flow 0,05) ; 16 bits coûtent 4 Mo de plus en `2048²`, pris sur le pool. Test : `CpuRenderBackendTest.LowFlowReachesFullOpacityWith16BitMask` ; budget de l'appli à 14 octets par pixel (`MemoryBudget.kt`).
+- **Retournement vertical des tampons de `GLFrontBufferedRenderer`** : l'image du tracé apparaissait en miroir vertical sur SM-T510 ; la matrice de vue est composée avec un retournement `[1 0 0; 0 -1 h; 0 0 1]` pour la couche front (`computeEffectiveCanvasToScreen`, `CanvasSurface.kt`).
+- **Regroupement des points par image, rendu demandé une fois par image** : les points arrivés entre deux images sont mis en file, vidés ensemble sur le thread GL, et un seul rendu front est demandé tant que le précédent n'est pas passé (drapeau `frontRequested`) ; la cadence suit donc celle de `GLFrontBufferedRenderer` et de l'affichage. Mesure SM-T510 : latence de rendu de 300–750 ms ramenée à environ 10 ms.
+- **`commit()` différé au calme** (400 ms après le lever, `IDLE_COMMIT_DELAY_MS`) : fait à chaque lever, il retardait la première image du trait suivant et le rangement des tuiles relues tombait au début de ce trait. Mesure SM-T510 : première image à 31–36 ms au lieu de 60–90 ms.
+- **Prédiction désactivée au doigt** (`USE_MOTION_PREDICTION = false`) : `MotionEventPredictor` est bruité au doigt. Filmé sur SM-T510 : écart-type de la vitesse apparente de la pointe 0,32 px/ms avec prédiction contre 0,10 px/ms sans, et 4 reculs sur un trait de 2 s contre aucun. Gain perdu : environ une image. Révise l'étape 7 du §5 ; le code de prédiction reste en place.
+- **Filtre 1€ initialisé sur le premier mouvement réel** : la dérivée du filtre partait de zéro (lissée à 1 Hz) et le trait rampait environ 300 ms derrière le doigt avant de le rattraper. Mesure (`InputStageTest.StrokeStartLagIsSmall`, doigt partant du repos à 0,5 px/ms) : retard de 16 px à 50 ms avant, 8 px après (régime établi : 9 px).
+- **Zone morte et montée de pression limitée** : un doigt immobile tremble d'environ 1 px et repassait sur place ; ralentir faisait gonfler la pression simulée. Zone morte de 1 dp, segments de 3 dp minimum pour la détection des sommets (recalage sur le point brut seulement après une pause de plus de 50 ms), pression du premier point plafonnée à 0,6, puis montée de 0,02 par dp parcouru. Tests : `StillFingerWithTremorEmitsNothing`, `HoldDoesNotInflateSimulatedPressure`, `FirstPointPressureFollowsGestureSpeed`. *Mesure chiffrée : aucune, défauts observés sur SM-T510 (zigzag en fin de rond, tas au début).*
+- **Attaque du trait selon la vitesse de départ** (3 premiers échantillons, `StrokeBuilder`) : un départ rapide donne une pointe longue et fine, un départ lent un bout rond, jamais plus épais que le corps. Test : `StrokeBuilderTest.AttackShapeDependsOnStartSpeed`. Motif : début de trait épais quelle que soit la vitesse, constaté sur SM-T510 (*pas de chiffre relevé*).
+- **Stockage froid de test borné** : le test de charge du magasin de tuiles montait à 1,2 Go ; le stockage froid en mémoire utilisé par les tests est désormais borné.

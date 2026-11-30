@@ -1,5 +1,6 @@
 #pragma once
 
+#include "doc/async_tile_pack.hpp"
 #include "doc/doc_state.hpp"
 #include "doc/doc_types.hpp"
 #include "doc/journal.hpp"
@@ -25,6 +26,17 @@ public:
     /// Exécute un checkpoint. `fault_hook` (optionnel) est appelé entre chaque étape
     /// et peut lever une exception pour simuler un arrêt brutal.
     static DocStatus run(
+        const std::string& doc_dir,
+        const DocState& base_state,
+        std::uint64_t new_seq,
+        const std::vector<DirtyTile>& dirty_tiles,
+        DocState& committed_state,
+        const CheckpointFaultHook& fault_hook = {});
+
+    /// Variante qui écrit dans le pack déjà ouvert (asynchrone) du moteur : pas de second écrivain
+    /// sur le fichier. `pack.flush()` attend les écritures en file et fait le `fsync` avant `state.bin`.
+    static DocStatus run(
+        AsyncTilePack& pack,
         const std::string& doc_dir,
         const DocState& base_state,
         std::uint64_t new_seq,

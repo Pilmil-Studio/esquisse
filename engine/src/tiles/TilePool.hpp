@@ -24,15 +24,34 @@ public:
     // Libère un emplacement précédemment acquis en O(1).
     void release(std::uint8_t* slot) noexcept;
 
+    // Rend au système les blocs de 4 Mo dont aucun emplacement n'est utilisé.
+    // Renvoie le nombre d'octets rendus.
+    std::size_t releaseEmptyChunks() noexcept;
+
     std::size_t capacity() const noexcept { return maxSlots_; }
-    std::size_t available() const noexcept { return freeSlots_.size(); }
-    std::size_t used() const noexcept { return maxSlots_ - freeSlots_.size(); }
-    std::size_t chunkCount() const noexcept { return chunks_.size(); }
+    std::size_t available() const noexcept { return maxSlots_ - usedSlots_; }
+    std::size_t used() const noexcept { return usedSlots_; }
+    std::size_t chunkCount() const noexcept { return allocatedChunks_; }
 
 private:
+    struct Chunk {
+        std::unique_ptr<std::uint8_t[]> data;
+        std::size_t slotCount = 0;
+        std::size_t usedCount = 0;
+    };
+
+    struct SlotRef {
+        std::uint8_t* ptr = nullptr;
+        std::size_t chunkIndex = 0;
+    };
+
+    bool allocateNextEmptyChunk() noexcept;
+
     std::size_t maxSlots_ = 0;
-    std::vector<std::unique_ptr<std::uint8_t[]>> chunks_;
-    std::vector<std::uint8_t*> freeSlots_;
+    std::size_t usedSlots_ = 0;
+    std::size_t allocatedChunks_ = 0;
+    std::vector<Chunk> chunks_;
+    std::vector<SlotRef> freeSlots_;
 };
 
 } // namespace esquisse

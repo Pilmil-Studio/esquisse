@@ -1,0 +1,343 @@
+#include "esquisse_engine.h"
+
+#include <cmath>
+#include <cstring>
+#include <memory>
+#include <new>
+
+#include "core/Engine.hpp"
+#include "core/RenderBackend.hpp"
+#include "tiles/TileConstants.hpp"
+
+struct es_engine {
+    std::unique_ptr<esquisse::Engine> impl;
+};
+
+namespace {
+
+bool isValidConfig(const es_config* cfg) noexcept {
+    if (cfg == nullptr) {
+        return false;
+    }
+    if (cfg->budget_bytes == 0 || cfg->canvas_w == 0 || cfg->canvas_h == 0) {
+        return false;
+    }
+    const std::uint64_t tilesX = (static_cast<std::uint64_t>(cfg->canvas_w) + esquisse::kTileWidth - 1u) /
+                                 esquisse::kTileWidth;
+    const std::uint64_t tilesY = (static_cast<std::uint64_t>(cfg->canvas_h) + esquisse::kTileHeight - 1u) /
+                                 esquisse::kTileHeight;
+    if (tilesX > 0xFFFFu || tilesY > 0xFFFFu) {
+        return false;
+    }
+    if (!std::isfinite(cfg->dp_per_px) || cfg->dp_per_px <= 0.0f) {
+        return false;
+    }
+    return true;
+}
+
+template <typename Fn>
+int guardCall(es_engine* e, Fn&& fn) noexcept {
+    if (e == nullptr || !e->impl) {
+        return ES_ERR_ARGUMENT;
+    }
+    try {
+        return fn(*e->impl);
+    } catch (const std::bad_alloc&) {
+        return ES_ERR_MEMORY;
+    } catch (...) {
+        return ES_ERR_STATE;
+    }
+}
+
+} // namespace
+
+extern "C" {
+
+es_engine* es_engine_create(const es_config* cfg, void* render_backend) {
+    if (!isValidConfig(cfg) || render_backend == nullptr) {
+        return nullptr;
+    }
+    try {
+        auto* backend = static_cast<esquisse::RenderBackend*>(render_backend);
+        auto wrapper = std::make_unique<es_engine>();
+        wrapper->impl = std::make_unique<esquisse::Engine>(*cfg, backend);
+        return wrapper.release();
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+void es_engine_destroy(es_engine* e) {
+    delete e;
+}
+
+int es_doc_open(es_engine* e, const char* dir) {
+    return guardCall(e, [dir](esquisse::Engine& eng) { return eng.openDocument(dir); });
+}
+
+int es_doc_checkpoint(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.checkpoint(); });
+}
+
+int es_doc_close(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.closeDocument(); });
+}
+
+int es_layer_add(es_engine* e, int index) {
+    return guardCall(e, [index](esquisse::Engine& eng) { return eng.addLayer(index); });
+}
+
+int es_layer_remove(es_engine* e, int id) {
+    return guardCall(e, [id](esquisse::Engine& eng) { return eng.removeLayer(id); });
+}
+
+int es_layer_set_active(es_engine* e, int id) {
+    return guardCall(e, [id](esquisse::Engine& eng) { return eng.setActiveLayer(id); });
+}
+
+int es_layer_set_props(es_engine* e, int id, float opacity, int blend_mode,
+                       int visible, int alpha_lock, int clip) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.setLayerProps(id, opacity, blend_mode, visible != 0, alpha_lock != 0, clip != 0);
+    });
+}
+
+int es_stroke_begin(es_engine* e, int brush, float base_radius, uint32_t color, float opacity,
+                    uint64_t seed, const float view_screen_to_canvas[9], const es_raw_sample* first) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.beginStroke(brush, base_radius, color, opacity, seed, view_screen_to_canvas, first);
+    });
+}
+
+int es_stroke_add(es_engine* e, const es_raw_sample* samples, int n) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.addStrokeSamples(samples, n); });
+}
+
+int es_stroke_cancel(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.cancelStroke(); });
+}
+
+int es_stroke_end(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.endStroke(); });
+}
+
+int es_undo(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.undo(); });
+}
+
+int es_redo(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.redo(); });
+}
+
+int es_gl_init(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.glInit(); });
+}
+
+void es_gl_release(es_engine* e) {
+    if (e == nullptr || !e->impl) {
+        return;
+    }
+    try {
+        e->impl->glRelease();
+    } catch (...) {
+    }
+}
+
+void es_render_front(es_engine* e, const float view_canvas_to_screen[9],
+                     const es_raw_sample* predicted, int n) {
+    if (e == nullptr || !e->impl) {
+        return;
+    }
+    try {
+        e->impl->renderFront(view_canvas_to_screen, predicted, n);
+    } catch (...) {
+    }
+}
+
+void es_render_full(es_engine* e, const float view_canvas_to_screen[9]) {
+    if (e == nullptr || !e->impl) {
+        return;
+    }
+    try {
+        e->impl->renderFull(view_canvas_to_screen);
+    } catch (...) {
+    }
+}
+
+int es_idle(es_engine* e, int budget_us) {
+    return guardCall(e, [budget_us](esquisse::Engine& eng) { return eng.idle(budget_us); });
+}
+
+void es_trim(es_engine* e, int level) {
+    if (e == nullptr || !e->impl) {
+        return;
+    }
+    try {
+        e->impl->trim(level);
+    } catch (...) {
+    }
+}
+
+void es_mem_stats_get(const es_engine* e, es_mem_stats* out) {
+    if (out == nullptr) {
+        return;
+    }
+    if (e == nullptr || !e->impl) {
+        std::memset(out, 0, sizeof(*out));
+        return;
+    }
+    e->impl->memStats(out);
+}
+
+/* ===================================== v2 (29 nov. 2026) ===================================== */
+
+int es_layer_count(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.layerCount(); });
+}
+
+int es_layer_get(es_engine* e, int index, es_layer_info* out) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.getLayerInfo(index, out); });
+}
+
+int es_layer_move(es_engine* e, int id, int new_index) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.moveLayer(id, new_index); });
+}
+
+int es_layer_set_name(es_engine* e, int id, const char* utf8) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.setLayerName(id, utf8); });
+}
+
+int es_layer_thumbnail(es_engine* e, int id, int max_side, uint8_t* out, int* out_w, int* out_h) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.layerThumbnail(id, max_side, out, out_w, out_h);
+    });
+}
+
+int es_set_symmetry(es_engine* e, int mode, float cx, float cy, int radial_count) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.setSymmetry(mode, cx, cy, radial_count);
+    });
+}
+
+int es_set_input_options(es_engine* e, float string_pull_dp, int quickshape) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.setInputOptions(string_pull_dp, quickshape != 0);
+    });
+}
+
+int es_set_stabilization(es_engine* e, float amount) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.setStabilization(amount);
+    });
+}
+
+int es_stroke_constrain(es_engine* e, int constrained) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.strokeConstrain(constrained != 0);
+    });
+}
+
+int es_stroke_shape_state(es_engine* e) {
+    return (e != nullptr && e->impl) ? e->impl->strokeShapeState() : 0;
+}
+
+int es_set_present_options(es_engine* e, uint32_t paper_color, float paper_grain, int grayscale,
+                           int grid, float grid_spacing, uint32_t grid_color) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.setPresentOptions(paper_color, paper_grain, grayscale != 0,
+                                     grid, grid_spacing, grid_color);
+    });
+}
+
+int es_pick_color(es_engine* e, float cx, float cy, uint32_t* out_argb) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.pickColor(cx, cy, out_argb); });
+}
+
+int es_read_composite_patch(es_engine* e, int x, int y, int w, int h, uint8_t* out) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.readCompositePatch(x, y, w, h, out); });
+}
+
+int es_fill(es_engine* e, float cx, float cy, uint32_t argb, float tolerance, int gap_px, int reference_all) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.fill(cx, cy, argb, tolerance, gap_px, reference_all != 0);
+    });
+}
+
+int es_import_image(es_engine* e, const uint8_t* rgba, int w, int h, int mode) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.importImage(rgba, w, h, mode); });
+}
+
+int es_export_ora(es_engine* e, const char* path) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.exportOra(path); });
+}
+
+int es_export_png(es_engine* e, const char* path, int with_paper) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.exportPng(path, with_paper != 0); });
+}
+
+int es_export_jpg(es_engine* e, const char* path, int quality) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.exportJpg(path, quality); });
+}
+
+int es_import_document(const char* src_path, const char* dest_dir, int canvas_max_side,
+                       char* warnings, int warnings_size) {
+    try {
+        return esquisse::Engine::importDocument(src_path, dest_dir, canvas_max_side, warnings, warnings_size);
+    } catch (const std::bad_alloc&) {
+        return ES_ERR_MEMORY;
+    } catch (...) {
+        return ES_ERR_STATE;
+    }
+}
+
+int es_export_band(es_engine* e, float scale, int y0, int h, uint8_t* out_rgba) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.exportBand(scale, y0, h, out_rgba); });
+}
+
+int es_render_thumbnail(es_engine* e, int max_side, uint8_t* out, int* out_w, int* out_h) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.renderThumbnail(max_side, out, out_w, out_h);
+    });
+}
+
+int es_history_count(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.historyCount(); });
+}
+
+int es_history_fork(es_engine* e, int step, const char* dest_dir) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.historyFork(step, dest_dir); });
+}
+
+int es_history_preview(es_engine* e, int step, int max_side, uint8_t* out, int* out_w, int* out_h) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.historyPreview(step, max_side, out, out_w, out_h);
+    });
+}
+
+void es_history_preview_end(es_engine* e) {
+    guardCall(e, [](esquisse::Engine& eng) { eng.historyPreviewEnd(); return 0; });
+}
+
+int es_timelapse_open(es_engine* e, int max_side, int strokes_per_frame) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.timelapseOpen(max_side, strokes_per_frame);
+    });
+}
+
+int es_timelapse_next(es_engine* e, uint8_t* out, int* out_w, int* out_h) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.timelapseNext(out, out_w, out_h);
+    });
+}
+
+void es_timelapse_close(es_engine* e) {
+    if (e == nullptr || !e->impl) {
+        return;
+    }
+    try {
+        e->impl->timelapseClose();
+    } catch (...) {
+    }
+}
+
+} // extern "C"

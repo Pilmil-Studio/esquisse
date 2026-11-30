@@ -1,0 +1,674 @@
+#pragma once
+// Sources GLSL ES 3.00 pour GlesRenderBackend.
+
+namespace esquisse::gles_shaders {
+
+inline constexpr const char* kStampWetVert = R"(#version 300 es
+precision highp float;
+
+layout(location = 0) in vec2 aPos;
+layout(location = 1) in vec4 aDab; // x, y, radius, flow
+
+uniform vec2 uCanvasSize;
+
+out vec2 vLocal;
+out vec2 vCanvasPos;
+out float vRadius;
+out float vFlow;
+
+void main() {
+    float r = aDab.z;
+    float flow = clamp(aDab.w, 0.0, 1.0);
+    if (r <= 0.0 || flow <= 0.0) {
+        gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
+        vLocal = vec2(0.0);
+        vCanvasPos = vec2(0.0);
+        vRadius = 0.0;
+        vFlow = 0.0;
+        return;
+    }
+    float padR = r + 0.5;
+    vec2 local = (aPos * 2.0 - 1.0) * padR;
+    vec2 pos = aDab.xy + local;
+    vec2 ndc = (pos / uCanvasSize) * 2.0 - 1.0;
+    gl_Position = vec4(ndc, 0.0, 1.0);
+    vLocal = local;
+    vCanvasPos = pos;
+    vRadius = r;
+    vFlow = flow;
+}
+)";
+
+inline constexpr const char* kStampWetFrag = R"(#version 300 es
+precision highp float;
+precision highp sampler2D;
+
+uniform float uHardness;
+uniform float uGrainStrength;
+uniform sampler2D uPaperTex;
+
+in vec2 vLocal;
+in vec2 vCanvasPos;
+in float vRadius;
+in float vFlow;
+
+out vec4 fragColor;
+
+float dabCoverage(float dist, float radius, float hardness) {
+    if (radius <= 0.0 || dist >= radius) {
+        return 0.0;
+    }
+    float h = clamp(hardness, 0.0, 1.0);
+    float innerR = radius * h;
+    if (dist <= innerR) {
+        return 1.0;
+    }
+    float span = radius - innerR;
+    if (span <= 0.0) {
+        return 1.0;
+    }
+    float t = clamp((dist - innerR) / span, 0.0, 1.0);
+    return 1.0 - (t * t * (3.0 - 2.0 * t));
+}
+
+void main() {
+    float dist = length(vLocal);
+    float cov = dabCoverage(dist, vRadius, uHardness);
+    if (cov <= 0.0) {
+        discard;
+    }
+    if (uGrainStrength > 0.0) {
+        float grain = texture(uPaperTex, vCanvasPos / 256.0).r;
+        cov *= mix(1.0, grain, clamp(uGrainStrength, 0.0, 1.0));
+    }
+    float c = clamp(cov * vFlow, 0.0, 1.0);
+    if (c <= 0.0) {
+        discard;
+    }
+    fragColor = vec4(c, 0.0, 0.0, 1.0);
+}
+)";
+
+inline constexpr const char* kCanvasRectVert = R"(#version 300 es
+precision highp float;
+
+layout(location = 0) in vec2 aPos;
+
+uniform vec4 uDstRect;    // x0, y0, w, h en pixels de toile
+uniform vec2 uCanvasSize;
+uniform vec4 uUvRect;     // u0, v0, du, dv
+
+out vec2 vUv;
+
+void main() {
+    vec2 pos = uDstRect.xy + aPos * uDstRect.zw;
+    vec2 ndc = (pos / uCanvasSize) * 2.0 - 1.0;
+    gl_Position = vec4(ndc, 0.0, 1.0);
+    vUv = uUvRect.xy + aPos * uUvRect.zw;
+}
+)";
+
+inline constexpr const char* kCommitWetFrag = R"(#version 300 es
+precision highp float;
+precision highp sampler2D;
+
+uniform sampler2D uWetTex;
+uniform vec3 uColor;
+uniform float uOpacity;
+uniform int uErase;
+
+in vec2 vUv;
+
+out vec4 fragColor;
+
+void main() {
+    float w = texture(uWetTex, vUv).r;
+    float a = clamp(w * uOpacity, 0.0, 1.0);
+    if (a <= 0.0) {
+        discard;
+    }
+    if (uErase != 0) {
+        fragColor = vec4(0.0, 0.0, 0.0, a);
+    } else {
+        fragColor = vec4(uColor * a, a);
+    }
+}
+)";
+
+inline constexpr const char* kCommitWetPigmentFrag = R"(#version 300 es
+precision highp float;
+precision highp sampler2D;
+
+uniform sampler2D uWetTex;
+uniform sampler2D uDstTex;
+uniform ivec2 uDstOrigin;
+uniform vec3 uColor;
+uniform float uOpacity;
+uniform int uAlphaLock;
+
+in vec2 vUv;
+
+out vec4 fragColor;
+
+void main() {
+    float w = texture(uWetTex, vUv).r;
+    float t = clamp(w * uOpacity, 0.0, 1.0);
+    if (t <= 0.0) {
+        discard;
+    }
+    vec4 d = texelFetch(uDstTex, ivec2(gl_FragCoord.xy) - uDstOrigin, 0);
+    if (d.a <= 0.0) {
+        if (uAlphaLock != 0) {
+            discard;
+        }
+        fragColor = vec4(uColor * t, t);
+        return;
+    }
+    // Recalage sur la couleur du trait dans le bruit de quantification du dessous (cf. PixelMath.hpp).
+    float snapE = 0.75 / (255.0 * d.a);
+    vec3 dstRaw = clamp(d.rgb / d.a, 0.0, 1.0);
+    vec3 dstSrgb = mix(dstRaw, uColor, vec3(lessThanEqual(abs(dstRaw - uColor), vec3(snapE))));
+    vec3 rd = clamp(pow(dstSrgb, vec3(2.2)), vec3(0.001), vec3(1.0));
+    vec3 rs = clamp(pow(clamp(uColor, 0.0, 1.0), vec3(2.2)), vec3(0.001), vec3(1.0));
+    vec3 ksd = (1.0 - rd) * (1.0 - rd) / (2.0 * rd);
+    vec3 kss = (1.0 - rs) * (1.0 - rs) / (2.0 * rs);
+    vec3 ks = mix(ksd, kss, t);
+    vec3 rLin = clamp(1.0 / (1.0 + ks + sqrt(ks * ks + 2.0 * ks)), 0.0, 1.0);
+    vec3 rSrgb = pow(rLin, vec3(1.0 / 2.2));
+    float outA = (uAlphaLock != 0) ? d.a : (d.a + t * (1.0 - d.a));
+    fragColor = vec4(rSrgb * outA, outA);
+}
+)";
+
+inline constexpr const char* kCompositeNormalFrag = R"(#version 300 es
+precision highp float;
+precision highp sampler2D;
+
+uniform sampler2D uSrcTex;
+uniform float uOpacity;
+
+in vec2 vUv;
+
+out vec4 fragColor;
+
+void main() {
+    fragColor = texture(uSrcTex, vUv) * uOpacity;
+}
+)";
+
+inline constexpr const char* kCompositeBlendFrag = R"(#version 300 es
+precision highp float;
+precision highp sampler2D;
+
+uniform sampler2D uSrcTex;
+uniform sampler2D uDstTex;
+uniform sampler2D uClipTex;
+uniform float uOpacity;
+uniform int uBlendMode;
+uniform int uHasClipBase;
+
+in vec2 vUv;
+
+out vec4 fragColor;
+
+void main() {
+    vec4 s = texture(uSrcTex, vUv);
+    if (uHasClipBase != 0) {
+        s *= texture(uClipTex, vUv).r;
+    }
+    s *= uOpacity;
+    vec4 d = texture(uDstTex, vUv);
+
+    vec3 rgb;
+    if (uBlendMode == 0) {
+        rgb = s.rgb + d.rgb * (1.0 - s.a);
+    } else if (uBlendMode == 1) {
+        rgb = s.rgb * d.rgb + s.rgb * (1.0 - d.a) + d.rgb * (1.0 - s.a);
+    } else if (uBlendMode == 2) {
+        rgb = s.rgb + d.rgb - s.rgb * d.rgb;
+    } else if (uBlendMode == 3) {
+        vec3 lo = 2.0 * s.rgb * d.rgb;
+        vec3 hi = vec3(s.a * d.a) - 2.0 * (vec3(d.a) - d.rgb) * (vec3(s.a) - s.rgb);
+        vec3 b = mix(hi, lo, lessThanEqual(2.0 * d.rgb, vec3(d.a)));
+        rgb = b + s.rgb * (1.0 - d.a) + d.rgb * (1.0 - s.a);
+    } else if (uBlendMode == 4) {
+        rgb = min(d.rgb * s.a, s.rgb * d.a) + s.rgb * (1.0 - d.a) + d.rgb * (1.0 - s.a);
+    } else {
+        rgb = max(d.rgb * s.a, s.rgb * d.a) + s.rgb * (1.0 - d.a) + d.rgb * (1.0 - s.a);
+    }
+    float a = s.a + d.a - s.a * d.a;
+    fragColor = vec4(clamp(rgb, 0.0, 1.0), clamp(a, 0.0, 1.0));
+}
+)";
+
+inline constexpr const char* kFinalBeginFrag = R"(#version 300 es
+precision highp float;
+precision highp sampler2D;
+
+uniform sampler2D uBelowTex;
+uniform sampler2D uActiveTex;
+uniform sampler2D uWetTex;
+uniform sampler2D uClipBaseTex;
+uniform vec3 uStrokeColor;
+uniform float uStrokeOpacity;
+uniform int uStrokeErase;
+uniform int uStrokeAlphaLock;
+uniform int uStrokePigment;
+uniform int uActiveClipped;
+uniform int uHasClipBaseTex;
+
+in vec2 vUv;
+
+out vec4 fragColor;
+
+vec4 applyWetToActive(vec4 act, float w) {
+    float wa = clamp(w * uStrokeOpacity, 0.0, 1.0);
+    if (wa <= 0.0) {
+        return act;
+    }
+    if (uStrokeErase != 0) {
+        if (uStrokeAlphaLock != 0) {
+            return act;
+        }
+        return act * (1.0 - wa);
+    }
+    if (uStrokePigment != 0) {
+        if (act.a <= 0.0) {
+            if (uStrokeAlphaLock != 0) {
+                return act;
+            }
+            return vec4(uStrokeColor * wa, wa);
+        }
+        // Le dessous est quantifié en 8 bits prémultipliés : sa couleur dé-prémultipliée n'est connue qu'à
+        // 0,75/(255*alpha) près. Si elle est dans ce bruit de la couleur du trait, c'est la même couleur : on la
+        // recale dessus, sinon le liseré à faible alpha se fige quand le trait repasse (cf. PixelMath.hpp).
+        float snapE = 0.75 / (255.0 * act.a);
+        vec3 dstRaw = clamp(act.rgb / act.a, 0.0, 1.0);
+        vec3 dstSrgb = mix(dstRaw, uStrokeColor, vec3(lessThanEqual(abs(dstRaw - uStrokeColor), vec3(snapE))));
+        vec3 rd = clamp(pow(dstSrgb, vec3(2.2)), vec3(0.001), vec3(1.0));
+        vec3 rs = clamp(pow(clamp(uStrokeColor, 0.0, 1.0), vec3(2.2)), vec3(0.001), vec3(1.0));
+        vec3 ksd = (1.0 - rd) * (1.0 - rd) / (2.0 * rd);
+        vec3 kss = (1.0 - rs) * (1.0 - rs) / (2.0 * rs);
+        vec3 ks = mix(ksd, kss, wa);
+        vec3 rLin = clamp(1.0 / (1.0 + ks + sqrt(ks * ks + 2.0 * ks)), 0.0, 1.0);
+        vec3 rSrgb = pow(rLin, vec3(1.0 / 2.2));
+        float outA = (uStrokeAlphaLock != 0) ? act.a : (act.a + wa * (1.0 - act.a));
+        return vec4(rSrgb * outA, outA);
+    }
+    vec3 srgb = uStrokeColor * wa;
+    if (uStrokeAlphaLock != 0) {
+        if (act.a <= 0.0) {
+            return act;
+        }
+        return vec4(srgb * act.a + act.rgb * (1.0 - wa), act.a);
+    }
+    return vec4(srgb, wa) + act * (1.0 - wa);
+}
+
+void main() {
+    vec4 col = texture(uBelowTex, vUv);
+    vec4 act = applyWetToActive(texture(uActiveTex, vUv), texture(uWetTex, vUv).r);
+    if (uActiveClipped != 0) {
+        float baseA = (uHasClipBaseTex != 0) ? texture(uClipBaseTex, vUv).r : 0.0;
+        act *= baseA;
+    }
+    fragColor = act + col * (1.0 - act.a);
+}
+)";
+
+inline constexpr const char* kStampDirectFrag = R"(#version 300 es
+precision highp float;
+precision highp sampler2D;
+
+uniform sampler2D uDstTex;
+uniform sampler2D uSrcTex;
+uniform ivec2 uDstOrigin;
+uniform ivec2 uSrcOrigin;
+uniform ivec2 uSrcSize;
+uniform ivec2 uCanvasSizeI;
+uniform vec2 uDabCenter;
+uniform float uRadius;
+uniform float uHardness;
+uniform float uFlow;
+uniform float uStrength;
+uniform vec2 uDelta;
+
+in vec2 vUv; // coordonnées de toile exactes
+
+out vec4 fragColor;
+
+float dabCoverage(float dist, float radius, float hardness) {
+    if (radius <= 0.0 || dist >= radius) {
+        return 0.0;
+    }
+    float h = clamp(hardness, 0.0, 1.0);
+    float innerR = radius * h;
+    if (dist <= innerR) {
+        return 1.0;
+    }
+    float span = radius - innerR;
+    if (span <= 0.0) {
+        return 1.0;
+    }
+    float t = clamp((dist - innerR) / span, 0.0, 1.0);
+    return 1.0 - (t * t * (3.0 - 2.0 * t));
+}
+
+vec4 sampleSrcPixel(ivec2 c) {
+    if (c.x < 0 || c.y < 0 || c.x >= uCanvasSizeI.x || c.y >= uCanvasSizeI.y) {
+        return vec4(0.0);
+    }
+    ivec2 loc = c - uSrcOrigin;
+    if (loc.x < 0 || loc.y < 0 || loc.x >= uSrcSize.x || loc.y >= uSrcSize.y) {
+        return vec4(0.0);
+    }
+    return texelFetch(uSrcTex, loc, 0);
+}
+
+void main() {
+    ivec2 p = ivec2(floor(vUv));
+    vec4 dst = texelFetch(uDstTex, p - uDstOrigin, 0);
+    float dist = length((vec2(p) + 0.5) - uDabCenter);
+    float cov = dabCoverage(dist, uRadius, uHardness);
+    float k = clamp(cov * uFlow * uStrength, 0.0, 1.0);
+    if (k <= 0.0) {
+        fragColor = dst;
+        return;
+    }
+    vec2 f = vec2(p) - uDelta;
+    ivec2 i0 = ivec2(floor(f));
+    vec2 frac = f - vec2(i0);
+    vec4 s00 = sampleSrcPixel(i0);
+    vec4 s10 = sampleSrcPixel(i0 + ivec2(1, 0));
+    vec4 s01 = sampleSrcPixel(i0 + ivec2(0, 1));
+    vec4 s11 = sampleSrcPixel(i0 + ivec2(1, 1));
+    vec4 srcVal = mix(mix(s00, s10, frac.x), mix(s01, s11, frac.x), frac.y);
+    fragColor = mix(dst, srcVal, k);
+}
+)";
+
+inline constexpr const char* kPresentCanvasVert = R"(#version 300 es
+precision highp float;
+
+layout(location = 0) in vec2 aPos;
+
+uniform mat3 uView;
+uniform vec2 uCanvasSize;
+uniform vec2 uViewportSize;
+
+out vec2 vUv;
+
+void main() {
+    vec2 canvasPos = aPos * uCanvasSize;
+    vec3 sp = uView * vec3(canvasPos, 1.0);
+    vec2 screenPos = sp.xy / sp.z;
+    vec2 ndc = vec2((screenPos.x / uViewportSize.x) * 2.0 - 1.0,
+                    1.0 - (screenPos.y / uViewportSize.y) * 2.0);
+    gl_Position = vec4(ndc, 0.0, 1.0);
+    vUv = aPos;
+}
+)";
+
+inline constexpr const char* kPresentCanvasFrag = R"(#version 300 es
+precision highp float;
+precision highp sampler2D;
+
+uniform sampler2D uBelowTex;
+uniform sampler2D uActiveTex;
+uniform sampler2D uWetTex;
+uniform sampler2D uAboveTex;
+uniform sampler2D uPaperTex;
+uniform sampler2D uClipBaseTex;
+uniform vec2 uCanvasSize;
+uniform vec3 uPaperColor;
+uniform float uPaperGrain;
+uniform vec3 uStrokeColor;
+uniform float uStrokeOpacity;
+uniform int uStrokeErase;
+uniform int uStrokeAlphaLock;
+uniform int uStrokePigment;
+uniform int uActiveClipped;
+uniform int uHasClipBaseTex;
+uniform int uFinalMode;
+uniform int uGrayscale;
+uniform int uGridType;
+uniform float uGridSpacing;
+uniform vec4 uGridColor;
+uniform vec4 uView2x2;    // (m00, m01, m10, m11)
+uniform vec4 uInvView2x2; // (i00, i01, i10, i11)
+
+in vec2 vUv;
+
+out vec4 fragColor;
+
+vec4 applyWetToActive(vec4 act, float w) {
+    float wa = clamp(w * uStrokeOpacity, 0.0, 1.0);
+    if (wa <= 0.0) {
+        return act;
+    }
+    if (uStrokeErase != 0) {
+        if (uStrokeAlphaLock != 0) {
+            return act;
+        }
+        return act * (1.0 - wa);
+    }
+    if (uStrokePigment != 0) {
+        if (act.a <= 0.0) {
+            if (uStrokeAlphaLock != 0) {
+                return act;
+            }
+            return vec4(uStrokeColor * wa, wa);
+        }
+        // Le dessous est quantifié en 8 bits prémultipliés : sa couleur dé-prémultipliée n'est connue qu'à
+        // 0,75/(255*alpha) près. Si elle est dans ce bruit de la couleur du trait, c'est la même couleur : on la
+        // recale dessus, sinon le liseré à faible alpha se fige quand le trait repasse (cf. PixelMath.hpp).
+        float snapE = 0.75 / (255.0 * act.a);
+        vec3 dstRaw = clamp(act.rgb / act.a, 0.0, 1.0);
+        vec3 dstSrgb = mix(dstRaw, uStrokeColor, vec3(lessThanEqual(abs(dstRaw - uStrokeColor), vec3(snapE))));
+        vec3 rd = clamp(pow(dstSrgb, vec3(2.2)), vec3(0.001), vec3(1.0));
+        vec3 rs = clamp(pow(clamp(uStrokeColor, 0.0, 1.0), vec3(2.2)), vec3(0.001), vec3(1.0));
+        vec3 ksd = (1.0 - rd) * (1.0 - rd) / (2.0 * rd);
+        vec3 kss = (1.0 - rs) * (1.0 - rs) / (2.0 * rs);
+        vec3 ks = mix(ksd, kss, wa);
+        vec3 rLin = clamp(1.0 / (1.0 + ks + sqrt(ks * ks + 2.0 * ks)), 0.0, 1.0);
+        vec3 rSrgb = pow(rLin, vec3(1.0 / 2.2));
+        float outA = (uStrokeAlphaLock != 0) ? act.a : (act.a + wa * (1.0 - act.a));
+        return vec4(rSrgb * outA, outA);
+    }
+    vec3 srgb = uStrokeColor * wa;
+    if (uStrokeAlphaLock != 0) {
+        if (act.a <= 0.0) {
+            return act;
+        }
+        return vec4(srgb * act.a + act.rgb * (1.0 - wa), act.a);
+    }
+    return vec4(srgb, wa) + act * (1.0 - wa);
+}
+
+float lineScreenDist(float dCanvas, float nx, float ny) {
+    vec2 jt = vec2(uInvView2x2.x * nx + uInvView2x2.z * ny,
+                   uInvView2x2.y * nx + uInvView2x2.w * ny);
+    float s = length(jt);
+    if (s < 1e-6) {
+        return 1e6;
+    }
+    return abs(dCanvas) / s;
+}
+
+float computeGridCoverage(vec2 c) {
+    if (uGridType == 0) {
+        return 0.0;
+    }
+    float spacing = max(1.0, uGridSpacing);
+    if (uGridType == 1) {
+        vec2 g = round(c / spacing) * spacing;
+        vec2 dc = c - g;
+        vec2 ds = vec2(uView2x2.x * dc.x + uView2x2.y * dc.y,
+                       uView2x2.z * dc.x + uView2x2.w * dc.y);
+        return clamp(1.25 - length(ds), 0.0, 1.0);
+    }
+    if (uGridType == 2) {
+        float dx = abs(c.x - round(c.x / spacing) * spacing);
+        float dy = abs(c.y - round(c.y / spacing) * spacing);
+        float d = min(lineScreenDist(dx, 1.0, 0.0), lineScreenDist(dy, 0.0, 1.0));
+        return clamp(1.0 - d, 0.0, 1.0);
+    }
+    if (uGridType == 3) {
+        const float kCos30 = 0.8660254037844386;
+        float p1 = c.x;
+        float p2 = 0.5 * c.x + kCos30 * c.y;
+        float p3 = 0.5 * c.x - kCos30 * c.y;
+        float d1 = lineScreenDist(p1 - round(p1 / spacing) * spacing, 1.0, 0.0);
+        float d2 = lineScreenDist(p2 - round(p2 / spacing) * spacing, 0.5, kCos30);
+        float d3 = lineScreenDist(p3 - round(p3 / spacing) * spacing, 0.5, -kCos30);
+        float d = min(d1, min(d2, d3));
+        return clamp(1.0 - d, 0.0, 1.0);
+    }
+    // Thirds (4)
+    float dx = min(abs(c.x - uCanvasSize.x / 3.0), abs(c.x - (2.0 * uCanvasSize.x) / 3.0));
+    float dy = min(abs(c.y - uCanvasSize.y / 3.0), abs(c.y - (2.0 * uCanvasSize.y) / 3.0));
+    float d = min(lineScreenDist(dx, 1.0, 0.0), lineScreenDist(dy, 0.0, 1.0));
+    return clamp(1.0 - d, 0.0, 1.0);
+}
+
+void main() {
+    vec2 canvasPos = vUv * uCanvasSize;
+    vec3 col = uPaperColor;
+    if (uPaperGrain > 0.0) {
+        float grain = texture(uPaperTex, canvasPos / 256.0).r;
+        col = clamp(col + (grain - 0.5) * uPaperGrain, 0.0, 1.0);
+    }
+
+    if (uFinalMode != 0) {
+        vec4 ab = texture(uAboveTex, vUv);
+        col = ab.rgb + col * (1.0 - ab.a);
+    } else {
+        vec4 b = texture(uBelowTex, vUv);
+        col = b.rgb + col * (1.0 - b.a);
+
+        vec4 act = applyWetToActive(texture(uActiveTex, vUv), texture(uWetTex, vUv).r);
+        if (uActiveClipped != 0) {
+            float baseA = (uHasClipBaseTex != 0) ? texture(uClipBaseTex, vUv).r : 0.0;
+            act *= baseA;
+        }
+        col = act.rgb + col * (1.0 - act.a);
+
+        vec4 ab = texture(uAboveTex, vUv);
+        col = ab.rgb + col * (1.0 - ab.a);
+    }
+
+    if (uGridType != 0 && uGridColor.a > 0.0) {
+        float gCov = computeGridCoverage(canvasPos);
+        if (gCov > 0.0) {
+            col = mix(col, uGridColor.rgb, uGridColor.a * gCov);
+        }
+    }
+
+    if (uGrayscale != 0) {
+        float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        col = vec3(lum);
+    }
+
+    fragColor = vec4(col, 1.0);
+}
+)";
+
+inline constexpr const char* kPresentDabsVert = R"(#version 300 es
+precision highp float;
+
+layout(location = 0) in vec2 aPos;
+layout(location = 1) in vec4 aDab; // x, y, radius, flow
+
+uniform mat3 uView;
+uniform vec2 uViewportSize;
+
+out vec2 vLocal;
+out vec2 vCanvasPos;
+out float vRadius;
+out float vFlow;
+
+void main() {
+    float r = aDab.z;
+    float flow = clamp(aDab.w, 0.0, 1.0);
+    if (r <= 0.0 || flow <= 0.0) {
+        gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
+        vLocal = vec2(0.0);
+        vCanvasPos = vec2(0.0);
+        vRadius = 0.0;
+        vFlow = 0.0;
+        return;
+    }
+    float padR = r + 0.5;
+    vec2 local = (aPos * 2.0 - 1.0) * padR;
+    vec2 canvasPos = aDab.xy + local;
+    vec3 sp = uView * vec3(canvasPos, 1.0);
+    vec2 screenPos = sp.xy / sp.z;
+    vec2 ndc = vec2((screenPos.x / uViewportSize.x) * 2.0 - 1.0,
+                    1.0 - (screenPos.y / uViewportSize.y) * 2.0);
+    gl_Position = vec4(ndc, 0.0, 1.0);
+    vLocal = local;
+    vCanvasPos = canvasPos;
+    vRadius = r;
+    vFlow = flow;
+}
+)";
+
+inline constexpr const char* kPresentDabsFrag = R"(#version 300 es
+precision highp float;
+precision highp sampler2D;
+
+uniform float uHardness;
+uniform float uOpacity;
+uniform vec3 uColor;
+uniform float uGrainStrength;
+uniform sampler2D uPaperTex;
+uniform int uGrayscale;
+
+in vec2 vLocal;
+in vec2 vCanvasPos;
+in float vRadius;
+in float vFlow;
+
+out vec4 fragColor;
+
+float dabCoverage(float dist, float radius, float hardness) {
+    if (radius <= 0.0 || dist >= radius) {
+        return 0.0;
+    }
+    float h = clamp(hardness, 0.0, 1.0);
+    float innerR = radius * h;
+    if (dist <= innerR) {
+        return 1.0;
+    }
+    float span = radius - innerR;
+    if (span <= 0.0) {
+        return 1.0;
+    }
+    float t = clamp((dist - innerR) / span, 0.0, 1.0);
+    return 1.0 - (t * t * (3.0 - 2.0 * t));
+}
+
+void main() {
+    float dist = length(vLocal);
+    float cov = dabCoverage(dist, vRadius, uHardness);
+    if (cov <= 0.0) {
+        discard;
+    }
+    if (uGrainStrength > 0.0) {
+        float grain = texture(uPaperTex, vCanvasPos / 256.0).r;
+        cov *= mix(1.0, grain, clamp(uGrainStrength, 0.0, 1.0));
+    }
+    float c = clamp(cov * vFlow, 0.0, 1.0);
+    float a = clamp(c * uOpacity, 0.0, 1.0);
+    if (a <= 0.0) {
+        discard;
+    }
+    vec3 col = uColor;
+    if (uGrayscale != 0) {
+        col = vec3(dot(col, vec3(0.2126, 0.7152, 0.0722)));
+    }
+    fragColor = vec4(col * a, a);
+}
+)";
+
+} // namespace esquisse::gles_shaders

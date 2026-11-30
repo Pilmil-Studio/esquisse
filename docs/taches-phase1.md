@@ -21,6 +21,8 @@ T1 ──┬── T2 (tuiles) ──────┐
 T2, T3, T4 et T5 touchent des dossiers disjoints et peuvent tourner en parallèle après T1.
 
 > **État au 28 nov. 2026** : T1 est remplacée par le prototype de ressenti (`app/`). T2 et T3 sont livrées. Après la révision de D5, le filtrage et la pression passent du Kotlin (T4) au C++ : ils font l'objet de **T5a** (`engine/src/input`), et le générateur de tampons de **T5b** (`engine/src/brush`), tous deux repris des réglages du prototype. T4 se réduit à la conversion des `MotionEvent` et à l'arbitrage trait / geste.
+>
+> **29 nov. 2026** : T5a et T5b livrées. Le moteur avance sans toucher au prototype, sur trois tâches parallèles : **R1** rendu CPU de référence (`engine/src/render_cpu`), **C1** cœur du moteur, soit la partie moteur de T6 et T7 (`engine/src/core` : document, trait, historique FIFO, journal, rejeu, cycle de vie), **A1** écritures disque asynchrones et pool qui rend sa mémoire. Contrats figés : `engine/include/esquisse_engine.h` (API révisée : échantillons bruts) et `engine/src/core/RenderBackend.hpp`. Restent ensuite : le rendu GLES 3.0 et l'intégration dans `app/` (T6), le repli des modes de fusion au-dessus du calque actif, le banc de mesure (T8).
 
 ---
 

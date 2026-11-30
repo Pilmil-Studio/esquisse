@@ -1,0 +1,1231 @@
+package fr.pilmil.esquisse.canvas
+
+import android.content.ComponentCallbacks2
+import android.content.Context
+import android.graphics.Bitmap
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLContext
+import android.opengl.GLES20
+import android.os.Handler
+import android.os.Looper
+import android.view.Choreographer
+import android.view.MotionEvent
+import android.view.PixelCopy
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.graphics.lowlatency.BufferInfo
+import androidx.graphics.lowlatency.GLFrontBufferedRenderer
+import androidx.graphics.opengl.GLRenderer
+import androidx.graphics.opengl.egl.EGLManager
+import androidx.graphics.opengl.egl.EGLSpec
+import androidx.input.motionprediction.MotionEventPredictor
+import fr.pilmil.esquisse.BuildConfig
+import fr.pilmil.esquisse.engine.EsquisseConstants
+import fr.pilmil.esquisse.engine.EsquisseEngine
+import fr.pilmil.esquisse.engine.MemoryBudget
+import fr.pilmil.esquisse.engine.RawSampleBuffer
+import fr.pilmil.esquisse.input.GestureArbiter
+import fr.pilmil.esquisse.input.GestureEvent
+import fr.pilmil.esquisse.input.MotionEventConverter
+import fr.pilmil.esquisse.input.PointerTool
+import fr.pilmil.esquisse.input.TouchAction
+import fr.pilmil.esquisse.input.ViewTransform
+import fr.pilmil.esquisse.library.ThumbnailService
+import fr.pilmil.esquisse.library.ViewRestore
+import java.io.File
+import java.nio.ByteBuffer
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * Spécification EGL demandant un contexte OpenGL ES 3.0 avec repli sur EGLSpec.V14.
+ */
+private object Gles3EglSpec : EGLSpec by EGLSpec.V14 {
+    private const val EGL_CONTEXT_CLIENT_VERSION = 0x3098
+    private val gles3Attributes = intArrayOf(
+        EGL_CONTEXT_CLIENT_VERSION,
+        3,
+        EGL14.EGL_NONE,
+    )
+
+    override fun eglCreateContext(config: EGLConfig): EGLContext {
+        val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+        val ctx = EGL14.eglCreateContext(
+            display,
+            config,
+            EGL14.EGL_NO_CONTEXT,
+            gles3Attributes,
+            0,
+        )
+        return if (ctx != null && ctx != EGL14.EGL_NO_CONTEXT) {
+            ctx
+        } else {
+            EGLSpec.V14.eglCreateContext(config)
+        }
+    }
+}
+
+/**
+ * Lot réutilisable d'échantillons transmis au thread GL sans allocation par événement.
+ */
+class StrokeRenderBatch {
+    var isBegin: Boolean = false
+    var isEnd: Boolean = false
+    var isCancel: Boolean = false
+
+    /** -1 : aucune ; 0 / 1 : retire / pose la contrainte (second doigt) sur la forme QuickShape en cours. */
+    var constrainCmd: Int = -1
+    var processed: Boolean = false
+
+    var brush: Int = EsquisseConstants.BRUSH_PENCIL
+    var baseRadius: Float = 16f
+    var colorArgb: Int = 0xFF1E1E20.toInt()
+    var opacity: Float = 0.95f
+    var seed: Long = 1L
+
+    var firstSx: Float = 0f
+    var firstSy: Float = 0f
+    var firstTMs: Double = 0.0
+    var firstPressure: Float = -1f
+    var firstTouchMajor: Float = -1f
+    var firstTilt: Float = 0f
+    var firstOrientation: Float = 0f
+
+    val viewScreenToCanvas = FloatArray(9)
+    val samples = RawSampleBuffer(64)
+    val predicted = RawSampleBuffer(16)
+
+    fun reset() {
+        isBegin = false
+        isEnd = false
+        isCancel = false
+        constrainCmd = -1
+        processed = false
+        samples.clear()
+        predicted.clear()
+    }
+}
+
+/**
+ * Surface de dessin basse latence basée sur [SurfaceView] et [GLFrontBufferedRenderer].
+ * Tous les appels au moteur C++ sont exécutés sur le thread GL du [GLRenderer].
+ */
+class EsquisseCanvasView(
+    context: Context,
+    private val documentDir: String,
+    requestedCanvasWidth: Int = 0,
+    requestedCanvasHeight: Int = 0,
+    initialTransform: ViewTransform,
+    hasRestoredTransform: Boolean,
+    private val restoredViewWidth: Int = 0,
+    private val restoredViewHeight: Int = 0,
+    private val onHistoryChanged: (canUndo: Boolean, canRedo: Boolean) -> Unit,
+    private val onHistoryActionConfirmed: (isUndo: Boolean) -> Unit,
+    private val onTransformChanged: (ViewTransform) -> Unit,
+    private val onViewReset: () -> Unit = {},
+    private val onStrokeDrawingChanged: (Boolean) -> Unit = {},
+    private val onGestureEvent: (GestureEvent) -> Unit = {},
+) : SurfaceView(context), GLFrontBufferedRenderer.Callback<StrokeRenderBatch> {
+
+    var brushType: Int = EsquisseConstants.BRUSH_PENCIL
+    var brushRadiusPx: Float = 16f
+    var brushOpacity: Float = 0.95f
+    var brushColorArgb: Int = 0xFF1E1E20.toInt()
+
+    // ---- Atelier (U2) : miroir de vue, pipette, réglages du moteur, travail de fond ----
+
+    /** Miroir horizontal de la vue : appliqué à la matrice de rendu et aux coordonnées tactiles, jamais au document. */
+    @Volatile
+    var mirror: Boolean = false
+        set(value) {
+            field = value
+            requestMulti("L150")
+        }
+
+    /** Réglages poussés au moteur après chaque (ré)initialisation du rendu ; exécuté sur le thread GL. */
+    @Volatile
+    var engineSetup: ((EsquisseEngine) -> Unit)? = null
+
+    /** Pipette : état lu par l'interface (le pavé est réécrit sur le thread GL, une lecture déchirée est sans gravité). */
+    val pickerPatch = IntArray(PICKER_PATCH * PICKER_PATCH)
+    @Volatile
+    var pickerColor: Int = 0
+    var onPickerChanged: (active: Boolean, screenX: Float, screenY: Float) -> Unit = { _, _, _ -> }
+    /** Le doigt est resté posé ~450 ms après un tracé : le moteur redresse la forme (vibration légère). */
+    var onShapeHeld: () -> Unit = {}
+    var onColorPicked: (argb: Int?, rc: Int) -> Unit = { _, _ -> }
+
+    /** Outil de remplissage : un tap (sans glissement) appelle [onFillTap] avec le point de toile, aucun trait n'est tracé. */
+    @Volatile
+    var fillTool: Boolean = false
+    var onFillTap: (cx: Float, cy: Float) -> Unit = { _, _ -> }
+    private var fillPending = false
+    private var fillCanvasX = 0f
+    private var fillCanvasY = 0f
+    private var fillDownRawX = 0f
+    private var fillDownRawY = 0f
+    private var lastRawX = 0f
+    private var lastRawY = 0f
+
+    private val pickerBytes = ByteArray(PICKER_PATCH * PICKER_PATCH * 4)
+    private val pickerReadQueued = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var pickerX = 0f
+    @Volatile private var pickerY = 0f
+    private val longPressRunnable = Runnable { arbiter.onLongPressTimeout(android.os.SystemClock.uptimeMillis().toDouble()) }
+
+    /** Exécute [block] sur le thread de rendu, document ouvert et rendu prêt. */
+    fun runOnEngine(redraw: Boolean = false, block: (EsquisseEngine) -> Unit) {
+        if (destroyed) return
+        frontBufferedRenderer.execute {
+            ensureDocumentAndGlOnGlThread()
+            if (docOpened && glInitialized) block(engine)
+        }
+        if (redraw) requestMulti("L191")
+    }
+
+    val canvasWidthPx: Int get() = engine.canvasWidth
+    val canvasHeightPx: Int get() = engine.canvasHeight
+
+    val currentTransform: ViewTransform get() = activeTransform
+
+    var stylusOnly: Boolean
+        get() = arbiter.stylusOnly
+        set(value) {
+            arbiter.stylusOnly = value
+        }
+
+    var allowUndoRedoGestures: Boolean
+        get() = arbiter.allowUndoRedoGestures
+        set(value) {
+            arbiter.allowUndoRedoGestures = value
+        }
+
+    var allowQuickPinchReset: Boolean
+        get() = arbiter.allowQuickPinchReset
+        set(value) {
+            arbiter.allowQuickPinchReset = value
+        }
+
+    var palmThresholdMm: Float = GestureArbiter.DEFAULT_PALM_THRESHOLD_MM
+        set(value) {
+            field = value
+            arbiter.palmTouchMajorPx = GestureArbiter.mmToPx(value, resources.displayMetrics.xdpi)
+        }
+
+    private val budget = MemoryBudget.measureAndCalculate(
+        context = context,
+        screenWidthPx = context.resources.displayMetrics.widthPixels.coerceAtLeast(1920),
+        screenHeightPx = context.resources.displayMetrics.heightPixels.coerceAtLeast(1200),
+    )
+    private val resolvedCanvasSize = if (requestedCanvasWidth > 0 && requestedCanvasHeight > 0) {
+        MemoryBudget.clampDimensionsToBudget(requestedCanvasWidth, requestedCanvasHeight, budget)
+    } else {
+        budget.canvasWidth to budget.canvasHeight
+    }
+    private val dpPerPx: Float = context.resources.displayMetrics.density.coerceAtLeast(1f)
+    private val createdAtNs = System.nanoTime()
+    private var firstFrameLogged = false
+
+    private val engine = EsquisseEngine(
+        budgetBytes = budget.engineBudgetBytes,
+        canvasWidth = resolvedCanvasSize.first,
+        canvasHeight = resolvedCanvasSize.second,
+        dpPerPx = dpPerPx,
+    )
+
+    private val batchPool = ConcurrentLinkedQueue<StrokeRenderBatch>().apply {
+        repeat(16) { add(StrokeRenderBatch()) }
+    }
+    private val pointerCoords = FloatArray(4)
+
+    /**
+     * Commandes de trait (début, points, fin, annulation) déposées par le thread UI et vidées EN ENTIER à
+     * chaque image sur le thread GL. Une seule demande de rendu front est en attente à la fois : sinon
+     * GLFrontBufferedRenderer rend une image par événement tactile, et la file grossit
+     * pendant tout le trait (mesuré sur SM-T510 : jusqu'à 750 ms de retard sous le doigt).
+     */
+    private val commandQueue = ConcurrentLinkedQueue<StrokeRenderBatch>()
+    private val frontRequested = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Instant (System.nanoTime) de la dernière demande d'image front : détecte un drapeau resté bloqué. */
+    @Volatile private var frontRequestNs = 0L
+    private val frameToken = StrokeRenderBatch()
+    private val glPredicted = RawSampleBuffer(16)
+    private var glLastSampleT = -1.0
+    private var glStrokeDownT = -1.0
+    private var glStartFrames = 0
+    private var glStartSamples = 0
+
+    // Matrices pré-allouées sur le thread GL uniquement
+    private val glBaseViewMatrix = FloatArray(9)
+    private val glBufferMatrix = FloatArray(9)
+    private val glEffectiveMatrix = FloatArray(9)
+    private val glFlippedMatrix = FloatArray(9)
+
+    // État touché uniquement sur le thread GL
+    private var docOpened = false
+    private var glInitialized = false
+    private var destroyed = false
+
+    @Volatile
+    private var activeTransform: ViewTransform = initialTransform
+    private var hasUserTransform = hasRestoredTransform
+    private var restoredBoundsPending = hasRestoredTransform
+    private var nextSeed = System.nanoTime()
+
+    private var canUndoState = true
+    private var canRedoState = false
+
+    private val motionPredictor: MotionEventPredictor? =
+        if (USE_MOTION_PREDICTION) MotionEventPredictor.newInstance(this) else null
+
+    private val glRenderer = GLRenderer(eglSpecFactory = { Gles3EglSpec }).apply {
+        start("EsquisseGL")
+    }
+
+    private val eglContextCallback = object : GLRenderer.EGLContextCallback {
+        override fun onEGLContextCreated(eglManager: EGLManager) {
+            ensureDocumentAndGlOnGlThread()
+        }
+
+        override fun onEGLContextDestroyed(eglManager: EGLManager) {
+            glInitialized = false
+        }
+    }
+
+    private val frontBufferedRenderer: GLFrontBufferedRenderer<StrokeRenderBatch>
+
+    private val arbiter: GestureArbiter = GestureArbiter(
+        initialTransform = initialTransform,
+        palmTouchMajorPx = GestureArbiter.mmToPx(
+            GestureArbiter.DEFAULT_PALM_THRESHOLD_MM,
+            context.resources.displayMetrics.xdpi,
+        ),
+        listener = object : GestureArbiter.Listener {
+            override fun onStrokeBegin(
+                sx: Float,
+                sy: Float,
+                tMs: Double,
+                pressure: Float,
+                touchMajor: Float,
+                tilt: Float,
+                orientation: Float,
+                isEraser: Boolean,
+            ) {
+                cancelIdleCommit()
+                idleHandler.removeCallbacks(longPressRunnable)
+                idleHandler.postDelayed(longPressRunnable, GestureArbiter.DEFAULT_LONG_PRESS_MS.toLong())
+                if (fillTool && !isEraser) {
+                    val c = activeTransform.screenToCanvas(sx, sy)
+                    fillCanvasX = c.x
+                    fillCanvasY = c.y
+                    fillDownRawX = lastRawX
+                    fillDownRawY = lastRawY
+                    fillPending = true
+                    return
+                }
+                activeStrokeTrack = true
+                lastStrokeSx = sx
+                lastStrokeSy = sy
+                lastStrokePressure = pressure
+                lastStrokeTouchMajor = touchMajor
+                lastStrokeTilt = tilt
+                lastStrokeOrientation = orientation
+                lastStrokeTMs = tMs
+                post { onStrokeDrawingChanged(true) }
+                val batch = acquireBatch()
+                batch.isBegin = true
+                batch.brush = if (isEraser) EsquisseConstants.BRUSH_ERASER else brushType
+                batch.baseRadius = brushRadiusPx
+                batch.colorArgb = brushColorArgb
+                batch.opacity = brushOpacity
+                batch.seed = ++nextSeed
+                activeTransform.writeScreenToCanvasMatrix(batch.viewScreenToCanvas)
+                batch.firstSx = sx
+                batch.firstSy = sy
+                batch.firstTMs = tMs
+                batch.firstPressure = pressure
+                batch.firstTouchMajor = touchMajor
+                batch.firstTilt = tilt
+                batch.firstOrientation = orientation
+                commandQueue.add(batch)
+                // Premier point affiché tout de suite ; les suivants partent au vsync.
+                requestFrontFrame(force = true)
+                ensureFrameCallback()
+            }
+
+            // onShapeHold() de l'arbitre ne déclenche plus le retour haptique : il part quand le moteur annonce une
+            // forme reconnue (drainCommandsOnGlThread, es_stroke_shape_state).
+
+            override fun onStrokeConstrain(constrained: Boolean) {
+                val batch = acquireBatch()
+                batch.constrainCmd = if (constrained) 1 else 0
+                commandQueue.add(batch)
+                requestFrontFrame(force = true)
+                ensureFrameCallback()
+            }
+
+            override fun onStrokeMove() {
+                // Les échantillons sont extraits et envoyés juste après arbitrage dans onTouchEvent.
+            }
+
+            override fun onPickerBegin(sx: Float, sy: Float) = pickerAt(sx, sy)
+
+            override fun onPickerMove(sx: Float, sy: Float) = pickerAt(sx, sy)
+
+            override fun onPickerEnd(sx: Float, sy: Float) {
+                val c = activeTransform.screenToCanvas(sx, sy)
+                post { onPickerChanged(false, 0f, 0f) }
+                if (c.x < 0f || c.y < 0f || c.x >= engine.canvasWidth || c.y >= engine.canvasHeight) return
+                runOnEngine { e ->
+                    val v = e.pickColor(c.x, c.y)
+                    val argb = if (v >= 0L) v.toInt() or 0xFF000000.toInt() else null
+                    post { onColorPicked(argb, if (v >= 0L) EsquisseConstants.ES_OK else v.toInt()) }
+                }
+            }
+
+            override fun onPickerCancel() {
+                post { onPickerChanged(false, 0f, 0f) }
+            }
+
+            override fun onStrokeEnd() {
+                idleHandler.removeCallbacks(longPressRunnable)
+                if (fillPending) {
+                    fillPending = false
+                    if (hypot(lastRawX - fillDownRawX, lastRawY - fillDownRawY) < FILL_TAP_SLOP_PX &&
+                        fillCanvasX >= 0f && fillCanvasY >= 0f &&
+                        fillCanvasX < engine.canvasWidth && fillCanvasY < engine.canvasHeight
+                    ) {
+                        post { onFillTap(fillCanvasX, fillCanvasY) }
+                    }
+                    return
+                }
+                activeStrokeTrack = false
+                post { onStrokeDrawingChanged(false) }
+                // Fin du trait traitée sur la couche front ; le commit (passage à la couche multi-tampons) est
+                // différé à un moment calme : fait à chaque lever, il retardait de 60 à 90 ms la première image du
+                // trait suivant, et le rangement des tuiles relues tombait au début de ce trait (mesuré sur SM-T510).
+                val endBatch = acquireBatch()
+                endBatch.isEnd = true
+                commandQueue.add(endBatch)
+                requestFrontFrame(force = true)
+                ensureFrameCallback()
+                scheduleIdleCommit()
+            }
+
+            override fun onStrokeCancel() {
+                idleHandler.removeCallbacks(longPressRunnable)
+                fillPending = false
+                activeStrokeTrack = false
+                post { onStrokeDrawingChanged(false) }
+                frontBufferedRenderer.cancel()
+                frontRequested.set(false)
+                commandQueue.add(acquireBatch().apply { isCancel = true })
+                requestMulti("L432")
+            }
+
+            override fun onTransformChanged(transform: ViewTransform) {
+                activeTransform = transform
+                hasUserTransform = true
+                // Rappel du constructeur (et non cette méthode elle-même : récursion infinie au premier zoom).
+                this@EsquisseCanvasView.onTransformChanged(transform)
+                requestMulti("L440")
+            }
+
+            override fun onUndo() {
+                undo()
+            }
+
+            override fun onRedo() {
+                redo()
+            }
+
+            override fun onResetView() {
+                resetView()
+                post { onViewReset() }
+            }
+        },
+    ).apply {
+        gestureEventObserver = { event ->
+            post { onGestureEvent(event) }
+        }
+    }
+
+    private val surfaceSizeCallback = object : SurfaceHolder.Callback {
+        override fun surfaceCreated(holder: SurfaceHolder) = Unit
+
+        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+            if (restoredBoundsPending && width > 0 && height > 0) {
+                // Vue restaurée : on l'adapte à l'écran réel (taille/orientation changées) une seule fois.
+                restoredBoundsPending = false
+                val bounded = ViewRestore.fitToView(
+                    t = activeTransform,
+                    canvasWidth = engine.canvasWidth,
+                    canvasHeight = engine.canvasHeight,
+                    viewWidth = width,
+                    viewHeight = height,
+                    savedViewWidth = restoredViewWidth,
+                    savedViewHeight = restoredViewHeight,
+                )
+                if (bounded != activeTransform) {
+                    activeTransform = bounded
+                    arbiter.transform = bounded
+                    post { onTransformChanged(bounded) }
+                }
+            } else if (!hasUserTransform && width > 0 && height > 0) {
+                val fitted = ViewTransform.fitToScreen(
+                    canvasWidth = engine.canvasWidth,
+                    canvasHeight = engine.canvasHeight,
+                    viewWidth = width,
+                    viewHeight = height,
+                )
+                activeTransform = fitted
+                arbiter.transform = fitted
+                hasUserTransform = true
+                post { onTransformChanged(fitted) }
+            }
+            requestMulti("L495")
+        }
+
+        override fun surfaceDestroyed(holder: SurfaceHolder) = Unit
+    }
+
+    init {
+        logOpen("vue créée, moteur créé")
+        glRenderer.registerEGLContextCallback(eglContextCallback)
+        holder.addCallback(surfaceSizeCallback)
+        frontBufferedRenderer = GLFrontBufferedRenderer(this, this, glRenderer)
+    }
+
+    /** Lit le pavé 21 x 21 sous le doigt (en coordonnées de l'arbitre) ; une seule lecture en attente à la fois. */
+    private fun pickerAt(sx: Float, sy: Float) {
+        pickerX = sx
+        pickerY = sy
+        val realX = if (mirror) width - sx else sx
+        post { onPickerChanged(true, realX, sy) }
+        if (!pickerReadQueued.compareAndSet(false, true)) return
+        runOnEngine { e ->
+            pickerReadQueued.set(false)
+            val c = activeTransform.screenToCanvas(pickerX, pickerY)
+            val half = PICKER_PATCH / 2
+            val rc = e.readCompositePatch(
+                Math.floor(c.x.toDouble()).toInt() - half, Math.floor(c.y.toDouble()).toInt() - half,
+                PICKER_PATCH, PICKER_PATCH, pickerBytes,
+            )
+            if (rc == EsquisseConstants.ES_OK) {
+                for (i in pickerPatch.indices) {
+                    val o = i * 4
+                    pickerPatch[i] = 0xFF000000.toInt() or ((pickerBytes[o].toInt() and 0xFF) shl 16) or
+                        ((pickerBytes[o + 1].toInt() and 0xFF) shl 8) or (pickerBytes[o + 2].toInt() and 0xFF)
+                }
+                pickerColor = pickerPatch[pickerPatch.size / 2]
+            }
+            post { onPickerChanged(true, if (mirror) width - pickerX else pickerX, pickerY) }
+        }
+    }
+
+    private fun acquireBatch(): StrokeRenderBatch =
+        (batchPool.poll() ?: StrokeRenderBatch()).apply { reset() }
+
+    private fun recycleBatch(batch: StrokeRenderBatch) {
+        batch.reset()
+        if (batchPool.size < 32) {
+            batchPool.offer(batch)
+        }
+    }
+
+    private fun ensureDocumentAndGlOnGlThread() {
+        if (destroyed || !engine.isCreated) return
+        engine.bindGlThread()
+        if (!docOpened) {
+            val t = System.nanoTime()
+            if (engine.docOpen(documentDir) == EsquisseConstants.ES_OK) {
+                docOpened = true
+            }
+            logOpen("es_doc_open terminé en %.0f ms".format((System.nanoTime() - t) / 1e6))
+        }
+        if (docOpened && !glInitialized) {
+            val t = System.nanoTime()
+            if (engine.glInit() == EsquisseConstants.ES_OK) {
+                glInitialized = true
+                engineSetup?.invoke(engine)
+            }
+            logOpen("es_gl_init terminé en %.0f ms".format((System.nanoTime() - t) / 1e6))
+        }
+    }
+
+    /** Diagnostic d'ouverture : temps écoulé depuis la création de la vue, tag « EsqOpen ». */
+    private fun logOpen(what: String) {
+        android.util.Log.i(
+            "EsqOpen",
+            "+%.0f ms depuis la création de la vue : %s".format((System.nanoTime() - createdAtNs) / 1e6, what),
+        )
+    }
+
+    private val idleHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    @Volatile private var commitRequestedNs = 0L
+    private val idleCommit = Runnable {
+        commitRequestedNs = System.nanoTime()
+        android.os.Trace.beginSection("esq.commit")
+        frontBufferedRenderer.commit()
+        android.os.Trace.endSection()
+        scheduleEngineIdle()
+    }
+
+    private val engineIdleQueued = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Travail de fond du moteur par tranches de 4 ms, tant qu'il en reste et qu'aucun trait n'est en cours. */
+    private fun scheduleEngineIdle() {
+        if (destroyed || activeStrokeTrack || !engineIdleQueued.compareAndSet(false, true)) return
+        frontBufferedRenderer.execute {
+            engineIdleQueued.set(false)
+            var more = false
+            if (docOpened && glInitialized && !activeStrokeTrack && commandQueue.isEmpty()) {
+                val ti = System.nanoTime()
+                android.os.Trace.beginSection("esq.idle")
+                more = engine.idle(4000) == 1
+                android.os.Trace.endSection()
+                val idleMs = (System.nanoTime() - ti) / 1e6
+                if (idleMs > 15.0) android.util.Log.i("EsqBlock", "engine.idle %.0f ms".format(idleMs))
+            }
+            if (more) idleHandler.post { scheduleEngineIdle() }
+        }
+    }
+
+    private fun scheduleIdleCommit() {
+        idleHandler.removeCallbacks(idleCommit)
+        idleHandler.postDelayed(idleCommit, IDLE_COMMIT_DELAY_MS)
+    }
+
+    private fun cancelIdleCommit() {
+        idleHandler.removeCallbacks(idleCommit)
+    }
+
+    /**
+     * Une image front par rafraîchissement de l'écran : les événements remplissent la file, ce rappel (thread UI,
+     * au vsync) demande l'image qui les ajoute tous. Il se re-poste tant qu'un trait est actif ou que la file
+     * n'est pas vide, puis s'arrête (aucun travail à vide).
+     */
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (destroyed) {
+                frameCallbackPosted = false
+                return
+            }
+            if (activeStrokeTrack || !commandQueue.isEmpty()) {
+                if (activeStrokeTrack && !fillPending && !arbiter.isPicking) {
+                    // Doigt posé sans nouvel événement (Android n'envoie plus d'ACTION_MOVE quand il est immobile) :
+                    // le battement relance le dernier point brut pour le rattrapage et pour le délai QuickShape.
+                    val nowMs = max(lastStrokeTMs, frameTimeNanos / 1_000_000.0)
+                    if (nowMs - lastStrokeTMs >= HOLD_TICK_MIN_GAP_MS) {
+                        arbiter.onHoldTick(nowMs)
+                        val tick = acquireBatch()
+                        tick.samples.add(
+                            lastStrokeSx, lastStrokeSy, nowMs,
+                            lastStrokePressure, lastStrokeTouchMajor, lastStrokeTilt, lastStrokeOrientation,
+                        )
+                        commandQueue.add(tick)
+                    }
+                }
+                requestFrontFrame()
+                choreographer.postFrameCallback(this)
+            } else {
+                frameCallbackPosted = false
+            }
+        }
+    }
+    private val choreographer: Choreographer = Choreographer.getInstance()
+    private var frameCallbackPosted = false
+
+    private fun ensureFrameCallback() {
+        if (!frameCallbackPosted) {
+            frameCallbackPosted = true
+            choreographer.postFrameCallback(frameCallback)
+        }
+    }
+
+    private fun stopFrameCallback() {
+        choreographer.removeFrameCallback(frameCallback)
+        frameCallbackPosted = false
+    }
+
+    /** force = début de trait : on demande toujours une image, quel que soit l'état du drapeau. */
+    /**
+     * Une seule image multi-tampon en attente à la fois. Mesuré sur SM-T510 : chaque événement de zoom/déplacement
+     * demandait un rendu complet, la tablette n'en produit qu'un toutes les ~24 ms ; la file s'allongeait et le trait
+     * suivant attendait qu'elle se vide (300 à 1 200 ms). Le rendu lit la vue au moment où il s'exécute : regrouper les
+     * demandes ne perd rien, et une demande arrivée pendant un rendu en relance un seul derrière.
+     */
+    private val multiPending = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var multiDirty = false
+    @Volatile private var multiRequestNs = 0L
+
+    private fun requestMulti(site: String) {
+        val now = System.nanoTime()
+        if (multiPending.compareAndSet(false, true) || now - multiRequestNs > MULTI_REQUEST_STALE_NS) {
+            multiPending.set(true)
+            multiDirty = false
+            multiRequestNs = now
+            android.os.Trace.beginSection("esq.reqMulti " + site)
+            frontBufferedRenderer.renderMultiBufferedLayer(mutableListOf())
+            android.os.Trace.endSection()
+        } else {
+            multiDirty = true
+        }
+    }
+
+    /** Fin d'un rendu multi-tampon (thread GL) : libère la place et relance si une demande a été regroupée. */
+    private fun onMultiRendered() {
+        multiPending.set(false)
+        if (multiDirty) {
+            multiDirty = false
+            post { requestMulti("relance") }
+        }
+    }
+
+    private fun requestFrontFrame(force: Boolean = false) {
+        if (force) {
+            frontRequested.set(true)
+            frontRequestNs = System.nanoTime()
+            android.os.Trace.beginSection("esq.reqFront.force q=" + commandQueue.size)
+            frontBufferedRenderer.renderFrontBufferedLayer(frameToken)
+            android.os.Trace.endSection()
+        } else {
+            // Un drapeau resté levé plus de 35 ms sans rappel (image abandonnée) ne doit plus bloquer les suivantes.
+            val now = System.nanoTime()
+            if (frontRequested.compareAndSet(false, true) || now - frontRequestNs > FRONT_REQUEST_STALE_NS) {
+                frontRequestNs = now
+                android.os.Trace.beginSection("esq.reqFront q=" + commandQueue.size)
+                frontBufferedRenderer.renderFrontBufferedLayer(frameToken)
+                android.os.Trace.endSection()
+            }
+        }
+    }
+
+    /** Vide toute la file de commandes, dans l'ordre. Renvoie true si un trait a été terminé. */
+    private fun drainCommandsOnGlThread(): Boolean {
+        var endedStroke = false
+        val canQueryShape = docOpened && glInitialized && !commandQueue.isEmpty()
+        val shapeBefore = if (canQueryShape) engine.strokeShapeState() else 0
+        while (true) {
+            val batch = commandQueue.poll() ?: break
+            if (docOpened && glInitialized) {
+                if (batch.isCancel) {
+                    engine.strokeCancel()
+                } else {
+                    if (batch.constrainCmd >= 0) {
+                        engine.strokeConstrain(batch.constrainCmd == 1)
+                    }
+                    if (batch.isBegin) {
+                        engine.strokeBegin(
+                            brush = batch.brush,
+                            baseRadius = batch.baseRadius,
+                            colorArgb = batch.colorArgb,
+                            opacity = batch.opacity,
+                            seed = batch.seed,
+                            viewScreenToCanvas = batch.viewScreenToCanvas,
+                            sx = batch.firstSx,
+                            sy = batch.firstSy,
+                            tMs = batch.firstTMs,
+                            pressure = batch.firstPressure,
+                            touchMajor = batch.firstTouchMajor,
+                            tilt = batch.firstTilt,
+                            orientation = batch.firstOrientation,
+                        )
+                        glPredicted.clear()
+                        glStrokeDownT = batch.firstTMs
+                        glStartFrames = 0
+                        glStartSamples = 0
+                    }
+                    if (batch.samples.count > 0) {
+                        glStartSamples += batch.samples.count
+                        engine.strokeAdd(batch.samples)
+                        glLastSampleT = batch.samples.timestamps[batch.samples.count - 1]
+                    }
+                    if (batch.predicted.count > 0 || batch.samples.count > 0) {
+                        if (USE_MOTION_PREDICTION) glPredicted.copyFrom(batch.predicted) else glPredicted.clear()
+                    }
+                    if (batch.isEnd && engine.strokeEnd() == EsquisseConstants.ES_OK) {
+                        endedStroke = true
+                        glPredicted.clear()
+                    }
+                }
+            }
+            recycleBatch(batch)
+        }
+        // Retour haptique seulement si le moteur a réellement reconnu une forme (transition 0 -> 1).
+        if (canQueryShape && shapeBefore != 1 && engine.strokeShapeState() == 1) {
+            post {
+                arbiter.shapeRecognized = true
+                onShapeHeld()
+            }
+        }
+        return endedStroke
+    }
+
+    private fun computeEffectiveCanvasToScreen(transform4x4: FloatArray, bufferHeight: Int): FloatArray {
+        val m = computeBufferCanvasToScreen(transform4x4)
+        val h = bufferHeight.toFloat()
+        // Flip = [1 0 0; 0 -1 h; 0 0 1] ; résultat = Flip × m
+        glFlippedMatrix[0] = m[0]
+        glFlippedMatrix[1] = m[1]
+        glFlippedMatrix[2] = m[2]
+        glFlippedMatrix[3] = -m[3] + h * m[6]
+        glFlippedMatrix[4] = -m[4] + h * m[7]
+        glFlippedMatrix[5] = -m[5] + h * m[8]
+        glFlippedMatrix[6] = m[6]
+        glFlippedMatrix[7] = m[7]
+        glFlippedMatrix[8] = m[8]
+        return glFlippedMatrix
+    }
+
+    private fun computeBufferCanvasToScreen(transform4x4: FloatArray): FloatArray {
+        activeTransform.writeCanvasToScreenMatrix(glBaseViewMatrix)
+        if (mirror) {
+            // Miroir horizontal de l'écran : x' = largeur - x, appliqué à la vue seulement.
+            val w = width.toFloat()
+            glBaseViewMatrix[0] = -glBaseViewMatrix[0]
+            glBaseViewMatrix[1] = -glBaseViewMatrix[1]
+            glBaseViewMatrix[2] = w - glBaseViewMatrix[2]
+        }
+        if (transform4x4.size < 16) {
+            return glBaseViewMatrix
+        }
+        // BufferTransformer encode la rotation+translation d'écran (col-major 4x4) vers le tampon.
+        glBufferMatrix[0] = transform4x4[0]
+        glBufferMatrix[1] = transform4x4[4]
+        glBufferMatrix[2] = transform4x4[12]
+        glBufferMatrix[3] = transform4x4[1]
+        glBufferMatrix[4] = transform4x4[5]
+        glBufferMatrix[5] = transform4x4[13]
+        glBufferMatrix[6] = 0f
+        glBufferMatrix[7] = 0f
+        glBufferMatrix[8] = 1f
+        ViewTransform.multiply3x3(glBufferMatrix, glBaseViewMatrix, glEffectiveMatrix)
+        return glEffectiveMatrix
+    }
+
+    override fun onDrawFrontBufferedLayer(
+        eglManager: EGLManager,
+        bufferWidth: Int,
+        bufferHeight: Int,
+        bufferInfo: BufferInfo,
+        transform: FloatArray,
+        param: StrokeRenderBatch,
+    ) {
+        // Les événements arrivés pendant cette image redemanderont une image.
+        frontRequested.set(false)
+        GLES20.glViewport(0, 0, bufferInfo.width, bufferInfo.height)
+        ensureDocumentAndGlOnGlThread()
+        glLastSampleT = -1.0
+        android.os.Trace.beginSection("esq.drawFront q=" + commandQueue.size)
+        val t0 = System.nanoTime()
+        val ended = drainCommandsOnGlThread()
+        if (ended) notifyStrokeEnded()
+        val t1 = System.nanoTime()
+        if (docOpened && glInitialized) {
+            val view = computeEffectiveCanvasToScreen(transform, bufferInfo.height)
+            engine.renderFront(view, glPredicted)
+        }
+        val t2 = System.nanoTime()
+        // Diagnostic du début de trait : debug et variante « mesure » seulement.
+        if (BuildConfig.DIAGNOSTIC_LOGS && glStrokeDownT >= 0 && glStartFrames < 4) {
+            glStartFrames++
+            android.util.Log.i(
+                "EsqStart",
+                "image %d : +%.0f ms depuis le toucher, %d points reçus, rendu %.1f ms".format(
+                    glStartFrames, android.os.SystemClock.uptimeMillis() - glStrokeDownT, glStartSamples, (t2 - t0) / 1e6,
+                ),
+            )
+        }
+        if (BuildConfig.DIAGNOSTIC_LOGS && glLastSampleT >= 0) {
+            PerfProbe.record(android.os.SystemClock.uptimeMillis() - glLastSampleT, t1 - t0, t2 - t1)
+        }
+        android.os.Trace.endSection()
+    }
+
+    override fun onDrawMultiBufferedLayer(
+        eglManager: EGLManager,
+        bufferWidth: Int,
+        bufferHeight: Int,
+        bufferInfo: BufferInfo,
+        transform: FloatArray,
+        params: Collection<StrokeRenderBatch>,
+    ) {
+        GLES20.glViewport(0, 0, bufferInfo.width, bufferInfo.height)
+        ensureDocumentAndGlOnGlThread()
+        android.os.Trace.beginSection("esq.drawMulti q=" + commandQueue.size)
+        val td = System.nanoTime()
+        val ended = drainCommandsOnGlThread()
+        val drainMs = (System.nanoTime() - td) / 1e6
+        if (drainMs > 15.0) android.util.Log.i("EsqBlock", "drain (multi) %.0f ms".format(drainMs))
+        if (ended) notifyStrokeEnded()
+        if (docOpened && glInitialized) {
+            val t = System.nanoTime()
+            val view = computeEffectiveCanvasToScreen(transform, bufferInfo.height)
+            engine.renderFull(view)
+            val fullMs = (System.nanoTime() - t) / 1e6
+            if (fullMs > 15.0) android.util.Log.i("EsqBlock", "renderFull %.0f ms".format(fullMs))
+            if (!firstFrameLogged) {
+                firstFrameLogged = true
+                logOpen("première image complète (rendu %.0f ms)".format((System.nanoTime() - t) / 1e6))
+            }
+        }
+        // commit() peut abandonner une demande de rendu front en attente : sans cette remise à zéro, le drapeau
+        // restait bloqué et plus aucune image front n'était dessinée (trait visible seulement au lever du doigt).
+        frontRequested.set(false)
+        onMultiRendered()
+        val cr = commitRequestedNs
+        if (cr != 0L) {
+            commitRequestedNs = 0L
+            android.util.Log.i("EsqBlock", "commit -> fin du rendu multi %.0f ms".format((System.nanoTime() - cr) / 1e6))
+        }
+        android.os.Trace.endSection()
+    }
+
+    private fun notifyStrokeEnded() {
+        canUndoState = true
+        canRedoState = false
+        post { onHistoryChanged(canUndoState, canRedoState) }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val action = MotionEventConverter.toTouchAction(event) ?: return super.onTouchEvent(event)
+        if (action == TouchAction.DOWN) {
+            requestUnbufferedDispatch(event)
+            activePointerId = event.getPointerId(0)
+            activeToolIsStylus = MotionEventConverter.toPointerTool(event, 0).isStylusOrEraser()
+        }
+        motionPredictor?.record(event)
+
+        MotionEventConverter.resolveTwoPointers(event, action, pointerCoords)
+        lastRawX = event.x
+        lastRawY = event.y
+        val mirrorW = if (mirror) width.toFloat() else -1f
+        if (mirrorW >= 0f) {
+            pointerCoords[0] = mirrorW - pointerCoords[0]
+            pointerCoords[2] = mirrorW - pointerCoords[2]
+        }
+        val trackedIdx = if (activeStrokeTrack && activeToolIsStylus && activePointerId != MotionEvent.INVALID_POINTER_ID) {
+            event.findPointerIndex(activePointerId).takeIf { it >= 0 } ?: 0
+        } else {
+            0
+        }
+        val primaryTool = MotionEventConverter.toPointerTool(event, trackedIdx)
+        val pressure0 = MotionEventConverter.normalizePressure(event, trackedIdx, event.getPressure(trackedIdx))
+        val touchMajor0 = MotionEventConverter.sanitizeTouchMajor(event.getTouchMajor(trackedIdx))
+        val tilt0 = MotionEventConverter.sanitizeAngle(event.getAxisValue(MotionEvent.AXIS_TILT, trackedIdx))
+        val ori0 = MotionEventConverter.sanitizeAngle(event.getOrientation(trackedIdx))
+        val secondaryTool = if (action == TouchAction.POINTER_DOWN) {
+            MotionEventConverter.toPointerTool(event, event.actionIndex)
+        } else {
+            PointerTool.FINGER
+        }
+        val isActivePointerUp = action == TouchAction.POINTER_UP &&
+            event.getPointerId(event.actionIndex) == activePointerId
+
+        arbiter.onTouchEvent(
+            action = action,
+            pointerCount = event.pointerCount,
+            tMs = event.eventTime.toDouble(),
+            primaryTool = primaryTool,
+            sx0 = if (activeStrokeTrack && activeToolIsStylus) {
+                if (mirrorW >= 0f) mirrorW - event.getX(trackedIdx) else event.getX(trackedIdx)
+            } else {
+                pointerCoords[0]
+            },
+            sy0 = if (activeStrokeTrack && activeToolIsStylus) event.getY(trackedIdx) else pointerCoords[1],
+            pressure0 = pressure0,
+            touchMajor0 = touchMajor0,
+            tilt0 = tilt0,
+            orientation0 = ori0,
+            sx1 = pointerCoords[2],
+            sy1 = pointerCoords[3],
+            isStylusPrimaryButton = MotionEventConverter.isStylusPrimaryButtonPressed(event),
+            secondaryTool = secondaryTool,
+            isActiveStrokePointerUp = isActivePointerUp,
+        )
+
+        if (action == TouchAction.MOVE && activeStrokeTrack &&
+            (event.pointerCount == 1 || activeToolIsStylus || arbiter.isConstraining) &&
+            primaryTool != PointerTool.UNKNOWN
+        ) {
+            val batch = acquireBatch()
+            MotionEventConverter.extractSamplesInto(event, batch.samples, trackedIdx)
+            if (mirrorW >= 0f) {
+                for (i in 0 until batch.samples.count) {
+                    batch.samples.floats[i * EsquisseConstants.SAMPLE_FLOAT_STRIDE] =
+                        mirrorW - batch.samples.floats[i * EsquisseConstants.SAMPLE_FLOAT_STRIDE]
+                }
+            }
+            val predEvent = motionPredictor?.predict()
+            if (predEvent != null) {
+                MotionEventConverter.extractSamplesInto(predEvent, batch.predicted, 0)
+                predEvent.recycle()
+            }
+            val n = batch.samples.count
+            if (n > 0) {
+                val b = (n - 1) * EsquisseConstants.SAMPLE_FLOAT_STRIDE
+                lastStrokeSx = batch.samples.floats[b]
+                lastStrokeSy = batch.samples.floats[b + 1]
+                lastStrokePressure = batch.samples.floats[b + 2]
+                lastStrokeTouchMajor = batch.samples.floats[b + 3]
+                lastStrokeTilt = batch.samples.floats[b + 4]
+                lastStrokeOrientation = batch.samples.floats[b + 5]
+                lastStrokeTMs = batch.samples.timestamps[n - 1]
+            }
+            commandQueue.add(batch)
+            ensureFrameCallback()
+        }
+        if (action == TouchAction.UP || action == TouchAction.CANCEL) {
+            activePointerId = MotionEvent.INVALID_POINTER_ID
+            activeToolIsStylus = false
+        }
+        return true
+    }
+
+    private var activeStrokeTrack = false
+
+    // Dernier échantillon brut envoyé au moteur (thread UI) : relancé par le battement quand le doigt ne bouge plus.
+    private var lastStrokeSx = 0f
+    private var lastStrokeSy = 0f
+    private var lastStrokePressure = -1f
+    private var lastStrokeTouchMajor = -1f
+    private var lastStrokeTilt = 0f
+    private var lastStrokeOrientation = 0f
+    private var lastStrokeTMs = 0.0
+    private var activePointerId = MotionEvent.INVALID_POINTER_ID
+    private var activeToolIsStylus = false
+
+    fun undo() {
+        frontBufferedRenderer.execute {
+            ensureDocumentAndGlOnGlThread()
+            if (docOpened && glInitialized) {
+                val rc = engine.undo()
+                if (rc > 0) {
+                    canUndoState = true
+                    canRedoState = true
+                    post {
+                        onHistoryActionConfirmed(true)
+                        onHistoryChanged(canUndoState, canRedoState)
+                    }
+                } else if (rc == 0) {
+                    canUndoState = false
+                    post { onHistoryChanged(canUndoState, canRedoState) }
+                }
+            }
+        }
+        requestMulti("L992")
+    }
+
+    fun redo() {
+        frontBufferedRenderer.execute {
+            ensureDocumentAndGlOnGlThread()
+            if (docOpened && glInitialized) {
+                val rc = engine.redo()
+                if (rc > 0) {
+                    canUndoState = true
+                    canRedoState = true
+                    post {
+                        onHistoryActionConfirmed(false)
+                        onHistoryChanged(canUndoState, canRedoState)
+                    }
+                } else if (rc == 0) {
+                    canRedoState = false
+                    post { onHistoryChanged(canUndoState, canRedoState) }
+                }
+            }
+        }
+        requestMulti("L1013")
+    }
+
+    fun resetView() {
+        if (width <= 0 || height <= 0) return
+        val fitted = ViewTransform.fitToScreen(
+            canvasWidth = engine.canvasWidth,
+            canvasHeight = engine.canvasHeight,
+            viewWidth = width,
+            viewHeight = height,
+        )
+        activeTransform = fitted
+        arbiter.transform = fitted
+        hasUserTransform = true
+        onTransformChanged(fitted)
+        requestMulti("L1028")
+    }
+
+    fun onHostStart() {
+        frontBufferedRenderer.execute {
+            ensureDocumentAndGlOnGlThread()
+        }
+        requestMulti("L1035")
+    }
+
+    fun onHostStop(thumbFile: File? = null) {
+        cancelIdleCommit()
+        stopFrameCallback()
+        val latch = CountDownLatch(1)
+        frontBufferedRenderer.execute {
+            if (docOpened) {
+                try {
+                    engine.docCheckpoint()
+                    if (thumbFile != null && glInitialized) {
+                        saveThumbnailDirect(engine, thumbFile)
+                    }
+                } catch (t: Throwable) {
+                    android.util.Log.w("EsquisseCanvasView", "Erreur checkpoint/thumbnail dans onHostStop", t)
+                }
+                engine.glRelease()
+                glInitialized = false
+            }
+            latch.countDown()
+        }
+        latch.await(1500L, TimeUnit.MILLISECONDS)
+    }
+
+    fun checkpoint() {
+        frontBufferedRenderer.execute {
+            if (docOpened && glInitialized) {
+                engine.docCheckpoint()
+            }
+        }
+    }
+
+    /**
+     * Rendu d'une miniature du document via [EsquisseEngine.renderThumbnail], réduite
+     * à [maxSide] pixels maximum (512 px par défaut).
+     */
+    fun captureThumbnail(maxSide: Int = 512, onResult: (Bitmap?) -> Unit) {
+        if (destroyed) {
+            onResult(null)
+            return
+        }
+        frontBufferedRenderer.execute {
+            ensureDocumentAndGlOnGlThread()
+            if (!docOpened || !glInitialized) {
+                post { onResult(null) }
+                return@execute
+            }
+            try {
+                val side = maxSide.coerceIn(1, 512)
+                val raw = ByteArray(side * side * 4)
+                val dims = engine.renderThumbnail(side, raw)
+                if (dims != null && dims.first > 0 && dims.second > 0) {
+                    val (w, h) = dims
+                    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    bmp.copyPixelsFromBuffer(ByteBuffer.wrap(raw, 0, w * h * 4))
+                    post { onResult(bmp) }
+                } else {
+                    post { onResult(null) }
+                }
+            } catch (t: Throwable) {
+                android.util.Log.w("EsquisseCanvasView", "Erreur captureThumbnail", t)
+                post { onResult(null) }
+            }
+        }
+    }
+
+    private fun saveThumbnailDirect(engine: EsquisseEngine, target: File, maxSide: Int = 512) {
+        val side = maxSide.coerceIn(1, 512)
+        val raw = ByteArray(side * side * 4)
+        val dims = engine.renderThumbnail(side, raw) ?: return
+        val (w, h) = dims
+        if (w <= 0 || h <= 0) return
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        bmp.copyPixelsFromBuffer(ByteBuffer.wrap(raw, 0, w * h * 4))
+        ThumbnailService.saveThumbnailBitmap(target, bmp)
+        bmp.recycle()
+    }
+
+    fun onHostTrimMemory(level: Int) {
+        val engineTrimLevel = when {
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ->
+                EsquisseConstants.TRIM_RUNNING_CRITICAL
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ->
+                EsquisseConstants.TRIM_RUNNING_LOW
+            else -> return
+        }
+        frontBufferedRenderer.execute {
+            if (docOpened) {
+                engine.trim(engineTrimLevel)
+            }
+        }
+    }
+
+    fun releaseAll(thumbFile: File? = null) {
+        cancelIdleCommit()
+        stopFrameCallback()
+        if (destroyed) return
+        destroyed = true
+        val latch = CountDownLatch(1)
+        frontBufferedRenderer.execute {
+            if (docOpened) {
+                try {
+                    engine.docCheckpoint()
+                    if (thumbFile != null && glInitialized) {
+                        saveThumbnailDirect(engine, thumbFile)
+                    }
+                } catch (t: Throwable) {
+                    android.util.Log.w("EsquisseCanvasView", "Erreur checkpoint/thumbnail dans releaseAll", t)
+                }
+                engine.docClose()
+                docOpened = false
+            }
+            glInitialized = false
+            engine.destroy()
+            latch.countDown()
+        }
+        latch.await(1500L, TimeUnit.MILLISECONDS)
+        holder.removeCallback(surfaceSizeCallback)
+        glRenderer.unregisterEGLContextCallback(eglContextCallback)
+        frontBufferedRenderer.release(true)
+        glRenderer.stop(false)
+    }
+}
+
+/**
+ * Prédiction du tracé désactivée : au doigt, MotionEventPredictor est bruité ; filmé sur SM-T510, la pointe du trait
+ * avançait par sauts et reculait (écart-type de la vitesse apparente 0,32 px/ms, 4 reculs sur un trait de 2 s) contre
+ * un trait régulier sans prédiction (0,10 px/ms, aucun recul). Gain perdu : une image environ.
+ */
+private const val USE_MOTION_PREDICTION = false
+
+/** Écart minimal sans événement tactile avant que le battement relance le dernier point (le 120 Hz envoie toutes les 8 ms). */
+private const val HOLD_TICK_MIN_GAP_MS = 12.0
+
+/** Une demande d'image front restée sans rappel plus longtemps est considérée perdue. */
+private const val FRONT_REQUEST_STALE_NS = 35_000_000L
+
+/**
+ * Délai de calme avant de reporter le front buffer dans la couche multi-tampon. Mesuré sur SM-T510 : un trait commencé
+ * pendant ce report attend 250 à 700 ms sa première image (et plus la feuille est chargée, plus c'est long). À 400 ms,
+ * le report tombait pile au moment où l'on repose le doigt pour le trait suivant ; 2,5 s le renvoie aux vraies pauses.
+ */
+private const val IDLE_COMMIT_DELAY_MS = 2500L
+
+/** Une demande de rendu multi-tampon restée sans rappel plus longtemps est considérée perdue. */
+private const val MULTI_REQUEST_STALE_NS = 150_000_000L
+
+/** Côté du pavé lu sous le doigt par la pipette (impair : un pixel central). */
+const val PICKER_PATCH = 21
+
+private const val FILL_TAP_SLOP_PX = 24f
+
+@Composable
+fun CanvasSurface(
+    view: EsquisseCanvasView,
+    modifier: Modifier = Modifier,
+) {
+    AndroidView(
+        factory = { view },
+        modifier = modifier,
+    )
+}
