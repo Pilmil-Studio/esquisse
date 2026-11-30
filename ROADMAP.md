@@ -54,4 +54,4 @@ Objectif : valider d'abord la **fluidité du trait sur matériel modeste** avant
 - [x] Enregistrement timelapse local optionnel (export MP4 et export/archivage ultra-léger du journal de commandes seul) *(MP4 depuis l'Atelier, enregistrable dans Vidéos/Esquisse ou partageable ; reconstruction 84,6 s → 5,6 s sur SM-T510 pour 331 étapes ; archive `.esqj` du journal seul, exportable et réimportable, testée sur PC)*
 - [x] Export d'un carnet complet en PDF multi-pages hors-ligne *(test instrumenté validé sur SM-T510)*
 - [x] Sauvegarde / restauration dans le coffre `.pilmil` via `pilmil-core`
-- [ ] Évaluation du portage iOS / Desktop via Kotlin Multiplatform *(non fait)*
+- [x] Évaluation du portage iOS / Desktop via Kotlin Multiplatform *(évaluation sur dossier dans `docs/evaluation-portage.md` : faisable, ordinateur d'abord puis iPad avec un backend Metal ; rien de compilé hors Android)*
