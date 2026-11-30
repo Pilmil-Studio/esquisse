@@ -66,12 +66,26 @@ jobs:
           echo "sdk.dir=$ANDROID_HOME" > local.properties
       - uses: gradle/actions/setup-gradle@v4
       - name: Compiler et tester
-        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest
+        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleMesure :app:assembleDebugAndroidTest :app:testDebugUnitTest
       - name: Permissions du manifeste (aucune permission réseau)
         run: |
           M=$(find app/build/intermediates -path "*merged_manifest*debug*" -name AndroidManifest.xml | head -1)
           grep -o 'uses-permission android:name="[^"]*"' "$M" || true
           if grep -q 'android.permission.INTERNET' "$M"; then echo "Permission INTERNET présente" ; exit 1; fi
+      - name: Profil de démarrage embarqué dans l'APK mesure (mêmes optimisations que la release)
+        run: |
+          unzip -l app/build/outputs/apk/mesure/app-mesure.apk | grep -E "assets/dexopt/baseline\.prof(m)?$"
+      - name: Analyse de trace (test sur trace synthétique)
+        run: |
+          python3 -m venv /tmp/venv-perfetto
+          /tmp/venv-perfetto/bin/pip install --quiet perfetto
+          /tmp/venv-perfetto/bin/python -I scripts/test_analyse_trait.py
+      - name: APK de mesure (scripts/mesure-trait.sh)
+        uses: actions/upload-artifact@v4
+        with:
+          name: esquisse-mesure-apk
+          path: app/build/outputs/apk/mesure/app-mesure.apk
+          retention-days: 14
       - name: APK de débogage
         uses: actions/upload-artifact@v4
         with:

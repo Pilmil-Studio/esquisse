@@ -1,0 +1,30 @@
+# Profil de démarrage écrit à la main : chemins chauds du tracé (toucher, rééchantillonnage, image front, moteur).
+# Compilé en assets/dexopt/baseline.prof par AGP (release et variante « mesure ») et appliqué par androidx.profileinstaller.
+# Syntaxe : HSPL<classe>;-><méthode> = méthode chaude (H), au démarrage (S), post-démarrage (P) ; L<classe>; = classe préchargée.
+
+# Canevas : vue, rappel d'image, dessin front, file de commandes.
+HSPLfr/pilmil/esquisse/canvas/**;->**(**)**
+Lfr/pilmil/esquisse/canvas/**;
+
+# Entrées : conversion des événements, rééchantillonnage, arbitre de gestes, transformation de vue.
+HSPLfr/pilmil/esquisse/input/**;->**(**)**
+Lfr/pilmil/esquisse/input/**;
+
+# Moteur : passerelle JNI et tampons d'échantillons.
+HSPLfr/pilmil/esquisse/engine/**;->**(**)**
+Lfr/pilmil/esquisse/engine/**;
+
+# Atelier (calques, contrôleur) et sélection.
+HSPLfr/pilmil/esquisse/atelier/**;->**(**)**
+Lfr/pilmil/esquisse/atelier/**;
+
+# Écran de dessin : composables et fondu des barres.
+HSPLfr/pilmil/esquisse/ui/SketchScreen**;->**(**)**
+Lfr/pilmil/esquisse/ui/SketchScreen**;
+HSPLfr/pilmil/esquisse/ui/ChromeFade**;->**(**)**
+Lfr/pilmil/esquisse/ui/ChromeFade**;
+HSPLfr/pilmil/esquisse/ui/ComposableSingletons$SketchScreenKt;->**(**)**
+HSPLfr/pilmil/esquisse/ui/EsquisseApp**;->**(**)**
+Lfr/pilmil/esquisse/ui/EsquisseApp**;
+HSPLfr/pilmil/esquisse/MainActivity;->**(**)**
+Lfr/pilmil/esquisse/MainActivity;

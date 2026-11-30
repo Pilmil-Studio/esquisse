@@ -768,7 +768,12 @@ class EsquisseCanvasView(
                         val batch = acquireBatch()
                         resampler.drain(frameMs, batch.samples)
                         if (batch.samples.count == 0) resampler.holdSample(frameMs, batch.samples)
-                        if (batch.samples.count > 0) commandQueue.add(batch) else recycleBatch(batch)
+                        if (batch.samples.count > 0) {
+                            if (BuildConfig.DIAGNOSTIC_LOGS) publishTip(batch.samples)
+                            commandQueue.add(batch)
+                        } else {
+                            recycleBatch(batch)
+                        }
                         if (nowMs - lastStrokeTMs >= HOLD_TICK_MIN_GAP_MS) arbiter.onHoldTick(nowMs)
                     } else if (nowMs - lastStrokeTMs >= HOLD_TICK_MIN_GAP_MS) {
                         arbiter.onHoldTick(nowMs)
@@ -789,6 +794,16 @@ class EsquisseCanvasView(
     }
     private val choreographer: Choreographer = Choreographer.getInstance()
     private var frameCallbackPosted = false
+
+    /** Pointe du dernier point émis à cette image, en compteurs de trace (diagnostic : debug et « mesure »). */
+    private fun publishTip(samples: RawSampleBuffer) {
+        val i = samples.count - 1
+        TipCounters.publish(
+            samples.floats[i * EsquisseConstants.SAMPLE_FLOAT_STRIDE],
+            samples.floats[i * EsquisseConstants.SAMPLE_FLOAT_STRIDE + 1],
+            samples.timestamps[i],
+        )
+    }
 
     /** Envoie tout le tampon de rééchantillonnage au moteur tout de suite, sans échantillon synthétique. */
     private fun flushResampler() {
@@ -827,7 +842,7 @@ class EsquisseCanvasView(
             multiPending.set(true)
             multiDirty = false
             multiRequestNs = now
-            android.os.Trace.beginSection("esq.reqMulti " + site)
+            traceSection("esq.reqMulti") { "esq.reqMulti " + site }
             frontBufferedRenderer.renderMultiBufferedLayer(mutableListOf())
             android.os.Trace.endSection()
         } else {
@@ -848,7 +863,7 @@ class EsquisseCanvasView(
         if (force) {
             frontRequested.set(true)
             frontRequestNs = System.nanoTime()
-            android.os.Trace.beginSection("esq.reqFront.force q=" + commandQueue.size)
+            traceSection("esq.reqFront.force") { "esq.reqFront.force q=" + commandQueue.size }
             frontBufferedRenderer.renderFrontBufferedLayer(frameToken)
             android.os.Trace.endSection()
         } else {
@@ -856,7 +871,7 @@ class EsquisseCanvasView(
             val now = System.nanoTime()
             if (frontRequested.compareAndSet(false, true) || now - frontRequestNs > FRONT_REQUEST_STALE_NS) {
                 frontRequestNs = now
-                android.os.Trace.beginSection("esq.reqFront q=" + commandQueue.size)
+                traceSection("esq.reqFront") { "esq.reqFront q=" + commandQueue.size }
                 frontBufferedRenderer.renderFrontBufferedLayer(frameToken)
                 android.os.Trace.endSection()
             }
@@ -979,7 +994,7 @@ class EsquisseCanvasView(
         GLES20.glViewport(0, 0, bufferInfo.width, bufferInfo.height)
         ensureDocumentAndGlOnGlThread()
         glLastSampleT = -1.0
-        android.os.Trace.beginSection("esq.drawFront q=" + commandQueue.size)
+        traceSection("esq.drawFront") { "esq.drawFront q=" + commandQueue.size }
         val t0 = System.nanoTime()
         val ended = drainCommandsOnGlThread()
         if (ended) notifyStrokeEnded()
@@ -1015,7 +1030,7 @@ class EsquisseCanvasView(
     ) {
         GLES20.glViewport(0, 0, bufferInfo.width, bufferInfo.height)
         ensureDocumentAndGlOnGlThread()
-        android.os.Trace.beginSection("esq.drawMulti q=" + commandQueue.size)
+        traceSection("esq.drawMulti") { "esq.drawMulti q=" + commandQueue.size }
         val td = System.nanoTime()
         val ended = drainCommandsOnGlThread()
         val drainMs = (System.nanoTime() - td) / 1e6

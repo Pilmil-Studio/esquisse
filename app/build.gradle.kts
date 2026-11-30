@@ -126,6 +126,8 @@ dependencies {
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("androidx.graphics:graphics-core:1.0.2")
     implementation("androidx.input:input-motionprediction:1.0.0-beta05")
+    // Applique le profil de démarrage (baseline-prof.txt) à l'installation, sans permission.
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation(kotlin("test"))

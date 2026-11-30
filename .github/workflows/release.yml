@@ -91,6 +91,8 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk "Esquisse-$VERSION_NAME.apk"
+          # Profil de démarrage embarqué (baseline-prof.txt compilé par AGP).
+          unzip -l "Esquisse-$VERSION_NAME.apk" | grep -E "assets/dexopt/baseline\.prof(m)?$"
           sha256sum "Esquisse-$VERSION_NAME.apk" > "Esquisse-$VERSION_NAME.apk.sha256"
 
       - name: Créer la version GitHub

@@ -7,6 +7,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateMapOf
@@ -25,7 +26,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
@@ -76,7 +76,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -116,6 +115,7 @@ import fr.pilmil.esquisse.prefs.OnboardingState
 import fr.pilmil.esquisse.prefs.OnboardingStep
 import fr.pilmil.esquisse.prefs.UserPrefsData
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import java.util.Locale
 
 private val displaySaver = listSaver<DisplayOptions, Any?>(
@@ -300,7 +300,8 @@ fun SketchScreen(
     }
     var previousColor by rememberSaveable { mutableIntStateOf(selectedColor) }
     var activePopover by remember { mutableStateOf(ActivePopover.NONE) }
-    var isActivelyDrawing by remember { mutableStateOf(false) }
+    // Fondu des barres : piloté hors composition, lu seulement en phase de dessin (voir ChromeFade).
+    val chromeFade = remember { ChromeFade() }
     var isExiting by remember { mutableStateOf(false) }
 
     var promptBanner by rememberSaveable(docDir) { mutableStateOf(initialPromptBanner) }
@@ -402,7 +403,7 @@ fun SketchScreen(
                 showToast(msgViewReset)
             },
             onStrokeDrawingChanged = { drawing ->
-                isActivelyDrawing = drawing
+                scope.launch { chromeFade.setDrawing(drawing) }
                 if (drawing) {
                     activePopover = ActivePopover.NONE
                 }
@@ -496,10 +497,13 @@ fun SketchScreen(
         controller.setShading(preferences.shadingMode, preferences.shadingAngleDeg)
     }
     // Miniatures et nombre d'étapes : rafraîchis après un trait, au calme, seulement si l'Atelier est visible.
-    LaunchedEffect(historyTick, activePopover, historyOpen) {
-        if (activePopover == ActivePopover.ATELIER || historyOpen) {
-            delay(350L)
-            controller.refreshLayers(withThumbs = activePopover == ActivePopover.ATELIER)
+    // historyTick est lu par snapshotFlow : la fin d'un trait ne recompose plus l'écran.
+    LaunchedEffect(activePopover, historyOpen) {
+        snapshotFlow { historyTick }.collectLatest {
+            if (activePopover == ActivePopover.ATELIER || historyOpen) {
+                delay(350L)
+                controller.refreshLayers(withThumbs = activePopover == ActivePopover.ATELIER)
+            }
         }
     }
 
@@ -664,11 +668,6 @@ fun SketchScreen(
         selectionVersion >= 0 && selection.model.hasSelection
     val statusTop = if (badgeVisible) 124.dp else 80.dp
 
-    val chromeAlpha by animateFloatAsState(
-        targetValue = if (isActivelyDrawing) 0f else 1f,
-        label = "chromeAlpha",
-    )
-
     val currentViewTransform = ViewTransform(
         panX = savedPanX,
         panY = savedPanY,
@@ -734,7 +733,7 @@ fun SketchScreen(
                         .align(Alignment.TopCenter)
                         .statusBarsPadding()
                         .padding(top = 10.dp, start = 12.dp, end = 12.dp)
-                        .alpha(chromeAlpha),
+                        .chromeAlpha(chromeFade),
                 ) {
                     // Pilule supérieure complète (`specs/design-system.md` §2)
                     Surface(
@@ -1009,7 +1008,7 @@ fun SketchScreen(
                     modifier = Modifier
                         .align(sliderAlignment)
                         .padding(horizontal = 10.dp)
-                        .alpha(chromeAlpha)
+                        .chromeAlpha(chromeFade)
                         .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(18.dp)),
                 ) {
                     Column(
@@ -1074,7 +1073,7 @@ fun SketchScreen(
                             .navigationBarsPadding()
                             .padding(bottom = 14.dp, start = 20.dp, end = 20.dp)
                             .widthIn(max = 540.dp)
-                            .alpha(chromeAlpha)
+                            .chromeAlpha(chromeFade)
                             .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(18.dp)),
                     ) {
                         Row(
@@ -1167,7 +1166,7 @@ fun SketchScreen(
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(bottom = 12.dp, start = 12.dp, end = 12.dp)
-                    .alpha(chromeAlpha),
+                    .chromeAlpha(chromeFade),
             )
         }
 
@@ -1177,7 +1176,7 @@ fun SketchScreen(
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(bottom = 12.dp, start = 12.dp, end = 12.dp)
-                .alpha(chromeAlpha)
+                .chromeAlpha(chromeFade)
             if (selection.transforming) {
                 TransformBar(selection, barModifier)
             } else {
@@ -1199,7 +1198,7 @@ fun SketchScreen(
                 text = stringResource(R.string.fill_active_hint),
                 actionLabel = stringResource(R.string.fill_stop),
                 onAction = { fillActive = false },
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = statusTop).alpha(chromeAlpha),
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = statusTop).chromeAlpha(chromeFade),
             )
         } else if (selection.active && !selection.transforming && !isFreeSketch &&
             selectionVersion >= 0 && !selection.model.hasSelection
@@ -1208,7 +1207,7 @@ fun SketchScreen(
                 text = stringResource(R.string.sel_hint),
                 actionLabel = null,
                 onAction = {},
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = statusTop).alpha(chromeAlpha),
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = statusTop).chromeAlpha(chromeFade),
             )
         }
 
