@@ -118,7 +118,9 @@ struct Stats {
 };
 
 // Une exécution : renvoie les mesures de la phase retenue.
-void runOnce(const Gesture& gs, int brush, const Sensor& sn, bool resample, unsigned seed, Stats& st) {
+// cutScale : 0 = livraison sans gigue de coupe (toujours image - 5 ms). Sert au diagnostic des causes.
+void runOnce(const Gesture& gs, int brush, const Sensor& sn, bool resample, unsigned seed, Stats& st,
+             double cutScale = 1.0) {
     test::TempDir dir;
     TipBackend backend;
     es_config cfg{};
@@ -199,7 +201,7 @@ void runOnce(const Gesture& gs, int brush, const Sensor& sn, bool resample, unsi
     for (int n = 0;; ++n) {
         const double T = firstFrame + n * kFrameMs;
         if (T - kT0 > kGestureMs + kFrameMs) break;
-        const double cut = 5.0 + uni(rng) * 3.0;
+        const double cut = 5.0 + uni(rng) * 3.0 * cutScale;
         batch.clear();
         while (next < raw.size() && raw[next].t_ms <= T - cut) batch.push_back(raw[next++]);
         if (resample) {
@@ -305,6 +307,21 @@ TEST(TipEndToEnd, RegularityAndLagWithDisplayResampler) {
                 EXPECT_LT(pct(rs.lag, 0.9), 45.0) << "retard p90 " << sn.hz << " Hz " << gs.path << " " << gs.speed << " " << br.second;
             }
         }
+    }
+    // Diagnostic (information) : qu'est-ce qui fait monter p90/p10 a 120 Hz ? On retire tour a tour la gigue
+    // d'horodatage du capteur et la gigue de coupe de livraison (crayon, rééchantillonné).
+    std::printf("\nDiagnostic 120 Hz, crayon, RS : r = p90/p10 selon les gigues retirees\n%-8s %-10s | %9s %12s %12s %10s\n",
+                "chemin", "vitesse", "complet", "sans gigue ts", "sans gigue coupe", "sans les 2");
+    for (const Gesture& gs : gestures) {
+        if (!gs.constant) continue;
+        double r[4];
+        for (int k = 0; k < 4; ++k) {
+            Sensor sn{120.0, (k & 1) ? 0.0f : 1.0f};
+            Stats st;
+            for (unsigned seed = 1; seed <= kSeeds; ++seed) runOnce(gs, ES_BRUSH_PENCIL, sn, true, 100u * seed + 7u, st, (k & 2) ? 0.0 : 1.0);
+            r[k] = ratio(st.adv);
+        }
+        std::printf("%-8s %-10s | %9.2f %12.2f %12.2f %10.2f\n", gs.path.c_str(), (gs.speed + " px/ms").c_str(), r[0], r[1], r[2], r[3]);
     }
     EXPECT_TRUE(directWitness) << "le temoin sans rééchantillonnage devrait depasser 1,3 sur au moins un scénario";
 }
