@@ -96,8 +96,9 @@ class DisplayResamplerTest {
     }
 
     @Test
-    fun withoutResamplingThe120HzAdvanceIsIrregular() {
-        val ratio = runScenario(1000.0 / 120.0, 2.0, 5.0, 0.0, resample = false, seed = 1)
+    fun withoutResamplingThe100HzAdvanceIsIrregular() {
+        // Témoin du scénario 100 Hz : 1 ou 2 échantillons livrés par image, la pointe avance par à-coups.
+        val ratio = runScenario(10.0, 1.0, 5.0, 3.0, resample = false, seed = 2)
         assertTrue("p90/p10 = $ratio", ratio > 1.3)
     }
 
