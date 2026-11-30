@@ -1,6 +1,7 @@
 #pragma once
 
 #include "brush/BrushParams.hpp"
+#include "selection/SelectionMask.hpp"
 #include "input/InputStage.hpp"
 
 #include <cstdint>
@@ -11,6 +12,7 @@ namespace esquisse {
 
 inline constexpr std::uint8_t kRecordPayloadVersionV1 = 1;
 inline constexpr std::uint8_t kRecordPayloadVersion = 2;
+inline constexpr std::uint8_t kSelectionRecordVersion = 1;
 
 /*
  * Encodage binaire petit-boutiste des charges utiles du journal (`journal.bin`).
@@ -72,7 +74,21 @@ inline constexpr std::uint8_t kRecordPayloadVersion = 2;
  * 6. IMPORT (14 + path_len octets) :
  *    - version:u8 (= 2)
  *    - layer_id:u32, insert_index:i32 (u32), mode:u8, path_len:u32, utf8[path_len]
+ *
+ * 7. Enregistrements v3 (sélection et transformation), version propre `kSelectionRecordVersion = 1`.
+ *    Bloc « sélection » commun (la description COMPLÈTE, le rejeu n'a besoin d'aucun état) :
+ *      - whole:u8 (1 = pas de sélection, tout le calque : rien d'autre dans le bloc)
+ *      - sinon : invert:u8 (0|1), polygon_count:u32, puis polygon_count × {
+ *          mode:u8 (1 = ajouter, 2 = retirer), n:u32 (>= 3), n × (x:f32, y:f32) }
+ *      Le drapeau d'inversion s'applique après tous les polygones ; règle non-nul, voir selection/SelectionMask.hpp.
+ *    - SELECTION_ERASE (11) : version:u8, layer_id:u32, bloc sélection
+ *    - SELECTION_TO_LAYER (12) : version:u8, layer_id:u32, new_layer_id:u32, cut:u8 (0|1), bloc sélection
+ *      (le nouveau calque est inséré au-dessus de layer_id, nom « Sélection » ; new_layer_id fixé pour le rejeu)
+ *    - TRANSFORM (10) : version:u8, layer_id:u32, m:6 × f32 (a, b, c, d, tx, ty ; x' = a·x + c·y + tx, y' = b·x + d·y + ty),
+ *      bloc sélection
+ *    Les journaux antérieurs n'ont aucun de ces enregistrements : ils restent lisibles tels quels.
  */
+
 
 struct StrokeBeginPayload {
     std::uint32_t layerId = 0;
@@ -125,6 +141,31 @@ struct ImportPayload {
     std::uint8_t mode = 0;
     std::string assetPath;
 };
+
+struct SelectionEraseRecord {
+    std::uint32_t layerId = 0;
+    SelectionDesc selection;
+};
+
+struct SelectionToLayerRecord {
+    std::uint32_t layerId = 0;
+    std::uint32_t newLayerId = 0;
+    bool cut = false;
+    SelectionDesc selection;
+};
+
+struct TransformRecord {
+    std::uint32_t layerId = 0;
+    float m[6] = {1.f, 0.f, 0.f, 1.f, 0.f, 0.f};
+    SelectionDesc selection;
+};
+
+std::vector<std::uint8_t> encodeSelectionErase(const SelectionEraseRecord& in);
+bool decodeSelectionErase(const std::vector<std::uint8_t>& buf, SelectionEraseRecord& out);
+std::vector<std::uint8_t> encodeSelectionToLayer(const SelectionToLayerRecord& in);
+bool decodeSelectionToLayer(const std::vector<std::uint8_t>& buf, SelectionToLayerRecord& out);
+std::vector<std::uint8_t> encodeTransform(const TransformRecord& in);
+bool decodeTransform(const std::vector<std::uint8_t>& buf, TransformRecord& out);
 
 std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in);
 bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload& out);

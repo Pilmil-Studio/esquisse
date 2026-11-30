@@ -130,7 +130,7 @@ JournalReadResult readFiltered(const std::string& path, std::uint64_t seq_thresh
 
 bool isValidRecordType(std::uint8_t raw) {
     return raw >= static_cast<std::uint8_t>(RecordType::STROKE_BEGIN) &&
-           raw <= static_cast<std::uint8_t>(RecordType::TRANSFORM);
+           raw <= static_cast<std::uint8_t>(RecordType::SELECTION_TO_LAYER);
 }
 
 JournalWriter::~JournalWriter() {

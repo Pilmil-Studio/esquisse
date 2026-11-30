@@ -268,6 +268,11 @@ public:
 
     void stampDirect(const Dab* dabs, int n, const DirectParams& params) override;
 
+    bool liftedBegin(int originX, int originY, int texW, int texH, int texel) override;
+    void liftedUploadRect(int x, int y, int w, int h, const std::uint8_t* rgba) override;
+    void liftedSetTransform(const float m[6]) override;
+    void liftedEnd() override;
+
     void setPresentOptions(const PresentOptions& options) override;
 
     void present(const float view[9], const CanvasRect& dirty,
@@ -336,6 +341,16 @@ private:
     GLuint clipBaseTex_ = 0; // R8 alloué uniquement si nécessaire
     GLuint clipBaseFbo_ = 0;
     GLint presentFilter_ = GL_NEAREST;
+
+    // Aperçu de transformation (v3) : texture réduite du contenu soulevé, lue par texelFetch dans present()
+    GLuint liftTex_ = 0;
+    bool liftDrawn_ = false;
+    int liftW_ = 0;
+    int liftH_ = 0;
+    int liftOriginX_ = 0;
+    int liftOriginY_ = 0;
+    int liftTexel_ = 1;
+    float liftInv_[6] = {1, 0, 0, 1, 0, 0};
 
     // Tuiles de travail (256×256) et texture de grain papier
     GLuint workTileTex_ = 0;
@@ -468,6 +483,13 @@ private:
     GLint presCanGridColorLoc_ = -1;
     GLint presCanView2x2Loc_ = -1;
     GLint presCanInvView2x2Loc_ = -1;
+    GLint presCanHasLiftLoc_ = -1;
+    GLint presCanLiftTexLoc_ = -1;
+    GLint presCanLiftTexSizeLoc_ = -1;
+    GLint presCanLiftOriginLoc_ = -1;
+    GLint presCanLiftTexelLoc_ = -1;
+    GLint presCanLiftInvLoc_ = -1;
+    GLint presCanLiftInvTLoc_ = -1;
 
     GLuint presentDabsProg_ = 0;
     GLint presDabsViewLoc_ = -1;
@@ -630,6 +652,13 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     presCanGridColorLoc_ = glGetUniformLocation(presentCanvasProg_, "uGridColor");
     presCanView2x2Loc_ = glGetUniformLocation(presentCanvasProg_, "uView2x2");
     presCanInvView2x2Loc_ = glGetUniformLocation(presentCanvasProg_, "uInvView2x2");
+    presCanHasLiftLoc_ = glGetUniformLocation(presentCanvasProg_, "uHasLift");
+    presCanLiftTexLoc_ = glGetUniformLocation(presentCanvasProg_, "uLiftTex");
+    presCanLiftTexSizeLoc_ = glGetUniformLocation(presentCanvasProg_, "uLiftTexSize");
+    presCanLiftOriginLoc_ = glGetUniformLocation(presentCanvasProg_, "uLiftOrigin");
+    presCanLiftTexelLoc_ = glGetUniformLocation(presentCanvasProg_, "uLiftTexel");
+    presCanLiftInvLoc_ = glGetUniformLocation(presentCanvasProg_, "uLiftInv");
+    presCanLiftInvTLoc_ = glGetUniformLocation(presentCanvasProg_, "uLiftInvT");
 
     presDabsViewLoc_ = glGetUniformLocation(presentDabsProg_, "uView");
     presDabsViewportSizeLoc_ = glGetUniformLocation(presentDabsProg_, "uViewportSize");
@@ -931,6 +960,8 @@ void GlesRenderBackendImpl::release() {
     delTex(workClipTex_);
     delTex(finalTileTex_);
     delTex(paperTex_);
+    delTex(liftTex_);
+    liftDrawn_ = false;
     clipScratch_.clear();
     clipScratch_.shrink_to_fit();
 
@@ -1867,6 +1898,81 @@ void GlesRenderBackendImpl::stampDirect(const Dab* dabs, int n, const DirectPara
     checkGlError("stampDirect");
 }
 
+bool GlesRenderBackendImpl::liftedBegin(int originX, int originY, int texW, int texH, int texel) {
+    if (!ready_ || texW <= 0 || texH <= 0 || texel <= 0) {
+        return false;
+    }
+    GLint maxSize = 2048;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxSize);
+    if (texW > maxSize || texH > maxSize) {
+        return false;
+    }
+    if (liftTex_ != 0) {
+        glDeleteTextures(1, &liftTex_);
+        liftTex_ = 0;
+    }
+    glGenTextures(1, &liftTex_);
+    glBindTexture(GL_TEXTURE_2D, liftTex_);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, texW, texH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    liftW_ = texW;
+    liftH_ = texH;
+    liftOriginX_ = originX;
+    liftOriginY_ = originY;
+    liftTexel_ = texel;
+    liftDrawn_ = false;
+    const bool ok = (glGetError() == GL_NO_ERROR);
+    if (!ok) {
+        glDeleteTextures(1, &liftTex_);
+        liftTex_ = 0;
+    }
+    return ok;
+}
+
+void GlesRenderBackendImpl::liftedUploadRect(int x, int y, int w, int h, const std::uint8_t* rgba) {
+    if (liftTex_ == 0 || rgba == nullptr || w <= 0 || h <= 0 || x < 0 || y < 0 ||
+        x + w > liftW_ || y + h > liftH_) {
+        return;
+    }
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glBindTexture(GL_TEXTURE_2D, liftTex_);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    checkGlError("liftedUploadRect");
+}
+
+void GlesRenderBackendImpl::liftedSetTransform(const float m[6]) {
+    if (liftTex_ == 0 || m == nullptr) {
+        return;
+    }
+    const double a = m[0], b = m[1], c = m[2], d = m[3], tx = m[4], ty = m[5];
+    const double det = a * d - b * c;
+    if (!std::isfinite(det) || std::abs(det) < 1e-12) {
+        liftDrawn_ = false;
+        return;
+    }
+    const double ia = d / det, ib = -b / det, ic = -c / det, id = a / det;
+    liftInv_[0] = static_cast<float>(ia);
+    liftInv_[1] = static_cast<float>(ib);
+    liftInv_[2] = static_cast<float>(ic);
+    liftInv_[3] = static_cast<float>(id);
+    liftInv_[4] = static_cast<float>(-(ia * tx + ic * ty));
+    liftInv_[5] = static_cast<float>(-(ib * tx + id * ty));
+    liftDrawn_ = true;
+}
+
+void GlesRenderBackendImpl::liftedEnd() {
+    if (liftTex_ != 0) {
+        glDeleteTextures(1, &liftTex_);
+        liftTex_ = 0;
+    }
+    liftDrawn_ = false;
+}
+
 void GlesRenderBackendImpl::setPresentOptions(const PresentOptions& options) {
     options_ = options;
 }
@@ -1994,6 +2100,19 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
     glUniform4f(presCanView2x2Loc_, viewRow[0], viewRow[1], viewRow[3], viewRow[4]);
     glUniform4f(presCanInvView2x2Loc_, invViewRow[0], invViewRow[1], invViewRow[3], invViewRow[4]);
 
+    const bool drawLift = (liftTex_ != 0 && liftDrawn_);
+    glUniform1i(presCanHasLiftLoc_, drawLift ? 1 : 0);
+    if (drawLift) {
+        glUniform1i(presCanLiftTexLoc_, 6);
+        glUniform2f(presCanLiftTexSizeLoc_, static_cast<float>(liftW_), static_cast<float>(liftH_));
+        glUniform2f(presCanLiftOriginLoc_, static_cast<float>(liftOriginX_), static_cast<float>(liftOriginY_));
+        glUniform1f(presCanLiftTexelLoc_, static_cast<float>(liftTexel_));
+        glUniform4f(presCanLiftInvLoc_, liftInv_[0], liftInv_[1], liftInv_[2], liftInv_[3]);
+        glUniform2f(presCanLiftInvTLoc_, liftInv_[4], liftInv_[5]);
+        glActiveTexture(GL_TEXTURE6);
+        glBindTexture(GL_TEXTURE_2D, liftTex_);
+    }
+
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, belowTex_);
     glUniform1i(presCanBelowTexLoc_, 0);
@@ -2041,7 +2160,7 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
     }
 
     glBindVertexArray(0);
-    for (int unit = 5; unit >= 0; --unit) {
+    for (int unit = 6; unit >= 0; --unit) {
         glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + unit));
         glBindTexture(GL_TEXTURE_2D, 0);
     }

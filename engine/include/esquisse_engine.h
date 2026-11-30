@@ -195,6 +195,56 @@ enum { ES_QUICKSHAPE_HOLD_MS = 1000 };
 /* 0 = aucune forme active, 1 = forme QuickShape reconnue (le retour haptique ne part que dans ce cas). */
 int  es_stroke_shape_state(es_engine* e);
 
+/* --- v3 : sélection et transformation -------------------------------------------------------------- */
+/* Coordonnées en pixels de toile. Aucune de ces fonctions ne se combine avec un trait en cours.
+   Tant qu'une transformation est active (es_transform_begin ... commit / cancel), tout trait, remplissage, import,
+   annuler / rétablir, changement de structure ou de calque actif et toute modification de la sélection renvoient
+   ES_ERR_STATE : l'appli valide ou annule d'abord.
+
+   Modèle : la sélection est une description (liste de polygones ajoutés / retirés, drapeau d'inversion), non
+   persistée et sans étape d'historique ; la couverture 8 bits anticrénelée en est calculée à la demande, par tuile
+   de 256×256 (règle de remplissage « non-nul », 8 sous-échantillons verticaux par pixel, couverture horizontale
+   exacte). Ajouter = somme saturée des couvertures, retirer = différence saturée. « Pas de sélection » (état initial,
+   après es_selection_clear) = tout le calque pour es_selection_erase, es_selection_to_new_layer et es_transform_begin.
+   Chaque opération qui l'utilise écrit au journal la description complète de la sélection (rejeu à l'identique). */
+/* mode 0 remplacer, 1 ajouter, 2 retirer ; n_points >= 3 (polygone fermé implicitement), xy = x0,y0,x1,y1... */
+int  es_selection_lasso(es_engine* e, const float* xy, int n_points, int mode);
+int  es_selection_all(es_engine* e);
+int  es_selection_invert(es_engine* e);                      /* sans sélection : sélection vide */
+int  es_selection_clear(es_engine* e);                       /* désélectionner */
+/* 1 et out_xywh = boîte englobante (x, y, largeur, hauteur) si la sélection est non vide, 0 sinon (pas de sélection
+   ou sélection vide). Boîte conservatrice : toute la toile pour une sélection inversée. */
+int  es_selection_bounds(es_engine* e, float out_xywh[4]);
+/* Efface la sélection dans le calque actif (pixel × (1 − couverture)) ; 1 étape d'historique.
+   Calque verrouillé en alpha : ES_ERR_STATE (comme la gomme, qui ne touche pas à l'alpha d'un tel calque).
+   Sélection vide : ES_OK sans étape. */
+int  es_selection_erase(es_engine* e);
+/* Copie (cut = 0) ou coupe (cut = 1) la sélection du calque actif vers un nouveau calque Normal, opacité 1, nommé
+   « Sélection », inséré au-dessus du calque actif (et des calques écrêtés qui lui sont rattachés), qui reste actif.
+   Renvoie l'id du nouveau calque ; 1 étape d'historique pour l'ensemble (annuler retire le calque et restaure la
+   source). Couper sur un calque verrouillé en alpha : ES_ERR_STATE (copier reste permis). Sélection vide :
+   ES_ERR_STATE. */
+int  es_selection_to_new_layer(es_engine* e, int cut);
+/* Transformation du contenu sélectionné du calque actif (tout le calque sans sélection). Calque verrouillé en
+   alpha ou sélection vide : ES_ERR_STATE.
+   m = {a, b, c, d, tx, ty} : transformation affine toile → toile appliquée au contenu soulevé, colonne par colonne :
+       x' = a·x + c·y + tx
+       y' = b·x + d·y + ty
+   (x, y) = pixel d'origine, (x', y') = pixel d'arrivée ; m est toujours relative à l'état d'origine (begin), pas
+   cumulative. Identité = {1, 0, 0, 1, 0, 0}. Rotation d'un angle t autour de (cx, cy) :
+   {cos t, sin t, -sin t, cos t, cx − cx·cos t + cy·sin t, cy − cx·sin t − cy·cos t}. Échelles admises : de 1/256 à 256
+   (sinon ES_ERR_ARGUMENT).
+   begin n'écrit rien : l'aperçu (renderFull / renderFront) montre le calque avec la zone sélectionnée vidée et le
+   contenu soulevé dessiné par-dessus, en mode Normal et pleine opacité (comme le calque actif dans l'affichage du
+   moteur), au-dessus du dessous et du calque actif, sous les calques supérieurs (au-dessus de tout en mode final).
+   commit calcule le résultat sur le CPU, par tuile (bilinéaire prémultiplié, pré-filtre en boîte sous l'échelle 0,5,
+   translation entière = copie exacte), puis une étape d'historique ; une matrice identité équivaut à cancel. */
+int  es_transform_begin(es_engine* e);
+int  es_transform_update(es_engine* e, const float m[6]);
+int  es_transform_commit(es_engine* e);
+int  es_transform_cancel(es_engine* e);
+int  es_transform_active(es_engine* e);                      /* 1 si une transformation est en cours, sinon 0 */
+
 #ifdef __cplusplus
 }
 #endif

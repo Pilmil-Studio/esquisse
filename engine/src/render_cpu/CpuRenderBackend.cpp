@@ -133,6 +133,9 @@ bool CpuRenderBackend::init(int canvasW, int canvasH) {
 
 void CpuRenderBackend::release() {
     ready_ = false;
+    liftActive_ = false;
+    liftDrawn_ = false;
+    lift_.clear();
     canvasW_ = 0;
     canvasH_ = 0;
     screenW_ = 0;
@@ -919,6 +922,103 @@ void CpuRenderBackend::drawScreenOnlyDab(const Dab& dab, const double invView[9]
     }
 }
 
+bool CpuRenderBackend::liftedBegin(int originX, int originY, int texW, int texH, int texel) {
+    if (!ready_ || texW <= 0 || texH <= 0 || texel <= 0) {
+        return false;
+    }
+    liftOriginX_ = originX;
+    liftOriginY_ = originY;
+    liftW_ = texW;
+    liftH_ = texH;
+    liftTexel_ = texel;
+    lift_.assign(static_cast<std::size_t>(texW) * static_cast<std::size_t>(texH) * 4u, 0u);
+    liftActive_ = true;
+    liftDrawn_ = false;
+    return true;
+}
+
+void CpuRenderBackend::liftedUploadRect(int x, int y, int w, int h, const std::uint8_t* rgba) {
+    if (!liftActive_ || rgba == nullptr) {
+        return;
+    }
+    for (int row = 0; row < h; ++row) {
+        const int dy = y + row;
+        if (dy < 0 || dy >= liftH_) {
+            continue;
+        }
+        for (int col = 0; col < w; ++col) {
+            const int dx = x + col;
+            if (dx < 0 || dx >= liftW_) {
+                continue;
+            }
+            std::memcpy(lift_.data() + (static_cast<std::size_t>(dy) * liftW_ + dx) * 4u,
+                        rgba + (static_cast<std::size_t>(row) * w + col) * 4u, 4u);
+        }
+    }
+}
+
+void CpuRenderBackend::liftedSetTransform(const float m[6]) {
+    if (!liftActive_ || m == nullptr) {
+        return;
+    }
+    const double a = m[0], b = m[1], c = m[2], d = m[3], tx = m[4], ty = m[5];
+    const double det = a * d - b * c;
+    if (!std::isfinite(det) || std::abs(det) < 1e-12) {
+        liftDrawn_ = false;
+        return;
+    }
+    liftInv_[0] = d / det;
+    liftInv_[1] = -b / det;
+    liftInv_[2] = -c / det;
+    liftInv_[3] = a / det;
+    liftInv_[4] = -(liftInv_[0] * tx + liftInv_[2] * ty);
+    liftInv_[5] = -(liftInv_[1] * tx + liftInv_[3] * ty);
+    liftDrawn_ = true;
+}
+
+void CpuRenderBackend::liftedEnd() {
+    liftActive_ = false;
+    liftDrawn_ = false;
+    lift_.clear();
+    lift_.shrink_to_fit();
+}
+
+bool CpuRenderBackend::sampleLifted(double cx, double cy, std::uint8_t out[4]) const noexcept {
+    if (!liftActive_ || !liftDrawn_) {
+        return false;
+    }
+    const double ox = liftInv_[0] * cx + liftInv_[2] * cy + liftInv_[4];
+    const double oy = liftInv_[1] * cx + liftInv_[3] * cy + liftInv_[5];
+    const double u = (ox - liftOriginX_) / liftTexel_ - 0.5;
+    const double v = (oy - liftOriginY_) / liftTexel_ - 0.5;
+    const double fu = std::floor(u);
+    const double fv = std::floor(v);
+    const long i0 = static_cast<long>(fu);
+    const long j0 = static_cast<long>(fv);
+    const float fx = static_cast<float>(u - fu);
+    const float fy = static_cast<float>(v - fv);
+    const float wgt[4] = {(1.0f - fx) * (1.0f - fy), fx * (1.0f - fy), (1.0f - fx) * fy, fx * fy};
+    const long ii[4] = {i0, i0 + 1, i0, i0 + 1};
+    const long jj[4] = {j0, j0, j0 + 1, j0 + 1};
+    float acc[4] = {0, 0, 0, 0};
+    for (int k = 0; k < 4; ++k) {
+        if (wgt[k] <= 0.0f || ii[k] < 0 || jj[k] < 0 || ii[k] >= liftW_ || jj[k] >= liftH_) {
+            continue;
+        }
+        const std::uint8_t* p = lift_.data() + (static_cast<std::size_t>(jj[k]) * liftW_ + ii[k]) * 4u;
+        for (int c = 0; c < 4; ++c) {
+            acc[c] += wgt[k] * static_cast<float>(p[c]);
+        }
+    }
+    bool any = false;
+    for (int c = 0; c < 4; ++c) {
+        const float val = acc[c] + 0.5f;
+        out[c] = static_cast<std::uint8_t>(val >= 255.0f ? 255 : (val <= 0.0f ? 0 : static_cast<int>(val)));
+        any = any || out[c] != 0;
+    }
+    return any;
+}
+
 void CpuRenderBackend::present(const float view[9], const CanvasRect& dirty,
                                const Dab* screenOnlyDabs, int nScreenOnly) {
     if (!ready_ || screenW_ <= 0 || screenH_ <= 0) {
@@ -999,6 +1099,10 @@ void CpuRenderBackend::present(const float view[9], const CanvasRect& dirty,
                     if (aPx[0] || aPx[1] || aPx[2] || aPx[3]) {
                         pixel_math::blendSourceOver(pixel, aPx[0], aPx[1], aPx[2], aPx[3]);
                     }
+                    std::uint8_t lp[4];
+                    if (sampleLifted(cx, cy, lp)) {
+                        pixel_math::blendSourceOver(pixel, lp[0], lp[1], lp[2], lp[3]);
+                    }
                 } else {
                     // below
                     const std::uint8_t* bPx = below_.data() + rgbaIdx;
@@ -1026,6 +1130,12 @@ void CpuRenderBackend::present(const float view[9], const CanvasRect& dirty,
                     }
                     if (act[0] || act[1] || act[2] || act[3]) {
                         pixel_math::blendSourceOver(pixel, act[0], act[1], act[2], act[3]);
+                    }
+
+                    // contenu soulevé d'une transformation : par-dessus le calque actif, sous les calques du dessus
+                    std::uint8_t lp[4];
+                    if (sampleLifted(cx, cy, lp)) {
+                        pixel_math::blendSourceOver(pixel, lp[0], lp[1], lp[2], lp[3]);
                     }
 
                     // above

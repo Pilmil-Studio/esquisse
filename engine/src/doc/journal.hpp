@@ -24,6 +24,8 @@ enum class RecordType : std::uint8_t {
     FILL = 8,
     IMPORT = 9,
     TRANSFORM = 10,
+    SELECTION_ERASE = 11,
+    SELECTION_TO_LAYER = 12,
 };
 
 bool isValidRecordType(std::uint8_t raw);

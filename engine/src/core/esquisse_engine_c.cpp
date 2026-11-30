@@ -346,4 +346,52 @@ void es_timelapse_close(es_engine* e) {
     }
 }
 
+int es_selection_lasso(es_engine* e, const float* xy, int n_points, int mode) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.selectionLasso(xy, n_points, mode); });
+}
+
+int es_selection_all(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.selectionAll(); });
+}
+
+int es_selection_invert(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.selectionInvert(); });
+}
+
+int es_selection_clear(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.selectionClear(); });
+}
+
+int es_selection_bounds(es_engine* e, float out_xywh[4]) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.selectionBounds(out_xywh); });
+}
+
+int es_selection_erase(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.selectionErase(); });
+}
+
+int es_selection_to_new_layer(es_engine* e, int cut) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.selectionToNewLayer(cut != 0); });
+}
+
+int es_transform_begin(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.transformBegin(); });
+}
+
+int es_transform_update(es_engine* e, const float m[6]) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.transformUpdate(m); });
+}
+
+int es_transform_commit(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.transformCommit(); });
+}
+
+int es_transform_cancel(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.transformCancel(); });
+}
+
+int es_transform_active(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.transformActive(); });
+}
+
 } // extern "C"

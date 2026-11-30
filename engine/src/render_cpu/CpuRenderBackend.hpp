@@ -54,6 +54,11 @@ public:
 
     void stampDirect(const Dab* dabs, int n, const DirectParams& params) override;
 
+    bool liftedBegin(int originX, int originY, int texW, int texH, int texel) override;
+    void liftedUploadRect(int x, int y, int w, int h, const std::uint8_t* rgba) override;
+    void liftedSetTransform(const float m[6]) override;
+    void liftedEnd() override;
+
     void setPresentOptions(const PresentOptions& options) override;
 
     void present(const float view[9], const CanvasRect& dirty,
@@ -84,6 +89,8 @@ private:
     };
 
     CanvasRect clipToCanvas(const CanvasRect& r) const noexcept;
+    // Contenu soulevé échantillonné en (cx, cy) (coordonnées de toile continues) : RGBA prémultiplié, 0 hors texture.
+    bool sampleLifted(double cx, double cy, std::uint8_t out[4]) const noexcept;
     std::vector<std::uint8_t>& compositeBuffer(Composite which) noexcept;
     void applyWetToPixel(std::uint8_t* rgba, std::uint16_t wetU16) const noexcept;
     void drawScreenOnlyDab(const Dab& dab, const double invView[9], const double view[9],
@@ -105,6 +112,17 @@ private:
     std::vector<std::uint16_t> wet_;
     std::vector<std::uint8_t> screen_;
     std::vector<std::uint8_t> paperGrain_;
+
+    // Aperçu de transformation (v3)
+    bool liftActive_ = false;
+    bool liftDrawn_ = false;          // matrice inversible
+    int liftOriginX_ = 0;
+    int liftOriginY_ = 0;
+    int liftW_ = 0;
+    int liftH_ = 0;
+    int liftTexel_ = 1;
+    double liftInv_[6] = {1, 0, 0, 1, 0, 0};   // a', b', c', d', tx', ty' de M⁻¹
+    std::vector<std::uint8_t> lift_;
 
     bool activeClipped_ = false;
     std::vector<std::uint8_t> clipBaseAlpha_;
