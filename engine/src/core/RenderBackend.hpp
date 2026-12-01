@@ -96,6 +96,9 @@ public:
     // Émet les relectures que le rendu a différées faute d'emplacement libre (jamais bloquant). Par défaut : rien.
     // Un ticket rend toujours le contenu du calque actif au moment de requestReadback.
     virtual void pumpReadbacks() {}
+    // Attend la plus ancienne relecture en cours, sans forcer celles que le rendu a différées (travail de fond).
+    // Par défaut : flushReadbacks().
+    virtual void waitOldestReadback() { flushReadbacks(); }
 
     // --- Composites below / above, reconstruits tuile par tuile (§6.5) --------------------------
     enum class Composite { Below, Above };

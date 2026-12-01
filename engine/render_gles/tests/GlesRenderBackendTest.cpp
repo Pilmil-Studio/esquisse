@@ -877,6 +877,59 @@ TEST_F(GlesRenderBackendTest, DeferredReadbacksDrainViaPollWithoutFlush) {
     }
 }
 
+TEST_F(GlesRenderBackendTest, OverlapFlushKeepsTicketOrderSoFifoPollingNeverStalls) {
+    // 8 × 4 tuiles. Rangée 0 : relectures émises (anneau de 8 plein) ; rangées 1 et 2 : différées.
+    ASSERT_TRUE(gles_->init(2048, 1024));
+    auto makeSolidTile = [](std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+        std::vector<std::uint8_t> tile(kTileBytes, 0);
+        for (std::size_t p = 0; p < kTilePixels; ++p) {
+            tile[p * 4u + 0] = r;
+            tile[p * 4u + 1] = g;
+            tile[p * 4u + 2] = b;
+            tile[p * 4u + 3] = 255;
+        }
+        return tile;
+    };
+    std::vector<ReadbackTicket> tickets;
+    std::vector<std::vector<std::uint8_t>> expected;
+    for (int i = 0; i < 24; ++i) {
+        auto tile = makeSolidTile(static_cast<std::uint8_t>(10 + i * 9), static_cast<std::uint8_t>(200 - i * 5), 90);
+        gles_->uploadActiveTile(i % 8, i / 8, tile.data());
+        expected.push_back(std::move(tile));
+    }
+    for (int i = 0; i < 24; ++i) {
+        const ReadbackTicket t = gles_->requestReadback(i % 8, i / 8);
+        ASSERT_NE(t, 0u);
+        tickets.push_back(t);
+    }
+
+    // Écriture sur toute la rangée 2 (8 tuiles différées, les plus récentes) : avant correction, elles prenaient
+    // les 8 emplacements et la tête de file (rangée 1, différée) ne pouvait plus partir sans flushReadbacks.
+    StrokeStyle style{};
+    style.rgba = 0xFF0000FFu;
+    style.opacity = 1.0f;
+    style.hardness = 1.0f;
+    gles_->beginStroke(style);
+    std::vector<Dab> dabs;
+    for (int x = 0; x < 8; ++x) {
+        dabs.push_back(Dab{static_cast<float>(x * 256 + 128), 640.0f, 100.0f, 1.0f, 0.0f});
+    }
+    gles_->stampWet(dabs.data(), static_cast<int>(dabs.size()));
+    gles_->commitWet(CanvasRect{0, 512, 2048, 768});
+
+    std::vector<std::uint8_t> actual(kTileBytes, 0);
+    for (int i = 0; i < 24; ++i) {
+        bool got = false;
+        for (int attempt = 0; attempt < 64 && !got; ++attempt) {
+            glFinish();
+            gles_->pumpReadbacks();
+            got = gles_->pollReadback(tickets[static_cast<std::size_t>(i)], actual.data());
+        }
+        ASSERT_TRUE(got) << "File bloquée sur le ticket " << i << " (sans flushReadbacks)";
+        EXPECT_EQ(actual, expected[static_cast<std::size_t>(i)]) << "Contenu d'avant l'écriture attendu, tuile " << i;
+    }
+}
+
 TEST_F(GlesRenderBackendTest, DeferredReadbackPreservesPreWritePixelsOnOverwrite) {
     ASSERT_TRUE(gles_->init(1024, 1024));
 

@@ -748,8 +748,22 @@ void Engine::purgeLayerHistory(std::uint32_t layerId) {
 
 void Engine::collectFrameReadbacks() {
     const std::size_t size = readbackQueue_.size();
-    const std::size_t cap = std::max(kMaxReadbackTilesPerFrame,
-                                     size > kReadbackHighWater ? size - kReadbackHighWater : std::size_t{0});
+    std::size_t cap = 0;
+    if (strokeActive_) {
+        // Trait en cours : le thread GL reste au trait. On ne range rien (décompression, LZ4), sauf si la file
+        // déborde, et alors au plus kMaxReadbackTilesPerFrame tuiles par image, jamais une rafale.
+        cap = (size > kReadbackHighWater) ? kMaxReadbackTilesPerFrame : 0u;
+    } else {
+        cap = std::max(kMaxReadbackTilesPerFrame,
+                       size > kReadbackHighWater ? size - kReadbackHighWater : std::size_t{0});
+    }
+    if (cap == 0) {
+        // Émettre les relectures différées ne coûte presque rien au CPU : on continue pendant le trait.
+        if (backendReady()) {
+            backend_->pumpReadbacks();
+        }
+        return;
+    }
     collectReadyReadbacks(cap);
 }
 
@@ -855,8 +869,10 @@ int Engine::idle(int budgetUs) {
             if (flushed) {
                 break;
             }
-            // Relecture pas encore prête : au calme, on attend la fin des transferts GPU une fois.
-            backend_->flushReadbacks();
+            // Relecture pas encore prête : au calme, on attend une fois la plus ancienne. Jamais flushReadbacks ici :
+            // il forcerait aussi toutes les relectures différées du dernier trait, une attente par tuile, juste au
+            // moment où l'on repose souvent le doigt.
+            backend_->waitOldestReadback();
             flushed = true;
         } else if (overBudget()) {
             break;

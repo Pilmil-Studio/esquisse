@@ -252,6 +252,7 @@ public:
     bool pollReadback(ReadbackTicket t, std::uint8_t* out) override;
     void flushReadbacks() override;
     void pumpReadbacks() override;
+    void waitOldestReadback() override;
 
     void beginComposite(Composite which) override;
     void compositeTile(Composite which, int tx, int ty, const std::uint8_t* pixels,
@@ -333,6 +334,10 @@ private:
     // Avant toute écriture dans le calque actif : émet les relectures différées dont la tuile recoupe r.
     // Sans emplacement libre, termine l'ancienne relecture vers la RAM (seul cas bloquant, rare).
     void flushDeferredOverlapping(const CanvasRect& r) noexcept;
+    // Relecture immédiate vers la RAM, sans PBO (repli si aucun emplacement ne peut être libéré).
+    void readToCpuNow(ReadbackEntry& entry) noexcept;
+    // Émet une relecture différée dans un emplacement (en libérant le plus ancien si besoin), sinon la lit tout de suite.
+    void issueOrReadNow(ReadbackEntry& entry) noexcept;
 
     int canvasW_ = 0;
     int canvasH_ = 0;
@@ -1501,28 +1506,66 @@ void GlesRenderBackendImpl::flushDeferredOverlapping(const CanvasRect& r) noexce
     }
     // D'abord les emplacements libres, dans l'ordre : les relectures qui ne recoupent pas r partent aussi.
     pumpDeferred();
-    for (auto qit = deferred_.begin(); qit != deferred_.end();) {
-        auto it = readbacks_.find(*qit);
+    // Le moteur relit strictement dans l'ordre des tickets : émettre une différée avant une plus ancienne pourrait
+    // remplir l'anneau de tickets récents et bloquer sa file. On émet donc, dans l'ordre, toutes les différées
+    // jusqu'à la dernière qui recoupe r.
+    std::size_t lastOverlap = 0;
+    bool anyOverlap = false;
+    for (std::size_t i = 0; i < deferred_.size(); ++i) {
+        auto it = readbacks_.find(deferred_[i]);
         if (it == readbacks_.end() || !it->second.deferred) {
-            qit = deferred_.erase(qit);
             continue;
         }
-        ReadbackEntry& entry = it->second;
-        const int baseX = entry.tileX * kTileSize;
-        const int baseY = entry.tileY * kTileSize;
-        const bool overlaps = r.x0 < baseX + kTileSize && r.x1 > baseX &&
-                              r.y0 < baseY + kTileSize && r.y1 > baseY;
-        if (!overlaps) {
-            ++qit;
-            continue;
+        const int baseX = it->second.tileX * kTileSize;
+        const int baseY = it->second.tileY * kTileSize;
+        if (r.x0 < baseX + kTileSize && r.x1 > baseX && r.y0 < baseY + kTileSize && r.y1 > baseY) {
+            lastOverlap = i;
+            anyOverlap = true;
         }
-        const int slot = acquireFreePboSlot();
-        if (slot < 0) {
-            ++qit;
-            continue;
+    }
+    if (!anyOverlap) {
+        return;
+    }
+    for (std::size_t i = 0; i <= lastOverlap; ++i) {
+        const ReadbackTicket ticket = deferred_.front();
+        deferred_.pop_front();
+        auto it = readbacks_.find(ticket);
+        if (it != readbacks_.end() && it->second.deferred) {
+            issueOrReadNow(it->second);
         }
-        qit = deferred_.erase(qit);
+    }
+    checkGlError("flushDeferredOverlapping");
+}
+
+void GlesRenderBackendImpl::readToCpuNow(ReadbackEntry& entry) noexcept {
+    const int baseX = entry.tileX * kTileSize;
+    const int baseY = entry.tileY * kTileSize;
+    const CanvasRect clipped = clipToCanvas(CanvasRect{baseX, baseY, baseX + kTileSize, baseY + kTileSize});
+    entry.deferred = false;
+    entry.pboSlot = -1;
+    entry.readyInCpu = true;
+    entry.cpuPixels.resize(kTileBytes);
+    if (clipped.empty()) {
+        std::memset(entry.cpuPixels.data(), 0, kTileBytes);
+        return;
+    }
+    const int copyW = clipped.x1 - clipped.x0;
+    const int copyH = clipped.y1 - clipped.y0;
+    std::vector<std::uint8_t> rows(static_cast<std::size_t>(copyW) * static_cast<std::size_t>(copyH) * kTileChannels);
+    ScopedFboViewport scoped;
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, activeFbo_);
+    glReadPixels(clipped.x0, clipped.y0, copyW, copyH, GL_RGBA, GL_UNSIGNED_BYTE, rows.data());
+    unpackTileRows(rows.data(), copyW, copyH, clipped.x0 - baseX, clipped.y0 - baseY, entry.cpuPixels.data());
+    checkGlError("readToCpuNow");
+}
+
+void GlesRenderBackendImpl::issueOrReadNow(ReadbackEntry& entry) noexcept {
+    const int slot = acquireFreePboSlot();
+    if (slot >= 0) {
         issueReadback(entry, slot);
+    } else {
+        readToCpuNow(entry);
     }
 }
 
@@ -1565,6 +1608,24 @@ ReadbackTicket GlesRenderBackendImpl::requestReadback(int tx, int ty) {
 void GlesRenderBackendImpl::pumpReadbacks() {
     if (!ready_) {
         return;
+    }
+    pumpDeferred();
+}
+
+void GlesRenderBackendImpl::waitOldestReadback() {
+    if (!ready_) {
+        return;
+    }
+    pumpDeferred();
+    // Une seule attente : la plus ancienne relecture encore sur PBO (la tête de file du moteur, les émissions
+    // restant dans l'ordre). Les différées ne sont pas forcées : elles partent à mesure que des emplacements se libèrent.
+    while (!pboQueue_.empty()) {
+        auto it = readbacks_.find(pboQueue_.front());
+        if (it != readbacks_.end() && !it->second.readyInCpu && it->second.pboSlot >= 0) {
+            completeEntryToCpu(it->second);
+            break;
+        }
+        pboQueue_.pop_front();
     }
     pumpDeferred();
 }
@@ -1640,11 +1701,7 @@ void GlesRenderBackendImpl::flushReadbacks() {
         if (it == readbacks_.end() || !it->second.deferred) {
             continue;
         }
-        const int slot = acquireFreePboSlot();
-        if (slot < 0) {
-            continue;
-        }
-        issueReadback(it->second, slot);
+        issueOrReadNow(it->second);
     }
     while (!pboQueue_.empty()) {
         const ReadbackTicket ticket = pboQueue_.front();
