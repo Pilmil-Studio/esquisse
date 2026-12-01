@@ -36,7 +36,7 @@ class UserPalettesStore(
             val pMap = item as? Map<*, *> ?: continue
             val id = (pMap["id"] as? String)?.takeIf { it.isNotBlank() } ?: continue
             val name = (pMap["name"] as? String) ?: id
-            val rawColors = pMap["colors"] as? List<*> ?: emptyList()
+            val rawColors = pMap["colors"] as? List<Any?> ?: emptyList<Any?>()
             val colors = mutableListOf<Int>()
             for (c in rawColors) {
                 if (c is Number) {
