@@ -4,9 +4,7 @@ import kotlin.math.cbrt
 import kotlin.math.pow
 import kotlin.math.sqrt
 
-class DominantColors {
-    companion5: // dummy to satisfy syntax
-}
+class DominantColors private constructor()
 
 fun dominantColors(
     rgba: ByteArray,

@@ -34,11 +34,13 @@ class DominantColorsTest {
             }
         }
 
-        val colors = dominantColors(rgba, width, height, max = 3, seed = 42L)
-        assertEquals(3, colors.size)
+        val colors1 = dominantColors(rgba, width, height, max = 3, seed = 42L)
+        val colors2 = dominantColors(rgba, width, height, max = 3, seed = 42L)
+        assertEquals(3, colors1.size)
+        assertEquals(colors1, colors2)
 
         // Verify we recovered 3 colors close to Red, Green, Blue within ±2 per channel
-        for (color in colors) {
+        for (color in colors1) {
             val cr = (color ushr 16) and 0xFF
             val cg = (color ushr 8) and 0xFF
             val cb = color and 0xFF
