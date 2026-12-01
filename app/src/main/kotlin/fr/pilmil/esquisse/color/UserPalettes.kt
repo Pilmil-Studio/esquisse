@@ -148,7 +148,7 @@ class UserPalettesStore(
 
     private fun handleCorrupted() {
         if (!file.isFile) return
-        val abime = File(file.parentFile, "${file.name}.abime")
+        val abime = File(file.parentFile, file.name + ".abime")
         if (abime.exists()) {
             abime.delete()
         }
