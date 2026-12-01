@@ -460,6 +460,87 @@ TEST(EngineTest, PerfProfilesChangeTimingOnlyNotPixelsOrHistory) {
     EXPECT_EQ(undoCounts[0], 6);
 }
 
+// Travailleur de compression (évolution 17, phase 3) : traits enchaînés avec latence de relecture, annulations et
+// rétablissements entremêlés ; mêmes pixels qu'en compression sur place.
+TEST(EngineTest, SnapshotWorkerGivesSameHistoryAsInlineCompression) {
+    std::vector<std::vector<std::uint64_t>> runs;
+    for (const std::uint32_t buffers : {0u, 2u, 8u}) {
+        test::TempDir dir;
+        test::FakeBackend backend(3);
+        const es_config cfg = makeConfig(512, 512);
+        es_engine* e = es_engine_create(&cfg, &backend);
+        ASSERT_NE(e, nullptr);
+        const es_perf_profile prof{8u, 2u, 96u, 8u * 1024u * 1024u, buffers, 0u};
+        ASSERT_EQ(es_set_perf_profile(e, &prof), ES_OK);
+        ASSERT_EQ(es_gl_init(e), ES_OK);
+        ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+
+        std::vector<std::uint64_t> trace;
+        auto snap = [&]() {
+            for (int ty = 0; ty < 2; ++ty) {
+                for (int tx = 0; tx < 2; ++tx) {
+                    trace.push_back(fnv1a(backend.readActiveTile(tx, ty)));
+                }
+            }
+        };
+        for (int i = 0; i < 10; ++i) {
+            const float o = static_cast<float>(i) * 37.0f;
+            drawSimpleStroke(e, (i % 3 == 0) ? ES_BRUSH_BRUSH : ES_BRUSH_PEN, 10.0f + o, 500.0f - o, 500.0f - o,
+                             10.0f + o, 0xFF000000u | (0x2B4C6Du * static_cast<std::uint32_t>(i + 3)), 12.0f, 0.85f,
+                             static_cast<std::uint64_t>(i + 7), 700.0 * i);
+            es_render_front(e, kIdentityView, nullptr, 0);
+            es_render_full(e, kIdentityView);
+            if (i % 4 == 3) {
+                EXPECT_EQ(es_undo(e), 1);
+                snap();
+                EXPECT_EQ(es_redo(e), 1);
+            }
+            (void)es_idle(e, 200);
+        }
+        snap();
+        int undone = 0;
+        while (es_undo(e) == 1) {
+            ++undone;
+            snap();
+        }
+        EXPECT_EQ(undone, 10) << "réserve " << buffers;
+        trace.push_back(static_cast<std::uint64_t>(undone));
+        runs.push_back(std::move(trace));
+
+        ASSERT_EQ(es_doc_close(e), ES_OK);
+        es_engine_destroy(e);
+    }
+    EXPECT_EQ(runs[1], runs[0]);
+    EXPECT_EQ(runs[2], runs[0]);
+}
+
+// Destruction (sans es_doc_close) et fermeture pendant que le travailleur a du travail : ni plantage ni blocage.
+TEST(EngineTest, SnapshotWorkerShutdownWhileBusy) {
+    for (int closeFirst = 0; closeFirst < 2; ++closeFirst) {
+        test::TempDir dir;
+        test::FakeBackend backend(0);
+        const es_config cfg = makeConfig(1024, 1024);
+        es_engine* e = es_engine_create(&cfg, &backend);
+        ASSERT_NE(e, nullptr);
+        const es_perf_profile prof{8u, 2u, 96u, 8u * 1024u * 1024u, 4u, 0u};
+        ASSERT_EQ(es_set_perf_profile(e, &prof), ES_OK);
+        ASSERT_EQ(es_gl_init(e), ES_OK);
+        ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+        for (int i = 0; i < 4; ++i) {
+            const float o = static_cast<float>(i) * 90.0f;
+            drawSimpleStroke(e, ES_BRUSH_BRUSH, 20.0f, 20.0f + o, 1000.0f, 1000.0f - o, 0xFF336699u, 30.0f, 0.9f,
+                             static_cast<std::uint64_t>(i + 1), 500.0 * i);
+        }
+        // Un ramassage partiel confie des tuiles au travailleur, puis on s'arrête aussitôt.
+        es_render_full(e, kIdentityView);
+        (void)es_idle(e, 1);
+        if (closeFirst == 1) {
+            EXPECT_EQ(es_doc_close(e), ES_OK);
+        }
+        es_engine_destroy(e);
+    }
+}
+
 TEST(EngineTest, PerfProfileRulesAndLz4Bench) {
     test::TempDir dir;
     test::FakeBackend backend(0);

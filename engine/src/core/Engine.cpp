@@ -97,6 +97,33 @@ bool isUniform(const std::uint8_t* pixels, std::uint32_t& outColor) noexcept {
     return true;
 }
 
+// Encodeur du travailleur (fil à part) : même résultat que Engine::snapshotFromPixels.
+void encodeSnapshotPixels(const std::uint8_t* pixels, std::vector<std::uint8_t>& scratch,
+                          SnapshotWorker::Result& out) {
+    out.data.clear();
+    if (isAllZero(pixels)) {
+        out.kind = SnapshotWorker::Kind::Empty;
+        return;
+    }
+    std::uint32_t uniformColor = 0;
+    if (isUniform(pixels, uniformColor)) {
+        out.kind = SnapshotWorker::Kind::Uniform;
+        out.uniformColor = uniformColor;
+        return;
+    }
+    const int maxCompressed = static_cast<int>(CompressedArena::kClassSizes[4]);
+    const int compressedSize = LZ4_compress_default(reinterpret_cast<const char*>(pixels),
+                                                    reinterpret_cast<char*>(scratch.data()),
+                                                    static_cast<int>(kTileBytes), maxCompressed);
+    if (compressedSize > 0) {
+        out.kind = SnapshotWorker::Kind::Compressed;
+        out.data.assign(scratch.data(), scratch.data() + compressedSize);
+    } else {
+        out.kind = SnapshotWorker::Kind::Raw;
+        out.data.assign(pixels, pixels + kTileBytes);
+    }
+}
+
 void fillUniform(std::uint8_t* out, std::uint32_t color) noexcept {
     for (std::size_t i = 0; i < kTileBytes; i += 4) {
         std::memcpy(out + i, &color, sizeof(color));
@@ -281,6 +308,11 @@ void Engine::resetDocumentState() noexcept {
     strokeProvisionalDabs_.clear();
     strokeBrushSamples_.clear();
 
+    try {
+        snapshotWorker_.reset();   // termine les tuiles confiées puis arrête le fil
+    } catch (...) {
+    }
+    scratchWorkerResults_.clear();
     readbackQueue_.clear();
     pendingCountPerKey_.clear();
     pendingUndoEntries_.clear();
@@ -527,7 +559,7 @@ void Engine::enqueueTileReadback(TileKey key, std::uint64_t undoEntryId, Readbac
     readbackPendingAtomic_.store(static_cast<std::uint32_t>(readbackQueue_.size()), std::memory_order_relaxed);
 }
 
-Engine::UndoTileSnapshot Engine::captureSnapshotFromStore(TileKey key) {
+Engine::UndoTileSnapshot Engine::captureSnapshotFromStore(TileKey key, std::uint8_t** asyncBuffer) {
     UndoTileSnapshot snap;
     snap.key = key;
 
@@ -548,6 +580,17 @@ Engine::UndoTileSnapshot Engine::captureSnapshotFromStore(TileKey key) {
                                                      : UndoTileSnapshot::Kind::Compressed;
         return snap;
     case TileStore::SnapshotSource::HotPixels:
+        if (asyncBuffer != nullptr) {
+            SnapshotWorker* worker = snapshotWorker();
+            std::uint8_t* buffer = (worker != nullptr) ? worker->acquireBuffer() : nullptr;
+            if (buffer != nullptr) {
+                // Copie avant que la nouvelle version n'écrase l'emplacement ; classement et LZ4 sur le travailleur.
+                std::memcpy(buffer, hotPixels, kTileBytes);
+                *asyncBuffer = buffer;
+                snap.kind = UndoTileSnapshot::Kind::Empty;   // place réservée, remplie par drainSnapshotWorker
+                return snap;
+            }
+        }
         snapshotFromPixels(hotPixels, snap);
         return snap;
     case TileStore::SnapshotSource::Failed:
@@ -796,10 +839,86 @@ void Engine::collectFrameReadbacks() {
     collectReadyReadbacks(cap);
 }
 
+SnapshotWorker* Engine::snapshotWorker() {
+    if (!snapshotWorker_ && workerBuffers_ > 0u) {
+        try {
+            snapshotWorker_ = std::make_unique<SnapshotWorker>(workerBuffers_, &encodeSnapshotPixels);
+        } catch (...) {
+            workerBuffers_ = 0;   // pas de fil possible : compression sur place, comme avant
+            snapshotWorker_.reset();
+        }
+    }
+    return snapshotWorker_.get();
+}
+
+void Engine::promoteCompletedUndoEntries() {
+    // Dans l'ordre : une entrée ne passe dans l'historique que relue et compressée en entier.
+    while (!pendingUndoEntries_.empty() && pendingUndoEntries_.front().remainingTiles == 0u &&
+           pendingUndoEntries_.front().pendingJobs == 0u) {
+        UndoEntry completed = std::move(pendingUndoEntries_.front().entry);
+        pendingUndoEntries_.pop_front();
+        undoStack_.push_back(std::move(completed));
+        enforceUndoLimits();
+    }
+}
+
+void Engine::drainSnapshotWorker() {
+    if (!snapshotWorker_) {
+        return;
+    }
+    scratchWorkerResults_.clear();
+    if (!snapshotWorker_->takeResults(scratchWorkerResults_)) {
+        return;
+    }
+    for (SnapshotWorker::Result& r : scratchWorkerResults_) {
+        for (auto& pe : pendingUndoEntries_) {
+            if (pe.id != r.entryId) {
+                continue;
+            }
+            if (r.index < pe.entry.tiles.size()) {
+                UndoTileSnapshot& snap = pe.entry.tiles[r.index];
+                switch (r.kind) {
+                case SnapshotWorker::Kind::Empty:
+                    snap.kind = UndoTileSnapshot::Kind::Empty;
+                    break;
+                case SnapshotWorker::Kind::Uniform:
+                    snap.kind = UndoTileSnapshot::Kind::Uniform;
+                    snap.uniformColor = r.uniformColor;
+                    break;
+                case SnapshotWorker::Kind::Compressed:
+                    snap.kind = UndoTileSnapshot::Kind::Compressed;
+                    break;
+                case SnapshotWorker::Kind::Raw:
+                    snap.kind = UndoTileSnapshot::Kind::Raw;
+                    break;
+                }
+                snap.data = std::move(r.data);
+                pe.entry.ramBytes += (snap.kind == UndoTileSnapshot::Kind::Uniform) ? 4u : snap.data.size();
+            }
+            if (pe.pendingJobs > 0u) {
+                --pe.pendingJobs;
+            }
+            break;
+        }
+    }
+    scratchWorkerResults_.clear();
+    promoteCompletedUndoEntries();
+    recomputeUndoRamBytes();
+}
+
+void Engine::finishSnapshotWorker() {
+    if (!snapshotWorker_) {
+        return;
+    }
+    snapshotWorker_->waitIdle();
+    drainSnapshotWorker();
+}
+
 std::size_t Engine::collectReadyReadbacks(std::size_t maxTiles) {
     if (!backendReady()) {
         return 0;
     }
+    drainSnapshotWorker();
 
     std::size_t collected = 0;
     std::vector<std::uint32_t> activeUpdatedTiles;
@@ -809,7 +928,15 @@ std::size_t Engine::collectReadyReadbacks(std::size_t maxTiles) {
             break; // Ordre FIFO strict
         }
 
-        UndoTileSnapshot oldSnap = captureSnapshotFromStore(front.key);
+        PendingUndoEntry* owner = nullptr;
+        for (auto& pe : pendingUndoEntries_) {
+            if (pe.id == front.undoEntryId) {
+                owner = &pe;
+                break;
+            }
+        }
+        std::uint8_t* asyncBuffer = nullptr;
+        UndoTileSnapshot oldSnap = captureSnapshotFromStore(front.key, owner != nullptr ? &asyncBuffer : nullptr);
         tileStore_->write(front.key, scratchTileB_.data());
         dirtyKeys_.insert(front.key);
         if (finalMode_ && keyLayerId(front.key) == activeLayerId_) {
@@ -828,29 +955,24 @@ std::size_t Engine::collectReadyReadbacks(std::size_t maxTiles) {
             }
         }
 
-        const std::size_t snapBytes =
-            (oldSnap.kind == UndoTileSnapshot::Kind::Uniform) ? 4u : oldSnap.data.size();
-
-        for (auto& pe : pendingUndoEntries_) {
-            if (pe.id == front.undoEntryId) {
-                pe.entry.ramBytes += snapBytes;
-                pe.entry.tiles.push_back(std::move(oldSnap));
-                if (pe.remainingTiles > 0u) {
-                    --pe.remainingTiles;
-                }
-                break;
+        if (owner != nullptr) {
+            const std::size_t index = owner->entry.tiles.size();
+            if (asyncBuffer != nullptr) {
+                snapshotWorker_->submit(asyncBuffer, owner->id, index);
+                ++owner->pendingJobs;
+            } else {
+                owner->entry.ramBytes +=
+                    (oldSnap.kind == UndoTileSnapshot::Kind::Uniform) ? 4u : oldSnap.data.size();
+            }
+            owner->entry.tiles.push_back(std::move(oldSnap));
+            if (owner->remainingTiles > 0u) {
+                --owner->remainingTiles;
             }
         }
 
         readbackQueue_.pop_front();
         ++collected;
-
-        while (!pendingUndoEntries_.empty() && pendingUndoEntries_.front().remainingTiles == 0u) {
-            UndoEntry completed = std::move(pendingUndoEntries_.front().entry);
-            pendingUndoEntries_.pop_front();
-            undoStack_.push_back(std::move(completed));
-            enforceUndoLimits();
-        }
+        promoteCompletedUndoEntries();
     }
 
     backend_->pumpReadbacks();
@@ -907,19 +1029,23 @@ int Engine::idle(int budgetUs) {
             break;
         }
     }
-    if (readbackQueue_.empty() && checkpointDue_ && !strokeActive_ && deferredReplay_.empty() && !overBudget()) {
+    drainSnapshotWorker();
+    const bool workerBusy = snapshotWorker_ && snapshotWorker_->outstanding() > 0u;
+    if (readbackQueue_.empty() && !workerBusy && checkpointDue_ && !strokeActive_ && deferredReplay_.empty() &&
+        !overBudget()) {
         (void)runCheckpointInternal();
     }
     const bool checkpointPending = checkpointDue_ && !strokeActive_ && deferredReplay_.empty();
-    return (!readbackQueue_.empty() || checkpointPending) ? 1 : 0;
+    return (!readbackQueue_.empty() || workerBusy || checkpointPending) ? 1 : 0;
 }
 
 void Engine::flushAndCollectReadbacks() {
-    if (!backendReady() || readbackQueue_.empty()) {
-        return;
+    if (backendReady() && !readbackQueue_.empty()) {
+        backend_->flushReadbacks();
+        collectReadyReadbacks();
     }
-    backend_->flushReadbacks();
-    collectReadyReadbacks();
+    // L'historique complet est exigé par tous les appelants : on attend aussi les compressions en cours.
+    finishSnapshotWorker();
 }
 
 void Engine::uploadActiveLayerToBackend(bool clearEmptyTiles) {
@@ -1791,7 +1917,7 @@ int Engine::setPerfProfile(const es_perf_profile& p) {
     readbackPerFrame_ = std::clamp<std::uint32_t>(p.readback_per_frame, 1u, 8u);
     readbackHighWater_ = std::clamp<std::uint32_t>(p.readback_high_water, 16u, 512u);
     undoRamBytesMax_ = std::clamp<std::uint32_t>(p.undo_ram_bytes, 4u * 1024u * 1024u, 128u * 1024u * 1024u);
-    workerBuffers_ = p.worker_buffers;
+    workerBuffers_ = std::min<std::uint32_t>(p.worker_buffers, 32u);   // 0 = compression sur place
     gpuUndoTiles_ = p.gpu_undo_tiles;
     return ES_OK;
 }
@@ -2735,6 +2861,7 @@ int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::v
                 enqueueTileReadback(key, entryId, ticket);
             }
             collectReadyReadbacks();
+            finishSnapshotWorker();
         }
     }
 
@@ -2965,6 +3092,7 @@ int Engine::runCheckpointInternal() {
     if (backendReady()) {
         flushAndCollectReadbacks();
     }
+    finishSnapshotWorker();
 
     // Assure que tout l'historique antérieur au checkpoint survit dans undo.pack.
     spillAllUndoToDisk();
@@ -3287,6 +3415,7 @@ void Engine::trim(int level) {
         historyPreview_.reset();
     }
     if (level >= 2) {
+        finishSnapshotWorker();
         spillAllUndoToDisk();
         for (auto& entry : redoStack_) {
             if (!entry.spilled) {

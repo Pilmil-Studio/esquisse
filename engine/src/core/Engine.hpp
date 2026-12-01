@@ -15,6 +15,7 @@
 #include "brush/StrokeBuilder.hpp"
 #include "core/RecordCodec.hpp"
 #include "core/RenderBackend.hpp"
+#include "core/SnapshotWorker.hpp"
 #include "doc/async_tile_pack.hpp"
 #include "doc/doc_state.hpp"
 #include "doc/io_worker.hpp"
@@ -222,6 +223,7 @@ private:
     struct PendingUndoEntry {
         std::uint64_t id = 0;
         std::size_t remainingTiles = 0;
+        std::size_t pendingJobs = 0;   // tuiles confiées au travailleur de compression, résultat pas encore reçu
         UndoEntry entry;
     };
 
@@ -252,7 +254,14 @@ private:
     void flushAndCollectReadbacks();
     void enqueueTileReadback(TileKey key, std::uint64_t undoEntryId, ReadbackTicket ticket);
 
-    UndoTileSnapshot captureSnapshotFromStore(TileKey key);
+    // asyncBuffer non nul : une tuile HOT peut être confiée au travailleur ; *asyncBuffer reçoit alors le tampon
+    // (à soumettre par l'appelant) et l'instantané rendu n'est qu'une place réservée.
+    UndoTileSnapshot captureSnapshotFromStore(TileKey key, std::uint8_t** asyncBuffer = nullptr);
+    // Travailleur de compression (évolution 17, phase 3).
+    SnapshotWorker* snapshotWorker();
+    void drainSnapshotWorker();
+    void finishSnapshotWorker();
+    void promoteCompletedUndoEntries();
     void snapshotFromPixels(const std::uint8_t* pixels, UndoTileSnapshot& snap);
     bool decodeSnapshotToPixels(const UndoTileSnapshot& snap, std::vector<std::uint8_t>& outPixels, bool& outIsEmpty);
     void enforceUndoLimits();
@@ -351,6 +360,8 @@ private:
     std::uint32_t pboRing_ = kDefaultPboRing;
     std::uint32_t workerBuffers_ = 0;   // phase 3 : sans effet pour l'instant
     std::uint32_t gpuUndoTiles_ = 0;    // phase 4 : sans effet pour l'instant
+    std::unique_ptr<SnapshotWorker> snapshotWorker_;
+    std::vector<SnapshotWorker::Result> scratchWorkerResults_;
     bool glInitDone_ = false;           // vrai dès le premier glInit réussi : le profil n'est plus modifiable
 
     bool docOpen_ = false;
