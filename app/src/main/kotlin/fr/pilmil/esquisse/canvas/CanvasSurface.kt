@@ -324,6 +324,16 @@ class EsquisseCanvasView(
     /** Tranche de travail de fond (µs) : celle du profil d'appareil, fixée avant glInit. */
     @Volatile
     private var idleSliceUs = DeviceClassifier.profileFor(DeviceClass.MODEST).idleSliceUs
+    /** Régulateur du travail de fond (évolution 17, phase 2) : thread UI. */
+    private var idleGovernor = IdleGovernor(idleSliceUs)
+    /** Budget de la prochaine tranche de travail de fond (µs), choisi par le régulateur sur le thread UI. */
+    @Volatile
+    private var nextIdleBudgetUs = idleSliceUs
+    /** Coût de la dernière image front (drain + rendu, ms), mesuré sur le thread GL. */
+    @Volatile
+    private var lastFrontCostMs = 0.0
+    private var idleFramePosted = false
+    private var lastLoggedMisses = 0
     private val useResampling = diagSwitches["reechant"] ?: USE_DISPLAY_RESAMPLING
     private val useTipPrediction = diagSwitches["prediction"] ?: USE_TIP_PREDICTION
     /** Voile de rafraîchissement pendant le tracé (voir DrawingRefresh). */
@@ -753,7 +763,13 @@ class EsquisseCanvasView(
         val deviceClass = DeviceProfile.sessionClass(forcedDeviceClass)
         val profile = DeviceClassifier.profileFor(deviceClass)
         val rc = engine.setPerfProfile(profile)
-        if (rc == EsquisseConstants.ES_OK) idleSliceUs = profile.idleSliceUs
+        if (rc == EsquisseConstants.ES_OK) {
+            idleSliceUs = profile.idleSliceUs
+            post {
+                idleGovernor = IdleGovernor(profile.idleSliceUs)
+                nextIdleBudgetUs = profile.idleSliceUs
+            }
+        }
         if (BuildConfig.DIAGNOSTIC_LOGS) {
             android.util.Log.i(
                 "EsqDiag",
@@ -781,7 +797,9 @@ class EsquisseCanvasView(
         scheduleEngineIdle()
     }
     private val idleWork = Runnable {
-        scheduleEngineIdle()
+        // Nouvelle série de tranches après un trait : l'écart avec la dernière image vue n'est pas un manque.
+        idleGovernor.resetFrameClock()
+        postIdleFrame()
     }
 
     private val engineIdleQueued = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -795,13 +813,43 @@ class EsquisseCanvasView(
             if (docOpened && glInitialized && !activeStrokeTrack && commandQueue.isEmpty()) {
                 val ti = System.nanoTime()
                 android.os.Trace.beginSection("esq.idle")
-                more = engine.idle(idleSliceUs) == 1
+                more = engine.idle(nextIdleBudgetUs) == 1
                 android.os.Trace.endSection()
                 val idleMs = (System.nanoTime() - ti) / 1e6
                 if (idleMs > 15.0) android.util.Log.i("EsqBlock", "engine.idle %.0f ms".format(idleMs))
             }
-            if (more) idleHandler.post { scheduleEngineIdle() }
+            // Tranche suivante à l'image suivante : le régulateur mesure l'écart entre images et dose le budget.
+            if (more) idleHandler.post { postIdleFrame() }
         }
+    }
+
+    private val idleFrameCallback = Choreographer.FrameCallback { frameTimeNanos ->
+        idleFramePosted = false
+        if (destroyed || activeStrokeTrack) return@FrameCallback
+        val nominal = nominalFrameMs()
+        idleGovernor.onFrame(frameTimeNanos / 1_000_000.0, nominal)
+        nextIdleBudgetUs = idleGovernor.budgetUs(nominal, lastFrontCostMs)
+        if (BuildConfig.DIAGNOSTIC_LOGS && idleGovernor.missedFrames != lastLoggedMisses) {
+            lastLoggedMisses = idleGovernor.missedFrames
+            android.util.Log.i(
+                "EsqDiag",
+                "régulateur : image manquée (%d), facteur %.3f, tranche %d µs".format(
+                    lastLoggedMisses, idleGovernor.factor, nextIdleBudgetUs,
+                ),
+            )
+        }
+        scheduleEngineIdle()
+    }
+
+    private fun postIdleFrame() {
+        if (destroyed || activeStrokeTrack || idleFramePosted) return
+        idleFramePosted = true
+        choreographer.postFrameCallback(idleFrameCallback)
+    }
+
+    private fun nominalFrameMs(): Double {
+        val rate = display?.refreshRate ?: 60f
+        return 1000.0 / (if (rate > 1f) rate.toDouble() else 60.0)
     }
 
     private fun scheduleIdleWork() {
@@ -1103,6 +1151,7 @@ class EsquisseCanvasView(
             engine.renderFront(view, glPredicted)
         }
         val t2 = System.nanoTime()
+        lastFrontCostMs = (t2 - t0) / 1e6
         // Diagnostic du début de trait : debug et variante « mesure » seulement.
         if (BuildConfig.DIAGNOSTIC_LOGS && glStrokeDownT >= 0 && glStartFrames < 4) {
             glStartFrames++
