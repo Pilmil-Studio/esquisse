@@ -88,6 +88,7 @@ class StrokeRenderBatch {
     /** -1 : aucune ; 0 / 1 : retire / pose la contrainte (second doigt) sur la forme QuickShape en cours. */
     var constrainCmd: Int = -1
     var processed: Boolean = false
+    var hasPredictionUpdate: Boolean = false
 
     var brush: Int = EsquisseConstants.BRUSH_PENCIL
     var baseRadius: Float = 16f
@@ -113,6 +114,7 @@ class StrokeRenderBatch {
         isCancel = false
         constrainCmd = -1
         processed = false
+        hasPredictionUpdate = false
         samples.clear()
         predicted.clear()
     }
@@ -319,6 +321,7 @@ class EsquisseCanvasView(
     private var diagLastMs = 0.0
     private val tipPredictor = TipPredictor()
     private val moveScratch = RawSampleBuffer(64)
+    private var uiHadPredicted = false
 
     /**
      * Commandes de trait (début, points, fin, annulation) déposées par le thread UI et vidées EN ENTIER à
@@ -407,6 +410,7 @@ class EsquisseCanvasView(
                     return
                 }
                 activeStrokeTrack = true
+                uiHadPredicted = false
                 lastStrokeSx = sx
                 lastStrokeSy = sy
                 lastStrokePressure = pressure
@@ -555,6 +559,7 @@ class EsquisseCanvasView(
                     return
                 }
                 activeStrokeTrack = false
+                uiHadPredicted = false
                 post { onStrokeDrawingChanged(false) }
                 // Tout le tampon part avant la fin du trait, dans l'ordre.
                 flushResampler()
@@ -567,6 +572,7 @@ class EsquisseCanvasView(
                 commandQueue.add(endBatch)
                 requestFrontFrame(force = true)
                 ensureFrameCallback()
+                scheduleIdleWork()
                 scheduleIdleCommit()
             }
 
@@ -574,6 +580,7 @@ class EsquisseCanvasView(
                 idleHandler.removeCallbacks(longPressRunnable)
                 fillPending = false
                 activeStrokeTrack = false
+                uiHadPredicted = false
                 resampler.reset()
                 post { onStrokeDrawingChanged(false) }
                 frontBufferedRenderer.cancel()
@@ -742,6 +749,9 @@ class EsquisseCanvasView(
         android.os.Trace.endSection()
         scheduleEngineIdle()
     }
+    private val idleWork = Runnable {
+        scheduleEngineIdle()
+    }
 
     private val engineIdleQueued = java.util.concurrent.atomic.AtomicBoolean(false)
 
@@ -763,12 +773,18 @@ class EsquisseCanvasView(
         }
     }
 
+    private fun scheduleIdleWork() {
+        idleHandler.removeCallbacks(idleWork)
+        idleHandler.postDelayed(idleWork, IDLE_WORK_DELAY_MS)
+    }
+
     private fun scheduleIdleCommit() {
         idleHandler.removeCallbacks(idleCommit)
         idleHandler.postDelayed(idleCommit, IDLE_COMMIT_DELAY_MS)
     }
 
     private fun cancelIdleCommit() {
+        idleHandler.removeCallbacks(idleWork)
         idleHandler.removeCallbacks(idleCommit)
     }
 
@@ -796,8 +812,14 @@ class EsquisseCanvasView(
                         resampler.drain(frameMs, batch.samples)
                         if (batch.samples.count == 0) resampler.holdSample(frameMs, batch.samples)
                         // Pas de prédiction doigt posé en mode « forme tenue » ou hors tracé : le moteur filtre aussi.
-                        if (useTipPrediction) tipPredictor.predict(frameMs, resampler.lastSentMs, batch.predicted)
-                        if (batch.samples.count > 0 || batch.predicted.count > 0) {
+                        var clearStalePrediction = false
+                        if (useTipPrediction) {
+                            tipPredictor.predict(frameMs, resampler.lastSentMs, batch.predicted)
+                            batch.hasPredictionUpdate = true
+                            clearStalePrediction = uiHadPredicted && batch.predicted.count == 0
+                            uiHadPredicted = batch.predicted.count > 0
+                        }
+                        if (batch.samples.count > 0 || batch.predicted.count > 0 || clearStalePrediction) {
                             if (BuildConfig.DIAGNOSTIC_LOGS && batch.samples.count > 0) publishTip(batch.samples)
                             commandQueue.add(batch)
                         } else {
@@ -959,7 +981,7 @@ class EsquisseCanvasView(
                         engine.strokeAdd(batch.samples)
                         glLastSampleT = batch.samples.timestamps[batch.samples.count - 1]
                     }
-                    if (batch.predicted.count > 0 || batch.samples.count > 0) {
+                    if (batch.hasPredictionUpdate || batch.predicted.count > 0 || batch.samples.count > 0) {
                         if (USE_MOTION_PREDICTION || useTipPrediction) {
                             glPredicted.copyFrom(batch.predicted)
                         } else {
@@ -1453,6 +1475,8 @@ private const val FRONT_REQUEST_STALE_NS = 35_000_000L
  * pendant ce report attend 250 à 700 ms sa première image (et plus la feuille est chargée, plus c'est long). À 400 ms,
  * le report tombait pile au moment où l'on repose le doigt pour le trait suivant ; 2,5 s le renvoie aux vraies pauses.
  */
+private const val IDLE_WORK_DELAY_MS = 120L
+
 private const val IDLE_COMMIT_DELAY_MS = 2500L
 
 /** Une demande de rendu multi-tampon restée sans rappel plus longtemps est considérée perdue. */

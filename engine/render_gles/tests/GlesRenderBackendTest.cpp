@@ -832,6 +832,115 @@ TEST_F(GlesRenderBackendTest, ReadbackRing20RequestsInOrderAndExact) {
     }
 }
 
+TEST_F(GlesRenderBackendTest, DeferredReadbacksDrainViaPollWithoutFlush) {
+    ASSERT_TRUE(gles_->init(1024, 1024));
+
+    struct RequestData {
+        ReadbackTicket ticket;
+        std::vector<std::uint8_t> expected;
+    };
+    std::vector<RequestData> requests;
+    requests.reserve(16);
+
+    for (int i = 0; i < 16; ++i) {
+        const int tx = i % 4;
+        const int ty = i / 4;
+        std::vector<std::uint8_t> tile(kTileBytes, 0);
+        const std::uint8_t r = static_cast<std::uint8_t>(15 + i * 13);
+        const std::uint8_t g = static_cast<std::uint8_t>(30 + i * 9);
+        const std::uint8_t b = static_cast<std::uint8_t>(235 - i * 11);
+        for (std::size_t p = 0; p < kTilePixels; ++p) {
+            tile[p * 4u + 0] = r;
+            tile[p * 4u + 1] = g;
+            tile[p * 4u + 2] = b;
+            tile[p * 4u + 3] = 255;
+        }
+        gles_->uploadActiveTile(tx, ty, tile.data());
+        const ReadbackTicket ticket = gles_->requestReadback(tx, ty);
+        ASSERT_NE(ticket, 0u);
+        requests.push_back(RequestData{ticket, std::move(tile)});
+    }
+
+    std::vector<std::uint8_t> actual(kTileBytes, 0);
+    for (int i = 0; i < 16; ++i) {
+        bool got = false;
+        for (int attempt = 0; attempt < 256; ++attempt) {
+            glFinish();
+            if (gles_->pollReadback(requests[static_cast<std::size_t>(i)].ticket, actual.data())) {
+                got = true;
+                break;
+            }
+        }
+        ASSERT_TRUE(got) << "Ticket différé " << i << " non reçu via pollReadback sans flushReadbacks";
+        EXPECT_EQ(actual, requests[static_cast<std::size_t>(i)].expected)
+            << "Contenu relu incorrect pour la demande différée " << i;
+    }
+}
+
+TEST_F(GlesRenderBackendTest, DeferredReadbackPreservesPreWritePixelsOnOverwrite) {
+    ASSERT_TRUE(gles_->init(1024, 1024));
+
+    auto makeSolidTile = [](std::uint8_t r, std::uint8_t g, std::uint8_t b, std::uint8_t a) {
+        std::vector<std::uint8_t> tile(kTileBytes, 0);
+        for (std::size_t p = 0; p < kTilePixels; ++p) {
+            tile[p * 4u + 0] = r;
+            tile[p * 4u + 1] = g;
+            tile[p * 4u + 2] = b;
+            tile[p * 4u + 3] = a;
+        }
+        return tile;
+    };
+
+    // Saturer l'anneau de 8 PBO.
+    for (int i = 0; i < 8; ++i) {
+        const int tx = i % 4;
+        const int ty = i / 4;
+        auto fill = makeSolidTile(static_cast<std::uint8_t>(20 + i), 40, 60, 255);
+        gles_->uploadActiveTile(tx, ty, fill.data());
+        ASSERT_NE(gles_->requestReadback(tx, ty), 0u);
+    }
+
+    // 9e et 10e requêtes -> différées dans deferred_.
+    const auto origTile9 = makeSolidTile(11, 22, 33, 255);
+    const auto origTile10 = makeSolidTile(44, 55, 66, 255);
+    gles_->uploadActiveTile(0, 2, origTile9.data());
+    gles_->uploadActiveTile(1, 2, origTile10.data());
+    const ReadbackTicket t9 = gles_->requestReadback(0, 2);
+    const ReadbackTicket t10 = gles_->requestReadback(1, 2);
+    ASSERT_NE(t9, 0u);
+    ASSERT_NE(t10, 0u);
+
+    // Écraser (0, 2) par uploadActiveTile et (1, 2) par beginStroke + stampWet + commitWet.
+    const auto newTile9 = makeSolidTile(200, 210, 220, 255);
+    gles_->uploadActiveTile(0, 2, newTile9.data());
+
+    StrokeStyle style{};
+    style.rgba = 0xFFFF0000u;
+    style.opacity = 1.0f;
+    style.hardness = 1.0f;
+    gles_->beginStroke(style);
+    const Dab dab{256.0f + 128.0f, 512.0f + 128.0f, 64.0f, 1.0f, 0.0f};
+    gles_->stampWet(&dab, 1);
+    gles_->commitWet(CanvasRect{256, 512, 512, 768});
+
+    gles_->flushReadbacks();
+
+    std::vector<std::uint8_t> actual(kTileBytes, 0);
+    ASSERT_TRUE(gles_->pollReadback(t9, actual.data()));
+    EXPECT_EQ(actual, origTile9);
+    ASSERT_TRUE(gles_->pollReadback(t10, actual.data()));
+    EXPECT_EQ(actual, origTile10);
+
+    // Une nouvelle relecture après écriture voit bien les nouveaux pixels.
+    const ReadbackTicket t9After = gles_->requestReadback(0, 2);
+    const ReadbackTicket t10After = gles_->requestReadback(1, 2);
+    gles_->flushReadbacks();
+    ASSERT_TRUE(gles_->pollReadback(t9After, actual.data()));
+    EXPECT_EQ(actual, newTile9);
+    ASSERT_TRUE(gles_->pollReadback(t10After, actual.data()));
+    EXPECT_NE(actual, origTile10);
+}
+
 TEST_F(GlesRenderBackendTest, ReleaseThenReinitLeaksNoGlObjects) {
     struct LiveObjectCounts {
         int textures = 0;

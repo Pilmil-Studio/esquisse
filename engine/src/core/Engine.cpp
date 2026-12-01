@@ -810,6 +810,8 @@ std::size_t Engine::collectReadyReadbacks(std::size_t maxTiles) {
         }
     }
 
+    backend_->pumpReadbacks();
+
     if (finalMode_ && !activeUpdatedTiles.empty()) {
         const int activeIdx = findLayerIndex(activeLayerId_);
         bool hasClippedToActive = false;
@@ -1170,12 +1172,13 @@ void Engine::expandSymmetryDabs(const std::vector<Dab>& in, const SymmetryOption
     }
 }
 
-std::vector<std::uint32_t> Engine::collectTouchedTiles(const std::vector<Dab>& dabs,
-                                                        std::uint32_t canvasW,
-                                                        std::uint32_t canvasH) {
-    std::vector<std::uint32_t> touched;
+void Engine::collectTouchedTiles(const std::vector<Dab>& dabs,
+                                 std::uint32_t canvasW,
+                                 std::uint32_t canvasH,
+                                 std::vector<std::uint32_t>& touched) {
+    touched.clear();
     if (dabs.empty() || canvasW == 0 || canvasH == 0) {
-        return touched;
+        return;
     }
     touched.reserve(64);
     const int cw = static_cast<int>(canvasW);
@@ -1201,6 +1204,13 @@ std::vector<std::uint32_t> Engine::collectTouchedTiles(const std::vector<Dab>& d
     }
     std::sort(touched.begin(), touched.end());
     touched.erase(std::unique(touched.begin(), touched.end()), touched.end());
+}
+
+std::vector<std::uint32_t> Engine::collectTouchedTiles(const std::vector<Dab>& dabs,
+                                                        std::uint32_t canvasW,
+                                                        std::uint32_t canvasH) {
+    std::vector<std::uint32_t> touched;
+    collectTouchedTiles(dabs, canvasW, canvasH, touched);
     return touched;
 }
 
@@ -2215,22 +2225,22 @@ int Engine::endStroke() {
 
     // Point de départ encore en attente (appui bref, ou doigt resté dans la zone morte) : l'émettre avant finish().
     if (!strokeQuickShapeApplied_) {
-        std::vector<StrokeSample> filtered;
-        input_.flushPending(filtered);
-        shading_.apply(filtered);
-        if (!filtered.empty()) {
-            const int jrc = appendJournal(RecordType::STROKE_SAMPLES, encodeStrokeSamples(filtered));
+        scratchStepFiltered_.clear();
+        input_.flushPending(scratchStepFiltered_);
+        shading_.apply(scratchStepFiltered_);
+        if (!scratchStepFiltered_.empty()) {
+            const int jrc = appendJournal(RecordType::STROKE_SAMPLES, encodeStrokeSamples(scratchStepFiltered_));
             if (jrc != ES_OK) {
                 return jrc;
             }
-            std::vector<BrushSample> brushSamples;
-            brushSamples.reserve(filtered.size());
-            for (const StrokeSample& s : filtered) {
-                brushSamples.push_back(toBrushSample(s));
+            scratchBrushSamples_.clear();
+            scratchBrushSamples_.reserve(scratchStepFiltered_.size());
+            for (const StrokeSample& s : scratchStepFiltered_) {
+                scratchBrushSamples_.push_back(toBrushSample(s));
             }
-            std::vector<Dab> committed;
-            strokeBuilder_.add(brushSamples.data(), static_cast<int>(brushSamples.size()),
-                               committed, strokeProvisionalDabs_);
+            scratchCommitted_.clear();
+            strokeBuilder_.add(scratchBrushSamples_.data(), static_cast<int>(scratchBrushSamples_.size()),
+                               scratchCommitted_, strokeProvisionalDabs_);
         }
     }
 
@@ -2264,8 +2274,8 @@ int Engine::endStroke() {
         }
     }
 
-    std::vector<Dab> allDabs;
-    strokeBuilder_.finish(allDabs);
+    scratchEndAllDabs_.clear();
+    strokeBuilder_.finish(scratchEndAllDabs_);
 
     std::uint64_t seq = 0;
     const int jrc = appendJournal(RecordType::STROKE_END, encodeEmptyRecordPayload(), &seq);
@@ -2274,9 +2284,9 @@ int Engine::endStroke() {
     }
     lastCompletedSeq_ = seq;
 
-    std::vector<Dab> symDabs;
-    expandSymmetryDabs(allDabs, strokeSymmetry_, symDabs);
-    const CanvasRect allBounds = computeDabBounds(symDabs.data(), static_cast<int>(symDabs.size()));
+    scratchSymDabs_.clear();
+    expandSymmetryDabs(scratchEndAllDabs_, strokeSymmetry_, scratchSymDabs_);
+    const CanvasRect allBounds = computeDabBounds(scratchSymDabs_.data(), static_cast<int>(scratchSymDabs_.size()));
     const CanvasRect clearRect = unionRect(strokeBounds_, allBounds);
     postStrokeDirty_ = strokePresentedAnyFrame_
         ? unionRect(strokeFrameDirty_, unionRect(allBounds, strokePrevScreenOnlyBounds_))
@@ -2286,9 +2296,9 @@ int Engine::endStroke() {
 
     if (strokeIsDirect_) {
         if (strokeSymmetry_.mode == ES_SYM_NONE) {
-            if (allDabs.size() > directStampedCount_) {
-                backend_->stampDirect(allDabs.data() + directStampedCount_,
-                                      static_cast<int>(allDabs.size() - directStampedCount_),
+            if (scratchEndAllDabs_.size() > directStampedCount_) {
+                backend_->stampDirect(scratchEndAllDabs_.data() + directStampedCount_,
+                                      static_cast<int>(scratchEndAllDabs_.size() - directStampedCount_),
                                       DirectParams{0.6f});
             }
         } else {
@@ -2298,10 +2308,10 @@ int Engine::endStroke() {
             const StrokeStyle style = makeStrokeStyle(strokeBrush_, strokeParams_, strokeColor_, strokeOpacity_, alphaLock);
             const int branches = symmetryBranchCount(strokeSymmetry_);
             std::vector<Dab> branchDabs;
-            branchDabs.reserve(allDabs.size());
+            branchDabs.reserve(scratchEndAllDabs_.size());
             for (int b = 0; b < branches; ++b) {
                 branchDabs.clear();
-                for (const Dab& d : allDabs) {
+                for (const Dab& d : scratchEndAllDabs_) {
                     branchDabs.push_back(transformDabForBranch(d, strokeSymmetry_, b));
                 }
                 backend_->beginStroke(style);
@@ -2312,8 +2322,8 @@ int Engine::endStroke() {
         if (!clearRect.empty()) {
             backend_->clearWet(clearRect);
         }
-        if (!symDabs.empty() && !allBounds.empty()) {
-            backend_->stampWet(symDabs.data(), static_cast<int>(symDabs.size()));
+        if (!scratchSymDabs_.empty() && !allBounds.empty()) {
+            backend_->stampWet(scratchSymDabs_.data(), static_cast<int>(scratchSymDabs_.size()));
             backend_->commitWet(allBounds);
         }
     }
@@ -2322,21 +2332,21 @@ int Engine::endStroke() {
         updateFinalTilesForRect(clearRect);
     }
 
-    if (!symDabs.empty() && !allBounds.empty()) {
+    if (!scratchSymDabs_.empty() && !allBounds.empty()) {
         // Seules les tuiles réellement touchées par un tampon sont relues et entrent dans l'historique
         // (le rectangle englobant d'une diagonale couvrirait beaucoup de tuiles intactes).
-        const std::vector<std::uint32_t> touched = collectTouchedTiles(symDabs, cfg_.canvas_w, cfg_.canvas_h);
-        if (!touched.empty()) {
+        collectTouchedTiles(scratchSymDabs_, cfg_.canvas_w, cfg_.canvas_h, scratchTouchedTiles_);
+        if (!scratchTouchedTiles_.empty()) {
             const std::uint64_t entryId = nextUndoEntryId_++;
 
             PendingUndoEntry pending;
             pending.id = entryId;
-            pending.remainingTiles = touched.size();
-            pending.entry.tiles.reserve(touched.size());
+            pending.remainingTiles = scratchTouchedTiles_.size();
+            pending.entry.tiles.reserve(scratchTouchedTiles_.size());
             pendingUndoEntries_.push_back(std::move(pending));
 
             const std::uint16_t lid = static_cast<std::uint16_t>(strokeLayerId_);
-            for (const std::uint32_t packed : touched) {
+            for (const std::uint32_t packed : scratchTouchedTiles_) {
                 const int tx = static_cast<int>(packed & 0xFFFFu);
                 const int ty = static_cast<int>(packed >> 16);
                 const TileKey key = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
@@ -3081,42 +3091,45 @@ void Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
         // Prédiction ignorée quand la pointe ne doit pas suivre le doigt : forme reconnue, corde tirée.
         const bool usePrediction =
             predicted != nullptr && n > 0 && !strokeQuickShapeApplied_ && input_.stringPullDp() <= 0.0f;
+        bool previewProduced = false;
         if (usePrediction) {
-            scratchBrushSamples_.clear();
-            scratchBrushSamples_.reserve(static_cast<std::size_t>(n));
+            scratchRawPredicted_.clear();
+            scratchRawPredicted_.reserve(static_cast<std::size_t>(n));
             for (int i = 0; i < n; ++i) {
-                if (!isFiniteRawSample(predicted[i])) {
-                    continue;
+                if (isFiniteRawSample(predicted[i])) {
+                    scratchRawPredicted_.push_back(toInternalRaw(predicted[i]));
                 }
-                float cx = 0.0f;
-                float cy = 0.0f;
-                transformPoint(strokeView_, predicted[i].sx, predicted[i].sy, cx, cy);
-                const float t = static_cast<float>(std::max(0.0, predicted[i].t_ms - strokeFirstRaw_.tMs));
-                const float p = (predicted[i].pressure >= 0.0f)
-                    ? std::clamp(predicted[i].pressure, 0.0f, 1.0f)
-                    : strokeLastPressure_;
-                // Mode ombrage : les points prédits (affichage seul) reprennent l'inclinaison virtuelle et le dernier azimut.
-                const bool virtualTilt = shading_.enabled() && predicted[i].tilt == 0.0f;
-                scratchBrushSamples_.push_back(BrushSample{cx, cy, t, p,
-                                                           virtualTilt ? shading_.tiltRad() : predicted[i].tilt,
-                                                           virtualTilt ? shading_.azimuth() : predicted[i].orientation});
             }
-            if (!scratchBrushSamples_.empty()) {
+            input_.preview(scratchRawPredicted_.data(),
+                           static_cast<int>(scratchRawPredicted_.size()),
+                           scratchPreviewFiltered_);
+            if (!scratchPreviewFiltered_.empty()) {
+                if (shading_.enabled()) {
+                    ShadingStage shadingPreview = shading_;
+                    shadingPreview.apply(scratchPreviewFiltered_);
+                }
+                scratchBrushSamples_.clear();
+                scratchBrushSamples_.reserve(scratchPreviewFiltered_.size());
+                for (const StrokeSample& s : scratchPreviewFiltered_) {
+                    scratchBrushSamples_.push_back(toBrushSample(s));
+                }
                 // Aperçu constant (aucune copie du constructeur) : tampons identiques à add() sur une copie.
-                strokeBuilder_.preview(scratchBrushSamples_.data(), static_cast<int>(scratchBrushSamples_.size()),
+                strokeBuilder_.preview(scratchBrushSamples_.data(),
+                                       static_cast<int>(scratchBrushSamples_.size()),
                                        scratchPreviewCommitted_, scratchPreviewProvisional_);
                 // Comme pour la queue vive : l'aperçu réévalue le dernier segment ouvert, il remplace le provisoire.
                 if (!scratchPreviewCommitted_.empty() || !scratchPreviewProvisional_.empty()) {
                     scratchRawScreen_.assign(scratchPreviewCommitted_.begin(), scratchPreviewCommitted_.end());
-                    scratchRawScreen_.insert(scratchRawScreen_.end(), scratchPreviewProvisional_.begin(),
+                    scratchRawScreen_.insert(scratchRawScreen_.end(),
+                                             scratchPreviewProvisional_.begin(),
                                              scratchPreviewProvisional_.end());
+                    previewProduced = true;
                 }
             }
         }
-        // Sans prédiction : la queue vive relie le dernier point émis au doigt (au rayon de zone morte près),
-        // pour que le trait affiché aille jusqu'au doigt sans attendre le lever. Avant le premier point émis,
-        // elle part du point de départ en attente (sinon rien ne s'affichait pendant 2 à 5 images, puis un saut).
-        if ((predicted == nullptr || n <= 0) && !strokeQuickShapeApplied_ &&
+        // Sans prédiction (ou au tout début de trait avant sortie de zone morte) : la queue vive relie le dernier
+        // point émis au doigt (au rayon de zone morte près), pour que le trait affiché aille jusqu'au doigt.
+        if ((!usePrediction || (!previewProduced && input_.hasPendingFirst())) && !strokeQuickShapeApplied_ &&
             input_.stringPullDp() <= 0.0f && (tailFromPendingStart_ || !input_.hasPendingFirst())) {
             float rsx = 0.0f, rsy = 0.0f, rtilt = 0.0f, rori = 0.0f, esx = 0.0f, esy = 0.0f;
             input_.lastRawScreen(rsx, rsy, rtilt, rori);

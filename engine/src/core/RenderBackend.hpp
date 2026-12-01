@@ -93,6 +93,9 @@ public:
     virtual bool pollReadback(ReadbackTicket t, std::uint8_t* out) = 0;
     // Termine toutes les relectures en cours (attente bloquante). Les tickets restent lisibles par pollReadback.
     virtual void flushReadbacks() = 0;
+    // Émet les relectures que le rendu a différées faute d'emplacement libre (jamais bloquant). Par défaut : rien.
+    // Un ticket rend toujours le contenu du calque actif au moment de requestReadback.
+    virtual void pumpReadbacks() {}
 
     // --- Composites below / above, reconstruits tuile par tuile (§6.5) --------------------------
     enum class Composite { Below, Above };

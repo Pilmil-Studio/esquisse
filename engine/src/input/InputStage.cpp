@@ -398,7 +398,77 @@ void InputStage::begin(const RawSample& s, const InputProfile& p, const float vi
     prevRawCanvasY_ = cy;
 }
 
+InputStage InputStage::cloneForPreview() const noexcept {
+    InputStage copy;
+    copy.outcome_ = outcome_;
+    copy.firstIsSimulated_ = firstIsSimulated_;
+    copy.derivativeSeeded_ = derivativeSeeded_;
+    copy.prevRawSegLenPx_ = prevRawSegLenPx_;
+    copy.firstTouchMajor_ = firstTouchMajor_;
+    copy.firstRawSx_ = firstRawSx_;
+    copy.firstRawSy_ = firstRawSy_;
+    copy.firstRawT_ = firstRawT_;
+    copy.profile_ = profile_;
+    for (int i = 0; i < 9; ++i) {
+        copy.view_[i] = view_[i];
+    }
+    copy.dpPerPx_ = dpPerPx_;
+    copy.filter_ = filter_;
+    copy.active_ = active_;
+    copy.startTimeMs_ = startTimeMs_;
+    copy.hasPendingFirst_ = hasPendingFirst_;
+    copy.pendingFirst_ = pendingFirst_;
+    copy.prevRaw_ = prevRaw_;
+    copy.prevRawPressure_ = prevRawPressure_;
+    copy.prevRawCanvasX_ = prevRawCanvasX_;
+    copy.prevRawCanvasY_ = prevRawCanvasY_;
+    copy.hasLastEmitted_ = hasLastEmitted_;
+    copy.lastEmittedX_ = lastEmittedX_;
+    copy.lastEmittedY_ = lastEmittedY_;
+    copy.lastEmittedSx_ = lastEmittedSx_;
+    copy.lastEmittedSy_ = lastEmittedSy_;
+    copy.pullSx_ = pullSx_;
+    copy.pullSy_ = pullSy_;
+    copy.lastEmittedTimeMs_ = lastEmittedTimeMs_;
+    copy.lastSampleTimeMs_ = lastSampleTimeMs_;
+    copy.notchIc1X_ = notchIc1X_;
+    copy.notchIc2X_ = notchIc2X_;
+    copy.notchIc1Y_ = notchIc1Y_;
+    copy.notchIc2Y_ = notchIc2Y_;
+    copy.caughtUpInHold_ = caughtUpInHold_;
+    copy.holdAnchorSx_ = holdAnchorSx_;
+    copy.holdAnchorSy_ = holdAnchorSy_;
+    copy.rawStillAnchorSx_ = rawStillAnchorSx_;
+    copy.rawStillAnchorSy_ = rawStillAnchorSy_;
+    copy.rawStillStartMs_ = rawStillStartMs_;
+    copy.prevPressureScreenX_ = prevPressureScreenX_;
+    copy.prevPressureScreenY_ = prevPressureScreenY_;
+    copy.lastPressureTimeMs_ = lastPressureTimeMs_;
+    copy.smoothedSpeedDpPerMs_ = smoothedSpeedDpPerMs_;
+    copy.dwellAccumulator_ = dwellAccumulator_;
+    copy.lastSimPressure_ = lastSimPressure_;
+    copy.hasTouchMajorRange_ = hasTouchMajorRange_;
+    copy.touchMajorMin_ = touchMajorMin_;
+    copy.touchMajorMax_ = touchMajorMax_;
+    return copy;
+}
+
+void InputStage::preview(const RawSample* samples, int n, std::vector<StrokeSample>& out) const {
+    out.clear();
+    if (!active_ || samples == nullptr || n <= 0) {
+        return;
+    }
+    InputStage tmp = cloneForPreview();
+    for (int i = 0; i < n; ++i) {
+        tmp.addStep(samples[i], false, out);
+    }
+}
+
 void InputStage::add(const RawSample& s, std::vector<StrokeSample>& out) {
+    addStep(s, true, out);
+}
+
+void InputStage::addStep(const RawSample& s, bool allowHoldCatchUp, std::vector<StrokeSample>& out) {
     if (!active_) {
         return;
     }
@@ -418,7 +488,9 @@ void InputStage::add(const RawSample& s, std::vector<StrokeSample>& out) {
     const float rawSpeedSq = rawDx * rawDx + rawDy * rawDy;
 
     updateTouchMajorRange(s.touchMajor);
-    updateStillWindow(s);
+    if (allowHoldCatchUp) {
+        updateStillWindow(s);
+    }
 
     const float stillR = std::max(2.0f, profile_.stillCatchUpRadiusDp * dpPerPx_);
     if (!caughtUpInHold_ && std::hypot(s.sx - rawStillAnchorSx_, s.sy - rawStillAnchorSy_) > stillR) {
@@ -436,7 +508,7 @@ void InputStage::add(const RawSample& s, std::vector<StrokeSample>& out) {
     // Rattrapage d'immobilité (après que le trait a démarré) : après ~85-95 ms dans le rayon de tremblement,
     // on émet un unique point vers la moyenne lissée du doigt (pas le point brut) sans attendre la sortie
     // de la zone morte, puis on ignore les oscillations suivantes tant que le doigt reste immobile.
-    if (!hasPendingFirst_ && hasLastEmitted_) {
+    if (allowHoldCatchUp && !hasPendingFirst_ && hasLastEmitted_) {
         if (caughtUpInHold_) {
             if (std::hypot(s.sx - holdAnchorSx_, s.sy - holdAnchorSy_) <= stillR * 1.35f) {
                 outcome_ = Outcome::HoldIgnored;

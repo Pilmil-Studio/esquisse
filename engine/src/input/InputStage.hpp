@@ -118,6 +118,9 @@ public:
     void begin(const RawSample& s, const InputProfile& p, const float view[9], float dpPerPx);
     // Ajoute les échantillons produits (zéro ou plus) à `out`.
     void add(const RawSample& s, std::vector<StrokeSample>& out);
+    // Évalue des échantillons provisoires (prédiction d'affichage) sur une copie légère de l'état,
+    // sans effet de bord ni allocation pour stillWindow_.
+    void preview(const RawSample* samples, int n, std::vector<StrokeSample>& out) const;
     void end();
     // Fin de trait : émet le point de départ s'il n'a pas encore été émis (appui bref, doigt resté dans
     // la zone morte). À appeler avant end().
@@ -160,6 +163,8 @@ public:
     }
 
 private:
+    InputStage cloneForPreview() const noexcept;
+    void addStep(const RawSample& s, bool allowHoldCatchUp, std::vector<StrokeSample>& out);
     void resetNotch(float sx, float sy) noexcept;
     void filterTremorNotch(float rawSx, float rawSy, double dtSec, float& outSx, float& outSy) noexcept;
     void updateStillWindow(const RawSample& s) noexcept;

@@ -1427,5 +1427,47 @@ TEST(EngineTest, PresentOptionsReappliedAfterGlInitAndNewBrushesAccepted) {
     es_engine_destroy(e);
 }
 
+TEST(EngineTest, RenderFrontPredictionWithStabilizationPreservesReplayParity) {
+    test::TempDir dir;
+    const es_config cfg = makeConfig(256, 256);
+    test::FakeBackend backend(0);
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_NE(e, nullptr);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+    ASSERT_EQ(es_set_stabilization(e, 0.6f), ES_OK);
+
+    const es_raw_sample s0 = makeRaw(20.0f, 30.0f, 0.0, -1.0f);
+    ASSERT_EQ(es_stroke_begin(e, ES_BRUSH_PENCIL, 6.0f, 0xFF1E1E20u, 0.95f, 42u, kIdentityView, &s0), ES_OK);
+    for (int i = 1; i <= 15; ++i) {
+        const double t = static_cast<double>(i) * 8.0;
+        const es_raw_sample s = makeRaw(20.0f + static_cast<float>(i) * 9.0f,
+                                        30.0f + static_cast<float>(i) * 4.0f,
+                                        t, -1.0f);
+        ASSERT_EQ(es_stroke_add(e, &s, 1), ES_OK);
+        const es_raw_sample pred[2] = {
+            makeRaw(s.sx + 8.0f, s.sy + 3.0f, t + 6.0, -1.0f),
+            makeRaw(s.sx + 18.0f, s.sy + 7.0f, t + 14.0, -1.0f),
+        };
+        es_render_front(e, kIdentityView, pred, 2);
+    }
+    ASSERT_EQ(es_stroke_end(e), ES_OK);
+    ASSERT_EQ(es_doc_checkpoint(e), ES_OK);
+
+    const std::vector<std::uint8_t> liveTile = backend.readActiveTile(0, 0);
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
+
+    // Rejeu depuis le disque : les pixels doivent être strictement identiques malgré renderFront + prédiction.
+    test::FakeBackend replayBackend(0);
+    es_engine* e2 = es_engine_create(&cfg, &replayBackend);
+    ASSERT_NE(e2, nullptr);
+    ASSERT_EQ(es_doc_open(e2, dir.path().c_str()), ES_OK);
+    ASSERT_EQ(es_gl_init(e2), ES_OK);
+    EXPECT_EQ(replayBackend.readActiveTile(0, 0), liveTile);
+    ASSERT_EQ(es_doc_close(e2), ES_OK);
+    es_engine_destroy(e2);
+}
+
 } // namespace
 } // namespace esquisse

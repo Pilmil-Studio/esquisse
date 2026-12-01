@@ -266,6 +266,8 @@ private:
     static int symmetryBranchCount(const SymmetryOptions& sym) noexcept;
     static Dab transformDabForBranch(const Dab& d, const SymmetryOptions& sym, int branch) noexcept;
     static void expandSymmetryDabs(const std::vector<Dab>& in, const SymmetryOptions& sym, std::vector<Dab>& out);
+    static void collectTouchedTiles(const std::vector<Dab>& dabs, std::uint32_t canvasW, std::uint32_t canvasH,
+                                        std::vector<std::uint32_t>& out);
     static std::vector<std::uint32_t> collectTouchedTiles(const std::vector<Dab>& dabs, std::uint32_t canvasW, std::uint32_t canvasH);
     bool tryApplyQuickShape();
     void renderQuickShapeSamples(const std::vector<BrushSample>& gen);
@@ -426,7 +428,11 @@ private:
     std::vector<Dab> scratchScreenOnly_;
     std::vector<StrokeSample> scratchBatchFiltered_;
     std::vector<StrokeSample> scratchStepFiltered_;
+    std::vector<RawSample> scratchRawPredicted_;
+    std::vector<StrokeSample> scratchPreviewFiltered_;
     std::vector<BrushSample> scratchBrushSamples_;
+    std::vector<Dab> scratchEndAllDabs_;
+    std::vector<std::uint32_t> scratchTouchedTiles_;
     std::vector<Dab> strokeProvisionalDabs_;
     std::vector<BrushSample> strokeBrushSamples_;
 

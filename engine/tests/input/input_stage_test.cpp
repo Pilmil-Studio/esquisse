@@ -892,5 +892,49 @@ TEST(InputStageTest, FingerSlowEllipseContinuousCoverageAndStableRadius) {
     }
 }
 
+TEST(InputStageTest, PreviewDoesNotMutateRealStrokeEmission) {
+    const InputProfile profile = InputProfile::fromStabilization(0.6f);
+    std::vector<RawSample> path;
+    for (int i = 0; i <= 30; ++i) {
+        const float x = 20.0f + static_cast<float>(i) * 7.5f;
+        const float y = 40.0f + std::sin(static_cast<float>(i) * 0.25f) * 18.0f;
+        path.push_back(makeRaw(x, y, static_cast<double>(i) * 8.0));
+    }
+
+    InputStage ref;
+    ref.begin(path[0], profile, kIdentityView, kSmT510DpPerPx);
+    std::vector<StrokeSample> refOut;
+    for (std::size_t i = 1; i < path.size(); ++i) {
+        ref.add(path[i], refOut);
+    }
+    ref.flushPending(refOut);
+    ref.end();
+
+    InputStage withPreview;
+    withPreview.begin(path[0], profile, kIdentityView, kSmT510DpPerPx);
+    std::vector<StrokeSample> actualOut;
+    std::vector<StrokeSample> previewOut;
+    for (std::size_t i = 1; i < path.size(); ++i) {
+        const RawSample pred[2] = {
+            makeRaw(path[i].sx + 10.0f, path[i].sy + 4.0f, path[i].tMs + 6.0),
+            makeRaw(path[i].sx + 20.0f, path[i].sy + 8.0f, path[i].tMs + 14.0),
+        };
+        withPreview.preview(pred, 2, previewOut);
+        withPreview.add(path[i], actualOut);
+    }
+    withPreview.flushPending(actualOut);
+    withPreview.end();
+
+    ASSERT_EQ(actualOut.size(), refOut.size());
+    for (std::size_t i = 0; i < refOut.size(); ++i) {
+        EXPECT_FLOAT_EQ(actualOut[i].x, refOut[i].x);
+        EXPECT_FLOAT_EQ(actualOut[i].y, refOut[i].y);
+        EXPECT_FLOAT_EQ(actualOut[i].t, refOut[i].t);
+        EXPECT_FLOAT_EQ(actualOut[i].pressure, refOut[i].pressure);
+        EXPECT_FLOAT_EQ(actualOut[i].tilt, refOut[i].tilt);
+        EXPECT_FLOAT_EQ(actualOut[i].orientation, refOut[i].orientation);
+    }
+}
+
 } // namespace
 } // namespace esquisse
