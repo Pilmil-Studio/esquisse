@@ -49,6 +49,7 @@ fun SettingsPopover(
     onShadingAngleChange: (Float) -> Unit = {},
     onPressureCurveChange: (PressureCurve) -> Unit = {},
     onReplayGestures: () -> Unit,
+    onShowAbout: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val sliderColors = studioSliderColors()
@@ -143,7 +144,10 @@ fun SettingsPopover(
                     }
                 }
             }
-            AtelierChip(stringResource(R.string.help_gestures_button), false, onReplayGestures)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                AtelierChip(stringResource(R.string.help_gestures_button), false, onReplayGestures)
+                AtelierChip(stringResource(R.string.about_button), false, onShowAbout)
+            }
         }
     }
 }

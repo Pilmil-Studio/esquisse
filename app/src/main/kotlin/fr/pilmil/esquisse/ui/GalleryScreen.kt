@@ -164,6 +164,7 @@ fun GalleryScreen(
 
     var activePrompt by remember { mutableStateOf<String?>(null) }
     var showHelpDialog by remember { mutableStateOf(false) }
+    var showAboutDialog by remember { mutableStateOf(false) }
     var showNewCarnetDialog by remember { mutableStateOf(false) }
     var showCustomFeuilletDialog by remember { mutableStateOf(false) }
     var carnetToRename by remember { mutableStateOf<CarnetEntry?>(null) }
@@ -663,11 +664,25 @@ fun GalleryScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showHelpDialog = false }) {
-                    Text(stringResource(R.string.action_close), color = EsquisseColors.StationeryMuted)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            showHelpDialog = false
+                            showAboutDialog = true
+                        },
+                    ) {
+                        Text(stringResource(R.string.about_button), color = EsquisseColors.StationeryAccent)
+                    }
+                    TextButton(onClick = { showHelpDialog = false }) {
+                        Text(stringResource(R.string.action_close), color = EsquisseColors.StationeryMuted)
+                    }
                 }
             },
         )
+    }
+
+    if (showAboutDialog) {
+        AboutDialog(onDismiss = { showAboutDialog = false })
     }
 
     if (showNewCarnetDialog) {

@@ -69,7 +69,7 @@ jobs:
           echo "sdk.dir=$ANDROID_HOME" > local.properties
       - uses: gradle/actions/setup-gradle@v4
       - name: Compiler et tester
-        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleMesure :app:assembleDebugAndroidTest :app:testDebugUnitTest
+        run: ./gradlew --no-daemon detekt :app:assembleDebug :app:assembleMesure :app:assembleDebugAndroidTest :app:testDebugUnitTest
       - name: Permissions du manifeste (aucune permission réseau)
         run: |
           M=$(find app/build/intermediates -path "*merged_manifest*debug*" -name AndroidManifest.xml | head -1)

@@ -339,6 +339,7 @@ fun SketchScreen(
     var fillGap by rememberSaveable { mutableIntStateOf(0) }
     var fillRefAll by rememberSaveable { mutableStateOf(false) }
     var historyOpen by rememberSaveable { mutableStateOf(false) }
+    var showAboutDialog by rememberSaveable { mutableStateOf(false) }
     var historyTick by remember { mutableIntStateOf(0) }
     var pickerActive by remember { mutableStateOf(false) }
     var pickerX by remember { mutableFloatStateOf(0f) }
@@ -999,6 +1000,10 @@ fun SketchScreen(
                                     activePopover = ActivePopover.NONE
                                     onReplayGestures()
                                 },
+                                onShowAbout = {
+                                    activePopover = ActivePopover.NONE
+                                    showAboutDialog = true
+                                },
                             )
                         }
                         ActivePopover.NONE -> Unit
@@ -1254,6 +1259,10 @@ fun SketchScreen(
                     }
                 },
             )
+        }
+
+        if (showAboutDialog) {
+            AboutDialog(onDismiss = { showAboutDialog = false })
         }
 
         // Toast discret lors des gestes invisibles

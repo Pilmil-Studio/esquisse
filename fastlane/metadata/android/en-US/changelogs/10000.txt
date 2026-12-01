@@ -1,1 +1,1 @@
-First release: local notebooks and sheets, pencil, pen, brush and eraser, two- and three-finger gestures, stylus support, encrypted .pilmil vault. Offline, no account, no ads.
+Esquisse: local notebooks and sheets, 7 brushes + eraser (including pigment watercolour and smudge), full Studio mode (layers, clipping masks, symmetry, lasso/transform, flood fill, history timeline), .ora/.psd/PNG/JPG/PDF/MP4 import/export and encrypted .pilmil vault. 100% offline.

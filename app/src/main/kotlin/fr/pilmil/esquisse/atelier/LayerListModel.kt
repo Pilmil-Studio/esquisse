@@ -9,6 +9,7 @@ object LayerListModel {
     fun engineIndex(size: Int, displayIndex: Int): Int = size - 1 - displayIndex
 
     /** Indice moteur à passer à `es_layer_move` quand l'élément affiché en [from] est déposé en [to]. */
+    @Suppress("UnusedParameter")
     fun moveTarget(size: Int, from: Int, to: Int): Int =
         engineIndex(size, to.coerceIn(0, size - 1))
 

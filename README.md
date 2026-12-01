@@ -17,41 +17,33 @@ Sur Android, l'offre de dessin se résume souvent à trois impasses :
 
 ---
 
-## État du projet (version 0.1.0, 29 nov. 2026)
+## État du projet (pré-1.0, déc. 2026)
 
-Version de travail, pas encore publiée. Le trait, la navigation et la bibliothèque de carnets sont utilisables ; une partie du moteur est écrite et testée mais **pas encore branchée à l'interface** (voir « Pas encore dans l'interface »).
+Le mode **Carnet** et le mode **Atelier** sont complets et branchés dans l'application (moteur C++17 / OpenGL ES 3.0 et interface Compose), avec travail de fond (`es_idle`), journal continu et reprise après arrêt brutal.
 
 ### Fonctionne dans l'appli
-- **Trait** : crayon, plume, pinceau et gomme (taille, opacité), filtre de lissage 1€, effilement selon la vitesse, pression simulée au doigt, rendu GLES 3.0 à faible latence (`GLFrontBufferedRenderer`).
-- **Stylet** : pression, inclinaison, gomme arrière, bouton du stylet, mode « stylet uniquement », rejet de paume réglable.
-- **Toile** : zoom, déplacement et rotation à deux doigts ; annuler (tap à 2 doigts) et rétablir (tap à 3 doigts), historique par tuiles compressées (LZ4) ; journal d'écriture et récupération après arrêt brutal (testée sur PC).
-- **Bibliothèque** : carnets et feuillets locaux (portrait, carré, A4, format personnalisé), miniatures, renommer, dupliquer, supprimer.
-- **Couleurs** : palettes, harmonies, couleurs récentes.
-- **Démarrage** : onboarding (main, outil, bac à sable de gestes), idées de croquis, amorce effaçable, « croquis libre » minuté (2, 3 ou 5 min).
-- **Coffre `.pilmil`** : sauvegarde chiffrée d'un carnet par phrase secrète et restauration (via `pilmil-core`).
-- **Mémoire** : budget calculé sur la RAM disponible, réaction à `onTrimMemory`.
-- Français et anglais ; aucune permission sauf la vibration ; aucun accès réseau.
+- **Trait et brosses** : 7 brosses (crayon, plume, pinceau, marqueur, pinceau doux, aquarelle à mélange pigmentaire approché de Kubelka-Munk, estompe) + gomme, stabilisation 1€ avec préservation des sommets, corde tirée, formes redressées (QuickShape), pression simulée et mode ombrage au doigt.
+- **Stylet** : pression et inclinaison avec courbe réglable, gomme arrière, bouton du stylet, mode « stylet uniquement », rejet de paume réglable.
+- **Toile et Atelier** : calques (opacité, verrouillage alpha, masques d'écrêtage, 5 modes de fusion), sélection au lasso et transformation, symétrie axiale et radiale, miroir de vue, aperçu niveaux de gris, pipette avec loupe, remplissage intelligent, import photo avec extraction du trait, frise d'historique non linéaire.
+- **Bibliothèque & papiers** : carnets et feuillets locaux (portrait, carré, A4, personnalisé), papiers teintés avec grain et grilles (points, carreaux, isométrique, tiers), amorces et « croquis libre » minuté.
+- **Formats ouverts & sauvegardes** : import/export OpenRaster (`.ora`), import `.psd`, export PNG/JPEG, export de carnet en PDF multi-pages, timelapse MP4 et archive de journal (`.esqj`), coffre chiffré `.pilmil` (via `pilmil-core`).
+- **Souveraineté & sobriété** : français et anglais, aucune permission sauf `VIBRATE`, zéro accès réseau.
 
-### Pas encore dans l'interface
-Le moteur (`engine/`) sait faire, avec des tests, ce que l'interface n'expose pas encore :
-- calques (opacité, verrou alpha, écrêtage) et 6 modes de fusion ; symétrie ; remplissage ; pipette et loupe ; corde tirée et redressement de formes ;
-- import d'image et extraction du trait ; export ORA, PNG, JPG ; import ORA et PSD ; historique non linéaire (frise) ; rejeu timelapse ;
-- brosses feutre, pinceau doux, aquarelle et estompe : elles figurent dans le menu, mais l'appli ne branche que les quatre brosses de base (feutre dessine comme la plume, les trois autres comme le pinceau) ;
-- teinte du papier et grille : choisies à la création du feuillet et enregistrées, mais pas encore appliquées à la toile.
-
-L'encodeur MP4 du timelapse (`app/.../timelapse/`) et l'export PDF (`app/.../export/`) existent aussi dans l'appli, sans commande pour les lancer. Le détail est dans [`ROADMAP.md`](ROADMAP.md). Le travail de fond par tranches (`es_idle`) est un bouchon qui ne fait rien.
+### À éprouver plus largement sur matériel réel
+- Essais élargis sur différents appareils à stylet actif (pression, inclinaison, gomme arrière) et tablettes modestes (scénario mémoire automatisé sur SM-T510).
+- Validation manuelle sur appareil des imports/exports `.ora` et `.psd`.
 
 ---
 
 ## Principes directeurs
 
 - **Hors-ligne** : aucune permission réseau dans le manifeste, aucune télémétrie, aucun compte tiers. La seule permission de l'APK est `VIBRATE`.
-- **Frugalité universelle** : architecture par tuiles et budget mémoire adaptatif pour tourner proprement dès 2 Go de RAM (y compris `armeabi-v7a` / Android 11+), tout en profitant des écrans 120 Hz sur matériel récent.
+- **Frugalité universelle** : architecture par tuiles et budget mémoire adaptatif pour tourner proprement dès 2 Go de RAM (y compris `armeabi-v7a` / Android 10+), tout en profitant des écrans 120 Hz sur matériel récent.
 - **Pensé pour le doigt et le stylet passif** : stabilisation du trait, effilement cinématique (*taper* selon la vitesse) et rejet de paume logiciel.
 - **Divulgation progressive** :
   - **Mode *Carnet*** par défaut (épuré, anti-page blanche, 4–5 outils immédiats).
-  - **Mode *Atelier*** dépliable en un geste. Aujourd'hui il ne contient que les réglages de stylet, de main et de vue et le « croquis libre » ; calques, écrêtage et symétrie sont prévus (moteur prêt).
-- **Formats ouverts** *(objectif ; le moteur les écrit et les lit, l'interface ne les propose pas encore)* : **OpenRaster (`.ora`)** compatible Krita/GIMP, import PSD, export PNG/JPG.
+  - **Mode *Atelier*** dépliable en un geste (calques, écrêtage, sélection, symétrie, remplissage, frise, exports).
+- **Formats ouverts** : **OpenRaster (`.ora`)** compatible Krita/GIMP, import `.psd`, export PNG/JPEG, PDF et coffre `.pilmil`.
 
 ---
 
