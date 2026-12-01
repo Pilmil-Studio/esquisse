@@ -14,6 +14,7 @@ import fr.pilmil.esquisse.input.GestureArbiter
 import fr.pilmil.esquisse.input.GestureEvent
 import fr.pilmil.esquisse.input.PressureCurve
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 enum class Handedness {
@@ -109,6 +110,14 @@ data class OnboardingState(
         replayMode = true,
     )
 }
+
+/** Classe d'appareil gardée (voir engine/DeviceProfile.kt) : recalculée si une de ces valeurs change. */
+data class DeviceClassRecord(
+    val deviceClass: String,
+    val version: Int,
+    val sdkInt: Int,
+    val appVersion: String,
+)
 
 data class UserPrefsData(
     val onboardingCompleted: Boolean = false,
@@ -380,7 +389,32 @@ class UserPreferencesStore(context: Context) {
         }
     }
 
+    /** Dernier classement de l'appareil (évolution 17), ou null s'il n'a jamais été gardé. */
+    suspend fun deviceClassRecord(): DeviceClassRecord? {
+        val prefs = dataStore.data.first()
+        val cls = prefs[KEY_DEVICE_CLASS] ?: return null
+        return DeviceClassRecord(
+            deviceClass = cls,
+            version = prefs[KEY_DEVICE_CLASS_VERSION] ?: return null,
+            sdkInt = prefs[KEY_DEVICE_CLASS_SDK] ?: return null,
+            appVersion = prefs[KEY_DEVICE_CLASS_APP] ?: return null,
+        )
+    }
+
+    suspend fun setDeviceClassRecord(record: DeviceClassRecord) {
+        dataStore.edit { prefs ->
+            prefs[KEY_DEVICE_CLASS] = record.deviceClass
+            prefs[KEY_DEVICE_CLASS_VERSION] = record.version
+            prefs[KEY_DEVICE_CLASS_SDK] = record.sdkInt
+            prefs[KEY_DEVICE_CLASS_APP] = record.appVersion
+        }
+    }
+
     private companion object {
+        val KEY_DEVICE_CLASS = stringPreferencesKey("device_class")
+        val KEY_DEVICE_CLASS_VERSION = intPreferencesKey("device_class_version")
+        val KEY_DEVICE_CLASS_SDK = intPreferencesKey("device_class_sdk")
+        val KEY_DEVICE_CLASS_APP = stringPreferencesKey("device_class_app")
         val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val KEY_HANDEDNESS = stringPreferencesKey("handedness")
         val KEY_INPUT_PROFILE = stringPreferencesKey("input_profile")

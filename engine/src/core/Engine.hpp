@@ -15,6 +15,7 @@
 #include "brush/StrokeBuilder.hpp"
 #include "core/RecordCodec.hpp"
 #include "core/RenderBackend.hpp"
+#include "core/SnapshotWorker.hpp"
 #include "doc/async_tile_pack.hpp"
 #include "doc/doc_state.hpp"
 #include "doc/io_worker.hpp"
@@ -48,6 +49,11 @@ public:
     static constexpr std::size_t kMaxReadbackTilesPerFrame = 2u;
     // Au-delà, les relectures en attente (256 Ko chacune côté rendu) sont relevées plus vite.
     static constexpr std::size_t kReadbackHighWater = 96u;
+    // Taille par défaut de l'anneau de relecture du rendu (emplacements PBO).
+    static constexpr std::uint32_t kDefaultPboRing = 8u;
+
+    // Profil d'appareil (évolution 17, phase 1) : bornes appliquées en silence ; ES_ERR_STATE après le premier glInit.
+    int setPerfProfile(const es_perf_profile& p);
 
     Engine(const es_config& cfg, RenderBackend* backend);
     ~Engine();
@@ -180,12 +186,15 @@ public:
 
 private:
     struct UndoTileSnapshot {
-        enum class Kind : std::uint8_t { Empty, Uniform, Compressed, Raw, Spilled };
+        // Gpu (évolution 17, phase 4) : contenu gardé dans l'emplacement gpuSlot de l'atlas du rendu.
+        enum class Kind : std::uint8_t { Empty, Uniform, Compressed, Raw, Spilled, Gpu };
         TileKey key = 0;
         Kind kind = Kind::Empty;
         std::uint32_t uniformColor = 0;
         std::vector<std::uint8_t> data;
         ColdHandle coldHandle = 0;
+        std::int32_t gpuSlot = -1;
+        std::uint64_t gpuToken = 0;   // != 0 : relecture vers le CPU en cours (éviction)
     };
 
     // Changement de structure porté par une étape (v3 : « copier / couper vers un nouveau calque »).
@@ -217,6 +226,7 @@ private:
     struct PendingUndoEntry {
         std::uint64_t id = 0;
         std::size_t remainingTiles = 0;
+        std::size_t pendingJobs = 0;   // tuiles confiées au travailleur de compression, résultat pas encore reçu
         UndoEntry entry;
     };
 
@@ -224,6 +234,7 @@ private:
         ReadbackTicket ticket = 0;
         TileKey key = 0;
         std::uint64_t undoEntryId = 0;
+        std::uint64_t gpuToken = 0;   // != 0 : relecture d'un emplacement de l'atlas (éviction), pas du calque actif
     };
 
     struct SymmetryOptions {
@@ -247,7 +258,26 @@ private:
     void flushAndCollectReadbacks();
     void enqueueTileReadback(TileKey key, std::uint64_t undoEntryId, ReadbackTicket ticket);
 
-    UndoTileSnapshot captureSnapshotFromStore(TileKey key);
+    // asyncBuffer non nul : une tuile HOT peut être confiée au travailleur ; *asyncBuffer reçoit alors le tampon
+    // (à soumettre par l'appelant) et l'instantané rendu n'est qu'une place réservée.
+    UndoTileSnapshot captureSnapshotFromStore(TileKey key, std::uint8_t** asyncBuffer = nullptr);
+    // Travailleur de compression (évolution 17, phase 3).
+    SnapshotWorker* snapshotWorker();
+    void drainSnapshotWorker();
+    void finishSnapshotWorker();
+    void promoteCompletedUndoEntries();
+    // Historique récent sur le GPU (évolution 17, phase 4).
+    bool gpuHistoryUsable() const;
+    bool gpuFreeSlots(std::size_t want, std::vector<int>& out);
+    void syncGpuDirtyToStore(std::size_t maxTiles = static_cast<std::size_t>(-1));
+    bool materializeGpuEntry(UndoEntry& entry);
+    bool materializeAllGpuHistory();
+    static bool entryHasGpu(const UndoEntry& entry) noexcept;
+    bool undoStackHasGpu() const noexcept;
+    UndoTileSnapshot* findGpuSnapshotByToken(std::uint64_t token, UndoEntry** owner);
+    std::size_t evictGpuHistory(bool all, std::size_t maxTiles);
+    int tryGpuUndoRedo(bool isUndo);   // -1 : non applicable (chemin de référence)
+    void snapshotFromPixels(const std::uint8_t* pixels, UndoTileSnapshot& snap);
     bool decodeSnapshotToPixels(const UndoTileSnapshot& snap, std::vector<std::uint8_t>& outPixels, bool& outIsEmpty);
     void enforceUndoLimits();
     bool spillUndoEntry(UndoEntry& entry);
@@ -337,6 +367,21 @@ private:
     RenderBackend* backend_ = nullptr;
     std::uint16_t tilesX_ = 0;
     std::uint16_t tilesY_ = 0;
+
+    // Budgets de travail de fond, réglés par setPerfProfile (valeurs par défaut = constantes ci-dessus).
+    std::size_t readbackPerFrame_ = kMaxReadbackTilesPerFrame;
+    std::size_t readbackHighWater_ = kReadbackHighWater;
+    std::size_t undoRamBytesMax_ = kMaxUndoRamBytes;
+    std::uint32_t pboRing_ = kDefaultPboRing;
+    std::uint32_t workerBuffers_ = 0;   // phase 3 : sans effet pour l'instant
+    std::uint32_t gpuUndoTiles_ = 0;    // phase 4 : sans effet pour l'instant
+    std::unique_ptr<SnapshotWorker> snapshotWorker_;
+    std::unordered_set<TileKey> gpuDirtyKeys_;   // tuiles du calque actif dont le magasin a du retard sur le GPU
+    std::uint64_t nextGpuToken_ = 1;
+    std::vector<int> scratchGpuSlots_;
+    std::vector<char> scratchGpuSlotUsed_;
+    std::vector<SnapshotWorker::Result> scratchWorkerResults_;
+    bool glInitDone_ = false;           // vrai dès le premier glInit réussi : le profil n'est plus modifiable
 
     bool docOpen_ = false;
     std::string docDir_;

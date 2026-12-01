@@ -5,8 +5,12 @@
 #include <memory>
 #include <new>
 
+#include <chrono>
+#include <vector>
+
 #include "core/Engine.hpp"
 #include "core/RenderBackend.hpp"
+#include "lz4/lz4.h"
 #include "tiles/TileConstants.hpp"
 
 struct es_engine {
@@ -170,6 +174,46 @@ void es_render_full(es_engine* e, const float view_canvas_to_screen[9]) {
 
 int es_idle(es_engine* e, int budget_us) {
     return guardCall(e, [budget_us](esquisse::Engine& eng) { return eng.idle(budget_us); });
+}
+
+int es_set_perf_profile(es_engine* e, const es_perf_profile* p) {
+    if (p == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    const es_perf_profile copy = *p;
+    return guardCall(e, [copy](esquisse::Engine& eng) { return eng.setPerfProfile(copy); });
+}
+
+int es_bench_lz4(int tiles) {
+    if (tiles <= 0) {
+        return 0;
+    }
+    try {
+        constexpr std::size_t kBytes = esquisse::kTileBytes;
+        // Tuile synthétique : moitié haute en dégradés bruités (trait), moitié basse vide, comme une tuile de dessin.
+        std::vector<std::uint8_t> src(kBytes, 0);
+        std::uint32_t rng = 12345u;
+        for (std::size_t i = 0; i < kBytes / 2; ++i) {
+            rng = rng * 1664525u + 1013904223u;
+            src[i] = static_cast<std::uint8_t>((rng >> 24) ^ (i >> 3));
+        }
+        std::vector<char> dst(static_cast<std::size_t>(LZ4_compressBound(static_cast<int>(kBytes))));
+        long long sink = 0;
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int t = 0; t < tiles; ++t) {
+            src[0] = static_cast<std::uint8_t>(t);   // une tuile différente à chaque tour
+            sink += LZ4_compress_default(reinterpret_cast<const char*>(src.data()), dst.data(),
+                                         static_cast<int>(kBytes), static_cast<int>(dst.size()));
+        }
+        const auto t1 = std::chrono::steady_clock::now();
+        if (sink < 0) {
+            return 0;
+        }
+        const long long us = std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count();
+        return us > 2000000000ll ? 2000000000 : static_cast<int>(us);
+    } catch (...) {
+        return 0;
+    }
 }
 
 void es_trim(es_engine* e, int level) {

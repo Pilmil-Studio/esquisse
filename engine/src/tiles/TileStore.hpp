@@ -54,6 +54,22 @@ public:
     // Lit une tuile dans out (kTileBytes octets), quel que soit son état.
     bool read(TileKey key, std::uint8_t* out);
 
+    // Source d'un instantané d'historique, lue sans décompresser ni recompresser.
+    enum class SnapshotSource : std::uint8_t {
+        Empty,      // tuile absente ou vide
+        Uniform,    // uniformColor rempli
+        HotPixels,  // hotPixels pointe sur la tuile en clair (valable jusqu'au prochain appel non const)
+        Payload,    // payload : kTileBytes octets bruts, ou bloc LZ4 brut (même format que l'arène)
+        Failed      // lecture impossible (COLD illisible...) : l'appelant repasse par read()
+    };
+
+    // Décrit le stockage d'une tuile pour l'historique. Les tuiles HOT ne sont jamais vides ni uniformes
+    // (write() les range autrement) ; WARM et COLD rendent leur bloc tel quel.
+    SnapshotSource snapshotSource(TileKey key,
+                                  std::uint32_t& uniformColor,
+                                  const std::uint8_t*& hotPixels,
+                                  std::vector<std::uint8_t>& payload);
+
     void markGpuPending(TileKey key);
     void clearGpuPending(TileKey key);
 

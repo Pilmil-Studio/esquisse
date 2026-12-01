@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -874,6 +875,165 @@ TEST_F(GlesRenderBackendTest, DeferredReadbacksDrainViaPollWithoutFlush) {
         ASSERT_TRUE(got) << "Ticket différé " << i << " non reçu via pollReadback sans flushReadbacks";
         EXPECT_EQ(actual, requests[static_cast<std::size_t>(i)].expected)
             << "Contenu relu incorrect pour la demande différée " << i;
+    }
+}
+
+TEST_F(GlesRenderBackendTest, OverlapFlushKeepsTicketOrderSoFifoPollingNeverStalls) {
+    // 8 × 4 tuiles. Rangée 0 : relectures émises (anneau de 8 plein) ; rangées 1 et 2 : différées.
+    ASSERT_TRUE(gles_->init(2048, 1024));
+    auto makeSolidTile = [](std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+        std::vector<std::uint8_t> tile(kTileBytes, 0);
+        for (std::size_t p = 0; p < kTilePixels; ++p) {
+            tile[p * 4u + 0] = r;
+            tile[p * 4u + 1] = g;
+            tile[p * 4u + 2] = b;
+            tile[p * 4u + 3] = 255;
+        }
+        return tile;
+    };
+    std::vector<ReadbackTicket> tickets;
+    std::vector<std::vector<std::uint8_t>> expected;
+    for (int i = 0; i < 24; ++i) {
+        auto tile = makeSolidTile(static_cast<std::uint8_t>(10 + i * 9), static_cast<std::uint8_t>(200 - i * 5), 90);
+        gles_->uploadActiveTile(i % 8, i / 8, tile.data());
+        expected.push_back(std::move(tile));
+    }
+    for (int i = 0; i < 24; ++i) {
+        const ReadbackTicket t = gles_->requestReadback(i % 8, i / 8);
+        ASSERT_NE(t, 0u);
+        tickets.push_back(t);
+    }
+
+    // Écriture sur toute la rangée 2 (8 tuiles différées, les plus récentes) : avant correction, elles prenaient
+    // les 8 emplacements et la tête de file (rangée 1, différée) ne pouvait plus partir sans flushReadbacks.
+    StrokeStyle style{};
+    style.rgba = 0xFF0000FFu;
+    style.opacity = 1.0f;
+    style.hardness = 1.0f;
+    gles_->beginStroke(style);
+    std::vector<Dab> dabs;
+    for (int x = 0; x < 8; ++x) {
+        dabs.push_back(Dab{static_cast<float>(x * 256 + 128), 640.0f, 100.0f, 1.0f, 0.0f});
+    }
+    gles_->stampWet(dabs.data(), static_cast<int>(dabs.size()));
+    gles_->commitWet(CanvasRect{0, 512, 2048, 768});
+
+    std::vector<std::uint8_t> actual(kTileBytes, 0);
+    for (int i = 0; i < 24; ++i) {
+        bool got = false;
+        for (int attempt = 0; attempt < 64 && !got; ++attempt) {
+            glFinish();
+            gles_->pumpReadbacks();
+            got = gles_->pollReadback(tickets[static_cast<std::size_t>(i)], actual.data());
+        }
+        ASSERT_TRUE(got) << "File bloquée sur le ticket " << i << " (sans flushReadbacks)";
+        EXPECT_EQ(actual, expected[static_cast<std::size_t>(i)]) << "Contenu d'avant l'écriture attendu, tuile " << i;
+    }
+}
+
+// Profil d'appareil : un anneau de 4 comme de 32 emplacements relit correctement 100 tuiles, dans l'ordre.
+TEST_F(GlesRenderBackendTest, ReadbackRingOf4And32ReadsHundredTiles) {
+    for (const int ring : {4, 32}) {
+        gles_->release();
+        gles_->setReadbackRingSize(ring);
+        ASSERT_TRUE(gles_->init(2560, 2560)) << "anneau " << ring;   // 10 × 10 tuiles
+        std::vector<ReadbackTicket> tickets;
+        std::vector<std::vector<std::uint8_t>> expected;
+        for (int i = 0; i < 100; ++i) {
+            std::vector<std::uint8_t> tile(kTileBytes, 0);
+            for (std::size_t p = 0; p < kTilePixels; ++p) {
+                tile[p * 4u + 0] = static_cast<std::uint8_t>(i * 2);
+                tile[p * 4u + 1] = static_cast<std::uint8_t>(255 - i);
+                tile[p * 4u + 2] = static_cast<std::uint8_t>((p >> 8) & 0xFFu);
+                tile[p * 4u + 3] = 255;
+            }
+            gles_->uploadActiveTile(i % 10, i / 10, tile.data());
+            expected.push_back(std::move(tile));
+        }
+        for (int i = 0; i < 100; ++i) {
+            const ReadbackTicket t = gles_->requestReadback(i % 10, i / 10);
+            ASSERT_NE(t, 0u);
+            tickets.push_back(t);
+        }
+        std::vector<std::uint8_t> actual(kTileBytes, 0);
+        for (int i = 0; i < 100; ++i) {
+            bool got = false;
+            for (int attempt = 0; attempt < 64 && !got; ++attempt) {
+                glFinish();
+                gles_->pumpReadbacks();
+                got = gles_->pollReadback(tickets[static_cast<std::size_t>(i)], actual.data());
+            }
+            ASSERT_TRUE(got) << "anneau " << ring << ", ticket " << i;
+            EXPECT_EQ(actual, expected[static_cast<std::size_t>(i)]) << "anneau " << ring << ", tuile " << i;
+        }
+    }
+}
+
+// Historique GPU (évolution 17, phase 4) : copie, échange et relecture (immédiate et différée) des emplacements,
+// y compris pour une tuile coupée au bord de la toile.
+TEST_F(GlesRenderBackendTest, GpuSnapshotAtlasCopySwapAndReadback) {
+    gles_->release();
+    gles_->setGpuSnapshotCapacity(8);
+    ASSERT_TRUE(gles_->init(640, 384));   // 3 × 2 tuiles, la colonne 2 et la rangée 1 coupées à 128 px
+    ASSERT_EQ(gles_->gpuSnapshotCapacity(), 8);
+
+    auto makeTile = [](std::uint8_t seed) {
+        std::vector<std::uint8_t> tile(kTileBytes, 0);
+        for (std::size_t p = 0; p < kTilePixels; ++p) {
+            tile[p * 4u + 0] = static_cast<std::uint8_t>(seed + (p & 0x3Fu));
+            tile[p * 4u + 1] = static_cast<std::uint8_t>(seed * 3u);
+            tile[p * 4u + 2] = static_cast<std::uint8_t>((p >> 8) & 0xFFu);
+            tile[p * 4u + 3] = 255;
+        }
+        return tile;
+    };
+    // Ce que la toile garde d'une tuile coupée : rien hors de [0, w) × [0, h).
+    auto clipTile = [](std::vector<std::uint8_t> tile, int w, int h) {
+        for (int y = 0; y < kTileSize; ++y) {
+            for (int x = 0; x < kTileSize; ++x) {
+                if (x >= w || y >= h) {
+                    std::memset(tile.data() + (static_cast<std::size_t>(y) * kTileSize + x) * 4u, 0, 4);
+                }
+            }
+        }
+        return tile;
+    };
+    auto readActive = [&](int tx, int ty) {
+        const ReadbackTicket t = gles_->requestReadback(tx, ty);
+        gles_->flushReadbacks();
+        std::vector<std::uint8_t> out(kTileBytes, 0);
+        EXPECT_TRUE(gles_->pollReadback(t, out.data()));
+        return out;
+    };
+    auto readSlot = [&](int slot, int tx, int ty) {
+        std::vector<std::uint8_t> out(kTileBytes, 0);
+        EXPECT_TRUE(gles_->readGpuSnapshotNow(slot, tx, ty, out.data()));
+        return out;
+    };
+
+    for (const auto [tx, ty, w, h] : {std::array<int, 4>{1, 0, 256, 256}, std::array<int, 4>{2, 1, 128, 128}}) {
+        const auto a = clipTile(makeTile(static_cast<std::uint8_t>(10 + tx)), w, h);
+        const auto b = clipTile(makeTile(static_cast<std::uint8_t>(90 + tx)), w, h);
+        const int slot = 3 + tx;
+
+        gles_->uploadActiveTile(tx, ty, a.data());
+        gles_->gpuSnapshotTile(slot, tx, ty);
+        gles_->uploadActiveTile(tx, ty, b.data());
+        EXPECT_EQ(readSlot(slot, tx, ty), a) << "copie, tuile " << tx << "," << ty;
+
+        gles_->gpuSwapTile(slot, tx, ty);
+        EXPECT_EQ(readActive(tx, ty), a) << "échange (actif), tuile " << tx << "," << ty;
+        EXPECT_EQ(readSlot(slot, tx, ty), b) << "échange (emplacement), tuile " << tx << "," << ty;
+
+        // Relecture différée : elle rend le contenu au moment de la demande, même si l'emplacement est réécrit.
+        const ReadbackTicket t = gles_->requestGpuSnapshotReadback(slot, tx, ty);
+        ASSERT_NE(t, 0u);
+        gles_->gpuSnapshotTile(slot, tx, ty);   // l'emplacement reçoit maintenant a
+        gles_->flushReadbacks();
+        std::vector<std::uint8_t> out(kTileBytes, 0);
+        ASSERT_TRUE(gles_->pollReadback(t, out.data()));
+        EXPECT_EQ(out, b) << "relecture différée, tuile " << tx << "," << ty;
+        EXPECT_EQ(readSlot(slot, tx, ty), a);
     }
 }
 

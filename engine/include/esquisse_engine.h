@@ -249,6 +249,25 @@ int  es_transform_commit(es_engine* e);
 int  es_transform_cancel(es_engine* e);
 int  es_transform_active(es_engine* e);                      /* 1 si une transformation est en cours, sinon 0 */
 
+/* --- Profil d'appareil (évolution 17, phase 1, 1er déc. 2026) ------------------------------------- */
+/* Budgets du travail de fond (relectures, historique), réglés une fois par appareil. Sans appel, le moteur garde
+   ses valeurs d'origine : pbo_ring 8, readback_per_frame 2, readback_high_water 96, undo_ram_bytes 8 Mo.
+   worker_buffers (phase 3) et gpu_undo_tiles (phase 4) sont mémorisés mais SANS EFFET pour l'instant. */
+typedef struct {
+    uint32_t pbo_ring;            /* 4..32 : emplacements de relecture du rendu */
+    uint32_t readback_per_frame;  /* 1..8 : tuiles rangées par image hors trait */
+    uint32_t readback_high_water; /* 16..512 : file de relectures au-delà de laquelle on range plus vite */
+    uint32_t undo_ram_bytes;      /* 4 Mo..128 Mo : historique en RAM avant passage au disque */
+    uint32_t worker_buffers;      /* 0 = pas de thread (phase 3, sans effet) */
+    uint32_t gpu_undo_tiles;      /* 0 = désactivé (phase 4, sans effet) */
+} es_perf_profile;
+/* À appeler avant es_gl_init (l'anneau de relecture est alloué à l'init) : ES_ERR_STATE sinon. Les valeurs hors
+   bornes sont ramenées dans l'intervalle, sans erreur. */
+int  es_set_perf_profile(es_engine* e, const es_perf_profile* p);
+/* Micro-banc : compresse `tiles` tuiles synthétiques 256×256×4 (mi-trait, mi-vide) en LZ4 et renvoie la durée en
+   microsecondes (0 si tiles <= 0). Ne dépend d'aucun moteur ; appelable depuis n'importe quel thread. */
+int  es_bench_lz4(int tiles);
+
 #ifdef __cplusplus
 }
 #endif

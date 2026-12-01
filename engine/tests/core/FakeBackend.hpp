@@ -34,6 +34,7 @@ public:
         clipBase_.assign(pxCount * 4u, 0u);
         display_.assign(pxCount * 4u, 0u);
         wet_.assign(pxCount, 0u);
+        gpuSlots_.assign(static_cast<std::size_t>(gpuSlotsRequested_), std::vector<std::uint8_t>(kTileBytes, 0u));
         pending_.clear();
         activeClipped_ = false;
         finalMode_ = false;
@@ -51,6 +52,7 @@ public:
         clipBase_.clear();
         display_.clear();
         wet_.clear();
+        gpuSlots_.clear();
         pending_.clear();
         activeClipped_ = false;
         finalMode_ = false;
@@ -59,6 +61,42 @@ public:
     }
 
     bool ready() const override { return ready_; }
+
+    // Historique GPU (évolution 17, phase 4) : emplacements gardés en RAM, comme un atlas.
+    void setGpuSnapshotCapacity(int slots) override { gpuSlotsRequested_ = std::max(0, slots); }
+    int gpuSnapshotCapacity() const override { return ready_ ? static_cast<int>(gpuSlots_.size()) : 0; }
+    void gpuSnapshotTile(int slot, int tx, int ty) override {
+        ++gpuSnapshotCalls_;
+        gpuSlots_.at(static_cast<std::size_t>(slot)) = readTileFromBuffer(active_, tx, ty);
+    }
+    void gpuSwapTile(int slot, int tx, int ty) override {
+        ++gpuSwapCalls_;
+        auto& s = gpuSlots_.at(static_cast<std::size_t>(slot));
+        std::vector<std::uint8_t> current = readTileFromBuffer(active_, tx, ty);
+        writeTileToBuffer(active_, tx, ty, s.data());
+        s = std::move(current);
+    }
+    ReadbackTicket requestGpuSnapshotReadback(int slot, int tx, int ty) override {
+        (void)tx;
+        (void)ty;
+        const ReadbackTicket ticket = nextTicket_++;
+        PendingReadback pr;
+        pr.pixels = gpuSlots_.at(static_cast<std::size_t>(slot));
+        pr.pollsRemaining = std::max(0, readbackLatency_);
+        pending_[ticket] = std::move(pr);
+        ++gpuReadbackCalls_;
+        return ticket;
+    }
+    bool readGpuSnapshotNow(int slot, int tx, int ty, std::uint8_t* out) override {
+        (void)tx;
+        (void)ty;
+        const auto& s = gpuSlots_.at(static_cast<std::size_t>(slot));
+        std::memcpy(out, s.data(), kTileBytes);
+        return true;
+    }
+    int gpuSnapshotCalls() const noexcept { return gpuSnapshotCalls_; }
+    int gpuSwapCalls() const noexcept { return gpuSwapCalls_; }
+    int gpuReadbackCalls() const noexcept { return gpuReadbackCalls_; }
 
     void uploadActiveTile(int tx, int ty, const std::uint8_t* pixels) override {
         ++uploadActiveCalls_;
@@ -543,6 +581,11 @@ public:
     std::size_t pendingReadbacksCount() const noexcept { return pending_.size(); }
 
 private:
+    int gpuSlotsRequested_ = 0;
+    std::vector<std::vector<std::uint8_t>> gpuSlots_;
+    int gpuSnapshotCalls_ = 0;
+    int gpuSwapCalls_ = 0;
+    int gpuReadbackCalls_ = 0;
     struct PendingReadback {
         std::vector<std::uint8_t> pixels;
         int pollsRemaining = 0;

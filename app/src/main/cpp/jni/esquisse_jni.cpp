@@ -710,6 +710,30 @@ ES_JNI(jint, nativeIdle)(JNIEnv*, jobject, jlong handle, jint budgetUs) {
     return e != nullptr ? es_idle(e, budgetUs) : 0;
 }
 
+// p : pbo_ring, readback_per_frame, readback_high_water, undo_ram_bytes, worker_buffers, gpu_undo_tiles.
+ES_JNI(jint, nativeSetPerfProfile)(JNIEnv*, jobject, jlong handle, jint pboRing, jint readbackPerFrame,
+                                   jint readbackHighWater, jint undoRamBytes, jint workerBuffers,
+                                   jint gpuUndoTiles) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    es_perf_profile p{};
+    p.pbo_ring = static_cast<uint32_t>(pboRing);
+    p.readback_per_frame = static_cast<uint32_t>(readbackPerFrame);
+    p.readback_high_water = static_cast<uint32_t>(readbackHighWater);
+    p.undo_ram_bytes = static_cast<uint32_t>(undoRamBytes);
+    p.worker_buffers = static_cast<uint32_t>(workerBuffers);
+    p.gpu_undo_tiles = static_cast<uint32_t>(gpuUndoTiles);
+    return es_set_perf_profile(e, &p);
+}
+
+// Micro-banc LZ4 : ne dépend d'aucun moteur (classe DeviceProfileBench, objet Kotlin sans handle).
+extern "C" JNIEXPORT jint JNICALL Java_fr_pilmil_esquisse_engine_DeviceProfileBench_nativeBenchLz4(
+    JNIEnv*, jobject, jint tiles) {
+    return es_bench_lz4(tiles);
+}
+
 // --- v3 : sélection et transformation ---
 
 // xy : x0,y0,x1,y1... (n points) ; copié dans le tampon réutilisé du handle.

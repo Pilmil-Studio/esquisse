@@ -441,6 +441,16 @@ class EsquisseEngine(
     /** Lissage des tremblements : un seul curseur [0, 1] (filtre, suppression des tremblements, corde tirée). */
     fun setStabilization(amount: Float): Int = callInt { nativeSetStabilization(it, amount) }
 
+    /**
+     * Budgets du travail de fond (évolution 17, phase 1). À appeler avant [glInit] : ES_ERR_STATE sinon.
+     * Les bornes sont ramenées dans l'intervalle par le moteur.
+     */
+    fun setPerfProfile(p: PerfProfile): Int = callInt {
+        nativeSetPerfProfile(
+            it, p.pboRing, p.readbackPerFrame, p.readbackHighWater, p.undoRamBytes, p.workerBuffers, p.gpuUndoTiles,
+        )
+    }
+
     /** Second doigt posé pendant le maintien d'une forme QuickShape : contraint la forme (15°, cercle, carré, équilatéral). */
     fun strokeConstrain(constrained: Boolean): Int = callInt { nativeStrokeConstrain(it, if (constrained) 1 else 0) }
 
@@ -660,6 +670,10 @@ class EsquisseEngine(
     private external fun nativeSetInputOptions(handle: Long, pullDp: Float, quickShape: Int): Int
     private external fun nativeSetShading(handle: Long, on: Int, tiltRad: Float): Int
     private external fun nativeSetStabilization(handle: Long, amount: Float): Int
+    private external fun nativeSetPerfProfile(
+        handle: Long, pboRing: Int, readbackPerFrame: Int, readbackHighWater: Int, undoRamBytes: Int,
+        workerBuffers: Int, gpuUndoTiles: Int,
+    ): Int
     private external fun nativeStrokeConstrain(handle: Long, constrained: Int): Int
     private external fun nativeStrokeShapeState(handle: Long): Int
     private external fun nativeSetPresentOptions(

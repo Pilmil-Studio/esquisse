@@ -120,6 +120,10 @@ TEST(EnginePerfTest, AtMostTwoTilesReadBackPerFrameDuringStroke) {
         sizeNow = e.readbackQueueSize();
         // add + front = deux appels, deux tuiles au plus chacun.
         EXPECT_LE(before - sizeNow, 2 * Engine::kMaxReadbackTilesPerFrame);
+        // Sous le seuil haut, rien n'est rangé pendant le trait : le thread GL reste au trait.
+        if (before <= Engine::kReadbackHighWater) {
+            EXPECT_EQ(sizeNow, before);
+        }
     }
     ASSERT_EQ(e.endStroke(), ES_OK);
     while (e.idle(1000) == 1) {

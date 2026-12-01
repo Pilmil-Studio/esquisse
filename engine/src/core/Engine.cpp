@@ -97,6 +97,33 @@ bool isUniform(const std::uint8_t* pixels, std::uint32_t& outColor) noexcept {
     return true;
 }
 
+// Encodeur du travailleur (fil à part) : même résultat que Engine::snapshotFromPixels.
+void encodeSnapshotPixels(const std::uint8_t* pixels, std::vector<std::uint8_t>& scratch,
+                          SnapshotWorker::Result& out) {
+    out.data.clear();
+    if (isAllZero(pixels)) {
+        out.kind = SnapshotWorker::Kind::Empty;
+        return;
+    }
+    std::uint32_t uniformColor = 0;
+    if (isUniform(pixels, uniformColor)) {
+        out.kind = SnapshotWorker::Kind::Uniform;
+        out.uniformColor = uniformColor;
+        return;
+    }
+    const int maxCompressed = static_cast<int>(CompressedArena::kClassSizes[4]);
+    const int compressedSize = LZ4_compress_default(reinterpret_cast<const char*>(pixels),
+                                                    reinterpret_cast<char*>(scratch.data()),
+                                                    static_cast<int>(kTileBytes), maxCompressed);
+    if (compressedSize > 0) {
+        out.kind = SnapshotWorker::Kind::Compressed;
+        out.data.assign(scratch.data(), scratch.data() + compressedSize);
+    } else {
+        out.kind = SnapshotWorker::Kind::Raw;
+        out.data.assign(pixels, pixels + kTileBytes);
+    }
+}
+
 void fillUniform(std::uint8_t* out, std::uint32_t color) noexcept {
     for (std::size_t i = 0; i < kTileBytes; i += 4) {
         std::memcpy(out + i, &color, sizeof(color));
@@ -281,6 +308,12 @@ void Engine::resetDocumentState() noexcept {
     strokeProvisionalDabs_.clear();
     strokeBrushSamples_.clear();
 
+    try {
+        snapshotWorker_.reset();   // termine les tuiles confiées puis arrête le fil
+    } catch (...) {
+    }
+    scratchWorkerResults_.clear();
+    gpuDirtyKeys_.clear();
     readbackQueue_.clear();
     pendingCountPerKey_.clear();
     pendingUndoEntries_.clear();
@@ -527,26 +560,67 @@ void Engine::enqueueTileReadback(TileKey key, std::uint64_t undoEntryId, Readbac
     readbackPendingAtomic_.store(static_cast<std::uint32_t>(readbackQueue_.size()), std::memory_order_relaxed);
 }
 
-Engine::UndoTileSnapshot Engine::captureSnapshotFromStore(TileKey key) {
+Engine::UndoTileSnapshot Engine::captureSnapshotFromStore(TileKey key, std::uint8_t** asyncBuffer) {
     UndoTileSnapshot snap;
     snap.key = key;
-    tileStore_->read(key, scratchTileA_.data());
 
-    if (isAllZero(scratchTileA_.data())) {
+    // Sans travail en double : une tuile déjà compressée (WARM, COLD) donne son bloc tel quel au lieu d'être
+    // décompressée puis recompressée ; seule une tuile HOT (en clair) est compressée, directement depuis le pool.
+    std::uint32_t uniformColor = 0;
+    const std::uint8_t* hotPixels = nullptr;
+    switch (tileStore_->snapshotSource(key, uniformColor, hotPixels, snap.data)) {
+    case TileStore::SnapshotSource::Empty:
         snap.kind = UndoTileSnapshot::Kind::Empty;
         return snap;
-    }
-
-    std::uint32_t uniformColor = 0;
-    if (isUniform(scratchTileA_.data(), uniformColor)) {
+    case TileStore::SnapshotSource::Uniform:
         snap.kind = UndoTileSnapshot::Kind::Uniform;
         snap.uniformColor = uniformColor;
         return snap;
+    case TileStore::SnapshotSource::Payload:
+        snap.kind = (snap.data.size() == kTileBytes) ? UndoTileSnapshot::Kind::Raw
+                                                     : UndoTileSnapshot::Kind::Compressed;
+        return snap;
+    case TileStore::SnapshotSource::HotPixels:
+        if (asyncBuffer != nullptr) {
+            SnapshotWorker* worker = snapshotWorker();
+            std::uint8_t* buffer = (worker != nullptr) ? worker->acquireBuffer() : nullptr;
+            if (buffer != nullptr) {
+                // Copie avant que la nouvelle version n'écrase l'emplacement ; classement et LZ4 sur le travailleur.
+                std::memcpy(buffer, hotPixels, kTileBytes);
+                *asyncBuffer = buffer;
+                snap.kind = UndoTileSnapshot::Kind::Empty;   // place réservée, remplie par drainSnapshotWorker
+                return snap;
+            }
+        }
+        snapshotFromPixels(hotPixels, snap);
+        return snap;
+    case TileStore::SnapshotSource::Failed:
+        break;
+    }
+
+    // Repli : lecture complète, comme avant.
+    snap.data.clear();
+    tileStore_->read(key, scratchTileA_.data());
+    snapshotFromPixels(scratchTileA_.data(), snap);
+    return snap;
+}
+
+void Engine::snapshotFromPixels(const std::uint8_t* pixels, UndoTileSnapshot& snap) {
+    if (isAllZero(pixels)) {
+        snap.kind = UndoTileSnapshot::Kind::Empty;
+        return;
+    }
+
+    std::uint32_t uniformColor = 0;
+    if (isUniform(pixels, uniformColor)) {
+        snap.kind = UndoTileSnapshot::Kind::Uniform;
+        snap.uniformColor = uniformColor;
+        return;
     }
 
     const int maxCompressed = static_cast<int>(CompressedArena::kClassSizes[4]);
     const int compressedSize = LZ4_compress_default(
-        reinterpret_cast<const char*>(scratchTileA_.data()),
+        reinterpret_cast<const char*>(pixels),
         reinterpret_cast<char*>(scratchCompress_.data()),
         static_cast<int>(kTileBytes),
         maxCompressed);
@@ -556,9 +630,8 @@ Engine::UndoTileSnapshot Engine::captureSnapshotFromStore(TileKey key) {
         snap.data.assign(scratchCompress_.data(), scratchCompress_.data() + compressedSize);
     } else {
         snap.kind = UndoTileSnapshot::Kind::Raw;
-        snap.data.assign(scratchTileA_.data(), scratchTileA_.data() + kTileBytes);
+        snap.data.assign(pixels, pixels + kTileBytes);
     }
-    return snap;
 }
 
 bool Engine::decodeSnapshotToPixels(const UndoTileSnapshot& snap,
@@ -583,6 +656,8 @@ bool Engine::decodeSnapshotToPixels(const UndoTileSnapshot& snap,
             static_cast<int>(kTileBytes));
         return decoded == static_cast<int>(kTileBytes);
     }
+    case UndoTileSnapshot::Kind::Gpu:
+        return false;   // matérialisé avant tout décodage (materializeGpuEntry)
     case UndoTileSnapshot::Kind::Raw:
         if (snap.data.size() != kTileBytes) {
             return false;
@@ -627,6 +702,9 @@ bool Engine::spillUndoEntry(UndoEntry& entry) {
     if (entry.spilled) {
         return true;
     }
+    if (!materializeGpuEntry(entry)) {
+        return false;
+    }
     std::vector<std::uint8_t> block;
     for (auto& snap : entry.tiles) {
         if (snap.kind == UndoTileSnapshot::Kind::Spilled) {
@@ -653,6 +731,7 @@ bool Engine::spillUndoEntry(UndoEntry& entry) {
             block.insert(block.end(), snap.data.begin(), snap.data.end());
             break;
         case UndoTileSnapshot::Kind::Spilled:
+        case UndoTileSnapshot::Kind::Gpu:
             break;
         }
         snap.coldHandle = undoPack_.put(snap.key, block);
@@ -703,20 +782,20 @@ void Engine::enforceUndoLimits() {
     }
     recomputeUndoRamBytes();
 
-    if (undoRamBytesCur_ > kMaxUndoRamBytes) {
+    if (undoRamBytesCur_ > undoRamBytesMax_) {
         for (auto& entry : undoStack_) {
-            if (undoRamBytesCur_ <= kMaxUndoRamBytes) {
+            if (undoRamBytesCur_ <= undoRamBytesMax_) {
                 break;
             }
-            if (!entry.spilled) {
+            if (!entry.spilled && !entryHasGpu(entry)) {
                 spillUndoEntry(entry);
             }
         }
         for (auto& entry : redoStack_) {
-            if (undoRamBytesCur_ <= kMaxUndoRamBytes) {
+            if (undoRamBytesCur_ <= undoRamBytesMax_) {
                 break;
             }
-            if (!entry.spilled) {
+            if (!entry.spilled && !entryHasGpu(entry)) {
                 spillUndoEntry(entry);
             }
         }
@@ -748,15 +827,350 @@ void Engine::purgeLayerHistory(std::uint32_t layerId) {
 
 void Engine::collectFrameReadbacks() {
     const std::size_t size = readbackQueue_.size();
-    const std::size_t cap = std::max(kMaxReadbackTilesPerFrame,
-                                     size > kReadbackHighWater ? size - kReadbackHighWater : std::size_t{0});
+    std::size_t cap = 0;
+    if (strokeActive_) {
+        // Trait en cours : le thread GL reste au trait. On ne range rien (décompression, LZ4), sauf si la file
+        // déborde, et alors au plus readbackPerFrame_ tuiles par image, jamais une rafale.
+        cap = (size > readbackHighWater_) ? readbackPerFrame_ : 0u;
+    } else {
+        cap = std::max(readbackPerFrame_,
+                       size > readbackHighWater_ ? size - readbackHighWater_ : std::size_t{0});
+    }
+    if (cap == 0) {
+        // Émettre les relectures différées ne coûte presque rien au CPU : on continue pendant le trait.
+        if (backendReady()) {
+            backend_->pumpReadbacks();
+        }
+        return;
+    }
     collectReadyReadbacks(cap);
+}
+
+SnapshotWorker* Engine::snapshotWorker() {
+    if (!snapshotWorker_ && workerBuffers_ > 0u) {
+        try {
+            snapshotWorker_ = std::make_unique<SnapshotWorker>(workerBuffers_, &encodeSnapshotPixels);
+        } catch (...) {
+            workerBuffers_ = 0;   // pas de fil possible : compression sur place, comme avant
+            snapshotWorker_.reset();
+        }
+    }
+    return snapshotWorker_.get();
+}
+
+void Engine::promoteCompletedUndoEntries() {
+    // Dans l'ordre : une entrée ne passe dans l'historique que relue et compressée en entier.
+    while (!pendingUndoEntries_.empty() && pendingUndoEntries_.front().remainingTiles == 0u &&
+           pendingUndoEntries_.front().pendingJobs == 0u) {
+        UndoEntry completed = std::move(pendingUndoEntries_.front().entry);
+        pendingUndoEntries_.pop_front();
+        undoStack_.push_back(std::move(completed));
+        enforceUndoLimits();
+    }
+}
+
+void Engine::drainSnapshotWorker() {
+    if (!snapshotWorker_) {
+        return;
+    }
+    scratchWorkerResults_.clear();
+    if (!snapshotWorker_->takeResults(scratchWorkerResults_)) {
+        return;
+    }
+    for (SnapshotWorker::Result& r : scratchWorkerResults_) {
+        for (auto& pe : pendingUndoEntries_) {
+            if (pe.id != r.entryId) {
+                continue;
+            }
+            if (r.index < pe.entry.tiles.size()) {
+                UndoTileSnapshot& snap = pe.entry.tiles[r.index];
+                switch (r.kind) {
+                case SnapshotWorker::Kind::Empty:
+                    snap.kind = UndoTileSnapshot::Kind::Empty;
+                    break;
+                case SnapshotWorker::Kind::Uniform:
+                    snap.kind = UndoTileSnapshot::Kind::Uniform;
+                    snap.uniformColor = r.uniformColor;
+                    break;
+                case SnapshotWorker::Kind::Compressed:
+                    snap.kind = UndoTileSnapshot::Kind::Compressed;
+                    break;
+                case SnapshotWorker::Kind::Raw:
+                    snap.kind = UndoTileSnapshot::Kind::Raw;
+                    break;
+                }
+                snap.data = std::move(r.data);
+                pe.entry.ramBytes += (snap.kind == UndoTileSnapshot::Kind::Uniform) ? 4u : snap.data.size();
+            }
+            if (pe.pendingJobs > 0u) {
+                --pe.pendingJobs;
+            }
+            break;
+        }
+    }
+    scratchWorkerResults_.clear();
+    promoteCompletedUndoEntries();
+    recomputeUndoRamBytes();
+}
+
+void Engine::finishSnapshotWorker() {
+    if (!snapshotWorker_) {
+        return;
+    }
+    snapshotWorker_->waitIdle();
+    drainSnapshotWorker();
+}
+
+// --- Historique récent sur le GPU (évolution 17, phase 4) ---------------------------------------------------
+//
+// À la fin d'un trait (non direct, calque actif), l'ancien contenu des tuiles touchées est copié dans un atlas du
+// rendu (copie GPU) au lieu d'être relu vers le CPU : l'entrée d'historique porte des instantanés Kind::Gpu et le
+// magasin CPU prend du retard sur ces tuiles (gpuDirtyKeys_). Annuler / rétablir une telle entrée échange l'atlas et
+// le calque actif sur le GPU, sans rien relire. Toute opération qui a besoin du magasin passe par
+// flushAndCollectReadbacks, qui le resynchronise d'abord. Les instantanés GPU sont matérialisés vers le CPU quand
+// il le faut (historique appliqué par le chemin de référence, passage au disque, perte du contexte GL), ou évincés
+// en tâche de fond pour garder des emplacements libres et avant un checkpoint.
+
+bool Engine::gpuHistoryUsable() const {
+    return gpuUndoTiles_ > 0u && backendReady() && backend_->gpuSnapshotCapacity() > 0 && !finalMode_ &&
+           deferredReplay_.empty();
+}
+
+bool Engine::entryHasGpu(const UndoEntry& entry) noexcept {
+    for (const auto& snap : entry.tiles) {
+        if (snap.kind == UndoTileSnapshot::Kind::Gpu) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Engine::undoStackHasGpu() const noexcept {
+    for (const auto& e : undoStack_) {
+        if (entryHasGpu(e)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Engine::gpuFreeSlots(std::size_t want, std::vector<int>& out) {
+    out.clear();
+    const int capacity = backendReady() ? backend_->gpuSnapshotCapacity() : 0;
+    if (capacity <= 0 || want > static_cast<std::size_t>(capacity)) {
+        return false;
+    }
+    // Les emplacements libres se déduisent de l'historique : aucune libération à suivre quand une entrée disparaît.
+    scratchGpuSlotUsed_.assign(static_cast<std::size_t>(capacity), 0);
+    auto mark = [&](const UndoEntry& e) {
+        for (const auto& snap : e.tiles) {
+            if (snap.kind == UndoTileSnapshot::Kind::Gpu && snap.gpuSlot >= 0 && snap.gpuSlot < capacity) {
+                scratchGpuSlotUsed_[static_cast<std::size_t>(snap.gpuSlot)] = 1;
+            }
+        }
+    };
+    for (const auto& e : undoStack_) mark(e);
+    for (const auto& e : redoStack_) mark(e);
+    for (const auto& pe : pendingUndoEntries_) mark(pe.entry);
+    for (int i = 0; i < capacity && out.size() < want; ++i) {
+        if (scratchGpuSlotUsed_[static_cast<std::size_t>(i)] == 0) {
+            out.push_back(i);
+        }
+    }
+    if (out.size() < want) {
+        out.clear();
+        return false;
+    }
+    return true;
+}
+
+void Engine::syncGpuDirtyToStore(std::size_t maxTiles) {
+    if (gpuDirtyKeys_.empty()) {
+        return;
+    }
+    if (!backendReady()) {
+        gpuDirtyKeys_.clear();   // plus de GPU : rien à rattraper (le contexte a été rendu après matérialisation)
+        return;
+    }
+    // Relectures non bloquantes ; l'historique, lui, reste sur le GPU (annuler reste instantané).
+    std::size_t n = 0;
+    for (auto it = gpuDirtyKeys_.begin(); it != gpuDirtyKeys_.end() && n < maxTiles; ++n) {
+        const TileKey key = *it;
+        it = gpuDirtyKeys_.erase(it);
+        enqueueTileReadback(key, 0, backend_->requestReadback(keyTx(key), keyTy(key)));
+    }
+}
+
+bool Engine::materializeGpuEntry(UndoEntry& entry) {
+    bool ok = true;
+    for (auto& snap : entry.tiles) {
+        if (snap.kind != UndoTileSnapshot::Kind::Gpu) {
+            continue;
+        }
+        // Une éviction en cours sur cet instantané sera ignorée à son arrivée (jeton remis à zéro).
+        snap.gpuToken = 0;
+        if (!backendReady() ||
+            !backend_->readGpuSnapshotNow(snap.gpuSlot, keyTx(snap.key), keyTy(snap.key), scratchTileA_.data())) {
+            ok = false;
+            snap.kind = UndoTileSnapshot::Kind::Empty;
+            snap.gpuSlot = -1;
+            continue;
+        }
+        snap.gpuSlot = -1;
+        snap.data.clear();
+        snapshotFromPixels(scratchTileA_.data(), snap);
+        entry.ramBytes += (snap.kind == UndoTileSnapshot::Kind::Uniform) ? 4u : snap.data.size();
+    }
+    return ok;
+}
+
+bool Engine::materializeAllGpuHistory() {
+    // Une étape dont un instantané n'a pas pu être relu ne doit jamais être appliquée (le résultat serait faux) :
+    // elle est retirée de l'historique avec toutes les étapes plus anciennes, l'historique restant cohérent.
+    bool ok = true;
+    std::size_t dropUndo = 0;
+    for (std::size_t i = 0; i < undoStack_.size(); ++i) {
+        if (!materializeGpuEntry(undoStack_[i])) {
+            ok = false;
+            dropUndo = i + 1;
+        }
+    }
+    bool pendingFailed = false;
+    for (auto it = pendingUndoEntries_.begin(); it != pendingUndoEntries_.end();) {
+        if (!materializeGpuEntry(it->entry)) {
+            ok = false;
+            pendingFailed = true;
+            it = pendingUndoEntries_.erase(it);   // ses relectures éventuelles seront ignorées (entrée introuvable)
+        } else {
+            ++it;
+        }
+    }
+    if (pendingFailed) {
+        dropUndo = undoStack_.size();
+    }
+    undoStack_.erase(undoStack_.begin(), undoStack_.begin() + static_cast<std::ptrdiff_t>(dropUndo));
+    bool redoFailed = false;
+    for (auto& e : redoStack_) {
+        redoFailed = !materializeGpuEntry(e) || redoFailed;
+    }
+    if (redoFailed) {
+        ok = false;
+        redoStack_.clear();
+    }
+    recomputeUndoRamBytes();
+    return ok;
+}
+
+Engine::UndoTileSnapshot* Engine::findGpuSnapshotByToken(std::uint64_t token, UndoEntry** owner) {
+    auto scan = [&](UndoEntry& e) -> UndoTileSnapshot* {
+        for (auto& snap : e.tiles) {
+            if (snap.kind == UndoTileSnapshot::Kind::Gpu && snap.gpuToken == token) {
+                *owner = &e;
+                return &snap;
+            }
+        }
+        return nullptr;
+    };
+    for (auto& e : undoStack_) {
+        if (UndoTileSnapshot* s = scan(e)) return s;
+    }
+    for (auto& e : redoStack_) {
+        if (UndoTileSnapshot* s = scan(e)) return s;
+    }
+    for (auto& pe : pendingUndoEntries_) {
+        if (UndoTileSnapshot* s = scan(pe.entry)) return s;
+    }
+    *owner = nullptr;
+    return nullptr;
+}
+
+std::size_t Engine::evictGpuHistory(bool all, std::size_t maxTiles) {
+    if (!backendReady() || backend_->gpuSnapshotCapacity() <= 0) {
+        return 0;
+    }
+    const int capacity = backend_->gpuSnapshotCapacity();
+    if (!all) {
+        // Objectif : la moitié de l'atlas libre (ou en cours de libération) pour les prochains traits.
+        int busy = 0;
+        auto count = [&](const UndoEntry& e) {
+            for (const auto& snap : e.tiles) {
+                if (snap.kind == UndoTileSnapshot::Kind::Gpu && snap.gpuToken == 0u) {
+                    ++busy;
+                }
+            }
+        };
+        for (const auto& e : undoStack_) count(e);
+        for (const auto& e : redoStack_) count(e);
+        if (busy <= capacity / 2) {
+            return 0;
+        }
+    }
+    // Les plus anciennes d'abord : bas de la pile d'annulation (les plus récentes restent instantanées).
+    std::size_t requested = 0;
+    for (auto& e : undoStack_) {
+        for (auto& snap : e.tiles) {
+            if (requested >= maxTiles) {
+                return requested;
+            }
+            if (snap.kind != UndoTileSnapshot::Kind::Gpu || snap.gpuToken != 0u) {
+                continue;
+            }
+            snap.gpuToken = nextGpuToken_++;
+            ReadbackItem item;
+            item.ticket = backend_->requestGpuSnapshotReadback(snap.gpuSlot, keyTx(snap.key), keyTy(snap.key));
+            item.key = snap.key;
+            item.gpuToken = snap.gpuToken;
+            readbackQueue_.push_back(item);
+            ++requested;
+        }
+    }
+    readbackPendingAtomic_.store(static_cast<std::uint32_t>(readbackQueue_.size()), std::memory_order_relaxed);
+    return requested;
+}
+
+int Engine::tryGpuUndoRedo(bool isUndo) {
+    if (!gpuHistoryUsable() || !pendingUndoEntries_.empty()) {
+        return -1;
+    }
+    auto& srcStack = isUndo ? undoStack_ : redoStack_;
+    auto& dstStack = isUndo ? redoStack_ : undoStack_;
+    if (srcStack.empty()) {
+        return -1;
+    }
+    const UndoEntry& top = srcStack.back();
+    if (top.layerChange != LayerChange::None || top.tiles.empty()) {
+        return -1;
+    }
+    for (const auto& snap : top.tiles) {
+        if (snap.kind != UndoTileSnapshot::Kind::Gpu || snap.gpuToken != 0u ||
+            keyLayerId(snap.key) != activeLayerId_) {
+            return -1;
+        }
+    }
+
+    std::uint64_t seq = 0;
+    const int jrc = appendJournal(isUndo ? RecordType::UNDO : RecordType::REDO, encodeEmptyRecordPayload(), &seq);
+    if (jrc != ES_OK) {
+        return jrc;
+    }
+    UndoEntry entry = std::move(srcStack.back());
+    srcStack.pop_back();
+    // Échange sur le GPU : après l'échange, l'emplacement garde l'état quitté, qui sert à l'opération inverse.
+    for (const auto& snap : entry.tiles) {
+        backend_->gpuSwapTile(snap.gpuSlot, keyTx(snap.key), keyTy(snap.key));
+        gpuDirtyKeys_.insert(snap.key);
+    }
+    dstStack.push_back(std::move(entry));
+    enforceUndoLimits();
+    lastCompletedSeq_ = seq;
+    return 1;
 }
 
 std::size_t Engine::collectReadyReadbacks(std::size_t maxTiles) {
     if (!backendReady()) {
         return 0;
     }
+    drainSnapshotWorker();
 
     std::size_t collected = 0;
     std::vector<std::uint32_t> activeUpdatedTiles;
@@ -766,7 +1180,35 @@ std::size_t Engine::collectReadyReadbacks(std::size_t maxTiles) {
             break; // Ordre FIFO strict
         }
 
-        UndoTileSnapshot oldSnap = captureSnapshotFromStore(front.key);
+        if (front.gpuToken != 0u) {
+            // Éviction d'un emplacement de l'atlas : l'instantané passe sur le CPU (s'il existe encore).
+            UndoEntry* holder = nullptr;
+            UndoTileSnapshot* gsnap = findGpuSnapshotByToken(front.gpuToken, &holder);
+            if (gsnap != nullptr && holder != nullptr) {
+                gsnap->gpuToken = 0;
+                gsnap->gpuSlot = -1;
+                gsnap->data.clear();
+                snapshotFromPixels(scratchTileB_.data(), *gsnap);
+                holder->ramBytes += (gsnap->kind == UndoTileSnapshot::Kind::Uniform) ? 4u : gsnap->data.size();
+            }
+            readbackQueue_.pop_front();
+            ++collected;
+            promoteCompletedUndoEntries();
+            continue;
+        }
+
+        PendingUndoEntry* owner = nullptr;
+        for (auto& pe : pendingUndoEntries_) {
+            if (pe.id == front.undoEntryId) {
+                owner = &pe;
+                break;
+            }
+        }
+        std::uint8_t* asyncBuffer = nullptr;
+        UndoTileSnapshot oldSnap;
+        if (owner != nullptr) {   // relecture de resynchronisation (sans entrée) : pas d'instantané à prendre
+            oldSnap = captureSnapshotFromStore(front.key, &asyncBuffer);
+        }
         tileStore_->write(front.key, scratchTileB_.data());
         dirtyKeys_.insert(front.key);
         if (finalMode_ && keyLayerId(front.key) == activeLayerId_) {
@@ -785,29 +1227,24 @@ std::size_t Engine::collectReadyReadbacks(std::size_t maxTiles) {
             }
         }
 
-        const std::size_t snapBytes =
-            (oldSnap.kind == UndoTileSnapshot::Kind::Uniform) ? 4u : oldSnap.data.size();
-
-        for (auto& pe : pendingUndoEntries_) {
-            if (pe.id == front.undoEntryId) {
-                pe.entry.ramBytes += snapBytes;
-                pe.entry.tiles.push_back(std::move(oldSnap));
-                if (pe.remainingTiles > 0u) {
-                    --pe.remainingTiles;
-                }
-                break;
+        if (owner != nullptr) {
+            const std::size_t index = owner->entry.tiles.size();
+            if (asyncBuffer != nullptr) {
+                snapshotWorker_->submit(asyncBuffer, owner->id, index);
+                ++owner->pendingJobs;
+            } else {
+                owner->entry.ramBytes +=
+                    (oldSnap.kind == UndoTileSnapshot::Kind::Uniform) ? 4u : oldSnap.data.size();
+            }
+            owner->entry.tiles.push_back(std::move(oldSnap));
+            if (owner->remainingTiles > 0u) {
+                --owner->remainingTiles;
             }
         }
 
         readbackQueue_.pop_front();
         ++collected;
-
-        while (!pendingUndoEntries_.empty() && pendingUndoEntries_.front().remainingTiles == 0u) {
-            UndoEntry completed = std::move(pendingUndoEntries_.front().entry);
-            pendingUndoEntries_.pop_front();
-            undoStack_.push_back(std::move(completed));
-            enforceUndoLimits();
-        }
+        promoteCompletedUndoEntries();
     }
 
     backend_->pumpReadbacks();
@@ -855,26 +1292,43 @@ int Engine::idle(int budgetUs) {
             if (flushed) {
                 break;
             }
-            // Relecture pas encore prête : au calme, on attend la fin des transferts GPU une fois.
-            backend_->flushReadbacks();
+            // Relecture pas encore prête : au calme, on attend une fois la plus ancienne. Jamais flushReadbacks ici :
+            // il forcerait aussi toutes les relectures différées du dernier trait, une attente par tuile, juste au
+            // moment où l'on repose souvent le doigt.
+            backend_->waitOldestReadback();
             flushed = true;
         } else if (overBudget()) {
             break;
         }
     }
-    if (readbackQueue_.empty() && checkpointDue_ && !strokeActive_ && deferredReplay_.empty() && !overBudget()) {
+    drainSnapshotWorker();
+    // Historique GPU : garder des emplacements libres, et tout passer sur le CPU avant un checkpoint (sans bloquer :
+    // relectures asynchrones, rangées par les tranches suivantes).
+    const bool checkpointWanted = checkpointDue_ && !strokeActive_ && deferredReplay_.empty();
+    if (!strokeActive_ && readbackQueue_.size() < readbackHighWater_) {
+        (void)evictGpuHistory(checkpointWanted, 2u * readbackPerFrame_);
+        // Le magasin rattrape aussi le GPU au calme, par petits lots : la pipette, les miniatures ou un changement
+        // de calque ne trouvent alors presque plus rien à relire d'un coup.
+        syncGpuDirtyToStore(2u * readbackPerFrame_);
+    }
+    const bool workerBusy = snapshotWorker_ && snapshotWorker_->outstanding() > 0u;
+    if (readbackQueue_.empty() && !workerBusy && checkpointWanted && !undoStackHasGpu() && !overBudget()) {
         (void)runCheckpointInternal();
     }
     const bool checkpointPending = checkpointDue_ && !strokeActive_ && deferredReplay_.empty();
-    return (!readbackQueue_.empty() || checkpointPending) ? 1 : 0;
+    const bool syncPending = !gpuDirtyKeys_.empty() && !strokeActive_;
+    return (!readbackQueue_.empty() || workerBusy || checkpointPending || syncPending) ? 1 : 0;
 }
 
 void Engine::flushAndCollectReadbacks() {
-    if (!backendReady() || readbackQueue_.empty()) {
-        return;
+    // Le magasin rattrape d'abord le GPU (tuiles modifiées par l'historique GPU), puis tout est rangé.
+    syncGpuDirtyToStore();
+    if (backendReady() && !readbackQueue_.empty()) {
+        backend_->flushReadbacks();
+        collectReadyReadbacks();
     }
-    backend_->flushReadbacks();
-    collectReadyReadbacks();
+    // L'historique complet est exigé par tous les appelants : on attend aussi les compressions en cours.
+    finishSnapshotWorker();
 }
 
 void Engine::uploadActiveLayerToBackend(bool clearEmptyTiles) {
@@ -1052,6 +1506,9 @@ void Engine::updateFinalTilesForRect(const CanvasRect& r) {
 void Engine::syncBackendLayersAndComposites() {
     if (!backendReady() || !tileStore_) {
         return;
+    }
+    if (!gpuDirtyKeys_.empty()) {
+        flushAndCollectReadbacks();   // le rendu final et les composites se reconstruisent depuis le magasin
     }
     const int activeIdx = findLayerIndex(activeLayerId_);
     finalMode_ = needsFinalMode(activeIdx);
@@ -1738,6 +2195,19 @@ int Engine::setShading(bool on, float tiltRad) {
     return ES_OK;
 }
 
+int Engine::setPerfProfile(const es_perf_profile& p) {
+    if (glInitDone_) {
+        return ES_ERR_STATE;   // l'anneau de relecture est alloué à l'init du rendu
+    }
+    pboRing_ = std::clamp<std::uint32_t>(p.pbo_ring, 4u, 32u);
+    readbackPerFrame_ = std::clamp<std::uint32_t>(p.readback_per_frame, 1u, 8u);
+    readbackHighWater_ = std::clamp<std::uint32_t>(p.readback_high_water, 16u, 512u);
+    undoRamBytesMax_ = std::clamp<std::uint32_t>(p.undo_ram_bytes, 4u * 1024u * 1024u, 128u * 1024u * 1024u);
+    workerBuffers_ = std::min<std::uint32_t>(p.worker_buffers, 32u);   // 0 = compression sur place
+    gpuUndoTiles_ = std::min<std::uint32_t>(p.gpu_undo_tiles, 1024u);   // 0 = historique sur le CPU
+    return ES_OK;
+}
+
 int Engine::setStabilization(float amount) {
     if (!std::isfinite(amount) || amount < 0.0f || amount > 1.0f) {
         return ES_ERR_ARGUMENT;
@@ -2294,6 +2764,35 @@ int Engine::endStroke() {
     // Toutes les tuiles du trait (symétries comprises) ont leur couverture avant la fusion finale.
     ensureSelectionTiles(allBounds);
 
+    // Tuiles touchées, connues avant la fusion : en historique GPU, leur ancien contenu est copié dans l'atlas
+    // (copie GPU, sans synchronisation) avant que commitWet ne l'écrase ; aucune relecture après le trait.
+    scratchTouchedTiles_.clear();
+    if (!scratchSymDabs_.empty() && !allBounds.empty()) {
+        collectTouchedTiles(scratchSymDabs_, cfg_.canvas_w, cfg_.canvas_h, scratchTouchedTiles_);
+    }
+    const std::uint16_t touchedLid = static_cast<std::uint16_t>(strokeLayerId_);
+    bool gpuHistory = false;
+    if (!strokeIsDirect_ && !scratchTouchedTiles_.empty()) {
+        gpuHistory = gpuHistoryUsable() && strokeLayerId_ == activeLayerId_ &&
+                     gpuFreeSlots(scratchTouchedTiles_.size(), scratchGpuSlots_);
+        for (std::size_t i = 0; i < scratchTouchedTiles_.size(); ++i) {
+            const std::uint32_t packed = scratchTouchedTiles_[i];
+            const int tx = static_cast<int>(packed & 0xFFFFu);
+            const int ty = static_cast<int>(packed >> 16);
+            if (gpuHistory) {
+                backend_->gpuSnapshotTile(scratchGpuSlots_[i], tx, ty);
+            } else {
+                // Chemin de référence sur une tuile en retard dans le magasin : la relire d'abord (état d'avant ce
+                // trait), avant les relectures du trait (ordre FIFO), pour que l'instantané d'historique soit juste.
+                const TileKey key =
+                    makeTileKey(touchedLid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
+                if (gpuDirtyKeys_.erase(key) > 0u) {
+                    enqueueTileReadback(key, 0, backend_->requestReadback(tx, ty));
+                }
+            }
+        }
+    }
+
     if (strokeIsDirect_) {
         if (strokeSymmetry_.mode == ES_SYM_NONE) {
             if (scratchEndAllDabs_.size() > directStampedCount_) {
@@ -2335,8 +2834,24 @@ int Engine::endStroke() {
     if (!scratchSymDabs_.empty() && !allBounds.empty()) {
         // Seules les tuiles réellement touchées par un tampon sont relues et entrent dans l'historique
         // (le rectangle englobant d'une diagonale couvrirait beaucoup de tuiles intactes).
-        collectTouchedTiles(scratchSymDabs_, cfg_.canvas_w, cfg_.canvas_h, scratchTouchedTiles_);
-        if (!scratchTouchedTiles_.empty()) {
+        if (gpuHistory) {
+            PendingUndoEntry pending;
+            pending.id = nextUndoEntryId_++;
+            pending.remainingTiles = 0;
+            pending.entry.tiles.reserve(scratchTouchedTiles_.size());
+            for (std::size_t i = 0; i < scratchTouchedTiles_.size(); ++i) {
+                const std::uint32_t packed = scratchTouchedTiles_[i];
+                UndoTileSnapshot snap;
+                snap.key = makeTileKey(touchedLid, static_cast<std::uint16_t>(packed & 0xFFFFu),
+                                       static_cast<std::uint16_t>(packed >> 16));
+                snap.kind = UndoTileSnapshot::Kind::Gpu;
+                snap.gpuSlot = scratchGpuSlots_[i];
+                gpuDirtyKeys_.insert(snap.key);
+                pending.entry.tiles.push_back(std::move(snap));
+            }
+            pendingUndoEntries_.push_back(std::move(pending));
+            promoteCompletedUndoEntries();   // dans l'ordre, derrière d'éventuelles entrées encore relues
+        } else if (!scratchTouchedTiles_.empty()) {
             const std::uint64_t entryId = nextUndoEntryId_++;
 
             PendingUndoEntry pending;
@@ -2396,6 +2911,10 @@ int Engine::applyUndoRedo(bool isUndo) {
 
     UndoEntry entry = std::move(srcStack.back());
     srcStack.pop_back();
+    if (!materializeGpuEntry(entry)) {
+        recomputeUndoRamBytes();
+        return ES_ERR_CORRUPTED;
+    }
 
     UndoEntry inverse;
     inverse.spilled = false;
@@ -2537,6 +3056,10 @@ int Engine::undo() {
     if (!docOpen_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
+    const int fast = tryGpuUndoRedo(true);
+    if (fast >= 0) {
+        return fast;
+    }
     flushAndCollectReadbacks();
     if (undoStack_.empty()) {
         return 0;
@@ -2559,6 +3082,10 @@ int Engine::undo() {
 int Engine::redo() {
     if (!docOpen_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
+    }
+    const int fast = tryGpuUndoRedo(false);
+    if (fast >= 0) {
+        return fast;
     }
     flushAndCollectReadbacks();
     if (redoStack_.empty()) {
@@ -2677,6 +3204,7 @@ int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::v
                 enqueueTileReadback(key, entryId, ticket);
             }
             collectReadyReadbacks();
+            finishSnapshotWorker();
         }
     }
 
@@ -2907,6 +3435,7 @@ int Engine::runCheckpointInternal() {
     if (backendReady()) {
         flushAndCollectReadbacks();
     }
+    finishSnapshotWorker();
 
     // Assure que tout l'historique antérieur au checkpoint survit dans undo.pack.
     spillAllUndoToDisk();
@@ -3020,9 +3549,12 @@ int Engine::glInit() {
     if (backend_ == nullptr) {
         return ES_ERR_STATE;
     }
+    backend_->setReadbackRingSize(static_cast<int>(pboRing_));
+    backend_->setGpuSnapshotCapacity(static_cast<int>(gpuUndoTiles_));
     if (!backend_->init(static_cast<int>(cfg_.canvas_w), static_cast<int>(cfg_.canvas_h))) {
         return ES_ERR_STATE;
     }
+    glInitDone_ = true;
     backend_->setPresentOptions(presentOptions_);
     if (docOpen_) {
         uploadActiveLayerToBackend(false);
@@ -3058,6 +3590,7 @@ void Engine::glRelease() {
         }
         if (backendReady()) {
             flushAndCollectReadbacks();
+            (void)materializeAllGpuHistory();   // l'atlas d'historique est perdu avec le contexte GL
         }
         if (deferredReplay_.empty()) {
             (void)runCheckpointInternal();
@@ -3227,6 +3760,7 @@ void Engine::trim(int level) {
         historyPreview_.reset();
     }
     if (level >= 2) {
+        finishSnapshotWorker();
         spillAllUndoToDisk();
         for (auto& entry : redoStack_) {
             if (!entry.spilled) {

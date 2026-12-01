@@ -282,6 +282,83 @@ TEST(TileStoreTest, ExactRoundTripAllTileKinds) {
     EXPECT_EQ(out, line);
 }
 
+TEST(TileStoreTest, SnapshotSourceGivesStoredBlockWithoutRecompression) {
+    InMemoryColdStorage cold;
+    TileStore store(8, 1024 * 1024, &cold);
+
+    const TileKey kAbsent = makeTileKey(0, 0, 0);
+    const TileKey kUniform = makeTileKey(0, 1, 0);
+    const TileKey kNoise = makeTileKey(0, 2, 0);   // incompressible : brut en WARM
+    const TileKey kLine = makeTileKey(0, 3, 0);    // compressible : LZ4 en WARM
+    const auto uniform = makeUniformTile(12, 34, 56, 200);
+    const auto noise = makeNoiseTile(4242);
+    const auto line = makeLineDrawingTile();
+    store.write(kUniform, uniform.data());
+    store.write(kNoise, noise.data());
+    store.write(kLine, line.data());
+
+    // Décode ce que snapshotSource rend et le compare à read().
+    auto check = [&](TileKey key, const char* label, TileStore::SnapshotSource& src) {
+        std::uint32_t color = 0;
+        const std::uint8_t* hot = nullptr;
+        std::vector<std::uint8_t> payload;
+        src = store.snapshotSource(key, color, hot, payload);
+        std::vector<std::uint8_t> decoded(kTileBytes, 0);
+        switch (src) {
+        case TileStore::SnapshotSource::Empty:
+            break;
+        case TileStore::SnapshotSource::Uniform:
+            for (std::size_t p = 0; p < kTilePixels; ++p) {
+                std::memcpy(decoded.data() + p * 4u, &color, 4);
+            }
+            break;
+        case TileStore::SnapshotSource::HotPixels:
+            ASSERT_NE(hot, nullptr) << label;
+            std::memcpy(decoded.data(), hot, kTileBytes);
+            break;
+        case TileStore::SnapshotSource::Payload:
+            if (payload.size() == kTileBytes) {
+                decoded = payload;
+            } else {
+                ASSERT_EQ(LZ4_decompress_safe(reinterpret_cast<const char*>(payload.data()),
+                                              reinterpret_cast<char*>(decoded.data()),
+                                              static_cast<int>(payload.size()), static_cast<int>(kTileBytes)),
+                          static_cast<int>(kTileBytes)) << label;
+            }
+            break;
+        case TileStore::SnapshotSource::Failed:
+            FAIL() << label << " : lecture impossible";
+        }
+        std::vector<std::uint8_t> expected(kTileBytes, 0);
+        ASSERT_TRUE(store.read(key, expected.data())) << label;
+        EXPECT_EQ(decoded, expected) << label;
+    };
+    TileStore::SnapshotSource src{};
+
+    check(kAbsent, "absente", src);
+    EXPECT_EQ(src, TileStore::SnapshotSource::Empty) << "absente";
+    check(kUniform, "uniforme", src);
+    EXPECT_EQ(src, TileStore::SnapshotSource::Uniform) << "uniforme";
+    check(kNoise, "HOT bruit", src);
+    EXPECT_EQ(src, TileStore::SnapshotSource::HotPixels) << "HOT bruit";
+    check(kLine, "HOT trait", src);
+    EXPECT_EQ(src, TileStore::SnapshotSource::HotPixels) << "HOT trait";
+
+    store.trim(1);
+    ASSERT_EQ(store.state(kLine), TileState::Warm);
+    check(kNoise, "WARM bruit", src);
+    EXPECT_EQ(src, TileStore::SnapshotSource::Payload) << "WARM bruit";
+    check(kLine, "WARM trait", src);
+    EXPECT_EQ(src, TileStore::SnapshotSource::Payload) << "WARM trait";
+
+    store.trim(2);
+    ASSERT_EQ(store.state(kLine), TileState::Cold);
+    check(kNoise, "COLD bruit", src);
+    EXPECT_EQ(src, TileStore::SnapshotSource::Payload) << "COLD bruit";
+    check(kLine, "COLD trait", src);
+    EXPECT_EQ(src, TileStore::SnapshotSource::Payload) << "COLD trait";
+}
+
 TEST(TileStoreTest, LruEvictionHotToWarmToColdWithoutLoss) {
     InMemoryColdStorage cold;
     // Pool de 2 emplacements, arène de 256 Ko (1 bloc brut max en WARM).

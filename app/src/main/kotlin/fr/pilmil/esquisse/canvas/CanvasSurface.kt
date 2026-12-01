@@ -24,6 +24,9 @@ import androidx.graphics.opengl.egl.EGLManager
 import androidx.graphics.opengl.egl.EGLSpec
 import androidx.input.motionprediction.MotionEventPredictor
 import fr.pilmil.esquisse.BuildConfig
+import fr.pilmil.esquisse.engine.DeviceClass
+import fr.pilmil.esquisse.engine.DeviceClassifier
+import fr.pilmil.esquisse.engine.DeviceProfile
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.engine.EsquisseEngine
 import fr.pilmil.esquisse.engine.MemoryBudget
@@ -312,7 +315,25 @@ class EsquisseCanvasView(
 
     // Interrupteurs de diagnostic : variante « mesure » seulement, lus à l'ouverture de la feuille dans
     // <fichiers externes>/diag.txt (lignes « reechant=0 », « prediction=0 », « voile=0 »).
-    private val diagSwitches: Map<String, Boolean> = readDiagSwitches(context)
+    private val diagFile: Map<String, String> = readDiagFile(context)
+    private val diagSwitches: Map<String, Boolean> =
+        diagFile.filterKeys { it != DIAG_PROFILE_KEY }.mapValues { it.value != "0" }
+    /** Classe d'appareil forcée par « profil=modeste|standard|puissant » (variante « mesure » seulement). */
+    private val forcedDeviceClass: DeviceClass? =
+        if (BuildConfig.DIAGNOSTIC_LOGS) DeviceClass.fromId(diagFile[DIAG_PROFILE_KEY]) else null
+    /** Tranche de travail de fond (µs) : celle du profil d'appareil, fixée avant glInit. */
+    @Volatile
+    private var idleSliceUs = DeviceClassifier.profileFor(DeviceClass.MODEST).idleSliceUs
+    /** Régulateur du travail de fond (évolution 17, phase 2) : thread UI. */
+    private var idleGovernor = IdleGovernor(idleSliceUs)
+    /** Budget de la prochaine tranche de travail de fond (µs), choisi par le régulateur sur le thread UI. */
+    @Volatile
+    private var nextIdleBudgetUs = idleSliceUs
+    /** Coût de la dernière image front (drain + rendu, ms), mesuré sur le thread GL. */
+    @Volatile
+    private var lastFrontCostMs = 0.0
+    private var idleFramePosted = false
+    private var lastLoggedMisses = 0
     private val useResampling = diagSwitches["reechant"] ?: USE_DISPLAY_RESAMPLING
     private val useTipPrediction = diagSwitches["prediction"] ?: USE_TIP_PREDICTION
     /** Voile de rafraîchissement pendant le tracé (voir DrawingRefresh). */
@@ -722,6 +743,7 @@ class EsquisseCanvasView(
         }
         if (docOpened && !glInitialized) {
             val t = System.nanoTime()
+            applyPerfProfile()
             if (engine.glInit() == EsquisseConstants.ES_OK) {
                 glInitialized = true
                 engineSetup?.invoke(engine)
@@ -729,6 +751,36 @@ class EsquisseCanvasView(
                 refreshHistoryState()
             }
             logOpen("es_gl_init terminé en %.0f ms".format((System.nanoTime() - t) / 1e6))
+        }
+    }
+
+    /**
+     * Applique le profil d'appareil au moteur, avant glInit (l'anneau de relecture est alloué à l'init). Si le
+     * classement n'est pas fini (premier lancement), la classe modeste vaut pour cette session. Après une première
+     * init, le moteur refuse (ES_ERR_STATE) : le profil reste celui de la session.
+     */
+    private fun applyPerfProfile() {
+        val deviceClass = DeviceProfile.sessionClass(forcedDeviceClass)
+        // Historique GPU (évolution 17, phase 4) : désactivé tant qu'il n'est pas validé sur tablette ; la variante
+        // « mesure » l'active avec « historique_gpu=1 » dans diag.txt.
+        val gpuHistory = BuildConfig.DIAGNOSTIC_LOGS && diagSwitches["historique_gpu"] == true
+        val profile = DeviceClassifier.profileFor(deviceClass).let {
+            if (gpuHistory) it else it.copy(gpuUndoTiles = 0)
+        }
+        val rc = engine.setPerfProfile(profile)
+        if (rc == EsquisseConstants.ES_OK) {
+            idleSliceUs = profile.idleSliceUs
+            post {
+                idleGovernor = IdleGovernor(profile.idleSliceUs)
+                nextIdleBudgetUs = profile.idleSliceUs
+            }
+        }
+        if (BuildConfig.DIAGNOSTIC_LOGS) {
+            android.util.Log.i(
+                "EsqDiag",
+                "profil d'appareil ${deviceClass.id}${if (forcedDeviceClass != null) " (forcé)" else ""}" +
+                    " connu=${DeviceProfile.resolvedClass()?.id} rc=$rc $profile",
+            )
         }
     }
 
@@ -750,7 +802,9 @@ class EsquisseCanvasView(
         scheduleEngineIdle()
     }
     private val idleWork = Runnable {
-        scheduleEngineIdle()
+        // Nouvelle série de tranches après un trait : l'écart avec la dernière image vue n'est pas un manque.
+        idleGovernor.resetFrameClock()
+        postIdleFrame()
     }
 
     private val engineIdleQueued = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -764,13 +818,43 @@ class EsquisseCanvasView(
             if (docOpened && glInitialized && !activeStrokeTrack && commandQueue.isEmpty()) {
                 val ti = System.nanoTime()
                 android.os.Trace.beginSection("esq.idle")
-                more = engine.idle(4000) == 1
+                more = engine.idle(nextIdleBudgetUs) == 1
                 android.os.Trace.endSection()
                 val idleMs = (System.nanoTime() - ti) / 1e6
                 if (idleMs > 15.0) android.util.Log.i("EsqBlock", "engine.idle %.0f ms".format(idleMs))
             }
-            if (more) idleHandler.post { scheduleEngineIdle() }
+            // Tranche suivante à l'image suivante : le régulateur mesure l'écart entre images et dose le budget.
+            if (more) idleHandler.post { postIdleFrame() }
         }
+    }
+
+    private val idleFrameCallback = Choreographer.FrameCallback { frameTimeNanos ->
+        idleFramePosted = false
+        if (destroyed || activeStrokeTrack) return@FrameCallback
+        val nominal = nominalFrameMs()
+        idleGovernor.onFrame(frameTimeNanos / 1_000_000.0, nominal)
+        nextIdleBudgetUs = idleGovernor.budgetUs(nominal, lastFrontCostMs)
+        if (BuildConfig.DIAGNOSTIC_LOGS && idleGovernor.missedFrames != lastLoggedMisses) {
+            lastLoggedMisses = idleGovernor.missedFrames
+            android.util.Log.i(
+                "EsqDiag",
+                "régulateur : image manquée (%d), facteur %.3f, tranche %d µs".format(
+                    lastLoggedMisses, idleGovernor.factor, nextIdleBudgetUs,
+                ),
+            )
+        }
+        scheduleEngineIdle()
+    }
+
+    private fun postIdleFrame() {
+        if (destroyed || activeStrokeTrack || idleFramePosted) return
+        idleFramePosted = true
+        choreographer.postFrameCallback(idleFrameCallback)
+    }
+
+    private fun nominalFrameMs(): Double {
+        val rate = display?.refreshRate ?: 60f
+        return 1000.0 / (if (rate > 1f) rate.toDouble() else 60.0)
     }
 
     private fun scheduleIdleWork() {
@@ -1072,6 +1156,7 @@ class EsquisseCanvasView(
             engine.renderFront(view, glPredicted)
         }
         val t2 = System.nanoTime()
+        lastFrontCostMs = (t2 - t0) / 1e6
         // Diagnostic du début de trait : debug et variante « mesure » seulement.
         if (BuildConfig.DIAGNOSTIC_LOGS && glStrokeDownT >= 0 && glStartFrames < 4) {
             glStartFrames++
@@ -1452,14 +1537,18 @@ private const val USE_TIP_PREDICTION = true
  */
 private const val USE_DISPLAY_RESAMPLING = true
 
-private fun readDiagSwitches(context: android.content.Context): Map<String, Boolean> {
+/** Clé de diag.txt qui force la classe d'appareil (valeur texte, pas 0/1). */
+private const val DIAG_PROFILE_KEY = "profil"
+
+/** Lignes « clé=valeur » de diag.txt ; vide hors variante « mesure ». */
+private fun readDiagFile(context: android.content.Context): Map<String, String> {
     if (!BuildConfig.DIAGNOSTIC_LOGS) return emptyMap()
     return runCatching {
         val f = java.io.File(context.getExternalFilesDir(null), "diag.txt")
         if (!f.exists()) return emptyMap()
         f.readLines().mapNotNull { line ->
             val parts = line.trim().split('=')
-            if (parts.size == 2) parts[0].trim() to (parts[1].trim() != "0") else null
+            if (parts.size == 2) parts[0].trim() to parts[1].trim() else null
         }.toMap().also { android.util.Log.i("EsqDiag", "interrupteurs $it") }
     }.getOrDefault(emptyMap())
 }

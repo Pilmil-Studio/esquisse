@@ -96,6 +96,9 @@ public:
     // Émet les relectures que le rendu a différées faute d'emplacement libre (jamais bloquant). Par défaut : rien.
     // Un ticket rend toujours le contenu du calque actif au moment de requestReadback.
     virtual void pumpReadbacks() {}
+    // Attend la plus ancienne relecture en cours, sans forcer celles que le rendu a différées (travail de fond).
+    // Par défaut : flushReadbacks().
+    virtual void waitOldestReadback() { flushReadbacks(); }
 
     // --- Composites below / above, reconstruits tuile par tuile (§6.5) --------------------------
     enum class Composite { Below, Above };
@@ -125,6 +128,32 @@ public:
     virtual void stampDirect(const Dab* dabs, int n, const DirectParams& params) = 0;
     // Annule l'effet des stampDirect du trait en cours sur ce rectangle en rechargeant les tuiles d'avant :
     // l'appelant renvoie lui-même les tuiles par uploadActiveTile. (Aucune méthode dédiée.)
+
+    // --- Profil d'appareil (évolution 17, phase 1) --------------------------------------------------
+    // Nombre d'emplacements de relecture asynchrone (anneau PBO), pris en compte au prochain init().
+    // Implémentation par défaut : sans effet (le rendu CPU relit sans anneau).
+    virtual void setReadbackRingSize(int slots) { (void)slots; }
+
+    // --- Historique récent sur le GPU (évolution 17, phase 4) ---------------------------------------
+    // Atlas d'emplacements de 256×256 qui gardent l'ancien contenu de tuiles du calque actif. Capacité demandée avant
+    // init() ; gpuSnapshotCapacity() donne la capacité réelle après init() (0 = fonction absente, rendu CPU par défaut).
+    virtual void setGpuSnapshotCapacity(int slots) { (void)slots; }
+    virtual int gpuSnapshotCapacity() const { return 0; }
+    // Copie la tuile (tx, ty) du calque actif dans l'emplacement (copie GPU, sans synchronisation CPU).
+    virtual void gpuSnapshotTile(int slot, int tx, int ty) { (void)slot; (void)tx; (void)ty; }
+    // Échange le contenu de l'emplacement et de la tuile (tx, ty) du calque actif (annuler / rétablir).
+    virtual void gpuSwapTile(int slot, int tx, int ty) { (void)slot; (void)tx; (void)ty; }
+    // Relecture asynchrone d'un emplacement (tuile (tx, ty) pour le découpage au bord de la toile) ; lue par
+    // pollReadback comme les autres. Un ticket rend le contenu de l'emplacement au moment de la demande.
+    virtual ReadbackTicket requestGpuSnapshotReadback(int slot, int tx, int ty) {
+        (void)slot; (void)tx; (void)ty;
+        return 0;
+    }
+    // Relecture immédiate (bloquante) d'un emplacement vers out (kTileBytes octets).
+    virtual bool readGpuSnapshotNow(int slot, int tx, int ty, std::uint8_t* out) {
+        (void)slot; (void)tx; (void)ty; (void)out;
+        return false;
+    }
 
     // --- Affichage (v2) -----------------------------------------------------------------------------
     virtual void setPresentOptions(const PresentOptions& options) = 0;
