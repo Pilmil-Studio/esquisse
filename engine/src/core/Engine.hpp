@@ -269,7 +269,7 @@ private:
     // Historique récent sur le GPU (évolution 17, phase 4).
     bool gpuHistoryUsable() const;
     bool gpuFreeSlots(std::size_t want, std::vector<int>& out);
-    void syncGpuDirtyToStore();
+    void syncGpuDirtyToStore(std::size_t maxTiles = static_cast<std::size_t>(-1));
     bool materializeGpuEntry(UndoEntry& entry);
     bool materializeAllGpuHistory();
     static bool entryHasGpu(const UndoEntry& entry) noexcept;

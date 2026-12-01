@@ -762,6 +762,66 @@ TEST(EngineTest, GpuHistoryIdleCheckpointMatchesReference) {
     EXPECT_EQ(run(16u), run(0u));
 }
 
+// Arrêt brutal (destruction sans es_doc_close) avec l'historique GPU actif : la reprise par le journal redonne le
+// même dessin et le même historique qu'en chemin de référence ; idem en rattrapant le magasin en tâche de fond.
+TEST(EngineTest, GpuHistoryBrutalShutdownRecoveryMatchesReference) {
+    auto run = [](std::uint32_t gpuTiles, bool idleBetween) {
+        std::vector<std::uint64_t> trace;
+        test::TempDir dir;
+        const es_config cfg = makeConfig(512, 512);
+        {
+            test::FakeBackend backend(1);
+            es_engine* e = es_engine_create(&cfg, &backend);
+            const es_perf_profile prof = gpuProfile(gpuTiles);
+            EXPECT_EQ(es_set_perf_profile(e, &prof), ES_OK);
+            EXPECT_EQ(es_gl_init(e), ES_OK);
+            EXPECT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+            for (int i = 0; i < 7; ++i) {
+                const float o = static_cast<float>(i) * 60.0f;
+                drawSimpleStroke(e, (i % 2 == 0) ? ES_BRUSH_PEN : ES_BRUSH_BRUSH, 20.0f + o, 40.0f, 490.0f - o, 470.0f,
+                                 0xFF000000u | (0x51A2C3u * static_cast<std::uint32_t>(i + 1)), 11.0f, 0.9f,
+                                 static_cast<std::uint64_t>(i + 21), 400.0 * i);
+                if (i == 3 || i == 5) {
+                    EXPECT_EQ(es_undo(e), 1);
+                    EXPECT_EQ(es_undo(e), 1);
+                    EXPECT_EQ(es_redo(e), 1);
+                }
+                if (idleBetween) {
+                    (void)es_idle(e, 400);
+                }
+            }
+            const auto h = activeHashes(backend, 2, 2);
+            trace.insert(trace.end(), h.begin(), h.end());
+            es_engine_destroy(e);   // sans fermeture : la reprise passera par le journal
+        }
+        {
+            test::FakeBackend backend(0);
+            es_engine* e = es_engine_create(&cfg, &backend);
+            EXPECT_EQ(es_gl_init(e), ES_OK);
+            EXPECT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+            while (es_idle(e, 1000) == 1) {
+            }
+            const auto h = activeHashes(backend, 2, 2);
+            trace.insert(trace.end(), h.begin(), h.end());
+            int undone = 0;
+            while (es_undo(e) == 1) {
+                ++undone;
+                const auto hu = activeHashes(backend, 2, 2);
+                trace.insert(trace.end(), hu.begin(), hu.end());
+            }
+            trace.push_back(static_cast<std::uint64_t>(undone));
+            EXPECT_EQ(es_doc_close(e), ES_OK);
+            es_engine_destroy(e);
+        }
+        return trace;
+    };
+    for (const bool idle : {false, true}) {
+        const auto reference = run(0u, idle);
+        EXPECT_EQ(run(64u, idle), reference) << "tâche de fond " << idle;
+        EXPECT_EQ(run(2u, idle), reference) << "atlas 2, tâche de fond " << idle;
+    }
+}
+
 TEST(EngineTest, PerfProfileRulesAndLz4Bench) {
     test::TempDir dir;
     test::FakeBackend backend(0);

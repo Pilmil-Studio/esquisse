@@ -984,7 +984,7 @@ bool Engine::gpuFreeSlots(std::size_t want, std::vector<int>& out) {
     return true;
 }
 
-void Engine::syncGpuDirtyToStore() {
+void Engine::syncGpuDirtyToStore(std::size_t maxTiles) {
     if (gpuDirtyKeys_.empty()) {
         return;
     }
@@ -992,10 +992,13 @@ void Engine::syncGpuDirtyToStore() {
         gpuDirtyKeys_.clear();   // plus de GPU : rien à rattraper (le contexte a été rendu après matérialisation)
         return;
     }
-    for (const TileKey key : gpuDirtyKeys_) {
+    // Relectures non bloquantes ; l'historique, lui, reste sur le GPU (annuler reste instantané).
+    std::size_t n = 0;
+    for (auto it = gpuDirtyKeys_.begin(); it != gpuDirtyKeys_.end() && n < maxTiles; ++n) {
+        const TileKey key = *it;
+        it = gpuDirtyKeys_.erase(it);
         enqueueTileReadback(key, 0, backend_->requestReadback(keyTx(key), keyTy(key)));
     }
-    gpuDirtyKeys_.clear();
 }
 
 bool Engine::materializeGpuEntry(UndoEntry& entry) {
@@ -1022,10 +1025,38 @@ bool Engine::materializeGpuEntry(UndoEntry& entry) {
 }
 
 bool Engine::materializeAllGpuHistory() {
+    // Une étape dont un instantané n'a pas pu être relu ne doit jamais être appliquée (le résultat serait faux) :
+    // elle est retirée de l'historique avec toutes les étapes plus anciennes, l'historique restant cohérent.
     bool ok = true;
-    for (auto& e : undoStack_) ok = materializeGpuEntry(e) && ok;
-    for (auto& e : redoStack_) ok = materializeGpuEntry(e) && ok;
-    for (auto& pe : pendingUndoEntries_) ok = materializeGpuEntry(pe.entry) && ok;
+    std::size_t dropUndo = 0;
+    for (std::size_t i = 0; i < undoStack_.size(); ++i) {
+        if (!materializeGpuEntry(undoStack_[i])) {
+            ok = false;
+            dropUndo = i + 1;
+        }
+    }
+    bool pendingFailed = false;
+    for (auto it = pendingUndoEntries_.begin(); it != pendingUndoEntries_.end();) {
+        if (!materializeGpuEntry(it->entry)) {
+            ok = false;
+            pendingFailed = true;
+            it = pendingUndoEntries_.erase(it);   // ses relectures éventuelles seront ignorées (entrée introuvable)
+        } else {
+            ++it;
+        }
+    }
+    if (pendingFailed) {
+        dropUndo = undoStack_.size();
+    }
+    undoStack_.erase(undoStack_.begin(), undoStack_.begin() + static_cast<std::ptrdiff_t>(dropUndo));
+    bool redoFailed = false;
+    for (auto& e : redoStack_) {
+        redoFailed = !materializeGpuEntry(e) || redoFailed;
+    }
+    if (redoFailed) {
+        ok = false;
+        redoStack_.clear();
+    }
     recomputeUndoRamBytes();
     return ok;
 }
@@ -1276,13 +1307,17 @@ int Engine::idle(int budgetUs) {
     const bool checkpointWanted = checkpointDue_ && !strokeActive_ && deferredReplay_.empty();
     if (!strokeActive_ && readbackQueue_.size() < readbackHighWater_) {
         (void)evictGpuHistory(checkpointWanted, 2u * readbackPerFrame_);
+        // Le magasin rattrape aussi le GPU au calme, par petits lots : la pipette, les miniatures ou un changement
+        // de calque ne trouvent alors presque plus rien à relire d'un coup.
+        syncGpuDirtyToStore(2u * readbackPerFrame_);
     }
     const bool workerBusy = snapshotWorker_ && snapshotWorker_->outstanding() > 0u;
     if (readbackQueue_.empty() && !workerBusy && checkpointWanted && !undoStackHasGpu() && !overBudget()) {
         (void)runCheckpointInternal();
     }
     const bool checkpointPending = checkpointDue_ && !strokeActive_ && deferredReplay_.empty();
-    return (!readbackQueue_.empty() || workerBusy || checkpointPending) ? 1 : 0;
+    const bool syncPending = !gpuDirtyKeys_.empty() && !strokeActive_;
+    return (!readbackQueue_.empty() || workerBusy || checkpointPending || syncPending) ? 1 : 0;
 }
 
 void Engine::flushAndCollectReadbacks() {

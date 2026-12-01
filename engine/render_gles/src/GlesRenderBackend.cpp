@@ -1680,7 +1680,7 @@ bool GlesRenderBackendImpl::createGpuAtlas() noexcept {
         // Pas assez de mémoire graphique : l'historique reste sur le CPU, sans échec de l'init.
         if (atlasFbo_ != 0) { glDeleteFramebuffers(1, &atlasFbo_); atlasFbo_ = 0; }
         if (atlasTex_ != 0) { glDeleteTextures(1, &atlasTex_); atlasTex_ = 0; }
-        while (glGetError() != GL_NO_ERROR) {
+        for (int i = 0; i < 16 && glGetError() != GL_NO_ERROR; ++i) {
         }
         return true;
     }
