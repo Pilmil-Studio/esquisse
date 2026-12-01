@@ -60,6 +60,9 @@ class DisplayResampler(private val capacity: Int = DEFAULT_CAPACITY) {
     /** Nombre d'échantillons réels en attente (tampon + débordement). */
     val pendingCount: Int get() = size + spill.count
 
+    /** Date du dernier échantillon émis vers le moteur. */
+    val lastSentMs: Double get() = lastSentT
+
     /** Retard `d` courant, en ms. */
     val delayMs: Double
         get() {

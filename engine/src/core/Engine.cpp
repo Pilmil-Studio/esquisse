@@ -3078,7 +3078,10 @@ void Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
     scratchScreenOnly_.clear();
     if (strokeActive_ && !strokeIsDirect_) {
         scratchRawScreen_ = strokeProvisionalDabs_;
-        if (predicted != nullptr && n > 0) {
+        // Prédiction ignorée quand la pointe ne doit pas suivre le doigt : forme reconnue, corde tirée.
+        const bool usePrediction =
+            predicted != nullptr && n > 0 && !strokeQuickShapeApplied_ && input_.stringPullDp() <= 0.0f;
+        if (usePrediction) {
             scratchBrushSamples_.clear();
             scratchBrushSamples_.reserve(static_cast<std::size_t>(n));
             for (int i = 0; i < n; ++i) {
@@ -3102,10 +3105,12 @@ void Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
                 // Aperçu constant (aucune copie du constructeur) : tampons identiques à add() sur une copie.
                 strokeBuilder_.preview(scratchBrushSamples_.data(), static_cast<int>(scratchBrushSamples_.size()),
                                        scratchPreviewCommitted_, scratchPreviewProvisional_);
-                scratchRawScreen_.insert(scratchRawScreen_.end(), scratchPreviewCommitted_.begin(),
-                                         scratchPreviewCommitted_.end());
-                scratchRawScreen_.insert(scratchRawScreen_.end(), scratchPreviewProvisional_.begin(),
-                                         scratchPreviewProvisional_.end());
+                // Comme pour la queue vive : l'aperçu réévalue le dernier segment ouvert, il remplace le provisoire.
+                if (!scratchPreviewCommitted_.empty() || !scratchPreviewProvisional_.empty()) {
+                    scratchRawScreen_.assign(scratchPreviewCommitted_.begin(), scratchPreviewCommitted_.end());
+                    scratchRawScreen_.insert(scratchRawScreen_.end(), scratchPreviewProvisional_.begin(),
+                                             scratchPreviewProvisional_.end());
+                }
             }
         }
         // Sans prédiction : la queue vive relie le dernier point émis au doigt (au rayon de zone morte près),

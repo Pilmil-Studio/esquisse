@@ -32,6 +32,7 @@ import fr.pilmil.esquisse.input.GestureArbiter
 import fr.pilmil.esquisse.input.GestureEvent
 import fr.pilmil.esquisse.input.InteractionMode
 import fr.pilmil.esquisse.input.DisplayResampler
+import fr.pilmil.esquisse.input.TipPredictor
 import fr.pilmil.esquisse.input.MotionEventConverter
 import fr.pilmil.esquisse.input.PointerTool
 import fr.pilmil.esquisse.input.PressureCurve
@@ -306,6 +307,7 @@ class EsquisseCanvasView(
 
     /** Tampon des échantillons de tracé rééchantillonnés au rythme de l'affichage (thread UI uniquement). */
     private val resampler = DisplayResampler()
+    private val tipPredictor = TipPredictor()
     private val moveScratch = RawSampleBuffer(64)
 
     /**
@@ -404,6 +406,8 @@ class EsquisseCanvasView(
                 lastStrokeTMs = tMs
                 if (USE_DISPLAY_RESAMPLING) {
                     resampler.begin(sx, sy, tMs, pressure, touchMajor, tilt, orientation)
+                    tipPredictor.reset()
+                    tipPredictor.add(sx, sy, tMs, pressure, touchMajor, tilt, orientation)
                 }
                 post { onStrokeDrawingChanged(true) }
                 val batch = acquireBatch()
@@ -781,8 +785,10 @@ class EsquisseCanvasView(
                         val batch = acquireBatch()
                         resampler.drain(frameMs, batch.samples)
                         if (batch.samples.count == 0) resampler.holdSample(frameMs, batch.samples)
-                        if (batch.samples.count > 0) {
-                            if (BuildConfig.DIAGNOSTIC_LOGS) publishTip(batch.samples)
+                        // Pas de prédiction doigt posé en mode « forme tenue » ou hors tracé : le moteur filtre aussi.
+                        if (USE_TIP_PREDICTION) tipPredictor.predict(frameMs, resampler.lastSentMs, batch.predicted)
+                        if (batch.samples.count > 0 || batch.predicted.count > 0) {
+                            if (BuildConfig.DIAGNOSTIC_LOGS && batch.samples.count > 0) publishTip(batch.samples)
                             commandQueue.add(batch)
                         } else {
                             recycleBatch(batch)
@@ -932,7 +938,11 @@ class EsquisseCanvasView(
                         glLastSampleT = batch.samples.timestamps[batch.samples.count - 1]
                     }
                     if (batch.predicted.count > 0 || batch.samples.count > 0) {
-                        if (USE_MOTION_PREDICTION) glPredicted.copyFrom(batch.predicted) else glPredicted.clear()
+                        if (USE_MOTION_PREDICTION || USE_TIP_PREDICTION) {
+                            glPredicted.copyFrom(batch.predicted)
+                        } else {
+                            glPredicted.clear()
+                        }
                     }
                     if (batch.isEnd && engine.strokeEnd() == EsquisseConstants.ES_OK) {
                         endedStroke = true
@@ -1180,7 +1190,12 @@ class EsquisseCanvasView(
                 lastStrokeOrientation = samples.floats[b + 5]
                 lastStrokeTMs = samples.timestamps[n - 1]
             }
-            if (batch != null) commandQueue.add(batch) else resampler.push(moveScratch)
+            if (batch != null) {
+                commandQueue.add(batch)
+            } else {
+                resampler.push(moveScratch)
+                if (USE_TIP_PREDICTION) tipPredictor.add(moveScratch)
+            }
             ensureFrameCallback()
         }
         if (action == TouchAction.UP || action == TouchAction.CANCEL) {
@@ -1380,6 +1395,9 @@ class EsquisseCanvasView(
  * un trait régulier sans prédiction (0,10 px/ms, aucun recul). Gain perdu : une image environ.
  */
 private const val USE_MOTION_PREDICTION = false
+
+/** PROTOTYPE : pointe prédite par [TipPredictor] (affichage seul), pour réduire la traîne derrière le doigt. */
+private const val USE_TIP_PREDICTION = true
 
 /**
  * Rééchantillonnage des échantillons de tracé au rythme de l'affichage (DisplayResampler) : Android livre 0 à 3
