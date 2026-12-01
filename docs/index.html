@@ -3,42 +3,37 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Esquisse : dessiner sur tablette, sans pub, sans compte, sans Internet</title>
-<meta name="description" content="Esquisse est une appli de dessin gratuite pour tablette et téléphone Android : sans publicité, sans compte, sans Internet, et assez légère pour une vieille tablette. Au doigt ou au stylet.">
+<title>Esquisse : un carnet de dessin pour tablette et téléphone Android</title>
+<meta name="description" content="Esquisse est une appli de dessin libre pour tablette et téléphone Android, au doigt ou au stylet, pensée pour les appareils modestes. Gratuite, sans publicité, sans compte, sans Internet.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Esquisse : dessiner sur tablette, sans pub, sans compte, sans Internet">
-<meta property="og:description" content="Une appli de dessin simple, gratuite et hors ligne, qui tourne même sur une tablette modeste.">
+<meta property="og:title" content="Esquisse : un carnet de dessin pour tablette et téléphone Android">
+<meta property="og:description" content="Dessinez au doigt ou au stylet, même sur une tablette modeste. Version d'essai à installer depuis GitHub.">
 <meta property="og:url" content="https://pilmil-studio.github.io/esquisse/">
+<meta property="og:image" content="https://pilmil-studio.github.io/esquisse/icon-512.png">
 <link rel="canonical" href="https://pilmil-studio.github.io/esquisse/">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231E6B7B'/%3E%3Cpath d='M18 46c8-4 14-14 28-28l4 4c-14 14-24 20-28 28z' fill='%23F7F4EE'/%3E%3C/svg%3E">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="pilmil.css">
 <script>document.documentElement.classList.add("js")</script>
 <style>
 :root {
-  --bg: #F7F4EE; --fg: #181A1F; --muted: #565B64; --line: #DDD6C8;
-  --accent: #1E6B7B; --accent-solid: #1E6B7B; --warm: #B85D38; --on-accent: #FFFFFF;
-  --panel: color-mix(in srgb, #000 3%, transparent);
-  --card: color-mix(in srgb, var(--accent-solid) 7%, var(--bg));
-  --serif: 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  --pm-accent: #1E6B7B; --pm-on-accent: #FFFFFF; --pm-bg: #F7F4EE; --pm-surface: #FFFDF9;
+  --pm-fg: #181A1F; --pm-muted: #565B64; --pm-line: #DDD6C8;
+  --accent-solid: #1E6B7B; --warm: #B85D38; --on-accent: #FFFFFF;
   --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   color-scheme: light;
   --step--1: clamp(.875rem, .85rem + .12vw, .9375rem);
   --step-0: clamp(1.0625rem, 1.03rem + .15vw, 1.125rem);
   --step-1: clamp(1.125rem, 1.07rem + .25vw, 1.25rem);
   --step-2: clamp(1.25rem, 1.15rem + .5vw, 1.5rem);
-  --step-3: clamp(1.6rem, 1.3rem + 1.4vw, 2.3rem);
-  --step-4: clamp(2.2rem, 1.55rem + 3.2vw, 3.8rem);
-  --space-1: .5rem; --space-2: .75rem; --space-3: 1rem; --space-4: 1.5rem; --space-5: 2.5rem; --space-6: 4rem;
-  --radius-s: 8px; --radius-m: 20px; --radius-l: 28px; --radius-pill: 999px;
-  --border: 1px solid var(--line);
-  --shadow-s: 0 1px 2px rgb(0 0 0 / .08), 0 4px 14px rgb(0 0 0 / .08);
+  --step-4: clamp(2.2rem, 1.7rem + 2.4vw, 3.4rem);
+  --space-1: .5rem; --space-2: .75rem; --space-3: 1rem; --space-4: 1.5rem; --space-5: 2.5rem;
+  --radius-s: 8px; --radius-l: 28px; --radius-pill: 999px;
   --shadow-m: 0 28px 64px -20px rgb(0 0 0 / .32);
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #161719; --fg: #F0EEE9; --muted: #A3A8B2; --line: #2B2E35;
-    --accent: #67C3D4; --accent-solid: #1E6B7B; --warm: #E08E6B;
-    --panel: color-mix(in srgb, #fff 5%, transparent);
-    --card: color-mix(in srgb, var(--accent-solid) 14%, var(--bg));
+    --pm-accent: #67C3D4; --pm-on-accent: #0F1416; --pm-bg: #161719; --pm-surface: #1E2023;
+    --pm-fg: #F0EEE9; --pm-muted: #A3A8B2; --pm-line: #2B2E35; --warm: #E08E6B;
     color-scheme: dark;
   }
 }
@@ -46,73 +41,43 @@
 html { scroll-behavior: smooth; }
 body {
   margin: 0;
-  background-color: var(--bg);
+  background-color: var(--pm-bg);
   background-image:
     radial-gradient(48rem 34rem at 92% -6%, color-mix(in srgb, var(--accent-solid) 22%, transparent), transparent 62%),
     radial-gradient(44rem 32rem at -8% 24%, color-mix(in srgb, var(--warm) 14%, transparent), transparent 62%),
     radial-gradient(46rem 34rem at 100% 72%, color-mix(in srgb, var(--accent-solid) 12%, transparent), transparent 62%);
   background-repeat: no-repeat;
-  color: var(--fg);
+  color: var(--pm-fg);
   font-family: var(--sans);
   font-size: var(--step-0);
   line-height: 1.6;
 }
 a { color: inherit; }
-:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
-.wrap { max-width: 1060px; margin: 0 auto; padding-inline: var(--space-3); }
+:focus-visible { outline: 3px solid var(--pm-accent); outline-offset: 3px; border-radius: 6px; }
+h1, h2, h3 { font-family: var(--pm-display); text-wrap: balance; }
+code { overflow-wrap: anywhere; font-size: .9em; }
 .top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding-block: var(--space-2); flex-wrap: wrap; }
-.brand { font-family: var(--serif); font-weight: 700; font-size: var(--step-2); text-decoration: none; }
-.nav { display: flex; gap: var(--space-3) var(--space-4); flex-wrap: wrap; font-size: var(--step--1); color: var(--muted); }
+.brand { display: inline-flex; align-items: center; gap: .6rem; min-height: 44px; font-family: var(--pm-display); font-weight: 700; font-size: var(--step-2); text-decoration: none; }
+.brand img { width: 36px; height: 36px; border-radius: 9px; }
+.nav { display: flex; gap: 0 var(--space-4); flex-wrap: wrap; font-size: var(--step--1); color: var(--pm-muted); }
 .nav a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
-.nav a:hover { color: var(--fg); text-decoration: underline; }
+.nav a:hover { color: var(--pm-fg); text-decoration: underline; }
 .skip { position: absolute; left: var(--space-3); top: -4rem; z-index: 10; display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--space-3); border-radius: var(--radius-s); background: var(--accent-solid); color: var(--on-accent); font-weight: 700; text-decoration: none; }
 .skip:focus { top: var(--space-1); }
 
-.hero { display: grid; gap: var(--space-5); padding-block: var(--space-4) var(--space-5); align-items: center; }
-@media (min-width: 860px) { .hero { grid-template-columns: 1.15fr .85fr; } }
-.kicker { font-size: var(--step--1); font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin: 0 0 var(--space-2); }
-h1, h2, h3 { font-family: var(--serif); text-wrap: balance; }
-h1 { font-size: var(--step-4); line-height: 1.05; letter-spacing: -.02em; margin: 0; }
-.lead { color: var(--muted); font-size: var(--step-1); max-width: 36em; margin: var(--space-4) 0 0; }
-.cta { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-4); }
-.btn { display: inline-flex; align-items: center; min-height: 3rem; padding: 0 var(--space-4); border-radius: var(--radius-pill); font-weight: 700; text-decoration: none; border: 1px solid var(--muted); }
-.btn.primary { background: var(--accent-solid); border-color: var(--accent-solid); color: var(--on-accent); }
-.btn:hover { border-color: var(--fg); }
-.btn.primary:hover { filter: brightness(1.08); }
-.meta-note { margin: var(--space-3) 0 0; color: var(--muted); font-size: var(--step--1); }
-
-.hero-art {
-  justify-self: center;
-  width: min(360px, 100%);
-  border-radius: var(--radius-l);
-  border: var(--border);
-  background: #F7F4EE;
-  color: #181A1F;
-  padding: var(--space-3);
-  box-shadow: var(--shadow-m);
-}
-.hero-art svg { display: block; width: 100%; height: auto; }
-
-section { padding-block: var(--space-4); }
-h2 { font-size: var(--step-3); line-height: 1.1; margin: 0 0 var(--space-1); }
-.sub { color: var(--muted); margin: 0 0 var(--space-4); max-width: 60ch; }
-.cards { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
-.card { padding: var(--space-4); border-radius: var(--radius-m); border: var(--border); background: var(--card); min-width: 0; }
-.card h3 { margin: 0 0 var(--space-1); font-size: var(--step-1); }
-.card p { margin: 0; color: var(--muted); font-size: var(--step-0); line-height: 1.5; }
-
-.modes { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
-.mode-box { padding: var(--space-4); border-radius: var(--radius-m); border: var(--border); background: var(--panel); }
-.mode-box h3 { margin: 0 0 var(--space-2); font-size: var(--step-2); }
-.mode-box ul { margin: 0; padding-left: 1.2em; color: var(--muted); }
-.mode-box li { margin-bottom: .45rem; }
-
-.rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); border-top: var(--border); list-style: none; padding: 0; margin: 0; }
-.rules li { padding: var(--space-3) var(--space-3) var(--space-3) 0; border-bottom: var(--border); min-width: 0; }
-.rules strong { display: block; font-size: var(--step-1); }
-.rules span { color: var(--muted); font-size: var(--step--1); }
+/* Accroche et simulateur côte à côte */
+.hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); padding-block: var(--space-4) var(--space-5); align-items: center; }
+@media (min-width: 940px) { .hero { grid-template-columns: minmax(0, .82fr) minmax(0, 1.18fr); } }
+.kicker { font-size: var(--step--1); font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--pm-accent); margin: 0 0 var(--space-2); }
+h1 { font-size: var(--step-4); line-height: 1.05; letter-spacing: -.02em; margin: 0 0 0; }
+.lead { color: var(--pm-muted); font-size: var(--step-1); max-width: 32em; margin: var(--space-3) 0 var(--space-4); }
+.meta-note { margin: var(--space-3) 0 0; color: var(--pm-muted); font-size: var(--step--1); }
+.pledges { list-style: none; padding: 0; margin: var(--space-4) 0 0; display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; border-block: 1px solid var(--pm-line); padding-block: var(--space-2); font-weight: 700; font-size: var(--step--1); }
+.pledges li::before { content: "✓ "; color: var(--pm-accent); }
 
 /* Simulateur */
+.pad-wrap { min-width: 0; margin: 0; }
+.pad-wrap figcaption { margin: var(--space-2) 0 0; color: var(--pm-muted); font-size: var(--step--1); text-align: center; }
 .pad-shell {
   border: 6px solid #24262B;
   border-radius: var(--radius-l);
@@ -146,27 +111,11 @@ h2 { font-size: var(--step-3); line-height: 1.1; margin: 0 0 var(--space-1); }
   font-weight: 600;
   cursor: pointer;
 }
-.pad-btn[aria-pressed="true"] {
-  background: #1E6B7B;
-  border-color: #67C3D4;
-  color: #FFFFFF;
-}
+.pad-btn[aria-pressed="true"] { background: #1E6B7B; border-color: #67C3D4; color: #FFFFFF; }
 .pad-btn:hover { border-color: #9AA1AE; }
-.swatch {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: 2px solid transparent;
-  cursor: pointer;
-  padding: 0;
-}
+.swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid #5A5F6B; cursor: pointer; padding: 0; }
 .swatch[aria-pressed="true"] { border-color: #FFFFFF; transform: scale(1.1); }
-.pad-stage {
-  position: relative;
-  background: #F7F4EE;
-  touch-action: none;
-  cursor: crosshair;
-}
+.pad-stage { position: relative; background: #F7F4EE; touch-action: none; cursor: crosshair; }
 .pad-stage canvas { display: block; width: 100%; height: 380px; }
 .pad-foot {
   display: flex;
@@ -182,285 +131,375 @@ h2 { font-size: var(--step-3); line-height: 1.1; margin: 0 0 var(--space-1); }
 }
 .pad-foot label { display: inline-flex; align-items: center; gap: .45rem; }
 .pad-foot input[type="range"] { width: 96px; accent-color: #67C3D4; }
-
-.foot { border-top: var(--border); padding-block: var(--space-4) var(--space-5); color: var(--muted); font-size: var(--step--1); display: grid; gap: var(--space-2); }
-.foot p { margin: 0; line-height: 2.4; }
-.foot a { color: var(--fg); display: inline-block; line-height: 1.2; padding-block: 12px; margin-block: -12px; }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
-@media print { body { background: #fff; color: #000; } .nav, .skip, .cta, #simulateur { display: none; } a, .sub, .lead, .card p, .rules span, .foot { color: #000; } }
-
-/* Besoins */
-.need { display: grid; gap: var(--space-3) var(--space-5); padding-block: var(--space-5); border-top: var(--border); align-items: start; }
-@media (min-width: 760px) { .need { grid-template-columns: 1fr 1.25fr; } }
-.need .num { font-family: var(--serif); color: var(--warm); font-weight: 700; letter-spacing: .08em; font-size: var(--step--1); text-transform: uppercase; margin: 0 0 var(--space-1); }
-.need h3 { font-size: var(--step-3); line-height: 1.12; margin: 0; }
-.need .body p { margin: 0 0 var(--space-3); }
-.need .body ul { margin: 0; padding-left: 1.2em; color: var(--muted); }
-.need .body li { margin-bottom: .4rem; }
-.need .body li strong { color: var(--fg); }
-.steps { counter-reset: s; list-style: none; padding: 0; margin: 0; display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
-.steps li { counter-increment: s; padding: var(--space-4); border-radius: var(--radius-m); border: var(--border); background: var(--card); }
-.steps li::before { content: counter(s); display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border-radius: 50%; background: var(--accent-solid); color: var(--on-accent); font-weight: 700; margin-bottom: var(--space-2); }
-.steps strong { display: block; font-family: var(--serif); font-size: var(--step-1); }
-.steps span { color: var(--muted); font-size: var(--step--1); }
-.soon { margin: 0; padding-left: 1.2em; color: var(--muted); max-width: 60ch; }
-.soon li { margin-bottom: .5rem; }
-details { border-top: var(--border); padding-block: var(--space-2); max-width: 70ch; }
-details:last-of-type { border-bottom: var(--border); }
-summary { cursor: pointer; font-weight: 700; min-height: 44px; display: flex; align-items: center; }
-details p { margin: 0 0 var(--space-2); color: var(--muted); }
-.doc-link { color: var(--muted); font-size: var(--step--1); }
-.sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
-/* Mouvement : tout est décoratif, rien n'est caché sans JS ni si l'utilisateur réduit les animations */
 .pad-shell :focus-visible { outline-color: #67C3D4; }
 .pad-demo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem; padding: .55rem .9rem; background: #1C1E22; border-top: 1px solid #343740; font-size: .85rem; color: #C4C8D0; }
 .pad-demo[hidden] { display: none; }
-.pad-cap { flex: 1 1 16rem; margin: 0; min-height: 1.4em; }
-@media (max-width: 600px) { .pad-cap { min-height: 2.8em; } }
+.pad-cap { flex: 1 1 16rem; margin: 0; min-height: 2.8em; }
+
+/* Séquences et illustrations */
+.art { display: block; width: 100%; max-width: 340px; height: auto; align-self: center; filter: drop-shadow(0 18px 24px rgb(0 0 0 / .22)); }
+.pm-seq p { margin: 0; }
+.also { columns: 2 18rem; column-gap: 3rem; padding-left: 1.15em; margin: 0; color: var(--pm-muted); }
+.also li { break-inside: avoid; margin-bottom: .5rem; }
+.also strong { color: var(--pm-fg); }
+.also-title { font-size: var(--step-2); margin: var(--space-4) 0 var(--space-2); }
+
+.pm-way code { color: var(--pm-fg); }
+.pm-card { min-width: 0; }
+.pm-card details ul, .pm-card details ol { list-style: revert; padding-left: 1.2em; margin: 0 0 var(--space-2); color: var(--pm-muted); }
+.pm-card details li { margin-bottom: .35rem; }
+.pm-card details li a { display: inline; min-height: 0; }
+.limits { margin-top: var(--space-5); padding-left: var(--space-4); border-left: 4px solid var(--warm); max-width: 70ch; }
+.limits h3 { margin: 0 0 var(--space-1); font-size: var(--step-2); }
+.limits ul { margin: 0; padding-left: 1.2em; color: var(--pm-muted); }
+
+.faq details { border-top: 1px solid var(--pm-line); padding-block: var(--space-1); max-width: 70ch; }
+.faq details:last-of-type { border-bottom: 1px solid var(--pm-line); }
+.faq summary { cursor: pointer; font-weight: 700; min-height: 44px; display: flex; align-items: center; }
+.faq p { margin: 0 0 var(--space-2); color: var(--pm-muted); }
+
+.foot { border-top: 1px solid var(--pm-line); padding-top: var(--space-4); color: var(--pm-muted); font-size: var(--step--1); }
+.foot .links { margin: 0 0 var(--space-3); line-height: 2.4; }
+.foot .links a { color: var(--pm-fg); display: inline-block; line-height: 1.2; padding-block: 12px; margin-block: -12px; }
+.foot .pm-brand { color: var(--pm-fg); }
+
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+@media print { body { background: #fff; color: #000; } .nav, .skip, .pm-actions, .pad-wrap { display: none; } }
+/* Mouvement : tout est décoratif, rien n'est caché sans JS ni si l'utilisateur réduit les animations */
 @media (prefers-reduced-motion: no-preference) {
-  .js .hero-art .t-main { stroke-dasharray: 1 2; stroke-dashoffset: 1; animation: es-trace 2.1s linear .25s forwards; }
-  .js .hero-art .t-dash { opacity: 0; animation: es-dash .7s ease 1.9s forwards; }
-  .js .hero-art .t-fade { opacity: 0; animation: es-show .6s ease .1s forwards; }
-  .js .hero-art .t-dot { opacity: 0; animation: es-show .4s ease 2.1s forwards; }
-  @keyframes es-trace { 0% { stroke-dashoffset: 1; } 10% { stroke-dashoffset: .94; } 35% { stroke-dashoffset: .55; } 65% { stroke-dashoffset: .2; } 90% { stroke-dashoffset: .03; } 100% { stroke-dashoffset: 0; } }
-  @keyframes es-dash { to { opacity: .75; } }
-  @keyframes es-show { to { opacity: 1; } }
   .js .rv { opacity: 0; transform: translateY(10px); }
   .js .rv.in { opacity: 1; transform: none; transition: opacity .6s ease var(--d, 0s), transform .6s cubic-bezier(.2, .7, .2, 1) var(--d, 0s); }
-  .js h2.rv-h { padding-bottom: .3em; background: linear-gradient(var(--warm), var(--warm)) 0 100% / 0 3px no-repeat; }
-  .js h2.rv-h.in { background-size: 3.5rem 3px; transition: opacity .6s ease, transform .6s cubic-bezier(.2, .7, .2, 1), background-size .8s cubic-bezier(.4, 0, .2, 1) .2s; }
 }
 @media print { .js .rv { opacity: 1; transform: none; } }
 </style>
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"MobileApplication","name":"Esquisse","operatingSystem":"Android","applicationCategory":"DesignApplication","description":"Application de dessin gratuite pour tablette et téléphone Android : sans publicité, sans compte, sans Internet, adaptée aux tablettes modestes.","url":"https://pilmil-studio.github.io/esquisse/","inLanguage":"fr","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"isAccessibleForFree":true,"license":"https://www.mozilla.org/MPL/2.0/","author":{"@type":"Organization","name":"Pilmil Studio","url":"https://pilmil-studio.github.io/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"MobileApplication","name":"Esquisse","operatingSystem":"Android 10 ou plus","applicationCategory":"DesignApplication","description":"Application de dessin libre pour tablette et téléphone Android, au doigt ou au stylet, pensée pour les appareils modestes. Version d'essai distribuée en APK sur GitHub.","url":"https://pilmil-studio.github.io/esquisse/","image":"https://pilmil-studio.github.io/esquisse/icon-512.png","downloadUrl":"https://github.com/Pilmil-Studio/esquisse/releases/latest","inLanguage":"fr","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"isAccessibleForFree":true,"license":"https://www.mozilla.org/MPL/2.0/","author":{"@type":"Organization","name":"Pilmil Studio","url":"https://pilmil-studio.github.io/"}}</script>
 </head>
 <body>
 <a class="skip" href="#contenu">Aller au contenu</a>
-<header class="wrap top">
-  <a class="brand" href="./">Esquisse</a>
+<header class="pm-wrap top">
+  <a class="brand" href="./"><img src="icone-128.png" alt="" width="36" height="36">Esquisse</a>
   <nav class="nav" aria-label="Navigation">
-    <a href="#besoins">Ce que vous y trouvez</a>
-    <a href="#simulateur">Essayer</a>
+    <a href="#besoins">Dessiner avec Esquisse</a>
+    <a href="#installer">Installer</a>
+    <a href="#aller-plus-loin">Aller plus loin</a>
     <a href="#questions">Questions</a>
-    <a href="confidentialite.html">Confidentialité</a>
   </nav>
 </header>
 
 <main id="contenu">
-  <section class="wrap hero">
+  <div class="pm-wrap hero">
     <div>
       <p class="kicker">Appli de dessin pour Android</p>
       <h1>Dessiner, tout simplement.</h1>
-      <p class="lead">Esquisse est un carnet de dessin pour tablette et téléphone Android. Il est gratuit, sans publicité, sans compte et sans Internet. Il reste fluide sur une tablette modeste, et vous dessinez au doigt ou au stylet.</p>
-      <div class="cta">
-        <a class="btn primary" href="https://github.com/Pilmil-Studio/esquisse/releases/latest">Télécharger pour Android</a>
-        <a class="btn" href="#simulateur">Essayer dans la page</a>
+      <p class="lead">Un carnet de dessin pour tablette et téléphone, au doigt ou au stylet, pensé pour les appareils modestes.</p>
+      <p class="pm-status">Version d'essai · APK sur GitHub, pas encore sur Google Play</p>
+      <div class="pm-actions">
+        <a class="pm-btn" href="#installer">Installer Esquisse</a>
+        <a class="pm-btn pm-ghost" href="#besoins">Voir ce qu'elle fait</a>
       </div>
-      <p class="meta-note">Dernière version sur GitHub (fichier APK) · Android 10 ou plus · Libre et gratuit · <a href="#installer">Comment l'installer</a></p>
+      <ul class="pledges" aria-label="Nos engagements">
+        <li>Gratuit</li>
+        <li>Sans publicité</li>
+        <li>Sans compte</li>
+        <li>Sans Internet</li>
+      </ul>
+      <p class="meta-note">Android 10 ou plus · Logiciel libre</p>
     </div>
-    <div class="hero-art" aria-hidden="true">
-      <svg viewBox="0 0 320 240" role="presentation">
-        <rect x="6" y="6" width="308" height="228" rx="18" fill="#FAF8F3" stroke="#DDD6C8" stroke-width="2"/>
-        <g stroke="#E8E2D6" stroke-width="1">
-          <line x1="6" y1="60" x2="314" y2="60"/><line x1="6" y1="120" x2="314" y2="120"/><line x1="6" y1="180" x2="314" y2="180"/>
-          <line x1="80" y1="6" x2="80" y2="234"/><line x1="160" y1="6" x2="160" y2="234"/><line x1="240" y1="6" x2="240" y2="234"/>
-        </g>
-        <path class="t-main" pathLength="1" d="M52 162 C 88 92, 128 74, 152 118 C 176 162, 218 148, 258 76" fill="none" stroke="#1E6B7B" stroke-width="8" stroke-linecap="round"/>
-        <path class="t-dash" d="M52 162 C 88 92, 128 74, 152 118 C 176 162, 218 148, 258 76" fill="none" stroke="#B85D38" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="6 8" opacity=".75"/>
-        <g class="t-fade">
-          <rect x="18" y="42" width="12" height="156" rx="6" fill="#2A2D35" opacity=".88"/>
-          <rect x="20" y="54" width="8" height="44" rx="4" fill="#67C3D4"/>
-          <rect x="20" y="138" width="8" height="38" rx="4" fill="#E08E6B"/>
-        </g>
-        <circle class="t-dot" cx="258" cy="76" r="6" fill="#1E6B7B"/>
-      </svg>
-    </div>
-  </section>
+    <figure class="pad-wrap" id="simulateur">
+      <div class="pad-shell">
+        <div class="pad-bar">
+          <div class="pad-group" role="group" aria-label="Outils">
+            <button type="button" class="pad-btn" data-tool="pencil" aria-pressed="true">Crayon</button>
+            <button type="button" class="pad-btn" data-tool="pen" aria-pressed="false">Plume</button>
+            <button type="button" class="pad-btn" data-tool="brush" aria-pressed="false">Pinceau</button>
+            <button type="button" class="pad-btn" data-tool="eraser" aria-pressed="false">Gomme</button>
+          </div>
+          <div class="pad-group" role="group" aria-label="Couleurs">
+            <button type="button" class="swatch" data-color="#181A1F" style="background:#181A1F" aria-label="Encre noire" aria-pressed="true"></button>
+            <button type="button" class="swatch" data-color="#1E6B7B" style="background:#1E6B7B" aria-label="Bleu pétrole" aria-pressed="false"></button>
+            <button type="button" class="swatch" data-color="#B85D38" style="background:#B85D38" aria-label="Terre cuite" aria-pressed="false"></button>
+            <button type="button" class="swatch" data-color="#2F6B4F" style="background:#2F6B4F" aria-label="Vert sauge" aria-pressed="false"></button>
+            <button type="button" class="swatch" data-color="#92406B" style="background:#92406B" aria-label="Prune" aria-pressed="false"></button>
+          </div>
+          <div class="pad-group">
+            <button type="button" class="pad-btn" id="es-sym" aria-pressed="false">Symétrie</button>
+            <button type="button" class="pad-btn" id="es-undo">Annuler</button>
+            <button type="button" class="pad-btn" id="es-clear">Effacer</button>
+          </div>
+        </div>
+        <div class="pad-stage">
+          <canvas id="es-canvas" width="820" height="380" aria-label="Zone de dessin interactive"></canvas>
+        </div>
+        <div class="pad-demo" hidden>
+          <p class="pad-cap" id="es-demo-cap"></p>
+          <div class="pad-group">
+            <button type="button" class="pad-btn" id="es-demo-toggle" aria-pressed="false">Pause</button>
+            <button type="button" class="pad-btn" id="es-demo-again">Revoir l'exemple</button>
+          </div>
+        </div>
+        <div class="pad-foot">
+          <div class="pad-group">
+            <label>Taille <input type="range" id="es-size" min="1" max="32" value="5"></label>
+            <label>Opacité <input type="range" id="es-alpha" min="15" max="100" value="90"></label>
+          </div>
+          <label><input type="checkbox" id="es-smooth" checked> Lisser le trait</label>
+        </div>
+      </div>
+      <figcaption>Essayez ici avec le doigt ou la souris. Ce n'est qu'un aperçu dans votre navigateur, pas l'appli elle-même.</figcaption>
+    </figure>
+  </div>
 
-  <section class="wrap" aria-labelledby="promesses">
-    <h2 id="promesses" class="sr">En bref</h2>
-    <ul class="rules">
-      <li><strong>Gratuit</strong><span>Pas d'abonnement, pas d'achat caché.</span></li>
-      <li><strong>Sans publicité</strong><span>Rien ne vient interrompre le dessin.</span></li>
-      <li><strong>Sans compte</strong><span>Vous ouvrez, vous dessinez.</span></li>
-      <li><strong>Sans Internet</strong><span>Tout reste sur votre appareil.</span></li>
-    </ul>
-  </section>
+  <section class="pm-wrap pm-section" id="besoins">
+    <h2>Ce dont vous avez besoin pour dessiner</h2>
 
-  <section class="wrap" id="besoins">
-    <h2>Ce dont vous avez besoin, Esquisse s'en occupe</h2>
-    <p class="sub">Voici les questions qu'on se pose le plus souvent avant de dessiner sur une tablette, et ce que fait Esquisse pour y répondre.</p>
-
-    <article class="need">
-      <div><p class="num">Besoin n° 1</p><h3>Ma tablette est lente et les applis de dessin plantent.</h3></div>
-      <div class="body">
-        <p>Esquisse est pensée pour les appareils modestes : elle fonctionne dès 2 Go de mémoire, sous Android 10 ou plus. Elle ne garde en mémoire que ce que vous avez réellement dessiné.</p>
+    <article class="pm-seq">
+      <div>
+        <h3>Ma tablette est modeste, et je veux dessiner dessus.</h3>
+        <p>Esquisse est pensée pour ces appareils : elle fonctionne dès 2 Go de mémoire, sous Android 10 ou plus.</p>
         <ul>
+          <li><strong>La mémoire est ménagée</strong> : l'appli ne garde que ce que vous avez réellement dessiné.</li>
           <li><strong>Le trait est pensé pour suivre votre doigt</strong> de près, même sur une tablette ancienne.</li>
-          <li><strong>Si la tablette coupe l'appli</strong> (manque de mémoire, appel, batterie), vous la rouvrez et retrouvez le dessin exactement là où vous l'aviez laissé.</li>
+          <li><strong>Si la tablette coupe l'appli</strong> (manque de mémoire, appel, batterie), vous la rouvrez et retrouvez le dessin là où vous l'aviez laissé.</li>
         </ul>
+      </div>
+      <div class="pm-seq-visual">
+        <svg class="art" viewBox="0 0 320 240" role="img" aria-label="Illustration : une feuille découpée en carreaux, seuls les carreaux traversés par le trait sont colorés.">
+          <rect width="320" height="240" rx="18" fill="#FAF8F3"/>
+          <g fill="#1E6B7B" opacity=".16">
+            <rect x="40" y="120" width="40" height="40"/><rect x="40" y="160" width="40" height="40"/><rect x="80" y="80" width="40" height="40"/><rect x="80" y="120" width="40" height="40"/><rect x="120" y="80" width="40" height="40"/><rect x="160" y="80" width="40" height="40"/><rect x="160" y="120" width="40" height="40"/><rect x="200" y="80" width="40" height="40"/><rect x="200" y="120" width="40" height="40"/><rect x="240" y="40" width="40" height="40"/><rect x="240" y="80" width="40" height="40"/>
+          </g>
+          <path d="M40 40h240v160H40zM80 40v160M120 40v160M160 40v160M200 40v160M240 40v160M40 80h240M40 120h240M40 160h240" fill="none" stroke="#DDD6C8" stroke-width="1.5"/>
+          <path d="M56 180C70 112 100 92 142 100s46 50 78 38 30-52 44-80" fill="none" stroke="#1E6B7B" stroke-width="7" stroke-linecap="round"/>
+        </svg>
       </div>
     </article>
 
-    <article class="need">
-      <div><p class="num">Besoin n° 2</p><h3>Je veux dessiner sans pub, sans compte, sans abonnement.</h3></div>
-      <div class="body">
-        <p>Esquisse n'a pas d'accès à Internet : elle ne peut donc rien envoyer, ni vous suivre, ni vous montrer de publicité. Aucune donnée n'est collectée. Vos dessins restent chez vous.</p>
+    <article class="pm-seq">
+      <div>
+        <h3>Je ne sais pas par où commencer.</h3>
+        <p>Esquisse vous propose de quoi vous lancer sans pression, sur un papier teinté plutôt qu'un blanc aveuglant.</p>
         <ul>
-          <li>Pas de création de compte, pas d'identifiant à retenir.</li>
-          <li>Pas d'abonnement ni de fonction verrouillée.</li>
-          <li>Le code est ouvert : chacun peut vérifier ce que fait l'appli.</li>
+          <li><strong>Des amorces et des idées de croquis</strong>, disponibles sur l'appareil ; l'amorce s'efface d'un geste.</li>
+          <li><strong>Le croquis libre</strong> : 2, 3 ou 5 minutes sans gomme ni annulation, interface masquée.</li>
+          <li><strong>Une photo comme point de départ</strong> : vous l'importez, Esquisse en extrait les contours, et vous repassez dessus à votre façon.</li>
         </ul>
+      </div>
+      <div class="pm-seq-visual">
+        <svg class="art" viewBox="0 0 320 240" role="img" aria-label="Illustration : une amorce en pointillés sur une feuille, prolongée par un trait, à côté d'un minuteur.">
+          <rect width="320" height="240" rx="18" fill="#F7F4EE"/>
+          <path d="M60 150c4-52 48-80 88-62s38 70-6 82-72-6-82-20z" fill="none" stroke="#B85D38" stroke-width="3" stroke-linecap="round" stroke-dasharray="6 9"/>
+          <path d="M146 88c18-34 44-46 70-38M142 170c24 22 60 30 100 14" fill="none" stroke="#1E6B7B" stroke-width="6" stroke-linecap="round"/>
+          <circle cx="108" cy="116" r="5" fill="#181A1F"/>
+          <circle cx="266" cy="66" r="26" fill="none" stroke="#DDD6C8" stroke-width="6"/>
+          <path d="M266 40a26 26 0 0 1 22.5 39" fill="none" stroke="#1E6B7B" stroke-width="6" stroke-linecap="round"/>
+          <path d="M266 52v14l10 6" fill="none" stroke="#181A1F" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
       </div>
     </article>
 
-    <article class="need">
-      <div><p class="num">Besoin n° 3</p><h3>Je ne sais pas par où commencer. La page blanche me bloque.</h3></div>
-      <div class="body">
-        <p>Esquisse vous propose de quoi vous lancer sans pression, ou de vous laisser faire sans vous juger.</p>
+    <article class="pm-seq">
+      <div>
+        <h3>Je dessine au doigt, ou avec un stylet.</h3>
+        <p>Au doigt, le trait est lissé, avec un réglage pour choisir la douceur. Avec un stylet, Esquisse tient compte de la pression, de l'inclinaison et de la gomme située au dos.</p>
         <ul>
-          <li><strong>Des amorces</strong> : de petites idées pour s'échauffer, sans connexion.</li>
-          <li><strong>Le croquis libre</strong> : un mode sans gomme, pour oser le trait et ne pas viser la perfection.</li>
-          <li><strong>Un papier chaleureux</strong> plutôt qu'un blanc aveuglant, et un petit tour des gestes à la première ouverture.</li>
-          <li><strong>Une photo comme point de départ</strong> : vous importez une photo, Esquisse en extrait les contours, et vous repassez dessus à votre façon.</li>
-        </ul>
-      </div>
-    </article>
-
-    <article class="need">
-      <div><p class="num">Besoin n° 4</p><h3>Je veux garder mes dessins et les retrouver.</h3></div>
-      <div class="body">
-        <p>Vos dessins sont rangés dans des carnets, avec des feuillets qu'on reconnaît en un coup d'œil grâce à leur petite vignette. Tout est enregistré automatiquement : il n'y a pas de bouton « Enregistrer » à chercher.</p>
-        <ul>
-          <li><strong>Carnets et feuillets</strong> pour s'y retrouver, comme dans un vrai cahier.</li>
-          <li><strong>Revenir en arrière</strong> : une frise vous permet de revenir à n'importe quelle étape de votre dessin, et de repartir dans une autre direction sans perdre l'original.</li>
-          <li><strong>Une copie de sécurité</strong> : vous pouvez enregistrer un carnet entier dans un fichier, pour le ranger ou changer de tablette.</li>
-          <li><strong>Des fichiers que d'autres logiciels savent lire</strong> : image PNG ou JPG, fichier à calques OpenRaster, ou un PDF de tout le carnet. Les fichiers PSD (Photoshop) peuvent aussi être ouverts.</li>
-        </ul>
-      </div>
-    </article>
-
-    <article class="need">
-      <div><p class="num">Besoin n° 5</p><h3>Je veux partager une vidéo de mon dessin.</h3></div>
-      <div class="body">
-        <p>Esquisse peut rejouer votre dessin en accéléré, du premier trait jusqu'au dernier. Vous obtenez une courte vidéo, à enregistrer dans la galerie de la tablette ou à envoyer à vos proches avec l'appli de votre choix.</p>
-        <ul>
-          <li>La vidéo est fabriquée sur votre appareil, sans passer par un site.</li>
-          <li>Vous choisissez ce que vous partagez, et avec qui.</li>
-        </ul>
-      </div>
-    </article>
-
-    <article class="need">
-      <div><p class="num">Besoin n° 6</p><h3>Je dessine au doigt, ou avec un stylet.</h3></div>
-      <div class="body">
-        <p>Les deux fonctionnent. Au doigt, le trait est lissé pour rester propre, avec un réglage pour choisir la douceur que vous préférez. Avec un stylet, Esquisse tient compte de la pression, de l'inclinaison et de la gomme située au dos du stylet.</p>
-        <ul>
-          <li><strong>Huit outils</strong> : crayon, plume, pinceau, marqueur, pinceau doux, aquarelle, estompe et gomme.</li>
+          <li><strong>Sept brosses et une gomme</strong> : crayon, plume, pinceau, feutre, pinceau doux, aquarelle et estompe.</li>
           <li><strong>Une pipette</strong> pour reprendre une couleur : un appui long, et une loupe s'affiche au-dessus du doigt.</li>
           <li><strong>Des formes bien nettes</strong> : tracez une ligne, un cercle ou un rectangle, gardez le doigt appuyé, et le trait se redresse.</li>
-          <li><strong>Pour aller plus loin</strong> : des calques (comme des feuilles transparentes superposées), la symétrie, le remplissage d'une zone et des mélanges de calques, dans un espace qu'on ouvre quand on en a envie.</li>
         </ul>
       </div>
+      <div class="pm-seq-visual">
+        <svg class="art" viewBox="0 0 320 240" role="img" aria-label="Illustration : quatre traits d'épaisseurs différentes et un cercle tracé à main levée devenu un cercle net.">
+          <rect width="320" height="240" rx="18" fill="#FAF8F3"/>
+          <g fill="none" stroke-linecap="round">
+            <path d="M32 46c30-22 54 18 86 0s42-8 54-4" stroke="#181A1F" stroke-width="2.5" opacity=".75"/>
+            <path d="M32 90c30-22 54 18 86 0s42-8 54-4" stroke="#1E6B7B" stroke-width="6"/>
+            <path d="M32 138c30-22 54 18 86 0s42-8 54-4" stroke="#B85D38" stroke-width="13" opacity=".85"/>
+            <path d="M34 192c30-22 54 18 86 0s42-8 50-4" stroke="#2F6B4F" stroke-width="24" opacity=".35"/>
+            <path d="M247 62c28-2 46 20 42 48s-30 44-54 34-34-38-18-60c8-12 20-18 36-17" stroke="#92406B" stroke-width="2.5" stroke-dasharray="5 7"/>
+            <circle cx="250" cy="106" r="42" stroke="#1E6B7B" stroke-width="5"/>
+          </g>
+        </svg>
+      </div>
     </article>
+
+    <article class="pm-seq">
+      <div>
+        <h3>Je veux garder mes dessins, et les montrer.</h3>
+        <p>Vos dessins sont rangés dans des carnets, avec des vignettes pour retrouver chaque feuillet. L'enregistrement est automatique.</p>
+        <ul>
+          <li><strong>Revenir en arrière</strong> : une frise vous ramène à une étape antérieure du dessin, et crée une variante sans perdre l'original.</li>
+          <li><strong>Des fichiers que d'autres logiciels savent lire</strong> : image PNG ou JPG, fichier à calques OpenRaster, PDF de tout le carnet. Les fichiers OpenRaster et PSD peuvent être importés.</li>
+          <li><strong>Une vidéo du dessin en accéléré</strong>, fabriquée sur votre appareil, à enregistrer ou à partager.</li>
+        </ul>
+      </div>
+      <div class="pm-seq-visual">
+        <svg class="art" viewBox="0 0 320 240" role="img" aria-label="Illustration : trois feuillets d'un carnet au-dessus d'une frise des étapes du dessin.">
+          <rect width="320" height="240" rx="18" fill="#F7F4EE"/>
+          <g fill="#FFFDF9" stroke="#DDD6C8" stroke-width="2">
+            <rect x="26" y="34" width="80" height="108" rx="8"/><rect x="120" y="34" width="80" height="108" rx="8"/><rect x="214" y="34" width="80" height="108" rx="8"/>
+          </g>
+          <g fill="none" stroke-linecap="round" stroke-width="4">
+            <path d="M40 110c10-34 30-50 52-30" stroke="#1E6B7B"/>
+            <path d="M138 112l22-46 22 46z" stroke="#B85D38" stroke-linejoin="round"/>
+            <circle cx="254" cy="88" r="22" stroke="#2F6B4F"/>
+          </g>
+          <path d="M32 188h256" stroke="#565B64" stroke-width="3" stroke-linecap="round"/>
+          <path d="M160 188c14 0 18 24 36 24h58" fill="none" stroke="#B85D38" stroke-width="3" stroke-linecap="round"/>
+          <g fill="#565B64"><circle cx="32" cy="188" r="6"/><circle cx="96" cy="188" r="6"/><circle cx="224" cy="188" r="6"/><circle cx="288" cy="188" r="6"/></g>
+          <circle cx="160" cy="188" r="11" fill="#1E6B7B"/><circle cx="254" cy="212" r="6" fill="#B85D38"/>
+        </svg>
+      </div>
+    </article>
+
+    <h3 class="also-title">Et aussi</h3>
+    <ul class="also">
+      <li><strong>Calques</strong> : opacité, visibilité, verrou alpha, écrêtage et modes de fusion.</li>
+      <li><strong>Sélection au lasso</strong> : déplacer, transformer, copier, couper ou effacer une zone.</li>
+      <li><strong>Symétrie</strong> verticale, horizontale, double ou radiale.</li>
+      <li><strong>Remplissage</strong> d'une zone, avec tolérance et fermeture des petits interstices.</li>
+      <li><strong>Couleurs</strong> : palettes, harmonies et couleurs récentes.</li>
+      <li><strong>Repères</strong> : grilles, teinte du papier, miroir et aperçu en niveaux de gris.</li>
+      <li><strong>Confort</strong> : curseurs à gauche ou à droite, rejet de la paume, mode « stylet uniquement », courbe de pression pour le stylet.</li>
+      <li><strong>Gestes</strong> : deux doigts pour zoomer, tourner la feuille ou annuler ; trois pour rétablir.</li>
+      <li><strong>Copie de sécurité</strong> d'un carnet dans un fichier chiffré.</li>
+      <li><strong>Interface</strong> en français et en anglais, avec un raccourci « Nouveau croquis ».</li>
+    </ul>
   </section>
 
-  <section class="wrap" id="demarrer">
-    <h2>Comment ça se passe</h2>
-    <p class="sub">Rien à installer à part l'appli, rien à configurer avant de dessiner.</p>
-    <ol class="steps">
-      <li><strong>Ouvrez</strong><span>Choisissez votre main et essayez les gestes sur un petit espace d'essai.</span></li>
-      <li><strong>Dessinez</strong><span>Une toile presque plein écran, deux curseurs sous le pouce : taille et opacité.</span></li>
-      <li><strong>Gardez</strong><span>Tout est enregistré tout seul dans votre carnet.</span></li>
-      <li><strong>Partagez</strong><span>Image, PDF ou vidéo accélérée, quand vous le décidez.</span></li>
-    </ol>
-  </section>
-
-  <section class="wrap" id="simulateur">
-    <h2>Essayez le trait, ici même</h2>
-    <p class="sub">Un petit aperçu dans votre navigateur : dessinez avec le doigt ou la souris. Ce n'est qu'un avant-goût, l'appli offre bien davantage.</p>
-    <div class="pad-shell">
-      <div class="pad-bar">
-        <div class="pad-group" role="group" aria-label="Outils">
-          <button type="button" class="pad-btn" data-tool="pencil" aria-pressed="true">Crayon</button>
-          <button type="button" class="pad-btn" data-tool="pen" aria-pressed="false">Plume</button>
-          <button type="button" class="pad-btn" data-tool="brush" aria-pressed="false">Pinceau</button>
-          <button type="button" class="pad-btn" data-tool="eraser" aria-pressed="false">Gomme</button>
-        </div>
-        <div class="pad-group" role="group" aria-label="Couleurs">
-          <button type="button" class="swatch" data-color="#181A1F" style="background:#181A1F" aria-label="Encre noire" aria-pressed="true"></button>
-          <button type="button" class="swatch" data-color="#1E6B7B" style="background:#1E6B7B" aria-label="Bleu pétrole" aria-pressed="false"></button>
-          <button type="button" class="swatch" data-color="#B85D38" style="background:#B85D38" aria-label="Terre cuite" aria-pressed="false"></button>
-          <button type="button" class="swatch" data-color="#2F6B4F" style="background:#2F6B4F" aria-label="Vert sauge" aria-pressed="false"></button>
-          <button type="button" class="swatch" data-color="#92406B" style="background:#92406B" aria-label="Prune" aria-pressed="false"></button>
-        </div>
-        <div class="pad-group">
-          <button type="button" class="pad-btn" id="es-sym" aria-pressed="false">Symétrie</button>
-          <button type="button" class="pad-btn" id="es-undo">Annuler</button>
-          <button type="button" class="pad-btn" id="es-clear">Effacer</button>
-        </div>
+  <section class="pm-wrap pm-section" id="installer">
+    <h2>Installer Esquisse</h2>
+    <p class="pm-sub">Il vous faut un appareil sous Android 10 ou plus.</p>
+    <div class="pm-install pm-with-qr">
+      <div class="pm-way">
+        <h3>Installation directe (APK)</h3>
+        <ol>
+          <li>Sur votre tablette ou votre téléphone, ouvrez la page de la dernière version.</li>
+          <li>Touchez le fichier <code>Esquisse-….apk</code>.</li>
+          <li>Android vous demande d'autoriser votre navigateur à installer des applications : acceptez pour cette fois, puis lancez l'installation.</li>
+        </ol>
+        <p>Pour une nouvelle version, refaites la même chose : vos carnets sont conservés.</p>
+        <div class="pm-actions"><a class="pm-btn" href="https://github.com/Pilmil-Studio/esquisse/releases/latest">Ouvrir la dernière version</a></div>
       </div>
-      <div class="pad-stage">
-        <canvas id="es-canvas" width="820" height="380" aria-label="Zone de dessin interactive"></canvas>
+      <div class="pm-way">
+        <h3>Google Play</h3>
+        <p>Pas encore disponible : Esquisse n'est pas publiée sur Google Play. Pour l'instant, l'installation passe par le fichier APK publié sur GitHub.</p>
       </div>
-      <div class="pad-demo" hidden>
-        <p class="pad-cap" id="es-demo-cap"></p>
-        <div class="pad-group">
-          <button type="button" class="pad-btn" id="es-demo-toggle" aria-pressed="false">Pause</button>
-          <button type="button" class="pad-btn" id="es-demo-again">Revoir l'exemple</button>
-        </div>
-      </div>
-      <div class="pad-foot">
-        <div class="pad-group">
-          <label>Taille <input type="range" id="es-size" min="1" max="32" value="5"></label>
-          <label>Opacité <input type="range" id="es-alpha" min="15" max="100" value="90"></label>
-        </div>
-        <label><input type="checkbox" id="es-smooth" checked> Lisser le trait</label>
-      </div>
+      <figure class="pm-qr">
+        <img src="qr-installer.svg" alt="Code QR menant à la section d'installation de cette page" width="150" height="150" loading="lazy">
+        <figcaption>Sur ordinateur : scannez pour installer depuis votre téléphone</figcaption>
+      </figure>
     </div>
   </section>
 
-  <section class="wrap" aria-labelledby="engagements">
-    <h2 id="engagements">Ce qu'Esquisse ne fait jamais</h2>
-    <ul class="rules">
-      <li><strong>Pas de compte</strong><span>Vous ouvrez le carnet, vous dessinez.</span></li>
-      <li><strong>Pas de publicité</strong><span>Ni bannière, ni abonnement, ni verrou payant.</span></li>
-      <li><strong>Pas de suivi</strong><span>Aucune mesure de ce que vous faites.</span></li>
-      <li><strong>Pas de connexion</strong><span>L'appli n'a même pas l'autorisation d'accéder à Internet.</span></li>
-      <li><strong>Pas de boîte noire</strong><span>Code ouvert, sous licence libre.</span></li>
-    </ul>
-    <p class="meta-note"><a href="confidentialite.html">Lire la page de confidentialité</a></p>
+  <section class="pm-wrap pm-section" id="aller-plus-loin">
+    <h2>Pour aller plus loin</h2>
+    <div class="pm-deeper">
+      <div class="pm-card">
+        <h3>Sources et limites</h3>
+        <p>Les travaux et les choix techniques qui guident la conception, et ce qui reste à éprouver.</p>
+        <ul>
+          <li><a href="sources.html">Sources et choix techniques</a></li>
+          <li><a href="#bientot">Ce qui reste à confirmer</a></li>
+          <li><a href="https://github.com/Pilmil-Studio/esquisse/blob/main/ROADMAP.md">Feuille de route détaillée</a></li>
+        </ul>
+      </div>
+      <div class="pm-card" id="demarrer">
+        <h3>Guides pratiques</h3>
+        <p>L'essentiel pour prendre l'appli en main.</p>
+        <details>
+          <summary>Premiers pas</summary>
+          <ol>
+            <li>À la première ouverture, choisissez votre main et essayez les gestes sur un espace d'essai.</li>
+            <li>Dessinez : deux curseurs règlent la taille et l'opacité.</li>
+            <li>Tout est enregistré dans votre carnet.</li>
+            <li>Les calques, les exports et le croquis libre se trouvent dans l'Atelier.</li>
+          </ol>
+        </details>
+        <details>
+          <summary>Les gestes</summary>
+          <ul>
+            <li>Un doigt ou un stylet : dessiner.</li>
+            <li>Tap à deux doigts : annuler.</li>
+            <li>Tap à trois doigts : rétablir.</li>
+            <li>Pincer et pivoter à deux doigts : zoomer et tourner.</li>
+            <li>Gomme arrière ou bouton du stylet maintenu : gommer.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>Mettre un carnet à l'abri</summary>
+          <ul>
+            <li>Dans la galerie, ouvrez les options du carnet et choisissez « Sauvegarder dans un coffre .pilmil ».</li>
+            <li>Saisissez une phrase secrète d'au moins 8 caractères. Elle n'est jamais enregistrée : conservez-la.</li>
+            <li>Sur une autre tablette, « Restaurer un carnet » le réimporte comme un nouveau carnet.</li>
+          </ul>
+        </details>
+      </div>
+      <div class="pm-card" id="engagements">
+        <h3>Sous le capot</h3>
+        <p>Vos dessins restent sur votre appareil : l'appli ne demande pas l'accès à Internet et ne collecte aucune donnée. Aucune fonction n'est verrouillée derrière un paiement.</p>
+        <details>
+          <summary>Les autorisations Android</summary>
+          <ul>
+            <li>La vibration, pour le retour au toucher.</li>
+            <li>Pas d'accès à Internet, à l'appareil photo, au micro, à la position ou aux contacts.</li>
+            <li>La sauvegarde automatique d'Android est désactivée pour Esquisse.</li>
+          </ul>
+          <details>
+            <summary>Noms techniques</summary>
+            <ul>
+              <li><code>android.permission.VIBRATE</code> (apportée par le module commun <code>pilmil-core</code>)</li>
+              <li>Une autorisation interne ajoutée par la bibliothèque AndroidX, réservée à l'appli : <code>DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION</code></li>
+              <li><code>android:allowBackup="false"</code></li>
+              <li>Matériel requis : OpenGL ES 3.0 (<code>glEsVersion 0x00030000</code>)</li>
+              <li>Partage de fichiers : <code>androidx.core.content.FileProvider</code>, non exporté</li>
+            </ul>
+          </details>
+        </details>
+        <details>
+          <summary>Le format de sauvegarde</summary>
+          <ul>
+            <li>Le coffre <code>.pilmil</code> est chiffré avec votre phrase secrète et contient un carnet.</li>
+            <li>Un carnet de plus de 35 Mo ne peut pas y être sauvegardé.</li>
+            <li>OpenRaster (<code>.ora</code>) est un format ouvert à calques, lu par Krita et GIMP.</li>
+          </ul>
+        </details>
+        <ul>
+          <li><a href="https://github.com/Pilmil-Studio/esquisse">Code source (licence MPL-2.0)</a></li>
+          <li><a href="https://github.com/Pilmil-Studio/esquisse/tree/main/docs">Documentation technique</a></li>
+          <li><a href="confidentialite.html">Confidentialité</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="limits" id="bientot">
+      <h3>Ce qui reste à confirmer</h3>
+      <ul>
+        <li>Esquisse est en cours de développement : gardez une copie des dessins auxquels vous tenez.</li>
+        <li>La pression et l'inclinaison n'ont pas encore été validées sur un appareil à stylet actif.</li>
+        <li>L'import et l'export OpenRaster et PSD restent à éprouver sur appareil.</li>
+        <li>La régularité du trait sous le doigt reste à confirmer sur la tablette d'essai.</li>
+      </ul>
+    </div>
   </section>
 
-  <section class="wrap" id="bientot">
-    <h2>Bientôt</h2>
-    <p class="sub">Esquisse est en cours de développement. Voici ce qui se prépare, sans date annoncée.</p>
-    <ul class="soon">
-      <li>Un trait encore plus régulier sous le doigt sur certaines tablettes.</li>
-      <li>Une courbe de pression réglable pour les stylets.</li>
-      <li>Une règle et une ellipse à manipuler librement.</li>
-      <li>Un style propre à chaque brosse, dès les premiers millimètres du trait.</li>
-      <li>Des essais plus larges avec différents stylets et différentes tablettes.</li>
-    </ul>
-  </section>
-
-  <section class="wrap" id="questions">
+  <section class="pm-wrap pm-section faq" id="questions">
     <h2>Questions fréquentes</h2>
-    <p class="sub">Les réponses courtes.</p>
-    <details><summary>Est-ce vraiment gratuit ?</summary><p>Oui. Il n'y a ni abonnement, ni achat dans l'appli, ni publicité.</p></details>
-    <details><summary>Faut-il un stylet ?</summary><p>Non. Esquisse se prend en main au doigt. Avec un stylet, elle tient compte de la pression et de l'inclinaison.</p></details>
-    <details id="installer"><summary>Comment l'installer ?</summary><p>Sur votre tablette, ouvrez <a href="https://github.com/Pilmil-Studio/esquisse/releases/latest">la page de la dernière version</a> et touchez le fichier <code>Esquisse-….apk</code>. Android demande alors d'autoriser votre navigateur à installer des applis : acceptez pour cette fois, puis lancez l'installation. Pour une nouvelle version, refaites la même chose : vos carnets sont conservés.</p></details>
-    <details><summary>Ma tablette est ancienne. Ça marchera ?</summary><p>Esquisse vise les appareils modestes : 2 Go de mémoire et Android 10 ou plus suffisent. Chaque tablette est différente, et nous continuons de la tester sur du matériel ancien.</p></details>
-    <details><summary>Que deviennent mes dessins ?</summary><p>Ils restent sur votre appareil. Rien n'est envoyé, puisque l'appli n'a pas accès à Internet. Pour les mettre à l'abri, enregistrez un carnet dans un fichier.</p></details>
-    <details><summary>Puis-je continuer un dessin commencé dans un autre logiciel ?</summary><p>Souvent, oui : Esquisse ouvre les fichiers à calques OpenRaster (lus par Krita ou GIMP) et PSD. Ces fonctions viennent d'être mises en place et restent à éprouver sur davantage d'appareils.</p></details>
+    <details><summary>Faut-il un stylet ?</summary><p>Non. Esquisse se prend en main au doigt. Avec un stylet à pression, elle tient compte de la pression et de l'inclinaison.</p></details>
+    <details><summary>Ma tablette est ancienne. Ça marchera ?</summary><p>Esquisse vise les appareils modestes : 2 Go de mémoire et Android 10 ou plus. Chaque tablette est différente, et les essais sur du matériel ancien continuent.</p></details>
+    <details><summary>Comment l'installer, et la mettre à jour ?</summary><p>Par le fichier APK de la dernière version publiée sur GitHub : les étapes sont dans la partie <a href="#installer">Installer Esquisse</a>. Elle n'est pas encore sur Google Play. Pour une mise à jour, installez le nouveau fichier par-dessus : vos carnets sont conservés.</p></details>
+    <details><summary>Que se passe-t-il si je désinstalle l'appli ?</summary><p>Les carnets enregistrés dans l'appli sont supprimés. Avant cela, exportez vos dessins ou sauvegardez vos carnets dans un fichier.</p></details>
+    <details><summary>Puis-je continuer un dessin commencé dans un autre logiciel ?</summary><p>Souvent, oui : Esquisse ouvre les fichiers à calques OpenRaster (lus par Krita ou GIMP) et PSD. Ces fonctions restent à éprouver sur davantage d'appareils.</p></details>
     <details><summary>Qui est derrière Esquisse ?</summary><p>Esquisse est conçue par Pilmil Studio, en France, qui publie des applis libres qui fonctionnent hors ligne.</p></details>
-    <p class="doc-link" style="margin-top:var(--space-3)">Pour les curieux : <a href="https://github.com/Pilmil-Studio/esquisse/tree/main/docs">la documentation technique</a> et <a href="sources.html">les choix de conception</a>.</p>
   </section>
 </main>
 
-<footer class="wrap foot">
-  <p><img src="pilmil-logo.svg" alt="" width="20" height="20" style="vertical-align:-4px;margin-right:6px">Esquisse fait partie des applis de <a href="https://pilmil-studio.github.io/">Pilmil Studio</a> (France).</p>
-  <p><a href="confidentialite.html">Confidentialité</a> · <a href="sources.html">Sources</a> · <a href="https://github.com/Pilmil-Studio/esquisse">Code source</a> · <a href="https://github.com/Pilmil-Studio/esquisse/blob/main/LICENSE">Licence MPL-2.0</a> · Contact : pilmil.studio@proton.me</p>
+<footer class="foot">
+  <div class="pm-wrap">
+    <p class="links"><a href="confidentialite.html">Confidentialité</a> · <a href="sources.html">Sources</a> · <a href="https://github.com/Pilmil-Studio/esquisse">Code source</a> · <a href="https://github.com/Pilmil-Studio/esquisse/blob/main/LICENSE">Licence MPL-2.0</a> · Contact : pilmil.studio@proton.me</p>
+    <div class="pm-brand">
+      <p><img src="pilmil-logo.svg" alt="" width="22" height="22">Une application Pilmil Studio</p>
+      <a href="https://pilmil-studio.github.io/">Découvrir toutes nos applications hors ligne →</a>
+    </div>
+  </div>
 </footer>
 
 <script>
@@ -933,11 +972,8 @@ details p { margin: 0 0 var(--space-2); color: var(--muted); }
       if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
     });
   }, { threshold: 0.12, rootMargin: "0px 0px -5% 0px" });
-  document.querySelectorAll("main h2:not(.sr), .rules li, .need, .steps li").forEach(function (el) {
+  document.querySelectorAll(".pm-seq, .pm-way, .pm-card").forEach(function (el) {
     el.classList.add("rv");
-    if (el.tagName === "H2") el.classList.add("rv-h");
-    // petit décalage entre éléments d'une grille
-    else if (el.tagName === "LI") el.style.setProperty("--d", Math.min(Array.prototype.indexOf.call(el.parentNode.children, el), 5) * 70 + "ms");
     io.observe(el);
   });
 })();
