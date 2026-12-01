@@ -1,0 +1,4 @@
+Floating reference image: a photo in a small window above the canvas, with zoom, opacity and colour picker.
+More responsive strokes: predicted tip while drawing, history housekeeping kept out of the stroke and tuned to the tablet's power.
+Undo / Redo greyed out at the right time, harmonised slider colours, readable status bar over the canvas.
+About box with licences.

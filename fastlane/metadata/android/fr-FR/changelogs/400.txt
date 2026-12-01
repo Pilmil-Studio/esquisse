@@ -1,0 +1,4 @@
+Image de référence flottante : une photo dans une petite fenêtre au-dessus de la toile, avec zoom, opacité et pipette.
+Trait plus réactif : pointe prédite pendant le tracé, rangement de l'historique hors du trait, réglé selon la puissance de la tablette.
+Annuler / Rétablir grisés au bon moment, couleurs des curseurs harmonisées, barre d'état lisible sur la toile.
+Boîte « À propos » avec licences.
