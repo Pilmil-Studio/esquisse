@@ -164,25 +164,25 @@ private fun srgbToOklab(r8: Int, g8: Int, b8: Int): FloatArray {
     val g = srgbToLinear(g8)
     val b = srgbToLinear(b8)
 
-    val l_ = cbrt(0.4122214708f * r + 0.5363325363f * g + 0.0514459929f * b)
-    val m_ = cbrt(0.2119034982f * r + 0.6806995451f * g + 0.1073969566f * b)
-    val s_ = cbrt(0.0883024619f * r + 0.2817188376f * g + 0.6299787005f * b)
+    val lCbrt = cbrt(0.4122214708f * r + 0.5363325363f * g + 0.0514459929f * b)
+    val mCbrt = cbrt(0.2119034982f * r + 0.6806995451f * g + 0.1073969566f * b)
+    val sCbrt = cbrt(0.0883024619f * r + 0.2817188376f * g + 0.6299787005f * b)
 
-    val l = 0.2104542553f * l_ + 0.7936177850f * m_ - 0.0040720468f * s_
-    val a = 1.9779984951f * l_ - 2.4285922050f * m_ + 0.4505937099f * s_
-    val bVal = 0.0259040371f * l_ + 0.7827717662f * m_ - 0.8086757660f * s_
+    val l = 0.2104542553f * lCbrt + 0.7936177850f * mCbrt - 0.0040720468f * sCbrt
+    val a = 1.9779984951f * lCbrt - 2.4285922050f * mCbrt + 0.4505937099f * sCbrt
+    val bVal = 0.0259040371f * lCbrt + 0.7827717662f * mCbrt - 0.8086757660f * sCbrt
 
     return floatArrayOf(l, a, bVal)
 }
 
 private fun oklabToArgb(l: Float, a: Float, b: Float): Int {
-    val l_ = l + 0.3963377774f * a + 0.2158037573f * b
-    val m_ = l - 0.1055613458f * a - 0.0638541728f * b
-    val s_ = l - 0.0894841775f * a - 1.2914855480f * b
+    val lPrime = l + 0.3963377774f * a + 0.2158037573f * b
+    val mPrime = l - 0.1055613458f * a - 0.0638541728f * b
+    val sPrime = l - 0.0894841775f * a - 1.2914855480f * b
 
-    val l3 = l_.pow(3f)
-    val m3 = m_.pow(3f)
-    val s3 = s_.pow(3f)
+    val l3 = lPrime.pow(3f)
+    val m3 = mPrime.pow(3f)
+    val s3 = sPrime.pow(3f)
 
     val rLin = +4.0767416621f * l3 - 3.3077115913f * m3 + 0.2309699292f * s3
     val gLin = -1.2684380046f * l3 + 2.6097574011f * m3 - 0.3413193965f * s3
