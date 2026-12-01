@@ -331,4 +331,5 @@
     <string name="about_privacy_body">Application libre fonctionnant entièrement hors ligne : aucune permission réseau, aucun compte, aucune publicité, aucun traceur. Vos dessins restent uniquement sur votre appareil.</string>
     <string name="about_licenses_title">Licences et composants</string>
     <string name="about_licenses_body">• Esquisse et pilmil-core : MPL-2.0\n• LZ4 1.11.1 (Yann Collet) : BSD-2-Clause\n• AndroidX, Kotlin et kotlinx : Apache-2.0\n• zlib : licence zlib (système)\n\nCode source : github.com/Pilmil-Studio/esquisse\nContact : pilmil.studio@proton.me</string>
+    <string name="gallery_import_menu">Importer</string>
 </resources>

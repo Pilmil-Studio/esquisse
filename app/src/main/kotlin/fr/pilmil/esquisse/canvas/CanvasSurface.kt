@@ -171,6 +171,7 @@ class EsquisseCanvasView(
     private val onViewReset: () -> Unit = {},
     private val onStrokeDrawingChanged: (Boolean) -> Unit = {},
     private val onGestureEvent: (GestureEvent) -> Unit = {},
+    private val onFirstFrameRendered: () -> Unit = {},
 ) : SurfaceView(context), GLFrontBufferedRenderer.Callback<StrokeRenderBatch> {
 
     var brushType: Int = EsquisseConstants.BRUSH_PENCIL
@@ -1113,6 +1114,7 @@ class EsquisseCanvasView(
             if (!firstFrameLogged) {
                 firstFrameLogged = true
                 logOpen("première image complète (rendu %.0f ms)".format((System.nanoTime() - t) / 1e6))
+                post { onFirstFrameRendered() }
             }
         }
         // commit() peut abandonner une demande de rendu front en attente : sans cette remise à zéro, le drapeau
