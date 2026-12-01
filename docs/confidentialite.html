@@ -64,17 +64,23 @@ h1,h2 { font-family:var(--pm-display); text-wrap:balance; }
 </header>
 <main class="wrap doc" id="contenu">
   <h1>Confidentialité</h1>
-  <p>Dernière mise à jour : 28 novembre 2026.</p>
+  <p>Dernière mise à jour : 1er décembre 2026.</p>
 
   <h2>En bref</h2>
-  <p><strong>Esquisse ne collecte aucune donnée personnelle.</strong> L'application ne contient ni compte utilisateur, ni serveur distant, ni traceur, ni publicité, ni mesure d'audience. Vos carnets, vos dessins et vos réglages restent exclusivement sur votre appareil.</p>
+  <p><strong>Esquisse ne collecte aucune donnée personnelle.</strong> L'application ne contient ni compte utilisateur, ni serveur distant, ni traceur, ni publicité, ni mesure d'audience. Vos carnets, vos dessins et vos réglages restent sur votre appareil, sauf si vous les exportez ou les partagez vous-même.</p>
 
   <h2>Internet</h2>
   <p>Esquisse ne déclare aucune permission <code>INTERNET</code> dans son fichier <code>AndroidManifest.xml</code>. Elle est techniquement incapable d'envoyer ou de recevoir des données par le réseau.</p>
 
   <h2>Sauvegarde et exports</h2>
   <p>La sauvegarde automatique du système Android est désactivée (<code>android:allowBackup="false"</code>) afin qu'aucune copie de vos dessins ne quitte votre appareil à votre insu.</p>
-  <p>Lorsque vous exportez un dessin (au format OpenRaster <code>.ora</code>, PNG ou JPG) ou importez une image de référence, l'application utilise uniquement le sélecteur de fichiers du système pour lire ou écrire à l'emplacement que vous choisissez.</p>
+  <p>Rien ne sort de l'application sans une action de votre part. Selon l'export :</p>
+  <ul>
+    <li><strong>Image PNG ou JPG, vidéo accélérée</strong> : au choix, enregistrement dans la galerie du téléphone (dossiers <code>Pictures/Esquisse</code> ou <code>Movies/Esquisse</code>) ou partage vers une autre application.</li>
+    <li><strong>Fichier OpenRaster <code>.ora</code></strong> : partage vers l'application que vous choisissez.</li>
+    <li><strong>PDF, journal d'un dessin, sauvegarde d'un carnet</strong> : vous choisissez l'emplacement avec le sélecteur de fichiers du système.</li>
+  </ul>
+  <p>Pour les imports (image, fichier de dessin, journal, sauvegarde), vous désignez vous-même le fichier avec le sélecteur du système. Pour un partage, l'application prépare une copie temporaire dans son cache. Une fois enregistré dans la galerie ou transmis à une autre application, un fichier suit les règles de celle-ci, qui peut par exemple le synchroniser en ligne.</p>
 
   <h2>Données conservées sur l'appareil</h2>
   <p>Vos carnets, tuiles de dessin, journaux d'historique et préférences (main dominante, réglages de brosse) sont enregistrés dans le stockage privé de l'application. Ils sont supprimés si vous désinstallez l'application ou effacez ses données.</p>
