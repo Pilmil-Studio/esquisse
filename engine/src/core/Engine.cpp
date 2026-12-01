@@ -732,9 +732,9 @@ void Engine::enforceUndoLimits() {
     }
     recomputeUndoRamBytes();
 
-    if (undoRamBytesCur_ > kMaxUndoRamBytes) {
+    if (undoRamBytesCur_ > undoRamBytesMax_) {
         for (auto& entry : undoStack_) {
-            if (undoRamBytesCur_ <= kMaxUndoRamBytes) {
+            if (undoRamBytesCur_ <= undoRamBytesMax_) {
                 break;
             }
             if (!entry.spilled) {
@@ -742,7 +742,7 @@ void Engine::enforceUndoLimits() {
             }
         }
         for (auto& entry : redoStack_) {
-            if (undoRamBytesCur_ <= kMaxUndoRamBytes) {
+            if (undoRamBytesCur_ <= undoRamBytesMax_) {
                 break;
             }
             if (!entry.spilled) {
@@ -780,11 +780,11 @@ void Engine::collectFrameReadbacks() {
     std::size_t cap = 0;
     if (strokeActive_) {
         // Trait en cours : le thread GL reste au trait. On ne range rien (décompression, LZ4), sauf si la file
-        // déborde, et alors au plus kMaxReadbackTilesPerFrame tuiles par image, jamais une rafale.
-        cap = (size > kReadbackHighWater) ? kMaxReadbackTilesPerFrame : 0u;
+        // déborde, et alors au plus readbackPerFrame_ tuiles par image, jamais une rafale.
+        cap = (size > readbackHighWater_) ? readbackPerFrame_ : 0u;
     } else {
-        cap = std::max(kMaxReadbackTilesPerFrame,
-                       size > kReadbackHighWater ? size - kReadbackHighWater : std::size_t{0});
+        cap = std::max(readbackPerFrame_,
+                       size > readbackHighWater_ ? size - readbackHighWater_ : std::size_t{0});
     }
     if (cap == 0) {
         // Émettre les relectures différées ne coûte presque rien au CPU : on continue pendant le trait.
@@ -1780,6 +1780,19 @@ int Engine::setShading(bool on, float tiltRad) {
         return ES_ERR_ARGUMENT;
     }
     shading_.setOptions(on, tiltRad);
+    return ES_OK;
+}
+
+int Engine::setPerfProfile(const es_perf_profile& p) {
+    if (glInitDone_) {
+        return ES_ERR_STATE;   // l'anneau de relecture est alloué à l'init du rendu
+    }
+    pboRing_ = std::clamp<std::uint32_t>(p.pbo_ring, 4u, 32u);
+    readbackPerFrame_ = std::clamp<std::uint32_t>(p.readback_per_frame, 1u, 8u);
+    readbackHighWater_ = std::clamp<std::uint32_t>(p.readback_high_water, 16u, 512u);
+    undoRamBytesMax_ = std::clamp<std::uint32_t>(p.undo_ram_bytes, 4u * 1024u * 1024u, 128u * 1024u * 1024u);
+    workerBuffers_ = p.worker_buffers;
+    gpuUndoTiles_ = p.gpu_undo_tiles;
     return ES_OK;
 }
 
@@ -3065,9 +3078,11 @@ int Engine::glInit() {
     if (backend_ == nullptr) {
         return ES_ERR_STATE;
     }
+    backend_->setReadbackRingSize(static_cast<int>(pboRing_));
     if (!backend_->init(static_cast<int>(cfg_.canvas_w), static_cast<int>(cfg_.canvas_h))) {
         return ES_ERR_STATE;
     }
+    glInitDone_ = true;
     backend_->setPresentOptions(presentOptions_);
     if (docOpen_) {
         uploadActiveLayerToBackend(false);

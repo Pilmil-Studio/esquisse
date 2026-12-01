@@ -48,6 +48,11 @@ public:
     static constexpr std::size_t kMaxReadbackTilesPerFrame = 2u;
     // Au-delà, les relectures en attente (256 Ko chacune côté rendu) sont relevées plus vite.
     static constexpr std::size_t kReadbackHighWater = 96u;
+    // Taille par défaut de l'anneau de relecture du rendu (emplacements PBO).
+    static constexpr std::uint32_t kDefaultPboRing = 8u;
+
+    // Profil d'appareil (évolution 17, phase 1) : bornes appliquées en silence ; ES_ERR_STATE après le premier glInit.
+    int setPerfProfile(const es_perf_profile& p);
 
     Engine(const es_config& cfg, RenderBackend* backend);
     ~Engine();
@@ -338,6 +343,15 @@ private:
     RenderBackend* backend_ = nullptr;
     std::uint16_t tilesX_ = 0;
     std::uint16_t tilesY_ = 0;
+
+    // Budgets de travail de fond, réglés par setPerfProfile (valeurs par défaut = constantes ci-dessus).
+    std::size_t readbackPerFrame_ = kMaxReadbackTilesPerFrame;
+    std::size_t readbackHighWater_ = kReadbackHighWater;
+    std::size_t undoRamBytesMax_ = kMaxUndoRamBytes;
+    std::uint32_t pboRing_ = kDefaultPboRing;
+    std::uint32_t workerBuffers_ = 0;   // phase 3 : sans effet pour l'instant
+    std::uint32_t gpuUndoTiles_ = 0;    // phase 4 : sans effet pour l'instant
+    bool glInitDone_ = false;           // vrai dès le premier glInit réussi : le profil n'est plus modifiable
 
     bool docOpen_ = false;
     std::string docDir_;

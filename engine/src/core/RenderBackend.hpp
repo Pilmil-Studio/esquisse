@@ -129,6 +129,11 @@ public:
     // Annule l'effet des stampDirect du trait en cours sur ce rectangle en rechargeant les tuiles d'avant :
     // l'appelant renvoie lui-même les tuiles par uploadActiveTile. (Aucune méthode dédiée.)
 
+    // --- Profil d'appareil (évolution 17, phase 1) --------------------------------------------------
+    // Nombre d'emplacements de relecture asynchrone (anneau PBO), pris en compte au prochain init().
+    // Implémentation par défaut : sans effet (le rendu CPU relit sans anneau).
+    virtual void setReadbackRingSize(int slots) { (void)slots; }
+
     // --- Affichage (v2) -----------------------------------------------------------------------------
     virtual void setPresentOptions(const PresentOptions& options) = 0;
 

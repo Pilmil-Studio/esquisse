@@ -26,7 +26,9 @@ namespace {
 constexpr int kTileSize = static_cast<int>(kTileWidth);
 constexpr int kCommitChunk = 1024;
 constexpr int kDirectChunkSize = kTileSize - 2; // marge de 1 px pour l'interpolation bilinéaire
-constexpr int kPboRingSize = 8;
+constexpr int kPboRingSize = 8;   // taille par défaut ; le profil d'appareil la règle avant init()
+constexpr int kPboRingMin = 4;
+constexpr int kPboRingMax = 32;
 constexpr std::size_t kInitialInstanceCapacity = 4096;
 
 static_assert(offsetof(Dab, x) == 0, "Dab::x doit être à l'offset 0");
@@ -238,6 +240,7 @@ public:
     GlesCapabilities capabilities() const override { return caps_; }
 
     bool init(int canvasW, int canvasH) override;
+    void setReadbackRingSize(int slots) override;
     void release() override;
     bool ready() const override { return ready_; }
 
@@ -408,8 +411,10 @@ private:
     std::size_t instanceCapacity_ = 0;
 
     // Anneau de 8 PBO pour la relecture asynchrone
-    std::array<GLuint, kPboRingSize> pbo_{};
-    std::array<bool, kPboRingSize> pboInUse_{};
+    // Taille de l'anneau choisie par le profil d'appareil (setReadbackRingSize), appliquée à init().
+    int pboRingSize_ = kPboRingSize;
+    std::vector<GLuint> pbo_;
+    std::vector<bool> pboInUse_;
     std::deque<ReadbackTicket> pboQueue_;
     std::deque<ReadbackTicket> deferred_; // relectures sans emplacement PBO, FIFO
     std::unordered_map<ReadbackTicket, ReadbackEntry> readbacks_;
@@ -918,8 +923,10 @@ bool GlesRenderBackendImpl::ensureFinalTileTarget() noexcept {
 }
 
 bool GlesRenderBackendImpl::createPboRing() noexcept {
-    glGenBuffers(kPboRingSize, pbo_.data());
-    for (int i = 0; i < kPboRingSize; ++i) {
+    pbo_.assign(static_cast<std::size_t>(pboRingSize_), 0u);
+    pboInUse_.assign(static_cast<std::size_t>(pboRingSize_), false);
+    glGenBuffers(pboRingSize_, pbo_.data());
+    for (std::size_t i = 0; i < pbo_.size(); ++i) {
         if (pbo_[i] == 0) {
             return false;
         }
@@ -929,6 +936,10 @@ bool GlesRenderBackendImpl::createPboRing() noexcept {
     }
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
     return true;
+}
+
+void GlesRenderBackendImpl::setReadbackRingSize(int slots) {
+    pboRingSize_ = std::clamp(slots, kPboRingMin, kPboRingMax);
 }
 
 bool GlesRenderBackendImpl::init(int canvasW, int canvasH) {
@@ -970,7 +981,7 @@ void GlesRenderBackendImpl::release() {
     readbacks_.clear();
     pboQueue_.clear();
     deferred_.clear();
-    for (int i = 0; i < kPboRingSize; ++i) {
+    for (std::size_t i = 0; i < pbo_.size(); ++i) {
         if (pbo_[i] != 0) {
             glDeleteBuffers(1, &pbo_[i]);
             pbo_[i] = 0;
@@ -1426,9 +1437,9 @@ void GlesRenderBackendImpl::completeEntryToCpu(ReadbackEntry& entry) noexcept {
 }
 
 int GlesRenderBackendImpl::findFreePboSlot() const noexcept {
-    for (int i = 0; i < kPboRingSize; ++i) {
-        if (!pboInUse_[static_cast<std::size_t>(i)]) {
-            return i;
+    for (std::size_t i = 0; i < pboInUse_.size(); ++i) {
+        if (!pboInUse_[i]) {
+            return static_cast<int>(i);
         }
     }
     return -1;

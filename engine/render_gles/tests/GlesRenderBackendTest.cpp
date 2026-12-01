@@ -930,6 +930,44 @@ TEST_F(GlesRenderBackendTest, OverlapFlushKeepsTicketOrderSoFifoPollingNeverStal
     }
 }
 
+// Profil d'appareil : un anneau de 4 comme de 32 emplacements relit correctement 100 tuiles, dans l'ordre.
+TEST_F(GlesRenderBackendTest, ReadbackRingOf4And32ReadsHundredTiles) {
+    for (const int ring : {4, 32}) {
+        gles_->release();
+        gles_->setReadbackRingSize(ring);
+        ASSERT_TRUE(gles_->init(2560, 2560)) << "anneau " << ring;   // 10 × 10 tuiles
+        std::vector<ReadbackTicket> tickets;
+        std::vector<std::vector<std::uint8_t>> expected;
+        for (int i = 0; i < 100; ++i) {
+            std::vector<std::uint8_t> tile(kTileBytes, 0);
+            for (std::size_t p = 0; p < kTilePixels; ++p) {
+                tile[p * 4u + 0] = static_cast<std::uint8_t>(i * 2);
+                tile[p * 4u + 1] = static_cast<std::uint8_t>(255 - i);
+                tile[p * 4u + 2] = static_cast<std::uint8_t>((p >> 8) & 0xFFu);
+                tile[p * 4u + 3] = 255;
+            }
+            gles_->uploadActiveTile(i % 10, i / 10, tile.data());
+            expected.push_back(std::move(tile));
+        }
+        for (int i = 0; i < 100; ++i) {
+            const ReadbackTicket t = gles_->requestReadback(i % 10, i / 10);
+            ASSERT_NE(t, 0u);
+            tickets.push_back(t);
+        }
+        std::vector<std::uint8_t> actual(kTileBytes, 0);
+        for (int i = 0; i < 100; ++i) {
+            bool got = false;
+            for (int attempt = 0; attempt < 64 && !got; ++attempt) {
+                glFinish();
+                gles_->pumpReadbacks();
+                got = gles_->pollReadback(tickets[static_cast<std::size_t>(i)], actual.data());
+            }
+            ASSERT_TRUE(got) << "anneau " << ring << ", ticket " << i;
+            EXPECT_EQ(actual, expected[static_cast<std::size_t>(i)]) << "anneau " << ring << ", tuile " << i;
+        }
+    }
+}
+
 TEST_F(GlesRenderBackendTest, DeferredReadbackPreservesPreWritePixelsOnOverwrite) {
     ASSERT_TRUE(gles_->init(1024, 1024));
 

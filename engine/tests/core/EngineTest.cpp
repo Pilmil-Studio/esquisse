@@ -395,6 +395,105 @@ TEST(EngineTest, UndoExactWhenPreviousTileWasWarmOrCold) {
     }
 }
 
+// Profil d'appareil (évolution 17, phase 1) : seuls le rythme du travail de fond et la mémoire changent ; les
+// pixels et l'historique sont identiques quel que soit le profil.
+TEST(EngineTest, PerfProfilesChangeTimingOnlyNotPixelsOrHistory) {
+    es_perf_profile modest{8u, 1u, 64u, 8u * 1024u * 1024u, 4u, 32u};
+    es_perf_profile powerful{32u, 4u, 256u, 64u * 1024u * 1024u, 16u, 512u};
+    const es_perf_profile* profiles[3] = {nullptr, &modest, &powerful};
+
+    std::vector<std::vector<std::uint64_t>> finals;
+    std::vector<std::vector<std::uint64_t>> afterUndo;
+    std::vector<int> undoCounts;
+    for (const es_perf_profile* prof : profiles) {
+        test::TempDir dir;
+        test::FakeBackend backend(2);
+        const es_config cfg = makeConfig(512, 512);
+        es_engine* e = es_engine_create(&cfg, &backend);
+        ASSERT_NE(e, nullptr);
+        if (prof != nullptr) {
+            ASSERT_EQ(es_set_perf_profile(e, prof), ES_OK);
+        }
+        ASSERT_EQ(es_gl_init(e), ES_OK);
+        ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+
+        auto hashes = [&]() {
+            std::vector<std::uint64_t> h;
+            for (int ty = 0; ty < 2; ++ty) {
+                for (int tx = 0; tx < 2; ++tx) {
+                    h.push_back(fnv1a(backend.readActiveTile(tx, ty)));
+                }
+            }
+            return h;
+        };
+
+        for (int i = 0; i < 6; ++i) {
+            const float o = static_cast<float>(i) * 50.0f;
+            drawSimpleStroke(e, (i % 2 == 0) ? ES_BRUSH_PEN : ES_BRUSH_BRUSH, 20.0f + o, 30.0f, 480.0f - o, 470.0f,
+                             0xFF000000u | (0x1F3A5Bu * static_cast<std::uint32_t>(i + 1)), 10.0f + o * 0.05f,
+                             0.9f, static_cast<std::uint64_t>(i + 1), 1000.0 * i);
+            es_render_front(e, kIdentityView, nullptr, 0);
+        }
+        es_render_full(e, kIdentityView);
+        finals.push_back(hashes());
+
+        int undone = 0;
+        while (es_undo(e) == 1) {
+            ++undone;
+        }
+        undoCounts.push_back(undone);
+        afterUndo.push_back(hashes());
+        for (int i = 0; i < 3; ++i) {
+            ASSERT_EQ(es_redo(e), 1);
+        }
+        const std::vector<std::uint64_t> redone = hashes();
+        finals.back().insert(finals.back().end(), redone.begin(), redone.end());
+
+        ASSERT_EQ(es_doc_close(e), ES_OK);
+        es_engine_destroy(e);
+    }
+    for (std::size_t i = 1; i < finals.size(); ++i) {
+        EXPECT_EQ(finals[i], finals[0]) << "profil " << i;
+        EXPECT_EQ(afterUndo[i], afterUndo[0]) << "profil " << i;
+        EXPECT_EQ(undoCounts[i], undoCounts[0]) << "profil " << i;
+    }
+    EXPECT_EQ(undoCounts[0], 6);
+}
+
+TEST(EngineTest, PerfProfileRulesAndLz4Bench) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    const es_config cfg = makeConfig(256, 256);
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_NE(e, nullptr);
+
+    EXPECT_EQ(es_set_perf_profile(e, nullptr), ES_ERR_ARGUMENT);
+    EXPECT_LT(es_set_perf_profile(nullptr, nullptr), 0);
+    // Hors bornes : ramené dans l'intervalle, sans erreur.
+    const es_perf_profile wild{1000u, 0u, 1u, 1u, 0u, 0u};
+    EXPECT_EQ(es_set_perf_profile(e, &wild), ES_OK);
+
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+    // Après l'init du rendu, le profil n'est plus modifiable.
+    const es_perf_profile ok{8u, 2u, 96u, 8u * 1024u * 1024u, 0u, 0u};
+    EXPECT_EQ(es_set_perf_profile(e, &ok), ES_ERR_STATE);
+
+    // Le moteur fonctionne avec le profil borné.
+    drawSimpleStroke(e, ES_BRUSH_PEN, 20.0f, 20.0f, 200.0f, 200.0f, 0xFF123456u);
+    es_render_full(e, kIdentityView);
+    while (es_idle(e, 1000) == 1) {
+    }
+    EXPECT_EQ(es_undo(e), 1);
+
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
+
+    EXPECT_EQ(es_bench_lz4(0), 0);
+    EXPECT_EQ(es_bench_lz4(-3), 0);
+    EXPECT_GE(es_bench_lz4(2), 0);
+}
+
 TEST(EngineTest, StrokeCancelCreatesNoHistoryAndChangesNoTiles) {
     test::TempDir dir;
     test::FakeBackend backend(0);

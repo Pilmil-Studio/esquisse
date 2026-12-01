@@ -24,6 +24,9 @@ import androidx.graphics.opengl.egl.EGLManager
 import androidx.graphics.opengl.egl.EGLSpec
 import androidx.input.motionprediction.MotionEventPredictor
 import fr.pilmil.esquisse.BuildConfig
+import fr.pilmil.esquisse.engine.DeviceClass
+import fr.pilmil.esquisse.engine.DeviceClassifier
+import fr.pilmil.esquisse.engine.DeviceProfile
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.engine.EsquisseEngine
 import fr.pilmil.esquisse.engine.MemoryBudget
@@ -312,7 +315,15 @@ class EsquisseCanvasView(
 
     // Interrupteurs de diagnostic : variante « mesure » seulement, lus à l'ouverture de la feuille dans
     // <fichiers externes>/diag.txt (lignes « reechant=0 », « prediction=0 », « voile=0 »).
-    private val diagSwitches: Map<String, Boolean> = readDiagSwitches(context)
+    private val diagFile: Map<String, String> = readDiagFile(context)
+    private val diagSwitches: Map<String, Boolean> =
+        diagFile.filterKeys { it != DIAG_PROFILE_KEY }.mapValues { it.value != "0" }
+    /** Classe d'appareil forcée par « profil=modeste|standard|puissant » (variante « mesure » seulement). */
+    private val forcedDeviceClass: DeviceClass? =
+        if (BuildConfig.DIAGNOSTIC_LOGS) DeviceClass.fromId(diagFile[DIAG_PROFILE_KEY]) else null
+    /** Tranche de travail de fond (µs) : celle du profil d'appareil, fixée avant glInit. */
+    @Volatile
+    private var idleSliceUs = DeviceClassifier.profileFor(DeviceClass.MODEST).idleSliceUs
     private val useResampling = diagSwitches["reechant"] ?: USE_DISPLAY_RESAMPLING
     private val useTipPrediction = diagSwitches["prediction"] ?: USE_TIP_PREDICTION
     /** Voile de rafraîchissement pendant le tracé (voir DrawingRefresh). */
@@ -722,6 +733,7 @@ class EsquisseCanvasView(
         }
         if (docOpened && !glInitialized) {
             val t = System.nanoTime()
+            applyPerfProfile()
             if (engine.glInit() == EsquisseConstants.ES_OK) {
                 glInitialized = true
                 engineSetup?.invoke(engine)
@@ -729,6 +741,25 @@ class EsquisseCanvasView(
                 refreshHistoryState()
             }
             logOpen("es_gl_init terminé en %.0f ms".format((System.nanoTime() - t) / 1e6))
+        }
+    }
+
+    /**
+     * Applique le profil d'appareil au moteur, avant glInit (l'anneau de relecture est alloué à l'init). Si le
+     * classement n'est pas fini (premier lancement), la classe modeste vaut pour cette session. Après une première
+     * init, le moteur refuse (ES_ERR_STATE) : le profil reste celui de la session.
+     */
+    private fun applyPerfProfile() {
+        val deviceClass = DeviceProfile.sessionClass(forcedDeviceClass)
+        val profile = DeviceClassifier.profileFor(deviceClass)
+        val rc = engine.setPerfProfile(profile)
+        if (rc == EsquisseConstants.ES_OK) idleSliceUs = profile.idleSliceUs
+        if (BuildConfig.DIAGNOSTIC_LOGS) {
+            android.util.Log.i(
+                "EsqDiag",
+                "profil d'appareil ${deviceClass.id}${if (forcedDeviceClass != null) " (forcé)" else ""}" +
+                    " connu=${DeviceProfile.resolvedClass()?.id} rc=$rc $profile",
+            )
         }
     }
 
@@ -764,7 +795,7 @@ class EsquisseCanvasView(
             if (docOpened && glInitialized && !activeStrokeTrack && commandQueue.isEmpty()) {
                 val ti = System.nanoTime()
                 android.os.Trace.beginSection("esq.idle")
-                more = engine.idle(4000) == 1
+                more = engine.idle(idleSliceUs) == 1
                 android.os.Trace.endSection()
                 val idleMs = (System.nanoTime() - ti) / 1e6
                 if (idleMs > 15.0) android.util.Log.i("EsqBlock", "engine.idle %.0f ms".format(idleMs))
@@ -1452,14 +1483,18 @@ private const val USE_TIP_PREDICTION = true
  */
 private const val USE_DISPLAY_RESAMPLING = true
 
-private fun readDiagSwitches(context: android.content.Context): Map<String, Boolean> {
+/** Clé de diag.txt qui force la classe d'appareil (valeur texte, pas 0/1). */
+private const val DIAG_PROFILE_KEY = "profil"
+
+/** Lignes « clé=valeur » de diag.txt ; vide hors variante « mesure ». */
+private fun readDiagFile(context: android.content.Context): Map<String, String> {
     if (!BuildConfig.DIAGNOSTIC_LOGS) return emptyMap()
     return runCatching {
         val f = java.io.File(context.getExternalFilesDir(null), "diag.txt")
         if (!f.exists()) return emptyMap()
         f.readLines().mapNotNull { line ->
             val parts = line.trim().split('=')
-            if (parts.size == 2) parts[0].trim() to (parts[1].trim() != "0") else null
+            if (parts.size == 2) parts[0].trim() to parts[1].trim() else null
         }.toMap().also { android.util.Log.i("EsqDiag", "interrupteurs $it") }
     }.getOrDefault(emptyMap())
 }
