@@ -306,6 +306,8 @@ fun SketchScreen(
     var activePopover by remember { mutableStateOf(ActivePopover.NONE) }
     // Fondu des barres : piloté hors composition, lu seulement en phase de dessin (voir ChromeFade).
     val chromeFade = remember { ChromeFade() }
+    // Trait en cours : lu seulement par [DrawingRefresh].
+    val strokeDrawing = remember { mutableStateOf(false) }
     var isExiting by remember { mutableStateOf(false) }
 
     var promptBanner by rememberSaveable(docDir) { mutableStateOf(initialPromptBanner) }
@@ -407,6 +409,7 @@ fun SketchScreen(
                 showToast(msgViewReset)
             },
             onStrokeDrawingChanged = { drawing ->
+                strokeDrawing.value = drawing
                 scope.launch { chromeFade.setDrawing(drawing) }
                 if (drawing) {
                     activePopover = ActivePopover.NONE
@@ -726,6 +729,8 @@ fun SketchScreen(
                 onDismiss = onDismissIcebreaker,
             )
         }
+
+        DrawingRefresh { strokeDrawing.value }
 
         // Voile sous la barre d'état : ses icônes claires restent lisibles quand le papier passe dessous.
         Box(
