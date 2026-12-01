@@ -370,6 +370,49 @@ bool TileStore::read(TileKey key, std::uint8_t* out) {
     return false;
 }
 
+TileStore::SnapshotSource TileStore::snapshotSource(TileKey key,
+                                                    std::uint32_t& uniformColor,
+                                                    const std::uint8_t*& hotPixels,
+                                                    std::vector<std::uint8_t>& payload) {
+    hotPixels = nullptr;
+    payload.clear();
+    const std::uint32_t idx = findEntry(key);
+    if (idx == kInvalidIndex) {
+        return SnapshotSource::Empty;
+    }
+    TileEntry& e = entries_[idx];
+    switch (e.backingState) {
+    case TileState::Empty:
+        return SnapshotSource::Empty;
+    case TileState::Uniform:
+        uniformColor = e.uniformColor;
+        return SnapshotSource::Uniform;
+    case TileState::Hot:
+        hotPixels = e.hotSlot;
+        touchLru(hotLru_, idx);
+        return SnapshotSource::HotPixels;
+    case TileState::Warm:
+        arena_.exportPayload(e.warmBlock, payload);
+        touchLru(warmLru_, idx);
+        break;
+    case TileState::Cold:
+        if (coldStorage_ == nullptr || !coldStorage_->get(e.coldHandle, payload)) {
+            payload.clear();
+            return SnapshotSource::Failed;
+        }
+        break;
+    case TileState::GpuPending:
+        return SnapshotSource::Failed;
+    }
+    // Même contrôle que decompressPayload : brut de kTileBytes, ou bloc LZ4 d'au plus 128 Ko.
+    if (payload.size() == kTileBytes ||
+        (!payload.empty() && payload.size() <= CompressedArena::kClassSizes[4])) {
+        return SnapshotSource::Payload;
+    }
+    payload.clear();
+    return SnapshotSource::Failed;
+}
+
 void TileStore::markGpuPending(TileKey key) {
     std::uint32_t idx = findEntry(key);
     if (idx == kInvalidIndex) {

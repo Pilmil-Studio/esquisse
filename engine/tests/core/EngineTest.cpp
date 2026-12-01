@@ -349,6 +349,52 @@ TEST(EngineTest, UndoRedoWithChainedStrokesAndReadbackLatency) {
     es_engine_destroy(e);
 }
 
+// Instantané d'historique pris sur une tuile WARM (niveau 1) ou COLD (niveau 2) : le bloc stocké est repris tel
+// quel, sans décompression ni recompression. L'annulation doit redonner exactement les pixels d'avant.
+TEST(EngineTest, UndoExactWhenPreviousTileWasWarmOrCold) {
+    for (int level = 1; level <= 2; ++level) {
+        test::TempDir dir;
+        test::FakeBackend backend(2);
+        const es_config cfg = makeConfig(512, 512);
+        es_engine* e = es_engine_create(&cfg, &backend);
+        ASSERT_NE(e, nullptr);
+        ASSERT_EQ(es_gl_init(e), ES_OK);
+        ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+
+        auto snapshotActive = [&]() {
+            std::vector<std::uint64_t> h;
+            for (int ty = 0; ty < 2; ++ty) {
+                for (int tx = 0; tx < 2; ++tx) {
+                    h.push_back(fnv1a(backend.readActiveTile(tx, ty)));
+                }
+            }
+            return h;
+        };
+
+        drawSimpleStroke(e, ES_BRUSH_PEN, 40.0f, 60.0f, 400.0f, 300.0f, 0xFF1155AAu, 14.0f, 0.9f, 1u, 0.0);
+        es_render_full(e, kIdentityView);
+        while (es_idle(e, 1000) == 1) {
+        }
+        es_trim(e, level);   // tuiles du magasin : HOT -> WARM (1), puis -> COLD (2)
+        const auto state1 = snapshotActive();
+
+        drawSimpleStroke(e, ES_BRUSH_BRUSH, 60.0f, 380.0f, 420.0f, 80.0f, 0xFFDD4422u, 16.0f, 0.8f, 2u, 500.0);
+        es_render_full(e, kIdentityView);
+        while (es_idle(e, 1000) == 1) {
+        }
+        EXPECT_NE(snapshotActive(), state1) << "niveau " << level;
+
+        EXPECT_EQ(es_undo(e), 1) << "niveau " << level;
+        EXPECT_EQ(snapshotActive(), state1) << "niveau " << level;
+        EXPECT_EQ(es_redo(e), 1) << "niveau " << level;
+        EXPECT_EQ(es_undo(e), 1) << "niveau " << level;
+        EXPECT_EQ(snapshotActive(), state1) << "niveau " << level;
+
+        ASSERT_EQ(es_doc_close(e), ES_OK);
+        es_engine_destroy(e);
+    }
+}
+
 TEST(EngineTest, StrokeCancelCreatesNoHistoryAndChangesNoTiles) {
     test::TempDir dir;
     test::FakeBackend backend(0);

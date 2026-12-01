@@ -248,6 +248,7 @@ private:
     void enqueueTileReadback(TileKey key, std::uint64_t undoEntryId, ReadbackTicket ticket);
 
     UndoTileSnapshot captureSnapshotFromStore(TileKey key);
+    void snapshotFromPixels(const std::uint8_t* pixels, UndoTileSnapshot& snap);
     bool decodeSnapshotToPixels(const UndoTileSnapshot& snap, std::vector<std::uint8_t>& outPixels, bool& outIsEmpty);
     void enforceUndoLimits();
     bool spillUndoEntry(UndoEntry& entry);

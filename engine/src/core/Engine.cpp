@@ -530,23 +530,53 @@ void Engine::enqueueTileReadback(TileKey key, std::uint64_t undoEntryId, Readbac
 Engine::UndoTileSnapshot Engine::captureSnapshotFromStore(TileKey key) {
     UndoTileSnapshot snap;
     snap.key = key;
-    tileStore_->read(key, scratchTileA_.data());
 
-    if (isAllZero(scratchTileA_.data())) {
+    // Sans travail en double : une tuile déjà compressée (WARM, COLD) donne son bloc tel quel au lieu d'être
+    // décompressée puis recompressée ; seule une tuile HOT (en clair) est compressée, directement depuis le pool.
+    std::uint32_t uniformColor = 0;
+    const std::uint8_t* hotPixels = nullptr;
+    switch (tileStore_->snapshotSource(key, uniformColor, hotPixels, snap.data)) {
+    case TileStore::SnapshotSource::Empty:
         snap.kind = UndoTileSnapshot::Kind::Empty;
         return snap;
-    }
-
-    std::uint32_t uniformColor = 0;
-    if (isUniform(scratchTileA_.data(), uniformColor)) {
+    case TileStore::SnapshotSource::Uniform:
         snap.kind = UndoTileSnapshot::Kind::Uniform;
         snap.uniformColor = uniformColor;
         return snap;
+    case TileStore::SnapshotSource::Payload:
+        snap.kind = (snap.data.size() == kTileBytes) ? UndoTileSnapshot::Kind::Raw
+                                                     : UndoTileSnapshot::Kind::Compressed;
+        return snap;
+    case TileStore::SnapshotSource::HotPixels:
+        snapshotFromPixels(hotPixels, snap);
+        return snap;
+    case TileStore::SnapshotSource::Failed:
+        break;
+    }
+
+    // Repli : lecture complète, comme avant.
+    snap.data.clear();
+    tileStore_->read(key, scratchTileA_.data());
+    snapshotFromPixels(scratchTileA_.data(), snap);
+    return snap;
+}
+
+void Engine::snapshotFromPixels(const std::uint8_t* pixels, UndoTileSnapshot& snap) {
+    if (isAllZero(pixels)) {
+        snap.kind = UndoTileSnapshot::Kind::Empty;
+        return;
+    }
+
+    std::uint32_t uniformColor = 0;
+    if (isUniform(pixels, uniformColor)) {
+        snap.kind = UndoTileSnapshot::Kind::Uniform;
+        snap.uniformColor = uniformColor;
+        return;
     }
 
     const int maxCompressed = static_cast<int>(CompressedArena::kClassSizes[4]);
     const int compressedSize = LZ4_compress_default(
-        reinterpret_cast<const char*>(scratchTileA_.data()),
+        reinterpret_cast<const char*>(pixels),
         reinterpret_cast<char*>(scratchCompress_.data()),
         static_cast<int>(kTileBytes),
         maxCompressed);
@@ -556,9 +586,8 @@ Engine::UndoTileSnapshot Engine::captureSnapshotFromStore(TileKey key) {
         snap.data.assign(scratchCompress_.data(), scratchCompress_.data() + compressedSize);
     } else {
         snap.kind = UndoTileSnapshot::Kind::Raw;
-        snap.data.assign(scratchTileA_.data(), scratchTileA_.data() + kTileBytes);
+        snap.data.assign(pixels, pixels + kTileBytes);
     }
-    return snap;
 }
 
 bool Engine::decodeSnapshotToPixels(const UndoTileSnapshot& snap,
