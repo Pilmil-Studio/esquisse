@@ -323,4 +323,13 @@
     <string name="sel_msg_cut">Cut to a new layer</string>
     <string name="sel_msg_too_complex">Selection too complex: deselect first</string>
     <string name="sel_badge">In selection</string>
+    <string name="reference_open">Reference image</string>
+    <string name="reference_restore">Open reference</string>
+    <string name="reference_minimize">Minimize reference</string>
+    <string name="reference_close">Close reference</string>
+    <string name="reference_opacity">Opacity</string>
+    <string name="reference_resize">Resize reference</string>
+    <string name="reference_removed">Reference removed</string>
+    <string name="reference_undo">Undo</string>
+    <string name="reference_error">Unreadable image</string>
 </resources>

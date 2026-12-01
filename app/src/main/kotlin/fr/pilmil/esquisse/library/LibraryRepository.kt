@@ -356,6 +356,7 @@ class LibraryRepository(
             updatedAtMs = updated,
             view = SavedView.fromJson(map),
             importedBase = map?.get("importedBase") == true,
+            reference = fr.pilmil.esquisse.reference.ReferenceState.fromJson(map),
         )
     }
 
@@ -365,6 +366,15 @@ class LibraryRepository(
             if (!File(feuilletDir, META_FILE).isFile) return
             val current = readFeuilletMeta(feuilletDir)
             writeFeuilletMeta(feuilletDir, current.copy(view = view))
+        }
+    }
+
+    /** Écrit l'état de la fenêtre de référence (null : retirée) sans toucher à `updatedAtMs`. */
+    fun saveFeuilletReference(feuilletDir: File, reference: fr.pilmil.esquisse.reference.ReferenceState?) {
+        synchronized(VIEW_LOCK) {
+            if (!File(feuilletDir, META_FILE).isFile) return
+            val current = readFeuilletMeta(feuilletDir)
+            writeFeuilletMeta(feuilletDir, current.copy(reference = reference))
         }
     }
 
@@ -394,6 +404,7 @@ class LibraryRepository(
                 "updatedAtMs" to meta.updatedAtMs,
             ).apply {
                 meta.view?.let { putAll(it.toJsonFields()) }
+                meta.reference?.let { putAll(it.toJsonFields()) }
                 if (meta.importedBase) put("importedBase", true)
             },
         )

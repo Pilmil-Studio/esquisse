@@ -115,6 +115,7 @@ import fr.pilmil.esquisse.prefs.OnboardingState
 import fr.pilmil.esquisse.prefs.OnboardingStep
 import fr.pilmil.esquisse.prefs.UserPrefsData
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collectLatest
 import java.util.Locale
 
@@ -521,6 +522,42 @@ fun SketchScreen(
     val journalSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) controller.archiveJournal(uri, scope)
     }
+    // --- Image de référence flottante (évolution 3) : jamais un calque, ni export, ni journal, ni timelapse ---
+    var referenceState by remember(docDir) { mutableStateOf(feuillet.meta.reference) }
+    var referenceBitmap by remember(docDir) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    // Référence fermée, encore récupérable quelques secondes (message annulable).
+    var referenceRemoved by remember(docDir) { mutableStateOf<fr.pilmil.esquisse.reference.ReferenceState?>(null) }
+    val msgReferenceError = stringResource(R.string.reference_error)
+    fun persistReference(s: fr.pilmil.esquisse.reference.ReferenceState?) {
+        val dir = feuillet.dir
+        ioScope.launch { runCatching { libraryRepo.saveFeuilletReference(dir, s) } }
+    }
+    val referencePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val dir = feuillet.dir
+            val imported = withContext(Dispatchers.IO) {
+                fr.pilmil.esquisse.reference.ReferenceImageStore.import(context, uri, dir)
+            }
+            if (imported == null) {
+                showToast(msgReferenceError)
+                return@launch
+            }
+            referenceRemoved = null
+            referenceBitmap = withContext(Dispatchers.IO) { fr.pilmil.esquisse.reference.ReferenceImageStore.load(dir) }
+            val base = referenceState ?: fr.pilmil.esquisse.reference.ReferenceGeometry.defaultState(
+                rightHanded = preferences.handedness == Handedness.RIGHT_HANDED,
+                screenW = rootSize.width.toFloat(),
+                screenH = rootSize.height.toFloat(),
+                marginPx = 16f * context.resources.displayMetrics.density,
+                topPx = 96f * context.resources.displayMetrics.density,
+            )
+            val next = base.copy(minimized = false, zoom = 1f, panX = 0f, panY = 0f).sanitized()
+            referenceState = next
+            persistReference(next)
+        }
+    }
+
     val atelierActions = AtelierActions(
         onPickPhoto = { extract ->
             pendingPhotoExtract = extract
@@ -558,6 +595,10 @@ fun SketchScreen(
             canvasView.resetView()
             showToast(msgViewReset)
         },
+        onOpenReference = {
+            activePopover = ActivePopover.NONE
+            referencePicker.launch(arrayOf("image/*"))
+        },
         onToggleSelection = {
             activePopover = ActivePopover.NONE
             if (selection.active) {
@@ -572,6 +613,30 @@ fun SketchScreen(
     )
 
     var isStarted by remember { mutableStateOf(false) }
+
+    // Image de référence : chargée au premier plan, libérée en arrière-plan (rechargée au retour).
+    LaunchedEffect(docDir, isStarted, referenceState != null) {
+        if (isStarted && referenceState != null) {
+            if (referenceBitmap == null) {
+                val dir = feuillet.dir
+                referenceBitmap = withContext(Dispatchers.IO) { fr.pilmil.esquisse.reference.ReferenceImageStore.load(dir) }
+                if (referenceBitmap == null) {
+                    referenceState = null   // fichier absent ou illisible : pas de fenêtre vide
+                }
+            }
+        } else {
+            referenceBitmap = null
+        }
+    }
+    // Fermeture annulable : le fichier n'est effacé qu'après le délai du message.
+    LaunchedEffect(referenceRemoved) {
+        if (referenceRemoved != null) {
+            delay(REFERENCE_UNDO_MS)
+            val dir = feuillet.dir
+            withContext(Dispatchers.IO) { fr.pilmil.esquisse.reference.ReferenceImageStore.delete(dir) }
+            referenceRemoved = null
+        }
+    }
 
     DisposableEffect(lifecycleOwner, canvasView) {
         onCanvasCreated(canvasView)
@@ -720,6 +785,34 @@ fun SketchScreen(
                 canvasHeight = feuillet.meta.heightPx.takeIf { it > 0 } ?: 1920,
                 viewTransform = currentViewTransform,
                 onDismiss = onDismissIcebreaker,
+            )
+        }
+
+        // Image de référence flottante : au-dessus de la toile, sous les barres et les popovers.
+        val refState = referenceState
+        if (refState != null) {
+            ReferenceOverlay(
+                bitmap = referenceBitmap,
+                state = refState,
+                screenW = rootSize.width.toFloat(),
+                screenH = rootSize.height.toFloat(),
+                drawingFade = { chromeFade.alpha.value },
+                onCommit = { s ->
+                    referenceState = s
+                    persistReference(s)
+                },
+                onColorPicked = { argb ->
+                    previousColor = selectedColor
+                    selectedColor = argb
+                    isEraserSelected = false
+                    onCommitColor(argb)
+                    haptic.pulseClick()
+                },
+                onClose = {
+                    referenceRemoved = refState
+                    referenceState = null
+                    persistReference(null)
+                },
             )
         }
 
@@ -1184,6 +1277,21 @@ fun SketchScreen(
             }
         }
 
+        // Référence fermée : message annulable quelques secondes.
+        val removedRef = referenceRemoved
+        if (removedRef != null) {
+            StatusPill(
+                text = stringResource(R.string.reference_removed),
+                actionLabel = stringResource(R.string.reference_undo),
+                onAction = {
+                    referenceRemoved = null
+                    referenceState = removedRef
+                    persistReference(removedRef)
+                },
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp),
+            )
+        }
+
         // Travail en cours (importation, exports) ou outil de remplissage actif
         val busy = controller.busyLabel
         if (busy != null) {
@@ -1359,3 +1467,6 @@ private fun VerticalTrackSlider(
         }
     }
 }
+
+/** Délai pendant lequel une référence fermée peut être rétablie. */
+private const val REFERENCE_UNDO_MS = 4_000L

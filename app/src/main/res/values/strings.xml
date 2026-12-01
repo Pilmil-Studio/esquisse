@@ -323,4 +323,13 @@
     <string name="sel_msg_cut">Coupé vers un nouveau calque</string>
     <string name="sel_msg_too_complex">Sélection trop complexe : désélectionnez d’abord</string>
     <string name="sel_badge">Dans la sélection</string>
+    <string name="reference_open">Image de référence</string>
+    <string name="reference_restore">Ouvrir la référence</string>
+    <string name="reference_minimize">Réduire la référence</string>
+    <string name="reference_close">Fermer la référence</string>
+    <string name="reference_opacity">Opacité</string>
+    <string name="reference_resize">Redimensionner la référence</string>
+    <string name="reference_removed">Référence retirée</string>
+    <string name="reference_undo">Annuler</string>
+    <string name="reference_error">Image illisible</string>
 </resources>

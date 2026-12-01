@@ -93,6 +93,8 @@ class AtelierActions(
     val onResetView: () -> Unit,
     /** Entre dans le mode Sélection, ou en sort s'il est déjà actif. */
     val onToggleSelection: () -> Unit = {},
+    /** Ouvre le sélecteur d'images pour l'image de référence flottante. */
+    val onOpenReference: () -> Unit = {},
 )
 
 /**
@@ -532,6 +534,9 @@ private fun ActionsTab(
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         AtelierChip(stringResource(R.string.photo_normal), false) { actions.onPickPhoto(false) }
         AtelierChip(stringResource(R.string.photo_extract), false) { actions.onPickPhoto(true) }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        AtelierChip(stringResource(R.string.reference_open), false, actions.onOpenReference)
     }
 
     HorizontalDivider(color = EsquisseColors.StudioBorder)
