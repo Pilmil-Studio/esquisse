@@ -730,7 +730,7 @@ fun SketchScreen(
             )
         }
 
-        DrawingRefresh { strokeDrawing.value }
+        if (canvasView.useDrawingRefresh) DrawingRefresh { strokeDrawing.value }
 
         // Voile sous la barre d'état : ses icônes claires restent lisibles quand le papier passe dessous.
         Box(

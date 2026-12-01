@@ -60,6 +60,13 @@ class DisplayResampler(private val capacity: Int = DEFAULT_CAPACITY) {
     /** Nombre d'échantillons réels en attente (tampon + débordement). */
     val pendingCount: Int get() = size + spill.count
 
+    // Compteurs de diagnostic (variante « mesure ») : remis à zéro par [begin].
+    var diagPushed = 0
+    var diagRejected = 0
+    var diagReal = 0
+    var diagSynth = 0
+    var diagHold = 0
+
     /** Date du dernier échantillon émis vers le moteur. */
     val lastSentMs: Double get() = lastSentT
 
@@ -114,6 +121,11 @@ class DisplayResampler(private val capacity: Int = DEFAULT_CAPACITY) {
         ageCount = 0
         agePos = 0
         newRealSinceDrain = false
+        diagPushed = 0
+        diagRejected = 0
+        diagReal = 0
+        diagSynth = 0
+        diagHold = 0
         prev[0] = sx
         prev[1] = sy
         prev[2] = pressure
@@ -163,7 +175,12 @@ class DisplayResampler(private val capacity: Int = DEFAULT_CAPACITY) {
         tilt: Float,
         orientation: Float,
     ) {
-        if (!started || !(tMs > maxT)) return
+        if (!started) return
+        if (!(tMs > maxT)) {
+            diagRejected++
+            return
+        }
+        diagPushed++
         val interval = tMs - lastRealT
         if (interval > 0.0) {
             intervals[intervalPos] = interval.toFloat()
@@ -230,6 +247,7 @@ class DisplayResampler(private val capacity: Int = DEFAULT_CAPACITY) {
             )
             // prev reste le voisin réel de gauche : l'image suivante interpole sur le même segment.
             lastSentT = tAff
+            diagSynth++
         }
     }
 
@@ -255,6 +273,7 @@ class DisplayResampler(private val capacity: Int = DEFAULT_CAPACITY) {
         val tickT = frameMs - delayMs
         if (tickT - lastSentT < HOLD_MIN_GAP_MS) return false
         out.add(prev[0], prev[1], tickT, prev[2], prev[3], prev[4], prev[5])
+        diagHold++
         prevT = tickT
         lastSentT = tickT
         if (tickT > maxT) maxT = tickT
@@ -271,6 +290,7 @@ class DisplayResampler(private val capacity: Int = DEFAULT_CAPACITY) {
     /** Émet un échantillon réel (ignoré s'il n'est pas strictement postérieur au dernier émis) et en fait le voisin de gauche. */
     private fun emitFrom(src: FloatArray, b: Int, t: Double, out: RawSampleBuffer) {
         if (t <= lastSentT) return
+        diagReal++
         out.add(src[b], src[b + 1], t, src[b + 2], src[b + 3], src[b + 4], src[b + 5])
         for (k in 0 until STRIDE) prev[k] = src[b + k]
         prevT = t

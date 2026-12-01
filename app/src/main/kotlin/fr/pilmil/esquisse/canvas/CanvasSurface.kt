@@ -307,6 +307,16 @@ class EsquisseCanvasView(
 
     /** Tampon des échantillons de tracé rééchantillonnés au rythme de l'affichage (thread UI uniquement). */
     private val resampler = DisplayResampler()
+
+    // Interrupteurs de diagnostic : variante « mesure » seulement, lus à l'ouverture de la feuille dans
+    // <fichiers externes>/diag.txt (lignes « reechant=0 », « prediction=0 », « voile=0 »).
+    private val diagSwitches: Map<String, Boolean> = readDiagSwitches(context)
+    private val useResampling = diagSwitches["reechant"] ?: USE_DISPLAY_RESAMPLING
+    private val useTipPrediction = diagSwitches["prediction"] ?: USE_TIP_PREDICTION
+    /** Voile de rafraîchissement pendant le tracé (voir DrawingRefresh). */
+    val useDrawingRefresh = diagSwitches["voile"] ?: true
+    private val diagFrontDraws = java.util.concurrent.atomic.AtomicInteger(0)
+    private var diagLastMs = 0.0
     private val tipPredictor = TipPredictor()
     private val moveScratch = RawSampleBuffer(64)
 
@@ -404,7 +414,7 @@ class EsquisseCanvasView(
                 lastStrokeTilt = tilt
                 lastStrokeOrientation = orientation
                 lastStrokeTMs = tMs
-                if (USE_DISPLAY_RESAMPLING) {
+                if (useResampling) {
                     resampler.begin(sx, sy, tMs, pressure, touchMajor, tilt, orientation)
                     tipPredictor.reset()
                     tipPredictor.add(sx, sy, tMs, pressure, touchMajor, tilt, orientation)
@@ -778,7 +788,7 @@ class EsquisseCanvasView(
                     // Doigt posé sans nouvel événement (Android n'envoie plus d'ACTION_MOVE quand il est immobile) :
                     // le battement relance le dernier point brut pour le rattrapage et pour le délai QuickShape.
                     val nowMs = max(lastStrokeTMs, frameTimeNanos / 1_000_000.0)
-                    if (USE_DISPLAY_RESAMPLING) {
+                    if (useResampling) {
                         // Échantillons réels (et synthétique) dus à cette image ; sinon, doigt immobile : le
                         // battement répète le dernier point par le même tampon (jamais en double).
                         val frameMs = frameTimeNanos / 1_000_000.0
@@ -786,7 +796,7 @@ class EsquisseCanvasView(
                         resampler.drain(frameMs, batch.samples)
                         if (batch.samples.count == 0) resampler.holdSample(frameMs, batch.samples)
                         // Pas de prédiction doigt posé en mode « forme tenue » ou hors tracé : le moteur filtre aussi.
-                        if (USE_TIP_PREDICTION) tipPredictor.predict(frameMs, resampler.lastSentMs, batch.predicted)
+                        if (useTipPrediction) tipPredictor.predict(frameMs, resampler.lastSentMs, batch.predicted)
                         if (batch.samples.count > 0 || batch.predicted.count > 0) {
                             if (BuildConfig.DIAGNOSTIC_LOGS && batch.samples.count > 0) publishTip(batch.samples)
                             commandQueue.add(batch)
@@ -794,6 +804,18 @@ class EsquisseCanvasView(
                             recycleBatch(batch)
                         }
                         if (nowMs - lastStrokeTMs >= HOLD_TICK_MIN_GAP_MS) arbiter.onHoldTick(nowMs)
+                        if (BuildConfig.DIAGNOSTIC_LOGS && frameMs - diagLastMs >= 250.0) {
+                            diagLastMs = frameMs
+                            android.util.Log.i(
+                                "EsqDiag",
+                                "attente=%d recus=%d rejetes=%d reels=%d synth=%d maintien=%d d=%.1f age=%.1f front=%d"
+                                    .format(
+                                        resampler.pendingCount, resampler.diagPushed, resampler.diagRejected,
+                                        resampler.diagReal, resampler.diagSynth, resampler.diagHold,
+                                        resampler.delayMs, frameMs - lastStrokeTMs, diagFrontDraws.get(),
+                                    ),
+                            )
+                        }
                     } else if (nowMs - lastStrokeTMs >= HOLD_TICK_MIN_GAP_MS) {
                         arbiter.onHoldTick(nowMs)
                         val tick = acquireBatch()
@@ -826,7 +848,7 @@ class EsquisseCanvasView(
 
     /** Envoie tout le tampon de rééchantillonnage au moteur tout de suite, sans échantillon synthétique. */
     private fun flushResampler() {
-        if (!USE_DISPLAY_RESAMPLING || resampler.pendingCount == 0) return
+        if (!useResampling || resampler.pendingCount == 0) return
         val batch = acquireBatch()
         resampler.flush(batch.samples)
         if (batch.samples.count > 0) commandQueue.add(batch) else recycleBatch(batch)
@@ -938,7 +960,7 @@ class EsquisseCanvasView(
                         glLastSampleT = batch.samples.timestamps[batch.samples.count - 1]
                     }
                     if (batch.predicted.count > 0 || batch.samples.count > 0) {
-                        if (USE_MOTION_PREDICTION || USE_TIP_PREDICTION) {
+                        if (USE_MOTION_PREDICTION || useTipPrediction) {
                             glPredicted.copyFrom(batch.predicted)
                         } else {
                             glPredicted.clear()
@@ -1014,6 +1036,7 @@ class EsquisseCanvasView(
     ) {
         // Les événements arrivés pendant cette image redemanderont une image.
         frontRequested.set(false)
+        if (BuildConfig.DIAGNOSTIC_LOGS) diagFrontDraws.incrementAndGet()
         GLES20.glViewport(0, 0, bufferInfo.width, bufferInfo.height)
         ensureDocumentAndGlOnGlThread()
         glLastSampleT = -1.0
@@ -1163,7 +1186,7 @@ class EsquisseCanvasView(
             primaryTool != PointerTool.UNKNOWN
         ) {
             // Rééchantillonnage : les échantillons vont au tampon, la file de commandes les reçoit à l'image (doFrame).
-            val batch = if (USE_DISPLAY_RESAMPLING) null else acquireBatch()
+            val batch = if (useResampling) null else acquireBatch()
             val samples = batch?.samples ?: moveScratch
             MotionEventConverter.extractSamplesInto(event, samples, trackedIdx, pressureCurve)
             if (mirrorW >= 0f) {
@@ -1194,7 +1217,7 @@ class EsquisseCanvasView(
                 commandQueue.add(batch)
             } else {
                 resampler.push(moveScratch)
-                if (USE_TIP_PREDICTION) tipPredictor.add(moveScratch)
+                if (useTipPrediction) tipPredictor.add(moveScratch)
             }
             ensureFrameCallback()
         }
@@ -1406,6 +1429,18 @@ private const val USE_TIP_PREDICTION = true
  * direct.
  */
 private const val USE_DISPLAY_RESAMPLING = true
+
+private fun readDiagSwitches(context: android.content.Context): Map<String, Boolean> {
+    if (!BuildConfig.DIAGNOSTIC_LOGS) return emptyMap()
+    return runCatching {
+        val f = java.io.File(context.getExternalFilesDir(null), "diag.txt")
+        if (!f.exists()) return emptyMap()
+        f.readLines().mapNotNull { line ->
+            val parts = line.trim().split('=')
+            if (parts.size == 2) parts[0].trim() to (parts[1].trim() != "0") else null
+        }.toMap().also { android.util.Log.i("EsqDiag", "interrupteurs $it") }
+    }.getOrDefault(emptyMap())
+}
 
 /** Écart minimal sans événement tactile avant que le battement relance le dernier point (le 120 Hz envoie toutes les 8 ms). */
 private const val HOLD_TICK_MIN_GAP_MS = 12.0
