@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,10 +51,7 @@ fun SettingsPopover(
     onReplayGestures: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val sliderColors = SliderDefaults.colors(
-        thumbColor = EsquisseColors.StudioAccent,
-        activeTrackColor = EsquisseColors.StudioAccent,
-    )
+    val sliderColors = studioSliderColors()
     Surface(
         color = EsquisseColors.StudioFloatingBg,
         shape = RoundedCornerShape(20.dp),

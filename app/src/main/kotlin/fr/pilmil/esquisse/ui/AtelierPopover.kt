@@ -36,10 +36,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -348,7 +346,7 @@ private fun LayerDetails(
             value = opacity,
             onValueChange = { opacity = it },
             onValueChangeFinished = { onChange(layer.copy(opacity = opacity)) },
-            colors = SliderDefaults.colors(thumbColor = EsquisseColors.StudioAccent, activeTrackColor = EsquisseColors.StudioAccent),
+            colors = studioSliderColors(),
         )
         BLEND_MODES.chunked(3).forEach { rowModes ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -430,7 +428,7 @@ private fun GuidesTab(controller: AtelierController, paperArgb: Int, onPaperChan
             onValueChange = { controller.applyDisplay(d.withRadialCount(it.roundToInt())) },
             valueRange = DisplayOptions.MIN_RADIAL.toFloat()..DisplayOptions.MAX_RADIAL.toFloat(),
             steps = DisplayOptions.MAX_RADIAL - DisplayOptions.MIN_RADIAL - 1,
-            colors = SliderDefaults.colors(thumbColor = EsquisseColors.StudioAccent, activeTrackColor = EsquisseColors.StudioAccent),
+            colors = studioSliderColors(),
         )
     }
     if (d.hasSymmetry) {
@@ -457,7 +455,7 @@ private fun GuidesTab(controller: AtelierController, paperArgb: Int, onPaperChan
             value = d.gridSpacing,
             onValueChange = { controller.applyDisplay(d.withGridSpacing(it)) },
             valueRange = DisplayOptions.MIN_GRID_SPACING..DisplayOptions.MAX_GRID_SPACING,
-            colors = SliderDefaults.colors(thumbColor = EsquisseColors.StudioAccent, activeTrackColor = EsquisseColors.StudioAccent),
+            colors = studioSliderColors(),
         )
     }
 
@@ -512,7 +510,7 @@ private fun ActionsTab(
     Slider(
         value = fill.tolerance,
         onValueChange = { onFill(fill.copy(tolerance = it)) },
-        colors = SliderDefaults.colors(thumbColor = EsquisseColors.StudioAccent, activeTrackColor = EsquisseColors.StudioAccent),
+        colors = studioSliderColors(),
     )
     Text(stringResource(R.string.fill_gap_fmt, fill.gapPx), color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
     Slider(
@@ -520,7 +518,7 @@ private fun ActionsTab(
         onValueChange = { onFill(fill.copy(gapPx = it.roundToInt())) },
         valueRange = 0f..12f,
         steps = 11,
-        colors = SliderDefaults.colors(thumbColor = EsquisseColors.StudioAccent, activeTrackColor = EsquisseColors.StudioAccent),
+        colors = studioSliderColors(),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         AtelierChip(stringResource(R.string.fill_reference_layer), !fill.referenceAll) { onFill(fill.copy(referenceAll = false)) }
@@ -597,10 +595,7 @@ internal fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> U
         Switch(
             checked = checked,
             onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = EsquisseColors.StationeryInk,
-                checkedTrackColor = EsquisseColors.StudioAccent,
-            ),
+            colors = studioSwitchColors(),
         )
     }
 }

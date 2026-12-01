@@ -304,6 +304,7 @@ TEST(EngineTest, UndoRedoWithChainedStrokesAndReadbackLatency) {
     };
 
     const auto state0 = snapshotActive();
+    EXPECT_EQ(es_history_state(e), 0);
 
     // Trait 1 sur la zone (40,40) -> (180,180).
     drawSimpleStroke(e, ES_BRUSH_PEN, 40.0f, 40.0f, 180.0f, 180.0f, 0xFF1155AAu, 14.0f, 0.9f, 1u, 0.0);
@@ -314,6 +315,8 @@ TEST(EngineTest, UndoRedoWithChainedStrokesAndReadbackLatency) {
     es_mem_stats statsMid{};
     es_mem_stats_get(e, &statsMid);
     EXPECT_GT(statsMid.readback_pending, 0u);
+    // Annulable avant même l'arrivée des relectures.
+    EXPECT_EQ(es_history_state(e), ES_HISTORY_CAN_UNDO);
 
     // Enchaîne immédiatement le trait 2 sur la MÊME tuile avant que le trait 1 ne soit relu.
     drawSimpleStroke(e, ES_BRUSH_BRUSH, 60.0f, 160.0f, 190.0f, 50.0f, 0xFFDD4422u, 16.0f, 0.8f, 2u, 200.0);
@@ -323,12 +326,14 @@ TEST(EngineTest, UndoRedoWithChainedStrokesAndReadbackLatency) {
     // Annule le trait 2 -> doit retrouver exactement l'état d'après le trait 1.
     EXPECT_EQ(es_undo(e), 1);
     EXPECT_EQ(snapshotActive(), state1);
+    EXPECT_EQ(es_history_state(e), ES_HISTORY_CAN_UNDO | ES_HISTORY_CAN_REDO);
 
     // Annule le trait 1 -> doit retrouver exactement l'état initial vide.
     EXPECT_EQ(es_undo(e), 1);
     EXPECT_EQ(snapshotActive(), state0);
 
     // Pile d'annulation vide.
+    EXPECT_EQ(es_history_state(e), ES_HISTORY_CAN_REDO);
     EXPECT_EQ(es_undo(e), 0);
 
     // Rétablit le trait 1 puis le trait 2.
@@ -336,7 +341,9 @@ TEST(EngineTest, UndoRedoWithChainedStrokesAndReadbackLatency) {
     EXPECT_EQ(snapshotActive(), state1);
     EXPECT_EQ(es_redo(e), 1);
     EXPECT_EQ(snapshotActive(), state2);
+    EXPECT_EQ(es_history_state(e), ES_HISTORY_CAN_UNDO);
     EXPECT_EQ(es_redo(e), 0);
+    EXPECT_LT(es_history_state(nullptr), 0);
 
     ASSERT_EQ(es_doc_close(e), ES_OK);
     es_engine_destroy(e);

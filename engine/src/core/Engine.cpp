@@ -2569,6 +2569,21 @@ int Engine::redo() {
     return rc;
 }
 
+int Engine::historyState() const noexcept {
+    if (!docOpen_) {
+        return ES_ERR_STATE;
+    }
+    // Une entrée dont les relectures ne sont pas encore arrivées est déjà annulable (undo() les attend).
+    int state = 0;
+    if (!undoStack_.empty() || !pendingUndoEntries_.empty()) {
+        state |= ES_HISTORY_CAN_UNDO;
+    }
+    if (!redoStack_.empty()) {
+        state |= ES_HISTORY_CAN_REDO;
+    }
+    return state;
+}
+
 int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::vector<StrokeSample>& samples) {
     const int layerIdx = findLayerIndex(beginData.layerId);
     if (layerIdx < 0) {

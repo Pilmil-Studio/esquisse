@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,10 +57,7 @@ fun PressureCurveEditor(
     val shown = draft ?: curve
     val latestCurve by rememberUpdatedState(curve)
     val latestOnChange by rememberUpdatedState(onCurveChange)
-    val sliderColors = SliderDefaults.colors(
-        thumbColor = EsquisseColors.StudioAccent,
-        activeTrackColor = EsquisseColors.StudioAccent,
-    )
+    val sliderColors = studioSliderColors()
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = modifier) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -277,7 +276,7 @@ fun HistoryStrip(
                         value = step.toFloat(),
                         onValueChange = { step = it.roundToInt().coerceIn(1, count) },
                         valueRange = 1f..count.toFloat(),
-                        colors = SliderDefaults.colors(thumbColor = EsquisseColors.StudioAccent, activeTrackColor = EsquisseColors.StudioAccent),
+                        colors = studioSliderColors(),
                     )
                 }
                 AtelierChip(stringResource(R.string.history_fork), true) { onFork(step) }

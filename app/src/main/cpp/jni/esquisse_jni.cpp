@@ -340,6 +340,12 @@ Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeRedo(JNIEnv*, jobject, jlong
 }
 
 JNIEXPORT jint JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeHistoryState(JNIEnv*, jobject, jlong handle) {
+    auto* h = fromJlong(handle);
+    return (h != nullptr && h->engine != nullptr) ? es_history_state(h->engine) : ES_ERR_ARGUMENT;
+}
+
+JNIEXPORT jint JNICALL
 Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeGlInit(JNIEnv*, jobject, jlong handle) {
     auto* h = fromJlong(handle);
     return (h != nullptr && h->engine != nullptr) ? es_gl_init(h->engine) : ES_ERR_ARGUMENT;

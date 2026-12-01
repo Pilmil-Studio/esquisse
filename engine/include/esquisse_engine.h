@@ -87,6 +87,10 @@ int  es_stroke_end(es_engine* e);
 /* --- Historique ------------------------------------------------------------------------------- */
 int  es_undo(es_engine* e);                         /* 1 si une étape a été annulée, 0 s'il n'y en avait pas */
 int  es_redo(es_engine* e);
+#define ES_HISTORY_CAN_UNDO 1
+#define ES_HISTORY_CAN_REDO 2
+/* Masque ES_HISTORY_* des actions disponibles (>= 0), ou une erreur. Ne modifie rien. */
+int  es_history_state(es_engine* e);
 
 /* --- Rendu (contexte GL courant sur Android) ------------------------------------------------ */
 int  es_gl_init(es_engine* e);                      /* (re)crée les ressources du rendu et y recharge le document */

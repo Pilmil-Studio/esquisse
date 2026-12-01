@@ -14,6 +14,10 @@ object EsquisseConstants {
     const val ES_ERR_UNSUPPORTED = -5
     const val ES_ERR_STATE = -6
 
+    // es_history_state
+    const val HISTORY_CAN_UNDO = 1
+    const val HISTORY_CAN_REDO = 2
+
     /** Immobilité (ms) après avoir tracé pour que QuickShape reconnaisse la forme (miroir de ES_QUICKSHAPE_HOLD_MS). */
     const val QUICKSHAPE_HOLD_MS = 1000
 
@@ -306,6 +310,13 @@ class EsquisseEngine(
         assertGlThread()
         val h = handle
         return if (h != 0L) nativeRedo(h) else EsquisseConstants.ES_ERR_STATE
+    }
+
+    /** Masque [EsquisseConstants.HISTORY_CAN_UNDO] / [EsquisseConstants.HISTORY_CAN_REDO], négatif si erreur. */
+    fun historyState(): Int {
+        assertGlThread()
+        val h = handle
+        return if (h != 0L) nativeHistoryState(h) else EsquisseConstants.ES_ERR_STATE
     }
 
     fun glInit(): Int {
@@ -611,6 +622,7 @@ class EsquisseEngine(
     private external fun nativeStrokeEnd(handle: Long): Int
     private external fun nativeUndo(handle: Long): Int
     private external fun nativeRedo(handle: Long): Int
+    private external fun nativeHistoryState(handle: Long): Int
     private external fun nativeGlInit(handle: Long): Int
     private external fun nativeGlRelease(handle: Long)
     private external fun nativeRenderFront(

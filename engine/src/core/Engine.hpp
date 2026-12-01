@@ -142,6 +142,7 @@ public:
     // --- Historique ---
     int undo();
     int redo();
+    int historyState() const noexcept;
 
     // --- Rendu et mémoire ---
     int glInit();

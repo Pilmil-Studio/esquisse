@@ -129,6 +129,10 @@ int es_redo(es_engine* e) {
     return guardCall(e, [](esquisse::Engine& eng) { return eng.redo(); });
 }
 
+int es_history_state(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.historyState(); });
+}
+
 int es_gl_init(es_engine* e) {
     return guardCall(e, [](esquisse::Engine& eng) { return eng.glInit(); });
 }

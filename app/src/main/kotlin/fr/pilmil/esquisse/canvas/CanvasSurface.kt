@@ -678,6 +678,17 @@ class EsquisseCanvasView(
         }
     }
 
+    /** Aligne les boutons Annuler / Rétablir sur l'historique réel du moteur ; thread GL uniquement. */
+    private fun refreshHistoryState() {
+        val state = engine.historyState()
+        if (state < 0) return
+        val u = state and EsquisseConstants.HISTORY_CAN_UNDO != 0
+        val r = state and EsquisseConstants.HISTORY_CAN_REDO != 0
+        canUndoState = u
+        canRedoState = r
+        post { onHistoryChanged(u, r) }
+    }
+
     private fun ensureDocumentAndGlOnGlThread() {
         if (destroyed || !engine.isCreated) return
         engine.bindGlThread()
@@ -693,6 +704,8 @@ class EsquisseCanvasView(
             if (engine.glInit() == EsquisseConstants.ES_OK) {
                 glInitialized = true
                 engineSetup?.invoke(engine)
+                // Après glInit : la reprise éventuelle de traits du journal est faite.
+                refreshHistoryState()
             }
             logOpen("es_gl_init terminé en %.0f ms".format((System.nanoTime() - t) / 1e6))
         }
@@ -1197,17 +1210,8 @@ class EsquisseCanvasView(
             ensureDocumentAndGlOnGlThread()
             if (docOpened && glInitialized) {
                 val rc = engine.undo()
-                if (rc > 0) {
-                    canUndoState = true
-                    canRedoState = true
-                    post {
-                        onHistoryActionConfirmed(true)
-                        onHistoryChanged(canUndoState, canRedoState)
-                    }
-                } else if (rc == 0) {
-                    canUndoState = false
-                    post { onHistoryChanged(canUndoState, canRedoState) }
-                }
+                if (rc > 0) post { onHistoryActionConfirmed(true) }
+                if (rc >= 0) refreshHistoryState()
             }
         }
         requestMulti("L992")
@@ -1219,17 +1223,8 @@ class EsquisseCanvasView(
             ensureDocumentAndGlOnGlThread()
             if (docOpened && glInitialized) {
                 val rc = engine.redo()
-                if (rc > 0) {
-                    canUndoState = true
-                    canRedoState = true
-                    post {
-                        onHistoryActionConfirmed(false)
-                        onHistoryChanged(canUndoState, canRedoState)
-                    }
-                } else if (rc == 0) {
-                    canRedoState = false
-                    post { onHistoryChanged(canUndoState, canRedoState) }
-                }
+                if (rc > 0) post { onHistoryActionConfirmed(false) }
+                if (rc >= 0) refreshHistoryState()
             }
         }
         requestMulti("L1013")
