@@ -761,7 +761,12 @@ class EsquisseCanvasView(
      */
     private fun applyPerfProfile() {
         val deviceClass = DeviceProfile.sessionClass(forcedDeviceClass)
-        val profile = DeviceClassifier.profileFor(deviceClass)
+        // Historique GPU (évolution 17, phase 4) : désactivé tant qu'il n'est pas validé sur tablette ; la variante
+        // « mesure » l'active avec « historique_gpu=1 » dans diag.txt.
+        val gpuHistory = BuildConfig.DIAGNOSTIC_LOGS && diagSwitches["historique_gpu"] == true
+        val profile = DeviceClassifier.profileFor(deviceClass).let {
+            if (gpuHistory) it else it.copy(gpuUndoTiles = 0)
+        }
         val rc = engine.setPerfProfile(profile)
         if (rc == EsquisseConstants.ES_OK) {
             idleSliceUs = profile.idleSliceUs

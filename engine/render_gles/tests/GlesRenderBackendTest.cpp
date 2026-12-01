@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -965,6 +966,74 @@ TEST_F(GlesRenderBackendTest, ReadbackRingOf4And32ReadsHundredTiles) {
             ASSERT_TRUE(got) << "anneau " << ring << ", ticket " << i;
             EXPECT_EQ(actual, expected[static_cast<std::size_t>(i)]) << "anneau " << ring << ", tuile " << i;
         }
+    }
+}
+
+// Historique GPU (évolution 17, phase 4) : copie, échange et relecture (immédiate et différée) des emplacements,
+// y compris pour une tuile coupée au bord de la toile.
+TEST_F(GlesRenderBackendTest, GpuSnapshotAtlasCopySwapAndReadback) {
+    gles_->release();
+    gles_->setGpuSnapshotCapacity(8);
+    ASSERT_TRUE(gles_->init(640, 384));   // 3 × 2 tuiles, la colonne 2 et la rangée 1 coupées à 128 px
+    ASSERT_EQ(gles_->gpuSnapshotCapacity(), 8);
+
+    auto makeTile = [](std::uint8_t seed) {
+        std::vector<std::uint8_t> tile(kTileBytes, 0);
+        for (std::size_t p = 0; p < kTilePixels; ++p) {
+            tile[p * 4u + 0] = static_cast<std::uint8_t>(seed + (p & 0x3Fu));
+            tile[p * 4u + 1] = static_cast<std::uint8_t>(seed * 3u);
+            tile[p * 4u + 2] = static_cast<std::uint8_t>((p >> 8) & 0xFFu);
+            tile[p * 4u + 3] = 255;
+        }
+        return tile;
+    };
+    // Ce que la toile garde d'une tuile coupée : rien hors de [0, w) × [0, h).
+    auto clipTile = [](std::vector<std::uint8_t> tile, int w, int h) {
+        for (int y = 0; y < kTileSize; ++y) {
+            for (int x = 0; x < kTileSize; ++x) {
+                if (x >= w || y >= h) {
+                    std::memset(tile.data() + (static_cast<std::size_t>(y) * kTileSize + x) * 4u, 0, 4);
+                }
+            }
+        }
+        return tile;
+    };
+    auto readActive = [&](int tx, int ty) {
+        const ReadbackTicket t = gles_->requestReadback(tx, ty);
+        gles_->flushReadbacks();
+        std::vector<std::uint8_t> out(kTileBytes, 0);
+        EXPECT_TRUE(gles_->pollReadback(t, out.data()));
+        return out;
+    };
+    auto readSlot = [&](int slot, int tx, int ty) {
+        std::vector<std::uint8_t> out(kTileBytes, 0);
+        EXPECT_TRUE(gles_->readGpuSnapshotNow(slot, tx, ty, out.data()));
+        return out;
+    };
+
+    for (const auto [tx, ty, w, h] : {std::array<int, 4>{1, 0, 256, 256}, std::array<int, 4>{2, 1, 128, 128}}) {
+        const auto a = clipTile(makeTile(static_cast<std::uint8_t>(10 + tx)), w, h);
+        const auto b = clipTile(makeTile(static_cast<std::uint8_t>(90 + tx)), w, h);
+        const int slot = 3 + tx;
+
+        gles_->uploadActiveTile(tx, ty, a.data());
+        gles_->gpuSnapshotTile(slot, tx, ty);
+        gles_->uploadActiveTile(tx, ty, b.data());
+        EXPECT_EQ(readSlot(slot, tx, ty), a) << "copie, tuile " << tx << "," << ty;
+
+        gles_->gpuSwapTile(slot, tx, ty);
+        EXPECT_EQ(readActive(tx, ty), a) << "échange (actif), tuile " << tx << "," << ty;
+        EXPECT_EQ(readSlot(slot, tx, ty), b) << "échange (emplacement), tuile " << tx << "," << ty;
+
+        // Relecture différée : elle rend le contenu au moment de la demande, même si l'emplacement est réécrit.
+        const ReadbackTicket t = gles_->requestGpuSnapshotReadback(slot, tx, ty);
+        ASSERT_NE(t, 0u);
+        gles_->gpuSnapshotTile(slot, tx, ty);   // l'emplacement reçoit maintenant a
+        gles_->flushReadbacks();
+        std::vector<std::uint8_t> out(kTileBytes, 0);
+        ASSERT_TRUE(gles_->pollReadback(t, out.data()));
+        EXPECT_EQ(out, b) << "relecture différée, tuile " << tx << "," << ty;
+        EXPECT_EQ(readSlot(slot, tx, ty), a);
     }
 }
 

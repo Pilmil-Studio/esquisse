@@ -541,6 +541,227 @@ TEST(EngineTest, SnapshotWorkerShutdownWhileBusy) {
     }
 }
 
+// --- Historique GPU (évolution 17, phase 4) -------------------------------------------------------------
+
+namespace {
+
+es_perf_profile gpuProfile(std::uint32_t gpuTiles) {
+    return es_perf_profile{8u, 2u, 96u, 8u * 1024u * 1024u, 0u, gpuTiles};
+}
+
+std::vector<std::uint64_t> activeHashes(test::FakeBackend& backend, int tilesX, int tilesY) {
+    std::vector<std::uint64_t> h;
+    for (int ty = 0; ty < tilesY; ++ty) {
+        for (int tx = 0; tx < tilesX; ++tx) {
+            h.push_back(fnv1a(backend.readActiveTile(tx, ty)));
+        }
+    }
+    return h;
+}
+
+// Scénario commun : traits, annulations et rétablissements entremêlés, nouveau calque, checkpoint, réouverture.
+std::vector<std::uint64_t> runGpuHistoryScenario(std::uint32_t gpuTiles, int latency) {
+    std::vector<std::uint64_t> trace;
+    test::TempDir dir;
+    const es_config cfg = makeConfig(512, 512);
+    {
+        test::FakeBackend backend(latency);
+        es_engine* e = es_engine_create(&cfg, &backend);
+        EXPECT_NE(e, nullptr);
+        const es_perf_profile prof = gpuProfile(gpuTiles);
+        EXPECT_EQ(es_set_perf_profile(e, &prof), ES_OK);
+        EXPECT_EQ(es_gl_init(e), ES_OK);
+        EXPECT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+        auto snap = [&]() {
+            const auto h = activeHashes(backend, 2, 2);
+            trace.insert(trace.end(), h.begin(), h.end());
+        };
+        int stroke = 0;
+        auto draw = [&]() {
+            const float o = static_cast<float>(stroke % 7) * 55.0f;
+            drawSimpleStroke(e, (stroke % 2 == 0) ? ES_BRUSH_PEN : ES_BRUSH_BRUSH, 15.0f + o, 480.0f - o,
+                             470.0f - o * 0.5f, 25.0f + o, 0xFF000000u | (0x3A1F77u * static_cast<std::uint32_t>(stroke + 2)),
+                             9.0f + static_cast<float>(stroke % 3) * 5.0f, 0.85f,
+                             static_cast<std::uint64_t>(stroke + 11), 600.0 * stroke);
+            ++stroke;
+            es_render_front(e, kIdentityView, nullptr, 0);
+            snap();
+        };
+        for (int i = 0; i < 6; ++i) draw();
+        for (int i = 0; i < 3; ++i) {
+            trace.push_back(static_cast<std::uint64_t>(es_undo(e)));
+            snap();
+        }
+        trace.push_back(static_cast<std::uint64_t>(es_redo(e)));
+        snap();
+        draw();   // efface la pile de rétablissement
+        (void)es_idle(e, 300);
+        for (int i = 0; i < 2; ++i) {
+            trace.push_back(static_cast<std::uint64_t>(es_undo(e)));
+            snap();
+            trace.push_back(static_cast<std::uint64_t>(es_redo(e)));
+            snap();
+        }
+        // Un autre calque, puis retour au premier : la barrière resynchronise le magasin.
+        const int lid = es_layer_add(e, 1);
+        EXPECT_GT(lid, 0);
+        EXPECT_EQ(es_layer_set_active(e, lid), ES_OK);
+        draw();
+        EXPECT_EQ(es_layer_set_active(e, 1), ES_OK);
+        snap();
+        draw();
+        trace.push_back(static_cast<std::uint64_t>(es_undo(e)));
+        snap();
+        while (es_idle(e, 1000) == 1) {
+        }
+        EXPECT_EQ(es_doc_checkpoint(e), ES_OK);
+        EXPECT_EQ(es_doc_close(e), ES_OK);
+        es_engine_destroy(e);
+    }
+    {
+        test::FakeBackend backend(latency);
+        es_engine* e = es_engine_create(&cfg, &backend);
+        EXPECT_NE(e, nullptr);
+        EXPECT_EQ(es_gl_init(e), ES_OK);
+        EXPECT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+        const auto h = activeHashes(backend, 2, 2);
+        trace.insert(trace.end(), h.begin(), h.end());
+        int undone = 0;
+        while (es_undo(e) == 1) {
+            ++undone;
+            const auto hu = activeHashes(backend, 2, 2);
+            trace.insert(trace.end(), hu.begin(), hu.end());
+        }
+        trace.push_back(static_cast<std::uint64_t>(undone));
+        EXPECT_EQ(es_doc_close(e), ES_OK);
+        es_engine_destroy(e);
+    }
+    return trace;
+}
+
+} // namespace
+
+// Historique GPU : exactement les mêmes pixels, le même historique et le même fichier que le chemin de référence,
+// avec un atlas large (tout reste sur le GPU) et minuscule (repli, éviction).
+TEST(EngineTest, GpuHistoryMatchesReferencePath) {
+    for (const int latency : {0, 2}) {
+        const auto reference = runGpuHistoryScenario(0u, latency);
+        EXPECT_EQ(runGpuHistoryScenario(64u, latency), reference) << "atlas 64, latence " << latency;
+        EXPECT_EQ(runGpuHistoryScenario(3u, latency), reference) << "atlas 3, latence " << latency;
+    }
+}
+
+// Annuler / rétablir une étape gardée sur le GPU : un échange GPU, aucune relecture.
+TEST(EngineTest, GpuUndoRedoSwapsWithoutReadback) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    const es_config cfg = makeConfig(512, 512);
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_NE(e, nullptr);
+    const es_perf_profile prof = gpuProfile(64u);
+    ASSERT_EQ(es_set_perf_profile(e, &prof), ES_OK);
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+
+    drawSimpleStroke(e, ES_BRUSH_PEN, 20.0f, 20.0f, 490.0f, 490.0f, 0xFF224466u, 12.0f);
+    const auto afterFirst = activeHashes(backend, 2, 2);
+    const int readsBefore = backend.requestReadbackCalls();
+    drawSimpleStroke(e, ES_BRUSH_BRUSH, 490.0f, 20.0f, 20.0f, 490.0f, 0xFFAA3311u, 16.0f, 0.8f, 7u, 900.0);
+    const auto afterSecond = activeHashes(backend, 2, 2);
+    EXPECT_EQ(backend.requestReadbackCalls(), readsBefore) << "le trait a été relu vers le CPU";
+    EXPECT_GT(backend.gpuSnapshotCalls(), 0);
+
+    EXPECT_EQ(es_undo(e), 1);
+    EXPECT_EQ(activeHashes(backend, 2, 2), afterFirst);
+    EXPECT_EQ(es_redo(e), 1);
+    EXPECT_EQ(activeHashes(backend, 2, 2), afterSecond);
+    EXPECT_EQ(es_undo(e), 1);
+    EXPECT_EQ(activeHashes(backend, 2, 2), afterFirst);
+    EXPECT_EQ(backend.requestReadbackCalls(), readsBefore) << "annuler / rétablir a relu vers le CPU";
+    EXPECT_GT(backend.gpuSwapCalls(), 0);
+
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
+}
+
+// Perte du contexte GL entre deux traits : l'historique GPU passe sur le CPU et reste exact.
+TEST(EngineTest, GpuHistorySurvivesGlRelease) {
+    test::TempDir dir;
+    test::FakeBackend backend(1);
+    const es_config cfg = makeConfig(512, 512);
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_NE(e, nullptr);
+    const es_perf_profile prof = gpuProfile(64u);
+    ASSERT_EQ(es_set_perf_profile(e, &prof), ES_OK);
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+
+    std::vector<std::vector<std::uint64_t>> states;
+    states.push_back(activeHashes(backend, 2, 2));
+    for (int i = 0; i < 4; ++i) {
+        const float o = static_cast<float>(i) * 90.0f;
+        drawSimpleStroke(e, ES_BRUSH_BRUSH, 30.0f + o, 30.0f, 480.0f - o, 480.0f, 0xFF103070u + static_cast<std::uint32_t>(i),
+                         14.0f, 0.9f, static_cast<std::uint64_t>(i + 3), 500.0 * i);
+        states.push_back(activeHashes(backend, 2, 2));
+    }
+    es_gl_release(e);
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+    EXPECT_EQ(activeHashes(backend, 2, 2), states.back());
+    for (int i = 3; i >= 0; --i) {
+        ASSERT_EQ(es_undo(e), 1);
+        EXPECT_EQ(activeHashes(backend, 2, 2), states[static_cast<std::size_t>(i)]) << "étape " << i;
+    }
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
+}
+
+// Plus de traits qu'un checkpoint n'en attend : le travail de fond évince l'atlas puis fait le checkpoint ;
+// la réouverture redonne le même dessin et le même historique qu'en chemin de référence.
+TEST(EngineTest, GpuHistoryIdleCheckpointMatchesReference) {
+    auto run = [](std::uint32_t gpuTiles) {
+        std::vector<std::uint64_t> trace;
+        test::TempDir dir;
+        const es_config cfg = makeConfig(256, 256);
+        {
+            test::FakeBackend backend(1);
+            es_engine* e = es_engine_create(&cfg, &backend);
+            const es_perf_profile prof = gpuProfile(gpuTiles);
+            EXPECT_EQ(es_set_perf_profile(e, &prof), ES_OK);
+            EXPECT_EQ(es_gl_init(e), ES_OK);
+            EXPECT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+            for (int i = 0; i < 60; ++i) {
+                const float o = static_cast<float>(i % 9) * 25.0f;
+                drawSimpleStroke(e, ES_BRUSH_PEN, 10.0f + o, 10.0f, 240.0f - o, 240.0f,
+                                 0xFF000000u | (0x0B1D2Fu * static_cast<std::uint32_t>(i + 1)), 6.0f, 0.9f,
+                                 static_cast<std::uint64_t>(i + 1), 300.0 * i);
+                (void)es_idle(e, 500);
+            }
+            int guard = 0;
+            while (es_idle(e, 1000) == 1 && guard < 100000) {
+                ++guard;
+            }
+            EXPECT_LT(guard, 100000);
+            EXPECT_EQ(es_doc_close(e), ES_OK);
+            es_engine_destroy(e);
+        }
+        {
+            test::FakeBackend backend(0);
+            es_engine* e = es_engine_create(&cfg, &backend);
+            EXPECT_EQ(es_gl_init(e), ES_OK);
+            EXPECT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+            trace.push_back(fnv1a(backend.readActiveTile(0, 0)));
+            for (int i = 0; i < 5; ++i) {
+                trace.push_back(static_cast<std::uint64_t>(es_undo(e)));
+                trace.push_back(fnv1a(backend.readActiveTile(0, 0)));
+            }
+            EXPECT_EQ(es_doc_close(e), ES_OK);
+            es_engine_destroy(e);
+        }
+        return trace;
+    };
+    EXPECT_EQ(run(16u), run(0u));
+}
+
 TEST(EngineTest, PerfProfileRulesAndLz4Bench) {
     test::TempDir dir;
     test::FakeBackend backend(0);

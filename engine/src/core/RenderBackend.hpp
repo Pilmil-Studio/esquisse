@@ -134,6 +134,27 @@ public:
     // Implémentation par défaut : sans effet (le rendu CPU relit sans anneau).
     virtual void setReadbackRingSize(int slots) { (void)slots; }
 
+    // --- Historique récent sur le GPU (évolution 17, phase 4) ---------------------------------------
+    // Atlas d'emplacements de 256×256 qui gardent l'ancien contenu de tuiles du calque actif. Capacité demandée avant
+    // init() ; gpuSnapshotCapacity() donne la capacité réelle après init() (0 = fonction absente, rendu CPU par défaut).
+    virtual void setGpuSnapshotCapacity(int slots) { (void)slots; }
+    virtual int gpuSnapshotCapacity() const { return 0; }
+    // Copie la tuile (tx, ty) du calque actif dans l'emplacement (copie GPU, sans synchronisation CPU).
+    virtual void gpuSnapshotTile(int slot, int tx, int ty) { (void)slot; (void)tx; (void)ty; }
+    // Échange le contenu de l'emplacement et de la tuile (tx, ty) du calque actif (annuler / rétablir).
+    virtual void gpuSwapTile(int slot, int tx, int ty) { (void)slot; (void)tx; (void)ty; }
+    // Relecture asynchrone d'un emplacement (tuile (tx, ty) pour le découpage au bord de la toile) ; lue par
+    // pollReadback comme les autres. Un ticket rend le contenu de l'emplacement au moment de la demande.
+    virtual ReadbackTicket requestGpuSnapshotReadback(int slot, int tx, int ty) {
+        (void)slot; (void)tx; (void)ty;
+        return 0;
+    }
+    // Relecture immédiate (bloquante) d'un emplacement vers out (kTileBytes octets).
+    virtual bool readGpuSnapshotNow(int slot, int tx, int ty, std::uint8_t* out) {
+        (void)slot; (void)tx; (void)ty; (void)out;
+        return false;
+    }
+
     // --- Affichage (v2) -----------------------------------------------------------------------------
     virtual void setPresentOptions(const PresentOptions& options) = 0;
 

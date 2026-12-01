@@ -186,12 +186,15 @@ public:
 
 private:
     struct UndoTileSnapshot {
-        enum class Kind : std::uint8_t { Empty, Uniform, Compressed, Raw, Spilled };
+        // Gpu (évolution 17, phase 4) : contenu gardé dans l'emplacement gpuSlot de l'atlas du rendu.
+        enum class Kind : std::uint8_t { Empty, Uniform, Compressed, Raw, Spilled, Gpu };
         TileKey key = 0;
         Kind kind = Kind::Empty;
         std::uint32_t uniformColor = 0;
         std::vector<std::uint8_t> data;
         ColdHandle coldHandle = 0;
+        std::int32_t gpuSlot = -1;
+        std::uint64_t gpuToken = 0;   // != 0 : relecture vers le CPU en cours (éviction)
     };
 
     // Changement de structure porté par une étape (v3 : « copier / couper vers un nouveau calque »).
@@ -231,6 +234,7 @@ private:
         ReadbackTicket ticket = 0;
         TileKey key = 0;
         std::uint64_t undoEntryId = 0;
+        std::uint64_t gpuToken = 0;   // != 0 : relecture d'un emplacement de l'atlas (éviction), pas du calque actif
     };
 
     struct SymmetryOptions {
@@ -262,6 +266,17 @@ private:
     void drainSnapshotWorker();
     void finishSnapshotWorker();
     void promoteCompletedUndoEntries();
+    // Historique récent sur le GPU (évolution 17, phase 4).
+    bool gpuHistoryUsable() const;
+    bool gpuFreeSlots(std::size_t want, std::vector<int>& out);
+    void syncGpuDirtyToStore();
+    bool materializeGpuEntry(UndoEntry& entry);
+    bool materializeAllGpuHistory();
+    static bool entryHasGpu(const UndoEntry& entry) noexcept;
+    bool undoStackHasGpu() const noexcept;
+    UndoTileSnapshot* findGpuSnapshotByToken(std::uint64_t token, UndoEntry** owner);
+    std::size_t evictGpuHistory(bool all, std::size_t maxTiles);
+    int tryGpuUndoRedo(bool isUndo);   // -1 : non applicable (chemin de référence)
     void snapshotFromPixels(const std::uint8_t* pixels, UndoTileSnapshot& snap);
     bool decodeSnapshotToPixels(const UndoTileSnapshot& snap, std::vector<std::uint8_t>& outPixels, bool& outIsEmpty);
     void enforceUndoLimits();
@@ -361,6 +376,10 @@ private:
     std::uint32_t workerBuffers_ = 0;   // phase 3 : sans effet pour l'instant
     std::uint32_t gpuUndoTiles_ = 0;    // phase 4 : sans effet pour l'instant
     std::unique_ptr<SnapshotWorker> snapshotWorker_;
+    std::unordered_set<TileKey> gpuDirtyKeys_;   // tuiles du calque actif dont le magasin a du retard sur le GPU
+    std::uint64_t nextGpuToken_ = 1;
+    std::vector<int> scratchGpuSlots_;
+    std::vector<char> scratchGpuSlotUsed_;
     std::vector<SnapshotWorker::Result> scratchWorkerResults_;
     bool glInitDone_ = false;           // vrai dès le premier glInit réussi : le profil n'est plus modifiable
 

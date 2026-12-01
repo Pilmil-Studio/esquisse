@@ -241,6 +241,12 @@ public:
 
     bool init(int canvasW, int canvasH) override;
     void setReadbackRingSize(int slots) override;
+    void setGpuSnapshotCapacity(int slots) override { gpuSlotsRequested_ = std::max(0, slots); }
+    int gpuSnapshotCapacity() const override { return ready_ ? gpuSlots_ : 0; }
+    void gpuSnapshotTile(int slot, int tx, int ty) override;
+    void gpuSwapTile(int slot, int tx, int ty) override;
+    ReadbackTicket requestGpuSnapshotReadback(int slot, int tx, int ty) override;
+    bool readGpuSnapshotNow(int slot, int tx, int ty, std::uint8_t* out) override;
     void release() override;
     bool ready() const override { return ready_; }
 
@@ -299,6 +305,7 @@ private:
         bool readyInCpu = false;
         // Relecture différée : anneau plein à la demande, glReadPixels pas encore émis (file deferred_).
         bool deferred = false;
+        int atlasSlot = -1;   // >= 0 : relecture d'un emplacement de l'atlas d'historique, pas du calque actif
         int tileX = 0;
         int tileY = 0;
         std::vector<std::uint8_t> cpuPixels;
@@ -337,6 +344,13 @@ private:
     // Avant toute écriture dans le calque actif : émet les relectures différées dont la tuile recoupe r.
     // Sans emplacement libre, termine l'ancienne relecture vers la RAM (seul cas bloquant, rare).
     void flushDeferredOverlapping(const CanvasRect& r) noexcept;
+    // Avant d'écrire dans un emplacement de l'atlas : émet, dans l'ordre, les différées jusqu'à la dernière qui le lit.
+    void flushDeferredForSlot(int slot) noexcept;
+    // Source d'une relecture : calque actif, ou emplacement de l'atlas.
+    void readbackSource(const ReadbackEntry& entry, const CanvasRect& clipped, GLuint& fbo, int& x, int& y) const noexcept;
+    bool createGpuAtlas() noexcept;
+    void atlasOrigin(int slot, int& x, int& y) const noexcept;
+    void blitRegion(GLuint src, int sx, int sy, GLuint dst, int dx, int dy, int w, int h) noexcept;
     // Relecture immédiate vers la RAM, sans PBO (repli si aucun emplacement ne peut être libéré).
     void readToCpuNow(ReadbackEntry& entry) noexcept;
     // Émet une relecture différée dans un emplacement (en libérant le plus ancien si besoin), sinon la lit tout de suite.
@@ -366,6 +380,14 @@ private:
     GLuint aboveFbo_ = 0;
     GLuint wetTex_ = 0;
     GLuint wetFbo_ = 0;
+    // Atlas d'historique (évolution 17, phase 4) et tuile d'échange.
+    int gpuSlotsRequested_ = 0;
+    int gpuSlots_ = 0;
+    int atlasCols_ = 0;
+    GLuint atlasTex_ = 0;
+    GLuint atlasFbo_ = 0;
+    GLuint swapTex_ = 0;
+    GLuint swapFbo_ = 0;
     GLuint clipBaseTex_ = 0; // R8 alloué uniquement si nécessaire
     GLuint clipBaseFbo_ = 0;
     GLint presentFilter_ = GL_NEAREST;
@@ -954,7 +976,8 @@ bool GlesRenderBackendImpl::init(int canvasW, int canvasH) {
     canvasW_ = canvasW;
     canvasH_ = canvasH;
 
-    if (!createTexturesAndFbos() || !createPrograms() || !createGeometry() || !createPboRing()) {
+    if (!createTexturesAndFbos() || !createPrograms() || !createGeometry() || !createPboRing() ||
+        !createGpuAtlas()) {
         release();
         return false;
     }
@@ -1004,6 +1027,12 @@ void GlesRenderBackendImpl::release() {
 
     delFbo(belowFbo_);
     delFbo(activeFbo_);
+    delFbo(atlasFbo_);
+    delTex(atlasTex_);
+    delFbo(swapFbo_);
+    delTex(swapTex_);
+    gpuSlots_ = 0;
+    atlasCols_ = 0;
     delFbo(aboveFbo_);
     delFbo(wetFbo_);
     delFbo(clipBaseFbo_);
@@ -1477,10 +1506,14 @@ void GlesRenderBackendImpl::issueReadback(ReadbackEntry& entry, int slot) noexce
     entry.readBytes = static_cast<std::size_t>(entry.copyW) *
                       static_cast<std::size_t>(entry.copyH) * kTileChannels;
 
+    GLuint srcFbo = 0;
+    int srcX = 0;
+    int srcY = 0;
+    readbackSource(entry, clipped, srcFbo, srcX, srcY);
     ScopedFboViewport scoped;
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, activeFbo_);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, srcFbo);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, pbo_[static_cast<std::size_t>(slot)]);
-    glReadPixels(clipped.x0, clipped.y0, entry.copyW, entry.copyH,
+    glReadPixels(srcX, srcY, entry.copyW, entry.copyH,
                  GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
 
@@ -1524,7 +1557,7 @@ void GlesRenderBackendImpl::flushDeferredOverlapping(const CanvasRect& r) noexce
     bool anyOverlap = false;
     for (std::size_t i = 0; i < deferred_.size(); ++i) {
         auto it = readbacks_.find(deferred_[i]);
-        if (it == readbacks_.end() || !it->second.deferred) {
+        if (it == readbacks_.end() || !it->second.deferred || it->second.atlasSlot >= 0) {
             continue;
         }
         const int baseX = it->second.tileX * kTileSize;
@@ -1563,10 +1596,14 @@ void GlesRenderBackendImpl::readToCpuNow(ReadbackEntry& entry) noexcept {
     const int copyW = clipped.x1 - clipped.x0;
     const int copyH = clipped.y1 - clipped.y0;
     std::vector<std::uint8_t> rows(static_cast<std::size_t>(copyW) * static_cast<std::size_t>(copyH) * kTileChannels);
+    GLuint srcFbo = 0;
+    int srcX = 0;
+    int srcY = 0;
+    readbackSource(entry, clipped, srcFbo, srcX, srcY);
     ScopedFboViewport scoped;
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, activeFbo_);
-    glReadPixels(clipped.x0, clipped.y0, copyW, copyH, GL_RGBA, GL_UNSIGNED_BYTE, rows.data());
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, srcFbo);
+    glReadPixels(srcX, srcY, copyW, copyH, GL_RGBA, GL_UNSIGNED_BYTE, rows.data());
     unpackTileRows(rows.data(), copyW, copyH, clipped.x0 - baseX, clipped.y0 - baseY, entry.cpuPixels.data());
     checkGlError("readToCpuNow");
 }
@@ -1578,6 +1615,179 @@ void GlesRenderBackendImpl::issueOrReadNow(ReadbackEntry& entry) noexcept {
     } else {
         readToCpuNow(entry);
     }
+}
+
+void GlesRenderBackendImpl::flushDeferredForSlot(int slot) noexcept {
+    if (deferred_.empty()) {
+        return;
+    }
+    pumpDeferred();
+    std::size_t last = 0;
+    bool found = false;
+    for (std::size_t i = 0; i < deferred_.size(); ++i) {
+        auto it = readbacks_.find(deferred_[i]);
+        if (it != readbacks_.end() && it->second.deferred && it->second.atlasSlot == slot) {
+            last = i;
+            found = true;
+        }
+    }
+    if (!found) {
+        return;
+    }
+    for (std::size_t i = 0; i <= last; ++i) {
+        const ReadbackTicket ticket = deferred_.front();
+        deferred_.pop_front();
+        auto it = readbacks_.find(ticket);
+        if (it != readbacks_.end() && it->second.deferred) {
+            issueOrReadNow(it->second);
+        }
+    }
+}
+
+void GlesRenderBackendImpl::readbackSource(const ReadbackEntry& entry, const CanvasRect& clipped, GLuint& fbo,
+                                           int& x, int& y) const noexcept {
+    if (entry.atlasSlot >= 0) {
+        fbo = atlasFbo_;
+        atlasOrigin(entry.atlasSlot, x, y);
+        x += clipped.x0 - entry.tileX * kTileSize;
+        y += clipped.y0 - entry.tileY * kTileSize;
+    } else {
+        fbo = activeFbo_;
+        x = clipped.x0;
+        y = clipped.y0;
+    }
+}
+
+bool GlesRenderBackendImpl::createGpuAtlas() noexcept {
+    gpuSlots_ = 0;
+    atlasCols_ = 0;
+    if (gpuSlotsRequested_ <= 0) {
+        return true;   // fonction non demandée : rien à créer
+    }
+    GLint maxTex = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTex);
+    const int maxCols = std::max(1, static_cast<int>(maxTex) / kTileSize);
+    const int slots = std::min(gpuSlotsRequested_, maxCols * maxCols);
+    int cols = 1;
+    while (cols * cols < slots) {
+        ++cols;
+    }
+    const int rows = (slots + cols - 1) / cols;
+    if (!createRenderTarget(atlasTex_, atlasFbo_, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE,
+                            cols * kTileSize, rows * kTileSize, GL_NEAREST) ||
+        !createRenderTarget(swapTex_, swapFbo_, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, kTileSize, kTileSize,
+                            GL_NEAREST)) {
+        // Pas assez de mémoire graphique : l'historique reste sur le CPU, sans échec de l'init.
+        if (atlasFbo_ != 0) { glDeleteFramebuffers(1, &atlasFbo_); atlasFbo_ = 0; }
+        if (atlasTex_ != 0) { glDeleteTextures(1, &atlasTex_); atlasTex_ = 0; }
+        while (glGetError() != GL_NO_ERROR) {
+        }
+        return true;
+    }
+    gpuSlots_ = slots;
+    atlasCols_ = cols;
+    return true;
+}
+
+void GlesRenderBackendImpl::atlasOrigin(int slot, int& x, int& y) const noexcept {
+    const int cols = std::max(1, atlasCols_);
+    x = (slot % cols) * kTileSize;
+    y = (slot / cols) * kTileSize;
+}
+
+void GlesRenderBackendImpl::blitRegion(GLuint src, int sx, int sy, GLuint dst, int dx, int dy, int w,
+                                       int h) noexcept {
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, src);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, dst);
+    glBlitFramebuffer(sx, sy, sx + w, sy + h, dx, dy, dx + w, dy + h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+}
+
+void GlesRenderBackendImpl::gpuSnapshotTile(int slot, int tx, int ty) {
+    if (!ready_ || slot < 0 || slot >= gpuSlots_) {
+        return;
+    }
+    const CanvasRect clipped =
+        clipToCanvas(CanvasRect{tx * kTileSize, ty * kTileSize, (tx + 1) * kTileSize, (ty + 1) * kTileSize});
+    if (clipped.empty()) {
+        return;
+    }
+    flushDeferredForSlot(slot);   // une relecture en attente de cet emplacement doit voir l'ancien contenu
+    int ax = 0;
+    int ay = 0;
+    atlasOrigin(slot, ax, ay);
+    ScopedFboViewport scoped;
+    glDisable(GL_SCISSOR_TEST);
+    blitRegion(activeFbo_, clipped.x0, clipped.y0, atlasFbo_, ax, ay, clipped.x1 - clipped.x0,
+               clipped.y1 - clipped.y0);
+    checkGlError("gpuSnapshotTile");
+}
+
+void GlesRenderBackendImpl::gpuSwapTile(int slot, int tx, int ty) {
+    if (!ready_ || slot < 0 || slot >= gpuSlots_) {
+        return;
+    }
+    const CanvasRect clipped =
+        clipToCanvas(CanvasRect{tx * kTileSize, ty * kTileSize, (tx + 1) * kTileSize, (ty + 1) * kTileSize});
+    if (clipped.empty()) {
+        return;
+    }
+    flushDeferredOverlapping(clipped);   // écriture dans le calque actif
+    flushDeferredForSlot(slot);          // écriture dans l'emplacement
+    const int w = clipped.x1 - clipped.x0;
+    const int h = clipped.y1 - clipped.y0;
+    int ax = 0;
+    int ay = 0;
+    atlasOrigin(slot, ax, ay);
+    ScopedFboViewport scoped;
+    glDisable(GL_SCISSOR_TEST);
+    blitRegion(activeFbo_, clipped.x0, clipped.y0, swapFbo_, 0, 0, w, h);
+    blitRegion(atlasFbo_, ax, ay, activeFbo_, clipped.x0, clipped.y0, w, h);
+    blitRegion(swapFbo_, 0, 0, atlasFbo_, ax, ay, w, h);
+    checkGlError("gpuSwapTile");
+}
+
+ReadbackTicket GlesRenderBackendImpl::requestGpuSnapshotReadback(int slot, int tx, int ty) {
+    if (!ready_ || slot < 0 || slot >= gpuSlots_) {
+        return 0;
+    }
+    const CanvasRect clipped =
+        clipToCanvas(CanvasRect{tx * kTileSize, ty * kTileSize, (tx + 1) * kTileSize, (ty + 1) * kTileSize});
+    const ReadbackTicket ticket = nextTicket_++;
+    ReadbackEntry entry;
+    entry.ticket = ticket;
+    entry.tileX = tx;
+    entry.tileY = ty;
+    entry.atlasSlot = slot;
+    if (clipped.empty()) {
+        entry.readyInCpu = true;
+        readbacks_.emplace(ticket, std::move(entry));
+        return ticket;
+    }
+    pumpDeferred();
+    const int pbo = deferred_.empty() ? findFreePboSlot() : -1;
+    if (pbo < 0) {
+        entry.deferred = true;
+        deferred_.push_back(ticket);
+        readbacks_.emplace(ticket, std::move(entry));
+        return ticket;
+    }
+    issueReadback(entry, pbo);
+    readbacks_.emplace(ticket, std::move(entry));
+    checkGlError("requestGpuSnapshotReadback");
+    return ticket;
+}
+
+bool GlesRenderBackendImpl::readGpuSnapshotNow(int slot, int tx, int ty, std::uint8_t* out) {
+    if (!ready_ || out == nullptr || slot < 0 || slot >= gpuSlots_) {
+        return false;
+    }
+    ReadbackEntry entry;
+    entry.tileX = tx;
+    entry.tileY = ty;
+    entry.atlasSlot = slot;
+    readToCpuNow(entry);
+    std::memcpy(out, entry.cpuPixels.data(), kTileBytes);
+    return true;
 }
 
 ReadbackTicket GlesRenderBackendImpl::requestReadback(int tx, int ty) {
