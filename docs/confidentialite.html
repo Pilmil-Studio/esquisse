@@ -10,10 +10,14 @@
 <meta property="og:description" content="Esquisse ne collecte aucune donnée personnelle. Aucune permission Internet, aucun compte, aucun traceur.">
 <meta property="og:url" content="https://pilmil-studio.github.io/esquisse/confidentialite.html">
 <link rel="canonical" href="https://pilmil-studio.github.io/esquisse/confidentialite.html">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231E6B7B'/%3E%3Cpath d='M18 46c8-4 14-14 28-28l4 4c-14 14-24 20-28 28z' fill='%23F7F4EE'/%3E%3C/svg%3E">
+<meta property="og:image" content="https://pilmil-studio.github.io/esquisse/icon-512.png">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="pilmil.css">
 <style>
+:root { --pm-accent:#1E6B7B; --pm-on-accent:#FFFFFF; --pm-bg:#F7F4EE; --pm-surface:#FFFDF9; --pm-fg:#181A1F; --pm-muted:#565B64; --pm-line:#DDD6C8; }
+@media (prefers-color-scheme: dark) { :root { --pm-accent:#67C3D4; --pm-on-accent:#0F1416; --pm-bg:#161719; --pm-surface:#1E2023; --pm-fg:#F0EEE9; --pm-muted:#A3A8B2; --pm-line:#2B2E35; } }
 :root { --bg:#F7F4EE; --fg:#181A1F; --muted:#565B64; --line:#DDD6C8; --accent:#1E6B7B; --accent-solid:#1E6B7B; --warm:#B85D38; --on-accent:#FFFFFF;
-  --panel:color-mix(in srgb,#000 3%,transparent); --serif:'Iowan Old Style','Palatino Linotype',Georgia,serif; --sans:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; color-scheme:light;
+  --panel:color-mix(in srgb,#000 3%,transparent); --sans:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; color-scheme:light;
   --step--1:clamp(.875rem,.85rem + .12vw,.9375rem); --step-0:clamp(1.0625rem,1.03rem + .15vw,1.125rem); --step-1:clamp(1.125rem,1.07rem + .25vw,1.25rem);
   --step-2:clamp(1.25rem,1.15rem + .5vw,1.5rem); --step-3:clamp(1.6rem,1.3rem + 1.4vw,2.3rem);
   --space-1:.5rem; --space-2:.75rem; --space-3:1rem; --space-4:1.5rem; --space-5:2.5rem;
@@ -28,20 +32,22 @@ a { color:inherit; }
 :focus-visible { outline:3px solid var(--accent); outline-offset:3px; border-radius:6px; }
 .wrap { max-width:1060px; margin:0 auto; padding-inline:var(--space-3); }
 .top { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); padding-block:var(--space-2); flex-wrap:wrap; }
-.brand { font-family:var(--serif); font-weight:700; font-size:var(--step-2); text-decoration:none; }
+.brand { display:inline-flex; align-items:center; gap:.6rem; min-height:44px; font-family:var(--pm-display); font-weight:700; font-size:var(--step-2); text-decoration:none; }
+.brand img { width:36px; height:36px; border-radius:9px; }
 .nav { display:flex; gap:var(--space-3) var(--space-4); flex-wrap:wrap; font-size:var(--step--1); color:var(--muted); }
 .nav a { display:inline-flex; align-items:center; min-height:44px; text-decoration:none; }
 .nav a:hover { color:var(--fg); text-decoration:underline; }
-h1,h2 { font-family:var(--serif); text-wrap:balance; }
+h1,h2 { font-family:var(--pm-display); text-wrap:balance; }
 .doc { max-width:42em; padding-block:var(--space-4) var(--space-5); }
 .doc h1 { font-size:var(--step-3); margin-bottom:var(--space-1); }
 .doc h2 { font-size:var(--step-2); margin:var(--space-5) 0 var(--space-1); }
 .doc p,.doc li { color:var(--muted); }
 .doc strong { color:var(--fg); }
 .doc li { margin-bottom:6px; }
-.foot { border-top:var(--border); padding-block:var(--space-4) var(--space-5); color:var(--muted); font-size:var(--step--1); display:grid; gap:var(--space-2); }
-.foot p { margin:0; line-height:2.4; }
-.foot a { color:var(--fg); display:inline-block; line-height:1.2; padding-block:12px; margin-block:-12px; }
+.foot { border-top:var(--border); padding-top:var(--space-4); color:var(--muted); font-size:var(--step--1); }
+.foot .pm-wrap > p { margin:0 0 var(--space-3); line-height:2.4; }
+.foot > .pm-wrap > p a { color:var(--fg); display:inline-block; line-height:1.2; padding-block:12px; margin-block:-12px; }
+.foot .pm-brand { color:var(--fg); }
 .skip { position:absolute; left:var(--space-3); top:-4rem; z-index:10; display:inline-flex; align-items:center; min-height:44px; padding:0 var(--space-3); border-radius:var(--radius-s); background:var(--accent-solid); color:var(--on-accent); font-weight:700; text-decoration:none; }
 .skip:focus { top:var(--space-1); }
 </style>
@@ -49,7 +55,7 @@ h1,h2 { font-family:var(--serif); text-wrap:balance; }
 <body>
 <a class="skip" href="#contenu">Aller au contenu</a>
 <header class="wrap top">
-  <a class="brand" href="./">Esquisse</a>
+  <a class="brand" href="./"><img src="icone-128.png" alt="" width="36" height="36">Esquisse</a>
   <nav class="nav" aria-label="Navigation">
     <a href="sources.html">Sources</a>
     <a href="confidentialite.html">Confidentialité</a>
@@ -58,17 +64,23 @@ h1,h2 { font-family:var(--serif); text-wrap:balance; }
 </header>
 <main class="wrap doc" id="contenu">
   <h1>Confidentialité</h1>
-  <p>Dernière mise à jour : 28 novembre 2026.</p>
+  <p>Dernière mise à jour : 1er décembre 2026.</p>
 
   <h2>En bref</h2>
-  <p><strong>Esquisse ne collecte aucune donnée personnelle.</strong> L'application ne contient ni compte utilisateur, ni serveur distant, ni traceur, ni publicité, ni mesure d'audience. Vos carnets, vos dessins et vos réglages restent exclusivement sur votre appareil.</p>
+  <p><strong>Esquisse ne collecte aucune donnée personnelle.</strong> L'application ne contient ni compte utilisateur, ni serveur distant, ni traceur, ni publicité, ni mesure d'audience. Vos carnets, vos dessins et vos réglages restent sur votre appareil, sauf si vous les exportez ou les partagez vous-même.</p>
 
   <h2>Internet</h2>
   <p>Esquisse ne déclare aucune permission <code>INTERNET</code> dans son fichier <code>AndroidManifest.xml</code>. Elle est techniquement incapable d'envoyer ou de recevoir des données par le réseau.</p>
 
   <h2>Sauvegarde et exports</h2>
   <p>La sauvegarde automatique du système Android est désactivée (<code>android:allowBackup="false"</code>) afin qu'aucune copie de vos dessins ne quitte votre appareil à votre insu.</p>
-  <p>Lorsque vous exportez un dessin ou un carnet (au format OpenRaster <code>.ora</code>, PNG, JPG, PDF, vidéo MP4, archive de journal ou coffre chiffré <code>.pilmil</code>) ou importez une image ou un fichier, l'application utilise uniquement le sélecteur de fichiers ou le partage du système à l'emplacement que vous choisissez.</p>
+  <p>Rien ne sort de l'application sans une action de votre part. Selon l'export :</p>
+  <ul>
+    <li><strong>Image PNG ou JPG, vidéo accélérée</strong> : au choix, enregistrement dans la galerie du téléphone (dossiers <code>Pictures/Esquisse</code> ou <code>Movies/Esquisse</code>) ou partage vers une autre application.</li>
+    <li><strong>Fichier OpenRaster <code>.ora</code></strong> : partage vers l'application que vous choisissez.</li>
+    <li><strong>PDF, journal d'un dessin, sauvegarde d'un carnet</strong> : vous choisissez l'emplacement avec le sélecteur de fichiers du système.</li>
+  </ul>
+  <p>Pour les imports (image, fichier de dessin, journal, sauvegarde), vous désignez vous-même le fichier avec le sélecteur du système. Pour un partage, l'application prépare une copie temporaire dans son cache. Une fois enregistré dans la galerie ou transmis à une autre application, un fichier suit les règles de celle-ci, qui peut par exemple le synchroniser en ligne.</p>
 
   <h2>Données conservées sur l'appareil</h2>
   <p>Vos carnets, tuiles de dessin, journaux d'historique et préférences (main dominante, réglages de brosse) sont enregistrés dans le stockage privé de l'application. Ils sont supprimés si vous désinstallez l'application ou effacez ses données.</p>
@@ -76,9 +88,14 @@ h1,h2 { font-family:var(--serif); text-wrap:balance; }
   <h2>Contact</h2>
   <p>Pour toute question sur la vie privée : <strong>pilmil.studio@proton.me</strong>. Le code source est public et vérifiable sur <a href="https://github.com/Pilmil-Studio/esquisse">GitHub</a>.</p>
 </main>
-<footer class="wrap foot">
-  <p><img src="pilmil-logo.svg" alt="" width="20" height="20" style="vertical-align:-4px;margin-right:6px">Esquisse fait partie des applis de <a href="https://pilmil-studio.github.io/">Pilmil Studio</a> (France).</p>
-  <p>Contact : pilmil.studio@proton.me · <a href="https://github.com/Pilmil-Studio/esquisse/blob/main/LICENSE">Licence MPL-2.0</a></p>
+<footer class="foot">
+  <div class="pm-wrap">
+    <p>Contact : pilmil.studio@proton.me · <a href="https://github.com/Pilmil-Studio/esquisse/blob/main/LICENSE">Licence MPL-2.0</a></p>
+    <div class="pm-brand">
+      <p><img src="pilmil-logo.svg" alt="" width="22" height="22">Une application Pilmil Studio</p>
+      <a href="https://pilmil-studio.github.io/">Découvrir toutes nos applications hors ligne →</a>
+    </div>
+  </div>
 </footer>
 </body>
 </html>
