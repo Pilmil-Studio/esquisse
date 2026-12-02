@@ -87,8 +87,11 @@ struct InputProfile {
     float simSpeedRangeDpPerMs = (2.2f * 0.65f) / 1.5f;
     float simSpeedExponent = 0.75f;
     float simSpeedAttenuation = 0.92f;
-    float simBodyBasePressure = 0.72f;
-    float simBodySpeedAttenuation = 0.34f;
+    // Pression « de corps » selon la vitesse : plage large (0,15 → 1,0) pour qu'un geste rapide affine nettement le trait.
+    // (0,72 / 0,34 l'avaient réduite à 0,38 → 0,72, soit presque plus d'affinage.) Le tas au ralenti reste évité par
+    // simPressureRisePerDp et simStartPressureMax.
+    float simBodyBasePressure = 1.0f;
+    float simBodySpeedAttenuation = 0.85f;
     float simMinPressure = 0.05f;
     float simMaxPressure = 1.0f;
     // La pression simulée ne peut monter que de cette valeur par dp parcouru à l'écran.
