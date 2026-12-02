@@ -59,8 +59,27 @@ Constat : la frise d'historique, l'export MP4 d'un passage et « Créer une vari
 | Export PDF par feuille dans la feuille, par carnet dans le menu | « Exporter ce feuillet en PDF » dans le feuillet ; « Exporter le carnet en PDF » dans le menu du carnet de la galerie |
 | Organiser les feuilles par date, nom, et réorganisation manuelle | Tri des feuillets d'un carnet : modifiés récemment, création, nom, ordre manuel ; en ordre manuel, déplacement par appui long ; ordre repris par l'export PDF du carnet |
 
+## Lot 7. Glissements (ajout du 3 décembre)
+
+Composant commun `SwipeRevealRow` (`ui/SwipeReveal.kt`), d'après les pratiques Compose (`AnchoredDraggable`, 1 à 3 actions par côté, glissement complet avec annulation) :
+- deux sens : vers la gauche les actions de gestion, vers la droite les bascules ;
+- ressort selon distance et vitesse, une seule ligne ouverte à la fois ;
+- glissement complet au-delà de 60 % : action principale directe (supprimer), annulable depuis le bandeau ;
+- icônes qui grossissent en apparaissant, fond qui se colore au-delà du seuil, vibration au passage du seuil.
+
+Appliqué aux calques (gauche : verrouiller, dupliquer, supprimer ; droite : visible, timelapse) et aux variantes (droite : comparer ; gauche : supprimer). Les palettes (pastilles trop petites) gardent l'appui long ; la réorganisation des feuillets utilise l'appui long et la poignée.
+
+## Lot 8. Retours communs dans `pilmil-core` (ajout du 3 décembre)
+
+Branche `retours-haptiques-visuels` de `pilmil-core` :
+- `HapticFeedback` gagne un vocabulaire : `tick`, `confirm`, `reject`, `snap`, `dragStart`, `drop` (implémentations par défaut, rien ne casse) ; Android par primitives de composition, effets prédéfinis ou impulsion courte ; iOS par générateurs UIKit ; `ViewHapticFeedback` sans permission VIBRATE.
+- `core-designsystem` : `PilmilFeedbackHost` (bandeau animé avec coche dessinée et Annuler), `pilmilPressScale`, `pilmilShake`, `PilmilHalo`, `PilmilDrawnCheck`.
+- Esquisse s'en sert : crans des curseurs et de l'historique, confirmation, refus avec secousse, accroche (QuickShape, seuil de glissement, sélection contrainte), prise et dépose des calques.
+- Lunaison (branche `retours-visuels`) avait déjà les crans de sélection et la confirmation à l'enregistrement ; ajout du rebond du point « jour noté » dans le calendrier.
+
 ## Vérification
 
 - Moteur : `ctest` complet (tests ajoutés pour le stylet, QuickShape, le masquage timelapse).
 - Appli : CI GitHub (`detekt`, `assembleDebug`, tests unitaires), tests unitaires ajoutés pour les modèles (variantes, tri, verrou, gestes).
-- À valider sur tablette : sensation du stylet au ralenti, lisibilité des bulles et des bandeaux.
+- À valider sur tablette : sensation du stylet au ralenti, lisibilité des bulles et des bandeaux, intensité des vibrations.
+- Traductions : les nouveaux textes existent en français et en anglais ; les 11 autres langues affichent l'anglais en attendant.
