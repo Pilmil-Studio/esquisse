@@ -29,6 +29,23 @@ enum class PaperTint(
 }
 
 /**
+ * Textures de papier : intensité du grain affiché (même grain que les brosses texturées). « Lisse » le retire.
+ */
+enum class PaperTexture(val code: Int, val grain: Float, val label: Int) {
+    DRAWING(0, 0.03f, fr.pilmil.esquisse.R.string.paper_texture_drawing),
+    SMOOTH(1, 0f, fr.pilmil.esquisse.R.string.paper_texture_smooth),
+    VELLUM(2, 0.015f, fr.pilmil.esquisse.R.string.paper_texture_vellum),
+    FINE_GRAIN(3, 0.05f, fr.pilmil.esquisse.R.string.paper_texture_fine),
+    WATERCOLOR(4, 0.09f, fr.pilmil.esquisse.R.string.paper_texture_watercolor),
+    ;
+
+    companion object {
+        const val MAX_GRAIN = 0.15f
+        fun fromCode(code: Int): PaperTexture = entries.firstOrNull { it.code == code } ?: DRAWING
+    }
+}
+
+/**
  * Grilles de repère associées au feuillet (identifiants alignés sur `esquisse_engine.h` v2).
  */
 enum class GridType(val engineCode: Int) {

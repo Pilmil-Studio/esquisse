@@ -79,6 +79,8 @@ data class UserPaletteActions(
     val onImportGpl: () -> Unit,
     val onExportGpl: (id: String) -> Unit,
     val onUndoDelete: () -> Unit = {},
+    val onArrange: (id: String, mode: fr.pilmil.esquisse.color.PaletteArrange) -> Unit = { _, _ -> },
+    val onDuplicate: (id: String) -> Unit = {},
 )
 
 /**
@@ -537,6 +539,11 @@ private fun UserPalettesSection(
             color = EsquisseColors.StudioMutedLight,
             fontSize = 11.sp,
         )
+        Text(
+            text = stringResource(R.string.palette_settings_hint),
+            color = EsquisseColors.StudioMutedLight,
+            fontSize = 10.sp,
+        )
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -579,6 +586,27 @@ private fun UserPalettesSection(
                             onClick = {
                                 menuPaletteId = null
                                 renamingPalette = palette
+                            },
+                        )
+                        listOf(
+                            fr.pilmil.esquisse.color.PaletteArrange.BY_HUE to R.string.palette_sort_hue,
+                            fr.pilmil.esquisse.color.PaletteArrange.BY_LIGHTNESS to R.string.palette_sort_lightness,
+                            fr.pilmil.esquisse.color.PaletteArrange.REMOVE_DUPLICATES to R.string.palette_dedupe,
+                            fr.pilmil.esquisse.color.PaletteArrange.REVERSE to R.string.palette_reverse,
+                        ).forEach { (mode, res) ->
+                            DropdownMenuItem(
+                                text = { Text(stringResource(res)) },
+                                onClick = {
+                                    menuPaletteId = null
+                                    paletteActions.onArrange(palette.id, mode)
+                                },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.palette_duplicate)) },
+                            onClick = {
+                                menuPaletteId = null
+                                paletteActions.onDuplicate(palette.id)
                             },
                         )
                         DropdownMenuItem(

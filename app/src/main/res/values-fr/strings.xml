@@ -656,4 +656,34 @@
     <string name="gesture_two_hold">Appui long à 2 doigts</string>
     <string name="gesture_off">Désactivé</string>
     <string name="settings_reset_tips">Revoir les astuces</string>
+    <string name="paper_texture">Texture du papier</string>
+    <string name="paper_texture_drawing">Dessin</string>
+    <string name="paper_texture_smooth">Lisse</string>
+    <string name="paper_texture_vellum">Vélin</string>
+    <string name="paper_texture_fine">Grain fin</string>
+    <string name="paper_texture_watercolor">Aquarelle</string>
+    <string name="paper_grain_fmt">Grain : %1$.1f %%</string>
+    <string name="paper_texture_desc">Change l\'aspect du papier à l\'écran. Les brosses texturées gardent leur propre grain.</string>
+    <string name="palette_sort_hue">Trier par teinte</string>
+    <string name="palette_sort_lightness">Trier du foncé au clair</string>
+    <string name="palette_dedupe">Retirer les doublons</string>
+    <string name="palette_reverse">Inverser l\'ordre</string>
+    <string name="palette_duplicate">Dupliquer la palette</string>
+    <string name="palette_settings_hint">Appui long sur une palette pour ses réglages (tri, doublons, export)</string>
+    <string name="fb_palette_arranged">Palette rangée</string>
+    <string name="fb_palette_duplicated">Palette dupliquée</string>
+    <string name="export_pdf_sheet">Ce feuillet en PDF</string>
+    <string name="export_pdf_carnet">Tout le carnet en PDF</string>
+    <plurals name="gallery_variant_count">
+        <item quantity="one">%d variante</item>
+        <item quantity="many">%d de variantes</item>
+        <item quantity="other">%d variantes</item>
+    </plurals>
+    <string name="gallery_variant_of_fmt">%1$s · depuis « %2$s »</string>
+    <string name="sheet_sort_recent">Modifiés récemment</string>
+    <string name="sheet_sort_created">Date de création</string>
+    <string name="sheet_sort_name">Nom</string>
+    <string name="sheet_sort_manual">Mon ordre</string>
+    <string name="sheet_reorder">Réorganiser les feuillets…</string>
+    <string name="sheet_reorder_hint">Appui long sur un feuillet (ou sa poignée) puis glissez. Les variantes suivent leur original.</string>
 </resources>

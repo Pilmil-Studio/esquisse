@@ -11,6 +11,25 @@ data class UserPalette(
     val colors: List<Int>,
 )
 
+/** Réglages d'une palette (retour d'essai : « gestion de palette avec paramètres »). */
+enum class PaletteArrange { BY_HUE, BY_LIGHTNESS, REMOVE_DUPLICATES, REVERSE }
+
+object PaletteArranger {
+    /** Range les couleurs ; les gris (peu saturés) passent après les couleurs dans le tri par teinte. */
+    fun arrange(colors: List<Int>, mode: PaletteArrange): List<Int> = when (mode) {
+        PaletteArrange.BY_HUE -> colors.sortedWith(
+            compareBy<Int> { if (ColorMath.argbToHsl(it).s < GREY_SATURATION) 1 else 0 }
+                .thenBy { ColorMath.argbToHsl(it).h }
+                .thenBy { ColorMath.argbToHsl(it).l },
+        )
+        PaletteArrange.BY_LIGHTNESS -> colors.sortedBy { ColorMath.argbToHsl(it).l }
+        PaletteArrange.REMOVE_DUPLICATES -> colors.distinctBy { it or 0xFF000000.toInt() }
+        PaletteArrange.REVERSE -> colors.asReversed()
+    }
+
+    private const val GREY_SATURATION = 0.08f
+}
+
 class UserPalettesStore(
     private val file: File,
 ) {
@@ -136,6 +155,21 @@ class UserPalettesStore(
                 p
             }
         }
+        save(updated)
+        return updated
+    }
+
+    fun arrange(id: String, mode: PaletteArrange): List<UserPalette> {
+        val updated = load().map { p -> if (p.id == id) p.copy(colors = PaletteArranger.arrange(p.colors, mode)) else p }
+        save(updated)
+        return updated
+    }
+
+    fun duplicate(id: String, copySuffix: String): List<UserPalette> {
+        val current = load()
+        val src = current.firstOrNull { it.id == id } ?: return current
+        val copy = src.copy(id = "${src.id}_${System.currentTimeMillis().toString(36)}", name = "${src.name} ($copySuffix)")
+        val updated = current + copy
         save(updated)
         return updated
     }
