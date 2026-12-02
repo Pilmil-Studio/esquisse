@@ -17,6 +17,37 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
+/** Gestes rapides configurables (retour d'essai : « motion gestures pour actions rapides »). */
+enum class QuickGesture {
+    FOUR_FINGER_TAP,
+    THREE_FINGER_SWIPE_DOWN,
+    TWO_FINGER_LONG_PRESS,
+    ;
+
+    companion object {
+        val DEFAULTS: Map<QuickGesture, QuickMenuAction?> = mapOf(
+            FOUR_FINGER_TAP to QuickMenuAction.QUICK_MENU,
+            THREE_FINGER_SWIPE_DOWN to QuickMenuAction.TOOLS_MENU,
+            TWO_FINGER_LONG_PRESS to null,
+        )
+
+        /** Format : `GESTE=ACTION;…` ; une action vide désactive le geste. */
+        fun decode(raw: String?): Map<QuickGesture, QuickMenuAction?> {
+            if (raw.isNullOrBlank()) return DEFAULTS
+            val out = DEFAULTS.toMutableMap()
+            raw.split(';').forEach { pair ->
+                val parts = pair.split('=')
+                val g = entries.firstOrNull { it.name == parts.getOrNull(0)?.trim() } ?: return@forEach
+                out[g] = QuickMenuAction.entries.firstOrNull { it.name == parts.getOrNull(1)?.trim() }
+            }
+            return out
+        }
+
+        fun encode(map: Map<QuickGesture, QuickMenuAction?>): String =
+            entries.joinToString(";") { g -> "${g.name}=${map[g]?.name.orEmpty()}" }
+    }
+}
+
 enum class Handedness {
     RIGHT_HANDED, // Curseurs à gauche
     LEFT_HANDED, // Curseurs à droite
@@ -45,6 +76,12 @@ enum class QuickMenuAction {
     NEW_LAYER,
     RESET_VIEW,
     CLEAR_LAYER,
+    TOOLS_MENU,
+    HISTORY,
+    VARIANTS,
+    SAVE,
+    LOCK_LAYER,
+    QUICK_MENU,
     ;
 
     companion object {
@@ -180,6 +217,9 @@ data class UserPrefsData(
     val activeCustomBrushId: String? = null,
     val eraserVariantId: Int = EsquisseConstants.BRUSH_ERASER,
     val quickMenuSlots: List<QuickMenuAction> = QuickMenuAction.DEFAULT_SLOTS,
+    /** Bulles d'astuce déjà vues (chacune ne s'affiche qu'une fois). */
+    val seenTips: Set<String> = emptySet(),
+    val quickGestures: Map<QuickGesture, QuickMenuAction?> = QuickGesture.DEFAULTS,
 ) {
     val allowQuickPinchReset: Boolean get() = quickPinchReset
     fun getBrushSize(brushId: Int, defaultSizePx: Float): Float =
@@ -330,6 +370,8 @@ class UserPreferencesStore(context: Context) {
             activeCustomBrushId = prefs[KEY_ACTIVE_CUSTOM_BRUSH_ID]?.takeIf { it.isNotBlank() },
             eraserVariantId = prefs[KEY_ERASER_VARIANT_ID] ?: EsquisseConstants.BRUSH_ERASER,
             quickMenuSlots = QuickMenuAction.decodeSlots(prefs[KEY_QUICK_MENU_SLOTS]),
+            seenTips = prefs[KEY_SEEN_TIPS]?.split(',')?.filter { it.isNotBlank() }?.toSet().orEmpty(),
+            quickGestures = QuickGesture.decode(prefs[KEY_QUICK_GESTURES]),
         )
     }
 
@@ -365,6 +407,25 @@ class UserPreferencesStore(context: Context) {
     suspend fun setQuickMenuSlots(slots: List<QuickMenuAction>) {
         dataStore.edit { prefs ->
             prefs[KEY_QUICK_MENU_SLOTS] = QuickMenuAction.encodeSlots(slots)
+        }
+    }
+
+    suspend fun markTipSeen(tip: String) {
+        dataStore.edit { prefs ->
+            val current = prefs[KEY_SEEN_TIPS]?.split(',')?.filter { it.isNotBlank() }?.toSet().orEmpty()
+            if (tip !in current) prefs[KEY_SEEN_TIPS] = (current + tip).joinToString(",")
+        }
+    }
+
+    suspend fun resetTips() {
+        dataStore.edit { it.remove(KEY_SEEN_TIPS) }
+    }
+
+    suspend fun setQuickGesture(gesture: QuickGesture, action: QuickMenuAction?) {
+        dataStore.edit { prefs ->
+            val map = QuickGesture.decode(prefs[KEY_QUICK_GESTURES]).toMutableMap()
+            map[gesture] = action
+            prefs[KEY_QUICK_GESTURES] = QuickGesture.encode(map)
         }
     }
 
@@ -545,5 +606,7 @@ class UserPreferencesStore(context: Context) {
         val KEY_ACTIVE_CUSTOM_BRUSH_ID = stringPreferencesKey("active_custom_brush_id")
         val KEY_ERASER_VARIANT_ID = intPreferencesKey("eraser_variant_id")
         val KEY_QUICK_MENU_SLOTS = stringPreferencesKey("quick_menu_slots")
+        val KEY_SEEN_TIPS = stringPreferencesKey("seen_tips")
+        val KEY_QUICK_GESTURES = stringPreferencesKey("quick_gestures")
     }
 }

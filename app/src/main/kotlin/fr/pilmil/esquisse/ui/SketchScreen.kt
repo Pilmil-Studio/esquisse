@@ -111,6 +111,7 @@ import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.canvas.CanvasSurface
 import fr.pilmil.esquisse.atelier.AnimationController
 import fr.pilmil.esquisse.atelier.AtelierController
+import fr.pilmil.esquisse.atelier.ArrivalMessages
 import fr.pilmil.esquisse.atelier.PerspectiveGuideState
 import fr.pilmil.esquisse.atelier.DisplayOptions
 import fr.pilmil.esquisse.atelier.FillSettings
@@ -134,6 +135,7 @@ import fr.pilmil.esquisse.prefs.CustomBrushStore
 import fr.pilmil.esquisse.prefs.Handedness
 import fr.pilmil.esquisse.prefs.OnboardingState
 import fr.pilmil.esquisse.prefs.OnboardingStep
+import fr.pilmil.esquisse.prefs.QuickGesture
 import fr.pilmil.esquisse.prefs.QuickMenuAction
 import fr.pilmil.esquisse.prefs.UserPrefsData
 import kotlinx.coroutines.delay
@@ -193,6 +195,9 @@ data class SketchCallbacks(
     val onActiveToolChange: (brushId: Int, eraserSelected: Boolean) -> Unit = { _, _ -> },
     val onBrushAdjustmentChange: (brushId: Int, adjustment: BrushAdjustment) -> Unit = { _, _ -> },
     val onEraserVariantChange: (eraserBrushId: Int) -> Unit = {},
+    /** Bulle d'astuce vue (ne plus l'afficher). */
+    val onMarkTipSeen: (String) -> Unit = {},
+    val onQuickGestureChange: (QuickGesture, QuickMenuAction?) -> Unit = { _, _ -> },
 )
 
 /**
@@ -533,12 +538,71 @@ fun SketchScreen(
             onAction = if (undoable) ({ canvasView.undo() }) else null,
         )
     }
+    controller.onSwipeThreshold = { haptic.pulseClick() }
     controller.onWarning = { text ->
         haptic.pulseWarning()
         feedback.show(text, FeedbackKind.WARNING)
     }
     // Sélection et transformation : l'état vit avec la vue, donc il est vidé quand on change de feuillet.
     val selection = remember(canvasView) { SelectionController(canvasView, context, controller) }
+
+    // ---- Variantes, verrou de calque, décalque et repères (retours d'essai de décembre 2026) ----
+    var variantsOpen by remember(docDir) { mutableStateOf(false) }
+    LaunchedEffect(docDir) { controller.loadVariants(scope) }
+    LaunchedEffect(docDir) {
+        delay(700L)
+        ArrivalMessages.take()?.let { feedback.show(it, FeedbackKind.SUCCESS) }
+    }
+    LaunchedEffect(controller) {
+        snapshotFlow { controller.activeLayerLocked }.collect { canvasView.drawBlocked = it }
+    }
+    canvasView.onDrawBlocked = { controller.refuseIfLocked() }
+    val diskMeta = remember(docDir) { libraryRepo.readFeuilletMeta(feuillet.dir) }
+    var guidesX by remember(docDir) { mutableStateOf(diskMeta.guidesX) }
+    var guidesY by remember(docDir) { mutableStateOf(diskMeta.guidesY) }
+    var guidesEditing by remember(docDir) { mutableStateOf(false) }
+    fun setGuides(xs: List<Float>, ys: List<Float>) {
+        guidesX = xs
+        guidesY = ys
+        val dir = feuillet.dir
+        ioScope.launch { runCatching { libraryRepo.saveFeuilletGuides(dir, xs, ys) } }
+    }
+    var traceSheetId by remember(docDir) { mutableStateOf(diskMeta.traceSheetId) }
+    var traceOpacity by remember(docDir) { mutableFloatStateOf(diskMeta.traceOpacity) }
+    var traceBitmap by remember(docDir) { mutableStateOf<Bitmap?>(null) }
+    var traceTitle by remember(docDir) { mutableStateOf("") }
+    fun saveTrace() {
+        val dir = feuillet.dir
+        val id = traceSheetId
+        val op = traceOpacity
+        ioScope.launch { runCatching { libraryRepo.saveFeuilletTrace(dir, id, op) } }
+    }
+    LaunchedEffect(traceSheetId) {
+        traceBitmap = null
+        val id = traceSheetId ?: return@LaunchedEffect
+        val sheet = sheetOps.findSheet(feuillet.carnetId, id)
+        if (sheet == null) {
+            traceSheetId = null
+            saveTrace()
+            return@LaunchedEffect
+        }
+        traceTitle = sheet.meta.branchName ?: sheet.meta.title
+        controller.renderSheetBitmap(sheet.dir, TRACE_MAX_SIDE, scope) { traceBitmap = it }
+    }
+    val msgTraceOnFmt = stringResource(R.string.fb_trace_on_fmt)
+    fun startTrace(entry: FeuilletEntry) {
+        traceSheetId = entry.meta.id
+        saveTrace()
+        feedback.show(msgTraceOnFmt.format(entry.meta.branchName ?: entry.meta.title), FeedbackKind.SUCCESS)
+    }
+    val variantActions = VariantActions(
+        onOpen = { e -> variantsOpen = false; controller.openVariant(e, scope) },
+        onNewHere = { variantsOpen = false; controller.createVariant(controller.historyCount, scope) },
+        onRename = { e, name -> controller.renameBranch(e, name, scope) },
+        onAdopt = { e -> controller.adoptVariant(e, scope) },
+        onDelete = { e -> controller.deleteVariant(e, scope) },
+        onTrace = { e -> variantsOpen = false; startTrace(e) },
+    )
     val animController = remember(canvasView) {
         AnimationController(context, controller, canvasView) { mode, fps, bgId ->
             scope.launch(Dispatchers.IO) {
@@ -1115,6 +1179,24 @@ fun SketchScreen(
                 showHandles = activePopover == ActivePopover.ATELIER,
                 onMoveCenter = { x, y -> shapeGuide = shapeGuide.copy(cx = x, cy = y) },
             )
+            TraceOverlay(
+                bitmap = traceBitmap,
+                opacity = traceOpacity,
+                transform = currentViewTransform,
+                mirror = display.mirror,
+                canvasW = canvasView.canvasWidthPx,
+                canvasH = canvasView.canvasHeightPx,
+            )
+            GuidesOverlay(
+                guidesX = guidesX,
+                guidesY = guidesY,
+                transform = currentViewTransform,
+                mirror = display.mirror,
+                canvasW = canvasView.canvasWidthPx,
+                canvasH = canvasView.canvasHeightPx,
+                editable = guidesEditing || activePopover == ActivePopover.ATELIER,
+                onChange = { xs, ys -> setGuides(xs, ys) },
+            )
             if (liquifyActive) {
                 var curScreen by remember { mutableStateOf<Offset?>(null) }
                 val tracePts = remember { ArrayList<Float>(128) }
@@ -1571,6 +1653,46 @@ fun SketchScreen(
                     if (badgeVisible) {
                         Spacer(modifier = Modifier.height(PilmilSpacing.sm))
                         SelectionBadge(onClear = { selection.deselect() })
+                    }
+                    val tree = controller.variantTree
+                    val currentNode = tree.firstOrNull { it.entry.meta.id == feuillet.meta.id }
+                    if (!isFreeSketch && tree.size > 1 && currentNode != null) {
+                        Spacer(modifier = Modifier.height(PilmilSpacing.sm))
+                        VariantChip(
+                            label = branchLabel(currentNode.entry),
+                            count = tree.size - 1,
+                            onClick = { variantsOpen = !variantsOpen; historyOpen = false },
+                        )
+                        if (currentNode.entry.meta.isVariant && TIP_VARIANT !in preferences.seenTips) {
+                            Spacer(modifier = Modifier.height(PilmilSpacing.xs))
+                            TipBubble(
+                                text = stringResource(R.string.tip_variant_arrival),
+                                onDismiss = { callbacks.onMarkTipSeen(TIP_VARIANT) },
+                                modifier = Modifier.widthIn(max = 460.dp),
+                            )
+                        }
+                    }
+                    if (!isFreeSketch && traceSheetId != null) {
+                        Spacer(modifier = Modifier.height(PilmilSpacing.sm))
+                        TracePill(
+                            title = traceTitle,
+                            opacity = traceOpacity,
+                            onOpacity = { traceOpacity = it },
+                            onOpacityDone = { saveTrace() },
+                            onClose = {
+                                traceSheetId = null
+                                saveTrace()
+                            },
+                        )
+                    }
+                    if (!isFreeSketch && guidesEditing) {
+                        Spacer(modifier = Modifier.height(PilmilSpacing.sm))
+                        GuidesPill(
+                            onAddVertical = { setGuides(guidesX + canvasView.canvasWidthPx / 2f, guidesY) },
+                            onAddHorizontal = { setGuides(guidesX, guidesY + canvasView.canvasHeightPx / 2f) },
+                            onClear = { setGuides(emptyList(), emptyList()) },
+                            onDone = { guidesEditing = false },
+                        )
                     }
 
                     val exportBrushLauncher = rememberLauncherForActivityResult(
@@ -2168,6 +2290,28 @@ fun SketchScreen(
                     .navigationBarsPadding()
                     .padding(bottom = 12.dp, start = 12.dp, end = 12.dp)
                     .chromeAlpha(chromeFade),
+                showIntroTip = TIP_HISTORY !in preferences.seenTips,
+                onIntroTipSeen = { callbacks.onMarkTipSeen(TIP_HISTORY) },
+                onOpenVariants = {
+                    historyOpen = false
+                    controller.loadVariants(scope)
+                    variantsOpen = true
+                },
+                onMessage = { feedback.show(it) },
+            )
+        }
+
+        // Panneau des variantes (branches)
+        if (variantsOpen && !isFreeSketch) {
+            VariantsPanel(
+                tree = controller.variantTree,
+                currentId = feuillet.meta.id,
+                actions = variantActions,
+                onClose = { variantsOpen = false },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 12.dp, start = 12.dp, end = 12.dp),
             )
         }
 
@@ -2536,3 +2680,7 @@ private fun VerticalTrackSlider(
 
 /** Délai pendant lequel une référence fermée peut être rétablie. */
 private const val REFERENCE_UNDO_MS = 4_000L
+
+private const val TIP_HISTORY = "history_intro"
+private const val TIP_VARIANT = "variant_arrival"
+private const val TRACE_MAX_SIDE = 1280

@@ -682,6 +682,9 @@ class EsquisseEngine(
     fun timelapseOpenRange(maxSide: Int, strokesPerFrame: Int, startStep: Int, endStep: Int): Int =
         callInt { nativeTimelapseOpenRange(it, maxSide, strokesPerFrame, startStep, endStep) }
 
+    /** Calques masqués dans les prochains timelapse (rendu MP4 seulement). */
+    fun timelapseSetHiddenLayers(ids: IntArray): Int = callInt { nativeTimelapseSetHiddenLayers(it, ids) }
+
     fun setAnimationOptions(
         enabled: Boolean,
         activeFrameLayer: Int,
@@ -968,6 +971,7 @@ class EsquisseEngine(
     private external fun nativeHistoryForkLayer(handle: Long, step: Int, layerId: Int): Int
     private external fun nativeHistoryCanSelectiveUndo(handle: Long, step: Int): Int
     private external fun nativeHistorySelectiveUndo(handle: Long, step: Int): Int
+    private external fun nativeTimelapseSetHiddenLayers(handle: Long, ids: IntArray): Int
     private external fun nativeTimelapseOpenRange(
         handle: Long,
         maxSide: Int,

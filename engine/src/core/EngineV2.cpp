@@ -823,6 +823,10 @@ void Engine::composeTileRowsWithScratch(int tx, int ty, int ly0, int ly1,
         if (!layer.visible || layer.opacity <= 0.0f) {
             continue;
         }
+        if (!composeHidden_.empty() &&
+            std::find(composeHidden_.begin(), composeHidden_.end(), layer.id) != composeHidden_.end()) {
+            continue;
+        }
         std::uint32_t tintRgb = 0u;
         float opacityMul = 1.0f;
         if (!shouldComposeLayer(layer.id, tintRgb, opacityMul)) {
@@ -3123,6 +3127,19 @@ int Engine::historyPreviewReference(int step, int maxSide, std::uint8_t* out, in
     return rc;
 }
 
+int Engine::setTimelapseHiddenLayers(const std::int32_t* ids, int count) {
+    if (count < 0 || (count > 0 && ids == nullptr)) {
+        return ES_ERR_ARGUMENT;
+    }
+    timelapseHidden_.clear();
+    for (int i = 0; i < count; ++i) {
+        if (ids[i] > 0) {
+            timelapseHidden_.push_back(static_cast<std::uint32_t>(ids[i]));
+        }
+    }
+    return ES_OK;
+}
+
 int Engine::timelapseOpen(int maxSide, int strokesPerFrame) {
     return timelapseOpenRange(maxSide, strokesPerFrame, 0, -1);
 }
@@ -3160,6 +3177,7 @@ int Engine::timelapseOpenRange(int maxSide, int strokesPerFrame, int startStep, 
     tl->backend = std::make_unique<CpuRenderBackend>();
     tl->engine = std::make_unique<Engine>(tempCfg, tl->backend.get());
     tl->engine->assetSourceDir_ = docDir_;
+    tl->engine->composeHidden_ = timelapseHidden_;
 
     int rc = tl->engine->glInit();
     if (rc != ES_OK) {

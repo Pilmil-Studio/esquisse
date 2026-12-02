@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -363,7 +364,13 @@ fun HistoryStrip(
     onExportRange: (startStep: Int, endStep: Int) -> Unit = { _, _ -> },
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    showIntroTip: Boolean = false,
+    onIntroTipSeen: () -> Unit = {},
+    onOpenVariants: () -> Unit = {},
+    onMessage: (String) -> Unit = {},
 ) {
+    var helpOpen by remember { mutableStateOf(false) }
+    var tipVisible by remember { mutableStateOf(showIntroTip) }
     val count = controller.historyCount
     val samples = remember(count) { HistoryTimeline.sampleSteps(count, 7) }
     val cache = remember(count) { mutableStateMapOf<Int, Bitmap>() }
@@ -429,15 +436,36 @@ fun HistoryStrip(
             .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(18.dp)),
     ) {
         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (count <= 0) stringResource(R.string.history_empty)
-                    else stringResource(R.string.history_step_fmt, step, count),
-                    color = EsquisseColors.StudioPaperDefault,
-                    fontSize = 13.sp,
-                    modifier = Modifier.weight(1f),
-                )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        if (count <= 0) stringResource(R.string.history_empty)
+                        else stringResource(R.string.history_step_fmt, step, count),
+                        color = EsquisseColors.StudioPaperDefault,
+                        fontSize = 13.sp,
+                    )
+                    Text(
+                        stringResource(if (step < count) R.string.history_subtitle_past else R.string.history_subtitle_now),
+                        color = EsquisseColors.StudioMutedLight,
+                        fontSize = 11.sp,
+                    )
+                }
+                AtelierChip(stringResource(R.string.variants_title), false, onClick = onOpenVariants)
+                androidx.compose.material3.IconButton(onClick = { helpOpen = true }, modifier = Modifier.size(40.dp)) {
+                    androidx.compose.material3.Icon(
+                        androidx.compose.material.icons.Icons.AutoMirrored.Filled.HelpOutline,
+                        contentDescription = stringResource(R.string.history_help_title),
+                        tint = EsquisseColors.StudioAccent,
+                    )
+                }
                 AtelierChip(stringResource(R.string.history_close), false, onClick = onClose)
+            }
+            if (tipVisible && count > 0) {
+                TipBubble(
+                    text = stringResource(R.string.tip_history_intro),
+                    onDismiss = { tipVisible = false; onIntroTipSeen() },
+                    onMore = { tipVisible = false; onIntroTipSeen(); helpOpen = true },
+                )
             }
             if (count > 0) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -491,6 +519,26 @@ fun HistoryStrip(
                         valueRange = 1f..count.toFloat(),
                         colors = studioSliderColors(),
                     )
+                    // Passage choisi pour le clip vidéo : surligné sous le curseur.
+                    if (rangeStart > 0 || rangeEnd < count) {
+                        val rs = rangeStart.coerceAtLeast(1)
+                        Canvas(modifier = Modifier.fillMaxWidth().height(6.dp)) {
+                            val span = (count - 1).coerceAtLeast(1).toFloat()
+                            val x0 = (rs - 1) / span * size.width
+                            val x1 = (rangeEnd - 1).coerceAtLeast(rs - 1) / span * size.width
+                            drawRoundRect(
+                                color = EsquisseColors.StudioAccent.copy(alpha = 0.75f),
+                                topLeft = Offset(x0, 0f),
+                                size = androidx.compose.ui.geometry.Size((x1 - x0).coerceAtLeast(4.dp.toPx()), size.height),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()),
+                            )
+                        }
+                        Text(
+                            stringResource(R.string.history_range_fmt, rs, rangeEnd),
+                            color = EsquisseColors.StudioAccent,
+                            fontSize = 11.sp,
+                        )
+                    }
                     val markers = controller.historyMarkers
                     if (markers.isNotEmpty()) {
                         Canvas(
@@ -543,19 +591,83 @@ fun HistoryStrip(
                         }
                     }
                     if (count > 1) {
+                        val msgStart = stringResource(R.string.history_msg_start_fmt, step)
+                        val msgEnd = stringResource(R.string.history_msg_end_fmt, step)
+                        val msgExport = stringResource(R.string.history_msg_export)
                         AtelierChip(stringResource(R.string.history_mark_start), rangeStart > 0) {
                             rangeStart = step.coerceAtMost(rangeEnd)
+                            onMessage(msgStart)
                         }
                         AtelierChip(stringResource(R.string.history_mark_end), rangeEnd < count) {
                             rangeEnd = step.coerceAtLeast(rangeStart)
+                            onMessage(msgEnd)
                         }
                         AtelierChip(stringResource(R.string.history_export_range), false) {
                             isPlaying = false
+                            onMessage(msgExport)
                             onExportRange(rangeStart, rangeEnd)
                         }
                     }
                 }
             }
+        }
+    }
+    if (helpOpen) HistoryHelpDialog(onDismiss = { helpOpen = false })
+}
+
+/** Explication de la frise d'historique (retour d'essai : « on n'a pas bien compris comment il fonctionnait »). */
+@Composable
+fun HistoryHelpDialog(onDismiss: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.history_help_title)) },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
+            ) {
+                HelpItem(R.string.history_help_review_title, R.string.history_help_review_body)
+                HelpItem(R.string.history_help_video_title, R.string.history_help_video_body)
+                HelpItem(R.string.history_help_variant_title, R.string.history_help_variant_body)
+                HelpItem(R.string.history_help_layer_title, R.string.history_help_layer_body)
+                HelpItem(R.string.history_help_remove_title, R.string.history_help_remove_body)
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
+        },
+    )
+}
+
+@Composable
+private fun HelpItem(title: Int, body: Int) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(stringResource(title), fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+        Text(stringResource(body), fontSize = 13.sp)
+    }
+}
+
+/** Bulle d'astuce affichée une seule fois : « Compris » la range, « En savoir plus » ouvre l'aide. */
+@Composable
+fun TipBubble(text: String, onDismiss: () -> Unit, onMore: (() -> Unit)? = null, modifier: Modifier = Modifier) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0x33FFD580))
+            .border(1.dp, EsquisseColors.StudioAccent.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+    ) {
+        Text(text, color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        if (onMore != null) {
+            androidx.compose.material3.TextButton(onClick = onMore) {
+                Text(stringResource(R.string.tip_more), color = EsquisseColors.StudioAccent, fontSize = 12.sp)
+            }
+        }
+        androidx.compose.material3.TextButton(onClick = onDismiss) {
+            Text(stringResource(R.string.tip_got_it), color = EsquisseColors.StudioAccent, fontSize = 12.sp)
         }
     }
 }
