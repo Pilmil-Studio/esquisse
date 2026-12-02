@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   release:
-    name: APK signé et version GitHub
+    name: APK et AAB signés, version GitHub
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -82,7 +82,7 @@ jobs:
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "RELEASE_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
-      - name: Compiler l'APK
+      - name: Compiler l'APK et l'AAB
         env:
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
@@ -94,6 +94,13 @@ jobs:
           # Profil de démarrage embarqué (baseline-prof.txt compilé par AGP).
           unzip -l "Esquisse-$VERSION_NAME.apk" | grep -E "assets/dexopt/baseline\.prof(m)?$"
           sha256sum "Esquisse-$VERSION_NAME.apk" > "Esquisse-$VERSION_NAME.apk.sha256"
+          # AAB pour Google Play (signé avec la même clé, qui sert de clé d'envoi à Play App Signing).
+          ./gradlew bundleRelease --no-daemon
+          cp app/build/outputs/bundle/release/app-release.aab "Esquisse-$VERSION_NAME.aab"
+          # Les deux ABI natives doivent y être : Google Play exige le 64 bits.
+          unzip -l "Esquisse-$VERSION_NAME.aab" | grep -E "base/lib/arm64-v8a/.*\.so$" >/dev/null
+          unzip -l "Esquisse-$VERSION_NAME.aab" | grep -E "base/lib/armeabi-v7a/.*\.so$" >/dev/null
+          sha256sum "Esquisse-$VERSION_NAME.aab" > "Esquisse-$VERSION_NAME.aab.sha256"
 
       - name: Créer la version GitHub
         env:
@@ -105,4 +112,5 @@ jobs:
           [ "${TAG_EXISTS:-0}" = 1 ] && target=(--verify-tag) || target=(--target "$GITHUB_SHA")
           gh release create "$RELEASE_TAG" "${target[@]}" \
             "Esquisse-$VERSION_NAME.apk" "Esquisse-$VERSION_NAME.apk.sha256" \
+            "Esquisse-$VERSION_NAME.aab" "Esquisse-$VERSION_NAME.aab.sha256" \
             --title "Esquisse $VERSION_NAME" --generate-notes
