@@ -1,1 +1,2 @@
 The app now opens on the home screen at launch, not on the last sheet.
+Interface in 14 languages, new brushes (charcoal, ink, gouache, airbrush, mechanical pencil, chisel pen) and a brush editor.
