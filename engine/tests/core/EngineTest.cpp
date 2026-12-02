@@ -1976,5 +1976,38 @@ TEST(EngineTest, RenderFrontPredictionWithStabilizationPreservesReplayParity) {
     es_engine_destroy(e2);
 }
 
+TEST(EngineTest, RenderFrontFallsBackToLiveTailWhenPredictionProducesNothing) {
+    test::TempDir dir;
+    const es_config cfg = makeConfig(256, 256);
+    test::FakeBackend backend(0);
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_NE(e, nullptr);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+
+    const es_raw_sample s0 = makeRaw(20.0f, 30.0f, 0.0, -1.0f);
+    ASSERT_EQ(es_stroke_begin(e, ES_BRUSH_PENCIL, 6.0f, 0xFF1E1E20u, 0.95f, 42u, kIdentityView, &s0), ES_OK);
+    const es_raw_sample pts[3] = {
+        makeRaw(40.0f, 30.0f, 8.0, -1.0f),
+        makeRaw(60.0f, 30.0f, 16.0, -1.0f),
+        makeRaw(80.0f, 30.0f, 24.0, -1.0f),
+    };
+    ASSERT_EQ(es_stroke_add(e, pts, 3), ES_OK);
+
+    // Sans prédiction : la queue vive produit des tampons écran jusqu'au doigt.
+    es_render_front(e, kIdentityView, nullptr, 0);
+    const int tailWithoutPred = backend.lastScreenOnlyCount();
+    ASSERT_GT(tailWithoutPred, 0);
+
+    // Avec un échantillon prédit ignoré par InputStage (horodatage dépassé) : la queue vive doit rester dessinée.
+    const es_raw_sample stalePred = makeRaw(85.0f, 30.0f, 20.0, -1.0f);
+    es_render_front(e, kIdentityView, &stalePred, 1);
+    EXPECT_EQ(backend.lastScreenOnlyCount(), tailWithoutPred);
+
+    ASSERT_EQ(es_stroke_end(e), ES_OK);
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
+}
+
 } // namespace
 } // namespace esquisse

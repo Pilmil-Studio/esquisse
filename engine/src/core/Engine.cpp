@@ -3660,9 +3660,9 @@ void Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
                 }
             }
         }
-        // Sans prédiction (ou au tout début de trait avant sortie de zone morte) : la queue vive relie le dernier
+        // Sans prédiction (ou si la prédiction ne produit rien) : la queue vive relie le dernier
         // point émis au doigt (au rayon de zone morte près), pour que le trait affiché aille jusqu'au doigt.
-        if ((!usePrediction || (!previewProduced && input_.hasPendingFirst())) && !strokeQuickShapeApplied_ &&
+        if ((!usePrediction || !previewProduced) && !strokeQuickShapeApplied_ &&
             input_.stringPullDp() <= 0.0f && (tailFromPendingStart_ || !input_.hasPendingFirst())) {
             float rsx = 0.0f, rsy = 0.0f, rtilt = 0.0f, rori = 0.0f, esx = 0.0f, esy = 0.0f;
             input_.lastRawScreen(rsx, rsy, rtilt, rori);
