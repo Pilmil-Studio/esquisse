@@ -1147,7 +1147,10 @@ TEST(EngineV2Test, TransformMeshReplay) {
 }
 
 TEST(EngineV2Test, TextRenderAndReplay) {
-    const std::string fontPath = "/home/d07pwn3d/Documents/pilmil/esquisse/app/src/main/assets/fonts/sans.ttf";
+    // Chemin relatif à ce fichier (engine/tests/core/) : le dépôt peut être cloné n'importe où (CI, autre poste).
+    const std::string thisFile = __FILE__;
+    const std::string repoRoot = thisFile.substr(0, thisFile.rfind("/engine/tests/core/"));
+    const std::string fontPath = repoRoot + "/app/src/main/assets/fonts/sans.ttf";
     std::FILE* fp = std::fopen(fontPath.c_str(), "rb");
     ASSERT_NE(fp, nullptr);
     std::fseek(fp, 0, SEEK_END);
