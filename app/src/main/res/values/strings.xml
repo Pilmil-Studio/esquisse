@@ -554,4 +554,15 @@
 
     <string name="guide_studio_title">Studio tabs &amp; open formats</string>
     <string name="guide_studio_body">• Layers: opacity, visibility, alpha lock, clipping mask, blend modes (Multiply, Screen, Lighten, Overlay), duplicate, merge down, reference layer for Fill, HSB/contrast adjustments.\n• Tools: Lasso &amp; transform, Flood Fill (tolerance &amp; gap closing), Axial/Radial Symmetry, Perspective &amp; Ruler/Ellipse guides, Text, Frame animation.\n• Canvas: Instant flip, Grayscale preview, tinted paper &amp; grids, non-linear History timeline, Free Sketch timer (2–5 min).\n• Files: Import ORA/PSD/Photo, Export ORA/PNG/JPG/PDF/MP4 timelapse, offline .pilmil encrypted vault.</string>
+    <string name="sel_constrained_circle">Circle: hold kept the proportions</string>
+    <string name="sel_constrained_square">Square: hold kept the proportions</string>
+    <string name="fb_layer_added">Layer added above the active one</string>
+    <string name="fb_layer_deleted">Layer deleted</string>
+    <string name="fb_layer_duplicated">Layer duplicated</string>
+    <string name="fb_layer_merged">Merged into the layer below</string>
+    <string name="fb_layer_cleared">Layer cleared</string>
+    <string name="fb_layer_flipped">Layer flipped</string>
+    <string name="fb_adjust_applied">Adjustments applied</string>
+    <string name="fb_saved">Sheet saved. Esquisse also saves after every stroke</string>
+    <string name="save_indicator_cd">Saved automatically. Tap to save now</string>
 </resources>

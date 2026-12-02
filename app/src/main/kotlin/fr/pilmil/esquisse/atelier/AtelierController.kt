@@ -95,6 +95,12 @@ class AtelierController(
     /** Message court affiché par l'écran (toast). */
     var onMessage: (String) -> Unit = {}
 
+    /** Action réussie : confirmation animée ; [undoable] propose « Annuler » (l'action est dans l'historique). */
+    var onSuccess: (text: String, undoable: Boolean) -> Unit = { t, _ -> onMessage(t) }
+
+    /** Action refusée (calque verrouillé…) : avertissement. */
+    var onWarning: (String) -> Unit = { onMessage(it) }
+
     /** Ouvre un feuillet créé par l'Atelier (variante, importation). */
     var onOpenSheet: (FeuilletEntry) -> Unit = {}
 
@@ -209,10 +215,19 @@ class AtelierController(
         }
     }
 
-    private fun layerOp(redraw: Boolean = true, op: (EsquisseEngine) -> Int) {
+    private fun layerOp(
+        redraw: Boolean = true,
+        @androidx.annotation.StringRes success: Int = 0,
+        undoable: Boolean = true,
+        op: (EsquisseEngine) -> Int,
+    ) {
         view.runOnEngine(redraw) { e ->
             val rc = op(e)
-            if (rc < 0) postMain { report(rc) }
+            if (rc < 0) {
+                postMain { report(rc) }
+            } else if (success != 0) {
+                postMain { onSuccess(str(success), undoable) }
+            }
         }
         refreshQueued.set(false)
         refreshLayers()
@@ -220,7 +235,7 @@ class AtelierController(
 
     fun addLayer() {
         val activeId = activeLayerId
-        layerOp { e ->
+        layerOp(success = R.string.fb_layer_added) { e ->
             val list = e.layers()
             val activeIdx = list.indexOfFirst { it.id == activeId }.let { if (it < 0) list.size - 1 else it }
             val rc = e.layerAdd(LayerListModel.insertAbove(activeIdx, list.size))
@@ -237,7 +252,7 @@ class AtelierController(
         val idx = list.indexOfFirst { it.id == id }
         if (idx < 0 || list.size <= 1) return
         val next = list[LayerListModel.neighborAfterRemove(idx, list.size)].id.let { if (it == id) list.first { l -> l.id != id }.id else it }
-        layerOp { e ->
+        layerOp(success = R.string.fb_layer_deleted) { e ->
             val rc = e.layerRemove(id)
             if (rc >= 0) {
                 e.layerSetActive(next)
@@ -277,19 +292,19 @@ class AtelierController(
     }
 
     fun duplicateLayer(id: Int) {
-        layerOp { it.layerDuplicate(id) }
+        layerOp(success = R.string.fb_layer_duplicated) { it.layerDuplicate(id) }
     }
 
     fun mergeLayerDown(id: Int) {
-        layerOp { it.layerMergeDown(id) }
+        layerOp(success = R.string.fb_layer_merged) { it.layerMergeDown(id) }
     }
 
     fun clearLayer(id: Int) {
-        layerOp { it.layerClear(id) }
+        layerOp(success = R.string.fb_layer_cleared) { it.layerClear(id) }
     }
 
     fun flipLayer(id: Int, horizontal: Boolean) {
-        layerOp { it.layerFlip(id, horizontal) }
+        layerOp(success = R.string.fb_layer_flipped) { it.layerFlip(id, horizontal) }
     }
 
     fun toggleReferenceLayer(id: Int) {
@@ -305,7 +320,7 @@ class AtelierController(
         contrast: Float,
         blurPx: Float,
     ) {
-        layerOp { it.adjustCommit(hueDeg, saturation, lightness, contrast, blurPx) }
+        layerOp(success = R.string.fb_adjust_applied) { it.adjustCommit(hueDeg, saturation, lightness, contrast, blurPx) }
     }
 
     // ---- Remplissage ----

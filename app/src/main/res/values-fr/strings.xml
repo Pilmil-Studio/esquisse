@@ -550,4 +550,15 @@
 
     <string name="guide_studio_title">Onglets de l\'Atelier &amp; formats ouverts</string>
     <string name="guide_studio_body">• Calques : opacité, visibilité, verrouillage alpha, écrêtage, modes de fusion (Produit, Superposition, Éclaircir, Incrustation), dupliquer, fusionner vers le bas, calque de référence pour le remplissage, réglages TSL/contraste.\n• Outils : Lasso &amp; transformation, Remplissage (tolérance + fermeture des brèches), Symétrie axiale/radiale, Guides de perspective &amp; règle/ellipse, Texte, Animation.\n• Toile : Miroir instantané, Aperçu niveaux de gris, Papier teinté &amp; grilles, Frise historique non linéaire, Croquis libre (2–5 min).\n• Fichiers : Import ORA/PSD/Photo, Export ORA/PNG/JPG/PDF/MP4 timelapse, coffre chiffré .pilmil.</string>
+    <string name="sel_constrained_circle">Cercle : l\'appui garde les proportions</string>
+    <string name="sel_constrained_square">Carré : l\'appui garde les proportions</string>
+    <string name="fb_layer_added">Calque ajouté au-dessus de l\'actif</string>
+    <string name="fb_layer_deleted">Calque supprimé</string>
+    <string name="fb_layer_duplicated">Calque dupliqué</string>
+    <string name="fb_layer_merged">Fusionné avec le calque du dessous</string>
+    <string name="fb_layer_cleared">Calque vidé</string>
+    <string name="fb_layer_flipped">Calque retourné</string>
+    <string name="fb_adjust_applied">Réglages appliqués</string>
+    <string name="fb_saved">Feuillet enregistré. Esquisse enregistre aussi après chaque trait</string>
+    <string name="save_indicator_cd">Enregistré automatiquement. Appuyer pour enregistrer maintenant</string>
 </resources>
