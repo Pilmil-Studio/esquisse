@@ -372,6 +372,11 @@ fun SketchScreen(
     var toastNonce by remember { mutableIntStateOf(0) }
     val msgViewReset = stringResource(R.string.toast_view_reset)
     val msgStylusDetected = stringResource(R.string.toast_stylus_detected)
+    // La vue du canevas est créée une fois par feuillet : ses rappels lisent l'état courant, pas celui de leur création
+    // (sinon « stylet détecté » revenait à chaque appui, la préférence capturée restant à false).
+    val currentStylusAutoDetected = rememberUpdatedState(preferences.stylusAutoDetected)
+    val currentCallbacks = rememberUpdatedState(callbacks)
+    val stylusToastShown = remember { booleanArrayOf(false) }
     val msgFreeSketchDone = stringResource(R.string.toast_free_sketch_done)
 
     fun showToast(text: String) {
@@ -484,9 +489,10 @@ fun SketchScreen(
                 }
             },
             onGestureEvent = { event ->
-                callbacks.onGestureEvent(event)
-                if (event == GestureEvent.StylusDetected && !preferences.stylusAutoDetected) {
-                    callbacks.onStylusAutoDetected()
+                currentCallbacks.value.onGestureEvent(event)
+                if (event == GestureEvent.StylusDetected && !currentStylusAutoDetected.value && !stylusToastShown[0]) {
+                    stylusToastShown[0] = true
+                    currentCallbacks.value.onStylusAutoDetected()
                     showToast(msgStylusDetected)
                 }
             },

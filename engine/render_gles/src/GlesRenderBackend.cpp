@@ -556,6 +556,7 @@ private:
     GLint presCanLiftInvTLoc_ = -1;
 
     GLuint presentDabsProg_ = 0;
+    GLint presDabsCanvasSizeLoc_ = -1;
     GLint presDabsViewLoc_ = -1;
     GLint presDabsViewportSizeLoc_ = -1;
     GLint presDabsHardnessLoc_ = -1;
@@ -732,6 +733,7 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     presDabsGrainStrengthLoc_ = glGetUniformLocation(presentDabsProg_, "uGrainStrength");
     presDabsPaperTexLoc_ = glGetUniformLocation(presentDabsProg_, "uPaperTex");
     presDabsGrayscaleLoc_ = glGetUniformLocation(presentDabsProg_, "uGrayscale");
+    presDabsCanvasSizeLoc_ = glGetUniformLocation(presentDabsProg_, "uCanvasSize");
 
     commitWetHasSelLoc_ = glGetUniformLocation(commitWetProg_, "uHasSel");
     commitWetSelTexLoc_ = glGetUniformLocation(commitWetProg_, "uSelTex");
@@ -2668,6 +2670,7 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
         glUniform1f(presDabsGrainStrengthLoc_, std::max(0.0f, style_.grainStrength));
         glUniform1i(presDabsPaperTexLoc_, 4);
         glUniform1i(presDabsGrayscaleLoc_, options_.grayscale ? 1 : 0);
+        glUniform2f(presDabsCanvasSizeLoc_, static_cast<float>(canvasW_), static_cast<float>(canvasH_));
         bindSelection(presDabsHasSelLoc_, presDabsSelTexLoc_);
 
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, nScreenOnly);

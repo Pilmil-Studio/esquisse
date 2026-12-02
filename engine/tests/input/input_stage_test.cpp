@@ -175,6 +175,31 @@ TEST(InputStageTest, FastStraightLineLagBounded) {
     }
 }
 
+// Trait lent au stylet (retour d'essai : « le trait lent avec stylet a un retard qu'il n'y a pas en trait rapide »).
+// Au doigt, la coupure basse du 1€ (~1 Hz) laisse ~130 ms de traîne au ralenti ; au stylet, elle doit rester courte.
+TEST(InputStageTest, SlowStylusLineLagIsSmallerThanFinger) {
+    auto lagFor = [](float pressure, const InputProfile& profile) {
+        InputStage stage;
+        const double dtMs = 1000.0 / 120.0;
+        const float speed = 60.0f; // px/s : trait lent et appliqué
+        stage.begin(makeRaw(0.0f, 50.0f, 0.0, pressure), profile, kIdentityView, kSmT510DpPerPx);
+        std::vector<StrokeSample> out;
+        for (int i = 1; i <= 240; ++i) {
+            const double tMs = i * dtMs;
+            stage.add(makeRaw(speed * static_cast<float>(tMs * 0.001), 50.0f, tMs, pressure), out);
+        }
+        stage.end();
+        const float lastRawX = speed * static_cast<float>(240 * dtMs * 0.001);
+        return out.empty() ? 1e9f : lastRawX - out.back().x;
+    };
+    const InputProfile byDefault = InputProfile::fromStabilization(0.25f);
+    const float finger = lagFor(-1.0f, byDefault);
+    const float stylus = lagFor(0.5f, byDefault);
+    EXPECT_LT(stylus, finger * 0.5f);
+    // 60 px/s : moins de 2,5 px de traîne, soit moins de ~40 ms.
+    EXPECT_LT(stylus, 2.5f);
+}
+
 TEST(InputStageTest, RightAngleAtMediumSpeedPreservesVertex) {
     InputStage stage;
     InputProfile profile;

@@ -37,6 +37,7 @@ InputProfile InputProfile::fromStabilization(float amount) noexcept {
     p.minCutoffHz = interp4(t, 1.20f, 0.90f, 0.60f, 0.30f);
     p.beta = interp4(t, 0.015f, 0.020f, 0.032f, 0.022f);
     p.dCutoffHz = interp4(t, 1.00f, 0.85f, 0.70f, 0.45f);
+    p.stylusMinCutoffHz = interp4(t, 10.0f, 6.0f, 3.0f, 1.0f);
     p.tremorNotchBlend = interp4(t, 0.0f, 0.50f, 0.90f, 1.00f);
     p.tremorNotchFreqHz = (t <= 0.50f) ? 7.2f : (7.2f - 0.2f * ((t - 0.50f) / 0.50f));
     p.tremorNotchQMin = (t <= 0.50f) ? 0.95f : (0.95f - 0.20f * ((t - 0.50f) / 0.50f));
@@ -400,6 +401,10 @@ bool InputStage::tryEmitSample(const StrokeSample& sampleIn, std::vector<StrokeS
 
 void InputStage::begin(const RawSample& s, const InputProfile& p, const float view[9], float dpPerPx) {
     profile_ = p;
+    if (s.pressure >= 0.0f) {
+        profile_.minCutoffHz = std::max(profile_.minCutoffHz, profile_.stylusMinCutoffHz);
+        profile_.tremorNotchBlend *= std::clamp(profile_.stylusTremorScale, 0.0f, 1.0f);
+    }
     if (view != nullptr) {
         for (int i = 0; i < 9; ++i) {
             view_[i] = view[i];
