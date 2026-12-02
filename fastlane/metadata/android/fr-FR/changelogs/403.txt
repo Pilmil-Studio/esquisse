@@ -1,0 +1,1 @@
+L'appli s'ouvre sur l'accueil au lancement, plus sur la dernière feuille.
