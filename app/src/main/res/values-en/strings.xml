@@ -340,4 +340,5 @@
     <string name="reference_removed">Reference removed</string>
     <string name="reference_undo">Undo</string>
     <string name="reference_error">Unreadable image</string>
+    <string name="gallery_import_menu">Import</string>
 </resources>

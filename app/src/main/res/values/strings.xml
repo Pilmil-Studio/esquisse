@@ -340,4 +340,5 @@
     <string name="reference_removed">Référence retirée</string>
     <string name="reference_undo">Annuler</string>
     <string name="reference_error">Image illisible</string>
+    <string name="gallery_import_menu">Importer</string>
 </resources>
