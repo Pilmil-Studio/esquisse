@@ -124,12 +124,9 @@ fun EsquisseApp(
                 )
                 Triple(repository.listCarnets(), first, AppRoute.WELCOME)
             } else {
-                val last = repository.findFeuillet(prefs.lastCarnetId, prefs.lastFeuilletId)
-                if (last != null) {
-                    Triple(existing, last, AppRoute.CANVAS)
-                } else {
-                    Triple(existing, null, AppRoute.GALLERY)
-                }
+                // Démarrage à froid : toujours l'accueil (galerie). Reprendre la dernière feuille
+                // n'a lieu qu'après un arrêt du système, via la route sauvegardée (rememberSaveable).
+                Triple(existing, null, AppRoute.GALLERY)
             }
         }
 
@@ -142,7 +139,10 @@ fun EsquisseApp(
                 prefsStore.setLastOpenedFeuillet(targetSheet.carnetId, targetSheet.meta.id)
             }
         } else {
-            activeCarnetId = carnets.firstOrNull()?.meta?.id ?: ""
+            // La galerie s'ouvre sur le dernier carnet utilisé, s'il existe encore.
+            activeCarnetId = carnets.firstOrNull { it.meta.id == prefs.lastCarnetId }?.meta?.id
+                ?: carnets.firstOrNull()?.meta?.id
+                ?: ""
         }
         onboardingState = if (!prefs.onboardingCompleted && !launchNewSketch) {
             OnboardingState(
