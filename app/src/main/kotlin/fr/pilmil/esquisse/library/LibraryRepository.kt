@@ -253,6 +253,10 @@ class LibraryRepository(
             title = "${srcMeta.title} ($copySuffix)",
             createdAtMs = now,
             updatedAtMs = now,
+            parentId = null,
+            forkStep = 0,
+            branchName = null,
+            traceSheetId = null,
         )
         writeFeuilletMeta(dstDir, newMeta)
         touchCarnet(carnetDir, now)
@@ -268,6 +272,18 @@ class LibraryRepository(
         val carnetDir = File(carnetsRoot, carnetId)
         val dir = File(carnetDir, feuilletId)
         if (!dir.isDirectory) return false
+        // Les variantes d'un feuillet supprimé se rattachent à son propre parent (comme une branche Git dont on
+        // supprime l'intermédiaire) ; un décalque qui le visait est retiré.
+        val removed = readFeuilletMeta(dir)
+        for (other in listFeuillets(carnetDir)) {
+            if (other.meta.id == feuilletId) continue
+            var m = other.meta
+            if (m.parentId == feuilletId) {
+                m = m.copy(parentId = removed.parentId, forkStep = if (removed.parentId != null) removed.forkStep else 0)
+            }
+            if (m.traceSheetId == feuilletId) m = m.copy(traceSheetId = null)
+            if (m != other.meta) writeFeuilletMeta(other.dir, m)
+        }
         val ok = dir.deleteRecursively()
         if (ok) {
             touchCarnet(carnetDir, clockMs())
@@ -298,6 +314,111 @@ class LibraryRepository(
         )!!
     }
 
+    // ---- Variantes (branches) ----
+
+    /** Marque [feuilletId] comme variante de [parentId], partie de l'étape [forkStep], sous le nom [branchName]. */
+    fun setVariantInfo(carnetId: String, feuilletId: String, parentId: String?, forkStep: Int, branchName: String?): FeuilletMeta? =
+        editFeuillet(carnetId, feuilletId, touch = false) {
+            it.copy(
+                parentId = parentId?.takeIf { p -> p != feuilletId },
+                forkStep = forkStep.coerceAtLeast(0),
+                branchName = branchName?.trim()?.take(60)?.ifEmpty { null },
+            )
+        }
+
+    fun renameBranch(carnetId: String, feuilletId: String, branchName: String): FeuilletMeta? =
+        editFeuillet(carnetId, feuilletId, touch = false) { it.copy(branchName = branchName.trim().take(60).ifEmpty { null }) }
+
+    /**
+     * Adopte une variante : elle prend la place de son feuillet d'origine (titre et position dans l'arbre), l'ancien
+     * original devient une variante d'elle nommée [previousBranchName]. Rien n'est copié ni perdu : seules les
+     * métadonnées changent, l'opération est réversible en adoptant l'autre.
+     */
+    fun adoptVariant(carnetId: String, variantId: String, previousBranchName: String): Boolean {
+        val carnetDir = File(carnetsRoot, carnetId)
+        val vDir = File(carnetDir, variantId)
+        if (!vDir.isDirectory) return false
+        val v = readFeuilletMeta(vDir)
+        val parentId = v.parentId ?: return false
+        val pDir = File(carnetDir, parentId)
+        if (!pDir.isDirectory) return false
+        val p = readFeuilletMeta(pDir)
+        val now = clockMs()
+        writeFeuilletMeta(
+            vDir,
+            v.copy(
+                title = p.title,
+                parentId = p.parentId,
+                forkStep = p.forkStep,
+                branchName = p.branchName,
+                updatedAtMs = now,
+            ),
+        )
+        writeFeuilletMeta(
+            pDir,
+            p.copy(
+                title = v.title,
+                parentId = variantId,
+                forkStep = v.forkStep,
+                branchName = previousBranchName.trim().take(60).ifEmpty { null },
+            ),
+        )
+        touchCarnet(carnetDir, now)
+        return true
+    }
+
+    // ---- Réglages du feuillet (calques verrouillés, timelapse, papier, repères, décalque) ----
+
+    fun saveFeuilletLayerFlags(feuilletDir: File, locked: List<Int>, timelapseHidden: List<Int>) =
+        editFeuilletDir(feuilletDir) { it.copy(lockedLayers = locked.distinct(), timelapseHiddenLayers = timelapseHidden.distinct()) }
+
+    fun saveFeuilletPaper(feuilletDir: File, paperGrain: Float, paperTexture: Int) =
+        editFeuilletDir(feuilletDir) { it.copy(paperGrain = paperGrain, paperTexture = paperTexture) }
+
+    fun saveFeuilletGuides(feuilletDir: File, guidesX: List<Float>, guidesY: List<Float>) =
+        editFeuilletDir(feuilletDir) { it.copy(guidesX = guidesX, guidesY = guidesY) }
+
+    fun saveFeuilletTrace(feuilletDir: File, traceSheetId: String?, opacity: Float) =
+        editFeuilletDir(feuilletDir) { it.copy(traceSheetId = traceSheetId, traceOpacity = opacity.coerceIn(0.05f, 1f)) }
+
+    // ---- Ordre des feuillets ----
+
+    fun setSheetSort(carnetId: String, sort: SheetSort): CarnetMeta? = editCarnet(carnetId) { it.copy(sheetSort = sort) }
+
+    fun setSheetOrder(carnetId: String, order: List<String>): CarnetMeta? =
+        editCarnet(carnetId) { it.copy(sheetSort = SheetSort.MANUAL, sheetOrder = order.distinct()) }
+
+    private fun editCarnet(carnetId: String, change: (CarnetMeta) -> CarnetMeta): CarnetMeta? {
+        val dir = File(carnetsRoot, carnetId)
+        if (!dir.isDirectory) return null
+        val updated = change(readCarnetMeta(dir))
+        writeCarnetMeta(dir, updated)
+        return updated
+    }
+
+    private fun editFeuillet(
+        carnetId: String,
+        feuilletId: String,
+        touch: Boolean,
+        change: (FeuilletMeta) -> FeuilletMeta,
+    ): FeuilletMeta? {
+        val carnetDir = File(carnetsRoot, carnetId)
+        val dir = File(carnetDir, feuilletId)
+        if (!dir.isDirectory) return null
+        var updated = change(readFeuilletMeta(dir))
+        if (touch) updated = updated.copy(updatedAtMs = clockMs())
+        writeFeuilletMeta(dir, updated)
+        return updated
+    }
+
+    /** Réglage d'affichage : écrit sans toucher à `updatedAtMs`. */
+    private fun editFeuilletDir(feuilletDir: File, change: (FeuilletMeta) -> FeuilletMeta) {
+        synchronized(VIEW_LOCK) {
+            if (!File(feuilletDir, META_FILE).isFile) return
+            writeFeuilletMeta(feuilletDir, change(readFeuilletMeta(feuilletDir)))
+        }
+    }
+
     fun readCarnetMeta(carnetDir: File): CarnetMeta {
         val file = File(carnetDir, META_FILE)
         val fallbackTime = carnetDir.lastModified().takeIf { it > 0L } ?: clockMs()
@@ -319,6 +440,8 @@ class LibraryRepository(
             coverColorArgb = cover,
             createdAtMs = created,
             updatedAtMs = updated,
+            sheetSort = SheetSort.fromCode(map?.get("sheetSort") as? String),
+            sheetOrder = (map?.get("sheetOrder") as? List<*>)?.mapNotNull { it as? String }.orEmpty(),
         )
     }
 
@@ -361,8 +484,25 @@ class LibraryRepository(
             animationFps = ((map?.get("animationFps") as? Number)?.toInt() ?: 12).coerceIn(4, 24),
             animationBgLayerId = (map?.get("animationBgLayerId") as? Number)?.toInt() ?: -1,
             perspective = fr.pilmil.esquisse.atelier.PerspectiveGuideState.fromJson(map),
+            parentId = (map?.get("parentId") as? String)?.takeIf { it.isNotBlank() && it != feuilletDir.name },
+            forkStep = ((map?.get("forkStep") as? Number)?.toInt() ?: 0).coerceAtLeast(0),
+            branchName = (map?.get("branchName") as? String)?.takeIf { it.isNotBlank() },
+            lockedLayers = intList(map?.get("lockedLayers")),
+            timelapseHiddenLayers = intList(map?.get("timelapseHiddenLayers")),
+            paperGrain = ((map?.get("paperGrain") as? Number)?.toFloat() ?: -1f).let { if (it < 0f) -1f else it.coerceAtMost(1f) },
+            paperTexture = ((map?.get("paperTexture") as? Number)?.toInt() ?: 0).coerceAtLeast(0),
+            guidesX = floatList(map?.get("guidesX")),
+            guidesY = floatList(map?.get("guidesY")),
+            traceSheetId = (map?.get("traceSheetId") as? String)?.takeIf { it.isNotBlank() && it != feuilletDir.name },
+            traceOpacity = ((map?.get("traceOpacity") as? Number)?.toFloat() ?: 0.35f).coerceIn(0.05f, 1f),
         )
     }
+
+    private fun intList(raw: Any?): List<Int> =
+        (raw as? List<*>)?.mapNotNull { (it as? Number)?.toInt() }?.distinct().orEmpty()
+
+    private fun floatList(raw: Any?): List<Float> =
+        (raw as? List<*>)?.mapNotNull { (it as? Number)?.toFloat()?.takeIf { v -> v.isFinite() } }.orEmpty()
 
     /** Écrit la vue du feuillet sans toucher à `updatedAtMs` (la vue n'est pas une modification). */
     fun saveFeuilletView(feuilletDir: File, view: SavedView) {
@@ -411,7 +551,10 @@ class LibraryRepository(
                 "coverColorArgb" to meta.coverColorArgb,
                 "createdAtMs" to meta.createdAtMs,
                 "updatedAtMs" to meta.updatedAtMs,
-            ),
+            ).apply {
+                if (meta.sheetSort != SheetSort.RECENT) put("sheetSort", meta.sheetSort.code)
+                if (meta.sheetOrder.isNotEmpty()) put("sheetOrder", meta.sheetOrder)
+            },
         )
         atomicWriteText(File(carnetDir, META_FILE), content)
     }
@@ -437,6 +580,21 @@ class LibraryRepository(
                     put("animationBgLayerId", meta.animationBgLayerId)
                 }
                 meta.perspective?.takeIf { it.vpCount > 0 }?.let { putAll(it.toJsonFields()) }
+                meta.parentId?.let {
+                    put("parentId", it)
+                    put("forkStep", meta.forkStep)
+                }
+                meta.branchName?.let { put("branchName", it) }
+                if (meta.lockedLayers.isNotEmpty()) put("lockedLayers", meta.lockedLayers)
+                if (meta.timelapseHiddenLayers.isNotEmpty()) put("timelapseHiddenLayers", meta.timelapseHiddenLayers)
+                if (meta.paperGrain >= 0f) put("paperGrain", meta.paperGrain.toDouble())
+                if (meta.paperTexture != 0) put("paperTexture", meta.paperTexture)
+                if (meta.guidesX.isNotEmpty()) put("guidesX", meta.guidesX.map { it.toDouble() })
+                if (meta.guidesY.isNotEmpty()) put("guidesY", meta.guidesY.map { it.toDouble() })
+                meta.traceSheetId?.let {
+                    put("traceSheetId", it)
+                    put("traceOpacity", meta.traceOpacity.toDouble())
+                }
             },
         )
         atomicWriteText(File(feuilletDir, META_FILE), content)
