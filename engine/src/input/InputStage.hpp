@@ -33,6 +33,11 @@ struct InputProfile {
     float minCutoffHz = 1.2f;
     float beta = 0.015f;
     float dCutoffHz = 1.0f;
+    // Stylet actif (pression >= 0) : la pointe est précise, le gros lissage du doigt (coupure basse ~1 Hz, soit
+    // ~130 ms de traîne sur un trait lent) se ressentait comme un retard au ralenti. Coupure basse propre au stylet,
+    // coupe-bande atténué.
+    float stylusMinCutoffHz = 10.0f;
+    float stylusTremorScale = 0.4f;
 
     // --- Suppression des tremblements (motion filtering, filtre coupe-bande 4-12 Hz) ---
     float tremorNotchBlend = 0.0f;    // 0..1 (0 = désactivé)

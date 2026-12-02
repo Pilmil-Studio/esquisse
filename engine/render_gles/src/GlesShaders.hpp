@@ -719,6 +719,7 @@ uniform sampler2D uPaperTex;
 uniform sampler2D uSelTex;     // couverture de sélection R8, pleine toile (peindre dans la sélection)
 uniform int uHasSel;
 uniform int uGrayscale;
+uniform vec2 uCanvasSize;      // hors de la feuille, rien n'est peint (sinon la gomme blanchissait l'espace de travail)
 
 in vec2 vLocal;
 in vec2 vCanvasPos;
@@ -751,6 +752,9 @@ void main() {
         float u = vLocal.x * vFrame.x + vLocal.y * vFrame.y;
         float v = (-vLocal.x * vFrame.y + vLocal.y * vFrame.x) * vFrame.z;
         dist = length(vec2(u, v));
+    }
+    if (vCanvasPos.x < 0.0 || vCanvasPos.y < 0.0 || vCanvasPos.x >= uCanvasSize.x || vCanvasPos.y >= uCanvasSize.y) {
+        discard;
     }
     float cov = dabCoverage(dist, vRadius, uHardness);
     if (cov <= 0.0) {
