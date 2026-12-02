@@ -288,5 +288,21 @@ TEST(QuickShapeTest, GeneratedSamplesHaveRegularSpacingMeanPressureAndTimeSpan) 
     }
 }
 
+
+// Retour d'essai : « QuickShape qui gère l'overlap ». Une forme fermée tracée en repassant sur son début reste reconnue.
+TEST(QuickShapeTest, ClosedShapesDrawnWithOverlapAreRecognized) {
+    for (float turns : {1.2f, 1.35f, 1.5f}) {
+        const auto c = makeNoisyEllipse(200.0f, 180.0f, 90.0f, 90.0f, 0.0f, 0.2f, kTwoPi * turns, 160, 1.5f, 101u);
+        const QuickShapeResult rc = detectQuickShape(c.data(), static_cast<int>(c.size()));
+        EXPECT_EQ(rc.type, QuickShapeType::Ellipse) << "cercle, tours=" << turns;
+        EXPECT_TRUE(rc.closed);
+        EXPECT_NEAR(rc.rx, 90.0f, 90.0f * 0.04f);
+        const auto e = makeNoisyEllipse(200.0f, 180.0f, 120.0f, 60.0f, 0.4f, 0.2f, kTwoPi * turns, 160, 1.5f, 7u);
+        const QuickShapeResult re = detectQuickShape(e.data(), static_cast<int>(e.size()));
+        EXPECT_EQ(re.type, QuickShapeType::Ellipse) << "ellipse, tours=" << turns;
+        EXPECT_NEAR(re.rx, 120.0f, 120.0f * 0.05f);
+        EXPECT_NEAR(re.ry, 60.0f, 60.0f * 0.08f);
+    }
+}
 } // namespace
 } // namespace esquisse
