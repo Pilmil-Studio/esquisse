@@ -1,6 +1,6 @@
 # Évolutions après la v0.1 : spécifications d'implémentation
 
-Huit fonctionnalités qui comptent le plus face aux autres applis de dessin, classées par utilité pour le public d'Esquisse (dessin au quotidien sur une tablette modeste). Chaque fichier est autonome : il peut être confié tel quel à un développeur ou à un agent.
+Les fonctionnalités qui comptent le plus face aux autres applis de dessin, classées par utilité pour le public d'Esquisse (dessin au quotidien sur une tablette modeste). Chaque fichier est autonome : il peut être confié tel quel à un développeur ou à un agent.
 
 | # | Fichier | Besoin de l'utilisateur | Taille |
 |---|---|---|---|
@@ -12,8 +12,16 @@ Huit fonctionnalités qui comptent le plus face aux autres applis de dessin, cla
 | 6 | [06-export-psd.md](06-export-psd.md) | « Je veux finir mon dessin dans un autre logiciel sans perdre les calques. » | M |
 | 7 | [07-degrade-motif.md](07-degrade-motif.md) | « Je veux un fond en dégradé ou une trame sans y passer une heure. » | M |
 | 8 | [08-perspective-texte-animation.md](08-perspective-texte-animation.md) | Publics plus spécialisés : décors, BD, petites animations. | L (3 parties) |
+| 9 | [09-calques-complets.md](09-calques-complets.md) | « Dupliquer, fusionner, grouper mes calques, et plus de modes de fusion. » (comble un écart avec la spec) | L |
+| 10 | [10-format-toile.md](10-format-toile.md) | « Choisir le format, recadrer, pivoter. » | M |
+| 11 | [11-depot-couleur.md](11-depot-couleur.md) | « Glisser la couleur sur une zone. » | S |
+| 12 | [12-menu-rapide.md](12-menu-rapide.md) | « Mes actions sous le doigt. » | M |
+| 13 | [13-selections-avancees.md](13-selections-avancees.md) | « Rectangle, ellipse, couleur, bord adouci. » | L |
+| 14 | [14-deformation.md](14-deformation.md) | « Perspective, maillage, fluidité. » | L |
+| 15 | [15-effets.md](15-effets.md) | « Courbes, balance, flous, grain. » | M |
+| 16 | [16-aide-au-dessin.md](16-aide-au-dessin.md) | « Traits assistés, grille isométrique. » | S |
 
-Ordre conseillé : 1 → 2 → 3 → 5 → 4 → 6 → 7 → 8. Les fonctionnalités 2, 3, 5 et 6 touchent des fichiers largement disjoints et peuvent avancer en parallèle de 1 ; 4 et 7 touchent le moteur de brosses et le rendu, à faire l'une après l'autre.
+Ordre conseillé : 9-A → 1 → 2 → 3 → 5 → 4 → 6 → 11 → 10 → 7 → 9-B/C → 12 → 13 → 15 → 16 → 8 → 14. Les fonctionnalités 2, 3, 5 et 6 touchent des fichiers largement disjoints et peuvent avancer en parallèle de 1 ; 4 et 7 touchent le moteur de brosses et le rendu, à faire l'une après l'autre.
 
 ## Règles communes à toutes les specs
 

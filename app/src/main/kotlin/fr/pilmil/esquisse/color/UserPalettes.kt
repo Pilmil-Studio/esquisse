@@ -1,0 +1,184 @@
+package fr.pilmil.esquisse.color
+
+import fr.pilmil.esquisse.library.SimpleJson
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+
+data class UserPalette(
+    val id: String,
+    val name: String,
+    val colors: List<Int>,
+)
+
+class UserPalettesStore(
+    private val file: File,
+) {
+    fun load(): List<UserPalette> {
+        if (!file.isFile) return emptyList()
+        val text = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return emptyList()
+        val map = runCatching { SimpleJson.parseObjectOrNull(text) }.getOrNull()
+        if (map == null) {
+            handleCorrupted()
+            return emptyList()
+        }
+        val version = (map["version"] as? Number)?.toInt()
+        if (version != 1) {
+            handleCorrupted()
+            return emptyList()
+        }
+        val rawPalettes = map["palettes"] as? List<*> ?: run {
+            handleCorrupted()
+            return emptyList()
+        }
+        val result = mutableListOf<UserPalette>()
+        for (item in rawPalettes) {
+            val pMap = item as? Map<*, *> ?: continue
+            val id = (pMap["id"] as? String)?.takeIf { it.isNotBlank() } ?: continue
+            val name = (pMap["name"] as? String) ?: id
+            val rawColors = pMap["colors"] as? List<Any?> ?: emptyList<Any?>()
+            val colors = mutableListOf<Int>()
+            for (c in rawColors) {
+                if (c is Number) {
+                    colors.add(c.toLong().toInt())
+                }
+            }
+            result.add(UserPalette(id = id, name = name, colors = colors.take(30)))
+        }
+        return result
+    }
+
+    fun save(list: List<UserPalette>) {
+        val sanitized = list.map { p ->
+            linkedMapOf<String, Any?>(
+                "id" to p.id,
+                "name" to p.name,
+                "colors" to p.colors.take(30).map { it.toLong() }
+            )
+        }
+        val root = linkedMapOf<String, Any?>(
+            "version" to 1,
+            "palettes" to sanitized
+        )
+        val json = SimpleJson.formatObject(root)
+        atomicWriteText(file, json)
+    }
+
+    fun create(name: String): List<UserPalette> {
+        val current = load().toMutableList()
+        val trimmed = name.trim().ifEmpty { "Palette" }
+        val id = "p_" + System.currentTimeMillis().toString(36) + "_" + (0..999).random()
+        current.add(UserPalette(id = id, name = trimmed, colors = emptyList()))
+        save(current)
+        return current
+    }
+
+    fun rename(id: String, name: String): List<UserPalette> {
+        val current = load()
+        val trimmed = name.trim()
+        val updated = current.map { p ->
+            if (p.id == id) p.copy(name = trimmed.ifEmpty { p.name }) else p
+        }
+        save(updated)
+        return updated
+    }
+
+    fun delete(id: String): List<UserPalette> {
+        val current = load()
+        val updated = current.filter { it.id != id }
+        save(updated)
+        return updated
+    }
+
+    fun addColor(id: String, argb: Int): List<UserPalette> {
+        val current = load()
+        val updated = current.map { p ->
+            if (p.id == id) {
+                if (p.colors.size >= 30 || p.colors.contains(argb)) {
+                    p
+                } else {
+                    p.copy(colors = p.colors + argb)
+                }
+            } else {
+                p
+            }
+        }
+        save(updated)
+        return updated
+    }
+
+    fun removeColor(id: String, index: Int): List<UserPalette> {
+        val current = load()
+        val updated = current.map { p ->
+            if (p.id == id) {
+                if (index in p.colors.indices) {
+                    val mutable = p.colors.toMutableList()
+                    mutable.removeAt(index)
+                    p.copy(colors = mutable)
+                } else {
+                    p
+                }
+            } else {
+                p
+            }
+        }
+        save(updated)
+        return updated
+    }
+
+    fun moveColor(id: String, de: Int, vers: Int): List<UserPalette> {
+        val current = load()
+        val updated = current.map { p ->
+            if (p.id == id) {
+                if (de in p.colors.indices && vers in p.colors.indices && de != vers) {
+                    val mutable = p.colors.toMutableList()
+                    val item = mutable.removeAt(de)
+                    mutable.add(vers, item)
+                    p.copy(colors = mutable)
+                } else {
+                    p
+                }
+            } else {
+                p
+            }
+        }
+        save(updated)
+        return updated
+    }
+
+    private fun handleCorrupted() {
+        if (!file.isFile) return
+        val abime = File(file.parentFile, file.name + ".abime")
+        if (abime.exists()) {
+            abime.delete()
+        }
+        try {
+            Files.move(file.toPath(), abime.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } catch (_: Exception) {
+            file.renameTo(abime)
+        }
+    }
+
+    companion object {
+        fun atomicWriteText(target: File, text: String) {
+            target.parentFile?.mkdirs()
+            val tmp = File(target.parentFile, ".${target.name}.tmp")
+            tmp.writeText(text, Charsets.UTF_8)
+            try {
+                Files.move(
+                    tmp.toPath(),
+                    target.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE,
+                )
+            } catch (_: Exception) {
+                try {
+                    Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                } catch (_: Exception) {
+                    if (target.exists()) target.delete()
+                    tmp.renameTo(target)
+                }
+            }
+        }
+    }
+}
