@@ -459,4 +459,23 @@
     <string name="xf_mesh">网格</string>
     <string name="xf_mesh_cd">3×3 网格变形</string>
     <string name="xf_quad">四角</string>
+    <string name="gallery_import_menu">导入</string>
+    <string name="action_ok">确定</string>
+    <string name="my_palettes">我的色板</string>
+    <string name="palette_new">+ 新建</string>
+    <string name="palette_from_drawing">从画作提取</string>
+    <string name="palette_import">导入</string>
+    <string name="palette_rename">重命名</string>
+    <string name="palette_export">导出 (.gpl)</string>
+    <string name="palette_delete">删除</string>
+    <string name="palette_deleted">已删除色板</string>
+    <string name="palette_default_name">色板 %1$d</string>
+    <string name="palette_drawing_name">画作色板</string>
+    <string name="palette_empty_hint">点击 + 添加当前颜色</string>
+    <string name="palette_remove_color">移除</string>
+    <string name="palette_move_left">向左移动</string>
+    <string name="palette_move_right">向右移动</string>
+    <string name="palette_add_color">添加当前颜色</string>
+    <string name="palette_empty_drawing">画作为空</string>
+    <string name="palette_unreadable">无法读取色板文件</string>
 </resources>

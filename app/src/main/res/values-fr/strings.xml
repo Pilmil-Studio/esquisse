@@ -481,4 +481,23 @@
     <string name="reference_removed">Référence retirée</string>
     <string name="reference_undo">Annuler</string>
     <string name="reference_error">Image illisible</string>
+    <string name="gallery_import_menu">Importer</string>
+    <string name="action_ok">OK</string>
+    <string name="my_palettes">Mes palettes</string>
+    <string name="palette_new">+ Nouvelle</string>
+    <string name="palette_from_drawing">Du dessin</string>
+    <string name="palette_import">Importer</string>
+    <string name="palette_rename">Renommer</string>
+    <string name="palette_export">Exporter (.gpl)</string>
+    <string name="palette_delete">Supprimer</string>
+    <string name="palette_deleted">Palette supprimée</string>
+    <string name="palette_default_name">Palette %1$d</string>
+    <string name="palette_drawing_name">Palette du dessin</string>
+    <string name="palette_empty_hint">Appuyez sur + pour ajouter la couleur active</string>
+    <string name="palette_remove_color">Retirer</string>
+    <string name="palette_move_left">Déplacer à gauche</string>
+    <string name="palette_move_right">Déplacer à droite</string>
+    <string name="palette_add_color">Ajouter la couleur active</string>
+    <string name="palette_empty_drawing">Dessin vide</string>
+    <string name="palette_unreadable">Fichier de palette illisible</string>
 </resources>

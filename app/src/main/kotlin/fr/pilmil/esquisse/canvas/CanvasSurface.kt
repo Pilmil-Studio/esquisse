@@ -177,6 +177,7 @@ class EsquisseCanvasView(
     private val onViewReset: () -> Unit = {},
     private val onStrokeDrawingChanged: (Boolean) -> Unit = {},
     private val onGestureEvent: (GestureEvent) -> Unit = {},
+    private val onFirstFrameRendered: () -> Unit = {},
 ) : SurfaceView(context), GLFrontBufferedRenderer.Callback<StrokeRenderBatch> {
 
     var brushType: Int = EsquisseConstants.BRUSH_PENCIL
@@ -447,6 +448,8 @@ class EsquisseCanvasView(
                 lastStrokeTMs = tMs
                 if (useResampling) {
                     resampler.begin(sx, sy, tMs, pressure, touchMajor, tilt, orientation)
+                }
+                if (useResampling || useTipPrediction) {
                     tipPredictor.reset()
                     tipPredictor.add(sx, sy, tMs, pressure, touchMajor, tilt, orientation)
                 }
@@ -933,14 +936,26 @@ class EsquisseCanvasView(
                                     ),
                             )
                         }
-                    } else if (nowMs - lastStrokeTMs >= HOLD_TICK_MIN_GAP_MS) {
-                        arbiter.onHoldTick(nowMs)
-                        val tick = acquireBatch()
-                        tick.samples.add(
-                            lastStrokeSx, lastStrokeSy, nowMs,
-                            lastStrokePressure, lastStrokeTouchMajor, lastStrokeTilt, lastStrokeOrientation,
-                        )
-                        commandQueue.add(tick)
+                    } else {
+                        var tick: StrokeRenderBatch? = null
+                        if (nowMs - lastStrokeTMs >= HOLD_TICK_MIN_GAP_MS) {
+                            arbiter.onHoldTick(nowMs)
+                            tick = acquireBatch()
+                            tick.samples.add(
+                                lastStrokeSx, lastStrokeSy, nowMs,
+                                lastStrokePressure, lastStrokeTouchMajor, lastStrokeTilt, lastStrokeOrientation,
+                            )
+                        }
+                        if (useTipPrediction) {
+                            // Pointe prédite recalculée à chaque image (affichage seul) : les réels sont partis.
+                            val b = tick ?: acquireBatch()
+                            tipPredictor.predict(frameTimeNanos / 1_000_000.0, lastStrokeTMs, b.predicted)
+                            b.hasPredictionUpdate = true
+                            val clearStale = uiHadPredicted && b.predicted.count == 0
+                            uiHadPredicted = b.predicted.count > 0
+                            if (tick != null || b.predicted.count > 0 || clearStale) tick = b else recycleBatch(b)
+                        }
+                        if (tick != null) commandQueue.add(tick)
                     }
                 }
                 requestFrontFrame()
@@ -1229,6 +1244,7 @@ class EsquisseCanvasView(
             if (!firstFrameLogged) {
                 firstFrameLogged = true
                 logOpen("première image complète (rendu %.0f ms)".format((System.nanoTime() - t) / 1e6))
+                post { onFirstFrameRendered() }
             }
         }
         // commit() peut abandonner une demande de rendu front en attente : sans cette remise à zéro, le drapeau
@@ -1352,7 +1368,22 @@ class EsquisseCanvasView(
                 lastStrokeTMs = samples.timestamps[n - 1]
             }
             if (batch != null) {
+                if (useTipPrediction && batch.predicted.count == 0) {
+                    // Points réels envoyés tout de suite ; la pointe prédite (affichage seul) part avec eux, sinon ce
+                    // lot effacerait la prédiction posée par doFrame jusqu'à l'image suivante.
+                    tipPredictor.add(batch.samples)
+                    if (n > 0) {
+                        tipPredictor.predict(
+                            android.os.SystemClock.uptimeMillis().toDouble(), lastStrokeTMs, batch.predicted,
+                        )
+                    }
+                    batch.hasPredictionUpdate = true
+                    uiHadPredicted = batch.predicted.count > 0
+                }
                 commandQueue.add(batch)
+                // L'image est demandée ici, pas seulement au vsync par doFrame : un fil UI en retard ne fige plus le
+                // trait. Une seule demande en attente à la fois (drapeau frontRequested), la file ne grossit pas.
+                requestFrontFrame()
             } else {
                 resampler.push(moveScratch)
                 if (useTipPrediction) tipPredictor.add(moveScratch)
@@ -1563,10 +1594,15 @@ private const val USE_TIP_PREDICTION = true
 /**
  * Rééchantillonnage des échantillons de tracé au rythme de l'affichage (DisplayResampler) : Android livre 0 à 3
  * échantillons par image, et la pointe affichée recopiait cette irrégularité (avancée de 0,5x à 1,5x par image à
- * vitesse constante). Coût : un retard d'environ 1,25 intervalle d'échantillons. Mettre à false pour revenir à l'envoi
- * direct.
+ * vitesse constante). Coût : un retard d'environ 1,25 intervalle d'échantillons.
+ *
+ * Désactivé (0.4.1) : le rééchantillonneur retenait aussi les points RÉELS, que seul doFrame (fil UI) relâchait ; un
+ * fil UI occupé (recomposition, fondu des barres) ou un doFrame qui sautait la vidange figeait le trait, et tout
+ * partait au lever (flushResampler). Les points réels vont maintenant au moteur dès réception ; la régularité de la
+ * pointe repose sur [TipPredictor], qui ne touche que l'affichage. `reechant=1` dans diag.txt (variante mesure)
+ * rétablit l'ancien chemin pour comparer.
  */
-private const val USE_DISPLAY_RESAMPLING = true
+private const val USE_DISPLAY_RESAMPLING = false
 
 /** Clé de diag.txt qui force la classe d'appareil (valeur texte, pas 0/1). */
 private const val DIAG_PROFILE_KEY = "profil"

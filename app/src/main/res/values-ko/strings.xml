@@ -459,4 +459,23 @@
     <string name="xf_mesh">메시</string>
     <string name="xf_mesh_cd">3×3 메시 변형</string>
     <string name="xf_quad">4모서리</string>
+    <string name="gallery_import_menu">가져오기</string>
+    <string name="action_ok">확인</string>
+    <string name="my_palettes">내 팔레트</string>
+    <string name="palette_new">+ 새로 만들기</string>
+    <string name="palette_from_drawing">그림에서</string>
+    <string name="palette_import">가져오기</string>
+    <string name="palette_rename">이름 바꾸기</string>
+    <string name="palette_export">내보내기 (.gpl)</string>
+    <string name="palette_delete">삭제</string>
+    <string name="palette_deleted">팔레트가 삭제됨</string>
+    <string name="palette_default_name">팔레트 %1$d</string>
+    <string name="palette_drawing_name">그림 팔레트</string>
+    <string name="palette_empty_hint">+를 눌러 현재 색상을 추가하세요</string>
+    <string name="palette_remove_color">제거</string>
+    <string name="palette_move_left">왼쪽으로 이동</string>
+    <string name="palette_move_right">오른쪽으로 이동</string>
+    <string name="palette_add_color">현재 색상 추가</string>
+    <string name="palette_empty_drawing">빈 그림</string>
+    <string name="palette_unreadable">팔레트 파일을 읽을 수 없습니다</string>
 </resources>

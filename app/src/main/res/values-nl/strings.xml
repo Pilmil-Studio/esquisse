@@ -460,4 +460,23 @@ Contact: pilmil.studio@proton.me</string>
     <string name="xf_mesh">Raster</string>
     <string name="xf_mesh_cd">3×3-rastervervorming</string>
     <string name="xf_quad">4 hoeken</string>
+    <string name="gallery_import_menu">Importeren</string>
+    <string name="action_ok">OK</string>
+    <string name="my_palettes">Mijn paletten</string>
+    <string name="palette_new">+ Nieuw</string>
+    <string name="palette_from_drawing">Uit tekening</string>
+    <string name="palette_import">Importeren</string>
+    <string name="palette_rename">Hernoemen</string>
+    <string name="palette_export">Exporteren (.gpl)</string>
+    <string name="palette_delete">Verwijderen</string>
+    <string name="palette_deleted">Palet verwijderd</string>
+    <string name="palette_default_name">Palet %1$d</string>
+    <string name="palette_drawing_name">Tekeningpalet</string>
+    <string name="palette_empty_hint">Tik op + om de actieve kleur toe te voegen</string>
+    <string name="palette_remove_color">Verwijderen</string>
+    <string name="palette_move_left">Naar links verplaatsen</string>
+    <string name="palette_move_right">Naar rechts verplaatsen</string>
+    <string name="palette_add_color">Actieve kleur toevoegen</string>
+    <string name="palette_empty_drawing">Lege tekening</string>
+    <string name="palette_unreadable">Onleesbaar paletbestand</string>
 </resources>

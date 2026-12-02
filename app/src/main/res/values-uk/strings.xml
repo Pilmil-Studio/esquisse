@@ -462,4 +462,23 @@
     <string name="xf_mesh">Сітка</string>
     <string name="xf_mesh_cd">Деформація 3×3</string>
     <string name="xf_quad">4 кути</string>
+    <string name="gallery_import_menu">Імпортувати</string>
+    <string name="action_ok">Гаразд</string>
+    <string name="my_palettes">Мої палітри</string>
+    <string name="palette_new">+ Нова</string>
+    <string name="palette_from_drawing">З малюнка</string>
+    <string name="palette_import">Імпортувати</string>
+    <string name="palette_rename">Перейменувати</string>
+    <string name="palette_export">Експортувати (.gpl)</string>
+    <string name="palette_delete">Видалити</string>
+    <string name="palette_deleted">Палітру видалено</string>
+    <string name="palette_default_name">Палітра %1$d</string>
+    <string name="palette_drawing_name">Палітра малюнка</string>
+    <string name="palette_empty_hint">Торкніться +, щоб додати активний колір</string>
+    <string name="palette_remove_color">Прибрати</string>
+    <string name="palette_move_left">Перемістити ліворуч</string>
+    <string name="palette_move_right">Перемістити праворуч</string>
+    <string name="palette_add_color">Додати активний колір</string>
+    <string name="palette_empty_drawing">Порожній малюнок</string>
+    <string name="palette_unreadable">Нечитабельний файл палітри</string>
 </resources>

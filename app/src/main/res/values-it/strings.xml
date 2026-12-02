@@ -461,4 +461,23 @@ Contatto: pilmil.studio@proton.me</string>
     <string name="xf_mesh">Griglia</string>
     <string name="xf_mesh_cd">Deformazione 3×3</string>
     <string name="xf_quad">4 angoli</string>
+    <string name="gallery_import_menu">Importa</string>
+    <string name="action_ok">OK</string>
+    <string name="my_palettes">Le mie tavolozze</string>
+    <string name="palette_new">+ Nuova</string>
+    <string name="palette_from_drawing">Dal disegno</string>
+    <string name="palette_import">Importa</string>
+    <string name="palette_rename">Rinomina</string>
+    <string name="palette_export">Esporta (.gpl)</string>
+    <string name="palette_delete">Elimina</string>
+    <string name="palette_deleted">Tavolozza eliminata</string>
+    <string name="palette_default_name">Tavolozza %1$d</string>
+    <string name="palette_drawing_name">Tavolozza del disegno</string>
+    <string name="palette_empty_hint">Tocca + per aggiungere il colore attivo</string>
+    <string name="palette_remove_color">Rimuovi</string>
+    <string name="palette_move_left">Sposta a sinistra</string>
+    <string name="palette_move_right">Sposta a destra</string>
+    <string name="palette_add_color">Aggiungi colore attivo</string>
+    <string name="palette_empty_drawing">Disegno vuoto</string>
+    <string name="palette_unreadable">File tavolozza illeggibile</string>
 </resources>

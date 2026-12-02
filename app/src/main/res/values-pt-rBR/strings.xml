@@ -461,4 +461,23 @@ Contato: pilmil.studio@proton.me</string>
     <string name="xf_mesh">Malha</string>
     <string name="xf_mesh_cd">Deformação 3×3</string>
     <string name="xf_quad">4 cantos</string>
+    <string name="gallery_import_menu">Importar</string>
+    <string name="action_ok">OK</string>
+    <string name="my_palettes">Minhas paletas</string>
+    <string name="palette_new">+ Nova</string>
+    <string name="palette_from_drawing">Do desenho</string>
+    <string name="palette_import">Importar</string>
+    <string name="palette_rename">Renomear</string>
+    <string name="palette_export">Exportar (.gpl)</string>
+    <string name="palette_delete">Excluir</string>
+    <string name="palette_deleted">Paleta excluída</string>
+    <string name="palette_default_name">Paleta %1$d</string>
+    <string name="palette_drawing_name">Paleta do desenho</string>
+    <string name="palette_empty_hint">Toque em + para adicionar a cor ativa</string>
+    <string name="palette_remove_color">Remover</string>
+    <string name="palette_move_left">Mover para a esquerda</string>
+    <string name="palette_move_right">Mover para a direita</string>
+    <string name="palette_add_color">Adicionar cor ativa</string>
+    <string name="palette_empty_drawing">Desenho vazio</string>
+    <string name="palette_unreadable">Arquivo de paleta ilegível</string>
 </resources>

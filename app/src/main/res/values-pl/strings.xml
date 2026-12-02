@@ -462,4 +462,23 @@ Kontakt: pilmil.studio@proton.me</string>
     <string name="xf_mesh">Siatka</string>
     <string name="xf_mesh_cd">Wypaczanie 3×3</string>
     <string name="xf_quad">4 rogi</string>
+    <string name="gallery_import_menu">Importuj</string>
+    <string name="action_ok">OK</string>
+    <string name="my_palettes">Moje palety</string>
+    <string name="palette_new">+ Nowa</string>
+    <string name="palette_from_drawing">Z rysunku</string>
+    <string name="palette_import">Importuj</string>
+    <string name="palette_rename">Zmień nazwę</string>
+    <string name="palette_export">Eksportuj (.gpl)</string>
+    <string name="palette_delete">Usuń</string>
+    <string name="palette_deleted">Paleta usunięta</string>
+    <string name="palette_default_name">Paleta %1$d</string>
+    <string name="palette_drawing_name">Paleta rysunku</string>
+    <string name="palette_empty_hint">Stuknij +, aby dodać aktywny kolor</string>
+    <string name="palette_remove_color">Usuń</string>
+    <string name="palette_move_left">Przesuń w lewo</string>
+    <string name="palette_move_right">Przesuń w prawo</string>
+    <string name="palette_add_color">Dodaj aktywny kolor</string>
+    <string name="palette_empty_drawing">Pusty rysunek</string>
+    <string name="palette_unreadable">Nieczytelny plik palety</string>
 </resources>

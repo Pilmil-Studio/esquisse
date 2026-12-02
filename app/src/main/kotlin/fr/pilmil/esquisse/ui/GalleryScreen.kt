@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,7 +43,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FileOpen
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -74,6 +74,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -82,6 +83,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -306,6 +308,7 @@ fun GalleryScreen(
                     Text(
                         text = stringResource(R.string.app_name),
                         color = EsquisseColors.StationeryInk,
+                        fontFamily = FontFamily.Serif,
                         fontSize = 26.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -316,9 +319,10 @@ fun GalleryScreen(
                     )
                 }
 
+                var showImportMenu by remember { mutableStateOf(false) }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     IconButton(
                         onClick = { activePrompt = promptRoller.next() },
@@ -340,45 +344,55 @@ fun GalleryScreen(
                             tint = EsquisseColors.StationeryInk,
                         )
                     }
-                    Surface(
-                        color = EsquisseColors.StationerySurface,
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier
-                            .height(44.dp)
-                            .border(1.dp, EsquisseColors.StationeryBorder, RoundedCornerShape(20.dp))
-                            .clip(RoundedCornerShape(20.dp))
-                            .clickable(role = Role.Button) {
-                                openRestoreLauncher.launch(arrayOf("*/*"))
-                            },
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(horizontal = 12.dp),
+                    Box {
+                        Surface(
+                            color = EsquisseColors.StationerySurface,
+                            shape = RoundedCornerShape(20.dp),
+                            modifier = Modifier
+                                .height(44.dp)
+                                .border(1.dp, EsquisseColors.StationeryBorder, RoundedCornerShape(20.dp))
+                                .clip(RoundedCornerShape(20.dp))
+                                .clickable(role = Role.Button) { showImportMenu = true },
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.FileOpen,
-                                contentDescription = null,
-                                tint = EsquisseColors.StationeryInk,
-                                modifier = Modifier.size(18.dp),
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.FileOpen,
+                                    contentDescription = null,
+                                    tint = EsquisseColors.StationeryInk,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.gallery_import_menu),
+                                    color = EsquisseColors.StationeryInk,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = showImportMenu,
+                            onDismissRequest = { showImportMenu = false },
+                            containerColor = EsquisseColors.StationeryCard,
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.action_restore_carnet), color = EsquisseColors.StationeryInk) },
+                                onClick = {
+                                    showImportMenu = false
+                                    openRestoreLauncher.launch(arrayOf("*/*"))
+                                },
                             )
-                            Text(
-                                text = stringResource(R.string.action_restore_carnet),
-                                color = EsquisseColors.StationeryInk,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.action_open_journal_archive), color = EsquisseColors.StationeryInk) },
+                                onClick = {
+                                    showImportMenu = false
+                                    openJournalLauncher.launch(arrayOf("*/*"))
+                                },
                             )
                         }
-                    }
-                    IconButton(
-                        onClick = { openJournalLauncher.launch(arrayOf("*/*")) },
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.History,
-                            contentDescription = stringResource(R.string.action_open_journal_archive),
-                            tint = EsquisseColors.StationeryInk,
-                        )
                     }
                     Surface(
                         color = EsquisseColors.StationerySurface,
@@ -460,7 +474,8 @@ fun GalleryScreen(
                 Text(
                     text = activeCarnet?.meta?.title ?: "",
                     color = EsquisseColors.StationeryInk,
-                    fontSize = 17.sp,
+                    fontFamily = FontFamily.Serif,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -888,10 +903,15 @@ private fun CarnetCoverCard(
     onDelete: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val coverColor = Color(carnet.meta.coverColorArgb)
+    val isDarkCover = coverColor.luminance() < 0.42f
+    val titleColor = if (isDarkCover) Color(0xFFFAF7F2) else EsquisseColors.StationeryInk
+    val subtitleColor = if (isDarkCover) Color(0xFFDED9CE) else EsquisseColors.StationeryMuted
     val borderColor = if (selected) EsquisseColors.StationeryAccent else EsquisseColors.StationeryBorder
     Surface(
-        color = Color(carnet.meta.coverColorArgb),
+        color = coverColor,
         shape = RoundedCornerShape(16.dp),
+        shadowElevation = if (selected) 4.dp else 1.dp,
         modifier = Modifier
             .width(172.dp)
             .height(84.dp)
@@ -901,71 +921,91 @@ private fun CarnetCoverCard(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            modifier = Modifier.fillMaxSize(),
         ) {
-            Column(
-                verticalArrangement = Arrangement.Center,
-                modifier = Modifier.weight(1f),
+            // Reliure verticale de carnet
+            Box(
+                modifier = Modifier
+                    .width(10.dp)
+                    .fillMaxHeight()
+                    .background(Color.Black.copy(alpha = if (isDarkCover) 0.24f else 0.12f)),
+            )
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(Color.Black.copy(alpha = 0.10f)),
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             ) {
-                Text(
-                    text = carnet.meta.title,
-                    color = EsquisseColors.StationeryInk,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = pluralStringResource(R.plurals.carnet_sheet_count, carnet.feuillets.size, carnet.feuillets.size),
-                    color = EsquisseColors.StationeryMuted,
-                    fontSize = 12.sp,
-                )
-            }
-            Box {
-                IconButton(
-                    onClick = { menuExpanded = true },
-                    modifier = Modifier.size(44.dp),
+                Column(
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.weight(1f),
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.MoreVert,
-                        contentDescription = stringResource(R.string.menu_more_cd),
-                        tint = EsquisseColors.StationeryInk,
+                    Text(
+                        text = carnet.meta.title,
+                        color = titleColor,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = pluralStringResource(R.plurals.carnet_sheet_count, carnet.feuillets.size, carnet.feuillets.size),
+                        color = subtitleColor,
+                        fontSize = 12.sp,
                     )
                 }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.action_rename)) },
-                        onClick = {
-                            menuExpanded = false
-                            onRename()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.action_duplicate)) },
-                        onClick = {
-                            menuExpanded = false
-                            onDuplicate()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.action_backup_pilmil)) },
-                        onClick = {
-                            menuExpanded = false
-                            onBackupPilmil()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.action_delete), color = EsquisseColors.StationeryDanger) },
-                        onClick = {
-                            menuExpanded = false
-                            onDelete()
-                        },
-                    )
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = stringResource(R.string.menu_more_cd),
+                            tint = titleColor,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                        containerColor = EsquisseColors.StationeryCard,
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_rename), color = EsquisseColors.StationeryInk) },
+                            onClick = {
+                                menuExpanded = false
+                                onRename()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_duplicate), color = EsquisseColors.StationeryInk) },
+                            onClick = {
+                                menuExpanded = false
+                                onDuplicate()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_backup_pilmil), color = EsquisseColors.StationeryInk) },
+                            onClick = {
+                                menuExpanded = false
+                                onBackupPilmil()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_delete), color = EsquisseColors.StationeryDanger) },
+                            onClick = {
+                                menuExpanded = false
+                                onDelete()
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -996,6 +1036,7 @@ private fun FeuilletCard(
     Surface(
         color = EsquisseColors.StationeryCard,
         shape = RoundedCornerShape(18.dp),
+        shadowElevation = 2.dp,
         modifier = Modifier
             .fillMaxWidth()
             .border(1.dp, EsquisseColors.StationeryBorder, RoundedCornerShape(18.dp))
@@ -1069,6 +1110,7 @@ private fun FeuilletCard(
                     DropdownMenu(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
+                        containerColor = EsquisseColors.StationeryCard,
                     ) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.action_rename)) },

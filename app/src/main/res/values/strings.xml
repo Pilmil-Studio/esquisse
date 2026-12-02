@@ -485,4 +485,23 @@
     <string name="reference_removed">Reference removed</string>
     <string name="reference_undo">Undo</string>
     <string name="reference_error">Unreadable image</string>
+    <string name="gallery_import_menu">Import</string>
+    <string name="action_ok">OK</string>
+    <string name="my_palettes">My palettes</string>
+    <string name="palette_new">+ New</string>
+    <string name="palette_from_drawing">From drawing</string>
+    <string name="palette_import">Import</string>
+    <string name="palette_rename">Rename</string>
+    <string name="palette_export">Export (.gpl)</string>
+    <string name="palette_delete">Delete</string>
+    <string name="palette_deleted">Palette deleted</string>
+    <string name="palette_default_name">Palette %1$d</string>
+    <string name="palette_drawing_name">Drawing palette</string>
+    <string name="palette_empty_hint">Tap + to add the active color</string>
+    <string name="palette_remove_color">Remove</string>
+    <string name="palette_move_left">Move left</string>
+    <string name="palette_move_right">Move right</string>
+    <string name="palette_add_color">Add active color</string>
+    <string name="palette_empty_drawing">Empty drawing</string>
+    <string name="palette_unreadable">Unreadable palette file</string>
 </resources>

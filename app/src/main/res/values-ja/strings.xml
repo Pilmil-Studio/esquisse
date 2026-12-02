@@ -459,4 +459,23 @@
     <string name="xf_mesh">メッシュ</string>
     <string name="xf_mesh_cd">3×3メッシュ変形</string>
     <string name="xf_quad">4隅</string>
+    <string name="gallery_import_menu">読み込む</string>
+    <string name="action_ok">OK</string>
+    <string name="my_palettes">マイパレット</string>
+    <string name="palette_new">+ 新規</string>
+    <string name="palette_from_drawing">描画から</string>
+    <string name="palette_import">読み込む</string>
+    <string name="palette_rename">名前を変更</string>
+    <string name="palette_export">書き出す (.gpl)</string>
+    <string name="palette_delete">削除</string>
+    <string name="palette_deleted">パレットを削除しました</string>
+    <string name="palette_default_name">パレット %1$d</string>
+    <string name="palette_drawing_name">描画パレット</string>
+    <string name="palette_empty_hint">+ をタップして選択中の色を追加</string>
+    <string name="palette_remove_color">削除</string>
+    <string name="palette_move_left">左へ移動</string>
+    <string name="palette_move_right">右へ移動</string>
+    <string name="palette_add_color">選択中の色を追加</string>
+    <string name="palette_empty_drawing">空の描画</string>
+    <string name="palette_unreadable">パレットファイルを読み取れません</string>
 </resources>

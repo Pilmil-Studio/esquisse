@@ -82,6 +82,7 @@ fun SettingsPopover(
         Column(
             verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier
+                .heightIn(max = 460.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(14.dp),
         ) {

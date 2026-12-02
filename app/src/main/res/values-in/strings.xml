@@ -459,4 +459,23 @@ Kontak: pilmil.studio@proton.me</string>
     <string name="xf_mesh">Jaring</string>
     <string name="xf_mesh_cd">Lengkungan 3×3</string>
     <string name="xf_quad">4 sudut</string>
+    <string name="gallery_import_menu">Impor</string>
+    <string name="action_ok">OK</string>
+    <string name="my_palettes">Palet saya</string>
+    <string name="palette_new">+ Baru</string>
+    <string name="palette_from_drawing">Dari gambar</string>
+    <string name="palette_import">Impor</string>
+    <string name="palette_rename">Ubah nama</string>
+    <string name="palette_export">Ekspor (.gpl)</string>
+    <string name="palette_delete">Hapus</string>
+    <string name="palette_deleted">Palet dihapus</string>
+    <string name="palette_default_name">Palet %1$d</string>
+    <string name="palette_drawing_name">Palet gambar</string>
+    <string name="palette_empty_hint">Ketuk + untuk menambahkan warna aktif</string>
+    <string name="palette_remove_color">Hapus</string>
+    <string name="palette_move_left">Geser ke kiri</string>
+    <string name="palette_move_right">Geser ke kanan</string>
+    <string name="palette_add_color">Tambahkan warna aktif</string>
+    <string name="palette_empty_drawing">Gambar kosong</string>
+    <string name="palette_unreadable">File palet tidak terbaca</string>
 </resources>

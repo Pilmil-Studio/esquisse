@@ -460,4 +460,23 @@ Kontakt: pilmil.studio@proton.me</string>
     <string name="xf_mesh">Gitter</string>
     <string name="xf_mesh_cd">3×3-Gitterverformung</string>
     <string name="xf_quad">4 Ecken</string>
+    <string name="gallery_import_menu">Importieren</string>
+    <string name="action_ok">OK</string>
+    <string name="my_palettes">Meine Paletten</string>
+    <string name="palette_new">+ Neu</string>
+    <string name="palette_from_drawing">Aus Zeichnung</string>
+    <string name="palette_import">Importieren</string>
+    <string name="palette_rename">Umbenennen</string>
+    <string name="palette_export">Exportieren (.gpl)</string>
+    <string name="palette_delete">Löschen</string>
+    <string name="palette_deleted">Palette gelöscht</string>
+    <string name="palette_default_name">Palette %1$d</string>
+    <string name="palette_drawing_name">Zeichnungspalette</string>
+    <string name="palette_empty_hint">Tippe auf +, um die aktive Farbe hinzuzufügen</string>
+    <string name="palette_remove_color">Entfernen</string>
+    <string name="palette_move_left">Nach links verschieben</string>
+    <string name="palette_move_right">Nach rechts verschieben</string>
+    <string name="palette_add_color">Aktive Farbe hinzufügen</string>
+    <string name="palette_empty_drawing">Leere Zeichnung</string>
+    <string name="palette_unreadable">Palettendatei nicht lesbar</string>
 </resources>

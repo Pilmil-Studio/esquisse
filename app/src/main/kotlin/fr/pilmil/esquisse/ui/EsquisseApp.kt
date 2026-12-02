@@ -22,6 +22,7 @@ import fr.pilmil.esquisse.backup.CarnetBackupException
 import fr.pilmil.esquisse.backup.CarnetBackupVault
 import fr.pilmil.esquisse.backup.JournalArchiveException
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import fr.pilmil.esquisse.atelier.SheetOps
@@ -37,8 +38,12 @@ import fr.pilmil.esquisse.prefs.OnboardingState
 import fr.pilmil.esquisse.prefs.OnboardingStep
 import fr.pilmil.esquisse.prefs.UserPreferencesStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import java.io.ByteArrayOutputStream
 
 private enum class AppRoute {
@@ -80,6 +85,9 @@ fun EsquisseApp(
     var carnets by remember { mutableStateOf<List<CarnetEntry>>(emptyList()) }
     var thumbVersion by remember { mutableIntStateOf(0) }
     var onboardingState by remember { mutableStateOf(OnboardingState(step = OnboardingStep.COMPLETED)) }
+    var splashVisible by rememberSaveable { mutableStateOf(true) }
+    var initialCanvasReady by rememberSaveable { mutableStateOf(false) }
+    var exitingToGalleryVeil by remember { mutableStateOf(false) }
 
     val defaultCarnetName = context.getString(R.string.carnet_default_title, 1)
     val defaultFeuilletName = context.getString(R.string.feuillet_default_title, 1)
@@ -155,20 +163,24 @@ fun EsquisseApp(
     val prefs = prefsOrNull
     val currentRoute = route
 
-    // Icônes de la barre d'état : sombres sur les écrans clairs (accueil, galerie), claires sur la toile.
+    LaunchedEffect(Unit) {
+        if (!splashVisible) return@LaunchedEffect
+        delay(260L)
+        snapshotFlow { prefsOrNull to route }.first { (p, r) -> p != null && r != null }
+        if (route == AppRoute.CANVAS && !initialCanvasReady) {
+            withTimeoutOrNull(600L) {
+                snapshotFlow { initialCanvasReady }.first { it }
+            }
+        }
+        splashVisible = false
+    }
+
+    // Icônes de la barre d'état : sombres sur les écrans clairs (accueil, galerie, voile), claires sur la toile.
     val hostView = LocalView.current
     SideEffect {
         val window = (hostView.context as? android.app.Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, hostView).isAppearanceLightStatusBars =
-            currentRoute != AppRoute.CANVAS
-    }
-    if (prefs == null || currentRoute == null) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(EsquisseColors.StationeryBg),
-        )
-        return
+            splashVisible || exitingToGalleryVeil || currentRoute != AppRoute.CANVAS
     }
 
     fun openFeuillet(feuillet: FeuilletEntry, promptBanner: String? = null) {
@@ -185,7 +197,13 @@ fun EsquisseApp(
         }
     }
 
-    when (currentRoute) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(EsquisseColors.StationeryBg),
+    ) {
+        if (prefs != null && currentRoute != null) {
+            when (currentRoute) {
         AppRoute.WELCOME -> {
             WelcomeOnboardingScreen(
                 handedness = onboardingState.handedness,
@@ -477,9 +495,16 @@ fun EsquisseApp(
                 initialPromptBanner = activePromptBanner,
                 sheetOps = sheetOps,
                 carnetTitle = carnets.firstOrNull { it.meta.id == activeCarnetId }?.meta?.title ?: "",
+                appSplashVisible = splashVisible,
+                onFirstFrameRendered = { initialCanvasReady = true },
+                onStartExitToGallery = { exitingToGalleryVeil = true },
                 callbacks = SketchCallbacks(
                     onBackToGallery = { thumbBitmap ->
                         route = AppRoute.GALLERY
+                        scope.launch {
+                            withFrameNanos { }
+                            exitingToGalleryVeil = false
+                        }
                         if (thumbBitmap != null) {
                             scope.launch {
                                 withContext(Dispatchers.IO) {
@@ -595,5 +620,10 @@ fun EsquisseApp(
                 ),
             )
         }
+        }
+        }
+
+        RouteTransitionVeil(visible = exitingToGalleryVeil)
+        AppOpeningVeil(visible = splashVisible)
     }
 }
