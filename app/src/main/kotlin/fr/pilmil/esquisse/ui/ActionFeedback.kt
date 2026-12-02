@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import fr.pilmil.core.designsystem.components.pilmilShake
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
@@ -144,7 +145,8 @@ private fun FeedbackPill(m: FeedbackMessage, onDone: () -> Unit) {
         shape = shape,
         modifier = Modifier
             .widthIn(max = 460.dp)
-            .border(1.dp, EsquisseColors.StudioBorder, shape),
+            .border(1.dp, EsquisseColors.StudioBorder, shape)
+            .pilmilShake(if (m.kind == FeedbackKind.WARNING) m.nonce else 0),
     ) {
         Column {
             Row(

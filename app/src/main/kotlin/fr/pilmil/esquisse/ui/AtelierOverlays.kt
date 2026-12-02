@@ -368,6 +368,7 @@ fun HistoryStrip(
     onIntroTipSeen: () -> Unit = {},
     onOpenVariants: () -> Unit = {},
     onMessage: (String) -> Unit = {},
+    onStepTick: () -> Unit = {},
 ) {
     var helpOpen by remember { mutableStateOf(false) }
     var tipVisible by remember { mutableStateOf(showIntroTip) }
@@ -389,6 +390,11 @@ fun HistoryStrip(
     var speed by remember { mutableIntStateOf(1) }
     var canSelUndo by remember(step, count) { mutableStateOf(false) }
 
+    // Un cran léger à chaque étape parcourue à la main (pas pendant la lecture, trop rapide).
+    val firstStep = remember { booleanArrayOf(true) }
+    LaunchedEffect(step) {
+        if (firstStep[0]) firstStep[0] = false else if (!isPlaying) onStepTick()
+    }
     LaunchedEffect(step, count) {
         canSelUndo = false
         if (count > 0 && step in 1..count) {

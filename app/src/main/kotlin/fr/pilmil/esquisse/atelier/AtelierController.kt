@@ -106,6 +106,9 @@ class AtelierController(
     /** Seuil d'un glissement franchi (glisser une ligne au-delà du point où l'action se déclenche) : vibration. */
     var onSwipeThreshold: () -> Unit = {}
 
+    /** Prise (true) et dépose (false) d'un élément déplacé (calque) : vibration. */
+    var onDragFeedback: (Boolean) -> Unit = {}
+
     /** Ouvre un feuillet créé par l'Atelier (variante, importation). */
     var onOpenSheet: (FeuilletEntry) -> Unit = {}
 

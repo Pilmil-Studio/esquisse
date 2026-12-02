@@ -532,7 +532,7 @@ fun SketchScreen(
     controller.onMessage = { showToast(it) }
     val labelUndo = stringResource(R.string.action_undo)
     controller.onSuccess = { text, undoable ->
-        haptic.pulseClick()
+        haptic.confirm()
         feedback.show(
             text,
             FeedbackKind.SUCCESS,
@@ -540,9 +540,10 @@ fun SketchScreen(
             onAction = if (undoable) ({ canvasView.undo() }) else null,
         )
     }
-    controller.onSwipeThreshold = { haptic.pulseClick() }
+    controller.onSwipeThreshold = { haptic.snap() }
+    controller.onDragFeedback = { picked -> if (picked) haptic.dragStart() else haptic.drop() }
     controller.onWarning = { text ->
-        haptic.pulseWarning()
+        haptic.reject()
         feedback.show(text, FeedbackKind.WARNING)
     }
     // Sélection et transformation : l'état vit avec la vue, donc il est vidé quand on change de feuillet.
@@ -667,7 +668,7 @@ fun SketchScreen(
     val msgSelCircle = stringResource(R.string.sel_constrained_circle)
     val msgSelSquare = stringResource(R.string.sel_constrained_square)
     selection.onShapeConstrained = {
-        haptic.pulseClick()
+        haptic.snap()
         showToast(if (selection.shape == fr.pilmil.esquisse.atelier.SelectionShape.RECT) msgSelSquare else msgSelCircle)
     }
     // Lecture pour que l'écran se recompose quand la sélection change (conseil affiché tant qu'il n'y en a pas).
@@ -696,7 +697,7 @@ fun SketchScreen(
     var shapePulseY by remember { mutableFloatStateOf(0f) }
     canvasView.onShapeHeld = {
         if (currentQuickShape.value) {
-            haptic.pulseClick()
+            haptic.snap()
             shapePulseX = canvasView.lastTouchX
             shapePulseY = canvasView.lastTouchY
             shapePulseNonce++
@@ -1188,7 +1189,7 @@ fun SketchScreen(
     }
     canvasView.onQuickGesture = { g ->
         preferences.quickGestures[g]?.let { act ->
-            haptic.pulseClick()
+            haptic.snap()
             runQuickAction(act)
         }
     }
@@ -1697,7 +1698,7 @@ fun SketchScreen(
                                 changeTick = { historyTick },
                                 onSaveNow = {
                                     canvasView.checkpoint()
-                                    haptic.pulseClick()
+                                    haptic.confirm()
                                     feedback.show(msgSaved, FeedbackKind.SUCCESS)
                                 },
                                 contentDescription = stringResource(R.string.save_indicator_cd),
@@ -2497,6 +2498,7 @@ fun SketchScreen(
                     variantsOpen = true
                 },
                 onMessage = { feedback.show(it) },
+                onStepTick = { haptic.tick() },
             )
         }
 
@@ -2831,7 +2833,7 @@ private fun VerticalTrackSlider(
                     val bucket = ((newVal - valueRange.start) / stepForHaptic).toInt()
                     if (bucket != lastBucket) {
                         lastBucket = bucket
-                        haptic.pulseClick()
+                        haptic.tick()
                     }
                     onValueChange(newVal)
                 }

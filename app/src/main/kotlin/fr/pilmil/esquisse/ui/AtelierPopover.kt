@@ -329,12 +329,13 @@ private fun LayersTab(controller: AtelierController) {
                     onSelect = { controller.selectLayer(layer.id) },
                     onToggleVisible = { controller.updateLayer(layer.copy(visible = !layer.visible)) },
                     onMore = { expandedId = if (expandedId == layer.id) -1 else layer.id },
-                    onDragStart = { dragId = layer.id; dragDy = 0f },
+                    onDragStart = { dragId = layer.id; dragDy = 0f; controller.onDragFeedback(true) },
                     onDrag = { dragDy += it },
                     onDragEnd = {
                         val to = (index + (dragDy / rowPx).roundToInt()).coerceIn(0, display.size - 1)
                         dragId = -1
                         dragDy = 0f
+                        controller.onDragFeedback(false)
                         if (to != index) controller.moveLayer(index, to)
                     },
                 )
