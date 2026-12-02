@@ -90,6 +90,10 @@ android {
         compose = true
         buildConfig = true
     }
+
+    androidResources {
+        generateLocaleConfig = true
+    }
 }
 
 // Le debug, la mesure et les tests n'ont pas besoin de keystore : on n'échoue que si une tâche release est demandée.

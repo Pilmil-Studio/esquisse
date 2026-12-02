@@ -660,7 +660,8 @@ QuickShapeResult tryDetectLine(const BrushSample* samples, int n,
     }
 
     const double relErr = maxPerpDist / lineLen;
-    if (relErr > static_cast<double>(params.maxLineRelError)) {
+    const double maxLineErrPx = std::max(lineLen * static_cast<double>(params.maxLineRelError), 7.0);
+    if (maxPerpDist > maxLineErrPx) {
         return {};
     }
     if (maxBacktrack > lineLen * static_cast<double>(params.maxLineBacktrackRatio)) {

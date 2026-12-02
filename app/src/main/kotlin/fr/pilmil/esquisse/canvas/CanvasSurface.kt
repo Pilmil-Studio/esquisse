@@ -27,6 +27,7 @@ import fr.pilmil.esquisse.BuildConfig
 import fr.pilmil.esquisse.engine.DeviceClass
 import fr.pilmil.esquisse.engine.DeviceClassifier
 import fr.pilmil.esquisse.engine.DeviceProfile
+import fr.pilmil.esquisse.engine.BrushOverrides
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.engine.EsquisseEngine
 import fr.pilmil.esquisse.engine.MemoryBudget
@@ -94,6 +95,7 @@ class StrokeRenderBatch {
     var hasPredictionUpdate: Boolean = false
 
     var brush: Int = EsquisseConstants.BRUSH_PENCIL
+    var brushOverrides: BrushOverrides? = null
     var baseRadius: Float = 16f
     var colorArgb: Int = 0xFF1E1E20.toInt()
     var opacity: Float = 0.95f
@@ -118,6 +120,7 @@ class StrokeRenderBatch {
         constrainCmd = -1
         processed = false
         hasPredictionUpdate = false
+        brushOverrides = null
         samples.clear()
         predicted.clear()
     }
@@ -177,6 +180,8 @@ class EsquisseCanvasView(
 ) : SurfaceView(context), GLFrontBufferedRenderer.Callback<StrokeRenderBatch> {
 
     var brushType: Int = EsquisseConstants.BRUSH_PENCIL
+    var brushOverrides: BrushOverrides? = null
+    var eraserBrushType: Int = EsquisseConstants.BRUSH_ERASER
     var brushRadiusPx: Float = 16f
     var brushOpacity: Float = 0.95f
     var brushColorArgb: Int = 0xFF1E1E20.toInt()
@@ -238,6 +243,7 @@ class EsquisseCanvasView(
     private val pickerBytes = ByteArray(PICKER_PATCH * PICKER_PATCH * 4)
     private val pickerReadQueued = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var pickerX = 0f
+    @Volatile var pickerLayerOnly = false
     @Volatile private var pickerY = 0f
     private val longPressRunnable = Runnable { arbiter.onLongPressTimeout(android.os.SystemClock.uptimeMillis().toDouble()) }
 
@@ -447,7 +453,8 @@ class EsquisseCanvasView(
                 post { onStrokeDrawingChanged(true) }
                 val batch = acquireBatch()
                 batch.isBegin = true
-                batch.brush = if (isEraser) EsquisseConstants.BRUSH_ERASER else brushType
+                batch.brush = if (isEraser) eraserBrushType else brushType
+                batch.brushOverrides = if (isEraser) null else brushOverrides
                 batch.baseRadius = brushRadiusPx
                 batch.colorArgb = brushColorArgb
                 batch.opacity = brushOpacity
@@ -557,8 +564,12 @@ class EsquisseCanvasView(
                 post { onPickerChanged(false, 0f, 0f) }
                 if (c.x < 0f || c.y < 0f || c.x >= engine.canvasWidth || c.y >= engine.canvasHeight) return
                 runOnEngine { e ->
-                    val v = e.pickColor(c.x, c.y)
-                    val argb = if (v >= 0L) v.toInt() or 0xFF000000.toInt() else null
+                    val v = if (pickerLayerOnly) e.pickColorLayer(c.x, c.y, -1) else e.pickColor(c.x, c.y)
+                    val argb = if (v >= 0L && ((v ushr 24) and 0xFFL) > 0L) {
+                        v.toInt() or 0xFF000000.toInt()
+                    } else {
+                        null
+                    }
                     post { onColorPicked(argb, if (v >= 0L) EsquisseConstants.ES_OK else v.toInt()) }
                 }
             }
@@ -1040,21 +1051,41 @@ class EsquisseCanvasView(
                         engine.strokeConstrain(batch.constrainCmd == 1)
                     }
                     if (batch.isBegin) {
-                        engine.strokeBegin(
-                            brush = batch.brush,
-                            baseRadius = batch.baseRadius,
-                            colorArgb = batch.colorArgb,
-                            opacity = batch.opacity,
-                            seed = batch.seed,
-                            viewScreenToCanvas = batch.viewScreenToCanvas,
-                            sx = batch.firstSx,
-                            sy = batch.firstSy,
-                            tMs = batch.firstTMs,
-                            pressure = batch.firstPressure,
-                            touchMajor = batch.firstTouchMajor,
-                            tilt = batch.firstTilt,
-                            orientation = batch.firstOrientation,
-                        )
+                        val overrides = batch.brushOverrides
+                        if (overrides != null) {
+                            engine.strokeBeginCustom(
+                                brush = batch.brush,
+                                baseRadius = batch.baseRadius,
+                                colorArgb = batch.colorArgb,
+                                opacity = batch.opacity,
+                                seed = batch.seed,
+                                viewScreenToCanvas = batch.viewScreenToCanvas,
+                                sx = batch.firstSx,
+                                sy = batch.firstSy,
+                                tMs = batch.firstTMs,
+                                pressure = batch.firstPressure,
+                                touchMajor = batch.firstTouchMajor,
+                                tilt = batch.firstTilt,
+                                orientation = batch.firstOrientation,
+                                overrides = overrides,
+                            )
+                        } else {
+                            engine.strokeBegin(
+                                brush = batch.brush,
+                                baseRadius = batch.baseRadius,
+                                colorArgb = batch.colorArgb,
+                                opacity = batch.opacity,
+                                seed = batch.seed,
+                                viewScreenToCanvas = batch.viewScreenToCanvas,
+                                sx = batch.firstSx,
+                                sy = batch.firstSy,
+                                tMs = batch.firstTMs,
+                                pressure = batch.firstPressure,
+                                touchMajor = batch.firstTouchMajor,
+                                tilt = batch.firstTilt,
+                                orientation = batch.firstOrientation,
+                            )
+                        }
                         glPredicted.clear()
                         glStrokeDownT = batch.firstTMs
                         glStartFrames = 0

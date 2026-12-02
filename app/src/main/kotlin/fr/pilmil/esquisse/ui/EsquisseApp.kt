@@ -475,47 +475,62 @@ fun EsquisseApp(
                 preferences = prefs,
                 onboardingState = onboardingState,
                 initialPromptBanner = activePromptBanner,
-                onBackToGallery = { thumbBitmap ->
-                    route = AppRoute.GALLERY
-                    if (thumbBitmap != null) {
-                        scope.launch {
-                            withContext(Dispatchers.IO) {
-                                ThumbnailService.saveThumbnailBitmap(
-                                    activeFeuillet.thumbFile,
-                                    thumbBitmap,
-                                )
-                                thumbBitmap.recycle()
+                sheetOps = sheetOps,
+                carnetTitle = carnets.firstOrNull { it.meta.id == activeCarnetId }?.meta?.title ?: "",
+                callbacks = SketchCallbacks(
+                    onBackToGallery = { thumbBitmap ->
+                        route = AppRoute.GALLERY
+                        if (thumbBitmap != null) {
+                            scope.launch {
+                                withContext(Dispatchers.IO) {
+                                    ThumbnailService.saveThumbnailBitmap(
+                                        activeFeuillet.thumbFile,
+                                        thumbBitmap,
+                                    )
+                                    thumbBitmap.recycle()
+                                }
+                                thumbVersion++
+                                reloadLibrary()
                             }
-                            thumbVersion++
-                            reloadLibrary()
+                        } else {
+                            scope.launch { reloadLibrary() }
                         }
-                    } else {
-                        scope.launch { reloadLibrary() }
-                    }
-                },
-                onCanvasCreated = onCanvasCreated,
-                onGestureEvent = { event ->
-                    onboardingState = onboardingState.onGestureEvent(event)
-                },
-                onStylusAutoDetected = {
-                    scope.launch { prefsStore.markStylusAutoDetected() }
-                },
-                onToggleStylusOnly = { enabled ->
-                    scope.launch { prefsStore.setStylusOnlyMode(enabled) }
-                },
-                onPalmThresholdChange = { mm ->
-                    scope.launch { prefsStore.setPalmThresholdMm(mm) }
-                },
-                onChangeHandedness = { hand ->
-                    scope.launch { prefsStore.setHandedness(hand) }
-                },
-                onCommitColor = { argb ->
-                    scope.launch { prefsStore.pushRecentColor(argb) }
-                },
-                onFinishSandbox = {
-                    val wasReplay = onboardingState.replayMode
-                    onboardingState = onboardingState.finishSandbox()
-                    if (wasReplay) {
+                    },
+                    onCanvasCreated = onCanvasCreated,
+                    onGestureEvent = { event ->
+                        onboardingState = onboardingState.onGestureEvent(event)
+                    },
+                    onStylusAutoDetected = {
+                        scope.launch { prefsStore.markStylusAutoDetected() }
+                    },
+                    onToggleStylusOnly = { enabled ->
+                        scope.launch { prefsStore.setStylusOnlyMode(enabled) }
+                    },
+                    onPalmThresholdChange = { mm ->
+                        scope.launch { prefsStore.setPalmThresholdMm(mm) }
+                    },
+                    onChangeHandedness = { hand ->
+                        scope.launch { prefsStore.setHandedness(hand) }
+                    },
+                    onCommitColor = { argb ->
+                        scope.launch { prefsStore.pushRecentColor(argb) }
+                    },
+                    onFinishSandbox = {
+                        val wasReplay = onboardingState.replayMode
+                        onboardingState = onboardingState.finishSandbox()
+                        if (wasReplay) {
+                            scope.launch {
+                                prefsStore.setOnboardingResult(
+                                    completed = true,
+                                    handedness = prefs.handedness,
+                                    inputProfile = prefs.inputProfile,
+                                )
+                            }
+                        }
+                    },
+                    onChooseBlankSheet = {
+                        val done = onboardingState.chooseBlankSheet()
+                        onboardingState = done
                         scope.launch {
                             prefsStore.setOnboardingResult(
                                 completed = true,
@@ -523,67 +538,61 @@ fun EsquisseApp(
                                 inputProfile = prefs.inputProfile,
                             )
                         }
-                    }
-                },
-                onChooseBlankSheet = {
-                    val done = onboardingState.chooseBlankSheet()
-                    onboardingState = done
-                    scope.launch {
-                        prefsStore.setOnboardingResult(
-                            completed = true,
-                            handedness = prefs.handedness,
-                            inputProfile = prefs.inputProfile,
-                        )
-                    }
-                },
-                onChooseIcebreaker = {
-                    val done = onboardingState.chooseIcebreaker()
-                    onboardingState = done
-                    scope.launch {
-                        prefsStore.setOnboardingResult(
-                            completed = true,
-                            handedness = prefs.handedness,
-                            inputProfile = prefs.inputProfile,
-                        )
-                    }
-                },
-                onDismissIcebreaker = {
-                    onboardingState = onboardingState.dismissIcebreaker()
-                },
-                onReplayGestures = {
-                    onboardingState = onboardingState.replayGestures()
-                },
-                sheetOps = sheetOps,
-                carnetTitle = carnets.firstOrNull { it.meta.id == activeCarnetId }?.meta?.title ?: "",
-                onOpenFeuillet = { sheet ->
-                    scope.launch {
-                        reloadLibrary()
-                        openFeuillet(sheet)
-                    }
-                },
-                onStringPullChange = { dp -> scope.launch { prefsStore.setStringPullDp(dp) } },
-                onQuickShapeChange = { on -> scope.launch { prefsStore.setQuickShape(on) } },
-                onStabilizationChange = { pct -> scope.launch { prefsStore.setStabilizationPct(pct) } },
-                onQuickPinchResetChange = { on -> scope.launch { prefsStore.setQuickPinchReset(on) } },
-                onShadingModeChange = { on -> scope.launch { prefsStore.setShadingMode(on) } },
-                onShadingAngleChange = { deg -> scope.launch { prefsStore.setShadingAngleDeg(deg) } },
-                onPressureCurveChange = { c -> scope.launch { prefsStore.setPressureCurve(c) } },
-                onFeuilletStyleChanged = { paperArgb, grid ->
-                    scope.launch {
-                        withContext(Dispatchers.IO) {
-                            repository.updateFeuilletStyle(activeCarnetId, activeFeuilletId, paperArgb, grid)
+                    },
+                    onChooseIcebreaker = {
+                        val done = onboardingState.chooseIcebreaker()
+                        onboardingState = done
+                        scope.launch {
+                            prefsStore.setOnboardingResult(
+                                completed = true,
+                                handedness = prefs.handedness,
+                                inputProfile = prefs.inputProfile,
+                            )
                         }
-                    }
-                },
-                onBrushSizeChange = { brushId, sizePx ->
-                    scope.launch { prefsStore.setBrushSize(brushId, sizePx) }
-                },
-                onBrushOpacityChange = { brushId, opacity ->
-                    scope.launch { prefsStore.setBrushOpacity(brushId, opacity) }
-                },
-                onActiveToolChange = { brushId, eraser ->
-                    scope.launch { prefsStore.setActiveTool(brushId, eraser) }
-                },
+                    },
+                    onDismissIcebreaker = {
+                        onboardingState = onboardingState.dismissIcebreaker()
+                    },
+                    onReplayGestures = {
+                        onboardingState = onboardingState.replayGestures()
+                    },
+                    onOpenFeuillet = { sheet ->
+                        scope.launch {
+                            reloadLibrary()
+                            openFeuillet(sheet)
+                        }
+                    },
+                    onStringPullChange = { dp -> scope.launch { prefsStore.setStringPullDp(dp) } },
+                    onQuickShapeChange = { on -> scope.launch { prefsStore.setQuickShape(on) } },
+                    onStabilizationChange = { pct -> scope.launch { prefsStore.setStabilizationPct(pct) } },
+                    onQuickPinchResetChange = { on -> scope.launch { prefsStore.setQuickPinchReset(on) } },
+                    onShadingModeChange = { on -> scope.launch { prefsStore.setShadingMode(on) } },
+                    onShadingAngleChange = { deg -> scope.launch { prefsStore.setShadingAngleDeg(deg) } },
+                    onPressureCurveChange = { c -> scope.launch { prefsStore.setPressureCurve(c) } },
+                    onQuickMenuSlotsChange = { slots -> scope.launch { prefsStore.setQuickMenuSlots(slots) } },
+                    onFeuilletStyleChanged = { paperArgb, grid ->
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                repository.updateFeuilletStyle(activeCarnetId, activeFeuilletId, paperArgb, grid)
+                            }
+                        }
+                    },
+                    onBrushSizeChange = { brushId, sizePx ->
+                        scope.launch { prefsStore.setBrushSize(brushId, sizePx) }
+                    },
+                    onBrushOpacityChange = { brushId, opacity ->
+                        scope.launch { prefsStore.setBrushOpacity(brushId, opacity) }
+                    },
+                    onActiveToolChange = { brushId, eraser ->
+                        scope.launch { prefsStore.setActiveTool(brushId, eraser) }
+                    },
+                    onBrushAdjustmentChange = { brushId, adjustment ->
+                        scope.launch { prefsStore.setBrushAdjustment(brushId, adjustment) }
+                    },
+                    onEraserVariantChange = { variantId ->
+                        scope.launch { prefsStore.setEraserVariant(variantId) }
+                    },
+                ),
             )
         }
     }

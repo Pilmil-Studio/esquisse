@@ -319,7 +319,71 @@ StrokeSample InputStage::makeSample(
     return out;
 }
 
-bool InputStage::tryEmitSample(const StrokeSample& sample, std::vector<StrokeSample>& out) noexcept {
+bool InputStage::tryEmitSample(const StrokeSample& sampleIn, std::vector<StrokeSample>& out) noexcept {
+    StrokeSample sample = sampleIn;
+    if (persp_.snap && persp_.vpCount > 0) {
+        if (perspState_ == PerspSnapState::Deciding) {
+            const float dx = sample.x - perspOriginX_;
+            const float dy = sample.y - perspOriginY_;
+            const float dist = std::hypot(dx, dy);
+            if (dist >= 12.0f) {
+                const float ux = dx / dist;
+                const float uy = dy / dist;
+                float bestDot = 0.0f;
+                float bestX = 1.0f, bestY = 0.0f;
+                auto checkDir = [&](float cx, float cy) {
+                    const float len = std::hypot(cx, cy);
+                    if (len <= 1e-4f) return;
+                    const float nx = cx / len;
+                    const float ny = cy / len;
+                    const float d = std::abs(ux * nx + uy * ny);
+                    if (d > bestDot) {
+                        bestDot = d;
+                        bestX = nx;
+                        bestY = ny;
+                    }
+                };
+                checkDir(1.0f, 0.0f);
+                checkDir(0.0f, 1.0f);
+                for (int i = 0; i < std::min(persp_.vpCount, 3); ++i) {
+                    checkDir(persp_.vpX[i] - perspOriginX_, persp_.vpY[i] - perspOriginY_);
+                }
+                constexpr float kCos20Deg = 0.9396926f;
+                if (bestDot >= kCos20Deg) {
+                    perspState_ = PerspSnapState::Locked;
+                    perspDirX_ = bestX;
+                    perspDirY_ = bestY;
+                } else {
+                    perspState_ = PerspSnapState::Free;
+                }
+            }
+        }
+        if (perspState_ == PerspSnapState::Locked) {
+            const float proj = (sample.x - perspOriginX_) * perspDirX_ + (sample.y - perspOriginY_) * perspDirY_;
+            sample.x = perspOriginX_ + proj * perspDirX_;
+            sample.y = perspOriginY_ + proj * perspDirY_;
+        }
+    }
+    if (shapeGuide_.snap && shapeGuide_.type != 0) {
+        const float rad = shapeGuide_.angleDeg * 3.14159265358979323846f / 180.0f;
+        const float cs = std::cos(rad);
+        const float sn = std::sin(rad);
+        const float dx = sample.x - shapeGuide_.cx;
+        const float dy = sample.y - shapeGuide_.cy;
+        const float lx = cs * dx + sn * dy;
+        const float ly = -sn * dx + cs * dy;
+        float sx = lx;
+        float sy = ly;
+        if (shapeGuide_.type == 1) {
+            sy = 0.0f;
+        } else if (shapeGuide_.type == 2 && shapeGuide_.rx > 1e-3f && shapeGuide_.ry > 1e-3f) {
+            const float ang = std::atan2(ly / shapeGuide_.ry, lx / shapeGuide_.rx);
+            sx = shapeGuide_.rx * std::cos(ang);
+            sy = shapeGuide_.ry * std::sin(ang);
+        }
+        sample.x = shapeGuide_.cx + cs * sx - sn * sy;
+        sample.y = shapeGuide_.cy + sn * sx + cs * sy;
+    }
     if (hasLastEmitted_) {
         const float dx = sample.x - lastEmittedX_;
         const float dy = sample.y - lastEmittedY_;
@@ -345,6 +409,8 @@ void InputStage::begin(const RawSample& s, const InputProfile& p, const float vi
         view_[3] = 0.0f; view_[4] = 1.0f; view_[5] = 0.0f;
         view_[6] = 0.0f; view_[7] = 0.0f; view_[8] = 1.0f;
     }
+    perspState_ = PerspSnapState::Deciding;
+    screenToCanvas(s.sx, s.sy, perspOriginX_, perspOriginY_);
     dpPerPx_ = (dpPerPx > 1e-4f) ? dpPerPx : 1.5f;
 
     filter_.setParams(profile_.minCutoffHz, profile_.beta, profile_.dCutoffHz);
@@ -510,7 +576,8 @@ void InputStage::addStep(const RawSample& s, bool allowHoldCatchUp, std::vector<
     // de la zone morte, puis on ignore les oscillations suivantes tant que le doigt reste immobile.
     if (allowHoldCatchUp && !hasPendingFirst_ && hasLastEmitted_) {
         if (caughtUpInHold_) {
-            if (std::hypot(s.sx - holdAnchorSx_, s.sy - holdAnchorSy_) <= stillR * 1.35f) {
+            const float holdExitR = std::max(stillR * 1.35f, 5.0f * dpPerPx_);
+            if (std::hypot(s.sx - holdAnchorSx_, s.sy - holdAnchorSy_) <= holdExitR) {
                 outcome_ = Outcome::HoldIgnored;
                 prevRawSegLenPx_ = curSegLenPx;
                 prevRaw_ = s;

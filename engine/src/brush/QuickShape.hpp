@@ -23,7 +23,7 @@ struct QuickShapeParams {
 
     // Écart perpendiculaire maximal relatif à la longueur de la droite (ex. 0,032 = 3,2 %).
     // Réglé pour accepter les lignes bruitées (±1,5 px) tout en rejetant un trait volontairement courbe.
-    float maxLineRelError = 0.032f;
+    float maxLineRelError = 0.045f;
     // Retour en arrière maximal toléré le long de l'axe de la droite (en fraction de la longueur).
     float maxLineBacktrackRatio = 0.12f;
 
@@ -38,26 +38,26 @@ struct QuickShapeParams {
     float minArcAngleRad = 0.35f; // ~20°
 
     // Écart radial maximal relatif au rayon (arc), à la corde et à la flèche (rejette les courbes en S).
-    float maxCircleRelError = 0.06f;
-    float maxArcChordRelError = 0.045f;
+    float maxCircleRelError = 0.09f;
+    float maxArcChordRelError = 0.055f;
     float maxArcSagittaErrorRatio = 0.38f;
 
     // Écart géométrique maximal relatif au rayon moyen pour une ellipse fermée, et rapport d'axes max.
-    float maxEllipseRelError = 0.07f;
+    float maxEllipseRelError = 0.10f;
     float maxEllipseAspectRatio = 8.0f;
     // Seuil d'aspect en dessous duquel une ellipse fermée est ramenée à un cercle exact.
     float circleSnapAspectRatio = 1.08f;
 
     // Inversion angulaire maximale tolérée (radians) le long d'un arc ou d'une ellipse.
-    float maxAngleReversalRad = 0.35f;
+    float maxAngleReversalRad = 0.55f;
 
     // Polygones et polylignes : angle de déviation minimal d'un sommet (rad), nombre maximal de sommets,
     // écart maximal du tracé au polygone (relatif à la diagonale, plancher en px) et part minimale d'un côté.
     float minCornerDeflectionRad = 0.61f; // ~35°
     int maxOpenPolylineVertices = 5;
     int maxClosedPolylineVertices = 6;
-    float polyFitRelError = 0.03f;
-    float polyFitMinPx = 4.5f;
+    float polyFitRelError = 0.045f;
+    float polyFitMinPx = 7.0f;
     float polyMinSegmentRatio = 0.09f;
     // Rectangle : écart maximal des angles à 90° (rad) et rapport maximal des côtés opposés.
     float rectAngleTolRad = 0.42f; // ~24°

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="creative_prompts">
+        <item>Zeichne einen Gegenstand auf dem Tisch in einer einzigen durchgehenden Linie.</item>
+        <item>Skizziere deine nicht-dominante Hand, ohne auf das Blatt zu schauen.</item>
+        <item>Fange das Licht eines Fensters nur mit Schatten ein.</item>
+        <item>Erfinde eine Fantasiepflanze aus 3 geometrischen Formen.</item>
+        <item>Zeichne eine Tasse oder ein Glas direkt von oben.</item>
+        <item>Komponiere eine ruhige Landschaft mit nur 3 Grauwerten.</item>
+        <item>Verwandle einen zufälligen Klecks in ein Tier oder Wesen.</item>
+        <item>Zeichne ein Gebäude aus dem Gedächtnis und übertreibe seine Höhe.</item>
+        <item>Skizziere ein Paar Schuhe im Eingangsbereich.</item>
+        <item>Fülle die Seite mit 5 einfachen Gesichtsausdrücken.</item>
+        <item>Zeichne ein Fahrrad oder ein mechanisches Werkzeug nur in Umrissen.</item>
+        <item>Stelle dir die Fassade eines kleinen Nachbarschaftsladens vor.</item>
+        <item>Studiere die Falten eines zerknitterten Tuchs oder Kleidungsstücks.</item>
+        <item>Zeichne einen Winterbaum mit Fokus auf seine Aststruktur.</item>
+        <item>Gestalte eine Reihe von 4 Wolken mit unterschiedlichen Silhouetten.</item>
+        <item>Zeichne eine Zimmerecke in intuitiver Perspektive.</item>
+        <item>Skizziere eine halbierte Frucht mit ihren Kernen oder ihrem Stein.</item>
+        <item>Entwirf eine Postkarte von einem Ort, an dem du gern spazieren gehen würdest.</item>
+        <item>Zeichne einen ruhenden Vogel mit so wenigen Strichen wie möglich.</item>
+        <item>Erkunde vier Texturen: Rinde, Stein, stilles Wasser und Laub.</item>
+        <item>Zeichne einen Metallgegenstand und suche nach seinen hellen Glanzlichtern.</item>
+        <item>Komponiere ein Stillleben aus 3 Gegenständen mit gegensätzlichen Größen.</item>
+        <item>Zeichne eine Figur in Bewegung mit 10 schnellen Strichen.</item>
+        <item>Stelle ein aufgeschlagenes Buch und die Schatten zwischen seinen Seiten dar.</item>
+        <item>Zeichne einen Schlüssel oder Schlüsselbund in sehr engem Ausschnitt.</item>
+        <item>Erstelle ein sich wiederholendes Muster, inspiriert von Blättern oder Wellen.</item>
+        <item>Zeichne den Blick aus dem Fenster in einem weiten Panoramaformat.</item>
+        <item>Skizziere eine leuchtende Lampe und den weichen Lichtschein, den sie wirft.</item>
+        <item>Zeichne ein Insekt unter der Lupe mit feinem Strich.</item>
+        <item>Stelle dir eine kleine Brücke über einen Bach vor.</item>
+        <item>Zeichne nur die Negativräume rund um einen Stuhl.</item>
+        <item>Mache ein schnelles Selbstporträt nach einem weichen Spiegelbild.</item>
+    </string-array>
+</resources>

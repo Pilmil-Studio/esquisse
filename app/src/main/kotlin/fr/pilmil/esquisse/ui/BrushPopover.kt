@@ -2,25 +2,39 @@ package fr.pilmil.esquisse.ui
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -28,15 +42,21 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.engine.EsquisseConstants
+import fr.pilmil.esquisse.prefs.BrushAdjustment
+import fr.pilmil.esquisse.prefs.BrushEdgeStyle
+import fr.pilmil.esquisse.prefs.CustomBrush
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 
 data class BrushDescriptor(
@@ -46,6 +66,13 @@ data class BrushDescriptor(
     val maxSizePx: Float = 64f,
     val defaultSizePx: Float = 16f,
     val defaultOpacity: Float = 1.0f,
+    val defaultGrain: Float = 0.0f,
+    val defaultHardness: Float = 0.70f,
+    val defaultSpeedSensitivity: Float = 0.65f,
+    val defaultEdgeStyle: BrushEdgeStyle = BrushEdgeStyle.ROUND,
+    val defaultScatter: Float = 0.0f,
+    val defaultTiltResponse: Float = 0.0f,
+    val defaultFixedAspect: Float = 1.0f,
 )
 
 val ERASER_DESCRIPTOR: BrushDescriptor = BrushDescriptor(
@@ -55,6 +82,23 @@ val ERASER_DESCRIPTOR: BrushDescriptor = BrushDescriptor(
     maxSizePx = 128f,
     defaultSizePx = 16f,
     defaultOpacity = 1.0f,
+    defaultHardness = 0.75f,
+)
+
+val KNEADED_ERASER_DESCRIPTOR: BrushDescriptor = BrushDescriptor(
+    id = EsquisseConstants.BRUSH_KNEADED_ERASER,
+    nameRes = R.string.tool_kneaded_eraser,
+    minSizePx = 4f,
+    maxSizePx = 128f,
+    defaultSizePx = 24f,
+    defaultOpacity = 0.45f,
+    defaultGrain = 0.35f,
+    defaultHardness = 0.15f,
+)
+
+val ERASER_VARIANTS: List<BrushDescriptor> = listOf(
+    ERASER_DESCRIPTOR,
+    KNEADED_ERASER_DESCRIPTOR,
 )
 
 val ALL_BRUSHES: List<BrushDescriptor> = listOf(
@@ -65,6 +109,37 @@ val ALL_BRUSHES: List<BrushDescriptor> = listOf(
         maxSizePx = 32f,
         defaultSizePx = 4f,
         defaultOpacity = 0.90f,
+        defaultGrain = 0.80f,
+        defaultHardness = 0.62f,
+        defaultSpeedSensitivity = 0.90f,
+        defaultEdgeStyle = BrushEdgeStyle.SOFT,
+        defaultTiltResponse = 0.80f,
+    ),
+    BrushDescriptor(
+        id = EsquisseConstants.BRUSH_MECHANICAL_PENCIL,
+        nameRes = R.string.tool_mechanical_pencil,
+        minSizePx = 1f,
+        maxSizePx = 16f,
+        defaultSizePx = 2.5f,
+        defaultOpacity = 0.95f,
+        defaultGrain = 0.25f,
+        defaultHardness = 0.78f,
+        defaultSpeedSensitivity = 0.45f,
+        defaultEdgeStyle = BrushEdgeStyle.SOFT,
+        defaultTiltResponse = 0.15f,
+    ),
+    BrushDescriptor(
+        id = EsquisseConstants.BRUSH_CHARCOAL,
+        nameRes = R.string.tool_charcoal,
+        minSizePx = 4f,
+        maxSizePx = 96f,
+        defaultSizePx = 22f,
+        defaultOpacity = 0.85f,
+        defaultGrain = 0.90f,
+        defaultHardness = 0.35f,
+        defaultSpeedSensitivity = 0.85f,
+        defaultEdgeStyle = BrushEdgeStyle.SOFT,
+        defaultTiltResponse = 0.90f,
     ),
     BrushDescriptor(
         id = EsquisseConstants.BRUSH_PEN,
@@ -73,14 +148,47 @@ val ALL_BRUSHES: List<BrushDescriptor> = listOf(
         maxSizePx = 24f,
         defaultSizePx = 3f,
         defaultOpacity = 1.0f,
+        defaultGrain = 0.04f,
+        defaultHardness = 0.88f,
+        defaultSpeedSensitivity = 0.65f,
+        defaultEdgeStyle = BrushEdgeStyle.TAPERED,
     ),
     BrushDescriptor(
-        id = EsquisseConstants.BRUSH_BRUSH,
-        nameRes = R.string.tool_brush,
+        id = EsquisseConstants.BRUSH_G_PEN,
+        nameRes = R.string.tool_g_pen,
+        minSizePx = 1f,
+        maxSizePx = 32f,
+        defaultSizePx = 5f,
+        defaultOpacity = 1.0f,
+        defaultGrain = 0.0f,
+        defaultHardness = 0.98f,
+        defaultSpeedSensitivity = 0.90f,
+        defaultEdgeStyle = BrushEdgeStyle.TAPERED,
+    ),
+    BrushDescriptor(
+        id = EsquisseConstants.BRUSH_BRUSH_PEN,
+        nameRes = R.string.tool_brush_pen,
         minSizePx = 2f,
-        maxSizePx = 96f,
-        defaultSizePx = 16f,
-        defaultOpacity = 0.85f,
+        maxSizePx = 48f,
+        defaultSizePx = 12f,
+        defaultOpacity = 1.0f,
+        defaultGrain = 0.0f,
+        defaultHardness = 0.95f,
+        defaultSpeedSensitivity = 0.85f,
+        defaultEdgeStyle = BrushEdgeStyle.TAPERED,
+    ),
+    BrushDescriptor(
+        id = EsquisseConstants.BRUSH_CALLIGRAPHY,
+        nameRes = R.string.tool_calligraphy,
+        minSizePx = 2f,
+        maxSizePx = 64f,
+        defaultSizePx = 14f,
+        defaultOpacity = 1.0f,
+        defaultGrain = 0.0f,
+        defaultHardness = 0.94f,
+        defaultSpeedSensitivity = 0.40f,
+        defaultEdgeStyle = BrushEdgeStyle.ROUND,
+        defaultFixedAspect = 0.28f,
     ),
     BrushDescriptor(
         id = EsquisseConstants.BRUSH_MARKER,
@@ -89,14 +197,32 @@ val ALL_BRUSHES: List<BrushDescriptor> = listOf(
         maxSizePx = 64f,
         defaultSizePx = 14f,
         defaultOpacity = 1.0f,
+        defaultHardness = 0.90f,
+        defaultSpeedSensitivity = 0.50f,
     ),
     BrushDescriptor(
-        id = EsquisseConstants.BRUSH_SOFT,
-        nameRes = R.string.tool_soft_brush,
+        id = EsquisseConstants.BRUSH_BRUSH,
+        nameRes = R.string.tool_brush,
         minSizePx = 2f,
         maxSizePx = 96f,
+        defaultSizePx = 16f,
+        defaultOpacity = 0.85f,
+        defaultGrain = 0.28f,
+        defaultHardness = 0.22f,
+        defaultSpeedSensitivity = 0.68f,
+        defaultEdgeStyle = BrushEdgeStyle.TAPERED,
+    ),
+    BrushDescriptor(
+        id = EsquisseConstants.BRUSH_GOUACHE,
+        nameRes = R.string.tool_gouache,
+        minSizePx = 4f,
+        maxSizePx = 128f,
         defaultSizePx = 24f,
-        defaultOpacity = 0.60f,
+        defaultOpacity = 0.95f,
+        defaultGrain = 0.22f,
+        defaultHardness = 0.68f,
+        defaultSpeedSensitivity = 0.55f,
+        defaultEdgeStyle = BrushEdgeStyle.SOFT,
     ),
     BrushDescriptor(
         id = EsquisseConstants.BRUSH_WATERCOLOR,
@@ -105,6 +231,43 @@ val ALL_BRUSHES: List<BrushDescriptor> = listOf(
         maxSizePx = 160f,
         defaultSizePx = 40f,
         defaultOpacity = 0.60f,
+        defaultGrain = 0.20f,
+        defaultHardness = 0.20f,
+        defaultSpeedSensitivity = 0.65f,
+    ),
+    BrushDescriptor(
+        id = EsquisseConstants.BRUSH_SOFT,
+        nameRes = R.string.tool_soft_brush,
+        minSizePx = 2f,
+        maxSizePx = 96f,
+        defaultSizePx = 24f,
+        defaultOpacity = 0.60f,
+        defaultHardness = 0.15f,
+        defaultSpeedSensitivity = 0.60f,
+        defaultTiltResponse = 0.60f,
+    ),
+    BrushDescriptor(
+        id = EsquisseConstants.BRUSH_AIRBRUSH,
+        nameRes = R.string.tool_airbrush,
+        minSizePx = 12f,
+        maxSizePx = 220f,
+        defaultSizePx = 64f,
+        defaultOpacity = 0.45f,
+        defaultHardness = 0.0f,
+        defaultSpeedSensitivity = 0.40f,
+    ),
+    BrushDescriptor(
+        id = EsquisseConstants.BRUSH_SPLATTER,
+        nameRes = R.string.tool_splatter,
+        minSizePx = 4f,
+        maxSizePx = 96f,
+        defaultSizePx = 20f,
+        defaultOpacity = 0.90f,
+        defaultGrain = 0.10f,
+        defaultHardness = 0.80f,
+        defaultSpeedSensitivity = 0.50f,
+        defaultScatter = 1.60f,
+        defaultFixedAspect = 0.75f,
     ),
     BrushDescriptor(
         id = EsquisseConstants.BRUSH_SMUDGE,
@@ -113,220 +276,349 @@ val ALL_BRUSHES: List<BrushDescriptor> = listOf(
         maxSizePx = 128f,
         defaultSizePx = 24f,
         defaultOpacity = 0.70f,
+        defaultHardness = 0.35f,
+        defaultSpeedSensitivity = 0.50f,
+        defaultTiltResponse = 0.50f,
     ),
 )
 
-val ALL_BRUSHES_INCLUDING_ERASER: List<BrushDescriptor> = ALL_BRUSHES + ERASER_DESCRIPTOR
+val ALL_BRUSHES_INCLUDING_ERASER: List<BrushDescriptor> = ALL_BRUSHES + ERASER_VARIANTS
 
 fun getBrushDescriptor(brushId: Int): BrushDescriptor {
     if (brushId == EsquisseConstants.BRUSH_ERASER) return ERASER_DESCRIPTOR
+    if (brushId == EsquisseConstants.BRUSH_KNEADED_ERASER) return KNEADED_ERASER_DESCRIPTOR
     return ALL_BRUSHES.firstOrNull { it.id == brushId } ?: ALL_BRUSHES.first()
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun BrushPopover(
     selectedBrushId: Int,
+    selectedCustomBrushId: String?,
     isEraserActive: Boolean,
     previewColorArgb: Int,
+    customBrushes: List<CustomBrush>,
+    brushAdjustments: Map<Int, BrushAdjustment>,
     onSelectBrush: (Int) -> Unit,
+    onSelectCustomBrush: (CustomBrush) -> Unit,
+    onEditPreset: (BrushDescriptor) -> Unit,
+    onCreateCustomBrush: () -> Unit,
+    onEditCustomBrush: (CustomBrush) -> Unit,
+    onDuplicateCustomBrush: (CustomBrush) -> Unit,
+    onExportCustomBrush: (CustomBrush) -> Unit,
+    onDeleteCustomBrush: (CustomBrush) -> Unit,
+    onImportCustomBrush: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val rawColor = Color(previewColorArgb)
-    // Assure un contraste lisible sur le fond sombre du popover si la couleur active est très sombre
     val strokeColor = if (rawColor.luminance() < 0.16f) EsquisseColors.StudioPaperDefault else rawColor
+    val scrollState = rememberScrollState()
 
     Surface(
         color = EsquisseColors.StudioFloatingBg,
         shape = RoundedCornerShape(20.dp),
         tonalElevation = 6.dp,
         modifier = modifier
-            .width(276.dp)
+            .width(292.dp)
+            .heightIn(max = 460.dp)
             .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(20.dp)),
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier
+                .verticalScroll(scrollState)
+                .padding(10.dp),
         ) {
-            ALL_BRUSHES.forEach { brush ->
-                val isSelected = !isEraserActive && selectedBrushId == brush.id
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+            if (customBrushes.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.brush_section_custom),
+                    color = EsquisseColors.StudioPaperDefault.copy(alpha = 0.65f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+                customBrushes.forEach { custom ->
+                    val isSelected = !isEraserActive && selectedCustomBrushId == custom.id
+                    val base = getBrushDescriptor(custom.basePresetId)
+                    var menuOpen by remember(custom.id) { mutableStateOf(false) }
+
+                    Box {
+                        BrushRowItem(
+                            name = custom.name,
+                            isSelected = isSelected,
+                            onClick = { onSelectCustomBrush(custom) },
+                            onLongClick = { menuOpen = true },
+                        ) {
+                            drawEffectiveBrushPreview(base, custom.adjustment, strokeColor)
+                        }
+                        DropdownMenu(
+                            expanded = menuOpen,
+                            onDismissRequest = { menuOpen = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.brush_action_edit)) },
+                                onClick = {
+                                    menuOpen = false
+                                    onEditCustomBrush(custom)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.brush_action_duplicate)) },
+                                onClick = {
+                                    menuOpen = false
+                                    onDuplicateCustomBrush(custom)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.brush_action_export)) },
+                                onClick = {
+                                    menuOpen = false
+                                    onExportCustomBrush(custom)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.brush_action_delete)) },
+                                onClick = {
+                                    menuOpen = false
+                                    onDeleteCustomBrush(custom)
+                                },
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(
+                    color = EsquisseColors.StudioBorder,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp, vertical = 2.dp),
+            ) {
+                Surface(
+                    color = Color(0x22FFD580),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            if (isSelected) Color(0x28FFD580) else Color.Transparent,
-                        )
-                        .border(
-                            width = if (isSelected) 1.5.dp else 0.dp,
-                            color = if (isSelected) EsquisseColors.StudioAccent else Color.Transparent,
-                            shape = RoundedCornerShape(14.dp),
-                        )
-                        .clickable(role = Role.Button) { onSelectBrush(brush.id) }
-                        .padding(horizontal = 12.dp),
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(role = Role.Button, onClick = onCreateCustomBrush),
                 ) {
                     Text(
-                        text = stringResource(brush.nameRes),
-                        color = if (isSelected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
-                        fontSize = 14.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        modifier = Modifier.width(104.dp),
+                        text = stringResource(R.string.brush_new),
+                        color = EsquisseColors.StudioAccent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Canvas(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(30.dp),
-                    ) {
-                        drawBrushPreviewStroke(brush.id, strokeColor)
-                    }
+                }
+                Surface(
+                    color = Color(0x18FFFFFF),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(role = Role.Button, onClick = onImportCustomBrush),
+                ) {
+                    Text(
+                        text = stringResource(R.string.brush_import),
+                        color = EsquisseColors.StudioPaperDefault,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    )
+                }
+            }
+
+            HorizontalDivider(
+                color = EsquisseColors.StudioBorder,
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
+
+            Text(
+                text = stringResource(R.string.brush_section_presets),
+                color = EsquisseColors.StudioPaperDefault.copy(alpha = 0.65f),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+
+            ALL_BRUSHES.forEach { brush ->
+                val isSelected = !isEraserActive && selectedCustomBrushId == null && selectedBrushId == brush.id
+                val adjustment = brushAdjustments[brush.id] ?: BrushAdjustment()
+                BrushRowItem(
+                    name = stringResource(brush.nameRes),
+                    isSelected = isSelected,
+                    onClick = { onSelectBrush(brush.id) },
+                    onLongClick = { onEditPreset(brush) },
+                ) {
+                    drawEffectiveBrushPreview(brush, adjustment, strokeColor)
                 }
             }
         }
     }
 }
 
-private fun DrawScope.drawBrushPreviewStroke(brushId: Int, color: Color) {
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BrushRowItem(
+    name: String,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    previewContent: DrawScope.() -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(46.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (isSelected) Color(0x28FFD580) else Color.Transparent)
+            .border(
+                width = if (isSelected) 1.5.dp else 0.dp,
+                color = if (isSelected) EsquisseColors.StudioAccent else Color.Transparent,
+                shape = RoundedCornerShape(14.dp),
+            )
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
+            .padding(horizontal = 10.dp),
+    ) {
+        Text(
+            text = name,
+            color = if (isSelected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
+            fontSize = 13.sp,
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(114.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Canvas(
+            modifier = Modifier
+                .weight(1f)
+                .height(28.dp),
+            onDraw = previewContent,
+        )
+    }
+}
+
+internal fun DrawScope.drawEffectiveBrushPreview(
+    base: BrushDescriptor,
+    adjustment: BrushAdjustment,
+    color: Color,
+) {
+    val grain = adjustment.grain ?: base.defaultGrain
+    val hardness = adjustment.hardness ?: base.defaultHardness
+    val edge = adjustment.edgeStyle ?: base.defaultEdgeStyle
+    val scatter = adjustment.scatter ?: base.defaultScatter
+    val aspect = adjustment.fixedAspect ?: base.defaultFixedAspect
+
     val w = size.width
     val h = size.height
     val midY = h * 0.5f
     val amp = h * 0.28f
-
     fun waveY(t: Float): Float = midY - sin(t * 2f * PI).toFloat() * amp
 
-    when (brushId) {
-        EsquisseConstants.BRUSH_PENCIL -> {
-            // Trait granuleux discontinu évoquant la mine graphite sur papier
-            val steps = 42
-            for (i in 0..steps) {
-                val t = i / steps.toFloat()
-                val x = w * 0.06f + w * 0.88f * t
-                val y = waveY(t)
-                val taper = sin(t * PI).toFloat().coerceIn(0.25f, 1f)
-                val grainAlpha = if (i % 3 == 0) 0.45f else 0.85f
-                drawCircle(
-                    color = color.copy(alpha = grainAlpha * taper),
-                    radius = 1.8.dp.toPx() * (0.6f + 0.5f * taper),
-                    center = Offset(x, y + if (i % 2 == 0) 0.7f else -0.7f),
-                )
-            }
-        }
-
-        EsquisseConstants.BRUSH_PEN -> {
-            // Plume calligraphique : trait net avec fort effilement aux extrémités
-            val steps = 28
-            for (i in 0 until steps) {
-                val t0 = i / steps.toFloat()
-                val t1 = (i + 1) / steps.toFloat()
-                val taper = sin(((t0 + t1) * 0.5f) * PI).toFloat().coerceIn(0.15f, 1f)
-                drawLine(
-                    color = color,
-                    start = Offset(w * 0.06f + w * 0.88f * t0, waveY(t0)),
-                    end = Offset(w * 0.06f + w * 0.88f * t1, waveY(t1)),
-                    strokeWidth = (1.2.dp.toPx() + 3.2.dp.toPx() * taper),
-                    cap = StrokeCap.Round,
-                )
-            }
-        }
-
-        EsquisseConstants.BRUSH_BRUSH -> {
-            // Pinceau organique souple
-            val steps = 28
-            for (i in 0 until steps) {
-                val t0 = i / steps.toFloat()
-                val t1 = (i + 1) / steps.toFloat()
-                val taper = sin(((t0 + t1) * 0.5f) * PI).toFloat().coerceIn(0.25f, 1f)
-                drawLine(
-                    color = color.copy(alpha = 0.92f),
-                    start = Offset(w * 0.06f + w * 0.88f * t0, waveY(t0)),
-                    end = Offset(w * 0.06f + w * 0.88f * t1, waveY(t1)),
-                    strokeWidth = 2.4.dp.toPx() + 4.4.dp.toPx() * taper,
-                    cap = StrokeCap.Round,
-                )
-            }
-        }
-
-        EsquisseConstants.BRUSH_MARKER -> {
-            // Feutre uniforme net
-            val path = Path().apply {
-                moveTo(w * 0.06f, waveY(0f))
-                for (i in 1..24) {
-                    val t = i / 24f
-                    lineTo(w * 0.06f + w * 0.88f * t, waveY(t))
-                }
-            }
-            drawPath(
-                path = path,
-                color = color,
-                style = Stroke(
-                    width = 3.8.dp.toPx(),
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round,
+    if (base.id == EsquisseConstants.BRUSH_SMUDGE) {
+        val steps = 24
+        for (i in 0..steps) {
+            val t = i / steps.toFloat()
+            val cx = w * 0.08f + w * 0.84f * t
+            val cy = waveY(t)
+            val fade = (1f - t * 0.78f).coerceIn(0.1f, 1f)
+            val r = 6.5.dp.toPx() * (1f - 0.25f * t)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(color.copy(alpha = 0.42f * fade), Color.Transparent),
+                    center = Offset(cx, cy),
+                    radius = r,
                 ),
+                radius = r,
+                center = Offset(cx, cy),
             )
         }
+        return
+    }
 
-        EsquisseConstants.BRUSH_SOFT -> {
-            // Pinceau doux / aérographe à halo dégradé
-            val steps = 22
-            for (i in 0..steps) {
-                val t = i / steps.toFloat()
-                val cx = w * 0.08f + w * 0.84f * t
-                val cy = waveY(t)
-                val r = 9.dp.toPx()
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(color.copy(alpha = 0.34f), Color.Transparent),
-                        center = Offset(cx, cy),
-                        radius = r,
-                    ),
-                    radius = r,
-                    center = Offset(cx, cy),
+    if (base.id == EsquisseConstants.BRUSH_WATERCOLOR) {
+        val path = Path().apply {
+            moveTo(w * 0.06f, waveY(0f))
+            for (i in 1..24) {
+                val t = i / 24f
+                lineTo(w * 0.06f + w * 0.88f * t, waveY(t))
+            }
+        }
+        drawPath(
+            path = path,
+            color = color.copy(alpha = 0.28f),
+            style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawPath(
+            path = path,
+            color = color.copy(alpha = 0.42f),
+            style = Stroke(width = 5.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        return
+    }
+
+    val steps = if (scatter > 0.2f) 26 else 36
+    val maxR = when (base.id) {
+        EsquisseConstants.BRUSH_AIRBRUSH -> 8.5.dp.toPx()
+        EsquisseConstants.BRUSH_SOFT -> 7.5.dp.toPx()
+        EsquisseConstants.BRUSH_CHARCOAL -> 5.0.dp.toPx()
+        EsquisseConstants.BRUSH_GOUACHE -> 4.6.dp.toPx()
+        EsquisseConstants.BRUSH_MECHANICAL_PENCIL -> 1.5.dp.toPx()
+        else -> 3.4.dp.toPx()
+    }
+
+    for (i in 0..steps) {
+        val t = i / steps.toFloat()
+        val taper = when (edge) {
+            BrushEdgeStyle.ROUND -> 1f
+            BrushEdgeStyle.SOFT -> sin(t * PI).toFloat().coerceIn(0.45f, 1f)
+            BrushEdgeStyle.TAPERED -> sin(t * PI).toFloat().coerceIn(0.12f, 1f)
+        }
+        val jx = if (scatter > 0.05f) cos(i * 2.3f) * scatter * 2.4.dp.toPx() else 0f
+        val jy = if (scatter > 0.05f) sin(i * 3.1f) * scatter * 2.0.dp.toPx()
+        else if (grain > 0.4f) (if (i % 2 == 0) 0.6f else -0.6f) else 0f
+        val cx = w * 0.07f + w * 0.86f * t + jx
+        val cy = (waveY(t) + jy).coerceIn(2f, h - 2f)
+        val r = (maxR * taper).coerceAtLeast(1.0.dp.toPx())
+        val grainAlpha = if (grain > 0.1f && i % 3 == 0) 1f - grain * 0.55f else 1f
+        val baseAlpha = (base.defaultOpacity * grainAlpha).coerceIn(0.15f, 1f)
+
+        if (aspect < 0.7f) {
+            rotate(degrees = 45f, pivot = Offset(cx, cy)) {
+                drawOval(
+                    color = color.copy(alpha = baseAlpha),
+                    topLeft = Offset(cx - r, cy - r * aspect),
+                    size = Size(r * 2f, (r * 2f * aspect).coerceAtLeast(1.5f)),
                 )
             }
-        }
-
-        EsquisseConstants.BRUSH_WATERCOLOR -> {
-            // Aquarelle : lavis translucide à bords légèrement pigmentés
-            val path = Path().apply {
-                moveTo(w * 0.06f, waveY(0f))
-                for (i in 1..24) {
-                    val t = i / 24f
-                    lineTo(w * 0.06f + w * 0.88f * t, waveY(t))
-                }
-            }
-            drawPath(
-                path = path,
-                color = color.copy(alpha = 0.28f),
-                style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-            )
-            drawPath(
-                path = path,
-                color = color.copy(alpha = 0.42f),
-                style = Stroke(width = 5.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-            )
-        }
-
-        EsquisseConstants.BRUSH_SMUDGE -> {
-            // Estompe : traînée fondue qui s'atténue vers la droite
-            val steps = 24
-            for (i in 0..steps) {
-                val t = i / steps.toFloat()
-                val cx = w * 0.08f + w * 0.84f * t
-                val cy = waveY(t)
-                val fade = (1f - t * 0.78f).coerceIn(0.1f, 1f)
-                val r = 6.5.dp.toPx() * (1f - 0.25f * t)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(color.copy(alpha = 0.42f * fade), Color.Transparent),
-                        center = Offset(cx, cy),
-                        radius = r,
-                    ),
-                    radius = r,
+        } else if (hardness < 0.35f) {
+            val haloR = r * (1.45f - hardness)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(color.copy(alpha = baseAlpha * 0.50f), Color.Transparent),
                     center = Offset(cx, cy),
-                )
-            }
+                    radius = haloR,
+                ),
+                radius = haloR,
+                center = Offset(cx, cy),
+            )
+        } else {
+            drawCircle(
+                color = color.copy(alpha = baseAlpha),
+                radius = r,
+                center = Offset(cx, cy),
+            )
         }
     }
 }

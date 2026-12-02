@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="creative_prompts">
+        <item>Gambar sebuah benda di atas meja dengan satu garis bersambung.</item>
+        <item>Sketsa tangan non-dominan Anda tanpa melihat kertas.</item>
+        <item>Tangkap cahaya dari jendela hanya menggunakan bayangan.</item>
+        <item>Ciptakan tanaman imajiner yang disusun dari 3 bentuk geometris.</item>
+        <item>Gambar cangkir atau gelas yang dilihat tepat dari atas.</item>
+        <item>Susun pemandangan tenang hanya menggunakan 3 tingkat abu-abu.</item>
+        <item>Ubah noda acak menjadi hewan atau makhluk.</item>
+        <item>Gambar sebuah bangunan dari ingatan sambil melebih-lebihkan tingginya.</item>
+        <item>Sketsa sepasang sepatu yang diletakkan di dekat pintu.</item>
+        <item>Isi halaman dengan 5 ekspresi wajah sederhana.</item>
+        <item>Gambar sepeda atau alat mekanis hanya dengan garis luar.</item>
+        <item>Bayangkan bagian depan toko kecil di lingkungan sekitar.</item>
+        <item>Pelajari lipatan kain atau pakaian yang kusut.</item>
+        <item>Gambar pohon musim dingin dengan fokus pada struktur cabangnya.</item>
+        <item>Buat rangkaian 4 awan dengan siluet yang berbeda.</item>
+        <item>Gambar sudut ruangan dengan perspektif intuitif.</item>
+        <item>Sketsa buah yang dibelah dua memperlihatkan biji atau intinya.</item>
+        <item>Rancang kartu pos dari tempat yang ingin Anda kunjungi untuk berjalan-jalan.</item>
+        <item>Gambar burung yang sedang beristirahat dengan sesedikit mungkin goresan.</item>
+        <item>Jelajahi empat tekstur: kulit kayu, batu, air tenang, dan dedaunan.</item>
+        <item>Gambar benda logam dengan mencari pantulan cahayanya yang terang.</item>
+        <item>Susun lukisan alam benda dengan 3 objek berukuran kontras.</item>
+        <item>Gambar sosok yang sedang bergerak dalam 10 goresan cepat.</item>
+        <item>Gambarkan buku terbuka dan bayangan di antara halamannya.</item>
+        <item>Gambar kunci atau gantungan kunci dengan pembingkaian sangat dekat.</item>
+        <item>Buat pola berulang yang terinspirasi dari daun atau ombak.</item>
+        <item>Gambar pemandangan dari jendela dalam bingkai panorama lebar.</item>
+        <item>Sketsa lampu menyala dan pendar lembut yang dipancarkannya.</item>
+        <item>Gambar serangga di bawah kaca pembesar dengan garis halus.</item>
+        <item>Bayangkan jembatan sederhana di atas sungai kecil.</item>
+        <item>Gambar hanya ruang negatif di sekitar sebuah kursi.</item>
+        <item>Buat potret diri cepat dari pantulan yang lembut.</item>
+    </string-array>
+</resources>

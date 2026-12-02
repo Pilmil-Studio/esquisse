@@ -71,6 +71,19 @@ std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
     if (!in.selection.whole) {
         appendSelection(buf, in.selection);
     }
+    const bool hasExtended =
+        in.params.grainAnchor != GrainAnchor::Stroke ||
+        in.params.fixedAspect != 1.0f ||
+        in.params.fixedAngle != 0.0f ||
+        in.params.mixRatio != 0.0f ||
+        in.params.tipShape != TipShape::Circle;
+    if (hasExtended) {
+        detail::appendU8(buf, static_cast<std::uint8_t>(in.params.grainAnchor));
+        detail::appendF32Le(buf, in.params.fixedAspect);
+        detail::appendF32Le(buf, in.params.fixedAngle);
+        detail::appendF32Le(buf, in.params.mixRatio);
+        detail::appendU8(buf, static_cast<std::uint8_t>(in.params.tipShape));
+    }
     return buf;
 }
 
@@ -151,6 +164,23 @@ bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload&
     if (version >= kStrokeBeginVersionSelection) {
         if (!readSelection(cursor, parsed.selection)) {
             return false;
+        }
+    }
+    if (cursor.remaining() >= 13u) {
+        std::uint8_t rawAnchor = 0;
+        if (!cursor.readU8(rawAnchor) || rawAnchor > static_cast<std::uint8_t>(GrainAnchor::Canvas) ||
+            !cursor.readF32Le(parsed.params.fixedAspect) || !isFiniteF32(parsed.params.fixedAspect) ||
+            !cursor.readF32Le(parsed.params.fixedAngle) || !isFiniteF32(parsed.params.fixedAngle) ||
+            !cursor.readF32Le(parsed.params.mixRatio) || !isFiniteF32(parsed.params.mixRatio)) {
+            return false;
+        }
+        parsed.params.grainAnchor = static_cast<GrainAnchor>(rawAnchor);
+        if (cursor.remaining() >= 1u) {
+            std::uint8_t rawTip = 0;
+            if (!cursor.readU8(rawTip) || rawTip > static_cast<std::uint8_t>(TipShape::DryBrush)) {
+                return false;
+            }
+            parsed.params.tipShape = static_cast<TipShape>(rawTip);
         }
     }
 
@@ -438,9 +468,15 @@ bool decodeImport(const std::vector<std::uint8_t>& buf, ImportPayload& out) {
 namespace {
 
 void appendSelection(std::vector<std::uint8_t>& buf, const SelectionDesc& sel) {
-    detail::appendU8(buf, sel.whole ? 1u : 0u);
     if (sel.whole) {
+        detail::appendU8(buf, 1u);
         return;
+    }
+    if (sel.featherPx > 0.0f) {
+        detail::appendU8(buf, 2u);
+        detail::appendF32Le(buf, sel.featherPx);
+    } else {
+        detail::appendU8(buf, 0u);
     }
     detail::appendU8(buf, sel.invert ? 1u : 0u);
     detail::appendU32Le(buf, static_cast<std::uint32_t>(sel.polys.size()));
@@ -456,11 +492,16 @@ void appendSelection(std::vector<std::uint8_t>& buf, const SelectionDesc& sel) {
 bool readSelection(detail::ByteCursor& cursor, SelectionDesc& out) {
     SelectionDesc sel;
     std::uint8_t whole = 0;
-    if (!cursor.readU8(whole) || whole > 1u) {
+    if (!cursor.readU8(whole) || whole > 2u) {
         return false;
     }
-    sel.whole = (whole != 0u);
+    sel.whole = (whole == 1u);
     if (!sel.whole) {
+        if (whole == 2u) {
+            if (!cursor.readF32Le(sel.featherPx) || !std::isfinite(sel.featherPx) || sel.featherPx < 0.0f) {
+                return false;
+            }
+        }
         std::uint8_t inv = 0;
         std::uint32_t count = 0;
         if (!cursor.readU8(inv) || inv > 1u || !cursor.readU32Le(count) || count > kSelectionMaxPolygons) {
@@ -561,6 +602,340 @@ bool decodeTransform(const std::vector<std::uint8_t>& buf, TransformRecord& out)
         }
     }
     if (!readSelection(cursor, parsed.selection) || cursor.remaining() != 0) {
+        return false;
+    }
+    out = std::move(parsed);
+    return true;
+}
+
+namespace {
+
+void appendTilePatches(std::vector<std::uint8_t>& buf, const std::vector<TilePatchEntry>& tiles) {
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(tiles.size()));
+    for (const auto& t : tiles) {
+        detail::appendU32Le(buf, t.tx);
+        detail::appendU32Le(buf, t.ty);
+        detail::appendU8(buf, t.kind);
+        detail::appendU32Le(buf, t.uniform);
+        detail::appendU32Le(buf, static_cast<std::uint32_t>(t.data.size()));
+        if (!t.data.empty()) {
+            buf.insert(buf.end(), t.data.begin(), t.data.end());
+        }
+    }
+}
+
+bool readTilePatches(detail::ByteCursor& cursor, std::vector<TilePatchEntry>& out) {
+    std::uint32_t count = 0;
+    if (!cursor.readU32Le(count) || count > 4096u) {
+        return false;
+    }
+    out.resize(count);
+    for (auto& t : out) {
+        std::uint32_t ux = 0, uy = 0, dataLen = 0;
+        if (!cursor.readU32Le(ux) || !cursor.readU32Le(uy) ||
+            ux > 0xFFFFu || uy > 0xFFFFu ||
+            !cursor.readU8(t.kind) || t.kind > 3u ||
+            !cursor.readU32Le(t.uniform) ||
+            !cursor.readU32Le(dataLen) || dataLen > cursor.remaining()) {
+            return false;
+        }
+        t.tx = static_cast<std::uint16_t>(ux);
+        t.ty = static_cast<std::uint16_t>(uy);
+        t.data.resize(dataLen);
+        if (dataLen > 0u && !cursor.readBytes(t.data.data(), dataLen)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
+std::vector<std::uint8_t> encodeSelectiveUndo(const SelectiveUndoRecord& in) {
+    std::vector<std::uint8_t> buf;
+    detail::appendU8(buf, kSelectionRecordVersion);
+    detail::appendU32Le(buf, in.targetStep);
+    detail::appendU32Le(buf, in.layerId);
+    appendTilePatches(buf, in.tiles);
+    return buf;
+}
+
+bool decodeSelectiveUndo(const std::vector<std::uint8_t>& buf, SelectiveUndoRecord& out) {
+    detail::ByteCursor cursor(buf.data(), buf.size());
+    std::uint8_t v = 0;
+    SelectiveUndoRecord parsed;
+    if (!cursor.readU8(v) || v != kSelectionRecordVersion ||
+        !cursor.readU32Le(parsed.targetStep) || !cursor.readU32Le(parsed.layerId) ||
+        !readTilePatches(cursor, parsed.tiles) || cursor.remaining() != 0u) {
+        return false;
+    }
+    out = std::move(parsed);
+    return true;
+}
+
+std::vector<std::uint8_t> encodeForkLayer(const ForkLayerRecord& in) {
+    std::vector<std::uint8_t> buf;
+    detail::appendU8(buf, kSelectionRecordVersion);
+    detail::appendU32Le(buf, in.step);
+    detail::appendU32Le(buf, in.sourceLayerId);
+    detail::appendU32Le(buf, in.newLayerId);
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(in.insertIndex));
+    detail::appendF32Le(buf, in.opacity);
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(in.blendMode));
+    detail::appendU8(buf, in.flags);
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(in.name.size()));
+    buf.insert(buf.end(), in.name.begin(), in.name.end());
+    appendTilePatches(buf, in.tiles);
+    return buf;
+}
+
+bool decodeForkLayer(const std::vector<std::uint8_t>& buf, ForkLayerRecord& out) {
+    detail::ByteCursor cursor(buf.data(), buf.size());
+    std::uint8_t v = 0;
+    std::uint32_t idx = 0, bm = 0, nameLen = 0;
+    ForkLayerRecord parsed;
+    if (!cursor.readU8(v) || v != kSelectionRecordVersion ||
+        !cursor.readU32Le(parsed.step) || !cursor.readU32Le(parsed.sourceLayerId) ||
+        !cursor.readU32Le(parsed.newLayerId) || !cursor.readU32Le(idx) ||
+        !cursor.readF32Le(parsed.opacity) || !std::isfinite(parsed.opacity) ||
+        !cursor.readU32Le(bm) || !cursor.readU8(parsed.flags) ||
+        !cursor.readU32Le(nameLen) || nameLen > 4096u || nameLen > cursor.remaining()) {
+        return false;
+    }
+    parsed.insertIndex = static_cast<std::int32_t>(idx);
+    parsed.blendMode = static_cast<std::int32_t>(bm);
+    parsed.name.resize(nameLen);
+    if (nameLen > 0u && !cursor.readBytes(&parsed.name[0], nameLen)) {
+        return false;
+    }
+    if (!readTilePatches(cursor, parsed.tiles) || cursor.remaining() != 0u) {
+        return false;
+    }
+    out = std::move(parsed);
+    return true;
+}
+
+std::vector<std::uint8_t> encodeLayerExtra(const LayerExtraRecord& in) {
+    std::vector<std::uint8_t> buf;
+    detail::appendU8(buf, kSelectionRecordVersion);
+    detail::appendU8(buf, in.op);
+    detail::appendU32Le(buf, in.layerId);
+    return buf;
+}
+
+bool decodeLayerExtra(const std::vector<std::uint8_t>& buf, LayerExtraRecord& out) {
+    detail::ByteCursor cursor(buf.data(), buf.size());
+    std::uint8_t v = 0;
+    LayerExtraRecord parsed;
+    if (!cursor.readU8(v) || v != kSelectionRecordVersion ||
+        !cursor.readU8(parsed.op) || !cursor.readU32Le(parsed.layerId) ||
+        cursor.remaining() != 0u) {
+        return false;
+    }
+    out = parsed;
+    return true;
+}
+
+std::vector<std::uint8_t> encodeAdjustColor(const AdjustColorRecord& in) {
+    std::vector<std::uint8_t> buf;
+    detail::appendU8(buf, kSelectionRecordVersion);
+    detail::appendU32Le(buf, in.layerId);
+    detail::appendF32Le(buf, in.hueDeg);
+    detail::appendF32Le(buf, in.saturation);
+    detail::appendF32Le(buf, in.lightness);
+    detail::appendF32Le(buf, in.contrast);
+    detail::appendF32Le(buf, in.blurPx);
+    appendSelection(buf, in.selection);
+    return buf;
+}
+
+bool decodeAdjustColor(const std::vector<std::uint8_t>& buf, AdjustColorRecord& out) {
+    detail::ByteCursor cursor(buf.data(), buf.size());
+    std::uint8_t v = 0;
+    AdjustColorRecord parsed;
+    if (!cursor.readU8(v) || v != kSelectionRecordVersion ||
+        !cursor.readU32Le(parsed.layerId) ||
+        !cursor.readF32Le(parsed.hueDeg) || !cursor.readF32Le(parsed.saturation) ||
+        !cursor.readF32Le(parsed.lightness) || !cursor.readF32Le(parsed.contrast) ||
+        !cursor.readF32Le(parsed.blurPx) ||
+        !readSelection(cursor, parsed.selection) || cursor.remaining() != 0u) {
+        return false;
+    }
+    out = std::move(parsed);
+    return true;
+}
+
+std::vector<std::uint8_t> encodeGradient(const GradientRecord& in) {
+    std::vector<std::uint8_t> buf;
+    detail::appendU8(buf, kSelectionRecordVersion);
+    detail::appendU32Le(buf, in.layerId);
+    detail::appendF32Le(buf, in.x0);
+    detail::appendF32Le(buf, in.y0);
+    detail::appendF32Le(buf, in.x1);
+    detail::appendF32Le(buf, in.y1);
+    detail::appendU32Le(buf, in.color0);
+    detail::appendU32Le(buf, in.color1);
+    detail::appendU8(buf, in.type);
+    appendSelection(buf, in.selection);
+    return buf;
+}
+
+bool decodeGradient(const std::vector<std::uint8_t>& buf, GradientRecord& out) {
+    detail::ByteCursor cursor(buf.data(), buf.size());
+    std::uint8_t v = 0;
+    GradientRecord parsed;
+    if (!cursor.readU8(v) || v != kSelectionRecordVersion ||
+        !cursor.readU32Le(parsed.layerId) ||
+        !cursor.readF32Le(parsed.x0) || !cursor.readF32Le(parsed.y0) ||
+        !cursor.readF32Le(parsed.x1) || !cursor.readF32Le(parsed.y1) ||
+        !cursor.readU32Le(parsed.color0) || !cursor.readU32Le(parsed.color1) ||
+        !cursor.readU8(parsed.type) ||
+        !readSelection(cursor, parsed.selection) || cursor.remaining() != 0u) {
+        return false;
+    }
+    out = std::move(parsed);
+    return true;
+}
+
+std::vector<std::uint8_t> encodePattern(const PatternRecord& in) {
+    std::vector<std::uint8_t> buf;
+    detail::appendU8(buf, kSelectionRecordVersion);
+    detail::appendU32Le(buf, in.layerId);
+    detail::appendU8(buf, in.patternId);
+    detail::appendF32Le(buf, in.scale);
+    detail::appendF32Le(buf, in.angleDeg);
+    detail::appendU32Le(buf, in.argb);
+    appendSelection(buf, in.selection);
+    return buf;
+}
+
+bool decodePattern(const std::vector<std::uint8_t>& buf, PatternRecord& out) {
+    detail::ByteCursor cursor(buf.data(), buf.size());
+    std::uint8_t v = 0;
+    PatternRecord parsed;
+    if (!cursor.readU8(v) || v != kSelectionRecordVersion ||
+        !cursor.readU32Le(parsed.layerId) || !cursor.readU8(parsed.patternId) ||
+        !cursor.readF32Le(parsed.scale) || !cursor.readF32Le(parsed.angleDeg) ||
+        !cursor.readU32Le(parsed.argb) ||
+        !readSelection(cursor, parsed.selection) || cursor.remaining() != 0u) {
+        return false;
+    }
+    out = std::move(parsed);
+    return true;
+}
+
+std::vector<std::uint8_t> encodeTransformMesh(const TransformMeshRecord& in) {
+    std::vector<std::uint8_t> buf;
+    detail::appendU8(buf, kSelectionRecordVersion);
+    detail::appendU32Le(buf, in.layerId);
+    for (float v : in.xy) {
+        detail::appendF32Le(buf, v);
+    }
+    appendSelection(buf, in.selection);
+    return buf;
+}
+
+bool decodeTransformMesh(const std::vector<std::uint8_t>& buf, TransformMeshRecord& out) {
+    detail::ByteCursor cursor(buf.data(), buf.size());
+    std::uint8_t v = 0;
+    TransformMeshRecord parsed;
+    if (!cursor.readU8(v) || v != kSelectionRecordVersion || !cursor.readU32Le(parsed.layerId)) {
+        return false;
+    }
+    for (float& val : parsed.xy) {
+        if (!cursor.readF32Le(val) || !std::isfinite(val)) {
+            return false;
+        }
+    }
+    if (!readSelection(cursor, parsed.selection) || cursor.remaining() != 0u) {
+        return false;
+    }
+    out = std::move(parsed);
+    return true;
+}
+
+std::vector<std::uint8_t> encodeText(const TextRecord& in) {
+    std::vector<std::uint8_t> buf;
+    detail::appendU8(buf, kSelectionRecordVersion);
+    detail::appendU32Le(buf, in.layerId);
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(in.x0));
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(in.y0));
+    detail::appendU32Le(buf, in.w);
+    detail::appendU32Le(buf, in.h);
+    detail::appendU32Le(buf, in.argb);
+    detail::appendU32Le(buf, in.rawBytes);
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(in.lz4Alpha.size()));
+    buf.insert(buf.end(), in.lz4Alpha.begin(), in.lz4Alpha.end());
+    appendSelection(buf, in.selection);
+    return buf;
+}
+
+bool decodeText(const std::vector<std::uint8_t>& buf, TextRecord& out) {
+    detail::ByteCursor cursor(buf.data(), buf.size());
+    std::uint8_t version = 0;
+    std::uint32_t ux0 = 0, uy0 = 0, compLen = 0;
+    TextRecord parsed;
+    if (!cursor.readU8(version) || version != kSelectionRecordVersion ||
+        !cursor.readU32Le(parsed.layerId) ||
+        !cursor.readU32Le(ux0) || !cursor.readU32Le(uy0) ||
+        !cursor.readU32Le(parsed.w) || !cursor.readU32Le(parsed.h) ||
+        !cursor.readU32Le(parsed.argb) || !cursor.readU32Le(parsed.rawBytes) ||
+        !cursor.readU32Le(compLen) || compLen > cursor.remaining()) {
+        return false;
+    }
+    parsed.x0 = static_cast<std::int32_t>(ux0);
+    parsed.y0 = static_cast<std::int32_t>(uy0);
+    if (static_cast<std::uint64_t>(parsed.w) * parsed.h != parsed.rawBytes ||
+        parsed.rawBytes > (64u * 1024u * 1024u)) {
+        return false;
+    }
+    parsed.lz4Alpha.resize(compLen);
+    if (compLen > 0u && !cursor.readBytes(parsed.lz4Alpha.data(), compLen)) {
+        return false;
+    }
+    if (!readSelection(cursor, parsed.selection) || cursor.remaining() != 0u) {
+        return false;
+    }
+    out = std::move(parsed);
+    return true;
+}
+
+std::vector<std::uint8_t> encodeLiquify(const LiquifyRecord& in) {
+    std::vector<std::uint8_t> buf;
+    detail::appendU8(buf, kSelectionRecordVersion);
+    detail::appendU32Le(buf, in.layerId);
+    detail::appendU8(buf, in.mode);
+    detail::appendF32Le(buf, in.radiusPx);
+    detail::appendF32Le(buf, in.strength);
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(in.xy.size() / 2u));
+    for (float v : in.xy) {
+        detail::appendF32Le(buf, v);
+    }
+    appendSelection(buf, in.selection);
+    return buf;
+}
+
+bool decodeLiquify(const std::vector<std::uint8_t>& buf, LiquifyRecord& out) {
+    detail::ByteCursor cursor(buf.data(), buf.size());
+    std::uint8_t version = 0;
+    std::uint32_t count = 0;
+    LiquifyRecord parsed;
+    if (!cursor.readU8(version) || version != kSelectionRecordVersion ||
+        !cursor.readU32Le(parsed.layerId) ||
+        !cursor.readU8(parsed.mode) || parsed.mode > 3u ||
+        !cursor.readF32Le(parsed.radiusPx) || !std::isfinite(parsed.radiusPx) || parsed.radiusPx <= 0.0f ||
+        !cursor.readF32Le(parsed.strength) || !std::isfinite(parsed.strength) ||
+        !cursor.readU32Le(count) || count == 0u || count > 20000u ||
+        static_cast<std::size_t>(count) > cursor.remaining() / 8u) {
+        return false;
+    }
+    parsed.xy.resize(static_cast<std::size_t>(count) * 2u);
+    for (float& v : parsed.xy) {
+        if (!cursor.readF32Le(v) || !std::isfinite(v)) {
+            return false;
+        }
+    }
+    if (!readSelection(cursor, parsed.selection) || cursor.remaining() != 0u) {
         return false;
     }
     out = std::move(parsed);

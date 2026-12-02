@@ -159,6 +159,21 @@ class TransformGesture(
         }
     }
 
+    /** Grille 3×3 transformée par l'état affine courant (18 flottants : ligne par ligne). */
+    fun writeMesh3x3(out18: FloatArray) {
+        val m = FloatArray(6)
+        writeMatrix(m)
+        for (r in 0 until 3) {
+            val y = frameY + frameH * (r * 0.5f)
+            for (c in 0 until 3) {
+                val x = frameX + frameW * (c * 0.5f)
+                val idx = (r * 3 + c) * 2
+                out18[idx] = m[0] * x + m[2] * y + m[4]
+                out18[idx + 1] = m[1] * x + m[3] * y + m[5]
+            }
+        }
+    }
+
     /** Poignée de rotation : au-dessus du milieu du bord haut, à [offset] (pixels de toile) du cadre. */
     fun writeRotationHandle(offset: Double, out: FloatArray) {
         val ex = cos(angle)

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="creative_prompts">
+        <item>Desenhe um objeto sobre a mesa em uma única linha contínua.</item>
+        <item>Esboce sua mão não dominante sem olhar para a folha.</item>
+        <item>Capture a luz de uma janela usando apenas sombras.</item>
+        <item>Invente uma planta imaginária a partir de 3 formas geométricas.</item>
+        <item>Desenhe uma caneca ou copo visto diretamente de cima.</item>
+        <item>Componha uma paisagem calma usando apenas 3 tons de cinza.</item>
+        <item>Transforme uma mancha aleatória em um animal ou criatura.</item>
+        <item>Desenhe um prédio de memória exagerando sua altura.</item>
+        <item>Esboce um par de sapatos descansando perto da porta.</item>
+        <item>Preencha a página com 5 expressões faciais simples.</item>
+        <item>Desenhe uma bicicleta ou ferramenta mecânica usando apenas contornos.</item>
+        <item>Imagine a fachada de uma pequena loja de bairro.</item>
+        <item>Estude as dobras de um tecido ou roupa amassada.</item>
+        <item>Desenhe uma árvore de inverno focando na estrutura dos galhos.</item>
+        <item>Crie uma série de 4 nuvens com silhuetas distintas.</item>
+        <item>Desenhe o canto de um cômodo em perspectiva intuitiva.</item>
+        <item>Esboce uma fruta cortada ao meio mostrando suas sementes ou caroço.</item>
+        <item>Crie um cartão-postal de um lugar onde você gostaria de caminhar.</item>
+        <item>Desenhe um pássaro em repouso com o menor número possível de traços.</item>
+        <item>Explore quatro texturas: casca de árvore, pedra, água parada e folhagem.</item>
+        <item>Desenhe um objeto metálico observando seus brilhos intensos.</item>
+        <item>Componha uma natureza-morta com 3 objetos de tamanhos contrastantes.</item>
+        <item>Desenhe uma figura em movimento em 10 traços rápidos.</item>
+        <item>Retrate um livro aberto e as sombras entre suas páginas.</item>
+        <item>Desenhe uma chave ou chaveiro com um enquadramento bem fechado.</item>
+        <item>Crie um padrão repetitivo inspirado em folhas ou ondas.</item>
+        <item>Desenhe o que você vê pela janela em um quadro panorâmico amplo.</item>
+        <item>Esboce uma luminária acesa e o halo suave que ela projeta.</item>
+        <item>Desenhe um inseto visto sob uma lupa com um traço fino.</item>
+        <item>Imagine uma pequena ponte sobre um riacho.</item>
+        <item>Desenhe apenas os espaços negativos ao redor de uma cadeira.</item>
+        <item>Faça um autorretrato rápido a partir de um reflexo suave.</item>
+    </string-array>
+</resources>

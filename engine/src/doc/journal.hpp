@@ -26,6 +26,15 @@ enum class RecordType : std::uint8_t {
     TRANSFORM = 10,
     SELECTION_ERASE = 11,
     SELECTION_TO_LAYER = 12,
+    SELECTIVE_UNDO = 13,
+    FORK_LAYER = 14,
+    LAYER_EXTRA = 15,
+    ADJUST_COLOR = 16,
+    GRADIENT = 17,
+    PATTERN = 18,
+    TRANSFORM_MESH = 19,
+    TEXT = 20,
+    LIQUIFY = 21,
 };
 
 bool isValidRecordType(std::uint8_t raw);

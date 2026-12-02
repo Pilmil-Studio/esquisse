@@ -24,15 +24,20 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Deselect
 import androidx.compose.material.icons.filled.Gesture
+import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.InvertColors
 import androidx.compose.material.icons.filled.OpenWith
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -68,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.atelier.SelectionController
 import fr.pilmil.esquisse.atelier.SelectionMode
+import fr.pilmil.esquisse.atelier.SelectionShape
 import fr.pilmil.esquisse.input.ViewTransform
 
 /** Vrai si l'utilisateur a réduit ou coupé les animations du système : les fourmis s'arrêtent alors. */
@@ -165,24 +171,49 @@ fun SelectionOverlay(
             }
 
             if (gesture != null) {
-                val corners = FloatArray(8)
-                gesture.writeCorners(corners)
-                val quad = Path()
-                for (i in 0 until 4) {
-                    val p = project(corners[2 * i], corners[2 * i + 1])
-                    if (i == 0) quad.moveTo(p.x, p.y) else quad.lineTo(p.x, p.y)
-                }
-                quad.close()
-                drawPath(quad, Color(0xAA000000), style = Stroke(3.5.dp.toPx()))
-                drawPath(quad, EsquisseColors.StudioAccent, style = Stroke(2.dp.toPx()))
+                if (controller.meshMode) {
+                    val pts = controller.meshPoints
+                    val gridPath = Path()
+                    for (r in 0 until 3) {
+                        for (c in 0 until 3) {
+                            val idx = (r * 3 + c) * 2
+                            val p = project(pts[idx], pts[idx + 1])
+                            if (c == 0) gridPath.moveTo(p.x, p.y) else gridPath.lineTo(p.x, p.y)
+                        }
+                    }
+                    for (c in 0 until 3) {
+                        for (r in 0 until 3) {
+                            val idx = (r * 3 + c) * 2
+                            val p = project(pts[idx], pts[idx + 1])
+                            if (r == 0) gridPath.moveTo(p.x, p.y) else gridPath.lineTo(p.x, p.y)
+                        }
+                    }
+                    drawPath(gridPath, Color(0xAA000000), style = Stroke(3.5.dp.toPx()))
+                    drawPath(gridPath, EsquisseColors.StudioAccent, style = Stroke(2.dp.toPx()))
+                    val indices = if (controller.quadMode) intArrayOf(0, 2, 6, 8) else intArrayOf(0, 1, 2, 3, 4, 5, 6, 7, 8)
+            for (i in indices) {
+                        drawHandle(project(pts[2 * i], pts[2 * i + 1]), 8.dp.toPx())
+                    }
+                } else {
+                    val corners = FloatArray(8)
+                    gesture.writeCorners(corners)
+                    val quad = Path()
+                    for (i in 0 until 4) {
+                        val p = project(corners[2 * i], corners[2 * i + 1])
+                        if (i == 0) quad.moveTo(p.x, p.y) else quad.lineTo(p.x, p.y)
+                    }
+                    quad.close()
+                    drawPath(quad, Color(0xAA000000), style = Stroke(3.5.dp.toPx()))
+                    drawPath(quad, EsquisseColors.StudioAccent, style = Stroke(2.dp.toPx()))
 
-                val rot = FloatArray(2)
-                gesture.writeRotationHandle(controller.rotationOffset(transform.zoom), rot)
-                val top = project((corners[0] + corners[2]) * 0.5f, (corners[1] + corners[3]) * 0.5f)
-                val rotP = project(rot[0], rot[1])
-                drawLine(EsquisseColors.StudioAccent, top, rotP, strokeWidth = 2.dp.toPx())
-                drawHandle(rotP, 9.dp.toPx())
-                for (i in 0 until 4) drawHandle(project(corners[2 * i], corners[2 * i + 1]), 8.dp.toPx())
+                    val rot = FloatArray(2)
+                    gesture.writeRotationHandle(controller.rotationOffset(transform.zoom), rot)
+                    val top = project((corners[0] + corners[2]) * 0.5f, (corners[1] + corners[3]) * 0.5f)
+                    val rotP = project(rot[0], rot[1])
+                    drawLine(EsquisseColors.StudioAccent, top, rotP, strokeWidth = 2.dp.toPx())
+                    drawHandle(rotP, 9.dp.toPx())
+                    for (i in 0 until 4) drawHandle(project(corners[2 * i], corners[2 * i + 1]), 8.dp.toPx())
+                }
             }
         }
     }
@@ -215,6 +246,20 @@ fun SelectionBar(controller: SelectionController, modifier: Modifier = Modifier)
     val mode = controller.mode
     FloatingBar(modifier) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+            when (controller.shape) {
+                SelectionShape.LASSO -> BarButton(Icons.Default.Gesture, stringResource(R.string.sel_shape_lasso)) {
+                    controller.cycleShape()
+                }
+                SelectionShape.RECT -> BarButton(Icons.Default.CropSquare, stringResource(R.string.sel_shape_rect), highlighted = true) {
+                    controller.cycleShape()
+                }
+                SelectionShape.ELLIPSE -> BarButton(Icons.Default.RadioButtonUnchecked, stringResource(R.string.sel_shape_ellipse), highlighted = true) {
+                    controller.cycleShape()
+                }
+                SelectionShape.WAND -> BarButton(Icons.Default.AutoFixHigh, stringResource(R.string.sel_shape_wand), highlighted = true) {
+                    controller.cycleShape()
+                }
+            }
             when (mode) {
                 SelectionMode.NEW -> BarButton(
                     Icons.Default.Gesture, stringResource(R.string.sel_mode_new), highlighted = false,
@@ -245,6 +290,19 @@ fun SelectionBar(controller: SelectionController, modifier: Modifier = Modifier)
             BarButton(Icons.Default.Delete, stringResource(R.string.sel_erase), enabled = hasSelection) {
                 controller.erase()
             }
+            BarButton(
+                Icons.Default.BlurOn,
+                stringResource(R.string.sel_feather),
+                highlighted = controller.featherPx > 0f,
+                enabled = hasSelection,
+            ) {
+                val next = when {
+                    controller.featherPx < 1f -> 8f
+                    controller.featherPx < 15f -> 20f
+                    else -> 0f
+                }
+                controller.setSelectionFeather(next)
+            }
             BarButton(Icons.Default.Check, stringResource(R.string.sel_done), highlighted = true) { controller.finish() }
         }
     }
@@ -263,6 +321,17 @@ fun TransformBar(controller: SelectionController, modifier: Modifier = Modifier)
                 Icons.Default.SwapVert, stringResource(R.string.xf_mirror_v),
                 description = stringResource(R.string.xf_mirror_v_cd),
             ) { controller.mirrorVertical() }
+            BarButton(
+                Icons.Default.CropSquare,
+                stringResource(R.string.xf_quad),
+                highlighted = controller.quadMode,
+            ) { controller.toggleQuadMode() }
+            BarButton(
+                Icons.Default.GridOn,
+                stringResource(R.string.xf_mesh),
+                highlighted = controller.meshMode && !controller.quadMode,
+                description = stringResource(R.string.xf_mesh_cd),
+            ) { controller.toggleMeshMode() }
             BarButton(Icons.Default.Close, stringResource(R.string.action_cancel)) { controller.cancelTransform() }
             BarButton(Icons.Default.Check, stringResource(R.string.xf_apply), highlighted = true) {
                 controller.commitTransform()

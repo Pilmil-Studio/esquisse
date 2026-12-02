@@ -18,12 +18,15 @@
 #include "doc/checkpointer.hpp"
 #include "doc/posix_io.hpp"
 #include "core/HistoryPreview.hpp"
+#include "core/TextRasterizer.hpp"
 #include "formats/FormatTypes.hpp"
+#include "formats/GifWriter.hpp"
 #include "formats/JpegWriter.hpp"
 #include "formats/OraCodec.hpp"
 #include "formats/PngCodec.hpp"
 #include "formats/Premul.hpp"
 #include "formats/PsdReader.hpp"
+#include "formats/PsdWriter.hpp"
 #include "lz4/lz4.h"
 #include "render_cpu/CpuRenderBackend.hpp"
 #include "render_cpu/PixelMath.hpp"
@@ -127,6 +130,11 @@ BlendMode toBlendModeLocal(int mode) noexcept {
     case ES_BLEND_OVERLAY: return BlendMode::Overlay;
     case ES_BLEND_DARKEN: return BlendMode::Darken;
     case ES_BLEND_LIGHTEN: return BlendMode::Lighten;
+    case ES_BLEND_COLOR_DODGE: return BlendMode::ColorDodge;
+    case ES_BLEND_ADD: return BlendMode::Add;
+    case ES_BLEND_SOFT_LIGHT: return BlendMode::SoftLight;
+    case ES_BLEND_HUE: return BlendMode::Hue;
+    case ES_BLEND_COLOR: return BlendMode::Color;
     default: return BlendMode::Normal;
     }
 }
@@ -424,6 +432,13 @@ bool isCompletedStepRecord(RecordType t, bool& inStroke) noexcept {
     case RecordType::TRANSFORM:
     case RecordType::SELECTION_ERASE:
     case RecordType::SELECTION_TO_LAYER:
+    case RecordType::SELECTIVE_UNDO:
+    case RecordType::FORK_LAYER:
+    case RecordType::LAYER_EXTRA:
+    case RecordType::ADJUST_COLOR:
+    case RecordType::GRADIENT:
+    case RecordType::PATTERN:
+    case RecordType::TRANSFORM_MESH:
         inStroke = false;
         return true;
     default:
@@ -728,6 +743,8 @@ struct Engine::TimelapseState {
     std::size_t cursor = 0;
     int totalSteps = 0;
     int completedSteps = 0;
+    int startStep = 0;
+    int endStep = -1;
     int maxSide = 0;
     int strokesPerFrame = 1;
     bool finished = false;
@@ -806,7 +823,12 @@ void Engine::composeTileRowsWithScratch(int tx, int ty, int ly0, int ly1,
         if (!layer.visible || layer.opacity <= 0.0f) {
             continue;
         }
-        const std::uint8_t opByte = pixel_math::floatToByte(layer.opacity);
+        std::uint32_t tintRgb = 0u;
+        float opacityMul = 1.0f;
+        if (!shouldComposeLayer(layer.id, tintRgb, opacityMul)) {
+            continue;
+        }
+        const std::uint8_t opByte = pixel_math::floatToByte(std::clamp(layer.opacity * opacityMul, 0.0f, 1.0f));
         if (opByte == 0u) {
             continue;
         }
@@ -835,6 +857,18 @@ void Engine::composeTileRowsWithScratch(int tx, int ty, int ly0, int ly1,
         }
 
         tileStore_->read(key, layerTile.data());
+        if (tintRgb != 0u) {
+            const std::uint32_t tr = (tintRgb >> 16u) & 0xFFu;
+            const std::uint32_t tg = (tintRgb >> 8u) & 0xFFu;
+            const std::uint32_t tb = tintRgb & 0xFFu;
+            for (std::size_t p = pStart; p < pEnd; p += 4u) {
+                const std::uint32_t a = layerTile[p + 3u];
+                if (a == 0u) continue;
+                layerTile[p + 0u] = static_cast<std::uint8_t>((tr * a + 127u) / 255u);
+                layerTile[p + 1u] = static_cast<std::uint8_t>((tg * a + 127u) / 255u);
+                layerTile[p + 2u] = static_cast<std::uint8_t>((tb * a + 127u) / 255u);
+            }
+        }
         const BlendMode mode = toBlendModeLocal(layer.blend_mode);
 
         for (std::size_t p = pStart; p < pEnd; p += 4u) {
@@ -937,7 +971,12 @@ int Engine::pickColor(float cx, float cy, std::uint32_t* outArgb) {
         if (!layer.visible || layer.opacity <= 0.0f) {
             continue;
         }
-        const std::uint8_t opByte = pixel_math::floatToByte(layer.opacity);
+        std::uint32_t tintRgb = 0u;
+        float opacityMul = 1.0f;
+        if (!shouldComposeLayer(layer.id, tintRgb, opacityMul)) {
+            continue;
+        }
+        const std::uint8_t opByte = pixel_math::floatToByte(std::clamp(layer.opacity * opacityMul, 0.0f, 1.0f));
         if (opByte == 0u) {
             continue;
         }
@@ -989,6 +1028,47 @@ int Engine::pickColor(float cx, float cy, std::uint32_t* outArgb) {
 
     std::uint8_t straight[4]{};
     formats::premulToStraight(px, straight);
+    *outArgb = (static_cast<std::uint32_t>(straight[3]) << 24) |
+               (static_cast<std::uint32_t>(straight[0]) << 16) |
+               (static_cast<std::uint32_t>(straight[1]) << 8) |
+               static_cast<std::uint32_t>(straight[2]);
+    return ES_OK;
+}
+
+int Engine::pickColorLayer(float cx, float cy, int layerId, std::uint32_t* outArgb) {
+    if (!docOpen_ || !tileStore_) {
+        return ES_ERR_STATE;
+    }
+    if (outArgb == nullptr || !std::isfinite(cx) || !std::isfinite(cy)) {
+        return ES_ERR_ARGUMENT;
+    }
+    const int ix = static_cast<int>(std::floor(cx));
+    const int iy = static_cast<int>(std::floor(cy));
+    if (ix < 0 || iy < 0 || ix >= static_cast<int>(cfg_.canvas_w) || iy >= static_cast<int>(cfg_.canvas_h)) {
+        return ES_ERR_ARGUMENT;
+    }
+    const int targetId = layerId < 0 ? static_cast<int>(activeLayerId_) : layerId;
+    if (findLayerIndex(static_cast<std::uint32_t>(targetId)) < 0) {
+        return ES_ERR_ARGUMENT;
+    }
+    if (backendReady()) {
+        flushAndCollectReadbacks();
+    }
+    const int tx = ix / kTileSize;
+    const int ty = iy / kTileSize;
+    const TileKey key = makeTileKey(static_cast<std::uint16_t>(targetId),
+                                    static_cast<std::uint16_t>(tx),
+                                    static_cast<std::uint16_t>(ty));
+    if (tileStore_->state(key) == TileState::Empty) {
+        *outArgb = 0u;
+        return ES_OK;
+    }
+    const int lx = ix - tx * kTileSize;
+    const int ly = iy - ty * kTileSize;
+    const std::size_t pxOff = (static_cast<std::size_t>(ly) * kTileSize + static_cast<std::size_t>(lx)) * 4u;
+    tileStore_->read(key, scratchTileA_.data());
+    std::uint8_t straight[4]{};
+    formats::premulToStraight(scratchTileA_.data() + pxOff, straight);
     *outArgb = (static_cast<std::uint32_t>(straight[3]) << 24) |
                (static_cast<std::uint32_t>(straight[0]) << 16) |
                (static_cast<std::uint32_t>(straight[1]) << 8) |
@@ -1087,7 +1167,10 @@ int Engine::executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t
     const int r2 = radius * radius;
     const float tolScaled = tolerance * 255.0f + 1e-4f;
 
-    const std::uint16_t refLid = static_cast<std::uint16_t>(layerId);
+    const std::int32_t refSourceId = (!referenceAll && referenceLayerId_ >= 0 && findLayerIndex(referenceLayerId_) >= 0)
+        ? referenceLayerId_
+        : static_cast<std::int32_t>(layerId);
+    const std::uint16_t refLid = static_cast<std::uint16_t>(refSourceId);
     RefTileCache refCache(cw, ch, [this, referenceAll, refLid](int tx, int ty, std::uint8_t* dst) {
         if (referenceAll) {
             composeTile(tx, ty, dst, false);
@@ -1535,6 +1618,436 @@ int Engine::fill(float cx, float cy, std::uint32_t argb, float tolerance, int ga
     return ES_OK;
 }
 
+int Engine::selectionMagicWand(float cx, float cy, float tolerance, int gapPx, bool referenceAll, int mode) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    if (!std::isfinite(cx) || !std::isfinite(cy) || !std::isfinite(tolerance) ||
+        tolerance < 0.0f || tolerance > 1.0f || gapPx < 0) {
+        return ES_ERR_ARGUMENT;
+    }
+    (void)gapPx;
+    const int cw = static_cast<int>(cfg_.canvas_w);
+    const int ch = static_cast<int>(cfg_.canvas_h);
+    const int seedX = static_cast<int>(std::floor(cx));
+    const int seedY = static_cast<int>(std::floor(cy));
+    if (seedX < 0 || seedX >= cw || seedY < 0 || seedY >= ch) {
+        return ES_ERR_ARGUMENT;
+    }
+
+    flushAndCollectReadbacks();
+
+    const std::int32_t refSourceId = (!referenceAll && referenceLayerId_ >= 0 && findLayerIndex(referenceLayerId_) >= 0)
+        ? referenceLayerId_
+        : static_cast<std::int32_t>(activeLayerId_);
+    const std::uint16_t refLid = static_cast<std::uint16_t>(refSourceId);
+    const float tolScaled = tolerance * 255.0f + 1e-4f;
+
+    RefTileCache refCache(cw, ch, [this, referenceAll, refLid](int tx, int ty, std::uint8_t* dst) {
+        if (referenceAll) {
+            composeTile(tx, ty, dst, false);
+        } else {
+            const TileKey k = makeTileKey(refLid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
+            if (tileStore_->state(k) == TileState::Empty) {
+                std::memset(dst, 0, kTileBytes);
+            } else {
+                tileStore_->read(k, dst);
+            }
+        }
+    });
+
+    std::uint8_t seedPx[4]{};
+    refCache.readPixel(seedX, seedY, seedPx);
+    auto pixelMatchesAt = [&](int x, int y) -> bool {
+        if (x < 0 || x >= cw || y < 0 || y >= ch) return false;
+        std::uint8_t px[4]{};
+        refCache.readPixel(x, y, px);
+        const int dr = std::abs(static_cast<int>(px[0]) - static_cast<int>(seedPx[0]));
+        const int dg = std::abs(static_cast<int>(px[1]) - static_cast<int>(seedPx[1]));
+        const int db = std::abs(static_cast<int>(px[2]) - static_cast<int>(seedPx[2]));
+        const int da = std::abs(static_cast<int>(px[3]) - static_cast<int>(seedPx[3]));
+        return static_cast<float>(std::max(std::max(dr, dg), std::max(db, da))) <= tolScaled;
+    };
+
+    const int txCount = static_cast<int>(tilesX_);
+    const int tyCount = static_cast<int>(tilesY_);
+    SparseTileBitmask filled(txCount, tyCount);
+
+    struct Span { int y, x0, x1; };
+    std::vector<Span> stack;
+    stack.reserve(256);
+    auto pushSpan = [&](int y, int x0, int x1) { stack.push_back(Span{y, x0, x1}); };
+
+    int topY = seedY;
+    int leftXAtTop = seedX;
+    {
+        int x0 = seedX;
+        while (x0 > 0 && pixelMatchesAt(x0 - 1, seedY)) --x0;
+        int x1 = seedX;
+        while (x1 + 1 < cw && pixelMatchesAt(x1 + 1, seedY)) ++x1;
+        for (int x = x0; x <= x1; ++x) filled.set(x, seedY);
+        leftXAtTop = x0;
+        pushSpan(seedY, x0, x1);
+    }
+
+    while (!stack.empty()) {
+        const Span sp = stack.back();
+        stack.pop_back();
+        for (int ny : {sp.y - 1, sp.y + 1}) {
+            if (ny < 0 || ny >= ch) continue;
+            int x = sp.x0;
+            while (x <= sp.x1) {
+                while (x <= sp.x1 && (filled.get(x, ny) || !pixelMatchesAt(x, ny))) ++x;
+                if (x > sp.x1) break;
+                int x0 = x;
+                while (x0 > 0 && !filled.get(x0 - 1, ny) && pixelMatchesAt(x0 - 1, ny)) --x0;
+                int x1 = x;
+                while (x1 + 1 < cw && !filled.get(x1 + 1, ny) && pixelMatchesAt(x1 + 1, ny)) ++x1;
+                for (int px = x0; px <= x1; ++px) filled.set(px, ny);
+                if (ny < topY || (ny == topY && x0 < leftXAtTop)) {
+                    topY = ny;
+                    leftXAtTop = x0;
+                }
+                pushSpan(ny, x0, x1);
+                x = x1 + 1;
+            }
+        }
+    }
+
+    // Suivi du contour extérieur (sommets de grille) en sens horaire.
+    auto isIn = [&](int x, int y) -> bool {
+        return x >= 0 && x < cw && y >= 0 && y < ch && filled.get(x, y);
+    };
+    static constexpr int dx[4] = {1, 0, -1, 0};
+    static constexpr int dy[4] = {0, 1, 0, -1};
+    // Pixel à droite et à gauche de la direction `dir` partant du sommet (vx, vy) :
+    auto rightPixelIn = [&](int vx, int vy, int dir) -> bool {
+        switch (dir) {
+        case 0: return isIn(vx, vy);       // Est : droite = (vx, vy)
+        case 1: return isIn(vx - 1, vy);   // Sud : droite = (vx-1, vy)
+        case 2: return isIn(vx - 1, vy - 1); // Ouest : droite = (vx-1, vy-1)
+        default: return isIn(vx, vy - 1);  // Nord : droite = (vx, vy-1)
+        }
+    };
+    auto leftPixelIn = [&](int vx, int vy, int dir) -> bool {
+        return rightPixelIn(vx, vy, (dir + 3) & 3);
+    };
+
+    const int startVx = leftXAtTop;
+    const int startVy = topY;
+    int vx = startVx;
+    int vy = startVy;
+    int dir = 0; // Est : pixel rempli à droite (startVx, startVy), vide à gauche
+    std::vector<float> poly;
+    poly.reserve(512);
+    const std::size_t maxSteps = static_cast<std::size_t>(cw + ch) * 8u + 64u;
+    int lastDir = -1;
+    for (std::size_t step = 0; step < maxSteps; ++step) {
+        if (dir != lastDir) {
+            poly.push_back(static_cast<float>(vx));
+            poly.push_back(static_cast<float>(vy));
+            lastDir = dir;
+        }
+        vx += dx[dir];
+        vy += dy[dir];
+        if (vx == startVx && vy == startVy && dir == 0) break;
+        // Choisir la prochaine direction en gardant l'intérieur à droite.
+        const int leftTurn = (dir + 3) & 3;
+        if (rightPixelIn(vx, vy, leftTurn) && !leftPixelIn(vx, vy, leftTurn)) {
+            dir = leftTurn;
+        } else if (rightPixelIn(vx, vy, dir) && !leftPixelIn(vx, vy, dir)) {
+            // continuer tout droit
+        } else {
+            dir = (dir + 1) & 3;
+        }
+    }
+    if (poly.size() < 6u) {
+        return ES_ERR_STATE;
+    }
+    if (poly.size() > 16000u) {
+        const std::size_t stride = (poly.size() / 2u) / 8000u + 1u;
+        std::vector<float> decimated;
+        decimated.reserve(16000u);
+        for (std::size_t i = 0; i + 1u < poly.size(); i += stride * 2u) {
+            decimated.push_back(poly[i]);
+            decimated.push_back(poly[i + 1u]);
+        }
+        poly.swap(decimated);
+    }
+    return selectionLasso(poly.data(), static_cast<int>(poly.size() / 2u), mode);
+}
+
+int Engine::liquifyStroke(int mode, float radiusPx, float strength, const float* xy, int nPoints) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    if (mode < 0 || mode > 3 || !std::isfinite(radiusPx) || radiusPx <= 1.0f ||
+        !std::isfinite(strength) || xy == nullptr || nPoints <= 0 || nPoints > 20000) {
+        return ES_ERR_ARGUMENT;
+    }
+    const int layerIdx = findLayerIndex(activeLayerId_);
+    if (layerIdx < 0) return ES_ERR_STATE;
+    if (layers_[static_cast<std::size_t>(layerIdx)].alpha_lock) {
+        return ES_ERR_STATE;
+    }
+    for (int i = 0; i < nPoints * 2; ++i) {
+        if (!std::isfinite(xy[i])) return ES_ERR_ARGUMENT;
+    }
+
+    flushAndCollectReadbacks();
+
+    LiquifyRecord rec{};
+    rec.layerId = activeLayerId_;
+    rec.mode = static_cast<std::uint8_t>(mode);
+    rec.radiusPx = std::clamp(radiusPx, 4.0f, 512.0f);
+    rec.strength = std::clamp(strength, 0.01f, 1.0f);
+    rec.xy.assign(xy, xy + nPoints * 2);
+    rec.selection = selection_;
+
+    std::uint64_t seq = 0;
+    const int jrc = appendJournal(RecordType::LIQUIFY, encodeLiquify(rec), &seq);
+    if (jrc != ES_OK) return jrc;
+
+    const int rc = executeLiquify(rec, true, true);
+    if (rc != ES_OK) return rc;
+    lastCompletedSeq_ = seq;
+    return ES_OK;
+}
+
+int Engine::executeLiquify(const LiquifyRecord& rec, bool recordUndo, bool updateBackend) {
+    const int layerIdx = findLayerIndex(rec.layerId);
+    if (layerIdx < 0) return ES_ERR_CORRUPTED;
+    const std::uint16_t lid = static_cast<std::uint16_t>(rec.layerId);
+    const int cw = static_cast<int>(cfg_.canvas_w);
+    const int ch = static_cast<int>(cfg_.canvas_h);
+    const int nPts = static_cast<int>(rec.xy.size() / 2u);
+    if (nPts <= 0) return ES_OK;
+
+    float minX = rec.xy[0], maxX = rec.xy[0];
+    float minY = rec.xy[1], maxY = rec.xy[1];
+    for (int i = 1; i < nPts; ++i) {
+        minX = std::min(minX, rec.xy[2 * i]);
+        maxX = std::max(maxX, rec.xy[2 * i]);
+        minY = std::min(minY, rec.xy[2 * i + 1]);
+        maxY = std::max(maxY, rec.xy[2 * i + 1]);
+    }
+    const float R = rec.radiusPx;
+    const float R2 = R * R;
+    const int bx0 = std::max(0, static_cast<int>(std::floor(minX - R - 2.0f)));
+    const int by0 = std::max(0, static_cast<int>(std::floor(minY - R - 2.0f)));
+    const int bx1 = std::min(cw, static_cast<int>(std::ceil(maxX + R + 2.0f)));
+    const int by1 = std::min(ch, static_cast<int>(std::ceil(maxY + R + 2.0f)));
+    if (bx0 >= bx1 || by0 >= by1) return ES_OK;
+
+    const int tx0 = bx0 / kTileSize;
+    const int ty0 = by0 / kTileSize;
+    const int tx1 = (bx1 - 1) / kTileSize;
+    const int ty1 = (by1 - 1) / kTileSize;
+
+    // Cache en lecture seule des tuiles source dans le rectangle affecté (avant modification).
+    const int cacheCols = tx1 - tx0 + 1;
+    const int cacheRows = ty1 - ty0 + 1;
+    std::vector<std::vector<std::uint8_t>> srcTiles(static_cast<std::size_t>(cacheCols) * cacheRows);
+    for (int ty = ty0; ty <= ty1; ++ty) {
+        for (int tx = tx0; tx <= tx1; ++tx) {
+            const TileKey k = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
+            if (tileStore_->state(k) != TileState::Empty) {
+                auto& buf = srcTiles[static_cast<std::size_t>(ty - ty0) * cacheCols + (tx - tx0)];
+                buf.resize(kTileBytes);
+                tileStore_->read(k, buf.data());
+            }
+        }
+    }
+
+    auto sampleSrc = [&](float sx, float sy, std::uint8_t out[4]) {
+        const int ix = static_cast<int>(std::floor(sx));
+        const int iy = static_cast<int>(std::floor(sy));
+        const float fx = sx - static_cast<float>(ix);
+        const float fy = sy - static_cast<float>(iy);
+        auto readPx = [&](int px, int py, float c[4]) {
+            if (px < 0 || px >= cw || py < 0 || py >= ch) {
+                c[0] = c[1] = c[2] = c[3] = 0.0f;
+                return;
+            }
+            const int tx = px / kTileSize;
+            const int ty = py / kTileSize;
+            if (tx < tx0 || tx > tx1 || ty < ty0 || ty > ty1) {
+                c[0] = c[1] = c[2] = c[3] = 0.0f;
+                return;
+            }
+            const auto& buf = srcTiles[static_cast<std::size_t>(ty - ty0) * cacheCols + (tx - tx0)];
+            if (buf.empty()) {
+                c[0] = c[1] = c[2] = c[3] = 0.0f;
+                return;
+            }
+            const std::size_t p = (static_cast<std::size_t>(py - ty * kTileSize) * kTileSize +
+                                   static_cast<std::size_t>(px - tx * kTileSize)) * 4u;
+            c[0] = static_cast<float>(buf[p]);
+            c[1] = static_cast<float>(buf[p + 1u]);
+            c[2] = static_cast<float>(buf[p + 2u]);
+            c[3] = static_cast<float>(buf[p + 3u]);
+        };
+        float p00[4], p10[4], p01[4], p11[4];
+        readPx(ix, iy, p00);
+        readPx(ix + 1, iy, p10);
+        readPx(ix, iy + 1, p01);
+        readPx(ix + 1, iy + 1, p11);
+        const float w00 = (1.0f - fx) * (1.0f - fy);
+        const float w10 = fx * (1.0f - fy);
+        const float w01 = (1.0f - fx) * fy;
+        const float w11 = fx * fy;
+        for (int i = 0; i < 4; ++i) {
+            const float v = p00[i] * w00 + p10[i] * w10 + p01[i] * w01 + p11[i] * w11;
+            out[i] = static_cast<std::uint8_t>(std::clamp(v + 0.5f, 0.0f, 255.0f));
+        }
+    };
+
+    SelectionMaskCache selCache(rec.selection);
+    UndoEntry undoEntry;
+    undoEntry.layerIndex = layerIdx;
+    std::vector<std::uint8_t> dstTile(kTileBytes);
+    std::vector<std::uint32_t> modifiedTiles;
+
+    for (int ty = ty0; ty <= ty1; ++ty) {
+        for (int tx = tx0; tx <= tx1; ++tx) {
+            const std::uint8_t* selMask = nullptr;
+            const SelectionTileKind sk = selCache.get(tx, ty, selMask);
+            if (sk == SelectionTileKind::Empty) continue;
+
+            const auto& orig = srcTiles[static_cast<std::size_t>(ty - ty0) * cacheCols + (tx - tx0)];
+            if (orig.empty()) {
+                std::memset(dstTile.data(), 0, kTileBytes);
+            } else {
+                std::memcpy(dstTile.data(), orig.data(), kTileBytes);
+            }
+
+            const int ox = tx * kTileSize;
+            const int oy = ty * kTileSize;
+            const int rx0 = std::max(ox, bx0) - ox;
+            const int ry0 = std::max(oy, by0) - oy;
+            const int rx1 = std::min(ox + kTileSize, bx1) - ox;
+            const int ry1 = std::min(oy + kTileSize, by1) - oy;
+            bool tileChanged = false;
+
+            for (int ly = ry0; ly < ry1; ++ly) {
+                for (int lx = rx0; lx < rx1; ++lx) {
+                    const std::uint8_t sm = (sk == SelectionTileKind::Full)
+                        ? 255u
+                        : selMask[static_cast<std::size_t>(ly) * kTileSize + lx];
+                    if (sm == 0u) continue;
+
+                    float sx = static_cast<float>(ox + lx) + 0.5f;
+                    float sy = static_cast<float>(oy + ly) + 0.5f;
+
+                    // Applique les échantillons en ordre inverse pour le champ de déplacement inverse.
+                    if (rec.mode == 0) {
+                        for (int i = nPts - 1; i >= 1; --i) {
+                            const float dxSeg = rec.xy[2 * i] - rec.xy[2 * (i - 1)];
+                            const float dySeg = rec.xy[2 * i + 1] - rec.xy[2 * (i - 1) + 1];
+                            const float px = rec.xy[2 * i];
+                            const float py = rec.xy[2 * i + 1];
+                            const float ddx = sx - px;
+                            const float ddy = sy - py;
+                            const float d2 = ddx * ddx + ddy * ddy;
+                            if (d2 < R2) {
+                                const float w = 1.0f - std::sqrt(d2) / R;
+                                const float falloff = w * w * rec.strength;
+                                sx -= dxSeg * falloff;
+                                sy -= dySeg * falloff;
+                            }
+                        }
+                    } else {
+                        for (int i = nPts - 1; i >= 0; --i) {
+                            const float px = rec.xy[2 * i];
+                            const float py = rec.xy[2 * i + 1];
+                            const float ddx = sx - px;
+                            const float ddy = sy - py;
+                            const float d2 = ddx * ddx + ddy * ddy;
+                            if (d2 < R2 && d2 > 1e-4f) {
+                                const float dist = std::sqrt(d2);
+                                const float w = 1.0f - dist / R;
+                                const float f = w * w * rec.strength * 0.35f;
+                                if (rec.mode == 1) { // Bloat
+                                    sx -= ddx * f;
+                                    sy -= ddy * f;
+                                } else if (rec.mode == 2) { // Pinch
+                                    sx += ddx * f;
+                                    sy += ddy * f;
+                                } else { // Swirl
+                                    const float ang = f * 1.5f;
+                                    const float c = std::cos(ang);
+                                    const float s = std::sin(ang);
+                                    sx = px + ddx * c - ddy * s;
+                                    sy = py + ddx * s + ddy * c;
+                                }
+                            }
+                        }
+                    }
+
+                    std::uint8_t sampled[4];
+                    sampleSrc(sx - 0.5f, sy - 0.5f, sampled);
+                    const std::size_t p = (static_cast<std::size_t>(ly) * kTileSize + lx) * 4u;
+                    if (sm < 255u) {
+                        const std::uint8_t inv = static_cast<std::uint8_t>(255u - sm);
+                        for (int c = 0; c < 4; ++c) {
+                            sampled[c] = static_cast<std::uint8_t>(
+                                (sampled[c] * sm + dstTile[p + c] * inv + 127u) / 255u);
+                        }
+                    }
+                    if (std::memcmp(dstTile.data() + p, sampled, 4u) != 0) {
+                        std::memcpy(dstTile.data() + p, sampled, 4u);
+                        tileChanged = true;
+                    }
+                }
+            }
+
+            if (tileChanged) {
+                const TileKey key = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
+                if (recordUndo) {
+                    UndoTileSnapshot snap = captureSnapshotFromStore(key);
+                    undoEntry.ramBytes +=
+                        (snap.kind == UndoTileSnapshot::Kind::Uniform) ? 4u : snap.data.size();
+                    undoEntry.tiles.push_back(std::move(snap));
+                }
+                tileStore_->write(key, dstTile.data());
+                dirtyKeys_.insert(key);
+                modifiedTiles.push_back((static_cast<std::uint32_t>(ty) << 16) | static_cast<std::uint32_t>(tx));
+                if (updateBackend && backendReady() && rec.layerId == activeLayerId_) {
+                    backend_->uploadActiveTile(
+                        tx, ty, tileStore_->state(key) == TileState::Empty ? nullptr : dstTile.data());
+                }
+            }
+        }
+    }
+
+    if (recordUndo && !undoEntry.tiles.empty()) {
+        undoStack_.push_back(std::move(undoEntry));
+        redoStack_.clear();
+        enforceUndoLimits();
+    }
+    if (updateBackend && backendReady() && !modifiedTiles.empty()) {
+        const int activeIdx = findLayerIndex(activeLayerId_);
+        if (rec.layerId == activeLayerId_) {
+            if (finalMode_) {
+                for (const std::uint32_t packed : modifiedTiles) {
+                    updateFinalTile(static_cast<int>(packed & 0xFFFFu), static_cast<int>(packed >> 16));
+                }
+            }
+        } else if (layerIdx < activeIdx) {
+            rebuildComposite(RenderBackend::Composite::Below);
+            syncActiveClipBase();
+            if (finalMode_) updateFinalTilesForRect(CanvasRect{0, 0, cw, ch});
+        } else if (finalMode_) {
+            for (const std::uint32_t packed : modifiedTiles) {
+                updateFinalTile(static_cast<int>(packed & 0xFFFFu), static_cast<int>(packed >> 16));
+            }
+        } else {
+            rebuildComposite(RenderBackend::Composite::Above);
+        }
+    }
+    return ES_OK;
+}
+
 // --- Import d'image -----------------------------------------------------------------------------
 
 int Engine::executeImportImage(const std::uint8_t* rgba, int w, int h, int mode,
@@ -1822,6 +2335,102 @@ int Engine::exportOra(const char* path) {
         return formatErrorToEs(st.error);
     }
     return sink.close() ? ES_OK : ES_ERR_IO;
+}
+
+int Engine::exportPsd(const char* path) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    if (path == nullptr || path[0] == '\0') {
+        return ES_ERR_ARGUMENT;
+    }
+    if (backendReady()) {
+        flushAndCollectReadbacks();
+    }
+    const int cw = static_cast<int>(cfg_.canvas_w);
+    const int ch = static_cast<int>(cfg_.canvas_h);
+
+    std::vector<formats::PsdLayerExport> psdLayers;
+    psdLayers.reserve(layers_.size());
+
+    for (int i = 0; i < static_cast<int>(layers_.size()); ++i) {
+        const LayerState& layer = layers_[static_cast<std::size_t>(i)];
+        const std::uint16_t lid = static_cast<std::uint16_t>(layer.id);
+
+        int minTx = static_cast<int>(tilesX_), maxTx = -1;
+        int minTy = static_cast<int>(tilesY_), maxTy = -1;
+        for (int ty = 0; ty < static_cast<int>(tilesY_); ++ty) {
+            for (int tx = 0; tx < static_cast<int>(tilesX_); ++tx) {
+                if (tileStore_->state(makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty))) != TileState::Empty) {
+                    minTx = std::min(minTx, tx);
+                    maxTx = std::max(maxTx, tx);
+                    minTy = std::min(minTy, ty);
+                    maxTy = std::max(maxTy, ty);
+                }
+            }
+        }
+
+        formats::PsdLayerExport entry;
+        entry.name = layer.name.empty() ? ("Calque " + std::to_string(i + 1)) : layer.name;
+        entry.opacity = layer.opacity;
+        entry.visible = layer.visible;
+        entry.alphaLock = layer.alpha_lock;
+        entry.clip = layer.clip;
+        entry.blendMode = toFileBlendMode(layer.blend_mode);
+
+        if (maxTx >= minTx && maxTy >= minTy) {
+            entry.left = minTx * kTileSize;
+            entry.top = minTy * kTileSize;
+            entry.right = std::min(cw, (maxTx + 1) * kTileSize);
+            entry.bottom = std::min(ch, (maxTy + 1) * kTileSize);
+            const int lw = entry.right - entry.left;
+            const int lLeft = entry.left;
+            entry.readBand = [this, lid, lLeft, lw](int y0, int rows, std::uint8_t* outRgba) -> bool {
+                std::memset(outRgba, 0, static_cast<std::size_t>(lw) * static_cast<std::size_t>(rows) * 4u);
+                std::vector<std::uint8_t> tpx(kTileBytes);
+                const int ty0 = y0 / kTileSize;
+                const int ty1 = (y0 + rows - 1) / kTileSize;
+                const int tx0 = lLeft / kTileSize;
+                const int tx1 = (lLeft + lw - 1) / kTileSize;
+                for (int ty = ty0; ty <= ty1; ++ty) {
+                    const int ry0 = std::max(y0, ty * kTileSize);
+                    const int ry1 = std::min(y0 + rows, (ty + 1) * kTileSize);
+                    for (int tx = tx0; tx <= tx1; ++tx) {
+                        const TileKey k = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
+                        if (tileStore_->state(k) == TileState::Empty) continue;
+                        tileStore_->read(k, tpx.data());
+                        const int rx0 = std::max(lLeft, tx * kTileSize);
+                        const int rx1 = std::min(lLeft + lw, (tx + 1) * kTileSize);
+                        for (int cy = ry0; cy < ry1; ++cy) {
+                            const int ly = cy - ty * kTileSize;
+                            for (int cx = rx0; cx < rx1; ++cx) {
+                                const int lx = cx - tx * kTileSize;
+                                const std::uint8_t* sp = tpx.data() + (static_cast<std::size_t>(ly) * kTileSize + lx) * 4u;
+                                std::uint8_t* dp = outRgba + (static_cast<std::size_t>(cy - y0) * lw + (cx - lLeft)) * 4u;
+                                formats::premulToStraight(sp, dp);
+                            }
+                        }
+                    }
+                }
+                return true;
+            };
+        }
+        psdLayers.push_back(std::move(entry));
+    }
+
+    std::vector<std::uint8_t> compTile(kTileBytes), layerTile(kTileBytes), clipTile(kTileBytes);
+    auto composeBand = [&](int y0, int rows, std::uint8_t* outRgba) -> bool {
+        std::vector<std::uint8_t> stripPremul(static_cast<std::size_t>(cw) * static_cast<std::size_t>(rows) * 4u);
+        composeStripRows(y0, rows, true, stripPremul.data(), compTile, layerTile, clipTile);
+        const std::size_t total = static_cast<std::size_t>(cw) * static_cast<std::size_t>(rows);
+        for (std::size_t p = 0; p < total; ++p) {
+            formats::premulToStraight(stripPremul.data() + p * 4u, outRgba + p * 4u);
+        }
+        return true;
+    };
+
+    const formats::FormatStatus st = formats::exportPsd(path, cw, ch, psdLayers, composeBand);
+    return st.ok ? ES_OK : formatErrorToEs(st.error);
 }
 
 int Engine::exportPng(const char* path, bool withPaper) {
@@ -2347,7 +2956,14 @@ int Engine::historyFork(int step, const char* destDir) {
                    prefix[i].type == RecordType::IMPORT ||
                    prefix[i].type == RecordType::TRANSFORM ||
                    prefix[i].type == RecordType::SELECTION_ERASE ||
-                   prefix[i].type == RecordType::SELECTION_TO_LAYER) {
+                   prefix[i].type == RecordType::SELECTION_TO_LAYER ||
+                   prefix[i].type == RecordType::SELECTIVE_UNDO ||
+                   prefix[i].type == RecordType::FORK_LAYER ||
+                   prefix[i].type == RecordType::LAYER_EXTRA ||
+                   prefix[i].type == RecordType::ADJUST_COLOR ||
+                   prefix[i].type == RecordType::GRADIENT ||
+                   prefix[i].type == RecordType::PATTERN ||
+                   prefix[i].type == RecordType::TRANSFORM_MESH) {
             inStroke = false;
         }
     }
@@ -2508,6 +3124,10 @@ int Engine::historyPreviewReference(int step, int maxSide, std::uint8_t* out, in
 }
 
 int Engine::timelapseOpen(int maxSide, int strokesPerFrame) {
+    return timelapseOpenRange(maxSide, strokesPerFrame, 0, -1);
+}
+
+int Engine::timelapseOpenRange(int maxSide, int strokesPerFrame, int startStep, int endStep) {
     const std::uint64_t tOpen0 = steadyNowNs();
     g_lastTimelapseStats = TimelapseStats{};
     if (!docOpen_ || !tileStore_ || strokeActive_ || !deferredReplay_.empty()) {
@@ -2555,11 +3175,30 @@ int Engine::timelapseOpen(int maxSide, int strokesPerFrame) {
 
     tl->records = std::move(jr.records);
     tl->totalSteps = countJournalSteps(tl->records);
+    tl->startStep = std::clamp(startStep, 0, tl->totalSteps);
+    tl->endStep = (endStep < 0) ? tl->totalSteps : std::clamp(endStep, tl->startStep, tl->totalSteps);
     tl->completedSteps = 0;
     tl->cursor = 0;
     tl->maxSide = maxSide;
     tl->strokesPerFrame = strokesPerFrame;
     tl->finished = false;
+
+    while (tl->completedSteps < tl->startStep && tl->cursor < tl->records.size()) {
+        bool stepCompleted = false;
+        const int rrc = tl->engine->replaySingleRecord(
+            tl->records[tl->cursor], tl->inStroke, tl->strokeBegin, tl->strokeSamples, stepCompleted);
+        ++tl->cursor;
+        if (rrc != ES_OK) {
+            return rrc;
+        }
+        if (stepCompleted) {
+            ++tl->completedSteps;
+        }
+    }
+    if (tl->startStep > 0) {
+        tl->engine->flushAndCollectReadbacks();
+        tl->allTilesDirty = true;
+    }
 
     timelapse_ = std::move(tl);
     g_lastTimelapseStats.openNs += (steadyNowNs() - tOpen0);
@@ -2823,13 +3462,17 @@ int Engine::timelapseNext(std::uint8_t* out, int* outW, int* outH) {
             }
         } else if (rType == RecordType::UNDO || rType == RecordType::REDO ||
                    rType == RecordType::IMPORT || rType == RecordType::TRANSFORM ||
-                   rType == RecordType::SELECTION_ERASE || rType == RecordType::SELECTION_TO_LAYER) {
+                   rType == RecordType::SELECTION_ERASE || rType == RecordType::SELECTION_TO_LAYER ||
+                   rType == RecordType::SELECTIVE_UNDO || rType == RecordType::FORK_LAYER ||
+                   rType == RecordType::LAYER_EXTRA || rType == RecordType::ADJUST_COLOR ||
+                   rType == RecordType::GRADIENT || rType == RecordType::PATTERN ||
+                   rType == RecordType::TRANSFORM_MESH) {
             tl.allTilesDirty = true;
         }
         if (stepCompleted) {
             ++tl.completedSteps;
-            const bool isInterval = (tl.completedSteps % tl.strokesPerFrame) == 0;
-            const bool isFinal = (tl.completedSteps >= tl.totalSteps);
+            const bool isInterval = ((tl.completedSteps - tl.startStep) % tl.strokesPerFrame) == 0;
+            const bool isFinal = (tl.completedSteps >= tl.endStep);
             if (isInterval || isFinal) {
                 tl.engine->flushAndCollectReadbacks();
                 g_lastTimelapseStats.replayNs += (steadyNowNs() - tReplay0);
@@ -2856,6 +3499,1453 @@ void Engine::timelapseClose() {
         timelapse_.reset();
     }
     g_lastTimelapseStats.closeNs += (steadyNowNs() - tClose0);
+}
+
+namespace {
+
+bool decodePatchTilePixels(const TilePatchEntry& te, std::vector<std::uint8_t>& outPx) {
+    outPx.resize(kTileBytes);
+    if (te.kind == 0u) {
+        std::fill(outPx.begin(), outPx.end(), 0u);
+        return true;
+    }
+    if (te.kind == 1u) {
+        for (std::size_t i = 0; i < kTileBytes; i += 4) {
+            std::memcpy(outPx.data() + i, &te.uniform, 4);
+        }
+        return true;
+    }
+    if (te.kind == 2u) {
+        const int dec = LZ4_decompress_safe(reinterpret_cast<const char*>(te.data.data()),
+                                            reinterpret_cast<char*>(outPx.data()),
+                                            static_cast<int>(te.data.size()),
+                                            static_cast<int>(kTileBytes));
+        return dec == static_cast<int>(kTileBytes);
+    }
+    if (te.kind == 3u && te.data.size() == kTileBytes) {
+        std::memcpy(outPx.data(), te.data.data(), kTileBytes);
+        return true;
+    }
+    return false;
+}
+
+} // namespace
+
+int Engine::historyMarkers(es_history_marker* out, int maxCount) {
+    if (!docOpen_ || !tileStore_) {
+        return ES_ERR_STATE;
+    }
+    if (!historyPreview_) {
+        historyPreview_ = std::make_unique<HistoryPreviewCache>(*this);
+    }
+    std::vector<es_history_marker> all;
+    const int rc = historyPreview_->markers(all);
+    if (rc != ES_OK) {
+        return rc;
+    }
+    if (out == nullptr || maxCount <= 0) {
+        return static_cast<int>(all.size());
+    }
+    const int n = std::min(maxCount, static_cast<int>(all.size()));
+    for (int i = 0; i < n; ++i) {
+        out[i] = all[static_cast<std::size_t>(i)];
+    }
+    return n;
+}
+
+int Engine::historyForkLayer(int step, int layerId) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    flushAndCollectReadbacks();
+    if (!historyPreview_) {
+        historyPreview_ = std::make_unique<HistoryPreviewCache>(*this);
+    }
+    return historyPreview_->forkLayer(step, layerId);
+}
+
+int Engine::historyCanSelectiveUndo(int step) {
+    if (!docOpen_ || !tileStore_) {
+        return 0;
+    }
+    if (!historyPreview_) {
+        historyPreview_ = std::make_unique<HistoryPreviewCache>(*this);
+    }
+    return historyPreview_->canSelectiveUndo(step);
+}
+
+int Engine::historySelectiveUndo(int step) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    flushAndCollectReadbacks();
+    if (!historyPreview_) {
+        historyPreview_ = std::make_unique<HistoryPreviewCache>(*this);
+    }
+    return historyPreview_->selectiveUndo(step);
+}
+
+int Engine::commitForkLayer(const ForkLayerRecord& rec) {
+    if (rec.newLayerId == 0u || rec.newLayerId > 0xFFFFu || findLayerIndex(rec.newLayerId) >= 0) {
+        return ES_ERR_STATE;
+    }
+    std::uint64_t seq = 0;
+    const int jrc = appendJournal(RecordType::FORK_LAYER, encodeForkLayer(rec), &seq);
+    if (jrc != ES_OK) {
+        return jrc;
+    }
+    const int rc = executeForkLayer(rec, backendReady());
+    if (rc != ES_OK) {
+        return rc;
+    }
+    lastCompletedSeq_ = seq;
+    return static_cast<int>(rec.newLayerId);
+}
+
+int Engine::executeForkLayer(const ForkLayerRecord& rec, bool updateBackend) {
+    if (rec.newLayerId == 0u || rec.newLayerId > 0xFFFFu || findLayerIndex(rec.newLayerId) >= 0) {
+        return ES_ERR_CORRUPTED;
+    }
+    const int insertIdx = std::clamp(rec.insertIndex, 0, static_cast<int>(layers_.size()));
+    LayerState ls;
+    ls.id = rec.newLayerId;
+    ls.opacity = rec.opacity;
+    ls.blend_mode = rec.blendMode;
+    ls.visible = (rec.flags & 1u) != 0u;
+    ls.alpha_lock = (rec.flags & 2u) != 0u;
+    ls.clip = (rec.flags & 4u) != 0u;
+    ls.name = rec.name;
+    layers_.insert(layers_.begin() + insertIdx, ls);
+    renumberLayers();
+    nextLayerId_ = std::max(nextLayerId_, rec.newLayerId + 1u);
+
+    std::vector<std::uint8_t> px;
+    const std::uint16_t nid = static_cast<std::uint16_t>(rec.newLayerId);
+    for (const TilePatchEntry& te : rec.tiles) {
+        if (te.tx >= tilesX_ || te.ty >= tilesY_ || !decodePatchTilePixels(te, px)) {
+            return ES_ERR_CORRUPTED;
+        }
+        const TileKey key = makeTileKey(nid, te.tx, te.ty);
+        tileStore_->write(key, px.data());
+        dirtyKeys_.insert(key);
+    }
+
+    UndoEntry entry;
+    entry.layerChange = LayerChange::Remove;
+    entry.layerState.id = rec.newLayerId;
+    entry.spilled = false;
+    undoStack_.push_back(std::move(entry));
+    redoStack_.clear();
+    enforceUndoLimits();
+
+    if (updateBackend && backend_) {
+        uploadActiveLayerToBackend(true);
+    }
+    return ES_OK;
+}
+
+int Engine::setAnimationOptions(const es_animation_options& opt) {
+    animationOptions_.animationMode = (opt.animation_mode != 0);
+    animationOptions_.activeFrameLayer = opt.active_frame_layer;
+    animationOptions_.prevFrameLayer = opt.prev_frame_layer;
+    animationOptions_.nextFrameLayer = opt.next_frame_layer;
+    animationOptions_.onionPrevAlpha = std::clamp(opt.onion_prev_alpha, 0.0f, 1.0f);
+    animationOptions_.onionNextAlpha = std::clamp(opt.onion_next_alpha, 0.0f, 1.0f);
+    animationOptions_.bgLayerId = opt.bg_layer_id;
+    if (backendReady()) {
+        rebuildComposite(RenderBackend::Composite::Below);
+        rebuildComposite(RenderBackend::Composite::Above);
+    }
+    return ES_OK;
+}
+
+int Engine::exportAnimationGif(const char* path, int maxSide, const std::int32_t* frameLayerIds,
+                               int frameCount, int bgLayerId, int fps) {
+    if (!docOpen_ || !tileStore_) {
+        return ES_ERR_STATE;
+    }
+    if (path == nullptr || maxSide <= 0 || frameLayerIds == nullptr || frameCount <= 0 || fps <= 0) {
+        return ES_ERR_ARGUMENT;
+    }
+    flushAndCollectReadbacks();
+
+    const AnimationOptions savedAnim = animationOptions_;
+    int outW = 0;
+    int outH = 0;
+    std::vector<std::uint8_t> frameRgba(static_cast<std::size_t>(maxSide) * static_cast<std::size_t>(maxSide) * 4u);
+
+    formats::GifWriter writer;
+    bool opened = false;
+    const int delayCs = std::max(2, (100 + fps / 2) / fps);
+    int rc = ES_OK;
+
+    for (int i = 0; i < frameCount; ++i) {
+        animationOptions_.animationMode = true;
+        animationOptions_.activeFrameLayer = frameLayerIds[i];
+        animationOptions_.prevFrameLayer = -1;
+        animationOptions_.nextFrameLayer = -1;
+        animationOptions_.onionPrevAlpha = 0.0f;
+        animationOptions_.onionNextAlpha = 0.0f;
+        animationOptions_.bgLayerId = bgLayerId;
+
+        rc = renderThumbnail(maxSide, frameRgba.data(), &outW, &outH);
+        if (rc != ES_OK) {
+            break;
+        }
+        if (!opened) {
+            if (!writer.open(path, outW, outH)) {
+                rc = ES_ERR_IO;
+                break;
+            }
+            opened = true;
+        }
+        if (!writer.addFrame(frameRgba.data(), delayCs)) {
+            rc = ES_ERR_IO;
+            break;
+        }
+    }
+    animationOptions_ = savedAnim;
+    if (opened && !writer.close() && rc == ES_OK) {
+        rc = ES_ERR_IO;
+    }
+    return rc;
+}
+
+int Engine::duplicateLayer(int id) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty() || id <= 0) {
+        return ES_ERR_STATE;
+    }
+    if (nextLayerId_ > 0xFFFEu) {
+        return ES_ERR_MEMORY;
+    }
+    flushAndCollectReadbacks();
+    const int srcIdx = findLayerIndex(static_cast<std::uint32_t>(id));
+    if (srcIdx < 0) {
+        return ES_ERR_ARGUMENT;
+    }
+    const LayerState& src = layers_[static_cast<std::size_t>(srcIdx)];
+
+    ForkLayerRecord rec;
+    rec.step = 0u;
+    rec.sourceLayerId = src.id;
+    rec.newLayerId = nextLayerId_;
+    rec.insertIndex = srcIdx + 1;
+    rec.opacity = src.opacity;
+    rec.blendMode = src.blend_mode;
+    rec.flags = static_cast<std::uint8_t>((src.visible ? 1u : 0u) |
+                                          (src.alpha_lock ? 2u : 0u) |
+                                          (src.clip ? 4u : 0u));
+    rec.name = src.name + " (copie)";
+
+    std::vector<std::uint8_t> px(kTileBytes);
+    std::vector<std::uint8_t> packed(kTileBytes);
+    const std::uint16_t lid = static_cast<std::uint16_t>(src.id);
+    for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
+        for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
+            const TileKey key = makeTileKey(lid, tx, ty);
+            if (tileStore_->state(key) == TileState::Empty) {
+                continue;
+            }
+            tileStore_->read(key, px.data());
+            std::uint32_t first = 0;
+            std::memcpy(&first, px.data(), 4);
+            bool uniform = true;
+            for (std::size_t i = 4; i < kTileBytes && uniform; i += 4) {
+                uniform = std::memcmp(px.data() + i, px.data(), 4) == 0;
+            }
+            if (uniform && first == 0u) {
+                continue;
+            }
+            TilePatchEntry te;
+            te.tx = tx;
+            te.ty = ty;
+            if (uniform) {
+                te.kind = 1u;
+                te.uniform = first;
+            } else {
+                const int n = LZ4_compress_default(reinterpret_cast<const char*>(px.data()),
+                                                   reinterpret_cast<char*>(packed.data()),
+                                                   static_cast<int>(kTileBytes), static_cast<int>(kTileBytes) - 1);
+                if (n > 0) {
+                    te.kind = 2u;
+                    te.data.assign(packed.begin(), packed.begin() + n);
+                } else {
+                    te.kind = 3u;
+                    te.data = px;
+                }
+            }
+            rec.tiles.push_back(std::move(te));
+        }
+    }
+    return commitForkLayer(rec);
+}
+
+int Engine::mergeLayerDown(int id) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty() || id <= 0) {
+        return ES_ERR_STATE;
+    }
+    flushAndCollectReadbacks();
+    const int idx = findLayerIndex(static_cast<std::uint32_t>(id));
+    if (idx <= 0) {
+        return ES_ERR_STATE;
+    }
+    LayerExtraRecord rec{1u, static_cast<std::uint32_t>(id)};
+    std::uint64_t seq = 0;
+    const int jrc = appendJournal(RecordType::LAYER_EXTRA, encodeLayerExtra(rec), &seq);
+    if (jrc != ES_OK) {
+        return jrc;
+    }
+    const int rc = executeLayerExtra(rec, backendReady());
+    if (rc == ES_OK) {
+        lastCompletedSeq_ = seq;
+    }
+    return rc;
+}
+
+int Engine::clearLayer(int id) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty() || id <= 0) {
+        return ES_ERR_STATE;
+    }
+    flushAndCollectReadbacks();
+    const int idx = findLayerIndex(static_cast<std::uint32_t>(id));
+    if (idx < 0 || layers_[static_cast<std::size_t>(idx)].alpha_lock) {
+        return ES_ERR_STATE;
+    }
+    LayerExtraRecord rec{2u, static_cast<std::uint32_t>(id)};
+    std::uint64_t seq = 0;
+    const int jrc = appendJournal(RecordType::LAYER_EXTRA, encodeLayerExtra(rec), &seq);
+    if (jrc != ES_OK) {
+        return jrc;
+    }
+    const int rc = executeLayerExtra(rec, backendReady());
+    if (rc == ES_OK) {
+        lastCompletedSeq_ = seq;
+    }
+    return rc;
+}
+
+int Engine::flipLayer(int id, bool horizontal) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty() || id <= 0) {
+        return ES_ERR_STATE;
+    }
+    flushAndCollectReadbacks();
+    const int idx = findLayerIndex(static_cast<std::uint32_t>(id));
+    if (idx < 0) {
+        return ES_ERR_ARGUMENT;
+    }
+    LayerExtraRecord rec{static_cast<std::uint8_t>(horizontal ? 3u : 4u), static_cast<std::uint32_t>(id)};
+    std::uint64_t seq = 0;
+    const int jrc = appendJournal(RecordType::LAYER_EXTRA, encodeLayerExtra(rec), &seq);
+    if (jrc != ES_OK) {
+        return jrc;
+    }
+    const int rc = executeLayerExtra(rec, backendReady());
+    if (rc == ES_OK) {
+        lastCompletedSeq_ = seq;
+    }
+    return rc;
+}
+
+int Engine::executeLayerExtra(const LayerExtraRecord& rec, bool updateBackend) {
+    const int idx = findLayerIndex(rec.layerId);
+    if (idx < 0) {
+        return ES_ERR_CORRUPTED;
+    }
+    const std::uint16_t lid = static_cast<std::uint16_t>(rec.layerId);
+    const std::vector<std::uint8_t> zero(kTileBytes, 0u);
+
+    if (rec.op == 1u) {
+        // MergeDown
+        if (idx <= 0) {
+            return ES_ERR_CORRUPTED;
+        }
+        const LayerState srcLayer = layers_[static_cast<std::size_t>(idx)];
+        const LayerState& dstLayer = layers_[static_cast<std::size_t>(idx - 1)];
+        const std::uint16_t dstLid = static_cast<std::uint16_t>(dstLayer.id);
+        const std::uint8_t opByte = pixel_math::floatToByte(std::clamp(srcLayer.opacity, 0.0f, 1.0f));
+        const BlendMode mode = static_cast<BlendMode>(srcLayer.blend_mode);
+
+        UndoEntry entry;
+        entry.layerChange = LayerChange::Insert;
+        entry.layerState = srcLayer;
+        entry.layerIndex = idx;
+
+        std::vector<std::uint8_t> srcPx(kTileBytes);
+        std::vector<std::uint8_t> dstPx(kTileBytes);
+        for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
+            for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
+                const TileKey sk = makeTileKey(lid, tx, ty);
+                if (tileStore_->state(sk) == TileState::Empty) {
+                    continue;
+                }
+                const TileKey dk = makeTileKey(dstLid, tx, ty);
+                UndoTileSnapshot srcSnap = captureSnapshotFromStore(sk);
+                entry.ramBytes += (srcSnap.kind == UndoTileSnapshot::Kind::Uniform) ? 4u : srcSnap.data.size();
+                entry.tiles.push_back(std::move(srcSnap));
+
+                UndoTileSnapshot dstSnap = captureSnapshotFromStore(dk);
+                entry.ramBytes += (dstSnap.kind == UndoTileSnapshot::Kind::Uniform) ? 4u : dstSnap.data.size();
+                entry.tiles.push_back(std::move(dstSnap));
+
+                tileStore_->read(sk, srcPx.data());
+                if (tileStore_->state(dk) == TileState::Empty) {
+                    std::fill(dstPx.begin(), dstPx.end(), 0u);
+                } else {
+                    tileStore_->read(dk, dstPx.data());
+                }
+                if (opByte > 0u) {
+                    for (std::size_t p = 0; p < kTileBytes; p += 4u) {
+                        std::uint8_t sr = srcPx[p + 0u];
+                        std::uint8_t sg = srcPx[p + 1u];
+                        std::uint8_t sb = srcPx[p + 2u];
+                        std::uint8_t sa = srcPx[p + 3u];
+                        if (sa == 0u) continue;
+                        if (opByte < 255u) {
+                            sr = pixel_math::mul255(sr, opByte);
+                            sg = pixel_math::mul255(sg, opByte);
+                            sb = pixel_math::mul255(sb, opByte);
+                            sa = pixel_math::mul255(sa, opByte);
+                        }
+                        pixel_math::blendMode(mode, dstPx.data() + p, sr, sg, sb, sa);
+                    }
+                    tileStore_->write(dk, dstPx.data());
+                    dirtyKeys_.insert(dk);
+                }
+                tileStore_->write(sk, zero.data());
+                spillGrowingEntry(entry);
+            }
+        }
+        layers_.erase(layers_.begin() + idx);
+        renumberLayers();
+        if (activeLayerId_ == srcLayer.id) {
+            activeLayerId_ = dstLayer.id;
+        }
+        entry.spilled = false;
+        undoStack_.push_back(std::move(entry));
+        redoStack_.clear();
+        enforceUndoLimits();
+    } else if (rec.op == 2u) {
+        // Clear
+        UndoEntry entry;
+        for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
+            for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
+                const TileKey k = makeTileKey(lid, tx, ty);
+                if (tileStore_->state(k) == TileState::Empty) {
+                    continue;
+                }
+                UndoTileSnapshot snap = captureSnapshotFromStore(k);
+                entry.ramBytes += (snap.kind == UndoTileSnapshot::Kind::Uniform) ? 4u : snap.data.size();
+                entry.tiles.push_back(std::move(snap));
+                tileStore_->write(k, zero.data());
+                dirtyKeys_.insert(k);
+                spillGrowingEntry(entry);
+            }
+        }
+        if (!entry.tiles.empty()) {
+            entry.spilled = false;
+            undoStack_.push_back(std::move(entry));
+            redoStack_.clear();
+            enforceUndoLimits();
+        }
+    } else if (rec.op == 3u || rec.op == 4u) {
+        // FlipH (3) / FlipV (4) via clé temporaire layerId = 0xFFFFu
+        const bool horiz = (rec.op == 3u);
+        const int cw = static_cast<int>(cfg_.canvas_w);
+        const int ch = static_cast<int>(cfg_.canvas_h);
+        constexpr std::uint16_t kTempLid = 0xFFFFu;
+
+        std::vector<std::uint8_t> dstPx(kTileBytes);
+        std::vector<std::uint8_t> srcA(kTileBytes);
+        std::vector<std::uint8_t> srcB(kTileBytes);
+
+        for (int ty = 0; ty < static_cast<int>(tilesY_); ++ty) {
+            for (int tx = 0; tx < static_cast<int>(tilesX_); ++tx) {
+                std::fill(dstPx.begin(), dstPx.end(), 0u);
+                const int y0 = ty * kTileSize;
+                const int y1 = std::min(ch, y0 + kTileSize);
+                const int x0 = tx * kTileSize;
+                const int x1 = std::min(cw, x0 + kTileSize);
+                bool anyNonZero = false;
+
+                if (horiz) {
+                    const int srcXMax = cw - 1 - x0;
+                    const int srcXMin = cw - x1;
+                    const int stx0 = srcXMin / kTileSize;
+                    const int stx1 = srcXMax / kTileSize;
+                    const TileKey k0 = makeTileKey(lid, static_cast<std::uint16_t>(stx0), static_cast<std::uint16_t>(ty));
+                    const bool has0 = (tileStore_->state(k0) != TileState::Empty);
+                    if (has0) tileStore_->read(k0, srcA.data());
+                    const bool two = (stx1 != stx0);
+                    const TileKey k1 = two ? makeTileKey(lid, static_cast<std::uint16_t>(stx1), static_cast<std::uint16_t>(ty)) : 0u;
+                    const bool has1 = two && (tileStore_->state(k1) != TileState::Empty);
+                    if (has1) tileStore_->read(k1, srcB.data());
+                    if (has0 || has1) {
+                        for (int cy = y0; cy < y1; ++cy) {
+                            const int ly = cy - y0;
+                            for (int cx = x0; cx < x1; ++cx) {
+                                const int sx = cw - 1 - cx;
+                                const int stx = sx / kTileSize;
+                                const bool useB = (stx != stx0);
+                                if ((useB && !has1) || (!useB && !has0)) continue;
+                                const std::uint8_t* sp = (useB ? srcB.data() : srcA.data()) +
+                                    (static_cast<std::size_t>(ly) * kTileSize + static_cast<std::size_t>(sx % kTileSize)) * 4u;
+                                std::uint8_t* dp = dstPx.data() +
+                                    (static_cast<std::size_t>(ly) * kTileSize + static_cast<std::size_t>(cx - x0)) * 4u;
+                                std::memcpy(dp, sp, 4u);
+                                if (sp[3] != 0u) anyNonZero = true;
+                            }
+                        }
+                    }
+                } else {
+                    const int srcYMax = ch - 1 - y0;
+                    const int srcYMin = ch - y1;
+                    const int sty0 = srcYMin / kTileSize;
+                    const int sty1 = srcYMax / kTileSize;
+                    const TileKey k0 = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(sty0));
+                    const bool has0 = (tileStore_->state(k0) != TileState::Empty);
+                    if (has0) tileStore_->read(k0, srcA.data());
+                    const bool two = (sty1 != sty0);
+                    const TileKey k1 = two ? makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(sty1)) : 0u;
+                    const bool has1 = two && (tileStore_->state(k1) != TileState::Empty);
+                    if (has1) tileStore_->read(k1, srcB.data());
+                    if (has0 || has1) {
+                        for (int cy = y0; cy < y1; ++cy) {
+                            const int sy = ch - 1 - cy;
+                            const int sty = sy / kTileSize;
+                            const bool useB = (sty != sty0);
+                            if ((useB && !has1) || (!useB && !has0)) continue;
+                            const std::uint8_t* sp = (useB ? srcB.data() : srcA.data()) +
+                                (static_cast<std::size_t>(sy % kTileSize) * kTileSize + static_cast<std::size_t>(0)) * 4u;
+                            std::uint8_t* dp = dstPx.data() +
+                                (static_cast<std::size_t>(cy - y0) * kTileSize) * 4u;
+                            std::memcpy(dp, sp, static_cast<std::size_t>(x1 - x0) * 4u);
+                            anyNonZero = true;
+                        }
+                    }
+                }
+                if (anyNonZero) {
+                    tileStore_->write(makeTileKey(kTempLid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty)),
+                                      dstPx.data());
+                }
+            }
+        }
+
+        UndoEntry entry;
+        for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
+            for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
+                const TileKey dk = makeTileKey(lid, tx, ty);
+                const TileKey tk = makeTileKey(kTempLid, tx, ty);
+                const bool hadDst = (tileStore_->state(dk) != TileState::Empty);
+                const bool hasTmp = (tileStore_->state(tk) != TileState::Empty);
+                if (!hadDst && !hasTmp) continue;
+
+                UndoTileSnapshot snap = captureSnapshotFromStore(dk);
+                entry.ramBytes += (snap.kind == UndoTileSnapshot::Kind::Uniform) ? 4u : snap.data.size();
+                entry.tiles.push_back(std::move(snap));
+
+                if (hasTmp) {
+                    tileStore_->read(tk, dstPx.data());
+                    tileStore_->write(dk, dstPx.data());
+                    tileStore_->write(tk, zero.data());
+                } else {
+                    tileStore_->write(dk, zero.data());
+                }
+                dirtyKeys_.insert(dk);
+                spillGrowingEntry(entry);
+            }
+        }
+        if (!entry.tiles.empty()) {
+            entry.spilled = false;
+            undoStack_.push_back(std::move(entry));
+            redoStack_.clear();
+            enforceUndoLimits();
+        }
+    }
+
+    if (updateBackend && backend_) {
+        uploadActiveLayerToBackend(true);
+        rebuildComposite(RenderBackend::Composite::Below);
+        rebuildComposite(RenderBackend::Composite::Above);
+    }
+    return ES_OK;
+}
+
+namespace {
+
+void rgbToHsl(float r, float g, float b, float& h, float& s, float& l) noexcept {
+    const float maxC = std::max({r, g, b});
+    const float minC = std::min({r, g, b});
+    l = 0.5f * (maxC + minC);
+    const float d = maxC - minC;
+    if (d <= 1e-6f) {
+        h = 0.0f;
+        s = 0.0f;
+        return;
+    }
+    s = (l > 0.5f) ? (d / (2.0f - maxC - minC)) : (d / (maxC + minC));
+    if (maxC == r) {
+        h = (g - b) / d + (g < b ? 6.0f : 0.0f);
+    } else if (maxC == g) {
+        h = (b - r) / d + 2.0f;
+    } else {
+        h = (r - g) / d + 4.0f;
+    }
+    h /= 6.0f;
+}
+
+float hueToRgb(float p, float q, float t) noexcept {
+    if (t < 0.0f) t += 1.0f;
+    if (t > 1.0f) t -= 1.0f;
+    if (t < 1.0f / 6.0f) return p + (q - p) * 6.0f * t;
+    if (t < 0.5f) return q;
+    if (t < 2.0f / 3.0f) return p + (q - p) * (2.0f / 3.0f - t) * 6.0f;
+    return p;
+}
+
+void hslToRgb(float h, float s, float l, float& r, float& g, float& b) noexcept {
+    if (s <= 1e-6f) {
+        r = g = b = l;
+        return;
+    }
+    const float q = (l < 0.5f) ? (l * (1.0f + s)) : (l + s - l * s);
+    const float p = 2.0f * l - q;
+    r = hueToRgb(p, q, h + 1.0f / 3.0f);
+    g = hueToRgb(p, q, h);
+    b = hueToRgb(p, q, h - 1.0f / 3.0f);
+}
+
+void applyColorAdjustments(std::uint8_t& r8, std::uint8_t& g8, std::uint8_t& b8,
+                           const AdjustColorRecord& adj) noexcept {
+    float r = static_cast<float>(r8) / 255.0f;
+    float g = static_cast<float>(g8) / 255.0f;
+    float b = static_cast<float>(b8) / 255.0f;
+
+    if (adj.hueDeg != 0.0f || adj.saturation != 0.0f) {
+        float h = 0.0f, s = 0.0f, l = 0.0f;
+        rgbToHsl(r, g, b, h, s, l);
+        h = std::fmod(h + adj.hueDeg / 360.0f, 1.0f);
+        if (h < 0.0f) h += 1.0f;
+        const float satFactor = adj.saturation / 100.0f;
+        if (satFactor < 0.0f) {
+            s *= (1.0f + satFactor);
+        } else {
+            s = s + (1.0f - s) * satFactor;
+        }
+        s = std::clamp(s, 0.0f, 1.0f);
+        hslToRgb(h, s, l, r, g, b);
+    }
+
+    if (adj.lightness != 0.0f) {
+        const float lv = adj.lightness / 100.0f;
+        auto softLight = [lv](float c) noexcept -> float {
+            if (lv > 0.0f) return c + (1.0f - c) * lv * 0.65f;
+            return c * (1.0f + lv * 0.85f);
+        };
+        r = softLight(r);
+        g = softLight(g);
+        b = softLight(b);
+    }
+
+    if (adj.contrast != 0.0f) {
+        const float cf = 1.0f + (adj.contrast / 100.0f);
+        const float factor = (cf <= 0.0f) ? 0.0f : (cf * cf);
+        r = 0.5f + (r - 0.5f) * factor;
+        g = 0.5f + (g - 0.5f) * factor;
+        b = 0.5f + (b - 0.5f) * factor;
+    }
+
+    r8 = static_cast<std::uint8_t>(std::clamp(std::lround(r * 255.0f), 0L, 255L));
+    g8 = static_cast<std::uint8_t>(std::clamp(std::lround(g * 255.0f), 0L, 255L));
+    b8 = static_cast<std::uint8_t>(std::clamp(std::lround(b * 255.0f), 0L, 255L));
+}
+
+} // namespace
+
+int Engine::adjustCommit(const es_adjust& adj) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    flushAndCollectReadbacks();
+    if (findLayerIndex(activeLayerId_) < 0) {
+        return ES_ERR_STATE;
+    }
+    AdjustColorRecord rec;
+    rec.layerId = activeLayerId_;
+    rec.hueDeg = std::clamp(adj.hue_deg, -180.0f, 180.0f);
+    rec.saturation = std::clamp(adj.saturation, -100.0f, 100.0f);
+    rec.lightness = std::clamp(adj.lightness, -100.0f, 100.0f);
+    rec.contrast = std::clamp(adj.contrast, -100.0f, 100.0f);
+    rec.blurPx = std::clamp(adj.blur_px, 0.0f, 50.0f);
+    rec.selection = selection_;
+
+    if (rec.hueDeg == 0.0f && rec.saturation == 0.0f && rec.lightness == 0.0f &&
+        rec.contrast == 0.0f && rec.blurPx == 0.0f) {
+        return ES_OK;
+    }
+
+    std::uint64_t seq = 0;
+    const int jrc = appendJournal(RecordType::ADJUST_COLOR, encodeAdjustColor(rec), &seq);
+    if (jrc != ES_OK) {
+        return jrc;
+    }
+    const int rc = executeAdjustColor(rec, backendReady());
+    if (rc == ES_OK) {
+        lastCompletedSeq_ = seq;
+    }
+    return rc;
+}
+
+int Engine::executeAdjustColor(const AdjustColorRecord& rec, bool updateBackend) {
+    const int idx = findLayerIndex(rec.layerId);
+    if (idx < 0) {
+        return ES_ERR_CORRUPTED;
+    }
+    const bool alphaLock = layers_[static_cast<std::size_t>(idx)].alpha_lock;
+    const std::uint16_t lid = static_cast<std::uint16_t>(rec.layerId);
+    const int cw = static_cast<int>(cfg_.canvas_w);
+    const int ch = static_cast<int>(cfg_.canvas_h);
+
+    const float sigma = rec.blurPx * 0.5f;
+    const int radius = (sigma > 0.05f) ? std::clamp(static_cast<int>(std::ceil(3.0f * sigma)), 1, 75) : 0;
+    std::vector<float> kernel;
+    if (radius > 0) {
+        kernel.resize(static_cast<std::size_t>(2 * radius + 1));
+        float sum = 0.0f;
+        const float inv2s2 = 1.0f / (2.0f * sigma * sigma);
+        for (int i = -radius; i <= radius; ++i) {
+            const float w = std::exp(-static_cast<float>(i * i) * inv2s2);
+            kernel[static_cast<std::size_t>(i + radius)] = w;
+            sum += w;
+        }
+        for (float& w : kernel) w /= sum;
+    }
+
+    SelectionMaskCache selCache(rec.selection);
+    const CanvasRect selBounds = rec.selection.whole
+        ? CanvasRect{0, 0, cw, ch}
+        : esquisse::selectionBounds(rec.selection, cw, ch);
+    if (selBounds.empty()) {
+        return ES_OK;
+    }
+    const int txMin = std::max(0, selBounds.x0 / kTileSize);
+    const int tyMin = std::max(0, selBounds.y0 / kTileSize);
+    const int txMax = std::min(static_cast<int>(tilesX_) - 1, (selBounds.x1 - 1) / kTileSize);
+    const int tyMax = std::min(static_cast<int>(tilesY_) - 1, (selBounds.y1 - 1) / kTileSize);
+
+    // Capturer les tuiles modifiées sans polluer les lectures de voisinage pendant le flou :
+    // on écrit d'abord dans la clé temporaire 0xFFFFu si radius > 0, puis on transfère.
+    constexpr std::uint16_t kTmpLid = 0xFFFFu;
+    const bool useTemp = (radius > 0);
+    std::vector<std::uint8_t> curTile(kTileBytes);
+    std::vector<std::uint8_t> outTile(kTileBytes);
+    std::vector<std::uint8_t> neighTile(kTileBytes);
+    std::vector<float> padBuf;
+    std::vector<float> tmpBuf;
+    std::vector<std::pair<int, int>> touchedCoords;
+
+    for (int ty = tyMin; ty <= tyMax; ++ty) {
+        for (int tx = txMin; tx <= txMax; ++tx) {
+            const std::uint8_t* selMask = nullptr;
+            const SelectionTileKind selKind = selCache.get(tx, ty, selMask);
+            if (selKind == SelectionTileKind::Empty) {
+                continue;
+            }
+            const TileKey key = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
+            const bool curEmpty = (tileStore_->state(key) == TileState::Empty);
+            if (curEmpty && radius == 0) {
+                continue;
+            }
+            if (curEmpty) {
+                std::fill(curTile.begin(), curTile.end(), 0u);
+            } else {
+                tileStore_->read(key, curTile.data());
+            }
+
+            if (radius > 0) {
+                const int pw = kTileSize + 2 * radius;
+                const int ph = kTileSize + 2 * radius;
+                padBuf.assign(static_cast<std::size_t>(pw) * static_cast<std::size_t>(ph) * 4u, 0.0f);
+                tmpBuf.assign(padBuf.size(), 0.0f);
+
+                const int gx0 = tx * kTileSize - radius;
+                const int gy0 = ty * kTileSize - radius;
+                const int ntx0 = std::max(0, gx0 / kTileSize);
+                const int nty0 = std::max(0, gy0 / kTileSize);
+                const int ntx1 = std::min(static_cast<int>(tilesX_) - 1, (gx0 + pw - 1) / kTileSize);
+                const int nty1 = std::min(static_cast<int>(tilesY_) - 1, (gy0 + ph - 1) / kTileSize);
+                bool anyNeighbor = false;
+                for (int nty = nty0; nty <= nty1; ++nty) {
+                    for (int ntx = ntx0; ntx <= ntx1; ++ntx) {
+                        const TileKey nk = makeTileKey(lid, static_cast<std::uint16_t>(ntx), static_cast<std::uint16_t>(nty));
+                        if (tileStore_->state(nk) == TileState::Empty) continue;
+                        anyNeighbor = true;
+                        tileStore_->read(nk, neighTile.data());
+                        const int ox0 = std::max(gx0, ntx * kTileSize);
+                        const int ox1 = std::min(gx0 + pw, (ntx + 1) * kTileSize);
+                        const int oy0 = std::max(gy0, nty * kTileSize);
+                        const int oy1 = std::min(gy0 + ph, (nty + 1) * kTileSize);
+                        for (int cy = oy0; cy < oy1; ++cy) {
+                            const int ly = cy - nty * kTileSize;
+                            const int py = cy - gy0;
+                            for (int cx = ox0; cx < ox1; ++cx) {
+                                const int lx = cx - ntx * kTileSize;
+                                const int px = cx - gx0;
+                                const std::size_t si = (static_cast<std::size_t>(ly) * kTileSize + lx) * 4u;
+                                const std::size_t di = (static_cast<std::size_t>(py) * pw + px) * 4u;
+                                padBuf[di + 0u] = static_cast<float>(neighTile[si + 0u]);
+                                padBuf[di + 1u] = static_cast<float>(neighTile[si + 1u]);
+                                padBuf[di + 2u] = static_cast<float>(neighTile[si + 2u]);
+                                padBuf[di + 3u] = static_cast<float>(neighTile[si + 3u]);
+                            }
+                        }
+                    }
+                }
+                if (!anyNeighbor) {
+                    continue;
+                }
+                // Passe horizontale
+                for (int py = 0; py < ph; ++py) {
+                    for (int px = radius; px < pw - radius; ++px) {
+                        float sr = 0.f, sg = 0.f, sb = 0.f, sa = 0.f;
+                        for (int k = -radius; k <= radius; ++k) {
+                            const float w = kernel[static_cast<std::size_t>(k + radius)];
+                            const std::size_t si = (static_cast<std::size_t>(py) * pw + (px + k)) * 4u;
+                            sr += padBuf[si + 0u] * w;
+                            sg += padBuf[si + 1u] * w;
+                            sb += padBuf[si + 2u] * w;
+                            sa += padBuf[si + 3u] * w;
+                        }
+                        const std::size_t di = (static_cast<std::size_t>(py) * pw + px) * 4u;
+                        tmpBuf[di + 0u] = sr;
+                        tmpBuf[di + 1u] = sg;
+                        tmpBuf[di + 2u] = sb;
+                        tmpBuf[di + 3u] = sa;
+                    }
+                }
+                // Passe verticale sur la zone [0..kTileSize) x [0..kTileSize)
+                for (int ly = 0; ly < kTileSize; ++ly) {
+                    const int py = ly + radius;
+                    for (int lx = 0; lx < kTileSize; ++lx) {
+                        const int px = lx + radius;
+                        float sr = 0.f, sg = 0.f, sb = 0.f, sa = 0.f;
+                        for (int k = -radius; k <= radius; ++k) {
+                            const float w = kernel[static_cast<std::size_t>(k + radius)];
+                            const std::size_t si = (static_cast<std::size_t>(py + k) * pw + px) * 4u;
+                            sr += tmpBuf[si + 0u] * w;
+                            sg += tmpBuf[si + 1u] * w;
+                            sb += tmpBuf[si + 2u] * w;
+                            sa += tmpBuf[si + 3u] * w;
+                        }
+                        const std::size_t di = (static_cast<std::size_t>(ly) * kTileSize + lx) * 4u;
+                        outTile[di + 0u] = static_cast<std::uint8_t>(std::clamp(std::lround(sr), 0L, 255L));
+                        outTile[di + 1u] = static_cast<std::uint8_t>(std::clamp(std::lround(sg), 0L, 255L));
+                        outTile[di + 2u] = static_cast<std::uint8_t>(std::clamp(std::lround(sb), 0L, 255L));
+                        outTile[di + 3u] = alphaLock
+                            ? curTile[di + 3u]
+                            : static_cast<std::uint8_t>(std::clamp(std::lround(sa), 0L, 255L));
+                    }
+                }
+            } else {
+                std::memcpy(outTile.data(), curTile.data(), kTileBytes);
+            }
+
+            // Couleur + sélection sur outTile
+            for (int pIdx = 0; pIdx < kTileSize * kTileSize; ++pIdx) {
+                const std::size_t pi = static_cast<std::size_t>(pIdx) * 4u;
+                const std::uint8_t cov = (selKind == SelectionTileKind::Full) ? 255u : selMask[pIdx];
+                if (cov == 0u) {
+                    std::memcpy(outTile.data() + pi, curTile.data() + pi, 4u);
+                    continue;
+                }
+                const std::uint8_t a = outTile[pi + 3u];
+                if (a > 0u) {
+                    std::uint8_t straight[4];
+                    formats::premulToStraight(outTile.data() + pi, straight);
+                    applyColorAdjustments(straight[0], straight[1], straight[2], rec);
+                    if (a == 255u) {
+                        outTile[pi + 0u] = straight[0];
+                        outTile[pi + 1u] = straight[1];
+                        outTile[pi + 2u] = straight[2];
+                    } else {
+                        outTile[pi + 0u] = pixel_math::mul255(straight[0], a);
+                        outTile[pi + 1u] = pixel_math::mul255(straight[1], a);
+                        outTile[pi + 2u] = pixel_math::mul255(straight[2], a);
+                    }
+                }
+                if (cov < 255u) {
+                    for (int c = 0; c < 4; ++c) {
+                        const int v0 = curTile[pi + c];
+                        const int v1 = outTile[pi + c];
+                        outTile[pi + c] = static_cast<std::uint8_t>(v0 + ((v1 - v0) * cov + 127) / 255);
+                    }
+                }
+            }
+
+            if (std::memcmp(outTile.data(), curTile.data(), kTileBytes) == 0) {
+                continue;
+            }
+            if (useTemp) {
+                tileStore_->write(makeTileKey(kTmpLid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty)),
+                                  outTile.data());
+                touchedCoords.emplace_back(tx, ty);
+            } else {
+                UndoEntry dummy; // on empile dans un UndoEntry global ci-dessous
+                touchedCoords.emplace_back(tx, ty);
+                tileStore_->write(makeTileKey(kTmpLid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty)),
+                                  outTile.data());
+            }
+        }
+    }
+
+    if (!touchedCoords.empty()) {
+        UndoEntry entry;
+        const std::vector<std::uint8_t> zero(kTileBytes, 0u);
+        for (const auto& [tx, ty] : touchedCoords) {
+            const TileKey dk = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
+            const TileKey tk = makeTileKey(kTmpLid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
+            UndoTileSnapshot snap = captureSnapshotFromStore(dk);
+            entry.ramBytes += (snap.kind == UndoTileSnapshot::Kind::Uniform) ? 4u : snap.data.size();
+            entry.tiles.push_back(std::move(snap));
+            tileStore_->read(tk, outTile.data());
+            tileStore_->write(dk, outTile.data());
+            tileStore_->write(tk, zero.data());
+            dirtyKeys_.insert(dk);
+            spillGrowingEntry(entry);
+        }
+        entry.spilled = false;
+        undoStack_.push_back(std::move(entry));
+        redoStack_.clear();
+        enforceUndoLimits();
+    }
+
+    if (updateBackend && backend_) {
+        uploadActiveLayerToBackend(true);
+    }
+    return ES_OK;
+}
+
+int Engine::commitSelectiveUndo(const SelectiveUndoRecord& rec) {
+    if (findLayerIndex(rec.layerId) < 0) {
+        return ES_ERR_STATE;
+    }
+    std::uint64_t seq = 0;
+    const int jrc = appendJournal(RecordType::SELECTIVE_UNDO, encodeSelectiveUndo(rec), &seq);
+    if (jrc != ES_OK) {
+        return jrc;
+    }
+    const int rc = executeSelectiveUndo(rec, backendReady());
+    if (rc != ES_OK) {
+        return rc;
+    }
+    lastCompletedSeq_ = seq;
+    return ES_OK;
+}
+
+int Engine::executeSelectiveUndo(const SelectiveUndoRecord& rec, bool updateBackend) {
+    if (findLayerIndex(rec.layerId) < 0) {
+        return ES_ERR_CORRUPTED;
+    }
+    UndoEntry entry;
+    std::vector<std::uint8_t> px;
+    const std::uint16_t lid = static_cast<std::uint16_t>(rec.layerId);
+    for (const TilePatchEntry& te : rec.tiles) {
+        if (te.tx >= tilesX_ || te.ty >= tilesY_ || !decodePatchTilePixels(te, px)) {
+            return ES_ERR_CORRUPTED;
+        }
+        const TileKey key = makeTileKey(lid, te.tx, te.ty);
+        UndoTileSnapshot snap = captureSnapshotFromStore(key);
+        entry.ramBytes += (snap.kind == UndoTileSnapshot::Kind::Uniform) ? 4u : snap.data.size();
+        entry.tiles.push_back(std::move(snap));
+        tileStore_->write(key, px.data());
+        dirtyKeys_.insert(key);
+        spillGrowingEntry(entry);
+    }
+    if (!entry.tiles.empty()) {
+        entry.spilled = false;
+        undoStack_.push_back(std::move(entry));
+        redoStack_.clear();
+        enforceUndoLimits();
+    }
+    if (updateBackend && backend_) {
+        uploadActiveLayerToBackend(true);
+    }
+    return ES_OK;
+}
+
+int Engine::setReferenceLayer(int id) {
+    if (!docOpen_) return ES_ERR_STATE;
+    referenceLayerId_ = (id >= 0 && findLayerIndex(static_cast<std::uint32_t>(id)) >= 0) ? id : -1;
+    return ES_OK;
+}
+
+int Engine::setPerspectiveGuides(int vpCount, const float* vpXy, bool snap) {
+    if (vpCount < 0 || vpCount > 3 || (vpCount > 0 && vpXy == nullptr)) {
+        return ES_ERR_ARGUMENT;
+    }
+    InputStage::PerspectiveGuides g;
+    g.vpCount = vpCount;
+    g.snap = snap;
+    for (int i = 0; i < vpCount; ++i) {
+        g.vpX[i] = vpXy[i * 2 + 0];
+        g.vpY[i] = vpXy[i * 2 + 1];
+    }
+    input_.setPerspectiveGuides(g);
+    return ES_OK;
+}
+
+int Engine::setShapeGuide(int type, float cx, float cy, float rx, float ry, float angleDeg, bool snap) {
+    if (type < 0 || type > 2 || !std::isfinite(cx) || !std::isfinite(cy) ||
+        !std::isfinite(rx) || !std::isfinite(ry) || !std::isfinite(angleDeg)) {
+        return ES_ERR_ARGUMENT;
+    }
+    InputStage::ShapeGuide g;
+    g.type = type;
+    g.cx = cx;
+    g.cy = cy;
+    g.rx = std::max(4.0f, rx);
+    g.ry = std::max(4.0f, ry);
+    g.angleDeg = angleDeg;
+    g.snap = snap;
+    input_.setShapeGuide(g);
+    return ES_OK;
+}
+
+int Engine::fillGradient(float x0, float y0, float x1, float y1,
+                         std::uint32_t color0, std::uint32_t color1, int type) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    if (type < 0 || type > 1) {
+        return ES_ERR_ARGUMENT;
+    }
+    flushAndCollectReadbacks();
+    if (findLayerIndex(activeLayerId_) < 0) {
+        return ES_ERR_STATE;
+    }
+    GradientRecord rec;
+    rec.layerId = activeLayerId_;
+    rec.x0 = x0;
+    rec.y0 = y0;
+    rec.x1 = x1;
+    rec.y1 = y1;
+    rec.color0 = color0;
+    rec.color1 = color1;
+    rec.type = static_cast<std::uint8_t>(type);
+    rec.selection = selection_;
+
+    std::uint64_t seq = 0;
+    const int jrc = appendJournal(RecordType::GRADIENT, encodeGradient(rec), &seq);
+    if (jrc != ES_OK) {
+        return jrc;
+    }
+    const int rc = executeGradient(rec, backendReady());
+    if (rc == ES_OK) {
+        lastCompletedSeq_ = seq;
+    }
+    return rc;
+}
+
+int Engine::fillPattern(int patternId, float scale, float angleDeg, std::uint32_t argb) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    if (patternId < 0 || patternId > 3 || scale <= 0.0f) {
+        return ES_ERR_ARGUMENT;
+    }
+    flushAndCollectReadbacks();
+    if (findLayerIndex(activeLayerId_) < 0) {
+        return ES_ERR_STATE;
+    }
+    PatternRecord rec;
+    rec.layerId = activeLayerId_;
+    rec.patternId = static_cast<std::uint8_t>(patternId);
+    rec.scale = std::clamp(scale, 0.25f, 16.0f);
+    rec.angleDeg = angleDeg;
+    rec.argb = argb;
+    rec.selection = selection_;
+
+    std::uint64_t seq = 0;
+    const int jrc = appendJournal(RecordType::PATTERN, encodePattern(rec), &seq);
+    if (jrc != ES_OK) {
+        return jrc;
+    }
+    const int rc = executePattern(rec, backendReady());
+    if (rc == ES_OK) {
+        lastCompletedSeq_ = seq;
+    }
+    return rc;
+}
+
+int Engine::executeGradient(const GradientRecord& rec, bool updateBackend) {
+    const int idx = findLayerIndex(rec.layerId);
+    if (idx < 0) {
+        return ES_ERR_CORRUPTED;
+    }
+    const bool alphaLock = layers_[static_cast<std::size_t>(idx)].alpha_lock;
+    const std::uint16_t lid = static_cast<std::uint16_t>(rec.layerId);
+    const int cw = static_cast<int>(cfg_.canvas_w);
+    const int ch = static_cast<int>(cfg_.canvas_h);
+
+    SelectionMaskCache selCache(rec.selection);
+    const CanvasRect bounds = rec.selection.whole
+        ? CanvasRect{0, 0, cw, ch}
+        : esquisse::selectionBounds(rec.selection, cw, ch);
+    if (bounds.empty()) {
+        return ES_OK;
+    }
+    const float dx = rec.x1 - rec.x0;
+    const float dy = rec.y1 - rec.y0;
+    const float lenSq = dx * dx + dy * dy;
+    const float len = std::sqrt(lenSq);
+
+    const float a0 = static_cast<float>((rec.color0 >> 24u) & 0xFFu);
+    const float r0 = static_cast<float>((rec.color0 >> 16u) & 0xFFu);
+    const float g0 = static_cast<float>((rec.color0 >> 8u) & 0xFFu);
+    const float b0 = static_cast<float>(rec.color0 & 0xFFu);
+    const float a1 = static_cast<float>((rec.color1 >> 24u) & 0xFFu);
+    const float r1 = static_cast<float>((rec.color1 >> 16u) & 0xFFu);
+    const float g1 = static_cast<float>((rec.color1 >> 8u) & 0xFFu);
+    const float b1 = static_cast<float>(rec.color1 & 0xFFu);
+
+    const int txMin = std::max(0, bounds.x0 / kTileSize);
+    const int tyMin = std::max(0, bounds.y0 / kTileSize);
+    const int txMax = std::min(static_cast<int>(tilesX_) - 1, (bounds.x1 - 1) / kTileSize);
+    const int tyMax = std::min(static_cast<int>(tilesY_) - 1, (bounds.y1 - 1) / kTileSize);
+
+    UndoEntry entry;
+    std::vector<std::uint8_t> tile(kTileBytes);
+    for (int ty = tyMin; ty <= tyMax; ++ty) {
+        for (int tx = txMin; tx <= txMax; ++tx) {
+            const std::uint8_t* selMask = nullptr;
+            const SelectionTileKind selKind = selCache.get(tx, ty, selMask);
+            if (selKind == SelectionTileKind::Empty) continue;
+
+            const TileKey k = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
+            if (tileStore_->state(k) == TileState::Empty) {
+                std::fill(tile.begin(), tile.end(), 0u);
+            } else {
+                tileStore_->read(k, tile.data());
+            }
+            UndoTileSnapshot snap = captureSnapshotFromStore(k);
+            entry.ramBytes += (snap.kind == UndoTileSnapshot::Kind::Uniform) ? 4u : snap.data.size();
+            entry.tiles.push_back(std::move(snap));
+
+            const int y0 = ty * kTileSize;
+            const int y1 = std::min(ch, y0 + kTileSize);
+            const int x0 = tx * kTileSize;
+            const int x1 = std::min(cw, x0 + kTileSize);
+            for (int cy = y0; cy < y1; ++cy) {
+                const int ly = cy - y0;
+                for (int cx = x0; cx < x1; ++cx) {
+                    const int lx = cx - x0;
+                    const int pIdx = ly * kTileSize + lx;
+                    const std::uint8_t cov = (selKind == SelectionTileKind::Full) ? 255u : selMask[pIdx];
+                    if (cov == 0u) continue;
+                    const std::size_t pi = static_cast<std::size_t>(pIdx) * 4u;
+                    if (alphaLock && tile[pi + 3u] == 0u) continue;
+
+                    float t = 0.0f;
+                    if (lenSq > 1e-4f) {
+                        if (rec.type == 0u) {
+                            t = ((static_cast<float>(cx) - rec.x0) * dx +
+                                 (static_cast<float>(cy) - rec.y0) * dy) / lenSq;
+                        } else {
+                            t = std::hypot(static_cast<float>(cx) - rec.x0,
+                                           static_cast<float>(cy) - rec.y0) / len;
+                        }
+                        t = std::clamp(t, 0.0f, 1.0f);
+                    }
+                    const std::uint8_t sa = static_cast<std::uint8_t>(std::lround(a0 + (a1 - a0) * t));
+                    const std::uint8_t sc = pixel_math::mul255(sa, cov);
+                    if (sc == 0u) continue;
+                    const std::uint8_t sr = pixel_math::mul255(static_cast<std::uint8_t>(std::lround(r0 + (r1 - r0) * t)), sc);
+                    const std::uint8_t sg = pixel_math::mul255(static_cast<std::uint8_t>(std::lround(g0 + (g1 - g0) * t)), sc);
+                    const std::uint8_t sb = pixel_math::mul255(static_cast<std::uint8_t>(std::lround(b0 + (b1 - b0) * t)), sc);
+                    const std::uint8_t oldA = tile[pi + 3u];
+                    pixel_math::blendMode(BlendMode::Normal, tile.data() + pi, sr, sg, sb, sc);
+                    if (alphaLock) tile[pi + 3u] = oldA;
+                }
+            }
+            tileStore_->write(k, tile.data());
+            dirtyKeys_.insert(k);
+            spillGrowingEntry(entry);
+        }
+    }
+    if (!entry.tiles.empty()) {
+        entry.spilled = false;
+        undoStack_.push_back(std::move(entry));
+        redoStack_.clear();
+        enforceUndoLimits();
+    }
+    if (updateBackend && backend_) {
+        uploadActiveLayerToBackend(true);
+    }
+    return ES_OK;
+}
+
+int Engine::executePattern(const PatternRecord& rec, bool updateBackend) {
+    const int idx = findLayerIndex(rec.layerId);
+    if (idx < 0) {
+        return ES_ERR_CORRUPTED;
+    }
+    const bool alphaLock = layers_[static_cast<std::size_t>(idx)].alpha_lock;
+    const std::uint16_t lid = static_cast<std::uint16_t>(rec.layerId);
+    const int cw = static_cast<int>(cfg_.canvas_w);
+    const int ch = static_cast<int>(cfg_.canvas_h);
+
+    SelectionMaskCache selCache(rec.selection);
+    const CanvasRect bounds = rec.selection.whole
+        ? CanvasRect{0, 0, cw, ch}
+        : esquisse::selectionBounds(rec.selection, cw, ch);
+    if (bounds.empty()) {
+        return ES_OK;
+    }
+
+    const float rad = rec.angleDeg * 3.14159265f / 180.0f;
+    const float cosA = std::cos(rad);
+    const float sinA = std::sin(rad);
+    const float spacing = 12.0f * rec.scale;
+    const std::uint8_t baseA = static_cast<std::uint8_t>((rec.argb >> 24u) & 0xFFu);
+    const std::uint8_t baseR = static_cast<std::uint8_t>((rec.argb >> 16u) & 0xFFu);
+    const std::uint8_t baseG = static_cast<std::uint8_t>((rec.argb >> 8u) & 0xFFu);
+    const std::uint8_t baseB = static_cast<std::uint8_t>(rec.argb & 0xFFu);
+
+    const int txMin = std::max(0, bounds.x0 / kTileSize);
+    const int tyMin = std::max(0, bounds.y0 / kTileSize);
+    const int txMax = std::min(static_cast<int>(tilesX_) - 1, (bounds.x1 - 1) / kTileSize);
+    const int tyMax = std::min(static_cast<int>(tilesY_) - 1, (bounds.y1 - 1) / kTileSize);
+
+    UndoEntry entry;
+    std::vector<std::uint8_t> tile(kTileBytes);
+    for (int ty = tyMin; ty <= tyMax; ++ty) {
+        for (int tx = txMin; tx <= txMax; ++tx) {
+            const std::uint8_t* selMask = nullptr;
+            const SelectionTileKind selKind = selCache.get(tx, ty, selMask);
+            if (selKind == SelectionTileKind::Empty) continue;
+
+            const TileKey k = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
+            if (tileStore_->state(k) == TileState::Empty) {
+                std::fill(tile.begin(), tile.end(), 0u);
+            } else {
+                tileStore_->read(k, tile.data());
+            }
+            UndoTileSnapshot snap = captureSnapshotFromStore(k);
+            entry.ramBytes += (snap.kind == UndoTileSnapshot::Kind::Uniform) ? 4u : snap.data.size();
+            entry.tiles.push_back(std::move(snap));
+
+            const int y0 = ty * kTileSize;
+            const int y1 = std::min(ch, y0 + kTileSize);
+            const int x0 = tx * kTileSize;
+            const int x1 = std::min(cw, x0 + kTileSize);
+            for (int cy = y0; cy < y1; ++cy) {
+                const int ly = cy - y0;
+                for (int cx = x0; cx < x1; ++cx) {
+                    const int lx = cx - x0;
+                    const int pIdx = ly * kTileSize + lx;
+                    const std::uint8_t cov = (selKind == SelectionTileKind::Full) ? 255u : selMask[pIdx];
+                    if (cov == 0u) continue;
+                    const std::size_t pi = static_cast<std::size_t>(pIdx) * 4u;
+                    if (alphaLock && tile[pi + 3u] == 0u) continue;
+
+                    const float u = static_cast<float>(cx) * cosA + static_cast<float>(cy) * sinA;
+                    const float v = -static_cast<float>(cx) * sinA + static_cast<float>(cy) * cosA;
+                    const float fu = std::fmod(std::fmod(u, spacing) + spacing, spacing) - 0.5f * spacing;
+                    const float fv = std::fmod(std::fmod(v, spacing) + spacing, spacing) - 0.5f * spacing;
+                    bool hit = false;
+                    if (rec.patternId == 0u) {
+                        hit = (fu * fu + fv * fv) <= (0.25f * spacing) * (0.25f * spacing);
+                    } else if (rec.patternId == 1u) {
+                        hit = std::abs(fu) <= 1.2f * rec.scale;
+                    } else if (rec.patternId == 2u) {
+                        hit = std::abs(fu) <= 1.0f * rec.scale || std::abs(fv) <= 1.0f * rec.scale;
+                    } else {
+                        hit = std::abs(fv) <= 1.2f * rec.scale;
+                    }
+                    if (!hit) continue;
+
+                    const std::uint8_t sc = pixel_math::mul255(baseA, cov);
+                    if (sc == 0u) continue;
+                    const std::uint8_t sr = pixel_math::mul255(baseR, sc);
+                    const std::uint8_t sg = pixel_math::mul255(baseG, sc);
+                    const std::uint8_t sb = pixel_math::mul255(baseB, sc);
+                    const std::uint8_t oldA = tile[pi + 3u];
+                    pixel_math::blendMode(BlendMode::Normal, tile.data() + pi, sr, sg, sb, sc);
+                    if (alphaLock) tile[pi + 3u] = oldA;
+                }
+            }
+            tileStore_->write(k, tile.data());
+            dirtyKeys_.insert(k);
+            spillGrowingEntry(entry);
+        }
+    }
+    if (!entry.tiles.empty()) {
+        entry.spilled = false;
+        undoStack_.push_back(std::move(entry));
+        redoStack_.clear();
+        enforceUndoLimits();
+    }
+    if (updateBackend && backend_) {
+        uploadActiveLayerToBackend(true);
+    }
+    return ES_OK;
+}
+
+int Engine::renderText(const std::uint8_t* fontTtf, std::size_t fontSize,
+                       const char* utf8Text, float x, float y, float fontPx,
+                       std::uint32_t argb, int align, float angleDeg) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    if (!fontTtf || fontSize < 12 || !utf8Text || fontPx <= 0.5f || align < 0 || align > 2) {
+        return ES_ERR_ARGUMENT;
+    }
+    flushAndCollectReadbacks();
+    if (findLayerIndex(activeLayerId_) < 0) {
+        return ES_ERR_STATE;
+    }
+    RasterizedText rast;
+    if (!rasterizeUtf8Text(fontTtf, fontSize, utf8Text, x, y, fontPx, align, angleDeg,
+                           static_cast<int>(cfg_.canvas_w), static_cast<int>(cfg_.canvas_h), rast)) {
+        return ES_ERR_ARGUMENT;
+    }
+    if (rast.w == 0 || rast.h == 0 || rast.alpha.empty()) {
+        return ES_OK;
+    }
+    TextRecord rec;
+    rec.layerId = activeLayerId_;
+    rec.x0 = rast.x0;
+    rec.y0 = rast.y0;
+    rec.w = rast.w;
+    rec.h = rast.h;
+    rec.argb = argb;
+    rec.rawBytes = static_cast<std::uint32_t>(rast.alpha.size());
+    const int bound = LZ4_compressBound(static_cast<int>(rec.rawBytes));
+    rec.lz4Alpha.resize(static_cast<std::size_t>(bound));
+    const int compSize = LZ4_compress_default(
+        reinterpret_cast<const char*>(rast.alpha.data()),
+        reinterpret_cast<char*>(rec.lz4Alpha.data()),
+        static_cast<int>(rec.rawBytes),
+        bound);
+    if (compSize <= 0) {
+        return ES_ERR_STATE;
+    }
+    rec.lz4Alpha.resize(static_cast<std::size_t>(compSize));
+    rec.selection = selection_;
+
+    std::uint64_t seq = 0;
+    const int jrc = appendJournal(RecordType::TEXT, encodeText(rec), &seq);
+    if (jrc != ES_OK) {
+        return jrc;
+    }
+    const int rc = executeText(rec, backendReady());
+    if (rc == ES_OK) {
+        lastCompletedSeq_ = seq;
+    }
+    return rc;
+}
+
+int Engine::executeText(const TextRecord& rec, bool updateBackend) {
+    if (rec.w == 0 || rec.h == 0 || rec.rawBytes == 0) {
+        return ES_OK;
+    }
+    const int idx = findLayerIndex(rec.layerId);
+    if (idx < 0) {
+        return ES_ERR_STATE;
+    }
+    std::vector<std::uint8_t> alpha(rec.rawBytes);
+    const int dec = LZ4_decompress_safe(
+        reinterpret_cast<const char*>(rec.lz4Alpha.data()),
+        reinterpret_cast<char*>(alpha.data()),
+        static_cast<int>(rec.lz4Alpha.size()),
+        static_cast<int>(rec.rawBytes));
+    if (dec != static_cast<int>(rec.rawBytes)) {
+        return ES_ERR_CORRUPTED;
+    }
+
+    const bool alphaLock = layers_[static_cast<std::size_t>(idx)].alpha_lock;
+    const std::uint16_t lid = static_cast<std::uint16_t>(rec.layerId);
+    const int cw = static_cast<int>(cfg_.canvas_w);
+    const int ch = static_cast<int>(cfg_.canvas_h);
+    const int bx0 = std::max(0, static_cast<int>(rec.x0));
+    const int by0 = std::max(0, static_cast<int>(rec.y0));
+    const int bx1 = std::min(cw, static_cast<int>(rec.x0) + static_cast<int>(rec.w));
+    const int by1 = std::min(ch, static_cast<int>(rec.y0) + static_cast<int>(rec.h));
+    if (bx1 <= bx0 || by1 <= by0) {
+        return ES_OK;
+    }
+
+    SelectionMaskCache selCache(rec.selection);
+    const std::uint8_t baseA = static_cast<std::uint8_t>((rec.argb >> 24u) & 0xFFu);
+    const std::uint8_t baseR = static_cast<std::uint8_t>((rec.argb >> 16u) & 0xFFu);
+    const std::uint8_t baseG = static_cast<std::uint8_t>((rec.argb >> 8u) & 0xFFu);
+    const std::uint8_t baseB = static_cast<std::uint8_t>(rec.argb & 0xFFu);
+
+    const int txMin = bx0 / kTileSize;
+    const int tyMin = by0 / kTileSize;
+    const int txMax = (bx1 - 1) / kTileSize;
+    const int tyMax = (by1 - 1) / kTileSize;
+
+    UndoEntry entry;
+    std::vector<std::uint8_t> tile(kTileBytes);
+    for (int ty = tyMin; ty <= tyMax; ++ty) {
+        for (int tx = txMin; tx <= txMax; ++tx) {
+            const std::uint8_t* selMask = nullptr;
+            const SelectionTileKind selKind = selCache.get(tx, ty, selMask);
+            if (selKind == SelectionTileKind::Empty) continue;
+
+            const TileKey k = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
+            if (tileStore_->state(k) == TileState::Empty) {
+                std::fill(tile.begin(), tile.end(), 0u);
+            } else {
+                tileStore_->read(k, tile.data());
+            }
+            UndoTileSnapshot snap = captureSnapshotFromStore(k);
+            entry.ramBytes += (snap.kind == UndoTileSnapshot::Kind::Uniform) ? 4u : snap.data.size();
+            entry.tiles.push_back(std::move(snap));
+
+            const int y0 = std::max(by0, ty * kTileSize);
+            const int y1 = std::min(by1, (ty + 1) * kTileSize);
+            const int x0 = std::max(bx0, tx * kTileSize);
+            const int x1 = std::min(bx1, (tx + 1) * kTileSize);
+            for (int cy = y0; cy < y1; ++cy) {
+                const int ly = cy - ty * kTileSize;
+                const int ay = cy - rec.y0;
+                for (int cx = x0; cx < x1; ++cx) {
+                    const int lx = cx - tx * kTileSize;
+                    const int ax = cx - rec.x0;
+                    const std::uint8_t ga = alpha[static_cast<std::size_t>(ay) * rec.w + ax];
+                    if (ga == 0u) continue;
+                    const int pIdx = ly * kTileSize + lx;
+                    const std::uint8_t cov = (selKind == SelectionTileKind::Full) ? 255u : selMask[pIdx];
+                    if (cov == 0u) continue;
+                    const std::size_t pi = static_cast<std::size_t>(pIdx) * 4u;
+                    if (alphaLock && tile[pi + 3u] == 0u) continue;
+
+                    const std::uint8_t sc = pixel_math::mul255(pixel_math::mul255(baseA, ga), cov);
+                    if (sc == 0u) continue;
+                    const std::uint8_t sr = pixel_math::mul255(baseR, sc);
+                    const std::uint8_t sg = pixel_math::mul255(baseG, sc);
+                    const std::uint8_t sb = pixel_math::mul255(baseB, sc);
+                    const std::uint8_t oldA = tile[pi + 3u];
+                    pixel_math::blendMode(BlendMode::Normal, tile.data() + pi, sr, sg, sb, sc);
+                    if (alphaLock) tile[pi + 3u] = oldA;
+                }
+            }
+            tileStore_->write(k, tile.data());
+            dirtyKeys_.insert(k);
+            spillGrowingEntry(entry);
+        }
+    }
+    if (!entry.tiles.empty()) {
+        entry.spilled = false;
+        undoStack_.push_back(std::move(entry));
+        redoStack_.clear();
+        enforceUndoLimits();
+    }
+    if (updateBackend && backend_) {
+        uploadActiveLayerToBackend(true);
+    }
+    return ES_OK;
 }
 
 } // namespace esquisse

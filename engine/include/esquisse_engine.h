@@ -27,12 +27,25 @@ enum {
 enum { ES_BRUSH_PENCIL = 0, ES_BRUSH_PEN = 1, ES_BRUSH_BRUSH = 2, ES_BRUSH_ERASER = 3 };
 /* v2 : Produit, Superposition (Screen), Incrustation (Overlay), Assombrir, Éclaircir. */
 enum { ES_BLEND_NORMAL = 0, ES_BLEND_MULTIPLY = 1, ES_BLEND_SCREEN = 2, ES_BLEND_OVERLAY = 3,
-       ES_BLEND_DARKEN = 4, ES_BLEND_LIGHTEN = 5 };
+       ES_BLEND_DARKEN = 4, ES_BLEND_LIGHTEN = 5,
+       ES_BLEND_COLOR_DODGE = 6, ES_BLEND_ADD = 7, ES_BLEND_SOFT_LIGHT = 8,
+       ES_BLEND_HUE = 9, ES_BLEND_COLOR = 10 };
 /* v2 : brosses du mode Carnet. ES_BRUSH_PENCIL..ERASER gardent leurs valeurs. */
 enum { ES_BRUSH_MARKER = 4,      /* feutre fin */
        ES_BRUSH_SOFT = 5,        /* pinceau doux */
        ES_BRUSH_WATERCOLOR = 6,  /* aquarelle / lavis : mélange pigmentaire à la fusion */
        ES_BRUSH_SMUDGE = 7 };    /* estompe : brosse à mélange (RenderBackend::stampDirect) */
+/* v4 : brosses étendues (fusain, encre, gouache, aérographe, G-Pen, porte-mine, calligraphie, mie de pain, éclaboussures). */
+enum { ES_BRUSH_CHARCOAL = 8,
+       ES_BRUSH_BRUSH_PEN = 9,
+       ES_BRUSH_GOUACHE = 10,
+       ES_BRUSH_AIRBRUSH = 11,
+       ES_BRUSH_G_PEN = 12,
+       ES_BRUSH_MECHANICAL_PENCIL = 13,
+       ES_BRUSH_CALLIGRAPHY = 14,
+       ES_BRUSH_KNEADED_ERASER = 15,
+       ES_BRUSH_SPLATTER = 16 };
+enum { ES_BRUSH_COUNT = 17 };
 enum { ES_SYM_NONE = 0, ES_SYM_VERTICAL = 1, ES_SYM_HORIZONTAL = 2, ES_SYM_BOTH = 3, ES_SYM_RADIAL = 4 };
 enum { ES_GRID_NONE = 0, ES_GRID_DOTS = 1, ES_GRID_SQUARES = 2, ES_GRID_ISO = 3, ES_GRID_THIRDS = 4 };
 enum { ES_IMPORT_NORMAL = 0, ES_IMPORT_EXTRACT_LINE = 1 };
@@ -76,10 +89,27 @@ int  es_layer_set_active(es_engine* e, int id);
 /* ES_ERR_UNSUPPORTED si un calque non Normal se retrouverait AU-DESSUS du calque actif (§6.1, repli à venir). */
 int  es_layer_set_props(es_engine* e, int id, float opacity, int blend_mode, int visible, int alpha_lock, int clip);
 
+/* Surcharges optionnelles de brosse pour es_stroke_begin_custom (< 0 = valeur du preset). */
+typedef struct {
+    float grain_strength;     /* 0..1 */
+    float hardness;           /* 0..1 */
+    float speed_sensitivity;  /* > 0 (px/ms) */
+    int   start_style;        /* 1=Round, 2=Soft, 3=Tapered */
+    int   end_style;          /* 1=Round, 2=Soft, 3=Tapered */
+    float scatter;            /* >= 0 */
+    float tilt_response;      /* 0..1 */
+    float fixed_aspect;       /* (0..1] */
+    int   tip_shape;          /* 0=Cercle, 1=Poils plats, 2=Pastel carré, 3=Brosse sèche (<0 = preset) */
+    float wetness;            /* 0..1 mélange peinture humide (<0 = preset) */
+} es_brush_overrides;
+
 /* --- Trait -------------------------------------------------------------------------------------- */
 /* view_screen_to_canvas : matrice 3×3 ligne par ligne. color : 0xAARRGGBB, A ignoré. */
 int  es_stroke_begin(es_engine* e, int brush, float base_radius, uint32_t color, float opacity,
                      uint64_t seed, const float view_screen_to_canvas[9], const es_raw_sample* first);
+int  es_stroke_begin_custom(es_engine* e, int brush, float base_radius, uint32_t color, float opacity,
+                            uint64_t seed, const float view_screen_to_canvas[9], const es_raw_sample* first,
+                            const es_brush_overrides* overrides);
 int  es_stroke_add(es_engine* e, const es_raw_sample* samples, int n);
 int  es_stroke_cancel(es_engine* e);                /* annulation provisoire : aucune entrée d'historique */
 int  es_stroke_end(es_engine* e);
@@ -137,6 +167,7 @@ int  es_set_present_options(es_engine* e, uint32_t paper_color, float paper_grai
 /* --- Pipette et loupe --------------------------------------------------------------------------- */
 /* Couleur affichée (calques visibles + papier) au point de toile ; 0xAARRGGBB. */
 int  es_pick_color(es_engine* e, float cx, float cy, uint32_t* out_argb);
+int  es_pick_color_layer(es_engine* e, float cx, float cy, int layer_id, uint32_t* out_argb);
 /* Pavé RGBA8 non prémultiplié de l'image affichée (w × h × 4 octets), hors toile = couleur d'espace de travail. */
 int  es_read_composite_patch(es_engine* e, int x, int y, int w, int h, uint8_t* out);
 
@@ -153,6 +184,7 @@ int  es_import_image(es_engine* e, const uint8_t* rgba, int w, int h, int mode);
 
 /* --- Fichiers ------------------------------------------------------------------------------------ */
 int  es_export_ora(es_engine* e, const char* path);
+int  es_export_psd(es_engine* e, const char* path);
 int  es_export_png(es_engine* e, const char* path, int with_paper);   /* image aplatie, en flux */
 int  es_export_jpg(es_engine* e, const char* path, int quality);      /* aplatie sur le papier */
 /* Crée un nouveau document dans dest_dir à partir d'un fichier ; avertissements séparés par '\n'. */
@@ -176,6 +208,82 @@ void es_timelapse_close(es_engine* e);
 /* v2.3 : libère le moteur d'aperçu persistant de la frise (appeler à la fermeture de la frise). */
 void es_history_preview_end(es_engine* e);
 
+/* --- Frise enrichie & annulation sélective (v2.6, 2 déc. 2026) ---------------------------------- */
+typedef enum {
+    ES_HISTORY_MARKER_LAYER_ADD = 1,
+    ES_HISTORY_MARKER_LAYER_REMOVE = 2,
+    ES_HISTORY_MARKER_FILL = 3,
+    ES_HISTORY_MARKER_TRANSFORM = 4,
+    ES_HISTORY_MARKER_IMPORT = 5,
+    ES_HISTORY_MARKER_SELECTIVE_UNDO = 6,
+} es_history_marker_kind;
+
+typedef struct {
+    int32_t step;
+    uint8_t kind;
+    int32_t layer_id;
+} es_history_marker;
+
+/* Si out == NULL ou max_count == 0, retourne le nombre total de marqueurs sans écrire.
+   Sinon écrit au plus max_count marqueurs et retourne le nombre écrit. */
+int  es_history_markers(es_engine* e, es_history_marker* out, int max_count);
+/* Copie les tuiles du calque layer_id telles qu'elles étaient à l'étape step dans un nouveau calque
+   du document actif (entrée Undo + enregistrement journal). Retourne l'id du nouveau calque (>0) ou <0. */
+int  es_history_fork_layer(es_engine* e, int step, int layer_id);
+/* Retourne 1 si l'étape step peut être retirée sélectivement sans casser les dépendances de calques, 0 sinon. */
+int  es_history_can_selective_undo(es_engine* e, int step);
+/* Retire sélectivement l'étape step en rejouant depuis l'instantané le plus proche puis en appliquant
+   le différentiel de tuiles comme une entrée Undo normale. Retourne ES_OK ou <0. */
+int  es_history_selective_undo(es_engine* e, int step);
+/* Variante bornée de es_timelapse_open sur [start_step, end_step] (end_step < 0 = jusqu'à la fin). */
+int  es_timelapse_open_range(es_engine* e, int max_side, int strokes_per_frame, int start_step, int end_step);
+
+/* --- Animation image par image (v2.6, 2 déc. 2026) ----------------------------------------------- */
+typedef struct {
+    int32_t animation_mode;      /* 0 = normal, 1 = mode animation */
+    int32_t active_frame_layer;  /* id du calque-image courant */
+    int32_t prev_frame_layer;    /* -1 si aucun */
+    int32_t next_frame_layer;    /* -1 si aucun */
+    float   onion_prev_alpha;    /* 0..1 (défaut 0.30f, teinte rouge) */
+    float   onion_next_alpha;    /* 0..1 (défaut 0.15f, teinte verte) */
+    int32_t bg_layer_id;         /* id du calque fond partagé (-1 si aucun) */
+} es_animation_options;
+
+int  es_set_animation_options(es_engine* e, const es_animation_options* opt);
+/* Exporte une animation GIF89a (boucle infinie) à partir d'une suite ordonnée de calques-images. */
+int  es_export_animation_gif(es_engine* e, const char* path, int max_side,
+                             const int32_t* frame_layer_ids, int frame_count,
+                             int bg_layer_id, int fps);
+
+/* --- Actions complémentaires sur les calques (v2.6, 2 déc. 2026) ------------------------------- */
+int  es_layer_duplicate(es_engine* e, int id);
+int  es_layer_merge_down(es_engine* e, int id);
+int  es_set_reference_layer(es_engine* e, int id);
+int  es_layer_clear(es_engine* e, int id);
+int  es_layer_flip(es_engine* e, int id, int horizontal);
+
+/* --- Réglages de couleur et flou sur le calque actif (v2.6, spec 02) ----------------------------- */
+typedef struct {
+    float hue_deg;     /* -180..+180 */
+    float saturation;  /* -100..+100 */
+    float lightness;   /* -100..+100 */
+    float contrast;    /* -100..+100 */
+    float blur_px;     /* 0..50 */
+} es_adjust;
+
+int  es_adjust_commit(es_engine* e, const es_adjust* a);
+
+/* --- Guides de perspective (v2.6, spec 08-A) ---------------------------------------------------- */
+/* vp_count = 0..3 points de fuite ; vp_xy = [x0, y0, ...] en px de toile ; snap = 1 pour aimanter. */
+int  es_set_perspective_guides(es_engine* e, int vp_count, const float* vp_xy, int snap);
+
+/* --- Dégradés et trames/motifs (v2.6, spec 07) ------------------------------------------------- */
+/* type : 0 = linéaire, 1 = radial */
+int  es_fill_gradient(es_engine* e, float x0, float y0, float x1, float y1,
+                      uint32_t color0, uint32_t color1, int type);
+/* pattern_id : 0 = trame points, 1 = hachures 45°, 2 = grille, 3 = lignes horizontales */
+int  es_fill_pattern(es_engine* e, int pattern_id, float scale, float angle_deg, uint32_t argb);
+
 /* --- Stabilisation (v2.2, 29 nov. 2026) ------------------------------------------------------------ */
 /* amount 0..1 : 0 = trait brut (seul le filtrage minimal anti-tremblement), 1 = encrage très lissé. Règle d'un seul
    curseur l'ensemble lissage / corde tirée / suppression des tremblements (specs/fonctionnalites.md §1 « Réglage de
@@ -195,7 +303,7 @@ int  es_idle(es_engine* e, int budget_us);
 
 /* --- QuickShape en direct (v2.4) ------------------------------------------------------------------ */
 /* Immobilité (ms) après avoir tracé pour que la forme soit reconnue : une seule valeur pour le moteur et l'appli. */
-enum { ES_QUICKSHAPE_HOLD_MS = 1000 };
+enum { ES_QUICKSHAPE_HOLD_MS = 500 };
 /* 0 = aucune forme active, 1 = forme QuickShape reconnue (le retour haptique ne part que dans ce cas). */
 int  es_stroke_shape_state(es_engine* e);
 
@@ -213,6 +321,9 @@ int  es_stroke_shape_state(es_engine* e);
    Chaque opération qui l'utilise écrit au journal la description complète de la sélection (rejeu à l'identique). */
 /* mode 0 remplacer, 1 ajouter, 2 retirer ; n_points >= 3 (polygone fermé implicitement), xy = x0,y0,x1,y1... */
 int  es_selection_lasso(es_engine* e, const float* xy, int n_points, int mode);
+int  es_selection_magic_wand(es_engine* e, float cx, float cy, float tolerance,
+                             int gap_px, int reference_all, int mode);
+int  es_selection_feather(es_engine* e, float radius_px);
 int  es_selection_all(es_engine* e);
 int  es_selection_invert(es_engine* e);                      /* sans sélection : sélection vide */
 int  es_selection_clear(es_engine* e);                       /* désélectionner */
@@ -245,9 +356,23 @@ int  es_selection_to_new_layer(es_engine* e, int cut);
    translation entière = copie exacte), puis une étape d'historique ; une matrice identité équivaut à cancel. */
 int  es_transform_begin(es_engine* e);
 int  es_transform_update(es_engine* e, const float m[6]);
+int  es_transform_update_mesh(es_engine* e, const float xy18[18]);
+int  es_liquify_stroke(es_engine* e, int mode, float radius_px, float strength,
+                       const float* xy, int n_points);
 int  es_transform_commit(es_engine* e);
 int  es_transform_cancel(es_engine* e);
 int  es_transform_active(es_engine* e);                      /* 1 si une transformation est en cours, sinon 0 */
+
+/* --- Outil Texte (v2.6, spec 08-B) ---------------------------------------------------------------- */
+/* Rastérise du texte UTF-8 avec stb_truetype sur le calque actif (1 étape d'historique + journal).
+   align : 0 = gauche, 1 = centre, 2 = droite. */
+int  es_render_text(es_engine* e, const uint8_t* font_ttf, uint32_t font_size,
+                    const char* utf8_text, float x, float y, float font_px,
+                    uint32_t argb, int align, float angle_deg);
+
+/* --- Guide Règle / Ellipse (v2.6, spec 07) ------------------------------------------------------- */
+/* type : 0 = off, 1 = règle (angle_deg autour de (cx, cy)), 2 = ellipse (demi-axes rx, ry, angle_deg). */
+int  es_set_shape_guide(es_engine* e, int type, float cx, float cy, float rx, float ry, float angle_deg, int snap);
 
 /* --- Profil d'appareil (évolution 17, phase 1, 1er déc. 2026) ------------------------------------- */
 /* Budgets du travail de fond (relectures, historique), réglés une fois par appareil. Sans appel, le moteur garde

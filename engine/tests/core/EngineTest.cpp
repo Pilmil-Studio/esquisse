@@ -1813,8 +1813,8 @@ TEST(EngineTest, QuickShapeStateAndLiveEditUpdateDisplayBeforeEnd) {
     for (int i = 1; i <= 100; ++i) { // jusqu'à t = 200 + 833 = 1033 ms de tremblement ±0,4 px
         const es_raw_sample h = makeRaw(220.0f + 0.4f * ((i % 2) ? 1.0f : -1.0f), 128.0f, 200.0 + i * 8.33, 0.8f);
         ASSERT_EQ(es_stroke_add(e, &h, 1), ES_OK);
-        if (i <= 90) {
-            EXPECT_EQ(es_stroke_shape_state(e), 0) << "i=" << i; // < 1 s d'immobilité
+        if (i <= 40) {
+            EXPECT_EQ(es_stroke_shape_state(e), 0) << "i=" << i; // < 0,5 s d'immobilité
         }
     }
     for (int i = 101; i <= 140; ++i) {

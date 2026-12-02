@@ -889,5 +889,337 @@ TEST(EngineV2Test, ExportPng4096x4096PeakMemoryUnder4MB) {
     es_engine_destroy(e);
 }
 
+TEST(EngineV2Test, AnimationOnionSkinAndGifExport) {
+    esquisse::test::TempDir dir;
+    es_config cfg{};
+    cfg.canvas_w = 256;
+    cfg.canvas_h = 256;
+    cfg.budget_bytes = 16u * 1024u * 1024u;
+    CpuRenderBackend backend;
+    Engine e(cfg, &backend);
+    ASSERT_EQ(e.glInit(), ES_OK);
+    ASSERT_EQ(e.openDocument(dir.path().c_str()), ES_OK);
+
+    // Calque 1 = fond partagé ; calque 2 = image 1 ; calque 3 = image 2.
+    const int bgId = 1;
+    const int f1 = e.addLayer(1);
+    const int f2 = e.addLayer(2);
+    ASSERT_GT(f1, 0);
+    ASSERT_GT(f2, 0);
+
+    // Remplir le calque 2 en bleu pur.
+    ASSERT_EQ(e.setActiveLayer(static_cast<std::uint32_t>(f1)), ES_OK);
+    ASSERT_EQ(e.fill(10.f, 10.f, 0xFF0000FFu, 0.1f, 0, false), ES_OK);
+
+    // Remplir le calque 3 en noir.
+    ASSERT_EQ(e.setActiveLayer(static_cast<std::uint32_t>(f2)), ES_OK);
+    ASSERT_EQ(e.fill(10.f, 10.f, 0xFF000000u, 0.1f, 0, false), ES_OK);
+
+    // Activer le mode animation sur f2 avec pelure précédente sur f1 (rouge 30 %).
+    es_animation_options opt{};
+    opt.animation_mode = 1;
+    opt.active_frame_layer = f2;
+    opt.prev_frame_layer = f1;
+    opt.next_frame_layer = -1;
+    opt.onion_prev_alpha = 0.30f;
+    opt.onion_next_alpha = 0.15f;
+    opt.bg_layer_id = bgId;
+    ASSERT_EQ(e.setAnimationOptions(opt), ES_OK);
+
+    std::vector<std::uint8_t> thumb(64u * 64u * 4u);
+    int w = 0, h = 0;
+    ASSERT_EQ(e.renderThumbnail(64, thumb.data(), &w, &h), ES_OK);
+    EXPECT_EQ(w, 64);
+    EXPECT_EQ(h, 64);
+
+    // Export GIF animé de 2 images à 12 ips.
+    const std::string gifPath = dir.path() + "/anim.gif";
+    const std::int32_t frames[2] = {f1, f2};
+    ASSERT_EQ(e.exportAnimationGif(gifPath.c_str(), 64, frames, 2, bgId, 12), ES_OK);
+    std::error_code ec;
+    EXPECT_GT(std::filesystem::file_size(gifPath, ec), 100u);
+
+    // Vérifier l'en-tête GIF89a.
+    std::FILE* fp = std::fopen(gifPath.c_str(), "rb");
+    ASSERT_NE(fp, nullptr);
+    char hdr[6]{};
+    ASSERT_EQ(std::fread(hdr, 1, 6, fp), 6u);
+    std::fclose(fp);
+    EXPECT_EQ(std::string(hdr, 6), "GIF89a");
+
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+}
+
+TEST(EngineV2Test, LayerDuplicateMergeClearFlipAndReplay) {
+    esquisse::test::TempDir dir;
+    es_config cfg{};
+    cfg.canvas_w = 300;   // volontairement non multiple de 256
+    cfg.canvas_h = 300;
+    cfg.budget_bytes = 16u * 1024u * 1024u;
+    CpuRenderBackend backend;
+    Engine e(cfg, &backend);
+    ASSERT_EQ(e.glInit(), ES_OK);
+    ASSERT_EQ(e.openDocument(dir.path().c_str()), ES_OK);
+
+    // Remplir le calque 1 en rouge, dupliquer, vider, retourner.
+    ASSERT_EQ(e.fill(10.f, 10.f, 0xFFFF0000u, 0.1f, 0, false), ES_OK);
+    const int dupId = e.duplicateLayer(1);
+    ASSERT_GT(dupId, 1);
+
+    // Retourner horizontalement puis verticalement sur le duplicata.
+    ASSERT_EQ(e.flipLayer(dupId, true), ES_OK);
+    ASSERT_EQ(e.flipLayer(dupId, false), ES_OK);
+
+    // Fusionner vers le bas (dupId -> 1).
+    ASSERT_EQ(e.mergeLayerDown(dupId), ES_OK);
+    EXPECT_EQ(e.layerCount(), 1);
+
+    // Annuler la fusion rétablit le calque 2.
+    ASSERT_EQ(e.undo(), 1);
+    EXPECT_EQ(e.layerCount(), 2);
+
+    // Vider le duplicata puis re-fusionner.
+    ASSERT_EQ(e.clearLayer(dupId), ES_OK);
+    ASSERT_EQ(e.mergeLayerDown(dupId), ES_OK);
+    EXPECT_EQ(e.layerCount(), 1);
+
+    std::vector<std::uint8_t> snap(64u * 64u * 4u);
+    int w = 0, h = 0;
+    ASSERT_EQ(e.renderThumbnail(64, snap.data(), &w, &h), ES_OK);
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+
+    // Rejeu complet depuis journal.bin.
+    Engine e2(cfg, &backend);
+    ASSERT_EQ(e2.glInit(), ES_OK);
+    ASSERT_EQ(e2.openDocument(dir.path().c_str()), ES_OK);
+    std::vector<std::uint8_t> replayed(snap.size());
+    ASSERT_EQ(e2.renderThumbnail(64, replayed.data(), &w, &h), ES_OK);
+    EXPECT_EQ(replayed, snap);
+    ASSERT_EQ(e2.closeDocument(), ES_OK);
+}
+
+TEST(EngineV2Test, ExportPsdRoundTrip) {
+    esquisse::test::TempDir dir;
+    es_config cfg{};
+    cfg.canvas_w = 256;
+    cfg.canvas_h = 256;
+    cfg.budget_bytes = 16u * 1024u * 1024u;
+    CpuRenderBackend backend;
+    Engine e(cfg, &backend);
+    ASSERT_EQ(e.glInit(), ES_OK);
+    ASSERT_EQ(e.openDocument(dir.path().c_str()), ES_OK);
+
+    ASSERT_EQ(e.fill(10.f, 10.f, 0xFFFF0000u, 0.1f, 0, false), ES_OK);
+    const int l2 = e.addLayer(1);
+    ASSERT_GT(l2, 0);
+    ASSERT_EQ(e.setLayerName(static_cast<std::uint32_t>(l2), "Ombre"), ES_OK);
+    ASSERT_EQ(e.setLayerProps(static_cast<std::uint32_t>(l2), 0.5f, ES_BLEND_MULTIPLY, true, false, true), ES_OK);
+    ASSERT_EQ(e.fill(20.f, 20.f, 0xFF0000FFu, 0.1f, 0, false), ES_OK);
+
+    const std::string psdPath = dir.path() + "/out.psd";
+    ASSERT_EQ(e.exportPsd(psdPath.c_str()), ES_OK);
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+
+    // Réimportation via Engine::importDocument (PsdReader).
+    esquisse::test::TempDir dir2;
+    char warn[256]{};
+    ASSERT_EQ(Engine::importDocument(psdPath.c_str(), dir2.path().c_str(), 1024, warn, sizeof(warn)), ES_OK);
+    Engine e2(cfg, &backend);
+    ASSERT_EQ(e2.glInit(), ES_OK);
+    ASSERT_EQ(e2.openDocument(dir2.path().c_str()), ES_OK);
+    EXPECT_EQ(e2.layerCount(), 2);
+    ASSERT_EQ(e2.closeDocument(), ES_OK);
+}
+
+TEST(EngineV2Test, AdjustColorAndGaussianBlurReplay) {
+    esquisse::test::TempDir dir;
+    es_config cfg{};
+    cfg.canvas_w = 512;
+    cfg.canvas_h = 512;
+    cfg.budget_bytes = 16u * 1024u * 1024u;
+    CpuRenderBackend backend;
+    Engine e(cfg, &backend);
+    ASSERT_EQ(e.glInit(), ES_OK);
+    ASSERT_EQ(e.openDocument(dir.path().c_str()), ES_OK);
+
+    // Remplir en rouge pur, puis teinte +120° -> vert pur, puis flou gaussien.
+    ASSERT_EQ(e.fill(10.f, 10.f, 0xFFFF0000u, 0.1f, 0, false), ES_OK);
+    es_adjust hueShift{120.f, 0.f, 0.f, 0.f, 0.f};
+    ASSERT_EQ(e.adjustCommit(hueShift), ES_OK);
+
+    std::uint32_t picked = 0;
+    ASSERT_EQ(e.pickColor(10.f, 10.f, &picked), ES_OK);
+    const int r = static_cast<int>((picked >> 16) & 0xFFu);
+    const int g = static_cast<int>((picked >> 8) & 0xFFu);
+    const int b = static_cast<int>(picked & 0xFFu);
+    EXPECT_LE(r, 2);
+    EXPECT_GE(g, 250);
+    EXPECT_LE(b, 2);
+
+    es_adjust blur{0.f, -100.f, 0.f, 0.f, 6.f};
+    ASSERT_EQ(e.adjustCommit(blur), ES_OK);
+
+    std::vector<std::uint8_t> snap(64u * 64u * 4u);
+    int w = 0, h = 0;
+    ASSERT_EQ(e.renderThumbnail(64, snap.data(), &w, &h), ES_OK);
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+
+    Engine e2(cfg, &backend);
+    ASSERT_EQ(e2.glInit(), ES_OK);
+    ASSERT_EQ(e2.openDocument(dir.path().c_str()), ES_OK);
+    std::vector<std::uint8_t> replayed(snap.size());
+    ASSERT_EQ(e2.renderThumbnail(64, replayed.data(), &w, &h), ES_OK);
+    EXPECT_EQ(replayed, snap);
+    ASSERT_EQ(e2.closeDocument(), ES_OK);
+}
+
+TEST(EngineV2Test, GradientAndPatternReplay) {
+    esquisse::test::TempDir dir;
+    es_config cfg{};
+    cfg.canvas_w = 256;
+    cfg.canvas_h = 256;
+    cfg.budget_bytes = 16u * 1024u * 1024u;
+    CpuRenderBackend backend;
+    Engine e(cfg, &backend);
+    ASSERT_EQ(e.glInit(), ES_OK);
+    ASSERT_EQ(e.openDocument(dir.path().c_str()), ES_OK);
+
+    ASSERT_EQ(e.fillGradient(0.f, 0.f, 255.f, 0.f, 0xFFFF0000u, 0xFF0000FFu, 0), ES_OK);
+    ASSERT_EQ(e.fillPattern(0, 1.0f, 45.0f, 0x80000000u), ES_OK);
+
+    std::vector<std::uint8_t> snap(64u * 64u * 4u);
+    int w = 0, h = 0;
+    ASSERT_EQ(e.renderThumbnail(64, snap.data(), &w, &h), ES_OK);
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+
+    Engine e2(cfg, &backend);
+    ASSERT_EQ(e2.glInit(), ES_OK);
+    ASSERT_EQ(e2.openDocument(dir.path().c_str()), ES_OK);
+    std::vector<std::uint8_t> replayed(snap.size());
+    ASSERT_EQ(e2.renderThumbnail(64, replayed.data(), &w, &h), ES_OK);
+    EXPECT_EQ(replayed, snap);
+    ASSERT_EQ(e2.closeDocument(), ES_OK);
+}
+
+TEST(EngineV2Test, TransformMeshReplay) {
+    esquisse::test::TempDir dir;
+    es_config cfg{};
+    cfg.canvas_w = 256;
+    cfg.canvas_h = 256;
+    cfg.budget_bytes = 16u * 1024u * 1024u;
+    CpuRenderBackend backend;
+    Engine e(cfg, &backend);
+    ASSERT_EQ(e.glInit(), ES_OK);
+    ASSERT_EQ(e.openDocument(dir.path().c_str()), ES_OK);
+
+    // Sélectionner un carré [40..120] x [40..120], remplir, puis déformer en maillage 3×3.
+    const float poly[8] = {40.f, 40.f, 120.f, 40.f, 120.f, 120.f, 40.f, 120.f};
+    ASSERT_EQ(e.selectionLasso(poly, 4, 0), ES_OK);
+    ASSERT_EQ(e.fill(80.f, 80.f, 0xFF228844u, 0.1f, 0, false), ES_OK);
+
+    ASSERT_EQ(e.transformBegin(), ES_OK);
+    float mesh[18];
+    for (int j = 0; j < 3; ++j) {
+        for (int i = 0; i < 3; ++i) {
+            const int k = j * 3 + i;
+            mesh[k * 2 + 0] = 40.f + i * 40.f;
+            mesh[k * 2 + 1] = 40.f + j * 40.f;
+        }
+    }
+    // Déplacer le point central (index 4) vers (100, 100)
+    mesh[4 * 2 + 0] = 100.f;
+    mesh[4 * 2 + 1] = 100.f;
+    ASSERT_EQ(e.transformUpdateMesh(mesh), ES_OK);
+    ASSERT_EQ(e.transformCommit(), ES_OK);
+
+    std::vector<std::uint8_t> snap(64u * 64u * 4u);
+    int w = 0, h = 0;
+    ASSERT_EQ(e.renderThumbnail(64, snap.data(), &w, &h), ES_OK);
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+
+    Engine e2(cfg, &backend);
+    ASSERT_EQ(e2.glInit(), ES_OK);
+    ASSERT_EQ(e2.openDocument(dir.path().c_str()), ES_OK);
+    std::vector<std::uint8_t> replayed(snap.size());
+    ASSERT_EQ(e2.renderThumbnail(64, replayed.data(), &w, &h), ES_OK);
+    EXPECT_EQ(replayed, snap);
+    ASSERT_EQ(e2.closeDocument(), ES_OK);
+}
+
+TEST(EngineV2Test, TextRenderAndReplay) {
+    const std::string fontPath = "/home/d07pwn3d/Documents/pilmil/esquisse/app/src/main/assets/fonts/sans.ttf";
+    std::FILE* fp = std::fopen(fontPath.c_str(), "rb");
+    ASSERT_NE(fp, nullptr);
+    std::fseek(fp, 0, SEEK_END);
+    const long fsize = std::ftell(fp);
+    std::fseek(fp, 0, SEEK_SET);
+    std::vector<std::uint8_t> ttf(static_cast<std::size_t>(fsize));
+    ASSERT_EQ(std::fread(ttf.data(), 1, ttf.size(), fp), ttf.size());
+    std::fclose(fp);
+
+    esquisse::test::TempDir dir;
+    CpuRenderBackend backend;
+    es_config cfg{};
+    cfg.canvas_w = 256;
+    cfg.canvas_h = 256;
+    cfg.budget_bytes = 16u * 1024u * 1024u;
+
+    Engine e(cfg, &backend);
+    ASSERT_EQ(e.glInit(), ES_OK);
+    ASSERT_EQ(e.openDocument(dir.path().c_str()), ES_OK);
+    ASSERT_EQ(e.renderText(ttf.data(), ttf.size(), "Esquisse\néà", 20.f, 40.f, 42.f,
+                           0xFF112233u, 0, 5.f), ES_OK);
+
+    std::vector<std::uint8_t> snap(64u * 64u * 4u);
+    int w = 0, h = 0;
+    ASSERT_EQ(e.renderThumbnail(64, snap.data(), &w, &h), ES_OK);
+    bool hasInk = false;
+    for (std::size_t i = 0; i < snap.size(); i += 4) {
+        if (snap[i] != 255u || snap[i + 1] != 255u || snap[i + 2] != 255u) {
+            hasInk = true;
+            break;
+        }
+    }
+    EXPECT_TRUE(hasInk);
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+
+    Engine e2(cfg, &backend);
+    ASSERT_EQ(e2.glInit(), ES_OK);
+    ASSERT_EQ(e2.openDocument(dir.path().c_str()), ES_OK);
+    std::vector<std::uint8_t> replayed(snap.size());
+    ASSERT_EQ(e2.renderThumbnail(64, replayed.data(), &w, &h), ES_OK);
+    EXPECT_EQ(replayed, snap);
+    ASSERT_EQ(e2.closeDocument(), ES_OK);
+}
+
+TEST(EngineV2Test, PickColorLayer) {
+    esquisse::test::TempDir dir;
+    CpuRenderBackend backend;
+    es_config cfg{};
+    cfg.canvas_w = 128;
+    cfg.canvas_h = 128;
+    cfg.budget_bytes = 16u * 1024u * 1024u;
+    Engine e(cfg, &backend);
+    ASSERT_EQ(e.glInit(), ES_OK);
+    ASSERT_EQ(e.openDocument(dir.path().c_str()), ES_OK);
+
+    // Calque 1 : rouge ; Calque 2 : bleu semi-transparent (alpha 128).
+    ASSERT_EQ(e.fill(64.f, 64.f, 0xFFFF0000u, 0.1f, 0, false), ES_OK);
+    const int l2 = e.addLayer(1);
+    ASSERT_GT(l2, 0);
+    ASSERT_EQ(e.setActiveLayer(l2), ES_OK);
+    ASSERT_EQ(e.fill(64.f, 64.f, 0x800000FFu, 0.1f, 0, false), ES_OK);
+
+    std::uint32_t layerArg = 0;
+    ASSERT_EQ(e.pickColorLayer(64.f, 64.f, 1, &layerArg), ES_OK);
+    EXPECT_EQ(layerArg, 0xFFFF0000u);
+
+    std::uint32_t activeArg = 0;
+    ASSERT_EQ(e.pickColorLayer(64.f, 64.f, -1, &activeArg), ES_OK);
+    EXPECT_EQ((activeArg >> 24) & 0xFFu, 0x80u);
+    EXPECT_EQ(activeArg & 0xFFu, 0xFFu);
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+}
+
 } // namespace
 } // namespace esquisse

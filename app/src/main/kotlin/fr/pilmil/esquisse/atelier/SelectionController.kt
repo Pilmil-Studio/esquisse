@@ -2,6 +2,7 @@ package fr.pilmil.esquisse.atelier
 
 import android.content.Context
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -11,6 +12,10 @@ import fr.pilmil.esquisse.canvas.SelectionTouchHost
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.input.InteractionMode
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.cos
+import kotlin.math.sin
+
+enum class SelectionShape { LASSO, RECT, ELLIPSE, WAND }
 
 /** Contour du lasso en cours de tracé, en coordonnées de toile ; [version] fait redessiner l'aperçu. */
 class LassoTrace {
@@ -66,11 +71,35 @@ class SelectionController(
     var mode by mutableStateOf(SelectionMode.NEW)
         private set
 
+    var shape by mutableStateOf(SelectionShape.LASSO)
+        private set
+
+    var featherPx by mutableFloatStateOf(0f)
+        private set
+
+    var wandTolerance by mutableFloatStateOf(0.15f)
+        private set
+
+    private var shapeStartX = 0f
+    private var shapeStartY = 0f
+
     val lasso = LassoTrace()
 
     /** Non nul pendant une transformation (le contenu est soulevé dans le moteur). */
     var transform by mutableStateOf<TransformGesture?>(null)
         private set
+
+    /** Mode déformation par grille 3×3 (9 poignées) au lieu de la transformation affine. */
+    var meshMode by mutableStateOf(false)
+        private set
+
+    /** Mode distorsion libre 4 coins (sous-mode de meshMode manipulant uniquement les 4 coins). */
+    var quadMode by mutableStateOf(false)
+        private set
+
+    val meshPoints = FloatArray(18)
+    private var activeMeshHandle = -1
+    private val glMesh = FloatArray(18)
 
     /** Incrémenté à chaque changement des paramètres de [transform]. */
     var transformVersion by mutableIntStateOf(0)
@@ -252,22 +281,30 @@ class SelectionController(
     /** Valide : le moteur calcule le résultat (1 étape d'historique). */
     fun commitTransform() {
         val g = transform ?: return
+        val wasMesh = meshMode
+        val pts = if (wasMesh) synchronized(meshPoints) { meshPoints.copyOf() } else null
         val m = FloatArray(6)
-        g.writeMatrix(m)
+        if (!wasMesh) g.writeMatrix(m)
         transform = null
+        meshMode = false
+        quadMode = false
+        activeMeshHandle = -1
         updateMode()
         // La sélection suit le contenu : ses polygones passent par la matrice validée (absence de sélection : inchangée).
-        val moved = if (g.isIdentity) null else model.transformedSnapshot(m)
+        val moved = if (!wasMesh && !g.isIdentity) model.transformedSnapshot(m) else null
         view.runOnEngine(redraw = true) { e ->
-            e.transformUpdate(m)
+            if (pts != null) e.transformUpdateMesh(pts) else e.transformUpdate(m)
             val rc = e.transformCommit()
             if (rc < 0 && e.transformActive()) e.transformCancel()
             val followed = moved != null && rc >= 0 && rebuildSelection(e, moved)
-            if (moved != null && rc >= 0 && !followed) e.selectionClear()
+            if ((moved != null && rc >= 0 && !followed) || (wasMesh && rc >= 0)) e.selectionClear()
             view.post {
                 if (rc >= 0) {
                     if (moved != null) {
                         if (followed) model.restore(moved) else model.clear()
+                        bump()
+                    } else if (wasMesh) {
+                        model.clear()
                         bump()
                     }
                     afterOperation()
@@ -295,8 +332,58 @@ class SelectionController(
     fun cancelTransform() {
         if (transform == null) return
         transform = null
+        meshMode = false
+        quadMode = false
+        activeMeshHandle = -1
         updateMode()
         view.runOnEngine(redraw = true) { it.transformCancel() }
+    }
+
+    fun toggleMeshMode() {
+        val g = transform ?: return
+        if (!meshMode || quadMode) {
+            if (!meshMode) synchronized(meshPoints) { g.writeMesh3x3(meshPoints) }
+            meshMode = true
+            quadMode = false
+            activeMeshHandle = -1
+            pushMeshUpdate()
+        } else {
+            meshMode = false
+            quadMode = false
+            activeMeshHandle = -1
+            pushUpdate()
+        }
+    }
+
+    fun toggleQuadMode() {
+        val g = transform ?: return
+        if (!meshMode || !quadMode) {
+            if (!meshMode) synchronized(meshPoints) { g.writeMesh3x3(meshPoints) }
+            meshMode = true
+            quadMode = true
+            activeMeshHandle = -1
+            interpolateQuadInnerPoints()
+            pushMeshUpdate()
+        } else {
+            meshMode = false
+            quadMode = false
+            activeMeshHandle = -1
+            pushUpdate()
+        }
+    }
+
+    private fun interpolateQuadInnerPoints() {
+        synchronized(meshPoints) {
+            fun lerp(a: Int, b: Int, dst: Int) {
+                meshPoints[2 * dst] = (meshPoints[2 * a] + meshPoints[2 * b]) * 0.5f
+                meshPoints[2 * dst + 1] = (meshPoints[2 * a + 1] + meshPoints[2 * b + 1]) * 0.5f
+            }
+            lerp(0, 2, 1) // haut milieu
+            lerp(6, 8, 7) // bas milieu
+            lerp(0, 6, 3) // gauche milieu
+            lerp(2, 8, 5) // droite milieu
+            lerp(1, 7, 4) // centre
+        }
     }
 
     /** Sortie de l'écran, changement de feuillet ou arrière-plan : on valide plutôt que de perdre le travail. */
@@ -305,6 +392,7 @@ class SelectionController(
     }
 
     fun mirrorHorizontal() {
+        if (meshMode) return
         transform?.let {
             it.mirrorHorizontal()
             pushUpdate()
@@ -312,9 +400,24 @@ class SelectionController(
     }
 
     fun mirrorVertical() {
+        if (meshMode) return
         transform?.let {
             it.mirrorVertical()
             pushUpdate()
+        }
+    }
+
+    /** Grille 3×3 courante vers le moteur : même limitation de débit que [pushUpdate]. */
+    private fun pushMeshUpdate() {
+        transformVersion++
+        val now = System.nanoTime()
+        if (updatePending.compareAndSet(false, true) || now - updateRequestNs > STALE_NS) {
+            updateRequestNs = now
+            view.runOnEngine(redraw = true) { e ->
+                updatePending.set(false)
+                synchronized(meshPoints) { System.arraycopy(meshPoints, 0, glMesh, 0, 18) }
+                e.transformUpdateMesh(glMesh)
+            }
         }
     }
 
@@ -337,25 +440,78 @@ class SelectionController(
 
     // ---- Gestes (SelectionTouchHost) ----
 
+    fun cycleShape() {
+        shape = SelectionShape.entries[(shape.ordinal + 1) % SelectionShape.entries.size]
+    }
+
+    fun setSelectionFeather(radiusPx: Float) {
+        featherPx = radiusPx.coerceIn(0f, 32f)
+        view.runOnEngine(redraw = true) { e ->
+            e.selectionFeather(featherPx)
+        }
+    }
+
     override fun lassoBegin(cx: Float, cy: Float) {
+        shapeStartX = cx
+        shapeStartY = cy
         lasso.clear()
-        lasso.add(cx, cy)
+        if (shape != SelectionShape.WAND) {
+            lasso.add(cx, cy)
+        }
     }
 
     override fun lassoMove(cx: Float, cy: Float) {
-        val n = lasso.count
-        if (n > 0) {
-            // Pas minimal de 2,5 px d'écran, quel que soit le zoom (points historiques compris).
-            val minD = LASSO_MIN_STEP_PX / view.currentTransform.zoom
-            if (!SelectionModel.isFarEnough(lasso.x(n - 1), lasso.y(n - 1), cx, cy, minD)) return
+        when (shape) {
+            SelectionShape.LASSO -> {
+                val n = lasso.count
+                if (n > 0) {
+                    val minD = LASSO_MIN_STEP_PX / view.currentTransform.zoom
+                    if (!SelectionModel.isFarEnough(lasso.x(n - 1), lasso.y(n - 1), cx, cy, minD)) return
+                }
+                lasso.add(cx, cy)
+            }
+            SelectionShape.RECT -> {
+                lasso.clear()
+                lasso.add(shapeStartX, shapeStartY)
+                lasso.add(cx, shapeStartY)
+                lasso.add(cx, cy)
+                lasso.add(shapeStartX, cy)
+            }
+            SelectionShape.ELLIPSE -> {
+                lasso.clear()
+                val rx = kotlin.math.abs(cx - shapeStartX) * 0.5f
+                val ry = kotlin.math.abs(cy - shapeStartY) * 0.5f
+                val mx = (shapeStartX + cx) * 0.5f
+                val my = (shapeStartY + cy) * 0.5f
+                val steps = 48
+                for (i in 0 until steps) {
+                    val a = (2.0 * Math.PI * i / steps).toFloat()
+                    lasso.add(mx + rx * cos(a), my + ry * sin(a))
+                }
+            }
+            SelectionShape.WAND -> Unit
         }
-        lasso.add(cx, cy)
     }
 
     override fun lassoEnd() {
+        if (shape == SelectionShape.WAND) {
+            lasso.clear()
+            val engMode = mode.engineCode
+            val tol = wandTolerance
+            view.runOnEngine(redraw = true) { e ->
+                val rc = e.selectionMagicWand(shapeStartX, shapeStartY, tol, 0, false, engMode)
+                view.post {
+                    if (rc >= 0) {
+                        bump()
+                    } else {
+                        reportOp(rc)
+                    }
+                }
+            }
+            return
+        }
         val xy = lasso.snapshot()
         lasso.clear()
-        // Moins de 3 points ou aire quasi nulle : ignoré.
         if (SelectionModel.isUsable(xy)) applyLasso(xy)
     }
 
@@ -368,6 +524,23 @@ class SelectionController(
 
     override fun transformDown(cx: Float, cy: Float, zoom: Float): Boolean {
         val g = transform ?: return false
+        if (meshMode) {
+            val r = handleRadius(zoom)
+            var best = -1
+            var bestD2 = r * r
+            val indices = if (quadMode) intArrayOf(0, 2, 6, 8) else (0 until 9).toList().toIntArray()
+            for (i in indices) {
+                val dx = cx - meshPoints[2 * i].toDouble()
+                val dy = cy - meshPoints[2 * i + 1].toDouble()
+                val d2 = dx * dx + dy * dy
+                if (d2 <= bestD2) {
+                    bestD2 = d2
+                    best = i
+                }
+            }
+            activeMeshHandle = best
+            return best >= 0
+        }
         val hit = g.hitTest(cx.toDouble(), cy.toDouble(), handleRadius(zoom), rotationOffset(zoom))
         if (hit == TransformGesture.Hit.NONE) return false
         g.beginDrag(hit, cx.toDouble(), cy.toDouble())
@@ -375,12 +548,24 @@ class SelectionController(
     }
 
     override fun transformDrag(cx: Float, cy: Float) {
+        if (meshMode) {
+            if (activeMeshHandle in 0 until 9) {
+                synchronized(meshPoints) {
+                    meshPoints[2 * activeMeshHandle] = cx
+                    meshPoints[2 * activeMeshHandle + 1] = cy
+                }
+                if (quadMode) interpolateQuadInnerPoints()
+                pushMeshUpdate()
+            }
+            return
+        }
         val g = transform ?: return
         g.drag(cx.toDouble(), cy.toDouble())
         pushUpdate()
     }
 
     override fun transformDragEnd() {
+        activeMeshHandle = -1
         transform?.endDrag()
     }
 

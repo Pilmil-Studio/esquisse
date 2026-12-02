@@ -279,4 +279,165 @@ void TransformRenderer::renderBlock(const CanvasRect& dst, const CanvasRect& blk
     }
 }
 
+CanvasRect meshBounds(const MeshGrid3x3& mesh) noexcept {
+    float minX = mesh.x[0], maxX = mesh.x[0];
+    float minY = mesh.y[0], maxY = mesh.y[0];
+    for (int i = 1; i < 9; ++i) {
+        if (!std::isfinite(mesh.x[i]) || !std::isfinite(mesh.y[i])) {
+            return CanvasRect{};
+        }
+        minX = std::min(minX, mesh.x[i]);
+        maxX = std::max(maxX, mesh.x[i]);
+        minY = std::min(minY, mesh.y[i]);
+        maxY = std::max(maxY, mesh.y[i]);
+    }
+    return CanvasRect{
+        static_cast<int>(std::floor(minX)),
+        static_cast<int>(std::floor(minY)),
+        static_cast<int>(std::ceil(maxX)),
+        static_cast<int>(std::ceil(maxY)),
+    };
+}
+
+MeshRenderer::MeshRenderer(const MeshGrid3x3& mesh, const CanvasRect& srcBox, LiftedSource& src)
+    : mesh_(mesh), srcBox_(srcBox), src_(src) {
+    if (srcBox_.empty()) {
+        valid_ = false;
+        return;
+    }
+    for (int i = 0; i < 9; ++i) {
+        if (!std::isfinite(mesh_.x[i]) || !std::isfinite(mesh_.y[i])) {
+            valid_ = false;
+            return;
+        }
+    }
+    valid_ = true;
+}
+
+namespace {
+
+// Inversion bilinéaire P(u, v) = (x, y) sur un quadrilatère (p00, p10, p01, p11) par Newton-Raphson.
+bool invertQuadBilinear(double px, double py,
+                        double x00, double y00, double x10, double y10,
+                        double x01, double y01, double x11, double y11,
+                        double& outU, double& outV) noexcept {
+    double u = 0.5;
+    double v = 0.5;
+    for (int iter = 0; iter < 6; ++iter) {
+        const double omU = 1.0 - u;
+        const double omV = 1.0 - v;
+        const double fx = omU * omV * x00 + u * omV * x10 + omU * v * x01 + u * v * x11 - px;
+        const double fy = omU * omV * y00 + u * omV * y10 + omU * v * y01 + u * v * y11 - py;
+        if (std::abs(fx) < 1e-4 && std::abs(fy) < 1e-4) {
+            break;
+        }
+        const double j11 = omV * (x10 - x00) + v * (x11 - x01);
+        const double j12 = omU * (x01 - x00) + u * (x11 - x10);
+        const double j21 = omV * (y10 - y00) + v * (y11 - y01);
+        const double j22 = omU * (y01 - y00) + u * (y11 - y10);
+        const double det = j11 * j22 - j12 * j21;
+        if (std::abs(det) < 1e-9) {
+            return false;
+        }
+        const double du = (fx * j22 - fy * j12) / det;
+        const double dv = (j11 * fy - j21 * fx) / det;
+        u -= du;
+        v -= dv;
+        if (u < -0.5 || u > 1.5 || v < -0.5 || v > 1.5) {
+            return false;
+        }
+    }
+    if (u < -1e-3 || u > 1.0 + 1e-3 || v < -1e-3 || v > 1.0 + 1e-3) {
+        return false;
+    }
+    outU = std::clamp(u, 0.0, 1.0);
+    outV = std::clamp(v, 0.0, 1.0);
+    return true;
+}
+
+} // namespace
+
+void MeshRenderer::render(const CanvasRect& dst, std::uint8_t* out) {
+    if (!valid_ || dst.empty() || out == nullptr) {
+        return;
+    }
+    const int dw = dst.x1 - dst.x0;
+    const int dh = dst.y1 - dst.y0;
+    std::memset(out, 0, static_cast<std::size_t>(dw) * static_cast<std::size_t>(dh) * 4u);
+
+    const double srcW = static_cast<double>(srcBox_.x1 - srcBox_.x0);
+    const double srcH = static_cast<double>(srcBox_.y1 - srcBox_.y0);
+    std::vector<std::uint8_t> srcBuf;
+
+    // 4 quadrilatères (2×2) de la grille 3×3
+    for (int qy = 0; qy < 2; ++qy) {
+        for (int qx = 0; qx < 2; ++qx) {
+            const int i00 = qy * 3 + qx;
+            const int i10 = qy * 3 + (qx + 1);
+            const int i01 = (qy + 1) * 3 + qx;
+            const int i11 = (qy + 1) * 3 + (qx + 1);
+
+            const double qMinX = std::min({mesh_.x[i00], mesh_.x[i10], mesh_.x[i01], mesh_.x[i11]});
+            const double qMaxX = std::max({mesh_.x[i00], mesh_.x[i10], mesh_.x[i01], mesh_.x[i11]});
+            const double qMinY = std::min({mesh_.y[i00], mesh_.y[i10], mesh_.y[i01], mesh_.y[i11]});
+            const double qMaxY = std::max({mesh_.y[i00], mesh_.y[i10], mesh_.y[i01], mesh_.y[i11]});
+
+            const int rx0 = std::max(dst.x0, static_cast<int>(std::floor(qMinX)));
+            const int ry0 = std::max(dst.y0, static_cast<int>(std::floor(qMinY)));
+            const int rx1 = std::min(dst.x1, static_cast<int>(std::ceil(qMaxX)));
+            const int ry1 = std::min(dst.y1, static_cast<int>(std::ceil(qMaxY)));
+            if (rx0 >= rx1 || ry0 >= ry1) {
+                continue;
+            }
+
+            // Lire le quadrant source correspondant (+ 1 px marge bilinéaire)
+            const int sx0 = std::max(srcBox_.x0, srcBox_.x0 + static_cast<int>(std::floor(qx * 0.5 * srcW)) - 1);
+            const int sy0 = std::max(srcBox_.y0, srcBox_.y0 + static_cast<int>(std::floor(qy * 0.5 * srcH)) - 1);
+            const int sx1 = std::min(srcBox_.x1, srcBox_.x0 + static_cast<int>(std::ceil((qx + 1) * 0.5 * srcW)) + 1);
+            const int sy1 = std::min(srcBox_.y1, srcBox_.y0 + static_cast<int>(std::ceil((qy + 1) * 0.5 * srcH)) + 1);
+            const int sw = sx1 - sx0;
+            const int sh = sy1 - sy0;
+            if (sw <= 0 || sh <= 0) {
+                continue;
+            }
+            srcBuf.resize(static_cast<std::size_t>(sw) * static_cast<std::size_t>(sh) * 4u);
+            src_.readRegion(sx0, sy0, sw, sh, srcBuf.data());
+
+            for (int dy = ry0; dy < ry1; ++dy) {
+                for (int dx = rx0; dx < rx1; ++dx) {
+                    double u = 0.0, v = 0.0;
+                    if (!invertQuadBilinear(dx + 0.5, dy + 0.5,
+                                            mesh_.x[i00], mesh_.y[i00], mesh_.x[i10], mesh_.y[i10],
+                                            mesh_.x[i01], mesh_.y[i01], mesh_.x[i11], mesh_.y[i11],
+                                            u, v)) {
+                        continue;
+                    }
+                    const double gx = srcBox_.x0 + (qx * 0.5 + u * 0.5) * srcW - 0.5 - sx0;
+                    const double gy = srcBox_.y0 + (qy * 0.5 + v * 0.5) * srcH - 0.5 - sy0;
+                    const double fx0 = std::floor(gx);
+                    const double fy0 = std::floor(gy);
+                    const int ix0 = static_cast<int>(fx0);
+                    const int iy0 = static_cast<int>(fy0);
+                    const float wx = static_cast<float>(gx - fx0);
+                    const float wy = static_cast<float>(gy - fy0);
+                    const float wgt[4] = {(1.f - wx) * (1.f - wy), wx * (1.f - wy), (1.f - wx) * wy, wx * wy};
+                    const int idx[4][2] = {{ix0, iy0}, {ix0 + 1, iy0}, {ix0, iy0 + 1}, {ix0 + 1, iy0 + 1}};
+                    float acc[4] = {0.f, 0.f, 0.f, 0.f};
+                    for (int k = 0; k < 4; ++k) {
+                        const int ii = idx[k][0], jj = idx[k][1];
+                        if (wgt[k] <= 0.f || ii < 0 || jj < 0 || ii >= sw || jj >= sh) continue;
+                        const std::uint8_t* p = srcBuf.data() + (static_cast<std::size_t>(jj) * sw + ii) * 4u;
+                        for (int c = 0; c < 4; ++c) acc[c] += wgt[k] * static_cast<float>(p[c]);
+                    }
+                    std::uint8_t* dstPx = out + (static_cast<std::size_t>(dy - dst.y0) * dw + (dx - dst.x0)) * 4u;
+                    for (int c = 0; c < 4; ++c) {
+                        const float val = acc[c] + 0.5f;
+                        dstPx[c] = static_cast<std::uint8_t>(val >= 255.f ? 255 : (val <= 0.f ? 0 : static_cast<int>(val)));
+                    }
+                }
+            }
+        }
+    }
+}
+
 } // namespace esquisse

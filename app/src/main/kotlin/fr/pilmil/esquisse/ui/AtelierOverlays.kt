@@ -7,6 +7,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,6 +61,7 @@ import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.atelier.AtelierController
 import fr.pilmil.esquisse.atelier.DisplayOptions
 import fr.pilmil.esquisse.atelier.HistoryTimeline
+import fr.pilmil.esquisse.atelier.PerspectiveGuideState
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
 import fr.pilmil.esquisse.canvas.PICKER_PATCH
 import fr.pilmil.esquisse.engine.EsquisseConstants
@@ -190,11 +195,172 @@ fun SymmetryOverlay(
     }
 }
 
+/** Rayons de perspective en surimpression (1–3 points de fuite) et poignées déplaçables. */
+@Composable
+fun PerspectiveOverlay(
+    state: PerspectiveGuideState,
+    transform: ViewTransform,
+    mirror: Boolean,
+    canvasW: Int,
+    canvasH: Int,
+    showHandles: Boolean,
+    onPointMove: (index: Int, x: Float, y: Float) -> Unit,
+) {
+    if (state.vpCount <= 0) return
+    var boxSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    fun toScreen(x: Float, y: Float): Offset {
+        val p = transform.canvasToScreen(x, y)
+        return Offset(if (mirror) boxSize.width - p.x else p.x, p.y)
+    }
+    val transformState = androidx.compose.runtime.rememberUpdatedState(transform)
+    Box(modifier = Modifier.fillMaxSize().onSizeChanged { boxSize = it }) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val rayColors = listOf(Color(0x667EC8E3), Color(0x66A5D6A7), Color(0x66CE93D8))
+            val len = hypot(canvasW.toFloat(), canvasH.toFloat()) * 2f
+            for (k in 0 until state.vpCount.coerceAtMost(3)) {
+                val (vx, vy) = state.pointAt(k)
+                val center = toScreen(vx, vy)
+                val col = rayColors[k]
+                for (step in 0 until 16) {
+                    val ang = PI * 2.0 * step / 16.0
+                    val end = toScreen(vx + (cos(ang) * len).toFloat(), vy + (sin(ang) * len).toFloat())
+                    drawLine(col, center, end, strokeWidth = 1.dp.toPx())
+                }
+            }
+            if (state.vpCount >= 2) {
+                val p0 = toScreen(state.vp1X, state.vp1Y)
+                val p1 = toScreen(state.vp2X, state.vp2Y)
+                drawLine(Color(0x88FFD580), p0, p1, strokeWidth = 1.5.dp.toPx())
+            }
+        }
+        if (showHandles) {
+            val handleColors = listOf(Color(0xFF7EC8E3), Color(0xFFA5D6A7), Color(0xFFCE93D8))
+            for (k in 0 until state.vpCount.coerceAtMost(3)) {
+                val (vx, vy) = state.pointAt(k)
+                val sp = toScreen(vx, vy)
+                val spState = androidx.compose.runtime.rememberUpdatedState(sp)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .offset { IntOffset((sp.x - 24.dp.toPx()).roundToInt(), (sp.y - 24.dp.toPx()).roundToInt()) }
+                        .size(48.dp)
+                        .pointerInput(k, mirror) {
+                            detectDragGestures { change, drag ->
+                                change.consume()
+                                val cur = spState.value
+                                val nx = cur.x + drag.x
+                                val ny = cur.y + drag.y
+                                val sx = if (mirror) boxSize.width - nx else nx
+                                val c = transformState.value.screenToCanvas(sx, ny)
+                                onPointMove(k, c.x, c.y)
+                            }
+                        },
+                ) {
+                    Box(
+                        Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(handleColors[k].copy(alpha = 0.4f))
+                            .border(2.dp, handleColors[k], CircleShape),
+                    )
+                }
+            }
+        }
+    }
+}
+
+data class ShapeGuideState(
+    val type: Int = 0, // 0 = off, 1 = règle, 2 = ellipse
+    val cx: Float = 600f,
+    val cy: Float = 960f,
+    val rx: Float = 260f,
+    val ry: Float = 150f,
+    val angleDeg: Float = 0f,
+    val snap: Boolean = true,
+)
+
+/** Surimpression du guide Règle / Ellipse (hors document) et poignée centrale déplaçable. */
+@Composable
+fun ShapeGuideOverlay(
+    state: ShapeGuideState,
+    transform: ViewTransform,
+    mirror: Boolean,
+    canvasW: Int,
+    canvasH: Int,
+    showHandles: Boolean,
+    onMoveCenter: (Float, Float) -> Unit,
+) {
+    if (state.type == 0) return
+    var boxSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    fun toScreen(x: Float, y: Float): Offset {
+        val p = transform.canvasToScreen(x, y)
+        return Offset(if (mirror) boxSize.width - p.x else p.x, p.y)
+    }
+    val transformState = androidx.compose.runtime.rememberUpdatedState(transform)
+    Box(modifier = Modifier.fillMaxSize().onSizeChanged { boxSize = it }) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val rad = state.angleDeg * PI.toFloat() / 180f
+            val cs = cos(rad)
+            val sn = sin(rad)
+            if (state.type == 1) {
+                val len = hypot(canvasW.toFloat(), canvasH.toFloat())
+                val a = toScreen(state.cx - cs * len, state.cy - sn * len)
+                val b = toScreen(state.cx + cs * len, state.cy + sn * len)
+                drawLine(Color(0xAA000000), a, b, strokeWidth = 3.5.dp.toPx())
+                drawLine(EsquisseColors.StudioAccent, a, b, strokeWidth = 2.dp.toPx())
+            } else if (state.type == 2) {
+                val path = Path()
+                val steps = 64
+                for (i in 0..steps) {
+                    val t = (2.0 * PI * i / steps).toFloat()
+                    val lx = state.rx * cos(t)
+                    val ly = state.ry * sin(t)
+                    val sp = toScreen(state.cx + cs * lx - sn * ly, state.cy + sn * lx + cs * ly)
+                    if (i == 0) path.moveTo(sp.x, sp.y) else path.lineTo(sp.x, sp.y)
+                }
+                path.close()
+                drawPath(path, Color(0xAA000000), style = Stroke(3.5.dp.toPx()))
+                drawPath(path, EsquisseColors.StudioAccent, style = Stroke(2.dp.toPx()))
+            }
+        }
+        if (showHandles) {
+            val sp = toScreen(state.cx, state.cy)
+            val spState = androidx.compose.runtime.rememberUpdatedState(sp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .offset { IntOffset((sp.x - 24.dp.toPx()).roundToInt(), (sp.y - 24.dp.toPx()).roundToInt()) }
+                    .size(48.dp)
+                    .pointerInput(state.type, mirror) {
+                        detectDragGestures { change, drag ->
+                            change.consume()
+                            val cur = spState.value
+                            val nx = cur.x + drag.x
+                            val ny = cur.y + drag.y
+                            val sx = if (mirror) boxSize.width - nx else nx
+                            val c = transformState.value.screenToCanvas(sx, ny)
+                            onMoveCenter(c.x, c.y)
+                        }
+                    },
+            ) {
+                Box(
+                    Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(EsquisseColors.StudioAccent.copy(alpha = 0.4f))
+                        .border(2.dp, EsquisseColors.StudioAccent, CircleShape),
+                )
+            }
+        }
+    }
+}
+
 /** Frise d'historique escamotable : vignettes chargées à la demande, curseur, variante à partir de l'étape choisie. */
 @Composable
 fun HistoryStrip(
     controller: AtelierController,
     onFork: (step: Int) -> Unit,
+    onExportRange: (startStep: Int, endStep: Int) -> Unit = { _, _ -> },
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -202,10 +368,40 @@ fun HistoryStrip(
     val samples = remember(count) { HistoryTimeline.sampleSteps(count, 7) }
     val cache = remember(count) { mutableStateMapOf<Int, Bitmap>() }
     var step by remember(count) { mutableIntStateOf(count) }
+    var rangeStart by remember(count) { mutableIntStateOf(0) }
+    var rangeEnd by remember(count) { mutableIntStateOf(count) }
     var big by remember(count) { mutableStateOf<Bitmap?>(null) }
 
     // Fermeture de la frise : libère le moteur d'aperçu persistant.
-    DisposableEffect(controller) { onDispose { controller.endPreview() } }
+    DisposableEffect(controller) {
+        controller.loadHistoryMarkers()
+        onDispose { controller.endPreview() }
+    }
+
+    var isPlaying by remember(count) { mutableStateOf(false) }
+    var speed by remember { mutableIntStateOf(1) }
+    var canSelUndo by remember(step, count) { mutableStateOf(false) }
+
+    LaunchedEffect(step, count) {
+        canSelUndo = false
+        if (count > 0 && step in 1..count) {
+            controller.canSelectiveUndo(step) { canSelUndo = it }
+        }
+    }
+
+    // Lecture cadencée : attend chaque aperçu avant de passer au suivant (aucune file d'attente).
+    LaunchedEffect(isPlaying, speed, count) {
+        if (!isPlaying || count <= 1) return@LaunchedEffect
+        if (step >= count) step = 1
+        while (isPlaying && step < count) {
+            val next = (step + speed).coerceAtMost(count)
+            val bmp = suspendCoroutine<Bitmap?> { k -> controller.requestPreview(next, 192) { k.resume(it) } }
+            if (bmp != null) big = bmp
+            step = next
+            kotlinx.coroutines.delay(140L)
+        }
+        isPlaying = false
+    }
 
     // Les vignettes sont demandées une par une ; le moteur d'aperçu rejoue seulement les étapes manquantes.
     LaunchedEffect(samples) {
@@ -241,14 +437,31 @@ fun HistoryStrip(
                     fontSize = 13.sp,
                     modifier = Modifier.weight(1f),
                 )
-                AtelierChip(stringResource(R.string.history_close), false, onClose)
+                AtelierChip(stringResource(R.string.history_close), false, onClick = onClose)
             }
             if (count > 0) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     big?.let {
+                        var dragAcc by remember { mutableFloatStateOf(0f) }
                         Image(
                             it.asImageBitmap(), null, contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(96.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFF7F4EE)),
+                            modifier = Modifier
+                                .size(96.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFFF7F4EE))
+                                .pointerInput(count) {
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { dragAcc = 0f; isPlaying = false },
+                                        onHorizontalDrag = { _, dx ->
+                                            dragAcc += dx
+                                            val deltaSteps = (dragAcc / 18f).toInt()
+                                            if (deltaSteps != 0) {
+                                                dragAcc -= deltaSteps * 18f
+                                                step = (step + deltaSteps).coerceIn(1, count)
+                                            }
+                                        },
+                                    )
+                                },
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
@@ -264,7 +477,7 @@ fun HistoryStrip(
                                         if (s == step) EsquisseColors.StudioAccent else Color.Transparent,
                                         RoundedCornerShape(6.dp),
                                     )
-                                    .clickable { step = s },
+                                    .clickable { isPlaying = false; step = s },
                             ) {
                                 cache[s]?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
                             }
@@ -274,12 +487,74 @@ fun HistoryStrip(
                 if (count > 1) {
                     Slider(
                         value = step.toFloat(),
-                        onValueChange = { step = it.roundToInt().coerceIn(1, count) },
+                        onValueChange = { isPlaying = false; step = it.roundToInt().coerceIn(1, count) },
                         valueRange = 1f..count.toFloat(),
                         colors = studioSliderColors(),
                     )
+                    val markers = controller.historyMarkers
+                    if (markers.isNotEmpty()) {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(10.dp),
+                        ) {
+                            val span = (count - 1).coerceAtLeast(1).toFloat()
+                            markers.forEach { m ->
+                                val frac = ((m.step - 1).coerceIn(0, count - 1)) / span
+                                val cx = frac * size.width
+                                val color = when (m.kind) {
+                                    1, 2 -> Color(0xFF7EC8E3) // calque
+                                    3 -> Color(0xFFFFD580)    // remplissage
+                                    4 -> Color(0xFFA5D6A7)    // transformation
+                                    else -> Color(0xFFCE93D8)
+                                }
+                                drawCircle(color = color, radius = 3.5.dp.toPx(), center = Offset(cx, size.height / 2f))
+                            }
+                        }
+                    }
                 }
-                AtelierChip(stringResource(R.string.history_fork), true) { onFork(step) }
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (count > 1) {
+                        AtelierChip(
+                            stringResource(if (isPlaying) R.string.history_pause else R.string.history_play),
+                            isPlaying,
+                        ) { isPlaying = !isPlaying }
+                        AtelierChip("×$speed", false) {
+                            speed = when (speed) { 1 -> 2; 2 -> 5; else -> 1 }
+                        }
+                        AtelierChip("-1", false) { isPlaying = false; step = (step - 1).coerceAtLeast(1) }
+                        AtelierChip("+1", false) { isPlaying = false; step = (step + 1).coerceAtMost(count) }
+                    }
+                    AtelierChip(stringResource(R.string.history_fork), true) { isPlaying = false; onFork(step) }
+                    if (controller.activeLayerId > 0) {
+                        AtelierChip(stringResource(R.string.history_fork_layer), false) {
+                            isPlaying = false
+                            controller.forkHistoryLayer(step, controller.activeLayerId) {}
+                        }
+                    }
+                    if (canSelUndo) {
+                        AtelierChip(stringResource(R.string.history_selective_undo), false) {
+                            isPlaying = false
+                            controller.selectiveUndo(step) { ok -> if (ok) onClose() }
+                        }
+                    }
+                    if (count > 1) {
+                        AtelierChip(stringResource(R.string.history_mark_start), rangeStart > 0) {
+                            rangeStart = step.coerceAtMost(rangeEnd)
+                        }
+                        AtelierChip(stringResource(R.string.history_mark_end), rangeEnd < count) {
+                            rangeEnd = step.coerceAtLeast(rangeStart)
+                        }
+                        AtelierChip(stringResource(R.string.history_export_range), false) {
+                            isPlaying = false
+                            onExportRange(rangeStart, rangeEnd)
+                        }
+                    }
+                }
             }
         }
     }
@@ -299,7 +574,7 @@ fun StatusPill(text: String, actionLabel: String?, onAction: () -> Unit, modifie
             modifier = Modifier.padding(start = 16.dp, end = 6.dp),
         ) {
             Text(text, color = EsquisseColors.StudioPaperDefault, fontSize = 13.sp)
-            if (actionLabel != null) AtelierChip(actionLabel, false, onAction)
+            if (actionLabel != null) AtelierChip(actionLabel, false, onClick = onAction)
         }
     }
 }

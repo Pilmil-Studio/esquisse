@@ -19,7 +19,7 @@ object EsquisseConstants {
     const val HISTORY_CAN_REDO = 2
 
     /** Immobilité (ms) après avoir tracé pour que QuickShape reconnaisse la forme (miroir de ES_QUICKSHAPE_HOLD_MS). */
-    const val QUICKSHAPE_HOLD_MS = 1000
+    const val QUICKSHAPE_HOLD_MS = 500
 
     const val BRUSH_PENCIL = 0
     const val BRUSH_PEN = 1
@@ -32,12 +32,28 @@ object EsquisseConstants {
     const val BRUSH_WATERCOLOR = 6
     const val BRUSH_SMUDGE = 7
 
+    // Constantes v4 : brosses étendues
+    const val BRUSH_CHARCOAL = 8
+    const val BRUSH_BRUSH_PEN = 9
+    const val BRUSH_GOUACHE = 10
+    const val BRUSH_AIRBRUSH = 11
+    const val BRUSH_G_PEN = 12
+    const val BRUSH_MECHANICAL_PENCIL = 13
+    const val BRUSH_CALLIGRAPHY = 14
+    const val BRUSH_KNEADED_ERASER = 15
+    const val BRUSH_SPLATTER = 16
+
     const val BLEND_NORMAL = 0
     const val BLEND_MULTIPLY = 1
     const val BLEND_SCREEN = 2
     const val BLEND_OVERLAY = 3
     const val BLEND_DARKEN = 4
     const val BLEND_LIGHTEN = 5
+    const val BLEND_COLOR_DODGE = 6
+    const val BLEND_ADD = 7
+    const val BLEND_SOFT_LIGHT = 8
+    const val BLEND_HUE = 9
+    const val BLEND_COLOR = 10
 
     const val SYM_NONE = 0
     const val SYM_VERTICAL = 1
@@ -69,6 +85,25 @@ object EsquisseConstants {
     const val SAMPLE_FLOAT_STRIDE = 6
     const val MEM_STATS_COUNT = 8
 }
+
+/** Marqueur d'événement clé dans le journal d'historique. */
+data class HistoryMarker(
+    val step: Int,
+    val kind: Int,
+    val layerId: Int,
+)
+
+/** Surcharges optionnelles de brosse pour [EsquisseEngine.strokeBeginCustom] (< 0 = valeur du preset). */
+data class BrushOverrides(
+    val grainStrength: Float = -1f,
+    val hardness: Float = -1f,
+    val speedSensitivity: Float = -1f,
+    val startStyle: Int = -1,
+    val endStyle: Int = -1,
+    val scatter: Float = -1f,
+    val tiltResponse: Float = -1f,
+    val fixedAspect: Float = -1f,
+)
 
 /**
  * Tampon réutilisable d'échantillons bruts sans allocation par événement.
@@ -280,6 +315,54 @@ class EsquisseEngine(
         }
     }
 
+    fun strokeBeginCustom(
+        brush: Int,
+        baseRadius: Float,
+        colorArgb: Int,
+        opacity: Float,
+        seed: Long,
+        viewScreenToCanvas: FloatArray,
+        sx: Float,
+        sy: Float,
+        tMs: Double,
+        pressure: Float,
+        touchMajor: Float,
+        tilt: Float,
+        orientation: Float,
+        overrides: BrushOverrides,
+    ): Int {
+        assertGlThread()
+        val h = handle
+        return if (h != 0L) {
+            nativeStrokeBeginCustom(
+                h,
+                brush,
+                baseRadius,
+                colorArgb,
+                opacity,
+                seed,
+                viewScreenToCanvas,
+                sx,
+                sy,
+                tMs,
+                pressure,
+                touchMajor,
+                tilt,
+                orientation,
+                overrides.grainStrength,
+                overrides.hardness,
+                overrides.speedSensitivity,
+                overrides.startStyle,
+                overrides.endStyle,
+                overrides.scatter,
+                overrides.tiltResponse,
+                overrides.fixedAspect,
+            )
+        } else {
+            EsquisseConstants.ES_ERR_STATE
+        }
+    }
+
     fun strokeAdd(buffer: RawSampleBuffer): Int {
         assertGlThread()
         val h = handle
@@ -475,6 +558,12 @@ class EsquisseEngine(
         return if (h != 0L) nativePickColor(h, cx, cy) else EsquisseConstants.ES_ERR_STATE.toLong()
     }
 
+    fun pickColorLayer(cx: Float, cy: Float, layerId: Int = -1): Long {
+        assertGlThread()
+        val h = handle
+        return if (h != 0L) nativePickColorLayer(h, cx, cy, layerId) else EsquisseConstants.ES_ERR_STATE.toLong()
+    }
+
     fun readCompositePatch(x: Int, y: Int, w: Int, h: Int, out: ByteArray): Int =
         callInt { nativeReadCompositePatch(it, x, y, w, h, out) }
 
@@ -490,6 +579,20 @@ class EsquisseEngine(
     /** [xy] : x0, y0, x1, y1... ; [mode] : [EsquisseConstants.SELECTION_REPLACE], `_ADD` ou `_SUBTRACT`. */
     fun selectionLasso(xy: FloatArray, nPoints: Int, mode: Int): Int =
         callInt { nativeSelectionLasso(it, xy, nPoints, mode) }
+
+    fun selectionMagicWand(
+        cx: Float,
+        cy: Float,
+        tolerance: Float,
+        gapPx: Int,
+        referenceAll: Boolean,
+        mode: Int,
+    ): Int = callInt {
+        nativeSelectionMagicWand(it, cx, cy, tolerance, gapPx, if (referenceAll) 1 else 0, mode)
+    }
+
+    fun selectionFeather(radiusPx: Float): Int =
+        callInt { nativeSelectionFeather(it, radiusPx) }
 
     fun selectionAll(): Int = callInt { nativeSelectionAll(it) }
     fun selectionInvert(): Int = callInt { nativeSelectionInvert(it) }
@@ -514,11 +617,20 @@ class EsquisseEngine(
         return callInt { nativeTransformUpdate(it, m) }
     }
 
+    fun transformUpdateMesh(xy18: FloatArray): Int {
+        require(xy18.size >= 18)
+        return callInt { nativeTransformUpdateMesh(it, xy18) }
+    }
+
+    fun liquifyStroke(mode: Int, radiusPx: Float, strength: Float, xy: FloatArray, nPoints: Int): Int =
+        callInt { nativeLiquifyStroke(it, mode, radiusPx, strength, xy, nPoints) }
+
     fun transformCommit(): Int = callInt { nativeTransformCommit(it) }
     fun transformCancel(): Int = callInt { nativeTransformCancel(it) }
     fun transformActive(): Boolean = callInt { nativeTransformActive(it) } == 1
 
     fun exportOra(path: String): Int = callInt { nativeExportOra(it, path) }
+    fun exportPsd(path: String): Int = callInt { nativeExportPsd(it, path) }
     fun exportPng(path: String, withPaper: Boolean): Int =
         callInt { nativeExportPng(it, path, if (withPaper) 1 else 0) }
     fun exportJpg(path: String, quality: Int): Int = callInt { nativeExportJpg(it, path, quality) }
@@ -534,6 +646,24 @@ class EsquisseEngine(
     fun historyCount(): Int = callInt { nativeHistoryCount(it) }
     fun historyFork(step: Int, destDir: String): Int = callInt { nativeHistoryFork(it, step, destDir) }
 
+    fun historyMarkers(): List<HistoryMarker> {
+        assertGlThread()
+        val h = handle
+        if (h == 0L) return emptyList()
+        val raw = nativeHistoryMarkers(h)
+        val out = ArrayList<HistoryMarker>(raw.size / 3)
+        var i = 0
+        while (i + 2 < raw.size) {
+            out += HistoryMarker(step = raw[i], kind = raw[i + 1], layerId = raw[i + 2])
+            i += 3
+        }
+        return out
+    }
+
+    fun historyForkLayer(step: Int, layerId: Int): Int = callInt { nativeHistoryForkLayer(it, step, layerId) }
+    fun historyCanSelectiveUndo(step: Int): Boolean = callInt { nativeHistoryCanSelectiveUndo(it, step) } == 1
+    fun historySelectiveUndo(step: Int): Int = callInt { nativeHistorySelectiveUndo(it, step) }
+
     fun historyPreview(step: Int, maxSide: Int, out: ByteArray): Pair<Int, Int>? {
         val rc = callInt { nativeHistoryPreview(it, step, maxSide, out, dims) }
         return if (rc == EsquisseConstants.ES_OK) dims[0] to dims[1] else null
@@ -548,6 +678,92 @@ class EsquisseEngine(
 
     fun timelapseOpen(maxSide: Int, strokesPerFrame: Int): Int =
         callInt { nativeTimelapseOpen(it, maxSide, strokesPerFrame) }
+
+    fun timelapseOpenRange(maxSide: Int, strokesPerFrame: Int, startStep: Int, endStep: Int): Int =
+        callInt { nativeTimelapseOpenRange(it, maxSide, strokesPerFrame, startStep, endStep) }
+
+    fun setAnimationOptions(
+        enabled: Boolean,
+        activeFrameLayer: Int,
+        prevFrameLayer: Int,
+        nextFrameLayer: Int,
+        prevAlpha: Float = 0.30f,
+        nextAlpha: Float = 0.15f,
+        bgLayerId: Int = -1,
+    ): Int = callInt {
+        nativeSetAnimationOptions(
+            it,
+            if (enabled) 1 else 0,
+            activeFrameLayer,
+            prevFrameLayer,
+            nextFrameLayer,
+            prevAlpha,
+            nextAlpha,
+            bgLayerId,
+        )
+    }
+
+    fun exportAnimationGif(
+        path: String,
+        maxSide: Int,
+        frameLayerIds: IntArray,
+        bgLayerId: Int,
+        fps: Int,
+    ): Int = callInt { nativeExportAnimationGif(it, path, maxSide, frameLayerIds, bgLayerId, fps) }
+
+    fun layerDuplicate(id: Int): Int = callInt { nativeLayerDuplicate(it, id) }
+    fun layerMergeDown(id: Int): Int = callInt { nativeLayerMergeDown(it, id) }
+    fun layerClear(id: Int): Int = callInt { nativeLayerClear(it, id) }
+    fun layerFlip(id: Int, horizontal: Boolean): Int =
+        callInt { nativeLayerFlip(it, id, if (horizontal) 1 else 0) }
+
+    fun adjustCommit(
+        hueDeg: Float,
+        saturation: Float,
+        lightness: Float,
+        contrast: Float,
+        blurPx: Float,
+    ): Int = callInt { nativeAdjustCommit(it, hueDeg, saturation, lightness, contrast, blurPx) }
+
+    fun setPerspectiveGuides(vpCount: Int, vpXy: FloatArray, snap: Boolean): Int =
+        callInt { nativeSetPerspectiveGuides(it, vpCount, vpXy, if (snap) 1 else 0) }
+
+    fun setReferenceLayer(id: Int): Int =
+        callInt { nativeSetReferenceLayer(it, id) }
+
+    fun setShapeGuide(
+        type: Int,
+        cx: Float,
+        cy: Float,
+        rx: Float,
+        ry: Float,
+        angleDeg: Float,
+        snap: Boolean,
+    ): Int = callInt { nativeSetShapeGuide(it, type, cx, cy, rx, ry, angleDeg, if (snap) 1 else 0) }
+
+    fun fillGradient(
+        x0: Float,
+        y0: Float,
+        x1: Float,
+        y1: Float,
+        color0: Int,
+        color1: Int,
+        type: Int,
+    ): Int = callInt { nativeFillGradient(it, x0, y0, x1, y1, color0, color1, type) }
+
+    fun fillPattern(patternId: Int, scale: Float, angleDeg: Float, argb: Int): Int =
+        callInt { nativeFillPattern(it, patternId, scale, angleDeg, argb) }
+
+    fun renderText(
+        fontTtf: ByteArray,
+        text: String,
+        x: Float,
+        y: Float,
+        fontPx: Float,
+        argb: Int,
+        align: Int,
+        angleDeg: Float = 0f,
+    ): Int = callInt { nativeRenderText(it, fontTtf, text, x, y, fontPx, argb, align, angleDeg) }
 
     /** 1 = image copiée dans [out], 0 = fin, négatif = erreur. */
     fun timelapseNext(out: ByteArray): Int = callInt { nativeTimelapseNext(it, out, dims) }
@@ -621,6 +837,31 @@ class EsquisseEngine(
         orientation: Float,
     ): Int
 
+    private external fun nativeStrokeBeginCustom(
+        handle: Long,
+        brush: Int,
+        baseRadius: Float,
+        color: Int,
+        opacity: Float,
+        seed: Long,
+        viewScreenToCanvas: FloatArray,
+        sx: Float,
+        sy: Float,
+        tMs: Double,
+        pressure: Float,
+        touchMajor: Float,
+        tilt: Float,
+        orientation: Float,
+        grainStrength: Float,
+        hardness: Float,
+        speedSensitivity: Float,
+        startStyle: Int,
+        endStyle: Int,
+        scatter: Float,
+        tiltResponse: Float,
+        fixedAspect: Float,
+    ): Int
+
     private external fun nativeStrokeAdd(
         handle: Long,
         floats: FloatArray,
@@ -687,6 +928,7 @@ class EsquisseEngine(
     ): Int
 
     private external fun nativePickColor(handle: Long, cx: Float, cy: Float): Long
+    private external fun nativePickColorLayer(handle: Long, cx: Float, cy: Float, layerId: Int): Long
     private external fun nativeReadCompositePatch(handle: Long, x: Int, y: Int, w: Int, h: Int, out: ByteArray): Int
     private external fun nativeFill(
         handle: Long,
@@ -707,6 +949,7 @@ class EsquisseEngine(
     ): Int
 
     private external fun nativeExportOra(handle: Long, path: String): Int
+    private external fun nativeExportPsd(handle: Long, path: String): Int
     private external fun nativeExportPng(handle: Long, path: String, withPaper: Int): Int
     private external fun nativeExportJpg(handle: Long, path: String, quality: Int): Int
     private external fun nativeExportBand(
@@ -721,6 +964,93 @@ class EsquisseEngine(
     private external fun nativeRenderThumbnail(handle: Long, maxSide: Int, out: ByteArray, dims: IntArray): Int
     private external fun nativeHistoryCount(handle: Long): Int
     private external fun nativeHistoryFork(handle: Long, step: Int, destDir: String): Int
+    private external fun nativeHistoryMarkers(handle: Long): IntArray
+    private external fun nativeHistoryForkLayer(handle: Long, step: Int, layerId: Int): Int
+    private external fun nativeHistoryCanSelectiveUndo(handle: Long, step: Int): Int
+    private external fun nativeHistorySelectiveUndo(handle: Long, step: Int): Int
+    private external fun nativeTimelapseOpenRange(
+        handle: Long,
+        maxSide: Int,
+        strokesPerFrame: Int,
+        startStep: Int,
+        endStep: Int,
+    ): Int
+    private external fun nativeSetAnimationOptions(
+        handle: Long,
+        mode: Int,
+        activeLayer: Int,
+        prevLayer: Int,
+        nextLayer: Int,
+        prevAlpha: Float,
+        nextAlpha: Float,
+        bgLayer: Int,
+    ): Int
+    private external fun nativeExportAnimationGif(
+        handle: Long,
+        path: String,
+        maxSide: Int,
+        frameLayerIds: IntArray,
+        bgLayerId: Int,
+        fps: Int,
+    ): Int
+    private external fun nativeLayerDuplicate(handle: Long, id: Int): Int
+    private external fun nativeLayerMergeDown(handle: Long, id: Int): Int
+    private external fun nativeLayerClear(handle: Long, id: Int): Int
+    private external fun nativeLayerFlip(handle: Long, id: Int, horizontal: Int): Int
+    private external fun nativeAdjustCommit(
+        handle: Long,
+        hueDeg: Float,
+        saturation: Float,
+        lightness: Float,
+        contrast: Float,
+        blurPx: Float,
+    ): Int
+    private external fun nativeSetPerspectiveGuides(
+        handle: Long,
+        vpCount: Int,
+        vpXy: FloatArray,
+        snap: Int,
+    ): Int
+
+    private external fun nativeSetReferenceLayer(handle: Long, id: Int): Int
+    private external fun nativeSetShapeGuide(
+        handle: Long,
+        type: Int,
+        cx: Float,
+        cy: Float,
+        rx: Float,
+        ry: Float,
+        angleDeg: Float,
+        snap: Int,
+    ): Int
+    private external fun nativeFillGradient(
+        handle: Long,
+        x0: Float,
+        y0: Float,
+        x1: Float,
+        y1: Float,
+        color0: Int,
+        color1: Int,
+        type: Int,
+    ): Int
+    private external fun nativeFillPattern(
+        handle: Long,
+        patternId: Int,
+        scale: Float,
+        angleDeg: Float,
+        argb: Int,
+    ): Int
+    private external fun nativeRenderText(
+        handle: Long,
+        fontTtf: ByteArray,
+        text: String,
+        x: Float,
+        y: Float,
+        fontPx: Float,
+        argb: Int,
+        align: Int,
+        angleDeg: Float,
+    ): Int
     private external fun nativeHistoryPreview(
         handle: Long,
         step: Int,
@@ -730,6 +1060,16 @@ class EsquisseEngine(
     ): Int
 
     private external fun nativeSelectionLasso(handle: Long, xy: FloatArray, n: Int, mode: Int): Int
+    private external fun nativeSelectionMagicWand(
+        handle: Long,
+        cx: Float,
+        cy: Float,
+        tolerance: Float,
+        gapPx: Int,
+        referenceAll: Int,
+        mode: Int,
+    ): Int
+    private external fun nativeSelectionFeather(handle: Long, radiusPx: Float): Int
     private external fun nativeSelectionAll(handle: Long): Int
     private external fun nativeSelectionInvert(handle: Long): Int
     private external fun nativeSelectionClear(handle: Long): Int
@@ -738,6 +1078,15 @@ class EsquisseEngine(
     private external fun nativeSelectionToNewLayer(handle: Long, cut: Int): Int
     private external fun nativeTransformBegin(handle: Long): Int
     private external fun nativeTransformUpdate(handle: Long, m: FloatArray): Int
+    private external fun nativeTransformUpdateMesh(handle: Long, xy18: FloatArray): Int
+    private external fun nativeLiquifyStroke(
+        handle: Long,
+        mode: Int,
+        radiusPx: Float,
+        strength: Float,
+        xy: FloatArray,
+        nPoints: Int,
+    ): Int
     private external fun nativeTransformCommit(handle: Long): Int
     private external fun nativeTransformCancel(handle: Long): Int
     private external fun nativeTransformActive(handle: Long): Int

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="creative_prompts">
+        <item>Dessiner un objet de la table en une seule ligne continue.</item>
+        <item>Croquer ta main non dominante sans regarder ta feuille.</item>
+        <item>Capturer la lumière d\'une fenêtre uniquement avec des ombres.</item>
+        <item>Inventer une plante imaginaire à partir de 3 formes géométriques.</item>
+        <item>Dessiner une tasse ou un verre vu de très haut.</item>
+        <item>Composer un paysage calme avec seulement 3 valeurs de gris.</item>
+        <item>Transformer une tache aléatoire en animal ou créature.</item>
+        <item>Dessiner un bâtiment de mémoire en exagérant sa hauteur.</item>
+        <item>Esquisser des chaussures posées dans l\'entrée.</item>
+        <item>Remplir la page avec 5 expressions de visage simples.</item>
+        <item>Dessiner un vélo ou un outil mécanique uniquement en contours.</item>
+        <item>Imaginer la façade d\'une petite boutique de quartier.</item>
+        <item>Étudier les plis d\'un tissu ou d\'un vêtement froissé.</item>
+        <item>Dessiner un arbre en hiver en insistant sur les branches.</item>
+        <item>Créer une série de 4 nuages aux silhouettes différentes.</item>
+        <item>Dessiner un coin de pièce en perspective intuitive.</item>
+        <item>Croquer un fruit coupé en deux avec ses pépins ou son noyau.</item>
+        <item>Inventer une carte postale d\'un lieu où tu aimerais marcher.</item>
+        <item>Dessiner un oiseau au repos avec le moins de traits possible.</item>
+        <item>Explorer les textures : écorce, pierre, eau calme et feuillage.</item>
+        <item>Dessiner un objet métallique en cherchant ses reflets clairs.</item>
+        <item>Composer une nature morte avec 3 objets de tailles contrastées.</item>
+        <item>Dessiner une silhouette en mouvement en 10 traits rapides.</item>
+        <item>Représenter un livre ouvert et les ombres de ses pages.</item>
+        <item>Dessiner une clé ou un trousseau avec un cadrage très serré.</item>
+        <item>Créer un motif répétitif inspiré de feuilles ou de vagues.</item>
+        <item>Dessiner ce que tu vois par la fenêtre en format panoramique.</item>
+        <item>Esquisser une lampe allumée et le halo qu\'elle projette.</item>
+        <item>Dessiner un insecte vu à la loupe avec un crayon fin.</item>
+        <item>Imaginer un pont modeste au-dessus d\'un ruisseau.</item>
+        <item>Dessiner uniquement les espaces vides autour d\'une chaise.</item>
+        <item>Faire un autoportrait rapide à partir d\'un reflet flou.</item>
+    </string-array>
+</resources>

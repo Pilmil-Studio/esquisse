@@ -82,6 +82,10 @@ data class FeuilletMeta(
      * dans `journal.bin`, donc l'archive « journal seul » ne peut pas le reconstruire.
      */
     val importedBase: Boolean = false,
+    val animationMode: Boolean = false,
+    val animationFps: Int = 12,
+    val animationBgLayerId: Int = -1,
+    val perspective: fr.pilmil.esquisse.atelier.PerspectiveGuideState? = null,
 )
 
 data class FeuilletEntry(

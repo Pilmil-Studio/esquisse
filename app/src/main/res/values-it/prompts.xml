@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="creative_prompts">
+        <item>Disegna un oggetto sul tavolo con una sola linea continua.</item>
+        <item>Schizza la tua mano non dominante senza guardare il foglio.</item>
+        <item>Cattura la luce di una finestra usando solo le ombre.</item>
+        <item>Inventa una pianta immaginaria partendo da 3 forme geometriche.</item>
+        <item>Disegna una tazza o un bicchiere visto esattamente dall’alto.</item>
+        <item>Componi un paesaggio calmo usando solo 3 valori di grigio.</item>
+        <item>Trasforma una macchia casuale in un animale o una creatura.</item>
+        <item>Disegna un edificio a memoria esagerandone l’altezza.</item>
+        <item>Schizza un paio di scarpe posate vicino all’ingresso.</item>
+        <item>Riempi la pagina con 5 semplici espressioni del viso.</item>
+        <item>Disegna una bicicletta o un attrezzo meccanico solo con i contorni.</item>
+        <item>Immagina la vetrina di un piccolo negozio di quartiere.</item>
+        <item>Studia le pieghe di un panno o di un indumento stropicciato.</item>
+        <item>Disegna un albero invernale concentrandoti sulla struttura dei rami.</item>
+        <item>Crea una serie di 4 nuvole con sagome diverse.</item>
+        <item>Disegna l’angolo di una stanza in prospettiva intuitiva.</item>
+        <item>Schizza un frutto tagliato a metà mostrando i semi o il nocciolo.</item>
+        <item>Disegna la cartolina di un luogo in cui vorresti passeggiare.</item>
+        <item>Disegna un uccello a riposo con meno tratti possibile.</item>
+        <item>Esplora quattro texture: corteccia, pietra, acqua ferma e fogliame.</item>
+        <item>Disegna un oggetto metallico cercando i suoi riflessi più brillanti.</item>
+        <item>Componi una natura morta con 3 oggetti di dimensioni contrastanti.</item>
+        <item>Disegna una figura in movimento in 10 tratti rapidi.</item>
+        <item>Raffigura un libro aperto e le ombre tra le sue pagine.</item>
+        <item>Disegna una chiave o un portachiavi con un taglio molto ravvicinato.</item>
+        <item>Crea un motivo ripetuto ispirato a foglie o onde.</item>
+        <item>Disegna ciò che vedi dalla finestra in un’ampia inquadratura panoramica.</item>
+        <item>Schizza una lampada accesa e il morbido alone che proietta.</item>
+        <item>Disegna un insetto visto sotto una lente con una linea sottile.</item>
+        <item>Immagina un piccolo ponte sopra un ruscello.</item>
+        <item>Disegna solo gli spazi negativi attorno a una sedia.</item>
+        <item>Fai un autoritratto rapido partendo da un riflesso sfumato.</item>
+    </string-array>
+</resources>

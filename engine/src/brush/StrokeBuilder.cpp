@@ -232,10 +232,11 @@ Dab StrokeBuilder::firstDab(const BrushSample& s0, const Attack& attack, Rng& rn
     float y = s0.y;
     const float radius = mapRadius(params_, s0.pressure, s0.pressure, 0.0f, attack.lenPx, attack.minF);
     const float flow = mapFlow(params_, s0.pressure);
-    float angle = s0.orientation;
+    const float aspect = std::clamp(params_.fixedAspect, 0.05f, 1.0f);
+    float angle = (aspect < 1.0f && params_.tiltResponse <= 0.0f) ? params_.fixedAngle : s0.orientation;
     applyJitter(params_, rng, radius, x, y, angle);
     tiltK = tiltFactor(params_, s0.tilt);
-    return Dab{x, y, radius, flow, angle};
+    return Dab{x, y, radius, flow, angle, aspect, static_cast<std::uint8_t>(params_.tipShape), {0, 0, 0}};
 }
 
 void StrokeBuilder::evaluateSegment(const SampleView& samples, const Attack& attack, std::size_t segIndex,
@@ -259,10 +260,16 @@ void StrokeBuilder::evaluateSegment(const SampleView& samples, const Attack& att
 
     const int subSteps = std::clamp(static_cast<int>(std::ceil(chord / 0.5f)), 4, 2048);
 
+    const float fixedAspect = std::clamp(params_.fixedAspect, 0.05f, 1.0f);
+    const bool useFixedAngle = (fixedAspect < 1.0f && params_.tiltResponse <= 0.0f);
+
     auto emit = [&](float x, float y, float radius, float flow, float angle,
                     float arcPos, float timeMs, float tiltK) {
+        if (useFixedAngle) {
+            angle = params_.fixedAngle;
+        }
         applyJitter(params_, state.rng, radius, x, y, angle);
-        const Dab dab{x, y, radius, flow, angle};
+        const Dab dab{x, y, radius, flow, angle, fixedAspect};
         if (outInternal != nullptr) {
             outInternal->push_back(InternalDab{dab, arcPos, timeMs, tiltK});
         }

@@ -71,4 +71,9 @@ class SheetOps(
 
     suspend fun listSheets(carnetId: String): List<FeuilletEntry> =
         withContext(Dispatchers.IO) { repository.listFeuillets(carnetId) }
+
+    suspend fun saveAnimation(sheet: FeuilletEntry, mode: Boolean, fps: Int, bgLayerId: Int) =
+        withContext(Dispatchers.IO) {
+            repository.saveFeuilletAnimation(sheet.dir, mode, fps, bgLayerId)
+        }
 }

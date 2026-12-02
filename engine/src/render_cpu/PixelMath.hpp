@@ -239,6 +239,144 @@ inline void toGrayscaleRec709(std::uint8_t* rgba) noexcept {
     rgba[2] = yb;
 }
 
+inline float blendLum(float r, float g, float b) noexcept {
+    return 0.299f * r + 0.587f * g + 0.114f * b;
+}
+
+inline void blendClipColor(float& r, float& g, float& b) noexcept {
+    const float l = blendLum(r, g, b);
+    const float n = std::min({r, g, b});
+    const float x = std::max({r, g, b});
+    if (n < 0.0f && l > n) {
+        const float k = l / (l - n);
+        r = l + (r - l) * k;
+        g = l + (g - l) * k;
+        b = l + (b - l) * k;
+    }
+    if (x > 1.0f && x > l) {
+        const float k = (1.0f - l) / (x - l);
+        r = l + (r - l) * k;
+        g = l + (g - l) * k;
+        b = l + (b - l) * k;
+    }
+}
+
+inline void blendSetLum(float& r, float& g, float& b, float l) noexcept {
+    const float d = l - blendLum(r, g, b);
+    r += d;
+    g += d;
+    b += d;
+    blendClipColor(r, g, b);
+}
+
+inline float blendSat(float r, float g, float b) noexcept {
+    return std::max({r, g, b}) - std::min({r, g, b});
+}
+
+inline void blendSetSat(float& r, float& g, float& b, float s) noexcept {
+    float* c[3] = {&r, &g, &b};
+    if (*c[0] > *c[1]) std::swap(c[0], c[1]);
+    if (*c[1] > *c[2]) std::swap(c[1], c[2]);
+    if (*c[0] > *c[1]) std::swap(c[0], c[1]);
+    if (*c[2] > *c[0]) {
+        *c[1] = ((*c[1] - *c[0]) * s) / (*c[2] - *c[0]);
+        *c[2] = s;
+    } else {
+        *c[1] = 0.0f;
+        *c[2] = 0.0f;
+    }
+    *c[0] = 0.0f;
+}
+
+/// Composition W3C générique sur pixels RGBA8 prémultipliés à partir d'une fonction de mélange B(cb, cs).
+template <typename Fn>
+inline void blendNonSep(std::uint8_t* dst, std::uint8_t sr, std::uint8_t sg,
+                        std::uint8_t sb, std::uint8_t sa, Fn&& fn) noexcept {
+    if (sa == 0) return;
+    const float da = static_cast<float>(dst[3]) / 255.0f;
+    const float as = static_cast<float>(sa) / 255.0f;
+    if (dst[3] == 0) {
+        blendSourceOver(dst, sr, sg, sb, sa);
+        return;
+    }
+    const float cb[3] = {
+        std::clamp((static_cast<float>(dst[0]) / 255.0f) / da, 0.0f, 1.0f),
+        std::clamp((static_cast<float>(dst[1]) / 255.0f) / da, 0.0f, 1.0f),
+        std::clamp((static_cast<float>(dst[2]) / 255.0f) / da, 0.0f, 1.0f),
+    };
+    const float cs[3] = {
+        std::clamp((static_cast<float>(sr) / 255.0f) / as, 0.0f, 1.0f),
+        std::clamp((static_cast<float>(sg) / 255.0f) / as, 0.0f, 1.0f),
+        std::clamp((static_cast<float>(sb) / 255.0f) / as, 0.0f, 1.0f),
+    };
+    float b[3];
+    fn(cb, cs, b);
+    const float outA = as + da - as * da;
+    for (int i = 0; i < 3; ++i) {
+        const float cr = as * da * b[i] + cs[i] * as * (1.0f - da) + cb[i] * da * (1.0f - as);
+        dst[i] = floatToByte(std::clamp(cr, 0.0f, 1.0f));
+    }
+    dst[3] = floatToByte(std::clamp(outA, 0.0f, 1.0f));
+}
+
+inline void blendColorDodge(std::uint8_t* dst, std::uint8_t sr, std::uint8_t sg,
+                            std::uint8_t sb, std::uint8_t sa) noexcept {
+    blendNonSep(dst, sr, sg, sb, sa, [](const float cb[3], const float cs[3], float b[3]) {
+        for (int i = 0; i < 3; ++i) {
+            if (cb[i] <= 0.0f) b[i] = 0.0f;
+            else if (cs[i] >= 1.0f) b[i] = 1.0f;
+            else b[i] = std::min(1.0f, cb[i] / (1.0f - cs[i]));
+        }
+    });
+}
+
+inline void blendAdd(std::uint8_t* dst, std::uint8_t sr, std::uint8_t sg,
+                     std::uint8_t sb, std::uint8_t sa) noexcept {
+    dst[0] = clampByte(static_cast<std::uint32_t>(dst[0]) + sr);
+    dst[1] = clampByte(static_cast<std::uint32_t>(dst[1]) + sg);
+    dst[2] = clampByte(static_cast<std::uint32_t>(dst[2]) + sb);
+    const std::uint32_t alphaSum =
+        static_cast<std::uint32_t>(sa) + static_cast<std::uint32_t>(dst[3]) - mul255(sa, dst[3]);
+    dst[3] = clampByte(alphaSum);
+}
+
+inline void blendSoftLight(std::uint8_t* dst, std::uint8_t sr, std::uint8_t sg,
+                           std::uint8_t sb, std::uint8_t sa) noexcept {
+    blendNonSep(dst, sr, sg, sb, sa, [](const float cb[3], const float cs[3], float b[3]) {
+        for (int i = 0; i < 3; ++i) {
+            if (cs[i] <= 0.5f) {
+                b[i] = cb[i] - (1.0f - 2.0f * cs[i]) * cb[i] * (1.0f - cb[i]);
+            } else {
+                const float d = (cb[i] <= 0.25f)
+                    ? (((16.0f * cb[i] - 12.0f) * cb[i] + 4.0f) * cb[i])
+                    : std::sqrt(cb[i]);
+                b[i] = cb[i] + (2.0f * cs[i] - 1.0f) * (d - cb[i]);
+            }
+        }
+    });
+}
+
+inline void blendHue(std::uint8_t* dst, std::uint8_t sr, std::uint8_t sg,
+                     std::uint8_t sb, std::uint8_t sa) noexcept {
+    blendNonSep(dst, sr, sg, sb, sa, [](const float cb[3], const float cs[3], float b[3]) {
+        b[0] = cs[0];
+        b[1] = cs[1];
+        b[2] = cs[2];
+        blendSetSat(b[0], b[1], b[2], blendSat(cb[0], cb[1], cb[2]));
+        blendSetLum(b[0], b[1], b[2], blendLum(cb[0], cb[1], cb[2]));
+    });
+}
+
+inline void blendColor(std::uint8_t* dst, std::uint8_t sr, std::uint8_t sg,
+                       std::uint8_t sb, std::uint8_t sa) noexcept {
+    blendNonSep(dst, sr, sg, sb, sa, [](const float cb[3], const float cs[3], float b[3]) {
+        b[0] = cs[0];
+        b[1] = cs[1];
+        b[2] = cs[2];
+        blendSetLum(b[0], b[1], b[2], blendLum(cb[0], cb[1], cb[2]));
+    });
+}
+
 /// Fusion selon BlendMode sur pixels RGBA8 prémultipliés.
 inline void blendMode(BlendMode mode, std::uint8_t* dst, std::uint8_t sr, std::uint8_t sg,
                       std::uint8_t sb, std::uint8_t sa) noexcept {
@@ -260,6 +398,21 @@ inline void blendMode(BlendMode mode, std::uint8_t* dst, std::uint8_t sr, std::u
         break;
     case BlendMode::Lighten:
         blendLighten(dst, sr, sg, sb, sa);
+        break;
+    case BlendMode::ColorDodge:
+        blendColorDodge(dst, sr, sg, sb, sa);
+        break;
+    case BlendMode::Add:
+        blendAdd(dst, sr, sg, sb, sa);
+        break;
+    case BlendMode::SoftLight:
+        blendSoftLight(dst, sr, sg, sb, sa);
+        break;
+    case BlendMode::Hue:
+        blendHue(dst, sr, sg, sb, sa);
+        break;
+    case BlendMode::Color:
+        blendColor(dst, sr, sg, sb, sa);
         break;
     }
 }
@@ -336,6 +489,8 @@ inline float dabCoverage(float dist, float radius, float hardness) noexcept {
 /// Un tampon rond (aspect >= 1) garde le calcul de distance d'origine, au bit près.
 struct DabFrame {
     bool round = true;
+    std::uint8_t tipShape = 0;
+    float radius = 1.0f;
     float c = 1.0f;
     float s = 0.0f;
     float invAspect = 1.0f;
@@ -343,22 +498,39 @@ struct DabFrame {
 
 inline DabFrame makeDabFrame(const Dab& dab) noexcept {
     DabFrame f;
-    if (dab.aspect < 1.0f) {
-        f.round = false;
+    f.tipShape = dab.tipShape;
+    f.radius = std::max(dab.radius, 0.5f);
+    if (dab.aspect < 1.0f || dab.tipShape != 0u) {
+        f.round = (dab.aspect >= 1.0f && dab.tipShape == 0u);
         f.c = std::cos(dab.angle);
         f.s = std::sin(dab.angle);
-        f.invAspect = 1.0f / std::max(dab.aspect, 0.05f);
+        f.invAspect = (dab.aspect < 1.0f) ? (1.0f / std::max(dab.aspect, 0.05f)) : 1.0f;
     }
     return f;
 }
 
 /// Distance au centre dans le repère du tampon, ramenée au grand axe (comparable à `radius`).
 inline float dabDistance(const DabFrame& f, float dx, float dy) noexcept {
-    if (f.round) {
+    if (f.round && f.tipShape == 0u) {
         return std::sqrt(dx * dx + dy * dy);
     }
     const float u = dx * f.c + dy * f.s;
     const float v = (-dx * f.s + dy * f.c) * f.invAspect;
+    if (f.tipShape == 2u) { // SquarePastel
+        const float box = std::max(std::fabs(u), std::fabs(v));
+        const float euclid = std::sqrt(u * u + v * v);
+        return box * 0.85f + euclid * 0.15f;
+    }
+    if (f.tipShape == 1u) { // FlatBristles : stries de poils le long de v
+        const float box = std::max(std::fabs(u), std::fabs(v));
+        const float stripe = 0.5f + 0.5f * std::sin((v / f.radius) * 20.0f);
+        return box + stripe * f.radius * 0.25f;
+    }
+    if (f.tipShape == 3u) { // DryBrush : grain haute fréquence
+        const float euclid = std::sqrt(u * u + v * v);
+        const float n = 0.5f + 0.5f * std::sin(u * 1.7f) * std::cos(v * 2.3f);
+        return euclid + n * f.radius * 0.30f;
+    }
     return std::sqrt(u * u + v * v);
 }
 

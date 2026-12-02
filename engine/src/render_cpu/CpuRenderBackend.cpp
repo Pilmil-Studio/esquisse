@@ -246,7 +246,11 @@ void CpuRenderBackend::stampWet(const Dab* dabs, int n) {
     if (!ready_ || dabs == nullptr || n <= 0) {
         return;
     }
-    // grainStrength est volontairement ignoré dans le rendu CPU de référence.
+    // grainStrength est ignoré en ancrage Stroke dans le rendu CPU de référence, mais appliqué en ancrage Canvas.
+    const bool useCanvasGrain = (style_.grainAnchor == GrainAnchor::Canvas &&
+                                 style_.grainStrength > 0.0f &&
+                                 !paperGrain_.empty());
+    const float gs = std::clamp(style_.grainStrength, 0.0f, 1.0f);
     for (int i = 0; i < n; ++i) {
         const Dab& dab = dabs[i];
         if (dab.radius <= 0.0f || dab.flow <= 0.0f) {
@@ -265,12 +269,17 @@ void CpuRenderBackend::stampWet(const Dab* dabs, int n) {
         for (int y = y0; y < y1; ++y) {
             const float dy = static_cast<float>(y) + 0.5f - dab.y;
             const std::size_t rowOffset = static_cast<std::size_t>(y) * static_cast<std::size_t>(canvasW_);
+            const std::size_t grainRow = static_cast<std::size_t>(y & 255) * 256u;
             for (int x = x0; x < x1; ++x) {
                 const float dx = static_cast<float>(x) + 0.5f - dab.x;
                 const float dist = pixel_math::dabDistance(frame, dx, dy);
-                const float cov = pixel_math::dabCoverage(dist, dab.radius, style_.hardness);
+                float cov = pixel_math::dabCoverage(dist, dab.radius, style_.hardness);
                 if (cov <= 0.0f) {
                     continue;
+                }
+                if (useCanvasGrain) {
+                    const float g = static_cast<float>(paperGrain_[grainRow + static_cast<std::size_t>(x & 255)]) / 255.0f;
+                    cov *= (1.0f - gs) + gs * g;
                 }
                 const std::uint16_t cFlow = pixel_math::floatToU16(cov * clampedFlow);
                 if (cFlow == 0) {

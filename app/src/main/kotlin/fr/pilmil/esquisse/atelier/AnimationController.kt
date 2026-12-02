@@ -1,0 +1,322 @@
+package fr.pilmil.esquisse.atelier
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.util.LruCache
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.canvas.EsquisseCanvasView
+import fr.pilmil.esquisse.engine.EngineLayer
+import fr.pilmil.esquisse.engine.EsquisseConstants
+import fr.pilmil.esquisse.timelapse.TimelapseEncoder
+import fr.pilmil.esquisse.timelapse.TimelapseFrameSource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.nio.ByteBuffer
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
+import kotlin.math.max
+
+/**
+ * Contrôleur de la timeline d'animation image par image (évolution 08-C).
+ *
+ * Chaque image correspond à un calque de dessin du document ; le calque du bas
+ * (si présent) sert de fond partagé. La pelure d'oignon est gérée au niveau de la
+ * composition dans le moteur sans dupliquer les tuiles.
+ */
+class AnimationController(
+    private val context: Context,
+    private val atelier: AtelierController,
+    private val view: EsquisseCanvasView,
+    private val onPersist: (mode: Boolean, fps: Int, bgLayerId: Int) -> Unit = { _, _, _ -> },
+) {
+    var active by mutableStateOf(false)
+        private set
+    var currentIndex by mutableIntStateOf(0)
+        private set
+    var fps by mutableIntStateOf(DEFAULT_FPS)
+    var onionPrev by mutableStateOf(true)
+    var onionNext by mutableStateOf(true)
+    var isPlaying by mutableStateOf(false)
+    var bgLayerId by mutableIntStateOf(-1)
+        private set
+
+    // Cache LRU borné à 12 Mo d'images composées à la taille d'aperçu pour une lecture fluide à 12 ips.
+    private val frameCache = object : LruCache<Int, Bitmap>(MAX_CACHE_BYTES) {
+        override fun sizeOf(key: Int, value: Bitmap): Int = value.byteCount
+    }
+
+    /** Calques-images ordonnés du bas vers le haut (hors fond partagé). */
+    fun frameLayers(): List<EngineLayer> =
+        atelier.layers.filter { it.id != bgLayerId }
+
+    fun open(initialFps: Int? = null, initialBgLayerId: Int? = null) {
+        if (initialFps != null) fps = initialFps.coerceIn(MIN_FPS, MAX_FPS)
+        val all = atelier.layers
+        if (initialBgLayerId != null && (initialBgLayerId < 0 || all.any { it.id == initialBgLayerId })) {
+            bgLayerId = initialBgLayerId
+        } else if (all.size >= 2 && bgLayerId < 0) {
+            bgLayerId = all.first().id
+        }
+        val frames = frameLayers()
+        val idx = frames.indexOfFirst { it.id == atelier.activeLayerId }.coerceAtLeast(0)
+        currentIndex = idx
+        active = true
+        onPersist(true, fps, bgLayerId)
+        syncEngine()
+    }
+
+    fun close() {
+        isPlaying = false
+        active = false
+        onPersist(false, fps, bgLayerId)
+        frameCache.evictAll()
+        view.runOnEngine(redraw = true) { e ->
+            e.setAnimationOptions(
+                enabled = false,
+                activeFrameLayer = -1,
+                prevFrameLayer = -1,
+                nextFrameLayer = -1,
+                bgLayerId = -1,
+            )
+        }
+    }
+
+    fun selectFrame(index: Int) {
+        val frames = frameLayers()
+        if (frames.isEmpty()) return
+        currentIndex = index.coerceIn(0, frames.lastIndex)
+        syncEngine()
+    }
+
+    fun setBgShared(shared: Boolean) {
+        bgLayerId = if (shared && atelier.layers.size >= 2) atelier.layers.first().id else -1
+        invalidateCache()
+        val frames = frameLayers()
+        if (currentIndex >= frames.size) currentIndex = max(0, frames.lastIndex)
+        syncEngine()
+    }
+
+    fun toggleOnionPrev() {
+        onionPrev = !onionPrev
+        syncEngine()
+    }
+
+    fun toggleOnionNext() {
+        onionNext = !onionNext
+        syncEngine()
+    }
+
+    fun addFrame() {
+        val frames = frameLayers()
+        val insertAt = if (frames.isEmpty()) 0 else {
+            val curId = frames[currentIndex.coerceIn(0, frames.lastIndex)].id
+            val rawIdx = atelier.layers.indexOfFirst { it.id == curId }
+            if (rawIdx >= 0) rawIdx + 1 else atelier.layers.size
+        }
+        view.runOnEngine(redraw = true) { e ->
+            val newId = e.layerAdd(insertAt)
+            if (newId > 0) {
+                atelier.refreshLayers()
+                invalidateCache()
+                view.post {
+                    currentIndex = frameLayers().indexOfFirst { it.id == newId }.coerceAtLeast(0)
+                    syncEngine()
+                }
+            }
+        }
+    }
+
+    fun deleteCurrentFrame() {
+        val frames = frameLayers()
+        if (frames.size <= 1) return
+        val target = frames[currentIndex.coerceIn(0, frames.lastIndex)]
+        view.runOnEngine(redraw = true) { e ->
+            if (e.layerRemove(target.id) == EsquisseConstants.ES_OK) {
+                atelier.refreshLayers()
+                invalidateCache()
+                view.post {
+                    currentIndex = currentIndex.coerceIn(0, max(0, frameLayers().lastIndex))
+                    syncEngine()
+                }
+            }
+        }
+    }
+
+    fun invalidateCache() {
+        frameCache.evictAll()
+    }
+
+    fun syncEngine() {
+        if (!active) return
+        val frames = frameLayers()
+        if (frames.isEmpty()) return
+        val idx = currentIndex.coerceIn(0, frames.lastIndex)
+        val curId = frames[idx].id
+        val prevId = if (onionPrev && idx > 0) frames[idx - 1].id else -1
+        val nextId = if (onionNext && idx + 1 < frames.size) frames[idx + 1].id else -1
+        view.runOnEngine(redraw = true) { e ->
+            e.layerSetActive(curId)
+            e.setAnimationOptions(
+                enabled = true,
+                activeFrameLayer = curId,
+                prevFrameLayer = prevId,
+                nextFrameLayer = nextId,
+                prevAlpha = 0.30f,
+                nextAlpha = 0.15f,
+                bgLayerId = bgLayerId,
+            )
+            atelier.refreshLayers(withThumbs = false)
+        }
+    }
+
+    suspend fun getCachedFramePreview(layerId: Int, maxSide: Int = 512): Bitmap? {
+        frameCache.get(layerId)?.let { return it }
+        val bmp = suspendCoroutine<Bitmap?> { cont ->
+            view.runOnEngine { e ->
+                e.setAnimationOptions(
+                    enabled = true,
+                    activeFrameLayer = layerId,
+                    prevFrameLayer = -1,
+                    nextFrameLayer = -1,
+                    prevAlpha = 0f,
+                    nextAlpha = 0f,
+                    bgLayerId = bgLayerId,
+                )
+                val raw = ByteArray(maxSide * maxSide * 4)
+                val dims = e.renderThumbnail(maxSide, raw)
+                val out = if (dims != null) {
+                    runCatching {
+                        Bitmap.createBitmap(dims.first, dims.second, Bitmap.Config.ARGB_8888).also {
+                            it.copyPixelsFromBuffer(ByteBuffer.wrap(raw, 0, dims.first * dims.second * 4))
+                            it.setHasAlpha(false)
+                        }
+                    }.getOrNull()
+                } else {
+                    null
+                }
+                cont.resume(out)
+            }
+        }
+        if (bmp != null) {
+            frameCache.put(layerId, bmp)
+        }
+        return bmp
+    }
+
+    fun exportGif(scope: CoroutineScope, onDone: (File?, Int) -> Unit) {
+        val frames = frameLayers()
+        if (frames.isEmpty()) {
+            onDone(null, EsquisseConstants.ES_ERR_STATE)
+            return
+        }
+        val ids = frames.map { it.id }.toIntArray()
+        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val out = File(dir, "esquisse_anim_${System.currentTimeMillis()}.gif")
+        scope.launch(Dispatchers.IO) {
+            val rc = suspendCoroutine<Int> { cont ->
+                view.runOnEngine { e ->
+                    cont.resume(e.exportAnimationGif(out.absolutePath, EXPORT_MAX_SIDE, ids, bgLayerId, fps))
+                }
+            }
+            withContext(Dispatchers.Main) {
+                onDone(if (rc == EsquisseConstants.ES_OK) out else null, rc)
+            }
+        }
+    }
+
+    fun exportMp4(scope: CoroutineScope, onDone: (File?, Int) -> Unit) {
+        val frames = frameLayers()
+        if (frames.isEmpty()) {
+            onDone(null, EsquisseConstants.ES_ERR_STATE)
+            return
+        }
+        val ids = frames.map { it.id }
+        val animFps = fps.coerceIn(MIN_FPS, MAX_FPS)
+        scope.launch(Dispatchers.IO) {
+            var file: File? = null
+            var rc = EsquisseConstants.ES_OK
+            try {
+                val src = object : TimelapseFrameSource {
+                    override var width: Int = 0
+                    override var height: Int = 0
+                    private var idx = 0
+                    private var firstBuf: ByteArray? = null
+
+                    fun prepare(): Boolean {
+                        val raw = ByteArray(EXPORT_MAX_SIDE * EXPORT_MAX_SIDE * 4)
+                        val dims = renderFrameBlocking(ids[0], raw) ?: return false
+                        width = dims.first
+                        height = dims.second
+                        firstBuf = raw.copyOf(width * height * 4)
+                        idx = 1
+                        return true
+                    }
+
+                    override fun next(out: ByteArray): Boolean {
+                        firstBuf?.let {
+                            System.arraycopy(it, 0, out, 0, minOf(it.size, out.size))
+                            firstBuf = null
+                            return true
+                        }
+                        if (idx >= ids.size) return false
+                        val dims = renderFrameBlocking(ids[idx++], out) ?: return false
+                        return dims.first == width && dims.second == height
+                    }
+
+                    private fun renderFrameBlocking(layerId: Int, out: ByteArray): Pair<Int, Int>? {
+                        var res: Pair<Int, Int>? = null
+                        val latch = java.util.concurrent.CountDownLatch(1)
+                        view.runOnEngine { e ->
+                            e.setAnimationOptions(
+                                enabled = true,
+                                activeFrameLayer = layerId,
+                                prevFrameLayer = -1,
+                                nextFrameLayer = -1,
+                                prevAlpha = 0f,
+                                nextAlpha = 0f,
+                                bgLayerId = bgLayerId,
+                            )
+                            res = e.renderThumbnail(EXPORT_MAX_SIDE, out)
+                            latch.countDown()
+                        }
+                        latch.await()
+                        return res
+                    }
+                }
+                if (!src.prepare()) {
+                    rc = EsquisseConstants.ES_ERR_STATE
+                } else {
+                    file = TimelapseEncoder().encodeToCacheMp4(
+                        context,
+                        src,
+                        "anim_${System.currentTimeMillis()}",
+                        totalFramesHint = ids.size,
+                        fps = animFps,
+                    )
+                }
+            } catch (_: Throwable) {
+                rc = EsquisseConstants.ES_ERR_IO
+            } finally {
+                withContext(Dispatchers.Main) {
+                    syncEngine()
+                    onDone(file, rc)
+                }
+            }
+        }
+    }
+
+    companion object {
+        const val MIN_FPS = 4
+        const val MAX_FPS = 24
+        const val DEFAULT_FPS = 12
+        private const val EXPORT_MAX_SIDE = 720
+        private const val MAX_CACHE_BYTES = 12 * 1024 * 1024
+    }
+}

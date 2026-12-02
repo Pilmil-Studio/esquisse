@@ -357,6 +357,10 @@ class LibraryRepository(
             view = SavedView.fromJson(map),
             importedBase = map?.get("importedBase") == true,
             reference = fr.pilmil.esquisse.reference.ReferenceState.fromJson(map),
+            animationMode = map?.get("animationMode") == true,
+            animationFps = ((map?.get("animationFps") as? Number)?.toInt() ?: 12).coerceIn(4, 24),
+            animationBgLayerId = (map?.get("animationBgLayerId") as? Number)?.toInt() ?: -1,
+            perspective = fr.pilmil.esquisse.atelier.PerspectiveGuideState.fromJson(map),
         )
     }
 
@@ -375,6 +379,27 @@ class LibraryRepository(
             if (!File(feuilletDir, META_FILE).isFile) return
             val current = readFeuilletMeta(feuilletDir)
             writeFeuilletMeta(feuilletDir, current.copy(reference = reference))
+        }
+    }
+
+    /** Persiste les options d'animation image par image sans toucher à `updatedAtMs`. */
+    fun saveFeuilletAnimation(feuilletDir: File, mode: Boolean, fps: Int, bgLayerId: Int) {
+        synchronized(VIEW_LOCK) {
+            if (!File(feuilletDir, META_FILE).isFile) return
+            val current = readFeuilletMeta(feuilletDir)
+            writeFeuilletMeta(
+                feuilletDir,
+                current.copy(animationMode = mode, animationFps = fps.coerceIn(4, 24), animationBgLayerId = bgLayerId),
+            )
+        }
+    }
+
+    /** Persiste les guides de perspective du feuillet sans toucher à `updatedAtMs`. */
+    fun saveFeuilletPerspective(feuilletDir: File, perspective: fr.pilmil.esquisse.atelier.PerspectiveGuideState) {
+        synchronized(VIEW_LOCK) {
+            if (!File(feuilletDir, META_FILE).isFile) return
+            val current = readFeuilletMeta(feuilletDir)
+            writeFeuilletMeta(feuilletDir, current.copy(perspective = perspective))
         }
     }
 
@@ -406,6 +431,12 @@ class LibraryRepository(
                 meta.view?.let { putAll(it.toJsonFields()) }
                 meta.reference?.let { putAll(it.toJsonFields()) }
                 if (meta.importedBase) put("importedBase", true)
+                if (meta.animationMode) {
+                    put("animationMode", true)
+                    put("animationFps", meta.animationFps)
+                    put("animationBgLayerId", meta.animationBgLayerId)
+                }
+                meta.perspective?.takeIf { it.vpCount > 0 }?.let { putAll(it.toJsonFields()) }
             },
         )
         atomicWriteText(File(feuilletDir, META_FILE), content)
@@ -430,8 +461,8 @@ class LibraryRepository(
         private val VIEW_LOCK = Any()
         const val META_FILE = "meta.json"
         const val THUMB_FILE = "thumb.png"
-        const val DEFAULT_CARNET_TITLE = "Mon carnet"
-        const val DEFAULT_FEUILLET_TITLE = "Feuillet 1"
+        const val DEFAULT_CARNET_TITLE = "My notebook"
+        const val DEFAULT_FEUILLET_TITLE = "Sheet 1"
 
         fun atomicWriteBytes(target: File, bytes: ByteArray) {
             target.parentFile?.mkdirs()

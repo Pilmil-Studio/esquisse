@@ -211,9 +211,9 @@ class PickerArbiterTest {
         }
         val lastMove = t - 8.3
         // Le doigt ne bouge plus : Android n'envoie aucun MOVE, seul le battement de l'hôte avance.
-        a.onHoldTick(lastMove + 900.0)
+        a.onHoldTick(lastMove + 400.0)
         assertEquals(0, l.holds)
-        a.onHoldTick(lastMove + 1050.0)
+        a.onHoldTick(lastMove + 550.0)
         assertEquals(1, l.holds)
         a.onHoldTick(lastMove + 1100.0)
         assertEquals(1, l.holds) // une seule fois
@@ -237,9 +237,9 @@ class PickerArbiterTest {
         // Le moteur n'a pas reconnu de forme (shapeRecognized reste faux) : le doigt repart, le délai recommence.
         val t1 = lastMove + 1100.0
         a.onTouchEvent(TouchAction.MOVE, 1, t1, PointerTool.FINGER, x + 40f, 100f)
-        a.onHoldTick(t1 + 900.0)
+        a.onHoldTick(t1 + 400.0)
         assertEquals(1, l.holds)
-        a.onHoldTick(t1 + 1050.0)
+        a.onHoldTick(t1 + 550.0)
         assertEquals(2, l.holds)
     }
 

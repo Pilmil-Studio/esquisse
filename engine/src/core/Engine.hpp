@@ -94,12 +94,15 @@ public:
 
     // --- Pipette, loupe, remplissage, import (v2) ---
     int pickColor(float cx, float cy, std::uint32_t* outArgb);
+    int pickColorLayer(float cx, float cy, int layerId, std::uint32_t* outArgb);
     int readCompositePatch(int x, int y, int w, int h, std::uint8_t* out);
     int fill(float cx, float cy, std::uint32_t argb, float tolerance, int gapPx, bool referenceAll);
     int importImage(const std::uint8_t* rgba, int w, int h, int mode);
 
     // --- Sélection et transformation (v3, voir esquisse_engine.h) ---
     int selectionLasso(const float* xy, int nPoints, int mode);
+    int selectionMagicWand(float cx, float cy, float tolerance, int gapPx, bool referenceAll, int mode);
+    int selectionFeather(float radiusPx);
     int selectionAll();
     int selectionInvert();
     int selectionClear();
@@ -108,6 +111,7 @@ public:
     int selectionToNewLayer(bool cut);
     int transformBegin();
     int transformUpdate(const float m[6]);
+    int transformUpdateMesh(const float xy18[18]);
     int transformCommit();
     int transformCancel();
     int transformActive() const noexcept { return transform_.active ? 1 : 0; }
@@ -115,6 +119,7 @@ public:
 
     // --- Fichiers et rendu hors écran (v2) ---
     int exportOra(const char* path);
+    int exportPsd(const char* path);
     int exportPng(const char* path, bool withPaper);
     int exportJpg(const char* path, int quality);
     static int importDocument(const char* srcPath, const char* destDir, int canvasMaxSide,
@@ -132,13 +137,58 @@ public:
     // Ancienne implémentation (rejeu complet à chaque appel), gardée comme référence pour les tests.
     int historyPreviewReference(int step, int maxSide, std::uint8_t* out, int* outW, int* outH);
     int timelapseOpen(int maxSide, int strokesPerFrame);
+    int timelapseOpenRange(int maxSide, int strokesPerFrame, int startStep, int endStep);
     int timelapseNext(std::uint8_t* out, int* outW, int* outH);
     void timelapseClose();
+
+    // --- Frise enrichie & annulation sélective (v2.6) ---
+    int historyMarkers(es_history_marker* out, int maxCount);
+    int historyForkLayer(int step, int layerId);
+    int historyCanSelectiveUndo(int step);
+    int historySelectiveUndo(int step);
+
+    // --- Animation image par image (v2.6) ---
+    struct AnimationOptions {
+        bool animationMode = false;
+        std::int32_t activeFrameLayer = -1;
+        std::int32_t prevFrameLayer = -1;
+        std::int32_t nextFrameLayer = -1;
+        float onionPrevAlpha = 0.30f;
+        float onionNextAlpha = 0.15f;
+        std::int32_t bgLayerId = -1;
+    };
+    int setAnimationOptions(const es_animation_options& opt);
+    int exportAnimationGif(const char* path, int maxSide, const std::int32_t* frameLayerIds,
+                           int frameCount, int bgLayerId, int fps);
+
+    // --- Actions complémentaires sur les calques (v2.6) ---
+    int duplicateLayer(int id);
+    int mergeLayerDown(int id);
+    int clearLayer(int id);
+    int flipLayer(int id, bool horizontal);
+    int setReferenceLayer(int id);
+
+    // --- Réglages de couleur et flou (v2.6, spec 02) ---
+    int adjustCommit(const es_adjust& adj);
+
+    // --- Guides de perspective (v2.6, spec 08-A) ---
+    int setPerspectiveGuides(int vpCount, const float* vpXy, bool snap);
+    int setShapeGuide(int type, float cx, float cy, float rx, float ry, float angleDeg, bool snap);
+
+    // --- Dégradés et trames/motifs (v2.6, spec 07) ---
+    int fillGradient(float x0, float y0, float x1, float y1, std::uint32_t color0, std::uint32_t color1, int type);
+    int fillPattern(int patternId, float scale, float angleDeg, std::uint32_t argb);
+
+    // --- Outil Texte (v2.6, spec 08-B) ---
+    int renderText(const std::uint8_t* fontTtf, std::size_t fontSize,
+                   const char* utf8Text, float x, float y, float fontPx,
+                   std::uint32_t argb, int align, float angleDeg);
+    int liquifyStroke(int mode, float radiusPx, float strength, const float* xy, int nPoints);
 
     // --- Trait ---
     int beginStroke(int brush, float baseRadius, std::uint32_t color, float opacity,
                     std::uint64_t seed, const float viewScreenToCanvas[9],
-                    const es_raw_sample* first);
+                    const es_raw_sample* first, const es_brush_overrides* overrides = nullptr);
     int addStrokeSamples(const es_raw_sample* samples, int n);
     int cancelStroke();
     int endStroke();
@@ -218,6 +268,8 @@ private:
         SelectionDesc desc;
         CanvasRect liftBox{};        // zone soulevée (tuiles non vides ∩ sélection), en pixels de toile
         Affine m{};
+        bool isMesh = false;
+        MeshGrid3x3 mesh{};
         CanvasRect lastDirty{};      // image de la zone soulevée à la dernière matrice (pour redessiner)
         int texel = 1;               // pixels de toile par texel de la texture d'aperçu
         bool previewReady = false;   // texture d'aperçu et tuiles vidées envoyées au rendu
@@ -337,6 +389,8 @@ private:
                                 const SelectionDesc& desc, bool updateBackend);
     int executeTransform(std::uint32_t layerId, const Affine& m, const SelectionDesc& desc, bool updateBackend,
                          std::vector<std::uint32_t>* outTouched);
+    int executeTransformMesh(std::uint32_t layerId, const MeshGrid3x3& mesh, const SelectionDesc& desc, bool updateBackend,
+                             std::vector<std::uint32_t>* outTouched);
     CanvasRect computeLiftBox(std::uint32_t layerId, const SelectionDesc& desc, SelectionMaskCache& cache);
     void spillGrowingEntry(UndoEntry& entry);
     void refreshBackendAfterTileEdits(std::uint32_t layerId, const std::vector<std::uint32_t>& packedTiles);
@@ -413,6 +467,8 @@ private:
     ShadingStage shading_{};
     bool quickShapeEnabled_ = false;
     PresentOptions presentOptions_{};
+    AnimationOptions animationOptions_{};
+    bool shouldComposeLayer(std::uint32_t layerId, std::uint32_t& outTintRgb, float& outOpacityMul) const noexcept;
     bool finalMode_ = false;
     CanvasRect finalDirtyRect_{};
 
@@ -499,6 +555,7 @@ private:
     std::vector<std::uint8_t> scratchCompress_;
 
     std::string assetSourceDir_;
+    std::int32_t referenceLayerId_ = -1;
     struct TimelapseState;
     struct TimelapseDeleter {
         void operator()(TimelapseState* p) const noexcept;
@@ -508,6 +565,16 @@ private:
     // Aperçus de la frise : moteur temporaire persistant (cf. HistoryPreview.hpp).
     friend class HistoryPreviewCache;
     std::unique_ptr<HistoryPreviewCache> historyPreview_;
+    int commitForkLayer(const ForkLayerRecord& rec);
+    int commitSelectiveUndo(const SelectiveUndoRecord& rec);
+    int executeForkLayer(const ForkLayerRecord& rec, bool updateBackend);
+    int executeSelectiveUndo(const SelectiveUndoRecord& rec, bool updateBackend);
+    int executeLayerExtra(const LayerExtraRecord& rec, bool updateBackend);
+    int executeAdjustColor(const AdjustColorRecord& rec, bool updateBackend);
+    int executeGradient(const GradientRecord& rec, bool updateBackend);
+    int executePattern(const PatternRecord& rec, bool updateBackend);
+    int executeText(const TextRecord& rec, bool updateBackend);
+    int executeLiquify(const LiquifyRecord& rec, bool recordUndo, bool updateBackend);
 };
 
 } // namespace esquisse

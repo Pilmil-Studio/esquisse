@@ -69,4 +69,27 @@ private:
     std::vector<std::uint8_t> mip_;
 };
 
+/// Grille 3×3 de points de contrôle (en coordonnées continues de toile) pour la déformation par maillage.
+struct MeshGrid3x3 {
+    float x[9]{};
+    float y[9]{};
+};
+
+CanvasRect meshBounds(const MeshGrid3x3& mesh) noexcept;
+
+/// Échantillonneur CPU déterministe pour la déformation par maillage 3×3 (4 quadrilatères).
+class MeshRenderer {
+public:
+    MeshRenderer(const MeshGrid3x3& mesh, const CanvasRect& srcBox, LiftedSource& src);
+
+    bool valid() const noexcept { return valid_; }
+    void render(const CanvasRect& dst, std::uint8_t* out);
+
+private:
+    MeshGrid3x3 mesh_{};
+    CanvasRect srcBox_{};
+    LiftedSource& src_;
+    bool valid_ = false;
+};
+
 } // namespace esquisse

@@ -40,9 +40,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -63,6 +65,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +76,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -90,17 +95,17 @@ import fr.pilmil.esquisse.engine.MemoryBudget
 import fr.pilmil.esquisse.library.CarnetEntry
 import fr.pilmil.esquisse.library.CarnetMeta
 import fr.pilmil.esquisse.library.FeuilletEntry
+import fr.pilmil.esquisse.library.FeuilletSearchResult
 import fr.pilmil.esquisse.library.GridType
+import fr.pilmil.esquisse.library.searchFeuillets
 import fr.pilmil.esquisse.library.PaperTint
 import fr.pilmil.esquisse.library.ThumbnailService
-import fr.pilmil.esquisse.prompts.PromptCatalog
 import fr.pilmil.esquisse.prompts.PromptRoller
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.Locale
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -157,9 +162,9 @@ fun GalleryScreen(
     val activeCarnet = carnets.firstOrNull { it.meta.id == selectedCarnetId } ?: carnets.firstOrNull()
     val activeCarnetId = activeCarnet?.meta?.id ?: ""
 
-    val localeLang = Locale.getDefault().language
-    val promptRoller = remember(localeLang) {
-        PromptRoller(PromptCatalog.forLanguage(localeLang))
+    val prompts = stringArrayResource(R.array.creative_prompts).toList()
+    val promptRoller = remember(prompts) {
+        PromptRoller(prompts)
     }
 
     var activePrompt by remember { mutableStateOf<String?>(null) }
@@ -178,6 +183,7 @@ fun GalleryScreen(
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
     var vaultProgressMessage by remember { mutableStateOf<String?>(null) }
     var vaultResultDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -472,9 +478,53 @@ fun GalleryScreen(
                 }
             }
 
-            // Grille des feuillets
-            val feuillets = activeCarnet?.feuillets.orEmpty()
-            if (feuillets.isEmpty()) {
+            // Barre de recherche multi-carnets
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                singleLine = true,
+                placeholder = {
+                    Text(
+                        text = stringResource(R.string.gallery_search_hint),
+                        color = EsquisseColors.StationeryMuted,
+                        fontSize = 13.sp,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = null,
+                        tint = EsquisseColors.StationeryMuted,
+                    )
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = stringResource(R.string.gallery_search_clear),
+                                tint = EsquisseColors.StationeryMuted,
+                            )
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 6.dp),
+            )
+
+            // Grille des feuillets (du carnet actif ou résultats de recherche multi-carnets)
+            val isSearching = searchQuery.isNotBlank()
+            val searchResults = remember(carnets, searchQuery) {
+                if (isSearching) searchFeuillets(carnets, searchQuery) else emptyList()
+            }
+            val displayedResults: List<FeuilletSearchResult> = if (isSearching) {
+                searchResults
+            } else {
+                activeCarnet?.feuillets.orEmpty().map { FeuilletSearchResult(it, "") }
+            }
+            if (displayedResults.isEmpty()) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -483,7 +533,11 @@ fun GalleryScreen(
                         .padding(24.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.gallery_empty_carnet),
+                        text = if (isSearching) {
+                            stringResource(R.string.gallery_search_empty_fmt, searchQuery.trim())
+                        } else {
+                            stringResource(R.string.gallery_empty_carnet)
+                        },
                         color = EsquisseColors.StationeryMuted,
                         fontSize = 14.sp,
                     )
@@ -504,11 +558,13 @@ fun GalleryScreen(
                         .weight(1f),
                 ) {
                     items(
-                        items = feuillets,
-                        key = { "${it.carnetId}/${it.meta.id}" },
-                    ) { feuillet ->
+                        items = displayedResults,
+                        key = { "${it.feuillet.carnetId}/${it.feuillet.meta.id}" },
+                    ) { item ->
+                        val feuillet = item.feuillet
                         FeuilletCard(
                             feuillet = feuillet,
+                            carnetLabel = item.carnetTitle.takeIf { isSearching && it.isNotBlank() },
                             thumbVersion = thumbVersion,
                             onOpen = { onOpenFeuillet(feuillet) },
                             onRename = { feuilletToRename = feuillet },
@@ -862,7 +918,7 @@ private fun CarnetCoverCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = stringResource(R.string.carnet_sheet_count, carnet.feuillets.size),
+                    text = pluralStringResource(R.plurals.carnet_sheet_count, carnet.feuillets.size, carnet.feuillets.size),
                     color = EsquisseColors.StationeryMuted,
                     fontSize = 12.sp,
                 )
@@ -919,6 +975,7 @@ private fun CarnetCoverCard(
 @Composable
 private fun FeuilletCard(
     feuillet: FeuilletEntry,
+    carnetLabel: String? = null,
     thumbVersion: Int,
     onOpen: () -> Unit,
     onRename: () -> Unit,
@@ -982,7 +1039,15 @@ private fun FeuilletCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (feuillet.meta.gridType != GridType.NONE) {
+                    if (carnetLabel != null) {
+                        Text(
+                            text = carnetLabel,
+                            color = EsquisseColors.StationeryMuted,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else if (feuillet.meta.gridType != GridType.NONE) {
                         Text(
                             text = gridLabel(feuillet.meta.gridType),
                             color = EsquisseColors.StationeryMuted,

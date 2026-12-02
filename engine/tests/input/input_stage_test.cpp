@@ -936,5 +936,78 @@ TEST(InputStageTest, PreviewDoesNotMutateRealStrokeEmission) {
     }
 }
 
+TEST(InputStageTest, PerspectiveGuidesSnapAndFree) {
+    InputStage stage;
+    InputProfile profile;
+    InputStage::PerspectiveGuides g;
+    g.vpCount = 1;
+    g.vpX[0] = 500.0f;
+    g.vpY[0] = 500.0f;
+    g.snap = true;
+    stage.setPerspectiveGuides(g);
+
+    // Trait à ~3° du rayon vers (500, 500) depuis (0, 0) : doit être aimanté sur y == x.
+    stage.begin(makeRaw(0.0f, 0.0f, 0.0), profile, kIdentityView, kSmT510DpPerPx);
+    std::vector<StrokeSample> snapped;
+    for (int i = 1; i <= 10; ++i) {
+        stage.add(makeRaw(i * 10.0f, i * 10.5f, i * 16.0), snapped);
+    }
+    stage.end();
+    ASSERT_GE(snapped.size(), 5u);
+    const auto& last = snapped.back();
+    EXPECT_NEAR(last.x, last.y, 1.5f);
+
+    // Trait à 30° de tous les rayons (horizontale, verticale, (500, 500)) : reste libre.
+    stage.begin(makeRaw(0.0f, 0.0f, 0.0), profile, kIdentityView, kSmT510DpPerPx);
+    std::vector<StrokeSample> freeStroke;
+    for (int i = 1; i <= 10; ++i) {
+        stage.add(makeRaw(i * 10.0f, i * 4.5f, i * 16.0), freeStroke);
+    }
+    stage.end();
+    ASSERT_GE(freeStroke.size(), 5u);
+    EXPECT_NEAR(freeStroke.back().y / freeStroke.back().x, 0.45f, 0.08f);
+}
+
+TEST(InputStageTest, RulerEllipseSnap) {
+    InputStage stage;
+    InputProfile profile;
+    profile.stillRadiusDp = 0.0f;
+    profile.minCanvasStepPx = 0.5f;
+
+    InputStage::ShapeGuide ruler;
+    ruler.type = 1;
+    ruler.cx = 100.0f;
+    ruler.cy = 100.0f;
+    ruler.angleDeg = 0.0f;
+    ruler.snap = true;
+    stage.setShapeGuide(ruler);
+
+    stage.begin(makeRaw(110.0f, 130.0f, 0.0), profile, kIdentityView, kSmT510DpPerPx);
+    std::vector<StrokeSample> rOut;
+    stage.add(makeRaw(140.0f, 145.0f, 16.0), rOut);
+    stage.end();
+    ASSERT_FALSE(rOut.empty());
+    EXPECT_NEAR(rOut.back().y, 100.0f, 0.01f);
+
+    InputStage::ShapeGuide ell;
+    ell.type = 2;
+    ell.cx = 200.0f;
+    ell.cy = 200.0f;
+    ell.rx = 100.0f;
+    ell.ry = 50.0f;
+    ell.angleDeg = 0.0f;
+    ell.snap = true;
+    stage.setShapeGuide(ell);
+
+    stage.begin(makeRaw(260.0f, 220.0f, 0.0), profile, kIdentityView, kSmT510DpPerPx);
+    std::vector<StrokeSample> eOut;
+    stage.add(makeRaw(270.0f, 240.0f, 16.0), eOut);
+    stage.end();
+    ASSERT_FALSE(eOut.empty());
+    const float ex = (eOut.back().x - 200.0f) / 100.0f;
+    const float ey = (eOut.back().y - 200.0f) / 50.0f;
+    EXPECT_NEAR(ex * ex + ey * ey, 1.0f, 0.01f);
+}
+
 } // namespace
 } // namespace esquisse

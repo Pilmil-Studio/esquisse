@@ -514,6 +514,118 @@ int Engine::executeTransform(std::uint32_t layerId, const Affine& m, const Selec
     return ES_OK;
 }
 
+int Engine::executeTransformMesh(std::uint32_t layerId, const MeshGrid3x3& mesh, const SelectionDesc& desc,
+                                 bool updateBackend, std::vector<std::uint32_t>* outTouched) {
+    if (findLayerIndex(layerId) < 0) {
+        return ES_ERR_CORRUPTED;
+    }
+    const int cw = static_cast<int>(cfg_.canvas_w);
+    const int ch = static_cast<int>(cfg_.canvas_h);
+    const CanvasRect canvas{0, 0, cw, ch};
+    SelectionMaskCache cache(desc);
+    const CanvasRect liftBox = computeLiftBox(layerId, desc, cache);
+    if (liftBox.empty()) {
+        return ES_OK;
+    }
+
+    const std::uint16_t lid = static_cast<std::uint16_t>(layerId);
+    UndoEntry entry;
+    std::unordered_map<TileKey, std::size_t> captured;
+    auto readOriginal = [&](int tx, int ty, std::uint8_t* out) {
+        if (tx < 0 || ty < 0 || tx >= static_cast<int>(tilesX_) || ty >= static_cast<int>(tilesY_)) {
+            std::memset(out, 0, kTileBytes);
+            return;
+        }
+        const TileKey key = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
+        const auto it = captured.find(key);
+        if (it != captured.end()) {
+            const UndoTileSnapshot& s = entry.tiles[it->second];
+            if (s.kind == UndoTileSnapshot::Kind::Uniform && s.data.size() >= 4u) {
+                for (std::size_t i = 0; i < kTileBytes; i += 4) std::memcpy(out + i, s.data.data(), 4);
+                return;
+            }
+            if (s.kind == UndoTileSnapshot::Kind::Raw) {
+                std::memcpy(out, s.data.data(), kTileBytes);
+                return;
+            }
+        }
+        tileStore_->read(key, out);
+    };
+
+    TileLiftSource source(readOriginal, cache, liftBox, cw, ch);
+    MeshRenderer renderer(mesh, liftBox, source);
+    if (!renderer.valid()) {
+        return ES_ERR_ARGUMENT;
+    }
+    const CanvasRect dstRect = intersectRect(meshBounds(mesh), canvas);
+    const TileRange ra = tileRangeOf(liftBox);
+    const TileRange rb = tileRangeOf(dstRect);
+    TileRange all = ra;
+    if (!rb.empty()) {
+        all.tx0 = std::min(ra.tx0, rb.tx0);
+        all.ty0 = std::min(ra.ty0, rb.ty0);
+        all.tx1 = std::max(ra.tx1, rb.tx1);
+        all.ty1 = std::max(ra.ty1, rb.ty1);
+    }
+
+    std::vector<std::uint8_t> orig(kTileBytes);
+    std::vector<std::uint8_t> res(kTileBytes);
+    std::vector<std::uint8_t> lifted(kTileBytes);
+    std::vector<std::uint32_t> modified;
+
+    for (int ty = all.ty0; ty <= all.ty1; ++ty) {
+        for (int tx = all.tx0; tx <= all.tx1; ++tx) {
+            const bool inA = ra.contains(tx, ty);
+            const bool inB = rb.contains(tx, ty);
+            if (!inA && !inB) continue;
+            if (outTouched != nullptr) outTouched->push_back(packTile(tx, ty));
+            readOriginal(tx, ty, orig.data());
+            std::memcpy(res.data(), orig.data(), kTileBytes);
+            if (inA) {
+                const std::uint8_t* mask = nullptr;
+                const SelectionTileKind kind = cache.get(tx, ty, mask);
+                hollowTile(res.data(), kind, mask);
+            }
+            if (inB) {
+                const CanvasRect tileRect{tx * kTile, ty * kTile, (tx + 1) * kTile, (ty + 1) * kTile};
+                const CanvasRect r = intersectRect(intersectRect(tileRect, canvas), dstRect);
+                if (!r.empty()) {
+                    const int rw = r.x1 - r.x0;
+                    renderer.render(r, lifted.data());
+                    for (int y = r.y0; y < r.y1; ++y) {
+                        for (int x = r.x0; x < r.x1; ++x) {
+                            const std::uint8_t* s = lifted.data() + (static_cast<std::size_t>(y - r.y0) * rw +
+                                                                     static_cast<std::size_t>(x - r.x0)) * 4u;
+                            if (s[3] == 0 && s[0] == 0 && s[1] == 0 && s[2] == 0) continue;
+                            std::uint8_t* d = res.data() + (static_cast<std::size_t>(y - ty * kTile) * kTileWidth +
+                                                            static_cast<std::size_t>(x - tx * kTile)) * 4u;
+                            pixel_math::blendSourceOver(d, s[0], s[1], s[2], s[3]);
+                        }
+                    }
+                }
+            }
+            if (std::memcmp(orig.data(), res.data(), kTileBytes) == 0) continue;
+            const TileKey key = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
+            UndoTileSnapshot snap = captureSnapshotFromStore(key);
+            entry.ramBytes += (snap.kind == UndoTileSnapshot::Kind::Uniform) ? 4u : snap.data.size();
+            captured[key] = entry.tiles.size();
+            entry.tiles.push_back(std::move(snap));
+            tileStore_->write(key, res.data());
+            dirtyKeys_.insert(key);
+            modified.push_back(packTile(tx, ty));
+            spillGrowingEntry(entry);
+        }
+    }
+    if (!entry.tiles.empty()) {
+        entry.spilled = false;
+        undoStack_.push_back(std::move(entry));
+        redoStack_.clear();
+        enforceUndoLimits();
+        if (updateBackend) refreshBackendAfterTileEdits(layerId, modified);
+    }
+    return ES_OK;
+}
+
 // --- API : sélection ------------------------------------------------------------------------------------
 
 int Engine::selectionLasso(const float* xy, int nPoints, int mode) {
@@ -586,6 +698,20 @@ int Engine::selectionClear() {
         return ES_ERR_STATE;
     }
     selection_ = SelectionDesc{};
+    return ES_OK;
+}
+
+int Engine::selectionFeather(float radiusPx) {
+    if (!docOpen_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    if (!std::isfinite(radiusPx) || radiusPx < 0.0f) {
+        return ES_ERR_ARGUMENT;
+    }
+    if (selection_.whole) {
+        return ES_OK;
+    }
+    selection_.featherPx = std::min(radiusPx, 32.0f);
     return ES_OK;
 }
 
@@ -849,6 +975,26 @@ int Engine::transformUpdate(const float m[6]) {
     return ES_OK;
 }
 
+int Engine::transformUpdateMesh(const float xy18[18]) {
+    if (!docOpen_ || !transform_.active) {
+        return ES_ERR_STATE;
+    }
+    if (xy18 == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    MeshGrid3x3 next{};
+    for (int i = 0; i < 9; ++i) {
+        if (!std::isfinite(xy18[i * 2 + 0]) || !std::isfinite(xy18[i * 2 + 1])) {
+            return ES_ERR_ARGUMENT;
+        }
+        next.x[i] = xy18[i * 2 + 0];
+        next.y[i] = xy18[i * 2 + 1];
+    }
+    transform_.isMesh = true;
+    transform_.mesh = next;
+    return ES_OK;
+}
+
 int Engine::transformCancel() {
     if (!docOpen_ || !transform_.active) {
         return ES_ERR_STATE;
@@ -877,29 +1023,40 @@ int Engine::transformCommit() {
     if (!docOpen_ || !transform_.active) {
         return ES_ERR_STATE;
     }
-    if (transform_.m.isIdentity() || transform_.liftBox.empty()) {
+    if ((!transform_.isMesh && transform_.m.isIdentity()) || transform_.liftBox.empty()) {
         return transformCancel();
     }
     flushAndCollectReadbacks();
 
-    TransformRecord rec;
-    rec.layerId = transform_.layerId;
-    rec.m[0] = static_cast<float>(transform_.m.a);
-    rec.m[1] = static_cast<float>(transform_.m.b);
-    rec.m[2] = static_cast<float>(transform_.m.c);
-    rec.m[3] = static_cast<float>(transform_.m.d);
-    rec.m[4] = static_cast<float>(transform_.m.tx);
-    rec.m[5] = static_cast<float>(transform_.m.ty);
-    rec.selection = transform_.desc;
     std::uint64_t seq = 0;
-    const int jrc = appendJournal(RecordType::TRANSFORM, encodeTransform(rec), &seq);
-    if (jrc != ES_OK) {
-        return jrc;
-    }
-
     const CanvasRect dirty = transformPreviewDirty();
     std::vector<std::uint32_t> touched;
-    const int rc = executeTransform(transform_.layerId, transform_.m, transform_.desc, false, &touched);
+    int rc = ES_OK;
+    if (transform_.isMesh) {
+        TransformMeshRecord rec;
+        rec.layerId = transform_.layerId;
+        for (int i = 0; i < 9; ++i) {
+            rec.xy[i * 2 + 0] = transform_.mesh.x[i];
+            rec.xy[i * 2 + 1] = transform_.mesh.y[i];
+        }
+        rec.selection = transform_.desc;
+        const int jrc = appendJournal(RecordType::TRANSFORM_MESH, encodeTransformMesh(rec), &seq);
+        if (jrc != ES_OK) return jrc;
+        rc = executeTransformMesh(transform_.layerId, transform_.mesh, transform_.desc, false, &touched);
+    } else {
+        TransformRecord rec;
+        rec.layerId = transform_.layerId;
+        rec.m[0] = static_cast<float>(transform_.m.a);
+        rec.m[1] = static_cast<float>(transform_.m.b);
+        rec.m[2] = static_cast<float>(transform_.m.c);
+        rec.m[3] = static_cast<float>(transform_.m.d);
+        rec.m[4] = static_cast<float>(transform_.m.tx);
+        rec.m[5] = static_cast<float>(transform_.m.ty);
+        rec.selection = transform_.desc;
+        const int jrc = appendJournal(RecordType::TRANSFORM, encodeTransform(rec), &seq);
+        if (jrc != ES_OK) return jrc;
+        rc = executeTransform(transform_.layerId, transform_.m, transform_.desc, false, &touched);
+    }
     // Le magasin fait foi : le rendu reçoit à nouveau toutes les tuiles touchées (y compris celles vidées pour l'aperçu).
     if (backendReady()) {
         uploadTilesFromStore(transform_.layerId, touched);

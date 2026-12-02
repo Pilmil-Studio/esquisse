@@ -169,7 +169,7 @@ private fun PressureBoundRow(
 ) {
     Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
         Text(label, color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
-        Text("${(value * 100f).roundToInt()} %", color = EsquisseColors.StudioAccent, fontSize = 12.sp)
+        Text(stringResource(R.string.pressure_pct_fmt, (value * 100f).roundToInt()), color = EsquisseColors.StudioAccent, fontSize = 12.sp)
     }
     Slider(value = value, onValueChange = onChange, valueRange = range, colors = colors)
 }

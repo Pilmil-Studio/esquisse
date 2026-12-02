@@ -39,10 +39,11 @@ struct SelectionPolygon {
 struct SelectionDesc {
     bool whole = true;       // pas de sélection : tout le calque
     bool invert = false;
+    float featherPx = 0.0f;  // adoucissement des bords (0 = net)
     std::vector<SelectionPolygon> polys;
 
     bool operator==(const SelectionDesc& o) const {
-        return whole == o.whole && invert == o.invert && polys == o.polys;
+        return whole == o.whole && invert == o.invert && featherPx == o.featherPx && polys == o.polys;
     }
     std::size_t pointCount() const noexcept;
 };

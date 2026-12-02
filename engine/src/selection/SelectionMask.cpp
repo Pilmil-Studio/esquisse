@@ -185,35 +185,113 @@ SelectionTileKind computeSelectionMaskTile(const SelectionDesc& desc, int tx, in
             anyHit = true;
         }
     }
-    if (!anyHit) {
+    if (!anyHit && desc.featherPx < 0.5f) {
         const bool full = desc.invert;
         std::memset(out, full ? 255 : 0, kSelectionTilePixels);
         return full ? SelectionTileKind::Full : SelectionTileKind::Empty;
     }
 
+    auto evalRawTile = [&](int ttx, int tty, std::uint8_t* dst,
+                           std::vector<Crossing>& crossings,
+                           std::vector<float>& acc,
+                           std::vector<std::uint8_t>& poly) {
+        bool hit = false;
+        for (std::size_t i = 0; i < desc.polys.size(); ++i) {
+            if (valid[i] && boxHitsTile(boxes[i], ttx, tty)) {
+                hit = true;
+                break;
+            }
+        }
+        if (!hit) {
+            std::memset(dst, desc.invert ? 255 : 0, kSelectionTilePixels);
+            return;
+        }
+        std::memset(dst, 0, kSelectionTilePixels);
+        for (std::size_t i = 0; i < desc.polys.size(); ++i) {
+            if (!valid[i] || !boxHitsTile(boxes[i], ttx, tty)) {
+                continue;
+            }
+            rasterizePolygonTile(desc.polys[i], ttx, tty, crossings, acc, poly.data());
+            if (desc.polys[i].mode == kSelectionModeSubtract) {
+                for (std::size_t p = 0; p < kSelectionTilePixels; ++p) {
+                    dst[p] = static_cast<std::uint8_t>(dst[p] > poly[p] ? dst[p] - poly[p] : 0);
+                }
+            } else {
+                for (std::size_t p = 0; p < kSelectionTilePixels; ++p) {
+                    const unsigned s = static_cast<unsigned>(dst[p]) + poly[p];
+                    dst[p] = static_cast<std::uint8_t>(s > 255u ? 255u : s);
+                }
+            }
+        }
+        if (desc.invert) {
+            for (std::size_t p = 0; p < kSelectionTilePixels; ++p) {
+                dst[p] = static_cast<std::uint8_t>(255 - dst[p]);
+            }
+        }
+    };
+
     std::vector<Crossing> crossings;
     std::vector<float> acc(kSelectionTilePixels);
     std::vector<std::uint8_t> poly(kSelectionTilePixels);
-    std::memset(out, 0, kSelectionTilePixels);
-    for (std::size_t i = 0; i < desc.polys.size(); ++i) {
-        if (!valid[i] || !boxHitsTile(boxes[i], tx, ty)) {
-            continue;
-        }
-        rasterizePolygonTile(desc.polys[i], tx, ty, crossings, acc, poly.data());
-        if (desc.polys[i].mode == kSelectionModeSubtract) {
-            for (std::size_t p = 0; p < kSelectionTilePixels; ++p) {
-                out[p] = static_cast<std::uint8_t>(out[p] > poly[p] ? out[p] - poly[p] : 0);
+
+    if (desc.featherPx < 0.5f) {
+        evalRawTile(tx, ty, out, crossings, acc, poly);
+    } else {
+        const int pad = std::clamp(static_cast<int>(std::ceil(desc.featherPx)), 1, 32);
+        const int winW = kSelectionTileSize + 2 * pad;
+        std::vector<std::uint8_t> win(static_cast<std::size_t>(winW) * winW, 0);
+        std::vector<std::uint8_t> rawTile(kSelectionTilePixels);
+        for (int dy = -1; dy <= 1; ++dy) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                const int ntx = tx + dx;
+                const int nty = ty + dy;
+                evalRawTile(ntx, nty, rawTile.data(), crossings, acc, poly);
+                const int ox = dx * kSelectionTileSize + pad;
+                const int oy = dy * kSelectionTileSize + pad;
+                const int xStart = std::max(0, ox);
+                const int xEnd = std::min(winW, ox + kSelectionTileSize);
+                const int yStart = std::max(0, oy);
+                const int yEnd = std::min(winW, oy + kSelectionTileSize);
+                for (int wy = yStart; wy < yEnd; ++wy) {
+                    const int sy = wy - oy;
+                    std::memcpy(
+                        win.data() + static_cast<std::size_t>(wy) * winW + xStart,
+                        rawTile.data() + static_cast<std::size_t>(sy) * kSelectionTileSize + (xStart - ox),
+                        static_cast<std::size_t>(xEnd - xStart));
+                }
             }
-        } else {
-            for (std::size_t p = 0; p < kSelectionTilePixels; ++p) {
-                const unsigned s = static_cast<unsigned>(out[p]) + poly[p];
-                out[p] = static_cast<std::uint8_t>(s > 255u ? 255u : s);
+        }
+        // Flou boîte séparable (2 passes H + V) pour un adoucissement doux et déterministe.
+        std::vector<float> tmp(static_cast<std::size_t>(winW) * winW, 0.0f);
+        const float invSpan = 1.0f / static_cast<float>(2 * pad + 1);
+        for (int y = 0; y < winW; ++y) {
+            float sum = 0.0f;
+            const std::uint8_t* row = win.data() + static_cast<std::size_t>(y) * winW;
+            for (int k = -pad; k <= pad; ++k) {
+                sum += static_cast<float>(row[std::clamp(k, 0, winW - 1)]);
+            }
+            for (int x = 0; x < winW; ++x) {
+                tmp[static_cast<std::size_t>(y) * winW + x] = sum * invSpan;
+                const int rem = std::clamp(x - pad, 0, winW - 1);
+                const int add = std::clamp(x + pad + 1, 0, winW - 1);
+                sum += static_cast<float>(row[add]) - static_cast<float>(row[rem]);
             }
         }
-    }
-    if (desc.invert) {
-        for (std::size_t p = 0; p < kSelectionTilePixels; ++p) {
-            out[p] = static_cast<std::uint8_t>(255 - out[p]);
+        for (int x = pad; x < pad + kSelectionTileSize; ++x) {
+            float sum = 0.0f;
+            for (int k = -pad; k <= pad; ++k) {
+                sum += tmp[static_cast<std::size_t>(std::clamp(pad + k, 0, winW - 1)) * winW + x];
+            }
+            for (int y = 0; y < kSelectionTileSize; ++y) {
+                const int wy = pad + y;
+                const float v = std::clamp(sum * invSpan, 0.0f, 255.0f);
+                out[static_cast<std::size_t>(y) * kSelectionTileSize + (x - pad)] =
+                    static_cast<std::uint8_t>(v + 0.5f);
+                const int rem = std::clamp(wy - pad, 0, winW - 1);
+                const int add = std::clamp(wy + pad + 1, 0, winW - 1);
+                sum += tmp[static_cast<std::size_t>(add) * winW + x] -
+                       tmp[static_cast<std::size_t>(rem) * winW + x];
+            }
         }
     }
 

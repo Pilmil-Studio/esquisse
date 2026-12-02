@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="creative_prompts">
+        <item>Draw an object on the table in a single continuous line.</item>
+        <item>Sketch your non-dominant hand without looking at your sheet.</item>
+        <item>Capture light from a window using only shadows.</item>
+        <item>Invent an imaginary plant built from 3 geometric shapes.</item>
+        <item>Draw a mug or glass seen from directly above.</item>
+        <item>Compose a calm landscape using only 3 values of gray.</item>
+        <item>Turn a random blot into an animal or creature.</item>
+        <item>Draw a building from memory while exaggerating its height.</item>
+        <item>Sketch a pair of shoes resting by the doorway.</item>
+        <item>Fill the page with 5 simple facial expressions.</item>
+        <item>Draw a bicycle or mechanical tool using contours only.</item>
+        <item>Imagine the storefront of a small neighborhood shop.</item>
+        <item>Study the folds of a crumpled cloth or garment.</item>
+        <item>Draw a winter tree focusing on the branching structure.</item>
+        <item>Create a series of 4 clouds with distinct silhouettes.</item>
+        <item>Draw a corner of a room in intuitive perspective.</item>
+        <item>Sketch a fruit cut in half showing its seeds or pit.</item>
+        <item>Design a postcard of a place where you would like to walk.</item>
+        <item>Draw a resting bird with as few strokes as possible.</item>
+        <item>Explore four textures: bark, stone, still water, and foliage.</item>
+        <item>Draw a metallic object by looking for its bright highlights.</item>
+        <item>Compose a still life with 3 objects of contrasting sizes.</item>
+        <item>Draw a figure in motion in 10 quick strokes.</item>
+        <item>Depict an open book and the shadows between its pages.</item>
+        <item>Draw a key or keyring with a very tight crop.</item>
+        <item>Create a repeating pattern inspired by leaves or waves.</item>
+        <item>Draw what you see out the window in a wide panoramic frame.</item>
+        <item>Sketch a lit lamp and the soft glow it casts.</item>
+        <item>Draw an insect as seen under a magnifying glass with a fine line.</item>
+        <item>Imagine a modest footbridge over a stream.</item>
+        <item>Draw only the negative spaces around a chair.</item>
+        <item>Make a quick self-portrait from a soft reflection.</item>
+    </string-array>
+</resources>

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="creative_prompts">
+        <item>Narysuj przedmiot ze stołu jedną ciągłą linią.</item>
+        <item>Naszkicuj swoją niedominującą dłoń, nie patrząc na kartkę.</item>
+        <item>Uchwyć światło z okna wyłącznie za pomocą cieni.</item>
+        <item>Wymyśl fantastyczną roślinę zbudowaną z 3 figur geometrycznych.</item>
+        <item>Narysuj kubek lub szklankę widziane dokładnie z góry.</item>
+        <item>Skomponuj spokojny pejzaż, używając tylko 3 odcieni szarości.</item>
+        <item>Zamień przypadkową plamę w zwierzę lub stworzenie.</item>
+        <item>Narysuj budynek z pamięci, wyolbrzymiając jego wysokość.</item>
+        <item>Naszkicuj parę butów stojących przy wejściu.</item>
+        <item>Wypełnij stronę 5 prostymi wyrazami twarzy.</item>
+        <item>Narysuj rower lub narzędzie mechaniczne samymi konturami.</item>
+        <item>Wyobraź sobie witrynę małego osiedlowego sklepiku.</item>
+        <item>Przestudiuj fałdy pomiętej tkaniny lub ubrania.</item>
+        <item>Narysuj zimowe drzewo, skupiając się na układzie gałęzi.</item>
+        <item>Stwórz serię 4 chmur o wyraźnie różnych sylwetkach.</item>
+        <item>Narysuj narożnik pokoju w intuicyjnej perspektywie.</item>
+        <item>Naszkicuj owoc przekrojony na pół z widocznymi pestkami.</item>
+        <item>Zaprojektuj pocztówkę z miejsca, po którym chciałbyś pospacerować.</item>
+        <item>Narysuj odpoczywającego ptaka jak najmniejszą liczbą kresek.</item>
+        <item>Zbadaj cztery faktury: korę, kamień, spokojną wodę i liście.</item>
+        <item>Narysuj metalowy przedmiot, szukając najjaśniejszych blasków.</item>
+        <item>Skomponuj martwą naturę z 3 obiektów o kontrastujących rozmiarach.</item>
+        <item>Narysuj postać w ruchu za pomocą 10 szybkich kresek.</item>
+        <item>Przedstaw otwartą książkę i cienie między jej stronami.</item>
+        <item>Narysuj klucz lub pęk kluczy w bardzo ciasnym kadrze.</item>
+        <item>Stwórz powtarzalny wzór inspirowany liśćmi lub falami.</item>
+        <item>Narysuj widok z okna w szerokim kadrze panoramicznym.</item>
+        <item>Naszkicuj zapaloną lampę i miękką poświatę, którą rzuca.</item>
+        <item>Narysuj owada widzianego pod lupą cienką kreską.</item>
+        <item>Wyobraź sobie skromny mostek nad strumieniem.</item>
+        <item>Narysuj wyłącznie puste przestrzenie wokół krzesła.</item>
+        <item>Zrób szybki autoportret na podstawie miękkiego odbicia.</item>
+    </string-array>
+</resources>

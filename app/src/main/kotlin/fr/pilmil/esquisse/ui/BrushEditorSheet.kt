@@ -1,0 +1,343 @@
+package fr.pilmil.esquisse.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.prefs.BrushAdjustment
+import fr.pilmil.esquisse.prefs.BrushEdgeStyle
+import fr.pilmil.esquisse.prefs.CustomBrushStore
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * Feuille compacte « Régler / Créer la brosse » (4 curseurs principaux + tiroir avancé optionnel).
+ */
+@Composable
+fun BrushEditorDialog(
+    base: BrushDescriptor,
+    initialAdjustment: BrushAdjustment,
+    isCreateOrRename: Boolean,
+    initialName: String,
+    previewColorArgb: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (name: String, adjustment: BrushAdjustment) -> Unit,
+) {
+    var name by remember { mutableStateOf(initialName) }
+    var grain by remember { mutableFloatStateOf(initialAdjustment.grain ?: base.defaultGrain) }
+    var hardness by remember { mutableFloatStateOf(initialAdjustment.hardness ?: base.defaultHardness) }
+    var speedSensitivity by remember {
+        mutableFloatStateOf(initialAdjustment.speedSensitivity ?: base.defaultSpeedSensitivity)
+    }
+    var edgeStyle by remember { mutableStateOf(initialAdjustment.edgeStyle ?: base.defaultEdgeStyle) }
+    var scatter by remember { mutableFloatStateOf(initialAdjustment.scatter ?: base.defaultScatter) }
+    var tiltResponse by remember {
+        mutableFloatStateOf(initialAdjustment.tiltResponse ?: base.defaultTiltResponse)
+    }
+    var fixedAspect by remember {
+        mutableFloatStateOf(initialAdjustment.fixedAspect ?: base.defaultFixedAspect)
+    }
+    var showAdvanced by remember {
+        mutableStateOf(
+            initialAdjustment.scatter != null ||
+                initialAdjustment.tiltResponse != null ||
+                initialAdjustment.fixedAspect != null,
+        )
+    }
+
+    val currentAdjustment = BrushAdjustment(
+        grain = if (abs(grain - base.defaultGrain) < 0.01f) null else grain.coerceIn(0f, 1f),
+        hardness = if (abs(hardness - base.defaultHardness) < 0.01f) null else hardness.coerceIn(0f, 1f),
+        speedSensitivity = if (abs(speedSensitivity - base.defaultSpeedSensitivity) < 0.02f) {
+            null
+        } else {
+            speedSensitivity.coerceIn(0.05f, 3.0f)
+        },
+        edgeStyle = if (edgeStyle == base.defaultEdgeStyle) null else edgeStyle,
+        scatter = if (abs(scatter - base.defaultScatter) < 0.02f) null else scatter.coerceIn(0f, 4.0f),
+        tiltResponse = if (abs(tiltResponse - base.defaultTiltResponse) < 0.01f) {
+            null
+        } else {
+            tiltResponse.coerceIn(0f, 1f)
+        },
+        fixedAspect = if (abs(fixedAspect - base.defaultFixedAspect) < 0.01f) {
+            null
+        } else {
+            fixedAspect.coerceIn(0.05f, 1.0f)
+        },
+    )
+
+    val rawColor = Color(previewColorArgb)
+    val strokeColor = if (rawColor.luminance() < 0.16f) EsquisseColors.StudioPaperDefault else rawColor
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            color = EsquisseColors.StudioFloatingBg,
+            shape = RoundedCornerShape(20.dp),
+            tonalElevation = 8.dp,
+            modifier = Modifier
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+                .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(20.dp)),
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(18.dp),
+            ) {
+                Text(
+                    text = stringResource(
+                        if (isCreateOrRename) R.string.brush_editor_title_new else R.string.brush_editor_title_adjust,
+                    ),
+                    color = EsquisseColors.StudioPaperDefault,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+
+                if (isCreateOrRename) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { if (it.length <= CustomBrushStore.MAX_NAME_LENGTH) name = it },
+                        label = { Text(stringResource(R.string.brush_editor_name)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                // Aperçu de trait en direct
+                Surface(
+                    color = Color(0xFF1E1E22),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                ) {
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        drawEffectiveBrushPreview(base, currentAdjustment, strokeColor)
+                    }
+                }
+
+                LabeledBrushSlider(
+                    label = stringResource(R.string.brush_editor_grain),
+                    valueText = "${(grain * 100f).roundToInt()} %",
+                    value = grain,
+                    range = 0f..1f,
+                    onValueChange = { grain = it },
+                )
+
+                LabeledBrushSlider(
+                    label = stringResource(R.string.brush_editor_hardness),
+                    valueText = "${(hardness * 100f).roundToInt()} %",
+                    value = hardness,
+                    range = 0f..1f,
+                    onValueChange = { hardness = it },
+                )
+
+                // Réaction à la vitesse : 0..100 % mappé sur 0.1..1.5 px/ms
+                val speedPct = ((speedSensitivity - 0.1f) / 1.4f).coerceIn(0f, 1f)
+                LabeledBrushSlider(
+                    label = stringResource(R.string.brush_editor_speed),
+                    valueText = "${(speedPct * 100f).roundToInt()} %",
+                    value = speedPct,
+                    range = 0f..1f,
+                    onValueChange = { speedSensitivity = 0.1f + it * 1.4f },
+                )
+
+                Text(
+                    text = stringResource(R.string.brush_editor_taper),
+                    color = EsquisseColors.StudioPaperDefault,
+                    fontSize = 13.sp,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    listOf(
+                        BrushEdgeStyle.ROUND to R.string.brush_taper_none,
+                        BrushEdgeStyle.SOFT to R.string.brush_taper_soft,
+                        BrushEdgeStyle.TAPERED to R.string.brush_taper_tapered,
+                    ).forEach { (style, labelRes) ->
+                        val selected = edgeStyle == style
+                        Surface(
+                            color = if (selected) Color(0x30FFD580) else Color(0x18FFFFFF),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(
+                                    width = if (selected) 1.dp else 0.dp,
+                                    color = if (selected) EsquisseColors.StudioAccent else Color.Transparent,
+                                    shape = RoundedCornerShape(10.dp),
+                                )
+                                .clickable(role = Role.RadioButton) { edgeStyle = style },
+                        ) {
+                            Text(
+                                text = stringResource(labelRes),
+                                color = if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
+
+                // Tiroir avancé pour utilisateurs exigeants
+                TextButton(
+                    onClick = { showAdvanced = !showAdvanced },
+                    modifier = Modifier.align(Alignment.Start),
+                ) {
+                    Text(
+                        text = (if (showAdvanced) "▾ " else "▸ ") + stringResource(R.string.brush_editor_advanced),
+                        color = EsquisseColors.StudioAccent,
+                        fontSize = 13.sp,
+                    )
+                }
+
+                AnimatedVisibility(visible = showAdvanced) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LabeledBrushSlider(
+                            label = stringResource(R.string.brush_editor_scatter),
+                            valueText = "${((scatter / 3.0f) * 100f).roundToInt()} %",
+                            value = scatter,
+                            range = 0f..3.0f,
+                            onValueChange = { scatter = it },
+                        )
+                        LabeledBrushSlider(
+                            label = stringResource(R.string.brush_editor_tilt),
+                            valueText = "${(tiltResponse * 100f).roundToInt()} %",
+                            value = tiltResponse,
+                            range = 0f..1f,
+                            onValueChange = { tiltResponse = it },
+                        )
+                        LabeledBrushSlider(
+                            label = stringResource(R.string.brush_editor_aspect),
+                            valueText = "${(fixedAspect * 100f).roundToInt()} %",
+                            value = fixedAspect,
+                            range = 0.15f..1.0f,
+                            onValueChange = { fixedAspect = it },
+                        )
+                    }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    TextButton(
+                        onClick = {
+                            grain = base.defaultGrain
+                            hardness = base.defaultHardness
+                            speedSensitivity = base.defaultSpeedSensitivity
+                            edgeStyle = base.defaultEdgeStyle
+                            scatter = base.defaultScatter
+                            tiltResponse = base.defaultTiltResponse
+                            fixedAspect = base.defaultFixedAspect
+                        },
+                    ) {
+                        Text(
+                            text = stringResource(R.string.brush_editor_reset),
+                            color = EsquisseColors.StudioPaperDefault.copy(alpha = 0.8f),
+                            fontSize = 12.sp,
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = onDismiss) {
+                            Text(stringResource(android.R.string.cancel))
+                        }
+                        Button(
+                            onClick = {
+                                val finalName = name.trim().ifEmpty { "Ma brosse" }
+                                onConfirm(finalName, currentAdjustment)
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = EsquisseColors.StudioAccent,
+                                contentColor = Color(0xFF1A1A1D),
+                            ),
+                        ) {
+                            Text(stringResource(android.R.string.ok))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LabeledBrushSlider(
+    label: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+) {
+    Column {
+        Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = label,
+                color = EsquisseColors.StudioPaperDefault,
+                fontSize = 13.sp,
+            )
+            Text(
+                text = valueText,
+                color = EsquisseColors.StudioPaperDefault.copy(alpha = 0.75f),
+                fontSize = 12.sp,
+            )
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onValueChange,
+            valueRange = range,
+        )
+    }
+}

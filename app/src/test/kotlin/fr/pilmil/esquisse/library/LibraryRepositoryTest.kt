@@ -110,4 +110,25 @@ class LibraryRepositoryTest {
         assertEquals(PaperTint.DEFAULT.argb, updated.paperColorArgb)
         assertEquals(GridType.ISO, updated.gridType)
     }
+
+    @Test
+    fun perspectiveGuidesPersistInMetaWithoutChangingUpdatedAt() {
+        val repo = LibraryRepository(tempFolder.root) { 1000L }
+        val carnet = repo.createCarnet("Carnet")
+        val sheet = repo.createFeuillet(carnet.meta.id, "Persp")!!
+        val guides = fr.pilmil.esquisse.atelier.PerspectiveGuideState(
+            vpCount = 2,
+            snap = false,
+            vp1X = 120f,
+            vp1Y = 340f,
+            vp2X = 980f,
+            vp2Y = 350f,
+            vp3X = 500f,
+            vp3Y = 1200f,
+        )
+        repo.saveFeuilletPerspective(sheet.dir, guides)
+        val reloaded = repo.readFeuilletMeta(sheet.dir)
+        assertEquals(guides, reloaded.perspective)
+        assertEquals(sheet.meta.updatedAtMs, reloaded.updatedAtMs)
+    }
 }

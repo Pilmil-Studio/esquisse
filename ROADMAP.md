@@ -55,3 +55,37 @@ Objectif : valider d'abord la **fluidité du trait sur matériel modeste** avant
 - [x] Export d'un carnet complet en PDF multi-pages hors-ligne *(test instrumenté validé sur SM-T510)*
 - [x] Sauvegarde / restauration dans le coffre `.pilmil` via `pilmil-core`
 - [x] Évaluation du portage iOS / Desktop via Kotlin Multiplatform *(évaluation sur dossier dans `docs/evaluation-portage.md` : faisable, ordinateur d'abord puis iPad avec un backend Metal ; rien de compilé hors Android)*
+
+---
+
+## Phase 6 — Évolutions atelier *(écarts retenus face à Procreate)*
+- [ ] Réglages de couleur et flous : TSL (teinte / saturation / luminosité), balance des couleurs, courbes et flou gaussien (`specs/evolutions/02-reglages-couleur.md`)
+- [ ] Déformation avancée : distorsion libre (4 coins), déformation par grille (*Warp*) et outil Fluidité (*Liquify*)
+- [ ] Guides de perspective (1, 2, 3 points de fuite + isométrique) avec tracé assisté / magnétisme (`specs/evolutions/08-perspective-texte-animation.md`)
+- [ ] Gestion avancée des calques : groupes/dossiers, dupliquer, fusionner vers le bas, vider le calque, masque de fusion non destructif et calque de référence pour le remplissage
+- [ ] Modes de fusion complémentaires : *Color Dodge* (Densité couleur -), *Add* (Addition), *Soft Light* (Lumière tamisée) et Teinte/Couleur
+- [ ] Sélections complémentaires : rectangle / ellipse, sélection automatique (baguette magique) et contour progressif (*Feather*)
+- [ ] Outil dégradé (linéaire / radial) et trames / motifs (`specs/evolutions/07-degrade-motif.md`)
+- [ ] Export `.psd` avec calques (`specs/evolutions/06-export-psd.md`) et outil Texte (`specs/evolutions/08-perspective-texte-animation.md`)
+- [ ] Menu rapide personnalisable (*QuickMenu* sur geste ou appui configurable pour les actions favorites)
+
+---
+
+## Hors périmètre assumé *(ce qu'on ne fait pas)*
+- **Peinture 3D (`.obj` / `.usdz`) et galerie AR** : hors cible pour une appli de dessin 2D légère sur matériel modeste (2 Go de RAM).
+- **Effets lourds décoratifs** (aberration chromatique, *bloom*, *glitch*) et **bibliothèque de 200+ brosses préinstallées** : on privilégie un jeu de brosses essentielles et l'éditeur local.
+- **Import du format propriétaire `.brushset` (Procreate)** : format fermé ; on privilégie des réglages ouverts et l'import de grains/tampons PNG.
+- **Fonctions cloud, comptes ou partage réseau intégré** : contraire au principe 100 % hors-ligne sans permission `INTERNET`.
+
+---
+
+## Phase 6 — Attentes récurrentes des utilisateurs exigeants *(suivi produit)*
+
+Points fréquemment remontés sur les applications de dessin sur tablette (hors éléments déjà traités en Phases 1 à 5 : journalisation continue, budget mémoire, rejet de paume, stabilisation, courbe de pression, calques/écrêtage, remplissage avec tolérance, formats ouverts sans compte ni abonnement) :
+
+- [ ] **Brosses étendues & créateur intégré** *(partiel : 9 nouvelles brosses — fusain, encre au pinceau, gouache, aérographe, G-Pen, porte-mine HB, plume biseautée, gomme mie de pain, éclaboussures — et éditeur/créateur `.esqbrush` codés ; reste à valider après résolution des chantiers en cours sur l'arbre de travail et essai sur appareil)*
+- [ ] **Embout de brosse non circulaire & peinture humide (Phase 2 brosses)** : masque d'embout texturé (pinceau plat à poils, pastel carré, brosse sèche) et mélange humide persistant (huile/acrylique)
+- [ ] **Outils de construction avancés** : guides de perspective (1, 2 et 3 points), outil texte et animation image par image (*onion skin*, voir `specs/evolutions/08-perspective-texte-animation.md`)
+- [ ] **Export `.psd` complet** : écriture de fichiers `.psd` avec calques préservés en plus de l'import déjà en place (voir `specs/evolutions/06-export-psd.md`)
+- [ ] **Ergonomie sur écran 10–11" & gestes** : garder l'interface peu encombrante (masquage de l'interface, raccourcis 2/3 doigts fiables) et éviter tout flou lors des transformations répétées d'une sélection
+- [ ] **Validation sur stylet actif** : vérifier pression, inclinaison, bouton latéral et gomme arrière sur un appareil équipé d'un stylet actif (la `SM-T510` témoin n'en a pas)

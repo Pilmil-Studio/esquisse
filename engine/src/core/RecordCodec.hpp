@@ -171,12 +171,116 @@ struct TransformRecord {
     SelectionDesc selection;
 };
 
+struct TilePatchEntry {
+    std::uint16_t tx = 0;
+    std::uint16_t ty = 0;
+    std::uint8_t kind = 0;   // 0=Empty, 1=Uniform(4B), 2=Lz4, 3=Raw
+    std::uint32_t uniform = 0;
+    std::vector<std::uint8_t> data;
+};
+
+struct SelectiveUndoRecord {
+    std::uint32_t targetStep = 0;
+    std::uint32_t layerId = 0;
+    std::vector<TilePatchEntry> tiles;
+};
+
+struct ForkLayerRecord {
+    std::uint32_t step = 0;
+    std::uint32_t sourceLayerId = 0;
+    std::uint32_t newLayerId = 0;
+    std::int32_t insertIndex = 0;
+    float opacity = 1.0f;
+    std::int32_t blendMode = 0;
+    std::uint8_t flags = 1u;   // visible=1
+    std::string name;
+    std::vector<TilePatchEntry> tiles;
+};
+
+struct LayerExtraRecord {
+    std::uint8_t op = 0;       // 1=MergeDown, 2=Clear, 3=FlipH, 4=FlipV
+    std::uint32_t layerId = 0;
+};
+
+struct AdjustColorRecord {
+    std::uint32_t layerId = 0;
+    float hueDeg = 0.0f;
+    float saturation = 0.0f;
+    float lightness = 0.0f;
+    float contrast = 0.0f;
+    float blurPx = 0.0f;
+    SelectionDesc selection;
+};
+
+struct GradientRecord {
+    std::uint32_t layerId = 0;
+    float x0 = 0.0f, y0 = 0.0f, x1 = 0.0f, y1 = 0.0f;
+    std::uint32_t color0 = 0;
+    std::uint32_t color1 = 0;
+    std::uint8_t type = 0;   // 0=linéaire, 1=radial
+    SelectionDesc selection;
+};
+
+struct PatternRecord {
+    std::uint32_t layerId = 0;
+    std::uint8_t patternId = 0;
+    float scale = 1.0f;
+    float angleDeg = 0.0f;
+    std::uint32_t argb = 0;
+    SelectionDesc selection;
+};
+
+struct TransformMeshRecord {
+    std::uint32_t layerId = 0;
+    float xy[18]{};
+    SelectionDesc selection;
+};
+
+struct TextRecord {
+    std::uint32_t layerId = 0;
+    std::int32_t x0 = 0;
+    std::int32_t y0 = 0;
+    std::uint32_t w = 0;
+    std::uint32_t h = 0;
+    std::uint32_t argb = 0;
+    std::uint32_t rawBytes = 0;
+    std::vector<std::uint8_t> lz4Alpha;
+    SelectionDesc selection;
+};
+
+struct LiquifyRecord {
+    std::uint32_t layerId = 0;
+    std::uint8_t mode = 0; // 0=Push, 1=Bloat, 2=Pinch, 3=Swirl
+    float radiusPx = 60.0f;
+    float strength = 0.5f;
+    std::vector<float> xy;
+    SelectionDesc selection;
+};
+
 std::vector<std::uint8_t> encodeSelectionErase(const SelectionEraseRecord& in);
 bool decodeSelectionErase(const std::vector<std::uint8_t>& buf, SelectionEraseRecord& out);
 std::vector<std::uint8_t> encodeSelectionToLayer(const SelectionToLayerRecord& in);
 bool decodeSelectionToLayer(const std::vector<std::uint8_t>& buf, SelectionToLayerRecord& out);
 std::vector<std::uint8_t> encodeTransform(const TransformRecord& in);
 bool decodeTransform(const std::vector<std::uint8_t>& buf, TransformRecord& out);
+std::vector<std::uint8_t> encodeSelectiveUndo(const SelectiveUndoRecord& in);
+bool decodeSelectiveUndo(const std::vector<std::uint8_t>& buf, SelectiveUndoRecord& out);
+std::vector<std::uint8_t> encodeForkLayer(const ForkLayerRecord& in);
+bool decodeForkLayer(const std::vector<std::uint8_t>& buf, ForkLayerRecord& out);
+std::vector<std::uint8_t> encodeLayerExtra(const LayerExtraRecord& in);
+bool decodeLayerExtra(const std::vector<std::uint8_t>& buf, LayerExtraRecord& out);
+std::vector<std::uint8_t> encodeAdjustColor(const AdjustColorRecord& in);
+bool decodeAdjustColor(const std::vector<std::uint8_t>& buf, AdjustColorRecord& out);
+std::vector<std::uint8_t> encodeGradient(const GradientRecord& in);
+bool decodeGradient(const std::vector<std::uint8_t>& buf, GradientRecord& out);
+std::vector<std::uint8_t> encodePattern(const PatternRecord& in);
+bool decodePattern(const std::vector<std::uint8_t>& buf, PatternRecord& out);
+std::vector<std::uint8_t> encodeTransformMesh(const TransformMeshRecord& in);
+bool decodeTransformMesh(const std::vector<std::uint8_t>& buf, TransformMeshRecord& out);
+std::vector<std::uint8_t> encodeText(const TextRecord& in);
+bool decodeText(const std::vector<std::uint8_t>& buf, TextRecord& out);
+std::vector<std::uint8_t> encodeLiquify(const LiquifyRecord& in);
+bool decodeLiquify(const std::vector<std::uint8_t>& buf, LiquifyRecord& out);
 
 std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in);
 bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload& out);

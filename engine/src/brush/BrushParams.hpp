@@ -29,6 +29,8 @@ struct Dab {
     // Rapport petit axe / grand axe (0 < aspect <= 1, 1 = rond). Demi-grand axe = radius, orienté selon `angle` ;
     // demi-petit axe = radius * aspect. Les couches GPU lisent angle et aspect à la suite de flow (offsets 16 et 20).
     float aspect = 1.0f;
+    std::uint8_t tipShape = 0; // 0=Circle, 1=FlatBristles, 2=SquarePastel, 3=DryBrush (après aspect)
+    std::uint8_t pad_[3]{};
 };
 
 /**
@@ -44,6 +46,18 @@ enum class EdgeStyle : std::uint8_t {
     Round = 1,
     Soft = 2,
     Tapered = 3,
+};
+
+enum class GrainAnchor : std::uint8_t {
+    Stroke = 0,
+    Canvas = 1,
+};
+
+enum class TipShape : std::uint8_t {
+    Circle = 0,
+    FlatBristles = 1,
+    SquarePastel = 2,
+    DryBrush = 3,
 };
 
 /**
@@ -69,6 +83,11 @@ struct BrushParams {
     // Réponse à l'inclinaison 0..1 : la mine couchée s'étale (tampon elliptique, grand axe sur l'azimut) et dépose moins.
     // 0 par défaut : l'inclinaison n'a aucun effet (anciens journaux, brosses sans réponse).
     float tiltResponse = 0.0f;
+    GrainAnchor grainAnchor = GrainAnchor::Stroke;
+    float fixedAspect = 1.0f;       // rapport petit/grand axe fixe (ex. plume biseautée)
+    float fixedAngle = 0.0f;        // angle fixe en radians quand fixedAspect < 1
+    float mixRatio = 0.0f;          // part de mélange sous-jacent après dépôt (gouache : ~0.15)
+    TipShape tipShape = TipShape::Circle;
 };
 
 enum class BrushPreset {
@@ -80,6 +99,15 @@ enum class BrushPreset {
     Soft = 5,
     Watercolor = 6,
     Smudge = 7,
+    Charcoal = 8,
+    BrushPen = 9,
+    Gouache = 10,
+    Airbrush = 11,
+    GPen = 12,
+    MechanicalPencil = 13,
+    Calligraphy = 14,
+    KneadedEraser = 15,
+    Splatter = 16,
 };
 
 BrushParams presetParams(BrushPreset p) noexcept;

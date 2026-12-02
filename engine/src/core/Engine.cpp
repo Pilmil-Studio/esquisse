@@ -152,7 +152,7 @@ BrushSample toBrushSample(const StrokeSample& s) noexcept {
 }
 
 bool isValidBlendMode(int mode) noexcept {
-    return mode >= ES_BLEND_NORMAL && mode <= ES_BLEND_LIGHTEN;
+    return mode >= ES_BLEND_NORMAL && mode <= ES_BLEND_COLOR;
 }
 
 BlendMode toBlendMode(int mode) noexcept {
@@ -162,6 +162,11 @@ BlendMode toBlendMode(int mode) noexcept {
     case ES_BLEND_OVERLAY: return BlendMode::Overlay;
     case ES_BLEND_DARKEN: return BlendMode::Darken;
     case ES_BLEND_LIGHTEN: return BlendMode::Lighten;
+    case ES_BLEND_COLOR_DODGE: return BlendMode::ColorDodge;
+    case ES_BLEND_ADD: return BlendMode::Add;
+    case ES_BLEND_SOFT_LIGHT: return BlendMode::SoftLight;
+    case ES_BLEND_HUE: return BlendMode::Hue;
+    case ES_BLEND_COLOR: return BlendMode::Color;
     default: return BlendMode::Normal;
     }
 }
@@ -174,6 +179,8 @@ StrokeStyle makeStrokeStyle(int brush, const BrushParams& params, std::uint32_t 
     style.erase = params.erase;
     style.hardness = params.hardness;
     style.grainStrength = params.grainStrength;
+    style.grainAnchor = params.grainAnchor;
+    style.mixRatio = params.mixRatio;
     style.alphaLock = alphaLock;
     style.pigment = (brush == ES_BRUSH_WATERCOLOR);
     return style;
@@ -1385,6 +1392,42 @@ void Engine::syncActiveClipBase() {
     }
 }
 
+bool Engine::shouldComposeLayer(std::uint32_t layerId, std::uint32_t& outTintRgb, float& outOpacityMul) const noexcept {
+    outTintRgb = 0u;
+    outOpacityMul = 1.0f;
+    if (!animationOptions_.animationMode) {
+        return true;
+    }
+    const std::int32_t lid = static_cast<std::int32_t>(layerId);
+    if (lid == animationOptions_.bgLayerId || lid == animationOptions_.activeFrameLayer) {
+        return true;
+    }
+    if (lid == animationOptions_.prevFrameLayer && animationOptions_.onionPrevAlpha > 0.0f) {
+        outTintRgb = 0xD94444u;
+        outOpacityMul = animationOptions_.onionPrevAlpha;
+        return true;
+    }
+    if (lid == animationOptions_.nextFrameLayer && animationOptions_.onionNextAlpha > 0.0f) {
+        outTintRgb = 0x3BA55Du;
+        outOpacityMul = animationOptions_.onionNextAlpha;
+        return true;
+    }
+    return false;
+}
+
+static void applyPremulTint(std::uint8_t* px, std::size_t bytes, std::uint32_t rgb) noexcept {
+    const std::uint32_t tr = (rgb >> 16u) & 0xFFu;
+    const std::uint32_t tg = (rgb >> 8u) & 0xFFu;
+    const std::uint32_t tb = rgb & 0xFFu;
+    for (std::size_t i = 0; i < bytes; i += 4u) {
+        const std::uint32_t a = px[i + 3u];
+        if (a == 0u) continue;
+        px[i + 0u] = static_cast<std::uint8_t>((tr * a + 127u) / 255u);
+        px[i + 1u] = static_cast<std::uint8_t>((tg * a + 127u) / 255u);
+        px[i + 2u] = static_cast<std::uint8_t>((tb * a + 127u) / 255u);
+    }
+}
+
 void Engine::rebuildComposite(RenderBackend::Composite which) {
     if (!backendReady() || !tileStore_) {
         return;
@@ -1404,6 +1447,15 @@ void Engine::rebuildComposite(RenderBackend::Composite which) {
         }
         const LayerState& layer = layers_[static_cast<std::size_t>(i)];
         if (!layer.visible || layer.opacity <= 0.0f) {
+            continue;
+        }
+        std::uint32_t tintRgb = 0u;
+        float opacityMul = 1.0f;
+        if (!shouldComposeLayer(layer.id, tintRgb, opacityMul)) {
+            continue;
+        }
+        const float effOpacity = std::clamp(layer.opacity * opacityMul, 0.0f, 1.0f);
+        if (effOpacity <= 0.0f) {
             continue;
         }
         const int baseIdx = findClipBaseIndex(i);
@@ -1432,7 +1484,10 @@ void Engine::rebuildComposite(RenderBackend::Composite which) {
                     clipBasePtr = scratchTileB_.data();
                 }
                 tileStore_->read(k, scratchTileA_.data());
-                backend_->compositeTile(which, tx, ty, scratchTileA_.data(), layer.opacity, mode, clipBasePtr);
+                if (tintRgb != 0u) {
+                    applyPremulTint(scratchTileA_.data(), kTileBytes, tintRgb);
+                }
+                backend_->compositeTile(which, tx, ty, scratchTileA_.data(), effOpacity, mode, clipBasePtr);
             }
         }
     }
@@ -2251,11 +2306,11 @@ void Engine::flushPendingWetDabs() {
 
 int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float opacity,
                         std::uint64_t seed, const float viewScreenToCanvas[9],
-                        const es_raw_sample* first) {
+                        const es_raw_sample* first, const es_brush_overrides* overrides) {
     if (!docOpen_ || !backendReady() || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
-    if (brush < ES_BRUSH_PENCIL || brush > ES_BRUSH_SMUDGE ||
+    if (brush < ES_BRUSH_PENCIL || brush >= ES_BRUSH_COUNT ||
         !std::isfinite(baseRadius) || baseRadius <= 0.0f ||
         !std::isfinite(opacity) || opacity < 0.0f || opacity > 1.0f ||
         viewScreenToCanvas == nullptr || first == nullptr || !isFiniteRawSample(*first)) {
@@ -2277,6 +2332,40 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
 
     BrushParams bp = presetParams(static_cast<BrushPreset>(brush));
     bp.baseRadius = baseRadius;
+    if (overrides != nullptr) {
+        if (std::isfinite(overrides->grain_strength) && overrides->grain_strength >= 0.0f) {
+            bp.grainStrength = std::clamp(overrides->grain_strength, 0.0f, 1.0f);
+        }
+        if (std::isfinite(overrides->hardness) && overrides->hardness >= 0.0f) {
+            bp.hardness = std::clamp(overrides->hardness, 0.0f, 1.0f);
+        }
+        if (std::isfinite(overrides->speed_sensitivity) && overrides->speed_sensitivity > 0.0f) {
+            bp.speedSensitivity = std::clamp(overrides->speed_sensitivity, 0.05f, 3.0f);
+        }
+        if (overrides->start_style >= static_cast<int>(EdgeStyle::Round) &&
+            overrides->start_style <= static_cast<int>(EdgeStyle::Tapered)) {
+            bp.startStyle = static_cast<EdgeStyle>(overrides->start_style);
+        }
+        if (overrides->end_style >= static_cast<int>(EdgeStyle::Round) &&
+            overrides->end_style <= static_cast<int>(EdgeStyle::Tapered)) {
+            bp.endStyle = static_cast<EdgeStyle>(overrides->end_style);
+        }
+        if (std::isfinite(overrides->scatter) && overrides->scatter >= 0.0f) {
+            bp.scatter = std::clamp(overrides->scatter, 0.0f, 4.0f);
+        }
+        if (std::isfinite(overrides->tilt_response) && overrides->tilt_response >= 0.0f) {
+            bp.tiltResponse = std::clamp(overrides->tilt_response, 0.0f, 1.0f);
+        }
+        if (std::isfinite(overrides->fixed_aspect) && overrides->fixed_aspect > 0.0f) {
+            bp.fixedAspect = std::clamp(overrides->fixed_aspect, 0.05f, 1.0f);
+        }
+        if (overrides->tip_shape >= 0 && overrides->tip_shape <= static_cast<int>(TipShape::DryBrush)) {
+            bp.tipShape = static_cast<TipShape>(overrides->tip_shape);
+        }
+        if (std::isfinite(overrides->wetness) && overrides->wetness >= 0.0f) {
+            bp.mixRatio = std::clamp(overrides->wetness, 0.0f, 1.0f);
+        }
+    }
 
     StrokeBeginPayload payload{};
     payload.layerId = activeLayerId_;
@@ -2824,6 +2913,10 @@ int Engine::endStroke() {
         if (!scratchSymDabs_.empty() && !allBounds.empty()) {
             backend_->stampWet(scratchSymDabs_.data(), static_cast<int>(scratchSymDabs_.size()));
             backend_->commitWet(allBounds);
+            if (strokeParams_.mixRatio > 0.0f) {
+                backend_->stampDirect(scratchSymDabs_.data(), static_cast<int>(scratchSymDabs_.size()),
+                                      DirectParams{strokeParams_.mixRatio});
+            }
         }
     }
 
@@ -3183,6 +3276,10 @@ int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::v
             backend_->beginStroke(style);
             backend_->stampWet(symDabs.data(), static_cast<int>(symDabs.size()));
             backend_->commitWet(allBounds);
+            if (beginData.params.mixRatio > 0.0f) {
+                backend_->stampDirect(symDabs.data(), static_cast<int>(symDabs.size()),
+                                      DirectParams{beginData.params.mixRatio});
+            }
         }
         endSelectionPaint();
 
@@ -3367,6 +3464,146 @@ int Engine::replaySingleRecord(const JournalRecord& rec, bool& inStroke,
         discardOpenStroke();
         flushAndCollectReadbacks();
         const int rc = executeTransform(tr.layerId, affineFromFloats(tr.m), tr.selection, backendReady(), nullptr);
+        if (rc != ES_OK) {
+            return rc;
+        }
+        lastCompletedSeq_ = rec.seq;
+        outStepCompleted = true;
+        break;
+    }
+    case RecordType::SELECTIVE_UNDO: {
+        SelectiveUndoRecord sur{};
+        if (!decodeSelectiveUndo(rec.payload, sur)) {
+            return ES_ERR_CORRUPTED;
+        }
+        discardOpenStroke();
+        flushAndCollectReadbacks();
+        const int rc = executeSelectiveUndo(sur, backendReady());
+        if (rc != ES_OK) {
+            return rc;
+        }
+        lastCompletedSeq_ = rec.seq;
+        outStepCompleted = true;
+        break;
+    }
+    case RecordType::FORK_LAYER: {
+        ForkLayerRecord flr{};
+        if (!decodeForkLayer(rec.payload, flr)) {
+            return ES_ERR_CORRUPTED;
+        }
+        discardOpenStroke();
+        flushAndCollectReadbacks();
+        const int rc = executeForkLayer(flr, backendReady());
+        if (rc != ES_OK) {
+            return rc;
+        }
+        lastCompletedSeq_ = rec.seq;
+        outStepCompleted = true;
+        break;
+    }
+    case RecordType::LAYER_EXTRA: {
+        LayerExtraRecord ler{};
+        if (!decodeLayerExtra(rec.payload, ler)) {
+            return ES_ERR_CORRUPTED;
+        }
+        discardOpenStroke();
+        flushAndCollectReadbacks();
+        const int rc = executeLayerExtra(ler, backendReady());
+        if (rc != ES_OK) {
+            return rc;
+        }
+        lastCompletedSeq_ = rec.seq;
+        outStepCompleted = true;
+        break;
+    }
+    case RecordType::ADJUST_COLOR: {
+        AdjustColorRecord acr{};
+        if (!decodeAdjustColor(rec.payload, acr)) {
+            return ES_ERR_CORRUPTED;
+        }
+        discardOpenStroke();
+        flushAndCollectReadbacks();
+        const int rc = executeAdjustColor(acr, backendReady());
+        if (rc != ES_OK) {
+            return rc;
+        }
+        lastCompletedSeq_ = rec.seq;
+        outStepCompleted = true;
+        break;
+    }
+    case RecordType::GRADIENT: {
+        GradientRecord gr{};
+        if (!decodeGradient(rec.payload, gr)) {
+            return ES_ERR_CORRUPTED;
+        }
+        discardOpenStroke();
+        flushAndCollectReadbacks();
+        const int rc = executeGradient(gr, backendReady());
+        if (rc != ES_OK) {
+            return rc;
+        }
+        lastCompletedSeq_ = rec.seq;
+        outStepCompleted = true;
+        break;
+    }
+    case RecordType::PATTERN: {
+        PatternRecord pr{};
+        if (!decodePattern(rec.payload, pr)) {
+            return ES_ERR_CORRUPTED;
+        }
+        discardOpenStroke();
+        flushAndCollectReadbacks();
+        const int rc = executePattern(pr, backendReady());
+        if (rc != ES_OK) {
+            return rc;
+        }
+        lastCompletedSeq_ = rec.seq;
+        outStepCompleted = true;
+        break;
+    }
+    case RecordType::TEXT: {
+        TextRecord tr{};
+        if (!decodeText(rec.payload, tr)) {
+            return ES_ERR_CORRUPTED;
+        }
+        discardOpenStroke();
+        flushAndCollectReadbacks();
+        const int rc = executeText(tr, backendReady());
+        if (rc != ES_OK) {
+            return rc;
+        }
+        lastCompletedSeq_ = rec.seq;
+        outStepCompleted = true;
+        break;
+    }
+    case RecordType::LIQUIFY: {
+        LiquifyRecord lr{};
+        if (!decodeLiquify(rec.payload, lr)) {
+            return ES_ERR_CORRUPTED;
+        }
+        discardOpenStroke();
+        flushAndCollectReadbacks();
+        const int rc = executeLiquify(lr, false, backendReady());
+        if (rc != ES_OK) {
+            return rc;
+        }
+        lastCompletedSeq_ = rec.seq;
+        outStepCompleted = true;
+        break;
+    }
+    case RecordType::TRANSFORM_MESH: {
+        TransformMeshRecord tmr{};
+        if (!decodeTransformMesh(rec.payload, tmr)) {
+            return ES_ERR_CORRUPTED;
+        }
+        discardOpenStroke();
+        flushAndCollectReadbacks();
+        MeshGrid3x3 mesh{};
+        for (int i = 0; i < 9; ++i) {
+            mesh.x[i] = tmr.xy[i * 2 + 0];
+            mesh.y[i] = tmr.xy[i * 2 + 1];
+        }
+        const int rc = executeTransformMesh(tmr.layerId, mesh, tmr.selection, backendReady(), nullptr);
         if (rc != ES_OK) {
             return rc;
         }

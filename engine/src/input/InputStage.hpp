@@ -211,6 +211,36 @@ private:
     bool hasLastEmitted_ = false;
     float lastEmittedX_ = 0.0f;
     float lastEmittedY_ = 0.0f;
+
+public:
+    struct PerspectiveGuides {
+        int vpCount = 0;     // 0 = off, 1..3 = points de fuite
+        float vpX[3]{};
+        float vpY[3]{};
+        bool snap = false;
+    };
+    void setPerspectiveGuides(const PerspectiveGuides& g) noexcept { persp_ = g; }
+
+    struct ShapeGuide {
+        int type = 0;        // 0 = off, 1 = règle, 2 = ellipse
+        float cx = 0.0f;
+        float cy = 0.0f;
+        float rx = 200.0f;
+        float ry = 120.0f;
+        float angleDeg = 0.0f;
+        bool snap = false;
+    };
+    void setShapeGuide(const ShapeGuide& g) noexcept { shapeGuide_ = g; }
+
+private:
+    enum class PerspSnapState { Deciding, Locked, Free };
+    PerspectiveGuides persp_{};
+    ShapeGuide shapeGuide_{};
+    PerspSnapState perspState_ = PerspSnapState::Deciding;
+    float perspOriginX_ = 0.0f;
+    float perspOriginY_ = 0.0f;
+    float perspDirX_ = 1.0f;
+    float perspDirY_ = 0.0f;
     // Même point en coordonnées d'écran filtrées (zone morte stillRadiusDp).
     float lastEmittedSx_ = 0.0f;
     float lastEmittedSy_ = 0.0f;

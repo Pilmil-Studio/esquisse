@@ -300,6 +300,50 @@ Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeStrokeBegin(
 }
 
 JNIEXPORT jint JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeStrokeBeginCustom(
+    JNIEnv* env, jobject, jlong handle,
+    jint brush, jfloat baseRadius, jint color, jfloat opacity, jlong seed,
+    jfloatArray viewScreenToCanvas,
+    jfloat sx, jfloat sy, jdouble tMs, jfloat pressure, jfloat touchMajor, jfloat tilt, jfloat orientation,
+    jfloat grainStrength, jfloat hardness, jfloat speedSensitivity,
+    jint startStyle, jint endStyle, jfloat scatter, jfloat tiltResponse, jfloat fixedAspect
+) {
+    auto* h = fromJlong(handle);
+    if (h == nullptr || h->engine == nullptr) {
+        return ES_ERR_STATE;
+    }
+    float view[9];
+    if (!readMatrix9(env, viewScreenToCanvas, view)) {
+        return ES_ERR_ARGUMENT;
+    }
+    es_raw_sample first{};
+    first.sx = sx;
+    first.sy = sy;
+    first.t_ms = tMs;
+    first.pressure = pressure;
+    first.touch_major = touchMajor;
+    first.tilt = tilt;
+    first.orientation = orientation;
+
+    es_brush_overrides overrides{};
+    overrides.grain_strength = grainStrength;
+    overrides.hardness = hardness;
+    overrides.speed_sensitivity = speedSensitivity;
+    overrides.start_style = startStyle;
+    overrides.end_style = endStyle;
+    overrides.scatter = scatter;
+    overrides.tilt_response = tiltResponse;
+    overrides.fixed_aspect = fixedAspect;
+    overrides.tip_shape = -1;
+    overrides.wetness = -1.0f;
+
+    return es_stroke_begin_custom(
+        h->engine, brush, baseRadius, static_cast<uint32_t>(color), opacity,
+        static_cast<uint64_t>(seed), view, &first, &overrides
+    );
+}
+
+JNIEXPORT jint JNICALL
 Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeStrokeAdd(
     JNIEnv* env, jobject, jlong handle,
     jfloatArray floats, jdoubleArray timestamps, jint count
@@ -509,7 +553,7 @@ ES_JNI(jint, nativeStrokeConstrain)(JNIEnv*, jobject, jlong handle, jint constra
     return e != nullptr ? es_stroke_constrain(e, constrained) : ES_ERR_ARGUMENT;
 }
 
-static_assert(ES_QUICKSHAPE_HOLD_MS == 1000, "EsquisseConstants.QUICKSHAPE_HOLD_MS doit rester égal à ES_QUICKSHAPE_HOLD_MS");
+static_assert(ES_QUICKSHAPE_HOLD_MS == 500, "EsquisseConstants.QUICKSHAPE_HOLD_MS doit rester égal à ES_QUICKSHAPE_HOLD_MS");
 
 ES_JNI(jint, nativeStrokeShapeState)(JNIEnv*, jobject, jlong handle) {
     es_engine* e = engineOf(handle);
@@ -544,6 +588,18 @@ ES_JNI(jlong, nativePickColor)(JNIEnv*, jobject, jlong handle, jfloat cx, jfloat
     }
     uint32_t argb = 0;
     const int rc = es_pick_color(e, cx, cy, &argb);
+    return rc == ES_OK ? static_cast<jlong>(argb) : static_cast<jlong>(rc);
+}
+
+ES_JNI(jlong, nativePickColorLayer)(
+    JNIEnv*, jobject, jlong handle, jfloat cx, jfloat cy, jint layerId
+) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    uint32_t argb = 0;
+    const int rc = es_pick_color_layer(e, cx, cy, layerId, &argb);
     return rc == ES_OK ? static_cast<jlong>(argb) : static_cast<jlong>(rc);
 }
 
@@ -588,6 +644,12 @@ ES_JNI(jint, nativeExportOra)(JNIEnv* env, jobject, jlong handle, jstring path) 
     es_engine* e = engineOf(handle);
     std::string p;
     return (e != nullptr && readString(env, path, p)) ? es_export_ora(e, p.c_str()) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeExportPsd)(JNIEnv* env, jobject, jlong handle, jstring path) {
+    es_engine* e = engineOf(handle);
+    std::string p;
+    return (e != nullptr && readString(env, path, p)) ? es_export_psd(e, p.c_str()) : ES_ERR_ARGUMENT;
 }
 
 ES_JNI(jint, nativeExportPng)(JNIEnv* env, jobject, jlong handle, jstring path, jint withPaper) {
@@ -664,6 +726,178 @@ ES_JNI(jint, nativeHistoryPreview)(
     }
     writeDims(env, dims, w, hh);
     return ES_OK;
+}
+
+ES_JNI(jintArray, nativeHistoryMarkers)(JNIEnv* env, jobject, jlong handle) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr) {
+        return env->NewIntArray(0);
+    }
+    const int count = es_history_markers(e, nullptr, 0);
+    if (count <= 0) {
+        return env->NewIntArray(0);
+    }
+    std::vector<es_history_marker> markers(static_cast<std::size_t>(count));
+    const int written = es_history_markers(e, markers.data(), count);
+    if (written <= 0) {
+        return env->NewIntArray(0);
+    }
+    std::vector<jint> flat(static_cast<std::size_t>(written) * 3u);
+    for (int i = 0; i < written; ++i) {
+        flat[static_cast<std::size_t>(i) * 3u + 0u] = markers[static_cast<std::size_t>(i)].step;
+        flat[static_cast<std::size_t>(i) * 3u + 1u] = static_cast<jint>(markers[static_cast<std::size_t>(i)].kind);
+        flat[static_cast<std::size_t>(i) * 3u + 2u] = markers[static_cast<std::size_t>(i)].layer_id;
+    }
+    jintArray arr = env->NewIntArray(written * 3);
+    if (arr != nullptr) {
+        env->SetIntArrayRegion(arr, 0, written * 3, flat.data());
+    }
+    return arr;
+}
+
+ES_JNI(jint, nativeHistoryForkLayer)(JNIEnv*, jobject, jlong handle, jint step, jint layerId) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_history_fork_layer(e, step, layerId) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeHistoryCanSelectiveUndo)(JNIEnv*, jobject, jlong handle, jint step) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_history_can_selective_undo(e, step) : 0;
+}
+
+ES_JNI(jint, nativeHistorySelectiveUndo)(JNIEnv*, jobject, jlong handle, jint step) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_history_selective_undo(e, step) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeTimelapseOpenRange)(
+    JNIEnv*, jobject, jlong handle, jint maxSide, jint strokesPerFrame, jint startStep, jint endStep
+) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_timelapse_open_range(e, maxSide, strokesPerFrame, startStep, endStep) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeSetAnimationOptions)(
+    JNIEnv*, jobject, jlong handle, jint mode, jint activeLayer, jint prevLayer, jint nextLayer,
+    jfloat prevAlpha, jfloat nextAlpha, jint bgLayer
+) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    es_animation_options opt{};
+    opt.animation_mode = mode;
+    opt.active_frame_layer = activeLayer;
+    opt.prev_frame_layer = prevLayer;
+    opt.next_frame_layer = nextLayer;
+    opt.onion_prev_alpha = prevAlpha;
+    opt.onion_next_alpha = nextAlpha;
+    opt.bg_layer_id = bgLayer;
+    return es_set_animation_options(e, &opt);
+}
+
+ES_JNI(jint, nativeExportAnimationGif)(
+    JNIEnv* env, jobject, jlong handle, jstring path, jint maxSide, jintArray frameLayerIds,
+    jint bgLayerId, jint fps
+) {
+    es_engine* e = engineOf(handle);
+    std::string p;
+    if (e == nullptr || !readString(env, path, p) || frameLayerIds == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    const jsize n = env->GetArrayLength(frameLayerIds);
+    if (n <= 0) {
+        return ES_ERR_ARGUMENT;
+    }
+    std::vector<jint> ids(static_cast<std::size_t>(n));
+    env->GetIntArrayRegion(frameLayerIds, 0, n, ids.data());
+    static_assert(sizeof(jint) == sizeof(int32_t), "jint must match int32_t");
+    return es_export_animation_gif(e, p.c_str(), maxSide,
+                                   reinterpret_cast<const int32_t*>(ids.data()),
+                                   static_cast<int>(n), bgLayerId, fps);
+}
+
+ES_JNI(jint, nativeLayerDuplicate)(JNIEnv*, jobject, jlong handle, jint id) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_layer_duplicate(e, id) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeLayerMergeDown)(JNIEnv*, jobject, jlong handle, jint id) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_layer_merge_down(e, id) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeLayerClear)(JNIEnv*, jobject, jlong handle, jint id) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_layer_clear(e, id) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeLayerFlip)(JNIEnv*, jobject, jlong handle, jint id, jint horizontal) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_layer_flip(e, id, horizontal) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeAdjustCommit)(
+    JNIEnv*, jobject, jlong handle, jfloat hueDeg, jfloat saturation, jfloat lightness,
+    jfloat contrast, jfloat blurPx
+) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    es_adjust a{hueDeg, saturation, lightness, contrast, blurPx};
+    return es_adjust_commit(e, &a);
+}
+
+ES_JNI(jint, nativeSetPerspectiveGuides)(
+    JNIEnv* env, jobject, jlong handle, jint vpCount, jfloatArray vpXy, jint snap
+) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr || vpCount < 0 || vpCount > 3) {
+        return ES_ERR_ARGUMENT;
+    }
+    float xy[6]{};
+    if (vpCount > 0) {
+        if (vpXy == nullptr || env->GetArrayLength(vpXy) < vpCount * 2) {
+            return ES_ERR_ARGUMENT;
+        }
+        env->GetFloatArrayRegion(vpXy, 0, vpCount * 2, xy);
+    }
+    return es_set_perspective_guides(e, vpCount, xy, snap);
+}
+
+ES_JNI(jint, nativeSetShapeGuide)(
+    JNIEnv*, jobject, jlong handle, jint type, jfloat cx, jfloat cy,
+    jfloat rx, jfloat ry, jfloat angleDeg, jint snap
+) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_set_shape_guide(e, type, cx, cy, rx, ry, angleDeg, snap) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeSetReferenceLayer)(
+    JNIEnv*, jobject, jlong handle, jint id
+) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_set_reference_layer(e, id) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeFillGradient)(
+    JNIEnv*, jobject, jlong handle, jfloat x0, jfloat y0, jfloat x1, jfloat y1,
+    jint color0, jint color1, jint type
+) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_fill_gradient(e, x0, y0, x1, y1,
+                                           static_cast<uint32_t>(color0),
+                                           static_cast<uint32_t>(color1), type)
+                        : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeFillPattern)(
+    JNIEnv*, jobject, jlong handle, jint patternId, jfloat scale, jfloat angleDeg, jint argb
+) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_fill_pattern(e, patternId, scale, angleDeg, static_cast<uint32_t>(argb))
+                        : ES_ERR_ARGUMENT;
 }
 
 ES_JNI(jint, nativeTimelapseOpen)(JNIEnv*, jobject, jlong handle, jint maxSide, jint strokesPerFrame) {
@@ -754,6 +988,19 @@ ES_JNI(jint, nativeSelectionLasso)(JNIEnv* env, jobject, jlong handle, jfloatArr
     return es_selection_lasso(h->engine, h->floatScratch.data(), n, mode);
 }
 
+ES_JNI(jint, nativeSelectionMagicWand)(
+    JNIEnv*, jobject, jlong handle, jfloat cx, jfloat cy,
+    jfloat tolerance, jint gapPx, jint referenceAll, jint mode
+) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_selection_magic_wand(e, cx, cy, tolerance, gapPx, referenceAll, mode) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeSelectionFeather)(JNIEnv*, jobject, jlong handle, jfloat radiusPx) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_selection_feather(e, radiusPx) : ES_ERR_ARGUMENT;
+}
+
 ES_JNI(jint, nativeSelectionAll)(JNIEnv*, jobject, jlong handle) {
     es_engine* e = engineOf(handle);
     return e != nullptr ? es_selection_all(e) : ES_ERR_ARGUMENT;
@@ -806,6 +1053,33 @@ ES_JNI(jint, nativeTransformUpdate)(JNIEnv* env, jobject, jlong handle, jfloatAr
     float mm[6];
     env->GetFloatArrayRegion(m, 0, 6, mm);
     return env->ExceptionCheck() ? ES_ERR_ARGUMENT : es_transform_update(e, mm);
+}
+
+ES_JNI(jint, nativeTransformUpdateMesh)(JNIEnv* env, jobject, jlong handle, jfloatArray xy18) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr || xy18 == nullptr || env->GetArrayLength(xy18) < 18) {
+        return ES_ERR_ARGUMENT;
+    }
+    float pts[18]{};
+    env->GetFloatArrayRegion(xy18, 0, 18, pts);
+    return env->ExceptionCheck() ? ES_ERR_ARGUMENT : es_transform_update_mesh(e, pts);
+}
+
+ES_JNI(jint, nativeLiquifyStroke)(
+    JNIEnv* env, jobject, jlong handle, jint mode, jfloat radiusPx, jfloat strength,
+    jfloatArray xy, jint nPoints
+) {
+    auto* h = fromJlong(handle);
+    if (h == nullptr || h->engine == nullptr || xy == nullptr || nPoints <= 0) {
+        return ES_ERR_ARGUMENT;
+    }
+    const jsize len = env->GetArrayLength(xy);
+    if (len < nPoints * 2) return ES_ERR_ARGUMENT;
+    h->floatScratch.resize(static_cast<std::size_t>(nPoints) * 2u);
+    env->GetFloatArrayRegion(xy, 0, nPoints * 2, h->floatScratch.data());
+    return env->ExceptionCheck()
+        ? ES_ERR_ARGUMENT
+        : es_liquify_stroke(h->engine, mode, radiusPx, strength, h->floatScratch.data(), nPoints);
 }
 
 ES_JNI(jint, nativeTransformCommit)(JNIEnv*, jobject, jlong handle) {
@@ -994,5 +1268,23 @@ Java_fr_pilmil_esquisse_engine_EsquisseFiles_nativeRgbaToYuv420(
     return 1;
 }
 
+JNIEXPORT jint JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeRenderText(
+    JNIEnv* env, jclass, jlong handle, jbyteArray fontTtf, jstring text,
+    jfloat x, jfloat y, jfloat fontPx, jint argb, jint align, jfloat angleDeg) {
+    if (!fontTtf || !text) return ES_ERR_ARGUMENT;
+    const jsize fontLen = env->GetArrayLength(fontTtf);
+    jbyte* fontPtr = env->GetByteArrayElements(fontTtf, nullptr);
+    const char* utf8 = env->GetStringUTFChars(text, nullptr);
+    const jint rc = es_render_text(
+        reinterpret_cast<es_engine*>(handle),
+        reinterpret_cast<const std::uint8_t*>(fontPtr),
+        static_cast<std::uint32_t>(fontLen),
+        utf8, x, y, fontPx,
+        static_cast<std::uint32_t>(argb), align, angleDeg);
+    env->ReleaseStringUTFChars(text, utf8);
+    env->ReleaseByteArrayElements(fontTtf, fontPtr, JNI_ABORT);
+    return rc;
+}
 
 } // extern "C"

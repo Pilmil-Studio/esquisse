@@ -34,6 +34,37 @@ enum class OnboardingStep {
     COMPLETED,
 }
 
+enum class QuickMenuAction {
+    UNDO,
+    REDO,
+    MIRROR,
+    GRAYSCALE,
+    ERASER,
+    EYEDROPPER,
+    SELECTION,
+    NEW_LAYER,
+    RESET_VIEW,
+    CLEAR_LAYER,
+    ;
+
+    companion object {
+        val DEFAULT_SLOTS: List<QuickMenuAction> = listOf(
+            UNDO, REDO, MIRROR, GRAYSCALE, SELECTION, NEW_LAYER,
+        )
+
+        fun decodeSlots(raw: String?): List<QuickMenuAction> {
+            if (raw.isNullOrBlank()) return DEFAULT_SLOTS
+            val parsed = raw.split(",").mapNotNull { name ->
+                entries.firstOrNull { it.name == name.trim() }
+            }
+            return if (parsed.size == 6) parsed else DEFAULT_SLOTS
+        }
+
+        fun encodeSlots(slots: List<QuickMenuAction>): String =
+            slots.take(6).joinToString(",") { it.name }
+    }
+}
+
 /**
  * État pur de l'onboarding (3 étapes légères selon `specs/ux-onboarding.md`),
  * testable directement sur JVM.
@@ -145,6 +176,10 @@ data class UserPrefsData(
     val pressureCurve: PressureCurve = PressureCurve.LINEAR,
     val brushSizes: Map<Int, Float> = emptyMap(),
     val brushOpacities: Map<Int, Float> = emptyMap(),
+    val brushAdjustments: Map<Int, BrushAdjustment> = emptyMap(),
+    val activeCustomBrushId: String? = null,
+    val eraserVariantId: Int = EsquisseConstants.BRUSH_ERASER,
+    val quickMenuSlots: List<QuickMenuAction> = QuickMenuAction.DEFAULT_SLOTS,
 ) {
     val allowQuickPinchReset: Boolean get() = quickPinchReset
     fun getBrushSize(brushId: Int, defaultSizePx: Float): Float =
@@ -209,6 +244,41 @@ data class UserPrefsData(
                 }
                 .toMap()
         }
+
+        fun encodeBrushAdjustments(values: Map<Int, BrushAdjustment>): String =
+            values.entries.joinToString(";") { (id, adj) ->
+                listOf(
+                    id.toString(),
+                    adj.grain?.toString() ?: "",
+                    adj.hardness?.toString() ?: "",
+                    adj.speedSensitivity?.toString() ?: "",
+                    adj.edgeStyle?.wireName ?: "",
+                    adj.scatter?.toString() ?: "",
+                    adj.tiltResponse?.toString() ?: "",
+                    adj.fixedAspect?.toString() ?: "",
+                ).joinToString(",")
+            }
+
+        fun decodeBrushAdjustments(raw: String?): Map<Int, BrushAdjustment> {
+            if (raw.isNullOrBlank()) return emptyMap()
+            return raw.split(";")
+                .mapNotNull { entry ->
+                    val parts = entry.split(",")
+                    if (parts.size < 5) return@mapNotNull null
+                    val id = parts[0].trim().toIntOrNull() ?: return@mapNotNull null
+                    val adj = BrushAdjustment(
+                        grain = parts[1].toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0f, 1f),
+                        hardness = parts[2].toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0f, 1f),
+                        speedSensitivity = parts[3].toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0.05f, 3f),
+                        edgeStyle = BrushEdgeStyle.fromWire(parts[4].takeIf { it.isNotBlank() }),
+                        scatter = parts.getOrNull(5)?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0f, 4f),
+                        tiltResponse = parts.getOrNull(6)?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0f, 1f),
+                        fixedAspect = parts.getOrNull(7)?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0.05f, 1f),
+                    )
+                    if (adj.isDefault) null else id to adj
+                }
+                .toMap()
+        }
     }
 }
 
@@ -256,6 +326,10 @@ class UserPreferencesStore(context: Context) {
             ),
             brushSizes = UserPrefsData.decodeBrushFloats(prefs[KEY_BRUSH_SIZES]),
             brushOpacities = UserPrefsData.decodeBrushFloats(prefs[KEY_BRUSH_OPACITIES]),
+            brushAdjustments = UserPrefsData.decodeBrushAdjustments(prefs[KEY_BRUSH_ADJUSTMENTS]),
+            activeCustomBrushId = prefs[KEY_ACTIVE_CUSTOM_BRUSH_ID]?.takeIf { it.isNotBlank() },
+            eraserVariantId = prefs[KEY_ERASER_VARIANT_ID] ?: EsquisseConstants.BRUSH_ERASER,
+            quickMenuSlots = QuickMenuAction.decodeSlots(prefs[KEY_QUICK_MENU_SLOTS]),
         )
     }
 
@@ -285,6 +359,12 @@ class UserPreferencesStore(context: Context) {
     suspend fun setStylusOnlyMode(enabled: Boolean) {
         dataStore.edit { prefs ->
             prefs[KEY_STYLUS_ONLY] = enabled
+        }
+    }
+
+    suspend fun setQuickMenuSlots(slots: List<QuickMenuAction>) {
+        dataStore.edit { prefs ->
+            prefs[KEY_QUICK_MENU_SLOTS] = QuickMenuAction.encodeSlots(slots)
         }
     }
 
@@ -382,10 +462,33 @@ class UserPreferencesStore(context: Context) {
         }
     }
 
-    suspend fun setActiveTool(brushId: Int, eraserSelected: Boolean) {
+    suspend fun setActiveTool(brushId: Int, eraserSelected: Boolean, customBrushId: String? = null) {
         dataStore.edit { prefs ->
             prefs[KEY_ACTIVE_BRUSH] = brushId
             prefs[KEY_ERASER_SELECTED] = eraserSelected
+            if (customBrushId != null) {
+                prefs[KEY_ACTIVE_CUSTOM_BRUSH_ID] = customBrushId
+            } else {
+                prefs.remove(KEY_ACTIVE_CUSTOM_BRUSH_ID)
+            }
+        }
+    }
+
+    suspend fun setEraserVariant(eraserBrushId: Int) {
+        dataStore.edit { prefs ->
+            prefs[KEY_ERASER_VARIANT_ID] = eraserBrushId
+        }
+    }
+
+    suspend fun setBrushAdjustment(brushId: Int, adjustment: BrushAdjustment) {
+        dataStore.edit { prefs ->
+            val current = UserPrefsData.decodeBrushAdjustments(prefs[KEY_BRUSH_ADJUSTMENTS]).toMutableMap()
+            if (adjustment.isDefault) {
+                current.remove(brushId)
+            } else {
+                current[brushId] = adjustment
+            }
+            prefs[KEY_BRUSH_ADJUSTMENTS] = UserPrefsData.encodeBrushAdjustments(current)
         }
     }
 
@@ -438,5 +541,9 @@ class UserPreferencesStore(context: Context) {
         val KEY_ERASER_SELECTED = booleanPreferencesKey("eraser_selected")
         val KEY_BRUSH_SIZES = stringPreferencesKey("brush_sizes")
         val KEY_BRUSH_OPACITIES = stringPreferencesKey("brush_opacities")
+        val KEY_BRUSH_ADJUSTMENTS = stringPreferencesKey("brush_adjustments")
+        val KEY_ACTIVE_CUSTOM_BRUSH_ID = stringPreferencesKey("active_custom_brush_id")
+        val KEY_ERASER_VARIANT_ID = intPreferencesKey("eraser_variant_id")
+        val KEY_QUICK_MENU_SLOTS = stringPreferencesKey("quick_menu_slots")
     }
 }

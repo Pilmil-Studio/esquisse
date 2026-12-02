@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="creative_prompts">
+        <item>Dibuja un objeto de la mesa en una sola línea continua.</item>
+        <item>Dibuja tu mano no dominante sin mirar la hoja.</item>
+        <item>Captura la luz de una ventana usando solo sombras.</item>
+        <item>Inventa una planta imaginaria a partir de 3 formas geométricas.</item>
+        <item>Dibuja una taza o un vaso visto desde arriba.</item>
+        <item>Compón un paisaje tranquilo usando solo 3 valores de gris.</item>
+        <item>Transforma una mancha aleatoria en un animal o criatura.</item>
+        <item>Dibuja un edificio de memoria exagerando su altura.</item>
+        <item>Esboza un par de zapatos junto a la entrada.</item>
+        <item>Llena la página con 5 expresiones faciales sencillas.</item>
+        <item>Dibuja una bicicleta o una herramienta mecánica solo con contornos.</item>
+        <item>Imagina la fachada de una pequeña tienda de barrio.</item>
+        <item>Estudia los pliegues de una tela o prenda arrugada.</item>
+        <item>Dibuja un árbol de invierno centrándote en la estructura de sus ramas.</item>
+        <item>Crea una serie de 4 nubes con siluetas distintas.</item>
+        <item>Dibuja el rincón de una habitación en perspectiva intuitiva.</item>
+        <item>Esboza una fruta partida por la mitad mostrando sus semillas o hueso.</item>
+        <item>Diseña una postal de un lugar por el que te gustaría pasear.</item>
+        <item>Dibuja un ave en reposo con la menor cantidad de trazos posible.</item>
+        <item>Explora cuatro texturas: corteza, piedra, agua quieta y follaje.</item>
+        <item>Dibuja un objeto metálico buscando sus brillos más intensos.</item>
+        <item>Compón un bodegón con 3 objetos de tamaños contrastados.</item>
+        <item>Dibuja una figura en movimiento en 10 trazos rápidos.</item>
+        <item>Representa un libro abierto y las sombras entre sus páginas.</item>
+        <item>Dibuja una llave o llavero con un encuadre muy cerrado.</item>
+        <item>Crea un patrón repetitivo inspirado en hojas u olas.</item>
+        <item>Dibuja lo que ves por la ventana en un formato panorámico amplio.</item>
+        <item>Esboza una lámpara encendida y el halo suave que proyecta.</item>
+        <item>Dibuja un insecto visto bajo una lupa con un trazo fino.</item>
+        <item>Imagina un pequeño puente sobre un arroyo.</item>
+        <item>Dibuja únicamente los espacios negativos alrededor de una silla.</item>
+        <item>Haz un autorretrato rápido a partir de un reflejo suave.</item>
+    </string-array>
+</resources>

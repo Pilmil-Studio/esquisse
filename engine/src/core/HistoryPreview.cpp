@@ -45,6 +45,15 @@ bool completesStep(RecordType t, bool& inStroke) noexcept {
     case RecordType::TRANSFORM:
     case RecordType::SELECTION_ERASE:
     case RecordType::SELECTION_TO_LAYER:
+    case RecordType::SELECTIVE_UNDO:
+    case RecordType::FORK_LAYER:
+    case RecordType::LAYER_EXTRA:
+    case RecordType::ADJUST_COLOR:
+    case RecordType::GRADIENT:
+    case RecordType::PATTERN:
+    case RecordType::TRANSFORM_MESH:
+    case RecordType::TEXT:
+    case RecordType::LIQUIFY:
         inStroke = false;
         return true;
     default:
@@ -556,6 +565,393 @@ int HistoryPreviewCache::preview(int step, int maxSide, std::uint8_t* out, int* 
         notePeak();
     }
     return rc;
+}
+
+int HistoryPreviewCache::markers(std::vector<es_history_marker>& out) {
+    out.clear();
+    const int rc = reloadJournalIfChanged();
+    if (rc != ES_OK) {
+        return rc;
+    }
+    bool inStroke = false;
+    int step = 0;
+    for (const JournalRecord& rec : records_) {
+        if (!completesStep(rec.type, inStroke)) {
+            continue;
+        }
+        ++step;
+        es_history_marker m{};
+        m.step = step;
+        switch (rec.type) {
+        case RecordType::LAYER_OP: {
+            LayerOpPayload op{};
+            if (!decodeLayerOp(rec.payload, op)) {
+                break;
+            }
+            if (op.op == LayerOpKind::Add) {
+                m.kind = ES_HISTORY_MARKER_LAYER_ADD;
+                m.layer_id = static_cast<std::int32_t>(op.layerId);
+                out.push_back(m);
+            } else if (op.op == LayerOpKind::Remove) {
+                m.kind = ES_HISTORY_MARKER_LAYER_REMOVE;
+                m.layer_id = static_cast<std::int32_t>(op.layerId);
+                out.push_back(m);
+            }
+            break;
+        }
+        case RecordType::FILL: {
+            FillPayload fp{};
+            if (decodeFill(rec.payload, fp)) {
+                m.kind = ES_HISTORY_MARKER_FILL;
+                m.layer_id = static_cast<std::int32_t>(fp.layerId);
+                out.push_back(m);
+            }
+            break;
+        }
+        case RecordType::TRANSFORM: {
+            TransformRecord tr{};
+            if (decodeTransform(rec.payload, tr)) {
+                m.kind = ES_HISTORY_MARKER_TRANSFORM;
+                m.layer_id = static_cast<std::int32_t>(tr.layerId);
+                out.push_back(m);
+            }
+            break;
+        }
+        case RecordType::IMPORT: {
+            ImportPayload imp{};
+            if (decodeImport(rec.payload, imp)) {
+                m.kind = ES_HISTORY_MARKER_IMPORT;
+                m.layer_id = static_cast<std::int32_t>(imp.layerId);
+                out.push_back(m);
+            }
+            break;
+        }
+        case RecordType::SELECTION_TO_LAYER: {
+            SelectionToLayerRecord sr{};
+            if (decodeSelectionToLayer(rec.payload, sr)) {
+                m.kind = ES_HISTORY_MARKER_LAYER_ADD;
+                m.layer_id = static_cast<std::int32_t>(sr.newLayerId);
+                out.push_back(m);
+            }
+            break;
+        }
+        case RecordType::FORK_LAYER: {
+            ForkLayerRecord fr{};
+            if (decodeForkLayer(rec.payload, fr)) {
+                m.kind = ES_HISTORY_MARKER_LAYER_ADD;
+                m.layer_id = static_cast<std::int32_t>(fr.newLayerId);
+                out.push_back(m);
+            }
+            break;
+        }
+        case RecordType::SELECTIVE_UNDO: {
+            SelectiveUndoRecord sur{};
+            if (decodeSelectiveUndo(rec.payload, sur)) {
+                m.kind = ES_HISTORY_MARKER_SELECTIVE_UNDO;
+                m.layer_id = static_cast<std::int32_t>(sur.layerId);
+                out.push_back(m);
+            }
+            break;
+        }
+        default:
+            break;
+        }
+    }
+    return ES_OK;
+}
+
+int HistoryPreviewCache::forkLayer(int step, int layerId) {
+    int rc = reloadJournalIfChanged();
+    if (rc != ES_OK) {
+        return rc;
+    }
+    if (step < 0 || step > static_cast<int>(stepEnd_.size()) || layerId <= 0) {
+        return ES_ERR_ARGUMENT;
+    }
+    if (!engine_) {
+        rc = rebuildTempEngine();
+        if (rc != ES_OK) {
+            return rc;
+        }
+        takeSnapshot(0, 0);
+    }
+    // Réutiliser preview-seek jusqu'à step via un tampon temporaire nul? Non : on avance directement.
+    const Snapshot* best = nullptr;
+    for (const auto& sp : snapshots_) {
+        if (sp->step <= step) {
+            best = sp.get();
+        }
+    }
+    if (best != nullptr && (step < cursorStep_ || best->step - cursorStep_ >= kMinJumpSteps)) {
+        if (!restoreSnapshot(*best)) {
+            destroyTempEngine();
+            rc = rebuildTempEngine();
+            if (rc != ES_OK) {
+                return rc;
+            }
+            takeSnapshot(0, 0);
+        }
+    }
+    while (cursorStep_ < step) {
+        const int nextMultiple = (cursorStep_ / stride_ + 1) * stride_;
+        const int to = std::min(nextMultiple, step);
+        const std::size_t toIdx = stepEnd_[static_cast<std::size_t>(to) - 1];
+        if (toIdx > cursorIdx_) {
+            rc = engine_->replayRecords(records_, cursorIdx_, toIdx);
+            if (rc != ES_OK) {
+                destroyTempEngine();
+                return rc;
+            }
+        }
+        cursorStep_ = to;
+        cursorIdx_ = toIdx;
+    }
+
+    const int srcIdx = engine_->findLayerIndex(static_cast<std::uint32_t>(layerId));
+    if (srcIdx < 0) {
+        return ES_ERR_ARGUMENT;
+    }
+    const LayerState& srcLayer = engine_->layers_[static_cast<std::size_t>(srcIdx)];
+
+    ForkLayerRecord rec;
+    rec.step = static_cast<std::uint32_t>(step);
+    rec.sourceLayerId = static_cast<std::uint32_t>(layerId);
+    rec.newLayerId = owner_.nextLayerId_;
+    rec.insertIndex = static_cast<std::int32_t>(owner_.layers_.size());
+    rec.opacity = srcLayer.opacity;
+    rec.blendMode = srcLayer.blend_mode;
+    rec.flags = static_cast<std::uint8_t>((srcLayer.visible ? 1u : 0u) |
+                                          (srcLayer.alpha_lock ? 2u : 0u) |
+                                          (srcLayer.clip ? 4u : 0u));
+    rec.name = srcLayer.name + " (copie)";
+
+    std::vector<std::uint8_t> px(kTileBytes);
+    std::vector<std::uint8_t> packed(kTileBytes);
+    const std::uint16_t lid = static_cast<std::uint16_t>(layerId);
+    for (std::uint16_t ty = 0; ty < engine_->tilesY_; ++ty) {
+        for (std::uint16_t tx = 0; tx < engine_->tilesX_; ++tx) {
+            const TileKey key = makeTileKey(lid, tx, ty);
+            if (engine_->tileStore_->state(key) == TileState::Empty) {
+                continue;
+            }
+            engine_->tileStore_->read(key, px.data());
+            std::uint32_t first = 0;
+            std::memcpy(&first, px.data(), 4);
+            bool uniform = true;
+            for (std::size_t i = 4; i < kTileBytes && uniform; i += 4) {
+                uniform = std::memcmp(px.data() + i, px.data(), 4) == 0;
+            }
+            if (uniform && first == 0u) {
+                continue;
+            }
+            TilePatchEntry te;
+            te.tx = tx;
+            te.ty = ty;
+            if (uniform) {
+                te.kind = 1u;
+                te.uniform = first;
+            } else {
+                const int n = LZ4_compress_default(reinterpret_cast<const char*>(px.data()),
+                                                   reinterpret_cast<char*>(packed.data()),
+                                                   static_cast<int>(kTileBytes), static_cast<int>(kTileBytes) - 1);
+                if (n > 0) {
+                    te.kind = 2u;
+                    te.data.assign(packed.begin(), packed.begin() + n);
+                } else {
+                    te.kind = 3u;
+                    te.data = px;
+                }
+            }
+            rec.tiles.push_back(std::move(te));
+        }
+    }
+
+    return owner_.commitForkLayer(rec);
+}
+
+int HistoryPreviewCache::canSelectiveUndo(int step) {
+    if (reloadJournalIfChanged() != ES_OK) {
+        return 0;
+    }
+    if (step <= 0 || step > static_cast<int>(stepEnd_.size())) {
+        return 0;
+    }
+    const std::size_t startIdx = (step == 1) ? 0u : stepEnd_[static_cast<std::size_t>(step - 2)];
+    const std::size_t endIdx = stepEnd_[static_cast<std::size_t>(step - 1)];
+    if (endIdx <= startIdx || endIdx > records_.size()) {
+        return 0;
+    }
+    const JournalRecord& head = records_[startIdx];
+    std::uint32_t targetLayer = 0;
+    switch (head.type) {
+    case RecordType::STROKE_BEGIN: {
+        StrokeBeginPayload sb{};
+        if (!decodeStrokeBegin(head.payload, sb)) {
+            return 0;
+        }
+        targetLayer = sb.layerId;
+        break;
+    }
+    case RecordType::FILL: {
+        FillPayload fp{};
+        if (!decodeFill(head.payload, fp)) {
+            return 0;
+        }
+        targetLayer = fp.layerId;
+        break;
+    }
+    case RecordType::TRANSFORM: {
+        TransformRecord tr{};
+        if (!decodeTransform(head.payload, tr)) {
+            return 0;
+        }
+        targetLayer = tr.layerId;
+        break;
+    }
+    case RecordType::SELECTION_ERASE: {
+        SelectionEraseRecord sr{};
+        if (!decodeSelectionErase(head.payload, sr)) {
+            return 0;
+        }
+        targetLayer = sr.layerId;
+        break;
+    }
+    default:
+        return 0;
+    }
+    // Vérifier que le calque existe toujours dans le document actif.
+    if (owner_.findLayerIndex(targetLayer) < 0) {
+        return 0;
+    }
+    return 1;
+}
+
+int HistoryPreviewCache::selectiveUndo(int step) {
+    if (canSelectiveUndo(step) != 1) {
+        return ES_ERR_STATE;
+    }
+    const std::size_t startIdx = (step == 1) ? 0u : stepEnd_[static_cast<std::size_t>(step - 2)];
+    const std::size_t endIdx = stepEnd_[static_cast<std::size_t>(step - 1)];
+
+    std::uint32_t targetLayer = 0;
+    const JournalRecord& head = records_[startIdx];
+    if (head.type == RecordType::STROKE_BEGIN) {
+        StrokeBeginPayload sb{};
+        decodeStrokeBegin(head.payload, sb);
+        targetLayer = sb.layerId;
+    } else if (head.type == RecordType::FILL) {
+        FillPayload fp{};
+        decodeFill(head.payload, fp);
+        targetLayer = fp.layerId;
+    } else if (head.type == RecordType::TRANSFORM) {
+        TransformRecord tr{};
+        decodeTransform(head.payload, tr);
+        targetLayer = tr.layerId;
+    } else if (head.type == RecordType::SELECTION_ERASE) {
+        SelectionEraseRecord sr{};
+        decodeSelectionErase(head.payload, sr);
+        targetLayer = sr.layerId;
+    }
+
+    int rc = ES_OK;
+    if (!engine_) {
+        rc = rebuildTempEngine();
+        if (rc != ES_OK) {
+            return rc;
+        }
+        takeSnapshot(0, 0);
+    }
+
+    // Repartir de l'instantané immédiatement antérieur à `step`, rejouer [snap .. startIdx) puis [endIdx .. fin).
+    const Snapshot* best = nullptr;
+    for (const auto& sp : snapshots_) {
+        if (sp->step <= step - 1) {
+            best = sp.get();
+        }
+    }
+    if (best == nullptr || !restoreSnapshot(*best)) {
+        destroyTempEngine();
+        rc = rebuildTempEngine();
+        if (rc != ES_OK) {
+            return rc;
+        }
+        takeSnapshot(0, 0);
+    }
+    if (startIdx > cursorIdx_) {
+        rc = engine_->replayRecords(records_, cursorIdx_, startIdx);
+        if (rc != ES_OK) {
+            destroyTempEngine();
+            return rc;
+        }
+    }
+    if (endIdx < records_.size()) {
+        rc = engine_->replayRecords(records_, endIdx, records_.size());
+        if (rc != ES_OK) {
+            destroyTempEngine();
+            return rc;
+        }
+    }
+    // L'état du moteur temporaire ne correspond plus à la frise : on le libère après extraction.
+    SelectiveUndoRecord sur;
+    sur.targetStep = static_cast<std::uint32_t>(step);
+    sur.layerId = targetLayer;
+
+    std::vector<std::uint8_t> newPx(kTileBytes);
+    std::vector<std::uint8_t> curPx(kTileBytes);
+    std::vector<std::uint8_t> packed(kTileBytes);
+    const std::uint16_t lid = static_cast<std::uint16_t>(targetLayer);
+    for (std::uint16_t ty = 0; ty < engine_->tilesY_; ++ty) {
+        for (std::uint16_t tx = 0; tx < engine_->tilesX_; ++tx) {
+            const TileKey key = makeTileKey(lid, tx, ty);
+            const bool newEmpty = (engine_->tileStore_->state(key) == TileState::Empty);
+            const bool curEmpty = (owner_.tileStore_->state(key) == TileState::Empty);
+            if (newEmpty && curEmpty) {
+                continue;
+            }
+            if (newEmpty) {
+                std::fill(newPx.begin(), newPx.end(), 0u);
+            } else {
+                engine_->tileStore_->read(key, newPx.data());
+            }
+            if (curEmpty) {
+                std::fill(curPx.begin(), curPx.end(), 0u);
+            } else {
+                owner_.tileStore_->read(key, curPx.data());
+            }
+            if (std::memcmp(newPx.data(), curPx.data(), kTileBytes) == 0) {
+                continue;
+            }
+            TilePatchEntry te;
+            te.tx = tx;
+            te.ty = ty;
+            std::uint32_t first = 0;
+            std::memcpy(&first, newPx.data(), 4);
+            bool uniform = true;
+            for (std::size_t i = 4; i < kTileBytes && uniform; i += 4) {
+                uniform = std::memcmp(newPx.data() + i, newPx.data(), 4) == 0;
+            }
+            if (uniform && first == 0u) {
+                te.kind = 0u;
+            } else if (uniform) {
+                te.kind = 1u;
+                te.uniform = first;
+            } else {
+                const int n = LZ4_compress_default(reinterpret_cast<const char*>(newPx.data()),
+                                                   reinterpret_cast<char*>(packed.data()),
+                                                   static_cast<int>(kTileBytes), static_cast<int>(kTileBytes) - 1);
+                if (n > 0) {
+                    te.kind = 2u;
+                    te.data.assign(packed.begin(), packed.begin() + n);
+                } else {
+                    te.kind = 3u;
+                    te.data = newPx;
+                }
+            }
+            sur.tiles.push_back(std::move(te));
+        }
+    }
+    destroyTempEngine();
+    return owner_.commitSelectiveUndo(sur);
 }
 
 } // namespace esquisse

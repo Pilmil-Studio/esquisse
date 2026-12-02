@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Esquisse" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/splash_paper_bg</item>
+    </style>
+    <color name="splash_paper_bg">#FAF7F2</color>
+</resources>

@@ -19,6 +19,7 @@ import fr.pilmil.esquisse.canvas.EsquisseCanvasView
 import fr.pilmil.esquisse.engine.EngineLayer
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.engine.EsquisseEngine
+import fr.pilmil.esquisse.engine.HistoryMarker
 import fr.pilmil.esquisse.export.BandSource
 import fr.pilmil.esquisse.export.MediaStoreSaver
 import fr.pilmil.esquisse.export.PdfNotebookExporter
@@ -52,6 +53,7 @@ data class FillSettings(
 
 enum class ExportFormat(val ext: String, val mime: String) {
     ORA("ora", "image/openraster"),
+    PSD("psd", "image/vnd.adobe.photoshop"),
     PNG("png", "image/png"),
     JPG("jpg", "image/jpeg"),
 }
@@ -75,8 +77,13 @@ class AtelierController(
         private set
     var activeLayerId by mutableStateOf(-1)
         private set
+
+    var referenceLayerId by mutableStateOf(-1)
+        private set
     val thumbs = mutableStateMapOf<Int, Bitmap>()
     var historyCount by mutableStateOf(0)
+        private set
+    var historyMarkers by mutableStateOf<List<HistoryMarker>>(emptyList())
         private set
     var busyLabel by mutableStateOf<String?>(null)
         private set
@@ -269,6 +276,38 @@ class AtelierController(
         layerOp { it.layerMove(id, target) }
     }
 
+    fun duplicateLayer(id: Int) {
+        layerOp { it.layerDuplicate(id) }
+    }
+
+    fun mergeLayerDown(id: Int) {
+        layerOp { it.layerMergeDown(id) }
+    }
+
+    fun clearLayer(id: Int) {
+        layerOp { it.layerClear(id) }
+    }
+
+    fun flipLayer(id: Int, horizontal: Boolean) {
+        layerOp { it.layerFlip(id, horizontal) }
+    }
+
+    fun toggleReferenceLayer(id: Int) {
+        val next = if (referenceLayerId == id) -1 else id
+        referenceLayerId = next
+        layerOp(redraw = false) { it.setReferenceLayer(next) }
+    }
+
+    fun adjustActiveLayer(
+        hueDeg: Float,
+        saturation: Float,
+        lightness: Float,
+        contrast: Float,
+        blurPx: Float,
+    ) {
+        layerOp { it.adjustCommit(hueDeg, saturation, lightness, contrast, blurPx) }
+    }
+
     // ---- Remplissage ----
 
     fun fillAt(cx: Float, cy: Float, argb: Int, settings: FillSettings) {
@@ -277,6 +316,48 @@ class AtelierController(
             postMain { report(rc) }
         }
         refreshLayers()
+    }
+
+    fun fillGradient(x0: Float, y0: Float, x1: Float, y1: Float, color0: Int, color1: Int, type: Int) {
+        layerOp { it.fillGradient(x0, y0, x1, y1, color0, color1, type) }
+    }
+
+    fun fillPattern(patternId: Int, scale: Float, angleDeg: Float, argb: Int) {
+        layerOp { it.fillPattern(patternId, scale, angleDeg, argb) }
+    }
+
+    fun liquifyStroke(mode: Int, radiusPx: Float, strength: Float, xy: FloatArray, nPoints: Int) {
+        layerOp { it.liquifyStroke(mode, radiusPx, strength, xy, nPoints) }
+    }
+
+    fun renderText(
+        fontAssetName: String,
+        text: String,
+        x: Float,
+        y: Float,
+        fontPx: Float,
+        argb: Int,
+        align: Int,
+        angleDeg: Float,
+        newLayer: Boolean,
+    ) {
+        val ttf = runCatching { context.assets.open("fonts/$fontAssetName").use { it.readBytes() } }.getOrNull()
+        if (ttf == null) {
+            postMain { report(EsquisseConstants.ES_ERR_IO) }
+            return
+        }
+        val activeId = activeLayerId
+        layerOp { e ->
+            if (newLayer) {
+                val list = e.layers()
+                val activeIdx = list.indexOfFirst { it.id == activeId }.let { if (it < 0) list.size - 1 else it }
+                val newId = e.layerAdd(LayerListModel.insertAbove(activeIdx, list.size))
+                if (newId > 0) {
+                    e.layerSetActive(newId)
+                }
+            }
+            e.renderText(ttf, text, x, y, fontPx, argb, align, angleDeg)
+        }
     }
 
     // ---- Photo ----
@@ -338,13 +419,14 @@ class AtelierController(
         view.runOnEngine { e ->
             val rc = when (format) {
                 ExportFormat.ORA -> e.exportOra(out.absolutePath)
+                ExportFormat.PSD -> e.exportPsd(out.absolutePath)
                 ExportFormat.PNG -> e.exportPng(out.absolutePath, withPaper)
                 ExportFormat.JPG -> e.exportJpg(out.absolutePath, 92)
             }
             postMain {
                 busyLabel = null
                 if (rc == EsquisseConstants.ES_OK && out.isFile) {
-                    if (format == ExportFormat.ORA) share(out, format.mime) else offer(out, format.mime)
+                    if (format == ExportFormat.ORA || format == ExportFormat.PSD) share(out, format.mime) else offer(out, format.mime)
                 } else {
                     out.delete()
                     report(if (rc >= 0) EsquisseConstants.ES_ERR_IO else rc)
@@ -488,6 +570,46 @@ class AtelierController(
         view.runOnEngine { e -> e.historyPreviewEnd() }
     }
 
+    fun loadHistoryMarkers() {
+        view.runOnEngine { e ->
+            val markers = e.historyMarkers()
+            postMain { historyMarkers = markers }
+        }
+    }
+
+    fun canSelectiveUndo(step: Int, onResult: (Boolean) -> Unit) {
+        view.runOnEngine { e ->
+            val ok = e.historyCanSelectiveUndo(step)
+            postMain { onResult(ok) }
+        }
+    }
+
+    fun selectiveUndo(step: Int, onDone: (Boolean) -> Unit) {
+        view.runOnEngine(redraw = true) { e ->
+            val rc = e.historySelectiveUndo(step)
+            if (rc == EsquisseConstants.ES_OK) {
+                refreshLayers()
+            }
+            postMain {
+                if (rc != EsquisseConstants.ES_OK) report(rc)
+                onDone(rc == EsquisseConstants.ES_OK)
+            }
+        }
+    }
+
+    fun forkHistoryLayer(step: Int, layerId: Int, onDone: (Boolean) -> Unit) {
+        view.runOnEngine(redraw = true) { e ->
+            val rc = e.historyForkLayer(step, layerId)
+            if (rc > 0) {
+                refreshLayers()
+            }
+            postMain {
+                if (rc <= 0) report(rc)
+                onDone(rc > 0)
+            }
+        }
+    }
+
     fun createVariant(step: Int, scope: kotlinx.coroutines.CoroutineScope) {
         busyLabel = str(R.string.busy_variant)
         scope.launch {
@@ -606,7 +728,14 @@ class AtelierController(
         }
     }
 
-    fun exportTimelapse(scope: kotlinx.coroutines.CoroutineScope) {
+    fun reportError(rc: Int) = report(rc)
+    fun offerExport(file: File, mime: String) = offer(file, mime)
+
+    fun exportTimelapse(
+        scope: kotlinx.coroutines.CoroutineScope,
+        startStep: Int = 0,
+        endStep: Int = -1,
+    ) {
         busyLabel = str(R.string.busy_timelapse)
         cancelFlag.set(false)
         exportDir() // balaie les exports de plus d'un jour avant d'en créer un nouveau
@@ -615,19 +744,21 @@ class AtelierController(
             var rc = EsquisseConstants.ES_OK
             try {
                 val count = callOnEngine { it.historyCount() } ?: 0
-                if (count <= 0) {
+                val effectiveEnd = if (endStep < 0) count else endStep.coerceIn(startStep, count)
+                val span = effectiveEnd - startStep.coerceAtLeast(0)
+                if (count <= 0 || span <= 0) {
                     rc = EsquisseConstants.ES_ERR_STATE
                 } else {
                     // Vise ~10 s de vidéo (DEFAULT_FPS images par seconde).
-                    val per = max(1, (count + TimelapseEncoder.DEFAULT_FPS * TIMELAPSE_TARGET_SECONDS - 1) /
+                    val per = max(1, (span + TimelapseEncoder.DEFAULT_FPS * TIMELAPSE_TARGET_SECONDS - 1) /
                         (TimelapseEncoder.DEFAULT_FPS * TIMELAPSE_TARGET_SECONDS))
-                    val src = EngineFrames(TIMELAPSE_SIDE, per)
+                    val src = EngineFrames(TIMELAPSE_SIDE, per, startStep.coerceAtLeast(0), effectiveEnd)
                     if (!src.open()) {
                         rc = src.openRc
                     } else {
                         try {
                             file = TimelapseEncoder().encodeToCacheMp4(
-                                context, src, safeName(), totalFramesHint = count / per + 1,
+                                context, src, safeName(), totalFramesHint = span / per + 1,
                                 isCancelled = { cancelFlag.get() },
                             )
                         } finally {
@@ -680,7 +811,12 @@ class AtelierController(
         }
     }
 
-    private inner class EngineFrames(private val maxSide: Int, private val per: Int) : TimelapseFrameSource {
+    private inner class EngineFrames(
+        private val maxSide: Int,
+        private val per: Int,
+        private val startStep: Int = 0,
+        private val endStep: Int = -1,
+    ) : TimelapseFrameSource {
         override var width: Int = 0
         override var height: Int = 0
         var openRc = EsquisseConstants.ES_OK
@@ -691,7 +827,11 @@ class AtelierController(
         fun open(): Boolean {
             val raw = ByteArray(maxSide * maxSide * 4)
             val got = callOnEngine { e ->
-                val rc = e.timelapseOpen(maxSide, per)
+                val rc = if (startStep == 0 && endStep < 0) {
+                    e.timelapseOpen(maxSide, per)
+                } else {
+                    e.timelapseOpenRange(maxSide, per, startStep, endStep)
+                }
                 if (rc != EsquisseConstants.ES_OK) return@callOnEngine rc
                 opened = true
                 val n = e.timelapseNext(raw)

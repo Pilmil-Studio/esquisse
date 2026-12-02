@@ -21,7 +21,19 @@ struct CanvasRect {            // rectangle en pixels de toile, bornes incluses-
 
 // Contrat v2 (29 nov. 2026). Noms français (Photoshop FR) : Produit, Superposition (Screen), Incrustation (Overlay),
 // Assombrir, Éclaircir. Formules séparables standard sur couleurs prémultipliées (W3C Compositing Level 1).
-enum class BlendMode : std::int32_t { Normal = 0, Multiply = 1, Screen = 2, Overlay = 3, Darken = 4, Lighten = 5 };
+enum class BlendMode : std::int32_t {
+    Normal = 0,
+    Multiply = 1,
+    Screen = 2,
+    Overlay = 3,
+    Darken = 4,
+    Lighten = 5,
+    ColorDodge = 6,
+    Add = 7,
+    SoftLight = 8,
+    Hue = 9,
+    Color = 10,
+};
 
 // Options d'affichage (n'affectent jamais les pixels du document).
 enum class GridType : std::int32_t { None = 0, Dots = 1, Squares = 2, Isometric = 3, Thirds = 4 };
@@ -50,6 +62,8 @@ struct StrokeStyle {
     bool erase = false;                // gomme : destination-out
     float hardness = 0.7f;             // dureté de la pointe (BrushParams::hardness)
     float grainStrength = 0.0f;        // grain papier ; un rendu peut l'ignorer (le CPU de référence l'ignore)
+    GrainAnchor grainAnchor = GrainAnchor::Stroke; // ancrage du grain (toile = corrélé entre traits)
+    float mixRatio = 0.0f;             // part de mélange sous-jacent après dépôt (gouache)
     bool alphaLock = false;            // verrou alpha : la fusion ne change pas l'alpha du calque actif
     // Mélange pigmentaire approché à la fusion : Kubelka-Munk par canal, en linéaire (sRGB → linéaire par
     // puissance 2,2). Pour chaque canal R : K/S = (1 − R)² / (2R) (R borné à [0,001 ; 1]) ;

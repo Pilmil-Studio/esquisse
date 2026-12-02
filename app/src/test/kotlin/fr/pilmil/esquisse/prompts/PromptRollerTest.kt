@@ -1,5 +1,6 @@
 package fr.pilmil.esquisse.prompts
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -8,15 +9,9 @@ import kotlin.random.Random
 class PromptRollerTest {
 
     @Test
-    fun catalogHasAtLeastThirtyBilingualPrompts() {
-        assertTrue(PromptCatalog.entries.size >= 30)
-        assertTrue(PromptCatalog.entries.all { it.fr.isNotBlank() && it.en.isNotBlank() })
-        assertEqualsSize(PromptCatalog.forLanguage("fr"), PromptCatalog.forLanguage("en"))
-    }
-
-    @Test
     fun rollerNeverRepeatsImmediately() {
-        val roller = PromptRoller(PromptCatalog.forLanguage("fr"), Random(42))
+        val prompts = (1..32).map { "Prompt $it" }
+        val roller = PromptRoller(prompts, Random(42))
         var prev = roller.next()
         repeat(500) {
             val next = roller.next()
@@ -25,7 +20,16 @@ class PromptRollerTest {
         }
     }
 
-    private fun assertEqualsSize(a: List<String>, b: List<String>) {
-        assertTrue(a.size == b.size && a.size >= 30)
+    @Test
+    fun singleItemRollerAlwaysReturnsSameItem() {
+        val roller = PromptRoller(listOf("Only prompt"), Random(0))
+        repeat(5) {
+            assertEquals("Only prompt", roller.next())
+        }
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun emptyCatalogIsRejected() {
+        PromptRoller<String>(emptyList())
     }
 }

@@ -1,26 +1,44 @@
 package fr.pilmil.esquisse.ui
 
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.input.PressureCurve
+import fr.pilmil.esquisse.prefs.AppLocaleManager
 import fr.pilmil.esquisse.prefs.Handedness
 import fr.pilmil.esquisse.prefs.UserPrefsData
 import kotlin.math.roundToInt
@@ -61,7 +79,12 @@ fun SettingsPopover(
             .width(330.dp)
             .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(20.dp)),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(14.dp)) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(14.dp),
+        ) {
             Text(
                 stringResource(R.string.settings_title),
                 color = EsquisseColors.StudioPaperDefault,
@@ -74,7 +97,7 @@ fun SettingsPopover(
             val displayMm = ((palmThresholdMm * 10f).roundToInt() / 10f)
             Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.palm_threshold_label), color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
-                Text("$displayMm mm", color = EsquisseColors.StudioAccent, fontSize = 12.sp)
+                Text(stringResource(R.string.palm_threshold_mm_fmt, displayMm.toString()), color = EsquisseColors.StudioAccent, fontSize = 12.sp)
             }
             Slider(value = palmThresholdMm, onValueChange = onPalmThresholdChange, valueRange = 2.0f..6.5f, colors = sliderColors)
 
@@ -144,10 +167,116 @@ fun SettingsPopover(
                     }
                 }
             }
+            LanguageSelectorRow()
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                AtelierChip(stringResource(R.string.help_gestures_button), false, onReplayGestures)
-                AtelierChip(stringResource(R.string.about_button), false, onShowAbout)
+                AtelierChip(stringResource(R.string.help_gestures_button), false, onClick = onReplayGestures)
+                AtelierChip(stringResource(R.string.about_button), false, onClick = onShowAbout)
             }
         }
     }
+}
+
+@Composable
+private fun LanguageSelectorRow() {
+    val context = LocalContext.current
+    val currentTag = AppLocaleManager.getCurrentLanguageTag(context)
+    val systemLabel = stringResource(R.string.settings_language_system)
+    val currentLabel = AppLocaleManager.labelForTag(currentTag, systemLabel)
+    var expanded by remember { mutableStateOf(false) }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            stringResource(R.string.settings_language_label),
+            color = EsquisseColors.StudioPaperDefault,
+            fontSize = 12.sp,
+        )
+        Box {
+            Surface(
+                color = EsquisseColors.StudioFloatingElevated,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(10.dp))
+                    .clickable { expanded = true },
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                ) {
+                    Text(
+                        currentLabel,
+                        color = EsquisseColors.StudioPaperDefault,
+                        fontSize = 12.sp,
+                    )
+                    Icon(
+                        Icons.Default.ArrowDropDown,
+                        contentDescription = null,
+                        tint = EsquisseColors.StudioMutedLight,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                containerColor = EsquisseColors.StudioFloatingBg,
+                modifier = Modifier.heightIn(max = 300.dp),
+            ) {
+                LanguageMenuItem(
+                    label = systemLabel,
+                    selected = currentTag.isEmpty(),
+                    onClick = {
+                        expanded = false
+                        if (currentTag.isNotEmpty()) AppLocaleManager.setLanguage(context, "")
+                    },
+                )
+                HorizontalDivider(color = EsquisseColors.StudioBorder)
+                AppLocaleManager.supportedLanguages.forEach { option ->
+                    LanguageMenuItem(
+                        label = option.nativeLabel,
+                        selected = currentTag == option.tag,
+                        onClick = {
+                            expanded = false
+                            if (currentTag != option.tag) AppLocaleManager.setLanguage(context, option.tag)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LanguageMenuItem(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    DropdownMenuItem(
+        text = {
+            Text(
+                label,
+                color = if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
+                fontSize = 13.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            )
+        },
+        trailingIcon = if (selected) {
+            {
+                Icon(
+                    Icons.Default.Check,
+                    contentDescription = null,
+                    tint = EsquisseColors.StudioAccent,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        } else {
+            null
+        },
+        onClick = onClick,
+    )
 }

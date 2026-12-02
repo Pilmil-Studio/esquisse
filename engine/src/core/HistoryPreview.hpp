@@ -37,6 +37,10 @@ public:
     HistoryPreviewCache& operator=(const HistoryPreviewCache&) = delete;
 
     int preview(int step, int maxSide, std::uint8_t* out, int* outW, int* outH);
+    int markers(std::vector<es_history_marker>& out);
+    int forkLayer(int step, int layerId);
+    int canSelectiveUndo(int step);
+    int selectiveUndo(int step);
 
     static constexpr std::size_t kMaxThumbs = 32;
     static constexpr std::size_t kMaxThumbBytes = 8u * 1024u * 1024u;

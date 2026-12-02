@@ -191,5 +191,93 @@ TEST(HistoryPreviewTest, SnapshotsRestoreUndoAndLayers) {
     ASSERT_EQ(e.closeDocument(), ES_OK);
 }
 
+TEST(HistoryPreviewTest, MarkersForkLayerSelectiveUndoAndTimelapseRange) {
+    esquisse::test::TempDir dir;
+    es_config cfg{};
+    cfg.canvas_w = 512;
+    cfg.canvas_h = 512;
+    cfg.budget_bytes = 32u * 1024u * 1024u;
+    CpuRenderBackend backend;
+    Engine e(cfg, &backend);
+    ASSERT_EQ(e.glInit(), ES_OK);
+    ASSERT_EQ(e.openDocument(dir.path().c_str()), ES_OK);
+
+    // Étape 1 : trait 0 (gauche)
+    stroke(e, 0);
+    // Étape 2 : ajout calque
+    const int l2 = e.addLayer(1);
+    ASSERT_GT(l2, 0);
+    // Étape 3 : trait 1 (sur l2)
+    stroke(e, 1);
+    // Étape 4 : remplissage sur l2
+    ASSERT_EQ(e.fill(200.f, 200.f, 0xFF336699u, 0.1f, 0, false), ES_OK);
+    // Étape 5 : trait 2 sur l2
+    stroke(e, 2);
+
+    const int markerCount = e.historyMarkers(nullptr, 0);
+    ASSERT_GE(markerCount, 2);
+    std::vector<es_history_marker> markers(static_cast<std::size_t>(markerCount));
+    ASSERT_EQ(e.historyMarkers(markers.data(), markerCount), markerCount);
+    EXPECT_EQ(markers[0].kind, ES_HISTORY_MARKER_LAYER_ADD);
+    EXPECT_EQ(markers[0].step, 2);
+    EXPECT_EQ(markers[1].kind, ES_HISTORY_MARKER_FILL);
+    EXPECT_EQ(markers[1].step, 4);
+
+    // Annulation sélective : interdite sur l'ajout de calque (étape 2), autorisée sur le trait 1 (étape 3).
+    EXPECT_EQ(e.historyCanSelectiveUndo(2), 0);
+    EXPECT_EQ(e.historyCanSelectiveUndo(3), 1);
+
+    // Fork d'un calque seul depuis l'étape 3 (avant le remplissage de l'étape 4).
+    const int forkedId = e.historyForkLayer(3, l2);
+    ASSERT_GT(forkedId, 0);
+    // Annuler le fork pour revenir à l'état à 5 étapes avant de tester selectiveUndo.
+    ASSERT_EQ(e.undo(), 1);
+
+    // Capturer l'image attendue si on retire l'étape 3.
+    std::vector<std::uint8_t> beforeSelUndo(128u * 128u * 4u);
+    int w = 0, h = 0;
+    ASSERT_EQ(e.renderThumbnail(128, beforeSelUndo.data(), &w, &h), ES_OK);
+
+    ASSERT_EQ(e.historySelectiveUndo(3), ES_OK);
+    std::vector<std::uint8_t> afterSelUndo(beforeSelUndo.size());
+    ASSERT_EQ(e.renderThumbnail(128, afterSelUndo.data(), &w, &h), ES_OK);
+    EXPECT_NE(afterSelUndo, beforeSelUndo);
+
+    // L'annulation sélective est elle-même annulable par Undo.
+    ASSERT_EQ(e.undo(), 1);
+    std::vector<std::uint8_t> afterUndo(beforeSelUndo.size());
+    ASSERT_EQ(e.renderThumbnail(128, afterUndo.data(), &w, &h), ES_OK);
+    EXPECT_EQ(afterUndo, beforeSelUndo);
+
+    // Redo rétablit l'annulation sélective.
+    ASSERT_EQ(e.redo(), 1);
+    std::vector<std::uint8_t> afterRedo(beforeSelUndo.size());
+    ASSERT_EQ(e.renderThumbnail(128, afterRedo.data(), &w, &h), ES_OK);
+    EXPECT_EQ(afterRedo, afterSelUndo);
+
+    // Timelapse borné sur [2..4].
+    ASSERT_EQ(e.timelapseOpenRange(64, 1, 2, 4), ES_OK);
+    std::vector<std::uint8_t> frame(64u * 64u * 4u);
+    int frames = 0;
+    while (true) {
+        const int nrc = e.timelapseNext(frame.data(), &w, &h);
+        ASSERT_GE(nrc, 0);
+        if (nrc == 0) break;
+        ++frames;
+    }
+    e.timelapseClose();
+    EXPECT_EQ(frames, 2);
+
+    // Rejeu complet après fermeture/réouverture.
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+    Engine e2(cfg, &backend);
+    ASSERT_EQ(e2.glInit(), ES_OK);
+    ASSERT_EQ(e2.openDocument(dir.path().c_str()), ES_OK);
+    std::vector<std::uint8_t> reopened(beforeSelUndo.size());
+    ASSERT_EQ(e2.renderThumbnail(128, reopened.data(), &w, &h), ES_OK);
+    EXPECT_EQ(reopened, afterSelUndo);
+    ASSERT_EQ(e2.closeDocument(), ES_OK);
+}
+
 } // namespace
 } // namespace esquisse
