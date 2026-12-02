@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -44,6 +46,7 @@ import fr.pilmil.esquisse.prefs.UserPrefsData
 import kotlin.math.roundToInt
 
 /** Petit panneau Réglages : options d'entrée (stylet, paume, corde tirée, QuickShape) et côté des curseurs. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsPopover(
     stylusOnlyMode: Boolean,
@@ -67,6 +70,7 @@ fun SettingsPopover(
     onShadingAngleChange: (Float) -> Unit = {},
     onPressureCurveChange: (PressureCurve) -> Unit = {},
     onReplayGestures: () -> Unit,
+    onShowGuide: () -> Unit = {},
     onShowAbout: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -169,7 +173,12 @@ fun SettingsPopover(
                 }
             }
             LanguageSelectorRow()
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                AtelierChip(stringResource(R.string.guide_button), false, onClick = onShowGuide)
                 AtelierChip(stringResource(R.string.help_gestures_button), false, onClick = onReplayGestures)
                 AtelierChip(stringResource(R.string.about_button), false, onClick = onShowAbout)
             }

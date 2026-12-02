@@ -1,35 +1,35 @@
 package fr.pilmil.esquisse
 
 import android.content.Context
+import android.graphics.Color
 import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
-import android.view.Choreographer
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
 import fr.pilmil.esquisse.engine.DeviceProfile
+import fr.pilmil.esquisse.library.LibraryRepository
 import fr.pilmil.esquisse.prefs.AppLocaleManager
+import fr.pilmil.esquisse.prefs.UserPreferencesStore
 import fr.pilmil.esquisse.ui.EsquisseApp
-import fr.pilmil.esquisse.ui.EsquisseSplashOverlay
-
-private fun logSplashTiming(label: String) {
-    val now = SystemClock.elapsedRealtime()
-    val sinceProc = now - Process.getStartElapsedRealtime()
-    Log.i("EsqSplashDiag", "+${sinceProc}ms $label")
-}
+import fr.pilmil.esquisse.ui.SplashOverlayView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * Activité principale d'Esquisse.
@@ -37,76 +37,115 @@ private fun logSplashTiming(label: String) {
 class MainActivity : ComponentActivity() {
 
     private var canvasViewRef: EsquisseCanvasView? = null
-    private var loggedCompose = false
+    private val startupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var splashDone = false
+    private var appMounted = false
+    private var rootLayout: FrameLayout? = null
+    private var splashView: SplashOverlayView? = null
+    private var externalSplashActive by mutableStateOf(true)
 
     override fun attachBaseContext(newBase: Context) {
-        logSplashTiming("attachBaseContext.start")
-        val wrapped = AppLocaleManager.wrapContext(newBase)
-        logSplashTiming("attachBaseContext.afterWrap")
-        super.attachBaseContext(wrapped)
-        logSplashTiming("attachBaseContext.afterSuper")
+        super.attachBaseContext(AppLocaleManager.wrapContext(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        logSplashTiming("onCreate.start")
+        if (BuildConfig.DIAGNOSTIC_LOGS) {
+            val ms = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()
+            Log.i("EsqStart", "+${ms}ms MainActivity.onCreate")
+        }
         super.onCreate(savedInstanceState)
-        logSplashTiming("onCreate.afterSuper")
-        enableEdgeToEdge()
-        logSplashTiming("onCreate.afterEdgeToEdge")
+        val lightBar = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = lightBar, navigationBarStyle = lightBar)
+
+        val launchNewSketch = intent?.action == ACTION_NEW_SKETCH
+        splashDone = savedInstanceState?.getBoolean(STATE_SPLASH_DONE) == true
+        externalSplashActive = !splashDone
+
         // Classe de l'appareil (évolution 17) : une fois, sur un thread de fond ; modeste en attendant.
         DeviceProfile.startResolve(this)
-        val launchNewSketch = intent?.action == ACTION_NEW_SKETCH
-        logSplashTiming("onCreate.beforeSetContent")
-        setContent {
-            if (!loggedCompose) logSplashTiming("setContent.composeStart")
-            MaterialTheme {
-                if (!loggedCompose) logSplashTiming("setContent.insideMaterialTheme")
-                var showSplash by rememberSaveable { mutableStateOf(true) }
-                var mountApp by remember { mutableStateOf(!showSplash) }
-                Box(modifier = Modifier.fillMaxSize()) {
-                    if (mountApp) {
-                        logSplashTiming("setContent.mountAppCompose")
-                        EsquisseApp(
-                            launchNewSketch = launchNewSketch,
-                            onCanvasCreated = { canvasViewRef = it },
-                        )
+        // Préchauffe préférences DataStore et index des carnets en IO pendant l'animation du splash.
+        val appContext = applicationContext
+        startupScope.launch {
+            runCatching { UserPreferencesStore(appContext).preferencesFlow.first() }
+            runCatching { LibraryRepository(appContext.filesDir).listCarnets() }
+            if (launchNewSketch) {
+                runCatching { System.loadLibrary("esquisse") }
+            }
+        }
+
+        val container = FrameLayout(this)
+        rootLayout = container
+        setContentView(container)
+
+        if (splashDone) {
+            mountComposeApp(launchNewSketch)
+        } else {
+            val overlay = SplashOverlayView(
+                context = this,
+                onAnimationSettled = { mountComposeApp(launchNewSketch) },
+                onFinished = {
+                    splashDone = true
+                    externalSplashActive = false
+                    val view = splashView
+                    splashView = null
+                    if (view != null) {
+                        container.removeView(view)
                     }
-                    if (showSplash) {
-                        EsquisseSplashOverlay(
-                            onAnimationSettled = {
-                                logSplashTiming("splash.onAnimationSettled")
-                                mountApp = true
-                            },
-                            onFinished = {
-                                logSplashTiming("splash.onFinished")
-                                showSplash = false
-                            },
-                        )
-                    }
-                }
-                SideEffect {
-                    if (!loggedCompose) {
-                        loggedCompose = true
-                        logSplashTiming("setContent.firstSideEffect")
-                    }
+                },
+            )
+            splashView = overlay
+            container.addView(
+                overlay,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
+    }
+
+    private fun mountComposeApp(launchNewSketch: Boolean) {
+        if (appMounted || isFinishing || isDestroyed) return
+        appMounted = true
+        val container = rootLayout ?: return
+        val composeView = ComposeView(this).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                MaterialTheme {
+                    EsquisseApp(
+                        launchNewSketch = launchNewSketch,
+                        onCanvasCreated = { canvasViewRef = it },
+                        showOpeningVeil = false,
+                        externalSplashActive = externalSplashActive,
+                        onInitialScreenReady = {
+                            if (BuildConfig.DIAGNOSTIC_LOGS) {
+                                val ms = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()
+                                Log.i("EsqStart", "+${ms}ms app.initialScreenReady")
+                            }
+                            splashView?.markAppReady()
+                        },
+                    )
                 }
             }
         }
-        logSplashTiming("onCreate.afterSetContent")
-        Choreographer.getInstance().postFrameCallback {
-            logSplashTiming("choreographer.frame1Callback")
-        }
+        container.addView(
+            composeView,
+            0,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
     }
 
-    override fun onResume() {
-        logSplashTiming("onResume.start")
-        super.onResume()
-        logSplashTiming("onResume.end")
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_SPLASH_DONE, splashDone)
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        logSplashTiming("onWindowFocusChanged($hasFocus)")
+    override fun onDestroy() {
+        startupScope.cancel()
+        super.onDestroy()
     }
 
     override fun onTrimMemory(level: Int) {
@@ -116,8 +155,6 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val ACTION_NEW_SKETCH = "fr.pilmil.esquisse.ACTION_NEW_SKETCH"
-        init {
-            logSplashTiming("MainActivity.<clinit>")
-        }
+        private const val STATE_SPLASH_DONE = "esquisse_splash_done"
     }
 }

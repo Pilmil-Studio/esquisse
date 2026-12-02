@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Installer Esquisse sur Android</title>
+<meta name="description" content="Installer Esquisse : les trois étapes du test sur Google Play, ou le fichier APK à télécharger depuis GitHub.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Installer Esquisse sur Android">
+<meta property="og:description" content="Installer Esquisse : les trois étapes du test sur Google Play, ou le fichier APK à télécharger depuis GitHub.">
+<meta property="og:url" content="https://pilmil-studio.github.io/esquisse/testeur.html">
+<meta property="og:image" content="https://pilmil-studio.github.io/esquisse/icon-512.png">
+<link rel="canonical" href="https://pilmil-studio.github.io/esquisse/testeur.html">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="pilmil.css">
+<style>
+:root { --pm-accent:#1E6B7B; --pm-on-accent:#FFFFFF; --pm-bg:#F7F4EE; --pm-surface:#FFFDF9; --pm-fg:#181A1F; --pm-muted:#565B64; --pm-line:#DDD6C8; }
+@media (prefers-color-scheme: dark) { :root { --pm-accent:#67C3D4; --pm-on-accent:#0F1416; --pm-bg:#161719; --pm-surface:#1E2023; --pm-fg:#F0EEE9; --pm-muted:#A3A8B2; --pm-line:#2B2E35; } }
+:root { --bg:#F7F4EE; --fg:#181A1F; --muted:#565B64; --line:#DDD6C8; --accent:#1E6B7B; --accent-solid:#1E6B7B; --warm:#B85D38; --on-accent:#FFFFFF;
+  --sans:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; color-scheme:light;
+  --step--1:clamp(.875rem,.85rem + .12vw,.9375rem); --step-0:clamp(1.0625rem,1.03rem + .15vw,1.125rem); --step-1:clamp(1.125rem,1.07rem + .25vw,1.25rem);
+  --step-2:clamp(1.25rem,1.15rem + .5vw,1.5rem); --step-3:clamp(1.6rem,1.3rem + 1.4vw,2.3rem);
+  --space-1:.5rem; --space-2:.75rem; --space-3:1rem; --space-4:1.5rem; --space-5:2.5rem;
+  --radius-s:8px; --border:1px solid var(--line); }
+@media (prefers-color-scheme: dark) { :root { --bg:#161719; --fg:#F0EEE9; --muted:#A3A8B2; --line:#2B2E35; --accent:#67C3D4; --accent-solid:#1E6B7B; --warm:#E08E6B; color-scheme:dark; } }
+* { box-sizing:border-box; }
+body { margin:0; background-color:var(--bg);
+  background-image:radial-gradient(48rem 34rem at 92% -6%, color-mix(in srgb,var(--accent-solid) 20%,transparent), transparent 62%),
+    radial-gradient(44rem 32rem at -8% 24%, color-mix(in srgb,var(--warm) 12%,transparent), transparent 62%);
+  background-repeat:no-repeat; color:var(--fg); font-family:var(--sans); font-size:var(--step-0); line-height:1.6; }
+a { color:inherit; }
+:focus-visible { outline:3px solid var(--accent); outline-offset:3px; border-radius:6px; }
+.wrap { max-width:1060px; margin:0 auto; padding-inline:var(--space-3); }
+.top { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); padding-block:var(--space-2); flex-wrap:wrap; }
+.brand { display:inline-flex; align-items:center; gap:.6rem; min-height:44px; font-family:var(--pm-display); font-weight:700; font-size:var(--step-2); text-decoration:none; }
+.brand img { width:36px; height:36px; border-radius:9px; }
+.nav { display:flex; gap:var(--space-3) var(--space-4); flex-wrap:wrap; font-size:var(--step--1); color:var(--muted); }
+.nav a { display:inline-flex; align-items:center; min-height:44px; text-decoration:none; }
+.nav a:hover { color:var(--fg); text-decoration:underline; }
+h1,h2 { font-family:var(--pm-display); text-wrap:balance; }
+.doc { max-width:44em; padding-block:var(--space-4) var(--space-5); }
+.doc h1 { font-size:var(--step-3); margin-bottom:var(--space-1); }
+.doc h2 { font-size:var(--step-2); margin:var(--space-5) 0 var(--space-1); }
+.doc p,.doc li { color:var(--muted); }
+.doc strong { color:var(--fg); }
+.doc li { margin-bottom:8px; }
+.doc code { font-size:.92em; padding:.1em .35em; border-radius:4px; background:color-mix(in srgb,var(--fg) 7%,transparent); color:var(--fg); }
+.foot { border-top:var(--border); padding-top:var(--space-4); color:var(--muted); font-size:var(--step--1); }
+.foot .pm-wrap > p { margin:0 0 var(--space-3); line-height:2.4; }
+.foot > .pm-wrap > p a { color:var(--fg); display:inline-block; line-height:1.2; padding-block:12px; margin-block:-12px; }
+.foot .pm-brand { color:var(--fg); }
+.skip { position:absolute; left:var(--space-3); top:-4rem; z-index:10; display:inline-flex; align-items:center; min-height:44px; padding:0 var(--space-3); border-radius:var(--radius-s); background:var(--accent-solid); color:var(--on-accent); font-weight:700; text-decoration:none; }
+.skip:focus { top:var(--space-1); }
+</style>
+</head>
+<body>
+<a class="skip" href="#contenu">Aller au contenu</a>
+<header class="wrap top">
+  <a class="brand" href="./"><img src="icone-128.png" alt="" width="36" height="36">Esquisse</a>
+  <nav class="nav" aria-label="Navigation">
+    <a href="./">L'appli</a>
+    <a href="sources.html">Sources</a>
+    <a href="confidentialite.html">Confidentialité</a>
+  </nav>
+</header>
+<main class="wrap doc" id="contenu">
+  <h1>Installer Esquisse</h1>
+  <p>Deux voies, sur une tablette ou un téléphone Android (version 10 ou plus) : l'essai sur Google Play, en trois étapes, ou l'<a href="#apk">installation directe du fichier APK</a>.</p>
+  <p>Esquisse est en test sur Google Play. Tant que la sortie publique n'a pas eu lieu, le bouton « Installer » n'apparaît que pour les comptes Google inscrits au test. Suivez les trois étapes dans l'ordre, avec le compte Google <strong>connecté au Play Store de votre appareil</strong>.</p>
+
+  <h2>1. Rejoindre le groupe de testeurs</h2>
+  <p>Sur la page du groupe <code>testeurs-pilmil</code>, rejoignez le groupe, puis confirmez. La prise en compte par le Play Store peut demander un peu de temps.</p>
+  <div class="pm-actions"><a class="pm-btn" href="https://groups.google.com/g/testeurs-pilmil">Rejoindre le groupe Google</a></div>
+
+  <h2>2. Accepter le test</h2>
+  <p>Ouvrez la page du test avec le même compte et choisissez de devenir testeur. Si la page affiche une erreur, l'étape 1 n'est peut-être pas encore prise en compte : attendez un peu et réessayez.</p>
+  <div class="pm-actions"><a class="pm-btn" href="https://play.google.com/apps/testing/fr.esquisse.app">Devenir testeur ou testeuse</a></div>
+
+  <h2>3. Installer depuis Google Play</h2>
+  <p>Ouvrez la fiche et appuyez sur « Installer ». Si la fiche est introuvable, revenez à l'étape 2 et vérifiez le compte utilisé.</p>
+  <div class="pm-actions"><a class="pm-btn" href="https://play.google.com/store/apps/details?id=fr.esquisse.app">Ouvrir la fiche Google Play</a></div>
+
+  <h2 id="apk">Installation directe (APK)</h2>
+  <p>Sans passer par le Play Store, téléchargez le fichier <code>Esquisse-….apk</code> depuis GitHub. Android vous demandera d'autoriser l'installation d'applications venant de votre navigateur : c'est l'avertissement habituel hors du Play Store.</p>
+  <div class="pm-actions">
+    <a class="pm-btn" href="https://github.com/Pilmil-Studio/esquisse/releases/latest">Ouvrir la dernière version</a>
+  </div>
+
+  <h2>Ça ne marche pas ?</h2>
+  <ul>
+    <li>Vérifiez le compte Google actif dans le Play Store : il doit être celui qui a rejoint le groupe.</li>
+    <li>Si Android refuse l'installation parce qu'Esquisse est déjà présente, exportez d'abord les carnets à conserver : la désinstallation les efface.</li>
+    <li>Écrivez à <a href="mailto:pilmil.studio@proton.me?subject=Tester%20Esquisse">pilmil.studio@proton.me</a> en indiquant l'étape qui bloque.</li>
+  </ul>
+</main>
+<footer class="foot">
+  <div class="pm-wrap">
+    <p class="links"><a href="./">L'appli</a> · <a href="confidentialite.html">Confidentialité</a> · <a href="sources.html">Sources</a> · <a href="https://github.com/Pilmil-Studio/esquisse">Code source</a> · <a href="https://github.com/Pilmil-Studio/esquisse/blob/main/LICENSE">Licence MPL-2.0</a> · Contact : pilmil.studio@proton.me</p>
+    <div class="pm-brand">
+      <p><img src="pilmil-logo.svg" alt="" width="22" height="22">Une application Pilmil Studio</p>
+      <a href="https://pilmil-studio.github.io/">Découvrir toutes nos applications hors ligne →</a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

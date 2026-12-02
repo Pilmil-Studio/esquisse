@@ -38,11 +38,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -171,6 +168,7 @@ fun GalleryScreen(
 
     var activePrompt by remember { mutableStateOf<String?>(null) }
     var showHelpDialog by remember { mutableStateOf(false) }
+    var showGuideDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showNewCarnetDialog by remember { mutableStateOf(false) }
     var showCustomFeuilletDialog by remember { mutableStateOf(false) }
@@ -739,6 +737,14 @@ fun GalleryScreen(
                     TextButton(
                         onClick = {
                             showHelpDialog = false
+                            showGuideDialog = true
+                        },
+                    ) {
+                        Text(stringResource(R.string.guide_button), color = EsquisseColors.StationeryAccent)
+                    }
+                    TextButton(
+                        onClick = {
+                            showHelpDialog = false
                             showAboutDialog = true
                         },
                     ) {
@@ -754,6 +760,10 @@ fun GalleryScreen(
 
     if (showAboutDialog) {
         AboutDialog(onDismiss = { showAboutDialog = false })
+    }
+
+    if (showGuideDialog) {
+        UserGuideDialog(onDismiss = { showGuideDialog = false })
     }
 
     if (showNewCarnetDialog) {

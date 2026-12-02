@@ -507,3 +507,89 @@ fun IcebreakerComposeOverlay(
         }
     }
 }
+
+/**
+ * Infobulle non bloquante de découverte rapide (4 astuces parcourables ou fermables à tout moment).
+ */
+@Composable
+fun OnboardingTooltipsCard(
+    tipIndex: Int,
+    onNext: () -> Unit,
+    onDismiss: () -> Unit,
+    onOpenGuide: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tips = listOf(
+        R.string.onboarding_tip_1_title to R.string.onboarding_tip_1_body,
+        R.string.onboarding_tip_2_title to R.string.onboarding_tip_2_body,
+        R.string.onboarding_tip_3_title to R.string.onboarding_tip_3_body,
+        R.string.onboarding_tip_4_title to R.string.onboarding_tip_4_body,
+    )
+    val safeIndex = tipIndex.coerceIn(0, tips.lastIndex)
+    val (titleId, bodyId) = tips[safeIndex]
+    val isLast = safeIndex == tips.lastIndex
+
+    Surface(
+        color = EsquisseColors.StudioFloatingBg,
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier
+            .widthIn(max = 520.dp)
+            .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(16.dp)),
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = stringResource(R.string.onboarding_tip_step, safeIndex + 1, tips.size) +
+                        " · " + stringResource(titleId),
+                    color = EsquisseColors.StudioAccent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = stringResource(R.string.onboarding_tip_close),
+                    tint = EsquisseColors.StudioMutedLight,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onDismiss),
+                )
+            }
+            Text(
+                text = stringResource(bodyId),
+                color = EsquisseColors.StudioPaperDefault,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                TextButton(onClick = onOpenGuide) {
+                    Text(
+                        text = stringResource(R.string.onboarding_tip_open_guide),
+                        color = EsquisseColors.StudioMutedLight,
+                        fontSize = 12.sp,
+                    )
+                }
+                TextButton(onClick = if (isLast) onDismiss else onNext) {
+                    Text(
+                        text = stringResource(if (isLast) R.string.onboarding_tip_close else R.string.onboarding_tip_next),
+                        color = EsquisseColors.StudioAccent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+    }
+}

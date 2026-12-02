@@ -4,7 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,34 +25,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AddPhotoAlternate
-import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.DragHandle
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.FilterBAndW
-import androidx.compose.material.icons.filled.Flip
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.FormatColorFill
-import androidx.compose.material.icons.filled.Gesture
-import androidx.compose.material.icons.filled.GridOn
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.TextFields
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -65,10 +42,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -305,49 +284,51 @@ private fun LayersTab(controller: AtelierController) {
         }
     }
     display.forEachIndexed { index, layer ->
-        val dragging = dragId == layer.id
-        Column(
-            modifier = Modifier
-                .zIndex(if (dragging) 1f else 0f)
-                .offset { IntOffset(0, if (dragging) dragDy.roundToInt() else 0) },
-        ) {
-            LayerRow(
-                layer = layer,
-                active = layer.id == controller.activeLayerId,
-                thumb = controller.thumbs[layer.id],
-                dragging = dragging,
-                onSelect = { controller.selectLayer(layer.id) },
-                onToggleVisible = { controller.updateLayer(layer.copy(visible = !layer.visible)) },
-                onMore = { expandedId = if (expandedId == layer.id) -1 else layer.id },
-                onDragStart = { dragId = layer.id; dragDy = 0f },
-                onDrag = { dragDy += it },
-                onDragEnd = {
-                    val to = (index + (dragDy / rowPx).roundToInt()).coerceIn(0, display.size - 1)
-                    dragId = -1
-                    dragDy = 0f
-                    if (to != index) controller.moveLayer(index, to)
-                },
-            )
-            if (expandedId == layer.id && !dragging) {
-                LayerDetails(
+        key(layer.id) {
+            val dragging = dragId == layer.id
+            Column(
+                modifier = Modifier
+                    .zIndex(if (dragging) 1f else 0f)
+                    .offset { IntOffset(0, if (dragging) dragDy.roundToInt() else 0) },
+            ) {
+                LayerRow(
                     layer = layer,
-                    canDelete = display.size > 1,
-                    canMergeDown = index < display.lastIndex,
-                    onChange = { controller.updateLayer(it) },
-                    onRename = { controller.renameLayer(layer.id, it) },
-                    onDuplicate = { controller.duplicateLayer(layer.id) },
-                    onMergeDown = { controller.mergeLayerDown(layer.id) },
-                    onClear = { controller.clearLayer(layer.id) },
-                    onFlipH = { controller.flipLayer(layer.id, true) },
-                    onFlipV = { controller.flipLayer(layer.id, false) },
-                    isReference = controller.referenceLayerId == layer.id,
-                    onToggleReference = { controller.toggleReferenceLayer(layer.id) },
-                    onAdjust = { h, s, l, c, b ->
-                        controller.selectLayer(layer.id)
-                        controller.adjustActiveLayer(h, s, l, c, b)
+                    active = layer.id == controller.activeLayerId,
+                    thumb = controller.thumbs[layer.id],
+                    dragging = dragging,
+                    onSelect = { controller.selectLayer(layer.id) },
+                    onToggleVisible = { controller.updateLayer(layer.copy(visible = !layer.visible)) },
+                    onMore = { expandedId = if (expandedId == layer.id) -1 else layer.id },
+                    onDragStart = { dragId = layer.id; dragDy = 0f },
+                    onDrag = { dragDy += it },
+                    onDragEnd = {
+                        val to = (index + (dragDy / rowPx).roundToInt()).coerceIn(0, display.size - 1)
+                        dragId = -1
+                        dragDy = 0f
+                        if (to != index) controller.moveLayer(index, to)
                     },
-                    onDelete = { toDelete = layer },
                 )
+                if (expandedId == layer.id && !dragging) {
+                    LayerDetails(
+                        layer = layer,
+                        canDelete = display.size > 1,
+                        canMergeDown = index < display.lastIndex,
+                        onChange = { controller.updateLayer(it) },
+                        onRename = { controller.renameLayer(layer.id, it) },
+                        onDuplicate = { controller.duplicateLayer(layer.id) },
+                        onMergeDown = { controller.mergeLayerDown(layer.id) },
+                        onClear = { controller.clearLayer(layer.id) },
+                        onFlipH = { controller.flipLayer(layer.id, true) },
+                        onFlipV = { controller.flipLayer(layer.id, false) },
+                        isReference = controller.referenceLayerId == layer.id,
+                        onToggleReference = { controller.toggleReferenceLayer(layer.id) },
+                        onAdjust = { h, s, l, c, b ->
+                            controller.selectLayer(layer.id)
+                            controller.adjustActiveLayer(h, s, l, c, b)
+                        },
+                        onDelete = { toDelete = layer },
+                    )
+                }
             }
         }
     }
@@ -391,16 +372,22 @@ private fun LayerRow(
             .border(if (active) 1.5.dp else 0.dp, if (active) EsquisseColors.StudioAccent else Color.Transparent, shape)
             .clickable(role = Role.Button, onClick = onSelect),
     ) {
+        val currentOnDragStart by rememberUpdatedState(onDragStart)
+        val currentOnDrag by rememberUpdatedState(onDrag)
+        val currentOnDragEnd by rememberUpdatedState(onDragEnd)
         Box(
             modifier = Modifier
                 .size(48.dp)
                 .semantics { contentDescription = "" }
                 .pointerInput(layer.id) {
-                    detectDragGesturesAfterLongPress(
-                        onDragStart = { onDragStart() },
-                        onDrag = { change, amount -> change.consume(); onDrag(amount.y) },
-                        onDragEnd = onDragEnd,
-                        onDragCancel = onDragEnd,
+                    detectVerticalDragGestures(
+                        onDragStart = { currentOnDragStart() },
+                        onVerticalDrag = { change, dragAmount ->
+                            change.consume()
+                            currentOnDrag(dragAmount)
+                        },
+                        onDragEnd = { currentOnDragEnd() },
+                        onDragCancel = { currentOnDragEnd() },
                     )
                 },
             contentAlignment = Alignment.Center,

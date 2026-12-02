@@ -504,4 +504,54 @@
     <string name="palette_add_color">Add active color</string>
     <string name="palette_empty_drawing">Empty drawing</string>
     <string name="palette_unreadable">Unreadable palette file</string>
+
+    <!-- Onboarding tooltips & User Guide -->
+    <string name="onboarding_tip_step">Tip %1$d/%2$d</string>
+    <string name="onboarding_tip_next">Next</string>
+    <string name="onboarding_tip_close">Got it</string>
+    <string name="onboarding_tip_open_guide">Open guide</string>
+    <string name="onboarding_tip_1_title">Brushes &amp; side sliders</string>
+    <string name="onboarding_tip_1_body">Tap the brush pill to pick from 16 brushes or edit your own. Slide the side bars for size and opacity.</string>
+    <string name="onboarding_tip_2_title">QuickShape &amp; eyedropper</string>
+    <string name="onboarding_tip_2_body">Hold ~0.5 s at the end of a stroke to straighten into a line, circle or rectangle. Long press anywhere to pick a color.</string>
+    <string name="onboarding_tip_3_title">Tracing a photo &amp; layers</string>
+    <string name="onboarding_tip_3_body">Open Studio → Files → Photo (As is or Extract line), lower its layer opacity, then add a layer above to draw over it.</string>
+    <string name="onboarding_tip_4_title">Exports &amp; offline backup</string>
+    <string name="onboarding_tip_4_body">Export ORA, PNG, JPG, PDF notebooks or MP4 timelapses, and back up your work offline in a .pilmil vault.</string>
+
+    <string name="guide_button">User guide</string>
+    <string name="guide_title">User guide</string>
+    <string name="guide_close">Close</string>
+    <string name="guide_tab_gestures">Gestures &amp; Shapes</string>
+    <string name="guide_tab_tracing">Layers &amp; Tracing</string>
+    <string name="guide_tab_brushes">Brushes &amp; Colors</string>
+    <string name="guide_tab_studio">Studio &amp; Exports</string>
+    <string name="guide_clear_canvas">Clear</string>
+
+    <string name="guide_gestures_intro">Essential touch &amp; stylus gestures:</string>
+    <string name="guide_gestures_list">• 1 finger: draw\n• 2 fingers pinch/drag/rotate: zoom, pan &amp; rotate canvas\n• 2-finger tap: undo  •  3-finger tap: redo\n• Long press (still): eyedropper with loupe\n• Hold ~0.5 s at end of stroke: QuickShape (line, arc, circle, ellipse, rectangle, triangle)\n• 2nd finger while holding QuickShape: lock 15° / circle / square</string>
+    <string name="guide_qs_canvas_title">Test QuickShape here</string>
+    <string name="guide_qs_canvas_hint">Draw a line, circle or rectangle and hold still ~0.5 s at the end</string>
+    <string name="guide_qs_detected">Detected: %1$s</string>
+    <string name="guide_qs_none">Draw &amp; hold ~0.5 s</string>
+    <string name="guide_qs_line">Line</string>
+    <string name="guide_qs_circle">Circle / Ellipse</string>
+    <string name="guide_qs_rect">Rectangle</string>
+    <string name="guide_qs_raw">Free stroke (try straighter or closed)</string>
+
+    <string name="guide_tracing_title">How to trace over an image (with or without contours)</string>
+    <string name="guide_tracing_steps">1. Open Studio → Files → Photo.\n2. Pick As is (full photo) or Extract line (contours only) to place it on a new layer.\n3. In Studio → Layers, lower that layer opacity and tap + to create a drawing layer above it.\n4. Optional: Studio → Tools → Reference opens a floating image window next to your canvas.</string>
+    <string name="guide_tracing_canvas_title">Test tracing over a layer</string>
+    <string name="guide_tracing_mode_photo">As is</string>
+    <string name="guide_tracing_mode_contours">Extracted contours</string>
+    <string name="guide_tracing_opacity">Model opacity: %1$d%%</string>
+
+    <string name="guide_brushes_title">Brushes, pressure &amp; color palettes</string>
+    <string name="guide_brushes_body">• 16 presets (graphite, ink, charcoal, gouache, watercolor, airbrush, smudge) + custom .esqbrush editor (tap the edit icon in the brush popover).\n• Without an active stylus, speed and pause simulate pressure; enable Tilt shading in Settings to shade with the side of the tip.\n• Color popover: wheel, HSB sliders, harmonies, recent colors, custom palettes, .gpl import and dominant colors from a photo.</string>
+    <string name="guide_brushes_canvas_title">Test speed-sensitive stroke</string>
+    <string name="guide_brushes_canvas_hint">Draw slowly (thick) then quickly (thin)</string>
+    <string name="guide_brushes_size">Size</string>
+
+    <string name="guide_studio_title">Studio tabs &amp; open formats</string>
+    <string name="guide_studio_body">• Layers: opacity, visibility, alpha lock, clipping mask, blend modes (Multiply, Screen, Lighten, Overlay), duplicate, merge down, reference layer for Fill, HSB/contrast adjustments.\n• Tools: Lasso &amp; transform, Flood Fill (tolerance &amp; gap closing), Axial/Radial Symmetry, Perspective &amp; Ruler/Ellipse guides, Text, Frame animation.\n• Canvas: Instant flip, Grayscale preview, tinted paper &amp; grids, non-linear History timeline, Free Sketch timer (2–5 min).\n• Files: Import ORA/PSD/Photo, Export ORA/PNG/JPG/PDF/MP4 timelapse, offline .pilmil encrypted vault.</string>
 </resources>

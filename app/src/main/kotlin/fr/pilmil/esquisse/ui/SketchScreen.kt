@@ -62,10 +62,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Redo
-import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -400,6 +397,9 @@ fun SketchScreen(
     var fillRefAll by rememberSaveable { mutableStateOf(false) }
     var historyOpen by rememberSaveable { mutableStateOf(false) }
     var showAboutDialog by rememberSaveable { mutableStateOf(false) }
+    var showGuideDialog by rememberSaveable { mutableStateOf(false) }
+    var showOnboardingTips by rememberSaveable { mutableStateOf(true) }
+    var onboardingTipIndex by rememberSaveable { mutableIntStateOf(0) }
     var sheetReady by remember(docDir) { mutableStateOf(false) }
     var sizeDragging by remember { mutableStateOf(false) }
     var opacityDragging by remember { mutableStateOf(false) }
@@ -1828,7 +1828,13 @@ fun SketchScreen(
                                         onPressureCurveChange = callbacks.onPressureCurveChange,
                                         onReplayGestures = {
                                             activePopover = ActivePopover.NONE
+                                            onboardingTipIndex = 0
+                                            showOnboardingTips = true
                                             callbacks.onReplayGestures()
+                                        },
+                                        onShowGuide = {
+                                            activePopover = ActivePopover.NONE
+                                            showGuideDialog = true
                                         },
                                         onShowAbout = {
                                             activePopover = ActivePopover.NONE
@@ -1917,6 +1923,15 @@ fun SketchScreen(
                             state = onboardingState,
                             onFinish = callbacks.onFinishSandbox,
                         )
+                        if (showOnboardingTips) {
+                            Spacer(modifier = Modifier.height(PilmilSpacing.xs))
+                            OnboardingTooltipsCard(
+                                tipIndex = onboardingTipIndex,
+                                onNext = { onboardingTipIndex = (onboardingTipIndex + 1).coerceAtMost(3) },
+                                onDismiss = { showOnboardingTips = false },
+                                onOpenGuide = { showGuideDialog = true },
+                            )
+                        }
                     }
                 }
 
@@ -2284,6 +2299,9 @@ fun SketchScreen(
 
         if (showAboutDialog) {
             AboutDialog(onDismiss = { showAboutDialog = false })
+        }
+        if (showGuideDialog) {
+            UserGuideDialog(onDismiss = { showGuideDialog = false })
         }
 
         // Toast discret lors des gestes invisibles

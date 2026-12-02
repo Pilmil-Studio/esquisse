@@ -56,6 +56,9 @@ private enum class AppRoute {
 fun EsquisseApp(
     launchNewSketch: Boolean,
     onCanvasCreated: (EsquisseCanvasView?) -> Unit,
+    showOpeningVeil: Boolean = true,
+    externalSplashActive: Boolean = false,
+    onInitialScreenReady: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -85,7 +88,7 @@ fun EsquisseApp(
     var carnets by remember { mutableStateOf<List<CarnetEntry>>(emptyList()) }
     var thumbVersion by remember { mutableIntStateOf(0) }
     var onboardingState by remember { mutableStateOf(OnboardingState(step = OnboardingStep.COMPLETED)) }
-    var splashVisible by rememberSaveable { mutableStateOf(true) }
+    var splashVisible by rememberSaveable(showOpeningVeil) { mutableStateOf(showOpeningVeil) }
     var initialCanvasReady by rememberSaveable { mutableStateOf(false) }
     var exitingToGalleryVeil by remember { mutableStateOf(false) }
 
@@ -163,24 +166,36 @@ fun EsquisseApp(
     val prefs = prefsOrNull
     val currentRoute = route
 
+    val hostView = LocalView.current
+
     LaunchedEffect(Unit) {
-        if (!splashVisible) return@LaunchedEffect
-        delay(260L)
+        val startedAtMs = android.os.SystemClock.elapsedRealtime()
         snapshotFlow { prefsOrNull to route }.first { (p, r) -> p != null && r != null }
         if (route == AppRoute.CANVAS && !initialCanvasReady) {
-            withTimeoutOrNull(600L) {
+            withTimeoutOrNull(900L) {
                 snapshotFlow { initialCanvasReady }.first { it }
             }
+            onInitialScreenReady()
+        } else {
+            // Attend la fin complète de la 1re image de l'écran cible avant de lancer le fondu du splash.
+            withFrameNanos { }
+            hostView.post { onInitialScreenReady() }
         }
-        splashVisible = false
+        if (splashVisible) {
+            val elapsed = android.os.SystemClock.elapsedRealtime() - startedAtMs
+            val remaining = (260L - elapsed).coerceAtLeast(0L)
+            if (remaining > 0L) delay(remaining)
+            splashVisible = false
+        }
     }
 
+    val splashCovers = splashVisible || externalSplashActive
+
     // Icônes de la barre d'état : sombres sur les écrans clairs (accueil, galerie, voile), claires sur la toile.
-    val hostView = LocalView.current
     SideEffect {
         val window = (hostView.context as? android.app.Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, hostView).isAppearanceLightStatusBars =
-            splashVisible || exitingToGalleryVeil || currentRoute != AppRoute.CANVAS
+            splashCovers || exitingToGalleryVeil || currentRoute != AppRoute.CANVAS
     }
 
     fun openFeuillet(feuillet: FeuilletEntry, promptBanner: String? = null) {
@@ -495,7 +510,7 @@ fun EsquisseApp(
                 initialPromptBanner = activePromptBanner,
                 sheetOps = sheetOps,
                 carnetTitle = carnets.firstOrNull { it.meta.id == activeCarnetId }?.meta?.title ?: "",
-                appSplashVisible = splashVisible,
+                appSplashVisible = splashCovers,
                 onFirstFrameRendered = { initialCanvasReady = true },
                 onStartExitToGallery = { exitingToGalleryVeil = true },
                 callbacks = SketchCallbacks(
@@ -624,6 +639,8 @@ fun EsquisseApp(
         }
 
         RouteTransitionVeil(visible = exitingToGalleryVeil)
-        AppOpeningVeil(visible = splashVisible)
+        if (showOpeningVeil) {
+            AppOpeningVeil(visible = splashVisible)
+        }
     }
 }

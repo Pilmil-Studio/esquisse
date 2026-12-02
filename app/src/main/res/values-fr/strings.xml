@@ -500,4 +500,54 @@
     <string name="palette_add_color">Ajouter la couleur active</string>
     <string name="palette_empty_drawing">Dessin vide</string>
     <string name="palette_unreadable">Fichier de palette illisible</string>
+
+    <!-- Infobulles d'onboarding & Guide d'utilisation -->
+    <string name="onboarding_tip_step">Astuce %1$d/%2$d</string>
+    <string name="onboarding_tip_next">Suivant</string>
+    <string name="onboarding_tip_close">Compris</string>
+    <string name="onboarding_tip_open_guide">Ouvrir le guide</string>
+    <string name="onboarding_tip_1_title">Brosses &amp; curseurs latéraux</string>
+    <string name="onboarding_tip_1_body">Appuyez sur la pilule brosse pour choisir parmi 16 brosses ou créer la vôtre. Glissez les curseurs latéraux pour régler la taille et l\'opacité.</string>
+    <string name="onboarding_tip_2_title">QuickShape &amp; pipette</string>
+    <string name="onboarding_tip_2_body">Maintenez le doigt ~0,5 s en fin de trait pour le redresser en ligne, cercle ou rectangle. Appuyez longuement sans bouger pour prélever une couleur.</string>
+    <string name="onboarding_tip_3_title">Décalquer une photo &amp; calques</string>
+    <string name="onboarding_tip_3_body">Ouvrez Atelier → Fichiers → Photo (Tel quel ou Extraire le trait), baissez l\'opacité du calque photo, puis ajoutez un calque au-dessus pour dessiner.</string>
+    <string name="onboarding_tip_4_title">Exports &amp; coffre hors-ligne</string>
+    <string name="onboarding_tip_4_body">Exportez en ORA, PNG, JPG, carnet PDF ou timelapse MP4, et sauvegardez vos carnets hors-ligne dans un coffre chiffré .pilmil.</string>
+
+    <string name="guide_button">Guide d\'utilisation</string>
+    <string name="guide_title">Guide d\'utilisation</string>
+    <string name="guide_close">Fermer</string>
+    <string name="guide_tab_gestures">Gestes &amp; Formes</string>
+    <string name="guide_tab_tracing">Calques &amp; Décalquage</string>
+    <string name="guide_tab_brushes">Brosses &amp; Couleurs</string>
+    <string name="guide_tab_studio">Atelier &amp; Exports</string>
+    <string name="guide_clear_canvas">Effacer</string>
+
+    <string name="guide_gestures_intro">Gestes tactiles et stylet essentiels :</string>
+    <string name="guide_gestures_list">• 1 doigt : tracer\n• 2 doigts pincer/glisser/tourner : zoom, déplacement et rotation de la toile\n• Tap à 2 doigts : annuler  •  Tap à 3 doigts : rétablir\n• Appui long immobile : pipette avec loupe\n• Maintien ~0,5 s en fin de trait : QuickShape (ligne, arc, cercle, ellipse, rectangle, triangle)\n• 2e doigt pendant QuickShape : contraindre à 15° / cercle parfait / carré</string>
+    <string name="guide_qs_canvas_title">Tester QuickShape ici</string>
+    <string name="guide_qs_canvas_hint">Tracez une ligne, un cercle ou un rectangle et maintenez ~0,5 s à la fin</string>
+    <string name="guide_qs_detected">Forme : %1$s</string>
+    <string name="guide_qs_none">Tracez puis maintenez ~0,5 s</string>
+    <string name="guide_qs_line">Ligne droite</string>
+    <string name="guide_qs_circle">Cercle / Ellipse</string>
+    <string name="guide_qs_rect">Rectangle</string>
+    <string name="guide_qs_raw">Trait libre (essayez plus droit ou fermé)</string>
+
+    <string name="guide_tracing_title">Dessiner par-dessus une image (avec ou sans contours)</string>
+    <string name="guide_tracing_steps">1. Ouvrez Atelier → Fichiers → Photo.\n2. Choisissez Tel quel (photo complète) ou Extraire le trait (contours seuls) pour la placer sur un nouveau calque.\n3. Dans Atelier → Calques, baissez l\'opacité de ce calque puis appuyez sur + pour créer un calque de dessin au-dessus.\n4. Optionnel : Atelier → Outils → Référence ouvre une image flottante à côté de la toile.</string>
+    <string name="guide_tracing_canvas_title">Tester le décalquage sur calque</string>
+    <string name="guide_tracing_mode_photo">Tel quel</string>
+    <string name="guide_tracing_mode_contours">Contours extraits</string>
+    <string name="guide_tracing_opacity">Opacité du modèle : %1$d%%</string>
+
+    <string name="guide_brushes_title">Brosses, pression &amp; palettes</string>
+    <string name="guide_brushes_body">• 16 brosses (crayon, encre, fusain, gouache, aquarelle, aérographe, estompe…) + éditeur .esqbrush (icône crayon dans le popover Brosses).\n• Sans stylet actif, la vitesse et la pause simulent la pression ; activez « Coucher la mine » dans Réglages pour ombrer.\n• Popover Couleur : roue, curseurs TSL, harmonies, couleurs récentes, palettes perso, import .gpl et extraction depuis une photo.</string>
+    <string name="guide_brushes_canvas_title">Tester le tracé sensible à la vitesse</string>
+    <string name="guide_brushes_canvas_hint">Tracez lentement (épais) puis vite (fin)</string>
+    <string name="guide_brushes_size">Taille</string>
+
+    <string name="guide_studio_title">Onglets de l\'Atelier &amp; formats ouverts</string>
+    <string name="guide_studio_body">• Calques : opacité, visibilité, verrouillage alpha, écrêtage, modes de fusion (Produit, Superposition, Éclaircir, Incrustation), dupliquer, fusionner vers le bas, calque de référence pour le remplissage, réglages TSL/contraste.\n• Outils : Lasso &amp; transformation, Remplissage (tolérance + fermeture des brèches), Symétrie axiale/radiale, Guides de perspective &amp; règle/ellipse, Texte, Animation.\n• Toile : Miroir instantané, Aperçu niveaux de gris, Papier teinté &amp; grilles, Frise historique non linéaire, Croquis libre (2–5 min).\n• Fichiers : Import ORA/PSD/Photo, Export ORA/PNG/JPG/PDF/MP4 timelapse, coffre chiffré .pilmil.</string>
 </resources>
