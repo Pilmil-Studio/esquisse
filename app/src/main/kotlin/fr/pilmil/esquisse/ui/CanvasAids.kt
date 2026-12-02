@@ -10,6 +10,23 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import fr.pilmil.esquisse.R
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -189,5 +206,71 @@ private fun GuideHandle(at: Offset, color: Color, onDragEnd: () -> Unit, onDrag:
                 .background(color.copy(alpha = 0.35f))
                 .border(2.dp, color, CircleShape),
         )
+    }
+}
+
+/** Réglage du décalque en cours : nom du feuillet, opacité, retirer. */
+@Composable
+fun TracePill(
+    title: String,
+    opacity: Float,
+    onOpacity: (Float) -> Unit,
+    onOpacityDone: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Surface(
+        color = EsquisseColors.StudioFloatingBg,
+        shape = shape,
+        modifier = Modifier.widthIn(max = 520.dp).border(1.dp, EsquisseColors.StudioBorder, shape),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        ) {
+            Icon(Icons.Default.Layers, null, tint = EsquisseColors.StudioAccent, modifier = Modifier.size(16.dp))
+            Text(
+                stringResource(R.string.trace_pill_fmt, title),
+                color = EsquisseColors.StudioPaperDefault,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 150.dp),
+            )
+            Slider(
+                value = opacity,
+                onValueChange = onOpacity,
+                onValueChangeFinished = onOpacityDone,
+                valueRange = 0.1f..0.9f,
+                colors = studioSliderColors(),
+                modifier = Modifier.width(140.dp),
+            )
+            IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Default.Close, stringResource(R.string.trace_remove), tint = EsquisseColors.StudioMutedLight)
+            }
+        }
+    }
+}
+
+/** Mode repères : ajouter un repère vertical ou horizontal (au centre), tout effacer, terminer. */
+@Composable
+fun GuidesPill(onAddVertical: () -> Unit, onAddHorizontal: () -> Unit, onClear: () -> Unit, onDone: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Surface(
+        color = EsquisseColors.StudioFloatingBg,
+        shape = shape,
+        modifier = Modifier.border(1.dp, EsquisseColors.StudioBorder, shape),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        ) {
+            AtelierChip(stringResource(R.string.guides_add_vertical), false, onClick = onAddVertical)
+            AtelierChip(stringResource(R.string.guides_add_horizontal), false, onClick = onAddHorizontal)
+            AtelierChip(stringResource(R.string.guides_clear), false, onClick = onClear)
+            AtelierChip(stringResource(R.string.guides_done), true, onClick = onDone)
+        }
     }
 }
