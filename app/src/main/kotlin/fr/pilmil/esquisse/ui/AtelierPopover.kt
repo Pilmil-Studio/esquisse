@@ -78,6 +78,7 @@ import fr.pilmil.esquisse.atelier.FillSettings
 import fr.pilmil.esquisse.atelier.PerspectiveGuideState
 import fr.pilmil.esquisse.engine.EngineLayer
 import fr.pilmil.esquisse.engine.EsquisseConstants
+import fr.pilmil.esquisse.library.PaperTexture
 import fr.pilmil.esquisse.library.PaperTint
 import kotlin.math.roundToInt
 
@@ -101,6 +102,8 @@ class AtelierActions(
     val onToggleAnimation: () -> Unit = {},
     /** Ouvre l'outil Texte sur la toile. */
     val onOpenTextTool: () -> Unit = {},
+    /** PDF de ce feuillet seul (le PDF du carnet entier reste à côté, et dans le menu du carnet de la galerie). */
+    val onExportSheetPdf: () -> Unit = {},
 )
 
 /**
@@ -1122,6 +1125,26 @@ private fun CanvasTab(
             )
         }
     }
+    // Texture du papier (retour d'essai : « configuration plus profonde du grammage, texture »).
+    Text(stringResource(R.string.paper_texture), color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+        PaperTexture.entries.forEach { t ->
+            AtelierChip(stringResource(t.label), controller.paperTexture == t) { controller.setPaperTexture(t) }
+        }
+    }
+    Text(
+        stringResource(R.string.paper_grain_fmt, (controller.paperGrain * 1000f).roundToInt() / 10f),
+        color = EsquisseColors.StudioMutedLight,
+        fontSize = 11.sp,
+    )
+    Slider(
+        value = controller.paperGrain,
+        onValueChange = { controller.setPaperGrain(it, persist = false) },
+        onValueChangeFinished = { controller.setPaperGrain(controller.paperGrain, persist = true) },
+        valueRange = 0f..PaperTexture.MAX_GRAIN,
+        colors = studioSliderColors(),
+    )
+    Text(stringResource(R.string.paper_texture_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
 
     HorizontalDivider(color = EsquisseColors.StudioBorder)
     SectionTitle(stringResource(R.string.guides_check))
@@ -1251,7 +1274,12 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
     }
     FileActionRow(
         icon = Icons.Default.PictureAsPdf,
-        label = stringResource(R.string.export_pdf),
+        label = stringResource(R.string.export_pdf_sheet),
+        onClick = actions.onExportSheetPdf,
+    )
+    FileActionRow(
+        icon = Icons.Default.PictureAsPdf,
+        label = stringResource(R.string.export_pdf_carnet),
         onClick = actions.onExportPdf,
     )
     FileActionRow(

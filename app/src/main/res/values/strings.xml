@@ -660,4 +660,33 @@
     <string name="gesture_two_hold">Hold with 2 fingers</string>
     <string name="gesture_off">Off</string>
     <string name="settings_reset_tips">Show the tips again</string>
+    <string name="paper_texture">Paper texture</string>
+    <string name="paper_texture_drawing">Drawing</string>
+    <string name="paper_texture_smooth">Smooth</string>
+    <string name="paper_texture_vellum">Vellum</string>
+    <string name="paper_texture_fine">Fine grain</string>
+    <string name="paper_texture_watercolor">Watercolour</string>
+    <string name="paper_grain_fmt">Grain: %1$.1f %%</string>
+    <string name="paper_texture_desc">Changes how the paper looks on screen. Textured brushes keep their own grain.</string>
+    <string name="palette_sort_hue">Sort by hue</string>
+    <string name="palette_sort_lightness">Sort from dark to light</string>
+    <string name="palette_dedupe">Remove duplicates</string>
+    <string name="palette_reverse">Reverse the order</string>
+    <string name="palette_duplicate">Duplicate the palette</string>
+    <string name="palette_settings_hint">Long-press a palette for its settings (sort, duplicates, export)</string>
+    <string name="fb_palette_arranged">Palette arranged</string>
+    <string name="fb_palette_duplicated">Palette duplicated</string>
+    <string name="export_pdf_sheet">This sheet as PDF</string>
+    <string name="export_pdf_carnet">Whole notebook as PDF</string>
+    <plurals name="gallery_variant_count">
+        <item quantity="one">%d variant</item>
+        <item quantity="other">%d variants</item>
+    </plurals>
+    <string name="gallery_variant_of_fmt">%1$s · from “%2$s”</string>
+    <string name="sheet_sort_recent">Recently edited</string>
+    <string name="sheet_sort_created">Creation date</string>
+    <string name="sheet_sort_name">Name</string>
+    <string name="sheet_sort_manual">My order</string>
+    <string name="sheet_reorder">Reorder the sheets…</string>
+    <string name="sheet_reorder_hint">Long-press a sheet (or its handle) and drag it. Variants follow their original.</string>
 </resources>

@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -93,6 +94,7 @@ fun VariantsPanel(
         }
     }
     var renaming by remember { mutableStateOf<FeuilletEntry?>(null) }
+    var openSwipe by remember { mutableStateOf<Pair<String, SwipeSide>?>(null) }
     var deleting by remember { mutableStateOf<FeuilletEntry?>(null) }
     var adopting by remember { mutableStateOf<FeuilletEntry?>(null) }
     val byId = remember(tree) { tree.associate { it.entry.meta.id to it.entry } }
@@ -128,13 +130,31 @@ fun VariantsPanel(
                 tree.forEach { node ->
                     val e = node.entry
                     val isCurrent = e.meta.id == currentId
-                    VariantRow(
-                        node = node,
-                        parentTitle = e.meta.parentId?.let { byId[it] }?.let { branchLabel(it) },
-                        thumb = thumbs[e.meta.id],
-                        isCurrent = isCurrent,
-                        onOpen = { if (!isCurrent) actions.onOpen(e) },
-                    )
+                    val parentTitle = e.meta.parentId?.let { byId[it] }?.let { branchLabel(it) }
+                    // Glisser : vers la droite comparer en transparence, vers la gauche supprimer (variantes non ouvertes).
+                    SwipeRevealRow(
+                        open = if (openSwipe?.first == e.meta.id) openSwipe?.second else null,
+                        onOpenChange = { side -> openSwipe = side?.let { e.meta.id to it } },
+                        height = 60.dp,
+                        startActions = if (isCurrent) emptyList() else listOf(
+                            SwipeRowAction(Icons.Default.Compare, stringResource(R.string.variants_compare), EsquisseColors.StudioAccent) {
+                                actions.onTrace(e)
+                            },
+                        ),
+                        endActions = if (isCurrent || !e.meta.isVariant) emptyList() else listOf(
+                            SwipeRowAction(Icons.Default.Delete, stringResource(R.string.variants_delete), Color(0xFFE57373)) {
+                                deleting = e
+                            },
+                        ),
+                    ) {
+                        VariantRow(
+                            node = node,
+                            parentTitle = parentTitle,
+                            thumb = thumbs[e.meta.id],
+                            isCurrent = isCurrent,
+                            onOpen = { if (!isCurrent) actions.onOpen(e) },
+                        )
+                    }
                     if (isCurrent) {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -225,7 +245,7 @@ private fun VariantRow(
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .clip(shape)
-            .background(if (isCurrent) Color(0x22FFD580) else Color.Transparent)
+            .background(if (isCurrent) Color(0xFF3A372E) else EsquisseColors.StudioFloatingBg)
             .border(if (isCurrent) 1.dp else 0.dp, if (isCurrent) accent else Color.Transparent, shape)
             .clickable(onClick = onOpen)
             .padding(end = 8.dp),

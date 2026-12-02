@@ -752,6 +752,9 @@ fun SketchScreen(
     val pdfSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         if (uri != null) controller.exportPdf(uri, carnetTitle, scope)
     }
+    val pdfSheetSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) controller.exportPdf(uri, carnetTitle, scope, onlyThisSheet = true)
+    }
     val journalSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) controller.archiveJournal(uri, scope)
     }
@@ -836,6 +839,9 @@ fun SketchScreen(
         }
     }
 
+    val msgPaletteArranged = stringResource(R.string.fb_palette_arranged)
+    val msgPaletteDuplicated = stringResource(R.string.fb_palette_duplicated)
+    val msgCopySuffix = stringResource(R.string.copy_suffix)
     val paletteActions = UserPaletteActions(
         onCreate = {
             val defaultName = context.getString(R.string.palette_default_name, userPalettes.size + 1)
@@ -859,6 +865,14 @@ fun SketchScreen(
         },
         onMoveColor = { id, from, to ->
             mutatePalettes { userPalettesStore.moveColor(id, from, to) }
+        },
+        onArrange = { id, mode ->
+            mutatePalettes { userPalettesStore.arrange(id, mode) }
+            feedback.show(msgPaletteArranged, FeedbackKind.SUCCESS)
+        },
+        onDuplicate = { id ->
+            mutatePalettes { userPalettesStore.duplicate(id, msgCopySuffix) }
+            feedback.show(msgPaletteDuplicated, FeedbackKind.SUCCESS)
         },
         onFromDrawing = {
             canvasView.captureThumbnail(256) { bmp ->
@@ -953,7 +967,11 @@ fun SketchScreen(
         },
         onExportPdf = {
             activePopover = ActivePopover.NONE
-            pdfSaver.launch("${feuillet.meta.title.ifBlank { "carnet" }}.pdf")
+            pdfSaver.launch("${carnetTitle.ifBlank { "carnet" }}.pdf")
+        },
+        onExportSheetPdf = {
+            activePopover = ActivePopover.NONE
+            pdfSheetSaver.launch("${feuillet.meta.title.ifBlank { "feuillet" }}.pdf")
         },
         onExportTimelapse = {
             activePopover = ActivePopover.NONE

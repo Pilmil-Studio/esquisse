@@ -1,5 +1,10 @@
 package fr.pilmil.esquisse.ui
 
+import fr.pilmil.esquisse.export.HeadlessSheetBands
+import fr.pilmil.esquisse.export.PdfNotebookExporter
+import fr.pilmil.esquisse.export.PdfSheetInput
+import fr.pilmil.esquisse.library.SheetOrganizer
+import fr.pilmil.esquisse.library.SheetSort
 import android.graphics.Bitmap
 import android.provider.DocumentsContract
 import androidx.compose.foundation.background
@@ -470,6 +475,37 @@ fun EsquisseApp(
                         }
                         reloadLibrary()
                         if (sheet != null) openFeuillet(sheet, promptBanner = promptText)
+                    }
+                },
+                onExportCarnetPdf = { carnet, uri ->
+                    withContext(Dispatchers.IO) {
+                        val bands = HeadlessSheetBands.orderedSheets(repository, carnet.meta.id).map { sheet ->
+                            HeadlessSheetBands(sheet.dir.absolutePath).let { PdfSheetInput(sheet.meta.title, it) }
+                        }.filter { it.source.width > 0 }
+                        runCatching { PdfNotebookExporter().exportToUri(context, uri, carnet.meta.title, bands) }.isSuccess
+                    }
+                },
+                onSetSheetSort = { carnetId, sort ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            if (sort == SheetSort.MANUAL) {
+                                val c = repository.readCarnetMeta(java.io.File(repository.carnetsRoot, carnetId))
+                                // Premier passage en ordre manuel : on part de l'ordre affiché jusqu'ici.
+                                val base = c.sheetOrder.ifEmpty {
+                                    SheetOrganizer.order(repository.listFeuillets(carnetId), c.sheetSort).map { it.meta.id }
+                                }
+                                repository.setSheetOrder(carnetId, base)
+                            } else {
+                                repository.setSheetSort(carnetId, sort)
+                            }
+                        }
+                        reloadLibrary()
+                    }
+                },
+                onSetSheetOrder = { carnetId, order ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) { repository.setSheetOrder(carnetId, order) }
+                        reloadLibrary()
                     }
                 },
                 onReplayGestures = {

@@ -1,5 +1,15 @@
 package fr.pilmil.esquisse.ui
 
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import kotlin.math.roundToInt
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -94,6 +104,8 @@ import fr.pilmil.esquisse.engine.MemoryBudget
 import fr.pilmil.esquisse.library.CarnetEntry
 import fr.pilmil.esquisse.library.CarnetMeta
 import fr.pilmil.esquisse.library.FeuilletEntry
+import fr.pilmil.esquisse.library.SheetOrganizer
+import fr.pilmil.esquisse.library.SheetSort
 import fr.pilmil.esquisse.library.FeuilletSearchResult
 import fr.pilmil.esquisse.library.GridType
 import fr.pilmil.esquisse.library.searchFeuillets
@@ -143,6 +155,9 @@ fun GalleryScreen(
     onImportJournal: suspend (carnetId: String, uri: Uri) -> Result<FeuilletEntry>,
     onOpenWithPrompt: (carnetId: String, promptText: String, widthPx: Int, heightPx: Int) -> Unit,
     onReplayGestures: () -> Unit,
+    onExportCarnetPdf: suspend (carnet: CarnetEntry, uri: Uri) -> Boolean = { _, _ -> false },
+    onSetSheetSort: (carnetId: String, sort: SheetSort) -> Unit = { _, _ -> },
+    onSetSheetOrder: (carnetId: String, order: List<String>) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -184,6 +199,24 @@ fun GalleryScreen(
     var vaultProgressMessage by remember { mutableStateOf<String?>(null) }
     var vaultResultDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var pdfCarnet by remember { mutableStateOf<CarnetEntry?>(null) }
+    var pdfBusy by remember { mutableStateOf(false) }
+    var reorderOpen by remember { mutableStateOf(false) }
+    var sortMenuOpen by remember { mutableStateOf(false) }
+    val msgPdfDone = stringResource(R.string.msg_pdf_done)
+    val msgPdfFailed = stringResource(R.string.msg_action_failed)
+    val carnetPdfSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val carnet = pdfCarnet
+        pdfCarnet = null
+        if (uri != null && carnet != null) {
+            pdfBusy = true
+            scope.launch {
+                val ok = onExportCarnetPdf(carnet, uri)
+                pdfBusy = false
+                vaultResultDialog = carnet.meta.title to (if (ok) msgPdfDone else msgPdfFailed)
+            }
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -455,6 +488,10 @@ fun GalleryScreen(
                             }
                         },
                         onDelete = { carnetToDelete = carnet },
+                        onExportPdf = {
+                            pdfCarnet = carnet
+                            carnetPdfSaver.launch("${carnet.meta.title.ifBlank { "carnet" }}.pdf")
+                        },
                     )
                 }
             }
@@ -478,6 +515,47 @@ fun GalleryScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                Spacer(modifier = Modifier.weight(1f))
+                if (activeCarnet != null) {
+                    Box {
+                        TextButton(onClick = { sortMenuOpen = true }, modifier = Modifier.height(40.dp)) {
+                            Icon(Icons.Default.Sort, null, tint = EsquisseColors.StationeryAccent, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(sortLabel(activeCarnet.meta.sheetSort)),
+                                color = EsquisseColors.StationeryAccent,
+                                fontSize = 13.sp,
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = sortMenuOpen,
+                            onDismissRequest = { sortMenuOpen = false },
+                            containerColor = EsquisseColors.StationeryCard,
+                        ) {
+                            SheetSort.entries.forEach { sort ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            stringResource(sortLabel(sort)),
+                                            color = if (sort == activeCarnet.meta.sheetSort) EsquisseColors.StationeryAccent else EsquisseColors.StationeryInk,
+                                        )
+                                    },
+                                    onClick = {
+                                        sortMenuOpen = false
+                                        onSetSheetSort(activeCarnet.meta.id, sort)
+                                    },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.sheet_reorder), color = EsquisseColors.StationeryInk) },
+                                onClick = {
+                                    sortMenuOpen = false
+                                    reorderOpen = true
+                                },
+                            )
+                        }
+                    }
+                }
                 TextButton(
                     onClick = { showCustomFeuilletDialog = true },
                     modifier = Modifier.height(40.dp),
@@ -535,7 +613,8 @@ fun GalleryScreen(
             val displayedResults: List<FeuilletSearchResult> = if (isSearching) {
                 searchResults
             } else {
-                activeCarnet?.feuillets.orEmpty().map { FeuilletSearchResult(it, "") }
+                activeCarnet?.let { c -> SheetOrganizer.order(c.feuillets, c.meta.sheetSort, c.meta.sheetOrder) }
+                    .orEmpty().map { FeuilletSearchResult(it, "") }
             }
             if (displayedResults.isEmpty()) {
                 Box(
@@ -575,8 +654,19 @@ fun GalleryScreen(
                         key = { "${it.feuillet.carnetId}/${it.feuillet.meta.id}" },
                     ) { item ->
                         val feuillet = item.feuillet
+                        val allSheets = activeCarnet?.feuillets.orEmpty()
                         FeuilletCard(
                             feuillet = feuillet,
+                            branchLabel = when {
+                                feuillet.meta.isVariant -> stringResource(
+                                    R.string.gallery_variant_of_fmt,
+                                    feuillet.meta.branchName ?: "",
+                                    allSheets.firstOrNull { it.meta.id == feuillet.meta.parentId }?.meta?.title ?: "",
+                                )
+                                else -> SheetOrganizer.variantCount(allSheets, feuillet.meta.id).takeIf { it > 0 }?.let {
+                                    pluralStringResource(R.plurals.gallery_variant_count, it, it)
+                                }
+                            },
                             carnetLabel = item.carnetTitle.takeIf { isSearching && it.isNotBlank() },
                             thumbVersion = thumbVersion,
                             onOpen = { onOpenFeuillet(feuillet) },
@@ -638,6 +728,24 @@ fun GalleryScreen(
     }
 
     // Dialogues & modales
+    if (reorderOpen && activeCarnet != null) {
+        SheetReorderDialog(
+            sheets = SheetOrganizer.order(activeCarnet.feuillets, activeCarnet.meta.sheetSort, activeCarnet.meta.sheetOrder)
+                .filter { !it.meta.isVariant },
+            onSave = { ids ->
+                reorderOpen = false
+                onSetSheetOrder(activeCarnet.meta.id, ids)
+            },
+            onDismiss = { reorderOpen = false },
+        )
+    }
+    if (pdfBusy) {
+        AlertDialog(
+            onDismissRequest = {},
+            confirmButton = {},
+            text = { Text(stringResource(R.string.busy_pdf)) },
+        )
+    }
     activePrompt?.let { promptText ->
         AlertDialog(
             onDismissRequest = { activePrompt = null },
@@ -911,6 +1019,7 @@ private fun CarnetCoverCard(
     onDuplicate: () -> Unit,
     onBackupPilmil: () -> Unit,
     onDelete: () -> Unit,
+    onExportPdf: () -> Unit = {},
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val coverColor = Color(carnet.meta.coverColorArgb)
@@ -1002,6 +1111,13 @@ private fun CarnetCoverCard(
                             },
                         )
                         DropdownMenuItem(
+                            text = { Text(stringResource(R.string.export_pdf_carnet), color = EsquisseColors.StationeryInk) },
+                            onClick = {
+                                menuExpanded = false
+                                onExportPdf()
+                            },
+                        )
+                        DropdownMenuItem(
                             text = { Text(stringResource(R.string.action_backup_pilmil), color = EsquisseColors.StationeryInk) },
                             onClick = {
                                 menuExpanded = false
@@ -1025,6 +1141,7 @@ private fun CarnetCoverCard(
 @Composable
 private fun FeuilletCard(
     feuillet: FeuilletEntry,
+    branchLabel: String? = null,
     carnetLabel: String? = null,
     thumbVersion: Int,
     onOpen: () -> Unit,
@@ -1090,6 +1207,24 @@ private fun FeuilletCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (branchLabel != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.CallSplit,
+                                null,
+                                tint = EsquisseColors.StationeryAccent,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = branchLabel,
+                                color = EsquisseColors.StationeryAccent,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                     if (carnetLabel != null) {
                         Text(
                             text = carnetLabel,
@@ -1604,4 +1739,95 @@ private fun PaperAndGridSelector(
             }
         }
     }
+}
+
+private fun sortLabel(sort: SheetSort): Int = when (sort) {
+    SheetSort.RECENT -> R.string.sheet_sort_recent
+    SheetSort.CREATED -> R.string.sheet_sort_created
+    SheetSort.NAME -> R.string.sheet_sort_name
+    SheetSort.MANUAL -> R.string.sheet_sort_manual
+}
+
+/**
+ * Réorganisation manuelle des feuillets (retour d'essai : « réorganisation manuelle ») : appui long sur une ligne puis
+ * glisser, ou la poignée. Les variantes suivent leur original.
+ */
+@Composable
+private fun SheetReorderDialog(
+    sheets: List<FeuilletEntry>,
+    onSave: (List<String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var order by remember(sheets) { mutableStateOf(sheets) }
+    var dragId by remember { mutableStateOf<String?>(null) }
+    var dragDy by remember { mutableFloatStateOf(0f) }
+    val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { 52.dp.toPx() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.sheet_reorder)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.sheet_reorder_hint), fontSize = 12.sp, color = EsquisseColors.StationeryMuted)
+                Column(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    order.forEachIndexed { index, sheet ->
+                        androidx.compose.runtime.key(sheet.meta.id) {
+                            val dragging = dragId == sheet.meta.id
+                            val endDrag = {
+                                val to = (index + (dragDy / rowPx).roundToInt()).coerceIn(0, order.size - 1)
+                                if (to != index) {
+                                    order = order.toMutableList().also { l -> l.add(to, l.removeAt(index)) }
+                                }
+                                dragId = null
+                                dragDy = 0f
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .zIndex(if (dragging) 1f else 0f)
+                                    .offset { IntOffset(0, if (dragging) dragDy.roundToInt() else 0) }
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (dragging) EsquisseColors.StationeryBorder else Color.Transparent)
+                                    .pointerInput(sheet.meta.id) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = { dragId = sheet.meta.id; dragDy = 0f },
+                                            onDrag = { ch, amount -> ch.consume(); dragDy += amount.y },
+                                            onDragEnd = { endDrag() },
+                                            onDragCancel = { endDrag() },
+                                        )
+                                    },
+                            ) {
+                                Icon(
+                                    Icons.Default.DragHandle,
+                                    null,
+                                    tint = EsquisseColors.StationeryMuted,
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .padding(10.dp)
+                                        .pointerInput(sheet.meta.id) {
+                                            detectVerticalDragGestures(
+                                                onDragStart = { dragId = sheet.meta.id; dragDy = 0f },
+                                                onVerticalDrag = { ch, dy -> ch.consume(); dragDy += dy },
+                                                onDragEnd = { endDrag() },
+                                                onDragCancel = { endDrag() },
+                                            )
+                                        },
+                                )
+                                Text(
+                                    "${index + 1}. ${sheet.meta.title}",
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = EsquisseColors.StationeryInk,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(order.map { it.meta.id }) }) { Text(stringResource(R.string.action_save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
 }

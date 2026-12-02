@@ -21,11 +21,13 @@ import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.engine.EsquisseEngine
 import fr.pilmil.esquisse.engine.HistoryMarker
 import fr.pilmil.esquisse.export.BandSource
+import fr.pilmil.esquisse.export.HeadlessSheetBands
 import fr.pilmil.esquisse.export.MediaStoreSaver
 import fr.pilmil.esquisse.export.PdfNotebookExporter
 import fr.pilmil.esquisse.export.PdfSheetInput
 import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.library.LibraryRepository
+import fr.pilmil.esquisse.library.PaperTexture
 import fr.pilmil.esquisse.prefs.UserPrefsData
 import fr.pilmil.esquisse.timelapse.TimelapseEncoder
 import fr.pilmil.esquisse.timelapse.TimelapseFrameSource
@@ -136,7 +138,7 @@ class AtelierController(
         val (cx, cy) = display.resolvedCenter(e.canvasWidth, e.canvasHeight)
         e.setSymmetry(display.symmetryMode, cx, cy, display.radialCount)
         e.setPresentOptions(
-            paperArgb, DisplayOptions.PAPER_GRAIN, display.grayscale, display.gridType, display.gridSpacing,
+            paperArgb, paperGrain, display.grayscale, display.gridType, display.gridSpacing,
             DisplayOptions.GRID_COLOR_ARGB,
         )
         e.setInputOptions(stringPullDp, quickShape)
@@ -161,6 +163,34 @@ class AtelierController(
         display = options
         view.mirror = options.mirror
         view.runOnEngine(redraw = true) { applyTo(it) }
+    }
+
+    // ---- Texture du papier (par feuillet) ----
+
+    private val initialMeta by lazy { repo.readFeuilletMeta(feuillet.dir) }
+
+    var paperTexture by mutableStateOf(PaperTexture.fromCode(initialMeta.paperTexture))
+        private set
+
+    var paperGrain by mutableStateOf(
+        if (initialMeta.paperGrain >= 0f) initialMeta.paperGrain else DisplayOptions.PAPER_GRAIN,
+    )
+        private set
+
+    fun setPaperTexture(t: PaperTexture) {
+        paperTexture = t
+        setPaperGrain(t.grain, persist = true)
+    }
+
+    fun setPaperGrain(grain: Float, persist: Boolean) {
+        paperGrain = grain.coerceIn(0f, PaperTexture.MAX_GRAIN)
+        view.runOnEngine(redraw = true) { applyTo(it) }
+        if (persist) {
+            val dir = feuillet.dir
+            val g = paperGrain
+            val code = paperTexture.code
+            ioScope.launch { runCatching { repo.saveFeuilletPaper(dir, g, code) } }
+        }
     }
 
     fun setPaper(argb: Int) {
@@ -819,21 +849,24 @@ class AtelierController(
         cancelFlag.set(true)
     }
 
-    fun exportPdf(uri: Uri, carnetTitle: String, scope: kotlinx.coroutines.CoroutineScope) {
+    /** PDF du carnet entier, ou du feuillet ouvert seul si [onlyThisSheet] (retour d'essai : export par feuille). */
+    fun exportPdf(uri: Uri, carnetTitle: String, scope: kotlinx.coroutines.CoroutineScope, onlyThisSheet: Boolean = false) {
         busyLabel = str(R.string.busy_pdf)
         cancelFlag.set(false)
         scope.launch(Dispatchers.IO) {
             var rc = EsquisseConstants.ES_OK
             try {
-                val sheets = sheetOps.listSheets(feuillet.carnetId).map { sheet ->
+                val ordered = if (onlyThisSheet) listOf(feuillet) else HeadlessSheetBands.orderedSheets(repo, feuillet.carnetId)
+                val sheets = ordered.map { sheet ->
                     val source: BandSource = if (sheet.meta.id == feuillet.meta.id) {
                         MainEngineBands(view.canvasWidthPx, view.canvasHeightPx)
                     } else {
-                        HeadlessBands(sheet.dir.absolutePath)
+                        HeadlessSheetBands(sheet.dir.absolutePath)
                     }
                     PdfSheetInput(sheet.meta.title, source)
                 }.filter { it.source.width > 0 }
-                PdfNotebookExporter().exportToUri(context, uri, carnetTitle, sheets, isCancelled = { cancelFlag.get() })
+                val title = if (onlyThisSheet) feuillet.meta.title else carnetTitle
+                PdfNotebookExporter().exportToUri(context, uri, title, sheets, isCancelled = { cancelFlag.get() })
             } catch (_: java.util.concurrent.CancellationException) {
                 rc = EsquisseConstants.ES_OK
             } catch (_: Throwable) {
@@ -842,7 +875,7 @@ class AtelierController(
             withContext(Dispatchers.Main) {
                 busyLabel = null
                 report(rc)
-                if (rc == EsquisseConstants.ES_OK && !cancelFlag.get()) onMessage(str(R.string.msg_pdf_done))
+                if (rc == EsquisseConstants.ES_OK && !cancelFlag.get()) onSuccess(str(R.string.msg_pdf_done), false)
             }
         }
     }
@@ -851,41 +884,6 @@ class AtelierController(
         override fun readBand(scale: Float, y0: Int, h: Int, out: ByteArray) {
             val rc = callOnEngine { e -> e.exportBand(scale, y0, h, out) }
             if (rc == null || rc < 0) throw java.io.IOException("Lecture de bande impossible ($rc)")
-        }
-    }
-
-    /** Feuillet autre que l'ouvert : second moteur sans écran, ouvert à la première bande, refermé après la dernière. */
-    private inner class HeadlessBands(private val dir: String) : BandSource {
-        private val size = fr.pilmil.esquisse.engine.EsquisseFiles.readDocSize(dir)
-        override val width: Int get() = size?.first ?: 0
-        override val height: Int get() = size?.second ?: 0
-        private var engine: EsquisseEngine? = null
-
-        override fun readBand(scale: Float, y0: Int, h: Int, out: ByteArray) {
-            val sz = size ?: throw java.io.IOException("Feuillet illisible")
-            val e = engine ?: EsquisseEngine(HEADLESS_BUDGET, sz.first, sz.second, 1f, headless = true).also {
-                if (!it.isCreated || it.docOpen(dir) != EsquisseConstants.ES_OK) {
-                    it.destroy()
-                    throw java.io.IOException("Ouverture du feuillet impossible")
-                }
-                engine = it
-            }
-            try {
-                val rc = e.exportBand(scale, y0, h, out)
-                if (rc < 0) throw java.io.IOException("Lecture de bande impossible ($rc)")
-            } catch (t: Throwable) {
-                close()
-                throw t
-            }
-            if (y0 + h >= (sz.second * scale).roundToInt().coerceAtLeast(1)) close()
-        }
-
-        private fun close() {
-            engine?.let {
-                it.docClose()
-                it.destroy()
-            }
-            engine = null
         }
     }
 
