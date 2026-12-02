@@ -1,1 +1,2 @@
 L'appli s'ouvre sur l'accueil au lancement, plus sur la dernière feuille.
+Interface en 14 langues, nouvelles brosses (fusain, encre, gouache, aérographe, porte-mine, plume biseautée) et éditeur de brosses.
