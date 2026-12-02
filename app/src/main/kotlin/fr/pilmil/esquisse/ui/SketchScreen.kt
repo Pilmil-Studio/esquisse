@@ -157,6 +157,7 @@ private enum class ActivePopover {
     COLOR,
     ATELIER,
     SETTINGS,
+    TOOLS,
 }
 
 private sealed class BrushEditorTarget {
@@ -197,6 +198,7 @@ data class SketchCallbacks(
     val onEraserVariantChange: (eraserBrushId: Int) -> Unit = {},
     /** Bulle d'astuce vue (ne plus l'afficher). */
     val onMarkTipSeen: (String) -> Unit = {},
+    val onResetTips: () -> Unit = {},
     val onQuickGestureChange: (QuickGesture, QuickMenuAction?) -> Unit = { _, _ -> },
 )
 
@@ -1132,6 +1134,164 @@ fun SketchScreen(
         selectionVersion >= 0 && selection.model.hasSelection
     val statusTop = if (badgeVisible) 124.dp else 80.dp
 
+    // ---- Menu Outils, actions rapides et décalque ----
+    var tracePickList by remember { mutableStateOf<List<FeuilletEntry>?>(null) }
+    fun openTracePicker() {
+        scope.launch {
+            tracePickList = sheetOps.listSheets(feuillet.carnetId).filter { it.meta.id != feuillet.meta.id }
+        }
+    }
+    val msgSavedQuick = stringResource(R.string.fb_saved)
+    fun runQuickAction(act: QuickMenuAction) {
+        when (act) {
+            QuickMenuAction.UNDO -> canvasView.undo()
+            QuickMenuAction.REDO -> canvasView.redo()
+            QuickMenuAction.MIRROR -> display = display.copy(mirror = !display.mirror)
+            QuickMenuAction.GRAYSCALE -> display = display.copy(grayscale = !display.grayscale)
+            QuickMenuAction.ERASER -> callbacks.onActiveToolChange(preferences.activeBrush, !preferences.eraserSelected)
+            QuickMenuAction.EYEDROPPER -> activePopover = ActivePopover.COLOR
+            QuickMenuAction.SELECTION -> if (selection.active) selection.finish() else selection.enter()
+            QuickMenuAction.NEW_LAYER -> controller.addLayer()
+            QuickMenuAction.RESET_VIEW -> atelierActions.onResetView()
+            QuickMenuAction.CLEAR_LAYER -> if (controller.activeLayerId >= 0) controller.clearLayer(controller.activeLayerId)
+            QuickMenuAction.TOOLS_MENU -> activePopover = ActivePopover.TOOLS
+            QuickMenuAction.HISTORY -> atelierActions.onToggleHistory()
+            QuickMenuAction.VARIANTS -> {
+                controller.loadVariants(scope)
+                variantsOpen = true
+            }
+            QuickMenuAction.SAVE -> {
+                canvasView.checkpoint()
+                feedback.show(msgSavedQuick, FeedbackKind.SUCCESS)
+            }
+            QuickMenuAction.LOCK_LAYER -> if (controller.activeLayerId >= 0) controller.toggleLayerLock(controller.activeLayerId)
+            QuickMenuAction.QUICK_MENU -> quickMenuOpen = true
+        }
+    }
+    canvasView.onQuickGesture = { g ->
+        preferences.quickGestures[g]?.let { act ->
+            haptic.pulseClick()
+            runQuickAction(act)
+        }
+    }
+    fun closeTools(block: () -> Unit) {
+        activePopover = ActivePopover.NONE
+        haptic.pulseClick()
+        block()
+    }
+    fun toolSections(): List<ToolSection> = listOf(
+        ToolSection(
+            R.string.tools_section_draw,
+            listOf(
+                ToolEntry(Icons.Default.Gesture, R.string.sel_start, R.string.tool_desc_selection, selection.active) {
+                    closeTools { atelierActions.onToggleSelection() }
+                },
+                ToolEntry(Icons.Default.FormatColorFill, R.string.actions_fill, R.string.tool_desc_fill, fillActive) {
+                    closeTools {
+                        fillActive = !fillActive
+                        if (fillActive) selection.finish()
+                    }
+                },
+                ToolEntry(Icons.Default.Opacity, R.string.gradient_title, R.string.tool_desc_gradient, gradientType != null) {
+                    closeTools {
+                        gradientType = if (gradientType == null) 0 else null
+                        if (gradientType != null) liquifyActive = false
+                    }
+                },
+                ToolEntry(Icons.Default.TextFields, R.string.tool_text, R.string.tool_desc_text, false) {
+                    closeTools { atelierActions.onOpenTextTool() }
+                },
+                ToolEntry(Icons.Default.BlurOn, R.string.liquify_title, R.string.tool_desc_liquify, liquifyActive) {
+                    closeTools {
+                        liquifyActive = !liquifyActive
+                        if (liquifyActive) gradientType = null
+                    }
+                },
+            ),
+        ),
+        ToolSection(
+            R.string.tools_section_guide,
+            listOf(
+                ToolEntry(Icons.Default.Straighten, R.string.shape_guide_ruler, R.string.tool_desc_ruler, shapeGuide.type == 1) {
+                    closeTools {
+                        shapeGuide = if (shapeGuide.type == 1) shapeGuide.copy(type = 0) else shapeGuide.copy(
+                            type = 1,
+                            cx = canvasView.canvasWidthPx / 2f,
+                            cy = canvasView.canvasHeightPx / 2f,
+                        )
+                    }
+                },
+                ToolEntry(Icons.Default.RadioButtonUnchecked, R.string.shape_guide_ellipse, R.string.tool_desc_ellipse, shapeGuide.type == 2) {
+                    closeTools {
+                        shapeGuide = if (shapeGuide.type == 2) shapeGuide.copy(type = 0) else shapeGuide.copy(
+                            type = 2,
+                            cx = canvasView.canvasWidthPx / 2f,
+                            cy = canvasView.canvasHeightPx / 2f,
+                        )
+                    }
+                },
+                ToolEntry(Icons.Default.GridOn, R.string.persp_title, R.string.tool_desc_perspective, perspectiveState.vpCount > 0) {
+                    closeTools {
+                        perspectiveState = if (perspectiveState.vpCount > 0) {
+                            perspectiveState.copy(vpCount = 0)
+                        } else {
+                            PerspectiveGuideState.defaults(canvasView.canvasWidthPx, canvasView.canvasHeightPx).copy(vpCount = 1)
+                        }
+                    }
+                },
+                ToolEntry(Icons.Default.Flip, R.string.guides_symmetry, R.string.tool_desc_symmetry, display.hasSymmetry) {
+                    closeTools {
+                        val next = display.copy(
+                            symmetryMode = if (display.hasSymmetry) EsquisseConstants.SYM_NONE else EsquisseConstants.SYM_VERTICAL,
+                        )
+                        display = next
+                    }
+                },
+                ToolEntry(Icons.Default.Straighten, R.string.guides_title, R.string.tool_desc_guides, guidesEditing) {
+                    closeTools {
+                        guidesEditing = !guidesEditing
+                        if (guidesEditing && guidesX.isEmpty() && guidesY.isEmpty()) {
+                            setGuides(listOf(canvasView.canvasWidthPx / 2f), emptyList())
+                        }
+                    }
+                },
+                ToolEntry(Icons.Default.Layers, R.string.trace_title, R.string.tool_desc_trace, traceSheetId != null) {
+                    closeTools {
+                        if (traceSheetId != null) {
+                            traceSheetId = null
+                            saveTrace()
+                        } else {
+                            openTracePicker()
+                        }
+                    }
+                },
+                ToolEntry(Icons.Default.Image, R.string.reference_short, R.string.tool_desc_reference, false) {
+                    closeTools { atelierActions.onOpenReference() }
+                },
+            ),
+        ),
+        ToolSection(
+            R.string.tools_section_time,
+            listOf(
+                ToolEntry(Icons.Default.History, R.string.history_short, R.string.tool_desc_history, historyOpen) {
+                    closeTools { atelierActions.onToggleHistory() }
+                },
+                ToolEntry(Icons.Default.AccountTree, R.string.variants_title, R.string.tool_desc_variants, variantsOpen) {
+                    closeTools {
+                        controller.loadVariants(scope)
+                        variantsOpen = !variantsOpen
+                    }
+                },
+                ToolEntry(Icons.Default.Movie, R.string.anim_short, R.string.tool_desc_animation, animController.active) {
+                    closeTools { atelierActions.onToggleAnimation() }
+                },
+                ToolEntry(Icons.Default.Casino, R.string.free_sketch_title, R.string.tool_desc_free_sketch, isFreeSketch) {
+                    closeTools { atelierActions.onStartFreeSketch(3) }
+                },
+            ),
+        ),
+    )
+
     val currentViewTransform = ViewTransform(
         panX = savedPanX,
         panY = savedPanY,
@@ -1623,6 +1783,18 @@ fun SketchScreen(
                                 )
                             }
 
+                            // Outils : tous les outils au même endroit (retour d'essai : « avoir un menu outil »)
+                            ToolButton(
+                                selected = activePopover == ActivePopover.TOOLS,
+                                contentDescription = stringResource(R.string.tools_menu_title),
+                                onClick = {
+                                    activePopover = if (activePopover == ActivePopover.TOOLS) ActivePopover.NONE else ActivePopover.TOOLS
+                                    haptic.pulseClick()
+                                },
+                            ) { tint ->
+                                Icon(imageVector = Icons.Default.Apps, contentDescription = null, tint = tint)
+                            }
+
                             // Atelier (appui long = QuickMenu)
                             ToolButton(
                                 selected = activePopover == ActivePopover.ATELIER,
@@ -1987,6 +2159,9 @@ fun SketchScreen(
                                         onShadingModeChange = callbacks.onShadingModeChange,
                                         onShadingAngleChange = callbacks.onShadingAngleChange,
                                         onPressureCurveChange = callbacks.onPressureCurveChange,
+                                        quickGestures = preferences.quickGestures,
+                                        onQuickGestureChange = callbacks.onQuickGestureChange,
+                                        onResetTips = callbacks.onResetTips,
                                         onReplayGestures = {
                                             activePopover = ActivePopover.NONE
                                             onboardingTipIndex = 0
@@ -2002,6 +2177,12 @@ fun SketchScreen(
                                             showAboutDialog = true
                                         },
                                     )
+                                }
+                            }
+                            ActivePopover.TOOLS -> {
+                                Column {
+                                    Spacer(modifier = Modifier.height(PilmilSpacing.sm))
+                                    ToolsMenu(sections = toolSections(), onClose = { activePopover = ActivePopover.NONE })
                                 }
                             }
                             ActivePopover.NONE -> Unit
@@ -2370,28 +2551,7 @@ fun SketchScreen(
         if (quickMenuOpen && !isFreeSketch) {
             QuickMenuOverlay(
                 slots = preferences.quickMenuSlots,
-                onAction = { act ->
-                    when (act) {
-                        QuickMenuAction.UNDO -> canvasView.undo()
-                        QuickMenuAction.REDO -> canvasView.redo()
-                        QuickMenuAction.MIRROR -> display = display.copy(mirror = !display.mirror)
-                        QuickMenuAction.GRAYSCALE -> display = display.copy(grayscale = !display.grayscale)
-                        QuickMenuAction.ERASER -> {
-                            callbacks.onActiveToolChange(preferences.activeBrush, !preferences.eraserSelected)
-                        }
-                        QuickMenuAction.EYEDROPPER -> {
-                            activePopover = ActivePopover.COLOR
-                        }
-                        QuickMenuAction.SELECTION -> if (selection.active) selection.finish() else selection.enter()
-                        QuickMenuAction.NEW_LAYER -> controller.addLayer()
-                        QuickMenuAction.RESET_VIEW -> atelierActions.onResetView()
-                        QuickMenuAction.CLEAR_LAYER -> {
-                            if (controller.activeLayerId >= 0) {
-                                controller.clearLayer(controller.activeLayerId)
-                            }
-                        }
-                    }
-                },
+                onAction = { act -> runQuickAction(act) },
                 onSlotsChange = callbacks.onQuickMenuSlotsChange,
                 onDismiss = { quickMenuOpen = false },
             )
@@ -2485,6 +2645,13 @@ fun SketchScreen(
         }
         if (showGuideDialog) {
             UserGuideDialog(onDismiss = { showGuideDialog = false })
+        }
+        tracePickList?.let { list ->
+            TracePickerDialog(
+                sheets = list,
+                onPick = { e -> tracePickList = null; startTrace(e) },
+                onDismiss = { tracePickList = null },
+            )
         }
 
         QuickShapePulse(shapePulseX, shapePulseY, shapePulseNonce, Modifier.fillMaxSize())
