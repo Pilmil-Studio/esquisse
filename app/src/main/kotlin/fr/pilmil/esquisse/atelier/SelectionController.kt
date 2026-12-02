@@ -83,6 +83,29 @@ class SelectionController(
     private var shapeStartX = 0f
     private var shapeStartY = 0f
 
+    // Ellipse ou rectangle : garder le doigt immobile ~0,5 s contraint la forme en cercle ou en carré (retour d'essai).
+    private var shapeLastX = 0f
+    private var shapeLastY = 0f
+    private var holdAnchorX = 0f
+    private var holdAnchorY = 0f
+
+    /** Vrai quand l'ellipse est devenue un cercle (ou le rectangle un carré) après un appui immobile. */
+    var shapeConstrained by mutableStateOf(false)
+        private set
+
+    /** Retour haptique et visuel quand l'appui immobile contraint la forme. */
+    var onShapeConstrained: () -> Unit = {}
+
+    private val holdToConstrain = Runnable {
+        if (shape == SelectionShape.ELLIPSE || shape == SelectionShape.RECT) {
+            if (!shapeConstrained) {
+                shapeConstrained = true
+                onShapeConstrained()
+            }
+            updateShapeTrace(shapeLastX, shapeLastY)
+        }
+    }
+
     val lasso = LassoTrace()
 
     /** Non nul pendant une transformation (le contenu est soulevé dans le moteur). */
@@ -454,6 +477,12 @@ class SelectionController(
     override fun lassoBegin(cx: Float, cy: Float) {
         shapeStartX = cx
         shapeStartY = cy
+        shapeLastX = cx
+        shapeLastY = cy
+        holdAnchorX = cx
+        holdAnchorY = cy
+        shapeConstrained = false
+        view.removeCallbacks(holdToConstrain)
         lasso.clear()
         if (shape != SelectionShape.WAND) {
             lasso.add(cx, cy)
@@ -461,6 +490,22 @@ class SelectionController(
     }
 
     override fun lassoMove(cx: Float, cy: Float) {
+        shapeLastX = cx
+        shapeLastY = cy
+        if (shape == SelectionShape.ELLIPSE || shape == SelectionShape.RECT) {
+            // Tout déplacement visible relance l'attente : seul un doigt immobile contraint la forme.
+            val tolerance = HOLD_TOLERANCE_DP * density / view.currentTransform.zoom.coerceAtLeast(0.01f)
+            if (kotlin.math.hypot(cx - holdAnchorX, cy - holdAnchorY) > tolerance) {
+                holdAnchorX = cx
+                holdAnchorY = cy
+                view.removeCallbacks(holdToConstrain)
+                view.postDelayed(holdToConstrain, HOLD_TO_CONSTRAIN_MS)
+            }
+        }
+        updateShapeTrace(cx, cy)
+    }
+
+    private fun updateShapeTrace(cx: Float, cy: Float) {
         when (shape) {
             SelectionShape.LASSO -> {
                 val n = lasso.count
@@ -471,18 +516,20 @@ class SelectionController(
                 lasso.add(cx, cy)
             }
             SelectionShape.RECT -> {
+                val (ex, ey) = constrainedCorner(cx, cy)
                 lasso.clear()
                 lasso.add(shapeStartX, shapeStartY)
-                lasso.add(cx, shapeStartY)
-                lasso.add(cx, cy)
-                lasso.add(shapeStartX, cy)
+                lasso.add(ex, shapeStartY)
+                lasso.add(ex, ey)
+                lasso.add(shapeStartX, ey)
             }
             SelectionShape.ELLIPSE -> {
+                val (ex, ey) = constrainedCorner(cx, cy)
                 lasso.clear()
-                val rx = kotlin.math.abs(cx - shapeStartX) * 0.5f
-                val ry = kotlin.math.abs(cy - shapeStartY) * 0.5f
-                val mx = (shapeStartX + cx) * 0.5f
-                val my = (shapeStartY + cy) * 0.5f
+                val rx = kotlin.math.abs(ex - shapeStartX) * 0.5f
+                val ry = kotlin.math.abs(ey - shapeStartY) * 0.5f
+                val mx = (shapeStartX + ex) * 0.5f
+                val my = (shapeStartY + ey) * 0.5f
                 val steps = 48
                 for (i in 0 until steps) {
                     val a = (2.0 * Math.PI * i / steps).toFloat()
@@ -493,7 +540,17 @@ class SelectionController(
         }
     }
 
+    /** Coin opposé de la boîte : libre, ou carré (même côté sur les deux axes) une fois la forme contrainte. */
+    private fun constrainedCorner(cx: Float, cy: Float): Pair<Float, Float> {
+        if (!shapeConstrained) return cx to cy
+        val dx = cx - shapeStartX
+        val dy = cy - shapeStartY
+        val side = maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy))
+        return (shapeStartX + if (dx < 0f) -side else side) to (shapeStartY + if (dy < 0f) -side else side)
+    }
+
     override fun lassoEnd() {
+        view.removeCallbacks(holdToConstrain)
         if (shape == SelectionShape.WAND) {
             lasso.clear()
             val engMode = mode.engineCode
@@ -516,6 +573,8 @@ class SelectionController(
     }
 
     override fun lassoCancel() {
+        view.removeCallbacks(holdToConstrain)
+        shapeConstrained = false
         lasso.clear()
     }
 
@@ -603,6 +662,8 @@ class SelectionController(
         const val HANDLE_HIT_DP = 24f
         const val ROTATE_OFFSET_DP = 40f
         private const val LASSO_MIN_STEP_PX = 2.5f
+        private const val HOLD_TO_CONSTRAIN_MS = 500L
+        private const val HOLD_TOLERANCE_DP = 6f
         private const val STALE_NS = 100_000_000L
     }
 }

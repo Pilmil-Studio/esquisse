@@ -241,6 +241,10 @@ class EsquisseCanvasView(
     private var lastRawX = 0f
     private var lastRawY = 0f
 
+    /** Dernier point touché, en pixels de la vue (pour situer les retours visuels, ex. QuickShape validé). */
+    val lastTouchX: Float get() = lastRawX
+    val lastTouchY: Float get() = lastRawY
+
     private val pickerBytes = ByteArray(PICKER_PATCH * PICKER_PATCH * 4)
     private val pickerReadQueued = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var pickerX = 0f

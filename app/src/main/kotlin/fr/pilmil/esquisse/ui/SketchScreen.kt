@@ -368,8 +368,7 @@ fun SketchScreen(
     var isExiting by remember { mutableStateOf(false) }
 
     var promptBanner by rememberSaveable(docDir) { mutableStateOf(initialPromptBanner) }
-    var toastMessage by remember { mutableStateOf<String?>(null) }
-    var toastNonce by remember { mutableIntStateOf(0) }
+    val feedback = remember { FeedbackState() }
     val msgViewReset = stringResource(R.string.toast_view_reset)
     val msgStylusDetected = stringResource(R.string.toast_stylus_detected)
     // La vue du canevas est créée une fois par feuillet : ses rappels lisent l'état courant, pas celui de leur création
@@ -380,15 +379,7 @@ fun SketchScreen(
     val msgFreeSketchDone = stringResource(R.string.toast_free_sketch_done)
 
     fun showToast(text: String) {
-        toastMessage = text
-        toastNonce++
-    }
-
-    LaunchedEffect(toastNonce) {
-        if (toastMessage != null) {
-            delay(1300L)
-            toastMessage = null
-        }
+        feedback.show(text)
     }
 
     // ---- Atelier ----
@@ -532,6 +523,20 @@ fun SketchScreen(
 
     val controller = remember(canvasView) { AtelierController(canvasView, context, feuillet, sheetOps) }
     controller.onMessage = { showToast(it) }
+    val labelUndo = stringResource(R.string.action_undo)
+    controller.onSuccess = { text, undoable ->
+        haptic.pulseClick()
+        feedback.show(
+            text,
+            FeedbackKind.SUCCESS,
+            actionLabel = if (undoable) labelUndo else null,
+            onAction = if (undoable) ({ canvasView.undo() }) else null,
+        )
+    }
+    controller.onWarning = { text ->
+        haptic.pulseWarning()
+        feedback.show(text, FeedbackKind.WARNING)
+    }
     // Sélection et transformation : l'état vit avec la vue, donc il est vidé quand on change de feuillet.
     val selection = remember(canvasView) { SelectionController(canvasView, context, controller) }
     val animController = remember(canvasView) {
@@ -593,6 +598,12 @@ fun SketchScreen(
     canvasView.selectionHost = selection
     selection.onMessage = { showToast(it) }
     selection.onFreeScale = { haptic.pulseClick() }
+    val msgSelCircle = stringResource(R.string.sel_constrained_circle)
+    val msgSelSquare = stringResource(R.string.sel_constrained_square)
+    selection.onShapeConstrained = {
+        haptic.pulseClick()
+        showToast(if (selection.shape == fr.pilmil.esquisse.atelier.SelectionShape.RECT) msgSelSquare else msgSelCircle)
+    }
     // Lecture pour que l'écran se recompose quand la sélection change (conseil affiché tant qu'il n'y en a pas).
     val selectionVersion = selection.modelVersion
     controller.onOpenSheet = { sheet ->
@@ -614,7 +625,17 @@ fun SketchScreen(
     val currentQuickShape = rememberUpdatedState(preferences.quickShape)
     val currentColor = rememberUpdatedState(selectedColor)
     canvasView.onFillTap = { cx, cy -> controller.fillAt(cx, cy, currentColor.value, currentFill.value) }
-    canvasView.onShapeHeld = { if (currentQuickShape.value) haptic.pulseClick() }
+    var shapePulseNonce by remember { mutableIntStateOf(0) }
+    var shapePulseX by remember { mutableFloatStateOf(0f) }
+    var shapePulseY by remember { mutableFloatStateOf(0f) }
+    canvasView.onShapeHeld = {
+        if (currentQuickShape.value) {
+            haptic.pulseClick()
+            shapePulseX = canvasView.lastTouchX
+            shapePulseY = canvasView.lastTouchY
+            shapePulseNonce++
+        }
+    }
     canvasView.onPickerChanged = { active, x, y ->
         pickerActive = active
         pickerX = x
@@ -1409,6 +1430,18 @@ fun SketchScreen(
                                     tint = EsquisseColors.StudioPaperDefault,
                                 )
                             }
+
+                            // Enregistrement automatique : visible, et forçable d'un appui
+                            val msgSaved = stringResource(R.string.fb_saved)
+                            SaveIndicator(
+                                changeTick = { historyTick },
+                                onSaveNow = {
+                                    canvasView.checkpoint()
+                                    haptic.pulseClick()
+                                    feedback.show(msgSaved, FeedbackKind.SUCCESS)
+                                },
+                                contentDescription = stringResource(R.string.save_indicator_cd),
+                            )
 
                             // Brosses (ouvre le popover avec les 7 brosses)
                             ToolButton(
@@ -2310,35 +2343,16 @@ fun SketchScreen(
             UserGuideDialog(onDismiss = { showGuideDialog = false })
         }
 
-        // Toast discret lors des gestes invisibles
-        AnimatedVisibility(
-            visible = toastMessage != null,
-            enter = fadeIn(),
-            exit = fadeOut(),
+        QuickShapePulse(shapePulseX, shapePulseY, shapePulseNonce, Modifier.fillMaxSize())
+
+        // Retours d'action (toast animé, avec « Annuler » quand l'action s'annule)
+        ActionFeedbackHost(
+            state = feedback,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(bottom = if (selection.active) 150.dp else 66.dp),
-        ) {
-            toastMessage?.let { text ->
-                Surface(
-                    color = EsquisseColors.StudioFloatingBg,
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.border(
-                        1.dp,
-                        EsquisseColors.StudioBorder,
-                        RoundedCornerShape(18.dp),
-                    ),
-                ) {
-                    Text(
-                        text = text,
-                        color = EsquisseColors.StudioPaperDefault,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-                    )
-                }
-            }
-        }
+        )
     }
 }
 
