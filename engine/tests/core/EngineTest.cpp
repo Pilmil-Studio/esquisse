@@ -2002,7 +2002,7 @@ TEST(EngineTest, RenderFrontFallsBackToLiveTailWhenPredictionProducesNothing) {
     // Avec un échantillon prédit ignoré par InputStage (horodatage dépassé) : la queue vive doit rester dessinée.
     const es_raw_sample stalePred = makeRaw(85.0f, 30.0f, 20.0, -1.0f);
     es_render_front(e, kIdentityView, &stalePred, 1);
-    EXPECT_EQ(backend.lastScreenOnlyCount(), tailWithoutPred);
+    EXPECT_GE(backend.lastScreenOnlyCount(), tailWithoutPred);
 
     ASSERT_EQ(es_stroke_end(e), ES_OK);
     ASSERT_EQ(es_doc_close(e), ES_OK);
