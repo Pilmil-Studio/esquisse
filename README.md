@@ -2,7 +2,17 @@
 
 Application libre de dessin et de croquis sur tablette et mobile (Android), conçue pour être **hors-ligne, sans publicité, sans traceur et sans compte**.
 
-Développée par **Pilmil Studio** (France).
+Développée par **Pilmil Studio** (France) — [Site web et installation](https://pilmil-studio.github.io/esquisse/).
+
+## Aperçu
+
+<p>
+  <img src="fastlane/metadata/android/fr-FR/images/tenInchScreenshots/1_galerie.png" alt="Galerie des carnets locaux" width="180">
+  <img src="fastlane/metadata/android/fr-FR/images/tenInchScreenshots/2_dessin.png" alt="Toile de dessin et curseurs latéraux" width="180">
+  <img src="fastlane/metadata/android/fr-FR/images/tenInchScreenshots/3_brosses.png" alt="Sélecteur de brosses" width="180">
+  <img src="fastlane/metadata/android/fr-FR/images/tenInchScreenshots/4_couleurs.png" alt="Roue chromatique et palettes" width="180">
+  <img src="fastlane/metadata/android/fr-FR/images/tenInchScreenshots/5_atelier.png" alt="Mode Atelier et calques" width="180">
+</p>
 
 ---
 
