@@ -45,12 +45,28 @@ enum class GridType(val engineCode: Int) {
     }
 }
 
+/** Ordre d'affichage des feuillets d'un carnet (retour d'essai : trier par date, nom, ou à la main). */
+enum class SheetSort(val code: String) {
+    RECENT("recent"),
+    CREATED("created"),
+    NAME("name"),
+    MANUAL("manual"),
+    ;
+
+    companion object {
+        fun fromCode(code: String?): SheetSort = entries.firstOrNull { it.code == code } ?: RECENT
+    }
+}
+
 data class CarnetMeta(
     val id: String,
     val title: String,
     val coverColorArgb: Int = DEFAULT_COVER_COLOR,
     val createdAtMs: Long,
     val updatedAtMs: Long,
+    val sheetSort: SheetSort = SheetSort.RECENT,
+    /** Ordre manuel des feuillets (identifiants) ; les feuillets absents de la liste viennent après. */
+    val sheetOrder: List<String> = emptyList(),
 ) {
     companion object {
         const val DEFAULT_COVER_COLOR: Int = 0xFFD9CDBA.toInt()
@@ -86,7 +102,26 @@ data class FeuilletMeta(
     val animationFps: Int = 12,
     val animationBgLayerId: Int = -1,
     val perspective: fr.pilmil.esquisse.atelier.PerspectiveGuideState? = null,
-)
+    /** Variante (branche) : feuillet d'origine, étape de l'historique d'où elle part, nom de branche. */
+    val parentId: String? = null,
+    val forkStep: Int = 0,
+    val branchName: String? = null,
+    /** Calques verrouillés (aucun trait, gomme ni remplissage) : identifiants moteur. */
+    val lockedLayers: List<Int> = emptyList(),
+    /** Calques masqués dans le timelapse MP4 : identifiants moteur. */
+    val timelapseHiddenLayers: List<Int> = emptyList(),
+    /** Papier : intensité du grain (< 0 : valeur par défaut) et texture ([PaperTexture]). */
+    val paperGrain: Float = -1f,
+    val paperTexture: Int = 0,
+    /** Repères posés sur la toile, en pixels de toile : verticaux (x) et horizontaux (y). */
+    val guidesX: List<Float> = emptyList(),
+    val guidesY: List<Float> = emptyList(),
+    /** Décalque : feuillet affiché en transparence par-dessus la toile (null : aucun), opacité 0..1. */
+    val traceSheetId: String? = null,
+    val traceOpacity: Float = 0.35f,
+) {
+    val isVariant: Boolean get() = parentId != null
+}
 
 data class FeuilletEntry(
     val carnetId: String,
