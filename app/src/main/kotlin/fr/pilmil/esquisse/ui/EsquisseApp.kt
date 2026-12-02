@@ -611,6 +611,7 @@ fun EsquisseApp(
                     onPressureCurveChange = { c -> scope.launch { prefsStore.setPressureCurve(c) } },
                     onQuickMenuSlotsChange = { slots -> scope.launch { prefsStore.setQuickMenuSlots(slots) } },
                     onMarkTipSeen = { tip -> scope.launch { prefsStore.markTipSeen(tip) } },
+                    onResetTips = { scope.launch { prefsStore.resetTips() } },
                     onQuickGestureChange = { g, a -> scope.launch { prefsStore.setQuickGesture(g, a) } },
                     onFeuilletStyleChanged = { paperArgb, grid ->
                         scope.launch {

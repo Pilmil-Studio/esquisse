@@ -1290,7 +1290,42 @@ class EsquisseCanvasView(
         post { onHistoryChanged(canUndoState, canRedoState) }
     }
 
+    /** Geste rapide reconnu (tap à 4 doigts, glisser à 3 doigts, appui long à 2 doigts) : l'écran choisit l'action. */
+    var onQuickGesture: (fr.pilmil.esquisse.prefs.QuickGesture) -> Unit = {}
+
+    private val quickGestures = fr.pilmil.esquisse.input.QuickGestureDetector(
+        dpToPx = context.resources.displayMetrics.density,
+        onGesture = { g -> post { onQuickGesture(g) } },
+    )
+
+    private val quickGestureTick = Runnable { quickGestures.tick(android.os.SystemClock.uptimeMillis().toDouble()) }
+
+    private fun observeQuickGesture(event: MotionEvent) {
+        val masked = event.actionMasked
+        val lifting = masked == MotionEvent.ACTION_POINTER_UP
+        val allUp = masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL
+        val liftIdx = if (lifting) event.actionIndex else -1
+        var n = 0
+        var sx = 0f
+        var sy = 0f
+        for (i in 0 until event.pointerCount) {
+            if (i == liftIdx) continue
+            sx += event.getX(i)
+            sy += event.getY(i)
+            n++
+        }
+        val count = if (allUp) 0 else n
+        val cx = if (n > 0) sx / n else 0f
+        val cy = if (n > 0) sy / n else 0f
+        quickGestures.onEvent(event.eventTime.toDouble(), count, cx, cy, allUp)
+        if (masked == MotionEvent.ACTION_POINTER_DOWN && count == 2 || lifting && count == 2) {
+            removeCallbacks(quickGestureTick)
+            postDelayed(quickGestureTick, (fr.pilmil.esquisse.input.QuickGestureDetector.HOLD_MS + 20).toLong())
+        }
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        observeQuickGesture(event)
         val action = MotionEventConverter.toTouchAction(event) ?: return super.onTouchEvent(event)
         if (action == TouchAction.DOWN) {
             requestUnbufferedDispatch(event)

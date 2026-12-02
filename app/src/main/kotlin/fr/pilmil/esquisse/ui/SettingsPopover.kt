@@ -70,6 +70,10 @@ fun SettingsPopover(
     onShadingAngleChange: (Float) -> Unit = {},
     onPressureCurveChange: (PressureCurve) -> Unit = {},
     onReplayGestures: () -> Unit,
+    quickGestures: Map<fr.pilmil.esquisse.prefs.QuickGesture, fr.pilmil.esquisse.prefs.QuickMenuAction?> =
+        fr.pilmil.esquisse.prefs.QuickGesture.DEFAULTS,
+    onQuickGestureChange: (fr.pilmil.esquisse.prefs.QuickGesture, fr.pilmil.esquisse.prefs.QuickMenuAction?) -> Unit = { _, _ -> },
+    onResetTips: () -> Unit = {},
     onShowGuide: () -> Unit = {},
     onShowAbout: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -127,6 +131,9 @@ fun SettingsPopover(
 
             SwitchRow(stringResource(R.string.settings_quickshape), quickShape, onQuickShapeChange)
             Text(stringResource(R.string.settings_quickshape_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
+
+            QuickGestureSettings(quickGestures, onQuickGestureChange)
+            AtelierChip(stringResource(R.string.settings_reset_tips), false, onClick = onResetTips)
 
             SwitchRow(stringResource(R.string.settings_shading), shadingMode, onShadingModeChange)
             Text(stringResource(R.string.settings_shading_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
@@ -289,4 +296,39 @@ private fun LanguageMenuItem(
         },
         onClick = onClick,
     )
+}
+
+/** Gestes rapides : chaque geste lié à une action (ou désactivé) ; un appui fait défiler les choix. */
+@Composable
+private fun QuickGestureSettings(
+    bindings: Map<fr.pilmil.esquisse.prefs.QuickGesture, fr.pilmil.esquisse.prefs.QuickMenuAction?>,
+    onChange: (fr.pilmil.esquisse.prefs.QuickGesture, fr.pilmil.esquisse.prefs.QuickMenuAction?) -> Unit,
+) {
+    val choices: List<fr.pilmil.esquisse.prefs.QuickMenuAction?> = listOf(null) + fr.pilmil.esquisse.prefs.QuickMenuAction.entries
+    Text(stringResource(R.string.settings_gestures_title), color = EsquisseColors.StudioPaperDefault, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    Text(stringResource(R.string.settings_gestures_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
+    fr.pilmil.esquisse.prefs.QuickGesture.entries.forEach { g ->
+        val current = bindings[g]
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                stringResource(
+                    when (g) {
+                        fr.pilmil.esquisse.prefs.QuickGesture.FOUR_FINGER_TAP -> R.string.gesture_four_tap
+                        fr.pilmil.esquisse.prefs.QuickGesture.THREE_FINGER_SWIPE_DOWN -> R.string.gesture_three_swipe
+                        fr.pilmil.esquisse.prefs.QuickGesture.TWO_FINGER_LONG_PRESS -> R.string.gesture_two_hold
+                    },
+                ),
+                color = EsquisseColors.StudioPaperDefault,
+                fontSize = 12.sp,
+                modifier = Modifier.weight(1f),
+            )
+            AtelierChip(
+                if (current == null) stringResource(R.string.gesture_off) else stringResource(quickMenuLabelRes(current)),
+                current != null,
+            ) {
+                val i = choices.indexOf(current)
+                onChange(g, choices[(i + 1) % choices.size])
+            }
+        }
+    }
 }
