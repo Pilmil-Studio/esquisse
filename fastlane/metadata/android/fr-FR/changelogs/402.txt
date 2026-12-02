@@ -1,0 +1,2 @@
+Palettes personnelles dans le popover Couleur : créer, renommer, remplir avec la couleur active, réordonner, supprimer (annulable).
+Palette tirée du dessin (12 couleurs dominantes), import et export au format GIMP .gpl.
