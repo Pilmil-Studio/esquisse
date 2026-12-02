@@ -1,0 +1,2 @@
+Drawing fixed: the stroke follows the finger again, without freezing or appearing all at once when the finger lifts.
+Drawings open with a fade, redrawn tool icons, preview of brush size and opacity.
