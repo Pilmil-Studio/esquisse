@@ -21,6 +21,10 @@ data class GplPalette(
         fun read(file: File): GplPalette? {
             if (!file.isFile) return null
             val lines = runCatching { file.readLines(Charsets.UTF_8) }.getOrNull() ?: return null
+            return parse(lines)
+        }
+
+        fun parse(lines: List<String>): GplPalette? {
             if (lines.isEmpty()) return null
 
             // Check header
@@ -81,6 +85,10 @@ data class GplPalette(
         }
 
         fun write(palette: GplPalette, file: File) {
+            UserPalettesStore.atomicWriteText(file, format(palette))
+        }
+
+        fun format(palette: GplPalette): String {
             val sb = StringBuilder()
             sb.append("GIMP Palette\n")
             sb.append("Name: ").append(palette.name).append("\n")
@@ -94,7 +102,7 @@ data class GplPalette(
                 val bStr = entry.b.coerceIn(0, 255).toString().padStart(3, ' ')
                 sb.append("$rStr $gStr $bStr\t${entry.name}\n")
             }
-            UserPalettesStore.atomicWriteText(file, sb.toString())
+            return sb.toString()
         }
 
         private fun isColorLine(trimmed: String): Boolean {

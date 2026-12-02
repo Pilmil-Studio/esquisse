@@ -1,27 +1,42 @@
 package fr.pilmil.esquisse.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,10 +60,26 @@ import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.color.BuiltInPalettes
 import fr.pilmil.esquisse.color.ColorMath
 import fr.pilmil.esquisse.color.HarmonyMode
-import kotlin.math.PI
+import fr.pilmil.esquisse.color.UserPalette
 import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.min
+
+/**
+ * Actions de gestion des palettes personnelles exposées par [ColorPopover].
+ */
+data class UserPaletteActions(
+    val onCreate: () -> Unit,
+    val onRename: (id: String, name: String) -> Unit,
+    val onDelete: (id: String) -> Unit,
+    val onAddColor: (id: String, argb: Int) -> Unit,
+    val onRemoveColor: (id: String, index: Int) -> Unit,
+    val onMoveColor: (id: String, from: Int, to: Int) -> Unit,
+    val onFromDrawing: () -> Unit,
+    val onImportGpl: () -> Unit,
+    val onExportGpl: (id: String) -> Unit,
+    val onUndoDelete: () -> Unit = {},
+)
 
 /**
  * Popover Couleur complet :
@@ -56,7 +87,8 @@ import kotlin.math.min
  * - masques de gamme chromatique (complémentaire, triade, tétrade) superposés à l'anneau ;
  * - aperçu ancien / nouveau ;
  * - historique des 8 dernières couleurs ;
- * - 4 palettes prêtes à l'emploi.
+ * - 4 palettes prêtes à l'emploi ;
+ * - palettes personnelles (si [paletteActions] est fourni).
  */
 @Composable
 fun ColorPopover(
@@ -66,6 +98,9 @@ fun ColorPopover(
     onColorPreview: (Int) -> Unit,
     onColorCommitted: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    userPalettes: List<UserPalette> = emptyList(),
+    paletteActions: UserPaletteActions? = null,
+    hasDeletedPaletteToUndo: Boolean = false,
 ) {
     var hsv by remember(currentColorArgb) { mutableStateOf(ColorMath.argbToHsv(currentColorArgb)) }
     var harmonyMode by remember { mutableStateOf(HarmonyMode.NONE) }
@@ -96,6 +131,7 @@ fun ColorPopover(
         tonalElevation = 6.dp,
         modifier = modifier
             .width(340.dp)
+            .heightIn(max = 640.dp)
             .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(22.dp)),
     ) {
         Column(
@@ -440,7 +476,319 @@ fun ColorPopover(
                     )
                 }
             }
+
+            if (paletteActions != null) {
+                UserPalettesSection(
+                    userPalettes = userPalettes,
+                    currentColorArgb = currentColorArgb,
+                    paletteActions = paletteActions,
+                    hasDeletedPaletteToUndo = hasDeletedPaletteToUndo,
+                    onSelectColor = { argb ->
+                        hsv = ColorMath.argbToHsv(argb)
+                        onColorCommitted(argb)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false),
+                )
+            }
         }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@Composable
+private fun UserPalettesSection(
+    userPalettes: List<UserPalette>,
+    currentColorArgb: Int,
+    paletteActions: UserPaletteActions,
+    hasDeletedPaletteToUndo: Boolean,
+    onSelectColor: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var selectedPaletteId by remember { mutableStateOf(userPalettes.firstOrNull()?.id) }
+    var knownPaletteIds by remember { mutableStateOf(userPalettes.map { it.id }.toSet()) }
+    var menuPaletteId by remember { mutableStateOf<String?>(null) }
+    var menuColorIndex by remember { mutableStateOf<Int?>(null) }
+    var renamingPalette by remember { mutableStateOf<UserPalette?>(null) }
+
+    LaunchedEffect(userPalettes) {
+        val currentIds = userPalettes.map { it.id }.toSet()
+        if (knownPaletteIds.isNotEmpty()) {
+            val added = userPalettes.lastOrNull { it.id !in knownPaletteIds }
+            if (added != null) {
+                selectedPaletteId = added.id
+            }
+        }
+        if (selectedPaletteId == null || selectedPaletteId !in currentIds) {
+            selectedPaletteId = userPalettes.firstOrNull()?.id
+        }
+        knownPaletteIds = currentIds
+    }
+
+    val selectedPalette = userPalettes.find { it.id == selectedPaletteId } ?: userPalettes.firstOrNull()
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.verticalScroll(rememberScrollState()),
+    ) {
+        Text(
+            text = stringResource(R.string.my_palettes),
+            color = EsquisseColors.StudioMutedLight,
+            fontSize = 11.sp,
+        )
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+        ) {
+            userPalettes.forEach { palette ->
+                val selected = palette.id == selectedPalette?.id
+                Box {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .height(28.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (selected) Color(0x33FFD580) else EsquisseColors.StudioFloatingElevated,
+                            )
+                            .combinedClickable(
+                                role = Role.Button,
+                                onClick = { selectedPaletteId = palette.id },
+                                onLongClick = { menuPaletteId = palette.id },
+                            )
+                            .padding(horizontal = 10.dp),
+                    ) {
+                        Text(
+                            text = palette.name,
+                            color = if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioMutedLight,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuPaletteId == palette.id,
+                        onDismissRequest = { menuPaletteId = null },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.palette_rename)) },
+                            onClick = {
+                                menuPaletteId = null
+                                renamingPalette = palette
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.palette_export)) },
+                            onClick = {
+                                menuPaletteId = null
+                                paletteActions.onExportGpl(palette.id)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.palette_delete)) },
+                            onClick = {
+                                menuPaletteId = null
+                                paletteActions.onDelete(palette.id)
+                            },
+                        )
+                    }
+                }
+            }
+
+            PaletteActionChip(
+                label = stringResource(R.string.palette_new),
+                onClick = paletteActions.onCreate,
+            )
+            PaletteActionChip(
+                label = stringResource(R.string.palette_from_drawing),
+                onClick = paletteActions.onFromDrawing,
+            )
+            PaletteActionChip(
+                label = stringResource(R.string.palette_import),
+                onClick = paletteActions.onImportGpl,
+            )
+        }
+
+        if (hasDeletedPaletteToUndo) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = stringResource(R.string.palette_deleted),
+                    color = EsquisseColors.StudioMutedLight,
+                    fontSize = 11.sp,
+                )
+                Text(
+                    text = "·",
+                    color = EsquisseColors.StudioMutedLight,
+                    fontSize = 11.sp,
+                )
+                Text(
+                    text = stringResource(R.string.action_undo),
+                    color = EsquisseColors.StudioAccent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable(role = Role.Button) {
+                        paletteActions.onUndoDelete()
+                    },
+                )
+            }
+        }
+
+        if (selectedPalette != null) {
+            if (selectedPalette.colors.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.palette_empty_hint),
+                    color = EsquisseColors.StudioMutedLight,
+                    fontSize = 11.sp,
+                )
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                selectedPalette.colors.forEachIndexed { index, argb ->
+                    val selected = argb == currentColorArgb
+                    Box {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(argb))
+                                .border(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) {
+                                        EsquisseColors.StudioAccent
+                                    } else {
+                                        EsquisseColors.StudioBorder
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                )
+                                .combinedClickable(
+                                    role = Role.Button,
+                                    onClick = { onSelectColor(argb) },
+                                    onLongClick = { menuColorIndex = index },
+                                ),
+                        )
+                        DropdownMenu(
+                            expanded = menuColorIndex == index,
+                            onDismissRequest = { menuColorIndex = null },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.palette_remove_color)) },
+                                onClick = {
+                                    menuColorIndex = null
+                                    paletteActions.onRemoveColor(selectedPalette.id, index)
+                                },
+                            )
+                            if (index > 0) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.palette_move_left)) },
+                                    onClick = {
+                                        menuColorIndex = null
+                                        paletteActions.onMoveColor(selectedPalette.id, index, index - 1)
+                                    },
+                                )
+                            }
+                            if (index < selectedPalette.colors.lastIndex) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.palette_move_right)) },
+                                    onClick = {
+                                        menuColorIndex = null
+                                        paletteActions.onMoveColor(selectedPalette.id, index, index + 1)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (selectedPalette.colors.size < 30) {
+                    val addDesc = stringResource(R.string.palette_add_color)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(EsquisseColors.StudioFloatingElevated)
+                            .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(8.dp))
+                            .clickable(role = Role.Button, onClickLabel = addDesc) {
+                                paletteActions.onAddColor(selectedPalette.id, currentColorArgb)
+                            },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = addDesc,
+                            tint = EsquisseColors.StudioMutedLight,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val targetRename = renamingPalette
+    if (targetRename != null) {
+        var draftName by remember(targetRename.id) { mutableStateOf(targetRename.name) }
+        AlertDialog(
+            onDismissRequest = { renamingPalette = null },
+            title = { Text(stringResource(R.string.palette_rename)) },
+            text = {
+                OutlinedTextField(
+                    value = draftName,
+                    onValueChange = { draftName = it },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        paletteActions.onRename(targetRename.id, draftName)
+                        renamingPalette = null
+                    },
+                ) {
+                    Text(stringResource(R.string.action_ok))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renamingPalette = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun PaletteActionChip(
+    label: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .height(28.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(EsquisseColors.StudioFloatingElevated)
+            .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(10.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp),
+    ) {
+        Text(
+            text = label,
+            color = EsquisseColors.StudioMutedLight,
+            fontSize = 11.sp,
+            maxLines = 1,
+        )
     }
 }
 

@@ -51,4 +51,30 @@ class GplPaletteTest {
         emptyFile.writeText("")
         assertNull(GplPalette.read(emptyFile))
     }
+
+    @Test
+    fun parseAndFormatRoundTrip() {
+        val palette = GplPalette(
+            name = "Sketch",
+            columns = 0,
+            entries = listOf(
+                GplPalette.GplEntry(12, 34, 56, "#0C2238"),
+                GplPalette.GplEntry(255, 128, 0, "#FF8000"),
+            ),
+        )
+
+        val formatted = GplPalette.format(palette)
+        val parsed = GplPalette.parse(formatted.lines())
+
+        assertNotNull(parsed)
+        assertEquals("Sketch", parsed!!.name)
+        assertEquals(2, parsed.entries.size)
+        assertEquals(12, parsed.entries[0].r)
+        assertEquals(34, parsed.entries[0].g)
+        assertEquals(56, parsed.entries[0].b)
+        assertEquals("#0C2238", parsed.entries[0].name)
+        assertEquals("#FF8000", parsed.entries[1].name)
+        assertNull(GplPalette.parse(emptyList()))
+        assertNull(GplPalette.parse(listOf("Invalid header", "255 0 0 Red")))
+    }
 }

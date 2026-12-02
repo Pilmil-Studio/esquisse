@@ -89,4 +89,49 @@ class UserPalettesStoreTest {
         assertTrue(loaded2.isEmpty())
         assertTrue(File(tempFolder.root, "palettes2.json.abime").isFile)
     }
+
+    @Test
+    fun createWithColorsDeduplicatesAndCapsAt30() {
+        val file = File(tempFolder.root, "palettes.json")
+        val store = UserPalettesStore(file)
+        store.create("First")
+
+        val inputColors = listOf(10, 20, 10) + (100..135).toList()
+        val result = store.createWithColors("From Drawing", inputColors)
+
+        assertEquals(2, result.size)
+        val created = result.last()
+        assertEquals("From Drawing", created.name)
+        assertEquals(30, created.colors.size)
+        assertEquals(10, created.colors[0])
+        assertEquals(20, created.colors[1])
+        assertEquals(100, created.colors[2])
+        assertEquals(127, created.colors[29])
+    }
+
+    @Test
+    fun restoreReinsertsAtBoundedIndexAndSkipsExistingId() {
+        val file = File(tempFolder.root, "palettes.json")
+        val store = UserPalettesStore(file)
+        val p1 = store.create("One")[0]
+        val p2 = store.create("Two")[1]
+        val p3 = store.create("Three")[2]
+
+        store.delete(p2.id)
+        assertEquals(2, store.load().size)
+
+        // Restore at original index
+        val restored = store.restore(p2, 1)
+        assertEquals(listOf(p1.id, p2.id, p3.id), restored.map { it.id })
+
+        // Restoring an already existing id does nothing
+        val unchanged = store.restore(p2.copy(name = "Modified"), 0)
+        assertEquals(listOf(p1.id, p2.id, p3.id), unchanged.map { it.id })
+        assertEquals("Two", unchanged[1].name)
+
+        // Out-of-bounds index is clamped
+        store.delete(p1.id)
+        val clamped = store.restore(p1, 99)
+        assertEquals(listOf(p2.id, p3.id, p1.id), clamped.map { it.id })
+    }
 }

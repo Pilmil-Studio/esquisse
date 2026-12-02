@@ -64,11 +64,25 @@ class UserPalettesStore(
         atomicWriteText(file, json)
     }
 
-    fun create(name: String): List<UserPalette> {
+    fun create(name: String): List<UserPalette> = createWithColors(name, emptyList())
+
+    fun createWithColors(name: String, colors: List<Int>): List<UserPalette> {
         val current = load().toMutableList()
         val trimmed = name.trim().ifEmpty { "Palette" }
         val id = "p_" + System.currentTimeMillis().toString(36) + "_" + (0..999).random()
-        current.add(UserPalette(id = id, name = trimmed, colors = emptyList()))
+        val uniqueColors = colors.distinct().take(30)
+        current.add(UserPalette(id = id, name = trimmed, colors = uniqueColors))
+        save(current)
+        return current
+    }
+
+    fun restore(palette: UserPalette, index: Int): List<UserPalette> {
+        val current = load().toMutableList()
+        if (current.any { it.id == palette.id }) {
+            return current
+        }
+        val boundedIndex = index.coerceIn(0, current.size)
+        current.add(boundedIndex, palette.copy(colors = palette.colors.distinct().take(30)))
         save(current)
         return current
     }
