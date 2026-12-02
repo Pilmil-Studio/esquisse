@@ -180,7 +180,7 @@ class AtelierController(
     )
         private set
 
-    fun setPaperTexture(t: PaperTexture) {
+    fun selectPaperTexture(t: PaperTexture) {
         paperTexture = t
         setPaperGrain(t.grain, persist = true)
     }
