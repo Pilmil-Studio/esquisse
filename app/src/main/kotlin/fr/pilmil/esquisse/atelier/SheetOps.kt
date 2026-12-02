@@ -7,6 +7,8 @@ import fr.pilmil.esquisse.engine.MemoryBudgetResult
 import fr.pilmil.esquisse.engine.MemoryBudget
 import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.library.LibraryRepository
+import fr.pilmil.esquisse.library.SheetOrganizer
+import fr.pilmil.esquisse.library.VariantNode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -52,18 +54,46 @@ class SheetOps(
             }
         }
 
-    /** Crée le feuillet vide qui recevra la variante (même carnet, même papier, même taille). */
-    suspend fun createVariantSheet(from: FeuilletEntry, title: String, width: Int, height: Int): FeuilletEntry? =
+    /**
+     * Crée le feuillet vide qui recevra la variante (même carnet, même papier, même taille), marqué comme branche de
+     * [from] partie de l'étape [step] ; le nom de branche suit [branchBase] (« Variante 1 », « Variante 2 »…).
+     */
+    suspend fun createVariantSheet(
+        from: FeuilletEntry,
+        title: String,
+        width: Int,
+        height: Int,
+        step: Int = 0,
+        branchBase: String = "",
+    ): FeuilletEntry? =
         withContext(Dispatchers.IO) {
-            repository.createFeuillet(
+            val created = repository.createFeuillet(
                 carnetId = from.carnetId,
                 title = title,
                 paperColorArgb = from.meta.paperColorArgb,
                 gridType = from.meta.gridType,
                 widthPx = width,
                 heightPx = height,
-            )
+            ) ?: return@withContext null
+            val siblings = repository.listFeuillets(from.carnetId)
+            val branch = if (branchBase.isBlank()) null else SheetOrganizer.nextBranchName(siblings, from.meta.id, branchBase)
+            val meta = repository.setVariantInfo(from.carnetId, created.meta.id, from.meta.id, step, branch)
+            created.copy(meta = meta ?: created.meta)
         }
+
+    // ---- Variantes ----
+
+    suspend fun variantTree(sheet: FeuilletEntry): List<VariantNode> =
+        withContext(Dispatchers.IO) { SheetOrganizer.variantTree(repository.listFeuillets(sheet.carnetId), sheet.meta.id) }
+
+    suspend fun renameBranch(sheet: FeuilletEntry, name: String) =
+        withContext(Dispatchers.IO) { repository.renameBranch(sheet.carnetId, sheet.meta.id, name) }
+
+    suspend fun adoptVariant(sheet: FeuilletEntry, previousBranchName: String): Boolean =
+        withContext(Dispatchers.IO) { repository.adoptVariant(sheet.carnetId, sheet.meta.id, previousBranchName) }
+
+    suspend fun findSheet(carnetId: String, id: String): FeuilletEntry? =
+        withContext(Dispatchers.IO) { repository.findFeuillet(carnetId, id) }
 
     suspend fun discardSheet(sheet: FeuilletEntry) = withContext(Dispatchers.IO) {
         repository.deleteFeuillet(sheet.carnetId, sheet.meta.id)

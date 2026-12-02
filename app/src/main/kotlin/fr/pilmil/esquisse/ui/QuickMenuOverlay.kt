@@ -207,7 +207,7 @@ fun QuickMenuOverlay(
     }
 }
 
-private fun quickMenuIcon(action: QuickMenuAction): ImageVector = when (action) {
+internal fun quickMenuIcon(action: QuickMenuAction): ImageVector = when (action) {
     QuickMenuAction.UNDO -> Icons.AutoMirrored.Filled.Undo
     QuickMenuAction.REDO -> Icons.AutoMirrored.Filled.Redo
     QuickMenuAction.MIRROR -> Icons.Default.Flip
@@ -218,9 +218,15 @@ private fun quickMenuIcon(action: QuickMenuAction): ImageVector = when (action) 
     QuickMenuAction.NEW_LAYER -> Icons.Default.Add
     QuickMenuAction.RESET_VIEW -> Icons.Default.CenterFocusStrong
     QuickMenuAction.CLEAR_LAYER -> Icons.Default.DeleteSweep
+    QuickMenuAction.TOOLS_MENU -> Icons.Default.Apps
+    QuickMenuAction.HISTORY -> Icons.Default.History
+    QuickMenuAction.VARIANTS -> Icons.Default.AccountTree
+    QuickMenuAction.SAVE -> Icons.Default.Save
+    QuickMenuAction.LOCK_LAYER -> Icons.Default.Lock
+    QuickMenuAction.QUICK_MENU -> Icons.Default.Dashboard
 }
 
-private fun quickMenuLabelRes(action: QuickMenuAction): Int = when (action) {
+internal fun quickMenuLabelRes(action: QuickMenuAction): Int = when (action) {
     QuickMenuAction.UNDO -> R.string.action_undo
     QuickMenuAction.REDO -> R.string.action_redo
     QuickMenuAction.MIRROR -> R.string.guides_mirror_short
@@ -231,4 +237,10 @@ private fun quickMenuLabelRes(action: QuickMenuAction): Int = when (action) {
     QuickMenuAction.NEW_LAYER -> R.string.layer_add
     QuickMenuAction.RESET_VIEW -> R.string.action_reset_view_short
     QuickMenuAction.CLEAR_LAYER -> R.string.layer_clear
+    QuickMenuAction.TOOLS_MENU -> R.string.tools_menu_title
+    QuickMenuAction.HISTORY -> R.string.history_short
+    QuickMenuAction.VARIANTS -> R.string.variants_title
+    QuickMenuAction.SAVE -> R.string.action_save
+    QuickMenuAction.LOCK_LAYER -> R.string.layer_lock
+    QuickMenuAction.QUICK_MENU -> R.string.quick_menu_title
 }

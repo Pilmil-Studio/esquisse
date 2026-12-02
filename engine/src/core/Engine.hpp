@@ -137,6 +137,8 @@ public:
     // Ancienne implémentation (rejeu complet à chaque appel), gardée comme référence pour les tests.
     int historyPreviewReference(int step, int maxSide, std::uint8_t* out, int* outW, int* outH);
     int timelapseOpen(int maxSide, int strokesPerFrame);
+    /// Calques à masquer dans les timelapse ouverts ensuite (identifiants ; liste vide = tout montrer).
+    int setTimelapseHiddenLayers(const std::int32_t* ids, int count);
     int timelapseOpenRange(int maxSide, int strokesPerFrame, int startStep, int endStep);
     int timelapseNext(std::uint8_t* out, int* outW, int* outH);
     void timelapseClose();
@@ -450,6 +452,9 @@ private:
 
     DocState committedState_{};
     std::vector<LayerState> layers_;
+    // Calques à ne pas composer (rendu du timelapse seulement) ; recopiés dans le moteur temporaire du rejeu.
+    std::vector<std::uint32_t> composeHidden_;
+    std::vector<std::uint32_t> timelapseHidden_;
     std::uint32_t nextLayerId_ = 1;
     std::uint32_t activeLayerId_ = 1;
 

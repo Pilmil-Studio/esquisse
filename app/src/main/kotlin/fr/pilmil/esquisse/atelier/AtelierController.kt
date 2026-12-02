@@ -101,6 +101,9 @@ class AtelierController(
     /** Action refusée (calque verrouillé…) : avertissement. */
     var onWarning: (String) -> Unit = { onMessage(it) }
 
+    /** Seuil d'un glissement franchi (glisser une ligne au-delà du point où l'action se déclenche) : vibration. */
+    var onSwipeThreshold: () -> Unit = {}
+
     /** Ouvre un feuillet créé par l'Atelier (variante, importation). */
     var onOpenSheet: (FeuilletEntry) -> Unit = {}
 
@@ -300,6 +303,10 @@ class AtelierController(
     }
 
     fun clearLayer(id: Int) {
+        if (id in lockedLayers) {
+            onWarning(str(R.string.fb_layer_is_locked))
+            return
+        }
         layerOp(success = R.string.fb_layer_cleared) { it.layerClear(id) }
     }
 
@@ -323,9 +330,135 @@ class AtelierController(
         layerOp(success = R.string.fb_adjust_applied) { it.adjustCommit(hueDeg, saturation, lightness, contrast, blurPx) }
     }
 
+    // ---- Verrou par calque et masquage dans le timelapse (retours d'essai) ----
+
+    private val repo by lazy { LibraryRepository(context.filesDir) }
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Calques verrouillés : aucun trait, gomme ni remplissage (en plus du verrou alpha). */
+    var lockedLayers by mutableStateOf(feuillet.meta.lockedLayers.toSet())
+        private set
+
+    /** Calques absents du timelapse MP4. */
+    var timelapseHiddenLayers by mutableStateOf(feuillet.meta.timelapseHiddenLayers.toSet())
+        private set
+
+    val activeLayerLocked: Boolean get() = activeLayerId in lockedLayers
+
+    fun isLocked(id: Int): Boolean = id in lockedLayers
+
+    fun toggleLayerLock(id: Int) {
+        val nowLocked = id !in lockedLayers
+        lockedLayers = if (nowLocked) lockedLayers + id else lockedLayers - id
+        saveLayerFlags()
+        onSuccess(str(if (nowLocked) R.string.fb_layer_locked else R.string.fb_layer_unlocked), false)
+    }
+
+    fun toggleTimelapseHidden(id: Int) {
+        val hide = id !in timelapseHiddenLayers
+        timelapseHiddenLayers = if (hide) timelapseHiddenLayers + id else timelapseHiddenLayers - id
+        saveLayerFlags()
+        onSuccess(str(if (hide) R.string.fb_layer_timelapse_hidden else R.string.fb_layer_timelapse_shown), false)
+    }
+
+    /** Refus d'une action sur le calque actif verrouillé : avertit et renvoie true. */
+    fun refuseIfLocked(): Boolean {
+        if (!activeLayerLocked) return false
+        onWarning(str(R.string.fb_layer_is_locked))
+        return true
+    }
+
+    private fun saveLayerFlags() {
+        val ids = layers.map { it.id }.toSet()
+        val locked = lockedLayers.filter { ids.isEmpty() || it in ids }
+        val hidden = timelapseHiddenLayers.filter { ids.isEmpty() || it in ids }
+        val dir = feuillet.dir
+        ioScope.launch { runCatching { repo.saveFeuilletLayerFlags(dir, locked, hidden) } }
+    }
+
+    // ---- Décalque (feuillet en transparence) ----
+
+    /**
+     * Rend un autre feuillet en image (côté max [maxSide]) sur un moteur sans écran, hors du thread principal.
+     * Sert au décalque et à la comparaison de variantes.
+     */
+    fun renderSheetBitmap(sheetDir: File, maxSide: Int, scope: CoroutineScope, onResult: (Bitmap?) -> Unit) {
+        scope.launch {
+            val bmp = withContext(Dispatchers.IO) {
+                runCatching {
+                    val size = fr.pilmil.esquisse.engine.EsquisseFiles.readDocSize(sheetDir.absolutePath)
+                        ?: return@runCatching null
+                    val e = EsquisseEngine(HEADLESS_BUDGET, size.first, size.second, 1f, headless = true)
+                    try {
+                        if (!e.isCreated || e.docOpen(sheetDir.absolutePath) != EsquisseConstants.ES_OK) return@runCatching null
+                        val raw = ByteArray(maxSide * maxSide * 4)
+                        val dims = e.renderThumbnail(maxSide, raw) ?: return@runCatching null
+                        val px = IntArray(dims.first * dims.second)
+                        for (i in px.indices) {
+                            val o = i * 4
+                            px[i] = ((raw[o + 3].toInt() and 0xFF) shl 24) or ((raw[o].toInt() and 0xFF) shl 16) or
+                                ((raw[o + 1].toInt() and 0xFF) shl 8) or (raw[o + 2].toInt() and 0xFF)
+                        }
+                        Bitmap.createBitmap(px, dims.first, dims.second, Bitmap.Config.ARGB_8888)
+                    } finally {
+                        e.docClose()
+                        e.destroy()
+                    }
+                }.getOrNull()
+            }
+            onResult(bmp)
+        }
+    }
+
+    // ---- Variantes (branches) ----
+
+    var variantTree by mutableStateOf<List<fr.pilmil.esquisse.library.VariantNode>>(emptyList())
+        private set
+
+    fun loadVariants(scope: CoroutineScope) {
+        scope.launch { variantTree = sheetOps.variantTree(feuillet) }
+    }
+
+    fun openVariant(entry: FeuilletEntry, scope: CoroutineScope) {
+        scope.launch {
+            val fresh = sheetOps.findSheet(entry.carnetId, entry.meta.id) ?: return@launch
+            ArrivalMessages.post(context.getString(R.string.fb_switched_branch_fmt, fresh.meta.branchName ?: fresh.meta.title))
+            onOpenSheet(fresh)
+        }
+    }
+
+    fun renameBranch(entry: FeuilletEntry, name: String, scope: CoroutineScope) {
+        scope.launch {
+            sheetOps.renameBranch(entry, name)
+            variantTree = sheetOps.variantTree(feuillet)
+            onSuccess(str(R.string.fb_variant_renamed), false)
+        }
+    }
+
+    fun adoptVariant(entry: FeuilletEntry, scope: CoroutineScope) {
+        scope.launch {
+            if (sheetOps.adoptVariant(entry, str(R.string.variants_before_adopt))) {
+                variantTree = sheetOps.variantTree(feuillet)
+                onSuccess(str(R.string.fb_variant_adopted), false)
+            } else {
+                report(EsquisseConstants.ES_ERR_IO)
+            }
+        }
+    }
+
+    fun deleteVariant(entry: FeuilletEntry, scope: CoroutineScope) {
+        if (entry.meta.id == feuillet.meta.id) return
+        scope.launch {
+            sheetOps.discardSheet(entry)
+            variantTree = sheetOps.variantTree(feuillet)
+            onSuccess(str(R.string.fb_variant_deleted), false)
+        }
+    }
+
     // ---- Remplissage ----
 
     fun fillAt(cx: Float, cy: Float, argb: Int, settings: FillSettings) {
+        if (refuseIfLocked()) return
         view.runOnEngine(redraw = true) { e ->
             val rc = e.fill(cx, cy, argb or 0xFF000000.toInt(), settings.tolerance, settings.gapPx, settings.referenceAll)
             postMain { report(rc) }
@@ -334,14 +467,17 @@ class AtelierController(
     }
 
     fun fillGradient(x0: Float, y0: Float, x1: Float, y1: Float, color0: Int, color1: Int, type: Int) {
+        if (refuseIfLocked()) return
         layerOp { it.fillGradient(x0, y0, x1, y1, color0, color1, type) }
     }
 
     fun fillPattern(patternId: Int, scale: Float, angleDeg: Float, argb: Int) {
+        if (refuseIfLocked()) return
         layerOp { it.fillPattern(patternId, scale, angleDeg, argb) }
     }
 
     fun liquifyStroke(mode: Int, radiusPx: Float, strength: Float, xy: FloatArray, nPoints: Int) {
+        if (refuseIfLocked()) return
         layerOp { it.liquifyStroke(mode, radiusPx, strength, xy, nPoints) }
     }
 
@@ -606,7 +742,7 @@ class AtelierController(
                 refreshLayers()
             }
             postMain {
-                if (rc != EsquisseConstants.ES_OK) report(rc)
+                if (rc != EsquisseConstants.ES_OK) report(rc) else onSuccess(context.getString(R.string.fb_step_removed_fmt, step), true)
                 onDone(rc == EsquisseConstants.ES_OK)
             }
         }
@@ -619,7 +755,7 @@ class AtelierController(
                 refreshLayers()
             }
             postMain {
-                if (rc <= 0) report(rc)
+                if (rc <= 0) report(rc) else onSuccess(context.getString(R.string.fb_layer_forked_fmt, step), true)
                 onDone(rc > 0)
             }
         }
@@ -629,7 +765,10 @@ class AtelierController(
         busyLabel = str(R.string.busy_variant)
         scope.launch {
             val title = str(R.string.variant_title_fmt).format(feuillet.meta.title)
-            val sheet = sheetOps.createVariantSheet(feuillet, title, view.canvasWidthPx, view.canvasHeightPx)
+            val sheet = sheetOps.createVariantSheet(
+                feuillet, title, view.canvasWidthPx, view.canvasHeightPx,
+                step = step, branchBase = str(R.string.variant_branch_base),
+            )
             if (sheet == null) {
                 busyLabel = null
                 report(EsquisseConstants.ES_ERR_IO)
@@ -640,6 +779,13 @@ class AtelierController(
                 postMain {
                     if (rc >= 0) {
                         busyLabel = null
+                        ArrivalMessages.post(
+                            context.getString(
+                                R.string.fb_variant_created_fmt,
+                                sheet.meta.branchName ?: sheet.meta.title,
+                                step,
+                            ),
+                        )
                         onOpenSheet(sheet)
                     } else {
                         scope.launch {
@@ -842,6 +988,7 @@ class AtelierController(
         fun open(): Boolean {
             val raw = ByteArray(maxSide * maxSide * 4)
             val got = callOnEngine { e ->
+                e.timelapseSetHiddenLayers(timelapseHiddenLayers.toIntArray())
                 val rc = if (startStep == 0 && endStep < 0) {
                     e.timelapseOpen(maxSide, per)
                 } else {

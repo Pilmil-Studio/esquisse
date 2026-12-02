@@ -770,6 +770,20 @@ ES_JNI(jint, nativeHistorySelectiveUndo)(JNIEnv*, jobject, jlong handle, jint st
     return e != nullptr ? es_history_selective_undo(e, step) : ES_ERR_ARGUMENT;
 }
 
+ES_JNI(jint, nativeTimelapseSetHiddenLayers)(JNIEnv* env, jobject, jlong handle, jintArray ids) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    const jsize n = ids != nullptr ? env->GetArrayLength(ids) : 0;
+    if (n <= 0) {
+        return es_timelapse_set_hidden_layers(e, nullptr, 0);
+    }
+    std::vector<int32_t> buf(static_cast<std::size_t>(n));
+    env->GetIntArrayRegion(ids, 0, n, reinterpret_cast<jint*>(buf.data()));
+    return es_timelapse_set_hidden_layers(e, buf.data(), static_cast<int>(n));
+}
+
 ES_JNI(jint, nativeTimelapseOpenRange)(
     JNIEnv*, jobject, jlong handle, jint maxSide, jint strokesPerFrame, jint startStep, jint endStep
 ) {

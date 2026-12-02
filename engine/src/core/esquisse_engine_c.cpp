@@ -412,6 +412,12 @@ int es_history_selective_undo(es_engine* e, int step) {
     });
 }
 
+int es_timelapse_set_hidden_layers(es_engine* e, const int32_t* layer_ids, int count) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.setTimelapseHiddenLayers(layer_ids, count);
+    });
+}
+
 int es_timelapse_open(es_engine* e, int max_side, int strokes_per_frame) {
     return guardCall(e, [=](esquisse::Engine& eng) {
         return eng.timelapseOpen(max_side, strokes_per_frame);

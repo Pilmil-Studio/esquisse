@@ -279,5 +279,44 @@ TEST(HistoryPreviewTest, MarkersForkLayerSelectiveUndoAndTimelapseRange) {
     ASSERT_EQ(e2.closeDocument(), ES_OK);
 }
 
+
+// Retour d'essai : « masquer dans le timelapse (par calque) ».
+TEST(HistoryPreviewTest, TimelapseSkipsHiddenLayers) {
+    esquisse::test::TempDir dir;
+    es_config cfg{};
+    cfg.canvas_w = 256;
+    cfg.canvas_h = 256;
+    cfg.budget_bytes = 32u * 1024u * 1024u;
+    CpuRenderBackend backend;
+    Engine e(cfg, &backend);
+    ASSERT_EQ(e.glInit(), ES_OK);
+    ASSERT_EQ(e.openDocument(dir.path().c_str()), ES_OK);
+    const int l2 = e.addLayer(1);
+    ASSERT_GT(l2, 0);
+    ASSERT_EQ(e.setActiveLayer(l2), ES_OK);
+    ASSERT_EQ(e.fill(100.f, 100.f, 0xFF102030u, 0.1f, 0, false), ES_OK);
+
+    auto lastFrame = [&]() {
+        std::vector<std::uint8_t> frame(64u * 64u * 4u), last;
+        int w = 0, h = 0;
+        EXPECT_EQ(e.timelapseOpen(64, 1), ES_OK);
+        while (e.timelapseNext(frame.data(), &w, &h) == 1) last = frame;
+        e.timelapseClose();
+        return last;
+    };
+    const auto shown = lastFrame();
+    const std::int32_t hidden[] = {l2};
+    ASSERT_EQ(e.setTimelapseHiddenLayers(hidden, 1), ES_OK);
+    const auto masked = lastFrame();
+    ASSERT_FALSE(shown.empty());
+    ASSERT_EQ(shown.size(), masked.size());
+    // Centre de l'image : bleu sombre du remplissage visible, puis papier une fois le calque masqué.
+    const std::size_t c = (32u * 64u + 32u) * 4u;
+    EXPECT_LT(shown[c], 60);
+    EXPECT_GT(masked[c], 150);
+    ASSERT_EQ(e.setTimelapseHiddenLayers(nullptr, 0), ES_OK);
+    EXPECT_EQ(lastFrame(), shown);
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+}
 } // namespace
 } // namespace esquisse

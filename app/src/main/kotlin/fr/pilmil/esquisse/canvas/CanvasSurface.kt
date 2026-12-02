@@ -241,6 +241,14 @@ class EsquisseCanvasView(
     private var lastRawX = 0f
     private var lastRawY = 0f
 
+    /**
+     * Calque actif verrouillé (retour d'essai : « verrouillage par calque ») : lu au début de chaque trait ; un trait
+     * refusé n'atteint pas le moteur et [onDrawBlocked] prévient l'écran.
+     */
+    @Volatile var drawBlocked: Boolean = false
+    var onDrawBlocked: () -> Unit = {}
+    private var blockedStroke = false
+
     /** Dernier point touché, en pixels de la vue (pour situer les retours visuels, ex. QuickShape validé). */
     val lastTouchX: Float get() = lastRawX
     val lastTouchY: Float get() = lastRawY
@@ -432,6 +440,11 @@ class EsquisseCanvasView(
                 cancelIdleCommit()
                 idleHandler.removeCallbacks(longPressRunnable)
                 idleHandler.postDelayed(longPressRunnable, GestureArbiter.DEFAULT_LONG_PRESS_MS.toLong())
+                if (drawBlocked) {
+                    blockedStroke = true
+                    post { onDrawBlocked() }
+                    return
+                }
                 if (fillTool && !isEraser) {
                     val c = activeTransform.screenToCanvas(sx, sy)
                     fillCanvasX = c.x
@@ -587,6 +600,10 @@ class EsquisseCanvasView(
 
             override fun onStrokeEnd() {
                 idleHandler.removeCallbacks(longPressRunnable)
+                if (blockedStroke) {
+                    blockedStroke = false
+                    return
+                }
                 if (fillPending) {
                     fillPending = false
                     if (hypot(lastRawX - fillDownRawX, lastRawY - fillDownRawY) < FILL_TAP_SLOP_PX &&
@@ -617,6 +634,10 @@ class EsquisseCanvasView(
 
             override fun onStrokeCancel() {
                 idleHandler.removeCallbacks(longPressRunnable)
+                if (blockedStroke) {
+                    blockedStroke = false
+                    return
+                }
                 fillPending = false
                 activeStrokeTrack = false
                 uiHadPredicted = false

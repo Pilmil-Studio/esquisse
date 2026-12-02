@@ -237,6 +237,8 @@ int  es_history_can_selective_undo(es_engine* e, int step);
 int  es_history_selective_undo(es_engine* e, int step);
 /* Variante bornée de es_timelapse_open sur [start_step, end_step] (end_step < 0 = jusqu'à la fin). */
 int  es_timelapse_open_range(es_engine* e, int max_side, int strokes_per_frame, int start_step, int end_step);
+/* v2.7 : calques masqués dans les timelapse ouverts ensuite (identifiants de calque, count = 0 : aucun). */
+int  es_timelapse_set_hidden_layers(es_engine* e, const int32_t* layer_ids, int count);
 
 /* --- Animation image par image (v2.6, 2 déc. 2026) ----------------------------------------------- */
 typedef struct {

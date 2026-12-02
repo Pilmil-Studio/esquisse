@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -283,6 +284,13 @@ private fun LayersTab(controller: AtelierController) {
             Icon(Icons.Default.Add, stringResource(R.string.layer_add), tint = EsquisseColors.StudioAccent)
         }
     }
+    Text(
+        stringResource(R.string.layer_swipe_hint),
+        color = EsquisseColors.StudioMutedLight,
+        fontSize = 11.sp,
+    )
+    var openSwipeId by remember { mutableIntStateOf(-1) }
+    var openSwipeSide by remember { mutableStateOf<SwipeSide?>(null) }
     display.forEachIndexed { index, layer ->
         key(layer.id) {
             val dragging = dragId == layer.id
@@ -296,6 +304,25 @@ private fun LayersTab(controller: AtelierController) {
                     active = layer.id == controller.activeLayerId,
                     thumb = controller.thumbs[layer.id],
                     dragging = dragging,
+                    locked = controller.isLocked(layer.id),
+                    swipeOpen = if (openSwipeId == layer.id) openSwipeSide else null,
+                    onSwipeOpenChange = { side ->
+                        if (side != null) {
+                            openSwipeId = layer.id
+                            openSwipeSide = side
+                        } else if (openSwipeId == layer.id) {
+                            openSwipeId = -1
+                            openSwipeSide = null
+                        }
+                    },
+                    canDelete = display.size > 1,
+                    onToggleLock = { controller.toggleLayerLock(layer.id) },
+                    onDuplicate = { controller.duplicateLayer(layer.id) },
+                    onDelete = { toDelete = layer },
+                    onDeleteNow = { controller.removeLayer(layer.id) },
+                    hiddenInTimelapse = layer.id in controller.timelapseHiddenLayers,
+                    onToggleTimelapse = { controller.toggleTimelapseHidden(layer.id) },
+                    onSwipeThreshold = { controller.onSwipeThreshold() },
                     onSelect = { controller.selectLayer(layer.id) },
                     onToggleVisible = { controller.updateLayer(layer.copy(visible = !layer.visible)) },
                     onMore = { expandedId = if (expandedId == layer.id) -1 else layer.id },
@@ -322,6 +349,10 @@ private fun LayersTab(controller: AtelierController) {
                         onFlipV = { controller.flipLayer(layer.id, false) },
                         isReference = controller.referenceLayerId == layer.id,
                         onToggleReference = { controller.toggleReferenceLayer(layer.id) },
+                        locked = controller.isLocked(layer.id),
+                        onToggleLock = { controller.toggleLayerLock(layer.id) },
+                        hiddenInTimelapse = layer.id in controller.timelapseHiddenLayers,
+                        onToggleTimelapse = { controller.toggleTimelapseHidden(layer.id) },
                         onAdjust = { h, s, l, c, b ->
                             controller.selectLayer(layer.id)
                             controller.adjustActiveLayer(h, s, l, c, b)
@@ -353,6 +384,17 @@ private fun LayerRow(
     active: Boolean,
     thumb: android.graphics.Bitmap?,
     dragging: Boolean,
+    locked: Boolean,
+    swipeOpen: SwipeSide?,
+    onSwipeOpenChange: (SwipeSide?) -> Unit,
+    canDelete: Boolean,
+    onToggleLock: () -> Unit,
+    onDuplicate: () -> Unit,
+    onDelete: () -> Unit,
+    onDeleteNow: () -> Unit,
+    hiddenInTimelapse: Boolean,
+    onToggleTimelapse: () -> Unit,
+    onSwipeThreshold: () -> Unit,
     onSelect: () -> Unit,
     onToggleVisible: () -> Unit,
     onMore: () -> Unit,
@@ -361,65 +403,121 @@ private fun LayerRow(
     onDragEnd: () -> Unit,
 ) {
     val shape = RoundedCornerShape(12.dp)
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(ROW_HEIGHT)
-            .clip(shape)
-            .background(if (dragging) Color(0xFF3A3A40) else EsquisseColors.StudioFloatingElevated)
-            .border(if (active) 1.5.dp else 0.dp, if (active) EsquisseColors.StudioAccent else Color.Transparent, shape)
-            .clickable(role = Role.Button, onClick = onSelect),
+    val currentOnDragStart by rememberUpdatedState(onDragStart)
+    val currentOnDrag by rememberUpdatedState(onDrag)
+    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
+    val danger = Color(0xFFE57373)
+    val deleteAction = SwipeRowAction(Icons.Default.Delete, stringResource(R.string.layer_delete), danger, canDelete, onDelete)
+    // Glisser vers la gauche : Verrouiller, Dupliquer, Supprimer (glissement complet = supprimer, annulable) ;
+    // vers la droite : Visible et Timelapse (retour d'essai : « swapper les calques »).
+    SwipeRevealRow(
+        open = swipeOpen,
+        onOpenChange = onSwipeOpenChange,
+        height = ROW_HEIGHT,
+        endActions = listOf(
+            SwipeRowAction(
+                if (locked) Icons.Default.LockOpen else Icons.Default.Lock,
+                stringResource(if (locked) R.string.layer_unlock else R.string.layer_lock),
+                EsquisseColors.StudioAccent,
+                onClick = onToggleLock,
+            ),
+            SwipeRowAction(Icons.Default.ContentCopy, stringResource(R.string.layer_duplicate), EsquisseColors.StudioPaperDefault, onClick = onDuplicate),
+            deleteAction,
+        ),
+        startActions = listOf(
+            SwipeRowAction(
+                if (layer.visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                stringResource(R.string.layer_visible),
+                EsquisseColors.StudioPaperDefault,
+                onClick = onToggleVisible,
+            ),
+            SwipeRowAction(
+                Icons.Default.Movie,
+                stringResource(R.string.layer_timelapse_hide),
+                if (hiddenInTimelapse) EsquisseColors.StudioAccent else EsquisseColors.StudioMutedLight,
+                onClick = onToggleTimelapse,
+            ),
+        ),
+        fullSwipeEnd = if (canDelete) SwipeRowAction(Icons.Default.Delete, stringResource(R.string.layer_delete), danger, onClick = onDeleteNow) else null,
+        onThreshold = onSwipeThreshold,
     ) {
-        val currentOnDragStart by rememberUpdatedState(onDragStart)
-        val currentOnDrag by rememberUpdatedState(onDrag)
-        val currentOnDragEnd by rememberUpdatedState(onDragEnd)
-        Box(
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier
-                .size(48.dp)
-                .semantics { contentDescription = "" }
+                .fillMaxWidth()
+                .height(ROW_HEIGHT)
+                .clip(shape)
+                .background(if (dragging) Color(0xFF3A3A40) else EsquisseColors.StudioFloatingElevated)
+                .border(if (active) 1.5.dp else 0.dp, if (active) EsquisseColors.StudioAccent else Color.Transparent, shape)
+                // Appui long n'importe où sur la ligne, puis glisser : déplacer le calque (« rester appuyé sur la puce »).
                 .pointerInput(layer.id) {
-                    detectVerticalDragGestures(
+                    detectDragGesturesAfterLongPress(
                         onDragStart = { currentOnDragStart() },
-                        onVerticalDrag = { change, dragAmount ->
+                        onDrag = { change, amount ->
                             change.consume()
-                            currentOnDrag(dragAmount)
+                            currentOnDrag(amount.y)
                         },
                         onDragEnd = { currentOnDragEnd() },
                         onDragCancel = { currentOnDragEnd() },
                     )
-                },
-            contentAlignment = Alignment.Center,
+                }
+                .clickable(role = Role.Button) { if (swipeOpen != null) onSwipeOpenChange(null) else onSelect() },
         ) {
-            Icon(Icons.Default.DragHandle, stringResource(R.string.layer_drag), tint = EsquisseColors.StudioMutedLight)
-        }
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(Color(0xFFF7F4EE)),
-        ) {
-            if (thumb != null) {
-                Image(thumb.asImageBitmap(), null, contentScale = ContentScale.Fit, modifier = Modifier.size(40.dp))
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .semantics { contentDescription = "" }
+                    .pointerInput(layer.id) {
+                        detectVerticalDragGestures(
+                            onDragStart = { currentOnDragStart() },
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                currentOnDrag(dragAmount)
+                            },
+                            onDragEnd = { currentOnDragEnd() },
+                            onDragCancel = { currentOnDragEnd() },
+                        )
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.DragHandle, stringResource(R.string.layer_drag), tint = EsquisseColors.StudioMutedLight)
             }
-        }
-        Text(
-            layer.name,
-            color = if (layer.visible) EsquisseColors.StudioPaperDefault else EsquisseColors.StudioMutedLight,
-            fontSize = 13.sp,
-            maxLines = 1,
-            modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
-        )
-        IconButton(onClick = onToggleVisible, modifier = Modifier.size(48.dp)) {
-            Icon(
-                if (layer.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                stringResource(R.string.layer_visible),
-                tint = EsquisseColors.StudioPaperDefault,
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xFFF7F4EE)),
+            ) {
+                if (thumb != null) {
+                    Image(thumb.asImageBitmap(), null, contentScale = ContentScale.Fit, modifier = Modifier.size(40.dp))
+                }
+            }
+            if (locked) {
+                Icon(
+                    Icons.Default.Lock,
+                    stringResource(R.string.layer_locked_badge),
+                    tint = EsquisseColors.StudioAccent,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Text(
+                layer.name,
+                color = if (layer.visible) EsquisseColors.StudioPaperDefault else EsquisseColors.StudioMutedLight,
+                fontSize = 13.sp,
+                maxLines = 1,
+                modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
             )
-        }
-        IconButton(onClick = onMore, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Default.MoreVert, stringResource(R.string.layer_more), tint = EsquisseColors.StudioMutedLight)
+            IconButton(onClick = onToggleVisible, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    if (layer.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                    stringResource(R.string.layer_visible),
+                    tint = EsquisseColors.StudioPaperDefault,
+                )
+            }
+            IconButton(onClick = onMore, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Default.MoreVert, stringResource(R.string.layer_more), tint = EsquisseColors.StudioMutedLight)
+            }
         }
     }
 }
@@ -454,6 +552,10 @@ private fun LayerDetails(
     onToggleReference: () -> Unit,
     onAdjust: (hue: Float, sat: Float, light: Float, contrast: Float, blur: Float) -> Unit,
     onDelete: () -> Unit,
+    locked: Boolean = false,
+    onToggleLock: () -> Unit = {},
+    hiddenInTimelapse: Boolean = false,
+    onToggleTimelapse: () -> Unit = {},
 ) {
     var opacity by remember(layer.id) { mutableFloatStateOf(layer.opacity) }
     var name by remember(layer.id) { mutableStateOf(layer.name) }
@@ -497,6 +599,16 @@ private fun LayerDetails(
             BLEND_MODES.forEach { (mode, res) ->
                 AtelierChip(stringResource(res), layer.blendMode == mode) { onChange(layer.copy(blendMode = mode)) }
             }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            ToggleChip(stringResource(R.string.layer_lock), locked, Icons.Default.Lock, Icons.Default.LockOpen, onToggleLock)
+            ToggleChip(
+                stringResource(R.string.layer_timelapse_hide),
+                hiddenInTimelapse,
+                Icons.Default.VisibilityOff,
+                Icons.Default.Movie,
+                onToggleTimelapse,
+            )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             ToggleChip(stringResource(R.string.layer_alpha_lock), layer.alphaLock, Icons.Default.Lock, Icons.Default.LockOpen) {
