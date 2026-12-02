@@ -1156,8 +1156,9 @@ QuickShapeResult tryDetectPolygon(const BrushSample* samples, int n, const std::
 
 } // namespace
 
-QuickShapeResult detectQuickShape(const BrushSample* samples, int n,
-                                  const QuickShapeParams& params) {
+namespace {
+
+QuickShapeResult detectQuickShapeImpl(const BrushSample* samples, int n, const QuickShapeParams& params) {
     if (samples == nullptr || n < 2) {
         return {};
     }
@@ -1216,6 +1217,72 @@ QuickShapeResult detectQuickShape(const BrushSample* samples, int n,
     }
 
     return tryDetectArc(samples, n, fitPts, arcLength, startEndDist, params);
+}
+
+/**
+ * Fin de tracé qui repasse sur son début (cercle ou rectangle « bouclé » avec chevauchement) : rend le nombre
+ * d'échantillons à garder pour couper au premier retour près du point de départ, ou n si rien ne revient.
+ */
+int overlapCutCount(const BrushSample* samples, int n, const QuickShapeParams& params) {
+    if (n < 8) {
+        return n;
+    }
+    std::vector<double> cum(static_cast<std::size_t>(n), 0.0);
+    double minX = samples[0].x, maxX = samples[0].x, minY = samples[0].y, maxY = samples[0].y;
+    for (int i = 1; i < n; ++i) {
+        cum[static_cast<std::size_t>(i)] = cum[static_cast<std::size_t>(i - 1)] +
+            std::hypot(static_cast<double>(samples[i].x) - samples[i - 1].x,
+                       static_cast<double>(samples[i].y) - samples[i - 1].y);
+        minX = std::min(minX, static_cast<double>(samples[i].x));
+        maxX = std::max(maxX, static_cast<double>(samples[i].x));
+        minY = std::min(minY, static_cast<double>(samples[i].y));
+        maxY = std::max(maxY, static_cast<double>(samples[i].y));
+    }
+    const double total = cum[static_cast<std::size_t>(n - 1)];
+    const double diag = std::hypot(maxX - minX, maxY - minY);
+    if (total <= 0.0 || diag <= 0.0) {
+        return n;
+    }
+    const double thresh = std::max(static_cast<double>(params.closureMinPx), 0.6 * params.closureRatio * diag);
+    int best = -1;
+    double bestDist = 1e300;
+    bool inside = false;
+    for (int i = 1; i < n; ++i) {
+        // Le retour au départ n'a de sens qu'après avoir fait le tour : plus de 1,8 diagonale parcourue.
+        if (cum[static_cast<std::size_t>(i)] < 1.8 * diag) {
+            continue;
+        }
+        const double d = std::hypot(static_cast<double>(samples[i].x) - samples[0].x,
+                                    static_cast<double>(samples[i].y) - samples[0].y);
+        if (d <= thresh) {
+            inside = true;
+            if (d < bestDist) {
+                bestDist = d;
+                best = i;
+            }
+        } else if (inside) {
+            break;
+        }
+    }
+    return (best > 0 && best < n - 1) ? best + 1 : n;
+}
+
+} // namespace
+
+QuickShapeResult detectQuickShape(const BrushSample* samples, int n, const QuickShapeParams& params) {
+    QuickShapeResult res = detectQuickShapeImpl(samples, n, params);
+    if (res.type != QuickShapeType::None || samples == nullptr) {
+        return res;
+    }
+    // Retour d'essai : une forme fermée tracée en dépassant son point de départ n'était plus reconnue.
+    const int cut = overlapCutCount(samples, n, params);
+    if (cut < n) {
+        res = detectQuickShapeImpl(samples, cut, params);
+        if (!res.closed) {
+            return {};
+        }
+    }
+    return res;
 }
 
 QuickShapeResult editQuickShape(const QuickShapeResult& base, float fx, float fy, bool constrained) {
