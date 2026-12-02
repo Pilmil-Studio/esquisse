@@ -171,6 +171,11 @@ h1 { font-size: var(--step-4); line-height: 1.05; letter-spacing: -.02em; margin
   .js .rv.in { opacity: 1; transform: none; transition: opacity .6s ease var(--d, 0s), transform .6s cubic-bezier(.2, .7, .2, 1) var(--d, 0s); }
 }
 @media print { .js .rv { opacity: 1; transform: none; } }
+.shots-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-3); margin-top: var(--space-4); }
+.shot-card { margin: 0; display: flex; flex-direction: column; gap: .6rem; }
+.shot-frame { padding: 6px; border-radius: 22px; background: #121614; box-shadow: 0 20px 42px -18px rgb(0 0 0 / .45), 0 0 0 1px rgb(255 255 255 / .12) inset; }
+.shot-frame img { display: block; width: 100%; height: auto; border-radius: 16px; }
+.shot-card figcaption { font-size: var(--step--1); color: var(--pm-muted); text-align: center; }
 </style>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"MobileApplication","name":"Esquisse","operatingSystem":"Android 10 ou plus","applicationCategory":"DesignApplication","description":"Application de dessin libre pour tablette et téléphone Android, au doigt ou au stylet, pensée pour les appareils modestes. Version d'essai distribuée en APK sur GitHub.","url":"https://pilmil-studio.github.io/esquisse/","image":"https://pilmil-studio.github.io/esquisse/icon-512.png","downloadUrl":"https://github.com/Pilmil-Studio/esquisse/releases/latest","inLanguage":"fr","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"isAccessibleForFree":true,"license":"https://www.mozilla.org/MPL/2.0/","author":{"@type":"Organization","name":"Pilmil Studio","url":"https://pilmil-studio.github.io/"}}</script>
 </head>
@@ -364,6 +369,33 @@ h1 { font-size: var(--step-4); line-height: 1.05; letter-spacing: -.02em; margin
       <li><strong>Copie de sécurité</strong> d'un carnet dans un fichier chiffré.</li>
       <li><strong>Interface</strong> en français et en anglais, avec un raccourci « Nouveau croquis ».</li>
     </ul>
+  </section>
+
+  <section class="pm-wrap pm-section" id="apercu">
+    <h2>L'application en images</h2>
+    <p class="pm-sub">Captures prises sur tablette Android 10 pouces.</p>
+    <div class="shots-grid">
+      <figure class="shot-card">
+        <div class="shot-frame"><img src="img/1_galerie.png" alt="Galerie des carnets et feuillets locaux" width="1200" height="1920" loading="lazy" decoding="async"></div>
+        <figcaption>Carnets et feuillets locaux</figcaption>
+      </figure>
+      <figure class="shot-card">
+        <div class="shot-frame"><img src="img/2_dessin.png" alt="Toile de dessin dégagée avec curseurs latéraux" width="1200" height="1920" loading="lazy" decoding="async"></div>
+        <figcaption>Toile dégagée et curseurs au pouce</figcaption>
+      </figure>
+      <figure class="shot-card">
+        <div class="shot-frame"><img src="img/3_brosses.png" alt="Sélecteur de brosses et éditeur de brosses" width="1200" height="1920" loading="lazy" decoding="async"></div>
+        <figcaption>Brosses et éditeur intégré</figcaption>
+      </figure>
+      <figure class="shot-card">
+        <div class="shot-frame"><img src="img/4_couleurs.png" alt="Roue chromatique, harmonies et palettes" width="1200" height="1920" loading="lazy" decoding="async"></div>
+        <figcaption>Roue chromatique et palettes</figcaption>
+      </figure>
+      <figure class="shot-card">
+        <div class="shot-frame"><img src="img/5_atelier.png" alt="Mode Atelier avec panneau des calques" width="1200" height="1920" loading="lazy" decoding="async"></div>
+        <figcaption>Mode Atelier (calques, outils, exports)</figcaption>
+      </figure>
+    </div>
   </section>
 
   <section class="pm-wrap pm-section" id="installer">
