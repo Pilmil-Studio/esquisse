@@ -1130,7 +1130,7 @@ private fun CanvasTab(
     Text(stringResource(R.string.paper_texture), color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
         PaperTexture.entries.forEach { t ->
-            AtelierChip(stringResource(t.label), controller.paperTexture == t) { controller.setPaperTexture(t) }
+            AtelierChip(stringResource(t.label), controller.paperTexture == t) { controller.selectPaperTexture(t) }
         }
     }
     Text(
