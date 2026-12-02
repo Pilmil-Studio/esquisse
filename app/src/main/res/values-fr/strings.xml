@@ -619,4 +619,10 @@
     <string name="layer_timelapse_hide">Masquer dans le timelapse</string>
     <string name="layer_locked_badge">Verrouillé</string>
     <string name="layer_swipe_hint">Glissez un calque vers la gauche pour les actions rapides, appui long pour le déplacer</string>
+    <string name="trace_pill_fmt">Décalque : %1$s</string>
+    <string name="trace_remove">Retirer le décalque</string>
+    <string name="guides_add_vertical">+ Vertical</string>
+    <string name="guides_add_horizontal">+ Horizontal</string>
+    <string name="guides_clear">Tout effacer</string>
+    <string name="guides_done">Terminé</string>
 </resources>

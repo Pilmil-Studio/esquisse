@@ -623,4 +623,10 @@
     <string name="layer_timelapse_hide">Hide in timelapse</string>
     <string name="layer_locked_badge">Locked</string>
     <string name="layer_swipe_hint">Swipe a layer to the left for quick actions, long-press to move it</string>
+    <string name="trace_pill_fmt">Tracing: %1$s</string>
+    <string name="trace_remove">Remove the tracing</string>
+    <string name="guides_add_vertical">+ Vertical</string>
+    <string name="guides_add_horizontal">+ Horizontal</string>
+    <string name="guides_clear">Clear all</string>
+    <string name="guides_done">Done</string>
 </resources>
