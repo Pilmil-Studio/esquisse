@@ -435,6 +435,29 @@ TEST_F(GlesRenderBackendTest, EllipticalDabsMatchCpuReference) {
     expectTilesNear(readTileBlocking(0, 0), extractCpuTile(cpu, 0, 0), 2, "Tampons elliptiques");
 }
 
+TEST_F(GlesRenderBackendTest, DryBrushDabsMatchCpuReference) {
+    ASSERT_TRUE(gles_->init(256, 256));
+    CpuRenderBackend cpu;
+    ASSERT_TRUE(cpu.init(256, 256));
+
+    StrokeStyle style{};
+    style.rgba = 0xFF334455u;
+    style.hardness = 0.55f;
+    gles_->beginStroke(style);
+    cpu.beginStroke(style);
+
+    const auto dry = static_cast<std::uint8_t>(TipShape::DryBrush);
+    const Dab dabs[] = {
+        {60.5f, 60.5f, 24.0f, 0.8f, 0.0f, 1.0f, dry},
+        {150.3f, 70.7f, 28.0f, 0.7f, 0.6f, 0.5f, dry},
+    };
+    gles_->stampWet(dabs, 2);
+    cpu.stampWet(dabs, 2);
+    gles_->commitWet(CanvasRect{0, 0, 256, 256});
+    cpu.commitWet(CanvasRect{0, 0, 256, 256});
+    expectTilesNear(readTileBlocking(0, 0), extractCpuTile(cpu, 0, 0), 2, "Pointe sèche");
+}
+
 TEST_F(GlesRenderBackendTest, Stacked500DabsAtSameSpotFlow03And005) {
     constexpr int kW = 256;
     constexpr int kH = 256;

@@ -82,6 +82,8 @@ object EsquisseConstants {
     const val TRANSFORM_MIN_SCALE = 1f / 256f
     const val TRANSFORM_MAX_SCALE = 256f
 
+    const val BRUSH_TIP_DRY = 3
+
     const val SAMPLE_FLOAT_STRIDE = 6
     const val MEM_STATS_COUNT = 8
 }
@@ -103,6 +105,7 @@ data class BrushOverrides(
     val scatter: Float = -1f,
     val tiltResponse: Float = -1f,
     val fixedAspect: Float = -1f,
+    val tipShape: Int = -1,
 )
 
 /**
@@ -357,6 +360,7 @@ class EsquisseEngine(
                 overrides.scatter,
                 overrides.tiltResponse,
                 overrides.fixedAspect,
+                overrides.tipShape,
             )
         } else {
             EsquisseConstants.ES_ERR_STATE
@@ -864,6 +868,7 @@ class EsquisseEngine(
         scatter: Float,
         tiltResponse: Float,
         fixedAspect: Float,
+        tipShape: Int,
     ): Int
 
     private external fun nativeStrokeAdd(
