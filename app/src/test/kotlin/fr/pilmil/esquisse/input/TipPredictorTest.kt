@@ -82,6 +82,27 @@ class TipPredictorTest {
     }
 
     @Test
+    fun curvedArcPredictionFollowsCircle() {
+        val p = TipPredictor()
+        val r = 150f
+        val cx = 300f
+        val cy = 300f
+        val omega = 1.0f / r // ~1 px/ms
+        var t = 0.0
+        for (i in 0 until 15) {
+            t = i * 8.0
+            val a = omega * t.toFloat()
+            p.point(cx + r * kotlin.math.cos(a), cy + r * kotlin.math.sin(a), t)
+            p.predict(t + 8.0, t, out)
+        }
+        assertEquals(1, out.count)
+        val px = out.floats[0]
+        val py = out.floats[1]
+        val radialError = kotlin.math.abs(kotlin.math.hypot(px - cx, py - cy) - r)
+        assertTrue("Erreur radiale trop grande sur cercle : $radialError", radialError < 2.5f)
+    }
+
+    @Test
     fun resetForgetsTheStroke() {
         val p = TipPredictor()
         straight(p, 12)
