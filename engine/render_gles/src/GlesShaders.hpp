@@ -276,6 +276,7 @@ uniform float uStrokeOpacity;
 uniform int uStrokeErase;
 uniform int uStrokeAlphaLock;
 uniform int uStrokePigment;
+uniform float uActiveOpacity;
 uniform int uActiveClipped;
 uniform int uHasClipBaseTex;
 
@@ -343,6 +344,7 @@ void main() {
         float baseA = (uHasClipBaseTex != 0) ? texture(uClipBaseTex, vUv).r : 0.0;
         act *= baseA;
     }
+    act *= uActiveOpacity;
     fragColor = act + col * (1.0 - act.a);
 }
 )";
@@ -472,6 +474,7 @@ uniform float uStrokeOpacity;
 uniform int uStrokeErase;
 uniform int uStrokeAlphaLock;
 uniform int uStrokePigment;
+uniform float uActiveOpacity;
 uniform int uActiveClipped;
 uniform int uHasClipBaseTex;
 uniform int uFinalMode;
@@ -624,7 +627,7 @@ void main() {
         vec4 ab = texture(uAboveTex, vUv);
         col = ab.rgb + col * (1.0 - ab.a);
         if (uHasLift != 0) {
-            vec4 lf = sampleLift(canvasPos);
+            vec4 lf = sampleLift(canvasPos) * uActiveOpacity;
             col = lf.rgb + col * (1.0 - lf.a);
         }
     } else {
@@ -632,16 +635,16 @@ void main() {
         col = b.rgb + col * (1.0 - b.a);
 
         vec4 act = applyWetToActive(texture(uActiveTex, vUv), wetAt(vUv));
+        if (uHasLift != 0) {
+            vec4 lf = sampleLift(canvasPos);
+            act = lf + act * (1.0 - lf.a);
+        }
         if (uActiveClipped != 0) {
             float baseA = (uHasClipBaseTex != 0) ? texture(uClipBaseTex, vUv).r : 0.0;
             act *= baseA;
         }
+        act *= uActiveOpacity;
         col = act.rgb + col * (1.0 - act.a);
-
-        if (uHasLift != 0) {
-            vec4 lf = sampleLift(canvasPos);
-            col = lf.rgb + col * (1.0 - lf.a);
-        }
 
         vec4 ab = texture(uAboveTex, vUv);
         col = ab.rgb + col * (1.0 - ab.a);
