@@ -514,7 +514,7 @@ internal fun DrawScope.drawEffectiveBrushPreview(
     adjustment: BrushAdjustment,
     color: Color,
 ) {
-    val grain = adjustment.grain ?: base.defaultGrain
+    val grain = maxOf(adjustment.grain ?: base.defaultGrain, if (adjustment.dryTip) 0.8f else 0f)
     val hardness = adjustment.hardness ?: base.defaultHardness
     val edge = adjustment.edgeStyle ?: base.defaultEdgeStyle
     val scatter = adjustment.scatter ?: base.defaultScatter
@@ -547,7 +547,7 @@ internal fun DrawScope.drawEffectiveBrushPreview(
         return
     }
 
-    if (base.id == EsquisseConstants.BRUSH_WATERCOLOR) {
+    if (base.id == EsquisseConstants.BRUSH_WATERCOLOR && !adjustment.dryTip) {
         val path = Path().apply {
             moveTo(w * 0.06f, waveY(0f))
             for (i in 1..24) {
@@ -590,7 +590,8 @@ internal fun DrawScope.drawEffectiveBrushPreview(
         else if (grain > 0.4f) (if (i % 2 == 0) 0.6f else -0.6f) else 0f
         val cx = w * 0.07f + w * 0.86f * t + jx
         val cy = (waveY(t) + jy).coerceIn(2f, h - 2f)
-        val r = (maxR * taper).coerceAtLeast(1.0.dp.toPx())
+        val tipScale = if (adjustment.dryTip) 0.85f + 0.15f * sin(i * 2.3f) else 1f
+        val r = (maxR * taper * tipScale).coerceAtLeast(1.0.dp.toPx())
         val grainAlpha = if (grain > 0.1f && i % 3 == 0) 1f - grain * 0.55f else 1f
         val baseAlpha = (base.defaultOpacity * grainAlpha).coerceIn(0.15f, 1f)
 
