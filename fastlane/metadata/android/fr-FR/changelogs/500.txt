@@ -1,0 +1,6 @@
+Stylet plus réactif au ralenti, gomme limitée à la feuille.
+Variantes façon Git : branches depuis l'historique, panneau Variantes, adoption.
+Historique expliqué, menu Outils, repères, décalque, gestes rapides.
+Calques : verrou, glisser pour agir, appui long pour déplacer, masquage dans le timelapse.
+PDF par feuillet ou par carnet, tri des feuillets, réglages de palette et de papier.
+Retours visuels et vibrations plus clairs.

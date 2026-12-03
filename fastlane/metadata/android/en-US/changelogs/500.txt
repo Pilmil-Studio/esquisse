@@ -1,0 +1,6 @@
+Stylus more responsive on slow strokes, eraser kept on the sheet.
+Git-style variants: branches from the history, Variants panel, adoption.
+History explained, Tools menu, guides, tracing, quick gestures.
+Layers: lock, swipe for actions, long-press to move, hide in timelapse.
+PDF per sheet or notebook, sheet sorting, palette and paper settings.
+Clearer visual and haptic feedback.
