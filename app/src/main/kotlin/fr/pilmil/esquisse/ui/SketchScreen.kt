@@ -1272,6 +1272,11 @@ fun SketchScreen(
                         if (gradientType != null) liquifyActive = false
                     }
                 },
+                ToolEntry(Icons.Default.History, R.string.stroke_eraser_title, R.string.stroke_eraser_desc, historyOpen) {
+                    closeTools {
+                        if (!historyOpen) atelierActions.onToggleHistory()
+                    }
+                },
                 ToolEntry(Icons.Default.TextFields, R.string.tool_text, R.string.tool_desc_text, false) {
                     closeTools { atelierActions.onOpenTextTool() }
                 },

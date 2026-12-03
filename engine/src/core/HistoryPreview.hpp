@@ -73,6 +73,7 @@ private:
     struct SnapTile;
 
     int reloadJournalIfChanged();
+    std::uint32_t selectiveUndoTarget(int step, std::size_t& startIdx);
     bool takeSnapshot(int step, std::size_t idx);
     bool restoreSnapshot(const Snapshot& snap);
     void clearSnapshots();

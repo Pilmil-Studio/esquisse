@@ -191,6 +191,39 @@ TEST(HistoryPreviewTest, SnapshotsRestoreUndoAndLayers) {
     ASSERT_EQ(e.closeDocument(), ES_OK);
 }
 
+TEST(HistoryPreviewTest, SelectiveUndoKeepsTheStrokeAfterAnUncountedCancelledGesture) {
+    esquisse::test::TempDir dir;
+    es_config cfg{};
+    cfg.canvas_w = 512;
+    cfg.canvas_h = 512;
+    cfg.budget_bytes = 24u * 1024u * 1024u;
+    CpuRenderBackend backend;
+    Engine e(cfg, &backend);
+    ASSERT_EQ(e.glInit(), ES_OK);
+    ASSERT_EQ(e.openDocument(dir.path().c_str()), ES_OK);
+
+    stroke(e, 0);
+    const auto cancelled = raw(120.f, 120.f, 0.0);
+    ASSERT_EQ(e.beginStroke(ES_BRUSH_PEN, 5.f, 0xFFFF0000u, 1.f, 9u, kView, &cancelled), ES_OK);
+    ASSERT_EQ(e.cancelStroke(), ES_OK);
+    stroke(e, 2);
+    ASSERT_EQ(e.historyCount(), 2);
+
+    std::vector<std::uint8_t> expected(128u * 128u * 4u);
+    std::vector<std::uint8_t> actual(expected.size());
+    int w = 0, h = 0;
+    ASSERT_EQ(e.historyPreview(1, 128, expected.data(), &w, &h), ES_OK);
+    ASSERT_EQ(e.historySelectiveUndo(2), ES_OK);
+    ASSERT_EQ(e.renderThumbnail(128, actual.data(), &w, &h), ES_OK);
+    std::vector<std::uint8_t> reference(expected.size());
+    ASSERT_EQ(e.historyPreviewReference(3, 128, reference.data(), &w, &h), ES_OK);
+    EXPECT_EQ(reference, expected);
+    ASSERT_EQ(e.undo(), 1);
+    ASSERT_EQ(e.renderThumbnail(128, expected.data(), &w, &h), ES_OK);
+    EXPECT_NE(actual, expected);
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+}
+
 TEST(HistoryPreviewTest, MarkersForkLayerSelectiveUndoAndTimelapseRange) {
     esquisse::test::TempDir dir;
     es_config cfg{};

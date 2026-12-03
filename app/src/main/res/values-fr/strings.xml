@@ -322,6 +322,8 @@
     <string name="history_step_fmt">Étape %1$d sur %2$d</string>
     <string name="history_fork">Créer une variante ici</string>
     <string name="history_fork_layer">Copier ce calque ici</string>
+    <string name="stroke_eraser_title">Gomme de traits</string>
+    <string name="stroke_eraser_desc">Choisissez un trait dans la frise</string>
     <string name="history_selective_undo">Retirer cette étape</string>
     <string name="history_play">Lire</string>
     <string name="history_pause">Pause</string>
@@ -573,7 +575,7 @@
     <string name="history_help_layer_title">Récupérer un calque du passé</string>
     <string name="history_help_layer_body">Copier ce calque ici ajoute un nouveau calque avec le calque actif tel qu\'il était à cette étape. Le reste du dessin reste tel qu\'il est maintenant.</string>
     <string name="history_help_remove_title">Retirer une seule étape</string>
-    <string name="history_help_remove_body">Retirer cette étape efface seulement ce trait, sans toucher ceux tracés après. Annuler le fait revenir.</string>
+    <string name="history_help_remove_body">Choisissez une étape compatible dans la frise et retirez-la. Les étapes suivantes du calque sont rejouées. Annuler la rétablit.</string>
     <string name="history_range_fmt">Clip vidéo : étapes %1$d à %2$d</string>
     <string name="history_msg_start_fmt">Le clip commence à l\'étape %1$d</string>
     <string name="history_msg_end_fmt">Le clip s\'arrête à l\'étape %1$d</string>
