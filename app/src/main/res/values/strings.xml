@@ -328,6 +328,8 @@
     <string name="history_step_fmt">Step %1$d of %2$d</string>
     <string name="history_fork">Create a variant here</string>
     <string name="history_fork_layer">Copy this layer here</string>
+    <string name="stroke_eraser_title">Stroke eraser</string>
+    <string name="stroke_eraser_desc">Choose a stroke in the history timeline</string>
     <string name="history_selective_undo">Remove this step</string>
     <string name="history_play">Play</string>
     <string name="history_pause">Pause</string>
@@ -579,7 +581,7 @@
     <string name="history_help_layer_title">Recover a layer from the past</string>
     <string name="history_help_layer_body">Copy this layer here adds a new layer with the active layer as it was at this step. The rest of the drawing stays as it is now.</string>
     <string name="history_help_remove_title">Remove a single step</string>
-    <string name="history_help_remove_body">Remove this step erases only that stroke, without touching the ones drawn after it. Undo brings it back.</string>
+    <string name="history_help_remove_body">Choose a compatible step in the timeline and remove it. Later steps on the layer are replayed. Undo brings it back.</string>
     <string name="history_range_fmt">Video clip: steps %1$d to %2$d</string>
     <string name="history_msg_start_fmt">Clip starts at step %1$d</string>
     <string name="history_msg_end_fmt">Clip ends at step %1$d</string>
