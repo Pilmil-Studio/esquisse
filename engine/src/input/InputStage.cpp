@@ -42,6 +42,7 @@ InputProfile InputProfile::fromStabilization(float amount) noexcept {
     p.tremorNotchFreqHz = (t <= 0.50f) ? 7.2f : (7.2f - 0.2f * ((t - 0.50f) / 0.50f));
     p.tremorNotchQMin = (t <= 0.50f) ? 0.95f : (0.95f - 0.20f * ((t - 0.50f) / 0.50f));
     p.tremorNotchQMax = (t <= 0.50f) ? 1.75f : (1.75f - 0.35f * ((t - 0.50f) / 0.50f));
+    p.arcSmoothDp = interp4(t, 0.0f, 2.2f, 3.6f, 6.0f);
     p.stringPullDp = (t <= 0.60f) ? 0.0f : (20.0f * ((t - 0.60f) / 0.40f));
     return p;
 }
@@ -404,6 +405,7 @@ void InputStage::begin(const RawSample& s, const InputProfile& p, const float vi
     if (s.pressure >= 0.0f) {
         profile_.minCutoffHz = std::max(profile_.minCutoffHz, profile_.stylusMinCutoffHz);
         profile_.tremorNotchBlend *= std::clamp(profile_.stylusTremorScale, 0.0f, 1.0f);
+        profile_.arcSmoothDp *= std::clamp(profile_.stylusArcScale, 0.0f, 1.0f);
     }
     if (view != nullptr) {
         for (int i = 0; i < 9; ++i) {
@@ -423,6 +425,10 @@ void InputStage::begin(const RawSample& s, const InputProfile& p, const float vi
     derivativeSeeded_ = false;
     filter_.reset();
     resetNotch(s.sx, s.sy);
+    arcHead_ = 0;
+    arcCount_ = 1;
+    arcTotal_ = 0.0f;
+    arcWindow_[0] = {s.sx, s.sy, 0.0f};
     stillWindow_.clear();
     stillWindow_.push_back(s);
     caughtUpInHold_ = false;
@@ -506,6 +512,12 @@ InputStage InputStage::cloneForPreview() const noexcept {
     copy.notchIc2X_ = notchIc2X_;
     copy.notchIc1Y_ = notchIc1Y_;
     copy.notchIc2Y_ = notchIc2Y_;
+    copy.arcHead_ = arcHead_;
+    copy.arcCount_ = arcCount_;
+    copy.arcTotal_ = arcTotal_;
+    for (int i = 0; i < kArcWindowCap; ++i) {
+        copy.arcWindow_[i] = arcWindow_[i];
+    }
     copy.caughtUpInHold_ = caughtUpInHold_;
     copy.holdAnchorSx_ = holdAnchorSx_;
     copy.holdAnchorSy_ = holdAnchorSy_;
@@ -599,6 +611,10 @@ void InputStage::addStep(const RawSample& s, bool allowHoldCatchUp, std::vector<
                             (s.sy - holdAnchorSy_) / static_cast<float>(exitDt),
                             prevRaw_.tMs);
             resetNotch(holdAnchorSx_, holdAnchorSy_);
+            arcHead_ = 0;
+            arcCount_ = 1;
+            arcTotal_ = 0.0f;
+            arcWindow_[0] = {holdAnchorSx_, holdAnchorSy_, 0.0f};
         } else {
             // Vérifie si le doigt est resté dans un rayon fixe (anchor) et faible dispersion sur la fenêtre.
             bool windowStill = false;
@@ -643,6 +659,10 @@ void InputStage::addStep(const RawSample& s, bool allowHoldCatchUp, std::vector<
                 holdAnchorSy_ = meanSy;
                 filter_.resetTo(meanSx, meanSy, 0.0f, 0.0f, s.tMs);
                 resetNotch(meanSx, meanSy);
+                arcHead_ = 0;
+                arcCount_ = 1;
+                arcTotal_ = 0.0f;
+                arcWindow_[0] = {meanSx, meanSy, 0.0f};
 
                 float targetSx = meanSx;
                 float targetSy = meanSy;
@@ -747,10 +767,18 @@ void InputStage::addStep(const RawSample& s, bool allowHoldCatchUp, std::vector<
         // Après un sommet, le filtre repart à la vitesse réelle du doigt (et non de zéro, ce qui recréait le retard).
         filter_.resetTo(s.sx, s.sy, rawDx, rawDy, s.tMs);
         resetNotch(s.sx, s.sy);
+        arcHead_ = 0;
+        arcCount_ = 1;
+        arcTotal_ = 0.0f;
+        arcWindow_[0] = {s.sx, s.sy, 0.0f};
     } else if (rawDtSec * 1000.0 >= profile_.microStopMinGapMs && rawSpeedSq < microStopSq) {
         // Micro-arrêt : recaler l'état du filtre sur le point brut pour supprimer le retard accumulé.
         filter_.resetTo(s.sx, s.sy, 0.0f, 0.0f, s.tMs);
         resetNotch(s.sx, s.sy);
+        arcHead_ = 0;
+        arcCount_ = 1;
+        arcTotal_ = 0.0f;
+        arcWindow_[0] = {s.sx, s.sy, 0.0f};
     } else {
         float notchSx = s.sx;
         float notchSy = s.sy;
@@ -758,6 +786,7 @@ void InputStage::addStep(const RawSample& s, bool allowHoldCatchUp, std::vector<
         const auto filtered = filter_.filter(notchSx, notchSy, s.tMs);
         fx = filtered.first;
         fy = filtered.second;
+        filterArcLength(fx, fy, fx, fy);
     }
 
     float strokeSx = fx;
@@ -836,7 +865,65 @@ void InputStage::end() {
     rawStillAnchorSy_ = 0.0f;
     rawStillStartMs_ = 0.0;
     resetNotch(0.0f, 0.0f);
+    arcHead_ = 0;
+    arcCount_ = 0;
+    arcTotal_ = 0.0f;
     filter_.reset();
+}
+
+void InputStage::filterArcLength(float sx, float sy, float& outSx, float& outSy) noexcept {
+    if (profile_.arcSmoothDp <= 0.0f) {
+        outSx = sx;
+        outSy = sy;
+        return;
+    }
+    const float windowPx = profile_.arcSmoothDp * dpPerPx_;
+    if (windowPx <= 1e-4f) {
+        outSx = sx;
+        outSy = sy;
+        return;
+    }
+    if (arcCount_ > 0) {
+        const ArcSample& prev = arcWindow_[arcHead_];
+        const float ds = std::hypot(sx - prev.sx, sy - prev.sy);
+        if (ds > 1e-4f) {
+            arcTotal_ += ds;
+            arcHead_ = (arcHead_ + 1) % kArcWindowCap;
+            arcWindow_[arcHead_] = {sx, sy, arcTotal_};
+            if (arcCount_ < kArcWindowCap) {
+                ++arcCount_;
+            }
+        }
+    } else {
+        arcHead_ = 0;
+        arcCount_ = 1;
+        arcTotal_ = 0.0f;
+        arcWindow_[0] = {sx, sy, 0.0f};
+    }
+
+    double sumW = 0.0;
+    double sumX = 0.0;
+    double sumY = 0.0;
+    for (int back = 0; back < arcCount_; ++back) {
+        const int idx = (arcHead_ - back + kArcWindowCap) % kArcWindowCap;
+        const ArcSample& pt = arcWindow_[idx];
+        const float dist = arcTotal_ - pt.arc;
+        if (dist > windowPx) {
+            break;
+        }
+        // Pondération décroissante triangulaire : max au point courant, nul au bord de la fenêtre.
+        const double w = 1.0 - static_cast<double>(dist / windowPx);
+        sumW += w;
+        sumX += w * static_cast<double>(pt.sx);
+        sumY += w * static_cast<double>(pt.sy);
+    }
+    if (sumW > 1e-6) {
+        outSx = static_cast<float>(sumX / sumW);
+        outSy = static_cast<float>(sumY / sumW);
+    } else {
+        outSx = sx;
+        outSy = sy;
+    }
 }
 
 } // namespace esquisse
