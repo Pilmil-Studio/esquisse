@@ -125,6 +125,7 @@ public:
 
     // --- Calque actif écrêté (v2) ------------------------------------------------------------------
     // Quand le calque actif est écrêté, l'affichage multiplie (active + wet) par l'alpha de la base.
+    virtual void setActiveOpacity(float opacity) = 0;
     virtual void setActiveClipped(bool clipped) = 0;
     virtual void uploadClipBaseTile(int tx, int ty, const std::uint8_t* pixels) = 0;  // nullptr = transparent
 

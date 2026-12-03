@@ -1567,6 +1567,8 @@ void Engine::syncBackendLayersAndComposites() {
     }
     const int activeIdx = findLayerIndex(activeLayerId_);
     finalMode_ = needsFinalMode(activeIdx);
+    const auto* active = activeIdx >= 0 ? &layers_[static_cast<std::size_t>(activeIdx)] : nullptr;
+    backend_->setActiveOpacity(active != nullptr && active->visible ? active->opacity : 0.0f);
     syncActiveClipBase();
     rebuildComposite(RenderBackend::Composite::Below);
     backend_->setFinalMode(finalMode_);

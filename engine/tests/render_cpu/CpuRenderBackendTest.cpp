@@ -647,6 +647,36 @@ TEST(CpuRenderBackendTest, ActiveClippedMasksActiveAndWetAtPresent) {
     EXPECT_EQ(readPixel(rb.screen(), 16, 1, 1), (std::array<std::uint8_t, 4>{255, 0, 0, 255}));
 }
 
+TEST(CpuRenderBackendTest, ActiveOpacityAppliesToTheWholeLayerInBothRenderModes) {
+    CpuRenderBackend rb;
+    ASSERT_TRUE(rb.init(16, 16));
+    PresentOptions opts{};
+    opts.paperColor = 0xFFFFFFFFu;
+    opts.paperGrain = 0.0f;
+    rb.setPresentOptions(opts);
+
+    std::vector<std::uint8_t> tile(kTileBytes, 0);
+    const auto pixel = (8u * kTileWidth + 8u) * 4u;
+    tile[pixel + 3] = 255;
+    rb.uploadActiveTile(0, 0, tile.data());
+
+    const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    for (const bool finalMode : {false, true}) {
+        rb.setFinalMode(finalMode);
+        for (const float opacity : {0.0f, 0.1f, 1.0f}) {
+            rb.setActiveOpacity(opacity);
+            if (finalMode) {
+                rb.finalTileBegin(0, 0);
+                rb.finalTileEnd();
+            }
+            rb.present(identity, CanvasRect{}, nullptr, 0);
+            const auto gray = static_cast<std::uint8_t>(255 - pixel_math::floatToByte(opacity));
+            EXPECT_EQ(readPixel(rb.screen(), 16, 8, 8), (std::array<std::uint8_t, 4>{gray, gray, gray, 255}));
+            EXPECT_EQ(rb.active()[(8u * 16 + 8u) * 4u + 3u], 255);
+        }
+    }
+}
+
 TEST(CpuRenderBackendTest, FinalModeCompositesFullStackIntoAbove) {
     CpuRenderBackend rb;
     ASSERT_TRUE(rb.init(16, 16));

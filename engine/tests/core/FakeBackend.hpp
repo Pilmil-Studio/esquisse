@@ -277,6 +277,8 @@ public:
 
     void endComposite(Composite) override {}
 
+    void setActiveOpacity(float) override {}
+
     void setActiveClipped(bool clipped) override {
         activeClipped_ = clipped;
     }
