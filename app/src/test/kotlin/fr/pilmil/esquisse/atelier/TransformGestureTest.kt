@@ -101,6 +101,23 @@ class TransformGestureTest {
     }
 
     @Test
+    fun edgeHandleChangesOnlyOneAxisAndAnchorsTheOppositeEdge() {
+        val g = TransformGesture(0f, 0f, 100f, 60f)
+        assertEquals(TransformGesture.Hit.EDGE, g.hitTest(102.0, 29.0, 24.0, 40.0))
+        g.beginDrag(TransformGesture.Hit.EDGE, 102.0, 29.0)
+        g.drag(152.0, 70.0)
+        assertMatrix(floatArrayOf(1.5f, 0f, 0f, 1f, 0f, 0f), matrix(g))
+    }
+
+    @Test
+    fun smallFrameKeepsAllTouchTargetsAndCanStillBeMoved() {
+        val g = TransformGesture(0f, 0f, 8f, 8f)
+        assertEquals(TransformGesture.Hit.BODY, g.hitTest(4.0, 4.0, 24.0, 40.0))
+        assertEquals(TransformGesture.Hit.EDGE, g.hitTest(4.0, 0.0, 24.0, 40.0))
+        assertEquals(TransformGesture.Hit.CORNER, g.hitTest(0.0, 0.0, 24.0, 40.0))
+    }
+
+    @Test
     fun topLeftCornerKeepsTheBottomRightFixed() {
         val g = TransformGesture(0f, 0f, 100f, 100f)
         assertEquals(TransformGesture.Hit.CORNER, g.hitTest(0.0, 0.0, 12.0, 40.0))
