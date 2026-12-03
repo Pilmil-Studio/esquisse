@@ -74,6 +74,8 @@ fun SettingsPopover(
         fr.pilmil.esquisse.prefs.QuickGesture.DEFAULTS,
     onQuickGestureChange: (fr.pilmil.esquisse.prefs.QuickGesture, fr.pilmil.esquisse.prefs.QuickMenuAction?) -> Unit = { _, _ -> },
     onResetTips: () -> Unit = {},
+    quickMenuTipEnabled: Boolean = true,
+    onQuickMenuTipChange: (Boolean) -> Unit = {},
     onShowGuide: () -> Unit = {},
     onShowAbout: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -133,6 +135,7 @@ fun SettingsPopover(
             Text(stringResource(R.string.settings_quickshape_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
 
             QuickGestureSettings(quickGestures, onQuickGestureChange)
+            SwitchRow(stringResource(R.string.settings_quick_menu_tip), quickMenuTipEnabled, onQuickMenuTipChange)
             AtelierChip(stringResource(R.string.settings_reset_tips), false, onClick = onResetTips)
 
             SwitchRow(stringResource(R.string.settings_shading), shadingMode, onShadingModeChange)
