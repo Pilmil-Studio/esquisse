@@ -372,6 +372,9 @@ class LibraryRepository(
     fun saveFeuilletLayerFlags(feuilletDir: File, locked: List<Int>, timelapseHidden: List<Int>) =
         editFeuilletDir(feuilletDir) { it.copy(lockedLayers = locked.distinct(), timelapseHiddenLayers = timelapseHidden.distinct()) }
 
+    fun saveLayerFolders(feuilletDir: File, folders: List<LayerFolder>) =
+        editFeuilletDir(feuilletDir) { it.copy(layerFolders = folders) }
+
     fun saveFeuilletPaper(feuilletDir: File, paperGrain: Float, paperTexture: Int) =
         editFeuilletDir(feuilletDir) { it.copy(paperGrain = paperGrain, paperTexture = paperTexture) }
 
@@ -488,6 +491,7 @@ class LibraryRepository(
             forkStep = ((map?.get("forkStep") as? Number)?.toInt() ?: 0).coerceAtLeast(0),
             branchName = (map?.get("branchName") as? String)?.takeIf { it.isNotBlank() },
             lockedLayers = intList(map?.get("lockedLayers")),
+            layerFolders = readLayerFolders(map?.get("layerFolders")),
             timelapseHiddenLayers = intList(map?.get("timelapseHiddenLayers")),
             paperGrain = ((map?.get("paperGrain") as? Number)?.toFloat() ?: -1f).let { if (it < 0f) -1f else it.coerceAtMost(1f) },
             paperTexture = ((map?.get("paperTexture") as? Number)?.toInt() ?: 0).coerceAtLeast(0),
@@ -496,6 +500,18 @@ class LibraryRepository(
             traceSheetId = (map?.get("traceSheetId") as? String)?.takeIf { it.isNotBlank() && it != feuilletDir.name },
             traceOpacity = ((map?.get("traceOpacity") as? Number)?.toFloat() ?: 0.35f).coerceIn(0.05f, 1f),
         )
+    }
+
+    private fun readLayerFolders(raw: Any?): List<LayerFolder> {
+        val assigned = mutableSetOf<Int>()
+        val folders = mutableSetOf<String>()
+        return (raw as? List<*>)?.mapNotNull { item ->
+            val entry = item as? Map<*, *> ?: return@mapNotNull null
+            val id = (entry["id"] as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val name = (entry["name"] as? String)?.trim()?.take(60)?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            if (!folders.add(id)) return@mapNotNull null
+            LayerFolder(id, name, intList(entry["layers"]).filter { it > 0 && assigned.add(it) })
+        }.orEmpty()
     }
 
     private fun intList(raw: Any?): List<Int> =
@@ -586,6 +602,9 @@ class LibraryRepository(
                 }
                 meta.branchName?.let { put("branchName", it) }
                 if (meta.lockedLayers.isNotEmpty()) put("lockedLayers", meta.lockedLayers)
+                if (meta.layerFolders.isNotEmpty()) {
+                    put("layerFolders", meta.layerFolders.map { mapOf("id" to it.id, "name" to it.name, "layers" to it.layerIds) })
+                }
                 if (meta.timelapseHiddenLayers.isNotEmpty()) put("timelapseHiddenLayers", meta.timelapseHiddenLayers)
                 if (meta.paperGrain >= 0f) put("paperGrain", meta.paperGrain.toDouble())
                 if (meta.paperTexture != 0) put("paperTexture", meta.paperTexture)

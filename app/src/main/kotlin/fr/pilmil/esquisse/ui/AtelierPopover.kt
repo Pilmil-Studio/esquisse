@@ -32,6 +32,8 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -78,6 +80,7 @@ import fr.pilmil.esquisse.atelier.FillSettings
 import fr.pilmil.esquisse.atelier.PerspectiveGuideState
 import fr.pilmil.esquisse.engine.EngineLayer
 import fr.pilmil.esquisse.engine.EsquisseConstants
+import fr.pilmil.esquisse.library.LayerFolder
 import fr.pilmil.esquisse.library.PaperTexture
 import fr.pilmil.esquisse.library.PaperTint
 import kotlin.math.roundToInt
@@ -268,7 +271,11 @@ private val ROW_HEIGHT = 56.dp
 
 @Composable
 private fun LayersTab(controller: AtelierController) {
-    val display = controller.layers.asReversed()
+    val fullDisplay = controller.layers.asReversed()
+    var filterId by rememberSaveable { mutableStateOf<String?>(null) }
+    val folder = controller.layerFolders.firstOrNull { it.id == filterId }
+    val display = if (folder == null) fullDisplay else fullDisplay.filter { it.id in folder.layerIds }
+    var editingFolder by remember { mutableStateOf(false) }
     var expandedId by rememberSaveable { mutableIntStateOf(-1) }
     var toDelete by remember { mutableStateOf<EngineLayer?>(null) }
     var dragId by remember { mutableIntStateOf(-1) }
@@ -283,9 +290,52 @@ private fun LayersTab(controller: AtelierController) {
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f),
         )
-        IconButton(onClick = { controller.addLayer() }, modifier = Modifier.size(48.dp)) {
+        IconButton(onClick = { controller.addLayer(folder?.id) }, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Default.Add, stringResource(R.string.layer_add), tint = EsquisseColors.StudioAccent)
         }
+    }
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    ) {
+        if (controller.layerFolders.isNotEmpty()) {
+            AtelierChip(stringResource(R.string.layer_folders_all), folder == null) { filterId = null }
+            controller.layerFolders.forEach { entry ->
+                AtelierChip(entry.name, entry.id == folder?.id) { filterId = entry.id }
+            }
+        }
+        AtelierChip(stringResource(R.string.layer_folder_new), false) {
+            filterId = null
+            editingFolder = true
+        }
+        if (folder != null) {
+            AtelierChip(stringResource(R.string.layer_folder_edit), false) { editingFolder = true }
+        }
+    }
+    if (editingFolder) {
+        LayerFolderDialog(
+            folder = folder,
+            onDismiss = { editingFolder = false },
+            onSave = { name ->
+                if (folder == null) {
+                    filterId = controller.createLayerFolder(name)
+                    if (filterId != null && controller.activeLayerId > 0) {
+                        controller.moveLayerToFolder(controller.activeLayerId, filterId)
+                    }
+                } else {
+                    controller.renameLayerFolder(folder.id, name)
+                }
+                editingFolder = false
+            },
+            onRemove = {
+                folder?.let { controller.removeLayerFolder(it.id) }
+                filterId = null
+                editingFolder = false
+            },
+        )
+    }
+    if (folder != null && display.isEmpty()) {
+        Text(stringResource(R.string.layer_folder_empty), color = EsquisseColors.StudioMutedLight, fontSize = 12.sp)
     }
     Text(
         stringResource(R.string.layer_swipe_hint),
@@ -318,7 +368,7 @@ private fun LayersTab(controller: AtelierController) {
                             openSwipeSide = null
                         }
                     },
-                    canDelete = display.size > 1,
+                    canDelete = fullDisplay.size > 1,
                     onToggleLock = { controller.toggleLayerLock(layer.id) },
                     onDuplicate = { controller.duplicateLayer(layer.id) },
                     onDelete = { toDelete = layer },
@@ -336,14 +386,17 @@ private fun LayersTab(controller: AtelierController) {
                         dragId = -1
                         dragDy = 0f
                         controller.onDragFeedback(false)
-                        if (to != index) controller.moveLayer(index, to)
+                        if (to != index) controller.moveLayer(fullDisplay.indexOf(layer), fullDisplay.indexOf(display[to]))
                     },
                 )
                 if (expandedId == layer.id && !dragging) {
                     LayerDetails(
                         layer = layer,
-                        canDelete = display.size > 1,
-                        canMergeDown = index < display.lastIndex,
+                        canDelete = fullDisplay.size > 1,
+                        canMergeDown = layer.id != fullDisplay.lastOrNull()?.id,
+                        folders = controller.layerFolders,
+                        onFolderChange = { controller.moveLayerToFolder(layer.id, it) },
+                        onOpacityChange = { controller.setLayerOpacity(layer.id, it) },
                         onChange = { controller.updateLayer(it) },
                         onRename = { controller.renameLayer(layer.id, it) },
                         onDuplicate = { controller.duplicateLayer(layer.id) },
@@ -380,6 +433,37 @@ private fun LayersTab(controller: AtelierController) {
             dismissButton = { TextButton(onClick = { toDelete = null }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
+}
+
+@Composable
+private fun LayerFolderDialog(
+    folder: LayerFolder?,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+    onRemove: () -> Unit,
+) {
+    var name by rememberSaveable(folder?.id) { mutableStateOf(folder?.name.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(if (folder == null) R.string.layer_folder_new else R.string.layer_folder_edit)) },
+        text = {
+            Column {
+                TextField(
+                    value = name,
+                    onValueChange = { name = it.take(60) },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.layer_folder_name)) },
+                )
+                if (folder != null) {
+                    TextButton(onClick = onRemove) { Text(stringResource(R.string.layer_folder_remove)) }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(name) }, enabled = name.isNotBlank()) { Text(stringResource(R.string.action_save)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
 }
 
 @Composable
@@ -545,6 +629,9 @@ private fun LayerDetails(
     layer: EngineLayer,
     canDelete: Boolean,
     canMergeDown: Boolean,
+    folders: List<LayerFolder>,
+    onFolderChange: (String?) -> Unit,
+    onOpacityChange: (Float) -> Unit,
     onChange: (EngineLayer) -> Unit,
     onRename: (String) -> Unit,
     onDuplicate: () -> Unit,
@@ -561,7 +648,7 @@ private fun LayerDetails(
     hiddenInTimelapse: Boolean = false,
     onToggleTimelapse: () -> Unit = {},
 ) {
-    var opacity by remember(layer.id) { mutableFloatStateOf(layer.opacity) }
+    var opacity by remember(layer.id, layer.opacity) { mutableFloatStateOf(layer.opacity) }
     var name by remember(layer.id) { mutableStateOf(layer.name) }
     var showAdjust by remember(layer.id) { mutableStateOf(false) }
     var adjHue by remember(layer.id) { mutableFloatStateOf(0f) }
@@ -585,6 +672,29 @@ private fun LayerDetails(
                 Text(stringResource(R.string.action_save))
             }
         }
+        if (folders.isNotEmpty()) {
+            var chooseFolder by remember { mutableStateOf(false) }
+            val assigned = folders.firstOrNull { layer.id in it.layerIds }
+            Box {
+                AtelierChip(
+                    stringResource(R.string.layer_folder_assignment, assigned?.name ?: stringResource(R.string.layer_folder_none)),
+                    false,
+                    onClick = { chooseFolder = true },
+                )
+                DropdownMenu(expanded = chooseFolder, onDismissRequest = { chooseFolder = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.layer_folder_none)) },
+                        onClick = { chooseFolder = false; onFolderChange(null) },
+                    )
+                    folders.forEach { folder ->
+                        DropdownMenuItem(
+                            text = { Text(folder.name) },
+                            onClick = { chooseFolder = false; onFolderChange(folder.id) },
+                        )
+                    }
+                }
+            }
+        }
         Text(
             stringResource(R.string.layer_opacity_fmt, (opacity * 100).roundToInt()),
             color = EsquisseColors.StudioPaperDefault,
@@ -593,7 +703,7 @@ private fun LayerDetails(
         Slider(
             value = opacity,
             onValueChange = { opacity = it },
-            onValueChangeFinished = { onChange(layer.copy(opacity = opacity)) },
+            onValueChangeFinished = { onOpacityChange(opacity) },
             colors = studioSliderColors(),
         )
         Row(
