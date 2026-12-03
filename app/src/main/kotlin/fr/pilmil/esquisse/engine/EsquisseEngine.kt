@@ -416,20 +416,21 @@ class EsquisseEngine(
         }
     }
 
-    fun renderFront(viewCanvasToScreen: FloatArray, predicted: RawSampleBuffer?) {
+    fun renderFront(viewCanvasToScreen: FloatArray, predicted: RawSampleBuffer?, tipOut: FloatArray? = null): Boolean {
         assertGlThread()
         val h = handle
-        if (h == 0L) return
-        if (predicted != null && predicted.count > 0) {
+        if (h == 0L) return false
+        return if (predicted != null && predicted.count > 0) {
             nativeRenderFront(
                 h,
                 viewCanvasToScreen,
                 predicted.floats,
                 predicted.timestamps,
                 predicted.count,
+                tipOut,
             )
         } else {
-            nativeRenderFront(h, viewCanvasToScreen, null, null, 0)
+            nativeRenderFront(h, viewCanvasToScreen, null, null, 0, tipOut)
         }
     }
 
@@ -885,7 +886,8 @@ class EsquisseEngine(
         predFloats: FloatArray?,
         predTimestamps: DoubleArray?,
         predCount: Int,
-    )
+        tipOut: FloatArray?,
+    ): Boolean
 
     private external fun nativeRenderFull(handle: Long, viewCanvasToScreen: FloatArray)
     private external fun nativeTrim(handle: Long, level: Int)

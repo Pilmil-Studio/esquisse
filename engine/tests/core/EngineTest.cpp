@@ -1946,6 +1946,7 @@ TEST(EngineTest, RenderFrontPredictionWithStabilizationPreservesReplayParity) {
 
     const es_raw_sample s0 = makeRaw(20.0f, 30.0f, 0.0, -1.0f);
     ASSERT_EQ(es_stroke_begin(e, ES_BRUSH_PENCIL, 6.0f, 0xFF1E1E20u, 0.95f, 42u, kIdentityView, &s0), ES_OK);
+    bool sawPreview = false;
     for (int i = 1; i <= 15; ++i) {
         const double t = static_cast<double>(i) * 8.0;
         const es_raw_sample s = makeRaw(20.0f + static_cast<float>(i) * 9.0f,
@@ -1956,9 +1957,19 @@ TEST(EngineTest, RenderFrontPredictionWithStabilizationPreservesReplayParity) {
             makeRaw(s.sx + 8.0f, s.sy + 3.0f, t + 6.0, -1.0f),
             makeRaw(s.sx + 18.0f, s.sy + 7.0f, t + 14.0, -1.0f),
         };
-        es_render_front(e, kIdentityView, pred, 2);
+        float tip[2] = {};
+        const int tipAvailable = es_render_front_with_tip(e, kIdentityView, pred, 2, tip);
+        if (!backend.lastScreenOnlyDabs().empty()) {
+            EXPECT_EQ(tipAvailable, 1);
+            EXPECT_FLOAT_EQ(tip[0], backend.lastScreenOnlyDabs().back().x);
+            EXPECT_FLOAT_EQ(tip[1], backend.lastScreenOnlyDabs().back().y);
+            sawPreview = true;
+        }
     }
+    EXPECT_TRUE(sawPreview);
     ASSERT_EQ(es_stroke_end(e), ES_OK);
+    float inactiveTip[2] = {};
+    EXPECT_EQ(es_render_front_with_tip(e, kIdentityView, nullptr, 0, inactiveTip), 0);
     ASSERT_EQ(es_doc_checkpoint(e), ES_OK);
 
     const std::vector<std::uint8_t> liveTile = backend.readActiveTile(0, 0);

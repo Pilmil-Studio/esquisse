@@ -33,8 +33,10 @@ def trace_synthetique(chemin, avancee_px):
         ev.append({"name": "esq.drawFront q=1", "ph": "X", "pid": 1, "tid": 2, "ts": t_us, "dur": 1000})
         ev.append({"name": "AndroidOwner:onTouch", "ph": "X", "pid": 1, "tid": 1, "ts": t_us - 2000, "dur": 100})
         ev.append({"name": "Choreographer#doFrame", "ph": "X", "pid": 1, "tid": 1, "ts": t_us - 3000, "dur": 2000})
+        if i == 0:
+            ev.append({"name": "esq.firstTipDelayUs", "ph": "C", "pid": 1, "ts": t_us + 900, "args": {"value": 12500}})
         for nom, val in (("esq.tipX", int(x * 10)), ("esq.tipY", 3000)):
-            ev.append({"name": nom, "ph": "C", "pid": 1, "ts": t_us, "args": {"value": val}})
+            ev.append({"name": nom, "ph": "C", "pid": 1, "ts": t_us + 900, "args": {"value": val}})
     with open(chemin, "w") as f:
         json.dump({"traceEvents": ev}, f)
 
@@ -53,6 +55,7 @@ def lancer(avancee_px, attendu):
     print(texte)
     assert "Traits : 1," in texte, texte
     assert attendu in texte, texte
+    assert "première pointe front : médiane 12.5 ms, p95 12.5 ms, maximum 12.5 ms (n=1)" in texte, texte
 
 
 if __name__ == "__main__":

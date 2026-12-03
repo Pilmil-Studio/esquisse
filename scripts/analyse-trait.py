@@ -124,22 +124,6 @@ def analyser(tp, paquet):
             f"where tt.utid in ({app}) and ({motif_sql}) {extra} order by s.ts"
         )
 
-    front = tranches("s.name like 'esq.drawFront%'")
-    ts_front = [r.ts for r in front]
-    multi = [r.ts for r in tranches("s.name like 'esq.drawMulti%'")]
-    touch = [r.ts for r in tranches("s.name = 'AndroidOwner:onTouch'")]
-    traits = decouper_traits(ts_front)
-    traits = [t for t in traits if len(t) >= 2]
-    if not traits:
-        return ["Aucun trait trouvé (pas de tranche esq.drawFront) : tracer pendant la capture, variante « mesure »."]
-    fenetres = [(t[0], t[-1]) for t in traits]
-    duree_s = sum((f - d) for d, f in fenetres) / 1e9
-    sortie = [
-        f"Traits : {len(traits)}, {sum(len(t) for t in traits)} images front, {duree_s:.1f} s de tracé.",
-        "",
-    ]
-
-    # 1. Régularité de la pointe.
     def compteur(nom):
         return [
             (r.ts, r.value)
@@ -149,11 +133,40 @@ def analyser(tp, paquet):
             )
         ]
 
+    delais = sorted(v / 1000 for _, v in compteur("esq.firstTipDelayUs"))
+    debut_trait = []
+    if delais:
+        debut_trait.append(
+            f"Toucher → première pointe front : médiane {statistics.median(delais):.1f} ms, "
+            f"p95 {pct(delais, 0.95):.1f} ms, maximum {delais[-1]:.1f} ms "
+            f"(n={len(delais)})"
+        )
+
+    front = tranches("s.name like 'esq.drawFront%'")
+    ts_front = [r.ts for r in front]
+    multi = [r.ts for r in tranches("s.name like 'esq.drawMulti%'")]
+    touch = [r.ts for r in tranches("s.name = 'AndroidOwner:onTouch'")]
+    traits = decouper_traits(ts_front)
+    traits = [t for t in traits if len(t) >= 2]
+    if not traits:
+        return debut_trait + ["Aucun trait trouvé (pas de tranche esq.drawFront) : tracer pendant la capture, variante « mesure »."]
+    fenetres = [(t[0], t[-1]) for t in traits]
+    duree_s = sum((f - d) for d, f in fenetres) / 1e9
+    sortie = [
+        f"Traits : {len(traits)}, {sum(len(t) for t in traits)} images front, {duree_s:.1f} s de tracé.",
+        "",
+    ]
+
+    sortie.extend(debut_trait + [""] if debut_trait else [])
+
+    # 1. Régularité de la pointe.
     cx, cy = compteur("esq.tipX"), compteur("esq.tipY")
     sortie.append("Régularité de la pointe (compteurs esq.tipX / esq.tipY, dixièmes de pixel)")
     if len(cx) == len(cy) and len(cx) > 1:
         points = [(a[0], a[1] / 10.0, b[1] / 10.0) for a, b in zip(cx, cy)]
-        rapport, texte = regularite_pointe(points, fenetres)
+        fin_image = {r.ts: r.ts + max(0, r.dur) for r in front}
+        fenetres_pointe = [(debut, fin_image[fin]) for debut, fin in fenetres]
+        rapport, texte = regularite_pointe(points, fenetres_pointe)
         if rapport is None:
             sortie.append(f"  [À REVOIR ] {texte}")
         else:

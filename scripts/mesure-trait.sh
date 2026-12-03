@@ -17,7 +17,7 @@ Usage : $(basename "$0") <app-mesure.apk>
 Installe l'APK de la variante « mesure » ($PAQUET) avec adb install -r, puis lance une capture Perfetto de ${DUREE_S} s
 (atrace : gfx view input sched freq ; application $PAQUET). Pendant la capture, dessinez dans l'appli « Esquisse mesure » :
 traits lents et réguliers, traits rapides, un long trait d'une seconde ou plus, un geste à deux doigts. La trace est
-copiée dans bancs/fluidite/<date>-<modele>.pftrace, puis analysée (python3 -I scripts/analyse-trait.py ; pip install perfetto).
+copiée dans bancs/fluidite/<date>-<heure>-<modele>.pftrace, puis analysée (python3 -I scripts/analyse-trait.py ; pip install perfetto).
 
 Prérequis : une seule tablette connectée en adb (sinon : export ANDROID_SERIAL=<série>), appli « mesure » ouverte au premier plan
 sur une feuille avant le départ de la capture. APK : artefact « esquisse-mesure-apk » du dernier run de la CI.
@@ -90,7 +90,7 @@ echo "GO : dessinez maintenant pendant ${DUREE_S} s (traits lents, rapides, un l
 adb shell perfetto -c - --txt -o "$DISTANT" < "$CONFIG"
 
 mkdir -p "$DEST"
-BASE="$DEST/$(date +%Y-%m-%d)-$MODELE"
+BASE="$DEST/$(date +%Y-%m-%d-%H%M%S)-$MODELE"
 SORTIE="$BASE.pftrace"
 adb pull "$DISTANT" "$SORTIE"
 adb shell rm -f "$DISTANT"
