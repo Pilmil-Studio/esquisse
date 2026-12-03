@@ -268,6 +268,7 @@ public:
                        float opacity, BlendMode mode, const std::uint8_t* clipBase) override;
     void endComposite(Composite which) override;
 
+    void setActiveOpacity(float opacity) override;
     void setActiveClipped(bool clipped) override;
     void uploadClipBaseTile(int tx, int ty, const std::uint8_t* pixels) override;
 
@@ -364,6 +365,7 @@ private:
     GlesCapabilities caps_{};
     StrokeStyle style_{};
 
+    float activeOpacity_ = 1.0f;
     bool activeClipped_ = false;
     bool finalMode_ = false;
     int finalTx_ = 0;
@@ -500,6 +502,7 @@ private:
     GLint finBegStrokeEraseLoc_ = -1;
     GLint finBegStrokeAlphaLockLoc_ = -1;
     GLint finBegStrokePigmentLoc_ = -1;
+    GLint finBegActiveOpacityLoc_ = -1;
     GLint finBegActiveClippedLoc_ = -1;
     GLint finBegHasClipBaseTexLoc_ = -1;
 
@@ -538,6 +541,7 @@ private:
     GLint presCanStrokeEraseLoc_ = -1;
     GLint presCanStrokeAlphaLockLoc_ = -1;
     GLint presCanStrokePigmentLoc_ = -1;
+    GLint presCanActiveOpacityLoc_ = -1;
     GLint presCanActiveClippedLoc_ = -1;
     GLint presCanHasClipBaseTexLoc_ = -1;
     GLint presCanFinalModeLoc_ = -1;
@@ -672,6 +676,7 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     finBegStrokeEraseLoc_ = glGetUniformLocation(finalBeginProg_, "uStrokeErase");
     finBegStrokeAlphaLockLoc_ = glGetUniformLocation(finalBeginProg_, "uStrokeAlphaLock");
     finBegStrokePigmentLoc_ = glGetUniformLocation(finalBeginProg_, "uStrokePigment");
+    finBegActiveOpacityLoc_ = glGetUniformLocation(finalBeginProg_, "uActiveOpacity");
     finBegActiveClippedLoc_ = glGetUniformLocation(finalBeginProg_, "uActiveClipped");
     finBegHasClipBaseTexLoc_ = glGetUniformLocation(finalBeginProg_, "uHasClipBaseTex");
 
@@ -708,6 +713,7 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     presCanStrokeEraseLoc_ = glGetUniformLocation(presentCanvasProg_, "uStrokeErase");
     presCanStrokeAlphaLockLoc_ = glGetUniformLocation(presentCanvasProg_, "uStrokeAlphaLock");
     presCanStrokePigmentLoc_ = glGetUniformLocation(presentCanvasProg_, "uStrokePigment");
+    presCanActiveOpacityLoc_ = glGetUniformLocation(presentCanvasProg_, "uActiveOpacity");
     presCanActiveClippedLoc_ = glGetUniformLocation(presentCanvasProg_, "uActiveClipped");
     presCanHasClipBaseTexLoc_ = glGetUniformLocation(presentCanvasProg_, "uHasClipBaseTex");
     presCanFinalModeLoc_ = glGetUniformLocation(presentCanvasProg_, "uFinalMode");
@@ -985,6 +991,7 @@ bool GlesRenderBackendImpl::init(int canvasW, int canvasH) {
     }
 
     style_ = StrokeStyle{};
+    activeOpacity_ = 1.0f;
     activeClipped_ = false;
     finalMode_ = false;
     finalTx_ = 0;
@@ -1081,6 +1088,7 @@ void GlesRenderBackendImpl::release() {
     canvasH_ = 0;
     caps_ = GlesCapabilities{};
     style_ = StrokeStyle{};
+    activeOpacity_ = 1.0f;
     activeClipped_ = false;
     finalMode_ = false;
     finalTx_ = 0;
@@ -2106,6 +2114,10 @@ void GlesRenderBackendImpl::endComposite(Composite which) {
     (void)which;
 }
 
+void GlesRenderBackendImpl::setActiveOpacity(float opacity) {
+    activeOpacity_ = static_cast<float>(pixel_math::floatToByte(opacity)) / 255.0f;
+}
+
 void GlesRenderBackendImpl::setActiveClipped(bool clipped) {
     activeClipped_ = clipped;
 }
@@ -2213,6 +2225,7 @@ void GlesRenderBackendImpl::finalTileBegin(int tx, int ty) {
     glUniform1i(finBegStrokeEraseLoc_, style_.erase ? 1 : 0);
     glUniform1i(finBegStrokeAlphaLockLoc_, style_.alphaLock ? 1 : 0);
     glUniform1i(finBegStrokePigmentLoc_, style_.pigment ? 1 : 0);
+    glUniform1f(finBegActiveOpacityLoc_, activeOpacity_);
     glUniform1i(finBegActiveClippedLoc_, activeClipped_ ? 1 : 0);
     glUniform1i(finBegHasClipBaseTexLoc_, clipBaseTex_ != 0 ? 1 : 0);
     bindSelection(finBegHasSelLoc_, finBegSelTexLoc_);
@@ -2605,6 +2618,7 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
     glUniform1i(presCanStrokeEraseLoc_, style_.erase ? 1 : 0);
     glUniform1i(presCanStrokeAlphaLockLoc_, style_.alphaLock ? 1 : 0);
     glUniform1i(presCanStrokePigmentLoc_, style_.pigment ? 1 : 0);
+    glUniform1f(presCanActiveOpacityLoc_, activeOpacity_);
     glUniform1i(presCanActiveClippedLoc_, activeClipped_ ? 1 : 0);
     glUniform1i(presCanHasClipBaseTexLoc_, clipBaseTex_ != 0 ? 1 : 0);
     glUniform1i(presCanFinalModeLoc_, finalMode_ ? 1 : 0);
@@ -2652,8 +2666,9 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
     // 3. Tampons provisoires/prédits à l'écran uniquement (sans toucher wet ni active).
+    const float screenStrokeOpacity = strokeOpacity * activeOpacity_;
     if (screenOnlyDabs != nullptr && nScreenOnly > 0 &&
-        pixel_math::floatToByte(strokeOpacity) > 0 &&
+        pixel_math::floatToByte(screenStrokeOpacity) > 0 &&
         !(style_.erase && style_.alphaLock)) {
         uploadDabInstances(screenOnlyDabs, nScreenOnly);
 
@@ -2665,7 +2680,7 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
         glUniformMatrix3fv(presDabsViewLoc_, 1, GL_FALSE, viewCol);
         glUniform2f(presDabsViewportSizeLoc_, static_cast<float>(vp[2]), static_cast<float>(vp[3]));
         glUniform1f(presDabsHardnessLoc_, style_.hardness);
-        glUniform1f(presDabsOpacityLoc_, strokeOpacity);
+        glUniform1f(presDabsOpacityLoc_, screenStrokeOpacity);
         glUniform3fv(presDabsColorLoc_, 1, style_.erase ? paperColor : strokeColor);
         glUniform1f(presDabsGrainStrengthLoc_, std::max(0.0f, style_.grainStrength));
         glUniform1i(presDabsPaperTexLoc_, 4);

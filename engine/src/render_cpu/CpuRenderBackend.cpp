@@ -111,6 +111,7 @@ bool CpuRenderBackend::init(int canvasW, int canvasH) {
     wet_.assign(pixelCount, 0);
     paperGrain_ = pixel_math::buildPaperGrainTexture();
 
+    activeOpacity_ = 255;
     activeClipped_ = false;
     clipBaseAlpha_.clear();
     finalMode_ = false;
@@ -160,6 +161,7 @@ void CpuRenderBackend::release() {
     clipBaseAlpha_.shrink_to_fit();
     finalTileBuf_.clear();
     finalTileBuf_.shrink_to_fit();
+    activeOpacity_ = 255;
     activeClipped_ = false;
     finalMode_ = false;
     finalTx_ = 0;
@@ -572,6 +574,10 @@ void CpuRenderBackend::endComposite(Composite which) {
     (void)which;
 }
 
+void CpuRenderBackend::setActiveOpacity(float opacity) {
+    activeOpacity_ = pixel_math::floatToByte(opacity);
+}
+
 void CpuRenderBackend::setActiveClipped(bool clipped) {
     activeClipped_ = clipped;
 }
@@ -672,6 +678,7 @@ void CpuRenderBackend::finalTileBegin(int tx, int ty) {
                     act[c] = pixel_math::mul255(act[c], baseA);
                 }
             }
+            for (auto& channel : act) channel = pixel_math::mul255(channel, activeOpacity_);
             if (act[0] || act[1] || act[2] || act[3]) {
                 pixel_math::blendSourceOver(px, act[0], act[1], act[2], act[3]);
             }
@@ -945,7 +952,7 @@ void CpuRenderBackend::drawScreenOnlyDab(const Dab& dab, const double invView[9]
     }
 
     const float clampedFlow = std::clamp(dab.flow, 0.0f, 1.0f);
-    const std::uint8_t opByte = pixel_math::floatToByte(style_.opacity);
+    const std::uint8_t opByte = pixel_math::mul255(pixel_math::floatToByte(style_.opacity), activeOpacity_);
     if (opByte == 0) {
         return;
     }
@@ -1177,6 +1184,7 @@ void CpuRenderBackend::present(const float view[9], const CanvasRect& dirty,
                     }
                     std::uint8_t lp[4];
                     if (sampleLifted(cx, cy, lp)) {
+                        for (auto& channel : lp) channel = pixel_math::mul255(channel, activeOpacity_);
                         pixel_math::blendSourceOver(pixel, lp[0], lp[1], lp[2], lp[3]);
                     }
                 } else {
@@ -1201,6 +1209,10 @@ void CpuRenderBackend::present(const float view[9], const CanvasRect& dirty,
                     if (w != 0) {
                         applyWetToPixel(act, w);
                     }
+                    std::uint8_t lp[4];
+                    if (sampleLifted(cx, cy, lp)) {
+                        pixel_math::blendSourceOver(act, lp[0], lp[1], lp[2], lp[3]);
+                    }
                     if (activeClipped_) {
                         const std::uint8_t baseA =
                             clipBaseAlpha_.empty() ? 0 : clipBaseAlpha_[canvasIdx];
@@ -1208,14 +1220,9 @@ void CpuRenderBackend::present(const float view[9], const CanvasRect& dirty,
                             act[c] = pixel_math::mul255(act[c], baseA);
                         }
                     }
+                    for (auto& channel : act) channel = pixel_math::mul255(channel, activeOpacity_);
                     if (act[0] || act[1] || act[2] || act[3]) {
                         pixel_math::blendSourceOver(pixel, act[0], act[1], act[2], act[3]);
-                    }
-
-                    // contenu soulevé d'une transformation : par-dessus le calque actif, sous les calques du dessus
-                    std::uint8_t lp[4];
-                    if (sampleLifted(cx, cy, lp)) {
-                        pixel_math::blendSourceOver(pixel, lp[0], lp[1], lp[2], lp[3]);
                     }
 
                     // above
@@ -1248,7 +1255,7 @@ void CpuRenderBackend::present(const float view[9], const CanvasRect& dirty,
         }
     }
 
-    if (screenOnlyDabs != nullptr && nScreenOnly > 0) {
+    if (activeOpacity_ != 0 && screenOnlyDabs != nullptr && nScreenOnly > 0) {
         for (int i = 0; i < nScreenOnly; ++i) {
             drawScreenOnlyDab(screenOnlyDabs[i], invView, viewMat, sx0, sy0, sx1, sy1);
         }

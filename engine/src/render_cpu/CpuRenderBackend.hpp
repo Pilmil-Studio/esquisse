@@ -43,6 +43,7 @@ public:
                        float opacity, BlendMode mode, const std::uint8_t* clipBase) override;
     void endComposite(Composite which) override;
 
+    void setActiveOpacity(float opacity) override;
     void setActiveClipped(bool clipped) override;
     void uploadClipBaseTile(int tx, int ty, const std::uint8_t* pixels) override;
 
@@ -130,6 +131,7 @@ private:
     double liftInv_[6] = {1, 0, 0, 1, 0, 0};   // a', b', c', d', tx', ty' de M⁻¹
     std::vector<std::uint8_t> lift_;
 
+    std::uint8_t activeOpacity_ = 255;
     bool activeClipped_ = false;
     std::vector<std::uint8_t> clipBaseAlpha_;
 
