@@ -1,0 +1,3 @@
+Steadier slow and curved strokes.
+Size and opacity bar snaps to the edges: drag it to the side you prefer.
+Adjusted haptic feedback while drawing.
