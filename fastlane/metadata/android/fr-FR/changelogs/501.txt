@@ -1,0 +1,3 @@
+Traits lents et courbes plus réguliers.
+Barre de taille et d'opacité aimantée aux bords : glissez-la sur le côté de votre choix.
+Retours haptiques ajustés pendant le dessin.
