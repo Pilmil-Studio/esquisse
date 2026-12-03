@@ -110,14 +110,6 @@ fun SettingsPopover(
             }
             Slider(value = palmThresholdMm, onValueChange = onPalmThresholdChange, valueRange = 2.0f..6.5f, colors = sliderColors)
 
-            val stab = stabilizationPct.roundToInt()
-            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.settings_stabilization), color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
-                Text(stringResource(R.string.settings_stabilization_fmt, stab), color = EsquisseColors.StudioAccent, fontSize = 12.sp)
-            }
-            Slider(value = stabilizationPct, onValueChange = { onStabilizationChange(it.roundToInt().toFloat()) }, valueRange = 0f..100f, colors = sliderColors)
-            Text(stringResource(R.string.settings_stabilization_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
-
             val pull = stringPullDp.roundToInt()
             Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.settings_pull), color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
@@ -129,8 +121,7 @@ fun SettingsPopover(
             }
             Slider(value = stringPullDp, onValueChange = { onStringPullChange(it.roundToInt().toFloat()) }, valueRange = 0f..30f, colors = sliderColors)
 
-            SwitchRow(stringResource(R.string.settings_quickshape), quickShape, onQuickShapeChange)
-            Text(stringResource(R.string.settings_quickshape_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
+            DrawingAidControls(stabilizationPct, onStabilizationChange, quickShape, onQuickShapeChange)
 
             QuickGestureSettings(quickGestures, onQuickGestureChange)
             AtelierChip(stringResource(R.string.settings_reset_tips), false, onClick = onResetTips)
@@ -331,4 +322,25 @@ private fun QuickGestureSettings(
             }
         }
     }
+}
+
+
+@Composable
+internal fun DrawingAidControls(
+    stabilizationPct: Float,
+    onStabilizationChange: (Float) -> Unit,
+    quickShape: Boolean,
+    onQuickShapeChange: (Boolean) -> Unit,
+) {
+    val sliderColors = studioSliderColors()
+    val stab = stabilizationPct.roundToInt()
+    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.settings_stabilization), color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
+        Text(stringResource(R.string.settings_stabilization_fmt, stab), color = EsquisseColors.StudioAccent, fontSize = 12.sp)
+    }
+    Slider(value = stabilizationPct, onValueChange = { onStabilizationChange(it.roundToInt().toFloat()) }, valueRange = 0f..100f, colors = sliderColors)
+    Text(stringResource(R.string.settings_stabilization_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
+
+    SwitchRow(stringResource(R.string.settings_quickshape), quickShape, onQuickShapeChange)
+    Text(stringResource(R.string.settings_quickshape_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
 }

@@ -2191,6 +2191,10 @@ fun SketchScreen(
                                             val defaults = PerspectiveGuideState.defaults(canvasView.canvasWidthPx, canvasView.canvasHeightPx)
                                             perspectiveState = defaults.copy(vpCount = perspectiveState.vpCount, snap = perspectiveState.snap)
                                         },
+                                        stabilizationPct = preferences.stabilizationPct,
+                                        onStabilizationChange = callbacks.onStabilizationChange,
+                                        quickShape = preferences.quickShape,
+                                        onQuickShapeChange = callbacks.onQuickShapeChange,
                                         shapeGuide = shapeGuide,
                                         onShapeGuideChange = { shapeGuide = it },
                                         pickerLayerOnly = pickerLayerOnly,

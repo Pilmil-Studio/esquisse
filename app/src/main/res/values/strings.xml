@@ -446,6 +446,7 @@
     <string name="picker_source_title">Eyedropper source</string>
     <string name="picker_source_canvas">Canvas</string>
     <string name="picker_source_layer">Active layer</string>
+    <string name="drawing_aids_title">Drawing aids</string>
     <string name="shape_guide_title">Ruler &amp; Ellipse</string>
     <string name="shape_guide_ruler">Ruler</string>
     <string name="shape_guide_ellipse">Ellipse</string>

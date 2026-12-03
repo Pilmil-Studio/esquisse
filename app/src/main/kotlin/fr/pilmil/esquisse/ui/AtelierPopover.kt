@@ -138,6 +138,10 @@ fun AtelierPopover(
     onGradientMode: (Int?) -> Unit = {},
     liquifyActive: Boolean = false,
     onToggleLiquify: () -> Unit = {},
+    stabilizationPct: Float = 0f,
+    onStabilizationChange: (Float) -> Unit = {},
+    quickShape: Boolean = true,
+    onQuickShapeChange: (Boolean) -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(AtelierTab.LAYERS) }
     Surface(
@@ -219,6 +223,10 @@ fun AtelierPopover(
                         onResetPerspective,
                         shapeGuide,
                         onShapeGuideChange,
+                        stabilizationPct,
+                        onStabilizationChange,
+                        quickShape,
+                        onQuickShapeChange,
                     )
                     AtelierTab.FILES -> FilesTab(controller, actions)
                 }
@@ -995,6 +1003,10 @@ private fun CanvasTab(
     onResetPerspective: () -> Unit,
     shapeGuide: ShapeGuideState,
     onShapeGuideChange: (ShapeGuideState) -> Unit,
+    stabilizationPct: Float,
+    onStabilizationChange: (Float) -> Unit,
+    quickShape: Boolean,
+    onQuickShapeChange: (Boolean) -> Unit,
 ) {
     val d = controller.display
     SectionTitle(stringResource(R.string.guides_symmetry))
@@ -1049,6 +1061,9 @@ private fun CanvasTab(
     }
 
     HorizontalDivider(color = EsquisseColors.StudioBorder)
+    SectionTitle(stringResource(R.string.drawing_aids_title))
+    DrawingAidControls(stabilizationPct, onStabilizationChange, quickShape, onQuickShapeChange)
+
     SectionTitle(stringResource(R.string.persp_title))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         listOf(0, 1, 2, 3).forEach { count ->
@@ -1065,7 +1080,6 @@ private fun CanvasTab(
         AtelierChip(stringResource(R.string.persp_reset), false, onClick = onResetPerspective)
     }
 
-    HorizontalDivider(color = EsquisseColors.StudioBorder)
     SectionTitle(stringResource(R.string.shape_guide_title))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         AtelierChip(stringResource(R.string.persp_off), shapeGuide.type == 0, modifier = Modifier.weight(1f)) {
