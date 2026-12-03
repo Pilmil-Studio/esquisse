@@ -519,6 +519,7 @@ private:
     GLint dirDabCenterLoc_ = -1;
     GLint dirRadiusLoc_ = -1;
     GLint dirFrameLoc_ = -1;
+    GLint dirDryLoc_ = -1;
     GLint dirHardnessLoc_ = -1;
     GLint dirFlowLoc_ = -1;
     GLint dirStrengthLoc_ = -1;
@@ -692,6 +693,7 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     dirDabCenterLoc_ = glGetUniformLocation(stampDirectProg_, "uDabCenter");
     dirRadiusLoc_ = glGetUniformLocation(stampDirectProg_, "uRadius");
     dirFrameLoc_ = glGetUniformLocation(stampDirectProg_, "uFrame");
+    dirDryLoc_ = glGetUniformLocation(stampDirectProg_, "uDry");
     dirHardnessLoc_ = glGetUniformLocation(stampDirectProg_, "uHardness");
     dirFlowLoc_ = glGetUniformLocation(stampDirectProg_, "uFlow");
     dirStrengthLoc_ = glGetUniformLocation(stampDirectProg_, "uStrength");
@@ -810,6 +812,10 @@ bool GlesRenderBackendImpl::createGeometry() noexcept {
     glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, static_cast<GLsizei>(sizeof(Dab)),
                           reinterpret_cast<const void*>(offsetof(Dab, angle)));
     glVertexAttribDivisor(2, 1);
+    glEnableVertexAttribArray(3);
+    glVertexAttribIPointer(3, 1, GL_UNSIGNED_BYTE, static_cast<GLsizei>(sizeof(Dab)),
+                           reinterpret_cast<const void*>(offsetof(Dab, tipShape)));
+    glVertexAttribDivisor(3, 1);
 
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindVertexArray(0);
@@ -2393,6 +2399,7 @@ void GlesRenderBackendImpl::stampDirect(const Dab* dabs, int n, const DirectPara
                 glUniform2i(dirCanvasSizeILoc_, canvasW_, canvasH_);
                 glUniform2f(dirDabCenterLoc_, dab.x, dab.y);
                 glUniform1f(dirRadiusLoc_, dab.radius);
+                glUniform1i(dirDryLoc_, dab.tipShape == static_cast<std::uint8_t>(TipShape::DryBrush) ? 1 : 0);
                 if (frame.round) {
                     glUniform3f(dirFrameLoc_, 0.0f, 0.0f, 0.0f);
                 } else {

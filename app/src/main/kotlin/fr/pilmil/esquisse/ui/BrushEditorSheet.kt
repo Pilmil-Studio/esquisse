@@ -74,11 +74,12 @@ fun BrushEditorDialog(
     var fixedAspect by remember {
         mutableFloatStateOf(initialAdjustment.fixedAspect ?: base.defaultFixedAspect)
     }
+    var dryTip by remember { mutableStateOf(initialAdjustment.dryTip) }
     var showAdvanced by remember {
         mutableStateOf(
             initialAdjustment.scatter != null ||
                 initialAdjustment.tiltResponse != null ||
-                initialAdjustment.fixedAspect != null,
+                initialAdjustment.fixedAspect != null || initialAdjustment.dryTip,
         )
     }
 
@@ -102,6 +103,7 @@ fun BrushEditorDialog(
         } else {
             fixedAspect.coerceIn(0.05f, 1.0f)
         },
+        dryTip = dryTip,
     )
 
     val rawColor = Color(previewColorArgb)
@@ -239,6 +241,7 @@ fun BrushEditorDialog(
 
                 AnimatedVisibility(visible = showAdvanced) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SwitchRow(stringResource(R.string.brush_editor_dry_tip), dryTip) { dryTip = it }
                         LabeledBrushSlider(
                             label = stringResource(R.string.brush_editor_scatter),
                             valueText = "${((scatter / 3.0f) * 100f).roundToInt()} %",
@@ -277,6 +280,7 @@ fun BrushEditorDialog(
                             scatter = base.defaultScatter
                             tiltResponse = base.defaultTiltResponse
                             fixedAspect = base.defaultFixedAspect
+                            dryTip = false
                         },
                     ) {
                         Text(

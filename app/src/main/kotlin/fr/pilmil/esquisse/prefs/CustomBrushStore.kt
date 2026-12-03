@@ -34,10 +34,11 @@ data class BrushAdjustment(
     val scatter: Float? = null,
     val tiltResponse: Float? = null,
     val fixedAspect: Float? = null,
+    val dryTip: Boolean = false,
 ) {
     val isDefault: Boolean
         get() = grain == null && hardness == null && speedSensitivity == null &&
-            edgeStyle == null && scatter == null && tiltResponse == null && fixedAspect == null
+            edgeStyle == null && scatter == null && tiltResponse == null && fixedAspect == null && !dryTip
 
     fun toOverrides(): BrushOverrides? {
         if (isDefault) return null
@@ -50,6 +51,7 @@ data class BrushAdjustment(
             scatter = scatter ?: -1f,
             tiltResponse = tiltResponse ?: -1f,
             fixedAspect = fixedAspect ?: -1f,
+            tipShape = if (dryTip) EsquisseConstants.BRUSH_TIP_DRY else -1,
         )
     }
 }
@@ -178,6 +180,7 @@ class CustomBrushStore(private val file: File) {
             brush.adjustment.scatter?.let { out["dispersion"] = it }
             brush.adjustment.tiltResponse?.let { out["inclinaison"] = it }
             brush.adjustment.fixedAspect?.let { out["aplatissement"] = it }
+            if (brush.adjustment.dryTip) out["pointeSeche"] = true
             brush.sizePx?.let { out["taille"] = it }
             brush.opacity?.let { out["opacite"] = it }
             return out
@@ -222,6 +225,7 @@ class CustomBrushStore(private val file: File) {
                     scatter = scatter.value,
                     tiltResponse = tilt.value,
                     fixedAspect = aspect.value,
+                    dryTip = map["pointeSeche"] == true,
                 ),
                 sizePx = sizePx.value,
                 opacity = opacity.value,
