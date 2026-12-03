@@ -13,6 +13,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,6 +48,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -230,7 +233,7 @@ fun SelectionBar(controller: SelectionController, modifier: Modifier = Modifier)
     val hasSelection = controller.modelVersion >= 0 && controller.model.hasSelection
     val mode = controller.mode
     FloatingBar(modifier) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+        SelectionControlsRow {
             when (controller.shape) {
                 SelectionShape.LASSO -> BarButton(Icons.Default.Gesture, stringResource(R.string.sel_shape_lasso)) {
                     controller.cycleShape()
@@ -262,7 +265,7 @@ fun SelectionBar(controller: SelectionController, modifier: Modifier = Modifier)
                 controller.clear()
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+        SelectionControlsRow {
             BarButton(Icons.Default.OpenWith, stringResource(R.string.sel_transform)) { controller.beginTransform() }
             BarButton(
                 Icons.Default.ContentCopy, stringResource(R.string.sel_copy),
@@ -297,7 +300,7 @@ fun SelectionBar(controller: SelectionController, modifier: Modifier = Modifier)
 @Composable
 fun TransformBar(controller: SelectionController, modifier: Modifier = Modifier) {
     FloatingBar(modifier) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+        SelectionControlsRow {
             BarButton(
                 Icons.Default.SwapHoriz, stringResource(R.string.xf_mirror_h),
                 description = stringResource(R.string.xf_mirror_h_cd),
@@ -337,6 +340,21 @@ private fun FloatingBar(modifier: Modifier, content: @Composable () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(6.dp)) {
             content()
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SelectionControlsRow(content: @Composable RowScope.() -> Unit) {
+    if (LocalConfiguration.current.screenWidthDp < 340) {
+        FlowRow(
+            maxItemsInEachRow = 3,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) { content() }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth(), content = content)
     }
 }
 

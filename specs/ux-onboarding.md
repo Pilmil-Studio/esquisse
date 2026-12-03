@@ -9,10 +9,9 @@ L'objectif de l'expérience utilisateur dès les 60 premières secondes est doub
 ## 1. Parcours de première ouverture (3 étapes légères, < 20 secondes)
 
 ### Étape 1 — Accueil calme & choix minimal (1 seul écran)
-Un écran sobre, sans création de compte ni CGU bloquantes, avec 2 choix visuels simples :
-- **« Je tiens la tablette de la main… »** : *Droite* (curseurs à gauche) / *Gauche* (curseurs à droite).
+Un écran sobre, sans création de compte ni écran bloquant. Il confirme l’enregistrement sur l’appareil et propose le choix de l’outil de dessin.
 - **« Je dessine plutôt avec… »** : *Doigt ou stylet simple* (active la stabilisation douce + effilement + loupe pipette) / *Stylet à pression* (utilise la courbe de pression matérielle).
-- *(Un lien discret « Passer » permet d'entrer directement avec les réglages par défaut : droitier, doigt/stylet simple).*
+- **« Essayer les gestes »** ouvre le guide facultatif. **« Dessiner sans le guide »** ouvre directement le feuillet avec l’outil choisi. Sur téléphone, les choix d’outil sont empilés.
 
 ### Étape 2 — Le « Bac à sable » des 3 gestes (interactif, sur la vraie toile)
 Plutôt que des diapositives explicatives qu'on ferme sans lire, l'utilisateur arrive directement sur **son premier feuillet déjà ouvert**, avec une texture papier chaude (blanc cassé `#F7F4EE`) et 3 micro-pastilles non bloquantes en haut :
@@ -20,7 +19,7 @@ Plutôt que des diapositives explicatives qu'on ferme sans lire, l'utilisateur a
 2. *« Tapez à 2 doigts pour annuler »* → se coche dès le premier *Undo*.
 3. *« Pincez à 2 doigts pour zoomer / pivoter »* → se coche dès le premier zoom/rotation.
 
-Une fois les 3 gestes testés (ou en tapant « C'est parti » à tout moment), les pastilles disparaissent et ne reviennent plus (accessibles plus tard dans *Aide → Gestes*).
+Sur petit écran, seul le prochain geste est affiché. L’aide détaillée s’ouvre sur demande. Une fois les trois gestes testés ou après avoir touché « Continuer », les indications disparaissent et restent disponibles dans *Aide → Gestes*.
 
 ### Étape 3 — L'amorce anti-page blanche (optionnelle)
 Le premier feuillet n'est pas forcément vide :
