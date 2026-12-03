@@ -69,7 +69,7 @@ private fun animationsReduced(context: android.content.Context): Boolean =
  * Surimpression de la sélection (hors document), projetée par [ViewTransform] comme les autres surimpressions :
  * - contour du lasso en cours de tracé ;
  * - fourmis animées sur les polygones retenus (immobiles si les animations sont réduites) ;
- * - pendant une transformation : cadre, quatre poignées d'angle et poignée de rotation.
+ * - pendant une transformation : cadre, poignées de redimensionnement et de rotation.
  * [mirror] = miroir de vue (le dessin Compose doit suivre la surface).
  */
 @Composable
@@ -197,7 +197,18 @@ fun SelectionOverlay(
                     val rotP = project(rot[0], rot[1])
                     drawLine(EsquisseColors.StudioAccent, top, rotP, strokeWidth = 2.dp.toPx())
                     drawHandle(rotP, 9.dp.toPx())
-                    for (i in 0 until 4) drawHandle(project(corners[2 * i], corners[2 * i + 1]), 8.dp.toPx())
+                    val edges = FloatArray(8)
+                    gesture.writeEdges(corners, edges)
+                    // À faible zoom, réduire les repères visuels et garder leurs zones tactiles de 48 dp.
+                    val side = minOf(
+                        Offset(corners[2] - corners[0], corners[3] - corners[1]).getDistance(),
+                        Offset(corners[4] - corners[2], corners[5] - corners[3]).getDistance(),
+                    ) * transform.zoom
+                    val radius = minOf(8.dp.toPx(), side / 5f).coerceAtLeast(1.dp.toPx())
+                    for (i in 0 until 4) {
+                        drawHandle(project(corners[2 * i], corners[2 * i + 1]), radius)
+                        drawHandle(project(edges[2 * i], edges[2 * i + 1]), radius * 0.75f)
+                    }
                 }
             }
         }
