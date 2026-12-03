@@ -316,6 +316,11 @@ private fun QuickGestureSettings(
                         fr.pilmil.esquisse.prefs.QuickGesture.FOUR_FINGER_TAP -> R.string.gesture_four_tap
                         fr.pilmil.esquisse.prefs.QuickGesture.THREE_FINGER_SWIPE_DOWN -> R.string.gesture_three_swipe
                         fr.pilmil.esquisse.prefs.QuickGesture.TWO_FINGER_LONG_PRESS -> R.string.gesture_two_hold
+                        fr.pilmil.esquisse.prefs.QuickGesture.THREE_FINGER_SWIPE_LEFT -> R.string.gesture_three_left
+                        fr.pilmil.esquisse.prefs.QuickGesture.THREE_FINGER_SWIPE_RIGHT -> R.string.gesture_three_right
+                        fr.pilmil.esquisse.prefs.QuickGesture.SWIPE_FROM_LAYERS_EDGE -> R.string.gesture_layers_edge
+                        fr.pilmil.esquisse.prefs.QuickGesture.SWIPE_FROM_TOOLS_EDGE -> R.string.gesture_tools_edge
+                        fr.pilmil.esquisse.prefs.QuickGesture.SWIPE_FROM_BOTTOM -> R.string.gesture_bottom_edge
                     },
                 ),
                 color = EsquisseColors.StudioPaperDefault,

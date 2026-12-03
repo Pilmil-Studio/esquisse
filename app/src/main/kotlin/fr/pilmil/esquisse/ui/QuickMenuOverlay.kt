@@ -225,6 +225,8 @@ internal fun quickMenuIcon(action: QuickMenuAction): ImageVector = when (action)
     QuickMenuAction.SAVE -> Icons.Default.Save
     QuickMenuAction.LOCK_LAYER -> Icons.Default.Lock
     QuickMenuAction.QUICK_MENU -> Icons.Default.Dashboard
+    QuickMenuAction.LAYERS -> Icons.Default.Layers
+    QuickMenuAction.BRUSHES -> Icons.Default.Palette
 }
 
 internal fun quickMenuLabelRes(action: QuickMenuAction): Int = when (action) {
@@ -244,4 +246,6 @@ internal fun quickMenuLabelRes(action: QuickMenuAction): Int = when (action) {
     QuickMenuAction.SAVE -> R.string.action_save
     QuickMenuAction.LOCK_LAYER -> R.string.layer_lock
     QuickMenuAction.QUICK_MENU -> R.string.quick_menu_title
+    QuickMenuAction.LAYERS -> R.string.atelier_tab_layers
+    QuickMenuAction.BRUSHES -> R.string.tool_brushes_menu
 }

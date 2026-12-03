@@ -138,8 +138,9 @@ fun AtelierPopover(
     onGradientMode: (Int?) -> Unit = {},
     liquifyActive: Boolean = false,
     onToggleLiquify: () -> Unit = {},
+    layersRequest: Int = 0,
 ) {
-    var tab by rememberSaveable { mutableStateOf(AtelierTab.LAYERS) }
+    var tab by rememberSaveable(layersRequest) { mutableStateOf(AtelierTab.LAYERS) }
     Surface(
         color = EsquisseColors.StudioFloatingBg,
         shape = RoundedCornerShape(20.dp),

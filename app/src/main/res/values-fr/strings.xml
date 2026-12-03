@@ -653,6 +653,11 @@
     <string name="settings_gestures_desc">Touchez l\'action pour la changer. Mêmes actions que le menu rapide.</string>
     <string name="gesture_four_tap">Tap à 4 doigts</string>
     <string name="gesture_three_swipe">Glisser à 3 doigts vers le bas</string>
+    <string name="gesture_three_left">Glisser à trois doigts vers la gauche</string>
+    <string name="gesture_three_right">Glisser à trois doigts vers la droite</string>
+    <string name="gesture_layers_edge">Glisser depuis le bord des calques</string>
+    <string name="gesture_tools_edge">Glisser depuis le bord des outils</string>
+    <string name="gesture_bottom_edge">Glisser vers le haut depuis le bas</string>
     <string name="gesture_two_hold">Appui long à 2 doigts</string>
     <string name="gesture_off">Désactivé</string>
     <string name="settings_reset_tips">Revoir les astuces</string>

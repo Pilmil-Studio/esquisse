@@ -641,6 +641,7 @@ fun SketchScreen(
     var liquifyMode by remember { mutableIntStateOf(0) }
     var liquifyRadiusPx by remember { mutableFloatStateOf(72f) }
     var quickMenuOpen by remember { mutableStateOf(false) }
+    var layersRequest by remember { mutableIntStateOf(0) }
     var textTool by remember { mutableStateOf(TextToolState()) }
     var pickerLayerOnly by rememberSaveable { mutableStateOf(false) }
     canvasView.pickerLayerOnly = pickerLayerOnly
@@ -1239,8 +1240,22 @@ fun SketchScreen(
                 feedback.show(msgSavedQuick, FeedbackKind.SUCCESS)
             }
             QuickMenuAction.LOCK_LAYER -> if (controller.activeLayerId >= 0) controller.toggleLayerLock(controller.activeLayerId)
-            QuickMenuAction.QUICK_MENU -> quickMenuOpen = true
+            QuickMenuAction.QUICK_MENU -> {
+                activePopover = ActivePopover.NONE
+                quickMenuOpen = true
+            }
+            QuickMenuAction.LAYERS -> {
+                layersRequest++
+                activePopover = ActivePopover.ATELIER
+            }
+            QuickMenuAction.BRUSHES -> activePopover = ActivePopover.BRUSHES
         }
+    }
+    canvasView.quickGesturesLeftHanded = preferences.handedness == Handedness.LEFT_HANDED
+    canvasView.quickGestureEnabled = { gesture ->
+        !isFreeSketch && preferences.quickGestures[gesture] != null &&
+            (!selection.transforming ||
+                (gesture != QuickGesture.THREE_FINGER_SWIPE_LEFT && gesture != QuickGesture.THREE_FINGER_SWIPE_RIGHT))
     }
     canvasView.onQuickGesture = { g ->
         preferences.quickGestures[g]?.let { act ->
@@ -2018,6 +2033,7 @@ fun SketchScreen(
                                         selectedCustomBrushId = activeCustomBrushId,
                                         isEraserActive = isEraserSelected,
                                         previewColorArgb = selectedColor,
+                                        onOpenColors = { activePopover = ActivePopover.COLOR },
                                         customBrushes = customBrushes,
                                         brushAdjustments = localBrushAdjustments,
                                         onSelectBrush = { brushId ->
@@ -2161,6 +2177,7 @@ fun SketchScreen(
                                     Spacer(modifier = Modifier.height(PilmilSpacing.sm))
                                     AtelierPopover(
                                         controller = controller,
+                                        layersRequest = layersRequest,
                                         paperArgb = paperArgb,
                                         onPaperChange = { argb ->
                                             paperArgb = argb
