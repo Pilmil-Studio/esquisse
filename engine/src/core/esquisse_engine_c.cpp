@@ -161,12 +161,18 @@ void es_gl_release(es_engine* e) {
 
 void es_render_front(es_engine* e, const float view_canvas_to_screen[9],
                      const es_raw_sample* predicted, int n) {
+    es_render_front_with_tip(e, view_canvas_to_screen, predicted, n, nullptr);
+}
+
+int es_render_front_with_tip(es_engine* e, const float view_canvas_to_screen[9],
+                             const es_raw_sample* predicted, int n, float out_tip_xy[2]) {
     if (e == nullptr || !e->impl) {
-        return;
+        return 0;
     }
     try {
-        e->impl->renderFront(view_canvas_to_screen, predicted, n);
+        return e->impl->renderFront(view_canvas_to_screen, predicted, n, out_tip_xy) ? 1 : 0;
     } catch (...) {
+        return 0;
     }
 }
 
