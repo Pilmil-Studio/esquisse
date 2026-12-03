@@ -1,5 +1,6 @@
 package fr.pilmil.esquisse.atelier
 
+import fr.pilmil.esquisse.input.ViewTransform
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -214,6 +215,41 @@ class TransformGestureTest {
         assertEquals(20f, out[1], 1e-4f)
         assertEquals(110f, out[4], 1e-4f)
         assertEquals(120f, out[5], 1e-4f)
+    }
+
+    @Test
+    fun frameAndContentFollowTheSameScreenTranslation() {
+        for (rotation in listOf(0f, 0.63f)) {
+            for (mirroredView in listOf(false, true)) {
+                val view = ViewTransform(panX = 180f, panY = 37f, zoom = 1.7f, rotationRad = rotation)
+                val width = 800f
+                val projection = FloatArray(9)
+                view.writeCanvasToScreenMatrix(projection, if (mirroredView) width else null)
+                fun project(x: Float, y: Float) = Pair(
+                    projection[0] * x + projection[1] * y + projection[2],
+                    projection[3] * x + projection[4] * y + projection[5],
+                )
+                val gesture = TransformGesture(0f, 0f, 120f, 80f)
+                val (screenX, screenY) = project(60f, 40f)
+                val dx = 42f
+                val dy = -23f
+                val moved = view.screenToCanvas(
+                    if (mirroredView) width - (screenX + dx) else screenX + dx,
+                    screenY + dy,
+                )
+                gesture.beginDrag(TransformGesture.Hit.BODY, 60.0, 40.0)
+                gesture.drag(moved.x.toDouble(), moved.y.toDouble())
+
+                val (startX, startY) = project(0f, 0f)
+                val corners = FloatArray(8).also(gesture::writeCorners)
+                val frame = project(corners[0], corners[1])
+                val content = matrix(gesture).let { project(it[4], it[5]) }
+                assertEquals(content.first, frame.first, 1e-4f)
+                assertEquals(content.second, frame.second, 1e-4f)
+                assertEquals(startX + dx, frame.first, 1e-4f)
+                assertEquals(startY + dy, frame.second, 1e-4f)
+            }
+        }
     }
 
     @Test

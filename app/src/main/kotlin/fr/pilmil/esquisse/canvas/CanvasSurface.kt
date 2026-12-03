@@ -1170,14 +1170,7 @@ class EsquisseCanvasView(
     }
 
     private fun computeBufferCanvasToScreen(transform4x4: FloatArray): FloatArray {
-        activeTransform.writeCanvasToScreenMatrix(glBaseViewMatrix)
-        if (mirror) {
-            // Miroir horizontal de l'écran : x' = largeur - x, appliqué à la vue seulement.
-            val w = width.toFloat()
-            glBaseViewMatrix[0] = -glBaseViewMatrix[0]
-            glBaseViewMatrix[1] = -glBaseViewMatrix[1]
-            glBaseViewMatrix[2] = w - glBaseViewMatrix[2]
-        }
+        activeTransform.writeCanvasToScreenMatrix(glBaseViewMatrix, if (mirror) width.toFloat() else null)
         if (transform4x4.size < 16) {
             return glBaseViewMatrix
         }
