@@ -1112,27 +1112,42 @@ TEST(EngineV2Test, TransformMeshReplay) {
     ASSERT_EQ(e.glInit(), ES_OK);
     ASSERT_EQ(e.openDocument(dir.path().c_str()), ES_OK);
 
+    es_layer_info base{};
+    ASSERT_EQ(e.getLayerInfo(0, &base), ES_OK);
+    const int clipped = e.addLayer(1);
+    ASSERT_GE(clipped, 0);
+    ASSERT_EQ(e.setActiveLayer(clipped), ES_OK);
+    ASSERT_EQ(e.fill(0.f, 0.f, 0xFFCCB044u, 0.1f, 0, false), ES_OK);
+    ASSERT_EQ(e.setLayerProps(clipped, 0.3f, ES_BLEND_NORMAL, true, false, true), ES_OK);
+    ASSERT_EQ(e.setActiveLayer(base.id), ES_OK);
+
     // Sélectionner un carré [40..120] x [40..120], remplir, puis déformer en maillage 3×3.
     const float poly[8] = {40.f, 40.f, 120.f, 40.f, 120.f, 120.f, 40.f, 120.f};
     ASSERT_EQ(e.selectionLasso(poly, 4, 0), ES_OK);
     ASSERT_EQ(e.fillGradient(40.f, 40.f, 120.f, 120.f, 0xFF228844u, 0xFF663399u, 0), ES_OK);
     const auto original = backend.active();
+    const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    e.renderFull(identity);
+    const auto originalScreen = backend.screen();
 
     ASSERT_EQ(e.transformBegin(), ES_OK);
     float mesh[18];
     for (int j = 0; j < 3; ++j) {
         for (int i = 0; i < 3; ++i) {
             const int k = j * 3 + i;
-            mesh[k * 2 + 0] = 40.f + i * 40.f;
+            mesh[k * 2 + 0] = 57.f + i * 40.f;
             mesh[k * 2 + 1] = 40.f + j * 40.f;
         }
     }
-    // Déplacer le point central (index 4) vers (100, 100)
-    mesh[4 * 2 + 0] = 100.f;
+    // Déplacer le point central (index 4) vers (117, 100)
+    mesh[4 * 2 + 0] = 117.f;
     mesh[4 * 2 + 1] = 100.f;
     ASSERT_EQ(e.transformUpdateMesh(mesh), ES_OK);
     const auto preview = backend.active();
     EXPECT_NE(preview, original);
+    e.renderFull(identity);
+    const auto previewScreen = backend.screen();
+    EXPECT_NE(previewScreen, originalScreen);
     ASSERT_EQ(e.transformCancel(), ES_OK);
     EXPECT_EQ(backend.active(), original);
 
@@ -1140,6 +1155,8 @@ TEST(EngineV2Test, TransformMeshReplay) {
     ASSERT_EQ(e.transformUpdateMesh(mesh), ES_OK);
     ASSERT_EQ(e.transformCommit(), ES_OK);
     EXPECT_EQ(backend.active(), preview);
+    e.renderFull(identity);
+    EXPECT_EQ(backend.screen(), previewScreen);
     ASSERT_EQ(e.undo(), 1);
     EXPECT_EQ(backend.active(), original);
     ASSERT_EQ(e.redo(), 1);

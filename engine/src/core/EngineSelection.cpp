@@ -607,6 +607,7 @@ int Engine::executeTransformMesh(std::uint32_t layerId, const MeshGrid3x3& mesh,
             }
             if (preview) {
                 backend_->uploadActiveTile(tx, ty, res.data());
+                if (finalMode_) updateFinalTile(tx, ty, res.data());
                 continue;
             }
             if (std::memcmp(orig.data(), res.data(), kTileBytes) == 0) continue;
@@ -945,10 +946,8 @@ void Engine::transformRenderMeshPreview() {
                         tiles.begin(), tiles.end(), std::back_inserter(stale));
     uploadTilesFromStore(transform_.layerId, stale);
     if (finalMode_) {
-        for (const auto& changed : {&tiles, &stale}) {
-            for (const auto packed : *changed) {
-                updateFinalTile(static_cast<int>(packed & 0xFFFFu), static_cast<int>(packed >> 16));
-            }
+        for (const auto packed : stale) {
+            updateFinalTile(static_cast<int>(packed & 0xFFFFu), static_cast<int>(packed >> 16));
         }
     }
     transform_.meshPreviewTiles = std::move(tiles);

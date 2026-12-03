@@ -343,7 +343,7 @@ private:
     void uploadActiveLayerToBackend(bool clearEmptyTiles);
     void syncActiveClipBase();
     void rebuildComposite(RenderBackend::Composite which);
-    void updateFinalTile(int tx, int ty);
+    void updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTile = nullptr);
     void updateFinalTilesForRect(const CanvasRect& r);
     void syncBackendLayersAndComposites();
     void restoreActiveTilesInRect(const CanvasRect& r);
