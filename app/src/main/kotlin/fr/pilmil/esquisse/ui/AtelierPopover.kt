@@ -32,6 +32,8 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,6 +66,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -264,7 +267,7 @@ private fun AtelierTabButton(
 // Calques
 // ---------------------------------------------------------------------------------------------------------------
 
-private val ROW_HEIGHT = 56.dp
+private val ROW_HEIGHT = 72.dp
 
 @Composable
 private fun LayersTab(controller: AtelierController) {
@@ -328,6 +331,7 @@ private fun LayersTab(controller: AtelierController) {
                     onSwipeThreshold = { controller.onSwipeThreshold() },
                     onSelect = { controller.selectLayer(layer.id) },
                     onToggleVisible = { controller.updateLayer(layer.copy(visible = !layer.visible)) },
+                    onBlendMode = { controller.updateLayer(layer.copy(blendMode = it)) },
                     onMore = { expandedId = if (expandedId == layer.id) -1 else layer.id },
                     onDragStart = { dragId = layer.id; dragDy = 0f; controller.onDragFeedback(true) },
                     onDrag = { dragDy += it },
@@ -401,6 +405,7 @@ private fun LayerRow(
     onSwipeThreshold: () -> Unit,
     onSelect: () -> Unit,
     onToggleVisible: () -> Unit,
+    onBlendMode: (Int) -> Unit,
     onMore: () -> Unit,
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
@@ -505,13 +510,16 @@ private fun LayerRow(
                     modifier = Modifier.size(16.dp),
                 )
             }
-            Text(
-                layer.name,
-                color = if (layer.visible) EsquisseColors.StudioPaperDefault else EsquisseColors.StudioMutedLight,
-                fontSize = 13.sp,
-                maxLines = 1,
-                modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
-            )
+            Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                Text(
+                    layer.name,
+                    color = if (layer.visible) EsquisseColors.StudioPaperDefault else EsquisseColors.StudioMutedLight,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                LayerBlendMenu(layer.blendMode, onBlendMode)
+            }
             IconButton(onClick = onToggleVisible, modifier = Modifier.size(48.dp)) {
                 Icon(
                     if (layer.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
@@ -539,6 +547,43 @@ private val BLEND_MODES = listOf(
     EsquisseConstants.BLEND_HUE to R.string.blend_hue,
     EsquisseConstants.BLEND_COLOR to R.string.blend_color,
 )
+
+@Composable
+private fun LayerBlendMenu(mode: Int, onModeChange: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val modeLabel = stringResource(BLEND_MODES.firstOrNull { it.first == mode }?.second ?: R.string.blend_normal)
+    val description = stringResource(R.string.layer_blend_mode_format, modeLabel)
+    Box {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button) { open = true }
+                .semantics { contentDescription = description },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(
+                modeLabel,
+                color = EsquisseColors.StudioAccent,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            BLEND_MODES.forEach { (value, label) ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(label)) },
+                    onClick = {
+                        open = false
+                        if (value != mode) onModeChange(value)
+                    },
+                    modifier = Modifier.semantics { selected = value == mode },
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun LayerDetails(
