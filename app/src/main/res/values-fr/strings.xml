@@ -248,6 +248,14 @@
     <string name="layer_clip">Écrêtage</string>
     <string name="layer_opacity_fmt">Opacité %d %%</string>
     <string name="layer_drag">Déplacer le calque</string>
+    <string name="layer_folders_all">Tous les calques</string>
+    <string name="layer_folder_new">Nouveau dossier</string>
+    <string name="layer_folder_edit">Modifier le dossier</string>
+    <string name="layer_folder_name">Nom du dossier</string>
+    <string name="layer_folder_remove">Retirer le dossier et garder les calques</string>
+    <string name="layer_folder_empty">Choisissez un dossier dans les réglages du calque.</string>
+    <string name="layer_folder_assignment">Dossier : %1$s</string>
+    <string name="layer_folder_none">Aucun dossier</string>
     <string name="layer_more">Réglages du calque</string>
     <string name="blend_normal">Normal</string>
     <string name="blend_multiply">Produit</string>

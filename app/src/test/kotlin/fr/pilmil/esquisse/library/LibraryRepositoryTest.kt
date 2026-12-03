@@ -68,6 +68,24 @@ class LibraryRepositoryTest {
     }
 
     @Test
+    fun layerFoldersPersistInTheSheetAndSurviveDuplication() {
+        val repo = LibraryRepository(tempFolder.root)
+        val carnet = repo.createCarnet("Carnet")
+        val sheet = repo.createFeuillet(carnet.meta.id, "Feuille")!!
+        assertEquals(emptyList<LayerFolder>(), repo.readFeuilletMeta(sheet.dir).layerFolders)
+
+        val folders = listOf(LayerFolder("decor", "Décor", listOf(1, 4)), LayerFolder("color", "Couleur", emptyList()))
+        repo.saveLayerFolders(sheet.dir, folders)
+        val copy = repo.duplicateFeuillet(carnet.meta.id, sheet.meta.id, "copie")!!
+        assertEquals(folders, repo.readFeuilletMeta(sheet.dir).layerFolders)
+        assertEquals(folders, repo.readFeuilletMeta(copy.dir).layerFolders)
+
+        repo.saveLayerFolders(copy.dir, emptyList())
+        assertEquals(folders, repo.readFeuilletMeta(sheet.dir).layerFolders)
+        assertEquals(emptyList<LayerFolder>(), repo.readFeuilletMeta(copy.dir).layerFolders)
+    }
+
+    @Test
     fun corruptedMetaJsonFallsBackGracefullyWithoutCrashing() {
         val repo = LibraryRepository(tempFolder.root) { 5000L }
         val carnet = repo.createCarnet("Test")
