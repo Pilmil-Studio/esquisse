@@ -403,19 +403,19 @@ Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeGlRelease(JNIEnv*, jobject, 
     }
 }
 
-JNIEXPORT void JNICALL
+JNIEXPORT jboolean JNICALL
 Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeRenderFront(
     JNIEnv* env, jobject, jlong handle,
     jfloatArray viewCanvasToScreen,
-    jfloatArray predFloats, jdoubleArray predTimestamps, jint predCount
+    jfloatArray predFloats, jdoubleArray predTimestamps, jint predCount, jfloatArray tipOut
 ) {
     auto* h = fromJlong(handle);
     if (h == nullptr || h->engine == nullptr) {
-        return;
+        return JNI_FALSE;
     }
     float view[9];
     if (!readMatrix9(env, viewCanvasToScreen, view)) {
-        return;
+        return JNI_FALSE;
     }
     const es_raw_sample* predicted = nullptr;
     jint n = 0;
@@ -425,7 +425,13 @@ Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeRenderFront(
             n = predCount;
         }
     }
-    es_render_front(h->engine, view, predicted, n);
+    float tip[2];
+    const bool capture = tipOut != nullptr && env->GetArrayLength(tipOut) >= 2;
+    if (es_render_front_with_tip(h->engine, view, predicted, n, capture ? tip : nullptr) == 0) {
+        return JNI_FALSE;
+    }
+    env->SetFloatArrayRegion(tipOut, 0, 2, tip);
+    return JNI_TRUE;
 }
 
 JNIEXPORT void JNICALL

@@ -30,6 +30,10 @@ public:
     // Fin du trait : renvoie la liste complète et définitive des tampons du trait, effilement de fin compris.
     void finish(std::vector<Dab>& all);
 
+    const Dab* lastCommittedDab() const noexcept {
+        return committedDabs_.empty() ? nullptr : &committedDabs_.back().dab;
+    }
+
 private:
     struct InternalDab {
         Dab dab;

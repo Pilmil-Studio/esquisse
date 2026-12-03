@@ -94,6 +94,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -105,8 +106,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import fr.pilmil.core.designsystem.PilmilSpacing
-import fr.pilmil.core.platform.haptic.AndroidHapticFeedback
 import fr.pilmil.core.platform.haptic.HapticFeedback
+import fr.pilmil.core.platform.haptic.ViewHapticFeedback
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.canvas.CanvasSurface
 import fr.pilmil.esquisse.atelier.AnimationController
@@ -227,7 +228,8 @@ fun SketchScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
-    val haptic: HapticFeedback = remember(context) { AndroidHapticFeedback(context) }
+    val view = LocalView.current
+    val haptic = remember(view) { ViewHapticFeedback(view) }
 
     val docDir = feuillet.dir.absolutePath
     var canUndo by remember(docDir) { mutableStateOf(true) }

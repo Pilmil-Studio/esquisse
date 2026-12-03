@@ -127,6 +127,9 @@ int  es_gl_init(es_engine* e);                      /* (re)crée les ressources 
 void es_gl_release(es_engine* e);                   /* vide les relectures puis libère le rendu */
 /* view_canvas_to_screen : matrice 3×3 ligne par ligne. predicted : échantillons prédits, écran seulement. */
 void es_render_front(es_engine* e, const float view_canvas_to_screen[9], const es_raw_sample* predicted, int n);
+/* Même rendu. Renvoie 1 si la pointe du trait présenté est disponible dans out_tip_xy (pixels écran), sinon 0. */
+int es_render_front_with_tip(es_engine* e, const float view_canvas_to_screen[9],
+                             const es_raw_sample* predicted, int n, float out_tip_xy[2]);
 void es_render_full(es_engine* e, const float view_canvas_to_screen[9]);
 
 /* --- Mémoire ----------------------------------------------------------------------------------- */

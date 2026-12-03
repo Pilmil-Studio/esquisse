@@ -7,6 +7,14 @@ Mesure du trait sur tablette : cadence des images, régularité de la pointe, co
 3. Brancher la tablette (une seule en adb), puis : `scripts/mesure-trait.sh app-mesure.apk`.
 4. Le script n'installe que par `adb install -r` (appli à part, `fr.esquisse.app.mesure`, vos données ne sont pas touchées) : jamais de désinstallation ni de geste simulé.
 5. Ouvrir « Esquisse mesure » sur une feuille, appuyer sur Entrée, puis dessiner 40 s : traits lents réguliers, traits rapides, un long trait d'une seconde ou plus, un geste à deux doigts.
-6. La trace arrive dans `bancs/fluidite/<date>-<modele>.pftrace` et l'analyse s'affiche (relançable : `python3 -I scripts/analyse-trait.py <trace> --paquet fr.esquisse.app.mesure`).
+6. La trace arrive dans `bancs/fluidite/<date>-<heure>-<modele>.pftrace` et l'analyse s'affiche (relançable : `python3 -I scripts/analyse-trait.py <trace> --paquet fr.esquisse.app.mesure`).
 7. Chaque métrique porte son seuil visé et OK / À REVOIR ; objectif principal : avancée de la pointe p90/p10 <= 1,4.
 8. Comparer d'un relevé à l'autre et committer la trace avec la version testée.
+
+## Comparer deux versions
+
+Construire les deux APK depuis des branches qui intègrent cette instrumentation. Utiliser une version de référence et la même version avec le lissage à évaluer. Sur la SM-T510, garder le même niveau de zoom, la même brosse et le même réglage de stabilisation pour chaque APK. Tracer au doigt sur un feuillet vide, puis sur un feuillet chargé. Faire des diagonales lentes, de petits cercles, des angles, des arrêts nets et plusieurs traits courts à la suite. Sur le feuillet chargé, reprendre aussi après une pause d'environ 2,5 s avec un trait continu pour exercer le transfert vers le rendu multi-tampon.
+
+Les compteurs `esq.tipX` et `esq.tipY` suivent le centre du dernier tampon soumis au rendu front pendant un trait libre, prédiction comprise. `esq.firstTipDelayUs` mesure le délai entre le toucher et la première pointe soumise au rendu front pendant que le trait est encore actif. Ce relevé exclut les appuis terminés avant le premier rendu front et les pointes émises par le rendu multi-tampon. Dans Perfetto, rapprocher les reprises lentes des sections `esq.commit`, `esq.drawMulti` et `esq.idle`. Filmer l'écran au ralenti pour vérifier l'affichage effectif, les reculs de la pointe et la traîne aux arrêts.
+
+Vérifier aussi QuickShape, l'annulation et le refus sur calque verrouillé avec le réglage de vibration au toucher actif puis désactivé.
