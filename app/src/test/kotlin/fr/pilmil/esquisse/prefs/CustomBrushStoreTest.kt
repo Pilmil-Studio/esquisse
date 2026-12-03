@@ -32,6 +32,7 @@ class CustomBrushStoreTest {
                 scatter = 0.25f,
                 tiltResponse = 0.85f,
                 fixedAspect = 0.80f,
+                dryTip = true,
             ),
             sizePx = 18f,
             opacity = 0.80f,
@@ -48,6 +49,7 @@ class CustomBrushStoreTest {
         assertEquals(BrushEdgeStyle.SOFT, reloaded[0].adjustment.edgeStyle)
         assertEquals(0.75f, reloaded[0].adjustment.grain!!, 1e-4f)
         assertEquals(0.80f, reloaded[0].adjustment.fixedAspect!!, 1e-4f)
+        assertTrue(reloaded[0].adjustment.dryTip)
     }
 
     @Test
@@ -85,7 +87,7 @@ class CustomBrushStoreTest {
             id = "export-1",
             name = "Gouache sèche",
             basePresetId = EsquisseConstants.BRUSH_GOUACHE,
-            adjustment = BrushAdjustment(grain = 0.4f, hardness = 0.7f, edgeStyle = BrushEdgeStyle.TAPERED),
+            adjustment = BrushAdjustment(grain = 0.4f, hardness = 0.7f, edgeStyle = BrushEdgeStyle.TAPERED, dryTip = true),
         )
         val json = CustomBrushStore.encodeEsqBrush(brush)
         val decoded = CustomBrushStore.decodeEsqBrush(json)
@@ -93,6 +95,7 @@ class CustomBrushStoreTest {
         assertEquals("Gouache sèche", decoded!!.name)
         assertEquals(EsquisseConstants.BRUSH_GOUACHE, decoded.basePresetId)
         assertEquals(BrushEdgeStyle.TAPERED, decoded.adjustment.edgeStyle)
+        assertTrue(decoded.adjustment.dryTip)
 
         assertNull(CustomBrushStore.decodeEsqBrush("not json"))
         assertNull(CustomBrushStore.decodeEsqBrush("""{"version":99,"nom":"X","base":0}"""))
