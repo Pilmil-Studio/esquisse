@@ -205,7 +205,8 @@ public:
     // --- Rendu et mémoire ---
     int glInit();
     void glRelease();
-    void renderFront(const float viewCanvasToScreen[9], const es_raw_sample* predicted, int n);
+    bool renderFront(const float viewCanvasToScreen[9], const es_raw_sample* predicted, int n,
+                     float* outTip = nullptr);
     void renderFull(const float viewCanvasToScreen[9]);
     void trim(int level);
     void memStats(es_mem_stats* out) const noexcept;

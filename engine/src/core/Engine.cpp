@@ -3841,13 +3841,14 @@ void Engine::glRelease() {
     }
 }
 
-void Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample* predicted, int n) {
+bool Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample* predicted, int n,
+                         float* outTip) {
     if (!docOpen_ || viewCanvasToScreen == nullptr || !backendReady()) {
-        return;
+        return false;
     }
     for (int i = 0; i < 9; ++i) {
         if (!std::isfinite(viewCanvasToScreen[i])) {
-            return;
+            return false;
         }
     }
 
@@ -3944,7 +3945,7 @@ void Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
     postStrokeDirty_ = CanvasRect{};
 
     if (dirty.empty()) {
-        return; // CRUCIAL : empêche present(dirty={}) = recomposition plein écran !
+        return false; // CRUCIAL : empêche present(dirty={}) = recomposition plein écran !
     }
 
     if (finalMode_ && !finalDirtyRect_.empty()) {
@@ -3954,7 +3955,7 @@ void Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
 
     // Trait en cours et rien de changé depuis la dernière image : inutile de représenter (dirty vide = image complète).
     if (strokeActive_ && dirty.empty() && scratchScreenOnly_.empty()) {
-        return;
+        return false;
     }
 
     ensureSelectionTiles(curScreenOnlyBounds);
@@ -3967,6 +3968,16 @@ void Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
         strokeFrameDirty_ = CanvasRect{};
         strokePrevScreenOnlyBounds_ = curScreenOnlyBounds;
     }
+
+    if (outTip == nullptr || !strokeActive_ || strokeQuickShapeApplied_) {
+        return false;
+    }
+    const Dab* tip = scratchRawScreen_.empty() ? strokeBuilder_.lastCommittedDab() : &scratchRawScreen_.back();
+    if (tip == nullptr) {
+        return false;
+    }
+    transformPoint(viewCanvasToScreen, tip->x, tip->y, outTip[0], outTip[1]);
+    return true;
 }
 
 void Engine::renderFull(const float viewCanvasToScreen[9]) {

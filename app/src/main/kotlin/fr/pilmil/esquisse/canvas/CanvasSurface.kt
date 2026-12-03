@@ -379,6 +379,8 @@ class EsquisseCanvasView(
     private var glLastSampleT = -1.0
     private var glStrokeDownT = -1.0
     private var glStartFrames = 0
+    private var glFirstTipPending = false
+    private val glTip = if (BuildConfig.DIAGNOSTIC_LOGS) FloatArray(2) else null
     private var glStartSamples = 0
 
     // Matrices pré-allouées sur le thread GL uniquement
@@ -943,7 +945,6 @@ class EsquisseCanvasView(
                             uiHadPredicted = batch.predicted.count > 0
                         }
                         if (batch.samples.count > 0 || batch.predicted.count > 0 || clearStalePrediction) {
-                            if (BuildConfig.DIAGNOSTIC_LOGS && batch.samples.count > 0) publishTip(batch.samples)
                             commandQueue.add(batch)
                         } else {
                             recycleBatch(batch)
@@ -992,16 +993,6 @@ class EsquisseCanvasView(
     }
     private val choreographer: Choreographer = Choreographer.getInstance()
     private var frameCallbackPosted = false
-
-    /** Pointe du dernier point émis à cette image, en compteurs de trace (diagnostic : debug et « mesure »). */
-    private fun publishTip(samples: RawSampleBuffer) {
-        val i = samples.count - 1
-        TipCounters.publish(
-            samples.floats[i * EsquisseConstants.SAMPLE_FLOAT_STRIDE],
-            samples.floats[i * EsquisseConstants.SAMPLE_FLOAT_STRIDE + 1],
-            samples.timestamps[i],
-        )
-    }
 
     /** Envoie tout le tampon de rééchantillonnage au moteur tout de suite, sans échantillon synthétique. */
     private fun flushResampler() {
@@ -1129,6 +1120,7 @@ class EsquisseCanvasView(
                         glPredicted.clear()
                         glStrokeDownT = batch.firstTMs
                         glStartFrames = 0
+                        glFirstTipPending = true
                         glStartSamples = 0
                     }
                     if (batch.samples.count > 0) {
@@ -1224,7 +1216,14 @@ class EsquisseCanvasView(
         val t1 = System.nanoTime()
         if (docOpened && glInitialized) {
             val view = computeEffectiveCanvasToScreen(transform, bufferInfo.height)
-            engine.renderFront(view, glPredicted)
+            val tip = glTip?.takeIf { android.os.Trace.isEnabled() }
+            if (engine.renderFront(view, glPredicted, tip) && tip != null) {
+                TipCounters.publish(tip[0], tip[1])
+                if (glFirstTipPending) {
+                    glFirstTipPending = false
+                    TipCounters.publishFirstFrameDelay(android.os.SystemClock.uptimeMillis() - glStrokeDownT)
+                }
+            }
         }
         val t2 = System.nanoTime()
         lastFrontCostMs = (t2 - t0) / 1e6
