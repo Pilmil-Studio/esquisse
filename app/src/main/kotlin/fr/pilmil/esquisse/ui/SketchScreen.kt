@@ -1313,6 +1313,9 @@ fun SketchScreen(
                         }
                     }
                 },
+                ToolEntry(Icons.Default.Flip, R.string.guides_mirror_short, R.string.tool_desc_view_mirror, display.mirror) {
+                    closeTools { runQuickAction(QuickMenuAction.MIRROR) }
+                },
                 ToolEntry(Icons.Default.Flip, R.string.guides_symmetry, R.string.tool_desc_symmetry, display.hasSymmetry) {
                     closeTools {
                         val next = display.copy(
@@ -2264,7 +2267,11 @@ fun SketchScreen(
                             ActivePopover.TOOLS -> {
                                 Column {
                                     Spacer(modifier = Modifier.height(PilmilSpacing.sm))
-                                    ToolsMenu(sections = toolSections(), onClose = { activePopover = ActivePopover.NONE })
+                                    ToolsMenu(
+                                        sections = toolSections(),
+                                        onQuickMenu = { closeTools { quickMenuOpen = true } },
+                                        onClose = { activePopover = ActivePopover.NONE },
+                                    )
                                 }
                             }
                             ActivePopover.NONE -> Unit

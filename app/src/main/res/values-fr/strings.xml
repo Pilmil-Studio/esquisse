@@ -636,6 +636,7 @@
     <string name="tool_desc_ruler">Les traits suivent une règle droite</string>
     <string name="tool_desc_ellipse">Les traits suivent un gabarit d\'ellipse</string>
     <string name="tool_desc_perspective">Points de fuite pour construire la profondeur</string>
+    <string name="tool_desc_view_mirror">Retourne la vue de la toile horizontalement.</string>
     <string name="tool_desc_symmetry">Chaque trait est recopié en miroir</string>
     <string name="tool_desc_guides">Lignes horizontales et verticales déplaçables</string>
     <string name="tool_desc_trace">Afficher un autre feuillet en transparence pour le décalquer</string>
