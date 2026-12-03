@@ -2,14 +2,14 @@
 
 Objectif : valider d'abord la **fluidité du trait sur matériel modeste** avant d'empiler des fonctionnalités.
 
-*État au 30 nov. 2026 (version 0.1) : une case n'est cochée que si la fonction est réellement utilisable dans l'appli et couverte par du code ou des tests. « Partiel » signale une fonction branchée mais pas encore validée sur appareil ou sur tout le parcours.*
+*État au 3 déc. 2026, version de référence **0.5.1**. Les cases cochées correspondent à des fonctions accessibles sur `main` ou à des validations documentées. Les PR en brouillon et les essais sur appareil sont indiqués séparément.*
 
 ---
 
 ## Phase 0 — Cadrage & maquettes UX
 - [ ] Valider les gabarits d'interface (10" paysage et portrait, option droitier/gaucher) *(partiel : disposition droitier/gaucher et curseurs latéraux en place ; pas de validation sur maquettes multi-formats)*
 - [x] Définir les écrans du parcours d'onboarding (voir `specs/ux-onboarding.md`)
-- [ ] Choisir le socle de rendu : moteur custom OpenGL ES par tuiles (`256×256`) + `GLFrontBufferedRenderer` vs prototype `androidx.ink` — *décidé sur le papier (moteur maison, voir `docs/architecture.md`)*
+- [x] Adopter le moteur OpenGL ES par tuiles (`256×256`) et `GLFrontBufferedRenderer` ([architecture](docs/architecture.md)).
 - [x] Initialiser le squelette Android / KMP avec `pilmil-core` (zéro permission `INTERNET`)
 
 ## Phase 1 — Noyau graphique « Trait pur » *(Vertical Slice)*
@@ -20,8 +20,8 @@ Objectif : valider d'abord la **fluidité du trait sur matériel modeste** avant
 - [x] Historique Annuler / Rétablir par deltas de tuiles compressés (LZ4), gestes tap 2/3 doigts
 - [x] Pool de tuiles en mémoire native et budget calculé sur la mémoire disponible (aucune allocation pendant un tracé)
 - [x] Journal d'écriture continu + sauvegarde atomique + libération des ressources GL à `onStop` (test : tuer l'appli en plein dessin avec `adb shell am kill`, rien ne doit être perdu sauf le trait en cours)
-- [ ] Banc de test sur matériel modeste réel (2 Go RAM, `armeabi-v7a`, Android 11) *(partiel : latence, début de trait, mémoire et arrêt brutal relevés à la main sur SM-T510 ; pas de banc de mesure reproductible)*
-- [ ] Scénario mémoire scripté sur `SM-T510` (calques, centaines de traits, import photo, export) avec relevé `dumpsys meminfo` : comparer au budget de `docs/conception.md` (section 8, cible 200 Mo PSS)
+- [ ] Compléter la validation de la latence et du début du trait sur matériel modeste (2 Go RAM, `armeabi-v7a`, Android 11). Le [banc de fluidité](bancs/fluidite/README.md) fournit le protocole et le script d’analyse. La comparaison au doigt reste à faire.
+- [x] [Scénario mémoire scripté](bancs/memoire/README.md) exécuté sur SM-T510 le 2 déc. 2026. Le pic relevé est de 190,4 Mio PSS, dans le budget de 200 Mio. [Relevé](bancs/memoire/2026-12-02-SM-T510.csv)
 
 ## Phase 2 — Confort tactile, stylet actif & adaptation sans capteur
 - [x] Interpolation Catmull-Rom / Bézier à partir de `MotionEvent.getHistoricalX/Y`
@@ -47,7 +47,7 @@ Objectif : valider d'abord la **fluidité du trait sur matériel modeste** avant
 - [x] Symétrie axiale / radiale, règle droite / ellipse simple, miroir horizontal instantané (*Flip Canvas*) et aperçu niveaux de gris *(symétries, miroir de la vue, niveaux de gris ; règle simple encore à fiabiliser)*
 - [x] Remplissage intelligent (*Flood Fill* avec tolérance, *gap closing* et référence de calque) + import photo « Extraire le trait » par shader
 - [x] Historique non linéaire léger : curseur de frise pour forker une variante depuis n'importe quelle étape du journal de commandes *(aperçus incrémentaux et points de reprise : reculer vers une étape donnée, puis créer une variante sans toucher à l'original)*
-- [ ] Import / Export **OpenRaster (`.ora`)** complet (`stack.xml`, calques PNG, miniature) + **Import PSD** (calques, opacité, modes de fusion, pour reprendre un dessin exporté en `.psd` depuis une autre application)
+- [x] Import et export **OpenRaster (`.ora`)** et **PSD** avec les calques pris en charge, depuis l’Atelier. Les imports de fichiers avec groupes les aplatissent. La conservation de la hiérarchie suit le chantier des groupes en phase 6.
 - [x] Budget mémoire adaptatif selon la RAM disponible de l'appareil, réaction à `onTrimMemory` et export en flux bande par bande *(export PNG 4096×4096 sous 4 Mo de pic dans le moteur ; PDF par vignettes et feuillets, sans grande image intermédiaire)*
 
 ## Phase 5 — Finitions & écosystème Pilmil Studio
@@ -110,6 +110,16 @@ Objectif : rendre les fonctions existantes faciles à découvrir sans alourdir l
 - [ ] Vérifier le lasso, les ajouts et retraits de zone, les petits contours, le zoom et la désélection sur des dessins clairs et sombres. Comparer les exports avec et sans sélection active et vérifier la fluidité sur la tablette témoin.
 - [ ] Vérifier les parcours de calque et traiter en priorité les opérations peu visibles ou manquantes : ajouter, renommer, dupliquer, réordonner, régler l'opacité, masquer, verrouiller, écrêter, vider et fusionner vers le bas. Vérifier le calque ciblé après chaque opération et l'annulation après modification. Garder les groupes et masques de fusion dans les évolutions avancées.
 
+### P3.2 — Découverte des fonctions de l’Atelier
+
+Le premier lot de l’[issue #11](https://github.com/Pilmil-Studio/esquisse/issues/11) est proposé dans la [PR #19](https://github.com/Pilmil-Studio/esquisse/pull/19). L’accès visible au menu rapide et au miroir est proposé dans la [PR #18](https://github.com/Pilmil-Studio/esquisse/pull/18).
+
+- [ ] Relire l’inventaire et valider l’accès au menu rapide depuis Outils.
+- [ ] Ajouter une indication discrète au premier usage du menu rapide, affichée une seule fois et désactivable.
+- [ ] Afficher le mode de fusion sur chaque ligne de calque et permettre d’ouvrir son réglage depuis la ligne.
+- [ ] Regrouper QuickShape, stabilisation, guides et aimantation sous « Aides au trait » dans l’Atelier.
+- [ ] Faire essayer chaque lot avant le suivant. Vérifier ensuite qu’une personne qui découvre l’application retrouve seule les commandes.
+
 ### P4 — Accélérer les actions répétées dans l'Atelier
 - [ ] Recueillir, pendant les tests, les outils et actions utilisés le plus souvent.
 - [ ] Proposer un accès rapide uniquement aux actions récurrentes observées.
@@ -155,16 +165,30 @@ L'annulation courante remonte les opérations dans l'ordre. Le journal conserve 
 
 ---
 
-## Phase 6 — Évolutions atelier *(écarts retenus face à Procreate)*
-- [ ] Réglages de couleur et flous : TSL (teinte / saturation / luminosité), balance des couleurs, courbes et flou gaussien (`specs/evolutions/02-reglages-couleur.md`)
-- [ ] Déformation avancée : distorsion libre (4 coins), déformation par grille (*Warp*) et outil Fluidité (*Liquify*)
-- [ ] Guides de perspective (1, 2, 3 points de fuite + isométrique) avec tracé assisté / magnétisme (`specs/evolutions/08-perspective-texte-animation.md`)
-- [ ] Gestion avancée des calques : groupes/dossiers et masques de fusion non destructifs
-- [ ] Modes de fusion complémentaires : *Color Dodge* (Densité couleur -), *Add* (Addition), *Soft Light* (Lumière tamisée) et Teinte/Couleur
-- [ ] Sélections complémentaires : rectangle / ellipse, sélection automatique (baguette magique) et contour progressif (*Feather*)
-- [ ] Outil dégradé (linéaire / radial) et trames / motifs (`specs/evolutions/07-degrade-motif.md`)
-- [ ] Export `.psd` avec calques (`specs/evolutions/06-export-psd.md`) et outil Texte (`specs/evolutions/08-perspective-texte-animation.md`)
-- [ ] Menu rapide personnalisable (*QuickMenu* sur geste ou appui configurable pour les actions favorites)
+## Phase 6 — Évolutions de l’Atelier
+
+### Fonctions disponibles sur `main`
+
+- [x] TSL, contraste et flou gaussien dans les propriétés du calque. La balance des couleurs et les courbes restent à planifier selon les retours sur ces réglages. [Spécification des réglages de couleur](specs/evolutions/02-reglages-couleur.md)
+- [x] Distorsion à quatre coins, transformation par maillage et outil Fluidité. L’aperçu en direct du maillage fait l’objet de la [PR #15](https://github.com/Pilmil-Studio/esquisse/pull/15).
+- [x] Guides de perspective à 1, 2 ou 3 points avec aimantation, grille isométrique, outil Texte et animation image par image avec pelure d’oignon. [Spécification](specs/evolutions/08-perspective-texte-animation.md)
+- [x] Onze modes de fusion, dont Densité couleur −, Addition, Lumière douce, Teinte et Couleur. Les modes encore absents de la [spécification des calques](specs/evolutions/09-calques-complets.md) restent à prioriser selon les usages.
+- [x] Sélection rectangulaire ou elliptique, baguette magique et contour progressif. Les poignées latérales font l’objet de la [PR #17](https://github.com/Pilmil-Studio/esquisse/pull/17).
+- [x] Dégradés linéaires et radiaux, trames et motifs. [Spécification](specs/evolutions/07-degrade-motif.md)
+- [x] Menu rapide à six emplacements personnalisables et gestes associés configurables. Les nouveaux glissers font l’objet de la [PR #20](https://github.com/Pilmil-Studio/esquisse/pull/20).
+- [x] Éditeur de brosses personnelles et échange local de fichiers `.esqbrush`. Les embouts texturés et le mélange humide persistant sont prévus ci-dessous.
+
+### Ordre proposé pour les prochains chantiers
+
+L’ordre est indicatif. Chaque jalon s’appuie sur les validations du précédent lorsqu’ils partagent le rendu, l’historique ou le format de document.
+
+| Jalon | Étapes et dépendances | Validation avant livraison |
+| --- | --- | --- |
+| 0. Stabiliser l’Atelier | Relire les [PR #14 à #20](https://github.com/Pilmil-Studio/esquisse/pulls), terminer les lots de découverte P3.2 et vérifier le cadre de sélection, le maillage, l’opacité, les poignées et les gestes. Comparer le lissage au doigt avec le [banc de fluidité](bancs/fluidite/README.md). | CI verte, essais en portrait et paysage sur la SM-T510 avec la main droite et la main gauche. Valider séparément la pression, l’inclinaison et les boutons sur un appareil équipé d’un stylet actif. |
+| 1. Groupes de calques | Commencer par un niveau de dossiers repliables. Livrer le rangement, l’ordre et la visibilité, puis l’opacité et la composition des groupes. Ajouter ensuite la conservation de la hiérarchie dans les échanges ORA et PSD. [Spécification des calques](specs/evolutions/09-calques-complets.md) | Les anciens documents s’ouvrent avec le même rendu. Réorganisation annulable, rejeu au pixel près, hiérarchie conservée à l’aller-retour pour les cas pris en charge et composition par tuiles dans le budget mémoire. |
+| 2. Masques de fusion | Après la stabilisation du modèle de calques, livrer un masque raster modifiable par calque. Ajouter ensuite l’édition du masque, son activation et la prise en charge documentée dans les exports. | Peindre et effacer le masque sans modifier les pixels du calque source. Vérifier annulation, rejeu, réouverture et rendu exporté, y compris avec opacité et écrêtage. |
+| 3. Brosses avancées | Étendre l’éditeur existant aux embouts texturés et non circulaires, en commençant par une brosse sèche. Évaluer ensuite le mélange humide persistant par tuiles sur un prototype séparé. [Spécification des brosses](specs/evolutions/04-brosses.md) | Anciennes brosses et anciens journaux lisibles, rejeu déterministe, comparaison de la latence avant et après et mesure du PSS sur la tablette témoin. |
+| 4. Retrait d’un trait dans l’historique | Après la validation de l’indépendance des variantes, prototyper le retrait d’un trait de peinture simple dans une variante jetable. Étendre le prototype aux opérations dépendantes des pixels seulement après mesure. Voir [l’étude du retrait d’un trait](#long-terme--étudier-le-retrait-dun-trait). | Original intact, retrait annulable et périmètre des opérations compatibles documenté. Décider d’une intégration après mesure du temps de rejeu et de la mémoire sur tablette. |
 
 ---
 
@@ -173,17 +197,3 @@ L'annulation courante remonte les opérations dans l'ordre. Le journal conserve 
 - **Effets lourds décoratifs** (aberration chromatique, *bloom*, *glitch*) et **bibliothèque de 200+ brosses préinstallées** : on privilégie un jeu de brosses essentielles et l'éditeur local/importable.
 - **Import du format propriétaire `.brushset` (Procreate)** : format fermé ; on privilégie des réglages ouverts et l'import de grains/tampons PNG.
 - **Fonctions cloud, comptes ou partage réseau intégré** : contraire au principe 100 % hors-ligne sans permission `INTERNET`.
-
----
-
-## Phase 6 — Attentes récurrentes des utilisateurs exigeants *(suivi produit)*
-
-Points fréquemment remontés sur les applications de dessin sur tablette (hors éléments déjà traités en Phases 1 à 5 : journalisation continue, budget mémoire, rejet de paume, stabilisation au doigt, gestes d'annulation et transformations simples).
-
-- [ ] **Brosses étendues & créateur intégré** *(partiel : 9 nouvelles brosses — fusain, encre au pinceau, gouache, aérographe, G-Pen, porte-mine HB, plume biseautée, gomme mie de pain, écriture — architecture de composition Tip × Texture × Dynamique ; éditeur non finalisé)*
-- [ ] **Embout de brosse non circulaire & peinture humide (Phase 2 brosses)** : masque d'embout texturé (pinceau plat à poils, pastel carré, brosse sèche) et mélange humide persistant (huile/aquarelle avec diffusion pigmentaire autour du trait).
-- [ ] **Outils de construction avancés** : guides de perspective (1, 2 et 3 points), outil texte et animation image par image (*onion skin*, voir `specs/evolutions/08-perspective-texte-animation.md`).
-- [ ] **Export `.psd` complet** : écriture de fichiers `.psd` avec calques préservés en plus de l'import déjà en place (voir `specs/evolutions/06-export-psd.md`).
-- [ ] **Ergonomie sur écran 10–11" & gestes** : garder l'interface peu encombrante (masquage de l'interface, raccourcis 2/3 doigts fiables) et éviter tout flou lors des transformations répétées.
-- [ ] **Validation sur stylet actif** : vérifier pression, inclinaison, bouton latéral et gomme arrière sur un appareil équipé d'un stylet actif (la `SM-T510` témoin n'en a pas).
-
