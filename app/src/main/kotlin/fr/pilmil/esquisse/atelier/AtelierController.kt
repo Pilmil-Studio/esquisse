@@ -343,7 +343,16 @@ class AtelierController(
     }
 
     fun duplicateLayer(id: Int) {
-        layerOp(success = R.string.fb_layer_duplicated) { it.layerDuplicate(id) }
+        layerOp(success = R.string.fb_layer_duplicated) { e ->
+            val copyId = e.layerDuplicate(id)
+            if (copyId > 0) {
+                postMain {
+                    val folder = layerFolders.firstOrNull { id in it.layerIds }
+                    if (folder != null) moveLayerToFolder(copyId, folder.id)
+                }
+            }
+            copyId
+        }
     }
 
     fun mergeLayerDown(id: Int) {
