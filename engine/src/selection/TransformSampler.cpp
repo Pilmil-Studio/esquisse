@@ -1,4 +1,5 @@
 #include "selection/TransformSampler.hpp"
+#include "tiles/TileConstants.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -357,6 +358,26 @@ bool invertQuadBilinear(double px, double py,
 
 } // namespace
 
+const std::uint8_t* MeshRenderer::sourcePixel(int x, int y) {
+    constexpr int side = static_cast<int>(kTileWidth);
+    const int tileX = x / side;
+    const int tileY = y / side;
+    auto* oldest = &sourceTiles_.front();
+    for (auto& tile : sourceTiles_) {
+        if (tile.x == tileX && tile.y == tileY) {
+            tile.lastUse = ++useCount_;
+            return tile.pixels.data() + ((y % side) * side + x % side) * 4;
+        }
+        if (tile.lastUse < oldest->lastUse) oldest = &tile;
+    }
+    oldest->pixels.resize(side * side * 4);
+    src_.readRegion(tileX * side, tileY * side, side, side, oldest->pixels.data());
+    oldest->x = tileX;
+    oldest->y = tileY;
+    oldest->lastUse = ++useCount_;
+    return oldest->pixels.data() + ((y % side) * side + x % side) * 4;
+}
+
 void MeshRenderer::render(const CanvasRect& dst, std::uint8_t* out) {
     if (!valid_ || dst.empty() || out == nullptr) {
         return;
@@ -367,7 +388,6 @@ void MeshRenderer::render(const CanvasRect& dst, std::uint8_t* out) {
 
     const double srcW = static_cast<double>(srcBox_.x1 - srcBox_.x0);
     const double srcH = static_cast<double>(srcBox_.y1 - srcBox_.y0);
-    std::vector<std::uint8_t> srcBuf;
 
     // 4 quadrilatères (2×2) de la grille 3×3
     for (int qy = 0; qy < 2; ++qy) {
@@ -395,14 +415,6 @@ void MeshRenderer::render(const CanvasRect& dst, std::uint8_t* out) {
             const int sy0 = std::max(srcBox_.y0, srcBox_.y0 + static_cast<int>(std::floor(qy * 0.5 * srcH)) - 1);
             const int sx1 = std::min(srcBox_.x1, srcBox_.x0 + static_cast<int>(std::ceil((qx + 1) * 0.5 * srcW)) + 1);
             const int sy1 = std::min(srcBox_.y1, srcBox_.y0 + static_cast<int>(std::ceil((qy + 1) * 0.5 * srcH)) + 1);
-            const int sw = sx1 - sx0;
-            const int sh = sy1 - sy0;
-            if (sw <= 0 || sh <= 0) {
-                continue;
-            }
-            srcBuf.resize(static_cast<std::size_t>(sw) * static_cast<std::size_t>(sh) * 4u);
-            src_.readRegion(sx0, sy0, sw, sh, srcBuf.data());
-
             for (int dy = ry0; dy < ry1; ++dy) {
                 for (int dx = rx0; dx < rx1; ++dx) {
                     double u = 0.0, v = 0.0;
@@ -425,8 +437,8 @@ void MeshRenderer::render(const CanvasRect& dst, std::uint8_t* out) {
                     float acc[4] = {0.f, 0.f, 0.f, 0.f};
                     for (int k = 0; k < 4; ++k) {
                         const int ii = idx[k][0], jj = idx[k][1];
-                        if (wgt[k] <= 0.f || ii < 0 || jj < 0 || ii >= sw || jj >= sh) continue;
-                        const std::uint8_t* p = srcBuf.data() + (static_cast<std::size_t>(jj) * sw + ii) * 4u;
+                        if (wgt[k] <= 0.f || ii < 0 || jj < 0 || sx0 + ii >= sx1 || sy0 + jj >= sy1) continue;
+                        const std::uint8_t* p = sourcePixel(sx0 + ii, sy0 + jj);
                         for (int c = 0; c < 4; ++c) acc[c] += wgt[k] * static_cast<float>(p[c]);
                     }
                     std::uint8_t* dstPx = out + (static_cast<std::size_t>(dy - dst.y0) * dw + (dx - dst.x0)) * 4u;
