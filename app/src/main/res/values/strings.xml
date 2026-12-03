@@ -657,6 +657,11 @@
     <string name="settings_gestures_desc">Tap the action to change it. The same actions as the QuickMenu.</string>
     <string name="gesture_four_tap">Tap with 4 fingers</string>
     <string name="gesture_three_swipe">Swipe down with 3 fingers</string>
+    <string name="gesture_three_left">Three fingers swipe left</string>
+    <string name="gesture_three_right">Three fingers swipe right</string>
+    <string name="gesture_layers_edge">Swipe from the layers edge</string>
+    <string name="gesture_tools_edge">Swipe from the tools edge</string>
+    <string name="gesture_bottom_edge">Swipe up from the bottom edge</string>
     <string name="gesture_two_hold">Hold with 2 fingers</string>
     <string name="gesture_off">Off</string>
     <string name="settings_reset_tips">Show the tips again</string>

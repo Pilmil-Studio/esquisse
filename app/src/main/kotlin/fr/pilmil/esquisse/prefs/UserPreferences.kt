@@ -22,6 +22,11 @@ enum class QuickGesture {
     FOUR_FINGER_TAP,
     THREE_FINGER_SWIPE_DOWN,
     TWO_FINGER_LONG_PRESS,
+    THREE_FINGER_SWIPE_LEFT,
+    THREE_FINGER_SWIPE_RIGHT,
+    SWIPE_FROM_LAYERS_EDGE,
+    SWIPE_FROM_TOOLS_EDGE,
+    SWIPE_FROM_BOTTOM,
     ;
 
     companion object {
@@ -29,6 +34,11 @@ enum class QuickGesture {
             FOUR_FINGER_TAP to QuickMenuAction.QUICK_MENU,
             THREE_FINGER_SWIPE_DOWN to QuickMenuAction.TOOLS_MENU,
             TWO_FINGER_LONG_PRESS to null,
+            THREE_FINGER_SWIPE_LEFT to QuickMenuAction.UNDO,
+            THREE_FINGER_SWIPE_RIGHT to QuickMenuAction.REDO,
+            SWIPE_FROM_LAYERS_EDGE to QuickMenuAction.LAYERS,
+            SWIPE_FROM_TOOLS_EDGE to QuickMenuAction.BRUSHES,
+            SWIPE_FROM_BOTTOM to QuickMenuAction.QUICK_MENU,
         )
 
         /** Format : `GESTE=ACTION;…` ; une action vide désactive le geste. */
@@ -82,6 +92,8 @@ enum class QuickMenuAction {
     SAVE,
     LOCK_LAYER,
     QUICK_MENU,
+    LAYERS,
+    BRUSHES,
     ;
 
     companion object {
