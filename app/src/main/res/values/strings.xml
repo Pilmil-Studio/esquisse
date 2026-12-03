@@ -640,6 +640,7 @@
     <string name="tool_desc_ruler">Strokes follow a straight ruler</string>
     <string name="tool_desc_ellipse">Strokes follow an ellipse template</string>
     <string name="tool_desc_perspective">Vanishing points to build depth</string>
+    <string name="tool_desc_view_mirror">Flip the canvas view horizontally.</string>
     <string name="tool_desc_symmetry">Each stroke is mirrored on the other side</string>
     <string name="tool_desc_guides">Movable horizontal and vertical lines</string>
     <string name="tool_desc_trace">Show another sheet in transparency to trace it</string>
