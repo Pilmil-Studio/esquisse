@@ -1552,7 +1552,9 @@ TEST_F(GlesRenderBackendTest, ActiveClippedAndFinalModeMatchCpu) {
     ASSERT_TRUE(target.create(kW, kH));
     const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
 
-    // 1. Affichage avec calque actif écrêté + masque humide.
+    // 1. Affichage avec calque actif à 10 %, écrêtage et masque humide.
+    cpu.setActiveOpacity(0.1f);
+    gles_->setActiveOpacity(0.1f);
     glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
     glViewport(0, 0, kW, kH);
     gles_->present(identity, CanvasRect{}, nullptr, 0);

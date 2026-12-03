@@ -272,6 +272,10 @@ public:
     void endComposite(Composite which) override {
         if (inner) inner->endComposite(which);
     }
+    void setActiveOpacity(float opacity) override {
+        if (inner) inner->setActiveOpacity(opacity);
+    }
+
     void setActiveClipped(bool clipped) override {
         if (inner) inner->setActiveClipped(clipped);
     }
