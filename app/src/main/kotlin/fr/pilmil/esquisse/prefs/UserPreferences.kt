@@ -222,6 +222,7 @@ data class UserPrefsData(
     /** Barre des curseurs : bord et position (`BORD:fraction`), null = côté déduit de la main. */
     val sliderDock: String? = null,
     val quickGestures: Map<QuickGesture, QuickMenuAction?> = QuickGesture.DEFAULTS,
+    val quickMenuTipEnabled: Boolean = true,
 ) {
     val allowQuickPinchReset: Boolean get() = quickPinchReset
     fun getBrushSize(brushId: Int, defaultSizePx: Float): Float =
@@ -375,6 +376,7 @@ class UserPreferencesStore(context: Context) {
             sliderDock = prefs[KEY_SLIDER_DOCK],
             seenTips = prefs[KEY_SEEN_TIPS]?.split(',')?.filter { it.isNotBlank() }?.toSet().orEmpty(),
             quickGestures = QuickGesture.decode(prefs[KEY_QUICK_GESTURES]),
+            quickMenuTipEnabled = prefs[KEY_QUICK_MENU_TIP_ENABLED] ?: true,
         )
     }
 
@@ -421,6 +423,10 @@ class UserPreferencesStore(context: Context) {
         dataStore.edit { prefs ->
             prefs[KEY_QUICK_MENU_SLOTS] = QuickMenuAction.encodeSlots(slots)
         }
+    }
+
+    suspend fun setQuickMenuTipEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_QUICK_MENU_TIP_ENABLED] = enabled }
     }
 
     suspend fun markTipSeen(tip: String) {
@@ -619,6 +625,7 @@ class UserPreferencesStore(context: Context) {
         val KEY_ACTIVE_CUSTOM_BRUSH_ID = stringPreferencesKey("active_custom_brush_id")
         val KEY_ERASER_VARIANT_ID = intPreferencesKey("eraser_variant_id")
         val KEY_QUICK_MENU_SLOTS = stringPreferencesKey("quick_menu_slots")
+        val KEY_QUICK_MENU_TIP_ENABLED = booleanPreferencesKey("quick_menu_tip_enabled")
         val KEY_SEEN_TIPS = stringPreferencesKey("seen_tips")
         val KEY_SLIDER_DOCK = stringPreferencesKey("slider_dock")
         val KEY_QUICK_GESTURES = stringPreferencesKey("quick_gestures")

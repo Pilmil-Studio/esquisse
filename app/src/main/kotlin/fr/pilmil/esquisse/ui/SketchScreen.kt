@@ -200,6 +200,7 @@ data class SketchCallbacks(
     /** Bulle d'astuce vue (ne plus l'afficher). */
     val onMarkTipSeen: (String) -> Unit = {},
     val onResetTips: () -> Unit = {},
+    val onQuickMenuTipChange: (Boolean) -> Unit = {},
     val onSliderDockChange: (encoded: String, handedness: Handedness?) -> Unit = { _, _ -> },
     val onQuickGestureChange: (QuickGesture, QuickMenuAction?) -> Unit = { _, _ -> },
 )
@@ -2244,6 +2245,8 @@ fun SketchScreen(
                                         quickGestures = preferences.quickGestures,
                                         onQuickGestureChange = callbacks.onQuickGestureChange,
                                         onResetTips = callbacks.onResetTips,
+                                        quickMenuTipEnabled = preferences.quickMenuTipEnabled,
+                                        onQuickMenuTipChange = callbacks.onQuickMenuTipChange,
                                         onReplayGestures = {
                                             activePopover = ActivePopover.NONE
                                             onboardingTipIndex = 0
@@ -2615,6 +2618,8 @@ fun SketchScreen(
         if (quickMenuOpen && !isFreeSketch) {
             QuickMenuOverlay(
                 slots = preferences.quickMenuSlots,
+                showIntroTip = preferences.quickMenuTipEnabled && TIP_QUICK_MENU !in preferences.seenTips,
+                onIntroTipSeen = { callbacks.onMarkTipSeen(TIP_QUICK_MENU) },
                 onAction = { act -> runQuickAction(act) },
                 onSlotsChange = callbacks.onQuickMenuSlotsChange,
                 onDismiss = { quickMenuOpen = false },
@@ -2912,6 +2917,7 @@ private fun VerticalTrackSlider(
 /** Délai pendant lequel une référence fermée peut être rétablie. */
 private const val REFERENCE_UNDO_MS = 4_000L
 
+private const val TIP_QUICK_MENU = "quick_menu_intro"
 private const val TIP_HISTORY = "history_intro"
 private const val TIP_VARIANT = "variant_arrival"
 private const val TIP_SLIDER_DOCK = "slider_dock"
