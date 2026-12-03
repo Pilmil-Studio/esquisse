@@ -6,8 +6,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -15,11 +18,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -73,8 +76,7 @@ fun WelcomeOnboardingScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(EsquisseColors.StationeryBg)
-            .statusBarsPadding()
-            .navigationBarsPadding()
+            .safeDrawingPadding()
             .padding(horizontal = 24.dp, vertical = 20.dp),
     ) {
         Column(
@@ -107,42 +109,33 @@ fun WelcomeOnboardingScreen(
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Medium,
                 )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    ChoiceCard(
-                        title = stringResource(R.string.onboarding_tool_finger),
-                        subtitle = stringResource(R.string.onboarding_tool_finger_desc),
-                        selected = inputProfile == InputProfile.FINGER_OR_SIMPLE_STYLUS,
-                        onClick = { onSelectInputProfile(InputProfile.FINGER_OR_SIMPLE_STYLUS) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    ChoiceCard(
-                        title = stringResource(R.string.onboarding_tool_stylus),
-                        subtitle = stringResource(R.string.onboarding_tool_stylus_desc),
-                        selected = inputProfile == InputProfile.PRESSURE_STYLUS,
-                        onClick = { onSelectInputProfile(InputProfile.PRESSURE_STYLUS) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                OnboardingChoices(
+                    choicesModifier = Modifier.selectableGroup(),
+                    first = { modifier ->
+                        ChoiceCard(
+                            title = stringResource(R.string.onboarding_tool_finger),
+                            subtitle = stringResource(R.string.onboarding_tool_finger_desc),
+                            selected = inputProfile == InputProfile.FINGER_OR_SIMPLE_STYLUS,
+                            onClick = { onSelectInputProfile(InputProfile.FINGER_OR_SIMPLE_STYLUS) },
+                            modifier = modifier,
+                        )
+                    },
+                    second = { modifier ->
+                        ChoiceCard(
+                            title = stringResource(R.string.onboarding_tool_stylus),
+                            subtitle = stringResource(R.string.onboarding_tool_stylus_desc),
+                            selected = inputProfile == InputProfile.PRESSURE_STYLUS,
+                            onClick = { onSelectInputProfile(InputProfile.PRESSURE_STYLUS) },
+                            modifier = modifier,
+                        )
+                    },
+                )
             }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                TextButton(
-                    onClick = onSkip,
-                    modifier = Modifier.height(48.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.onboarding_skip),
-                        color = EsquisseColors.StationeryMuted,
-                        fontSize = 14.sp,
-                    )
-                }
                 Button(
                     onClick = onStart,
                     shape = RoundedCornerShape(24.dp),
@@ -150,15 +143,34 @@ fun WelcomeOnboardingScreen(
                         containerColor = EsquisseColors.StationeryInk,
                         contentColor = EsquisseColors.StationeryBg,
                     ),
-                    modifier = Modifier.height(50.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                 ) {
-                    Text(
-                        text = stringResource(R.string.onboarding_start),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                    )
+                    Text(stringResource(R.string.onboarding_start), fontWeight = FontWeight.Medium)
                 }
+                TextButton(onClick = onSkip, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.onboarding_skip), color = EsquisseColors.StationeryMuted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OnboardingChoices(
+    first: @Composable (Modifier) -> Unit,
+    second: @Composable (Modifier) -> Unit,
+    choicesModifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth().then(choicesModifier)) {
+        if (maxWidth < 400.dp) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                first(Modifier.fillMaxWidth())
+                second(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                first(Modifier.weight(1f))
+                second(Modifier.weight(1f))
             }
         }
     }
@@ -168,19 +180,24 @@ fun WelcomeOnboardingScreen(
 private fun ChoiceCard(
     title: String,
     subtitle: String,
-    selected: Boolean,
+    selected: Boolean? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bg = if (selected) EsquisseColors.StationeryCard else EsquisseColors.StationerySurface
-    val border = if (selected) EsquisseColors.StationeryAccent else EsquisseColors.StationeryBorder
+    val bg = if (selected == true) EsquisseColors.StationeryCard else EsquisseColors.StationerySurface
+    val border = if (selected == true) EsquisseColors.StationeryAccent else EsquisseColors.StationeryBorder
+    val action = if (selected == null) {
+        Modifier.clickable(role = Role.Button, onClick = onClick)
+    } else {
+        Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+    }
     Surface(
         color = bg,
         shape = RoundedCornerShape(18.dp),
         modifier = modifier
-            .border(if (selected) 2.dp else 1.dp, border, RoundedCornerShape(18.dp))
+            .border(if (selected == true) 2.dp else 1.dp, border, RoundedCornerShape(18.dp))
             .clip(RoundedCornerShape(18.dp))
-            .clickable(role = Role.RadioButton, onClick = onClick),
+            .then(action),
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -209,8 +226,14 @@ private fun ChoiceCard(
 fun SandboxPillsOverlay(
     state: OnboardingState,
     onFinish: () -> Unit,
+    onToggleHelp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val steps = listOf(
+        R.string.sandbox_step_stroke to state.hasDrawnStroke,
+        R.string.sandbox_step_undo to state.hasUndoneTwoFingers,
+        R.string.sandbox_step_transform to state.hasTransformedCanvas,
+    )
     Surface(
         color = EsquisseColors.StudioFloatingBg,
         shape = RoundedCornerShape(20.dp),
@@ -218,55 +241,26 @@ fun SandboxPillsOverlay(
             .widthIn(max = 720.dp)
             .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(20.dp)),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.weight(1f, fill = false),
-            ) {
-                GestureCheckPill(
-                    label = stringResource(R.string.sandbox_step_stroke),
-                    checked = state.hasDrawnStroke,
-                )
-                GestureCheckPill(
-                    label = stringResource(R.string.sandbox_step_undo),
-                    checked = state.hasUndoneTwoFingers,
-                )
-                GestureCheckPill(
-                    label = stringResource(R.string.sandbox_step_transform),
-                    checked = state.hasTransformedCanvas,
-                )
+        BoxWithConstraints(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+            val shortGuide = maxWidth < 420.dp
+            val visibleSteps = if (shortGuide) {
+                listOf(steps.firstOrNull { !it.second } ?: steps.last())
+            } else {
+                steps
             }
-            Surface(
-                color = if (state.allGesturesCompleted) {
-                    EsquisseColors.StudioAccent
-                } else {
-                    EsquisseColors.StudioFloatingElevated
-                },
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .clickable(role = Role.Button, onClick = onFinish),
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(horizontal = 14.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.sandbox_done),
-                        color = if (state.allGesturesCompleted) {
-                            EsquisseColors.StationeryInk
-                        } else {
-                            EsquisseColors.StudioPaperDefault
-                        },
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    visibleSteps.forEach { (label, checked) ->
+                        GestureCheckPill(label = stringResource(label), checked = checked)
+                    }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onFinish, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.sandbox_done), color = EsquisseColors.StudioAccent)
+                    }
+                    TextButton(onClick = onToggleHelp, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.sandbox_help), color = EsquisseColors.StudioPaperDefault)
+                    }
                 }
             }
         }
@@ -338,7 +332,8 @@ fun IcebreakerChoiceOverlay(
         modifier = modifier
             .fillMaxSize()
             .background(Color(0x66000000))
-            .padding(24.dp),
+            .safeDrawingPadding()
+            .padding(16.dp),
     ) {
         Surface(
             color = EsquisseColors.StationeryBg,
@@ -350,7 +345,7 @@ fun IcebreakerChoiceOverlay(
         ) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.padding(22.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
             ) {
                 Text(
                     text = stringResource(R.string.icebreaker_title),
@@ -363,25 +358,24 @@ fun IcebreakerChoiceOverlay(
                     color = EsquisseColors.StationeryMuted,
                     fontSize = 14.sp,
                 )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    ChoiceCard(
-                        title = stringResource(R.string.icebreaker_blank),
-                        subtitle = stringResource(R.string.icebreaker_blank_desc),
-                        selected = false,
-                        onClick = onChooseBlank,
-                        modifier = Modifier.weight(1f),
-                    )
-                    ChoiceCard(
-                        title = stringResource(R.string.icebreaker_warm),
-                        subtitle = stringResource(R.string.icebreaker_warm_desc),
-                        selected = true,
-                        onClick = onChooseIcebreaker,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                OnboardingChoices(
+                    first = { modifier ->
+                        ChoiceCard(
+                            title = stringResource(R.string.icebreaker_blank),
+                            subtitle = stringResource(R.string.icebreaker_blank_desc),
+                            onClick = onChooseBlank,
+                            modifier = modifier,
+                        )
+                    },
+                    second = { modifier ->
+                        ChoiceCard(
+                            title = stringResource(R.string.icebreaker_warm),
+                            subtitle = stringResource(R.string.icebreaker_warm_desc),
+                            onClick = onChooseIcebreaker,
+                            modifier = modifier,
+                        )
+                    },
+                )
             }
         }
     }

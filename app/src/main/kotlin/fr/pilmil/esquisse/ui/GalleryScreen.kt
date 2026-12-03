@@ -34,10 +34,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -83,6 +82,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringArrayResource
@@ -160,6 +160,9 @@ fun GalleryScreen(
     onSetSheetOrder: (carnetId: String, order: List<String>) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
+    val window = LocalConfiguration.current
+    val shortWindow = window.screenHeightDp < 420
+    val compact = window.screenWidthDp < 420 || shortWindow
     val scope = rememberCoroutineScope()
     val dm = context.resources.displayMetrics
     val budget = remember(dm.widthPixels, dm.heightPixels) {
@@ -323,8 +326,7 @@ fun GalleryScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(EsquisseColors.StationeryBg)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
+            .safeDrawingPadding(),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Barre supérieure « Papeterie calme »
@@ -333,21 +335,25 @@ fun GalleryScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                    .padding(horizontal = if (compact) 12.dp else 20.dp, vertical = if (shortWindow) 4.dp else 14.dp),
             ) {
-                Column {
+                Column(Modifier.weight(1f, fill = false)) {
                     Text(
                         text = stringResource(R.string.app_name),
                         color = EsquisseColors.StationeryInk,
                         fontFamily = FontFamily.Serif,
-                        fontSize = 26.sp,
+                        fontSize = if (compact) 21.sp else 26.sp,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        text = stringResource(R.string.gallery_subtitle),
-                        color = EsquisseColors.StationeryMuted,
-                        fontSize = 13.sp,
-                    )
+                    if (!compact) {
+                        Text(
+                            text = stringResource(R.string.gallery_subtitle),
+                            color = EsquisseColors.StationeryMuted,
+                            fontSize = 13.sp,
+                        )
+                    }
                 }
 
                 var showImportMenu by remember { mutableStateOf(false) }
@@ -376,32 +382,42 @@ fun GalleryScreen(
                         )
                     }
                     Box {
-                        Surface(
-                            color = EsquisseColors.StationerySurface,
-                            shape = RoundedCornerShape(20.dp),
-                            modifier = Modifier
-                                .height(44.dp)
-                                .border(1.dp, EsquisseColors.StationeryBorder, RoundedCornerShape(20.dp))
-                                .clip(RoundedCornerShape(20.dp))
-                                .clickable(role = Role.Button) { showImportMenu = true },
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                            ) {
+                        if (compact) {
+                            IconButton(onClick = { showImportMenu = true }, modifier = Modifier.size(48.dp)) {
                                 Icon(
-                                    imageVector = Icons.Default.FileOpen,
-                                    contentDescription = null,
+                                    Icons.Default.FileOpen,
+                                    stringResource(R.string.gallery_import_menu),
                                     tint = EsquisseColors.StationeryInk,
-                                    modifier = Modifier.size(18.dp),
                                 )
-                                Text(
-                                    text = stringResource(R.string.gallery_import_menu),
-                                    color = EsquisseColors.StationeryInk,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                )
+                            }
+                        } else {
+                            Surface(
+                                color = EsquisseColors.StationerySurface,
+                                shape = RoundedCornerShape(20.dp),
+                                modifier = Modifier
+                                    .height(44.dp)
+                                    .border(1.dp, EsquisseColors.StationeryBorder, RoundedCornerShape(20.dp))
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .clickable(role = Role.Button) { showImportMenu = true },
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.FileOpen,
+                                        contentDescription = null,
+                                        tint = EsquisseColors.StationeryInk,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.gallery_import_menu),
+                                        color = EsquisseColors.StationeryInk,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
                             }
                         }
                         DropdownMenu(
@@ -425,32 +441,38 @@ fun GalleryScreen(
                             )
                         }
                     }
-                    Surface(
-                        color = EsquisseColors.StationerySurface,
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier
-                            .height(44.dp)
-                            .border(1.dp, EsquisseColors.StationeryBorder, RoundedCornerShape(20.dp))
-                            .clip(RoundedCornerShape(20.dp))
-                            .clickable(role = Role.Button) { showNewCarnetDialog = true },
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(horizontal = 14.dp),
+                    if (compact) {
+                        IconButton(onClick = { showNewCarnetDialog = true }, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Default.Add, stringResource(R.string.carnet_new_button), tint = EsquisseColors.StationeryInk)
+                        }
+                    } else {
+                        Surface(
+                            color = EsquisseColors.StationerySurface,
+                            shape = RoundedCornerShape(20.dp),
+                            modifier = Modifier
+                                .height(44.dp)
+                                .border(1.dp, EsquisseColors.StationeryBorder, RoundedCornerShape(20.dp))
+                                .clip(RoundedCornerShape(20.dp))
+                                .clickable(role = Role.Button) { showNewCarnetDialog = true },
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = null,
-                                tint = EsquisseColors.StationeryInk,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.carnet_new_button),
-                                color = EsquisseColors.StationeryInk,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = null,
+                                    tint = EsquisseColors.StationeryInk,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.carnet_new_button),
+                                    color = EsquisseColors.StationeryInk,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
                         }
                     }
                 }
@@ -469,6 +491,7 @@ fun GalleryScreen(
                     CarnetCoverCard(
                         carnet = carnet,
                         selected = selected,
+                        shortWindow = shortWindow,
                         onSelect = { onSelectCarnet(carnet.meta.id) },
                         onRename = { carnetToRename = carnet },
                         onDuplicate = { onDuplicateCarnet(carnet.meta.id) },
@@ -496,7 +519,7 @@ fun GalleryScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(if (shortWindow) 2.dp else 10.dp))
 
             // En-tête des feuillets du carnet actif
             Row(
@@ -504,7 +527,7 @@ fun GalleryScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                    .padding(horizontal = 20.dp, vertical = if (shortWindow) 2.dp else 6.dp),
             ) {
                 Text(
                     text = activeCarnet?.meta?.title ?: "",
@@ -514,18 +537,21 @@ fun GalleryScreen(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
-                Spacer(modifier = Modifier.weight(1f))
                 if (activeCarnet != null) {
                     Box {
-                        TextButton(onClick = { sortMenuOpen = true }, modifier = Modifier.height(40.dp)) {
-                            Icon(Icons.Default.Sort, null, tint = EsquisseColors.StationeryAccent, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(sortLabel(activeCarnet.meta.sheetSort)),
-                                color = EsquisseColors.StationeryAccent,
-                                fontSize = 13.sp,
-                            )
+                        val currentSortLabel = stringResource(sortLabel(activeCarnet.meta.sheetSort))
+                        if (compact) {
+                            IconButton(onClick = { sortMenuOpen = true }, modifier = Modifier.size(48.dp)) {
+                                Icon(Icons.Default.Sort, currentSortLabel, tint = EsquisseColors.StationeryAccent)
+                            }
+                        } else {
+                            TextButton(onClick = { sortMenuOpen = true }, modifier = Modifier.height(48.dp)) {
+                                Icon(Icons.Default.Sort, null, tint = EsquisseColors.StationeryAccent, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(currentSortLabel, color = EsquisseColors.StationeryAccent, fontSize = 13.sp)
+                            }
                         }
                         DropdownMenu(
                             expanded = sortMenuOpen,
@@ -558,7 +584,7 @@ fun GalleryScreen(
                 }
                 TextButton(
                     onClick = { showCustomFeuilletDialog = true },
-                    modifier = Modifier.height(40.dp),
+                    modifier = Modifier.height(48.dp),
                 ) {
                     Text(
                         text = stringResource(R.string.feuillet_custom_format_chip),
@@ -602,7 +628,7 @@ fun GalleryScreen(
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                    .padding(horizontal = 20.dp, vertical = if (shortWindow) 2.dp else 6.dp),
             )
 
             // Grille des feuillets (du carnet actif ou résultats de recherche multi-carnets)
@@ -636,15 +662,15 @@ fun GalleryScreen(
                 }
             } else {
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 196.dp),
+                    columns = GridCells.Adaptive(minSize = if (compact) 136.dp else 196.dp),
                     contentPadding = PaddingValues(
-                        start = 20.dp,
-                        end = 20.dp,
+                        start = if (compact) 16.dp else 20.dp,
+                        end = if (compact) 16.dp else 20.dp,
                         top = 8.dp,
                         bottom = 96.dp,
                     ),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
@@ -690,7 +716,7 @@ fun GalleryScreen(
             shadowElevation = 4.dp,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(22.dp)
+                .padding(if (shortWindow) 10.dp else 22.dp)
                 .height(54.dp)
                 .clip(RoundedCornerShape(26.dp))
                 .combinedClickable(
@@ -1014,6 +1040,7 @@ fun GalleryScreen(
 private fun CarnetCoverCard(
     carnet: CarnetEntry,
     selected: Boolean,
+    shortWindow: Boolean,
     onSelect: () -> Unit,
     onRename: () -> Unit,
     onDuplicate: () -> Unit,
@@ -1033,7 +1060,7 @@ private fun CarnetCoverCard(
         shadowElevation = if (selected) 4.dp else 1.dp,
         modifier = Modifier
             .width(172.dp)
-            .height(84.dp)
+            .height(if (shortWindow) 56.dp else 84.dp)
             .border(if (selected) 2.5.dp else 1.dp, borderColor, RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
             .clickable(role = Role.Button, onClick = onSelect),
@@ -1060,7 +1087,7 @@ private fun CarnetCoverCard(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                    .padding(start = 10.dp, end = 4.dp),
             ) {
                 Column(
                     verticalArrangement = Arrangement.Center,
@@ -1083,7 +1110,7 @@ private fun CarnetCoverCard(
                 Box {
                     IconButton(
                         onClick = { menuExpanded = true },
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.MoreVert,

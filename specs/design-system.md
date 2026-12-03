@@ -36,12 +36,13 @@ Aucune barre latérale fixe ni tiroir plein écran pendant le dessin :
    - **Gomme**
    - **Couleur active** (ouvre le popover roue/carré TSL + palettes + masques de gamme)
    - **Annuler / Rétablir** (en secours des gestes 2/3 doigts)
-   - **Popover « Atelier »** (1 seule icône qui déplie le panneau flottant)
+   - **Atelier** (bouton libellé, mis en évidence quand le panneau est ouvert). Les commandes se répartissent sur plusieurs lignes dans une fenêtre étroite.
 2. **Popover « Atelier / Outils »** *(Mode Atelier)* :
    - **Calques** (liste compacte, opacité, visibilité, Alpha Lock, Clipping Mask, modes de fusion)
    - **Guides & Vérification** (Symétrie, Grilles, *Flip Canvas*, Aperçu niveaux de gris)
    - **Actions** (*Flood Fill*, Import photo « Extraire le trait », Fenêtre de référence flottante, Export `.ora` / PNG)
-3. **Curseurs bord d'écran** *(gauche pour droitier, droite pour gaucher)* :
+3. **Croquis libre** : lancé depuis Outils. La toile occupe l’écran et un bandeau aux couleurs du papier indique le mode, le temps restant et la commande pour revenir au dessin habituel.
+4. **Curseurs bord d'écran** *(gauche pour droitier, droite pour gaucher)* :
    - Taille en haut, Opacité en bas, avec crans micro-haptiques.
 
 ---

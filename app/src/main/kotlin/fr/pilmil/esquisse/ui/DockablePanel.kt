@@ -134,7 +134,7 @@ fun DockablePanel(
         }
 
         // Le panneau change de forme en passant de vertical à horizontal : on se recale sur sa nouvelle taille.
-        LaunchedEffect(dock, panelSize, w, h) {
+        LaunchedEffect(dock, panelSize, w, h, topPx, bottomPx, marginPx) {
             if (panelSize == IntSize.Zero || dragging) return@LaunchedEffect
             val t = target(dock, panelSize)
             if (!placed) {
@@ -161,7 +161,7 @@ fun DockablePanel(
             }
         }
 
-        val grip = Modifier.pointerInput(Unit) {
+        val grip = Modifier.pointerInput(w, h, topPx, bottomPx, marginPx) {
             detectDragGestures(
                 onDragStart = {
                     dragging = true
