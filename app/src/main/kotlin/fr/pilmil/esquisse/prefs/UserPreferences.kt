@@ -134,8 +134,6 @@ data class OnboardingState(
 
     fun skipWelcome(): OnboardingState = copy(
         step = OnboardingStep.COMPLETED,
-        handedness = Handedness.RIGHT_HANDED,
-        inputProfile = InputProfile.FINGER_OR_SIMPLE_STYLUS,
         icebreakerActive = false,
         replayMode = false,
     )

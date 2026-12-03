@@ -44,15 +44,15 @@ class OnboardingStateTest {
     }
 
     @Test
-    fun skipWelcomeUsesDefaultsAndCompletes() {
+    fun skipWelcomeKeepsChosenToolAndHand() {
         val skipped = OnboardingState(
             handedness = Handedness.LEFT_HANDED,
             inputProfile = InputProfile.PRESSURE_STYLUS,
         ).skipWelcome()
 
         assertEquals(OnboardingStep.COMPLETED, skipped.step)
-        assertEquals(Handedness.RIGHT_HANDED, skipped.handedness)
-        assertEquals(InputProfile.FINGER_OR_SIMPLE_STYLUS, skipped.inputProfile)
+        assertEquals(Handedness.LEFT_HANDED, skipped.handedness)
+        assertEquals(InputProfile.PRESSURE_STYLUS, skipped.inputProfile)
         assertFalse(skipped.icebreakerActive)
     }
 

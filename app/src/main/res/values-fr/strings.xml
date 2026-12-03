@@ -77,9 +77,10 @@
     <string name="slider_opacity">Opacité</string>
 
     <string name="atelier_button_cd">Atelier</string>
-    <string name="free_sketch_title">Mode Croquis libre</string>
+    <string name="free_sketch_title">Croquis libre</string>
     <string name="free_sketch_desc">Masque l\'interface et désactive l\'annulation pendant le minuteur.</string>
     <string name="free_sketch_minutes_fmt">%d min</string>
+    <string name="atelier_workspace_label">Atelier</string>
     <string name="free_sketch_stop">Quitter le croquis libre</string>
 
     <string name="stylus_only_title">Stylet uniquement pour tracer</string>
@@ -93,7 +94,7 @@
     <string name="settings_language_system">Auto</string>
     <string name="help_gestures_button">Aide → Gestes</string>
 
-    <string name="onboarding_subtitle">Un carnet calme pour dessiner sans écran encombré.</string>
+    <string name="onboarding_subtitle">Dessinez sur un feuillet enregistré sur cet appareil. Le guide des gestes est facultatif.</string>
     <string name="onboarding_hand_question">Je tiens la tablette de la main…</string>
     <string name="onboarding_hand_right">Droite</string>
     <string name="onboarding_hand_right_desc">Curseurs placés à gauche</string>
@@ -104,20 +105,21 @@
     <string name="onboarding_tool_finger_desc">Lissage doux et effilement naturel</string>
     <string name="onboarding_tool_stylus">Stylet à pression</string>
     <string name="onboarding_tool_stylus_desc">Pression et inclinaison matérielles</string>
-    <string name="onboarding_skip">Passer</string>
-    <string name="onboarding_start">Commencer</string>
+    <string name="onboarding_skip">Dessiner sans le guide</string>
+    <string name="onboarding_start">Essayer les gestes</string>
 
     <string name="sandbox_step_stroke">Tracez un trait</string>
     <string name="sandbox_step_undo">Tapez à 2 doigts pour annuler</string>
     <string name="sandbox_step_transform">Pincez à 2 doigts pour zoomer / pivoter</string>
-    <string name="sandbox_done">C\'est parti</string>
+    <string name="sandbox_help">Aide sur les gestes</string>
+    <string name="sandbox_done">Continuer</string>
 
     <string name="icebreaker_title">Votre première feuille est prête</string>
     <string name="icebreaker_subtitle">Choisissez comment commencer sur ce feuillet.</string>
     <string name="icebreaker_blank">Feuille vierge teintée</string>
     <string name="icebreaker_blank_desc">Papier grain doux sans repère</string>
-    <string name="icebreaker_warm">Briser la glace</string>
-    <string name="icebreaker_warm_desc">Amorce légère hors document, effaçable d\'un geste</string>
+    <string name="icebreaker_warm">Commencer avec une amorce</string>
+    <string name="icebreaker_warm_desc">Un repère léger que vous pouvez effacer à tout moment</string>
     <string name="icebreaker_clear_hint">Glisser ou toucher pour effacer l\'amorce</string>
     <string name="icebreaker_clear_action">Effacer l\'amorce</string>
 
@@ -643,7 +645,7 @@
     <string name="tool_desc_history">Rembobiner le dessin, en faire une vidéo, partir dans une variante</string>
     <string name="tool_desc_variants">Toutes les versions de ce dessin, comme des branches Git</string>
     <string name="tool_desc_animation">Animation image par image avec pelure d\'oignon</string>
-    <string name="tool_desc_free_sketch">3 minutes sans annuler, contre le perfectionnisme</string>
+    <string name="tool_desc_free_sketch">Dessinez trois minutes avec les outils masqués et sans annuler</string>
     <string name="guides_title">Repères</string>
     <string name="trace_title">Décalque</string>
     <string name="trace_pick_title">Quel feuillet décalquer ?</string>
