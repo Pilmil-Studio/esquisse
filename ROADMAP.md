@@ -103,6 +103,13 @@ Objectif : rendre les fonctions existantes faciles à découvrir sans alourdir l
 - Les commandes fréquentes restent accessibles au doigt en portrait et en paysage.
 - La toile demeure la zone visuellement dominante de l'Atelier.
 
+### P3.1 — Premier lot Atelier et retour visuel de sélection
+
+- [ ] Rendre le calque ciblé lisible au premier regard et rapprocher ses actions courantes. Montrer les réglages de l'outil actif, l'état de la symétrie et les commandes utiles pendant une transformation. Garder l'annulation accessible pour les actions réversibles.
+- [ ] Prototyper un voile léger hors sélection. Conserver les couleurs et la luminosité d'origine à l'intérieur, pendant la transformation et jusqu'à la désélection. Le voile est un repère temporaire à l'écran.
+- [ ] Vérifier le lasso, les ajouts et retraits de zone, les petits contours, le zoom et la désélection sur des dessins clairs et sombres. Comparer les exports avec et sans sélection active et vérifier la fluidité sur la tablette témoin.
+- [ ] Vérifier les parcours de calque et traiter en priorité les opérations peu visibles ou manquantes : ajouter, renommer, dupliquer, réordonner, régler l'opacité, masquer, verrouiller, écrêter, vider et fusionner vers le bas. Vérifier le calque ciblé après chaque opération et l'annulation après modification. Garder les groupes et masques de fusion dans les évolutions avancées.
+
 ### P4 — Accélérer les actions répétées dans l'Atelier
 - [ ] Recueillir, pendant les tests, les outils et actions utilisés le plus souvent.
 - [ ] Proposer un accès rapide uniquement aux actions récurrentes observées.
@@ -123,11 +130,36 @@ Objectif : rendre les fonctions existantes faciles à découvrir sans alourdir l
 
 ---
 
+## Évolutions du dessin — variantes, papier et traits
+
+### Moyen terme — Retrouver et régler les variantes d'un feuillet
+
+- [ ] Consolider le parcours du panneau Variantes existant. On retrouve le feuillet dans son carnet, puis son original et ses variantes dans le même panneau. Afficher la vignette, le nom, la variante ouverte et l'étape d'origine. Vérifier que le panneau reste facile à retrouver après réouverture depuis la galerie.
+- [ ] Clarifier les deux points d'entrée : « Créer une variante ici » dans le panneau et « Créer une variante depuis cette étape » dans la frise. Permettre de nommer la version, de la renommer et de revenir à l'original. Expliquer les actions de comparaison et d'adoption déjà proposées, notamment leur effet sur le feuillet principal et sur les autres versions.
+- [ ] Vérifier l'indépendance du dessin, de la pile de calques, du papier et de l'annulation de chaque variante. À la réouverture, retrouver le feuillet et la variante active, et vérifier que créer, adopter ou supprimer une variante conserve les autres dessins et leurs liens. Étudier le coût disque avant d'envisager de partager les données de départ.
+- [ ] Remettre à plus tard la comparaison côte à côte et le transfert de calque entre variantes. Examiner leur utilité après les essais du panneau et de la comparaison existante.
+
+### Moyen terme — Grain du papier et gomme douce
+
+- [ ] Développer les réglages de texture et d'intensité existants dans les options du feuillet. Évaluer un aperçu immédiat, une remise au réglage par défaut et, selon les essais, une échelle ou un contraste réglable.
+- [ ] Expliquer la différence entre le grain du papier, lié au fond du feuillet, et le grain déposé par la brosse. Vérifier qu'un changement de papier conserve les pixels des calques, les anciens dessins et leurs réglages. Définir le rendu du papier en PNG, PDF et OpenRaster, y compris le cas d'un export transparent.
+- [ ] Comparer la gomme standard à opacité réduite et la gomme mie de pain existante, qui combine faible opacité, bord doux et grain ancré à la toile. Tester l'allègement progressif par passages et par touches. Si la différence est peu perceptible, étudier un réglage de gomme douce en conservant la lecture des brosses enregistrées.
+
+### Long terme — Étudier le retrait d'un trait
+
+L'annulation courante remonte les opérations dans l'ordre. Le journal conserve les commandes et les échantillons filtrés des traits, tandis que les calques sont raster. Retirer un trait ancien tout en gardant les suivants demande donc une opération distincte.
+
+- [ ] Prototyper « Retirer ce trait » dans une variante jetable, depuis une étape de la frise. Commencer par un trait de peinture simple et rejouer les commandes après un point de reprise en omettant ce trait. Vérifier les traits suivants, l'annulation du retrait et l'intégrité de l'original.
+- [ ] Mesurer temps de rejeu et mémoire sur tablette modeste, puis étudier les outils qui dépendent des pixels déjà posés : gomme, remplissage, estompe, mélange, sélections et transformations. Définir lesquels sont compatibles et comment expliquer les effets en cascade.
+- [ ] Évaluer une gomme par traits seulement après ce prototype. Prévisualiser le trait visé parmi les traits superposés et le retirer en une opération annulable. Définir le comportement avec les calques verrouillés, les dessins importés et les zones dépourvues de commandes de traits. Reporter l'édition de chaque trait comme objet et la fusion de variantes à une étude ultérieure.
+
+---
+
 ## Phase 6 — Évolutions atelier *(écarts retenus face à Procreate)*
 - [ ] Réglages de couleur et flous : TSL (teinte / saturation / luminosité), balance des couleurs, courbes et flou gaussien (`specs/evolutions/02-reglages-couleur.md`)
 - [ ] Déformation avancée : distorsion libre (4 coins), déformation par grille (*Warp*) et outil Fluidité (*Liquify*)
 - [ ] Guides de perspective (1, 2, 3 points de fuite + isométrique) avec tracé assisté / magnétisme (`specs/evolutions/08-perspective-texte-animation.md`)
-- [ ] Gestion avancée des calques : groupes/dossiers, dupliquer, fusionner vers le bas, vider le calque, masque de fusion non destructif et calque de référence pour le remplissage
+- [ ] Gestion avancée des calques : groupes/dossiers et masques de fusion non destructifs
 - [ ] Modes de fusion complémentaires : *Color Dodge* (Densité couleur -), *Add* (Addition), *Soft Light* (Lumière tamisée) et Teinte/Couleur
 - [ ] Sélections complémentaires : rectangle / ellipse, sélection automatique (baguette magique) et contour progressif (*Feather*)
 - [ ] Outil dégradé (linéaire / radial) et trames / motifs (`specs/evolutions/07-degrade-motif.md`)
