@@ -1115,7 +1115,8 @@ TEST(EngineV2Test, TransformMeshReplay) {
     // Sélectionner un carré [40..120] x [40..120], remplir, puis déformer en maillage 3×3.
     const float poly[8] = {40.f, 40.f, 120.f, 40.f, 120.f, 120.f, 40.f, 120.f};
     ASSERT_EQ(e.selectionLasso(poly, 4, 0), ES_OK);
-    ASSERT_EQ(e.fill(80.f, 80.f, 0xFF228844u, 0.1f, 0, false), ES_OK);
+    ASSERT_EQ(e.fillGradient(40.f, 40.f, 120.f, 120.f, 0xFF228844u, 0xFF663399u, 0), ES_OK);
+    const auto original = backend.active();
 
     ASSERT_EQ(e.transformBegin(), ES_OK);
     float mesh[18];
@@ -1130,7 +1131,19 @@ TEST(EngineV2Test, TransformMeshReplay) {
     mesh[4 * 2 + 0] = 100.f;
     mesh[4 * 2 + 1] = 100.f;
     ASSERT_EQ(e.transformUpdateMesh(mesh), ES_OK);
+    const auto preview = backend.active();
+    EXPECT_NE(preview, original);
+    ASSERT_EQ(e.transformCancel(), ES_OK);
+    EXPECT_EQ(backend.active(), original);
+
+    ASSERT_EQ(e.transformBegin(), ES_OK);
+    ASSERT_EQ(e.transformUpdateMesh(mesh), ES_OK);
     ASSERT_EQ(e.transformCommit(), ES_OK);
+    EXPECT_EQ(backend.active(), preview);
+    ASSERT_EQ(e.undo(), 1);
+    EXPECT_EQ(backend.active(), original);
+    ASSERT_EQ(e.redo(), 1);
+    EXPECT_EQ(backend.active(), preview);
 
     std::vector<std::uint8_t> snap(64u * 64u * 4u);
     int w = 0, h = 0;
