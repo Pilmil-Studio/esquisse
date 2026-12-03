@@ -405,6 +405,7 @@ void InputStage::begin(const RawSample& s, const InputProfile& p, const float vi
     if (s.pressure >= 0.0f) {
         profile_.minCutoffHz = std::max(profile_.minCutoffHz, profile_.stylusMinCutoffHz);
         profile_.tremorNotchBlend *= std::clamp(profile_.stylusTremorScale, 0.0f, 1.0f);
+        profile_.arcSmoothDp *= std::clamp(profile_.stylusArcScale, 0.0f, 1.0f);
     }
     if (view != nullptr) {
         for (int i = 0; i < 9; ++i) {

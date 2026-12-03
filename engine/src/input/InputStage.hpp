@@ -53,6 +53,7 @@ struct InputProfile {
     // --- Lissage spatial par longueur d'arc (dp d'écran, 0 = désactivé) ---
     // Complète le 1€ Filter sur les gestes lents et courbes sans retard temporel croissant à l'arrêt.
     float arcSmoothDp = 0.0f;
+    float stylusArcScale = 0.4f; // fenêtre réduite au stylet, pour ne pas rallonger la traîne au ralenti
 
     // --- Préservation des sommets et micro-arrêts ---
     float cornerAngleDeg = 60.0f;
