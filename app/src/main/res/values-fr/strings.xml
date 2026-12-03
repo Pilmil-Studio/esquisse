@@ -442,6 +442,7 @@
     <string name="picker_source_title">Source de la pipette</string>
     <string name="picker_source_canvas">Toile</string>
     <string name="picker_source_layer">Calque actif</string>
+    <string name="drawing_aids_title">Aides au trait</string>
     <string name="shape_guide_title">Règle &amp; Ellipse</string>
     <string name="shape_guide_ruler">Règle</string>
     <string name="shape_guide_ellipse">Ellipse</string>
