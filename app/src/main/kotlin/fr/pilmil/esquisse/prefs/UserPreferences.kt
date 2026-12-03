@@ -219,6 +219,8 @@ data class UserPrefsData(
     val quickMenuSlots: List<QuickMenuAction> = QuickMenuAction.DEFAULT_SLOTS,
     /** Bulles d'astuce déjà vues (chacune ne s'affiche qu'une fois). */
     val seenTips: Set<String> = emptySet(),
+    /** Barre des curseurs : bord et position (`BORD:fraction`), null = côté déduit de la main. */
+    val sliderDock: String? = null,
     val quickGestures: Map<QuickGesture, QuickMenuAction?> = QuickGesture.DEFAULTS,
 ) {
     val allowQuickPinchReset: Boolean get() = quickPinchReset
@@ -370,6 +372,7 @@ class UserPreferencesStore(context: Context) {
             activeCustomBrushId = prefs[KEY_ACTIVE_CUSTOM_BRUSH_ID]?.takeIf { it.isNotBlank() },
             eraserVariantId = prefs[KEY_ERASER_VARIANT_ID] ?: EsquisseConstants.BRUSH_ERASER,
             quickMenuSlots = QuickMenuAction.decodeSlots(prefs[KEY_QUICK_MENU_SLOTS]),
+            sliderDock = prefs[KEY_SLIDER_DOCK],
             seenTips = prefs[KEY_SEEN_TIPS]?.split(',')?.filter { it.isNotBlank() }?.toSet().orEmpty(),
             quickGestures = QuickGesture.decode(prefs[KEY_QUICK_GESTURES]),
         )
@@ -392,9 +395,19 @@ class UserPreferencesStore(context: Context) {
         }
     }
 
+    /** Barre aimantée : on retient sa place ; à gauche ou à droite, elle dit aussi de quelle main on dessine. */
+    suspend fun setSliderDock(encoded: String, handedness: Handedness?) {
+        dataStore.edit { prefs ->
+            prefs[KEY_SLIDER_DOCK] = encoded
+            if (handedness != null) prefs[KEY_HANDEDNESS] = handedness.name
+        }
+    }
+
     suspend fun setHandedness(handedness: Handedness) {
         dataStore.edit { prefs ->
             prefs[KEY_HANDEDNESS] = handedness.name
+            // Choix explicite de la main dans les réglages : la barre revient du côté correspondant.
+            prefs.remove(KEY_SLIDER_DOCK)
         }
     }
 
@@ -607,6 +620,7 @@ class UserPreferencesStore(context: Context) {
         val KEY_ERASER_VARIANT_ID = intPreferencesKey("eraser_variant_id")
         val KEY_QUICK_MENU_SLOTS = stringPreferencesKey("quick_menu_slots")
         val KEY_SEEN_TIPS = stringPreferencesKey("seen_tips")
+        val KEY_SLIDER_DOCK = stringPreferencesKey("slider_dock")
         val KEY_QUICK_GESTURES = stringPreferencesKey("quick_gestures")
     }
 }

@@ -54,7 +54,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.input.ViewTransform
-import fr.pilmil.esquisse.prefs.Handedness
 import fr.pilmil.esquisse.prefs.InputProfile
 import fr.pilmil.esquisse.prefs.OnboardingState
 import kotlin.math.abs
@@ -64,9 +63,7 @@ import kotlin.math.abs
  */
 @Composable
 fun WelcomeOnboardingScreen(
-    handedness: Handedness,
     inputProfile: InputProfile,
-    onSelectHandedness: (Handedness) -> Unit,
     onSelectInputProfile: (InputProfile) -> Unit,
     onStart: () -> Unit,
     onSkip: () -> Unit,
@@ -101,36 +98,8 @@ fun WelcomeOnboardingScreen(
                 )
             }
 
-            // Choix 1 : main qui tient la tablette
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = stringResource(R.string.onboarding_hand_question),
-                    color = EsquisseColors.StationeryInk,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    ChoiceCard(
-                        title = stringResource(R.string.onboarding_hand_right),
-                        subtitle = stringResource(R.string.onboarding_hand_right_desc),
-                        selected = handedness == Handedness.RIGHT_HANDED,
-                        onClick = { onSelectHandedness(Handedness.RIGHT_HANDED) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    ChoiceCard(
-                        title = stringResource(R.string.onboarding_hand_left),
-                        subtitle = stringResource(R.string.onboarding_hand_left_desc),
-                        selected = handedness == Handedness.LEFT_HANDED,
-                        onClick = { onSelectHandedness(Handedness.LEFT_HANDED) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-
-            // Choix 2 : outil principal
+            // La main n'est plus demandée : la barre des curseurs s'aimante au bord que l'on choisit en la glissant.
+            // Choix : outil principal
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = stringResource(R.string.onboarding_tool_question),

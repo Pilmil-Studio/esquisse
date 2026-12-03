@@ -226,11 +226,7 @@ fun EsquisseApp(
             when (currentRoute) {
         AppRoute.WELCOME -> {
             WelcomeOnboardingScreen(
-                handedness = onboardingState.handedness,
                 inputProfile = onboardingState.inputProfile,
-                onSelectHandedness = { hand ->
-                    onboardingState = onboardingState.updatePreferences(handedness = hand)
-                },
                 onSelectInputProfile = { profile ->
                     onboardingState = onboardingState.updatePreferences(inputProfile = profile)
                 },
@@ -648,6 +644,7 @@ fun EsquisseApp(
                     onQuickMenuSlotsChange = { slots -> scope.launch { prefsStore.setQuickMenuSlots(slots) } },
                     onMarkTipSeen = { tip -> scope.launch { prefsStore.markTipSeen(tip) } },
                     onResetTips = { scope.launch { prefsStore.resetTips() } },
+                    onSliderDockChange = { encoded, hand -> scope.launch { prefsStore.setSliderDock(encoded, hand) } },
                     onQuickGestureChange = { g, a -> scope.launch { prefsStore.setQuickGesture(g, a) } },
                     onFeuilletStyleChanged = { paperArgb, grid ->
                         scope.launch {

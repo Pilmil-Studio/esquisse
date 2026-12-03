@@ -199,6 +199,7 @@ data class SketchCallbacks(
     /** Bulle d'astuce vue (ne plus l'afficher). */
     val onMarkTipSeen: (String) -> Unit = {},
     val onResetTips: () -> Unit = {},
+    val onSliderDockChange: (encoded: String, handedness: Handedness?) -> Unit = { _, _ -> },
     val onQuickGestureChange: (QuickGesture, QuickMenuAction?) -> Unit = { _, _ -> },
 )
 
@@ -1153,6 +1154,58 @@ fun SketchScreen(
         selectionVersion >= 0 && selection.model.hasSelection
     val statusTop = if (badgeVisible) 124.dp else 80.dp
 
+    // Contenu de la barre de curseurs, en colonne (bords gauche et droit) ou en ligne (haut et bas).
+    @Composable
+    fun SliderBarContent(horizontal: Boolean) {
+        val sizeSlider: @Composable () -> Unit = {
+            VerticalTrackSlider(
+                value = radiusPx,
+                valueRange = currentDescriptor.minSizePx..currentDescriptor.maxSizePx,
+                stepForHaptic = max(1f, (currentDescriptor.maxSizePx - currentDescriptor.minSizePx) / 16f),
+                label = stringResource(R.string.slider_size),
+                haptic = haptic,
+                fractionToValue = { f ->
+                    BrushSizeScale.fractionToSize(f, currentDescriptor.minSizePx, currentDescriptor.maxSizePx)
+                },
+                valueToFraction = { v ->
+                    BrushSizeScale.sizeToFraction(v, currentDescriptor.minSizePx, currentDescriptor.maxSizePx)
+                },
+                onValueChange = { radiusPx = it },
+                onDragActiveChange = { sizeDragging = it },
+            )
+        }
+        val opacitySlider: @Composable () -> Unit = {
+            VerticalTrackSlider(
+                value = opacity,
+                valueRange = 0.1f..1.0f,
+                stepForHaptic = 0.1f,
+                label = stringResource(R.string.slider_opacity),
+                haptic = haptic,
+                onValueChange = { opacity = it },
+                onDragActiveChange = { opacityDragging = it },
+            )
+        }
+        val sizeText = "${radiusPx.roundToInt()}"
+        val opacityText = "${(opacity * 100).toInt()}%"
+        if (horizontal) {
+            Text(sizeText, color = EsquisseColors.StudioPaperDefault, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 4.dp))
+            Box(Modifier.rotateClockwise()) { sizeSlider() }
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(opacityText, color = EsquisseColors.StudioPaperDefault, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 4.dp))
+            Box(Modifier.rotateClockwise()) { opacitySlider() }
+        } else {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(sizeText, color = EsquisseColors.StudioPaperDefault, fontSize = 11.sp)
+                Spacer(modifier = Modifier.height(4.dp))
+                sizeSlider()
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(opacityText, color = EsquisseColors.StudioPaperDefault, fontSize = 11.sp)
+                Spacer(modifier = Modifier.height(4.dp))
+                opacitySlider()
+            }
+        }
+    }
+
     // ---- Menu Outils, actions rapides et décalque ----
     var tracePickList by remember { mutableStateOf<List<FeuilletEntry>?>(null) }
     fun openTracePicker() {
@@ -1863,6 +1916,14 @@ fun SketchScreen(
                             )
                         }
                     }
+                    if (TIP_SLIDER_DOCK !in preferences.seenTips && preferences.sliderDock == null) {
+                        Spacer(modifier = Modifier.height(PilmilSpacing.sm))
+                        TipBubble(
+                            text = stringResource(R.string.tip_slider_dock),
+                            onDismiss = { callbacks.onMarkTipSeen(TIP_SLIDER_DOCK) },
+                            modifier = Modifier.widthIn(max = 460.dp),
+                        )
+                    }
                     if (!isFreeSketch && traceSheetId != null) {
                         Spacer(modifier = Modifier.height(PilmilSpacing.sm))
                         TracePill(
@@ -2296,70 +2357,51 @@ fun SketchScreen(
                     }
                 }
 
-                // Curseurs latéraux (gauche pour droitier, droite pour gaucher)
-                val sliderAlignment = if (preferences.handedness == Handedness.RIGHT_HANDED) {
-                    Alignment.CenterStart
-                } else {
-                    Alignment.CenterEnd
-                }
-                Surface(
-                    color = EsquisseColors.StudioFloatingBg,
-                    shape = RoundedCornerShape(18.dp),
+                // Curseurs de taille et d'opacité : barre aimantée aux bords, à glisser par sa poignée de tous les côtés.
+                val sliderDock = PanelDock.decode(preferences.sliderDock) ?: PanelDock(
+                    if (preferences.handedness == Handedness.RIGHT_HANDED) DockEdge.LEFT else DockEdge.RIGHT,
+                    0.5f,
+                )
+                val gripLabel = stringResource(R.string.slider_bar_move)
+                DockablePanel(
+                    dock = sliderDock,
+                    onDockChange = { d ->
+                        val hand = when (d.edge) {
+                            DockEdge.LEFT -> Handedness.RIGHT_HANDED
+                            DockEdge.RIGHT -> Handedness.LEFT_HANDED
+                            else -> null
+                        }
+                        callbacks.onSliderDockChange(d.encode(), hand)
+                    },
+                    onSnap = { haptic.snap() },
+                    topInset = 76.dp,
                     modifier = Modifier
-                        .align(sliderAlignment)
-                        .padding(horizontal = 10.dp)
-                        .chromeAlpha(chromeFade)
-                        .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(18.dp)),
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .chromeAlpha(chromeFade),
+                ) { horizontal, grip ->
+                    Surface(
+                        color = EsquisseColors.StudioFloatingBg,
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(18.dp)),
                     ) {
-                        Text(
-                            text = "${radiusPx.roundToInt()}",
-                            color = EsquisseColors.StudioPaperDefault,
-                            fontSize = 11.sp,
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        VerticalTrackSlider(
-                            value = radiusPx,
-                            valueRange = currentDescriptor.minSizePx..currentDescriptor.maxSizePx,
-                            stepForHaptic = max(1f, (currentDescriptor.maxSizePx - currentDescriptor.minSizePx) / 16f),
-                            label = stringResource(R.string.slider_size),
-                            haptic = haptic,
-                            fractionToValue = { f ->
-                                BrushSizeScale.fractionToSize(
-                                    f,
-                                    currentDescriptor.minSizePx,
-                                    currentDescriptor.maxSizePx,
-                                )
-                            },
-                            valueToFraction = { v ->
-                                BrushSizeScale.sizeToFraction(
-                                    v,
-                                    currentDescriptor.minSizePx,
-                                    currentDescriptor.maxSizePx,
-                                )
-                            },
-                            onValueChange = { radiusPx = it },
-                            onDragActiveChange = { sizeDragging = it },
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = "${(opacity * 100).toInt()}%",
-                            color = EsquisseColors.StudioPaperDefault,
-                            fontSize = 11.sp,
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        VerticalTrackSlider(
-                            value = opacity,
-                            valueRange = 0.1f..1.0f,
-                            stepForHaptic = 0.1f,
-                            label = stringResource(R.string.slider_opacity),
-                            haptic = haptic,
-                            onValueChange = { opacity = it },
-                            onDragActiveChange = { opacityDragging = it },
-                        )
+                        if (horizontal) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                            ) {
+                                DockGrip(horizontal = true, grip = grip, description = gripLabel)
+                                SliderBarContent(horizontal = true)
+                            }
+                        } else {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(bottom = 12.dp, start = 4.dp, end = 4.dp),
+                            ) {
+                                DockGrip(horizontal = false, grip = grip, description = gripLabel)
+                                SliderBarContent(horizontal = false)
+                            }
+                        }
                     }
                 }
 
@@ -2870,4 +2912,5 @@ private const val REFERENCE_UNDO_MS = 4_000L
 
 private const val TIP_HISTORY = "history_intro"
 private const val TIP_VARIANT = "variant_arrival"
+private const val TIP_SLIDER_DOCK = "slider_dock"
 private const val TRACE_MAX_SIDE = 1280
