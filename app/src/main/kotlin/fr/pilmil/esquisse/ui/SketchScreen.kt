@@ -13,6 +13,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.snapshots.SnapshotStateMap
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -44,19 +45,25 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -93,7 +100,9 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -212,6 +221,7 @@ data class SketchCallbacks(
  * - mode Croquis libre (minuteur 2-5 min, interface masquée, annuler désactivé) ;
  * - toasts discrets sur les gestes invisibles.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SketchScreen(
     feuillet: FeuilletEntry,
@@ -404,7 +414,7 @@ fun SketchScreen(
     var historyOpen by rememberSaveable { mutableStateOf(false) }
     var showAboutDialog by rememberSaveable { mutableStateOf(false) }
     var showGuideDialog by rememberSaveable { mutableStateOf(false) }
-    var showOnboardingTips by rememberSaveable { mutableStateOf(true) }
+    var showOnboardingTips by rememberSaveable { mutableStateOf(false) }
     var onboardingTipIndex by rememberSaveable { mutableIntStateOf(0) }
     var sheetReady by remember(docDir) { mutableStateOf(false) }
     var sizeDragging by remember { mutableStateOf(false) }
@@ -1154,11 +1164,17 @@ fun SketchScreen(
     // Badge « Dans la sélection » : visible quand l'outil de dessin est revenu et qu'une sélection limite les traits.
     val badgeVisible = !isFreeSketch && !selection.transforming && !selection.active &&
         selectionVersion >= 0 && selection.model.hasSelection
-    val statusTop = if (badgeVisible) 124.dp else 80.dp
+    var toolbarHeightPx by remember { mutableIntStateOf(0) }
+    val toolbarHeight = with(LocalDensity.current) { toolbarHeightPx.toDp() }.coerceAtLeast(56.dp)
+    val statusTop = toolbarHeight + if (badgeVisible) 68.dp else 24.dp
 
     // Contenu de la barre de curseurs, en colonne (bords gauche et droit) ou en ligne (haut et bas).
     @Composable
     fun SliderBarContent(horizontal: Boolean) {
+        val window = LocalConfiguration.current
+        val available = if (horizontal) window.screenWidthDp.dp - 120.dp
+            else window.screenHeightDp.dp - toolbarHeight - 130.dp
+        val trackLength = (available / 2).coerceIn(48.dp, 132.dp)
         val sizeSlider: @Composable () -> Unit = {
             VerticalTrackSlider(
                 value = radiusPx,
@@ -1166,6 +1182,7 @@ fun SketchScreen(
                 stepForHaptic = max(1f, (currentDescriptor.maxSizePx - currentDescriptor.minSizePx) / 16f),
                 label = stringResource(R.string.slider_size),
                 haptic = haptic,
+                trackLength = trackLength,
                 fractionToValue = { f ->
                     BrushSizeScale.fractionToSize(f, currentDescriptor.minSizePx, currentDescriptor.maxSizePx)
                 },
@@ -1183,6 +1200,7 @@ fun SketchScreen(
                 stepForHaptic = 0.1f,
                 label = stringResource(R.string.slider_opacity),
                 haptic = haptic,
+                trackLength = trackLength,
                 onValueChange = { opacity = it },
                 onDragActiveChange = { opacityDragging = it },
             )
@@ -1716,7 +1734,7 @@ fun SketchScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .statusBarsPadding()
+                        .safeDrawingPadding()
                         .padding(top = 10.dp, start = 12.dp, end = 12.dp)
                         .chromeAlpha(chromeFade),
                 ) {
@@ -1724,15 +1742,15 @@ fun SketchScreen(
                     Surface(
                         color = EsquisseColors.StudioFloatingBg,
                         shape = RoundedCornerShape(24.dp),
-                        modifier = Modifier.border(
+                        modifier = Modifier.onSizeChanged { toolbarHeightPx = it.height }.border(
                             1.dp,
                             EsquisseColors.StudioBorder,
                             RoundedCornerShape(24.dp),
                         ),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(PilmilSpacing.xs),
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(PilmilSpacing.xs, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         ) {
                             IconButton(
@@ -1873,6 +1891,7 @@ fun SketchScreen(
                             ToolButton(
                                 selected = activePopover == ActivePopover.ATELIER,
                                 contentDescription = stringResource(R.string.atelier_button_cd),
+                                label = stringResource(R.string.atelier_workspace_label),
                                 onClick = {
                                     activePopover = if (activePopover == ActivePopover.ATELIER) {
                                         ActivePopover.NONE
@@ -2007,6 +2026,7 @@ fun SketchScreen(
                                 animationSpec = tween(140),
                             )) togetherWith fadeOut(tween(100))
                         },
+                        modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                         label = "popover",
                     ) { popover ->
                         when (popover) {
@@ -2346,6 +2366,7 @@ fun SketchScreen(
                         SandboxPillsOverlay(
                             state = onboardingState,
                             onFinish = callbacks.onFinishSandbox,
+                            onToggleHelp = { showOnboardingTips = !showOnboardingTips },
                         )
                         if (showOnboardingTips) {
                             Spacer(modifier = Modifier.height(PilmilSpacing.xs))
@@ -2376,7 +2397,7 @@ fun SketchScreen(
                         callbacks.onSliderDockChange(d.encode(), hand)
                     },
                     onSnap = { haptic.snap() },
-                    topInset = 76.dp,
+                    topInset = toolbarHeight + 20.dp,
                     modifier = Modifier
                         .statusBarsPadding()
                         .navigationBarsPadding()
@@ -2472,33 +2493,36 @@ fun SketchScreen(
             val ss = remaining % 60
             val timeFormatted = String.format(Locale.ROOT, "%02d:%02d", mm, ss)
             Surface(
-                color = EsquisseColors.StudioFloatingBg,
+                color = EsquisseColors.StationeryCard,
                 shape = RoundedCornerShape(20.dp),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .statusBarsPadding()
+                    .safeDrawingPadding()
                     .padding(top = 12.dp, end = 14.dp)
-                    .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(20.dp)),
+                    .border(1.dp, EsquisseColors.StationeryBorder, RoundedCornerShape(20.dp)),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                 ) {
-                    Text(
-                        text = timeFormatted,
-                        color = EsquisseColors.StudioAccent,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    Column {
+                        Text(
+                            text = stringResource(R.string.free_sketch_title),
+                            color = EsquisseColors.StationeryInk,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(timeFormatted, color = EsquisseColors.StationeryMuted, fontSize = 12.sp)
+                    }
                     IconButton(
                         onClick = { freeSketchRemainingSec = null },
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = stringResource(R.string.free_sketch_stop),
-                            tint = EsquisseColors.StudioMutedLight,
+                            tint = EsquisseColors.StationeryInk,
                             modifier = Modifier.size(16.dp),
                         )
                     }
@@ -2810,20 +2834,36 @@ private fun ToolButton(
     contentDescription: String,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    label: String? = null,
     icon: @Composable (tint: Color) -> Unit,
 ) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(48.dp)
+            .heightIn(min = 48.dp)
+            .widthIn(min = 48.dp)
             .clip(CircleShape)
+            .background(if (label != null) EsquisseColors.StudioFloatingElevated else Color.Transparent)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
+                role = Role.Button,
             )
-            .semantics { this.contentDescription = contentDescription },
+            .then(if (label == null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier),
     ) {
-        icon(if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault)
+        val tint = if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault
+        if (label == null) {
+            icon(tint)
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                icon(tint)
+                Text(label, color = tint, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 
@@ -2834,6 +2874,7 @@ private fun VerticalTrackSlider(
     stepForHaptic: Float,
     label: String,
     haptic: HapticFeedback,
+    trackLength: Dp,
     fractionToValue: (Float) -> Float = { f ->
         val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1e-4f)
         valueRange.start + f.coerceIn(0f, 1f) * span
@@ -2854,7 +2895,7 @@ private fun VerticalTrackSlider(
     Box(
         modifier = Modifier
             .width(48.dp)
-            .height(132.dp)
+            .height(trackLength)
             .semantics { contentDescription = label }
             .pointerInput(valueRange, fractionToValue) {
                 detectVerticalDragGestures(

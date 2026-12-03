@@ -78,9 +78,10 @@
     <string name="slider_opacity">Opacity</string>
 
     <string name="atelier_button_cd">Studio tools</string>
-    <string name="free_sketch_title">Free Sketch mode</string>
+    <string name="free_sketch_title">Free sketch</string>
     <string name="free_sketch_desc">Hides controls and disables undo until the timer ends.</string>
     <string name="free_sketch_minutes_fmt">%d min</string>
+    <string name="atelier_workspace_label">Studio</string>
     <string name="free_sketch_stop">Stop free sketch</string>
 
     <string name="stylus_only_title">Stylus only to draw</string>
@@ -94,7 +95,7 @@
     <string name="settings_language_system">Auto</string>
     <string name="help_gestures_button">Help → Gestures</string>
 
-    <string name="onboarding_subtitle">A calm sketchbook with no cluttered screen.</string>
+    <string name="onboarding_subtitle">Start on a sheet saved on this device. The gesture guide is optional.</string>
     <string name="onboarding_hand_question">I hold the tablet with my…</string>
     <string name="onboarding_hand_right">Right hand</string>
     <string name="onboarding_hand_right_desc">Sliders on the left edge</string>
@@ -105,20 +106,21 @@
     <string name="onboarding_tool_finger_desc">Gentle smoothing and natural taper</string>
     <string name="onboarding_tool_stylus">Pressure stylus</string>
     <string name="onboarding_tool_stylus_desc">Hardware pressure and tilt</string>
-    <string name="onboarding_skip">Skip</string>
-    <string name="onboarding_start">Start</string>
+    <string name="onboarding_skip">Draw without the guide</string>
+    <string name="onboarding_start">Try the gestures</string>
 
     <string name="sandbox_step_stroke">Draw a stroke</string>
     <string name="sandbox_step_undo">Tap with 2 fingers to undo</string>
     <string name="sandbox_step_transform">Pinch with 2 fingers to zoom / rotate</string>
-    <string name="sandbox_done">Let\'s go</string>
+    <string name="sandbox_help">Gesture help</string>
+    <string name="sandbox_done">Continue</string>
 
     <string name="icebreaker_title">Your first sheet is ready</string>
     <string name="icebreaker_subtitle">Choose how you would like to start on this sheet.</string>
     <string name="icebreaker_blank">Tinted blank sheet</string>
     <string name="icebreaker_blank_desc">Soft paper grain with no guide</string>
-    <string name="icebreaker_warm">Break the ice</string>
-    <string name="icebreaker_warm_desc">Light overlay outside document, clearable in one gesture</string>
+    <string name="icebreaker_warm">Start with a prompt</string>
+    <string name="icebreaker_warm_desc">A light guide you can remove at any time</string>
     <string name="icebreaker_clear_hint">Swipe or tap to clear guide</string>
     <string name="icebreaker_clear_action">Clear guide</string>
 
@@ -647,7 +649,7 @@
     <string name="tool_desc_history">Rewind the drawing, make a video, start a variant</string>
     <string name="tool_desc_variants">All the versions of this drawing, like Git branches</string>
     <string name="tool_desc_animation">Frame-by-frame animation with onion skin</string>
-    <string name="tool_desc_free_sketch">3 minutes without undo, against perfectionism</string>
+    <string name="tool_desc_free_sketch">Draw for three minutes with the tools hidden and undo paused</string>
     <string name="guides_title">Guides</string>
     <string name="trace_title">Tracing</string>
     <string name="trace_pick_title">Which sheet to trace?</string>
