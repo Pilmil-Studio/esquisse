@@ -769,17 +769,22 @@ int HistoryPreviewCache::forkLayer(int step, int layerId) {
     return owner_.commitForkLayer(rec);
 }
 
-int HistoryPreviewCache::canSelectiveUndo(int step) {
-    if (reloadJournalIfChanged() != ES_OK) {
+std::uint32_t HistoryPreviewCache::selectiveUndoTarget(int step, std::size_t& startIdx) {
+    if (reloadJournalIfChanged() != ES_OK || step <= 0 || step > static_cast<int>(stepEnd_.size())) {
         return 0;
     }
-    if (step <= 0 || step > static_cast<int>(stepEnd_.size())) {
-        return 0;
-    }
-    const std::size_t startIdx = (step == 1) ? 0u : stepEnd_[static_cast<std::size_t>(step - 2)];
-    const std::size_t endIdx = stepEnd_[static_cast<std::size_t>(step - 1)];
-    if (endIdx <= startIdx || endIdx > records_.size()) {
-        return 0;
+    const auto index = static_cast<std::size_t>(step - 1);
+    const auto previousEnd = index == 0 ? 0u : stepEnd_[index - 1];
+    const auto endIdx = stepEnd_[index];
+    if (endIdx <= previousEnd || endIdx > records_.size()) return 0;
+
+    // Un trait annulé ou une commande intermédiaire peut précéder le trait validé dans la même étape.
+    startIdx = endIdx - 1;
+    if (records_[startIdx].type == RecordType::STROKE_END) {
+        while (startIdx > previousEnd && records_[startIdx].type != RecordType::STROKE_BEGIN) {
+            --startIdx;
+        }
+        if (records_[startIdx].type != RecordType::STROKE_BEGIN) return 0;
     }
     const JournalRecord& head = records_[startIdx];
     std::uint32_t targetLayer = 0;
@@ -819,39 +824,19 @@ int HistoryPreviewCache::canSelectiveUndo(int step) {
     default:
         return 0;
     }
-    // Vérifier que le calque existe toujours dans le document actif.
-    if (owner_.findLayerIndex(targetLayer) < 0) {
-        return 0;
-    }
-    return 1;
+    return owner_.findLayerIndex(targetLayer) >= 0 ? targetLayer : 0;
+}
+
+int HistoryPreviewCache::canSelectiveUndo(int step) {
+    std::size_t startIdx = 0;
+    return selectiveUndoTarget(step, startIdx) != 0 ? 1 : 0;
 }
 
 int HistoryPreviewCache::selectiveUndo(int step) {
-    if (canSelectiveUndo(step) != 1) {
-        return ES_ERR_STATE;
-    }
-    const std::size_t startIdx = (step == 1) ? 0u : stepEnd_[static_cast<std::size_t>(step - 2)];
-    const std::size_t endIdx = stepEnd_[static_cast<std::size_t>(step - 1)];
-
-    std::uint32_t targetLayer = 0;
-    const JournalRecord& head = records_[startIdx];
-    if (head.type == RecordType::STROKE_BEGIN) {
-        StrokeBeginPayload sb{};
-        decodeStrokeBegin(head.payload, sb);
-        targetLayer = sb.layerId;
-    } else if (head.type == RecordType::FILL) {
-        FillPayload fp{};
-        decodeFill(head.payload, fp);
-        targetLayer = fp.layerId;
-    } else if (head.type == RecordType::TRANSFORM) {
-        TransformRecord tr{};
-        decodeTransform(head.payload, tr);
-        targetLayer = tr.layerId;
-    } else if (head.type == RecordType::SELECTION_ERASE) {
-        SelectionEraseRecord sr{};
-        decodeSelectionErase(head.payload, sr);
-        targetLayer = sr.layerId;
-    }
+    std::size_t startIdx = 0;
+    const auto targetLayer = selectiveUndoTarget(step, startIdx);
+    if (targetLayer == 0) return ES_ERR_STATE;
+    const auto endIdx = stepEnd_[static_cast<std::size_t>(step - 1)];
 
     int rc = ES_OK;
     if (!engine_) {
