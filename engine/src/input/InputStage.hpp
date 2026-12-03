@@ -50,6 +50,10 @@ struct InputProfile {
     float stillCatchUpRadiusDp = 1.35f;
     float stillMaxDriftPxPerSec = 14.0f;
 
+    // --- Lissage spatial par longueur d'arc (dp d'écran, 0 = désactivé) ---
+    // Complète le 1€ Filter sur les gestes lents et courbes sans retard temporel croissant à l'arrêt.
+    float arcSmoothDp = 0.0f;
+
     // --- Préservation des sommets et micro-arrêts ---
     float cornerAngleDeg = 60.0f;
     float cornerMinPrevSpeedPxPerSec = 100.0f; // évite de déclencher sur du bruit lent
@@ -175,6 +179,7 @@ private:
     void addStep(const RawSample& s, bool allowHoldCatchUp, std::vector<StrokeSample>& out);
     void resetNotch(float sx, float sy) noexcept;
     void filterTremorNotch(float rawSx, float rawSy, double dtSec, float& outSx, float& outSy) noexcept;
+    void filterArcLength(float sx, float sy, float& outSx, float& outSy) noexcept;
     void updateStillWindow(const RawSample& s) noexcept;
     void screenToCanvas(float sx, float sy, float& cx, float& cy) const noexcept;
     void updateTouchMajorRange(float touchMajor) noexcept;
@@ -264,6 +269,18 @@ private:
     double notchIc2X_ = 0.0;
     double notchIc1Y_ = 0.0;
     double notchIc2Y_ = 0.0;
+
+    // Moyenne mobile spatiale pondérée par longueur d'arc (tampon circulaire fixe, zéro allocation).
+    struct ArcSample {
+        float sx = 0.0f;
+        float sy = 0.0f;
+        float arc = 0.0f;
+    };
+    static constexpr int kArcWindowCap = 16;
+    ArcSample arcWindow_[kArcWindowCap]{};
+    int arcHead_ = 0;
+    int arcCount_ = 0;
+    float arcTotal_ = 0.0f;
 
     // Fenêtre glissante de détection d'immobilité (rattrapage sans bruit vers la moyenne du doigt).
     std::deque<RawSample> stillWindow_;

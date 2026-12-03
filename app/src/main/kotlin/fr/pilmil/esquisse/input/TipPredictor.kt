@@ -2,8 +2,11 @@ package fr.pilmil.esquisse.input
 
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.engine.RawSampleBuffer
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.min
+import kotlin.math.sin
 
 /**
  * Prédit la pointe du trait, pour l'affichage seulement (rien n'entre dans le dessin enregistré).
@@ -118,20 +121,41 @@ class TipPredictor {
         val recent = hypot(rx, ry)
 
         var target = 0f
+        var dirX = if (speed > 1e-6f) vx / speed else 0f
+        var dirY = if (speed > 1e-6f) vy / speed else 0f
         if (speed > SLOW_SPEED && recent > 0f) {
             val moving = ((speed - SLOW_SPEED) / (FULL_SPEED - SLOW_SPEED)).coerceIn(0f, 1f)
-            val cos = (vx * rx + vy * ry) / (speed * recent)
-            val straight = ((cos - MIN_COS) / (1f - MIN_COS)).coerceIn(0f, 1f)
+            val dot = vx * rx + vy * ry
+            val cosAngle = dot / (speed * recent)
+            val straight = ((cosAngle - MIN_COS) / (1f - MIN_COS)).coerceIn(0f, 1f)
             val steady = min(1f, recent / speed)
             val age = (frameMs - newestT).toFloat()
             val fresh = ((STALE_END_MS - age) / (STALE_END_MS - STALE_START_MS)).coerceIn(0f, 1f)
             target = moving * straight * steady * steady * fresh
+
+            // Extrapolation curviligne amortie : en courbe douce, on part de la tangente récente
+            // et on applique la demi-rotation angulaire sur l'horizon pour suivre l'arc sans tangenter.
+            if (cosAngle >= MIN_COS) {
+                val cross = vx * ry - vy * rx
+                val dTheta = atan2(cross.toDouble(), dot.toDouble()).toFloat()
+                val dtAngle = (-0.5f * recentDt - meanT.toFloat()).coerceAtLeast(4f)
+                val omega = (dTheta / dtAngle).coerceIn(-MAX_OMEGA, MAX_OMEGA)
+                val horizonEst = (frameMs + LEAD_MS - newestT).coerceIn(0.0, MAX_HORIZON_MS).toFloat()
+                val rot = omega * (0.5f * recentDt + 0.5f * horizonEst)
+                val rxN = rx / recent
+                val ryN = ry / recent
+                val c = cos(rot)
+                val s = sin(rot)
+                dirX = rxN * c - ryN * s
+                dirY = rxN * s + ryN * c
+            }
         }
         gain = min(target, gain + GAIN_RISE)
 
         val horizon = (frameMs + LEAD_MS - newestT).coerceIn(0.0, MAX_HORIZON_MS)
-        var dx = vx * gain * horizon.toFloat()
-        var dy = vy * gain * horizon.toFloat()
+        val dist = speed * gain * horizon.toFloat()
+        var dx = dirX * dist
+        var dy = dirY * dist
         val length = hypot(dx, dy)
         if (length < MIN_STEP_PX) return
         if (length > MAX_STEP_PX) {
@@ -162,6 +186,7 @@ class TipPredictor {
         private const val SLOW_SPEED = 0.08f // px/ms
         private const val FULL_SPEED = 0.4f
         private const val MIN_COS = 0.8f
+        private const val MAX_OMEGA = 0.02f // rad/ms
         private const val STALE_START_MS = 24f
         private const val STALE_END_MS = 48f
         private const val GAIN_RISE = 0.25f

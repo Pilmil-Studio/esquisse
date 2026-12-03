@@ -1037,5 +1037,53 @@ TEST(InputStageTest, RulerEllipseSnap) {
     EXPECT_NEAR(ex * ex + ey * ey, 1.0f, 0.01f);
 }
 
+TEST(InputStageTest, ArcLengthSmoothReducesSlowJitterWithoutRoundingCorners) {
+    const double dt = 1000.0 / 120.0;
+    InputProfile withoutArc = InputProfile::fromStabilization(0.25f);
+    withoutArc.arcSmoothDp = 0.0f;
+    InputProfile withArc = withoutArc;
+    withArc.arcSmoothDp = 3.0f;
+
+    auto measureSlowRms = [&](const InputProfile& prof) {
+        InputStage stage;
+        stage.begin(makeRaw(40.0f, 120.0f, 0.0), prof, kIdentityView, kSmT510DpPerPx);
+        std::vector<StrokeSample> out;
+        for (int i = 1; i <= 120; ++i) {
+            const double tMs = i * dt;
+            const float x = 40.0f + 0.25f * static_cast<float>(tMs);
+            const float jitterY = ((i % 2 == 0) ? 1.0f : -1.0f) * 0.9f;
+            stage.add(makeRaw(x, 120.0f + jitterY, tMs), out);
+        }
+        stage.end();
+        double sq = 0.0;
+        std::size_t count = 0;
+        for (std::size_t i = out.size() / 4u; i < out.size(); ++i) {
+            const double dy = static_cast<double>(out[i].y) - 120.0;
+            sq += dy * dy;
+            ++count;
+        }
+        return std::sqrt(sq / static_cast<double>(std::max<std::size_t>(1, count)));
+    };
+
+    const double rmsNoArc = measureSlowRms(withoutArc);
+    const double rmsWithArc = measureSlowRms(withArc);
+    EXPECT_LT(rmsWithArc, rmsNoArc);
+
+    // Sommet à 90° préservé malgré arcSmoothDp > 0 (la fenêtre est réinitialisée sur le coin).
+    InputStage cornerStage;
+    cornerStage.begin(makeRaw(20.0f, 20.0f, 0.0), withArc, kIdentityView, kSmT510DpPerPx);
+    std::vector<StrokeSample> cornerOut;
+    double t = dt;
+    for (int i = 1; i <= 20; ++i, t += dt) {
+        cornerStage.add(makeRaw(20.0f + static_cast<float>(i) * 8.0f, 20.0f, t), cornerOut);
+    }
+    for (int i = 1; i <= 20; ++i, t += dt) {
+        cornerStage.add(makeRaw(180.0f, 20.0f + static_cast<float>(i) * 8.0f, t), cornerOut);
+    }
+    cornerStage.flushPending(cornerOut);
+    cornerStage.end();
+    EXPECT_LT(minDistanceToPolyline(180.0f, 20.0f, cornerOut), 2.0f);
+}
+
 } // namespace
 } // namespace esquisse
