@@ -97,6 +97,8 @@ data class CarnetMeta(
     }
 }
 
+data class LayerFolder(val id: String, val name: String, val layerIds: List<Int>)
+
 data class FeuilletMeta(
     val id: String,
     val title: String,
@@ -136,6 +138,7 @@ data class FeuilletMeta(
     /** Décalque : feuillet affiché en transparence par-dessus la toile (null : aucun), opacité 0..1. */
     val traceSheetId: String? = null,
     val traceOpacity: Float = 0.35f,
+    val layerFolders: List<LayerFolder> = emptyList(),
 ) {
     val isVariant: Boolean get() = parentId != null
 }

@@ -27,14 +27,18 @@ import fr.pilmil.esquisse.export.PdfNotebookExporter
 import fr.pilmil.esquisse.export.PdfSheetInput
 import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.library.LibraryRepository
+import fr.pilmil.esquisse.library.LayerFolder
 import fr.pilmil.esquisse.library.PaperTexture
 import fr.pilmil.esquisse.prefs.UserPrefsData
 import fr.pilmil.esquisse.timelapse.TimelapseEncoder
 import fr.pilmil.esquisse.timelapse.TimelapseFrameSource
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.ByteBuffer
@@ -269,7 +273,7 @@ class AtelierController(
         refreshLayers()
     }
 
-    fun addLayer() {
+    fun addLayer(folderId: String? = null) {
         val activeId = activeLayerId
         layerOp(success = R.string.fb_layer_added) { e ->
             val list = e.layers()
@@ -277,7 +281,10 @@ class AtelierController(
             val rc = e.layerAdd(LayerListModel.insertAbove(activeIdx, list.size))
             if (rc > 0) {
                 e.layerSetActive(rc)
-                postMain { activeLayerId = rc }
+                postMain {
+                    activeLayerId = rc
+                    if (folderId != null) moveLayerToFolder(rc, folderId)
+                }
             }
             rc
         }
@@ -307,6 +314,14 @@ class AtelierController(
         layers = layers.map { if (it.id == layer.id) layer else it }
         layerOp { e ->
             e.layerSetProps(layer.id, layer.opacity, layer.blendMode, layer.visible, layer.alphaLock, layer.clip)
+        }
+    }
+
+    fun setLayerOpacity(id: Int, opacity: Float) {
+        layerOp { e ->
+            val layer = e.layers().firstOrNull { it.id == id } ?: return@layerOp EsquisseConstants.ES_ERR_ARGUMENT
+            if (layer.opacity == opacity) return@layerOp EsquisseConstants.ES_OK
+            e.layerSetProps(id, opacity, layer.blendMode, layer.visible, layer.alphaLock, layer.clip)
         }
     }
 
@@ -375,6 +390,46 @@ class AtelierController(
     /** Calques absents du timelapse MP4. */
     var timelapseHiddenLayers by mutableStateOf(feuillet.meta.timelapseHiddenLayers.toSet())
         private set
+
+    private val folderWriteLock = Mutex()
+
+    var layerFolders by mutableStateOf(initialMeta.layerFolders)
+        private set
+
+    fun createLayerFolder(name: String): String? {
+        val clean = name.trim().take(60)
+        if (clean.isEmpty()) return null
+        val id = java.util.UUID.randomUUID().toString()
+        saveLayerFolders(layerFolders + LayerFolder(id, clean, emptyList()))
+        return id
+    }
+
+    fun renameLayerFolder(id: String, name: String) {
+        val clean = name.trim().take(60)
+        if (clean.isNotEmpty()) saveLayerFolders(layerFolders.map { if (it.id == id) it.copy(name = clean) else it })
+    }
+
+    fun removeLayerFolder(id: String) {
+        saveLayerFolders(layerFolders.filterNot { it.id == id })
+    }
+
+    fun moveLayerToFolder(layerId: Int, folderId: String?) {
+        if (folderId != null && layerFolders.none { it.id == folderId }) return
+        saveLayerFolders(layerFolders.map { folder ->
+            val members = folder.layerIds - layerId
+            folder.copy(layerIds = if (folder.id == folderId) members + layerId else members)
+        })
+    }
+
+    private fun saveLayerFolders(folders: List<LayerFolder>) {
+        if (folders == layerFolders) return
+        layerFolders = folders
+        ioScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            folderWriteLock.withLock {
+                withContext(Dispatchers.IO) { repo.saveLayerFolders(feuillet.dir, folders) }
+            }
+        }
+    }
 
     val activeLayerLocked: Boolean get() = activeLayerId in lockedLayers
 
