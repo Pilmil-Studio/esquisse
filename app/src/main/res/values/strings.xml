@@ -689,4 +689,6 @@
     <string name="sheet_sort_manual">My order</string>
     <string name="sheet_reorder">Reorder the sheets…</string>
     <string name="sheet_reorder_hint">Long-press a sheet (or its handle) and drag it. Variants follow their original.</string>
+    <string name="slider_bar_move">Move the size and opacity bar</string>
+    <string name="tip_slider_dock">The size and opacity bar can go anywhere: drag it by its handle, it snaps to the nearest edge.</string>
 </resources>
