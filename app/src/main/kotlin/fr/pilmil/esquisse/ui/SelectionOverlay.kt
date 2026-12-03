@@ -89,10 +89,13 @@ fun SelectionOverlay(
     val transformVersion = controller.transformVersion
     val gesture = controller.transform
 
-    fun project(x: Float, y: Float): Offset {
-        val p = transform.canvasToScreen(x, y)
-        return Offset(if (mirror) boxSize.width - p.x else p.x, p.y)
+    val canvasToScreen = remember(transform, mirror, boxSize.width) {
+        FloatArray(9).also { transform.writeCanvasToScreenMatrix(it, if (mirror) boxSize.width.toFloat() else null) }
     }
+    fun project(x: Float, y: Float): Offset = Offset(
+        canvasToScreen[0] * x + canvasToScreen[1] * y + canvasToScreen[2],
+        canvasToScreen[3] * x + canvasToScreen[4] * y + canvasToScreen[5],
+    )
 
     val antsPath = remember(modelVersion, transform, mirror, boxSize, canvasW, canvasH, gesture == null) {
         val path = Path()

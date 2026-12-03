@@ -147,15 +147,15 @@ class TransformGesture(
 
     /** Coins du cadre (haut-gauche, haut-droit, bas-droit, bas-gauche) dans [out] (8 flottants). */
     fun writeCorners(out: FloatArray) {
-        val ex = cos(angle)
-        val ey = sin(angle)
+        val m = FloatArray(6)
+        writeMatrix(m)
         for (i in 0 until 4) {
-            val signX = if (i == 0 || i == 3) -1 else 1
-            val signY = if (i < 2) -1 else 1
-            val lx = signX * halfW()
-            val ly = signY * halfH()
-            out[2 * i] = (centerX + ex * lx - ey * ly).toFloat()
-            out[2 * i + 1] = (centerY + ey * lx + ex * ly).toFloat()
+            // Le miroir du contenu échange les coins gauche/droite. Garder l'ordre visuel des poignées.
+            val left = (i == 0 || i == 3) != mirrored
+            val x = if (left) frameX else frameX + frameW
+            val y = if (i < 2) frameY else frameY + frameH
+            out[2 * i] = m[0] * x + m[2] * y + m[4]
+            out[2 * i + 1] = m[1] * x + m[3] * y + m[5]
         }
     }
 
