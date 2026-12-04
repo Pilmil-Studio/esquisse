@@ -454,6 +454,10 @@ int es_export_animation_gif(es_engine* e, const char* path, int max_side,
     });
 }
 
+int es_layer_copy_group(es_engine* e, const int32_t* ids, int count, const char* name) {
+    return guardCall(e, [&](esquisse::Engine& eng) { return eng.copyLayerGroup(ids, count, name); });
+}
+
 int es_layer_duplicate(es_engine* e, int id) {
     return guardCall(e, [=](esquisse::Engine& eng) { return eng.duplicateLayer(id); });
 }

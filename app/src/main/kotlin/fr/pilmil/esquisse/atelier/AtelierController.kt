@@ -420,6 +420,11 @@ class AtelierController(
         if (clean.isNotEmpty()) saveLayerFolders(layerFolders.map { if (it.id == id) it.copy(name = clean) else it })
     }
 
+    fun copyFolderComposite(folder: LayerFolder) {
+        val members = layers.filter { it.id in folder.layerIds }.map { it.id }.toIntArray()
+        layerOp(success = R.string.fb_folder_composite) { it.layerCopyGroup(members, folder.name) }
+    }
+
     fun removeLayerFolder(id: String) {
         saveLayerFolders(layerFolders.filterNot { it.id == id })
     }
