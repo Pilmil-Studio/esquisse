@@ -82,6 +82,8 @@ object EsquisseConstants {
     const val TRANSFORM_MIN_SCALE = 1f / 256f
     const val TRANSFORM_MAX_SCALE = 256f
 
+    const val BRUSH_TIP_FLAT = 1
+    const val BRUSH_TIP_SQUARE = 2
     const val BRUSH_TIP_DRY = 3
 
     const val SAMPLE_FLOAT_STRIDE = 6

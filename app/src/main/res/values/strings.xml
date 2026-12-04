@@ -52,7 +52,11 @@
     <string name="brush_editor_advanced">Advanced settings</string>
     <string name="brush_editor_scatter">Scatter</string>
     <string name="brush_editor_tilt">Tilt response</string>
-    <string name="brush_editor_dry_tip">Dry brush tip</string>
+    <string name="brush_editor_tip">Tip shape</string>
+    <string name="brush_tip_default">Preset</string>
+    <string name="brush_tip_flat">Flat bristles</string>
+    <string name="brush_tip_square">Square pastel</string>
+    <string name="brush_editor_dry_tip">Dry</string>
     <string name="brush_editor_aspect">Flatness</string>
     <string name="brush_editor_reset">Reset to defaults</string>
     <string name="brush_action_edit">Edit</string>
