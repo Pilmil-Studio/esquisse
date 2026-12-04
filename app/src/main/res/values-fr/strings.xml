@@ -51,7 +51,11 @@
     <string name="brush_editor_advanced">Réglages avancés</string>
     <string name="brush_editor_scatter">Dispersion</string>
     <string name="brush_editor_tilt">Inclinaison</string>
-    <string name="brush_editor_dry_tip">Embout de brosse sèche</string>
+    <string name="brush_editor_tip">Forme de l’embout</string>
+    <string name="brush_tip_default">D’origine</string>
+    <string name="brush_tip_flat">Poils plats</string>
+    <string name="brush_tip_square">Pastel carré</string>
+    <string name="brush_editor_dry_tip">Sec</string>
     <string name="brush_editor_aspect">Aplatissement</string>
     <string name="brush_editor_reset">Valeurs d’origine</string>
     <string name="brush_action_edit">Modifier</string>
