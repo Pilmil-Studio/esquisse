@@ -168,7 +168,7 @@ public:
 
     // --- Actions complémentaires sur les calques (v2.6) ---
     int duplicateLayer(int id);
-    int copyLayerGroup(const std::int32_t* ids, int count, const char* name);
+    int copyLayerGroup(const std::int32_t* ids, int count, const char* name, float opacity, int blendMode);
     int mergeLayerDown(int id);
     int clearLayer(int id);
     int flipLayer(int id, bool horizontal);
@@ -308,6 +308,7 @@ private:
     bool backendReady() const noexcept;
     int findLayerIndex(std::uint32_t id) const noexcept;
     int findClipBaseIndex(int layerIndex) const noexcept;
+    static bool isValidBlendMode(int mode) noexcept;
     bool layerVisible(const LayerState& layer) const noexcept;
     bool needsFinalMode(int activeIdx) const noexcept;
     void renumberLayers() noexcept;

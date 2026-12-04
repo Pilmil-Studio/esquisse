@@ -258,6 +258,7 @@
     <string name="layer_opacity_fmt">Opacity %d%%</string>
     <string name="layer_drag">Move the layer</string>
     <string name="layer_folder_composite">Create composite layer</string>
+    <string name="layer_folder_composite_hidden">The new layer starts hidden. Show it in the layer list to see the result.</string>
     <string name="layer_folder_composite_sequence">Put the layers next to each other, with clipping bases in the folder.</string>
     <string name="fb_folder_composite">Composite created as a hidden layer</string>
     <string name="layer_folders_all">All layers</string>
