@@ -766,6 +766,11 @@ ES_JNI(jint, nativeHistoryForkLayer)(JNIEnv*, jobject, jlong handle, jint step, 
     return e != nullptr ? es_history_fork_layer(e, step, layerId) : ES_ERR_ARGUMENT;
 }
 
+ES_JNI(jint, nativeHistoryStrokeAt)(JNIEnv*, jobject, jlong handle, jfloat x, jfloat y, jfloat tolerance) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_history_stroke_at(e, x, y, tolerance) : 0;
+}
+
 ES_JNI(jint, nativeHistoryCanSelectiveUndo)(JNIEnv*, jobject, jlong handle, jint step) {
     es_engine* e = engineOf(handle);
     return e != nullptr ? es_history_can_selective_undo(e, step) : 0;

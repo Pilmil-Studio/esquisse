@@ -670,6 +670,8 @@ class EsquisseEngine(
     }
 
     fun historyForkLayer(step: Int, layerId: Int): Int = callInt { nativeHistoryForkLayer(it, step, layerId) }
+    fun historyStrokeAt(x: Float, y: Float, tolerance: Float): Int = callInt { nativeHistoryStrokeAt(it, x, y, tolerance) }
+
     fun historyCanSelectiveUndo(step: Int): Boolean = callInt { nativeHistoryCanSelectiveUndo(it, step) } == 1
     fun historySelectiveUndo(step: Int): Int = callInt { nativeHistorySelectiveUndo(it, step) }
 
@@ -985,6 +987,7 @@ class EsquisseEngine(
     private external fun nativeHistoryFork(handle: Long, step: Int, destDir: String): Int
     private external fun nativeHistoryMarkers(handle: Long): IntArray
     private external fun nativeHistoryForkLayer(handle: Long, step: Int, layerId: Int): Int
+    private external fun nativeHistoryStrokeAt(handle: Long, x: Float, y: Float, tolerance: Float): Int
     private external fun nativeHistoryCanSelectiveUndo(handle: Long, step: Int): Int
     private external fun nativeHistorySelectiveUndo(handle: Long, step: Int): Int
     private external fun nativeTimelapseSetHiddenLayers(handle: Long, ids: IntArray): Int

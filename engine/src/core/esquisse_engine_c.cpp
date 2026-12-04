@@ -418,6 +418,10 @@ int es_history_fork_layer(es_engine* e, int step, int layer_id) {
     });
 }
 
+int es_history_stroke_at(es_engine* e, float x, float y, float tolerance) {
+    return guardCall(e, [&](esquisse::Engine& eng) { return eng.historyStrokeAt(x, y, tolerance); });
+}
+
 int es_history_can_selective_undo(es_engine* e, int step) {
     return guardCall(e, [=](esquisse::Engine& eng) {
         return eng.historyCanSelectiveUndo(step);
