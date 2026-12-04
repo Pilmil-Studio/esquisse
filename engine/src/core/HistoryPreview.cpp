@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstdlib>
+#include <cmath>
 #include <cstring>
 #include <deque>
 #include <dirent.h>
@@ -14,6 +15,7 @@
 #include "doc/posix_io.hpp"
 #include "lz4/lz4.h"
 #include "render_cpu/CpuRenderBackend.hpp"
+#include "render_cpu/PixelMath.hpp"
 #include "tiles/TileConstants.hpp"
 
 namespace esquisse {
@@ -825,6 +827,69 @@ std::uint32_t HistoryPreviewCache::selectiveUndoTarget(int step, std::size_t& st
         return 0;
     }
     return owner_.findLayerIndex(targetLayer) >= 0 ? targetLayer : 0;
+}
+
+int HistoryPreviewCache::strokeAt(float x, float y, float tolerance) {
+    if (reloadJournalIfChanged() != ES_OK) return 0;
+    const auto activeId = owner_.activeLayerId_;
+    const int activeIndex = owner_.findLayerIndex(activeId);
+    if (activeIndex < 0) return 0;
+    const auto& layer = owner_.layers_[static_cast<std::size_t>(activeIndex)];
+    if (!layer.visible || layer.opacity <= 0.f || layer.alpha_lock || layer.clip) return 0;
+
+    // Chercher dans la fin du journal. Les opérations raster ultérieures peuvent déplacer ou masquer un trait.
+    constexpr std::size_t maxSteps = 64;
+    constexpr std::size_t maxSamples = 2048;
+    constexpr float maxArc = 8192.f;
+    const auto first = stepEnd_.size() > maxSteps ? stepEnd_.size() - maxSteps : 0u;
+    std::vector<StrokeSample> chunk;
+    std::vector<BrushSample> samples;
+    for (std::size_t step = stepEnd_.size(); step > first; --step) {
+        const auto end = stepEnd_[step - 1];
+        const auto previous = step == 1 ? 0u : stepEnd_[step - 2];
+        if (end <= previous) return 0;
+        const auto& terminal = records_[end - 1];
+        if (terminal.type == RecordType::LAYER_OP) {
+            LayerOpPayload op{};
+            if (!decodeLayerOp(terminal.payload, op)) return 0;
+            if (op.op == LayerOpKind::SetActive || op.op == LayerOpKind::SetName ||
+                op.op == LayerOpKind::Add || op.op == LayerOpKind::Move) continue;
+        }
+        if (terminal.type != RecordType::STROKE_END) return 0;
+        std::size_t begin = end - 1;
+        while (begin > previous && records_[begin].type != RecordType::STROKE_BEGIN) --begin;
+        StrokeBeginPayload stroke{};
+        if (records_[begin].type != RecordType::STROKE_BEGIN ||
+            !decodeStrokeBegin(records_[begin].payload, stroke)) return 0;
+        if (stroke.layerId != activeId) continue;
+        if (stroke.params.erase || !stroke.selection.whole || stroke.symmetryMode != ES_SYM_NONE ||
+            stroke.preset == ES_BRUSH_SMUDGE || stroke.preset == ES_BRUSH_WATERCOLOR || stroke.params.mixRatio > 0.f) return 0;
+        if (stroke.opacity <= 0.f) continue;
+
+        samples.clear();
+        float arc = 0.f;
+        for (auto i = begin + 1; i < end - 1; ++i) {
+            const auto& record = records_[i];
+            if (record.type != RecordType::STROKE_SAMPLES ||
+                record.payload.size() > maxSamples * 24u + 8u ||
+                !decodeStrokeSamples(record.payload, chunk) || chunk.size() > maxSamples - samples.size()) return 0;
+            for (const auto& p : chunk) {
+                if (!samples.empty()) arc += std::hypot(p.x - samples.back().x, p.y - samples.back().y);
+                if (arc > maxArc) return 0;
+                samples.push_back(BrushSample{p.x, p.y, p.t, p.pressure, p.tilt, p.orientation});
+            }
+        }
+        const auto dabs = buildStroke(stroke.params, stroke.seed, samples.data(), static_cast<int>(samples.size()));
+        for (const auto& dab : dabs) {
+            const float dx = x - dab.x;
+            const float dy = y - dab.y;
+            const float reach = dabBoundsRadius(dab) + tolerance;
+            if (std::abs(dx) > reach || std::abs(dy) > reach || dab.flow <= 0.f) continue;
+            const auto frame = pixel_math::makeDabFrame(dab);
+            if (pixel_math::dabDistance(frame, dx, dy) <= dab.radius + tolerance) return static_cast<int>(step);
+        }
+    }
+    return 0;
 }
 
 int HistoryPreviewCache::canSelectiveUndo(int step) {

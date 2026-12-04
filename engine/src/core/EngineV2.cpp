@@ -3594,6 +3594,15 @@ int Engine::historyForkLayer(int step, int layerId) {
     return historyPreview_->forkLayer(step, layerId);
 }
 
+int Engine::historyStrokeAt(float x, float y, float tolerance) {
+    if (!docOpen_ || strokeActive_ || transform_.active || !deferredReplay_.empty() ||
+        !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(tolerance) ||
+        x < 0 || y < 0 || x >= cfg_.canvas_w || y >= cfg_.canvas_h) return 0;
+    flushAndCollectReadbacks();
+    if (!historyPreview_) historyPreview_ = std::make_unique<HistoryPreviewCache>(*this);
+    return historyPreview_->strokeAt(x, y, std::clamp(tolerance, 0.f, 24.f));
+}
+
 int Engine::historyCanSelectiveUndo(int step) {
     if (!docOpen_ || !tileStore_) {
         return 0;

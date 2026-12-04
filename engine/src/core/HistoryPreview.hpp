@@ -39,6 +39,7 @@ public:
     int preview(int step, int maxSide, std::uint8_t* out, int* outW, int* outH);
     int markers(std::vector<es_history_marker>& out);
     int forkLayer(int step, int layerId);
+    int strokeAt(float x, float y, float tolerance);
     int canSelectiveUndo(int step);
     int selectiveUndo(int step);
 
