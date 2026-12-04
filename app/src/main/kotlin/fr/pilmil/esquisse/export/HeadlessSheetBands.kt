@@ -5,6 +5,7 @@ import fr.pilmil.esquisse.engine.EsquisseEngine
 import fr.pilmil.esquisse.engine.EsquisseFiles
 import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.library.LibraryRepository
+import fr.pilmil.esquisse.library.PaperTexture
 import fr.pilmil.esquisse.library.SheetOrganizer
 import kotlin.math.roundToInt
 
@@ -12,7 +13,8 @@ import kotlin.math.roundToInt
  * Feuillet fermé lu par bandes sur un moteur sans écran : ouvert à la première bande, refermé après la dernière.
  * Un seul thread de travail.
  */
-class HeadlessSheetBands(private val dir: String) : BandSource {
+class HeadlessSheetBands(private val sheet: FeuilletEntry) : BandSource {
+    private val dir = sheet.dir.absolutePath
     private val size = EsquisseFiles.readDocSize(dir)
     override val width: Int get() = size?.first ?: 0
     override val height: Int get() = size?.second ?: 0
@@ -25,6 +27,9 @@ class HeadlessSheetBands(private val dir: String) : BandSource {
                 it.destroy()
                 throw java.io.IOException("Ouverture du feuillet impossible")
             }
+            val meta = sheet.meta
+            val grain = meta.paperGrain.takeIf { value -> value >= 0f } ?: PaperTexture.DRAWING.grain
+            it.setPresentOptions(meta.paperColorArgb, grain, false, 0, 0f, 0)
             engine = it
         }
         try {

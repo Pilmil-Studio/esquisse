@@ -475,6 +475,9 @@ private:
     ShadingStage shading_{};
     bool quickShapeEnabled_ = false;
     PresentOptions presentOptions_{};
+    mutable std::vector<std::uint8_t> exportPaperTile_;
+    mutable std::uint32_t exportPaperColor_ = 0;
+    mutable float exportPaperGrain_ = -1.0f;
     AnimationOptions animationOptions_{};
     bool shouldComposeLayer(std::uint32_t layerId, std::uint32_t& outTintRgb, float& outOpacityMul) const noexcept;
     bool finalMode_ = false;

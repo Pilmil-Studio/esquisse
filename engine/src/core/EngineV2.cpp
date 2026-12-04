@@ -794,15 +794,27 @@ void Engine::composeTileRowsWithScratch(int tx, int ty, int ly0, int ly1,
     const std::size_t pEnd = static_cast<std::size_t>(r1) * kTileWidth * 4u;
 
     if (withPaper) {
-        const std::uint8_t pr = static_cast<std::uint8_t>((presentOptions_.paperColor >> 16) & 0xFFu);
-        const std::uint8_t pg = static_cast<std::uint8_t>((presentOptions_.paperColor >> 8) & 0xFFu);
-        const std::uint8_t pb = static_cast<std::uint8_t>(presentOptions_.paperColor & 0xFFu);
-        for (std::size_t i = pStart; i < pEnd; i += 4u) {
-            outPremul[i + 0u] = pr;
-            outPremul[i + 1u] = pg;
-            outPremul[i + 2u] = pb;
-            outPremul[i + 3u] = 255u;
+        const auto color = presentOptions_.paperColor;
+        const float grain = presentOptions_.paperGrain;
+        if (exportPaperTile_.empty() || exportPaperColor_ != color || exportPaperGrain_ != grain) {
+            // Le rendu écran utilise le même motif répété toutes les 256 px. À l'export, on échantillonne au
+            // centre de chaque pixel de toile et on recopie les bandes utiles du motif déjà teinté.
+            static const auto pattern = pixel_math::buildPaperGrainTexture();
+            const auto pr = static_cast<std::uint8_t>((color >> 16) & 0xFFu);
+            const auto pg = static_cast<std::uint8_t>((color >> 8) & 0xFFu);
+            const auto pb = static_cast<std::uint8_t>(color & 0xFFu);
+            exportPaperTile_.resize(kTileBytes);
+            for (std::size_t p = 0; p < pattern.size(); ++p) {
+                const float delta = (static_cast<float>(pattern[p]) / 255.0f - 0.5f) * grain;
+                exportPaperTile_[p * 4u + 0u] = pixel_math::floatToByte(pr / 255.0f + delta);
+                exportPaperTile_[p * 4u + 1u] = pixel_math::floatToByte(pg / 255.0f + delta);
+                exportPaperTile_[p * 4u + 2u] = pixel_math::floatToByte(pb / 255.0f + delta);
+                exportPaperTile_[p * 4u + 3u] = 255u;
+            }
+            exportPaperColor_ = color;
+            exportPaperGrain_ = grain;
         }
+        std::memcpy(outPremul + pStart, exportPaperTile_.data() + pStart, pEnd - pStart);
     } else {
         std::memset(outPremul + pStart, 0, pEnd - pStart);
     }
