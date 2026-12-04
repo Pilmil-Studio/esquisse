@@ -125,6 +125,14 @@ int es_stroke_begin_custom(es_engine* e, int brush, float base_radius, uint32_t 
     });
 }
 
+int es_stroke_begin_wet(es_engine* e, int brush, float base_radius, uint32_t color, float opacity,
+                        uint64_t seed, const float view_screen_to_canvas[9], const es_raw_sample* first,
+                        const es_brush_overrides* overrides, float wet_pickup) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.beginStroke(brush, base_radius, color, opacity, seed, view_screen_to_canvas, first, overrides, wet_pickup);
+    });
+}
+
 int es_stroke_add(es_engine* e, const es_raw_sample* samples, int n) {
     return guardCall(e, [=](esquisse::Engine& eng) { return eng.addStrokeSamples(samples, n); });
 }

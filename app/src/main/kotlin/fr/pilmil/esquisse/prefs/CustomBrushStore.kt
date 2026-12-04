@@ -45,10 +45,11 @@ data class BrushAdjustment(
     val tiltResponse: Float? = null,
     val fixedAspect: Float? = null,
     val tipShape: BrushTipShape? = null,
+    val wetPickup: Float? = null,
 ) {
     val isDefault: Boolean
         get() = grain == null && hardness == null && speedSensitivity == null &&
-            edgeStyle == null && scatter == null && tiltResponse == null && fixedAspect == null && tipShape == null
+            edgeStyle == null && scatter == null && tiltResponse == null && fixedAspect == null && tipShape == null && wetPickup == null
 
     fun toOverrides(): BrushOverrides? {
         if (isDefault) return null
@@ -62,6 +63,7 @@ data class BrushAdjustment(
             tiltResponse = tiltResponse ?: -1f,
             fixedAspect = fixedAspect ?: -1f,
             tipShape = tipShape?.engineValue ?: -1,
+            wetPickup = wetPickup ?: 0f,
         )
     }
 }
@@ -193,6 +195,7 @@ class CustomBrushStore(private val file: File) {
             brush.adjustment.tipShape?.let { tip ->
                 if (tip == BrushTipShape.DRY) out["pointeSeche"] = true else out["pointe"] = tip.wireName
             }
+            brush.adjustment.wetPickup?.let { out["melangeHumide"] = it }
             brush.sizePx?.let { out["taille"] = it }
             brush.opacity?.let { out["opacite"] = it }
             return out
@@ -224,6 +227,7 @@ class CustomBrushStore(private val file: File) {
             val aspect = readBoundedFloat(map["aplatissement"], 0.05f, 1.0f) ?: return null
             val sizePx = readBoundedFloat(map["taille"], 1f, 320f) ?: return null
             val opacity = readUnitFloat(map["opacite"]) ?: return null
+            val wetPickup = readUnitFloat(map["melangeHumide"]) ?: return null
 
             val tip = when (val rawTip = map["pointe"]) {
                 null -> BrushTipShape.DRY.takeIf { map["pointeSeche"] == true }
@@ -242,6 +246,7 @@ class CustomBrushStore(private val file: File) {
                     tiltResponse = tilt.value,
                     fixedAspect = aspect.value,
                     tipShape = tip,
+                    wetPickup = wetPickup.value,
                 ),
                 sizePx = sizePx.value,
                 opacity = opacity.value,

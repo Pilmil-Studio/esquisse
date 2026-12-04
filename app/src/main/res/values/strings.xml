@@ -57,6 +57,7 @@
     <string name="brush_tip_flat">Flat bristles</string>
     <string name="brush_tip_square">Square pastel</string>
     <string name="brush_editor_dry_tip">Dry</string>
+    <string name="brush_editor_wet_pickup">Wet pickup (experimental)</string>
     <string name="brush_editor_aspect">Flatness</string>
     <string name="brush_editor_reset">Reset to defaults</string>
     <string name="brush_action_edit">Edit</string>

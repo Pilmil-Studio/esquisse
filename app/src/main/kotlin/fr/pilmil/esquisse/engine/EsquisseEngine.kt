@@ -108,6 +108,7 @@ data class BrushOverrides(
     val tiltResponse: Float = -1f,
     val fixedAspect: Float = -1f,
     val tipShape: Int = -1,
+    val wetPickup: Float = 0f,
 )
 
 /**
@@ -363,6 +364,7 @@ class EsquisseEngine(
                 overrides.tiltResponse,
                 overrides.fixedAspect,
                 overrides.tipShape,
+                overrides.wetPickup,
             )
         } else {
             EsquisseConstants.ES_ERR_STATE
@@ -875,6 +877,7 @@ class EsquisseEngine(
         tiltResponse: Float,
         fixedAspect: Float,
         tipShape: Int,
+        wetPickup: Float,
     ): Int
 
     private external fun nativeStrokeAdd(

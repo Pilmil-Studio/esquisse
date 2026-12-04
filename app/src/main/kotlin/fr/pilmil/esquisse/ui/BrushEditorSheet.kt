@@ -76,12 +76,13 @@ fun BrushEditorDialog(
     var fixedAspect by remember {
         mutableFloatStateOf(initialAdjustment.fixedAspect ?: base.defaultFixedAspect)
     }
+    var wetPickup by remember { mutableFloatStateOf(initialAdjustment.wetPickup ?: 0f) }
     var tipShape by remember { mutableStateOf(initialAdjustment.tipShape) }
     var showAdvanced by remember {
         mutableStateOf(
             initialAdjustment.scatter != null ||
                 initialAdjustment.tiltResponse != null ||
-                initialAdjustment.fixedAspect != null || initialAdjustment.tipShape != null,
+                initialAdjustment.fixedAspect != null || initialAdjustment.tipShape != null || initialAdjustment.wetPickup != null,
         )
     }
 
@@ -106,6 +107,7 @@ fun BrushEditorDialog(
             fixedAspect.coerceIn(0.05f, 1.0f)
         },
         tipShape = tipShape,
+        wetPickup = wetPickup.takeIf { it > 0f },
     )
 
     val rawColor = Color(previewColorArgb)
@@ -264,6 +266,13 @@ fun BrushEditorDialog(
                             }
                         }
                         LabeledBrushSlider(
+                            label = stringResource(R.string.brush_editor_wet_pickup),
+                            valueText = "${(wetPickup * 100f).roundToInt()} %",
+                            value = wetPickup,
+                            range = 0f..1f,
+                            onValueChange = { wetPickup = it },
+                        )
+                        LabeledBrushSlider(
                             label = stringResource(R.string.brush_editor_scatter),
                             valueText = "${((scatter / 3.0f) * 100f).roundToInt()} %",
                             value = scatter,
@@ -302,6 +311,7 @@ fun BrushEditorDialog(
                             tiltResponse = base.defaultTiltResponse
                             fixedAspect = base.defaultFixedAspect
                             tipShape = null
+                            wetPickup = 0f
                         },
                     ) {
                         Text(

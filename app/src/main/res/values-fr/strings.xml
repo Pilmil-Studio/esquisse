@@ -56,6 +56,7 @@
     <string name="brush_tip_flat">Poils plats</string>
     <string name="brush_tip_square">Pastel carré</string>
     <string name="brush_editor_dry_tip">Sec</string>
+    <string name="brush_editor_wet_pickup">Reprise humide (expérimental)</string>
     <string name="brush_editor_aspect">Aplatissement</string>
     <string name="brush_editor_reset">Valeurs d’origine</string>
     <string name="brush_action_edit">Modifier</string>
