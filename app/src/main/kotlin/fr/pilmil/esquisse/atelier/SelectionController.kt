@@ -240,6 +240,10 @@ class SelectionController(
 
     // ---- Effacer, copier, couper ----
 
+    fun createLayerMask() {
+        if (idle() && !model.whole && !locked()) atelier.setLayerMask(atelier.activeLayerId, fromSelection = true)
+    }
+
     fun erase() {
         if (!idle()) return
         if (model.whole) return onMessage(str(R.string.sel_msg_empty))

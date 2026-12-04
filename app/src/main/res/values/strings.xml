@@ -704,4 +704,8 @@
     <string name="sheet_reorder_hint">Long-press a sheet (or its handle) and drag it. Variants follow their original.</string>
     <string name="slider_bar_move">Move the size and opacity bar</string>
     <string name="tip_slider_dock">The size and opacity bar can go anywhere: drag it by its handle, it snaps to the nearest edge.</string>
+    <string name="sel_create_layer_mask">Mask from selection</string>
+    <string name="layer_remove_mask">Remove layer mask</string>
+    <string name="fb_layer_mask_created">Layer mask created</string>
+    <string name="fb_layer_mask_removed">Layer mask removed</string>
 </resources>

@@ -255,49 +255,51 @@ bool HistoryPreviewCache::takeSnapshot(int step, std::size_t idx) {
         const std::uint16_t lid = static_cast<std::uint16_t>(layer.id);
         for (std::uint16_t ty = 0; ty < e.tilesY_; ++ty) {
             for (std::uint16_t tx = 0; tx < e.tilesX_; ++tx) {
-                const TileKey key = makeTileKey(lid, tx, ty);
-                if (e.tileStore_->state(key) == TileState::Empty) {
-                    continue;
-                }
-                e.tileStore_->read(key, px.data());
-                std::uint32_t first = 0;
-                std::memcpy(&first, px.data(), 4);
-                bool uniform = true;
-                for (std::size_t i = 4; i < kTileBytes && uniform; i += 4) {
-                    uniform = std::memcmp(px.data() + i, px.data(), 4) == 0;
-                }
-                SnapTile t;
-                t.key = key;
-                if (uniform) {
-                    if (first == 0) {
+                const TileKey colorKey = makeTileKey(lid, tx, ty);
+                for (const TileKey key : {colorKey, colorKey | kLayerMaskPlane}) {
+                    if (e.tileStore_->state(key) == TileState::Empty) {
                         continue;
                     }
-                    t.kind = SnapTile::Kind::Uniform;
-                    t.uniform = first;
+                    e.tileStore_->read(key, px.data());
+                    std::uint32_t first = 0;
+                    std::memcpy(&first, px.data(), 4);
+                    bool uniform = true;
+                    for (std::size_t i = 4; i < kTileBytes && uniform; i += 4) {
+                        uniform = std::memcmp(px.data() + i, px.data(), 4) == 0;
+                    }
+                    SnapTile t;
+                    t.key = key;
+                    if (uniform) {
+                        if (first == 0) {
+                            continue;
+                        }
+                        t.kind = SnapTile::Kind::Uniform;
+                        t.uniform = first;
+                        snap->tiles.push_back(std::move(t));
+                        continue;
+                    }
+                    t.hash = hashTile(px.data());
+                    if (prev != nullptr) {
+                        const auto it = std::lower_bound(prev->tiles.begin(), prev->tiles.end(), key,
+                                                         [](const SnapTile& a, TileKey k) { return a.key < k; });
+                        if (it != prev->tiles.end() && it->key == key && it->kind != SnapTile::Kind::Uniform &&
+                            it->hash == t.hash) {
+                            snap->tiles.push_back(*it);   // inchangée : partage des octets compressés
+                            continue;
+                        }
+                    }
+                    const int n = LZ4_compress_default(reinterpret_cast<const char*>(px.data()),
+                                                       reinterpret_cast<char*>(packed.data()),
+                                                       static_cast<int>(kTileBytes), static_cast<int>(kTileBytes) - 1);
+                    if (n > 0) {
+                        t.kind = SnapTile::Kind::Lz4;
+                        t.data = std::make_shared<const std::vector<std::uint8_t>>(packed.begin(), packed.begin() + n);
+                    } else {
+                        t.kind = SnapTile::Kind::Raw;
+                        t.data = std::make_shared<const std::vector<std::uint8_t>>(px);
+                    }
                     snap->tiles.push_back(std::move(t));
-                    continue;
                 }
-                t.hash = hashTile(px.data());
-                if (prev != nullptr) {
-                    const auto it = std::lower_bound(prev->tiles.begin(), prev->tiles.end(), key,
-                                                     [](const SnapTile& a, TileKey k) { return a.key < k; });
-                    if (it != prev->tiles.end() && it->key == key && it->kind != SnapTile::Kind::Uniform &&
-                        it->hash == t.hash) {
-                        snap->tiles.push_back(*it);   // inchangée : partage des octets compressés
-                        continue;
-                    }
-                }
-                const int n = LZ4_compress_default(reinterpret_cast<const char*>(px.data()),
-                                                   reinterpret_cast<char*>(packed.data()),
-                                                   static_cast<int>(kTileBytes), static_cast<int>(kTileBytes) - 1);
-                if (n > 0) {
-                    t.kind = SnapTile::Kind::Lz4;
-                    t.data = std::make_shared<const std::vector<std::uint8_t>>(packed.begin(), packed.begin() + n);
-                } else {
-                    t.kind = SnapTile::Kind::Raw;
-                    t.data = std::make_shared<const std::vector<std::uint8_t>>(px);
-                }
-                snap->tiles.push_back(std::move(t));
             }
         }
     }
@@ -330,34 +332,36 @@ bool HistoryPreviewCache::restoreSnapshot(const Snapshot& snap) {
         const std::uint16_t lid = static_cast<std::uint16_t>(id);
         for (std::uint16_t ty = 0; ty < e.tilesY_; ++ty) {
             for (std::uint16_t tx = 0; tx < e.tilesX_; ++tx) {
-                const TileKey key = makeTileKey(lid, tx, ty);
-                const auto it = std::lower_bound(snap.tiles.begin(), snap.tiles.end(), key,
-                                                 [](const SnapTile& a, TileKey k) { return a.key < k; });
-                if (it == snap.tiles.end() || it->key != key) {
-                    if (e.tileStore_->state(key) != TileState::Empty) {
-                        e.tileStore_->write(key, zero.data());
+                const TileKey colorKey = makeTileKey(lid, tx, ty);
+                for (const TileKey key : {colorKey, colorKey | kLayerMaskPlane}) {
+                    const auto it = std::lower_bound(snap.tiles.begin(), snap.tiles.end(), key,
+                                                     [](const SnapTile& a, TileKey k) { return a.key < k; });
+                    if (it == snap.tiles.end() || it->key != key) {
+                        if (e.tileStore_->state(key) != TileState::Empty) {
+                            e.tileStore_->write(key, zero.data());
+                        }
+                        continue;
                     }
-                    continue;
-                }
-                switch (it->kind) {
-                case SnapTile::Kind::Uniform: {
-                    std::uint32_t* w = reinterpret_cast<std::uint32_t*>(px.data());
-                    std::fill(w, w + kTilePixels, it->uniform);
-                    break;
-                }
-                case SnapTile::Kind::Lz4:
-                    if (LZ4_decompress_safe(reinterpret_cast<const char*>(it->data->data()),
-                                            reinterpret_cast<char*>(px.data()),
-                                            static_cast<int>(it->data->size()),
-                                            static_cast<int>(kTileBytes)) != static_cast<int>(kTileBytes)) {
-                        return false;
+                    switch (it->kind) {
+                    case SnapTile::Kind::Uniform: {
+                        std::uint32_t* w = reinterpret_cast<std::uint32_t*>(px.data());
+                        std::fill(w, w + kTilePixels, it->uniform);
+                        break;
                     }
-                    break;
-                case SnapTile::Kind::Raw:
-                    std::memcpy(px.data(), it->data->data(), kTileBytes);
-                    break;
+                    case SnapTile::Kind::Lz4:
+                        if (LZ4_decompress_safe(reinterpret_cast<const char*>(it->data->data()),
+                                                reinterpret_cast<char*>(px.data()),
+                                                static_cast<int>(it->data->size()),
+                                                static_cast<int>(kTileBytes)) != static_cast<int>(kTileBytes)) {
+                            return false;
+                        }
+                        break;
+                    case SnapTile::Kind::Raw:
+                        std::memcpy(px.data(), it->data->data(), kTileBytes);
+                        break;
+                    }
+                    e.tileStore_->write(key, px.data());
                 }
-                e.tileStore_->write(key, px.data());
             }
         }
     }

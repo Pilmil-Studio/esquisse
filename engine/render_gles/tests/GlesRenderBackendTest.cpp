@@ -16,6 +16,8 @@
 #include <vector>
 
 #include "GlesRenderBackend.hpp"
+#include "../../tests/doc/test_temp_dir.hpp"
+#include "core/Engine.hpp"
 #include "render_cpu/CpuRenderBackend.hpp"
 #include "render_cpu/PixelMath.hpp"
 #include "tiles/TileConstants.hpp"
@@ -1650,6 +1652,52 @@ TEST_F(GlesRenderBackendTest, StampDirectSmudgeMatchesCpu) {
     cpu.stampDirect(dabs.data(), static_cast<int>(dabs.size()), params);
 
     expectTilesNear(readTileBlocking(0, 0), extractCpuTile(cpu, 0, 0), 2, "Estompe stampDirect");
+}
+
+TEST_F(GlesRenderBackendTest, RasterLayerMaskWithOpacityAndClippingMatchesCpu) {
+    constexpr int size = 256;
+    es_config cfg{};
+    cfg.canvas_w = size;
+    cfg.canvas_h = size;
+    cfg.budget_bytes = 24u * 1024u * 1024u;
+    CpuRenderBackend cpu;
+    test::TempDir cpuDir;
+    test::TempDir gpuDir;
+    Engine cpuEngine(cfg, &cpu);
+    Engine gpuEngine(cfg, gles_.get());
+    const float lasso[] = {20, 20, 100, 20, 100, 120, 20, 120};
+    const auto prepare = [&](Engine& engine, const test::TempDir& dir) {
+        ASSERT_EQ(engine.glInit(), ES_OK);
+        ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
+        ASSERT_EQ(engine.setPresentOptions(0xFFF7F4EEu, 0.f, false, ES_GRID_NONE, 0.f, 0), ES_OK);
+        ASSERT_EQ(engine.fill(50, 50, 0xFF224466u, 0.f, 0, false), ES_OK);
+        ASSERT_EQ(engine.selectionLasso(lasso, 4, 0), ES_OK);
+        ASSERT_EQ(engine.selectionFeather(8.f), ES_OK);
+        ASSERT_EQ(engine.setLayerMask(1, true), ES_OK);
+        ASSERT_EQ(engine.selectionClear(), ES_OK);
+        ASSERT_EQ(engine.setLayerProps(1, 0.6f, ES_BLEND_NORMAL, true, false, false), ES_OK);
+        const int upper = engine.addLayer(1);
+        ASSERT_GT(upper, 1);
+        ASSERT_EQ(engine.setActiveLayer(upper), ES_OK);
+        ASSERT_EQ(engine.fill(50, 50, 0xFFCC2200u, 0.f, 0, false), ES_OK);
+        ASSERT_EQ(engine.setLayerProps(upper, 0.4f, ES_BLEND_NORMAL, true, false, true), ES_OK);
+    };
+    prepare(cpuEngine, cpuDir);
+    prepare(gpuEngine, gpuDir);
+    cpu.setScreenSize(size, size);
+
+    OffscreenTarget target;
+    ASSERT_TRUE(target.create(size, size));
+    glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+    glViewport(0, 0, size, size);
+    const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    for (const int active : {1, 2}) {
+        ASSERT_EQ(cpuEngine.setActiveLayer(active), ES_OK);
+        ASSERT_EQ(gpuEngine.setActiveLayer(active), ES_OK);
+        cpuEngine.renderFull(identity);
+        gpuEngine.renderFull(identity);
+        expectTilesNear(target.readTopDown(), cpu.screen(), 3, "Masque de fusion et écrêtage");
+    }
 }
 
 TEST_F(GlesRenderBackendTest, PresentOptionsGrayscalePaperAndGridsMatchCpu) {
