@@ -306,7 +306,7 @@ Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeStrokeBeginCustom(
     jfloatArray viewScreenToCanvas,
     jfloat sx, jfloat sy, jdouble tMs, jfloat pressure, jfloat touchMajor, jfloat tilt, jfloat orientation,
     jfloat grainStrength, jfloat hardness, jfloat speedSensitivity,
-    jint startStyle, jint endStyle, jfloat scatter, jfloat tiltResponse, jfloat fixedAspect, jint tipShape
+    jint startStyle, jint endStyle, jfloat scatter, jfloat tiltResponse, jfloat fixedAspect, jint tipShape, jfloat wetPickup
 ) {
     auto* h = fromJlong(handle);
     if (h == nullptr || h->engine == nullptr) {
@@ -337,9 +337,9 @@ Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeStrokeBeginCustom(
     overrides.tip_shape = tipShape;
     overrides.wetness = -1.0f;
 
-    return es_stroke_begin_custom(
+    return es_stroke_begin_wet(
         h->engine, brush, baseRadius, static_cast<uint32_t>(color), opacity,
-        static_cast<uint64_t>(seed), view, &first, &overrides
+        static_cast<uint64_t>(seed), view, &first, &overrides, wetPickup
     );
 }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -192,7 +193,7 @@ public:
     // --- Trait ---
     int beginStroke(int brush, float baseRadius, std::uint32_t color, float opacity,
                     std::uint64_t seed, const float viewScreenToCanvas[9],
-                    const es_raw_sample* first, const es_brush_overrides* overrides = nullptr);
+                    const es_raw_sample* first, const es_brush_overrides* overrides = nullptr, float wetPickup = 0.f);
     int addStrokeSamples(const es_raw_sample* samples, int n);
     int cancelStroke();
     int endStroke();
@@ -528,6 +529,14 @@ private:
     float strokeFingerY_ = 0.0f;
     std::size_t directStampedCount_ = 0;
     float strokeView_[9] = {1.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f};
+    struct WetTile {
+        TileKey key = 0;
+        double depositedMs = 0.0;
+    };
+    static constexpr double kWetDryTimeMs = 3000.0;
+    std::array<WetTile, 128> wetTiles_{};
+    std::size_t nextWetTile_ = 0;
+    bool strokeDepositsMoisture_ = false;
     RawSample strokeFirstRaw_{};
     bool strokeHadAdd_ = false;
     float strokeLastPressure_ = 0.5f;
