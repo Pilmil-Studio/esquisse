@@ -6,7 +6,7 @@ Objectif : valider d'abord la **fluidité du trait sur matériel modeste** avant
 
 [Comparatif fonctionnel hors brosses](specs/comparatif-dessin-hors-brosses.md) — Esquisse, Infinite Painter et Procreate.
 
-*État au 4 déc. 2026, version de référence **0.5.1**. Les cases cochées correspondent à des fonctions accessibles sur `main` ou à des validations documentées. Les PR en brouillon et les essais sur appareil sont indiqués séparément.*
+*État au 4 décembre 2026, établi sur `main` à [`dca5daa`](https://github.com/Pilmil-Studio/esquisse/commit/dca5daa7bbe3b6224f65173e562180b5f16ad850). Version publiée de référence : **0.5.1**. Les cases cochées correspondent à des fonctions présentes sur `main` ou à des validations documentées. Les essais sur appareil gardent leur propre case.*
 
 ---
 
@@ -30,14 +30,14 @@ Objectif : valider d'abord la **fluidité du trait sur matériel modeste** avant
 ## Phase 2 — Confort tactile, stylet actif & adaptation sans capteur
 - [x] Interpolation Catmull-Rom / Bézier à partir de `MotionEvent.getHistoricalX/Y`
 - [x] Stabilisation adaptative *1€ Filter* avec préservation automatique des sommets + mode optionnel « corde tirée » (*string-pull*) *(lissage et corde tirée réglables dans les Réglages ; première passe validée à la main, à éprouver plus largement)*
-- [ ] Support natif pression et inclinaison (`getPressure()` normalisé via `MotionRange`, `AXIS_TILT`, `AXIS_ORIENTATION`) avec courbe globale réglable, boutons stylet (`BUTTON_STYLUS_PRIMARY`), gomme arrière (`TOOL_TYPE_ERASER`) et rejet de paume natif — validation sur S-Pen/USI/EMR réels
+- [ ] Valider sur des stylets S-Pen, USI et EMR la normalisation de la pression, la courbe de pression, l’inclinaison, l’orientation, le bouton latéral, la gomme arrière et la reprise après rejet de paume. Corriger les écarts par appareil, y compris les plages de pression manquantes ou dégénérées.
 - [x] Adaptation automatique sans stylet actif : pression simulée (vitesse + effilement + `getTouchMajor()` + dépôt au temps de pause), modulation bimanuelle et orientation/inclinaison simulée via tangente du trait
 - [x] Rejet de paume logiciel et verrouillage geste 2 doigts (éviter les traits parasites au zoom) *(un doigt immobile qui s'écrase pendant l'appui long n'est plus pris pour une paume)*
 - [x] Pipette couleur par appui long avec loupe décalée au-dessus du doigt *(validée au doigt sur SM-T510)*
 - [ ] Trait parfaitement régulier sous le doigt *(ajouté le 30 nov. 2026 : sur SM-T510 le trait avançait par petits sauts, car Android livre 0 à 3 points du doigt par image ; les points sont désormais densifiés par interpolation temporelle sur environ 16 ms, la prédiction de pointe prend en compte la courbure ; reste à comparer en A/B sur plusieurs tablettes et avec le nouveau lissage spatial)*
 
 ## Phase 3 — Mode *Carnet*, Onboarding & Anti-page blanche
-- [x] Onboarding interactif de première ouverture (choix main/outil + mini bac à sable des gestes)
+- [x] Onboarding interactif et accès au premier dessin. L’interface compacte et les repères Croquis / Atelier sont intégrés. [PR #25](https://github.com/Pilmil-Studio/esquisse/pull/25)
 - [x] Bibliothèque visuelle de carnets et feuillets (sauvegarde locale automatique, vignettes des feuillets)
 - [x] Fonds papier teintés, textures légères et grilles discrètes (points, carreaux, isométrique, tiers) par défaut (éviter le `#FFFFFF` brut) *(papier chaud teinté et grain par défaut ; grilles activables dans les options du feuillet)*
 - [x] Set de brosses essentielles : crayon graphite, feutre fin, pinceau doux, aquarelle/lavis simple, estompe *(sept brosses + gomme (crayon, plume, pinceau, marqueur, pinceau doux, aquarelle, estompe))*
@@ -56,7 +56,7 @@ Objectif : valider d'abord la **fluidité du trait sur matériel modeste** avant
 
 ## Phase 5 — Finitions & écosystème Pilmil Studio
 - [x] Enregistrement timelapse local optionnel (export MP4 et export/archivage ultra-léger du journal de commandes seul) *(MP4 depuis l'Atelier, enregistrable dans Vidéos/Esquisse ou partageable via le sélecteur système)*
-- [x] Export d'un carnet complet en PDF multi-pages hors-ligne *(test instrumenté validé sur SM-T510)*
+- [x] Export hors ligne du feuillet ouvert en PDF et du carnet entier en PDF multipage, dans l’ordre de la galerie. L’export du carnet a été validé par un test instrumenté sur SM-T510.
 - [x] Sauvegarde / restauration dans le coffre `.pilmil` via `pilmil-core`
 - [x] Évaluation du portage iOS / Desktop via Kotlin Multiplatform *(évaluation sur dossier dans `docs/evaluation-portage.md` : faisable, ordinateur d'abord puis iPad avec un backend Metal ; rien de planifié à court terme)*
 
@@ -69,9 +69,9 @@ Objectif : rendre les fonctions existantes faciles à découvrir sans alourdir l
 ### P1 — Réduire la friction dans le mode Carnet
 - [ ] Tester le premier dessin avec 5 personnes découvrant l'application, sans aide orale.
 - [ ] Vérifier que les actions principales restent visibles et compréhensibles : outil, gomme, couleur, annuler/rétablir et accès à l'Atelier.
-- [ ] Vérifier que le passage Carnet ↔ Atelier conserve le dessin, le zoom, l'outil actif et la couleur.
+- [ ] Vérifier que le passage Croquis ↔ Atelier conserve le dessin, le zoom, le cadrage, l’outil actif et la couleur, et que l’Atelier retrouve son calque ciblé.
 - [ ] Revoir les libellés, icônes et indications qui ont provoqué une hésitation pendant les tests.
-- [ ] Valider séparément l'interface en portrait/paysage et pour droitier/gaucher sur une tablette de 10–11 pouces.
+- [ ] Valider sur téléphone et tablette de 10–11 pouces en portrait et paysage, des deux mains et avec le texte système agrandi.
 
 **Critères de validation**
 - Au moins 4 personnes sur 5 commencent à dessiner en moins d'une minute.
@@ -80,9 +80,9 @@ Objectif : rendre les fonctions existantes faciles à découvrir sans alourdir l
 - Les tests ne révèlent pas de régression de fluidité ou de place disponible pour la toile.
 
 ### P2 — Clarifier la découverte et la reprise d'un dessin
-- [ ] Tester le parcours complet : ouvrir l'application, créer ou reprendre un dessin, retrouver la galerie, puis rouvrir le dessin.
+- [ ] Tester le parcours complet depuis la création ou la reprise d’un dessin jusqu’à sa réouverture depuis la galerie, après une fermeture normale et après l’arrêt du processus.
 - [ ] Vérifier que les amorces et fonds disponibles aident à commencer sans imposer d'étape obligatoire.
-- [ ] Rendre explicite l'enregistrement local et automatique, avec une confirmation discrète au moment opportun.
+- [ ] Vérifier que la pastille d’enregistrement existante est comprise et que l’état « Enregistré » suit la confirmation d’écriture.
 - [ ] Vérifier que les actions « nouveau dessin », « reprendre » et « exporter » sont distinctes et compréhensibles.
 - [ ] Ajouter ou ajuster les aides contextuelles uniquement là où les tests révèlent un blocage ; ne pas ajouter de tutoriel obligatoire.
 
@@ -110,19 +110,16 @@ Objectif : rendre les fonctions existantes faciles à découvrir sans alourdir l
 ### P3.1 — Premier lot Atelier et retour visuel de sélection
 
 - [ ] Rendre le calque ciblé lisible au premier regard et rapprocher ses actions courantes. Montrer les réglages de l'outil actif, l'état de la symétrie et les commandes utiles pendant une transformation. Garder l'annulation accessible pour les actions réversibles.
-- [ ] Prototyper un voile léger hors sélection. Conserver les couleurs et la luminosité d'origine à l'intérieur, pendant la transformation et jusqu'à la désélection. Le voile est un repère temporaire à l'écran.
-- [ ] Vérifier le lasso, les ajouts et retraits de zone, les petits contours, le zoom et la désélection sur des dessins clairs et sombres. Comparer les exports avec et sans sélection active et vérifier la fluidité sur la tablette témoin.
+- [x] Voile léger hors sélection à contour net, limité à la feuille et visible pendant la transformation affine. [PR #35](https://github.com/Pilmil-Studio/esquisse/pull/35)
+- [ ] Utiliser la couverture réelle du masque pour afficher le voile avec un contour progressif, puis le déformer avec le maillage. Ces deux cas affichent aujourd’hui le contour seul.
+- [ ] Vérifier lasso, baguette, inversion, ajouts et retraits, zones disjointes, petits contours et désélection sur des dessins clairs et sombres, avec zoom, rotation et miroir. Comparer les exports avec et sans sélection active et mesurer le coût du voile sur tablette.
 - [ ] Vérifier les parcours de calque et traiter en priorité les opérations peu visibles ou manquantes : ajouter, renommer, dupliquer, réordonner, régler l'opacité, masquer, verrouiller, écrêter, vider et fusionner vers le bas. Vérifier le calque ciblé après chaque opération et l'annulation après modification. Garder les groupes et masques de fusion dans les évolutions avancées.
 
 ### P3.2 — Découverte des fonctions de l’Atelier
 
-Le premier lot de l’[issue #11](https://github.com/Pilmil-Studio/esquisse/issues/11) est proposé dans la [PR #19](https://github.com/Pilmil-Studio/esquisse/pull/19). L’accès visible au menu rapide et au miroir est proposé dans la [PR #18](https://github.com/Pilmil-Studio/esquisse/pull/18).
-
-- [ ] Relire l’inventaire et valider l’accès au menu rapide depuis Outils.
-- [ ] Ajouter une indication discrète au premier usage du menu rapide, affichée une seule fois et désactivable.
-- [ ] Afficher le mode de fusion sur chaque ligne de calque et permettre d’ouvrir son réglage depuis la ligne.
-- [ ] Regrouper QuickShape, stabilisation, guides et aimantation sous « Aides au trait » dans l’Atelier.
-- [ ] Faire essayer chaque lot avant le suivant. Vérifier ensuite qu’une personne qui découvre l’application retrouve seule les commandes.
+- [x] Le lot intégré expose le miroir et le menu rapide depuis Outils, ajoute une astuce désactivable au premier usage, affiche le mode de fusion sur les lignes de calque et regroupe les aides au trait. Les glissers pour ouvrir les panneaux et parcourir l’historique sont disponibles. [PR #31](https://github.com/Pilmil-Studio/esquisse/pull/31)
+- [ ] Observer si une personne qui découvre l’application retrouve ces commandes et comprend les glissers sans aide.
+- [ ] Faire le point sur les [issues ouvertes](https://github.com/Pilmil-Studio/esquisse/issues) #6 à #12 après les essais. Consigner ce qui est validé et préciser les cas qui restent à corriger pour le cadre, le maillage, l’opacité, les poignées, le miroir, la découverte et les gestes. L’[issue #29](https://github.com/Pilmil-Studio/esquisse/issues/29) suit la suite des masques de fusion.
 
 ### P4 — Accélérer les actions répétées dans l'Atelier
 - [ ] Recueillir, pendant les tests, les outils et actions utilisés le plus souvent.
@@ -150,13 +147,15 @@ Le premier lot de l’[issue #11](https://github.com/Pilmil-Studio/esquisse/issu
 
 - [ ] Consolider le parcours du panneau Variantes existant. On retrouve le feuillet dans son carnet, puis son original et ses variantes dans le même panneau. Afficher la vignette, le nom, la variante ouverte et l'étape d'origine. Vérifier que le panneau reste facile à retrouver après réouverture depuis la galerie.
 - [ ] Clarifier les deux points d'entrée : « Créer une variante ici » dans le panneau et « Créer une variante depuis cette étape » dans la frise. Permettre de nommer la version, de la renommer et de revenir à l'original. Expliquer les actions de comparaison et d'adoption déjà proposées, notamment leur effet sur le feuillet principal et sur les autres versions.
-- [ ] Vérifier l'indépendance du dessin, de la pile de calques, du papier et de l'annulation de chaque variante. À la réouverture, retrouver le feuillet et la variante active, et vérifier que créer, adopter ou supprimer une variante conserve les autres dessins et leurs liens. Étudier le coût disque avant d'envisager de partager les données de départ.
+- [x] Les variantes reprennent les réglages de papier. [PR #33](https://github.com/Pilmil-Studio/esquisse/pull/33)
+- [ ] Persister le dernier feuillet ou la variante active par carnet et revenir à l’original si la variante est supprimée. Rendre l’adoption récupérable après interruption. Vérifier l’indépendance du dessin, de la pile de calques, du papier et de l’annulation de chaque variante, puis mesurer le coût disque.
 - [ ] Remettre à plus tard la comparaison côte à côte et le transfert de calque entre variantes. Examiner leur utilité après les essais du panneau et de la comparaison existante.
 
 ### Moyen terme — Grain du papier et gomme douce
 
-- [ ] Développer les réglages de texture et d'intensité existants dans les options du feuillet. Évaluer un aperçu immédiat, une remise au réglage par défaut et, selon les essais, une échelle ou un contraste réglable.
-- [ ] Expliquer la différence entre le grain du papier, lié au fond du feuillet, et le grain déposé par la brosse. Vérifier qu'un changement de papier conserve les pixels des calques, les anciens dessins et leurs réglages. Définir le rendu du papier en PNG, PDF et OpenRaster, y compris le cas d'un export transparent.
+- [x] Texture et intensité du grain réglables par feuillet, avec aperçu et remise au réglage par défaut.
+- [ ] Selon les essais, évaluer la nécessité d’une échelle ou d’un contraste réglable.
+- [ ] Expliquer la différence entre le grain du fond et le grain de la brosse. Valider la cohérence du papier entre la toile, le PNG et le PDF, ainsi que la conservation de l’alpha en PNG transparent. Trancher la représentation du papier en OpenRaster et vérifier qu’un changement de papier conserve les pixels des calques et les anciens réglages.
 - [ ] Comparer la gomme standard à opacité réduite et la gomme mie de pain existante, qui combine faible opacité, bord doux et grain ancré à la toile. Tester l'allègement progressif par passages et par touches. Si la différence est peu perceptible, étudier un réglage de gomme douce en conservant la lecture des brosses enregistrées.
 
 ### Gomme de traits — Frise puis sélection sur la toile
@@ -165,7 +164,9 @@ La frise sait déjà retirer une opération passée puis rejouer les suivantes. 
 
 - [x] Mettre « Gomme de traits » à portée de main dans les outils de l’Atelier. Les tests natifs couvrent un geste annulé avant le trait ciblé et l’annulation du retrait. [PR #26](https://github.com/Pilmil-Studio/esquisse/pull/26)
 - [ ] Mesurer temps de rejeu et mémoire sur tablette modeste avec des traits de peinture, des gommages, des remplissages et des transformations. Documenter les résultats possibles quand les opérations suivantes utilisent les pixels retirés.
-- [ ] Prototyper le retrait sous le doigt ou le stylet après la validation de la frise. Présenter un aperçu du trait sélectionné avant confirmation. Filtrer les candidats selon le calque, sa visibilité et son verrouillage, et exclure les pixels importés sans commande de trait.
+- [x] Prototype de retrait directement sur la toile. Un toucher repère un trait récent du calque actif, avec aperçu et confirmation avant suppression annulable. La recherche est bornée aux 64 dernières étapes et s’arrête aux opérations raster ou aux traits qu’elle ne sait pas interpréter. [PR #38](https://github.com/Pilmil-Studio/esquisse/pull/38)
+- [ ] Tenir compte de la visibilité effective du calque, y compris celle de son dossier, du verrouillage et du contenu réellement visible. Construire un index borné par calque et par tuile, départager les traits superposés et exclure les imports raster.
+- [ ] Définir les cas de rejeu pris en charge après un gommage, un remplissage, une déformation ou un trait avec symétrie, sélection ou mélange humide. Mesurer aussi le délai de l’aperçu en conditions réelles.
 
 ---
 
@@ -174,32 +175,51 @@ La frise sait déjà retirer une opération passée puis rejouer les suivantes. 
 ### Fonctions disponibles sur `main`
 
 - [x] TSL, contraste et flou gaussien dans les propriétés du calque. La balance des couleurs et les courbes restent à planifier selon les retours sur ces réglages. [Spécification des réglages de couleur](specs/evolutions/02-reglages-couleur.md)
-- [x] Distorsion à quatre coins, transformation par maillage et outil Fluidité. L’aperçu en direct du maillage fait l’objet de la [PR #15](https://github.com/Pilmil-Studio/esquisse/pull/15).
+- [x] Distorsion à quatre coins, maillage avec aperçu en direct et outil Fluidité. [Intégration Atelier #31](https://github.com/Pilmil-Studio/esquisse/pull/31)
 - [x] Guides de perspective à 1, 2 ou 3 points avec aimantation, grille isométrique, outil Texte et animation image par image avec pelure d’oignon. [Spécification](specs/evolutions/08-perspective-texte-animation.md)
 - [x] Onze modes de fusion, dont Densité couleur −, Addition, Lumière douce, Teinte et Couleur. Les modes encore absents de la [spécification des calques](specs/evolutions/09-calques-complets.md) restent à prioriser selon les usages.
-- [x] Sélection rectangulaire ou elliptique, baguette magique et contour progressif. Les poignées latérales font l’objet de la [PR #17](https://github.com/Pilmil-Studio/esquisse/pull/17).
+- [x] Sélection rectangulaire ou elliptique, baguette magique, contour progressif et poignées latérales de redimensionnement. [Intégration Atelier #31](https://github.com/Pilmil-Studio/esquisse/pull/31)
 - [x] Dégradés linéaires et radiaux, trames et motifs. [Spécification](specs/evolutions/07-degrade-motif.md)
-- [x] Menu rapide à six emplacements personnalisables et gestes associés configurables. Les nouveaux glissers font l’objet de la [PR #20](https://github.com/Pilmil-Studio/esquisse/pull/20).
-- [x] Éditeur de brosses personnelles et échange local de fichiers `.esqbrush`. Les embouts texturés et le mélange humide persistant sont prévus ci-dessous.
+- [x] Menu rapide à six emplacements personnalisables et gestes associés configurables.
+- [x] Éditeur de brosses personnelles, fichiers `.esqbrush` et pointes sèche, plate et carrée. [PR #28](https://github.com/Pilmil-Studio/esquisse/pull/28) · [PR #32](https://github.com/Pilmil-Studio/esquisse/pull/32)
 
 ### Ordre proposé pour les prochains chantiers
 
-L’ordre est indicatif. Chaque jalon s’appuie sur les validations du précédent lorsqu’ils partagent le rendu, l’historique ou le format de document.
-
-| Jalon | Étapes et dépendances | Validation avant livraison |
+| Jalon | Prochaine livraison | Validation |
 | --- | --- | --- |
-| 0. Stabiliser l’Atelier | La [correction de l’opacité du calque actif](https://github.com/Pilmil-Studio/esquisse/pull/16) est fusionnée. Relire les autres [PR de stabilisation](https://github.com/Pilmil-Studio/esquisse/pulls), terminer les lots de découverte P3.2 et comparer le lissage au doigt avec le [banc de fluidité](bancs/fluidite/README.md). | CI verte, essais en portrait et paysage sur la SM-T510 avec la main droite et la main gauche. Valider séparément la pression, l’inclinaison et les boutons sur un appareil à stylet actif. |
-| 1. Groupes de calques | Les [dossiers de rangement](https://github.com/Pilmil-Studio/esquisse/pull/27) sont livrés. Le dossier peut être masqué sans changer la visibilité de ses calques. Une commande crée aussi un calque composite ponctuel avec une opacité et un mode de fusion choisis à la création. Implémenter l’opacité et la composition en direct des groupes, puis préserver leur hiérarchie dans les échanges ORA et PSD. [Spécification des calques](specs/evolutions/09-calques-complets.md) | Les anciens documents s’ouvrent avec le même rendu. Réorganisation annulable lors de l’introduction des groupes dans le moteur, rejeu au pixel près et composition par tuiles dans le budget mémoire. |
-| 2. Masques de fusion | Suivre les lots ci-dessous, en commençant par un masque alpha par calque et son édition dans l’Atelier. | Les pixels du calque restent intacts. Réouverture, annulation et rejeu produisent le même résultat. Vérifier le rendu à l’écran et à l’export avec opacité et écrêtage. |
-| 3. Brosses avancées | La [pointe sèche](https://github.com/Pilmil-Studio/esquisse/pull/28) est disponible dans l’éditeur et les fichiers `.esqbrush`. Ajouter les pointes plates et carrées, puis prototyper le mélange humide persistant par tuiles. [Spécification des brosses](specs/evolutions/04-brosses.md) | Anciennes brosses et anciens journaux lisibles, rejeu déterministe, comparaison de la latence et mesure du PSS sur la tablette témoin. |
-| 4. Gomme de traits | Le [retrait sélectif](https://github.com/Pilmil-Studio/esquisse/pull/26) est accessible dans l’Atelier. Valider le rejeu avant de proposer le choix du trait directement sur la toile. Voir [Gomme de traits](#gomme-de-traits--frise-puis-sélection-sur-la-toile). | Le retrait reste annulable. L’utilisateur peut identifier le trait visé et comprend l’effet sur les opérations suivantes. |
+| 0. Stabilisation | Relever la référence du trait sur tablette, vérifier les parcours tactiles et corriger la visibilité dans la gomme de traits. Le voile progressif et les essais de parcours peuvent avancer en parallèle. | Comparer au doigt la cadence, l’attaque du trait et le lissage sur toile vide puis chargée. Valider séparément les stylets réels et mesurer l’historique GPU avant activation générale. [Banc de fluidité](bancs/fluidite/README.md) · [Historique fluide](specs/evolutions/17-historique-fluide.md) |
+| 1. Groupes de calques | Livrer la composition en direct et la réorganisation annulable des groupes. | Vérifier le rendu pendant le trait, l’écrêtage aux frontières et la concordance entre toile, vignettes et exports. |
+| 2. Masques de fusion | Permettre l’édition du masque au pinceau et stabiliser ses interactions avec les opérations de calque. | Vérifier que les pixels sources sont conservés et que l’annulation, la réouverture et le rejeu sont cohérents. |
+| 3. Formats d’échange | Préserver la hiérarchie des groupes en ORA et PSD, puis les canaux de masque en PSD. | Vérifier les allers-retours avec des fichiers de référence et documenter le rendu des masques en ORA. |
+| En parallèle après les mesures de référence | Étendre le mélange humide et la gomme de traits en fonction du coût mesuré. | Comparer la latence et le PSS avant et après sur la tablette témoin. |
+
+Pour chaque changement moteur, vérifier les anciens feuillets, l’annulation, la réouverture, le rejeu et la cohérence CPU/GLES. Pour les modifications sur le chemin du trait, mesurer aussi la latence et la mémoire sur SM-T510 en suivant les [bancs de fluidité](bancs/fluidite/README.md) et [de mémoire](bancs/memoire/README.md).
+
+### Groupes de calques — Composition en direct
+
+- [x] Dossiers de rangement avec visibilité par feuillet et création d’un calque composite ponctuel dont on peut choisir l’opacité et le mode de fusion. [PR #27](https://github.com/Pilmil-Studio/esquisse/pull/27) · [PR #36](https://github.com/Pilmil-Studio/esquisse/pull/36) · [PR #40](https://github.com/Pilmil-Studio/esquisse/pull/40)
+- [ ] Introduire les groupes à un niveau dans le moteur, le format natif et le journal. Gérer les membres contigus, la conversion des dossiers, le déplacement et la dissolution en une étape annulable.
+- [ ] Composer les membres dans un tampon temporaire par tuile, puis appliquer l’opacité et le mode de fusion au rendu du groupe. Définir le mode *Transmettre* et les règles d’écrêtage aux frontières. Partager le calcul entre rendu actif, vignettes et exports. [Spécification des calques](specs/evolutions/09-calques-complets.md)
+- [ ] Conserver la hiérarchie à l’import et à l’export ORA et PSD après avoir stabilisé la composition.
 
 ### Masques de fusion — Lots de réalisation
 
-1. **Stockage et historique.** Associer un masque alpha à l’identifiant stable du calque. Stocker les tuiles modifiées, avec une couverture de 100 % pour les tuiles absentes. Journaliser création, activation, suppression et modifications. Vérifier anciens fichiers, réouverture, annulation, rejeu et variantes.
-2. **Composition et exports.** Multiplier l’alpha du calque par la couverture du masque avant mélange et écrêtage dans les rendus CPU et GLES. Couvrir le tampon humide pendant le trait, les aperçus, les vignettes et les exports aplatis. Préserver le masque à l’aller-retour PSD pour les cas pris en charge et documenter le rendu aplati en OpenRaster.
-3. **Édition tactile.** Afficher une vignette de masque distincte dans le panneau Calques. Permettre d’ajouter un masque depuis une sélection, d’alterner entre peinture du calque et peinture du masque, et de masquer ou révéler le contenu. Ajouter les commandes de désactivation et de suppression avec annulation.
-4. **Validation.** Comparer CPU/GLES sur un document avec opacité, modes de fusion et écrêtage. Mesurer la mémoire pour un document 4096 × 4096 en masquage partiel et comparer la latence du trait et de l’édition du masque sur la tablette témoin.
+- [x] Créer et remplacer un masque alpha depuis une sélection, retirer le masque, enregistrer l’opération dans le journal et l’appliquer au rendu et aux exports. [PR #34](https://github.com/Pilmil-Studio/esquisse/pull/34)
+- [ ] Afficher une vignette distincte et une cible d’édition du masque. Peindre pour masquer ou révéler, désactiver et réactiver avec annulation.
+- [ ] Fixer le comportement lors de la duplication, de la fusion et de la transformation d’un calque masqué. Maintenir l’aperçu correct pendant le trait, y compris avec opacité de groupe, modes de fusion et écrêtage.
+- [ ] Préserver le canal de masque à l’aller-retour PSD et documenter le rendu appliqué aux calques exportés en OpenRaster.
+- [ ] Comparer CPU/GLES avec opacité et écrêtage. Mesurer la mémoire d’un document 4096 × 4096 avec masquage partiel et comparer la latence du trait et de l’édition du masque sur la SM-T510. [Issue #29](https://github.com/Pilmil-Studio/esquisse/issues/29)
+
+### Mélange humide
+
+- [x] Le prototype reprend du pigment encore humide au début d’un nouveau trait, dans la zone de départ et sur le même calque. L’effet décroît en trois secondes. [PR #37](https://github.com/Pilmil-Studio/esquisse/pull/37)
+- [ ] Faire évoluer le mélange pendant le geste. Borner l’état d’humidité par tuiles, décider comment le retrouver après réouverture et garantir la concordance entre direct, annulation, rejeu et timelapse. Vérifier avec deux pigments et plusieurs délais entre traits sur la tablette témoin. [Spécification des brosses](specs/evolutions/04-brosses.md)
+
+### Évolutions à arbitrer après le socle
+
+- **Calques, couleur et retouche.** Aplatissement annulable du document et modes de fusion manquants. Prioriser courbes, balance des couleurs et carte de dégradé, puis évaluer un calque de réglage réversible. Clonage, flous de mouvement et radial, netteté, grain et demi-teintes réglables restent à arbitrer. [Calques](specs/evolutions/09-calques-complets.md) · [Effets](specs/evolutions/15-effets.md)
+- **Toile, sélection et précision.** Recadrer, agrandir, rééchantillonner ou pivoter le document entier. Étendre ou contracter une sélection. Fiabiliser la règle et l’aimantation aux grilles, puis évaluer les formes éditables et l’aperçu de motifs raccordables en temps réel. [Format de toile](specs/evolutions/10-format-toile.md) · [Sélections avancées](specs/evolutions/13-selections-avancees.md) · [Aides au dessin](specs/evolutions/16-aide-au-dessin.md)
+- **Carnet, animation et impression.** Étudier l’import et l’annotation de PDF multipages, la comparaison côte à côte et le transfert de calque entre variantes. Évaluer les durées par image et les images composées de plusieurs calques en animation. Étudier séparément la gestion des profils P3, CMJN et ICC et la profondeur 16 bits par canal. Desktop et iPad restent au stade de l’étude. [Comparatif fonctionnel](specs/comparatif-dessin-hors-brosses.md) · [Évaluation du portage](docs/evaluation-portage.md)
 
 ---
 
