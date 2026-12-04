@@ -1440,5 +1440,61 @@ TEST(EngineV2Test, GroupCompositeUsesLayerOrderAndLeavesOriginalsVisible) {
     es_engine_destroy(e);
 }
 
+TEST(EngineV2Test, GroupCompositePreservesExternalClippingAndItsOwnProperties) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    const es_config cfg = makeCfg(256, 256);
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+    ASSERT_EQ(es_fill(e, 64.f, 64.f, 0xFF224466u, 0.f, 0, 0), ES_OK);
+    const int base = es_layer_add(e, 1);
+    ASSERT_GT(base, 1);
+    ASSERT_EQ(es_layer_set_active(e, base), ES_OK);
+    ASSERT_EQ(es_fill(e, 64.f, 64.f, 0xFFAABBCCu, 0.f, 0, 0), ES_OK);
+    const int clipped = es_layer_add(e, 2);
+    ASSERT_GT(clipped, base);
+    ASSERT_EQ(es_layer_set_active(e, clipped), ES_OK);
+    ASSERT_EQ(es_fill(e, 64.f, 64.f, 0xFFEE7733u, 0.f, 0, 0), ES_OK);
+    ASSERT_EQ(es_layer_set_props(e, clipped, 1.f, ES_BLEND_NORMAL, 1, 0, 1), ES_OK);
+    const int unrelated = es_layer_add(e, 3);
+    ASSERT_GT(unrelated, clipped);
+
+    std::vector<std::uint8_t> before(256u * 16u * 4u);
+    std::vector<std::uint8_t> after(before.size());
+    ASSERT_EQ(es_export_band(e, 1.f, 0, 16, before.data()), ES_OK);
+    EXPECT_EQ(before.front(), 0xEE);
+
+    const std::int32_t ids[] = {1, base};
+    EXPECT_EQ(es_layer_copy_group_with_props(e, ids, 2, "Composite", -0.5f, ES_BLEND_MULTIPLY), ES_ERR_ARGUMENT);
+    EXPECT_EQ(es_layer_copy_group_with_props(e, ids, 2, "Composite", 0.5f, -1), ES_ERR_ARGUMENT);
+    const int composite = es_layer_copy_group_with_props(e, ids, 2, "Composite", 0.5f, ES_BLEND_MULTIPLY);
+    ASSERT_GT(composite, unrelated);
+
+    const auto checkProperties = [&] {
+        es_layer_info info{};
+        ASSERT_EQ(es_layer_get(e, 2, &info), ES_OK);
+        EXPECT_EQ(info.id, clipped);
+        EXPECT_EQ(info.clip, 1);
+        ASSERT_EQ(es_layer_get(e, 3, &info), ES_OK);
+        EXPECT_EQ(info.id, composite);
+        EXPECT_EQ(info.visible, 0);
+        EXPECT_FLOAT_EQ(info.opacity, 0.5f);
+        EXPECT_EQ(info.blend_mode, ES_BLEND_MULTIPLY);
+        ASSERT_EQ(es_layer_get(e, 4, &info), ES_OK);
+        EXPECT_EQ(info.id, unrelated);
+        ASSERT_EQ(es_export_band(e, 1.f, 0, 16, after.data()), ES_OK);
+        EXPECT_EQ(before, after);
+    };
+    checkProperties();
+    ASSERT_EQ(es_undo(e), 1);
+    ASSERT_EQ(es_redo(e), 1);
+    checkProperties();
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+    checkProperties();
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
+}
+
 } // namespace
 } // namespace esquisse

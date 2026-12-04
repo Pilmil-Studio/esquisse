@@ -3764,10 +3764,13 @@ int Engine::exportAnimationGif(const char* path, int maxSide, const std::int32_t
     return rc;
 }
 
-int Engine::copyLayerGroup(const std::int32_t* ids, int count, const char* name) {
+int Engine::copyLayerGroup(const std::int32_t* ids, int count, const char* name, float opacity, int blendMode) {
     if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) return ES_ERR_STATE;
     if (ids == nullptr || count < 2 || count > static_cast<int>(layers_.size()) ||
-        name == nullptr || name[0] == '\0' || std::strlen(name) > 240) return ES_ERR_ARGUMENT;
+        name == nullptr || name[0] == '\0' || std::strlen(name) > 240 ||
+        !std::isfinite(opacity) || opacity < 0.0f || opacity > 1.0f || !isValidBlendMode(blendMode)) {
+        return ES_ERR_ARGUMENT;
+    }
     if (nextLayerId_ > 0xFFFEu) return ES_ERR_MEMORY;
 
     std::vector<int> indices;
@@ -3790,6 +3793,12 @@ int Engine::copyLayerGroup(const std::int32_t* ids, int count, const char* name)
     rec.sourceLayerId = layers_[static_cast<std::size_t>(first)].id;
     rec.newLayerId = nextLayerId_;
     rec.insertIndex = first + count;
+    // Même masqué, un calque non écrêté devient la base des calques écrêtés qui le suivent.
+    while (rec.insertIndex < static_cast<int>(layers_.size()) && layers_[static_cast<std::size_t>(rec.insertIndex)].clip) {
+        ++rec.insertIndex;
+    }
+    rec.opacity = opacity;
+    rec.blendMode = blendMode;
     rec.flags = 0; // Copie masquée au départ pour conserver la composition visible.
     rec.name = name;
     std::vector<std::uint8_t> tile(kTileBytes), layer(kTileBytes), clip(kTileBytes), packed(kTileBytes);

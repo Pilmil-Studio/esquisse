@@ -353,13 +353,21 @@ private fun LayersTab(controller: AtelierController) {
         val firstMember = fullDisplay.indexOf(display.first())
         val contiguous = fullDisplay.indexOf(display.last()) - firstMember + 1 == display.size
         val clipInsideFolder = !display.last().clip || display.last() == fullDisplay.last()
+        var configureComposite by rememberSaveable(folder.id) { mutableStateOf(false) }
         TextButton(
             enabled = contiguous && clipInsideFolder,
-            onClick = {
-                controller.copyFolderComposite(folder)
-                filterId = null
-            },
+            onClick = { configureComposite = true },
         ) { Text(stringResource(R.string.layer_folder_composite)) }
+        if (configureComposite && contiguous && clipInsideFolder) {
+            LayerCompositeDialog(
+                onDismiss = { configureComposite = false },
+                onCreate = { opacity, blendMode ->
+                    controller.copyFolderComposite(folder, opacity, blendMode)
+                    configureComposite = false
+                    filterId = null
+                },
+            )
+        }
         if (!contiguous || !clipInsideFolder) {
             Text(
                 stringResource(R.string.layer_folder_composite_sequence),
@@ -469,6 +477,28 @@ private fun LayersTab(controller: AtelierController) {
             dismissButton = { TextButton(onClick = { toDelete = null }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
+}
+
+@Composable
+private fun LayerCompositeDialog(onDismiss: () -> Unit, onCreate: (Float, Int) -> Unit) {
+    var opacity by rememberSaveable { mutableFloatStateOf(1f) }
+    var blendMode by rememberSaveable { mutableIntStateOf(EsquisseConstants.BLEND_NORMAL) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.layer_folder_composite)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.layer_folder_composite_hidden))
+                Text(stringResource(R.string.layer_opacity_fmt, (opacity * 100).roundToInt()))
+                Slider(value = opacity, onValueChange = { opacity = it })
+                LayerBlendMenu(blendMode, showLabel = true) { blendMode = it }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onCreate(opacity, blendMode) }) { Text(stringResource(R.string.action_create)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
 }
 
 @Composable
@@ -636,7 +666,7 @@ private fun LayerRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                LayerBlendMenu(layer.blendMode, onBlendMode)
+                LayerBlendMenu(layer.blendMode, onModeChange = onBlendMode)
             }
             IconButton(onClick = onToggleVisible, modifier = Modifier.size(48.dp)) {
                 Icon(
@@ -667,7 +697,7 @@ private val BLEND_MODES = listOf(
 )
 
 @Composable
-private fun LayerBlendMenu(mode: Int, onModeChange: (Int) -> Unit) {
+private fun LayerBlendMenu(mode: Int, showLabel: Boolean = false, onModeChange: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val modeLabel = stringResource(BLEND_MODES.firstOrNull { it.first == mode }?.second ?: R.string.blend_normal)
     val description = stringResource(R.string.layer_blend_mode_format, modeLabel)
@@ -681,10 +711,10 @@ private fun LayerBlendMenu(mode: Int, onModeChange: (Int) -> Unit) {
             contentAlignment = Alignment.CenterStart,
         ) {
             Text(
-                modeLabel,
+                if (showLabel) description else modeLabel,
                 color = EsquisseColors.StudioAccent,
                 fontSize = 12.sp,
-                maxLines = 1,
+                maxLines = if (showLabel) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }

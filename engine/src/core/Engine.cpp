@@ -151,10 +151,6 @@ BrushSample toBrushSample(const StrokeSample& s) noexcept {
     return BrushSample{s.x, s.y, s.t, s.pressure, s.tilt, s.orientation};
 }
 
-bool isValidBlendMode(int mode) noexcept {
-    return mode >= ES_BLEND_NORMAL && mode <= ES_BLEND_COLOR;
-}
-
 BlendMode toBlendMode(int mode) noexcept {
     switch (mode) {
     case ES_BLEND_MULTIPLY: return BlendMode::Multiply;
@@ -247,6 +243,10 @@ int Engine::findClipBaseIndex(int layerIndex) const noexcept {
         }
     }
     return -1;
+}
+
+bool Engine::isValidBlendMode(int mode) noexcept {
+    return mode >= ES_BLEND_NORMAL && mode <= ES_BLEND_COLOR;
 }
 
 bool Engine::layerVisible(const LayerState& layer) const noexcept {
