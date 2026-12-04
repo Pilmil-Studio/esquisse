@@ -261,6 +261,7 @@ int  es_export_animation_gif(es_engine* e, const char* path, int max_side,
                              int bg_layer_id, int fps);
 
 /* --- Actions complémentaires sur les calques (v2.6, 2 déc. 2026) ------------------------------- */
+int  es_layer_copy_group(es_engine* e, const int32_t* ids, int count, const char* name);
 int  es_layer_duplicate(es_engine* e, int id);
 int  es_layer_merge_down(es_engine* e, int id);
 int  es_set_reference_layer(es_engine* e, int id);

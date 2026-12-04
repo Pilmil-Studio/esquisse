@@ -165,6 +165,7 @@ public:
 
     // --- Actions complémentaires sur les calques (v2.6) ---
     int duplicateLayer(int id);
+    int copyLayerGroup(const std::int32_t* ids, int count, const char* name);
     int mergeLayerDown(int id);
     int clearLayer(int id);
     int flipLayer(int id, bool horizontal);
@@ -371,7 +372,8 @@ private:
     void composeTileRowsWithScratch(int tx, int ty, int ly0, int ly1,
                                     std::uint8_t* outPremul, bool withPaper,
                                     std::vector<std::uint8_t>& layerTile,
-                                    std::vector<std::uint8_t>& clipTile) const;
+                                    std::vector<std::uint8_t>& clipTile,
+                                    int firstLayer = 0, int endLayer = -1) const;
     void composeStripRows(int cy0, int rows, bool withPaper, std::uint8_t* stripPremul,
                           std::vector<std::uint8_t>& compTile,
                           std::vector<std::uint8_t>& layerTile,
