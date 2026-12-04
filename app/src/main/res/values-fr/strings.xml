@@ -338,6 +338,11 @@
     <string name="history_step_fmt">Étape %1$d sur %2$d</string>
     <string name="history_fork">Créer une variante ici</string>
     <string name="history_fork_layer">Copier ce calque ici</string>
+    <string name="stroke_picker_title">Gomme de traits sur la toile</string>
+    <string name="stroke_picker_desc">Touchez un trait récent du calque actif</string>
+    <string name="stroke_picker_hint">Touchez un trait du calque actif</string>
+    <string name="stroke_picker_no_match">Aucun trait éligible ici. La frise reste disponible.</string>
+    <string name="stroke_picker_confirm">Retirer le trait de l’étape %1$d ?</string>
     <string name="stroke_eraser_title">Gomme de traits</string>
     <string name="stroke_eraser_desc">Choisissez un trait dans la frise</string>
     <string name="history_selective_undo">Retirer cette étape</string>
@@ -715,9 +720,4 @@
     <string name="sheet_reorder_hint">Appui long sur un feuillet (ou sa poignée) puis glissez. Les variantes suivent leur original.</string>
     <string name="slider_bar_move">Déplacer la barre de taille et d\'opacité</string>
     <string name="tip_slider_dock">La barre de taille et d\'opacité se place où vous voulez : glissez-la par sa poignée, elle s\'aimante au bord le plus proche.</string>
-    <string name="stroke_picker_title">Gomme de traits sur la toile</string>
-    <string name="stroke_picker_desc">Touchez un trait récent du calque actif</string>
-    <string name="stroke_picker_hint">Touchez un trait du calque actif</string>
-    <string name="stroke_picker_no_match">Aucun trait éligible ici. La frise reste disponible.</string>
-    <string name="stroke_picker_confirm">Retirer le trait de l’étape %1$d ?</string>
 </resources>
