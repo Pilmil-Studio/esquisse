@@ -130,7 +130,7 @@ fun SelectionOverlay(
         path
     }
 
-    val selectionSupport = remember(modelVersion) {
+    val selectionSupport = remember(controller, modelVersion) {
         val model = controller.model
         if (!model.hasSelection) null else {
             var support = Path()
@@ -147,7 +147,10 @@ fun SelectionOverlay(
         }
     }
 
-    val veilPath = remember(selectionSupport, canvasToScreen, canvasW, canvasH, transformVersion, controller.meshMode, controller.featherPx) {
+    val veilPath = remember(
+        selectionSupport, canvasToScreen, canvasW, canvasH, gesture, transformVersion,
+        controller.meshMode, controller.featherPx,
+    ) {
         if (selectionSupport == null || controller.meshMode || controller.featherPx > 0f) null else {
             val canvas = Path().apply {
                 val a = project(0f, 0f)
