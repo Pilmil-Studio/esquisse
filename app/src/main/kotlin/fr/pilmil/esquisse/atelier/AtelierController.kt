@@ -177,9 +177,10 @@ class AtelierController(
         view.runOnEngine(redraw = true) { applyTo(it) }
     }
 
-    // ---- Texture du papier (par feuillet) ----
-
+    private val repo by lazy { LibraryRepository(context.filesDir) }
     private val initialMeta by lazy { repo.readFeuilletMeta(feuillet.dir) }
+
+    // ---- Texture du papier (par feuillet) ----
 
     var paperTexture by mutableStateOf(PaperTexture.fromCode(initialMeta.paperTexture))
         private set
@@ -405,7 +406,6 @@ class AtelierController(
 
     // ---- Verrou par calque et masquage dans le timelapse (retours d'essai) ----
 
-    private val repo by lazy { LibraryRepository(context.filesDir) }
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Calques verrouillés : aucun trait, gomme ni remplissage (en plus du verrou alpha). */
