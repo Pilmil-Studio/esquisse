@@ -344,6 +344,11 @@ private fun LayersTab(controller: AtelierController) {
             },
         )
     }
+    if (folder != null) {
+        TextButton(onClick = { controller.toggleLayerFolderVisibility(folder.id) }) {
+            Text(stringResource(if (folder.hidden) R.string.layer_folder_show else R.string.layer_folder_hide))
+        }
+    }
     if (folder != null && display.size >= 2) {
         val firstMember = fullDisplay.indexOf(display.first())
         val contiguous = fullDisplay.indexOf(display.last()) - firstMember + 1 == display.size

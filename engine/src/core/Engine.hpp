@@ -74,6 +74,7 @@ public:
     int removeLayer(int id);
     int setActiveLayer(int id);
     int setLayerProps(int id, float opacity, int blendMode, bool visible, bool alphaLock, bool clip);
+    int setGroupHiddenLayers(const std::int32_t* ids, int count);
     int layerCount() const noexcept;
     int getLayerInfo(int index, es_layer_info* out) const noexcept;
     int moveLayer(int id, int newIndex);
@@ -305,6 +306,7 @@ private:
     bool backendReady() const noexcept;
     int findLayerIndex(std::uint32_t id) const noexcept;
     int findClipBaseIndex(int layerIndex) const noexcept;
+    bool layerVisible(const LayerState& layer) const noexcept;
     bool needsFinalMode(int activeIdx) const noexcept;
     void renumberLayers() noexcept;
 
@@ -457,6 +459,7 @@ private:
 
     DocState committedState_{};
     std::vector<LayerState> layers_;
+    std::vector<std::uint32_t> groupHidden_;
     // Calques à ne pas composer (rendu du timelapse seulement) ; recopiés dans le moteur temporaire du rejeu.
     std::vector<std::uint32_t> composeHidden_;
     std::vector<std::uint32_t> timelapseHidden_;

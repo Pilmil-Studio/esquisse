@@ -837,6 +837,19 @@ ES_JNI(jint, nativeExportAnimationGif)(
                                    static_cast<int>(n), bgLayerId, fps);
 }
 
+ES_JNI(jint, nativeLayerSetGroupHidden)(JNIEnv* env, jobject, jlong handle, jintArray ids) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr || ids == nullptr) return ES_ERR_ARGUMENT;
+    const jsize count = env->GetArrayLength(ids);
+    if (count > 0xFFFE) return ES_ERR_ARGUMENT;
+    std::vector<jint> members(static_cast<std::size_t>(count));
+    if (count > 0) {
+        env->GetIntArrayRegion(ids, 0, count, members.data());
+        if (env->ExceptionCheck()) return ES_ERR_ARGUMENT;
+    }
+    return es_layer_set_group_hidden(e, members.data(), count);
+}
+
 ES_JNI(jint, nativeLayerCopyGroup)(JNIEnv* env, jobject, jlong handle, jintArray ids, jstring name) {
     es_engine* e = engineOf(handle);
     std::string utf8;

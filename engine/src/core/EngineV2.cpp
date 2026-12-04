@@ -833,7 +833,7 @@ void Engine::composeTileRowsWithScratch(int tx, int ty, int ly0, int ly1,
     const int limit = endLayer < 0 ? static_cast<int>(layers_.size()) : endLayer;
     for (int i = firstLayer; i < limit; ++i) {
         const LayerState& layer = layers_[static_cast<std::size_t>(i)];
-        if (!layer.visible || layer.opacity <= 0.0f) {
+        if (!(endLayer < 0 ? layerVisible(layer) : layer.visible) || layer.opacity <= 0.0f) {
             continue;
         }
         if (endLayer < 0 && !composeHidden_.empty() &&
@@ -859,7 +859,7 @@ void Engine::composeTileRowsWithScratch(int tx, int ty, int ly0, int ly1,
         const std::uint8_t* clipPtr = nullptr;
         if (baseIdx >= 0) {
             const LayerState& baseLayer = layers_[static_cast<std::size_t>(baseIdx)];
-            if (!baseLayer.visible) {
+            if (!(endLayer < 0 ? layerVisible(baseLayer) : baseLayer.visible)) {
                 continue;
             }
             const TileKey bKey = makeTileKey(static_cast<std::uint16_t>(baseLayer.id), utx, uty);
@@ -985,7 +985,7 @@ int Engine::pickColor(float cx, float cy, std::uint32_t* outArgb) {
 
     for (int i = 0; i < static_cast<int>(layers_.size()); ++i) {
         const LayerState& layer = layers_[static_cast<std::size_t>(i)];
-        if (!layer.visible || layer.opacity <= 0.0f) {
+        if (!layerVisible(layer) || layer.opacity <= 0.0f) {
             continue;
         }
         std::uint32_t tintRgb = 0u;
@@ -1006,7 +1006,7 @@ int Engine::pickColor(float cx, float cy, std::uint32_t* outArgb) {
         const int baseIdx = findClipBaseIndex(i);
         if (baseIdx >= 0) {
             const LayerState& baseLayer = layers_[static_cast<std::size_t>(baseIdx)];
-            if (!baseLayer.visible) {
+            if (!layerVisible(baseLayer)) {
                 continue;
             }
             const TileKey bKey = makeTileKey(static_cast<std::uint16_t>(baseLayer.id), utx, uty);
@@ -2321,7 +2321,7 @@ int Engine::exportOra(const char* path) {
         const LayerState& layer = layers_[static_cast<std::size_t>(i)];
         const int baseIdx = findClipBaseIndex(i);
         const bool clipped = (baseIdx >= 0);
-        const bool baseVisible = clipped ? layers_[static_cast<std::size_t>(baseIdx)].visible : true;
+        const bool baseVisible = !clipped || layerVisible(layers_[static_cast<std::size_t>(baseIdx)]);
         const std::uint16_t baseLid = clipped
             ? static_cast<std::uint16_t>(layers_[static_cast<std::size_t>(baseIdx)].id)
             : 0u;
@@ -2336,7 +2336,7 @@ int Engine::exportOra(const char* path) {
         entry.x = 0;
         entry.y = 0;
         entry.opacity = layer.opacity;
-        entry.visible = layer.visible;
+        entry.visible = layerVisible(layer);
         entry.blendMode = toFileBlendMode(layer.blend_mode);
 
         sources.push_back(std::move(src));
@@ -2390,7 +2390,7 @@ int Engine::exportPsd(const char* path) {
         formats::PsdLayerExport entry;
         entry.name = layer.name.empty() ? ("Calque " + std::to_string(i + 1)) : layer.name;
         entry.opacity = layer.opacity;
-        entry.visible = layer.visible;
+        entry.visible = layerVisible(layer);
         entry.alphaLock = layer.alpha_lock;
         entry.clip = layer.clip;
         entry.blendMode = toFileBlendMode(layer.blend_mode);
@@ -3200,6 +3200,7 @@ int Engine::timelapseOpenRange(int maxSide, int strokesPerFrame, int startStep, 
     if (rc != ES_OK) {
         return rc;
     }
+    tl->engine->groupHidden_ = groupHidden_;
     tl->engine->setPresentOptions(presentOptions_.paperColor, presentOptions_.paperGrain,
                                   presentOptions_.grayscale, static_cast<int>(presentOptions_.grid),
                                   presentOptions_.gridSpacing, presentOptions_.gridColor);
