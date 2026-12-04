@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstring>
 #include <functional>
+#include <iterator>
 #include <unordered_map>
 
 #include "render_cpu/PixelMath.hpp"
@@ -515,7 +516,7 @@ int Engine::executeTransform(std::uint32_t layerId, const Affine& m, const Selec
 }
 
 int Engine::executeTransformMesh(std::uint32_t layerId, const MeshGrid3x3& mesh, const SelectionDesc& desc,
-                                 bool updateBackend, std::vector<std::uint32_t>* outTouched) {
+                                 bool updateBackend, std::vector<std::uint32_t>* outTouched, bool preview) {
     if (findLayerIndex(layerId) < 0) {
         return ES_ERR_CORRUPTED;
     }
@@ -523,7 +524,7 @@ int Engine::executeTransformMesh(std::uint32_t layerId, const MeshGrid3x3& mesh,
     const int ch = static_cast<int>(cfg_.canvas_h);
     const CanvasRect canvas{0, 0, cw, ch};
     SelectionMaskCache cache(desc);
-    const CanvasRect liftBox = computeLiftBox(layerId, desc, cache);
+    const CanvasRect liftBox = preview ? transform_.liftBox : computeLiftBox(layerId, desc, cache);
     if (liftBox.empty()) {
         return ES_OK;
     }
@@ -603,6 +604,11 @@ int Engine::executeTransformMesh(std::uint32_t layerId, const MeshGrid3x3& mesh,
                         }
                     }
                 }
+            }
+            if (preview) {
+                backend_->uploadActiveTile(tx, ty, res.data());
+                if (finalMode_) updateFinalTile(tx, ty, res.data());
+                continue;
             }
             if (std::memcmp(orig.data(), res.data(), kTileBytes) == 0) continue;
             const TileKey key = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
@@ -885,6 +891,8 @@ int Engine::selectionToNewLayer(bool cut) {
 
 CanvasRect Engine::transformPreviewDirty() const {
     CanvasRect r = transform_.liftBox;
+    if (r.empty()) return r;
+    if (transform_.isMesh) return clipToCanvas(unionRect(r, meshBounds(transform_.mesh)));
     const CanvasRect moved = transformedBounds(transform_.m, transform_.liftBox);
     r = unionRect(r, CanvasRect{moved.x0 - 2, moved.y0 - 2, moved.x1 + 2, moved.y1 + 2});
     return clipToCanvas(r);
@@ -894,6 +902,11 @@ bool Engine::transformSetupPreview() {
     transform_.previewReady = false;
     if (!backendReady() || !tileStore_ || transform_.liftBox.empty()) {
         return false;
+    }
+    if (transform_.isMesh) {
+        transform_.meshPreviewTiles.clear();
+        transformRenderMeshPreview();
+        return transform_.previewReady;
     }
     const CanvasRect box = transform_.liftBox;
     const int w = box.x1 - box.x0;
@@ -999,6 +1012,36 @@ bool Engine::transformSetupPreview() {
     return true;
 }
 
+void Engine::transformRenderMeshPreview() {
+    // Réutilise l'échantillonnage du commit, sur les tuiles d'aperçu du calque actif uniquement.
+    std::vector<std::uint32_t> tiles;
+    const int rc = executeTransformMesh(transform_.layerId, transform_.mesh, transform_.desc, false, &tiles, true);
+    if (rc != ES_OK) return;
+
+    // Les deux listes sont dans l'ordre des tuiles (ligne puis colonne).
+    std::vector<std::uint32_t> stale;
+    std::set_difference(transform_.meshPreviewTiles.begin(), transform_.meshPreviewTiles.end(),
+                        tiles.begin(), tiles.end(), std::back_inserter(stale));
+    uploadTilesFromStore(transform_.layerId, stale);
+    if (finalMode_) {
+        for (const auto packed : stale) {
+            updateFinalTile(static_cast<int>(packed & 0xFFFFu), static_cast<int>(packed >> 16));
+        }
+    }
+    transform_.meshPreviewTiles = std::move(tiles);
+    transform_.previewReady = true;
+}
+
+void Engine::transformRestoreMeshPreview() {
+    uploadTilesFromStore(transform_.layerId, transform_.meshPreviewTiles);
+    if (finalMode_) {
+        for (const auto packed : transform_.meshPreviewTiles) {
+            updateFinalTile(static_cast<int>(packed & 0xFFFFu), static_cast<int>(packed >> 16));
+        }
+    }
+    transform_.meshPreviewTiles.clear();
+}
+
 void Engine::transformTeardownPreview() {
     if (!backendReady()) {
         return;
@@ -1046,7 +1089,13 @@ int Engine::transformUpdate(const float m[6]) {
     }
     const CanvasRect before = transformPreviewDirty();
     transform_.m = next;
-    if (backendReady() && transform_.previewReady) {
+    if (transform_.isMesh) {
+        transform_.isMesh = false;
+        if (backendReady()) {
+            transformRestoreMeshPreview();
+            transformSetupPreview();
+        }
+    } else if (backendReady() && transform_.previewReady) {
         backend_->liftedSetTransform(m);
     }
     postStrokeDirty_ = unionRect(postStrokeDirty_, unionRect(before, transformPreviewDirty()));
@@ -1062,14 +1111,24 @@ int Engine::transformUpdateMesh(const float xy18[18]) {
     }
     MeshGrid3x3 next{};
     for (int i = 0; i < 9; ++i) {
-        if (!std::isfinite(xy18[i * 2 + 0]) || !std::isfinite(xy18[i * 2 + 1])) {
+        if (!std::isfinite(xy18[i * 2 + 0]) || !std::isfinite(xy18[i * 2 + 1]) ||
+            std::abs(xy18[i * 2 + 0]) > kMaxCoord || std::abs(xy18[i * 2 + 1]) > kMaxCoord) {
             return ES_ERR_ARGUMENT;
         }
         next.x[i] = xy18[i * 2 + 0];
         next.y[i] = xy18[i * 2 + 1];
     }
+    if (transform_.isMesh && transform_.previewReady &&
+        std::equal(std::begin(next.x), std::end(next.x), std::begin(transform_.mesh.x)) &&
+        std::equal(std::begin(next.y), std::end(next.y), std::begin(transform_.mesh.y))) {
+        return ES_OK;
+    }
+    const CanvasRect before = transformPreviewDirty();
+    if (!transform_.isMesh) transformTeardownPreview();
     transform_.isMesh = true;
     transform_.mesh = next;
+    if (backendReady() && !transform_.liftBox.empty()) transformRenderMeshPreview();
+    postStrokeDirty_ = unionRect(postStrokeDirty_, unionRect(before, transformPreviewDirty()));
     return ES_OK;
 }
 
@@ -1078,7 +1137,9 @@ int Engine::transformCancel() {
         return ES_ERR_STATE;
     }
     const CanvasRect dirty = transformPreviewDirty();
-    if (transform_.previewReady && backendReady()) {
+    if (transform_.isMesh && backendReady()) {
+        transformRestoreMeshPreview();
+    } else if (transform_.previewReady && backendReady()) {
         std::vector<std::uint32_t> tiles;
         const TileRange tr = tileRangeOf(transform_.liftBox);
         for (int ty = tr.ty0; ty <= tr.ty1; ++ty) {
@@ -1135,8 +1196,10 @@ int Engine::transformCommit() {
         if (jrc != ES_OK) return jrc;
         rc = executeTransform(transform_.layerId, transform_.m, transform_.desc, false, &touched);
     }
-    // Le magasin fait foi : le rendu reçoit à nouveau toutes les tuiles touchées (y compris celles vidées pour l'aperçu).
-    if (backendReady()) {
+    // Le magasin fait foi : réenvoyer aussi les tuiles modifiées uniquement par l'aperçu.
+    if (backendReady() && transform_.isMesh && !transform_.meshPreviewTiles.empty()) {
+        transformRestoreMeshPreview();
+    } else if (backendReady()) {
         uploadTilesFromStore(transform_.layerId, touched);
         if (finalMode_) {
             for (const std::uint32_t packed : touched) {

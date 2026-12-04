@@ -34,10 +34,12 @@ import fr.pilmil.esquisse.engine.MemoryBudget
 import fr.pilmil.esquisse.engine.RawSampleBuffer
 import fr.pilmil.esquisse.input.GestureArbiter
 import fr.pilmil.esquisse.input.GestureEvent
+import fr.pilmil.esquisse.input.EdgeSwipeDetector
 import fr.pilmil.esquisse.input.InteractionMode
 import fr.pilmil.esquisse.input.DisplayResampler
 import fr.pilmil.esquisse.input.TipPredictor
 import fr.pilmil.esquisse.input.MotionEventConverter
+import fr.pilmil.esquisse.prefs.QuickGesture
 import fr.pilmil.esquisse.input.PointerTool
 import fr.pilmil.esquisse.input.PressureCurve
 import fr.pilmil.esquisse.input.TouchAction
@@ -1170,14 +1172,7 @@ class EsquisseCanvasView(
     }
 
     private fun computeBufferCanvasToScreen(transform4x4: FloatArray): FloatArray {
-        activeTransform.writeCanvasToScreenMatrix(glBaseViewMatrix)
-        if (mirror) {
-            // Miroir horizontal de l'écran : x' = largeur - x, appliqué à la vue seulement.
-            val w = width.toFloat()
-            glBaseViewMatrix[0] = -glBaseViewMatrix[0]
-            glBaseViewMatrix[1] = -glBaseViewMatrix[1]
-            glBaseViewMatrix[2] = w - glBaseViewMatrix[2]
-        }
+        activeTransform.writeCanvasToScreenMatrix(glBaseViewMatrix, if (mirror) width.toFloat() else null)
         if (transform4x4.size < 16) {
             return glBaseViewMatrix
         }
@@ -1289,13 +1284,20 @@ class EsquisseCanvasView(
         post { onHistoryChanged(canUndoState, canRedoState) }
     }
 
-    /** Geste rapide reconnu (tap à 4 doigts, glisser à 3 doigts, appui long à 2 doigts) : l'écran choisit l'action. */
-    var onQuickGesture: (fr.pilmil.esquisse.prefs.QuickGesture) -> Unit = {}
+    /** L'écran associe les gestes rapides à des actions configurables. */
+    var onQuickGesture: (QuickGesture) -> Unit = {}
+    var quickGestureEnabled: (QuickGesture) -> Boolean = { false }
+    var quickGesturesLeftHanded: Boolean = false
+    private val edgeSwipe = EdgeSwipeDetector(
+        dpToPx = context.resources.displayMetrics.density,
+        isEnabled = { quickGestureEnabled(it) },
+        onGesture = { gesture -> post { onQuickGesture(gesture) } },
+    )
 
     private val quickGestures = fr.pilmil.esquisse.input.QuickGestureDetector(
         dpToPx = context.resources.displayMetrics.density,
         onGesture = { g -> post { onQuickGesture(g) } },
-    )
+    ).apply { isEnabled = { quickGestureEnabled(it) } }
 
     private val quickGestureTick = Runnable { quickGestures.tick(android.os.SystemClock.uptimeMillis().toDouble()) }
 
@@ -1316,7 +1318,20 @@ class EsquisseCanvasView(
         val count = if (allUp) 0 else n
         val cx = if (n > 0) sx / n else 0f
         val cy = if (n > 0) sy / n else 0f
-        quickGestures.onEvent(event.eventTime.toDouble(), count, cx, cy, allUp)
+        if (masked == MotionEvent.ACTION_CANCEL || event.pointerCount >= 2 && (0 until event.pointerCount).any {
+                MotionEventConverter.toPointerTool(event, it).isStylusOrEraser()
+            }
+        ) {
+            removeCallbacks(quickGestureTick)
+            quickGestures.cancel()
+            return
+        }
+        val span = if (count == 2) {
+            val first = if (liftIdx == 0) 1 else 0
+            val second = if (liftIdx == 2 || liftIdx == -1) 1 else 2
+            kotlin.math.hypot(event.getX(first) - event.getX(second), event.getY(first) - event.getY(second))
+        } else 0f
+        quickGestures.onEvent(event.eventTime.toDouble(), count, cx, cy, allUp, span)
         if (masked == MotionEvent.ACTION_POINTER_DOWN && count == 2 || lifting && count == 2) {
             removeCallbacks(quickGestureTick)
             postDelayed(quickGestureTick, (fr.pilmil.esquisse.input.QuickGestureDetector.HOLD_MS + 20).toLong())
@@ -1324,8 +1339,22 @@ class EsquisseCanvasView(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        observeQuickGesture(event)
         val action = MotionEventConverter.toTouchAction(event) ?: return super.onTouchEvent(event)
+        observeQuickGesture(event)
+        val reserveForEdgeSwipe = when (action) {
+            TouchAction.DOWN -> interactionMode == InteractionMode.DRAW &&
+                MotionEventConverter.toPointerTool(event, 0) == PointerTool.FINGER &&
+                (arbiter.palmTouchMajorPx <= 0f || event.getTouchMajor(0) < arbiter.palmTouchMajorPx) &&
+                edgeSwipe.begin(event.x, event.y, width.toFloat(), height.toFloat(), quickGesturesLeftHanded)
+            TouchAction.MOVE -> {
+                edgeSwipe.move(event.x, event.y)
+                false
+            }
+            else -> {
+                edgeSwipe.cancel()
+                false
+            }
+        }
         if (action == TouchAction.DOWN) {
             requestUnbufferedDispatch(event)
             activePointerId = event.getPointerId(0)
@@ -1392,6 +1421,8 @@ class EsquisseCanvasView(
             isStylusPrimaryButton = MotionEventConverter.isStylusPrimaryButtonPressed(event),
             secondaryTool = secondaryTool,
             isActiveStrokePointerUp = isActivePointerUp,
+            reserveForEdgeSwipe = reserveForEdgeSwipe,
+            quickGestureConsumed = quickGestures.consumed,
         )
 
         if (action == TouchAction.MOVE && activeStrokeTrack &&

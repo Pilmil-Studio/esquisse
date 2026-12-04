@@ -26,7 +26,7 @@ class TransformGesture(
     private val frameW: Float,
     private val frameH: Float,
 ) {
-    enum class Hit { NONE, BODY, ROTATE, CORNER }
+    enum class Hit { NONE, BODY, ROTATE, CORNER, EDGE }
 
     private val pivotX = frameX + frameW * 0.5
     private val pivotY = frameY + frameH * 0.5
@@ -44,6 +44,8 @@ class TransformGesture(
 
     var hitCorner: Int = -1
         private set
+
+    private var hitEdge = -1
 
     // État pris à la pose du doigt (glisser en absolu).
     private var dragHit = Hit.NONE
@@ -147,15 +149,15 @@ class TransformGesture(
 
     /** Coins du cadre (haut-gauche, haut-droit, bas-droit, bas-gauche) dans [out] (8 flottants). */
     fun writeCorners(out: FloatArray) {
-        val ex = cos(angle)
-        val ey = sin(angle)
+        val m = FloatArray(6)
+        writeMatrix(m)
         for (i in 0 until 4) {
-            val signX = if (i == 0 || i == 3) -1 else 1
-            val signY = if (i < 2) -1 else 1
-            val lx = signX * halfW()
-            val ly = signY * halfH()
-            out[2 * i] = (centerX + ex * lx - ey * ly).toFloat()
-            out[2 * i + 1] = (centerY + ey * lx + ex * ly).toFloat()
+            // Le miroir du contenu échange les coins gauche/droite. Garder l'ordre visuel des poignées.
+            val left = (i == 0 || i == 3) != mirrored
+            val x = if (left) frameX else frameX + frameW
+            val y = if (i < 2) frameY else frameY + frameH
+            out[2 * i] = m[0] * x + m[2] * y + m[4]
+            out[2 * i + 1] = m[1] * x + m[3] * y + m[5]
         }
     }
 
@@ -183,40 +185,58 @@ class TransformGesture(
         out[1] = (centerY + ex * ly).toFloat()
     }
 
-    /**
-     * Ce que touche le doigt en (px, py) : poignée de rotation, poignée d'angle (rayon [handleRadius], pixels de
-     * toile), intérieur du cadre, ou rien.
-     */
-    fun hitTest(px: Double, py: Double, handleRadius: Double, rotateOffset: Double): Hit {
-        val r = FloatArray(2)
-        writeRotationHandle(rotateOffset, r)
-        if (hypot(px - r[0], py - r[1]) <= handleRadius) {
-            hitCorner = -1
-            return Hit.ROTATE
-        }
-        val corners = FloatArray(8)
-        writeCorners(corners)
-        var best = -1
-        var bestD = handleRadius
+    /** Milieux des bords, dans le même ordre que les segments du cadre. */
+    fun writeEdges(corners: FloatArray, out: FloatArray) {
         for (i in 0 until 4) {
-            val d = hypot(px - corners[2 * i], py - corners[2 * i + 1])
-            if (d <= bestD) {
-                bestD = d
-                best = i
-            }
+            val next = (i + 1) % 4
+            out[2 * i] = (corners[2 * i] + corners[2 * next]) * 0.5f
+            out[2 * i + 1] = (corners[2 * i + 1] + corners[2 * next + 1]) * 0.5f
         }
-        if (best >= 0) {
-            hitCorner = best
-            return Hit.CORNER
-        }
+    }
+
+    /** Le point le plus proche départage les cibles lorsque le cadre est petit. */
+    fun hitTest(px: Double, py: Double, handleRadius: Double, rotateOffset: Double): Hit {
         hitCorner = -1
+        hitEdge = -1
         val ex = cos(angle)
         val ey = sin(angle)
         val dx = px - centerX
         val dy = py - centerY
-        val lx = ex * dx + ey * dy
-        val ly = -ey * dx + ex * dy
-        return if (kotlin.math.abs(lx) <= halfW() && kotlin.math.abs(ly) <= halfH()) Hit.BODY else Hit.NONE
+        val lx = kotlin.math.abs(ex * dx + ey * dy)
+        val ly = kotlin.math.abs(-ey * dx + ex * dy)
+        if (lx < halfW() * 0.5 && ly < halfH() * 0.5) return Hit.BODY
+
+        val rotation = FloatArray(2)
+        writeRotationHandle(rotateOffset, rotation)
+        val corners = FloatArray(8)
+        writeCorners(corners)
+        val edges = FloatArray(8)
+        writeEdges(corners, edges)
+        var best = Hit.NONE
+        var distance = handleRadius
+        val rotateDistance = hypot(px - rotation[0], py - rotation[1])
+        if (rotateDistance <= distance) {
+            best = Hit.ROTATE
+            distance = rotateDistance
+        }
+        for (i in 0 until 4) {
+            val cornerDistance = hypot(px - corners[2 * i], py - corners[2 * i + 1])
+            if (cornerDistance <= distance) {
+                best = Hit.CORNER
+                distance = cornerDistance
+                hitCorner = i
+            }
+            val edgeDistance = hypot(px - edges[2 * i], py - edges[2 * i + 1])
+            if (edgeDistance <= distance) {
+                best = Hit.EDGE
+                distance = edgeDistance
+                hitEdge = i
+            }
+        }
+        if (best != Hit.CORNER) hitCorner = -1
+        if (best != Hit.EDGE) hitEdge = -1
+        if (best != Hit.NONE) return best
+        return if (lx <= halfW() && ly <= halfH()) Hit.BODY else Hit.NONE
     }
 
     // ---- Glisser d'un doigt (absolu depuis la pose) ----
@@ -231,9 +251,22 @@ class TransformGesture(
         startSx = sx
         startSy = sy
         startAngle = angle
-        if (hit == Hit.CORNER && hitCorner >= 0) {
-            cornerSignX = if (hitCorner == 0 || hitCorner == 3) -1 else 1
-            cornerSignY = if (hitCorner < 2) -1 else 1
+        if (hit == Hit.CORNER || hit == Hit.EDGE) {
+            if (hit == Hit.CORNER) {
+                cornerSignX = if (hitCorner == 0 || hitCorner == 3) -1 else 1
+                cornerSignY = if (hitCorner < 2) -1 else 1
+            } else {
+                cornerSignX = when (hitEdge) {
+                    1 -> 1
+                    3 -> -1
+                    else -> 0
+                }
+                cornerSignY = when (hitEdge) {
+                    0 -> -1
+                    2 -> 1
+                    else -> 0
+                }
+            }
             val ex = cos(angle)
             val ey = sin(angle)
             val lx = cornerSignX * halfW()
@@ -258,7 +291,7 @@ class TransformGesture(
                 val a1 = atan2(py - c0y, px - c0x)
                 angle = startAngle + wrap(a1 - a0)
             }
-            Hit.CORNER -> dragCorner(px, py)
+            Hit.CORNER, Hit.EDGE -> dragHandle(px, py)
             Hit.NONE -> Unit
         }
     }
@@ -268,13 +301,13 @@ class TransformGesture(
         freeScale = false
     }
 
-    private fun dragCorner(rawX: Double, rawY: Double) {
+    private fun dragHandle(rawX: Double, rawY: Double) {
         // Le doigt garde son décalage initial par rapport à la poignée : pas de saut à la pose.
         val px = rawX + (startHandleX - downX)
         val py = rawY + (startHandleY - downY)
         val c0x = pivotX + startTx
         val c0y = pivotY + startTy
-        if (!freeScale) {
+        if (dragHit == Hit.CORNER && !freeScale) {
             val hx = startHandleX - startOppX
             val hy = startHandleY - startOppY
             val len2 = hx * hx + hy * hy
@@ -295,8 +328,8 @@ class TransformGesture(
         val dy = py - startOppY
         val lw = (ex * dx + ey * dy) * cornerSignX
         val lh = (-ey * dx + ex * dy) * cornerSignY
-        val nsx = (lw / frameW).coerceIn(MIN_SCALE, MAX_SCALE)
-        val nsy = (lh / frameH).coerceIn(MIN_SCALE, MAX_SCALE)
+        val nsx = if (cornerSignX == 0) startSx else (lw / frameW).coerceIn(MIN_SCALE, MAX_SCALE)
+        val nsy = if (cornerSignY == 0) startSy else (lh / frameH).coerceIn(MIN_SCALE, MAX_SCALE)
         val w = frameW * nsx
         val h = frameH * nsy
         sx = nsx

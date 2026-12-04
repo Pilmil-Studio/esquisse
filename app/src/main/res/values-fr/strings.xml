@@ -260,6 +260,7 @@
     <string name="layer_folder_assignment">Dossier : %1$s</string>
     <string name="layer_folder_none">Aucun dossier</string>
     <string name="layer_more">Réglages du calque</string>
+    <string name="layer_blend_mode_format">Mode de fusion : %1$s</string>
     <string name="blend_normal">Normal</string>
     <string name="blend_multiply">Produit</string>
     <string name="blend_screen">Superposition</string>
@@ -455,6 +456,7 @@
     <string name="picker_source_title">Source de la pipette</string>
     <string name="picker_source_canvas">Toile</string>
     <string name="picker_source_layer">Calque actif</string>
+    <string name="drawing_aids_title">Aides au trait</string>
     <string name="shape_guide_title">Règle &amp; Ellipse</string>
     <string name="shape_guide_ruler">Règle</string>
     <string name="shape_guide_ellipse">Ellipse</string>
@@ -469,6 +471,7 @@
     <string name="liquify_pinch">Contracter</string>
     <string name="liquify_swirl">Tourbillon</string>
     <string name="quick_menu_title">Menu rapide</string>
+    <string name="settings_quick_menu_tip">Afficher l’astuce du menu rapide</string>
     <string name="quick_menu_hint">Appui long sur un bouton pour le personnaliser</string>
     <string name="quick_menu_pick_action">Choisir une action</string>
     <string name="sel_msg_locked">Calque verrouillé : déverrouillez l’alpha pour modifier</string>
@@ -649,6 +652,7 @@
     <string name="tool_desc_ruler">Les traits suivent une règle droite</string>
     <string name="tool_desc_ellipse">Les traits suivent un gabarit d\'ellipse</string>
     <string name="tool_desc_perspective">Points de fuite pour construire la profondeur</string>
+    <string name="tool_desc_view_mirror">Retourne la vue de la toile horizontalement.</string>
     <string name="tool_desc_symmetry">Chaque trait est recopié en miroir</string>
     <string name="tool_desc_guides">Lignes horizontales et verticales déplaçables</string>
     <string name="tool_desc_trace">Afficher un autre feuillet en transparence pour le décalquer</string>
@@ -666,6 +670,11 @@
     <string name="settings_gestures_desc">Touchez l\'action pour la changer. Mêmes actions que le menu rapide.</string>
     <string name="gesture_four_tap">Tap à 4 doigts</string>
     <string name="gesture_three_swipe">Glisser à 3 doigts vers le bas</string>
+    <string name="gesture_three_left">Glisser à trois doigts vers la gauche</string>
+    <string name="gesture_three_right">Glisser à trois doigts vers la droite</string>
+    <string name="gesture_layers_edge">Glisser depuis le bord des calques</string>
+    <string name="gesture_tools_edge">Glisser depuis le bord des outils</string>
+    <string name="gesture_bottom_edge">Glisser vers le haut depuis le bas</string>
     <string name="gesture_two_hold">Appui long à 2 doigts</string>
     <string name="gesture_off">Désactivé</string>
     <string name="settings_reset_tips">Revoir les astuces</string>

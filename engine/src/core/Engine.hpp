@@ -275,7 +275,7 @@ private:
         Affine m{};
         bool isMesh = false;
         MeshGrid3x3 mesh{};
-        CanvasRect lastDirty{};      // image de la zone soulevée à la dernière matrice (pour redessiner)
+        std::vector<std::uint32_t> meshPreviewTiles;
         int texel = 1;               // pixels de toile par texel de la texture d'aperçu
         bool previewReady = false;   // texture d'aperçu et tuiles vidées envoyées au rendu
     };
@@ -348,7 +348,7 @@ private:
     int executeLayerMask(std::uint32_t layerId, const SelectionDesc& desc, bool updateBackend);
     mutable std::vector<std::uint8_t> layerMaskTile_;
     void rebuildComposite(RenderBackend::Composite which);
-    void updateFinalTile(int tx, int ty);
+    void updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTile = nullptr);
     void updateFinalTilesForRect(const CanvasRect& r);
     void syncBackendLayersAndComposites();
     void restoreActiveTilesInRect(const CanvasRect& r);
@@ -398,12 +398,14 @@ private:
     int executeTransform(std::uint32_t layerId, const Affine& m, const SelectionDesc& desc, bool updateBackend,
                          std::vector<std::uint32_t>* outTouched);
     int executeTransformMesh(std::uint32_t layerId, const MeshGrid3x3& mesh, const SelectionDesc& desc, bool updateBackend,
-                             std::vector<std::uint32_t>* outTouched);
+                             std::vector<std::uint32_t>* outTouched, bool preview = false);
     CanvasRect computeLiftBox(std::uint32_t layerId, const SelectionDesc& desc, SelectionMaskCache& cache);
     void spillGrowingEntry(UndoEntry& entry);
     void refreshBackendAfterTileEdits(std::uint32_t layerId, const std::vector<std::uint32_t>& packedTiles);
     void uploadTilesFromStore(std::uint32_t layerId, const std::vector<std::uint32_t>& packedTiles);
     bool transformSetupPreview();
+    void transformRenderMeshPreview();
+    void transformRestoreMeshPreview();
     void transformTeardownPreview();
     CanvasRect transformPreviewDirty() const;
     bool guardNoTransform() const noexcept { return !transform_.active; }

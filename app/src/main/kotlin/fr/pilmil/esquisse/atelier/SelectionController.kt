@@ -142,6 +142,8 @@ class SelectionController(
     private val matrix = FloatArray(6)
     private val glMatrix = FloatArray(6)
     private val updatePending = AtomicBoolean(false)
+    private var sendMesh = false
+    private val updateLock = Any()
 
     @Volatile
     private var updateRequestNs = 0L
@@ -320,8 +322,8 @@ class SelectionController(
         // La sélection suit le contenu : ses polygones passent par la matrice validée (absence de sélection : inchangée).
         val moved = if (!wasMesh && !g.isIdentity) model.transformedSnapshot(m) else null
         view.runOnEngine(redraw = true) { e ->
-            if (pts != null) e.transformUpdateMesh(pts) else e.transformUpdate(m)
-            val rc = e.transformCommit()
+            val updated = if (pts != null) e.transformUpdateMesh(pts) else e.transformUpdate(m)
+            val rc = if (updated >= 0) e.transformCommit() else updated
             if (rc < 0 && e.transformActive()) e.transformCancel()
             val followed = moved != null && rc >= 0 && rebuildSelection(e, moved)
             if ((moved != null && rc >= 0 && !followed) || (wasMesh && rc >= 0)) e.selectionClear()
@@ -434,33 +436,38 @@ class SelectionController(
         }
     }
 
-    /** Grille 3×3 courante vers le moteur : même limitation de débit que [pushUpdate]. */
     private fun pushMeshUpdate() {
-        transformVersion++
-        val now = System.nanoTime()
-        if (updatePending.compareAndSet(false, true) || now - updateRequestNs > STALE_NS) {
-            updateRequestNs = now
-            view.runOnEngine(redraw = true) { e ->
-                updatePending.set(false)
-                synchronized(meshPoints) { System.arraycopy(meshPoints, 0, glMesh, 0, 18) }
-                e.transformUpdateMesh(glMesh)
-            }
-        }
+        synchronized(updateLock) { sendMesh = true }
+        schedulePreviewUpdate()
     }
 
-    /** Matrice courante vers le moteur : une seule mise à jour en attente, la dernière matrice gagne. */
     private fun pushUpdate() {
         val g = transform ?: return
-        synchronized(matrix) { g.writeMatrix(matrix) }
+        synchronized(updateLock) {
+            g.writeMatrix(matrix)
+            sendMesh = false
+        }
+        schedulePreviewUpdate()
+    }
+
+    /** Une seule mise à jour en attente. Le mode et les coordonnées les plus récents partent ensemble. */
+    private fun schedulePreviewUpdate() {
         transformVersion++
         val now = System.nanoTime()
-        // Un drapeau resté levé sans rappel (rendu pas prêt) ne doit pas bloquer les mises à jour suivantes.
+        // Un rappel perdu quand le rendu n'était pas prêt ne doit pas bloquer les mises à jour suivantes.
         if (updatePending.compareAndSet(false, true) || now - updateRequestNs > STALE_NS) {
             updateRequestNs = now
             view.runOnEngine(redraw = true) { e ->
                 updatePending.set(false)
-                synchronized(matrix) { System.arraycopy(matrix, 0, glMatrix, 0, 6) }
-                e.transformUpdate(glMatrix)
+                val mesh = synchronized(updateLock) {
+                    if (sendMesh) {
+                        synchronized(meshPoints) { System.arraycopy(meshPoints, 0, glMesh, 0, 18) }
+                    } else {
+                        System.arraycopy(matrix, 0, glMatrix, 0, 6)
+                    }
+                    sendMesh
+                }
+                if (mesh) e.transformUpdateMesh(glMesh) else e.transformUpdate(glMatrix)
             }
         }
     }
@@ -648,6 +655,7 @@ class SelectionController(
         scaleFactor: Float,
         deltaAngleRad: Float,
     ) {
+        if (meshMode) return
         val g = transform ?: return
         g.pinch(
             prevMidX.toDouble(), prevMidY.toDouble(), midX.toDouble(), midY.toDouble(),
