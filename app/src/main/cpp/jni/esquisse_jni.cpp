@@ -846,7 +846,7 @@ ES_JNI(jint, nativeLayerSetGroupHidden)(JNIEnv* env, jobject, jlong handle, jint
     es_engine* e = engineOf(handle);
     if (e == nullptr || ids == nullptr) return ES_ERR_ARGUMENT;
     const jsize count = env->GetArrayLength(ids);
-    if (count > 0xFFFE) return ES_ERR_ARGUMENT;
+    if (count > 0xFFFF) return ES_ERR_ARGUMENT;
     std::vector<jint> members(static_cast<std::size_t>(count));
     if (count > 0) {
         env->GetIntArrayRegion(ids, 0, count, members.data());
