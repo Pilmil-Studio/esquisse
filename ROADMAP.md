@@ -4,6 +4,8 @@ Objectif : valider d'abord la **fluidité du trait sur matériel modeste** avant
 
 [Plan technique des chantiers restants](specs/plan-technique-roadmap.md) — ordre des lots, points d’intégration et critères de validation.
 
+[Comparatif fonctionnel hors brosses](specs/comparatif-dessin-hors-brosses.md) — Esquisse, Infinite Painter et Procreate.
+
 *État au 4 déc. 2026, version de référence **0.5.1**. Les cases cochées correspondent à des fonctions accessibles sur `main` ou à des validations documentées. Les PR en brouillon et les essais sur appareil sont indiqués séparément.*
 
 ---
