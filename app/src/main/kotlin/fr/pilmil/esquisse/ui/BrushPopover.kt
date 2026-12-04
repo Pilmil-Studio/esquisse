@@ -54,6 +54,7 @@ import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.prefs.BrushAdjustment
 import fr.pilmil.esquisse.prefs.BrushEdgeStyle
+import fr.pilmil.esquisse.prefs.BrushTipShape
 import fr.pilmil.esquisse.prefs.CustomBrush
 import kotlin.math.PI
 import kotlin.math.cos
@@ -516,7 +517,8 @@ internal fun DrawScope.drawEffectiveBrushPreview(
     adjustment: BrushAdjustment,
     color: Color,
 ) {
-    val grain = maxOf(adjustment.grain ?: base.defaultGrain, if (adjustment.dryTip) 0.8f else 0f)
+    val dryTip = adjustment.tipShape == BrushTipShape.DRY
+    val grain = maxOf(adjustment.grain ?: base.defaultGrain, if (dryTip) 0.8f else 0f)
     val hardness = adjustment.hardness ?: base.defaultHardness
     val edge = adjustment.edgeStyle ?: base.defaultEdgeStyle
     val scatter = adjustment.scatter ?: base.defaultScatter
@@ -549,7 +551,7 @@ internal fun DrawScope.drawEffectiveBrushPreview(
         return
     }
 
-    if (base.id == EsquisseConstants.BRUSH_WATERCOLOR && !adjustment.dryTip) {
+    if (base.id == EsquisseConstants.BRUSH_WATERCOLOR && adjustment.tipShape == null) {
         val path = Path().apply {
             moveTo(w * 0.06f, waveY(0f))
             for (i in 1..24) {
@@ -592,12 +594,31 @@ internal fun DrawScope.drawEffectiveBrushPreview(
         else if (grain > 0.4f) (if (i % 2 == 0) 0.6f else -0.6f) else 0f
         val cx = w * 0.07f + w * 0.86f * t + jx
         val cy = (waveY(t) + jy).coerceIn(2f, h - 2f)
-        val tipScale = if (adjustment.dryTip) 0.85f + 0.15f * sin(i * 2.3f) else 1f
+        val tipScale = if (dryTip) 0.85f + 0.15f * sin(i * 2.3f) else 1f
         val r = (maxR * taper * tipScale).coerceAtLeast(1.0.dp.toPx())
         val grainAlpha = if (grain > 0.1f && i % 3 == 0) 1f - grain * 0.55f else 1f
         val baseAlpha = (base.defaultOpacity * grainAlpha).coerceIn(0.15f, 1f)
 
-        if (aspect < 0.7f) {
+        if (adjustment.tipShape == BrushTipShape.FLAT || adjustment.tipShape == BrushTipShape.SQUARE) {
+            val halfHeight = (r * aspect).coerceAtLeast(0.75f)
+            rotate(degrees = 45f, pivot = Offset(cx, cy)) {
+                if (adjustment.tipShape == BrushTipShape.FLAT) {
+                    for (stripe in -1..1) {
+                        drawRect(
+                            color = color.copy(alpha = baseAlpha * 0.8f),
+                            topLeft = Offset(cx - r, cy + stripe * halfHeight * 0.55f - halfHeight * 0.15f),
+                            size = Size(r * 2f, halfHeight * 0.3f),
+                        )
+                    }
+                } else {
+                    drawRect(
+                        color = color.copy(alpha = baseAlpha),
+                        topLeft = Offset(cx - r, cy - halfHeight),
+                        size = Size(r * 2f, halfHeight * 2f),
+                    )
+                }
+            }
+        } else if (aspect < 0.7f) {
             rotate(degrees = 45f, pivot = Offset(cx, cy)) {
                 drawOval(
                     color = color.copy(alpha = baseAlpha),

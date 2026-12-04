@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -43,6 +44,7 @@ import androidx.compose.ui.window.Dialog
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.prefs.BrushAdjustment
 import fr.pilmil.esquisse.prefs.BrushEdgeStyle
+import fr.pilmil.esquisse.prefs.BrushTipShape
 import fr.pilmil.esquisse.prefs.CustomBrushStore
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -74,12 +76,12 @@ fun BrushEditorDialog(
     var fixedAspect by remember {
         mutableFloatStateOf(initialAdjustment.fixedAspect ?: base.defaultFixedAspect)
     }
-    var dryTip by remember { mutableStateOf(initialAdjustment.dryTip) }
+    var tipShape by remember { mutableStateOf(initialAdjustment.tipShape) }
     var showAdvanced by remember {
         mutableStateOf(
             initialAdjustment.scatter != null ||
                 initialAdjustment.tiltResponse != null ||
-                initialAdjustment.fixedAspect != null || initialAdjustment.dryTip,
+                initialAdjustment.fixedAspect != null || initialAdjustment.tipShape != null,
         )
     }
 
@@ -103,7 +105,7 @@ fun BrushEditorDialog(
         } else {
             fixedAspect.coerceIn(0.05f, 1.0f)
         },
-        dryTip = dryTip,
+        tipShape = tipShape,
     )
 
     val rawColor = Color(previewColorArgb)
@@ -241,7 +243,26 @@ fun BrushEditorDialog(
 
                 AnimatedVisibility(visible = showAdvanced) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SwitchRow(stringResource(R.string.brush_editor_dry_tip), dryTip) { dryTip = it }
+                        Text(
+                            stringResource(R.string.brush_editor_tip),
+                            color = EsquisseColors.StudioPaperDefault,
+                            fontSize = 13.sp,
+                        )
+                        listOf(
+                            listOf(null to R.string.brush_tip_default, BrushTipShape.DRY to R.string.brush_editor_dry_tip),
+                            listOf(BrushTipShape.FLAT to R.string.brush_tip_flat, BrushTipShape.SQUARE to R.string.brush_tip_square),
+                        ).forEach { choices ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                choices.forEach { (tip, label) ->
+                                    FilterChip(
+                                        selected = tipShape == tip,
+                                        onClick = { tipShape = tip },
+                                        label = { Text(stringResource(label)) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        }
                         LabeledBrushSlider(
                             label = stringResource(R.string.brush_editor_scatter),
                             valueText = "${((scatter / 3.0f) * 100f).roundToInt()} %",
@@ -280,7 +301,7 @@ fun BrushEditorDialog(
                             scatter = base.defaultScatter
                             tiltResponse = base.defaultTiltResponse
                             fixedAspect = base.defaultFixedAspect
-                            dryTip = false
+                            tipShape = null
                         },
                     ) {
                         Text(

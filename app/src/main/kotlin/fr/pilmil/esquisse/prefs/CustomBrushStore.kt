@@ -22,6 +22,16 @@ enum class BrushEdgeStyle(val engineValue: Int, val wireName: String) {
     }
 }
 
+enum class BrushTipShape(val engineValue: Int, val wireName: String) {
+    FLAT(EsquisseConstants.BRUSH_TIP_FLAT, "flat"),
+    SQUARE(EsquisseConstants.BRUSH_TIP_SQUARE, "square"),
+    DRY(EsquisseConstants.BRUSH_TIP_DRY, "dry");
+
+    companion object {
+        fun fromWire(raw: String?): BrushTipShape? = entries.firstOrNull { it.wireName == raw }
+    }
+}
+
 /**
  * Réglages utilisateur appliqués par-dessus un preset de brosse.
  * `null` signifie « conserver la valeur d'origine du preset ».
@@ -34,11 +44,11 @@ data class BrushAdjustment(
     val scatter: Float? = null,
     val tiltResponse: Float? = null,
     val fixedAspect: Float? = null,
-    val dryTip: Boolean = false,
+    val tipShape: BrushTipShape? = null,
 ) {
     val isDefault: Boolean
         get() = grain == null && hardness == null && speedSensitivity == null &&
-            edgeStyle == null && scatter == null && tiltResponse == null && fixedAspect == null && !dryTip
+            edgeStyle == null && scatter == null && tiltResponse == null && fixedAspect == null && tipShape == null
 
     fun toOverrides(): BrushOverrides? {
         if (isDefault) return null
@@ -51,7 +61,7 @@ data class BrushAdjustment(
             scatter = scatter ?: -1f,
             tiltResponse = tiltResponse ?: -1f,
             fixedAspect = fixedAspect ?: -1f,
-            tipShape = if (dryTip) EsquisseConstants.BRUSH_TIP_DRY else -1,
+            tipShape = tipShape?.engineValue ?: -1,
         )
     }
 }
@@ -180,7 +190,9 @@ class CustomBrushStore(private val file: File) {
             brush.adjustment.scatter?.let { out["dispersion"] = it }
             brush.adjustment.tiltResponse?.let { out["inclinaison"] = it }
             brush.adjustment.fixedAspect?.let { out["aplatissement"] = it }
-            if (brush.adjustment.dryTip) out["pointeSeche"] = true
+            brush.adjustment.tipShape?.let { tip ->
+                if (tip == BrushTipShape.DRY) out["pointeSeche"] = true else out["pointe"] = tip.wireName
+            }
             brush.sizePx?.let { out["taille"] = it }
             brush.opacity?.let { out["opacite"] = it }
             return out
@@ -213,6 +225,10 @@ class CustomBrushStore(private val file: File) {
             val sizePx = readBoundedFloat(map["taille"], 1f, 320f) ?: return null
             val opacity = readUnitFloat(map["opacite"]) ?: return null
 
+            val tip = when (val rawTip = map["pointe"]) {
+                null -> BrushTipShape.DRY.takeIf { map["pointeSeche"] == true }
+                else -> BrushTipShape.fromWire(rawTip as? String) ?: return null
+            }
             return CustomBrush(
                 id = id,
                 name = rawName,
@@ -225,7 +241,7 @@ class CustomBrushStore(private val file: File) {
                     scatter = scatter.value,
                     tiltResponse = tilt.value,
                     fixedAspect = aspect.value,
-                    dryTip = map["pointeSeche"] == true,
+                    tipShape = tip,
                 ),
                 sizePx = sizePx.value,
                 opacity = opacity.value,
