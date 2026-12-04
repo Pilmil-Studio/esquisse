@@ -601,7 +601,7 @@
     <string name="history_help_review_body">Chaque trait, remplissage ou changement de calque est une étape. Glissez la grande image ou le curseur pour remonter le temps ; Lecture rejoue le dessin. Regarder ne modifie rien.</string>
     <string name="history_help_video_title">Faire une vidéo d\'un passage</string>
     <string name="history_help_video_body">Placez-vous sur la première étape et touchez Début du clip, puis sur la dernière et touchez Fin du clip. Le passage choisi est surligné sous le curseur. Exporter en vidéo crée un MP4 de ce passage seulement.</string>
-    <string name="history_help_variant_title">Partir d\'une étape dans une variante (comme une branche Git)</string>
+    <string name="history_help_variant_title">Créer une variante à partir d\'une étape</string>
     <string name="history_help_variant_body">Créer une variante ici recopie le dessin tel qu\'il était à cette étape dans un nouveau feuillet, et l\'ouvre. L\'original ne bouge pas. Esquisse retient d\'où vient chaque variante : ouvrez Variantes pour passer de l\'une à l\'autre, les renommer, ou en adopter une pour en faire la version principale.</string>
     <string name="history_help_layer_title">Récupérer un calque du passé</string>
     <string name="history_help_layer_body">Copier ce calque ici ajoute un nouveau calque avec le calque actif tel qu\'il était à cette étape. Le reste du dessin reste tel qu\'il est maintenant.</string>
@@ -621,9 +621,9 @@
     <string name="fb_step_removed_fmt">Étape %1$d retirée</string>
     <string name="tools_menu_title">Outils</string>
     <string name="layer_lock">Verrouiller le calque</string>
-    <string name="variants_explain">Une variante est une branche : elle part d\'une étape de son original et vit sa vie. Passer de l\'une à l\'autre ne perd jamais rien.</string>
+    <string name="variants_explain">Une variante reprend le dessin tel qu\'il était à une étape donnée. Chaque version garde ses propres modifications.</string>
     <string name="variants_new_here">Nouvelle variante d\'ici</string>
-    <string name="variants_rename">Renommer la branche</string>
+    <string name="variants_rename">Renommer la variante</string>
     <string name="variants_adopt">Adopter</string>
     <string name="variants_open">Ouvrir</string>
     <string name="variants_compare">Comparer en transparence</string>
@@ -638,10 +638,10 @@
     <string name="variants_count_fmt">· %1$d versions</string>
     <string name="variants_before_adopt">Avant adoption</string>
     <string name="fb_variant_adopted">Variante adoptée : c\'est maintenant la version principale</string>
-    <string name="fb_variant_renamed">Branche renommée</string>
+    <string name="fb_variant_renamed">Variante renommée</string>
     <string name="fb_variant_deleted">Variante supprimée</string>
     <string name="fb_trace_on_fmt">« %1$s » affichée en transparence sur votre dessin</string>
-    <string name="tip_variant_arrival">Vous êtes sur une variante. L\'original n\'a pas bougé : touchez la pastille de branche en haut pour voir toutes les versions.</string>
+    <string name="tip_variant_arrival">Touchez le nom de la variante en haut pour retrouver toutes les versions du dessin.</string>
     <string name="fb_layer_locked">Calque verrouillé : plus rien ne s\'y dessine</string>
     <string name="fb_layer_unlocked">Calque déverrouillé</string>
     <string name="fb_layer_is_locked">Ce calque est verrouillé. Déverrouillez-le dans Calques pour y dessiner</string>
@@ -675,7 +675,7 @@
     <string name="tool_desc_trace">Afficher un autre feuillet en transparence pour le décalquer</string>
     <string name="tool_desc_reference">Une photo flottante à regarder en dessinant</string>
     <string name="tool_desc_history">Rembobiner le dessin, en faire une vidéo, partir dans une variante</string>
-    <string name="tool_desc_variants">Toutes les versions de ce dessin, comme des branches Git</string>
+    <string name="tool_desc_variants">Retrouvez les différentes versions de ce dessin</string>
     <string name="tool_desc_animation">Animation image par image avec pelure d\'oignon</string>
     <string name="tool_desc_free_sketch">Dessinez trois minutes avec les outils masqués et sans annuler</string>
     <string name="guides_title">Repères</string>
