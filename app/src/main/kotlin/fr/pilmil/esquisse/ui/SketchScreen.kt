@@ -37,6 +37,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -95,6 +96,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush as ComposeBrush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -2631,17 +2633,13 @@ fun SketchScreen(
 
         val target = strokeTarget?.takeIf { it.step > 0 && strokePickerOpen && !isFreeSketch }
         if (target != null) {
-            AlertDialog(
-                onDismissRequest = { strokeTarget = null },
-                title = { Text(stringResource(R.string.stroke_picker_confirm, target.step)) },
-                confirmButton = {
-                    TextButton(onClick = {
-                        strokeTarget = null
-                        controller.removeStroke(target.x, target.y, target.tolerance, target.step, target.layerId) {}
-                    }) { Text(stringResource(R.string.history_selective_undo)) }
-                },
-                dismissButton = {
-                    TextButton(onClick = { strokeTarget = null }) { Text(stringResource(R.string.action_cancel)) }
+            StrokeRemovalDialog(
+                controller = controller,
+                target = target,
+                onClose = { strokeTarget = null },
+                onConfirm = {
+                    strokeTarget = null
+                    controller.removeStroke(target.x, target.y, target.tolerance, target.step, target.layerId) {}
                 },
             )
         }
@@ -3063,5 +3061,38 @@ private const val TIP_HISTORY = "history_intro"
 private const val TIP_VARIANT = "variant_arrival"
 private const val TIP_SLIDER_DOCK = "slider_dock"
 private const val TRACE_MAX_SIDE = 1280
+
+@Composable
+private fun StrokeRemovalDialog(
+    controller: AtelierController,
+    target: StrokeRemovalTarget,
+    onClose: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    var preview by remember(target) { mutableStateOf<Bitmap?>(null) }
+    DisposableEffect(target) {
+        var open = true
+        controller.requestPreview(target.step, 224) { if (open) preview = it }
+        onDispose {
+            open = false
+            controller.endPreview()
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.stroke_picker_confirm, target.step)) },
+        text = {
+            preview?.let { bitmap ->
+                Image(bitmap.asImageBitmap(), stringResource(R.string.stroke_picker_preview), modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text(stringResource(R.string.history_selective_undo)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onClose) { Text(stringResource(R.string.action_cancel)) }
+        },
+    )
+}
 
 private data class StrokeRemovalTarget(val x: Float, val y: Float, val tolerance: Float, val step: Int, val layerId: Int)

@@ -844,6 +844,7 @@ int HistoryPreviewCache::strokeAt(float x, float y, float tolerance) {
     const auto first = stepEnd_.size() > maxSteps ? stepEnd_.size() - maxSteps : 0u;
     std::vector<StrokeSample> chunk;
     std::vector<BrushSample> samples;
+    float searchedArc = 0.f;
     for (std::size_t step = stepEnd_.size(); step > first; --step) {
         const auto end = stepEnd_[step - 1];
         const auto previous = step == 1 ? 0u : stepEnd_[step - 2];
@@ -868,17 +869,35 @@ int HistoryPreviewCache::strokeAt(float x, float y, float tolerance) {
 
         samples.clear();
         float arc = 0.f;
+        float maxSegment = 0.f;
+        float minX = x, maxX = x, minY = y, maxY = y;
         for (auto i = begin + 1; i < end - 1; ++i) {
             const auto& record = records_[i];
             if (record.type != RecordType::STROKE_SAMPLES ||
                 record.payload.size() > maxSamples * 24u + 8u ||
                 !decodeStrokeSamples(record.payload, chunk) || chunk.size() > maxSamples - samples.size()) return 0;
             for (const auto& p : chunk) {
-                if (!samples.empty()) arc += std::hypot(p.x - samples.back().x, p.y - samples.back().y);
+                if (samples.empty()) {
+                    minX = maxX = p.x;
+                    minY = maxY = p.y;
+                } else {
+                    const float segment = std::hypot(p.x - samples.back().x, p.y - samples.back().y);
+                    arc += segment;
+                    maxSegment = std::max(maxSegment, segment);
+                    minX = std::min(minX, p.x);
+                    maxX = std::max(maxX, p.x);
+                    minY = std::min(minY, p.y);
+                    maxY = std::max(maxY, p.y);
+                }
                 if (arc > maxArc) return 0;
                 samples.push_back(BrushSample{p.x, p.y, p.t, p.pressure, p.tilt, p.orientation});
             }
         }
+        const float reach = stroke.params.baseRadius * (stroke.params.maxRadiusFactor + 1.f) *
+            (stroke.params.scatter + 4.f) + maxSegment * 2.f + tolerance;
+        if (x < minX - reach || x > maxX + reach || y < minY - reach || y > maxY + reach) continue;
+        searchedArc += arc;
+        if (searchedArc > 4.f * maxArc) return 0;
         const auto dabs = buildStroke(stroke.params, stroke.seed, samples.data(), static_cast<int>(samples.size()));
         for (const auto& dab : dabs) {
             const float dx = x - dab.x;
