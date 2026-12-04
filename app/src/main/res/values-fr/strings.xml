@@ -715,4 +715,5 @@
     <string name="sheet_reorder_hint">Appui long sur un feuillet (ou sa poignée) puis glissez. Les variantes suivent leur original.</string>
     <string name="slider_bar_move">Déplacer la barre de taille et d\'opacité</string>
     <string name="tip_slider_dock">La barre de taille et d\'opacité se place où vous voulez : glissez-la par sa poignée, elle s\'aimante au bord le plus proche.</string>
+    <string name="brush_editor_wet_pickup">Reprise humide (expérimental)</string>
 </resources>
