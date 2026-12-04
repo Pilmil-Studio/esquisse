@@ -55,7 +55,12 @@ class ToolSection(val title: Int, val tools: List<ToolEntry>)
  * détaillés.
  */
 @Composable
-fun ToolsMenu(sections: List<ToolSection>, onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun ToolsMenu(
+    sections: List<ToolSection>,
+    onQuickMenu: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val shape = RoundedCornerShape(20.dp)
     Surface(
         color = EsquisseColors.StudioFloatingBg,
@@ -72,7 +77,10 @@ fun ToolsMenu(sections: List<ToolSection>, onClose: () -> Unit, modifier: Modifi
                 .heightIn(max = 520.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Text(
                     stringResource(R.string.tools_menu_title),
                     color = EsquisseColors.StudioPaperDefault,
@@ -80,6 +88,7 @@ fun ToolsMenu(sections: List<ToolSection>, onClose: () -> Unit, modifier: Modifi
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
+                AtelierChip(stringResource(R.string.quick_menu_title), false, onClick = onQuickMenu)
                 AtelierChip(stringResource(R.string.action_close), false, onClick = onClose)
             }
             sections.forEach { section ->
