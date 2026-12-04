@@ -2,7 +2,9 @@
 
 Objectif : valider d'abord la **fluidité du trait sur matériel modeste** avant d'empiler des fonctionnalités.
 
-*État au 3 déc. 2026, version de référence **0.5.1**. Les cases cochées correspondent à des fonctions accessibles sur `main` ou à des validations documentées. Les PR en brouillon et les essais sur appareil sont indiqués séparément.*
+[Plan technique des chantiers restants](specs/plan-technique-roadmap.md) — ordre des lots, points d’intégration et critères de validation.
+
+*État au 4 déc. 2026, version de référence **0.5.1**. Les cases cochées correspondent à des fonctions accessibles sur `main` ou à des validations documentées. Les PR en brouillon et les essais sur appareil sont indiqués séparément.*
 
 ---
 
@@ -159,7 +161,7 @@ Le premier lot de l’[issue #11](https://github.com/Pilmil-Studio/esquisse/issu
 
 La frise sait déjà retirer une opération passée puis rejouer les suivantes. Les calques restent raster et le journal conserve les commandes du dessin.
 
-- [ ] Mettre « Gomme de traits » à portée de main dans les outils de l’Atelier. Vérifier qu’un trait annulé pendant le geste ne décale pas la cible et que l’utilisateur peut annuler le retrait.
+- [x] Mettre « Gomme de traits » à portée de main dans les outils de l’Atelier. Les tests natifs couvrent un geste annulé avant le trait ciblé et l’annulation du retrait. [PR #26](https://github.com/Pilmil-Studio/esquisse/pull/26)
 - [ ] Mesurer temps de rejeu et mémoire sur tablette modeste avec des traits de peinture, des gommages, des remplissages et des transformations. Documenter les résultats possibles quand les opérations suivantes utilisent les pixels retirés.
 - [ ] Prototyper le retrait sous le doigt ou le stylet après la validation de la frise. Présenter un aperçu du trait sélectionné avant confirmation. Filtrer les candidats selon le calque, sa visibilité et son verrouillage, et exclure les pixels importés sans commande de trait.
 
@@ -185,10 +187,10 @@ L’ordre est indicatif. Chaque jalon s’appuie sur les validations du précéd
 | Jalon | Étapes et dépendances | Validation avant livraison |
 | --- | --- | --- |
 | 0. Stabiliser l’Atelier | La [correction de l’opacité du calque actif](https://github.com/Pilmil-Studio/esquisse/pull/16) est fusionnée. Relire les autres [PR de stabilisation](https://github.com/Pilmil-Studio/esquisse/pulls), terminer les lots de découverte P3.2 et comparer le lissage au doigt avec le [banc de fluidité](bancs/fluidite/README.md). | CI verte, essais en portrait et paysage sur la SM-T510 avec la main droite et la main gauche. Valider séparément la pression, l’inclinaison et les boutons sur un appareil à stylet actif. |
-| 1. Groupes de calques | Livrer des dossiers de rangement à un niveau dans le panneau Calques, puis la visibilité, l’opacité et la composition des groupes. Ajouter ensuite la conservation de la hiérarchie dans les échanges ORA et PSD. [Spécification des calques](specs/evolutions/09-calques-complets.md) | Les anciens documents s’ouvrent avec le même rendu. Réorganisation annulable lors de l’introduction des groupes dans le moteur, rejeu au pixel près et composition par tuiles dans le budget mémoire. |
+| 1. Groupes de calques | Les [dossiers de rangement](https://github.com/Pilmil-Studio/esquisse/pull/27) sont livrés. Implémenter la visibilité, l’opacité et la composition des groupes, puis préserver leur hiérarchie dans les échanges ORA et PSD. [Spécification des calques](specs/evolutions/09-calques-complets.md) | Les anciens documents s’ouvrent avec le même rendu. Réorganisation annulable lors de l’introduction des groupes dans le moteur, rejeu au pixel près et composition par tuiles dans le budget mémoire. |
 | 2. Masques de fusion | Suivre les lots ci-dessous, en commençant par un masque alpha par calque et son édition dans l’Atelier. | Les pixels du calque restent intacts. Réouverture, annulation et rejeu produisent le même résultat. Vérifier le rendu à l’écran et à l’export avec opacité et écrêtage. |
-| 3. Brosses avancées | Commencer par une pointe sèche dans l’éditeur et les fichiers `.esqbrush`. Ajouter les pointes plates et carrées, puis prototyper le mélange humide persistant par tuiles. [Spécification des brosses](specs/evolutions/04-brosses.md) | Anciennes brosses et anciens journaux lisibles, rejeu déterministe, comparaison de la latence et mesure du PSS sur la tablette témoin. |
-| 4. Gomme de traits | Rendre le retrait sélectif accessible dans l’Atelier. Valider le rejeu avant de proposer le choix du trait directement sur la toile. Voir [Gomme de traits](#gomme-de-traits--frise-puis-sélection-sur-la-toile). | Le retrait reste annulable. L’utilisateur peut identifier le trait visé et comprend l’effet sur les opérations suivantes. |
+| 3. Brosses avancées | La [pointe sèche](https://github.com/Pilmil-Studio/esquisse/pull/28) est disponible dans l’éditeur et les fichiers `.esqbrush`. Ajouter les pointes plates et carrées, puis prototyper le mélange humide persistant par tuiles. [Spécification des brosses](specs/evolutions/04-brosses.md) | Anciennes brosses et anciens journaux lisibles, rejeu déterministe, comparaison de la latence et mesure du PSS sur la tablette témoin. |
+| 4. Gomme de traits | Le [retrait sélectif](https://github.com/Pilmil-Studio/esquisse/pull/26) est accessible dans l’Atelier. Valider le rejeu avant de proposer le choix du trait directement sur la toile. Voir [Gomme de traits](#gomme-de-traits--frise-puis-sélection-sur-la-toile). | Le retrait reste annulable. L’utilisateur peut identifier le trait visé et comprend l’effet sur les opérations suivantes. |
 
 ### Masques de fusion — Lots de réalisation
 
