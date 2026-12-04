@@ -180,6 +180,7 @@ data class EngineLayer(
     val visible: Boolean,
     val alphaLock: Boolean,
     val clip: Boolean,
+    val hasMask: Boolean = false,
 )
 
 /**
@@ -474,7 +475,7 @@ class EsquisseEngine(
     }
 
     // Tampons réutilisés (thread du moteur uniquement) : aucune allocation par appel de la pipette ou des miniatures.
-    private val layerInts = IntArray(5)
+    private val layerInts = IntArray(6)
     private val layerFloat = FloatArray(1)
     private val dims = IntArray(2)
 
@@ -493,6 +494,7 @@ class EsquisseEngine(
             visible = layerInts[2] != 0,
             alphaLock = layerInts[3] != 0,
             clip = layerInts[4] != 0,
+            hasMask = layerInts[5] > 0,
         )
     }
 
@@ -502,6 +504,9 @@ class EsquisseEngine(
         if (n <= 0) return emptyList()
         return (0 until n).mapNotNull { layerGet(it) }
     }
+
+    fun layerSetMask(id: Int, fromSelection: Boolean): Int =
+        callInt { nativeLayerSetMask(it, id, if (fromSelection) 1 else 0) }
 
     fun layerMove(id: Int, newIndex: Int): Int = callInt { nativeLayerMove(it, id, newIndex) }
 
@@ -907,6 +912,7 @@ class EsquisseEngine(
 
     private external fun nativeLayerCount(handle: Long): Int
     private external fun nativeLayerGet(handle: Long, index: Int, ints: IntArray, floats: FloatArray): String?
+    private external fun nativeLayerSetMask(handle: Long, id: Int, fromSelection: Int): Int
     private external fun nativeLayerMove(handle: Long, id: Int, newIndex: Int): Int
     private external fun nativeLayerSetName(handle: Long, id: Int, name: String): Int
     private external fun nativeLayerThumbnail(

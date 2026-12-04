@@ -1368,26 +1368,27 @@ void Engine::syncActiveClipBase() {
         return;
     }
     const int baseIdx = findClipBaseIndex(activeIdx);
-    if (baseIdx < 0) {
-        backend_->setActiveClipped(false);
-        return;
-    }
-    backend_->setActiveClipped(true);
-    const LayerState& baseLayer = layers_[static_cast<std::size_t>(baseIdx)];
-    const std::uint16_t baseLid = static_cast<std::uint16_t>(baseLayer.id);
+    const bool hasMask = hasLayerMask(static_cast<int>(activeLayerId_)) == 1;
+    const auto* base = baseIdx < 0 ? nullptr : &layers_[static_cast<std::size_t>(baseIdx)];
+    backend_->setActiveClipped(base != nullptr || hasMask);
+    if (base == nullptr && !hasMask) return;
+
+    const auto lid = static_cast<std::uint16_t>(activeLayerId_);
     for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
         for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
-            if (!baseLayer.visible) {
-                backend_->uploadClipBaseTile(tx, ty, nullptr);
-                continue;
-            }
-            const TileKey bk = makeTileKey(baseLid, tx, ty);
-            if (tileStore_->state(bk) == TileState::Empty) {
-                backend_->uploadClipBaseTile(tx, ty, nullptr);
+            if (base == nullptr) {
+                std::memset(scratchTileA_.data(), 255, kTileBytes);
             } else {
-                tileStore_->read(bk, scratchTileA_.data());
-                backend_->uploadClipBaseTile(tx, ty, scratchTileA_.data());
+                const TileKey baseKey = makeTileKey(static_cast<std::uint16_t>(base->id), tx, ty);
+                if (!base->visible || tileStore_->state(baseKey) == TileState::Empty) {
+                    backend_->uploadClipBaseTile(tx, ty, nullptr);
+                    continue;
+                }
+                tileStore_->read(baseKey, scratchTileA_.data());
+                applyLayerMask(baseKey, scratchTileA_.data());
             }
+            if (hasMask) applyLayerMask(makeTileKey(lid, tx, ty), scratchTileA_.data());
+            backend_->uploadClipBaseTile(tx, ty, scratchTileA_.data());
         }
     }
 }
@@ -1481,9 +1482,11 @@ void Engine::rebuildComposite(RenderBackend::Composite which) {
                         continue;
                     }
                     tileStore_->read(bk, scratchTileB_.data());
+                    applyLayerMask(bk, scratchTileB_.data());
                     clipBasePtr = scratchTileB_.data();
                 }
                 tileStore_->read(k, scratchTileA_.data());
+                applyLayerMask(k, scratchTileA_.data());
                 if (tintRgb != 0u) {
                     applyPremulTint(scratchTileA_.data(), kTileBytes, tintRgb);
                 }
@@ -1530,9 +1533,11 @@ void Engine::updateFinalTile(int tx, int ty) {
                 continue;
             }
             tileStore_->read(bk, scratchTileB_.data());
+            applyLayerMask(bk, scratchTileB_.data());
             clipBasePtr = scratchTileB_.data();
         }
         tileStore_->read(k, scratchTileA_.data());
+        applyLayerMask(k, scratchTileA_.data());
         backend_->finalTileApply(scratchTileA_.data(), layer.opacity,
                                  toBlendMode(layer.blend_mode), clipBasePtr);
     }
@@ -1769,6 +1774,11 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
         for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
             for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
                 const TileKey k = makeTileKey(lid, tx, ty);
+                const TileKey maskKey = k | kLayerMaskPlane;
+                if (tileStore_->state(maskKey) != TileState::Empty) {
+                    tileStore_->write(maskKey, scratchTileA_.data());
+                    dirtyKeys_.insert(maskKey);
+                }
                 if (tileStore_->state(k) != TileState::Empty) {
                     tileStore_->write(k, scratchTileA_.data());
                 }
@@ -1846,6 +1856,8 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
         }
         return ES_OK;
     }
+    case LayerOpKind::SetMask:
+        return executeLayerMask(op.layerId, op.mask, updateBackend);
     case LayerOpKind::SetName: {
         const int idx = findLayerIndex(op.layerId);
         if (idx < 0) {
@@ -2166,6 +2178,7 @@ int Engine::layerThumbnail(int id, int maxSide, std::uint8_t* out, int* outW, in
             const bool isEmpty = (tileStore_->state(k) == TileState::Empty);
             if (!isEmpty) {
                 tileStore_->read(k, scratchTileA_.data());
+                applyLayerMask(k, scratchTileA_.data());
             }
             for (int cy = cy0; cy < cy1; ++cy) {
                 const int thumbY = static_cast<int>(
@@ -3037,6 +3050,8 @@ int Engine::applyUndoRedo(bool isUndo) {
     const int activeBaseIdx = findClipBaseIndex(activeIdx);
     const std::uint32_t activeBaseId =
         (activeBaseIdx >= 0) ? layers_[static_cast<std::size_t>(activeBaseIdx)].id : 0u;
+    bool maskChanged = false;
+    bool activeClipNeedsRefresh = false;
     bool rebuildBelow = false;
     bool rebuildAbove = false;
     std::vector<std::uint32_t> finalTiles;
@@ -3069,6 +3084,10 @@ int Engine::applyUndoRedo(bool isUndo) {
         tileStore_->write(snap.key, restoredPixels.data());
         dirtyKeys_.insert(snap.key);
 
+        if (isLayerMaskKey(snap.key)) {
+            maskChanged = true;
+            continue;
+        }
         if (lid == activeLayerId_) {
             if (backendReady()) {
                 backend_->uploadActiveTile(tx, ty, isEmpty ? nullptr : restoredPixels.data());
@@ -3076,9 +3095,7 @@ int Engine::applyUndoRedo(bool isUndo) {
             }
         } else if (layerIdx < activeIdx) {
             rebuildBelow = true;
-            if (backendReady() && lid == activeBaseId && layers_[static_cast<std::size_t>(activeBaseIdx)].visible) {
-                backend_->uploadClipBaseTile(tx, ty, isEmpty ? nullptr : restoredPixels.data());
-            }
+            if (lid == activeBaseId) activeClipNeedsRefresh = true;
         } else {
             rebuildAbove = true;
             finalTiles.push_back((static_cast<std::uint32_t>(ty) << 16) | static_cast<std::uint32_t>(tx));
@@ -3120,9 +3137,10 @@ int Engine::applyUndoRedo(bool isUndo) {
         }
     }
 
-    if (backendReady() && layerStructureChanged) {
+    if (backendReady() && (layerStructureChanged || maskChanged)) {
         syncBackendLayersAndComposites();
     } else if (backendReady()) {
+        if (activeClipNeedsRefresh) syncActiveClipBase();
         if (rebuildBelow) {
             rebuildComposite(RenderBackend::Composite::Below);
         }

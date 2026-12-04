@@ -570,6 +570,9 @@ private:
     GLint presDabsGrainStrengthLoc_ = -1;
     GLint presDabsPaperTexLoc_ = -1;
     GLint presDabsGrayscaleLoc_ = -1;
+    GLint presDabsClipBaseTexLoc_ = -1;
+    GLint presDabsActiveClippedLoc_ = -1;
+    GLint presDabsHasClipBaseTexLoc_ = -1;
 };
 
 CanvasRect GlesRenderBackendImpl::clipToCanvas(const CanvasRect& r) const noexcept {
@@ -753,6 +756,9 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     dirSelTexLoc_ = glGetUniformLocation(stampDirectProg_, "uSelTex");
     presCanHasSelLoc_ = glGetUniformLocation(presentCanvasProg_, "uHasSel");
     presCanSelTexLoc_ = glGetUniformLocation(presentCanvasProg_, "uSelTex");
+    presDabsClipBaseTexLoc_ = glGetUniformLocation(presentDabsProg_, "uClipBaseTex");
+    presDabsActiveClippedLoc_ = glGetUniformLocation(presentDabsProg_, "uActiveClipped");
+    presDabsHasClipBaseTexLoc_ = glGetUniformLocation(presentDabsProg_, "uHasClipBaseTex");
     presDabsHasSelLoc_ = glGetUniformLocation(presentDabsProg_, "uHasSel");
     presDabsSelTexLoc_ = glGetUniformLocation(presentDabsProg_, "uSelTex");
 
@@ -2693,6 +2699,9 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
         glUniform1i(presDabsPaperTexLoc_, 4);
         glUniform1i(presDabsGrayscaleLoc_, options_.grayscale ? 1 : 0);
         glUniform2f(presDabsCanvasSizeLoc_, static_cast<float>(canvasW_), static_cast<float>(canvasH_));
+        glUniform1i(presDabsClipBaseTexLoc_, 5);
+        glUniform1i(presDabsActiveClippedLoc_, activeClipped_ ? 1 : 0);
+        glUniform1i(presDabsHasClipBaseTexLoc_, clipBaseTex_ != 0 ? 1 : 0);
         bindSelection(presDabsHasSelLoc_, presDabsSelTexLoc_);
 
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, nScreenOnly);

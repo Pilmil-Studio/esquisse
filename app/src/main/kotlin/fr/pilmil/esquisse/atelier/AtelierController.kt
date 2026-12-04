@@ -355,6 +355,15 @@ class AtelierController(
         }
     }
 
+    fun setLayerMask(id: Int, fromSelection: Boolean) {
+        if (fromSelection && isLocked(id)) {
+            onWarning(str(R.string.fb_layer_is_locked))
+            return
+        }
+        val message = if (fromSelection) R.string.fb_layer_mask_created else R.string.fb_layer_mask_removed
+        layerOp(success = message) { it.layerSetMask(id, fromSelection) }
+    }
+
     fun mergeLayerDown(id: Int) {
         layerOp(success = R.string.fb_layer_merged) { it.layerMergeDown(id) }
     }

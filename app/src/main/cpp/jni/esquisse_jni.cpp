@@ -491,10 +491,10 @@ ES_JNI(jint, nativeLayerCount)(JNIEnv*, jobject, jlong handle) {
     return e != nullptr ? es_layer_count(e) : ES_ERR_ARGUMENT;
 }
 
-// ints = [id, blend, visible, alphaLock, clip], floats = [opacité]. Renvoie le nom, ou null si erreur.
+// ints = [id, blend, visible, alphaLock, clip, mask], floats = [opacité]. Renvoie le nom, ou null si erreur.
 ES_JNI(jstring, nativeLayerGet)(JNIEnv* env, jobject, jlong handle, jint index, jintArray ints, jfloatArray floats) {
     es_engine* e = engineOf(handle);
-    if (e == nullptr || ints == nullptr || floats == nullptr || env->GetArrayLength(ints) < 5 ||
+    if (e == nullptr || ints == nullptr || floats == nullptr || env->GetArrayLength(ints) < 6 ||
         env->GetArrayLength(floats) < 1) {
         return nullptr;
     }
@@ -502,11 +502,16 @@ ES_JNI(jstring, nativeLayerGet)(JNIEnv* env, jobject, jlong handle, jint index, 
     if (es_layer_get(e, index, &info) != ES_OK) {
         return nullptr;
     }
-    const jint iv[5] = {info.id, info.blend_mode, info.visible, info.alpha_lock, info.clip};
-    env->SetIntArrayRegion(ints, 0, 5, iv);
+    const jint iv[6] = {info.id, info.blend_mode, info.visible, info.alpha_lock, info.clip, es_layer_has_mask(e, info.id)};
+    env->SetIntArrayRegion(ints, 0, 6, iv);
     env->SetFloatArrayRegion(floats, 0, 1, &info.opacity);
     info.name[sizeof(info.name) - 1] = '\0';
     return env->NewStringUTF(info.name);
+}
+
+ES_JNI(jint, nativeLayerSetMask)(JNIEnv*, jobject, jlong handle, jint id, jint fromSelection) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_layer_set_mask(e, id, fromSelection) : ES_ERR_ARGUMENT;
 }
 
 ES_JNI(jint, nativeLayerMove)(JNIEnv*, jobject, jlong handle, jint id, jint newIndex) {

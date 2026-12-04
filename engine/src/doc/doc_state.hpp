@@ -77,6 +77,7 @@ struct DocState {
 
 inline constexpr std::uint8_t kDocStateVersionV1 = 1;
 inline constexpr std::uint8_t kDocStateVersion = 2;
+inline constexpr std::uint8_t kDocStateVersionWithMasks = 3;
 inline constexpr const char* kStateFileName = "state.bin";
 inline constexpr const char* kStateTmpFileName = "state.tmp";
 

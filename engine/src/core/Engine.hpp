@@ -108,6 +108,8 @@ public:
     int selectionClear();
     int selectionBounds(float outXywh[4]) const;
     int selectionErase();
+    int setLayerMask(int id, bool fromSelection);
+    int hasLayerMask(int id) const noexcept;
     int selectionToNewLayer(bool cut);
     int transformBegin();
     int transformUpdate(const float m[6]);
@@ -342,6 +344,9 @@ private:
 
     void uploadActiveLayerToBackend(bool clearEmptyTiles);
     void syncActiveClipBase();
+    void applyLayerMask(TileKey colorKey, std::uint8_t* pixels) const;
+    int executeLayerMask(std::uint32_t layerId, const SelectionDesc& desc, bool updateBackend);
+    mutable std::vector<std::uint8_t> layerMaskTile_;
     void rebuildComposite(RenderBackend::Composite which);
     void updateFinalTile(int tx, int ty);
     void updateFinalTilesForRect(const CanvasRect& r);

@@ -120,7 +120,8 @@ enum class LayerOpKind : std::uint8_t {
     SetActive = 3,
     SetProps = 4,
     Move = 5,
-    SetName = 6
+    SetName = 6,
+    SetMask = 7
 };
 
 struct LayerOpPayload {
@@ -133,6 +134,7 @@ struct LayerOpPayload {
     bool alphaLock = false;
     bool clip = false;
     std::string name;
+    SelectionDesc mask{}; // whole retire le masque, autrement la sélection donne la couverture à conserver
 };
 
 struct FillPayload {
