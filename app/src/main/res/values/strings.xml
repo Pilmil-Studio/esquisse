@@ -261,6 +261,7 @@
     <string name="layer_folder_assignment">Folder: %1$s</string>
     <string name="layer_folder_none">No folder</string>
     <string name="layer_more">Layer settings</string>
+    <string name="layer_blend_mode_format">Blend mode: %1$s</string>
     <string name="blend_normal">Normal</string>
     <string name="blend_multiply">Multiply</string>
     <string name="blend_screen">Screen</string>
@@ -459,6 +460,7 @@
     <string name="picker_source_title">Eyedropper source</string>
     <string name="picker_source_canvas">Canvas</string>
     <string name="picker_source_layer">Active layer</string>
+    <string name="drawing_aids_title">Drawing aids</string>
     <string name="shape_guide_title">Ruler &amp; Ellipse</string>
     <string name="shape_guide_ruler">Ruler</string>
     <string name="shape_guide_ellipse">Ellipse</string>
@@ -473,6 +475,7 @@
     <string name="liquify_pinch">Pinch</string>
     <string name="liquify_swirl">Swirl</string>
     <string name="quick_menu_title">QuickMenu</string>
+    <string name="settings_quick_menu_tip">Show the QuickMenu tip</string>
     <string name="quick_menu_hint">Long-press a button to customize</string>
     <string name="quick_menu_pick_action">Choose action</string>
     <string name="sel_msg_locked">Layer locked: unlock alpha to edit</string>
@@ -653,6 +656,7 @@
     <string name="tool_desc_ruler">Strokes follow a straight ruler</string>
     <string name="tool_desc_ellipse">Strokes follow an ellipse template</string>
     <string name="tool_desc_perspective">Vanishing points to build depth</string>
+    <string name="tool_desc_view_mirror">Flip the canvas view horizontally.</string>
     <string name="tool_desc_symmetry">Each stroke is mirrored on the other side</string>
     <string name="tool_desc_guides">Movable horizontal and vertical lines</string>
     <string name="tool_desc_trace">Show another sheet in transparency to trace it</string>
@@ -670,6 +674,11 @@
     <string name="settings_gestures_desc">Tap the action to change it. The same actions as the QuickMenu.</string>
     <string name="gesture_four_tap">Tap with 4 fingers</string>
     <string name="gesture_three_swipe">Swipe down with 3 fingers</string>
+    <string name="gesture_three_left">Three fingers swipe left</string>
+    <string name="gesture_three_right">Three fingers swipe right</string>
+    <string name="gesture_layers_edge">Swipe from the layers edge</string>
+    <string name="gesture_tools_edge">Swipe from the tools edge</string>
+    <string name="gesture_bottom_edge">Swipe up from the bottom edge</string>
     <string name="gesture_two_hold">Hold with 2 fingers</string>
     <string name="gesture_off">Off</string>
     <string name="settings_reset_tips">Show the tips again</string>

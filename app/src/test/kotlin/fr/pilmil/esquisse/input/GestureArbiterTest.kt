@@ -62,6 +62,29 @@ class GestureArbiterTest {
     }
 
     @Test
+    fun reservedEdgeDoesNotStartAStrokeAndStillAllowsAPinch() {
+        val listener = RecordingListener()
+        val arbiter = GestureArbiter(listener = listener)
+        arbiter.onTouchEvent(TouchAction.DOWN, 1, 0.0, PointerTool.FINGER, 14f, 100f, reserveForEdgeSwipe = true)
+        arbiter.onTouchEvent(TouchAction.POINTER_DOWN, 2, 30.0, PointerTool.FINGER, 14f, 100f, sx1 = 90f, sy1 = 100f)
+        arbiter.onTouchEvent(TouchAction.MOVE, 2, 70.0, PointerTool.FINGER, 14f, 100f, sx1 = 130f, sy1 = 100f)
+        assertEquals(0, listener.begins)
+        assertTrue(checkNotNull(listener.lastTransform).zoom > 1f)
+    }
+
+    @Test
+    fun quickSwipeDoesNotAlsoRedoWhenTheFingersLift() {
+        val listener = RecordingListener()
+        val arbiter = GestureArbiter(listener = listener)
+        arbiter.onTouchEvent(TouchAction.DOWN, 1, 0.0, PointerTool.FINGER, 200f, 100f)
+        arbiter.onTouchEvent(TouchAction.POINTER_DOWN, 2, 20.0, PointerTool.FINGER, 200f, 100f, sx1 = 250f, sy1 = 100f)
+        arbiter.onTouchEvent(TouchAction.POINTER_DOWN, 3, 40.0, PointerTool.FINGER, 200f, 100f, sx1 = 250f, sy1 = 100f)
+        arbiter.onTouchEvent(TouchAction.UP, 1, 150.0, PointerTool.FINGER, 70f, 100f, quickGestureConsumed = true)
+        assertEquals(0, listener.redos)
+        assertEquals(0, listener.undos)
+    }
+
+    @Test
     fun secondFingerAt20MsCancelsProvisionalStroke() {
         val listener = RecordingListener()
         val arbiter = GestureArbiter(listener)

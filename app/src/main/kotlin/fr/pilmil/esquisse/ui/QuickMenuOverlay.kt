@@ -27,9 +27,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,7 +57,11 @@ fun QuickMenuOverlay(
     onAction: (QuickMenuAction) -> Unit,
     onSlotsChange: (List<QuickMenuAction>) -> Unit,
     onDismiss: () -> Unit,
+    showIntroTip: Boolean = false,
+    onIntroTipSeen: () -> Unit = {},
 ) {
+    val showHint by rememberSaveable { mutableStateOf(showIntroTip) }
+    LaunchedEffect(showHint) { if (showHint) onIntroTipSeen() }
     var editingSlotIndex by remember { mutableIntStateOf(-1) }
 
     Box(
@@ -157,11 +164,13 @@ fun QuickMenuOverlay(
                         }
                     }
                 }
-                Text(
-                    stringResource(R.string.quick_menu_hint),
-                    color = EsquisseColors.StudioMutedLight,
-                    fontSize = 11.sp,
-                )
+                if (showHint) {
+                    Text(
+                        stringResource(R.string.quick_menu_hint),
+                        color = EsquisseColors.StudioMutedLight,
+                        fontSize = 11.sp,
+                    )
+                }
             }
         }
     }
@@ -225,6 +234,8 @@ internal fun quickMenuIcon(action: QuickMenuAction): ImageVector = when (action)
     QuickMenuAction.SAVE -> Icons.Default.Save
     QuickMenuAction.LOCK_LAYER -> Icons.Default.Lock
     QuickMenuAction.QUICK_MENU -> Icons.Default.Dashboard
+    QuickMenuAction.LAYERS -> Icons.Default.Layers
+    QuickMenuAction.BRUSHES -> Icons.Default.Palette
 }
 
 internal fun quickMenuLabelRes(action: QuickMenuAction): Int = when (action) {
@@ -244,4 +255,6 @@ internal fun quickMenuLabelRes(action: QuickMenuAction): Int = when (action) {
     QuickMenuAction.SAVE -> R.string.action_save
     QuickMenuAction.LOCK_LAYER -> R.string.layer_lock
     QuickMenuAction.QUICK_MENU -> R.string.quick_menu_title
+    QuickMenuAction.LAYERS -> R.string.atelier_tab_layers
+    QuickMenuAction.BRUSHES -> R.string.tool_brushes_menu
 }
