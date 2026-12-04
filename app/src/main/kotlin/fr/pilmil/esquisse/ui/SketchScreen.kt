@@ -37,6 +37,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -95,6 +96,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush as ComposeBrush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -412,6 +414,8 @@ fun SketchScreen(
     var fillTolerance by rememberSaveable { mutableFloatStateOf(0.15f) }
     var fillGap by rememberSaveable { mutableIntStateOf(0) }
     var fillRefAll by rememberSaveable { mutableStateOf(false) }
+    var strokePickerOpen by remember { mutableStateOf(false) }
+    var strokeTarget by remember { mutableStateOf<StrokeRemovalTarget?>(null) }
     var historyOpen by rememberSaveable { mutableStateOf(false) }
     var showAboutDialog by rememberSaveable { mutableStateOf(false) }
     var showGuideDialog by rememberSaveable { mutableStateOf(false) }
@@ -1306,6 +1310,19 @@ fun SketchScreen(
                         if (gradientType != null) liquifyActive = false
                     }
                 },
+                ToolEntry(Icons.Default.Gesture, R.string.stroke_picker_title, R.string.stroke_picker_desc, strokePickerOpen) {
+                    closeTools {
+                        strokePickerOpen = !strokePickerOpen
+                        strokeTarget = null
+                        if (strokePickerOpen) {
+                            selection.finish()
+                            fillActive = false
+                            gradientType = null
+                            liquifyActive = false
+                            historyOpen = false
+                        }
+                    }
+                },
                 ToolEntry(Icons.Default.History, R.string.stroke_eraser_title, R.string.stroke_eraser_desc, historyOpen) {
                     closeTools {
                         if (!historyOpen) atelierActions.onToggleHistory()
@@ -1678,6 +1695,41 @@ fun SketchScreen(
                 canvasW = canvasView.canvasWidthPx,
                 canvasH = canvasView.canvasHeightPx,
             )
+        }
+
+        if (strokePickerOpen && !isFreeSketch) {
+            val tolerance = with(LocalDensity.current) { 5.dp.toPx() } / currentViewTransform.zoom
+            Box(
+                modifier = Modifier.fillMaxSize().pointerInput(currentViewTransform, display.mirror, tolerance, controller.activeLayerId) {
+                    detectTapGestures { point ->
+                        val sx = if (display.mirror) size.width - point.x else point.x
+                        val hit = currentViewTransform.screenToCanvas(sx, point.y)
+                        val layerId = controller.activeLayerId
+                        controller.findStroke(hit.x, hit.y, tolerance) { step ->
+                            if (strokePickerOpen && controller.activeLayerId == layerId) {
+                                strokeTarget = StrokeRemovalTarget(hit.x, hit.y, tolerance, step, layerId)
+                            }
+                        }
+                    }
+                },
+            )
+            Surface(
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp),
+                color = EsquisseColors.StudioFloatingBg,
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp)) {
+                    Text(
+                        stringResource(if (strokeTarget?.step == 0) R.string.stroke_picker_no_match else R.string.stroke_picker_hint),
+                        color = EsquisseColors.StudioPaperDefault,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    TextButton(onClick = {
+                        strokePickerOpen = false
+                        strokeTarget = null
+                    }) { Text(stringResource(R.string.sel_done)) }
+                }
+            }
         }
 
         if (textTool.active) {
@@ -2579,6 +2631,19 @@ fun SketchScreen(
             )
         }
 
+        val target = strokeTarget?.takeIf { it.step > 0 && strokePickerOpen && !isFreeSketch }
+        if (target != null) {
+            StrokeRemovalDialog(
+                controller = controller,
+                target = target,
+                onClose = { strokeTarget = null },
+                onConfirm = {
+                    strokeTarget = null
+                    controller.removeStroke(target.x, target.y, target.tolerance, target.step, target.layerId) {}
+                },
+            )
+        }
+
         // Frise d'historique escamotable
         if (historyOpen && !isFreeSketch) {
             HistoryStrip(
@@ -2996,3 +3061,38 @@ private const val TIP_HISTORY = "history_intro"
 private const val TIP_VARIANT = "variant_arrival"
 private const val TIP_SLIDER_DOCK = "slider_dock"
 private const val TRACE_MAX_SIDE = 1280
+
+@Composable
+private fun StrokeRemovalDialog(
+    controller: AtelierController,
+    target: StrokeRemovalTarget,
+    onClose: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    var preview by remember(target) { mutableStateOf<Bitmap?>(null) }
+    DisposableEffect(target) {
+        var open = true
+        controller.requestPreview(target.step, 224) { if (open) preview = it }
+        onDispose {
+            open = false
+            controller.endPreview()
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.stroke_picker_confirm, target.step)) },
+        text = {
+            preview?.let { bitmap ->
+                Image(bitmap.asImageBitmap(), stringResource(R.string.stroke_picker_preview), modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text(stringResource(R.string.history_selective_undo)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onClose) { Text(stringResource(R.string.action_cancel)) }
+        },
+    )
+}
+
+private data class StrokeRemovalTarget(val x: Float, val y: Float, val tolerance: Float, val step: Int, val layerId: Int)

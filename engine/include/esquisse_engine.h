@@ -239,6 +239,7 @@ int  es_history_markers(es_engine* e, es_history_marker* out, int max_count);
    du document actif (entrée Undo + enregistrement journal). Retourne l'id du nouveau calque (>0) ou <0. */
 int  es_history_fork_layer(es_engine* e, int step, int layer_id);
 /* Retourne 1 si l'étape step peut être retirée sélectivement sans casser les dépendances de calques, 0 sinon. */
+int  es_history_stroke_at(es_engine* e, float x, float y, float tolerance); /* étape ou 0 */
 int  es_history_can_selective_undo(es_engine* e, int step);
 /* Retire sélectivement l'étape step en rejouant depuis l'instantané le plus proche puis en appliquant
    le différentiel de tuiles comme une entrée Undo normale. Retourne ES_OK ou <0. */

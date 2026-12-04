@@ -148,6 +148,7 @@ public:
     // --- Frise enrichie & annulation sélective (v2.6) ---
     int historyMarkers(es_history_marker* out, int maxCount);
     int historyForkLayer(int step, int layerId);
+    int historyStrokeAt(float x, float y, float tolerance);
     int historyCanSelectiveUndo(int step);
     int historySelectiveUndo(int step);
 

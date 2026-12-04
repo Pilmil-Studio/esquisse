@@ -348,6 +348,12 @@
     <string name="history_step_fmt">Step %1$d of %2$d</string>
     <string name="history_fork">Create a variant here</string>
     <string name="history_fork_layer">Copy this layer here</string>
+    <string name="stroke_picker_title">Stroke eraser on canvas</string>
+    <string name="stroke_picker_desc">Tap a recent stroke on the active layer</string>
+    <string name="stroke_picker_hint">Tap a stroke on the active layer</string>
+    <string name="stroke_picker_no_match">No eligible stroke here. The timeline is still available.</string>
+    <string name="stroke_picker_preview">Drawing at the selected history step</string>
+    <string name="stroke_picker_confirm">Remove stroke at step %1$d?</string>
     <string name="stroke_eraser_title">Stroke eraser</string>
     <string name="stroke_eraser_desc">Choose a stroke in the history timeline</string>
     <string name="history_selective_undo">Remove this step</string>
