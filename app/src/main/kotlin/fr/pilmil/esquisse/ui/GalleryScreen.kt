@@ -154,7 +154,6 @@ fun GalleryScreen(
     onRestoreCarnet: suspend (uri: Uri, passphrase: CharArray) -> Result<CarnetEntry>,
     onImportJournal: suspend (carnetId: String, uri: Uri) -> Result<FeuilletEntry>,
     onOpenWithPrompt: (carnetId: String, promptText: String, widthPx: Int, heightPx: Int) -> Unit,
-    onReplayGestures: () -> Unit,
     onExportCarnetPdf: suspend (carnet: CarnetEntry, uri: Uri) -> Boolean = { _, _ -> false },
     onSetSheetSort: (carnetId: String, sort: SheetSort) -> Unit = { _, _ -> },
     onSetSheetOrder: (carnetId: String, order: List<String>) -> Unit = { _, _ -> },
@@ -185,8 +184,7 @@ fun GalleryScreen(
     }
 
     var activePrompt by remember { mutableStateOf<String?>(null) }
-    var showHelpDialog by remember { mutableStateOf(false) }
-    var showGuideDialog by remember { mutableStateOf(false) }
+    var showGuideDialog by rememberSaveable { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showNewCarnetDialog by remember { mutableStateOf(false) }
     var showCustomFeuilletDialog by remember { mutableStateOf(false) }
@@ -371,14 +369,11 @@ fun GalleryScreen(
                             tint = EsquisseColors.StationeryInk,
                         )
                     }
-                    IconButton(
-                        onClick = { showHelpDialog = true },
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.HelpOutline,
-                            contentDescription = stringResource(R.string.help_button_cd),
-                            tint = EsquisseColors.StationeryInk,
+                    TextButton(onClick = { showGuideDialog = true }) {
+                        Text(
+                            text = stringResource(R.string.learn_title),
+                            color = EsquisseColors.StationeryInk,
+                            maxLines = 1,
                         )
                     }
                     Box {
@@ -831,73 +826,13 @@ fun GalleryScreen(
         )
     }
 
-    if (showHelpDialog) {
-        AlertDialog(
-            onDismissRequest = { showHelpDialog = false },
-            containerColor = EsquisseColors.StationeryBg,
-            title = {
-                Text(
-                    text = stringResource(R.string.help_dialog_title),
-                    color = EsquisseColors.StationeryInk,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.help_gesture_draw), color = EsquisseColors.StationeryInk, fontSize = 13.sp)
-                    Text(stringResource(R.string.help_gesture_undo), color = EsquisseColors.StationeryInk, fontSize = 13.sp)
-                    Text(stringResource(R.string.help_gesture_redo), color = EsquisseColors.StationeryInk, fontSize = 13.sp)
-                    Text(stringResource(R.string.help_gesture_zoom), color = EsquisseColors.StationeryInk, fontSize = 13.sp)
-                    Text(stringResource(R.string.help_gesture_reset), color = EsquisseColors.StationeryInk, fontSize = 13.sp)
-                    Text(stringResource(R.string.help_gesture_stylus), color = EsquisseColors.StationeryInk, fontSize = 13.sp)
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showHelpDialog = false
-                        onReplayGestures()
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = EsquisseColors.StationeryInk,
-                        contentColor = EsquisseColors.StationeryBg,
-                    ),
-                ) {
-                    Text(stringResource(R.string.help_replay_gestures))
-                }
-            },
-            dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(
-                        onClick = {
-                            showHelpDialog = false
-                            showGuideDialog = true
-                        },
-                    ) {
-                        Text(stringResource(R.string.guide_button), color = EsquisseColors.StationeryAccent)
-                    }
-                    TextButton(
-                        onClick = {
-                            showHelpDialog = false
-                            showAboutDialog = true
-                        },
-                    ) {
-                        Text(stringResource(R.string.about_button), color = EsquisseColors.StationeryAccent)
-                    }
-                    TextButton(onClick = { showHelpDialog = false }) {
-                        Text(stringResource(R.string.action_close), color = EsquisseColors.StationeryMuted)
-                    }
-                }
-            },
-        )
-    }
-
     if (showAboutDialog) {
         AboutDialog(onDismiss = { showAboutDialog = false })
-    }
-
-    if (showGuideDialog) {
-        UserGuideDialog(onDismiss = { showGuideDialog = false })
+    } else if (showGuideDialog) {
+        UserGuideDialog(
+            onDismiss = { showGuideDialog = false },
+            onAbout = { showAboutDialog = true },
+        )
     }
 
     if (showNewCarnetDialog) {

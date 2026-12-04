@@ -32,28 +32,24 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
 
-/** Un outil du menu Outils : icône, nom, phrase d'explication, état actif. */
 class ToolEntry(
     val icon: ImageVector,
     val label: Int,
-    val description: Int,
     val active: Boolean,
+    val supportingText: Int? = null,
     val onClick: () -> Unit,
 )
 
 /** Section du menu Outils (Dessiner, Guider, Revoir…). */
 class ToolSection(val title: Int, val tools: List<ToolEntry>)
 
-/**
- * Menu Outils (retour d'essai : « avoir un menu outil » ; « option/action pas au même endroit ») : tous les outils au
- * même endroit, rangés par intention, chacun avec une phrase qui dit ce qu'il fait. L'Atelier garde leurs réglages
- * détaillés.
- */
 @Composable
 fun ToolsMenu(
     sections: List<ToolSection>,
@@ -117,36 +113,44 @@ private fun ToolCard(tool: ToolEntry, modifier: Modifier) {
     val pressed by interaction.collectIsPressedAsState()
     // Retour visuel : la carte s'enfonce légèrement sous le doigt.
     val scale by animateFloatAsState(if (pressed) 0.95f else 1f, label = "toolPress")
-    Column(
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .heightIn(min = 76.dp)
+            .heightIn(min = 48.dp)
             .clip(shape)
             .background(if (tool.active) Color(0x33FFD580) else EsquisseColors.StudioFloatingElevated)
             .border(if (tool.active) 1.dp else 0.dp, if (tool.active) EsquisseColors.StudioAccent else Color.Transparent, shape)
+            .semantics { selected = tool.active }
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = tool.onClick)
             .padding(10.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(
-                tool.icon,
-                contentDescription = null,
-                tint = if (tool.active) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
-                modifier = Modifier.size(20.dp),
-            )
+        Icon(
+            tool.icon,
+            contentDescription = null,
+            tint = if (tool.active) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
+            modifier = Modifier.size(20.dp),
+        )
+        Column {
             Text(
                 stringResource(tool.label),
                 color = if (tool.active) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
-                maxLines = 1,
             )
+            tool.supportingText?.let { text ->
+                Text(
+                    stringResource(text),
+                    color = EsquisseColors.StudioMutedLight,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                )
+            }
         }
-        Text(stringResource(tool.description), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp, lineHeight = 14.sp)
     }
 }
 

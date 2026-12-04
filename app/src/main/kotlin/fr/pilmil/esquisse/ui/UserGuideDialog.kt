@@ -3,14 +3,15 @@ package fr.pilmil.esquisse.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,11 +33,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +51,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -62,25 +66,27 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
-private enum class GuideTab(val titleRes: Int) {
+private enum class GuideTopic(val titleRes: Int) {
     GESTURES(R.string.guide_tab_gestures),
-    TRACING(R.string.guide_tab_tracing),
     BRUSHES(R.string.guide_tab_brushes),
-    STUDIO(R.string.guide_tab_studio),
+    LAYERS(R.string.guide_tab_layers),
+    REFERENCES(R.string.guide_tab_references),
+    HISTORY(R.string.guide_tab_history),
+    EXPORTS(R.string.guide_tab_exports),
 }
 
-/**
- * Guide d'utilisation hors-ligne intégrant des mini-canvas interactifs pour tester
- * QuickShape, le décalquage par calque et le tracé sensible à la vitesse.
- */
 @Composable
 fun UserGuideDialog(
     onDismiss: () -> Unit,
+    onAbout: (() -> Unit)? = null,
 ) {
-    var activeTab by remember { mutableStateOf(GuideTab.GESTURES) }
+    var topic by rememberSaveable { mutableStateOf<GuideTopic?>(null) }
+    val goBack = {
+        if (topic == null) onDismiss() else topic = null
+    }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = goBack,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
@@ -98,14 +104,19 @@ fun UserGuideDialog(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
+                    if (topic != null) {
+                        TextButton(onClick = goBack) {
+                            Text(stringResource(R.string.learn_topics), color = EsquisseColors.StudioAccent)
+                        }
+                    }
                     Text(
-                        text = stringResource(R.string.guide_title),
+                        text = stringResource(topic?.titleRes ?: R.string.learn_title),
                         color = EsquisseColors.StudioPaperDefault,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = onDismiss) {
                         Icon(
@@ -116,52 +127,46 @@ fun UserGuideDialog(
                     }
                 }
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    GuideTab.entries.forEach { tab ->
-                        val selected = activeTab == tab
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioFloatingElevated,
-                                )
-                                .border(
-                                    1.dp,
-                                    if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioBorder,
-                                    RoundedCornerShape(12.dp),
-                                )
-                                .clickable { activeTab = tab }
-                                .padding(horizontal = 8.dp, vertical = 10.dp),
-                        ) {
-                            Text(
-                                text = stringResource(tab.titleRes),
-                                color = if (selected) EsquisseColors.StationeryInk else EsquisseColors.StudioPaperDefault,
-                                fontSize = 12.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-
                 HorizontalDivider(color = EsquisseColors.StudioBorder)
 
+                val currentTopic = topic
+                val scrollState = key(currentTopic) { rememberScrollState() }
                 Column(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier
                         .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScroll(scrollState),
                 ) {
-                    when (activeTab) {
-                        GuideTab.GESTURES -> GesturesAndQuickShapeTab()
-                        GuideTab.TRACING -> TracingAndLayersTab()
-                        GuideTab.BRUSHES -> BrushesAndColorsTab()
-                        GuideTab.STUDIO -> StudioAndExportsTab()
+                    when (currentTopic) {
+                        null -> {
+                            GuideTopic.entries.forEach { entry ->
+                                TextButton(
+                                    onClick = { topic = entry },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = stringResource(entry.titleRes),
+                                        color = EsquisseColors.StudioPaperDefault,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                HorizontalDivider(color = EsquisseColors.StudioBorder)
+                            }
+                            if (onAbout != null) {
+                                TextButton(onClick = onAbout) {
+                                    Text(stringResource(R.string.about_button), color = EsquisseColors.StudioAccent)
+                                }
+                            }
+                        }
+                        GuideTopic.GESTURES -> GesturesAndShapesTopic()
+                        GuideTopic.BRUSHES -> BrushesAndColorsTab()
+                        GuideTopic.LAYERS -> GuideInstructions(R.string.guide_layers_steps)
+                        GuideTopic.REFERENCES -> {
+                            GuideInstructions(R.string.guide_references_steps)
+                            TracingAndLayersTab()
+                        }
+                        GuideTopic.HISTORY -> GuideInstructions(R.string.guide_history_steps)
+                        GuideTopic.EXPORTS -> GuideInstructions(R.string.guide_export_steps)
                     }
                 }
             }
@@ -170,20 +175,26 @@ fun UserGuideDialog(
 }
 
 @Composable
-private fun GesturesAndQuickShapeTab() {
+private fun GuideInstructions(textRes: Int) {
     Text(
-        text = stringResource(R.string.guide_gestures_intro),
-        color = EsquisseColors.StudioAccent,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold,
-    )
-    Text(
-        text = stringResource(R.string.guide_gestures_list),
+        text = stringResource(textRes),
         color = EsquisseColors.StudioPaperDefault,
         fontSize = 13.sp,
         lineHeight = 20.sp,
     )
-    QuickShapeSandboxCanvas()
+}
+
+@Composable
+private fun GesturesAndShapesTopic() {
+    var showExercise by rememberSaveable { mutableStateOf(false) }
+    if (showExercise) {
+        QuickShapeSandboxCanvas()
+    } else {
+        TextButton(onClick = { showExercise = true }) {
+            Text(stringResource(R.string.learn_try_gestures), color = EsquisseColors.StudioAccent)
+        }
+    }
+    GuideInstructions(R.string.guide_gestures_list)
 }
 
 private sealed class GuideShape {
@@ -196,11 +207,14 @@ private sealed class GuideShape {
 @Composable
 private fun QuickShapeSandboxCanvas() {
     val committed = remember { mutableStateListOf<GuideShape>() }
+    val undone = remember { mutableStateListOf<GuideShape>() }
     var currentPts by remember { mutableStateOf<List<Offset>>(emptyList()) }
     var snappedShape by remember { mutableStateOf<GuideShape?>(null) }
     var statusRes by remember { mutableIntStateOf(R.string.guide_qs_none) }
     var isDrawing by remember { mutableStateOf(false) }
     var lastMoveSeq by remember { mutableIntStateOf(0) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var pan by remember { mutableStateOf(Offset.Zero) }
 
     // Détection QuickShape simplifiée sur le mini-canvas après 480 ms d'arrêt.
     LaunchedEffect(isDrawing, lastMoveSeq) {
@@ -242,9 +256,12 @@ private fun QuickShapeSandboxCanvas() {
             }
             TextButton(onClick = {
                 committed.clear()
+                undone.clear()
                 currentPts = emptyList()
                 snappedShape = null
                 statusRes = R.string.guide_qs_none
+                zoom = 1f
+                pan = Offset.Zero
             }) {
                 Text(stringResource(R.string.guide_clear_canvas), color = EsquisseColors.StudioAccent, fontSize = 12.sp)
             }
@@ -268,19 +285,52 @@ private fun QuickShapeSandboxCanvas() {
                             isDrawing = true
                             snappedShape = null
                             statusRes = R.string.guide_qs_none
-                            val pts = mutableListOf(down.position)
+                            val pts = mutableListOf((down.position - pan) / zoom)
                             currentPts = pts.toList()
                             var anchor = down.position
+                            var pointerCount = 1
+                            var lastTime = down.uptimeMillis
+                            var multitouchMoved = false
+                            var panDistance = 0f
+                            var zoomChange = 1f
                             lastMoveSeq++
 
                             while (true) {
                                 val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                change.consume()
-                                if (!change.pressed) break
+                                val pressedCount = event.changes.count { it.pressed }
+                                pointerCount = max(pointerCount, pressedCount)
+                                lastTime = event.changes.maxOf { it.uptimeMillis }
+                                event.changes.forEach { it.consume() }
+                                if (pressedCount == 0) break
+                                if (pointerCount > 1) {
+                                    if (isDrawing) {
+                                        isDrawing = false
+                                        currentPts = emptyList()
+                                        snappedShape = null
+                                        statusRes = R.string.guide_qs_none
+                                    }
+                                    val centroid = event.calculateCentroid(useCurrent = false)
+                                    if (pressedCount >= 2 && centroid != Offset.Unspecified) {
+                                        val delta = event.calculatePan()
+                                        val ratio = event.calculateZoom()
+                                        panDistance += delta.getDistance()
+                                        zoomChange *= ratio
+                                        if (panDistance > viewConfiguration.touchSlop || abs(zoomChange - 1f) > 0.03f) {
+                                            multitouchMoved = true
+                                        }
+                                        if (multitouchMoved) {
+                                            val nextZoom = (zoom * ratio).coerceIn(0.5f, 4f)
+                                            pan = centroid + delta - (centroid - pan) * (nextZoom / zoom)
+                                            zoom = nextZoom
+                                        }
+                                    }
+                                    continue
+                                }
+                                val change = event.changes.firstOrNull { it.id == down.id && it.pressed } ?: break
                                 val pos = change.position
+                                val point = (pos - pan) / zoom
                                 if (snappedShape == null) {
-                                    pts.add(pos)
+                                    pts.add(point)
                                     currentPts = pts.toList()
                                     if (hypot(pos.x - anchor.x, pos.y - anchor.y) > 8f) {
                                         anchor = pos
@@ -288,23 +338,35 @@ private fun QuickShapeSandboxCanvas() {
                                     }
                                 } else if (snappedShape is GuideShape.Line) {
                                     val line = snappedShape as GuideShape.Line
-                                    snappedShape = line.copy(b = pos)
+                                    snappedShape = line.copy(b = point)
                                 }
                             }
                             isDrawing = false
-                            val finalShape = snappedShape ?: GuideShape.Free(currentPts)
-                            if (currentPts.size >= 2) committed.add(finalShape)
+                            if (pointerCount == 1 && currentPts.size >= 2) {
+                                committed.add(snappedShape ?: GuideShape.Free(currentPts))
+                                undone.clear()
+                            } else if (!multitouchMoved && lastTime - down.uptimeMillis <= viewConfiguration.longPressTimeoutMillis) {
+                                when (pointerCount) {
+                                    2 -> committed.removeLastOrNull()?.let { undone.add(it) }
+                                    3 -> undone.removeLastOrNull()?.let { committed.add(it) }
+                                }
+                            }
                             currentPts = emptyList()
                             snappedShape = null
                         }
                     },
             ) {
-                committed.forEach { drawGuideShape(it) }
-                val active = snappedShape
-                if (active != null) {
-                    drawGuideShape(active, color = Color(0xFFB85D38))
-                } else if (currentPts.size >= 2) {
-                    drawGuideShape(GuideShape.Free(currentPts))
+                withTransform({
+                    translate(pan.x, pan.y)
+                    scale(zoom, zoom, pivot = Offset.Zero)
+                }) {
+                    committed.forEach { drawGuideShape(it) }
+                    val active = snappedShape
+                    if (active != null) {
+                        drawGuideShape(active, color = Color(0xFFB85D38))
+                    } else if (currentPts.size >= 2) {
+                        drawGuideShape(GuideShape.Free(currentPts))
+                    }
                 }
             }
 
@@ -664,21 +726,4 @@ private fun BrushesAndColorsTab() {
             }
         }
     }
-}
-
-@Composable
-private fun StudioAndExportsTab() {
-    Text(
-        text = stringResource(R.string.guide_studio_title),
-        color = EsquisseColors.StudioAccent,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold,
-    )
-    Text(
-        text = stringResource(R.string.guide_studio_body),
-        color = EsquisseColors.StudioPaperDefault,
-        fontSize = 13.sp,
-        lineHeight = 20.sp,
-    )
-    Spacer(modifier = Modifier.height(4.dp))
 }

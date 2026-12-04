@@ -1498,6 +1498,24 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
         AtelierChip(stringResource(R.string.export_jpg), false, modifier = Modifier.weight(1f)) {
             controller.export(ExportFormat.JPG)
         }
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Icon(
+            Icons.Default.Layers,
+            contentDescription = null,
+            tint = EsquisseColors.StudioMutedLight,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            stringResource(R.string.files_export_layers),
+            color = EsquisseColors.StudioPaperDefault,
+            fontSize = 12.sp,
+            modifier = Modifier.width(48.dp),
+        )
         AtelierChip(stringResource(R.string.export_ora), false, modifier = Modifier.weight(1f)) {
             controller.export(ExportFormat.ORA)
         }
