@@ -57,6 +57,7 @@
     <string name="brush_tip_flat">Flat bristles</string>
     <string name="brush_tip_square">Square pastel</string>
     <string name="brush_editor_dry_tip">Dry</string>
+    <string name="brush_editor_wet_pickup">Wet pickup (experimental)</string>
     <string name="brush_editor_aspect">Flatness</string>
     <string name="brush_editor_reset">Reset to defaults</string>
     <string name="brush_action_edit">Edit</string>
@@ -718,5 +719,4 @@
     <string name="sheet_reorder_hint">Long-press a sheet (or its handle) and drag it. Variants follow their original.</string>
     <string name="slider_bar_move">Move the size and opacity bar</string>
     <string name="tip_slider_dock">The size and opacity bar can go anywhere: drag it by its handle, it snaps to the nearest edge.</string>
-    <string name="brush_editor_wet_pickup">Wet pickup (experimental)</string>
 </resources>
