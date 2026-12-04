@@ -1313,6 +1313,9 @@ private fun CanvasTab(
         valueRange = 0f..PaperTexture.MAX_GRAIN,
         colors = studioSliderColors(),
     )
+    TextButton(onClick = controller::resetPaperGrain) {
+        Text(stringResource(R.string.paper_reset_grain), color = EsquisseColors.StudioAccent)
+    }
     Text(stringResource(R.string.paper_texture_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
 
     HorizontalDivider(color = EsquisseColors.StudioBorder)

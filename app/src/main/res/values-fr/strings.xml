@@ -689,7 +689,8 @@
     <string name="paper_texture_fine">Grain fin</string>
     <string name="paper_texture_watercolor">Aquarelle</string>
     <string name="paper_grain_fmt">Grain : %1$.1f %%</string>
-    <string name="paper_texture_desc">Change l\'aspect du papier à l\'écran. Les brosses texturées gardent leur propre grain.</string>
+    <string name="paper_reset_grain">Rétablir le grain par défaut</string>
+    <string name="paper_texture_desc">Modifie le papier à l’écran et dans les exports PNG et PDF avec papier. Les brosses texturées gardent leur propre grain.</string>
     <string name="palette_sort_hue">Trier par teinte</string>
     <string name="palette_sort_lightness">Trier du foncé au clair</string>
     <string name="palette_dedupe">Retirer les doublons</string>

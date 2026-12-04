@@ -1,5 +1,8 @@
 #include <gtest/gtest.h>
 
+#include <fstream>
+#include <iterator>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -690,6 +693,37 @@ TEST(EngineV2Test, ExportBandMatchesRenderThumbnail) {
     ASSERT_EQ(es_export_band(e, 0.25f, 32, 32, stitched.data() + 32u * tw * 4u), ES_OK);
 
     EXPECT_EQ(std::memcmp(thumb.data(), stitched.data(), static_cast<std::size_t>(tw) * th * 4u), 0);
+
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
+}
+
+TEST(EngineV2Test, PaperGrainChangesOpaqueBandsWithoutChangingTransparentExport) {
+    test::TempDir dir;
+    test::TempDir out;
+    test::FakeBackend backend(0);
+    const es_config cfg = makeCfg(256, 256);
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+
+    const auto flatPath = out.file("flat.png");
+    const auto grainPath = out.file("grain.png");
+    std::vector<std::uint8_t> flat(256u * 16u * 4u);
+    std::vector<std::uint8_t> grain(flat.size());
+    ASSERT_EQ(es_set_present_options(e, 0xFFEEDDCBu, 0.f, 0, ES_GRID_NONE, 0.f, 0), ES_OK);
+    ASSERT_EQ(es_export_band(e, 1.f, 0, 16, flat.data()), ES_OK);
+    ASSERT_EQ(es_export_png(e, flatPath.c_str(), 0), ES_OK);
+    ASSERT_EQ(es_set_present_options(e, 0xFFEEDDCBu, 0.1f, 0, ES_GRID_NONE, 0.f, 0), ES_OK);
+    ASSERT_EQ(es_export_band(e, 1.f, 0, 16, grain.data()), ES_OK);
+    ASSERT_EQ(es_export_png(e, grainPath.c_str(), 0), ES_OK);
+    EXPECT_NE(flat, grain);
+    std::ifstream flatFile(flatPath, std::ios::binary);
+    std::ifstream grainFile(grainPath, std::ios::binary);
+    ASSERT_TRUE(flatFile);
+    ASSERT_TRUE(grainFile);
+    const auto end = std::istreambuf_iterator<char>();
+    EXPECT_TRUE(std::equal(std::istreambuf_iterator<char>(flatFile), end,
+                           std::istreambuf_iterator<char>(grainFile), end));
 
     ASSERT_EQ(es_doc_close(e), ES_OK);
     es_engine_destroy(e);

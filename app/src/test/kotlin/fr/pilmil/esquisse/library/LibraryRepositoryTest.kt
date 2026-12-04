@@ -86,6 +86,30 @@ class LibraryRepositoryTest {
     }
 
     @Test
+    fun variantAppearsOnlyAfterTheForkAndKeepsCurrentPaperSettings() {
+        val repo = LibraryRepository(tempFolder.root)
+        val carnet = repo.createCarnet("Carnet")
+        val source = repo.createFeuillet(carnet.meta.id, "Original")!!
+        repo.saveFeuilletPaper(source.dir, 0.08f, PaperTexture.WATERCOLOR.code)
+
+        val draft = repo.prepareVariant(source, "Essai", 128, 256, 3, "Variante")!!
+        assertEquals(listOf(source.meta.id), repo.listFeuillets(carnet.meta.id).map { it.meta.id })
+        assertEquals(null, repo.publishVariant(draft))
+        File(draft.dir, "state.bin").writeText("état natif simulé")
+        val result = repo.publishVariant(draft)!!
+        assertFalse(draft.dir.exists())
+        assertTrue(File(result.dir, "state.bin").isFile)
+        val metadata = repo.findFeuillet(carnet.meta.id, result.meta.id)!!.meta
+        assertEquals(source.meta.id, metadata.parentId)
+        assertEquals(3, metadata.forkStep)
+        assertEquals(0.08f, metadata.paperGrain, 1e-5f)
+        assertEquals(PaperTexture.WATERCOLOR.code, metadata.paperTexture)
+
+        repo.saveFeuilletPaper(result.dir, 0f, PaperTexture.SMOOTH.code)
+        assertEquals(0.08f, repo.readFeuilletMeta(source.dir).paperGrain, 1e-5f)
+    }
+
+    @Test
     fun corruptedMetaJsonFallsBackGracefullyWithoutCrashing() {
         val repo = LibraryRepository(tempFolder.root) { 5000L }
         val carnet = repo.createCarnet("Test")
