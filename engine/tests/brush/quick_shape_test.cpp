@@ -243,7 +243,7 @@ TEST(QuickShapeTest, RejectsSpiralZigzagAndSCurve) {
     }
 }
 
-TEST(QuickShapeTest, GeneratedSamplesHaveRegularSpacingMeanPressureAndTimeSpan) {
+TEST(QuickShapeTest, GeneratedSamplesHaveRegularSpacingAndPreserveTheStrokeProfile) {
     // Vérifie sur une ligne, un arc et une ellipse inclinée.
     const std::vector<BrushSample> inputs[] = {
         makeNoisyLine(10.0f, 20.0f, 190.0f, 110.0f, 60, 1.0f, 1u),
@@ -258,16 +258,9 @@ TEST(QuickShapeTest, GeneratedSamplesHaveRegularSpacingMeanPressureAndTimeSpan) 
         const auto gen = generateQuickShape(res, orig.data(), static_cast<int>(orig.size()));
         ASSERT_GE(gen.size(), 10u);
 
-        double pSum = 0.0;
-        for (const auto& s : orig) {
-            pSum += s.pressure;
-        }
-        const float expectedP = static_cast<float>(pSum / static_cast<double>(orig.size()));
-
         float minStep = 1e9f;
         float maxStep = 0.0f;
         for (std::size_t i = 0; i < gen.size(); ++i) {
-            EXPECT_NEAR(gen[i].pressure, expectedP, 1e-5f);
             if (i > 0) {
                 EXPECT_GE(gen[i].t, gen[i - 1].t);
                 const float d = std::hypot(gen[i].x - gen[i - 1].x, gen[i].y - gen[i - 1].y);
@@ -277,6 +270,9 @@ TEST(QuickShapeTest, GeneratedSamplesHaveRegularSpacingMeanPressureAndTimeSpan) 
         }
         EXPECT_NEAR(gen.front().t, orig.front().t, 1e-4f);
         EXPECT_NEAR(gen.back().t, orig.back().t, 1e-4f);
+        EXPECT_FLOAT_EQ(gen.front().pressure, orig.front().pressure);
+        EXPECT_FLOAT_EQ(gen.back().pressure, orig.back().pressure);
+        EXPECT_GT(gen[gen.size() / 2].pressure, gen.front().pressure + 0.1f);
         EXPECT_GT(minStep, 1.0f);
         EXPECT_LT(maxStep, 2.2f);
         EXPECT_LT(maxStep - minStep, 0.25f);
@@ -286,6 +282,24 @@ TEST(QuickShapeTest, GeneratedSamplesHaveRegularSpacingMeanPressureAndTimeSpan) 
                                       gen.data(), static_cast<int>(gen.size()));
         EXPECT_FALSE(dabs.empty());
     }
+}
+
+TEST(QuickShapeTest, MapsPressureAndTimeByDistanceWithUnevenlySpacedInput) {
+    QuickShapeResult line{};
+    line.type = QuickShapeType::Line;
+    line.x1 = 100.0f;
+    const BrushSample original[] = {
+        {0.0f, 0.0f, 10.0f, 0.2f, 0.0f, 0.0f},
+        {50.0f, 0.0f, 70.0f, 0.9f, 0.0f, 0.0f},
+        {90.0f, 0.0f, 90.0f, 0.5f, 0.0f, 0.0f},
+        {100.0f, 0.0f, 100.0f, 0.3f, 0.0f, 0.0f},
+    };
+    const auto generated = generateQuickShape(line, original, 4, 25.0f);
+    ASSERT_EQ(generated.size(), 5u);
+    EXPECT_FLOAT_EQ(generated[1].pressure, 0.55f);
+    EXPECT_FLOAT_EQ(generated[1].t, 40.0f);
+    EXPECT_FLOAT_EQ(generated[2].pressure, 0.9f);
+    EXPECT_FLOAT_EQ(generated[2].t, 70.0f);
 }
 
 

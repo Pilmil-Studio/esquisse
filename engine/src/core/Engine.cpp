@@ -2490,7 +2490,7 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     strokeQuickShapeEnabled_ = quickShapeEnabled_;
     strokeQuickShapeApplied_ = false;
     strokeQuickShapeTriedCount_ = 0;
-    strokeShapeEdited_ = false;
+    strokeEditedShapeSamples_.clear();
     strokeShapeMoved_ = false;
     strokeConstrained_ = false;
     directStampedCount_ = 0;
@@ -2560,7 +2560,6 @@ bool Engine::tryApplyQuickShape() {
     }
 
     strokeShape_ = qs;
-    strokeShapeEdited_ = false;
     strokeShapeMoved_ = false;
     strokeConstrained_ = false;
     input_.lastRawCanvas(strokeShapeAnchorX_, strokeShapeAnchorY_);
@@ -2625,7 +2624,6 @@ void Engine::renderQuickShapeSamples(const std::vector<BrushSample>& gen) {
         }
     }
 
-    strokeBrushSamples_ = gen;
     strokeLastPressure_ = gen.back().pressure;
 }
 
@@ -2637,13 +2635,13 @@ void Engine::refreshQuickShape() {
     const float tx = strokeShapeMoved_ ? strokeFingerX_ : strokeShapeAnchorX_;
     const float ty = strokeShapeMoved_ ? strokeFingerY_ : strokeShapeAnchorY_;
     const QuickShapeResult cur = editQuickShape(strokeShape_, tx, ty, strokeConstrained_);
-    const std::vector<BrushSample> gen = generateQuickShape(
+    std::vector<BrushSample> gen = generateQuickShape(
         cur, strokeBrushSamples_.data(), static_cast<int>(strokeBrushSamples_.size()));
     if (gen.empty()) {
         return;
     }
-    strokeShapeEdited_ = true;
     renderQuickShapeSamples(gen);
+    strokeEditedShapeSamples_ = std::move(gen);
 }
 
 int Engine::strokeConstrain(bool constrained) {
@@ -2882,10 +2880,10 @@ int Engine::endStroke() {
     input_.end();
 
     // Forme éditée : la forme finale (après édition et contrainte) est ce qui est journalisé, pour un rejeu exact.
-    if (strokeQuickShapeApplied_ && strokeShapeEdited_) {
+    if (strokeQuickShapeApplied_ && !strokeEditedShapeSamples_.empty()) {
         std::vector<StrokeSample> finalSamples;
-        finalSamples.reserve(strokeBrushSamples_.size());
-        for (const BrushSample& b : strokeBrushSamples_) {
+        finalSamples.reserve(strokeEditedShapeSamples_.size());
+        for (const BrushSample& b : strokeEditedShapeSamples_) {
             finalSamples.push_back(StrokeSample{b.x, b.y, b.t, b.pressure, b.tilt, b.orientation});
         }
         StrokeBeginPayload payload{};
