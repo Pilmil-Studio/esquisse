@@ -342,6 +342,7 @@
     <string name="stroke_picker_desc">Touchez un trait récent du calque actif</string>
     <string name="stroke_picker_hint">Touchez un trait du calque actif</string>
     <string name="stroke_picker_no_match">Aucun trait éligible ici. La frise reste disponible.</string>
+    <string name="stroke_picker_preview">Dessin à l’étape sélectionnée dans la frise</string>
     <string name="stroke_picker_confirm">Retirer le trait de l’étape %1$d ?</string>
     <string name="stroke_eraser_title">Gomme de traits</string>
     <string name="stroke_eraser_desc">Choisissez un trait dans la frise</string>
