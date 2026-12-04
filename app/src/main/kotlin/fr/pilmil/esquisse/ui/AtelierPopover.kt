@@ -347,7 +347,7 @@ private fun LayersTab(controller: AtelierController) {
     if (folder != null && display.size >= 2) {
         val firstMember = fullDisplay.indexOf(display.first())
         val contiguous = fullDisplay.indexOf(display.last()) - firstMember + 1 == display.size
-        val clipInsideFolder = !display.last().clip
+        val clipInsideFolder = !display.last().clip || display.last() == fullDisplay.last()
         TextButton(
             enabled = contiguous && clipInsideFolder,
             onClick = {
