@@ -249,13 +249,36 @@ int Engine::findClipBaseIndex(int layerIndex) const noexcept {
     return -1;
 }
 
+bool Engine::layerVisible(const LayerState& layer) const noexcept {
+    return layer.visible && !std::binary_search(groupHidden_.begin(), groupHidden_.end(), layer.id);
+}
+
+int Engine::setGroupHiddenLayers(const std::int32_t* ids, int count) {
+    if (!docOpen_) return ES_ERR_STATE;
+    if (count < 0 || count > 0xFFFE || (count > 0 && ids == nullptr)) return ES_ERR_ARGUMENT;
+
+    std::vector<std::uint32_t> hidden;
+    hidden.reserve(static_cast<std::size_t>(count));
+    for (int i = 0; i < count; ++i) {
+        if (ids[i] <= 0 || ids[i] > 0xFFFE) return ES_ERR_ARGUMENT;
+        hidden.push_back(static_cast<std::uint32_t>(ids[i]));
+    }
+    std::sort(hidden.begin(), hidden.end());
+    hidden.erase(std::unique(hidden.begin(), hidden.end()), hidden.end());
+    if (groupHidden_ != hidden) {
+        groupHidden_ = std::move(hidden);
+        syncBackendLayersAndComposites();
+    }
+    return ES_OK;
+}
+
 bool Engine::needsFinalMode(int activeIdx) const noexcept {
     if (activeIdx < 0) {
         return false;
     }
     for (int i = activeIdx + 1; i < static_cast<int>(layers_.size()); ++i) {
         const LayerState& l = layers_[static_cast<std::size_t>(i)];
-        if (!l.visible || l.opacity <= 0.0f) {
+        if (!layerVisible(l) || l.opacity <= 0.0f) {
             continue;
         }
         if (l.blend_mode != ES_BLEND_NORMAL || l.clip) {
@@ -289,6 +312,7 @@ void Engine::resetDocumentState() noexcept {
     docDir_.clear();
     committedState_ = DocState{};
     layers_.clear();
+    groupHidden_.clear();
     nextLayerId_ = 1;
     activeLayerId_ = 1;
     nextSeq_ = 1;
@@ -1375,9 +1399,10 @@ void Engine::syncActiveClipBase() {
     backend_->setActiveClipped(true);
     const LayerState& baseLayer = layers_[static_cast<std::size_t>(baseIdx)];
     const std::uint16_t baseLid = static_cast<std::uint16_t>(baseLayer.id);
+    const bool baseVisible = layerVisible(baseLayer);
     for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
         for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
-            if (!baseLayer.visible) {
+            if (!baseVisible) {
                 backend_->uploadClipBaseTile(tx, ty, nullptr);
                 continue;
             }
@@ -1446,7 +1471,7 @@ void Engine::rebuildComposite(RenderBackend::Composite which) {
             continue;
         }
         const LayerState& layer = layers_[static_cast<std::size_t>(i)];
-        if (!layer.visible || layer.opacity <= 0.0f) {
+        if (!layerVisible(layer) || layer.opacity <= 0.0f) {
             continue;
         }
         std::uint32_t tintRgb = 0u;
@@ -1460,7 +1485,7 @@ void Engine::rebuildComposite(RenderBackend::Composite which) {
         }
         const int baseIdx = findClipBaseIndex(i);
         const bool isClipped = (baseIdx >= 0);
-        if (isClipped && !layers_[static_cast<std::size_t>(baseIdx)].visible) {
+        if (isClipped && !layerVisible(layers_[static_cast<std::size_t>(baseIdx)])) {
             continue;
         }
         const std::uint16_t baseLid = isClipped
@@ -1508,7 +1533,7 @@ void Engine::updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTi
     backend_->finalTileBegin(tx, ty);
     for (int i = activeIdx + 1; i < static_cast<int>(layers_.size()); ++i) {
         const LayerState& layer = layers_[static_cast<std::size_t>(i)];
-        if (!layer.visible || layer.opacity <= 0.0f) {
+        if (!layerVisible(layer) || layer.opacity <= 0.0f) {
             continue;
         }
         const std::uint16_t lid = static_cast<std::uint16_t>(layer.id);
@@ -1520,7 +1545,7 @@ void Engine::updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTi
         const int baseIdx = findClipBaseIndex(i);
         if (baseIdx >= 0) {
             const LayerState& baseLayer = layers_[static_cast<std::size_t>(baseIdx)];
-            if (!baseLayer.visible) {
+            if (!layerVisible(baseLayer)) {
                 continue;
             }
             if (baseIdx == activeIdx && activePreviewTile != nullptr) {
@@ -1571,7 +1596,7 @@ void Engine::syncBackendLayersAndComposites() {
     const int activeIdx = findLayerIndex(activeLayerId_);
     finalMode_ = needsFinalMode(activeIdx);
     const auto* active = activeIdx >= 0 ? &layers_[static_cast<std::size_t>(activeIdx)] : nullptr;
-    backend_->setActiveOpacity(active != nullptr && active->visible ? active->opacity : 0.0f);
+    backend_->setActiveOpacity(active != nullptr && layerVisible(*active) ? active->opacity : 0.0f);
     syncActiveClipBase();
     rebuildComposite(RenderBackend::Composite::Below);
     backend_->setFinalMode(finalMode_);
@@ -3079,7 +3104,7 @@ int Engine::applyUndoRedo(bool isUndo) {
             }
         } else if (layerIdx < activeIdx) {
             rebuildBelow = true;
-            if (backendReady() && lid == activeBaseId && layers_[static_cast<std::size_t>(activeBaseIdx)].visible) {
+            if (backendReady() && lid == activeBaseId && layerVisible(layers_[static_cast<std::size_t>(activeBaseIdx)])) {
                 backend_->uploadClipBaseTile(tx, ty, isEmpty ? nullptr : restoredPixels.data());
             }
         } else {

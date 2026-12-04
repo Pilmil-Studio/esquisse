@@ -106,6 +106,10 @@ int es_layer_set_props(es_engine* e, int id, float opacity, int blend_mode,
     });
 }
 
+int es_layer_set_group_hidden(es_engine* e, const int32_t* layer_ids, int count) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.setGroupHiddenLayers(layer_ids, count); });
+}
+
 int es_stroke_begin(es_engine* e, int brush, float base_radius, uint32_t color, float opacity,
                     uint64_t seed, const float view_screen_to_canvas[9], const es_raw_sample* first) {
     return guardCall(e, [=](esquisse::Engine& eng) {
