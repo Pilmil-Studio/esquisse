@@ -721,6 +721,10 @@ class EsquisseEngine(
         fps: Int,
     ): Int = callInt { nativeExportAnimationGif(it, path, maxSide, frameLayerIds, bgLayerId, fps) }
 
+    fun layerSetGroupHidden(ids: IntArray): Int = callInt { nativeLayerSetGroupHidden(it, ids) }
+
+    fun layerCopyGroup(ids: IntArray, name: String): Int = callInt { nativeLayerCopyGroup(it, ids, name) }
+
     fun layerDuplicate(id: Int): Int = callInt { nativeLayerDuplicate(it, id) }
     fun layerMergeDown(id: Int): Int = callInt { nativeLayerMergeDown(it, id) }
     fun layerClear(id: Int): Int = callInt { nativeLayerClear(it, id) }
@@ -1006,6 +1010,8 @@ class EsquisseEngine(
         bgLayerId: Int,
         fps: Int,
     ): Int
+    private external fun nativeLayerSetGroupHidden(handle: Long, ids: IntArray): Int
+    private external fun nativeLayerCopyGroup(handle: Long, ids: IntArray, name: String): Int
     private external fun nativeLayerDuplicate(handle: Long, id: Int): Int
     private external fun nativeLayerMergeDown(handle: Long, id: Int): Int
     private external fun nativeLayerClear(handle: Long, id: Int): Int

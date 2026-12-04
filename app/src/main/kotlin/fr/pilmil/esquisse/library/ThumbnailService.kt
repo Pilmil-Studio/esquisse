@@ -106,6 +106,7 @@ object ThumbnailService {
                 if (openRc != EsquisseConstants.ES_OK) {
                     return@withContext false
                 }
+                engine.layerSetGroupHidden(feuillet.meta.layerFolders.groupHiddenLayerIds())
                 val side = maxSide.coerceIn(1, THUMB_MAX_SIDE)
                 val raw = ByteArray(side * side * 4)
                 val dims = engine.renderThumbnail(side, raw) ?: return@withContext false

@@ -256,8 +256,13 @@
     <string name="layer_clip">Clipping</string>
     <string name="layer_opacity_fmt">Opacity %d%%</string>
     <string name="layer_drag">Move the layer</string>
+    <string name="layer_folder_composite">Create composite layer</string>
+    <string name="layer_folder_composite_sequence">Put the layers next to each other, with clipping bases in the folder.</string>
+    <string name="fb_folder_composite">Composite created as a hidden layer</string>
     <string name="layer_folders_all">All layers</string>
     <string name="layer_folder_new">New folder</string>
+    <string name="layer_folder_hide">Hide folder</string>
+    <string name="layer_folder_show">Show folder</string>
     <string name="layer_folder_edit">Edit folder</string>
     <string name="layer_folder_name">Folder name</string>
     <string name="layer_folder_remove">Remove folder and keep layers</string>
