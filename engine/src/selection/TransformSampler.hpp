@@ -8,6 +8,7 @@
 // Sous l'échelle 0,5, la source est d'abord réduite par moyennes de boîte 2×2 répétées (niveau L, cellules de 2^L px
 // alignées sur la grille absolue de la toile : pas de raccord visible entre blocs) puis échantillonnée.
 // Translation entière pure : les poids bilinéaires valent exactement 0 ou 1, la copie est exacte au pixel.
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -86,6 +87,16 @@ public:
     void render(const CanvasRect& dst, std::uint8_t* out);
 
 private:
+    struct SourceTile {
+        int x = -1;
+        int y = -1;
+        unsigned lastUse = 0;
+        std::vector<std::uint8_t> pixels;
+    };
+
+    const std::uint8_t* sourcePixel(int x, int y);
+    std::array<SourceTile, 8> sourceTiles_{};
+    unsigned useCount_ = 0;
     MeshGrid3x3 mesh_{};
     CanvasRect srcBox_{};
     LiftedSource& src_;

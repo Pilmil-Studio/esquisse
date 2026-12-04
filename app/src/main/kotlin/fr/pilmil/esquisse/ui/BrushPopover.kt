@@ -297,6 +297,7 @@ fun BrushPopover(
     selectedCustomBrushId: String?,
     isEraserActive: Boolean,
     previewColorArgb: Int,
+    onOpenColors: () -> Unit,
     customBrushes: List<CustomBrush>,
     brushAdjustments: Map<Int, BrushAdjustment>,
     onSelectBrush: (Int) -> Unit,
@@ -329,6 +330,7 @@ fun BrushPopover(
                 .verticalScroll(scrollState)
                 .padding(10.dp),
         ) {
+            AtelierChip(stringResource(R.string.color_swatch), false, onClick = onOpenColors)
             if (customBrushes.isNotEmpty()) {
                 Text(
                     text = stringResource(R.string.brush_section_custom),

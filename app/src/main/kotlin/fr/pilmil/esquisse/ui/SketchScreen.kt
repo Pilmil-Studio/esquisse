@@ -209,6 +209,7 @@ data class SketchCallbacks(
     /** Bulle d'astuce vue (ne plus l'afficher). */
     val onMarkTipSeen: (String) -> Unit = {},
     val onResetTips: () -> Unit = {},
+    val onQuickMenuTipChange: (Boolean) -> Unit = {},
     val onSliderDockChange: (encoded: String, handedness: Handedness?) -> Unit = { _, _ -> },
     val onQuickGestureChange: (QuickGesture, QuickMenuAction?) -> Unit = { _, _ -> },
 )
@@ -651,6 +652,7 @@ fun SketchScreen(
     var liquifyMode by remember { mutableIntStateOf(0) }
     var liquifyRadiusPx by remember { mutableFloatStateOf(72f) }
     var quickMenuOpen by remember { mutableStateOf(false) }
+    var layersRequest by remember { mutableIntStateOf(0) }
     var textTool by remember { mutableStateOf(TextToolState()) }
     var pickerLayerOnly by rememberSaveable { mutableStateOf(false) }
     canvasView.pickerLayerOnly = pickerLayerOnly
@@ -1257,8 +1259,22 @@ fun SketchScreen(
                 feedback.show(msgSavedQuick, FeedbackKind.SUCCESS)
             }
             QuickMenuAction.LOCK_LAYER -> if (controller.activeLayerId >= 0) controller.toggleLayerLock(controller.activeLayerId)
-            QuickMenuAction.QUICK_MENU -> quickMenuOpen = true
+            QuickMenuAction.QUICK_MENU -> {
+                activePopover = ActivePopover.NONE
+                quickMenuOpen = true
+            }
+            QuickMenuAction.LAYERS -> {
+                layersRequest++
+                activePopover = ActivePopover.ATELIER
+            }
+            QuickMenuAction.BRUSHES -> activePopover = ActivePopover.BRUSHES
         }
+    }
+    canvasView.quickGesturesLeftHanded = preferences.handedness == Handedness.LEFT_HANDED
+    canvasView.quickGestureEnabled = { gesture ->
+        !isFreeSketch && preferences.quickGestures[gesture] != null &&
+            (!selection.transforming ||
+                (gesture != QuickGesture.THREE_FINGER_SWIPE_LEFT && gesture != QuickGesture.THREE_FINGER_SWIPE_RIGHT))
     }
     canvasView.onQuickGesture = { g ->
         preferences.quickGestures[g]?.let { act ->
@@ -1335,6 +1351,9 @@ fun SketchScreen(
                             PerspectiveGuideState.defaults(canvasView.canvasWidthPx, canvasView.canvasHeightPx).copy(vpCount = 1)
                         }
                     }
+                },
+                ToolEntry(Icons.Default.Flip, R.string.guides_mirror_short, R.string.tool_desc_view_mirror, display.mirror) {
+                    closeTools { runQuickAction(QuickMenuAction.MIRROR) }
                 },
                 ToolEntry(Icons.Default.Flip, R.string.guides_symmetry, R.string.tool_desc_symmetry, display.hasSymmetry) {
                     closeTools {
@@ -2043,6 +2062,7 @@ fun SketchScreen(
                                         selectedCustomBrushId = activeCustomBrushId,
                                         isEraserActive = isEraserSelected,
                                         previewColorArgb = selectedColor,
+                                        onOpenColors = { activePopover = ActivePopover.COLOR },
                                         customBrushes = customBrushes,
                                         brushAdjustments = localBrushAdjustments,
                                         onSelectBrush = { brushId ->
@@ -2186,6 +2206,7 @@ fun SketchScreen(
                                     Spacer(modifier = Modifier.height(PilmilSpacing.sm))
                                     AtelierPopover(
                                         controller = controller,
+                                        layersRequest = layersRequest,
                                         paperArgb = paperArgb,
                                         onPaperChange = { argb ->
                                             paperArgb = argb
@@ -2216,6 +2237,10 @@ fun SketchScreen(
                                             val defaults = PerspectiveGuideState.defaults(canvasView.canvasWidthPx, canvasView.canvasHeightPx)
                                             perspectiveState = defaults.copy(vpCount = perspectiveState.vpCount, snap = perspectiveState.snap)
                                         },
+                                        stabilizationPct = preferences.stabilizationPct,
+                                        onStabilizationChange = callbacks.onStabilizationChange,
+                                        quickShape = preferences.quickShape,
+                                        onQuickShapeChange = callbacks.onQuickShapeChange,
                                         shapeGuide = shapeGuide,
                                         onShapeGuideChange = { shapeGuide = it },
                                         pickerLayerOnly = pickerLayerOnly,
@@ -2269,6 +2294,8 @@ fun SketchScreen(
                                         quickGestures = preferences.quickGestures,
                                         onQuickGestureChange = callbacks.onQuickGestureChange,
                                         onResetTips = callbacks.onResetTips,
+                                        quickMenuTipEnabled = preferences.quickMenuTipEnabled,
+                                        onQuickMenuTipChange = callbacks.onQuickMenuTipChange,
                                         onReplayGestures = {
                                             activePopover = ActivePopover.NONE
                                             onboardingTipIndex = 0
@@ -2289,7 +2316,11 @@ fun SketchScreen(
                             ActivePopover.TOOLS -> {
                                 Column {
                                     Spacer(modifier = Modifier.height(PilmilSpacing.sm))
-                                    ToolsMenu(sections = toolSections(), onClose = { activePopover = ActivePopover.NONE })
+                                    ToolsMenu(
+                                        sections = toolSections(),
+                                        onQuickMenu = { closeTools { quickMenuOpen = true } },
+                                        onClose = { activePopover = ActivePopover.NONE },
+                                    )
                                 }
                             }
                             ActivePopover.NONE -> Unit
@@ -2644,6 +2675,8 @@ fun SketchScreen(
         if (quickMenuOpen && !isFreeSketch) {
             QuickMenuOverlay(
                 slots = preferences.quickMenuSlots,
+                showIntroTip = preferences.quickMenuTipEnabled && TIP_QUICK_MENU !in preferences.seenTips,
+                onIntroTipSeen = { callbacks.onMarkTipSeen(TIP_QUICK_MENU) },
                 onAction = { act -> runQuickAction(act) },
                 onSlotsChange = callbacks.onQuickMenuSlotsChange,
                 onDismiss = { quickMenuOpen = false },
@@ -2958,6 +2991,7 @@ private fun VerticalTrackSlider(
 /** Délai pendant lequel une référence fermée peut être rétablie. */
 private const val REFERENCE_UNDO_MS = 4_000L
 
+private const val TIP_QUICK_MENU = "quick_menu_intro"
 private const val TIP_HISTORY = "history_intro"
 private const val TIP_VARIANT = "variant_arrival"
 private const val TIP_SLIDER_DOCK = "slider_dock"

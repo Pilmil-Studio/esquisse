@@ -284,6 +284,8 @@ class GestureArbiter(
         isStylusPrimaryButton: Boolean = false,
         secondaryTool: PointerTool = PointerTool.FINGER,
         isActiveStrokePointerUp: Boolean = false,
+        reserveForEdgeSwipe: Boolean = false,
+        quickGestureConsumed: Boolean = false,
     ) {
         when (action) {
             TouchAction.DOWN -> {
@@ -299,7 +301,7 @@ class GestureArbiter(
                 val rejectedPalm = primaryTool == PointerTool.FINGER &&
                     touchMajor0 > 0f && palmTouchMajorPx > 0f && touchMajor0 >= palmTouchMajorPx
                 val rejectedFinger = stylusOnly && primaryTool == PointerTool.FINGER
-                if (rejectedPalm || rejectedFinger) {
+                if (rejectedPalm || rejectedFinger || reserveForEdgeSwipe) {
                     mode = Mode.IGNORED
                     activeStrokeTool = PointerTool.UNKNOWN
                     if (rejectedPalm) {
@@ -578,7 +580,7 @@ class GestureArbiter(
                     if (isCancel) listener.onLassoCancel() else listener.onLassoEnd()
                 } else if (mode == Mode.XFORM_DRAG) {
                     listener.onTransformDragEnd()
-                } else if (mode == Mode.MULTITOUCH && !isCancel) {
+                } else if (mode == Mode.MULTITOUCH && !isCancel && !quickGestureConsumed) {
                     val duration = tMs - gestureDownMs
                     val isTap = duration <= tapMaxDurationMs &&
                         (maxPointersInGesture >= 3 ||
