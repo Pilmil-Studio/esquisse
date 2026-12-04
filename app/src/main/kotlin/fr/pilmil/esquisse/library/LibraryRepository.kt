@@ -566,7 +566,7 @@ class LibraryRepository(
             val name = (entry["name"] as? String)?.trim()?.take(60)?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             if (!folders.add(id)) return@mapNotNull null
             LayerFolder(
-                id, name, intList(entry["layers"]).filter { it in 1..0xFFFE && assigned.add(it) },
+                id, name, intList(entry["layers"]).filter { it in 1..0xFFFF && assigned.add(it) },
                 hidden = entry["hidden"] == true,
             )
         }.orEmpty()
