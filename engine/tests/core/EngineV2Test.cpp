@@ -1377,10 +1377,10 @@ TEST(EngineV2Test, HiddenFolderFiltersCanvasAndExportsWithoutChangingLayerVisibi
     checkColor(0x55, 0xAA, 0x11);
     checkColor(0x22, 0x44, 0x66, 200);
 
-    const std::int32_t ids[] = {hiddenChild, base};
+    const std::int32_t ids[] = {hiddenChild, base, 0xFFFF};
     const int history = es_history_count(e);
     ASSERT_GT(history, 0);
-    ASSERT_EQ(es_layer_set_group_hidden(e, ids, 2), ES_OK);
+    ASSERT_EQ(es_layer_set_group_hidden(e, ids, 3), ES_OK);
     checkColor(0x22, 0x44, 0x66);
     EXPECT_EQ(es_history_count(e), history);
     ASSERT_EQ(es_layer_set_active(e, base), ES_OK);

@@ -255,12 +255,12 @@ bool Engine::layerVisible(const LayerState& layer) const noexcept {
 
 int Engine::setGroupHiddenLayers(const std::int32_t* ids, int count) {
     if (!docOpen_) return ES_ERR_STATE;
-    if (count < 0 || count > 0xFFFE || (count > 0 && ids == nullptr)) return ES_ERR_ARGUMENT;
+    if (count < 0 || count > 0xFFFF || (count > 0 && ids == nullptr)) return ES_ERR_ARGUMENT;
 
     std::vector<std::uint32_t> hidden;
     hidden.reserve(static_cast<std::size_t>(count));
     for (int i = 0; i < count; ++i) {
-        if (ids[i] <= 0 || ids[i] > 0xFFFE) return ES_ERR_ARGUMENT;
+        if (ids[i] <= 0 || ids[i] > 0xFFFF) return ES_ERR_ARGUMENT;
         hidden.push_back(static_cast<std::uint32_t>(ids[i]));
     }
     std::sort(hidden.begin(), hidden.end());
