@@ -43,6 +43,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -128,6 +130,53 @@ fun SelectionOverlay(
         path
     }
 
+    val selectionSupport = remember(controller, modelVersion) {
+        val model = controller.model
+        if (!model.hasSelection) null else {
+            var support = Path()
+            for (polygon in model.polygons) {
+                val contour = Path().apply {
+                    moveTo(polygon.xy[0], polygon.xy[1])
+                    for (i in 1 until polygon.pointCount) lineTo(polygon.xy[i * 2], polygon.xy[i * 2 + 1])
+                    close()
+                }
+                val operation = if (polygon.subtract) PathOperation.Difference else PathOperation.Union
+                support = Path.combine(operation, support, contour)
+            }
+            support
+        }
+    }
+
+    val veilPath = remember(
+        selectionSupport, canvasToScreen, canvasW, canvasH, gesture, transformVersion,
+        controller.meshMode, controller.featherPx,
+    ) {
+        if (selectionSupport == null || controller.meshMode || controller.featherPx > 0f) null else {
+            val canvas = Path().apply {
+                val a = project(0f, 0f)
+                val b = project(canvasW.toFloat(), 0f)
+                val c = project(canvasW.toFloat(), canvasH.toFloat())
+                val d = project(0f, canvasH.toFloat())
+                moveTo(a.x, a.y)
+                lineTo(b.x, b.y)
+                lineTo(c.x, c.y)
+                lineTo(d.x, d.y)
+                close()
+            }
+            val support = Path().apply { addPath(selectionSupport) }
+            val matrix = android.graphics.Matrix()
+            if (gesture != null) {
+                val affine = FloatArray(6).also(gesture::writeMatrix)
+                matrix.setValues(floatArrayOf(affine[0], affine[2], affine[4], affine[1], affine[3], affine[5], 0f, 0f, 1f))
+                support.asAndroidPath().transform(matrix)
+            }
+            matrix.setValues(canvasToScreen)
+            support.asAndroidPath().transform(matrix)
+            val operation = if (controller.model.inverted) PathOperation.Intersect else PathOperation.Difference
+            Path.combine(operation, canvas, support)
+        }
+    }
+
     val phaseState = if (reduced) {
         null
     } else {
@@ -143,6 +192,7 @@ fun SelectionOverlay(
         Canvas(modifier = Modifier.fillMaxSize()) {
             // Lectures forcées pour que le dessin dépende des versions.
             if (modelVersion < 0 || lassoVersion < 0 || transformVersion < 0) return@Canvas
+            if (veilPath != null) drawPath(veilPath, Color.Black.copy(alpha = 0.18f))
             val dash = 8.dp.toPx()
             val phase = (phaseState?.value ?: 0f) * dash
             drawAnts(antsPath, dash, phase)
@@ -182,7 +232,7 @@ fun SelectionOverlay(
                     drawPath(gridPath, Color(0xAA000000), style = Stroke(3.5.dp.toPx()))
                     drawPath(gridPath, EsquisseColors.StudioAccent, style = Stroke(2.dp.toPx()))
                     val indices = if (controller.quadMode) intArrayOf(0, 2, 6, 8) else intArrayOf(0, 1, 2, 3, 4, 5, 6, 7, 8)
-            for (i in indices) {
+                    for (i in indices) {
                         drawHandle(project(pts[2 * i], pts[2 * i + 1]), 8.dp.toPx())
                     }
                 } else {
