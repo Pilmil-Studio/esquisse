@@ -834,6 +834,42 @@ class AtelierController(
         }
     }
 
+    fun findStroke(x: Float, y: Float, tolerance: Float, onResult: (Int) -> Unit) {
+        if (activeLayerLocked) {
+            onWarning(str(R.string.fb_layer_is_locked))
+            onResult(0)
+            return
+        }
+        view.runOnEngine { e ->
+            val step = e.historyStrokeAt(x, y, tolerance)
+            postMain { onResult(step) }
+        }
+    }
+
+    fun removeStroke(x: Float, y: Float, tolerance: Float, expectedStep: Int, expectedLayer: Int, onDone: () -> Unit) {
+        if (isLocked(expectedLayer) || expectedLayer != activeLayerId) {
+            onDone()
+            return
+        }
+        view.runOnEngine(redraw = true) { e ->
+            val current = e.historyStrokeAt(x, y, tolerance)
+            val rc = if (current == expectedStep) {
+                e.historySelectiveUndo(current)
+            } else {
+                EsquisseConstants.ES_ERR_STATE
+            }
+            if (rc == EsquisseConstants.ES_OK) refreshLayers()
+            postMain {
+                if (rc == EsquisseConstants.ES_OK) {
+                    onSuccess(context.getString(R.string.fb_step_removed_fmt, expectedStep), true)
+                } else {
+                    report(rc)
+                }
+                onDone()
+            }
+        }
+    }
+
     fun selectiveUndo(step: Int, onDone: (Boolean) -> Unit) {
         view.runOnEngine(redraw = true) { e ->
             val rc = e.historySelectiveUndo(step)

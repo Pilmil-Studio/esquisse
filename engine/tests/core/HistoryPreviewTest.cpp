@@ -191,6 +191,28 @@ TEST(HistoryPreviewTest, SnapshotsRestoreUndoAndLayers) {
     ASSERT_EQ(e.closeDocument(), ES_OK);
 }
 
+TEST(HistoryPreviewTest, FindsRecentStrokeAtCanvasPositionAndRejectsEarlierRasterEdits) {
+    test::TempDir dir;
+    es_config cfg{};
+    cfg.canvas_w = 512;
+    cfg.canvas_h = 384;
+    cfg.budget_bytes = 24u * 1024u * 1024u;
+    CpuRenderBackend backend;
+    Engine e(cfg, &backend);
+    ASSERT_EQ(e.glInit(), ES_OK);
+    ASSERT_EQ(e.openDocument(dir.path().c_str()), ES_OK);
+
+    stroke(e, 1);
+    stroke(e, 2);
+    EXPECT_EQ(e.historyStrokeAt(47.f, 63.f, 3.f), 1);
+    EXPECT_EQ(e.historyStrokeAt(84.f, 116.f, 3.f), 2);
+    EXPECT_EQ(e.historyStrokeAt(410.f, 300.f, 3.f), 0);
+    ASSERT_EQ(e.historySelectiveUndo(2), ES_OK);
+    EXPECT_EQ(e.historyStrokeAt(84.f, 116.f, 3.f), 0);
+    EXPECT_EQ(e.historyStrokeAt(47.f, 63.f, 3.f), 0);
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+}
+
 TEST(HistoryPreviewTest, SelectiveUndoKeepsTheStrokeAfterAnUncountedCancelledGesture) {
     esquisse::test::TempDir dir;
     es_config cfg{};
