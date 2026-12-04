@@ -60,6 +60,13 @@ enum class TipShape : std::uint8_t {
     DryBrush = 3,
 };
 
+// Les deux profils à coins sont contenus dans un carré orienté de demi-côté radius.
+inline float dabBoundsRadius(const Dab& dab) noexcept {
+    const auto tip = static_cast<TipShape>(dab.tipShape);
+    return (tip == TipShape::FlatBristles || tip == TipShape::SquarePastel)
+        ? dab.radius * 1.414214f : dab.radius;
+}
+
 /**
  * Paramètres d'une brosse (champs du prototype BrushProfile + rayon de base et aléa).
  */

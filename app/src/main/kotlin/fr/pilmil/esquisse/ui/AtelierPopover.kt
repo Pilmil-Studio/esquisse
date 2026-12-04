@@ -344,6 +344,30 @@ private fun LayersTab(controller: AtelierController) {
             },
         )
     }
+    if (folder != null) {
+        TextButton(onClick = { controller.toggleLayerFolderVisibility(folder.id) }) {
+            Text(stringResource(if (folder.hidden) R.string.layer_folder_show else R.string.layer_folder_hide))
+        }
+    }
+    if (folder != null && display.size >= 2) {
+        val firstMember = fullDisplay.indexOf(display.first())
+        val contiguous = fullDisplay.indexOf(display.last()) - firstMember + 1 == display.size
+        val clipInsideFolder = !display.last().clip || display.last() == fullDisplay.last()
+        TextButton(
+            enabled = contiguous && clipInsideFolder,
+            onClick = {
+                controller.copyFolderComposite(folder)
+                filterId = null
+            },
+        ) { Text(stringResource(R.string.layer_folder_composite)) }
+        if (!contiguous || !clipInsideFolder) {
+            Text(
+                stringResource(R.string.layer_folder_composite_sequence),
+                color = EsquisseColors.StudioMutedLight,
+                fontSize = 11.sp,
+            )
+        }
+    }
     if (folder != null && display.isEmpty()) {
         Text(stringResource(R.string.layer_folder_empty), color = EsquisseColors.StudioMutedLight, fontSize = 12.sp)
     }
@@ -1320,6 +1344,9 @@ private fun CanvasTab(
         valueRange = 0f..PaperTexture.MAX_GRAIN,
         colors = studioSliderColors(),
     )
+    TextButton(onClick = controller::resetPaperGrain) {
+        Text(stringResource(R.string.paper_reset_grain), color = EsquisseColors.StudioAccent)
+    }
     Text(stringResource(R.string.paper_texture_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
 
     HorizontalDivider(color = EsquisseColors.StudioBorder)

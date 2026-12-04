@@ -1,5 +1,8 @@
 #include <gtest/gtest.h>
 
+#include <fstream>
+#include <iterator>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -695,6 +698,37 @@ TEST(EngineV2Test, ExportBandMatchesRenderThumbnail) {
     es_engine_destroy(e);
 }
 
+TEST(EngineV2Test, PaperGrainChangesOpaqueBandsWithoutChangingTransparentExport) {
+    test::TempDir dir;
+    test::TempDir out;
+    test::FakeBackend backend(0);
+    const es_config cfg = makeCfg(256, 256);
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+
+    const auto flatPath = out.file("flat.png");
+    const auto grainPath = out.file("grain.png");
+    std::vector<std::uint8_t> flat(256u * 16u * 4u);
+    std::vector<std::uint8_t> grain(flat.size());
+    ASSERT_EQ(es_set_present_options(e, 0xFFEEDDCBu, 0.f, 0, ES_GRID_NONE, 0.f, 0), ES_OK);
+    ASSERT_EQ(es_export_band(e, 1.f, 0, 16, flat.data()), ES_OK);
+    ASSERT_EQ(es_export_png(e, flatPath.c_str(), 0), ES_OK);
+    ASSERT_EQ(es_set_present_options(e, 0xFFEEDDCBu, 0.1f, 0, ES_GRID_NONE, 0.f, 0), ES_OK);
+    ASSERT_EQ(es_export_band(e, 1.f, 0, 16, grain.data()), ES_OK);
+    ASSERT_EQ(es_export_png(e, grainPath.c_str(), 0), ES_OK);
+    EXPECT_NE(flat, grain);
+    std::ifstream flatFile(flatPath, std::ios::binary);
+    std::ifstream grainFile(grainPath, std::ios::binary);
+    ASSERT_TRUE(flatFile);
+    ASSERT_TRUE(grainFile);
+    const auto end = std::istreambuf_iterator<char>();
+    EXPECT_TRUE(std::equal(std::istreambuf_iterator<char>(flatFile), end,
+                           std::istreambuf_iterator<char>(grainFile), end));
+
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
+}
+
 // 7. Frise : fork à l'étape k = document identique à celui obtenu en s'arrêtant à k.
 TEST(EngineV2Test, HistoryCountPreviewAndForkMatchStoppingAtStepK) {
     test::TempDir dirRef;
@@ -1298,6 +1332,112 @@ TEST(EngineV2Test, PickColorLayer) {
     EXPECT_EQ((activeArg >> 24) & 0xFFu, 0x80u);
     EXPECT_EQ(activeArg & 0xFFu, 0xFFu);
     ASSERT_EQ(e.closeDocument(), ES_OK);
+}
+
+TEST(EngineV2Test, HiddenFolderFiltersCanvasAndExportsWithoutChangingLayerVisibility) {
+    test::TempDir dir;
+    CpuRenderBackend backend;
+    const es_config cfg = makeCfg(256, 256);
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+    ASSERT_EQ(es_fill(e, 64.f, 64.f, 0xFF224466u, 0.f, 0, 0), ES_OK);
+
+    const int base = es_layer_add(e, 1);
+    ASSERT_GT(base, 1);
+    ASSERT_EQ(es_layer_set_active(e, base), ES_OK);
+    ASSERT_EQ(es_fill(e, 64.f, 64.f, 0xFFDD4411u, 0.f, 0, 0), ES_OK);
+    const int hiddenChild = es_layer_add(e, 2);
+    ASSERT_GT(hiddenChild, base);
+    ASSERT_EQ(es_layer_set_props(e, hiddenChild, 1.f, ES_BLEND_NORMAL, 0, 0, 1), ES_OK);
+
+    const int clipped = es_layer_add(e, 3);
+    ASSERT_GT(clipped, hiddenChild);
+    ASSERT_EQ(es_layer_set_active(e, clipped), ES_OK);
+    ASSERT_EQ(es_fill(e, 64.f, 64.f, 0xFF55AA11u, 0.f, 0, 0), ES_OK);
+    ASSERT_EQ(es_layer_set_props(e, clipped, 1.f, ES_BLEND_NORMAL, 1, 0, 1), ES_OK);
+
+    const auto checkColor = [&](std::uint8_t r, std::uint8_t g, std::uint8_t b, int x = 64) {
+        const std::array<std::uint8_t, 4> expected{r, g, b, 255};
+        std::vector<std::uint8_t> band(256u * 4u);
+        ASSERT_EQ(es_export_band(e, 1.f, 64, 1, band.data()), ES_OK);
+        EXPECT_TRUE(std::equal(expected.begin(), expected.end(), band.begin() + x * 4));
+
+        es_render_full(e, kIdentityView);
+        const auto pixel = (64u * 256u + static_cast<unsigned>(x)) * 4u;
+        ASSERT_GE(backend.screen().size(), pixel + 4u);
+        EXPECT_TRUE(std::equal(expected.begin(), expected.end(), backend.screen().begin() + pixel));
+    };
+
+    checkColor(0x55, 0xAA, 0x11);
+    const float lasso[] = {5.f, 5.f, 120.f, 5.f, 120.f, 120.f, 5.f, 120.f};
+    ASSERT_EQ(es_selection_lasso(e, lasso, 4, 0), ES_OK);
+    ASSERT_EQ(es_layer_set_mask(e, base, 1), ES_OK);
+    ASSERT_EQ(es_selection_clear(e), ES_OK);
+    checkColor(0x55, 0xAA, 0x11);
+    checkColor(0x22, 0x44, 0x66, 200);
+
+    const std::int32_t ids[] = {hiddenChild, base};
+    const int history = es_history_count(e);
+    ASSERT_GT(history, 0);
+    ASSERT_EQ(es_layer_set_group_hidden(e, ids, 2), ES_OK);
+    checkColor(0x22, 0x44, 0x66);
+    EXPECT_EQ(es_history_count(e), history);
+    ASSERT_EQ(es_layer_set_active(e, base), ES_OK);
+    checkColor(0x22, 0x44, 0x66);
+
+    es_layer_info info{};
+    ASSERT_EQ(es_layer_get(e, 1, &info), ES_OK);
+    EXPECT_EQ(info.visible, 1);
+    ASSERT_EQ(es_layer_get(e, 2, &info), ES_OK);
+    EXPECT_EQ(info.visible, 0);
+    const int historyWithBaseActive = es_history_count(e);
+    ASSERT_EQ(es_layer_set_group_hidden(e, nullptr, 0), ES_OK);
+    EXPECT_EQ(es_history_count(e), historyWithBaseActive);
+    checkColor(0x55, 0xAA, 0x11);
+    checkColor(0x22, 0x44, 0x66, 200);
+    EXPECT_EQ(es_layer_has_mask(e, base), 1);
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
+}
+
+TEST(EngineV2Test, GroupCompositeUsesLayerOrderAndLeavesOriginalsVisible) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    const es_config cfg = makeCfg(256, 256);
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+    ASSERT_EQ(es_fill(e, 64.f, 64.f, 0xFF224466u, 0.f, 0, 0), ES_OK);
+    const int top = es_layer_add(e, 1);
+    ASSERT_GT(top, 1);
+    ASSERT_EQ(es_layer_set_active(e, top), ES_OK);
+    ASSERT_EQ(es_fill(e, 64.f, 64.f, 0xFFDD4411u, 0.f, 0, 0), ES_OK);
+    ASSERT_EQ(es_layer_set_props(e, top, 0.4f, ES_BLEND_NORMAL, 1, 0, 0), ES_OK);
+    std::vector<std::uint8_t> before(256u * 16u * 4u);
+    std::vector<std::uint8_t> after(before.size());
+    ASSERT_EQ(es_export_band(e, 1.f, 0, 16, before.data()), ES_OK);
+
+    const std::int32_t ids[] = {top, 1};
+    const int composite = es_layer_copy_group(e, ids, 2, "Composite");
+    ASSERT_GT(composite, top);
+    es_layer_info info{};
+    ASSERT_EQ(es_layer_get(e, 2, &info), ES_OK);
+    EXPECT_EQ(info.id, composite);
+    EXPECT_EQ(info.visible, 0);
+    ASSERT_EQ(es_export_band(e, 1.f, 0, 16, after.data()), ES_OK);
+    EXPECT_EQ(before, after);
+    ASSERT_EQ(es_undo(e), 1);
+    EXPECT_EQ(es_layer_count(e), 2);
+    ASSERT_EQ(es_redo(e), 1);
+    EXPECT_EQ(es_layer_count(e), 3);
+
+    ASSERT_EQ(es_layer_set_props(e, 1, 1.f, ES_BLEND_NORMAL, 0, 0, 0), ES_OK);
+    ASSERT_EQ(es_layer_set_props(e, top, 0.4f, ES_BLEND_NORMAL, 0, 0, 0), ES_OK);
+    ASSERT_EQ(es_layer_set_props(e, composite, 1.f, ES_BLEND_NORMAL, 1, 0, 0), ES_OK);
+    ASSERT_EQ(es_export_band(e, 1.f, 0, 16, after.data()), ES_OK);
+    EXPECT_EQ(before, after);
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
 }
 
 } // namespace

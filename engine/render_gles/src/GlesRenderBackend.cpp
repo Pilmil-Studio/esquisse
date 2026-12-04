@@ -519,7 +519,7 @@ private:
     GLint dirDabCenterLoc_ = -1;
     GLint dirRadiusLoc_ = -1;
     GLint dirFrameLoc_ = -1;
-    GLint dirDryLoc_ = -1;
+    GLint dirTipShapeLoc_ = -1;
     GLint dirHardnessLoc_ = -1;
     GLint dirFlowLoc_ = -1;
     GLint dirStrengthLoc_ = -1;
@@ -696,7 +696,7 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     dirDabCenterLoc_ = glGetUniformLocation(stampDirectProg_, "uDabCenter");
     dirRadiusLoc_ = glGetUniformLocation(stampDirectProg_, "uRadius");
     dirFrameLoc_ = glGetUniformLocation(stampDirectProg_, "uFrame");
-    dirDryLoc_ = glGetUniformLocation(stampDirectProg_, "uDry");
+    dirTipShapeLoc_ = glGetUniformLocation(stampDirectProg_, "uTipShape");
     dirHardnessLoc_ = glGetUniformLocation(stampDirectProg_, "uHardness");
     dirFlowLoc_ = glGetUniformLocation(stampDirectProg_, "uFlow");
     dirStrengthLoc_ = glGetUniformLocation(stampDirectProg_, "uStrength");
@@ -2339,10 +2339,11 @@ void GlesRenderBackendImpl::stampDirect(const Dab* dabs, int n, const DirectPara
         }
         const float clampedFlow = std::clamp(dab.flow, 0.0f, 1.0f);
         const pixel_math::DabFrame frame = pixel_math::makeDabFrame(dab);
-        const int x0 = std::max(0, static_cast<int>(std::floor(dab.x - dab.radius)));
-        const int y0 = std::max(0, static_cast<int>(std::floor(dab.y - dab.radius)));
-        const int x1 = std::min(canvasW_, static_cast<int>(std::ceil(dab.x + dab.radius)));
-        const int y1 = std::min(canvasH_, static_cast<int>(std::ceil(dab.y + dab.radius)));
+        const float reach = dabBoundsRadius(dab);
+        const int x0 = std::max(0, static_cast<int>(std::floor(dab.x - reach)));
+        const int y0 = std::max(0, static_cast<int>(std::floor(dab.y - reach)));
+        const int x1 = std::min(canvasW_, static_cast<int>(std::ceil(dab.x + reach)));
+        const int y1 = std::min(canvasH_, static_cast<int>(std::ceil(dab.y + reach)));
         if (x0 >= x1 || y0 >= y1) {
             continue;
         }
@@ -2405,7 +2406,7 @@ void GlesRenderBackendImpl::stampDirect(const Dab* dabs, int n, const DirectPara
                 glUniform2i(dirCanvasSizeILoc_, canvasW_, canvasH_);
                 glUniform2f(dirDabCenterLoc_, dab.x, dab.y);
                 glUniform1f(dirRadiusLoc_, dab.radius);
-                glUniform1i(dirDryLoc_, dab.tipShape == static_cast<std::uint8_t>(TipShape::DryBrush) ? 1 : 0);
+                glUniform1i(dirTipShapeLoc_, dab.tipShape);
                 if (frame.round) {
                     glUniform3f(dirFrameLoc_, 0.0f, 0.0f, 0.0f);
                 } else {

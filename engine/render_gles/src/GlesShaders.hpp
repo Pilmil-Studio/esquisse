@@ -17,11 +17,11 @@ out vec2 vLocal;
 out vec2 vCanvasPos;
 out float vRadius;
 out float vFlow;
-flat out highp int vDry;
+flat out highp int vTipShape;
 out vec3 vFrame; // cos(angle), sin(angle), 1 / aspect ; 0 = tampon rond
 
 void main() {
-    vDry = aTipShape == 3u ? 1 : 0;
+    vTipShape = int(aTipShape);
     float r = aDab.z;
     float flow = clamp(aDab.w, 0.0, 1.0);
     if (r <= 0.0 || flow <= 0.0) {
@@ -33,7 +33,7 @@ void main() {
         vFrame = vec3(0.0);
         return;
     }
-    float padR = r + 0.5;
+    float padR = ((vTipShape == 1 || vTipShape == 2) ? r * 1.414214 : r) + 0.5;
     vec2 local = (aPos * 2.0 - 1.0) * padR;
     vec2 pos = aDab.xy + local;
     vec2 ndc = (pos / uCanvasSize) * 2.0 - 1.0;
@@ -42,7 +42,7 @@ void main() {
     vCanvasPos = pos;
     vRadius = r;
     vFlow = flow;
-    vFrame = (aShape.y < 1.0 || vDry != 0) ? vec3(cos(aShape.x), sin(aShape.x), 1.0 / max(aShape.y, 0.05)) : vec3(0.0);
+    vFrame = (aShape.y < 1.0 || vTipShape != 0) ? vec3(cos(aShape.x), sin(aShape.x), 1.0 / max(aShape.y, 0.05)) : vec3(0.0);
 }
 )";
 
@@ -58,7 +58,7 @@ in vec2 vLocal;
 in vec2 vCanvasPos;
 in float vRadius;
 in float vFlow;
-flat in highp int vDry;
+flat in highp int vTipShape;
 in vec3 vFrame;
 
 out vec4 fragColor;
@@ -86,7 +86,14 @@ void main() {
         float u = vLocal.x * vFrame.x + vLocal.y * vFrame.y;
         float v = (-vLocal.x * vFrame.y + vLocal.y * vFrame.x) * vFrame.z;
         dist = length(vec2(u, v));
-        if (vDry != 0) {
+        // Mêmes profils que pixel_math::dabDistance.
+        if (vTipShape == 1) {
+            float r = max(vRadius, 0.5);
+            float stripe = 0.5 + 0.5 * sin((v / r) * 20.0);
+            dist = max(abs(u), abs(v)) + stripe * r * 0.25;
+        } else if (vTipShape == 2) {
+            dist = max(abs(u), abs(v)) * 0.85 + dist * 0.15;
+        } else if (vTipShape == 3) {
             float grain = 0.5 + 0.5 * sin(u * 1.7) * cos(v * 2.3);
             dist += grain * max(vRadius, 0.5) * 0.30;
         }
@@ -375,7 +382,7 @@ uniform float uHardness;
 uniform float uFlow;
 uniform float uStrength;
 uniform vec2 uDelta;
-uniform int uDry;
+uniform int uTipShape;
 uniform vec3 uFrame; // cos(angle), sin(angle), 1 / aspect ; 0 = tampon rond
 
 in vec2 vUv; // coordonnées de toile exactes
@@ -419,7 +426,14 @@ void main() {
         float u = rel.x * uFrame.x + rel.y * uFrame.y;
         float v = (-rel.x * uFrame.y + rel.y * uFrame.x) * uFrame.z;
         dist = length(vec2(u, v));
-        if (uDry != 0) {
+        // Mêmes profils que pixel_math::dabDistance.
+        if (uTipShape == 1) {
+            float r = max(uRadius, 0.5);
+            float stripe = 0.5 + 0.5 * sin((v / r) * 20.0);
+            dist = max(abs(u), abs(v)) + stripe * r * 0.25;
+        } else if (uTipShape == 2) {
+            dist = max(abs(u), abs(v)) * 0.85 + dist * 0.15;
+        } else if (uTipShape == 3) {
             float grain = 0.5 + 0.5 * sin(u * 1.7) * cos(v * 2.3);
             dist += grain * max(uRadius, 0.5) * 0.30;
         }
@@ -694,11 +708,11 @@ out vec2 vLocal;
 out vec2 vCanvasPos;
 out float vRadius;
 out float vFlow;
-flat out highp int vDry;
+flat out highp int vTipShape;
 out vec3 vFrame; // cos(angle), sin(angle), 1 / aspect ; 0 = tampon rond
 
 void main() {
-    vDry = aTipShape == 3u ? 1 : 0;
+    vTipShape = int(aTipShape);
     float r = aDab.z;
     float flow = clamp(aDab.w, 0.0, 1.0);
     if (r <= 0.0 || flow <= 0.0) {
@@ -710,7 +724,7 @@ void main() {
         vFrame = vec3(0.0);
         return;
     }
-    float padR = r + 0.5;
+    float padR = ((vTipShape == 1 || vTipShape == 2) ? r * 1.414214 : r) + 0.5;
     vec2 local = (aPos * 2.0 - 1.0) * padR;
     vec2 canvasPos = aDab.xy + local;
     vec3 sp = uView * vec3(canvasPos, 1.0);
@@ -722,7 +736,7 @@ void main() {
     vCanvasPos = canvasPos;
     vRadius = r;
     vFlow = flow;
-    vFrame = (aShape.y < 1.0 || vDry != 0) ? vec3(cos(aShape.x), sin(aShape.x), 1.0 / max(aShape.y, 0.05)) : vec3(0.0);
+    vFrame = (aShape.y < 1.0 || vTipShape != 0) ? vec3(cos(aShape.x), sin(aShape.x), 1.0 / max(aShape.y, 0.05)) : vec3(0.0);
 }
 )";
 
@@ -747,7 +761,7 @@ in vec2 vLocal;
 in vec2 vCanvasPos;
 in float vRadius;
 in float vFlow;
-flat in highp int vDry;
+flat in highp int vTipShape;
 in vec3 vFrame;
 
 out vec4 fragColor;
@@ -775,7 +789,14 @@ void main() {
         float u = vLocal.x * vFrame.x + vLocal.y * vFrame.y;
         float v = (-vLocal.x * vFrame.y + vLocal.y * vFrame.x) * vFrame.z;
         dist = length(vec2(u, v));
-        if (vDry != 0) {
+        // Mêmes profils que pixel_math::dabDistance.
+        if (vTipShape == 1) {
+            float r = max(vRadius, 0.5);
+            float stripe = 0.5 + 0.5 * sin((v / r) * 20.0);
+            dist = max(abs(u), abs(v)) + stripe * r * 0.25;
+        } else if (vTipShape == 2) {
+            dist = max(abs(u), abs(v)) * 0.85 + dist * 0.15;
+        } else if (vTipShape == 3) {
             float grain = 0.5 + 0.5 * sin(u * 1.7) * cos(v * 2.3);
             dist += grain * max(vRadius, 0.5) * 0.30;
         }
