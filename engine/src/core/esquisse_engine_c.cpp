@@ -99,6 +99,14 @@ int es_layer_set_active(es_engine* e, int id) {
     return guardCall(e, [id](esquisse::Engine& eng) { return eng.setActiveLayer(id); });
 }
 
+int es_layer_set_mask(es_engine* e, int id, int from_selection) {
+    return guardCall(e, [&](esquisse::Engine& eng) { return eng.setLayerMask(id, from_selection != 0); });
+}
+
+int es_layer_has_mask(es_engine* e, int id) {
+    return guardCall(e, [&](esquisse::Engine& eng) { return eng.hasLayerMask(id); });
+}
+
 int es_layer_set_props(es_engine* e, int id, float opacity, int blend_mode,
                        int visible, int alpha_lock, int clip) {
     return guardCall(e, [=](esquisse::Engine& eng) {

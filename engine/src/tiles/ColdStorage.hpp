@@ -13,6 +13,10 @@ inline TileKey makeTileKey(std::uint16_t layer, std::uint16_t tx, std::uint16_t 
     return (static_cast<TileKey>(layer) << 32) | (static_cast<TileKey>(tx) << 16) | ty;
 }
 
+// Bit de plan dans l'espace libre d'une clé. Une tuile absente laisse le calque visible.
+inline constexpr TileKey kLayerMaskPlane = TileKey{1} << 48;
+inline constexpr bool isLayerMaskKey(TileKey key) noexcept { return (key & kLayerMaskPlane) != 0; }
+
 // Stockage froid des tuiles déjà compressées (blocs opaques pour lui).
 class ColdStorage {
 public:

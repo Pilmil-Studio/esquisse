@@ -339,6 +339,9 @@ fun SelectionBar(controller: SelectionController, modifier: Modifier = Modifier)
                 Icons.Default.ContentCut, stringResource(R.string.sel_cut),
                 description = stringResource(R.string.sel_cut_cd), enabled = hasSelection,
             ) { controller.toNewLayer(cut = true) }
+            BarButton(Icons.Default.Layers, stringResource(R.string.sel_create_layer_mask), enabled = hasSelection) {
+                controller.createLayerMask()
+            }
             BarButton(Icons.Default.Delete, stringResource(R.string.sel_erase), enabled = hasSelection) {
                 controller.erase()
             }

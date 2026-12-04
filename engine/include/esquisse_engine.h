@@ -152,6 +152,8 @@ typedef struct {
 } es_layer_info;
 int  es_layer_count(es_engine* e);
 int  es_layer_get(es_engine* e, int index, es_layer_info* out);   /* index 0 = calque du bas */
+int  es_layer_set_mask(es_engine* e, int id, int from_selection); /* 0 retire le masque, 1 conserve la sélection */
+int  es_layer_has_mask(es_engine* e, int id);
 int  es_layer_move(es_engine* e, int id, int new_index);
 int  es_layer_set_name(es_engine* e, int id, const char* utf8);
 /* Miniature du calque (RGBA8 non prémultiplié, côté max max_side) ; out >= max_side² × 4 octets. */

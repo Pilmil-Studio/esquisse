@@ -986,14 +986,18 @@ void CpuRenderBackend::drawScreenOnlyDab(const Dab& dab, const double invView[9]
                 continue;
             }
             std::uint8_t cFlow = pixel_math::floatToByte(cov * clampedFlow);
-            if (selActive_) {
+            if (selActive_ || activeClipped_) {
                 // Le tampon provisoire est limité à la sélection comme le sera le trait fusionné.
                 const int ix = static_cast<int>(std::floor(cx));
                 const int iy = static_cast<int>(std::floor(cy));
                 if (ix < 0 || iy < 0 || ix >= canvasW_ || iy >= canvasH_) {
                     continue;
                 }
-                cFlow = pixel_math::mul255(cFlow, selectionCoverage(ix, iy));
+                if (selActive_) cFlow = pixel_math::mul255(cFlow, selectionCoverage(ix, iy));
+                if (activeClipped_) {
+                    const auto idx = static_cast<std::size_t>(iy) * canvasW_ + ix;
+                    cFlow = pixel_math::mul255(cFlow, clipBaseAlpha_.empty() ? 0u : clipBaseAlpha_[idx]);
+                }
             }
             const std::uint8_t a = pixel_math::mul255(cFlow, opByte);
             if (a == 0) {

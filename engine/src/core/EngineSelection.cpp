@@ -741,6 +741,84 @@ int Engine::selectionBounds(float outXywh[4]) const {
     return 1;
 }
 
+int Engine::hasLayerMask(int id) const noexcept {
+    if (!docOpen_ || !tileStore_ || id <= 0 || findLayerIndex(static_cast<std::uint32_t>(id)) < 0) {
+        return ES_ERR_ARGUMENT;
+    }
+    const auto lid = static_cast<std::uint16_t>(id);
+    for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
+        for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
+            if (tileStore_->state(makeTileKey(lid, tx, ty) | kLayerMaskPlane) != TileState::Empty) return 1;
+        }
+    }
+    return 0;
+}
+
+void Engine::applyLayerMask(TileKey colorKey, std::uint8_t* pixels) const {
+    const TileKey maskKey = colorKey | kLayerMaskPlane;
+    if (tileStore_->state(maskKey) == TileState::Empty) return;
+    layerMaskTile_.resize(kTileBytes);
+    tileStore_->read(maskKey, layerMaskTile_.data());
+    for (std::size_t p = 0; p < kTileBytes; p += 4u) {
+        const auto reveal = static_cast<std::uint8_t>(255u - layerMaskTile_[p + 3u]);
+        for (std::size_t c = p; c < p + 4u; ++c) {
+            pixels[c] = pixel_math::mul255(pixels[c], reveal);
+        }
+    }
+}
+
+int Engine::setLayerMask(int id, bool fromSelection) {
+    if (!docOpen_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) return ES_ERR_STATE;
+    if (id <= 0 || findLayerIndex(static_cast<std::uint32_t>(id)) < 0) return ES_ERR_ARGUMENT;
+    if (fromSelection && selection_.whole) return ES_ERR_STATE;
+    if (!fromSelection && hasLayerMask(id) == 0) return ES_OK;
+
+    flushAndCollectReadbacks();
+    LayerOpPayload op{};
+    op.op = LayerOpKind::SetMask;
+    op.layerId = static_cast<std::uint32_t>(id);
+    if (fromSelection) op.mask = selection_;
+    std::uint64_t seq = 0;
+    const int jrc = appendJournal(RecordType::LAYER_OP, encodeLayerOp(op), &seq);
+    if (jrc != ES_OK) return jrc;
+    const int rc = applyLayerOp(op, true);
+    if (rc == ES_OK) lastCompletedSeq_ = seq;
+    return rc;
+}
+
+int Engine::executeLayerMask(std::uint32_t layerId, const SelectionDesc& desc, bool updateBackend) {
+    if (findLayerIndex(layerId) < 0) return ES_ERR_ARGUMENT;
+
+    SelectionMaskCache cache(desc, 1);
+    std::vector<std::uint8_t> tile(kTileBytes, 0);
+    UndoEntry undo;
+    for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
+        for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
+            const TileKey key = makeTileKey(static_cast<std::uint16_t>(layerId), tx, ty) | kLayerMaskPlane;
+            const std::uint8_t* coverage = nullptr;
+            const auto kind = desc.whole ? SelectionTileKind::Full : cache.get(tx, ty, coverage);
+            if (kind == SelectionTileKind::Full && tileStore_->state(key) == TileState::Empty) continue;
+            UndoTileSnapshot snap = captureSnapshotFromStore(key);
+            undo.ramBytes += (snap.kind == UndoTileSnapshot::Kind::Uniform) ? 4u : snap.data.size();
+            undo.tiles.push_back(std::move(snap));
+            for (std::size_t p = 0; p < kTileBytes / 4u; ++p) {
+                tile[p * 4u + 3u] = kind == SelectionTileKind::Partial ? 255u - coverage[p]
+                    : (kind == SelectionTileKind::Empty ? 255u : 0u);
+            }
+            tileStore_->write(key, tile.data());
+            dirtyKeys_.insert(key);
+            spillGrowingEntry(undo);
+        }
+    }
+    if (!undo.tiles.empty()) {
+        undoStack_.push_back(std::move(undo));
+        redoStack_.clear();
+        enforceUndoLimits();
+    }
+    if (updateBackend && backendReady()) syncBackendLayersAndComposites();
+    return ES_OK;
+}
+
 int Engine::selectionErase() {
     if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
