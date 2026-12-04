@@ -256,6 +256,9 @@
     <string name="layer_clip">Clipping</string>
     <string name="layer_opacity_fmt">Opacity %d%%</string>
     <string name="layer_drag">Move the layer</string>
+    <string name="layer_folder_composite">Create composite layer</string>
+    <string name="layer_folder_composite_sequence">Put the layers next to each other, with clipping bases in the folder.</string>
+    <string name="fb_folder_composite">Composite created as a hidden layer</string>
     <string name="layer_folders_all">All layers</string>
     <string name="layer_folder_new">New folder</string>
     <string name="layer_folder_edit">Edit folder</string>
@@ -718,7 +721,4 @@
     <string name="sheet_reorder_hint">Long-press a sheet (or its handle) and drag it. Variants follow their original.</string>
     <string name="slider_bar_move">Move the size and opacity bar</string>
     <string name="tip_slider_dock">The size and opacity bar can go anywhere: drag it by its handle, it snaps to the nearest edge.</string>
-    <string name="layer_folder_composite">Create composite layer</string>
-    <string name="layer_folder_composite_sequence">Put the layers next to each other, with clipping bases in the folder.</string>
-    <string name="fb_folder_composite">Composite created as a hidden layer</string>
 </resources>

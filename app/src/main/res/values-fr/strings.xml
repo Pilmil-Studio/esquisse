@@ -255,6 +255,9 @@
     <string name="layer_clip">Écrêtage</string>
     <string name="layer_opacity_fmt">Opacité %d %%</string>
     <string name="layer_drag">Déplacer le calque</string>
+    <string name="layer_folder_composite">Créer un calque composite</string>
+    <string name="layer_folder_composite_sequence">Placez les calques à la suite, avec leurs bases d’écrêtage dans le dossier.</string>
+    <string name="fb_folder_composite">Composite créé dans un calque masqué</string>
     <string name="layer_folders_all">Tous les calques</string>
     <string name="layer_folder_new">Nouveau dossier</string>
     <string name="layer_folder_edit">Modifier le dossier</string>
@@ -715,7 +718,4 @@
     <string name="sheet_reorder_hint">Appui long sur un feuillet (ou sa poignée) puis glissez. Les variantes suivent leur original.</string>
     <string name="slider_bar_move">Déplacer la barre de taille et d\'opacité</string>
     <string name="tip_slider_dock">La barre de taille et d\'opacité se place où vous voulez : glissez-la par sa poignée, elle s\'aimante au bord le plus proche.</string>
-    <string name="layer_folder_composite">Créer un calque composite</string>
-    <string name="layer_folder_composite_sequence">Placez les calques à la suite, avec leurs bases d’écrêtage dans le dossier.</string>
-    <string name="fb_folder_composite">Composite créé dans un calque masqué</string>
 </resources>
