@@ -1494,7 +1494,7 @@ void Engine::rebuildComposite(RenderBackend::Composite which) {
     backend_->endComposite(which);
 }
 
-void Engine::updateFinalTile(int tx, int ty) {
+void Engine::updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTile) {
     if (!backendReady() || !tileStore_ || !finalMode_) {
         return;
     }
@@ -1523,14 +1523,17 @@ void Engine::updateFinalTile(int tx, int ty) {
             if (!baseLayer.visible) {
                 continue;
             }
-            const TileKey bk = makeTileKey(static_cast<std::uint16_t>(baseLayer.id),
-                                           static_cast<std::uint16_t>(tx),
-                                           static_cast<std::uint16_t>(ty));
-            if (tileStore_->state(bk) == TileState::Empty) {
-                continue;
+            if (baseIdx == activeIdx && activePreviewTile != nullptr) {
+                clipBasePtr = activePreviewTile;
+            } else {
+                const TileKey bk = makeTileKey(static_cast<std::uint16_t>(baseLayer.id),
+                                               static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
+                if (tileStore_->state(bk) == TileState::Empty) {
+                    continue;
+                }
+                tileStore_->read(bk, scratchTileB_.data());
+                clipBasePtr = scratchTileB_.data();
             }
-            tileStore_->read(bk, scratchTileB_.data());
-            clipBasePtr = scratchTileB_.data();
         }
         tileStore_->read(k, scratchTileA_.data());
         backend_->finalTileApply(scratchTileA_.data(), layer.opacity,

@@ -58,6 +58,49 @@ class QuickGestureDetectorTest {
     }
 
     @Test
+    fun horizontalSwipeRepeatsInBothDirectionsAndStopsWhenAFingerLifts() {
+        d.onEvent(0.0, 3, 500f, 200f, false)
+        d.onEvent(100.0, 3, 250f, 208f, false)
+        d.onEvent(900.0, 3, 410f, 208f, false)
+        d.onEvent(1000.0, 2, 600f, 208f, false)
+        d.onEvent(1100.0, 0, 0f, 0f, true)
+        assertEquals(
+            listOf(
+                QuickGesture.THREE_FINGER_SWIPE_LEFT,
+                QuickGesture.THREE_FINGER_SWIPE_LEFT,
+                QuickGesture.THREE_FINGER_SWIPE_RIGHT,
+            ),
+            seen,
+        )
+    }
+
+    @Test
+    fun centeredTwoFingerPinchAndPanDoNotFireQuickGestures() {
+        d.onEvent(0.0, 2, 200f, 200f, false, span = 100f)
+        d.onEvent(100.0, 2, 200f, 200f, false, span = 180f)
+        d.tick(800.0)
+        d.onEvent(900.0, 2, 400f, 200f, false, span = 180f)
+        d.onEvent(1000.0, 0, 0f, 0f, true)
+        assertTrue(seen.isEmpty())
+    }
+
+    @Test
+    fun edgesOnlyActInwardAndRespectHandednessAndDisabledBindings() {
+        val edge = EdgeSwipeDetector(1f, { it != QuickGesture.SWIPE_FROM_BOTTOM }, { seen += it })
+        assertTrue(edge.begin(790f, 200f, 800f, 600f, leftHanded = false))
+        edge.move(720f, 205f)
+        edge.move(600f, 205f)
+        assertTrue(edge.begin(12f, 200f, 800f, 600f, leftHanded = true))
+        edge.move(90f, 208f)
+        assertTrue(edge.begin(790f, 200f, 800f, 600f, leftHanded = true))
+        edge.move(780f, 270f)
+        edge.move(700f, 270f)
+        assertTrue(!edge.begin(400f, 590f, 800f, 600f, leftHanded = false))
+        assertTrue(!edge.begin(400f, 200f, 800f, 600f, leftHanded = false))
+        assertEquals(listOf(QuickGesture.SWIPE_FROM_LAYERS_EDGE, QuickGesture.SWIPE_FROM_LAYERS_EDGE), seen)
+    }
+
+    @Test
     fun bindingsRoundTrip() {
         val map = QuickGesture.DEFAULTS.toMutableMap()
         map[QuickGesture.TWO_FINGER_LONG_PRESS] = QuickMenuAction.SAVE

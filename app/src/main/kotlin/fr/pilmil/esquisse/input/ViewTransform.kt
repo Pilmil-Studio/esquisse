@@ -22,13 +22,18 @@ data class ViewTransform(
     fun clamped(): ViewTransform = copy(zoom = zoom.coerceIn(MIN_ZOOM, MAX_ZOOM))
 
     /** Écrit la matrice 3×3 toile → écran (ligne par ligne) dans [out] sans allocation. */
-    fun writeCanvasToScreenMatrix(out: FloatArray) {
+    fun writeCanvasToScreenMatrix(out: FloatArray, mirrorWidth: Float? = null) {
         val z = zoom.coerceIn(MIN_ZOOM, MAX_ZOOM)
         val c = cos(rotationRad.toDouble()).toFloat()
         val s = sin(rotationRad.toDouble()).toFloat()
         out[0] = z * c
         out[1] = -z * s
         out[2] = panX
+        if (mirrorWidth != null) {
+            out[0] = -out[0]
+            out[1] = -out[1]
+            out[2] = mirrorWidth - out[2]
+        }
         out[3] = z * s
         out[4] = z * c
         out[5] = panY
