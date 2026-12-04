@@ -66,6 +66,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -141,8 +142,13 @@ fun AtelierPopover(
     onGradientMode: (Int?) -> Unit = {},
     liquifyActive: Boolean = false,
     onToggleLiquify: () -> Unit = {},
+    layersRequest: Int = 0,
+    stabilizationPct: Float = 0f,
+    onStabilizationChange: (Float) -> Unit = {},
+    quickShape: Boolean = true,
+    onQuickShapeChange: (Boolean) -> Unit = {},
 ) {
-    var tab by rememberSaveable { mutableStateOf(AtelierTab.LAYERS) }
+    var tab by rememberSaveable(layersRequest) { mutableStateOf(AtelierTab.LAYERS) }
     Surface(
         color = EsquisseColors.StudioFloatingBg,
         shape = RoundedCornerShape(20.dp),
@@ -222,6 +228,10 @@ fun AtelierPopover(
                         onResetPerspective,
                         shapeGuide,
                         onShapeGuideChange,
+                        stabilizationPct,
+                        onStabilizationChange,
+                        quickShape,
+                        onQuickShapeChange,
                     )
                     AtelierTab.FILES -> FilesTab(controller, actions)
                 }
@@ -267,7 +277,7 @@ private fun AtelierTabButton(
 // Calques
 // ---------------------------------------------------------------------------------------------------------------
 
-private val ROW_HEIGHT = 56.dp
+private val ROW_HEIGHT = 72.dp
 
 @Composable
 private fun LayersTab(controller: AtelierController) {
@@ -378,6 +388,7 @@ private fun LayersTab(controller: AtelierController) {
                     onSwipeThreshold = { controller.onSwipeThreshold() },
                     onSelect = { controller.selectLayer(layer.id) },
                     onToggleVisible = { controller.updateLayer(layer.copy(visible = !layer.visible)) },
+                    onBlendMode = { controller.updateLayer(layer.copy(blendMode = it)) },
                     onMore = { expandedId = if (expandedId == layer.id) -1 else layer.id },
                     onDragStart = { dragId = layer.id; dragDy = 0f; controller.onDragFeedback(true) },
                     onDrag = { dragDy += it },
@@ -486,6 +497,7 @@ private fun LayerRow(
     onSwipeThreshold: () -> Unit,
     onSelect: () -> Unit,
     onToggleVisible: () -> Unit,
+    onBlendMode: (Int) -> Unit,
     onMore: () -> Unit,
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
@@ -592,13 +604,16 @@ private fun LayerRow(
                     modifier = Modifier.size(16.dp),
                 )
             }
-            Text(
-                layer.name,
-                color = if (layer.visible) EsquisseColors.StudioPaperDefault else EsquisseColors.StudioMutedLight,
-                fontSize = 13.sp,
-                maxLines = 1,
-                modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
-            )
+            Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                Text(
+                    layer.name,
+                    color = if (layer.visible) EsquisseColors.StudioPaperDefault else EsquisseColors.StudioMutedLight,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                LayerBlendMenu(layer.blendMode, onBlendMode)
+            }
             IconButton(onClick = onToggleVisible, modifier = Modifier.size(48.dp)) {
                 Icon(
                     if (layer.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
@@ -626,6 +641,43 @@ private val BLEND_MODES = listOf(
     EsquisseConstants.BLEND_HUE to R.string.blend_hue,
     EsquisseConstants.BLEND_COLOR to R.string.blend_color,
 )
+
+@Composable
+private fun LayerBlendMenu(mode: Int, onModeChange: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val modeLabel = stringResource(BLEND_MODES.firstOrNull { it.first == mode }?.second ?: R.string.blend_normal)
+    val description = stringResource(R.string.layer_blend_mode_format, modeLabel)
+    Box {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button) { open = true }
+                .semantics { contentDescription = description },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(
+                modeLabel,
+                color = EsquisseColors.StudioAccent,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            BLEND_MODES.forEach { (value, label) ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(label)) },
+                    onClick = {
+                        open = false
+                        if (value != mode) onModeChange(value)
+                    },
+                    modifier = Modifier.semantics { selected = value == mode },
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun LayerDetails(
@@ -1112,6 +1164,10 @@ private fun CanvasTab(
     onResetPerspective: () -> Unit,
     shapeGuide: ShapeGuideState,
     onShapeGuideChange: (ShapeGuideState) -> Unit,
+    stabilizationPct: Float,
+    onStabilizationChange: (Float) -> Unit,
+    quickShape: Boolean,
+    onQuickShapeChange: (Boolean) -> Unit,
 ) {
     val d = controller.display
     SectionTitle(stringResource(R.string.guides_symmetry))
@@ -1166,6 +1222,9 @@ private fun CanvasTab(
     }
 
     HorizontalDivider(color = EsquisseColors.StudioBorder)
+    SectionTitle(stringResource(R.string.drawing_aids_title))
+    DrawingAidControls(stabilizationPct, onStabilizationChange, quickShape, onQuickShapeChange)
+
     SectionTitle(stringResource(R.string.persp_title))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         listOf(0, 1, 2, 3).forEach { count ->
@@ -1182,7 +1241,6 @@ private fun CanvasTab(
         AtelierChip(stringResource(R.string.persp_reset), false, onClick = onResetPerspective)
     }
 
-    HorizontalDivider(color = EsquisseColors.StudioBorder)
     SectionTitle(stringResource(R.string.shape_guide_title))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         AtelierChip(stringResource(R.string.persp_off), shapeGuide.type == 0, modifier = Modifier.weight(1f)) {

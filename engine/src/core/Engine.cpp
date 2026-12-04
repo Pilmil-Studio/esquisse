@@ -1497,7 +1497,7 @@ void Engine::rebuildComposite(RenderBackend::Composite which) {
     backend_->endComposite(which);
 }
 
-void Engine::updateFinalTile(int tx, int ty) {
+void Engine::updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTile) {
     if (!backendReady() || !tileStore_ || !finalMode_) {
         return;
     }
@@ -1526,15 +1526,24 @@ void Engine::updateFinalTile(int tx, int ty) {
             if (!baseLayer.visible) {
                 continue;
             }
-            const TileKey bk = makeTileKey(static_cast<std::uint16_t>(baseLayer.id),
-                                           static_cast<std::uint16_t>(tx),
-                                           static_cast<std::uint16_t>(ty));
-            if (tileStore_->state(bk) == TileState::Empty) {
-                continue;
+            const TileKey baseKey = makeTileKey(static_cast<std::uint16_t>(baseLayer.id),
+                                                static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
+            if (baseIdx == activeIdx && activePreviewTile != nullptr) {
+                if (tileStore_->state(baseKey | kLayerMaskPlane) == TileState::Empty) {
+                    clipBasePtr = activePreviewTile;
+                } else {
+                    std::memcpy(scratchTileB_.data(), activePreviewTile, kTileBytes);
+                    applyLayerMask(baseKey, scratchTileB_.data());
+                    clipBasePtr = scratchTileB_.data();
+                }
+            } else {
+                if (tileStore_->state(baseKey) == TileState::Empty) {
+                    continue;
+                }
+                tileStore_->read(baseKey, scratchTileB_.data());
+                applyLayerMask(baseKey, scratchTileB_.data());
+                clipBasePtr = scratchTileB_.data();
             }
-            tileStore_->read(bk, scratchTileB_.data());
-            applyLayerMask(bk, scratchTileB_.data());
-            clipBasePtr = scratchTileB_.data();
         }
         tileStore_->read(k, scratchTileA_.data());
         applyLayerMask(k, scratchTileA_.data());
