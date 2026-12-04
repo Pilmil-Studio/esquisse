@@ -293,6 +293,8 @@ void Engine::resetDocumentState() noexcept {
     activeLayerId_ = 1;
     nextSeq_ = 1;
     lastCompletedSeq_ = 0;
+    wetTiles_.fill({});
+    nextWetTile_ = 0;
     strokesSinceCheckpoint_ = 0;
     dirtyKeys_.clear();
     deferredReplay_.clear();
@@ -504,6 +506,10 @@ int Engine::appendJournal(RecordType type, const std::vector<std::uint8_t>& payl
         return docStatusToEs(st);
     }
     nextSeq_ = seq + 1u;
+    if (type != RecordType::STROKE_BEGIN && type != RecordType::STROKE_SAMPLES &&
+        type != RecordType::STROKE_END && type != RecordType::STROKE_CANCEL) {
+        wetTiles_.fill({});
+    }
     if (outSeq != nullptr) {
         *outSeq = seq;
     }
@@ -2311,7 +2317,7 @@ void Engine::flushPendingWetDabs() {
 
 int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float opacity,
                         std::uint64_t seed, const float viewScreenToCanvas[9],
-                        const es_raw_sample* first, const es_brush_overrides* overrides) {
+                        const es_raw_sample* first, const es_brush_overrides* overrides, float wetPickup) {
     if (!docOpen_ || !backendReady() || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
@@ -2372,6 +2378,26 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
         }
     }
 
+    // La prise de pigment est déterminée au départ du trait. Sa valeur effective est journalisée
+    // dans mixRatio pour conserver les mêmes pixels en reprise, timelapse et rejeu.
+    const bool wetStroke = std::isfinite(wetPickup) && wetPickup > 0.f && !bp.erase && !isDirect;
+    if (wetStroke) {
+        float x = 0.f;
+        float y = 0.f;
+        transformPoint(viewScreenToCanvas, first->sx, first->sy, x, y);
+        if (x >= 0.f && y >= 0.f && x < cfg_.canvas_w && y < cfg_.canvas_h) {
+            const TileKey key = makeTileKey(static_cast<std::uint16_t>(activeLayerId_),
+                static_cast<std::uint16_t>(x / kTileWidth), static_cast<std::uint16_t>(y / kTileHeight));
+            for (const auto& tile : wetTiles_) {
+                if (tile.key != key) continue;
+                const double elapsed = first->t_ms - tile.depositedMs;
+                if (elapsed < 0.0 || elapsed >= kWetDryTimeMs) continue;
+                const float remaining = static_cast<float>(1.0 - elapsed / kWetDryTimeMs);
+                bp.mixRatio = std::max(bp.mixRatio, std::min(wetPickup, 1.f) * remaining);
+            }
+        }
+    }
+
     StrokeBeginPayload payload{};
     payload.layerId = activeLayerId_;
     payload.preset = static_cast<std::uint8_t>(brush);
@@ -2411,6 +2437,7 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     strokeLayerId_ = activeLayerId_;
     strokeBrush_ = brush;
     strokeIsDirect_ = isDirect;
+    strokeDepositsMoisture_ = wetStroke;
     strokeParams_ = bp;
     strokeColor_ = color;
     strokeOpacity_ = opacity;
@@ -2968,6 +2995,18 @@ int Engine::endStroke() {
             }
         }
     }
+
+    if (strokeDepositsMoisture_ && strokeOpacity_ > 0.f) {
+        const double elapsed = strokeBrushSamples_.empty() ? 0.0 : strokeBrushSamples_.back().t;
+        const double time = strokeFirstRaw_.tMs + elapsed;
+        for (const std::uint32_t tile : scratchTouchedTiles_) {
+            const TileKey key = makeTileKey(touchedLid, static_cast<std::uint16_t>(tile & 0xFFFFu),
+                static_cast<std::uint16_t>(tile >> 16));
+            wetTiles_[nextWetTile_] = WetTile{key, time};
+            nextWetTile_ = (nextWetTile_ + 1u) % wetTiles_.size();
+        }
+    }
+    if (strokeParams_.erase) wetTiles_.fill({});
 
     redoStack_.clear();
     recomputeUndoRamBytes();

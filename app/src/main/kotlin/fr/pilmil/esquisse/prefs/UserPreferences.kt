@@ -311,6 +311,7 @@ data class UserPrefsData(
                     adj.fixedAspect?.toString() ?: "",
                     if (adj.tipShape == BrushTipShape.DRY) "1" else "",
                     adj.tipShape?.takeUnless { it == BrushTipShape.DRY }?.wireName.orEmpty(),
+                    adj.wetPickup?.toString().orEmpty(),
                 ).joinToString(",")
             }
 
@@ -331,6 +332,7 @@ data class UserPrefsData(
                         fixedAspect = parts.getOrNull(7)?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0.05f, 1f),
                         tipShape = BrushTipShape.fromWire(parts.getOrNull(9))
                             ?: BrushTipShape.DRY.takeIf { parts.getOrNull(8) == "1" },
+                        wetPickup = parts.getOrNull(10)?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0f, 1f),
                     )
                     if (adj.isDefault) null else id to adj
                 }

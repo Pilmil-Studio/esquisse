@@ -44,6 +44,46 @@ double ms(std::chrono::steady_clock::time_point a) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count();
 }
 
+TEST(HistoryPreviewTest, WetPickupIsLocalAndWritesTheEffectiveStrengthToTheJournal) {
+    test::TempDir dir;
+    es_config cfg{};
+    cfg.canvas_w = 512;
+    cfg.canvas_h = 384;
+    cfg.budget_bytes = 24u * 1024u * 1024u;
+    CpuRenderBackend backend;
+    Engine e(cfg, &backend);
+    ASSERT_EQ(e.glInit(), ES_OK);
+    ASSERT_EQ(e.openDocument(dir.path().c_str()), ES_OK);
+
+    const auto deposit = [&](float x, double time) {
+        const auto start = raw(x, 100.f, time);
+        const auto end = raw(x + 24.f, 100.f, time + 30.0);
+        ASSERT_EQ(e.beginStroke(ES_BRUSH_PEN, 7.f, 0xFFFF3322u, 1.f, 1u, kView, &start, nullptr, 0.6f), ES_OK);
+        ASSERT_EQ(e.addStrokeSamples(&end, 1), ES_OK);
+        ASSERT_EQ(e.endStroke(), ES_OK);
+    };
+    deposit(30.f, 500.0);
+    deposit(34.f, 800.0);
+    deposit(320.f, 900.0);
+    deposit(36.f, 4000.0);
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+
+    const auto journal = JournalReader::readFrom(dir.file("journal.bin"), 0);
+    ASSERT_EQ(journal.status, DocStatus::Ok);
+    std::vector<float> strengths;
+    for (const auto& record : journal.records) {
+        if (record.type != RecordType::STROKE_BEGIN) continue;
+        StrokeBeginPayload stroke{};
+        ASSERT_TRUE(decodeStrokeBegin(record.payload, stroke));
+        strengths.push_back(stroke.params.mixRatio);
+    }
+    ASSERT_EQ(strengths.size(), 4u);
+    EXPECT_FLOAT_EQ(strengths[0], 0.f);
+    EXPECT_GT(strengths[1], 0.5f);
+    EXPECT_FLOAT_EQ(strengths[2], 0.f);
+    EXPECT_FLOAT_EQ(strengths[3], 0.f);
+}
+
 TEST(HistoryPreviewTest, IncrementalMatchesReferenceAndIsFaster) {
     es_config cfg{};
     cfg.budget_bytes = 32u * 1024u * 1024u;
