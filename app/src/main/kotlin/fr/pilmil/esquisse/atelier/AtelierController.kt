@@ -29,6 +29,7 @@ import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.library.LibraryRepository
 import fr.pilmil.esquisse.library.LayerFolder
 import fr.pilmil.esquisse.library.PaperTexture
+import fr.pilmil.esquisse.library.groupHiddenLayerIds
 import fr.pilmil.esquisse.prefs.UserPrefsData
 import fr.pilmil.esquisse.timelapse.TimelapseEncoder
 import fr.pilmil.esquisse.timelapse.TimelapseFrameSource
@@ -161,8 +162,12 @@ class AtelierController(
         quickShape = quick
         stabilizationPct = stabilization
         view.mirror = initial.mirror
-        view.engineSetup = { e -> applyTo(e) }
-        view.runOnEngine(redraw = true) { applyTo(it) }
+        val setup: (EsquisseEngine) -> Unit = { e ->
+            applyTo(e)
+            e.layerSetGroupHidden(hiddenFolderLayerIds)
+        }
+        view.engineSetup = setup
+        view.runOnEngine(redraw = true, block = setup)
         refreshLayers()
     }
 
@@ -407,6 +412,12 @@ class AtelierController(
     var layerFolders by mutableStateOf(initialMeta.layerFolders)
         private set
 
+    @Volatile private var hiddenFolderLayerIds = layerFolders.groupHiddenLayerIds()
+
+    fun toggleLayerFolderVisibility(id: String) {
+        saveLayerFolders(layerFolders.map { if (it.id == id) it.copy(hidden = !it.hidden) else it })
+    }
+
     fun createLayerFolder(name: String): String? {
         val clean = name.trim().take(60)
         if (clean.isEmpty()) return null
@@ -418,6 +429,11 @@ class AtelierController(
     fun renameLayerFolder(id: String, name: String) {
         val clean = name.trim().take(60)
         if (clean.isNotEmpty()) saveLayerFolders(layerFolders.map { if (it.id == id) it.copy(name = clean) else it })
+    }
+
+    fun copyFolderComposite(folder: LayerFolder) {
+        val members = layers.filter { it.id in folder.layerIds }.map { it.id }.toIntArray()
+        layerOp(success = R.string.fb_folder_composite) { it.layerCopyGroup(members, folder.name) }
     }
 
     fun removeLayerFolder(id: String) {
@@ -435,6 +451,14 @@ class AtelierController(
     private fun saveLayerFolders(folders: List<LayerFolder>) {
         if (folders == layerFolders) return
         layerFolders = folders
+        val hidden = folders.groupHiddenLayerIds()
+        if (!hiddenFolderLayerIds.contentEquals(hidden)) {
+            hiddenFolderLayerIds = hidden
+            view.runOnEngine(redraw = true) { e ->
+                val rc = e.layerSetGroupHidden(hidden)
+                if (rc < 0) postMain { report(rc) }
+            }
+        }
         ioScope.launch(start = CoroutineStart.UNDISPATCHED) {
             folderWriteLock.withLock {
                 withContext(Dispatchers.IO) { repo.saveLayerFolders(feuillet.dir, folders) }
@@ -490,6 +514,8 @@ class AtelierController(
                     val e = EsquisseEngine(HEADLESS_BUDGET, size.first, size.second, 1f, headless = true)
                     try {
                         if (!e.isCreated || e.docOpen(sheetDir.absolutePath) != EsquisseConstants.ES_OK) return@runCatching null
+                        val meta = repo.readFeuilletMeta(sheetDir)
+                        e.layerSetGroupHidden(meta.layerFolders.groupHiddenLayerIds())
                         val raw = ByteArray(maxSide * maxSide * 4)
                         val dims = e.renderThumbnail(maxSide, raw) ?: return@runCatching null
                         val px = IntArray(dims.first * dims.second)

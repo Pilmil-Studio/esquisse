@@ -255,8 +255,13 @@
     <string name="layer_clip">Écrêtage</string>
     <string name="layer_opacity_fmt">Opacité %d %%</string>
     <string name="layer_drag">Déplacer le calque</string>
+    <string name="layer_folder_composite">Créer un calque composite</string>
+    <string name="layer_folder_composite_sequence">Placez les calques à la suite, avec leurs bases d’écrêtage dans le dossier.</string>
+    <string name="fb_folder_composite">Composite créé dans un calque masqué</string>
     <string name="layer_folders_all">Tous les calques</string>
     <string name="layer_folder_new">Nouveau dossier</string>
+    <string name="layer_folder_hide">Masquer le dossier</string>
+    <string name="layer_folder_show">Afficher le dossier</string>
     <string name="layer_folder_edit">Modifier le dossier</string>
     <string name="layer_folder_name">Nom du dossier</string>
     <string name="layer_folder_remove">Retirer le dossier et garder les calques</string>

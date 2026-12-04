@@ -837,6 +837,31 @@ ES_JNI(jint, nativeExportAnimationGif)(
                                    static_cast<int>(n), bgLayerId, fps);
 }
 
+ES_JNI(jint, nativeLayerSetGroupHidden)(JNIEnv* env, jobject, jlong handle, jintArray ids) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr || ids == nullptr) return ES_ERR_ARGUMENT;
+    const jsize count = env->GetArrayLength(ids);
+    if (count > 0xFFFF) return ES_ERR_ARGUMENT;
+    std::vector<jint> members(static_cast<std::size_t>(count));
+    if (count > 0) {
+        env->GetIntArrayRegion(ids, 0, count, members.data());
+        if (env->ExceptionCheck()) return ES_ERR_ARGUMENT;
+    }
+    return es_layer_set_group_hidden(e, members.data(), count);
+}
+
+ES_JNI(jint, nativeLayerCopyGroup)(JNIEnv* env, jobject, jlong handle, jintArray ids, jstring name) {
+    es_engine* e = engineOf(handle);
+    std::string utf8;
+    if (e == nullptr || ids == nullptr || !readString(env, name, utf8)) return ES_ERR_ARGUMENT;
+    const jsize count = env->GetArrayLength(ids);
+    if (count < 2 || count > es_layer_count(e)) return ES_ERR_ARGUMENT;
+    std::vector<jint> members(static_cast<std::size_t>(count));
+    env->GetIntArrayRegion(ids, 0, count, members.data());
+    if (env->ExceptionCheck()) return ES_ERR_ARGUMENT;
+    return es_layer_copy_group(e, members.data(), count, utf8.c_str());
+}
+
 ES_JNI(jint, nativeLayerDuplicate)(JNIEnv*, jobject, jlong handle, jint id) {
     es_engine* e = engineOf(handle);
     return e != nullptr ? es_layer_duplicate(e, id) : ES_ERR_ARGUMENT;

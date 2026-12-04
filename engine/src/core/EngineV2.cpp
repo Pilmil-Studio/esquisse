@@ -784,7 +784,7 @@ void Engine::composeTile(int tx, int ty, std::uint8_t* outPremul, bool withPaper
 void Engine::composeTileRowsWithScratch(int tx, int ty, int ly0, int ly1,
                                         std::uint8_t* outPremul, bool withPaper,
                                         std::vector<std::uint8_t>& layerTile,
-                                        std::vector<std::uint8_t>& clipTile) const {
+                                        std::vector<std::uint8_t>& clipTile, int firstLayer, int endLayer) const {
     const int r0 = std::clamp(ly0, 0, kTileSize);
     const int r1 = std::clamp(ly1, r0, kTileSize);
     if (r0 >= r1) {
@@ -830,18 +830,19 @@ void Engine::composeTileRowsWithScratch(int tx, int ty, int ly0, int ly1,
     const std::uint16_t utx = static_cast<std::uint16_t>(tx);
     const std::uint16_t uty = static_cast<std::uint16_t>(ty);
 
-    for (int i = 0; i < static_cast<int>(layers_.size()); ++i) {
+    const int limit = endLayer < 0 ? static_cast<int>(layers_.size()) : endLayer;
+    for (int i = firstLayer; i < limit; ++i) {
         const LayerState& layer = layers_[static_cast<std::size_t>(i)];
-        if (!layer.visible || layer.opacity <= 0.0f) {
+        if (!(endLayer < 0 ? layerVisible(layer) : layer.visible) || layer.opacity <= 0.0f) {
             continue;
         }
-        if (!composeHidden_.empty() &&
+        if (endLayer < 0 && !composeHidden_.empty() &&
             std::find(composeHidden_.begin(), composeHidden_.end(), layer.id) != composeHidden_.end()) {
             continue;
         }
         std::uint32_t tintRgb = 0u;
         float opacityMul = 1.0f;
-        if (!shouldComposeLayer(layer.id, tintRgb, opacityMul)) {
+        if (endLayer < 0 && !shouldComposeLayer(layer.id, tintRgb, opacityMul)) {
             continue;
         }
         const std::uint8_t opByte = pixel_math::floatToByte(std::clamp(layer.opacity * opacityMul, 0.0f, 1.0f));
@@ -858,7 +859,7 @@ void Engine::composeTileRowsWithScratch(int tx, int ty, int ly0, int ly1,
         const std::uint8_t* clipPtr = nullptr;
         if (baseIdx >= 0) {
             const LayerState& baseLayer = layers_[static_cast<std::size_t>(baseIdx)];
-            if (!baseLayer.visible) {
+            if (!(endLayer < 0 ? layerVisible(baseLayer) : baseLayer.visible)) {
                 continue;
             }
             const TileKey bKey = makeTileKey(static_cast<std::uint16_t>(baseLayer.id), utx, uty);
@@ -984,7 +985,7 @@ int Engine::pickColor(float cx, float cy, std::uint32_t* outArgb) {
 
     for (int i = 0; i < static_cast<int>(layers_.size()); ++i) {
         const LayerState& layer = layers_[static_cast<std::size_t>(i)];
-        if (!layer.visible || layer.opacity <= 0.0f) {
+        if (!layerVisible(layer) || layer.opacity <= 0.0f) {
             continue;
         }
         std::uint32_t tintRgb = 0u;
@@ -1005,7 +1006,7 @@ int Engine::pickColor(float cx, float cy, std::uint32_t* outArgb) {
         const int baseIdx = findClipBaseIndex(i);
         if (baseIdx >= 0) {
             const LayerState& baseLayer = layers_[static_cast<std::size_t>(baseIdx)];
-            if (!baseLayer.visible) {
+            if (!layerVisible(baseLayer)) {
                 continue;
             }
             const TileKey bKey = makeTileKey(static_cast<std::uint16_t>(baseLayer.id), utx, uty);
@@ -2320,7 +2321,7 @@ int Engine::exportOra(const char* path) {
         const LayerState& layer = layers_[static_cast<std::size_t>(i)];
         const int baseIdx = findClipBaseIndex(i);
         const bool clipped = (baseIdx >= 0);
-        const bool baseVisible = clipped ? layers_[static_cast<std::size_t>(baseIdx)].visible : true;
+        const bool baseVisible = !clipped || layerVisible(layers_[static_cast<std::size_t>(baseIdx)]);
         const std::uint16_t baseLid = clipped
             ? static_cast<std::uint16_t>(layers_[static_cast<std::size_t>(baseIdx)].id)
             : 0u;
@@ -2335,7 +2336,7 @@ int Engine::exportOra(const char* path) {
         entry.x = 0;
         entry.y = 0;
         entry.opacity = layer.opacity;
-        entry.visible = layer.visible;
+        entry.visible = layerVisible(layer);
         entry.blendMode = toFileBlendMode(layer.blend_mode);
 
         sources.push_back(std::move(src));
@@ -2389,7 +2390,7 @@ int Engine::exportPsd(const char* path) {
         formats::PsdLayerExport entry;
         entry.name = layer.name.empty() ? ("Calque " + std::to_string(i + 1)) : layer.name;
         entry.opacity = layer.opacity;
-        entry.visible = layer.visible;
+        entry.visible = layerVisible(layer);
         entry.alphaLock = layer.alpha_lock;
         entry.clip = layer.clip;
         entry.blendMode = toFileBlendMode(layer.blend_mode);
@@ -3199,6 +3200,7 @@ int Engine::timelapseOpenRange(int maxSide, int strokesPerFrame, int startStep, 
     if (rc != ES_OK) {
         return rc;
     }
+    tl->engine->groupHidden_ = groupHidden_;
     tl->engine->setPresentOptions(presentOptions_.paperColor, presentOptions_.paperGrain,
                                   presentOptions_.grayscale, static_cast<int>(presentOptions_.grid),
                                   presentOptions_.gridSpacing, presentOptions_.gridColor);
@@ -3739,6 +3741,70 @@ int Engine::exportAnimationGif(const char* path, int maxSide, const std::int32_t
         rc = ES_ERR_IO;
     }
     return rc;
+}
+
+int Engine::copyLayerGroup(const std::int32_t* ids, int count, const char* name) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) return ES_ERR_STATE;
+    if (ids == nullptr || count < 2 || count > static_cast<int>(layers_.size()) ||
+        name == nullptr || name[0] == '\0' || std::strlen(name) > 240) return ES_ERR_ARGUMENT;
+    if (nextLayerId_ > 0xFFFEu) return ES_ERR_MEMORY;
+
+    std::vector<int> indices;
+    indices.reserve(static_cast<std::size_t>(count));
+    for (int i = 0; i < count; ++i) {
+        const int index = findLayerIndex(static_cast<std::uint32_t>(ids[i]));
+        if (index < 0) return ES_ERR_ARGUMENT;
+        indices.push_back(index);
+    }
+    std::sort(indices.begin(), indices.end());
+    const int first = indices.front();
+    for (int i = 0; i < count; ++i) {
+        const int index = indices[static_cast<std::size_t>(i)];
+        const int base = findClipBaseIndex(index);
+        if (index != first + i || (base >= 0 && base < first)) return ES_ERR_ARGUMENT;
+    }
+
+    flushAndCollectReadbacks();
+    ForkLayerRecord rec;
+    rec.sourceLayerId = layers_[static_cast<std::size_t>(first)].id;
+    rec.newLayerId = nextLayerId_;
+    rec.insertIndex = first + count;
+    rec.flags = 0; // Copie masquée au départ pour conserver la composition visible.
+    rec.name = name;
+    std::vector<std::uint8_t> tile(kTileBytes), layer(kTileBytes), clip(kTileBytes), packed(kTileBytes);
+    constexpr std::size_t maxPackedBytes = 4u * 1024u * 1024u;
+    std::size_t packedBytes = 0;
+    for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
+        for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
+            composeTileRowsWithScratch(tx, ty, 0, kTileSize, tile.data(), false, layer, clip, first, first + count);
+            std::uint32_t color = 0;
+            std::memcpy(&color, tile.data(), sizeof(color));
+            bool uniform = true;
+            for (std::size_t i = 4; i < kTileBytes && uniform; i += 4) {
+                uniform = std::memcmp(&color, tile.data() + i, 4) == 0;
+            }
+            if (uniform && color == 0) continue;
+            TilePatchEntry patch;
+            patch.tx = tx;
+            patch.ty = ty;
+            if (uniform) {
+                patch.kind = 1u;
+                patch.uniform = color;
+            } else {
+                const int n = LZ4_compress_default(reinterpret_cast<const char*>(tile.data()),
+                    reinterpret_cast<char*>(packed.data()), static_cast<int>(kTileBytes), static_cast<int>(kTileBytes) - 1);
+                const auto size = n > 0 ? static_cast<std::size_t>(n) : kTileBytes;
+                if (size > maxPackedBytes - packedBytes) return ES_ERR_MEMORY;
+                packedBytes += size;
+                patch.kind = n > 0 ? 2u : 3u;
+                const auto* bytes = n > 0 ? packed.data() : tile.data();
+                patch.data.assign(bytes, bytes + size);
+            }
+            rec.tiles.push_back(std::move(patch));
+        }
+    }
+    if (rec.tiles.empty()) return ES_ERR_STATE;
+    return commitForkLayer(rec);
 }
 
 int Engine::duplicateLayer(int id) {

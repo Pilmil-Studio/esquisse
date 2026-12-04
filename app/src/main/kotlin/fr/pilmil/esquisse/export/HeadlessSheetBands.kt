@@ -7,6 +7,7 @@ import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.library.LibraryRepository
 import fr.pilmil.esquisse.library.PaperTexture
 import fr.pilmil.esquisse.library.SheetOrganizer
+import fr.pilmil.esquisse.library.groupHiddenLayerIds
 import kotlin.math.roundToInt
 
 /**
@@ -28,6 +29,7 @@ class HeadlessSheetBands(private val sheet: FeuilletEntry) : BandSource {
                 throw java.io.IOException("Ouverture du feuillet impossible")
             }
             val meta = sheet.meta
+            it.layerSetGroupHidden(meta.layerFolders.groupHiddenLayerIds())
             val grain = meta.paperGrain.takeIf { value -> value >= 0f } ?: PaperTexture.DRAWING.grain
             it.setPresentOptions(meta.paperColorArgb, grain, false, 0, 0f, 0)
             engine = it

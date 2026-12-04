@@ -74,11 +74,15 @@ class LibraryRepositoryTest {
         val sheet = repo.createFeuillet(carnet.meta.id, "Feuille")!!
         assertEquals(emptyList<LayerFolder>(), repo.readFeuilletMeta(sheet.dir).layerFolders)
 
-        val folders = listOf(LayerFolder("decor", "Décor", listOf(1, 4)), LayerFolder("color", "Couleur", emptyList()))
+        val folders = listOf(
+            LayerFolder("decor", "Décor", listOf(1, 4), hidden = true),
+            LayerFolder("color", "Couleur", listOf(5)),
+        )
         repo.saveLayerFolders(sheet.dir, folders)
         val copy = repo.duplicateFeuillet(carnet.meta.id, sheet.meta.id, "copie")!!
         assertEquals(folders, repo.readFeuilletMeta(sheet.dir).layerFolders)
         assertEquals(folders, repo.readFeuilletMeta(copy.dir).layerFolders)
+        assertEquals(listOf(1, 4), copy.meta.layerFolders.groupHiddenLayerIds().toList())
 
         repo.saveLayerFolders(copy.dir, emptyList())
         assertEquals(folders, repo.readFeuilletMeta(sheet.dir).layerFolders)

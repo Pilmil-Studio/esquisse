@@ -565,7 +565,10 @@ class LibraryRepository(
             val id = (entry["id"] as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val name = (entry["name"] as? String)?.trim()?.take(60)?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             if (!folders.add(id)) return@mapNotNull null
-            LayerFolder(id, name, intList(entry["layers"]).filter { it > 0 && assigned.add(it) })
+            LayerFolder(
+                id, name, intList(entry["layers"]).filter { it in 1..0xFFFF && assigned.add(it) },
+                hidden = entry["hidden"] == true,
+            )
         }.orEmpty()
     }
 
@@ -658,7 +661,9 @@ class LibraryRepository(
                 meta.branchName?.let { put("branchName", it) }
                 if (meta.lockedLayers.isNotEmpty()) put("lockedLayers", meta.lockedLayers)
                 if (meta.layerFolders.isNotEmpty()) {
-                    put("layerFolders", meta.layerFolders.map { mapOf("id" to it.id, "name" to it.name, "layers" to it.layerIds) })
+                    put("layerFolders", meta.layerFolders.map {
+                        mapOf("id" to it.id, "name" to it.name, "layers" to it.layerIds, "hidden" to it.hidden)
+                    })
                 }
                 if (meta.timelapseHiddenLayers.isNotEmpty()) put("timelapseHiddenLayers", meta.timelapseHiddenLayers)
                 if (meta.paperGrain >= 0f) put("paperGrain", meta.paperGrain.toDouble())
