@@ -751,6 +751,9 @@ uniform float uGrainStrength;
 uniform sampler2D uPaperTex;
 uniform sampler2D uSelTex;     // couverture de sélection R8, pleine toile (peindre dans la sélection)
 uniform int uHasSel;
+uniform sampler2D uClipBaseTex;
+uniform int uActiveClipped;
+uniform int uHasClipBaseTex;
 uniform int uGrayscale;
 uniform vec2 uCanvasSize;      // hors de la feuille, rien n'est peint (sinon la gomme blanchissait l'espace de travail)
 
@@ -816,6 +819,9 @@ void main() {
             discard;
         }
         cov *= texelFetch(uSelTex, q, 0).r;
+    }
+    if (uActiveClipped != 0) {
+        cov *= (uHasClipBaseTex != 0) ? texture(uClipBaseTex, vCanvasPos / uCanvasSize).r : 0.0;
     }
     float c = clamp(cov * vFlow, 0.0, 1.0);
     float a = clamp(c * uOpacity, 0.0, 1.0);

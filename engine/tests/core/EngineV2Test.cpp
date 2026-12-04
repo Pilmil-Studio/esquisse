@@ -1032,6 +1032,52 @@ TEST(EngineV2Test, LayerDuplicateMergeClearFlipAndReplay) {
     ASSERT_EQ(e2.closeDocument(), ES_OK);
 }
 
+TEST(EngineV2Test, RasterLayerMaskSurvivesCheckpointAndUndo) {
+    test::TempDir dir;
+    test::TempDir fork;
+    test::FakeBackend backend(0);
+    const es_config cfg = makeCfg(300, 128);
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+    ASSERT_EQ(es_set_present_options(e, 0xFFEEDDCBu, 0.f, 0, ES_GRID_NONE, 0.f, 0), ES_OK);
+    ASSERT_EQ(es_fill(e, 20.f, 20.f, 0xFF224466u, 0.f, 0, 0), ES_OK);
+    const float lasso[] = {5.f, 5.f, 100.f, 5.f, 100.f, 100.f, 5.f, 100.f};
+    ASSERT_EQ(es_selection_lasso(e, lasso, 4, 0), ES_OK);
+    ASSERT_EQ(es_layer_set_mask(e, 1, 1), ES_OK);
+    EXPECT_EQ(es_layer_has_mask(e, 1), 1);
+
+    std::vector<std::uint8_t> pixels(300u * 16u * 4u);
+    const auto checkColor = [&](int x, std::uint8_t r) {
+        EXPECT_EQ(pixels[(300u * 10u + static_cast<unsigned>(x)) * 4u], r);
+    };
+    ASSERT_EQ(es_export_band(e, 1.f, 0, 16, pixels.data()), ES_OK);
+    checkColor(30, 0x22);
+    checkColor(280, 0xEE);
+    ASSERT_EQ(es_history_fork(e, es_history_count(e), fork.path().c_str()), ES_OK);
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    ASSERT_EQ(es_doc_open(e, fork.path().c_str()), ES_OK);
+    ASSERT_EQ(es_export_band(e, 1.f, 0, 16, pixels.data()), ES_OK);
+    checkColor(280, 0xEE);
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+    EXPECT_EQ(es_layer_has_mask(e, 1), 1);
+    ASSERT_EQ(es_export_band(e, 1.f, 0, 16, pixels.data()), ES_OK);
+    checkColor(280, 0xEE);
+
+    ASSERT_EQ(es_undo(e), 1);
+    EXPECT_EQ(es_layer_has_mask(e, 1), 0);
+    ASSERT_EQ(es_export_band(e, 1.f, 0, 16, pixels.data()), ES_OK);
+    checkColor(280, 0x22);
+    ASSERT_EQ(es_redo(e), 1);
+    EXPECT_EQ(es_layer_has_mask(e, 1), 1);
+    ASSERT_EQ(es_layer_set_mask(e, 1, 0), ES_OK);
+    ASSERT_EQ(es_export_band(e, 1.f, 0, 16, pixels.data()), ES_OK);
+    checkColor(280, 0x22);
+
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
+}
+
 TEST(EngineV2Test, ExportPsdRoundTrip) {
     esquisse::test::TempDir dir;
     es_config cfg{};
@@ -1311,19 +1357,26 @@ TEST(EngineV2Test, HiddenFolderFiltersCanvasAndExportsWithoutChangingLayerVisibi
     ASSERT_EQ(es_fill(e, 64.f, 64.f, 0xFF55AA11u, 0.f, 0, 0), ES_OK);
     ASSERT_EQ(es_layer_set_props(e, clipped, 1.f, ES_BLEND_NORMAL, 1, 0, 1), ES_OK);
 
-    const auto checkColor = [&](std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+    const auto checkColor = [&](std::uint8_t r, std::uint8_t g, std::uint8_t b, int x = 64) {
         const std::array<std::uint8_t, 4> expected{r, g, b, 255};
         std::vector<std::uint8_t> band(256u * 4u);
         ASSERT_EQ(es_export_band(e, 1.f, 64, 1, band.data()), ES_OK);
-        EXPECT_TRUE(std::equal(expected.begin(), expected.end(), band.begin() + 64u * 4u));
+        EXPECT_TRUE(std::equal(expected.begin(), expected.end(), band.begin() + x * 4));
 
         es_render_full(e, kIdentityView);
-        const auto pixel = (64u * 256u + 64u) * 4u;
+        const auto pixel = (64u * 256u + static_cast<unsigned>(x)) * 4u;
         ASSERT_GE(backend.screen().size(), pixel + 4u);
         EXPECT_TRUE(std::equal(expected.begin(), expected.end(), backend.screen().begin() + pixel));
     };
 
     checkColor(0x55, 0xAA, 0x11);
+    const float lasso[] = {5.f, 5.f, 120.f, 5.f, 120.f, 120.f, 5.f, 120.f};
+    ASSERT_EQ(es_selection_lasso(e, lasso, 4, 0), ES_OK);
+    ASSERT_EQ(es_layer_set_mask(e, base, 1), ES_OK);
+    ASSERT_EQ(es_selection_clear(e), ES_OK);
+    checkColor(0x55, 0xAA, 0x11);
+    checkColor(0x22, 0x44, 0x66, 200);
+
     const std::int32_t ids[] = {hiddenChild, base, 0xFFFF};
     const int history = es_history_count(e);
     ASSERT_GT(history, 0);
@@ -1342,6 +1395,8 @@ TEST(EngineV2Test, HiddenFolderFiltersCanvasAndExportsWithoutChangingLayerVisibi
     ASSERT_EQ(es_layer_set_group_hidden(e, nullptr, 0), ES_OK);
     EXPECT_EQ(es_history_count(e), historyWithBaseActive);
     checkColor(0x55, 0xAA, 0x11);
+    checkColor(0x22, 0x44, 0x66, 200);
+    EXPECT_EQ(es_layer_has_mask(e, base), 1);
     ASSERT_EQ(es_doc_close(e), ES_OK);
     es_engine_destroy(e);
 }

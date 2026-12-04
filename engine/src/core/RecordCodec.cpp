@@ -274,6 +274,9 @@ std::vector<std::uint8_t> encodeLayerOp(const LayerOpPayload& in) {
         detail::appendU8(buf, flags);
         break;
     }
+    case LayerOpKind::SetMask:
+        appendSelection(buf, in.mask);
+        break;
     case LayerOpKind::SetName:
         detail::appendU32Le(buf, static_cast<std::uint32_t>(in.name.size()));
         buf.insert(buf.end(), in.name.begin(), in.name.end());
@@ -348,6 +351,12 @@ bool decodeLayerOp(const std::vector<std::uint8_t>& buf, LayerOpPayload& out) {
         parsed.index = static_cast<std::int32_t>(rawIdx);
         break;
     }
+    case static_cast<std::uint8_t>(LayerOpKind::SetMask):
+        if (version < 2u || !readSelection(cursor, parsed.mask) || cursor.remaining() != 0) {
+            return false;
+        }
+        parsed.op = LayerOpKind::SetMask;
+        break;
     case static_cast<std::uint8_t>(LayerOpKind::SetName): {
         if (version < 2u) {
             return false;

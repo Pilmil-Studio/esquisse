@@ -3,6 +3,7 @@
 #include "doc/crc32.hpp"
 #include "doc/posix_io.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <fcntl.h>
 #include <unistd.h>
@@ -48,7 +49,13 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
                 state.layers.size() * kLayerSerializedMinBytesV2 + namesBytes +
                 state.tile_index.size() * kTileEntrySerializedBytes);
 
-    detail::appendU8(buf, kDocStateVersion);
+    const bool hasMasks = std::any_of(state.tile_index.begin(), state.tile_index.end(),
+        [](const auto& entry) { return isLayerMaskKey(entry.first); }) ||
+        std::any_of(state.undo_history.begin(), state.undo_history.end(), [](const UndoEntryIndex& entry) {
+            return std::any_of(entry.tiles.begin(), entry.tiles.end(),
+                [](const UndoTileRef& tile) { return isLayerMaskKey(tile.key); });
+        });
+    detail::appendU8(buf, hasMasks ? kDocStateVersionWithMasks : kDocStateVersion);
     detail::appendU32Le(buf, state.canvas_width);
     detail::appendU32Le(buf, state.canvas_height);
     detail::appendU64Le(buf, state.seq);
@@ -109,7 +116,7 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
     if (!cursor.readU8(version)) {
         return DocStatus::Corrupted;
     }
-    if (version != kDocStateVersionV1 && version != kDocStateVersion) {
+    if (version != kDocStateVersionV1 && version != kDocStateVersion && version != kDocStateVersionWithMasks) {
         return DocStatus::UnsupportedVersion;
     }
 
@@ -177,7 +184,8 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
     for (std::uint32_t i = 0; i < tile_count; ++i) {
         TileKey key = 0;
         ColdHandle handle = 0;
-        if (!cursor.readU64Le(key) || !cursor.readU64Le(handle)) {
+        if (!cursor.readU64Le(key) || !cursor.readU64Le(handle) ||
+            (isLayerMaskKey(key) && version < kDocStateVersionWithMasks)) {
             return DocStatus::Corrupted;
         }
         parsed.tile_index[key] = handle;
@@ -198,7 +206,8 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
         auto& tiles = parsed.undo_history[i].tiles;
         tiles.resize(ref_count);
         for (std::uint32_t j = 0; j < ref_count; ++j) {
-            if (!cursor.readU64Le(tiles[j].key) || !cursor.readU64Le(tiles[j].handle)) {
+            if (!cursor.readU64Le(tiles[j].key) || !cursor.readU64Le(tiles[j].handle) ||
+                (isLayerMaskKey(tiles[j].key) && version < kDocStateVersionWithMasks)) {
                 return DocStatus::Corrupted;
             }
         }

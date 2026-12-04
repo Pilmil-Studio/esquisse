@@ -428,7 +428,8 @@ private fun LayersTab(controller: AtelierController) {
                     LayerDetails(
                         layer = layer,
                         canDelete = fullDisplay.size > 1,
-                        canMergeDown = layer.id != fullDisplay.lastOrNull()?.id,
+                        canMergeDown = !layer.hasMask && fullDisplay.getOrNull(fullDisplay.indexOf(layer) + 1)?.hasMask == false,
+                        onRemoveMask = { controller.setLayerMask(layer.id, fromSelection = false) },
                         folders = controller.layerFolders,
                         onFolderChange = { controller.moveLayerToFolder(layer.id, it) },
                         onOpacityChange = { controller.setLayerOpacity(layer.id, it) },
@@ -538,14 +539,16 @@ private fun LayerRow(
         open = swipeOpen,
         onOpenChange = onSwipeOpenChange,
         height = ROW_HEIGHT,
-        endActions = listOf(
+        endActions = listOfNotNull(
             SwipeRowAction(
                 if (locked) Icons.Default.LockOpen else Icons.Default.Lock,
                 stringResource(if (locked) R.string.layer_unlock else R.string.layer_lock),
                 EsquisseColors.StudioAccent,
                 onClick = onToggleLock,
             ),
-            SwipeRowAction(Icons.Default.ContentCopy, stringResource(R.string.layer_duplicate), EsquisseColors.StudioPaperDefault, onClick = onDuplicate),
+            if (!layer.hasMask) {
+                SwipeRowAction(Icons.Default.ContentCopy, stringResource(R.string.layer_duplicate), EsquisseColors.StudioPaperDefault, onClick = onDuplicate)
+            } else null,
             deleteAction,
         ),
         startActions = listOf(
@@ -705,6 +708,7 @@ private fun LayerDetails(
     layer: EngineLayer,
     canDelete: Boolean,
     canMergeDown: Boolean,
+    onRemoveMask: () -> Unit,
     folders: List<LayerFolder>,
     onFolderChange: (String?) -> Unit,
     onOpacityChange: (Float) -> Unit,
@@ -747,6 +751,9 @@ private fun LayerDetails(
             TextButton(onClick = { onRename(name) }, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(stringResource(R.string.action_save))
             }
+        }
+        if (layer.hasMask) {
+            AtelierChip(stringResource(R.string.layer_remove_mask), false, onClick = onRemoveMask)
         }
         if (folders.isNotEmpty()) {
             var chooseFolder by remember { mutableStateOf(false) }
@@ -817,7 +824,7 @@ private fun LayerDetails(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-            AtelierChip(stringResource(R.string.layer_duplicate), false, onClick = onDuplicate)
+            if (!layer.hasMask) AtelierChip(stringResource(R.string.layer_duplicate), false, onClick = onDuplicate)
             if (canMergeDown) {
                 AtelierChip(stringResource(R.string.layer_merge_down), false, onClick = onMergeDown)
             }

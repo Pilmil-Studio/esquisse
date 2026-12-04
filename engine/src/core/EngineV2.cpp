@@ -9,6 +9,7 @@
 #include <cstring>
 #include <dirent.h>
 #include <errno.h>
+#include <functional>
 #include <memory>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -479,10 +480,11 @@ std::size_t findEndIndexForStep(const std::vector<JournalRecord>& records, int s
 class EngineLayerTileSource final : public formats::TileSource {
 public:
     EngineLayerTileSource(int cw, int ch, TileStore& store, std::uint16_t lid,
-                          bool clipped, bool baseVisible, std::uint16_t baseLid)
+                          bool clipped, bool baseVisible, std::uint16_t baseLid,
+                          std::function<void(TileKey, std::uint8_t*)> mask)
         : cw_(cw), ch_(ch), store_(store), lid_(lid),
           clipped_(clipped), baseVisible_(baseVisible), baseLid_(baseLid),
-          clipScratch_(clipped ? kTileBytes : 0u) {}
+          clipScratch_(clipped ? kTileBytes : 0u), mask_(std::move(mask)) {}
 
     int width() const override { return cw_; }
     int height() const override { return ch_; }
@@ -505,6 +507,8 @@ public:
             }
             store_.read(key, rgbaPremul256x256);
             store_.read(bKey, clipScratch_.data());
+            mask_(key, rgbaPremul256x256);
+            mask_(bKey, clipScratch_.data());
             for (std::size_t i = 0; i < kTileBytes; i += 4u) {
                 const std::uint8_t ba = clipScratch_[i + 3u];
                 if (ba == 0u) {
@@ -522,6 +526,7 @@ public:
             return true;
         }
         store_.read(key, rgbaPremul256x256);
+        mask_(key, rgbaPremul256x256);
         return true;
     }
 
@@ -534,6 +539,7 @@ private:
     bool baseVisible_ = true;
     std::uint16_t baseLid_ = 0;
     std::vector<std::uint8_t> clipScratch_;
+    std::function<void(TileKey, std::uint8_t*)> mask_;
 };
 
 // Récepteur vers TileStore avec réduction en flux si src > dst (moyenne de boîte).
@@ -870,10 +876,12 @@ void Engine::composeTileRowsWithScratch(int tx, int ty, int ly0, int ly1,
                 clipTile.resize(kTileBytes);
             }
             tileStore_->read(bKey, clipTile.data());
+            applyLayerMask(bKey, clipTile.data());
             clipPtr = clipTile.data();
         }
 
         tileStore_->read(key, layerTile.data());
+        applyLayerMask(key, layerTile.data());
         if (tintRgb != 0u) {
             const std::uint32_t tr = (tintRgb >> 16u) & 0xFFu;
             const std::uint32_t tg = (tintRgb >> 8u) & 0xFFu;
@@ -1014,6 +1022,7 @@ int Engine::pickColor(float cx, float cy, std::uint32_t* outArgb) {
                 continue;
             }
             tileStore_->read(bKey, scratchTileB_.data());
+            applyLayerMask(bKey, scratchTileB_.data());
             baseA = scratchTileB_[pxOff + 3u];
             if (baseA == 0u) {
                 continue;
@@ -1021,6 +1030,7 @@ int Engine::pickColor(float cx, float cy, std::uint32_t* outArgb) {
         }
 
         tileStore_->read(key, scratchTileA_.data());
+        applyLayerMask(key, scratchTileA_.data());
         std::uint8_t sr = scratchTileA_[pxOff + 0u];
         std::uint8_t sg = scratchTileA_[pxOff + 1u];
         std::uint8_t sb = scratchTileA_[pxOff + 2u];
@@ -2328,7 +2338,8 @@ int Engine::exportOra(const char* path) {
 
         auto src = std::make_unique<EngineLayerTileSource>(
             cw, ch, *tileStore_, static_cast<std::uint16_t>(layer.id),
-            clipped, baseVisible, baseLid);
+            clipped, baseVisible, baseLid,
+            [this](TileKey key, std::uint8_t* pixels) { applyLayerMask(key, pixels); });
 
         formats::OraLayerExport entry;
         entry.name = layer.name.empty() ? ("Calque " + std::to_string(i + 1)) : layer.name;
@@ -2416,6 +2427,7 @@ int Engine::exportPsd(const char* path) {
                         const TileKey k = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
                         if (tileStore_->state(k) == TileState::Empty) continue;
                         tileStore_->read(k, tpx.data());
+                        applyLayerMask(k, tpx.data());
                         const int rx0 = std::max(lLeft, tx * kTileSize);
                         const int rx1 = std::min(lLeft + lw, (tx + 1) * kTileSize);
                         for (int cy = ry0; cy < ry1; ++cy) {
@@ -3828,6 +3840,7 @@ int Engine::duplicateLayer(int id) {
     if (srcIdx < 0) {
         return ES_ERR_ARGUMENT;
     }
+    if (hasLayerMask(id) == 1) return ES_ERR_STATE;
     const LayerState& src = layers_[static_cast<std::size_t>(srcIdx)];
 
     ForkLayerRecord rec;
@@ -3894,6 +3907,7 @@ int Engine::mergeLayerDown(int id) {
     if (idx <= 0) {
         return ES_ERR_STATE;
     }
+    if (hasLayerMask(id) == 1 || hasLayerMask(static_cast<int>(layers_[idx - 1].id)) == 1) return ES_ERR_STATE;
     LayerExtraRecord rec{1u, static_cast<std::uint32_t>(id)};
     std::uint64_t seq = 0;
     const int jrc = appendJournal(RecordType::LAYER_EXTRA, encodeLayerExtra(rec), &seq);
