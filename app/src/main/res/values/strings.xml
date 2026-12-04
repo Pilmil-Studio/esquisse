@@ -680,7 +680,8 @@
     <string name="paper_texture_fine">Fine grain</string>
     <string name="paper_texture_watercolor">Watercolour</string>
     <string name="paper_grain_fmt">Grain: %1$.1f %%</string>
-    <string name="paper_texture_desc">Changes how the paper looks on screen. Textured brushes keep their own grain.</string>
+    <string name="paper_reset_grain">Reset paper grain</string>
+    <string name="paper_texture_desc">Changes the paper on screen and in PNG and PDF exports with paper. Textured brushes keep their own grain.</string>
     <string name="palette_sort_hue">Sort by hue</string>
     <string name="palette_sort_lightness">Sort from dark to light</string>
     <string name="palette_dedupe">Remove duplicates</string>

@@ -476,7 +476,7 @@ fun EsquisseApp(
                 onExportCarnetPdf = { carnet, uri ->
                     withContext(Dispatchers.IO) {
                         val bands = HeadlessSheetBands.orderedSheets(repository, carnet.meta.id).map { sheet ->
-                            HeadlessSheetBands(sheet.dir.absolutePath).let { PdfSheetInput(sheet.meta.title, it) }
+                            HeadlessSheetBands(sheet).let { PdfSheetInput(sheet.meta.title, it) }
                         }.filter { it.source.width > 0 }
                         runCatching { PdfNotebookExporter().exportToUri(context, uri, carnet.meta.title, bands) }.isSuccess
                     }
