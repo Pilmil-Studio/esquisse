@@ -296,7 +296,8 @@ data class UserPrefsData(
                     adj.scatter?.toString() ?: "",
                     adj.tiltResponse?.toString() ?: "",
                     adj.fixedAspect?.toString() ?: "",
-                    if (adj.dryTip) "1" else "",
+                    if (adj.tipShape == BrushTipShape.DRY) "1" else "",
+                    adj.tipShape?.takeUnless { it == BrushTipShape.DRY }?.wireName.orEmpty(),
                 ).joinToString(",")
             }
 
@@ -315,7 +316,8 @@ data class UserPrefsData(
                         scatter = parts.getOrNull(5)?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0f, 4f),
                         tiltResponse = parts.getOrNull(6)?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0f, 1f),
                         fixedAspect = parts.getOrNull(7)?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0.05f, 1f),
-                        dryTip = parts.getOrNull(8) == "1",
+                        tipShape = BrushTipShape.fromWire(parts.getOrNull(9))
+                            ?: BrushTipShape.DRY.takeIf { parts.getOrNull(8) == "1" },
                     )
                     if (adj.isDefault) null else id to adj
                 }

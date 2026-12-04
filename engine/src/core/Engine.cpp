@@ -519,7 +519,7 @@ CanvasRect Engine::computeDabBounds(const Dab* dabs, int n) const noexcept {
     int x1 = 0;
     int y1 = 0;
     for (int i = 0; i < n; ++i) {
-        const float r = std::max(1.0f, dabs[i].radius) + 2.0f;
+        const float r = std::max(1.0f, dabBoundsRadius(dabs[i])) + 2.0f;
         const int dx0 = static_cast<int>(std::floor(dabs[i].x - r));
         const int dy0 = static_cast<int>(std::floor(dabs[i].y - r));
         const int dx1 = static_cast<int>(std::ceil(dabs[i].x + r));
@@ -1698,7 +1698,7 @@ void Engine::collectTouchedTiles(const std::vector<Dab>& dabs,
     const int cw = static_cast<int>(canvasW);
     const int ch = static_cast<int>(canvasH);
     for (const Dab& d : dabs) {
-        const float r = std::max(1.0f, d.radius) + 2.0f;
+        const float r = std::max(1.0f, dabBoundsRadius(d)) + 2.0f;
         const int x0 = std::clamp(static_cast<int>(std::floor(d.x - r)), 0, cw);
         const int y0 = std::clamp(static_cast<int>(std::floor(d.y - r)), 0, ch);
         const int x1 = std::clamp(static_cast<int>(std::ceil(d.x + r)), 0, cw);
