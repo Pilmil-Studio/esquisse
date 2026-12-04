@@ -29,6 +29,7 @@ import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.library.LibraryRepository
 import fr.pilmil.esquisse.library.LayerFolder
 import fr.pilmil.esquisse.library.PaperTexture
+import fr.pilmil.esquisse.library.groupHiddenLayerIds
 import fr.pilmil.esquisse.prefs.UserPrefsData
 import fr.pilmil.esquisse.timelapse.TimelapseEncoder
 import fr.pilmil.esquisse.timelapse.TimelapseFrameSource
@@ -161,8 +162,12 @@ class AtelierController(
         quickShape = quick
         stabilizationPct = stabilization
         view.mirror = initial.mirror
-        view.engineSetup = { e -> applyTo(e) }
-        view.runOnEngine(redraw = true) { applyTo(it) }
+        val setup: (EsquisseEngine) -> Unit = { e ->
+            applyTo(e)
+            e.layerSetGroupHidden(hiddenFolderLayerIds)
+        }
+        view.engineSetup = setup
+        view.runOnEngine(redraw = true, block = setup)
         refreshLayers()
     }
 
@@ -183,6 +188,8 @@ class AtelierController(
         if (initialMeta.paperGrain >= 0f) initialMeta.paperGrain else DisplayOptions.PAPER_GRAIN,
     )
         private set
+
+    fun resetPaperGrain() = selectPaperTexture(PaperTexture.DRAWING)
 
     fun selectPaperTexture(t: PaperTexture) {
         paperTexture = t
@@ -414,6 +421,12 @@ class AtelierController(
     var layerFolders by mutableStateOf(initialMeta.layerFolders)
         private set
 
+    @Volatile private var hiddenFolderLayerIds = layerFolders.groupHiddenLayerIds()
+
+    fun toggleLayerFolderVisibility(id: String) {
+        saveLayerFolders(layerFolders.map { if (it.id == id) it.copy(hidden = !it.hidden) else it })
+    }
+
     fun createLayerFolder(name: String): String? {
         val clean = name.trim().take(60)
         if (clean.isEmpty()) return null
@@ -425,6 +438,11 @@ class AtelierController(
     fun renameLayerFolder(id: String, name: String) {
         val clean = name.trim().take(60)
         if (clean.isNotEmpty()) saveLayerFolders(layerFolders.map { if (it.id == id) it.copy(name = clean) else it })
+    }
+
+    fun copyFolderComposite(folder: LayerFolder) {
+        val members = layers.filter { it.id in folder.layerIds }.map { it.id }.toIntArray()
+        layerOp(success = R.string.fb_folder_composite) { it.layerCopyGroup(members, folder.name) }
     }
 
     fun removeLayerFolder(id: String) {
@@ -442,6 +460,14 @@ class AtelierController(
     private fun saveLayerFolders(folders: List<LayerFolder>) {
         if (folders == layerFolders) return
         layerFolders = folders
+        val hidden = folders.groupHiddenLayerIds()
+        if (!hiddenFolderLayerIds.contentEquals(hidden)) {
+            hiddenFolderLayerIds = hidden
+            view.runOnEngine(redraw = true) { e ->
+                val rc = e.layerSetGroupHidden(hidden)
+                if (rc < 0) postMain { report(rc) }
+            }
+        }
         ioScope.launch(start = CoroutineStart.UNDISPATCHED) {
             folderWriteLock.withLock {
                 withContext(Dispatchers.IO) { repo.saveLayerFolders(feuillet.dir, folders) }
@@ -497,6 +523,8 @@ class AtelierController(
                     val e = EsquisseEngine(HEADLESS_BUDGET, size.first, size.second, 1f, headless = true)
                     try {
                         if (!e.isCreated || e.docOpen(sheetDir.absolutePath) != EsquisseConstants.ES_OK) return@runCatching null
+                        val meta = repo.readFeuilletMeta(sheetDir)
+                        e.layerSetGroupHidden(meta.layerFolders.groupHiddenLayerIds())
                         val raw = ByteArray(maxSide * maxSide * 4)
                         val dims = e.renderThumbnail(maxSide, raw) ?: return@runCatching null
                         val px = IntArray(dims.first * dims.second)
@@ -871,20 +899,38 @@ class AtelierController(
         busyLabel = str(R.string.busy_variant)
         scope.launch {
             val title = str(R.string.variant_title_fmt).format(feuillet.meta.title)
-            val sheet = sheetOps.createVariantSheet(
+            val draft = sheetOps.prepareVariantSheet(
                 feuillet, title, view.canvasWidthPx, view.canvasHeightPx,
                 step = step, branchBase = str(R.string.variant_branch_base),
             )
-            if (sheet == null) {
+            if (draft == null) {
                 busyLabel = null
                 report(EsquisseConstants.ES_ERR_IO)
                 return@launch
             }
             view.runOnEngine { e ->
-                val rc = e.historyFork(step, sheet.dir.absolutePath)
+                val rc = e.historyFork(step, draft.dir.absolutePath)
                 postMain {
-                    if (rc >= 0) {
-                        busyLabel = null
+                    scope.launch variantResult@{
+                        var published: FeuilletEntry? = null
+                        try {
+                            if (rc >= 0) published = sheetOps.publishVariant(draft)
+                        } catch (_: java.io.IOException) {
+                            report(EsquisseConstants.ES_ERR_IO)
+                            return@variantResult
+                        } finally {
+                            if (published == null) {
+                                withContext(kotlinx.coroutines.NonCancellable) {
+                                    sheetOps.discardVariantDraft(draft)
+                                }
+                            }
+                            busyLabel = null
+                        }
+                        val sheet = published
+                        if (sheet == null) {
+                            report(if (rc < 0) rc else EsquisseConstants.ES_ERR_IO)
+                            return@variantResult
+                        }
                         ArrivalMessages.post(
                             context.getString(
                                 R.string.fb_variant_created_fmt,
@@ -893,12 +939,6 @@ class AtelierController(
                             ),
                         )
                         onOpenSheet(sheet)
-                    } else {
-                        scope.launch {
-                            sheetOps.discardSheet(sheet)
-                            busyLabel = null
-                            report(rc)
-                        }
                     }
                 }
             }
@@ -937,7 +977,7 @@ class AtelierController(
                     val source: BandSource = if (sheet.meta.id == feuillet.meta.id) {
                         MainEngineBands(view.canvasWidthPx, view.canvasHeightPx)
                     } else {
-                        HeadlessSheetBands(sheet.dir.absolutePath)
+                        HeadlessSheetBands(sheet)
                     }
                     PdfSheetInput(sheet.meta.title, source)
                 }.filter { it.source.width > 0 }

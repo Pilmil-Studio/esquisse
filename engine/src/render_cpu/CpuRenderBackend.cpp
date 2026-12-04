@@ -259,10 +259,11 @@ void CpuRenderBackend::stampWet(const Dab* dabs, int n) {
             continue;
         }
         const float clampedFlow = std::clamp(dab.flow, 0.0f, 1.0f);
-        const int x0 = std::max(0, static_cast<int>(std::floor(dab.x - dab.radius)));
-        const int y0 = std::max(0, static_cast<int>(std::floor(dab.y - dab.radius)));
-        const int x1 = std::min(canvasW_, static_cast<int>(std::ceil(dab.x + dab.radius)));
-        const int y1 = std::min(canvasH_, static_cast<int>(std::ceil(dab.y + dab.radius)));
+        const float reach = dabBoundsRadius(dab);
+        const int x0 = std::max(0, static_cast<int>(std::floor(dab.x - reach)));
+        const int y0 = std::max(0, static_cast<int>(std::floor(dab.y - reach)));
+        const int x1 = std::min(canvasW_, static_cast<int>(std::ceil(dab.x + reach)));
+        const int y1 = std::min(canvasH_, static_cast<int>(std::ceil(dab.y + reach)));
         if (x0 >= x1 || y0 >= y1) {
             continue;
         }
@@ -750,10 +751,11 @@ void CpuRenderBackend::stampDirect(const Dab* dabs, int n, const DirectParams& p
             continue;
         }
         const float clampedFlow = std::clamp(dab.flow, 0.0f, 1.0f);
-        const int x0 = std::max(0, static_cast<int>(std::floor(dab.x - dab.radius)));
-        const int y0 = std::max(0, static_cast<int>(std::floor(dab.y - dab.radius)));
-        const int x1 = std::min(canvasW_, static_cast<int>(std::ceil(dab.x + dab.radius)));
-        const int y1 = std::min(canvasH_, static_cast<int>(std::ceil(dab.y + dab.radius)));
+        const float reach = dabBoundsRadius(dab);
+        const int x0 = std::max(0, static_cast<int>(std::floor(dab.x - reach)));
+        const int y0 = std::max(0, static_cast<int>(std::floor(dab.y - reach)));
+        const int x1 = std::min(canvasW_, static_cast<int>(std::ceil(dab.x + reach)));
+        const int y1 = std::min(canvasH_, static_cast<int>(std::ceil(dab.y + reach)));
         if (x0 >= x1 || y0 >= y1) {
             continue;
         }
@@ -930,6 +932,7 @@ void CpuRenderBackend::drawScreenOnlyDab(const Dab& dab, const double invView[9]
     if (dab.radius <= 0.0f || dab.flow <= 0.0f) {
         return;
     }
+    const float reach = dabBoundsRadius(dab);
     if (style_.erase && style_.alphaLock) {
         return;
     }
@@ -938,10 +941,10 @@ void CpuRenderBackend::drawScreenOnlyDab(const Dab& dab, const double invView[9]
     int dabSx1 = 0;
     int dabSy1 = 0;
     computeScreenBounds(view,
-                        static_cast<double>(dab.x - dab.radius),
-                        static_cast<double>(dab.y - dab.radius),
-                        static_cast<double>(dab.x + dab.radius),
-                        static_cast<double>(dab.y + dab.radius),
+                        static_cast<double>(dab.x - reach),
+                        static_cast<double>(dab.y - reach),
+                        static_cast<double>(dab.x + reach),
+                        static_cast<double>(dab.y + reach),
                         screenW_, screenH_, dabSx0, dabSy0, dabSx1, dabSy1);
     const int bx0 = std::max(sx0, dabSx0);
     const int by0 = std::max(sy0, dabSy0);

@@ -74,15 +74,43 @@ class LibraryRepositoryTest {
         val sheet = repo.createFeuillet(carnet.meta.id, "Feuille")!!
         assertEquals(emptyList<LayerFolder>(), repo.readFeuilletMeta(sheet.dir).layerFolders)
 
-        val folders = listOf(LayerFolder("decor", "Décor", listOf(1, 4)), LayerFolder("color", "Couleur", emptyList()))
+        val folders = listOf(
+            LayerFolder("decor", "Décor", listOf(1, 4), hidden = true),
+            LayerFolder("color", "Couleur", listOf(5)),
+        )
         repo.saveLayerFolders(sheet.dir, folders)
         val copy = repo.duplicateFeuillet(carnet.meta.id, sheet.meta.id, "copie")!!
         assertEquals(folders, repo.readFeuilletMeta(sheet.dir).layerFolders)
         assertEquals(folders, repo.readFeuilletMeta(copy.dir).layerFolders)
+        assertEquals(listOf(1, 4), copy.meta.layerFolders.groupHiddenLayerIds().toList())
 
         repo.saveLayerFolders(copy.dir, emptyList())
         assertEquals(folders, repo.readFeuilletMeta(sheet.dir).layerFolders)
         assertEquals(emptyList<LayerFolder>(), repo.readFeuilletMeta(copy.dir).layerFolders)
+    }
+
+    @Test
+    fun variantAppearsOnlyAfterTheForkAndKeepsCurrentPaperSettings() {
+        val repo = LibraryRepository(tempFolder.root)
+        val carnet = repo.createCarnet("Carnet")
+        val source = repo.createFeuillet(carnet.meta.id, "Original")!!
+        repo.saveFeuilletPaper(source.dir, 0.08f, PaperTexture.WATERCOLOR.code)
+
+        val draft = repo.prepareVariant(source, "Essai", 128, 256, 3, "Variante")!!
+        assertEquals(listOf(source.meta.id), repo.listFeuillets(carnet.meta.id).map { it.meta.id })
+        assertEquals(null, repo.publishVariant(draft))
+        File(draft.dir, "state.bin").writeText("état natif simulé")
+        val result = repo.publishVariant(draft)!!
+        assertFalse(draft.dir.exists())
+        assertTrue(File(result.dir, "state.bin").isFile)
+        val metadata = repo.findFeuillet(carnet.meta.id, result.meta.id)!!.meta
+        assertEquals(source.meta.id, metadata.parentId)
+        assertEquals(3, metadata.forkStep)
+        assertEquals(0.08f, metadata.paperGrain, 1e-5f)
+        assertEquals(PaperTexture.WATERCOLOR.code, metadata.paperTexture)
+
+        repo.saveFeuilletPaper(result.dir, 0f, PaperTexture.SMOOTH.code)
+        assertEquals(0.08f, repo.readFeuilletMeta(source.dir).paperGrain, 1e-5f)
     }
 
     @Test

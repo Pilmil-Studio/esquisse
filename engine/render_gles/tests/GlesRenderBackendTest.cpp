@@ -222,12 +222,12 @@ void expectTilesNear(const std::vector<std::uint8_t>& actual,
                      const std::vector<std::uint8_t>& expected,
                      int tolerance,
                      const char* label) {
-    ASSERT_EQ(actual.size(), kTileBytes);
-    ASSERT_EQ(expected.size(), kTileBytes);
+    ASSERT_FALSE(actual.empty());
+    ASSERT_EQ(actual.size(), expected.size());
     int maxDiff = 0;
     int mismatchCount = 0;
     std::size_t firstBadIdx = 0;
-    for (std::size_t i = 0; i < kTileBytes; ++i) {
+    for (std::size_t i = 0; i < actual.size(); ++i) {
         const int diff = std::abs(static_cast<int>(actual[i]) - static_cast<int>(expected[i]));
         if (diff > maxDiff) {
             maxDiff = diff;
@@ -458,6 +458,49 @@ TEST_F(GlesRenderBackendTest, DryBrushDabsMatchCpuReference) {
     gles_->commitWet(CanvasRect{0, 0, 256, 256});
     cpu.commitWet(CanvasRect{0, 0, 256, 256});
     expectTilesNear(readTileBlocking(0, 0), extractCpuTile(cpu, 0, 0), 2, "Pointe sèche");
+}
+
+TEST_F(GlesRenderBackendTest, AngledCornerDabsMatchCpuAcrossTileBoundary) {
+    constexpr int width = 300;
+    constexpr int height = 256;
+    ASSERT_TRUE(gles_->init(width, height));
+    CpuRenderBackend cpu;
+    ASSERT_TRUE(cpu.init(width, height));
+    cpu.setScreenSize(width, height);
+
+    StrokeStyle style{};
+    style.rgba = 0xFF334455u;
+    style.hardness = 0.9f;
+    gles_->beginStroke(style);
+    cpu.beginStroke(style);
+
+    const Dab dabs[] = {
+        {232.5f, 60.5f, 22.0f, 0.8f, 0.785398f, 1.0f, static_cast<std::uint8_t>(TipShape::SquarePastel)},
+        {232.5f, 170.5f, 22.0f, 0.8f, 0.785398f, 1.0f, static_cast<std::uint8_t>(TipShape::FlatBristles)},
+    };
+
+    OffscreenTarget target;
+    ASSERT_TRUE(target.create(width, height));
+    glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+    glViewport(0, 0, width, height);
+    const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    gles_->present(identity, CanvasRect{}, dabs, 2);
+    cpu.present(identity, CanvasRect{}, dabs, 2);
+    expectTilesNear(target.readTopDown(), cpu.screen(), 4, "Aperçu des pointes angulaires");
+
+    gles_->stampWet(dabs, 2);
+    cpu.stampWet(dabs, 2);
+    gles_->commitWet(CanvasRect{0, 0, width, height});
+    cpu.commitWet(CanvasRect{0, 0, width, height});
+    expectTilesNear(readTileBlocking(0, 0), extractCpuTile(cpu, 0, 0), 2, "Pointes angulaires");
+    const auto right = readTileBlocking(1, 0);
+    expectTilesNear(right, extractCpuTile(cpu, 1, 0), 2, "Coins dans la tuile voisine");
+    EXPECT_GT(right[(60 * kTileWidth + 2) * 4 + 3], 0);
+    bool flatCornerCrossesBoundary = false;
+    for (int y = 160; y < 181; ++y) {
+        flatCornerCrossesBoundary |= right[(y * kTileWidth) * 4 + 3] != 0;
+    }
+    EXPECT_TRUE(flatCornerCrossesBoundary);
 }
 
 TEST_F(GlesRenderBackendTest, Stacked500DabsAtSameSpotFlow03And005) {

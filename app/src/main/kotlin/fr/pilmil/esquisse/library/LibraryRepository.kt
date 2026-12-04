@@ -316,6 +316,61 @@ class LibraryRepository(
 
     // ---- Variantes (branches) ----
 
+    /** Prépare la variante dans un dossier masqué le temps que le moteur écrive son document. */
+    fun prepareVariant(
+        from: FeuilletEntry,
+        title: String,
+        width: Int,
+        height: Int,
+        step: Int,
+        branchBase: String,
+    ): FeuilletEntry? = synchronized(VIEW_LOCK) {
+        val source = findFeuillet(from.carnetId, from.meta.id) ?: return@synchronized null
+        val carnetDir = source.dir.parentFile ?: return@synchronized null
+        val now = clockMs()
+        val id = uniqueId("feuillet", carnetDir)
+        val dir = File(carnetDir, "$VARIANT_DRAFT_PREFIX$id")
+        if (!dir.mkdir()) return@synchronized null
+        val siblings = listFeuillets(carnetDir)
+        val branch = if (branchBase.isBlank()) null else SheetOrganizer.nextBranchName(siblings, source.meta.id, branchBase)
+        val meta = FeuilletMeta(
+            id = id,
+            title = title.trim().ifEmpty { DEFAULT_FEUILLET_TITLE },
+            paperColorArgb = source.meta.paperColorArgb,
+            gridType = source.meta.gridType,
+            widthPx = width.coerceAtLeast(0),
+            heightPx = height.coerceAtLeast(0),
+            createdAtMs = now,
+            updatedAtMs = now,
+            parentId = source.meta.id,
+            forkStep = step.coerceAtLeast(0),
+            branchName = branch?.take(60),
+            paperGrain = source.meta.paperGrain,
+            paperTexture = source.meta.paperTexture,
+        )
+        FeuilletEntry(from.carnetId, meta, dir, File(dir, THUMB_FILE))
+    }
+
+    /** Publie le feuillet complet par un renommage dans le même carnet. */
+    fun publishVariant(draft: FeuilletEntry): FeuilletEntry? = synchronized(VIEW_LOCK) {
+        val carnetDir = draft.dir.parentFile ?: return@synchronized null
+        val parentId = draft.meta.parentId ?: return@synchronized null
+        val target = File(carnetDir, draft.meta.id)
+        if (draft.dir.name != "$VARIANT_DRAFT_PREFIX${draft.meta.id}" ||
+            !File(draft.dir, "state.bin").isFile || target.exists() ||
+            !File(carnetDir, parentId).isDirectory
+        ) return@synchronized null
+
+        writeFeuilletMeta(draft.dir, draft.meta)
+        touchCarnet(carnetDir, draft.meta.updatedAtMs)
+        Files.move(draft.dir.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        draft.copy(dir = target, thumbFile = File(target, THUMB_FILE))
+    }
+
+    fun discardVariantDraft(draft: FeuilletEntry) {
+        if (draft.dir.name == "$VARIANT_DRAFT_PREFIX${draft.meta.id}") draft.dir.deleteRecursively()
+    }
+
     /** Marque [feuilletId] comme variante de [parentId], partie de l'étape [forkStep], sous le nom [branchName]. */
     fun setVariantInfo(carnetId: String, feuilletId: String, parentId: String?, forkStep: Int, branchName: String?): FeuilletMeta? =
         editFeuillet(carnetId, feuilletId, touch = false) {
@@ -510,7 +565,10 @@ class LibraryRepository(
             val id = (entry["id"] as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val name = (entry["name"] as? String)?.trim()?.take(60)?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             if (!folders.add(id)) return@mapNotNull null
-            LayerFolder(id, name, intList(entry["layers"]).filter { it > 0 && assigned.add(it) })
+            LayerFolder(
+                id, name, intList(entry["layers"]).filter { it in 1..0xFFFE && assigned.add(it) },
+                hidden = entry["hidden"] == true,
+            )
         }.orEmpty()
     }
 
@@ -603,7 +661,9 @@ class LibraryRepository(
                 meta.branchName?.let { put("branchName", it) }
                 if (meta.lockedLayers.isNotEmpty()) put("lockedLayers", meta.lockedLayers)
                 if (meta.layerFolders.isNotEmpty()) {
-                    put("layerFolders", meta.layerFolders.map { mapOf("id" to it.id, "name" to it.name, "layers" to it.layerIds) })
+                    put("layerFolders", meta.layerFolders.map {
+                        mapOf("id" to it.id, "name" to it.name, "layers" to it.layerIds, "hidden" to it.hidden)
+                    })
                 }
                 if (meta.timelapseHiddenLayers.isNotEmpty()) put("timelapseHiddenLayers", meta.timelapseHiddenLayers)
                 if (meta.paperGrain >= 0f) put("paperGrain", meta.paperGrain.toDouble())
@@ -636,6 +696,7 @@ class LibraryRepository(
     companion object {
         const val CARNETS_DIR = "carnets"
         private val VIEW_LOCK = Any()
+        private const val VARIANT_DRAFT_PREFIX = ".variante-"
         const val META_FILE = "meta.json"
         const val THUMB_FILE = "thumb.png"
         const val DEFAULT_CARNET_TITLE = "My notebook"

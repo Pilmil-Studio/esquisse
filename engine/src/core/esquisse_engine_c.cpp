@@ -114,6 +114,10 @@ int es_layer_set_props(es_engine* e, int id, float opacity, int blend_mode,
     });
 }
 
+int es_layer_set_group_hidden(es_engine* e, const int32_t* layer_ids, int count) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.setGroupHiddenLayers(layer_ids, count); });
+}
+
 int es_stroke_begin(es_engine* e, int brush, float base_radius, uint32_t color, float opacity,
                     uint64_t seed, const float view_screen_to_canvas[9], const es_raw_sample* first) {
     return guardCall(e, [=](esquisse::Engine& eng) {
@@ -460,6 +464,10 @@ int es_export_animation_gif(es_engine* e, const char* path, int max_side,
     return guardCall(e, [=](esquisse::Engine& eng) {
         return eng.exportAnimationGif(path, max_side, frame_layer_ids, frame_count, bg_layer_id, fps);
     });
+}
+
+int es_layer_copy_group(es_engine* e, const int32_t* ids, int count, const char* name) {
+    return guardCall(e, [&](esquisse::Engine& eng) { return eng.copyLayerGroup(ids, count, name); });
 }
 
 int es_layer_duplicate(es_engine* e, int id) {

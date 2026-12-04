@@ -52,7 +52,11 @@
     <string name="brush_editor_advanced">Advanced settings</string>
     <string name="brush_editor_scatter">Scatter</string>
     <string name="brush_editor_tilt">Tilt response</string>
-    <string name="brush_editor_dry_tip">Dry brush tip</string>
+    <string name="brush_editor_tip">Tip shape</string>
+    <string name="brush_tip_default">Preset</string>
+    <string name="brush_tip_flat">Flat bristles</string>
+    <string name="brush_tip_square">Square pastel</string>
+    <string name="brush_editor_dry_tip">Dry</string>
     <string name="brush_editor_aspect">Flatness</string>
     <string name="brush_editor_reset">Reset to defaults</string>
     <string name="brush_action_edit">Edit</string>
@@ -252,8 +256,13 @@
     <string name="layer_clip">Clipping</string>
     <string name="layer_opacity_fmt">Opacity %d%%</string>
     <string name="layer_drag">Move the layer</string>
+    <string name="layer_folder_composite">Create composite layer</string>
+    <string name="layer_folder_composite_sequence">Put the layers next to each other, with clipping bases in the folder.</string>
+    <string name="fb_folder_composite">Composite created as a hidden layer</string>
     <string name="layer_folders_all">All layers</string>
     <string name="layer_folder_new">New folder</string>
+    <string name="layer_folder_hide">Hide folder</string>
+    <string name="layer_folder_show">Show folder</string>
     <string name="layer_folder_edit">Edit folder</string>
     <string name="layer_folder_name">Folder name</string>
     <string name="layer_folder_remove">Remove folder and keep layers</string>
@@ -689,7 +698,8 @@
     <string name="paper_texture_fine">Fine grain</string>
     <string name="paper_texture_watercolor">Watercolour</string>
     <string name="paper_grain_fmt">Grain: %1$.1f %%</string>
-    <string name="paper_texture_desc">Changes how the paper looks on screen. Textured brushes keep their own grain.</string>
+    <string name="paper_reset_grain">Reset paper grain</string>
+    <string name="paper_texture_desc">Changes the paper on screen and in PNG and PDF exports with paper. Textured brushes keep their own grain.</string>
     <string name="palette_sort_hue">Sort by hue</string>
     <string name="palette_sort_lightness">Sort from dark to light</string>
     <string name="palette_dedupe">Remove duplicates</string>
