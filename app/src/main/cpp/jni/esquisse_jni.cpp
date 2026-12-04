@@ -860,7 +860,9 @@ ES_JNI(jint, nativeLayerSetGroupHidden)(JNIEnv* env, jobject, jlong handle, jint
     return es_layer_set_group_hidden(e, members.data(), count);
 }
 
-ES_JNI(jint, nativeLayerCopyGroup)(JNIEnv* env, jobject, jlong handle, jintArray ids, jstring name) {
+ES_JNI(jint, nativeLayerCopyGroup)(
+    JNIEnv* env, jobject, jlong handle, jintArray ids, jstring name, jfloat opacity, jint blendMode
+) {
     es_engine* e = engineOf(handle);
     std::string utf8;
     if (e == nullptr || ids == nullptr || !readString(env, name, utf8)) return ES_ERR_ARGUMENT;
@@ -869,7 +871,7 @@ ES_JNI(jint, nativeLayerCopyGroup)(JNIEnv* env, jobject, jlong handle, jintArray
     std::vector<jint> members(static_cast<std::size_t>(count));
     env->GetIntArrayRegion(ids, 0, count, members.data());
     if (env->ExceptionCheck()) return ES_ERR_ARGUMENT;
-    return es_layer_copy_group(e, members.data(), count, utf8.c_str());
+    return es_layer_copy_group_with_props(e, members.data(), count, utf8.c_str(), opacity, blendMode);
 }
 
 ES_JNI(jint, nativeLayerDuplicate)(JNIEnv*, jobject, jlong handle, jint id) {

@@ -479,7 +479,12 @@ int es_export_animation_gif(es_engine* e, const char* path, int max_side,
 }
 
 int es_layer_copy_group(es_engine* e, const int32_t* ids, int count, const char* name) {
-    return guardCall(e, [&](esquisse::Engine& eng) { return eng.copyLayerGroup(ids, count, name); });
+    return es_layer_copy_group_with_props(e, ids, count, name, 1.0f, ES_BLEND_NORMAL);
+}
+
+int es_layer_copy_group_with_props(es_engine* e, const int32_t* ids, int count, const char* name,
+                                   float opacity, int blend_mode) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.copyLayerGroup(ids, count, name, opacity, blend_mode); });
 }
 
 int es_layer_duplicate(es_engine* e, int id) {

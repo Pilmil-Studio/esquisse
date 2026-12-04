@@ -270,6 +270,9 @@ int  es_export_animation_gif(es_engine* e, const char* path, int max_side,
 
 /* --- Actions complémentaires sur les calques (v2.6, 2 déc. 2026) ------------------------------- */
 int  es_layer_copy_group(es_engine* e, const int32_t* ids, int count, const char* name);
+/* Règle l’opacité et la fusion de la copie, créée masquée. Les calques sources gardent leurs propriétés. */
+int  es_layer_copy_group_with_props(es_engine* e, const int32_t* ids, int count, const char* name,
+                                    float opacity, int blend_mode);
 int  es_layer_duplicate(es_engine* e, int id);
 int  es_layer_merge_down(es_engine* e, int id);
 int  es_set_reference_layer(es_engine* e, int id);
