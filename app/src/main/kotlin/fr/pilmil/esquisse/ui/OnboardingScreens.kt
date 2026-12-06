@@ -46,6 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -238,7 +239,8 @@ fun SandboxPillsOverlay(
         R.string.sandbox_step_undo to state.hasUndoneTwoFingers,
         R.string.sandbox_step_transform to state.hasTransformedCanvas,
     )
-    var collapsed by rememberSaveable { mutableStateOf(false) }
+    val compactByDefault = LocalConfiguration.current.screenWidthDp < 600
+    var collapsed by rememberSaveable { mutableStateOf(compactByDefault) }
     val doneCount = steps.count { it.second }
     if (collapsed) {
         Surface(

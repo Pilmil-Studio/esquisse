@@ -1243,17 +1243,26 @@ int overlapCutCount(const BrushSample* samples, int n, const QuickShapeParams& p
     if (total <= 0.0 || diag <= 0.0) {
         return n;
     }
-    const double thresh = std::max(static_cast<double>(params.closureMinPx), 0.6 * params.closureRatio * diag);
+    const double thresh = std::max(
+        static_cast<double>(params.closureMinPx),
+        static_cast<double>(params.closureRatio) * diag);
+    int headEnd = 1;
+    while (headEnd < n / 10 && cum[static_cast<std::size_t>(headEnd)] <= 0.12 * diag) {
+        ++headEnd;
+    }
     int best = -1;
     double bestDist = 1e300;
     bool inside = false;
-    for (int i = 1; i < n; ++i) {
+    for (int i = headEnd; i < n; ++i) {
         // Le retour au départ n'a de sens qu'après avoir fait le tour : plus de 1,8 diagonale parcourue.
         if (cum[static_cast<std::size_t>(i)] < 1.8 * diag) {
             continue;
         }
-        const double d = std::hypot(static_cast<double>(samples[i].x) - samples[0].x,
-                                    static_cast<double>(samples[i].y) - samples[0].y);
+        double d = 1e300;
+        for (int j = 0; j < headEnd; ++j) {
+            d = std::min(d, std::hypot(static_cast<double>(samples[i].x) - samples[j].x,
+                                       static_cast<double>(samples[i].y) - samples[j].y));
+        }
         if (d <= thresh) {
             inside = true;
             if (d < bestDist) {
@@ -1271,15 +1280,17 @@ int overlapCutCount(const BrushSample* samples, int n, const QuickShapeParams& p
 
 QuickShapeResult detectQuickShape(const BrushSample* samples, int n, const QuickShapeParams& params) {
     QuickShapeResult res = detectQuickShapeImpl(samples, n, params);
-    if (res.type != QuickShapeType::None || samples == nullptr) {
+    if (samples == nullptr) {
         return res;
     }
-    // Retour d'essai : une forme fermée tracée en dépassant son point de départ n'était plus reconnue.
-    const int cut = overlapCutCount(samples, n, params);
-    if (cut < n) {
-        res = detectQuickShapeImpl(samples, cut, params);
-        if (!res.closed) {
-            return {};
+    if (res.type == QuickShapeType::None || !res.closed) {
+        // Retour d'essai : une forme fermée tracée en dépassant ou en repassant sur son début doit rester prioritaire.
+        const int cut = overlapCutCount(samples, n, params);
+        if (cut < n) {
+            const QuickShapeResult closedRes = detectQuickShapeImpl(samples, cut, params);
+            if (closedRes.type != QuickShapeType::None && closedRes.closed) {
+                return closedRes;
+            }
         }
     }
     return res;

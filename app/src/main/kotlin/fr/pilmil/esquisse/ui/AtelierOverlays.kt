@@ -44,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -660,7 +661,8 @@ private fun HelpItem(title: Int, body: Int) {
 /** Bulle d'astuce affichée une seule fois : « Compris » la range, « En savoir plus » ouvre l'aide. */
 @Composable
 fun TipBubble(text: String, onDismiss: () -> Unit, onMore: (() -> Unit)? = null, modifier: Modifier = Modifier) {
-    var collapsed by rememberSaveable(text) { mutableStateOf(false) }
+    val compactByDefault = LocalConfiguration.current.screenWidthDp < 600
+    var collapsed by rememberSaveable(text) { mutableStateOf(compactByDefault) }
     if (collapsed) {
         Surface(
             color = EsquisseColors.StudioFloatingBg,

@@ -19,7 +19,7 @@ object EsquisseConstants {
     const val HISTORY_CAN_REDO = 2
 
     /** Immobilité (ms) après avoir tracé pour que QuickShape reconnaisse la forme (miroir de ES_QUICKSHAPE_HOLD_MS). */
-    const val QUICKSHAPE_HOLD_MS = 500
+    const val QUICKSHAPE_HOLD_MS = 350
 
     const val BRUSH_PENCIL = 0
     const val BRUSH_PEN = 1

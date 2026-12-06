@@ -322,7 +322,7 @@ int  es_idle(es_engine* e, int budget_us);
 
 /* --- QuickShape en direct (v2.4) ------------------------------------------------------------------ */
 /* Immobilité (ms) après avoir tracé pour que la forme soit reconnue : une seule valeur pour le moteur et l'appli. */
-enum { ES_QUICKSHAPE_HOLD_MS = 500 };
+enum { ES_QUICKSHAPE_HOLD_MS = 350 };
 /* 0 = aucune forme active, 1 = forme QuickShape reconnue (le retour haptique ne part que dans ce cas). */
 int  es_stroke_shape_state(es_engine* e);
 

@@ -318,5 +318,17 @@ TEST(QuickShapeTest, ClosedShapesDrawnWithOverlapAreRecognized) {
         EXPECT_NEAR(re.ry, 60.0f, 60.0f * 0.08f);
     }
 }
+
+TEST(QuickShapeTest, CircleCrossingInitialSegmentWithLargeJitterStillCloses) {
+    // Le retour passe près du début du trait avec un léger décalage et dépasse de 0,25 tour.
+    auto pts = makeNoisyEllipse(200.0f, 200.0f, 100.0f, 100.0f, 0.0f, 0.0f, kTwoPi * 1.25f, 140, 1.5f, 42u);
+    for (std::size_t i = 85; i < pts.size(); ++i) {
+        const float u = std::min(1.0f, static_cast<float>(i - 85) / 27.0f);
+        pts[i].x += 14.0f * u;
+    }
+    const QuickShapeResult r = detectQuickShape(pts.data(), static_cast<int>(pts.size()));
+    EXPECT_EQ(r.type, QuickShapeType::Ellipse);
+    EXPECT_TRUE(r.closed);
+}
 } // namespace
 } // namespace esquisse
