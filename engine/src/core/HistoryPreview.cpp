@@ -860,7 +860,9 @@ int HistoryPreviewCache::strokeAt(float x, float y, float tolerance) {
             if (op.op == LayerOpKind::SetActive || op.op == LayerOpKind::SetName ||
                 op.op == LayerOpKind::Add || op.op == LayerOpKind::Move) continue;
         }
-        if (terminal.type != RecordType::STROKE_END) return 0;
+        // Une opération que la recherche ne sait pas traverser (remplissage, retrait, masque...) : les traits plus
+        // anciens ont pu être modifiés depuis. L'appelant l'explique au lieu de dire qu'il n'y a rien ici.
+        if (terminal.type != RecordType::STROKE_END) return ES_ERR_UNSUPPORTED;
         std::size_t begin = end - 1;
         while (begin > previous && records_[begin].type != RecordType::STROKE_BEGIN) --begin;
         StrokeBeginPayload stroke{};
@@ -868,7 +870,9 @@ int HistoryPreviewCache::strokeAt(float x, float y, float tolerance) {
             !decodeStrokeBegin(records_[begin].payload, stroke)) return 0;
         if (stroke.layerId != activeId) continue;
         if (stroke.params.erase || !stroke.selection.whole || stroke.symmetryMode != ES_SYM_NONE ||
-            stroke.preset == ES_BRUSH_SMUDGE || stroke.preset == ES_BRUSH_WATERCOLOR || stroke.params.mixRatio > 0.f) return 0;
+            stroke.preset == ES_BRUSH_SMUDGE || stroke.preset == ES_BRUSH_WATERCOLOR || stroke.params.mixRatio > 0.f) {
+            return ES_ERR_UNSUPPORTED;
+        }
         if (stroke.opacity <= 0.f) continue;
 
         samples.clear();
@@ -879,7 +883,9 @@ int HistoryPreviewCache::strokeAt(float x, float y, float tolerance) {
             const auto& record = records_[i];
             if (record.type != RecordType::STROKE_SAMPLES ||
                 record.payload.size() > maxSamples * 24u + 8u ||
-                !decodeStrokeSamples(record.payload, chunk) || chunk.size() > maxSamples - samples.size()) return 0;
+                !decodeStrokeSamples(record.payload, chunk) || chunk.size() > maxSamples - samples.size()) {
+                return ES_ERR_UNSUPPORTED;
+            }
             for (const auto& p : chunk) {
                 if (samples.empty()) {
                     minX = maxX = p.x;
@@ -893,7 +899,7 @@ int HistoryPreviewCache::strokeAt(float x, float y, float tolerance) {
                     minY = std::min(minY, p.y);
                     maxY = std::max(maxY, p.y);
                 }
-                if (arc > maxArc) return 0;
+                if (arc > maxArc) return ES_ERR_UNSUPPORTED;
                 samples.push_back(BrushSample{p.x, p.y, p.t, p.pressure, p.tilt, p.orientation});
             }
         }
@@ -901,7 +907,7 @@ int HistoryPreviewCache::strokeAt(float x, float y, float tolerance) {
             (stroke.params.scatter + 4.f) + maxSegment * 2.f + tolerance;
         if (x < minX - reach || x > maxX + reach || y < minY - reach || y > maxY + reach) continue;
         searchedArc += arc;
-        if (searchedArc > 4.f * maxArc) return 0;
+        if (searchedArc > 4.f * maxArc) return ES_ERR_UNSUPPORTED;
         const auto dabs = buildStroke(stroke.params, stroke.seed, samples.data(), static_cast<int>(samples.size()));
         for (const auto& dab : dabs) {
             const float dx = x - dab.x;
