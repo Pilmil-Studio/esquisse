@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.input.GestureArbiter
 import fr.pilmil.esquisse.input.PressureCurve
 import fr.pilmil.esquisse.prefs.AppLocaleManager
 import fr.pilmil.esquisse.prefs.Handedness
@@ -110,7 +111,12 @@ fun SettingsPopover(
                 Text(stringResource(R.string.palm_threshold_label), color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
                 Text(stringResource(R.string.palm_threshold_mm_fmt, displayMm.toString()), color = EsquisseColors.StudioAccent, fontSize = 12.sp)
             }
-            Slider(value = palmThresholdMm, onValueChange = onPalmThresholdChange, valueRange = 2.0f..6.5f, colors = sliderColors)
+            Slider(
+                value = palmThresholdMm,
+                onValueChange = onPalmThresholdChange,
+                valueRange = GestureArbiter.MIN_PALM_THRESHOLD_MM..GestureArbiter.MAX_PALM_THRESHOLD_MM,
+                colors = sliderColors,
+            )
 
             val pull = stringPullDp.roundToInt()
             Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {

@@ -647,7 +647,9 @@ class GestureArbiter(
         const val DEFAULT_LONG_PRESS_SLOP_PX = 36f
         const val DEFAULT_LONG_PRESS_SETTLE_MS = 120.0
         const val DEFAULT_QUICKSHAPE_HOLD_MS = EsquisseConstants.QUICKSHAPE_HOLD_MS.toDouble()
-        const val DEFAULT_PALM_THRESHOLD_MM = 3.5f
+        const val MIN_PALM_THRESHOLD_MM = 10.0f
+        const val MAX_PALM_THRESHOLD_MM = 30.0f
+        const val DEFAULT_PALM_THRESHOLD_MM = 18.0f
         const val DEFAULT_PALM_TOUCH_MAJOR_PX = 180f
 
         /** Convertit un diamètre physique en millimètres vers des pixels d'écran. */

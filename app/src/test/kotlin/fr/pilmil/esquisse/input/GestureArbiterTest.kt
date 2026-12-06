@@ -412,6 +412,38 @@ class GestureArbiterTest {
     }
 
     @Test
+    fun defaultPalmThresholdAllowsFingerOnHighDpiPhoneAndRejectsPalm() {
+        val listener = RecordingListener()
+        val thresholdPx = GestureArbiter.mmToPx(GestureArbiter.DEFAULT_PALM_THRESHOLD_MM, 392f)
+        val arbiter = GestureArbiter(listener, palmTouchMajorPx = thresholdPx)
+        val fingerMajorPx = GestureArbiter.mmToPx(10f, 392f)
+
+        arbiter.onTouchEvent(
+            TouchAction.DOWN,
+            1,
+            100.0,
+            PointerTool.FINGER,
+            400f,
+            1200f,
+            touchMajor0 = fingerMajorPx,
+        )
+        arbiter.onTouchEvent(
+            TouchAction.MOVE,
+            1,
+            130.0,
+            PointerTool.FINGER,
+            600f,
+            1200f,
+            touchMajor0 = fingerMajorPx,
+        )
+        arbiter.onTouchEvent(TouchAction.UP, 1, 160.0, PointerTool.FINGER, 600f, 1200f)
+
+        assertEquals(1, listener.begins)
+        assertEquals(1, listener.ends)
+        assertEquals(0, listener.cancels)
+    }
+
+    @Test
     fun stylusOnlyModeIgnoresSingleFingerDrawButAllowsGesturesAndStylus() {
         val listener = RecordingListener()
         val arbiter = GestureArbiter(listener, stylusOnly = true)
