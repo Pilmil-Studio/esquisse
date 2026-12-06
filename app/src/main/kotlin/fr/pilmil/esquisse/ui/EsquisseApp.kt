@@ -504,23 +504,6 @@ fun EsquisseApp(
                         reloadLibrary()
                     }
                 },
-                onReplayGestures = {
-                    scope.launch {
-                        val target = withContext(Dispatchers.IO) {
-                            repository.findFeuillet(activeCarnetId, activeFeuilletId)
-                                ?: carnets.firstOrNull { it.meta.id == activeCarnetId }?.feuillets?.firstOrNull()
-                                ?: repository.ensureInitialFeuillet(
-                                    defaultCarnetTitle = defaultCarnetName,
-                                    defaultFeuilletTitle = defaultFeuilletName,
-                                    widthPx = defaultPortraitSize.first,
-                                    heightPx = defaultPortraitSize.second,
-                                )
-                        }
-                        reloadLibrary()
-                        onboardingState = onboardingState.replayGestures()
-                        openFeuillet(target)
-                    }
-                },
             )
         }
 
