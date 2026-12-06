@@ -364,7 +364,7 @@ class UserPreferencesStore(context: Context) {
             stylusOnlyMode = prefs[KEY_STYLUS_ONLY] ?: false,
             stylusAutoDetected = prefs[KEY_STYLUS_AUTO_DETECTED] ?: false,
             palmThresholdMm = (prefs[KEY_PALM_THRESHOLD_MM] ?: GestureArbiter.DEFAULT_PALM_THRESHOLD_MM)
-                .coerceIn(1.5f, 10.0f),
+                .coerceIn(GestureArbiter.MIN_PALM_THRESHOLD_MM, GestureArbiter.MAX_PALM_THRESHOLD_MM),
             recentColors = UserPrefsData.decodeColors(prefs[KEY_RECENT_COLORS]),
             lastCarnetId = prefs[KEY_LAST_CARNET_ID] ?: "",
             lastFeuilletId = prefs[KEY_LAST_FEUILLET_ID] ?: "",
@@ -475,7 +475,10 @@ class UserPreferencesStore(context: Context) {
 
     suspend fun setPalmThresholdMm(mm: Float) {
         dataStore.edit { prefs ->
-            prefs[KEY_PALM_THRESHOLD_MM] = mm.coerceIn(1.5f, 10.0f)
+            prefs[KEY_PALM_THRESHOLD_MM] = mm.coerceIn(
+                GestureArbiter.MIN_PALM_THRESHOLD_MM,
+                GestureArbiter.MAX_PALM_THRESHOLD_MM,
+            )
         }
     }
 
