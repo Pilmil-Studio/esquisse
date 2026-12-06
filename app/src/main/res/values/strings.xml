@@ -607,7 +607,7 @@
     <string name="history_help_review_body">Each stroke, fill or layer change is a step. Drag the large image or the slider to go back in time, Play replays the drawing. Looking does not change anything.</string>
     <string name="history_help_video_title">Turn a passage into a video</string>
     <string name="history_help_video_body">Move to the first step and tap Clip start, then to the last step and tap Clip end. The chosen passage is highlighted under the slider. Export as video creates an MP4 of that passage only.</string>
-    <string name="history_help_variant_title">Start a variant from a step (like a Git branch)</string>
+    <string name="history_help_variant_title">Create a variant from a step</string>
     <string name="history_help_variant_body">Create a variant here copies the drawing as it was at this step into a new sheet, and opens it. The original does not change. Esquisse remembers where each variant comes from: open Variants to switch between them, rename them, or adopt one to make it the main version.</string>
     <string name="history_help_layer_title">Recover a layer from the past</string>
     <string name="history_help_layer_body">Copy this layer here adds a new layer with the active layer as it was at this step. The rest of the drawing stays as it is now.</string>
@@ -627,9 +627,9 @@
     <string name="fb_step_removed_fmt">Step %1$d removed</string>
     <string name="tools_menu_title">Tools</string>
     <string name="layer_lock">Lock layer</string>
-    <string name="variants_explain">A variant is a branch: it starts from a step of its original and lives its own life. Switching between them never loses anything.</string>
+    <string name="variants_explain">A variant starts with the drawing as it was at a chosen step. Each version keeps its own changes.</string>
     <string name="variants_new_here">New variant from here</string>
-    <string name="variants_rename">Rename the branch</string>
+    <string name="variants_rename">Rename the variant</string>
     <string name="variants_adopt">Adopt</string>
     <string name="variants_open">Open</string>
     <string name="variants_compare">Compare in transparency</string>
@@ -644,10 +644,10 @@
     <string name="variants_count_fmt">· %1$d versions</string>
     <string name="variants_before_adopt">Before adoption</string>
     <string name="fb_variant_adopted">Variant adopted: it is now the main version</string>
-    <string name="fb_variant_renamed">Branch renamed</string>
+    <string name="fb_variant_renamed">Variant renamed</string>
     <string name="fb_variant_deleted">Variant deleted</string>
     <string name="fb_trace_on_fmt">“%1$s” shown in transparency over your drawing</string>
-    <string name="tip_variant_arrival">You are on a variant. The original has not moved: tap the branch chip at the top to see all versions.</string>
+    <string name="tip_variant_arrival">Tap the variant name at the top to see all versions of the drawing.</string>
     <string name="fb_layer_locked">Layer locked: nothing can be drawn on it</string>
     <string name="fb_layer_unlocked">Layer unlocked</string>
     <string name="fb_layer_is_locked">This layer is locked. Unlock it in Layers to draw on it</string>
@@ -681,7 +681,7 @@
     <string name="tool_desc_trace">Show another sheet in transparency to trace it</string>
     <string name="tool_desc_reference">A floating photo to look at while drawing</string>
     <string name="tool_desc_history">Rewind the drawing, make a video, start a variant</string>
-    <string name="tool_desc_variants">All the versions of this drawing, like Git branches</string>
+    <string name="tool_desc_variants">See the different versions of this drawing</string>
     <string name="tool_desc_animation">Frame-by-frame animation with onion skin</string>
     <string name="tool_desc_free_sketch">Draw for three minutes with the tools hidden and undo paused</string>
     <string name="guides_title">Guides</string>
