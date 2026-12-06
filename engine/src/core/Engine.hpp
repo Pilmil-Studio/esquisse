@@ -524,7 +524,7 @@ private:
     bool strokeQuickShapeApplied_ = false;
     // Édition de la forme redressée tant que le doigt reste posé (coordonnées de toile).
     QuickShapeResult strokeShape_{};
-    bool strokeShapeEdited_ = false;   // la forme a changé depuis son redressement : à réécrire dans le journal
+    std::vector<BrushSample> strokeEditedShapeSamples_; // forme à réécrire dans le journal après édition
     bool strokeShapeMoved_ = false;    // le doigt a quitté la zone morte d'édition
     bool strokeConstrained_ = false;   // second doigt posé
     float strokeShapeAnchorX_ = 0.0f;

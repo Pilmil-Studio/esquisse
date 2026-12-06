@@ -114,7 +114,7 @@ class GestureArbiter(
         /** Le doigt est resté immobile [quickShapeHoldMs] après avoir tracé : le moteur redresse la forme (retour haptique). */
         fun onShapeHold() = Unit
 
-        /** Second doigt posé (true) ou levé (false) pendant le maintien d'une forme : contrainte 15°, cercle, carré. */
+        /** Un second doigt verrouille la forme jusqu'à la fin du trait : 15°, cercle, carré. */
         fun onStrokeConstrain(constrained: Boolean) = Unit
 
         // ---- Mode sélection : coordonnées d'écran du doigt, l'hôte les passe en coordonnées de toile ----
@@ -427,7 +427,6 @@ class GestureArbiter(
             TouchAction.POINTER_UP -> {
                 if (mode == Mode.STROKE && constraining) {
                     constraining = false
-                    listener.onStrokeConstrain(false)
                     if (isActiveStrokePointerUp) {
                         listener.onStrokeEnd()
                         activeStrokeTool = PointerTool.UNKNOWN

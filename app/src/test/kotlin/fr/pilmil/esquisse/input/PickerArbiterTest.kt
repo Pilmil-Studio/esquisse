@@ -160,7 +160,12 @@ class PickerArbiterTest {
     }
 
     @Test
-    fun secondFingerAfterHoldConstrainsInsteadOfCancelling() {
+    fun constraintStaysActiveUntilStrokeEndsRegardlessOfLiftOrder() {
+        checkConstraintOnRelease(drawingFingerFirst = false)
+        checkConstraintOnRelease(drawingFingerFirst = true)
+    }
+
+    private fun checkConstraintOnRelease(drawingFingerFirst: Boolean) {
         val l = Rec()
         val a = GestureArbiter(l)
         a.onTouchEvent(TouchAction.DOWN, 1, 0.0, PointerTool.FINGER, 100f, 100f)
@@ -181,9 +186,17 @@ class PickerArbiterTest {
         assertTrue(a.isConstraining)
         assertEquals(0, l.cancels)
         assertEquals(0, l.ends)
-        a.onTouchEvent(TouchAction.POINTER_UP, 2, t + 100, PointerTool.FINGER, x, 100f, sx1 = 50f, sy1 = 300f)
-        assertEquals(listOf(true, false), l.constrains)
-        assertTrue(a.isDrawingStroke)
+        a.onTouchEvent(
+            TouchAction.POINTER_UP, 2, t + 100, PointerTool.FINGER, x, 100f,
+            sx1 = 50f, sy1 = 300f, isActiveStrokePointerUp = drawingFingerFirst,
+        )
+        assertEquals(listOf(true), l.constrains)
+        assertFalse(a.isConstraining)
+        assertEquals(!drawingFingerFirst, a.isDrawingStroke)
+        assertEquals(if (drawingFingerFirst) 1 else 0, l.ends)
+        a.onTouchEvent(TouchAction.UP, 1, t + 200, PointerTool.FINGER, x, 100f)
+        assertEquals(1, l.ends)
+        assertEquals(listOf(true), l.constrains)
     }
 
     @Test
