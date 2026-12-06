@@ -213,7 +213,7 @@
 
     <string name="backup_error_title">Backup failed</string>
     <string name="restore_error_title">Restore failed</string>
-    <string name="backup_error_too_large">This notebook is %d MB, exceeding the 35 MB .pilmil vault limit. Please use the upcoming OpenRaster (.ora) export instead.</string>
+    <string name="backup_error_too_large">This notebook is %d MB. The .pilmil vault accepts up to 35 MB. You can export the sheets as OpenRaster (.ora) from Studio → Files.</string>
     <string name="backup_error_open_canvas">Close this notebook from the canvas before backing it up.</string>
     <string name="backup_error_wrong_passphrase">Incorrect passphrase or tampered file.</string>
     <string name="backup_error_corrupted">Corrupted file or not a valid Esquisse .pilmil vault.</string>
@@ -299,13 +299,13 @@
     <string name="guides_paper">Paper tint</string>
     <string name="guides_check">View &amp; checks</string>
     <string name="guides_mirror">Flip horizontally</string>
-    <string name="guides_mirror_short">Flip</string>
+    <string name="guides_mirror_short">Mirror view</string>
     <string name="guides_grayscale">Grayscale</string>
     <string name="guides_grayscale_short">Gray</string>
     <string name="action_reset_view_short">Re-center</string>
     <string name="actions_fill">Fill</string>
     <string name="tools_fill_settings">Fill settings</string>
-    <string name="fill_active_hint">Fill: tap an area</string>
+    <string name="fill_active_hint">Tap an area to fill</string>
     <string name="fill_stop">Stop filling</string>
     <string name="fill_tolerance_fmt">Tolerance %d%%</string>
     <string name="fill_gap_fmt">Close gaps: %d px</string>
@@ -319,15 +319,15 @@
     <string name="files_export">Export</string>
     <string name="files_export_image">Image</string>
     <string name="files_document">Document</string>
-    <string name="reference_short">Reference</string>
+    <string name="reference_short">Reference image</string>
     <string name="history_short">History</string>
-    <string name="export_ora" translatable="false">ORA</string>
+    <string name="export_ora" translatable="false">OpenRaster</string>
     <string name="export_png" translatable="false">PNG</string>
     <string name="export_jpg" translatable="false">JPG</string>
     <string name="import_ora_psd">Import ORA / PSD</string>
     <string name="export_pdf">Notebook as PDF</string>
-    <string name="export_timelapse">Timelapse</string>
-    <string name="export_journal">Archive the journal</string>
+    <string name="export_timelapse">Drawing video (MP4)</string>
+    <string name="export_journal">Archive drawing history</string>
     <string name="busy_journal_archive">Archiving the journal…</string>
     <string name="msg_journal_archived">Journal archive saved</string>
     <string name="action_open_journal_archive">Open a journal archive</string>
@@ -370,8 +370,8 @@
     <string name="anim_close">Close</string>
     <string name="anim_add_frame">+ Frame</string>
     <string name="anim_del_frame">Delete</string>
-    <string name="anim_onion_prev">Onion -1</string>
-    <string name="anim_onion_next">Onion +1</string>
+    <string name="anim_onion_prev">Previous frame</string>
+    <string name="anim_onion_next">Next frame</string>
     <string name="anim_export_gif">GIF</string>
     <string name="anim_export_mp4">MP4</string>
     <string name="layer_duplicate">Duplicate</string>
@@ -417,7 +417,7 @@
     <string name="settings_stabilization">Stroke smoothing</string>
     <string name="settings_stabilization_fmt">%d %%</string>
     <string name="settings_stabilization_desc">Reduces hand tremor; above 60 %%, the string pull turns on.</string>
-    <string name="settings_quickshape">QuickShape</string>
+    <string name="settings_quickshape">Automatic shapes</string>
     <string name="settings_quickshape_desc">Holding at the end of a stroke straightens it to a line, arc, circle, ellipse, rectangle, triangle or polyline; keep the finger down to edit it, a second finger constrains it.</string>
     <string name="settings_shading">Tilt the lead (finger)</string>
     <string name="settings_shading_desc">Pencil, soft brush and smudge widen like a pencil held flat, along the direction of the stroke.</string>
@@ -426,7 +426,7 @@
     <string name="settings_quick_pinch_reset">Quick double pinch: fit page</string>
     <string name="pressure_curve_title">Pressure curve</string>
     <string name="pressure_pct_fmt">%d %%</string>
-    <string name="pressure_curve_desc">Applies to the stylus only (touch is not affected). Drag the point to make strokes softer or firmer.</string>
+    <string name="pressure_curve_desc">Stylus only. Drag the point to make the stroke softer or firmer.</string>
     <string name="pressure_preset_soft">Soft</string>
     <string name="pressure_preset_linear">Linear</string>
     <string name="pressure_preset_firm">Firm</string>
@@ -441,7 +441,7 @@
     <string name="actions_selection">Selection</string>
     <string name="sel_enter_hint">Circle an area with your finger to move, copy or erase it.</string>
     <string name="sel_start">Selection</string>
-    <string name="sel_hint">Circle the area to select</string>
+    <string name="sel_hint">Trace the outline</string>
     <string name="sel_mode_new">New</string>
     <string name="sel_mode_add">Add</string>
     <string name="sel_mode_sub">Subtract</string>
@@ -482,7 +482,7 @@
     <string name="drawing_aids_title">Drawing aids</string>
     <string name="shape_guide_title">Ruler &amp; Ellipse</string>
     <string name="shape_guide_ruler">Ruler</string>
-    <string name="shape_guide_ellipse">Ellipse</string>
+    <string name="shape_guide_ellipse">Ellipse guide</string>
     <string name="shape_guide_angle">Angle: %1$d°</string>
     <string name="shape_guide_rx">Width X: %1$d px</string>
     <string name="shape_guide_ry">Height Y: %1$d px</string>
@@ -547,32 +547,44 @@
     <string name="onboarding_tip_open_guide">Open guide</string>
     <string name="onboarding_tip_1_title">Brushes &amp; side sliders</string>
     <string name="onboarding_tip_1_body">Tap the brush pill to pick from 16 brushes or edit your own. Slide the side bars for size and opacity.</string>
-    <string name="onboarding_tip_2_title">QuickShape &amp; eyedropper</string>
+    <string name="onboarding_tip_2_title">Shapes and eyedropper</string>
     <string name="onboarding_tip_2_body">Hold ~0.5 s at the end of a stroke to straighten into a line, circle or rectangle. Long press anywhere to pick a color.</string>
     <string name="onboarding_tip_3_title">Tracing a photo &amp; layers</string>
     <string name="onboarding_tip_3_body">Open Studio → Files → Photo (As is or Extract line), lower its layer opacity, then add a layer above to draw over it.</string>
     <string name="onboarding_tip_4_title">Exports &amp; offline backup</string>
     <string name="onboarding_tip_4_body">Export ORA, PNG, JPG, PDF notebooks or MP4 timelapses, and back up your work offline in a .pilmil vault.</string>
 
+    <string name="files_export_layers">Layers</string>
+    <string name="learn_title">Learn</string>
+    <string name="learn_topics">Topics</string>
+    <string name="learn_try_gestures">Try the gestures</string>
+    <string name="guide_tab_layers">Layers and selection</string>
+    <string name="guide_tab_references">Guides and references</string>
+    <string name="guide_tab_history">History and variants</string>
+    <string name="guide_tab_exports">Animation and exporting</string>
+    <string name="guide_layers_steps">Open Studio → Layers and add a layer above your sketch. Lower the opacity of the sketch layer to see both.\nOpen Tools → Selection. Use Lasso to trace an outline or Rectangle to drag between two corners. The dimmed area is outside the selection.\nChoose Mask from selection to keep the selected area visible. For a clipping mask, place a layer above a painted layer and enable clipping in its settings.\nWhen filling an area, increase tolerance to include similar shades. Close gaps helps keep the fill from spilling between strokes.</string>
+    <string name="guide_references_steps">Open Tools → Ruler or Perspective. Move or rotate the ruler to align your stroke, or move the vanishing points on the perspective guide before drawing.\nReference image opens a panel beside the canvas. Tracing overlay shows a sheet over your drawing. Import a photo if you need it on a layer in the document.</string>
+    <string name="guide_history_steps">Open Tools → History and drag through the steps. Choose Create variant here to continue from that point in a separate sheet. Open Variants to compare or switch versions.\nUse Erase stroke on canvas for a recent stroke on the active layer. Use Erase stroke in history to choose a step from the timeline.</string>
+    <string name="guide_export_steps">Open Tools → Animation and use + Frame to add an image. Turn on Previous frame or Next frame to see it through the current one. This is called onion skinning.\nOpen Studio → Files to export. Choose a picture for sharing, OpenRaster for keeping layers, PDF for a sheet or notebook or MP4 for a video of the drawing.</string>
+    <string name="sel_hint_rect">Drag between two corners</string>
+    <string name="sel_hint_ellipse">Drag to draw an ellipse</string>
+    <string name="sel_hint_wand">Tap the area to select</string>
     <string name="guide_button">User guide</string>
     <string name="guide_title">User guide</string>
     <string name="guide_close">Close</string>
-    <string name="guide_tab_gestures">Gestures &amp; Shapes</string>
-    <string name="guide_tab_tracing">Layers &amp; Tracing</string>
-    <string name="guide_tab_brushes">Brushes &amp; Colors</string>
-    <string name="guide_tab_studio">Studio &amp; Exports</string>
+    <string name="guide_tab_gestures">Gestures and shapes</string>
+    <string name="guide_tab_brushes">Brushes and colors</string>
     <string name="guide_clear_canvas">Clear</string>
 
-    <string name="guide_gestures_intro">Essential touch &amp; stylus gestures:</string>
-    <string name="guide_gestures_list">• 1 finger: draw\n• 2 fingers pinch/drag/rotate: zoom, pan &amp; rotate canvas\n• 2-finger tap: undo  •  3-finger tap: redo\n• Long press (still): eyedropper with loupe\n• Hold ~0.5 s at end of stroke: QuickShape (line, arc, circle, ellipse, rectangle, triangle)\n• 2nd finger while holding QuickShape: lock 15° / circle / square</string>
-    <string name="guide_qs_canvas_title">Test QuickShape here</string>
-    <string name="guide_qs_canvas_hint">Draw a line, circle or rectangle and hold still ~0.5 s at the end</string>
+    <string name="guide_gestures_list">Tap with two fingers to undo and with three fingers to redo. Pinch or spread to zoom.\nOn a sheet, drag with two fingers to pan or twist to rotate the canvas. Touch and hold to sample a color.\nTo straighten a shape, pause at the end of the stroke before lifting your finger.</string>
+    <string name="guide_qs_canvas_title">Straighten a shape</string>
+    <string name="guide_qs_canvas_hint">Draw a line or shape and hold at the end. Pinch to zoom or tap with two fingers to undo.</string>
     <string name="guide_qs_detected">Detected: %1$s</string>
-    <string name="guide_qs_none">Draw &amp; hold ~0.5 s</string>
+    <string name="guide_qs_none">Hold at the end of the stroke</string>
     <string name="guide_qs_line">Line</string>
     <string name="guide_qs_circle">Circle / Ellipse</string>
     <string name="guide_qs_rect">Rectangle</string>
-    <string name="guide_qs_raw">Free stroke (try straighter or closed)</string>
+    <string name="guide_qs_raw">Freehand stroke</string>
 
     <string name="guide_tracing_title">How to trace over an image (with or without contours)</string>
     <string name="guide_tracing_steps">1. Open Studio → Files → Photo.\n2. Pick As is (full photo) or Extract line (contours only) to place it on a new layer.\n3. In Studio → Layers, lower that layer opacity and tap + to create a drawing layer above it.\n4. Optional: Studio → Tools → Reference opens a floating image window next to your canvas.</string>
@@ -582,13 +594,11 @@
     <string name="guide_tracing_opacity">Model opacity: %1$d%%</string>
 
     <string name="guide_brushes_title">Brushes, pressure &amp; color palettes</string>
-    <string name="guide_brushes_body">• 16 presets (graphite, ink, charcoal, gouache, watercolor, airbrush, smudge) + custom .esqbrush editor (tap the edit icon in the brush popover).\n• Without an active stylus, speed and pause simulate pressure; enable Tilt shading in Settings to shade with the side of the tip.\n• Color popover: wheel, HSB sliders, harmonies, recent colors, custom palettes, .gpl import and dominant colors from a photo.</string>
+    <string name="guide_brushes_body">In Brushes, choose a pencil or an ink brush and adjust Size and Opacity on the side of the canvas. Try drawing slowly and quickly below. A pressure-sensitive stylus can also change the stroke as you press.\nIn Color, pick a color with the wheel or open the sliders for hue, saturation and lightness. Use the eyedropper or touch and hold the canvas to sample a color. Open a palette and use + to save the active color.</string>
     <string name="guide_brushes_canvas_title">Test speed-sensitive stroke</string>
     <string name="guide_brushes_canvas_hint">Draw slowly (thick) then quickly (thin)</string>
     <string name="guide_brushes_size">Size</string>
 
-    <string name="guide_studio_title">Studio tabs &amp; open formats</string>
-    <string name="guide_studio_body">• Layers: opacity, visibility, alpha lock, clipping mask, blend modes (Multiply, Screen, Lighten, Overlay), duplicate, merge down, reference layer for Fill, HSB/contrast adjustments.\n• Tools: Lasso &amp; transform, Flood Fill (tolerance &amp; gap closing), Axial/Radial Symmetry, Perspective &amp; Ruler/Ellipse guides, Text, Frame animation.\n• Canvas: Instant flip, Grayscale preview, tinted paper &amp; grids, non-linear History timeline, Free Sketch timer (2–5 min).\n• Files: Import ORA/PSD/Photo, Export ORA/PNG/JPG/PDF/MP4 timelapse, offline .pilmil encrypted vault.</string>
     <string name="sel_constrained_circle">Circle: hold kept the proportions</string>
     <string name="sel_constrained_square">Square: hold kept the proportions</string>
     <string name="fb_layer_added">Layer added above the active one</string>
@@ -598,10 +608,10 @@
     <string name="fb_layer_cleared">Layer cleared</string>
     <string name="fb_layer_flipped">Layer flipped</string>
     <string name="fb_adjust_applied">Adjustments applied</string>
-    <string name="fb_saved">Sheet saved. Esquisse also saves after every stroke</string>
+    <string name="fb_saved">Sheet saved</string>
     <string name="save_indicator_cd">Saved automatically. Tap to save now</string>
-    <string name="history_subtitle_past">You are looking at the past: drag the image or the slider</string>
-    <string name="history_subtitle_now">Every stroke is a step. Drag back to rewind time</string>
+    <string name="history_subtitle_past">Drag the image or slider to change steps</string>
+    <string name="history_subtitle_now">Drag left to see earlier steps</string>
     <string name="history_help_title">How the history works</string>
     <string name="history_help_review_title">Review your drawing step by step</string>
     <string name="history_help_review_body">Each stroke, fill or layer change is a step. Drag the large image or the slider to go back in time, Play replays the drawing. Looking does not change anything.</string>
@@ -609,7 +619,7 @@
     <string name="history_help_video_body">Move to the first step and tap Clip start, then to the last step and tap Clip end. The chosen passage is highlighted under the slider. Export as video creates an MP4 of that passage only.</string>
     <string name="history_help_variant_title">Create a variant from a step</string>
     <string name="history_help_variant_body">Create a variant here copies the drawing as it was at this step into a new sheet, and opens it. The original does not change. Esquisse remembers where each variant comes from: open Variants to switch between them, rename them, or adopt one to make it the main version.</string>
-    <string name="history_help_layer_title">Recover a layer from the past</string>
+    <string name="history_help_layer_title">Copy a layer from an earlier step</string>
     <string name="history_help_layer_body">Copy this layer here adds a new layer with the active layer as it was at this step. The rest of the drawing stays as it is now.</string>
     <string name="history_help_remove_title">Remove a single step</string>
     <string name="history_help_remove_body">Choose a compatible step in the timeline and remove it. Later steps on the layer are replayed. Undo brings it back.</string>
@@ -617,7 +627,7 @@
     <string name="history_msg_start_fmt">Clip starts at step %1$d</string>
     <string name="history_msg_end_fmt">Clip ends at step %1$d</string>
     <string name="history_msg_export">Creating the video of the passage…</string>
-    <string name="tip_history_intro">Drag the image to rewind your drawing. From any step you can start a variant: the original stays intact.</string>
+    <string name="tip_history_intro">Swipe the image to review earlier steps. Create a variant to continue from a step in a new sheet.</string>
     <string name="tip_more">Learn more</string>
     <string name="tip_got_it">Got it</string>
     <string name="variants_title">Variants</string>
@@ -630,11 +640,11 @@
     <string name="variants_explain">A variant starts with the drawing as it was at a chosen step. Each version keeps its own changes.</string>
     <string name="variants_new_here">New variant from here</string>
     <string name="variants_rename">Rename the variant</string>
-    <string name="variants_adopt">Adopt</string>
+    <string name="variants_adopt">Set as main version</string>
     <string name="variants_open">Open</string>
     <string name="variants_compare">Compare in transparency</string>
     <string name="variants_delete">Delete the variant</string>
-    <string name="variants_adopt_title">Adopt this variant?</string>
+    <string name="variants_adopt_title">Set this as the main version?</string>
     <string name="variants_adopt_body">“%1$s” becomes the main version and takes the original\'s title. The former original is kept as a variant named “Before adoption”.</string>
     <string name="variants_delete_body">“%1$s” will be deleted. Its own variants are kept and attached to its original.</string>
     <string name="variants_original_fmt">%1$s (original)</string>
@@ -648,9 +658,9 @@
     <string name="fb_variant_deleted">Variant deleted</string>
     <string name="fb_trace_on_fmt">“%1$s” shown in transparency over your drawing</string>
     <string name="tip_variant_arrival">Tap the variant name at the top to see all versions of the drawing.</string>
-    <string name="fb_layer_locked">Layer locked: nothing can be drawn on it</string>
+    <string name="fb_layer_locked">Layer locked</string>
     <string name="fb_layer_unlocked">Layer unlocked</string>
-    <string name="fb_layer_is_locked">This layer is locked. Unlock it in Layers to draw on it</string>
+    <string name="fb_layer_is_locked">This layer is locked. Unlock it in Layers to draw.</string>
     <string name="fb_layer_timelapse_hidden">Layer hidden in the timelapse video</string>
     <string name="fb_layer_timelapse_shown">Layer shown again in the timelapse video</string>
     <string name="fb_switched_branch_fmt">You are on “%1$s”</string>
@@ -667,27 +677,10 @@
     <string name="tools_section_draw">Draw and edit</string>
     <string name="tools_section_guide">Guides and references</string>
     <string name="tools_section_time">Time and versions</string>
-    <string name="tool_desc_selection">Circle an area to move, copy or protect it</string>
-    <string name="tool_desc_fill">Tap a closed area to fill it with the active colour</string>
-    <string name="tool_desc_gradient">Drag on the sheet to lay a colour gradient</string>
-    <string name="tool_desc_text">Write text on the active layer</string>
-    <string name="tool_desc_liquify">Push and twist the drawing like paste</string>
-    <string name="tool_desc_ruler">Strokes follow a straight ruler</string>
-    <string name="tool_desc_ellipse">Strokes follow an ellipse template</string>
-    <string name="tool_desc_perspective">Vanishing points to build depth</string>
-    <string name="tool_desc_view_mirror">Flip the canvas view horizontally.</string>
-    <string name="tool_desc_symmetry">Each stroke is mirrored on the other side</string>
-    <string name="tool_desc_guides">Movable horizontal and vertical lines</string>
-    <string name="tool_desc_trace">Show another sheet in transparency to trace it</string>
-    <string name="tool_desc_reference">A floating photo to look at while drawing</string>
-    <string name="tool_desc_history">Rewind the drawing, make a video, start a variant</string>
-    <string name="tool_desc_variants">See the different versions of this drawing</string>
-    <string name="tool_desc_animation">Frame-by-frame animation with onion skin</string>
-    <string name="tool_desc_free_sketch">Draw for three minutes with the tools hidden and undo paused</string>
     <string name="guides_title">Guides</string>
     <string name="trace_title">Tracing</string>
     <string name="trace_pick_title">Which sheet to trace?</string>
-    <string name="trace_pick_explain">It appears in transparency over your drawing, on screen only. Nothing is copied into your sheet.</string>
+    <string name="trace_pick_explain">The selected sheet appears as a transparent overlay on the canvas.</string>
     <string name="trace_pick_empty">No other sheet in this notebook</string>
     <string name="settings_gestures_title">Quick gestures</string>
     <string name="settings_gestures_desc">Tap the action to change it. The same actions as the QuickMenu.</string>

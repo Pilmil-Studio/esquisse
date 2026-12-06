@@ -128,6 +128,7 @@ import fr.pilmil.esquisse.atelier.PerspectiveGuideState
 import fr.pilmil.esquisse.atelier.DisplayOptions
 import fr.pilmil.esquisse.atelier.FillSettings
 import fr.pilmil.esquisse.atelier.SelectionController
+import fr.pilmil.esquisse.atelier.SelectionShape
 import fr.pilmil.esquisse.atelier.SheetOps
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
 import fr.pilmil.esquisse.engine.EsquisseConstants
@@ -688,7 +689,7 @@ fun SketchScreen(
     val msgSelSquare = stringResource(R.string.sel_constrained_square)
     selection.onShapeConstrained = {
         haptic.snap()
-        showToast(if (selection.shape == fr.pilmil.esquisse.atelier.SelectionShape.RECT) msgSelSquare else msgSelCircle)
+        showToast(if (selection.shape == SelectionShape.RECT) msgSelSquare else msgSelCircle)
     }
     // Lecture pour que l'écran se recompose quand la sélection change (conseil affiché tant qu'il n'y en a pas).
     val selectionVersion = selection.modelVersion
@@ -1295,22 +1296,22 @@ fun SketchScreen(
         ToolSection(
             R.string.tools_section_draw,
             listOf(
-                ToolEntry(Icons.Default.Gesture, R.string.sel_start, R.string.tool_desc_selection, selection.active) {
+                ToolEntry(Icons.Default.Gesture, R.string.sel_start, selection.active) {
                     closeTools { atelierActions.onToggleSelection() }
                 },
-                ToolEntry(Icons.Default.FormatColorFill, R.string.actions_fill, R.string.tool_desc_fill, fillActive) {
+                ToolEntry(Icons.Default.FormatColorFill, R.string.actions_fill, fillActive) {
                     closeTools {
                         fillActive = !fillActive
                         if (fillActive) selection.finish()
                     }
                 },
-                ToolEntry(Icons.Default.Opacity, R.string.gradient_title, R.string.tool_desc_gradient, gradientType != null) {
+                ToolEntry(Icons.Default.Opacity, R.string.gradient_title, gradientType != null) {
                     closeTools {
                         gradientType = if (gradientType == null) 0 else null
                         if (gradientType != null) liquifyActive = false
                     }
                 },
-                ToolEntry(Icons.Default.Gesture, R.string.stroke_picker_title, R.string.stroke_picker_desc, strokePickerOpen) {
+                ToolEntry(Icons.Default.Gesture, R.string.stroke_picker_title, strokePickerOpen) {
                     closeTools {
                         strokePickerOpen = !strokePickerOpen
                         strokeTarget = null
@@ -1323,15 +1324,15 @@ fun SketchScreen(
                         }
                     }
                 },
-                ToolEntry(Icons.Default.History, R.string.stroke_eraser_title, R.string.stroke_eraser_desc, historyOpen) {
+                ToolEntry(Icons.Default.History, R.string.stroke_eraser_title, historyOpen) {
                     closeTools {
                         if (!historyOpen) atelierActions.onToggleHistory()
                     }
                 },
-                ToolEntry(Icons.Default.TextFields, R.string.tool_text, R.string.tool_desc_text, false) {
+                ToolEntry(Icons.Default.TextFields, R.string.tool_text, false) {
                     closeTools { atelierActions.onOpenTextTool() }
                 },
-                ToolEntry(Icons.Default.BlurOn, R.string.liquify_title, R.string.tool_desc_liquify, liquifyActive) {
+                ToolEntry(Icons.Default.BlurOn, R.string.liquify_title, liquifyActive) {
                     closeTools {
                         liquifyActive = !liquifyActive
                         if (liquifyActive) gradientType = null
@@ -1342,7 +1343,7 @@ fun SketchScreen(
         ToolSection(
             R.string.tools_section_guide,
             listOf(
-                ToolEntry(Icons.Default.Straighten, R.string.shape_guide_ruler, R.string.tool_desc_ruler, shapeGuide.type == 1) {
+                ToolEntry(Icons.Default.Straighten, R.string.shape_guide_ruler, shapeGuide.type == 1) {
                     closeTools {
                         shapeGuide = if (shapeGuide.type == 1) shapeGuide.copy(type = 0) else shapeGuide.copy(
                             type = 1,
@@ -1351,7 +1352,7 @@ fun SketchScreen(
                         )
                     }
                 },
-                ToolEntry(Icons.Default.RadioButtonUnchecked, R.string.shape_guide_ellipse, R.string.tool_desc_ellipse, shapeGuide.type == 2) {
+                ToolEntry(Icons.Default.RadioButtonUnchecked, R.string.shape_guide_ellipse, shapeGuide.type == 2) {
                     closeTools {
                         shapeGuide = if (shapeGuide.type == 2) shapeGuide.copy(type = 0) else shapeGuide.copy(
                             type = 2,
@@ -1360,7 +1361,7 @@ fun SketchScreen(
                         )
                     }
                 },
-                ToolEntry(Icons.Default.GridOn, R.string.persp_title, R.string.tool_desc_perspective, perspectiveState.vpCount > 0) {
+                ToolEntry(Icons.Default.GridOn, R.string.persp_title, perspectiveState.vpCount > 0) {
                     closeTools {
                         perspectiveState = if (perspectiveState.vpCount > 0) {
                             perspectiveState.copy(vpCount = 0)
@@ -1369,10 +1370,10 @@ fun SketchScreen(
                         }
                     }
                 },
-                ToolEntry(Icons.Default.Flip, R.string.guides_mirror_short, R.string.tool_desc_view_mirror, display.mirror) {
+                ToolEntry(Icons.Default.Flip, R.string.guides_mirror_short, display.mirror) {
                     closeTools { runQuickAction(QuickMenuAction.MIRROR) }
                 },
-                ToolEntry(Icons.Default.Flip, R.string.guides_symmetry, R.string.tool_desc_symmetry, display.hasSymmetry) {
+                ToolEntry(Icons.Default.Flip, R.string.guides_symmetry, display.hasSymmetry) {
                     closeTools {
                         val next = display.copy(
                             symmetryMode = if (display.hasSymmetry) EsquisseConstants.SYM_NONE else EsquisseConstants.SYM_VERTICAL,
@@ -1380,7 +1381,7 @@ fun SketchScreen(
                         display = next
                     }
                 },
-                ToolEntry(Icons.Default.Straighten, R.string.guides_title, R.string.tool_desc_guides, guidesEditing) {
+                ToolEntry(Icons.Default.Straighten, R.string.guides_title, guidesEditing) {
                     closeTools {
                         guidesEditing = !guidesEditing
                         if (guidesEditing && guidesX.isEmpty() && guidesY.isEmpty()) {
@@ -1388,7 +1389,7 @@ fun SketchScreen(
                         }
                     }
                 },
-                ToolEntry(Icons.Default.Layers, R.string.trace_title, R.string.tool_desc_trace, traceSheetId != null) {
+                ToolEntry(Icons.Default.Layers, R.string.trace_title, traceSheetId != null) {
                     closeTools {
                         if (traceSheetId != null) {
                             traceSheetId = null
@@ -1398,7 +1399,7 @@ fun SketchScreen(
                         }
                     }
                 },
-                ToolEntry(Icons.Default.Image, R.string.reference_short, R.string.tool_desc_reference, false) {
+                ToolEntry(Icons.Default.Image, R.string.reference_short, false) {
                     closeTools { atelierActions.onOpenReference() }
                 },
             ),
@@ -1406,19 +1407,24 @@ fun SketchScreen(
         ToolSection(
             R.string.tools_section_time,
             listOf(
-                ToolEntry(Icons.Default.History, R.string.history_short, R.string.tool_desc_history, historyOpen) {
+                ToolEntry(Icons.Default.History, R.string.history_short, historyOpen) {
                     closeTools { atelierActions.onToggleHistory() }
                 },
-                ToolEntry(Icons.Default.AccountTree, R.string.variants_title, R.string.tool_desc_variants, variantsOpen) {
+                ToolEntry(Icons.Default.AccountTree, R.string.variants_title, variantsOpen) {
                     closeTools {
                         controller.loadVariants(scope)
                         variantsOpen = !variantsOpen
                     }
                 },
-                ToolEntry(Icons.Default.Movie, R.string.anim_short, R.string.tool_desc_animation, animController.active) {
+                ToolEntry(Icons.Default.Movie, R.string.anim_short, animController.active) {
                     closeTools { atelierActions.onToggleAnimation() }
                 },
-                ToolEntry(Icons.Default.Casino, R.string.free_sketch_title, R.string.tool_desc_free_sketch, isFreeSketch) {
+                ToolEntry(
+                    Icons.Default.Casino,
+                    R.string.free_sketch_title,
+                    isFreeSketch,
+                    supportingText = R.string.free_sketch_desc,
+                ) {
                     closeTools { atelierActions.onStartFreeSketch(3) }
                 },
             ),
@@ -2803,7 +2809,14 @@ fun SketchScreen(
             selectionVersion >= 0 && !selection.model.hasSelection
         ) {
             StatusPill(
-                text = stringResource(R.string.sel_hint),
+                text = stringResource(
+                    when (selection.shape) {
+                        SelectionShape.LASSO -> R.string.sel_hint
+                        SelectionShape.RECT -> R.string.sel_hint_rect
+                        SelectionShape.ELLIPSE -> R.string.sel_hint_ellipse
+                        SelectionShape.WAND -> R.string.sel_hint_wand
+                    },
+                ),
                 actionLabel = null,
                 onAction = {},
                 modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = statusTop).chromeAlpha(chromeFade),
