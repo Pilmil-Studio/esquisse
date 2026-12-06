@@ -2009,14 +2009,18 @@ fun SketchScreen(
                     }
                     val tree = controller.variantTree
                     val currentNode = tree.firstOrNull { it.entry.meta.id == feuillet.meta.id }
-                    if (!isFreeSketch && tree.size > 1 && currentNode != null) {
+                    val showVariantBranch = !isFreeSketch && tree.size > 1 && currentNode != null
+                    val variantTipVisible = showVariantBranch &&
+                        currentNode!!.entry.meta.isVariant &&
+                        TIP_VARIANT !in preferences.seenTips
+                    if (showVariantBranch) {
                         Spacer(modifier = Modifier.height(PilmilSpacing.sm))
                         VariantChip(
-                            label = branchLabel(currentNode.entry),
+                            label = branchLabel(currentNode!!.entry),
                             count = tree.size - 1,
                             onClick = { variantsOpen = !variantsOpen; historyOpen = false },
                         )
-                        if (currentNode.entry.meta.isVariant && TIP_VARIANT !in preferences.seenTips) {
+                        if (variantTipVisible) {
                             Spacer(modifier = Modifier.height(PilmilSpacing.xs))
                             TipBubble(
                                 text = stringResource(R.string.tip_variant_arrival),
@@ -2025,7 +2029,14 @@ fun SketchScreen(
                             )
                         }
                     }
-                    if (TIP_SLIDER_DOCK !in preferences.seenTips && preferences.sliderDock == null) {
+                    val canShowSliderTip = onboardingState.step == OnboardingStep.COMPLETED &&
+                        !variantTipVisible &&
+                        !badgeVisible &&
+                        traceSheetId == null &&
+                        !guidesEditing &&
+                        TIP_SLIDER_DOCK !in preferences.seenTips &&
+                        preferences.sliderDock == null
+                    if (canShowSliderTip) {
                         Spacer(modifier = Modifier.height(PilmilSpacing.sm))
                         TipBubble(
                             text = stringResource(R.string.tip_slider_dock),
