@@ -1427,37 +1427,52 @@ std::vector<BrushSample> generateQuickShape(const QuickShapeResult& shape,
 
     const float safeSpacing = (spacingPx > 0.1f) ? spacingPx : 1.5f;
 
-    float avgPressure = 1.0f;
     float avgTilt = 0.0f;
     float avgOrientation = 0.0f;
-    float tStart = 0.0f;
-    float tEnd = 0.0f;
+    std::vector<double> originalDistance;
     if (original != nullptr && n > 0) {
-        double pSum = 0.0;
+        originalDistance.resize(static_cast<std::size_t>(n));
         double tiltSum = 0.0;
         double oriSum = 0.0;
         for (int i = 0; i < n; ++i) {
-            pSum += original[i].pressure;
             tiltSum += original[i].tilt;
             oriSum += original[i].orientation;
+            if (i > 0) {
+                originalDistance[i] = originalDistance[i - 1] + std::hypot(
+                    original[i].x - original[i - 1].x, original[i].y - original[i - 1].y);
+            }
         }
         const double invN = 1.0 / static_cast<double>(n);
-        avgPressure = std::clamp(static_cast<float>(pSum * invN), 0.0f, 1.0f);
         avgTilt = static_cast<float>(tiltSum * invN);
         avgOrientation = static_cast<float>(oriSum * invN);
-        tStart = original[0].t;
-        tEnd = std::max(tStart, original[n - 1].t);
     }
 
+    std::size_t segment = 0;
     auto makePt = [&](float x, float y, float u) noexcept {
-        return BrushSample{
-            x,
-            y,
-            tStart + (tEnd - tStart) * u,
-            avgPressure,
-            avgTilt,
-            avgOrientation,
-        };
+        BrushSample sample{x, y, 0.0f, 1.0f, avgTilt, avgOrientation};
+        if (originalDistance.empty()) {
+            return sample;
+        }
+        std::size_t next = 0;
+        float mix = 0.0f;
+        if (u >= 1.0f) {
+            segment = next = originalDistance.size() - 1;
+        } else if (u > 0.0f && originalDistance.back() > 0.0) {
+            const double target = originalDistance.back() * u;
+            while (segment + 2 < originalDistance.size() && originalDistance[segment + 1] <= target) {
+                ++segment;
+            }
+            next = segment + 1;
+            const double length = originalDistance[next] - originalDistance[segment];
+            if (length > 0.0) {
+                mix = static_cast<float>((target - originalDistance[segment]) / length);
+            }
+        }
+        const BrushSample& a = original[segment];
+        const BrushSample& b = original[next];
+        sample.t = a.t + (b.t - a.t) * mix;
+        sample.pressure = std::clamp(a.pressure + (b.pressure - a.pressure) * mix, 0.0f, 1.0f);
+        return sample;
     };
 
     std::vector<BrushSample> out;
