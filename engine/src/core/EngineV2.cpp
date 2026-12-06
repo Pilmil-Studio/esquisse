@@ -3610,11 +3610,13 @@ int Engine::historyForkLayer(int step, int layerId) {
 
 int Engine::historyStrokeAt(float x, float y, float tolerance) {
     if (!docOpen_ || strokeActive_ || transform_.active || !deferredReplay_.empty() ||
-        !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(tolerance) ||
-        x < 0 || y < 0 || x >= cfg_.canvas_w || y >= cfg_.canvas_h) return 0;
+        !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(tolerance)) return 0;
+    // Un trait peut longer le bord : une touche juste hors de la toile, dans la tolérance, le trouve encore.
+    const float reach = std::clamp(tolerance, 0.f, 24.f);
+    if (x < -reach || y < -reach || x >= cfg_.canvas_w + reach || y >= cfg_.canvas_h + reach) return 0;
     flushAndCollectReadbacks();
     if (!historyPreview_) historyPreview_ = std::make_unique<HistoryPreviewCache>(*this);
-    return historyPreview_->strokeAt(x, y, std::clamp(tolerance, 0.f, 24.f));
+    return historyPreview_->strokeAt(x, y, reach);
 }
 
 int Engine::historyCanSelectiveUndo(int step) {

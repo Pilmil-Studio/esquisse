@@ -1720,7 +1720,13 @@ fun SketchScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp)) {
                     Text(
-                        stringResource(if (strokeTarget?.step == 0) R.string.stroke_picker_no_match else R.string.stroke_picker_hint),
+                        stringResource(
+                            when (val step = strokeTarget?.step) {
+                                null -> R.string.stroke_picker_hint
+                                EsquisseConstants.ES_ERR_UNSUPPORTED -> R.string.stroke_picker_blocked
+                                else -> if (step <= 0) R.string.stroke_picker_no_match else R.string.stroke_picker_hint
+                            },
+                        ),
                         color = EsquisseColors.StudioPaperDefault,
                         modifier = Modifier.weight(1f, fill = false),
                     )
@@ -3069,10 +3075,13 @@ private fun StrokeRemovalDialog(
     onClose: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    var preview by remember(target) { mutableStateOf<Bitmap?>(null) }
+    // Avant et après le trait : on voit ce que le retrait enlève. Deux tailles distinctes pour deux demandes simultanées.
+    var before by remember(target) { mutableStateOf<Bitmap?>(null) }
+    var after by remember(target) { mutableStateOf<Bitmap?>(null) }
     DisposableEffect(target) {
         var open = true
-        controller.requestPreview(target.step, 224) { if (open) preview = it }
+        controller.requestPreview(target.step - 1, PREVIEW_BEFORE_SIDE) { if (open) before = it }
+        controller.requestPreview(target.step, PREVIEW_AFTER_SIDE) { if (open) after = it }
         onDispose {
             open = false
             controller.endPreview()
@@ -3082,8 +3091,13 @@ private fun StrokeRemovalDialog(
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.stroke_picker_confirm, target.step)) },
         text = {
-            preview?.let { bitmap ->
-                Image(bitmap.asImageBitmap(), stringResource(R.string.stroke_picker_preview), modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(before to R.string.stroke_picker_before, after to R.string.stroke_picker_after).forEach { (bitmap, label) ->
+                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        bitmap?.let { Image(it.asImageBitmap(), stringResource(label), modifier = Modifier.fillMaxWidth()) }
+                        Text(stringResource(label))
+                    }
+                }
             }
         },
         confirmButton = {
@@ -3094,5 +3108,8 @@ private fun StrokeRemovalDialog(
         },
     )
 }
+
+private const val PREVIEW_BEFORE_SIDE = 223
+private const val PREVIEW_AFTER_SIDE = 224
 
 private data class StrokeRemovalTarget(val x: Float, val y: Float, val tolerance: Float, val step: Int, val layerId: Int)

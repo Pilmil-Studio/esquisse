@@ -248,8 +248,33 @@ TEST(HistoryPreviewTest, FindsRecentStrokeAtCanvasPositionAndRejectsEarlierRaste
     EXPECT_EQ(e.historyStrokeAt(84.f, 116.f, 3.f), 2);
     EXPECT_EQ(e.historyStrokeAt(410.f, 300.f, 3.f), 0);
     ASSERT_EQ(e.historySelectiveUndo(2), ES_OK);
-    EXPECT_EQ(e.historyStrokeAt(84.f, 116.f, 3.f), 0);
-    EXPECT_EQ(e.historyStrokeAt(47.f, 63.f, 3.f), 0);
+    // Le retrait est une opération que la recherche ne traverse pas : elle le signale au lieu de répondre « rien ».
+    EXPECT_EQ(e.historyStrokeAt(84.f, 116.f, 3.f), ES_ERR_UNSUPPORTED);
+    EXPECT_EQ(e.historyStrokeAt(47.f, 63.f, 3.f), ES_ERR_UNSUPPORTED);
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+}
+
+TEST(HistoryPreviewTest, FindsAStrokeAlongTheEdgeWithinTolerance) {
+    test::TempDir dir;
+    es_config cfg{};
+    cfg.canvas_w = 256;
+    cfg.canvas_h = 256;
+    cfg.budget_bytes = 24u * 1024u * 1024u;
+    CpuRenderBackend backend;
+    Engine e(cfg, &backend);
+    ASSERT_EQ(e.glInit(), ES_OK);
+    ASSERT_EQ(e.openDocument(dir.path().c_str()), ES_OK);
+
+    const es_raw_sample s0 = raw(20.f, 1.f, 0.0);
+    ASSERT_EQ(e.beginStroke(ES_BRUSH_PEN, 5.0f, 0xFF223344u, 1.0f, 7u, kView, &s0), ES_OK);
+    std::vector<es_raw_sample> pts;
+    for (int k = 1; k <= 6; ++k) pts.push_back(raw(20.f + 12.f * k, 1.f, k * 10.0));
+    ASSERT_EQ(e.addStrokeSamples(pts.data(), static_cast<int>(pts.size())), ES_OK);
+    ASSERT_EQ(e.endStroke(), ES_OK);
+
+    EXPECT_EQ(e.historyStrokeAt(50.f, -2.f, 3.f), 1);
+    EXPECT_EQ(e.historyStrokeAt(50.f, -30.f, 3.f), 0);
+    EXPECT_EQ(e.historyStrokeAt(400.f, 50.f, 3.f), 0);
     ASSERT_EQ(e.closeDocument(), ES_OK);
 }
 
