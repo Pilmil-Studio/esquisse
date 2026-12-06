@@ -727,4 +727,8 @@
     <string name="layer_remove_mask">Retirer le masque de fusion</string>
     <string name="fb_layer_mask_created">Masque de calque créé</string>
     <string name="fb_layer_mask_removed">Masque de calque retiré</string>
+    <string name="tip_badge">Astuce</string>
+    <string name="sandbox_collapsed_fmt">Gestes · %1$d/%2$d</string>
+    <string name="action_collapse">Replier</string>
+    <string name="action_expand">Déplier</string>
 </resources>

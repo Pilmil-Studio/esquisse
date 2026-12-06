@@ -25,6 +25,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,6 +40,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -656,15 +660,40 @@ private fun HelpItem(title: Int, body: Int) {
 /** Bulle d'astuce affichée une seule fois : « Compris » la range, « En savoir plus » ouvre l'aide. */
 @Composable
 fun TipBubble(text: String, onDismiss: () -> Unit, onMore: (() -> Unit)? = null, modifier: Modifier = Modifier) {
+    var collapsed by rememberSaveable(text) { mutableStateOf(false) }
+    if (collapsed) {
+        Surface(
+            color = EsquisseColors.StudioFloatingBg,
+            shape = RoundedCornerShape(16.dp),
+            modifier = modifier
+                .border(1.dp, EsquisseColors.StudioAccent.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
+                .clickable { collapsed = false },
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            ) {
+                Text(stringResource(R.string.tip_badge), color = EsquisseColors.StudioAccent, fontSize = 12.sp)
+                Icon(
+                    imageVector = Icons.Default.ExpandMore,
+                    contentDescription = stringResource(R.string.action_expand),
+                    tint = EsquisseColors.StudioAccent,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+        return
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0x33FFD580))
-            .border(1.dp, EsquisseColors.StudioAccent.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            .background(EsquisseColors.StudioFloatingBg)
+            .border(1.dp, EsquisseColors.StudioAccent.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
     ) {
         Text(text, color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp, modifier = Modifier.weight(1f))
         if (onMore != null) {
@@ -674,6 +703,14 @@ fun TipBubble(text: String, onDismiss: () -> Unit, onMore: (() -> Unit)? = null,
         }
         androidx.compose.material3.TextButton(onClick = onDismiss) {
             Text(stringResource(R.string.tip_got_it), color = EsquisseColors.StudioAccent, fontSize = 12.sp)
+        }
+        IconButton(onClick = { collapsed = true }, modifier = Modifier.size(32.dp)) {
+            Icon(
+                imageVector = Icons.Default.ExpandLess,
+                contentDescription = stringResource(R.string.action_collapse),
+                tint = EsquisseColors.StudioMutedLight,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }

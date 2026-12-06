@@ -730,4 +730,8 @@
     <string name="layer_remove_mask">Remove layer mask</string>
     <string name="fb_layer_mask_created">Layer mask created</string>
     <string name="fb_layer_mask_removed">Layer mask removed</string>
+    <string name="tip_badge">Tip</string>
+    <string name="sandbox_collapsed_fmt">Gestures · %1$d/%2$d</string>
+    <string name="action_collapse">Collapse</string>
+    <string name="action_expand">Expand</string>
 </resources>

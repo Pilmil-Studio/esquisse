@@ -2469,12 +2469,23 @@ fun SketchScreen(
                             onToggleHelp = { showOnboardingTips = !showOnboardingTips },
                         )
                         if (showOnboardingTips) {
+                            val tipSliderEdge = PanelDock.decode(preferences.sliderDock)?.edge ?: if (
+                                preferences.handedness == Handedness.RIGHT_HANDED
+                            ) {
+                                DockEdge.LEFT
+                            } else {
+                                DockEdge.RIGHT
+                            }
                             Spacer(modifier = Modifier.height(PilmilSpacing.xs))
                             OnboardingTooltipsCard(
                                 tipIndex = onboardingTipIndex,
                                 onNext = { onboardingTipIndex = (onboardingTipIndex + 1).coerceAtMost(3) },
                                 onDismiss = { showOnboardingTips = false },
                                 onOpenGuide = { showGuideDialog = true },
+                                modifier = Modifier.padding(
+                                    start = if (tipSliderEdge == DockEdge.LEFT) 64.dp else 12.dp,
+                                    end = if (tipSliderEdge == DockEdge.RIGHT) 64.dp else 12.dp,
+                                ),
                             )
                         }
                     }
