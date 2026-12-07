@@ -1,10 +1,12 @@
 package fr.pilmil.esquisse.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -19,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -30,11 +33,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,6 +90,7 @@ fun SettingsPopover(
     modifier: Modifier = Modifier,
 ) {
     val sliderColors = studioSliderColors()
+    var openSection by rememberSaveable { mutableStateOf("input") }
     Surface(
         color = EsquisseColors.StudioFloatingBg,
         shape = RoundedCornerShape(20.dp),
@@ -97,89 +106,94 @@ fun SettingsPopover(
                 .verticalScroll(rememberScrollState())
                 .padding(14.dp),
         ) {
-            Text(
-                stringResource(R.string.settings_title),
-                color = EsquisseColors.StudioPaperDefault,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            SwitchRow(stringResource(R.string.stylus_only_title), stylusOnlyMode, onToggleStylusOnly)
-            Text(stringResource(R.string.stylus_only_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
+            SettingsAccordion(
+                title = stringResource(R.string.settings_title),
+                open = openSection == "input",
+                onToggle = { openSection = if (openSection == "input") "" else "input" },
+            ) {
+                SwitchRow(stringResource(R.string.stylus_only_title), stylusOnlyMode, onToggleStylusOnly)
+                Text(stringResource(R.string.stylus_only_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
 
-            val displayMm = ((palmThresholdMm * 10f).roundToInt() / 10f)
-            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.palm_threshold_label), color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
-                Text(stringResource(R.string.palm_threshold_mm_fmt, displayMm.toString()), color = EsquisseColors.StudioAccent, fontSize = 12.sp)
-            }
-            Slider(
-                value = palmThresholdMm,
-                onValueChange = onPalmThresholdChange,
-                valueRange = GestureArbiter.MIN_PALM_THRESHOLD_MM..GestureArbiter.MAX_PALM_THRESHOLD_MM,
-                colors = sliderColors,
-            )
-
-            val pull = stringPullDp.roundToInt()
-            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.settings_pull), color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
-                Text(
-                    if (pull == 0) stringResource(R.string.settings_pull_off) else stringResource(R.string.settings_pull_fmt, pull),
-                    color = EsquisseColors.StudioAccent,
-                    fontSize = 12.sp,
-                )
-            }
-            Slider(value = stringPullDp, onValueChange = { onStringPullChange(it.roundToInt().toFloat()) }, valueRange = 0f..30f, colors = sliderColors)
-
-            DrawingAidControls(stabilizationPct, onStabilizationChange, quickShape, onQuickShapeChange)
-
-            QuickGestureSettings(quickGestures, onQuickGestureChange)
-            SwitchRow(stringResource(R.string.settings_quick_menu_tip), quickMenuTipEnabled, onQuickMenuTipChange)
-            AtelierChip(stringResource(R.string.settings_reset_tips), false, onClick = onResetTips)
-
-            SwitchRow(stringResource(R.string.settings_shading), shadingMode, onShadingModeChange)
-            Text(stringResource(R.string.settings_shading_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
-            if (shadingMode) {
-                val angle = shadingAngleDeg.roundToInt()
+                val displayMm = ((palmThresholdMm * 10f).roundToInt() / 10f)
                 Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.settings_shading_angle), color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
-                    Text(stringResource(R.string.settings_shading_angle_fmt, angle), color = EsquisseColors.StudioAccent, fontSize = 12.sp)
+                    Text(stringResource(R.string.palm_threshold_label), color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
+                    Text(stringResource(R.string.palm_threshold_mm_fmt, displayMm.toString()), color = EsquisseColors.StudioAccent, fontSize = 12.sp)
                 }
                 Slider(
-                    value = shadingAngleDeg,
-                    onValueChange = { onShadingAngleChange(it.roundToInt().toFloat()) },
-                    valueRange = UserPrefsData.MIN_SHADING_ANGLE_DEG..UserPrefsData.MAX_SHADING_ANGLE_DEG,
+                    value = palmThresholdMm,
+                    onValueChange = onPalmThresholdChange,
+                    valueRange = GestureArbiter.MIN_PALM_THRESHOLD_MM..GestureArbiter.MAX_PALM_THRESHOLD_MM,
                     colors = sliderColors,
                 )
+
+                val pull = stringPullDp.roundToInt()
+                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.settings_pull), color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
+                    Text(
+                        if (pull == 0) stringResource(R.string.settings_pull_off) else stringResource(R.string.settings_pull_fmt, pull),
+                        color = EsquisseColors.StudioAccent,
+                        fontSize = 12.sp,
+                    )
+                }
+                Slider(value = stringPullDp, onValueChange = { onStringPullChange(it.roundToInt().toFloat()) }, valueRange = 0f..30f, colors = sliderColors)
+
+                DrawingAidControls(stabilizationPct, onStabilizationChange, quickShape, onQuickShapeChange)
             }
 
-            SwitchRow(stringResource(R.string.settings_quick_pinch_reset), quickPinchReset, onQuickPinchResetChange)
-
             HorizontalDivider(color = EsquisseColors.StudioBorder)
-            Text(
-                stringResource(R.string.pressure_curve_title),
-                color = EsquisseColors.StudioPaperDefault,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(stringResource(R.string.pressure_curve_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
-            PressureCurveEditor(curve = pressureCurve, onCurveChange = onPressureCurveChange)
-
-            HorizontalDivider(color = EsquisseColors.StudioBorder)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth(),
+            SettingsAccordion(
+                title = stringResource(R.string.settings_gestures_title),
+                open = openSection == "gestures",
+                onToggle = { openSection = if (openSection == "gestures") "" else "gestures" },
             ) {
-                Text(stringResource(R.string.sliders_side_label), color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AtelierChip(stringResource(R.string.hand_right_short), handedness == Handedness.RIGHT_HANDED) {
-                        onChangeHandedness(Handedness.RIGHT_HANDED)
+                QuickGestureSettings(quickGestures, onQuickGestureChange)
+                SwitchRow(stringResource(R.string.settings_quick_menu_tip), quickMenuTipEnabled, onQuickMenuTipChange)
+                AtelierChip(stringResource(R.string.settings_reset_tips), false, onClick = onResetTips)
+                SwitchRow(stringResource(R.string.settings_quick_pinch_reset), quickPinchReset, onQuickPinchResetChange)
+            }
+
+            HorizontalDivider(color = EsquisseColors.StudioBorder)
+            SettingsAccordion(
+                title = stringResource(R.string.pressure_curve_title),
+                open = openSection == "curve",
+                onToggle = { openSection = if (openSection == "curve") "" else "curve" },
+            ) {
+                SwitchRow(stringResource(R.string.settings_shading), shadingMode, onShadingModeChange)
+                Text(stringResource(R.string.settings_shading_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
+                if (shadingMode) {
+                    val angle = shadingAngleDeg.roundToInt()
+                    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.settings_shading_angle), color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
+                        Text(stringResource(R.string.settings_shading_angle_fmt, angle), color = EsquisseColors.StudioAccent, fontSize = 12.sp)
                     }
-                    AtelierChip(stringResource(R.string.hand_left_short), handedness == Handedness.LEFT_HANDED) {
-                        onChangeHandedness(Handedness.LEFT_HANDED)
+                    Slider(
+                        value = shadingAngleDeg,
+                        onValueChange = { onShadingAngleChange(it.roundToInt().toFloat()) },
+                        valueRange = UserPrefsData.MIN_SHADING_ANGLE_DEG..UserPrefsData.MAX_SHADING_ANGLE_DEG,
+                        colors = sliderColors,
+                    )
+                }
+                Text(stringResource(R.string.pressure_curve_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
+                PressureCurveEditor(curve = pressureCurve, onCurveChange = onPressureCurveChange)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.sliders_side_label), color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AtelierChip(stringResource(R.string.hand_right_short), handedness == Handedness.RIGHT_HANDED) {
+                            onChangeHandedness(Handedness.RIGHT_HANDED)
+                        }
+                        AtelierChip(stringResource(R.string.hand_left_short), handedness == Handedness.LEFT_HANDED) {
+                            onChangeHandedness(Handedness.LEFT_HANDED)
+                        }
                     }
                 }
+                LanguageSelectorRow()
             }
-            LanguageSelectorRow()
+
+            HorizontalDivider(color = EsquisseColors.StudioBorder)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -190,6 +204,40 @@ fun SettingsPopover(
                 AtelierChip(stringResource(R.string.about_button), false, onClick = onShowAbout)
             }
         }
+    }
+}
+
+@Composable
+private fun SettingsAccordion(
+    title: String,
+    open: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClick = onToggle)
+            .semantics { stateDescription = if (open) "open" else "closed" },
+    ) {
+        Text(
+            title,
+            color = EsquisseColors.StudioPaperDefault,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            Icons.Default.KeyboardArrowDown,
+            contentDescription = null,
+            tint = EsquisseColors.StudioMutedLight,
+            modifier = Modifier.size(18.dp).rotate(if (open) 180f else 0f),
+        )
+    }
+    AnimatedVisibility(visible = open) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
     }
 }
 
