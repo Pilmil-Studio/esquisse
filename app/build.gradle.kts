@@ -2,11 +2,12 @@ plugins {
     id("com.android.application")
     kotlin("android")
     kotlin("plugin.compose")
+    id("app.cash.paparazzi")
 }
 
 android {
     namespace = "fr.pilmil.esquisse"
-    compileSdk = 36
+    compileSdk = 35
     ndkVersion = "28.2.13676358"
 
     defaultConfig {

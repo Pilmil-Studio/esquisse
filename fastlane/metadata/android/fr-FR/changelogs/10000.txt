@@ -1,1 +1,4 @@
-Esquisse : carnets et feuillets locaux, 7 brosses + gomme (dont aquarelle pigmentaire et estompe), mode Atelier complet (calques, écrêtage, symétrie, lasso/transformation, remplissage, frise d'historique), imports/exports .ora/.psd/PNG/JPG/PDF/MP4 et coffre chiffré .pilmil. 100 % hors ligne.
+Esquisse 1.0.0 :
+• Carnets et feuillets locaux, papiers teintés avec grain et grilles, 15+ brosses (dont aquarelle pigmentaire et estompe) et éditeur de brosses (.esqbrush).
+• Mode Atelier complet : calques, 11 modes de fusion, écrêtage, sélection, maillage, fluidité, symétrie, perspective, texte, dégradés, animation image par image et frise d'historique.
+• Formats ouverts (.ora, .psd, PNG, JPEG, PDF, MP4, .esqj) et coffre chiffré .pilmil, 100 % hors ligne et sans aucune permission.

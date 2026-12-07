@@ -1,1 +1,4 @@
-Esquisse: local notebooks and sheets, 7 brushes + eraser (including pigment watercolour and smudge), full Studio mode (layers, clipping masks, symmetry, lasso/transform, flood fill, history timeline), .ora/.psd/PNG/JPG/PDF/MP4 import/export and encrypted .pilmil vault. 100% offline.
+Esquisse 1.0.0:
+• Local notebooks and sheets, tinted papers with grain and grids, 15+ brushes (including pigment watercolour and smudge) and custom brush editor (.esqbrush).
+• Full Studio mode: layers, 11 blend modes, clipping masks, selection, mesh warp, liquify, symmetry, perspective guides, text, gradients, frame-by-frame animation and history timeline.
+• Open formats (.ora, .psd, PNG, JPEG, PDF, MP4, .esqj) and encrypted .pilmil vault, 100% offline with zero permissions.

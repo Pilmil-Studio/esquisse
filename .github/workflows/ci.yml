@@ -65,7 +65,7 @@ jobs:
         run: |
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --licenses > /dev/null || true
-          "$SDKM" --install "ndk;28.2.13676358" "cmake;4.1.2" "platforms;android-36" > /dev/null
+          "$SDKM" --install "ndk;28.2.13676358" "cmake;4.1.2" "platforms;android-35" "platforms;android-36" > /dev/null
           echo "sdk.dir=$ANDROID_HOME" > local.properties
       - uses: gradle/actions/setup-gradle@v4
       - name: Compiler et tester

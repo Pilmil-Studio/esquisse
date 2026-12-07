@@ -6,9 +6,9 @@ FEATURES
 • Drawing and brushes: pencil, pen, brush, marker, soft brush, watercolour with pigment mixing, smudge, eraser, plus charcoal, ink brush, gouache, airbrush, mechanical pencil and chisel pen; an editor to create your own brushes.
 • Colour: personal palettes (create, reorder, import and export in GIMP .gpl format), a palette taken from the drawing's dominant colours, and a floating reference image with zoom, opacity and eyedropper.
 • Finger and stylus comfort: adaptive stabilisation (1€ Filter), string-pull, held-shape straightening (QuickShape), simulated pressure and shading mode for fingers; pressure, tilt, adjustable curve, back eraser, stylus button and palm rejection.
-• Studio mode: layers (opacity, alpha lock, clipping masks, 5 blend modes), lasso selection and transform, axial and radial symmetry, canvas flip, greyscale preview, colour picker loupe, flood fill, photo import with line extraction, non-linear history timeline.
+• Studio mode: layers (opacity, alpha lock, clipping masks, 11 blend modes, folders and selection masks), HSL, contrast and Gaussian blur adjustments, lasso, rectangle, ellipse or magic wand selection with affine, 4-corner, mesh warp and liquify transform, axial and radial symmetry, 1–3 point perspective guides, Text tool, gradients and patterns, frame-by-frame animation with onion skinning, customisable quick menu, canvas flip, greyscale preview, colour picker loupe, flood fill, photo import with line extraction and non-linear history timeline.
 • Fluid navigation: two-finger pan, zoom and rotation, double pinch to reset view, two-finger tap to undo, three-finger tap to redo.
-• Open formats and offline backups: OpenRaster (.ora) import and export, PSD import, PNG and JPEG export, full notebook PDF export, MP4 timelapse, journal archive (.esqj) and encrypted .pilmil vault.
+• Open formats and offline backups: OpenRaster (.ora) and PSD import and export, PNG and JPEG export, full notebook PDF export, MP4 timelapse, journal archive (.esqj) and encrypted .pilmil vault.
 • Getting started: random sketch prompts, erasable warm-up mark, timed "free sketch" mode, left- and right-handed layouts, interface in 14 languages (English, French, Spanish, German, Italian, Dutch, Polish, Ukrainian, Brazilian Portuguese, Indonesian, Japanese, Korean, Simplified and Traditional Chinese).
 
 DATA AND PRIVACY
