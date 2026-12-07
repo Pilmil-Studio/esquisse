@@ -219,7 +219,18 @@ Pour chaque changement moteur, vérifier les anciens feuillets, l’annulation, 
 
 - **Calques, couleur et retouche.** Aplatissement annulable du document et modes de fusion manquants. Prioriser courbes, balance des couleurs et carte de dégradé, puis évaluer un calque de réglage réversible. Clonage, flous de mouvement et radial, netteté, grain et demi-teintes réglables restent à arbitrer. [Calques](specs/evolutions/09-calques-complets.md) · [Effets](specs/evolutions/15-effets.md)
 - **Toile, sélection et précision.** Recadrer, agrandir, rééchantillonner ou pivoter le document entier. Étendre ou contracter une sélection. Fiabiliser la règle et l’aimantation aux grilles, puis évaluer les formes éditables et l’aperçu de motifs raccordables en temps réel. [Format de toile](specs/evolutions/10-format-toile.md) · [Sélections avancées](specs/evolutions/13-selections-avancees.md) · [Aides au dessin](specs/evolutions/16-aide-au-dessin.md)
-- **Carnet, animation et impression.** Étudier l’import et l’annotation de PDF multipages, la comparaison côte à côte et le transfert de calque entre variantes. Évaluer les durées par image et les images composées de plusieurs calques en animation. Étudier séparément la gestion des profils P3, CMJN et ICC et la profondeur 16 bits par canal. Desktop et iPad restent au stade de l’étude. [Comparatif fonctionnel](specs/comparatif-dessin-hors-brosses.md) · [Évaluation du portage](docs/evaluation-portage.md)
+- **Carnet, animation et impression.** Étudier l’import et l’annotation de PDF multipages, la comparaison côte à côte et le transfert de calque entre variantes. Évaluer les durées par image et les images composées de plusieurs calques en animation. Étudier séparément la gestion des profils P3, CMJN et ICC et la profondeur 16 bits par canal. Desktop reste au stade de l’étude ; le portage iOS/iPad est planifié en phase 7. [Comparatif fonctionnel](specs/comparatif-dessin-hors-brosses.md) · [Évaluation du portage](docs/evaluation-portage.md)
+
+---
+
+## Phase 7 — Portage iOS (KMP + Compose Multiplatform)
+
+Objectif : livrer Esquisse sur iPhone et iPad (avec Apple Pencil) à partir d’une base unique Kotlin Multiplatform + Compose Multiplatform pour la logique et l’interface, adossée au moteur C++17 (`engine/`) et à un rendu Metal natif sans perte de latence ni de capacité. La couche de distribution App Store / TestFlight (`iosApp/`, `fastlane/`) est déjà en place sur `main`.
+
+- [ ] **Lot 1 — Backend Metal du moteur (`engine/render_metal/`)** : implémenter `MetalRenderBackend : RenderBackend` (tuiles 256×256 RGBA8 prémultipliées, shaders MSL pour les 11 modes de fusion et le mélange pigmentaire Kubelka-Munk, relecture asynchrone par `MTLBuffer`) et produire `EsquisseEngine.xcframework` (`scripts/build-ios-xcframework.sh`).
+- [ ] **Lot 2 — Extraction `:shared` KMP & `cinterop`** : déplacer la logique pure (`input/`, `color/`, `library/`, `backup/`, `atelier/`, `prompts/`) puis l’interface Compose dans `:shared` (`commonMain`), relier `engine/include/esquisse_engine.h` via `cinterop` en `iosMain` et fournir les implémentations `actual` (`PDFKit`, `UIDocumentPickerViewController`, `AVAssetWriter`, DataStore).
+- [ ] **Lot 3 — Toile Metal 120 Hz & saisie Apple Pencil** : intégrer une `UIView` (`CAMetalLayer` ProMotion) via `UIKitView`, convertir les `UITouch` coalescés (240 Hz) et prédits en `es_raw_sample` (pression, inclinaison, azimut, rejet de paume natif) et brancher `UIPencilInteraction` (double-tap / squeeze).
+- [ ] **Lot 4 — Hôte XcodeGen, CI macOS & TestFlight** : ajouter `iosApp/project.yml` (`fr.esquisse.app`, zéro permission réseau, `PrivacyInfo.xcprivacy`), le workflow `.github/workflows/ios.yml` sur `macos-15` (`xcodebuild test` simulateur iPad) et l’envoi TestFlight via `fastlane ios beta`.
 
 ---
 
