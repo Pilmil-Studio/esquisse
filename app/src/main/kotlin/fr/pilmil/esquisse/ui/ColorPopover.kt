@@ -106,12 +106,20 @@ fun ColorPopover(
 ) {
     var hsv by remember(currentColorArgb) { mutableStateOf(ColorMath.argbToHsv(currentColorArgb)) }
     var compare by remember { mutableStateOf(ColorCompare(previousColorArgb, currentColorArgb)) }
-    LaunchedEffect(currentColorArgb) { compare = compare.onExternal(currentColorArgb) }
+    var lastInternalColor by remember { mutableIntStateOf(currentColorArgb) }
+    LaunchedEffect(currentColorArgb) {
+        if (currentColorArgb != lastInternalColor) {
+            lastInternalColor = currentColorArgb
+            compare = compare.onExternal(currentColorArgb)
+        }
+    }
     val preview: (Int) -> Unit = { argb ->
+        lastInternalColor = argb
         compare = compare.onPreview(argb)
         onColorPreview(argb)
     }
     val commit: (Int) -> Unit = { argb ->
+        lastInternalColor = argb
         compare = compare.onCommit(argb)
         onColorCommitted(argb)
     }
