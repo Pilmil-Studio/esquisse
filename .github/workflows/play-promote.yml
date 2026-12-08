@@ -1,0 +1,107 @@
+name: Promotion Google Play
+
+# Fait passer en production la version la plus récente déjà envoyée sur Google Play (test interne, alpha ou bêta).
+# Aucune compilation : on reprend l'AAB déjà sur Play, avec ses notes de version.
+# À lancer à la main : onglet Actions > Promotion Google Play > Run workflow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "Piste d'origine (auto = celle qui porte le numéro de version le plus haut)"
+        type: choice
+        options: [auto, internal, alpha, beta]
+        default: auto
+      verifier_seulement:
+        description: "Afficher l'état des pistes sans rien changer"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: play-promote
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    name: Passer en production
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Installer le client Google Play
+        run: pip install --quiet google-api-python-client google-auth
+
+      - name: Promouvoir
+        env:
+          PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          PACKAGE_NAME: fr.esquisse.app
+          SOURCE: ${{ inputs.source }}
+          CHECK_ONLY: ${{ inputs.verifier_seulement }}
+        shell: python
+        run: |
+          import json, os, sys
+          from google.oauth2 import service_account
+          from googleapiclient.discovery import build
+          from googleapiclient.errors import HttpError
+
+          raw = os.environ.get("PLAY_JSON", "")
+          if not raw:
+              print("::error::Secret PLAY_SERVICE_ACCOUNT_JSON manquant."); sys.exit(1)
+          creds = service_account.Credentials.from_service_account_info(
+              json.loads(raw), scopes=["https://www.googleapis.com/auth/androidpublisher"])
+          edits = build("androidpublisher", "v3", credentials=creds, cache_discovery=False).edits()
+          pkg = os.environ["PACKAGE_NAME"]
+
+          def codes(release):
+              return [int(c) for c in release.get("versionCodes", [])]
+
+          edit_id = edits.insert(packageName=pkg, body={}).execute()["id"]
+          tracks = {t["track"]: t for t in edits.tracks().list(packageName=pkg, editId=edit_id).execute().get("tracks", [])}
+          print("État des pistes :")
+          for name, t in sorted(tracks.items()):
+              for r in t.get("releases", []):
+                  print(f"  {name:12} {r.get('name', '?'):12} codes {codes(r)} statut {r.get('status')}")
+
+          prod_max = max((c for r in tracks.get("production", {}).get("releases", []) for c in codes(r)), default=0)
+          wanted = ["internal", "alpha", "beta"] if os.environ["SOURCE"] == "auto" else [os.environ["SOURCE"]]
+          best = None
+          for name in wanted:
+              for r in tracks.get(name, {}).get("releases", []):
+                  if r.get("status") in ("completed", "draft", "inProgress") and codes(r):
+                      if best is None or max(codes(r)) > max(codes(best[1])):
+                          best = (name, r)
+          if best is None:
+              print(f"::error::Aucune version trouvée sur {', '.join(wanted)}."); sys.exit(1)
+          src, rel = best
+          if max(codes(rel)) <= prod_max:
+              print(f"::notice::La production a déjà le code {prod_max} (≥ {max(codes(rel))} sur {src}) : rien à faire.")
+              sys.exit(0)
+
+          new = {"name": rel.get("name"), "versionCodes": [str(c) for c in codes(rel)], "status": "completed"}
+          if rel.get("releaseNotes"):
+              new["releaseNotes"] = rel["releaseNotes"]
+          print(f"Promotion : {src} {new['name']} (codes {new['versionCodes']}) vers la production.")
+          if os.environ["CHECK_ONLY"] == "true":
+              print("::notice::Vérification seulement : rien n'a été changé."); sys.exit(0)
+
+          def publish(edit, not_sent):
+              edits.tracks().update(packageName=pkg, editId=edit, track="production",
+                                    body={"track": "production", "releases": [new]}).execute()
+              edits.commit(packageName=pkg, editId=edit, changesNotSentForReview=not_sent).execute()
+
+          try:
+              publish(edit_id, False)
+              print(f"::notice::{pkg} {new['name']} envoyée en production (soumise à l'examen de Google).")
+          except HttpError as e:
+              if "changesNotSentForReview" not in str(e):
+                  raise
+              # Play refuse l'envoi automatique à l'examen (publication gérée, ou appli déjà en examen) :
+              # on enregistre la modification dans une nouvelle édition, à envoyer ensuite depuis la Console.
+              publish(edits.insert(packageName=pkg, body={}).execute()["id"], True)
+              print(f"::warning::{pkg} {new['name']} est prête en production, mais il faut cliquer sur « Envoyer pour examen » dans la Play Console (Vue d'ensemble de la publication).")
