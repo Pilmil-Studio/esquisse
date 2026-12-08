@@ -742,4 +742,24 @@
     <string name="layer_opacity_decrease">Decrease opacity</string>
     <string name="sel_lasso_fill">Fill</string>
     <string name="sel_lasso_erase">Erase</string>
+    <string name="brush_family_all">All</string>
+    <string name="brush_family_sketch">Sketch &amp; charcoal</string>
+    <string name="brush_family_inking">Inking</string>
+    <string name="brush_family_paint">Paint &amp; wash</string>
+    <string name="brush_family_textures">Textures &amp; stamps</string>
+    <string name="brush_badge_atelier">Studio</string>
+    <string name="tool_atelier_pastel">Dry pastel</string>
+    <string name="tool_atelier_sanguine">Sanguine</string>
+    <string name="tool_atelier_dry_charcoal">Dry charcoal</string>
+    <string name="tool_atelier_reed_pen">Reed pen</string>
+    <string name="tool_atelier_chisel_marker">Chisel marker</string>
+    <string name="tool_atelier_flat_bristle">Flat bristle</string>
+    <string name="tool_atelier_dry_brush">Dry brush</string>
+    <string name="tool_atelier_wet_wash">Wet wash</string>
+    <string name="tool_atelier_mist_spray">Fine mist</string>
+    <string name="tool_atelier_square_stamp">Square stamp</string>
+    <string name="tool_atelier_textured_smudge">Textured smudge</string>
+    <string name="brush_tip_circle">Round</string>
+    <string name="brush_studio_tip_section">Tip &amp; shape</string>
+    <string name="brush_studio_dynamics_section">Stroke dynamics</string>
 </resources>

@@ -737,4 +737,24 @@
     <string name="layer_opacity_decrease">Diminuer l’opacité</string>
     <string name="sel_lasso_fill">Remplir</string>
     <string name="sel_lasso_erase">Effacer</string>
+    <string name="brush_family_all">Toutes</string>
+    <string name="brush_family_sketch">Croquis &amp; fusain</string>
+    <string name="brush_family_inking">Encrage</string>
+    <string name="brush_family_paint">Aquarelle &amp; gouache</string>
+    <string name="brush_family_textures">Textures &amp; tampons</string>
+    <string name="brush_badge_atelier">Atelier</string>
+    <string name="tool_atelier_pastel">Pastel sec</string>
+    <string name="tool_atelier_sanguine">Sanguine</string>
+    <string name="tool_atelier_dry_charcoal">Fusain sec</string>
+    <string name="tool_atelier_reed_pen">Plume sèche</string>
+    <string name="tool_atelier_chisel_marker">Feutre biseauté</string>
+    <string name="tool_atelier_flat_bristle">Pinceau plat</string>
+    <string name="tool_atelier_dry_brush">Brosse sèche</string>
+    <string name="tool_atelier_wet_wash">Lavis humide</string>
+    <string name="tool_atelier_mist_spray">Bruine fine</string>
+    <string name="tool_atelier_square_stamp">Tampon carré</string>
+    <string name="tool_atelier_textured_smudge">Estompe texturée</string>
+    <string name="brush_tip_circle">Rond</string>
+    <string name="brush_studio_tip_section">Embout &amp; forme</string>
+    <string name="brush_studio_dynamics_section">Dynamique du trait</string>
 </resources>

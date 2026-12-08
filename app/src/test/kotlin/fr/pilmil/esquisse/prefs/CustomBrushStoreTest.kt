@@ -100,6 +100,16 @@ class CustomBrushStoreTest {
         val legacy = CustomBrushStore.decodeEsqBrush("""{"version":1,"nom":"Sec","base":1,"pointeSeche":true}""")
         assertEquals(BrushTipShape.DRY, legacy?.adjustment?.tipShape)
 
+        val circleBrush = CustomBrush(
+            id = "export-circle",
+            name = "Pointe ronde",
+            basePresetId = EsquisseConstants.BRUSH_PENCIL,
+            adjustment = BrushAdjustment(tipShape = BrushTipShape.CIRCLE),
+        )
+        val decodedCircle = CustomBrushStore.decodeEsqBrush(CustomBrushStore.encodeEsqBrush(circleBrush))
+        assertEquals(BrushTipShape.CIRCLE, decodedCircle?.adjustment?.tipShape)
+        assertEquals(0, decodedCircle?.adjustment?.toOverrides()?.tipShape)
+
         assertNull(CustomBrushStore.decodeEsqBrush("not json"))
         assertNull(CustomBrushStore.decodeEsqBrush("""{"version":99,"nom":"X","base":0}"""))
         assertNull(CustomBrushStore.decodeEsqBrush("""{"version":1,"nom":"X","base":0,"grain":2.5}"""))

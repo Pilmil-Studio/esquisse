@@ -50,7 +50,14 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Feuille compacte « Régler / Créer la brosse » (4 curseurs principaux + tiroir avancé optionnel).
+ * Feuille compacte « Régler / Créer la brosse » (4 curseurs principaux + studio de dynamique avancé).
+ *
+ * Paramètres supportés par le moteur en surcharge (`es_brush_overrides`) :
+ * grain, dureté, sensibilité à la vitesse, style d'extrémité, forme d'embout (`Circle`/`Flat`/`Square`/`Dry`),
+ * aplatissement (`fixed_aspect`), réaction à l'inclinaison (`tilt_response`), dispersion (`scatter`) et reprise humide.
+ * Paramètres moteur encore liés au preset C++ uniquement (suivi ultérieur) :
+ * `spacingRatio`, `angleJitter`, `dwellBoost`, plages `min/maxRadiusFactor` et `min/maxOpacityFactor`,
+ * `fixedAngle`, `grainAnchor` et courbe de pression par brosse.
  */
 @Composable
 fun BrushEditorDialog(
@@ -246,38 +253,45 @@ fun BrushEditorDialog(
                 AnimatedVisibility(visible = showAdvanced) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
+                            stringResource(R.string.brush_studio_tip_section),
+                            color = EsquisseColors.StudioAccent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
                             stringResource(R.string.brush_editor_tip),
                             color = EsquisseColors.StudioPaperDefault,
                             fontSize = 13.sp,
                         )
                         listOf(
-                            listOf(null to R.string.brush_tip_default, BrushTipShape.DRY to R.string.brush_editor_dry_tip),
+                            listOf(null to R.string.brush_tip_default, BrushTipShape.CIRCLE to R.string.brush_tip_circle, BrushTipShape.DRY to R.string.brush_editor_dry_tip),
                             listOf(BrushTipShape.FLAT to R.string.brush_tip_flat, BrushTipShape.SQUARE to R.string.brush_tip_square),
                         ).forEach { choices ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 choices.forEach { (tip, label) ->
                                     FilterChip(
                                         selected = tipShape == tip,
                                         onClick = { tipShape = tip },
-                                        label = { Text(stringResource(label)) },
+                                        label = { Text(stringResource(label), maxLines = 1) },
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
                             }
                         }
                         LabeledBrushSlider(
-                            label = stringResource(R.string.brush_editor_wet_pickup),
-                            valueText = "${(wetPickup * 100f).roundToInt()} %",
-                            value = wetPickup,
-                            range = 0f..1f,
-                            onValueChange = { wetPickup = it },
+                            label = stringResource(R.string.brush_editor_aspect),
+                            valueText = "${(fixedAspect * 100f).roundToInt()} %",
+                            value = fixedAspect,
+                            range = 0.15f..1.0f,
+                            onValueChange = { fixedAspect = it },
                         )
-                        LabeledBrushSlider(
-                            label = stringResource(R.string.brush_editor_scatter),
-                            valueText = "${((scatter / 3.0f) * 100f).roundToInt()} %",
-                            value = scatter,
-                            range = 0f..3.0f,
-                            onValueChange = { scatter = it },
+
+                        Text(
+                            stringResource(R.string.brush_studio_dynamics_section),
+                            color = EsquisseColors.StudioAccent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(top = 4.dp),
                         )
                         LabeledBrushSlider(
                             label = stringResource(R.string.brush_editor_tilt),
@@ -287,11 +301,18 @@ fun BrushEditorDialog(
                             onValueChange = { tiltResponse = it },
                         )
                         LabeledBrushSlider(
-                            label = stringResource(R.string.brush_editor_aspect),
-                            valueText = "${(fixedAspect * 100f).roundToInt()} %",
-                            value = fixedAspect,
-                            range = 0.15f..1.0f,
-                            onValueChange = { fixedAspect = it },
+                            label = stringResource(R.string.brush_editor_scatter),
+                            valueText = "${((scatter / 3.0f) * 100f).roundToInt()} %",
+                            value = scatter,
+                            range = 0f..3.0f,
+                            onValueChange = { scatter = it },
+                        )
+                        LabeledBrushSlider(
+                            label = stringResource(R.string.brush_editor_wet_pickup),
+                            valueText = "${(wetPickup * 100f).roundToInt()} %",
+                            value = wetPickup,
+                            range = 0f..1f,
+                            onValueChange = { wetPickup = it },
                         )
                     }
                 }
