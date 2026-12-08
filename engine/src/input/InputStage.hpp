@@ -87,14 +87,14 @@ struct InputProfile {
     float simInitialPressure = 0.78f;
     float simInitialSpeedDpPerMs = 0.35f / 1.5f;
     float simMinDtMs = 1.5f;
-    float simSpeedAlphaUp = 0.15f;
+    float simSpeedAlphaUp = 0.25f;
     float simSpeedAlphaDown = 0.15f;
     float simDwellSpeedThresholdDpPerMs = 0.20f / 1.5f;
     float simDwellGainPerMs = 0.0020f;
     float simDwellDecayPerMs = 0.0040f;
     float simDwellBoost = 0.02f;
     float simSpeedMinDpPerMs = 0.08f / 1.5f;
-    float simSpeedRangeDpPerMs = (2.2f * 0.65f) / 1.5f;
+    float simSpeedRangeDpPerMs = (1.45f * 0.65f) / 1.5f;
     float simSpeedExponent = 0.75f;
     float simSpeedAttenuation = 0.92f;
     // Pression « de corps » selon la vitesse : plage large (0,15 → 1,0) pour qu'un geste rapide affine nettement le trait.
