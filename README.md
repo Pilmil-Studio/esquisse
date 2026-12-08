@@ -1,5 +1,9 @@
 # Esquisse
 
+<p align="center">
+  <img src="docs/marketing/out/en/readme_banner.png" alt="Esquisse — Your sketchbook, completely offline." width="100%">
+</p>
+
 Esquisse is a free, offline drawing and sketching app for Android phones and tablets. It works without ads, trackers, accounts or Internet access.
 
 Developed by **Pilmil Studio** (France). The app interface and detailed project documentation are currently in French; this README provides an English overview.
