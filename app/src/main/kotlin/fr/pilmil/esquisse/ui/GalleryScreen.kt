@@ -100,6 +100,9 @@ import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.backup.CarnetBackupException
 import fr.pilmil.esquisse.backup.CarnetBackupVault
 import fr.pilmil.esquisse.backup.journalArchiveErrorRes
+import fr.pilmil.esquisse.atelier.AtelierCapabilities
+import fr.pilmil.esquisse.atelier.HighDefPreset
+import fr.pilmil.esquisse.engine.DeviceProfile
 import fr.pilmil.esquisse.engine.MemoryBudget
 import fr.pilmil.esquisse.library.CarnetEntry
 import fr.pilmil.esquisse.library.CarnetMeta
@@ -1520,6 +1523,9 @@ private fun CustomFeuilletDialog(
 
     val squareSize = MemoryBudget.clampDimensionsToBudget(2048, 2048, budget)
     val a4Size = MemoryBudget.clampDimensionsToBudget(1448, 2048, budget)
+    val highDefPresets = remember(budget) {
+        AtelierCapabilities.of(DeviceProfile.sessionClass(), budget).highDefPresets
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1537,7 +1543,10 @@ private fun CustomFeuilletDialog(
                     label = { Text(stringResource(R.string.field_title)) },
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                ) {
                     FormatPresetChip(
                         label = stringResource(R.string.format_portrait),
                         onClick = {
@@ -1559,6 +1568,17 @@ private fun CustomFeuilletDialog(
                             heightText = a4Size.second.toString()
                         },
                     )
+                    highDefPresets.forEach { preset ->
+                        FormatPresetChip(
+                            label = stringResource(
+                                if (preset == HighDefPreset.A4_300DPI) R.string.format_a4_300 else R.string.format_square_4096,
+                            ),
+                            onClick = {
+                                widthText = preset.width.toString()
+                                heightText = preset.height.toString()
+                            },
+                        )
+                    }
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

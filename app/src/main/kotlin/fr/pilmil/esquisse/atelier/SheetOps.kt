@@ -1,6 +1,8 @@
 package fr.pilmil.esquisse.atelier
 
 import fr.pilmil.esquisse.backup.JournalArchiveReader
+import fr.pilmil.esquisse.engine.DeviceClass
+import fr.pilmil.esquisse.engine.DeviceProfile
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.engine.EsquisseFiles
 import fr.pilmil.esquisse.engine.MemoryBudgetResult
@@ -27,6 +29,10 @@ class SheetOps(
     /** Plus grand côté accepté à l'import : l'aire reste sous celle du budget, la taille passe `clampDimensionsToBudget` intacte. */
     private val importMaxSide: Int =
         minOf(maxOf(budget.canvasWidth, budget.canvasHeight), floor(sqrt(budget.canvasWidth.toDouble() * budget.canvasHeight)).toInt())
+
+    /** Capacités de l'Atelier pour ce budget ; point d'appel du panneau Calques pour l'avertissement de calques conseillés. */
+    fun capabilities(deviceClass: DeviceClass = DeviceProfile.sessionClass()): AtelierCapabilities =
+        AtelierCapabilities.of(deviceClass, budget)
 
     suspend fun importDocument(carnetId: String, src: File, title: String): ImportOutcome = withContext(Dispatchers.IO) {
         val sheet = repository.createFeuillet(carnetId, title) ?: return@withContext ImportOutcome(null, EsquisseConstants.ES_ERR_STATE, "")
