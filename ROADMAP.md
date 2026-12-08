@@ -114,6 +114,7 @@ Objectif : rendre les fonctions existantes faciles à découvrir sans alourdir l
 - [ ] Utiliser la couverture réelle du masque pour afficher le voile avec un contour progressif, puis le déformer avec le maillage. Ces deux cas affichent aujourd’hui le contour seul.
 - [ ] Vérifier lasso, baguette, inversion, ajouts et retraits, zones disjointes, petits contours et désélection sur des dessins clairs et sombres, avec zoom, rotation et miroir. Comparer les exports avec et sans sélection active et mesurer le coût du voile sur tablette.
 - [ ] Vérifier les parcours de calque et traiter en priorité les opérations peu visibles ou manquantes : ajouter, renommer, dupliquer, réordonner, régler l'opacité, masquer, verrouiller, écrêter, vider et fusionner vers le bas. Vérifier le calque ciblé après chaque opération et l'annulation après modification. Garder les groupes et masques de fusion dans les évolutions avancées.
+- [ ] Ajouter des contrôles directs sur chaque ligne de calque : pilule d'opacité glissable horizontalement avec aperçu en direct (un geste vaut une étape d'annulation), puce cliquable sur le mode de fusion, poignée explicite de réorganisation immédiate (sans attente d'appui long) et icône œil atténuée lorsqu'un dossier ou groupe parent est masqué.
 
 ### P3.2 — Découverte des fonctions de l’Atelier
 
@@ -221,6 +222,13 @@ Pour chaque changement moteur, vérifier les anciens feuillets, l’annulation, 
 - **Toile, sélection et précision.** Recadrer, agrandir, rééchantillonner ou pivoter le document entier. Étendre ou contracter une sélection. Fiabiliser la règle et l’aimantation aux grilles, puis évaluer les formes éditables et l’aperçu de motifs raccordables en temps réel. [Format de toile](specs/evolutions/10-format-toile.md) · [Sélections avancées](specs/evolutions/13-selections-avancees.md) · [Aides au dessin](specs/evolutions/16-aide-au-dessin.md)
 - **Carnet, animation et impression.** Étudier l’import et l’annotation de PDF multipages, la comparaison côte à côte et le transfert de calque entre variantes. Évaluer les durées par image et les images composées de plusieurs calques en animation. Étudier séparément la gestion des profils P3, CMJN et ICC et la profondeur 16 bits par canal. Desktop reste au stade de l’étude ; le portage iOS/iPad est planifié en phase 7. [Comparatif fonctionnel](specs/comparatif-dessin-hors-brosses.md) · [Évaluation du portage](docs/evaluation-portage.md)
 
+### Séparation Carnet / Atelier et profils matériels
+
+- [ ] **Séparer plus nettement les espaces Carnet et Atelier.** Maintenir le mode *Carnet* centré sur le croquis rapide, la légèreté (tablettes 2 Go de RAM, `armeabi-v7a`) et un encombrement minimal, et structurer le mode *Atelier* comme un espace d'illustration avancé à part entière (panneaux dédiés, réglages contextuels d'outil, passage fluide sans perte d'état ni de cadrage).
+- [ ] **Adapter automatiquement le mode Atelier aux tablettes exigeantes.** Exploiter le profil matériel détecté au démarrage (6–12 Go+ de RAM, stylet actif, écran haute fréquence) pour augmenter le budget de cache en mémoire, le nombre de calques conseillés, les formats de toile haute définition et la cadence d'aperçu au trait, tout en conservant le même socle hors-ligne.
+- [ ] **Proposer une bibliothèque de brosses étendue en mode Atelier.** Conserver un jeu essentiel léger par défaut en *Carnet* et sur matériel modeste, et ouvrir en *Atelier* une collection enrichie par familles (croquis/fusain, encrage, aquarelle/gouache, textures/tampons) accompagnée d'un studio de dynamique complet (courbes pression/vitesse/inclinaison, variation TSL au trait, bruit de contour, double pointe).
+- [ ] **Compléter les gestes rapides de couleur et de remplissage.** Ajouter au sélecteur de couleur une comparaison directe entre la teinte précédente et la teinte active avec mémoire rapide des nuances récentes, ainsi qu'un outil lasso permettant d'entourer une zone pour la remplir ou l'effacer en un geste.
+
 ---
 
 ## Phase 7 — Portage iOS (KMP + Compose Multiplatform)
@@ -236,6 +244,6 @@ Objectif : livrer Esquisse sur iPhone et iPad (avec Apple Pencil) à partir d’
 
 ## Hors périmètre assumé *(ce qu'on ne fait pas)*
 - **Peinture 3D (`.obj` / `.usdz`) et galerie AR** : hors cible pour une appli de dessin 2D légère sur matériel modeste (2 Go de RAM).
-- **Effets lourds décoratifs** (aberration chromatique, *bloom*, *glitch*) et **bibliothèque de 200+ brosses préinstallées** : on privilégie un jeu de brosses essentielles et l'éditeur local/importable.
+- **Effets lourds décoratifs** (aberration chromatique, *bloom*, *glitch*) : hors cible ; on privilégie un jeu de brosses essentielles en mode *Carnet* et une bibliothèque étendue optionnelle en mode *Atelier* selon le matériel.
 - **Import du format propriétaire `.brushset` (Procreate)** : format fermé ; on privilégie des réglages ouverts et l'import de grains/tampons PNG.
 - **Fonctions cloud, comptes ou partage réseau intégré** : contraire au principe 100 % hors-ligne sans permission `INTERNET`.
