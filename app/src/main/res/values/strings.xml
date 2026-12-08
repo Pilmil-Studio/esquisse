@@ -510,7 +510,7 @@
     <string name="about_version_fmt">Version %1$s · Pilmil Studio (France)</string>
     <string name="about_privacy_body">Free software working entirely offline: no network permission, no account, no ads, no trackers. Your drawings stay strictly on your device.</string>
     <string name="about_licenses_title">Licences and components</string>
-    <string name="about_licenses_body">• Esquisse and pilmil-core: MPL-2.0\n• LZ4 1.11.1 (Yann Collet): BSD-2-Clause\n• stb_truetype (Sean Barrett): MIT / Public Domain\n• Fonts: Lato &amp; Noto Mono (SIL OFL 1.1), Roboto Slab (Apache-2.0)\n• AndroidX, Kotlin and kotlinx: Apache-2.0\n• zlib: zlib licence (system)\n\nSource code: github.com/Pilmil-Studio/esquisse\nContact: pilmil.studio@proton.me</string>
+    <string name="about_licenses_body">• Esquisse and pilmil-core: MPL-2.0\n• LZ4 1.11.1 (Yann Collet): BSD-2-Clause\n• stb_truetype (Sean Barrett): MIT / Public Domain\n• Fonts: Lato &amp; Noto Mono (SIL OFL 1.1), Roboto Slab (Apache-2.0)\n• AndroidX, Kotlin and kotlinx: Apache-2.0\n• zlib: zlib licence (system)\n\nSource code: github.com/Pilmil-Studio/esquisse\nContact: contact@pilmil.org</string>
     <string name="reference_open">Reference image</string>
     <string name="reference_restore">Open reference</string>
     <string name="reference_minimize">Minimize reference</string>
