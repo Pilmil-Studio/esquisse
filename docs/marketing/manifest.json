@@ -1,0 +1,124 @@
+{
+  "brand": {
+    "name": "Esquisse",
+    "bg1": "#16525E",
+    "bg2": "#092227",
+    "accent": "#D4953A",
+    "onBg": "#F7F4EE",
+    "icon": "fastlane/metadata/android/fr-FR/images/icon.png",
+    "font": {
+      "file": "docs/fonts/bricolage-grotesque-latin-wght-normal.woff2",
+      "weight": 800,
+      "body_file": "docs/fonts/instrument-sans-latin-wght-normal.woff2",
+      "bold_file": "docs/fonts/instrument-sans-latin-wght-normal.woff2"
+    }
+  },
+  "langs": {
+    "fr": {
+      "tagline": "Votre carnet de dessin, sans réseau",
+      "social_line": "Carnet de dessin et de croquis tactile pour Android, au doigt ou au stylet, sans compte ni publicité.",
+      "chips": [
+        "Hors ligne",
+        "Export .ora"
+      ],
+      "screens": [
+        {
+          "slug": "galerie",
+          "capture": "docs/marketing/captures/fr/1_galerie.png",
+          "layout": "solo",
+          "tilt": -3,
+          "title": "Vos carnets et croquis",
+          "subtitle": "Organisez vos feuillets par carnet, enregistrés sur l’appareil.",
+          "chips": [
+            "Libre",
+            "Sans compte"
+          ]
+        },
+        {
+          "slug": "brosses",
+          "capture": "docs/marketing/captures/fr/3_brosses.png",
+          "layout": "solo",
+          "tilt": 3,
+          "title": "Six brosses prêtes à tracer",
+          "subtitle": "Crayon, fusain, plume, pinceau : ou importez les vôtres.",
+          "chips": [
+            ".esqbrush"
+          ]
+        },
+        {
+          "slug": "couleurs",
+          "capture": "docs/marketing/captures/fr/4_couleurs.png",
+          "layout": "solo",
+          "tilt": -3,
+          "title": "Roue, harmonies et palettes",
+          "subtitle": "Complémentaires, triades, encre, pastels ou tons terre.",
+          "chips": []
+        },
+        {
+          "slug": "bienvenue",
+          "capture": "docs/marketing/captures/fr/2_bienvenue.png",
+          "layout": "solo",
+          "tilt": 3,
+          "title": "Au doigt ou au stylet",
+          "subtitle": "Lissage du trait ou pression matérielle, dès 2 Go de RAM.",
+          "chips": [
+            "OpenRaster .ora"
+          ]
+        }
+      ]
+    },
+    "en": {
+      "tagline": "Your sketchbook, completely offline",
+      "social_line": "Tactile sketchbook for Android tablets and phones, for finger or stylus, with no account or ads.",
+      "chips": [
+        "Offline",
+        ".ora export"
+      ],
+      "screens": [
+        {
+          "slug": "gallery",
+          "capture": "docs/marketing/captures/en/1_gallery.png",
+          "layout": "solo",
+          "tilt": -3,
+          "title": "Your sketchbooks and drawings",
+          "subtitle": "Organise sheets by sketchbook, saved on your device.",
+          "chips": [
+            "Open source",
+            "No account"
+          ]
+        },
+        {
+          "slug": "brushes",
+          "capture": "docs/marketing/captures/en/3_brushes.png",
+          "layout": "solo",
+          "tilt": 3,
+          "title": "Six brushes ready to sketch",
+          "subtitle": "Pencil, charcoal, nib, ink brush: or import your own.",
+          "chips": [
+            ".esqbrush"
+          ]
+        },
+        {
+          "slug": "colors",
+          "capture": "docs/marketing/captures/en/4_colors.png",
+          "layout": "solo",
+          "tilt": -3,
+          "title": "Wheel, harmonies and palettes",
+          "subtitle": "Complementary, triads, ink, pastels or earth tones.",
+          "chips": []
+        },
+        {
+          "slug": "welcome",
+          "capture": "docs/marketing/captures/en/2_welcome.png",
+          "layout": "solo",
+          "tilt": 3,
+          "title": "Finger or active stylus",
+          "subtitle": "Smooth stroke filtering or hardware pressure, from 2 GB RAM.",
+          "chips": [
+            "OpenRaster .ora"
+          ]
+        }
+      ]
+    }
+  }
+}
