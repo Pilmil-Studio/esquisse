@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.atelier.SelectionAutoAction
 import fr.pilmil.esquisse.atelier.SelectionController
 import fr.pilmil.esquisse.atelier.SelectionMode
 import fr.pilmil.esquisse.atelier.SelectionShape
@@ -296,6 +297,7 @@ fun SelectionBar(controller: SelectionController, modifier: Modifier = Modifier)
     // Lecture de la version : Effacer et Couper s'activent quand une sélection existe.
     val hasSelection = controller.modelVersion >= 0 && controller.model.hasSelection
     val mode = controller.mode
+    val autoAction = controller.autoAction
     FloatingBar(modifier) {
         SelectionControlsRow {
             when (controller.shape) {
@@ -323,6 +325,16 @@ fun SelectionBar(controller: SelectionController, modifier: Modifier = Modifier)
                     Icons.Default.Remove, stringResource(R.string.sel_mode_sub), highlighted = true,
                 ) { controller.cycleMode() }
             }
+            BarButton(
+                Icons.Default.FormatColorFill,
+                stringResource(R.string.sel_lasso_fill),
+                highlighted = autoAction == SelectionAutoAction.FILL,
+            ) { controller.toggleAutoAction(SelectionAutoAction.FILL) }
+            BarButton(
+                Icons.Default.AutoFixNormal,
+                stringResource(R.string.sel_lasso_erase),
+                highlighted = autoAction == SelectionAutoAction.ERASE,
+            ) { controller.toggleAutoAction(SelectionAutoAction.ERASE) }
             BarButton(Icons.Default.SelectAll, stringResource(R.string.sel_all)) { controller.selectAll() }
             BarButton(Icons.Default.InvertColors, stringResource(R.string.sel_invert)) { controller.invert() }
             BarButton(Icons.Default.Deselect, stringResource(R.string.sel_clear), enabled = hasSelection) {

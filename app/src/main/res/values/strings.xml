@@ -740,4 +740,6 @@
     <string name="layer_opacity_pill">%d %%</string>
     <string name="layer_opacity_increase">Increase opacity</string>
     <string name="layer_opacity_decrease">Decrease opacity</string>
+    <string name="sel_lasso_fill">Fill</string>
+    <string name="sel_lasso_erase">Erase</string>
 </resources>

@@ -105,6 +105,17 @@ fun ColorPopover(
     hasDeletedPaletteToUndo: Boolean = false,
 ) {
     var hsv by remember(currentColorArgb) { mutableStateOf(ColorMath.argbToHsv(currentColorArgb)) }
+    var compare by remember { mutableStateOf(ColorCompare(previousColorArgb, currentColorArgb)) }
+    LaunchedEffect(currentColorArgb) { compare = compare.onExternal(currentColorArgb) }
+    val preview: (Int) -> Unit = { argb ->
+        compare = compare.onPreview(argb)
+        onColorPreview(argb)
+    }
+    val commit: (Int) -> Unit = { argb ->
+        compare = compare.onCommit(argb)
+        onColorCommitted(argb)
+    }
+    val shownRecents = remember(recentColors) { RecentSwatches.display(recentColors) }
     var harmonyMode by remember { mutableStateOf(HarmonyMode.NONE) }
     var activePaletteIdx by remember { mutableIntStateOf(0) }
 
@@ -157,10 +168,11 @@ fun ColorPopover(
                         modifier = Modifier
                             .width(36.dp)
                             .height(34.dp)
-                            .background(Color(previousColorArgb))
+                            .background(Color(compare.previous))
                             .clickable(role = Role.Button) {
-                                hsv = ColorMath.argbToHsv(previousColorArgb)
-                                onColorCommitted(previousColorArgb)
+                                val target = compare.previous
+                                hsv = ColorMath.argbToHsv(target)
+                                commit(target)
                             },
                     )
                     Box(
@@ -222,14 +234,14 @@ fun ColorPopover(
                                     val angle = Math.toDegrees(atan2((offset.y - cy).toDouble(), (offset.x - cx).toDouble())).toFloat()
                                     val newHue = ColorMath.normalizeHue(angle)
                                     hsv = hsv.copy(h = newHue)
-                                    onColorCommitted(ColorMath.hsvToArgb(newHue, hsv.s, hsv.v))
+                                    commit(ColorMath.hsvToArgb(newHue, hsv.s, hsv.v))
                                 } else if (offset.x in (cx - sqHalf)..(cx + sqHalf) &&
                                     offset.y in (cy - sqHalf)..(cy + sqHalf)
                                 ) {
                                     val s = ((offset.x - (cx - sqHalf)) / (2f * sqHalf)).coerceIn(0f, 1f)
                                     val v = (1f - (offset.y - (cy - sqHalf)) / (2f * sqHalf)).coerceIn(0f, 1f)
                                     hsv = hsv.copy(s = s, v = v)
-                                    onColorCommitted(ColorMath.hsvToArgb(hsv.h, s, v))
+                                    commit(ColorMath.hsvToArgb(hsv.h, s, v))
                                 }
                             }
                         }
@@ -246,7 +258,7 @@ fun ColorPopover(
                                     dragTarget = if (dist >= innerR - 4f) DragTarget.RING else DragTarget.SQUARE
                                 },
                                 onDragEnd = {
-                                    onColorCommitted(ColorMath.hsvToArgb(hsv.h, hsv.s, hsv.v))
+                                    commit(ColorMath.hsvToArgb(hsv.h, hsv.s, hsv.v))
                                     dragTarget = null
                                 },
                                 onDragCancel = { dragTarget = null },
@@ -266,13 +278,13 @@ fun ColorPopover(
                                             ).toFloat()
                                             val newHue = ColorMath.normalizeHue(angle)
                                             hsv = hsv.copy(h = newHue)
-                                            onColorPreview(ColorMath.hsvToArgb(newHue, hsv.s, hsv.v))
+                                            preview(ColorMath.hsvToArgb(newHue, hsv.s, hsv.v))
                                         }
                                         DragTarget.SQUARE -> {
                                             val s = ((change.position.x - (cx - sqHalf)) / (2f * sqHalf)).coerceIn(0f, 1f)
                                             val v = (1f - (change.position.y - (cy - sqHalf)) / (2f * sqHalf)).coerceIn(0f, 1f)
                                             hsv = hsv.copy(s = s, v = v)
-                                            onColorPreview(ColorMath.hsvToArgb(hsv.h, s, v))
+                                            preview(ColorMath.hsvToArgb(hsv.h, s, v))
                                         }
                                         null -> Unit
                                     }
@@ -390,7 +402,7 @@ fun ColorPopover(
                                 .border(1.dp, EsquisseColors.StudioPaperDefault, CircleShape)
                                 .clickable {
                                     hsv = ColorMath.argbToHsv(argb)
-                                    onColorCommitted(argb)
+                                    commit(argb)
                                 },
                         )
                     }
@@ -407,7 +419,7 @@ fun ColorPopover(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                recentColors.take(8).forEach { argb ->
+                shownRecents.forEach { argb ->
                     val selected = argb == currentColorArgb
                     Box(
                         modifier = Modifier
@@ -421,7 +433,7 @@ fun ColorPopover(
                             )
                             .clickable(role = Role.Button) {
                                 hsv = ColorMath.argbToHsv(argb)
-                                onColorCommitted(argb)
+                                commit(argb)
                             },
                     )
                 }
@@ -473,7 +485,7 @@ fun ColorPopover(
                             )
                             .clickable(role = Role.Button) {
                                 hsv = ColorMath.argbToHsv(argb)
-                                onColorCommitted(argb)
+                                commit(argb)
                             },
                     )
                 }
@@ -487,7 +499,7 @@ fun ColorPopover(
                     hasDeletedPaletteToUndo = hasDeletedPaletteToUndo,
                     onSelectColor = { argb ->
                         hsv = ColorMath.argbToHsv(argb)
-                        onColorCommitted(argb)
+                        commit(argb)
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -849,4 +861,34 @@ private fun HarmonyChip(
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         )
     }
+}
+
+/**
+ * Comparaison « précédente / active » du popover. [previous] est la couleur d'avant la dernière modification :
+ * un glissé (aperçus successifs puis validation) compte pour une seule modification. Toucher la précédente
+ * la valide, et l'ancienne active devient la précédente (bascule entre les deux).
+ */
+data class ColorCompare(val previous: Int, val current: Int, val editing: Boolean = false) {
+    fun onPreview(argb: Int): ColorCompare = when {
+        argb == current -> this
+        editing -> copy(current = argb)
+        else -> ColorCompare(previous = current, current = argb, editing = true)
+    }
+
+    fun onCommit(argb: Int): ColorCompare = when {
+        editing -> ColorCompare(previous, argb, editing = false)
+        argb == current -> this
+        else -> ColorCompare(previous = current, current = argb)
+    }
+
+    /** Changement venu de l'extérieur (pipette, palette) : une modification validée. */
+    fun onExternal(argb: Int): ColorCompare = if (argb == current) this else onCommit(argb)
+}
+
+/** Dernières nuances affichées : opaques, sans doublon, ordre conservé (la plus récente d'abord), 8 au plus. */
+object RecentSwatches {
+    const val MAX = 8
+
+    fun display(colors: List<Int>): List<Int> =
+        colors.map { it or 0xFF000000.toInt() }.distinct().take(MAX)
 }

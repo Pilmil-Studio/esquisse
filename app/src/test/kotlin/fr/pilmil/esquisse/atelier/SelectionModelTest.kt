@@ -207,4 +207,44 @@ class SelectionModelTest {
         assertTrue(SelectionModel.isFarEnough(10f, 10f, 10f, 7f, 2.5f))
         assertFalse(SelectionModel.isFarEnough(10f, 10f, 10f, 10f, 2.5f))
     }
+
+    @Test
+    fun autoActionToggleSwitchesAndResetsToSelect() {
+        var action = SelectionAutoAction.SELECT
+        action = action.toggle(SelectionAutoAction.FILL)
+        assertEquals(SelectionAutoAction.FILL, action)
+
+        action = action.toggle(SelectionAutoAction.ERASE)
+        assertEquals(SelectionAutoAction.ERASE, action)
+
+        action = action.toggle(SelectionAutoAction.ERASE)
+        assertEquals(SelectionAutoAction.SELECT, action)
+
+        action = action.toggle(SelectionAutoAction.FILL).toggle(SelectionAutoAction.SELECT)
+        assertEquals(SelectionAutoAction.SELECT, action)
+    }
+
+    @Test
+    fun autoActionLayerBlockRespectsLayerAndAlphaLocks() {
+        assertEquals(null, SelectionAutoAction.SELECT.layerBlock(layerLocked = true, alphaLocked = true))
+
+        assertEquals(
+            SelectionLayerBlock.LAYER_LOCKED,
+            SelectionAutoAction.FILL.layerBlock(layerLocked = true, alphaLocked = false),
+        )
+        assertEquals(
+            SelectionLayerBlock.LAYER_LOCKED,
+            SelectionAutoAction.ERASE.layerBlock(layerLocked = true, alphaLocked = true),
+        )
+
+        // Alpha lock allows fill (paints within existing alpha) but blocks erase.
+        assertEquals(null, SelectionAutoAction.FILL.layerBlock(layerLocked = false, alphaLocked = true))
+        assertEquals(
+            SelectionLayerBlock.ALPHA_LOCKED,
+            SelectionAutoAction.ERASE.layerBlock(layerLocked = false, alphaLocked = true),
+        )
+
+        assertEquals(null, SelectionAutoAction.FILL.layerBlock(layerLocked = false, alphaLocked = false))
+        assertEquals(null, SelectionAutoAction.ERASE.layerBlock(layerLocked = false, alphaLocked = false))
+    }
 }
