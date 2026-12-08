@@ -74,7 +74,7 @@
       "tablet_screens": [
         {
           "slug": "dessin",
-          "capture": "fastlane/metadata/android/fr-FR/images/tenInchScreenshots/2_dessin.png",
+          "capture": "docs/marketing/captures/tablette/fr/2_dessin.png",
           "title": "Dessinez comme sur papier",
           "subtitle": "Un trait réactif au doigt ou au stylet, même sur une tablette modeste.",
           "chips": [
@@ -84,28 +84,28 @@
         },
         {
           "slug": "brosses",
-          "capture": "fastlane/metadata/android/fr-FR/images/tenInchScreenshots/3_brosses.png",
+          "capture": "docs/marketing/captures/tablette/fr/3_brosses.png",
           "title": "Six brosses prêtes à tracer",
           "subtitle": "Crayon, fusain, plume, pinceau, ou importez les vôtres.",
           "chips": []
         },
         {
           "slug": "couleurs",
-          "capture": "fastlane/metadata/android/fr-FR/images/tenInchScreenshots/4_couleurs.png",
+          "capture": "docs/marketing/captures/tablette/fr/4_couleurs.png",
           "title": "Roue, harmonies et palettes",
           "subtitle": "Complémentaires, triades, encre, pastels ou tons terre.",
           "chips": []
         },
         {
           "slug": "atelier",
-          "capture": "fastlane/metadata/android/fr-FR/images/tenInchScreenshots/5_atelier.png",
+          "capture": "docs/marketing/captures/tablette/fr/5_atelier.png",
           "title": "Calques et réglages à portée",
           "subtitle": "Calques, outils et fichiers dans un seul panneau.",
           "chips": []
         },
         {
           "slug": "galerie",
-          "capture": "fastlane/metadata/android/fr-FR/images/tenInchScreenshots/1_galerie.png",
+          "capture": "docs/marketing/captures/tablette/fr/1_galerie.png",
           "title": "Vos carnets, sur l’appareil",
           "subtitle": "Rien n’est envoyé : pas de compte, pas de réseau.",
           "chips": [
@@ -114,8 +114,8 @@
         }
       ],
       "feature_tablets": [
-        "fastlane/metadata/android/fr-FR/images/tenInchScreenshots/2_dessin.png",
-        "fastlane/metadata/android/fr-FR/images/tenInchScreenshots/3_brosses.png"
+        "docs/marketing/captures/tablette/fr/2_dessin.png",
+        "docs/marketing/captures/tablette/fr/3_brosses.png"
       ]
     },
     "en": {
@@ -178,7 +178,7 @@
       "tablet_screens": [
         {
           "slug": "drawing",
-          "capture": "fastlane/metadata/android/en-US/images/tenInchScreenshots/2_dessin.png",
+          "capture": "docs/marketing/captures/tablette/en/2_dessin.png",
           "title": "Draw like on paper",
           "subtitle": "A responsive stroke with finger or stylus, even on a modest tablet.",
           "chips": [
@@ -188,28 +188,28 @@
         },
         {
           "slug": "brushes",
-          "capture": "fastlane/metadata/android/en-US/images/tenInchScreenshots/3_brosses.png",
+          "capture": "docs/marketing/captures/tablette/en/3_brosses.png",
           "title": "Six brushes ready to go",
           "subtitle": "Pencil, charcoal, pen, brush, or import your own.",
           "chips": []
         },
         {
           "slug": "colors",
-          "capture": "fastlane/metadata/android/en-US/images/tenInchScreenshots/4_couleurs.png",
+          "capture": "docs/marketing/captures/tablette/en/4_couleurs.png",
           "title": "Wheel, harmonies and palettes",
           "subtitle": "Complementary, triads, ink, pastels or earth tones.",
           "chips": []
         },
         {
           "slug": "studio",
-          "capture": "fastlane/metadata/android/en-US/images/tenInchScreenshots/5_atelier.png",
+          "capture": "docs/marketing/captures/tablette/en/5_atelier.png",
           "title": "Layers and settings at hand",
           "subtitle": "Layers, tools and files in a single panel.",
           "chips": []
         },
         {
           "slug": "gallery",
-          "capture": "fastlane/metadata/android/en-US/images/tenInchScreenshots/1_galerie.png",
+          "capture": "docs/marketing/captures/tablette/en/1_galerie.png",
           "title": "Your sketchbooks, on device",
           "subtitle": "Nothing is sent: no account, no network.",
           "chips": [
@@ -218,8 +218,8 @@
         }
       ],
       "feature_tablets": [
-        "fastlane/metadata/android/en-US/images/tenInchScreenshots/2_dessin.png",
-        "fastlane/metadata/android/en-US/images/tenInchScreenshots/3_brosses.png"
+        "docs/marketing/captures/tablette/en/2_dessin.png",
+        "docs/marketing/captures/tablette/en/3_brosses.png"
       ]
     }
   }
