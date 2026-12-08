@@ -18,8 +18,9 @@
       "tagline": "Votre carnet de dessin, sans réseau",
       "social_line": "Carnet de dessin et de croquis tactile pour Android, au doigt ou au stylet, sans compte ni publicité.",
       "chips": [
-        "Hors ligne",
-        "Export .ora"
+        "Gratuit",
+        "Sans pub",
+        "Hors ligne"
       ],
       "screens": [
         {
@@ -65,14 +66,65 @@
             "OpenRaster .ora"
           ]
         }
+      ],
+      "tablet_crop": [
+        36,
+        72
+      ],
+      "tablet_screens": [
+        {
+          "slug": "dessin",
+          "capture": "fastlane/metadata/android/fr-FR/images/tenInchScreenshots/2_dessin.png",
+          "title": "Dessinez comme sur papier",
+          "subtitle": "Un trait réactif au doigt ou au stylet, même sur une tablette modeste.",
+          "chips": [
+            "Gratuit",
+            "Sans pub"
+          ]
+        },
+        {
+          "slug": "brosses",
+          "capture": "fastlane/metadata/android/fr-FR/images/tenInchScreenshots/3_brosses.png",
+          "title": "Six brosses prêtes à tracer",
+          "subtitle": "Crayon, fusain, plume, pinceau, ou importez les vôtres.",
+          "chips": []
+        },
+        {
+          "slug": "couleurs",
+          "capture": "fastlane/metadata/android/fr-FR/images/tenInchScreenshots/4_couleurs.png",
+          "title": "Roue, harmonies et palettes",
+          "subtitle": "Complémentaires, triades, encre, pastels ou tons terre.",
+          "chips": []
+        },
+        {
+          "slug": "atelier",
+          "capture": "fastlane/metadata/android/fr-FR/images/tenInchScreenshots/5_atelier.png",
+          "title": "Calques et réglages à portée",
+          "subtitle": "Calques, outils et fichiers dans un seul panneau.",
+          "chips": []
+        },
+        {
+          "slug": "galerie",
+          "capture": "fastlane/metadata/android/fr-FR/images/tenInchScreenshots/1_galerie.png",
+          "title": "Vos carnets, sur l’appareil",
+          "subtitle": "Rien n’est envoyé : pas de compte, pas de réseau.",
+          "chips": [
+            "Hors ligne"
+          ]
+        }
+      ],
+      "feature_tablets": [
+        "fastlane/metadata/android/fr-FR/images/tenInchScreenshots/2_dessin.png",
+        "fastlane/metadata/android/fr-FR/images/tenInchScreenshots/3_brosses.png"
       ]
     },
     "en": {
       "tagline": "Your sketchbook, completely offline",
       "social_line": "Tactile sketchbook for Android tablets and phones, for finger or stylus, with no account or ads.",
       "chips": [
-        "Offline",
-        ".ora export"
+        "Free",
+        "No ads",
+        "Offline"
       ],
       "screens": [
         {
@@ -118,6 +170,56 @@
             "OpenRaster .ora"
           ]
         }
+      ],
+      "tablet_crop": [
+        36,
+        72
+      ],
+      "tablet_screens": [
+        {
+          "slug": "drawing",
+          "capture": "fastlane/metadata/android/en-US/images/tenInchScreenshots/2_dessin.png",
+          "title": "Draw like on paper",
+          "subtitle": "A responsive stroke with finger or stylus, even on a modest tablet.",
+          "chips": [
+            "Free",
+            "No ads"
+          ]
+        },
+        {
+          "slug": "brushes",
+          "capture": "fastlane/metadata/android/en-US/images/tenInchScreenshots/3_brosses.png",
+          "title": "Six brushes ready to go",
+          "subtitle": "Pencil, charcoal, pen, brush, or import your own.",
+          "chips": []
+        },
+        {
+          "slug": "colors",
+          "capture": "fastlane/metadata/android/en-US/images/tenInchScreenshots/4_couleurs.png",
+          "title": "Wheel, harmonies and palettes",
+          "subtitle": "Complementary, triads, ink, pastels or earth tones.",
+          "chips": []
+        },
+        {
+          "slug": "studio",
+          "capture": "fastlane/metadata/android/en-US/images/tenInchScreenshots/5_atelier.png",
+          "title": "Layers and settings at hand",
+          "subtitle": "Layers, tools and files in a single panel.",
+          "chips": []
+        },
+        {
+          "slug": "gallery",
+          "capture": "fastlane/metadata/android/en-US/images/tenInchScreenshots/1_galerie.png",
+          "title": "Your sketchbooks, on device",
+          "subtitle": "Nothing is sent: no account, no network.",
+          "chips": [
+            "Offline"
+          ]
+        }
+      ],
+      "feature_tablets": [
+        "fastlane/metadata/android/en-US/images/tenInchScreenshots/2_dessin.png",
+        "fastlane/metadata/android/en-US/images/tenInchScreenshots/3_brosses.png"
       ]
     }
   }
