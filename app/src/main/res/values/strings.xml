@@ -736,4 +736,8 @@
     <string name="action_expand">Expand</string>
     <string name="format_a4_300" translatable="false">A4 300 DPI</string>
     <string name="format_square_4096" translatable="false">4096 × 4096</string>
+    <string name="layer_visible_folder_hidden">Visible (its folder is hidden)</string>
+    <string name="layer_opacity_pill">%d %%</string>
+    <string name="layer_opacity_increase">Increase opacity</string>
+    <string name="layer_opacity_decrease">Decrease opacity</string>
 </resources>

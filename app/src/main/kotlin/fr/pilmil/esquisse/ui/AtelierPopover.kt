@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,10 +64,13 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +84,8 @@ import fr.pilmil.esquisse.atelier.AtelierController
 import fr.pilmil.esquisse.atelier.DisplayOptions
 import fr.pilmil.esquisse.atelier.ExportFormat
 import fr.pilmil.esquisse.atelier.FillSettings
+import fr.pilmil.esquisse.atelier.LayerEyeState
+import fr.pilmil.esquisse.atelier.LayerRowMath
 import fr.pilmil.esquisse.atelier.PerspectiveGuideState
 import fr.pilmil.esquisse.engine.EngineLayer
 import fr.pilmil.esquisse.engine.EsquisseConstants
@@ -421,6 +429,8 @@ private fun LayersTab(controller: AtelierController) {
                     onSelect = { controller.selectLayer(layer.id) },
                     onToggleVisible = { controller.updateLayer(layer.copy(visible = !layer.visible)) },
                     onBlendMode = { controller.updateLayer(layer.copy(blendMode = it)) },
+                    eyeState = LayerRowMath.eyeState(layer.id, layer.visible, controller.layerFolders),
+                    onOpacityCommit = { controller.setLayerOpacity(layer.id, it) },
                     onMore = { expandedId = if (expandedId == layer.id) -1 else layer.id },
                     onDragStart = { dragId = layer.id; dragDy = 0f; controller.onDragFeedback(true) },
                     onDrag = { dragDy += it },
@@ -552,6 +562,8 @@ private fun LayerRow(
     onSelect: () -> Unit,
     onToggleVisible: () -> Unit,
     onBlendMode: (Int) -> Unit,
+    eyeState: LayerEyeState,
+    onOpacityCommit: (Float) -> Unit,
     onMore: () -> Unit,
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
@@ -666,13 +678,22 @@ private fun LayerRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                LayerBlendMenu(layer.blendMode, onModeChange = onBlendMode)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    LayerBlendMenu(layer.blendMode, onModeChange = onBlendMode)
+                    LayerOpacityPill(layer.opacity, onCommit = onOpacityCommit)
+                }
             }
             IconButton(onClick = onToggleVisible, modifier = Modifier.size(48.dp)) {
                 Icon(
-                    if (layer.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                    stringResource(R.string.layer_visible),
-                    tint = EsquisseColors.StudioPaperDefault,
+                    if (eyeState == LayerEyeState.HIDDEN) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                    stringResource(
+                        if (eyeState == LayerEyeState.VISIBLE_FOLDER_HIDDEN) R.string.layer_visible_folder_hidden else R.string.layer_visible,
+                    ),
+                    tint = if (eyeState == LayerEyeState.VISIBLE_FOLDER_HIDDEN) {
+                        EsquisseColors.StudioMutedLight.copy(alpha = 0.55f)
+                    } else {
+                        EsquisseColors.StudioPaperDefault
+                    },
                 )
             }
             IconButton(onClick = onMore, modifier = Modifier.size(48.dp)) {
@@ -696,6 +717,80 @@ private val BLEND_MODES = listOf(
     EsquisseConstants.BLEND_COLOR to R.string.blend_color,
 )
 
+/** Pilule d'opacité : glisser horizontalement ; l'aperçu est local, une seule étape d'annulation au relâchement. */
+@Composable
+private fun LayerOpacityPill(opacity: Float, onCommit: (Float) -> Unit) {
+    var live by remember(opacity) { mutableFloatStateOf(-1f) }
+    var widthPx by remember { mutableFloatStateOf(1f) }
+    val shown = if (live >= 0f) live else opacity
+    val neutral = LayerRowMath.isNeutral(shown)
+    val currentCommit by rememberUpdatedState(onCommit)
+    val currentOpacity by rememberUpdatedState(opacity)
+    val description = stringResource(R.string.layer_opacity_fmt, LayerRowMath.percent(shown))
+    val more = stringResource(R.string.layer_opacity_increase)
+    val less = stringResource(R.string.layer_opacity_decrease)
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        modifier = Modifier
+            .width(64.dp)
+            .height(32.dp)
+            .clip(shape)
+            .background(Color.White.copy(alpha = 0.08f))
+            .semantics {
+                contentDescription = description
+                customActions = listOf(
+                    CustomAccessibilityAction(more) { currentCommit(LayerRowMath.stepped(currentOpacity, 1)); true },
+                    CustomAccessibilityAction(less) { currentCommit(LayerRowMath.stepped(currentOpacity, -1)); true },
+                )
+            }
+            .pointerInput(Unit) {
+                var start = 0f
+                var acc = 0f
+                var latest = 0f
+                var lastEmit = 0L
+                detectHorizontalDragGestures(
+                    onDragStart = { start = currentOpacity; acc = 0f; latest = start; lastEmit = 0L; live = start },
+                    onHorizontalDrag = { change, amount ->
+                        change.consume()
+                        acc += amount
+                        latest = LayerRowMath.opacityFromDrag(start, acc, widthPx)
+                        // Affichage limité à ~40 ms ; la valeur finale est toujours la dernière calculée.
+                        val now = change.uptimeMillis
+                        if (now - lastEmit >= 40L || latest <= 0f || latest >= 1f) {
+                            lastEmit = now
+                            live = latest
+                        }
+                    },
+                    onDragEnd = {
+                        if (latest != currentOpacity) {
+                            live = latest
+                            currentCommit(latest)
+                        } else {
+                            live = -1f
+                        }
+                    },
+                    onDragCancel = { live = -1f },
+                )
+            }
+            .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(shown.coerceIn(0f, 1f))
+                .background(if (neutral) Color.White.copy(alpha = 0.06f) else EsquisseColors.StudioAccent.copy(alpha = 0.30f))
+                .align(Alignment.CenterStart),
+        )
+        Text(
+            stringResource(R.string.layer_opacity_pill, LayerRowMath.percent(shown)),
+            color = if (neutral) EsquisseColors.StudioMutedLight else EsquisseColors.StudioAccent,
+            fontSize = 12.sp,
+            maxLines = 1,
+        )
+    }
+}
+
 @Composable
 private fun LayerBlendMenu(mode: Int, showLabel: Boolean = false, onModeChange: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
@@ -703,12 +798,13 @@ private fun LayerBlendMenu(mode: Int, showLabel: Boolean = false, onModeChange: 
     val description = stringResource(R.string.layer_blend_mode_format, modeLabel)
     Box {
         Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
+            modifier = (if (showLabel) Modifier.fillMaxWidth().heightIn(min = 48.dp) else Modifier.heightIn(min = 32.dp).widthIn(max = 120.dp))
+                .clip(RoundedCornerShape(16.dp))
+                .then(if (showLabel) Modifier else Modifier.background(EsquisseColors.StudioAccent.copy(alpha = 0.14f)))
                 .clickable(role = Role.Button) { open = true }
+                .then(if (showLabel) Modifier else Modifier.padding(horizontal = 10.dp))
                 .semantics { contentDescription = description },
-            contentAlignment = Alignment.CenterStart,
+            contentAlignment = if (showLabel) Alignment.CenterStart else Alignment.Center,
         ) {
             Text(
                 if (showLabel) description else modeLabel,

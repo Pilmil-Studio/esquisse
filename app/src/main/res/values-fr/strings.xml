@@ -731,4 +731,8 @@
     <string name="sandbox_collapsed_fmt">Gestes · %1$d/%2$d</string>
     <string name="action_collapse">Replier</string>
     <string name="action_expand">Déplier</string>
+    <string name="layer_visible_folder_hidden">Visible (son dossier est masqué)</string>
+    <string name="layer_opacity_pill">%d %%</string>
+    <string name="layer_opacity_increase">Augmenter l’opacité</string>
+    <string name="layer_opacity_decrease">Diminuer l’opacité</string>
 </resources>
