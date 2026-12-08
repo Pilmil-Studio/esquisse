@@ -757,4 +757,5 @@
     <string name="brush_tip_circle">Rond</string>
     <string name="brush_studio_tip_section">Embout &amp; forme</string>
     <string name="brush_studio_dynamics_section">Dynamique du trait</string>
+    <string name="layer_recommended_warning">Limite conseillée (%d calques) atteinte pour cet appareil</string>
 </resources>

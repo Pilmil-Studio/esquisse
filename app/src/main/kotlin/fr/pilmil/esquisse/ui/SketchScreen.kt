@@ -130,7 +130,9 @@ import fr.pilmil.esquisse.atelier.FillSettings
 import fr.pilmil.esquisse.atelier.SelectionController
 import fr.pilmil.esquisse.atelier.SelectionShape
 import fr.pilmil.esquisse.atelier.SheetOps
+import fr.pilmil.esquisse.brush.BrushCatalog
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
+import fr.pilmil.esquisse.engine.DeviceProfile
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.backup.JournalArchiveFormat
 import fr.pilmil.esquisse.color.GplPalette
@@ -252,6 +254,8 @@ fun SketchScreen(
     // Priorité à l'état d'instance, sinon dernier outil persisté (reprise après arrêt forcé).
     var activeBrush by rememberSaveable { mutableIntStateOf(preferences.activeBrush) }
     var activeCustomBrushId by rememberSaveable { mutableStateOf(preferences.activeCustomBrushId) }
+    var activeExtendedBrushId by rememberSaveable { mutableStateOf<String?>(null) }
+    var atelierSessionActive by rememberSaveable { mutableStateOf(false) }
     var eraserVariantId by rememberSaveable { mutableIntStateOf(preferences.eraserVariantId) }
     var isEraserSelected by rememberSaveable { mutableStateOf(preferences.eraserSelected) }
     LaunchedEffect(activeBrush, isEraserSelected) { callbacks.onActiveToolChange(activeBrush, isEraserSelected) }
@@ -271,6 +275,7 @@ fun SketchScreen(
     val msgBrushDeleted = stringResource(R.string.brush_deleted)
 
     val activeCustomBrush = customBrushes.firstOrNull { it.id == activeCustomBrushId }
+    val activeExtendedBrush = BrushCatalog.ATELIER_EXTENDED_BRUSHES.firstOrNull { it.id == activeExtendedBrushId }
 
     var freeSketchRemainingSec by rememberSaveable { mutableStateOf<Int?>(null) }
     val isFreeSketch = freeSketchRemainingSec != null
@@ -278,7 +283,7 @@ fun SketchScreen(
     val currentBrushId = if (isEraserSelected && !isFreeSketch) {
         eraserVariantId
     } else {
-        activeCustomBrush?.basePresetId ?: activeBrush
+        activeCustomBrush?.basePresetId ?: activeExtendedBrush?.basePresetId ?: activeBrush
     }
     val currentDescriptor = remember(currentBrushId) { getBrushDescriptor(currentBrushId) }
 
@@ -523,13 +528,13 @@ fun SketchScreen(
     canvasView.brushType = if (isEraserSelected && !isFreeSketch) {
         eraserVariantId
     } else {
-        activeCustomBrush?.basePresetId ?: activeBrush
+        activeCustomBrush?.basePresetId ?: activeExtendedBrush?.basePresetId ?: activeBrush
     }
     canvasView.eraserBrushType = eraserVariantId
     canvasView.brushOverrides = if (isEraserSelected && !isFreeSketch) {
         null
     } else {
-        (activeCustomBrush?.adjustment ?: localBrushAdjustments[activeBrush])?.toOverrides()
+        (activeCustomBrush?.adjustment ?: activeExtendedBrush?.adjustment ?: localBrushAdjustments[activeBrush])?.toOverrides()
     }
     canvasView.brushRadiusPx = radiusPx
     canvasView.brushOpacity = opacity
@@ -754,6 +759,7 @@ fun SketchScreen(
     // Miniatures et nombre d'étapes : rafraîchis après un trait, au calme, seulement si l'Atelier est visible.
     // historyTick est lu par snapshotFlow : la fin d'un trait ne recompose plus l'écran.
     LaunchedEffect(activePopover, historyOpen) {
+        if (activePopover == ActivePopover.ATELIER) atelierSessionActive = true
         snapshotFlow { historyTick }.collectLatest {
             if (activePopover == ActivePopover.ATELIER || historyOpen) {
                 delay(350L)
@@ -2142,6 +2148,7 @@ fun SketchScreen(
                                         brushAdjustments = localBrushAdjustments,
                                         onSelectBrush = { brushId ->
                                             activeCustomBrushId = null
+                                            activeExtendedBrushId = null
                                             activeBrush = brushId
                                             isEraserSelected = false
                                             activePopover = ActivePopover.NONE
@@ -2149,6 +2156,7 @@ fun SketchScreen(
                                         },
                                         onSelectCustomBrush = { custom ->
                                             activeCustomBrushId = custom.id
+                                            activeExtendedBrushId = null
                                             activeBrush = custom.basePresetId
                                             custom.sizePx?.let { radiusPx = it }
                                             custom.opacity?.let { opacity = it }
@@ -2202,6 +2210,19 @@ fun SketchScreen(
                                         },
                                         onImportCustomBrush = {
                                             importBrushLauncher.launch(arrayOf("*/*"))
+                                        },
+                                        isAtelierMode = atelierSessionActive,
+                                        deviceClass = DeviceProfile.sessionClass(),
+                                        selectedExtendedBrushId = activeExtendedBrushId,
+                                        onSelectExtendedBrush = { preset ->
+                                            activeCustomBrushId = null
+                                            activeExtendedBrushId = preset.id
+                                            activeBrush = preset.basePresetId
+                                            radiusPx = preset.defaultSizePx
+                                            opacity = preset.defaultOpacity
+                                            isEraserSelected = false
+                                            activePopover = ActivePopover.NONE
+                                            haptic.pulseClick()
                                         },
                                     )
                                 }

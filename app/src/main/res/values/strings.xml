@@ -762,4 +762,5 @@
     <string name="brush_tip_circle">Round</string>
     <string name="brush_studio_tip_section">Tip &amp; shape</string>
     <string name="brush_studio_dynamics_section">Stroke dynamics</string>
+    <string name="layer_recommended_warning">Recommended limit (%d layers) reached for this device</string>
 </resources>

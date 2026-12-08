@@ -80,7 +80,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.atelier.AtelierCapabilities
 import fr.pilmil.esquisse.atelier.AtelierController
+import fr.pilmil.esquisse.engine.DeviceProfile
 import fr.pilmil.esquisse.atelier.DisplayOptions
 import fr.pilmil.esquisse.atelier.ExportFormat
 import fr.pilmil.esquisse.atelier.FillSettings
@@ -300,6 +302,7 @@ private fun LayersTab(controller: AtelierController) {
     var dragDy by remember { mutableFloatStateOf(0f) }
     val rowPx = with(LocalDensity.current) { ROW_HEIGHT.toPx() }
 
+    val advisedLayers = remember { AtelierCapabilities.advisedLayerCount(DeviceProfile.sessionClass()) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             stringResource(R.string.atelier_tab_layers),
@@ -311,6 +314,14 @@ private fun LayersTab(controller: AtelierController) {
         IconButton(onClick = { controller.addLayer(folder?.id) }, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Default.Add, stringResource(R.string.layer_add), tint = EsquisseColors.StudioAccent)
         }
+    }
+    if (controller.layers.size > advisedLayers) {
+        Text(
+            stringResource(R.string.layer_recommended_warning, advisedLayers),
+            color = EsquisseColors.StudioAccent,
+            fontSize = 11.sp,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
     }
     Row(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
