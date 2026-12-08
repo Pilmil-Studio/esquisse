@@ -29,8 +29,8 @@ struct QuickShapeParams {
 
     // Fermeture : distance début–fin maximale en fraction de la diagonale englobante,
     // ou en pixels absolus pour les petites formes.
-    float closureRatio = 0.25f;
-    float closureMinPx = 15.0f;
+    float closureRatio = 0.38f;
+    float closureMinPx = 24.0f;
 
     // Rayon minimal/maximal (pixels de toile) et balayage angulaire minimal d'un arc (radians).
     float minRadiusPx = 10.0f;
