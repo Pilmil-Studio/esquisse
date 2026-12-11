@@ -64,12 +64,15 @@ jobs:
             git submodule update -q --init --recursive
             echo "TAG_EXISTS=1" >> "$GITHUB_ENV"
           fi
+          code=$((maj*10000 + min*100 + pat))
+          grep -qxF "versionCode=$code" version.properties \
+            || { echo "::error::version.properties à mettre à jour avant l'étiquette."; exit 1; }
           {
             echo "RELEASE_TAG=$tag"
             echo "VERSION_NAME=$name"
-            echo "VERSION_CODE=$((maj*10000 + min*100 + pat))"
+            echo "VERSION_CODE=$code"
             echo "ESQUISSE_VERSION_NAME=$name"
-            echo "ESQUISSE_VERSION_CODE=$((maj*10000 + min*100 + pat))"
+            echo "ESQUISSE_VERSION_CODE=$code"
           } >> "$GITHUB_ENV"
 
       - name: Restaurer la clé de signature
