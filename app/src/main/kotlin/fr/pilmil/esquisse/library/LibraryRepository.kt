@@ -554,6 +554,7 @@ class LibraryRepository(
             guidesY = floatList(map?.get("guidesY")),
             traceSheetId = (map?.get("traceSheetId") as? String)?.takeIf { it.isNotBlank() && it != feuilletDir.name },
             traceOpacity = ((map?.get("traceOpacity") as? Number)?.toFloat() ?: 0.35f).coerceIn(0.05f, 1f),
+            workspaceMode = fr.pilmil.esquisse.atelier.WorkspaceMode.fromStorage(map?.get("workspaceMode") as? String),
         )
     }
 
@@ -617,6 +618,15 @@ class LibraryRepository(
         }
     }
 
+    /** Persiste le mode d'espace de travail du feuillet sans toucher à `updatedAtMs`. */
+    fun saveFeuilletWorkspaceMode(feuilletDir: File, mode: fr.pilmil.esquisse.atelier.WorkspaceMode) {
+        synchronized(VIEW_LOCK) {
+            if (!File(feuilletDir, META_FILE).isFile) return
+            val current = readFeuilletMeta(feuilletDir)
+            writeFeuilletMeta(feuilletDir, current.copy(workspaceMode = mode))
+        }
+    }
+
     private fun writeCarnetMeta(carnetDir: File, meta: CarnetMeta) {
         val content = SimpleJson.formatObject(
             linkedMapOf<String, Any?>(
@@ -673,6 +683,9 @@ class LibraryRepository(
                 meta.traceSheetId?.let {
                     put("traceSheetId", it)
                     put("traceOpacity", meta.traceOpacity.toDouble())
+                }
+                if (meta.workspaceMode != fr.pilmil.esquisse.atelier.WorkspaceMode.CARNET) {
+                    put("workspaceMode", meta.workspaceMode.toStorage())
                 }
             },
         )

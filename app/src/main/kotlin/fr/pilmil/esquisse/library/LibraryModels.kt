@@ -142,6 +142,8 @@ data class FeuilletMeta(
     val traceSheetId: String? = null,
     val traceOpacity: Float = 0.35f,
     val layerFolders: List<LayerFolder> = emptyList(),
+    /** Dernier mode d'espace de travail actif pour ce feuillet (Carnet par défaut). */
+    val workspaceMode: fr.pilmil.esquisse.atelier.WorkspaceMode = fr.pilmil.esquisse.atelier.WorkspaceMode.CARNET,
 ) {
     val isVariant: Boolean get() = parentId != null
 }

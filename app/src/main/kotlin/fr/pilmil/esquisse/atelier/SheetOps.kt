@@ -104,4 +104,9 @@ class SheetOps(
         withContext(Dispatchers.IO) {
             repository.saveFeuilletAnimation(sheet.dir, mode, fps, bgLayerId)
         }
+
+    suspend fun saveWorkspaceMode(sheet: FeuilletEntry, mode: WorkspaceMode) =
+        withContext(Dispatchers.IO) {
+            repository.saveFeuilletWorkspaceMode(sheet.dir, mode)
+        }
 }
