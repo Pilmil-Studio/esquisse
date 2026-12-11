@@ -88,6 +88,7 @@
     <string name="free_sketch_desc">Hides controls and disables undo until the timer ends.</string>
     <string name="free_sketch_minutes_fmt">%d min</string>
     <string name="atelier_workspace_label">Studio</string>
+    <string name="atelier_exit_to_carnet">Back to Sketchbook</string>
     <string name="free_sketch_stop">Stop free sketch</string>
 
     <string name="stylus_only_title">Stylus only to draw</string>

@@ -87,6 +87,7 @@
     <string name="free_sketch_desc">Masque l\'interface et désactive l\'annulation pendant le minuteur.</string>
     <string name="free_sketch_minutes_fmt">%d min</string>
     <string name="atelier_workspace_label">Atelier</string>
+    <string name="atelier_exit_to_carnet">Retour au Carnet</string>
     <string name="free_sketch_stop">Quitter le croquis libre</string>
 
     <string name="stylus_only_title">Stylet uniquement pour tracer</string>
