@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     kotlin("android")
@@ -5,17 +7,26 @@ plugins {
     id("app.cash.paparazzi")
 }
 
+// Version de référence (version.properties) ; la CI la remplace à partir de l'étiquette.
+val versionProps = Properties().apply { rootProject.file("version.properties").inputStream().use { load(it) } }
+
 android {
     namespace = "fr.pilmil.esquisse"
     compileSdk = 35
     ndkVersion = "28.2.13676358"
 
+    // Pas de bloc de dépendances chiffré dans la signature de l'APK (illisible hors Google, refusé par F-Droid).
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
     defaultConfig {
         applicationId = "fr.esquisse.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = System.getenv("ESQUISSE_VERSION_CODE")?.toIntOrNull() ?: 10000
-        versionName = System.getenv("ESQUISSE_VERSION_NAME") ?: "0.1.0"
+        versionCode = System.getenv("ESQUISSE_VERSION_CODE")?.toIntOrNull() ?: versionProps.getProperty("versionCode").toInt()
+        versionName = System.getenv("ESQUISSE_VERSION_NAME")?.removePrefix("v") ?: versionProps.getProperty("versionName")
         // Journaux de diagnostic (EsqPerf, EsqStart, EsqOpen) : actifs seulement en debug et en « mesure ».
         buildConfigField("boolean", "DIAGNOSTIC_LOGS", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
