@@ -1,0 +1,4 @@
+<resources>
+    <string name="ux_layers_move_up">Mover para cima</string>
+    <string name="ux_layers_move_down">Mover para baixo</string>
+</resources>

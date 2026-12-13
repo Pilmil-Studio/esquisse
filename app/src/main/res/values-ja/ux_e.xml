@@ -1,0 +1,6 @@
+<resources>
+    <string name="ux_e_show_precise">細かく調整</string>
+    <string name="ux_e_hide_precise">詳細設定を閉じる</string>
+    <string name="ux_e_input_control">制御点の入力筆圧</string>
+    <string name="ux_e_output_control">制御点の出力筆圧</string>
+</resources>

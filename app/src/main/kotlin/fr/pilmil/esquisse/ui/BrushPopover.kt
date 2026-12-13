@@ -10,6 +10,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,12 +20,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,6 +54,8 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -297,7 +306,7 @@ fun getBrushDescriptor(brushId: Int): BrushDescriptor {
     return ALL_BRUSHES.firstOrNull { it.id == brushId } ?: ALL_BRUSHES.first()
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BrushPopover(
     selectedBrushId: Int,
@@ -358,13 +367,23 @@ fun BrushPopover(
                     var menuOpen by remember(custom.id) { mutableStateOf(false) }
 
                     Box {
-                        BrushRowItem(
-                            name = custom.name,
-                            isSelected = isSelected,
-                            onClick = { onSelectCustomBrush(custom) },
-                            onLongClick = { menuOpen = true },
-                        ) {
-                            drawEffectiveBrushPreview(base, custom.adjustment, strokeColor)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            BrushRowItem(
+                                name = custom.name,
+                                isSelected = isSelected,
+                                onClick = { onSelectCustomBrush(custom) },
+                                onLongClick = { menuOpen = true },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                drawEffectiveBrushPreview(base, custom.adjustment, strokeColor)
+                            }
+                            IconButton(onClick = { menuOpen = true }) {
+                                Icon(
+                                    Icons.Default.MoreVert,
+                                    contentDescription = stringResource(R.string.ux_brush_options, custom.name),
+                                    tint = EsquisseColors.StudioPaperDefault,
+                                )
+                            }
                         }
                         DropdownMenu(
                             expanded = menuOpen,
@@ -407,8 +426,9 @@ fun BrushPopover(
                 )
             }
 
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 2.dp, vertical = 2.dp),
@@ -417,7 +437,7 @@ fun BrushPopover(
                     color = Color(0x22FFD580),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
-                        .weight(1f)
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .clickable(role = Role.Button, onClick = onCreateCustomBrush),
                 ) {
@@ -426,15 +446,16 @@ fun BrushPopover(
                         color = EsquisseColors.StudioAccent,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .wrapContentHeight(Alignment.CenterVertically)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                     )
                 }
                 Surface(
                     color = Color(0x18FFFFFF),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .clickable(role = Role.Button, onClick = onImportCustomBrush),
                 ) {
@@ -442,8 +463,9 @@ fun BrushPopover(
                         text = stringResource(R.string.brush_import),
                         color = EsquisseColors.StudioPaperDefault,
                         fontSize = 12.sp,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .wrapContentHeight(Alignment.CenterVertically)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                     )
                 }
             }
@@ -586,13 +608,15 @@ private fun BrushRowItem(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     badge: String? = null,
+    modifier: Modifier = Modifier,
     previewContent: DrawScope.() -> Unit,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .height(46.dp)
+            .heightIn(min = 48.dp)
+            .semantics { selected = isSelected }
             .clip(RoundedCornerShape(14.dp))
             .background(if (isSelected) Color(0x28FFD580) else Color.Transparent)
             .border(
@@ -607,13 +631,13 @@ private fun BrushRowItem(
             )
             .padding(horizontal = 10.dp),
     ) {
-        Column(modifier = Modifier.width(114.dp)) {
+        Column(modifier = Modifier.weight(2f)) {
             Text(
                 text = name,
                 color = if (isSelected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
                 fontSize = 13.sp,
                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (badge != null) {

@@ -1,0 +1,6 @@
+<resources>
+    <string name="ux_e_show_precise">Точне налаштування</string>
+    <string name="ux_e_hide_precise">Приховати точні налаштування</string>
+    <string name="ux_e_input_control">Вхідний тиск у контрольній точці</string>
+    <string name="ux_e_output_control">Вихідний тиск у контрольній точці</string>
+</resources>

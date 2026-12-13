@@ -1,0 +1,4 @@
+<resources>
+    <string name="ux_quick_menu_edit">Modifier</string>
+    <string name="ux_quick_menu_done">Terminer</string>
+</resources>

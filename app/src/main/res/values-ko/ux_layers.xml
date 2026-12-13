@@ -1,0 +1,4 @@
+<resources>
+    <string name="ux_layers_move_up">위로 이동</string>
+    <string name="ux_layers_move_down">아래로 이동</string>
+</resources>

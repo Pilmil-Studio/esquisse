@@ -25,7 +25,13 @@ object LayerListModel {
     /** Position d'insertion (moteur) d'un nouveau calque juste au-dessus du calque d'indice moteur [activeEngineIndex]. */
     fun insertAbove(activeEngineIndex: Int, size: Int): Int = (activeEngineIndex + 1).coerceIn(0, size)
 
-    /** Calque actif à retenir après suppression de l'indice moteur [removedEngineIndex] (liste d'origine de taille [size]). */
-    fun neighborAfterRemove(removedEngineIndex: Int, size: Int): Int =
-        (removedEngineIndex - 1).coerceAtLeast(0).coerceAtMost(size - 2).coerceAtLeast(0)
+    /** Identifiant que le moteur conserve ou choisit après une suppression réussie. */
+    fun activeAfterRemove(layerIds: List<Int>, activeId: Int, removedId: Int): Int {
+        if (activeId != removedId) return activeId
+        val removedIndex = layerIds.indexOf(removedId)
+        if (removedIndex < 0 || layerIds.size <= 1) return activeId
+        // Le moteur choisit le même indice après retrait, ou le dernier si le retrait était en haut.
+        val neighborIndex = if (removedIndex == layerIds.lastIndex) removedIndex - 1 else removedIndex + 1
+        return layerIds[neighborIndex]
+    }
 }

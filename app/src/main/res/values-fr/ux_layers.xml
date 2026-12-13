@@ -1,0 +1,4 @@
+<resources>
+    <string name="ux_layers_move_up">Monter</string>
+    <string name="ux_layers_move_down">Descendre</string>
+</resources>
