@@ -2,6 +2,8 @@
 
 Base relue le 4 décembre 2026 sur `main` (`36b53be`). Ce document propose les choix d’implémentation et les critères de livraison de la [feuille de route](../ROADMAP.md). Les prototypes conditionnels sont signalés dans leurs lots.
 
+Le [plan détaillé du trait](roadmap-trait.md) précise les mesures du lot 1 et les conditions de déploiement des optimisations de rendu.
+
 ## Ordre de réalisation
 
 | Lot | Première livraison | Dépendances |
