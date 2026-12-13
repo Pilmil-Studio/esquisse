@@ -1,0 +1,4 @@
+<resources>
+    <string name="ux_quick_menu_edit">편집</string>
+    <string name="ux_quick_menu_done">완료</string>
+</resources>

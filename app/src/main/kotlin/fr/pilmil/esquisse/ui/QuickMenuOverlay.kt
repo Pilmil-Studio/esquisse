@@ -1,5 +1,6 @@
 package fr.pilmil.esquisse.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,11 +13,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -40,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,7 +55,7 @@ import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.prefs.QuickMenuAction
 
 /**
- * Menu rapide personnalisable à 6 emplacements : clic pour exécuter, appui long sur un bouton pour reconfigurer.
+ * Menu rapide personnalisable à 6 emplacements : appui pour exécuter, mode édition ou appui long pour réaffecter.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -62,7 +69,14 @@ fun QuickMenuOverlay(
 ) {
     val showHint by rememberSaveable { mutableStateOf(showIntroTip) }
     LaunchedEffect(showHint) { if (showHint) onIntroTipSeen() }
-    var editingSlotIndex by remember { mutableIntStateOf(-1) }
+    var editMode by rememberSaveable { mutableStateOf(false) }
+    var editingSlotIndex by rememberSaveable { mutableIntStateOf(-1) }
+    val defaultSlots = QuickMenuAction.DEFAULT_SLOTS
+    val editLabel = stringResource(R.string.ux_quick_menu_edit)
+
+    BackHandler(enabled = editingSlotIndex !in defaultSlots.indices) {
+        if (editMode) editMode = false else onDismiss()
+    }
 
     Box(
         modifier = Modifier
@@ -91,7 +105,9 @@ fun QuickMenuOverlay(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -101,12 +117,13 @@ fun QuickMenuOverlay(
                     Text(
                         stringResource(R.string.quick_menu_title),
                         color = EsquisseColors.StudioPaperDefault,
+                        modifier = Modifier.weight(1f),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .clickable(onClick = onDismiss),
                         contentAlignment = Alignment.Center,
@@ -119,6 +136,12 @@ fun QuickMenuOverlay(
                         )
                     }
                 }
+                TextButton(onClick = { editMode = !editMode }, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        if (editMode) stringResource(R.string.ux_quick_menu_done) else editLabel,
+                        color = EsquisseColors.StudioAccent,
+                    )
+                }
                 for (rowIdx in 0 until 2) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -126,7 +149,7 @@ fun QuickMenuOverlay(
                     ) {
                         for (colIdx in 0 until 3) {
                             val idx = rowIdx * 3 + colIdx
-                            val action = slots.getOrElse(idx) { QuickMenuAction.DEFAULT_SLOTS[idx] }
+                            val action = slots.getOrElse(idx) { defaultSlots[idx] }
                             Surface(
                                 color = EsquisseColors.StudioFloatingElevated,
                                 shape = RoundedCornerShape(14.dp),
@@ -135,10 +158,16 @@ fun QuickMenuOverlay(
                                     .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(14.dp))
                                     .combinedClickable(
                                         onClick = {
-                                            onDismiss()
-                                            onAction(action)
+                                            if (editMode) {
+                                                editingSlotIndex = idx
+                                            } else {
+                                                onDismiss()
+                                                onAction(action)
+                                            }
                                         },
+                                        onLongClickLabel = editLabel,
                                         onLongClick = { editingSlotIndex = idx },
+                                        role = Role.Button,
                                     ),
                             ) {
                                 Column(
@@ -175,7 +204,7 @@ fun QuickMenuOverlay(
         }
     }
 
-    if (editingSlotIndex in 0 until 6) {
+    if (editingSlotIndex in defaultSlots.indices) {
         AlertDialog(
             onDismissRequest = { editingSlotIndex = -1 },
             containerColor = EsquisseColors.StudioFloatingBg,
@@ -188,23 +217,32 @@ fun QuickMenuOverlay(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    QuickMenuAction.entries.chunked(2).forEach { pair ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                            pair.forEach { candidate ->
-                                AtelierChip(
-                                    stringResource(quickMenuLabelRes(candidate)),
-                                    slots.getOrNull(editingSlotIndex) == candidate,
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    val updated = slots.toMutableList()
-                                    while (updated.size < 6) updated.add(QuickMenuAction.UNDO)
-                                    updated[editingSlotIndex] = candidate
-                                    onSlotsChange(updated)
+                val currentAction = slots.getOrElse(editingSlotIndex) { defaultSlots[editingSlotIndex] }
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .selectableGroup(),
+                ) {
+                    QuickMenuAction.entries.forEach { candidate ->
+                        val selected = currentAction == candidate
+                        Text(
+                            text = stringResource(quickMenuLabelRes(candidate)),
+                            color = if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .selectable(selected = selected, role = Role.RadioButton) {
+                                    val updated = defaultSlots.indices.map { index ->
+                                        if (index == editingSlotIndex) candidate else slots.getOrElse(index) { defaultSlots[index] }
+                                    }
                                     editingSlotIndex = -1
+                                    onSlotsChange(updated)
                                 }
-                            }
-                        }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
                     }
                 }
             },
