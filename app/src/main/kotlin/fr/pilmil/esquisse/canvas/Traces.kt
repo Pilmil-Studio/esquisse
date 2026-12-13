@@ -101,7 +101,7 @@ internal object InputProbe {
     private val gesture = GestureFrameTracker()
     private val rate = RefreshRateTracker()
 
-    fun onTouch(event: android.view.MotionEvent, displayRate: Float) {
+    fun onTouch(event: android.view.MotionEvent, display: android.view.Display?) {
         val masked = event.actionMasked
         val down = masked == android.view.MotionEvent.ACTION_DOWN
         val up = masked == android.view.MotionEvent.ACTION_UP || masked == android.view.MotionEvent.ACTION_CANCEL
@@ -114,7 +114,7 @@ internal object InputProbe {
         if (!Trace.isEnabled()) return
         if (down) {
             rate.reset()
-            publishRate(displayRate)
+            publishRate(display?.refreshRate ?: 60f)
             Trace.setCounter(TOOL, ProbeMath.toolCode(event.getToolType(0)))
         }
         if (down || up || masked == android.view.MotionEvent.ACTION_MOVE) {
@@ -129,9 +129,9 @@ internal object InputProbe {
     }
 
     /** Appelé à chaque image front soumise. */
-    fun onFrontFrame(displayRate: Float) {
+    fun onFrontFrame(display: android.view.Display?) {
         gesture.frame()
-        if (Trace.isEnabled()) publishRate(displayRate)
+        if (Trace.isEnabled()) publishRate(display?.refreshRate ?: 60f)
     }
 
     private fun publishRate(displayRate: Float) {

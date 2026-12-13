@@ -1205,7 +1205,7 @@ class EsquisseCanvasView(
         ensureDocumentAndGlOnGlThread()
         glLastSampleT = -1.0
         traceSection("esq.drawFront") { "esq.drawFront q=" + commandQueue.size }
-        InputProbe.onFrontFrame(display?.refreshRate ?: 60f)
+        InputProbe.onFrontFrame(display)
         val t0 = System.nanoTime()
         val ended = drainCommandsOnGlThread()
         if (ended) notifyStrokeEnded()
@@ -1341,7 +1341,7 @@ class EsquisseCanvasView(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val action = MotionEventConverter.toTouchAction(event) ?: return super.onTouchEvent(event)
-        InputProbe.onTouch(event, display?.refreshRate ?: 60f)
+        InputProbe.onTouch(event, display)
         observeQuickGesture(event)
         val reserveForEdgeSwipe = when (action) {
             TouchAction.DOWN -> interactionMode == InteractionMode.DRAW &&
