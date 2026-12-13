@@ -1,0 +1,6 @@
+<resources>
+    <string name="ux_e_show_precise">Setel secara presisi</string>
+    <string name="ux_e_hide_precise">Sembunyikan pengaturan presisi</string>
+    <string name="ux_e_input_control">Tekanan masukan di titik kontrol</string>
+    <string name="ux_e_output_control">Tekanan keluaran di titik kontrol</string>
+</resources>
