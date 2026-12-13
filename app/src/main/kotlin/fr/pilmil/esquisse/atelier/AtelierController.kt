@@ -299,15 +299,12 @@ class AtelierController(
     }
 
     fun removeLayer(id: Int) {
-        val list = layers
-        val idx = list.indexOfFirst { it.id == id }
-        if (idx < 0 || list.size <= 1) return
-        val next = list[LayerListModel.neighborAfterRemove(idx, list.size)].id.let { if (it == id) list.first { l -> l.id != id }.id else it }
+        if (layers.size <= 1 || layers.none { it.id == id }) return
         layerOp(success = R.string.fb_layer_deleted) { e ->
+            val layerIds = e.layers().map { it.id }
             val rc = e.layerRemove(id)
             if (rc >= 0) {
-                e.layerSetActive(next)
-                postMain { activeLayerId = next }
+                postMain { activeLayerId = LayerListModel.activeAfterRemove(layerIds, activeLayerId, id) }
             }
             rc
         }

@@ -30,10 +30,22 @@ class AtelierModelsTest {
     }
 
     @Test
-    fun insertAndRemoveNeighbors() {
+    fun insertsAboveTheActiveLayer() {
         assertEquals(3, LayerListModel.insertAbove(2, 3))
-        assertEquals(0, LayerListModel.neighborAfterRemove(0, 3))
-        assertEquals(1, LayerListModel.neighborAfterRemove(2, 3))
+    }
+
+    @Test
+    fun deletingAnotherLayerPreservesTheTargetOfTheNextStroke() {
+        assertEquals(10, LayerListModel.activeAfterRemove(listOf(10, 20, 30), 10, 30))
+    }
+
+    @Test
+    fun deletingTheActiveLayerUsesTheSameNeighborAsTheEngine() {
+        val layerIds = listOf(10, 20, 30)
+        assertEquals(20, LayerListModel.activeAfterRemove(layerIds, 10, 10))
+        assertEquals(30, LayerListModel.activeAfterRemove(layerIds, 20, 20))
+        assertEquals(20, LayerListModel.activeAfterRemove(layerIds, 30, 30))
+        assertEquals(10, LayerListModel.activeAfterRemove(listOf(10), 10, 10))
     }
 
     @Test
