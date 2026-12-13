@@ -1,0 +1,5 @@
+Esquisse 1.1.0:
+• Clearer split between Sketchbook and Studio: the mode is remembered per sheet, and guides started from Tools stay visible in the Sketchbook.
+• Layers: opacity and blend mode on each row, Move up and Move down buttons, the active layer stays selected when another one is deleted.
+• Settings in three sections, gesture profiles for finger and stylus, try a setting before adopting it.
+• More accessible brushes, quick menu and pressure curve. QuickShape and finger stroke fixes.
