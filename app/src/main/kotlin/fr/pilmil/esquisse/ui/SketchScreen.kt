@@ -1469,7 +1469,10 @@ fun SketchScreen(
                 canvasW = canvasView.canvasWidthPx,
                 canvasH = canvasView.canvasHeightPx,
             )
-            if (workspaceMode == WorkspaceMode.ATELIER) {
+            // Le Carnet ne compose l'hôte que si une aide déjà active (sélection, règle, perspective, repères) doit rester visible.
+            val atelierAidsInUse = selection.active || selection.transforming || selection.model.hasSelection ||
+                shapeGuide.type != 0 || perspectiveState.vpCount > 0 || guidesX.isNotEmpty() || guidesY.isNotEmpty()
+            if (workspaceMode == WorkspaceMode.ATELIER || atelierAidsInUse) {
                 AtelierOverlayHost(
                     controller = controller,
                     selection = selection,

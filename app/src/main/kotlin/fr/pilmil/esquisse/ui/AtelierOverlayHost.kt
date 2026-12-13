@@ -37,8 +37,8 @@ private const val LAYER_REFRESH_DEBOUNCE_MS = 350L
 
 /**
  * Hôte des surimpressions et du rafraîchissement de calques réservés au mode Atelier.
- * Ce composable n'est composé que lorsque `workspaceMode == WorkspaceMode.ATELIER` afin
- * que le Carnet ne paie aucun coût de composition ni de calcul de vignettes.
+ * Composé en mode Atelier, ou en Carnet seulement si une aide déjà active (sélection, règle, perspective,
+ * repères) doit rester visible : sans cela le Carnet ne paie aucun coût de composition ni de vignettes.
  */
 @Composable
 fun AtelierOverlayHost(
