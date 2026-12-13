@@ -2,6 +2,8 @@
 
 Objectif : valider d'abord la **fluidité du trait sur matériel modeste** avant d'empiler des fonctionnalités.
 
+[Feuille de route technique du trait](specs/roadmap-trait.md) — mesures, stabilité et adaptation du rendu de 60 à 144 Hz.
+
 [Plan technique des chantiers restants](specs/plan-technique-roadmap.md) — ordre des lots, points d’intégration et critères de validation.
 
 [Comparatif fonctionnel hors brosses](specs/comparatif-dessin-hors-brosses.md) — Esquisse, Infinite Painter et Procreate.
