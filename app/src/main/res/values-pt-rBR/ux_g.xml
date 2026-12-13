@@ -1,0 +1,21 @@
+<resources>
+    <string name="ux_g_entry_title">Teste de disposição (protótipo)</string>
+    <string name="ux_g_entry_desc">Barra de favoritos e um painel fixado. Desativado por padrão, para comparar com a interface atual.</string>
+    <string name="ux_g_panel_brushes">Pincéis</string>
+    <string name="ux_g_panel_color">Cor</string>
+    <string name="ux_g_panel_layers">Camadas</string>
+    <string name="ux_g_close">Fechar painel</string>
+    <string name="ux_g_side">Trocar de lado</string>
+    <string name="ux_g_restore">Restaurar disposição</string>
+    <string name="ux_g_more">Opções de disposição</string>
+    <string name="ux_g_results">Contadores do teste</string>
+    <string name="ux_g_results_opens">Aberturas de painel: %1$d</string>
+    <string name="ux_g_results_switches">Trocas (painel ou lado): %1$d</string>
+    <string name="ux_g_results_favorites">Favoritos usados: %1$d</string>
+    <string name="ux_g_results_reset">Zerar contadores</string>
+    <string name="ux_g_fav_brush_add">Adicionar %1$s aos favoritos</string>
+    <string name="ux_g_fav_brush_remove">Remover %1$s dos favoritos</string>
+    <string name="ux_g_fav_color_add">Adicionar a cor atual aos favoritos</string>
+    <string name="ux_g_fav_color_remove">Remover a cor atual dos favoritos</string>
+    <string name="ux_g_fav_full">Máximo de 6 favoritos</string>
+</resources>

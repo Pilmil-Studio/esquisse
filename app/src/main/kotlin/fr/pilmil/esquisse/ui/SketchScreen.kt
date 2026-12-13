@@ -81,6 +81,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -157,6 +158,9 @@ import fr.pilmil.esquisse.prefs.OnboardingStep
 import fr.pilmil.esquisse.prefs.QuickGesture
 import fr.pilmil.esquisse.prefs.QuickMenuAction
 import fr.pilmil.esquisse.prefs.UserPrefsData
+import fr.pilmil.esquisse.prefs.WorkspaceLayoutStore
+import fr.pilmil.esquisse.ui.workspace.WorkspacePrototypeHost
+import fr.pilmil.esquisse.ui.workspace.shouldComposeWorkspaceHost
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collectLatest
@@ -2806,6 +2810,39 @@ fun SketchScreen(
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(bottom = 12.dp, start = 12.dp, end = 12.dp),
+            )
+        }
+
+        // Prototype du lot G : interrupteur lu ici (rarement modifié), hôte non composé quand il est éteint.
+        val workspaceStore = remember { WorkspaceLayoutStore(context) }
+        val workspaceProtoOn by workspaceStore.enabled.collectAsState(initial = false)
+        if (shouldComposeWorkspaceHost(workspaceProtoOn, isFreeSketch)) {
+            WorkspacePrototypeHost(
+                store = workspaceStore,
+                controller = controller,
+                handedness = preferences.handedness,
+                quickSlots = preferences.quickMenuSlots,
+                activeBrushProvider = { activeBrush },
+                colorProvider = { selectedColor },
+                previousColorProvider = { previousColor },
+                recentColors = preferences.recentColors,
+                onSelectBrush = { id ->
+                    activeCustomBrushId = null
+                    activeExtendedBrushId = null
+                    activeBrush = id
+                    isEraserSelected = false
+                },
+                onColorPreview = { argb ->
+                    selectedColor = argb
+                    isEraserSelected = false
+                },
+                onColorCommit = { argb ->
+                    if (argb != selectedColor) previousColor = selectedColor
+                    selectedColor = argb
+                    isEraserSelected = false
+                    callbacks.onCommitColor(argb)
+                },
+                onQuickAction = { act -> runQuickAction(act) },
             )
         }
 

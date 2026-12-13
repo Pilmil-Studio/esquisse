@@ -1,0 +1,21 @@
+<resources>
+    <string name="ux_g_entry_title">Indelingstest (prototype)</string>
+    <string name="ux_g_entry_desc">Favorietenbalk en een vastgezet paneel. Standaard uit, om te vergelijken met de huidige interface.</string>
+    <string name="ux_g_panel_brushes">Penselen</string>
+    <string name="ux_g_panel_color">Kleur</string>
+    <string name="ux_g_panel_layers">Lagen</string>
+    <string name="ux_g_close">Paneel sluiten</string>
+    <string name="ux_g_side">Van kant wisselen</string>
+    <string name="ux_g_restore">Indeling herstellen</string>
+    <string name="ux_g_more">Indelingsopties</string>
+    <string name="ux_g_results">Testtellers</string>
+    <string name="ux_g_results_opens">Panelen geopend: %1$d</string>
+    <string name="ux_g_results_switches">Wisselingen (paneel of kant): %1$d</string>
+    <string name="ux_g_results_favorites">Favorieten gebruikt: %1$d</string>
+    <string name="ux_g_results_reset">Tellers resetten</string>
+    <string name="ux_g_fav_brush_add">%1$s toevoegen aan favorieten</string>
+    <string name="ux_g_fav_brush_remove">%1$s verwijderen uit favorieten</string>
+    <string name="ux_g_fav_color_add">Huidige kleur toevoegen aan favorieten</string>
+    <string name="ux_g_fav_color_remove">Huidige kleur verwijderen uit favorieten</string>
+    <string name="ux_g_fav_full">Maximaal 6 favorieten</string>
+</resources>

@@ -97,6 +97,7 @@ import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.library.LayerFolder
 import fr.pilmil.esquisse.library.PaperTexture
 import fr.pilmil.esquisse.library.PaperTint
+import fr.pilmil.esquisse.ui.workspace.WorkspacePrototypeEntry
 import kotlin.math.roundToInt
 
 private enum class AtelierTab { LAYERS, TOOLS, CANVAS, FILES }
@@ -1316,6 +1317,7 @@ private fun ToolsTab(
             }
         }
     }
+    WorkspacePrototypeEntry()
 }
 
 @Composable

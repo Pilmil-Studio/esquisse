@@ -1,0 +1,21 @@
+<resources>
+    <string name="ux_g_entry_title">レイアウト試験(試作)</string>
+    <string name="ux_g_entry_desc">お気に入りバーと固定パネル。初期設定はオフで、現在の画面との比較用です。</string>
+    <string name="ux_g_panel_brushes">ブラシ</string>
+    <string name="ux_g_panel_color">色</string>
+    <string name="ux_g_panel_layers">レイヤー</string>
+    <string name="ux_g_close">パネルを閉じる</string>
+    <string name="ux_g_side">左右を切り替え</string>
+    <string name="ux_g_restore">レイアウトを元に戻す</string>
+    <string name="ux_g_more">レイアウトの設定</string>
+    <string name="ux_g_results">試験カウンター</string>
+    <string name="ux_g_results_opens">パネルを開いた回数: %1$d</string>
+    <string name="ux_g_results_switches">切り替え回数(パネルまたは左右): %1$d</string>
+    <string name="ux_g_results_favorites">お気に入りの使用回数: %1$d</string>
+    <string name="ux_g_results_reset">カウンターをリセット</string>
+    <string name="ux_g_fav_brush_add">%1$s をお気に入りに追加</string>
+    <string name="ux_g_fav_brush_remove">%1$s をお気に入りから削除</string>
+    <string name="ux_g_fav_color_add">現在の色をお気に入りに追加</string>
+    <string name="ux_g_fav_color_remove">現在の色をお気に入りから削除</string>
+    <string name="ux_g_fav_full">お気に入りは最大6件</string>
+</resources>

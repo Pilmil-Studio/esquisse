@@ -1,0 +1,21 @@
+<resources>
+    <string name="ux_g_entry_title">Тест розкладки (прототип)</string>
+    <string name="ux_g_entry_desc">Панель обраного та закріплена панель. За замовчуванням вимкнено, для порівняння з поточним інтерфейсом.</string>
+    <string name="ux_g_panel_brushes">Пензлі</string>
+    <string name="ux_g_panel_color">Колір</string>
+    <string name="ux_g_panel_layers">Шари</string>
+    <string name="ux_g_close">Закрити панель</string>
+    <string name="ux_g_side">Змінити бік</string>
+    <string name="ux_g_restore">Відновити розкладку</string>
+    <string name="ux_g_more">Параметри розкладки</string>
+    <string name="ux_g_results">Лічильники тесту</string>
+    <string name="ux_g_results_opens">Відкриття панелей: %1$d</string>
+    <string name="ux_g_results_switches">Перемикання (панель або бік): %1$d</string>
+    <string name="ux_g_results_favorites">Використано обраного: %1$d</string>
+    <string name="ux_g_results_reset">Скинути лічильники</string>
+    <string name="ux_g_fav_brush_add">Додати %1$s до обраного</string>
+    <string name="ux_g_fav_brush_remove">Прибрати %1$s з обраного</string>
+    <string name="ux_g_fav_color_add">Додати поточний колір до обраного</string>
+    <string name="ux_g_fav_color_remove">Прибрати поточний колір з обраного</string>
+    <string name="ux_g_fav_full">Щонайбільше 6 обраних</string>
+</resources>

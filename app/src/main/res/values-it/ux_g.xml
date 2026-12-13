@@ -1,0 +1,21 @@
+<resources>
+    <string name="ux_g_entry_title">Prova di disposizione (prototipo)</string>
+    <string name="ux_g_entry_desc">Barra dei preferiti e un pannello fissato. Disattivato per impostazione predefinita, per confrontarlo con l\'interfaccia attuale.</string>
+    <string name="ux_g_panel_brushes">Pennelli</string>
+    <string name="ux_g_panel_color">Colore</string>
+    <string name="ux_g_panel_layers">Livelli</string>
+    <string name="ux_g_close">Chiudi pannello</string>
+    <string name="ux_g_side">Cambia lato</string>
+    <string name="ux_g_restore">Ripristina disposizione</string>
+    <string name="ux_g_more">Opzioni di disposizione</string>
+    <string name="ux_g_results">Contatori della prova</string>
+    <string name="ux_g_results_opens">Aperture di pannelli: %1$d</string>
+    <string name="ux_g_results_switches">Cambi (pannello o lato): %1$d</string>
+    <string name="ux_g_results_favorites">Preferiti usati: %1$d</string>
+    <string name="ux_g_results_reset">Azzera i contatori</string>
+    <string name="ux_g_fav_brush_add">Aggiungi %1$s ai preferiti</string>
+    <string name="ux_g_fav_brush_remove">Rimuovi %1$s dai preferiti</string>
+    <string name="ux_g_fav_color_add">Aggiungi il colore attuale ai preferiti</string>
+    <string name="ux_g_fav_color_remove">Rimuovi il colore attuale dai preferiti</string>
+    <string name="ux_g_fav_full">Massimo 6 preferiti</string>
+</resources>

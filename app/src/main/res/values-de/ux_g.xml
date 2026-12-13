@@ -1,0 +1,21 @@
+<resources>
+    <string name="ux_g_entry_title">Layout-Test (Prototyp)</string>
+    <string name="ux_g_entry_desc">Favoritenleiste und ein angehefteter Bereich. Standardmäßig aus, zum Vergleich mit der aktuellen Oberfläche.</string>
+    <string name="ux_g_panel_brushes">Pinsel</string>
+    <string name="ux_g_panel_color">Farbe</string>
+    <string name="ux_g_panel_layers">Ebenen</string>
+    <string name="ux_g_close">Bereich schließen</string>
+    <string name="ux_g_side">Seite wechseln</string>
+    <string name="ux_g_restore">Layout zurücksetzen</string>
+    <string name="ux_g_more">Layout-Optionen</string>
+    <string name="ux_g_results">Testzähler</string>
+    <string name="ux_g_results_opens">Bereich geöffnet: %1$d</string>
+    <string name="ux_g_results_switches">Wechsel (Bereich oder Seite): %1$d</string>
+    <string name="ux_g_results_favorites">Favoriten genutzt: %1$d</string>
+    <string name="ux_g_results_reset">Zähler zurücksetzen</string>
+    <string name="ux_g_fav_brush_add">%1$s zu Favoriten hinzufügen</string>
+    <string name="ux_g_fav_brush_remove">%1$s aus Favoriten entfernen</string>
+    <string name="ux_g_fav_color_add">Aktuelle Farbe zu Favoriten hinzufügen</string>
+    <string name="ux_g_fav_color_remove">Aktuelle Farbe aus Favoriten entfernen</string>
+    <string name="ux_g_fav_full">Höchstens 6 Favoriten</string>
+</resources>
