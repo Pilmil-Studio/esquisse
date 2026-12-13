@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
@@ -59,6 +60,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -67,6 +70,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -328,9 +332,9 @@ private fun LayersTab(controller: AtelierController) {
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
     ) {
         if (controller.layerFolders.isNotEmpty()) {
-            AtelierChip(stringResource(R.string.layer_folders_all), folder == null) { filterId = null }
+            AtelierChoiceChip(stringResource(R.string.layer_folders_all), folder == null) { filterId = null }
             controller.layerFolders.forEach { entry ->
-                AtelierChip(entry.name, entry.id == folder?.id) { filterId = entry.id }
+                AtelierChoiceChip(entry.name, entry.id == folder?.id) { filterId = entry.id }
             }
         }
         AtelierChip(stringResource(R.string.layer_folder_new), false) {
@@ -408,6 +412,14 @@ private fun LayersTab(controller: AtelierController) {
     display.forEachIndexed { index, layer ->
         key(layer.id) {
             val dragging = dragId == layer.id
+            val rowFocus = remember { FocusRequester() }
+            val moveTo: (Int) -> Unit = { to ->
+                if (to in display.indices && to != index) {
+                    controller.moveLayer(fullDisplay.indexOf(layer), fullDisplay.indexOf(display[to]))
+                }
+            }
+            val onMoveUp: (() -> Unit)? = if (index > 0) ({ moveTo(index - 1) }) else null
+            val onMoveDown: (() -> Unit)? = if (index < display.lastIndex) ({ moveTo(index + 1) }) else null
             Column(
                 modifier = Modifier
                     .zIndex(if (dragging) 1f else 0f)
@@ -415,6 +427,9 @@ private fun LayersTab(controller: AtelierController) {
             ) {
                 LayerRow(
                     layer = layer,
+                    rowFocus = rowFocus,
+                    onMoveUp = onMoveUp,
+                    onMoveDown = onMoveDown,
                     active = layer.id == controller.activeLayerId,
                     thumb = controller.thumbs[layer.id],
                     dragging = dragging,
@@ -450,12 +465,14 @@ private fun LayersTab(controller: AtelierController) {
                         dragId = -1
                         dragDy = 0f
                         controller.onDragFeedback(false)
-                        if (to != index) controller.moveLayer(fullDisplay.indexOf(layer), fullDisplay.indexOf(display[to]))
+                        moveTo(to)
                     },
                 )
                 if (expandedId == layer.id && !dragging) {
                     LayerDetails(
                         layer = layer,
+                        onMoveUp = onMoveUp?.let { move -> { rowFocus.requestFocus(); move() } },
+                        onMoveDown = onMoveDown?.let { move -> { rowFocus.requestFocus(); move() } },
                         canDelete = fullDisplay.size > 1,
                         canMergeDown = !layer.hasMask && fullDisplay.getOrNull(fullDisplay.indexOf(layer) + 1)?.hasMask == false,
                         onRemoveMask = { controller.setLayerMask(layer.id, fromSelection = false) },
@@ -556,6 +573,9 @@ private fun LayerFolderDialog(
 @Composable
 private fun LayerRow(
     layer: EngineLayer,
+    rowFocus: FocusRequester,
+    onMoveUp: (() -> Unit)?,
+    onMoveDown: (() -> Unit)?,
     active: Boolean,
     thumb: android.graphics.Bitmap?,
     dragging: Boolean,
@@ -580,6 +600,12 @@ private fun LayerRow(
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
 ) {
+    val moveUpLabel = stringResource(R.string.ux_layers_move_up)
+    val moveDownLabel = stringResource(R.string.ux_layers_move_down)
+    val moveActions = listOfNotNull(
+        onMoveUp?.let { move -> CustomAccessibilityAction(moveUpLabel) { move(); true } },
+        onMoveDown?.let { move -> CustomAccessibilityAction(moveDownLabel) { move(); true } },
+    )
     val shape = RoundedCornerShape(12.dp)
     val currentOnDragStart by rememberUpdatedState(onDragStart)
     val currentOnDrag by rememberUpdatedState(onDrag)
@@ -642,12 +668,16 @@ private fun LayerRow(
                         onDragCancel = { currentOnDragEnd() },
                     )
                 }
+                .focusRequester(rowFocus)
+                .semantics {
+                    selected = active
+                    customActions = moveActions
+                }
                 .clickable(role = Role.Button) { if (swipeOpen != null) onSwipeOpenChange(null) else onSelect() },
         ) {
             Box(
                 modifier = Modifier
                     .size(48.dp)
-                    .semantics { contentDescription = "" }
                     .pointerInput(layer.id) {
                         detectVerticalDragGestures(
                             onDragStart = { currentOnDragStart() },
@@ -661,7 +691,7 @@ private fun LayerRow(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Default.DragHandle, stringResource(R.string.layer_drag), tint = EsquisseColors.StudioMutedLight)
+                Icon(Icons.Default.DragHandle, contentDescription = null, tint = EsquisseColors.StudioMutedLight)
             }
             Box(
                 modifier = Modifier
@@ -843,6 +873,8 @@ private fun LayerBlendMenu(mode: Int, showLabel: Boolean = false, onModeChange: 
 @Composable
 private fun LayerDetails(
     layer: EngineLayer,
+    onMoveUp: (() -> Unit)?,
+    onMoveDown: (() -> Unit)?,
     canDelete: Boolean,
     canMergeDown: Boolean,
     onRemoveMask: () -> Unit,
@@ -877,6 +909,16 @@ private fun LayerDetails(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.fillMaxWidth().padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
     ) {
+        Column {
+            TextButton(
+                enabled = onMoveUp != null,
+                onClick = { onMoveUp?.invoke() },
+            ) { Text(stringResource(R.string.ux_layers_move_up)) }
+            TextButton(
+                enabled = onMoveDown != null,
+                onClick = { onMoveDown?.invoke() },
+            ) { Text(stringResource(R.string.ux_layers_move_down)) }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextField(
                 value = name,
@@ -931,7 +973,7 @@ private fun LayerDetails(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
         ) {
             BLEND_MODES.forEach { (mode, res) ->
-                AtelierChip(stringResource(res), layer.blendMode == mode) { onChange(layer.copy(blendMode = mode)) }
+                AtelierChoiceChip(stringResource(res), layer.blendMode == mode) { onChange(layer.copy(blendMode = mode)) }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -965,7 +1007,7 @@ private fun LayerDetails(
             if (canMergeDown) {
                 AtelierChip(stringResource(R.string.layer_merge_down), false, onClick = onMergeDown)
             }
-            AtelierChip(stringResource(R.string.layer_reference), isReference, onClick = onToggleReference)
+            AtelierChoiceChip(stringResource(R.string.layer_reference), isReference, onClick = onToggleReference)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
             AtelierChip(stringResource(R.string.layer_clear), false, onClick = onClear)
@@ -1110,18 +1152,18 @@ private fun ToolsTab(
     HorizontalDivider(color = EsquisseColors.StudioBorder)
     SectionTitle(stringResource(R.string.gradient_title))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-        AtelierChip(stringResource(R.string.gradient_linear), gradientType == 0, modifier = Modifier.weight(1f)) {
+        AtelierChoiceChip(stringResource(R.string.gradient_linear), gradientType == 0, modifier = Modifier.weight(1f)) {
             onGradientMode(if (gradientType == 0) null else 0)
         }
-        AtelierChip(stringResource(R.string.gradient_radial), gradientType == 1, modifier = Modifier.weight(1f)) {
+        AtelierChoiceChip(stringResource(R.string.gradient_radial), gradientType == 1, modifier = Modifier.weight(1f)) {
             onGradientMode(if (gradientType == 1) null else 1)
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-        AtelierChip(stringResource(R.string.gradient_to_transparent), !gradientUseSecondColor, modifier = Modifier.weight(1f)) {
+        AtelierChoiceChip(stringResource(R.string.gradient_to_transparent), !gradientUseSecondColor, modifier = Modifier.weight(1f)) {
             onGradientSecondColorChange(false)
         }
-        AtelierChip(stringResource(R.string.gradient_to_secondary), gradientUseSecondColor, modifier = Modifier.weight(1f)) {
+        AtelierChoiceChip(stringResource(R.string.gradient_to_secondary), gradientUseSecondColor, modifier = Modifier.weight(1f)) {
             onGradientSecondColorChange(true)
         }
     }
@@ -1131,10 +1173,10 @@ private fun ToolsTab(
     HorizontalDivider(color = EsquisseColors.StudioBorder)
     SectionTitle(stringResource(R.string.picker_source_title))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-        AtelierChip(stringResource(R.string.picker_source_canvas), !pickerLayerOnly, modifier = Modifier.weight(1f)) {
+        AtelierChoiceChip(stringResource(R.string.picker_source_canvas), !pickerLayerOnly, modifier = Modifier.weight(1f)) {
             onPickerLayerOnlyChange(false)
         }
-        AtelierChip(stringResource(R.string.picker_source_layer), pickerLayerOnly, modifier = Modifier.weight(1f)) {
+        AtelierChoiceChip(stringResource(R.string.picker_source_layer), pickerLayerOnly, modifier = Modifier.weight(1f)) {
             onPickerLayerOnlyChange(true)
         }
     }
@@ -1171,7 +1213,7 @@ private fun ToolsTab(
             patterns.chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     row.forEach { (id, res) ->
-                        AtelierChip(stringResource(res), patternId == id, modifier = Modifier.weight(1f)) { patternId = id }
+                        AtelierChoiceChip(stringResource(res), patternId == id, modifier = Modifier.weight(1f)) { patternId = id }
                     }
                 }
             }
@@ -1242,12 +1284,12 @@ private fun ToolsTab(
                 colors = studioSliderColors(),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AtelierChip(
+                AtelierChoiceChip(
                     stringResource(R.string.fill_reference_layer),
                     !fill.referenceAll,
                     modifier = Modifier.weight(1f),
                 ) { onFill(fill.copy(referenceAll = false)) }
-                AtelierChip(
+                AtelierChoiceChip(
                     stringResource(R.string.fill_reference_all),
                     fill.referenceAll,
                     modifier = Modifier.weight(1f),
@@ -1341,7 +1383,7 @@ private fun CanvasTab(
     )
     symModes.chunked(3).forEach { r ->
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            r.forEach { (m, res) -> AtelierChip(stringResource(res), d.symmetryMode == m) { controller.applyDisplay(d.copy(symmetryMode = m)) } }
+            r.forEach { (m, res) -> AtelierChoiceChip(stringResource(res), d.symmetryMode == m) { controller.applyDisplay(d.copy(symmetryMode = m)) } }
         }
     }
     if (d.symmetryMode == EsquisseConstants.SYM_RADIAL) {
@@ -1369,7 +1411,7 @@ private fun CanvasTab(
     )
     grids.chunked(3).forEach { r ->
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            r.forEach { (g, res) -> AtelierChip(stringResource(res), d.gridType == g) { controller.applyDisplay(d.copy(gridType = g)) } }
+            r.forEach { (g, res) -> AtelierChoiceChip(stringResource(res), d.gridType == g) { controller.applyDisplay(d.copy(gridType = g)) } }
         }
     }
     if (d.gridType != EsquisseConstants.GRID_NONE && d.gridType != EsquisseConstants.GRID_THIRDS) {
@@ -1390,7 +1432,7 @@ private fun CanvasTab(
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         listOf(0, 1, 2, 3).forEach { count ->
             val label = if (count == 0) stringResource(R.string.persp_off) else "${count} pt"
-            AtelierChip(label, perspective.vpCount == count, modifier = Modifier.weight(1f)) {
+            AtelierChoiceChip(label, perspective.vpCount == count, modifier = Modifier.weight(1f)) {
                 onPerspectiveChange(perspective.copy(vpCount = count))
             }
         }
@@ -1404,13 +1446,13 @@ private fun CanvasTab(
 
     SectionTitle(stringResource(R.string.shape_guide_title))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-        AtelierChip(stringResource(R.string.persp_off), shapeGuide.type == 0, modifier = Modifier.weight(1f)) {
+        AtelierChoiceChip(stringResource(R.string.persp_off), shapeGuide.type == 0, modifier = Modifier.weight(1f)) {
             onShapeGuideChange(shapeGuide.copy(type = 0))
         }
-        AtelierChip(stringResource(R.string.shape_guide_ruler), shapeGuide.type == 1, modifier = Modifier.weight(1f)) {
+        AtelierChoiceChip(stringResource(R.string.shape_guide_ruler), shapeGuide.type == 1, modifier = Modifier.weight(1f)) {
             onShapeGuideChange(shapeGuide.copy(type = 1))
         }
-        AtelierChip(stringResource(R.string.shape_guide_ellipse), shapeGuide.type == 2, modifier = Modifier.weight(1f)) {
+        AtelierChoiceChip(stringResource(R.string.shape_guide_ellipse), shapeGuide.type == 2, modifier = Modifier.weight(1f)) {
             onShapeGuideChange(shapeGuide.copy(type = 2))
         }
     }
@@ -1466,7 +1508,7 @@ private fun CanvasTab(
     Text(stringResource(R.string.paper_texture), color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
         PaperTexture.entries.forEach { t ->
-            AtelierChip(stringResource(t.label), controller.paperTexture == t) { controller.selectPaperTexture(t) }
+            AtelierChoiceChip(stringResource(t.label), controller.paperTexture == t) { controller.selectPaperTexture(t) }
         }
     }
     Text(
@@ -1711,9 +1753,27 @@ internal fun AtelierChip(
     selected: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
+) = AtelierChipContent(label, selected, modifier, isChoice = false, onClick = onClick)
+
+@Composable
+private fun AtelierChoiceChip(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) = AtelierChipContent(label, selected, modifier, isChoice = true, onClick = onClick)
+
+@Composable
+private fun AtelierChipContent(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier,
+    isChoice: Boolean,
+    onClick: () -> Unit,
 ) {
-    Box(
-        contentAlignment = Alignment.Center,
+    Row(
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(10.dp))
@@ -1723,9 +1783,18 @@ internal fun AtelierChip(
                 color = if (selected) EsquisseColors.StudioAccent else Color.Transparent,
                 shape = RoundedCornerShape(10.dp),
             )
+            .then(if (isChoice) Modifier.semantics { this.selected = selected } else Modifier)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp),
     ) {
+        if (isChoice && selected) {
+            Icon(
+                Icons.Default.Check,
+                contentDescription = null,
+                tint = EsquisseColors.StudioAccent,
+                modifier = Modifier.padding(end = 4.dp).size(12.dp),
+            )
+        }
         Text(
             text = label,
             color = if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioMutedLight,
