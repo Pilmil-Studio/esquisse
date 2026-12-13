@@ -93,6 +93,8 @@ fun WorkspacePrototypeHost(
     onColorPreview: (Int) -> Unit,
     onColorCommit: (Int) -> Unit,
     onQuickAction: (QuickMenuAction) -> Unit,
+    /** Un menu de la barre est ouvert : le panneau épinglé se retire pour ne pas le recouvrir. */
+    hidePinned: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     var layout by remember { mutableStateOf(WorkspaceLayout.DEFAULT) }
@@ -138,7 +140,7 @@ fun WorkspacePrototypeHost(
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (tablet) {
-            layout.pinned?.let { panel ->
+            layout.pinned?.takeIf { !hidePinned }?.let { panel ->
                 Box(
                     modifier = Modifier
                         .align(if (side == PanelSide.LEFT) Alignment.CenterStart else Alignment.CenterEnd)

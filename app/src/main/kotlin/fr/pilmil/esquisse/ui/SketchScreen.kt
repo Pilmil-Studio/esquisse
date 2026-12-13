@@ -2843,6 +2843,7 @@ fun SketchScreen(
                     callbacks.onCommitColor(argb)
                 },
                 onQuickAction = { act -> runQuickAction(act) },
+                hidePinned = activePopover != ActivePopover.NONE,
             )
         }
 
