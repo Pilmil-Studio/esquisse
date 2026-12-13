@@ -114,3 +114,55 @@ jobs:
             "Esquisse-$VERSION_NAME.apk" "Esquisse-$VERSION_NAME.apk.sha256" \
             "Esquisse-$VERSION_NAME.aab" "Esquisse-$VERSION_NAME.aab.sha256" \
             --title "Esquisse $VERSION_NAME" --generate-notes
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Installer le client Google Play
+        env:
+          PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$PLAY_JSON" ]; then
+            echo "::warning::Secret PLAY_SERVICE_ACCOUNT_JSON absent : pas d'envoi sur Google Play."; exit 0
+          fi
+          pip install --quiet google-api-python-client google-auth
+          echo "HAS_PLAY=1" >> "$GITHUB_ENV"
+
+      # Envoi sur la piste de test interne seulement. Le passage en production se fait ensuite
+      # par le workflow « Promotion Google Play », après essai.
+      - name: Envoyer l'AAB sur Google Play (test interne)
+        if: ${{ env.HAS_PLAY == '1' }}
+        env:
+          PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          PACKAGE_NAME: fr.esquisse.app
+        shell: python
+        run: |
+          import json, os, pathlib
+          from google.oauth2 import service_account
+          from googleapiclient.discovery import build
+          from googleapiclient.http import MediaFileUpload
+
+          creds = service_account.Credentials.from_service_account_info(
+              json.loads(os.environ["PLAY_JSON"]), scopes=["https://www.googleapis.com/auth/androidpublisher"])
+          edits = build("androidpublisher", "v3", credentials=creds, cache_discovery=False).edits()
+          pkg, name, code = os.environ["PACKAGE_NAME"], os.environ["VERSION_NAME"], os.environ["VERSION_CODE"]
+
+          notes = []
+          for lang, folder in (("fr-FR", "fr-FR"), ("en-US", "en-US")):
+              p = pathlib.Path(f"fastlane/metadata/android/{folder}/changelogs/{code}.txt")
+              if p.exists():
+                  notes.append({"language": lang, "text": p.read_text(encoding="utf-8").strip()[:500]})
+          if not notes:
+              print(f"::warning::Aucune note de version pour le code {code} dans fastlane/metadata.")
+
+          edit = edits.insert(packageName=pkg, body={}).execute()["id"]
+          media = MediaFileUpload(f"Esquisse-{name}.aab", mimetype="application/octet-stream", resumable=True)
+          uploaded = edits.bundles().upload(packageName=pkg, editId=edit, media_body=media).execute()
+          release = {"name": name, "versionCodes": [str(uploaded["versionCode"])], "status": "completed"}
+          if notes:
+              release["releaseNotes"] = notes
+          edits.tracks().update(packageName=pkg, editId=edit, track="internal",
+                                body={"track": "internal", "releases": [release]}).execute()
+          edits.commit(packageName=pkg, editId=edit).execute()
+          print(f"::notice::{pkg} {name} (code {uploaded['versionCode']}) envoyée en test interne.")

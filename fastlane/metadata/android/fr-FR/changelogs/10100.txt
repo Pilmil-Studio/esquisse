@@ -1,0 +1,5 @@
+Esquisse 1.1.0 :
+• Carnet et Atelier mieux séparés : mode retenu par feuillet, aides de l'onglet Outils visibles dans le Carnet.
+• Calques : opacité et fusion sur chaque ligne, boutons Monter et Descendre, calque actif conservé quand on en supprime un autre.
+• Réglages en trois rubriques, profils de geste pour le doigt et le stylet, essai d'un réglage avant de l'adopter.
+• Brosses, menu rapide et courbe de pression plus accessibles. Corrections de QuickShape et du début du trait au doigt.
