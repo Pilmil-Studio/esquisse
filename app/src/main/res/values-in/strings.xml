@@ -327,7 +327,7 @@
     <string name="settings_pull_fmt">%d dp</string>
     <string name="settings_stabilization">Penghalusan goresan</string>
     <string name="settings_stabilization_fmt">%d %%</string>
-    <string name="settings_stabilization_desc">Mengurangi getaran tangan; di atas 60 %%, tarikan tali aktif.</string>
+    <string name="settings_stabilization_desc">Mengurangi getaran tangan; di atas 60 %, tarikan tali aktif.</string>
     <string name="settings_quickshape">QuickShape</string>
     <string name="settings_quickshape_desc">Menahan di akhir goresan meluruskannya menjadi garis, busur, lingkaran, elips, persegi panjang, segitiga, atau poligaris; tahan jari untuk mengedit, jari kedua mengunci proporsi.</string>
     <string name="settings_shading">Miringkan ujung (jari)</string>

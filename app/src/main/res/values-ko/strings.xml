@@ -327,7 +327,7 @@
     <string name="settings_pull_fmt">%d dp</string>
     <string name="settings_stabilization">선 보정</string>
     <string name="settings_stabilization_fmt">%d %%</string>
-    <string name="settings_stabilization_desc">손떨림을 줄입니다. 60 %%를 넘으면 당김 보정이 켜집니다.</string>
+    <string name="settings_stabilization_desc">손떨림을 줄입니다. 60 %를 넘으면 당김 보정이 켜집니다.</string>
     <string name="settings_quickshape">QuickShape</string>
     <string name="settings_quickshape_desc">선 끝에서 멈추면 직선, 호, 원, 타원, 사각형, 삼각형, 다각형으로 정리합니다. 손가락을 떼지 않으면 편집, 두 번째 손가락으로 비율 고정.</string>
     <string name="settings_shading">심 기울이기 (손가락)</string>

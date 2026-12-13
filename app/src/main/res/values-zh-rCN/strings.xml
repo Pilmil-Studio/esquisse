@@ -327,7 +327,7 @@
     <string name="settings_pull_fmt">%d dp</string>
     <string name="settings_stabilization">笔迹平滑</string>
     <string name="settings_stabilization_fmt">%d %%</string>
-    <string name="settings_stabilization_desc">减少手部抖动；超过 60 %% 时启用拉线防抖。</string>
+    <string name="settings_stabilization_desc">减少手部抖动；超过 60 % 时启用拉线防抖。</string>
     <string name="settings_quickshape">QuickShape</string>
     <string name="settings_quickshape_desc">笔画结束时停顿可自动修正为直线、圆弧、圆、椭圆、矩形、三角形或折线；保持按住可调整形状，第二根手指可锁定比例。</string>
     <string name="settings_shading">侧锋倾斜（手指）</string>

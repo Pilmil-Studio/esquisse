@@ -413,7 +413,7 @@
     <string name="settings_pull_fmt">%d dp</string>
     <string name="settings_stabilization">Lissage du trait</string>
     <string name="settings_stabilization_fmt">%d %%</string>
-    <string name="settings_stabilization_desc">Atténue les tremblements de la main ; au-delà de 60 %%, la corde tirée s’active.</string>
+    <string name="settings_stabilization_desc">Atténue les tremblements de la main ; au-delà de 60 %, la corde tirée s’active.</string>
     <string name="settings_quickshape">Formes automatiques</string>
     <string name="settings_quickshape_desc">Maintenez en fin de trait pour redresser la forme. Tout en maintenant, déplacez le doigt pour l’ajuster. Posez un second doigt pour la contraindre.</string>
     <string name="settings_shading">Coucher la mine (doigt)</string>

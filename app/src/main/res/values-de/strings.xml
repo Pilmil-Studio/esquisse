@@ -327,7 +327,7 @@
     <string name="settings_pull_fmt">%d dp</string>
     <string name="settings_stabilization">Strichglättung</string>
     <string name="settings_stabilization_fmt">%d %%</string>
-    <string name="settings_stabilization_desc">Reduziert Handzittern; über 60 %% wird die Nachziehschnur aktiviert.</string>
+    <string name="settings_stabilization_desc">Reduziert Handzittern; über 60 % wird die Nachziehschnur aktiviert.</string>
     <string name="settings_quickshape">QuickShape</string>
     <string name="settings_quickshape_desc">Halten am Strichende formt Linie, Bogen, Kreis, Ellipse, Rechteck, Dreieck oder Polylinie; Finger zum Bearbeiten halten, ein zweiter Finger rastet ein.</string>
     <string name="settings_shading">Mine neigen (Finger)</string>

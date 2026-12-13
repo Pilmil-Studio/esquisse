@@ -327,7 +327,7 @@
     <string name="settings_pull_fmt">%d dp</string>
     <string name="settings_stabilization">Згладжування штриха</string>
     <string name="settings_stabilization_fmt">%d %%</string>
-    <string name="settings_stabilization_desc">Зменшує тремтіння руки; вище 60 %% вмикається натягнута нитка.</string>
+    <string name="settings_stabilization_desc">Зменшує тремтіння руки; вище 60 % вмикається натягнута нитка.</string>
     <string name="settings_quickshape">QuickShape</string>
     <string name="settings_quickshape_desc">Затримайте стилус наприкінці штриха, щоб вирівняти його в лінію, дугу, коло, еліпс, прямокутник, трикутник або ламану; утримуйте для редагування, другий палець фіксує пропорції.</string>
     <string name="settings_shading">Нахил грифеля (палець)</string>

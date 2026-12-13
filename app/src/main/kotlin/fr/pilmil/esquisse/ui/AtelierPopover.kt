@@ -45,6 +45,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
@@ -909,14 +910,22 @@ private fun LayerDetails(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.fillMaxWidth().padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
     ) {
-        Column {
+        val studioTextButton = ButtonDefaults.textButtonColors(
+            contentColor = EsquisseColors.StudioAccent,
+            disabledContentColor = EsquisseColors.StudioMutedLight.copy(alpha = 0.45f),
+        )
+        Row {
             TextButton(
                 enabled = onMoveUp != null,
                 onClick = { onMoveUp?.invoke() },
+                colors = studioTextButton,
+                modifier = Modifier.heightIn(min = 48.dp),
             ) { Text(stringResource(R.string.ux_layers_move_up)) }
             TextButton(
                 enabled = onMoveDown != null,
                 onClick = { onMoveDown?.invoke() },
+                colors = studioTextButton,
+                modifier = Modifier.heightIn(min = 48.dp),
             ) { Text(stringResource(R.string.ux_layers_move_down)) }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -927,7 +936,7 @@ private fun LayerDetails(
                 label = { Text(stringResource(R.string.layer_rename)) },
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = { onRename(name) }, modifier = Modifier.heightIn(min = 48.dp)) {
+            TextButton(onClick = { onRename(name) }, colors = studioTextButton, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(stringResource(R.string.action_save))
             }
         }
