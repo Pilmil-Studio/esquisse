@@ -1,0 +1,6 @@
+<resources>
+    <string name="ux_e_show_precise">Ajuster précisément</string>
+    <string name="ux_e_hide_precise">Masquer les réglages précis</string>
+    <string name="ux_e_input_control">Pression d’entrée au point de contrôle</string>
+    <string name="ux_e_output_control">Pression de sortie au point de contrôle</string>
+</resources>

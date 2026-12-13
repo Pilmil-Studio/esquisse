@@ -1,0 +1,6 @@
+<resources>
+    <string name="ux_e_show_precise">Regolazione precisa</string>
+    <string name="ux_e_hide_precise">Nascondi le regolazioni precise</string>
+    <string name="ux_e_input_control">Pressione in ingresso al punto di controllo</string>
+    <string name="ux_e_output_control">Pressione in uscita al punto di controllo</string>
+</resources>

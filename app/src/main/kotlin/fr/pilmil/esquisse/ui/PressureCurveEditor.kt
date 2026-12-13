@@ -7,6 +7,8 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,6 +24,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +36,9 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
@@ -42,15 +49,17 @@ import kotlin.math.roundToInt
  * Éditeur de la courbe de pression du stylet : graphe à point central déplaçable, préréglages, bornes min/max,
  * réinitialisation et zone d'essai. Le point déplacé est validé au relâchement (une seule écriture de préférence).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PressureCurveEditor(
     curve: PressureCurve,
     onCurveChange: (PressureCurve) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Courbe en cours de glissement : affichée à la place de [curve] jusqu'à ce que la préférence la rattrape.
+    // L’aperçu reste local pendant un réglage et jusqu’à la mise à jour de la préférence.
     var draft by remember { mutableStateOf<PressureCurve?>(null) }
     var dragging by remember { mutableStateOf(false) }
+    var showPreciseControls by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(curve) {
         if (!dragging) draft = null
     }
@@ -59,19 +68,38 @@ fun PressureCurveEditor(
     val latestOnChange by rememberUpdatedState(onCurveChange)
     val sliderColors = studioSliderColors()
 
+    fun preview(updated: PressureCurve) {
+        dragging = true
+        draft = updated
+    }
+
+    fun commitDraft() {
+        dragging = false
+        val updated = draft ?: return
+        if (updated == latestCurve) draft = null else latestOnChange(updated)
+    }
+
+    fun selectPreset(preset: PressureCurve) {
+        draft = preset
+        commitDraft()
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = modifier) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            AtelierChip(stringResource(R.string.pressure_preset_soft), curve == PressureCurve.SOFT) {
-                onCurveChange(PressureCurve.SOFT)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            AtelierChip(stringResource(R.string.pressure_preset_soft), shown == PressureCurve.SOFT) {
+                selectPreset(PressureCurve.SOFT)
             }
-            AtelierChip(stringResource(R.string.pressure_preset_linear), curve == PressureCurve.LINEAR) {
-                onCurveChange(PressureCurve.LINEAR)
+            AtelierChip(stringResource(R.string.pressure_preset_linear), shown == PressureCurve.LINEAR) {
+                selectPreset(PressureCurve.LINEAR)
             }
-            AtelierChip(stringResource(R.string.pressure_preset_firm), curve == PressureCurve.FIRM) {
-                onCurveChange(PressureCurve.FIRM)
+            AtelierChip(stringResource(R.string.pressure_preset_firm), shown == PressureCurve.FIRM) {
+                selectPreset(PressureCurve.FIRM)
             }
             AtelierChip(stringResource(R.string.pressure_reset), false) {
-                onCurveChange(PressureCurve.LINEAR)
+                selectPreset(PressureCurve.LINEAR)
             }
         }
 
@@ -87,23 +115,23 @@ fun PressureCurveEditor(
                 .pointerInput(Unit) {
                     detectDragGestures(
                         onDragStart = { start ->
-                            dragging = true
-                            draft = (draft ?: latestCurve).movedTo(
-                                start.x / size.width.toFloat(),
-                                1f - start.y / size.height.toFloat(),
+                            preview(
+                                (draft ?: latestCurve).movedTo(
+                                    start.x / size.width.toFloat(),
+                                    1f - start.y / size.height.toFloat(),
+                                ),
                             )
                         },
                         onDrag = { change, _ ->
                             change.consume()
-                            draft = (draft ?: latestCurve).movedTo(
-                                change.position.x / size.width.toFloat(),
-                                1f - change.position.y / size.height.toFloat(),
+                            preview(
+                                (draft ?: latestCurve).movedTo(
+                                    change.position.x / size.width.toFloat(),
+                                    1f - change.position.y / size.height.toFloat(),
+                                ),
                             )
                         },
-                        onDragEnd = {
-                            dragging = false
-                            draft?.let(latestOnChange)
-                        },
+                        onDragEnd = { commitDraft() },
                         onDragCancel = {
                             dragging = false
                             draft = null
@@ -132,23 +160,57 @@ fun PressureCurveEditor(
             drawPath(path, curveColor, style = Stroke(width = 3f))
 
             // Poignée : point de contrôle, placé là où la courbe le traverse après application des bornes.
-            val handleP = shown.minP + shown.x * (shown.maxP - shown.minP)
+            val handleP = shown.rawPressureAt(shown.x)
             drawCircle(curveColor, radius = 9.dp.toPx(), center = Offset(handleP * w, h - shown.y * h))
         }
 
-        PressureBoundRow(
+        TextButton(onClick = { showPreciseControls = !showPreciseControls }) {
+            Text(
+                stringResource(
+                    if (showPreciseControls) R.string.ux_e_hide_precise else R.string.ux_e_show_precise,
+                ),
+            )
+        }
+        if (showPreciseControls) {
+            PressureSlider(
+                label = stringResource(R.string.ux_e_input_control),
+                value = shown.rawPressureAt(shown.x),
+                range = shown.rawPressureAt(PressureCurve.CONTROL_MIN)..shown.rawPressureAt(PressureCurve.CONTROL_MAX),
+                colors = sliderColors,
+                onChange = {
+                    val current = draft ?: latestCurve
+                    preview(current.movedTo(it, current.y))
+                },
+                onChangeFinished = { commitDraft() },
+            )
+            PressureSlider(
+                label = stringResource(R.string.ux_e_output_control),
+                value = shown.y,
+                range = PressureCurve.CONTROL_MIN..PressureCurve.CONTROL_MAX,
+                colors = sliderColors,
+                onChange = {
+                    val current = draft ?: latestCurve
+                    preview(current.movedTo(current.rawPressureAt(current.x), it))
+                },
+                onChangeFinished = { commitDraft() },
+            )
+        }
+
+        PressureSlider(
             label = stringResource(R.string.pressure_min_label),
-            value = curve.minP,
+            value = shown.minP,
             range = 0f..PressureCurve.MIN_BOUND_MAX,
             colors = sliderColors,
-            onChange = { onCurveChange(curve.withBounds(it, curve.maxP)) },
+            onChange = { preview((draft ?: latestCurve).withBounds(it, shown.maxP)) },
+            onChangeFinished = { commitDraft() },
         )
-        PressureBoundRow(
+        PressureSlider(
             label = stringResource(R.string.pressure_max_label),
-            value = curve.maxP,
+            value = shown.maxP,
             range = PressureCurve.MAX_BOUND_MIN..1f,
             colors = sliderColors,
-            onChange = { onCurveChange(curve.withBounds(curve.minP, it)) },
+            onChange = { preview((draft ?: latestCurve).withBounds(shown.minP, it)) },
+            onChangeFinished = { commitDraft() },
         )
 
         PressureTestZone(curve = shown)
@@ -159,19 +221,33 @@ fun PressureCurveEditor(
 private fun PressureCurve.movedTo(pRaw: Float, out: Float): PressureCurve =
     withControl((pRaw - minP) / (maxP - minP), out)
 
+private fun PressureCurve.rawPressureAt(controlX: Float): Float = minP + controlX * (maxP - minP)
+
 @Composable
-private fun PressureBoundRow(
+private fun PressureSlider(
     label: String,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     colors: androidx.compose.material3.SliderColors,
     onChange: (Float) -> Unit,
+    onChangeFinished: () -> Unit,
 ) {
-    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-        Text(label, color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
-        Text(stringResource(R.string.pressure_pct_fmt, (value * 100f).roundToInt()), color = EsquisseColors.StudioAccent, fontSize = 12.sp)
+    val percentage = stringResource(R.string.pressure_pct_fmt, (value * 100f).roundToInt())
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        Text(label, color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        Text(percentage, color = EsquisseColors.StudioAccent, fontSize = 12.sp)
     }
-    Slider(value = value, onValueChange = onChange, valueRange = range, colors = colors)
+    Slider(
+        value = value,
+        onValueChange = onChange,
+        onValueChangeFinished = onChangeFinished,
+        valueRange = range,
+        colors = colors,
+        modifier = Modifier.semantics {
+            contentDescription = label
+            stateDescription = percentage
+        },
+    )
 }
 
 /** Zone d'essai : une jauge montre la pression brute du stylet (trait fin) et la pression corrigée (remplissage). */
