@@ -88,6 +88,7 @@
     <string name="free_sketch_desc">Hides controls and disables undo until the timer ends.</string>
     <string name="free_sketch_minutes_fmt">%d min</string>
     <string name="atelier_workspace_label">Studio</string>
+    <string name="atelier_exit_to_carnet">Back to Sketchbook</string>
     <string name="free_sketch_stop">Stop free sketch</string>
 
     <string name="stylus_only_title">Stylus only to draw</string>
@@ -734,4 +735,33 @@
     <string name="sandbox_collapsed_fmt">Gestures · %1$d/%2$d</string>
     <string name="action_collapse">Collapse</string>
     <string name="action_expand">Expand</string>
+    <string name="format_a4_300" translatable="false">A4 300 DPI</string>
+    <string name="format_square_4096" translatable="false">4096 × 4096</string>
+    <string name="layer_visible_folder_hidden">Visible (its folder is hidden)</string>
+    <string name="layer_opacity_pill">%d %%</string>
+    <string name="layer_opacity_increase">Increase opacity</string>
+    <string name="layer_opacity_decrease">Decrease opacity</string>
+    <string name="sel_lasso_fill">Fill</string>
+    <string name="sel_lasso_erase">Erase</string>
+    <string name="brush_family_all">All</string>
+    <string name="brush_family_sketch">Sketch &amp; charcoal</string>
+    <string name="brush_family_inking">Inking</string>
+    <string name="brush_family_paint">Paint &amp; wash</string>
+    <string name="brush_family_textures">Textures &amp; stamps</string>
+    <string name="brush_badge_atelier">Studio</string>
+    <string name="tool_atelier_pastel">Dry pastel</string>
+    <string name="tool_atelier_sanguine">Sanguine</string>
+    <string name="tool_atelier_dry_charcoal">Dry charcoal</string>
+    <string name="tool_atelier_reed_pen">Reed pen</string>
+    <string name="tool_atelier_chisel_marker">Chisel marker</string>
+    <string name="tool_atelier_flat_bristle">Flat bristle</string>
+    <string name="tool_atelier_dry_brush">Dry brush</string>
+    <string name="tool_atelier_wet_wash">Wet wash</string>
+    <string name="tool_atelier_mist_spray">Fine mist</string>
+    <string name="tool_atelier_square_stamp">Square stamp</string>
+    <string name="tool_atelier_textured_smudge">Textured smudge</string>
+    <string name="brush_tip_circle">Round</string>
+    <string name="brush_studio_tip_section">Tip &amp; shape</string>
+    <string name="brush_studio_dynamics_section">Stroke dynamics</string>
+    <string name="layer_recommended_warning">Recommended limit (%d layers) reached for this device</string>
 </resources>

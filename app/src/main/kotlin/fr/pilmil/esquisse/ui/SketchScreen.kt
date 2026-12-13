@@ -130,7 +130,11 @@ import fr.pilmil.esquisse.atelier.FillSettings
 import fr.pilmil.esquisse.atelier.SelectionController
 import fr.pilmil.esquisse.atelier.SelectionShape
 import fr.pilmil.esquisse.atelier.SheetOps
+import fr.pilmil.esquisse.atelier.WorkspaceMode
+import fr.pilmil.esquisse.atelier.onExitAtelier
+import fr.pilmil.esquisse.brush.BrushCatalog
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
+import fr.pilmil.esquisse.engine.DeviceProfile
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.backup.JournalArchiveFormat
 import fr.pilmil.esquisse.color.GplPalette
@@ -252,6 +256,7 @@ fun SketchScreen(
     // Priorité à l'état d'instance, sinon dernier outil persisté (reprise après arrêt forcé).
     var activeBrush by rememberSaveable { mutableIntStateOf(preferences.activeBrush) }
     var activeCustomBrushId by rememberSaveable { mutableStateOf(preferences.activeCustomBrushId) }
+    var activeExtendedBrushId by rememberSaveable { mutableStateOf<String?>(null) }
     var eraserVariantId by rememberSaveable { mutableIntStateOf(preferences.eraserVariantId) }
     var isEraserSelected by rememberSaveable { mutableStateOf(preferences.eraserSelected) }
     LaunchedEffect(activeBrush, isEraserSelected) { callbacks.onActiveToolChange(activeBrush, isEraserSelected) }
@@ -271,6 +276,7 @@ fun SketchScreen(
     val msgBrushDeleted = stringResource(R.string.brush_deleted)
 
     val activeCustomBrush = customBrushes.firstOrNull { it.id == activeCustomBrushId }
+    val activeExtendedBrush = BrushCatalog.ATELIER_EXTENDED_BRUSHES.firstOrNull { it.id == activeExtendedBrushId }
 
     var freeSketchRemainingSec by rememberSaveable { mutableStateOf<Int?>(null) }
     val isFreeSketch = freeSketchRemainingSec != null
@@ -278,7 +284,7 @@ fun SketchScreen(
     val currentBrushId = if (isEraserSelected && !isFreeSketch) {
         eraserVariantId
     } else {
-        activeCustomBrush?.basePresetId ?: activeBrush
+        activeCustomBrush?.basePresetId ?: activeExtendedBrush?.basePresetId ?: activeBrush
     }
     val currentDescriptor = remember(currentBrushId) { getBrushDescriptor(currentBrushId) }
 
@@ -523,13 +529,13 @@ fun SketchScreen(
     canvasView.brushType = if (isEraserSelected && !isFreeSketch) {
         eraserVariantId
     } else {
-        activeCustomBrush?.basePresetId ?: activeBrush
+        activeCustomBrush?.basePresetId ?: activeExtendedBrush?.basePresetId ?: activeBrush
     }
     canvasView.eraserBrushType = eraserVariantId
     canvasView.brushOverrides = if (isEraserSelected && !isFreeSketch) {
         null
     } else {
-        (activeCustomBrush?.adjustment ?: localBrushAdjustments[activeBrush])?.toOverrides()
+        (activeCustomBrush?.adjustment ?: activeExtendedBrush?.adjustment ?: localBrushAdjustments[activeBrush])?.toOverrides()
     }
     canvasView.brushRadiusPx = radiusPx
     canvasView.brushOpacity = opacity
@@ -580,6 +586,10 @@ fun SketchScreen(
     }
     canvasView.onDrawBlocked = { controller.refuseIfLocked() }
     val diskMeta = remember(docDir) { libraryRepo.readFeuilletMeta(feuillet.dir) }
+    var workspaceMode by rememberSaveable(docDir) { mutableStateOf(diskMeta.workspaceMode) }
+    LaunchedEffect(docDir, workspaceMode) {
+        sheetOps.saveWorkspaceMode(feuillet, workspaceMode)
+    }
     var guidesX by remember(docDir) { mutableStateOf(diskMeta.guidesX) }
     var guidesY by remember(docDir) { mutableStateOf(diskMeta.guidesY) }
     var guidesEditing by remember(docDir) { mutableStateOf(false) }
@@ -750,16 +760,6 @@ fun SketchScreen(
     }
     LaunchedEffect(preferences.shadingMode, preferences.shadingAngleDeg) {
         controller.setShading(preferences.shadingMode, preferences.shadingAngleDeg)
-    }
-    // Miniatures et nombre d'étapes : rafraîchis après un trait, au calme, seulement si l'Atelier est visible.
-    // historyTick est lu par snapshotFlow : la fin d'un trait ne recompose plus l'écran.
-    LaunchedEffect(activePopover, historyOpen) {
-        snapshotFlow { historyTick }.collectLatest {
-            if (activePopover == ActivePopover.ATELIER || historyOpen) {
-                delay(350L)
-                controller.refreshLayers(withThumbs = activePopover == ActivePopover.ATELIER)
-            }
-        }
     }
 
     var pendingPhotoExtract by remember { mutableStateOf(false) }
@@ -1270,6 +1270,7 @@ fun SketchScreen(
             }
             QuickMenuAction.LAYERS -> {
                 layersRequest++
+                workspaceMode = WorkspaceMode.ATELIER
                 activePopover = ActivePopover.ATELIER
             }
             QuickMenuAction.BRUSHES -> activePopover = ActivePopover.BRUSHES
@@ -1460,24 +1461,6 @@ fun SketchScreen(
                     controller.applyDisplay(display.copy(centerX = x, centerY = y))
                 },
             )
-            PerspectiveOverlay(
-                state = perspectiveState,
-                transform = currentViewTransform,
-                mirror = display.mirror,
-                canvasW = canvasView.canvasWidthPx,
-                canvasH = canvasView.canvasHeightPx,
-                showHandles = activePopover == ActivePopover.ATELIER,
-                onPointMove = { idx, x, y -> perspectiveState = perspectiveState.withPoint(idx, x, y) },
-            )
-            ShapeGuideOverlay(
-                state = shapeGuide,
-                transform = currentViewTransform,
-                mirror = display.mirror,
-                canvasW = canvasView.canvasWidthPx,
-                canvasH = canvasView.canvasHeightPx,
-                showHandles = activePopover == ActivePopover.ATELIER,
-                onMoveCenter = { x, y -> shapeGuide = shapeGuide.copy(cx = x, cy = y) },
-            )
             TraceOverlay(
                 bitmap = traceBitmap,
                 opacity = traceOpacity,
@@ -1486,16 +1469,30 @@ fun SketchScreen(
                 canvasW = canvasView.canvasWidthPx,
                 canvasH = canvasView.canvasHeightPx,
             )
-            GuidesOverlay(
-                guidesX = guidesX,
-                guidesY = guidesY,
-                transform = currentViewTransform,
-                mirror = display.mirror,
-                canvasW = canvasView.canvasWidthPx,
-                canvasH = canvasView.canvasHeightPx,
-                editable = guidesEditing || activePopover == ActivePopover.ATELIER,
-                onChange = { xs, ys -> setGuides(xs, ys) },
-            )
+            // Le Carnet ne compose l'hôte que si une aide déjà active (sélection, règle, perspective, repères) doit rester visible.
+            val atelierAidsInUse = selection.active || selection.transforming || selection.model.hasSelection ||
+                shapeGuide.type != 0 || perspectiveState.vpCount > 0 || guidesX.isNotEmpty() || guidesY.isNotEmpty()
+            if (workspaceMode == WorkspaceMode.ATELIER || atelierAidsInUse) {
+                AtelierOverlayHost(
+                    controller = controller,
+                    selection = selection,
+                    popoverOpen = activePopover == ActivePopover.ATELIER,
+                    historyOpen = historyOpen,
+                    historyTickProvider = { historyTick },
+                    perspectiveState = perspectiveState,
+                    onPerspectiveChange = { perspectiveState = it },
+                    shapeGuide = shapeGuide,
+                    onShapeGuideChange = { shapeGuide = it },
+                    guidesX = guidesX,
+                    guidesY = guidesY,
+                    guidesEditing = guidesEditing,
+                    onGuidesChange = { xs, ys -> setGuides(xs, ys) },
+                    viewTransform = currentViewTransform,
+                    display = display,
+                    canvasWidthPx = canvasView.canvasWidthPx,
+                    canvasHeightPx = canvasView.canvasHeightPx,
+                )
+            }
             if (liquifyActive) {
                 var curScreen by remember { mutableStateOf<Offset?>(null) }
                 val tracePts = remember { ArrayList<Float>(128) }
@@ -1689,18 +1686,6 @@ fun SketchScreen(
                     }
                 }
             }
-        }
-
-        // Sélection : fourmis, tracé du lasso, cadre et poignées de transformation (hors document)
-        // Les fourmis restent affichées tant qu'une sélection existe, même quand l'outil de dessin est revenu.
-        if (!isFreeSketch && (selection.active || selection.transforming || selection.model.hasSelection)) {
-            SelectionOverlay(
-                controller = selection,
-                transform = currentViewTransform,
-                mirror = display.mirror,
-                canvasW = canvasView.canvasWidthPx,
-                canvasH = canvasView.canvasHeightPx,
-            )
         }
 
         if (strokePickerOpen && !isFreeSketch) {
@@ -1977,14 +1962,19 @@ fun SketchScreen(
 
                             // Atelier (appui long = QuickMenu)
                             ToolButton(
-                                selected = activePopover == ActivePopover.ATELIER,
+                                selected = workspaceMode == WorkspaceMode.ATELIER && activePopover == ActivePopover.ATELIER,
                                 contentDescription = stringResource(R.string.atelier_button_cd),
                                 label = stringResource(R.string.atelier_workspace_label),
                                 onClick = {
-                                    activePopover = if (activePopover == ActivePopover.ATELIER) {
-                                        ActivePopover.NONE
+                                    if (workspaceMode == WorkspaceMode.CARNET) {
+                                        workspaceMode = WorkspaceMode.ATELIER
+                                        activePopover = ActivePopover.ATELIER
                                     } else {
-                                        ActivePopover.ATELIER
+                                        activePopover = if (activePopover == ActivePopover.ATELIER) {
+                                            ActivePopover.NONE
+                                        } else {
+                                            ActivePopover.ATELIER
+                                        }
                                     }
                                     haptic.pulseClick()
                                 },
@@ -2142,6 +2132,7 @@ fun SketchScreen(
                                         brushAdjustments = localBrushAdjustments,
                                         onSelectBrush = { brushId ->
                                             activeCustomBrushId = null
+                                            activeExtendedBrushId = null
                                             activeBrush = brushId
                                             isEraserSelected = false
                                             activePopover = ActivePopover.NONE
@@ -2149,6 +2140,7 @@ fun SketchScreen(
                                         },
                                         onSelectCustomBrush = { custom ->
                                             activeCustomBrushId = custom.id
+                                            activeExtendedBrushId = null
                                             activeBrush = custom.basePresetId
                                             custom.sizePx?.let { radiusPx = it }
                                             custom.opacity?.let { opacity = it }
@@ -2202,6 +2194,19 @@ fun SketchScreen(
                                         },
                                         onImportCustomBrush = {
                                             importBrushLauncher.launch(arrayOf("*/*"))
+                                        },
+                                        isAtelierMode = workspaceMode == WorkspaceMode.ATELIER,
+                                        deviceClass = DeviceProfile.sessionClass(),
+                                        selectedExtendedBrushId = activeExtendedBrushId,
+                                        onSelectExtendedBrush = { preset ->
+                                            activeCustomBrushId = null
+                                            activeExtendedBrushId = preset.id
+                                            activeBrush = preset.basePresetId
+                                            radiusPx = preset.defaultSizePx
+                                            opacity = preset.defaultOpacity
+                                            isEraserSelected = false
+                                            activePopover = ActivePopover.NONE
+                                            haptic.pulseClick()
                                         },
                                     )
                                 }
@@ -2277,9 +2282,8 @@ fun SketchScreen(
                                 }
                             }
                             ActivePopover.ATELIER -> {
-                                Column {
-                                    Spacer(modifier = Modifier.height(PilmilSpacing.sm))
-                                    AtelierPopover(
+                                if (workspaceMode == WorkspaceMode.ATELIER) {
+                                    AtelierPopoverHost(
                                         controller = controller,
                                         layersRequest = layersRequest,
                                         paperArgb = paperArgb,
@@ -2338,6 +2342,18 @@ fun SketchScreen(
                                                 gradientType = null
                                                 activePopover = ActivePopover.NONE
                                             }
+                                        },
+                                        onExitAtelier = {
+                                            val result = onExitAtelier(
+                                                activeBrushId = activeBrush,
+                                                hasActiveSelection = selection.active || selection.transforming || selection.model.hasSelection,
+                                                activeExtendedBrushId = activeExtendedBrushId,
+                                                activeCustomBrushId = activeCustomBrushId,
+                                            )
+                                            if (result.shouldCommitSelection) selection.finish()
+                                            if (result.shouldClearSelection) selection.clear()
+                                            activePopover = ActivePopover.NONE
+                                            workspaceMode = result.mode
                                         },
                                     )
                                 }

@@ -20,6 +20,7 @@ Les fonctionnalités qui comptent le plus face aux autres applis de dessin, clas
 | 14 | [14-deformation.md](14-deformation.md) | « Perspective, maillage, fluidité. » | L |
 | 15 | [15-effets.md](15-effets.md) | « Courbes, balance, flous, grain. » | M |
 | 16 | [16-aide-au-dessin.md](16-aide-au-dessin.md) | « Traits assistés, grille isométrique. » | S |
+| 18 | [18-separation-carnet-atelier.md](18-separation-carnet-atelier.md) | « Carnet simple, Atelier complet, et ma toile intacte entre les deux. » | M |
 
 Ordre conseillé : 9-A → 1 → 2 → 3 → 5 → 4 → 6 → 11 → 10 → 7 → 9-B/C → 12 → 13 → 15 → 16 → 8 → 14. Les fonctionnalités 2, 3, 5 et 6 touchent des fichiers largement disjoints et peuvent avancer en parallèle de 1 ; 4 et 7 touchent le moteur de brosses et le rendu, à faire l'une après l'autre.
 

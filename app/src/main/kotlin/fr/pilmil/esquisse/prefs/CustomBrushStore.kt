@@ -23,6 +23,7 @@ enum class BrushEdgeStyle(val engineValue: Int, val wireName: String) {
 }
 
 enum class BrushTipShape(val engineValue: Int, val wireName: String) {
+    CIRCLE(0, "circle"),
     FLAT(EsquisseConstants.BRUSH_TIP_FLAT, "flat"),
     SQUARE(EsquisseConstants.BRUSH_TIP_SQUARE, "square"),
     DRY(EsquisseConstants.BRUSH_TIP_DRY, "dry");

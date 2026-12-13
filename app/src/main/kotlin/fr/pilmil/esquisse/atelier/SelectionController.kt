@@ -74,6 +74,9 @@ class SelectionController(
     var shape by mutableStateOf(SelectionShape.LASSO)
         private set
 
+    var autoAction by mutableStateOf(SelectionAutoAction.SELECT)
+        private set
+
     var featherPx by mutableFloatStateOf(0f)
         private set
 
@@ -179,6 +182,10 @@ class SelectionController(
         model.mode = mode
     }
 
+    fun toggleAutoAction(target: SelectionAutoAction) {
+        autoAction = autoAction.toggle(target)
+    }
+
     private fun bump() {
         modelVersion++
     }
@@ -217,8 +224,36 @@ class SelectionController(
 
     private fun applyLasso(xy: FloatArray) {
         if (!idle()) return
-        val m = mode
-        selectionOp({ it.selectionLasso(xy, xy.size / 2, m.engineCode) }) { model.applyLasso(xy, m.engineCode) }
+        val action = autoAction
+        if (action == SelectionAutoAction.SELECT) {
+            val m = mode
+            selectionOp({ it.selectionLasso(xy, xy.size / 2, m.engineCode) }) { model.applyLasso(xy, m.engineCode) }
+            return
+        }
+        when (action.layerBlock(atelier.activeLayerLocked, locked())) {
+            SelectionLayerBlock.LAYER_LOCKED -> return onMessage(str(R.string.fb_layer_is_locked))
+            SelectionLayerBlock.ALPHA_LOCKED -> return onMessage(str(R.string.sel_msg_locked))
+            null -> Unit
+        }
+        val color = view.brushColorArgb
+        view.runOnEngine(redraw = true) { e ->
+            val lassoRc = e.selectionLasso(xy, xy.size / 2, EsquisseConstants.SELECTION_REPLACE)
+            if (lassoRc < 0) {
+                view.post { reportSelection(lassoRc) }
+                return@runOnEngine
+            }
+            val rc = when (action) {
+                SelectionAutoAction.FILL -> e.fillGradient(0f, 0f, 1f, 0f, color, color, 0)
+                SelectionAutoAction.ERASE -> e.selectionErase()
+                SelectionAutoAction.SELECT -> EsquisseConstants.ES_OK
+            }
+            e.selectionClear()
+            view.post {
+                model.clear()
+                bump()
+                if (rc >= 0) afterOperation() else reportOp(rc)
+            }
+        }
     }
 
     private fun reportSelection(rc: Int) {

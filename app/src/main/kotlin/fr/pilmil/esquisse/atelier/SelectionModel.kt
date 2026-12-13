@@ -13,6 +13,34 @@ enum class SelectionMode(val engineCode: Int) {
     fun next(): SelectionMode = entries[(ordinal + 1) % entries.size]
 }
 
+/** Raison empêchant l'exécution d'une action directe du lasso sur le calque actif. */
+enum class SelectionLayerBlock { LAYER_LOCKED, ALPHA_LOCKED }
+
+/**
+ * Action automatique dès qu'un contour du lasso se ferme : sélectionner (par défaut), remplir avec la couleur active
+ * ou effacer le contenu entouré en une seule étape d'annulation.
+ */
+enum class SelectionAutoAction {
+    SELECT,
+    FILL,
+    ERASE,
+    ;
+
+    fun toggle(target: SelectionAutoAction): SelectionAutoAction =
+        if (target == SELECT || this == target) SELECT else target
+
+    /**
+     * Vérifie les verrous du calque actif avant d'exécuter l'action : un calque verrouillé bloque remplir comme effacer ;
+     * le verrouillage alpha autorise le remplissage (il peint sur les pixels existants) mais bloque l'effacement.
+     */
+    fun layerBlock(layerLocked: Boolean, alphaLocked: Boolean): SelectionLayerBlock? = when {
+        this == SELECT -> null
+        layerLocked -> SelectionLayerBlock.LAYER_LOCKED
+        this == ERASE && alphaLocked -> SelectionLayerBlock.ALPHA_LOCKED
+        else -> null
+    }
+}
+
 /** Contour fermé en coordonnées de toile (x0, y0, x1, y1...) ; [subtract] = retire du support au lieu d'y ajouter. */
 class SelectionPolygon(val xy: FloatArray, val subtract: Boolean) {
     val pointCount: Int get() = xy.size / 2
