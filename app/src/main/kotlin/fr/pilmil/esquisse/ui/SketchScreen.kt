@@ -149,7 +149,9 @@ import fr.pilmil.esquisse.prefs.BrushAdjustment
 import fr.pilmil.esquisse.prefs.BrushTipImporter
 import fr.pilmil.esquisse.prefs.CustomBrush
 import fr.pilmil.esquisse.prefs.CustomBrushStore
+import fr.pilmil.esquisse.prefs.GestureProfiles
 import fr.pilmil.esquisse.prefs.Handedness
+import fr.pilmil.esquisse.prefs.InputProfile
 import fr.pilmil.esquisse.prefs.OnboardingState
 import fr.pilmil.esquisse.prefs.OnboardingStep
 import fr.pilmil.esquisse.prefs.QuickGesture
@@ -206,6 +208,7 @@ data class SketchCallbacks(
     val onShadingModeChange: (Boolean) -> Unit = {},
     val onShadingAngleChange: (Float) -> Unit = {},
     val onPressureCurveChange: (PressureCurve) -> Unit = {},
+    val onGestureProfilesChange: (GestureProfiles) -> Unit = {},
     val onQuickMenuSlotsChange: (List<QuickMenuAction>) -> Unit = {},
     val onFeuilletStyleChanged: (paperArgb: Int, grid: GridType) -> Unit,
     val onBrushSizeChange: (brushId: Int, sizePx: Float) -> Unit = { _, _ -> },
@@ -472,6 +475,9 @@ fun SketchScreen(
         ioScope.launch { runCatching { libraryRepo.saveFeuilletView(dir, v) } }
     }
 
+    // Profil de geste : [0] = stylet vu pour ce trait, [1] = trait en cours (lissage et courbe figés jusqu'à la fin).
+    val strokeTool = remember { BooleanArray(2) }
+    val applyStrokeProfile = remember { arrayOfNulls<(Boolean) -> Unit>(1) }
     val canvasView = remember(docDir) {
         EsquisseCanvasView(
             context = context,
@@ -506,6 +512,7 @@ fun SketchScreen(
             },
             onStrokeDrawingChanged = { drawing ->
                 strokeDrawing.value = drawing
+                if (!drawing) strokeTool.fill(false)
                 scope.launch { chromeFade.setDrawing(drawing) }
                 if (drawing) {
                     activePopover = ActivePopover.NONE
@@ -513,6 +520,11 @@ fun SketchScreen(
             },
             onGestureEvent = { event ->
                 currentCallbacks.value.onGestureEvent(event)
+                if (event == GestureEvent.StylusDetected) strokeTool[0] = true
+                if (event == GestureEvent.StrokeStarted) {
+                    strokeTool[1] = true
+                    applyStrokeProfile[0]?.invoke(strokeTool[0])
+                }
                 if (event == GestureEvent.StylusDetected && !currentStylusAutoDetected.value && !stylusToastShown[0]) {
                     stylusToastShown[0] = true
                     currentCallbacks.value.onStylusAutoDetected()
@@ -544,7 +556,7 @@ fun SketchScreen(
     canvasView.palmThresholdMm = preferences.palmThresholdMm
     canvasView.allowUndoRedoGestures = !isFreeSketch
     canvasView.allowQuickPinchReset = preferences.quickPinchReset
-    canvasView.pressureCurve = preferences.pressureCurve
+    if (!strokeTool[1]) canvasView.pressureCurve = preferences.pressureCurve
 
     // Écriture regroupée : 500 ms après la dernière transformation (et à ON_STOP / sortie).
     LaunchedEffect(viewSaveTick) {
@@ -554,6 +566,13 @@ fun SketchScreen(
     }
 
     val controller = remember(canvasView) { AtelierController(canvasView, context, feuillet, sheetOps) }
+    val currentPreferences = rememberUpdatedState(preferences)
+    applyStrokeProfile[0] = { stylus ->
+        val p = currentPreferences.value
+        val e = p.effectiveFor(stylus)
+        canvasView.pressureCurve = e.pressureCurve
+        controller.setInputOptions(p.stringPullDp, p.quickShape, e.stabilizationPct)
+    }
     controller.onMessage = { showToast(it) }
     val labelUndo = stringResource(R.string.action_undo)
     controller.onSuccess = { text, undoable ->
@@ -2367,21 +2386,21 @@ fun SketchScreen(
                                         handedness = preferences.handedness,
                                         stringPullDp = preferences.stringPullDp,
                                         quickShape = preferences.quickShape,
-                                        stabilizationPct = preferences.stabilizationPct,
+                                        gestureProfiles = preferences.gestureProfiles,
+                                        pressureAvailable = preferences.stylusAutoDetected ||
+                                            preferences.inputProfile == InputProfile.PRESSURE_STYLUS,
                                         quickPinchReset = preferences.quickPinchReset,
                                         shadingMode = preferences.shadingMode,
                                         shadingAngleDeg = preferences.shadingAngleDeg,
-                                        pressureCurve = preferences.pressureCurve,
                                         onToggleStylusOnly = callbacks.onToggleStylusOnly,
                                         onPalmThresholdChange = callbacks.onPalmThresholdChange,
                                         onChangeHandedness = callbacks.onChangeHandedness,
                                         onStringPullChange = callbacks.onStringPullChange,
                                         onQuickShapeChange = callbacks.onQuickShapeChange,
-                                        onStabilizationChange = callbacks.onStabilizationChange,
+                                        onGestureProfilesChange = callbacks.onGestureProfilesChange,
                                         onQuickPinchResetChange = callbacks.onQuickPinchResetChange,
                                         onShadingModeChange = callbacks.onShadingModeChange,
                                         onShadingAngleChange = callbacks.onShadingAngleChange,
-                                        onPressureCurveChange = callbacks.onPressureCurveChange,
                                         quickGestures = preferences.quickGestures,
                                         onQuickGestureChange = callbacks.onQuickGestureChange,
                                         onResetTips = callbacks.onResetTips,

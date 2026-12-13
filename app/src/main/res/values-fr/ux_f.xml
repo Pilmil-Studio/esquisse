@@ -1,0 +1,22 @@
+<resources>
+    <string name="ux_f_tab_drawing">Dessin</string>
+    <string name="ux_f_tab_gestures">Gestes</string>
+    <string name="ux_f_tab_interface">Interface</string>
+    <string name="ux_f_profiles_title">Profils de geste</string>
+    <string name="ux_f_profiles_desc">Chaque outil utilise son propre profil. Le changement vaut dès le trait suivant.</string>
+    <string name="ux_f_active_fmt">Doigt : %1$s · Stylet : %2$s</string>
+    <string name="ux_f_profile_default_name">Par défaut</string>
+    <string name="ux_f_profile_new">Nouveau profil</string>
+    <string name="ux_f_profile_rename">Renommer</string>
+    <string name="ux_f_profile_delete">Supprimer</string>
+    <string name="ux_f_profile_name">Nom du profil</string>
+    <string name="ux_f_use_finger">Utiliser pour le doigt</string>
+    <string name="ux_f_use_stylus">Utiliser pour le stylet</string>
+    <string name="ux_f_cannot_delete_last">Il faut garder au moins un profil.</string>
+    <string name="ux_f_no_pressure">Courbe de pression masquée : aucun stylet sensible à la pression détecté.</string>
+    <string name="ux_f_preview_draft">Aperçu : brouillon</string>
+    <string name="ux_f_preview_adopted">Aperçu : réglage actuel</string>
+    <string name="ux_f_preview_desc">Aperçu d’un tracé d’exemple</string>
+    <string name="ux_f_compare">Comparer</string>
+    <string name="ux_f_adopt">Adopter</string>
+</resources>

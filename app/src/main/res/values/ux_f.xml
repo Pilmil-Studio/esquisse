@@ -1,0 +1,22 @@
+<resources>
+    <string name="ux_f_tab_drawing">Drawing</string>
+    <string name="ux_f_tab_gestures">Gestures</string>
+    <string name="ux_f_tab_interface">Interface</string>
+    <string name="ux_f_profiles_title">Gesture profiles</string>
+    <string name="ux_f_profiles_desc">Each tool uses its own profile. Changes apply from the next stroke.</string>
+    <string name="ux_f_active_fmt">Finger: %1$s · Stylus: %2$s</string>
+    <string name="ux_f_profile_default_name">Default</string>
+    <string name="ux_f_profile_new">New profile</string>
+    <string name="ux_f_profile_rename">Rename</string>
+    <string name="ux_f_profile_delete">Delete</string>
+    <string name="ux_f_profile_name">Profile name</string>
+    <string name="ux_f_use_finger">Use for finger</string>
+    <string name="ux_f_use_stylus">Use for stylus</string>
+    <string name="ux_f_cannot_delete_last">At least one profile is required.</string>
+    <string name="ux_f_no_pressure">Pressure curve hidden: no pressure-sensitive stylus detected.</string>
+    <string name="ux_f_preview_draft">Preview: draft</string>
+    <string name="ux_f_preview_adopted">Preview: current setting</string>
+    <string name="ux_f_preview_desc">Sample stroke preview</string>
+    <string name="ux_f_compare">Compare</string>
+    <string name="ux_f_adopt">Adopt</string>
+</resources>

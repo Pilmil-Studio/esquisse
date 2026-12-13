@@ -624,6 +624,7 @@ fun EsquisseApp(
                     onShadingModeChange = { on -> scope.launch { prefsStore.setShadingMode(on) } },
                     onShadingAngleChange = { deg -> scope.launch { prefsStore.setShadingAngleDeg(deg) } },
                     onPressureCurveChange = { c -> scope.launch { prefsStore.setPressureCurve(c) } },
+                    onGestureProfilesChange = { p -> scope.launch { prefsStore.setGestureProfiles(p) } },
                     onQuickMenuSlotsChange = { slots -> scope.launch { prefsStore.setQuickMenuSlots(slots) } },
                     onQuickMenuTipChange = { enabled -> scope.launch { prefsStore.setQuickMenuTipEnabled(enabled) } },
                     onMarkTipSeen = { tip -> scope.launch { prefsStore.markTipSeen(tip) } },

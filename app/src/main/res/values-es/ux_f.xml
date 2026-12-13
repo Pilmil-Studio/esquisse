@@ -1,0 +1,22 @@
+<resources>
+    <string name="ux_f_tab_drawing">Dibujo</string>
+    <string name="ux_f_tab_gestures">Gestos</string>
+    <string name="ux_f_tab_interface">Interfaz</string>
+    <string name="ux_f_profiles_title">Perfiles de gestos</string>
+    <string name="ux_f_profiles_desc">Cada herramienta usa su propio perfil. Los cambios se aplican desde el siguiente trazo.</string>
+    <string name="ux_f_active_fmt">Dedo: %1$s · Lápiz: %2$s</string>
+    <string name="ux_f_profile_default_name">Predeterminado</string>
+    <string name="ux_f_profile_new">Nuevo perfil</string>
+    <string name="ux_f_profile_rename">Renombrar</string>
+    <string name="ux_f_profile_delete">Eliminar</string>
+    <string name="ux_f_profile_name">Nombre del perfil</string>
+    <string name="ux_f_use_finger">Usar para el dedo</string>
+    <string name="ux_f_use_stylus">Usar para el lápiz</string>
+    <string name="ux_f_cannot_delete_last">Se necesita al menos un perfil.</string>
+    <string name="ux_f_no_pressure">Curva de presión oculta: no se detectó ningún lápiz sensible a la presión.</string>
+    <string name="ux_f_preview_draft">Vista previa: borrador</string>
+    <string name="ux_f_preview_adopted">Vista previa: ajuste actual</string>
+    <string name="ux_f_preview_desc">Vista previa de un trazo de ejemplo</string>
+    <string name="ux_f_compare">Comparar</string>
+    <string name="ux_f_adopt">Adoptar</string>
+</resources>

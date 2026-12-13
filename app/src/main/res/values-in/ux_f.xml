@@ -1,0 +1,22 @@
+<resources>
+    <string name="ux_f_tab_drawing">Menggambar</string>
+    <string name="ux_f_tab_gestures">Gestur</string>
+    <string name="ux_f_tab_interface">Antarmuka</string>
+    <string name="ux_f_profiles_title">Profil gestur</string>
+    <string name="ux_f_profiles_desc">Setiap alat memakai profilnya sendiri. Perubahan berlaku mulai goresan berikutnya.</string>
+    <string name="ux_f_active_fmt">Jari: %1$s · Stylus: %2$s</string>
+    <string name="ux_f_profile_default_name">Default</string>
+    <string name="ux_f_profile_new">Profil baru</string>
+    <string name="ux_f_profile_rename">Ganti nama</string>
+    <string name="ux_f_profile_delete">Hapus</string>
+    <string name="ux_f_profile_name">Nama profil</string>
+    <string name="ux_f_use_finger">Pakai untuk jari</string>
+    <string name="ux_f_use_stylus">Pakai untuk stylus</string>
+    <string name="ux_f_cannot_delete_last">Setidaknya satu profil diperlukan.</string>
+    <string name="ux_f_no_pressure">Kurva tekanan disembunyikan: stylus peka tekanan tidak terdeteksi.</string>
+    <string name="ux_f_preview_draft">Pratinjau: draf</string>
+    <string name="ux_f_preview_adopted">Pratinjau: pengaturan saat ini</string>
+    <string name="ux_f_preview_desc">Pratinjau goresan contoh</string>
+    <string name="ux_f_compare">Bandingkan</string>
+    <string name="ux_f_adopt">Terapkan</string>
+</resources>

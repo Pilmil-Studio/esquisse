@@ -1,0 +1,22 @@
+<resources>
+    <string name="ux_f_tab_drawing">描画</string>
+    <string name="ux_f_tab_gestures">ジェスチャー</string>
+    <string name="ux_f_tab_interface">インターフェース</string>
+    <string name="ux_f_profiles_title">ジェスチャープロファイル</string>
+    <string name="ux_f_profiles_desc">ツールごとに専用のプロファイルを使います。変更は次のストロークから反映されます。</string>
+    <string name="ux_f_active_fmt">指: %1$s · ペン: %2$s</string>
+    <string name="ux_f_profile_default_name">標準</string>
+    <string name="ux_f_profile_new">新しいプロファイル</string>
+    <string name="ux_f_profile_rename">名前を変更</string>
+    <string name="ux_f_profile_delete">削除</string>
+    <string name="ux_f_profile_name">プロファイル名</string>
+    <string name="ux_f_use_finger">指に使う</string>
+    <string name="ux_f_use_stylus">ペンに使う</string>
+    <string name="ux_f_cannot_delete_last">プロファイルは最低1つ必要です。</string>
+    <string name="ux_f_no_pressure">筆圧カーブを非表示：筆圧対応のペンが検出されていません。</string>
+    <string name="ux_f_preview_draft">プレビュー：下書き</string>
+    <string name="ux_f_preview_adopted">プレビュー：現在の設定</string>
+    <string name="ux_f_preview_desc">サンプルストロークのプレビュー</string>
+    <string name="ux_f_compare">比較</string>
+    <string name="ux_f_adopt">採用</string>
+</resources>

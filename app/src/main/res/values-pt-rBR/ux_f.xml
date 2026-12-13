@@ -1,0 +1,22 @@
+<resources>
+    <string name="ux_f_tab_drawing">Desenho</string>
+    <string name="ux_f_tab_gestures">Gestos</string>
+    <string name="ux_f_tab_interface">Interface</string>
+    <string name="ux_f_profiles_title">Perfis de gestos</string>
+    <string name="ux_f_profiles_desc">Cada ferramenta usa o próprio perfil. As mudanças valem a partir do próximo traço.</string>
+    <string name="ux_f_active_fmt">Dedo: %1$s · Caneta: %2$s</string>
+    <string name="ux_f_profile_default_name">Padrão</string>
+    <string name="ux_f_profile_new">Novo perfil</string>
+    <string name="ux_f_profile_rename">Renomear</string>
+    <string name="ux_f_profile_delete">Excluir</string>
+    <string name="ux_f_profile_name">Nome do perfil</string>
+    <string name="ux_f_use_finger">Usar para o dedo</string>
+    <string name="ux_f_use_stylus">Usar para a caneta</string>
+    <string name="ux_f_cannot_delete_last">É preciso manter pelo menos um perfil.</string>
+    <string name="ux_f_no_pressure">Curva de pressão oculta: nenhuma caneta sensível à pressão detectada.</string>
+    <string name="ux_f_preview_draft">Prévia: rascunho</string>
+    <string name="ux_f_preview_adopted">Prévia: ajuste atual</string>
+    <string name="ux_f_preview_desc">Prévia de um traço de exemplo</string>
+    <string name="ux_f_compare">Comparar</string>
+    <string name="ux_f_adopt">Adotar</string>
+</resources>

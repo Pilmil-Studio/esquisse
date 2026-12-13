@@ -1,0 +1,22 @@
+<resources>
+    <string name="ux_f_tab_drawing">Rysowanie</string>
+    <string name="ux_f_tab_gestures">Gesty</string>
+    <string name="ux_f_tab_interface">Interfejs</string>
+    <string name="ux_f_profiles_title">Profile gestów</string>
+    <string name="ux_f_profiles_desc">Każde narzędzie używa własnego profilu. Zmiany obowiązują od następnej kreski.</string>
+    <string name="ux_f_active_fmt">Palec: %1$s · Rysik: %2$s</string>
+    <string name="ux_f_profile_default_name">Domyślny</string>
+    <string name="ux_f_profile_new">Nowy profil</string>
+    <string name="ux_f_profile_rename">Zmień nazwę</string>
+    <string name="ux_f_profile_delete">Usuń</string>
+    <string name="ux_f_profile_name">Nazwa profilu</string>
+    <string name="ux_f_use_finger">Użyj dla palca</string>
+    <string name="ux_f_use_stylus">Użyj dla rysika</string>
+    <string name="ux_f_cannot_delete_last">Wymagany jest co najmniej jeden profil.</string>
+    <string name="ux_f_no_pressure">Krzywa nacisku ukryta: nie wykryto rysika reagującego na nacisk.</string>
+    <string name="ux_f_preview_draft">Podgląd: wersja robocza</string>
+    <string name="ux_f_preview_adopted">Podgląd: bieżące ustawienie</string>
+    <string name="ux_f_preview_desc">Podgląd przykładowej kreski</string>
+    <string name="ux_f_compare">Porównaj</string>
+    <string name="ux_f_adopt">Zastosuj</string>
+</resources>
