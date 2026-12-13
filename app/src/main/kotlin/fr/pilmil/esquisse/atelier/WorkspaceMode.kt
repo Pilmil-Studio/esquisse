@@ -20,6 +20,9 @@ enum class WorkspaceMode {
 
 /**
  * Frontière fonctionnelle entre le Carnet et l'Atelier (spécification 18, lot 1).
+ * Encode le comportement actuel, pas la cible : le menu Outils du Carnet donne encore accès à la sélection,
+ * au remplissage, aux guides, à la symétrie et à la perspective, que le tableau de la spécification réserve à l'Atelier.
+ * Rien n'est retiré au Carnet sans décision de Quentin (question 7).
  */
 enum class WorkspaceFeature(
     private val inCarnet: Boolean,
@@ -30,8 +33,8 @@ enum class WorkspaceFeature(
     COLOR_AND_RECENT_HISTORY(inCarnet = true, inAtelier = true),
     UNDO_REDO_GESTURES(inCarnet = true, inAtelier = true),
     LAYERS(inCarnet = false, inAtelier = true),
-    SELECTION_AND_LASSO(inCarnet = false, inAtelier = true),
-    GUIDES_SYMMETRY_PERSPECTIVE(inCarnet = false, inAtelier = true),
+    SELECTION_AND_LASSO(inCarnet = true, inAtelier = true),
+    GUIDES_SYMMETRY_PERSPECTIVE(inCarnet = true, inAtelier = true),
     CANVAS_FORMAT_ADVANCED_IO(inCarnet = false, inAtelier = true),
     EXPORT_SHARE(inCarnet = true, inAtelier = true),
     ;

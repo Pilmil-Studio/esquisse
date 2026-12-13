@@ -38,12 +38,13 @@ class WorkspaceModeTest {
             WorkspaceFeature.COLOR_AND_RECENT_HISTORY,
             WorkspaceFeature.UNDO_REDO_GESTURES,
             WorkspaceFeature.EXPORT_SHARE,
+            // Écart avec le tableau de la spécification : encore accessibles dans le Carnet (menu Outils).
+            WorkspaceFeature.SELECTION_AND_LASSO,
+            WorkspaceFeature.GUIDES_SYMMETRY_PERSPECTIVE,
         )
         val atelierOnly = setOf(
             WorkspaceFeature.EXTENDED_BRUSHES,
             WorkspaceFeature.LAYERS,
-            WorkspaceFeature.SELECTION_AND_LASSO,
-            WorkspaceFeature.GUIDES_SYMMETRY_PERSPECTIVE,
             WorkspaceFeature.CANVAS_FORMAT_ADVANCED_IO,
         )
 
