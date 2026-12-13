@@ -213,6 +213,8 @@ class AtelierController(
         view.runOnEngine(redraw = true) { applyTo(it) }
     }
 
+    fun hasStabilization(pct: Float): Boolean = stabilizationPct == pct
+
     fun setInputOptions(pullDp: Float, quick: Boolean, stabilization: Float) {
         stringPullDp = pullDp
         quickShape = quick

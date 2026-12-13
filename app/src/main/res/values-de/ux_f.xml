@@ -1,0 +1,22 @@
+<resources>
+    <string name="ux_f_tab_drawing">Zeichnen</string>
+    <string name="ux_f_tab_gestures">Gesten</string>
+    <string name="ux_f_tab_interface">Oberfläche</string>
+    <string name="ux_f_profiles_title">Gestenprofile</string>
+    <string name="ux_f_profiles_desc">Jedes Werkzeug nutzt sein eigenes Profil. Änderungen gelten ab dem nächsten Strich.</string>
+    <string name="ux_f_active_fmt">Finger: %1$s · Stift: %2$s</string>
+    <string name="ux_f_profile_default_name">Standard</string>
+    <string name="ux_f_profile_new">Neues Profil</string>
+    <string name="ux_f_profile_rename">Umbenennen</string>
+    <string name="ux_f_profile_delete">Löschen</string>
+    <string name="ux_f_profile_name">Profilname</string>
+    <string name="ux_f_use_finger">Für Finger verwenden</string>
+    <string name="ux_f_use_stylus">Für Stift verwenden</string>
+    <string name="ux_f_cannot_delete_last">Mindestens ein Profil ist erforderlich.</string>
+    <string name="ux_f_no_pressure">Druckkurve ausgeblendet: kein druckempfindlicher Stift erkannt.</string>
+    <string name="ux_f_preview_draft">Vorschau: Entwurf</string>
+    <string name="ux_f_preview_adopted">Vorschau: aktuelle Einstellung</string>
+    <string name="ux_f_preview_desc">Vorschau eines Beispielstrichs</string>
+    <string name="ux_f_compare">Vergleichen</string>
+    <string name="ux_f_adopt">Übernehmen</string>
+</resources>

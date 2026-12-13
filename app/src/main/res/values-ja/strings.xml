@@ -327,7 +327,7 @@
     <string name="settings_pull_fmt">%d dp</string>
     <string name="settings_stabilization">手ブレ補正</string>
     <string name="settings_stabilization_fmt">%d %%</string>
-    <string name="settings_stabilization_desc">手の震えを抑えます。60 %%を超えると糸引き補正が有効になります。</string>
+    <string name="settings_stabilization_desc">手の震えを抑えます。60 %を超えると糸引き補正が有効になります。</string>
     <string name="settings_quickshape">QuickShape</string>
     <string name="settings_quickshape_desc">描き終わりにペンを止めると直線・円弧・円・楕円・長方形・三角形・折れ線に整形します。指を離さずに調整、もう1本の指で比率固定できます。</string>
     <string name="settings_shading">芯を寝かせる（指）</string>

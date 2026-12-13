@@ -327,7 +327,7 @@
     <string name="settings_pull_fmt">%d dp</string>
     <string name="settings_stabilization">Wygładzanie kreski</string>
     <string name="settings_stabilization_fmt">%d %%</string>
-    <string name="settings_stabilization_desc">Zmniejsza drżenie dłoni; powyżej 60 %% włącza ciągnięcie linii.</string>
+    <string name="settings_stabilization_desc">Zmniejsza drżenie dłoni; powyżej 60 % włącza ciągnięcie linii.</string>
     <string name="settings_quickshape">QuickShape</string>
     <string name="settings_quickshape_desc">Przytrzymanie na końcu kreski zamienia ją w linię, łuk, okrąg, elipsę, prostokąt, trójkąt lub łamaną; przytrzymaj, aby edytować, drugi palec blokuje proporcje.</string>
     <string name="settings_shading">Pochyl grafit (palec)</string>

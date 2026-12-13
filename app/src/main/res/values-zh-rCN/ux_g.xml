@@ -1,0 +1,21 @@
+<resources>
+    <string name="ux_g_entry_title">布局试验(原型)</string>
+    <string name="ux_g_entry_desc">收藏栏和固定面板。默认关闭,用于与当前界面比较。</string>
+    <string name="ux_g_panel_brushes">画笔</string>
+    <string name="ux_g_panel_color">颜色</string>
+    <string name="ux_g_panel_layers">图层</string>
+    <string name="ux_g_close">关闭面板</string>
+    <string name="ux_g_side">切换侧边</string>
+    <string name="ux_g_restore">恢复布局</string>
+    <string name="ux_g_more">布局选项</string>
+    <string name="ux_g_results">试验计数器</string>
+    <string name="ux_g_results_opens">面板打开次数:%1$d</string>
+    <string name="ux_g_results_switches">切换次数(面板或侧边):%1$d</string>
+    <string name="ux_g_results_favorites">收藏使用次数:%1$d</string>
+    <string name="ux_g_results_reset">重置计数器</string>
+    <string name="ux_g_fav_brush_add">将 %1$s 加入收藏</string>
+    <string name="ux_g_fav_brush_remove">将 %1$s 移出收藏</string>
+    <string name="ux_g_fav_color_add">将当前颜色加入收藏</string>
+    <string name="ux_g_fav_color_remove">将当前颜色移出收藏</string>
+    <string name="ux_g_fav_full">最多 6 个收藏</string>
+</resources>

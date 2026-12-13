@@ -1,0 +1,21 @@
+<resources>
+    <string name="ux_g_entry_title">版面試驗(原型)</string>
+    <string name="ux_g_entry_desc">我的最愛列與固定面板。預設關閉,用於與目前介面比較。</string>
+    <string name="ux_g_panel_brushes">筆刷</string>
+    <string name="ux_g_panel_color">顏色</string>
+    <string name="ux_g_panel_layers">圖層</string>
+    <string name="ux_g_close">關閉面板</string>
+    <string name="ux_g_side">切換側邊</string>
+    <string name="ux_g_restore">還原版面</string>
+    <string name="ux_g_more">版面選項</string>
+    <string name="ux_g_results">試驗計數器</string>
+    <string name="ux_g_results_opens">面板開啟次數:%1$d</string>
+    <string name="ux_g_results_switches">切換次數(面板或側邊):%1$d</string>
+    <string name="ux_g_results_favorites">我的最愛使用次數:%1$d</string>
+    <string name="ux_g_results_reset">重設計數器</string>
+    <string name="ux_g_fav_brush_add">將 %1$s 加入我的最愛</string>
+    <string name="ux_g_fav_brush_remove">將 %1$s 從我的最愛移除</string>
+    <string name="ux_g_fav_color_add">將目前顏色加入我的最愛</string>
+    <string name="ux_g_fav_color_remove">將目前顏色從我的最愛移除</string>
+    <string name="ux_g_fav_full">最多 6 個我的最愛</string>
+</resources>

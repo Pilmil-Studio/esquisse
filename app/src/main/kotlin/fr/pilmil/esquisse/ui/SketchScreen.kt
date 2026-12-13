@@ -81,6 +81,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -149,12 +150,17 @@ import fr.pilmil.esquisse.prefs.BrushAdjustment
 import fr.pilmil.esquisse.prefs.BrushTipImporter
 import fr.pilmil.esquisse.prefs.CustomBrush
 import fr.pilmil.esquisse.prefs.CustomBrushStore
+import fr.pilmil.esquisse.prefs.GestureProfiles
 import fr.pilmil.esquisse.prefs.Handedness
+import fr.pilmil.esquisse.prefs.InputProfile
 import fr.pilmil.esquisse.prefs.OnboardingState
 import fr.pilmil.esquisse.prefs.OnboardingStep
 import fr.pilmil.esquisse.prefs.QuickGesture
 import fr.pilmil.esquisse.prefs.QuickMenuAction
 import fr.pilmil.esquisse.prefs.UserPrefsData
+import fr.pilmil.esquisse.prefs.WorkspaceLayoutStore
+import fr.pilmil.esquisse.ui.workspace.WorkspacePrototypeHost
+import fr.pilmil.esquisse.ui.workspace.shouldComposeWorkspaceHost
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collectLatest
@@ -206,6 +212,7 @@ data class SketchCallbacks(
     val onShadingModeChange: (Boolean) -> Unit = {},
     val onShadingAngleChange: (Float) -> Unit = {},
     val onPressureCurveChange: (PressureCurve) -> Unit = {},
+    val onGestureProfilesChange: (GestureProfiles) -> Unit = {},
     val onQuickMenuSlotsChange: (List<QuickMenuAction>) -> Unit = {},
     val onFeuilletStyleChanged: (paperArgb: Int, grid: GridType) -> Unit,
     val onBrushSizeChange: (brushId: Int, sizePx: Float) -> Unit = { _, _ -> },
@@ -472,6 +479,9 @@ fun SketchScreen(
         ioScope.launch { runCatching { libraryRepo.saveFeuilletView(dir, v) } }
     }
 
+    // Profil de geste : [0] = stylet vu pour ce trait, [1] = trait en cours (lissage et courbe figés jusqu'à la fin).
+    val strokeTool = remember { BooleanArray(2) }
+    val applyStrokeProfile = remember { arrayOfNulls<(Boolean) -> Unit>(1) }
     val canvasView = remember(docDir) {
         EsquisseCanvasView(
             context = context,
@@ -506,6 +516,7 @@ fun SketchScreen(
             },
             onStrokeDrawingChanged = { drawing ->
                 strokeDrawing.value = drawing
+                if (!drawing) strokeTool.fill(false)
                 scope.launch { chromeFade.setDrawing(drawing) }
                 if (drawing) {
                     activePopover = ActivePopover.NONE
@@ -513,6 +524,11 @@ fun SketchScreen(
             },
             onGestureEvent = { event ->
                 currentCallbacks.value.onGestureEvent(event)
+                if (event == GestureEvent.StylusDetected) strokeTool[0] = true
+                if (event == GestureEvent.StrokeStarted) {
+                    strokeTool[1] = true
+                    applyStrokeProfile[0]?.invoke(strokeTool[0])
+                }
                 if (event == GestureEvent.StylusDetected && !currentStylusAutoDetected.value && !stylusToastShown[0]) {
                     stylusToastShown[0] = true
                     currentCallbacks.value.onStylusAutoDetected()
@@ -544,7 +560,7 @@ fun SketchScreen(
     canvasView.palmThresholdMm = preferences.palmThresholdMm
     canvasView.allowUndoRedoGestures = !isFreeSketch
     canvasView.allowQuickPinchReset = preferences.quickPinchReset
-    canvasView.pressureCurve = preferences.pressureCurve
+    if (!strokeTool[1]) canvasView.pressureCurve = preferences.pressureCurve
 
     // Écriture regroupée : 500 ms après la dernière transformation (et à ON_STOP / sortie).
     LaunchedEffect(viewSaveTick) {
@@ -554,6 +570,16 @@ fun SketchScreen(
     }
 
     val controller = remember(canvasView) { AtelierController(canvasView, context, feuillet, sheetOps) }
+    val currentPreferences = rememberUpdatedState(preferences)
+    applyStrokeProfile[0] = { stylus ->
+        val p = currentPreferences.value
+        val e = p.effectiveFor(stylus)
+        // Rien à envoyer au moteur quand le profil de l'outil ne diffère pas du réglage en place.
+        if (canvasView.pressureCurve != e.pressureCurve) canvasView.pressureCurve = e.pressureCurve
+        if (!controller.hasStabilization(e.stabilizationPct)) {
+            controller.setInputOptions(p.stringPullDp, p.quickShape, e.stabilizationPct)
+        }
+    }
     controller.onMessage = { showToast(it) }
     val labelUndo = stringResource(R.string.action_undo)
     controller.onSuccess = { text, undoable ->
@@ -2367,21 +2393,21 @@ fun SketchScreen(
                                         handedness = preferences.handedness,
                                         stringPullDp = preferences.stringPullDp,
                                         quickShape = preferences.quickShape,
-                                        stabilizationPct = preferences.stabilizationPct,
+                                        gestureProfiles = preferences.gestureProfiles,
+                                        pressureAvailable = preferences.stylusAutoDetected ||
+                                            preferences.inputProfile == InputProfile.PRESSURE_STYLUS,
                                         quickPinchReset = preferences.quickPinchReset,
                                         shadingMode = preferences.shadingMode,
                                         shadingAngleDeg = preferences.shadingAngleDeg,
-                                        pressureCurve = preferences.pressureCurve,
                                         onToggleStylusOnly = callbacks.onToggleStylusOnly,
                                         onPalmThresholdChange = callbacks.onPalmThresholdChange,
                                         onChangeHandedness = callbacks.onChangeHandedness,
                                         onStringPullChange = callbacks.onStringPullChange,
                                         onQuickShapeChange = callbacks.onQuickShapeChange,
-                                        onStabilizationChange = callbacks.onStabilizationChange,
+                                        onGestureProfilesChange = callbacks.onGestureProfilesChange,
                                         onQuickPinchResetChange = callbacks.onQuickPinchResetChange,
                                         onShadingModeChange = callbacks.onShadingModeChange,
                                         onShadingAngleChange = callbacks.onShadingAngleChange,
-                                        onPressureCurveChange = callbacks.onPressureCurveChange,
                                         quickGestures = preferences.quickGestures,
                                         onQuickGestureChange = callbacks.onQuickGestureChange,
                                         onResetTips = callbacks.onResetTips,
@@ -2784,6 +2810,39 @@ fun SketchScreen(
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(bottom = 12.dp, start = 12.dp, end = 12.dp),
+            )
+        }
+
+        // Prototype du lot G : interrupteur lu ici (rarement modifié), hôte non composé quand il est éteint.
+        val workspaceStore = remember { WorkspaceLayoutStore(context) }
+        val workspaceProtoOn by workspaceStore.enabled.collectAsState(initial = false)
+        if (shouldComposeWorkspaceHost(workspaceProtoOn, isFreeSketch)) {
+            WorkspacePrototypeHost(
+                store = workspaceStore,
+                controller = controller,
+                handedness = preferences.handedness,
+                quickSlots = preferences.quickMenuSlots,
+                activeBrushProvider = { activeBrush },
+                colorProvider = { selectedColor },
+                previousColorProvider = { previousColor },
+                recentColors = preferences.recentColors,
+                onSelectBrush = { id ->
+                    activeCustomBrushId = null
+                    activeExtendedBrushId = null
+                    activeBrush = id
+                    isEraserSelected = false
+                },
+                onColorPreview = { argb ->
+                    selectedColor = argb
+                    isEraserSelected = false
+                },
+                onColorCommit = { argb ->
+                    if (argb != selectedColor) previousColor = selectedColor
+                    selectedColor = argb
+                    isEraserSelected = false
+                    callbacks.onCommitColor(argb)
+                },
+                onQuickAction = { act -> runQuickAction(act) },
             )
         }
 

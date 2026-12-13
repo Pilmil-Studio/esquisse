@@ -1,0 +1,21 @@
+<resources>
+    <string name="ux_g_entry_title">레이아웃 시험(시제품)</string>
+    <string name="ux_g_entry_desc">즐겨찾기 막대와 고정 패널입니다. 기본값은 꺼짐이며 현재 화면과 비교하는 용도입니다.</string>
+    <string name="ux_g_panel_brushes">브러시</string>
+    <string name="ux_g_panel_color">색상</string>
+    <string name="ux_g_panel_layers">레이어</string>
+    <string name="ux_g_close">패널 닫기</string>
+    <string name="ux_g_side">좌우 전환</string>
+    <string name="ux_g_restore">레이아웃 복원</string>
+    <string name="ux_g_more">레이아웃 옵션</string>
+    <string name="ux_g_results">시험 카운터</string>
+    <string name="ux_g_results_opens">패널 열기: %1$d회</string>
+    <string name="ux_g_results_switches">전환(패널 또는 좌우): %1$d회</string>
+    <string name="ux_g_results_favorites">즐겨찾기 사용: %1$d회</string>
+    <string name="ux_g_results_reset">카운터 초기화</string>
+    <string name="ux_g_fav_brush_add">%1$s을(를) 즐겨찾기에 추가</string>
+    <string name="ux_g_fav_brush_remove">%1$s을(를) 즐겨찾기에서 제거</string>
+    <string name="ux_g_fav_color_add">현재 색상을 즐겨찾기에 추가</string>
+    <string name="ux_g_fav_color_remove">현재 색상을 즐겨찾기에서 제거</string>
+    <string name="ux_g_fav_full">즐겨찾기는 최대 6개</string>
+</resources>

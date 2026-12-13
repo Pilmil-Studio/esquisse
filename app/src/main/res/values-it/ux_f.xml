@@ -1,0 +1,22 @@
+<resources>
+    <string name="ux_f_tab_drawing">Disegno</string>
+    <string name="ux_f_tab_gestures">Gesti</string>
+    <string name="ux_f_tab_interface">Interfaccia</string>
+    <string name="ux_f_profiles_title">Profili dei gesti</string>
+    <string name="ux_f_profiles_desc">Ogni strumento usa il proprio profilo. Le modifiche valgono dal tratto successivo.</string>
+    <string name="ux_f_active_fmt">Dito: %1$s · Penna: %2$s</string>
+    <string name="ux_f_profile_default_name">Predefinito</string>
+    <string name="ux_f_profile_new">Nuovo profilo</string>
+    <string name="ux_f_profile_rename">Rinomina</string>
+    <string name="ux_f_profile_delete">Elimina</string>
+    <string name="ux_f_profile_name">Nome del profilo</string>
+    <string name="ux_f_use_finger">Usa per il dito</string>
+    <string name="ux_f_use_stylus">Usa per la penna</string>
+    <string name="ux_f_cannot_delete_last">Serve almeno un profilo.</string>
+    <string name="ux_f_no_pressure">Curva di pressione nascosta: nessuna penna sensibile alla pressione rilevata.</string>
+    <string name="ux_f_preview_draft">Anteprima: bozza</string>
+    <string name="ux_f_preview_adopted">Anteprima: impostazione attuale</string>
+    <string name="ux_f_preview_desc">Anteprima di un tratto di esempio</string>
+    <string name="ux_f_compare">Confronta</string>
+    <string name="ux_f_adopt">Adotta</string>
+</resources>

@@ -1,0 +1,21 @@
+<resources>
+    <string name="ux_g_entry_title">Test układu (prototyp)</string>
+    <string name="ux_g_entry_desc">Pasek ulubionych i przypięty panel. Domyślnie wyłączone, do porównania z obecnym interfejsem.</string>
+    <string name="ux_g_panel_brushes">Pędzle</string>
+    <string name="ux_g_panel_color">Kolor</string>
+    <string name="ux_g_panel_layers">Warstwy</string>
+    <string name="ux_g_close">Zamknij panel</string>
+    <string name="ux_g_side">Zmień stronę</string>
+    <string name="ux_g_restore">Przywróć układ</string>
+    <string name="ux_g_more">Opcje układu</string>
+    <string name="ux_g_results">Liczniki testu</string>
+    <string name="ux_g_results_opens">Otwarcia paneli: %1$d</string>
+    <string name="ux_g_results_switches">Przełączenia (panel lub strona): %1$d</string>
+    <string name="ux_g_results_favorites">Użyte ulubione: %1$d</string>
+    <string name="ux_g_results_reset">Zeruj liczniki</string>
+    <string name="ux_g_fav_brush_add">Dodaj %1$s do ulubionych</string>
+    <string name="ux_g_fav_brush_remove">Usuń %1$s z ulubionych</string>
+    <string name="ux_g_fav_color_add">Dodaj bieżący kolor do ulubionych</string>
+    <string name="ux_g_fav_color_remove">Usuń bieżący kolor z ulubionych</string>
+    <string name="ux_g_fav_full">Maksymalnie 6 ulubionych</string>
+</resources>

@@ -327,7 +327,7 @@
     <string name="settings_pull_fmt">%d dp</string>
     <string name="settings_stabilization">Suavizado del trazo</string>
     <string name="settings_stabilization_fmt">%d %%</string>
-    <string name="settings_stabilization_desc">Reduce el temblor de la mano; por encima del 60 %%, se activa la cuerda tirante.</string>
+    <string name="settings_stabilization_desc">Reduce el temblor de la mano; por encima del 60 %, se activa la cuerda tirante.</string>
     <string name="settings_quickshape">QuickShape</string>
     <string name="settings_quickshape_desc">Mantener al final de un trazo lo convierte en línea, arco, círculo, elipse, rectángulo, triángulo o polilínea; mantén el dedo para editarlo, un segundo dedo lo restringe.</string>
     <string name="settings_shading">Inclinar la mina (dedo)</string>

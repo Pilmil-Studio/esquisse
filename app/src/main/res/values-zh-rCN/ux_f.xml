@@ -1,0 +1,22 @@
+<resources>
+    <string name="ux_f_tab_drawing">绘画</string>
+    <string name="ux_f_tab_gestures">手势</string>
+    <string name="ux_f_tab_interface">界面</string>
+    <string name="ux_f_profiles_title">手势配置</string>
+    <string name="ux_f_profiles_desc">每种工具使用各自的配置。更改从下一笔起生效。</string>
+    <string name="ux_f_active_fmt">手指：%1$s · 手写笔：%2$s</string>
+    <string name="ux_f_profile_default_name">默认</string>
+    <string name="ux_f_profile_new">新建配置</string>
+    <string name="ux_f_profile_rename">重命名</string>
+    <string name="ux_f_profile_delete">删除</string>
+    <string name="ux_f_profile_name">配置名称</string>
+    <string name="ux_f_use_finger">用于手指</string>
+    <string name="ux_f_use_stylus">用于手写笔</string>
+    <string name="ux_f_cannot_delete_last">至少需要保留一个配置。</string>
+    <string name="ux_f_no_pressure">压感曲线已隐藏：未检测到压感手写笔。</string>
+    <string name="ux_f_preview_draft">预览：草稿</string>
+    <string name="ux_f_preview_adopted">预览：当前设置</string>
+    <string name="ux_f_preview_desc">示例笔画预览</string>
+    <string name="ux_f_compare">对比</string>
+    <string name="ux_f_adopt">采用</string>
+</resources>

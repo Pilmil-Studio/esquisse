@@ -327,7 +327,7 @@
     <string name="settings_pull_fmt">%d dp</string>
     <string name="settings_stabilization">Lijnstabilisatie</string>
     <string name="settings_stabilization_fmt">%d %%</string>
-    <string name="settings_stabilization_desc">Vermindert trillen van de hand; boven 60 %% wordt de sleepdraad actief.</string>
+    <string name="settings_stabilization_desc">Vermindert trillen van de hand; boven 60 % wordt de sleepdraad actief.</string>
     <string name="settings_quickshape">QuickShape</string>
     <string name="settings_quickshape_desc">Vasthouden aan het einde van een streek maakt er een lijn, boog, cirkel, ellips, rechthoek, driehoek of polylijn van; houd vast om te bewerken, een tweede vinger vergrendelt.</string>
     <string name="settings_shading">Punt kantelen (vinger)</string>

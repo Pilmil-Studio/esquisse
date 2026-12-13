@@ -327,7 +327,7 @@
     <string name="settings_pull_fmt">%d dp</string>
     <string name="settings_stabilization">Stabilizzazione tratto</string>
     <string name="settings_stabilization_fmt">%d %%</string>
-    <string name="settings_stabilization_desc">Riduce il tremolio della mano; oltre il 60 %%, si attiva la corda tesa.</string>
+    <string name="settings_stabilization_desc">Riduce il tremolio della mano; oltre il 60 %, si attiva la corda tesa.</string>
     <string name="settings_quickshape">QuickShape</string>
     <string name="settings_quickshape_desc">Tenere premuto a fine tratto lo trasforma in linea, arco, cerchio, ellisse, rettangolo, triangolo o polilinea; mantieni il dito per modificare, un secondo dito vincola.</string>
     <string name="settings_shading">Inclina la punta (dito)</string>

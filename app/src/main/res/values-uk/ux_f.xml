@@ -1,0 +1,22 @@
+<resources>
+    <string name="ux_f_tab_drawing">Малювання</string>
+    <string name="ux_f_tab_gestures">Жести</string>
+    <string name="ux_f_tab_interface">Інтерфейс</string>
+    <string name="ux_f_profiles_title">Профілі жестів</string>
+    <string name="ux_f_profiles_desc">Кожен інструмент має власний профіль. Зміни діють з наступного штриха.</string>
+    <string name="ux_f_active_fmt">Палець: %1$s · Стилус: %2$s</string>
+    <string name="ux_f_profile_default_name">Типовий</string>
+    <string name="ux_f_profile_new">Новий профіль</string>
+    <string name="ux_f_profile_rename">Перейменувати</string>
+    <string name="ux_f_profile_delete">Видалити</string>
+    <string name="ux_f_profile_name">Назва профілю</string>
+    <string name="ux_f_use_finger">Для пальця</string>
+    <string name="ux_f_use_stylus">Для стилуса</string>
+    <string name="ux_f_cannot_delete_last">Потрібен принаймні один профіль.</string>
+    <string name="ux_f_no_pressure">Криву натиску приховано: стилус із чутливістю до натиску не виявлено.</string>
+    <string name="ux_f_preview_draft">Перегляд: чернетка</string>
+    <string name="ux_f_preview_adopted">Перегляд: поточне налаштування</string>
+    <string name="ux_f_preview_desc">Перегляд зразка штриха</string>
+    <string name="ux_f_compare">Порівняти</string>
+    <string name="ux_f_adopt">Застосувати</string>
+</resources>

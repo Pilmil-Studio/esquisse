@@ -1,0 +1,22 @@
+<resources>
+    <string name="ux_f_tab_drawing">繪畫</string>
+    <string name="ux_f_tab_gestures">手勢</string>
+    <string name="ux_f_tab_interface">介面</string>
+    <string name="ux_f_profiles_title">手勢設定檔</string>
+    <string name="ux_f_profiles_desc">每種工具使用各自的設定檔。變更從下一筆起生效。</string>
+    <string name="ux_f_active_fmt">手指：%1$s · 觸控筆：%2$s</string>
+    <string name="ux_f_profile_default_name">預設</string>
+    <string name="ux_f_profile_new">新增設定檔</string>
+    <string name="ux_f_profile_rename">重新命名</string>
+    <string name="ux_f_profile_delete">刪除</string>
+    <string name="ux_f_profile_name">設定檔名稱</string>
+    <string name="ux_f_use_finger">用於手指</string>
+    <string name="ux_f_use_stylus">用於觸控筆</string>
+    <string name="ux_f_cannot_delete_last">至少需要保留一個設定檔。</string>
+    <string name="ux_f_no_pressure">壓感曲線已隱藏：未偵測到壓感觸控筆。</string>
+    <string name="ux_f_preview_draft">預覽：草稿</string>
+    <string name="ux_f_preview_adopted">預覽：目前設定</string>
+    <string name="ux_f_preview_desc">範例筆畫預覽</string>
+    <string name="ux_f_compare">比較</string>
+    <string name="ux_f_adopt">採用</string>
+</resources>

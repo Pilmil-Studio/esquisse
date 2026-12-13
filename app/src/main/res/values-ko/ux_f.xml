@@ -1,0 +1,22 @@
+<resources>
+    <string name="ux_f_tab_drawing">그리기</string>
+    <string name="ux_f_tab_gestures">제스처</string>
+    <string name="ux_f_tab_interface">인터페이스</string>
+    <string name="ux_f_profiles_title">제스처 프로필</string>
+    <string name="ux_f_profiles_desc">도구마다 자체 프로필을 사용합니다. 변경 내용은 다음 획부터 적용됩니다.</string>
+    <string name="ux_f_active_fmt">손가락: %1$s · 펜: %2$s</string>
+    <string name="ux_f_profile_default_name">기본</string>
+    <string name="ux_f_profile_new">새 프로필</string>
+    <string name="ux_f_profile_rename">이름 바꾸기</string>
+    <string name="ux_f_profile_delete">삭제</string>
+    <string name="ux_f_profile_name">프로필 이름</string>
+    <string name="ux_f_use_finger">손가락에 사용</string>
+    <string name="ux_f_use_stylus">펜에 사용</string>
+    <string name="ux_f_cannot_delete_last">프로필이 하나 이상 있어야 합니다.</string>
+    <string name="ux_f_no_pressure">필압 곡선 숨김: 필압을 지원하는 펜이 감지되지 않았습니다.</string>
+    <string name="ux_f_preview_draft">미리보기: 초안</string>
+    <string name="ux_f_preview_adopted">미리보기: 현재 설정</string>
+    <string name="ux_f_preview_desc">예시 획 미리보기</string>
+    <string name="ux_f_compare">비교</string>
+    <string name="ux_f_adopt">적용</string>
+</resources>

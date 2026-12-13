@@ -1,0 +1,21 @@
+<resources>
+    <string name="ux_g_entry_title">Layout trial (prototype)</string>
+    <string name="ux_g_entry_desc">Favorites strip and a pinned panel. Off by default, to compare with the current interface.</string>
+    <string name="ux_g_panel_brushes">Brushes</string>
+    <string name="ux_g_panel_color">Color</string>
+    <string name="ux_g_panel_layers">Layers</string>
+    <string name="ux_g_close">Close panel</string>
+    <string name="ux_g_side">Switch side</string>
+    <string name="ux_g_restore">Restore layout</string>
+    <string name="ux_g_more">Layout options</string>
+    <string name="ux_g_results">Trial counters</string>
+    <string name="ux_g_results_opens">Panel openings: %1$d</string>
+    <string name="ux_g_results_switches">Switches (panel or side): %1$d</string>
+    <string name="ux_g_results_favorites">Favorites used: %1$d</string>
+    <string name="ux_g_results_reset">Reset counters</string>
+    <string name="ux_g_fav_brush_add">Add %1$s to favorites</string>
+    <string name="ux_g_fav_brush_remove">Remove %1$s from favorites</string>
+    <string name="ux_g_fav_color_add">Add current color to favorites</string>
+    <string name="ux_g_fav_color_remove">Remove current color from favorites</string>
+    <string name="ux_g_fav_full">6 favorites maximum</string>
+</resources>

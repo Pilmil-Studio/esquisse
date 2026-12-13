@@ -2,6 +2,7 @@ package fr.pilmil.esquisse.prefs
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -9,6 +10,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.input.GestureArbiter
 import fr.pilmil.esquisse.input.GestureEvent
@@ -233,7 +235,12 @@ data class UserPrefsData(
     val sliderDock: String? = null,
     val quickGestures: Map<QuickGesture, QuickMenuAction?> = QuickGesture.DEFAULTS,
     val quickMenuTipEnabled: Boolean = true,
+    /** Profils de geste (doigt / stylet) ; `stabilizationPct` et `pressureCurve` restent le miroir du profil par défaut. */
+    val gestureProfiles: GestureProfiles = GestureProfiles.migrated(stabilizationPct, pressureCurve),
 ) {
+    /** Réglages de tracé du profil de l'outil ; à lire au début du trait seulement. */
+    fun effectiveFor(isStylus: Boolean): DrawingSettings = gestureProfiles.effectiveFor(isStylus).settings
+
     val allowQuickPinchReset: Boolean get() = quickPinchReset
     fun getBrushSize(brushId: Int, defaultSizePx: Float): Float =
         brushSizes[brushId] ?: defaultSizePx
@@ -357,6 +364,8 @@ class UserPreferencesStore(context: Context) {
             InputProfile.PRESSURE_STYLUS.name -> InputProfile.PRESSURE_STYLUS
             else -> InputProfile.FINGER_OR_SIMPLE_STYLUS
         }
+        val stabilization = (prefs[KEY_STABILIZATION_PCT] ?: UserPrefsData.DEFAULT_STABILIZATION_PCT).coerceIn(0f, 100f)
+        val curve = readLegacyCurve(prefs)
         UserPrefsData(
             onboardingCompleted = prefs[KEY_ONBOARDING_COMPLETED] ?: false,
             handedness = hand,
@@ -372,17 +381,12 @@ class UserPreferencesStore(context: Context) {
             eraserSelected = prefs[KEY_ERASER_SELECTED] ?: false,
             stringPullDp = (prefs[KEY_STRING_PULL_DP] ?: 0f).coerceIn(0f, 30f),
             quickShape = prefs[KEY_QUICKSHAPE] ?: true,
-            stabilizationPct = (prefs[KEY_STABILIZATION_PCT] ?: UserPrefsData.DEFAULT_STABILIZATION_PCT).coerceIn(0f, 100f),
+            stabilizationPct = stabilization,
             quickPinchReset = prefs[KEY_QUICK_PINCH_RESET] ?: false,
             shadingMode = prefs[KEY_SHADING_MODE] ?: false,
             shadingAngleDeg = (prefs[KEY_SHADING_ANGLE_DEG] ?: UserPrefsData.DEFAULT_SHADING_ANGLE_DEG)
                 .coerceIn(UserPrefsData.MIN_SHADING_ANGLE_DEG, UserPrefsData.MAX_SHADING_ANGLE_DEG),
-            pressureCurve = PressureCurve.of(
-                x = prefs[KEY_PRESSURE_CURVE_X] ?: PressureCurve.LINEAR.x,
-                y = prefs[KEY_PRESSURE_CURVE_Y] ?: PressureCurve.LINEAR.y,
-                minP = prefs[KEY_PRESSURE_CURVE_MIN] ?: 0f,
-                maxP = prefs[KEY_PRESSURE_CURVE_MAX] ?: 1f,
-            ),
+            pressureCurve = curve,
             brushSizes = UserPrefsData.decodeBrushFloats(prefs[KEY_BRUSH_SIZES]),
             brushOpacities = UserPrefsData.decodeBrushFloats(prefs[KEY_BRUSH_OPACITIES]),
             brushAdjustments = UserPrefsData.decodeBrushAdjustments(prefs[KEY_BRUSH_ADJUSTMENTS]),
@@ -393,7 +397,45 @@ class UserPreferencesStore(context: Context) {
             seenTips = prefs[KEY_SEEN_TIPS]?.split(',')?.filter { it.isNotBlank() }?.toSet().orEmpty(),
             quickGestures = QuickGesture.decode(prefs[KEY_QUICK_GESTURES]),
             quickMenuTipEnabled = prefs[KEY_QUICK_MENU_TIP_ENABLED] ?: true,
+            gestureProfiles = GestureProfiles.decode(prefs[KEY_GESTURE_PROFILES], stabilization, curve, defaultProfileName),
         )
+    }
+
+    private val defaultProfileName: String =
+        context.applicationContext.getString(R.string.ux_f_profile_default_name)
+
+    private fun readLegacyCurve(prefs: Preferences): PressureCurve = PressureCurve.of(
+        x = prefs[KEY_PRESSURE_CURVE_X] ?: PressureCurve.LINEAR.x,
+        y = prefs[KEY_PRESSURE_CURVE_Y] ?: PressureCurve.LINEAR.y,
+        minP = prefs[KEY_PRESSURE_CURVE_MIN] ?: 0f,
+        maxP = prefs[KEY_PRESSURE_CURVE_MAX] ?: 1f,
+    )
+
+    private fun writeLegacyCurve(prefs: MutablePreferences, curve: PressureCurve) {
+        prefs[KEY_PRESSURE_CURVE_X] = curve.x
+        prefs[KEY_PRESSURE_CURVE_Y] = curve.y
+        prefs[KEY_PRESSURE_CURVE_MIN] = curve.minP
+        prefs[KEY_PRESSURE_CURVE_MAX] = curve.maxP
+    }
+
+    private fun currentProfiles(prefs: Preferences): GestureProfiles = GestureProfiles.decode(
+        prefs[KEY_GESTURE_PROFILES],
+        (prefs[KEY_STABILIZATION_PCT] ?: UserPrefsData.DEFAULT_STABILIZATION_PCT).coerceIn(0f, 100f),
+        readLegacyCurve(prefs),
+        defaultProfileName,
+    )
+
+    /**
+     * Écrit les profils (adoption d'un brouillon, création, suppression, affectation). Les anciennes clés suivent le
+     * profil par défaut pour qu'une version précédente relise les mêmes valeurs.
+     */
+    suspend fun setGestureProfiles(profiles: GestureProfiles) {
+        dataStore.edit { prefs ->
+            prefs[KEY_GESTURE_PROFILES] = profiles.encode()
+            val mirror = profiles.mirrorProfile
+            prefs[KEY_STABILIZATION_PCT] = mirror.stabilizationPct
+            writeLegacyCurve(prefs, mirror.pressureCurve)
+        }
     }
 
     suspend fun setOnboardingResult(
@@ -487,7 +529,10 @@ class UserPreferencesStore(context: Context) {
     }
 
     suspend fun setStabilizationPct(pct: Float) {
-        dataStore.edit { prefs -> prefs[KEY_STABILIZATION_PCT] = pct.coerceIn(0f, 100f) }
+        dataStore.edit { prefs ->
+            prefs[KEY_STABILIZATION_PCT] = pct.coerceIn(0f, 100f)
+            syncMirrorProfile(prefs)
+        }
     }
 
     suspend fun setQuickShape(enabled: Boolean) {
@@ -511,11 +556,23 @@ class UserPreferencesStore(context: Context) {
 
     suspend fun setPressureCurve(curve: PressureCurve) {
         dataStore.edit { prefs ->
-            prefs[KEY_PRESSURE_CURVE_X] = curve.x
-            prefs[KEY_PRESSURE_CURVE_Y] = curve.y
-            prefs[KEY_PRESSURE_CURVE_MIN] = curve.minP
-            prefs[KEY_PRESSURE_CURVE_MAX] = curve.maxP
+            writeLegacyCurve(prefs, curve)
+            syncMirrorProfile(prefs)
         }
+    }
+
+    /** Un réglage écrit par l'ancienne voie (curseur de l'Atelier) met aussi à jour le profil miroir, s'il existe. */
+    private fun syncMirrorProfile(prefs: MutablePreferences) {
+        if (prefs[KEY_GESTURE_PROFILES] == null) return
+        val profiles = currentProfiles(prefs)
+        val updated = profiles.withSettings(
+            profiles.mirrorProfile.id,
+            DrawingSettings(
+                (prefs[KEY_STABILIZATION_PCT] ?: UserPrefsData.DEFAULT_STABILIZATION_PCT).coerceIn(0f, 100f),
+                readLegacyCurve(prefs),
+            ),
+        )
+        prefs[KEY_GESTURE_PROFILES] = updated.encode()
     }
 
     suspend fun pushRecentColor(argb: Int) {
@@ -648,5 +705,6 @@ class UserPreferencesStore(context: Context) {
         val KEY_SEEN_TIPS = stringPreferencesKey("seen_tips")
         val KEY_SLIDER_DOCK = stringPreferencesKey("slider_dock")
         val KEY_QUICK_GESTURES = stringPreferencesKey("quick_gestures")
+        val KEY_GESTURE_PROFILES = stringPreferencesKey("gesture_profiles")
     }
 }

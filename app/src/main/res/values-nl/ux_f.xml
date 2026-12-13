@@ -1,0 +1,22 @@
+<resources>
+    <string name="ux_f_tab_drawing">Tekenen</string>
+    <string name="ux_f_tab_gestures">Gebaren</string>
+    <string name="ux_f_tab_interface">Interface</string>
+    <string name="ux_f_profiles_title">Gebarenprofielen</string>
+    <string name="ux_f_profiles_desc">Elk gereedschap gebruikt een eigen profiel. Wijzigingen gelden vanaf de volgende lijn.</string>
+    <string name="ux_f_active_fmt">Vinger: %1$s · Stylus: %2$s</string>
+    <string name="ux_f_profile_default_name">Standaard</string>
+    <string name="ux_f_profile_new">Nieuw profiel</string>
+    <string name="ux_f_profile_rename">Hernoemen</string>
+    <string name="ux_f_profile_delete">Verwijderen</string>
+    <string name="ux_f_profile_name">Profielnaam</string>
+    <string name="ux_f_use_finger">Gebruiken voor vinger</string>
+    <string name="ux_f_use_stylus">Gebruiken voor stylus</string>
+    <string name="ux_f_cannot_delete_last">Er is minstens één profiel nodig.</string>
+    <string name="ux_f_no_pressure">Drukcurve verborgen: geen drukgevoelige stylus gevonden.</string>
+    <string name="ux_f_preview_draft">Voorbeeld: concept</string>
+    <string name="ux_f_preview_adopted">Voorbeeld: huidige instelling</string>
+    <string name="ux_f_preview_desc">Voorbeeld van een proeflijn</string>
+    <string name="ux_f_compare">Vergelijken</string>
+    <string name="ux_f_adopt">Overnemen</string>
+</resources>

@@ -1,0 +1,20 @@
+package fr.pilmil.esquisse.ui.workspace
+
+import fr.pilmil.esquisse.prefs.Handedness
+import fr.pilmil.esquisse.prefs.PanelSide
+
+enum class WorkspaceFormFactor { PHONE, TABLET }
+
+internal const val TABLET_MIN_WIDTH_DP = 600
+
+internal fun workspaceFormFactor(widthDp: Int): WorkspaceFormFactor =
+    if (widthDp >= TABLET_MIN_WIDTH_DP) WorkspaceFormFactor.TABLET else WorkspaceFormFactor.PHONE
+
+/** Éteint, l'hôte n'est pas composé : l'écran de dessin ne paie rien. */
+internal fun shouldComposeWorkspaceHost(enabled: Boolean, freeSketch: Boolean): Boolean = enabled && !freeSketch
+
+/** Par défaut, côté opposé aux curseurs (curseurs à gauche pour un droitier). */
+internal fun resolvePanelSide(override: PanelSide?, handedness: Handedness): PanelSide =
+    override ?: if (handedness == Handedness.RIGHT_HANDED) PanelSide.RIGHT else PanelSide.LEFT
+
+internal fun PanelSide.opposite(): PanelSide = if (this == PanelSide.LEFT) PanelSide.RIGHT else PanelSide.LEFT
