@@ -570,8 +570,11 @@ fun SketchScreen(
     applyStrokeProfile[0] = { stylus ->
         val p = currentPreferences.value
         val e = p.effectiveFor(stylus)
-        canvasView.pressureCurve = e.pressureCurve
-        controller.setInputOptions(p.stringPullDp, p.quickShape, e.stabilizationPct)
+        // Rien à envoyer au moteur quand le profil de l'outil ne diffère pas du réglage en place.
+        if (canvasView.pressureCurve != e.pressureCurve) canvasView.pressureCurve = e.pressureCurve
+        if (!controller.hasStabilization(e.stabilizationPct)) {
+            controller.setInputOptions(p.stringPullDp, p.quickShape, e.stabilizationPct)
+        }
     }
     controller.onMessage = { showToast(it) }
     val labelUndo = stringResource(R.string.action_undo)
