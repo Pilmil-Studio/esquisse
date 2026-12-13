@@ -28,6 +28,12 @@ SEUIL_DOFRAME_PCT = 2.0
 SEUIL_RECOMPO_PAR_S = 2.0
 SEUIL_COUT_FRONT_MS = 2.0
 SEUIL_DERIVE_COUT = 1.5
+SEUIL_PERTES_PCT = 1.0
+MIN_INTERVALLES_VERDICT = 20  # en dessous, pas de verdict
+RECUL_MIN_PX = 0.5
+FENETRE_RECUL = 3  # avancées précédentes donnant la direction moyenne
+CIBLES_MOTEUR_MS = {60: 8.0, 90: 5.5, 120: 4.0, 144: 3.5}  # spec roadmap-trait, P0 · 1
+OUTILS = {0: "inconnu", 1: "doigt", 2: "stylet", 3: "souris", 4: "gomme"}
 
 
 def pct(valeurs, p):
@@ -46,6 +52,52 @@ def decouper_traits(ts_front):
     if cur:
         traits.append(cur)
     return traits
+
+
+def segments_par_mode(ts_front, changements_hz):
+    """Découpe les instants d'images front à chaque changement de esq.refreshHz (liste de (ts, hz)).
+    Retourne [(hz, [ts, ...]), ...] ; hz vaut None avant le premier relevé. Un intervalle qui chevauche
+    un changement de mode n'appartient à aucun segment."""
+    modes = []
+    for t, hz in sorted(changements_hz):
+        if not modes or modes[-1][1] != hz:
+            modes.append((t, hz))
+    debuts = [t for t, _ in modes]
+    segments, idx_cur = [], object()
+    for t in ts_front:
+        i = bisect.bisect_right(debuts, t) - 1
+        if segments and i == idx_cur:
+            segments[-1][1].append(t)
+        else:
+            segments.append((int(round(modes[i][1])) if i >= 0 else None, [t]))
+            idx_cur = i
+    return segments
+
+
+def echeances_perdues(intervalles_ms, hz):
+    """Intervalles déjà restreints au mouvement continu. Retourne (pertes, taux)."""
+    periode = 1000.0 / hz
+    pertes = sum(max(0, round(i / periode) - 1) for i in intervalles_ms)
+    total = len(intervalles_ms) + pertes
+    return pertes, (pertes / total if total else 0.0)
+
+
+def cible_moteur_ms(hz):
+    return CIBLES_MOTEUR_MS.get(hz, round(1000.0 / hz * 0.48, 1))
+
+
+def reculs_pointe(points):
+    """Nombre d'images où l'avancée, projetée sur la direction moyenne des FENETRE_RECUL avancées
+    précédentes, est négative de plus de RECUL_MIN_PX. points = [(x, y), ...] d'un trait."""
+    av = [(b[0] - a[0], b[1] - a[1]) for a, b in zip(points, points[1:])]
+    reculs = 0
+    for i in range(FENETRE_RECUL, len(av)):
+        dx = sum(a[0] for a in av[i - FENETRE_RECUL:i])
+        dy = sum(a[1] for a in av[i - FENETRE_RECUL:i])
+        norme = math.hypot(dx, dy)
+        if norme > 0 and (av[i][0] * dx + av[i][1] * dy) / norme < -RECUL_MIN_PX:
+            reculs += 1
+    return reculs
 
 
 def avancees_vitesse_constante(par_trait):
@@ -171,6 +223,14 @@ def analyser(tp, paquet):
             sortie.append(f"  [À REVOIR ] {texte}")
         else:
             sortie.append(ligne("avancée par image", texte, f"p90/p10 <= {SEUIL_P90_P10}", rapport <= SEUIL_P90_P10))
+        nb_reculs = [
+            reculs_pointe([(p[1], p[2]) for p in points if d <= p[0] <= f]) for d, f in fenetres_pointe
+        ]
+        sortie.append(
+            f"  reculs de la pointe (> {RECUL_MIN_PX} px) par trait : {', '.join(map(str, nb_reculs[:20]))}"
+            f"{' …' if len(nb_reculs) > 20 else ''} (total {sum(nb_reculs)} sur {len(nb_reculs)} traits)"
+        )
+        sortie.append("  dépassement aux angles et déplacement au lever : non mesurés (hors de portée des compteurs)")
     else:
         sortie.append("  [À REVOIR ] compteurs esq.tip* absents : utiliser l'APK de la variante « mesure » ou debug")
     sortie.append("")
@@ -187,6 +247,79 @@ def analyser(tp, paquet):
         sortie.append(ligne(f"images ratées (> {IMAGE_RATEE_MS:.0f} ms)", f"{ratees} / {len(ecarts)} ({pc:.2f} %)", f"<= {SEUIL_RATEES_PCT} %", pc <= SEUIL_RATEES_PCT))
     else:
         sortie.append("  [À REVOIR ] aucun écart exploitable")
+    sortie.append("")
+
+    # 2 bis. Cadence par mode d'écran (mesurée à la soumission).
+    sortie.append("Cadence par mode d'écran (mesuré à la soumission, pas à l'affichage)")
+    hz_changes = [(t, v) for t, v in compteur("esq.refreshHz")]
+    dur_par_ts = {r.ts: r.dur / 1e6 for r in front}
+    if not hz_changes:
+        sortie.append("  cadence inconnue : compteur esq.refreshHz absent (trace ancienne), pas de verdict")
+    else:
+        par_hz = {}
+        for hz, ts_seg in segments_par_mode(ts_front, hz_changes):
+            if hz is None:
+                continue
+            ecarts_hz, durees_hz = par_hz.setdefault(hz, ([], []))
+            durees_hz.extend(dur_par_ts[t] for t in ts_seg)
+            for morceau in decouper_traits(ts_seg):
+                ecarts_hz.extend(cadence_front(morceau, multi, touch))
+        for hz in sorted(par_hz):
+            ecarts_hz, durees_hz = par_hz[hz]
+            ecarts_hz.sort()
+            durees_hz.sort()
+            sortie.append(f"  Mode {hz} Hz (T = {1000.0 / hz:.2f} ms) : {len(ecarts_hz)} intervalles")
+            if not ecarts_hz:
+                sortie.append("    aucun intervalle exploitable, pas de verdict")
+                continue
+            sortie.append(
+                f"    intervalles front p50 {pct(ecarts_hz, 0.5):.1f} / p95 {pct(ecarts_hz, 0.95):.1f} / "
+                f"p99 {pct(ecarts_hz, 0.99):.1f} ms"
+            )
+            pertes, taux = echeances_perdues(ecarts_hz, hz)
+            cible, p95_dur = cible_moteur_ms(hz), pct(durees_hz, 0.95)
+            valeur_pertes = f"{pertes} perdues ({100 * taux:.2f} %)"
+            valeur_moteur = f"p95 {p95_dur:.2f} ms (cible {cible} ms)"
+            if len(ecarts_hz) < MIN_INTERVALLES_VERDICT:
+                sortie.append(f"    échéances perdues : {valeur_pertes} ; temps moteur {valeur_moteur} ; trop peu d'intervalles, pas de verdict")
+                continue
+            sortie.append("  " + ligne("échéances perdues", valeur_pertes, f"< {SEUIL_PERTES_PCT} %", 100 * taux < SEUIL_PERTES_PCT))
+            sortie.append("  " + ligne("temps moteur drawFront", valeur_moteur, f"p95 <= {cible} ms", p95_dur <= cible))
+    sortie.append("")
+
+    # 2 ter. Répartition par outil.
+    outils = compteur("esq.tool")
+    sortie.append("Répartition par outil")
+    if not outils:
+        sortie.append("  absent : compteur esq.tool non émis (trace ancienne)")
+    else:
+        debuts_outil = [t for t, _ in outils]
+        gestes, par_outil = {}, {}
+        for _, v in outils:
+            gestes[int(v)] = gestes.get(int(v), 0) + 1
+        for t in traits:
+            i = bisect.bisect_right(debuts_outil, t[0]) - 1
+            if i >= 0:
+                par_outil.setdefault(int(outils[i][1]), []).extend(cadence_front(t, multi, touch))
+        for code in sorted(gestes):
+            e = sorted(par_outil.get(code, []))
+            p95 = f"p95 des intervalles {pct(e, 0.95):.1f} ms ({len(e)} intervalles)" if e else "aucun intervalle"
+            sortie.append(f"  {OUTILS.get(code, f'code {code}')} : {gestes[code]} gestes, {p95}")
+    sortie.append("")
+
+    # 2 quater. Entrées, appuis sans image, rendu multi-tampon.
+    sortie.append("Entrées et rendu")
+    age = sorted(v / 1000 for _, v in compteur("esq.inputAgeUs"))
+    if age:
+        sortie.append(f"  âge de l'entrée à la réception : p50 {pct(age, 0.5):.1f} ms, p95 {pct(age, 0.95):.1f} ms (n={len(age)})")
+    else:
+        sortie.append("  âge de l'entrée : absent (esq.inputAgeUs)")
+    tap = compteur("esq.tapNoFrame")
+    if tap:
+        sortie.append(f"  appuis terminés sans image : {int(tap[-1][1] - tap[0][1])}")
+    else:
+        sortie.append("  appuis sans image : absent (esq.tapNoFrame)")
+    sortie.append(f"  passages au rendu multi-tampon (esq.drawMulti) : {len(multi)}")
     sortie.append("")
 
     # 3. Thread UI pendant les traits.
@@ -219,7 +352,6 @@ def analyser(tp, paquet):
 
     # 4. Coût d'une image front par quart de trait (traits d'au moins 40 images).
     sortie.append("Coût esq.drawFront par quart de trait (traits >= 40 images)")
-    dur_par_ts = {r.ts: r.dur / 1e6 for r in front}
     longs_traits = [t for t in traits if len(t) >= 40]
     if not longs_traits:
         sortie.append("  [À REVOIR ] aucun trait assez long : tracer un trait lent d'une seconde ou plus")
