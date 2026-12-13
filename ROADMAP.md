@@ -66,6 +66,8 @@ Objectif : valider d'abord la **fluidité du trait sur matériel modeste** avant
 
 ## Priorités produit — ergonomie, découverte et mode Atelier
 
+[Audit UX/UI de l’Atelier](specs/audit-ux-atelier.md) — constats, lots indépendants et scénarios de validation.
+
 Objectif : rendre les fonctions existantes faciles à découvrir sans alourdir le mode Carnet ni transformer l'Atelier en interface permanente pleine de panneaux. Les validations se font par tests utilisateurs et retours volontaires ; aucune télémétrie n'est ajoutée à l'application.
 
 ### P1 — Réduire la friction dans le mode Carnet
