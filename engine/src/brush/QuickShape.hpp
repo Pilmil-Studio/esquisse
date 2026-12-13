@@ -32,6 +32,11 @@ struct QuickShapeParams {
     float closureRatio = 0.38f;
     float closureMinPx = 24.0f;
 
+    // Retour au départ d'un tracé qui repasse sur son début (coupe du dépassement) : tolérance restée serrée,
+    // sinon un gribouillis qui frôle son départ serait coupé puis reconnu comme une forme.
+    float overlapReturnRatio = 0.25f;
+    float overlapReturnMinPx = 15.0f;
+
     // Rayon minimal/maximal (pixels de toile) et balayage angulaire minimal d'un arc (radians).
     float minRadiusPx = 10.0f;
     float maxArcRadiusPx = 10000.0f;

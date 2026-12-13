@@ -1244,8 +1244,8 @@ int overlapCutCount(const BrushSample* samples, int n, const QuickShapeParams& p
         return n;
     }
     const double thresh = std::max(
-        static_cast<double>(params.closureMinPx),
-        static_cast<double>(params.closureRatio) * diag);
+        static_cast<double>(params.overlapReturnMinPx),
+        static_cast<double>(params.overlapReturnRatio) * diag);
     int headEnd = 1;
     while (headEnd < n / 10 && cum[static_cast<std::size_t>(headEnd)] <= 0.12 * diag) {
         ++headEnd;
