@@ -1,0 +1,21 @@
+<resources>
+    <string name="ux_g_entry_title">Essai de disposition (prototype)</string>
+    <string name="ux_g_entry_desc">Bande de favoris et un panneau épinglé. Éteint par défaut, pour comparer avec l\'interface actuelle.</string>
+    <string name="ux_g_panel_brushes">Brosses</string>
+    <string name="ux_g_panel_color">Couleur</string>
+    <string name="ux_g_panel_layers">Calques</string>
+    <string name="ux_g_close">Fermer le panneau</string>
+    <string name="ux_g_side">Changer de côté</string>
+    <string name="ux_g_restore">Restaurer la disposition</string>
+    <string name="ux_g_more">Options de disposition</string>
+    <string name="ux_g_results">Compteurs de l\'essai</string>
+    <string name="ux_g_results_opens">Ouvertures de panneaux : %1$d</string>
+    <string name="ux_g_results_switches">Bascules (panneau ou côté) : %1$d</string>
+    <string name="ux_g_results_favorites">Favoris utilisés : %1$d</string>
+    <string name="ux_g_results_reset">Réinitialiser les compteurs</string>
+    <string name="ux_g_fav_brush_add">Ajouter %1$s aux favoris</string>
+    <string name="ux_g_fav_brush_remove">Retirer %1$s des favoris</string>
+    <string name="ux_g_fav_color_add">Ajouter la couleur actuelle aux favoris</string>
+    <string name="ux_g_fav_color_remove">Retirer la couleur actuelle des favoris</string>
+    <string name="ux_g_fav_full">6 favoris au maximum</string>
+</resources>

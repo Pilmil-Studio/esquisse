@@ -1,0 +1,21 @@
+<resources>
+    <string name="ux_g_entry_title">Uji tata letak (prototipe)</string>
+    <string name="ux_g_entry_desc">Bilah favorit dan satu panel yang disematkan. Mati secara bawaan, untuk dibandingkan dengan antarmuka saat ini.</string>
+    <string name="ux_g_panel_brushes">Kuas</string>
+    <string name="ux_g_panel_color">Warna</string>
+    <string name="ux_g_panel_layers">Lapisan</string>
+    <string name="ux_g_close">Tutup panel</string>
+    <string name="ux_g_side">Pindah sisi</string>
+    <string name="ux_g_restore">Pulihkan tata letak</string>
+    <string name="ux_g_more">Opsi tata letak</string>
+    <string name="ux_g_results">Penghitung uji</string>
+    <string name="ux_g_results_opens">Panel dibuka: %1$d</string>
+    <string name="ux_g_results_switches">Peralihan (panel atau sisi): %1$d</string>
+    <string name="ux_g_results_favorites">Favorit dipakai: %1$d</string>
+    <string name="ux_g_results_reset">Setel ulang penghitung</string>
+    <string name="ux_g_fav_brush_add">Tambahkan %1$s ke favorit</string>
+    <string name="ux_g_fav_brush_remove">Hapus %1$s dari favorit</string>
+    <string name="ux_g_fav_color_add">Tambahkan warna saat ini ke favorit</string>
+    <string name="ux_g_fav_color_remove">Hapus warna saat ini dari favorit</string>
+    <string name="ux_g_fav_full">Maksimal 6 favorit</string>
+</resources>
