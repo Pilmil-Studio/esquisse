@@ -60,6 +60,26 @@ class ExportPaperTest {
     }
 
     @Test
+    fun pngTakesTheLivePaperOfTheScreenNotTheStoredOne() {
+        // AtelierController exporte avec le papier et le grain courants (réglés mais pas encore enregistrés).
+        val stored = meta(-1f, PaperTint.GOLDEN_CREAM.argb)
+        val live = stored.copy(paperColorArgb = 0xFFE8DFC8.toInt(), paperGrain = PaperTexture.MAX_GRAIN)
+        val o = ExportPaper.forPng(live, withPaper = true)
+        assertEquals(0xFFE8DFC8.toInt(), o.paperArgb)
+        assertEquals(PaperTexture.MAX_GRAIN, o.grain, 0f)
+        assertEquals(ExportPaper.forPdf(live), o)
+    }
+
+    @Test
+    fun transparentPngKeepsThePaperColorButNoGrain() {
+        val live = meta(0.05f, 0xFF112233.toInt())
+        val o = ExportPaper.forPng(live, withPaper = false)
+        assertEquals(0xFF112233.toInt(), o.paperArgb)
+        assertEquals(0f, o.grain, 0f)
+        assertFalse(o.withPaper)
+    }
+
+    @Test
     fun corruptGrainAboveOneIsBounded() {
         assertEquals(1f, ExportPaper.grain(5f), 0f)
     }
