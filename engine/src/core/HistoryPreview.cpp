@@ -7,6 +7,7 @@
 #include <cstring>
 #include <deque>
 #include <dirent.h>
+#include <functional>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <unordered_set>
@@ -833,92 +834,330 @@ std::uint32_t HistoryPreviewCache::selectiveUndoTarget(int step, std::size_t& st
     return owner_.findLayerIndex(targetLayer) >= 0 ? targetLayer : 0;
 }
 
+namespace {
+
+constexpr std::size_t kStrokeMaxSamples = 2048;
+constexpr float kStrokeMaxArc = 8192.f;
+
+std::uint64_t strokeTileKey(std::uint32_t layerId, int tx, int ty) noexcept {
+    return (static_cast<std::uint64_t>(layerId) << 32) | (static_cast<std::uint64_t>(ty & 0xFFFF) << 16) |
+           static_cast<std::uint64_t>(tx & 0xFFFF);
+}
+
+}  // namespace
+
+// Index borné des traits récents. Les étapes sont classées du plus ancien au plus récent :
+//  - trait de peinture reconstructible (Stroke) : candidat, repéré par son emprise puis par ses tampons ;
+//  - trait qui modifie l'existant (gomme, estompe, aquarelle, mélange) : Blocker, il n'empêche la recherche que sous son
+//    emprise (ailleurs il ne change aucun pixel du trait visé) ;
+//  - opération raster sur un calque (remplissage, transformation, effacement de sélection, import, masque, retrait) ou
+//    opération que l'on ne sait pas interpréter : barrière, elle borne la recherche pour ce calque (ou pour tous).
+// Les imports raster ne sont jamais candidats ; ceux d'un autre calque ne gênent pas la recherche.
+void HistoryPreviewCache::rebuildStrokeIndex() {
+    StrokeIndex& idx = strokeIndex_;
+    const std::uint64_t lastSeq = records_.empty() ? 0u : records_.back().seq;
+    if (idx.valid && idx.journalSize == journalSize_ && idx.recordCount == records_.size() && idx.lastSeq == lastSeq) {
+        return;
+    }
+    idx = StrokeIndex{};
+    idx.valid = true;
+    idx.journalSize = journalSize_;
+    idx.recordCount = records_.size();
+    idx.lastSeq = lastSeq;
+
+    const int cw = static_cast<int>(owner_.cfg_.canvas_w);
+    const int ch = static_cast<int>(owner_.cfg_.canvas_h);
+    const int tilesX = std::max(1, (cw + kSelectionTileSize - 1) / kSelectionTileSize);
+    const int tilesY = std::max(1, (ch + kSelectionTileSize - 1) / kSelectionTileSize);
+    auto raise = [&](std::uint32_t layerId, std::uint32_t step) {
+        std::uint32_t& b = idx.barrier[layerId];
+        b = std::max(b, step);
+    };
+
+    std::vector<StrokeSample> chunk;
+    const std::size_t first = stepEnd_.size() > kStrokeIndexSteps ? stepEnd_.size() - kStrokeIndexSteps : 0u;
+    for (std::size_t s = first; s < stepEnd_.size(); ++s) {
+        const std::uint32_t step = static_cast<std::uint32_t>(s + 1);
+        const std::size_t end = stepEnd_[s];
+        const std::size_t previous = s == 0 ? 0u : stepEnd_[s - 1];
+        if (end <= previous || end > records_.size()) {
+            raise(0, step);
+            continue;
+        }
+        const JournalRecord& terminal = records_[end - 1];
+        switch (terminal.type) {
+        case RecordType::LAYER_OP: {
+            LayerOpPayload op{};
+            if (!decodeLayerOp(terminal.payload, op)) {
+                raise(0, step);
+                break;
+            }
+            switch (op.op) {
+            case LayerOpKind::SetActive:
+            case LayerOpKind::SetName:
+            case LayerOpKind::Add:
+            case LayerOpKind::Move:
+            case LayerOpKind::SetProps:   // visibilité, opacité, mode : aucun pixel ne change
+                break;
+            default:   // Remove, SetMask : ne concernent que le calque visé
+                raise(op.layerId, step);
+                break;
+            }
+            break;
+        }
+        case RecordType::IMPORT: {
+            ImportPayload imp{};
+            raise(decodeImport(terminal.payload, imp) ? imp.layerId : 0u, step);
+            break;
+        }
+        case RecordType::FILL: {
+            FillPayload fp{};
+            raise(decodeFill(terminal.payload, fp) ? fp.layerId : 0u, step);
+            break;
+        }
+        case RecordType::TRANSFORM: {
+            TransformRecord tr{};
+            raise(decodeTransform(terminal.payload, tr) ? tr.layerId : 0u, step);
+            break;
+        }
+        case RecordType::SELECTION_ERASE: {
+            SelectionEraseRecord sr{};
+            raise(decodeSelectionErase(terminal.payload, sr) ? sr.layerId : 0u, step);
+            break;
+        }
+        case RecordType::STROKE_END: {
+            std::size_t begin = end - 1;
+            while (begin > previous && records_[begin].type != RecordType::STROKE_BEGIN) --begin;
+            StrokeBeginPayload stroke{};
+            if (records_[begin].type != RecordType::STROKE_BEGIN ||
+                !decodeStrokeBegin(records_[begin].payload, stroke)) {
+                raise(0, step);
+                break;
+            }
+            if (stroke.opacity <= 0.f) break;   // trait sans effet visible
+
+            IndexEntry entry;
+            entry.step = step;
+            entry.layerId = stroke.layerId;
+            entry.beginIdx = begin;
+            entry.endIdx = end;
+            std::vector<BrushSample> samples;
+            float arc = 0.f;
+            float maxSegment = 0.f;
+            if (!decodeStrokeEntry(entry, stroke, samples, arc, maxSegment)) {
+                raise(stroke.layerId, step);   // trop long ou illisible : on ne sait pas le repérer
+                break;
+            }
+            if (samples.empty()) break;
+            entry.arc = arc;
+
+            Engine::SymmetryOptions sym;
+            sym.mode = stroke.symmetryMode;
+            sym.cx = stroke.symmetryCx;
+            sym.cy = stroke.symmetryCy;
+            sym.radialCount = stroke.symmetryRadialCount;
+            const int branches = Engine::symmetryBranchCount(sym);
+            float minX = samples[0].x, maxX = samples[0].x, minY = samples[0].y, maxY = samples[0].y;
+            for (const BrushSample& p : samples) {
+                Dab d;
+                d.x = p.x;
+                d.y = p.y;
+                for (int b = 0; b < branches; ++b) {
+                    const Dab t = Engine::transformDabForBranch(d, sym, b);
+                    minX = std::min(minX, t.x);
+                    maxX = std::max(maxX, t.x);
+                    minY = std::min(minY, t.y);
+                    maxY = std::max(maxY, t.y);
+                }
+            }
+            const bool modifiesPixels = stroke.params.erase || stroke.preset == ES_BRUSH_SMUDGE ||
+                stroke.preset == ES_BRUSH_WATERCOLOR || stroke.params.mixRatio > 0.f;
+            entry.kind = modifiesPixels ? IndexKind::Blocker : IndexKind::Stroke;
+            const float reach = stroke.params.baseRadius * (stroke.params.maxRadiusFactor + 1.f) *
+                                    (stroke.params.scatter + 4.f) + maxSegment * 2.f;
+            entry.minX = minX - reach;
+            entry.minY = minY - reach;
+            entry.maxX = maxX + reach;
+            entry.maxY = maxY + reach;
+            // Un trait entièrement hors de la toile n'a rien de visible.
+            if (entry.maxX < -kStrokeIndexMaxTolerance || entry.maxY < -kStrokeIndexMaxTolerance ||
+                entry.minX > static_cast<float>(cw) + kStrokeIndexMaxTolerance ||
+                entry.minY > static_cast<float>(ch) + kStrokeIndexMaxTolerance) {
+                break;
+            }
+
+            const std::uint16_t id = static_cast<std::uint16_t>(idx.entries.size());
+            idx.entries.push_back(entry);
+            const auto toTile = [](float v, int tiles) {
+                const int t = static_cast<int>(std::floor(v / static_cast<float>(kSelectionTileSize)));
+                return std::clamp(t, 0, tiles - 1);
+            };
+            const int tx0 = toTile(entry.minX - kStrokeIndexMaxTolerance, tilesX);
+            const int tx1 = toTile(entry.maxX + kStrokeIndexMaxTolerance, tilesX);
+            const int ty0 = toTile(entry.minY - kStrokeIndexMaxTolerance, tilesY);
+            const int ty1 = toTile(entry.maxY + kStrokeIndexMaxTolerance, tilesY);
+            if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) > kStrokeIndexMaxTilesPerEntry) {
+                idx.wide[entry.layerId].push_back(id);
+            } else {
+                for (int ty = ty0; ty <= ty1; ++ty) {
+                    for (int tx = tx0; tx <= tx1; ++tx) {
+                        idx.tiles[strokeTileKey(entry.layerId, tx, ty)].push_back(id);
+                    }
+                }
+            }
+            break;
+        }
+        default:
+            // Annuler, rétablir, retrait sélectif, effets de calque, texte, dégradé... : on ne sait pas lesquels
+            // de ces pixels le trait visé a pu perdre ou gagner.
+            raise(0, step);
+            break;
+        }
+    }
+}
+
+bool HistoryPreviewCache::decodeStrokeEntry(const IndexEntry& entry, StrokeBeginPayload& stroke,
+                                            std::vector<BrushSample>& samples, float& arc, float& maxSegment) {
+    samples.clear();
+    arc = 0.f;
+    maxSegment = 0.f;
+    if (entry.beginIdx >= records_.size() || entry.endIdx > records_.size() || entry.endIdx < entry.beginIdx + 2 ||
+        !decodeStrokeBegin(records_[entry.beginIdx].payload, stroke)) {
+        return false;
+    }
+    std::vector<StrokeSample> chunk;
+    for (auto i = entry.beginIdx + 1; i + 1 < entry.endIdx; ++i) {
+        const JournalRecord& record = records_[i];
+        if (record.type != RecordType::STROKE_SAMPLES ||
+            record.payload.size() > kStrokeMaxSamples * 24u + 8u ||
+            !decodeStrokeSamples(record.payload, chunk) || chunk.size() > kStrokeMaxSamples - samples.size()) {
+            return false;
+        }
+        for (const auto& p : chunk) {
+            if (!samples.empty()) {
+                const float segment = std::hypot(p.x - samples.back().x, p.y - samples.back().y);
+                arc += segment;
+                maxSegment = std::max(maxSegment, segment);
+            }
+            if (arc > kStrokeMaxArc) return false;
+            samples.push_back(BrushSample{p.x, p.y, p.t, p.pressure, p.tilt, p.orientation});
+        }
+    }
+    return true;
+}
+
+// Reconstruit les tampons du trait (symétrie comprise) et cherche celui qui touche (x, y). La sélection active pendant
+// le trait compte : un tampon dont la couverture historique est nulle autour du toucher n'a rien déposé ici.
+bool HistoryPreviewCache::strokeHitsPoint(const IndexEntry& entry, float x, float y, float tolerance, float& arc,
+                                          bool& unsupported) {
+    StrokeBeginPayload stroke{};
+    std::vector<BrushSample> samples;
+    float maxSegment = 0.f;
+    if (!decodeStrokeEntry(entry, stroke, samples, arc, maxSegment)) {
+        unsupported = true;
+        return false;
+    }
+    if (samples.empty()) return false;
+    const auto dabs = buildStroke(stroke.params, stroke.seed, samples.data(), static_cast<int>(samples.size()));
+    Engine::SymmetryOptions sym;
+    sym.mode = stroke.symmetryMode;
+    sym.cx = stroke.symmetryCx;
+    sym.cy = stroke.symmetryCy;
+    sym.radialCount = stroke.symmetryRadialCount;
+    const int branches = Engine::symmetryBranchCount(sym);
+
+    const int cw = static_cast<int>(owner_.cfg_.canvas_w);
+    const int ch = static_cast<int>(owner_.cfg_.canvas_h);
+    std::vector<std::uint8_t> cover;
+    int coverTx = -1, coverTy = -1;
+    SelectionTileKind coverKind = SelectionTileKind::Full;
+    const auto coveredAt = [&](float px, float py) {
+        if (stroke.selection.whole) return true;
+        const int ix = std::clamp(static_cast<int>(std::floor(px)), 0, cw - 1);
+        const int iy = std::clamp(static_cast<int>(std::floor(py)), 0, ch - 1);
+        const int tx = ix / kSelectionTileSize;
+        const int ty = iy / kSelectionTileSize;
+        if (tx != coverTx || ty != coverTy) {
+            cover.resize(kSelectionTilePixels);
+            coverKind = computeSelectionMaskTile(stroke.selection, tx, ty, cover.data());
+            coverTx = tx;
+            coverTy = ty;
+        }
+        if (coverKind == SelectionTileKind::Empty) return false;
+        if (coverKind == SelectionTileKind::Full) return true;
+        return cover[static_cast<std::size_t>(iy - ty * kSelectionTileSize) * kSelectionTileSize +
+                     static_cast<std::size_t>(ix - tx * kSelectionTileSize)] > 0;
+    };
+
+    for (const Dab& base : dabs) {
+        if (base.flow <= 0.f) continue;
+        for (int b = 0; b < branches; ++b) {
+            const Dab dab = Engine::transformDabForBranch(base, sym, b);
+            const float dx = x - dab.x;
+            const float dy = y - dab.y;
+            const float reach = dabBoundsRadius(dab) + tolerance;
+            if (std::abs(dx) > reach || std::abs(dy) > reach) continue;
+            const auto frame = pixel_math::makeDabFrame(dab);
+            if (pixel_math::dabDistance(frame, dx, dy) > dab.radius + tolerance) continue;
+            if (coveredAt(x, y) || coveredAt(dab.x, dab.y)) return true;
+        }
+    }
+    return false;
+}
+
 int HistoryPreviewCache::strokeAt(float x, float y, float tolerance) {
     if (reloadJournalIfChanged() != ES_OK) return 0;
     const auto activeId = owner_.activeLayerId_;
     const int activeIndex = owner_.findLayerIndex(activeId);
     if (activeIndex < 0) return 0;
     const auto& layer = owner_.layers_[static_cast<std::size_t>(activeIndex)];
-    if (!layer.visible || layer.opacity <= 0.f || layer.alpha_lock || layer.clip) return 0;
+    // Visibilité effective (dossier parent compris), opacité, verrouillage de l'alpha et écrêtage.
+    if (!owner_.layerVisible(layer) || layer.opacity <= 0.f || layer.alpha_lock || layer.clip) return 0;
 
-    // Chercher dans la fin du journal. Les opérations raster ultérieures peuvent déplacer ou masquer un trait.
-    constexpr std::size_t maxSteps = 64;
-    constexpr std::size_t maxSamples = 2048;
-    constexpr float maxArc = 8192.f;
-    const auto first = stepEnd_.size() > maxSteps ? stepEnd_.size() - maxSteps : 0u;
-    std::vector<StrokeSample> chunk;
-    std::vector<BrushSample> samples;
-    float searchedArc = 0.f;
-    for (std::size_t step = stepEnd_.size(); step > first; --step) {
-        const auto end = stepEnd_[step - 1];
-        const auto previous = step == 1 ? 0u : stepEnd_[step - 2];
-        if (end <= previous) return 0;
-        const auto& terminal = records_[end - 1];
-        if (terminal.type == RecordType::LAYER_OP) {
-            LayerOpPayload op{};
-            if (!decodeLayerOp(terminal.payload, op)) return 0;
-            if (op.op == LayerOpKind::SetActive || op.op == LayerOpKind::SetName ||
-                op.op == LayerOpKind::Add || op.op == LayerOpKind::Move) continue;
-        }
-        // Une opération que la recherche ne sait pas traverser (remplissage, retrait, masque...) : les traits plus
-        // anciens ont pu être modifiés depuis. L'appelant l'explique au lieu de dire qu'il n'y a rien ici.
-        if (terminal.type != RecordType::STROKE_END) return ES_ERR_UNSUPPORTED;
-        std::size_t begin = end - 1;
-        while (begin > previous && records_[begin].type != RecordType::STROKE_BEGIN) --begin;
-        StrokeBeginPayload stroke{};
-        if (records_[begin].type != RecordType::STROKE_BEGIN ||
-            !decodeStrokeBegin(records_[begin].payload, stroke)) return 0;
-        if (stroke.layerId != activeId) continue;
-        if (stroke.params.erase || !stroke.selection.whole || stroke.symmetryMode != ES_SYM_NONE ||
-            stroke.preset == ES_BRUSH_SMUDGE || stroke.preset == ES_BRUSH_WATERCOLOR || stroke.params.mixRatio > 0.f) {
-            return ES_ERR_UNSUPPORTED;
-        }
-        if (stroke.opacity <= 0.f) continue;
+    rebuildStrokeIndex();
+    const StrokeIndex& idx = strokeIndex_;
+    const int cw = static_cast<int>(owner_.cfg_.canvas_w);
+    const int ch = static_cast<int>(owner_.cfg_.canvas_h);
+    const int tilesX = std::max(1, (cw + kSelectionTileSize - 1) / kSelectionTileSize);
+    const int tilesY = std::max(1, (ch + kSelectionTileSize - 1) / kSelectionTileSize);
+    const int tx = std::clamp(static_cast<int>(std::floor(x / static_cast<float>(kSelectionTileSize))), 0, tilesX - 1);
+    const int ty = std::clamp(static_cast<int>(std::floor(y / static_cast<float>(kSelectionTileSize))), 0, tilesY - 1);
 
-        samples.clear();
-        float arc = 0.f;
-        float maxSegment = 0.f;
-        float minX = x, maxX = x, minY = y, maxY = y;
-        for (auto i = begin + 1; i < end - 1; ++i) {
-            const auto& record = records_[i];
-            if (record.type != RecordType::STROKE_SAMPLES ||
-                record.payload.size() > maxSamples * 24u + 8u ||
-                !decodeStrokeSamples(record.payload, chunk) || chunk.size() > maxSamples - samples.size()) {
-                return ES_ERR_UNSUPPORTED;
-            }
-            for (const auto& p : chunk) {
-                if (samples.empty()) {
-                    minX = maxX = p.x;
-                    minY = maxY = p.y;
-                } else {
-                    const float segment = std::hypot(p.x - samples.back().x, p.y - samples.back().y);
-                    arc += segment;
-                    maxSegment = std::max(maxSegment, segment);
-                    minX = std::min(minX, p.x);
-                    maxX = std::max(maxX, p.x);
-                    minY = std::min(minY, p.y);
-                    maxY = std::max(maxY, p.y);
-                }
-                if (arc > maxArc) return ES_ERR_UNSUPPORTED;
-                samples.push_back(BrushSample{p.x, p.y, p.t, p.pressure, p.tilt, p.orientation});
-            }
-        }
-        const float reach = stroke.params.baseRadius * (stroke.params.maxRadiusFactor + 1.f) *
-            (stroke.params.scatter + 4.f) + maxSegment * 2.f + tolerance;
-        if (x < minX - reach || x > maxX + reach || y < minY - reach || y > maxY + reach) continue;
-        searchedArc += arc;
-        if (searchedArc > 4.f * maxArc) return ES_ERR_UNSUPPORTED;
-        const auto dabs = buildStroke(stroke.params, stroke.seed, samples.data(), static_cast<int>(samples.size()));
-        for (const auto& dab : dabs) {
-            const float dx = x - dab.x;
-            const float dy = y - dab.y;
-            const float reach = dabBoundsRadius(dab) + tolerance;
-            if (std::abs(dx) > reach || std::abs(dy) > reach || dab.flow <= 0.f) continue;
-            const auto frame = pixel_math::makeDabFrame(dab);
-            if (pixel_math::dabDistance(frame, dx, dy) <= dab.radius + tolerance) return static_cast<int>(step);
-        }
+    std::vector<std::uint16_t> candidates;
+    const auto tile = idx.tiles.find(strokeTileKey(activeId, tx, ty));
+    if (tile != idx.tiles.end()) candidates.insert(candidates.end(), tile->second.begin(), tile->second.end());
+    const auto wide = idx.wide.find(activeId);
+    if (wide != idx.wide.end()) candidates.insert(candidates.end(), wide->second.begin(), wide->second.end());
+    // Les indices croissent avec l'étape : du plus récent au plus ancien, sans doublon.
+    std::sort(candidates.begin(), candidates.end(), std::greater<std::uint16_t>());
+    candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
+
+    std::uint32_t limit = 0;   // étape au-delà de laquelle (vers le passé) la recherche n'est plus fiable
+    for (const std::uint32_t id : {0u, static_cast<std::uint32_t>(activeId)}) {
+        const auto b = idx.barrier.find(id);
+        if (b != idx.barrier.end()) limit = std::max(limit, b->second);
     }
-    return 0;
+
+    float searchedArc = 0.f;
+    for (const std::uint16_t id : candidates) {
+        const IndexEntry& entry = idx.entries[id];
+        // Une opération raster plus récente que ce trait : il a pu être déplacé, rempli ou effacé. L'appelant
+        // l'explique au lieu de dire qu'il n'y a rien ici.
+        if (entry.step <= limit) return ES_ERR_UNSUPPORTED;
+        if (x < entry.minX - tolerance || x > entry.maxX + tolerance ||
+            y < entry.minY - tolerance || y > entry.maxY + tolerance) {
+            continue;
+        }
+        if (entry.kind == IndexKind::Blocker) return ES_ERR_UNSUPPORTED;
+        float arc = 0.f;
+        bool unsupported = false;
+        const bool hit = strokeHitsPoint(entry, x, y, tolerance, arc, unsupported);
+        if (unsupported) return ES_ERR_UNSUPPORTED;
+        searchedArc += arc;
+        if (hit) return static_cast<int>(entry.step);
+        if (searchedArc > 4.f * kStrokeMaxArc) return ES_ERR_UNSUPPORTED;
+    }
+    return limit > 0 ? ES_ERR_UNSUPPORTED : 0;
 }
 
 int HistoryPreviewCache::canSelectiveUndo(int step) {
