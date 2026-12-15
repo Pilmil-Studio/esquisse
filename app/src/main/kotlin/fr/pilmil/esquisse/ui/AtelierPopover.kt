@@ -295,6 +295,10 @@ private fun AtelierTabButton(
 
 private val ROW_HEIGHT = 72.dp
 
+/** Taille tactile minimale des contrôles directs d'une ligne ; le visuel de la pilule et de la puce reste plus fin. */
+private val LAYER_TOUCH_TARGET = 48.dp
+private val LAYER_CHIP_HEIGHT = 32.dp
+
 @Composable
 private fun LayersTab(controller: AtelierController) {
     val fullDisplay = controller.layers.asReversed()
@@ -463,7 +467,7 @@ private fun LayersTab(controller: AtelierController) {
                     onDragStart = { dragId = layer.id; dragDy = 0f; controller.onDragFeedback(true) },
                     onDrag = { dragDy += it },
                     onDragEnd = {
-                        val to = (index + (dragDy / rowPx).roundToInt()).coerceIn(0, display.size - 1)
+                        val to = LayerRowMath.dropIndex(index, dragDy, rowPx, display.size)
                         dragId = -1
                         dragDy = 0f
                         controller.onDragFeedback(false)
@@ -679,7 +683,7 @@ private fun LayerRow(
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(LAYER_TOUCH_TARGET)
                     .pointerInput(layer.id) {
                         detectVerticalDragGestures(
                             onDragStart = { currentOnDragStart() },
@@ -693,7 +697,7 @@ private fun LayerRow(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Default.DragHandle, contentDescription = null, tint = EsquisseColors.StudioMutedLight)
+                Icon(Icons.Default.DragHandle, contentDescription = stringResource(R.string.layer_drag), tint = EsquisseColors.StudioMutedLight)
             }
             Box(
                 modifier = Modifier
@@ -773,12 +777,11 @@ private fun LayerOpacityPill(opacity: Float, onCommit: (Float) -> Unit) {
     val more = stringResource(R.string.layer_opacity_increase)
     val less = stringResource(R.string.layer_opacity_decrease)
     val shape = RoundedCornerShape(16.dp)
+    // Zone tactile de 48 dp ; seule la pilule de 32 dp est dessinée.
     Box(
         modifier = Modifier
             .width(64.dp)
-            .height(32.dp)
-            .clip(shape)
-            .background(Color.White.copy(alpha = 0.08f))
+            .height(LAYER_TOUCH_TARGET)
             .semantics {
                 contentDescription = description
                 customActions = listOf(
@@ -797,17 +800,18 @@ private fun LayerOpacityPill(opacity: Float, onCommit: (Float) -> Unit) {
                         change.consume()
                         acc += amount
                         latest = LayerRowMath.opacityFromDrag(start, acc, widthPx)
-                        // Affichage limité à ~40 ms ; la valeur finale est toujours la dernière calculée.
+                        // Affichage limité ; la valeur finale est toujours la dernière calculée.
                         val now = change.uptimeMillis
-                        if (now - lastEmit >= 40L || latest <= 0f || latest >= 1f) {
+                        if (LayerRowMath.shouldEmitLive(lastEmit, now, latest)) {
                             lastEmit = now
                             live = latest
                         }
                     },
                     onDragEnd = {
-                        if (latest != currentOpacity) {
-                            live = latest
-                            currentCommit(latest)
+                        val value = LayerRowMath.commitValue(start, latest)
+                        if (value != null) {
+                            live = value
+                            currentCommit(value)
                         } else {
                             live = -1f
                         }
@@ -819,18 +823,27 @@ private fun LayerOpacityPill(opacity: Float, onCommit: (Float) -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier
-                .fillMaxHeight()
-                .fillMaxWidth(shown.coerceIn(0f, 1f))
-                .background(if (neutral) Color.White.copy(alpha = 0.06f) else EsquisseColors.StudioAccent.copy(alpha = 0.30f))
-                .align(Alignment.CenterStart),
-        )
-        Text(
-            stringResource(R.string.layer_opacity_pill, LayerRowMath.percent(shown)),
-            color = if (neutral) EsquisseColors.StudioMutedLight else EsquisseColors.StudioAccent,
-            fontSize = 12.sp,
-            maxLines = 1,
-        )
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(LAYER_CHIP_HEIGHT)
+                .clip(shape)
+                .background(Color.White.copy(alpha = 0.08f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(shown.coerceIn(0f, 1f))
+                    .background(if (neutral) Color.White.copy(alpha = 0.06f) else EsquisseColors.StudioAccent.copy(alpha = 0.30f))
+                    .align(Alignment.CenterStart),
+            )
+            Text(
+                stringResource(R.string.layer_opacity_pill, LayerRowMath.percent(shown)),
+                color = if (neutral) EsquisseColors.StudioMutedLight else EsquisseColors.StudioAccent,
+                fontSize = 12.sp,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -841,21 +854,26 @@ private fun LayerBlendMenu(mode: Int, showLabel: Boolean = false, onModeChange: 
     val description = stringResource(R.string.layer_blend_mode_format, modeLabel)
     Box {
         Box(
-            modifier = (if (showLabel) Modifier.fillMaxWidth().heightIn(min = 48.dp) else Modifier.heightIn(min = 32.dp).widthIn(max = 120.dp))
-                .clip(RoundedCornerShape(16.dp))
-                .then(if (showLabel) Modifier else Modifier.background(EsquisseColors.StudioAccent.copy(alpha = 0.14f)))
+            modifier = (if (showLabel) Modifier.fillMaxWidth() else Modifier.widthIn(max = 120.dp))
+                .heightIn(min = LAYER_TOUCH_TARGET)
                 .clickable(role = Role.Button) { open = true }
-                .then(if (showLabel) Modifier else Modifier.padding(horizontal = 10.dp))
                 .semantics { contentDescription = description },
             contentAlignment = if (showLabel) Alignment.CenterStart else Alignment.Center,
         ) {
-            Text(
-                if (showLabel) description else modeLabel,
-                color = EsquisseColors.StudioAccent,
-                fontSize = 12.sp,
-                maxLines = if (showLabel) 2 else 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            // Zone tactile de 48 dp ; la puce dessinée fait 32 dp.
+            Box(
+                modifier = (if (showLabel) Modifier else Modifier.height(LAYER_CHIP_HEIGHT).clip(RoundedCornerShape(16.dp))
+                    .background(EsquisseColors.StudioAccent.copy(alpha = 0.14f)).padding(horizontal = 10.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    if (showLabel) description else modeLabel,
+                    color = EsquisseColors.StudioAccent,
+                    fontSize = 12.sp,
+                    maxLines = if (showLabel) 2 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             BLEND_MODES.forEach { (value, label) ->
