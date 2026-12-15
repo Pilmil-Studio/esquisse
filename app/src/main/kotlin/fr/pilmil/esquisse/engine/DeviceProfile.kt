@@ -99,6 +99,121 @@ object DeviceClassifier {
             record.appVersion == appVersion && DeviceClass.fromId(record.deviceClass) != null
 }
 
+/**
+ * Paliers de capacité selon la mémoire totale rapportée par Android (inférieure à la mémoire nominale : environ
+ * 1,85 Go pour 2 Go annoncés, 3,7 Go pour 4, 5,5 Go pour 6, 7,5 Go pour 8, 11,2 Go pour 12). Orthogonaux à
+ * [DeviceClass], qui mesure la vitesse. Le palier [RAM_2G] est celui du repli et de l'appareil témoin : son plafond
+ * reste [MemoryBudget.MAX_BUDGET_BYTES] (200 Mio) quoi qu'il arrive.
+ *
+ * @property minTotalMemMib mémoire totale rapportée à partir de laquelle le palier s'applique.
+ * @property maxBudgetBytes plafond du budget mémoire total (appli, textures GPU et moteur).
+ * @property canvasSides côtés carrés de toile envisagés, du plus grand au plus petit (voir [MemoryBudget.calculate]).
+ * @property maxLayers nombre maximal de calques proposé (contrat pour l'interface ; le moteur n'en impose pas).
+ * @property advisedLayers seuil d'avertissement non bloquant, aligné sur `AtelierCapabilities`.
+ * @property maxGroupDepth profondeur maximale des groupes de calques imbriqués (évolution 19).
+ */
+enum class RamTier(
+    val id: String,
+    val minTotalMemMib: Long,
+    val maxBudgetBytes: Long,
+    val canvasSides: List<Int>,
+    val maxLayers: Int,
+    val advisedLayers: Int,
+    val maxGroupDepth: Int,
+) {
+    RAM_2G("2go", 0L, MemoryBudget.MAX_BUDGET_BYTES, listOf(2048), 24, 8, 4),
+    RAM_4G("4go", 3_328L, 320L * MemoryBudget.MIB, listOf(3072, 2048), 48, 16, 6),
+    RAM_6_8G("6-8go", 5_120L, 512L * MemoryBudget.MIB, listOf(4096, 3072, 2048), 100, 32, 8),
+    RAM_12G("12go-plus", 10_240L, 768L * MemoryBudget.MIB, listOf(4096, 3072, 2048), 200, 64, 8);
+
+    /** Plus grande toile carrée que le palier peut proposer (sous réserve du budget réel). */
+    val maxCanvasSide: Int get() = canvasSides.first()
+
+    /** Pic des tampons de composition de groupes : un tampon 256×256 RGBA8 par niveau d'imbrication. */
+    val groupBufferBytes: Long get() = maxGroupDepth.toLong() * GROUP_TILE_BYTES
+
+    companion object {
+        /** 256 × 256 pixels × 4 octets. */
+        const val GROUP_TILE_BYTES: Long = 256L * 256L * 4L
+
+        /** Palier selon la seule mémoire ; valeur absente, nulle ou négative : le plus modeste. */
+        fun fromTotalMem(totalMemBytes: Long?): RamTier {
+            val mib = (totalMemBytes ?: 0L) / MemoryBudget.MIB
+            return entries.lastOrNull { mib >= it.minTotalMemMib } ?: RAM_2G
+        }
+
+        /**
+         * Palier appliqué : celui de la mémoire, ramené à ce que la classe de vitesse autorise. Une classe inconnue
+         * ou modeste plafonne à [RAM_4G], standard à [RAM_6_8G] ; seule la classe puissante atteint [RAM_12G].
+         */
+        fun forDevice(totalMemBytes: Long?, deviceClass: DeviceClass?): RamTier {
+            val byMemory = fromTotalMem(totalMemBytes)
+            val byClass = when (deviceClass) {
+                DeviceClass.POWERFUL -> RAM_12G
+                DeviceClass.STANDARD -> RAM_6_8G
+                DeviceClass.MODEST, null -> RAM_4G
+            }
+            return if (byMemory.ordinal <= byClass.ordinal) byMemory else byClass
+        }
+    }
+}
+
+/** Capacités matérielles lues sur l'appareil, faute de quoi les options correspondantes restent fermées. */
+data class HardwareFeatures(
+    /** L'écran couvre une gamme large (Display P3). */
+    val wideColorGamutScreen: Boolean = false,
+    /** Le GPU sait dessiner dans une texture RGBA16F (GLES 3.2 déclaré). Vérifié à nouveau à l'init du rendu. */
+    val halfFloatRenderable: Boolean = false,
+)
+
+/**
+ * Ce que l'appareil débloque, calculé sans état ni accès Android. Les valeurs de [RamTier.RAM_2G] sont celles de
+ * l'appareil témoin (SM-T510). Les deux drapeaux de couleur disent seulement que l'option peut être proposée à
+ * l'utilisateur ; elle n'est jamais activée d'office.
+ */
+data class CapacityProfile(
+    val tier: RamTier,
+    val deviceClass: DeviceClass,
+    val maxLayers: Int,
+    val advisedLayers: Int,
+    val maxCanvasSide: Int,
+    val maxGroupDepth: Int,
+    /** Pic des tampons de groupes à la profondeur maximale. */
+    val groupBufferBytes: Long,
+    /** Mode couleur étendu 16 bits (RGBA16F) proposable : 6 Go et plus, hors classe modeste, GPU compatible. */
+    val extendedColor16Bit: Boolean,
+    /** Espace Display P3 proposable : 4 Go et plus, hors classe modeste, écran à gamme large. */
+    val displayP3: Boolean,
+) {
+    fun canAddLayer(currentCount: Int): Boolean = currentCount < maxLayers
+
+    fun allowsGroupDepth(depth: Int): Boolean = depth in 1..maxGroupDepth
+
+    companion object {
+        /** Une classe inconnue vaut « modeste » ; une mémoire inconnue vaut le palier le plus bas. */
+        fun resolve(
+            totalMemBytes: Long?,
+            deviceClass: DeviceClass?,
+            features: HardwareFeatures = HardwareFeatures(),
+        ): CapacityProfile {
+            val tier = RamTier.forDevice(totalMemBytes, deviceClass)
+            val resolvedClass = deviceClass ?: DeviceClass.MODEST
+            val notModest = resolvedClass != DeviceClass.MODEST
+            return CapacityProfile(
+                tier = tier,
+                deviceClass = resolvedClass,
+                maxLayers = tier.maxLayers,
+                advisedLayers = tier.advisedLayers,
+                maxCanvasSide = tier.maxCanvasSide,
+                maxGroupDepth = tier.maxGroupDepth,
+                groupBufferBytes = tier.groupBufferBytes,
+                extendedColor16Bit = notModest && tier >= RamTier.RAM_6_8G && features.halfFloatRenderable,
+                displayP3 = notModest && tier >= RamTier.RAM_4G && features.wideColorGamutScreen,
+            )
+        }
+    }
+}
+
 /** Micro-banc LZ4 du moteur (sans moteur ni handle). */
 object DeviceProfileBench {
     const val TILES = 4
@@ -120,6 +235,9 @@ object DeviceProfileBench {
  * préférences. Tant qu'elle n'est pas connue (premier lancement, banc en cours), la classe modeste s'applique.
  */
 object DeviceProfile {
+    /** `reqGlEsVersion` de GLES 3.2, qui impose les textures RGBA16F dessinables. */
+    private const val GLES_3_2 = 0x00030002
+
     /** À incrémenter si les seuils de [DeviceClassifier] changent : force un nouveau classement. */
     const val CLASS_VERSION = 1
 
@@ -133,6 +251,13 @@ object DeviceProfile {
     /** Classe à appliquer : [forced] (variante « mesure »), sinon la classe connue, sinon modeste. */
     fun sessionClass(forced: DeviceClass? = null): DeviceClass =
         forced ?: resolved ?: DeviceClass.MODEST
+
+    /**
+     * Capacités de l'appareil pour cette session : palier de mémoire, plafonds et options haut de gamme. Calcul
+     * léger, refait à chaque appel (la classe peut se préciser après le premier lancement) ; rien n'est persisté.
+     */
+    fun sessionCapacity(context: Context, forced: DeviceClass? = null): CapacityProfile =
+        CapacityProfile.resolve(readTotalMem(context), forced ?: resolved, readHardwareFeatures(context))
 
     /** Lance le classement une seule fois, sur un thread de fond de faible priorité. */
     fun startResolve(context: Context) {
@@ -169,13 +294,24 @@ object DeviceProfile {
         }
     }
 
+    private fun readTotalMem(context: Context): Long? = runCatching {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val info = ActivityManager.MemoryInfo()
+        am?.getMemoryInfo(info)
+        info.totalMem.takeIf { it > 0L }
+    }.getOrNull()
+
+    private fun readHardwareFeatures(context: Context): HardwareFeatures {
+        val wideGamut = runCatching { context.resources.configuration.isScreenWideColorGamut }.getOrDefault(false)
+        val glEsVersion = runCatching {
+            (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)
+                ?.deviceConfigurationInfo?.reqGlEsVersion
+        }.getOrNull() ?: 0
+        return HardwareFeatures(wideColorGamutScreen = wideGamut, halfFloatRenderable = glEsVersion >= GLES_3_2)
+    }
+
     private fun readInputs(context: Context, benchUs: Int?): DeviceInputs {
-        val totalMem = runCatching {
-            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            val info = ActivityManager.MemoryInfo()
-            am?.getMemoryInfo(info)
-            info.totalMem.takeIf { it > 0L }
-        }.getOrNull()
+        val totalMem = readTotalMem(context)
         val cores = runCatching { Runtime.getRuntime().availableProcessors() }.getOrNull()
         val freqs = runCatching {
             File("/sys/devices/system/cpu").listFiles { f -> f.name.matches(Regex("cpu\\d+")) }
