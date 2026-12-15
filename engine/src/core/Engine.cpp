@@ -300,6 +300,7 @@ void Engine::resetDocumentState() noexcept {
     }
     transform_ = TransformSession{};
     selection_ = SelectionDesc{};
+    refreshSelectionVeil();
     timelapseClose();
     assetSourceDir_.clear();
     atomicTileStore_.store(nullptr, std::memory_order_release);
@@ -3903,6 +3904,13 @@ int Engine::glInit() {
         }
         if (transform_.active) {
             transformSetupPreview();   // contexte recréé : aperçu et tuiles vidées sont à renvoyer
+        }
+        // Contexte recréé : la texture du voile hors sélection est à renvoyer.
+        veilBackendOn_ = false;
+        veilHasDesc_ = false;
+        refreshSelectionVeil(true);
+        if (transform_.active) {
+            veilFollowTransform();
         }
     }
     return ES_OK;

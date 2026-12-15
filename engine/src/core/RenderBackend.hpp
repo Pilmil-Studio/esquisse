@@ -205,6 +205,20 @@ public:
     // cov : 256×256 octets (ligne par ligne, tuile entière même au bord de la toile), nullptr = couverture 0.
     virtual void setSelectionTile(int tx, int ty, const std::uint8_t* cov) { (void)tx; (void)ty; (void)cov; }
 
+    // --- Voile hors sélection (affichage seul) ----------------------------------------------------------
+    // À l'affichage, la toile est assombrie (noir, opacité `alpha`) là où la couverture de sélection n'est pas totale :
+    // pixel' = pixel × (1 − alpha × (1 − couverture / 255)). Le contour progressif donne donc un voile progressif. Rien
+    // n'est écrit dans les calques ni dans les exports, et le voile ne dépasse pas la feuille. La couverture est celle
+    // de SelectionMask (même texture de tuiles que « peindre dans la sélection », mais indépendante : un trait ne la
+    // modifie pas). alpha <= 0 : pas de voile, texture libérée. Une tuile jamais fournie compte pour 0 (voilée).
+    // Implémentations par défaut : sans effet.
+    virtual void setSelectionVeil(float alpha) { (void)alpha; }
+    // cov : 256×256 octets (ligne par ligne, tuile entière même au bord de la toile), nullptr = couverture 0.
+    virtual void setVeilTile(int tx, int ty, const std::uint8_t* cov) { (void)tx; (void)ty; (void)cov; }
+    // Transformation affine en cours : la couverture suit le contenu (couverture'(p) = couverture(M⁻¹ p), échantillonnée
+    // en bilinéaire, 0 hors toile), avec la même convention que liftedSetTransform. nullptr = couverture telle quelle.
+    virtual void setVeilTransform(const float m[6]) { (void)m; }
+
     // --- Affichage --------------------------------------------------------------------------------
     // view : matrice 3×3 ligne par ligne, toile → écran. Compose : fond papier, below, active (+ wet avec le style
     // du trait), above, puis les tampons provisoires et prédits, à l'écran seulement (jamais dans wet ni active).

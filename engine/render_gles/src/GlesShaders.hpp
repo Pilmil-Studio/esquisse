@@ -518,6 +518,11 @@ uniform vec2 uLiftOrigin;         // pixels de toile
 uniform float uLiftTexel;         // pixels de toile par texel
 uniform vec4 uLiftInv;            // M⁻¹ : (a', b', c', d')
 uniform vec2 uLiftInvT;           // M⁻¹ : (tx', ty')
+uniform int uVeilMode;            // voile hors sélection : 0 aucun, 1 couverture au plus proche, 2 bilinéaire, 3 bilinéaire après M⁻¹
+uniform sampler2D uVeilTex;       // couverture R8, pleine toile (indépendante de uSelTex)
+uniform float uVeilAlpha;
+uniform vec4 uVeilInv;            // M⁻¹ : (a', b', c', d')
+uniform vec2 uVeilInvT;           // M⁻¹ : (tx', ty')
 
 in vec2 vUv;
 
@@ -593,6 +598,33 @@ vec4 sampleLift(vec2 c) {
     ivec2 i0 = ivec2(fl);
     vec4 top = mix(liftFetch(i0), liftFetch(i0 + ivec2(1, 0)), f.x);
     vec4 bot = mix(liftFetch(i0 + ivec2(0, 1)), liftFetch(i0 + ivec2(1, 1)), f.x);
+    return mix(top, bot, f.y);
+}
+
+float veilFetch(ivec2 p) {
+    ivec2 sz = textureSize(uVeilTex, 0);
+    if (p.x < 0 || p.y < 0 || p.x >= sz.x || p.y >= sz.y) {
+        return 0.0;
+    }
+    return texelFetch(uVeilTex, p, 0).r;
+}
+
+// Couverture de la sélection au pixel de toile c (centre en c + 0,5 si c est entier), 0 hors toile. Même bilinéaire
+// manuelle que sampleLift : pendant une transformation, le voile suit le contenu au même repère.
+float veilCoverage(vec2 c) {
+    if (uVeilMode == 3) {
+        c = vec2(uVeilInv.x * c.x + uVeilInv.z * c.y + uVeilInvT.x,
+                 uVeilInv.y * c.x + uVeilInv.w * c.y + uVeilInvT.y);
+    }
+    if (uVeilMode == 1) {
+        return veilFetch(ivec2(floor(c)));
+    }
+    vec2 t = c - 0.5;
+    vec2 fl = floor(t);
+    vec2 f = t - fl;
+    ivec2 i0 = ivec2(fl);
+    float top = mix(veilFetch(i0), veilFetch(i0 + ivec2(1, 0)), f.x);
+    float bot = mix(veilFetch(i0 + ivec2(0, 1)), veilFetch(i0 + ivec2(1, 1)), f.x);
     return mix(top, bot, f.y);
 }
 
@@ -682,6 +714,10 @@ void main() {
         if (gCov > 0.0) {
             col = mix(col, uGridColor.rgb, uGridColor.a * gCov);
         }
+    }
+
+    if (uVeilMode != 0) {
+        col *= 1.0 - uVeilAlpha * (1.0 - veilCoverage(canvasPos));
     }
 
     if (uGrayscale != 0) {

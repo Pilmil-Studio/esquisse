@@ -119,6 +119,10 @@ public:
     int transformCommit();
     int transformCancel();
     int transformActive() const noexcept { return transform_.active ? 1 : 0; }
+    // Voile hors sélection (affichage seul, jamais exporté) : alpha dans [0, 1], 0 = sans voile. Il utilise la couverture
+    // réelle de la sélection (contour progressif compris) et suit la transformation en cours, affine ou par maillage.
+    int setSelectionVeil(float alpha);
+    float selectionVeil() const noexcept { return veilAlpha_; }
     const SelectionDesc& selection() const noexcept { return selection_; }
 
     // --- Fichiers et rendu hors écran (v2) ---
@@ -411,6 +415,11 @@ private:
     void refreshBackendAfterTileEdits(std::uint32_t layerId, const std::vector<std::uint32_t>& packedTiles);
     void uploadTilesFromStore(std::uint32_t layerId, const std::vector<std::uint32_t>& packedTiles);
     bool transformSetupPreview();
+    // Voile hors sélection (EngineSelection.cpp)
+    void refreshSelectionVeil(bool force = false);
+    void veilUploadTile(int tx, int ty, SelectionMaskCache& cache);
+    void veilWarpMesh();
+    void veilFollowTransform();
     void transformRenderMeshPreview();
     void transformRestoreMeshPreview();
     void transformTeardownPreview();
@@ -499,6 +508,15 @@ private:
     // --- Sélection (v3) : description non persistée, et transformation en cours ---
     SelectionDesc selection_{};
     TransformSession transform_{};
+
+    // Voile hors sélection : opacité voulue, état côté rendu, sélection dont la couverture y est envoyée et tuiles
+    // possiblement non nulles (veilBox_), avec la nature de chaque tuile envoyée (0 vide, 1 pleine, 2 autre).
+    float veilAlpha_ = 0.0f;
+    bool veilBackendOn_ = false;
+    bool veilHasDesc_ = false;
+    SelectionDesc veilDesc_{};
+    CanvasRect veilBox_{};
+    std::unordered_map<std::uint32_t, std::uint8_t> veilTileKind_;
 
     // Peindre dans la sélection : copie de la sélection du trait en cours, son cache de masques (qui la référence),
     // et les tuiles déjà envoyées au rendu pour ce trait.
