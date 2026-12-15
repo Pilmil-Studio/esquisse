@@ -6,12 +6,15 @@
 #include <memory>
 #include <vector>
 
+#include "tiles/TileConstants.hpp"
+
 namespace esquisse {
 
 // Bloc alloué dans l'arène compressée.
 struct ArenaBlock {
     std::unique_ptr<std::uint8_t[]> data;
-    std::uint32_t dataSize = 0; // Taille utile (compressée ou brute 256 Ko)
+    std::uint32_t dataSize = 0; // Taille utile (compressée ou brute)
+    std::uint32_t rawBytes = static_cast<std::uint32_t>(kTileBytes); // Taille de la tuile en clair (256 Ko ou 64 Ko)
     std::uint8_t sizeClass = 0; // Indice de classe [0..5]
     bool compressed = false;
 
@@ -39,21 +42,23 @@ public:
     CompressedArena(CompressedArena&&) = delete;
     CompressedArena& operator=(CompressedArena&&) = delete;
 
-    // Compresse (ou stocke brut si > 128 Ko) une tuile de kTileBytes octets.
-    ArenaBlock store(const std::uint8_t* pixels);
+    // Compresse une tuile de `bytes` octets (kTileBytes ou kMaskTileBytes). Stockage brut si la compression
+    // dépasse 128 Ko (tuile RGBA) ou ne fait pas gagner de place (tuile de masque).
+    ArenaBlock store(const std::uint8_t* pixels, std::size_t bytes = kTileBytes);
 
     // Libère un bloc et le replace dans la liste libre de sa classe.
     void release(ArenaBlock& block) noexcept;
 
-    // Décompresse (ou copie si brut) le bloc dans outPixels (kTileBytes octets).
+    // Décompresse (ou copie si brut) le bloc dans outPixels (block.rawBytes octets).
     bool read(const ArenaBlock& block, std::uint8_t* outPixels) const noexcept;
 
     // Exporte les octets utiles du bloc (pour écriture vers ColdStorage).
     void exportPayload(const ArenaBlock& block, std::vector<std::uint8_t>& out) const;
 
-    // Décompresse un bloc issu de ColdStorage dans outPixels (kTileBytes octets).
+    // Décompresse un bloc issu de ColdStorage dans outPixels (`bytes` octets).
     static bool decompressPayload(const std::vector<std::uint8_t>& payload,
-                                  std::uint8_t* outPixels) noexcept;
+                                  std::uint8_t* outPixels,
+                                  std::size_t bytes = kTileBytes) noexcept;
 
     std::size_t budgetBytes() const noexcept { return budgetBytes_; }
     std::size_t usedBytes() const noexcept { return usedBytes_; }

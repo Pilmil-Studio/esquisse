@@ -17,6 +17,11 @@ inline TileKey makeTileKey(std::uint16_t layer, std::uint16_t tx, std::uint16_t 
 inline constexpr TileKey kLayerMaskPlane = TileKey{1} << 48;
 inline constexpr bool isLayerMaskKey(TileKey key) noexcept { return (key & kLayerMaskPlane) != 0; }
 
+// Plan de masque 8 bits (évolution 19) : une tuile = 256 x 256 octets (kMaskTileBytes), 255 = révélé.
+// Distinct du plan hérité ci-dessus (RGBA, 256 Ko) : isLayerMaskKey() ne le reconnaît pas.
+inline constexpr TileKey kLayerMask8Plane = TileKey{1} << 49;
+inline constexpr bool isLayerMask8Key(TileKey key) noexcept { return (key & kLayerMask8Plane) != 0; }
+
 // Stockage froid des tuiles déjà compressées (blocs opaques pour lui).
 class ColdStorage {
 public:
