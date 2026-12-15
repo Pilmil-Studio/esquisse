@@ -33,6 +33,13 @@ enum class BlendMode : std::int32_t {
     SoftLight = 8,
     Hue = 9,
     Color = 10,
+    // Évolution 19 (W3C Compositing Level 1) : valeurs identiques aux constantes ES_BLEND_*.
+    ColorBurn = 11,
+    HardLight = 12,
+    Difference = 13,
+    Exclusion = 14,
+    Saturation = 15,
+    Luminosity = 16,
 };
 
 // Options d'affichage (n'affectent jamais les pixels du document).

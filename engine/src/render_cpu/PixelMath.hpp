@@ -377,6 +377,78 @@ inline void blendColor(std::uint8_t* dst, std::uint8_t sr, std::uint8_t sg,
     });
 }
 
+/// Densité couleur + (ColorBurn, W3C) : 1 si Cb = 1, sinon 0 si Cs = 0, sinon 1 - min(1, (1 - Cb) / Cs).
+/// Cb vaut exactement 1 quand le prémultiplié égale l'alpha (rapport d'entiers) ; le seuil 0,9999 tient lieu
+/// d'égalité (le plus proche voisin de 1 en 8 bits est 1 - 1/255) et reste identique côté GLSL.
+inline void blendColorBurn(std::uint8_t* dst, std::uint8_t sr, std::uint8_t sg,
+                           std::uint8_t sb, std::uint8_t sa) noexcept {
+    blendNonSep(dst, sr, sg, sb, sa, [](const float cb[3], const float cs[3], float b[3]) {
+        for (int i = 0; i < 3; ++i) {
+            if (cb[i] >= 0.9999f) b[i] = 1.0f;
+            else if (cs[i] <= 0.0f) b[i] = 0.0f;
+            else b[i] = 1.0f - std::min(1.0f, (1.0f - cb[i]) / cs[i]);
+        }
+    });
+}
+
+/// Lumière crue (HardLight, W3C) : Cs <= 0,5 -> Produit(Cb, 2 Cs) ; sinon Superposition(Cb, 2 Cs - 1).
+inline void blendHardLight(std::uint8_t* dst, std::uint8_t sr, std::uint8_t sg,
+                           std::uint8_t sb, std::uint8_t sa) noexcept {
+    blendNonSep(dst, sr, sg, sb, sa, [](const float cb[3], const float cs[3], float b[3]) {
+        for (int i = 0; i < 3; ++i) {
+            if (cs[i] <= 0.5f) {
+                b[i] = cb[i] * 2.0f * cs[i];
+            } else {
+                const float s2 = 2.0f * cs[i] - 1.0f;
+                b[i] = cb[i] + s2 - cb[i] * s2;
+            }
+        }
+    });
+}
+
+/// Différence (W3C) : |Cb - Cs|.
+inline void blendDifference(std::uint8_t* dst, std::uint8_t sr, std::uint8_t sg,
+                            std::uint8_t sb, std::uint8_t sa) noexcept {
+    blendNonSep(dst, sr, sg, sb, sa, [](const float cb[3], const float cs[3], float b[3]) {
+        for (int i = 0; i < 3; ++i) {
+            b[i] = std::abs(cb[i] - cs[i]);
+        }
+    });
+}
+
+/// Exclusion (W3C) : Cb + Cs - 2 Cb Cs.
+inline void blendExclusion(std::uint8_t* dst, std::uint8_t sr, std::uint8_t sg,
+                           std::uint8_t sb, std::uint8_t sa) noexcept {
+    blendNonSep(dst, sr, sg, sb, sa, [](const float cb[3], const float cs[3], float b[3]) {
+        for (int i = 0; i < 3; ++i) {
+            b[i] = cb[i] + cs[i] - 2.0f * cb[i] * cs[i];
+        }
+    });
+}
+
+/// Saturation (W3C) : SetLum(SetSat(Cb, Sat(Cs)), Lum(Cb)).
+inline void blendSaturation(std::uint8_t* dst, std::uint8_t sr, std::uint8_t sg,
+                            std::uint8_t sb, std::uint8_t sa) noexcept {
+    blendNonSep(dst, sr, sg, sb, sa, [](const float cb[3], const float cs[3], float b[3]) {
+        b[0] = cb[0];
+        b[1] = cb[1];
+        b[2] = cb[2];
+        blendSetSat(b[0], b[1], b[2], blendSat(cs[0], cs[1], cs[2]));
+        blendSetLum(b[0], b[1], b[2], blendLum(cb[0], cb[1], cb[2]));
+    });
+}
+
+/// Luminosité (W3C) : SetLum(Cb, Lum(Cs)).
+inline void blendLuminosity(std::uint8_t* dst, std::uint8_t sr, std::uint8_t sg,
+                            std::uint8_t sb, std::uint8_t sa) noexcept {
+    blendNonSep(dst, sr, sg, sb, sa, [](const float cb[3], const float cs[3], float b[3]) {
+        b[0] = cb[0];
+        b[1] = cb[1];
+        b[2] = cb[2];
+        blendSetLum(b[0], b[1], b[2], blendLum(cs[0], cs[1], cs[2]));
+    });
+}
+
 /// Fusion selon BlendMode sur pixels RGBA8 prémultipliés.
 inline void blendMode(BlendMode mode, std::uint8_t* dst, std::uint8_t sr, std::uint8_t sg,
                       std::uint8_t sb, std::uint8_t sa) noexcept {
@@ -413,6 +485,24 @@ inline void blendMode(BlendMode mode, std::uint8_t* dst, std::uint8_t sr, std::u
         break;
     case BlendMode::Color:
         blendColor(dst, sr, sg, sb, sa);
+        break;
+    case BlendMode::ColorBurn:
+        blendColorBurn(dst, sr, sg, sb, sa);
+        break;
+    case BlendMode::HardLight:
+        blendHardLight(dst, sr, sg, sb, sa);
+        break;
+    case BlendMode::Difference:
+        blendDifference(dst, sr, sg, sb, sa);
+        break;
+    case BlendMode::Exclusion:
+        blendExclusion(dst, sr, sg, sb, sa);
+        break;
+    case BlendMode::Saturation:
+        blendSaturation(dst, sr, sg, sb, sa);
+        break;
+    case BlendMode::Luminosity:
+        blendLuminosity(dst, sr, sg, sb, sa);
         break;
     }
 }

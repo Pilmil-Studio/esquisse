@@ -136,6 +136,12 @@ BlendMode toBlendModeLocal(int mode) noexcept {
     case ES_BLEND_SOFT_LIGHT: return BlendMode::SoftLight;
     case ES_BLEND_HUE: return BlendMode::Hue;
     case ES_BLEND_COLOR: return BlendMode::Color;
+    case ES_BLEND_COLOR_BURN: return BlendMode::ColorBurn;
+    case ES_BLEND_HARD_LIGHT: return BlendMode::HardLight;
+    case ES_BLEND_DIFFERENCE: return BlendMode::Difference;
+    case ES_BLEND_EXCLUSION: return BlendMode::Exclusion;
+    case ES_BLEND_SATURATION: return BlendMode::Saturation;
+    case ES_BLEND_LUMINOSITY: return BlendMode::Luminosity;
     default: return BlendMode::Normal;
     }
 }
