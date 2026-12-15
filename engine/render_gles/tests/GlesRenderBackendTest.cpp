@@ -1307,6 +1307,106 @@ TEST_F(GlesRenderBackendTest, BlendModesScreenOverlayDarkenLightenAndClipBaseMat
     }
 }
 
+// Évolution 19, étape 1 : modes 6 à 16 (Densité couleur -, Addition, Lumière douce, Teinte, Couleur et les six modes
+// W3C ajoutés) sur une grille (Cb, Cs, alpha_b, alpha_s) : dessous et source de 60 combinaisons chacun, 2×2 pixels par
+// couple, opacité 1 et sans écrêtage (aucune quantification intermédiaire côté CPU : les deux moteurs lisent les mêmes
+// octets). Tolérance identique à celle des autres tests de modes de ce fichier. compositeTile puis finalTileApply.
+TEST_F(GlesRenderBackendTest, BlendModesSixToSixteenOnGridMatchCpu) {
+    constexpr int kW = 128;
+    constexpr int kH = 128;
+    ASSERT_TRUE(gles_->init(kW, kH));
+    CpuRenderBackend cpu;
+    ASSERT_TRUE(cpu.init(kW, kH));
+    cpu.setScreenSize(kW, kH);
+
+    const int palette[12][3] = {{0, 0, 0},     {255, 255, 255}, {255, 0, 0},   {0, 255, 0},
+                                {0, 0, 255},   {128, 128, 128}, {127, 127, 127}, {200, 60, 30},
+                                {30, 160, 220}, {255, 128, 0},   {10, 10, 10},   {90, 200, 140}};
+    const int alphas[5] = {0, 1, 96, 200, 255};
+    auto premul = [](int v, int a) { return static_cast<std::uint8_t>((v * a + 127) / 255); };
+
+    // x : (couleur de la source, alpha de la source) ; y : (couleur du dessous, alpha du dessous).
+    std::vector<std::uint8_t> baseTile(kTileBytes, 0);
+    std::vector<std::uint8_t> topTile(kTileBytes, 0);
+    for (int y = 0; y < kH; ++y) {
+        for (int x = 0; x < kW; ++x) {
+            const int gx = x / 2;
+            const int gy = y / 2;
+            if (gx >= 60 || gy >= 60) {
+                continue;
+            }
+            const std::size_t idx = (static_cast<std::size_t>(y) * kTileWidth + static_cast<std::size_t>(x)) * 4u;
+            const int* cs = palette[gx / 5];
+            const int as = alphas[gx % 5];
+            const int* cb = palette[gy / 5];
+            const int ab = alphas[gy % 5];
+            topTile[idx + 0] = premul(cs[0], as);
+            topTile[idx + 1] = premul(cs[1], as);
+            topTile[idx + 2] = premul(cs[2], as);
+            topTile[idx + 3] = static_cast<std::uint8_t>(as);
+            baseTile[idx + 0] = premul(cb[0], ab);
+            baseTile[idx + 1] = premul(cb[1], ab);
+            baseTile[idx + 2] = premul(cb[2], ab);
+            baseTile[idx + 3] = static_cast<std::uint8_t>(ab);
+        }
+    }
+
+    OffscreenTarget target;
+    ASSERT_TRUE(target.create(kW, kH));
+    const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+
+    for (int m = static_cast<int>(BlendMode::ColorDodge); m <= static_cast<int>(BlendMode::Luminosity); ++m) {
+        const BlendMode mode = static_cast<BlendMode>(m);
+        for (int useFinal = 0; useFinal < 2; ++useFinal) {
+            gles_->beginComposite(RenderBackend::Composite::Below);
+            cpu.beginComposite(RenderBackend::Composite::Below);
+            if (useFinal == 0) {
+                gles_->compositeTile(RenderBackend::Composite::Below, 0, 0, baseTile.data(), 1.0f, BlendMode::Normal, nullptr);
+                cpu.compositeTile(RenderBackend::Composite::Below, 0, 0, baseTile.data(), 1.0f, BlendMode::Normal, nullptr);
+                gles_->compositeTile(RenderBackend::Composite::Below, 0, 0, topTile.data(), 1.0f, mode, nullptr);
+                cpu.compositeTile(RenderBackend::Composite::Below, 0, 0, topTile.data(), 1.0f, mode, nullptr);
+                gles_->endComposite(RenderBackend::Composite::Below);
+                cpu.endComposite(RenderBackend::Composite::Below);
+            } else {
+                gles_->compositeTile(RenderBackend::Composite::Below, 0, 0, baseTile.data(), 1.0f, BlendMode::Normal, nullptr);
+                cpu.compositeTile(RenderBackend::Composite::Below, 0, 0, baseTile.data(), 1.0f, BlendMode::Normal, nullptr);
+                gles_->endComposite(RenderBackend::Composite::Below);
+                cpu.endComposite(RenderBackend::Composite::Below);
+                gles_->setFinalMode(true);
+                cpu.setFinalMode(true);
+                gles_->finalTileBegin(0, 0);
+                cpu.finalTileBegin(0, 0);
+                gles_->finalTileApply(topTile.data(), 1.0f, mode, nullptr);
+                cpu.finalTileApply(topTile.data(), 1.0f, mode, nullptr);
+                gles_->finalTileEnd();
+                cpu.finalTileEnd();
+            }
+
+            glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+            glViewport(0, 0, kW, kH);
+            gles_->present(identity, CanvasRect{}, nullptr, 0);
+            cpu.present(identity, CanvasRect{}, nullptr, 0);
+
+            const auto glScreen = target.readTopDown();
+            int worst = 0;
+            std::size_t worstAt = 0;
+            for (std::size_t i = 0; i < glScreen.size(); ++i) {
+                const int diff = std::abs(static_cast<int>(glScreen[i]) - static_cast<int>(cpu.screen()[i]));
+                if (diff > worst) {
+                    worst = diff;
+                    worstAt = i;
+                }
+            }
+            EXPECT_LE(worst, 2) << "mode=" << m << " final=" << useFinal << " octet=" << worstAt;
+
+            if (useFinal == 1) {
+                gles_->setFinalMode(false);
+                cpu.setFinalMode(false);
+            }
+        }
+    }
+}
+
 // Liseré aquarelle : un trait de couleur unie qui repasse sur lui-même ne doit pas changer la teinte des
 // pixels de bord. Tolérance = demi-pas de quantification du prémultiplié ramené en non-prémultiplié (255 / alpha).
 // Renvoie le pire dépassement (en octets) sur les pixels d'alpha > 0,02 ; <= 0 si tout est dans la tolérance.

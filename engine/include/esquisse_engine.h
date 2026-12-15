@@ -21,7 +21,9 @@ enum {
     ES_ERR_CORRUPTED = -3,
     ES_ERR_ARGUMENT = -4,
     ES_ERR_UNSUPPORTED = -5,   /* configuration pas encore gérée (voir es_layer_set_props) */
-    ES_ERR_STATE = -6          /* appel dans le mauvais état (pas de document, pas de rendu prêt...) */
+    ES_ERR_STATE = -6,         /* appel dans le mauvais état (pas de document, pas de rendu prêt...) */
+    ES_ERR_LIMIT = -7          /* v7 : profondeur de groupes ou nombre de calques au-delà des limites de l'appareil ;
+                                  le document n'est pas modifié */
 };
 
 enum { ES_BRUSH_PENCIL = 0, ES_BRUSH_PEN = 1, ES_BRUSH_BRUSH = 2, ES_BRUSH_ERASER = 3 };
@@ -411,6 +413,13 @@ int  es_set_perf_profile(es_engine* e, const es_perf_profile* p);
 /* Micro-banc : compresse `tiles` tuiles synthétiques 256×256×4 (mi-trait, mi-vide) en LZ4 et renvoie la durée en
    microsecondes (0 si tiles <= 0). Ne dépend d'aucun moteur ; appelable depuis n'importe quel thread. */
 int  es_bench_lz4(int tiles);
+
+/* --- v7, groupes et masques (évolution 19) ------------------------------------------------------- */
+/* Modes de fusion W3C Compositing Level 1 ajoutés (§3.4) : les valeurs 0 à 10 ci-dessus restent inchangées.
+   ES_BLEND_PASS_THROUGH (Transmettre) ne vaut que pour un groupe : sur un calque, es_layer_set_props renvoie
+   ES_ERR_ARGUMENT. Codes d'erreur : ES_ERR_LIMIT (-7), en tête de fichier. */
+enum { ES_BLEND_COLOR_BURN = 11, ES_BLEND_HARD_LIGHT = 12, ES_BLEND_DIFFERENCE = 13, ES_BLEND_EXCLUSION = 14,
+       ES_BLEND_SATURATION = 15, ES_BLEND_LUMINOSITY = 16, ES_BLEND_PASS_THROUGH = 32 };
 
 #ifdef __cplusplus
 }
