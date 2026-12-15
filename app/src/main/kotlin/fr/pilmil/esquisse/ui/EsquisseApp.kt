@@ -282,6 +282,12 @@ fun EsquisseApp(
                 thumbVersion = thumbVersion,
                 onThumbnailGenerated = { thumbVersion++ },
                 onSelectCarnet = { id -> activeCarnetId = id },
+                onResumeCarnet = { carnetId ->
+                    scope.launch {
+                        val sheet = sheetOps.activeSheet(carnetId)
+                        if (sheet != null) openFeuillet(sheet)
+                    }
+                },
                 onOpenFeuillet = { feuillet -> openFeuillet(feuillet) },
                 onCreateQuickFeuillet = { carnetId, w, h ->
                     scope.launch {
@@ -509,13 +515,19 @@ fun EsquisseApp(
 
         AppRoute.CANVAS -> {
             val activeFeuillet = remember(carnets, activeCarnetId, activeFeuilletId) {
-                carnets.firstOrNull { it.meta.id == activeCarnetId }
-                    ?.feuillets?.firstOrNull { it.meta.id == activeFeuilletId }
-                    ?: repository.findFeuillet(activeCarnetId, activeFeuilletId)
+                sheetForCanvas(repository, carnets, activeCarnetId, activeFeuilletId)
             }
             if (activeFeuillet == null) {
                 route = AppRoute.GALLERY
                 return
+            }
+            // Le feuillet demandé a disparu (variante supprimée) : le repli du carnet devient le feuillet courant.
+            LaunchedEffect(activeFeuillet.meta.id) {
+                if (activeFeuilletId != activeFeuillet.meta.id) {
+                    activeFeuilletId = activeFeuillet.meta.id
+                    sheetOps.setActiveSheet(activeFeuillet)
+                    prefsStore.setLastOpenedFeuillet(activeFeuillet.carnetId, activeFeuillet.meta.id)
+                }
             }
 
             SketchScreen(
@@ -665,3 +677,17 @@ fun EsquisseApp(
         }
     }
 }
+
+/**
+ * Feuillet à afficher sur la toile : celui demandé ; s'il a disparu (variante supprimée), celui que le carnet
+ * rouvre, c'est-à-dire le dernier ouvert ou adopté, avec repli vers l'original. Rien : retour à la galerie.
+ */
+internal fun sheetForCanvas(
+    repository: LibraryRepository,
+    carnets: List<CarnetEntry>,
+    carnetId: String,
+    feuilletId: String,
+): FeuilletEntry? =
+    carnets.firstOrNull { it.meta.id == carnetId }?.feuillets?.firstOrNull { it.meta.id == feuilletId && it.dir.isDirectory }
+        ?: repository.findFeuillet(carnetId, feuilletId)
+        ?: carnetId.takeIf { it.isNotBlank() }?.let(repository::activeFeuillet)

@@ -21,6 +21,7 @@ import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.engine.EsquisseEngine
 import fr.pilmil.esquisse.engine.HistoryMarker
 import fr.pilmil.esquisse.export.BandSource
+import fr.pilmil.esquisse.export.ExportPaper
 import fr.pilmil.esquisse.export.HeadlessSheetBands
 import fr.pilmil.esquisse.export.MediaStoreSaver
 import fr.pilmil.esquisse.export.PdfNotebookExporter
@@ -700,11 +701,13 @@ class AtelierController(
     fun export(format: ExportFormat, withPaper: Boolean = true) {
         val out = File(exportDir(), "${safeName()}_${System.currentTimeMillis() % 100000}.${format.ext}")
         busyLabel = str(R.string.busy_export)
+        // Papier et grain du PNG selon la règle commune aux exports (même grain que l'écran et le PDF, aucun en transparent).
+        val pngPaper = ExportPaper.forPng(feuillet.meta.copy(paperColorArgb = paperArgb, paperGrain = paperGrain), withPaper)
         view.runOnEngine { e ->
             val rc = when (format) {
                 ExportFormat.ORA -> e.exportOra(out.absolutePath)
                 ExportFormat.PSD -> e.exportPsd(out.absolutePath)
-                ExportFormat.PNG -> e.exportPng(out.absolutePath, withPaper)
+                ExportFormat.PNG -> exportPng(e, out, pngPaper)
                 ExportFormat.JPG -> e.exportJpg(out.absolutePath, 92)
             }
             postMain {
@@ -716,6 +719,16 @@ class AtelierController(
                     report(if (rc >= 0) EsquisseConstants.ES_ERR_IO else rc)
                 }
             }
+        }
+    }
+
+    /** Le moteur lit le papier dans ses réglages de présentation : sans niveaux de gris ni quadrillage, puis on les rétablit. */
+    private fun exportPng(e: EsquisseEngine, out: File, paper: ExportPaper.Options): Int {
+        e.setPresentOptions(paper.paperArgb, paper.grain, false, 0, 0f, 0)
+        return try {
+            e.exportPng(out.absolutePath, paper.withPaper)
+        } finally {
+            applyTo(e)
         }
     }
 
