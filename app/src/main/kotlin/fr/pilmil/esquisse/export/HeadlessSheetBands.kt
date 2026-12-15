@@ -1,11 +1,12 @@
 package fr.pilmil.esquisse.export
 
+import fr.pilmil.esquisse.atelier.DisplayOptions
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.engine.EsquisseEngine
 import fr.pilmil.esquisse.engine.EsquisseFiles
 import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.library.LibraryRepository
-import fr.pilmil.esquisse.library.PaperTexture
+import fr.pilmil.esquisse.library.FeuilletMeta
 import fr.pilmil.esquisse.library.SheetOrganizer
 import fr.pilmil.esquisse.library.groupHiddenLayerIds
 import kotlin.math.roundToInt
@@ -30,8 +31,8 @@ class HeadlessSheetBands(private val sheet: FeuilletEntry) : BandSource {
             }
             val meta = sheet.meta
             it.layerSetGroupHidden(meta.layerFolders.groupHiddenLayerIds())
-            val grain = meta.paperGrain.takeIf { value -> value >= 0f } ?: PaperTexture.DRAWING.grain
-            it.setPresentOptions(meta.paperColorArgb, grain, false, 0, 0f, 0)
+            val paper = ExportPaper.forPdf(meta)
+            it.setPresentOptions(paper.paperArgb, paper.grain, false, 0, 0f, 0)
             engine = it
         }
         try {
@@ -64,4 +65,27 @@ class HeadlessSheetBands(private val sheet: FeuilletEntry) : BandSource {
             return SheetOrganizer.order(repo.listFeuillets(carnetId), meta.sheetSort, meta.sheetOrder)
         }
     }
+}
+
+/**
+ * Papier d'un feuillet à l'export : mêmes couleur et grain que l'écran (`AtelierController`), sans les aides
+ * d'affichage (niveaux de gris, quadrillage). Une seule règle pour le grain, partagée par tous les exports.
+ *
+ * - PDF : toujours le papier teinté et grainé, le moteur rendant les bandes avec fond de papier.
+ * - PNG avec papier : image opaque, grain compris ; PNG sans papier : transparent, donc aucun grain
+ *   (le grain n'existe que dans le fond de papier).
+ */
+object ExportPaper {
+    /** Réglage de présentation envoyé au moteur avant l'export. */
+    data class Options(val paperArgb: Int, val grain: Float, val withPaper: Boolean)
+
+    /** Grain du feuillet : valeur enregistrée, ou celle de l'écran par défaut quand rien n'est enregistré (< 0). */
+    fun grain(storedGrain: Float): Float =
+        if (storedGrain < 0f) DisplayOptions.PAPER_GRAIN else storedGrain.coerceAtMost(1f)
+
+    fun forPdf(meta: FeuilletMeta): Options = Options(meta.paperColorArgb, grain(meta.paperGrain), withPaper = true)
+
+    fun forPng(meta: FeuilletMeta, withPaper: Boolean): Options =
+        if (withPaper) Options(meta.paperColorArgb, grain(meta.paperGrain), withPaper = true)
+        else Options(meta.paperColorArgb, 0f, withPaper = false)
 }
