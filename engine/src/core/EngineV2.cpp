@@ -2773,7 +2773,10 @@ int Engine::importDocument(const char* srcPath, const char* destDir, int canvasM
                     "Toile réduite de " + std::to_string(srcW_) + "x" + std::to_string(srcH_) +
                     " à " + std::to_string(dstW_) + "x" + std::to_string(dstH_));
             }
-            store_ = std::make_unique<TileStore>(64u, 16u * 1024u * 1024u, nullptr);
+            if (tempDir_.create(dir_, ".import-cache-") &&
+                cold_.open(detail::joinPath(tempDir_.path, "tiles.pack")) == DocStatus::Ok) {
+                store_ = std::make_unique<TileStore>(64u, 16u * 1024u * 1024u, &cold_);
+            }
         }
 
         formats::TileSink* beginLayer(const formats::OraLayerImport& meta) override {
@@ -2816,9 +2819,8 @@ int Engine::importDocument(const char* srcPath, const char* destDir, int canvasM
         }
 
         int writeDocument() {
-            if (dstW_ <= 0 || dstH_ <= 0 || !store_) {
-                return ES_ERR_CORRUPTED;
-            }
+            if (dstW_ <= 0 || dstH_ <= 0) return ES_ERR_CORRUPTED;
+            if (!store_) return ES_ERR_IO;
             if (std::none_of(layers_.begin(), layers_.end(), [](const LayerState& node) {
                     return !node.isGroup();
                 })) {
@@ -2834,9 +2836,6 @@ int Engine::importDocument(const char* srcPath, const char* destDir, int canvasM
             ::unlink(detail::joinPath(dir_, "journal.bin").c_str());
 
             {
-                TilePack tp;
-                if (tp.open(detail::joinPath(dir_, "tiles.pack")) != DocStatus::Ok) return ES_ERR_IO;
-                tp.close();
                 TilePack up;
                 if (up.open(detail::joinPath(dir_, "undo.pack")) != DocStatus::Ok) return ES_ERR_IO;
                 up.close();
@@ -2848,29 +2847,24 @@ int Engine::importDocument(const char* srcPath, const char* destDir, int canvasM
             std::sort(dirtyKeys_.begin(), dirtyKeys_.end());
             dirtyKeys_.erase(std::unique(dirtyKeys_.begin(), dirtyKeys_.end()), dirtyKeys_.end());
 
-            std::vector<DirtyTile> dirtyTiles;
-            dirtyTiles.reserve(dirtyKeys_.size());
-            std::vector<std::uint8_t> tileBuf(kTileBytes);
-            for (const TileKey key : dirtyKeys_) {
-                if (store_->state(key) == TileState::Empty) {
-                    continue;
-                }
-                if (!store_->read(key, tileBuf.data())) return ES_ERR_IO;
-                DirtyTile dt;
-                dt.key = key;
-                compressTileForCheckpoint(tileBuf.data(), tileBytes(key), compressScratch_, dt.block);
-                dirtyTiles.push_back(std::move(dt));
-            }
-
             DocState base;
             base.canvas_width = static_cast<std::uint32_t>(dstW_);
             base.canvas_height = static_cast<std::uint32_t>(dstH_);
             base.layers = layers_;
             base.pack_filename = "tiles.pack";
 
-            DocState committed;
-            const DocStatus st = Checkpointer::run(dir_, base, 0, dirtyTiles, committed);
-            return (st == DocStatus::Ok) ? ES_OK : ES_ERR_IO;
+            TilePack pack;
+            if (pack.open(detail::joinPath(dir_, base.pack_filename)) != DocStatus::Ok) return ES_ERR_IO;
+            std::vector<std::uint8_t> tileBuf(kTileBytes), block;
+            for (const TileKey key : dirtyKeys_) {
+                if (store_->state(key) == TileState::Empty) continue;
+                if (!store_->read(key, tileBuf.data())) return ES_ERR_IO;
+                compressTileForCheckpoint(tileBuf.data(), tileBytes(key), compressScratch_, block);
+                base.tile_index.emplace(key, pack.put(key, block));
+            }
+            if (pack.flush() != DocStatus::Ok) return ES_ERR_IO;
+            pack.close();
+            return saveDocStateAtomic(dir_, base) == DocStatus::Ok ? ES_OK : ES_ERR_IO;
         }
 
         const std::vector<std::string>& warnings() const noexcept { return warnings_; }
@@ -2982,6 +2976,8 @@ int Engine::importDocument(const char* srcPath, const char* destDir, int canvasM
         std::vector<LayerState> layers_;
         std::vector<TileKey> dirtyKeys_;
         std::vector<std::string> warnings_;
+        TempDirGuard tempDir_;
+        TilePack cold_;
         std::unique_ptr<TileStore> store_;
         std::unique_ptr<StoreLayerTileSink> curSink_;
         std::vector<std::uint8_t> compressScratch_;
