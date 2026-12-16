@@ -71,6 +71,15 @@ object EsquisseConstants {
     const val NODE_LAYER = 0
     const val NODE_GROUP = 1
 
+    // es_layer_mask_add : mode initial du masque
+    const val MASK_REVEAL_ALL = 0
+    const val MASK_HIDE_ALL = 1
+    const val MASK_FROM_SELECTION = 2
+
+    // es_edit_target_* : ce que reçoivent le pinceau, la gomme et le remplissage
+    const val TARGET_PIXELS = 0
+    const val TARGET_MASK = 1
+
     const val SYM_NONE = 0
     const val SYM_VERTICAL = 1
     const val SYM_HORIZONTAL = 2
@@ -611,6 +620,37 @@ class EsquisseEngine(
     fun groupSetExpanded(id: Int, expanded: Boolean): Int =
         callInt { nativeGroupSetExpanded(it, id, if (expanded) 1 else 0) }
 
+    // ---- v7 : masques de fusion 8 bits et cible d'édition (évolution 19, §4) ----
+
+    /** Ajoute un masque (calque ou groupe) ; [mode] : `MASK_*`. `ES_ERR_STATE` s'il existe déjà. */
+    fun maskAdd(nodeId: Int, mode: Int): Int = callInt { nativeMaskAdd(it, nodeId, mode) }
+
+    /** [apply] : cuit le masque dans les pixels (calque seulement) ; sinon le jette. */
+    fun maskRemove(nodeId: Int, apply: Boolean): Int = callInt { nativeMaskRemove(it, nodeId, if (apply) 1 else 0) }
+
+    fun maskInvert(nodeId: Int): Int = callInt { nativeMaskInvert(it, nodeId) }
+
+    fun maskSetEnabled(nodeId: Int, enabled: Boolean): Int =
+        callInt { nativeMaskSetEnabled(it, nodeId, if (enabled) 1 else 0) }
+
+    /**
+     * Miniature du masque en niveaux de gris (1 octet par pixel, 255 = révélé) dans [out], qui doit contenir au moins
+     * `maxSide * maxSide` octets ; renvoie (largeur, hauteur) ou null en cas d'erreur (dont l'absence de masque).
+     */
+    fun maskThumbnail(nodeId: Int, maxSide: Int, out: ByteArray): Pair<Int, Int>? {
+        val rc = callInt { nativeMaskThumbnail(it, nodeId, maxSide, out, dims) }
+        return if (rc == EsquisseConstants.ES_OK) dims[0] to dims[1] else null
+    }
+
+    /** [target] : `TARGET_*`. `ES_ERR_STATE` sans masque sur le porteur ou pendant un trait. */
+    fun editTargetSet(target: Int): Int = callInt { nativeEditTargetSet(it, target) }
+
+    /** Cible courante (`TARGET_*`) ; elle revient aux pixels quand le calque actif change ou que le masque disparaît. */
+    fun editTargetGet(): Int = callInt { nativeEditTargetGet(it) }
+
+    /** Nœud, calque ou groupe, dont le masque reçoit les traits en cible Masque (sans appel : le calque actif). */
+    fun editTargetSetNode(nodeId: Int): Int = callInt { nativeEditTargetSetNode(it, nodeId) }
+
     fun layerMove(id: Int, newIndex: Int): Int = callInt { nativeLayerMove(it, id, newIndex) }
 
     fun layerSetName(id: Int, name: String): Int = callInt { nativeLayerSetName(it, id, name) }
@@ -1034,6 +1074,14 @@ class EsquisseEngine(
     private external fun nativeGroupRemove(handle: Long, id: Int): Int
     private external fun nativeGroupFlatten(handle: Long, id: Int): Int
     private external fun nativeGroupSetExpanded(handle: Long, id: Int, expanded: Int): Int
+    private external fun nativeMaskAdd(handle: Long, nodeId: Int, mode: Int): Int
+    private external fun nativeMaskRemove(handle: Long, nodeId: Int, apply: Int): Int
+    private external fun nativeMaskInvert(handle: Long, nodeId: Int): Int
+    private external fun nativeMaskSetEnabled(handle: Long, nodeId: Int, enabled: Int): Int
+    private external fun nativeMaskThumbnail(handle: Long, nodeId: Int, maxSide: Int, out: ByteArray, dims: IntArray): Int
+    private external fun nativeEditTargetSet(handle: Long, target: Int): Int
+    private external fun nativeEditTargetGet(handle: Long): Int
+    private external fun nativeEditTargetSetNode(handle: Long, nodeId: Int): Int
     private external fun nativeLayerMove(handle: Long, id: Int, newIndex: Int): Int
     private external fun nativeLayerSetName(handle: Long, id: Int, name: String): Int
     private external fun nativeLayerThumbnail(

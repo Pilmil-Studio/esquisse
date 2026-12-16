@@ -107,6 +107,16 @@ class AtelierController(
     var referenceLayerId by mutableStateOf(-1)
         private set
     val thumbs = mutableStateMapOf<Int, Bitmap>()
+
+    /** Miniatures des masques (calques et groupes), en niveaux de gris : blanc = révélé. */
+    val maskThumbs = mutableStateMapOf<Int, Bitmap>()
+
+    /** Nœud dont le masque reçoit les traits (cible Masque du moteur) ; 0 = cible Pixels. */
+    var maskEditNodeId by mutableStateOf(0)
+        private set
+
+    /** Porteur de la cible Masque, sur le thread du moteur. */
+    private var maskCarrier = 0
     var historyCount by mutableStateOf(0)
         private set
     var historyMarkers by mutableStateOf<List<HistoryMarker>>(emptyList())
@@ -282,7 +292,18 @@ class AtelierController(
             val list = tree.filterNot { it.isGroup }.map { it.toLayer() }
             val count = e.historyCount()
             val bufs = HashMap<Int, Bitmap>()
+            // La cible revient aux pixels d'elle-même (calque actif changé, masque retiré, annulation) : on relit.
+            val editing = MaskModel.editingNode(tree, e.editTargetGet(), maskCarrier)
+            val maskBufs = HashMap<Int, Bitmap>()
             if (withThumbs) {
+                val gray = ByteArray(THUMB_SIDE * THUMB_SIDE)
+                for (n in tree) {
+                    if (!n.hasMask) continue
+                    val dims = e.maskThumbnail(n.id, THUMB_SIDE, gray) ?: continue
+                    val px = MaskModel.thumbnailArgb(gray, dims.first, dims.second)
+                    if (px.size != dims.first * dims.second || px.isEmpty()) continue
+                    maskBufs[n.id] = Bitmap.createBitmap(px, dims.first, dims.second, Bitmap.Config.ARGB_8888)
+                }
                 val raw = ByteArray(THUMB_SIDE * THUMB_SIDE * 4)
                 for (l in list) {
                     val dims = e.layerThumbnail(l.id, THUMB_SIDE, raw) ?: continue
@@ -302,6 +323,9 @@ class AtelierController(
                 if (activeLayerId !in list.map { it.id }) activeLayerId = list.lastOrNull()?.id ?: -1
                 thumbs.keys.retainAll(list.map { it.id }.toSet())
                 bufs.forEach { (id, bmp) -> thumbs[id] = bmp }
+                maskThumbs.keys.retainAll(tree.filter { it.hasMask }.map { it.id }.toSet())
+                maskBufs.forEach { (id, bmp) -> maskThumbs[id] = bmp }
+                maskEditNodeId = editing
             }
         }
     }
@@ -311,12 +335,14 @@ class AtelierController(
         @androidx.annotation.StringRes success: Int = 0,
         undoable: Boolean = true,
         limit: DeviceLimit = DeviceLimit.LAYERS,
+        failure: (Int) -> Int = { 0 },
         op: (EsquisseEngine) -> Int,
     ) {
         view.runOnEngine(redraw) { e ->
             val rc = op(e)
             if (rc < 0) {
-                postMain { report(rc, limit) }
+                val message = failure(rc)
+                postMain { if (message != 0) onWarning(str(message)) else report(rc, limit) }
             } else if (success != 0) {
                 postMain { onSuccess(str(success), undoable) }
             }
@@ -392,7 +418,7 @@ class AtelierController(
 
     fun selectLayer(id: Int) {
         activeLayerId = id
-        view.runOnEngine { it.layerSetActive(id) }
+        showPixels(id)
     }
 
     fun updateLayer(layer: EngineLayer) {
@@ -549,6 +575,91 @@ class AtelierController(
         }
         val message = if (fromSelection) R.string.fb_layer_mask_created else R.string.fb_layer_mask_removed
         layerOp(success = message) { it.layerSetMask(id, fromSelection) }
+    }
+
+    // ---- Masques de fusion 8 bits (évolution 19, §4) ----
+
+    /** [mode] : `EsquisseConstants.MASK_*`. Un masque existant n'est jamais remplacé ici. */
+    fun addMask(id: Int, mode: Int) {
+        val node = LayerListModel.find(nodes, id) ?: return
+        if (!MaskModel.canAdd(node)) {
+            onWarning(str(R.string.ux_masques_already))
+            return
+        }
+        layerOp(
+            success = R.string.ux_masques_fb_added,
+            failure = { rc ->
+                if (rc == EsquisseConstants.ES_ERR_STATE && mode == EsquisseConstants.MASK_FROM_SELECTION) {
+                    R.string.ux_masques_need_selection
+                } else {
+                    0
+                }
+            },
+        ) { it.maskAdd(id, mode) }
+    }
+
+    /** [apply] : cuit le masque dans les pixels du calque (refusé sur un groupe et sur un calque verrouillé). */
+    fun removeMask(id: Int, apply: Boolean) {
+        val node = LayerListModel.find(nodes, id) ?: return
+        if (apply && !MaskModel.canApply(node)) {
+            onWarning(str(R.string.ux_masques_apply_unavailable_group))
+            return
+        }
+        if (apply && isLocked(id)) {
+            onWarning(str(R.string.fb_layer_is_locked))
+            return
+        }
+        layerOp(success = if (apply) R.string.ux_masques_fb_applied else R.string.ux_masques_fb_removed) {
+            it.maskRemove(id, apply)
+        }
+    }
+
+    fun invertMask(id: Int) {
+        layerOp(success = R.string.ux_masques_fb_inverted) { it.maskInvert(id) }
+    }
+
+    fun setMaskEnabled(id: Int, enabled: Boolean) {
+        patchNode(id) { it.copy(maskEnabled = enabled) }
+        layerOp(success = if (enabled) R.string.ux_masques_fb_enabled else R.string.ux_masques_fb_disabled) {
+            it.maskSetEnabled(id, enabled)
+        }
+    }
+
+    /** Les traits, la gomme et le remplissage modifient désormais le masque de [id]. */
+    fun editMask(id: Int) {
+        val node = LayerListModel.find(nodes, id) ?: return
+        if (!node.hasMask) return
+        view.runOnEngine(redraw = true) { e ->
+            val selected = if (node.isGroup) EsquisseConstants.ES_OK else e.layerSetActive(id)
+            var rc = selected
+            if (rc >= 0) rc = e.editTargetSetNode(id)
+            if (rc >= 0) {
+                maskCarrier = id
+                rc = e.editTargetSet(EsquisseConstants.TARGET_MASK)
+            }
+            val editing = e.editTargetGet() == EsquisseConstants.TARGET_MASK
+            val carrier = maskCarrier
+            postMain {
+                if (selected >= 0 && !node.isGroup) activeLayerId = id
+                maskEditNodeId = if (editing) carrier else 0
+                report(rc)
+            }
+        }
+    }
+
+    /** Retour aux pixels du calque actif. */
+    fun editPixels() = showPixels()
+
+    private fun showPixels(layerId: Int? = null) {
+        view.runOnEngine(redraw = true) { e ->
+            val rc = e.editTargetSet(EsquisseConstants.TARGET_PIXELS)
+            val selected = if (rc >= 0 && layerId != null) e.layerSetActive(layerId) else rc
+            if (rc >= 0) maskCarrier = 0
+            postMain {
+                if (rc >= 0) maskEditNodeId = 0
+                report(selected)
+            }
+        }
     }
 
     fun mergeLayerDown(id: Int) {

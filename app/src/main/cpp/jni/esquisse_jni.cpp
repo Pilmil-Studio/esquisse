@@ -599,6 +599,67 @@ ES_JNI(jint, nativeGroupSetExpanded)(JNIEnv*, jobject, jlong handle, jint id, ji
     return e != nullptr ? es_group_set_expanded(e, id, expanded) : ES_ERR_ARGUMENT;
 }
 
+// ---- v7 : masques de fusion 8 bits et cible d'édition (évolution 19, §4) ----
+
+ES_JNI(jint, nativeMaskAdd)(JNIEnv*, jobject, jlong handle, jint nodeId, jint mode) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_layer_mask_add(e, nodeId, mode) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeMaskRemove)(JNIEnv*, jobject, jlong handle, jint nodeId, jint apply) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_layer_mask_remove(e, nodeId, apply) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeMaskInvert)(JNIEnv*, jobject, jlong handle, jint nodeId) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_layer_mask_invert(e, nodeId) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeMaskSetEnabled)(JNIEnv*, jobject, jlong handle, jint nodeId, jint enabled) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_layer_mask_set_enabled(e, nodeId, enabled) : ES_ERR_ARGUMENT;
+}
+
+// Niveaux de gris, 1 octet par pixel ; `out` doit contenir au moins w*h octets.
+ES_JNI(jint, nativeMaskThumbnail)(
+    JNIEnv* env, jobject, jlong handle, jint nodeId, jint maxSide, jbyteArray out, jintArray dims
+) {
+    auto* h = fromJlong(handle);
+    if (h == nullptr || h->engine == nullptr || maxSide <= 0 || maxSide > 1024) {
+        return ES_ERR_ARGUMENT;
+    }
+    // Le contrat C n'a pas de paramètre de taille : le tampon fait max_side² octets, comme l'exige l'en-tête.
+    const std::size_t size = static_cast<std::size_t>(maxSide) * static_cast<std::size_t>(maxSide);
+    std::uint8_t* buf = scratchBytes(h, size);
+    int w = 0, hh = 0;
+    const int rc = es_layer_mask_thumbnail(h->engine, nodeId, maxSide, buf, &w, &hh);
+    if (rc != ES_OK) {
+        return rc;
+    }
+    if (w <= 0 || hh <= 0 || static_cast<std::size_t>(w) * static_cast<std::size_t>(hh) > size ||
+        !copyOut(env, out, buf, static_cast<std::size_t>(w) * static_cast<std::size_t>(hh))) {
+        return ES_ERR_ARGUMENT;
+    }
+    writeDims(env, dims, w, hh);
+    return ES_OK;
+}
+
+ES_JNI(jint, nativeEditTargetSet)(JNIEnv*, jobject, jlong handle, jint target) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_edit_target_set(e, target) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeEditTargetGet)(JNIEnv*, jobject, jlong handle) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_edit_target_get(e) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeEditTargetSetNode)(JNIEnv*, jobject, jlong handle, jint nodeId) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_edit_target_set_node(e, nodeId) : ES_ERR_ARGUMENT;
+}
+
 ES_JNI(jint, nativeLayerMove)(JNIEnv*, jobject, jlong handle, jint id, jint newIndex) {
     es_engine* e = engineOf(handle);
     return e != nullptr ? es_layer_move(e, id, newIndex) : ES_ERR_ARGUMENT;

@@ -1,0 +1,24 @@
+<resources>
+    <string name="ux_masques_title">Masque de fusion</string>
+    <string name="ux_masques_add_reveal">Ajouter un masque (tout visible)</string>
+    <string name="ux_masques_add_hide">Ajouter un masque (tout caché)</string>
+    <string name="ux_masques_add_selection">Masque depuis la sélection</string>
+    <string name="ux_masques_edit_pixels">Modifier les pixels</string>
+    <string name="ux_masques_edit_mask">Modifier le masque</string>
+    <string name="ux_masques_enabled">Masque actif</string>
+    <string name="ux_masques_invert">Inverser le masque</string>
+    <string name="ux_masques_apply">Appliquer le masque</string>
+    <string name="ux_masques_apply_unavailable_group">Aplatissez d’abord le groupe pour appliquer son masque.</string>
+    <string name="ux_masques_hint">Le noir cache, le blanc montre. La gomme montre.</string>
+    <string name="ux_masques_thumb_mask">Masque de %1$s</string>
+    <string name="ux_masques_state_editing">en cours de modification</string>
+    <string name="ux_masques_state_off">désactivé</string>
+    <string name="ux_masques_need_selection">Sélectionnez d’abord une zone, ou choisissez un autre type de masque.</string>
+    <string name="ux_masques_already">Cet élément a déjà un masque.</string>
+    <string name="ux_masques_fb_added">Masque ajouté</string>
+    <string name="ux_masques_fb_inverted">Masque inversé</string>
+    <string name="ux_masques_fb_enabled">Masque activé</string>
+    <string name="ux_masques_fb_disabled">Masque désactivé</string>
+    <string name="ux_masques_fb_applied">Masque appliqué aux pixels</string>
+    <string name="ux_masques_fb_removed">Masque supprimé</string>
+</resources>

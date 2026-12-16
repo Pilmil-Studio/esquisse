@@ -103,6 +103,7 @@ import fr.pilmil.esquisse.atelier.LayerEyeState
 import fr.pilmil.esquisse.atelier.LayerListModel
 import fr.pilmil.esquisse.atelier.LayerRowMath
 import fr.pilmil.esquisse.atelier.LayerTreeRow
+import fr.pilmil.esquisse.atelier.MaskModel
 import fr.pilmil.esquisse.atelier.PerspectiveGuideState
 import fr.pilmil.esquisse.engine.EngineLayer
 import fr.pilmil.esquisse.engine.EngineNode
@@ -510,6 +511,11 @@ private fun LayersTab(controller: AtelierController) {
                         description = description.orEmpty(),
                         hiddenByGroup = row.hiddenByAncestor,
                         containsActive = LayerListModel.hidesActive(nodes, node, controller.activeLayerId),
+                        hasMask = node.hasMask,
+                        maskEnabled = node.maskEnabled,
+                        maskThumb = controller.maskThumbs[node.id],
+                        maskEditing = controller.maskEditNodeId == node.id,
+                        onEditMask = { controller.editMask(node.id) },
                         dropInto = hint?.into == true && hint.valid,
                         dragging = dragging,
                         rowFocus = rowFocus,
@@ -539,6 +545,11 @@ private fun LayersTab(controller: AtelierController) {
                         onMoveDown = onMoveDown,
                         active = layer.id == controller.activeLayerId,
                         thumb = controller.thumbs[layer.id],
+                        hasMask = node.hasMask,
+                        maskEnabled = node.maskEnabled,
+                        maskThumb = controller.maskThumbs[node.id],
+                        maskEditing = controller.maskEditNodeId == node.id,
+                        onEditMask = { controller.editMask(node.id) },
                         dragging = dragging,
                         locked = controller.isLocked(layer.id),
                         swipeOpen = if (openSwipeId == layer.id) openSwipeSide else null,
@@ -581,7 +592,7 @@ private fun LayersTab(controller: AtelierController) {
                             canMergeDown = LayerListModel.canMergeDown(nodes, layer.id),
                             clipBlocked = LayerListModel.clipBlockedByPassThrough(nodes, layer.id),
                             treeActions = { NodeTreeActions(controller, node) },
-                            onRemoveMask = { controller.setLayerMask(layer.id, fromSelection = false) },
+                            maskActions = { MaskActions(controller, node) },
                             folders = controller.layerFolders,
                             onFolderChange = { controller.moveLayerToFolder(layer.id, it) },
                             onOpacityChange = { controller.setLayerOpacity(layer.id, it) },
@@ -694,6 +705,11 @@ private fun GroupRow(
     description: String,
     hiddenByGroup: Boolean,
     containsActive: Boolean,
+    hasMask: Boolean,
+    maskEnabled: Boolean,
+    maskThumb: android.graphics.Bitmap?,
+    maskEditing: Boolean,
+    onEditMask: () -> Unit,
     dropInto: Boolean,
     dragging: Boolean,
     rowFocus: FocusRequester,
@@ -797,6 +813,9 @@ private fun GroupRow(
             }
             if (nesting < NARROW_NESTING) {
                 Icon(Icons.Default.FolderOpen, null, tint = EsquisseColors.StudioAccent, modifier = Modifier.size(24.dp))
+            }
+            if (hasMask && nesting < NARROW_NESTING) {
+                MaskThumbButton(maskThumb, spokenName, maskEnabled, maskEditing, 32.dp, onEditMask)
             }
             Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
                 Text(
@@ -953,6 +972,7 @@ private fun GroupDetails(
             controller.updateGroup(group.copy(blendMode = it))
         }
         NodeTreeActions(controller, group)
+        MaskActions(controller, group)
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -1043,6 +1063,11 @@ private fun LayerRow(
     onMoveDown: (() -> Unit)?,
     active: Boolean,
     thumb: android.graphics.Bitmap?,
+    hasMask: Boolean,
+    maskEnabled: Boolean,
+    maskThumb: android.graphics.Bitmap?,
+    maskEditing: Boolean,
+    onEditMask: () -> Unit,
     dragging: Boolean,
     locked: Boolean,
     swipeOpen: SwipeSide?,
@@ -1136,7 +1161,7 @@ private fun LayerRow(
                 }
                 .focusRequester(rowFocus)
                 .semantics {
-                    selected = active
+                    selected = active && !maskEditing
                     customActions = moveActions
                     if (description != null) contentDescription = description
                 }
@@ -1164,15 +1189,27 @@ private fun LayerRow(
                 }
             }
             val thumbSize = if (nesting < NARROW_NESTING) 40.dp else 32.dp
+            // Avec un masque, un contour marque la vignette modifiée (pixels ou masque) ; le toucher de la ligne
+            // choisit les pixels, celui de la vignette de masque choisit le masque.
+            val pixelsOutlined = hasMask && active && !maskEditing
             Box(
                 modifier = Modifier
                     .size(thumbSize)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xFFF7F4EE)),
+                    .background(Color(0xFFF7F4EE))
+                    .border(
+                        if (pixelsOutlined) 2.dp else 0.dp,
+                        if (pixelsOutlined) EsquisseColors.StudioAccent else Color.Transparent,
+                        RoundedCornerShape(6.dp),
+                    ),
             ) {
                 if (thumb != null) {
                     Image(thumb.asImageBitmap(), null, contentScale = ContentScale.Fit, modifier = Modifier.size(thumbSize))
                 }
+            }
+            if (hasMask && nesting < NARROW_NESTING) {
+                val name = if (layer.name.isBlank()) stringResource(R.string.ux_groupes_no_name) else layer.name
+                MaskThumbButton(maskThumb, name, maskEnabled, maskEditing, 32.dp, onEditMask)
             }
             if (locked) {
                 Icon(
@@ -1204,6 +1241,114 @@ private fun LayerRow(
             IconButton(onClick = onMore, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Default.MoreVert, stringResource(R.string.layer_more), tint = EsquisseColors.StudioMutedLight)
             }
+        }
+    }
+}
+
+/** Vignette de masque d'une ligne : zone tactile de 48 dp, contour d'accent quand le masque reçoit les traits. */
+@Composable
+private fun MaskThumbButton(
+    thumb: android.graphics.Bitmap?,
+    name: String,
+    enabled: Boolean,
+    editing: Boolean,
+    visualSize: Dp,
+    onClick: () -> Unit,
+) {
+    val description = stringResource(R.string.ux_masques_thumb_mask, name)
+    val editingLabel = stringResource(R.string.ux_masques_state_editing)
+    val offLabel = stringResource(R.string.ux_masques_state_off)
+    val state = listOfNotNull(editingLabel.takeIf { editing }, offLabel.takeIf { !enabled }).joinToString(", ")
+    val shape = RoundedCornerShape(6.dp)
+    Box(
+        modifier = Modifier
+            .size(LAYER_TOUCH_TARGET)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics {
+                contentDescription = description
+                selected = editing
+                if (state.isNotEmpty()) stateDescription = state
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(visualSize)
+                .alpha(if (enabled) 1f else 0.45f)
+                .clip(shape)
+                .background(Color(0xFF808080))
+                .border(
+                    if (editing) 2.dp else 1.dp,
+                    if (editing) EsquisseColors.StudioAccent else EsquisseColors.StudioBorder,
+                    shape,
+                ),
+        ) {
+            if (thumb != null) {
+                Image(thumb.asImageBitmap(), null, contentScale = ContentScale.FillBounds, modifier = Modifier.size(visualSize))
+            }
+        }
+    }
+}
+
+/**
+ * Masque de fusion d'un calque ou d'un groupe : ajout, cible d'édition (pixels ou masque), activation, inversion,
+ * application aux pixels (calques seulement) et suppression.
+ */
+@Composable
+private fun MaskActions(controller: AtelierController, node: EngineNode) {
+    val chipRow = Modifier.horizontalScroll(rememberScrollState())
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        Text(
+            stringResource(R.string.ux_masques_title),
+            color = EsquisseColors.StudioPaperDefault,
+            fontSize = 12.sp,
+            modifier = Modifier.semantics { heading() },
+        )
+        if (!node.hasMask) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = chipRow) {
+                AtelierChip(stringResource(R.string.ux_masques_add_reveal), false) {
+                    controller.addMask(node.id, EsquisseConstants.MASK_REVEAL_ALL)
+                }
+                AtelierChip(stringResource(R.string.ux_masques_add_hide), false) {
+                    controller.addMask(node.id, EsquisseConstants.MASK_HIDE_ALL)
+                }
+                AtelierChip(stringResource(R.string.ux_masques_add_selection), false) {
+                    controller.addMask(node.id, EsquisseConstants.MASK_FROM_SELECTION)
+                }
+            }
+            return@Column
+        }
+        val editing = controller.maskEditNodeId == node.id
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = chipRow) {
+            AtelierChoiceChip(stringResource(R.string.ux_masques_edit_pixels), !editing) {
+                if (node.isGroup) controller.editPixels() else controller.selectLayer(node.id)
+            }
+            AtelierChoiceChip(stringResource(R.string.ux_masques_edit_mask), editing) { controller.editMask(node.id) }
+        }
+        if (editing) {
+            Text(stringResource(R.string.ux_masques_hint), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically, modifier = chipRow) {
+            ToggleChip(
+                stringResource(R.string.ux_masques_enabled),
+                node.maskEnabled,
+                Icons.Default.Visibility,
+                Icons.Default.VisibilityOff,
+            ) { controller.setMaskEnabled(node.id, !node.maskEnabled) }
+            AtelierChip(stringResource(R.string.ux_masques_invert), false) { controller.invertMask(node.id) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = chipRow) {
+            if (MaskModel.canApply(node)) {
+                AtelierChip(stringResource(R.string.ux_masques_apply), false) { controller.removeMask(node.id, apply = true) }
+            }
+            AtelierChip(stringResource(R.string.layer_remove_mask), false) { controller.removeMask(node.id, apply = false) }
+        }
+        if (node.isGroup) {
+            Text(
+                stringResource(R.string.ux_masques_apply_unavailable_group),
+                color = EsquisseColors.StudioMutedLight,
+                fontSize = 11.sp,
+            )
         }
     }
 }
@@ -1395,7 +1540,7 @@ private fun LayerDetails(
     canMergeDown: Boolean,
     clipBlocked: Boolean,
     treeActions: @Composable () -> Unit,
-    onRemoveMask: () -> Unit,
+    maskActions: @Composable () -> Unit,
     folders: List<LayerFolder>,
     onFolderChange: (String?) -> Unit,
     onOpacityChange: (Float) -> Unit,
@@ -1457,9 +1602,7 @@ private fun LayerDetails(
                 Text(stringResource(R.string.action_save))
             }
         }
-        if (layer.hasMask) {
-            AtelierChip(stringResource(R.string.layer_remove_mask), false, onClick = onRemoveMask)
-        }
+        maskActions()
         if (folders.isNotEmpty()) {
             var chooseFolder by remember { mutableStateOf(false) }
             val assigned = folders.firstOrNull { layer.id in it.layerIds }
