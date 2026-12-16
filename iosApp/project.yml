@@ -1,0 +1,92 @@
+# Hôte iOS / iPadOS d'Esquisse (XcodeGen). Hors ligne par principe : aucune clé réseau, aucune exception ATS,
+# aucune capacité (entitlement), aucune dépendance distante.
+#
+#   ./scripts/build-ios-xcframework.sh          # produit build/ios/EsquisseEngine.xcframework
+#   xcodegen generate --spec iosApp/project.yml # produit iosApp/Esquisse.xcodeproj (non versionné)
+name: Esquisse
+options:
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    CLANG_CXX_LANGUAGE_STANDARD: c++17
+    CLANG_ENABLE_OBJC_ARC: YES
+    CURRENT_PROJECT_VERSION: 10100   # version.properties : versionCode
+    MARKETING_VERSION: 1.1.0         # version.properties : versionName
+
+targets:
+  Esquisse:
+    type: application
+    platform: iOS
+    sources:
+      - path: Esquisse
+      - path: ../engine/render_metal/host
+        group: Hote
+    info:
+      path: ../build/ios/generated/Info.plist
+      properties:
+        CFBundleDisplayName: Esquisse
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: fr
+        UILaunchScreen: {}
+        CADisableMinimumFrameDurationOnPhone: true   # 120 Hz sur iPhone ProMotion
+        ITSAppUsesNonExemptEncryption: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: fr.esquisse.app
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - framework: ../build/ios/EsquisseEngine.xcframework
+        embed: false
+      - sdk: UIKit.framework
+      - sdk: Metal.framework
+      - sdk: QuartzCore.framework
+      - sdk: CoreGraphics.framework
+      - sdk: PDFKit.framework
+      - sdk: AVFoundation.framework
+      - sdk: libz.tbd
+      - sdk: libc++.tbd
+
+  # Tests sans application hôte : parité du rendu Metal avec le rendu CPU de référence.
+  EsquisseTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: ../engine/render_metal/tests
+        group: Tests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: fr.esquisse.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+        HEADER_SEARCH_PATHS: $(SRCROOT)/../engine/src
+    dependencies:
+      - framework: ../build/ios/EsquisseEngine.xcframework
+        embed: false
+      - sdk: Metal.framework
+      - sdk: QuartzCore.framework
+      - sdk: CoreGraphics.framework
+      - sdk: libz.tbd
+      - sdk: libc++.tbd
+
+schemes:
+  Esquisse:
+    build:
+      targets:
+        Esquisse: all
+        EsquisseTests: [test]
+    test:
+      targets:
+        - EsquisseTests
