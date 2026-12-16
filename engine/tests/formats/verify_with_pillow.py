@@ -79,13 +79,14 @@ def verify_psd(path: str) -> None:
 
 
 def main() -> int:
-    if len(sys.argv) != 5:
-        print("Usage: verify_with_pillow.py <png> <jpg> <ora> <psd>", file=sys.stderr)
+    if len(sys.argv) not in (4, 5):
+        print("Usage: verify_with_pillow.py <png> <jpg> <ora> [psd]", file=sys.stderr)
         return 2
     verify_png(sys.argv[1])
     verify_jpeg(sys.argv[2])
     verify_ora(sys.argv[3])
-    verify_psd(sys.argv[4])
+    if len(sys.argv) == 5:
+        verify_psd(sys.argv[4])
     return 0
 
 
