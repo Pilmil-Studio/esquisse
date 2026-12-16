@@ -121,7 +121,14 @@ enum class LayerOpKind : std::uint8_t {
     SetProps = 4,
     Move = 5,
     SetName = 6,
-    SetMask = 7
+    SetMask = 7,
+    // Évolution 19 (charge utile en version 3). Les valeurs 14 à 17 sont réservées aux masques.
+    GroupAdd = 8,
+    Reparent = 9,
+    Ungroup = 10,
+    GroupRemove = 11,
+    GroupFlatten = 12,
+    GroupWrap = 13
 };
 
 struct LayerOpPayload {
@@ -135,6 +142,10 @@ struct LayerOpPayload {
     bool clip = false;
     std::string name;
     SelectionDesc mask{}; // whole retire le masque, autrement la sélection donne la couverture à conserver
+    // Groupes : layerId désigne le nœud (ou le groupe créé) ; index est un rang parmi les frères (-1 = au-dessus).
+    std::uint32_t parentId = 0;
+    std::uint32_t newLayerId = 0;        // GroupFlatten : calque créé
+    std::vector<std::uint32_t> ids;      // GroupWrap : nœuds rangés dans le groupe
 };
 
 struct FillPayload {

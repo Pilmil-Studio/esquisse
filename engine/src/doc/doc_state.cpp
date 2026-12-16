@@ -2,11 +2,14 @@
 
 #include "doc/crc32.hpp"
 #include "doc/posix_io.hpp"
+#include "esquisse_engine.h"
 
 #include <algorithm>
 #include <cerrno>
 #include <fcntl.h>
 #include <unistd.h>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace esquisse {
 
@@ -14,6 +17,7 @@ namespace {
 
 constexpr std::size_t kLayerSerializedBytesV1 = 4 + 4 + 4 + 4 + 1;
 constexpr std::size_t kLayerSerializedMinBytesV2 = kLayerSerializedBytesV1 + 4;
+constexpr std::size_t kLayerSerializedMinBytesV4 = kLayerSerializedMinBytesV2 + 1 + 4 + 1 + 1;
 constexpr std::size_t kTileEntrySerializedBytes = 8 + 8;
 
 struct ScopedFd {
@@ -37,7 +41,130 @@ void invokeHook(const CheckpointFaultHook& hook, CheckpointStep step) {
     }
 }
 
+bool usesTreeFields(const LayerState& layer) noexcept {
+    return layer.kind != kNodeLayer || layer.parent_id != 0 || layer.group_flags != 0 || layer.mask_default != 255;
+}
+
+template <typename Predicate>
+bool anyTileKey(const DocState& state, Predicate&& predicate) {
+    return std::any_of(state.tile_index.begin(), state.tile_index.end(),
+                       [&](const auto& entry) { return predicate(entry.first); }) ||
+           std::any_of(state.undo_history.begin(), state.undo_history.end(), [&](const UndoEntryIndex& entry) {
+               return std::any_of(entry.tiles.begin(), entry.tiles.end(),
+                                  [&](const UndoTileRef& tile) { return predicate(tile.key); });
+           });
+}
+
 } // namespace
+
+void normalizeLayerTree(std::vector<LayerState>& layers) {
+    const std::size_t n = layers.size();
+    std::unordered_map<std::uint32_t, std::size_t> groups;
+    for (std::size_t i = 0; i < n; ++i) {
+        if (layers[i].isGroup()) {
+            groups.emplace(layers[i].id, i);
+        }
+    }
+    std::vector<std::vector<std::size_t>> children(n);
+    std::vector<std::size_t> roots;
+    for (std::size_t i = 0; i < n; ++i) {
+        const std::uint32_t parent = layers[i].parent_id;
+        const auto it = parent == 0 ? groups.end() : groups.find(parent);
+        if (it == groups.end() || it->second == i) {
+            layers[i].parent_id = 0;
+            roots.push_back(i);
+        } else {
+            children[it->second].push_back(i);
+        }
+    }
+
+    std::vector<std::size_t> order;
+    order.reserve(n);
+    std::vector<bool> visited(n, false);
+    std::vector<std::size_t> pending;
+    auto emit = [&](std::size_t root) {
+        pending.push_back(root);
+        while (!pending.empty()) {
+            const std::size_t i = pending.back();
+            pending.pop_back();
+            if (visited[i]) {
+                continue;
+            }
+            visited[i] = true;
+            order.push_back(i);
+            for (auto it = children[i].rbegin(); it != children[i].rend(); ++it) {
+                pending.push_back(*it);
+            }
+        }
+    };
+    for (const std::size_t root : roots) {
+        emit(root);
+    }
+    // Ce qui reste est pris dans un cycle : le premier nœud rencontré remonte à la racine.
+    for (std::size_t i = 0; i < n; ++i) {
+        if (!visited[i]) {
+            layers[i].parent_id = 0;
+            emit(i);
+        }
+    }
+
+    std::vector<LayerState> sorted;
+    sorted.reserve(n);
+    for (const std::size_t i : order) {
+        sorted.push_back(std::move(layers[i]));
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+        sorted[i].order = static_cast<std::int32_t>(i);
+    }
+    layers = std::move(sorted);
+}
+
+std::uint32_t repairLayerTree(std::vector<LayerState>& layers, const std::map<TileKey, ColdHandle>& tileIndex) {
+    std::unordered_set<std::uint32_t> withPixels;
+    for (const auto& [key, handle] : tileIndex) {
+        (void)handle;
+        if (!isLayerMaskKey(key) && !isLayerMask8Key(key)) {
+            withPixels.insert(static_cast<std::uint32_t>((key >> 32) & 0xFFFFu));
+        }
+    }
+
+    std::uint32_t repairs = 0;
+    std::vector<std::uint32_t> open;  // groupes ouverts à cet endroit de la liste, du plus extérieur au plus proche
+    for (LayerState& layer : layers) {
+        if (layer.isGroup() && withPixels.count(layer.id) != 0) {
+            // Un groupe ne porte aucun pixel : le redevenir calque est la seule façon de ne rien perdre.
+            layer.kind = kNodeLayer;
+            if (layer.blend_mode == ES_BLEND_PASS_THROUGH) {
+                layer.blend_mode = ES_BLEND_NORMAL;
+            }
+            layer.parent_id = 0;
+            ++repairs;
+        }
+        if (layer.parent_id == 0) {
+            open.clear();
+        } else {
+            const auto it = std::find(open.begin(), open.end(), layer.parent_id);
+            const std::size_t depth = static_cast<std::size_t>(it - open.begin()) + 1u;  // nombre d'ancêtres
+            const bool tooDeep = layer.isGroup() && depth + 1u > static_cast<std::size_t>(kGroupDepthHardMax);
+            if (it == open.end() || tooDeep) {
+                layer.parent_id = 0;
+                open.clear();
+                ++repairs;
+            } else {
+                open.erase(it + 1, open.end());
+            }
+        }
+        if (layer.isGroup()) {
+            if (layer.alpha_lock || layer.clip) {
+                layer.alpha_lock = false;
+                layer.clip = false;
+                ++repairs;
+            }
+            open.push_back(layer.id);
+        }
+    }
+    return repairs;
+}
 
 std::vector<std::uint8_t> serializeDocState(const DocState& state) {
     std::size_t namesBytes = 0;
@@ -46,16 +173,18 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
     }
     std::vector<std::uint8_t> buf;
     buf.reserve(64 + state.pack_filename.size() +
-                state.layers.size() * kLayerSerializedMinBytesV2 + namesBytes +
+                state.layers.size() * kLayerSerializedMinBytesV4 + namesBytes +
                 state.tile_index.size() * kTileEntrySerializedBytes);
 
-    const bool hasMasks = std::any_of(state.tile_index.begin(), state.tile_index.end(),
-        [](const auto& entry) { return isLayerMaskKey(entry.first); }) ||
-        std::any_of(state.undo_history.begin(), state.undo_history.end(), [](const UndoEntryIndex& entry) {
-            return std::any_of(entry.tiles.begin(), entry.tiles.end(),
-                [](const UndoTileRef& tile) { return isLayerMaskKey(tile.key); });
-        });
-    detail::appendU8(buf, hasMasks ? kDocStateVersionWithMasks : kDocStateVersion);
+    // La version la plus ancienne capable de porter l'état : 2 sans groupe ni masque (octet pour octet comme
+    // avant l'évolution 19), 3 avec le seul plan de masque hérité, 4 dès qu'un champ d'arbre ou un masque 8 bits sert.
+    std::uint8_t version = kDocStateVersion;
+    if (std::any_of(state.layers.begin(), state.layers.end(), usesTreeFields) || anyTileKey(state, isLayerMask8Key)) {
+        version = kDocStateVersionWithGroups;
+    } else if (anyTileKey(state, isLayerMaskKey)) {
+        version = kDocStateVersionWithMasks;
+    }
+    detail::appendU8(buf, version);
     detail::appendU32Le(buf, state.canvas_width);
     detail::appendU32Le(buf, state.canvas_height);
     detail::appendU64Le(buf, state.seq);
@@ -76,6 +205,12 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
         detail::appendU8(buf, flags);
         detail::appendU32Le(buf, static_cast<std::uint32_t>(layer.name.size()));
         buf.insert(buf.end(), layer.name.begin(), layer.name.end());
+        if (version >= kDocStateVersionWithGroups) {
+            detail::appendU8(buf, layer.kind);
+            detail::appendU32Le(buf, layer.parent_id);
+            detail::appendU8(buf, layer.group_flags);
+            detail::appendU8(buf, layer.mask_default);
+        }
     }
 
     detail::appendU32Le(buf, static_cast<std::uint32_t>(state.tile_index.size()));
@@ -98,7 +233,7 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
     return buf;
 }
 
-DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocState& out) {
+DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocState& out, std::uint8_t maxVersion) {
     if (data == nullptr || size < 1 + 4) {
         return DocStatus::Corrupted;
     }
@@ -116,7 +251,7 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
     if (!cursor.readU8(version)) {
         return DocStatus::Corrupted;
     }
-    if (version != kDocStateVersionV1 && version != kDocStateVersion && version != kDocStateVersionWithMasks) {
+    if (version < kDocStateVersionV1 || version > std::min(maxVersion, kDocStateVersionWithGroups)) {
         return DocStatus::UnsupportedVersion;
     }
 
@@ -137,7 +272,9 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
     }
 
     const std::size_t minLayerBytes =
-        (version == kDocStateVersionV1) ? kLayerSerializedBytesV1 : kLayerSerializedMinBytesV2;
+        (version == kDocStateVersionV1) ? kLayerSerializedBytesV1
+        : (version >= kDocStateVersionWithGroups) ? kLayerSerializedMinBytesV4
+                                                  : kLayerSerializedMinBytesV2;
     std::uint32_t layer_count = 0;
     if (!cursor.readU32Le(layer_count) ||
         static_cast<std::size_t>(layer_count) > cursor.remaining() / minLayerBytes) {
@@ -174,6 +311,13 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
                 return DocStatus::Corrupted;
             }
         }
+        if (version >= kDocStateVersionWithGroups) {
+            if (!cursor.readU8(layer.kind) || !cursor.readU32Le(layer.parent_id) ||
+                !cursor.readU8(layer.group_flags) || !cursor.readU8(layer.mask_default) ||
+                layer.kind > kNodeGroup || (layer.group_flags & ~0x07u) != 0u) {
+                return DocStatus::Corrupted;
+            }
+        }
     }
 
     std::uint32_t tile_count = 0;
@@ -185,7 +329,8 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
         TileKey key = 0;
         ColdHandle handle = 0;
         if (!cursor.readU64Le(key) || !cursor.readU64Le(handle) ||
-            (isLayerMaskKey(key) && version < kDocStateVersionWithMasks)) {
+            (isLayerMaskKey(key) && version < kDocStateVersionWithMasks) ||
+            (isLayerMask8Key(key) && version < kDocStateVersionWithGroups)) {
             return DocStatus::Corrupted;
         }
         parsed.tile_index[key] = handle;
@@ -207,7 +352,8 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
         tiles.resize(ref_count);
         for (std::uint32_t j = 0; j < ref_count; ++j) {
             if (!cursor.readU64Le(tiles[j].key) || !cursor.readU64Le(tiles[j].handle) ||
-                (isLayerMaskKey(tiles[j].key) && version < kDocStateVersionWithMasks)) {
+                (isLayerMaskKey(tiles[j].key) && version < kDocStateVersionWithMasks) ||
+                (isLayerMask8Key(tiles[j].key) && version < kDocStateVersionWithGroups)) {
                 return DocStatus::Corrupted;
             }
         }
@@ -215,6 +361,15 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
 
     if (cursor.remaining() != 0) {
         return DocStatus::Corrupted;
+    }
+
+    if (version >= kDocStateVersionWithGroups) {
+        std::stable_sort(parsed.layers.begin(), parsed.layers.end(),
+                         [](const LayerState& a, const LayerState& b) { return a.order < b.order; });
+        parsed.tree_repairs = repairLayerTree(parsed.layers, parsed.tile_index);
+        for (std::size_t i = 0; i < parsed.layers.size(); ++i) {
+            parsed.layers[i].order = static_cast<std::int32_t>(i);
+        }
     }
 
     out = std::move(parsed);

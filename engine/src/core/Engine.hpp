@@ -80,6 +80,21 @@ public:
     int getLayerInfo(int index, es_layer_info* out) const noexcept;
     int moveLayer(int id, int newIndex);
     int setLayerName(int id, const char* utf8);
+
+    // --- Groupes (évolution 19) ---
+    int setLimits(const es_limits& limits);
+    int nodeCount() const noexcept;
+    int getNodeInfo(int flatIndex, es_node_info* out) const noexcept;
+    int groupAdd(int parentId, int indexInParent);
+    int groupWrap(const std::int32_t* ids, int count);
+    int reparentLayer(int id, int newParentId, int indexInParent);
+    int ungroup(int groupId);
+    int removeGroup(int groupId);
+    int flattenGroup(int groupId);
+    int setGroupExpanded(int id, bool expanded);
+    bool isGroupNode(int id) const noexcept;
+    // selectionToNewLayer, puis rangement du nouveau calque à côté de sa source dans l'arbre.
+    int selectionToNewLayerInTree(bool cut);
     int layerThumbnail(int id, int maxSide, std::uint8_t* out, int* outW, int* outH);
 
     // --- Options de trait et d'affichage ---
@@ -235,6 +250,7 @@ public:
     bool isDocumentOpen() const noexcept { return docOpen_; }
     std::uint32_t activeLayerId() const noexcept { return activeLayerId_; }
     const std::vector<LayerState>& layers() const noexcept { return layers_; }
+    std::uint32_t treeRepairs() const noexcept { return treeRepairs_; }
     const TileStore* tileStore() const noexcept { return tileStore_.get(); }
     TileStore* tileStore() noexcept { return tileStore_.get(); }
     std::size_t readbackQueueSize() const noexcept { return readbackQueue_.size(); }
@@ -263,7 +279,21 @@ private:
     // Changement de structure porté par une étape (v3 : « copier / couper vers un nouveau calque »).
     // Remove : appliquer l'entrée retire le calque layerState.id ; Insert : elle le réinsère à layerIndex.
     // Les entrées avec changement de calque ne sont pas persistées dans state.bin (voir runCheckpointInternal).
-    enum class LayerChange : std::uint8_t { None, Remove, Insert };
+    // Structure : opération de groupe (évolution 19), décrite par TreeChange et les images de tuiles d'avant.
+    enum class LayerChange : std::uint8_t { None, Remove, Insert, Structure };
+
+    // Retour à l'arbre d'avant une opération : retirer les nœuds de `takeOut` et de `nodes`, puis replacer `nodes`
+    // après `anchorId`. Les propriétés courantes d'un nœud toujours présent sont conservées (seul son parent et sa
+    // place reviennent) : les réglages non annulables faits depuis ne sont pas perdus.
+    struct TreeChange {
+        std::vector<LayerState> nodes;
+        std::vector<std::uint32_t> takeOut;
+        std::uint32_t anchorId = 0;        // nœud qui précède le bloc (0 = début de liste)
+        std::int32_t anchorIndex = 0;      // repli si anchorId n'existe plus
+        // Calque actif d'avant, repris seulement si le calque actif est toujours celui laissé par l'opération.
+        std::uint32_t activeLayerId = 0;
+        std::uint32_t activeAfterId = 0;
+    };
 
     struct UndoEntry {
         std::vector<UndoTileSnapshot> tiles;
@@ -272,6 +302,7 @@ private:
         LayerChange layerChange = LayerChange::None;
         LayerState layerState;
         std::int32_t layerIndex = 0;
+        TreeChange tree;
     };
 
     // Transformation en cours (aperçu GPU, rien n'est écrit dans le magasin avant commit).
@@ -313,9 +344,63 @@ private:
     int docStatusToEs(DocStatus s) const noexcept;
     bool backendReady() const noexcept;
     int findLayerIndex(std::uint32_t id) const noexcept;
+    // Base d'écrêtage parmi les frères ; peut être un groupe isolé, jamais un groupe Transmettre.
     int findClipBaseIndex(int layerIndex) const noexcept;
     static bool isValidBlendMode(int mode) noexcept;
+    static bool isValidNodeBlendMode(const LayerState& node, int mode) noexcept;
+    // Visibilité effective : le nœud, ses ancêtres et les masquages de session.
     bool layerVisible(const LayerState& layer) const noexcept;
+
+    // --- Arbre des calques (évolution 19, EngineV2.cpp) ---
+    bool hasGroups() const noexcept;
+    int subtreeEnd(int index) const noexcept;
+    int ancestorCount(int index) const noexcept;
+    int groupLevels(int index) const noexcept;       // niveaux de groupes dans le sous-arbre, lui compris
+    int maxGroupDepthInDocument() const noexcept;
+    int pixelLayerCount() const noexcept;
+    int findPixelLayerFrom(int index) const noexcept;  // premier calque à partir de index, sinon le précédent
+    std::vector<int> childIndices(std::uint32_t parentId) const;
+    int flatPositionForChild(std::uint32_t parentId, int rank) const;
+    float ancestorOpacity(int index) const noexcept;
+    void moveSubtree(int index, std::uint32_t newParentId, int rank);
+    void placeBesideSource(std::uint32_t newId, std::uint32_t sourceId);
+    int applyGroupOp(const LayerOpPayload& op, bool updateBackend);
+    int commitGroupOp(const LayerOpPayload& op);
+    int checkGroupOpState() const noexcept;
+    void applyTreeChange(const TreeChange& change, TreeChange& inverse);
+    void scrubLayerFromStructureHistory(std::deque<UndoEntry>& stack, std::uint32_t layerId);
+
+    // --- Composition récursive (évolution 19, EngineV2.cpp) ---
+    struct ComposeJob {
+        int tx = 0;
+        int ty = 0;
+        std::size_t pStart = 0;          // octets de la tuile à composer : [pStart, pEnd)
+        std::size_t pEnd = 0;
+        int lo = 0;                      // fenêtre d'indices plats composés : [lo, hi)
+        int hi = 0;
+        bool filters = true;             // masquages de session, timelapse et animation ; false : document seul
+        std::uint8_t* layerTile = nullptr;
+        std::uint8_t* clipTile = nullptr;
+        bool touched = false;
+    };
+    bool nodeShown(const ComposeJob& job, const LayerState& node) const noexcept;
+    bool subtreeHasPixels(const ComposeJob& job, int groupIndex) const noexcept;
+    bool subtreeAllNormal(int groupIndex) const noexcept;
+    static bool hasActiveMask(const LayerState& node) noexcept;
+    std::uint8_t* groupBuffer(int level) const;
+    void releaseGroupBuffers() const noexcept;
+    const std::uint8_t* readGroupMask(const LayerState& group, int tx, int ty) const;   // 65 536 octets
+    void composeSiblings(ComposeJob& job, int first, int last, std::uint8_t* acc, float opacityMul) const;
+    void composeNode(ComposeJob& job, int index, std::uint8_t* acc, float opacityMul) const;
+    void composeLeaf(ComposeJob& job, int index, std::uint8_t* acc, float opacityMul) const;
+    void composeGroup(ComposeJob& job, int index, std::uint8_t* acc, float opacityMul) const;
+    // Contenu isolé du groupe (enfants sur transparent, puis masque), dans out.
+    void composeGroupContent(ComposeJob& job, int index, std::uint8_t* out) const;
+    void composeGroupedRows(int tx, int ty, std::size_t pStart, std::size_t pEnd, std::uint8_t* acc,
+                            std::uint8_t* layerTile, std::uint8_t* clipTile, int lo, int hi, bool filters) const;
+    void rebuildGroupedComposite(RenderBackend::Composite which, int activeIdx);
+    void applyGroupedFinalTile(ComposeJob& job, int first, int last, int activeIdx, float opacityMul,
+                               const std::uint8_t* activePreviewTile);
     bool needsFinalMode(int activeIdx) const noexcept;
     void renumberLayers() noexcept;
 
@@ -482,6 +567,17 @@ private:
     std::vector<std::uint32_t> timelapseHidden_;
     std::uint32_t nextLayerId_ = 1;
     std::uint32_t activeLayerId_ = 1;
+
+    // Groupes (évolution 19) : limites de l'appareil et tampons de composition, un par niveau de groupe, alloués à la
+    // première tuile qui en a besoin puis réutilisés (libérés par trim(2) et à la fermeture).
+    es_limits limits_{4u, 24u};
+    std::uint32_t treeRepairs_ = 0;
+    mutable std::array<std::vector<std::uint8_t>, kGroupDepthHardMax> groupBuffers_;
+    mutable std::vector<std::uint8_t> groupMaskTile_;
+    mutable std::vector<std::uint8_t> groupLayerScratch_;
+    mutable std::vector<std::uint8_t> groupClipScratch_;
+    mutable std::atomic<std::uint32_t> groupBufferBytes_{0};
+    std::atomic<std::uint32_t> maskTiles_{0};
 
     std::uint64_t nextSeq_ = 1;
     std::uint64_t lastCompletedSeq_ = 0;

@@ -74,6 +74,9 @@ typedef struct {
     uint32_t arena_bytes, undo_ram_bytes;
     uint32_t tiles_hot, tiles_warm, tiles_cold;
     uint32_t readback_pending;
+    /* v7 (évolution 19), en fin de structure. */
+    uint32_t group_buffer_bytes;   /* tampons de composition des groupes actuellement alloués */
+    uint32_t mask_tiles;           /* tuiles de masque 8 bits du document */
 } es_mem_stats;
 
 /* --- Cycle de vie ---------------------------------------------------------------------------- */
@@ -152,7 +155,7 @@ typedef struct {
     int blend_mode, visible, alpha_lock, clip;
     char name[64];              /* UTF-8, terminé par 0 */
 } es_layer_info;
-int  es_layer_count(es_engine* e);
+int  es_layer_count(es_engine* e);                                /* calques seulement, groupes exclus */
 int  es_layer_get(es_engine* e, int index, es_layer_info* out);   /* index 0 = calque du bas */
 int  es_layer_set_mask(es_engine* e, int id, int from_selection); /* 0 retire le masque, 1 conserve la sélection */
 int  es_layer_has_mask(es_engine* e, int id);
@@ -420,6 +423,48 @@ int  es_bench_lz4(int tiles);
    ES_ERR_ARGUMENT. Codes d'erreur : ES_ERR_LIMIT (-7), en tête de fichier. */
 enum { ES_BLEND_COLOR_BURN = 11, ES_BLEND_HARD_LIGHT = 12, ES_BLEND_DIFFERENCE = 13, ES_BLEND_EXCLUSION = 14,
        ES_BLEND_SATURATION = 15, ES_BLEND_LUMINOSITY = 16, ES_BLEND_PASS_THROUGH = 32 };
+
+/* --- Limites de l'appareil ----------------------------------------------------------------------- */
+typedef struct {
+    uint32_t max_group_depth;   /* 1..16, défaut 4 */
+    uint32_t max_layers;        /* 1..65534, défaut 24 */
+} es_limits;
+/* ES_OK ; les valeurs hors bornes sont ramenées dans l'intervalle ; appelable à tout moment, document ouvert ou non.
+   Seules les créations sont refusées (ES_ERR_LIMIT) : un document qui dépasse déjà les limites reste lisible,
+   dessinable et composable. La part du budget réservée aux tampons de groupes est prise à l'ouverture suivante. */
+int  es_set_limits(es_engine* e, const es_limits* l);
+
+/* --- Groupes -------------------------------------------------------------------------------------- */
+/* L'arbre est une liste plate du bas vers le haut ; un groupe précède ses enfants. Avec des groupes, es_layer_add
+   ajoute à la racine (index = rang parmi les nœuds racine), es_layer_move déplace parmi les frères (rang), et
+   es_layer_count / es_layer_get ne listent que les calques. Un groupe n'est jamais calque actif. */
+enum { ES_NODE_LAYER = 0, ES_NODE_GROUP = 1 };
+typedef struct {
+    uint32_t struct_size;       /* sizeof(es_node_info), à remplir avant l'appel */
+    int id;
+    int kind;                   /* ES_NODE_* */
+    int parent_id;              /* 0 = racine */
+    int depth;                  /* groupes : 1 à la racine ; calques : profondeur du groupe parent (0 à la racine) */
+    int expanded;               /* groupes : 1 = déplié */
+    float opacity;
+    int blend_mode, visible, alpha_lock, clip;
+    int has_mask, mask_enabled, mask_default;   /* mask_default : 0..255 */
+    char name[64];
+} es_node_info;
+int  es_node_count(es_engine* e);                                   /* calques + groupes */
+int  es_node_get(es_engine* e, int flat_index, es_node_info* out);  /* 0 = nœud le plus bas */
+/* Groupe vide en mode Transmettre ; renvoie son id. index_in_parent : rang parmi les enfants, -1 = au-dessus. */
+int  es_group_add(es_engine* e, int parent_id, int index_in_parent);
+/* Range des frères (même parent) dans un groupe créé à la place du plus haut ; renvoie l'id du groupe. */
+int  es_group_wrap(es_engine* e, const int32_t* ids, int count);
+/* Calque ou groupe (avec son sous-arbre) ; index_in_parent compté sans le nœud déplacé, -1 = au-dessus. */
+int  es_layer_reparent(es_engine* e, int id, int new_parent_id, int index_in_parent);
+int  es_group_ungroup(es_engine* e, int group_id);   /* les enfants remontent au parent ; réglages du groupe perdus */
+int  es_group_remove(es_engine* e, int group_id);    /* supprime le groupe et tout son contenu */
+/* Un calque à la place du groupe (composition isolée des enfants) ; renvoie son id. ES_ERR_STATE si le groupe est
+   vide. Un groupe Transmettre est traité comme Normal : l'apparence peut changer. */
+int  es_group_flatten(es_engine* e, int group_id);
+int  es_group_set_expanded(es_engine* e, int id, int expanded);   /* état d'interface : ni historique, ni journal */
 
 #ifdef __cplusplus
 }

@@ -33,6 +33,12 @@ bool isSupportedVersion(std::uint8_t v) noexcept {
     return v == kRecordPayloadVersionV1 || v == kRecordPayloadVersion;
 }
 
+constexpr std::uint8_t kLayerOpVersionGroups = 3;
+
+bool isGroupOp(LayerOpKind op) noexcept {
+    return op >= LayerOpKind::GroupAdd && op <= LayerOpKind::GroupWrap;
+}
+
 } // namespace
 
 std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
@@ -251,8 +257,9 @@ bool decodeEmptyRecordPayload(const std::vector<std::uint8_t>& buf) {
 
 std::vector<std::uint8_t> encodeLayerOp(const LayerOpPayload& in) {
     std::vector<std::uint8_t> buf;
-    buf.reserve(15 + in.name.size());
-    detail::appendU8(buf, kRecordPayloadVersion);
+    buf.reserve(19 + in.name.size() + in.ids.size() * 4u);
+    // Les opérations d'avant l'évolution 19 gardent leur version : journaux identiques octet pour octet.
+    detail::appendU8(buf, isGroupOp(in.op) ? kLayerOpVersionGroups : kRecordPayloadVersion);
     detail::appendU8(buf, static_cast<std::uint8_t>(in.op));
     detail::appendU32Le(buf, in.layerId);
 
@@ -281,6 +288,24 @@ std::vector<std::uint8_t> encodeLayerOp(const LayerOpPayload& in) {
         detail::appendU32Le(buf, static_cast<std::uint32_t>(in.name.size()));
         buf.insert(buf.end(), in.name.begin(), in.name.end());
         break;
+    case LayerOpKind::GroupAdd:
+    case LayerOpKind::Reparent:
+        detail::appendU32Le(buf, in.parentId);
+        detail::appendU32Le(buf, static_cast<std::uint32_t>(in.index));
+        break;
+    case LayerOpKind::Ungroup:
+    case LayerOpKind::GroupRemove:
+        break;
+    case LayerOpKind::GroupFlatten:
+        detail::appendU32Le(buf, in.newLayerId);
+        break;
+    case LayerOpKind::GroupWrap:
+        detail::appendU32Le(buf, in.parentId);
+        detail::appendU32Le(buf, static_cast<std::uint32_t>(in.ids.size()));
+        for (const std::uint32_t id : in.ids) {
+            detail::appendU32Le(buf, id);
+        }
+        break;
     }
     return buf;
 }
@@ -290,13 +315,55 @@ bool decodeLayerOp(const std::vector<std::uint8_t>& buf, LayerOpPayload& out) {
     std::uint8_t version = 0;
     std::uint8_t rawOp = 0;
     std::uint32_t layerId = 0;
-    if (!cursor.readU8(version) || !isSupportedVersion(version) ||
+    if (!cursor.readU8(version) || !(isSupportedVersion(version) || version == kLayerOpVersionGroups) ||
         !cursor.readU8(rawOp) || !cursor.readU32Le(layerId)) {
         return false;
     }
 
     LayerOpPayload parsed{};
     parsed.layerId = layerId;
+
+    const bool groupOp = isGroupOp(static_cast<LayerOpKind>(rawOp));
+    if (groupOp != (version == kLayerOpVersionGroups)) {
+        return false;
+    }
+    if (groupOp) {
+        parsed.op = static_cast<LayerOpKind>(rawOp);
+        std::uint32_t raw = 0;
+        switch (parsed.op) {
+        case LayerOpKind::GroupAdd:
+        case LayerOpKind::Reparent:
+            if (!cursor.readU32Le(parsed.parentId) || !cursor.readU32Le(raw)) {
+                return false;
+            }
+            parsed.index = static_cast<std::int32_t>(raw);
+            break;
+        case LayerOpKind::GroupFlatten:
+            if (!cursor.readU32Le(parsed.newLayerId)) {
+                return false;
+            }
+            break;
+        case LayerOpKind::GroupWrap:
+            if (!cursor.readU32Le(parsed.parentId) || !cursor.readU32Le(raw) ||
+                static_cast<std::size_t>(raw) != cursor.remaining() / 4u) {
+                return false;
+            }
+            parsed.ids.resize(raw);
+            for (std::uint32_t i = 0; i < raw; ++i) {
+                if (!cursor.readU32Le(parsed.ids[i])) {
+                    return false;
+                }
+            }
+            break;
+        default:
+            break;
+        }
+        if (cursor.remaining() != 0) {
+            return false;
+        }
+        out = std::move(parsed);
+        return true;
+    }
 
     switch (rawOp) {
     case static_cast<std::uint8_t>(LayerOpKind::Add): {

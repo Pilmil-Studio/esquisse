@@ -344,8 +344,8 @@ TEST(StateCompatTest, V3WithMasksIsRewrittenAsVersion3ByteForByte) {
 TEST(StateCompatTest, VersionAboveTheSupportedOneIsRefusedWithoutPartialRead) {
     std::vector<std::uint8_t> bytes = readFile(fixtureDir("doc_v3_masque") + "/state.bin");
     ASSERT_GT(bytes.size(), 8u);
-    // Version 4 avec un CRC valide : refusée comme version non gérée, et l'état de sortie reste intact.
-    bytes[0] = 4;
+    // Version 5 avec un CRC valide : refusée comme version non gérée, et l'état de sortie reste intact.
+    bytes[0] = 5;
     detail::encodeU32Le(bytes.data() + bytes.size() - 4, crc32(bytes.data(), bytes.size() - 4));
     DocState out;
     out.seq = 424242;
@@ -375,6 +375,137 @@ TEST(StateCompatTest, TruncatedOldStatesNeverCrash) {
             DocState out;
             const DocStatus st = deserializeDocState(full.data(), len, out);
             EXPECT_NE(st, DocStatus::Ok) << name << " len=" << len;
+        }
+    }
+}
+
+// --- Version 4 : groupes (évolution 19) ------------------------------------------------------------------------
+
+LayerState node(std::uint32_t id, std::uint8_t kind, std::uint32_t parent, int order) {
+    LayerState n;
+    n.id = id;
+    n.kind = kind;
+    n.parent_id = parent;
+    n.order = order;
+    if (kind == kNodeGroup) {
+        n.blend_mode = ES_BLEND_PASS_THROUGH;
+    }
+    return n;
+}
+
+DocState treeState(std::vector<LayerState> layers) {
+    DocState state;
+    state.canvas_width = kCanvasW;
+    state.canvas_height = kCanvasH;
+    state.seq = 7;
+    state.layers = std::move(layers);
+    return state;
+}
+
+std::vector<std::uint32_t> parentsOf(const DocState& state) {
+    std::vector<std::uint32_t> out;
+    for (const LayerState& l : state.layers) {
+        out.push_back(l.parent_id);
+    }
+    return out;
+}
+
+DocState roundTrip(const DocState& state) {
+    const std::vector<std::uint8_t> bytes = serializeDocState(state);
+    DocState back;
+    EXPECT_EQ(deserializeDocState(bytes.data(), bytes.size(), back), DocStatus::Ok);
+    return back;
+}
+
+TEST(StateCompatTest, V4IsWrittenOnlyWithGroupsOrMasksAndRoundTrips) {
+    DocState state = treeState({node(2, kNodeGroup, 0, 0), node(1, kNodeLayer, 2, 1), node(3, kNodeLayer, 0, 2)});
+    state.layers[0].group_flags = kNodeFlagCollapsed | kNodeFlagHasMask | kNodeFlagMaskEnabled;
+    state.layers[0].mask_default = 12;
+    state.layers[0].name = "Dossier";
+    const std::vector<std::uint8_t> bytes = serializeDocState(state);
+    ASSERT_FALSE(bytes.empty());
+    EXPECT_EQ(bytes[0], kDocStateVersionWithGroups);
+    const DocState back = roundTrip(state);
+    EXPECT_TRUE(back == state);
+    EXPECT_EQ(back.tree_repairs, 0u);
+
+    // Sans groupe ni masque : version 2, sept octets de moins par nœud.
+    const DocState flat = treeState({node(1, kNodeLayer, 0, 0), node(3, kNodeLayer, 0, 1)});
+    EXPECT_EQ(serializeDocState(flat)[0], kDocStateVersion);
+}
+
+TEST(StateCompatTest, V4IsRefusedByAReaderCappedAtVersion3) {
+    const std::vector<std::uint8_t> bytes =
+        serializeDocState(treeState({node(2, kNodeGroup, 0, 0), node(1, kNodeLayer, 2, 1)}));
+    DocState out;
+    out.seq = 424242;
+    EXPECT_EQ(deserializeDocState(bytes.data(), bytes.size(), out, kDocStateVersionWithMasks),
+              DocStatus::UnsupportedVersion);
+    EXPECT_EQ(out.seq, 424242u);
+    EXPECT_TRUE(out.layers.empty());
+}
+
+TEST(StateCompatTest, V4InvalidTreesAreRepairedWithoutLosingNodes) {
+    // Parent inconnu, parent qui n'est pas un groupe, et le sous-arbre du nœud fautif.
+    DocState back = roundTrip(treeState({node(2, kNodeGroup, 99, 0), node(1, kNodeLayer, 2, 1),
+                                         node(3, kNodeLayer, 1, 2)}));
+    EXPECT_EQ(parentsOf(back), (std::vector<std::uint32_t>{0, 2, 0}));
+    EXPECT_EQ(back.tree_repairs, 2u);
+
+    // Cycle entre deux groupes, et groupe parent de lui-même.
+    back = roundTrip(treeState({node(2, kNodeGroup, 3, 0), node(3, kNodeGroup, 2, 1), node(4, kNodeGroup, 4, 2),
+                                node(1, kNodeLayer, 0, 3)}));
+    EXPECT_EQ(parentsOf(back), (std::vector<std::uint32_t>{0, 2, 0, 0}));
+
+    // Sous-arbre non contigu : le nœud séparé remonte à la racine ; le groupe vide est conservé.
+    back = roundTrip(treeState({node(2, kNodeGroup, 0, 0), node(1, kNodeLayer, 0, 1), node(3, kNodeLayer, 2, 2),
+                                node(4, kNodeGroup, 0, 3)}));
+    ASSERT_EQ(back.layers.size(), 4u);
+    EXPECT_EQ(parentsOf(back), (std::vector<std::uint32_t>{0, 0, 0, 0}));
+    EXPECT_TRUE(back.layers[3].isGroup());
+
+    // Profondeur 18 : le 17e groupe remonte à la racine.
+    std::vector<LayerState> deep;
+    for (std::uint32_t i = 0; i < 18; ++i) {
+        deep.push_back(node(i + 1, kNodeGroup, i, static_cast<int>(i)));
+    }
+    back = roundTrip(treeState(deep));
+    ASSERT_EQ(back.layers.size(), 18u);
+    EXPECT_EQ(back.layers[15].parent_id, 15u);
+    EXPECT_EQ(back.layers[16].parent_id, 0u);
+    EXPECT_EQ(back.layers[17].parent_id, 17u);
+
+    // Un « groupe » qui porte des pixels redevient un calque, son contenu passe à la racine.
+    DocState pixels = treeState({node(2, kNodeGroup, 0, 0), node(1, kNodeLayer, 2, 1)});
+    pixels.tile_index[makeTileKey(2, 0, 0)] = 5;
+    back = roundTrip(pixels);
+    EXPECT_FALSE(back.layers[0].isGroup());
+    EXPECT_EQ(back.layers[0].blend_mode, ES_BLEND_NORMAL);
+    EXPECT_EQ(back.layers[1].parent_id, 0u);
+    EXPECT_EQ(back.tile_index.size(), 1u);
+}
+
+TEST(StateCompatTest, TruncatedOrAlteredV4StatesNeverCrash) {
+    DocState state = treeState({node(2, kNodeGroup, 0, 0), node(3, kNodeGroup, 2, 1), node(1, kNodeLayer, 3, 2),
+                                node(4, kNodeLayer, 0, 3)});
+    state.tile_index[makeTileKey(1, 0, 0)] = 9;
+    const std::vector<std::uint8_t> full = serializeDocState(state);
+    for (std::size_t len = 0; len < full.size(); ++len) {
+        DocState out;
+        EXPECT_NE(deserializeDocState(full.data(), len, out), DocStatus::Ok) << "len=" << len;
+    }
+    // Chaque octet altéré avec un CRC recalculé : lecture refusée ou arbre réparé, jamais de plantage.
+    for (std::size_t i = 0; i + 4 < full.size(); ++i) {
+        for (const std::uint8_t mask : {std::uint8_t{0x01}, std::uint8_t{0x80}, std::uint8_t{0xFF}}) {
+            std::vector<std::uint8_t> altered = full;
+            altered[i] ^= mask;
+            detail::encodeU32Le(altered.data() + altered.size() - 4, crc32(altered.data(), altered.size() - 4));
+            DocState out;
+            if (deserializeDocState(altered.data(), altered.size(), out) == DocStatus::Ok &&
+                altered[0] == kDocStateVersionWithGroups) {
+                std::vector<LayerState> again = out.layers;
+                EXPECT_EQ(repairLayerTree(again, out.tile_index), 0u) << "octet " << i;
+            }
         }
     }
 }

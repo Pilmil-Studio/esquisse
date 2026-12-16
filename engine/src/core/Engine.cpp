@@ -243,9 +243,16 @@ int Engine::findClipBaseIndex(int layerIndex) const noexcept {
         !layers_[static_cast<std::size_t>(layerIndex)].clip) {
         return -1;
     }
+    // La base se cherche parmi les frères : l'écrêtage ne traverse jamais une frontière de groupe.
+    const std::uint32_t parent = layers_[static_cast<std::size_t>(layerIndex)].parent_id;
     for (int i = layerIndex - 1; i >= 0; --i) {
-        if (!layers_[static_cast<std::size_t>(i)].clip) {
-            return i;
+        const LayerState& node = layers_[static_cast<std::size_t>(i)];
+        if (parent != 0 && node.id == parent) {
+            return -1;   // premier enfant du groupe
+        }
+        if (node.parent_id == parent && !node.clip) {
+            // Un groupe Transmettre n'a pas de forme propre : il ne peut pas servir de base.
+            return node.isGroup() && node.blend_mode == ES_BLEND_PASS_THROUGH ? -1 : i;
         }
     }
     return -1;
@@ -256,8 +263,23 @@ bool Engine::isValidBlendMode(int mode) noexcept {
     return mode >= ES_BLEND_NORMAL && mode <= ES_BLEND_LUMINOSITY;
 }
 
+bool Engine::isValidNodeBlendMode(const LayerState& node, int mode) noexcept {
+    return isValidBlendMode(mode) || (node.isGroup() && mode == ES_BLEND_PASS_THROUGH);
+}
+
 bool Engine::layerVisible(const LayerState& layer) const noexcept {
-    return layer.visible && !std::binary_search(groupHidden_.begin(), groupHidden_.end(), layer.id);
+    const LayerState* node = &layer;
+    for (int guard = 0; node != nullptr && guard <= kGroupDepthHardMax; ++guard) {
+        if (!node->visible || std::binary_search(groupHidden_.begin(), groupHidden_.end(), node->id)) {
+            return false;
+        }
+        if (node->parent_id == 0) {
+            return true;
+        }
+        const int parent = findLayerIndex(node->parent_id);
+        node = parent < 0 ? nullptr : &layers_[static_cast<std::size_t>(parent)];
+    }
+    return true;
 }
 
 int Engine::setGroupHiddenLayers(const std::int32_t* ids, int count) {
@@ -288,7 +310,9 @@ bool Engine::needsFinalMode(int activeIdx) const noexcept {
         if (!layerVisible(l) || l.opacity <= 0.0f) {
             continue;
         }
-        if (l.blend_mode != ES_BLEND_NORMAL || l.clip) {
+        // Un groupe Transmettre vaut ses enfants à plat (examinés à leur tour) ; un groupe isolé n'est « Normal
+        // simple » que de mode Normal avec tout son sous-arbre Normal.
+        if ((l.blend_mode != ES_BLEND_NORMAL && l.blend_mode != ES_BLEND_PASS_THROUGH) || l.clip) {
             return true;
         }
     }
@@ -321,6 +345,9 @@ void Engine::resetDocumentState() noexcept {
     committedState_ = DocState{};
     layers_.clear();
     groupHidden_.clear();
+    releaseGroupBuffers();
+    treeRepairs_ = 0;
+    maskTiles_.store(0, std::memory_order_relaxed);
     nextLayerId_ = 1;
     activeLayerId_ = 1;
     nextSeq_ = 1;
@@ -381,7 +408,10 @@ int Engine::openDocument(const char* dir) {
 
     const std::size_t budget = static_cast<std::size_t>(cfg_.budget_bytes);
     const std::size_t rawPoolSlots = std::max<std::size_t>(1, (budget * 52u) / (100u * kTileBytes));
-    const std::size_t poolSlots = std::min<std::size_t>(rawPoolSlots, 256u);
+    // Les tampons de groupes (un emplacement de 256 Ko par niveau) sont pris sur le pool décompressé, jamais ajoutés
+    // au budget ; au plus le quart du pool sur les très petits budgets.
+    std::size_t poolSlots = std::min<std::size_t>(rawPoolSlots, 256u);
+    poolSlots -= std::min<std::size_t>(limits_.max_group_depth, poolSlots / 4u);
     const std::size_t rawArenaBytes = std::max<std::size_t>(256u * 1024u, (budget * 32u) / 100u);
     const std::size_t arenaBytes = std::min<std::size_t>(rawArenaBytes, 32u * 1024u * 1024u);
 
@@ -422,6 +452,7 @@ int Engine::openDocument(const char* dir) {
             resetDocumentState();
             return ES_ERR_CORRUPTED;
         }
+        treeRepairs_ = res.state.tree_repairs;
         committedState_ = std::move(res.state);
         pendingJournal = std::move(res.pending_journal);
         journalEndKnown = true;  // evite de relire tout le journal à l'ouverture de l'écrivain
@@ -435,14 +466,26 @@ int Engine::openDocument(const char* dir) {
 
         std::uint32_t maxLayerId = 0;
         for (const auto& l : layers_) {
-            if (l.id == 0 || l.id > 0xFFFFu || !isValidBlendMode(l.blend_mode)) {
+            if (l.id == 0 || l.id > 0xFFFFu || !isValidNodeBlendMode(l, l.blend_mode)) {
                 resetDocumentState();
                 return ES_ERR_CORRUPTED;
             }
             maxLayerId = std::max(maxLayerId, l.id);
         }
         nextLayerId_ = maxLayerId + 1u;
-        activeLayerId_ = layers_.back().id;
+        if (pixelLayerCount() == 0) {
+            // Arbre réparé ou abîmé ne laissant que des groupes : il faut un calque où dessiner.
+            if (nextLayerId_ > 0xFFFFu) {
+                resetDocumentState();
+                return ES_ERR_CORRUPTED;
+            }
+            LayerState fresh;
+            fresh.id = nextLayerId_++;
+            layers_.push_back(fresh);
+            renumberLayers();
+        }
+        activeLayerId_ = layers_[static_cast<std::size_t>(
+            findPixelLayerFrom(static_cast<int>(layers_.size()) - 1))].id;
         lastCompletedSeq_ = committedState_.seq;
 
         std::uint64_t maxJournalSeq = committedState_.seq;
@@ -479,11 +522,14 @@ int Engine::openDocument(const char* dir) {
     std::vector<std::uint8_t> block;
     for (const auto& [key, handle] : committedState_.tile_index) {
         if (!tilesPack_.get(handle, block) ||
-            !CompressedArena::decompressPayload(block, scratchTileA_.data())) {
+            !CompressedArena::decompressPayload(block, scratchTileA_.data(), tileBytes(key))) {
             resetDocumentState();
             return ES_ERR_CORRUPTED;
         }
         tileStore_->write(key, scratchTileA_.data());
+        if (isLayerMask8Key(key)) {
+            maskTiles_.fetch_add(1, std::memory_order_relaxed);
+        }
     }
 
     // Recharge l'index d'historique antérieur au checkpoint (déjà dans undo.pack).
@@ -849,7 +895,12 @@ void Engine::enforceUndoLimits() {
 }
 
 void Engine::purgeLayerHistory(std::uint32_t layerId) {
+    scrubLayerFromStructureHistory(undoStack_, layerId);
+    scrubLayerFromStructureHistory(redoStack_, layerId);
     auto touchesLayer = [layerId](const UndoEntry& e) {
+        if (e.layerChange == LayerChange::Structure) {
+            return false;   // nettoyée ci-dessus : elle porte aussi d'autres nœuds
+        }
         if (e.layerChange != LayerChange::None && e.layerState.id == layerId) {
             return true;
         }
@@ -1299,7 +1350,8 @@ std::size_t Engine::collectReadyReadbacks(std::size_t maxTiles) {
         bool hasClippedToActive = false;
         if (activeIdx >= 0) {
             for (int i = activeIdx + 1; i < static_cast<int>(layers_.size()); ++i) {
-                if (layers_[static_cast<std::size_t>(i)].clip && findClipBaseIndex(i) == activeIdx) {
+                // Avec des groupes, la base d'un calque écrêté peut être un groupe qui contient le calque actif.
+                if (layers_[static_cast<std::size_t>(i)].clip && (hasGroups() || findClipBaseIndex(i) == activeIdx)) {
                     hasClippedToActive = true;
                     break;
                 }
@@ -1413,6 +1465,23 @@ void Engine::syncActiveClipBase() {
 
     const auto lid = static_cast<std::uint16_t>(activeLayerId_);
     const bool baseVisible = base == nullptr || layerVisible(*base);
+    if (base != nullptr && base->isGroup()) {
+        std::vector<std::uint8_t> layerTile(kTileBytes), clipTile(kTileBytes), content(kTileBytes);
+        for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
+            for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
+                ComposeJob job{tx, ty, 0, kTileBytes, 0, static_cast<int>(layers_.size()), true,
+                               layerTile.data(), clipTile.data(), false};
+                if (!baseVisible || !subtreeHasPixels(job, baseIdx)) {
+                    backend_->uploadClipBaseTile(tx, ty, nullptr);
+                    continue;
+                }
+                composeGroupContent(job, baseIdx, content.data());
+                if (hasMask) applyLayerMask(makeTileKey(lid, tx, ty), content.data());
+                backend_->uploadClipBaseTile(tx, ty, content.data());
+            }
+        }
+        return;
+    }
     for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
         for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
             if (base == nullptr) {
@@ -1474,6 +1543,10 @@ void Engine::rebuildComposite(RenderBackend::Composite which) {
     }
     const int activeIdx = findLayerIndex(activeLayerId_);
     if (activeIdx < 0) {
+        return;
+    }
+    if (hasGroups()) {
+        rebuildGroupedComposite(which, activeIdx);
         return;
     }
 
@@ -1548,6 +1621,15 @@ void Engine::updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTi
         return;
     }
     backend_->finalTileBegin(tx, ty);
+    if (hasGroups()) {
+        groupLayerScratch_.resize(kTileBytes);
+        groupClipScratch_.resize(kTileBytes);
+        ComposeJob job{tx, ty, 0, kTileBytes, activeIdx + 1, static_cast<int>(layers_.size()), true,
+                       groupLayerScratch_.data(), groupClipScratch_.data(), false};
+        applyGroupedFinalTile(job, 0, static_cast<int>(layers_.size()), activeIdx, 1.0f, activePreviewTile);
+        backend_->finalTileEnd();
+        return;
+    }
     for (int i = activeIdx + 1; i < static_cast<int>(layers_.size()); ++i) {
         const LayerState& layer = layers_[static_cast<std::size_t>(i)];
         if (!layerVisible(layer) || layer.opacity <= 0.0f) {
@@ -1621,7 +1703,8 @@ void Engine::syncBackendLayersAndComposites() {
     const int activeIdx = findLayerIndex(activeLayerId_);
     finalMode_ = needsFinalMode(activeIdx);
     const auto* active = activeIdx >= 0 ? &layers_[static_cast<std::size_t>(activeIdx)] : nullptr;
-    backend_->setActiveOpacity(active != nullptr && layerVisible(*active) ? active->opacity : 0.0f);
+    backend_->setActiveOpacity(
+        active != nullptr && layerVisible(*active) ? active->opacity * ancestorOpacity(activeIdx) : 0.0f);
     syncActiveClipBase();
     rebuildComposite(RenderBackend::Composite::Below);
     backend_->setFinalMode(finalMode_);
@@ -1784,7 +1867,8 @@ std::vector<std::uint32_t> Engine::collectTouchedTiles(const std::vector<Dab>& d
 int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
     switch (op.op) {
     case LayerOpKind::Add: {
-        if (op.index < 0 || op.index > static_cast<std::int32_t>(layers_.size())) {
+        const int rootCount = static_cast<int>(childIndices(0).size());
+        if (op.index < 0 || op.index > rootCount) {
             return ES_ERR_ARGUMENT;
         }
         if (op.layerId == 0 || op.layerId > 0xFFFFu || findLayerIndex(op.layerId) >= 0) {
@@ -1798,7 +1882,7 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
         ls.visible = true;
         ls.alpha_lock = false;
         ls.clip = false;
-        layers_.insert(layers_.begin() + op.index, ls);
+        layers_.insert(layers_.begin() + flatPositionForChild(0, op.index), ls);
         renumberLayers();
         nextLayerId_ = std::max(nextLayerId_, op.layerId + 1u);
         if (updateBackend && backendReady()) {
@@ -1807,11 +1891,11 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
         return ES_OK;
     }
     case LayerOpKind::Remove: {
-        if (layers_.size() <= 1u) {
+        if (pixelLayerCount() <= 1) {
             return ES_ERR_STATE;
         }
         const int idx = findLayerIndex(op.layerId);
-        if (idx < 0) {
+        if (idx < 0 || layers_[static_cast<std::size_t>(idx)].isGroup()) {
             return ES_ERR_ARGUMENT;
         }
         const bool removingActive = (op.layerId == activeLayerId_);
@@ -1839,7 +1923,7 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
         renumberLayers();
 
         if (removingActive) {
-            const int newActiveIdx = std::min(idx, static_cast<int>(layers_.size()) - 1);
+            const int newActiveIdx = findPixelLayerFrom(std::min(idx, static_cast<int>(layers_.size()) - 1));
             activeLayerId_ = layers_[static_cast<std::size_t>(newActiveIdx)].id;
             if (updateBackend && backendReady()) {
                 uploadActiveLayerToBackend(true);
@@ -1852,7 +1936,7 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
     }
     case LayerOpKind::SetActive: {
         const int idx = findLayerIndex(op.layerId);
-        if (idx < 0) {
+        if (idx < 0 || layers_[static_cast<std::size_t>(idx)].isGroup()) {
             return ES_ERR_ARGUMENT;
         }
         if (activeLayerId_ != op.layerId) {
@@ -1872,16 +1956,15 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
         if (!std::isfinite(op.opacity) || op.opacity < 0.0f || op.opacity > 1.0f) {
             return ES_ERR_ARGUMENT;
         }
-        if (!isValidBlendMode(op.blendMode)) {
+        LayerState& ls = layers_[static_cast<std::size_t>(idx)];
+        if (!isValidNodeBlendMode(ls, op.blendMode)) {
             return ES_ERR_ARGUMENT;
         }
-
-        LayerState& ls = layers_[static_cast<std::size_t>(idx)];
         ls.opacity = op.opacity;
         ls.blend_mode = op.blendMode;
         ls.visible = op.visible;
-        ls.alpha_lock = op.alphaLock;
-        ls.clip = op.clip;
+        ls.alpha_lock = !ls.isGroup() && op.alphaLock;
+        ls.clip = !ls.isGroup() && op.clip;
 
         if (updateBackend && backendReady()) {
             syncBackendLayersAndComposites();
@@ -1889,16 +1972,16 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
         return ES_OK;
     }
     case LayerOpKind::Move: {
+        // index = rang parmi les frères (sans groupe : l'indice plat, comme avant).
         const int oldIdx = findLayerIndex(op.layerId);
-        if (oldIdx < 0 || op.index < 0 || op.index >= static_cast<std::int32_t>(layers_.size())) {
+        if (oldIdx < 0 || op.index < 0) {
             return ES_ERR_ARGUMENT;
         }
-        if (oldIdx != op.index) {
-            LayerState moved = std::move(layers_[static_cast<std::size_t>(oldIdx)]);
-            layers_.erase(layers_.begin() + oldIdx);
-            layers_.insert(layers_.begin() + op.index, std::move(moved));
-            renumberLayers();
+        const std::uint32_t parent = layers_[static_cast<std::size_t>(oldIdx)].parent_id;
+        if (op.index >= static_cast<std::int32_t>(childIndices(parent).size())) {
+            return ES_ERR_ARGUMENT;
         }
+        moveSubtree(oldIdx, parent, op.index);
         if (updateBackend && backendReady()) {
             syncBackendLayersAndComposites();
         }
@@ -1914,6 +1997,13 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
         layers_[static_cast<std::size_t>(idx)].name = op.name;
         return ES_OK;
     }
+    case LayerOpKind::GroupAdd:
+    case LayerOpKind::Reparent:
+    case LayerOpKind::Ungroup:
+    case LayerOpKind::GroupRemove:
+    case LayerOpKind::GroupFlatten:
+    case LayerOpKind::GroupWrap:
+        return applyGroupOp(op, updateBackend);
     }
     return ES_ERR_ARGUMENT;
 }
@@ -1925,8 +2015,11 @@ int Engine::addLayer(int index) {
     if (strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
-    if (index < 0 || index > static_cast<int>(layers_.size())) {
+    if (index < 0 || index > static_cast<int>(childIndices(0).size())) {
         return ES_ERR_ARGUMENT;
+    }
+    if (pixelLayerCount() >= static_cast<int>(limits_.max_layers)) {
+        return ES_ERR_LIMIT;
     }
     if (nextLayerId_ > 0xFFFFu) {
         return ES_ERR_MEMORY;
@@ -1964,10 +2057,10 @@ int Engine::removeLayer(int id) {
     if (id <= 0) {
         return ES_ERR_ARGUMENT;
     }
-    if (findLayerIndex(static_cast<std::uint32_t>(id)) < 0) {
+    if (findLayerIndex(static_cast<std::uint32_t>(id)) < 0 || isGroupNode(id)) {
         return ES_ERR_ARGUMENT;
     }
-    if (layers_.size() <= 1u) {
+    if (pixelLayerCount() <= 1) {
         return ES_ERR_STATE;
     }
 
@@ -2002,7 +2095,7 @@ int Engine::setActiveLayer(int id) {
         return ES_ERR_ARGUMENT;
     }
     const int idx = findLayerIndex(static_cast<std::uint32_t>(id));
-    if (idx < 0) {
+    if (idx < 0 || layers_[static_cast<std::size_t>(idx)].isGroup()) {
         return ES_ERR_ARGUMENT;
     }
 
@@ -2039,11 +2132,8 @@ int Engine::setLayerProps(int id, float opacity, int blendMode, bool visible, bo
     if (!std::isfinite(opacity) || opacity < 0.0f || opacity > 1.0f) {
         return ES_ERR_ARGUMENT;
     }
-    if (!isValidBlendMode(blendMode)) {
-        return ES_ERR_ARGUMENT;
-    }
     const int idx = findLayerIndex(static_cast<std::uint32_t>(id));
-    if (idx < 0) {
+    if (idx < 0 || !isValidNodeBlendMode(layers_[static_cast<std::size_t>(idx)], blendMode)) {
         return ES_ERR_ARGUMENT;
     }
 
@@ -2076,17 +2166,28 @@ int Engine::layerCount() const noexcept {
     if (!docOpen_) {
         return ES_ERR_STATE;
     }
-    return static_cast<int>(layers_.size());
+    return pixelLayerCount();
 }
 
 int Engine::getLayerInfo(int index, es_layer_info* out) const noexcept {
     if (!docOpen_) {
         return ES_ERR_STATE;
     }
-    if (out == nullptr || index < 0 || index >= static_cast<int>(layers_.size())) {
+    if (out == nullptr || index < 0) {
         return ES_ERR_ARGUMENT;
     }
-    const LayerState& l = layers_[static_cast<std::size_t>(index)];
+    const LayerState* found = nullptr;
+    int rank = 0;
+    for (const LayerState& node : layers_) {
+        if (!node.isGroup() && rank++ == index) {
+            found = &node;
+            break;
+        }
+    }
+    if (found == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    const LayerState& l = *found;
     std::memset(out, 0, sizeof(*out));
     out->id = static_cast<int>(l.id);
     out->opacity = l.opacity;
@@ -2116,10 +2217,12 @@ int Engine::moveLayer(int id, int newIndex) {
     if (strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
-    if (id <= 0 || newIndex < 0 || newIndex >= static_cast<int>(layers_.size())) {
+    if (id <= 0 || newIndex < 0) {
         return ES_ERR_ARGUMENT;
     }
-    if (findLayerIndex(static_cast<std::uint32_t>(id)) < 0) {
+    const int movedIdx = findLayerIndex(static_cast<std::uint32_t>(id));
+    if (movedIdx < 0 ||
+        newIndex >= static_cast<int>(childIndices(layers_[static_cast<std::size_t>(movedIdx)].parent_id).size())) {
         return ES_ERR_ARGUMENT;
     }
 
@@ -2186,9 +2289,11 @@ int Engine::layerThumbnail(int id, int maxSide, std::uint8_t* out, int* outW, in
     if (id <= 0 || maxSide <= 0 || out == nullptr || outW == nullptr || outH == nullptr) {
         return ES_ERR_ARGUMENT;
     }
-    if (findLayerIndex(static_cast<std::uint32_t>(id)) < 0) {
+    const int nodeIdx = findLayerIndex(static_cast<std::uint32_t>(id));
+    if (nodeIdx < 0) {
         return ES_ERR_ARGUMENT;
     }
+    const bool isGroup = layers_[static_cast<std::size_t>(nodeIdx)].isGroup();
 
     if (backendReady() && !readbackQueue_.empty()) {
         flushAndCollectReadbacks();
@@ -2215,6 +2320,11 @@ int Engine::layerThumbnail(int id, int maxSide, std::uint8_t* out, int* outW, in
     std::vector<std::uint64_t> acc(
         static_cast<std::size_t>(thumbW) * static_cast<std::size_t>(thumbH) * 5u, 0u);
     const std::uint16_t lid = static_cast<std::uint16_t>(id);
+    std::vector<std::uint8_t> groupLayer, groupClip;
+    if (isGroup) {
+        groupLayer.resize(kTileBytes);
+        groupClip.resize(kTileBytes);
+    }
 
     for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
         const int cy0 = static_cast<int>(ty) * static_cast<int>(kTileHeight);
@@ -2223,8 +2333,16 @@ int Engine::layerThumbnail(int id, int maxSide, std::uint8_t* out, int* outW, in
             const int cx0 = static_cast<int>(tx) * static_cast<int>(kTileWidth);
             const int cx1 = std::min(cw, cx0 + static_cast<int>(kTileWidth));
             const TileKey k = makeTileKey(lid, tx, ty);
-            const bool isEmpty = (tileStore_->state(k) == TileState::Empty);
-            if (!isEmpty) {
+            bool isEmpty = (tileStore_->state(k) == TileState::Empty);
+            if (isGroup) {
+                // Vignette d'un groupe : son contenu isolé, même composition que le rendu.
+                ComposeJob job{tx, ty, 0, kTileBytes, 0, static_cast<int>(layers_.size()), false,
+                               groupLayer.data(), groupClip.data(), false};
+                isEmpty = !subtreeHasPixels(job, nodeIdx);
+                if (!isEmpty) {
+                    composeGroupContent(job, nodeIdx, scratchTileA_.data());
+                }
+            } else if (!isEmpty) {
                 tileStore_->read(k, scratchTileA_.data());
                 applyLayerMask(k, scratchTileA_.data());
             }
@@ -3111,6 +3229,11 @@ int Engine::applyUndoRedo(bool isUndo) {
     // v3 : une étape « vers un nouveau calque » change la structure. Réinsertion avant les tuiles (rétablir) ;
     // retrait après les tuiles de la source (annuler).
     const bool layerStructureChanged = (entry.layerChange != LayerChange::None);
+    const bool isTreeChange = (entry.layerChange == LayerChange::Structure);
+    if (isTreeChange) {
+        inverse.layerChange = LayerChange::Structure;
+        applyTreeChange(entry.tree, inverse.tree);
+    }
     const std::uint32_t changedLayerId = entry.layerState.id;
     if (entry.layerChange == LayerChange::Insert) {
         if (findLayerIndex(changedLayerId) >= 0) {
@@ -3119,7 +3242,7 @@ int Engine::applyUndoRedo(bool isUndo) {
         }
         const int at = std::clamp(static_cast<int>(entry.layerIndex), 0, static_cast<int>(layers_.size()));
         layers_.insert(layers_.begin() + at, entry.layerState);
-        renumberLayers();
+        normalizeLayerTree(layers_);
         nextLayerId_ = std::max(nextLayerId_, changedLayerId + 1u);
         inverse.layerChange = LayerChange::Remove;
         inverse.layerState.id = changedLayerId;
@@ -3141,7 +3264,7 @@ int Engine::applyUndoRedo(bool isUndo) {
         const std::uint16_t tx = keyTx(snap.key);
         const std::uint16_t ty = keyTy(snap.key);
         const int layerIdx = findLayerIndex(lid);
-        if (layerIdx < 0) {
+        if (layerIdx < 0 && !isTreeChange) {
             continue;
         }
 
@@ -3166,6 +3289,9 @@ int Engine::applyUndoRedo(bool isUndo) {
         if (isLayerMaskKey(snap.key)) {
             maskChanged = true;
             continue;
+        }
+        if (isTreeChange) {
+            continue;   // calque actif et composites renvoyés en entier après la boucle
         }
         if (lid == activeLayerId_) {
             if (backendReady()) {
@@ -3206,9 +3332,9 @@ int Engine::applyUndoRedo(bool isUndo) {
             }
         }
         layers_.erase(layers_.begin() + rIdx);
-        renumberLayers();
+        normalizeLayerTree(layers_);
         if (changedLayerId == activeLayerId_) {
-            const int newActive = std::max(0, std::min(rIdx - 1, static_cast<int>(layers_.size()) - 1));
+            const int newActive = findPixelLayerFrom(std::max(0, std::min(rIdx - 1, static_cast<int>(layers_.size()) - 1)));
             activeLayerId_ = layers_[static_cast<std::size_t>(newActive)].id;
             if (backendReady()) {
                 uploadActiveLayerToBackend(true);
@@ -3216,7 +3342,10 @@ int Engine::applyUndoRedo(bool isUndo) {
         }
     }
 
-    if (backendReady() && (layerStructureChanged || maskChanged)) {
+    if (isTreeChange && backendReady()) {
+        uploadActiveLayerToBackend(true);
+    }
+    if (backendReady() && (layerStructureChanged || maskChanged || hasGroups())) {
         syncBackendLayersAndComposites();
     } else if (backendReady()) {
         if (activeClipNeedsRefresh) syncActiveClipBase();
@@ -3498,11 +3627,13 @@ int Engine::replaySingleRecord(const JournalRecord& rec, bool& inStroke,
         }
         discardOpenStroke();
         flushAndCollectReadbacks();
+        const std::uint32_t previousActive = activeLayerId_;
         const int rc = applyLayerOp(op, false);
         if (rc != ES_OK) {
             return rc;
         }
-        if ((op.op == LayerOpKind::Remove || op.op == LayerOpKind::SetActive) && backendReady()) {
+        if ((op.op == LayerOpKind::Remove || op.op == LayerOpKind::SetActive || activeLayerId_ != previousActive) &&
+            backendReady()) {
             uploadActiveLayerToBackend(true);
         }
         lastCompletedSeq_ = rec.seq;
@@ -3550,6 +3681,9 @@ int Engine::replaySingleRecord(const JournalRecord& rec, bool& inStroke,
         const int rc = executeSelectionToLayer(sr.layerId, sr.newLayerId, sr.cut, sr.selection, backendReady());
         if (rc != ES_OK) {
             return rc;
+        }
+        if (hasGroups()) {
+            placeBesideSource(sr.newLayerId, sr.layerId);
         }
         lastCompletedSeq_ = rec.seq;
         outStepCompleted = true;
@@ -3812,11 +3946,12 @@ int Engine::runCheckpointInternal() {
             continue;
         }
         tileStore_->read(key, scratchTileA_.data());
+        const std::size_t rawBytes = tileBytes(key);
         const int maxCompressed = static_cast<int>(CompressedArena::kClassSizes[4]);
         const int compressedSize = LZ4_compress_default(
             reinterpret_cast<const char*>(scratchTileA_.data()),
             reinterpret_cast<char*>(scratchCompress_.data()),
-            static_cast<int>(kTileBytes),
+            static_cast<int>(rawBytes),
             maxCompressed);
 
         DirtyTile dt;
@@ -3824,7 +3959,7 @@ int Engine::runCheckpointInternal() {
         if (compressedSize > 0) {
             dt.block.assign(scratchCompress_.data(), scratchCompress_.data() + compressedSize);
         } else {
-            dt.block.assign(scratchTileA_.data(), scratchTileA_.data() + kTileBytes);
+            dt.block.assign(scratchTileA_.data(), scratchTileA_.data() + rawBytes);
         }
         dirtyTiles.push_back(std::move(dt));
     }
@@ -4114,6 +4249,7 @@ void Engine::trim(int level) {
         historyPreview_.reset();
     }
     if (level >= 2) {
+        releaseGroupBuffers();
         finishSnapshotWorker();
         spillAllUndoToDisk();
         for (auto& entry : redoStack_) {
@@ -4142,6 +4278,8 @@ void Engine::memStats(es_mem_stats* out) const noexcept {
     }
     out->undo_ram_bytes = undoRamBytesAtomic_.load(std::memory_order_relaxed);
     out->readback_pending = readbackPendingAtomic_.load(std::memory_order_relaxed);
+    out->group_buffer_bytes = groupBufferBytes_.load(std::memory_order_relaxed);
+    out->mask_tiles = maskTiles_.load(std::memory_order_relaxed);
 }
 
 } // namespace esquisse
