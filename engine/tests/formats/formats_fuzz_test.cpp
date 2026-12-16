@@ -1,15 +1,19 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <random>
+#include <string>
 #include <vector>
 
 #include "formats/FormatTypes.hpp"
 #include "formats/OraCodec.hpp"
 #include "formats/PngCodec.hpp"
 #include "formats/PsdReader.hpp"
+#include "formats/PsdWriter.hpp"
 #include "formats/ZipCodec.hpp"
+#include "../doc/test_temp_dir.hpp"
 
 namespace esquisse::formats::test {
 namespace {
@@ -204,6 +208,164 @@ TEST(FormatsFuzzTest, FuzzPsd2000Mutations) {
         mutateBuffer(mutated, rng);
         MemoryByteSource src(mutated);
         (void)importPsd(src, rec);
+    }
+}
+
+/// Récepteur qui accepte groupes et masques, pour exercer tous les chemins de lecture.
+class GroupPsdReceiver final : public PsdLayerReceiver {
+public:
+    class DiscardMaskSink final : public MaskSink {
+    public:
+        void writeMaskTile(int, int, const std::uint8_t*) override {}
+    };
+    int maxGroupDepth() const override { return 16; }
+    TileSink* beginLayer(const PsdLayerImport&) override { return &sink; }
+    MaskSink* beginMask(const PsdMaskImport&) override { return &mask; }
+    DiscardTileSink sink;
+    DiscardMaskSink mask;
+};
+
+/// PSD avec groupes imbriqués (lsct 1/2/3) et masques sur un calque et un groupe.
+std::vector<std::uint8_t> makeGroupedPsdBytes() {
+    std::vector<PsdLayerExport> nodes(3);
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        nodes[i].name = "n" + std::to_string(i);
+        nodes[i].parentIndex = static_cast<int>(i) - 1;
+    }
+    nodes[0].isGroup = true;
+    nodes[0].blendMode = FileBlendMode::PassThrough;
+    nodes[1].isGroup = true;
+    nodes[1].collapsed = true;
+    nodes[2].right = 8;
+    nodes[2].bottom = 8;
+    nodes[2].readBand = [](int, int rows, std::uint8_t* out) {
+        std::memset(out, 90, static_cast<std::size_t>(rows) * 8u * 4u);
+        return true;
+    };
+    for (PsdLayerExport* node : {&nodes[1], &nodes[2]}) {
+        node->mask.present = true;
+        node->mask.right = 16;
+        node->mask.bottom = 16;
+        node->mask.readTile = [](int, int, std::uint8_t* out) {
+            std::memset(out, 128, 256u * 256u);
+            return true;
+        };
+    }
+
+    esquisse::test::TempDir tmp;
+    const std::string path = tmp.file("seed.psd");
+    EXPECT_TRUE(exportPsd(path.c_str(), 16, 16, nodes, [](int, int rows, std::uint8_t* out) {
+        std::memset(out, 255, static_cast<std::size_t>(rows) * 16u * 4u);
+        return true;
+    }).ok);
+    FileByteSource src(path);
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(src.size()));
+    EXPECT_TRUE(src.readExact(bytes.data(), bytes.size()));
+    return bytes;
+}
+
+FormatStatus importGrouped(const std::vector<std::uint8_t>& bytes) {
+    GroupPsdReceiver rec;
+    MemoryByteSource src(bytes);
+    return importPsd(src, rec);
+}
+
+TEST(FormatsFuzzTest, PsdGroupsAndMasksTruncatedOrInconsistent) {
+    const std::vector<std::uint8_t> seed = makeGroupedPsdBytes();
+    ASSERT_TRUE(importGrouped(seed).ok);
+
+    // Toute troncature avant l'image composite est une erreur, jamais un plantage.
+    for (std::size_t len = 0; len < seed.size(); ++len) {
+        const std::vector<std::uint8_t> cut(seed.begin(), seed.begin() + static_cast<std::ptrdiff_t>(len));
+        (void)importGrouped(cut);
+    }
+
+    auto find = [&](const char* tag, std::size_t from) {
+        const std::string hay(seed.begin(), seed.end());
+        return hay.find(tag, from);
+    };
+    // Longueur de bloc lsct trop courte ou hors limites.
+    const std::size_t lsct = find("8BIMlsct", 0);
+    ASSERT_NE(lsct, std::string::npos);
+    for (const std::uint8_t len : {std::uint8_t{0}, std::uint8_t{2}, std::uint8_t{255}}) {
+        std::vector<std::uint8_t> bad = seed;
+        bad[lsct + 11] = len;
+        if (len == 255u) bad[lsct + 8] = 255u;
+        EXPECT_FALSE(importGrouped(bad).ok) << static_cast<int>(len);
+    }
+    // Type de section incohérent : groupes déséquilibrés, sans perte de calque ni erreur fatale.
+    for (std::size_t at = lsct; at != std::string::npos; at = find("8BIMlsct", at + 1)) {
+        for (const std::uint8_t type : {std::uint8_t{0}, std::uint8_t{1}, std::uint8_t{3}, std::uint8_t{9}}) {
+            std::vector<std::uint8_t> bad = seed;
+            bad[at + 15] = type;
+            EXPECT_TRUE(importGrouped(bad).ok);
+        }
+    }
+
+    // Section masque : « 00 00 00 14 » suivi du rectangle 0,0,16,16.
+    const std::uint8_t head[] = {0, 0, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 16};
+    const auto it = std::search(seed.begin(), seed.end(), std::begin(head), std::end(head));
+    ASSERT_TRUE(it != seed.end());
+    const auto mask = static_cast<std::size_t>(it - seed.begin());
+    {
+        std::vector<std::uint8_t> bad = seed;
+        bad[mask + 3] = 8;                       // section trop courte
+        EXPECT_FALSE(importGrouped(bad).ok);
+    }
+    {
+        std::vector<std::uint8_t> bad = seed;
+        bad[mask + 1] = 0xFF;                    // section plus longue que les données
+        EXPECT_FALSE(importGrouped(bad).ok);
+    }
+    {
+        std::vector<std::uint8_t> bad = seed;
+        bad[mask + 15] = 0; bad[mask + 14] = 0x7F;   // rectangle plus grand que le canal
+        EXPECT_FALSE(importGrouped(bad).ok);
+    }
+    {
+        std::vector<std::uint8_t> bad = seed;
+        bad[mask + 4] = 0x7F;                    // haut > bas
+        EXPECT_FALSE(importGrouped(bad).ok);
+    }
+    {
+        std::vector<std::uint8_t> bad = seed;    // position extrême : refusée sans débordement
+        bad[mask + 4] = 0x80; bad[mask + 12] = 0x80;
+        EXPECT_FALSE(importGrouped(bad).ok);
+    }
+
+    std::mt19937 rng(0x19191919u);
+    for (int iter = 0; iter < 3000; ++iter) {
+        std::vector<std::uint8_t> mutated = seed;
+        mutateBuffer(mutated, rng);
+        (void)importGrouped(mutated);
+    }
+}
+
+TEST(FormatsFuzzTest, FuzzOraNestedGroups1000Mutations) {
+    DiscardTileSource srcImg;
+    std::vector<OraLayerExport> layers(3);
+    for (std::size_t i = 0; i < layers.size(); ++i) {
+        layers[i].name = "n";
+        layers[i].parentIndex = static_cast<int>(i) - 1;
+        layers[i].isGroup = i < 2;
+    }
+    layers[2].source = &srcImg;
+    MemoryByteSink oraSink;
+    ASSERT_TRUE(exportOra(32, 32, layers, oraSink).ok);
+
+    class GroupOraReceiver final : public OraLayerReceiver {
+    public:
+        int maxGroupDepth() const override { return 16; }
+        TileSink* beginLayer(const OraLayerImport&) override { return &sink; }
+        DiscardTileSink sink;
+    } rec;
+
+    std::mt19937 rng(0x2A2A2A2Au);
+    for (int iter = 0; iter < 1000; ++iter) {
+        std::vector<std::uint8_t> mutated = oraSink.data();
+        mutateBuffer(mutated, rng);
+        MemoryByteSource src(mutated);
+        (void)importOra(src, rec);
     }
 }
 

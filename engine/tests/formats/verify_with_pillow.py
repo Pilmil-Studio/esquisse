@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Vérification externe des fichiers PNG, JPEG et OpenRaster produits par Esquisse."""
+"""Vérification externe des fichiers PNG, JPEG, OpenRaster et PSD produits par Esquisse."""
 
 import sys
 import xml.etree.ElementTree as ET
@@ -69,13 +69,23 @@ def verify_ora(path: str) -> None:
                 assert thumb.size == (256, 224), f"Ratio miniature inattendu: {thumb.size}"
 
 
+def verify_psd(path: str) -> None:
+    # PSD avec groupe et masque : structure lisible et image composite intacte.
+    with Image.open(path) as im:
+        assert im.format == "PSD", f"Format inattendu: {im.format}"
+        assert im.size == (64, 48), f"Dimensions PSD inattendues: {im.size}"
+        im.load()
+        assert im.convert("RGB").getpixel((3, 3)) == (222, 222, 222), "Composite PSD inattendu"
+
+
 def main() -> int:
-    if len(sys.argv) != 4:
-        print("Usage: verify_with_pillow.py <png> <jpg> <ora>", file=sys.stderr)
+    if len(sys.argv) != 5:
+        print("Usage: verify_with_pillow.py <png> <jpg> <ora> <psd>", file=sys.stderr)
         return 2
     verify_png(sys.argv[1])
     verify_jpeg(sys.argv[2])
     verify_ora(sys.argv[3])
+    verify_psd(sys.argv[4])
     return 0
 
 

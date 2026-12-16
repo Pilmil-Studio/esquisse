@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <malloc.h>
 #include <memory>
 #include <new>
@@ -22,6 +23,7 @@
 #include "formats/PngCodec.hpp"
 #include "formats/Premul.hpp"
 #include "formats/PsdReader.hpp"
+#include "formats/PsdWriter.hpp"
 #include "formats/ZipCodec.hpp"
 #include "../doc/test_temp_dir.hpp"
 #include "tiles/TileConstants.hpp"
@@ -464,7 +466,7 @@ TEST(FormatsOraTest, NestedStacksUnknownAttributesAndWarnings) {
 
 // --- Vérification externe par Pillow ------------------------------------------------------------
 
-TEST(FormatsExternalTest, VerifyPngJpegOraWithPillow) {
+TEST(FormatsExternalTest, VerifyPngJpegOraPsdWithPillow) {
     if (std::system("python3 -c \"import PIL\" >/dev/null 2>&1") != 0) {
         GTEST_SKIP() << "python3 ou Pillow indisponible";
     }
@@ -511,8 +513,32 @@ TEST(FormatsExternalTest, VerifyPngJpegOraWithPillow) {
         ASSERT_TRUE(f.close());
     }
 
+    // 3. PSD 64x48 : un calque masqué dans un groupe
+    const std::string psdPath = tmp.file("out.psd");
+    {
+        std::vector<PsdLayerExport> nodes(2);
+        nodes[0].name = "Dossier";
+        nodes[0].isGroup = true;
+        nodes[0].blendMode = FileBlendMode::PassThrough;
+        nodes[1].name = "Aplat";
+        nodes[1].parentIndex = 0;
+        nodes[1].right = 64;
+        nodes[1].bottom = 48;
+        nodes[1].readBand = [](int, int rows, std::uint8_t* out) {
+            std::memset(out, 90, static_cast<std::size_t>(rows) * 64u * 4u);
+            return true;
+        };
+        nodes[1].mask.present = true;
+        nodes[1].mask.defaultValue = 0;
+        auto st = exportPsd(psdPath.c_str(), 64, 48, nodes, [](int, int rows, std::uint8_t* out) {
+            std::memset(out, 222, static_cast<std::size_t>(rows) * 64u * 4u);
+            return true;
+        });
+        ASSERT_TRUE(st.ok) << st.message;
+    }
+
     const std::string cmd = "python3 -I \"" + scriptPath("verify_with_pillow.py") + "\" \"" +
-                            pngPath + "\" \"" + jpgPath + "\" \"" + oraPath + "\"";
+                            pngPath + "\" \"" + jpgPath + "\" \"" + oraPath + "\" \"" + psdPath + "\"";
     EXPECT_EQ(std::system(cmd.c_str()), 0);
 }
 
@@ -690,6 +716,548 @@ TEST(FormatsPsdTest, ImportGeneratedFixturesAndRejectUnsupported) {
         EXPECT_NEAR(rec.metas[0].opacity, 128.0f / 255.0f, 1e-3f);
         EXPECT_EQ(rec.canvases[0]->getPremulPixel(1, 1), (std::array<std::uint8_t, 4>{90, 90, 90, 255}));
     }
+}
+
+// --- Modes de fusion, groupes et masques (évolution 19) ----------------------------------------
+
+constexpr std::array<FileBlendMode, 17> kLayerModes = {
+    FileBlendMode::Normal,     FileBlendMode::Multiply,   FileBlendMode::Screen,
+    FileBlendMode::Overlay,    FileBlendMode::Darken,     FileBlendMode::Lighten,
+    FileBlendMode::ColorDodge, FileBlendMode::Add,        FileBlendMode::SoftLight,
+    FileBlendMode::Hue,        FileBlendMode::Color,      FileBlendMode::ColorBurn,
+    FileBlendMode::HardLight,  FileBlendMode::Difference, FileBlendMode::Exclusion,
+    FileBlendMode::Saturation, FileBlendMode::Luminosity};
+
+/// Masque de toile en mémoire, avec le rectangle aligné sur les tuiles écrites.
+struct TestMask {
+    std::map<std::pair<int, int>, std::vector<std::uint8_t>> tiles;
+    std::uint8_t defaultValue = 255;
+
+    void fill(int x0, int y0, int x1, int y1, std::uint8_t value) {
+        for (int y = y0; y < y1; ++y) {
+            for (int x = x0; x < x1; ++x) {
+                auto& t = tiles[{x / 256, y / 256}];
+                if (t.empty()) t.assign(kTilePixels, defaultValue);
+                t[static_cast<std::size_t>(y % 256) * 256u + static_cast<std::size_t>(x % 256)] = value;
+            }
+        }
+    }
+
+    std::uint8_t at(int x, int y) const {
+        const auto it = tiles.find({x / 256, y / 256});
+        if (it == tiles.end()) return defaultValue;
+        return it->second[static_cast<std::size_t>(y % 256) * 256u + static_cast<std::size_t>(x % 256)];
+    }
+
+    MaskExport toExport(bool enabled = true) const {
+        MaskExport m;
+        m.present = true;
+        m.enabled = enabled;
+        m.defaultValue = defaultValue;
+        for (const auto& [key, tile] : tiles) {
+            const int l = key.first * 256, t = key.second * 256;
+            if (!m.hasRect()) {
+                m.left = l; m.top = t; m.right = l + 256; m.bottom = t + 256;
+            } else {
+                m.left = std::min(m.left, l); m.top = std::min(m.top, t);
+                m.right = std::max(m.right, l + 256); m.bottom = std::max(m.bottom, t + 256);
+            }
+        }
+        m.readTile = [this](int tx, int ty, std::uint8_t* out) {
+            const auto it = tiles.find({tx, ty});
+            if (it == tiles.end()) {
+                std::memset(out, defaultValue, kTilePixels);
+            } else {
+                std::memcpy(out, it->second.data(), kTilePixels);
+            }
+            return true;
+        };
+        return m;
+    }
+};
+
+struct MaskCanvas final : public MaskSink {
+    std::map<std::pair<int, int>, std::vector<std::uint8_t>> tiles;
+    void writeMaskTile(int tx, int ty, const std::uint8_t* gray) override {
+        tiles[{tx, ty}].assign(gray, gray + kTilePixels);
+    }
+};
+
+struct ReadNode {
+    std::string name;
+    bool isGroup = false;
+    int depth = 0;
+    float opacity = 1.0f;
+    bool visible = true;
+    bool collapsed = false;
+    FileBlendMode mode = FileBlendMode::Normal;
+    std::unique_ptr<MemoryTileCanvas> pixels;
+    bool hasMask = false;
+    PsdMaskImport mask;
+    std::unique_ptr<MaskCanvas> maskTiles;
+
+    std::uint8_t maskAt(int x, int y) const {
+        const auto it = maskTiles->tiles.find({x / 256, y / 256});
+        if (it == maskTiles->tiles.end()) return mask.defaultValue;
+        return it->second[static_cast<std::size_t>(y % 256) * 256u + static_cast<std::size_t>(x % 256)];
+    }
+};
+
+/// Récepteur ORA et PSD qui enregistre l'arbre dans l'ordre reçu (bas vers haut).
+class TreeReceiver final : public OraLayerReceiver, public PsdLayerReceiver {
+public:
+    explicit TreeReceiver(int maxDepth) : maxDepth_(maxDepth) {}
+    void onCanvasSize(int w, int h) override { cw = w; ch = h; }
+    int maxGroupDepth() const override { return maxDepth_; }
+
+    TileSink* beginLayer(const OraLayerImport& m) override {
+        return addLayer(m.name, m.opacity, m.visible, m.blendMode);
+    }
+    TileSink* beginLayer(const PsdLayerImport& m) override {
+        return addLayer(m.name, m.opacity, m.visible, m.blendMode);
+    }
+    void endLayer(const OraLayerImport&, TileSink*) override { current_ = -1; }
+    void endLayer(const PsdLayerImport&, TileSink*) override { current_ = -1; }
+    void beginGroup(const OraGroupImport& m) override {
+        addGroup(m.name, m.opacity, m.visible, m.blendMode, false);
+    }
+    void beginGroup(const PsdGroupImport& m) override {
+        addGroup(m.name, m.opacity, m.visible, m.blendMode, m.collapsed);
+    }
+    void endGroup() override { --depth_; current_ = -1; }
+    MaskSink* beginMask(const PsdMaskImport& m) override {
+        if (current_ < 0) return nullptr;
+        ReadNode& n = nodes[static_cast<std::size_t>(current_)];
+        n.hasMask = true;
+        n.mask = m;
+        n.maskTiles = std::make_unique<MaskCanvas>();
+        return n.maskTiles.get();
+    }
+
+    const ReadNode* find(const std::string& name) const {
+        for (const auto& n : nodes) {
+            if (n.name == name) return &n;
+        }
+        return nullptr;
+    }
+
+    int cw = 0, ch = 0;
+    int openDepth() const { return depth_; }
+    std::vector<ReadNode> nodes;
+
+private:
+    TileSink* addLayer(const std::string& name, float opacity, bool visible, FileBlendMode mode) {
+        ReadNode n;
+        n.name = name; n.depth = depth_; n.opacity = opacity; n.visible = visible; n.mode = mode;
+        n.pixels = std::make_unique<MemoryTileCanvas>(cw, ch);
+        TileSink* sink = n.pixels.get();
+        current_ = static_cast<int>(nodes.size());
+        nodes.push_back(std::move(n));
+        return sink;
+    }
+    void addGroup(const std::string& name, float opacity, bool visible, FileBlendMode mode, bool collapsed) {
+        ReadNode n;
+        n.name = name; n.isGroup = true; n.depth = depth_; n.opacity = opacity; n.visible = visible;
+        n.mode = mode; n.collapsed = collapsed;
+        current_ = static_cast<int>(nodes.size());
+        nodes.push_back(std::move(n));
+        ++depth_;
+    }
+
+    int maxDepth_;
+    int depth_ = 0;
+    int current_ = -1;
+};
+
+OraLayerExport oraLayer(const char* name, TileSource* src, int parent = -1, float opacity = 1.0f,
+                        FileBlendMode mode = FileBlendMode::Normal) {
+    OraLayerExport l;
+    l.name = name; l.source = src; l.parentIndex = parent; l.opacity = opacity; l.blendMode = mode;
+    return l;
+}
+
+OraLayerExport oraGroup(const char* name, int parent, FileBlendMode mode, float opacity = 1.0f) {
+    OraLayerExport g = oraLayer(name, nullptr, parent, opacity, mode);
+    g.isGroup = true;
+    return g;
+}
+
+/// Décode une image d'une archive .ora en tuiles.
+std::unique_ptr<MemoryTileCanvas> readOraPng(const std::vector<std::uint8_t>& ora, const std::string& entry,
+                                             int w, int h) {
+    MemoryByteSource src(ora);
+    ZipReader zip;
+    EXPECT_TRUE(zip.open(src).ok);
+    const int idx = zip.findEntry(entry);
+    if (idx < 0) return nullptr;
+    std::vector<std::uint8_t> bytes;
+    EXPECT_TRUE(zip.readEntryToMemory(static_cast<std::size_t>(idx), bytes, 1u << 24).ok);
+    auto out = std::make_unique<MemoryTileCanvas>(w, h);
+    MemoryByteSource png(bytes);
+    int pw = 0, ph = 0;
+    EXPECT_TRUE(importPng(png, *out, pw, ph).ok);
+    return out;
+}
+
+std::string readOraText(const std::vector<std::uint8_t>& ora, const std::string& entry) {
+    MemoryByteSource src(ora);
+    ZipReader zip;
+    EXPECT_TRUE(zip.open(src).ok);
+    std::vector<std::uint8_t> bytes;
+    EXPECT_TRUE(zip.readEntryToMemory(static_cast<std::size_t>(zip.findEntry(entry)), bytes, 1u << 24).ok);
+    return std::string(bytes.begin(), bytes.end());
+}
+
+bool hasWarning(const FormatStatus& st, const std::string& fragment) {
+    return std::any_of(st.warnings.begin(), st.warnings.end(), [&](const std::string& w) {
+        return w.find(fragment) != std::string::npos;
+    });
+}
+
+void expectPixelNear(const MemoryTileCanvas& canvas, int x, int y, std::array<int, 4> expected) {
+    const auto p = canvas.getPremulPixel(x, y);
+    for (int c = 0; c < 4; ++c) {
+        EXPECT_LE(std::abs(static_cast<int>(p[c]) - expected[c]), 1) << "pixel (" << x << "," << y << ") canal " << c;
+    }
+}
+
+TEST(FormatsBlendTest, SeventeenModesAndPassThroughMapBothWays) {
+    for (std::size_t i = 0; i < kLayerModes.size(); ++i) {
+        const FileBlendMode mode = kLayerModes[i];
+        EXPECT_EQ(static_cast<int>(mode), static_cast<int>(i));
+        FileBlendMode back = FileBlendMode::PassThrough;
+        EXPECT_TRUE(fileBlendModeFromOra(oraCompositeOpName(mode), back));
+        EXPECT_TRUE(back == mode) << "ORA " << i;
+        back = FileBlendMode::PassThrough;
+        EXPECT_TRUE(fileBlendModeFromPsdKey(psdBlendKey(mode), back));
+        EXPECT_TRUE(back == mode) << "PSD " << i;
+    }
+    FileBlendMode back = FileBlendMode::Normal;
+    EXPECT_TRUE(fileBlendModeFromPsdKey("pass", back));
+    EXPECT_TRUE(back == FileBlendMode::PassThrough);
+    EXPECT_EQ(std::string(psdBlendKey(FileBlendMode::PassThrough)), "pass");
+    EXPECT_FALSE(fileBlendModeFromPsdKey("lbrn", back));
+    EXPECT_TRUE(back == FileBlendMode::Normal);
+    EXPECT_FALSE(fileBlendModeFromOra("krita:inconnu", back));
+}
+
+TEST(FormatsOraTest, ThreeLevelGroupsModesAndIsolationRoundtrip) {
+    constexpr int W = 32, H = 32;
+    MemoryTileCanvas img(W, H);
+    img.fillRectStraight(0, 0, W, H, 100, 120, 140, 255);
+
+    std::vector<OraLayerExport> nodes;
+    nodes.push_back(oraLayer("Fond", &img));                                 // 0
+    nodes.push_back(oraGroup("A", -1, FileBlendMode::PassThrough));          // 1
+    nodes.push_back(oraGroup("B", 1, FileBlendMode::Multiply, 0.5f));        // 2
+    nodes.push_back(oraGroup("C", 2, FileBlendMode::Normal));                // 3
+    std::vector<std::string> names;
+    for (std::size_t i = 0; i < kLayerModes.size(); ++i) names.push_back("m" + std::to_string(i));
+    for (std::size_t i = 0; i < kLayerModes.size(); ++i) {
+        nodes.push_back(oraLayer(names[i].c_str(), &img, 3, 1.0f, kLayerModes[i]));
+    }
+    nodes.push_back(oraGroup("Vide", -1, FileBlendMode::PassThrough, 0.25f));
+    nodes.back().visible = false;
+
+    MemoryByteSink sink;
+    FormatStatus st = exportOra(W, H, nodes, sink);
+    ASSERT_TRUE(st.ok) << st.message;
+    EXPECT_TRUE(hasWarning(st, "Transmettre 'Vide'"));
+
+    const std::string xml = readOraText(sink.data(), "stack.xml");
+    EXPECT_NE(xml.find("isolation=\"auto\""), std::string::npos);
+    EXPECT_NE(xml.find("composite-op=\"svg:multiply\" isolation=\"isolate\""), std::string::npos);
+    EXPECT_NE(xml.find("composite-op=\"svg:plus\""), std::string::npos);
+    EXPECT_LT(xml.find("name=\"Vide\""), xml.find("name=\"A\""));   // haut vers bas
+    EXPECT_LT(xml.find("name=\"A\""), xml.find("name=\"Fond\""));
+
+    TreeReceiver rec(16);
+    MemoryByteSource src(sink.data());
+    st = importOra(src, static_cast<OraLayerReceiver&>(rec));
+    ASSERT_TRUE(st.ok) << st.message;
+    EXPECT_TRUE(st.warnings.empty());
+    EXPECT_EQ(rec.openDepth(), 0);
+    ASSERT_EQ(rec.nodes.size(), nodes.size());
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        EXPECT_EQ(rec.nodes[i].name, nodes[i].name);
+        EXPECT_EQ(rec.nodes[i].isGroup, nodes[i].isGroup);
+        EXPECT_TRUE(rec.nodes[i].mode == nodes[i].blendMode) << nodes[i].name;
+        EXPECT_NEAR(rec.nodes[i].opacity, nodes[i].opacity, 1e-4f);
+        EXPECT_EQ(rec.nodes[i].visible, nodes[i].visible);
+    }
+    EXPECT_EQ(rec.find("B")->depth, 1);
+    EXPECT_EQ(rec.find("C")->depth, 2);
+    EXPECT_EQ(rec.find("m16")->depth, 3);
+    EXPECT_EQ(rec.find("Vide")->depth, 0);
+}
+
+TEST(FormatsOraTest, GroupCompositionInMergedImage) {
+    constexpr int W = 8, H = 8;
+    MemoryTileCanvas below(W, H), top(W, H);
+    below.fillRectStraight(0, 0, W, H, 200, 100, 50, 255);
+    top.fillRectStraight(0, 0, W, H, 128, 128, 128, 255);
+
+    auto merged = [&](FileBlendMode groupMode, float opacity, bool childOnTransparent) {
+        std::vector<OraLayerExport> nodes;
+        if (!childOnTransparent) nodes.push_back(oraLayer("Fond", &below));
+        const int group = static_cast<int>(nodes.size());
+        nodes.push_back(oraGroup("G", -1, groupMode, opacity));
+        nodes.push_back(oraLayer("Haut", &top, group, 1.0f, FileBlendMode::Multiply));
+        MemoryByteSink sink;
+        EXPECT_TRUE(exportOra(W, H, nodes, sink).ok);
+        return readOraPng(sink.data(), "mergedimage.png", W, H);
+    };
+
+    // Transmettre opaque : le Produit voit le fond.
+    expectPixelNear(*merged(FileBlendMode::PassThrough, 1.0f, false), 2, 2, {100, 50, 25, 255});
+    // Transmettre à 50 % : à mi-chemin entre le fond et le résultat.
+    expectPixelNear(*merged(FileBlendMode::PassThrough, 0.5f, false), 2, 2, {150, 75, 38, 255});
+    // Isolé : le Produit ne voit pas le fond, le groupe Normal recouvre.
+    expectPixelNear(*merged(FileBlendMode::Normal, 1.0f, false), 2, 2, {128, 128, 128, 255});
+    // Isolé Produit : appliqué une fois, au niveau du groupe.
+    expectPixelNear(*merged(FileBlendMode::Multiply, 1.0f, false), 2, 2, {100, 50, 25, 255});
+}
+
+TEST(FormatsOraTest, MasksAreBakedWithWarnings) {
+    constexpr int W = 300, H = 300;
+    MemoryTileCanvas below(W, H), top(W, H);
+    below.fillRectStraight(0, 0, W, H, 0, 0, 200, 255);
+    top.fillRectStraight(0, 0, W, H, 200, 0, 0, 255);
+
+    TestMask layerMask;                 // cache la colonne gauche
+    layerMask.fill(0, 0, 100, H, 0);
+    TestMask groupMask;                 // ne révèle que le haut, défaut caché
+    groupMask.defaultValue = 0;
+    groupMask.fill(0, 0, W, 280, 255);
+
+    std::vector<OraLayerExport> nodes;
+    nodes.push_back(oraLayer("Fond", &below));
+    nodes.push_back(oraGroup("Dossier", -1, FileBlendMode::Normal));
+    nodes.back().mask = groupMask.toExport();
+    nodes.push_back(oraLayer("Rouge", &top, 1));
+    nodes.back().mask = layerMask.toExport();
+
+    MemoryByteSink sink;
+    const FormatStatus st = exportOra(W, H, nodes, sink);
+    ASSERT_TRUE(st.ok) << st.message;
+    EXPECT_TRUE(hasWarning(st, "calque 'Rouge'"));
+    EXPECT_TRUE(hasWarning(st, "groupe 'Dossier'"));
+    EXPECT_EQ(readOraText(sink.data(), "stack.xml").find("mask"), std::string::npos);
+
+    const auto png = readOraPng(sink.data(), "data/layer2.png", W, H);
+    ASSERT_TRUE(png != nullptr);
+    EXPECT_EQ(png->getPremulPixel(10, 10)[3], 0);      // masque du calque
+    EXPECT_EQ(png->getPremulPixel(150, 290)[3], 0);    // masque du groupe
+    EXPECT_EQ(png->getPremulPixel(270, 10)[3], 255);
+
+    const auto merged = readOraPng(sink.data(), "mergedimage.png", W, H);
+    expectPixelNear(*merged, 10, 10, {0, 0, 200, 255});
+    expectPixelNear(*merged, 270, 10, {200, 0, 0, 255});
+    expectPixelNear(*merged, 270, 290, {0, 0, 200, 255});
+
+    // Masque désactivé : ignoré, avec avertissement.
+    nodes[2].mask = layerMask.toExport(false);
+    MemoryByteSink second;
+    const FormatStatus disabled = exportOra(W, H, nodes, second);
+    ASSERT_TRUE(disabled.ok);
+    EXPECT_TRUE(hasWarning(disabled, "désactivé"));
+    EXPECT_EQ(readOraPng(second.data(), "data/layer2.png", W, H)->getPremulPixel(10, 10)[3], 255);
+}
+
+TEST(FormatsOraTest, DepthBeyondReceiverLimitIsFlattenedAndBadTreesRejected) {
+    MemoryTileCanvas img(8, 8);
+    img.fillRectStraight(0, 0, 8, 8, 10, 20, 30, 255);
+    std::vector<OraLayerExport> nodes;
+    for (int level = 0; level < 6; ++level) {
+        nodes.push_back(oraGroup("g", level - 1, FileBlendMode::PassThrough, level >= 4 ? 0.5f : 1.0f));
+    }
+    nodes.push_back(oraLayer("feuille", &img, 5));
+
+    MemoryByteSink sink;
+    ASSERT_TRUE(exportOra(8, 8, nodes, sink).ok);
+    TreeReceiver rec(4);
+    MemoryByteSource src(sink.data());
+    const FormatStatus st = importOra(src, static_cast<OraLayerReceiver&>(rec));
+    ASSERT_TRUE(st.ok) << st.message;
+    EXPECT_TRUE(hasWarning(st, "au-delà de 4 niveaux"));
+    ASSERT_EQ(rec.nodes.size(), 5u);
+    EXPECT_EQ(rec.find("feuille")->depth, 4);
+    EXPECT_NEAR(rec.find("feuille")->opacity, 0.25f, 1e-4f);
+
+    std::vector<OraLayerExport> bad = {oraLayer("a", &img), oraLayer("b", &img, 0)};  // parent non groupe
+    MemoryByteSink rejected;
+    EXPECT_FALSE(exportOra(8, 8, bad, rejected).ok);
+    bad = {oraGroup("g", -1, FileBlendMode::PassThrough), oraLayer("dehors", &img),
+           oraLayer("dedans", &img, 0)};  // sous-arbre non contigu
+    EXPECT_FALSE(exportOra(8, 8, bad, rejected).ok);
+}
+
+// --- PSD : groupes et masques ------------------------------------------------------------------
+
+PsdLayerExport psdLayer(const std::string& name, int parent, float opacity, FileBlendMode mode,
+                        std::uint8_t value, int width, int height) {
+    PsdLayerExport l;
+    l.name = name; l.parentIndex = parent; l.opacity = opacity; l.blendMode = mode;
+    l.right = width; l.bottom = height;
+    l.readBand = [value, width](int, int rows, std::uint8_t* out) {
+        for (int i = 0; i < rows * width; ++i) {
+            out[i * 4 + 0] = value;
+            out[i * 4 + 1] = static_cast<std::uint8_t>(value / 2);
+            out[i * 4 + 2] = 7;
+            out[i * 4 + 3] = 255;
+        }
+        return true;
+    };
+    return l;
+}
+
+PsdLayerExport psdGroup(const std::string& name, int parent, float opacity, FileBlendMode mode) {
+    PsdLayerExport g;
+    g.name = name; g.parentIndex = parent; g.opacity = opacity; g.blendMode = mode; g.isGroup = true;
+    return g;
+}
+
+TEST(FormatsPsdTest, GroupsAndMasksRoundtrip) {
+    constexpr int W = 320, H = 300;
+    TestMask layerMask;                        // dégradé sur deux tuiles de large
+    for (int x = 0; x < W; ++x) layerMask.fill(x, 10, x + 1, 40, static_cast<std::uint8_t>(x % 256));
+    TestMask groupMask;
+    groupMask.defaultValue = 0;
+    groupMask.fill(20, 260, 60, 290, 200);     // seconde rangée de tuiles
+    TestMask empty;                            // « tout cacher » sans tuile
+    empty.defaultValue = 0;
+
+    std::vector<PsdLayerExport> nodes;
+    nodes.push_back(psdLayer("Fond é", -1, 1.0f, FileBlendMode::Normal, 200, W, H));       // 0
+    nodes.push_back(psdGroup("A", -1, 0.3f, FileBlendMode::PassThrough));                 // 1
+    nodes.push_back(psdGroup("B", 1, 1.0f, FileBlendMode::Screen));                       // 2
+    nodes.back().collapsed = true;
+    nodes.back().mask = groupMask.toExport();
+    nodes.push_back(psdGroup("C", 2, 0.77f, FileBlendMode::Normal));                      // 3
+    nodes.back().visible = false;
+    for (std::size_t i = 0; i < kLayerModes.size(); ++i) {
+        nodes.push_back(psdLayer("m" + std::to_string(i), 3, static_cast<float>(i + 1) / 19.0f,
+                                 kLayerModes[i], static_cast<std::uint8_t>(10 + i), 4, 4));
+    }
+    nodes.push_back(psdLayer("masqué", -1, 1.0f, FileBlendMode::Normal, 90, W, H));
+    nodes.back().mask = layerMask.toExport();
+    nodes.push_back(psdLayer("caché", -1, 1.0f, FileBlendMode::Normal, 91, 4, 4));
+    nodes.back().mask = empty.toExport(false);
+    nodes.push_back(psdGroup("Vide", -1, 1.0f, FileBlendMode::PassThrough));
+
+    esquisse::test::TempDir tmp;
+    const std::string path = tmp.file("groupes.psd");
+    FormatStatus st = exportPsd(path.c_str(), W, H, nodes, [](int, int rows, std::uint8_t* out) {
+        std::memset(out, 255, static_cast<std::size_t>(rows) * W * 4u);
+        return true;
+    });
+    ASSERT_TRUE(st.ok) << st.message;
+
+    TreeReceiver rec(16);
+    FileByteSource src(path);
+    st = importPsd(src, static_cast<PsdLayerReceiver&>(rec));
+    ASSERT_TRUE(st.ok) << st.message;
+    EXPECT_TRUE(st.warnings.empty());
+    EXPECT_EQ(rec.openDepth(), 0);
+    ASSERT_EQ(rec.nodes.size(), nodes.size());
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        const ReadNode& got = rec.nodes[i];
+        EXPECT_EQ(got.name, nodes[i].name);
+        EXPECT_EQ(got.isGroup, nodes[i].isGroup);
+        EXPECT_TRUE(got.mode == nodes[i].blendMode) << nodes[i].name;
+        EXPECT_LE(std::fabs(got.opacity - nodes[i].opacity), 1.0f / 255.0f) << nodes[i].name;
+        EXPECT_EQ(got.visible, nodes[i].visible);
+        EXPECT_EQ(got.hasMask, nodes[i].mask.present) << nodes[i].name;
+    }
+    EXPECT_EQ(rec.find("m0")->depth, 3);
+    EXPECT_TRUE(rec.find("B")->collapsed);
+    EXPECT_FALSE(rec.find("C")->collapsed);
+    EXPECT_EQ(rec.find("m3")->pixels->getPremulPixel(1, 1), (std::array<std::uint8_t, 4>{13, 6, 7, 255}));
+    EXPECT_EQ(rec.find("masqué")->pixels->getPremulPixel(300, 299),
+              (std::array<std::uint8_t, 4>{90, 45, 7, 255}));    // le masque ne touche pas aux pixels
+
+    const ReadNode& masked = *rec.find("masqué");
+    const ReadNode& group = *rec.find("B");
+    EXPECT_TRUE(masked.mask.enabled);
+    EXPECT_EQ(masked.mask.defaultValue, 255);
+    EXPECT_EQ(group.mask.defaultValue, 0);
+    for (int y = 0; y < H; ++y) {
+        for (int x = 0; x < W; ++x) {
+            ASSERT_EQ(masked.maskAt(x, y), layerMask.at(x, y));
+            ASSERT_EQ(group.maskAt(x, y), groupMask.at(x, y));
+        }
+    }
+    const ReadNode& hidden = *rec.find("caché");
+    EXPECT_FALSE(hidden.mask.enabled);
+    EXPECT_EQ(hidden.mask.defaultValue, 0);
+    EXPECT_TRUE(hidden.maskTiles->tiles.empty());
+
+    // Récepteur sans groupes ni masques : aplati, avec avertissements.
+    class FlatReceiver final : public PsdLayerReceiver {
+    public:
+        TileSink* beginLayer(const PsdLayerImport& meta) override {
+            metas.push_back(meta);
+            return nullptr;
+        }
+        std::vector<PsdLayerImport> metas;
+    } flat;
+    FileByteSource again(path);
+    st = importPsd(again, flat);
+    ASSERT_TRUE(st.ok) << st.message;
+    EXPECT_EQ(flat.metas.size(), 1u + kLayerModes.size() + 2u);
+    EXPECT_FALSE(flat.metas[1].visible);
+    EXPECT_NEAR(flat.metas[1].opacity, (1.0f / 19.0f) * 0.77f * 0.3f, 0.01f);
+    EXPECT_TRUE(hasWarning(st, "'B') : mode de fusion"));
+    EXPECT_TRUE(hasWarning(st, "ignoré sur 'B'"));
+
+    TreeReceiver shallow(2);
+    FileByteSource third(path);
+    st = importPsd(third, static_cast<PsdLayerReceiver&>(shallow));
+    ASSERT_TRUE(st.ok) << st.message;
+    EXPECT_TRUE(hasWarning(st, "au-delà de 2 niveaux"));
+    EXPECT_EQ(shallow.find("m0")->depth, 2);
+    EXPECT_TRUE(shallow.find("C") == nullptr);
+}
+
+TEST(FormatsPsdTest, ExternalFixtureGroupsAndMaskFlags) {
+    if (std::system("python3 --version >/dev/null 2>&1") != 0) {
+        GTEST_SKIP() << "python3 indisponible";
+    }
+    esquisse::test::TempDir tmp;
+    const std::string cmd = "python3 -I \"" + scriptPath("make_psd_fixture.py") + "\" \"" + tmp.path() + "\"";
+    ASSERT_EQ(std::system(cmd.c_str()), 0);
+
+    TreeReceiver rec(16);
+    FileByteSource src(tmp.file("groups_masks.psd"));
+    ASSERT_TRUE(src.isOpen());
+    const FormatStatus st = importPsd(src, static_cast<PsdLayerReceiver&>(rec));
+    ASSERT_TRUE(st.ok) << st.message;
+    ASSERT_EQ(rec.nodes.size(), 4u);
+    EXPECT_EQ(rec.openDepth(), 0);
+    EXPECT_EQ(rec.nodes[0].name, "G1");
+    EXPECT_TRUE(rec.nodes[0].mode == FileBlendMode::PassThrough);
+    EXPECT_TRUE(rec.nodes[1].mode == FileBlendMode::Multiply);   // la clé de lsct prime
+    EXPECT_TRUE(rec.nodes[1].collapsed);
+    EXPECT_TRUE(rec.nodes[2].mode == FileBlendMode::Normal);
+    EXPECT_EQ(rec.nodes[3].name, "Feuille");
+    EXPECT_EQ(rec.nodes[3].depth, 3);
+    EXPECT_TRUE(rec.nodes[3].mode == FileBlendMode::Add);
+
+    // Masque relatif au calque et inversé : valeurs et couleur par défaut retournées.
+    const ReadNode& leaf = rec.nodes[3];
+    ASSERT_TRUE(leaf.hasMask);
+    EXPECT_EQ(leaf.mask.left, 4);
+    EXPECT_EQ(leaf.mask.top, 2);
+    EXPECT_EQ(leaf.mask.defaultValue, 255);
+    EXPECT_EQ(leaf.maskAt(4, 2), 245);
+    EXPECT_EQ(leaf.maskAt(0, 0), 255);
+    // Groupe : masque absolu, désactivé.
+    const ReadNode& g2 = rec.nodes[1];
+    ASSERT_TRUE(g2.hasMask);
+    EXPECT_FALSE(g2.mask.enabled);
+    EXPECT_EQ(g2.mask.defaultValue, 0);
+    EXPECT_EQ(g2.maskAt(1, 1), 180);
+    EXPECT_TRUE(hasWarning(st, "vectoriel"));
 }
 
 // --- Test pic mémoire 4096×4096 PNG -------------------------------------------------------------

@@ -6,6 +6,7 @@
 #include <cstring>
 #include <vector>
 
+#include "formats/NodeTree.hpp"
 #include "formats/Premul.hpp"
 #include "tiles/TileConstants.hpp"
 
@@ -14,6 +15,9 @@ namespace {
 
 constexpr std::size_t kMaxPsdLayers = 2048;
 constexpr std::uint16_t kMaxPsdChannels = 56;
+constexpr std::size_t kMaxPsdNesting = 64;
+/// Borne des coordonnées de rectangle, pour que les calculs de position ne débordent pas.
+constexpr std::int32_t kMaxPsdCoordinate = 1 << 24;
 
 std::uint16_t readBe16(const std::uint8_t* p) noexcept {
     return static_cast<std::uint16_t>((static_cast<std::uint16_t>(p[0]) << 8) | p[1]);
@@ -79,13 +83,57 @@ struct PsdChannelRef {
 struct PsdParsedLayer {
     PsdLayerImport meta;
     std::vector<PsdChannelRef> channels;
-    bool hasMask = false;
+    bool hasUserMaskChannel = false;    // canal -2
+    bool hasVectorMaskChannel = false;  // canal -3
+    bool hasMaskData = false;           // section « layer mask data » non vide
+    bool maskRelative = false;
+    bool maskInverted = false;
+    PsdMaskImport mask;                 // rectangle brut, tel que lu
     bool clipping = false;
     bool unknownBlend = false;
     std::string unknownBlendKey;
     std::uint32_t sectionType = 0; // 0=normal, 1/2=dossier ouvert/fermé, 3=fin de groupe
-    bool isPassThrough = false;
 };
+
+void applyBlendKey(PsdParsedLayer& layer, std::string_view key) {
+    layer.unknownBlend = !fileBlendModeFromPsdKey(key, layer.meta.blendMode);
+    layer.unknownBlendKey = layer.unknownBlend ? std::string(key) : std::string();
+}
+
+bool coordinatesInRange(std::int32_t a, std::int32_t b, std::int32_t c, std::int32_t d) noexcept {
+    for (const std::int32_t v : {a, b, c, d}) {
+        if (v < -kMaxPsdCoordinate || v > kMaxPsdCoordinate) return false;
+    }
+    return true;
+}
+
+/// Lit le début de « layer mask data » : rectangle, couleur par défaut, drapeaux.
+FormatStatus readMaskData(ByteSource& src, std::uint32_t length, PsdParsedLayer& layer) {
+    std::uint8_t buf[18]{};
+    if (length < sizeof(buf) || !src.readExact(buf, sizeof(buf))) {
+        return FormatStatus::fail(FormatError::Corrupted, "Masque de calque PSD tronqué");
+    }
+    PsdMaskImport& mask = layer.mask;
+    mask.top = readBeS32(buf + 0);
+    mask.left = readBeS32(buf + 4);
+    mask.bottom = readBeS32(buf + 8);
+    mask.right = readBeS32(buf + 12);
+    if (mask.bottom < mask.top || mask.right < mask.left ||
+        !coordinatesInRange(mask.left, mask.top, mask.right, mask.bottom)) {
+        return FormatStatus::fail(FormatError::Corrupted, "Rectangle de masque PSD invalide");
+    }
+    if (static_cast<std::int64_t>(mask.right) - mask.left > kMaxImageDimension ||
+        static_cast<std::int64_t>(mask.bottom) - mask.top > kMaxImageDimension) {
+        return FormatStatus::fail(FormatError::LimitExceeded, "Masque PSD dépasse la dimension maximale");
+    }
+    const std::uint8_t flags = buf[17];
+    layer.maskRelative = (flags & 0x01u) != 0u;
+    mask.enabled = (flags & 0x02u) == 0u;
+    layer.maskInverted = (flags & 0x04u) != 0u;
+    mask.defaultValue = layer.maskInverted ? static_cast<std::uint8_t>(255u - buf[16]) : buf[16];
+    layer.hasMaskData = true;
+    return FormatStatus::success();
+}
 
 struct PsdChannelCursor {
     bool present = false;
@@ -380,6 +428,258 @@ FormatStatus importCompositeImage(ByteSource& src, std::uint64_t imageDataOffset
     return result;
 }
 
+/// Arbre des groupes, enfants de bas en haut.
+struct PsdNode {
+    int layer = -1;             // enregistrement (en-tête pour un groupe)
+    bool isGroup = false;
+    std::vector<PsdNode> children;
+};
+
+/// Reconstruit l'arbre : en remontant le fichier, `lsct` 3 ouvre un groupe et 1/2 le ferme.
+/// Une structure déséquilibrée perd le groupe fautif, jamais de calque.
+FormatStatus buildPsdTree(const std::vector<PsdParsedLayer>& layers, std::vector<PsdNode>& roots,
+                          FormatStatus& result) {
+    std::vector<std::vector<PsdNode>> open(1);
+    bool unbalanced = false;
+    for (std::size_t i = 0; i < layers.size(); ++i) {
+        const std::uint32_t type = layers[i].sectionType;
+        if (type == 3u) {
+            if (open.size() > kMaxPsdNesting) {
+                return FormatStatus::fail(FormatError::LimitExceeded, "Groupes PSD trop imbriqués");
+            }
+            open.emplace_back();
+        } else if (type == 1u || type == 2u) {
+            if (open.size() == 1u) {
+                unbalanced = true;
+                continue;
+            }
+            PsdNode group;
+            group.layer = static_cast<int>(i);
+            group.isGroup = true;
+            group.children = std::move(open.back());
+            open.pop_back();
+            open.back().push_back(std::move(group));
+        } else {
+            PsdNode leaf;
+            leaf.layer = static_cast<int>(i);
+            open.back().push_back(std::move(leaf));
+        }
+    }
+    while (open.size() > 1u) {
+        unbalanced = true;
+        std::vector<PsdNode> orphans = std::move(open.back());
+        open.pop_back();
+        for (auto& node : orphans) {
+            open.back().push_back(std::move(node));
+        }
+    }
+    if (unbalanced) {
+        result.addWarning("Structure de groupes PSD incohérente : calques remontés d'un niveau");
+    }
+    roots = std::move(open.front());
+    return FormatStatus::success();
+}
+
+/// Lit le canal -2 et transmet les tuiles de masque différentes de la couleur par défaut.
+FormatStatus streamMaskToSink(ByteSource& src, const PsdChannelRef& ref, const PsdMaskImport& mask,
+                              bool inverted, int canvasW, int canvasH, MaskSink& sink) {
+    const int mw = mask.right - mask.left;
+    const int mh = mask.bottom - mask.top;
+    if (mw <= 0 || mh <= 0) {
+        return FormatStatus::success();
+    }
+    PsdChannelCursor cursor;
+    FormatStatus st = prepareChannelCursor(src, ref, mw, mh, cursor);
+    if (!st.ok) return st;
+
+    constexpr int kSide = static_cast<int>(kTileWidth);
+    const int tilesX = (canvasW + kSide - 1) / kSide;
+    std::vector<std::uint8_t> row(static_cast<std::size_t>(mw));
+    std::vector<std::uint8_t> tiles(static_cast<std::size_t>(tilesX) * kTilePixels, mask.defaultValue);
+    int currentTy = -1;
+
+    auto flush = [&]() {
+        if (currentTy < 0) return;
+        for (int tx = 0; tx < tilesX; ++tx) {
+            const std::uint8_t* tile = tiles.data() + static_cast<std::size_t>(tx) * kTilePixels;
+            if (std::any_of(tile, tile + kTilePixels, [&](std::uint8_t v) { return v != mask.defaultValue; })) {
+                sink.writeMaskTile(tx, currentTy, tile);
+            }
+        }
+        std::fill(tiles.begin(), tiles.end(), mask.defaultValue);
+    };
+
+    const int x0 = std::max(0, mask.left);
+    const int x1 = std::min(canvasW, mask.right);
+    for (int py = 0; py < mh; ++py) {
+        st = readChannelRow(src, cursor, py, mw, row.data(), mask.defaultValue);
+        if (!st.ok) return st;
+        const int cy = mask.top + py;
+        if (cy < 0 || cy >= canvasH) {
+            continue;
+        }
+        if (cy / kSide != currentTy) {
+            flush();
+            currentTy = cy / kSide;
+        }
+        for (int cx = x0; cx < x1; ++cx) {
+            const std::uint8_t v = row[static_cast<std::size_t>(cx - mask.left)];
+            tiles[static_cast<std::size_t>(cx / kSide) * kTilePixels +
+                  static_cast<std::size_t>(cy % kSide) * kTileWidth + static_cast<std::size_t>(cx % kSide)] =
+                inverted ? static_cast<std::uint8_t>(255u - v) : v;
+        }
+    }
+    flush();
+    return FormatStatus::success();
+}
+
+/// Valeurs reportées par les groupes aplatis.
+struct PsdInherited {
+    float opacity = 1.0f;
+    bool visible = true;
+};
+
+/// Transmet l'arbre au récepteur, de bas en haut. La récursion est bornée par kMaxPsdNesting.
+struct PsdEmitter {
+    ByteSource& source;
+    PsdLayerReceiver& receiver;
+    FormatStatus& result;
+    const std::vector<PsdParsedLayer>& layers;
+    int canvasW;
+    int canvasH;
+    int maxDepth;
+    bool depthWarned = false;
+
+    FormatStatus emit(const std::vector<PsdNode>& siblings, const PsdInherited& inherited, int depth) {
+        for (const PsdNode& node : siblings) {
+            const FormatStatus st = node.isGroup ? emitGroup(node, inherited, depth)
+                                                 : emitLayer(layers[static_cast<std::size_t>(node.layer)], inherited);
+            if (!st.ok) return st;
+        }
+        return FormatStatus::success();
+    }
+
+    void warnUnknownBlend(const PsdParsedLayer& layer) {
+        if (layer.unknownBlend) {
+            result.addWarning("Mode de fusion PSD inconnu '" + layer.unknownBlendKey +
+                              "' sur '" + layer.meta.name + "', repli sur Normal");
+        }
+    }
+
+    void warnIgnoredMask(const PsdParsedLayer& layer) {
+        result.addWarning("Masque de calque PSD ignoré sur '" + layer.meta.name + "'");
+    }
+
+    FormatStatus emitMask(const PsdParsedLayer& layer) {
+        if (layer.hasVectorMaskChannel) {
+            result.addWarning("Masque vectoriel PSD ignoré sur '" + layer.meta.name + "'");
+        }
+        if (!layer.hasUserMaskChannel || !layer.hasMaskData) {
+            // Canal sans description, ou description sans canal : rien d'exploitable.
+            if (layer.hasUserMaskChannel || (layer.hasMaskData && !layer.hasVectorMaskChannel)) {
+                warnIgnoredMask(layer);
+            }
+            return FormatStatus::success();
+        }
+        PsdMaskImport mask = layer.mask;
+        if (layer.maskRelative) {
+            mask.left += layer.meta.left;
+            mask.right += layer.meta.left;
+            mask.top += layer.meta.top;
+            mask.bottom += layer.meta.top;
+        }
+        MaskSink* sink = receiver.beginMask(mask);
+        if (!sink) {
+            warnIgnoredMask(layer);
+            return FormatStatus::success();
+        }
+        for (const auto& ch : layer.channels) {
+            if (ch.id == -2) {
+                return streamMaskToSink(source, ch, mask, layer.maskInverted, canvasW, canvasH, *sink);
+            }
+        }
+        return FormatStatus::success();
+    }
+
+    FormatStatus emitGroup(const PsdNode& node, PsdInherited inherited, int depth) {
+        const PsdParsedLayer& header = layers[static_cast<std::size_t>(node.layer)];
+        warnUnknownBlend(header);
+        if (depth < maxDepth) {
+            PsdGroupImport meta;
+            meta.name = header.meta.name;
+            meta.opacity = header.meta.opacity;
+            meta.visible = header.meta.visible;
+            meta.blendMode = header.meta.blendMode;
+            meta.collapsed = header.sectionType == 2u;
+            receiver.beginGroup(meta);
+            FormatStatus st = emitMask(header);
+            if (!st.ok) return st;
+            st = emit(node.children, inherited, depth + 1);
+            if (!st.ok) return st;
+            receiver.endGroup();
+            return st;
+        }
+        if (maxDepth > 0 && !depthWarned) {
+            result.addWarning("Groupes aplatis au-delà de " + std::to_string(maxDepth) + " niveaux");
+            depthWarned = true;
+        }
+        if (header.meta.blendMode != FileBlendMode::Normal &&
+            header.meta.blendMode != FileBlendMode::PassThrough) {
+            result.addWarning("Groupe PSD aplati ('" + header.meta.name + "') : mode de fusion de groupe ignoré");
+        }
+        if (header.hasUserMaskChannel || header.hasVectorMaskChannel || header.hasMaskData) {
+            warnIgnoredMask(header);
+        }
+        inherited.opacity *= header.meta.opacity;
+        inherited.visible = inherited.visible && header.meta.visible;
+        return emit(node.children, inherited, depth);
+    }
+
+    FormatStatus emitLayer(const PsdParsedLayer& layer, const PsdInherited& inherited) {
+        PsdLayerImport meta = layer.meta;
+        meta.opacity *= inherited.opacity;
+        meta.visible = meta.visible && inherited.visible;
+        if (meta.blendMode == FileBlendMode::PassThrough) {
+            meta.blendMode = FileBlendMode::Normal;
+        }
+        if (layer.clipping) {
+            result.addWarning("Masque d'écrêtage PSD ignoré sur '" + meta.name + "'");
+        }
+        warnUnknownBlend(layer);
+
+        TileSink* sink = receiver.beginLayer(meta);
+        if (!sink) {
+            return FormatStatus::success();
+        }
+
+        const int lw = meta.right - meta.left;
+        const int lh = meta.bottom - meta.top;
+        if (lw > 0 && lh > 0) {
+            PsdChannelCursor curR{}, curG{}, curB{}, curA{};
+            for (const auto& ch : layer.channels) {
+                PsdChannelCursor* target = nullptr;
+                if (ch.id == 0) target = &curR;
+                else if (ch.id == 1) target = &curG;
+                else if (ch.id == 2) target = &curB;
+                else if (ch.id == -1) target = &curA;
+                if (target) {
+                    FormatStatus st = prepareChannelCursor(source, ch, lw, lh, *target);
+                    if (!st.ok) return st;
+                }
+            }
+
+            FormatStatus st = streamChannelsToSink(source, canvasW, canvasH, meta.left, meta.top, lw, lh,
+                                                   curR, curG, curB, curA, *sink);
+            if (!st.ok) return st;
+        }
+
+        const FormatStatus st = emitMask(layer);
+        if (!st.ok) return st;
+        receiver.endLayer(meta, sink);
+        return FormatStatus::success();
+    }
+};
+
 } // namespace
 
 FormatStatus importPsd(ByteSource& source, PsdLayerReceiver& receiver) {
@@ -535,6 +835,9 @@ FormatStatus importPsd(ByteSource& source, PsdLayerReceiver& receiver) {
         if (lw > kMaxImageDimension || lh > kMaxImageDimension) {
             return FormatStatus::fail(FormatError::LimitExceeded, "Calque PSD dépasse la dimension maximale");
         }
+        if (!coordinatesInRange(layer.meta.left, layer.meta.top, layer.meta.right, layer.meta.bottom)) {
+            return FormatStatus::fail(FormatError::Corrupted, "Position de calque PSD hors limites");
+        }
         if (numChans > kMaxPsdChannels ||
             source.tell() + static_cast<std::uint64_t>(numChans) * 6u + 16u > layerInfoEnd) {
             return FormatStatus::fail(FormatError::Corrupted, "Table des canaux PSD hors limites");
@@ -548,8 +851,10 @@ FormatStatus importPsd(ByteSource& source, PsdLayerReceiver& receiver) {
             }
             layer.channels[c].id = readBeS16(cb + 0);
             layer.channels[c].length = readBe32(cb + 2);
-            if (layer.channels[c].id == -2 || layer.channels[c].id == -3) {
-                layer.hasMask = true;
+            if (layer.channels[c].id == -2) {
+                layer.hasUserMaskChannel = true;
+            } else if (layer.channels[c].id == -3) {
+                layer.hasVectorMaskChannel = true;
             }
         }
 
@@ -561,13 +866,7 @@ FormatStatus importPsd(ByteSource& source, PsdLayerReceiver& receiver) {
             return FormatStatus::fail(FormatError::Corrupted, "Signature 8BIM de calque PSD absente");
         }
         const std::string_view blendKey(reinterpret_cast<const char*>(props + 4), 4);
-        if (blendKey == "pass") {
-            layer.isPassThrough = true;
-            layer.meta.blendMode = FileBlendMode::Normal;
-        } else if (!fileBlendModeFromPsdKey(blendKey, layer.meta.blendMode)) {
-            layer.unknownBlend = true;
-            layer.unknownBlendKey = std::string(blendKey);
-        }
+        applyBlendKey(layer, blendKey);
 
         layer.meta.opacity = static_cast<float>(props[8]) / 255.0f;
         layer.clipping = (props[9] != 0);
@@ -587,11 +886,16 @@ FormatStatus importPsd(ByteSource& source, PsdLayerReceiver& receiver) {
                 return FormatStatus::fail(FormatError::Corrupted, "Masque de calque PSD tronqué");
             }
             const std::uint32_t maskLen = readBe32(lenBuf);
-            if (maskLen > 0) {
-                layer.hasMask = true;
-            }
-            if (source.tell() + maskLen > extraEnd || !source.seek(source.tell() + maskLen)) {
+            const std::uint64_t maskEnd = source.tell() + maskLen;
+            if (maskEnd > extraEnd) {
                 return FormatStatus::fail(FormatError::Corrupted, "Masque de calque PSD hors limites");
+            }
+            if (maskLen > 0) {
+                const FormatStatus st = readMaskData(source, maskLen, layer);
+                if (!st.ok) return st;
+                if (!source.seek(maskEnd)) {
+                    return FormatStatus::fail(FormatError::IoError, "Positionnement masque PSD impossible");
+                }
             }
 
             // 2. Blending ranges
@@ -654,10 +958,16 @@ FormatStatus importPsd(ByteSource& source, PsdLayerReceiver& receiver) {
                             }
                         }
                     }
-                } else if (key == "lsct" && blkLen >= 4u) {
-                    std::uint8_t stBuf[4]{};
-                    if (source.readExact(stBuf, 4)) {
-                        layer.sectionType = readBe32(stBuf);
+                } else if (key == "lsct" || key == "lsdk") {
+                    std::uint8_t stBuf[12]{};
+                    const std::size_t wanted = blkLen >= 12u ? 12u : 4u;
+                    if (blkLen < 4u || !source.readExact(stBuf, wanted)) {
+                        return FormatStatus::fail(FormatError::Corrupted, "Bloc lsct PSD tronqué");
+                    }
+                    layer.sectionType = readBe32(stBuf);
+                    // Une clé de mode signée 8BIM prime sur celle de l'enregistrement.
+                    if (wanted == 12u && std::memcmp(stBuf + 4, "8BIM", 4) == 0) {
+                        applyBlendKey(layer, std::string_view(reinterpret_cast<const char*>(stBuf + 8), 4));
                     }
                 }
 
@@ -694,95 +1004,15 @@ FormatStatus importPsd(ByteSource& source, PsdLayerReceiver& receiver) {
         }
     }
 
-    // Aplatit les groupes PSD en balayant de haut en bas (les calques PSD sont stockés de bas en haut)
-    struct GroupState {
-        float opacity = 1.0f;
-        bool visible = true;
-    };
-    std::vector<GroupState> groupStack;
-    std::vector<bool> skipLayer(layers.size(), false);
+    std::vector<PsdNode> roots;
+    const FormatStatus treeStatus = buildPsdTree(layers, roots, result);
+    if (!treeStatus.ok) return treeStatus;
 
-    for (std::size_t rev = layers.size(); rev > 0; --rev) {
-        const std::size_t idx = rev - 1;
-        auto& layer = layers[idx];
-
-        if (layer.sectionType == 1u || layer.sectionType == 2u) {
-            GroupState gs;
-            gs.opacity = layer.meta.opacity;
-            gs.visible = layer.meta.visible;
-            if (!groupStack.empty()) {
-                gs.opacity *= groupStack.back().opacity;
-                gs.visible = gs.visible && groupStack.back().visible;
-            }
-            if (!layer.isPassThrough && layer.meta.blendMode != FileBlendMode::Normal) {
-                result.addWarning("Groupe PSD aplati ('" + layer.meta.name + "') : mode de fusion de groupe ignoré");
-            }
-            groupStack.push_back(gs);
-            skipLayer[idx] = true;
-            continue;
-        }
-        if (layer.sectionType == 3u) {
-            if (!groupStack.empty()) {
-                groupStack.pop_back();
-            }
-            skipLayer[idx] = true;
-            continue;
-        }
-
-        if (!groupStack.empty()) {
-            layer.meta.opacity *= groupStack.back().opacity;
-            layer.meta.visible = layer.meta.visible && groupStack.back().visible;
-        }
-    }
-
-    // Émet les calques raster de bas en haut
-    for (std::size_t idx = 0; idx < layers.size(); ++idx) {
-        if (skipLayer[idx]) {
-            continue;
-        }
-        const auto& layer = layers[idx];
-
-        if (layer.hasMask) {
-            result.addWarning("Masque de calque PSD ignoré sur '" + layer.meta.name + "'");
-        }
-        if (layer.clipping) {
-            result.addWarning("Masque d'écrêtage PSD ignoré sur '" + layer.meta.name + "'");
-        }
-        if (layer.unknownBlend) {
-            result.addWarning("Mode de fusion PSD inconnu '" + layer.unknownBlendKey +
-                              "' sur '" + layer.meta.name + "', repli sur Normal");
-        }
-
-        TileSink* sink = receiver.beginLayer(layer.meta);
-        if (!sink) {
-            continue;
-        }
-
-        const int lw = layer.meta.right - layer.meta.left;
-        const int lh = layer.meta.bottom - layer.meta.top;
-        if (lw > 0 && lh > 0) {
-            PsdChannelCursor curR{}, curG{}, curB{}, curA{};
-            for (const auto& ch : layer.channels) {
-                PsdChannelCursor* target = nullptr;
-                if (ch.id == 0) target = &curR;
-                else if (ch.id == 1) target = &curG;
-                else if (ch.id == 2) target = &curB;
-                else if (ch.id == -1) target = &curA;
-                if (target) {
-                    FormatStatus st = prepareChannelCursor(source, ch, lw, lh, *target);
-                    if (!st.ok) return st;
-                }
-            }
-
-            FormatStatus st = streamChannelsToSink(
-                source, static_cast<int>(width), static_cast<int>(height),
-                layer.meta.left, layer.meta.top, lw, lh,
-                curR, curG, curB, curA, *sink);
-            if (!st.ok) return st;
-        }
-
-        receiver.endLayer(layer.meta, sink);
-    }
+    PsdEmitter emitter{source, receiver, result, layers,
+                       static_cast<int>(width), static_cast<int>(height),
+                       std::clamp(receiver.maxGroupDepth(), 0, kMaxFileGroupDepth)};
+    const FormatStatus emitStatus = emitter.emit(roots, PsdInherited{}, 0);
+    if (!emitStatus.ok) return emitStatus;
 
     return result;
 }
