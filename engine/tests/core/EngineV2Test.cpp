@@ -577,13 +577,16 @@ TEST(EngineV2Test, ExportOraThenImportDocumentPreservesPixelsAndDownscalesWithWa
         char psdWarn[1024]{};
         ASSERT_EQ(es_import_document(psdFixtureDir.file("two_layers.psd").c_str(),
                                      psdDocDir.path().c_str(), 512, psdWarn, sizeof(psdWarn)), ES_OK);
-        EXPECT_NE(psdWarn[0], '\0'); // masque ignoré signalé
+        EXPECT_EQ(psdWarn[0], '\0');
 
         DocState psdState;
         ASSERT_EQ(loadDocState(psdDocDir.path(), psdState), DocStatus::Ok);
         EXPECT_EQ(psdState.canvas_width, 64u);
         EXPECT_EQ(psdState.canvas_height, 48u);
-        EXPECT_EQ(psdState.layers.size(), 2u);
+        ASSERT_EQ(psdState.layers.size(), 2u);
+        EXPECT_TRUE(std::any_of(psdState.layers.begin(), psdState.layers.end(), [](const LayerState& layer) {
+            return (layer.group_flags & kNodeFlagHasMask) != 0;
+        }));
     }
 }
 

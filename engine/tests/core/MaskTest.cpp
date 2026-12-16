@@ -13,6 +13,8 @@
 #include "core/RecordCodec.hpp"
 #include "doc/doc_state.hpp"
 #include "doc/journal.hpp"
+#include "doc/tile_pack.hpp"
+#include "tiles/CompressedArena.hpp"
 #include "esquisse_engine.h"
 #include "render_cpu/CpuRenderBackend.hpp"
 
@@ -529,6 +531,86 @@ TEST(MaskTest, GroupMaskIsPaintedThroughTheTargetNodeAndSurvivesFlatten) {
 }
 
 // --- Journal et historique persisté ------------------------------------------------------------------------------
+
+TEST(MaskTest, ExchangeFormatsKeepNestedGroupsAndPsdKeepsEditableMasks) {
+    Doc doc;
+    const int child = redLayer(doc);
+    ASSERT_EQ(es_layer_set_name(doc.e(), child, "Encre"), ES_OK);
+    ASSERT_EQ(es_layer_set_props(doc.e(), child, 1.f, ES_BLEND_DIFFERENCE, 1, 0, 0), ES_OK);
+    const int inner = es_group_wrap(doc.e(), &child, 1);
+    ASSERT_GT(inner, 0);
+    const int outer = es_group_wrap(doc.e(), &inner, 1);
+    ASSERT_GT(outer, 0);
+    ASSERT_EQ(es_layer_set_name(doc.e(), inner, "Dessin"), ES_OK);
+    ASSERT_EQ(es_layer_set_name(doc.e(), outer, "Page"), ES_OK);
+    ASSERT_EQ(es_group_set_expanded(doc.e(), inner, 0), ES_OK);
+
+    ASSERT_EQ(es_layer_mask_add(doc.e(), outer, ES_MASK_REVEAL_ALL), ES_OK);
+    ASSERT_EQ(es_edit_target_set_node(doc.e(), outer), ES_OK);
+    ASSERT_EQ(es_edit_target_set(doc.e(), ES_TARGET_MASK), ES_OK);
+    select(doc.e(), 230.f, 10.f, 280.f, 50.f);
+    ASSERT_EQ(es_selection_erase(doc.e()), ES_OK);
+    ASSERT_EQ(es_selection_clear(doc.e()), ES_OK);
+    ASSERT_EQ(es_layer_mask_add(doc.e(), child, ES_MASK_HIDE_ALL), ES_OK);
+    ASSERT_EQ(es_layer_mask_set_enabled(doc.e(), child, 0), ES_OK);
+
+    esquisse::test::TempDir files;
+    const std::string psd = files.file("dessin.psd");
+    const std::string ora = files.file("dessin.ora");
+    ASSERT_EQ(es_export_psd(doc.e(), psd.c_str()), ES_OK);
+    ASSERT_EQ(es_export_ora(doc.e(), ora.c_str()), ES_OK);
+
+    for (const bool isPsd : {true, false}) {
+        for (const int maxSide : {300, 150}) {
+            if (!isPsd && maxSide == 150) continue;
+            SCOPED_TRACE(isPsd);
+            SCOPED_TRACE(maxSide);
+            esquisse::test::TempDir imported;
+            const std::string& path = isPsd ? psd : ora;
+            ASSERT_EQ(es_import_document(path.c_str(), imported.path().c_str(), maxSide, nullptr, 0), ES_OK);
+            DocState state;
+            ASSERT_EQ(loadDocState(imported.path(), state), DocStatus::Ok);
+            ASSERT_EQ(state.layers.size(), 4u);
+            const auto& root = state.layers[1];
+            const auto& group = state.layers[2];
+            const auto& ink = state.layers[3];
+            ASSERT_TRUE(root.isGroup());
+            ASSERT_TRUE(group.isGroup());
+            EXPECT_EQ(root.name, "Page");
+            EXPECT_EQ(group.name, "Dessin");
+            EXPECT_EQ(group.parent_id, root.id);
+            EXPECT_EQ(ink.name, "Encre");
+            EXPECT_EQ(ink.parent_id, group.id);
+            EXPECT_EQ(ink.blend_mode, ES_BLEND_DIFFERENCE);
+            if (isPsd) {
+                EXPECT_NE(group.group_flags & kNodeFlagCollapsed, 0);
+                EXPECT_NE(root.group_flags & kNodeFlagMaskEnabled, 0);
+                EXPECT_NE(ink.group_flags & kNodeFlagHasMask, 0);
+                EXPECT_EQ(ink.group_flags & kNodeFlagMaskEnabled, 0);
+                EXPECT_EQ(ink.mask_default, 0);
+                TilePack pack;
+                ASSERT_EQ(pack.open(imported.file(state.pack_filename)), DocStatus::Ok);
+                const int scale = kW / maxSide;
+                for (const int originalX : {242, 272}) {
+                    const int x = originalX / scale;
+                    const int y = 30 / scale;
+                    const TileKey key = makeTileKey(static_cast<std::uint16_t>(root.id), x / 256, y / 256)
+                                        | kLayerMask8Plane;
+                    const auto tile = state.tile_index.find(key);
+                    ASSERT_NE(tile, state.tile_index.end());
+                    std::vector<std::uint8_t> block, pixels(kMaskTileBytes);
+                    ASSERT_TRUE(pack.get(tile->second, block));
+                    ASSERT_TRUE(CompressedArena::decompressPayload(block, pixels.data(), pixels.size()));
+                    EXPECT_EQ(pixels[static_cast<std::size_t>(y) * 256u + x % 256], 0);
+                    EXPECT_EQ(pixels[x % 256], 255);
+                }
+            } else {
+                EXPECT_EQ(root.group_flags & kNodeFlagHasMask, 0);
+                EXPECT_EQ(ink.group_flags & kNodeFlagHasMask, 0);
+            }
+        }
+    }
+}
 
 TEST(MaskTest, JournalReplayAndCheckpointKeepEveryMaskOperation) {
     Doc doc;
