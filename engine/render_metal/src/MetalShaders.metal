@@ -1,0 +1,704 @@
+// Sources MSL de MetalRenderBackend. Traduction ligne à ligne de engine/render_gles/src/GlesShaders.hpp ; les
+// formules de fusion sont celles de PixelMath.hpp. Toute modification d'un côté se reporte de l'autre.
+//
+// Différences imposées par Metal : l'axe y des NDC est inversé pour les cibles de toile ; les passes par tuile sont
+// des noyaux de calcul qui lisent une copie de la destination (au lieu d'un ping-pong dessiné).
+#include <metal_stdlib>
+
+#include "MetalShaderTypes.h"
+
+using namespace metal;
+
+// Même disposition que esquisse::Dab (28 octets).
+struct EsqDab {
+    packed_float4 posRadiusFlow;
+    packed_float2 angleAspect;
+    uchar tipShape;
+    uchar pad[3];
+};
+
+struct DabVarying {
+    float4 position [[position]];
+    float2 local;
+    float2 canvasPos;
+    float radius;
+    float flow;
+    int tipShape [[flat]];
+    float3 frame;           // cos(angle), sin(angle), 1 / aspect ; 0 = tampon rond
+};
+
+struct CanvasVarying {
+    float4 position [[position]];
+    float2 uv;
+};
+
+struct ScreenVarying {
+    float4 position [[position]];
+};
+
+constexpr sampler kSelSampler(coord::normalized, address::clamp_to_edge, filter::nearest);
+constexpr sampler kPaperSampler(coord::normalized, address::repeat, filter::linear);
+
+// ---------------------------------------------------------------------------------------------
+// Tampons
+// ---------------------------------------------------------------------------------------------
+
+static float dabCoverage(float dist, float radius, float hardness) {
+    if (radius <= 0.0f || dist >= radius) {
+        return 0.0f;
+    }
+    float h = clamp(hardness, 0.0f, 1.0f);
+    float innerR = radius * h;
+    if (dist <= innerR) {
+        return 1.0f;
+    }
+    float span = radius - innerR;
+    if (span <= 0.0f) {
+        return 1.0f;
+    }
+    float t = clamp((dist - innerR) / span, 0.0f, 1.0f);
+    return 1.0f - (t * t * (3.0f - 2.0f * t));
+}
+
+// Mêmes profils que pixel_math::dabDistance.
+static float dabDistance(float2 rel, float3 frame, int tipShape, float radius) {
+    float dist = length(rel);
+    if (frame.z > 0.0f) {
+        float u = rel.x * frame.x + rel.y * frame.y;
+        float v = (-rel.x * frame.y + rel.y * frame.x) * frame.z;
+        dist = length(float2(u, v));
+        if (tipShape == 1) {
+            float r = max(radius, 0.5f);
+            float stripe = 0.5f + 0.5f * sin((v / r) * 20.0f);
+            dist = max(abs(u), abs(v)) + stripe * r * 0.25f;
+        } else if (tipShape == 2) {
+            dist = max(abs(u), abs(v)) * 0.85f + dist * 0.15f;
+        } else if (tipShape == 3) {
+            float grain = 0.5f + 0.5f * sin(u * 1.7f) * cos(v * 2.3f);
+            dist += grain * max(radius, 0.5f) * 0.30f;
+        }
+    }
+    return dist;
+}
+
+// Quadrilatère du tampon en pixels de toile ; position à remplir par l'appelant.
+static DabVarying makeDab(uint vid, const device EsqDab& dab) {
+    DabVarying out;
+    int tip = int(dab.tipShape);
+    float4 prf = float4(dab.posRadiusFlow);
+    float2 shape = float2(dab.angleAspect);
+    float r = prf.z;
+    float flow = clamp(prf.w, 0.0f, 1.0f);
+    out.tipShape = tip;
+    if (r <= 0.0f || flow <= 0.0f) {
+        out.position = float4(2.0f, 2.0f, 0.0f, 1.0f);
+        out.local = float2(0.0f);
+        out.canvasPos = float2(0.0f);
+        out.radius = 0.0f;
+        out.flow = 0.0f;
+        out.frame = float3(0.0f);
+        return out;
+    }
+    float padR = ((tip == 1 || tip == 2) ? r * 1.414214f : r) + 0.5f;
+    float2 corner = float2(float(vid & 1u), float(vid >> 1u));
+    float2 local = (corner * 2.0f - 1.0f) * padR;
+    out.local = local;
+    out.canvasPos = prf.xy + local;
+    out.radius = r;
+    out.flow = flow;
+    out.frame = (shape.y < 1.0f || tip != 0)
+        ? float3(cos(shape.x), sin(shape.x), 1.0f / max(shape.y, 0.05f))
+        : float3(0.0f);
+    out.position = float4(0.0f, 0.0f, 0.0f, 1.0f);
+    return out;
+}
+
+vertex DabVarying esq_stamp_wet_vs(uint vid [[vertex_id]],
+                                   uint iid [[instance_id]],
+                                   const device EsqDab* dabs [[buffer(0)]],
+                                   constant EsqStampUniforms& u [[buffer(1)]]) {
+    DabVarying out = makeDab(vid, dabs[iid]);
+    if (out.radius > 0.0f) {
+        float2 n = out.canvasPos / u.canvasSize;
+        out.position = float4(n.x * 2.0f - 1.0f, 1.0f - n.y * 2.0f, 0.0f, 1.0f);
+    }
+    return out;
+}
+
+fragment float4 esq_stamp_wet_fs(DabVarying in [[stage_in]],
+                                 constant EsqStampUniforms& u [[buffer(1)]],
+                                 texture2d<float> paper [[texture(0)]]) {
+    float dist = dabDistance(in.local, in.frame, in.tipShape, in.radius);
+    float cov = dabCoverage(dist, in.radius, u.hardness);
+    if (cov <= 0.0f) {
+        discard_fragment();
+    }
+    if (u.grainStrength > 0.0f) {
+        float grain = paper.sample(kPaperSampler, in.canvasPos / 256.0f).r;
+        cov *= mix(1.0f, grain, clamp(u.grainStrength, 0.0f, 1.0f));
+    }
+    float c = clamp(cov * in.flow, 0.0f, 1.0f);
+    if (c <= 0.0f) {
+        discard_fragment();
+    }
+    return float4(c, 0.0f, 0.0f, 1.0f);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Trait : masque humide appliqué au calque actif
+// ---------------------------------------------------------------------------------------------
+
+static float3 pigmentMix(float3 dst, float da, float3 color, float t) {
+    // Recalage sur la couleur du trait dans le bruit de quantification du dessous (cf. PixelMath.hpp).
+    float snapE = 0.75f / (255.0f * da);
+    float3 dstRaw = clamp(dst / da, 0.0f, 1.0f);
+    float3 dstSrgb = select(dstRaw, color, abs(dstRaw - color) <= float3(snapE));
+    float3 rd = clamp(pow(dstSrgb, float3(2.2f)), float3(0.001f), float3(1.0f));
+    float3 rs = clamp(pow(clamp(color, 0.0f, 1.0f), float3(2.2f)), float3(0.001f), float3(1.0f));
+    float3 ksd = (1.0f - rd) * (1.0f - rd) / (2.0f * rd);
+    float3 kss = (1.0f - rs) * (1.0f - rs) / (2.0f * rs);
+    float3 ks = mix(ksd, kss, t);
+    float3 rLin = clamp(1.0f / (1.0f + ks + sqrt(ks * ks + 2.0f * ks)), 0.0f, 1.0f);
+    return pow(rLin, float3(1.0f / 2.2f));
+}
+
+static float4 applyWetToActive(float4 act, float w, constant EsqStroke& s) {
+    float wa = clamp(w * s.opacity, 0.0f, 1.0f);
+    if (wa <= 0.0f) {
+        return act;
+    }
+    float3 color = s.color.rgb;
+    if (s.erase != 0) {
+        if (s.alphaLock != 0) {
+            return act;
+        }
+        return act * (1.0f - wa);
+    }
+    if (s.pigment != 0) {
+        if (act.a <= 0.0f) {
+            if (s.alphaLock != 0) {
+                return act;
+            }
+            return float4(color * wa, wa);
+        }
+        float3 rSrgb = pigmentMix(act.rgb, act.a, color, wa);
+        float outA = (s.alphaLock != 0) ? act.a : (act.a + wa * (1.0f - act.a));
+        return float4(rSrgb * outA, outA);
+    }
+    float3 srgb = color * wa;
+    if (s.alphaLock != 0) {
+        if (act.a <= 0.0f) {
+            return act;
+        }
+        return float4(srgb * act.a + act.rgb * (1.0f - wa), act.a);
+    }
+    return float4(srgb, wa) + act * (1.0f - wa);
+}
+
+// Masque humide limité à la sélection (peindre dans la sélection), au pixel de toile p.
+static float wetAt(texture2d<float, access::read> wet, texture2d<float, access::read> sel, int hasSel, uint2 p) {
+    float w = wet.read(p).r;
+    if (hasSel != 0) {
+        w *= sel.read(p).r;
+    }
+    return w;
+}
+
+// Fusion normale et gomme : mêmes résultats que la fusion fixe du rendu GLES.
+kernel void esq_commit_wet(texture2d<float, access::read> dstCopy [[texture(0)]],
+                           texture2d<float, access::read> wet [[texture(1)]],
+                           texture2d<float, access::read> sel [[texture(2)]],
+                           texture2d<float, access::write> active [[texture(3)]],
+                           constant EsqCommitUniforms& u [[buffer(0)]],
+                           uint2 gid [[thread_position_in_grid]]) {
+    if (int(gid.x) >= u.size.x || int(gid.y) >= u.size.y) {
+        return;
+    }
+    uint2 p = uint2(u.origin) + gid;
+    float w = wetAt(wet, sel, u.hasSel, p);
+    float a = clamp(w * u.stroke.opacity, 0.0f, 1.0f);
+    if (a <= 0.0f) {
+        return;
+    }
+    float4 d = dstCopy.read(gid);
+    float3 color = u.stroke.color.rgb;
+    float4 result;
+    if (u.stroke.erase != 0) {
+        result = d * (1.0f - a);
+    } else if (u.stroke.alphaLock != 0) {
+        result = float4(color * a * d.a + d.rgb * (1.0f - a), d.a);
+    } else {
+        result = float4(color * a, a) + d * (1.0f - a);
+    }
+    active.write(result, p);
+}
+
+kernel void esq_commit_pigment(texture2d<float, access::read> dstCopy [[texture(0)]],
+                               texture2d<float, access::read> wet [[texture(1)]],
+                               texture2d<float, access::read> sel [[texture(2)]],
+                               texture2d<float, access::write> active [[texture(3)]],
+                               constant EsqCommitUniforms& u [[buffer(0)]],
+                               uint2 gid [[thread_position_in_grid]]) {
+    if (int(gid.x) >= u.size.x || int(gid.y) >= u.size.y) {
+        return;
+    }
+    uint2 p = uint2(u.origin) + gid;
+    float w = wetAt(wet, sel, u.hasSel, p);
+    float t = clamp(w * u.stroke.opacity, 0.0f, 1.0f);
+    if (t <= 0.0f) {
+        return;
+    }
+    float4 d = dstCopy.read(gid);
+    float3 color = u.stroke.color.rgb;
+    if (d.a <= 0.0f) {
+        if (u.stroke.alphaLock != 0) {
+            return;
+        }
+        active.write(float4(color * t, t), p);
+        return;
+    }
+    float3 rSrgb = pigmentMix(d.rgb, d.a, color, t);
+    float outA = (u.stroke.alphaLock != 0) ? d.a : (d.a + t * (1.0f - d.a));
+    active.write(float4(rSrgb * outA, outA), p);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Composites : modes de fusion 0 à 16 (BlendMode)
+// ---------------------------------------------------------------------------------------------
+
+// Fonctions W3C Compositing Level 1 (couleurs non prémultipliées) : mêmes formules que PixelMath.hpp.
+static float blendLum(float3 c) {
+    return dot(c, float3(0.299f, 0.587f, 0.114f));
+}
+
+static float3 blendClipColor(float3 c) {
+    float l = blendLum(c);
+    float n = min(min(c.r, c.g), c.b);
+    float x = max(max(c.r, c.g), c.b);
+    if (n < 0.0f && l > n) {
+        c = l + (c - l) * (l / (l - n));
+    }
+    if (x > 1.0f && x > l) {
+        c = l + (c - l) * ((1.0f - l) / (x - l));
+    }
+    return c;
+}
+
+static float3 blendSetLum(float3 c, float l) {
+    return blendClipColor(c + (l - blendLum(c)));
+}
+
+static float blendSat(float3 c) {
+    return max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b);
+}
+
+static float3 blendSetSat(float3 c, float s) {
+    float mn = min(min(c.r, c.g), c.b);
+    float mx = max(max(c.r, c.g), c.b);
+    if (mx > mn) {
+        return (c - mn) * (s / (mx - mn));
+    }
+    return float3(0.0f);
+}
+
+// B(Cb, Cs) des modes 6 à 16 (Addition exclue : elle s'ajoute en prémultiplié, voir esq_composite).
+static float3 blendFunc(int mode, float3 cb, float3 cs) {
+    if (mode == 6) {                       // Densité couleur - (ColorDodge)
+        float3 b = min(float3(1.0f), cb / max(float3(1.0f) - cs, float3(1e-6f)));
+        b = select(b, float3(1.0f), cs >= float3(1.0f));
+        return select(b, float3(0.0f), cb <= float3(0.0f));
+    } else if (mode == 8) {                // Lumière douce
+        float3 d = select(sqrt(cb), ((16.0f * cb - 12.0f) * cb + 4.0f) * cb, cb <= float3(0.25f));
+        float3 lo = cb - (1.0f - 2.0f * cs) * cb * (1.0f - cb);
+        float3 hi = cb + (2.0f * cs - 1.0f) * (d - cb);
+        return select(hi, lo, cs <= float3(0.5f));
+    } else if (mode == 9) {                // Teinte
+        return blendSetLum(blendSetSat(cs, blendSat(cb)), blendLum(cb));
+    } else if (mode == 10) {               // Couleur
+        return blendSetLum(cs, blendLum(cb));
+    } else if (mode == 11) {               // Densité couleur + (ColorBurn)
+        float3 b = float3(1.0f) - min(float3(1.0f), (float3(1.0f) - cb) / max(cs, float3(1e-6f)));
+        b = select(b, float3(0.0f), cs <= float3(0.0f));
+        return select(b, float3(1.0f), cb >= float3(0.9999f));
+    } else if (mode == 12) {               // Lumière crue (HardLight)
+        float3 lo = cb * 2.0f * cs;
+        float3 s2 = 2.0f * cs - 1.0f;
+        float3 hi = cb + s2 - cb * s2;
+        return select(hi, lo, cs <= float3(0.5f));
+    } else if (mode == 13) {               // Différence
+        return abs(cb - cs);
+    } else if (mode == 14) {               // Exclusion
+        return cb + cs - 2.0f * cb * cs;
+    } else if (mode == 15) {               // Saturation
+        return blendSetLum(blendSetSat(cb, blendSat(cs)), blendLum(cb));
+    }
+    return blendSetLum(cb, blendLum(cs));  // 16 : Luminosité
+}
+
+static float4 compositePixel(float4 s, float4 d, int mode) {
+    float3 rgb;
+    if (mode == 0) {                       // Normal
+        rgb = s.rgb + d.rgb * (1.0f - s.a);
+    } else if (mode == 1) {                // Produit
+        rgb = s.rgb * d.rgb + s.rgb * (1.0f - d.a) + d.rgb * (1.0f - s.a);
+    } else if (mode == 2) {                // Superposition (Screen)
+        rgb = s.rgb + d.rgb - s.rgb * d.rgb;
+    } else if (mode == 3) {                // Incrustation
+        float3 lo = 2.0f * s.rgb * d.rgb;
+        float3 hi = float3(s.a * d.a) - 2.0f * (float3(d.a) - d.rgb) * (float3(s.a) - s.rgb);
+        float3 b = select(hi, lo, (2.0f * d.rgb) <= float3(d.a));
+        rgb = b + s.rgb * (1.0f - d.a) + d.rgb * (1.0f - s.a);
+    } else if (mode == 4) {                // Assombrir
+        rgb = min(d.rgb * s.a, s.rgb * d.a) + s.rgb * (1.0f - d.a) + d.rgb * (1.0f - s.a);
+    } else if (mode == 5) {                // Éclaircir
+        rgb = max(d.rgb * s.a, s.rgb * d.a) + s.rgb * (1.0f - d.a) + d.rgb * (1.0f - s.a);
+    } else if (mode == 7) {                // Addition
+        rgb = s.rgb + d.rgb;
+    } else {
+        // co = as (1 - ab) Cs + ab (1 - as) Cb + as ab B(Cb, Cs), couleurs dé-prémultipliées.
+        float3 cb = (d.a > 0.0f) ? clamp(d.rgb / d.a, 0.0f, 1.0f) : float3(0.0f);
+        float3 cs = (s.a > 0.0f) ? clamp(s.rgb / s.a, 0.0f, 1.0f) : float3(0.0f);
+        rgb = s.a * d.a * blendFunc(mode, cb, cs) + s.rgb * (1.0f - d.a) + d.rgb * (1.0f - s.a);
+    }
+    float a = s.a + d.a - s.a * d.a;
+    return float4(clamp(rgb, 0.0f, 1.0f), clamp(a, 0.0f, 1.0f));
+}
+
+kernel void esq_composite(texture2d<float, access::read> src [[texture(0)]],
+                          texture2d<float, access::read> dstIn [[texture(1)]],
+                          texture2d<float, access::read> clipBase [[texture(2)]],
+                          texture2d<float, access::write> dstOut [[texture(3)]],
+                          constant EsqBlendUniforms& u [[buffer(0)]],
+                          uint2 gid [[thread_position_in_grid]]) {
+    if (int(gid.x) >= u.size.x || int(gid.y) >= u.size.y) {
+        return;
+    }
+    float4 s = src.read(gid);
+    if (u.hasClip != 0) {
+        s *= clipBase.read(gid).r;
+    }
+    s *= u.opacity;
+    float4 d = dstIn.read(uint2(u.readOrigin) + gid);
+    dstOut.write(compositePixel(s, d, u.blendMode), uint2(u.writeOrigin) + gid);
+}
+
+// Mode final : below + active (+ wet, écrêtage, opacité) d'une tuile.
+kernel void esq_final_begin(texture2d<float, access::read> below [[texture(0)]],
+                            texture2d<float, access::read> active [[texture(1)]],
+                            texture2d<float, access::read> wet [[texture(2)]],
+                            texture2d<float, access::read> sel [[texture(3)]],
+                            texture2d<float, access::read> clipBase [[texture(4)]],
+                            texture2d<float, access::write> dstOut [[texture(5)]],
+                            constant EsqFinalUniforms& u [[buffer(0)]],
+                            uint2 gid [[thread_position_in_grid]]) {
+    if (int(gid.x) >= u.size.x || int(gid.y) >= u.size.y) {
+        return;
+    }
+    uint2 p = uint2(u.origin) + gid;
+    float4 col = below.read(p);
+    float4 act = applyWetToActive(active.read(p), wetAt(wet, sel, u.hasSel, p), u.stroke);
+    if (u.activeClipped != 0) {
+        float baseA = (u.hasClipBase != 0) ? clipBase.read(p).r : 0.0f;
+        act *= baseA;
+    }
+    act *= u.activeOpacity;
+    dstOut.write(act + col * (1.0f - act.a), gid);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Brosses à mélange (estompe)
+// ---------------------------------------------------------------------------------------------
+
+static float4 sampleSrcPixel(texture2d<float, access::read> src, int2 c, constant EsqDirectUniforms& u) {
+    if (c.x < 0 || c.y < 0 || c.x >= u.canvasSize.x || c.y >= u.canvasSize.y) {
+        return float4(0.0f);
+    }
+    int2 loc = c - int2(u.srcOrigin);
+    if (loc.x < 0 || loc.y < 0 || loc.x >= u.srcSize.x || loc.y >= u.srcSize.y) {
+        return float4(0.0f);
+    }
+    return src.read(uint2(loc));
+}
+
+kernel void esq_stamp_direct(texture2d<float, access::read> dstCopy [[texture(0)]],
+                             texture2d<float, access::read> srcCopy [[texture(1)]],
+                             texture2d<float, access::read> sel [[texture(2)]],
+                             texture2d<float, access::write> active [[texture(3)]],
+                             constant EsqDirectUniforms& u [[buffer(0)]],
+                             uint2 gid [[thread_position_in_grid]]) {
+    if (int(gid.x) >= u.size.x || int(gid.y) >= u.size.y) {
+        return;
+    }
+    int2 p = int2(u.dstOrigin) + int2(gid);
+    float4 dst = dstCopy.read(gid);
+    float2 rel = (float2(p) + 0.5f) - u.dabCenter;
+    float dist = dabDistance(rel, u.frame.xyz, u.tipShape, u.radius);
+    float cov = dabCoverage(dist, u.radius, u.hardness);
+    float k = clamp(cov * u.flow * u.strength, 0.0f, 1.0f);
+    if (u.hasSel != 0) {
+        k *= sel.read(uint2(p)).r;
+    }
+    if (k <= 0.0f) {
+        return;
+    }
+    float2 f = float2(p) - u.delta;
+    int2 i0 = int2(floor(f));
+    float2 frac = f - float2(i0);
+    float4 s00 = sampleSrcPixel(srcCopy, i0, u);
+    float4 s10 = sampleSrcPixel(srcCopy, i0 + int2(1, 0), u);
+    float4 s01 = sampleSrcPixel(srcCopy, i0 + int2(0, 1), u);
+    float4 s11 = sampleSrcPixel(srcCopy, i0 + int2(1, 1), u);
+    float4 srcVal = mix(mix(s00, s10, frac.x), mix(s01, s11, frac.x), frac.y);
+    active.write(mix(dst, srcVal, k), uint2(p));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Affichage
+// ---------------------------------------------------------------------------------------------
+
+// Triangle couvrant toute la cible (découpé par le ciseau).
+vertex ScreenVarying esq_fullscreen_vs(uint vid [[vertex_id]]) {
+    ScreenVarying out;
+    float2 p = float2(float((vid << 1u) & 2u), float(vid & 2u));
+    out.position = float4(p * 2.0f - 1.0f, 0.0f, 1.0f);
+    return out;
+}
+
+fragment float4 esq_fill_fs(constant float4& color [[buffer(0)]]) {
+    return color;
+}
+
+// Copie de la surface composée vers le drawable (mêmes dimensions).
+fragment float4 esq_blit_fs(ScreenVarying in [[stage_in]], texture2d<float, access::read> surface [[texture(0)]]) {
+    uint2 size = uint2(surface.get_width(), surface.get_height());
+    return surface.read(min(uint2(in.position.xy), size - 1u));
+}
+
+static float4 canvasToClip(float2 canvasPos, constant EsqViewUniforms& v) {
+    float3 sp = v.view * float3(canvasPos, 1.0f);
+    float2 screenPos = sp.xy / sp.z;
+    return float4((screenPos.x / v.viewportSize.x) * 2.0f - 1.0f,
+                  1.0f - (screenPos.y / v.viewportSize.y) * 2.0f, 0.0f, 1.0f);
+}
+
+vertex CanvasVarying esq_present_canvas_vs(uint vid [[vertex_id]], constant EsqViewUniforms& v [[buffer(0)]]) {
+    CanvasVarying out;
+    float2 corner = float2(float(vid & 1u), float(vid >> 1u));
+    out.position = canvasToClip(corner * v.canvasSize, v);
+    out.uv = corner;
+    return out;
+}
+
+static float4 liftFetch(texture2d<float, access::read> lift, int2 p, constant EsqPresentUniforms& u) {
+    if (p.x < 0 || p.y < 0 || p.x >= int(u.liftTexSize.x) || p.y >= int(u.liftTexSize.y)) {
+        return float4(0.0f);
+    }
+    return lift.read(uint2(p));
+}
+
+// Bilinéaire manuelle (texels hors texture = transparents), identique au rendu CPU de référence.
+static float4 sampleLift(texture2d<float, access::read> lift, float2 c, constant EsqPresentUniforms& u) {
+    float2 o = float2(u.liftInv.x * c.x + u.liftInv.z * c.y + u.liftInvT.x,
+                      u.liftInv.y * c.x + u.liftInv.w * c.y + u.liftInvT.y);
+    float2 t = (o - u.liftOrigin) / u.liftTexel - 0.5f;
+    float2 fl = floor(t);
+    float2 f = t - fl;
+    int2 i0 = int2(fl);
+    float4 top = mix(liftFetch(lift, i0, u), liftFetch(lift, i0 + int2(1, 0), u), f.x);
+    float4 bot = mix(liftFetch(lift, i0 + int2(0, 1), u), liftFetch(lift, i0 + int2(1, 1), u), f.x);
+    return mix(top, bot, f.y);
+}
+
+static float veilFetch(texture2d<float, access::read> veil, int2 p) {
+    if (p.x < 0 || p.y < 0 || p.x >= int(veil.get_width()) || p.y >= int(veil.get_height())) {
+        return 0.0f;
+    }
+    return veil.read(uint2(p)).r;
+}
+
+// Couverture de la sélection au pixel de toile c, 0 hors toile. Modes : 1 au plus proche, 2 bilinéaire,
+// 3 bilinéaire après M⁻¹ (le voile suit le contenu transformé).
+static float veilCoverage(texture2d<float, access::read> veil, float2 c, constant EsqPresentUniforms& u) {
+    if (u.veilMode == 3) {
+        c = float2(u.veilInv.x * c.x + u.veilInv.z * c.y + u.veilInvT.x,
+                   u.veilInv.y * c.x + u.veilInv.w * c.y + u.veilInvT.y);
+    }
+    if (u.veilMode == 1) {
+        return veilFetch(veil, int2(floor(c)));
+    }
+    float2 t = c - 0.5f;
+    float2 fl = floor(t);
+    float2 f = t - fl;
+    int2 i0 = int2(fl);
+    float top = mix(veilFetch(veil, i0), veilFetch(veil, i0 + int2(1, 0)), f.x);
+    float bot = mix(veilFetch(veil, i0 + int2(0, 1)), veilFetch(veil, i0 + int2(1, 1)), f.x);
+    return mix(top, bot, f.y);
+}
+
+static float lineScreenDist(float dCanvas, float nx, float ny, constant EsqPresentUniforms& u) {
+    float2 jt = float2(u.invView2x2.x * nx + u.invView2x2.z * ny,
+                       u.invView2x2.y * nx + u.invView2x2.w * ny);
+    float s = length(jt);
+    if (s < 1e-6f) {
+        return 1e6f;
+    }
+    return abs(dCanvas) / s;
+}
+
+static float computeGridCoverage(float2 c, constant EsqPresentUniforms& u) {
+    if (u.gridType == 0) {
+        return 0.0f;
+    }
+    float spacing = max(1.0f, u.gridSpacing);
+    if (u.gridType == 1) {                 // points
+        float2 g = round(c / spacing) * spacing;
+        float2 dc = c - g;
+        float2 ds = float2(u.view2x2.x * dc.x + u.view2x2.y * dc.y,
+                           u.view2x2.z * dc.x + u.view2x2.w * dc.y);
+        return clamp(1.25f - length(ds), 0.0f, 1.0f);
+    }
+    if (u.gridType == 2) {                 // carreaux
+        float dx = abs(c.x - round(c.x / spacing) * spacing);
+        float dy = abs(c.y - round(c.y / spacing) * spacing);
+        float d = min(lineScreenDist(dx, 1.0f, 0.0f, u), lineScreenDist(dy, 0.0f, 1.0f, u));
+        return clamp(1.0f - d, 0.0f, 1.0f);
+    }
+    if (u.gridType == 3) {                 // isométrique
+        const float kCos30 = 0.8660254037844386f;
+        float p1 = c.x;
+        float p2 = 0.5f * c.x + kCos30 * c.y;
+        float p3 = 0.5f * c.x - kCos30 * c.y;
+        float d1 = lineScreenDist(p1 - round(p1 / spacing) * spacing, 1.0f, 0.0f, u);
+        float d2 = lineScreenDist(p2 - round(p2 / spacing) * spacing, 0.5f, kCos30, u);
+        float d3 = lineScreenDist(p3 - round(p3 / spacing) * spacing, 0.5f, -kCos30, u);
+        float d = min(d1, min(d2, d3));
+        return clamp(1.0f - d, 0.0f, 1.0f);
+    }
+    // Tiers (4)
+    float dx = min(abs(c.x - u.canvasSize.x / 3.0f), abs(c.x - (2.0f * u.canvasSize.x) / 3.0f));
+    float dy = min(abs(c.y - u.canvasSize.y / 3.0f), abs(c.y - (2.0f * u.canvasSize.y) / 3.0f));
+    float d = min(lineScreenDist(dx, 1.0f, 0.0f, u), lineScreenDist(dy, 0.0f, 1.0f, u));
+    return clamp(1.0f - d, 0.0f, 1.0f);
+}
+
+fragment float4 esq_present_canvas_fs(CanvasVarying in [[stage_in]],
+                                      constant EsqPresentUniforms& u [[buffer(0)]],
+                                      sampler canvasSampler [[sampler(0)]],
+                                      texture2d<float> below [[texture(0)]],
+                                      texture2d<float> active [[texture(1)]],
+                                      texture2d<float> wet [[texture(2)]],
+                                      texture2d<float> above [[texture(3)]],
+                                      texture2d<float> paper [[texture(4)]],
+                                      texture2d<float> clipBase [[texture(5)]],
+                                      texture2d<float, access::read> lift [[texture(6)]],
+                                      texture2d<float> sel [[texture(7)]],
+                                      texture2d<float, access::read> veil [[texture(8)]]) {
+    float2 canvasPos = in.uv * u.canvasSize;
+    float3 col = u.paperColor.rgb;
+    if (u.paperGrain > 0.0f) {
+        float grain = paper.sample(kPaperSampler, canvasPos / 256.0f).r;
+        col = clamp(col + (grain - 0.5f) * u.paperGrain, 0.0f, 1.0f);
+    }
+
+    if (u.finalMode != 0) {
+        float4 ab = above.sample(canvasSampler, in.uv);
+        col = ab.rgb + col * (1.0f - ab.a);
+        if (u.hasLift != 0) {
+            float4 lf = sampleLift(lift, canvasPos, u) * u.activeOpacity;
+            col = lf.rgb + col * (1.0f - lf.a);
+        }
+    } else {
+        float4 b = below.sample(canvasSampler, in.uv);
+        col = b.rgb + col * (1.0f - b.a);
+
+        float w = wet.sample(canvasSampler, in.uv).r;
+        if (u.hasSel != 0) {
+            w *= sel.sample(kSelSampler, in.uv).r;
+        }
+        float4 act = applyWetToActive(active.sample(canvasSampler, in.uv), w, u.stroke);
+        if (u.hasLift != 0) {
+            float4 lf = sampleLift(lift, canvasPos, u);
+            act = lf + act * (1.0f - lf.a);
+        }
+        if (u.activeClipped != 0) {
+            float baseA = (u.hasClipBase != 0) ? clipBase.sample(canvasSampler, in.uv).r : 0.0f;
+            act *= baseA;
+        }
+        act *= u.activeOpacity;
+        col = act.rgb + col * (1.0f - act.a);
+
+        float4 ab = above.sample(canvasSampler, in.uv);
+        col = ab.rgb + col * (1.0f - ab.a);
+    }
+
+    if (u.gridType != 0 && u.gridColor.a > 0.0f) {
+        float gCov = computeGridCoverage(canvasPos, u);
+        if (gCov > 0.0f) {
+            col = mix(col, u.gridColor.rgb, u.gridColor.a * gCov);
+        }
+    }
+
+    if (u.veilMode != 0) {
+        col *= 1.0f - u.veilAlpha * (1.0f - veilCoverage(veil, canvasPos, u));
+    }
+
+    if (u.grayscale != 0) {
+        col = float3(dot(col, float3(0.2126f, 0.7152f, 0.0722f)));
+    }
+
+    return float4(col, 1.0f);
+}
+
+vertex DabVarying esq_present_dabs_vs(uint vid [[vertex_id]],
+                                      uint iid [[instance_id]],
+                                      const device EsqDab* dabs [[buffer(0)]],
+                                      constant EsqViewUniforms& v [[buffer(1)]]) {
+    DabVarying out = makeDab(vid, dabs[iid]);
+    if (out.radius > 0.0f) {
+        out.position = canvasToClip(out.canvasPos, v);
+    }
+    return out;
+}
+
+fragment float4 esq_present_dabs_fs(DabVarying in [[stage_in]],
+                                    constant EsqDabUniforms& u [[buffer(0)]],
+                                    sampler canvasSampler [[sampler(0)]],
+                                    texture2d<float> paper [[texture(0)]],
+                                    texture2d<float> clipBase [[texture(1)]],
+                                    texture2d<float, access::read> sel [[texture(2)]]) {
+    float dist = dabDistance(in.local, in.frame, in.tipShape, in.radius);
+    // Hors de la feuille, rien n'est peint (sinon la gomme blanchirait l'espace de travail).
+    if (in.canvasPos.x < 0.0f || in.canvasPos.y < 0.0f ||
+        in.canvasPos.x >= u.canvasSize.x || in.canvasPos.y >= u.canvasSize.y) {
+        discard_fragment();
+    }
+    float cov = dabCoverage(dist, in.radius, u.hardness);
+    if (cov <= 0.0f) {
+        discard_fragment();
+    }
+    if (u.grainStrength > 0.0f) {
+        float grain = paper.sample(kPaperSampler, in.canvasPos / 256.0f).r;
+        cov *= mix(1.0f, grain, clamp(u.grainStrength, 0.0f, 1.0f));
+    }
+    if (u.hasSel != 0) {
+        int2 q = int2(floor(in.canvasPos));
+        if (q.x < 0 || q.y < 0 || q.x >= int(sel.get_width()) || q.y >= int(sel.get_height())) {
+            discard_fragment();
+        } else {
+            cov *= sel.read(uint2(q)).r;
+        }
+    }
+    if (u.activeClipped != 0) {
+        cov *= (u.hasClipBase != 0) ? clipBase.sample(canvasSampler, in.canvasPos / u.canvasSize).r : 0.0f;
+    }
+    float c = clamp(cov * in.flow, 0.0f, 1.0f);
+    float a = clamp(c * u.opacity, 0.0f, 1.0f);
+    if (a <= 0.0f) {
+        discard_fragment();
+    }
+    float3 col = u.color.rgb;
+    if (u.grayscale != 0) {
+        col = float3(dot(col, float3(0.2126f, 0.7152f, 0.0722f)));
+    }
+    return float4(col * a, a);
+}

@@ -1,0 +1,129 @@
+# iOS / iPadOS : shaders Metal, XCFramework du moteur, hôte XcodeGen, tests sur simulateur iPad.
+# Aucun secret, aucun envoi à Apple.
+name: iOS
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "engine/render_metal/**"
+      - "iosApp/**"
+      - "scripts/build-ios-xcframework.sh"
+      - ".github/workflows/ios.yml"
+  pull_request:
+    paths:
+      - "engine/render_metal/**"
+      - "iosApp/**"
+      - "scripts/build-ios-xcframework.sh"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    name: Metal, XCFramework et simulateur iPad
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Aucune permission réseau (sources)
+        run: |
+          if grep -rnE 'NSAppTransportSecurity|NSAllowsArbitraryLoads|NSLocalNetworkUsageDescription|NSBonjourServices|com\.apple\.security\.network|com\.apple\.developer\.networking' iosApp engine/render_metal; then
+            echo "Clé ou capacité réseau présente"; exit 1
+          fi
+          if grep -rnE 'URLSession|NSURLConnection|CFSocket|CFStream|CFNetwork|<Network/|getaddrinfo' engine/render_metal/src engine/render_metal/host engine/render_metal/include; then
+            echo "API réseau utilisée"; exit 1
+          fi
+          if grep -nE '^packages:' iosApp/project.yml; then
+            echo "Dépendance distante déclarée"; exit 1
+          fi
+          plutil -lint iosApp/Esquisse/PrivacyInfo.xcprivacy
+
+      - name: Versions des outils
+        run: |
+          xcodebuild -version
+          cmake --version
+
+      - name: Compiler les shaders Metal
+        run: |
+          xcrun -sdk iphonesimulator metal -Wall -mios-simulator-version-min=16.0 \
+            -o "$RUNNER_TEMP/shaders.metallib" engine/render_metal/src/MetalShaders.metal
+
+      - name: Construire EsquisseEngine.xcframework
+        run: ./scripts/build-ios-xcframework.sh
+
+      - name: Générer le projet Xcode
+        run: |
+          brew install xcodegen
+          xcodegen generate --spec iosApp/project.yml
+
+      - name: Choisir un simulateur iPad
+        run: |
+          SDK="$(xcrun --sdk iphonesimulator --show-sdk-version)"
+          UDID="$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          sdk = tuple(int(n) for n in sys.argv[1].split(".")[:2])
+          found = []
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              m = re.search(r"SimRuntime\.iOS-(\d+)-(\d+)", runtime)
+              if m and (int(m[1]), int(m[2])) <= sdk:
+                  found += [((int(m[1]), int(m[2])), d["name"], d["udid"]) for d in devices if d["name"].startswith("iPad")]
+          if not found:
+              sys.exit("aucun simulateur iPad compatible avec le SDK")
+          print(max(found)[2])
+          ' "$SDK")"
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+
+      - name: Compiler l'appli et les tests
+        run: |
+          xcodebuild build-for-testing \
+            -project iosApp/Esquisse.xcodeproj -scheme Esquisse -configuration Debug \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -derivedDataPath build/ios/derived \
+            ENABLE_DEBUG_DYLIB=NO
+
+      - name: Aucune permission réseau (appli produite)
+        run: |
+          APP=build/ios/derived/Build/Products/Debug-iphonesimulator/Esquisse.app
+          test -f "$APP/PrivacyInfo.xcprivacy"
+          plutil -p "$APP/Info.plist"
+          if plutil -p "$APP/Info.plist" | grep -E 'NSAppTransportSecurity|NSLocalNetworkUsageDescription|NSBonjourServices'; then
+            echo "Clé réseau dans l'Info.plist"; exit 1
+          fi
+          if otool -L "$APP/Esquisse" | grep -E '/(CFNetwork|Network)\.framework'; then
+            echo "Framework réseau lié"; exit 1
+          fi
+          if nm -u "$APP/Esquisse" | grep -E '^_(socket|connect|getaddrinfo)$|NSURLSession|NSURLConnection'; then
+            echo "Symbole réseau référencé"; exit 1
+          fi
+
+      - name: Tests de parité Metal / CPU
+        run: |
+          xcodebuild test-without-building \
+            -project iosApp/Esquisse.xcodeproj -scheme Esquisse -configuration Debug \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -derivedDataPath build/ios/derived \
+            -resultBundlePath build/ios/tests.xcresult
+
+      - name: Résultats des tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resultats-tests-ios
+          path: build/ios/tests.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: XCFramework
+        uses: actions/upload-artifact@v4
+        with:
+          name: EsquisseEngine-xcframework
+          path: build/ios/EsquisseEngine.xcframework
+          retention-days: 14
