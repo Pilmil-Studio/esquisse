@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
@@ -50,6 +51,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -61,6 +63,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -76,10 +79,13 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -87,14 +93,19 @@ import androidx.compose.ui.zIndex
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.atelier.AtelierCapabilities
 import fr.pilmil.esquisse.atelier.AtelierController
+import fr.pilmil.esquisse.atelier.BlendFamily
+import fr.pilmil.esquisse.atelier.BlendModeFamilies
 import fr.pilmil.esquisse.engine.DeviceProfile
 import fr.pilmil.esquisse.atelier.DisplayOptions
 import fr.pilmil.esquisse.atelier.ExportFormat
 import fr.pilmil.esquisse.atelier.FillSettings
 import fr.pilmil.esquisse.atelier.LayerEyeState
+import fr.pilmil.esquisse.atelier.LayerListModel
 import fr.pilmil.esquisse.atelier.LayerRowMath
+import fr.pilmil.esquisse.atelier.LayerTreeRow
 import fr.pilmil.esquisse.atelier.PerspectiveGuideState
 import fr.pilmil.esquisse.engine.EngineLayer
+import fr.pilmil.esquisse.engine.EngineNode
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.library.LayerFolder
 import fr.pilmil.esquisse.library.PaperTexture
@@ -295,22 +306,49 @@ private fun AtelierTabButton(
 
 private val ROW_HEIGHT = 72.dp
 
+/** Pas d'une ligne à la suivante (hauteur + espacement de la colonne), pour le glisser-déposer. */
+private val ROW_STEP = ROW_HEIGHT + 10.dp
+
 /** Taille tactile minimale des contrôles directs d'une ligne ; le visuel de la pilule et de la puce reste plus fin. */
 private val LAYER_TOUCH_TARGET = 48.dp
 private val LAYER_CHIP_HEIGHT = 32.dp
 
 @Composable
 private fun LayersTab(controller: AtelierController) {
+    val nodes = controller.nodes
     val fullDisplay = controller.layers.asReversed()
     var filterId by rememberSaveable { mutableStateOf<String?>(null) }
     val folder = controller.layerFolders.firstOrNull { it.id == filterId }
-    val display = if (folder == null) fullDisplay else fullDisplay.filter { it.id in folder.layerIds }
+    val folderMembers = if (folder == null) emptyList() else fullDisplay.filter { it.id in folder.layerIds }
     var editingFolder by remember { mutableStateOf(false) }
     var expandedId by rememberSaveable { mutableIntStateOf(-1) }
     var toDelete by remember { mutableStateOf<EngineLayer?>(null) }
+    var confirm by remember { mutableStateOf<GroupConfirm?>(null) }
     var dragId by remember { mutableIntStateOf(-1) }
     var dragDy by remember { mutableFloatStateOf(0f) }
-    val rowPx = with(LocalDensity.current) { ROW_HEIGHT.toPx() }
+    val stepPx = with(LocalDensity.current) { ROW_STEP.toPx() }
+    // Un dossier filtre les calques à plat ; sinon l'arbre, sans les enfants du groupe en cours de glissement.
+    val rows = remember(nodes, folder, dragId) {
+        if (folder == null) {
+            LayerListModel.visibleRows(nodes, hiddenChildrenOf = dragId)
+        } else {
+            LayerListModel.visibleRows(nodes, expandAll = true)
+                .filter { !it.node.isGroup && it.node.id in folder.layerIds }
+        }
+    }
+    val currentRows by rememberUpdatedState(rows)
+    val currentNodes by rememberUpdatedState(nodes)
+    // derivedStateOf : la position du doigt ne recompose le panneau que lorsque la cible change.
+    val drop by remember(stepPx) {
+        derivedStateOf {
+            val from = currentRows.indexOfFirst { it.node.id == dragId }
+            if (from < 0) {
+                null
+            } else {
+                LayerListModel.dropTarget(currentNodes, currentRows, from, dragDy / stepPx, controller.maxGroupDepth)
+            }
+        }
+    }
 
     val advisedLayers = remember { AtelierCapabilities.advisedLayerCount(DeviceProfile.sessionClass()) }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -321,6 +359,9 @@ private fun LayersTab(controller: AtelierController) {
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f),
         )
+        if (folder == null) {
+            AtelierChip(stringResource(R.string.ux_groupes_new), false, onClick = controller::addGroup)
+        }
         IconButton(onClick = { controller.addLayer(folder?.id) }, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Default.Add, stringResource(R.string.layer_add), tint = EsquisseColors.StudioAccent)
         }
@@ -378,10 +419,9 @@ private fun LayersTab(controller: AtelierController) {
             Text(stringResource(if (folder.hidden) R.string.layer_folder_show else R.string.layer_folder_hide))
         }
     }
-    if (folder != null && display.size >= 2) {
-        val firstMember = fullDisplay.indexOf(display.first())
-        val contiguous = fullDisplay.indexOf(display.last()) - firstMember + 1 == display.size
-        val clipInsideFolder = !display.last().clip || display.last() == fullDisplay.last()
+    if (folder != null && folderMembers.size >= 2) {
+        val contiguous = LayerListModel.adjacentSiblings(nodes, folderMembers.map { it.id }.toSet())
+        val clipInsideFolder = !folderMembers.last().clip || folderMembers.last() == fullDisplay.last()
         var configureComposite by rememberSaveable(folder.id) { mutableStateOf(false) }
         TextButton(
             enabled = contiguous && clipInsideFolder,
@@ -405,7 +445,7 @@ private fun LayersTab(controller: AtelierController) {
             )
         }
     }
-    if (folder != null && display.isEmpty()) {
+    if (folder != null && folderMembers.isEmpty()) {
         Text(stringResource(R.string.layer_folder_empty), color = EsquisseColors.StudioMutedLight, fontSize = 12.sp)
     }
     Text(
@@ -415,95 +455,156 @@ private fun LayersTab(controller: AtelierController) {
     )
     var openSwipeId by remember { mutableIntStateOf(-1) }
     var openSwipeSide by remember { mutableStateOf<SwipeSide?>(null) }
-    display.forEachIndexed { index, layer ->
-        key(layer.id) {
-            val dragging = dragId == layer.id
+    val hasGroups = nodes.any { it.isGroup }
+    rows.forEachIndexed { index, row ->
+        val node = row.node
+        key(node.id) {
+            val dragging = dragId == node.id
             val rowFocus = remember { FocusRequester() }
-            val moveTo: (Int) -> Unit = { to ->
-                if (to in display.indices && to != index) {
-                    controller.moveLayer(fullDisplay.indexOf(layer), fullDisplay.indexOf(display[to]))
+            val nesting = if (folder == null) row.nesting else 0
+            val indent = LayerListModel.indentDp(nesting).dp
+            val description = if (hasGroups) rowDescription(row) else null
+            val hint = drop?.takeIf { it.rowId == node.id }
+            // Sans dossier : parmi les frères. Dans un dossier : à la place du voisin affiché.
+            val stepSpot = { up: Boolean ->
+                if (folder == null) {
+                    LayerListModel.stepSpot(nodes, node.id, up)
+                } else {
+                    rows.getOrNull(if (up) index - 1 else index + 1)
+                        ?.let { LayerListModel.besideSpot(nodes, node.id, it.node.id, above = up) }
                 }
             }
-            val onMoveUp: (() -> Unit)? = if (index > 0) ({ moveTo(index - 1) }) else null
-            val onMoveDown: (() -> Unit)? = if (index < display.lastIndex) ({ moveTo(index + 1) }) else null
+            val onMoveUp: (() -> Unit)? = stepSpot(true)?.let { spot -> { controller.moveNode(node.id, spot) } }
+            val onMoveDown: (() -> Unit)? = stepSpot(false)?.let { spot -> { controller.moveNode(node.id, spot) } }
+            val onSwipeOpenChange: (SwipeSide?) -> Unit = { side ->
+                if (side != null) {
+                    openSwipeId = node.id
+                    openSwipeSide = side
+                } else if (openSwipeId == node.id) {
+                    openSwipeId = -1
+                    openSwipeSide = null
+                }
+            }
+            val onDragStart = { dragId = node.id; dragDy = 0f; controller.onDragFeedback(true) }
+            val onDragEnd = {
+                val target = drop
+                dragId = -1
+                dragDy = 0f
+                controller.onDragFeedback(false)
+                if (target != null) controller.moveNode(node.id, target.spot)
+            }
+            val detailsUp: (() -> Unit)? = onMoveUp?.let { move -> { rowFocus.requestFocus(); move() } }
+            val detailsDown: (() -> Unit)? = onMoveDown?.let { move -> { rowFocus.requestFocus(); move() } }
             Column(
                 modifier = Modifier
                     .zIndex(if (dragging) 1f else 0f)
-                    .offset { IntOffset(0, if (dragging) dragDy.roundToInt() else 0) },
+                    .offset { IntOffset(0, if (dragging) dragDy.roundToInt() else 0) }
+                    // Cible refusée (profondeur dépassée) : grisée.
+                    .alpha(if (hint?.valid == false) 0.4f else 1f),
             ) {
-                LayerRow(
-                    layer = layer,
-                    rowFocus = rowFocus,
-                    onMoveUp = onMoveUp,
-                    onMoveDown = onMoveDown,
-                    active = layer.id == controller.activeLayerId,
-                    thumb = controller.thumbs[layer.id],
-                    dragging = dragging,
-                    locked = controller.isLocked(layer.id),
-                    swipeOpen = if (openSwipeId == layer.id) openSwipeSide else null,
-                    onSwipeOpenChange = { side ->
-                        if (side != null) {
-                            openSwipeId = layer.id
-                            openSwipeSide = side
-                        } else if (openSwipeId == layer.id) {
-                            openSwipeId = -1
-                            openSwipeSide = null
-                        }
-                    },
-                    canDelete = fullDisplay.size > 1,
-                    onToggleLock = { controller.toggleLayerLock(layer.id) },
-                    onDuplicate = { controller.duplicateLayer(layer.id) },
-                    onDelete = { toDelete = layer },
-                    onDeleteNow = { controller.removeLayer(layer.id) },
-                    hiddenInTimelapse = layer.id in controller.timelapseHiddenLayers,
-                    onToggleTimelapse = { controller.toggleTimelapseHidden(layer.id) },
-                    onSwipeThreshold = { controller.onSwipeThreshold() },
-                    onSelect = { controller.selectLayer(layer.id) },
-                    onToggleVisible = { controller.updateLayer(layer.copy(visible = !layer.visible)) },
-                    onBlendMode = { controller.updateLayer(layer.copy(blendMode = it)) },
-                    eyeState = LayerRowMath.eyeState(layer.id, layer.visible, controller.layerFolders),
-                    onOpacityCommit = { controller.setLayerOpacity(layer.id, it) },
-                    onMore = { expandedId = if (expandedId == layer.id) -1 else layer.id },
-                    onDragStart = { dragId = layer.id; dragDy = 0f; controller.onDragFeedback(true) },
-                    onDrag = { dragDy += it },
-                    onDragEnd = {
-                        val to = LayerRowMath.dropIndex(index, dragDy, rowPx, display.size)
-                        dragId = -1
-                        dragDy = 0f
-                        controller.onDragFeedback(false)
-                        moveTo(to)
-                    },
-                )
-                if (expandedId == layer.id && !dragging) {
-                    LayerDetails(
+                if (node.isGroup) {
+                    GroupRow(
+                        group = node,
+                        indent = indent,
+                        nesting = nesting,
+                        description = description.orEmpty(),
+                        hiddenByGroup = row.hiddenByAncestor,
+                        containsActive = LayerListModel.hidesActive(nodes, node, controller.activeLayerId),
+                        dropInto = hint?.into == true && hint.valid,
+                        dragging = dragging,
+                        rowFocus = rowFocus,
+                        onMoveUp = onMoveUp,
+                        onMoveDown = onMoveDown,
+                        swipeOpen = if (openSwipeId == node.id) openSwipeSide else null,
+                        onSwipeOpenChange = onSwipeOpenChange,
+                        onSwipeThreshold = { controller.onSwipeThreshold() },
+                        onToggleExpanded = { controller.setGroupExpanded(node.id, !node.expanded) },
+                        onToggleVisible = { controller.updateGroup(node.copy(visible = !node.visible)) },
+                        onDelete = { confirm = GroupConfirm(GroupAction.DELETE, node) },
+                        onMore = { expandedId = if (expandedId == node.id) -1 else node.id },
+                        onDragStart = onDragStart,
+                        onDrag = { dragDy += it },
+                        onDragEnd = onDragEnd,
+                    )
+                } else {
+                    val layer = node.toLayer()
+                    LayerRow(
                         layer = layer,
-                        onMoveUp = onMoveUp?.let { move -> { rowFocus.requestFocus(); move() } },
-                        onMoveDown = onMoveDown?.let { move -> { rowFocus.requestFocus(); move() } },
-                        canDelete = fullDisplay.size > 1,
-                        canMergeDown = !layer.hasMask && fullDisplay.getOrNull(fullDisplay.indexOf(layer) + 1)?.hasMask == false,
-                        onRemoveMask = { controller.setLayerMask(layer.id, fromSelection = false) },
-                        folders = controller.layerFolders,
-                        onFolderChange = { controller.moveLayerToFolder(layer.id, it) },
-                        onOpacityChange = { controller.setLayerOpacity(layer.id, it) },
-                        onChange = { controller.updateLayer(it) },
-                        onRename = { controller.renameLayer(layer.id, it) },
-                        onDuplicate = { controller.duplicateLayer(layer.id) },
-                        onMergeDown = { controller.mergeLayerDown(layer.id) },
-                        onClear = { controller.clearLayer(layer.id) },
-                        onFlipH = { controller.flipLayer(layer.id, true) },
-                        onFlipV = { controller.flipLayer(layer.id, false) },
-                        isReference = controller.referenceLayerId == layer.id,
-                        onToggleReference = { controller.toggleReferenceLayer(layer.id) },
+                        indent = indent,
+                        nesting = nesting,
+                        description = description,
+                        hiddenByGroup = row.hiddenByAncestor,
+                        rowFocus = rowFocus,
+                        onMoveUp = onMoveUp,
+                        onMoveDown = onMoveDown,
+                        active = layer.id == controller.activeLayerId,
+                        thumb = controller.thumbs[layer.id],
+                        dragging = dragging,
                         locked = controller.isLocked(layer.id),
+                        swipeOpen = if (openSwipeId == layer.id) openSwipeSide else null,
+                        onSwipeOpenChange = onSwipeOpenChange,
+                        canDelete = fullDisplay.size > 1,
                         onToggleLock = { controller.toggleLayerLock(layer.id) },
+                        onDuplicate = { controller.duplicateLayer(layer.id) },
+                        onDelete = { toDelete = layer },
+                        onDeleteNow = { controller.removeLayer(layer.id) },
                         hiddenInTimelapse = layer.id in controller.timelapseHiddenLayers,
                         onToggleTimelapse = { controller.toggleTimelapseHidden(layer.id) },
-                        onAdjust = { h, s, l, c, b ->
-                            controller.selectLayer(layer.id)
-                            controller.adjustActiveLayer(h, s, l, c, b)
-                        },
-                        onDelete = { toDelete = layer },
+                        onSwipeThreshold = { controller.onSwipeThreshold() },
+                        onSelect = { controller.selectLayer(layer.id) },
+                        onToggleVisible = { controller.updateLayer(layer.copy(visible = !layer.visible)) },
+                        onBlendMode = { controller.updateLayer(layer.copy(blendMode = it)) },
+                        eyeState = LayerRowMath.eyeState(layer.id, layer.visible, controller.layerFolders),
+                        onOpacityCommit = { controller.setLayerOpacity(layer.id, it) },
+                        onMore = { expandedId = if (expandedId == layer.id) -1 else layer.id },
+                        onDragStart = onDragStart,
+                        onDrag = { dragDy += it },
+                        onDragEnd = onDragEnd,
                     )
+                }
+                if (expandedId == node.id && !dragging) {
+                    if (node.isGroup) {
+                        GroupDetails(
+                            controller = controller,
+                            group = node,
+                            onMoveUp = detailsUp,
+                            onMoveDown = detailsDown,
+                            onConfirm = { confirm = GroupConfirm(it, node) },
+                        )
+                    } else {
+                        val layer = node.toLayer()
+                        LayerDetails(
+                            layer = layer,
+                            onMoveUp = detailsUp,
+                            onMoveDown = detailsDown,
+                            canDelete = fullDisplay.size > 1,
+                            canMergeDown = LayerListModel.canMergeDown(nodes, layer.id),
+                            clipBlocked = LayerListModel.clipBlockedByPassThrough(nodes, layer.id),
+                            treeActions = { NodeTreeActions(controller, node) },
+                            onRemoveMask = { controller.setLayerMask(layer.id, fromSelection = false) },
+                            folders = controller.layerFolders,
+                            onFolderChange = { controller.moveLayerToFolder(layer.id, it) },
+                            onOpacityChange = { controller.setLayerOpacity(layer.id, it) },
+                            onChange = { controller.updateLayer(it) },
+                            onRename = { controller.renameLayer(layer.id, it) },
+                            onDuplicate = { controller.duplicateLayer(layer.id) },
+                            onMergeDown = { controller.mergeLayerDown(layer.id) },
+                            onClear = { controller.clearLayer(layer.id) },
+                            onFlipH = { controller.flipLayer(layer.id, true) },
+                            onFlipV = { controller.flipLayer(layer.id, false) },
+                            isReference = controller.referenceLayerId == layer.id,
+                            onToggleReference = { controller.toggleReferenceLayer(layer.id) },
+                            locked = controller.isLocked(layer.id),
+                            onToggleLock = { controller.toggleLayerLock(layer.id) },
+                            hiddenInTimelapse = layer.id in controller.timelapseHiddenLayers,
+                            onToggleTimelapse = { controller.toggleTimelapseHidden(layer.id) },
+                            onAdjust = { h, s, l, c, b ->
+                                controller.selectLayer(layer.id)
+                                controller.adjustActiveLayer(h, s, l, c, b)
+                            },
+                            onDelete = { toDelete = layer },
+                        )
+                    }
                 }
             }
         }
@@ -520,6 +621,360 @@ private fun LayersTab(controller: AtelierController) {
             },
             dismissButton = { TextButton(onClick = { toDelete = null }) { Text(stringResource(R.string.action_cancel)) } },
         )
+    }
+    confirm?.let { pending ->
+        GroupConfirmDialog(
+            pending = pending,
+            onDismiss = { confirm = null },
+            onConfirm = {
+                runGroupAction(controller, pending)
+                confirm = null
+                expandedId = -1
+            },
+        )
+    }
+}
+
+// ---- Groupes de calques ----
+
+private enum class GroupAction(val label: Int, val message: Int) {
+    UNGROUP(R.string.ux_groupes_ungroup, R.string.ux_groupes_ungroup_confirm),
+    FLATTEN(R.string.ux_groupes_flatten, R.string.ux_groupes_flatten_confirm),
+    DELETE(R.string.ux_groupes_delete, R.string.ux_groupes_delete_confirm),
+}
+
+private data class GroupConfirm(val action: GroupAction, val group: EngineNode)
+
+private fun runGroupAction(controller: AtelierController, pending: GroupConfirm) {
+    when (pending.action) {
+        GroupAction.UNGROUP -> controller.ungroup(pending.group.id)
+        GroupAction.FLATTEN -> controller.flattenGroup(pending.group.id)
+        GroupAction.DELETE -> controller.removeGroup(pending.group.id)
+    }
+}
+
+@Composable
+private fun GroupConfirmDialog(pending: GroupConfirm, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    val name = nodeName(pending.group)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(pending.action.label)) },
+        text = { Text(stringResource(pending.action.message, name)) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(pending.action.label)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
+@Composable
+private fun nodeName(node: EngineNode): String =
+    node.name.ifBlank { stringResource(R.string.ux_groupes_unnamed) }
+
+/** Description TalkBack : nom, groupe parent et niveau. */
+@Composable
+private fun rowDescription(row: LayerTreeRow): String {
+    // Les calques n'ont pas de nom tant qu'on ne les a pas renommés.
+    val noName = stringResource(R.string.ux_groupes_no_name)
+    val name = row.node.name.ifBlank { noName }
+    val parent = row.parentName?.ifBlank { noName }
+    val group = row.node.isGroup
+    return if (parent == null) {
+        val res = if (group) R.string.ux_groupes_row_group else R.string.ux_groupes_row_layer
+        stringResource(res, name, row.level)
+    } else {
+        val res = if (group) R.string.ux_groupes_row_group_in else R.string.ux_groupes_row_layer_in
+        stringResource(res, name, parent, row.level)
+    }
+}
+
+@Composable
+private fun GroupRow(
+    group: EngineNode,
+    indent: Dp,
+    nesting: Int,
+    description: String,
+    hiddenByGroup: Boolean,
+    containsActive: Boolean,
+    dropInto: Boolean,
+    dragging: Boolean,
+    rowFocus: FocusRequester,
+    onMoveUp: (() -> Unit)?,
+    onMoveDown: (() -> Unit)?,
+    swipeOpen: SwipeSide?,
+    onSwipeOpenChange: (SwipeSide?) -> Unit,
+    onSwipeThreshold: () -> Unit,
+    onToggleExpanded: () -> Unit,
+    onToggleVisible: () -> Unit,
+    onDelete: () -> Unit,
+    onMore: () -> Unit,
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
+) {
+    val name = nodeName(group)
+    val spokenName = group.name.ifBlank { stringResource(R.string.ux_groupes_no_name) }
+    val moveUpLabel = stringResource(R.string.ux_layers_move_up)
+    val moveDownLabel = stringResource(R.string.ux_layers_move_down)
+    val moveActions = listOfNotNull(
+        onMoveUp?.let { move -> CustomAccessibilityAction(moveUpLabel) { move(); true } },
+        onMoveDown?.let { move -> CustomAccessibilityAction(moveDownLabel) { move(); true } },
+    )
+    val expandedState = stringResource(
+        if (group.expanded) R.string.ux_groupes_state_expanded else R.string.ux_groupes_state_collapsed,
+    )
+    val activeState = stringResource(R.string.ux_groupes_contains_active)
+    val state = if (containsActive) "$expandedState, $activeState" else expandedState
+    val shape = RoundedCornerShape(12.dp)
+    val borderWidth = when {
+        dropInto -> 2.dp
+        containsActive -> 1.dp
+        else -> 0.dp
+    }
+    val currentOnDragStart by rememberUpdatedState(onDragStart)
+    val currentOnDrag by rememberUpdatedState(onDrag)
+    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
+    SwipeRevealRow(
+        open = swipeOpen,
+        onOpenChange = onSwipeOpenChange,
+        height = ROW_HEIGHT,
+        modifier = Modifier.padding(start = indent),
+        endActions = listOf(
+            SwipeRowAction(
+                Icons.Default.Delete,
+                stringResource(R.string.ux_groupes_delete),
+                Color(0xFFE57373),
+                onClick = onDelete,
+            ),
+        ),
+        startActions = listOf(
+            SwipeRowAction(
+                if (group.visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                stringResource(R.string.layer_visible),
+                EsquisseColors.StudioPaperDefault,
+                onClick = onToggleVisible,
+            ),
+        ),
+        onThreshold = onSwipeThreshold,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(ROW_HEIGHT)
+                .clip(shape)
+                .background(if (dragging) Color(0xFF3A3A40) else EsquisseColors.StudioFloatingElevated)
+                .border(borderWidth, if (borderWidth > 0.dp) EsquisseColors.StudioAccent else Color.Transparent, shape)
+                .pointerInput(group.id) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { currentOnDragStart() },
+                        onDrag = { change, amount ->
+                            change.consume()
+                            currentOnDrag(amount.y)
+                        },
+                        onDragEnd = { currentOnDragEnd() },
+                        onDragCancel = { currentOnDragEnd() },
+                    )
+                }
+                .focusRequester(rowFocus)
+                .semantics {
+                    contentDescription = description
+                    stateDescription = state
+                    customActions = moveActions
+                }
+                .clickable(role = Role.Button) {
+                    if (swipeOpen != null) onSwipeOpenChange(null) else onToggleExpanded()
+                },
+        ) {
+            IconButton(onClick = onToggleExpanded, modifier = Modifier.size(LAYER_TOUCH_TARGET)) {
+                Icon(
+                    if (group.expanded) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    stringResource(
+                        if (group.expanded) R.string.ux_groupes_collapse else R.string.ux_groupes_expand,
+                        spokenName,
+                    ),
+                    tint = EsquisseColors.StudioPaperDefault,
+                )
+            }
+            if (nesting < NARROW_NESTING) {
+                Icon(Icons.Default.FolderOpen, null, tint = EsquisseColors.StudioAccent, modifier = Modifier.size(24.dp))
+            }
+            Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                Text(
+                    name,
+                    color = if (group.visible && !hiddenByGroup) {
+                        EsquisseColors.StudioPaperDefault
+                    } else {
+                        EsquisseColors.StudioMutedLight
+                    },
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    stringResource(
+                        R.string.ux_groupes_summary,
+                        stringResource(blendLabel(group.blendMode)),
+                        LayerRowMath.percent(group.opacity),
+                    ),
+                    color = EsquisseColors.StudioMutedLight,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            LayerEyeButton(
+                eyeState = if (group.visible) LayerEyeState.VISIBLE else LayerEyeState.HIDDEN,
+                hiddenByGroup = hiddenByGroup,
+                onClick = onToggleVisible,
+            )
+            IconButton(onClick = onMore, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Default.MoreVert, stringResource(R.string.ux_groupes_more), tint = EsquisseColors.StudioMutedLight)
+            }
+        }
+    }
+}
+
+/** Œil d'une ligne, atténué quand un dossier ou un groupe parent masque déjà le contenu. */
+@Composable
+private fun LayerEyeButton(eyeState: LayerEyeState, hiddenByGroup: Boolean, onClick: () -> Unit) {
+    val hidden = eyeState == LayerEyeState.HIDDEN
+    val groupHidden = hiddenByGroup && !hidden
+    val dimmed = groupHidden || eyeState == LayerEyeState.VISIBLE_FOLDER_HIDDEN
+    val label = when {
+        groupHidden -> R.string.ux_groupes_visible_group_hidden
+        eyeState == LayerEyeState.VISIBLE_FOLDER_HIDDEN -> R.string.layer_visible_folder_hidden
+        else -> R.string.layer_visible
+    }
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
+        Icon(
+            if (hidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+            stringResource(label),
+            tint = if (dimmed) {
+                EsquisseColors.StudioMutedLight.copy(alpha = 0.55f)
+            } else {
+                EsquisseColors.StudioPaperDefault
+            },
+        )
+    }
+}
+
+/** Ranger un calque ou un groupe : nouveau groupe, sortie du groupe, déplacement dans un autre. */
+@Composable
+private fun NodeTreeActions(controller: AtelierController, node: EngineNode) {
+    val nodes = controller.nodes
+    val targets = LayerListModel.moveIntoTargets(nodes, node.id, controller.maxGroupDepth)
+    var choosing by remember(node.id) { mutableStateOf(false) }
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+    ) {
+        AtelierChip(stringResource(R.string.ux_groupes_wrap), false) { controller.wrapInGroup(node.id) }
+        LayerListModel.moveOutSpot(nodes, node.id)?.let { spot ->
+            AtelierChip(stringResource(R.string.ux_groupes_move_out), false) { controller.moveNode(node.id, spot) }
+        }
+        if (targets.isNotEmpty()) {
+            Box {
+                AtelierChip(stringResource(R.string.ux_groupes_move_into), false) { choosing = true }
+                DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+                    targets.forEach { target ->
+                        DropdownMenuItem(
+                            text = { Text(nodeName(target)) },
+                            onClick = {
+                                choosing = false
+                                controller.moveNode(node.id, LayerListModel.topSpot(nodes, target.id, node.id))
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GroupDetails(
+    controller: AtelierController,
+    group: EngineNode,
+    onMoveUp: (() -> Unit)?,
+    onMoveDown: (() -> Unit)?,
+    onConfirm: (GroupAction) -> Unit,
+) {
+    var opacity by remember(group.id, group.opacity) { mutableFloatStateOf(group.opacity) }
+    var name by remember(group.id) { mutableStateOf(group.name) }
+    val studioTextButton = ButtonDefaults.textButtonColors(
+        contentColor = EsquisseColors.StudioAccent,
+        disabledContentColor = EsquisseColors.StudioMutedLight.copy(alpha = 0.45f),
+    )
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
+    ) {
+        Row {
+            TextButton(
+                enabled = onMoveUp != null,
+                onClick = { onMoveUp?.invoke() },
+                colors = studioTextButton,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text(stringResource(R.string.ux_layers_move_up)) }
+            TextButton(
+                enabled = onMoveDown != null,
+                onClick = { onMoveDown?.invoke() },
+                colors = studioTextButton,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text(stringResource(R.string.ux_layers_move_down)) }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextField(
+                value = name,
+                onValueChange = { name = it.take(60) },
+                singleLine = true,
+                label = { Text(stringResource(R.string.layer_rename)) },
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = { controller.renameLayer(group.id, name) },
+                colors = studioTextButton,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text(stringResource(R.string.action_save)) }
+        }
+        Text(
+            stringResource(R.string.layer_opacity_fmt, (opacity * 100).roundToInt()),
+            color = EsquisseColors.StudioPaperDefault,
+            fontSize = 12.sp,
+        )
+        Slider(
+            value = opacity,
+            onValueChange = { opacity = it },
+            onValueChangeFinished = { controller.setLayerOpacity(group.id, opacity) },
+            colors = studioSliderColors(),
+        )
+        LayerBlendMenu(group.blendMode, showLabel = true, isGroup = true) {
+            controller.updateGroup(group.copy(blendMode = it))
+        }
+        NodeTreeActions(controller, group)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+        ) {
+            AtelierChip(stringResource(R.string.ux_groupes_ungroup), false) {
+                if (LayerListModel.ungroupLosesSettings(group)) {
+                    onConfirm(GroupAction.UNGROUP)
+                } else {
+                    controller.ungroup(group.id)
+                }
+            }
+            if (controller.nodes.any { it.parentId == group.id }) {
+                AtelierChip(stringResource(R.string.ux_groupes_flatten), false) {
+                    if (LayerListModel.flattenMayChangeLook(controller.nodes, group)) {
+                        onConfirm(GroupAction.FLATTEN)
+                    } else {
+                        controller.flattenGroup(group.id)
+                    }
+                }
+            }
+            AtelierChip(stringResource(R.string.ux_groupes_delete), false) { onConfirm(GroupAction.DELETE) }
+        }
     }
 }
 
@@ -579,6 +1034,10 @@ private fun LayerFolderDialog(
 @Composable
 private fun LayerRow(
     layer: EngineLayer,
+    indent: Dp,
+    nesting: Int,
+    description: String?,
+    hiddenByGroup: Boolean,
     rowFocus: FocusRequester,
     onMoveUp: (() -> Unit)?,
     onMoveDown: (() -> Unit)?,
@@ -624,6 +1083,7 @@ private fun LayerRow(
         open = swipeOpen,
         onOpenChange = onSwipeOpenChange,
         height = ROW_HEIGHT,
+        modifier = Modifier.padding(start = indent),
         endActions = listOfNotNull(
             SwipeRowAction(
                 if (locked) Icons.Default.LockOpen else Icons.Default.Lock,
@@ -678,35 +1138,40 @@ private fun LayerRow(
                 .semantics {
                     selected = active
                     customActions = moveActions
+                    if (description != null) contentDescription = description
                 }
                 .clickable(role = Role.Button) { if (swipeOpen != null) onSwipeOpenChange(null) else onSelect() },
         ) {
-            Box(
-                modifier = Modifier
-                    .size(LAYER_TOUCH_TARGET)
-                    .pointerInput(layer.id) {
-                        detectVerticalDragGestures(
-                            onDragStart = { currentOnDragStart() },
-                            onVerticalDrag = { change, dragAmount ->
-                                change.consume()
-                                currentOnDrag(dragAmount)
-                            },
-                            onDragEnd = { currentOnDragEnd() },
-                            onDragCancel = { currentOnDragEnd() },
-                        )
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Default.DragHandle, contentDescription = stringResource(R.string.layer_drag), tint = EsquisseColors.StudioMutedLight)
+            // Sous un groupe, la poignée cède sa place : l'appui long sur la ligne déplace déjà le calque.
+            if (nesting == 0) {
+                Box(
+                    modifier = Modifier
+                        .size(LAYER_TOUCH_TARGET)
+                        .pointerInput(layer.id) {
+                            detectVerticalDragGestures(
+                                onDragStart = { currentOnDragStart() },
+                                onVerticalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    currentOnDrag(dragAmount)
+                                },
+                                onDragEnd = { currentOnDragEnd() },
+                                onDragCancel = { currentOnDragEnd() },
+                            )
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Default.DragHandle, contentDescription = stringResource(R.string.layer_drag), tint = EsquisseColors.StudioMutedLight)
+                }
             }
+            val thumbSize = if (nesting < NARROW_NESTING) 40.dp else 32.dp
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(thumbSize)
                     .clip(RoundedCornerShape(6.dp))
                     .background(Color(0xFFF7F4EE)),
             ) {
                 if (thumb != null) {
-                    Image(thumb.asImageBitmap(), null, contentScale = ContentScale.Fit, modifier = Modifier.size(40.dp))
+                    Image(thumb.asImageBitmap(), null, contentScale = ContentScale.Fit, modifier = Modifier.size(thumbSize))
                 }
             }
             if (locked) {
@@ -720,29 +1185,22 @@ private fun LayerRow(
             Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
                 Text(
                     layer.name,
-                    color = if (layer.visible) EsquisseColors.StudioPaperDefault else EsquisseColors.StudioMutedLight,
+                    color = if (layer.visible && !hiddenByGroup) {
+                        EsquisseColors.StudioPaperDefault
+                    } else {
+                        EsquisseColors.StudioMutedLight
+                    },
                     fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    LayerBlendMenu(layer.blendMode, onModeChange = onBlendMode)
+                    // Ligne trop étroite au-delà d'un niveau : le mode reste accessible dans les réglages.
+                    if (nesting <= 1) LayerBlendMenu(layer.blendMode, onModeChange = onBlendMode)
                     LayerOpacityPill(layer.opacity, onCommit = onOpacityCommit)
                 }
             }
-            IconButton(onClick = onToggleVisible, modifier = Modifier.size(48.dp)) {
-                Icon(
-                    if (eyeState == LayerEyeState.HIDDEN) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                    stringResource(
-                        if (eyeState == LayerEyeState.VISIBLE_FOLDER_HIDDEN) R.string.layer_visible_folder_hidden else R.string.layer_visible,
-                    ),
-                    tint = if (eyeState == LayerEyeState.VISIBLE_FOLDER_HIDDEN) {
-                        EsquisseColors.StudioMutedLight.copy(alpha = 0.55f)
-                    } else {
-                        EsquisseColors.StudioPaperDefault
-                    },
-                )
-            }
+            LayerEyeButton(eyeState, hiddenByGroup, onToggleVisible)
             IconButton(onClick = onMore, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Default.MoreVert, stringResource(R.string.layer_more), tint = EsquisseColors.StudioMutedLight)
             }
@@ -750,7 +1208,10 @@ private fun LayerRow(
     }
 }
 
-private val BLEND_MODES = listOf(
+/** Au-delà de ce nombre d'ancêtres, les éléments décoratifs d'une ligne se réduisent (jamais les cibles). */
+private const val NARROW_NESTING = 3
+
+private val BLEND_LABELS = mapOf(
     EsquisseConstants.BLEND_NORMAL to R.string.blend_normal,
     EsquisseConstants.BLEND_MULTIPLY to R.string.blend_multiply,
     EsquisseConstants.BLEND_OVERLAY to R.string.blend_overlay,
@@ -762,7 +1223,26 @@ private val BLEND_MODES = listOf(
     EsquisseConstants.BLEND_SOFT_LIGHT to R.string.blend_soft_light,
     EsquisseConstants.BLEND_HUE to R.string.blend_hue,
     EsquisseConstants.BLEND_COLOR to R.string.blend_color,
+    EsquisseConstants.BLEND_COLOR_BURN to R.string.ux_groupes_blend_color_burn,
+    EsquisseConstants.BLEND_HARD_LIGHT to R.string.ux_groupes_blend_hard_light,
+    EsquisseConstants.BLEND_DIFFERENCE to R.string.ux_groupes_blend_difference,
+    EsquisseConstants.BLEND_EXCLUSION to R.string.ux_groupes_blend_exclusion,
+    EsquisseConstants.BLEND_SATURATION to R.string.ux_groupes_blend_saturation,
+    EsquisseConstants.BLEND_LUMINOSITY to R.string.ux_groupes_blend_luminosity,
+    EsquisseConstants.BLEND_PASS_THROUGH to R.string.ux_groupes_blend_pass_through,
 )
+
+private fun blendLabel(mode: Int): Int = BLEND_LABELS[mode] ?: R.string.blend_normal
+
+/** En-tête d'une famille dans le menu ; Transmettre et Normal n'en ont pas. */
+private fun familyLabel(family: BlendFamily): Int? = when (family) {
+    BlendFamily.PASS_THROUGH, BlendFamily.NORMAL -> null
+    BlendFamily.DARKEN -> R.string.ux_groupes_family_darken
+    BlendFamily.LIGHTEN -> R.string.ux_groupes_family_lighten
+    BlendFamily.CONTRAST -> R.string.ux_groupes_family_contrast
+    BlendFamily.COMPARISON -> R.string.ux_groupes_family_comparison
+    BlendFamily.COLOR -> R.string.ux_groupes_family_color
+}
 
 /** Pilule d'opacité : glisser horizontalement ; l'aperçu est local, une seule étape d'annulation au relâchement. */
 @Composable
@@ -848,9 +1328,14 @@ private fun LayerOpacityPill(opacity: Float, onCommit: (Float) -> Unit) {
 }
 
 @Composable
-private fun LayerBlendMenu(mode: Int, showLabel: Boolean = false, onModeChange: (Int) -> Unit) {
+private fun LayerBlendMenu(
+    mode: Int,
+    showLabel: Boolean = false,
+    isGroup: Boolean = false,
+    onModeChange: (Int) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
-    val modeLabel = stringResource(BLEND_MODES.firstOrNull { it.first == mode }?.second ?: R.string.blend_normal)
+    val modeLabel = stringResource(blendLabel(mode))
     val description = stringResource(R.string.layer_blend_mode_format, modeLabel)
     Box {
         Box(
@@ -876,15 +1361,26 @@ private fun LayerBlendMenu(mode: Int, showLabel: Boolean = false, onModeChange: 
             }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            BLEND_MODES.forEach { (value, label) ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(label)) },
-                    onClick = {
-                        open = false
-                        if (value != mode) onModeChange(value)
-                    },
-                    modifier = Modifier.semantics { selected = value == mode },
-                )
+            BlendModeFamilies.forNode(isGroup).forEachIndexed { index, (family, modes) ->
+                if (index > 0) HorizontalDivider()
+                familyLabel(family)?.let { header ->
+                    Text(
+                        stringResource(header),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).semantics { heading() },
+                    )
+                }
+                modes.forEach { value ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(blendLabel(value))) },
+                        onClick = {
+                            open = false
+                            if (value != mode) onModeChange(value)
+                        },
+                        modifier = Modifier.semantics { selected = value == mode },
+                    )
+                }
             }
         }
     }
@@ -897,6 +1393,8 @@ private fun LayerDetails(
     onMoveDown: (() -> Unit)?,
     canDelete: Boolean,
     canMergeDown: Boolean,
+    clipBlocked: Boolean,
+    treeActions: @Composable () -> Unit,
     onRemoveMask: () -> Unit,
     folders: List<LayerFolder>,
     onFolderChange: (String?) -> Unit,
@@ -996,29 +1494,30 @@ private fun LayerDetails(
             onValueChangeFinished = { onOpacityChange(opacity) },
             colors = studioSliderColors(),
         )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-        ) {
-            BLEND_MODES.forEach { (mode, res) ->
-                AtelierChoiceChip(stringResource(res), layer.blendMode == mode) { onChange(layer.copy(blendMode = mode)) }
-            }
-        }
+        LayerBlendMenu(layer.blendMode, showLabel = true) { onChange(layer.copy(blendMode = it)) }
+        treeActions()
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            ToggleChip(stringResource(R.string.layer_lock), locked, Icons.Default.Lock, Icons.Default.LockOpen, onToggleLock)
+            ToggleChip(stringResource(R.string.layer_lock), locked, Icons.Default.Lock, Icons.Default.LockOpen, onClick = onToggleLock)
             ToggleChip(
                 stringResource(R.string.layer_timelapse_hide),
                 hiddenInTimelapse,
                 Icons.Default.VisibilityOff,
                 Icons.Default.Movie,
-                onToggleTimelapse,
+                onClick = onToggleTimelapse,
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             ToggleChip(stringResource(R.string.layer_alpha_lock), layer.alphaLock, Icons.Default.Lock, Icons.Default.LockOpen) {
                 onChange(layer.copy(alphaLock = !layer.alphaLock))
             }
-            ToggleChip(stringResource(R.string.layer_clip), layer.clip, Icons.Default.Lock, Icons.Default.LockOpen) {
+            ToggleChip(
+                stringResource(R.string.layer_clip),
+                layer.clip,
+                Icons.Default.Lock,
+                Icons.Default.LockOpen,
+                // Un écrêtage déjà posé reste désactivable.
+                enabled = layer.clip || !clipBlocked,
+            ) {
                 onChange(layer.copy(clip = !layer.clip))
             }
             Spacer(Modifier.weight(1f))
@@ -1029,6 +1528,13 @@ private fun LayerDetails(
                     tint = if (canDelete) Color(0xFFE57373) else EsquisseColors.StudioBorder,
                 )
             }
+        }
+        if (clipBlocked) {
+            Text(
+                stringResource(R.string.ux_groupes_clip_pass_through),
+                color = EsquisseColors.StudioMutedLight,
+                fontSize = 11.sp,
+            )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
             if (!layer.hasMask) AtelierChip(stringResource(R.string.layer_duplicate), false, onClick = onDuplicate)
@@ -1078,6 +1584,7 @@ private fun ToggleChip(
     on: Boolean,
     iconOn: ImageVector,
     iconOff: ImageVector,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Row(
@@ -1085,9 +1592,10 @@ private fun ToggleChip(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
             .heightIn(min = 48.dp)
+            .alpha(if (enabled) 1f else 0.45f)
             .clip(RoundedCornerShape(10.dp))
             .background(if (on) Color(0x33FFD580) else EsquisseColors.StudioFloatingElevated)
-            .clickable(role = Role.Switch, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Switch, onClick = onClick)
             .padding(horizontal = 10.dp),
     ) {
         Icon(
