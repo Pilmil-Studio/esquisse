@@ -467,8 +467,7 @@ TEST(GroupApiTest, FlatLayerCallsKeepTheirMeaningNextToGroups) {
     EXPECT_EQ(es_layer_set_active(doc.e(), group), ES_ERR_ARGUMENT);
     EXPECT_EQ(es_layer_remove(doc.e(), group), ES_ERR_ARGUMENT);
     EXPECT_EQ(es_layer_clear(doc.e(), group), ES_ERR_ARGUMENT);
-    EXPECT_EQ(es_layer_duplicate(doc.e(), group), ES_ERR_UNSUPPORTED);
-    EXPECT_EQ(es_layer_merge_down(doc.e(), group), ES_ERR_UNSUPPORTED);
+    EXPECT_EQ(es_layer_flip(doc.e(), group, 1), ES_ERR_UNSUPPORTED);
     EXPECT_EQ(es_layer_set_props(doc.e(), s.mid, 1.f, ES_BLEND_PASS_THROUGH, 1, 0, 0), ES_ERR_ARGUMENT);
     ASSERT_EQ(es_layer_set_props(doc.e(), group, 1.f, ES_BLEND_PASS_THROUGH, 1, 1, 1), ES_OK);
     EXPECT_EQ(doc.info(group).alpha_lock, 0);
@@ -738,6 +737,100 @@ TEST(GroupHistoryTest, HistoryPreviewReplaysTheGroups) {
     ASSERT_EQ(es_render_thumbnail(doc.e(), kW, expected.data(), &w, &h), ES_OK);
     EXPECT_EQ(preview, expected);
     es_history_preview_end(doc.e());
+}
+
+// --- Duplication et fusion d'un groupe (étape 6) ------------------------------------------------------------
+
+TEST(GroupApiTest, DuplicatingAGroupCopiesItsSubtreePixelsAndMasks) {
+    Doc doc(4, 24);
+    const Scene s = fill(doc);
+    const int inner = es_group_wrap(doc.e(), &s.mid, 1);
+    const int outer = es_group_wrap(doc.e(), &inner, 1);
+    ASSERT_EQ(es_layer_set_name(doc.e(), outer, "Personnage"), ES_OK);
+    ASSERT_EQ(es_layer_mask_add(doc.e(), inner, ES_MASK_HIDE_ALL), ES_OK);
+    ASSERT_EQ(es_layer_mask_invert(doc.e(), inner), ES_OK);
+    const Image before = doc.compose();
+    const Tree tree = doc.tree();
+
+    const int copy = es_layer_duplicate(doc.e(), outer);
+    ASSERT_GT(copy, 0);
+    EXPECT_EQ(es_node_count(doc.e()), 9);
+    EXPECT_STREQ(doc.info(copy).name, "Personnage (copie)");
+    EXPECT_EQ(doc.info(copy).parent_id, 0);
+    const std::vector<int> ids = doc.ids();
+    EXPECT_EQ(ids, (std::vector<int>{1, s.low, outer, inner, s.mid, copy, copy + 1, copy + 2, s.top}));
+    EXPECT_EQ(doc.info(copy + 1).parent_id, copy);
+    EXPECT_EQ(doc.info(copy + 2).parent_id, copy + 1);
+    EXPECT_EQ(doc.info(copy + 1).has_mask, 1);
+    EXPECT_EQ(doc.info(copy + 1).mask_default, 255);
+    const Image doubled = doc.compose();
+    EXPECT_NE(doubled, before);
+    EXPECT_LE(maxDifference(doc.screen(), doubled), 2);
+
+    ASSERT_EQ(es_undo(doc.e()), 1);
+    EXPECT_EQ(doc.tree(), tree);
+    EXPECT_EQ(doc.compose(), before);
+    ASSERT_EQ(es_redo(doc.e()), 1);
+    EXPECT_EQ(doc.compose(), doubled);
+    doc.restart(false, 4);
+    EXPECT_EQ(doc.compose(), doubled);
+    EXPECT_EQ(doc.ids(), ids);
+}
+
+TEST(GroupApiTest, DuplicatingAGroupRespectsTheDeviceLimits) {
+    Doc doc(4, 5);
+    const Scene s = fill(doc);
+    const std::int32_t pair[] = {s.low, s.mid};
+    const int group = es_group_wrap(doc.e(), pair, 2);
+    ASSERT_GT(group, 0);
+    const Tree tree = doc.tree();
+    EXPECT_EQ(es_layer_duplicate(doc.e(), group), ES_ERR_LIMIT);   // 4 + 2 calques > 5
+    EXPECT_EQ(doc.tree(), tree);
+}
+
+TEST(GroupApiTest, MergingAGroupDownKeepsItsExactAppearance) {
+    for (const int mode : {static_cast<int>(ES_BLEND_PASS_THROUGH), static_cast<int>(ES_BLEND_NORMAL),
+                           static_cast<int>(ES_BLEND_MULTIPLY)}) {
+        // Receveur opaque sur toute la toile : un mode non Normal fondu sur de la transparence ne pourrait pas tenir
+        // dans un seul calque (limite propre à toute fusion vers le bas).
+        Doc doc;
+        Scene s{};
+        s.low = doc.layer(rect(0, 0, 300, 128, 0xC83C28));
+        s.mid = doc.layer(rect(40, 16, 280, 100, 0x2878C8, 180));
+        s.top = doc.layer(rect(100, 0, 300, 90, 0x64B450, 210));
+        ASSERT_EQ(es_layer_set_props(doc.e(), s.top, 1.f, ES_BLEND_MULTIPLY, 1, 0, 0), ES_OK);
+        const std::int32_t pair[] = {s.mid, s.top};
+        const int group = es_group_wrap(doc.e(), pair, 2);
+        ASSERT_GT(group, 0);
+        doc.props(group, 0.6f, mode);
+        ASSERT_EQ(es_layer_set_active(doc.e(), s.mid), ES_OK);
+        const Image before = doc.compose();
+        const Tree tree = doc.tree();
+
+        ASSERT_EQ(es_layer_merge_down(doc.e(), group), ES_OK) << mode;
+        EXPECT_EQ(es_node_count(doc.e()), 2) << mode;
+        const Image merged = doc.compose();
+        EXPECT_LE(maxDifference(merged, before), 2) << mode;
+        EXPECT_LE(maxDifference(doc.screen(), merged), 1) << mode;
+        ASSERT_EQ(es_undo(doc.e()), 1);
+        EXPECT_EQ(doc.tree(), tree) << mode;
+        EXPECT_EQ(doc.compose(), before) << mode;
+        ASSERT_EQ(es_redo(doc.e()), 1);
+        EXPECT_EQ(doc.compose(), merged) << mode;
+        doc.restart(false, 4);
+        EXPECT_EQ(doc.compose(), merged) << mode;
+    }
+}
+
+TEST(GroupApiTest, MergingDownRefusesAHiddenGroupOrAnAlphaLockedTarget) {
+    Doc doc;
+    const Scene s = fill(doc);
+    const int group = es_group_wrap(doc.e(), &s.top, 1);
+    doc.props(group, 1.f, ES_BLEND_NORMAL, false);
+    EXPECT_EQ(es_layer_merge_down(doc.e(), group), ES_ERR_STATE);
+    doc.props(group, 1.f, ES_BLEND_NORMAL, true);
+    ASSERT_EQ(es_layer_set_props(doc.e(), s.mid, 1.f, ES_BLEND_NORMAL, 1, 1, 0), ES_OK);
+    EXPECT_EQ(es_layer_merge_down(doc.e(), group), ES_ERR_STATE);
 }
 
 } // namespace

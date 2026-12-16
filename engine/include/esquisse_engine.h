@@ -466,6 +466,42 @@ int  es_group_remove(es_engine* e, int group_id);    /* supprime le groupe et to
 int  es_group_flatten(es_engine* e, int group_id);
 int  es_group_set_expanded(es_engine* e, int id, int expanded);   /* état d'interface : ni historique, ni journal */
 
+/* --- Masques de fusion 8 bits (évolution 19, §4) ------------------------------------------------- */
+/* Convention : 255 = révélé, 0 = caché. Une tuile absente vaut default_value : « ajouter un masque » n'alloue rien.
+   node_id désigne un calque ou un groupe. Chaque opération qui modifie un masque est une étape d'historique.
+   es_layer_set_mask(id, 1) = es_layer_mask_add(id, ES_MASK_FROM_SELECTION), en remplaçant un masque existant ;
+   es_layer_set_mask(id, 0) = es_layer_mask_remove(id, 0). */
+
+/* Cible d'édition : état de session, non journalisé. Elle revient à ES_TARGET_PIXELS quand le calque actif change, à
+   l'ouverture et quand le masque est retiré. En cible Masque, le pinceau (luminance Rec. 709 de la couleur : noir cache,
+   blanc révèle ; la gomme révèle), es_fill et es_selection_erase (niveau 0) modifient le masque ; l'estompe est refusée
+   (ES_ERR_UNSUPPORTED). Les autres outils agissent toujours sur les pixels. */
+enum { ES_TARGET_PIXELS = 0, ES_TARGET_MASK = 1 };
+int  es_edit_target_set(es_engine* e, int target);   /* ES_ERR_STATE sans masque sur le porteur, ou pendant un trait */
+int  es_edit_target_get(es_engine* e);
+/* Nœud (calque ou groupe) dont le masque reçoit les traits en cible Masque ; sans appel : le calque actif. */
+int  es_edit_target_set_node(es_engine* e, int node_id);
+
+enum { ES_MASK_REVEAL_ALL = 0, ES_MASK_HIDE_ALL = 1, ES_MASK_FROM_SELECTION = 2 };
+typedef struct {
+    uint32_t struct_size;                  /* sizeof(es_mask_info), à remplir avant l'appel */
+    int present, enabled, default_value;   /* default_value 0..255 */
+    uint32_t tiles;                        /* tuiles de masque allouées */
+} es_mask_info;
+/* ES_ERR_STATE si le masque existe déjà, ou FROM_SELECTION sans sélection. */
+int  es_layer_mask_add(es_engine* e, int node_id, int mode);
+/* apply = 1 : cuit dans les pixels (calque seulement, ES_ERR_UNSUPPORTED sur un groupe) ; 0 : jeté. */
+int  es_layer_mask_remove(es_engine* e, int node_id, int apply);
+int  es_layer_mask_invert(es_engine* e, int node_id);
+int  es_layer_mask_set_enabled(es_engine* e, int node_id, int enabled);
+int  es_layer_mask_info(es_engine* e, int node_id, es_mask_info* out);
+/* Miniature en niveaux de gris, 1 octet par pixel, côté max max_side ; out >= max_side² octets. */
+int  es_layer_mask_thumbnail(es_engine* e, int node_id, int max_side, uint8_t* out, int* out_w, int* out_h);
+
+/* --- Voile hors sélection (affichage seul) ------------------------------------------------------- */
+/* alpha 0..1, 0 = sans voile ; jamais écrit dans les calques ni dans les exports. */
+int  es_selection_set_veil(es_engine* e, float alpha);
+
 #ifdef __cplusplus
 }
 #endif

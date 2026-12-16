@@ -41,6 +41,11 @@ void invokeHook(const CheckpointFaultHook& hook, CheckpointStep step) {
     }
 }
 
+// Couples d'historique qui décrivent les drapeaux d'un masque et non une tuile (Engine::kMaskPropsPlane).
+bool isMaskPropsKey(TileKey key) noexcept {
+    return (key >> 50) != 0;
+}
+
 bool usesTreeFields(const LayerState& layer) noexcept {
     return layer.kind != kNodeLayer || layer.parent_id != 0 || layer.group_flags != 0 || layer.mask_default != 255;
 }
@@ -176,13 +181,13 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
                 state.layers.size() * kLayerSerializedMinBytesV4 + namesBytes +
                 state.tile_index.size() * kTileEntrySerializedBytes);
 
-    // La version la plus ancienne capable de porter l'état : 2 sans groupe ni masque (octet pour octet comme
-    // avant l'évolution 19), 3 avec le seul plan de masque hérité, 4 dès qu'un champ d'arbre ou un masque 8 bits sert.
+    // Version 2 sans groupe ni masque (octet pour octet comme avant l'évolution 19), 4 sinon. La version 3 n'est
+    // plus écrite : elle reste lue, et son plan de masque est migré à l'ouverture (Engine::openDocument). Des
+    // instantanés d'historique hérités peuvent subsister dans une version 4.
     std::uint8_t version = kDocStateVersion;
-    if (std::any_of(state.layers.begin(), state.layers.end(), usesTreeFields) || anyTileKey(state, isLayerMask8Key)) {
+    if (std::any_of(state.layers.begin(), state.layers.end(), usesTreeFields) || anyTileKey(state, isLayerMask8Key) ||
+        anyTileKey(state, isLayerMaskKey) || anyTileKey(state, isMaskPropsKey)) {
         version = kDocStateVersionWithGroups;
-    } else if (anyTileKey(state, isLayerMaskKey)) {
-        version = kDocStateVersionWithMasks;
     }
     detail::appendU8(buf, version);
     detail::appendU32Le(buf, state.canvas_width);
@@ -353,7 +358,8 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
         for (std::uint32_t j = 0; j < ref_count; ++j) {
             if (!cursor.readU64Le(tiles[j].key) || !cursor.readU64Le(tiles[j].handle) ||
                 (isLayerMaskKey(tiles[j].key) && version < kDocStateVersionWithMasks) ||
-                (isLayerMask8Key(tiles[j].key) && version < kDocStateVersionWithGroups)) {
+                ((isLayerMask8Key(tiles[j].key) || isMaskPropsKey(tiles[j].key)) &&
+                 version < kDocStateVersionWithGroups)) {
                 return DocStatus::Corrupted;
             }
         }

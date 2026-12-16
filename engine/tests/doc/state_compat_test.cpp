@@ -307,14 +307,44 @@ TEST(StateCompatTest, V3WithLegacyMaskSurvivesSaveAndReopen) {
     ASSERT_EQ(s.open(), ES_OK);
     ASSERT_EQ(es_undo(s.engine()), 1); // état non trivial au moment de l'enregistrement : premier masque seul
     ASSERT_EQ(s.reopen(), ES_OK);
-    // Un document masqué est écrit en version 3 au moins (version 4 à partir de l'étape 2 de l'évolution 19).
-    EXPECT_GE(versionByte(s.path() + "/state.bin"), 3);
+    EXPECT_EQ(versionByte(s.path() + "/state.bin"), kDocStateVersionWithGroups);
     EXPECT_EQ(es_layer_has_mask(s.engine(), 1), 1);
     expectComposition(s, kRefMaskA, "v3 masque après enregistrement et réouverture");
     ASSERT_EQ(es_undo(s.engine()), 1); // l'historique survit à la réouverture ; la pile de rétablissement non
     EXPECT_EQ(es_layer_has_mask(s.engine(), 1), 0);
     expectComposition(s, kRefBase, "v3 masque après annuler la pose du premier masque");
     ASSERT_EQ(s.close(), ES_OK);
+}
+
+TEST(StateCompatTest, LegacyMaskIsMigratedToEightBitsAndTheOldPlaneIsNeverWrittenAgain) {
+    Session s("doc_v3_masque");
+    ASSERT_EQ(s.open(), ES_OK);
+    es_mask_info info{};
+    info.struct_size = sizeof(info);
+    ASSERT_EQ(es_layer_mask_info(s.engine(), 1, &info), ES_OK);
+    EXPECT_EQ(info.present, 1);
+    EXPECT_EQ(info.enabled, 1);
+    EXPECT_EQ(info.default_value, 255);
+    EXPECT_GT(info.tiles, 0u);
+    es_mem_stats stats{};
+    es_mem_stats_get(s.engine(), &stats);
+    EXPECT_EQ(stats.mask_tiles, info.tiles);
+    ASSERT_EQ(s.close(), ES_OK);
+
+    const DocState state = loadFixtureState("doc_v3_masque");
+    DocState saved;
+    ASSERT_EQ(loadDocState(s.path(), saved), DocStatus::Ok);
+    std::size_t masks = 0;
+    for (const auto& [key, handle] : saved.tile_index) {
+        (void)handle;
+        EXPECT_FALSE(isLayerMaskKey(key));
+        masks += isLayerMask8Key(key) ? 1u : 0u;
+    }
+    EXPECT_EQ(masks, info.tiles);
+    EXPECT_EQ(saved.layers[0].group_flags, kNodeFlagHasMask | kNodeFlagMaskEnabled);
+    // Les instantanés hérités restent tels quels : ils ne sont convertis que s'ils sont restaurés.
+    ASSERT_EQ(saved.undo_history.size(), state.undo_history.size());
+    EXPECT_TRUE(saved.undo_history == state.undo_history);
 }
 
 // --- Sérialisation --------------------------------------------------------------------------------------------
@@ -335,10 +365,16 @@ TEST(StateCompatTest, DocumentWithoutGroupOrMaskIsRewrittenAsVersion2ByteForByte
     EXPECT_EQ(back, v1);
 }
 
-TEST(StateCompatTest, V3WithMasksIsRewrittenAsVersion3ByteForByte) {
-    const std::vector<std::uint8_t> original = readFile(fixtureDir("doc_v3_masque") + "/state.bin");
-    ASSERT_FALSE(original.empty());
-    EXPECT_EQ(serializeDocState(loadFixtureState("doc_v3_masque")), original);
+TEST(StateCompatTest, V3IsNeverWrittenAgain) {
+    // La version 3 reste lue ; tout état qui porte un masque est écrit en version 4, contenu inchangé.
+    const DocState state = loadFixtureState("doc_v3_masque");
+    const std::vector<std::uint8_t> rewritten = serializeDocState(state);
+    ASSERT_FALSE(rewritten.empty());
+    EXPECT_EQ(rewritten[0], kDocStateVersionWithGroups);
+    DocState back;
+    ASSERT_EQ(deserializeDocState(rewritten.data(), rewritten.size(), back), DocStatus::Ok);
+    EXPECT_EQ(back, state);
+    EXPECT_EQ(back.tree_repairs, 0u);
 }
 
 TEST(StateCompatTest, VersionAboveTheSupportedOneIsRefusedWithoutPartialRead) {
