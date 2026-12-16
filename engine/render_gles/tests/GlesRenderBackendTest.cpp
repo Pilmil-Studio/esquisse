@@ -1358,6 +1358,11 @@ TEST_F(GlesRenderBackendTest, BlendModesSixToSixteenOnGridMatchCpu) {
     for (int m = static_cast<int>(BlendMode::ColorDodge); m <= static_cast<int>(BlendMode::Luminosity); ++m) {
         const BlendMode mode = static_cast<BlendMode>(m);
         for (int useFinal = 0; useFinal < 2; ++useFinal) {
+            // Le mode final du cas précédent a écrit dans Above.
+            gles_->beginComposite(RenderBackend::Composite::Above);
+            gles_->endComposite(RenderBackend::Composite::Above);
+            cpu.beginComposite(RenderBackend::Composite::Above);
+            cpu.endComposite(RenderBackend::Composite::Above);
             gles_->beginComposite(RenderBackend::Composite::Below);
             cpu.beginComposite(RenderBackend::Composite::Below);
             if (useFinal == 0) {
