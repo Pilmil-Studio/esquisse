@@ -14,6 +14,9 @@ object EsquisseConstants {
     const val ES_ERR_UNSUPPORTED = -5
     const val ES_ERR_STATE = -6
 
+    /** Profondeur de groupes ou nombre de calques au-delà des limites de l'appareil (document inchangé). */
+    const val ES_ERR_LIMIT = -7
+
     // es_history_state
     const val HISTORY_CAN_UNDO = 1
     const val HISTORY_CAN_REDO = 2
@@ -54,6 +57,19 @@ object EsquisseConstants {
     const val BLEND_SOFT_LIGHT = 8
     const val BLEND_HUE = 9
     const val BLEND_COLOR = 10
+    const val BLEND_COLOR_BURN = 11
+    const val BLEND_HARD_LIGHT = 12
+    const val BLEND_DIFFERENCE = 13
+    const val BLEND_EXCLUSION = 14
+    const val BLEND_SATURATION = 15
+    const val BLEND_LUMINOSITY = 16
+
+    /** Transmettre : réservé aux groupes. */
+    const val BLEND_PASS_THROUGH = 32
+
+    // es_node_info.kind
+    const val NODE_LAYER = 0
+    const val NODE_GROUP = 1
 
     const val SYM_NONE = 0
     const val SYM_VERTICAL = 1
@@ -87,7 +103,7 @@ object EsquisseConstants {
     const val BRUSH_TIP_DRY = 3
 
     const val SAMPLE_FLOAT_STRIDE = 6
-    const val MEM_STATS_COUNT = 8
+    const val MEM_STATS_COUNT = 10
 }
 
 /** Marqueur d'événement clé dans le journal d'historique. */
@@ -185,6 +201,29 @@ data class EngineLayer(
     val clip: Boolean,
     val hasMask: Boolean = false,
 )
+
+/**
+ * Nœud de l'arbre des calques (`es_node_info`). La liste du moteur est plate, du bas vers le haut, et un groupe
+ * précède ses enfants. [depth] : pour un groupe, 1 à la racine ; pour un calque, profondeur de son groupe parent.
+ */
+data class EngineNode(
+    val id: Int,
+    val name: String,
+    val isGroup: Boolean = false,
+    val parentId: Int = 0,
+    val depth: Int = 0,
+    val expanded: Boolean = false,
+    val opacity: Float = 1f,
+    val blendMode: Int = EsquisseConstants.BLEND_NORMAL,
+    val visible: Boolean = true,
+    val alphaLock: Boolean = false,
+    val clip: Boolean = false,
+    val hasMask: Boolean = false,
+    val maskEnabled: Boolean = false,
+    val maskDefault: Int = 255,
+) {
+    fun toLayer(): EngineLayer = EngineLayer(id, name, opacity, blendMode, visible, alphaLock, clip, hasMask)
+}
 
 /**
  * Enveloppe JNI du moteur C++ Esquisse.
@@ -511,6 +550,66 @@ class EsquisseEngine(
 
     fun layerSetMask(id: Int, fromSelection: Boolean): Int =
         callInt { nativeLayerSetMask(it, id, if (fromSelection) 1 else 0) }
+
+    // ---- v7 : limites de l'appareil et groupes (évolution 19) ----
+
+    private val nodeInts = IntArray(NODE_INT_COUNT)
+    private val nodeFloat = FloatArray(1)
+
+    /** Limites de création ; l'ouverture d'un document qui les dépasse reste permise. */
+    fun setLimits(maxGroupDepth: Int, maxLayers: Int): Int = callInt { nativeSetLimits(it, maxGroupDepth, maxLayers) }
+
+    /** Nombre de nœuds (calques et groupes), négatif si erreur. */
+    fun nodeCount(): Int = callInt { nativeNodeCount(it) }
+
+    fun nodeGet(index: Int): EngineNode? {
+        assertGlThread()
+        val h = handle
+        if (h == 0L) return null
+        val name = nativeNodeGet(h, index, nodeInts, nodeFloat) ?: return null
+        return EngineNode(
+            id = nodeInts[0],
+            name = name,
+            isGroup = nodeInts[1] == EsquisseConstants.NODE_GROUP,
+            parentId = nodeInts[2],
+            depth = nodeInts[3],
+            expanded = nodeInts[4] != 0,
+            opacity = nodeFloat[0],
+            blendMode = nodeInts[5],
+            visible = nodeInts[6] != 0,
+            alphaLock = nodeInts[7] != 0,
+            clip = nodeInts[8] != 0,
+            hasMask = nodeInts[9] != 0,
+            maskEnabled = nodeInts[10] != 0,
+            maskDefault = nodeInts[11],
+        )
+    }
+
+    /** Arbre complet en ordre plat, du nœud le plus bas au plus haut. */
+    fun nodes(): List<EngineNode> {
+        val n = nodeCount()
+        if (n <= 0) return emptyList()
+        return (0 until n).mapNotNull { nodeGet(it) }
+    }
+
+    /** Groupe vide (Transmettre) au rang [indexInParent] (depuis le bas, -1 = au-dessus) ; renvoie son id. */
+    fun groupAdd(parentId: Int, indexInParent: Int): Int = callInt { nativeGroupAdd(it, parentId, indexInParent) }
+
+    /** Range des nœuds de même parent dans un nouveau groupe ; renvoie son id. */
+    fun groupWrap(ids: IntArray): Int = callInt { nativeGroupWrap(it, ids) }
+
+    /** [indexInParent] : rang parmi les enfants, compté sans le nœud déplacé (-1 = au-dessus). */
+    fun layerReparent(id: Int, newParentId: Int, indexInParent: Int): Int =
+        callInt { nativeLayerReparent(it, id, newParentId, indexInParent) }
+
+    fun groupUngroup(id: Int): Int = callInt { nativeGroupUngroup(it, id) }
+    fun groupRemove(id: Int): Int = callInt { nativeGroupRemove(it, id) }
+
+    /** Renvoie l'id du calque qui remplace le groupe. */
+    fun groupFlatten(id: Int): Int = callInt { nativeGroupFlatten(it, id) }
+
+    fun groupSetExpanded(id: Int, expanded: Boolean): Int =
+        callInt { nativeGroupSetExpanded(it, id, if (expanded) 1 else 0) }
 
     fun layerMove(id: Int, newIndex: Int): Int = callInt { nativeLayerMove(it, id, newIndex) }
 
@@ -925,6 +1024,16 @@ class EsquisseEngine(
     private external fun nativeLayerCount(handle: Long): Int
     private external fun nativeLayerGet(handle: Long, index: Int, ints: IntArray, floats: FloatArray): String?
     private external fun nativeLayerSetMask(handle: Long, id: Int, fromSelection: Int): Int
+    private external fun nativeSetLimits(handle: Long, maxGroupDepth: Int, maxLayers: Int): Int
+    private external fun nativeNodeCount(handle: Long): Int
+    private external fun nativeNodeGet(handle: Long, index: Int, ints: IntArray, floats: FloatArray): String?
+    private external fun nativeGroupAdd(handle: Long, parentId: Int, indexInParent: Int): Int
+    private external fun nativeGroupWrap(handle: Long, ids: IntArray): Int
+    private external fun nativeLayerReparent(handle: Long, id: Int, newParentId: Int, indexInParent: Int): Int
+    private external fun nativeGroupUngroup(handle: Long, id: Int): Int
+    private external fun nativeGroupRemove(handle: Long, id: Int): Int
+    private external fun nativeGroupFlatten(handle: Long, id: Int): Int
+    private external fun nativeGroupSetExpanded(handle: Long, id: Int, expanded: Int): Int
     private external fun nativeLayerMove(handle: Long, id: Int, newIndex: Int): Int
     private external fun nativeLayerSetName(handle: Long, id: Int, name: String): Int
     private external fun nativeLayerThumbnail(
@@ -1129,6 +1238,9 @@ class EsquisseEngine(
     private external fun nativeIdle(handle: Long, budgetUs: Int): Int
 
     companion object {
+        /** Taille du tableau rempli par `nativeNodeGet`. */
+        private const val NODE_INT_COUNT = 12
+
         init {
             System.loadLibrary("esquisse")
         }

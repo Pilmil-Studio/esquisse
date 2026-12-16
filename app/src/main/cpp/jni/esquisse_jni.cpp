@@ -464,12 +464,12 @@ Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeMemStatsGet(
     JNIEnv* env, jobject, jlong handle, jlongArray outStats
 ) {
     auto* h = fromJlong(handle);
-    if (h == nullptr || h->engine == nullptr || outStats == nullptr || env->GetArrayLength(outStats) < 8) {
+    if (h == nullptr || h->engine == nullptr || outStats == nullptr || env->GetArrayLength(outStats) < 10) {
         return;
     }
     es_mem_stats st{};
     es_mem_stats_get(h->engine, &st);
-    const jlong values[8] = {
+    const jlong values[10] = {
         static_cast<jlong>(st.pool_used),
         static_cast<jlong>(st.pool_total),
         static_cast<jlong>(st.arena_bytes),
@@ -478,8 +478,10 @@ Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeMemStatsGet(
         static_cast<jlong>(st.tiles_warm),
         static_cast<jlong>(st.tiles_cold),
         static_cast<jlong>(st.readback_pending),
+        static_cast<jlong>(st.group_buffer_bytes),
+        static_cast<jlong>(st.mask_tiles),
     };
-    env->SetLongArrayRegion(outStats, 0, 8, values);
+    env->SetLongArrayRegion(outStats, 0, 10, values);
 }
 
 // ===================================== API v2 =====================================
@@ -512,6 +514,89 @@ ES_JNI(jstring, nativeLayerGet)(JNIEnv* env, jobject, jlong handle, jint index, 
 ES_JNI(jint, nativeLayerSetMask)(JNIEnv*, jobject, jlong handle, jint id, jint fromSelection) {
     es_engine* e = engineOf(handle);
     return e != nullptr ? es_layer_set_mask(e, id, fromSelection) : ES_ERR_ARGUMENT;
+}
+
+// ---- v7 : limites de l'appareil et groupes (évolution 19) ----
+
+ES_JNI(jint, nativeSetLimits)(JNIEnv*, jobject, jlong handle, jint maxGroupDepth, jint maxLayers) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    es_limits limits{};
+    limits.max_group_depth = static_cast<uint32_t>(std::max<jint>(maxGroupDepth, 0));
+    limits.max_layers = static_cast<uint32_t>(std::max<jint>(maxLayers, 0));
+    return es_set_limits(e, &limits);
+}
+
+ES_JNI(jint, nativeNodeCount)(JNIEnv*, jobject, jlong handle) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_node_count(e) : ES_ERR_ARGUMENT;
+}
+
+// ints = [id, kind, parent, depth, expanded, blend, visible, alphaLock, clip, mask, maskEnabled, maskDefault],
+// floats = [opacité]. Renvoie le nom, ou null si erreur.
+ES_JNI(jstring, nativeNodeGet)(JNIEnv* env, jobject, jlong handle, jint index, jintArray ints, jfloatArray floats) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr || ints == nullptr || floats == nullptr || env->GetArrayLength(ints) < 12 ||
+        env->GetArrayLength(floats) < 1) {
+        return nullptr;
+    }
+    es_node_info info{};
+    info.struct_size = sizeof(es_node_info);
+    if (es_node_get(e, index, &info) != ES_OK) {
+        return nullptr;
+    }
+    const jint iv[12] = {info.id,      info.kind,    info.parent_id,  info.depth,
+                         info.expanded, info.blend_mode, info.visible, info.alpha_lock,
+                         info.clip,     info.has_mask,   info.mask_enabled, info.mask_default};
+    env->SetIntArrayRegion(ints, 0, 12, iv);
+    env->SetFloatArrayRegion(floats, 0, 1, &info.opacity);
+    info.name[sizeof(info.name) - 1] = '\0';
+    return env->NewStringUTF(info.name);
+}
+
+ES_JNI(jint, nativeGroupAdd)(JNIEnv*, jobject, jlong handle, jint parentId, jint indexInParent) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_group_add(e, parentId, indexInParent) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeGroupWrap)(JNIEnv* env, jobject, jlong handle, jintArray ids) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr || ids == nullptr) return ES_ERR_ARGUMENT;
+    const jsize count = env->GetArrayLength(ids);
+    if (count < 1 || count > 0xFFFF) return ES_ERR_ARGUMENT;
+    std::vector<jint> members(static_cast<std::size_t>(count));
+    env->GetIntArrayRegion(ids, 0, count, members.data());
+    if (env->ExceptionCheck()) return ES_ERR_ARGUMENT;
+    return es_group_wrap(e, members.data(), count);
+}
+
+ES_JNI(jint, nativeLayerReparent)(
+    JNIEnv*, jobject, jlong handle, jint id, jint newParentId, jint indexInParent
+) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_layer_reparent(e, id, newParentId, indexInParent) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeGroupUngroup)(JNIEnv*, jobject, jlong handle, jint id) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_group_ungroup(e, id) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeGroupRemove)(JNIEnv*, jobject, jlong handle, jint id) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_group_remove(e, id) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeGroupFlatten)(JNIEnv*, jobject, jlong handle, jint id) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_group_flatten(e, id) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeGroupSetExpanded)(JNIEnv*, jobject, jlong handle, jint id, jint expanded) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_group_set_expanded(e, id, expanded) : ES_ERR_ARGUMENT;
 }
 
 ES_JNI(jint, nativeLayerMove)(JNIEnv*, jobject, jlong handle, jint id, jint newIndex) {
