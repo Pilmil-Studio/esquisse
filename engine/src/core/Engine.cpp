@@ -4157,7 +4157,7 @@ int Engine::runCheckpointInternal() {
         }
         tileStore_->read(key, scratchTileA_.data());
         const std::size_t rawBytes = tileBytes(key);
-        const int maxCompressed = static_cast<int>(CompressedArena::kClassSizes[4]);
+        const int maxCompressed = static_cast<int>(std::min(CompressedArena::kClassSizes[4], rawBytes - 1u));
         const int compressedSize = LZ4_compress_default(
             reinterpret_cast<const char*>(scratchTileA_.data()),
             reinterpret_cast<char*>(scratchCompress_.data()),
