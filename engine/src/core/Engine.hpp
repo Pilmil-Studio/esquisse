@@ -127,6 +127,17 @@ public:
     int selectionErase();
     int setLayerMask(int id, bool fromSelection);
     int hasLayerMask(int id) const noexcept;
+
+    // --- Masques 8 bits et cible d'édition (évolution 19, EngineMask.cpp) ---
+    int setEditTarget(int target);
+    int editTarget();
+    int setEditTargetNode(int nodeId);
+    int maskAdd(int nodeId, int mode);
+    int maskRemove(int nodeId, bool apply);
+    int maskInvert(int nodeId);
+    int maskSetEnabled(int nodeId, bool enabled);
+    int maskInfo(int nodeId, es_mask_info* out) const noexcept;
+    int maskThumbnail(int nodeId, int maxSide, std::uint8_t* out, int* outW, int* outH);
     int selectionToNewLayer(bool cut);
     int transformBegin();
     int transformUpdate(const float m[6]);
@@ -276,11 +287,24 @@ private:
         std::uint64_t gpuToken = 0;   // != 0 : relecture vers le CPU en cours (éviction)
     };
 
+    // Dans UndoEntryIndex, un couple dont la clé porte ce bit n'est pas une tuile : clé = nœud << 32, « poignée » =
+    // drapeaux | (mask_default << 8). Les opérations de masque restent ainsi annulables après un checkpoint.
+    static constexpr TileKey kMaskPropsPlane = TileKey{1} << 50;
+
+    // Drapeaux et valeur par défaut d'un masque, tels qu'à restaurer par une étape d'historique.
+    struct MaskProps {
+        std::uint32_t id = 0;
+        std::uint8_t flags = 0;          // kNodeFlagHasMask | kNodeFlagMaskEnabled
+        std::uint8_t maskDefault = 255;
+    };
+
     // Changement de structure porté par une étape (v3 : « copier / couper vers un nouveau calque »).
     // Remove : appliquer l'entrée retire le calque layerState.id ; Insert : elle le réinsère à layerIndex.
     // Les entrées avec changement de calque ne sont pas persistées dans state.bin (voir runCheckpointInternal).
     // Structure : opération de groupe (évolution 19), décrite par TreeChange et les images de tuiles d'avant.
-    enum class LayerChange : std::uint8_t { None, Remove, Insert, Structure };
+    // Mask : seuls les drapeaux d'un masque (et ses tuiles) changent ; persistée (kMaskPropsPlane), contrairement aux
+    // autres changements.
+    enum class LayerChange : std::uint8_t { None, Remove, Insert, Structure, Mask };
 
     // Retour à l'arbre d'avant une opération : retirer les nœuds de `takeOut` et de `nodes`, puis replacer `nodes`
     // après `anchorId`. Les propriétés courantes d'un nœud toujours présent sont conservées (seul son parent et sa
@@ -303,6 +327,7 @@ private:
         LayerState layerState;
         std::int32_t layerIndex = 0;
         TreeChange tree;
+        std::vector<MaskProps> maskProps;
     };
 
     // Transformation en cours (aperçu GPU, rien n'est écrit dans le magasin avant commit).
@@ -387,9 +412,54 @@ private:
     bool subtreeHasPixels(const ComposeJob& job, int groupIndex) const noexcept;
     bool subtreeAllNormal(int groupIndex) const noexcept;
     static bool hasActiveMask(const LayerState& node) noexcept;
+    static bool hasMask(const LayerState& node) noexcept;
     std::uint8_t* groupBuffer(int level) const;
     void releaseGroupBuffers() const noexcept;
     const std::uint8_t* readGroupMask(const LayerState& group, int tx, int ty) const;   // 65 536 octets
+
+    // --- Masques 8 bits (évolution 19, EngineMask.cpp) ---
+    const LayerState* findNode(std::uint32_t id) const noexcept;
+    // Valeurs du masque du nœud sur la tuile (65 536 octets), mask_default si la tuile est absente.
+    void readMaskTile(const LayerState& node, int tx, int ty, std::uint8_t* out) const;
+    // Écrit (nullptr : retire) une tuile et tient le compte des tuiles de masque.
+    void storeTile(TileKey key, const std::uint8_t* pixels);
+    // Écrit une tuile de masque ; retirée si elle vaut partout maskDefault.
+    void writeMaskTile(TileKey key, const std::uint8_t* values, std::uint8_t maskDefault);
+    // Ajoute à l'entrée l'instantané de la tuile telle qu'elle est.
+    void captureInto(UndoEntry& entry, TileKey key);
+    // Retire toutes les tuiles de masque du nœud, en les gardant dans l'entrée si elle est fournie.
+    void eraseNodeMaskTiles(std::uint32_t nodeId, UndoEntry* entry);
+    void applyAncestorMasks(TileKey colorKey, std::uint8_t* pixels) const;
+    bool hasAncestorMask(int index) const noexcept;
+    void convertLegacyMaskTile(const std::uint8_t* legacy, std::uint8_t* out) const noexcept;
+    int applyMaskOp(const LayerOpPayload& op, bool updateBackend);
+    void refreshEditTarget() noexcept;
+    std::uint32_t editCarrier() const noexcept { return maskNodeId_ != 0 ? maskNodeId_ : activeLayerId_; }
+    bool editingMask();
+    static StrokeStyle makeMaskStrokeStyle(StrokeStyle style) noexcept;
+    static std::uint32_t maskLevelColor(std::uint32_t argb, bool erase) noexcept;
+    void uploadMaskSurfaceTile(const LayerState& node, int tx, int ty);
+    void enterMaskSurface(std::uint32_t nodeId);
+    void leaveMaskSurface();
+    // Tampons (déjà dans le masque humide de l'appelant ou non) fusionnés dans le masque du nœud, une étape.
+    void commitMaskStroke(std::uint32_t nodeId, const std::vector<Dab>& dabs, const CanvasRect& bounds);
+    void refreshAfterMaskEdit(std::uint32_t nodeId, const std::vector<std::uint32_t>& touched,
+                              const CanvasRect& bounds);
+    // m' = m + (level − m) × alpha × coverage (65 536 octets) ; vrai si la tuile a changé (instantané dans entry).
+    bool blendMaskTile(const LayerState& node, int tx, int ty, const std::uint8_t* coverage, std::uint8_t level,
+                       std::uint8_t alpha, UndoEntry& entry);
+    int executeDuplicate(const LayerOpPayload& op, bool updateBackend);
+    int executeGroupMergeDown(int index, bool updateBackend);
+    void flipMask(std::uint32_t nodeId, bool horizontal, UndoEntry& entry);
+    void expandOriginalMask(UndoEntry& entry, const std::unordered_map<TileKey, std::size_t>& captured,
+                            std::uint32_t nodeId, int tx, int ty, std::uint8_t* out);
+    std::vector<std::uint8_t> originalMaskTile(UndoEntry& entry,
+                                               const std::unordered_map<TileKey, std::size_t>& captured,
+                                               const LayerState& node, int tx, int ty);
+    template <class Renderer>
+    void transformMaskTiles(std::uint32_t nodeId, Renderer& renderer, SelectionMaskCache& cache,
+                            const CanvasRect& liftBox, const CanvasRect& dstRect, UndoEntry& entry,
+                            std::unordered_map<TileKey, std::size_t>& captured);
     void composeSiblings(ComposeJob& job, int first, int last, std::uint8_t* acc, float opacityMul) const;
     void composeNode(ComposeJob& job, int index, std::uint8_t* acc, float opacityMul) const;
     void composeLeaf(ComposeJob& job, int index, std::uint8_t* acc, float opacityMul) const;
@@ -438,8 +508,10 @@ private:
     void recomputeUndoRamBytes() noexcept;
 
     void uploadActiveLayerToBackend(bool clearEmptyTiles);
-    void syncActiveClipBase();
+    // only : tuiles (ty << 16 | tx) à renvoyer quand seule leur découpe a changé ; nullptr = toutes.
+    void syncActiveClipBase(const std::vector<std::uint32_t>* only = nullptr);
     void applyLayerMask(TileKey colorKey, std::uint8_t* pixels) const;
+    // Rejeu de l'ancien LAYER_OP SetMask : même étape d'historique qu'à l'époque, masque 8 bits.
     int executeLayerMask(std::uint32_t layerId, const SelectionDesc& desc, bool updateBackend);
     mutable std::vector<std::uint8_t> layerMaskTile_;
     void rebuildComposite(RenderBackend::Composite which);
@@ -482,19 +554,20 @@ private:
                          std::uint64_t* outDownscaleNs = nullptr) const;
     int executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t argb,
                     float tolerance, int gapPx, bool referenceAll,
-                    bool recordUndo, bool updateBackend, const SelectionDesc& sel);
+                    bool recordUndo, bool updateBackend, const SelectionDesc& sel, bool targetMask = false);
     int executeImportImage(const std::uint8_t* rgba, int w, int h, int mode,
                            std::uint32_t layerId, std::int32_t insertIndex, bool updateBackend);
     int replayImportRecord(const ImportPayload& imp);
 
     // --- v3 : sélection et transformation (EngineSelection.cpp) ---
-    int executeSelectionErase(std::uint32_t layerId, const SelectionDesc& desc, bool updateBackend);
+    int executeSelectionErase(std::uint32_t layerId, const SelectionDesc& desc, bool updateBackend,
+                              bool targetMask = false);
     int executeSelectionToLayer(std::uint32_t layerId, std::uint32_t newLayerId, bool cut,
                                 const SelectionDesc& desc, bool updateBackend);
     int executeTransform(std::uint32_t layerId, const Affine& m, const SelectionDesc& desc, bool updateBackend,
-                         std::vector<std::uint32_t>* outTouched);
+                         std::vector<std::uint32_t>* outTouched, bool withMask = false);
     int executeTransformMesh(std::uint32_t layerId, const MeshGrid3x3& mesh, const SelectionDesc& desc, bool updateBackend,
-                             std::vector<std::uint32_t>* outTouched, bool preview = false);
+                             std::vector<std::uint32_t>* outTouched, bool preview = false, bool withMask = false);
     CanvasRect computeLiftBox(std::uint32_t layerId, const SelectionDesc& desc, SelectionMaskCache& cache);
     void spillGrowingEntry(UndoEntry& entry);
     void refreshBackendAfterTileEdits(std::uint32_t layerId, const std::vector<std::uint32_t>& packedTiles);
@@ -578,6 +651,15 @@ private:
     mutable std::vector<std::uint8_t> groupClipScratch_;
     mutable std::atomic<std::uint32_t> groupBufferBytes_{0};
     std::atomic<std::uint32_t> maskTiles_{0};
+
+    // Cible d'édition (état de session, évolution 19).
+    int editTarget_ = ES_TARGET_PIXELS;
+    std::uint32_t maskNodeId_ = 0;       // porteur choisi par es_edit_target_set_node (0 = calque actif)
+    std::uint32_t targetActiveId_ = 0;   // calque actif au moment du réglage
+    bool maskSurfaceLive_ = false;       // le rendu affiche lui-même la cible Masque (texture `active` = masque)
+    bool strokeTargetMask_ = false;
+    bool strokeDeferred_ = false;        // trait dans un masque sans affichage en direct : rien au rendu avant le lever
+    std::vector<std::uint8_t> maskScratch_;
 
     std::uint64_t nextSeq_ = 1;
     std::uint64_t lastCompletedSeq_ = 0;

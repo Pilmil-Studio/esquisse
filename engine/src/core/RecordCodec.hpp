@@ -96,6 +96,17 @@ inline constexpr std::uint8_t kSelectionRecordVersion = 1;
  *    - TRANSFORM (10) : version:u8, layer_id:u32, m:6 × f32 (a, b, c, d, tx, ty ; x' = a·x + c·y + tx, y' = b·x + d·y + ty),
  *      bloc sélection
  *    Les journaux antérieurs n'ont aucun de ces enregistrements : ils restent lisibles tels quels.
+ *
+ * 8. Masques 8 bits (évolution 19). Chaque nouveauté n'est écrite que lorsqu'elle sert : sans masque, les charges
+ *    utiles restent celles d'avant, octet pour octet.
+ *    - STROKE_BEGIN v7 : v5 + bloc sélection (toujours présent) + target:u8 (1 = masque ; layer_id = nœud porteur).
+ *    - FILL v4 : v2 + bloc sélection (toujours présent) + target:u8.
+ *    - SELECTION_ERASE version 2 : version 1 + target:u8.
+ *    - TRANSFORM et TRANSFORM_MESH version 2 : version 1 + with_mask:u8.
+ *    - LAYER_OP version 3 : MaskAdd (node_id, mode:u8, bloc sélection), MaskRemove (node_id, apply:u8),
+ *      MaskInvert (node_id), MaskEnable (node_id, enabled:u8), Duplicate (source_id, count:u32, ids:u32[count]).
+ *    - LAYER_EXTRA : op 5 / 6 = miroir horizontal / vertical avec le masque ; op 7 = fusion vers le bas d'un calque
+ *      écrêté sur sa base (écrêtage cuit).
  */
 
 
@@ -112,6 +123,7 @@ struct StrokeBeginPayload {
     std::int32_t symmetryRadialCount = 0;
     float stabilization = 0.0f; // v3 : niveau de stabilisation [0,1] (0 pour les anciens journaux)
     SelectionDesc selection{};  // v6 : sélection active pendant le trait (whole = pas de sélection : charge utile v5)
+    bool targetMask = false;    // v7 : trait dans le masque du nœud layerId (absent = pixels)
 };
 
 enum class LayerOpKind : std::uint8_t {
@@ -128,7 +140,12 @@ enum class LayerOpKind : std::uint8_t {
     Ungroup = 10,
     GroupRemove = 11,
     GroupFlatten = 12,
-    GroupWrap = 13
+    GroupWrap = 13,
+    MaskAdd = 14,      // layerId = nœud, maskMode, mask (sélection)
+    MaskRemove = 15,   // maskFlag = appliquer aux pixels
+    MaskInvert = 16,
+    MaskEnable = 17,   // maskFlag = activé
+    Duplicate = 18     // calque masqué ou groupe : layerId = source, ids = nouveaux ids du sous-arbre
 };
 
 struct LayerOpPayload {
@@ -145,7 +162,9 @@ struct LayerOpPayload {
     // Groupes : layerId désigne le nœud (ou le groupe créé) ; index est un rang parmi les frères (-1 = au-dessus).
     std::uint32_t parentId = 0;
     std::uint32_t newLayerId = 0;        // GroupFlatten : calque créé
-    std::vector<std::uint32_t> ids;      // GroupWrap : nœuds rangés dans le groupe
+    std::vector<std::uint32_t> ids;      // GroupWrap : nœuds rangés dans le groupe ; Duplicate : nouveaux ids
+    std::uint8_t maskMode = 0;           // MaskAdd : ES_MASK_*
+    bool maskFlag = false;               // MaskRemove : appliquer ; MaskEnable : activé
 };
 
 struct FillPayload {
@@ -157,6 +176,7 @@ struct FillPayload {
     std::int32_t gapPx = 0;
     bool referenceAll = false;
     SelectionDesc selection{};  // v3 : sélection active pendant le remplissage (whole = pas de sélection : charge utile v2)
+    bool targetMask = false;    // v4 : remplissage du masque du nœud layerId
 };
 
 struct ImportPayload {
@@ -169,6 +189,7 @@ struct ImportPayload {
 struct SelectionEraseRecord {
     std::uint32_t layerId = 0;
     SelectionDesc selection;
+    bool targetMask = false;   // version 2 : effacement dans le masque du nœud layerId
 };
 
 struct SelectionToLayerRecord {
@@ -182,6 +203,7 @@ struct TransformRecord {
     std::uint32_t layerId = 0;
     float m[6] = {1.f, 0.f, 0.f, 1.f, 0.f, 0.f};
     SelectionDesc selection;
+    bool withMask = false;   // version 2 : le masque lié suit (absent : un ancien rejeu ne le transforme pas)
 };
 
 struct TilePatchEntry {
@@ -247,6 +269,7 @@ struct TransformMeshRecord {
     std::uint32_t layerId = 0;
     float xy[18]{};
     SelectionDesc selection;
+    bool withMask = false;   // version 2, comme TRANSFORM
 };
 
 struct TextRecord {

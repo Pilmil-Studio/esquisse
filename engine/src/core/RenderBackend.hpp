@@ -82,6 +82,9 @@ struct StrokeStyle {
 // Ticket de relecture asynchrone d'une tuile du calque actif.
 using ReadbackTicket = std::uint64_t;
 
+// Ce que la texture `active` contient pendant une édition (évolution 19).
+enum class ActiveTarget : std::int32_t { Pixels = 0, Mask = 1 };
+
 class RenderBackend {
 public:
     virtual ~RenderBackend() = default;
@@ -225,6 +228,19 @@ public:
     // Transformation affine en cours : la couverture suit le contenu (couverture'(p) = couverture(M⁻¹ p), échantillonnée
     // en bilinéaire, 0 hors toile), avec la même convention que liftedSetTransform. nullptr = couverture telle quelle.
     virtual void setVeilTransform(const float m[6]) { (void)m; }
+
+    // --- Cible d'édition Masque (évolution 19, §4.3) ---------------------------------------------
+    // Mask : la texture `active` contient le masque 8 bits du calque actif en niveaux de gris (R = G = B = niveau,
+    // alpha 255) ; les traits y sont fusionnés et relus comme des pixels (le moteur garde le canal R). present() et
+    // finalApplyActive doivent alors multiplier les pixels envoyés par uploadMaskedLayerTile par le canal R.
+    // Par défaut false (rendu sans affichage en direct du masque) : le moteur garde les pixels du calque dans `active`
+    // pendant le trait, n'y peint le masque qu'au lever puis met l'affichage à jour.
+    virtual bool setActiveTarget(ActiveTarget target) { (void)target; return false; }
+    // Pixels du calque sous le masque (RGBA8 prémultiplié, nullptr = transparent), en cible Mask seulement.
+    virtual bool uploadMaskedLayerTile(int tx, int ty, const std::uint8_t* pixels) {
+        (void)tx; (void)ty; (void)pixels;
+        return false;
+    }
 
     // --- Affichage --------------------------------------------------------------------------------
     // view : matrice 3×3 ligne par ligne, toile → écran. Compose : fond papier, below, active (+ wet avec le style

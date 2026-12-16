@@ -259,21 +259,29 @@ bool HistoryPreviewCache::takeSnapshot(int step, std::size_t idx) {
         for (std::uint16_t ty = 0; ty < e.tilesY_; ++ty) {
             for (std::uint16_t tx = 0; tx < e.tilesX_; ++tx) {
                 const TileKey colorKey = makeTileKey(lid, tx, ty);
-                for (const TileKey key : {colorKey, colorKey | kLayerMaskPlane}) {
+                for (const TileKey key : {colorKey, colorKey | kLayerMask8Plane}) {
                     if (e.tileStore_->state(key) == TileState::Empty) {
                         continue;
                     }
+                    const std::size_t bytes = tileBytes(key);
+                    const bool mask = isLayerMask8Key(key);
                     e.tileStore_->read(key, px.data());
+                    if (mask) {   // le reste du tampon (256 Ko) ne doit pas entrer dans l'empreinte
+                        std::fill(px.begin() + static_cast<std::ptrdiff_t>(bytes), px.end(), std::uint8_t{0});
+                    }
                     std::uint32_t first = 0;
                     std::memcpy(&first, px.data(), 4);
+                    if (mask) {
+                        first = px[0];   // tuile de masque uniforme : l'octet répété (0 compris)
+                    }
                     bool uniform = true;
-                    for (std::size_t i = 4; i < kTileBytes && uniform; i += 4) {
-                        uniform = std::memcmp(px.data() + i, px.data(), 4) == 0;
+                    for (std::size_t i = mask ? 1u : 4u; i < bytes && uniform; i += mask ? 1u : 4u) {
+                        uniform = std::memcmp(px.data() + i, px.data(), mask ? 1u : 4u) == 0;
                     }
                     SnapTile t;
                     t.key = key;
                     if (uniform) {
-                        if (first == 0) {
+                        if (first == 0 && !mask) {
                             continue;
                         }
                         t.kind = SnapTile::Kind::Uniform;
@@ -293,13 +301,14 @@ bool HistoryPreviewCache::takeSnapshot(int step, std::size_t idx) {
                     }
                     const int n = LZ4_compress_default(reinterpret_cast<const char*>(px.data()),
                                                        reinterpret_cast<char*>(packed.data()),
-                                                       static_cast<int>(kTileBytes), static_cast<int>(kTileBytes) - 1);
+                                                       static_cast<int>(bytes), static_cast<int>(bytes) - 1);
                     if (n > 0) {
                         t.kind = SnapTile::Kind::Lz4;
                         t.data = std::make_shared<const std::vector<std::uint8_t>>(packed.begin(), packed.begin() + n);
                     } else {
                         t.kind = SnapTile::Kind::Raw;
-                        t.data = std::make_shared<const std::vector<std::uint8_t>>(px);
+                        t.data = std::make_shared<const std::vector<std::uint8_t>>(
+                            px.begin(), px.begin() + static_cast<std::ptrdiff_t>(bytes));
                     }
                     snap->tiles.push_back(std::move(t));
                 }
@@ -330,40 +339,44 @@ bool HistoryPreviewCache::restoreSnapshot(const Snapshot& snap) {
     ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
 
     std::vector<std::uint8_t> px(kTileBytes);
-    const std::vector<std::uint8_t> zero(kTileBytes, 0);
     for (const std::uint32_t id : ids) {
         const std::uint16_t lid = static_cast<std::uint16_t>(id);
         for (std::uint16_t ty = 0; ty < e.tilesY_; ++ty) {
             for (std::uint16_t tx = 0; tx < e.tilesX_; ++tx) {
                 const TileKey colorKey = makeTileKey(lid, tx, ty);
-                for (const TileKey key : {colorKey, colorKey | kLayerMaskPlane}) {
+                for (const TileKey key : {colorKey, colorKey | kLayerMask8Plane}) {
+                    const std::size_t bytes = tileBytes(key);
                     const auto it = std::lower_bound(snap.tiles.begin(), snap.tiles.end(), key,
                                                      [](const SnapTile& a, TileKey k) { return a.key < k; });
                     if (it == snap.tiles.end() || it->key != key) {
                         if (e.tileStore_->state(key) != TileState::Empty) {
-                            e.tileStore_->write(key, zero.data());
+                            e.storeTile(key, nullptr);
                         }
                         continue;
                     }
                     switch (it->kind) {
                     case SnapTile::Kind::Uniform: {
-                        std::uint32_t* w = reinterpret_cast<std::uint32_t*>(px.data());
-                        std::fill(w, w + kTilePixels, it->uniform);
+                        if (isLayerMask8Key(key)) {
+                            std::memset(px.data(), static_cast<int>(it->uniform & 0xFFu), bytes);
+                        } else {
+                            std::uint32_t* w = reinterpret_cast<std::uint32_t*>(px.data());
+                            std::fill(w, w + kTilePixels, it->uniform);
+                        }
                         break;
                     }
                     case SnapTile::Kind::Lz4:
                         if (LZ4_decompress_safe(reinterpret_cast<const char*>(it->data->data()),
                                                 reinterpret_cast<char*>(px.data()),
                                                 static_cast<int>(it->data->size()),
-                                                static_cast<int>(kTileBytes)) != static_cast<int>(kTileBytes)) {
+                                                static_cast<int>(bytes)) != static_cast<int>(bytes)) {
                             return false;
                         }
                         break;
                     case SnapTile::Kind::Raw:
-                        std::memcpy(px.data(), it->data->data(), kTileBytes);
+                        std::memcpy(px.data(), it->data->data(), bytes);
                         break;
                     }
-                    e.tileStore_->write(key, px.data());
+                    e.storeTile(key, px.data());
                 }
             }
         }
@@ -798,7 +811,7 @@ std::uint32_t HistoryPreviewCache::selectiveUndoTarget(int step, std::size_t& st
     switch (head.type) {
     case RecordType::STROKE_BEGIN: {
         StrokeBeginPayload sb{};
-        if (!decodeStrokeBegin(head.payload, sb)) {
+        if (!decodeStrokeBegin(head.payload, sb) || sb.targetMask) {
             return 0;
         }
         targetLayer = sb.layerId;
@@ -806,7 +819,7 @@ std::uint32_t HistoryPreviewCache::selectiveUndoTarget(int step, std::size_t& st
     }
     case RecordType::FILL: {
         FillPayload fp{};
-        if (!decodeFill(head.payload, fp)) {
+        if (!decodeFill(head.payload, fp) || fp.targetMask) {
             return 0;
         }
         targetLayer = fp.layerId;
@@ -814,7 +827,7 @@ std::uint32_t HistoryPreviewCache::selectiveUndoTarget(int step, std::size_t& st
     }
     case RecordType::TRANSFORM: {
         TransformRecord tr{};
-        if (!decodeTransform(head.payload, tr)) {
+        if (!decodeTransform(head.payload, tr) || tr.withMask) {
             return 0;
         }
         targetLayer = tr.layerId;
@@ -822,7 +835,7 @@ std::uint32_t HistoryPreviewCache::selectiveUndoTarget(int step, std::size_t& st
     }
     case RecordType::SELECTION_ERASE: {
         SelectionEraseRecord sr{};
-        if (!decodeSelectionErase(head.payload, sr)) {
+        if (!decodeSelectionErase(head.payload, sr) || sr.targetMask) {
             return 0;
         }
         targetLayer = sr.layerId;
@@ -934,7 +947,8 @@ void HistoryPreviewCache::rebuildStrokeIndex() {
                 raise(0, step);
                 break;
             }
-            if (stroke.opacity <= 0.f) break;   // trait sans effet visible
+            // Trait sans effet visible, ou dans un masque : aucun pixel de calque n'en vient.
+            if (stroke.opacity <= 0.f || stroke.targetMask) break;
 
             IndexEntry entry;
             entry.step = step;
