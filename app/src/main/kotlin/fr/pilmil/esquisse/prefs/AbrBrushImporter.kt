@@ -136,6 +136,7 @@ object AbrBrushImporter {
                 collector.tryAdd { readClassicSample(body, version, collector) }
             } else {
                 collector.skippedCount++
+                collector.computedCount++
             }
         }
     }
@@ -310,6 +311,7 @@ object AbrBrushImporter {
         private val tips = ArrayList<RawTip>()
         private var sourcePixels = 0L
         var skippedCount = 0
+        var computedCount = 0
         var limitReached = false
         var damaged = false
 
@@ -335,7 +337,7 @@ object AbrBrushImporter {
         fun toResult(fallbackName: String): AbrImportResult {
             val error = when {
                 tips.isNotEmpty() -> null
-                damaged || skippedCount > 0 -> AbrError.CORRUPT
+                damaged || skippedCount > computedCount -> AbrError.CORRUPT
                 else -> AbrError.NO_SAMPLED_BRUSH
             }
             return AbrImportResult(named(fallbackName), skippedCount, limitReached, damaged, error)
