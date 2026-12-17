@@ -1,0 +1,6 @@
+Esquisse 1.2.0 :
+• Calques : groupes imbriqués et masques de fusion 8 bits, modifiables depuis le panneau des calques.
+• 17 modes de fusion, dont six nouveaux (Différence, Exclusion, Lumière crue…).
+• Import de pointes de brosses Photoshop (.abr) et de PDF multipages ; groupes et masques conservés en ORA et PSD.
+• Sélection : voile hors sélection à bord progressif, gomme de traits, miroir qui suit l'axe de l'écran.
+• Limites de calques adaptées à la mémoire de l'appareil.
