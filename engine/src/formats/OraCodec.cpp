@@ -6,9 +6,11 @@
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <sstream>
 #include <string_view>
 
+#include "formats/NodeTree.hpp"
 #include "formats/PngCodec.hpp"
 #include "formats/Premul.hpp"
 #include "formats/ZipCodec.hpp"
@@ -134,16 +136,14 @@ struct XmlAttr {
     std::string value;
 };
 
-struct ParsedOraLayer {
-    OraLayerImport meta;
+/// Calque ou groupe lu dans stack.xml, avec ses valeurs propres (non reportées).
+struct ParsedOraNode {
+    bool isGroup = false;
+    OraLayerImport meta;        // calque : tout ; groupe : nom, décalage, opacité, visibilité
     std::string src;
-};
-
-struct StackContext {
-    int x = 0;
-    int y = 0;
-    float opacity = 1.0f;
-    bool visible = true;
+    FileBlendMode groupMode = FileBlendMode::PassThrough;
+    std::string groupOp;        // composite-op brut d'un groupe (avertissement d'aplatissement)
+    std::vector<int> children;  // ordre du XML : du haut vers le bas
 };
 
 class OraStackXmlParser {
@@ -192,11 +192,8 @@ public:
                     return fail("Balises XML non appariées");
                 }
                 openTags_.pop_back();
-                if (tag == "stack" && stackDepth_ > 0) {
-                    --stackDepth_;
-                    if (!groupStack_.empty()) {
-                        groupStack_.pop_back();
-                    }
+                if (tag == "stack" && !groupStack_.empty()) {
+                    groupStack_.pop_back();
                 }
                 continue;
             }
@@ -235,7 +232,8 @@ public:
 
     int width() const { return width_; }
     int height() const { return height_; }
-    std::vector<ParsedOraLayer>& layersTopToBottom() { return layers_; }
+    const std::vector<ParsedOraNode>& nodes() const { return nodes_; }
+    const std::vector<int>& roots() const { return roots_; }  // du haut vers le bas
 
 private:
     bool fail(std::string msg) {
@@ -338,72 +336,37 @@ private:
         }
 
         if (tag == "stack") {
-            StackContext ctx = groupStack_.empty() ? StackContext{} : groupStack_.back();
-            if (stackDepth_ > 0) {
-                int sx = 0, sy = 0;
-                if (const auto ax = findAttr(attrs, "x"); !ax.empty() && parseIntAttr(ax, sx)) {
-                    ctx.x += sx;
-                }
-                if (const auto ay = findAttr(attrs, "y"); !ay.empty() && parseIntAttr(ay, sy)) {
-                    ctx.y += sy;
-                }
-                float sop = 1.0f;
-                if (const auto aop = findAttr(attrs, "opacity"); !aop.empty() && parseFloatAttr(aop, sop)) {
-                    ctx.opacity *= sop;
-                }
-                const auto avis = findAttr(attrs, "visibility");
-                if (avis == "hidden") {
-                    ctx.visible = false;
-                }
-                const auto acop = findAttr(attrs, "composite-op");
-                if (!acop.empty() && acop != "svg:src-over") {
-                    status_.addWarning("Pile imbriquée aplatie : mode de fusion de groupe '" +
-                                       std::string(acop) + "' ignoré");
-                }
+            if (groupStack_.empty()) {
+                // Pile racine : ce n'est pas un groupe.
+                if (!selfClosing) groupStack_.push_back(-1);
+                return true;
             }
-            if (!selfClosing) {
-                ++stackDepth_;
-                groupStack_.push_back(ctx);
+            ParsedOraNode group;
+            group.isGroup = true;
+            readCommonAttributes(attrs, group.meta);
+            group.groupOp = std::string(findAttr(attrs, "composite-op"));
+            if (findAttr(attrs, "isolation") == "auto") {
+                group.groupMode = FileBlendMode::PassThrough;
+            } else if (!fileBlendModeFromOra(group.groupOp, group.groupMode)) {
+                status_.addWarning("Mode de fusion OpenRaster inconnu '" + group.groupOp +
+                                   "' sur un groupe, repli sur Normal");
             }
+            const int index = static_cast<int>(nodes_.size());
+            if (!addNode(std::move(group))) return false;
+            if (!selfClosing) groupStack_.push_back(index);
             return true;
         }
 
         if (tag == "layer") {
-            if (layers_.size() >= kMaxOraLayers) {
-                status_ = FormatStatus::fail(FormatError::LimitExceeded, "Trop de calques dans le fichier OpenRaster");
-                return false;
-            }
-            const StackContext ctx = groupStack_.empty() ? StackContext{} : groupStack_.back();
-            ParsedOraLayer layer;
-            layer.meta.name = std::string(findAttr(attrs, "name"));
+            ParsedOraNode layer;
+            readCommonAttributes(attrs, layer.meta);
             layer.src = std::string(findAttr(attrs, "src"));
-            int lx = 0, ly = 0;
-            if (const auto ax = findAttr(attrs, "x"); !ax.empty() && parseIntAttr(ax, lx)) {
-                layer.meta.x = lx;
-            }
-            if (const auto ay = findAttr(attrs, "y"); !ay.empty() && parseIntAttr(ay, ly)) {
-                layer.meta.y = ly;
-            }
-            layer.meta.x += ctx.x;
-            layer.meta.y += ctx.y;
-
-            float op = 1.0f;
-            if (const auto aop = findAttr(attrs, "opacity"); !aop.empty() && parseFloatAttr(aop, op)) {
-                layer.meta.opacity = op;
-            }
-            layer.meta.opacity *= ctx.opacity;
-
-            const auto avis = findAttr(attrs, "visibility");
-            const bool layerVis = (avis != "hidden");
-            layer.meta.visible = layerVis && ctx.visible;
-
             const auto acop = findAttr(attrs, "composite-op");
             if (!fileBlendModeFromOra(acop, layer.meta.blendMode)) {
                 status_.addWarning("Mode de fusion OpenRaster inconnu '" + std::string(acop) +
                                    "', repli sur Normal");
             }
-            layers_.push_back(std::move(layer));
-            return true;
+            return addNode(std::move(layer));
         }
 
         if (tag == "text") {
@@ -413,16 +376,44 @@ private:
         return true;
     }
 
+    static void readCommonAttributes(const std::vector<XmlAttr>& attrs, OraLayerImport& meta) {
+        meta.name = std::string(findAttr(attrs, "name"));
+        int v = 0;
+        if (const auto ax = findAttr(attrs, "x"); !ax.empty() && parseIntAttr(ax, v)) {
+            meta.x = v;
+        }
+        if (const auto ay = findAttr(attrs, "y"); !ay.empty() && parseIntAttr(ay, v)) {
+            meta.y = v;
+        }
+        float op = 1.0f;
+        if (const auto aop = findAttr(attrs, "opacity"); !aop.empty() && parseFloatAttr(aop, op)) {
+            meta.opacity = op;
+        }
+        meta.visible = findAttr(attrs, "visibility") != "hidden";
+    }
+
+    bool addNode(ParsedOraNode node) {
+        if (nodes_.size() >= kMaxOraLayers) {
+            status_ = FormatStatus::fail(FormatError::LimitExceeded, "Trop de calques dans le fichier OpenRaster");
+            return false;
+        }
+        const int parent = groupStack_.empty() ? -1 : groupStack_.back();
+        (parent < 0 ? roots_ : nodes_[static_cast<std::size_t>(parent)].children)
+            .push_back(static_cast<int>(nodes_.size()));
+        nodes_.push_back(std::move(node));
+        return true;
+    }
+
     std::string_view xml_;
     FormatStatus& status_;
     std::size_t pos_ = 0;
     bool hasImage_ = false;
     int width_ = 0;
     int height_ = 0;
-    int stackDepth_ = 0;
     std::vector<std::string> openTags_;
-    std::vector<StackContext> groupStack_;
-    std::vector<ParsedOraLayer> layers_;
+    std::vector<int> groupStack_;  // -1 = pile racine
+    std::vector<ParsedOraNode> nodes_;
+    std::vector<int> roots_;
 };
 
 /// Écrit une couche PNG vers un TileSink en tenant compte d'un décalage (offsetX, offsetY).
@@ -486,6 +477,225 @@ FormatStatus streamPngToCanvasTiles(SequentialSource& pngStream, int canvasW, in
     return reader.finish();
 }
 
+/// Multiplie l'alpha (et les couleurs prémultipliées) d'une source par des masques de toile.
+class MaskedTileSource final : public TileSource {
+public:
+    MaskedTileSource(TileSource& base, int x, int y, std::vector<const MaskExport*> masks)
+        : base_(base), x_(x), y_(y), masks_(std::move(masks)) {}
+
+    int width() const override { return base_.width(); }
+    int height() const override { return base_.height(); }
+
+    bool readTile(int tx, int ty, std::uint8_t* rgba) override {
+        if (!base_.readTile(tx, ty, rgba)) return false;
+        constexpr int kSide = static_cast<int>(kTileWidth);
+        values_.resize(kTilePixels);
+        for (const MaskExport* mask : masks_) {
+            if (!readMaskRegion(*mask, x_ + tx * kSide, y_ + ty * kSide, kSide, kSide,
+                                values_.data(), scratch_)) {
+                return false;
+            }
+            for (std::size_t p = 0; p < kTilePixels; ++p) {
+                for (std::size_t c = 0; c < 4u; ++c) {
+                    rgba[p * 4u + c] = pixel_math::mul255(rgba[p * 4u + c], values_[p]);
+                }
+            }
+        }
+        return true;
+    }
+
+private:
+    TileSource& base_;
+    int x_;
+    int y_;
+    std::vector<const MaskExport*> masks_;
+    std::vector<std::uint8_t> values_;
+    std::vector<std::uint8_t> scratch_;
+};
+
+bool activeMask(const OraLayerExport& node) noexcept {
+    return node.mask.present && node.mask.enabled;
+}
+
+/// Compose une rangée de tuiles de mergedimage.png, comme l'affichage (évolution 19 §3.2) :
+/// un tampon de rangée par niveau de groupe, alloué à la première utilisation.
+class StripComposer {
+public:
+    StripComposer(int canvasWidth, const std::vector<OraLayerExport>& layers, const NodeTree& tree,
+                  const std::vector<TileSource*>& sources)
+        : canvasWidth_(canvasWidth),
+          tilesX_((canvasWidth + static_cast<int>(kTileWidth) - 1) / static_cast<int>(kTileWidth)),
+          layers_(layers),
+          tree_(tree),
+          sources_(sources),
+          levels_(static_cast<std::size_t>(tree.depth)),
+          layerTile_(kTileBytes) {}
+
+    bool compose(int cy0, int rows, std::uint8_t* acc) {
+        cy0_ = cy0;
+        rows_ = rows;
+        return composeNodes(tree_.roots, acc, 0);
+    }
+
+    std::size_t stripBytes() const { return static_cast<std::size_t>(tilesX_) * kTileBytes; }
+
+private:
+    bool composeNodes(const std::vector<int>& nodes, std::uint8_t* acc, std::size_t level) {
+        for (const int index : nodes) {
+            const OraLayerExport& node = layers_[static_cast<std::size_t>(index)];
+            if (!node.visible || node.opacity <= 0.0f) {
+                continue;
+            }
+            if (!node.isGroup) {
+                if (!composeLayer(node, *sources_[static_cast<std::size_t>(index)], acc)) return false;
+            } else if (!composeGroup(node, tree_.children[static_cast<std::size_t>(index)], acc, level)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool composeGroup(const OraLayerExport& group, const std::vector<int>& children,
+                      std::uint8_t* acc, std::size_t level) {
+        const std::uint8_t opacity = pixel_math::floatToByte(std::clamp(group.opacity, 0.0f, 1.0f));
+        if (opacity == 0u || children.empty()) {
+            return true;
+        }
+        const bool passThrough = group.blendMode == FileBlendMode::PassThrough;
+        const bool masked = activeMask(group);
+        if (passThrough && opacity == 255u && !masked) {
+            return composeNodes(children, acc, level + 1u);
+        }
+        std::vector<std::uint8_t>& buffer = levels_[level];
+        buffer.resize(stripBytes());
+        if (passThrough) {
+            std::memcpy(buffer.data(), acc, buffer.size());  // tampon de reprise S
+            if (!composeNodes(children, acc, level + 1u)) return false;
+        } else {
+            std::fill(buffer.begin(), buffer.end(), std::uint8_t{0});
+            if (!composeNodes(children, buffer.data(), level + 1u)) return false;
+        }
+
+        maskValues_.resize(static_cast<std::size_t>(rows_) * kTileWidth);
+        for (int tx = 0; tx < tilesX_; ++tx) {
+            if (masked && !readMaskRegion(group.mask, tx * static_cast<int>(kTileWidth), cy0_,
+                                          static_cast<int>(kTileWidth), rows_, maskValues_.data(),
+                                          maskScratch_)) {
+                return false;
+            }
+            const std::size_t base = static_cast<std::size_t>(tx) * kTileBytes;
+            for (std::size_t p = 0; p < maskValues_.size(); ++p) {
+                const std::uint8_t mask = masked ? maskValues_[p] : std::uint8_t{255};
+                std::uint8_t* dst = acc + base + p * 4u;
+                std::uint8_t* tmp = buffer.data() + base + p * 4u;
+                if (passThrough) {
+                    // S + (acc − S) × k
+                    const std::uint8_t k = pixel_math::mul255(opacity, mask);
+                    const auto inv = static_cast<std::uint8_t>(255u - k);
+                    for (std::size_t c = 0; c < 4u; ++c) {
+                        const unsigned v = static_cast<unsigned>(pixel_math::mul255(dst[c], k)) +
+                                           pixel_math::mul255(tmp[c], inv);
+                        dst[c] = static_cast<std::uint8_t>(std::min(v, 255u));
+                    }
+                } else {
+                    for (std::size_t c = 0; c < 4u; ++c) {
+                        tmp[c] = pixel_math::mul255(tmp[c], mask);
+                    }
+                    blendPremulPixel(dst, tmp, group.opacity, group.blendMode);
+                }
+            }
+        }
+        return true;
+    }
+
+    bool composeLayer(const OraLayerExport& layer, TileSource& source, std::uint8_t* acc) {
+        const int lw = source.width();
+        const int lh = source.height();
+        const int ix0 = std::max(0, layer.x);
+        const int ix1 = std::min(canvasWidth_, layer.x + lw);
+        const int iy0 = std::max(cy0_, layer.y);
+        const int iy1 = std::min(cy0_ + rows_, layer.y + lh);
+        if (ix0 >= ix1 || iy0 >= iy1) {
+            return true;
+        }
+
+        const int ltxStart = (ix0 - layer.x) / static_cast<int>(kTileWidth);
+        const int ltxEnd = (ix1 - 1 - layer.x) / static_cast<int>(kTileWidth);
+        const int ltyStart = (iy0 - layer.y) / static_cast<int>(kTileHeight);
+        const int ltyEnd = (iy1 - 1 - layer.y) / static_cast<int>(kTileHeight);
+
+        for (int lty = ltyStart; lty <= ltyEnd; ++lty) {
+            const int tileCanvasY0 = std::max(iy0, layer.y + lty * static_cast<int>(kTileHeight));
+            const int tileCanvasY1 = std::min(iy1, layer.y + (lty + 1) * static_cast<int>(kTileHeight));
+            for (int ltx = ltxStart; ltx <= ltxEnd; ++ltx) {
+                if (!source.readTile(ltx, lty, layerTile_.data())) {
+                    return false;
+                }
+                const int tileCanvasX0 = std::max(ix0, layer.x + ltx * static_cast<int>(kTileWidth));
+                const int tileCanvasX1 = std::min(ix1, layer.x + (ltx + 1) * static_cast<int>(kTileWidth));
+
+                for (int cy = tileCanvasY0; cy < tileCanvasY1; ++cy) {
+                    const int srcY = (cy - layer.y) % static_cast<int>(kTileHeight);
+                    const int dstY = cy - cy0_;
+                    for (int cx = tileCanvasX0; cx < tileCanvasX1; ++cx) {
+                        const int srcX = (cx - layer.x) % static_cast<int>(kTileWidth);
+                        const int tx = cx / static_cast<int>(kTileWidth);
+                        const int dstX = cx % static_cast<int>(kTileWidth);
+                        const std::uint8_t* srcPx = layerTile_.data() +
+                            (static_cast<std::size_t>(srcY) * kTileWidth + static_cast<std::size_t>(srcX)) * 4u;
+                        std::uint8_t* dstPx = acc + static_cast<std::size_t>(tx) * kTileBytes +
+                            (static_cast<std::size_t>(dstY) * kTileWidth + static_cast<std::size_t>(dstX)) * 4u;
+                        blendPremulPixel(dstPx, srcPx, layer.opacity, layer.blendMode);
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    int canvasWidth_;
+    int tilesX_;
+    const std::vector<OraLayerExport>& layers_;
+    const NodeTree& tree_;
+    const std::vector<TileSource*>& sources_;
+    std::vector<std::vector<std::uint8_t>> levels_;
+    std::vector<std::uint8_t> layerTile_;
+    std::vector<std::uint8_t> maskValues_;
+    std::vector<std::uint8_t> maskScratch_;
+    int cy0_ = 0;
+    int rows_ = 0;
+};
+
+/// Écrit les éléments <layer> et <stack> d'une fratrie, du haut vers le bas.
+void writeStackNodes(std::ostringstream& xml, const std::vector<OraLayerExport>& layers,
+                     const NodeTree& tree, const std::vector<int>& nodes, std::size_t indent) {
+    const std::string pad(indent, ' ');
+    for (auto it = nodes.rbegin(); it != nodes.rend(); ++it) {
+        const auto idx = static_cast<std::size_t>(*it);
+        const auto& l = layers[idx];
+        const float op = std::clamp(l.opacity, 0.0f, 1.0f);
+        const char* visibility = l.visible ? "visible" : "hidden";
+        if (l.isGroup) {
+            xml << pad << "<stack name=\"" << xmlEscape(l.name) << "\""
+                << " x=\"0\" y=\"0\""
+                << " opacity=\"" << op << "\""
+                << " visibility=\"" << visibility << "\""
+                << " composite-op=\"" << oraCompositeOpName(l.blendMode) << "\""
+                << " isolation=\"" << (l.blendMode == FileBlendMode::PassThrough ? "auto" : "isolate")
+                << "\">\n";
+            writeStackNodes(xml, layers, tree, tree.children[idx], indent + 2u);
+            xml << pad << "</stack>\n";
+        } else {
+            xml << pad << "<layer name=\"" << xmlEscape(l.name)
+                << "\" src=\"data/layer" << idx << ".png\""
+                << " x=\"" << l.x << "\" y=\"" << l.y << "\""
+                << " opacity=\"" << op << "\""
+                << " visibility=\"" << visibility << "\""
+                << " composite-op=\"" << oraCompositeOpName(l.blendMode) << "\"/>\n";
+        }
+    }
+}
+
 } // namespace
 
 FormatStatus exportOra(int canvasWidth, int canvasHeight,
@@ -499,14 +709,63 @@ FormatStatus exportOra(int canvasWidth, int canvasHeight,
     if (layersBottomToTop.size() > kMaxOraLayers) {
         return FormatStatus::fail(FormatError::LimitExceeded, "Nombre de calques OpenRaster excessif");
     }
+    NodeTree tree;
+    FormatStatus st = buildNodeTree(layersBottomToTop, tree);
+    if (!st.ok) return st;
     for (const auto& l : layersBottomToTop) {
-        if (!l.source || l.source->width() <= 0 || l.source->height() <= 0) {
+        if (!l.isGroup && (!l.source || l.source->width() <= 0 || l.source->height() <= 0)) {
             return FormatStatus::fail(FormatError::InvalidArgument, "Source de calque OpenRaster invalide");
+        }
+        if (!l.mask.valid()) {
+            return FormatStatus::fail(FormatError::InvalidArgument, "Masque OpenRaster sans lecteur de tuiles");
+        }
+    }
+
+    // Masques : les PNG reçoivent le masque du calque et ceux de ses groupes ; mergedimage applique
+    // le masque d'un groupe à son tampon, donc seulement celui du calque aux sources.
+    FormatStatus result = FormatStatus::success();
+    std::vector<std::unique_ptr<MaskedTileSource>> maskedSources;
+    std::vector<TileSource*> pngSources(layersBottomToTop.size(), nullptr);
+    std::vector<TileSource*> mergeSources(layersBottomToTop.size(), nullptr);
+    for (std::size_t i = 0; i < layersBottomToTop.size(); ++i) {
+        const OraLayerExport& l = layersBottomToTop[i];
+        if (l.mask.present && !l.mask.enabled) {
+            result.addWarning("Masque désactivé de '" + l.name + "' non conservé dans l'OpenRaster");
+        } else if (l.mask.present && l.isGroup) {
+            result.addWarning("Masque du groupe '" + l.name +
+                              "' appliqué à chacun de ses calques : OpenRaster n'a pas de masques");
+        } else if (l.mask.present) {
+            result.addWarning("Masque cuit dans l'image du calque '" + l.name +
+                              "' : OpenRaster n'a pas de masques");
+        }
+        if (l.isGroup) {
+            if (l.blendMode == FileBlendMode::PassThrough && l.opacity < 1.0f) {
+                result.addWarning("Groupe Transmettre '" + l.name +
+                                  "' à opacité partielle : un autre logiciel peut l'afficher autrement");
+            }
+            continue;
+        }
+        std::vector<const MaskExport*> chain;
+        if (activeMask(l)) chain.push_back(&l.mask);
+        mergeSources[i] = l.source;
+        pngSources[i] = l.source;
+        if (!chain.empty()) {
+            maskedSources.push_back(std::make_unique<MaskedTileSource>(*l.source, l.x, l.y, chain));
+            mergeSources[i] = pngSources[i] = maskedSources.back().get();
+        }
+        const std::size_t ownCount = chain.size();
+        for (int p = l.parentIndex; p >= 0; p = layersBottomToTop[static_cast<std::size_t>(p)].parentIndex) {
+            const OraLayerExport& group = layersBottomToTop[static_cast<std::size_t>(p)];
+            if (activeMask(group)) chain.push_back(&group.mask);
+        }
+        if (chain.size() != ownCount) {
+            maskedSources.push_back(std::make_unique<MaskedTileSource>(*l.source, l.x, l.y, chain));
+            pngSources[i] = maskedSources.back().get();
         }
     }
 
     ZipWriter zip;
-    FormatStatus st = zip.begin(sink);
+    st = zip.begin(sink);
     if (!st.ok) return st;
 
     // 1. mimetype en premier, non compressé
@@ -519,17 +778,7 @@ FormatStatus exportOra(int canvasWidth, int canvasHeight,
     xml << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
     xml << "<image version=\"0.0.5\" w=\"" << canvasWidth << "\" h=\"" << canvasHeight << "\">\n";
     xml << "  <stack>\n";
-    for (std::size_t rev = layersBottomToTop.size(); rev > 0; --rev) {
-        const std::size_t idx = rev - 1;
-        const auto& l = layersBottomToTop[idx];
-        const float op = std::clamp(l.opacity, 0.0f, 1.0f);
-        xml << "    <layer name=\"" << xmlEscape(l.name)
-            << "\" src=\"data/layer" << idx << ".png\""
-            << " x=\"" << l.x << "\" y=\"" << l.y << "\""
-            << " opacity=\"" << op << "\""
-            << " visibility=\"" << (l.visible ? "visible" : "hidden") << "\""
-            << " composite-op=\"" << oraCompositeOpName(l.blendMode) << "\"/>\n";
-    }
+    writeStackNodes(xml, layersBottomToTop, tree, tree.roots, 4u);
     xml << "  </stack>\n";
     xml << "</image>\n";
     const std::string xmlStr = xml.str();
@@ -538,10 +787,11 @@ FormatStatus exportOra(int canvasWidth, int canvasHeight,
 
     // 3. data/layerN.png en flux
     for (std::size_t i = 0; i < layersBottomToTop.size(); ++i) {
+        if (layersBottomToTop[i].isGroup) continue;
         const std::string entryName = "data/layer" + std::to_string(i) + ".png";
         st = zip.beginEntry(entryName, false);
         if (!st.ok) return st;
-        st = exportPng(*layersBottomToTop[i].source, zip.entrySink(), true);
+        st = exportPng(*pngSources[i], zip.entrySink(), true);
         if (!st.ok) return st;
         st = zip.endEntry();
         if (!st.ok) return st;
@@ -573,62 +823,17 @@ FormatStatus exportOra(int canvasWidth, int canvasHeight,
     const int tilesX = (canvasWidth + static_cast<int>(kTileWidth) - 1) / static_cast<int>(kTileWidth);
     const int tilesY = (canvasHeight + static_cast<int>(kTileHeight) - 1) / static_cast<int>(kTileHeight);
 
-    std::vector<std::uint8_t> mergedRowBuf(static_cast<std::size_t>(tilesX) * kTileBytes, 0);
-    std::vector<std::uint8_t> layerTileBuf(kTileBytes, 0);
+    StripComposer composer(canvasWidth, layersBottomToTop, tree, mergeSources);
+    std::vector<std::uint8_t> mergedRowBuf(composer.stripBytes(), 0);
     std::vector<std::uint8_t> straightRow(static_cast<std::size_t>(canvasWidth) * 4u);
 
     for (int ty = 0; ty < tilesY; ++ty) {
         std::fill(mergedRowBuf.begin(), mergedRowBuf.end(), std::uint8_t{0});
         const int cy0 = ty * static_cast<int>(kTileHeight);
         const int rowsInStrip = std::min(static_cast<int>(kTileHeight), canvasHeight - cy0);
-        const int cy1 = cy0 + rowsInStrip;
 
-        for (const auto& layer : layersBottomToTop) {
-            if (!layer.visible || layer.opacity <= 0.0f) {
-                continue;
-            }
-            const int lw = layer.source->width();
-            const int lh = layer.source->height();
-            const int ix0 = std::max(0, layer.x);
-            const int ix1 = std::min(canvasWidth, layer.x + lw);
-            const int iy0 = std::max(cy0, layer.y);
-            const int iy1 = std::min(cy1, layer.y + lh);
-            if (ix0 >= ix1 || iy0 >= iy1) {
-                continue;
-            }
-
-            const int ltxStart = (ix0 - layer.x) / static_cast<int>(kTileWidth);
-            const int ltxEnd = (ix1 - 1 - layer.x) / static_cast<int>(kTileWidth);
-            const int ltyStart = (iy0 - layer.y) / static_cast<int>(kTileHeight);
-            const int ltyEnd = (iy1 - 1 - layer.y) / static_cast<int>(kTileHeight);
-
-            for (int lty = ltyStart; lty <= ltyEnd; ++lty) {
-                const int tileCanvasY0 = std::max(iy0, layer.y + lty * static_cast<int>(kTileHeight));
-                const int tileCanvasY1 = std::min(iy1, layer.y + (lty + 1) * static_cast<int>(kTileHeight));
-                for (int ltx = ltxStart; ltx <= ltxEnd; ++ltx) {
-                    if (!layer.source->readTile(ltx, lty, layerTileBuf.data())) {
-                        return FormatStatus::fail(FormatError::IoError, "Échec de lecture tuile OpenRaster");
-                    }
-                    const int tileCanvasX0 = std::max(ix0, layer.x + ltx * static_cast<int>(kTileWidth));
-                    const int tileCanvasX1 = std::min(ix1, layer.x + (ltx + 1) * static_cast<int>(kTileWidth));
-
-                    for (int cy = tileCanvasY0; cy < tileCanvasY1; ++cy) {
-                        const int srcY = (cy - layer.y) % static_cast<int>(kTileHeight);
-                        const int dstY = cy - cy0;
-                        for (int cx = tileCanvasX0; cx < tileCanvasX1; ++cx) {
-                            const int srcX = (cx - layer.x) % static_cast<int>(kTileWidth);
-                            const int tx = cx / static_cast<int>(kTileWidth);
-                            const int dstX = cx % static_cast<int>(kTileWidth);
-                            const std::uint8_t* srcPx = layerTileBuf.data() +
-                                (static_cast<std::size_t>(srcY) * kTileWidth + static_cast<std::size_t>(srcX)) * 4u;
-                            std::uint8_t* dstPx = mergedRowBuf.data() +
-                                static_cast<std::size_t>(tx) * kTileBytes +
-                                (static_cast<std::size_t>(dstY) * kTileWidth + static_cast<std::size_t>(dstX)) * 4u;
-                            blendPremulPixel(dstPx, srcPx, layer.opacity, layer.blendMode);
-                        }
-                    }
-                }
-            }
+        if (!composer.compose(cy0, rowsInStrip, mergedRowBuf.data())) {
+            return FormatStatus::fail(FormatError::IoError, "Échec de lecture tuile OpenRaster");
         }
 
         // Écrit les lignes du composite et alimente la miniature dans le même passage
@@ -708,8 +913,108 @@ FormatStatus exportOra(int canvasWidth, int canvasHeight,
     st = zip.endEntry();
     if (!st.ok) return st;
 
-    return zip.finish();
+    st = zip.finish();
+    if (!st.ok) return st;
+    return result;
 }
+
+namespace {
+
+/// Valeurs reportées par les groupes aplatis et décalage cumulé des piles.
+struct OraInherited {
+    int x = 0;
+    int y = 0;
+    float opacity = 1.0f;
+    bool visible = true;
+};
+
+/// Transmet l'arbre au récepteur, de bas en haut. La récursion est bornée par kMaxXmlDepth.
+struct OraEmitter {
+    ZipReader& zip;
+    OraLayerReceiver& receiver;
+    FormatStatus& result;
+    const std::vector<ParsedOraNode>& nodes;
+    int canvasW;
+    int canvasH;
+    int maxDepth;
+    bool depthWarned = false;
+
+    FormatStatus emit(const std::vector<int>& siblings, const OraInherited& inherited, int depth) {
+        // stack.xml va de haut en bas : parcours à rebours.
+        for (auto it = siblings.rbegin(); it != siblings.rend(); ++it) {
+            const ParsedOraNode& node = nodes[static_cast<std::size_t>(*it)];
+            const FormatStatus st = node.isGroup ? emitGroup(node, inherited, depth)
+                                                 : emitLayer(node, inherited);
+            if (!st.ok) return st;
+        }
+        return FormatStatus::success();
+    }
+
+    FormatStatus emitGroup(const ParsedOraNode& group, OraInherited inherited, int depth) {
+        inherited.x += group.meta.x;
+        inherited.y += group.meta.y;
+        if (depth < maxDepth) {
+            OraGroupImport meta;
+            meta.name = group.meta.name;
+            meta.opacity = group.meta.opacity;
+            meta.visible = group.meta.visible;
+            meta.blendMode = group.groupMode;
+            receiver.beginGroup(meta);
+            const FormatStatus st = emit(group.children, inherited, depth + 1);
+            if (!st.ok) return st;
+            receiver.endGroup();
+            return st;
+        }
+        if (maxDepth > 0 && !depthWarned) {
+            result.addWarning("Groupes aplatis au-delà de " + std::to_string(maxDepth) + " niveaux");
+            depthWarned = true;
+        }
+        if (!group.groupOp.empty() && group.groupOp != "svg:src-over") {
+            result.addWarning("Pile imbriquée aplatie : mode de fusion de groupe '" + group.groupOp +
+                              "' ignoré");
+        }
+        inherited.opacity *= group.meta.opacity;
+        inherited.visible = inherited.visible && group.meta.visible;
+        return emit(group.children, inherited, depth);
+    }
+
+    FormatStatus emitLayer(const ParsedOraNode& layer, const OraInherited& inherited) {
+        OraLayerImport meta = layer.meta;
+        meta.x += inherited.x;
+        meta.y += inherited.y;
+        meta.opacity *= inherited.opacity;
+        meta.visible = meta.visible && inherited.visible;
+
+        if (layer.src.empty()) {
+            result.addWarning("Calque '" + meta.name + "' sans attribut src ignoré");
+            return FormatStatus::success();
+        }
+        const int entryIdx = zip.findEntry(layer.src);
+        if (entryIdx < 0) {
+            return FormatStatus::fail(FormatError::Corrupted,
+                                      "Image de calque introuvable dans le .ora : " + layer.src);
+        }
+
+        TileSink* sink = receiver.beginLayer(meta);
+        if (!sink) {
+            return FormatStatus::success();
+        }
+
+        ZipEntryStream pngStream;
+        FormatStatus st = zip.openEntry(static_cast<std::size_t>(entryIdx), pngStream);
+        if (!st.ok) return st;
+
+        st = streamPngToCanvasTiles(pngStream, canvasW, canvasH, meta.x, meta.y, *sink);
+        if (!st.ok) return st;
+        if (pngStream.hasError()) {
+            return pngStream.status();
+        }
+        receiver.endLayer(meta, sink);
+        return FormatStatus::success();
+    }
+};
+
+} // namespace
 
 FormatStatus importOra(ByteSource& source, OraLayerReceiver& receiver) {
     ZipReader zip;
@@ -752,37 +1057,10 @@ FormatStatus importOra(ByteSource& source, OraLayerReceiver& receiver) {
     const int canvasH = parser.height();
     receiver.onCanvasSize(canvasW, canvasH);
 
-    auto& parsedLayers = parser.layersTopToBottom();
-    // Restitue de bas en haut (l'ordre OpenRaster dans stack.xml est de haut en bas)
-    for (std::size_t rev = parsedLayers.size(); rev > 0; --rev) {
-        const auto& layer = parsedLayers[rev - 1];
-        if (layer.src.empty()) {
-            result.addWarning("Calque '" + layer.meta.name + "' sans attribut src ignoré");
-            continue;
-        }
-        const int entryIdx = zip.findEntry(layer.src);
-        if (entryIdx < 0) {
-            return FormatStatus::fail(FormatError::Corrupted,
-                                      "Image de calque introuvable dans le .ora : " + layer.src);
-        }
-
-        TileSink* sink = receiver.beginLayer(layer.meta);
-        if (!sink) {
-            continue;
-        }
-
-        ZipEntryStream pngStream;
-        st = zip.openEntry(static_cast<std::size_t>(entryIdx), pngStream);
-        if (!st.ok) return st;
-
-        st = streamPngToCanvasTiles(pngStream, canvasW, canvasH,
-                                    layer.meta.x, layer.meta.y, *sink);
-        if (!st.ok) return st;
-        if (pngStream.hasError()) {
-            return pngStream.status();
-        }
-        receiver.endLayer(layer.meta, sink);
-    }
+    OraEmitter emitter{zip, receiver, result, parser.nodes(), canvasW, canvasH,
+                       std::clamp(receiver.maxGroupDepth(), 0, kMaxFileGroupDepth)};
+    st = emitter.emit(parser.roots(), OraInherited{}, 0);
+    if (!st.ok) return st;
 
     return result;
 }

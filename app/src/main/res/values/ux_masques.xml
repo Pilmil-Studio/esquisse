@@ -1,0 +1,24 @@
+<resources>
+    <string name="ux_masques_title">Layer mask</string>
+    <string name="ux_masques_add_reveal">Add mask (show all)</string>
+    <string name="ux_masques_add_hide">Add mask (hide all)</string>
+    <string name="ux_masques_add_selection">Mask from selection</string>
+    <string name="ux_masques_edit_pixels">Edit pixels</string>
+    <string name="ux_masques_edit_mask">Edit mask</string>
+    <string name="ux_masques_enabled">Mask on</string>
+    <string name="ux_masques_invert">Invert mask</string>
+    <string name="ux_masques_apply">Apply mask</string>
+    <string name="ux_masques_apply_unavailable_group">Flatten the group first to apply its mask.</string>
+    <string name="ux_masques_hint">Black hides, white shows. The eraser shows.</string>
+    <string name="ux_masques_thumb_mask">Mask of %1$s</string>
+    <string name="ux_masques_state_editing">being edited</string>
+    <string name="ux_masques_state_off">off</string>
+    <string name="ux_masques_need_selection">Select an area first, or pick another kind of mask.</string>
+    <string name="ux_masques_already">This item already has a mask.</string>
+    <string name="ux_masques_fb_added">Mask added</string>
+    <string name="ux_masques_fb_inverted">Mask inverted</string>
+    <string name="ux_masques_fb_enabled">Mask turned on</string>
+    <string name="ux_masques_fb_disabled">Mask turned off</string>
+    <string name="ux_masques_fb_applied">Mask applied to the pixels</string>
+    <string name="ux_masques_fb_removed">Mask deleted</string>
+</resources>

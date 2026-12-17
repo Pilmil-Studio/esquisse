@@ -33,6 +33,13 @@ enum class BlendMode : std::int32_t {
     SoftLight = 8,
     Hue = 9,
     Color = 10,
+    // Évolution 19 (W3C Compositing Level 1) : valeurs identiques aux constantes ES_BLEND_*.
+    ColorBurn = 11,
+    HardLight = 12,
+    Difference = 13,
+    Exclusion = 14,
+    Saturation = 15,
+    Luminosity = 16,
 };
 
 // Options d'affichage (n'affectent jamais les pixels du document).
@@ -74,6 +81,9 @@ struct StrokeStyle {
 
 // Ticket de relecture asynchrone d'une tuile du calque actif.
 using ReadbackTicket = std::uint64_t;
+
+// Ce que la texture `active` contient pendant une édition (évolution 19).
+enum class ActiveTarget : std::int32_t { Pixels = 0, Mask = 1 };
 
 class RenderBackend {
 public:
@@ -204,6 +214,33 @@ public:
     virtual void setSelectionActive(bool active) { (void)active; }
     // cov : 256×256 octets (ligne par ligne, tuile entière même au bord de la toile), nullptr = couverture 0.
     virtual void setSelectionTile(int tx, int ty, const std::uint8_t* cov) { (void)tx; (void)ty; (void)cov; }
+
+    // --- Voile hors sélection (affichage seul) ----------------------------------------------------------
+    // À l'affichage, la toile est assombrie (noir, opacité `alpha`) là où la couverture de sélection n'est pas totale :
+    // pixel' = pixel × (1 − alpha × (1 − couverture / 255)). Le contour progressif donne donc un voile progressif. Rien
+    // n'est écrit dans les calques ni dans les exports, et le voile ne dépasse pas la feuille. La couverture est celle
+    // de SelectionMask (même texture de tuiles que « peindre dans la sélection », mais indépendante : un trait ne la
+    // modifie pas). alpha <= 0 : pas de voile, texture libérée. Une tuile jamais fournie compte pour 0 (voilée).
+    // Implémentations par défaut : sans effet.
+    virtual void setSelectionVeil(float alpha) { (void)alpha; }
+    // cov : 256×256 octets (ligne par ligne, tuile entière même au bord de la toile), nullptr = couverture 0.
+    virtual void setVeilTile(int tx, int ty, const std::uint8_t* cov) { (void)tx; (void)ty; (void)cov; }
+    // Transformation affine en cours : la couverture suit le contenu (couverture'(p) = couverture(M⁻¹ p), échantillonnée
+    // en bilinéaire, 0 hors toile), avec la même convention que liftedSetTransform. nullptr = couverture telle quelle.
+    virtual void setVeilTransform(const float m[6]) { (void)m; }
+
+    // --- Cible d'édition Masque (évolution 19, §4.3) ---------------------------------------------
+    // Mask : la texture `active` contient le masque 8 bits du calque actif en niveaux de gris (R = G = B = niveau,
+    // alpha 255) ; les traits y sont fusionnés et relus comme des pixels (le moteur garde le canal R). present() et
+    // finalApplyActive doivent alors multiplier les pixels envoyés par uploadMaskedLayerTile par le canal R.
+    // Par défaut false (rendu sans affichage en direct du masque) : le moteur garde les pixels du calque dans `active`
+    // pendant le trait, n'y peint le masque qu'au lever puis met l'affichage à jour.
+    virtual bool setActiveTarget(ActiveTarget target) { (void)target; return false; }
+    // Pixels du calque sous le masque (RGBA8 prémultiplié, nullptr = transparent), en cible Mask seulement.
+    virtual bool uploadMaskedLayerTile(int tx, int ty, const std::uint8_t* pixels) {
+        (void)tx; (void)ty; (void)pixels;
+        return false;
+    }
 
     // --- Affichage --------------------------------------------------------------------------------
     // view : matrice 3×3 ligne par ligne, toile → écran. Compose : fond papier, below, active (+ wet avec le style

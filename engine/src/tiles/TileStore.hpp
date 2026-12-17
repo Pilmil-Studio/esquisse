@@ -24,8 +24,11 @@ enum class TileState : std::uint8_t {
 
 // Instantané des compteurs mémoire du magasin de tuiles.
 struct TileStoreStats {
-    std::size_t poolUsed = 0;
-    std::size_t poolTotal = 0;
+    std::size_t poolUsed = 0;          // emplacements de 256 Ko réservés (un emplacement découpé en masques compte pour un)
+    std::size_t poolTotal = 0;         // budget HOT, en emplacements de 256 Ko
+    std::size_t hotBytes = 0;          // octets de tuiles HOT (256 Ko par tuile RGBA, 64 Ko par tuile de masque)
+    std::size_t poolReservedBytes = 0; // octets réservés dans le pool (poolUsed * 256 Ko)
+    std::size_t poolBudgetBytes = 0;   // budget HOT en octets (poolTotal * 256 Ko)
     std::size_t arenaBytes = 0;
     std::size_t tilesEmpty = 0;
     std::size_t tilesUniform = 0;
@@ -37,6 +40,12 @@ struct TileStoreStats {
 
 // Magasin de tuiles à trois niveaux (HOT -> WARM -> COLD), mono-thread (thread GL),
 // à l'exception de stats() qui peut être appelé depuis n'importe quel thread.
+//
+// Deux tailles de tuile, selon la clé (tileBytes(key)) : 256 Ko (RGBA8, plan du calque et plan de masque hérité)
+// et 64 Ko (plan de masque 8 bits, kLayerMask8Plane). Le budget HOT est un seul budget en octets partagé.
+// Une tuile de masque 8 bits uniforme (tous les octets égaux, y compris 0) reste à l'état Uniform : l'octet
+// répété est stocké dans uniformColor ; elle n'est jamais Empty, car 0 y est une valeur (caché), pas une absence.
+// Pour retirer une tuile quelle que soit sa taille, utiliser erase().
 class TileStore {
 public:
     TileStore(std::size_t poolMaxSlots,
@@ -48,18 +57,23 @@ public:
     TileStore(TileStore&&) = delete;
     TileStore& operator=(TileStore&&) = delete;
 
-    // Écrit une tuile de kTileBytes octets (RGBA8 prémultiplié).
+    // Écrit une tuile de tileBytes(key) octets (RGBA8 prémultiplié, ou 8 bits pour le plan de masque 8 bits).
+    // Une tuile RGBA entièrement nulle retire la tuile ; une tuile de masque 8 bits nulle reste une tuile Uniform(0).
     void write(TileKey key, const std::uint8_t* pixels);
 
-    // Lit une tuile dans out (kTileBytes octets), quel que soit son état.
+    // Retire la tuile (tout état, toute taille). Sans effet si elle est absente ; une tuile épinglée ou
+    // GPU_PENDING garde son entrée mais plus de contenu.
+    void erase(TileKey key);
+
+    // Lit une tuile dans out (tileBytes(key) octets), quel que soit son état ; zéros si absente.
     bool read(TileKey key, std::uint8_t* out);
 
     // Source d'un instantané d'historique, lue sans décompresser ni recompresser.
     enum class SnapshotSource : std::uint8_t {
         Empty,      // tuile absente ou vide
-        Uniform,    // uniformColor rempli
-        HotPixels,  // hotPixels pointe sur la tuile en clair (valable jusqu'au prochain appel non const)
-        Payload,    // payload : kTileBytes octets bruts, ou bloc LZ4 brut (même format que l'arène)
+        Uniform,    // uniformColor rempli (pixel RGBA, ou octet répété d'une tuile de masque 8 bits)
+        HotPixels,  // hotPixels pointe sur la tuile en clair, tileBytes(key) octets (valable jusqu'au prochain appel non const)
+        Payload,    // payload : tileBytes(key) octets bruts, ou bloc LZ4 brut (même format que l'arène)
         Failed      // lecture impossible (COLD illisible...) : l'appelant repasse par read()
     };
 
@@ -120,6 +134,8 @@ private:
 
     struct AtomicCounters {
         std::atomic<std::size_t> poolUsed{0};
+        std::atomic<std::size_t> hotBytes{0};
+        std::atomic<std::size_t> poolReservedBytes{0};
         std::atomic<std::size_t> poolTotal{0};
         std::atomic<std::size_t> arenaBytes{0};
         std::array<std::atomic<std::size_t>, 6> byState{};
@@ -137,6 +153,7 @@ private:
     void removeLru(LruList& list, std::uint32_t idx) noexcept;
     void touchLru(LruList& list, std::uint32_t idx) noexcept;
 
+    std::uint8_t* acquireHotSlot(std::size_t bytes);
     void releaseBacking(std::uint32_t idx) noexcept;
     void demoteHotEntryToWarm(std::uint32_t idx);
     bool demoteWarmEntryToCold(std::uint32_t idx);

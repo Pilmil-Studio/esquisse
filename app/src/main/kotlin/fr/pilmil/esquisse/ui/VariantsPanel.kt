@@ -46,6 +46,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -247,6 +249,7 @@ private fun VariantRow(
             .clip(shape)
             .background(if (isCurrent) Color(0xFF3A372E) else EsquisseColors.StudioFloatingBg)
             .border(if (isCurrent) 1.dp else 0.dp, if (isCurrent) accent else Color.Transparent, shape)
+            .semantics { selected = isCurrent }
             .clickable(onClick = onOpen)
             .padding(end = 8.dp),
     ) {

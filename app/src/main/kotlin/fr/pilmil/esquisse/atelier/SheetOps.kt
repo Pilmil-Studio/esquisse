@@ -90,6 +90,13 @@ class SheetOps(
     suspend fun adoptVariant(sheet: FeuilletEntry, previousBranchName: String): Boolean =
         withContext(Dispatchers.IO) { repository.adoptVariant(sheet.carnetId, sheet.meta.id, previousBranchName) }
 
+    /** Feuillet à rouvrir pour ce carnet : le dernier ouvert ou adopté, sinon l'original si la variante a disparu. */
+    suspend fun activeSheet(carnetId: String): FeuilletEntry? =
+        withContext(Dispatchers.IO) { repository.activeFeuillet(carnetId) }
+
+    suspend fun setActiveSheet(sheet: FeuilletEntry): Boolean =
+        withContext(Dispatchers.IO) { repository.setActiveFeuillet(sheet.carnetId, sheet.meta.id) }
+
     suspend fun findSheet(carnetId: String, id: String): FeuilletEntry? =
         withContext(Dispatchers.IO) { repository.findFeuillet(carnetId, id) }
 

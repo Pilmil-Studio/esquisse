@@ -7,8 +7,23 @@
 
 namespace esquisse::formats {
 
-/// Description d'un calque à exporter dans un fichier OpenRaster (.ora).
-/// La liste est ordonnée de bas en haut (indice 0 = calque du fond).
+// Convention des groupes, d'après la spécification OpenRaster « Layer Stack »
+// (https://www.openraster.org/baseline/layer-stack-spec.html) :
+// - un groupe est un <stack> imbriqué (name, opacity, visibility, composite-op, isolation), les
+//   éléments étant listés du haut vers le bas ; la pile racine n'est pas un groupe ;
+// - `isolation` vaut "isolate" (valeur par défaut) ou "auto" ; sur une pile "auto", `composite-op`
+//   est ignoré. Esquisse écrit "auto" pour Transmettre et "isolate" pour un groupe isolé, et relit
+//   de même : un <stack> sans attribut est donc isolé ;
+// - pour une pile "auto" d'opacité < 1, la spécification combine l'opacité calque par calque, alors
+//   qu'Esquisse interpole le résultat du groupe entier : l'export le signale par un avertissement.
+//   mergedimage.png reprend le calcul d'Esquisse ;
+// - "svg:exclusion" ne figure pas dans la liste de la spécification : un autre lecteur peut l'ignorer ;
+// - OpenRaster n'a pas de masques : ils sont cuits dans l'alpha des PNG (un masque de groupe dans
+//   chacun de ses calques), avec avertissement, sans attribut propriétaire.
+
+/// Description d'un nœud (calque ou groupe) à exporter dans un fichier OpenRaster (.ora).
+/// La liste est ordonnée de bas en haut (indice 0 = calque du fond) ; un groupe précède
+/// immédiatement son sous-arbre.
 struct OraLayerExport {
     std::string name;
     TileSource* source = nullptr;
@@ -17,6 +32,9 @@ struct OraLayerExport {
     float opacity = 1.0f;
     bool visible = true;
     FileBlendMode blendMode = FileBlendMode::Normal;
+    bool isGroup = false;  ///< Groupe : `source`, `x` et `y` sont ignorés.
+    int parentIndex = -1;  ///< Indice du groupe parent dans la liste, -1 = racine.
+    MaskExport mask;       ///< Calque ou groupe.
 };
 
 /// Métadonnées d'un calque lu depuis un fichier OpenRaster (.ora).
@@ -29,6 +47,14 @@ struct OraLayerImport {
     FileBlendMode blendMode = FileBlendMode::Normal;
 };
 
+/// Métadonnées d'un groupe lu depuis un fichier OpenRaster (.ora).
+struct OraGroupImport {
+    std::string name;
+    float opacity = 1.0f;
+    bool visible = true;
+    FileBlendMode blendMode = FileBlendMode::PassThrough;
+};
+
 /// Récepteur en flux des calques lors de l'import OpenRaster.
 class OraLayerReceiver {
 public:
@@ -38,11 +64,18 @@ public:
     /// ou nullptr pour ignorer les pixels de ce calque.
     virtual TileSink* beginLayer(const OraLayerImport& meta) = 0;
     virtual void endLayer(const OraLayerImport& /*meta*/, TileSink* /*sink*/) {}
+    /// Profondeur de groupes acceptée. 0 (défaut) : tout est aplati, l'opacité et la visibilité des
+    /// groupes étant reportées sur les calques. Sinon les groupes plus profonds sont aplatis au
+    /// niveau autorisé, avec avertissement.
+    virtual int maxGroupDepth() const { return 0; }
+    /// Ouvre un groupe : les calques et groupes reçus jusqu'à endGroup() en sont les enfants.
+    virtual void beginGroup(const OraGroupImport& /*meta*/) {}
+    virtual void endGroup() {}
 };
 
 /// Exporte un document multi-calques au format OpenRaster (.ora) en flux :
 /// - `mimetype` en premier, non compressé (`image/openraster`)
-/// - `stack.xml` (spécification OpenRaster, calques du haut vers le bas)
+/// - `stack.xml` (spécification OpenRaster, du haut vers le bas, un <stack> par groupe)
 /// - `data/layerN.png` en flux depuis chaque TileSource
 /// - `mergedimage.png` aplati par rangée de tuiles avec modes de fusion prémultipliés
 /// - `Thumbnails/thumbnail.png` (<= 256 px de côté), réduit pendant le même passage.
@@ -51,7 +84,8 @@ FormatStatus exportOra(int canvasWidth, int canvasHeight,
                        ByteSink& sink);
 
 /// Importe un fichier OpenRaster (.ora) en flux.
-/// Les calques sont transmis de bas en haut au récepteur ; les piles imbriquées sont aplaties.
+/// Les calques sont transmis de bas en haut au récepteur ; les piles imbriquées deviennent des
+/// groupes (voir OraLayerReceiver::maxGroupDepth).
 FormatStatus importOra(ByteSource& source, OraLayerReceiver& receiver);
 
 } // namespace esquisse::formats

@@ -246,6 +246,75 @@ in vec2 vUv;
 
 out vec4 fragColor;
 
+// Fonctions W3C Compositing Level 1 (couleurs non prémultipliées) : mêmes formules que PixelMath.hpp.
+float blendLum(vec3 c) {
+    return dot(c, vec3(0.299, 0.587, 0.114));
+}
+
+vec3 blendClipColor(vec3 c) {
+    float l = blendLum(c);
+    float n = min(min(c.r, c.g), c.b);
+    float x = max(max(c.r, c.g), c.b);
+    if (n < 0.0 && l > n) {
+        c = l + (c - l) * (l / (l - n));
+    }
+    if (x > 1.0 && x > l) {
+        c = l + (c - l) * ((1.0 - l) / (x - l));
+    }
+    return c;
+}
+
+vec3 blendSetLum(vec3 c, float l) {
+    return blendClipColor(c + (l - blendLum(c)));
+}
+
+float blendSat(vec3 c) {
+    return max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b);
+}
+
+vec3 blendSetSat(vec3 c, float s) {
+    float mn = min(min(c.r, c.g), c.b);
+    float mx = max(max(c.r, c.g), c.b);
+    if (mx > mn) {
+        return (c - mn) * (s / (mx - mn));
+    }
+    return vec3(0.0);
+}
+
+// B(Cb, Cs) des modes 6 à 16 (Addition exclue : elle s'ajoute en prémultiplié, voir main).
+vec3 blendFunc(int mode, vec3 cb, vec3 cs) {
+    if (mode == 6) {                       // Densité couleur - (ColorDodge)
+        vec3 b = min(vec3(1.0), cb / max(vec3(1.0) - cs, vec3(1e-6)));
+        b = mix(b, vec3(1.0), vec3(greaterThanEqual(cs, vec3(1.0))));
+        return mix(b, vec3(0.0), vec3(lessThanEqual(cb, vec3(0.0))));
+    } else if (mode == 8) {                // Lumière douce
+        vec3 d = mix(sqrt(cb), ((16.0 * cb - 12.0) * cb + 4.0) * cb, vec3(lessThanEqual(cb, vec3(0.25))));
+        vec3 lo = cb - (1.0 - 2.0 * cs) * cb * (1.0 - cb);
+        vec3 hi = cb + (2.0 * cs - 1.0) * (d - cb);
+        return mix(hi, lo, vec3(lessThanEqual(cs, vec3(0.5))));
+    } else if (mode == 9) {                // Teinte
+        return blendSetLum(blendSetSat(cs, blendSat(cb)), blendLum(cb));
+    } else if (mode == 10) {               // Couleur
+        return blendSetLum(cs, blendLum(cb));
+    } else if (mode == 11) {               // Densité couleur + (ColorBurn)
+        vec3 b = vec3(1.0) - min(vec3(1.0), (vec3(1.0) - cb) / max(cs, vec3(1e-6)));
+        b = mix(b, vec3(0.0), vec3(lessThanEqual(cs, vec3(0.0))));
+        return mix(b, vec3(1.0), vec3(greaterThanEqual(cb, vec3(0.9999))));
+    } else if (mode == 12) {               // Lumière crue (HardLight)
+        vec3 lo = cb * 2.0 * cs;
+        vec3 s2 = 2.0 * cs - 1.0;
+        vec3 hi = cb + s2 - cb * s2;
+        return mix(hi, lo, vec3(lessThanEqual(cs, vec3(0.5))));
+    } else if (mode == 13) {               // Différence
+        return abs(cb - cs);
+    } else if (mode == 14) {               // Exclusion
+        return cb + cs - 2.0 * cb * cs;
+    } else if (mode == 15) {               // Saturation
+        return blendSetLum(blendSetSat(cb, blendSat(cs)), blendLum(cb));
+    }
+    return blendSetLum(cb, blendLum(cs)); // 16 : Luminosité
+}
+
 void main() {
     vec4 s = texture(uSrcTex, vUv);
     if (uHasClipBase != 0) {
@@ -268,8 +337,15 @@ void main() {
         rgb = b + s.rgb * (1.0 - d.a) + d.rgb * (1.0 - s.a);
     } else if (uBlendMode == 4) {
         rgb = min(d.rgb * s.a, s.rgb * d.a) + s.rgb * (1.0 - d.a) + d.rgb * (1.0 - s.a);
-    } else {
+    } else if (uBlendMode == 5) {
         rgb = max(d.rgb * s.a, s.rgb * d.a) + s.rgb * (1.0 - d.a) + d.rgb * (1.0 - s.a);
+    } else if (uBlendMode == 7) {
+        rgb = s.rgb + d.rgb;
+    } else {
+        // co = as (1 - ab) Cs + ab (1 - as) Cb + as ab B(Cb, Cs), couleurs dé-prémultipliées (cf. blendNonSep).
+        vec3 cb = (d.a > 0.0) ? clamp(d.rgb / d.a, 0.0, 1.0) : vec3(0.0);
+        vec3 cs = (s.a > 0.0) ? clamp(s.rgb / s.a, 0.0, 1.0) : vec3(0.0);
+        rgb = s.a * d.a * blendFunc(uBlendMode, cb, cs) + s.rgb * (1.0 - d.a) + d.rgb * (1.0 - s.a);
     }
     float a = s.a + d.a - s.a * d.a;
     fragColor = vec4(clamp(rgb, 0.0, 1.0), clamp(a, 0.0, 1.0));
@@ -518,6 +594,11 @@ uniform vec2 uLiftOrigin;         // pixels de toile
 uniform float uLiftTexel;         // pixels de toile par texel
 uniform vec4 uLiftInv;            // M⁻¹ : (a', b', c', d')
 uniform vec2 uLiftInvT;           // M⁻¹ : (tx', ty')
+uniform int uVeilMode;            // voile hors sélection : 0 aucun, 1 couverture au plus proche, 2 bilinéaire, 3 bilinéaire après M⁻¹
+uniform sampler2D uVeilTex;       // couverture R8, pleine toile (indépendante de uSelTex)
+uniform float uVeilAlpha;
+uniform vec4 uVeilInv;            // M⁻¹ : (a', b', c', d')
+uniform vec2 uVeilInvT;           // M⁻¹ : (tx', ty')
 
 in vec2 vUv;
 
@@ -593,6 +674,33 @@ vec4 sampleLift(vec2 c) {
     ivec2 i0 = ivec2(fl);
     vec4 top = mix(liftFetch(i0), liftFetch(i0 + ivec2(1, 0)), f.x);
     vec4 bot = mix(liftFetch(i0 + ivec2(0, 1)), liftFetch(i0 + ivec2(1, 1)), f.x);
+    return mix(top, bot, f.y);
+}
+
+float veilFetch(ivec2 p) {
+    ivec2 sz = textureSize(uVeilTex, 0);
+    if (p.x < 0 || p.y < 0 || p.x >= sz.x || p.y >= sz.y) {
+        return 0.0;
+    }
+    return texelFetch(uVeilTex, p, 0).r;
+}
+
+// Couverture de la sélection au pixel de toile c (centre en c + 0,5 si c est entier), 0 hors toile. Même bilinéaire
+// manuelle que sampleLift : pendant une transformation, le voile suit le contenu au même repère.
+float veilCoverage(vec2 c) {
+    if (uVeilMode == 3) {
+        c = vec2(uVeilInv.x * c.x + uVeilInv.z * c.y + uVeilInvT.x,
+                 uVeilInv.y * c.x + uVeilInv.w * c.y + uVeilInvT.y);
+    }
+    if (uVeilMode == 1) {
+        return veilFetch(ivec2(floor(c)));
+    }
+    vec2 t = c - 0.5;
+    vec2 fl = floor(t);
+    vec2 f = t - fl;
+    ivec2 i0 = ivec2(fl);
+    float top = mix(veilFetch(i0), veilFetch(i0 + ivec2(1, 0)), f.x);
+    float bot = mix(veilFetch(i0 + ivec2(0, 1)), veilFetch(i0 + ivec2(1, 1)), f.x);
     return mix(top, bot, f.y);
 }
 
@@ -682,6 +790,10 @@ void main() {
         if (gCov > 0.0) {
             col = mix(col, uGridColor.rgb, uGridColor.a * gCov);
         }
+    }
+
+    if (uVeilMode != 0) {
+        col *= 1.0 - uVeilAlpha * (1.0 - veilCoverage(canvasPos));
     }
 
     if (uGrayscale != 0) {

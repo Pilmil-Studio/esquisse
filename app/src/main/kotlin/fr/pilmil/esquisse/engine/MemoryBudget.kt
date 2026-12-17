@@ -13,18 +13,25 @@ data class MemoryBudgetResult(
     val engineBudgetBytes: Long,
     val canvasWidth: Int,
     val canvasHeight: Int,
+    /** Palier de capacité utilisé pour le calcul ; [RamTier.RAM_2G] (200 Mio) tant qu'il n'est pas précisé. */
+    val tier: RamTier = RamTier.RAM_2G,
 )
 
 /**
  * Calcul pur du budget mémoire du moteur selon docs/architecture.md §4.3 :
- * `budget = min(200 Mo, 0,45 × availMem, 0,8 × largeMemoryClass)` moins la base de l'appli
- * et les textures GPU de la toile.
+ * `budget = min(plafond du palier, 0,45 × availMem, 0,8 × largeMemoryClass)` moins la base de l'appli
+ * et les textures GPU de la toile. Le plafond du palier [RamTier.RAM_2G] (le palier par défaut, celui des
+ * tablettes modestes comme la SM-T510) vaut [MAX_BUDGET_BYTES] : 200 Mio, jamais dépassés ; les paliers
+ * supérieurs ne s'appliquent que si l'appelant les demande (voir [RamTier.forDevice]).
  */
 object MemoryBudget {
     const val MIB: Long = 1024L * 1024L
     const val MAX_BUDGET_BYTES: Long = 200L * MIB
     const val DEFAULT_APP_BASELINE_BYTES: Long = 60L * MIB
     const val MIN_ENGINE_BUDGET_BYTES: Long = 8L * MIB
+
+    /** Réserve du moteur exigée pour proposer une toile plus grande que [DEFAULT_CANVAS_SIZE]. */
+    const val HD_MIN_ENGINE_BUDGET_BYTES: Long = 48L * MIB
     const val DEFAULT_CANVAS_SIZE: Int = 2048
     const val FALLBACK_CANVAS_WIDTH: Int = 1920
     const val FALLBACK_CANVAS_HEIGHT: Int = 1200
@@ -46,22 +53,26 @@ object MemoryBudget {
         appBaselineBytes: Long = DEFAULT_APP_BASELINE_BYTES,
         fallbackWidth: Int = FALLBACK_CANVAS_WIDTH,
         fallbackHeight: Int = FALLBACK_CANVAS_HEIGHT,
+        tier: RamTier = RamTier.RAM_2G,
     ): MemoryBudgetResult {
         val safeAvail = availMemBytes.coerceAtLeast(0L)
         val safeLargeBytes = largeMemoryClassMb.coerceAtLeast(16).toLong() * MIB
 
         val availCap = (safeAvail.toDouble() * AVAIL_MEM_FACTOR).toLong()
         val largeCap = (safeLargeBytes.toDouble() * LARGE_CLASS_FACTOR).toLong()
-        val totalCeiling = min(MAX_BUDGET_BYTES, min(availCap, largeCap))
+        val totalCeiling = min(tier.maxBudgetBytes, min(availCap, largeCap))
 
         val remainingAfterApp = (totalCeiling - appBaselineBytes.coerceAtLeast(0L) - DISPLAY_BUFFERS_BYTES)
             .coerceAtLeast(0L)
 
-        val gpu2048 = gpuTextureBytesForCanvas(DEFAULT_CANVAS_SIZE, DEFAULT_CANVAS_SIZE)
-        val canUse2048 = remainingAfterApp >= gpu2048 + MIN_ENGINE_BUDGET_BYTES
+        // Plus grande toile du palier dont les textures GPU laissent une réserve suffisante au moteur.
+        val side = tier.canvasSides.firstOrNull { candidate ->
+            val minEngine = if (candidate > DEFAULT_CANVAS_SIZE) HD_MIN_ENGINE_BUDGET_BYTES else MIN_ENGINE_BUDGET_BYTES
+            remainingAfterApp >= gpuTextureBytesForCanvas(candidate, candidate) + minEngine
+        }
 
-        val canvasW = if (canUse2048) DEFAULT_CANVAS_SIZE else fallbackWidth.coerceAtLeast(256)
-        val canvasH = if (canUse2048) DEFAULT_CANVAS_SIZE else fallbackHeight.coerceAtLeast(256)
+        val canvasW = side ?: fallbackWidth.coerceAtLeast(256)
+        val canvasH = side ?: fallbackHeight.coerceAtLeast(256)
         val gpuBytes = gpuTextureBytesForCanvas(canvasW, canvasH)
 
         val engineBudget = (remainingAfterApp - gpuBytes).coerceAtLeast(MIN_ENGINE_BUDGET_BYTES)
@@ -71,6 +82,7 @@ object MemoryBudget {
             engineBudgetBytes = engineBudget,
             canvasWidth = canvasW,
             canvasHeight = canvasH,
+            tier = tier,
         )
     }
 
@@ -78,6 +90,7 @@ object MemoryBudget {
         context: Context,
         screenWidthPx: Int = FALLBACK_CANVAS_WIDTH,
         screenHeightPx: Int = FALLBACK_CANVAS_HEIGHT,
+        deviceClass: DeviceClass? = DeviceProfile.resolvedClass(),
     ): MemoryBudgetResult {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val memInfo = ActivityManager.MemoryInfo()
@@ -97,6 +110,7 @@ object MemoryBudget {
             appBaselineBytes = measuredBaseline,
             fallbackWidth = screenWidthPx,
             fallbackHeight = screenHeightPx,
+            tier = RamTier.forDevice(memInfo.totalMem, deviceClass),
         )
     }
 

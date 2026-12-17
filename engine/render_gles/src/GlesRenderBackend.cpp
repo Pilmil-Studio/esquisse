@@ -283,6 +283,10 @@ public:
     void setSelectionActive(bool active) override;
     void setSelectionTile(int tx, int ty, const std::uint8_t* cov) override;
 
+    void setSelectionVeil(float alpha) override;
+    void setVeilTile(int tx, int ty, const std::uint8_t* cov) override;
+    void setVeilTransform(const float m[6]) override;
+
     bool liftedBegin(int originX, int originY, int texW, int texH, int texel) override;
     void liftedUploadRect(int x, int y, int w, int h, const std::uint8_t* rgba) override;
     void liftedSetTransform(const float m[6]) override;
@@ -404,6 +408,16 @@ private:
     GLint dirHasSelLoc_ = -1, dirSelTexLoc_ = -1;
     GLint presCanHasSelLoc_ = -1, presCanSelTexLoc_ = -1;
     GLint presDabsHasSelLoc_ = -1, presDabsSelTexLoc_ = -1;
+
+    // Voile hors sélection : couverture R8 pleine toile propre au voile (allouée seulement tant qu'il est actif), lue par
+    // texelFetch dans present(). veilXform_ : la couverture suit une transformation affine (inverse dans veilInv_).
+    GLuint veilTex_ = 0;
+    GLuint veilFbo_ = 0;
+    float veilAlpha_ = 0.0f;
+    bool veilXform_ = false;
+    float veilInv_[6] = {1, 0, 0, 1, 0, 0};
+    GLint presCanVeilModeLoc_ = -1, presCanVeilTexLoc_ = -1, presCanVeilAlphaLoc_ = -1;
+    GLint presCanVeilInvLoc_ = -1, presCanVeilInvTLoc_ = -1;
 
     // Aperçu de transformation (v3) : texture réduite du contenu soulevé, lue par texelFetch dans present()
     GLuint liftTex_ = 0;
@@ -756,6 +770,11 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     dirSelTexLoc_ = glGetUniformLocation(stampDirectProg_, "uSelTex");
     presCanHasSelLoc_ = glGetUniformLocation(presentCanvasProg_, "uHasSel");
     presCanSelTexLoc_ = glGetUniformLocation(presentCanvasProg_, "uSelTex");
+    presCanVeilModeLoc_ = glGetUniformLocation(presentCanvasProg_, "uVeilMode");
+    presCanVeilTexLoc_ = glGetUniformLocation(presentCanvasProg_, "uVeilTex");
+    presCanVeilAlphaLoc_ = glGetUniformLocation(presentCanvasProg_, "uVeilAlpha");
+    presCanVeilInvLoc_ = glGetUniformLocation(presentCanvasProg_, "uVeilInv");
+    presCanVeilInvTLoc_ = glGetUniformLocation(presentCanvasProg_, "uVeilInvT");
     presDabsClipBaseTexLoc_ = glGetUniformLocation(presentDabsProg_, "uClipBaseTex");
     presDabsActiveClippedLoc_ = glGetUniformLocation(presentDabsProg_, "uActiveClipped");
     presDabsHasClipBaseTexLoc_ = glGetUniformLocation(presentDabsProg_, "uHasClipBaseTex");
@@ -1061,6 +1080,10 @@ void GlesRenderBackendImpl::release() {
     delFbo(selFbo_);
     delTex(selTex_);
     selActive_ = false;
+    delFbo(veilFbo_);
+    delTex(veilTex_);
+    veilAlpha_ = 0.0f;
+    veilXform_ = false;
 
     delTex(belowTex_);
     delTex(activeTex_);
@@ -1223,6 +1246,91 @@ void GlesRenderBackendImpl::setSelectionTile(int tx, int ty, const std::uint8_t*
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glBindTexture(GL_TEXTURE_2D, 0);
     checkGlError("setSelectionTile");
+}
+
+void GlesRenderBackendImpl::setSelectionVeil(float alpha) {
+    if (!ready_) {
+        return;
+    }
+    if (!(alpha > 0.0f)) {   // inclut NaN
+        if (veilTex_ != 0) {
+            glDeleteFramebuffers(1, &veilFbo_);
+            glDeleteTextures(1, &veilTex_);
+            veilFbo_ = 0;
+            veilTex_ = 0;
+        }
+        veilAlpha_ = 0.0f;
+        veilXform_ = false;
+        return;
+    }
+    if (veilTex_ == 0) {
+        // Tuiles jamais fournies = couverture 0 : tout est voilé tant que le moteur n'a rien envoyé.
+        ScopedFboViewport scoped;
+        if (!createRenderTarget(veilTex_, veilFbo_, GL_R8, GL_RED, GL_UNSIGNED_BYTE, canvasW_, canvasH_, GL_NEAREST)) {
+            veilTex_ = 0;
+            veilFbo_ = 0;
+            veilAlpha_ = 0.0f;
+            return;
+        }
+    }
+    veilAlpha_ = std::min(alpha, 1.0f);
+    checkGlError("setSelectionVeil");
+}
+
+void GlesRenderBackendImpl::setVeilTile(int tx, int ty, const std::uint8_t* cov) {
+    if (!ready_ || veilTex_ == 0) {
+        return;
+    }
+    const int baseX = tx * kTileSize;
+    const int baseY = ty * kTileSize;
+    const CanvasRect clipped = clipToCanvas(CanvasRect{baseX, baseY, baseX + kTileSize, baseY + kTileSize});
+    if (clipped.empty()) {
+        return;
+    }
+    const int copyW = clipped.x1 - clipped.x0;
+    const int copyH = clipped.y1 - clipped.y0;
+    const int localX = clipped.x0 - baseX;
+    const int localY = clipped.y0 - baseY;
+    clipScratch_.assign(static_cast<std::size_t>(copyW) * static_cast<std::size_t>(copyH), 0);
+    if (cov != nullptr) {
+        for (int row = 0; row < copyH; ++row) {
+            std::memcpy(clipScratch_.data() + static_cast<std::size_t>(row) * static_cast<std::size_t>(copyW),
+                        cov + static_cast<std::size_t>(localY + row) * static_cast<std::size_t>(kTileSize) +
+                            static_cast<std::size_t>(localX),
+                        static_cast<std::size_t>(copyW));
+        }
+    }
+    glBindTexture(GL_TEXTURE_2D, veilTex_);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, clipped.x0, clipped.y0, copyW, copyH,
+                    GL_RED, GL_UNSIGNED_BYTE, clipScratch_.data());
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    checkGlError("setVeilTile");
+}
+
+void GlesRenderBackendImpl::setVeilTransform(const float m[6]) {
+    if (m == nullptr) {
+        veilXform_ = false;
+        return;
+    }
+    const double a = m[0], b = m[1], c = m[2], d = m[3], tx = m[4], ty = m[5];
+    const double det = a * d - b * c;
+    if (!std::isfinite(det) || std::abs(det) < 1e-12) {
+        // Matrice non inversible : le contenu est masqué, donc rien n'est « dans » la sélection.
+        veilInv_[0] = veilInv_[1] = veilInv_[2] = veilInv_[3] = 0.0f;
+        veilInv_[4] = veilInv_[5] = -1.0e6f;
+        veilXform_ = true;
+        return;
+    }
+    const double ia = d / det, ib = -b / det, ic = -c / det, id = a / det;
+    veilInv_[0] = static_cast<float>(ia);
+    veilInv_[1] = static_cast<float>(ib);
+    veilInv_[2] = static_cast<float>(ic);
+    veilInv_[3] = static_cast<float>(id);
+    veilInv_[4] = static_cast<float>(-(ia * tx + ic * ty));
+    veilInv_[5] = static_cast<float>(-(ib * tx + id * ty));
+    veilXform_ = true;
 }
 
 void GlesRenderBackendImpl::beginStroke(const StrokeStyle& style) {
@@ -2644,6 +2752,20 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
     glUniform4f(presCanInvView2x2Loc_, invViewRow[0], invViewRow[1], invViewRow[3], invViewRow[4]);
     bindSelection(presCanHasSelLoc_, presCanSelTexLoc_);
 
+    // Voile hors sélection : mode 1 (zoom >= 1 : couverture au pixel de toile, bord net), 2 (zoom < 1 : bilinéaire,
+    // pas de crénelage), 3 (aperçu de transformation affine : bilinéaire après M⁻¹).
+    const bool drawVeil = (veilTex_ != 0 && veilAlpha_ > 0.0f);
+    glUniform1i(presCanVeilModeLoc_, drawVeil ? (veilXform_ ? 3 : (zoom >= 1.0f - 1e-4f ? 1 : 2)) : 0);
+    glUniform1i(presCanVeilTexLoc_, 8);
+    if (drawVeil) {
+        glUniform1f(presCanVeilAlphaLoc_, veilAlpha_);
+        glUniform4f(presCanVeilInvLoc_, veilInv_[0], veilInv_[1], veilInv_[2], veilInv_[3]);
+        glUniform2f(presCanVeilInvTLoc_, veilInv_[4], veilInv_[5]);
+        glActiveTexture(GL_TEXTURE8);
+        glBindTexture(GL_TEXTURE_2D, veilTex_);
+        glActiveTexture(GL_TEXTURE0);
+    }
+
     const bool drawLift = (liftTex_ != 0 && liftDrawn_);
     glUniform1i(presCanHasLiftLoc_, drawLift ? 1 : 0);
     if (drawLift) {
@@ -2710,7 +2832,7 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
     }
 
     glBindVertexArray(0);
-    for (int unit = 7; unit >= 0; --unit) {
+    for (int unit = 8; unit >= 0; --unit) {
         glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + unit));
         glBindTexture(GL_TEXTURE_2D, 0);
     }

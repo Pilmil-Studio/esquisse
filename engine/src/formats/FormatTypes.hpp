@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -18,25 +19,28 @@ inline constexpr std::uint32_t kMaxImageDimension = 16384u;
 /// Couleur papier chaude par défaut (#F7F4EE, 0xRRGGBB).
 inline constexpr std::uint32_t kDefaultPaperRgb = 0xF7F4EEu;
 
-/// Modes de fusion d'échange (OpenRaster / PSD).
-/// Le moteur n'en exécute qu'un sous-ensemble à l'écran ; la correspondance se fait côté moteur.
+/// Modes de fusion d'échange (OpenRaster / PSD), évolution 19 §3.4.
+/// Les valeurs sont celles des constantes ES_BLEND_* du contrat C.
+/// Le moteur fait la correspondance de son côté.
 enum class FileBlendMode {
     Normal = 0,
-    Multiply,
-    Screen,
-    Overlay,
-    Darken,
-    Lighten,
-    ColorDodge,
-    ColorBurn,
-    HardLight,
-    SoftLight,
-    Difference,
-    Exclusion,
-    Hue,
-    Saturation,
-    Color,
-    Luminosity
+    Multiply = 1,
+    Screen = 2,
+    Overlay = 3,
+    Darken = 4,
+    Lighten = 5,
+    ColorDodge = 6,
+    Add = 7,
+    SoftLight = 8,
+    Hue = 9,
+    Color = 10,
+    ColorBurn = 11,
+    HardLight = 12,
+    Difference = 13,
+    Exclusion = 14,
+    Saturation = 15,
+    Luminosity = 16,
+    PassThrough = 32  ///< « Transmettre » : groupes seulement.
 };
 
 /// Codes d'erreur des codecs de fichiers.
@@ -86,6 +90,68 @@ public:
     virtual ~TileSink() = default;
     virtual void writeTile(int tx, int ty, const std::uint8_t* rgbaPremul) = 0;
 };
+
+/// Masque de fusion 8 bits à exporter (255 = révélé, 0 = caché), en coordonnées de toile.
+struct MaskExport {
+    bool present = false;
+    bool enabled = true;
+    std::uint8_t defaultValue = 255;  ///< Valeur hors du rectangle.
+    /// Union alignée sur les tuiles des tuiles de masque allouées ; rectangle nul = aucune tuile.
+    int left = 0;
+    int top = 0;
+    int right = 0;
+    int bottom = 0;
+    /// Remplit la tuile de toile (tx, ty) : 256×256 octets. Appelée seulement pour les tuiles qui
+    /// recoupent le rectangle. Retourne false uniquement en cas d'erreur.
+    std::function<bool(int tx, int ty, std::uint8_t* gray256x256)> readTile;
+
+    bool hasRect() const noexcept { return right > left && bottom > top; }
+    bool valid() const noexcept { return !present || !hasRect() || static_cast<bool>(readTile); }
+};
+
+/// Destination des tuiles de masque 8 bits (256×256 octets, coordonnées de toile).
+class MaskSink {
+public:
+    virtual ~MaskSink() = default;
+    virtual void writeMaskTile(int tx, int ty, const std::uint8_t* gray256x256) = 0;
+};
+
+/// Copie la zone [x0, x0 + w) × [y0, y0 + h) de la toile dans `out` (w × h octets).
+/// Hors du rectangle du masque : `defaultValue`. `scratch` sert de tampon de tuile.
+inline bool readMaskRegion(const MaskExport& mask, int x0, int y0, int w, int h,
+                           std::uint8_t* out, std::vector<std::uint8_t>& scratch) {
+    std::memset(out, mask.defaultValue, static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
+    const int rx0 = std::max({x0, mask.left, 0});
+    const int ry0 = std::max({y0, mask.top, 0});
+    const int rx1 = std::min(x0 + w, mask.right);
+    const int ry1 = std::min(y0 + h, mask.bottom);
+    if (rx0 >= rx1 || ry0 >= ry1) {
+        return true;
+    }
+    if (!mask.readTile) {
+        return false;
+    }
+    constexpr int kSide = static_cast<int>(kTileWidth);
+    scratch.resize(kTilePixels);
+    for (int ty = ry0 / kSide; ty <= (ry1 - 1) / kSide; ++ty) {
+        for (int tx = rx0 / kSide; tx <= (rx1 - 1) / kSide; ++tx) {
+            if (!mask.readTile(tx, ty, scratch.data())) {
+                return false;
+            }
+            const int cx0 = std::max(rx0, tx * kSide);
+            const int cx1 = std::min(rx1, (tx + 1) * kSide);
+            const int cy1 = std::min(ry1, (ty + 1) * kSide);
+            for (int cy = std::max(ry0, ty * kSide); cy < cy1; ++cy) {
+                std::memcpy(out + static_cast<std::size_t>(cy - y0) * static_cast<std::size_t>(w) +
+                                static_cast<std::size_t>(cx0 - x0),
+                            scratch.data() + static_cast<std::size_t>(cy - ty * kSide) * kTileWidth +
+                                static_cast<std::size_t>(cx0 - tx * kSide),
+                            static_cast<std::size_t>(cx1 - cx0));
+            }
+        }
+    }
+    return true;
+}
 
 /// Flux d'octets séquentiel en lecture.
 class SequentialSource {

@@ -129,6 +129,8 @@ fun GalleryScreen(
     thumbVersion: Int,
     onThumbnailGenerated: () -> Unit = {},
     onSelectCarnet: (String) -> Unit,
+    /** Second appui sur le carnet déjà choisi : rouvrir son feuillet actif (dernier ouvert, repli vers l'original). */
+    onResumeCarnet: (String) -> Unit = {},
     onOpenFeuillet: (FeuilletEntry) -> Unit,
     onCreateQuickFeuillet: (carnetId: String, widthPx: Int, heightPx: Int) -> Unit,
     onCreateCustomFeuillet: (
@@ -490,7 +492,13 @@ fun GalleryScreen(
                         carnet = carnet,
                         selected = selected,
                         shortWindow = shortWindow,
-                        onSelect = { onSelectCarnet(carnet.meta.id) },
+                        onSelect = {
+                            if (selected && carnet.feuillets.isNotEmpty()) {
+                                onResumeCarnet(carnet.meta.id)
+                            } else {
+                                onSelectCarnet(carnet.meta.id)
+                            }
+                        },
                         onRename = { carnetToRename = carnet },
                         onDuplicate = { onDuplicateCarnet(carnet.meta.id) },
                         onBackupPilmil = {

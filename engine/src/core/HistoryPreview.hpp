@@ -5,8 +5,11 @@
 #include <list>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
+#include "brush/BrushParams.hpp"
+#include "core/RecordCodec.hpp"
 #include "core/RenderBackend.hpp"
 #include "doc/journal.hpp"
 #include "esquisse_engine.h"
@@ -73,6 +76,43 @@ private:
     struct Snapshot;
     struct SnapTile;
 
+    // Index borné des traits récents (gomme de traits sur la toile). Construit à partir du journal chargé, invalidé
+    // dès que celui-ci change. Au plus kStrokeIndexSteps étapes ; chaque entrée est rangée par calque et par tuile de
+    // toile (liste d'indices, au plus kStrokeIndexMaxTilesPerEntry tuiles par entrée, au-delà : liste « large »).
+    // Mémoire : quelques dizaines d'entrées de 64 octets plus au plus 64 × 64 indices de 2 octets.
+    static constexpr std::size_t kStrokeIndexSteps = 64;
+    static constexpr int kStrokeIndexMaxTilesPerEntry = 64;
+    static constexpr float kStrokeIndexMaxTolerance = 24.f;
+
+    enum class IndexKind : std::uint8_t {
+        Stroke,   // trait de peinture que le repérage sait reconstruire
+        Blocker,  // trait qui modifie les pixels existants (gomme, estompe, aquarelle...) : gêne seulement sous son emprise
+    };
+    struct IndexEntry {
+        std::uint32_t step = 0;          // étape de la frise (1 = la première)
+        std::uint32_t layerId = 0;
+        IndexKind kind = IndexKind::Stroke;
+        float minX = 0.f, minY = 0.f, maxX = 0.f, maxY = 0.f;   // emprise, portée du pinceau comprise, sans tolérance
+        std::size_t beginIdx = 0;        // indice du STROKE_BEGIN dans records_
+        std::size_t endIdx = 0;          // indice du STROKE_END (exclu : fin de l'étape)
+        float arc = 0.f;
+    };
+    struct StrokeIndex {
+        bool valid = false;
+        std::int64_t journalSize = -1;
+        std::size_t recordCount = 0;
+        std::uint64_t lastSeq = 0;
+        std::vector<IndexEntry> entries;                                     // du plus ancien au plus récent
+        std::unordered_map<std::uint64_t, std::vector<std::uint16_t>> tiles;  // (calque, tuile) -> indices d'entrées
+        std::unordered_map<std::uint32_t, std::vector<std::uint16_t>> wide;   // calque -> entrées trop larges
+        std::unordered_map<std::uint32_t, std::uint32_t> barrier;             // calque (0 = tous) -> dernière étape infranchissable
+    };
+
+    void rebuildStrokeIndex();
+    bool decodeStrokeEntry(const IndexEntry& entry, StrokeBeginPayload& stroke, std::vector<BrushSample>& samples,
+                           float& arc, float& maxSegment);
+    bool strokeHitsPoint(const IndexEntry& entry, float x, float y, float tolerance, float& arc, bool& unsupported);
+
     int reloadJournalIfChanged();
     std::uint32_t selectiveUndoTarget(int step, std::size_t& startIdx);
     bool takeSnapshot(int step, std::size_t idx);
@@ -104,6 +144,8 @@ private:
     std::vector<std::unique_ptr<Snapshot>> snapshots_;   // triés par étape croissante ; [0] = étape 0
     int stride_ = kInitialStride;
     std::size_t peakBytes_ = 0;
+
+    StrokeIndex strokeIndex_;            // gomme de traits sur la toile (voir rebuildStrokeIndex)
 
     std::list<Thumb> thumbs_;            // tête = plus récent
     std::size_t thumbBytes_ = 0;

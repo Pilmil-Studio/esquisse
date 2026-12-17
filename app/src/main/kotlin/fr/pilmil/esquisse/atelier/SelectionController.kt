@@ -17,6 +17,20 @@ import kotlin.math.sin
 
 enum class SelectionShape { LASSO, RECT, ELLIPSE, WAND }
 
+/**
+ * Miroir du contenu en transformation autour du centre du cadre, l'axe restant vertical ([vertical] = faux) ou
+ * horizontal ([vertical] = vrai) **à l'écran**, quelle que soit la rotation [viewRotationRad] de la vue.
+ *
+ * En toile, le miroir d'axe vertical à l'écran est le miroir d'axe vertical de la toile suivi d'une rotation de
+ * −2 × l'angle de la vue (sans cette rotation, une vue tournée de 90° retournait le contenu dans l'autre sens).
+ * Le miroir de vue (symétrie gauche-droite de l'affichage) ne change rien : il commute avec ce miroir.
+ */
+internal fun TransformGesture.mirrorOnScreen(vertical: Boolean, viewRotationRad: Float) {
+    if (vertical) mirrorVertical() else mirrorHorizontal()
+    val twist = -2.0 * viewRotationRad
+    if (twist != 0.0) pinch(centerX, centerY, centerX, centerY, 1.0, twist)
+}
+
 /** Contour du lasso en cours de tracé, en coordonnées de toile ; [version] fait redessiner l'aperçu. */
 class LassoTrace {
     private var xy = FloatArray(512)
@@ -455,20 +469,16 @@ class SelectionController(
         if (transform != null) commitTransform()
     }
 
-    fun mirrorHorizontal() {
-        if (meshMode) return
-        transform?.let {
-            it.mirrorHorizontal()
-            pushUpdate()
-        }
-    }
+    fun mirrorHorizontal() = flipOnScreen(vertical = false)
 
-    fun mirrorVertical() {
+    fun mirrorVertical() = flipOnScreen(vertical = true)
+
+    /** Miroir « à l'écran » : l'axe suit l'écran, pas la toile, donc la rotation de la vue compte. */
+    private fun flipOnScreen(vertical: Boolean) {
         if (meshMode) return
-        transform?.let {
-            it.mirrorVertical()
-            pushUpdate()
-        }
+        val g = transform ?: return
+        g.mirrorOnScreen(vertical, view.currentTransform.rotationRad)
+        pushUpdate()
     }
 
     private fun pushMeshUpdate() {

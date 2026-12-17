@@ -38,9 +38,34 @@ PixelKind classifyPixels(const std::uint8_t* pixels, std::uint32_t& outColor) no
     return first == 0 ? PixelKind::Empty : PixelKind::Uniform;
 }
 
+// Tuile de masque 8 bits : uniforme si tous les octets sont égaux (la valeur 0 comprise).
+bool classifyMaskBytes(const std::uint8_t* pixels, std::uint32_t& outValue) noexcept {
+    const std::uint8_t first = pixels[0];
+    std::uint64_t pattern = 0;
+    std::memset(&pattern, first, sizeof(pattern));
+    static_assert(kMaskTileBytes % sizeof(std::uint64_t) == 0, "tuile de masque multiple de 8 octets");
+    for (std::size_t i = 0; i < kMaskTileBytes; i += sizeof(std::uint64_t)) {
+        std::uint64_t word = 0;
+        std::memcpy(&word, pixels + i, sizeof(word));
+        if (word != pattern) {
+            return false;
+        }
+    }
+    outValue = first;
+    return true;
+}
+
 void fillUniformPixels(std::uint8_t* out, std::uint32_t color) noexcept {
     for (std::size_t i = 0; i < kTilePixels; ++i) {
         std::memcpy(out + i * 4, &color, sizeof(color));
+    }
+}
+
+void fillUniformTile(TileKey key, std::uint8_t* out, std::uint32_t value) noexcept {
+    if (tileBytes(key) == kMaskTileBytes) {
+        std::memset(out, static_cast<int>(value & 0xFFu), kMaskTileBytes);
+    } else {
+        fillUniformPixels(out, value);
     }
 }
 
@@ -206,6 +231,8 @@ void TileStore::adjustStateCount(TileState s, std::ptrdiff_t delta) noexcept {
 
 void TileStore::publishMemoryStats() noexcept {
     atomicCounters_.poolUsed.store(pool_.used(), std::memory_order_relaxed);
+    atomicCounters_.hotBytes.store(pool_.tileBytesInUse(), std::memory_order_relaxed);
+    atomicCounters_.poolReservedBytes.store(pool_.reservedBytes(), std::memory_order_relaxed);
     atomicCounters_.arenaBytes.store(arena_.usedBytes(), std::memory_order_relaxed);
 }
 
@@ -221,7 +248,7 @@ void TileStore::releaseBacking(std::uint32_t idx) noexcept {
         break;
     case TileState::Hot:
         removeLru(hotLru_, idx);
-        pool_.release(e.hotSlot);
+        pool_.release(e.hotSlot, tileBytes(e.key));
         e.hotSlot = nullptr;
         break;
     case TileState::Warm:
@@ -244,23 +271,44 @@ void TileStore::releaseBacking(std::uint32_t idx) noexcept {
     }
 }
 
+std::uint8_t* TileStore::acquireHotSlot(std::size_t bytes) {
+    std::uint8_t* slot = pool_.acquire(bytes);
+    // Une tuile de 256 Ko peut exiger de libérer plusieurs tuiles de 64 Ko ; avec une seule taille, un tour suffit.
+    while (slot == nullptr && evictOneHotToWarm()) {
+        slot = pool_.acquire(bytes);
+    }
+    return slot;
+}
+
+void TileStore::erase(TileKey key) {
+    const std::uint32_t idx = findEntry(key);
+    if (idx == kInvalidIndex) {
+        return;
+    }
+    releaseBacking(idx);
+    TileEntry& e = entries_[idx];
+    if (e.pinCount == 0 && !e.gpuPending) {
+        destroyEntry(idx);
+    }
+    publishMemoryStats();
+}
+
 void TileStore::write(TileKey key, const std::uint8_t* pixels) {
     assert(pixels != nullptr);
 
+    const std::size_t bytes = tileBytes(key);
     std::uint32_t uniformColor = 0;
-    const PixelKind kind = classifyPixels(pixels, uniformColor);
+    PixelKind kind = PixelKind::Mixed;
+    if (bytes == kMaskTileBytes) {
+        // Masque 8 bits : l'octet 0 est une valeur (caché), pas une absence ; jamais Empty.
+        kind = classifyMaskBytes(pixels, uniformColor) ? PixelKind::Uniform : PixelKind::Mixed;
+    } else {
+        kind = classifyPixels(pixels, uniformColor);
+    }
     std::uint32_t idx = findEntry(key);
 
     if (kind == PixelKind::Empty) {
-        if (idx == kInvalidIndex) {
-            return;
-        }
-        releaseBacking(idx);
-        TileEntry& e = entries_[idx];
-        if (e.pinCount == 0 && !e.gpuPending) {
-            destroyEntry(idx);
-        }
-        publishMemoryStats();
+        erase(key);
         return;
     }
 
@@ -285,7 +333,7 @@ void TileStore::write(TileKey key, const std::uint8_t* pixels) {
 
     // Tuile mixte : réutiliser directement l'emplacement HOT si déjà HOT.
     if (idx != kInvalidIndex && entries_[idx].backingState == TileState::Hot) {
-        std::memcpy(entries_[idx].hotSlot, pixels, kTileBytes);
+        std::memcpy(entries_[idx].hotSlot, pixels, bytes);
         touchLru(hotLru_, idx);
         return;
     }
@@ -294,10 +342,7 @@ void TileStore::write(TileKey key, const std::uint8_t* pixels) {
         releaseBacking(idx);
     }
 
-    std::uint8_t* slot = pool_.acquire();
-    if (slot == nullptr && evictOneHotToWarm()) {
-        slot = pool_.acquire();
-    }
+    std::uint8_t* slot = acquireHotSlot(bytes);
 
     if (idx == kInvalidIndex) {
         idx = createEntry(key);
@@ -307,13 +352,13 @@ void TileStore::write(TileKey key, const std::uint8_t* pixels) {
     const TileState oldEff = effectiveState(e);
 
     if (slot != nullptr) {
-        std::memcpy(slot, pixels, kTileBytes);
+        std::memcpy(slot, pixels, bytes);
         e.hotSlot = slot;
         e.backingState = TileState::Hot;
         pushBackLru(hotLru_, idx);
     } else {
         // Repli si le pool est saturé de tuiles épinglées ou GPU_PENDING : stockage WARM.
-        e.warmBlock = arena_.store(pixels);
+        e.warmBlock = arena_.store(pixels, bytes);
         e.backingState = TileState::Warm;
         pushBackLru(warmLru_, idx);
     }
@@ -332,22 +377,23 @@ void TileStore::write(TileKey key, const std::uint8_t* pixels) {
 
 bool TileStore::read(TileKey key, std::uint8_t* out) {
     assert(out != nullptr);
+    const std::size_t bytes = tileBytes(key);
     const std::uint32_t idx = findEntry(key);
     if (idx == kInvalidIndex) {
-        std::memset(out, 0, kTileBytes);
+        std::memset(out, 0, bytes);
         return true;
     }
 
     TileEntry& e = entries_[idx];
     switch (e.backingState) {
     case TileState::Empty:
-        std::memset(out, 0, kTileBytes);
+        std::memset(out, 0, bytes);
         return true;
     case TileState::Uniform:
-        fillUniformPixels(out, e.uniformColor);
+        fillUniformTile(key, out, e.uniformColor);
         return true;
     case TileState::Hot:
-        std::memcpy(out, e.hotSlot, kTileBytes);
+        std::memcpy(out, e.hotSlot, bytes);
         touchLru(hotLru_, idx);
         return true;
     case TileState::Warm: {
@@ -362,7 +408,7 @@ bool TileStore::read(TileKey key, std::uint8_t* out) {
         if (!coldStorage_->get(e.coldHandle, coldReadScratch_)) {
             return false;
         }
-        return CompressedArena::decompressPayload(coldReadScratch_, out);
+        return CompressedArena::decompressPayload(coldReadScratch_, out, bytes);
     case TileState::GpuPending:
         assert(false);
         return false;
@@ -404,9 +450,11 @@ TileStore::SnapshotSource TileStore::snapshotSource(TileKey key,
     case TileState::GpuPending:
         return SnapshotSource::Failed;
     }
-    // Même contrôle que decompressPayload : brut de kTileBytes, ou bloc LZ4 d'au plus 128 Ko.
-    if (payload.size() == kTileBytes ||
-        (!payload.empty() && payload.size() <= CompressedArena::kClassSizes[4])) {
+    // Même contrôle que decompressPayload : brut de tileBytes(key), ou bloc LZ4 (au plus 128 Ko pour une tuile
+    // RGBA ; une tuile de masque n'est compressée que si le bloc est plus petit qu'elle).
+    const std::size_t bytes = tileBytes(key);
+    const std::size_t maxBlock = bytes == kTileBytes ? CompressedArena::kClassSizes[4] : bytes;
+    if (payload.size() == bytes || (!payload.empty() && payload.size() <= maxBlock)) {
         return SnapshotSource::Payload;
     }
     payload.clear();
@@ -480,8 +528,9 @@ void TileStore::demoteHotEntryToWarm(std::uint32_t idx) {
 
     const TileState oldEff = effectiveState(e);
     removeLru(hotLru_, idx);
-    ArenaBlock block = arena_.store(e.hotSlot);
-    pool_.release(e.hotSlot);
+    const std::size_t bytes = tileBytes(e.key);
+    ArenaBlock block = arena_.store(e.hotSlot, bytes);
+    pool_.release(e.hotSlot, bytes);
     e.hotSlot = nullptr;
     e.warmBlock = std::move(block);
     e.backingState = TileState::Warm;
@@ -610,7 +659,10 @@ TileState TileStore::state(TileKey key) const noexcept {
 TileStoreStats TileStore::stats() const noexcept {
     TileStoreStats out;
     out.poolUsed = atomicCounters_.poolUsed.load(std::memory_order_relaxed);
+    out.hotBytes = atomicCounters_.hotBytes.load(std::memory_order_relaxed);
+    out.poolReservedBytes = atomicCounters_.poolReservedBytes.load(std::memory_order_relaxed);
     out.poolTotal = atomicCounters_.poolTotal.load(std::memory_order_relaxed);
+    out.poolBudgetBytes = out.poolTotal * kTileBytes;
     out.arenaBytes = atomicCounters_.arenaBytes.load(std::memory_order_relaxed);
     out.tilesEmpty = atomicCounters_.byState[static_cast<std::size_t>(TileState::Empty)].load(std::memory_order_relaxed);
     out.tilesUniform = atomicCounters_.byState[static_cast<std::size_t>(TileState::Uniform)].load(std::memory_order_relaxed);

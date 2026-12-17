@@ -38,6 +38,7 @@ class LibraryRepository(
     }
 
     private fun listFeuillets(carnetDir: File): List<FeuilletEntry> {
+        recoverPendingAdoption(carnetDir)
         val dirs = carnetDir.listFiles { f -> f.isDirectory && !f.name.startsWith(".") }
             ?: return emptyList()
         return dirs.map { feuilletDir ->
@@ -97,6 +98,7 @@ class LibraryRepository(
     fun duplicateCarnet(carnetId: String, copySuffix: String = "copie"): CarnetEntry? {
         val srcDir = File(carnetsRoot, carnetId)
         if (!srcDir.isDirectory) return null
+        recoverPendingAdoption(srcDir)
         val srcMeta = readCarnetMeta(srcDir)
         val newId = uniqueId("carnet", carnetsRoot)
         val dstDir = File(carnetsRoot, newId)
@@ -233,6 +235,36 @@ class LibraryRepository(
         val current = readFeuilletMeta(dir)
         writeFeuilletMeta(dir, current.copy(updatedAtMs = now))
         touchCarnet(carnetDir, now)
+        setActiveFeuillet(carnetId, feuilletId)
+    }
+
+    // ---- Feuillet actif du carnet ----
+
+    /** Identifiant du dernier feuillet ouvert ou adopté du carnet, ou null s'il n'a jamais été enregistré. */
+    fun readActiveSheetId(carnetId: String): String? = readActiveSheetId(File(carnetsRoot, carnetId))
+
+    private fun readActiveSheetId(carnetDir: File): String? =
+        runCatching {
+            File(carnetDir, ACTIVE_SHEET_FILE).takeIf { it.isFile }?.readText(Charsets.UTF_8)?.trim()
+        }.getOrNull()?.takeIf { it.isNotEmpty() }
+
+    /** Retient [feuilletId] comme feuillet (original ou variante) à rouvrir pour ce carnet. */
+    fun setActiveFeuillet(carnetId: String, feuilletId: String): Boolean {
+        val carnetDir = File(carnetsRoot, carnetId)
+        if (feuilletId.isEmpty() || File(feuilletId).name != feuilletId || feuilletId.startsWith(".")) return false
+        if (!File(carnetDir, feuilletId).isDirectory) return false
+        atomicWriteText(File(carnetDir, ACTIVE_SHEET_FILE), feuilletId)
+        return true
+    }
+
+    /**
+     * Feuillet à rouvrir pour le carnet : le dernier ouvert ou adopté ; si cette variante a été supprimée,
+     * on revient à l'original (voir [resolveActiveSheet]).
+     */
+    fun activeFeuillet(carnetId: String): FeuilletEntry? {
+        val carnetDir = File(carnetsRoot, carnetId)
+        if (!carnetDir.isDirectory) return null
+        return resolveActiveSheet(readActiveSheetId(carnetDir), listFeuillets(carnetDir))
     }
 
     fun duplicateFeuillet(
@@ -275,6 +307,7 @@ class LibraryRepository(
         // Les variantes d'un feuillet supprimé se rattachent à son propre parent (comme une branche Git dont on
         // supprime l'intermédiaire) ; un décalque qui le visait est retiré.
         val removed = readFeuilletMeta(dir)
+        val wasActive = readActiveSheetId(carnetDir) == feuilletId
         for (other in listFeuillets(carnetDir)) {
             if (other.meta.id == feuilletId) continue
             var m = other.meta
@@ -287,6 +320,11 @@ class LibraryRepository(
         val ok = dir.deleteRecursively()
         if (ok) {
             touchCarnet(carnetDir, clockMs())
+            if (wasActive) {
+                // Repli vers l'original : le parent de la variante supprimée, sinon on laisse `resolveActiveSheet` choisir.
+                val fallback = removed.parentId
+                if (fallback == null || !setActiveFeuillet(carnetId, fallback)) File(carnetDir, ACTIVE_SHEET_FILE).delete()
+            }
         }
         return ok
     }
@@ -302,7 +340,7 @@ class LibraryRepository(
     ): FeuilletEntry {
         val existing = listCarnets()
         val carnet = existing.firstOrNull() ?: createCarnet(defaultCarnetTitle)
-        val firstSheet = carnet.feuillets.firstOrNull()
+        val firstSheet = resolveActiveSheet(readActiveSheetId(carnet.meta.id), carnet.feuillets)
         if (firstSheet != null) return firstSheet
         return createFeuillet(
             carnetId = carnet.meta.id,
@@ -388,38 +426,58 @@ class LibraryRepository(
      * Adopte une variante : elle prend la place de son feuillet d'origine (titre et position dans l'arbre), l'ancien
      * original devient une variante d'elle nommée [previousBranchName]. Rien n'est copié ni perdu : seules les
      * métadonnées changent, l'opération est réversible en adoptant l'autre.
+     *
+     * Deux fichiers changent, donc l'opération est journalisée : le plan complet est écrit atomiquement
+     * (`.adoption.json`) avant toute modification, puis appliqué, puis le journal est supprimé. Après un arrêt
+     * brutal, le plan est rejoué à la prochaine lecture du carnet (application idempotente, valeurs absolues).
      */
-    fun adoptVariant(carnetId: String, variantId: String, previousBranchName: String): Boolean {
+    fun adoptVariant(carnetId: String, variantId: String, previousBranchName: String): Boolean = synchronized(VIEW_LOCK) {
         val carnetDir = File(carnetsRoot, carnetId)
+        recoverPendingAdoption(carnetDir)
         val vDir = File(carnetDir, variantId)
-        if (!vDir.isDirectory) return false
+        if (!vDir.isDirectory) return@synchronized false
         val v = readFeuilletMeta(vDir)
-        val parentId = v.parentId ?: return false
+        val parentId = v.parentId ?: return@synchronized false
         val pDir = File(carnetDir, parentId)
-        if (!pDir.isDirectory) return false
+        if (!pDir.isDirectory) return@synchronized false
         val p = readFeuilletMeta(pDir)
-        val now = clockMs()
-        writeFeuilletMeta(
-            vDir,
-            v.copy(
-                title = p.title,
-                parentId = p.parentId,
-                forkStep = p.forkStep,
-                branchName = p.branchName,
-                updatedAtMs = now,
-            ),
+        val plan = AdoptionPlan(
+            variantId = variantId,
+            parentId = parentId,
+            nowMs = clockMs(),
+            variant = SheetPatch(p.title, p.parentId, p.forkStep, p.branchName),
+            parent = SheetPatch(v.title, variantId, v.forkStep, previousBranchName.trim().take(MAX_BRANCH_NAME).ifEmpty { null }),
         )
-        writeFeuilletMeta(
-            pDir,
-            p.copy(
-                title = v.title,
-                parentId = variantId,
-                forkStep = v.forkStep,
-                branchName = previousBranchName.trim().take(60).ifEmpty { null },
-            ),
-        )
-        touchCarnet(carnetDir, now)
-        return true
+        val journal = File(carnetDir, ADOPTION_JOURNAL)
+        atomicWriteText(journal, SimpleJson.formatObject(plan.toMap()))
+        applyAdoption(carnetDir, plan)
+        journal.delete()
+        true
+    }
+
+    /** Rejoue ou abandonne une adoption interrompue (journal présent) : le carnet retrouve un arbre cohérent. */
+    private fun recoverPendingAdoption(carnetDir: File) {
+        val journal = File(carnetDir, ADOPTION_JOURNAL)
+        if (!journal.isFile) return
+        synchronized(VIEW_LOCK) {
+            if (!journal.isFile) return
+            // Journal illisible : il est écrit atomiquement avant toute modification, rien n'a donc été appliqué.
+            val plan = runCatching {
+                AdoptionPlan.fromMap(SimpleJson.parseObjectOrNull(journal.readText(Charsets.UTF_8)))
+            }.getOrNull()
+            if (plan != null) applyAdoption(carnetDir, plan)
+            journal.delete()
+        }
+    }
+
+    private fun applyAdoption(carnetDir: File, plan: AdoptionPlan) {
+        val vDir = File(carnetDir, plan.variantId)
+        val pDir = File(carnetDir, plan.parentId)
+        if (!vDir.isDirectory || !pDir.isDirectory) return
+        writeFeuilletMeta(vDir, plan.variant.applyTo(readFeuilletMeta(vDir)).copy(updatedAtMs = plan.nowMs))
+        writeFeuilletMeta(pDir, plan.parent.applyTo(readFeuilletMeta(pDir)))
+        touchCarnet(carnetDir, plan.nowMs)
+        setActiveFeuillet(carnetDir.name, plan.variantId)
     }
 
     // ---- Réglages du feuillet (calques verrouillés, timelapse, papier, repères, décalque) ----
@@ -710,10 +768,26 @@ class LibraryRepository(
         const val CARNETS_DIR = "carnets"
         private val VIEW_LOCK = Any()
         private const val VARIANT_DRAFT_PREFIX = ".variante-"
+        private const val ADOPTION_JOURNAL = ".adoption.json"
+        private const val ACTIVE_SHEET_FILE = ".active-sheet"
+        private const val MAX_BRANCH_NAME = 60
         const val META_FILE = "meta.json"
         const val THUMB_FILE = "thumb.png"
         const val DEFAULT_CARNET_TITLE = "My notebook"
         const val DEFAULT_FEUILLET_TITLE = "Sheet 1"
+
+        /**
+         * Feuillet à rouvrir parmi [sheets]. [storedId] présent : ce feuillet. [storedId] absent des feuillets
+         * (variante supprimée) : l'original le plus récent, c'est-à-dire sans parent présent, sinon le plus récent.
+         * Rien d'enregistré : le feuillet le plus récemment modifié.
+         */
+        fun resolveActiveSheet(storedId: String?, sheets: List<FeuilletEntry>): FeuilletEntry? {
+            if (sheets.isEmpty()) return null
+            val byId = sheets.associateBy { it.meta.id }
+            storedId?.let { byId[it] }?.let { return it }
+            val pool = if (storedId == null) sheets else sheets.filter { it.meta.parentId?.let(byId::containsKey) != true }
+            return (pool.ifEmpty { sheets }).maxByOrNull { it.meta.updatedAtMs }
+        }
 
         fun atomicWriteBytes(target: File, bytes: ByteArray) {
             target.parentFile?.mkdirs()
@@ -756,6 +830,59 @@ class LibraryRepository(
                     child.copyTo(target, overwrite = true)
                 }
             }
+        }
+    }
+}
+
+/** Champs d'arbre d'un feuillet écrasés par une adoption (valeurs absolues, donc rejouables). */
+private data class SheetPatch(val title: String, val parentId: String?, val forkStep: Int, val branchName: String?) {
+    fun applyTo(meta: FeuilletMeta): FeuilletMeta =
+        meta.copy(title = title, parentId = parentId, forkStep = forkStep, branchName = branchName)
+
+    fun toMap(): Map<String, Any?> = linkedMapOf<String, Any?>("title" to title, "forkStep" to forkStep).apply {
+        parentId?.let { put("parentId", it) }
+        branchName?.let { put("branchName", it) }
+    }
+
+    companion object {
+        fun fromMap(raw: Any?): SheetPatch? {
+            val map = raw as? Map<*, *> ?: return null
+            return SheetPatch(
+                title = (map["title"] as? String)?.takeIf { it.isNotBlank() } ?: return null,
+                parentId = (map["parentId"] as? String)?.takeIf { it.isNotBlank() },
+                forkStep = ((map["forkStep"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
+                branchName = (map["branchName"] as? String)?.takeIf { it.isNotBlank() },
+            )
+        }
+    }
+}
+
+/** Plan complet d'une adoption de variante, écrit dans le journal avant la première modification. */
+private data class AdoptionPlan(
+    val variantId: String,
+    val parentId: String,
+    val nowMs: Long,
+    val variant: SheetPatch,
+    val parent: SheetPatch,
+) {
+    fun toMap(): Map<String, Any?> = linkedMapOf(
+        "variantId" to variantId,
+        "parentId" to parentId,
+        "nowMs" to nowMs,
+        "variant" to variant.toMap(),
+        "parent" to parent.toMap(),
+    )
+
+    companion object {
+        fun fromMap(map: Map<String, Any?>?): AdoptionPlan? {
+            map ?: return null
+            return AdoptionPlan(
+                variantId = (map["variantId"] as? String)?.takeIf { it.isNotBlank() } ?: return null,
+                parentId = (map["parentId"] as? String)?.takeIf { it.isNotBlank() } ?: return null,
+                nowMs = (map["nowMs"] as? Number)?.toLong() ?: return null,
+                variant = SheetPatch.fromMap(map["variant"]) ?: return null,
+                parent = SheetPatch.fromMap(map["parent"]) ?: return null,
+            )
         }
     }
 }

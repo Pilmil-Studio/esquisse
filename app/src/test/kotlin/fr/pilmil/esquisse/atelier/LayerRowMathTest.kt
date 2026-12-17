@@ -3,6 +3,7 @@ package fr.pilmil.esquisse.atelier
 import fr.pilmil.esquisse.library.LayerFolder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -63,5 +64,37 @@ class LayerRowMathTest {
         assertTrue(LayerRowMath.isNeutral(0.999f))
         assertFalse(LayerRowMath.isNeutral(0.95f))
         assertEquals(100, LayerRowMath.percent(1f))
+    }
+
+    @Test
+    fun liveRefreshIsThrottledButEdgesAlwaysShow() {
+        assertTrue(LayerRowMath.shouldEmitLive(0L, 1_000L, 0.5f))
+        assertFalse(LayerRowMath.shouldEmitLive(1_000L, 1_020L, 0.5f))
+        assertTrue(LayerRowMath.shouldEmitLive(1_000L, 1_000L + LayerRowMath.LIVE_THROTTLE_MS, 0.5f))
+        assertTrue(LayerRowMath.shouldEmitLive(1_000L, 1_001L, 0f))
+        assertTrue(LayerRowMath.shouldEmitLive(1_000L, 1_001L, 1f))
+    }
+
+    @Test
+    fun gestureCommitsOnceOrNotAtAll() {
+        assertNull(LayerRowMath.commitValue(0.5f, 0.5f))
+        assertNull(LayerRowMath.commitValue(0.5f, 0.501f))
+        assertEquals(0.7f, LayerRowMath.commitValue(0.5f, 0.7f)!!, 0f)
+        assertEquals(0f, LayerRowMath.commitValue(0.5f, 0f)!!, 0f)
+    }
+
+    @Test
+    fun dragAcrossRowsGivesDropIndex() {
+        assertEquals(2, LayerRowMath.dropIndex(index = 1, dragPx = 100f, rowPx = 100f, size = 5))
+        assertEquals(1, LayerRowMath.dropIndex(index = 1, dragPx = 40f, rowPx = 100f, size = 5))
+        assertEquals(2, LayerRowMath.dropIndex(index = 1, dragPx = 60f, rowPx = 100f, size = 5))
+        assertEquals(0, LayerRowMath.dropIndex(index = 1, dragPx = -900f, rowPx = 100f, size = 5))
+        assertEquals(4, LayerRowMath.dropIndex(index = 1, dragPx = 900f, rowPx = 100f, size = 5))
+    }
+
+    @Test
+    fun dropIndexHandlesDegenerateInput() {
+        assertEquals(3, LayerRowMath.dropIndex(index = 3, dragPx = 50f, rowPx = 0f, size = 5))
+        assertEquals(0, LayerRowMath.dropIndex(index = 3, dragPx = 50f, rowPx = 100f, size = 0))
     }
 }

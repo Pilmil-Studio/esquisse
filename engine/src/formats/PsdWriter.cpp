@@ -4,6 +4,9 @@
 #include <cstdio>
 #include <cstring>
 
+#include "formats/NodeTree.hpp"
+#include "formats/Premul.hpp"
+
 namespace esquisse::formats {
 
 namespace {
@@ -35,18 +38,6 @@ void writeBe32At(std::FILE* fp, long pos, std::uint32_t v) {
     std::fseek(fp, pos, SEEK_SET);
     writeBe32(fp, v);
     std::fseek(fp, cur, SEEK_SET);
-}
-
-const char* blendModeKey(FileBlendMode m) noexcept {
-    switch (m) {
-    case FileBlendMode::Multiply: return "mul ";
-    case FileBlendMode::Screen:   return "scrn";
-    case FileBlendMode::Overlay:  return "over";
-    case FileBlendMode::Darken:   return "dark";
-    case FileBlendMode::Lighten:  return "lite";
-    case FileBlendMode::Normal:
-    default:                      return "norm";
-    }
 }
 
 // Compression PackBits standard d'une ligne de `len` octets.
@@ -129,6 +120,146 @@ void utf8ToUtf16Be(const std::string& utf8, std::vector<std::uint16_t>& out) {
 }
 
 constexpr int kBandRows = 64;
+constexpr std::size_t kMaxPsdRecords = 32767;
+
+/// Un enregistrement PSD, dans l'ordre du fichier (du bas vers le haut).
+struct Record {
+    enum class Kind { Layer, GroupEnd, GroupHeader };
+    const PsdLayerExport* node;
+    Kind kind;
+};
+
+void appendRecords(const std::vector<PsdLayerExport>& layers, const NodeTree& tree,
+                   const std::vector<int>& nodes, std::vector<Record>& out) {
+    for (const int index : nodes) {
+        const PsdLayerExport& node = layers[static_cast<std::size_t>(index)];
+        if (!node.isGroup) {
+            out.push_back({&node, Record::Kind::Layer});
+            continue;
+        }
+        out.push_back({&node, Record::Kind::GroupEnd});
+        appendRecords(layers, tree, tree.children[static_cast<std::size_t>(index)], out);
+        out.push_back({&node, Record::Kind::GroupHeader});
+    }
+}
+
+struct Rect {
+    int left = 0;
+    int top = 0;
+    int right = 0;
+    int bottom = 0;
+    int width() const { return std::max(0, right - left); }
+    int height() const { return std::max(0, bottom - top); }
+};
+
+/// Rectangle du masque ramené à la toile ; nul s'il est vide (la couleur par défaut suffit).
+Rect maskRect(const MaskExport& mask, int width, int height) {
+    Rect r{std::clamp(mask.left, 0, width), std::clamp(mask.top, 0, height),
+           std::clamp(mask.right, 0, width), std::clamp(mask.bottom, 0, height)};
+    if (r.width() == 0 || r.height() == 0) {
+        return Rect{};
+    }
+    return r;
+}
+
+/// Écrit un canal en RLE PackBits par bandes et renvoie sa longueur dans `len`.
+/// [fillRows] remplit `rows` lignes à partir de `y` (relatif au rectangle), largeur `lw`.
+bool writeChannel(std::FILE* fp, int lw, int lh,
+                  const std::function<bool(int y, int rows, std::uint8_t* out)>& fillRows,
+                  std::uint32_t& len) {
+    const long cStart = std::ftell(fp);
+    writeBe16(fp, 1);                                  // RLE
+    if (lw > 0 && lh > 0) {
+        const long rowLensPos = std::ftell(fp);
+        for (int r = 0; r < lh; ++r) writeBe16(fp, 0); // placeholders
+
+        std::vector<std::uint16_t> rowLens(static_cast<std::size_t>(lh), 0);
+        std::vector<std::uint8_t> band(static_cast<std::size_t>(lw) * static_cast<std::size_t>(kBandRows));
+        std::vector<std::uint8_t> rowPlanar(static_cast<std::size_t>(lw));
+        std::vector<std::uint8_t> rleRow;
+        for (int y = 0; y < lh; y += kBandRows) {
+            const int rows = std::min(kBandRows, lh - y);
+            if (!fillRows(y, rows, band.data())) {
+                return false;
+            }
+            for (int r = 0; r < rows; ++r) {
+                std::memcpy(rowPlanar.data(), band.data() + static_cast<std::size_t>(r) * lw,
+                            static_cast<std::size_t>(lw));
+                packBitsRow(rowPlanar.data(), lw, rleRow);
+                rowLens[static_cast<std::size_t>(y + r)] = static_cast<std::uint16_t>(rleRow.size());
+                std::fwrite(rleRow.data(), 1, rleRow.size(), fp);
+            }
+        }
+        const long cEnd = std::ftell(fp);
+        std::fseek(fp, rowLensPos, SEEK_SET);
+        for (int r = 0; r < lh; ++r) writeBe16(fp, rowLens[static_cast<std::size_t>(r)]);
+        std::fseek(fp, cEnd, SEEK_SET);
+    }
+    len = static_cast<std::uint32_t>(std::ftell(fp) - cStart);
+    return true;
+}
+
+/// Données supplémentaires d'un enregistrement : masque, plages de fusion, noms et `lsct`.
+void writeExtraData(std::FILE* fp, const Record& record, int width, int height) {
+    const PsdLayerExport& l = *record.node;
+    const bool isEnd = record.kind == Record::Kind::GroupEnd;
+    const std::string name = isEnd ? std::string("</Layer group>") : l.name;
+
+    const long extraLenPos = std::ftell(fp);
+    writeBe32(fp, 0);                                  // placeholder extra data length
+
+    if (l.mask.present && !isEnd) {
+        const Rect r = maskRect(l.mask, width, height);
+        writeBe32(fp, 20);                             // layer mask data
+        writeBe32(fp, static_cast<std::uint32_t>(r.top));
+        writeBe32(fp, static_cast<std::uint32_t>(r.left));
+        writeBe32(fp, static_cast<std::uint32_t>(r.bottom));
+        writeBe32(fp, static_cast<std::uint32_t>(r.right));
+        writeU8(fp, l.mask.defaultValue);
+        writeU8(fp, l.mask.enabled ? 0u : 2u);         // bit 1 : masque désactivé
+        writeBe16(fp, 0);
+    } else {
+        writeBe32(fp, 0);
+    }
+    writeBe32(fp, 0);                                  // blending ranges (0)
+
+    // Pascal name (<= 255 octets, aligné sur 4 octets)
+    const std::size_t pascalLen = std::min<std::size_t>(name.size(), 255u);
+    writeU8(fp, static_cast<std::uint8_t>(pascalLen));
+    if (pascalLen > 0) {
+        std::fwrite(name.data(), 1, pascalLen, fp);
+    }
+    const std::size_t totalPascal = 1u + pascalLen;
+    const std::size_t pad = (4u - (totalPascal % 4u)) % 4u;
+    for (std::size_t p = 0; p < pad; ++p) writeU8(fp, 0);
+
+    // Bloc `luni` (nom Unicode UTF-16BE)
+    std::vector<std::uint16_t> utf16;
+    utf8ToUtf16Be(name, utf16);
+    std::fwrite("8BIMluni", 1, 8, fp);
+    const std::uint32_t luniDataBytes = 4u + static_cast<std::uint32_t>(utf16.size()) * 2u;
+    const std::uint32_t luniPad = (luniDataBytes % 4u == 0u) ? 0u : (4u - (luniDataBytes % 4u));
+    writeBe32(fp, luniDataBytes + luniPad);
+    writeBe32(fp, static_cast<std::uint32_t>(utf16.size()));
+    for (std::uint16_t u : utf16) writeBe16(fp, u);
+    for (std::uint32_t p = 0; p < luniPad; ++p) writeU8(fp, 0);
+
+    // Bloc `lsct` : 3 = fin de groupe ; 1/2 = en-tête ouvert/replié avec sa clé de mode.
+    if (isEnd) {
+        std::fwrite("8BIMlsct", 1, 8, fp);
+        writeBe32(fp, 4);
+        writeBe32(fp, 3);
+    } else if (record.kind == Record::Kind::GroupHeader) {
+        std::fwrite("8BIMlsct", 1, 8, fp);
+        writeBe32(fp, 12);
+        writeBe32(fp, l.collapsed ? 2u : 1u);
+        std::fwrite("8BIM", 1, 4, fp);
+        std::fwrite(psdBlendKey(l.blendMode), 1, 4, fp);
+    }
+
+    const long extraEnd = std::ftell(fp);
+    writeBe32At(fp, extraLenPos, static_cast<std::uint32_t>(extraEnd - extraLenPos - 4));
+}
 
 } // namespace
 
@@ -140,6 +271,21 @@ FormatStatus exportPsd(
     const std::function<bool(int y0, int rows, std::uint8_t* outRgba)>& composeBand) {
     if (path == nullptr || width <= 0 || height <= 0 || width > 30000 || height > 30000) {
         return FormatStatus::fail(FormatError::InvalidArgument, "Invalid PSD dimensions");
+    }
+    NodeTree tree;
+    const FormatStatus treeStatus = buildNodeTree(layers, tree);
+    if (!treeStatus.ok) {
+        return treeStatus;
+    }
+    for (const PsdLayerExport& l : layers) {
+        if (!l.mask.valid()) {
+            return FormatStatus::fail(FormatError::InvalidArgument, "Layer mask without tile reader");
+        }
+    }
+    std::vector<Record> records;
+    appendRecords(layers, tree, tree.roots, records);
+    if (records.size() > kMaxPsdRecords) {
+        return FormatStatus::fail(FormatError::LimitExceeded, "Too many PSD layers");
     }
     std::FILE* fp = std::fopen(path, "wb");
     if (fp == nullptr) {
@@ -168,123 +314,96 @@ FormatStatus exportPsd(
     if (!layers.empty()) {
         const long layerInfoLenPos = std::ftell(fp);
         writeBe32(fp, 0);                              // placeholder
-        writeBe16(fp, static_cast<std::uint16_t>(layers.size()));
+        writeBe16(fp, static_cast<std::uint16_t>(records.size()));
 
-        struct ChannelLenPatch {
-            long pos;
-            std::uint32_t len;
-        };
-        std::vector<std::vector<ChannelLenPatch>> patchPos(layers.size());
+        // Positions des longueurs de canaux à corriger : -1(A), 0(R), 1(G), 2(B), puis -2 (masque).
+        static constexpr std::int16_t kChanIds[5] = {-1, 0, 1, 2, -2};
+        std::vector<std::vector<long>> patchPos(records.size());
 
         // 3a. Layer records
-        for (std::size_t li = 0; li < layers.size(); ++li) {
-            const PsdLayerExport& l = layers[li];
-            const int lw = std::max(0, l.right - l.left);
-            const int lh = std::max(0, l.bottom - l.top);
-            writeBe32(fp, static_cast<std::uint32_t>(lh > 0 ? l.top : 0));
-            writeBe32(fp, static_cast<std::uint32_t>(lw > 0 ? l.left : 0));
-            writeBe32(fp, static_cast<std::uint32_t>(lh > 0 ? l.bottom : 0));
-            writeBe32(fp, static_cast<std::uint32_t>(lw > 0 ? l.right : 0));
-            writeBe16(fp, 4);                          // 4 canaux : -1(A), 0(R), 1(G), 2(B)
+        for (std::size_t li = 0; li < records.size(); ++li) {
+            const Record& record = records[li];
+            const PsdLayerExport& l = *record.node;
+            const bool isLayer = record.kind == Record::Kind::Layer;
+            const bool isEnd = record.kind == Record::Kind::GroupEnd;
+            // Sans lecteur de bandes, le calque n'a pas de pixels : rectangle nul.
+            const Rect r = (isLayer && l.readBand) ? Rect{l.left, l.top, l.right, l.bottom} : Rect{};
+            const int lw = r.width();
+            const int lh = r.height();
+            writeBe32(fp, static_cast<std::uint32_t>(lh > 0 ? r.top : 0));
+            writeBe32(fp, static_cast<std::uint32_t>(lw > 0 ? r.left : 0));
+            writeBe32(fp, static_cast<std::uint32_t>(lh > 0 ? r.bottom : 0));
+            writeBe32(fp, static_cast<std::uint32_t>(lw > 0 ? r.right : 0));
+            const int channels = (l.mask.present && !isEnd) ? 5 : 4;
+            writeBe16(fp, static_cast<std::uint16_t>(channels));
 
-            static constexpr std::int16_t kChanIds[4] = {-1, 0, 1, 2};
-            patchPos[li].resize(4);
-            for (int c = 0; c < 4; ++c) {
+            patchPos[li].resize(static_cast<std::size_t>(channels));
+            for (int c = 0; c < channels; ++c) {
                 writeBe16(fp, static_cast<std::uint16_t>(kChanIds[c]));
-                patchPos[li][c].pos = std::ftell(fp);
+                patchPos[li][static_cast<std::size_t>(c)] = std::ftell(fp);
                 writeBe32(fp, 2);                      // placeholder (au moins 2 octets compression)
             }
 
+            // Un groupe Transmettre porte « norm » ici et « pass » dans lsct, comme Photoshop.
+            const FileBlendMode mode =
+                (isEnd || l.blendMode == FileBlendMode::PassThrough) ? FileBlendMode::Normal : l.blendMode;
             std::fwrite("8BIM", 1, 4, fp);
-            std::fwrite(blendModeKey(l.blendMode), 1, 4, fp);
-            writeU8(fp, static_cast<std::uint8_t>(std::clamp(l.opacity, 0.0f, 1.0f) * 255.0f + 0.5f));
-            writeU8(fp, l.clip ? 1u : 0u);
-            const std::uint8_t flags = static_cast<std::uint8_t>(
-                (l.alphaLock ? 1u : 0u) | (l.visible ? 0u : 2u));
+            std::fwrite(psdBlendKey(mode), 1, 4, fp);
+            const float opacity = isEnd ? 1.0f : std::clamp(l.opacity, 0.0f, 1.0f);
+            writeU8(fp, static_cast<std::uint8_t>(opacity * 255.0f + 0.5f));
+            writeU8(fp, (isLayer && l.clip) ? 1u : 0u);
+            std::uint8_t flags = (isEnd || l.visible) ? 0u : 2u;
+            if (isLayer) {
+                flags |= l.alphaLock ? 1u : 0u;
+            } else {
+                flags |= 0x18u;                        // pixels sans effet sur l'apparence
+            }
             writeU8(fp, flags);
             writeU8(fp, 0);                            // filler
 
-            const long extraLenPos = std::ftell(fp);
-            writeBe32(fp, 0);                          // placeholder extra data length
-            writeBe32(fp, 0);                          // layer mask data (0)
-            writeBe32(fp, 0);                          // blending ranges (0)
-
-            // Pascal name (<= 255 octets, aligné sur 4 octets)
-            const std::size_t pascalLen = std::min<std::size_t>(l.name.size(), 255u);
-            writeU8(fp, static_cast<std::uint8_t>(pascalLen));
-            if (pascalLen > 0) {
-                std::fwrite(l.name.data(), 1, pascalLen, fp);
-            }
-            const std::size_t totalPascal = 1u + pascalLen;
-            const std::size_t pad = (4u - (totalPascal % 4u)) % 4u;
-            for (std::size_t p = 0; p < pad; ++p) writeU8(fp, 0);
-
-            // Bloc `luni` (nom Unicode UTF-16BE)
-            std::vector<std::uint16_t> utf16;
-            utf8ToUtf16Be(l.name, utf16);
-            std::fwrite("8BIMluni", 1, 8, fp);
-            const std::uint32_t luniDataBytes = 4u + static_cast<std::uint32_t>(utf16.size()) * 2u;
-            const std::uint32_t luniPad = (luniDataBytes % 4u == 0u) ? 0u : (4u - (luniDataBytes % 4u));
-            writeBe32(fp, luniDataBytes + luniPad);
-            writeBe32(fp, static_cast<std::uint32_t>(utf16.size()));
-            for (std::uint16_t u : utf16) writeBe16(fp, u);
-            for (std::uint32_t p = 0; p < luniPad; ++p) writeU8(fp, 0);
-
-            const long extraEnd = std::ftell(fp);
-            writeBe32At(fp, extraLenPos, static_cast<std::uint32_t>(extraEnd - extraLenPos - 4));
+            writeExtraData(fp, record, width, height);
         }
 
         // 3b. Channel Image Data (un canal à la fois, par bandes, RLE PackBits)
         std::vector<std::uint8_t> bandRgba;
-        std::vector<std::uint8_t> rowPlanar;
-        std::vector<std::uint8_t> rleRow;
-        for (std::size_t li = 0; li < layers.size(); ++li) {
-            const PsdLayerExport& l = layers[li];
-            const int lw = std::max(0, l.right - l.left);
-            const int lh = std::max(0, l.bottom - l.top);
-            if (lw == 0 || lh == 0 || !l.readBand) {
-                for (int c = 0; c < 4; ++c) {
-                    const long cStart = std::ftell(fp);
-                    writeBe16(fp, 1);                  // RLE
-                    const long cEnd = std::ftell(fp);
-                    writeBe32At(fp, patchPos[li][c].pos, static_cast<std::uint32_t>(cEnd - cStart));
-                }
-                continue;
-            }
-            bandRgba.resize(static_cast<std::size_t>(lw) * static_cast<std::size_t>(kBandRows) * 4u);
-            rowPlanar.resize(static_cast<std::size_t>(lw));
+        std::vector<std::uint8_t> maskScratch;
+        for (std::size_t li = 0; li < records.size(); ++li) {
+            const Record& record = records[li];
+            const PsdLayerExport& l = *record.node;
+            const bool hasPixels = record.kind == Record::Kind::Layer && l.readBand != nullptr;
+            const int lw = hasPixels ? std::max(0, l.right - l.left) : 0;
+            const int lh = hasPixels ? std::max(0, l.bottom - l.top) : 0;
 
             // Pour chaque canal : -1(A=rgba+3), 0(R=rgba+0), 1(G=rgba+1), 2(B=rgba+2)
             static constexpr int kRgbaOffset[4] = {3, 0, 1, 2};
-            for (int c = 0; c < 4; ++c) {
-                const long cStart = std::ftell(fp);
-                writeBe16(fp, 1);                      // RLE
-                const long rowLensPos = std::ftell(fp);
-                for (int r = 0; r < lh; ++r) writeBe16(fp, 0); // placeholders
-
-                std::vector<std::uint16_t> rowLens(static_cast<std::size_t>(lh), 0);
-                for (int y = 0; y < lh; y += kBandRows) {
-                    const int rows = std::min(kBandRows, lh - y);
-                    if (!l.readBand(l.top + y, rows, bandRgba.data())) {
-                        std::fclose(fp);
-                        return FormatStatus::fail(FormatError::IoError, "Layer band read failed");
-                    }
-                    const int off = kRgbaOffset[c];
-                    for (int r = 0; r < rows; ++r) {
-                        const std::uint8_t* srcRow = bandRgba.data() + static_cast<std::size_t>(r) * lw * 4u;
-                        for (int x = 0; x < lw; ++x) {
-                            rowPlanar[static_cast<std::size_t>(x)] = srcRow[static_cast<std::size_t>(x) * 4u + off];
+            for (std::size_t c = 0; c < patchPos[li].size(); ++c) {
+                std::uint32_t len = 0;
+                bool ok = false;
+                if (c < 4u) {
+                    const auto fill = [&](int y, int rows, std::uint8_t* out) {
+                        bandRgba.resize(static_cast<std::size_t>(lw) * static_cast<std::size_t>(rows) * 4u);
+                        if (!l.readBand(l.top + y, rows, bandRgba.data())) {
+                            return false;
                         }
-                        packBitsRow(rowPlanar.data(), lw, rleRow);
-                        rowLens[static_cast<std::size_t>(y + r)] = static_cast<std::uint16_t>(rleRow.size());
-                        std::fwrite(rleRow.data(), 1, rleRow.size(), fp);
-                    }
+                        const int off = kRgbaOffset[c];
+                        for (std::size_t p = 0; p < bandRgba.size() / 4u; ++p) {
+                            out[p] = bandRgba[p * 4u + off];
+                        }
+                        return true;
+                    };
+                    ok = writeChannel(fp, lw, lh, fill, len);
+                } else {
+                    const Rect r = maskRect(l.mask, width, height);
+                    const auto fill = [&](int y, int rows, std::uint8_t* out) {
+                        return readMaskRegion(l.mask, r.left, r.top + y, r.width(), rows, out, maskScratch);
+                    };
+                    ok = writeChannel(fp, r.width(), r.height(), fill, len);
                 }
-                const long cEnd = std::ftell(fp);
-                std::fseek(fp, rowLensPos, SEEK_SET);
-                for (int r = 0; r < lh; ++r) writeBe16(fp, rowLens[static_cast<std::size_t>(r)]);
-                std::fseek(fp, cEnd, SEEK_SET);
-                writeBe32At(fp, patchPos[li][c].pos, static_cast<std::uint32_t>(cEnd - cStart));
+                if (!ok) {
+                    std::fclose(fp);
+                    return FormatStatus::fail(FormatError::IoError, "Layer band read failed");
+                }
+                writeBe32At(fp, patchPos[li][c], len);
             }
         }
 

@@ -25,6 +25,10 @@ constexpr std::uint8_t kStrokeBeginVersionV4 = 4;
 constexpr std::uint8_t kStrokeBeginVersionSelection = 6;
 // FILL passe en version 3 (version 2 + bloc « sélection »), écrite seulement avec une sélection active.
 constexpr std::uint8_t kFillVersionSelection = 3;
+// Cible Masque (évolution 19) : écrite seulement pour le masque.
+constexpr std::uint8_t kStrokeBeginVersionMask = 7;
+constexpr std::uint8_t kFillVersionMask = 4;
+constexpr std::uint8_t kSelectionRecordVersionMask = 2;
 
 void appendSelection(std::vector<std::uint8_t>& buf, const SelectionDesc& sel);
 bool readSelection(detail::ByteCursor& cursor, SelectionDesc& out);
@@ -33,12 +37,21 @@ bool isSupportedVersion(std::uint8_t v) noexcept {
     return v == kRecordPayloadVersionV1 || v == kRecordPayloadVersion;
 }
 
+constexpr std::uint8_t kLayerOpVersionGroups = 3;
+
+// Opérations de l'évolution 19 (groupes, masques, duplication), toutes en version 3.
+bool isGroupOp(LayerOpKind op) noexcept {
+    return op >= LayerOpKind::GroupAdd && op <= LayerOpKind::Duplicate;
+}
+
 } // namespace
 
 std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
     std::vector<std::uint8_t> buf;
     buf.reserve(98);
-    detail::appendU8(buf, in.selection.whole ? kStrokeBeginVersion : kStrokeBeginVersionSelection);
+    detail::appendU8(buf, in.targetMask        ? kStrokeBeginVersionMask
+                          : in.selection.whole ? kStrokeBeginVersion
+                                               : kStrokeBeginVersionSelection);
     detail::appendU32Le(buf, in.layerId);
     detail::appendU8(buf, in.preset);
     detail::appendU32Le(buf, in.color);
@@ -68,7 +81,10 @@ std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
     detail::appendU8(buf, static_cast<std::uint8_t>(in.params.startStyle));
     detail::appendU8(buf, static_cast<std::uint8_t>(in.params.endStyle));
     detail::appendF32Le(buf, in.params.tiltResponse);
-    if (!in.selection.whole) {
+    if (in.targetMask) {
+        appendSelection(buf, in.selection);
+        detail::appendU8(buf, 1u);
+    } else if (!in.selection.whole) {
         appendSelection(buf, in.selection);
     }
     const bool hasExtended =
@@ -92,7 +108,8 @@ bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload&
     std::uint8_t version = 0;
     if (!cursor.readU8(version) || !(isSupportedVersion(version) || version == kStrokeBeginVersionV3 ||
                                                                    version == kStrokeBeginVersionV4 || version == kStrokeBeginVersion ||
-                                                                   version == kStrokeBeginVersionSelection)) {
+                                                                   version == kStrokeBeginVersionSelection ||
+                                                                   version == kStrokeBeginVersionMask)) {
         return false;
     }
 
@@ -165,6 +182,13 @@ bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload&
         if (!readSelection(cursor, parsed.selection)) {
             return false;
         }
+    }
+    if (version == kStrokeBeginVersionMask) {
+        std::uint8_t target = 0;
+        if (!cursor.readU8(target) || target > 1u) {
+            return false;
+        }
+        parsed.targetMask = target != 0u;
     }
     if (cursor.remaining() >= 13u) {
         std::uint8_t rawAnchor = 0;
@@ -251,8 +275,9 @@ bool decodeEmptyRecordPayload(const std::vector<std::uint8_t>& buf) {
 
 std::vector<std::uint8_t> encodeLayerOp(const LayerOpPayload& in) {
     std::vector<std::uint8_t> buf;
-    buf.reserve(15 + in.name.size());
-    detail::appendU8(buf, kRecordPayloadVersion);
+    buf.reserve(19 + in.name.size() + in.ids.size() * 4u);
+    // Les opérations d'avant l'évolution 19 gardent leur version : journaux identiques octet pour octet.
+    detail::appendU8(buf, isGroupOp(in.op) ? kLayerOpVersionGroups : kRecordPayloadVersion);
     detail::appendU8(buf, static_cast<std::uint8_t>(in.op));
     detail::appendU32Le(buf, in.layerId);
 
@@ -281,6 +306,40 @@ std::vector<std::uint8_t> encodeLayerOp(const LayerOpPayload& in) {
         detail::appendU32Le(buf, static_cast<std::uint32_t>(in.name.size()));
         buf.insert(buf.end(), in.name.begin(), in.name.end());
         break;
+    case LayerOpKind::GroupAdd:
+    case LayerOpKind::Reparent:
+        detail::appendU32Le(buf, in.parentId);
+        detail::appendU32Le(buf, static_cast<std::uint32_t>(in.index));
+        break;
+    case LayerOpKind::Ungroup:
+    case LayerOpKind::GroupRemove:
+        break;
+    case LayerOpKind::GroupFlatten:
+        detail::appendU32Le(buf, in.newLayerId);
+        break;
+    case LayerOpKind::GroupWrap:
+        detail::appendU32Le(buf, in.parentId);
+        detail::appendU32Le(buf, static_cast<std::uint32_t>(in.ids.size()));
+        for (const std::uint32_t id : in.ids) {
+            detail::appendU32Le(buf, id);
+        }
+        break;
+    case LayerOpKind::MaskAdd:
+        detail::appendU8(buf, in.maskMode);
+        appendSelection(buf, in.mask);
+        break;
+    case LayerOpKind::MaskRemove:
+    case LayerOpKind::MaskEnable:
+        detail::appendU8(buf, in.maskFlag ? 1u : 0u);
+        break;
+    case LayerOpKind::MaskInvert:
+        break;
+    case LayerOpKind::Duplicate:
+        detail::appendU32Le(buf, static_cast<std::uint32_t>(in.ids.size()));
+        for (const std::uint32_t id : in.ids) {
+            detail::appendU32Le(buf, id);
+        }
+        break;
     }
     return buf;
 }
@@ -290,13 +349,70 @@ bool decodeLayerOp(const std::vector<std::uint8_t>& buf, LayerOpPayload& out) {
     std::uint8_t version = 0;
     std::uint8_t rawOp = 0;
     std::uint32_t layerId = 0;
-    if (!cursor.readU8(version) || !isSupportedVersion(version) ||
+    if (!cursor.readU8(version) || !(isSupportedVersion(version) || version == kLayerOpVersionGroups) ||
         !cursor.readU8(rawOp) || !cursor.readU32Le(layerId)) {
         return false;
     }
 
     LayerOpPayload parsed{};
     parsed.layerId = layerId;
+
+    const bool groupOp = isGroupOp(static_cast<LayerOpKind>(rawOp));
+    if (groupOp != (version == kLayerOpVersionGroups)) {
+        return false;
+    }
+    if (groupOp) {
+        parsed.op = static_cast<LayerOpKind>(rawOp);
+        std::uint32_t raw = 0;
+        switch (parsed.op) {
+        case LayerOpKind::GroupAdd:
+        case LayerOpKind::Reparent:
+            if (!cursor.readU32Le(parsed.parentId) || !cursor.readU32Le(raw)) {
+                return false;
+            }
+            parsed.index = static_cast<std::int32_t>(raw);
+            break;
+        case LayerOpKind::GroupFlatten:
+            if (!cursor.readU32Le(parsed.newLayerId)) {
+                return false;
+            }
+            break;
+        case LayerOpKind::MaskAdd:
+            if (!cursor.readU8(parsed.maskMode) || parsed.maskMode > 2u || !readSelection(cursor, parsed.mask)) {
+                return false;
+            }
+            break;
+        case LayerOpKind::MaskRemove:
+        case LayerOpKind::MaskEnable: {
+            std::uint8_t flag = 0;
+            if (!cursor.readU8(flag) || flag > 1u) {
+                return false;
+            }
+            parsed.maskFlag = flag != 0u;
+            break;
+        }
+        case LayerOpKind::GroupWrap:
+        case LayerOpKind::Duplicate:
+            if ((parsed.op == LayerOpKind::GroupWrap && !cursor.readU32Le(parsed.parentId)) || !cursor.readU32Le(raw) ||
+                static_cast<std::size_t>(raw) != cursor.remaining() / 4u) {
+                return false;
+            }
+            parsed.ids.resize(raw);
+            for (std::uint32_t i = 0; i < raw; ++i) {
+                if (!cursor.readU32Le(parsed.ids[i])) {
+                    return false;
+                }
+            }
+            break;
+        default:
+            break;
+        }
+        if (cursor.remaining() != 0) {
+            return false;
+        }
+        out = std::move(parsed);
+        return true;
+    }
 
     switch (rawOp) {
     case static_cast<std::uint8_t>(LayerOpKind::Add): {
@@ -383,7 +499,9 @@ bool decodeLayerOp(const std::vector<std::uint8_t>& buf, LayerOpPayload& out) {
 std::vector<std::uint8_t> encodeFill(const FillPayload& in) {
     std::vector<std::uint8_t> buf;
     buf.reserve(26);
-    detail::appendU8(buf, in.selection.whole ? kRecordPayloadVersion : kFillVersionSelection);
+    detail::appendU8(buf, in.targetMask        ? kFillVersionMask
+                          : in.selection.whole ? kRecordPayloadVersion
+                                               : kFillVersionSelection);
     detail::appendU32Le(buf, in.layerId);
     detail::appendF32Le(buf, in.cx);
     detail::appendF32Le(buf, in.cy);
@@ -391,7 +509,10 @@ std::vector<std::uint8_t> encodeFill(const FillPayload& in) {
     detail::appendF32Le(buf, in.tolerance);
     detail::appendU32Le(buf, static_cast<std::uint32_t>(in.gapPx));
     detail::appendU8(buf, in.referenceAll ? 1u : 0u);
-    if (!in.selection.whole) {
+    if (in.targetMask) {
+        appendSelection(buf, in.selection);
+        detail::appendU8(buf, 1u);
+    } else if (!in.selection.whole) {
         appendSelection(buf, in.selection);
     }
     return buf;
@@ -400,7 +521,8 @@ std::vector<std::uint8_t> encodeFill(const FillPayload& in) {
 bool decodeFill(const std::vector<std::uint8_t>& buf, FillPayload& out) {
     detail::ByteCursor cursor(buf.data(), buf.size());
     std::uint8_t version = 0;
-    if (!cursor.readU8(version) || !(isSupportedVersion(version) || version == kFillVersionSelection)) {
+    if (!cursor.readU8(version) ||
+        !(isSupportedVersion(version) || version == kFillVersionSelection || version == kFillVersionMask)) {
         return false;
     }
 
@@ -416,8 +538,15 @@ bool decodeFill(const std::vector<std::uint8_t>& buf, FillPayload& out) {
         !cursor.readU8(refFlag)) {
         return false;
     }
-    if (version == kFillVersionSelection && !readSelection(cursor, parsed.selection)) {
+    if (version >= kFillVersionSelection && !readSelection(cursor, parsed.selection)) {
         return false;
+    }
+    if (version == kFillVersionMask) {
+        std::uint8_t target = 0;
+        if (!cursor.readU8(target) || target > 1u) {
+            return false;
+        }
+        parsed.targetMask = target != 0u;
     }
     if (cursor.remaining() != 0) {
         return false;
@@ -544,9 +673,12 @@ bool readSelection(detail::ByteCursor& cursor, SelectionDesc& out) {
 
 std::vector<std::uint8_t> encodeSelectionErase(const SelectionEraseRecord& in) {
     std::vector<std::uint8_t> buf;
-    detail::appendU8(buf, kSelectionRecordVersion);
+    detail::appendU8(buf, in.targetMask ? kSelectionRecordVersionMask : kSelectionRecordVersion);
     detail::appendU32Le(buf, in.layerId);
     appendSelection(buf, in.selection);
+    if (in.targetMask) {
+        detail::appendU8(buf, 1u);
+    }
     return buf;
 }
 
@@ -554,8 +686,18 @@ bool decodeSelectionErase(const std::vector<std::uint8_t>& buf, SelectionEraseRe
     detail::ByteCursor cursor(buf.data(), buf.size());
     std::uint8_t version = 0;
     SelectionEraseRecord parsed;
-    if (!cursor.readU8(version) || version != kSelectionRecordVersion || !cursor.readU32Le(parsed.layerId) ||
-        !readSelection(cursor, parsed.selection) || cursor.remaining() != 0) {
+    if (!cursor.readU8(version) || (version != kSelectionRecordVersion && version != kSelectionRecordVersionMask) ||
+        !cursor.readU32Le(parsed.layerId) || !readSelection(cursor, parsed.selection)) {
+        return false;
+    }
+    if (version == kSelectionRecordVersionMask) {
+        std::uint8_t target = 0;
+        if (!cursor.readU8(target) || target > 1u) {
+            return false;
+        }
+        parsed.targetMask = target != 0u;
+    }
+    if (cursor.remaining() != 0) {
         return false;
     }
     out = std::move(parsed);
@@ -589,12 +731,15 @@ bool decodeSelectionToLayer(const std::vector<std::uint8_t>& buf, SelectionToLay
 
 std::vector<std::uint8_t> encodeTransform(const TransformRecord& in) {
     std::vector<std::uint8_t> buf;
-    detail::appendU8(buf, kSelectionRecordVersion);
+    detail::appendU8(buf, in.withMask ? kSelectionRecordVersionMask : kSelectionRecordVersion);
     detail::appendU32Le(buf, in.layerId);
     for (float v : in.m) {
         detail::appendF32Le(buf, v);
     }
     appendSelection(buf, in.selection);
+    if (in.withMask) {
+        detail::appendU8(buf, 1u);
+    }
     return buf;
 }
 
@@ -602,7 +747,8 @@ bool decodeTransform(const std::vector<std::uint8_t>& buf, TransformRecord& out)
     detail::ByteCursor cursor(buf.data(), buf.size());
     std::uint8_t version = 0;
     TransformRecord parsed;
-    if (!cursor.readU8(version) || version != kSelectionRecordVersion || !cursor.readU32Le(parsed.layerId)) {
+    if (!cursor.readU8(version) || (version != kSelectionRecordVersion && version != kSelectionRecordVersionMask) ||
+        !cursor.readU32Le(parsed.layerId)) {
         return false;
     }
     for (float& v : parsed.m) {
@@ -610,7 +756,17 @@ bool decodeTransform(const std::vector<std::uint8_t>& buf, TransformRecord& out)
             return false;
         }
     }
-    if (!readSelection(cursor, parsed.selection) || cursor.remaining() != 0) {
+    if (!readSelection(cursor, parsed.selection)) {
+        return false;
+    }
+    if (version == kSelectionRecordVersionMask) {
+        std::uint8_t flag = 0;
+        if (!cursor.readU8(flag) || flag > 1u) {
+            return false;
+        }
+        parsed.withMask = flag != 0u;
+    }
+    if (cursor.remaining() != 0) {
         return false;
     }
     out = std::move(parsed);
@@ -835,12 +991,15 @@ bool decodePattern(const std::vector<std::uint8_t>& buf, PatternRecord& out) {
 
 std::vector<std::uint8_t> encodeTransformMesh(const TransformMeshRecord& in) {
     std::vector<std::uint8_t> buf;
-    detail::appendU8(buf, kSelectionRecordVersion);
+    detail::appendU8(buf, in.withMask ? kSelectionRecordVersionMask : kSelectionRecordVersion);
     detail::appendU32Le(buf, in.layerId);
     for (float v : in.xy) {
         detail::appendF32Le(buf, v);
     }
     appendSelection(buf, in.selection);
+    if (in.withMask) {
+        detail::appendU8(buf, 1u);
+    }
     return buf;
 }
 
@@ -848,7 +1007,8 @@ bool decodeTransformMesh(const std::vector<std::uint8_t>& buf, TransformMeshReco
     detail::ByteCursor cursor(buf.data(), buf.size());
     std::uint8_t v = 0;
     TransformMeshRecord parsed;
-    if (!cursor.readU8(v) || v != kSelectionRecordVersion || !cursor.readU32Le(parsed.layerId)) {
+    if (!cursor.readU8(v) || (v != kSelectionRecordVersion && v != kSelectionRecordVersionMask) ||
+        !cursor.readU32Le(parsed.layerId)) {
         return false;
     }
     for (float& val : parsed.xy) {
@@ -856,7 +1016,17 @@ bool decodeTransformMesh(const std::vector<std::uint8_t>& buf, TransformMeshReco
             return false;
         }
     }
-    if (!readSelection(cursor, parsed.selection) || cursor.remaining() != 0u) {
+    if (!readSelection(cursor, parsed.selection)) {
+        return false;
+    }
+    if (v == kSelectionRecordVersionMask) {
+        std::uint8_t flag = 0;
+        if (!cursor.readU8(flag) || flag > 1u) {
+            return false;
+        }
+        parsed.withMask = flag != 0u;
+    }
+    if (cursor.remaining() != 0u) {
         return false;
     }
     out = std::move(parsed);

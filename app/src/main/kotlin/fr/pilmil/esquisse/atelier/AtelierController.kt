@@ -16,11 +16,15 @@ import fr.pilmil.esquisse.backup.JournalArchiveException
 import fr.pilmil.esquisse.backup.JournalArchiveWriter
 import fr.pilmil.esquisse.backup.journalArchiveErrorRes
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
+import fr.pilmil.esquisse.engine.DeviceProfile
 import fr.pilmil.esquisse.engine.EngineLayer
+import fr.pilmil.esquisse.engine.EngineNode
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.engine.EsquisseEngine
 import fr.pilmil.esquisse.engine.HistoryMarker
+import fr.pilmil.esquisse.engine.RamTier
 import fr.pilmil.esquisse.export.BandSource
+import fr.pilmil.esquisse.export.ExportPaper
 import fr.pilmil.esquisse.export.HeadlessSheetBands
 import fr.pilmil.esquisse.export.MediaStoreSaver
 import fr.pilmil.esquisse.export.PdfNotebookExporter
@@ -68,6 +72,9 @@ enum class ExportFormat(val ext: String, val mime: String) {
 /** Export prêt dans le cache, en attente du choix Enregistrer / Partager. */
 class PendingExport(val file: File, val mime: String)
 
+/** Limite de l'appareil visée par une action : choisit le message affiché sur ES_ERR_LIMIT. */
+private enum class DeviceLimit { LAYERS, GROUP_DEPTH }
+
 /**
  * Passerelle entre l'interface Atelier et le moteur. Tous les appels au moteur passent par le thread de rendu
  * ([EsquisseCanvasView.runOnEngine]) ; les résultats reviennent sur le thread principal.
@@ -80,14 +87,36 @@ class AtelierController(
     private val sheetOps: SheetOps,
 ) {
     // ---- État observé par l'interface ----
+    /** Calques seuls, du bas vers le haut. */
     var layers by mutableStateOf<List<EngineLayer>>(emptyList())
         private set
+
+    /** Arbre complet (calques et groupes) en ordre plat, du bas vers le haut. */
+    var nodes by mutableStateOf<List<EngineNode>>(emptyList())
+        private set
+
+    /** Limites de l'appareil transmises au moteur. */
+    var maxGroupDepth by mutableStateOf(RamTier.RAM_2G.maxGroupDepth)
+        private set
+    var maxLayers by mutableStateOf(RamTier.RAM_2G.maxLayers)
+        private set
+
     var activeLayerId by mutableStateOf(-1)
         private set
 
     var referenceLayerId by mutableStateOf(-1)
         private set
     val thumbs = mutableStateMapOf<Int, Bitmap>()
+
+    /** Miniatures des masques (calques et groupes), en niveaux de gris : blanc = révélé. */
+    val maskThumbs = mutableStateMapOf<Int, Bitmap>()
+
+    /** Nœud dont le masque reçoit les traits (cible Masque du moteur) ; 0 = cible Pixels. */
+    var maskEditNodeId by mutableStateOf(0)
+        private set
+
+    /** Porteur de la cible Masque, sur le thread du moteur. */
+    private var maskCarrier = 0
     var historyCount by mutableStateOf(0)
         private set
     var historyMarkers by mutableStateOf<List<HistoryMarker>>(emptyList())
@@ -128,9 +157,15 @@ class AtelierController(
 
     private fun str(id: Int) = context.getString(id)
 
-    private fun report(rc: Int) {
+    private fun report(rc: Int, limit: DeviceLimit = DeviceLimit.LAYERS) {
         when {
             rc >= 0 -> Unit
+            rc == EsquisseConstants.ES_ERR_LIMIT -> onWarning(
+                when (limit) {
+                    DeviceLimit.LAYERS -> context.getString(R.string.ux_groupes_limit_layers, maxLayers)
+                    DeviceLimit.GROUP_DEPTH -> context.getString(R.string.ux_groupes_limit_depth, maxGroupDepth)
+                },
+            )
             rc == EsquisseConstants.ES_ERR_UNSUPPORTED -> onMessage(str(R.string.msg_not_available))
             else -> onMessage(str(R.string.msg_action_failed))
         }
@@ -141,6 +176,19 @@ class AtelierController(
     }
 
     // ---- Réglages du moteur ----
+
+    /**
+     * Transmet au moteur les limites du palier de l'appareil ; sans cet appel, il garde celles du palier 2 Go.
+     * Rappelé avant chaque création : la classe de l'appareil peut n'être connue qu'après l'ouverture.
+     */
+    private fun applyLimits(e: EsquisseEngine) {
+        val capacity = DeviceProfile.sessionCapacity(context)
+        e.setLimits(capacity.maxGroupDepth, capacity.maxLayers)
+        postMain {
+            maxGroupDepth = capacity.maxGroupDepth
+            maxLayers = capacity.maxLayers
+        }
+    }
 
     private fun applyTo(e: EsquisseEngine) {
         val (cx, cy) = display.resolvedCenter(e.canvasWidth, e.canvasHeight)
@@ -163,6 +211,7 @@ class AtelierController(
         stabilizationPct = stabilization
         view.mirror = initial.mirror
         val setup: (EsquisseEngine) -> Unit = { e ->
+            applyLimits(e)
             applyTo(e)
             e.layerSetGroupHidden(hiddenFolderLayerIds)
         }
@@ -239,10 +288,22 @@ class AtelierController(
         if (!refreshQueued.compareAndSet(false, true)) return
         view.runOnEngine { e ->
             refreshQueued.set(false)
-            val list = e.layers()
+            val tree = e.nodes()
+            val list = tree.filterNot { it.isGroup }.map { it.toLayer() }
             val count = e.historyCount()
             val bufs = HashMap<Int, Bitmap>()
+            // La cible revient aux pixels d'elle-même (calque actif changé, masque retiré, annulation) : on relit.
+            val editing = MaskModel.editingNode(tree, e.editTargetGet(), maskCarrier)
+            val maskBufs = HashMap<Int, Bitmap>()
             if (withThumbs) {
+                val gray = ByteArray(THUMB_SIDE * THUMB_SIDE)
+                for (n in tree) {
+                    if (!n.hasMask) continue
+                    val dims = e.maskThumbnail(n.id, THUMB_SIDE, gray) ?: continue
+                    val px = MaskModel.thumbnailArgb(gray, dims.first, dims.second)
+                    if (px.size != dims.first * dims.second || px.isEmpty()) continue
+                    maskBufs[n.id] = Bitmap.createBitmap(px, dims.first, dims.second, Bitmap.Config.ARGB_8888)
+                }
                 val raw = ByteArray(THUMB_SIDE * THUMB_SIDE * 4)
                 for (l in list) {
                     val dims = e.layerThumbnail(l.id, THUMB_SIDE, raw) ?: continue
@@ -256,11 +317,15 @@ class AtelierController(
                 }
             }
             postMain {
+                nodes = tree
                 layers = list
                 historyCount = max(count, 0)
                 if (activeLayerId !in list.map { it.id }) activeLayerId = list.lastOrNull()?.id ?: -1
                 thumbs.keys.retainAll(list.map { it.id }.toSet())
                 bufs.forEach { (id, bmp) -> thumbs[id] = bmp }
+                maskThumbs.keys.retainAll(tree.filter { it.hasMask }.map { it.id }.toSet())
+                maskBufs.forEach { (id, bmp) -> maskThumbs[id] = bmp }
+                maskEditNodeId = editing
             }
         }
     }
@@ -269,12 +334,15 @@ class AtelierController(
         redraw: Boolean = true,
         @androidx.annotation.StringRes success: Int = 0,
         undoable: Boolean = true,
+        limit: DeviceLimit = DeviceLimit.LAYERS,
+        failure: (Int) -> Int = { 0 },
         op: (EsquisseEngine) -> Int,
     ) {
         view.runOnEngine(redraw) { e ->
             val rc = op(e)
             if (rc < 0) {
-                postMain { report(rc) }
+                val message = failure(rc)
+                postMain { if (message != 0) onWarning(str(message)) else report(rc, limit) }
             } else if (success != 0) {
                 postMain { onSuccess(str(success), undoable) }
             }
@@ -283,14 +351,39 @@ class AtelierController(
         refreshLayers()
     }
 
+    /** Publie un arbre et la liste des calques qui en découle (mise à jour optimiste). */
+    private fun publishNodes(tree: List<EngineNode>) {
+        nodes = tree
+        layers = tree.filterNot { it.isGroup }.map { it.toLayer() }
+    }
+
+    private fun patchNode(id: Int, change: (EngineNode) -> EngineNode) {
+        publishNodes(nodes.map { if (it.id == id) change(it) else it })
+    }
+
+    /** Ajoute un calque juste au-dessus de [activeId], dans son groupe, et le rend actif (thread du moteur). */
+    private fun addLayerAbove(e: EsquisseEngine, activeId: Int): Int {
+        applyLimits(e)
+        val insertion = LayerListModel.insertionAbove(e.nodes(), activeId)
+        val id = e.layerAdd(insertion.rootIndex)
+        if (id <= 0) return id
+        if (insertion.spot.parentId != 0) e.layerReparent(id, insertion.spot.parentId, insertion.spot.index)
+        e.layerSetActive(id)
+        return id
+    }
+
+    private fun expandAncestors(id: Int) {
+        LayerListModel.ancestors(nodes, id).filterNot { it.expanded }.forEach { setGroupExpanded(it.id, true) }
+    }
+
     fun addLayer(folderId: String? = null) {
         val activeId = activeLayerId
-        layerOp(success = R.string.fb_layer_added) { e ->
-            val list = e.layers()
-            val activeIdx = list.indexOfFirst { it.id == activeId }.let { if (it < 0) list.size - 1 else it }
-            val rc = e.layerAdd(LayerListModel.insertAbove(activeIdx, list.size))
+        // Dans un groupe, le moteur enregistre deux étapes (ajout, rangement) : « Annuler » ne suffirait pas.
+        val inGroup = nodes.any { it.id == activeId && it.parentId != 0 }
+        expandAncestors(activeId)
+        layerOp(success = R.string.fb_layer_added, undoable = !inGroup) { e ->
+            val rc = addLayerAbove(e, activeId)
             if (rc > 0) {
-                e.layerSetActive(rc)
                 postMain {
                     activeLayerId = rc
                     if (folderId != null) moveLayerToFolder(rc, folderId)
@@ -302,11 +395,22 @@ class AtelierController(
 
     fun removeLayer(id: Int) {
         if (layers.size <= 1 || layers.none { it.id == id }) return
+        val activeId = activeLayerId
         layerOp(success = R.string.fb_layer_deleted) { e ->
-            val layerIds = e.layers().map { it.id }
+            val tree = e.nodes()
             val rc = e.layerRemove(id)
             if (rc >= 0) {
-                postMain { activeLayerId = LayerListModel.activeAfterRemove(layerIds, activeLayerId, id) }
+                if (tree.any { it.isGroup }) {
+                    // Avec des groupes, le voisin n'est pas devinable : le calque actif est fixé explicitement.
+                    val next = LayerListModel.activeAfterSubtreeRemove(tree, activeId, id)
+                    if (next != activeId) {
+                        e.layerSetActive(next)
+                        postMain { activeLayerId = next }
+                    }
+                } else {
+                    val layerIds = tree.map { it.id }
+                    postMain { activeLayerId = LayerListModel.activeAfterRemove(layerIds, activeLayerId, id) }
+                }
             }
             rc
         }
@@ -314,11 +418,20 @@ class AtelierController(
 
     fun selectLayer(id: Int) {
         activeLayerId = id
-        view.runOnEngine { it.layerSetActive(id) }
+        showPixels(id)
     }
 
     fun updateLayer(layer: EngineLayer) {
-        layers = layers.map { if (it.id == layer.id) layer else it }
+        patchNode(layer.id) {
+            it.copy(
+                name = layer.name,
+                opacity = layer.opacity,
+                blendMode = layer.blendMode,
+                visible = layer.visible,
+                alphaLock = layer.alphaLock,
+                clip = layer.clip,
+            )
+        }
         layerOp { e ->
             e.layerSetProps(layer.id, layer.opacity, layer.blendMode, layer.visible, layer.alphaLock, layer.clip)
         }
@@ -326,31 +439,124 @@ class AtelierController(
 
     fun setLayerOpacity(id: Int, opacity: Float) {
         layerOp { e ->
-            val layer = e.layers().firstOrNull { it.id == id } ?: return@layerOp EsquisseConstants.ES_ERR_ARGUMENT
-            if (layer.opacity == opacity) return@layerOp EsquisseConstants.ES_OK
-            e.layerSetProps(id, opacity, layer.blendMode, layer.visible, layer.alphaLock, layer.clip)
+            val node = e.nodes().firstOrNull { it.id == id } ?: return@layerOp EsquisseConstants.ES_ERR_ARGUMENT
+            if (node.opacity == opacity) return@layerOp EsquisseConstants.ES_OK
+            e.layerSetProps(id, opacity, node.blendMode, node.visible, node.alphaLock, node.clip)
         }
     }
 
     fun renameLayer(id: Int, name: String) {
         val clean = name.trim().take(60)
         if (clean.isEmpty()) return
-        layers = layers.map { if (it.id == id) it.copy(name = clean) else it }
+        patchNode(id) { it.copy(name = clean) }
         layerOp(redraw = false) { it.layerSetName(id, clean) }
     }
 
-    /** Glisser-déposer : [from] et [to] sont des indices d'affichage (0 = haut). */
-    fun moveLayer(from: Int, to: Int) {
-        val display = layers.asReversed()
-        if (from !in display.indices || from == to) return
-        val id = display[from].id
-        val target = LayerListModel.moveTarget(display.size, from, to)
-        layers = LayerListModel.reordered(display, from, to).asReversed()
-        layerOp { it.layerMove(id, target) }
+    /** Déplace un calque ou un groupe (avec son contenu), parmi ses frères ou vers un autre parent. */
+    fun moveNode(id: Int, spot: NodeSpot) {
+        val node = LayerListModel.find(nodes, id) ?: return
+        if (LayerListModel.isCurrentSpot(nodes, id, spot)) return
+        if (!LayerListModel.canReparent(nodes, id, spot.parentId, maxGroupDepth)) {
+            report(EsquisseConstants.ES_ERR_LIMIT, DeviceLimit.GROUP_DEPTH)
+            return
+        }
+        val sameParent = node.parentId == spot.parentId
+        if (!sameParent && LayerListModel.find(nodes, spot.parentId)?.expanded == false) {
+            setGroupExpanded(spot.parentId, true)
+        }
+        publishNodes(LayerListModel.applyMove(nodes, id, spot))
+        layerOp(limit = DeviceLimit.GROUP_DEPTH) { e ->
+            if (sameParent) {
+                e.layerMove(id, spot.index)
+            } else {
+                applyLimits(e)
+                e.layerReparent(id, spot.parentId, spot.index)
+            }
+        }
+    }
+
+    // ---- Groupes (évolution 19) ----
+
+    private fun newGroupName(): String =
+        LayerListModel.nextGroupName(nodes) { context.getString(R.string.ux_groupes_default_name, it) }
+
+    /** Groupe vide juste au-dessus du calque actif. */
+    fun addGroup() {
+        val activeId = activeLayerId
+        val name = newGroupName()
+        expandAncestors(activeId)
+        layerOp(success = R.string.ux_groupes_fb_created, limit = DeviceLimit.GROUP_DEPTH) { e ->
+            applyLimits(e)
+            val spot = LayerListModel.insertionAbove(e.nodes(), activeId).spot
+            val id = e.groupAdd(spot.parentId, spot.index)
+            if (id > 0) e.layerSetName(id, name)
+            id
+        }
+    }
+
+    /** Range un calque ou un groupe dans un nouveau groupe, à sa place. */
+    fun wrapInGroup(id: Int) {
+        val name = newGroupName()
+        layerOp(success = R.string.ux_groupes_fb_created, limit = DeviceLimit.GROUP_DEPTH) { e ->
+            applyLimits(e)
+            val groupId = e.groupWrap(intArrayOf(id))
+            if (groupId > 0) e.layerSetName(groupId, name)
+            groupId
+        }
+    }
+
+    fun ungroup(id: Int) {
+        layerOp(success = R.string.ux_groupes_fb_ungrouped) { it.groupUngroup(id) }
+    }
+
+    fun removeGroup(id: Int) {
+        if (!LayerListModel.canRemoveSubtree(nodes, id)) {
+            onWarning(str(R.string.ux_groupes_keep_one_layer))
+            return
+        }
+        val activeId = activeLayerId
+        layerOp(success = R.string.ux_groupes_fb_deleted) { e ->
+            val next = LayerListModel.activeAfterSubtreeRemove(e.nodes(), activeId, id)
+            val rc = e.groupRemove(id)
+            if (rc >= 0 && next != activeId) {
+                e.layerSetActive(next)
+                postMain { activeLayerId = next }
+            }
+            rc
+        }
+    }
+
+    /** Remplace le groupe par un calque ; s'il contenait le calque actif, le nouveau calque le devient. */
+    fun flattenGroup(id: Int) {
+        val activeInside = activeLayerId in LayerListModel.subtreeIds(nodes, id)
+        layerOp(success = R.string.ux_groupes_fb_flattened) { e ->
+            applyLimits(e)
+            val rc = e.groupFlatten(id)
+            if (rc > 0 && activeInside) {
+                e.layerSetActive(rc)
+                postMain { activeLayerId = rc }
+            }
+            rc
+        }
+    }
+
+    /** Repli : état d'interface gardé par le moteur, sans historique ni rendu. */
+    fun setGroupExpanded(id: Int, expanded: Boolean) {
+        patchNode(id) { it.copy(expanded = expanded) }
+        view.runOnEngine { it.groupSetExpanded(id, expanded) }
+    }
+
+    /** Visibilité ou mode d'un groupe ; verrou alpha et écrêtage n'y existent pas. */
+    fun updateGroup(group: EngineNode) {
+        patchNode(group.id) { group }
+        layerOp { e ->
+            e.layerSetProps(group.id, group.opacity, group.blendMode, group.visible, alphaLock = false, clip = false)
+        }
     }
 
     fun duplicateLayer(id: Int) {
         layerOp(success = R.string.fb_layer_duplicated) { e ->
+            applyLimits(e)
             val copyId = e.layerDuplicate(id)
             if (copyId > 0) {
                 postMain {
@@ -369,6 +575,91 @@ class AtelierController(
         }
         val message = if (fromSelection) R.string.fb_layer_mask_created else R.string.fb_layer_mask_removed
         layerOp(success = message) { it.layerSetMask(id, fromSelection) }
+    }
+
+    // ---- Masques de fusion 8 bits (évolution 19, §4) ----
+
+    /** [mode] : `EsquisseConstants.MASK_*`. Un masque existant n'est jamais remplacé ici. */
+    fun addMask(id: Int, mode: Int) {
+        val node = LayerListModel.find(nodes, id) ?: return
+        if (!MaskModel.canAdd(node)) {
+            onWarning(str(R.string.ux_masques_already))
+            return
+        }
+        layerOp(
+            success = R.string.ux_masques_fb_added,
+            failure = { rc ->
+                if (rc == EsquisseConstants.ES_ERR_STATE && mode == EsquisseConstants.MASK_FROM_SELECTION) {
+                    R.string.ux_masques_need_selection
+                } else {
+                    0
+                }
+            },
+        ) { it.maskAdd(id, mode) }
+    }
+
+    /** [apply] : cuit le masque dans les pixels du calque (refusé sur un groupe et sur un calque verrouillé). */
+    fun removeMask(id: Int, apply: Boolean) {
+        val node = LayerListModel.find(nodes, id) ?: return
+        if (apply && !MaskModel.canApply(node)) {
+            onWarning(str(R.string.ux_masques_apply_unavailable_group))
+            return
+        }
+        if (apply && isLocked(id)) {
+            onWarning(str(R.string.fb_layer_is_locked))
+            return
+        }
+        layerOp(success = if (apply) R.string.ux_masques_fb_applied else R.string.ux_masques_fb_removed) {
+            it.maskRemove(id, apply)
+        }
+    }
+
+    fun invertMask(id: Int) {
+        layerOp(success = R.string.ux_masques_fb_inverted) { it.maskInvert(id) }
+    }
+
+    fun setMaskEnabled(id: Int, enabled: Boolean) {
+        patchNode(id) { it.copy(maskEnabled = enabled) }
+        layerOp(success = if (enabled) R.string.ux_masques_fb_enabled else R.string.ux_masques_fb_disabled) {
+            it.maskSetEnabled(id, enabled)
+        }
+    }
+
+    /** Les traits, la gomme et le remplissage modifient désormais le masque de [id]. */
+    fun editMask(id: Int) {
+        val node = LayerListModel.find(nodes, id) ?: return
+        if (!node.hasMask) return
+        view.runOnEngine(redraw = true) { e ->
+            val selected = if (node.isGroup) EsquisseConstants.ES_OK else e.layerSetActive(id)
+            var rc = selected
+            if (rc >= 0) rc = e.editTargetSetNode(id)
+            if (rc >= 0) {
+                maskCarrier = id
+                rc = e.editTargetSet(EsquisseConstants.TARGET_MASK)
+            }
+            val editing = e.editTargetGet() == EsquisseConstants.TARGET_MASK
+            val carrier = maskCarrier
+            postMain {
+                if (selected >= 0 && !node.isGroup) activeLayerId = id
+                maskEditNodeId = if (editing) carrier else 0
+                report(rc)
+            }
+        }
+    }
+
+    /** Retour aux pixels du calque actif. */
+    fun editPixels() = showPixels()
+
+    private fun showPixels(layerId: Int? = null) {
+        view.runOnEngine(redraw = true) { e ->
+            val rc = e.editTargetSet(EsquisseConstants.TARGET_PIXELS)
+            val selected = if (rc >= 0 && layerId != null) e.layerSetActive(layerId) else rc
+            if (rc >= 0) maskCarrier = 0
+            postMain {
+                if (rc >= 0) maskEditNodeId = 0
+                report(selected)
+            }
+        }
     }
 
     fun mergeLayerDown(id: Int) {
@@ -633,12 +924,8 @@ class AtelierController(
         val activeId = activeLayerId
         layerOp { e ->
             if (newLayer) {
-                val list = e.layers()
-                val activeIdx = list.indexOfFirst { it.id == activeId }.let { if (it < 0) list.size - 1 else it }
-                val newId = e.layerAdd(LayerListModel.insertAbove(activeIdx, list.size))
-                if (newId > 0) {
-                    e.layerSetActive(newId)
-                }
+                val newId = addLayerAbove(e, activeId)
+                if (newId < 0) return@layerOp newId
             }
             e.renderText(ttf, text, x, y, fontPx, argb, align, angleDeg)
         }
@@ -700,11 +987,13 @@ class AtelierController(
     fun export(format: ExportFormat, withPaper: Boolean = true) {
         val out = File(exportDir(), "${safeName()}_${System.currentTimeMillis() % 100000}.${format.ext}")
         busyLabel = str(R.string.busy_export)
+        // Papier et grain du PNG selon la règle commune aux exports (même grain que l'écran et le PDF, aucun en transparent).
+        val pngPaper = ExportPaper.forPng(feuillet.meta.copy(paperColorArgb = paperArgb, paperGrain = paperGrain), withPaper)
         view.runOnEngine { e ->
             val rc = when (format) {
                 ExportFormat.ORA -> e.exportOra(out.absolutePath)
                 ExportFormat.PSD -> e.exportPsd(out.absolutePath)
-                ExportFormat.PNG -> e.exportPng(out.absolutePath, withPaper)
+                ExportFormat.PNG -> exportPng(e, out, pngPaper)
                 ExportFormat.JPG -> e.exportJpg(out.absolutePath, 92)
             }
             postMain {
@@ -716,6 +1005,16 @@ class AtelierController(
                     report(if (rc >= 0) EsquisseConstants.ES_ERR_IO else rc)
                 }
             }
+        }
+    }
+
+    /** Le moteur lit le papier dans ses réglages de présentation : sans niveaux de gris ni quadrillage, puis on les rétablit. */
+    private fun exportPng(e: EsquisseEngine, out: File, paper: ExportPaper.Options): Int {
+        e.setPresentOptions(paper.paperArgb, paper.grain, false, 0, 0f, 0)
+        return try {
+            e.exportPng(out.absolutePath, paper.withPaper)
+        } finally {
+            applyTo(e)
         }
     }
 

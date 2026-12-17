@@ -17,6 +17,30 @@ object LayerRowMath {
         return snap(startOpacity + dragPx / widthPx)
     }
 
+    /** Intervalle minimal entre deux rafraîchissements de l'aperçu pendant un glissement. */
+    const val LIVE_THROTTLE_MS = 40L
+
+    /**
+     * Vrai si l'aperçu doit être rafraîchi : intervalle écoulé, ou bord atteint (0 % / 100 %), pour que la valeur
+     * extrême s'affiche toujours. [lastEmitMs] vaut 0 avant le premier rafraîchissement.
+     */
+    fun shouldEmitLive(lastEmitMs: Long, nowMs: Long, value: Float): Boolean =
+        lastEmitMs == 0L || nowMs - lastEmitMs >= LIVE_THROTTLE_MS || value <= 0f || value >= 1f
+
+    /**
+     * Valeur à enregistrer à la fin d'un geste, ou null si elle égale l'opacité de départ : un geste complet crée
+     * au plus une étape d'annulation, et aucune s'il n'y a pas de changement.
+     */
+    fun commitValue(startOpacity: Float, latest: Float): Float? =
+        if (percent(latest) == percent(startOpacity)) null else latest
+
+    /** Rang d'affichage où déposer une ligne d'indice [index] après un glissement vertical de [dragPx] (lignes de [rowPx]). */
+    fun dropIndex(index: Int, dragPx: Float, rowPx: Float, size: Int): Int {
+        if (size <= 0) return 0
+        if (rowPx <= 0f) return index.coerceIn(0, size - 1)
+        return (index + (dragPx / rowPx).roundToInt()).coerceIn(0, size - 1)
+    }
+
     /** Opacité décalée de [steps] pas de [OPACITY_STEP], bornée à 0..1. */
     fun stepped(opacity: Float, steps: Int): Float = snap(opacity + steps * OPACITY_STEP)
 

@@ -167,6 +167,62 @@ private:
     std::vector<std::uint8_t> tile_;
 };
 
+// Support complet de la couverture : la boîte des polygones, élargie du rayon du flou quand le contour est progressif
+// (SelectionMask adoucit par un flou boîte de ±ceil(rayon) px, la couverture déborde donc des polygones).
+CanvasRect coverageSupport(const SelectionDesc& desc, int canvasW, int canvasH) {
+    CanvasRect b = esquisse::selectionBounds(desc, canvasW, canvasH);
+    if (desc.whole || desc.invert || b.empty() || desc.featherPx < 0.5f) {
+        return b;
+    }
+    const int pad = std::clamp(static_cast<int>(std::ceil(desc.featherPx)), 1, 32);
+    return intersectRect(CanvasRect{b.x0 - pad, b.y0 - pad, b.x1 + pad, b.y1 + pad},
+                         CanvasRect{0, 0, canvasW, canvasH});
+}
+
+// Couverture de la sélection (et non des pixels) fournie à MeshRenderer pour déformer le voile comme le contenu : un
+// pixel prémultiplié (0, 0, 0, couverture) ; hors du cadre ou de la toile, 0.
+class MaskLiftSource final : public LiftedSource {
+public:
+    MaskLiftSource(SelectionMaskCache& cache, const CanvasRect& box, int canvasW, int canvasH)
+        : cache_(cache), box_(box), canvasW_(canvasW), canvasH_(canvasH) {}
+
+    void readRegion(int x0, int y0, int w, int h, std::uint8_t* out) override {
+        std::memset(out, 0, static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4u);
+        const CanvasRect want = intersectRect(CanvasRect{x0, y0, x0 + w, y0 + h},
+                                              intersectRect(box_, CanvasRect{0, 0, canvasW_, canvasH_}));
+        const TileRange tr = tileRangeOf(want);
+        if (tr.empty()) {
+            return;
+        }
+        for (int ty = tr.ty0; ty <= tr.ty1; ++ty) {
+            for (int tx = tr.tx0; tx <= tr.tx1; ++tx) {
+                const std::uint8_t* mask = nullptr;
+                const SelectionTileKind kind = cache_.get(tx, ty, mask);
+                if (kind == SelectionTileKind::Empty) {
+                    continue;
+                }
+                const CanvasRect r = intersectRect(want, CanvasRect{tx * kTile, ty * kTile, (tx + 1) * kTile, (ty + 1) * kTile});
+                for (int y = r.y0; y < r.y1; ++y) {
+                    for (int x = r.x0; x < r.x1; ++x) {
+                        const std::uint8_t cov = (kind == SelectionTileKind::Full)
+                            ? 255
+                            : mask[static_cast<std::size_t>(y - ty * kTile) * kTileWidth +
+                                   static_cast<std::size_t>(x - tx * kTile)];
+                        out[(static_cast<std::size_t>(y - y0) * static_cast<std::size_t>(w) +
+                             static_cast<std::size_t>(x - x0)) * 4u + 3u] = cov;
+                    }
+                }
+            }
+        }
+    }
+
+private:
+    SelectionMaskCache& cache_;
+    CanvasRect box_;
+    int canvasW_;
+    int canvasH_;
+};
+
 } // namespace
 
 // --- Aides internes ---------------------------------------------------------------------------------
@@ -254,8 +310,10 @@ CanvasRect Engine::computeLiftBox(std::uint32_t layerId, const SelectionDesc& de
 
 // --- Effacer ------------------------------------------------------------------------------------------
 
-int Engine::executeSelectionErase(std::uint32_t layerId, const SelectionDesc& desc, bool updateBackend) {
-    if (findLayerIndex(layerId) < 0) {
+int Engine::executeSelectionErase(std::uint32_t layerId, const SelectionDesc& desc, bool updateBackend,
+                                  bool targetMask) {
+    const int nodeIdx = findLayerIndex(layerId);
+    if (nodeIdx < 0 || (targetMask && !hasMask(layers_[static_cast<std::size_t>(nodeIdx)]))) {
         return ES_ERR_CORRUPTED;
     }
     const int cw = static_cast<int>(cfg_.canvas_w);
@@ -266,6 +324,36 @@ int Engine::executeSelectionErase(std::uint32_t layerId, const SelectionDesc& de
     }
     SelectionMaskCache cache(desc);
     UndoEntry entry;
+    if (targetMask) {
+        // Effacer un masque : niveau 0 (caché), dans la sélection.
+        const LayerState& node = layers_[static_cast<std::size_t>(nodeIdx)];
+        std::vector<std::uint8_t> coverage(kMaskTileBytes);
+        for (int ty = tr.ty0; ty <= tr.ty1; ++ty) {
+            for (int tx = tr.tx0; tx <= tr.tx1; ++tx) {
+                const std::uint8_t* mask = nullptr;
+                const SelectionTileKind kind = cache.get(tx, ty, mask);
+                if (kind == SelectionTileKind::Empty) {
+                    continue;
+                }
+                if (kind == SelectionTileKind::Full) {
+                    std::fill(coverage.begin(), coverage.end(), std::uint8_t{255});
+                } else {
+                    std::memcpy(coverage.data(), mask, kMaskTileBytes);
+                }
+                blendMaskTile(node, tx, ty, coverage.data(), 0, 255, entry);
+            }
+        }
+        if (!entry.tiles.empty()) {
+            entry.spilled = false;
+            undoStack_.push_back(std::move(entry));
+            redoStack_.clear();
+            enforceUndoLimits();
+            if (updateBackend && backendReady()) {
+                syncBackendLayersAndComposites();
+            }
+        }
+        return ES_OK;
+    }
     std::vector<std::uint32_t> modified;
     std::vector<std::uint8_t> tile(kTileBytes);
     const std::uint16_t lid = static_cast<std::uint16_t>(layerId);
@@ -391,10 +479,144 @@ int Engine::executeSelectionToLayer(std::uint32_t layerId, std::uint32_t newLaye
     return ES_OK;
 }
 
+// --- Masque lié (évolution 19, §4.5) ---------------------------------------------------------------------
+
+// Tuile de masque d'origine, en pixels (v, v, v, 255) pour les rééchantillonneurs prémultipliés : une tuile déjà
+// réécrite se relit dans son instantané. Hors toile : transparent.
+void Engine::expandOriginalMask(UndoEntry& entry, const std::unordered_map<TileKey, std::size_t>& captured,
+                                std::uint32_t nodeId, int tx, int ty, std::uint8_t* out) {
+    std::memset(out, 0, kTileBytes);
+    const LayerState* node = findNode(nodeId);
+    if (node == nullptr || tx < 0 || ty < 0 || tx >= static_cast<int>(tilesX_) || ty >= static_cast<int>(tilesY_)) {
+        return;
+    }
+    const std::vector<std::uint8_t> values = originalMaskTile(entry, captured, *node, tx, ty);
+    for (std::size_t p = 0; p < kTilePixels; ++p) {
+        out[p * 4u] = out[p * 4u + 1u] = out[p * 4u + 2u] = values[p];
+        out[p * 4u + 3u] = 255;
+    }
+}
+
+std::vector<std::uint8_t> Engine::originalMaskTile(UndoEntry& entry,
+                                                   const std::unordered_map<TileKey, std::size_t>& captured,
+                                                   const LayerState& node, int tx, int ty) {
+    std::vector<std::uint8_t> values;
+    const TileKey key = makeTileKey(static_cast<std::uint16_t>(node.id), static_cast<std::uint16_t>(tx),
+                                    static_cast<std::uint16_t>(ty)) | kLayerMask8Plane;
+    const auto it = captured.find(key);
+    if (it != captured.end()) {
+        bool isEmpty = false;
+        if (decodeSnapshotToPixels(entry.tiles[it->second], values, isEmpty)) {
+            if (isEmpty) {
+                std::fill(values.begin(), values.end(), node.mask_default);
+            }
+            return values;
+        }
+    }
+    values.resize(kMaskTileBytes);
+    readMaskTile(node, tx, ty, values.data());
+    return values;
+}
+
+// Le masque suit le contenu : la zone quittée reprend mask_default, les valeurs soulevées sont reposées par-dessus.
+template <class Renderer>
+void Engine::transformMaskTiles(std::uint32_t nodeId, Renderer& renderer, SelectionMaskCache& cache,
+                                const CanvasRect& liftBox, const CanvasRect& dstRect, UndoEntry& entry,
+                                std::unordered_map<TileKey, std::size_t>& captured) {
+    const LayerState* node = findNode(nodeId);
+    if (node == nullptr || liftBox.empty()) {
+        return;
+    }
+    const std::uint8_t def = node->mask_default;
+    // Masque encore uniforme : toute transformation le laisse tel quel.
+    bool allocated = false;
+    for (int ty = 0; ty < static_cast<int>(tilesY_) && !allocated; ++ty) {
+        for (int tx = 0; tx < static_cast<int>(tilesX_) && !allocated; ++tx) {
+            allocated = tileStore_->state(makeTileKey(static_cast<std::uint16_t>(nodeId), static_cast<std::uint16_t>(tx),
+                                                      static_cast<std::uint16_t>(ty)) | kLayerMask8Plane) !=
+                        TileState::Empty;
+        }
+    }
+    if (!allocated) {
+        return;
+    }
+    const CanvasRect canvas{0, 0, static_cast<int>(cfg_.canvas_w), static_cast<int>(cfg_.canvas_h)};
+    const TileRange ra = tileRangeOf(liftBox);
+    const TileRange rb = tileRangeOf(dstRect);
+    TileRange all = ra;
+    if (!rb.empty()) {
+        all.tx0 = std::min(ra.tx0, rb.tx0);
+        all.ty0 = std::min(ra.ty0, rb.ty0);
+        all.tx1 = std::max(ra.tx1, rb.tx1);
+        all.ty1 = std::max(ra.ty1, rb.ty1);
+    }
+    std::vector<std::uint8_t> lifted(kTileBytes);
+    for (int ty = all.ty0; ty <= all.ty1; ++ty) {
+        for (int tx = all.tx0; tx <= all.tx1; ++tx) {
+            const bool inA = ra.contains(tx, ty);
+            const bool inB = rb.contains(tx, ty);
+            if (!inA && !inB) {
+                continue;
+            }
+            const std::vector<std::uint8_t> orig = originalMaskTile(entry, captured, *node, tx, ty);
+            std::vector<std::uint8_t> res = orig;
+            const CanvasRect tileRect{tx * kTile, ty * kTile, (tx + 1) * kTile, (ty + 1) * kTile};
+            if (inA) {
+                const std::uint8_t* sel = nullptr;
+                const SelectionTileKind kind = cache.get(tx, ty, sel);
+                const CanvasRect r = intersectRect(tileRect, canvas);
+                for (int y = r.y0; y < r.y1 && kind != SelectionTileKind::Empty; ++y) {
+                    for (int x = r.x0; x < r.x1; ++x) {
+                        const std::size_t p = static_cast<std::size_t>(y - ty * kTile) * kTileWidth +
+                                              static_cast<std::size_t>(x - tx * kTile);
+                        const std::uint8_t c = kind == SelectionTileKind::Full ? 255 : sel[p];
+                        if (c == 0 || res[p] == def) {
+                            continue;
+                        }
+                        const unsigned v = static_cast<unsigned>(pixel_math::mul255(res[p], static_cast<std::uint8_t>(255 - c))) +
+                                           pixel_math::mul255(def, c);
+                        res[p] = static_cast<std::uint8_t>(std::min(v, 255u));
+                    }
+                }
+            }
+            if (inB) {
+                const CanvasRect r = intersectRect(intersectRect(tileRect, canvas), dstRect);
+                if (!r.empty()) {
+                    const int rw = r.x1 - r.x0;
+                    renderer.render(r, lifted.data());
+                    for (int y = r.y0; y < r.y1; ++y) {
+                        for (int x = r.x0; x < r.x1; ++x) {
+                            const std::uint8_t* s = lifted.data() + (static_cast<std::size_t>(y - r.y0) * rw +
+                                                                     static_cast<std::size_t>(x - r.x0)) * 4u;
+                            if (s[3] == 0) {
+                                continue;
+                            }
+                            std::uint8_t& d = res[static_cast<std::size_t>(y - ty * kTile) * kTileWidth +
+                                                  static_cast<std::size_t>(x - tx * kTile)];
+                            const unsigned v = static_cast<unsigned>(s[0]) +
+                                               pixel_math::mul255(d, static_cast<std::uint8_t>(255 - s[3]));
+                            d = static_cast<std::uint8_t>(std::min(v, 255u));
+                        }
+                    }
+                }
+            }
+            if (orig == res) {
+                continue;
+            }
+            const TileKey key = makeTileKey(static_cast<std::uint16_t>(nodeId), static_cast<std::uint16_t>(tx),
+                                            static_cast<std::uint16_t>(ty)) | kLayerMask8Plane;
+            captured[key] = entry.tiles.size();
+            captureInto(entry, key);
+            writeMaskTile(key, res.data(), def);
+            spillGrowingEntry(entry);
+        }
+    }
+}
+
 // --- Transformation (commit) ----------------------------------------------------------------------------
 
 int Engine::executeTransform(std::uint32_t layerId, const Affine& m, const SelectionDesc& desc, bool updateBackend,
-                             std::vector<std::uint32_t>* outTouched) {
+                             std::vector<std::uint32_t>* outTouched, bool withMask) {
     if (findLayerIndex(layerId) < 0) {
         return ES_ERR_CORRUPTED;
     }
@@ -406,7 +628,9 @@ int Engine::executeTransform(std::uint32_t layerId, const Affine& m, const Selec
     const CanvasRect canvas{0, 0, cw, ch};
     SelectionMaskCache cache(desc);
     const CanvasRect liftBox = computeLiftBox(layerId, desc, cache);
-    if (liftBox.empty()) {
+    const LayerState* node = findNode(layerId);
+    withMask = withMask && node != nullptr && hasMask(*node);
+    if (liftBox.empty() && !withMask) {
         return ES_OK;
     }
     const std::uint16_t lid = static_cast<std::uint16_t>(layerId);
@@ -431,10 +655,11 @@ int Engine::executeTransform(std::uint32_t layerId, const Affine& m, const Selec
 
     TileLiftSource source(readOriginal, cache, liftBox, cw, ch);
     TransformRenderer renderer(m, liftBox, source);
-    if (!renderer.valid()) {
+    if (!liftBox.empty() && !renderer.valid()) {
         return ES_ERR_ARGUMENT;
     }
-    const CanvasRect dstRect = intersectRect(transformedBounds(m, liftBox), canvas);
+    const CanvasRect dstRect =
+        liftBox.empty() ? CanvasRect{} : intersectRect(transformedBounds(m, liftBox), canvas);
     const TileRange ra = tileRangeOf(liftBox);
     const TileRange rb = tileRangeOf(dstRect);
     TileRange all = ra;
@@ -503,6 +728,22 @@ int Engine::executeTransform(std::uint32_t layerId, const Affine& m, const Selec
         }
     }
 
+    if (withMask) {
+        // Masque lié : même matrice sur la même sélection, même étape d'historique.
+        const CanvasRect maskBox = intersectRect(esquisse::selectionBounds(desc, cw, ch), canvas);
+        std::unordered_map<TileKey, std::size_t> maskCaptured;
+        TileLiftSource maskSource(
+            [&](int tx, int ty, std::uint8_t* out) {
+                expandOriginalMask(entry, maskCaptured, layerId, tx, ty, out);
+            },
+            cache, maskBox, cw, ch);
+        TransformRenderer maskRenderer(m, maskBox, maskSource);
+        if (maskRenderer.valid()) {
+            transformMaskTiles(layerId, maskRenderer, cache, maskBox,
+                               intersectRect(transformedBounds(m, maskBox), canvas), entry, maskCaptured);
+        }
+    }
+
     if (!entry.tiles.empty()) {
         entry.spilled = false;
         undoStack_.push_back(std::move(entry));
@@ -510,13 +751,17 @@ int Engine::executeTransform(std::uint32_t layerId, const Affine& m, const Selec
         enforceUndoLimits();
         if (updateBackend) {
             refreshBackendAfterTileEdits(layerId, modified);
+            if (withMask) {
+                syncBackendLayersAndComposites();
+            }
         }
     }
     return ES_OK;
 }
 
 int Engine::executeTransformMesh(std::uint32_t layerId, const MeshGrid3x3& mesh, const SelectionDesc& desc,
-                                 bool updateBackend, std::vector<std::uint32_t>* outTouched, bool preview) {
+                                 bool updateBackend, std::vector<std::uint32_t>* outTouched, bool preview,
+                                 bool withMask) {
     if (findLayerIndex(layerId) < 0) {
         return ES_ERR_CORRUPTED;
     }
@@ -525,28 +770,29 @@ int Engine::executeTransformMesh(std::uint32_t layerId, const MeshGrid3x3& mesh,
     const CanvasRect canvas{0, 0, cw, ch};
     SelectionMaskCache cache(desc);
     const CanvasRect liftBox = preview ? transform_.liftBox : computeLiftBox(layerId, desc, cache);
-    if (liftBox.empty()) {
+    const LayerState* node = findNode(layerId);
+    withMask = withMask && !preview && node != nullptr && hasMask(*node);
+    if (liftBox.empty() && !withMask) {
         return ES_OK;
     }
 
     const std::uint16_t lid = static_cast<std::uint16_t>(layerId);
     UndoEntry entry;
     std::unordered_map<TileKey, std::size_t> captured;
+    std::vector<std::uint8_t> decodeBuf;
     auto readOriginal = [&](int tx, int ty, std::uint8_t* out) {
         if (tx < 0 || ty < 0 || tx >= static_cast<int>(tilesX_) || ty >= static_cast<int>(tilesY_)) {
             std::memset(out, 0, kTileBytes);
             return;
         }
         const TileKey key = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
+        // Une tuile déjà réécrite se relit dans son instantané, quel qu'en soit le codage (vide, uniforme, compressé,
+        // brut, déversé) : sinon un voisin échantillonne des pixels déjà déformés.
         const auto it = captured.find(key);
         if (it != captured.end()) {
-            const UndoTileSnapshot& s = entry.tiles[it->second];
-            if (s.kind == UndoTileSnapshot::Kind::Uniform && s.data.size() >= 4u) {
-                for (std::size_t i = 0; i < kTileBytes; i += 4) std::memcpy(out + i, s.data.data(), 4);
-                return;
-            }
-            if (s.kind == UndoTileSnapshot::Kind::Raw) {
-                std::memcpy(out, s.data.data(), kTileBytes);
+            bool isEmpty = false;
+            if (decodeSnapshotToPixels(entry.tiles[it->second], decodeBuf, isEmpty)) {
+                std::memcpy(out, decodeBuf.data(), kTileBytes);
                 return;
             }
         }
@@ -554,11 +800,13 @@ int Engine::executeTransformMesh(std::uint32_t layerId, const MeshGrid3x3& mesh,
     };
 
     TileLiftSource source(readOriginal, cache, liftBox, cw, ch);
-    MeshRenderer renderer(mesh, liftBox, source);
+    // La grille 3×3 couvre le cadre de la sélection (es_selection_bounds, toute la toile sans sélection), pas la seule
+    // zone qui porte des pixels : une grille inchangée doit rendre le contenu à l'identique.
+    MeshRenderer renderer(mesh, esquisse::selectionBounds(desc, cw, ch), source);
     if (!renderer.valid()) {
         return ES_ERR_ARGUMENT;
     }
-    const CanvasRect dstRect = intersectRect(meshBounds(mesh), canvas);
+    const CanvasRect dstRect = liftBox.empty() ? CanvasRect{} : intersectRect(meshBounds(mesh), canvas);
     const TileRange ra = tileRangeOf(liftBox);
     const TileRange rb = tileRangeOf(dstRect);
     TileRange all = ra;
@@ -622,12 +870,29 @@ int Engine::executeTransformMesh(std::uint32_t layerId, const MeshGrid3x3& mesh,
             spillGrowingEntry(entry);
         }
     }
+    if (withMask) {
+        const CanvasRect maskBox = intersectRect(esquisse::selectionBounds(desc, cw, ch), canvas);
+        std::unordered_map<TileKey, std::size_t> maskCaptured;
+        TileLiftSource maskSource(
+            [&](int tx, int ty, std::uint8_t* out) {
+                expandOriginalMask(entry, maskCaptured, layerId, tx, ty, out);
+            },
+            cache, maskBox, cw, ch);
+        MeshRenderer maskRenderer(mesh, esquisse::selectionBounds(desc, cw, ch), maskSource);
+        if (maskRenderer.valid()) {
+            transformMaskTiles(layerId, maskRenderer, cache, maskBox, intersectRect(meshBounds(mesh), canvas), entry,
+                               maskCaptured);
+        }
+    }
     if (!entry.tiles.empty()) {
         entry.spilled = false;
         undoStack_.push_back(std::move(entry));
         redoStack_.clear();
         enforceUndoLimits();
-        if (updateBackend) refreshBackendAfterTileEdits(layerId, modified);
+        if (updateBackend) {
+            refreshBackendAfterTileEdits(layerId, modified);
+            if (withMask) syncBackendLayersAndComposites();
+        }
     }
     return ES_OK;
 }
@@ -666,12 +931,14 @@ int Engine::selectionLasso(const float* xy, int nPoints, int mode) {
         fresh.invert = false;
         fresh.polys.push_back(std::move(poly));
         selection_ = std::move(fresh);
+        refreshSelectionVeil();
         return ES_OK;
     }
     // L'inversion s'applique après les polygones : ajouter à une sélection inversée revient à retirer du support.
     const bool add = (mode == 1);
     poly.mode = (add != selection_.invert) ? kSelectionModeAdd : kSelectionModeSubtract;
     selection_.polys.push_back(std::move(poly));
+    refreshSelectionVeil();
     return ES_OK;
 }
 
@@ -683,6 +950,7 @@ int Engine::selectionAll() {
     d.whole = false;
     d.invert = true;
     selection_ = std::move(d);
+    refreshSelectionVeil();
     return ES_OK;
 }
 
@@ -693,9 +961,11 @@ int Engine::selectionInvert() {
     if (selection_.whole) {
         selection_ = SelectionDesc{};
         selection_.whole = false;   // inverse de « tout » : sélection vide
+        refreshSelectionVeil();
         return ES_OK;
     }
     selection_.invert = !selection_.invert;
+    refreshSelectionVeil();
     return ES_OK;
 }
 
@@ -704,6 +974,7 @@ int Engine::selectionClear() {
         return ES_ERR_STATE;
     }
     selection_ = SelectionDesc{};
+    refreshSelectionVeil();
     return ES_OK;
 }
 
@@ -718,6 +989,7 @@ int Engine::selectionFeather(float radiusPx) {
         return ES_OK;
     }
     selection_.featherPx = std::min(radiusPx, 32.0f);
+    refreshSelectionVeil();
     return ES_OK;
 }
 
@@ -741,90 +1013,15 @@ int Engine::selectionBounds(float outXywh[4]) const {
     return 1;
 }
 
-int Engine::hasLayerMask(int id) const noexcept {
-    if (!docOpen_ || !tileStore_ || id <= 0 || findLayerIndex(static_cast<std::uint32_t>(id)) < 0) {
-        return ES_ERR_ARGUMENT;
-    }
-    const auto lid = static_cast<std::uint16_t>(id);
-    for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
-        for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
-            if (tileStore_->state(makeTileKey(lid, tx, ty) | kLayerMaskPlane) != TileState::Empty) return 1;
-        }
-    }
-    return 0;
-}
-
-void Engine::applyLayerMask(TileKey colorKey, std::uint8_t* pixels) const {
-    const TileKey maskKey = colorKey | kLayerMaskPlane;
-    if (tileStore_->state(maskKey) == TileState::Empty) return;
-    layerMaskTile_.resize(kTileBytes);
-    tileStore_->read(maskKey, layerMaskTile_.data());
-    for (std::size_t p = 0; p < kTileBytes; p += 4u) {
-        const auto reveal = static_cast<std::uint8_t>(255u - layerMaskTile_[p + 3u]);
-        for (std::size_t c = p; c < p + 4u; ++c) {
-            pixels[c] = pixel_math::mul255(pixels[c], reveal);
-        }
-    }
-}
-
-int Engine::setLayerMask(int id, bool fromSelection) {
-    if (!docOpen_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) return ES_ERR_STATE;
-    if (id <= 0 || findLayerIndex(static_cast<std::uint32_t>(id)) < 0) return ES_ERR_ARGUMENT;
-    if (fromSelection && selection_.whole) return ES_ERR_STATE;
-    if (!fromSelection && hasLayerMask(id) == 0) return ES_OK;
-
-    flushAndCollectReadbacks();
-    LayerOpPayload op{};
-    op.op = LayerOpKind::SetMask;
-    op.layerId = static_cast<std::uint32_t>(id);
-    if (fromSelection) op.mask = selection_;
-    std::uint64_t seq = 0;
-    const int jrc = appendJournal(RecordType::LAYER_OP, encodeLayerOp(op), &seq);
-    if (jrc != ES_OK) return jrc;
-    const int rc = applyLayerOp(op, true);
-    if (rc == ES_OK) lastCompletedSeq_ = seq;
-    return rc;
-}
-
-int Engine::executeLayerMask(std::uint32_t layerId, const SelectionDesc& desc, bool updateBackend) {
-    if (findLayerIndex(layerId) < 0) return ES_ERR_ARGUMENT;
-
-    SelectionMaskCache cache(desc, 1);
-    std::vector<std::uint8_t> tile(kTileBytes, 0);
-    UndoEntry undo;
-    for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
-        for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
-            const TileKey key = makeTileKey(static_cast<std::uint16_t>(layerId), tx, ty) | kLayerMaskPlane;
-            const std::uint8_t* coverage = nullptr;
-            const auto kind = desc.whole ? SelectionTileKind::Full : cache.get(tx, ty, coverage);
-            if (kind == SelectionTileKind::Full && tileStore_->state(key) == TileState::Empty) continue;
-            UndoTileSnapshot snap = captureSnapshotFromStore(key);
-            undo.ramBytes += (snap.kind == UndoTileSnapshot::Kind::Uniform) ? 4u : snap.data.size();
-            undo.tiles.push_back(std::move(snap));
-            for (std::size_t p = 0; p < kTileBytes / 4u; ++p) {
-                tile[p * 4u + 3u] = kind == SelectionTileKind::Partial ? 255u - coverage[p]
-                    : (kind == SelectionTileKind::Empty ? 255u : 0u);
-            }
-            tileStore_->write(key, tile.data());
-            dirtyKeys_.insert(key);
-            spillGrowingEntry(undo);
-        }
-    }
-    if (!undo.tiles.empty()) {
-        undoStack_.push_back(std::move(undo));
-        redoStack_.clear();
-        enforceUndoLimits();
-    }
-    if (updateBackend && backendReady()) syncBackendLayersAndComposites();
-    return ES_OK;
-}
-
 int Engine::selectionErase() {
     if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
-    const int idx = findLayerIndex(activeLayerId_);
-    if (idx < 0 || layers_[static_cast<std::size_t>(idx)].alpha_lock) {
+    const bool maskTarget = editingMask();
+    const std::uint32_t carrier = maskTarget ? editCarrier() : activeLayerId_;
+    const int idx = findLayerIndex(carrier);
+    // Le verrou alpha ne s'applique pas au masque.
+    if (idx < 0 || (!maskTarget && layers_[static_cast<std::size_t>(idx)].alpha_lock)) {
         return ES_ERR_STATE;
     }
     const CanvasRect bounds = esquisse::selectionBounds(selection_, static_cast<int>(cfg_.canvas_w),
@@ -835,14 +1032,15 @@ int Engine::selectionErase() {
     flushAndCollectReadbacks();
 
     SelectionEraseRecord rec;
-    rec.layerId = activeLayerId_;
+    rec.layerId = carrier;
+    rec.targetMask = maskTarget;
     rec.selection = selection_;
     std::uint64_t seq = 0;
     const int jrc = appendJournal(RecordType::SELECTION_ERASE, encodeSelectionErase(rec), &seq);
     if (jrc != ES_OK) {
         return jrc;
     }
-    const int rc = executeSelectionErase(activeLayerId_, selection_, true);
+    const int rc = executeSelectionErase(carrier, selection_, true, maskTarget);
     if (rc != ES_OK) {
         return rc;
     }
@@ -955,6 +1153,7 @@ bool Engine::transformSetupPreview() {
             if (hasContent) {
                 tileStore_->read(key, src.data());
                 liftTile(src.data(), kind, mask, lifted.data());
+                applyLayerMask(key, lifted.data());   // le contenu soulevé emporte son masque
             } else {
                 std::memset(lifted.data(), 0, kTileBytes);
             }
@@ -1063,6 +1262,7 @@ int Engine::transformBegin() {
         return ES_ERR_STATE;
     }
     flushAndCollectReadbacks();
+    leaveMaskSurface();   // l'aperçu travaille avec les pixels dans la texture active
 
     SelectionMaskCache cache(selection_);
     transform_ = TransformSession{};
@@ -1072,6 +1272,7 @@ int Engine::transformBegin() {
     transform_.liftBox = computeLiftBox(activeLayerId_, selection_, cache);
     transform_.m = Affine{};
     transformSetupPreview();
+    veilFollowTransform();
     postStrokeDirty_ = unionRect(postStrokeDirty_, transform_.liftBox);
     return ES_OK;
 }
@@ -1098,6 +1299,7 @@ int Engine::transformUpdate(const float m[6]) {
     } else if (backendReady() && transform_.previewReady) {
         backend_->liftedSetTransform(m);
     }
+    veilFollowTransform();
     postStrokeDirty_ = unionRect(postStrokeDirty_, unionRect(before, transformPreviewDirty()));
     return ES_OK;
 }
@@ -1128,6 +1330,7 @@ int Engine::transformUpdateMesh(const float xy18[18]) {
     transform_.isMesh = true;
     transform_.mesh = next;
     if (backendReady() && !transform_.liftBox.empty()) transformRenderMeshPreview();
+    veilFollowTransform();
     postStrokeDirty_ = unionRect(postStrokeDirty_, unionRect(before, transformPreviewDirty()));
     return ES_OK;
 }
@@ -1155,6 +1358,7 @@ int Engine::transformCancel() {
     transformTeardownPreview();
     postStrokeDirty_ = unionRect(postStrokeDirty_, dirty);
     transform_ = TransformSession{};
+    veilFollowTransform();
     return ES_OK;
 }
 
@@ -1162,7 +1366,9 @@ int Engine::transformCommit() {
     if (!docOpen_ || !transform_.active) {
         return ES_ERR_STATE;
     }
-    if ((!transform_.isMesh && transform_.m.isIdentity()) || transform_.liftBox.empty()) {
+    const LayerState* node = findNode(transform_.layerId);
+    const bool withMask = node != nullptr && hasMask(*node);
+    if ((!transform_.isMesh && transform_.m.isIdentity()) || (transform_.liftBox.empty() && !withMask)) {
         return transformCancel();
     }
     flushAndCollectReadbacks();
@@ -1179,9 +1385,11 @@ int Engine::transformCommit() {
             rec.xy[i * 2 + 1] = transform_.mesh.y[i];
         }
         rec.selection = transform_.desc;
+        rec.withMask = withMask;
         const int jrc = appendJournal(RecordType::TRANSFORM_MESH, encodeTransformMesh(rec), &seq);
         if (jrc != ES_OK) return jrc;
-        rc = executeTransformMesh(transform_.layerId, transform_.mesh, transform_.desc, false, &touched);
+        rc = executeTransformMesh(transform_.layerId, transform_.mesh, transform_.desc, false, &touched, false,
+                                  withMask);
     } else {
         TransformRecord rec;
         rec.layerId = transform_.layerId;
@@ -1192,9 +1400,10 @@ int Engine::transformCommit() {
         rec.m[4] = static_cast<float>(transform_.m.tx);
         rec.m[5] = static_cast<float>(transform_.m.ty);
         rec.selection = transform_.desc;
+        rec.withMask = withMask;
         const int jrc = appendJournal(RecordType::TRANSFORM, encodeTransform(rec), &seq);
         if (jrc != ES_OK) return jrc;
-        rc = executeTransform(transform_.layerId, transform_.m, transform_.desc, false, &touched);
+        rc = executeTransform(transform_.layerId, transform_.m, transform_.desc, false, &touched, withMask);
     }
     // Le magasin fait foi : réenvoyer aussi les tuiles modifiées uniquement par l'aperçu.
     if (backendReady() && transform_.isMesh && !transform_.meshPreviewTiles.empty()) {
@@ -1210,6 +1419,12 @@ int Engine::transformCommit() {
     transformTeardownPreview();
     postStrokeDirty_ = unionRect(postStrokeDirty_, dirty);
     transform_ = TransformSession{};
+    veilFollowTransform();
+    if (withMask) {
+        // Le masque a bougé : découpe du calque actif et composites à reprendre, sur toute la toile.
+        syncBackendLayersAndComposites();
+        postStrokeDirty_ = CanvasRect{0, 0, static_cast<int>(cfg_.canvas_w), static_cast<int>(cfg_.canvas_h)};
+    }
     if (rc != ES_OK) {
         return rc;
     }
@@ -1286,6 +1501,194 @@ void Engine::endSelectionPaint() {
     if (backendReady()) {
         backend_->setSelectionActive(false);
     }
+}
+
+// --- Voile hors sélection --------------------------------------------------------------------------------------
+// Le rendu reçoit la couverture réelle de SelectionMask (contour progressif compris), tuile par tuile, dans une texture
+// qui lui est propre. Tant que la sélection ne change pas, rien n'est renvoyé ; les tuiles vides ou pleines déjà envoyées
+// ne sont pas renvoyées. Mémoire côté moteur : une table d'au plus une entrée par tuile (1 octet) et le cache de masques
+// (32 tuiles, 2 Mo) le temps d'une mise à jour. Côté GPU : une texture R8 de la taille de la toile, seulement tant qu'un
+// voile est affiché (16 Mo pour 4096²).
+
+int Engine::setSelectionVeil(float alpha) {
+    if (!std::isfinite(alpha) || alpha < 0.0f || alpha > 1.0f) {
+        return ES_ERR_ARGUMENT;
+    }
+    const bool wasOn = veilAlpha_ > 0.0f;
+    veilAlpha_ = alpha;
+    if (backendReady() && veilBackendOn_ && wasOn && alpha > 0.0f) {
+        backend_->setSelectionVeil(alpha);   // seule l'opacité change : la couverture envoyée reste valable
+        return ES_OK;
+    }
+    refreshSelectionVeil(true);
+    if (transform_.active) {
+        veilFollowTransform();
+    }
+    return ES_OK;
+}
+
+void Engine::veilUploadTile(int tx, int ty, SelectionMaskCache& cache) {
+    static const std::vector<std::uint8_t> kFullTile(kSelectionTilePixels, 255);
+    const std::uint32_t packed = packTile(tx, ty);
+    const auto known = veilTileKind_.find(packed);
+    const std::uint8_t before = known == veilTileKind_.end() ? 0 : known->second;
+    const std::uint8_t* mask = nullptr;
+    std::uint8_t now = 0;
+    switch (cache.get(tx, ty, mask)) {
+    case SelectionTileKind::Empty:
+        now = 0;
+        break;
+    case SelectionTileKind::Full:
+        now = 1;
+        break;
+    case SelectionTileKind::Partial:
+        now = 2;
+        break;
+    }
+    if (now != 2 && now == before) {
+        return;
+    }
+    backend_->setVeilTile(tx, ty, now == 0 ? nullptr : (now == 1 ? kFullTile.data() : mask));
+    if (now == 0) {
+        veilTileKind_.erase(packed);
+    } else {
+        veilTileKind_[packed] = now;
+    }
+}
+
+void Engine::refreshSelectionVeil(bool force) {
+    if (!backendReady()) {
+        return;
+    }
+    // « Tout sélectionner » : rien n'est hors de la sélection.
+    const bool selectsAll = !selection_.whole && selection_.invert && selection_.polys.empty();
+    const bool want = docOpen_ && veilAlpha_ > 0.0f && !selection_.whole && !selectsAll;
+    if (!want) {
+        if (veilBackendOn_) {
+            backend_->setVeilTransform(nullptr);
+            backend_->setSelectionVeil(0.0f);
+        }
+        veilBackendOn_ = false;
+        veilHasDesc_ = false;
+        veilTileKind_.clear();
+        veilBox_ = CanvasRect{};
+        return;
+    }
+    if (force && veilBackendOn_) {
+        backend_->setSelectionVeil(0.0f);   // texture neuve, entièrement à 0
+        veilBackendOn_ = false;
+    }
+    if (!veilBackendOn_) {
+        backend_->setSelectionVeil(veilAlpha_);
+        veilBackendOn_ = true;
+        veilHasDesc_ = false;
+        veilTileKind_.clear();
+        veilBox_ = CanvasRect{};
+    }
+    if (veilHasDesc_ && veilDesc_ == selection_) {
+        return;
+    }
+    const int cw = static_cast<int>(cfg_.canvas_w);
+    const int ch = static_cast<int>(cfg_.canvas_h);
+    const CanvasRect bounds = coverageSupport(selection_, cw, ch);
+    const CanvasRect region = clipToCanvas(unionRect(bounds, veilBox_));
+    SelectionMaskCache cache(selection_);
+    const TileRange tr = tileRangeOf(region);
+    for (int ty = tr.ty0; ty <= tr.ty1; ++ty) {
+        for (int tx = tr.tx0; tx <= tr.tx1; ++tx) {
+            if (tx >= static_cast<int>(tilesX_) || ty >= static_cast<int>(tilesY_)) {
+                continue;
+            }
+            veilUploadTile(tx, ty, cache);
+        }
+    }
+    veilBox_ = bounds;
+    veilDesc_ = selection_;
+    veilHasDesc_ = true;
+}
+
+// Déforme la couverture comme le contenu (même grille 3×3, même cadre, même échantillonneur) et l'envoie au rendu.
+void Engine::veilWarpMesh() {
+    if (!backendReady() || !veilBackendOn_ || !transform_.active || !transform_.isMesh) {
+        return;
+    }
+    const int cw = static_cast<int>(cfg_.canvas_w);
+    const int ch = static_cast<int>(cfg_.canvas_h);
+    const CanvasRect canvas{0, 0, cw, ch};
+    const CanvasRect frame = esquisse::selectionBounds(transform_.desc, cw, ch);
+    SelectionMaskCache cache(transform_.desc);
+    MaskLiftSource source(cache, frame, cw, ch);
+    MeshRenderer renderer(transform_.mesh, frame, source);
+    if (!renderer.valid()) {
+        return;
+    }
+    backend_->setVeilTransform(nullptr);
+    const CanvasRect dst = intersectRect(meshBounds(transform_.mesh), canvas);
+    const CanvasRect region = clipToCanvas(unionRect(veilBox_, dst));
+    const TileRange tr = tileRangeOf(region);
+    std::vector<std::uint8_t> rgba(kTileBytes);
+    std::vector<std::uint8_t> cov(kSelectionTilePixels);
+    for (int ty = tr.ty0; ty <= tr.ty1; ++ty) {
+        for (int tx = tr.tx0; tx <= tr.tx1; ++tx) {
+            if (tx >= static_cast<int>(tilesX_) || ty >= static_cast<int>(tilesY_)) {
+                continue;
+            }
+            std::fill(cov.begin(), cov.end(), 0);
+            bool any = false;
+            const CanvasRect r = intersectRect(intersectRect(CanvasRect{tx * kTile, ty * kTile, (tx + 1) * kTile, (ty + 1) * kTile},
+                                                             canvas), dst);
+            if (!r.empty()) {
+                const int rw = r.x1 - r.x0;
+                renderer.render(r, rgba.data());
+                for (int y = r.y0; y < r.y1; ++y) {
+                    for (int x = r.x0; x < r.x1; ++x) {
+                        const std::uint8_t a = rgba[(static_cast<std::size_t>(y - r.y0) * rw +
+                                                     static_cast<std::size_t>(x - r.x0)) * 4u + 3u];
+                        cov[static_cast<std::size_t>(y - ty * kTile) * kTileWidth +
+                            static_cast<std::size_t>(x - tx * kTile)] = a;
+                        any = any || a != 0;
+                    }
+                }
+            }
+            const std::uint32_t packed = packTile(tx, ty);
+            if (!any && veilTileKind_.find(packed) == veilTileKind_.end()) {
+                continue;   // déjà vide côté rendu
+            }
+            backend_->setVeilTile(tx, ty, any ? cov.data() : nullptr);
+            if (any) {
+                veilTileKind_[packed] = 2;
+            } else {
+                veilTileKind_.erase(packed);
+            }
+        }
+    }
+    veilBox_ = dst;
+    veilHasDesc_ = false;   // la couverture envoyée n'est plus celle de la sélection
+}
+
+// Appelé quand la transformation change de forme : affine (couverture échantillonnée par le rendu via M⁻¹), maillage
+// (couverture recalculée ici) ou fin de transformation (couverture de la sélection).
+void Engine::veilFollowTransform() {
+    if (!backendReady() || !veilBackendOn_) {
+        return;
+    }
+    if (!transform_.active) {
+        backend_->setVeilTransform(nullptr);
+        refreshSelectionVeil();
+        return;
+    }
+    if (transform_.isMesh) {
+        veilWarpMesh();
+        return;
+    }
+    // Revenir à la couverture d'origine si un maillage l'avait remplacée, puis laisser le rendu suivre la matrice.
+    if (!veilHasDesc_) {
+        refreshSelectionVeil();
+    }
+    const float m[6] = {static_cast<float>(transform_.m.a), static_cast<float>(transform_.m.b),
+                        static_cast<float>(transform_.m.c), static_cast<float>(transform_.m.d),
+                        static_cast<float>(transform_.m.tx), static_cast<float>(transform_.m.ty)};
+    backend_->setVeilTransform(transform_.m.isIdentity() ? nullptr : m);
 }
 
 } // namespace esquisse

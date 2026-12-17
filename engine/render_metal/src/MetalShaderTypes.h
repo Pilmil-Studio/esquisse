@@ -1,0 +1,111 @@
+#pragma once
+// Uniformes partagés entre MetalRenderBackend.mm et MetalShaders.metal (mêmes types <simd/simd.h> des deux côtés,
+// donc même disposition mémoire). Les membres sont rangés du plus aligné au moins aligné.
+#include <simd/simd.h>
+
+typedef struct {
+    simd_float2 canvasSize;
+    float hardness;
+    float grainStrength;
+} EsqStampUniforms;
+
+typedef struct {
+    simd_float4 color;      // rgb non prémultiplié
+    float opacity;
+    int erase;
+    int alphaLock;
+    int pigment;
+} EsqStroke;
+
+typedef struct {
+    EsqStroke stroke;
+    simd_int2 origin;       // coin de la zone dans la toile (pixels)
+    simd_int2 size;         // zone à écrire
+    int hasSel;
+    int pad_;
+} EsqCommitUniforms;
+
+typedef struct {
+    simd_int2 readOrigin;   // origine dans la texture de destination lue
+    simd_int2 writeOrigin;  // origine dans la texture écrite
+    simd_int2 size;
+    float opacity;
+    int blendMode;
+    int hasClip;
+    int pad_;
+} EsqBlendUniforms;
+
+typedef struct {
+    EsqStroke stroke;
+    simd_int2 origin;
+    simd_int2 size;
+    float activeOpacity;
+    int activeClipped;
+    int hasClipBase;
+    int hasSel;
+} EsqFinalUniforms;
+
+typedef struct {
+    simd_float4 frame;      // cos, sin, 1 / aspect (0 = rond)
+    simd_int2 dstOrigin;
+    simd_int2 size;
+    simd_int2 srcOrigin;
+    simd_int2 srcSize;
+    simd_int2 canvasSize;
+    simd_float2 dabCenter;
+    simd_float2 delta;
+    float radius;
+    float hardness;
+    float flow;
+    float strength;
+    int tipShape;
+    int hasSel;
+} EsqDirectUniforms;
+
+typedef struct {
+    simd_float3x3 view;     // toile → écran
+    simd_float2 canvasSize;
+    simd_float2 viewportSize;
+} EsqViewUniforms;
+
+typedef struct {
+    EsqStroke stroke;
+    simd_float4 paperColor;
+    simd_float4 gridColor;
+    simd_float4 view2x2;    // m00, m01, m10, m11
+    simd_float4 invView2x2;
+    simd_float4 liftInv;    // M⁻¹ : a', b', c', d'
+    simd_float4 veilInv;
+    simd_float2 liftInvT;
+    simd_float2 veilInvT;
+    simd_float2 liftOrigin;
+    simd_float2 liftTexSize;
+    simd_float2 canvasSize;
+    float paperGrain;
+    float activeOpacity;
+    float gridSpacing;
+    float liftTexel;
+    float veilAlpha;
+    int activeClipped;
+    int hasClipBase;
+    int finalMode;
+    int grayscale;
+    int gridType;
+    int hasSel;
+    int hasLift;
+    int veilMode;
+    int pad_;
+} EsqPresentUniforms;
+
+typedef struct {
+    simd_float4 color;
+    simd_float2 canvasSize;
+    float hardness;
+    float opacity;
+    float grainStrength;
+    int hasSel;
+    int activeClipped;
+    int hasClipBase;
+    int grayscale;
+    int pad_;
+} EsqDabUniforms;

@@ -90,6 +90,8 @@ inline const char* oraCompositeOpName(FileBlendMode mode) noexcept {
     case FileBlendMode::Saturation: return "svg:saturation";
     case FileBlendMode::Color: return "svg:color";
     case FileBlendMode::Luminosity: return "svg:luminosity";
+    case FileBlendMode::Add: return "svg:plus";
+    case FileBlendMode::PassThrough: return "svg:src-over";  // porté par `isolation`
     }
     return "svg:src-over";
 }
@@ -115,6 +117,7 @@ inline bool fileBlendModeFromOra(std::string_view op, FileBlendMode& outMode) no
     if (op == "svg:saturation") { outMode = FileBlendMode::Saturation; return true; }
     if (op == "svg:color") { outMode = FileBlendMode::Color; return true; }
     if (op == "svg:luminosity") { outMode = FileBlendMode::Luminosity; return true; }
+    if (op == "svg:plus") { outMode = FileBlendMode::Add; return true; }
     outMode = FileBlendMode::Normal;
     return false;
 }
@@ -137,8 +140,35 @@ inline bool fileBlendModeFromPsdKey(std::string_view key, FileBlendMode& outMode
     if (key == "sat ") { outMode = FileBlendMode::Saturation; return true; }
     if (key == "colr") { outMode = FileBlendMode::Color; return true; }
     if (key == "lum ") { outMode = FileBlendMode::Luminosity; return true; }
+    if (key == "lddg") { outMode = FileBlendMode::Add; return true; }
+    if (key == "pass") { outMode = FileBlendMode::PassThrough; return true; }
     outMode = FileBlendMode::Normal;
     return false;
+}
+
+/// Clé de mode PSD à 4 caractères d'un FileBlendMode.
+inline const char* psdBlendKey(FileBlendMode mode) noexcept {
+    switch (mode) {
+    case FileBlendMode::Normal: return "norm";
+    case FileBlendMode::Multiply: return "mul ";
+    case FileBlendMode::Screen: return "scrn";
+    case FileBlendMode::Overlay: return "over";
+    case FileBlendMode::Darken: return "dark";
+    case FileBlendMode::Lighten: return "lite";
+    case FileBlendMode::ColorDodge: return "div ";
+    case FileBlendMode::Add: return "lddg";
+    case FileBlendMode::SoftLight: return "sLit";
+    case FileBlendMode::Hue: return "hue ";
+    case FileBlendMode::Color: return "colr";
+    case FileBlendMode::ColorBurn: return "idiv";
+    case FileBlendMode::HardLight: return "hLit";
+    case FileBlendMode::Difference: return "diff";
+    case FileBlendMode::Exclusion: return "smud";
+    case FileBlendMode::Saturation: return "sat ";
+    case FileBlendMode::Luminosity: return "lum ";
+    case FileBlendMode::PassThrough: return "pass";
+    }
+    return "norm";
 }
 
 namespace detail {
@@ -279,6 +309,14 @@ inline void blendPremulPixel(std::uint8_t* dst, const std::uint8_t* src,
 
     if (mode == FileBlendMode::Normal && op >= 1.0f) {
         pixel_math::blendSourceOver(dst, src[0], src[1], src[2], src[3]);
+        return;
+    }
+
+    // Addition : même calcul que l'affichage (somme des couleurs prémultipliées), pas la forme W3C.
+    if (mode == FileBlendMode::Add) {
+        const std::uint8_t k = pixel_math::floatToByte(op);
+        pixel_math::blendAdd(dst, pixel_math::mul255(src[0], k), pixel_math::mul255(src[1], k),
+                             pixel_math::mul255(src[2], k), pixel_math::mul255(src[3], k));
         return;
     }
 

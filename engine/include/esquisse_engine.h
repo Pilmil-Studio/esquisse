@@ -21,7 +21,9 @@ enum {
     ES_ERR_CORRUPTED = -3,
     ES_ERR_ARGUMENT = -4,
     ES_ERR_UNSUPPORTED = -5,   /* configuration pas encore gérée (voir es_layer_set_props) */
-    ES_ERR_STATE = -6          /* appel dans le mauvais état (pas de document, pas de rendu prêt...) */
+    ES_ERR_STATE = -6,         /* appel dans le mauvais état (pas de document, pas de rendu prêt...) */
+    ES_ERR_LIMIT = -7          /* v7 : profondeur de groupes ou nombre de calques au-delà des limites de l'appareil ;
+                                  le document n'est pas modifié */
 };
 
 enum { ES_BRUSH_PENCIL = 0, ES_BRUSH_PEN = 1, ES_BRUSH_BRUSH = 2, ES_BRUSH_ERASER = 3 };
@@ -72,6 +74,9 @@ typedef struct {
     uint32_t arena_bytes, undo_ram_bytes;
     uint32_t tiles_hot, tiles_warm, tiles_cold;
     uint32_t readback_pending;
+    /* v7 (évolution 19), en fin de structure. */
+    uint32_t group_buffer_bytes;   /* tampons de composition des groupes actuellement alloués */
+    uint32_t mask_tiles;           /* tuiles de masque 8 bits du document */
 } es_mem_stats;
 
 /* --- Cycle de vie ---------------------------------------------------------------------------- */
@@ -150,7 +155,7 @@ typedef struct {
     int blend_mode, visible, alpha_lock, clip;
     char name[64];              /* UTF-8, terminé par 0 */
 } es_layer_info;
-int  es_layer_count(es_engine* e);
+int  es_layer_count(es_engine* e);                                /* calques seulement, groupes exclus */
 int  es_layer_get(es_engine* e, int index, es_layer_info* out);   /* index 0 = calque du bas */
 int  es_layer_set_mask(es_engine* e, int id, int from_selection); /* 0 retire le masque, 1 conserve la sélection */
 int  es_layer_has_mask(es_engine* e, int id);
@@ -411,6 +416,91 @@ int  es_set_perf_profile(es_engine* e, const es_perf_profile* p);
 /* Micro-banc : compresse `tiles` tuiles synthétiques 256×256×4 (mi-trait, mi-vide) en LZ4 et renvoie la durée en
    microsecondes (0 si tiles <= 0). Ne dépend d'aucun moteur ; appelable depuis n'importe quel thread. */
 int  es_bench_lz4(int tiles);
+
+/* --- v7, groupes et masques (évolution 19) ------------------------------------------------------- */
+/* Modes de fusion W3C Compositing Level 1 ajoutés (§3.4) : les valeurs 0 à 10 ci-dessus restent inchangées.
+   ES_BLEND_PASS_THROUGH (Transmettre) ne vaut que pour un groupe : sur un calque, es_layer_set_props renvoie
+   ES_ERR_ARGUMENT. Codes d'erreur : ES_ERR_LIMIT (-7), en tête de fichier. */
+enum { ES_BLEND_COLOR_BURN = 11, ES_BLEND_HARD_LIGHT = 12, ES_BLEND_DIFFERENCE = 13, ES_BLEND_EXCLUSION = 14,
+       ES_BLEND_SATURATION = 15, ES_BLEND_LUMINOSITY = 16, ES_BLEND_PASS_THROUGH = 32 };
+
+/* --- Limites de l'appareil ----------------------------------------------------------------------- */
+typedef struct {
+    uint32_t max_group_depth;   /* 1..16, défaut 4 */
+    uint32_t max_layers;        /* 1..65534, défaut 24 */
+} es_limits;
+/* ES_OK ; les valeurs hors bornes sont ramenées dans l'intervalle ; appelable à tout moment, document ouvert ou non.
+   Seules les créations sont refusées (ES_ERR_LIMIT) : un document qui dépasse déjà les limites reste lisible,
+   dessinable et composable. La part du budget réservée aux tampons de groupes est prise à l'ouverture suivante. */
+int  es_set_limits(es_engine* e, const es_limits* l);
+
+/* --- Groupes -------------------------------------------------------------------------------------- */
+/* L'arbre est une liste plate du bas vers le haut ; un groupe précède ses enfants. Avec des groupes, es_layer_add
+   ajoute à la racine (index = rang parmi les nœuds racine), es_layer_move déplace parmi les frères (rang), et
+   es_layer_count / es_layer_get ne listent que les calques. Un groupe n'est jamais calque actif. */
+enum { ES_NODE_LAYER = 0, ES_NODE_GROUP = 1 };
+typedef struct {
+    uint32_t struct_size;       /* sizeof(es_node_info), à remplir avant l'appel */
+    int id;
+    int kind;                   /* ES_NODE_* */
+    int parent_id;              /* 0 = racine */
+    int depth;                  /* groupes : 1 à la racine ; calques : profondeur du groupe parent (0 à la racine) */
+    int expanded;               /* groupes : 1 = déplié */
+    float opacity;
+    int blend_mode, visible, alpha_lock, clip;
+    int has_mask, mask_enabled, mask_default;   /* mask_default : 0..255 */
+    char name[64];
+} es_node_info;
+int  es_node_count(es_engine* e);                                   /* calques + groupes */
+int  es_node_get(es_engine* e, int flat_index, es_node_info* out);  /* 0 = nœud le plus bas */
+/* Groupe vide en mode Transmettre ; renvoie son id. index_in_parent : rang parmi les enfants, -1 = au-dessus. */
+int  es_group_add(es_engine* e, int parent_id, int index_in_parent);
+/* Range des frères (même parent) dans un groupe créé à la place du plus haut ; renvoie l'id du groupe. */
+int  es_group_wrap(es_engine* e, const int32_t* ids, int count);
+/* Calque ou groupe (avec son sous-arbre) ; index_in_parent compté sans le nœud déplacé, -1 = au-dessus. */
+int  es_layer_reparent(es_engine* e, int id, int new_parent_id, int index_in_parent);
+int  es_group_ungroup(es_engine* e, int group_id);   /* les enfants remontent au parent ; réglages du groupe perdus */
+int  es_group_remove(es_engine* e, int group_id);    /* supprime le groupe et tout son contenu */
+/* Un calque à la place du groupe (composition isolée des enfants) ; renvoie son id. ES_ERR_STATE si le groupe est
+   vide. Un groupe Transmettre est traité comme Normal : l'apparence peut changer. */
+int  es_group_flatten(es_engine* e, int group_id);
+int  es_group_set_expanded(es_engine* e, int id, int expanded);   /* état d'interface : ni historique, ni journal */
+
+/* --- Masques de fusion 8 bits (évolution 19, §4) ------------------------------------------------- */
+/* Convention : 255 = révélé, 0 = caché. Une tuile absente vaut default_value : « ajouter un masque » n'alloue rien.
+   node_id désigne un calque ou un groupe. Chaque opération qui modifie un masque est une étape d'historique.
+   es_layer_set_mask(id, 1) = es_layer_mask_add(id, ES_MASK_FROM_SELECTION), en remplaçant un masque existant ;
+   es_layer_set_mask(id, 0) = es_layer_mask_remove(id, 0). */
+
+/* Cible d'édition : état de session, non journalisé. Elle revient à ES_TARGET_PIXELS quand le calque actif change, à
+   l'ouverture et quand le masque est retiré. En cible Masque, le pinceau (luminance Rec. 709 de la couleur : noir cache,
+   blanc révèle ; la gomme révèle), es_fill et es_selection_erase (niveau 0) modifient le masque ; l'estompe est refusée
+   (ES_ERR_UNSUPPORTED). Les autres outils agissent toujours sur les pixels. */
+enum { ES_TARGET_PIXELS = 0, ES_TARGET_MASK = 1 };
+int  es_edit_target_set(es_engine* e, int target);   /* ES_ERR_STATE sans masque sur le porteur, ou pendant un trait */
+int  es_edit_target_get(es_engine* e);
+/* Nœud (calque ou groupe) dont le masque reçoit les traits en cible Masque ; sans appel : le calque actif. */
+int  es_edit_target_set_node(es_engine* e, int node_id);
+
+enum { ES_MASK_REVEAL_ALL = 0, ES_MASK_HIDE_ALL = 1, ES_MASK_FROM_SELECTION = 2 };
+typedef struct {
+    uint32_t struct_size;                  /* sizeof(es_mask_info), à remplir avant l'appel */
+    int present, enabled, default_value;   /* default_value 0..255 */
+    uint32_t tiles;                        /* tuiles de masque allouées */
+} es_mask_info;
+/* ES_ERR_STATE si le masque existe déjà, ou FROM_SELECTION sans sélection. */
+int  es_layer_mask_add(es_engine* e, int node_id, int mode);
+/* apply = 1 : cuit dans les pixels (calque seulement, ES_ERR_UNSUPPORTED sur un groupe) ; 0 : jeté. */
+int  es_layer_mask_remove(es_engine* e, int node_id, int apply);
+int  es_layer_mask_invert(es_engine* e, int node_id);
+int  es_layer_mask_set_enabled(es_engine* e, int node_id, int enabled);
+int  es_layer_mask_info(es_engine* e, int node_id, es_mask_info* out);
+/* Miniature en niveaux de gris, 1 octet par pixel, côté max max_side ; out >= max_side² octets. */
+int  es_layer_mask_thumbnail(es_engine* e, int node_id, int max_side, uint8_t* out, int* out_w, int* out_h);
+
+/* --- Voile hors sélection (affichage seul) ------------------------------------------------------- */
+/* alpha 0..1, 0 = sans voile ; jamais écrit dans les calques ni dans les exports. */
+int  es_selection_set_veil(es_engine* e, float alpha);
 
 #ifdef __cplusplus
 }
