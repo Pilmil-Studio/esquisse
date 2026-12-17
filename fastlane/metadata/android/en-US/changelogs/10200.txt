@@ -1,0 +1,6 @@
+Esquisse 1.2.0:
+• Layers: nested groups and 8-bit layer masks, editable from the layers panel.
+• 17 blend modes, six of them new (Difference, Exclusion, Hard mix…).
+• Import Photoshop brush tips (.abr) and multi-page PDFs; groups and masks are kept in ORA and PSD.
+• Selection: soft-edged dimming outside the selection, stroke eraser, mirror that follows the screen axis.
+• Layer limits adapted to the device's memory.
