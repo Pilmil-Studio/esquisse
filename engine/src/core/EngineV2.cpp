@@ -5906,6 +5906,14 @@ void Engine::applyGroupedFinalTile(ComposeJob& job, int first, int last, int act
                     continue;
                 }
                 const bool pushed = pass ? backend_->finalGroupPushPassThrough() : backend_->finalGroupPush();
+                if (!pushed && masked) {
+                    // Conserver le masque, quitte à utiliser les pixels validés si le groupe contient l'actif.
+                    auto* content = groupBuffer(ancestorCount(i));
+                    composeGroupContent(job, i, content);
+                    backend_->finalTileApply(content, opacity,
+                                             pass ? BlendMode::Normal : toBlendModeLocal(node.blend_mode), nullptr);
+                    continue;
+                }
                 applyGroupedFinalTile(job, i + 1, end, activeIdx, pushed ? 1.0f : opacity, activePreviewTile, true);
                 if (pushed) {
                     const auto* mask = masked ? readGroupMask(node, job.tx, job.ty) : nullptr;

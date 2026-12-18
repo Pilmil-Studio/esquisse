@@ -2634,6 +2634,11 @@ bool GlesRenderBackendImpl::ensureGroupMaskTex() noexcept {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, kTileSize, kTileSize, 0, GL_RED, GL_UNSIGNED_BYTE, nullptr);
     glBindTexture(GL_TEXTURE_2D, 0);
+    if (glGetError() != GL_NO_ERROR) {
+        glDeleteTextures(1, &groupMaskTex_);
+        groupMaskTex_ = 0;
+        return false;
+    }
     return true;
 }
 

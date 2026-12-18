@@ -2545,8 +2545,11 @@ TEST_F(GroupedFinalTest, EngineComposesAnActiveLayerInsideAMaskedIsolatedGroup) 
     ASSERT_EQ(engine.setPresentOptions(0xFFF7F4EEu, 0.f, false, ES_GRID_NONE, 0.f, 0), ES_OK);
     ASSERT_EQ(engine.fill(50, 50, 0xFF2266CCu, 0.f, 0, false), ES_OK);
 
-    const int group = engine.groupAdd(0, -1);
+    const int outer = engine.groupAdd(0, -1);
+    ASSERT_GT(outer, 0);
+    const int group = engine.groupAdd(outer, -1);
     ASSERT_GT(group, 0);
+    ASSERT_EQ(engine.setLayerProps(outer, 0.75f, ES_BLEND_NORMAL, true, false, false), ES_OK);
     const int active = engine.addLayer(2);
     ASSERT_GT(active, 0);
     ASSERT_EQ(engine.reparentLayer(active, group, 0), ES_OK);
@@ -2569,6 +2572,13 @@ TEST_F(GroupedFinalTest, EngineComposesAnActiveLayerInsideAMaskedIsolatedGroup) 
     ASSERT_EQ(engine.exportBand(1.f, 0, size, reference.data()), ES_OK);
     expectTilesNear(target.readTopDown(), reference, 3, "Composition GLES du groupe et export CPU");
     EXPECT_GT(gles_->finalGroupBufferBytes(), 0);
+
+    // Le même document reste lisible sur un profil qui n'autorise qu'un tampon de groupe.
+    ASSERT_EQ(engine.setLimits(es_limits{1, 24}), ES_OK);
+    ASSERT_EQ(engine.setLayerProps(outer, 0.6f, ES_BLEND_NORMAL, true, false, false), ES_OK);
+    engine.renderFull(view);
+    ASSERT_EQ(engine.exportBand(1.f, 0, size, reference.data()), ES_OK);
+    expectTilesNear(target.readTopDown(), reference, 3, "Masque du groupe conservé avec un seul tampon GPU");
 }
 
 TEST_F(GroupedFinalTest, ResourcesAreBoundedByDepthAndReleasable) {

@@ -1725,13 +1725,17 @@ void Engine::updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTi
         groupLayerScratch_.resize(kTileBytes);
         groupClipScratch_.resize(kTileBytes);
         const bool exact = groupedFinal_ && backend_->finalTileBeginGrouped(tx, ty, true);
-        if (!exact) {
-            if (groupedFinal_) {
-                const LayerState& active = layers_[static_cast<std::size_t>(activeIdx)];
-                backend_->setActiveOpacity(layerVisible(active) ? active.opacity * ancestorOpacity(activeIdx) : 0.0f);
-            }
+        if (groupedFinal_ && !exact) {
+            // Le rendu final historique ne conserve pas tous les masques imbriqués.
+            // Le secours affiche la dernière tuile validée par le moteur, avec son papier opaque.
+            composeTileRowsWithScratch(tx, ty, 0, static_cast<int>(kTileHeight), groupLayerScratch_.data(),
+                                       true, scratchTileA_, scratchTileB_);
             backend_->finalTileBegin(tx, ty);
+            backend_->finalTileApply(groupLayerScratch_.data(), 1.0f, BlendMode::Normal, nullptr);
+            backend_->finalTileEnd();
+            return;
         }
+        if (!exact) backend_->finalTileBegin(tx, ty);
         ComposeJob job{tx, ty, 0, kTileBytes, exact ? 0 : activeIdx + 1, static_cast<int>(layers_.size()), true,
                        groupLayerScratch_.data(), groupClipScratch_.data(), false};
         applyGroupedFinalTile(job, 0, job.hi, activeIdx, 1.0f, activePreviewTile, exact);
