@@ -5886,7 +5886,7 @@ void Engine::rebuildGroupedComposite(RenderBackend::Composite which, int activeI
 
 // Nœuds au-dessus du calque actif, envoyés au rendu en mode final (finalTileBegin est déjà fait).
 void Engine::applyGroupedFinalTile(ComposeJob& job, int first, int last, int activeIdx, float opacityMul,
-                                   const std::uint8_t* activePreviewTile) {
+                                   const std::uint8_t* activePreviewTile, bool exact) {
     const std::uint16_t utx = static_cast<std::uint16_t>(job.tx);
     const std::uint16_t uty = static_cast<std::uint16_t>(job.ty);
     for (int i = first; i < last; i = subtreeEnd(i)) {
@@ -5897,8 +5897,33 @@ void Engine::applyGroupedFinalTile(ComposeJob& job, int first, int last, int act
         }
         const float opacity = node.opacity * opacityMul;
         if (node.isGroup()) {
+            if (exact) {
+                if (!(i < activeIdx && activeIdx < end) && !subtreeHasPixels(job, i)) continue;
+                const bool pass = node.blend_mode == ES_BLEND_PASS_THROUGH;
+                const bool masked = hasActiveMask(node);
+                if (pass && opacity >= 1.0f && !masked) {
+                    applyGroupedFinalTile(job, i + 1, end, activeIdx, 1.0f, activePreviewTile, true);
+                    continue;
+                }
+                const bool pushed = pass ? backend_->finalGroupPushPassThrough() : backend_->finalGroupPush();
+                if (!pushed && masked) {
+                    // Conserver le masque, quitte à utiliser les pixels validés si le groupe contient l'actif.
+                    auto* content = groupBuffer(ancestorCount(i));
+                    composeGroupContent(job, i, content);
+                    backend_->finalTileApply(content, opacity,
+                                             pass ? BlendMode::Normal : toBlendModeLocal(node.blend_mode), nullptr);
+                    continue;
+                }
+                applyGroupedFinalTile(job, i + 1, end, activeIdx, pushed ? 1.0f : opacity, activePreviewTile, true);
+                if (pushed) {
+                    const auto* mask = masked ? readGroupMask(node, job.tx, job.ty) : nullptr;
+                    if (pass) backend_->finalGroupPopPassThrough(opacity, mask);
+                    else backend_->finalGroupPop(opacity, toBlendModeLocal(node.blend_mode), nullptr, mask);
+                }
+                continue;
+            }
             if (i < job.lo) {
-                applyGroupedFinalTile(job, i + 1, end, activeIdx, opacity, activePreviewTile);
+                applyGroupedFinalTile(job, i + 1, end, activeIdx, opacity, activePreviewTile, false);
                 continue;
             }
             if (!subtreeHasPixels(job, i)) {
@@ -5907,7 +5932,7 @@ void Engine::applyGroupedFinalTile(ComposeJob& job, int first, int last, int act
             const bool passThrough = node.blend_mode == ES_BLEND_PASS_THROUGH;
             if (passThrough && ((opacity >= 1.0f && !hasActiveMask(node)) || !subtreeAllNormal(i))) {
                 // Transmettre opaque : exact à plat. Transmettre partiel avec des modes : repli approché (étape 4).
-                applyGroupedFinalTile(job, i + 1, end, activeIdx, opacity, activePreviewTile);
+                applyGroupedFinalTile(job, i + 1, end, activeIdx, opacity, activePreviewTile, false);
                 continue;
             }
             // Isolé ; ou Transmettre partiel entièrement Normal, qui vaut alors un groupe Normal isolé.
@@ -5915,6 +5940,16 @@ void Engine::applyGroupedFinalTile(ComposeJob& job, int first, int last, int act
             composeGroupContent(job, i, content);
             backend_->finalTileApply(content, opacity,
                                      passThrough ? BlendMode::Normal : toBlendModeLocal(node.blend_mode), nullptr);
+            continue;
+        }
+
+        std::uint32_t tintRgb = 0;
+        float animationOpacity = 1.0f;
+        if (exact && job.filters && !shouldComposeLayer(node.id, tintRgb, animationOpacity)) continue;
+        if (exact && i == activeIdx) {
+            backend_->setActiveOpacity(opacity * animationOpacity);
+            backend_->setActiveBlendMode(toBlendModeLocal(node.blend_mode));
+            backend_->finalApplyActive();
             continue;
         }
 
@@ -5952,7 +5987,8 @@ void Engine::applyGroupedFinalTile(ComposeJob& job, int first, int last, int act
         }
         tileStore_->read(key, job.layerTile);
         applyLayerMask(key, job.layerTile);
-        backend_->finalTileApply(job.layerTile, opacity, toBlendModeLocal(node.blend_mode), clipPtr);
+        if (tintRgb != 0u) tintPremul(job.layerTile, job.pStart, job.pEnd, tintRgb);
+        backend_->finalTileApply(job.layerTile, opacity * animationOpacity, toBlendModeLocal(node.blend_mode), clipPtr);
     }
 }
 

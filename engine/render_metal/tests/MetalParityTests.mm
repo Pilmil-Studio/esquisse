@@ -257,6 +257,38 @@ std::vector<std::uint8_t> readTile(RenderBackend& r, int tx, int ty) {
     [self assertScreensMatch:@"mode final"];
 }
 
+- (void)testMaskedIsolatedGroup {
+    XCTAssertTrue(_metal->supportsGroupedFinal());
+    std::vector<std::uint8_t> active(kTileBytes, 255);
+    std::vector<std::uint8_t> mask(kTilePixels);
+    std::vector<std::uint8_t> expected(kTileBytes, 0);
+    for (std::size_t i = 0; i < kTilePixels; ++i) {
+        const bool revealed = (i % kTileWidth) < kTileWidth / 2;
+        mask[i] = revealed ? 255 : 0;
+        if (revealed) {
+            std::fill_n(expected.data() + i * 4, 4, std::uint8_t{128});
+        }
+    }
+
+    _metal->setFinalMode(true);
+    _cpu->setFinalMode(true);
+    _cpu->beginComposite(RenderBackend::Composite::Above);
+    for (int ty = 0; ty < kTilesY; ++ty) {
+        for (int tx = 0; tx < kTilesX; ++tx) {
+            _metal->uploadActiveTile(tx, ty, active.data());
+            XCTAssertTrue(_metal->finalTileBeginGrouped(tx, ty, true));
+            XCTAssertTrue(_metal->finalGroupPush());
+            _metal->finalApplyActive();
+            _metal->finalGroupPop(0.5f, BlendMode::Normal, nullptr, mask.data());
+            _metal->finalTileEnd();
+            _cpu->compositeTile(RenderBackend::Composite::Above, tx, ty, expected.data(), 1.0f,
+                                BlendMode::Normal, nullptr);
+        }
+    }
+    _cpu->endComposite(RenderBackend::Composite::Above);
+    [self assertScreensMatch:@"groupe isolé à 50 % avec masque"];
+}
+
 // Plus de demandes que d'emplacements : chaque ticket rend le contenu au moment de la demande.
 - (void)testDeferredReadbacksKeepContent {
     fillActive(*_metal, 1);

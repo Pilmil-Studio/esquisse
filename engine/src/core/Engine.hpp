@@ -470,8 +470,9 @@ private:
                             std::uint8_t* layerTile, std::uint8_t* clipTile, int lo, int hi, bool filters) const;
     void rebuildGroupedComposite(RenderBackend::Composite which, int activeIdx);
     void applyGroupedFinalTile(ComposeJob& job, int first, int last, int activeIdx, float opacityMul,
-                               const std::uint8_t* activePreviewTile);
+                               const std::uint8_t* activePreviewTile, bool exact);
     bool needsFinalMode(int activeIdx) const noexcept;
+    bool needsGroupedFinal(int activeIdx) const noexcept;
     void renumberLayers() noexcept;
 
     int appendJournal(RecordType type, const std::vector<std::uint8_t>& payload, std::uint64_t* outSeq = nullptr);
@@ -681,6 +682,7 @@ private:
     AnimationOptions animationOptions_{};
     bool shouldComposeLayer(std::uint32_t layerId, std::uint32_t& outTintRgb, float& outOpacityMul) const noexcept;
     bool finalMode_ = false;
+    bool groupedFinal_ = false;
     CanvasRect finalDirtyRect_{};
 
     // --- Sélection (v3) : description non persistée, et transformation en cours ---

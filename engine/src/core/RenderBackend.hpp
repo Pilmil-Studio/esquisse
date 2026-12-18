@@ -149,6 +149,19 @@ public:
                                 const std::uint8_t* clipBase) = 0;
     virtual void finalTileEnd() = 0;                   // écrit le résultat dans `above` à (tx, ty)
 
+    // --- Mode final des groupes (évolution 19) -----------------------------------------------------
+    virtual bool supportsGroupedFinal() const { return false; }
+    virtual void setMaxGroupDepth(int) {}
+    virtual void setActiveBlendMode(BlendMode) {}
+    // clearBase : le moteur envoie toute la pile, depuis un fond transparent.
+    virtual bool finalTileBeginGrouped(int, int, bool = false) { return false; }
+    virtual bool finalGroupPush() { return false; }
+    virtual bool finalGroupPushPassThrough() { return false; }
+    virtual void finalApplyActive() {}
+    virtual void finalGroupPop(float, BlendMode, const std::uint8_t*, const std::uint8_t*) {}
+    virtual void finalGroupPopPassThrough(float, const std::uint8_t*) {}
+    virtual void releaseGroupBuffers() {}
+
     // --- Brosses à mélange (v2) ---------------------------------------------------------------------
     virtual void stampDirect(const Dab* dabs, int n, const DirectParams& params) = 0;
     // Annule l'effet des stampDirect du trait en cours sur ce rectangle en rechargeant les tuiles d'avant :

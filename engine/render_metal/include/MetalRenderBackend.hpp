@@ -14,6 +14,9 @@ namespace esquisse {
 
 struct MetalCapabilities {
     int maxTextureSize = 0;
+    // Mode final de groupe (évolution 19, §3.3) : pipeline de groupe créée. false : finalTileBeginGrouped et
+    // finalGroupPush* renvoient false et le moteur retombe sur un affichage sans isolation.
+    bool groupedFinalReady = false;
 };
 
 class MetalRenderBackend : public RenderBackend {
@@ -31,6 +34,9 @@ public:
     // pigmentaire, tampons de relecture inutilisés). Les textures du document sont conservées ; le present() suivant
     // recompose toute la surface.
     virtual void releaseMemory() = 0;
+
+    // Mémoire GPU des tampons réutilisables de composition par tuile.
+    virtual int finalGroupBufferBytes() const = 0;
 };
 
 // Crée le rendu. mtlDevice : id<MTLDevice>, nullptr = MTLCreateSystemDefaultDevice(). Renvoie nullptr sans GPU.

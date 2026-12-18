@@ -32,8 +32,15 @@ typedef struct {
     float opacity;
     int blendMode;
     int hasClip;
-    int pad_;
+    int hasMask;            // masque de groupe (texture 4) appliqué en premier, arrondi à l'octet
 } EsqBlendUniforms;
+
+// Fin d'un groupe Transmettre partiel : acc' = S + (acc - S) × k (mode final de groupe).
+typedef struct {
+    simd_int2 size;
+    float opacity;          // opacité 8 bits normalisée
+    int hasMask;
+} EsqPassUniforms;
 
 typedef struct {
     EsqStroke stroke;
@@ -43,6 +50,10 @@ typedef struct {
     int activeClipped;
     int hasClipBase;
     int hasSel;
+    int stage;              // 0 : below + actif ; 1 : below seul ; 2 : actif seul (source prémultipliée)
+    int maskTarget;         // cible Masque : le calque est multiplié par le niveau du masque (canal R)
+    int pad0_;
+    int pad1_;
 } EsqFinalUniforms;
 
 typedef struct {
@@ -94,7 +105,7 @@ typedef struct {
     int hasSel;
     int hasLift;
     int veilMode;
-    int pad_;
+    int maskTarget;         // cible Masque : le calque affiché est multiplié par le niveau du masque (canal R)
 } EsqPresentUniforms;
 
 typedef struct {

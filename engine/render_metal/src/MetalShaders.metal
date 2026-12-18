@@ -138,7 +138,8 @@ fragment float4 esq_stamp_wet_fs(DabVarying in [[stage_in]],
         cov *= mix(1.0f, grain, clamp(u.grainStrength, 0.0f, 1.0f));
     }
     float c = clamp(cov * in.flow, 0.0f, 1.0f);
-    if (c <= 0.0f) {
+    // Sous ce seuil, la couverture du tampon s'arrondit à zéro en U16 sur le CPU.
+    if (c < 0.5f / 65535.0f) {
         discard_fragment();
     }
     return float4(c, 0.0f, 0.0f, 1.0f);
@@ -368,18 +369,44 @@ kernel void esq_composite(texture2d<float, access::read> src [[texture(0)]],
                           texture2d<float, access::read> dstIn [[texture(1)]],
                           texture2d<float, access::read> clipBase [[texture(2)]],
                           texture2d<float, access::write> dstOut [[texture(3)]],
+                          texture2d<float, access::read> maskTex [[texture(4)]],
                           constant EsqBlendUniforms& u [[buffer(0)]],
                           uint2 gid [[thread_position_in_grid]]) {
     if (int(gid.x) >= u.size.x || int(gid.y) >= u.size.y) {
         return;
     }
     float4 s = src.read(gid);
-    if (u.hasClip != 0) {
-        s *= clipBase.read(gid).r;
+    if (u.hasMask != 0) {
+        // Masque d'abord, arrondi à l'octet comme mul255 du rendu CPU.
+        s = floor(s * 255.0f * maskTex.read(gid).r + 0.5f) / 255.0f;
     }
-    s *= u.opacity;
+    if (u.hasClip != 0) {
+        s = floor(s * 255.0f * clipBase.read(gid).r + 0.5f) / 255.0f;
+    }
+    // Le CPU quantifie la source avant de calculer la teinte ou la densité.
+    s = floor(s * 255.0f * u.opacity + 0.5f) / 255.0f;
     float4 d = dstIn.read(uint2(u.readOrigin) + gid);
     dstOut.write(compositePixel(s, d, u.blendMode), uint2(u.writeOrigin) + gid);
+}
+
+// Fin d'un groupe Transmettre partiel (mode final de groupe) : acc' = S + (acc − S) × k, k = opacité × masque, arrondis à
+// l'octet comme le rendu CPU (mul255(acc, k) + mul255(S, 255 − k)). acc est une copie du niveau courant (tuile 256×256).
+kernel void esq_group_passthrough(texture2d<float, access::read> acc [[texture(0)]],
+                                  texture2d<float, access::read> saved [[texture(1)]],
+                                  texture2d<float, access::read> maskTex [[texture(2)]],
+                                  texture2d<float, access::write> dstOut [[texture(3)]],
+                                  constant EsqPassUniforms& u [[buffer(0)]],
+                                  uint2 gid [[thread_position_in_grid]]) {
+    if (int(gid.x) >= u.size.x || int(gid.y) >= u.size.y) {
+        return;
+    }
+    float k = u.opacity;
+    if (u.hasMask != 0) {
+        k = floor(u.opacity * 255.0f * maskTex.read(gid).r + 0.5f) / 255.0f;
+    }
+    float4 a = floor(acc.read(gid) * 255.0f * k + 0.5f) / 255.0f;
+    float4 b = floor(saved.read(gid) * 255.0f * (1.0f - k) + 0.5f) / 255.0f;
+    dstOut.write(clamp(a + b, 0.0f, 1.0f), gid);
 }
 
 // Mode final : below + active (+ wet, écrêtage, opacité) d'une tuile.
@@ -389,14 +416,26 @@ kernel void esq_final_begin(texture2d<float, access::read> below [[texture(0)]],
                             texture2d<float, access::read> sel [[texture(3)]],
                             texture2d<float, access::read> clipBase [[texture(4)]],
                             texture2d<float, access::write> dstOut [[texture(5)]],
+                            texture2d<float, access::read> maskedLayer [[texture(6)]],
                             constant EsqFinalUniforms& u [[buffer(0)]],
                             uint2 gid [[thread_position_in_grid]]) {
     if (int(gid.x) >= u.size.x || int(gid.y) >= u.size.y) {
         return;
     }
     uint2 p = uint2(u.origin) + gid;
-    float4 col = below.read(p);
+    if (u.stage == 3) {
+        dstOut.write(float4(0.0f), gid);
+        return;
+    }
+    if (u.stage == 1) {
+        dstOut.write(below.read(p), gid);
+        return;
+    }
+    float4 col = (u.stage == 2) ? float4(0.0f) : below.read(p);
     float4 act = applyWetToActive(active.read(p), wetAt(wet, sel, u.hasSel, p), u.stroke);
+    if (u.maskTarget != 0) {
+        act = maskedLayer.read(p) * act.r;
+    }
     if (u.activeClipped != 0) {
         float baseA = (u.hasClipBase != 0) ? clipBase.read(p).r : 0.0f;
         act *= baseA;
@@ -592,7 +631,8 @@ fragment float4 esq_present_canvas_fs(CanvasVarying in [[stage_in]],
                                       texture2d<float> clipBase [[texture(5)]],
                                       texture2d<float, access::read> lift [[texture(6)]],
                                       texture2d<float> sel [[texture(7)]],
-                                      texture2d<float, access::read> veil [[texture(8)]]) {
+                                      texture2d<float, access::read> veil [[texture(8)]],
+                                      texture2d<float> maskedLayer [[texture(9)]]) {
     float2 canvasPos = in.uv * u.canvasSize;
     float3 col = u.paperColor.rgb;
     if (u.paperGrain > 0.0f) {
@@ -616,6 +656,9 @@ fragment float4 esq_present_canvas_fs(CanvasVarying in [[stage_in]],
             w *= sel.sample(kSelSampler, in.uv).r;
         }
         float4 act = applyWetToActive(active.sample(canvasSampler, in.uv), w, u.stroke);
+        if (u.maskTarget != 0) {
+            act = maskedLayer.sample(canvasSampler, in.uv) * act.r;
+        }
         if (u.hasLift != 0) {
             float4 lf = sampleLift(lift, canvasPos, u);
             act = lf + act * (1.0f - lf.a);

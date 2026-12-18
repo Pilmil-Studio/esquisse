@@ -220,6 +220,8 @@ precision highp float;
 precision highp sampler2D;
 
 uniform sampler2D uSrcTex;
+uniform sampler2D uMaskTex;    // masque de groupe R8 256×256 (pop d'un groupe isolé)
+uniform int uHasMask;
 uniform float uOpacity;
 
 in vec2 vUv;
@@ -227,7 +229,12 @@ in vec2 vUv;
 out vec4 fragColor;
 
 void main() {
-    fragColor = texture(uSrcTex, vUv) * uOpacity;
+    vec4 s = texture(uSrcTex, vUv);
+    if (uHasMask != 0) {
+        // Masque d'abord, arrondi à l'octet comme mul255 du rendu CPU.
+        s = floor(s * 255.0 * texture(uMaskTex, vUv).r + 0.5) / 255.0;
+    }
+    fragColor = s * uOpacity;
 }
 )";
 
@@ -238,6 +245,8 @@ precision highp sampler2D;
 uniform sampler2D uSrcTex;
 uniform sampler2D uDstTex;
 uniform sampler2D uClipTex;
+uniform sampler2D uMaskTex;    // masque de groupe R8 256×256 (pop d'un groupe isolé)
+uniform int uHasMask;
 uniform float uOpacity;
 uniform int uBlendMode;
 uniform int uHasClipBase;
@@ -317,6 +326,9 @@ vec3 blendFunc(int mode, vec3 cb, vec3 cs) {
 
 void main() {
     vec4 s = texture(uSrcTex, vUv);
+    if (uHasMask != 0) {
+        s = floor(s * 255.0 * texture(uMaskTex, vUv).r + 0.5) / 255.0;
+    }
     if (uHasClipBase != 0) {
         s *= texture(uClipTex, vUv).r;
     }
@@ -370,6 +382,9 @@ uniform int uStrokePigment;
 uniform float uActiveOpacity;
 uniform int uActiveClipped;
 uniform int uHasClipBaseTex;
+uniform int uStage;               // 0 : below + actif (historique) ; 1 : below seul ; 2 : actif seul (source prémultipliée)
+uniform int uMaskTarget;          // cible Masque : le calque est multiplié par le niveau du masque (canal R)
+uniform sampler2D uMaskedLayerTex;
 
 in vec2 vUv;
 
@@ -429,8 +444,19 @@ vec4 applyWetToActive(vec4 act, float w) {
 }
 
 void main() {
-    vec4 col = texture(uBelowTex, vUv);
+    if (uStage == 3) {
+        fragColor = vec4(0.0);
+        return;
+    }
+    if (uStage == 1) {
+        fragColor = texture(uBelowTex, vUv);
+        return;
+    }
+    vec4 col = (uStage == 2) ? vec4(0.0) : texture(uBelowTex, vUv);
     vec4 act = applyWetToActive(texture(uActiveTex, vUv), wetAt(vUv));
+    if (uMaskTarget != 0) {
+        act = texture(uMaskedLayerTex, vUv) * act.r;
+    }
     if (uActiveClipped != 0) {
         float baseA = (uHasClipBaseTex != 0) ? texture(uClipBaseTex, vUv).r : 0.0;
         act *= baseA;
@@ -581,6 +607,8 @@ uniform float uActiveOpacity;
 uniform int uActiveClipped;
 uniform int uHasClipBaseTex;
 uniform int uFinalMode;
+uniform int uMaskTarget;          // cible Masque : le calque affiché est multiplié par le niveau du masque (R)
+uniform sampler2D uMaskedLayerTex;
 uniform int uGrayscale;
 uniform int uGridType;
 uniform float uGridSpacing;
@@ -770,6 +798,9 @@ void main() {
         col = b.rgb + col * (1.0 - b.a);
 
         vec4 act = applyWetToActive(texture(uActiveTex, vUv), wetAt(vUv));
+        if (uMaskTarget != 0) {
+            act = texture(uMaskedLayerTex, vUv) * act.r;
+        }
         if (uHasLift != 0) {
             vec4 lf = sampleLift(canvasPos);
             act = lf + act * (1.0 - lf.a);
@@ -945,6 +976,33 @@ void main() {
         col = vec3(dot(col, vec3(0.2126, 0.7152, 0.0722)));
     }
     fragColor = vec4(col * a, a);
+}
+)";
+
+// Fin d'un groupe Transmettre partiel (mode final de groupe) : acc' = S + (acc − S) × k, k = opacité × masque, arrondis
+// à l'octet comme le rendu CPU (mul255(acc, k) + mul255(S, 255 − k)). Écrit dans la tuile courante, sans mélange GL.
+inline constexpr const char* kGroupPassThroughFrag = R"(#version 300 es
+precision highp float;
+precision highp sampler2D;
+
+uniform sampler2D uAccTex;     // copie du niveau courant (coordonnées de tuile)
+uniform sampler2D uSavedTex;   // S : copie du niveau avant les enfants
+uniform sampler2D uMaskTex;    // masque de groupe R8 256×256
+uniform int uHasMask;
+uniform float uOpacity;        // opacité 8 bits normalisée
+
+in vec2 vUv;
+
+out vec4 fragColor;
+
+void main() {
+    float k = uOpacity;
+    if (uHasMask != 0) {
+        k = floor(uOpacity * 255.0 * texture(uMaskTex, vUv).r + 0.5) / 255.0;
+    }
+    vec4 acc = floor(texture(uAccTex, vUv) * 255.0 * k + 0.5) / 255.0;
+    vec4 base = floor(texture(uSavedTex, vUv) * 255.0 * (1.0 - k) + 0.5) / 255.0;
+    fragColor = clamp(acc + base, 0.0, 1.0);
 }
 )";
 

@@ -814,7 +814,7 @@ private fun GroupRow(
             if (nesting < NARROW_NESTING) {
                 Icon(Icons.Default.FolderOpen, null, tint = EsquisseColors.StudioAccent, modifier = Modifier.size(24.dp))
             }
-            if (hasMask && nesting < NARROW_NESTING) {
+            if (hasMask && (nesting < NARROW_NESTING || maskEditing)) {
                 MaskThumbButton(maskThumb, spokenName, maskEnabled, maskEditing, 32.dp, onEditMask)
             }
             Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
@@ -1207,7 +1207,7 @@ private fun LayerRow(
                     Image(thumb.asImageBitmap(), null, contentScale = ContentScale.Fit, modifier = Modifier.size(thumbSize))
                 }
             }
-            if (hasMask && nesting < NARROW_NESTING) {
+            if (hasMask && (nesting < NARROW_NESTING || maskEditing)) {
                 val name = if (layer.name.isBlank()) stringResource(R.string.ux_groupes_no_name) else layer.name
                 MaskThumbButton(maskThumb, name, maskEnabled, maskEditing, 32.dp, onEditMask)
             }
