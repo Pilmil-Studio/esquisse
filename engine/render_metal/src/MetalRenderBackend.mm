@@ -1901,12 +1901,12 @@ id<MTLTexture> MetalRenderBackendImpl::ensureGroupLevel(int depth) {
     if (depth < 1 || depth > static_cast<int>(groupLevels_.size())) {
         return nil;
     }
-    id<MTLTexture>& level = groupLevels_[static_cast<std::size_t>(depth - 1)];
-    if (level == nil) {
-        level = makeTexture(MTLPixelFormatRGBA8Unorm, kTileSize, kTileSize,
-                            MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite);
+    const auto index = static_cast<std::size_t>(depth - 1);
+    if (groupLevels_[index] == nil) {
+        groupLevels_[index] = makeTexture(MTLPixelFormatRGBA8Unorm, kTileSize, kTileSize,
+                                          MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite);
     }
-    return level;
+    return groupLevels_[index];
 }
 
 // Source du calque actif et masque de tuile : pris à l'entrée d'une tuile groupée, un échec se voit alors (repli).
