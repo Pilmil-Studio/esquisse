@@ -138,7 +138,8 @@ fragment float4 esq_stamp_wet_fs(DabVarying in [[stage_in]],
         cov *= mix(1.0f, grain, clamp(u.grainStrength, 0.0f, 1.0f));
     }
     float c = clamp(cov * in.flow, 0.0f, 1.0f);
-    if (c <= 0.0f) {
+    // Sous ce seuil, la couverture du tampon s'arrondit à zéro en U16 sur le CPU.
+    if (c < 0.5f / 65535.0f) {
         discard_fragment();
     }
     return float4(c, 0.0f, 0.0f, 1.0f);
