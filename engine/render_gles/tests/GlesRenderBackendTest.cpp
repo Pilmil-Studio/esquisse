@@ -2200,5 +2200,506 @@ TEST_F(GlesRenderBackendTest, SelectionMaskedSmudgeMatchesCpuAndInactiveLeavesTh
     }
 }
 
+// --- Mode final de groupe et cible Masque (évolution 19) ---------------------------------------------------------
+// Le CpuRenderBackend ne connaît pas encore finalGroup* : la référence est écrite ici avec pixel_math, en suivant le
+// contrat (RenderBackend §3.3) : masque, puis écrêtage, puis opacité, puis mode ; Transmettre : S + (acc − S) × k.
+
+std::vector<std::uint8_t> groupTestTile(int w, int h, int seed, bool holes) {
+    std::vector<std::uint8_t> tile(kTileBytes, 0);
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            if (holes && ((x / 24 + y / 24 + seed) % 5 == 0)) {
+                continue;   // zones transparentes
+            }
+            const std::size_t i = (static_cast<std::size_t>(y) * kTileWidth + static_cast<std::size_t>(x)) * 4u;
+            const int a = 60 + ((x * 3 + y * 5 + seed * 29) % 190);
+            const int r = (x * 7 + seed * 31) % 256;
+            const int g = (y * 5 + seed * 53) % 256;
+            const int b = ((x + y) * 3 + seed * 71) % 256;
+            tile[i + 0] = pixel_math::mul255(static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(a));
+            tile[i + 1] = pixel_math::mul255(static_cast<std::uint8_t>(g), static_cast<std::uint8_t>(a));
+            tile[i + 2] = pixel_math::mul255(static_cast<std::uint8_t>(b), static_cast<std::uint8_t>(a));
+            tile[i + 3] = static_cast<std::uint8_t>(a);
+        }
+    }
+    return tile;
+}
+
+std::vector<std::uint8_t> groupTestMask(int seed) {
+    std::vector<std::uint8_t> mask(static_cast<std::size_t>(kTileSize) * kTileSize, 0);
+    for (int y = 0; y < kTileSize; ++y) {
+        for (int x = 0; x < kTileSize; ++x) {
+            std::uint8_t v = static_cast<std::uint8_t>((x * 2 + y + seed * 40) % 256);
+            if (x < 40) v = 0;
+            if (x >= 40 && x < 80) v = 255;
+            mask[static_cast<std::size_t>(y) * kTileSize + static_cast<std::size_t>(x)] = v;
+        }
+    }
+    return mask;
+}
+
+// Référence CPU d'une tuile : pile de tampons, mêmes arrondis (mul255) que CpuRenderBackend::finalTileApply.
+class GroupRef {
+public:
+    GroupRef(int w, int h) : w_(w), h_(h) {}
+
+    void begin(const std::vector<std::uint8_t>& below) {
+        base_ = below;
+        stack_.clear();
+    }
+    void apply(const std::vector<std::uint8_t>& px, float opacity, BlendMode mode,
+               const std::vector<std::uint8_t>* clip) {
+        blend(cur(), px.data(), opacity, mode, clip != nullptr ? clip->data() : nullptr, nullptr);
+    }
+    void push() { stack_.push_back({false, std::vector<std::uint8_t>(kTileBytes, 0)}); }
+    void pushPass() { stack_.push_back({true, cur()}); }
+    void pop(float opacity, BlendMode mode, const std::vector<std::uint8_t>* clip,
+             const std::vector<std::uint8_t>* mask) {
+        Entry e = std::move(stack_.back());
+        stack_.pop_back();
+        blend(cur(), e.buf.data(), opacity, mode, clip != nullptr ? clip->data() : nullptr,
+              mask != nullptr ? mask->data() : nullptr);
+    }
+    void popPass(float opacity, const std::vector<std::uint8_t>* mask) {
+        Entry e = std::move(stack_.back());
+        stack_.pop_back();
+        std::vector<std::uint8_t>& acc = cur();
+        const std::uint8_t op = pixel_math::floatToByte(opacity);
+        for (int y = 0; y < h_; ++y) {
+            for (int x = 0; x < w_; ++x) {
+                const std::size_t pi = static_cast<std::size_t>(y) * kTileWidth + static_cast<std::size_t>(x);
+                const std::uint8_t k = mask != nullptr ? pixel_math::mul255(op, (*mask)[pi]) : op;
+                for (std::size_t c = 0; c < 4u; ++c) {
+                    const unsigned v = pixel_math::mul255(acc[pi * 4u + c], k) +
+                                       pixel_math::mul255(e.buf[pi * 4u + c], static_cast<std::uint8_t>(255u - k));
+                    acc[pi * 4u + c] = static_cast<std::uint8_t>(std::min(v, 255u));
+                }
+            }
+        }
+    }
+    const std::vector<std::uint8_t>& result() const { return base_; }
+
+private:
+    struct Entry {
+        bool pass;
+        std::vector<std::uint8_t> buf;
+    };
+    std::vector<std::uint8_t>& cur() {
+        for (auto it = stack_.rbegin(); it != stack_.rend(); ++it) {
+            if (!it->pass) return it->buf;
+        }
+        return base_;
+    }
+    void blend(std::vector<std::uint8_t>& dst, const std::uint8_t* src, float opacity, BlendMode mode,
+               const std::uint8_t* clip, const std::uint8_t* mask) const {
+        const std::uint8_t op = pixel_math::floatToByte(opacity);
+        if (op == 0) return;
+        for (int y = 0; y < h_; ++y) {
+            for (int x = 0; x < w_; ++x) {
+                const std::size_t pi = static_cast<std::size_t>(y) * kTileWidth + static_cast<std::size_t>(x);
+                std::uint8_t s[4] = {src[pi * 4u], src[pi * 4u + 1], src[pi * 4u + 2], src[pi * 4u + 3]};
+                if (mask != nullptr) {
+                    for (auto& ch : s) ch = pixel_math::mul255(ch, mask[pi]);
+                }
+                if (clip != nullptr) {
+                    const std::uint8_t baseA = clip[pi * 4u + 3];
+                    if (baseA == 0) continue;
+                    if (baseA < 255u) {
+                        for (auto& ch : s) ch = pixel_math::mul255(ch, baseA);
+                    }
+                }
+                if (op < 255u) {
+                    for (auto& ch : s) ch = pixel_math::mul255(ch, op);
+                }
+                if (s[0] == 0 && s[1] == 0 && s[2] == 0 && s[3] == 0) continue;
+                pixel_math::blendMode(mode, dst.data() + pi * 4u, s[0], s[1], s[2], s[3]);
+            }
+        }
+    }
+
+    int w_;
+    int h_;
+    std::vector<std::uint8_t> base_;
+    std::vector<Entry> stack_;
+};
+
+class GroupedFinalTest : public GlesRenderBackendTest {
+protected:
+    static constexpr int kW = 200;   // tuile de bord : seul le rectangle découpé à la toile compte
+    static constexpr int kH = 150;
+
+    // false : test à abandonner (échec d'init, ou programmes de groupe indisponibles = repli sans isolation).
+    bool initCanvas() {
+        if (!gles_->init(kW, kH)) {
+            ADD_FAILURE() << "init du rendu GLES impossible";
+            return false;
+        }
+        if (!gles_->capabilities().groupedFinalReady) {
+            return false;
+        }
+        below_ = groupTestTile(kW, kH, 1, false);
+        gles_->beginComposite(RenderBackend::Composite::Below);
+        gles_->compositeTile(RenderBackend::Composite::Below, 0, 0, below_.data(), 1.0f, BlendMode::Normal, nullptr);
+        gles_->endComposite(RenderBackend::Composite::Below);
+        gles_->setFinalMode(true);
+        return true;
+    }
+
+    void uploadActive(int seed, float opacity) {
+        active_ = groupTestTile(kW, kH, seed, true);
+        gles_->uploadActiveTile(0, 0, active_.data());
+        gles_->setActiveOpacity(opacity);
+        activeOpacityByte_ = pixel_math::floatToByte(opacity);
+    }
+
+    // Affiche `above` de GLES et la référence (injectée dans un CpuRenderBackend en mode final) puis compare.
+    void expectMatchesReference(const std::vector<std::uint8_t>& refAbove, int tolerance, const char* label) {
+        CpuRenderBackend cpu;
+        ASSERT_TRUE(cpu.init(kW, kH));
+        cpu.setScreenSize(kW, kH);
+        cpu.beginComposite(RenderBackend::Composite::Above);
+        cpu.compositeTile(RenderBackend::Composite::Above, 0, 0, refAbove.data(), 1.0f, BlendMode::Normal, nullptr);
+        cpu.endComposite(RenderBackend::Composite::Above);
+        cpu.setFinalMode(true);
+
+        OffscreenTarget target;
+        ASSERT_TRUE(target.create(kW, kH));
+        const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+        glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+        glViewport(0, 0, kW, kH);
+        gles_->present(identity, CanvasRect{}, nullptr, 0);
+        cpu.present(identity, CanvasRect{}, nullptr, 0);
+        const auto glScreen = target.readTopDown();
+        int worst = 0;
+        std::size_t bad = 0;
+        for (std::size_t i = 0; i < glScreen.size(); ++i) {
+            worst = std::max(worst, std::abs(static_cast<int>(glScreen[i]) - static_cast<int>(cpu.screen()[i])));
+            if (std::abs(static_cast<int>(glScreen[i]) - static_cast<int>(cpu.screen()[i])) > tolerance) ++bad;
+        }
+        EXPECT_EQ(bad, 0u) << label << " : écart max " << worst << " (tolérance " << tolerance << ")";
+    }
+
+    // Applique le calque actif à la référence : même ordre que finalApplyActive (opacité active, puis mode).
+    void refApplyActive(GroupRef& ref, BlendMode mode) {
+        ref.apply(active_, static_cast<float>(activeOpacityByte_) / 255.0f, mode, nullptr);
+    }
+
+    std::vector<std::uint8_t> below_;
+    std::vector<std::uint8_t> active_;
+    std::uint8_t activeOpacityByte_ = 255;
+};
+
+TEST_F(GroupedFinalTest, WithoutGroupsMatchesLegacyFinalTileBegin) {
+    if (!initCanvas()) {
+        if (gles_->ready()) {
+            GTEST_SKIP() << "programmes de groupe indisponibles : repli sans isolation";
+        }
+        return;
+    }
+    uploadActive(2, 0.8f);
+    GroupRef ref(kW, kH);
+    ref.begin(below_);
+    refApplyActive(ref, BlendMode::Normal);
+
+    ASSERT_TRUE(gles_->finalTileBeginGrouped(0, 0));
+    gles_->finalApplyActive();
+    gles_->finalTileEnd();
+    expectMatchesReference(ref.result(), 2, "Sans groupe : finalTileBeginGrouped + finalApplyActive");
+
+    // Chemin historique : doit rester identique à la référence (aucun groupe, aucune régression).
+    gles_->finalTileBegin(0, 0);
+    gles_->finalTileEnd();
+    expectMatchesReference(ref.result(), 3, "Sans groupe : finalTileBegin historique");
+    EXPECT_EQ(gles_->finalGroupPush() ? 1 : 0, 0) << "hors tuile groupée, aucun tampon ne s'empile";
+}
+
+TEST_F(GroupedFinalTest, IsolatedGroupDoesNotSeeBelowAndMatchesReference) {
+    if (!initCanvas()) {
+        if (gles_->ready()) {
+            GTEST_SKIP() << "programmes de groupe indisponibles : repli sans isolation";
+        }
+        return;
+    }
+    uploadActive(3, 1.0f);
+    const auto childA = groupTestTile(kW, kH, 4, true);
+    const auto childB = groupTestTile(kW, kH, 5, true);
+    const auto clip = groupTestTile(kW, kH, 6, true);
+    GroupRef ref(kW, kH);
+    ref.begin(below_);
+
+    ASSERT_TRUE(gles_->finalTileBeginGrouped(0, 0));
+    ASSERT_TRUE(gles_->finalGroupPush());
+    ref.push();
+    gles_->finalTileApply(childA.data(), 1.0f, BlendMode::Multiply, nullptr);   // se fond contre B transparent
+    ref.apply(childA, 1.0f, BlendMode::Multiply, nullptr);
+    gles_->finalApplyActive();
+    refApplyActive(ref, BlendMode::Normal);
+    gles_->finalTileApply(childB.data(), 0.6f, BlendMode::Overlay, clip.data());
+    ref.apply(childB, 0.6f, BlendMode::Overlay, &clip);
+    gles_->finalGroupPop(0.75f, BlendMode::Normal, nullptr, nullptr);
+    ref.pop(0.75f, BlendMode::Normal, nullptr, nullptr);
+    gles_->finalTileEnd();
+    expectMatchesReference(ref.result(), 3, "Groupe isolé Normal 75 %");
+
+    // Mode Produit sur le groupe, avec écrêtage et masque.
+    const auto mask = groupTestMask(1);
+    ASSERT_TRUE(gles_->finalTileBeginGrouped(0, 0));
+    ref.begin(below_);
+    ASSERT_TRUE(gles_->finalGroupPush());
+    ref.push();
+    gles_->finalTileApply(childA.data(), 1.0f, BlendMode::Normal, nullptr);
+    ref.apply(childA, 1.0f, BlendMode::Normal, nullptr);
+    gles_->finalGroupPop(0.9f, BlendMode::Multiply, clip.data(), mask.data());
+    ref.pop(0.9f, BlendMode::Multiply, &clip, &mask);
+    gles_->finalApplyActive();
+    refApplyActive(ref, BlendMode::Normal);
+    gles_->finalTileEnd();
+    expectMatchesReference(ref.result(), 3, "Groupe isolé Produit, écrêté, masqué");
+}
+
+TEST_F(GroupedFinalTest, PartialPassThroughGroupMatchesReferenceWithAndWithoutMask) {
+    if (!initCanvas()) {
+        if (gles_->ready()) {
+            GTEST_SKIP() << "programmes de groupe indisponibles : repli sans isolation";
+        }
+        return;
+    }
+    uploadActive(7, 0.9f);
+    const auto child = groupTestTile(kW, kH, 8, true);
+    const auto mask = groupTestMask(2);
+    for (int withMask = 0; withMask < 2; ++withMask) {
+        GroupRef ref(kW, kH);
+        ref.begin(below_);
+        ASSERT_TRUE(gles_->finalTileBeginGrouped(0, 0));
+        ASSERT_TRUE(gles_->finalGroupPushPassThrough());
+        ref.pushPass();
+        gles_->finalTileApply(child.data(), 1.0f, BlendMode::Multiply, nullptr);   // voit le dessous : Transmettre
+        ref.apply(child, 1.0f, BlendMode::Multiply, nullptr);
+        gles_->finalApplyActive();
+        refApplyActive(ref, BlendMode::Normal);
+        gles_->finalGroupPopPassThrough(0.5f, withMask != 0 ? mask.data() : nullptr);
+        ref.popPass(0.5f, withMask != 0 ? &mask : nullptr);
+        gles_->finalTileEnd();
+        expectMatchesReference(ref.result(), 2, withMask != 0 ? "Transmettre 50 % masqué" : "Transmettre 50 %");
+    }
+}
+
+TEST_F(GroupedFinalTest, NestedThreeLevelsWithActiveInsideAndMasksMatchesReference) {
+    if (!initCanvas()) {
+        if (gles_->ready()) {
+            GTEST_SKIP() << "programmes de groupe indisponibles : repli sans isolation";
+        }
+        return;
+    }
+    gles_->setMaxGroupDepth(4);
+    uploadActive(9, 1.0f);
+    gles_->setActiveBlendMode(BlendMode::Screen);
+    const auto c1 = groupTestTile(kW, kH, 10, true);
+    const auto c2 = groupTestTile(kW, kH, 11, true);
+    const auto c3 = groupTestTile(kW, kH, 12, true);
+    const auto clip = groupTestTile(kW, kH, 13, true);
+    const auto maskMid = groupTestMask(3);
+    const auto maskTop = groupTestMask(4);
+
+    GroupRef ref(kW, kH);
+    ref.begin(below_);
+    ASSERT_TRUE(gles_->finalTileBeginGrouped(0, 0));
+    // Niveau 1 : Transmettre 70 % masqué.
+    ASSERT_TRUE(gles_->finalGroupPushPassThrough());
+    ref.pushPass();
+    gles_->finalTileApply(c1.data(), 1.0f, BlendMode::Difference, nullptr);
+    ref.apply(c1, 1.0f, BlendMode::Difference, nullptr);
+    // Niveau 2 : isolé Produit.
+    ASSERT_TRUE(gles_->finalGroupPush());
+    ref.push();
+    gles_->finalTileApply(c2.data(), 1.0f, BlendMode::Normal, nullptr);
+    ref.apply(c2, 1.0f, BlendMode::Normal, nullptr);
+    // Niveau 3 : isolé Normal 50 % masqué, contient le calque actif (mode Superposition).
+    ASSERT_TRUE(gles_->finalGroupPush());
+    ref.push();
+    gles_->finalApplyActive();
+    refApplyActive(ref, BlendMode::Screen);
+    gles_->finalTileApply(c3.data(), 0.8f, BlendMode::HardLight, clip.data());
+    ref.apply(c3, 0.8f, BlendMode::HardLight, &clip);
+    gles_->finalGroupPop(0.5f, BlendMode::Normal, nullptr, maskMid.data());
+    ref.pop(0.5f, BlendMode::Normal, nullptr, &maskMid);
+    gles_->finalGroupPop(1.0f, BlendMode::Multiply, nullptr, nullptr);
+    ref.pop(1.0f, BlendMode::Multiply, nullptr, nullptr);
+    gles_->finalGroupPopPassThrough(0.7f, maskTop.data());
+    ref.popPass(0.7f, &maskTop);
+    gles_->finalTileEnd();
+    expectMatchesReference(ref.result(), 3, "3 niveaux : Transmettre > Produit > Normal 50 % + actif");
+}
+
+TEST_F(GroupedFinalTest, EngineComposesAnActiveLayerInsideAMaskedIsolatedGroup) {
+    constexpr int size = 128;
+    es_config cfg{};
+    cfg.canvas_w = size;
+    cfg.canvas_h = size;
+    cfg.budget_bytes = 24u * 1024u * 1024u;
+    test::TempDir doc;
+    Engine engine(cfg, gles_.get());
+    ASSERT_EQ(engine.glInit(), ES_OK);
+    ASSERT_EQ(engine.openDocument(doc.path().c_str()), ES_OK);
+    ASSERT_TRUE(gles_->supportsGroupedFinal());
+    ASSERT_EQ(engine.setPresentOptions(0xFFF7F4EEu, 0.f, false, ES_GRID_NONE, 0.f, 0), ES_OK);
+    ASSERT_EQ(engine.fill(50, 50, 0xFF2266CCu, 0.f, 0, false), ES_OK);
+
+    const int group = engine.groupAdd(0, -1);
+    ASSERT_GT(group, 0);
+    const int active = engine.addLayer(2);
+    ASSERT_GT(active, 0);
+    ASSERT_EQ(engine.reparentLayer(active, group, 0), ES_OK);
+    ASSERT_EQ(engine.setActiveLayer(active), ES_OK);
+    ASSERT_EQ(engine.fill(50, 50, 0xFFDDA030u, 0.f, 0, false), ES_OK);
+    ASSERT_EQ(engine.setLayerProps(active, 0.8f, ES_BLEND_MULTIPLY, true, false, false), ES_OK);
+    ASSERT_EQ(engine.setLayerProps(group, 0.5f, ES_BLEND_NORMAL, true, false, false), ES_OK);
+    const float lasso[] = {18, 19, 105, 19, 105, 112, 18, 112};
+    ASSERT_EQ(engine.selectionLasso(lasso, 4, 0), ES_OK);
+    ASSERT_EQ(engine.maskAdd(group, ES_MASK_FROM_SELECTION), ES_OK);
+    ASSERT_EQ(engine.selectionClear(), ES_OK);
+
+    OffscreenTarget target;
+    ASSERT_TRUE(target.create(size, size));
+    glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+    glViewport(0, 0, size, size);
+    const float view[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    engine.renderFull(view);
+    std::vector<std::uint8_t> reference(size * size * 4);
+    ASSERT_EQ(engine.exportBand(1.f, 0, size, reference.data()), ES_OK);
+    expectTilesNear(target.readTopDown(), reference, 3, "Composition GLES du groupe et export CPU");
+    EXPECT_GT(gles_->finalGroupBufferBytes(), 0);
+}
+
+TEST_F(GroupedFinalTest, ResourcesAreBoundedByDepthAndReleasable) {
+    if (!initCanvas()) {
+        if (gles_->ready()) {
+            GTEST_SKIP() << "programmes de groupe indisponibles : repli sans isolation";
+        }
+        return;
+    }
+    EXPECT_EQ(gles_->finalGroupBufferBytes(), 0) << "aucun tampon avant la première tuile groupée";
+    gles_->setMaxGroupDepth(2);
+    ASSERT_TRUE(gles_->finalTileBeginGrouped(0, 0));
+    EXPECT_TRUE(gles_->finalGroupPush());
+    EXPECT_TRUE(gles_->finalGroupPushPassThrough());
+    EXPECT_FALSE(gles_->finalGroupPush()) << "au-delà de la profondeur maximale : refusé, rien n'est empilé";
+    EXPECT_FALSE(gles_->finalGroupPushPassThrough());
+    // 2 niveaux + source du calque actif (256 Kio chacun) + masque de tuile (64 Kio).
+    const int bytes = gles_->finalGroupBufferBytes();
+    EXPECT_EQ(bytes, 3 * static_cast<int>(kTileBytes) + kTileSize * kTileSize);
+    gles_->finalGroupPopPassThrough(1.0f, nullptr);
+    gles_->finalGroupPop(1.0f, BlendMode::Normal, nullptr, nullptr);
+    gles_->finalTileEnd();
+
+    // Les tampons sont réutilisés par les tuiles suivantes : pas de croissance.
+    for (int i = 0; i < 5; ++i) {
+        ASSERT_TRUE(gles_->finalTileBeginGrouped(0, 0));
+        ASSERT_TRUE(gles_->finalGroupPush());
+        gles_->finalGroupPop(1.0f, BlendMode::Normal, nullptr, nullptr);
+        gles_->finalTileEnd();
+    }
+    EXPECT_EQ(gles_->finalGroupBufferBytes(), bytes);
+
+    // Réduire la limite libère les niveaux au-dessus.
+    gles_->setMaxGroupDepth(1);
+    EXPECT_EQ(gles_->finalGroupBufferBytes(), bytes - static_cast<int>(kTileBytes));
+    gles_->releaseGroupBuffers();
+    EXPECT_EQ(gles_->finalGroupBufferBytes(), 0);
+    // Réallocation à la demande après libération.
+    ASSERT_TRUE(gles_->finalTileBeginGrouped(0, 0));
+    EXPECT_TRUE(gles_->finalGroupPush());
+    gles_->finalTileEnd();
+}
+
+TEST_F(GroupedFinalTest, UnavailableOperationsReportFalseSoTheEngineCanFallBack) {
+    // Rendu non initialisé : tout est refusé sans plantage.
+    EXPECT_FALSE(gles_->finalTileBeginGrouped(0, 0));
+    EXPECT_FALSE(gles_->finalGroupPush());
+    EXPECT_FALSE(gles_->finalGroupPushPassThrough());
+    gles_->finalApplyActive();
+    gles_->finalGroupPop(1.0f, BlendMode::Normal, nullptr, nullptr);
+    gles_->finalGroupPopPassThrough(1.0f, nullptr);
+    EXPECT_EQ(gles_->finalGroupBufferBytes(), 0);
+    EXPECT_FALSE(gles_->setActiveTarget(ActiveTarget::Mask));
+    EXPECT_FALSE(gles_->uploadMaskedLayerTile(0, 0, nullptr));
+
+    ASSERT_TRUE(gles_->init(kW, kH));
+    // Une tuile non groupée n'accepte pas de groupe, et une pile non ouverte ignore les dépilements.
+    EXPECT_FALSE(gles_->finalGroupPush());
+    gles_->finalGroupPop(1.0f, BlendMode::Normal, nullptr, nullptr);
+    gles_->finalGroupPopPassThrough(1.0f, nullptr);
+    gles_->finalTileBegin(0, 0);
+    EXPECT_FALSE(gles_->finalGroupPush());
+    gles_->finalTileEnd();
+}
+
+TEST_F(GroupedFinalTest, MaskTargetDisplayMultipliesLayerByMaskLevelInPresentAndFinal) {
+    ASSERT_TRUE(gles_->init(kW, kH));
+    EXPECT_FALSE(gles_->uploadMaskedLayerTile(0, 0, nullptr)) << "hors cible Masque";
+    const auto layer = groupTestTile(kW, kH, 14, true);
+    auto levels = std::vector<std::uint8_t>(kTileBytes, 0);   // masque en gris, alpha 255
+    const auto maskBytes = groupTestMask(5);
+    for (std::size_t p = 0; p < static_cast<std::size_t>(kTileSize) * kTileSize; ++p) {
+        levels[p * 4u] = levels[p * 4u + 1] = levels[p * 4u + 2] = maskBytes[p];
+        levels[p * 4u + 3] = 255;
+    }
+    ASSERT_TRUE(gles_->setActiveTarget(ActiveTarget::Mask));
+    gles_->uploadActiveTile(0, 0, levels.data());
+    EXPECT_TRUE(gles_->uploadMaskedLayerTile(0, 0, layer.data()));
+    gles_->setActiveOpacity(0.85f);
+
+    // Référence : le calque multiplié par le niveau, comme un calque actif ordinaire à 85 %.
+    std::vector<std::uint8_t> masked(kTileBytes, 0);
+    for (int y = 0; y < kH; ++y) {
+        for (int x = 0; x < kW; ++x) {
+            const std::size_t p = static_cast<std::size_t>(y) * kTileWidth + static_cast<std::size_t>(x);
+            for (std::size_t c = 0; c < 4u; ++c) {
+                masked[p * 4u + c] = pixel_math::mul255(layer[p * 4u + c], maskBytes[p]);
+            }
+        }
+    }
+    CpuRenderBackend cpu;
+    ASSERT_TRUE(cpu.init(kW, kH));
+    cpu.setScreenSize(kW, kH);
+    cpu.uploadActiveTile(0, 0, masked.data());
+    cpu.setActiveOpacity(0.85f);
+
+    OffscreenTarget target;
+    ASSERT_TRUE(target.create(kW, kH));
+    const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    auto compare = [&](const char* label) {
+        glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+        glViewport(0, 0, kW, kH);
+        gles_->present(identity, CanvasRect{}, nullptr, 0);
+        cpu.present(identity, CanvasRect{}, nullptr, 0);
+        const auto glScreen = target.readTopDown();
+        for (std::size_t i = 0; i < glScreen.size(); ++i) {
+            ASSERT_NEAR(glScreen[i], cpu.screen()[i], 3) << label << " octet " << i;
+        }
+    };
+    compare("present, cible Masque");
+
+    // Mode final (below + actif masqué) : même image.
+    gles_->setFinalMode(true);
+    cpu.setFinalMode(true);
+    gles_->finalTileBegin(0, 0);
+    gles_->finalTileEnd();
+    cpu.finalTileBegin(0, 0);
+    cpu.finalTileEnd();
+    cpu.setFinalMode(true);
+    compare("mode final, cible Masque");
+
+    // Retour aux pixels : le calque s'affiche sans masque et la texture dédiée est libérée.
+    gles_->setFinalMode(false);
+    cpu.setFinalMode(false);
+    EXPECT_TRUE(gles_->setActiveTarget(ActiveTarget::Pixels));
+    EXPECT_FALSE(gles_->uploadMaskedLayerTile(0, 0, layer.data()));
+    gles_->uploadActiveTile(0, 0, layer.data());
+    cpu.uploadActiveTile(0, 0, layer.data());
+    compare("retour en cible Pixels");
+}
+
+
 } // namespace
 } // namespace esquisse

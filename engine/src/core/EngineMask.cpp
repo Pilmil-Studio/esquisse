@@ -271,8 +271,11 @@ void Engine::enterMaskSurface(std::uint32_t nodeId) {
         return;
     }
     const LayerState* node = findNode(nodeId);
-    if (node == nullptr || !backend_->setActiveTarget(ActiveTarget::Mask)) {
-        return;   // rendu sans affichage direct du masque : mise à jour au lever
+    // L'aperçu direct garde une seconde copie RGBA de la toile côté GPU.
+    const std::uint64_t surfaceBytes = static_cast<std::uint64_t>(cfg_.canvas_w) * cfg_.canvas_h * 4u;
+    if (node == nullptr || !hasActiveMask(*node) || surfaceBytes > cfg_.budget_bytes / 4u ||
+        !backend_->setActiveTarget(ActiveTarget::Mask)) {
+        return;
     }
     flushAndCollectReadbacks();
     maskSurfaceLive_ = true;

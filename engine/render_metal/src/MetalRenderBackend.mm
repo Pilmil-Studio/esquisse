@@ -190,6 +190,22 @@ public:
                         const std::uint8_t* clipBase) override;
     void finalTileEnd() override;
 
+    bool supportsGroupedFinal() const override { return caps_.groupedFinalReady; }
+    void setMaxGroupDepth(int depth) override;
+    void setActiveBlendMode(BlendMode mode) override { activeBlendMode_ = mode; }
+    bool finalTileBeginGrouped(int tx, int ty, bool clearBase) override;
+    bool finalGroupPush() override;
+    bool finalGroupPushPassThrough() override;
+    void finalApplyActive() override;
+    void finalGroupPop(float opacity, BlendMode mode, const std::uint8_t* clipBase,
+                       const std::uint8_t* maskTile) override;
+    void finalGroupPopPassThrough(float opacity, const std::uint8_t* maskTile) override;
+    int finalGroupBufferBytes() const override;
+    void releaseGroupBuffers() override;
+
+    bool setActiveTarget(ActiveTarget target) override;
+    bool uploadMaskedLayerTile(int tx, int ty, const std::uint8_t* pixels) override;
+
     void stampDirect(const Dab* dabs, int n, const DirectParams& params) override;
 
     void setReadbackRingSize(int slots) override;
@@ -285,6 +301,21 @@ private:
     // la zone de writeTex est d'abord copiée dans workDst_.
     void blendTile(const TileRect& t, const std::uint8_t* pixels, const std::uint8_t* clipBase, float opacity,
                    BlendMode mode, id<MTLTexture> readTex, id<MTLTexture> writeTex, int writeX, int writeY);
+    // Même fusion avec une source déjà sur le GPU (srcTex, tuile en (0, 0)), écrêtage dans workClip_ si hasClip,
+    // masque de groupe maskTex (R8, nil = aucun) appliqué en premier.
+    void blendCore(const TileRect& t, id<MTLTexture> srcTex, bool hasClip, id<MTLTexture> maskTex, float opacity,
+                   BlendMode mode, id<MTLTexture> readTex, id<MTLTexture> writeTex, int writeX, int writeY);
+    // Fusionne dans la cible courante du mode final (niveau 0 en ping-pong, niveaux de groupe sur place).
+    void blendIntoTarget(const TileRect& t, id<MTLTexture> srcTex, bool hasClip, id<MTLTexture> maskTex, float opacity,
+                         BlendMode mode);
+    void dispatchFinalBegin(int stage, id<MTLTexture> out, const TileRect& t);
+    // Mode final de groupe.
+    int topIsolated() const noexcept;                 // profondeur du tampon isolé le plus proche (0 = niveau 0)
+    id<MTLTexture> targetTexture(int isolatedDepth) const noexcept;
+    id<MTLTexture> ensureGroupLevel(int depth);
+    bool ensureGroupWork();
+    bool uploadGroupMask(const std::uint8_t* maskTile);
+    void freeGroupLevels(int fromDepth);
 
     // --- Relectures ---
     int findFreeRingSlot() const noexcept;
@@ -364,6 +395,20 @@ private:
     id<MTLTexture> workDst_ = nil;
     id<MTLTexture> workClip_ = nil;
     std::array<id<MTLTexture>, 2> final_{};
+    // Mode final de groupe : un tampon 256×256 par niveau (B isolé ou S Transmettre), alloué à la première utilisation et
+    // borné par maxGroupDepth_ (≤ 16 × 256 Kio) ; source du calque actif et masque de tuile alloués à la première tuile.
+    std::array<id<MTLTexture>, 16> groupLevels_{};
+    std::array<bool, 16> groupPass_{};
+    int maxGroupDepth_ = 4;
+    int groupDepth_ = 0;
+    bool groupedActive_ = false;
+    id<MTLTexture> activeSrc_ = nil;
+    id<MTLTexture> groupMask_ = nil;      // R8 256×256
+    BlendMode activeBlendMode_ = BlendMode::Normal;
+    id<MTLComputePipelineState> groupPassPso_ = nil;
+    // Cible d'édition Masque : calque sous le masque, toile entière, tant que la cible Masque est active.
+    ActiveTarget activeTarget_ = ActiveTarget::Pixels;
+    id<MTLTexture> maskedLayer_ = nil;
     id<MTLTexture> swap_ = nil;
     id<MTLTexture> commitScratch_ = nil; // à la demande
     id<MTLTexture> paper_ = nil;
@@ -710,6 +755,8 @@ bool MetalRenderBackendImpl::createPipelines() {
     compositePso_ = compute(@"esq_composite");
     finalBeginPso_ = compute(@"esq_final_begin");
     stampDirectPso_ = compute(@"esq_stamp_direct");
+    groupPassPso_ = compute(@"esq_group_passthrough");   // facultatif : sans elle, repli sans isolation de groupe
+    caps_.groupedFinalReady = (groupPassPso_ != nil);
     stampWetPso_ = render(@"esq_stamp_wet_vs", @"esq_stamp_wet_fs", MTLPixelFormatR16Float, YES,
                           MTLBlendFactorOne, MTLBlendFactorOneMinusSourceColor);
     fillPso_ = render(@"esq_fullscreen_vs", @"esq_fill_fs", MTLPixelFormatRGBA8Unorm, NO,
@@ -876,6 +923,15 @@ void MetalRenderBackendImpl::release() {
     workClip_ = nil;
     final_[0] = nil;
     final_[1] = nil;
+    freeGroupLevels(1);
+    activeSrc_ = nil;
+    groupMask_ = nil;
+    maskedLayer_ = nil;
+    activeTarget_ = ActiveTarget::Pixels;
+    groupDepth_ = 0;
+    groupedActive_ = false;
+    activeBlendMode_ = BlendMode::Normal;
+    groupPassPso_ = nil;
     swap_ = nil;
     commitScratch_ = nil;
     paper_ = nil;
@@ -925,6 +981,7 @@ void MetalRenderBackendImpl::releaseMemory() {
     staging_[0].used = 0; // gardé : repli de stage()
     stagingCurrent_ = 0;
     commitScratch_ = nil;
+    releaseGroupBuffers();
     surface_ = nil;
     surfaceValid_ = false;
     for (std::size_t i = 0; i < ring_.size(); ++i) {
@@ -1639,7 +1696,12 @@ void MetalRenderBackendImpl::blendTile(const TileRect& t, const std::uint8_t* pi
         packTileAlpha(clipBase, t.localX, t.localY, t.w, t.h, s.ptr + pixelCount * kTileChannels);
         uploadRegion(s, pixelCount * kTileChannels, 1, workClip_, 0, 0, t.w, t.h);
     }
+    blendCore(t, workSrc_, hasClip, nil, opacity, mode, readTex, writeTex, writeX, writeY);
+}
 
+void MetalRenderBackendImpl::blendCore(const TileRect& t, id<MTLTexture> srcTex, bool hasClip, id<MTLTexture> maskTex,
+                                       float opacity, BlendMode mode, id<MTLTexture> readTex,
+                                       id<MTLTexture> writeTex, int writeX, int writeY) {
     int readX = writeX;
     int readY = writeY;
     if (readTex == nil) {
@@ -1656,12 +1718,14 @@ void MetalRenderBackendImpl::blendTile(const TileRect& t, const std::uint8_t* pi
     u.opacity = opacity;
     u.blendMode = static_cast<int>(mode);
     u.hasClip = hasClip ? 1 : 0;
+    u.hasMask = maskTex != nil ? 1 : 0;
 
     id<MTLComputeCommandEncoder> enc = computeEncoder();
-    [enc setTexture:workSrc_ atIndex:0];
+    [enc setTexture:srcTex atIndex:0];
     [enc setTexture:readTex atIndex:1];
     [enc setTexture:(hasClip ? workClip_ : dummy_) atIndex:2];
     [enc setTexture:writeTex atIndex:3];
+    [enc setTexture:(maskTex != nil ? maskTex : dummy_) atIndex:4];
     [enc setBytes:&u length:sizeof(u) atIndex:0];
     dispatch(enc, compositePso_, t.w, t.h);
 }
@@ -1730,10 +1794,36 @@ void MetalRenderBackendImpl::setFinalMode(bool enabled) {
     finalMode_ = enabled;
 }
 
+void MetalRenderBackendImpl::dispatchFinalBegin(int stage, id<MTLTexture> out, const TileRect& t) {
+    EsqFinalUniforms u{};
+    u.stroke = strokeUniforms();
+    u.origin = simd_make_int2(t.rect.x0, t.rect.y0);
+    u.size = simd_make_int2(t.w, t.h);
+    u.activeOpacity = activeOpacity_;
+    u.activeClipped = activeClipped_ ? 1 : 0;
+    u.hasClipBase = clipBase_ != nil ? 1 : 0;
+    u.hasSel = selectionOn() ? 1 : 0;
+    u.stage = stage;
+    u.maskTarget = (activeTarget_ == ActiveTarget::Mask && maskedLayer_ != nil) ? 1 : 0;
+
+    id<MTLComputeCommandEncoder> enc = computeEncoder();
+    [enc setTexture:below_ atIndex:0];
+    [enc setTexture:active_ atIndex:1];
+    [enc setTexture:wet_ atIndex:2];
+    [enc setTexture:(selectionOn() ? sel_ : dummy_) atIndex:3];
+    [enc setTexture:(clipBase_ != nil ? clipBase_ : dummy_) atIndex:4];
+    [enc setTexture:out atIndex:5];
+    [enc setTexture:(u.maskTarget != 0 ? maskedLayer_ : dummy_) atIndex:6];
+    [enc setBytes:&u length:sizeof(u) atIndex:0];
+    dispatch(enc, finalBeginPso_, t.w, t.h);
+}
+
 void MetalRenderBackendImpl::finalTileBegin(int tx, int ty) {
     if (!ready_) {
         return;
     }
+    groupDepth_ = 0;
+    groupedActive_ = false;
     finalTx_ = tx;
     finalTy_ = ty;
     const TileRect t = tileRect(tx, ty);
@@ -1741,24 +1831,7 @@ void MetalRenderBackendImpl::finalTileBegin(int tx, int ty) {
         return;
     }
     @autoreleasepool {
-        EsqFinalUniforms u{};
-        u.stroke = strokeUniforms();
-        u.origin = simd_make_int2(t.rect.x0, t.rect.y0);
-        u.size = simd_make_int2(t.w, t.h);
-        u.activeOpacity = activeOpacity_;
-        u.activeClipped = activeClipped_ ? 1 : 0;
-        u.hasClipBase = clipBase_ != nil ? 1 : 0;
-        u.hasSel = selectionOn() ? 1 : 0;
-
-        id<MTLComputeCommandEncoder> enc = computeEncoder();
-        [enc setTexture:below_ atIndex:0];
-        [enc setTexture:active_ atIndex:1];
-        [enc setTexture:wet_ atIndex:2];
-        [enc setTexture:(selectionOn() ? sel_ : dummy_) atIndex:3];
-        [enc setTexture:(clipBase_ != nil ? clipBase_ : dummy_) atIndex:4];
-        [enc setTexture:final_[static_cast<std::size_t>(finalCurrent_)] atIndex:5];
-        [enc setBytes:&u length:sizeof(u) atIndex:0];
-        dispatch(enc, finalBeginPso_, t.w, t.h);
+        dispatchFinalBegin(0, final_[static_cast<std::size_t>(finalCurrent_)], t);
     }
 }
 
@@ -1776,14 +1849,24 @@ void MetalRenderBackendImpl::finalTileApply(const std::uint8_t* pixels, float op
         return;
     }
     @autoreleasepool {
-        const int next = 1 - finalCurrent_;
-        blendTile(t, pixels, clipBase, static_cast<float>(opByte) / 255.0f, mode,
-                  final_[static_cast<std::size_t>(finalCurrent_)], final_[static_cast<std::size_t>(next)], 0, 0);
-        finalCurrent_ = next;
+        const int iso = topIsolated();
+        if (iso == 0) {
+            const int next = 1 - finalCurrent_;
+            blendTile(t, pixels, clipBase, static_cast<float>(opByte) / 255.0f, mode,
+                      final_[static_cast<std::size_t>(finalCurrent_)], final_[static_cast<std::size_t>(next)], 0, 0);
+            finalCurrent_ = next;
+        } else {
+            // Niveau de groupe : fusion sur place (la zone est d'abord copiée dans workDst_).
+            blendTile(t, pixels, clipBase, static_cast<float>(opByte) / 255.0f, mode, nil,
+                      groupLevels_[static_cast<std::size_t>(iso - 1)], 0, 0);
+        }
     }
 }
 
 void MetalRenderBackendImpl::finalTileEnd() {
+    // Une pile restée ouverte est abandonnée sans fusion : seul le niveau 0 est publié.
+    groupDepth_ = 0;
+    groupedActive_ = false;
     if (!ready_) {
         return;
     }
@@ -1794,6 +1877,313 @@ void MetalRenderBackendImpl::finalTileEnd() {
     @autoreleasepool {
         copyRegion(final_[static_cast<std::size_t>(finalCurrent_)], 0, 0, above_, t.rect.x0, t.rect.y0, t.w, t.h);
     }
+}
+
+// ------------------------------------------------------------------------------------------------
+// Mode final de groupe (évolution 19, §3.2 et §3.3)
+// ------------------------------------------------------------------------------------------------
+
+int MetalRenderBackendImpl::topIsolated() const noexcept {
+    for (int d = groupDepth_; d >= 1; --d) {
+        if (!groupPass_[static_cast<std::size_t>(d - 1)]) {
+            return d;
+        }
+    }
+    return 0;
+}
+
+id<MTLTexture> MetalRenderBackendImpl::targetTexture(int isolatedDepth) const noexcept {
+    return isolatedDepth == 0 ? final_[static_cast<std::size_t>(finalCurrent_)]
+                              : groupLevels_[static_cast<std::size_t>(isolatedDepth - 1)];
+}
+
+id<MTLTexture> MetalRenderBackendImpl::ensureGroupLevel(int depth) {
+    if (depth < 1 || depth > static_cast<int>(groupLevels_.size())) {
+        return nil;
+    }
+    id<MTLTexture>& level = groupLevels_[static_cast<std::size_t>(depth - 1)];
+    if (level == nil) {
+        level = makeTexture(MTLPixelFormatRGBA8Unorm, kTileSize, kTileSize,
+                            MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite);
+    }
+    return level;
+}
+
+// Source du calque actif et masque de tuile : pris à l'entrée d'une tuile groupée, un échec se voit alors (repli).
+bool MetalRenderBackendImpl::ensureGroupWork() {
+    if (activeSrc_ == nil) {
+        activeSrc_ = makeTexture(MTLPixelFormatRGBA8Unorm, kTileSize, kTileSize,
+                                 MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite);
+    }
+    if (groupMask_ == nil) {
+        groupMask_ = makeTexture(MTLPixelFormatR8Unorm, kTileSize, kTileSize, MTLTextureUsageShaderRead);
+    }
+    return activeSrc_ != nil && groupMask_ != nil;
+}
+
+bool MetalRenderBackendImpl::uploadGroupMask(const std::uint8_t* maskTile) {
+    if (maskTile == nullptr || !ensureGroupWork()) {
+        return false;
+    }
+    const std::size_t bytes = static_cast<std::size_t>(kTileSize) * static_cast<std::size_t>(kTileSize);
+    const Staged s = stage(bytes);
+    if (s.ptr == nullptr) {
+        return false;
+    }
+    std::memcpy(s.ptr, maskTile, bytes);
+    uploadRegion(s, 0, 1, groupMask_, 0, 0, kTileSize, kTileSize);
+    return true;
+}
+
+void MetalRenderBackendImpl::freeGroupLevels(int fromDepth) {
+    for (int d = std::max(1, fromDepth); d <= static_cast<int>(groupLevels_.size()); ++d) {
+        groupLevels_[static_cast<std::size_t>(d - 1)] = nil;
+        groupPass_[static_cast<std::size_t>(d - 1)] = false;
+    }
+}
+
+void MetalRenderBackendImpl::blendIntoTarget(const TileRect& t, id<MTLTexture> srcTex, bool hasClip,
+                                             id<MTLTexture> maskTex, float opacity, BlendMode mode) {
+    const int iso = topIsolated();
+    if (iso == 0) {
+        const int next = 1 - finalCurrent_;
+        blendCore(t, srcTex, hasClip, maskTex, opacity, mode, final_[static_cast<std::size_t>(finalCurrent_)],
+                  final_[static_cast<std::size_t>(next)], 0, 0);
+        finalCurrent_ = next;
+    } else {
+        blendCore(t, srcTex, hasClip, maskTex, opacity, mode, nil, groupLevels_[static_cast<std::size_t>(iso - 1)],
+                  0, 0);
+    }
+}
+
+void MetalRenderBackendImpl::setMaxGroupDepth(int depth) {
+    maxGroupDepth_ = std::clamp(depth, 1, static_cast<int>(groupLevels_.size()));
+    if (groupDepth_ > maxGroupDepth_) {
+        groupDepth_ = 0;
+        groupedActive_ = false;
+    }
+    freeGroupLevels(maxGroupDepth_ + 1);
+}
+
+int MetalRenderBackendImpl::finalGroupBufferBytes() const {
+    int bytes = 0;
+    for (id<MTLTexture> level : groupLevels_) {
+        if (level != nil) {
+            bytes += static_cast<int>(kTileBytes);
+        }
+    }
+    if (activeSrc_ != nil) {
+        bytes += static_cast<int>(kTileBytes);
+    }
+    if (groupMask_ != nil) {
+        bytes += kTileSize * kTileSize;
+    }
+    return bytes;
+}
+
+void MetalRenderBackendImpl::releaseGroupBuffers() {
+    groupDepth_ = 0;
+    groupedActive_ = false;
+    freeGroupLevels(1);
+    activeSrc_ = nil;
+    groupMask_ = nil;
+}
+
+bool MetalRenderBackendImpl::finalTileBeginGrouped(int tx, int ty, bool clearBase) {
+    if (!ready_ || !caps_.groupedFinalReady) {
+        return false;
+    }
+    groupDepth_ = 0;
+    groupedActive_ = false;
+    finalTx_ = tx;
+    finalTy_ = ty;
+    const TileRect t = tileRect(tx, ty);
+    if (t.rect.empty()) {
+        return false;
+    }
+    @autoreleasepool {
+        if (!ensureGroupWork()) {
+            return false;
+        }
+        dispatchFinalBegin(clearBase ? 3 : 1, final_[static_cast<std::size_t>(finalCurrent_)], t);
+    }
+    groupedActive_ = true;
+    return true;
+}
+
+bool MetalRenderBackendImpl::finalGroupPush() {
+    if (!ready_ || !groupedActive_ || groupDepth_ >= maxGroupDepth_) {
+        return false;
+    }
+    @autoreleasepool {
+        const int depth = groupDepth_ + 1;
+        id<MTLTexture> level = ensureGroupLevel(depth);
+        if (level == nil) {
+            return false;
+        }
+        clearRegion(level, CanvasRect{0, 0, kTileSize, kTileSize}, kTileChannels);
+        groupPass_[static_cast<std::size_t>(depth - 1)] = false;
+        groupDepth_ = depth;
+    }
+    return true;
+}
+
+bool MetalRenderBackendImpl::finalGroupPushPassThrough() {
+    if (!ready_ || !groupedActive_ || groupDepth_ >= maxGroupDepth_) {
+        return false;
+    }
+    const TileRect t = tileRect(finalTx_, finalTy_);
+    if (t.rect.empty()) {
+        return false;
+    }
+    @autoreleasepool {
+        const int depth = groupDepth_ + 1;
+        id<MTLTexture> level = ensureGroupLevel(depth);
+        if (level == nil) {
+            return false;
+        }
+        // S = copie du niveau courant ; la cible ne change pas, les enfants dessinent dessus.
+        copyRegion(targetTexture(topIsolated()), 0, 0, level, 0, 0, t.w, t.h);
+        groupPass_[static_cast<std::size_t>(depth - 1)] = true;
+        groupDepth_ = depth;
+    }
+    return true;
+}
+
+void MetalRenderBackendImpl::finalApplyActive() {
+    if (!ready_ || !groupedActive_ || activeSrc_ == nil) {
+        return;
+    }
+    const TileRect t = tileRect(finalTx_, finalTy_);
+    if (t.rect.empty()) {
+        return;
+    }
+    @autoreleasepool {
+        // Source du calque actif (+ masque humide, cible Masque, écrêtage, opacité) dans une tuile, puis fusion avec son mode.
+        dispatchFinalBegin(2, activeSrc_, t);
+        blendIntoTarget(t, activeSrc_, false, nil, 1.0f, activeBlendMode_);
+    }
+}
+
+void MetalRenderBackendImpl::finalGroupPop(float opacity, BlendMode mode, const std::uint8_t* clipBase,
+                                           const std::uint8_t* maskTile) {
+    if (!ready_ || !groupedActive_ || groupDepth_ <= 0 || groupPass_[static_cast<std::size_t>(groupDepth_ - 1)]) {
+        return;
+    }
+    const int depth = groupDepth_;
+    groupDepth_ = depth - 1;   // la cible redevient celle du dessous
+    const std::uint8_t opByte = pixel_math::floatToByte(std::clamp(opacity, 0.0f, 1.0f));
+    const TileRect t = tileRect(finalTx_, finalTy_);
+    if (opByte == 0 || t.rect.empty()) {
+        return;
+    }
+    @autoreleasepool {
+        const bool hasMask = uploadGroupMask(maskTile);
+        const bool hasClip = (clipBase != nullptr);
+        if (hasClip) {
+            const std::size_t pixelCount = static_cast<std::size_t>(t.w) * static_cast<std::size_t>(t.h);
+            const Staged s = stage(pixelCount);
+            if (s.ptr == nullptr) {
+                return;
+            }
+            packTileAlpha(clipBase, t.localX, t.localY, t.w, t.h, s.ptr);
+            uploadRegion(s, 0, 1, workClip_, 0, 0, t.w, t.h);
+        }
+        blendIntoTarget(t, groupLevels_[static_cast<std::size_t>(depth - 1)], hasClip, hasMask ? groupMask_ : nil,
+                        static_cast<float>(opByte) / 255.0f, mode);
+    }
+}
+
+void MetalRenderBackendImpl::finalGroupPopPassThrough(float opacity, const std::uint8_t* maskTile) {
+    if (!ready_ || !groupedActive_ || groupDepth_ <= 0 || !groupPass_[static_cast<std::size_t>(groupDepth_ - 1)] ||
+        groupPassPso_ == nil) {
+        return;
+    }
+    const int depth = groupDepth_;
+    groupDepth_ = depth - 1;   // la cible n'a jamais changé : c'est celle du niveau isolé le plus proche
+    const TileRect t = tileRect(finalTx_, finalTy_);
+    if (t.rect.empty()) {
+        return;
+    }
+    @autoreleasepool {
+        const bool hasMask = uploadGroupMask(maskTile);
+        EsqPassUniforms u{};
+        u.size = simd_make_int2(t.w, t.h);
+        u.opacity = static_cast<float>(pixel_math::floatToByte(std::clamp(opacity, 0.0f, 1.0f))) / 255.0f;
+        u.hasMask = hasMask ? 1 : 0;
+
+        const int iso = topIsolated();
+        id<MTLTexture> accTex = nil;
+        id<MTLTexture> outTex = nil;
+        int next = finalCurrent_;
+        if (iso == 0) {
+            next = 1 - finalCurrent_;
+            accTex = final_[static_cast<std::size_t>(finalCurrent_)];
+            outTex = final_[static_cast<std::size_t>(next)];
+        } else {
+            outTex = groupLevels_[static_cast<std::size_t>(iso - 1)];
+            copyRegion(outTex, 0, 0, workDst_, 0, 0, t.w, t.h);
+            accTex = workDst_;
+        }
+        id<MTLComputeCommandEncoder> enc = computeEncoder();
+        [enc setTexture:accTex atIndex:0];
+        [enc setTexture:groupLevels_[static_cast<std::size_t>(depth - 1)] atIndex:1];
+        [enc setTexture:(hasMask ? groupMask_ : dummy_) atIndex:2];
+        [enc setTexture:outTex atIndex:3];
+        [enc setBytes:&u length:sizeof(u) atIndex:0];
+        dispatch(enc, groupPassPso_, t.w, t.h);
+        finalCurrent_ = next;
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
+// Cible d'édition Masque (évolution 19, §4.3)
+// ------------------------------------------------------------------------------------------------
+
+bool MetalRenderBackendImpl::setActiveTarget(ActiveTarget target) {
+    if (target == ActiveTarget::Pixels) {
+        maskedLayer_ = nil;
+        activeTarget_ = ActiveTarget::Pixels;
+        return true;
+    }
+    if (!ready_ || finalBeginPso_ == nil) {
+        return false;
+    }
+    @autoreleasepool {
+        if (maskedLayer_ == nil) {
+            maskedLayer_ = makeTexture(MTLPixelFormatRGBA8Unorm, canvasW_, canvasH_,
+                                       MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget);
+            if (maskedLayer_ == nil) {
+                return false;
+            }
+            clearTexture(maskedLayer_);
+        }
+    }
+    activeTarget_ = ActiveTarget::Mask;
+    return true;
+}
+
+bool MetalRenderBackendImpl::uploadMaskedLayerTile(int tx, int ty, const std::uint8_t* pixels) {
+    if (!ready_ || activeTarget_ != ActiveTarget::Mask || maskedLayer_ == nil) {
+        return false;
+    }
+    const TileRect t = tileRect(tx, ty);
+    if (t.rect.empty()) {
+        return true;
+    }
+    @autoreleasepool {
+        if (pixels == nullptr) {
+            clearRegion(maskedLayer_, t.rect, kTileChannels);
+            return true;
+        }
+        const Staged s = stage(static_cast<std::size_t>(t.w) * static_cast<std::size_t>(t.h) * kTileChannels);
+        if (s.ptr == nullptr) {
+            return false;
+        }
+        packTileRows(pixels, t.localX, t.localY, t.w, t.h, kTileChannels, s.ptr);
+        uploadRegion(s, 0, kTileChannels, maskedLayer_, t.rect.x0, t.rect.y0, t.w, t.h);
+    }
+    return true;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -2088,6 +2478,8 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
         u.hasSel = selectionOn() ? 1 : 0;
         u.hasLift = drawLift ? 1 : 0;
         u.veilMode = drawVeil ? (veilXform_ ? 3 : (exactPixels ? 1 : 2)) : 0;
+        const bool presentMaskTarget = (activeTarget_ == ActiveTarget::Mask && maskedLayer_ != nil);
+        u.maskTarget = presentMaskTarget ? 1 : 0;
 
         id<MTLSamplerState> canvasSampler = exactPixels ? nearestSampler_ : linearSampler_;
 
@@ -2123,6 +2515,7 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
         [enc setFragmentTexture:(drawLift ? lift_ : dummy_) atIndex:6];
         [enc setFragmentTexture:(selectionOn() ? sel_ : dummy_) atIndex:7];
         [enc setFragmentTexture:(drawVeil ? veil_ : dummy_) atIndex:8];
+        [enc setFragmentTexture:(presentMaskTarget ? maskedLayer_ : dummy_) atIndex:9];
         [enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
 
         // 3. Tampons provisoires/prédits à l'écran uniquement (sans toucher wet ni active).

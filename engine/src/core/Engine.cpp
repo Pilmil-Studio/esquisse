@@ -323,6 +323,16 @@ bool Engine::needsFinalMode(int activeIdx) const noexcept {
     return false;
 }
 
+bool Engine::needsGroupedFinal(int activeIdx) const noexcept {
+    if (activeIdx < 0 || !hasGroups() || !backend_->supportsGroupedFinal()) return false;
+    for (int i = 0; i < static_cast<int>(layers_.size()); ++i) {
+        const LayerState& node = layers_[static_cast<std::size_t>(i)];
+        if (!node.isGroup() || subtreeEnd(i) <= activeIdx || !layerVisible(node)) continue;
+        if (node.blend_mode != ES_BLEND_PASS_THROUGH || node.opacity < 1.0f || hasActiveMask(node)) return true;
+    }
+    return needsFinalMode(activeIdx);
+}
+
 void Engine::renumberLayers() noexcept {
     for (std::size_t i = 0; i < layers_.size(); ++i) {
         layers_[i].order = static_cast<std::int32_t>(i);
@@ -350,6 +360,7 @@ void Engine::resetDocumentState() noexcept {
     layers_.clear();
     groupHidden_.clear();
     releaseGroupBuffers();
+    if (backendReady()) backend_->releaseGroupBuffers();
     treeRepairs_ = 0;
     maskTiles_.store(0, std::memory_order_relaxed);
     editTarget_ = ES_TARGET_PIXELS;
@@ -372,6 +383,7 @@ void Engine::resetDocumentState() noexcept {
     deferredReplay_.clear();
 
     finalMode_ = false;
+    groupedFinal_ = false;
     finalDirtyRect_ = CanvasRect{};
 
     strokeActive_ = false;
@@ -1537,7 +1549,8 @@ void Engine::syncActiveClipBase(const std::vector<std::uint32_t>* only) {
     const int baseIdx = findClipBaseIndex(activeIdx);
     // En affichage direct d'un masque, le rendu applique lui-même le masque du calque actif.
     const bool ownMask = !maskSurfaceLive_ && hasActiveMask(layers_[static_cast<std::size_t>(activeIdx)]);
-    const bool masked = ownMask || hasAncestorMask(activeIdx);
+    const bool ancestorMasked = !groupedFinal_ && hasAncestorMask(activeIdx);
+    const bool masked = ownMask || ancestorMasked;
     const auto* base = baseIdx < 0 ? nullptr : &layers_[static_cast<std::size_t>(baseIdx)];
     backend_->setActiveClipped(base != nullptr || masked);
     if (base == nullptr && !masked) return;
@@ -1562,7 +1575,7 @@ void Engine::syncActiveClipBase(const std::vector<std::uint32_t>* only) {
                 }
                 composeGroupContent(job, baseIdx, content.data());
                 if (ownMask) applyLayerMask(makeTileKey(lid, tx, ty), content.data());
-                applyAncestorMasks(makeTileKey(lid, tx, ty), content.data());
+                if (ancestorMasked) applyAncestorMasks(makeTileKey(lid, tx, ty), content.data());
                 backend_->uploadClipBaseTile(tx, ty, content.data());
             }
         }
@@ -1583,7 +1596,7 @@ void Engine::syncActiveClipBase(const std::vector<std::uint32_t>* only) {
                 applyLayerMask(baseKey, scratchTileA_.data());
             }
             if (ownMask) applyLayerMask(makeTileKey(lid, tx, ty), scratchTileA_.data());
-            applyAncestorMasks(makeTileKey(lid, tx, ty), scratchTileA_.data());
+            if (ancestorMasked) applyAncestorMasks(makeTileKey(lid, tx, ty), scratchTileA_.data());
             backend_->uploadClipBaseTile(tx, ty, scratchTileA_.data());
         }
     }
@@ -1708,16 +1721,24 @@ void Engine::updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTi
     if (activeIdx < 0) {
         return;
     }
-    backend_->finalTileBegin(tx, ty);
     if (hasGroups()) {
         groupLayerScratch_.resize(kTileBytes);
         groupClipScratch_.resize(kTileBytes);
-        ComposeJob job{tx, ty, 0, kTileBytes, activeIdx + 1, static_cast<int>(layers_.size()), true,
+        const bool exact = groupedFinal_ && backend_->finalTileBeginGrouped(tx, ty, true);
+        if (!exact) {
+            if (groupedFinal_) {
+                const LayerState& active = layers_[static_cast<std::size_t>(activeIdx)];
+                backend_->setActiveOpacity(layerVisible(active) ? active.opacity * ancestorOpacity(activeIdx) : 0.0f);
+            }
+            backend_->finalTileBegin(tx, ty);
+        }
+        ComposeJob job{tx, ty, 0, kTileBytes, exact ? 0 : activeIdx + 1, static_cast<int>(layers_.size()), true,
                        groupLayerScratch_.data(), groupClipScratch_.data(), false};
-        applyGroupedFinalTile(job, 0, static_cast<int>(layers_.size()), activeIdx, 1.0f, activePreviewTile);
+        applyGroupedFinalTile(job, 0, job.hi, activeIdx, 1.0f, activePreviewTile, exact);
         backend_->finalTileEnd();
         return;
     }
+    backend_->finalTileBegin(tx, ty);
     for (int i = activeIdx + 1; i < static_cast<int>(layers_.size()); ++i) {
         const LayerState& layer = layers_[static_cast<std::size_t>(i)];
         if (!layerVisible(layer) || layer.opacity <= 0.0f) {
@@ -1789,7 +1810,9 @@ void Engine::syncBackendLayersAndComposites() {
         flushAndCollectReadbacks();   // le rendu final et les composites se reconstruisent depuis le magasin
     }
     const int activeIdx = findLayerIndex(activeLayerId_);
-    finalMode_ = needsFinalMode(activeIdx);
+    groupedFinal_ = needsGroupedFinal(activeIdx);
+    finalMode_ = groupedFinal_ || needsFinalMode(activeIdx);
+    if (groupedFinal_) backend_->setMaxGroupDepth(static_cast<int>(limits_.max_group_depth));
     const auto* active = activeIdx >= 0 ? &layers_[static_cast<std::size_t>(activeIdx)] : nullptr;
     backend_->setActiveOpacity(
         active != nullptr && layerVisible(*active) ? active->opacity * ancestorOpacity(activeIdx) : 0.0f);
@@ -4462,6 +4485,7 @@ void Engine::trim(int level) {
     }
     if (level >= 2) {
         releaseGroupBuffers();
+        if (backendReady()) backend_->releaseGroupBuffers();
         finishSnapshotWorker();
         spillAllUndoToDisk();
         for (auto& entry : redoStack_) {
