@@ -1,0 +1,2 @@
+Correctif : la gigue de couleur des brosses et le tampon de clonage s'appliquent maintenant aussi au trait à l'écran.
+Le dessin au stylet sur iPad gère mieux l'annulation d'un trait et l'effacement de l'aperçu prédit.

@@ -1,0 +1,2 @@
+Fix: brush colour jitter and the clone stamp now also apply to the on-screen stroke.
+Pencil drawing on iPad handles stroke cancellation and clears the predicted preview more reliably.
