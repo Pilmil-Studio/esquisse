@@ -367,6 +367,7 @@
     <string name="anim_close">Fermer</string>
     <string name="anim_add_frame">+ Image</string>
     <string name="anim_del_frame">Supprimer</string>
+    <string name="anim_hold_fmt">Maintien · %1$d images</string>
     <string name="anim_onion_prev">Image précédente</string>
     <string name="anim_onion_next">Image suivante</string>
     <string name="anim_export_gif">GIF</string>

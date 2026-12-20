@@ -15,6 +15,21 @@ class LibraryRepositoryTest {
     val tempFolder = TemporaryFolder()
 
     @Test
+    fun animationTimingSurvivesClosingAndReopeningTheSheet() {
+        val repo = LibraryRepository(tempFolder.root)
+        val carnet = repo.createCarnet("Carnet")
+        val sheet = repo.createFeuillet(carnet.meta.id, "Animation")!!
+        assertTrue(sheet.meta.animationHolds.isEmpty())
+
+        repo.saveFeuilletAnimation(sheet.dir, false, 18, 5, mapOf(6 to 3, 11 to 120))
+        val reopened = LibraryRepository(tempFolder.root).readFeuilletMeta(sheet.dir)
+        assertFalse(reopened.animationMode)
+        assertEquals(18, reopened.animationFps)
+        assertEquals(5, reopened.animationBgLayerId)
+        assertEquals(mapOf(6 to 3, 11 to 120), reopened.animationHolds)
+    }
+
+    @Test
     fun createRenameDuplicateDeleteCarnetAndFeuillet() {
         var now = 1_000L
         val repo = LibraryRepository(tempFolder.root) {

@@ -1,5 +1,6 @@
 package fr.pilmil.esquisse.ui
 
+import android.os.SystemClock
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.atelier.AnimationController
+import fr.pilmil.esquisse.atelier.AnimationTiming
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -55,24 +56,31 @@ fun AnimationStrip(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val frames = anim.frameLayers()
+    val frames = anim.frames()
     var previewBmp by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
 
     DisposableEffect(anim) {
         onDispose { anim.isPlaying = false }
     }
 
-    LaunchedEffect(anim.isPlaying, anim.fps, frames.size) {
+    val frameIds = frames.map { it.id }
+    val holds = frameIds.map(anim::holdForFrame)
+    LaunchedEffect(anim.isPlaying, anim.fps, frameIds, holds) {
         if (!anim.isPlaying || frames.size <= 1) {
             previewBmp = null
             return@LaunchedEffect
         }
         var idx = anim.currentIndex.coerceIn(0, frames.lastIndex)
+        anim.invalidateCache()
+        val fps = anim.fps
+        val startedAt = SystemClock.uptimeMillis()
+        var ticks = 0L
         while (anim.isPlaying && frames.isNotEmpty()) {
-            val frame = frames[idx % frames.size]
+            val frame = frames[idx]
             previewBmp = anim.getCachedFramePreview(frame.id)
-            anim.selectFrame(idx % frames.size)
-            delay((1000L / anim.fps.coerceIn(AnimationController.MIN_FPS, AnimationController.MAX_FPS)).coerceAtLeast(30L))
+            anim.selectFrame(idx)
+            ticks += holds[idx]
+            delay((startedAt + AnimationTiming.elapsedMs(ticks, fps) - SystemClock.uptimeMillis()).coerceAtLeast(1L))
             idx = (idx + 1) % frames.size
         }
         previewBmp = null
@@ -144,9 +152,28 @@ fun AnimationStrip(
             Slider(
                 value = anim.fps.toFloat(),
                 onValueChange = { anim.fps = it.roundToInt().coerceIn(AnimationController.MIN_FPS, AnimationController.MAX_FPS) },
+                onValueChangeFinished = anim::persistTiming,
                 valueRange = AnimationController.MIN_FPS.toFloat()..AnimationController.MAX_FPS.toFloat(),
                 colors = studioSliderColors(),
             )
+
+            holds.getOrNull(anim.currentIndex)?.let { hold ->
+                Text(
+                    stringResource(R.string.anim_hold_fmt, hold),
+                    color = EsquisseColors.StudioPaperDefault,
+                    fontSize = 13.sp,
+                )
+                Slider(
+                    value = hold.toFloat(),
+                    onValueChange = {
+                        anim.isPlaying = false
+                        anim.setCurrentHold(it.roundToInt())
+                    },
+                    onValueChangeFinished = anim::persistTiming,
+                    valueRange = 1f..AnimationTiming.MAX_HOLD.toFloat(),
+                    colors = studioSliderColors(),
+                )
+            }
 
             @OptIn(ExperimentalLayoutApi::class)
             FlowRow(

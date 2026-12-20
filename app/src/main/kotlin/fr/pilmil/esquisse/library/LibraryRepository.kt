@@ -599,6 +599,7 @@ class LibraryRepository(
             animationMode = map?.get("animationMode") == true,
             animationFps = ((map?.get("animationFps") as? Number)?.toInt() ?: 12).coerceIn(4, 24),
             animationBgLayerId = (map?.get("animationBgLayerId") as? Number)?.toInt() ?: -1,
+            animationHolds = fr.pilmil.esquisse.atelier.AnimationTiming.readHolds(map?.get("animationHolds")),
             perspective = fr.pilmil.esquisse.atelier.PerspectiveGuideState.fromJson(map),
             parentId = (map?.get("parentId") as? String)?.takeIf { it.isNotBlank() && it != feuilletDir.name },
             forkStep = ((map?.get("forkStep") as? Number)?.toInt() ?: 0).coerceAtLeast(0),
@@ -656,13 +657,18 @@ class LibraryRepository(
     }
 
     /** Persiste les options d'animation image par image sans toucher à `updatedAtMs`. */
-    fun saveFeuilletAnimation(feuilletDir: File, mode: Boolean, fps: Int, bgLayerId: Int) {
+    fun saveFeuilletAnimation(feuilletDir: File, mode: Boolean, fps: Int, bgLayerId: Int, holds: Map<Int, Int>) {
         synchronized(VIEW_LOCK) {
             if (!File(feuilletDir, META_FILE).isFile) return
             val current = readFeuilletMeta(feuilletDir)
             writeFeuilletMeta(
                 feuilletDir,
-                current.copy(animationMode = mode, animationFps = fps.coerceIn(4, 24), animationBgLayerId = bgLayerId),
+                current.copy(
+                    animationMode = mode,
+                    animationFps = fps.coerceIn(4, 24),
+                    animationBgLayerId = bgLayerId,
+                    animationHolds = holds,
+                ),
             )
         }
     }
@@ -716,10 +722,11 @@ class LibraryRepository(
                 meta.view?.let { putAll(it.toJsonFields()) }
                 meta.reference?.let { putAll(it.toJsonFields()) }
                 if (meta.importedBase) put("importedBase", true)
-                if (meta.animationMode) {
-                    put("animationMode", true)
-                    put("animationFps", meta.animationFps)
-                    put("animationBgLayerId", meta.animationBgLayerId)
+                if (meta.animationMode) put("animationMode", true)
+                if (meta.animationFps != 12) put("animationFps", meta.animationFps)
+                if (meta.animationBgLayerId != -1) put("animationBgLayerId", meta.animationBgLayerId)
+                if (meta.animationHolds.isNotEmpty()) {
+                    put("animationHolds", meta.animationHolds.mapKeys { (id, _) -> id.toString() })
                 }
                 meta.perspective?.takeIf { it.vpCount > 0 }?.let { putAll(it.toJsonFields()) }
                 meta.parentId?.let {

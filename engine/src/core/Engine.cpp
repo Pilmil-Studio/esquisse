@@ -1622,6 +1622,16 @@ bool Engine::shouldComposeLayer(std::uint32_t layerId, std::uint32_t& outTintRgb
         outOpacityMul = animationOptions_.onionNextAlpha;
         return true;
     }
+    for (int i = findLayerIndex(layerId); i >= 0;) {
+        const auto parentId = static_cast<std::int32_t>(layers_[static_cast<std::size_t>(i)].parent_id);
+        if (parentId == 0) break;
+        if (parentId == animationOptions_.bgLayerId || parentId == animationOptions_.activeFrameLayer ||
+            (parentId == animationOptions_.prevFrameLayer && animationOptions_.onionPrevAlpha > 0.0f) ||
+            (parentId == animationOptions_.nextFrameLayer && animationOptions_.onionNextAlpha > 0.0f)) {
+            return true;
+        }
+        i = findLayerIndex(static_cast<std::uint32_t>(parentId));
+    }
     return false;
 }
 
@@ -1748,6 +1758,9 @@ void Engine::updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTi
         if (!layerVisible(layer) || layer.opacity <= 0.0f) {
             continue;
         }
+        std::uint32_t tintRgb = 0u;
+        float animationOpacity = 1.0f;
+        if (!shouldComposeLayer(layer.id, tintRgb, animationOpacity)) continue;
         const std::uint16_t lid = static_cast<std::uint16_t>(layer.id);
         const TileKey k = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
         if (tileStore_->state(k) == TileState::Empty) {
@@ -1781,7 +1794,8 @@ void Engine::updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTi
         }
         tileStore_->read(k, scratchTileA_.data());
         applyLayerMask(k, scratchTileA_.data());
-        backend_->finalTileApply(scratchTileA_.data(), layer.opacity,
+        if (tintRgb != 0u) applyPremulTint(scratchTileA_.data(), kTileBytes, tintRgb);
+        backend_->finalTileApply(scratchTileA_.data(), layer.opacity * animationOpacity,
                                  toBlendMode(layer.blend_mode), clipBasePtr);
     }
     backend_->finalTileEnd();
