@@ -26,6 +26,8 @@
     int _brush;
     std::uint64_t _seed;
     bool _backgrounded;
+    bool _cancelPending;
+    bool _needsFullRender;
 }
 
 static const int kCanvasSide = 2048;
@@ -68,15 +70,15 @@ static const int kCanvasSide = 2048;
 
     NSNotificationCenter* center = NSNotificationCenter.defaultCenter;
     [center addObserver:self
-               selector:@selector(memoryWarning)
+               selector:@selector(memoryWarning:)
                    name:UIApplicationDidReceiveMemoryWarningNotification
                  object:nil];
     [center addObserver:self
-               selector:@selector(enteredBackground)
+               selector:@selector(enteredBackground:)
                    name:UIApplicationWillResignActiveNotification
                  object:nil];
     [center addObserver:self
-               selector:@selector(becameActive)
+               selector:@selector(becameActive:)
                    name:UIApplicationDidBecomeActiveNotification
                  object:nil];
     return self;
@@ -146,11 +148,19 @@ static const int kCanvasSide = 2048;
     link.paused = YES;
     float view[9];
     if (_engine == nullptr || _backgrounded || ![self canvasToScreen:view]) return;
-    if (_activeTouch != nil) {
+    if (_activeTouch != nil && !_needsFullRender) {
         es_render_front(_engine, view, _predicted.data(), _predictionCount);
     } else {
         es_render_full(_engine, view);
+        _needsFullRender = false;
     }
+}
+
+- (bool)retryPendingCancel {
+    if (!_cancelPending) return true;
+    if (_engine != nullptr && es_stroke_cancel(_engine) != ES_OK) return false;
+    _cancelPending = false;
+    return true;
 }
 
 - (es_raw_sample)sampleForTouch:(UITouch*)touch {
@@ -162,7 +172,7 @@ static const int kCanvasSide = 2048;
 }
 
 - (void)touchesBegan:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
-    if (_engine == nullptr || _activeTouch != nil || _backgrounded) return;
+    if (_engine == nullptr || _activeTouch != nil || _backgrounded || ![self retryPendingCancel]) return;
     for (UITouch* touch in touches) {
 #if TARGET_OS_SIMULATOR
         if (touch.type != UITouchTypePencil && touch.type != UITouchTypeDirect) continue;
@@ -236,6 +246,7 @@ static const int kCanvasSide = 2048;
     }
     _activeTouch = nil;
     _predictionCount = 0;
+    _needsFullRender = true;
     [self requestFrame];
 }
 
@@ -245,9 +256,11 @@ static const int kCanvasSide = 2048;
 
 - (void)cancelStroke {
     if (_activeTouch == nil) return;
-    es_stroke_cancel(_engine);
+    // Si l'annulation échoue, le moteur garde son trait actif : on la retente avant le prochain trait.
+    if (es_stroke_cancel(_engine) != ES_OK) _cancelPending = true;
     _activeTouch = nil;
     _predictionCount = 0;
+    _needsFullRender = true;
     [self requestFrame];
 }
 
@@ -258,7 +271,7 @@ static const int kCanvasSide = 2048;
     }
 }
 
-- (void)memoryWarning {
+- (void)memoryWarning:(NSNotification*)note {
     if (_engine != nullptr) {
         es_trim(_engine, 2);
     }
@@ -266,7 +279,7 @@ static const int kCanvasSide = 2048;
     [self requestFrame];
 }
 
-- (void)enteredBackground {
+- (void)enteredBackground:(NSNotification*)note {
     _backgrounded = true;
     _displayLink.paused = YES;
     [self cancelStroke];
@@ -275,7 +288,7 @@ static const int kCanvasSide = 2048;
     }
 }
 
-- (void)becameActive {
+- (void)becameActive:(NSNotification*)note {
     _backgrounded = false;
     [self requestFrame];
 }
