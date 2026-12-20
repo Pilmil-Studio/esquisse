@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.engine.TextLayerInfo
 import fr.pilmil.esquisse.input.ViewTransform
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -65,7 +66,36 @@ data class TextToolState(
     val canvasX: Float = 200f,
     val canvasY: Float = 200f,
     val newLayer: Boolean = true,
-)
+    /** Crée un calque texte rééditable (sinon le texte est rendu dans les pixels d'un calque). */
+    val editable: Boolean = true,
+    /** Calque texte en cours de reprise ; -1 pour un nouveau texte. */
+    val editingLayerId: Int = -1,
+    /** Couleur gardée du calque repris ; `null` = couleur active. */
+    val argb: Int? = null,
+) {
+    val fontId: String get() = TEXT_FONTS.getOrElse(fontIndex) { TEXT_FONTS[0] }.assetName
+
+    fun toLayerInfo(activeArgb: Int) = TextLayerInfo(
+        x = canvasX, y = canvasY, fontPx = fontSizePx, angleDeg = angleDeg,
+        argb = argb ?: activeArgb, align = align, fontId = fontId, text = text,
+    )
+
+    companion object {
+        /** Outil Texte rouvert sur un calque texte existant. */
+        fun editing(id: Int, info: TextLayerInfo) = TextToolState(
+            active = true,
+            text = info.text,
+            fontIndex = TEXT_FONTS.indexOfFirst { it.assetName == info.fontId }.coerceAtLeast(0),
+            fontSizePx = info.fontPx,
+            align = info.align,
+            angleDeg = info.angleDeg,
+            canvasX = info.x,
+            canvasY = info.y,
+            editingLayerId = id,
+            argb = info.argb,
+        )
+    }
+}
 
 data class TextFontSpec(val assetName: String, val labelRes: Int)
 
@@ -226,8 +256,22 @@ fun TextToolBar(
                     valueRange = -45f..45f,
                     modifier = Modifier.weight(1f),
                 )
-                Checkbox(checked = state.newLayer, onCheckedChange = { onChange(state.copy(newLayer = it)) })
-                Text(stringResource(R.string.text_new_layer), color = Color.White, fontSize = 12.sp)
+                if (state.editingLayerId < 0 && !state.editable) {
+                    Checkbox(checked = state.newLayer, onCheckedChange = { onChange(state.copy(newLayer = it)) })
+                    Text(stringResource(R.string.text_new_layer), color = Color.White, fontSize = 12.sp)
+                }
+            }
+            if (state.editingLayerId < 0) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Checkbox(checked = state.editable, onCheckedChange = { onChange(state.copy(editable = it)) })
+                    Text(stringResource(R.string.text_editable_layer), color = Color.White, fontSize = 12.sp)
+                }
+            } else if (state.argb != null) {
+                FilterChip(
+                    selected = false,
+                    onClick = { onChange(state.copy(argb = null)) },
+                    label = { Text(stringResource(R.string.text_use_active_color), fontSize = 12.sp) },
+                )
             }
         }
     }

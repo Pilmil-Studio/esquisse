@@ -1,5 +1,7 @@
 #include "core/Engine.hpp"
+#include "core/Effects.hpp"
 #include "core/HistoryPreview.hpp"
+#include "render_cpu/CpuRenderBackend.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -316,7 +318,8 @@ bool Engine::needsFinalMode(int activeIdx) const noexcept {
         }
         // Un groupe Transmettre vaut ses enfants à plat (examinés à leur tour) ; un groupe isolé n'est « Normal
         // simple » que de mode Normal avec tout son sous-arbre Normal.
-        if ((l.blend_mode != ES_BLEND_NORMAL && l.blend_mode != ES_BLEND_PASS_THROUGH) || l.clip) {
+        if ((l.blend_mode != ES_BLEND_NORMAL && l.blend_mode != ES_BLEND_PASS_THROUGH) || l.clip ||
+            l.kind == ES_NODE_ADJUSTMENT) {
             return true;
         }
     }
@@ -378,6 +381,16 @@ void Engine::resetDocumentState() noexcept {
     lastCompletedSeq_ = 0;
     wetTiles_.fill({});
     nextWetTile_ = 0;
+    pendingWetTiles_.clear();
+    tileablePreview_ = false;
+    cloneSource_ = CloneSourceRecord{};
+    adjustPreviewActive_ = false;
+    adjustPreview_ = makeDefaultAdjustV2();
+    if (backendReady()) {
+        backend_->clearWetTiles();
+        backend_->clearCloneSource();
+        backend_->setTileablePreview(false);
+    }
     strokesSinceCheckpoint_ = 0;
     dirtyKeys_.clear();
     deferredReplay_.clear();
@@ -471,11 +484,20 @@ int Engine::openDocument(const char* dir) {
             resetDocumentState();
             return docStatusToEs(res.status);
         }
-        if (res.state.canvas_width != cfg_.canvas_w ||
-            res.state.canvas_height != cfg_.canvas_h ||
+        if (res.state.canvas_width == 0 ||
+            res.state.canvas_height == 0 ||
             res.state.layers.empty()) {
             resetDocumentState();
             return ES_ERR_CORRUPTED;
+        }
+        if (res.state.canvas_width != cfg_.canvas_w || res.state.canvas_height != cfg_.canvas_h) {
+            cfg_.canvas_w = res.state.canvas_width;
+            cfg_.canvas_h = res.state.canvas_height;
+            tilesX_ = static_cast<std::uint16_t>((cfg_.canvas_w + kTileWidth - 1u) / kTileWidth);
+            tilesY_ = static_cast<std::uint16_t>((cfg_.canvas_h + kTileHeight - 1u) / kTileHeight);
+            if (backendReady()) {
+                backend_->init(static_cast<int>(cfg_.canvas_w), static_cast<int>(cfg_.canvas_h));
+            }
         }
         treeRepairs_ = res.state.tree_repairs;
         committedState_ = std::move(res.state);
@@ -497,7 +519,7 @@ int Engine::openDocument(const char* dir) {
             }
             maxLayerId = std::max(maxLayerId, l.id);
         }
-        nextLayerId_ = maxLayerId + 1u;
+        nextLayerId_ = std::max(maxLayerId + 1u, committedState_.next_layer_id);
         if (pixelLayerCount() == 0) {
             // Arbre réparé ou abîmé ne laissant que des groupes : il faut un calque où dessiner.
             if (nextLayerId_ > 0xFFFFu) {
@@ -575,6 +597,11 @@ int Engine::openDocument(const char* dir) {
         entry.spilled = true;
         entry.ramBytes = 0;
         entry.tiles.reserve(idxEntry.tiles.size());
+        entry.hasCanvasResize = idxEntry.has_canvas_resize;
+        entry.prevCanvasW = idxEntry.prev_canvas_w;
+        entry.prevCanvasH = idxEntry.prev_canvas_h;
+        entry.nextCanvasW = idxEntry.next_canvas_w;
+        entry.nextCanvasH = idxEntry.next_canvas_h;
         for (const auto& ref : idxEntry.tiles) {
             if ((ref.key & kMaskPropsPlane) != 0) {
                 const std::uint32_t id = keyLayerId(ref.key);
@@ -599,7 +626,31 @@ int Engine::openDocument(const char* dir) {
 
     docOpen_ = true;
 
+    {
+        std::vector<WetTileEntry> loadedWet;
+        if (loadWetTiles(docDir_, loadedWet) == DocStatus::Ok && !loadedWet.empty()) {
+            pendingWetTiles_ = std::move(loadedWet);
+        } else if (!committedState_.wet_tiles.empty()) {
+            pendingWetTiles_ = committedState_.wet_tiles;
+        }
+    }
+
+    if (committedState_.has_clone_source) {
+        cloneSource_.active = true;
+        cloneSource_.srcX = committedState_.clone_src_x;
+        cloneSource_.srcY = committedState_.clone_src_y;
+        cloneSource_.layerId = committedState_.clone_layer_id;
+        cloneSource_.aligned = committedState_.clone_aligned;
+    }
+
     if (backendReady()) {
+        if (cloneSource_.active) {
+            backend_->setCloneSource(cloneSource_.srcX, cloneSource_.srcY, cloneSource_.layerId, cloneSource_.aligned);
+            if (committedState_.clone_offset_set) {
+                backend_->setCloneOffset(committedState_.clone_offset_x, committedState_.clone_offset_y);
+            }
+        }
+        syncWetTilesToBackend();
         uploadActiveLayerToBackend(true);
         if (pendingJournal.empty()) {
             syncBackendLayersAndComposites();
@@ -1304,7 +1355,7 @@ int Engine::tryGpuUndoRedo(bool isUndo) {
         return -1;
     }
     const UndoEntry& top = srcStack.back();
-    if (top.layerChange != LayerChange::None || top.tiles.empty()) {
+    if (top.layerChange != LayerChange::None || top.layerState.id != 0 || top.tiles.empty()) {
         return -1;
     }
     for (const auto& snap : top.tiles) {
@@ -1661,6 +1712,41 @@ void Engine::rebuildComposite(RenderBackend::Composite which) {
         return;
     }
 
+    if (which == RenderBackend::Composite::Below) {
+        bool hasAdjustBelow = false;
+        for (int i = 0; i < activeIdx; ++i) {
+            const LayerState& l = layers_[static_cast<std::size_t>(i)];
+            if (l.kind == ES_NODE_ADJUSTMENT && layerVisible(l) && l.opacity > 0.0f) {
+                hasAdjustBelow = true;
+                break;
+            }
+        }
+        if (hasAdjustBelow) {
+            backend_->beginComposite(which);
+            groupLayerScratch_.resize(kTileBytes);
+            groupClipScratch_.resize(kTileBytes);
+            for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
+                for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
+                    composeTileRowsWithScratch(tx, ty, 0, static_cast<int>(kTileHeight),
+                                               scratchTileA_.data(), false,
+                                               groupLayerScratch_, groupClipScratch_, 0, activeIdx);
+                    bool nonEmpty = false;
+                    for (std::size_t p = 3; p < kTileBytes; p += 4) {
+                        if (scratchTileA_[p] != 0) {
+                            nonEmpty = true;
+                            break;
+                        }
+                    }
+                    if (nonEmpty) {
+                        backend_->compositeTile(which, tx, ty, scratchTileA_.data(), 1.0f, BlendMode::Normal, nullptr);
+                    }
+                }
+            }
+            backend_->endComposite(which);
+            return;
+        }
+    }
+
     backend_->beginComposite(which);
     for (int i = 0; i < static_cast<int>(layers_.size()); ++i) {
         if (which == RenderBackend::Composite::Below && i >= activeIdx) {
@@ -1670,7 +1756,7 @@ void Engine::rebuildComposite(RenderBackend::Composite which) {
             continue;
         }
         const LayerState& layer = layers_[static_cast<std::size_t>(i)];
-        if (!layerVisible(layer) || layer.opacity <= 0.0f) {
+        if (layer.kind == ES_NODE_ADJUSTMENT || !layerVisible(layer) || layer.opacity <= 0.0f) {
             continue;
         }
         std::uint32_t tintRgb = 0u;
@@ -1751,6 +1837,26 @@ void Engine::updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTi
         applyGroupedFinalTile(job, 0, job.hi, activeIdx, 1.0f, activePreviewTile, exact);
         backend_->finalTileEnd();
         return;
+    }
+    {
+        bool hasAdjustAbove = false;
+        for (int i = activeIdx + 1; i < static_cast<int>(layers_.size()); ++i) {
+            const LayerState& l = layers_[static_cast<std::size_t>(i)];
+            if (l.kind == ES_NODE_ADJUSTMENT && layerVisible(l) && l.opacity > 0.0f) {
+                hasAdjustAbove = true;
+                break;
+            }
+        }
+        if (hasAdjustAbove && activePreviewTile == nullptr) {
+            groupLayerScratch_.resize(kTileBytes);
+            groupClipScratch_.resize(kTileBytes);
+            composeTileRowsWithScratch(tx, ty, 0, static_cast<int>(kTileHeight),
+                                       groupLayerScratch_.data(), false, scratchTileA_, scratchTileB_);
+            backend_->finalTileBegin(tx, ty);
+            backend_->finalTileApply(groupLayerScratch_.data(), 1.0f, BlendMode::Normal, nullptr);
+            backend_->finalTileEnd();
+            return;
+        }
     }
     backend_->finalTileBegin(tx, ty);
     for (int i = activeIdx + 1; i < static_cast<int>(layers_.size()); ++i) {
@@ -1954,7 +2060,8 @@ void Engine::expandSymmetryDabs(const std::vector<Dab>& in, const SymmetryOption
 void Engine::collectTouchedTiles(const std::vector<Dab>& dabs,
                                  std::uint32_t canvasW,
                                  std::uint32_t canvasH,
-                                 std::vector<std::uint32_t>& touched) {
+                                 std::vector<std::uint32_t>& touched,
+                                 bool tileable) {
     touched.clear();
     if (dabs.empty() || canvasW == 0 || canvasH == 0) {
         return;
@@ -1962,12 +2069,38 @@ void Engine::collectTouchedTiles(const std::vector<Dab>& dabs,
     touched.reserve(64);
     const int cw = static_cast<int>(canvasW);
     const int ch = static_cast<int>(canvasH);
+    const int tilesX = (cw + static_cast<int>(kTileWidth) - 1) / static_cast<int>(kTileWidth);
+    const int tilesY = (ch + static_cast<int>(kTileHeight) - 1) / static_cast<int>(kTileHeight);
+    auto floorDiv = [](int a, int b) -> int {
+        int q = a / b;
+        int r = a % b;
+        if (r < 0) --q;
+        return q;
+    };
     for (const Dab& d : dabs) {
         const float r = std::max(1.0f, dabBoundsRadius(d)) + 2.0f;
-        const int x0 = std::clamp(static_cast<int>(std::floor(d.x - r)), 0, cw);
-        const int y0 = std::clamp(static_cast<int>(std::floor(d.y - r)), 0, ch);
-        const int x1 = std::clamp(static_cast<int>(std::ceil(d.x + r)), 0, cw);
-        const int y1 = std::clamp(static_cast<int>(std::ceil(d.y + r)), 0, ch);
+        const int rawX0 = static_cast<int>(std::floor(d.x - r));
+        const int rawY0 = static_cast<int>(std::floor(d.y - r));
+        const int rawX1 = static_cast<int>(std::ceil(d.x + r));
+        const int rawY1 = static_cast<int>(std::ceil(d.y + r));
+        if (tileable) {
+            const int dtx0 = floorDiv(rawX0, static_cast<int>(kTileWidth));
+            const int dty0 = floorDiv(rawY0, static_cast<int>(kTileHeight));
+            const int dtx1 = floorDiv(rawX1 - 1, static_cast<int>(kTileWidth));
+            const int dty1 = floorDiv(rawY1 - 1, static_cast<int>(kTileHeight));
+            for (int ty = dty0; ty <= dty1; ++ty) {
+                const int wy = ((ty % tilesY) + tilesY) % tilesY;
+                for (int tx = dtx0; tx <= dtx1; ++tx) {
+                    const int wx = ((tx % tilesX) + tilesX) % tilesX;
+                    touched.push_back((static_cast<std::uint32_t>(wy) << 16) | static_cast<std::uint32_t>(wx));
+                }
+            }
+            continue;
+        }
+        const int x0 = std::clamp(rawX0, 0, cw);
+        const int y0 = std::clamp(rawY0, 0, ch);
+        const int x1 = std::clamp(rawX1, 0, cw);
+        const int y1 = std::clamp(rawY1, 0, ch);
         if (x1 <= x0 || y1 <= y0) {
             continue;
         }
@@ -1987,9 +2120,10 @@ void Engine::collectTouchedTiles(const std::vector<Dab>& dabs,
 
 std::vector<std::uint32_t> Engine::collectTouchedTiles(const std::vector<Dab>& dabs,
                                                         std::uint32_t canvasW,
-                                                        std::uint32_t canvasH) {
+                                                        std::uint32_t canvasH,
+                                                        bool tileable) {
     std::vector<std::uint32_t> touched;
-    collectTouchedTiles(dabs, canvasW, canvasH, touched);
+    collectTouchedTiles(dabs, canvasW, canvasH, touched, tileable);
     return touched;
 }
 
@@ -2627,9 +2761,13 @@ void Engine::flushPendingWetDabs() {
 
 int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float opacity,
                         std::uint64_t seed, const float viewScreenToCanvas[9],
-                        const es_raw_sample* first, const es_brush_overrides* overrides, float wetPickup) {
+                        const es_raw_sample* first, const es_brush_overrides* overrides,
+                        float wetPickup, const es_brush_dynamics* dynamics) {
     if (!docOpen_ || !backendReady() || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
+    }
+    if (adjustPreviewActive_) {
+        adjustPreview(nullptr);
     }
     if (brush < ES_BRUSH_PENCIL || brush >= ES_BRUSH_COUNT ||
         !std::isfinite(baseRadius) || baseRadius <= 0.0f ||
@@ -2696,6 +2834,54 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
             bp.mixRatio = std::clamp(overrides->wetness, 0.0f, 1.0f);
         }
     }
+    if (dynamics != nullptr) {
+        if (dynamics->struct_size < sizeof(es_brush_dynamics)) {
+            return ES_ERR_ARGUMENT;
+        }
+        if (std::isfinite(dynamics->spacing_ratio) && dynamics->spacing_ratio >= 0.0f) {
+            bp.spacingRatio = std::clamp(dynamics->spacing_ratio, 0.05f, 4.0f);
+        }
+        if (std::isfinite(dynamics->angle_jitter) && dynamics->angle_jitter >= 0.0f) {
+            bp.angleJitter = std::clamp(dynamics->angle_jitter, 0.0f, 6.2831853f);
+        }
+        if (std::isfinite(dynamics->dwell_boost) && dynamics->dwell_boost >= 0.0f) {
+            bp.dwellBoost = std::clamp(dynamics->dwell_boost, 0.0f, 2.0f);
+        }
+        if (dynamics->grain_anchor == 0 || dynamics->grain_anchor == 1) {
+            bp.grainAnchor = (dynamics->grain_anchor == 1) ? GrainAnchor::Canvas : GrainAnchor::Stroke;
+        }
+        if (std::isfinite(dynamics->hue_jitter) && dynamics->hue_jitter >= 0.0f) {
+            bp.hueJitter = std::clamp(dynamics->hue_jitter, 0.0f, 1.0f);
+        }
+        if (std::isfinite(dynamics->sat_jitter) && dynamics->sat_jitter >= 0.0f) {
+            bp.satJitter = std::clamp(dynamics->sat_jitter, 0.0f, 1.0f);
+        }
+        if (std::isfinite(dynamics->light_jitter) && dynamics->light_jitter >= 0.0f) {
+            bp.lightJitter = std::clamp(dynamics->light_jitter, 0.0f, 1.0f);
+        }
+        if (std::isfinite(dynamics->opacity_jitter) && dynamics->opacity_jitter >= 0.0f) {
+            bp.opacityJitter = std::clamp(dynamics->opacity_jitter, 0.0f, 1.0f);
+        }
+        if (std::isfinite(dynamics->contour_noise) && dynamics->contour_noise >= 0.0f) {
+            bp.contourNoise = std::clamp(dynamics->contour_noise, 0.0f, 1.0f);
+        }
+        bp.dualTipShape = (dynamics->dual_tip_shape >= 0 && dynamics->dual_tip_shape <= static_cast<int>(TipShape::DryBrush))
+            ? dynamics->dual_tip_shape : -1;
+        if (std::isfinite(dynamics->dual_tip_scale) && dynamics->dual_tip_scale > 0.0f) {
+            bp.dualTipScale = std::clamp(dynamics->dual_tip_scale, 0.1f, 4.0f);
+        }
+        if (std::isfinite(dynamics->dual_tip_strength) && dynamics->dual_tip_strength >= 0.0f) {
+            bp.dualTipStrength = std::clamp(dynamics->dual_tip_strength, 0.0f, 1.0f);
+        }
+        if (std::isfinite(dynamics->pressure_gamma) && dynamics->pressure_gamma > 0.0f) {
+            bp.pressureGamma = std::clamp(dynamics->pressure_gamma, 0.1f, 5.0f);
+        }
+        bp.bitmapTipId = (dynamics->bitmap_tip_id >= 0) ? dynamics->bitmap_tip_id : -1;
+    }
+
+    backend_->setActiveLayerId(static_cast<int>(carrier));
+    backend_->setExtendedBrushDynamics(bp, seed);
+    backend_->setTileablePreview(tileablePreview_);
 
     // La prise de pigment est déterminée au départ du trait. Sa valeur effective est journalisée
     // dans mixRatio pour conserver les mêmes pixels en reprise, timelapse et rejeu.
@@ -2720,6 +2906,11 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
                 bp.mixRatio = std::max(bp.mixRatio, std::min(wetPickup, 1.f) * remaining);
             }
         }
+        const float sampledWet = backend_->sampleWetPickup(
+            static_cast<int>(activeLayerId_), x, y, bp.baseRadius, nullptr);
+        if (sampledWet > 0.0f) {
+            bp.mixRatio = std::max(bp.mixRatio, std::min(wetPickup, 1.0f) * sampledWet);
+        }
     }
 
     StrokeBeginPayload payload{};
@@ -2736,6 +2927,8 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     payload.symmetryRadialCount = symmetry_.radialCount;
     payload.stabilization = stabilization_;
     payload.selection = selection_;   // peindre dans la sélection : v6 du STROKE_BEGIN si une sélection existe
+    payload.tileable = tileablePreview_;
+    payload.wetPickup = std::isfinite(wetPickup) ? std::max(0.0f, wetPickup) : 0.0f;
 
     const int jrc = appendJournal(RecordType::STROKE_BEGIN, encodeStrokeBegin(payload));
     if (jrc != ES_OK) {
@@ -2905,6 +3098,7 @@ void Engine::renderQuickShapeSamples(const std::vector<BrushSample>& gen) {
             expandSymmetryDabs(fullDabs, strokeSymmetry_, symDabs);
             ensureSelectionTilesForDabs(symDabs.data(), static_cast<int>(symDabs.size()));
             if (!strokeDeferred_) {
+                backend_->restartStrokeDabCounter();
                 backend_->stampWet(symDabs.data(), static_cast<int>(symDabs.size()));
             }
             const CanvasRect addedRect = computeDabBounds(symDabs.data(), static_cast<int>(symDabs.size()));
@@ -3215,7 +3409,10 @@ int Engine::endStroke() {
     scratchSymDabs_.clear();
     expandSymmetryDabs(scratchEndAllDabs_, strokeSymmetry_, scratchSymDabs_);
     const CanvasRect allBounds = computeDabBounds(scratchSymDabs_.data(), static_cast<int>(scratchSymDabs_.size()));
-    const CanvasRect clearRect = unionRect(strokeBounds_, allBounds);
+    // Raccordable : les tampons ont aussi débordé de l'autre côté de la toile, hors de ces rectangles recadrés.
+    const CanvasRect clearRect = tileablePreview_
+        ? CanvasRect{0, 0, static_cast<int>(cfg_.canvas_w), static_cast<int>(cfg_.canvas_h)}
+        : unionRect(strokeBounds_, allBounds);
     postStrokeDirty_ = strokePresentedAnyFrame_
         ? unionRect(strokeFrameDirty_, unionRect(allBounds, strokePrevScreenOnlyBounds_))
         : allBounds;
@@ -3226,7 +3423,7 @@ int Engine::endStroke() {
     // (copie GPU, sans synchronisation) avant que commitWet ne l'écrase ; aucune relecture après le trait.
     scratchTouchedTiles_.clear();
     if (!scratchSymDabs_.empty() && !allBounds.empty()) {
-        collectTouchedTiles(scratchSymDabs_, cfg_.canvas_w, cfg_.canvas_h, scratchTouchedTiles_);
+        collectTouchedTiles(scratchSymDabs_, cfg_.canvas_w, cfg_.canvas_h, scratchTouchedTiles_, tileablePreview_);
     }
     const std::uint16_t touchedLid = static_cast<std::uint16_t>(strokeLayerId_);
     bool gpuHistory = false;
@@ -3284,6 +3481,7 @@ int Engine::endStroke() {
         if (!clearRect.empty()) {
             backend_->clearWet(clearRect);
         }
+        backend_->restartStrokeDabCounter();   // le rejeu numérote les tampons depuis le premier du trait
         if (!scratchSymDabs_.empty() && !allBounds.empty()) {
             backend_->stampWet(scratchSymDabs_.data(), static_cast<int>(scratchSymDabs_.size()));
             backend_->commitWet(allBounds);
@@ -3341,14 +3539,23 @@ int Engine::endStroke() {
     if (strokeDepositsMoisture_ && !strokeTargetMask_ && strokeOpacity_ > 0.f) {
         const double elapsed = strokeBrushSamples_.empty() ? 0.0 : strokeBrushSamples_.back().t;
         const double time = strokeFirstRaw_.tMs + elapsed;
+        const float depositWet = std::clamp(std::max(strokeParams_.mixRatio, 0.5f), 0.0f, 1.0f);
         for (const std::uint32_t tile : scratchTouchedTiles_) {
-            const TileKey key = makeTileKey(touchedLid, static_cast<std::uint16_t>(tile & 0xFFFFu),
-                static_cast<std::uint16_t>(tile >> 16));
+            const int tx = static_cast<int>(tile & 0xFFFFu);
+            const int ty = static_cast<int>(tile >> 16);
+            const TileKey key = makeTileKey(touchedLid, static_cast<std::uint16_t>(tx),
+                static_cast<std::uint16_t>(ty));
             wetTiles_[nextWetTile_] = WetTile{key, time};
             nextWetTile_ = (nextWetTile_ + 1u) % wetTiles_.size();
+            backend_->touchWetTile(static_cast<int>(touchedLid), tx, ty, depositWet, strokeColor_);
         }
+    } else if (!strokeParams_.erase && !strokeTargetMask_) {
+        backend_->dryWetTiles(0.92f);
     }
-    if (strokeParams_.erase) wetTiles_.fill({});
+    if (strokeParams_.erase) {
+        wetTiles_.fill({});
+        backend_->clearWetTiles();
+    }
 
     redoStack_.clear();
     recomputeUndoRamBytes();
@@ -3402,6 +3609,31 @@ int Engine::applyUndoRedo(bool isUndo) {
     inverse.ramBytes = 0;
     inverse.tiles.reserve(entry.tiles.size());
 
+    if (entry.hasCanvasResize) {
+        inverse.hasCanvasResize = true;
+        inverse.prevCanvasW = entry.nextCanvasW;
+        inverse.prevCanvasH = entry.nextCanvasH;
+        inverse.nextCanvasW = entry.prevCanvasW;
+        inverse.nextCanvasH = entry.prevCanvasH;
+        // Annuler rend leurs métadonnées aux calques de texte rastérisés ; rétablir les efface de nouveau.
+        for (const auto& [id, meta] : entry.canvasTextMetas) {
+            const int ti = findLayerIndex(id);
+            if (ti >= 0) {
+                LayerState& node = layers_[static_cast<std::size_t>(ti)];
+                node.has_text = isUndo;
+                node.text = isUndo ? meta : TextLayerMeta{};
+            }
+        }
+        inverse.canvasTextMetas = entry.canvasTextMetas;
+        cfg_.canvas_w = entry.prevCanvasW;
+        cfg_.canvas_h = entry.prevCanvasH;
+        tilesX_ = static_cast<std::uint16_t>((cfg_.canvas_w + kTileWidth - 1u) / kTileWidth);
+        tilesY_ = static_cast<std::uint16_t>((cfg_.canvas_h + kTileHeight - 1u) / kTileHeight);
+        if (backendReady()) {
+            backend_->init(static_cast<int>(cfg_.canvas_w), static_cast<int>(cfg_.canvas_h));
+        }
+    }
+
     // v3 : une étape « vers un nouveau calque » change la structure. Réinsertion avant les tuiles (rétablir) ;
     // retrait après les tuiles de la source (annuler).
     const bool layerStructureChanged = (entry.layerChange != LayerChange::None);
@@ -3426,6 +3658,25 @@ int Engine::applyUndoRedo(bool isUndo) {
         nextLayerId_ = std::max(nextLayerId_, changedLayerId + 1u);
         inverse.layerChange = LayerChange::Remove;
         inverse.layerState.id = changedLayerId;
+    }
+
+    // Mise à jour de texte ou de réglage : les tuiles reviennent plus bas, les paramètres du calque s'échangent ici.
+    bool propertiesSwapped = false;
+    if (changedLayerId != 0 && entry.layerChange == LayerChange::None) {
+        const int pIdx = findLayerIndex(changedLayerId);
+        if (pIdx >= 0) {
+            LayerState& node = layers_[static_cast<std::size_t>(pIdx)];
+            inverse.layerState.id = changedLayerId;
+            inverse.layerState.has_text = node.has_text;
+            inverse.layerState.text = node.text;
+            inverse.layerState.has_adjust = node.has_adjust;
+            inverse.layerState.adjust = node.adjust;
+            node.has_text = entry.layerState.has_text;
+            node.text = entry.layerState.text;
+            node.has_adjust = entry.layerState.has_adjust;
+            node.adjust = entry.layerState.adjust;
+            propertiesSwapped = true;
+        }
     }
 
     // Drapeaux des masques d'avant l'étape.
@@ -3573,7 +3824,7 @@ int Engine::applyUndoRedo(bool isUndo) {
             MaskProps{node.id, static_cast<std::uint8_t>(node.group_flags & kBits), node.mask_default});
         node.group_flags = static_cast<std::uint8_t>(any ? (node.group_flags | kBits) : (node.group_flags & ~kBits));
         node.mask_default = 255;
-        if (inverse.layerChange == LayerChange::None) {
+        if (inverse.layerChange == LayerChange::None && inverse.layerState.id == 0) {
             inverse.layerChange = LayerChange::Mask;
             inverse.layerState.id = node.id;
         }
@@ -3583,7 +3834,10 @@ int Engine::applyUndoRedo(bool isUndo) {
     if (isTreeChange && backendReady()) {
         uploadActiveLayerToBackend(true);
     }
-    if (backendReady() && (layerStructureChanged || maskChanged || !entry.maskProps.empty() || hasGroups())) {
+    if (backendReady() && (entry.hasCanvasResize || layerStructureChanged || propertiesSwapped || maskChanged || !entry.maskProps.empty() || hasGroups())) {
+        if (entry.hasCanvasResize) {
+            uploadActiveLayerToBackend(true);
+        }
         syncBackendLayersAndComposites();
     } else if (backendReady()) {
         if (activeClipNeedsRefresh) syncActiveClipBase();
@@ -3692,10 +3946,25 @@ int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::v
         uploadActiveLayerToBackend(true);
     }
 
+    const bool prevTileable = backend_->tileablePreview();
+    backend_->setActiveLayerId(static_cast<int>(beginData.layerId));
+    backend_->setExtendedBrushDynamics(beginData.params, beginData.seed);
+    backend_->setTileablePreview(beginData.tileable);
+
     std::vector<BrushSample> brushSamples;
     brushSamples.reserve(samples.size());
     for (const StrokeSample& s : samples) {
         brushSamples.push_back(toBrushSample(s));
+    }
+
+    // Mêmes conditions qu'en direct (beginStroke) : l'état humide du rendu doit être identique après le rejeu.
+    const bool depositsMoisture = std::isfinite(beginData.wetPickup) && beginData.wetPickup > 0.0f &&
+                                  !beginData.params.erase && beginData.preset != ES_BRUSH_SMUDGE &&
+                                  !beginData.targetMask;
+    if (depositsMoisture && !brushSamples.empty()) {
+        backend_->sampleWetPickup(static_cast<int>(beginData.layerId),
+                                  brushSamples.front().x, brushSamples.front().y,
+                                  beginData.params.baseRadius, nullptr);
     }
 
     const std::vector<Dab> allDabs = buildStroke(
@@ -3754,8 +4023,22 @@ int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::v
         }
         endSelectionPaint();
 
-        const std::vector<std::uint32_t> touched = collectTouchedTiles(symDabs, cfg_.canvas_w, cfg_.canvas_h);
+        const std::vector<std::uint32_t> touched =
+            collectTouchedTiles(symDabs, cfg_.canvas_w, cfg_.canvas_h, beginData.tileable);
         if (!beginData.targetMask && !touched.empty()) {
+            if (depositsMoisture && beginData.opacity > 0.0f) {
+                const float depositWet = std::clamp(std::max(beginData.params.mixRatio, 0.5f), 0.0f, 1.0f);
+                for (const std::uint32_t packed : touched) {
+                    const int tx = static_cast<int>(packed & 0xFFFFu);
+                    const int ty = static_cast<int>(packed >> 16);
+                    backend_->touchWetTile(static_cast<int>(beginData.layerId), tx, ty, depositWet, beginData.color);
+                }
+            } else if (!beginData.params.erase) {
+                backend_->dryWetTiles(0.92f);
+            }
+            if (beginData.params.erase) {
+                backend_->clearWetTiles();
+            }
             const std::uint64_t entryId = nextUndoEntryId_++;
             PendingUndoEntry pending;
             pending.id = entryId;
@@ -3774,8 +4057,16 @@ int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::v
             collectReadyReadbacks();
             finishSnapshotWorker();
         }
+    } else if (!beginData.targetMask) {
+        // Aucun tampon visible : le direct assèche (ou efface) quand même l'humidité du rendu.
+        if (beginData.params.erase) {
+            backend_->clearWetTiles();
+        } else if (!(depositsMoisture && beginData.opacity > 0.0f)) {
+            backend_->dryWetTiles(0.92f);
+        }
     }
 
+    backend_->setTileablePreview(prevTileable);
     redoStack_.clear();
     recomputeUndoRamBytes();
     ++strokesSinceCheckpoint_;
@@ -4068,6 +4359,83 @@ int Engine::replaySingleRecord(const JournalRecord& rec, bool& inStroke,
         outStepCompleted = true;
         break;
     }
+    case RecordType::ADJUST_V2: {
+        AdjustV2Record ar{};
+        if (!decodeAdjustV2(rec.payload, ar)) {
+            return ES_ERR_CORRUPTED;
+        }
+        discardOpenStroke();
+        flushAndCollectReadbacks();
+        const int rc = executeAdjustV2(ar, true, backendReady());
+        if (rc != ES_OK) {
+            return rc;
+        }
+        lastCompletedSeq_ = rec.seq;
+        outStepCompleted = true;
+        break;
+    }
+    case RecordType::TEXT_LAYER: {
+        TextLayerRecord tlr{};
+        if (!decodeTextLayer(rec.payload, tlr)) {
+            return ES_ERR_CORRUPTED;
+        }
+        discardOpenStroke();
+        flushAndCollectReadbacks();
+        const int rc = executeTextLayer(tlr, true, backendReady());
+        if (rc != ES_OK) {
+            return rc;
+        }
+        lastCompletedSeq_ = rec.seq;
+        outStepCompleted = true;
+        break;
+    }
+    case RecordType::CANVAS_OP: {
+        CanvasOpRecord cor{};
+        if (!decodeCanvasOp(rec.payload, cor)) {
+            return ES_ERR_CORRUPTED;
+        }
+        discardOpenStroke();
+        flushAndCollectReadbacks();
+        const int rc = executeCanvasOp(cor, true, backendReady());
+        if (rc != ES_OK) {
+            return rc;
+        }
+        lastCompletedSeq_ = rec.seq;
+        outStepCompleted = true;
+        break;
+    }
+    case RecordType::CLONE_SOURCE: {
+        CloneSourceRecord csr{};
+        if (!decodeCloneSource(rec.payload, csr)) {
+            return ES_ERR_CORRUPTED;
+        }
+        cloneSource_ = csr;
+        if (backendReady()) {
+            if (csr.active) {
+                backend_->setCloneSource(csr.srcX, csr.srcY, csr.layerId, csr.aligned);
+            } else {
+                backend_->clearCloneSource();
+            }
+        }
+        lastCompletedSeq_ = rec.seq;
+        outStepCompleted = false;
+        break;
+    }
+    case RecordType::ADJUST_LAYER: {
+        AdjustLayerRecord alr{};
+        if (!decodeAdjustLayer(rec.payload, alr)) {
+            return ES_ERR_CORRUPTED;
+        }
+        discardOpenStroke();
+        flushAndCollectReadbacks();
+        const int rc = executeAdjustLayer(alr, true, backendReady());
+        if (rc != ES_OK) {
+            return rc;
+        }
+        lastCompletedSeq_ = rec.seq;
+        outStepCompleted = true;
+        break;
+    }
     case RecordType::TRANSFORM_MESH: {
         TransformMeshRecord tmr{};
         if (!decodeTransformMesh(rec.payload, tmr)) {
@@ -4162,8 +4530,11 @@ int Engine::runCheckpointInternal() {
     // state.bin ne sait pas porter un changement de calque : l'historique jusqu'à la dernière étape « vers un nouveau
     // calque » est abandonné (en mémoire aussi, pour que le direct et la reprise annulent la même chose).
     for (std::size_t i = undoStack_.size(); i > 0; --i) {
-        const LayerChange change = undoStack_[i - 1].layerChange;
-        if (change != LayerChange::None && change != LayerChange::Mask) {
+        const UndoEntry& e = undoStack_[i - 1];
+        const LayerChange change = e.layerChange;
+        // Les étapes de texte et de réglage (layerState sans changement) ne sont pas non plus portées par state.bin.
+        if ((change != LayerChange::None && change != LayerChange::Mask) ||
+            (change == LayerChange::None && e.layerState.id != 0)) {
             undoStack_.erase(undoStack_.begin(), undoStack_.begin() + static_cast<std::ptrdiff_t>(i));
             break;
         }
@@ -4173,6 +4544,23 @@ int Engine::runCheckpointInternal() {
     nextBase.canvas_width = cfg_.canvas_w;
     nextBase.canvas_height = cfg_.canvas_h;
     nextBase.layers = layers_;
+    nextBase.wet_tiles = collectWetTilesForSave();
+    nextBase.has_clone_source = cloneSource_.active;
+    nextBase.clone_src_x = cloneSource_.srcX;
+    nextBase.clone_src_y = cloneSource_.srcY;
+    nextBase.clone_layer_id = cloneSource_.layerId;
+    nextBase.clone_aligned = cloneSource_.aligned;
+    nextBase.clone_offset_set = cloneSource_.active && backendReady() &&
+                                backend_->cloneOffset(nextBase.clone_offset_x, nextBase.clone_offset_y);
+    {
+        std::uint32_t maxId = 0;
+        for (const auto& l : layers_) {
+            maxId = std::max(maxId, l.id);
+        }
+        // Persisté seulement s'il dépasse ce que les calques présents déduisent (calque annulé ou supprimé).
+        nextBase.next_layer_id = nextLayerId_ > maxId + 1u ? nextLayerId_ : 0u;
+    }
+    (void)saveWetTilesAtomic(docDir_, nextBase.wet_tiles);
     nextBase.undo_history.clear();
     nextBase.undo_history.reserve(undoStack_.size());
     for (const auto& entry : undoStack_) {
@@ -4186,6 +4574,11 @@ int Engine::runCheckpointInternal() {
                 (static_cast<TileKey>(props.id) << 32) | kMaskPropsPlane,
                 static_cast<ColdHandle>(props.flags) | (static_cast<ColdHandle>(props.maskDefault) << 8)});
         }
+        idx.has_canvas_resize = entry.hasCanvasResize;
+        idx.prev_canvas_w = entry.prevCanvasW;
+        idx.prev_canvas_h = entry.prevCanvasH;
+        idx.next_canvas_w = entry.nextCanvasW;
+        idx.next_canvas_h = entry.nextCanvasH;
         nextBase.undo_history.push_back(std::move(idx));
     }
 
@@ -4279,7 +4672,15 @@ int Engine::glInit() {
     glInitDone_ = true;
     maskSurfaceLive_ = false;   // contexte neuf : la texture active repart en pixels
     backend_->setPresentOptions(presentOptions_);
+    backend_->setTileablePreview(tileablePreview_);
+    if (cloneSource_.active) {
+        backend_->setCloneSource(cloneSource_.srcX, cloneSource_.srcY,
+                                 cloneSource_.layerId, cloneSource_.aligned);
+    } else {
+        backend_->clearCloneSource();
+    }
     if (docOpen_) {
+        syncWetTilesToBackend();
         uploadActiveLayerToBackend(false);
         if (deferredReplay_.empty()) {
             syncBackendLayersAndComposites();

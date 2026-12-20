@@ -1,0 +1,4 @@
+headers = esquisse_engine.h esquisse_metal.h
+headerFilter = esquisse_engine.h esquisse_metal.h
+package = fr.pilmil.esquisse.native
+linkerOpts = -lz -lc++

@@ -530,6 +530,13 @@ class SelectionController(
         }
     }
 
+    /** Dilate (positif) ou contracte (négatif) la sélection de [deltaPx] pixels de toile. */
+    fun expandSelection(deltaPx: Float) {
+        view.runOnEngine(redraw = true) { e ->
+            e.selectionExpand(deltaPx)
+        }
+    }
+
     override fun lassoBegin(cx: Float, cy: Float) {
         shapeStartX = cx
         shapeStartY = cy

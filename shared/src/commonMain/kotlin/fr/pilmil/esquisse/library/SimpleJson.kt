@@ -4,7 +4,7 @@ package fr.pilmil.esquisse.library
  * Parseur et sérialiseur JSON minimaliste en Kotlin pur (sans dépendance Android ni tierce)
  * pour lire et écrire `meta.json` de manière sûre et testable sur JVM.
  */
-internal object SimpleJson {
+object SimpleJson {
 
     fun parseObjectOrNull(text: String): Map<String, Any?>? {
         if (text.isBlank()) return null

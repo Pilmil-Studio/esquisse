@@ -146,6 +146,9 @@ class AtelierController(
     /** Ouvre un feuillet créé par l'Atelier (variante, importation). */
     var onOpenSheet: (FeuilletEntry) -> Unit = {}
 
+    /** Réglages, calques de réglage et texte, tampon de clonage, aperçu motif, opérations sur la toile. */
+    val studio = StudioOps(this, view, context, feuillet)
+
     private val cancelFlag = AtomicBoolean(false)
     private val refreshQueued = AtomicBoolean(false)
     private var paperArgb = feuillet.meta.paperColorArgb
@@ -350,6 +353,13 @@ class AtelierController(
         refreshQueued.set(false)
         refreshLayers()
     }
+
+    /** Opération moteur des réglages, du texte et de la toile (voir [StudioOps]) : même circuit que les calques. */
+    internal fun engineOp(
+        redraw: Boolean = true,
+        @androidx.annotation.StringRes success: Int = 0,
+        op: (EsquisseEngine) -> Int,
+    ) = layerOp(redraw = redraw, success = success, op = op)
 
     /** Publie un arbre et la liste des calques qui en découle (mise à jour optimiste). */
     private fun publishNodes(tree: List<EngineNode>) {
@@ -682,16 +692,6 @@ class AtelierController(
         val next = if (referenceLayerId == id) -1 else id
         referenceLayerId = next
         layerOp(redraw = false) { it.setReferenceLayer(next) }
-    }
-
-    fun adjustActiveLayer(
-        hueDeg: Float,
-        saturation: Float,
-        lightness: Float,
-        contrast: Float,
-        blurPx: Float,
-    ) {
-        layerOp(success = R.string.fb_adjust_applied) { it.adjustCommit(hueDeg, saturation, lightness, contrast, blurPx) }
     }
 
     // ---- Verrou par calque et masquage dans le timelapse (retours d'essai) ----

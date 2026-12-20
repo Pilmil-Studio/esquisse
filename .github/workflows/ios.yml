@@ -7,12 +7,14 @@ on:
     branches: ["**"]
     paths:
       - "engine/render_metal/**"
+      - "shared/**"
       - "iosApp/**"
       - "scripts/build-ios-xcframework.sh"
       - ".github/workflows/ios.yml"
   pull_request:
     paths:
       - "engine/render_metal/**"
+      - "shared/**"
       - "iosApp/**"
       - "scripts/build-ios-xcframework.sh"
       - ".github/workflows/ios.yml"
@@ -32,6 +34,13 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
 
       - name: Aucune permission réseau (sources)
         run: |
@@ -58,6 +67,9 @@ jobs:
 
       - name: Construire EsquisseEngine.xcframework
         run: ./scripts/build-ios-xcframework.sh
+
+      - name: Construire le framework KMP :shared
+        run: ./gradlew --no-daemon :shared:linkDebugFrameworkIosSimulatorArm64
 
       - name: Générer le projet Xcode
         run: |

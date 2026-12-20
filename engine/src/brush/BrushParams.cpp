@@ -275,6 +275,21 @@ BrushParams presetParams(BrushPreset p) noexcept {
             params.endStyle = EdgeStyle::Round;
             params.fixedAspect = 0.75f;
             break;
+        case BrushPreset::Clone:
+            params.minRadiusFactor = 0.65f;
+            params.maxRadiusFactor = 1.0f;
+            params.minOpacityFactor = 0.70f;
+            params.maxOpacityFactor = 1.0f;
+            params.hardness = 0.70f;
+            params.grainStrength = 0.0f;
+            params.spacingRatio = 0.15f;
+            params.taperLengthPx = 10.0f;
+            params.speedSensitivity = 0.30f;
+            params.dwellBoost = 0.0f;
+            params.erase = false;
+            params.startStyle = EdgeStyle::Round;
+            params.endStyle = EdgeStyle::Round;
+            break;
     }
     return params;
 }

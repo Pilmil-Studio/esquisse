@@ -29,9 +29,9 @@ es_raw_sample raw(float x, float y, double t) {
 
 // Trait en ligne droite de (x0, y0) à (x1, y1), un échantillon tous les 10 px environ.
 int line(Engine& e, int brush, float x0, float y0, float x1, float y1, std::uint64_t seed = 7u,
-         std::uint32_t color = 0xFF223344u) {
+         std::uint32_t color = 0xFF223344u, const es_brush_overrides* overrides = nullptr, float wetPickup = 0.f) {
     const es_raw_sample s0 = raw(x0, y0, 0.0);
-    int rc = e.beginStroke(brush, 5.0f, color, 1.0f, seed, kView, &s0);
+    int rc = e.beginStroke(brush, 5.0f, color, 1.0f, seed, kView, &s0, overrides, wetPickup);
     if (rc != ES_OK) return rc;
     std::vector<es_raw_sample> pts;
     const int n = 12;
@@ -271,6 +271,118 @@ TEST(StrokeEraserTest, SearchWindowIsBoundedAndNewStrokesAreIndexedAfterAJournal
     EXPECT_EQ(e.historyStrokeAt(50.f, 10.f, 2.f), 0);
     // Un trait dans la fenêtre reste repérable (i = 40 : x = 300, y = 60).
     EXPECT_EQ(e.historyStrokeAt(330.f, 60.f, 2.f), base + 41);
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+}
+
+TEST(StrokeEraserTest, LiquifyBlocksUnderItsFootprintAndLeavesOtherLayersUnaffected) {
+    Fixture f;
+    ASSERT_TRUE(f.open());
+    Engine& e = f.engine;
+
+    const int other = e.addLayer(e.layerCount());
+    ASSERT_GT(other, 0);
+    ASSERT_EQ(e.setActiveLayer(other), ES_OK);
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 300.f, 60.f, 380.f, 60.f, 1u), ES_OK);
+    const int otherStep = e.historyCount();
+
+    ASSERT_EQ(e.setActiveLayer(f.layerId), ES_OK);
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 100.f, 200.f, 100.f, 2u), ES_OK);
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 320.f, 200.f, 320.f, 3u), ES_OK);
+    const int farStep = e.historyCount();
+
+    // Fluidité sur une petite zone autour de (150, 100) : bloque localement, pas ailleurs ni sur l'autre calque.
+    const float lqPts[4] = {150.f, 80.f, 150.f, 120.f};
+    ASSERT_EQ(e.liquifyStroke(0, 20.f, 0.5f, lqPts, 2), ES_OK);
+
+    EXPECT_EQ(e.historyStrokeAt(150.f, 100.f, 3.f), ES_ERR_UNSUPPORTED);
+    EXPECT_EQ(e.historyStrokeAt(100.f, 320.f, 3.f), farStep);
+
+    // Un trait dessiné après la déformation sur le même calque reste repérable.
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 100.f, 100.f, 220.f, 100.f, 4u), ES_OK);
+    const int afterStep = e.historyCount();
+    EXPECT_EQ(e.historyStrokeAt(150.f, 100.f, 3.f), afterStep);
+
+    // L'autre calque n'est pas affecté par la fluidité du premier.
+    ASSERT_EQ(e.setActiveLayer(other), ES_OK);
+    EXPECT_EQ(e.historyStrokeAt(340.f, 60.f, 3.f), otherStep);
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+}
+
+TEST(StrokeEraserTest, TransformMeshBlocksOnlyItsTargetLayer) {
+    Fixture f;
+    ASSERT_TRUE(f.open());
+    Engine& e = f.engine;
+
+    const int other = e.addLayer(e.layerCount());
+    ASSERT_GT(other, 0);
+    ASSERT_EQ(e.setActiveLayer(other), ES_OK);
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 300.f, 60.f, 380.f, 60.f, 1u), ES_OK);
+    const int otherStep = e.historyCount();
+
+    ASSERT_EQ(e.setActiveLayer(f.layerId), ES_OK);
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 100.f, 200.f, 100.f, 2u), ES_OK);
+
+    // Maillage 3x3 sur la toile avec déformation du nœud central.
+    ASSERT_EQ(e.transformBegin(), ES_OK);
+    const float mesh[18] = {
+        0.f,   0.f,   256.f, 0.f,   512.f, 0.f,
+        0.f,   192.f, 270.f, 205.f, 512.f, 192.f,
+        0.f,   384.f, 256.f, 384.f, 512.f, 384.f,
+    };
+    ASSERT_EQ(e.transformUpdateMesh(mesh), ES_OK);
+    ASSERT_EQ(e.transformCommit(), ES_OK);
+
+    EXPECT_EQ(e.historyStrokeAt(100.f, 100.f, 3.f), ES_ERR_UNSUPPORTED);
+
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 220.f, 200.f, 220.f, 3u), ES_OK);
+    const int afterStep = e.historyCount();
+    EXPECT_EQ(e.historyStrokeAt(100.f, 220.f, 3.f), afterStep);
+
+    ASSERT_EQ(e.setActiveLayer(other), ES_OK);
+    EXPECT_EQ(e.historyStrokeAt(340.f, 60.f, 3.f), otherStep);
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+}
+
+TEST(StrokeEraserTest, WetMixStrokesBlockOnlyUnderTheirFootprintAndPreserveSelectiveUndo) {
+    Fixture f;
+    ASSERT_TRUE(f.open());
+    Engine& e = f.engine;
+
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 100.f, 200.f, 100.f, 1u), ES_OK);
+    const int pen1 = e.historyCount();
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 200.f, 200.f, 200.f, 2u), ES_OK);
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 300.f, 200.f, 300.f, 3u), ES_OK);
+
+    es_brush_overrides wetOv{-1.f, -1.f, -1.f, -1, -1, -1.f, -1.f, -1.f, -1, 0.5f};
+
+    // Traits humides hors emprise : pen1 reste repérable.
+    ASSERT_EQ(line(e, ES_BRUSH_SMUDGE, 420.f, 240.f, 470.f, 240.f, 4u), ES_OK);
+    ASSERT_EQ(line(e, ES_BRUSH_WATERCOLOR, 420.f, 290.f, 470.f, 290.f, 5u), ES_OK);
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 420.f, 340.f, 470.f, 340.f, 6u, 0xFF223344u, &wetOv, 0.6f), ES_OK);
+    EXPECT_EQ(e.historyStrokeAt(100.f, 100.f, 3.f), pen1);
+
+    // Traits humides superposés : bloquent sous leur emprise.
+    ASSERT_EQ(line(e, ES_BRUSH_SMUDGE, 150.f, 80.f, 150.f, 120.f, 7u), ES_OK);
+    EXPECT_EQ(e.historyStrokeAt(150.f, 100.f, 3.f), ES_ERR_UNSUPPORTED);
+
+    ASSERT_EQ(line(e, ES_BRUSH_WATERCOLOR, 80.f, 180.f, 80.f, 220.f, 8u), ES_OK);
+    EXPECT_EQ(e.historyStrokeAt(80.f, 200.f, 3.f), ES_ERR_UNSUPPORTED);
+
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 80.f, 280.f, 80.f, 320.f, 9u, 0xFF223344u, &wetOv, 0.6f), ES_OK);
+    EXPECT_EQ(e.historyStrokeAt(80.f, 300.f, 3.f), ES_ERR_UNSUPPORTED);
+
+    // Un trait sec dessiné après un trait humide reste repérable.
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 300.f, 140.f, 300.f, 10u), ES_OK);
+    const int penAfterWet = e.historyCount();
+    EXPECT_EQ(e.historyStrokeAt(80.f, 300.f, 3.f), penAfterWet);
+
+    // Retrait sélectif d'un trait antérieur à des traits humides non chevauchants.
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 300.f, 60.f, 380.f, 60.f, 11u), ES_OK);
+    const int target = e.historyCount();
+    ASSERT_EQ(line(e, ES_BRUSH_WATERCOLOR, 300.f, 160.f, 380.f, 160.f, 12u), ES_OK);
+    EXPECT_EQ(e.historyStrokeAt(340.f, 60.f, 3.f), target);
+    EXPECT_EQ(e.historyCanSelectiveUndo(target), 1);
+    EXPECT_EQ(e.historySelectiveUndo(target), ES_OK);
     ASSERT_EQ(e.closeDocument(), ES_OK);
 }
 

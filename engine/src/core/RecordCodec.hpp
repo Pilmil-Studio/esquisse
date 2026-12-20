@@ -4,6 +4,7 @@
 #include "selection/SelectionMask.hpp"
 #include "input/InputStage.hpp"
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -124,6 +125,8 @@ struct StrokeBeginPayload {
     float stabilization = 0.0f; // v3 : niveau de stabilisation [0,1] (0 pour les anciens journaux)
     SelectionDesc selection{};  // v6 : sélection active pendant le trait (whole = pas de sélection : charge utile v5)
     bool targetMask = false;    // v7 : trait dans le masque du nœud layerId (absent = pixels)
+    bool tileable = false;      // v8 : répétition sans couture sur la toile
+    float wetPickup = 0.0f;     // v8 : reprise de peinture humide (0..1)
 };
 
 enum class LayerOpKind : std::uint8_t {
@@ -293,6 +296,76 @@ struct LiquifyRecord {
     SelectionDesc selection;
 };
 
+struct AdjustV2Record {
+    std::uint32_t layerId = 0;
+    float hueDeg = 0.0f;
+    float saturation = 0.0f;
+    float lightness = 0.0f;
+    float contrast = 0.0f;
+    float blurPx = 0.0f;
+    std::array<std::uint8_t, 256> curvesLuma{};
+    std::array<std::uint8_t, 256> curvesR{};
+    std::array<std::uint8_t, 256> curvesG{};
+    std::array<std::uint8_t, 256> curvesB{};
+    float balShadows[3] = {0.0f, 0.0f, 0.0f};
+    float balMidtones[3] = {0.0f, 0.0f, 0.0f};
+    float balHighlights[3] = {0.0f, 0.0f, 0.0f};
+    bool gradientMapEnabled = false;
+    std::uint32_t gradColor0 = 0;
+    std::uint32_t gradColor1 = 0;
+    float motionBlurPx = 0.0f;
+    float motionAngleDeg = 0.0f;
+    float radialBlurPx = 0.0f;
+    float radialCx = 0.0f;
+    float radialCy = 0.0f;
+    float sharpenAmount = 0.0f;
+    float grainAmount = 0.0f;
+    float halftonePx = 0.0f;
+    SelectionDesc selection{};
+};
+
+struct TextLayerRecord {
+    std::uint8_t op = 0; // 1=Add, 2=Update
+    std::uint32_t layerId = 0;
+    std::uint32_t parentId = 0;
+    std::int32_t indexInParent = -1;
+    float x = 0.0f;
+    float y = 0.0f;
+    float fontPx = 24.0f;
+    float angleDeg = 0.0f;
+    std::uint32_t argb = 0xFF000000u;
+    std::int32_t align = 0;
+    std::string fontId;
+    std::string utf8Text;
+};
+
+struct CanvasOpRecord {
+    std::uint8_t op = 0; // 1=Crop, 2=Resize, 3=Transform
+    std::int32_t x = 0;
+    std::int32_t y = 0;
+    std::int32_t width = 0;
+    std::int32_t height = 0;
+    std::int32_t anchor = 0;
+    std::int32_t resample = 0;
+    std::int32_t transformOp = 0;
+};
+
+struct CloneSourceRecord {
+    bool active = false; // false = clear source, true = set source
+    float srcX = 0.0f;
+    float srcY = 0.0f;
+    std::int32_t layerId = 0;
+    bool aligned = true;
+};
+
+struct AdjustLayerRecord {
+    std::uint8_t op = 0; // 1=Add, 2=Set
+    std::uint32_t layerId = 0;
+    std::uint32_t parentId = 0;
+    std::int32_t indexInParent = -1;
+    AdjustV2Record adjust{};
+};
+
 std::vector<std::uint8_t> encodeSelectionErase(const SelectionEraseRecord& in);
 bool decodeSelectionErase(const std::vector<std::uint8_t>& buf, SelectionEraseRecord& out);
 std::vector<std::uint8_t> encodeSelectionToLayer(const SelectionToLayerRecord& in);
@@ -317,6 +390,16 @@ std::vector<std::uint8_t> encodeText(const TextRecord& in);
 bool decodeText(const std::vector<std::uint8_t>& buf, TextRecord& out);
 std::vector<std::uint8_t> encodeLiquify(const LiquifyRecord& in);
 bool decodeLiquify(const std::vector<std::uint8_t>& buf, LiquifyRecord& out);
+std::vector<std::uint8_t> encodeAdjustV2(const AdjustV2Record& in);
+bool decodeAdjustV2(const std::vector<std::uint8_t>& buf, AdjustV2Record& out);
+std::vector<std::uint8_t> encodeTextLayer(const TextLayerRecord& in);
+bool decodeTextLayer(const std::vector<std::uint8_t>& buf, TextLayerRecord& out);
+std::vector<std::uint8_t> encodeCanvasOp(const CanvasOpRecord& in);
+bool decodeCanvasOp(const std::vector<std::uint8_t>& buf, CanvasOpRecord& out);
+std::vector<std::uint8_t> encodeCloneSource(const CloneSourceRecord& in);
+bool decodeCloneSource(const std::vector<std::uint8_t>& buf, CloneSourceRecord& out);
+std::vector<std::uint8_t> encodeAdjustLayer(const AdjustLayerRecord& in);
+bool decodeAdjustLayer(const std::vector<std::uint8_t>& buf, AdjustLayerRecord& out);
 
 std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in);
 bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload& out);

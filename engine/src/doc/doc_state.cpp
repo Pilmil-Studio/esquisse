@@ -50,6 +50,27 @@ bool usesTreeFields(const LayerState& layer) noexcept {
     return layer.kind != kNodeLayer || layer.parent_id != 0 || layer.group_flags != 0 || layer.mask_default != 255;
 }
 
+bool usesExtendedFields(const DocState& state) noexcept {
+    if (!state.wet_tiles.empty()) {
+        return true;
+    }
+    return std::any_of(state.layers.begin(), state.layers.end(), [](const LayerState& l) {
+        return l.has_adjust || l.has_text;
+    });
+}
+
+// La version 6 n'est écrite que si un calque de réglage porte un champ étendu, si l'historique garde une étape de
+// toile ou si l'état porte la source de clonage ou le compteur d'identifiants : les autres documents restent octet pour octet en version 5 ou antérieure.
+bool needsAdjustFullVersion(const DocState& state) noexcept {
+    return state.has_clone_source || state.next_layer_id != 0 ||
+           std::any_of(state.layers.begin(), state.layers.end(),
+                       [](const LayerState& l) { return l.has_adjust && l.adjust.hasExtendedFields(); }) ||
+           std::any_of(state.undo_history.begin(), state.undo_history.end(),
+                       [](const UndoEntryIndex& e) { return e.has_canvas_resize; });
+}
+
+constexpr std::size_t kWetTileEntrySerializedBytes = 8 + 4 + 4 + 8;
+
 template <typename Predicate>
 bool anyTileKey(const DocState& state, Predicate&& predicate) {
     return std::any_of(state.tile_index.begin(), state.tile_index.end(),
@@ -185,8 +206,13 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
     // plus écrite : elle reste lue, et son plan de masque est migré à l'ouverture (Engine::openDocument). Des
     // instantanés d'historique hérités peuvent subsister dans une version 4.
     std::uint8_t version = kDocStateVersion;
-    if (std::any_of(state.layers.begin(), state.layers.end(), usesTreeFields) || anyTileKey(state, isLayerMask8Key) ||
-        anyTileKey(state, isLayerMaskKey) || anyTileKey(state, isMaskPropsKey)) {
+    if (needsAdjustFullVersion(state)) {
+        version = kDocStateVersionWithAdjustFull;
+    } else if (usesExtendedFields(state)) {
+        version = kDocStateVersionWithExtended;
+    } else if (std::any_of(state.layers.begin(), state.layers.end(), usesTreeFields) ||
+               anyTileKey(state, isLayerMask8Key) ||
+               anyTileKey(state, isLayerMaskKey) || anyTileKey(state, isMaskPropsKey)) {
         version = kDocStateVersionWithGroups;
     }
     detail::appendU8(buf, version);
@@ -216,6 +242,54 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
             detail::appendU8(buf, layer.group_flags);
             detail::appendU8(buf, layer.mask_default);
         }
+        if (version >= kDocStateVersionWithExtended) {
+            const std::uint8_t extFlags =
+                (layer.has_adjust ? 1u : 0u) |
+                (layer.has_text ? 2u : 0u);
+            detail::appendU8(buf, extFlags);
+            if (layer.has_adjust) {
+                detail::appendF32Le(buf, layer.adjust.hue_deg);
+                detail::appendF32Le(buf, layer.adjust.saturation);
+                detail::appendF32Le(buf, layer.adjust.lightness);
+                detail::appendF32Le(buf, layer.adjust.contrast);
+                detail::appendF32Le(buf, layer.adjust.blur_px);
+                detail::appendF32Le(buf, layer.adjust.sharpen_amount);
+                detail::appendF32Le(buf, layer.adjust.grain_amount);
+                detail::appendF32Le(buf, layer.adjust.halftone_px);
+                detail::appendU8(buf, layer.adjust.gradient_map_enabled ? 1u : 0u);
+                detail::appendU32Le(buf, layer.adjust.grad_color0);
+                detail::appendU32Le(buf, layer.adjust.grad_color1);
+                if (version >= kDocStateVersionWithAdjustFull) {
+                    for (const auto* curve : {&layer.adjust.curves_luma, &layer.adjust.curves_r,
+                                              &layer.adjust.curves_g, &layer.adjust.curves_b}) {
+                        buf.insert(buf.end(), curve->begin(), curve->end());
+                    }
+                    for (const auto* bal : {&layer.adjust.bal_shadows, &layer.adjust.bal_midtones,
+                                            &layer.adjust.bal_highlights}) {
+                        for (const float v : *bal) {
+                            detail::appendF32Le(buf, v);
+                        }
+                    }
+                    detail::appendF32Le(buf, layer.adjust.motion_blur_px);
+                    detail::appendF32Le(buf, layer.adjust.motion_angle_deg);
+                    detail::appendF32Le(buf, layer.adjust.radial_blur_px);
+                    detail::appendF32Le(buf, layer.adjust.radial_cx);
+                    detail::appendF32Le(buf, layer.adjust.radial_cy);
+                }
+            }
+            if (layer.has_text) {
+                detail::appendF32Le(buf, layer.text.x);
+                detail::appendF32Le(buf, layer.text.y);
+                detail::appendF32Le(buf, layer.text.font_px);
+                detail::appendF32Le(buf, layer.text.angle_deg);
+                detail::appendU32Le(buf, layer.text.argb);
+                detail::appendU32Le(buf, static_cast<std::uint32_t>(layer.text.align));
+                detail::appendU32Le(buf, static_cast<std::uint32_t>(layer.text.font_id.size()));
+                buf.insert(buf.end(), layer.text.font_id.begin(), layer.text.font_id.end());
+                detail::appendU32Le(buf, static_cast<std::uint32_t>(layer.text.utf8_text.size()));
+                buf.insert(buf.end(), layer.text.utf8_text.begin(), layer.text.utf8_text.end());
+            }
+        }
     }
 
     detail::appendU32Le(buf, static_cast<std::uint32_t>(state.tile_index.size()));
@@ -231,6 +305,43 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
             detail::appendU64Le(buf, ref.key);
             detail::appendU64Le(buf, ref.handle);
         }
+        if (version >= kDocStateVersionWithAdjustFull) {
+            detail::appendU8(buf, entry.has_canvas_resize ? 1u : 0u);
+            if (entry.has_canvas_resize) {
+                detail::appendU32Le(buf, entry.prev_canvas_w);
+                detail::appendU32Le(buf, entry.prev_canvas_h);
+                detail::appendU32Le(buf, entry.next_canvas_w);
+                detail::appendU32Le(buf, entry.next_canvas_h);
+            }
+        }
+    }
+
+    if (version >= kDocStateVersionWithExtended) {
+        const std::size_t wetCount = std::min(state.wet_tiles.size(), kMaxPersistedWetTiles);
+        detail::appendU32Le(buf, static_cast<std::uint32_t>(wetCount));
+        for (std::size_t i = 0; i < wetCount; ++i) {
+            const auto& wt = state.wet_tiles[i];
+            detail::appendU64Le(buf, wt.tile_key);
+            detail::appendF32Le(buf, wt.wetness);
+            detail::appendU32Le(buf, wt.pigment_argb);
+            detail::appendU64Le(buf, wt.last_touch_seq);
+        }
+    }
+
+    if (version >= kDocStateVersionWithAdjustFull) {
+        detail::appendU8(buf, state.has_clone_source ? 1u : 0u);
+        if (state.has_clone_source) {
+            detail::appendF32Le(buf, state.clone_src_x);
+            detail::appendF32Le(buf, state.clone_src_y);
+            detail::appendU32Le(buf, static_cast<std::uint32_t>(state.clone_layer_id));
+            detail::appendU8(buf, state.clone_aligned ? 1u : 0u);
+            detail::appendU8(buf, state.clone_offset_set ? 1u : 0u);
+            if (state.clone_offset_set) {
+                detail::appendF32Le(buf, state.clone_offset_x);
+                detail::appendF32Le(buf, state.clone_offset_y);
+            }
+        }
+        detail::appendU32Le(buf, state.next_layer_id);
     }
 
     const std::uint32_t crc = crc32(buf.data(), buf.size());
@@ -256,7 +367,7 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
     if (!cursor.readU8(version)) {
         return DocStatus::Corrupted;
     }
-    if (version < kDocStateVersionV1 || version > std::min(maxVersion, kDocStateVersionWithGroups)) {
+    if (version < kDocStateVersionV1 || version > std::min(maxVersion, kDocStateVersionWithAdjustFull)) {
         return DocStatus::UnsupportedVersion;
     }
 
@@ -319,8 +430,82 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
         if (version >= kDocStateVersionWithGroups) {
             if (!cursor.readU8(layer.kind) || !cursor.readU32Le(layer.parent_id) ||
                 !cursor.readU8(layer.group_flags) || !cursor.readU8(layer.mask_default) ||
-                layer.kind > kNodeGroup || (layer.group_flags & ~0x07u) != 0u) {
+                layer.kind > 2u || (layer.group_flags & ~0x07u) != 0u) {
                 return DocStatus::Corrupted;
+            }
+        }
+        if (version >= kDocStateVersionWithExtended) {
+            std::uint8_t extFlags = 0;
+            if (!cursor.readU8(extFlags) || (extFlags & ~0x03u) != 0u) {
+                return DocStatus::Corrupted;
+            }
+            layer.has_adjust = (extFlags & 1u) != 0u;
+            layer.has_text = (extFlags & 2u) != 0u;
+            if (layer.has_adjust) {
+                std::uint8_t gradFlag = 0;
+                if (!cursor.readF32Le(layer.adjust.hue_deg) ||
+                    !cursor.readF32Le(layer.adjust.saturation) ||
+                    !cursor.readF32Le(layer.adjust.lightness) ||
+                    !cursor.readF32Le(layer.adjust.contrast) ||
+                    !cursor.readF32Le(layer.adjust.blur_px) ||
+                    !cursor.readF32Le(layer.adjust.sharpen_amount) ||
+                    !cursor.readF32Le(layer.adjust.grain_amount) ||
+                    !cursor.readF32Le(layer.adjust.halftone_px) ||
+                    !cursor.readU8(gradFlag) || gradFlag > 1u ||
+                    !cursor.readU32Le(layer.adjust.grad_color0) ||
+                    !cursor.readU32Le(layer.adjust.grad_color1)) {
+                    return DocStatus::Corrupted;
+                }
+                layer.adjust.gradient_map_enabled = gradFlag != 0u;
+                if (version >= kDocStateVersionWithAdjustFull) {
+                    for (auto* curve : {&layer.adjust.curves_luma, &layer.adjust.curves_r, &layer.adjust.curves_g,
+                                        &layer.adjust.curves_b}) {
+                        if (!cursor.readBytes(curve->data(), curve->size())) {
+                            return DocStatus::Corrupted;
+                        }
+                    }
+                    for (auto* bal : {&layer.adjust.bal_shadows, &layer.adjust.bal_midtones,
+                                      &layer.adjust.bal_highlights}) {
+                        for (float& v : *bal) {
+                            if (!cursor.readF32Le(v)) {
+                                return DocStatus::Corrupted;
+                            }
+                        }
+                    }
+                    if (!cursor.readF32Le(layer.adjust.motion_blur_px) ||
+                        !cursor.readF32Le(layer.adjust.motion_angle_deg) ||
+                        !cursor.readF32Le(layer.adjust.radial_blur_px) ||
+                        !cursor.readF32Le(layer.adjust.radial_cx) ||
+                        !cursor.readF32Le(layer.adjust.radial_cy)) {
+                        return DocStatus::Corrupted;
+                    }
+                }
+            }
+            if (layer.has_text) {
+                std::uint32_t rawAlign = 0;
+                std::uint32_t fontLen = 0;
+                std::uint32_t textLen = 0;
+                if (!cursor.readF32Le(layer.text.x) ||
+                    !cursor.readF32Le(layer.text.y) ||
+                    !cursor.readF32Le(layer.text.font_px) ||
+                    !cursor.readF32Le(layer.text.angle_deg) ||
+                    !cursor.readU32Le(layer.text.argb) ||
+                    !cursor.readU32Le(rawAlign) ||
+                    !cursor.readU32Le(fontLen) || cursor.remaining() < fontLen) {
+                    return DocStatus::Corrupted;
+                }
+                layer.text.align = static_cast<std::int32_t>(rawAlign);
+                layer.text.font_id.resize(fontLen);
+                if (fontLen > 0 && !cursor.readBytes(&layer.text.font_id[0], fontLen)) {
+                    return DocStatus::Corrupted;
+                }
+                if (!cursor.readU32Le(textLen) || cursor.remaining() < textLen) {
+                    return DocStatus::Corrupted;
+                }
+                layer.text.utf8_text.resize(textLen);
+                if (textLen > 0 && !cursor.readBytes(&layer.text.utf8_text[0], textLen)) {
+                    return DocStatus::Corrupted;
+                }
             }
         }
     }
@@ -362,6 +547,66 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
                  version < kDocStateVersionWithGroups)) {
                 return DocStatus::Corrupted;
             }
+        }
+        if (version >= kDocStateVersionWithAdjustFull) {
+            auto& idx = parsed.undo_history[i];
+            std::uint8_t resizeFlag = 0;
+            if (!cursor.readU8(resizeFlag) || resizeFlag > 1u) {
+                return DocStatus::Corrupted;
+            }
+            idx.has_canvas_resize = resizeFlag != 0u;
+            if (idx.has_canvas_resize &&
+                (!cursor.readU32Le(idx.prev_canvas_w) || !cursor.readU32Le(idx.prev_canvas_h) ||
+                 !cursor.readU32Le(idx.next_canvas_w) || !cursor.readU32Le(idx.next_canvas_h))) {
+                return DocStatus::Corrupted;
+            }
+        }
+    }
+
+    if (version >= kDocStateVersionWithExtended) {
+        std::uint32_t wetCount = 0;
+        if (!cursor.readU32Le(wetCount) ||
+            wetCount > kMaxPersistedWetTiles ||
+            static_cast<std::size_t>(wetCount) > cursor.remaining() / kWetTileEntrySerializedBytes) {
+            return DocStatus::Corrupted;
+        }
+        parsed.wet_tiles.resize(wetCount);
+        for (std::uint32_t i = 0; i < wetCount; ++i) {
+            auto& wt = parsed.wet_tiles[i];
+            if (!cursor.readU64Le(wt.tile_key) ||
+                !cursor.readF32Le(wt.wetness) ||
+                !cursor.readU32Le(wt.pigment_argb) ||
+                !cursor.readU64Le(wt.last_touch_seq)) {
+                return DocStatus::Corrupted;
+            }
+        }
+    }
+
+    if (version >= kDocStateVersionWithAdjustFull) {
+        std::uint8_t hasClone = 0;
+        if (!cursor.readU8(hasClone) || hasClone > 1u) {
+            return DocStatus::Corrupted;
+        }
+        parsed.has_clone_source = hasClone != 0u;
+        if (parsed.has_clone_source) {
+            std::uint32_t layerId = 0;
+            std::uint8_t aligned = 0;
+            std::uint8_t offsetSet = 0;
+            if (!cursor.readF32Le(parsed.clone_src_x) || !cursor.readF32Le(parsed.clone_src_y) ||
+                !cursor.readU32Le(layerId) || !cursor.readU8(aligned) || aligned > 1u ||
+                !cursor.readU8(offsetSet) || offsetSet > 1u) {
+                return DocStatus::Corrupted;
+            }
+            parsed.clone_offset_set = offsetSet != 0u;
+            if (parsed.clone_offset_set &&
+                (!cursor.readF32Le(parsed.clone_offset_x) || !cursor.readF32Le(parsed.clone_offset_y))) {
+                return DocStatus::Corrupted;
+            }
+            parsed.clone_layer_id = static_cast<std::int32_t>(layerId);
+            parsed.clone_aligned = aligned != 0u;
+        }
+        if (!cursor.readU32Le(parsed.next_layer_id)) {
+            return DocStatus::Corrupted;
         }
     }
 
@@ -471,6 +716,114 @@ DocStatus loadDocState(const std::string& doc_dir, DocState& out) {
     }
 
     return deserializeDocState(buffer.data(), buffer.size(), out);
+}
+
+std::vector<std::uint8_t> serializeWetTiles(const std::vector<WetTileEntry>& tiles) {
+    const std::size_t count = std::min(tiles.size(), kMaxPersistedWetTiles);
+    std::vector<std::uint8_t> buf;
+    buf.reserve(4 + 4 + count * kWetTileEntrySerializedBytes + 4);
+    detail::appendU32Le(buf, 1u); // version 1
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(count));
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto& wt = tiles[i];
+        detail::appendU64Le(buf, wt.tile_key);
+        detail::appendF32Le(buf, wt.wetness);
+        detail::appendU32Le(buf, wt.pigment_argb);
+        detail::appendU64Le(buf, wt.last_touch_seq);
+    }
+    const std::uint32_t crc = crc32(buf.data(), buf.size());
+    detail::appendU32Le(buf, crc);
+    return buf;
+}
+
+DocStatus deserializeWetTiles(const std::uint8_t* data, std::size_t size, std::vector<WetTileEntry>& out) {
+    if (data == nullptr || size < 8 + 4) {
+        return DocStatus::Corrupted;
+    }
+    const std::size_t payloadSize = size - 4;
+    if (crc32(data, payloadSize) != detail::decodeU32Le(data + payloadSize)) {
+        return DocStatus::Corrupted;
+    }
+    detail::ByteCursor cursor(data, payloadSize);
+    std::uint32_t version = 0;
+    std::uint32_t count = 0;
+    if (!cursor.readU32Le(version) || !cursor.readU32Le(count)) {
+        return DocStatus::Corrupted;
+    }
+    if (version != 1u) {
+        return DocStatus::UnsupportedVersion;
+    }
+    if (count > kMaxPersistedWetTiles ||
+        static_cast<std::size_t>(count) > cursor.remaining() / kWetTileEntrySerializedBytes) {
+        return DocStatus::Corrupted;
+    }
+    std::vector<WetTileEntry> parsed(count);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        if (!cursor.readU64Le(parsed[i].tile_key) ||
+            !cursor.readF32Le(parsed[i].wetness) ||
+            !cursor.readU32Le(parsed[i].pigment_argb) ||
+            !cursor.readU64Le(parsed[i].last_touch_seq)) {
+            return DocStatus::Corrupted;
+        }
+    }
+    if (cursor.remaining() != 0) {
+        return DocStatus::Corrupted;
+    }
+    out = std::move(parsed);
+    return DocStatus::Ok;
+}
+
+DocStatus saveWetTilesAtomic(const std::string& doc_dir, const std::vector<WetTileEntry>& tiles) {
+    const std::string tmpPath = detail::joinPath(doc_dir, kWetTilesTmpFileName);
+    const std::string finalPath = detail::joinPath(doc_dir, kWetTilesFileName);
+    const std::vector<std::uint8_t> encoded = serializeWetTiles(tiles);
+
+    ScopedFd tmpFd;
+    do {
+        tmpFd.fd = ::open(tmpPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    } while (tmpFd.fd < 0 && errno == EINTR);
+    if (tmpFd.fd < 0) {
+        return DocStatus::IoError;
+    }
+    if (!detail::writeAll(tmpFd.fd, encoded.data(), encoded.size()) || !detail::fsyncFd(tmpFd.fd)) {
+        tmpFd.closeNow();
+        ::unlink(tmpPath.c_str());
+        return DocStatus::IoError;
+    }
+    tmpFd.closeNow();
+    if (::rename(tmpPath.c_str(), finalPath.c_str()) != 0 || !detail::fsyncDir(doc_dir)) {
+        ::unlink(tmpPath.c_str());
+        return DocStatus::IoError;
+    }
+    return DocStatus::Ok;
+}
+
+DocStatus loadWetTiles(const std::string& doc_dir, std::vector<WetTileEntry>& out) {
+    const std::string path = detail::joinPath(doc_dir, kWetTilesFileName);
+    int fd = -1;
+    do {
+        fd = ::open(path.c_str(), O_RDONLY);
+    } while (fd < 0 && errno == EINTR);
+    if (fd < 0) {
+        return (errno == ENOENT) ? DocStatus::NotFound : DocStatus::IoError;
+    }
+    std::uint64_t size = 0;
+    if (!detail::fileSizeFd(fd, size)) {
+        ::close(fd);
+        return DocStatus::IoError;
+    }
+    if (size > 1024ull * 1024ull) {
+        ::close(fd);
+        return DocStatus::Corrupted;
+    }
+    std::vector<std::uint8_t> buffer(static_cast<std::size_t>(size));
+    std::size_t bytesRead = 0;
+    const bool ok = detail::readUpTo(fd, buffer.data(), buffer.size(), bytesRead);
+    ::close(fd);
+    if (!ok || bytesRead != buffer.size()) {
+        return DocStatus::IoError;
+    }
+    return deserializeWetTiles(buffer.data(), buffer.size(), out);
 }
 
 } // namespace esquisse

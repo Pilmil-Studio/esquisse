@@ -17,3 +17,4 @@ rootProject.name = "esquisse"
 includeBuild("pilmil-core")
 
 include(":app")
+include(":shared")

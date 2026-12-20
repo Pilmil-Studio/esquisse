@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.engine.BrushDynamics
 import fr.pilmil.esquisse.prefs.BrushAdjustment
 import fr.pilmil.esquisse.prefs.BrushEdgeStyle
 import fr.pilmil.esquisse.prefs.BrushTipShape
@@ -85,11 +86,13 @@ fun BrushEditorDialog(
     }
     var wetPickup by remember { mutableFloatStateOf(initialAdjustment.wetPickup ?: 0f) }
     var tipShape by remember { mutableStateOf(initialAdjustment.tipShape) }
+    var dynamics by remember { mutableStateOf(initialAdjustment.dynamics ?: BrushDynamics.NEUTRAL) }
     var showAdvanced by remember {
         mutableStateOf(
             initialAdjustment.scatter != null ||
                 initialAdjustment.tiltResponse != null ||
-                initialAdjustment.fixedAspect != null || initialAdjustment.tipShape != null || initialAdjustment.wetPickup != null,
+                initialAdjustment.fixedAspect != null || initialAdjustment.tipShape != null || initialAdjustment.wetPickup != null ||
+                initialAdjustment.dynamics != null,
         )
     }
 
@@ -115,6 +118,7 @@ fun BrushEditorDialog(
         },
         tipShape = tipShape,
         wetPickup = wetPickup.takeIf { it > 0f },
+        dynamics = dynamics.takeUnless { it.isNeutral },
     )
 
     val rawColor = Color(previewColorArgb)
@@ -314,6 +318,8 @@ fun BrushEditorDialog(
                             range = 0f..1f,
                             onValueChange = { wetPickup = it },
                         )
+                        // Les réglages des brosses d'origine sont enregistrés sans dynamique : réservée aux brosses personnelles.
+                        if (isCreateOrRename) BrushDynamicsSection(dynamics) { dynamics = it }
                     }
                 }
 
@@ -333,6 +339,7 @@ fun BrushEditorDialog(
                             fixedAspect = base.defaultFixedAspect
                             tipShape = null
                             wetPickup = 0f
+                            dynamics = BrushDynamics.NEUTRAL.copy(bitmapTipId = dynamics.bitmapTipId)
                         },
                     ) {
                         Text(
@@ -366,7 +373,7 @@ fun BrushEditorDialog(
 }
 
 @Composable
-private fun LabeledBrushSlider(
+internal fun LabeledBrushSlider(
     label: String,
     valueText: String,
     value: Float,

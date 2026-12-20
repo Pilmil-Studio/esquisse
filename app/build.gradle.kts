@@ -128,6 +128,7 @@ gradle.taskGraph.whenReady {
 }
 
 dependencies {
+    implementation(project(":shared"))
     implementation("fr.pilmil.core:core-platform:0.1.0")
     implementation("fr.pilmil.core:core-designsystem:0.1.0")
 

@@ -3,6 +3,7 @@
 #include "doc/doc_types.hpp"
 #include "tiles/ColdStorage.hpp"
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -22,6 +23,120 @@ inline constexpr std::uint8_t kNodeFlagMaskEnabled = 4u;   // masque pris en com
 /// Limite de format de la profondeur des groupes (indépendante du palier matériel).
 inline constexpr int kGroupDepthHardMax = 16;
 
+/// Courbe identité (LUT 256 entrées).
+inline std::array<std::uint8_t, 256> identityCurve() noexcept {
+    std::array<std::uint8_t, 256> c{};
+    for (std::size_t i = 0; i < c.size(); ++i) {
+        c[i] = static_cast<std::uint8_t>(i);
+    }
+    return c;
+}
+
+/// Paramètres d'un calque de réglage (Jalon 4/5). Les champs après `grad_color1` suivent `es_adjust_v2` et ne sont
+/// persistés qu'à partir de la version 6 de `state.bin`.
+struct AdjustLayerParams {
+    float hue_deg = 0.0f;
+    float saturation = 0.0f;
+    float lightness = 0.0f;
+    float contrast = 0.0f;
+    float blur_px = 0.0f;
+    float sharpen_amount = 0.0f;
+    float grain_amount = 0.0f;
+    float halftone_px = 0.0f;
+    bool gradient_map_enabled = false;
+    std::uint32_t grad_color0 = 0;
+    std::uint32_t grad_color1 = 0;
+    std::array<std::uint8_t, 256> curves_luma = identityCurve();
+    std::array<std::uint8_t, 256> curves_r = identityCurve();
+    std::array<std::uint8_t, 256> curves_g = identityCurve();
+    std::array<std::uint8_t, 256> curves_b = identityCurve();
+    std::array<float, 3> bal_shadows{};
+    std::array<float, 3> bal_midtones{};
+    std::array<float, 3> bal_highlights{};
+    float motion_blur_px = 0.0f;
+    float motion_angle_deg = 0.0f;
+    float radial_blur_px = 0.0f;
+    float radial_cx = 0.0f;
+    float radial_cy = 0.0f;
+
+    /// Vrai si un champ propre à la version 6 s'écarte de sa valeur par défaut.
+    bool hasExtendedFields() const {
+        const AdjustLayerParams d;
+        return curves_luma != d.curves_luma || curves_r != d.curves_r || curves_g != d.curves_g ||
+               curves_b != d.curves_b || bal_shadows != d.bal_shadows || bal_midtones != d.bal_midtones ||
+               bal_highlights != d.bal_highlights || motion_blur_px != d.motion_blur_px ||
+               motion_angle_deg != d.motion_angle_deg || radial_blur_px != d.radial_blur_px ||
+               radial_cx != d.radial_cx || radial_cy != d.radial_cy;
+    }
+
+    bool operator==(const AdjustLayerParams& other) const {
+        return hue_deg == other.hue_deg &&
+               saturation == other.saturation &&
+               lightness == other.lightness &&
+               contrast == other.contrast &&
+               blur_px == other.blur_px &&
+               sharpen_amount == other.sharpen_amount &&
+               grain_amount == other.grain_amount &&
+               halftone_px == other.halftone_px &&
+               gradient_map_enabled == other.gradient_map_enabled &&
+               grad_color0 == other.grad_color0 &&
+               grad_color1 == other.grad_color1 &&
+               curves_luma == other.curves_luma &&
+               curves_r == other.curves_r &&
+               curves_g == other.curves_g &&
+               curves_b == other.curves_b &&
+               bal_shadows == other.bal_shadows &&
+               bal_midtones == other.bal_midtones &&
+               bal_highlights == other.bal_highlights &&
+               motion_blur_px == other.motion_blur_px &&
+               motion_angle_deg == other.motion_angle_deg &&
+               radial_blur_px == other.radial_blur_px &&
+               radial_cx == other.radial_cx &&
+               radial_cy == other.radial_cy;
+    }
+    bool operator!=(const AdjustLayerParams& other) const { return !(*this == other); }
+};
+
+/// Métadonnées d'un calque texte (Jalon 4/5).
+struct TextLayerMeta {
+    float x = 0.0f;
+    float y = 0.0f;
+    float font_px = 24.0f;
+    float angle_deg = 0.0f;
+    std::uint32_t argb = 0xFF000000u;
+    std::int32_t align = 0;
+    std::string font_id;
+    std::string utf8_text;
+
+    bool operator==(const TextLayerMeta& other) const {
+        return x == other.x &&
+               y == other.y &&
+               font_px == other.font_px &&
+               angle_deg == other.angle_deg &&
+               argb == other.argb &&
+               align == other.align &&
+               font_id == other.font_id &&
+               utf8_text == other.utf8_text;
+    }
+    bool operator!=(const TextLayerMeta& other) const { return !(*this == other); }
+};
+
+/// État d'humidité persisté pour une tuile (mélange humide continu).
+struct WetTileEntry {
+    std::uint64_t tile_key = 0;
+    float wetness = 0.0f;
+    std::uint32_t pigment_argb = 0;
+    std::uint64_t last_touch_seq = 0;
+
+    bool operator==(const WetTileEntry& other) const {
+        return tile_key == other.tile_key &&
+               wetness == other.wetness &&
+               pigment_argb == other.pigment_argb &&
+               last_touch_seq == other.last_touch_seq;
+    }
+    bool operator!=(const WetTileEntry& other) const { return !(*this == other); }
+};
+
 /// État persisté d'un nœud (calque ou groupe) dans `state.bin`. Liste plate du bas vers le haut ; le sous-arbre
 /// d'un groupe est contigu et commence au groupe lui-même.
 struct LayerState {
@@ -38,6 +153,11 @@ struct LayerState {
     std::uint32_t parent_id = 0;      // 0 = racine
     std::uint8_t group_flags = 0;     // kNodeFlag*
     std::uint8_t mask_default = 255;  // valeur du masque là où aucune tuile n'existe
+    // Version 5 (Jalon 4/5) : calques de réglage et de texte.
+    bool has_adjust = false;
+    AdjustLayerParams adjust{};
+    bool has_text = false;
+    TextLayerMeta text{};
 
     bool isGroup() const noexcept { return kind == kNodeGroup; }
 
@@ -53,7 +173,11 @@ struct LayerState {
                kind == other.kind &&
                parent_id == other.parent_id &&
                group_flags == other.group_flags &&
-               mask_default == other.mask_default;
+               mask_default == other.mask_default &&
+               has_adjust == other.has_adjust &&
+               adjust == other.adjust &&
+               has_text == other.has_text &&
+               text == other.text;
     }
     bool operator!=(const LayerState& other) const { return !(*this == other); }
 };
@@ -72,8 +196,18 @@ struct UndoTileRef {
 /// Entrée d'historique persistée : liste de couples `(TileKey, ColdHandle)` dans `undo.pack`.
 struct UndoEntryIndex {
     std::vector<UndoTileRef> tiles;
+    // Version 6 : étape de redimensionnement de la toile (tailles avant / après).
+    bool has_canvas_resize = false;
+    std::uint32_t prev_canvas_w = 0;
+    std::uint32_t prev_canvas_h = 0;
+    std::uint32_t next_canvas_w = 0;
+    std::uint32_t next_canvas_h = 0;
 
-    bool operator==(const UndoEntryIndex& other) const { return tiles == other.tiles; }
+    bool operator==(const UndoEntryIndex& other) const {
+        return tiles == other.tiles && has_canvas_resize == other.has_canvas_resize &&
+               prev_canvas_w == other.prev_canvas_w && prev_canvas_h == other.prev_canvas_h &&
+               next_canvas_w == other.next_canvas_w && next_canvas_h == other.next_canvas_h;
+    }
     bool operator!=(const UndoEntryIndex& other) const { return !(*this == other); }
 };
 
@@ -86,6 +220,18 @@ struct DocState {
     std::vector<UndoEntryIndex> undo_history;
     std::uint64_t seq = 0;
     std::string pack_filename = "tiles.pack";
+    std::vector<WetTileEntry> wet_tiles;
+    // Version 6 : source de clonage (le journal qui la portait est vidé au checkpoint) et prochain identifiant de
+    // calque quand il dépasse le plus grand identifiant présent (un calque annulé ne doit pas voir son id réutilisé).
+    bool has_clone_source = false;
+    float clone_src_x = 0.0f;
+    float clone_src_y = 0.0f;
+    std::int32_t clone_layer_id = 0;
+    bool clone_aligned = true;
+    bool clone_offset_set = false;   // décalage d'un clonage aligné déjà fixé
+    float clone_offset_x = 0.0f;
+    float clone_offset_y = 0.0f;
+    std::uint32_t next_layer_id = 0;   // 0 = pas de valeur persistée
     // Diagnostic (non persisté, hors comparaison) : nœuds réparés à la lecture d'un arbre invalide.
     std::uint32_t tree_repairs = 0;
 
@@ -96,7 +242,16 @@ struct DocState {
                tile_index == other.tile_index &&
                undo_history == other.undo_history &&
                seq == other.seq &&
-               pack_filename == other.pack_filename;
+               pack_filename == other.pack_filename &&
+               wet_tiles == other.wet_tiles &&
+               has_clone_source == other.has_clone_source &&
+               (!has_clone_source || (clone_src_x == other.clone_src_x && clone_src_y == other.clone_src_y &&
+                                      clone_layer_id == other.clone_layer_id &&
+                                      clone_aligned == other.clone_aligned &&
+                                      clone_offset_set == other.clone_offset_set &&
+                                      (!clone_offset_set || (clone_offset_x == other.clone_offset_x &&
+                                                             clone_offset_y == other.clone_offset_y)))) &&
+               next_layer_id == other.next_layer_id;
     }
     bool operator!=(const DocState& other) const { return !(*this == other); }
 };
@@ -105,17 +260,30 @@ inline constexpr std::uint8_t kDocStateVersionV1 = 1;
 inline constexpr std::uint8_t kDocStateVersion = 2;
 inline constexpr std::uint8_t kDocStateVersionWithMasks = 3;
 inline constexpr std::uint8_t kDocStateVersionWithGroups = 4;
+inline constexpr std::uint8_t kDocStateVersionWithExtended = 5;
+// Version 6 : calques de réglage complets (courbes, balance, flous directionnel et radial) et toile redimensionnée
+// dans l'index d'historique. Écrite seulement si le document en a besoin ; la version 5 reste lue.
+inline constexpr std::uint8_t kDocStateVersionWithAdjustFull = 6;
+inline constexpr std::size_t kMaxPersistedWetTiles = 512;
 inline constexpr const char* kStateFileName = "state.bin";
 inline constexpr const char* kStateTmpFileName = "state.tmp";
+inline constexpr const char* kWetTilesFileName = "wet_tiles.bin";
+inline constexpr const char* kWetTilesTmpFileName = "wet_tiles.tmp";
 
 /// Sérialise `state` en format binaire versionné (version en tête, CRC32 final).
 std::vector<std::uint8_t> serializeDocState(const DocState& state);
 
 /// Désérialise un tampon binaire en `DocState`. Refuse un CRC invalide sans planter.
 /// `maxVersion` plafonne les versions acceptées (tests de compatibilité : lecteur antérieur à la version 4).
-/// En version 4, un arbre invalide est réparé (voir repairLayerTree), jamais refusé.
+/// En version 4+, un arbre invalide est réparé (voir repairLayerTree), jamais refusé.
 DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocState& out,
-                              std::uint8_t maxVersion = kDocStateVersionWithGroups);
+                              std::uint8_t maxVersion = kDocStateVersionWithAdjustFull);
+
+/// Sérialise / désérialise et persiste atomiquement `wet_tiles.bin` (borné à `kMaxPersistedWetTiles`).
+std::vector<std::uint8_t> serializeWetTiles(const std::vector<WetTileEntry>& tiles);
+DocStatus deserializeWetTiles(const std::uint8_t* data, std::size_t size, std::vector<WetTileEntry>& out);
+DocStatus saveWetTilesAtomic(const std::string& doc_dir, const std::vector<WetTileEntry>& tiles);
+DocStatus loadWetTiles(const std::string& doc_dir, std::vector<WetTileEntry>& out);
 
 /// Remet la liste plate en ordre d'arbre à partir des `parent_id` (l'ordre relatif des frères est conservé).
 /// Parent inconnu, parent qui n'est pas un groupe ou cycle : le nœud remonte à la racine. Sans effet sur un

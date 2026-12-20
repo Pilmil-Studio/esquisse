@@ -3,249 +3,17 @@ package fr.pilmil.esquisse.engine
 import fr.pilmil.esquisse.BuildConfig
 
 /**
- * Codes et constantes publics du moteur C (`esquisse_engine.h`).
- */
-object EsquisseConstants {
-    const val ES_OK = 0
-    const val ES_ERR_MEMORY = -1
-    const val ES_ERR_IO = -2
-    const val ES_ERR_CORRUPTED = -3
-    const val ES_ERR_ARGUMENT = -4
-    const val ES_ERR_UNSUPPORTED = -5
-    const val ES_ERR_STATE = -6
-
-    /** Profondeur de groupes ou nombre de calques au-delà des limites de l'appareil (document inchangé). */
-    const val ES_ERR_LIMIT = -7
-
-    // es_history_state
-    const val HISTORY_CAN_UNDO = 1
-    const val HISTORY_CAN_REDO = 2
-
-    /** Immobilité (ms) après avoir tracé pour que QuickShape reconnaisse la forme (miroir de ES_QUICKSHAPE_HOLD_MS). */
-    const val QUICKSHAPE_HOLD_MS = 350
-
-    const val BRUSH_PENCIL = 0
-    const val BRUSH_PEN = 1
-    const val BRUSH_BRUSH = 2
-    const val BRUSH_ERASER = 3
-
-    // Constantes v2
-    const val BRUSH_MARKER = 4
-    const val BRUSH_SOFT = 5
-    const val BRUSH_WATERCOLOR = 6
-    const val BRUSH_SMUDGE = 7
-
-    // Constantes v4 : brosses étendues
-    const val BRUSH_CHARCOAL = 8
-    const val BRUSH_BRUSH_PEN = 9
-    const val BRUSH_GOUACHE = 10
-    const val BRUSH_AIRBRUSH = 11
-    const val BRUSH_G_PEN = 12
-    const val BRUSH_MECHANICAL_PENCIL = 13
-    const val BRUSH_CALLIGRAPHY = 14
-    const val BRUSH_KNEADED_ERASER = 15
-    const val BRUSH_SPLATTER = 16
-
-    const val BLEND_NORMAL = 0
-    const val BLEND_MULTIPLY = 1
-    const val BLEND_SCREEN = 2
-    const val BLEND_OVERLAY = 3
-    const val BLEND_DARKEN = 4
-    const val BLEND_LIGHTEN = 5
-    const val BLEND_COLOR_DODGE = 6
-    const val BLEND_ADD = 7
-    const val BLEND_SOFT_LIGHT = 8
-    const val BLEND_HUE = 9
-    const val BLEND_COLOR = 10
-    const val BLEND_COLOR_BURN = 11
-    const val BLEND_HARD_LIGHT = 12
-    const val BLEND_DIFFERENCE = 13
-    const val BLEND_EXCLUSION = 14
-    const val BLEND_SATURATION = 15
-    const val BLEND_LUMINOSITY = 16
-
-    /** Transmettre : réservé aux groupes. */
-    const val BLEND_PASS_THROUGH = 32
-
-    // es_node_info.kind
-    const val NODE_LAYER = 0
-    const val NODE_GROUP = 1
-
-    // es_layer_mask_add : mode initial du masque
-    const val MASK_REVEAL_ALL = 0
-    const val MASK_HIDE_ALL = 1
-    const val MASK_FROM_SELECTION = 2
-
-    // es_edit_target_* : ce que reçoivent le pinceau, la gomme et le remplissage
-    const val TARGET_PIXELS = 0
-    const val TARGET_MASK = 1
-
-    const val SYM_NONE = 0
-    const val SYM_VERTICAL = 1
-    const val SYM_HORIZONTAL = 2
-    const val SYM_BOTH = 3
-    const val SYM_RADIAL = 4
-
-    const val GRID_NONE = 0
-    const val GRID_DOTS = 1
-    const val GRID_SQUARES = 2
-    const val GRID_ISO = 3
-    const val GRID_THIRDS = 4
-
-    const val IMPORT_NORMAL = 0
-    const val IMPORT_EXTRACT_LINE = 1
-
-    const val TRIM_RUNNING_LOW = 1
-    const val TRIM_RUNNING_CRITICAL = 2
-
-    // Sélection (es_selection_lasso : mode)
-    const val SELECTION_REPLACE = 0
-    const val SELECTION_ADD = 1
-    const val SELECTION_SUBTRACT = 2
-
-    /** Échelles admises par es_transform_update : de 1/256 à 256. */
-    const val TRANSFORM_MIN_SCALE = 1f / 256f
-    const val TRANSFORM_MAX_SCALE = 256f
-
-    const val BRUSH_TIP_FLAT = 1
-    const val BRUSH_TIP_SQUARE = 2
-    const val BRUSH_TIP_DRY = 3
-
-    const val SAMPLE_FLOAT_STRIDE = 6
-    const val MEM_STATS_COUNT = 10
-}
-
-/** Marqueur d'événement clé dans le journal d'historique. */
-data class HistoryMarker(
-    val step: Int,
-    val kind: Int,
-    val layerId: Int,
-)
-
-/** Surcharges optionnelles de brosse pour [EsquisseEngine.strokeBeginCustom] (< 0 = valeur du preset). */
-data class BrushOverrides(
-    val grainStrength: Float = -1f,
-    val hardness: Float = -1f,
-    val speedSensitivity: Float = -1f,
-    val startStyle: Int = -1,
-    val endStyle: Int = -1,
-    val scatter: Float = -1f,
-    val tiltResponse: Float = -1f,
-    val fixedAspect: Float = -1f,
-    val tipShape: Int = -1,
-    val wetPickup: Float = 0f,
-)
-
-/**
- * Tampon réutilisable d'échantillons bruts sans allocation par événement.
- * Disposition de [floats] par échantillon : `[sx, sy, pressure, touchMajor, tilt, orientation]`.
- */
-class RawSampleBuffer(initialCapacity: Int = 64) {
-    var floats: FloatArray = FloatArray(initialCapacity * EsquisseConstants.SAMPLE_FLOAT_STRIDE)
-        private set
-    var timestamps: DoubleArray = DoubleArray(initialCapacity)
-        private set
-    var count: Int = 0
-        private set
-
-    fun clear() {
-        count = 0
-    }
-
-    fun add(
-        sx: Float,
-        sy: Float,
-        tMs: Double,
-        pressure: Float,
-        touchMajor: Float,
-        tilt: Float,
-        orientation: Float,
-    ) {
-        ensureCapacity(count + 1)
-        val base = count * EsquisseConstants.SAMPLE_FLOAT_STRIDE
-        floats[base + 0] = sx
-        floats[base + 1] = sy
-        floats[base + 2] = pressure
-        floats[base + 3] = touchMajor
-        floats[base + 4] = tilt
-        floats[base + 5] = orientation
-        timestamps[count] = tMs
-        count += 1
-    }
-
-    fun copyFrom(other: RawSampleBuffer) {
-        clear()
-        if (other.count == 0) return
-        ensureCapacity(other.count)
-        System.arraycopy(
-            other.floats,
-            0,
-            floats,
-            0,
-            other.count * EsquisseConstants.SAMPLE_FLOAT_STRIDE,
-        )
-        System.arraycopy(other.timestamps, 0, timestamps, 0, other.count)
-        count = other.count
-    }
-
-    private fun ensureCapacity(required: Int) {
-        if (required <= timestamps.size) return
-        var newCap = timestamps.size.coerceAtLeast(16)
-        while (newCap < required) {
-            newCap *= 2
-        }
-        floats = floats.copyOf(newCap * EsquisseConstants.SAMPLE_FLOAT_STRIDE)
-        timestamps = timestamps.copyOf(newCap)
-    }
-}
-
-/** Calque tel que le moteur le décrit (index 0 = calque du bas). */
-data class EngineLayer(
-    val id: Int,
-    val name: String,
-    val opacity: Float,
-    val blendMode: Int,
-    val visible: Boolean,
-    val alphaLock: Boolean,
-    val clip: Boolean,
-    val hasMask: Boolean = false,
-)
-
-/**
- * Nœud de l'arbre des calques (`es_node_info`). La liste du moteur est plate, du bas vers le haut, et un groupe
- * précède ses enfants. [depth] : pour un groupe, 1 à la racine ; pour un calque, profondeur de son groupe parent.
- */
-data class EngineNode(
-    val id: Int,
-    val name: String,
-    val isGroup: Boolean = false,
-    val parentId: Int = 0,
-    val depth: Int = 0,
-    val expanded: Boolean = false,
-    val opacity: Float = 1f,
-    val blendMode: Int = EsquisseConstants.BLEND_NORMAL,
-    val visible: Boolean = true,
-    val alphaLock: Boolean = false,
-    val clip: Boolean = false,
-    val hasMask: Boolean = false,
-    val maskEnabled: Boolean = false,
-    val maskDefault: Int = 255,
-) {
-    fun toLayer(): EngineLayer = EngineLayer(id, name, opacity, blendMode, visible, alphaLock, clip, hasMask)
-}
-
-/**
  * Enveloppe JNI du moteur C++ Esquisse.
  * Toutes les méthodes (hors [memStatsGet]) doivent être appelées sur le thread GL, ou, pour un moteur
  * [headless] (rendu CPU jamais initialisé, lecture des tuiles seule), sur un unique thread de travail.
  */
 class EsquisseEngine(
     budgetBytes: Long,
-    val canvasWidth: Int,
-    val canvasHeight: Int,
+    override val canvasWidth: Int,
+    override val canvasHeight: Int,
     dpPerPx: Float,
     headless: Boolean = false,
-) {
+) : EngineBridge {
     @Volatile
     private var handle: Long = 0L
 
@@ -278,43 +46,43 @@ class EsquisseEngine(
         }
     }
 
-    fun docOpen(dir: String): Int {
+    override fun docOpen(dir: String): Int {
         assertGlThread()
         val h = handle
         return if (h != 0L) nativeDocOpen(h, dir) else EsquisseConstants.ES_ERR_STATE
     }
 
-    fun docCheckpoint(): Int {
+    override fun docCheckpoint(): Int {
         assertGlThread()
         val h = handle
         return if (h != 0L) nativeDocCheckpoint(h) else EsquisseConstants.ES_ERR_STATE
     }
 
-    fun docClose(): Int {
+    override fun docClose(): Int {
         assertGlThread()
         val h = handle
         return if (h != 0L) nativeDocClose(h) else EsquisseConstants.ES_ERR_STATE
     }
 
-    fun layerAdd(index: Int): Int {
+    override fun layerAdd(index: Int): Int {
         assertGlThread()
         val h = handle
         return if (h != 0L) nativeLayerAdd(h, index) else EsquisseConstants.ES_ERR_STATE
     }
 
-    fun layerRemove(id: Int): Int {
+    override fun layerRemove(id: Int): Int {
         assertGlThread()
         val h = handle
         return if (h != 0L) nativeLayerRemove(h, id) else EsquisseConstants.ES_ERR_STATE
     }
 
-    fun layerSetActive(id: Int): Int {
+    override fun layerSetActive(id: Int): Int {
         assertGlThread()
         val h = handle
         return if (h != 0L) nativeLayerSetActive(h, id) else EsquisseConstants.ES_ERR_STATE
     }
 
-    fun layerSetProps(
+    override fun layerSetProps(
         id: Int,
         opacity: Float,
         blendMode: Int,
@@ -331,7 +99,7 @@ class EsquisseEngine(
         }
     }
 
-    fun strokeBegin(
+    override fun strokeBegin(
         brush: Int,
         baseRadius: Float,
         colorArgb: Int,
@@ -370,7 +138,7 @@ class EsquisseEngine(
         }
     }
 
-    fun strokeBeginCustom(
+    override fun strokeBeginCustom(
         brush: Int,
         baseRadius: Float,
         colorArgb: Int,
@@ -420,7 +188,7 @@ class EsquisseEngine(
         }
     }
 
-    fun strokeAdd(buffer: RawSampleBuffer): Int {
+    override fun strokeAdd(buffer: RawSampleBuffer): Int {
         assertGlThread()
         val h = handle
         if (h == 0L) return EsquisseConstants.ES_ERR_STATE
@@ -428,32 +196,32 @@ class EsquisseEngine(
         return nativeStrokeAdd(h, buffer.floats, buffer.timestamps, buffer.count)
     }
 
-    fun strokeCancel(): Int {
+    override fun strokeCancel(): Int {
         assertGlThread()
         val h = handle
         return if (h != 0L) nativeStrokeCancel(h) else EsquisseConstants.ES_ERR_STATE
     }
 
-    fun strokeEnd(): Int {
+    override fun strokeEnd(): Int {
         assertGlThread()
         val h = handle
         return if (h != 0L) nativeStrokeEnd(h) else EsquisseConstants.ES_ERR_STATE
     }
 
-    fun undo(): Int {
+    override fun undo(): Int {
         assertGlThread()
         val h = handle
         return if (h != 0L) nativeUndo(h) else EsquisseConstants.ES_ERR_STATE
     }
 
-    fun redo(): Int {
+    override fun redo(): Int {
         assertGlThread()
         val h = handle
         return if (h != 0L) nativeRedo(h) else EsquisseConstants.ES_ERR_STATE
     }
 
     /** Masque [EsquisseConstants.HISTORY_CAN_UNDO] / [EsquisseConstants.HISTORY_CAN_REDO], négatif si erreur. */
-    fun historyState(): Int {
+    override fun historyState(): Int {
         assertGlThread()
         val h = handle
         return if (h != 0L) nativeHistoryState(h) else EsquisseConstants.ES_ERR_STATE
@@ -473,7 +241,7 @@ class EsquisseEngine(
         }
     }
 
-    fun renderFront(viewCanvasToScreen: FloatArray, predicted: RawSampleBuffer?, tipOut: FloatArray? = null): Boolean {
+    override fun renderFront(viewCanvasToScreen: FloatArray, predicted: RawSampleBuffer?, tipOut: FloatArray?): Boolean {
         assertGlThread()
         val h = handle
         if (h == 0L) return false
@@ -491,7 +259,7 @@ class EsquisseEngine(
         }
     }
 
-    fun renderFull(viewCanvasToScreen: FloatArray) {
+    override fun renderFull(viewCanvasToScreen: FloatArray) {
         assertGlThread()
         val h = handle
         if (h != 0L) {
@@ -499,7 +267,7 @@ class EsquisseEngine(
         }
     }
 
-    fun trim(level: Int) {
+    override fun trim(level: Int) {
         assertGlThread()
         val h = handle
         if (h != 0L) {
@@ -531,9 +299,9 @@ class EsquisseEngine(
     private val layerFloat = FloatArray(1)
     private val dims = IntArray(2)
 
-    fun layerCount(): Int = callInt { nativeLayerCount(it) }
+    override fun layerCount(): Int = callInt { nativeLayerCount(it) }
 
-    fun layerGet(index: Int): EngineLayer? {
+    override fun layerGet(index: Int): EngineLayer? {
         assertGlThread()
         val h = handle
         if (h == 0L) return null
@@ -551,7 +319,7 @@ class EsquisseEngine(
     }
 
     /** Liste complète, du calque du bas au calque du haut. */
-    fun layers(): List<EngineLayer> {
+    override fun layers(): List<EngineLayer> {
         val n = layerCount()
         if (n <= 0) return emptyList()
         return (0 until n).mapNotNull { layerGet(it) }
@@ -569,9 +337,9 @@ class EsquisseEngine(
     fun setLimits(maxGroupDepth: Int, maxLayers: Int): Int = callInt { nativeSetLimits(it, maxGroupDepth, maxLayers) }
 
     /** Nombre de nœuds (calques et groupes), négatif si erreur. */
-    fun nodeCount(): Int = callInt { nativeNodeCount(it) }
+    override fun nodeCount(): Int = callInt { nativeNodeCount(it) }
 
-    fun nodeGet(index: Int): EngineNode? {
+    override fun nodeGet(index: Int): EngineNode? {
         assertGlThread()
         val h = handle
         if (h == 0L) return null
@@ -595,7 +363,7 @@ class EsquisseEngine(
     }
 
     /** Arbre complet en ordre plat, du nœud le plus bas au plus haut. */
-    fun nodes(): List<EngineNode> {
+    override fun nodes(): List<EngineNode> {
         val n = nodeCount()
         if (n <= 0) return emptyList()
         return (0 until n).mapNotNull { nodeGet(it) }
@@ -661,17 +429,17 @@ class EsquisseEngine(
         return if (rc == EsquisseConstants.ES_OK) dims[0] to dims[1] else null
     }
 
-    fun setSymmetry(mode: Int, cx: Float, cy: Float, radialCount: Int): Int =
+    override fun setSymmetry(mode: Int, cx: Float, cy: Float, radialCount: Int): Int =
         callInt { nativeSetSymmetry(it, mode, cx, cy, radialCount) }
 
-    fun setInputOptions(stringPullDp: Float, quickShape: Boolean): Int =
+    override fun setInputOptions(stringPullDp: Float, quickShape: Boolean): Int =
         callInt { nativeSetInputOptions(it, stringPullDp, if (quickShape) 1 else 0) }
 
     /**
      * Mode ombrage : au doigt, inclinaison virtuelle [tiltRad] (radians, 0 < tiltRad <= pi/2) et azimut simulé le long du
      * trait ; les brosses sensibles à l'inclinaison couchent alors la mine.
      */
-    fun setShading(on: Boolean, tiltRad: Float): Int =
+    override fun setShading(on: Boolean, tiltRad: Float): Int =
         callInt { nativeSetShading(it, if (on) 1 else 0, tiltRad) }
 
     /** Lissage des tremblements : un seul curseur [0, 1] (filtre, suppression des tremblements, corde tirée). */
@@ -693,7 +461,7 @@ class EsquisseEngine(
     /** 0 = aucune forme QuickShape active, 1 = forme reconnue (le retour haptique ne part que dans ce cas). */
     fun strokeShapeState(): Int = callInt { nativeStrokeShapeState(it) }
 
-    fun setPresentOptions(
+    override fun setPresentOptions(
         paperArgb: Int,
         paperGrain: Float,
         grayscale: Boolean,
@@ -705,7 +473,7 @@ class EsquisseEngine(
     }
 
     /** Couleur affichée en un point de toile (0xAARRGGBB, entre 0 et 2^32-1), ou un code d'erreur négatif. */
-    fun pickColor(cx: Float, cy: Float): Long {
+    override fun pickColor(cx: Float, cy: Float): Long {
         assertGlThread()
         val h = handle
         return if (h != 0L) nativePickColor(h, cx, cy) else EsquisseConstants.ES_ERR_STATE.toLong()
@@ -720,7 +488,7 @@ class EsquisseEngine(
     fun readCompositePatch(x: Int, y: Int, w: Int, h: Int, out: ByteArray): Int =
         callInt { nativeReadCompositePatch(it, x, y, w, h, out) }
 
-    fun fill(cx: Float, cy: Float, argb: Int, tolerance: Float, gapPx: Int, referenceAll: Boolean): Int =
+    override fun fill(cx: Float, cy: Float, argb: Int, tolerance: Float, gapPx: Int, referenceAll: Boolean): Int =
         callInt { nativeFill(it, cx, cy, argb, tolerance, gapPx, if (referenceAll) 1 else 0) }
 
     /** [rgba] : tampon direct RGBA8 non prémultiplié (w × h × 4 octets). Renvoie l'id du calque ou une erreur. */
@@ -886,13 +654,124 @@ class EsquisseEngine(
     fun layerFlip(id: Int, horizontal: Boolean): Int =
         callInt { nativeLayerFlip(it, id, if (horizontal) 1 else 0) }
 
-    fun adjustCommit(
-        hueDeg: Float,
-        saturation: Float,
-        lightness: Float,
-        contrast: Float,
-        blurPx: Float,
-    ): Int = callInt { nativeAdjustCommit(it, hueDeg, saturation, lightness, contrast, blurPx) }
+    /** Aperçu non destructif sur le calque actif ; `null` le termine et rend ses pixels au calque. */
+    fun adjustPreview(a: AdjustV2?): Int = callInt { h ->
+        if (a == null) {
+            nativeAdjustPreview(h, null, null, null)
+        } else {
+            val p = a.pack()
+            nativeAdjustPreview(h, p.floats, p.luts, p.ints)
+        }
+    }
+
+    /** Applique les réglages aux pixels du calque actif (une entrée d'historique). */
+    fun adjustV2Commit(a: AdjustV2): Int = callInt { h ->
+        val p = a.pack()
+        nativeAdjustV2Commit(h, p.floats, p.luts, p.ints)
+    }
+
+    /** Crée un calque de réglage ; renvoie son identifiant ou un code d'erreur. */
+    fun adjustLayerAdd(parentId: Int, indexInParent: Int, a: AdjustV2): Int = callInt { h ->
+        val p = a.pack()
+        nativeAdjustLayerAdd(h, parentId, indexInParent, p.floats, p.luts, p.ints)
+    }
+
+    fun adjustLayerSet(id: Int, a: AdjustV2): Int = callInt { h ->
+        val p = a.pack()
+        nativeAdjustLayerSet(h, id, p.floats, p.luts, p.ints)
+    }
+
+    /** Réglages d'un calque de réglage ; `null` si [id] n'en est pas un. */
+    fun adjustLayerGet(id: Int): AdjustV2? {
+        val p = PackedAdjust()
+        val rc = callInt { nativeAdjustLayerGet(it, id, p.floats, p.luts, p.ints) }
+        return if (rc == EsquisseConstants.ES_OK) AdjustV2.unpack(p) else null
+    }
+
+    fun cloneSetSource(srcX: Float, srcY: Float, layerId: Int, aligned: Boolean): Int =
+        callInt { nativeCloneSetSource(it, srcX, srcY, layerId, if (aligned) 1 else 0) }
+
+    fun cloneClearSource(): Int = callInt { nativeCloneClearSource(it) }
+
+    fun setTileablePreview(enabled: Boolean): Int =
+        callInt { nativeSetTileablePreview(it, if (enabled) 1 else 0) }
+
+    fun canvasCrop(x: Int, y: Int, width: Int, height: Int): Int =
+        callInt { nativeCanvasCrop(it, x, y, width, height) }
+
+    /** [anchor] : grille 3 x 3 (4 = centre) ; [resample] : le contenu suit la taille au lieu de rester à l'échelle 1:1. */
+    fun canvasResize(newWidth: Int, newHeight: Int, anchor: Int, resample: Boolean): Int =
+        callInt { nativeCanvasResize(it, newWidth, newHeight, anchor, if (resample) 1 else 0) }
+
+    /** [op] : `EngineExtras.CANVAS_*`. */
+    fun canvasTransform(op: Int): Int = callInt { nativeCanvasTransform(it, op) }
+
+    fun selectionExpand(deltaPx: Float): Int = callInt { nativeSelectionExpand(it, deltaPx) }
+
+    fun textLayerAdd(parentId: Int, indexInParent: Int, info: TextLayerInfo): Int = callInt { h ->
+        nativeTextLayerAdd(
+            h, parentId, indexInParent, textFloats(info), textInts(info),
+            info.fontId.toByteArray(Charsets.UTF_8), TextLayerRules.clampText(info.text).toByteArray(Charsets.UTF_8),
+        )
+    }
+
+    fun textLayerUpdate(id: Int, info: TextLayerInfo): Int = callInt { h ->
+        nativeTextLayerUpdate(
+            h, id, textFloats(info), textInts(info),
+            info.fontId.toByteArray(Charsets.UTF_8), TextLayerRules.clampText(info.text).toByteArray(Charsets.UTF_8),
+        )
+    }
+
+    /** Texte d'un calque texte ; `null` si [id] n'en est pas un. */
+    fun textLayerGet(id: Int): TextLayerInfo? {
+        val f = FloatArray(4)
+        val n = IntArray(2)
+        val font = ByteArray(EngineExtras.TEXT_FONT_ID_BYTES)
+        val text = ByteArray(EngineExtras.TEXT_UTF8_BYTES)
+        val rc = callInt { nativeTextLayerGet(it, id, f, n, font, text) }
+        if (rc != EsquisseConstants.ES_OK) return null
+        return TextLayerInfo(f[0], f[1], f[2], f[3], n[0], n[1], cString(font), cString(text))
+    }
+
+    private fun textFloats(i: TextLayerInfo) = floatArrayOf(i.x, i.y, i.fontPx, i.angleDeg)
+    private fun textInts(i: TextLayerInfo) = intArrayOf(i.argb, i.align)
+
+    private fun cString(bytes: ByteArray): String {
+        val end = bytes.indexOf(0).let { if (it < 0) bytes.size else it }
+        return String(bytes, 0, end, Charsets.UTF_8)
+    }
+
+    /** Début de trait avec la dynamique étendue ; [overrides] `null` = valeurs du preset. */
+    fun strokeBeginDynamics(
+        brush: Int,
+        baseRadius: Float,
+        colorArgb: Int,
+        opacity: Float,
+        seed: Long,
+        viewScreenToCanvas: FloatArray,
+        sx: Float,
+        sy: Float,
+        tMs: Double,
+        pressure: Float,
+        touchMajor: Float,
+        tilt: Float,
+        orientation: Float,
+        overrides: BrushOverrides?,
+        dynamics: BrushDynamics,
+    ): Int = callInt { h ->
+        val o = overrides ?: BrushOverrides()
+        nativeStrokeBeginDynamics(
+            h, brush, baseRadius, colorArgb, opacity, seed, viewScreenToCanvas,
+            sx, sy, tMs, pressure, touchMajor, tilt, orientation,
+            floatArrayOf(o.grainStrength, o.hardness, o.speedSensitivity, o.scatter, o.tiltResponse, o.fixedAspect),
+            intArrayOf(o.startStyle, o.endStyle, o.tipShape), o.wetPickup,
+            dynamics.floats(), dynamics.ints(),
+        )
+    }
+
+    /** Enregistre une pointe bitmap (alpha 8 bits, [w] x [h]) sous [tipId] pour cette session. */
+    fun brushTipRegister(tipId: Int, alpha: ByteArray, w: Int, h: Int): Int =
+        callInt { nativeBrushTipRegister(it, tipId, alpha, w, h) }
 
     fun setPerspectiveGuides(vpCount: Int, vpXy: FloatArray, snap: Boolean): Int =
         callInt { nativeSetPerspectiveGuides(it, vpCount, vpXy, if (snap) 1 else 0) }
@@ -954,7 +833,7 @@ class EsquisseEngine(
     val lastWidth: Int get() = dims[0]
     val lastHeight: Int get() = dims[1]
 
-    fun destroy() {
+    override fun destroy() {
         assertGlThread()
         synchronized(lifecycleLock) {
             val h = handle
@@ -1195,14 +1074,84 @@ class EsquisseEngine(
     private external fun nativeLayerMergeDown(handle: Long, id: Int): Int
     private external fun nativeLayerClear(handle: Long, id: Int): Int
     private external fun nativeLayerFlip(handle: Long, id: Int, horizontal: Int): Int
-    private external fun nativeAdjustCommit(
+    private external fun nativeAdjustPreview(handle: Long, floats: FloatArray?, luts: ByteArray?, ints: IntArray?): Int
+    private external fun nativeAdjustV2Commit(handle: Long, floats: FloatArray, luts: ByteArray, ints: IntArray): Int
+    private external fun nativeAdjustLayerAdd(
         handle: Long,
-        hueDeg: Float,
-        saturation: Float,
-        lightness: Float,
-        contrast: Float,
-        blurPx: Float,
+        parentId: Int,
+        indexInParent: Int,
+        floats: FloatArray,
+        luts: ByteArray,
+        ints: IntArray,
     ): Int
+    private external fun nativeAdjustLayerSet(
+        handle: Long,
+        id: Int,
+        floats: FloatArray,
+        luts: ByteArray,
+        ints: IntArray,
+    ): Int
+    private external fun nativeAdjustLayerGet(
+        handle: Long,
+        id: Int,
+        floats: FloatArray,
+        luts: ByteArray,
+        ints: IntArray,
+    ): Int
+    private external fun nativeCloneSetSource(handle: Long, srcX: Float, srcY: Float, layerId: Int, aligned: Int): Int
+    private external fun nativeCloneClearSource(handle: Long): Int
+    private external fun nativeSetTileablePreview(handle: Long, enabled: Int): Int
+    private external fun nativeCanvasCrop(handle: Long, x: Int, y: Int, width: Int, height: Int): Int
+    private external fun nativeCanvasResize(handle: Long, newWidth: Int, newHeight: Int, anchor: Int, resample: Int): Int
+    private external fun nativeCanvasTransform(handle: Long, op: Int): Int
+    private external fun nativeSelectionExpand(handle: Long, deltaPx: Float): Int
+    private external fun nativeTextLayerAdd(
+        handle: Long,
+        parentId: Int,
+        indexInParent: Int,
+        floats: FloatArray,
+        ints: IntArray,
+        fontId: ByteArray,
+        text: ByteArray,
+    ): Int
+    private external fun nativeTextLayerUpdate(
+        handle: Long,
+        id: Int,
+        floats: FloatArray,
+        ints: IntArray,
+        fontId: ByteArray,
+        text: ByteArray,
+    ): Int
+    private external fun nativeTextLayerGet(
+        handle: Long,
+        id: Int,
+        floats: FloatArray,
+        ints: IntArray,
+        fontOut: ByteArray,
+        textOut: ByteArray,
+    ): Int
+    private external fun nativeStrokeBeginDynamics(
+        handle: Long,
+        brush: Int,
+        baseRadius: Float,
+        color: Int,
+        opacity: Float,
+        seed: Long,
+        viewScreenToCanvas: FloatArray,
+        sx: Float,
+        sy: Float,
+        tMs: Double,
+        pressure: Float,
+        touchMajor: Float,
+        tilt: Float,
+        orientation: Float,
+        overrideFloats: FloatArray,
+        overrideInts: IntArray,
+        wetPickup: Float,
+        dynamicsFloats: FloatArray,
+        dynamicsInts: IntArray,
+    ): Int
+    private external fun nativeBrushTipRegister(handle: Long, tipId: Int, alpha: ByteArray, w: Int, h: Int): Int
     private external fun nativeSetPerspectiveGuides(
         handle: Long,
         vpCount: Int,

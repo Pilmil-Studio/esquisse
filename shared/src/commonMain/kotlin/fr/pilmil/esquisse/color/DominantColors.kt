@@ -58,7 +58,7 @@ fun dominantColors(
     
     // Pick first centroid randomly
     val firstIdx = rng.nextInt(oklabPoints.size)
-    centroids.add(oklabPoints[firstIdx].clone())
+    centroids.add(oklabPoints[firstIdx].copyOf())
 
     // Pick remaining centroids using K-means++ or simple random without replacement
     while (centroids.size < k) {
@@ -66,10 +66,10 @@ fun dominantColors(
         val candidate = oklabPoints[nextIdx]
         // ensure distinct or just add
         if (!centroids.any { it[0] == candidate[0] && it[1] == candidate[1] && it[2] == candidate[2] }) {
-            centroids.add(candidate.clone())
+            centroids.add(candidate.copyOf())
         } else {
             // fallback random
-            centroids.add(oklabPoints[rng.nextInt(oklabPoints.size)].clone())
+            centroids.add(oklabPoints[rng.nextInt(oklabPoints.size)].copyOf())
         }
     }
 

@@ -7,6 +7,7 @@
 #include <deque>
 #include <memory>
 #include <string>
+#include <utility>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -120,6 +121,7 @@ public:
     int selectionLasso(const float* xy, int nPoints, int mode);
     int selectionMagicWand(float cx, float cy, float tolerance, int gapPx, bool referenceAll, int mode);
     int selectionFeather(float radiusPx);
+    int selectionExpand(float deltaPx);
     int selectionAll();
     int selectionInvert();
     int selectionClear();
@@ -210,6 +212,23 @@ public:
     // --- Réglages de couleur et flou (v2.6, spec 02) ---
     int adjustCommit(const es_adjust& adj);
 
+    // --- Jalon 4/5 : réglages v2, calques de réglage, clonage, tuile, toile, texte rééditable ---
+    int adjustPreview(const es_adjust_v2* adj);
+    int adjustV2Commit(const es_adjust_v2* adj);
+    int adjustLayerAdd(int parentId, int indexInParent, const es_adjust_v2* adj);
+    int adjustLayerSet(int id, const es_adjust_v2* adj);
+    int adjustLayerGet(int id, es_adjust_v2* out) const;
+    int setCloneSource(float srcX, float srcY, int layerId, bool aligned);
+    int clearCloneSource();
+    int setTileablePreview(bool enabled);
+    int canvasCrop(int x, int y, int width, int height);
+    int canvasResize(int newWidth, int newHeight, int anchor, int resample);
+    int canvasTransform(int op);
+    int textLayerAdd(int parentId, int indexInParent, const es_text_layer_info* info);
+    int textLayerUpdate(int id, const es_text_layer_info* info);
+    int textLayerGet(int id, es_text_layer_info* out) const;
+    int registerBrushTip(int tipId, const std::uint8_t* alpha, int w, int h);
+
     // --- Guides de perspective (v2.6, spec 08-A) ---
     int setPerspectiveGuides(int vpCount, const float* vpXy, bool snap);
     int setShapeGuide(int type, float cx, float cy, float rx, float ry, float angleDeg, bool snap);
@@ -227,7 +246,8 @@ public:
     // --- Trait ---
     int beginStroke(int brush, float baseRadius, std::uint32_t color, float opacity,
                     std::uint64_t seed, const float viewScreenToCanvas[9],
-                    const es_raw_sample* first, const es_brush_overrides* overrides = nullptr, float wetPickup = 0.f);
+                    const es_raw_sample* first, const es_brush_overrides* overrides = nullptr,
+                    float wetPickup = 0.f, const es_brush_dynamics* dynamics = nullptr);
     int addStrokeSamples(const es_raw_sample* samples, int n);
     int cancelStroke();
     int endStroke();
@@ -329,6 +349,14 @@ private:
         std::int32_t layerIndex = 0;
         TreeChange tree;
         std::vector<MaskProps> maskProps;
+        bool hasCanvasResize = false;
+        std::uint32_t prevCanvasW = 0;
+        std::uint32_t prevCanvasH = 0;
+        std::uint32_t nextCanvasW = 0;
+        std::uint32_t nextCanvasH = 0;
+        // Calques de texte rastérisés par l'opération de toile : métadonnées rendues à l'annulation (en mémoire
+        // seulement ; un historique relu depuis state.bin ne les porte pas).
+        std::vector<std::pair<std::uint32_t, TextLayerMeta>> canvasTextMetas;
     };
 
     // Transformation en cours (aperçu GPU, rien n'est écrit dans le magasin avant commit).
@@ -526,8 +554,9 @@ private:
     static Dab transformDabForBranch(const Dab& d, const SymmetryOptions& sym, int branch) noexcept;
     static void expandSymmetryDabs(const std::vector<Dab>& in, const SymmetryOptions& sym, std::vector<Dab>& out);
     static void collectTouchedTiles(const std::vector<Dab>& dabs, std::uint32_t canvasW, std::uint32_t canvasH,
-                                        std::vector<std::uint32_t>& out);
-    static std::vector<std::uint32_t> collectTouchedTiles(const std::vector<Dab>& dabs, std::uint32_t canvasW, std::uint32_t canvasH);
+                                        std::vector<std::uint32_t>& out, bool tileable = false);
+    static std::vector<std::uint32_t> collectTouchedTiles(const std::vector<Dab>& dabs, std::uint32_t canvasW, std::uint32_t canvasH,
+                                                            bool tileable = false);
     bool tryApplyQuickShape();
     void renderQuickShapeSamples(const std::vector<BrushSample>& gen);
     void refreshQuickShape();
@@ -806,6 +835,22 @@ private:
     int executePattern(const PatternRecord& rec, bool updateBackend);
     int executeText(const TextRecord& rec, bool updateBackend);
     int executeLiquify(const LiquifyRecord& rec, bool recordUndo, bool updateBackend);
+    int executeAdjustV2(const AdjustV2Record& rec, bool recordUndo, bool updateBackend);
+    int executeAdjustLayer(const AdjustLayerRecord& rec, bool recordUndo, bool updateBackend);
+    int executeCanvasOp(const CanvasOpRecord& rec, bool recordUndo, bool updateBackend);
+    int executeTextLayer(const TextLayerRecord& rec, bool recordUndo, bool updateBackend);
+    void rasterizeTextLayerToTiles(std::uint32_t layerId, const TextLayerMeta& meta, UndoEntry* undoEntry);
+    void clearLayerPixelTiles(std::uint32_t layerId, UndoEntry* undoEntry);
+    void applyAdjustLayerToTileRange(const LayerState& adjLayer, int tx, int ty, std::size_t pStart, std::size_t pEnd,
+                                     std::uint8_t* acc, std::uint8_t* tmpTile, std::uint8_t* maskTile) const;
+    void syncWetTilesToBackend();
+    std::vector<WetTileEntry> collectWetTilesForSave() const;
+
+    bool tileablePreview_ = false;
+    CloneSourceRecord cloneSource_{};
+    std::vector<WetTileEntry> pendingWetTiles_;
+    bool adjustPreviewActive_ = false;
+    es_adjust_v2 adjustPreview_{};
 };
 
 } // namespace esquisse

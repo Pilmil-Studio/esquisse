@@ -93,12 +93,39 @@ std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
         in.params.fixedAngle != 0.0f ||
         in.params.mixRatio != 0.0f ||
         in.params.tipShape != TipShape::Circle;
-    if (hasExtended) {
+    const bool hasV8Tail =
+        in.params.hueJitter != 0.0f ||
+        in.params.satJitter != 0.0f ||
+        in.params.lightJitter != 0.0f ||
+        in.params.opacityJitter != 0.0f ||
+        in.params.contourNoise != 0.0f ||
+        in.params.dualTipShape != -1 ||
+        in.params.dualTipScale != 1.0f ||
+        in.params.dualTipStrength != 0.0f ||
+        in.params.pressureGamma != 1.0f ||
+        in.params.bitmapTipId != -1 ||
+        in.tileable ||
+        in.wetPickup != 0.0f;
+    if (hasExtended || hasV8Tail) {
         detail::appendU8(buf, static_cast<std::uint8_t>(in.params.grainAnchor));
         detail::appendF32Le(buf, in.params.fixedAspect);
         detail::appendF32Le(buf, in.params.fixedAngle);
         detail::appendF32Le(buf, in.params.mixRatio);
         detail::appendU8(buf, static_cast<std::uint8_t>(in.params.tipShape));
+    }
+    if (hasV8Tail) {
+        detail::appendF32Le(buf, in.params.hueJitter);
+        detail::appendF32Le(buf, in.params.satJitter);
+        detail::appendF32Le(buf, in.params.lightJitter);
+        detail::appendF32Le(buf, in.params.opacityJitter);
+        detail::appendF32Le(buf, in.params.contourNoise);
+        detail::appendU32Le(buf, static_cast<std::uint32_t>(in.params.dualTipShape));
+        detail::appendF32Le(buf, in.params.dualTipScale);
+        detail::appendF32Le(buf, in.params.dualTipStrength);
+        detail::appendF32Le(buf, in.params.pressureGamma);
+        detail::appendU32Le(buf, static_cast<std::uint32_t>(in.params.bitmapTipId));
+        detail::appendU8(buf, in.tileable ? 1u : 0u);
+        detail::appendF32Le(buf, in.wetPickup);
     }
     return buf;
 }
@@ -205,6 +232,28 @@ bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload&
                 return false;
             }
             parsed.params.tipShape = static_cast<TipShape>(rawTip);
+        }
+        if (cursor.remaining() > 0u) {
+            std::uint32_t rawDualTip = 0;
+            std::uint32_t rawBitmapTip = 0;
+            std::uint8_t tileableFlag = 0;
+            if (!cursor.readF32Le(parsed.params.hueJitter) || !isFiniteF32(parsed.params.hueJitter) ||
+                !cursor.readF32Le(parsed.params.satJitter) || !isFiniteF32(parsed.params.satJitter) ||
+                !cursor.readF32Le(parsed.params.lightJitter) || !isFiniteF32(parsed.params.lightJitter) ||
+                !cursor.readF32Le(parsed.params.opacityJitter) || !isFiniteF32(parsed.params.opacityJitter) ||
+                !cursor.readF32Le(parsed.params.contourNoise) || !isFiniteF32(parsed.params.contourNoise) ||
+                !cursor.readU32Le(rawDualTip) ||
+                !cursor.readF32Le(parsed.params.dualTipScale) || !isFiniteF32(parsed.params.dualTipScale) ||
+                !cursor.readF32Le(parsed.params.dualTipStrength) || !isFiniteF32(parsed.params.dualTipStrength) ||
+                !cursor.readF32Le(parsed.params.pressureGamma) || !isFiniteF32(parsed.params.pressureGamma) ||
+                !cursor.readU32Le(rawBitmapTip) ||
+                !cursor.readU8(tileableFlag) || tileableFlag > 1u ||
+                !cursor.readF32Le(parsed.wetPickup) || !isFiniteF32(parsed.wetPickup)) {
+                return false;
+            }
+            parsed.params.dualTipShape = static_cast<std::int32_t>(rawDualTip);
+            parsed.params.bitmapTipId = static_cast<std::int32_t>(rawBitmapTip);
+            parsed.tileable = tileableFlag != 0u;
         }
     }
 
@@ -610,11 +659,15 @@ void appendSelection(std::vector<std::uint8_t>& buf, const SelectionDesc& sel) {
         detail::appendU8(buf, 1u);
         return;
     }
-    if (sel.featherPx > 0.0f) {
-        detail::appendU8(buf, 2u);
+    // 0 net, 2 adouci, 3 dilaté / érodé, 4 adouci et dilaté / érodé (1 = tout, ci-dessus).
+    const bool feather = sel.featherPx > 0.0f;
+    const bool expand = sel.expandPx != 0.0f;
+    detail::appendU8(buf, feather ? (expand ? 4u : 2u) : (expand ? 3u : 0u));
+    if (feather) {
         detail::appendF32Le(buf, sel.featherPx);
-    } else {
-        detail::appendU8(buf, 0u);
+    }
+    if (expand) {
+        detail::appendF32Le(buf, sel.expandPx);
     }
     detail::appendU8(buf, sel.invert ? 1u : 0u);
     detail::appendU32Le(buf, static_cast<std::uint32_t>(sel.polys.size()));
@@ -630,13 +683,18 @@ void appendSelection(std::vector<std::uint8_t>& buf, const SelectionDesc& sel) {
 bool readSelection(detail::ByteCursor& cursor, SelectionDesc& out) {
     SelectionDesc sel;
     std::uint8_t whole = 0;
-    if (!cursor.readU8(whole) || whole > 2u) {
+    if (!cursor.readU8(whole) || whole > 4u) {
         return false;
     }
     sel.whole = (whole == 1u);
     if (!sel.whole) {
-        if (whole == 2u) {
+        if (whole == 2u || whole == 4u) {
             if (!cursor.readF32Le(sel.featherPx) || !std::isfinite(sel.featherPx) || sel.featherPx < 0.0f) {
+                return false;
+            }
+        }
+        if (whole == 3u || whole == 4u) {
+            if (!cursor.readF32Le(sel.expandPx) || !std::isfinite(sel.expandPx) || std::fabs(sel.expandPx) > 20.0f) {
                 return false;
             }
         }
@@ -1117,6 +1175,273 @@ bool decodeLiquify(const std::vector<std::uint8_t>& buf, LiquifyRecord& out) {
     if (!readSelection(cursor, parsed.selection) || cursor.remaining() != 0u) {
         return false;
     }
+    out = std::move(parsed);
+    return true;
+}
+
+namespace {
+
+void appendAdjustV2Body(std::vector<std::uint8_t>& buf, const AdjustV2Record& in) {
+    detail::appendU32Le(buf, in.layerId);
+    detail::appendF32Le(buf, in.hueDeg);
+    detail::appendF32Le(buf, in.saturation);
+    detail::appendF32Le(buf, in.lightness);
+    detail::appendF32Le(buf, in.contrast);
+    detail::appendF32Le(buf, in.blurPx);
+    buf.insert(buf.end(), in.curvesLuma.begin(), in.curvesLuma.end());
+    buf.insert(buf.end(), in.curvesR.begin(), in.curvesR.end());
+    buf.insert(buf.end(), in.curvesG.begin(), in.curvesG.end());
+    buf.insert(buf.end(), in.curvesB.begin(), in.curvesB.end());
+    for (float v : in.balShadows) {
+        detail::appendF32Le(buf, v);
+    }
+    for (float v : in.balMidtones) {
+        detail::appendF32Le(buf, v);
+    }
+    for (float v : in.balHighlights) {
+        detail::appendF32Le(buf, v);
+    }
+    detail::appendU8(buf, in.gradientMapEnabled ? 1u : 0u);
+    detail::appendU32Le(buf, in.gradColor0);
+    detail::appendU32Le(buf, in.gradColor1);
+    detail::appendF32Le(buf, in.motionBlurPx);
+    detail::appendF32Le(buf, in.motionAngleDeg);
+    detail::appendF32Le(buf, in.radialBlurPx);
+    detail::appendF32Le(buf, in.radialCx);
+    detail::appendF32Le(buf, in.radialCy);
+    detail::appendF32Le(buf, in.sharpenAmount);
+    detail::appendF32Le(buf, in.grainAmount);
+    detail::appendF32Le(buf, in.halftonePx);
+    appendSelection(buf, in.selection);
+}
+
+bool readAdjustV2Body(detail::ByteCursor& cursor, AdjustV2Record& parsed) {
+    if (!cursor.readU32Le(parsed.layerId) ||
+        !cursor.readF32Le(parsed.hueDeg) || !isFiniteF32(parsed.hueDeg) ||
+        !cursor.readF32Le(parsed.saturation) || !isFiniteF32(parsed.saturation) ||
+        !cursor.readF32Le(parsed.lightness) || !isFiniteF32(parsed.lightness) ||
+        !cursor.readF32Le(parsed.contrast) || !isFiniteF32(parsed.contrast) ||
+        !cursor.readF32Le(parsed.blurPx) || !isFiniteF32(parsed.blurPx) ||
+        !cursor.readBytes(parsed.curvesLuma.data(), parsed.curvesLuma.size()) ||
+        !cursor.readBytes(parsed.curvesR.data(), parsed.curvesR.size()) ||
+        !cursor.readBytes(parsed.curvesG.data(), parsed.curvesG.size()) ||
+        !cursor.readBytes(parsed.curvesB.data(), parsed.curvesB.size())) {
+        return false;
+    }
+    for (float& v : parsed.balShadows) {
+        if (!cursor.readF32Le(v) || !isFiniteF32(v)) {
+            return false;
+        }
+    }
+    for (float& v : parsed.balMidtones) {
+        if (!cursor.readF32Le(v) || !isFiniteF32(v)) {
+            return false;
+        }
+    }
+    for (float& v : parsed.balHighlights) {
+        if (!cursor.readF32Le(v) || !isFiniteF32(v)) {
+            return false;
+        }
+    }
+    std::uint8_t gradFlag = 0;
+    if (!cursor.readU8(gradFlag) || gradFlag > 1u ||
+        !cursor.readU32Le(parsed.gradColor0) ||
+        !cursor.readU32Le(parsed.gradColor1) ||
+        !cursor.readF32Le(parsed.motionBlurPx) || !isFiniteF32(parsed.motionBlurPx) ||
+        !cursor.readF32Le(parsed.motionAngleDeg) || !isFiniteF32(parsed.motionAngleDeg) ||
+        !cursor.readF32Le(parsed.radialBlurPx) || !isFiniteF32(parsed.radialBlurPx) ||
+        !cursor.readF32Le(parsed.radialCx) || !isFiniteF32(parsed.radialCx) ||
+        !cursor.readF32Le(parsed.radialCy) || !isFiniteF32(parsed.radialCy) ||
+        !cursor.readF32Le(parsed.sharpenAmount) || !isFiniteF32(parsed.sharpenAmount) ||
+        !cursor.readF32Le(parsed.grainAmount) || !isFiniteF32(parsed.grainAmount) ||
+        !cursor.readF32Le(parsed.halftonePx) || !isFiniteF32(parsed.halftonePx) ||
+        !readSelection(cursor, parsed.selection)) {
+        return false;
+    }
+    parsed.gradientMapEnabled = gradFlag != 0u;
+    return true;
+}
+
+} // namespace
+
+std::vector<std::uint8_t> encodeAdjustV2(const AdjustV2Record& in) {
+    std::vector<std::uint8_t> buf;
+    buf.reserve(1120);
+    detail::appendU8(buf, kSelectionRecordVersion);
+    appendAdjustV2Body(buf, in);
+    return buf;
+}
+
+bool decodeAdjustV2(const std::vector<std::uint8_t>& buf, AdjustV2Record& out) {
+    detail::ByteCursor cursor(buf.data(), buf.size());
+    std::uint8_t v = 0;
+    AdjustV2Record parsed;
+    if (!cursor.readU8(v) || v != kSelectionRecordVersion ||
+        !readAdjustV2Body(cursor, parsed) || cursor.remaining() != 0u) {
+        return false;
+    }
+    out = std::move(parsed);
+    return true;
+}
+
+std::vector<std::uint8_t> encodeTextLayer(const TextLayerRecord& in) {
+    std::vector<std::uint8_t> buf;
+    buf.reserve(46 + in.fontId.size() + in.utf8Text.size());
+    detail::appendU8(buf, kSelectionRecordVersion);
+    detail::appendU8(buf, in.op);
+    detail::appendU32Le(buf, in.layerId);
+    detail::appendU32Le(buf, in.parentId);
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(in.indexInParent));
+    detail::appendF32Le(buf, in.x);
+    detail::appendF32Le(buf, in.y);
+    detail::appendF32Le(buf, in.fontPx);
+    detail::appendF32Le(buf, in.angleDeg);
+    detail::appendU32Le(buf, in.argb);
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(in.align));
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(in.fontId.size()));
+    buf.insert(buf.end(), in.fontId.begin(), in.fontId.end());
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(in.utf8Text.size()));
+    buf.insert(buf.end(), in.utf8Text.begin(), in.utf8Text.end());
+    return buf;
+}
+
+bool decodeTextLayer(const std::vector<std::uint8_t>& buf, TextLayerRecord& out) {
+    detail::ByteCursor cursor(buf.data(), buf.size());
+    std::uint8_t v = 0;
+    std::uint32_t rawIndex = 0, rawAlign = 0, fontLen = 0, textLen = 0;
+    TextLayerRecord parsed;
+    if (!cursor.readU8(v) || v != kSelectionRecordVersion ||
+        !cursor.readU8(parsed.op) || (parsed.op != 1u && parsed.op != 2u) ||
+        !cursor.readU32Le(parsed.layerId) ||
+        !cursor.readU32Le(parsed.parentId) ||
+        !cursor.readU32Le(rawIndex) ||
+        !cursor.readF32Le(parsed.x) || !isFiniteF32(parsed.x) ||
+        !cursor.readF32Le(parsed.y) || !isFiniteF32(parsed.y) ||
+        !cursor.readF32Le(parsed.fontPx) || !isFiniteF32(parsed.fontPx) || parsed.fontPx <= 0.0f ||
+        !cursor.readF32Le(parsed.angleDeg) || !isFiniteF32(parsed.angleDeg) ||
+        !cursor.readU32Le(parsed.argb) ||
+        !cursor.readU32Le(rawAlign) ||
+        !cursor.readU32Le(fontLen) || fontLen > cursor.remaining()) {
+        return false;
+    }
+    parsed.indexInParent = static_cast<std::int32_t>(rawIndex);
+    parsed.align = static_cast<std::int32_t>(rawAlign);
+    parsed.fontId.resize(fontLen);
+    if (fontLen > 0u && !cursor.readBytes(reinterpret_cast<std::uint8_t*>(parsed.fontId.data()), fontLen)) {
+        return false;
+    }
+    if (!cursor.readU32Le(textLen) || textLen > cursor.remaining()) {
+        return false;
+    }
+    parsed.utf8Text.resize(textLen);
+    if (textLen > 0u && !cursor.readBytes(reinterpret_cast<std::uint8_t*>(parsed.utf8Text.data()), textLen)) {
+        return false;
+    }
+    if (cursor.remaining() != 0u) {
+        return false;
+    }
+    out = std::move(parsed);
+    return true;
+}
+
+std::vector<std::uint8_t> encodeCanvasOp(const CanvasOpRecord& in) {
+    std::vector<std::uint8_t> buf;
+    buf.reserve(30);
+    detail::appendU8(buf, kSelectionRecordVersion);
+    detail::appendU8(buf, in.op);
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(in.x));
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(in.y));
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(in.width));
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(in.height));
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(in.anchor));
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(in.resample));
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(in.transformOp));
+    return buf;
+}
+
+bool decodeCanvasOp(const std::vector<std::uint8_t>& buf, CanvasOpRecord& out) {
+    detail::ByteCursor cursor(buf.data(), buf.size());
+    std::uint8_t v = 0;
+    std::uint32_t ux = 0, uy = 0, uw = 0, uh = 0, uanchor = 0, uresample = 0, utransform = 0;
+    CanvasOpRecord parsed;
+    if (!cursor.readU8(v) || v != kSelectionRecordVersion ||
+        !cursor.readU8(parsed.op) || parsed.op < 1u || parsed.op > 3u ||
+        !cursor.readU32Le(ux) || !cursor.readU32Le(uy) ||
+        !cursor.readU32Le(uw) || !cursor.readU32Le(uh) ||
+        !cursor.readU32Le(uanchor) || !cursor.readU32Le(uresample) ||
+        !cursor.readU32Le(utransform) || cursor.remaining() != 0u) {
+        return false;
+    }
+    parsed.x = static_cast<std::int32_t>(ux);
+    parsed.y = static_cast<std::int32_t>(uy);
+    parsed.width = static_cast<std::int32_t>(uw);
+    parsed.height = static_cast<std::int32_t>(uh);
+    parsed.anchor = static_cast<std::int32_t>(uanchor);
+    parsed.resample = static_cast<std::int32_t>(uresample);
+    parsed.transformOp = static_cast<std::int32_t>(utransform);
+    out = parsed;
+    return true;
+}
+
+std::vector<std::uint8_t> encodeCloneSource(const CloneSourceRecord& in) {
+    std::vector<std::uint8_t> buf;
+    buf.reserve(15);
+    detail::appendU8(buf, kSelectionRecordVersion);
+    detail::appendU8(buf, in.active ? 1u : 0u);
+    detail::appendF32Le(buf, in.srcX);
+    detail::appendF32Le(buf, in.srcY);
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(in.layerId));
+    detail::appendU8(buf, in.aligned ? 1u : 0u);
+    return buf;
+}
+
+bool decodeCloneSource(const std::vector<std::uint8_t>& buf, CloneSourceRecord& out) {
+    detail::ByteCursor cursor(buf.data(), buf.size());
+    std::uint8_t v = 0, activeFlag = 0, alignedFlag = 0;
+    std::uint32_t rawLayer = 0;
+    CloneSourceRecord parsed;
+    if (!cursor.readU8(v) || v != kSelectionRecordVersion ||
+        !cursor.readU8(activeFlag) || activeFlag > 1u ||
+        !cursor.readF32Le(parsed.srcX) || !isFiniteF32(parsed.srcX) ||
+        !cursor.readF32Le(parsed.srcY) || !isFiniteF32(parsed.srcY) ||
+        !cursor.readU32Le(rawLayer) ||
+        !cursor.readU8(alignedFlag) || alignedFlag > 1u ||
+        cursor.remaining() != 0u) {
+        return false;
+    }
+    parsed.active = activeFlag != 0u;
+    parsed.layerId = static_cast<std::int32_t>(rawLayer);
+    parsed.aligned = alignedFlag != 0u;
+    out = parsed;
+    return true;
+}
+
+std::vector<std::uint8_t> encodeAdjustLayer(const AdjustLayerRecord& in) {
+    std::vector<std::uint8_t> buf;
+    buf.reserve(1134);
+    detail::appendU8(buf, kSelectionRecordVersion);
+    detail::appendU8(buf, in.op);
+    detail::appendU32Le(buf, in.layerId);
+    detail::appendU32Le(buf, in.parentId);
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(in.indexInParent));
+    appendAdjustV2Body(buf, in.adjust);
+    return buf;
+}
+
+bool decodeAdjustLayer(const std::vector<std::uint8_t>& buf, AdjustLayerRecord& out) {
+    detail::ByteCursor cursor(buf.data(), buf.size());
+    std::uint8_t v = 0;
+    std::uint32_t rawIndex = 0;
+    AdjustLayerRecord parsed;
+    if (!cursor.readU8(v) || v != kSelectionRecordVersion ||
+        !cursor.readU8(parsed.op) || (parsed.op != 1u && parsed.op != 2u) ||
+        !cursor.readU32Le(parsed.layerId) ||
+        !cursor.readU32Le(parsed.parentId) ||
+        !cursor.readU32Le(rawIndex) ||
+        !readAdjustV2Body(cursor, parsed.adjust) || cursor.remaining() != 0u) {
+        return false;
+    }
+    parsed.indexInParent = static_cast<std::int32_t>(rawIndex);
     out = std::move(parsed);
     return true;
 }

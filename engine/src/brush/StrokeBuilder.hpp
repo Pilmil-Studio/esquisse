@@ -34,6 +34,17 @@ public:
         return committedDabs_.empty() ? nullptr : &committedDabs_.back().dab;
     }
 
+    std::uint64_t seed() const noexcept { return seed_; }
+
+    // Calcule la couleur ARGB d'un tampon avec gigue H/S/L déterministe (seed + indice de tampon).
+    static std::uint32_t jitterColor(std::uint32_t baseArgb, const BrushParams& params,
+                                     std::uint64_t seed, std::uint32_t dabIndex) noexcept;
+
+    // Applique des tirages signés [-1, 1] (teinte, saturation, clarté) à la couleur de base ; chaque amplitude
+    // est bornée à [0, 1] par les paramètres. Sert à jitterColor et au rendu (tirages quantifiés dans Dab).
+    static std::uint32_t shiftColour(std::uint32_t baseArgb, const BrushParams& params,
+                                     float rH, float rS, float rL) noexcept;
+
 private:
     struct InternalDab {
         Dab dab;
@@ -78,7 +89,9 @@ private:
     // Mine couchée : étire le tampon sur son grand axe (angle = azimut), garde le petit axe au rayon d'origine
     // et réduit le dépôt. tiltK = 0 : tampon inchangé.
     static Dab applyTilt(const Dab& dab, float tiltK) noexcept;
-    static void applyJitter(const BrushParams& params, Rng& rng, float radius,
+    // Tire les trois octets de gigue de couleur dans le même flux que applyJitter ; ne tire rien sans gigue H/S/L.
+    static void colourJitterBytes(const BrushParams& params, Rng& rng, std::uint8_t out[3]) noexcept;
+    static void applyJitter(const BrushParams& params, Rng& rng, float& radius, float& flow,
                             float& x, float& y, float& angle) noexcept;
     void evaluateSegment(const SampleView& samples, const Attack& attack, std::size_t segIndex,
                          bool useEndPhantom, SegmentState& state,
@@ -89,6 +102,7 @@ private:
     Dab firstDab(const BrushSample& s0, const Attack& attack, Rng& rng, float& tiltK) const noexcept;
 
     BrushParams params_;
+    std::uint64_t seed_ = 0;
     std::vector<BrushSample> samples_;
     std::vector<InternalDab> committedDabs_;
     SegmentState state_;

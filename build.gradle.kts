@@ -20,9 +20,16 @@ subprojects {
     }
 
     tasks.withType<io.gitlab.arturbosch.detekt.Detekt>().configureEach {
-        setSource(files("src/main/kotlin", "src/commonMain/kotlin", "src/androidMain/kotlin"))
+        setSource(
+            files(
+                "src/main/kotlin",
+                "src/commonMain/kotlin",
+                "src/androidMain/kotlin",
+                "src/iosMain/kotlin",
+            ),
+        )
         include("**/*.kt")
-        exclude("**/build/**")
+        exclude("**/build/**", "**/cinterop/**")
         reports {
             html.required.set(true)
             xml.required.set(false)

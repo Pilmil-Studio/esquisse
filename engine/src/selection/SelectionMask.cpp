@@ -125,7 +125,120 @@ void rasterizePolygonTile(const SelectionPolygon& poly, int tx, int ty,
     }
 }
 
+void edt1d(const float* f, float* d, int n, std::vector<int>& v, std::vector<float>& z) {
+    int k = 0;
+    v[0] = 0;
+    z[0] = -1e20f;
+    z[1] = 1e20f;
+    for (int q = 1; q < n; ++q) {
+        float s = 0.0f;
+        while (true) {
+            const int r = v[k];
+            s = ((f[q] + static_cast<float>(q * q)) - (f[r] + static_cast<float>(r * r))) /
+                static_cast<float>(2 * q - 2 * r);
+            if (s <= z[k] && k > 0) {
+                --k;
+            } else {
+                break;
+            }
+        }
+        ++k;
+        v[k] = q;
+        z[k] = s;
+        z[k + 1] = 1e20f;
+    }
+    k = 0;
+    for (int q = 0; q < n; ++q) {
+        while (z[k + 1] < static_cast<float>(q)) {
+            ++k;
+        }
+        const float dx = static_cast<float>(q - v[k]);
+        d[q] = dx * dx + f[v[k]];
+    }
+}
+
 } // namespace
+
+void SelectionDesc::expand(float deltaPx) noexcept {
+    expandPx = std::clamp(deltaPx, -20.0f, 20.0f);
+}
+
+namespace SelectionMask {
+
+void expand(std::uint8_t* mask, int w, int h, int stride, float deltaPx) {
+    const float delta = std::clamp(deltaPx, -20.0f, 20.0f);
+    if (!mask || w <= 0 || h <= 0 || std::abs(delta) < 0.01f) {
+        return;
+    }
+    const int effStride = (stride > 0) ? stride : w;
+    const bool dilate = (delta > 0.0f);
+    const float radius = std::abs(delta);
+    constexpr float kInf = 1e12f;
+
+    bool anyFeat = false;
+    bool anyNonFeat = false;
+    std::vector<float> grid(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
+    for (int y = 0; y < h; ++y) {
+        const std::uint8_t* row = mask + static_cast<std::size_t>(y) * effStride;
+        for (int x = 0; x < w; ++x) {
+            const bool isFeat = dilate ? (row[x] >= 128u) : (row[x] < 128u);
+            anyFeat = anyFeat || isFeat;
+            anyNonFeat = anyNonFeat || !isFeat;
+            grid[static_cast<std::size_t>(y) * w + x] = isFeat ? 0.0f : kInf;
+        }
+    }
+    if (!anyFeat || !anyNonFeat) {
+        return;
+    }
+
+    const int maxDim = std::max(w, h);
+    std::vector<float> f(static_cast<std::size_t>(maxDim));
+    std::vector<float> d(static_cast<std::size_t>(maxDim));
+    std::vector<int> v(static_cast<std::size_t>(maxDim));
+    std::vector<float> z(static_cast<std::size_t>(maxDim) + 1u);
+
+    // Passe colonnes
+    for (int x = 0; x < w; ++x) {
+        for (int y = 0; y < h; ++y) {
+            f[y] = grid[static_cast<std::size_t>(y) * w + x];
+        }
+        edt1d(f.data(), d.data(), h, v, z);
+        for (int y = 0; y < h; ++y) {
+            grid[static_cast<std::size_t>(y) * w + x] = d[y];
+        }
+    }
+    // Passe lignes
+    for (int y = 0; y < h; ++y) {
+        float* row = grid.data() + static_cast<std::size_t>(y) * w;
+        edt1d(row, d.data(), w, v, z);
+        std::memcpy(row, d.data(), static_cast<std::size_t>(w) * sizeof(float));
+    }
+
+    for (int y = 0; y < h; ++y) {
+        std::uint8_t* row = mask + static_cast<std::size_t>(y) * effStride;
+        for (int x = 0; x < w; ++x) {
+            const float dist = std::sqrt(grid[static_cast<std::size_t>(y) * w + x]);
+            if (dist <= 0.0f) {
+                continue;
+            }
+            if (dilate) {
+                const float cov = std::clamp(0.5f + (radius - dist), 0.0f, 1.0f) * 255.0f;
+                const auto c8 = static_cast<std::uint8_t>(cov + 0.5f);
+                if (c8 > row[x]) {
+                    row[x] = c8;
+                }
+            } else {
+                const float cov = std::clamp(0.5f + (dist - radius), 0.0f, 1.0f) * 255.0f;
+                const auto c8 = static_cast<std::uint8_t>(cov + 0.5f);
+                if (c8 < row[x]) {
+                    row[x] = c8;
+                }
+            }
+        }
+    }
+}
+
+} // namespace SelectionMask
 
 std::size_t SelectionDesc::pointCount() const noexcept {
     std::size_t n = 0;
@@ -170,6 +283,19 @@ CanvasRect selectionBounds(const SelectionDesc& desc, int canvasW, int canvasH) 
     return r.empty() ? CanvasRect{} : r;
 }
 
+CanvasRect selectionCoverageBounds(const SelectionDesc& desc, int canvasW, int canvasH) {
+    const CanvasRect b = selectionBounds(desc, canvasW, canvasH);
+    // SelectionMask::expand borne à 20 px ; le contour progressif est un flou boîte de ±ceil(rayon) px.
+    const int expandPad = (desc.expandPx > 0.0f) ? std::clamp(static_cast<int>(std::ceil(desc.expandPx)), 0, 20) : 0;
+    const int featherPad = (desc.featherPx >= 0.5f) ? std::clamp(static_cast<int>(std::ceil(desc.featherPx)), 1, 32) : 0;
+    const int pad = expandPad + featherPad;
+    if (desc.whole || desc.invert || b.empty() || pad == 0) {
+        return b;
+    }
+    return CanvasRect{std::max(0, b.x0 - pad), std::max(0, b.y0 - pad),
+                      std::min(canvasW, b.x1 + pad), std::min(canvasH, b.y1 + pad)};
+}
+
 SelectionTileKind computeSelectionMaskTile(const SelectionDesc& desc, int tx, int ty, std::uint8_t* out) {
     if (desc.whole) {
         std::memset(out, 255, kSelectionTilePixels);
@@ -185,7 +311,9 @@ SelectionTileKind computeSelectionMaskTile(const SelectionDesc& desc, int tx, in
             anyHit = true;
         }
     }
-    if (!anyHit && desc.featherPx < 0.5f) {
+    const bool hasExpand = (std::abs(desc.expandPx) >= 0.01f);
+    const bool hasFeather = (desc.featherPx >= 0.5f);
+    if (!anyHit && !hasFeather && !hasExpand) {
         const bool full = desc.invert;
         std::memset(out, full ? 255 : 0, kSelectionTilePixels);
         return full ? SelectionTileKind::Full : SelectionTileKind::Empty;
@@ -234,10 +362,16 @@ SelectionTileKind computeSelectionMaskTile(const SelectionDesc& desc, int tx, in
     std::vector<float> acc(kSelectionTilePixels);
     std::vector<std::uint8_t> poly(kSelectionTilePixels);
 
-    if (desc.featherPx < 0.5f) {
+    if (!hasFeather && !hasExpand) {
         evalRawTile(tx, ty, out, crossings, acc, poly);
     } else {
-        const int pad = std::clamp(static_cast<int>(std::ceil(desc.featherPx)), 1, 32);
+        const int expandPad = hasExpand
+            ? std::clamp(static_cast<int>(std::ceil(std::abs(desc.expandPx))), 1, 20)
+            : 0;
+        const int featherPad = hasFeather
+            ? std::clamp(static_cast<int>(std::ceil(desc.featherPx)), 1, 32)
+            : 0;
+        const int pad = expandPad + featherPad;
         const int winW = kSelectionTileSize + 2 * pad;
         std::vector<std::uint8_t> win(static_cast<std::size_t>(winW) * winW, 0);
         std::vector<std::uint8_t> rawTile(kSelectionTilePixels);
@@ -261,36 +395,47 @@ SelectionTileKind computeSelectionMaskTile(const SelectionDesc& desc, int tx, in
                 }
             }
         }
-        // Flou boîte séparable (2 passes H + V) pour un adoucissement doux et déterministe.
-        std::vector<float> tmp(static_cast<std::size_t>(winW) * winW, 0.0f);
-        const float invSpan = 1.0f / static_cast<float>(2 * pad + 1);
-        for (int y = 0; y < winW; ++y) {
-            float sum = 0.0f;
-            const std::uint8_t* row = win.data() + static_cast<std::size_t>(y) * winW;
-            for (int k = -pad; k <= pad; ++k) {
-                sum += static_cast<float>(row[std::clamp(k, 0, winW - 1)]);
-            }
-            for (int x = 0; x < winW; ++x) {
-                tmp[static_cast<std::size_t>(y) * winW + x] = sum * invSpan;
-                const int rem = std::clamp(x - pad, 0, winW - 1);
-                const int add = std::clamp(x + pad + 1, 0, winW - 1);
-                sum += static_cast<float>(row[add]) - static_cast<float>(row[rem]);
-            }
+        if (hasExpand) {
+            SelectionMask::expand(win.data(), winW, winW, winW, desc.expandPx);
         }
-        for (int x = pad; x < pad + kSelectionTileSize; ++x) {
-            float sum = 0.0f;
-            for (int k = -pad; k <= pad; ++k) {
-                sum += tmp[static_cast<std::size_t>(std::clamp(pad + k, 0, winW - 1)) * winW + x];
+        if (hasFeather) {
+            // Flou boîte séparable (2 passes H + V) pour un adoucissement doux et déterministe.
+            std::vector<float> tmp(static_cast<std::size_t>(winW) * winW, 0.0f);
+            const float invSpan = 1.0f / static_cast<float>(2 * featherPad + 1);
+            for (int y = 0; y < winW; ++y) {
+                float sum = 0.0f;
+                const std::uint8_t* row = win.data() + static_cast<std::size_t>(y) * winW;
+                for (int k = -featherPad; k <= featherPad; ++k) {
+                    sum += static_cast<float>(row[std::clamp(k, 0, winW - 1)]);
+                }
+                for (int x = 0; x < winW; ++x) {
+                    tmp[static_cast<std::size_t>(y) * winW + x] = sum * invSpan;
+                    const int rem = std::clamp(x - featherPad, 0, winW - 1);
+                    const int add = std::clamp(x + featherPad + 1, 0, winW - 1);
+                    sum += static_cast<float>(row[add]) - static_cast<float>(row[rem]);
+                }
             }
+            for (int x = pad; x < pad + kSelectionTileSize; ++x) {
+                float sum = 0.0f;
+                for (int k = -featherPad; k <= featherPad; ++k) {
+                    sum += tmp[static_cast<std::size_t>(std::clamp(pad + k, 0, winW - 1)) * winW + x];
+                }
+                for (int y = 0; y < kSelectionTileSize; ++y) {
+                    const int wy = pad + y;
+                    const float v = std::clamp(sum * invSpan, 0.0f, 255.0f);
+                    out[static_cast<std::size_t>(y) * kSelectionTileSize + (x - pad)] =
+                        static_cast<std::uint8_t>(v + 0.5f);
+                    const int rem = std::clamp(wy - featherPad, 0, winW - 1);
+                    const int add = std::clamp(wy + featherPad + 1, 0, winW - 1);
+                    sum += tmp[static_cast<std::size_t>(add) * winW + x] -
+                           tmp[static_cast<std::size_t>(rem) * winW + x];
+                }
+            }
+        } else {
             for (int y = 0; y < kSelectionTileSize; ++y) {
-                const int wy = pad + y;
-                const float v = std::clamp(sum * invSpan, 0.0f, 255.0f);
-                out[static_cast<std::size_t>(y) * kSelectionTileSize + (x - pad)] =
-                    static_cast<std::uint8_t>(v + 0.5f);
-                const int rem = std::clamp(wy - pad, 0, winW - 1);
-                const int add = std::clamp(wy + pad + 1, 0, winW - 1);
-                sum += tmp[static_cast<std::size_t>(add) * winW + x] -
-                       tmp[static_cast<std::size_t>(rem) * winW + x];
+                std::memcpy(out + static_cast<std::size_t>(y) * kSelectionTileSize,
+                            win.data() + static_cast<std::size_t>(pad + y) * winW + pad,
+                            kSelectionTileSize);
             }
         }
     }

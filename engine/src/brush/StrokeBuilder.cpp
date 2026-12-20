@@ -22,10 +22,18 @@ float smoothstep01(float u) noexcept {
     return c * c * (3.0f - 2.0f * c);
 }
 
+float shapePressure(float pressure, float gamma) noexcept {
+    const float p = std::clamp(pressure, 0.0f, 1.0f);
+    if (!std::isfinite(gamma) || gamma <= 0.0f || gamma == 1.0f) {
+        return p;
+    }
+    return std::pow(p, std::clamp(gamma, 0.05f, 10.0f));
+}
+
 // `startPressure` : pression du premier échantillon (point de pose), référence neutre de la zone de départ.
 float mapRadius(const BrushParams& params, float pressure, float startPressure, float arcLenPx,
                 float attackLenPx, float attackMin) noexcept {
-    const float p = std::clamp(pressure, 0.0f, 1.0f);
+    const float p = shapePressure(pressure, params.pressureGamma);
     const float factor = params.minRadiusFactor +
                          (params.maxRadiusFactor - params.minRadiusFactor) * p;
 
@@ -58,7 +66,7 @@ float mapRadius(const BrushParams& params, float pressure, float startPressure, 
     float effFactor = factor;
     float cap = std::numeric_limits<float>::max();
     if (arcLenPx < zone) {
-        const float ps = std::clamp(startPressure, 0.0f, 1.0f);
+        const float ps = shapePressure(startPressure, params.pressureGamma);
         const float startFactor = params.minRadiusFactor +
                                   (params.maxRadiusFactor - params.minRadiusFactor) * ps;
         const float ramp = smoothstep01(arcLenPx / zone);
@@ -69,7 +77,7 @@ float mapRadius(const BrushParams& params, float pressure, float startPressure, 
 }
 
 float mapFlow(const BrushParams& params, float pressure) noexcept {
-    const float p = std::clamp(pressure, 0.0f, 1.0f);
+    const float p = shapePressure(pressure, params.pressureGamma);
     const float factor = params.minOpacityFactor +
                          (params.maxOpacityFactor - params.minOpacityFactor) * p;
     return std::clamp(factor, 0.04f, 1.0f);
@@ -171,7 +179,7 @@ float StrokeBuilder::Rng::nextSigned() noexcept {
     return nextFloat01() * 2.0f - 1.0f;
 }
 
-void StrokeBuilder::applyJitter(const BrushParams& params, Rng& rng, float radius,
+void StrokeBuilder::applyJitter(const BrushParams& params, Rng& rng, float& radius, float& flow,
                                 float& x, float& y, float& angle) noexcept {
     if (params.scatter > 0.0f) {
         const float theta = rng.nextFloat01() * kTwoPi;
@@ -182,6 +190,90 @@ void StrokeBuilder::applyJitter(const BrushParams& params, Rng& rng, float radiu
     if (params.angleJitter > 0.0f) {
         angle += rng.nextSigned() * params.angleJitter;
     }
+    if (params.opacityJitter > 0.0f) {
+        const float oj = std::clamp(params.opacityJitter, 0.0f, 1.0f);
+        flow = std::clamp(flow * (1.0f - rng.nextFloat01() * oj), 0.01f, 1.0f);
+    }
+    if (params.contourNoise > 0.0f) {
+        const float cn = std::clamp(params.contourNoise, 0.0f, 1.0f);
+        radius = std::max(1.0f, radius * (1.0f + rng.nextSigned() * cn * 0.15f));
+    }
+    if (params.dualTipShape >= 0 && params.dualTipStrength > 0.0f) {
+        const float ds = std::clamp(params.dualTipStrength, 0.0f, 1.0f);
+        flow = std::clamp(flow * (1.0f - ds * 0.25f * rng.nextFloat01()), 0.01f, 1.0f);
+    }
+}
+
+std::uint32_t StrokeBuilder::jitterColor(std::uint32_t baseArgb, const BrushParams& params,
+                                         std::uint64_t seed, std::uint32_t dabIndex) noexcept {
+    if (params.hueJitter <= 0.0f && params.satJitter <= 0.0f && params.lightJitter <= 0.0f) {
+        return baseArgb;
+    }
+    Rng rng(seed ^ (static_cast<std::uint64_t>(dabIndex) * 0x9e3779b97f4a7c15ULL));
+    const float rH = rng.nextSigned();
+    const float rS = rng.nextSigned();
+    const float rL = rng.nextSigned();
+    return shiftColour(baseArgb, params, rH, rS, rL);
+}
+
+void StrokeBuilder::colourJitterBytes(const BrushParams& params, Rng& rng, std::uint8_t out[3]) noexcept {
+    if (params.hueJitter <= 0.0f && params.satJitter <= 0.0f && params.lightJitter <= 0.0f) {
+        return;
+    }
+    for (int i = 0; i < 3; ++i) {
+        out[i] = static_cast<std::uint8_t>(static_cast<std::int8_t>(std::lround(rng.nextSigned() * 127.0f)));
+    }
+}
+
+std::uint32_t StrokeBuilder::shiftColour(std::uint32_t baseArgb, const BrushParams& params,
+                                         float rH, float rS, float rL) noexcept {
+    const std::uint8_t a = static_cast<std::uint8_t>((baseArgb >> 24) & 0xFFu);
+    const float r = static_cast<float>((baseArgb >> 16) & 0xFFu) / 255.0f;
+    const float g = static_cast<float>((baseArgb >> 8) & 0xFFu) / 255.0f;
+    const float b = static_cast<float>(baseArgb & 0xFFu) / 255.0f;
+
+    const float maxC = std::max({r, g, b});
+    const float minC = std::min({r, g, b});
+    const float delta = maxC - minC;
+    float l = 0.5f * (maxC + minC);
+    float s = 0.0f;
+    float h = 0.0f;
+    if (delta > 1e-6f) {
+        s = delta / (1.0f - std::fabs(2.0f * l - 1.0f));
+        if (maxC == r) {
+            h = 60.0f * std::fmod((g - b) / delta, 6.0f);
+        } else if (maxC == g) {
+            h = 60.0f * ((b - r) / delta + 2.0f);
+        } else {
+            h = 60.0f * ((r - g) / delta + 4.0f);
+        }
+        if (h < 0.0f) {
+            h += 360.0f;
+        }
+    }
+
+    h = std::fmod(h + rH * std::clamp(params.hueJitter, 0.0f, 1.0f) * 180.0f + 360.0f, 360.0f);
+    s = std::clamp(s + rS * std::clamp(params.satJitter, 0.0f, 1.0f), 0.0f, 1.0f);
+    l = std::clamp(l + rL * std::clamp(params.lightJitter, 0.0f, 1.0f), 0.0f, 1.0f);
+
+    const float c = (1.0f - std::fabs(2.0f * l - 1.0f)) * s;
+    const float x = c * (1.0f - std::fabs(std::fmod(h / 60.0f, 2.0f) - 1.0f));
+    const float m = l - 0.5f * c;
+    float rr = 0.0f, gg = 0.0f, bb = 0.0f;
+    if (h < 60.0f) { rr = c; gg = x; }
+    else if (h < 120.0f) { rr = x; gg = c; }
+    else if (h < 180.0f) { gg = c; bb = x; }
+    else if (h < 240.0f) { gg = x; bb = c; }
+    else if (h < 300.0f) { rr = x; bb = c; }
+    else { rr = c; bb = x; }
+
+    const auto toByte = [](float v) noexcept -> std::uint32_t {
+        return static_cast<std::uint32_t>(std::clamp(std::lround(v * 255.0f), 0L, 255L));
+    };
+    return (static_cast<std::uint32_t>(a) << 24) |
+           (toByte(rr + m) << 16) |
+           (toByte(gg + m) << 8) |
+           toByte(bb + m);
 }
 
 Dab StrokeBuilder::applyTilt(const Dab& dab, float tiltK) noexcept {
@@ -217,6 +309,7 @@ void StrokeBuilder::updateAttack(const SampleView& samples, Attack& attack) cons
 
 void StrokeBuilder::begin(const BrushParams& params, std::uint64_t seed) {
     params_ = params;
+    seed_ = seed;
     samples_.clear();
     committedDabs_.clear();
     state_ = SegmentState{};
@@ -230,13 +323,15 @@ void StrokeBuilder::begin(const BrushParams& params, std::uint64_t seed) {
 Dab StrokeBuilder::firstDab(const BrushSample& s0, const Attack& attack, Rng& rng, float& tiltK) const noexcept {
     float x = s0.x;
     float y = s0.y;
-    const float radius = mapRadius(params_, s0.pressure, s0.pressure, 0.0f, attack.lenPx, attack.minF);
-    const float flow = mapFlow(params_, s0.pressure);
+    float radius = mapRadius(params_, s0.pressure, s0.pressure, 0.0f, attack.lenPx, attack.minF);
+    float flow = mapFlow(params_, s0.pressure);
     const float aspect = std::clamp(params_.fixedAspect, 0.05f, 1.0f);
     float angle = (aspect < 1.0f && params_.tiltResponse <= 0.0f) ? params_.fixedAngle : s0.orientation;
-    applyJitter(params_, rng, radius, x, y, angle);
+    applyJitter(params_, rng, radius, flow, x, y, angle);
+    Dab dab{x, y, radius, flow, angle, aspect, static_cast<std::uint8_t>(params_.tipShape), {0, 0, 0}};
+    colourJitterBytes(params_, rng, dab.colourJitter);
     tiltK = tiltFactor(params_, s0.tilt);
-    return Dab{x, y, radius, flow, angle, aspect, static_cast<std::uint8_t>(params_.tipShape), {0, 0, 0}};
+    return dab;
 }
 
 void StrokeBuilder::evaluateSegment(const SampleView& samples, const Attack& attack, std::size_t segIndex,
@@ -268,8 +363,10 @@ void StrokeBuilder::evaluateSegment(const SampleView& samples, const Attack& att
         if (useFixedAngle) {
             angle = params_.fixedAngle;
         }
-        applyJitter(params_, state.rng, radius, x, y, angle);
-        const Dab dab{x, y, radius, flow, angle, fixedAspect};
+        applyJitter(params_, state.rng, radius, flow, x, y, angle);
+        Dab dab{x, y, radius, flow, angle, fixedAspect,
+                static_cast<std::uint8_t>(params_.tipShape), {0, 0, 0}};
+        colourJitterBytes(params_, state.rng, dab.colourJitter);
         if (outInternal != nullptr) {
             outInternal->push_back(InternalDab{dab, arcPos, timeMs, tiltK});
         }
