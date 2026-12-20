@@ -847,7 +847,11 @@ FormatStatus exportOra(int canvasWidth, int canvasHeight,
     // 2. stack.xml (les calques sont listés du haut vers le bas)
     std::ostringstream xml;
     xml << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
-    xml << "<image version=\"0.0.5\" w=\"" << canvasWidth << "\" h=\"" << canvasHeight << "\">\n";
+    xml << "<image version=\"0.0.5\" w=\"" << canvasWidth << "\" h=\"" << canvasHeight << "\"";
+    if (paper.present) {
+        xml << " xmlns:esquisse=\"https://pilmil.org/ns/esquisse\"";
+    }
+    xml << ">\n";
     xml << "  <stack";
     if (paper.present) {
         const float strength = std::isfinite(paper.grainStrength)
