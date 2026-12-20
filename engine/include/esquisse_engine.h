@@ -46,8 +46,9 @@ enum { ES_BRUSH_CHARCOAL = 8,
        ES_BRUSH_MECHANICAL_PENCIL = 13,
        ES_BRUSH_CALLIGRAPHY = 14,
        ES_BRUSH_KNEADED_ERASER = 15,
-       ES_BRUSH_SPLATTER = 16 };
-enum { ES_BRUSH_COUNT = 17 };
+       ES_BRUSH_SPLATTER = 16,
+       ES_BRUSH_CLONE = 17 };
+enum { ES_BRUSH_COUNT = 18 };
 enum { ES_SYM_NONE = 0, ES_SYM_VERTICAL = 1, ES_SYM_HORIZONTAL = 2, ES_SYM_BOTH = 3, ES_SYM_RADIAL = 4 };
 enum { ES_GRID_NONE = 0, ES_GRID_DOTS = 1, ES_GRID_SQUARES = 2, ES_GRID_ISO = 3, ES_GRID_THIRDS = 4 };
 enum { ES_IMPORT_NORMAL = 0, ES_IMPORT_EXTRACT_LINE = 1 };
@@ -110,6 +111,25 @@ typedef struct {
     float wetness;            /* 0..1 mélange peinture humide (<0 = preset) */
 } es_brush_overrides;
 
+/* Dynamique étendue de brosse (Jalon 4/5) : < 0 = valeur du preset pour spacing_ratio..grain_anchor, dual_tip_shape, bitmap_tip_id. */
+typedef struct {
+    uint32_t struct_size;       /* sizeof(es_brush_dynamics), à remplir avant l'appel */
+    float spacing_ratio;        /* < 0 = preset */
+    float angle_jitter;         /* radians, < 0 = preset */
+    float dwell_boost;          /* < 0 = preset */
+    int   grain_anchor;         /* 0 = trait, 1 = toile, < 0 = preset */
+    float hue_jitter;           /* 0..1 */
+    float sat_jitter;           /* 0..1 */
+    float light_jitter;         /* 0..1 */
+    float opacity_jitter;       /* 0..1 */
+    float contour_noise;        /* 0..1 */
+    int   dual_tip_shape;       /* < 0 = aucun, sinon 0..3 */
+    float dual_tip_scale;       /* > 0 */
+    float dual_tip_strength;    /* 0..1 */
+    float pressure_gamma;       /* > 0 (défaut 1.0) */
+    int   bitmap_tip_id;        /* < 0 = aucun */
+} es_brush_dynamics;
+
 /* --- Trait -------------------------------------------------------------------------------------- */
 /* view_screen_to_canvas : matrice 3×3 ligne par ligne. color : 0xAARRGGBB, A ignoré. */
 int  es_stroke_begin(es_engine* e, int brush, float base_radius, uint32_t color, float opacity,
@@ -120,6 +140,11 @@ int  es_stroke_begin_custom(es_engine* e, int brush, float base_radius, uint32_t
 int  es_stroke_begin_wet(es_engine* e, int brush, float base_radius, uint32_t color, float opacity,
                          uint64_t seed, const float view_screen_to_canvas[9], const es_raw_sample* first,
                          const es_brush_overrides* overrides, float wet_pickup);
+int  es_stroke_begin_dynamics(es_engine* e, int brush, float base_radius, uint32_t color, float opacity,
+                              uint64_t seed, const float view_screen_to_canvas[9], const es_raw_sample* first,
+                              const es_brush_overrides* overrides, float wet_pickup,
+                              const es_brush_dynamics* dynamics);
+int  es_brush_tip_register(es_engine* e, int tip_id, const uint8_t* alpha, int w, int h);
 int  es_stroke_add(es_engine* e, const es_raw_sample* samples, int n);
 int  es_stroke_cancel(es_engine* e);                /* annulation provisoire : aucune entrée d'historique */
 int  es_stroke_end(es_engine* e);
@@ -438,7 +463,7 @@ int  es_set_limits(es_engine* e, const es_limits* l);
 /* L'arbre est une liste plate du bas vers le haut ; un groupe précède ses enfants. Avec des groupes, es_layer_add
    ajoute à la racine (index = rang parmi les nœuds racine), es_layer_move déplace parmi les frères (rang), et
    es_layer_count / es_layer_get ne listent que les calques. Un groupe n'est jamais calque actif. */
-enum { ES_NODE_LAYER = 0, ES_NODE_GROUP = 1 };
+enum { ES_NODE_LAYER = 0, ES_NODE_GROUP = 1, ES_NODE_ADJUSTMENT = 2 };
 typedef struct {
     uint32_t struct_size;       /* sizeof(es_node_info), à remplir avant l'appel */
     int id;
@@ -501,6 +526,73 @@ int  es_layer_mask_thumbnail(es_engine* e, int node_id, int max_side, uint8_t* o
 /* --- Voile hors sélection (affichage seul) ------------------------------------------------------- */
 /* alpha 0..1, 0 = sans voile ; jamais écrit dans les calques ni dans les exports. */
 int  es_selection_set_veil(es_engine* e, float alpha);
+
+/* --- Réglages v2 et calques de réglage (Jalon 4/5) ------------------------------------------------ */
+typedef struct {
+    uint32_t struct_size;           /* sizeof(es_adjust_v2), à remplir avant l'appel */
+    float hue_deg;                  /* -180..+180 */
+    float saturation;               /* -100..+100 */
+    float lightness;                /* -100..+100 */
+    float contrast;                 /* -100..+100 */
+    float blur_px;                  /* 0..50 */
+    uint8_t curves_luma[256];       /* LUT 8 bits : identité curves_luma[i] = i */
+    uint8_t curves_r[256];
+    uint8_t curves_g[256];
+    uint8_t curves_b[256];
+    float bal_shadows[3];           /* R, G, B : -1..+1 */
+    float bal_midtones[3];          /* R, G, B : -1..+1 */
+    float bal_highlights[3];        /* R, G, B : -1..+1 */
+    int   gradient_map_enabled;     /* 0 = non, 1 = oui */
+    uint32_t grad_color0;           /* 0xAARRGGBB */
+    uint32_t grad_color1;           /* 0xAARRGGBB */
+    float motion_blur_px;           /* >= 0 */
+    float motion_angle_deg;         /* degrés */
+    float radial_blur_px;           /* >= 0 */
+    float radial_cx;                /* px de toile */
+    float radial_cy;                /* px de toile */
+    float sharpen_amount;           /* >= 0 */
+    float grain_amount;             /* 0..1 */
+    float halftone_px;              /* 0 = désactivé, > 0 = taille de cellule */
+} es_adjust_v2;
+
+int  es_adjust_preview(es_engine* e, const es_adjust_v2* a);
+int  es_adjust_v2_commit(es_engine* e, const es_adjust_v2* a);
+
+int  es_adjust_layer_add(es_engine* e, int parent_id, int index_in_parent, const es_adjust_v2* a);
+int  es_adjust_layer_set(es_engine* e, int id, const es_adjust_v2* a);
+int  es_adjust_layer_get(es_engine* e, int id, es_adjust_v2* out);
+
+/* --- Tampon de clonage (Jalon 4/5) --------------------------------------------------------------- */
+int  es_clone_set_source(es_engine* e, float src_x, float src_y, int layer_id, int aligned);
+int  es_clone_clear_source(es_engine* e);
+
+/* --- Aperçu motif sans couture (Jalon 4/5) ------------------------------------------------------- */
+int  es_set_tileable_preview(es_engine* e, int enabled);
+
+/* --- Opérations sur la toile (Jalon 4/5) --------------------------------------------------------- */
+int  es_canvas_crop(es_engine* e, int x, int y, int width, int height);
+int  es_canvas_resize(es_engine* e, int new_width, int new_height, int anchor, int resample);
+int  es_canvas_transform(es_engine* e, int op);
+
+/* --- Sélection : dilater / contracter (Jalon 4/5) ------------------------------------------------ */
+int  es_selection_expand(es_engine* e, float delta_px);
+
+/* --- Calques texte rééditables (Jalon 4/5) ------------------------------------------------------- */
+typedef struct {
+    uint32_t struct_size;           /* sizeof(es_text_layer_info), à remplir avant l'appel */
+    float x;
+    float y;
+    float font_px;
+    float angle_deg;
+    uint32_t argb;
+    int align;                      /* 0 = gauche, 1 = centre, 2 = droite */
+    char font_id[64];               /* UTF-8, terminé par 0 */
+    char utf8_text[1024];           /* UTF-8, terminé par 0 */
+} es_text_layer_info;
+
+int  es_text_layer_add(es_engine* e, int parent_id, int index_in_parent, const es_text_layer_info* info);
+int  es_text_layer_update(es_engine* e, int id, const es_text_layer_info* info);
+int  es_text_layer_get(es_engine* e, int id, es_text_layer_info* out);
 
 #ifdef __cplusplus
 }

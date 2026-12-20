@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="anim_hold_label">Hold</string>
+    <string name="anim_hold_badge_fmt">×%1$d</string>
+    <string name="anim_hold_decrease">Decrease frame hold</string>
+    <string name="anim_hold_increase">Increase frame hold</string>
+    <string name="anim_hold_frame_cd">Frame %1$d, hold %2$d</string>
+</resources>

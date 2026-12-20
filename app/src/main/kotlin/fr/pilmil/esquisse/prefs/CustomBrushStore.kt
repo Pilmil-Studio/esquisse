@@ -1,5 +1,6 @@
 package fr.pilmil.esquisse.prefs
 
+import fr.pilmil.esquisse.engine.BrushDynamics
 import fr.pilmil.esquisse.engine.BrushOverrides
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.library.SimpleJson
@@ -47,13 +48,18 @@ data class BrushAdjustment(
     val fixedAspect: Float? = null,
     val tipShape: BrushTipShape? = null,
     val wetPickup: Float? = null,
+    /** Dynamique étendue (jitters, contour, double pointe, gamma, pointe bitmap) ; `null` = celle du preset. */
+    val dynamics: BrushDynamics? = null,
 ) {
     val isDefault: Boolean
         get() = grain == null && hardness == null && speedSensitivity == null &&
-            edgeStyle == null && scatter == null && tiltResponse == null && fixedAspect == null && tipShape == null && wetPickup == null
+            edgeStyle == null && scatter == null && tiltResponse == null && fixedAspect == null && tipShape == null &&
+            wetPickup == null && toDynamics() == null
+
+    fun toDynamics(): BrushDynamics? = dynamics?.takeUnless { it.isNeutral }
 
     fun toOverrides(): BrushOverrides? {
-        if (isDefault) return null
+        if (copy(dynamics = null).isDefault) return null
         return BrushOverrides(
             grainStrength = grain ?: -1f,
             hardness = hardness ?: -1f,
@@ -197,6 +203,7 @@ class CustomBrushStore(private val file: File) {
                 if (tip == BrushTipShape.DRY) out["pointeSeche"] = true else out["pointe"] = tip.wireName
             }
             brush.adjustment.wetPickup?.let { out["melangeHumide"] = it }
+            brush.adjustment.toDynamics()?.let { out["dynamique"] = encodeDynamics(it, includeTip = includeId) }
             brush.sizePx?.let { out["taille"] = it }
             brush.opacity?.let { out["opacite"] = it }
             return out
@@ -229,6 +236,10 @@ class CustomBrushStore(private val file: File) {
             val sizePx = readBoundedFloat(map["taille"], 1f, 320f) ?: return null
             val opacity = readUnitFloat(map["opacite"]) ?: return null
             val wetPickup = readUnitFloat(map["melangeHumide"]) ?: return null
+            val dynamics = when (val raw = map["dynamique"]) {
+                null -> null
+                else -> decodeDynamics(raw as? Map<*, *> ?: return null) ?: return null
+            }
 
             val tip = when (val rawTip = map["pointe"]) {
                 null -> BrushTipShape.DRY.takeIf { map["pointeSeche"] == true }
@@ -248,9 +259,59 @@ class CustomBrushStore(private val file: File) {
                     fixedAspect = aspect.value,
                     tipShape = tip,
                     wetPickup = wetPickup.value,
+                    dynamics = dynamics,
                 ),
                 sizePx = sizePx.value,
                 opacity = opacity.value,
+            )
+        }
+
+        // La pointe bitmap reste dans l'appareil : un `.esqbrush` partagé n'en porte que la référence locale.
+        private fun encodeDynamics(d: BrushDynamics, includeTip: Boolean): Map<String, Any?> {
+            val n = BrushDynamics.NEUTRAL
+            val out = linkedMapOf<String, Any?>()
+            if (d.hueJitter != n.hueJitter) out["teinte"] = d.hueJitter
+            if (d.satJitter != n.satJitter) out["saturation"] = d.satJitter
+            if (d.lightJitter != n.lightJitter) out["clarte"] = d.lightJitter
+            if (d.opacityJitter != n.opacityJitter) out["opacite"] = d.opacityJitter
+            if (d.contourNoise != n.contourNoise) out["contour"] = d.contourNoise
+            if (d.dualTipShape != n.dualTipShape) {
+                out["doublePointe"] = d.dualTipShape
+                out["doubleEchelle"] = d.dualTipScale
+                out["doubleForce"] = d.dualTipStrength
+            }
+            if (d.pressureGamma != n.pressureGamma) out["gammaPression"] = d.pressureGamma
+            if (includeTip && d.bitmapTipId >= 0) out["pointeBitmap"] = d.bitmapTipId
+            return out
+        }
+
+        private fun decodeDynamics(map: Map<*, *>): BrushDynamics? {
+            val hue = readUnitFloat(map["teinte"]) ?: return null
+            val sat = readUnitFloat(map["saturation"]) ?: return null
+            val light = readUnitFloat(map["clarte"]) ?: return null
+            val opacity = readUnitFloat(map["opacite"]) ?: return null
+            val contour = readUnitFloat(map["contour"]) ?: return null
+            val dualScale = readBoundedFloat(
+                map["doubleEchelle"], BrushDynamics.DUAL_SCALE_MIN, BrushDynamics.DUAL_SCALE_MAX,
+            ) ?: return null
+            val dualStrength = readUnitFloat(map["doubleForce"]) ?: return null
+            val gamma = readBoundedFloat(
+                map["gammaPression"], BrushDynamics.GAMMA_MIN, BrushDynamics.GAMMA_MAX,
+            ) ?: return null
+            val dualShape = (map["doublePointe"] as? Number)?.toInt()?.takeIf { it in 0..3 }
+            val tip = (map["pointeBitmap"] as? Number)?.toInt()?.takeIf { it >= 0 }
+            val n = BrushDynamics.NEUTRAL
+            return BrushDynamics(
+                hueJitter = hue.value ?: n.hueJitter,
+                satJitter = sat.value ?: n.satJitter,
+                lightJitter = light.value ?: n.lightJitter,
+                opacityJitter = opacity.value ?: n.opacityJitter,
+                contourNoise = contour.value ?: n.contourNoise,
+                dualTipShape = dualShape ?: n.dualTipShape,
+                dualTipScale = dualScale.value ?: n.dualTipScale,
+                dualTipStrength = dualStrength.value ?: n.dualTipStrength,
+                pressureGamma = gamma.value ?: n.pressureGamma,
+                bitmapTipId = tip ?: n.bitmapTipId,
             )
         }
 

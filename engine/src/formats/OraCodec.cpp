@@ -131,6 +131,43 @@ bool parseFloatAttr(std::string_view s, float& out) {
     return true;
 }
 
+std::string formatHexArgb(std::uint32_t argb) {
+    static constexpr char kHex[] = "0123456789ABCDEF";
+    std::string out = "#00000000";
+    for (int i = 0; i < 8; ++i) {
+        out[static_cast<std::size_t>(8 - i)] = kHex[(argb >> (i * 4)) & 0xFu];
+    }
+    return out;
+}
+
+bool parseHexArgbAttr(std::string_view s, std::uint32_t& out) {
+    if (s.empty()) return false;
+    if (s[0] == '#') {
+        s.remove_prefix(1);
+    } else if (s.size() >= 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) {
+        s.remove_prefix(2);
+    }
+    if (s.size() != 6 && s.size() != 8) return false;
+    std::uint32_t val = 0;
+    for (char c : s) {
+        val <<= 4;
+        if (c >= '0' && c <= '9') {
+            val |= static_cast<std::uint32_t>(c - '0');
+        } else if (c >= 'a' && c <= 'f') {
+            val |= static_cast<std::uint32_t>(10 + (c - 'a'));
+        } else if (c >= 'A' && c <= 'F') {
+            val |= static_cast<std::uint32_t>(10 + (c - 'A'));
+        } else {
+            return false;
+        }
+    }
+    if (s.size() == 6) {
+        val |= 0xFF000000u;
+    }
+    out = val;
+    return true;
+}
+
 struct XmlAttr {
     std::string name;
     std::string value;
@@ -232,6 +269,7 @@ public:
 
     int width() const { return width_; }
     int height() const { return height_; }
+    const OraPaper& paper() const { return paper_; }
     const std::vector<ParsedOraNode>& nodes() const { return nodes_; }
     const std::vector<int>& roots() const { return roots_; }  // du haut vers le bas
 
@@ -338,6 +376,7 @@ private:
         if (tag == "stack") {
             if (groupStack_.empty()) {
                 // Pile racine : ce n'est pas un groupe.
+                readPaperAttributes(attrs);
                 if (!selfClosing) groupStack_.push_back(-1);
                 return true;
             }
@@ -404,12 +443,43 @@ private:
         return true;
     }
 
+    void readPaperAttributes(const std::vector<XmlAttr>& attrs) {
+        const auto colorAttr = findAttr(attrs, "esquisse:paper-color");
+        if (!colorAttr.empty()) {
+            std::uint32_t argb = 0;
+            if (parseHexArgbAttr(colorAttr, argb)) {
+                paper_.colorArgb = argb;
+                paper_.present = true;
+            } else {
+                status_.addWarning("Couleur de papier OpenRaster invalide '" +
+                                   std::string(colorAttr) + "', ignorée");
+            }
+        }
+        const auto grainAttr = findAttr(attrs, "esquisse:paper-grain");
+        if (!grainAttr.empty()) {
+            paper_.grainId = std::string(grainAttr);
+            paper_.present = true;
+        }
+        const auto strengthAttr = findAttr(attrs, "esquisse:paper-strength");
+        if (!strengthAttr.empty()) {
+            float strength = 0.0f;
+            if (parseFloatAttr(strengthAttr, strength)) {
+                paper_.grainStrength = strength;
+                paper_.present = true;
+            } else {
+                status_.addWarning("Intensité de grain de papier OpenRaster invalide '" +
+                                   std::string(strengthAttr) + "', ignorée");
+            }
+        }
+    }
+
     std::string_view xml_;
     FormatStatus& status_;
     std::size_t pos_ = 0;
     bool hasImage_ = false;
     int width_ = 0;
     int height_ = 0;
+    OraPaper paper_;
     std::vector<std::string> openTags_;
     std::vector<int> groupStack_;  // -1 = pile racine
     std::vector<ParsedOraNode> nodes_;
@@ -700,7 +770,8 @@ void writeStackNodes(std::ostringstream& xml, const std::vector<OraLayerExport>&
 
 FormatStatus exportOra(int canvasWidth, int canvasHeight,
                        const std::vector<OraLayerExport>& layersBottomToTop,
-                       ByteSink& sink) {
+                       ByteSink& sink,
+                       const OraPaper& paper) {
     if (canvasWidth <= 0 || canvasHeight <= 0 ||
         static_cast<std::uint32_t>(canvasWidth) > kMaxImageDimension ||
         static_cast<std::uint32_t>(canvasHeight) > kMaxImageDimension) {
@@ -777,7 +848,18 @@ FormatStatus exportOra(int canvasWidth, int canvasHeight,
     std::ostringstream xml;
     xml << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
     xml << "<image version=\"0.0.5\" w=\"" << canvasWidth << "\" h=\"" << canvasHeight << "\">\n";
-    xml << "  <stack>\n";
+    xml << "  <stack";
+    if (paper.present) {
+        const float strength = std::isfinite(paper.grainStrength)
+            ? std::clamp(paper.grainStrength, 0.0f, 1.0f)
+            : 0.0f;
+        xml << " esquisse:paper-color=\"" << formatHexArgb(paper.colorArgb) << "\"";
+        if (!paper.grainId.empty()) {
+            xml << " esquisse:paper-grain=\"" << xmlEscape(paper.grainId) << "\"";
+        }
+        xml << " esquisse:paper-strength=\"" << strength << "\"";
+    }
+    xml << ">\n";
     writeStackNodes(xml, layersBottomToTop, tree, tree.roots, 4u);
     xml << "  </stack>\n";
     xml << "</image>\n";
@@ -1016,7 +1098,7 @@ struct OraEmitter {
 
 } // namespace
 
-FormatStatus importOra(ByteSource& source, OraLayerReceiver& receiver) {
+FormatStatus importOra(ByteSource& source, OraLayerReceiver& receiver, OraDocument* outDoc) {
     ZipReader zip;
     FormatStatus st = zip.open(source);
     if (!st.ok) return st;
@@ -1056,6 +1138,14 @@ FormatStatus importOra(ByteSource& source, OraLayerReceiver& receiver) {
     const int canvasW = parser.width();
     const int canvasH = parser.height();
     receiver.onCanvasSize(canvasW, canvasH);
+    if (parser.paper().present) {
+        receiver.onPaper(parser.paper());
+    }
+    if (outDoc != nullptr) {
+        outDoc->canvasWidth = canvasW;
+        outDoc->canvasHeight = canvasH;
+        outDoc->paper = parser.paper();
+    }
 
     OraEmitter emitter{zip, receiver, result, parser.nodes(), canvasW, canvasH,
                        std::clamp(receiver.maxGroupDepth(), 0, kMaxFileGroupDepth)};

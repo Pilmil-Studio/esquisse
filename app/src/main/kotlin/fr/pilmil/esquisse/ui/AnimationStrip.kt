@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -31,11 +32,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
@@ -72,7 +76,7 @@ fun AnimationStrip(
             val frame = frames[idx % frames.size]
             previewBmp = anim.getCachedFramePreview(frame.id)
             anim.selectFrame(idx % frames.size)
-            delay((1000L / anim.fps.coerceIn(AnimationController.MIN_FPS, AnimationController.MAX_FPS)).coerceAtLeast(30L))
+            delay(anim.frameDelayMs(frame.id))
             idx = (idx + 1) % frames.size
         }
         previewBmp = null
@@ -118,6 +122,8 @@ fun AnimationStrip(
                 ) {
                     itemsIndexed(frames, key = { _, l -> l.id }) { idx, layer ->
                         val selected = idx == anim.currentIndex
+                        val hold = anim.holdFor(layer.id)
+                        val frameCd = stringResource(R.string.anim_hold_frame_cd, idx + 1, hold)
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
@@ -129,6 +135,7 @@ fun AnimationStrip(
                                     if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioBorder,
                                     RoundedCornerShape(8.dp),
                                 )
+                                .semantics { contentDescription = frameCd }
                                 .clickable { anim.isPlaying = false; anim.selectFrame(idx) },
                         ) {
                             Text(
@@ -136,7 +143,56 @@ fun AnimationStrip(
                                 color = if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
                                 fontSize = 13.sp,
                             )
+                            if (hold > 1) {
+                                Text(
+                                    text = stringResource(R.string.anim_hold_badge_fmt, hold),
+                                    color = EsquisseColors.StudioAccent,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(end = 4.dp, bottom = 2.dp),
+                                )
+                            }
                         }
+                    }
+                }
+            }
+
+            val activeFrame = frames.getOrNull(anim.currentIndex.coerceIn(0, (frames.size - 1).coerceAtLeast(0)))
+            if (activeFrame != null) {
+                val activeHold = anim.holdFor(activeFrame.id)
+                val decCd = stringResource(R.string.anim_hold_decrease)
+                val incCd = stringResource(R.string.anim_hold_increase)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.anim_hold_label),
+                        color = EsquisseColors.StudioPaperDefault,
+                        fontSize = 12.sp,
+                    )
+                    HoldStepButton(
+                        label = "−",
+                        enabled = activeHold > AnimationController.MIN_HOLD,
+                        description = decCd,
+                    ) {
+                        anim.isPlaying = false
+                        anim.setFrameHold(activeFrame.id, activeHold - 1)
+                    }
+                    Text(
+                        text = stringResource(R.string.anim_hold_badge_fmt, activeHold),
+                        color = if (activeHold > 1) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                    HoldStepButton(
+                        label = "+",
+                        enabled = activeHold < AnimationController.MAX_HOLD,
+                        description = incCd,
+                    ) {
+                        anim.isPlaying = false
+                        anim.setFrameHold(activeFrame.id, activeHold + 1)
                     }
                 }
             }
@@ -169,5 +225,31 @@ fun AnimationStrip(
                 AtelierChip(stringResource(R.string.anim_export_mp4), false) { onExportMp4() }
             }
         }
+    }
+}
+
+@Composable
+private fun HoldStepButton(
+    label: String,
+    enabled: Boolean,
+    description: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(EsquisseColors.StudioFloatingElevated)
+            .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(10.dp))
+            .alpha(if (enabled) 1f else 0.4f)
+            .semantics { contentDescription = description }
+            .clickable(enabled = enabled, onClick = onClick),
+    ) {
+        Text(
+            text = label,
+            color = EsquisseColors.StudioPaperDefault,
+            fontSize = 15.sp,
+        )
     }
 }

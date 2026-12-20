@@ -609,10 +609,7 @@ private fun LayersTab(controller: AtelierController) {
                             onToggleLock = { controller.toggleLayerLock(layer.id) },
                             hiddenInTimelapse = layer.id in controller.timelapseHiddenLayers,
                             onToggleTimelapse = { controller.toggleTimelapseHidden(layer.id) },
-                            onAdjust = { h, s, l, c, b ->
-                                controller.selectLayer(layer.id)
-                                controller.adjustActiveLayer(h, s, l, c, b)
-                            },
+                            studioActions = { StudioLayerActions(controller, layer.id) },
                             onDelete = { toDelete = layer },
                         )
                     }
@@ -1553,7 +1550,7 @@ private fun LayerDetails(
     onFlipV: () -> Unit,
     isReference: Boolean,
     onToggleReference: () -> Unit,
-    onAdjust: (hue: Float, sat: Float, light: Float, contrast: Float, blur: Float) -> Unit,
+    studioActions: @Composable () -> Unit,
     onDelete: () -> Unit,
     locked: Boolean = false,
     onToggleLock: () -> Unit = {},
@@ -1562,12 +1559,6 @@ private fun LayerDetails(
 ) {
     var opacity by remember(layer.id, layer.opacity) { mutableFloatStateOf(layer.opacity) }
     var name by remember(layer.id) { mutableStateOf(layer.name) }
-    var showAdjust by remember(layer.id) { mutableStateOf(false) }
-    var adjHue by remember(layer.id) { mutableFloatStateOf(0f) }
-    var adjSat by remember(layer.id) { mutableFloatStateOf(0f) }
-    var adjLight by remember(layer.id) { mutableFloatStateOf(0f) }
-    var adjContrast by remember(layer.id) { mutableFloatStateOf(0f) }
-    var adjBlur by remember(layer.id) { mutableFloatStateOf(0f) }
     Column(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.fillMaxWidth().padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
@@ -1690,34 +1681,8 @@ private fun LayerDetails(
             AtelierChip(stringResource(R.string.layer_clear), false, onClick = onClear)
             AtelierChip(stringResource(R.string.layer_flip_h), false, onClick = onFlipH)
             AtelierChip(stringResource(R.string.layer_flip_v), false, onClick = onFlipV)
-            AtelierChip(stringResource(R.string.adjust_title), showAdjust) { showAdjust = !showAdjust }
         }
-        if (showAdjust) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(EsquisseColors.StudioFloatingElevated)
-                    .padding(8.dp),
-            ) {
-                Text("${stringResource(R.string.adjust_hue)}: ${adjHue.roundToInt()}°", color = EsquisseColors.StudioPaperDefault, fontSize = 11.sp)
-                Slider(value = adjHue, onValueChange = { adjHue = it }, valueRange = -180f..180f, colors = studioSliderColors())
-                Text("${stringResource(R.string.adjust_sat)}: ${adjSat.roundToInt()}%", color = EsquisseColors.StudioPaperDefault, fontSize = 11.sp)
-                Slider(value = adjSat, onValueChange = { adjSat = it }, valueRange = -100f..100f, colors = studioSliderColors())
-                Text("${stringResource(R.string.adjust_light)}: ${adjLight.roundToInt()}%", color = EsquisseColors.StudioPaperDefault, fontSize = 11.sp)
-                Slider(value = adjLight, onValueChange = { adjLight = it }, valueRange = -100f..100f, colors = studioSliderColors())
-                Text("${stringResource(R.string.adjust_contrast)}: ${adjContrast.roundToInt()}%", color = EsquisseColors.StudioPaperDefault, fontSize = 11.sp)
-                Slider(value = adjContrast, onValueChange = { adjContrast = it }, valueRange = -100f..100f, colors = studioSliderColors())
-                Text("${stringResource(R.string.adjust_blur)}: ${adjBlur.roundToInt()} px", color = EsquisseColors.StudioPaperDefault, fontSize = 11.sp)
-                Slider(value = adjBlur, onValueChange = { adjBlur = it }, valueRange = 0f..50f, colors = studioSliderColors())
-                AtelierChip(stringResource(R.string.adjust_apply), true) {
-                    onAdjust(adjHue, adjSat, adjLight, adjContrast, adjBlur)
-                    adjHue = 0f; adjSat = 0f; adjLight = 0f; adjContrast = 0f; adjBlur = 0f
-                    showAdjust = false
-                }
-            }
-        }
+        studioActions()
     }
 }
 
@@ -1849,6 +1814,7 @@ private fun ToolsTab(
     AtelierChip(stringResource(R.string.liquify_title), liquifyActive, modifier = Modifier.fillMaxWidth()) {
         onToggleLiquify()
     }
+    CloneToolSection(controller.studio)
     HorizontalDivider(color = EsquisseColors.StudioBorder)
     SectionTitle(stringResource(R.string.picker_source_title))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
@@ -2207,6 +2173,7 @@ private fun CanvasTab(
         Text(stringResource(R.string.paper_reset_grain), color = EsquisseColors.StudioAccent)
     }
     Text(stringResource(R.string.paper_texture_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
+    Text(stringResource(R.string.paper_vs_brush_grain_hint), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
 
     HorizontalDivider(color = EsquisseColors.StudioBorder)
     SectionTitle(stringResource(R.string.guides_check))
@@ -2234,6 +2201,7 @@ private fun CanvasTab(
             onClick = onResetView,
         )
     }
+    CanvasStudioSection(controller.studio)
 }
 
 @Composable
@@ -2407,7 +2375,7 @@ private fun FileActionRow(
 // ---------------------------------------------------------------------------------------------------------------
 
 @Composable
-private fun SectionTitle(text: String) {
+internal fun SectionTitle(text: String) {
     Text(text, color = EsquisseColors.StudioPaperDefault, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
 }
 
@@ -2439,7 +2407,7 @@ internal fun AtelierChip(
 ) = AtelierChipContent(label, selected, modifier, isChoice = false, onClick = onClick)
 
 @Composable
-private fun AtelierChoiceChip(
+internal fun AtelierChoiceChip(
     label: String,
     selected: Boolean,
     modifier: Modifier = Modifier,

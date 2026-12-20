@@ -1,0 +1,7 @@
+Esquisse 1.3.0:
+• Image adjustments: curves, color balance, gradient map, motion and radial blur, sharpen, grain and halftone, with preview; can be applied as an editable adjustment layer.
+• Brushes: per-stroke hue, saturation and lightness variation, contour noise, dual tip, pressure curve, imported bitmap tips, wet paint that keeps blending during the stroke.
+• Clone stamp, seamless pattern preview, grow and shrink selection.
+• Canvas: crop, resize, flips and rotations.
+• Re-editable text layers; adjustable hold time for each animation frame.
+• GPU rendering: nested groups and masks composited on screen.

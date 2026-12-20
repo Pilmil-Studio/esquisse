@@ -1,0 +1,274 @@
+// Tampon de clonage, aperçu raccordable et pointes bitmap (Jalon 4/5). Données fabriquées uniquement.
+#include <gtest/gtest.h>
+
+#include <cstdint>
+#include <vector>
+
+#include "FxDoc.hpp"
+#include "esquisse_engine.h"
+
+namespace esquisse::test {
+namespace {
+
+constexpr int kW = 300;
+constexpr int kH = 200;
+
+// Motif dans la moitié gauche, moitié droite transparente : un clone y est facile à reconnaître.
+FxImage leftHalfPattern() {
+    FxImage img(static_cast<std::size_t>(kW) * kH * 4u, 0);
+    for (int y = 0; y < kH; ++y) {
+        for (int x = 0; x < kW / 2; ++x) {
+            std::uint8_t* p = &img[(static_cast<std::size_t>(y) * kW + x) * 4u];
+            p[0] = static_cast<std::uint8_t>((x * 5) % 256);
+            p[1] = static_cast<std::uint8_t>((y * 3) % 256);
+            p[2] = static_cast<std::uint8_t>((x + y) % 256);
+            p[3] = 255;
+        }
+    }
+    return img;
+}
+
+const std::uint8_t* px(const FxImage& img, int x, int y) {
+    return &img[(static_cast<std::size_t>(y) * kW + x) * 4u];
+}
+
+// Nombre d'octets qui diffèrent dans la colonne [x0, x1) de l'image.
+int changedBytes(const FxImage& a, const FxImage& b, int x0, int x1) {
+    int n = 0;
+    for (int y = 0; y < kH; ++y) {
+        for (int x = x0; x < x1; ++x) {
+            for (int c = 0; c < 4; ++c) {
+                n += px(a, x, y)[c] != px(b, x, y)[c] ? 1 : 0;
+            }
+        }
+    }
+    return n;
+}
+
+// --- Source de clonage -----------------------------------------------------------------------------------------------
+
+TEST(CloneSourceTest, CloneStrokeCopiesTheSourceRegion) {
+    FxDoc doc(kW, kH);
+    const int id = doc.layer(leftHalfPattern(), kW, kH);
+    ASSERT_EQ(es_clone_set_source(doc.e(), 50.0f, 100.0f, id, 1), ES_OK);
+    const FxImage before = doc.compose();
+    ASSERT_EQ(doc.stroke(ES_BRUSH_CLONE, 0xFF000000u, 200.0f, 260.0f, 100.0f, 14.0f, 3), ES_OK);
+    const FxImage after = doc.compose();
+    ASSERT_GT(changedBytes(before, after, 150, kW), 0);
+    // Décalage constant entre le trait et la source : (x, y) reçoit (x - 150, y).
+    for (const int dx : {0, 20, 40}) {
+        for (int c = 0; c < 3; ++c) {
+            EXPECT_EQ(px(after, 200 + dx, 100)[c], px(before, 50 + dx, 100)[c]) << "dx " << dx << " canal " << c;
+        }
+    }
+}
+
+TEST(CloneSourceTest, SourceIsJournaledAndReplayedAfterCrashAndCheckpoint) {
+    FxDoc doc(kW, kH);
+    const int id = doc.layer(leftHalfPattern(), kW, kH);
+    ASSERT_EQ(es_clone_set_source(doc.e(), 50.0f, 100.0f, id, 1), ES_OK);
+    ASSERT_EQ(doc.stroke(ES_BRUSH_CLONE, 0xFF000000u, 200.0f, 260.0f, 100.0f, 14.0f, 3), ES_OK);
+    // Seconde source, non alignée : le rejeu doit appliquer chaque source au bon trait.
+    ASSERT_EQ(es_clone_set_source(doc.e(), 20.0f, 40.0f, id, 0), ES_OK);
+    ASSERT_EQ(doc.stroke(ES_BRUSH_CLONE, 0xFF000000u, 180.0f, 240.0f, 150.0f, 10.0f, 4, 5000.0), ES_OK);
+    ASSERT_EQ(doc.stroke(ES_BRUSH_CLONE, 0xFF000000u, 200.0f, 260.0f, 170.0f, 10.0f, 5, 9000.0), ES_OK);
+    const FxImage expected = doc.compose();
+
+    doc.restart(false);
+    EXPECT_EQ(doc.compose(), expected);
+
+    ASSERT_EQ(es_doc_checkpoint(doc.e()), ES_OK);
+    doc.restart(true);
+    EXPECT_EQ(doc.compose(), expected);
+}
+
+// La source est journalisée : un arrêt brutal la rejoue. Une fermeture propre (instantané, journal vidé) doit donner le
+// même résultat pour un trait de clonage fait juste après la réouverture.
+TEST(CloneSourceTest, SourceSurvivesCheckpointAndCleanReopen) {
+    auto scenario = [](int restartMode) {   // 0 : aucune, 1 : arrêt brutal, 2 : fermeture propre
+        FxDoc doc(kW, kH);
+        const int id = doc.layer(leftHalfPattern(), kW, kH);
+        EXPECT_EQ(es_clone_set_source(doc.e(), 50.0f, 100.0f, id, 1), ES_OK);
+        if (restartMode == 1) {
+            doc.restart(false);
+        } else if (restartMode == 2) {
+            doc.restart(true);
+        }
+        EXPECT_EQ(doc.stroke(ES_BRUSH_CLONE, 0xFF000000u, 200.0f, 260.0f, 100.0f, 14.0f, 3), ES_OK);
+        return doc.compose();
+    };
+    const FxImage continuous = scenario(0);
+    EXPECT_EQ(scenario(1), continuous) << "après arrêt brutal";
+    EXPECT_EQ(scenario(2), continuous) << "après fermeture propre";
+}
+
+TEST(CloneSourceTest, ClearWithoutSourceIsANoOpAndClearAfterSetIsReplayed) {
+    FxDoc doc(kW, kH);
+    const int id = doc.layer(leftHalfPattern(), kW, kH);
+    const int steps = es_history_count(doc.e());
+    const int state = es_history_state(doc.e());
+    const FxImage before = doc.compose();
+    EXPECT_EQ(es_clone_clear_source(doc.e()), ES_OK);
+    EXPECT_EQ(es_clone_clear_source(doc.e()), ES_OK);
+    EXPECT_EQ(es_history_count(doc.e()), steps);
+    EXPECT_EQ(es_history_state(doc.e()), state);
+    EXPECT_EQ(doc.compose(), before);
+
+    ASSERT_EQ(es_clone_set_source(doc.e(), 50.0f, 100.0f, id, 1), ES_OK);
+    ASSERT_EQ(doc.stroke(ES_BRUSH_CLONE, 0xFF000000u, 200.0f, 240.0f, 100.0f, 12.0f, 3), ES_OK);
+    ASSERT_EQ(es_clone_clear_source(doc.e()), ES_OK);
+    EXPECT_EQ(es_clone_clear_source(doc.e()), ES_OK);   // déjà effacée
+    ASSERT_EQ(doc.stroke(ES_BRUSH_CLONE, 0xFF000000u, 200.0f, 240.0f, 150.0f, 12.0f, 4, 7000.0), ES_OK);
+    const FxImage expected = doc.compose();
+    doc.restart(false);
+    EXPECT_EQ(doc.compose(), expected);
+}
+
+TEST(CloneSourceTest, RefusesUnknownLayersAndCallsDuringAStroke) {
+    FxDoc doc(kW, kH);
+    const int id = doc.layer(leftHalfPattern(), kW, kH);
+    EXPECT_EQ(es_clone_set_source(doc.e(), 10.0f, 10.0f, 4242, 1), ES_ERR_ARGUMENT);
+    EXPECT_EQ(es_clone_set_source(doc.e(), 10.0f, 10.0f, -1, 1), ES_ERR_ARGUMENT);
+
+    es_raw_sample first{50.0f, 50.0f, 0.0, 0.8f, -1.f, 0.f, 0.f};
+    ASSERT_EQ(es_stroke_begin(doc.e(), ES_BRUSH_PEN, 8.0f, 0xFF000000u, 1.0f, 1u, kFxIdentity, &first), ES_OK);
+    EXPECT_EQ(es_clone_set_source(doc.e(), 10.0f, 10.0f, id, 1), ES_ERR_STATE);
+    ASSERT_EQ(es_clone_set_source(doc.e(), 10.0f, 10.0f, id, 1) == ES_OK, false);
+    EXPECT_EQ(es_stroke_cancel(doc.e()), ES_OK);
+    EXPECT_EQ(es_clone_set_source(doc.e(), 10.0f, 10.0f, id, 1), ES_OK);
+}
+
+TEST(CloneSourceTest, CanvasOperationDropsTheSourceConsistentlyOnReplay) {
+    FxDoc doc(kW, kH);
+    const int id = doc.layer(leftHalfPattern(), kW, kH);
+    ASSERT_EQ(es_clone_set_source(doc.e(), 50.0f, 100.0f, id, 1), ES_OK);
+    ASSERT_EQ(es_canvas_transform(doc.e(), 0), ES_OK);   // les coordonnées de la source n'ont plus de sens
+    const int steps = es_history_count(doc.e());
+    EXPECT_EQ(es_clone_clear_source(doc.e()), ES_OK);     // déjà remise à zéro : rien à journaliser
+    EXPECT_EQ(es_history_count(doc.e()), steps);
+    ASSERT_EQ(doc.stroke(ES_BRUSH_CLONE, 0xFF000000u, 100.0f, 160.0f, 100.0f, 12.0f, 3), ES_OK);
+    const FxImage expected = doc.compose();
+    doc.restart(false);
+    EXPECT_EQ(doc.compose(), expected);
+}
+
+// --- Aperçu raccordable ----------------------------------------------------------------------------------------------
+
+TEST(TileablePreviewTest, StrokeWrapsAroundTheEdgesOnlyWhenEnabled) {
+    // Trait épais qui part du bord gauche : avec l'aperçu raccordable, la part qui sort revient par la droite.
+    FxDoc plain(kW, kH);
+    const FxImage plainBefore = plain.compose();
+    ASSERT_EQ(plain.stroke(ES_BRUSH_MARKER, 0xFFFF0000u, 2.0f, 60.0f, 100.0f, 20.0f, 5), ES_OK);
+    EXPECT_EQ(changedBytes(plainBefore, plain.compose(), 270, kW), 0);
+
+    FxDoc wrap(kW, kH);
+    ASSERT_EQ(es_set_tileable_preview(wrap.e(), 1), ES_OK);
+    const FxImage wrapBefore = wrap.compose();
+    ASSERT_EQ(wrap.stroke(ES_BRUSH_MARKER, 0xFFFF0000u, 2.0f, 60.0f, 100.0f, 20.0f, 5), ES_OK);
+    const FxImage wrapAfter = wrap.compose();
+    EXPECT_GT(changedBytes(wrapBefore, wrapAfter, 270, kW), 0);
+    // Le côté gauche est le même dans les deux documents : seul le retour par la droite diffère.
+    EXPECT_EQ(changedBytes(plain.compose(), wrapAfter, 0, 200), 0);
+
+    // On peut désactiver l'aperçu : le trait suivant ne revient plus de l'autre côté.
+    ASSERT_EQ(es_set_tileable_preview(wrap.e(), 0), ES_OK);
+    const FxImage mid = wrap.compose();
+    ASSERT_EQ(wrap.stroke(ES_BRUSH_MARKER, 0xFF0000FFu, 2.0f, 60.0f, 30.0f, 20.0f, 6, 4000.0), ES_OK);
+    EXPECT_EQ(changedBytes(mid, wrap.compose(), 270, kW), 0);
+}
+
+TEST(TileablePreviewTest, WrappedStrokeIsReplayedAfterCrashAndUndoRestoresBothSides) {
+    FxDoc doc(kW, kH);
+    const FxImage blank = doc.compose();
+    ASSERT_EQ(es_set_tileable_preview(doc.e(), 1), ES_OK);
+    ASSERT_EQ(doc.stroke(ES_BRUSH_MARKER, 0xFF20A040u, 296.0f, 240.0f, 60.0f, 18.0f, 7), ES_OK);
+    ASSERT_EQ(doc.stroke(ES_BRUSH_MARKER, 0xFFFF0000u, 2.0f, 60.0f, 130.0f, 20.0f, 8, 3000.0), ES_OK);
+    const FxImage expected = doc.compose();
+    ASSERT_NE(fxHash(expected), fxHash(blank));
+
+    doc.restart(false);
+    EXPECT_EQ(doc.compose(), expected);
+
+    ASSERT_EQ(es_undo(doc.e()), 1);
+    ASSERT_EQ(es_undo(doc.e()), 1);
+    EXPECT_EQ(doc.compose(), blank);
+}
+
+// --- Pointes bitmap : bornes d'enregistrement ---------------------------------------------------------------------
+
+TEST(BitmapTipTest, RegistrationBoundsAreEnforced) {
+    FxDoc doc(kW, kH);
+    const std::vector<std::uint8_t> big(256u * 256u, 255);
+    EXPECT_EQ(es_brush_tip_register(doc.e(), 0, big.data(), 256, 256), ES_OK);
+    EXPECT_EQ(es_brush_tip_register(doc.e(), 0, big.data(), 1, 1), ES_OK);        // remplace l'ancienne
+    EXPECT_EQ(es_brush_tip_register(doc.e(), 7, big.data(), 256, 1), ES_OK);
+    EXPECT_EQ(es_brush_tip_register(doc.e(), 8, big.data(), 1, 256), ES_OK);
+    EXPECT_EQ(es_brush_tip_register(doc.e(), 2, big.data(), 257, 16), ES_ERR_ARGUMENT);
+    EXPECT_EQ(es_brush_tip_register(doc.e(), 2, big.data(), 16, 257), ES_ERR_ARGUMENT);
+    EXPECT_EQ(es_brush_tip_register(doc.e(), 2, big.data(), 0, 16), ES_ERR_ARGUMENT);
+    EXPECT_EQ(es_brush_tip_register(doc.e(), 2, big.data(), 16, 0), ES_ERR_ARGUMENT);
+    EXPECT_EQ(es_brush_tip_register(doc.e(), 2, big.data(), -4, 16), ES_ERR_ARGUMENT);
+    EXPECT_EQ(es_brush_tip_register(doc.e(), -1, big.data(), 16, 16), ES_ERR_ARGUMENT);
+    EXPECT_EQ(es_brush_tip_register(doc.e(), 2, nullptr, 16, 16), ES_ERR_ARGUMENT);
+}
+
+// Pointe en croix, 33 x 33.
+std::vector<std::uint8_t> crossTip() {
+    std::vector<std::uint8_t> a(33u * 33u, 0);
+    for (int i = 0; i < 33; ++i) {
+        for (int t = -2; t <= 2; ++t) {
+            a[static_cast<std::size_t>(i) * 33u + static_cast<std::size_t>(16 + t)] = 255;
+            a[static_cast<std::size_t>(16 + t) * 33u + static_cast<std::size_t>(i)] = 255;
+        }
+    }
+    return a;
+}
+
+es_brush_dynamics tipDynamics(int tipId) {
+    es_brush_dynamics d{};
+    d.struct_size = sizeof(d);
+    d.spacing_ratio = -1.0f;
+    d.angle_jitter = -1.0f;
+    d.dwell_boost = -1.0f;
+    d.grain_anchor = -1;
+    d.dual_tip_shape = -1;
+    d.dual_tip_scale = 1.0f;
+    d.pressure_gamma = 1.0f;
+    d.bitmap_tip_id = tipId;
+    return d;
+}
+
+TEST(BitmapTipTest, TipShapesTheStrokeAndAnUnknownIdFallsBackToTheRoundTip) {
+    const std::vector<std::uint8_t> tip = crossTip();
+    auto paint = [&](int tipId, bool registerTip) {
+        FxDoc doc(kW, kH);
+        if (registerTip) {
+            EXPECT_EQ(es_brush_tip_register(doc.e(), 3, tip.data(), 33, 33), ES_OK);
+        }
+        const es_brush_dynamics dyn = tipDynamics(tipId);
+        EXPECT_EQ(doc.stroke(ES_BRUSH_MARKER, 0xFF303030u, 60.0f, 220.0f, 100.0f, 24.0f, 9, 0.0, 1.0f, nullptr, 0.0f,
+                             &dyn), ES_OK);
+        return doc.compose();
+    };
+    const FxImage round = paint(-1, false);
+    const FxImage cross = paint(3, true);
+    const FxImage unknown = paint(5, true);   // id 5 jamais enregistré
+    EXPECT_NE(fxHash(cross), fxHash(round));
+    EXPECT_EQ(fxHash(unknown), fxHash(round));
+}
+
+TEST(BitmapTipTest, ReplayNeedsTheTipRegisteredBeforeOpeningAndThenMatches) {
+    const std::vector<std::uint8_t> tip = crossTip();
+    FxDoc doc(kW, kH);
+    doc.beforeOpen = [&](es_engine* e) { EXPECT_EQ(es_brush_tip_register(e, 3, tip.data(), 33, 33), ES_OK); };
+    doc.restart(true);   // ré-ouvre avec la pointe déjà enregistrée
+    const es_brush_dynamics dyn = tipDynamics(3);
+    ASSERT_EQ(doc.stroke(ES_BRUSH_MARKER, 0xFF303030u, 60.0f, 220.0f, 100.0f, 24.0f, 9, 0.0, 1.0f, nullptr, 0.0f, &dyn),
+              ES_OK);
+    const FxImage expected = doc.compose();
+    doc.restart(false);
+    EXPECT_EQ(doc.compose(), expected);
+}
+
+} // namespace
+} // namespace esquisse::test

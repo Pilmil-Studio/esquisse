@@ -1,0 +1,7 @@
+Esquisse 1.3.0 :
+• Réglages d'image : courbes, balance des couleurs, carte de dégradé, flous de mouvement et radial, netteté, grain et trame, avec aperçu ; applicables en calque de réglage modifiable.
+• Brosses : variation de teinte, saturation et clarté au trait, bruit de contour, double pointe, courbe de pression, pointes bitmap importées, peinture humide qui se poursuit pendant le geste.
+• Clonage, aperçu de motif raccordable, dilatation et contraction de la sélection.
+• Toile : rogner, redimensionner, miroirs et rotations.
+• Texte ré-éditable en calque ; durée de maintien réglable pour chaque image d'animation.
+• Rendu GPU : groupes imbriqués et masques composés sur l'écran.

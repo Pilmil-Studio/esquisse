@@ -886,6 +886,33 @@ void HistoryPreviewCache::rebuildStrokeIndex() {
         std::uint32_t& b = idx.barrier[layerId];
         b = std::max(b, step);
     };
+    auto insertEntry = [&](const IndexEntry& entry) {
+        // Un trait (ou une zone) entièrement hors de la toile n'a rien de visible.
+        if (entry.maxX < -kStrokeIndexMaxTolerance || entry.maxY < -kStrokeIndexMaxTolerance ||
+            entry.minX > static_cast<float>(cw) + kStrokeIndexMaxTolerance ||
+            entry.minY > static_cast<float>(ch) + kStrokeIndexMaxTolerance) {
+            return;
+        }
+        const std::uint16_t id = static_cast<std::uint16_t>(idx.entries.size());
+        idx.entries.push_back(entry);
+        const auto toTile = [](float v, int tiles) {
+            const int t = static_cast<int>(std::floor(v / static_cast<float>(kSelectionTileSize)));
+            return std::clamp(t, 0, tiles - 1);
+        };
+        const int tx0 = toTile(entry.minX - kStrokeIndexMaxTolerance, tilesX);
+        const int tx1 = toTile(entry.maxX + kStrokeIndexMaxTolerance, tilesX);
+        const int ty0 = toTile(entry.minY - kStrokeIndexMaxTolerance, tilesY);
+        const int ty1 = toTile(entry.maxY + kStrokeIndexMaxTolerance, tilesY);
+        if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) > kStrokeIndexMaxTilesPerEntry) {
+            idx.wide[entry.layerId].push_back(id);
+        } else {
+            for (int ty = ty0; ty <= ty1; ++ty) {
+                for (int tx = tx0; tx <= tx1; ++tx) {
+                    idx.tiles[strokeTileKey(entry.layerId, tx, ty)].push_back(id);
+                }
+            }
+        }
+    };
 
     std::vector<StrokeSample> chunk;
     const std::size_t first = stepEnd_.size() > kStrokeIndexSteps ? stepEnd_.size() - kStrokeIndexSteps : 0u;
@@ -931,6 +958,39 @@ void HistoryPreviewCache::rebuildStrokeIndex() {
         case RecordType::TRANSFORM: {
             TransformRecord tr{};
             raise(decodeTransform(terminal.payload, tr) ? tr.layerId : 0u, step);
+            break;
+        }
+        case RecordType::TRANSFORM_MESH: {
+            TransformMeshRecord tr{};
+            raise(decodeTransformMesh(terminal.payload, tr) ? tr.layerId : 0u, step);
+            break;
+        }
+        case RecordType::LIQUIFY: {
+            LiquifyRecord lr{};
+            if (!decodeLiquify(terminal.payload, lr)) {
+                raise(0, step);
+                break;
+            }
+            const std::size_t nPts = lr.xy.size() / 2u;
+            if (nPts == 0u) break;
+            float minX = lr.xy[0], maxX = lr.xy[0];
+            float minY = lr.xy[1], maxY = lr.xy[1];
+            for (std::size_t i = 1; i < nPts; ++i) {
+                minX = std::min(minX, lr.xy[2u * i]);
+                maxX = std::max(maxX, lr.xy[2u * i]);
+                minY = std::min(minY, lr.xy[2u * i + 1u]);
+                maxY = std::max(maxY, lr.xy[2u * i + 1u]);
+            }
+            const float reach = std::max(0.f, lr.radiusPx) + 2.f;
+            IndexEntry entry;
+            entry.step = step;
+            entry.layerId = lr.layerId;
+            entry.kind = IndexKind::Blocker;
+            entry.minX = minX - reach;
+            entry.minY = minY - reach;
+            entry.maxX = maxX + reach;
+            entry.maxY = maxY + reach;
+            insertEntry(entry);
             break;
         }
         case RecordType::SELECTION_ERASE: {
@@ -993,32 +1053,7 @@ void HistoryPreviewCache::rebuildStrokeIndex() {
             entry.minY = minY - reach;
             entry.maxX = maxX + reach;
             entry.maxY = maxY + reach;
-            // Un trait entièrement hors de la toile n'a rien de visible.
-            if (entry.maxX < -kStrokeIndexMaxTolerance || entry.maxY < -kStrokeIndexMaxTolerance ||
-                entry.minX > static_cast<float>(cw) + kStrokeIndexMaxTolerance ||
-                entry.minY > static_cast<float>(ch) + kStrokeIndexMaxTolerance) {
-                break;
-            }
-
-            const std::uint16_t id = static_cast<std::uint16_t>(idx.entries.size());
-            idx.entries.push_back(entry);
-            const auto toTile = [](float v, int tiles) {
-                const int t = static_cast<int>(std::floor(v / static_cast<float>(kSelectionTileSize)));
-                return std::clamp(t, 0, tiles - 1);
-            };
-            const int tx0 = toTile(entry.minX - kStrokeIndexMaxTolerance, tilesX);
-            const int tx1 = toTile(entry.maxX + kStrokeIndexMaxTolerance, tilesX);
-            const int ty0 = toTile(entry.minY - kStrokeIndexMaxTolerance, tilesY);
-            const int ty1 = toTile(entry.maxY + kStrokeIndexMaxTolerance, tilesY);
-            if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) > kStrokeIndexMaxTilesPerEntry) {
-                idx.wide[entry.layerId].push_back(id);
-            } else {
-                for (int ty = ty0; ty <= ty1; ++ty) {
-                    for (int tx = tx0; tx <= tx1; ++tx) {
-                        idx.tiles[strokeTileKey(entry.layerId, tx, ty)].push_back(id);
-                    }
-                }
-            }
+            insertEntry(entry);
             break;
         }
         default:

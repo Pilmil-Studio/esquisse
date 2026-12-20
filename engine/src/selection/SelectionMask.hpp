@@ -40,17 +40,30 @@ struct SelectionDesc {
     bool whole = true;       // pas de sélection : tout le calque
     bool invert = false;
     float featherPx = 0.0f;  // adoucissement des bords (0 = net)
+    float expandPx = 0.0f;   // extension (> 0) / contraction (< 0) en px [-20, +20]
     std::vector<SelectionPolygon> polys;
 
     bool operator==(const SelectionDesc& o) const {
-        return whole == o.whole && invert == o.invert && featherPx == o.featherPx && polys == o.polys;
+        return whole == o.whole && invert == o.invert && featherPx == o.featherPx &&
+               expandPx == o.expandPx && polys == o.polys;
     }
     std::size_t pointCount() const noexcept;
+    void expand(float deltaPx) noexcept;
 };
+
+namespace SelectionMask {
+// Dilatation (deltaPx > 0) ou érosion (deltaPx < 0) morphologique circulaire (-20..+20 px)
+// sur un masque de couverture 8 bits de dimensions `w x h` et pas `stride` octets.
+void expand(std::uint8_t* mask, int w, int h, int stride, float deltaPx);
+} // namespace SelectionMask
 
 // Boîte englobante (bornes entières, incluses-exclues) du support de la sélection, rognée à la toile.
 // Toute la toile si `whole` ou `invert` ; vide si aucun polygone « ajouter » n'est dans la toile.
 CanvasRect selectionBounds(const SelectionDesc& desc, int canvasW, int canvasH);
+
+// Support complet de la couverture : selectionBounds élargie de la dilatation et du rayon d'adoucissement (la
+// couverture déborde des polygones, jusque dans les tuiles voisines). À utiliser pour traiter des pixels.
+CanvasRect selectionCoverageBounds(const SelectionDesc& desc, int canvasW, int canvasH);
 
 enum class SelectionTileKind : std::uint8_t { Empty, Full, Partial };
 

@@ -1,6 +1,7 @@
 package fr.pilmil.esquisse.prefs
 
 import android.graphics.BitmapFactory
+import fr.pilmil.esquisse.engine.BrushDynamics
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
@@ -19,9 +20,15 @@ object BrushTipImporter {
         val alpha: ByteArray,
     )
 
-    fun importFromBytes(bytes: ByteArray, fallbackName: String): CustomBrush? {
+    /**
+     * Brosse paramétrique déduite de la pointe ; avec [tips], la pointe elle-même est gardée et la brosse
+     * la fait enregistrer dans le moteur (`bitmapTipId`).
+     */
+    fun importFromBytes(bytes: ByteArray, fallbackName: String, tips: BrushTipStore? = null): CustomBrush? {
         val mask = decodeGbr(bytes) ?: decodeImage(bytes, fallbackName) ?: return null
-        return buildCustomBrush(mask)
+        val brush = buildCustomBrush(mask)
+        val tipId = tips?.save(mask.width, mask.height, mask.alpha) ?: return brush
+        return brush.copy(adjustment = brush.adjustment.copy(dynamics = BrushDynamics(bitmapTipId = tipId)))
     }
 
     /** Décode le format binaire GIMP Brush (`.gbr`, version 1 ou 2, niveaux de gris 1 o ou RGBA 4 o). */

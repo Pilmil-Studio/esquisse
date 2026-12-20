@@ -97,8 +97,6 @@ data class CarnetMeta(
     }
 }
 
-data class LayerFolder(val id: String, val name: String, val layerIds: List<Int>, val hidden: Boolean = false)
-
 internal fun List<LayerFolder>.groupHiddenLayerIds(): IntArray =
     asSequence().filter { it.hidden }.flatMap { it.layerIds.asSequence() }.toList().toIntArray()
 

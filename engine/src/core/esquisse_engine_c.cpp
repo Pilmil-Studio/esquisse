@@ -511,6 +511,80 @@ int es_adjust_commit(es_engine* e, const es_adjust* a) {
     return guardCall(e, [copy](esquisse::Engine& eng) { return eng.adjustCommit(copy); });
 }
 
+int es_stroke_begin_dynamics(es_engine* e, int brush, float base_radius, uint32_t color, float opacity,
+                             uint64_t seed, const float view_screen_to_canvas[9], const es_raw_sample* first,
+                             const es_brush_overrides* overrides, float wet_pickup,
+                             const es_brush_dynamics* dynamics) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.beginStroke(brush, base_radius, color, opacity, seed, view_screen_to_canvas, first, overrides,
+                               wet_pickup, dynamics);
+    });
+}
+
+int es_brush_tip_register(es_engine* e, int tip_id, const uint8_t* alpha, int w, int h) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.registerBrushTip(tip_id, alpha, w, h); });
+}
+
+int es_adjust_preview(es_engine* e, const es_adjust_v2* a) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.adjustPreview(a); });
+}
+
+int es_adjust_v2_commit(es_engine* e, const es_adjust_v2* a) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.adjustV2Commit(a); });
+}
+
+int es_adjust_layer_add(es_engine* e, int parent_id, int index_in_parent, const es_adjust_v2* a) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.adjustLayerAdd(parent_id, index_in_parent, a); });
+}
+
+int es_adjust_layer_set(es_engine* e, int id, const es_adjust_v2* a) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.adjustLayerSet(id, a); });
+}
+
+int es_adjust_layer_get(es_engine* e, int id, es_adjust_v2* out) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.adjustLayerGet(id, out); });
+}
+
+int es_clone_set_source(es_engine* e, float src_x, float src_y, int layer_id, int aligned) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.setCloneSource(src_x, src_y, layer_id, aligned != 0); });
+}
+
+int es_clone_clear_source(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.clearCloneSource(); });
+}
+
+int es_set_tileable_preview(es_engine* e, int enabled) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.setTileablePreview(enabled != 0); });
+}
+
+int es_canvas_crop(es_engine* e, int x, int y, int width, int height) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.canvasCrop(x, y, width, height); });
+}
+
+int es_canvas_resize(es_engine* e, int new_width, int new_height, int anchor, int resample) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.canvasResize(new_width, new_height, anchor, resample); });
+}
+
+int es_canvas_transform(es_engine* e, int op) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.canvasTransform(op); });
+}
+
+int es_selection_expand(es_engine* e, float delta_px) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.selectionExpand(delta_px); });
+}
+
+int es_text_layer_add(es_engine* e, int parent_id, int index_in_parent, const es_text_layer_info* info) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.textLayerAdd(parent_id, index_in_parent, info); });
+}
+
+int es_text_layer_update(es_engine* e, int id, const es_text_layer_info* info) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.textLayerUpdate(id, info); });
+}
+
+int es_text_layer_get(es_engine* e, int id, es_text_layer_info* out) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.textLayerGet(id, out); });
+}
+
 int es_set_perspective_guides(es_engine* e, int vp_count, const float* vp_xy, int snap) {
     return guardCall(e, [=](esquisse::Engine& eng) {
         return eng.setPerspectiveGuides(vp_count, vp_xy, snap != 0);

@@ -377,11 +377,32 @@ TEST(StateCompatTest, V3IsNeverWrittenAgain) {
     EXPECT_EQ(back.tree_repairs, 0u);
 }
 
+TEST(StateCompatTest, CloneSourceAndLayerCounterForceVersion6AndRoundTrip) {
+    DocState state = loadFixtureState("doc_v3_masque");
+    state.has_clone_source = true;
+    state.clone_src_x = 12.5f;
+    state.clone_src_y = -3.0f;
+    state.clone_layer_id = 2;
+    state.clone_aligned = false;
+    state.clone_offset_set = true;
+    state.clone_offset_x = 40.0f;
+    state.clone_offset_y = -7.25f;
+    state.next_layer_id = 41;
+    const std::vector<std::uint8_t> bytes = serializeDocState(state);
+    ASSERT_FALSE(bytes.empty());
+    EXPECT_EQ(bytes[0], kDocStateVersionWithAdjustFull);
+    DocState back;
+    ASSERT_EQ(deserializeDocState(bytes.data(), bytes.size(), back), DocStatus::Ok);
+    EXPECT_EQ(back, state);
+    EXPECT_TRUE(back.has_clone_source);
+    EXPECT_EQ(back.next_layer_id, 41u);
+}
+
 TEST(StateCompatTest, VersionAboveTheSupportedOneIsRefusedWithoutPartialRead) {
     std::vector<std::uint8_t> bytes = readFile(fixtureDir("doc_v3_masque") + "/state.bin");
     ASSERT_GT(bytes.size(), 8u);
-    // Version 5 avec un CRC valide : refusée comme version non gérée, et l'état de sortie reste intact.
-    bytes[0] = 5;
+    // Version 7 (la plus haute lue est la 6) avec un CRC valide : refusée comme version non gérée, et l'état de sortie reste intact.
+    bytes[0] = 7;
     detail::encodeU32Le(bytes.data() + bytes.size() - 4, crc32(bytes.data(), bytes.size() - 4));
     DocState out;
     out.seq = 424242;

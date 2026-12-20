@@ -35,6 +35,11 @@ enum class RecordType : std::uint8_t {
     TRANSFORM_MESH = 19,
     TEXT = 20,
     LIQUIFY = 21,
+    ADJUST_V2 = 22,
+    TEXT_LAYER = 23,
+    CANVAS_OP = 24,
+    CLONE_SOURCE = 25,
+    ADJUST_LAYER = 26,
 };
 
 bool isValidRecordType(std::uint8_t raw);

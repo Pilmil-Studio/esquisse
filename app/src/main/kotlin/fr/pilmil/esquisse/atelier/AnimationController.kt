@@ -11,6 +11,7 @@ import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
 import fr.pilmil.esquisse.engine.EngineLayer
 import fr.pilmil.esquisse.engine.EsquisseConstants
+import fr.pilmil.esquisse.library.LibraryRepository
 import fr.pilmil.esquisse.timelapse.TimelapseEncoder
 import fr.pilmil.esquisse.timelapse.TimelapseFrameSource
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +36,7 @@ class AnimationController(
     private val atelier: AtelierController,
     private val view: EsquisseCanvasView,
     private val onPersist: (mode: Boolean, fps: Int, bgLayerId: Int) -> Unit = { _, _, _ -> },
+    private val sheetDir: File? = null,
 ) {
     var active by mutableStateOf(false)
         private set
@@ -45,6 +47,8 @@ class AnimationController(
     var onionNext by mutableStateOf(true)
     var isPlaying by mutableStateOf(false)
     var bgLayerId by mutableIntStateOf(-1)
+        private set
+    var holdFrames by mutableStateOf<Map<Int, Int>>(emptyMap())
         private set
 
     // Cache LRU borné à 12 Mo d'images composées à la taille d'aperçu pour une lecture fluide à 12 ips.
@@ -58,6 +62,9 @@ class AnimationController(
 
     fun open(initialFps: Int? = null, initialBgLayerId: Int? = null) {
         if (initialFps != null) fps = initialFps.coerceIn(MIN_FPS, MAX_FPS)
+        if (sheetDir != null) {
+            holdFrames = LibraryRepository(context.filesDir).readFeuilletAnimationHolds(sheetDir)
+        }
         val all = atelier.layers
         if (initialBgLayerId != null && (initialBgLayerId < 0 || all.any { it.id == initialBgLayerId })) {
             bgLayerId = initialBgLayerId
@@ -103,6 +110,24 @@ class AnimationController(
         syncEngine()
     }
 
+    fun holdFor(layerId: Int): Int = AnimationHoldMath.holdFor(layerId, holdFrames)
+
+    fun setFrameHold(layerId: Int, count: Int) {
+        val updated = AnimationHoldMath.withHold(holdFrames, layerId, count)
+        if (updated == holdFrames) return
+        holdFrames = updated
+        if (sheetDir != null) {
+            LibraryRepository(context.filesDir).saveFeuilletAnimationHolds(sheetDir, updated)
+        }
+    }
+
+    fun totalTicks(): Int = AnimationHoldMath.totalTicks(frameLayers().map { it.id }, holdFrames)
+
+    fun tickToLayerIndex(tick: Int): Int = AnimationHoldMath.tickToLayerIndex(tick, frameLayers().map { it.id }, holdFrames)
+
+    /** Durée d'affichage (ms) d'une image compte tenu du nombre d'ips et de son maintien. */
+    fun frameDelayMs(layerId: Int): Long = AnimationHoldMath.frameDelayMs(fps, holdFor(layerId))
+
     fun toggleOnionPrev() {
         onionPrev = !onionPrev
         syncEngine()
@@ -125,6 +150,13 @@ class AnimationController(
             if (newId > 0) {
                 atelier.refreshLayers()
                 invalidateCache()
+                val updatedHolds = AnimationHoldMath.withHold(holdFrames, target.id, AnimationHoldMath.DEFAULT_HOLD)
+                if (updatedHolds != holdFrames) {
+                    holdFrames = updatedHolds
+                    if (sheetDir != null) {
+                        LibraryRepository(context.filesDir).saveFeuilletAnimationHolds(sheetDir, updatedHolds)
+                    }
+                }
                 view.post {
                     currentIndex = frameLayers().indexOfFirst { it.id == newId }.coerceAtLeast(0)
                     syncEngine()
@@ -141,6 +173,13 @@ class AnimationController(
             if (e.layerRemove(target.id) == EsquisseConstants.ES_OK) {
                 atelier.refreshLayers()
                 invalidateCache()
+                val updatedHolds = AnimationHoldMath.withHold(holdFrames, target.id, AnimationHoldMath.DEFAULT_HOLD)
+                if (updatedHolds != holdFrames) {
+                    holdFrames = updatedHolds
+                    if (sheetDir != null) {
+                        LibraryRepository(context.filesDir).saveFeuilletAnimationHolds(sheetDir, updatedHolds)
+                    }
+                }
                 view.post {
                     currentIndex = currentIndex.coerceIn(0, max(0, frameLayers().lastIndex))
                     syncEngine()
@@ -216,7 +255,7 @@ class AnimationController(
             onDone(null, EsquisseConstants.ES_ERR_STATE)
             return
         }
-        val ids = frames.map { it.id }.toIntArray()
+        val ids = AnimationHoldMath.expandFrameIds(frames.map { it.id }, holdFrames).toIntArray()
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val out = File(dir, "esquisse_anim_${System.currentTimeMillis()}.gif")
         scope.launch(Dispatchers.IO) {
@@ -237,7 +276,7 @@ class AnimationController(
             onDone(null, EsquisseConstants.ES_ERR_STATE)
             return
         }
-        val ids = frames.map { it.id }
+        val ids = AnimationHoldMath.expandFrameIds(frames.map { it.id }, holdFrames)
         val animFps = fps.coerceIn(MIN_FPS, MAX_FPS)
         scope.launch(Dispatchers.IO) {
             var file: File? = null
@@ -247,27 +286,37 @@ class AnimationController(
                     override var width: Int = 0
                     override var height: Int = 0
                     private var idx = 0
-                    private var firstBuf: ByteArray? = null
+                    private var lastLayerId = -1
+                    private var cachedBuf: ByteArray? = null
 
                     fun prepare(): Boolean {
                         val raw = ByteArray(EXPORT_MAX_SIDE * EXPORT_MAX_SIDE * 4)
                         val dims = renderFrameBlocking(ids[0], raw) ?: return false
                         width = dims.first
                         height = dims.second
-                        firstBuf = raw.copyOf(width * height * 4)
-                        idx = 1
+                        lastLayerId = ids[0]
+                        cachedBuf = raw.copyOf(width * height * 4)
+                        idx = 0
                         return true
                     }
 
                     override fun next(out: ByteArray): Boolean {
-                        firstBuf?.let {
-                            System.arraycopy(it, 0, out, 0, minOf(it.size, out.size))
-                            firstBuf = null
+                        if (idx >= ids.size) return false
+                        val targetId = ids[idx++]
+                        val prevBuf = cachedBuf
+                        if (targetId == lastLayerId && prevBuf != null) {
+                            System.arraycopy(prevBuf, 0, out, 0, minOf(prevBuf.size, out.size))
                             return true
                         }
-                        if (idx >= ids.size) return false
-                        val dims = renderFrameBlocking(ids[idx++], out) ?: return false
-                        return dims.first == width && dims.second == height
+                        val dims = renderFrameBlocking(targetId, out) ?: return false
+                        if (dims.first != width || dims.second != height) return false
+                        lastLayerId = targetId
+                        val byteCount = width * height * 4
+                        if (cachedBuf == null || cachedBuf!!.size != byteCount) {
+                            cachedBuf = ByteArray(byteCount)
+                        }
+                        System.arraycopy(out, 0, cachedBuf!!, 0, minOf(byteCount, out.size))
+                        return true
                     }
 
                     private fun renderFrameBlocking(layerId: Int, out: ByteArray): Pair<Int, Int>? {
@@ -316,7 +365,61 @@ class AnimationController(
         const val MIN_FPS = 4
         const val MAX_FPS = 24
         const val DEFAULT_FPS = 12
+        const val MIN_HOLD = AnimationHoldMath.MIN_HOLD
+        const val MAX_HOLD = AnimationHoldMath.MAX_HOLD
+        const val DEFAULT_HOLD = AnimationHoldMath.DEFAULT_HOLD
         private const val EXPORT_MAX_SIDE = 720
         private const val MAX_CACHE_BYTES = 12 * 1024 * 1024
+    }
+}
+
+/** Calculs purs de durée de maintien par image (testables sur JVM sans contexte Android). */
+object AnimationHoldMath {
+    const val MIN_HOLD = 1
+    const val MAX_HOLD = 24
+    const val DEFAULT_HOLD = 1
+
+    fun holdFor(layerId: Int, holds: Map<Int, Int>): Int =
+        holds[layerId]?.coerceIn(MIN_HOLD, MAX_HOLD) ?: DEFAULT_HOLD
+
+    fun withHold(holds: Map<Int, Int>, layerId: Int, count: Int): Map<Int, Int> {
+        val clamped = count.coerceIn(MIN_HOLD, MAX_HOLD)
+        val next = holds.toMutableMap()
+        if (clamped <= DEFAULT_HOLD) {
+            next.remove(layerId)
+        } else {
+            next[layerId] = clamped
+        }
+        return next
+    }
+
+    fun totalTicks(frameIds: List<Int>, holds: Map<Int, Int>): Int =
+        frameIds.sumOf { holdFor(it, holds) }
+
+    fun tickToLayerIndex(tick: Int, frameIds: List<Int>, holds: Map<Int, Int>): Int {
+        if (frameIds.isEmpty()) return 0
+        val total = totalTicks(frameIds, holds)
+        if (total <= 0) return 0
+        val wrapped = ((tick % total) + total) % total
+        var acc = 0
+        for (i in frameIds.indices) {
+            acc += holdFor(frameIds[i], holds)
+            if (wrapped < acc) return i
+        }
+        return frameIds.lastIndex
+    }
+
+    fun expandFrameIds(frameIds: List<Int>, holds: Map<Int, Int>): List<Int> {
+        if (frameIds.isEmpty()) return emptyList()
+        val out = ArrayList<Int>(totalTicks(frameIds, holds))
+        for (id in frameIds) {
+            repeat(holdFor(id, holds)) { out.add(id) }
+        }
+        return out
+    }
+
+    fun frameDelayMs(fps: Int, holdCount: Int): Long {
+        val baseMs = (1000L / fps.coerceIn(AnimationController.MIN_FPS, AnimationController.MAX_FPS)).coerceAtLeast(30L)
+        return baseMs * holdCount.coerceIn(MIN_HOLD, MAX_HOLD)
     }
 }

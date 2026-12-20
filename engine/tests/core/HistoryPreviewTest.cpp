@@ -81,7 +81,9 @@ TEST(HistoryPreviewTest, WetPickupIsLocalAndWritesTheEffectiveStrengthToTheJourn
     EXPECT_FLOAT_EQ(strengths[0], 0.f);
     EXPECT_GT(strengths[1], 0.5f);
     EXPECT_FLOAT_EQ(strengths[2], 0.f);
-    EXPECT_FLOAT_EQ(strengths[3], 0.f);
+    // Plus de 3 s après : le facteur de séchage en session est nul, mais l'humidité des tuiles du rendu (persistante,
+    // elle ne sèche que par les traits secs) est encore reprise.
+    EXPECT_GT(strengths[3], 0.f);
 }
 
 TEST(HistoryPreviewTest, IncrementalMatchesReferenceAndIsFaster) {

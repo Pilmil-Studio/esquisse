@@ -30,7 +30,8 @@ struct Dab {
     // demi-petit axe = radius * aspect. Les couches GPU lisent angle et aspect à la suite de flow (offsets 16 et 20).
     float aspect = 1.0f;
     std::uint8_t tipShape = 0; // 0=Circle, 1=FlatBristles, 2=SquarePastel, 3=DryBrush (après aspect)
-    std::uint8_t pad_[3]{};
+    // Gigue de couleur H/S/L tirée par tampon (int8 signé en octet, valeur/127 dans [-1, 1]) ; 0 = pas de gigue.
+    std::uint8_t colourJitter[3]{};
 };
 
 /**
@@ -95,6 +96,17 @@ struct BrushParams {
     float fixedAngle = 0.0f;        // angle fixe en radians quand fixedAspect < 1
     float mixRatio = 0.0f;          // part de mélange sous-jacent après dépôt (gouache : ~0.15)
     TipShape tipShape = TipShape::Circle;
+    // Dynamique étendue (Jalon 4/5) : valeurs par défaut rétrocompatibles avec les journaux v1..v7.
+    float hueJitter = 0.0f;
+    float satJitter = 0.0f;
+    float lightJitter = 0.0f;
+    float opacityJitter = 0.0f;
+    float contourNoise = 0.0f;
+    std::int32_t dualTipShape = -1; // < 0 = aucun
+    float dualTipScale = 1.0f;
+    float dualTipStrength = 0.0f;
+    float pressureGamma = 1.0f;
+    std::int32_t bitmapTipId = -1;  // < 0 = aucun
 };
 
 enum class BrushPreset {
@@ -115,6 +127,7 @@ enum class BrushPreset {
     Calligraphy = 14,
     KneadedEraser = 15,
     Splatter = 16,
+    Clone = 17,
 };
 
 BrushParams presetParams(BrushPreset p) noexcept;

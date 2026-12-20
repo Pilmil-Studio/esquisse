@@ -135,7 +135,9 @@ import fr.pilmil.esquisse.atelier.WorkspaceMode
 import fr.pilmil.esquisse.atelier.onExitAtelier
 import fr.pilmil.esquisse.brush.BrushCatalog
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
+import fr.pilmil.esquisse.engine.CloneSourceMode
 import fr.pilmil.esquisse.engine.DeviceProfile
+import fr.pilmil.esquisse.engine.EngineExtras
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.backup.JournalArchiveFormat
 import fr.pilmil.esquisse.color.GplPalette
@@ -148,6 +150,7 @@ import fr.pilmil.esquisse.input.ViewTransform
 import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.prefs.BrushAdjustment
 import fr.pilmil.esquisse.prefs.BrushTipImporter
+import fr.pilmil.esquisse.prefs.BrushTipStore
 import fr.pilmil.esquisse.prefs.CustomBrush
 import fr.pilmil.esquisse.prefs.CustomBrushStore
 import fr.pilmil.esquisse.prefs.GestureProfiles
@@ -269,6 +272,7 @@ fun SketchScreen(
     LaunchedEffect(activeBrush, isEraserSelected) { callbacks.onActiveToolChange(activeBrush, isEraserSelected) }
 
     val customBrushStore = remember(context) { CustomBrushStore(File(context.filesDir, "brushes.json")) }
+    val brushTipStore = remember(context) { BrushTipStore(File(context.filesDir, "brush-tips")) }
     var customBrushes by remember { mutableStateOf(customBrushStore.loadAll()) }
     val localBrushAdjustments = remember { mutableStateMapOf<Int, BrushAdjustment>() }
     LaunchedEffect(preferences.brushAdjustments) {
@@ -548,11 +552,15 @@ fun SketchScreen(
         activeCustomBrush?.basePresetId ?: activeExtendedBrush?.basePresetId ?: activeBrush
     }
     canvasView.eraserBrushType = eraserVariantId
-    canvasView.brushOverrides = if (isEraserSelected && !isFreeSketch) {
+    val activeAdjustment = if (isEraserSelected && !isFreeSketch) {
         null
     } else {
-        (activeCustomBrush?.adjustment ?: activeExtendedBrush?.adjustment ?: localBrushAdjustments[activeBrush])?.toOverrides()
+        activeCustomBrush?.adjustment ?: activeExtendedBrush?.adjustment ?: localBrushAdjustments[activeBrush]
     }
+    canvasView.brushOverrides = activeAdjustment?.toOverrides()
+    canvasView.brushDynamics = activeAdjustment?.toDynamics()
+    val activeTipId = activeAdjustment?.dynamics?.bitmapTipId ?: -1
+    canvasView.brushTip = remember(activeTipId) { if (activeTipId >= 0) brushTipStore.load(activeTipId) else null }
     canvasView.brushRadiusPx = radiusPx
     canvasView.brushOpacity = opacity
     canvasView.brushColorArgb = selectedColor
@@ -581,6 +589,15 @@ fun SketchScreen(
         }
     }
     controller.onMessage = { showToast(it) }
+    val cloning = controller.studio.cloneActive && !isEraserSelected && !isFreeSketch
+    canvasView.cloneSource = if (cloning) CloneSourceMode(controller.activeLayerId, controller.studio.cloneAligned) else null
+    if (cloning) {
+        canvasView.brushType = EngineExtras.BRUSH_CLONE
+        canvasView.brushOverrides = null
+        canvasView.brushDynamics = null
+        canvasView.brushTip = null
+    }
+    canvasView.onCloneSourceSet = { controller.studio.onCloneSourceResult(it) }
     val labelUndo = stringResource(R.string.action_undo)
     controller.onSuccess = { text, undoable ->
         haptic.confirm()
@@ -695,6 +712,10 @@ fun SketchScreen(
     var quickMenuOpen by remember { mutableStateOf(false) }
     var layersRequest by remember { mutableIntStateOf(0) }
     var textTool by remember { mutableStateOf(TextToolState()) }
+    controller.studio.onEditText = { id, info ->
+        activePopover = ActivePopover.NONE
+        textTool = TextToolState.editing(id, info)
+    }
     var pickerLayerOnly by rememberSaveable { mutableStateOf(false) }
     canvasView.pickerLayerOnly = pickerLayerOnly
     var shapeGuide by remember {
@@ -1175,6 +1196,12 @@ fun SketchScreen(
         canvasView.captureThumbnail(maxSide = 512) { bmp ->
             callbacks.onBackToGallery(bmp)
         }
+    }
+
+    val msgCanvasResized = stringResource(R.string.canvas_op_resized_reopen)
+    controller.studio.onCanvasResized = {
+        showToast(msgCanvasResized)
+        exitToGallery()
     }
 
     BackHandler(enabled = !isFreeSketch) {
@@ -2109,7 +2136,7 @@ fun SketchScreen(
                                 }.getOrNull()
                                 val decoded = bytes?.let {
                                     CustomBrushStore.decodeEsqBrush(it.toString(Charsets.UTF_8))
-                                        ?: BrushTipImporter.importFromBytes(it, uri.lastPathSegment ?: "tip")
+                                        ?: BrushTipImporter.importFromBytes(it, uri.lastPathSegment ?: "tip", brushTipStore)
                                 }
                                 withContext(Dispatchers.Main) {
                                     if (decoded == null) {
@@ -2213,6 +2240,10 @@ fun SketchScreen(
                                         },
                                         onDeleteCustomBrush = { custom ->
                                             customBrushes = customBrushStore.delete(custom.id)
+                                            val tipId = custom.adjustment.dynamics?.bitmapTipId ?: -1
+                                            if (tipId >= 0 && customBrushes.none { it.adjustment.dynamics?.bitmapTipId == tipId }) {
+                                                brushTipStore.delete(tipId)
+                                            }
                                             if (activeCustomBrushId == custom.id) {
                                                 activeCustomBrushId = null
                                             }
@@ -2790,21 +2821,26 @@ fun SketchScreen(
             TextToolBar(
                 state = textTool,
                 onChange = { textTool = it },
-                onCancel = { textTool = textTool.copy(active = false) },
+                onCancel = { textTool = textTool.copy(active = false, editingLayerId = -1, argb = null) },
                 onApply = {
-                    val spec = TEXT_FONTS.getOrElse(textTool.fontIndex) { TEXT_FONTS[0] }
-                    controller.renderText(
-                        fontAssetName = spec.assetName,
-                        text = textTool.text,
-                        x = textTool.canvasX,
-                        y = textTool.canvasY,
-                        fontPx = textTool.fontSizePx,
-                        argb = selectedColor,
-                        align = textTool.align,
-                        angleDeg = textTool.angleDeg,
-                        newLayer = textTool.newLayer,
-                    )
-                    textTool = textTool.copy(active = false, text = "")
+                    val tool = textTool
+                    when {
+                        tool.editingLayerId >= 0 ->
+                            controller.studio.updateTextLayer(tool.editingLayerId, tool.toLayerInfo(selectedColor))
+                        tool.editable -> controller.studio.addTextLayer(tool.toLayerInfo(selectedColor))
+                        else -> controller.renderText(
+                            fontAssetName = tool.fontId,
+                            text = tool.text,
+                            x = tool.canvasX,
+                            y = tool.canvasY,
+                            fontPx = tool.fontSizePx,
+                            argb = selectedColor,
+                            align = tool.align,
+                            angleDeg = tool.angleDeg,
+                            newLayer = tool.newLayer,
+                        )
+                    }
+                    textTool = textTool.copy(active = false, text = "", editingLayerId = -1, argb = null)
                 },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)

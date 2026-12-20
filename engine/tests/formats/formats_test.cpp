@@ -1092,6 +1092,80 @@ TEST(FormatsOraTest, DepthBeyondReceiverLimitIsFlattenedAndBadTreesRejected) {
     EXPECT_FALSE(exportOra(8, 8, bad, rejected).ok);
 }
 
+TEST(FormatsOraTest, PaperMetadataRoundtripPreservesLayerPixels) {
+    constexpr int W = 16;
+    constexpr int H = 16;
+    MemoryTileCanvas img(W, H);
+    img.fillRectStraight(2, 3, 6, 5, 180, 90, 45, 200);
+
+    OraDocument doc;
+    doc.canvasWidth = W;
+    doc.canvasHeight = H;
+    doc.paper.present = true;
+    doc.paper.colorArgb = 0xFFEFE6D5u;
+    doc.paper.grainId = "watercolor";
+    doc.paper.grainStrength = 0.085f;
+
+    std::vector<OraLayerExport> layers = {oraLayer("Trait", &img)};
+    MemoryByteSink sink;
+    const FormatStatus expSt = exportOra(doc, layers, sink);
+    ASSERT_TRUE(expSt.ok) << expSt.message;
+
+    const std::string xml = readOraText(sink.data(), "stack.xml");
+    EXPECT_NE(xml.find("esquisse:paper-color=\"#FFEFE6D5\""), std::string::npos);
+    EXPECT_NE(xml.find("esquisse:paper-grain=\"watercolor\""), std::string::npos);
+    EXPECT_NE(xml.find("esquisse:paper-strength=\"0.085\""), std::string::npos);
+
+    class PaperReceiver final : public OraLayerReceiver {
+    public:
+        void onCanvasSize(int w, int h) override { canvas = std::make_unique<MemoryTileCanvas>(w, h); }
+        void onPaper(const OraPaper& p) override {
+            paperCalled = true;
+            paper = p;
+        }
+        TileSink* beginLayer(const OraLayerImport& meta) override {
+            layerNames.push_back(meta.name);
+            return canvas.get();
+        }
+        bool paperCalled = false;
+        OraPaper paper;
+        std::vector<std::string> layerNames;
+        std::unique_ptr<MemoryTileCanvas> canvas;
+    } rec;
+
+    OraDocument importedDoc;
+    MemoryByteSource src(sink.data());
+    const FormatStatus impSt = importOra(src, rec, &importedDoc);
+    ASSERT_TRUE(impSt.ok) << impSt.message;
+
+    EXPECT_TRUE(rec.paperCalled);
+    EXPECT_TRUE(importedDoc.paper.present);
+    EXPECT_EQ(importedDoc.paper.colorArgb, 0xFFEFE6D5u);
+    EXPECT_EQ(importedDoc.paper.grainId, "watercolor");
+    EXPECT_NEAR(importedDoc.paper.grainStrength, 0.085f, 1e-4f);
+    EXPECT_EQ(rec.paper.colorArgb, importedDoc.paper.colorArgb);
+    EXPECT_EQ(rec.paper.grainId, importedDoc.paper.grainId);
+    EXPECT_NEAR(rec.paper.grainStrength, importedDoc.paper.grainStrength, 1e-4f);
+
+    ASSERT_EQ(rec.layerNames.size(), 1u);
+    EXPECT_EQ(rec.layerNames[0], "Trait");
+    ASSERT_NE(rec.canvas, nullptr);
+    EXPECT_EQ(rec.canvas->getPremulPixel(4, 5), img.getPremulPixel(4, 5));
+    EXPECT_EQ(rec.canvas->getPremulPixel(0, 0), img.getPremulPixel(0, 0));
+
+    // Sans papier renseigné, aucun attribut esquisse:paper-* n'est écrit ni lu.
+    MemoryByteSink noPaperSink;
+    ASSERT_TRUE(exportOra(W, H, layers, noPaperSink).ok);
+    EXPECT_EQ(readOraText(noPaperSink.data(), "stack.xml").find("esquisse:paper-"), std::string::npos);
+
+    PaperReceiver noPaperRec;
+    OraDocument noPaperDoc;
+    MemoryByteSource noPaperSrc(noPaperSink.data());
+    ASSERT_TRUE(importOra(noPaperSrc, noPaperRec, &noPaperDoc).ok);
+    EXPECT_FALSE(noPaperRec.paperCalled);
+    EXPECT_FALSE(noPaperDoc.paper.present);
+}
+
 // --- PSD : groupes et masques ------------------------------------------------------------------
 
 PsdLayerExport psdLayer(const std::string& name, int parent, float opacity, FileBlendMode mode,

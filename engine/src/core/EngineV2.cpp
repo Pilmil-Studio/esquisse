@@ -459,6 +459,8 @@ bool isCompletedStepRecord(RecordType t, bool& inStroke) noexcept {
     case RecordType::GRADIENT:
     case RecordType::PATTERN:
     case RecordType::TRANSFORM_MESH:
+    case RecordType::TEXT:
+    case RecordType::LIQUIFY:   // même liste que HistoryPreview::completesStep
         inStroke = false;
         return true;
     default:
@@ -962,6 +964,10 @@ void Engine::composeTileRowsWithScratch(int tx, int ty, int ly0, int ly1,
         }
         const std::uint8_t opByte = pixel_math::floatToByte(std::clamp(layer.opacity * opacityMul, 0.0f, 1.0f));
         if (opByte == 0u) {
+            continue;
+        }
+        if (layer.kind == ES_NODE_ADJUSTMENT) {
+            applyAdjustLayerToTileRange(layer, tx, ty, pStart, pEnd, outPremul, layerTile.data(), nullptr);
             continue;
         }
 
@@ -2502,7 +2508,14 @@ int Engine::exportOra(const char* path) {
     if (!sink.isOpen()) {
         return ES_ERR_IO;
     }
-    const formats::FormatStatus st = formats::exportOra(cw, ch, oraLayers, sink);
+    formats::OraDocument doc;
+    doc.canvasWidth = cw;
+    doc.canvasHeight = ch;
+    doc.paper.colorArgb = presentOptions_.paperColor;
+    doc.paper.grainStrength = presentOptions_.paperGrain;
+    doc.paper.present = true;
+
+    const formats::FormatStatus st = formats::exportOra(doc, oraLayers, sink);
     if (!st.ok) {
         return formatErrorToEs(st.error);
     }
@@ -2983,7 +2996,8 @@ int Engine::importDocument(const char* srcPath, const char* destDir, int canvasM
         std::vector<std::uint8_t> compressScratch_;
     } receiver(destDir, canvasMaxSide);
 
-    formats::FormatStatus st = isOra ? formats::importOra(src, receiver)
+    formats::OraDocument oraDoc;
+    formats::FormatStatus st = isOra ? formats::importOra(src, receiver, &oraDoc)
                                      : formats::importPsd(src, receiver);
     if (!st.ok) {
         return formatErrorToEs(st.error);
@@ -4736,7 +4750,7 @@ int Engine::executeAdjustColor(const AdjustColorRecord& rec, bool updateBackend)
     SelectionMaskCache selCache(rec.selection);
     const CanvasRect selBounds = rec.selection.whole
         ? CanvasRect{0, 0, cw, ch}
-        : esquisse::selectionBounds(rec.selection, cw, ch);
+        : esquisse::selectionCoverageBounds(rec.selection, cw, ch);
     if (selBounds.empty()) {
         return ES_OK;
     }
@@ -5102,7 +5116,7 @@ int Engine::executeGradient(const GradientRecord& rec, bool updateBackend) {
     SelectionMaskCache selCache(rec.selection);
     const CanvasRect bounds = rec.selection.whole
         ? CanvasRect{0, 0, cw, ch}
-        : esquisse::selectionBounds(rec.selection, cw, ch);
+        : esquisse::selectionCoverageBounds(rec.selection, cw, ch);
     if (bounds.empty()) {
         return ES_OK;
     }
@@ -5209,7 +5223,7 @@ int Engine::executePattern(const PatternRecord& rec, bool updateBackend) {
     SelectionMaskCache selCache(rec.selection);
     const CanvasRect bounds = rec.selection.whole
         ? CanvasRect{0, 0, cw, ch}
-        : esquisse::selectionBounds(rec.selection, cw, ch);
+        : esquisse::selectionCoverageBounds(rec.selection, cw, ch);
     if (bounds.empty()) {
         return ES_OK;
     }
@@ -5752,6 +5766,10 @@ void Engine::composeLeaf(ComposeJob& job, int index, std::uint8_t* acc, float op
     const std::uint8_t opByte =
         pixel_math::floatToByte(std::clamp(layer.opacity * animOpacity * opacityMul, 0.0f, 1.0f));
     if (opByte == 0u || layer.opacity <= 0.0f) {
+        return;
+    }
+    if (layer.kind == ES_NODE_ADJUSTMENT) {
+        applyAdjustLayerToTileRange(layer, job.tx, job.ty, job.pStart, job.pEnd, acc, job.layerTile, nullptr);
         return;
     }
     const std::uint16_t utx = static_cast<std::uint16_t>(job.tx);

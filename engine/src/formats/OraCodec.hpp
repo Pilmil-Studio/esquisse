@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -55,11 +56,27 @@ struct OraGroupImport {
     FileBlendMode blendMode = FileBlendMode::PassThrough;
 };
 
+/// Métadonnées de papier d'un document OpenRaster (attributs `esquisse:paper-*` sur la pile racine).
+struct OraPaper {
+    std::uint32_t colorArgb = 0xFFF7F4EEu;
+    std::string grainId;
+    float grainStrength = 0.0f;
+    bool present = false;
+};
+
+/// Métadonnées d'un document OpenRaster exporté ou importé.
+struct OraDocument {
+    int canvasWidth = 0;
+    int canvasHeight = 0;
+    OraPaper paper;
+};
+
 /// Récepteur en flux des calques lors de l'import OpenRaster.
 class OraLayerReceiver {
 public:
     virtual ~OraLayerReceiver() = default;
     virtual void onCanvasSize(int /*width*/, int /*height*/) {}
+    virtual void onPaper(const OraPaper& /*paper*/) {}
     /// Retourne un TileSink* pour recevoir les tuiles du calque (en coordonnées de toile),
     /// ou nullptr pour ignorer les pixels de ce calque.
     virtual TileSink* beginLayer(const OraLayerImport& meta) = 0;
@@ -81,11 +98,19 @@ public:
 /// - `Thumbnails/thumbnail.png` (<= 256 px de côté), réduit pendant le même passage.
 FormatStatus exportOra(int canvasWidth, int canvasHeight,
                        const std::vector<OraLayerExport>& layersBottomToTop,
-                       ByteSink& sink);
+                       ByteSink& sink,
+                       const OraPaper& paper = {});
+
+inline FormatStatus exportOra(const OraDocument& doc,
+                              const std::vector<OraLayerExport>& layersBottomToTop,
+                              ByteSink& sink) {
+    return exportOra(doc.canvasWidth, doc.canvasHeight, layersBottomToTop, sink, doc.paper);
+}
 
 /// Importe un fichier OpenRaster (.ora) en flux.
 /// Les calques sont transmis de bas en haut au récepteur ; les piles imbriquées deviennent des
 /// groupes (voir OraLayerReceiver::maxGroupDepth).
-FormatStatus importOra(ByteSource& source, OraLayerReceiver& receiver);
+FormatStatus importOra(ByteSource& source, OraLayerReceiver& receiver,
+                       OraDocument* outDoc = nullptr);
 
 } // namespace esquisse::formats

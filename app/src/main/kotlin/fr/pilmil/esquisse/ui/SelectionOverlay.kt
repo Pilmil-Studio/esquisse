@@ -65,6 +65,7 @@ import fr.pilmil.esquisse.atelier.SelectionAutoAction
 import fr.pilmil.esquisse.atelier.SelectionController
 import fr.pilmil.esquisse.atelier.SelectionMode
 import fr.pilmil.esquisse.atelier.SelectionShape
+import fr.pilmil.esquisse.engine.EngineExtras
 import fr.pilmil.esquisse.input.ViewTransform
 
 /** Vrai si l'utilisateur a réduit ou coupé les animations du système : les fourmis s'arrêtent alors. */
@@ -371,6 +372,16 @@ fun SelectionBar(controller: SelectionController, modifier: Modifier = Modifier)
                 controller.setSelectionFeather(next)
             }
             BarButton(Icons.Default.Check, stringResource(R.string.sel_done), highlighted = true) { controller.finish() }
+        }
+        SelectionControlsRow {
+            BarButton(
+                Icons.Default.Add, stringResource(R.string.sel_expand),
+                description = stringResource(R.string.sel_expand_cd), enabled = hasSelection,
+            ) { controller.expandSelection(EngineExtras.SELECTION_EXPAND_STEP_PX) }
+            BarButton(
+                Icons.Default.Remove, stringResource(R.string.sel_contract),
+                description = stringResource(R.string.sel_contract_cd), enabled = hasSelection,
+            ) { controller.expandSelection(-EngineExtras.SELECTION_EXPAND_STEP_PX) }
         }
     }
 }

@@ -167,16 +167,8 @@ private:
     std::vector<std::uint8_t> tile_;
 };
 
-// Support complet de la couverture : la boîte des polygones, élargie du rayon du flou quand le contour est progressif
-// (SelectionMask adoucit par un flou boîte de ±ceil(rayon) px, la couverture déborde donc des polygones).
 CanvasRect coverageSupport(const SelectionDesc& desc, int canvasW, int canvasH) {
-    CanvasRect b = esquisse::selectionBounds(desc, canvasW, canvasH);
-    if (desc.whole || desc.invert || b.empty() || desc.featherPx < 0.5f) {
-        return b;
-    }
-    const int pad = std::clamp(static_cast<int>(std::ceil(desc.featherPx)), 1, 32);
-    return intersectRect(CanvasRect{b.x0 - pad, b.y0 - pad, b.x1 + pad, b.y1 + pad},
-                         CanvasRect{0, 0, canvasW, canvasH});
+    return esquisse::selectionCoverageBounds(desc, canvasW, canvasH);
 }
 
 // Couverture de la sélection (et non des pixels) fournie à MeshRenderer pour déformer le voile comme le contenu : un
@@ -287,7 +279,7 @@ void Engine::refreshBackendAfterTileEdits(std::uint32_t layerId, const std::vect
 CanvasRect Engine::computeLiftBox(std::uint32_t layerId, const SelectionDesc& desc, SelectionMaskCache& cache) {
     const int cw = static_cast<int>(cfg_.canvas_w);
     const int ch = static_cast<int>(cfg_.canvas_h);
-    const CanvasRect bounds = esquisse::selectionBounds(desc, cw, ch);
+    const CanvasRect bounds = esquisse::selectionCoverageBounds(desc, cw, ch);
     const TileRange tr = tileRangeOf(bounds);
     CanvasRect box{};
     const std::uint16_t lid = static_cast<std::uint16_t>(layerId);
@@ -318,7 +310,7 @@ int Engine::executeSelectionErase(std::uint32_t layerId, const SelectionDesc& de
     }
     const int cw = static_cast<int>(cfg_.canvas_w);
     const int ch = static_cast<int>(cfg_.canvas_h);
-    const TileRange tr = tileRangeOf(esquisse::selectionBounds(desc, cw, ch));
+    const TileRange tr = tileRangeOf(esquisse::selectionCoverageBounds(desc, cw, ch));
     if (tr.empty()) {
         return ES_OK;
     }
@@ -427,7 +419,7 @@ int Engine::executeSelectionToLayer(std::uint32_t layerId, std::uint32_t newLaye
     nextLayerId_ = std::max(nextLayerId_, newLayerId + 1u);
 
     SelectionMaskCache cache(desc);
-    const TileRange tr = tileRangeOf(esquisse::selectionBounds(desc, cw, ch));
+    const TileRange tr = tileRangeOf(esquisse::selectionCoverageBounds(desc, cw, ch));
     UndoEntry entry;
     entry.layerChange = LayerChange::Remove;
     entry.layerState.id = newLayerId;
@@ -993,6 +985,21 @@ int Engine::selectionFeather(float radiusPx) {
     return ES_OK;
 }
 
+int Engine::selectionExpand(float deltaPx) {
+    if (!docOpen_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    if (!std::isfinite(deltaPx)) {
+        return ES_ERR_ARGUMENT;
+    }
+    if (selection_.whole) {
+        return ES_OK;
+    }
+    selection_.expand(deltaPx);
+    refreshSelectionVeil();
+    return ES_OK;
+}
+
 int Engine::selectionBounds(float outXywh[4]) const {
     if (outXywh == nullptr) {
         return ES_ERR_ARGUMENT;
@@ -1024,7 +1031,7 @@ int Engine::selectionErase() {
     if (idx < 0 || (!maskTarget && layers_[static_cast<std::size_t>(idx)].alpha_lock)) {
         return ES_ERR_STATE;
     }
-    const CanvasRect bounds = esquisse::selectionBounds(selection_, static_cast<int>(cfg_.canvas_w),
+    const CanvasRect bounds = esquisse::selectionCoverageBounds(selection_, static_cast<int>(cfg_.canvas_w),
                                                         static_cast<int>(cfg_.canvas_h));
     if (bounds.empty()) {
         return ES_OK;
@@ -1056,8 +1063,8 @@ int Engine::selectionToNewLayer(bool cut) {
     if (idx < 0 || (cut && layers_[static_cast<std::size_t>(idx)].alpha_lock)) {
         return ES_ERR_STATE;
     }
-    const CanvasRect bounds = esquisse::selectionBounds(selection_, static_cast<int>(cfg_.canvas_w),
-                                                        static_cast<int>(cfg_.canvas_h));
+    const CanvasRect bounds = esquisse::selectionCoverageBounds(selection_, static_cast<int>(cfg_.canvas_w),
+                                                                static_cast<int>(cfg_.canvas_h));
     if (bounds.empty()) {
         return ES_ERR_STATE;
     }

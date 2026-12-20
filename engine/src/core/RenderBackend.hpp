@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "brush/BrushParams.hpp"
+#include "doc/doc_state.hpp"
 
 namespace esquisse {
 
@@ -107,6 +108,9 @@ public:
     virtual void stampWet(const Dab* dabs, int n) = 0;
     // Remet le masque humide à zéro sur ce rectangle (annulation d'un trait provisoire, ou avant de retamponner).
     virtual void clearWet(const CanvasRect& r) = 0;
+    // Le prochain tampon est le premier du trait pour le bruit de contour et le clonage (indice de tampon dans le trait) :
+    // à appeler avant de retamponner tout le trait après clearWet, pour retrouver l'indice du rejeu.
+    virtual void restartStrokeDabCounter() noexcept {}
     // Fusionne le masque humide dans le calque actif sur ce rectangle, avec le style du trait, puis l'efface.
     // Normal : active = active ⊕ (couleur × wet × opacité) ; gomme : active × (1 − wet × opacité).
     virtual void commitWet(const CanvasRect& r) = 0;
@@ -254,6 +258,41 @@ public:
         (void)tx; (void)ty; (void)pixels;
         return false;
     }
+
+    // --- Dynamique étendue, tampons bitmap, clonage, tuile sans couture, mélange humide (Jalon 4/5) ---
+    virtual bool registerBitmapTip(std::int32_t id, const std::uint8_t* alpha, int w, int h) {
+        (void)id; (void)alpha; (void)w; (void)h;
+        return false;
+    }
+    virtual void unregisterBitmapTip(std::int32_t id) { (void)id; }
+    virtual void clearBitmapTips() {}
+    virtual void setExtendedBrushDynamics(const BrushParams& params, std::uint64_t seed = 0) {
+        (void)params; (void)seed;
+    }
+    virtual void setCloneSource(float srcX, float srcY, int layerId, bool aligned) {
+        (void)srcX; (void)srcY; (void)layerId; (void)aligned;
+    }
+    virtual void clearCloneSource() {}
+    // Décalage source - tampon d'un clonage aligné (fixé au premier tampon qui suit la source) : lu pour être persisté,
+    // rendu après la réouverture. Rendu sans clonage : false / sans effet.
+    virtual bool cloneOffset(float& x, float& y) const noexcept { (void)x; (void)y; return false; }
+    virtual void setCloneOffset(float x, float y) noexcept { (void)x; (void)y; }
+    virtual bool hasCloneSource() const noexcept { return false; }
+    virtual void stampClone(const Dab* dabs, int n) { (void)dabs; (void)n; }
+    virtual void setTileablePreview(bool enabled) noexcept { (void)enabled; }
+    virtual bool tileablePreview() const noexcept { return false; }
+    virtual void setActiveLayerId(int layerId) noexcept { (void)layerId; }
+    virtual float sampleWetPickup(int layerId, float x, float y, float radius,
+                                  std::uint32_t* outPickedArgb = nullptr) {
+        (void)layerId; (void)x; (void)y; (void)radius; (void)outPickedArgb;
+        return 0.0f;
+    }
+    virtual void touchWetTile(int layerId, int tx, int ty, float wetness, std::uint32_t pigmentArgb) {
+        (void)layerId; (void)tx; (void)ty; (void)wetness; (void)pigmentArgb;
+    }
+    virtual void dryWetTiles(float decayFactor) { (void)decayFactor; }
+    virtual void clearWetTiles() {}
+    virtual std::vector<WetTileEntry> exportWetTileEntries() const { return {}; }
 
     // --- Affichage --------------------------------------------------------------------------------
     // view : matrice 3×3 ligne par ligne, toile → écran. Compose : fond papier, below, active (+ wet avec le style

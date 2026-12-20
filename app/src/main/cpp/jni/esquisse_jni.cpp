@@ -131,6 +131,130 @@ bool readString(JNIEnv* env, jstring js, std::string& out) {
     return true;
 }
 
+bool readFloats(JNIEnv* env, jfloatArray arr, float* out, jint n) {
+    if (arr == nullptr || env->GetArrayLength(arr) < n) {
+        return false;
+    }
+    env->GetFloatArrayRegion(arr, 0, n, out);
+    return !env->ExceptionCheck();
+}
+
+bool readInts(JNIEnv* env, jintArray arr, jint* out, jint n) {
+    if (arr == nullptr || env->GetArrayLength(arr) < n) {
+        return false;
+    }
+    env->GetIntArrayRegion(arr, 0, n, out);
+    return !env->ExceptionCheck();
+}
+
+// Réglages v2 : floats [teinte, saturation, luminosité, contraste, flou, balance ombres RVB, moyens RVB, hautes RVB,
+// flou de mouvement, angle, flou radial, cx, cy, netteté, grain, trame], luts = 4 x 256 octets (luma, R, V, B),
+// ints = [dégradé actif, couleur 0, couleur 1]. Même disposition que PackedAdjust.kt.
+constexpr jint kAdjustFloats = 22;
+constexpr jint kAdjustInts = 3;
+constexpr jint kLutSize = 256;
+
+bool fillAdjust(JNIEnv* env, jfloatArray floats, jbyteArray luts, jintArray ints, es_adjust_v2& a) {
+    float f[kAdjustFloats];
+    jint n[kAdjustInts];
+    if (!readFloats(env, floats, f, kAdjustFloats) || !readInts(env, ints, n, kAdjustInts) || luts == nullptr ||
+        env->GetArrayLength(luts) < 4 * kLutSize) {
+        return false;
+    }
+    a = es_adjust_v2{};
+    a.struct_size = sizeof(es_adjust_v2);
+    a.hue_deg = f[0];
+    a.saturation = f[1];
+    a.lightness = f[2];
+    a.contrast = f[3];
+    a.blur_px = f[4];
+    for (int i = 0; i < 3; ++i) {
+        a.bal_shadows[i] = f[5 + i];
+        a.bal_midtones[i] = f[8 + i];
+        a.bal_highlights[i] = f[11 + i];
+    }
+    a.motion_blur_px = f[14];
+    a.motion_angle_deg = f[15];
+    a.radial_blur_px = f[16];
+    a.radial_cx = f[17];
+    a.radial_cy = f[18];
+    a.sharpen_amount = f[19];
+    a.grain_amount = f[20];
+    a.halftone_px = f[21];
+    a.gradient_map_enabled = n[0];
+    a.grad_color0 = static_cast<std::uint32_t>(n[1]);
+    a.grad_color1 = static_cast<std::uint32_t>(n[2]);
+    env->GetByteArrayRegion(luts, 0 * kLutSize, kLutSize, reinterpret_cast<jbyte*>(a.curves_luma));
+    env->GetByteArrayRegion(luts, 1 * kLutSize, kLutSize, reinterpret_cast<jbyte*>(a.curves_r));
+    env->GetByteArrayRegion(luts, 2 * kLutSize, kLutSize, reinterpret_cast<jbyte*>(a.curves_g));
+    env->GetByteArrayRegion(luts, 3 * kLutSize, kLutSize, reinterpret_cast<jbyte*>(a.curves_b));
+    return !env->ExceptionCheck();
+}
+
+bool writeAdjust(JNIEnv* env, const es_adjust_v2& a, jfloatArray floats, jbyteArray luts, jintArray ints) {
+    float f[kAdjustFloats] = {a.hue_deg, a.saturation, a.lightness, a.contrast, a.blur_px};
+    for (int i = 0; i < 3; ++i) {
+        f[5 + i] = a.bal_shadows[i];
+        f[8 + i] = a.bal_midtones[i];
+        f[11 + i] = a.bal_highlights[i];
+    }
+    f[14] = a.motion_blur_px;
+    f[15] = a.motion_angle_deg;
+    f[16] = a.radial_blur_px;
+    f[17] = a.radial_cx;
+    f[18] = a.radial_cy;
+    f[19] = a.sharpen_amount;
+    f[20] = a.grain_amount;
+    f[21] = a.halftone_px;
+    const jint n[kAdjustInts] = {a.gradient_map_enabled, static_cast<jint>(a.grad_color0), static_cast<jint>(a.grad_color1)};
+    if (floats == nullptr || ints == nullptr || luts == nullptr || env->GetArrayLength(floats) < kAdjustFloats ||
+        env->GetArrayLength(ints) < kAdjustInts || env->GetArrayLength(luts) < 4 * kLutSize) {
+        return false;
+    }
+    env->SetFloatArrayRegion(floats, 0, kAdjustFloats, f);
+    env->SetIntArrayRegion(ints, 0, kAdjustInts, n);
+    env->SetByteArrayRegion(luts, 0 * kLutSize, kLutSize, reinterpret_cast<const jbyte*>(a.curves_luma));
+    env->SetByteArrayRegion(luts, 1 * kLutSize, kLutSize, reinterpret_cast<const jbyte*>(a.curves_r));
+    env->SetByteArrayRegion(luts, 2 * kLutSize, kLutSize, reinterpret_cast<const jbyte*>(a.curves_g));
+    env->SetByteArrayRegion(luts, 3 * kLutSize, kLutSize, reinterpret_cast<const jbyte*>(a.curves_b));
+    return !env->ExceptionCheck();
+}
+
+// Octets UTF-8 d'un tableau Java -> tampon C terminé par 0 ; false si trop long ou nul.
+template <std::size_t N>
+bool readUtf8(JNIEnv* env, jbyteArray arr, char (&dst)[N]) {
+    if (arr == nullptr) {
+        return false;
+    }
+    const jsize len = env->GetArrayLength(arr);
+    if (len < 0 || static_cast<std::size_t>(len) >= N) {
+        return false;
+    }
+    env->GetByteArrayRegion(arr, 0, len, reinterpret_cast<jbyte*>(dst));
+    dst[len] = '\0';
+    return !env->ExceptionCheck();
+}
+
+// Texte : floats = [x, y, taille, angle], ints = [argb, alignement], octets UTF-8 de la police et du texte.
+bool fillText(
+    JNIEnv* env, jfloatArray floats, jintArray ints, jbyteArray fontId, jbyteArray text, es_text_layer_info& t
+) {
+    float f[4];
+    jint n[2];
+    if (!readFloats(env, floats, f, 4) || !readInts(env, ints, n, 2)) {
+        return false;
+    }
+    t = es_text_layer_info{};
+    t.struct_size = sizeof(es_text_layer_info);
+    t.x = f[0];
+    t.y = f[1];
+    t.font_px = f[2];
+    t.angle_deg = f[3];
+    t.argb = static_cast<std::uint32_t>(n[0]);
+    t.align = n[1];
+    return readUtf8(env, fontId, t.font_id) && readUtf8(env, text, t.utf8_text);
+}
+
 } // namespace
 
 extern "C" {
@@ -1040,16 +1164,248 @@ ES_JNI(jint, nativeLayerFlip)(JNIEnv*, jobject, jlong handle, jint id, jint hori
     return e != nullptr ? es_layer_flip(e, id, horizontal) : ES_ERR_ARGUMENT;
 }
 
-ES_JNI(jint, nativeAdjustCommit)(
-    JNIEnv*, jobject, jlong handle, jfloat hueDeg, jfloat saturation, jfloat lightness,
-    jfloat contrast, jfloat blurPx
+ES_JNI(jint, nativeAdjustPreview)(
+    JNIEnv* env, jobject, jlong handle, jfloatArray floats, jbyteArray luts, jintArray ints
 ) {
     es_engine* e = engineOf(handle);
     if (e == nullptr) {
         return ES_ERR_ARGUMENT;
     }
-    es_adjust a{hueDeg, saturation, lightness, contrast, blurPx};
-    return es_adjust_commit(e, &a);
+    // Tableaux nuls : fin de l'aperçu, le calque retrouve ses pixels.
+    if (floats == nullptr) {
+        return es_adjust_preview(e, nullptr);
+    }
+    es_adjust_v2 a;
+    return fillAdjust(env, floats, luts, ints, a) ? es_adjust_preview(e, &a) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeAdjustV2Commit)(
+    JNIEnv* env, jobject, jlong handle, jfloatArray floats, jbyteArray luts, jintArray ints
+) {
+    es_engine* e = engineOf(handle);
+    es_adjust_v2 a;
+    if (e == nullptr || !fillAdjust(env, floats, luts, ints, a)) {
+        return ES_ERR_ARGUMENT;
+    }
+    return es_adjust_v2_commit(e, &a);
+}
+
+ES_JNI(jint, nativeAdjustLayerAdd)(
+    JNIEnv* env, jobject, jlong handle, jint parentId, jint indexInParent,
+    jfloatArray floats, jbyteArray luts, jintArray ints
+) {
+    es_engine* e = engineOf(handle);
+    es_adjust_v2 a;
+    if (e == nullptr || !fillAdjust(env, floats, luts, ints, a)) {
+        return ES_ERR_ARGUMENT;
+    }
+    return es_adjust_layer_add(e, parentId, indexInParent, &a);
+}
+
+ES_JNI(jint, nativeAdjustLayerSet)(
+    JNIEnv* env, jobject, jlong handle, jint id, jfloatArray floats, jbyteArray luts, jintArray ints
+) {
+    es_engine* e = engineOf(handle);
+    es_adjust_v2 a;
+    if (e == nullptr || !fillAdjust(env, floats, luts, ints, a)) {
+        return ES_ERR_ARGUMENT;
+    }
+    return es_adjust_layer_set(e, id, &a);
+}
+
+ES_JNI(jint, nativeAdjustLayerGet)(
+    JNIEnv* env, jobject, jlong handle, jint id, jfloatArray floats, jbyteArray luts, jintArray ints
+) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    es_adjust_v2 a{};
+    a.struct_size = sizeof(es_adjust_v2);
+    const int rc = es_adjust_layer_get(e, id, &a);
+    if (rc != ES_OK) {
+        return rc;
+    }
+    return writeAdjust(env, a, floats, luts, ints) ? ES_OK : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeCloneSetSource)(
+    JNIEnv*, jobject, jlong handle, jfloat srcX, jfloat srcY, jint layerId, jint aligned
+) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_clone_set_source(e, srcX, srcY, layerId, aligned) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeCloneClearSource)(JNIEnv*, jobject, jlong handle) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_clone_clear_source(e) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeSetTileablePreview)(JNIEnv*, jobject, jlong handle, jint enabled) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_set_tileable_preview(e, enabled) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeCanvasCrop)(JNIEnv*, jobject, jlong handle, jint x, jint y, jint width, jint height) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_canvas_crop(e, x, y, width, height) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeCanvasResize)(
+    JNIEnv*, jobject, jlong handle, jint newWidth, jint newHeight, jint anchor, jint resample
+) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_canvas_resize(e, newWidth, newHeight, anchor, resample) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeCanvasTransform)(JNIEnv*, jobject, jlong handle, jint op) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_canvas_transform(e, op) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeSelectionExpand)(JNIEnv*, jobject, jlong handle, jfloat deltaPx) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_selection_expand(e, deltaPx) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeTextLayerAdd)(
+    JNIEnv* env, jobject, jlong handle, jint parentId, jint indexInParent,
+    jfloatArray floats, jintArray ints, jbyteArray fontId, jbyteArray text
+) {
+    es_engine* e = engineOf(handle);
+    es_text_layer_info t;
+    if (e == nullptr || !fillText(env, floats, ints, fontId, text, t)) {
+        return ES_ERR_ARGUMENT;
+    }
+    return es_text_layer_add(e, parentId, indexInParent, &t);
+}
+
+ES_JNI(jint, nativeTextLayerUpdate)(
+    JNIEnv* env, jobject, jlong handle, jint id,
+    jfloatArray floats, jintArray ints, jbyteArray fontId, jbyteArray text
+) {
+    es_engine* e = engineOf(handle);
+    es_text_layer_info t;
+    if (e == nullptr || !fillText(env, floats, ints, fontId, text, t)) {
+        return ES_ERR_ARGUMENT;
+    }
+    return es_text_layer_update(e, id, &t);
+}
+
+// fontOut (64 octets) et textOut (1024 octets) reçoivent les chaînes UTF-8 terminées par 0.
+ES_JNI(jint, nativeTextLayerGet)(
+    JNIEnv* env, jobject, jlong handle, jint id,
+    jfloatArray floats, jintArray ints, jbyteArray fontOut, jbyteArray textOut
+) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr || floats == nullptr || ints == nullptr || fontOut == nullptr || textOut == nullptr ||
+        env->GetArrayLength(floats) < 4 || env->GetArrayLength(ints) < 2 ||
+        env->GetArrayLength(fontOut) < static_cast<jsize>(sizeof(es_text_layer_info::font_id)) ||
+        env->GetArrayLength(textOut) < static_cast<jsize>(sizeof(es_text_layer_info::utf8_text))) {
+        return ES_ERR_ARGUMENT;
+    }
+    es_text_layer_info t{};
+    t.struct_size = sizeof(es_text_layer_info);
+    const int rc = es_text_layer_get(e, id, &t);
+    if (rc != ES_OK) {
+        return rc;
+    }
+    const float f[4] = {t.x, t.y, t.font_px, t.angle_deg};
+    const jint n[2] = {static_cast<jint>(t.argb), t.align};
+    env->SetFloatArrayRegion(floats, 0, 4, f);
+    env->SetIntArrayRegion(ints, 0, 2, n);
+    env->SetByteArrayRegion(fontOut, 0, sizeof(t.font_id), reinterpret_cast<const jbyte*>(t.font_id));
+    env->SetByteArrayRegion(textOut, 0, sizeof(t.utf8_text), reinterpret_cast<const jbyte*>(t.utf8_text));
+    return env->ExceptionCheck() ? ES_ERR_ARGUMENT : ES_OK;
+}
+
+// overrides : floats [grain, dureté, vitesse, dispersion, inclinaison, aplatissement], ints [début, fin, pointe] ;
+// dynamique : floats [pas, jitter d'angle, maintien, teinte, saturation, clarté, opacité, contour, échelle double,
+// force double, gamma], ints [ancrage du grain, forme double, pointe bitmap]. Même ordre que BrushDynamics.kt.
+ES_JNI(jint, nativeStrokeBeginDynamics)(
+    JNIEnv* env, jobject, jlong handle,
+    jint brush, jfloat baseRadius, jint color, jfloat opacity, jlong seed,
+    jfloatArray viewScreenToCanvas,
+    jfloat sx, jfloat sy, jdouble tMs, jfloat pressure, jfloat touchMajor, jfloat tilt, jfloat orientation,
+    jfloatArray overrideFloats, jintArray overrideInts, jfloat wetPickup,
+    jfloatArray dynamicsFloats, jintArray dynamicsInts
+) {
+    auto* h = fromJlong(handle);
+    if (h == nullptr || h->engine == nullptr) {
+        return ES_ERR_STATE;
+    }
+    float view[9];
+    float of[6];
+    float df[11];
+    jint oi[3];
+    jint di[3];
+    if (!readMatrix9(env, viewScreenToCanvas, view) || !readFloats(env, overrideFloats, of, 6) ||
+        !readInts(env, overrideInts, oi, 3) || !readFloats(env, dynamicsFloats, df, 11) ||
+        !readInts(env, dynamicsInts, di, 3)) {
+        return ES_ERR_ARGUMENT;
+    }
+    es_raw_sample first{};
+    first.sx = sx;
+    first.sy = sy;
+    first.t_ms = tMs;
+    first.pressure = pressure;
+    first.touch_major = touchMajor;
+    first.tilt = tilt;
+    first.orientation = orientation;
+
+    es_brush_overrides overrides{};
+    overrides.grain_strength = of[0];
+    overrides.hardness = of[1];
+    overrides.speed_sensitivity = of[2];
+    overrides.scatter = of[3];
+    overrides.tilt_response = of[4];
+    overrides.fixed_aspect = of[5];
+    overrides.start_style = oi[0];
+    overrides.end_style = oi[1];
+    overrides.tip_shape = oi[2];
+    overrides.wetness = -1.0f;
+
+    es_brush_dynamics dyn{};
+    dyn.struct_size = sizeof(es_brush_dynamics);
+    dyn.spacing_ratio = df[0];
+    dyn.angle_jitter = df[1];
+    dyn.dwell_boost = df[2];
+    dyn.hue_jitter = df[3];
+    dyn.sat_jitter = df[4];
+    dyn.light_jitter = df[5];
+    dyn.opacity_jitter = df[6];
+    dyn.contour_noise = df[7];
+    dyn.dual_tip_scale = df[8];
+    dyn.dual_tip_strength = df[9];
+    dyn.pressure_gamma = df[10];
+    dyn.grain_anchor = di[0];
+    dyn.dual_tip_shape = di[1];
+    dyn.bitmap_tip_id = di[2];
+
+    return es_stroke_begin_dynamics(
+        h->engine, brush, baseRadius, static_cast<uint32_t>(color), opacity,
+        static_cast<uint64_t>(seed), view, &first, &overrides, wetPickup, &dyn
+    );
+}
+
+// Pointe bitmap : alpha = w x h octets (0..255), enregistrée sous tipId pour la session.
+ES_JNI(jint, nativeBrushTipRegister)(
+    JNIEnv* env, jobject, jlong handle, jint tipId, jbyteArray alpha, jint w, jint hh
+) {
+    auto* h = fromJlong(handle);
+    if (h == nullptr || h->engine == nullptr || alpha == nullptr || w <= 0 || hh <= 0 || w > 2048 || hh > 2048) {
+        return ES_ERR_ARGUMENT;
+    }
+    const std::size_t size = static_cast<std::size_t>(w) * static_cast<std::size_t>(hh);
+    if (static_cast<std::size_t>(env->GetArrayLength(alpha)) < size) {
+        return ES_ERR_ARGUMENT;
+    }
+    std::uint8_t* buf = scratchBytes(h, size);
+    env->GetByteArrayRegion(alpha, 0, static_cast<jsize>(size), reinterpret_cast<jbyte*>(buf));
+    if (env->ExceptionCheck()) {
+        return ES_ERR_ARGUMENT;
+    }
+    return es_brush_tip_register(h->engine, tipId, buf, w, hh);
 }
 
 ES_JNI(jint, nativeSetPerspectiveGuides)(

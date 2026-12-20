@@ -667,6 +667,52 @@ class LibraryRepository(
         }
     }
 
+    /** Lit les durées de maintien (en nombre d'images) associées aux calques d'animation d'un feuillet. */
+    fun readFeuilletAnimationHolds(feuilletDir: File): Map<Int, Int> {
+        val file = File(feuilletDir, ANIMATION_HOLDS_FILE)
+        val raw = if (file.isFile) {
+            runCatching { SimpleJson.parseObject(file.readText(Charsets.UTF_8)) }.getOrNull()
+        } else {
+            null
+        }
+        val source = raw ?: run {
+            val metaFile = File(feuilletDir, META_FILE)
+            if (!metaFile.isFile) return emptyMap()
+            val meta = runCatching { SimpleJson.parseObject(metaFile.readText(Charsets.UTF_8)) }.getOrNull()
+            meta?.get("animationHolds") as? Map<*, *>
+        } ?: return emptyMap()
+
+        val result = linkedMapOf<Int, Int>()
+        for ((k, v) in source) {
+            val layerId = (k as? String)?.toIntOrNull() ?: continue
+            val count = (v as? Number)?.toInt() ?: continue
+            if (layerId > 0 && count > 1) {
+                result[layerId] = count.coerceIn(1, 24)
+            }
+        }
+        return result
+    }
+
+    /** Persiste les durées de maintien des images d'animation sans toucher à `updatedAtMs`. */
+    fun saveFeuilletAnimationHolds(feuilletDir: File, holds: Map<Int, Int>) {
+        synchronized(VIEW_LOCK) {
+            if (!feuilletDir.isDirectory) return
+            val target = File(feuilletDir, ANIMATION_HOLDS_FILE)
+            val cleaned = linkedMapOf<String, Any?>()
+            for ((layerId, count) in holds) {
+                val clamped = count.coerceIn(1, 24)
+                if (layerId > 0 && clamped > 1) {
+                    cleaned[layerId.toString()] = clamped
+                }
+            }
+            if (cleaned.isEmpty()) {
+                if (target.exists()) target.delete()
+            } else {
+                atomicWriteText(target, SimpleJson.formatObject(cleaned))
+            }
+        }
+    }
+
     /** Persiste les guides de perspective du feuillet sans toucher à `updatedAtMs`. */
     fun saveFeuilletPerspective(feuilletDir: File, perspective: fr.pilmil.esquisse.atelier.PerspectiveGuideState) {
         synchronized(VIEW_LOCK) {
@@ -770,6 +816,7 @@ class LibraryRepository(
         private const val VARIANT_DRAFT_PREFIX = ".variante-"
         private const val ADOPTION_JOURNAL = ".adoption.json"
         private const val ACTIVE_SHEET_FILE = ".active-sheet"
+        private const val ANIMATION_HOLDS_FILE = "animation_holds.json"
         private const val MAX_BRANCH_NAME = 60
         const val META_FILE = "meta.json"
         const val THUMB_FILE = "thumb.png"
