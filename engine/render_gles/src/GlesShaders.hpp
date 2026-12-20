@@ -10,18 +10,63 @@ layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec4 aDab; // x, y, radius, flow
 layout(location = 3) in uint aTipShape;
 layout(location = 2) in vec2 aShape; // angle du grand axe, aspect (petit axe / grand axe)
+layout(location = 4) in vec3 aJitter; // Dab::colourJitter (int8 normalisé : octet / 127, dans [-1, 1])
 
 uniform vec2 uCanvasSize;
+uniform int uJitterOn;       // 0 = pas de gigue de couleur : le calcul de teinte est sauté
+uniform vec3 uBaseColour;    // couleur du trait (RVB 0..1)
+uniform vec3 uJitterAmp;     // amplitudes teinte / saturation / luminosité, bornées à [0, 1]
 
 out vec2 vLocal;
 out vec2 vCanvasPos;
 out float vRadius;
 out float vFlow;
 flat out highp int vTipShape;
+flat out vec3 vColour; // couleur du tampon après gigue (passe couleur de stampWet)
 out vec3 vFrame; // cos(angle), sin(angle), 1 / aspect ; 0 = tampon rond
+
+// Même conversion que StrokeBuilder::shiftColour (TSL), y compris l'arrondi à l'octet.
+vec3 shiftColour(vec3 rgb, vec3 amp, vec3 rnd) {
+    float maxC = max(rgb.r, max(rgb.g, rgb.b));
+    float minC = min(rgb.r, min(rgb.g, rgb.b));
+    float delta = maxC - minC;
+    float l = 0.5 * (maxC + minC);
+    float s = 0.0;
+    float h = 0.0;
+    if (delta > 1e-6) {
+        s = delta / (1.0 - abs(2.0 * l - 1.0));
+        if (maxC == rgb.r) {
+            float q = (rgb.g - rgb.b) / delta;
+            h = 60.0 * (q - 6.0 * trunc(q / 6.0)); // fmod du C : reste tronqué
+        } else if (maxC == rgb.g) {
+            h = 60.0 * ((rgb.b - rgb.r) / delta + 2.0);
+        } else {
+            h = 60.0 * ((rgb.r - rgb.g) / delta + 4.0);
+        }
+        if (h < 0.0) {
+            h += 360.0;
+        }
+    }
+    h = mod(h + rnd.x * amp.x * 180.0 + 360.0, 360.0);
+    s = clamp(s + rnd.y * amp.y, 0.0, 1.0);
+    l = clamp(l + rnd.z * amp.z, 0.0, 1.0);
+    float c = (1.0 - abs(2.0 * l - 1.0)) * s;
+    float hp = h / 60.0;
+    float x = c * (1.0 - abs(hp - 2.0 * floor(hp / 2.0) - 1.0));
+    float m = l - 0.5 * c;
+    vec3 o = vec3(0.0);
+    if (h < 60.0) { o = vec3(c, x, 0.0); }
+    else if (h < 120.0) { o = vec3(x, c, 0.0); }
+    else if (h < 180.0) { o = vec3(0.0, c, x); }
+    else if (h < 240.0) { o = vec3(0.0, x, c); }
+    else if (h < 300.0) { o = vec3(x, 0.0, c); }
+    else { o = vec3(c, 0.0, x); }
+    return floor(clamp(o + m, 0.0, 1.0) * 255.0 + 0.5) / 255.0;
+}
 
 void main() {
     vTipShape = int(aTipShape);
+    vColour = (uJitterOn != 0) ? shiftColour(uBaseColour, uJitterAmp, aJitter) : uBaseColour;
     float r = aDab.z;
     float flow = clamp(aDab.w, 0.0, 1.0);
     if (r <= 0.0 || flow <= 0.0) {
@@ -53,12 +98,14 @@ precision highp sampler2D;
 uniform float uHardness;
 uniform float uGrainStrength;
 uniform sampler2D uPaperTex;
+uniform int uColourPass; // 1 : écrit la couleur prémultipliée (RVB) et la couverture (A) au lieu de la couverture seule
 
 in vec2 vLocal;
 in vec2 vCanvasPos;
 in float vRadius;
 in float vFlow;
 flat in highp int vTipShape;
+flat in vec3 vColour;
 in vec3 vFrame;
 
 out vec4 fragColor;
@@ -110,7 +157,7 @@ void main() {
     if (c <= 0.0) {
         discard;
     }
-    fragColor = vec4(c, 0.0, 0.0, 1.0);
+    fragColor = (uColourPass != 0) ? vec4(vColour * c, c) : vec4(c, 0.0, 0.0, 1.0);
 }
 )";
 
@@ -143,6 +190,11 @@ uniform int uHasSel;
 uniform vec3 uColor;
 uniform float uOpacity;
 uniform int uErase;
+uniform sampler2D uWetColTex;  // gigue de couleur : RVB prémultiplié par la couverture cumulée, couverture en A
+uniform int uHasWetCol;
+uniform int uClone;            // 1 : le trait reprend les pixels de l'instantané décalés de uCloneOffset
+uniform sampler2D uCloneTex;
+uniform vec2 uCloneOffset;
 
 in vec2 vUv;
 
@@ -159,6 +211,15 @@ void main() {
     }
     if (uErase != 0) {
         fragColor = vec4(0.0, 0.0, 0.0, a);
+    } else if (uClone != 0) {
+        // Pixel source = centre du pixel courant + décalage, sans interpolation ; 0 hors toile (comme le CPU).
+        ivec2 sp = ivec2(floor(gl_FragCoord.xy + uCloneOffset));
+        ivec2 sz = textureSize(uCloneTex, 0);
+        vec4 src = (sp.x < 0 || sp.y < 0 || sp.x >= sz.x || sp.y >= sz.y) ? vec4(0.0) : texelFetch(uCloneTex, sp, 0);
+        fragColor = src * a;
+    } else if (uHasWetCol != 0) {
+        vec4 p = texture(uWetColTex, vUv);
+        fragColor = vec4(clamp(p.rgb / max(p.a, 1e-4), 0.0, 1.0) * a, a);
     } else {
         fragColor = vec4(uColor * a, a);
     }
@@ -177,12 +238,19 @@ uniform ivec2 uDstOrigin;
 uniform vec3 uColor;
 uniform float uOpacity;
 uniform int uAlphaLock;
+uniform sampler2D uWetColTex;  // voir kCommitWetFrag
+uniform int uHasWetCol;
 
 in vec2 vUv;
 
 out vec4 fragColor;
 
 void main() {
+    vec3 col = uColor;
+    if (uHasWetCol != 0) {
+        vec4 p = texture(uWetColTex, vUv);
+        col = clamp(p.rgb / max(p.a, 1e-4), 0.0, 1.0);
+    }
     float w = texture(uWetTex, vUv).r;
     if (uHasSel != 0) {
         w *= texture(uSelTex, vUv).r;
@@ -196,15 +264,15 @@ void main() {
         if (uAlphaLock != 0) {
             discard;
         }
-        fragColor = vec4(uColor * t, t);
+        fragColor = vec4(col * t, t);
         return;
     }
     // Recalage sur la couleur du trait dans le bruit de quantification du dessous (cf. PixelMath.hpp).
     float snapE = 0.75 / (255.0 * d.a);
     vec3 dstRaw = clamp(d.rgb / d.a, 0.0, 1.0);
-    vec3 dstSrgb = mix(dstRaw, uColor, vec3(lessThanEqual(abs(dstRaw - uColor), vec3(snapE))));
+    vec3 dstSrgb = mix(dstRaw, col, vec3(lessThanEqual(abs(dstRaw - col), vec3(snapE))));
     vec3 rd = clamp(pow(dstSrgb, vec3(2.2)), vec3(0.001), vec3(1.0));
-    vec3 rs = clamp(pow(clamp(uColor, 0.0, 1.0), vec3(2.2)), vec3(0.001), vec3(1.0));
+    vec3 rs = clamp(pow(clamp(col, 0.0, 1.0), vec3(2.2)), vec3(0.001), vec3(1.0));
     vec3 ksd = (1.0 - rd) * (1.0 - rd) / (2.0 * rd);
     vec3 kss = (1.0 - rs) * (1.0 - rs) / (2.0 * rs);
     vec3 ks = mix(ksd, kss, t);
