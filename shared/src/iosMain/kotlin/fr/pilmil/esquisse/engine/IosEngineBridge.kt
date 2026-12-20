@@ -2,12 +2,12 @@
 
 package fr.pilmil.esquisse.engine
 
+import cnames.structs.es_engine
 import fr.pilmil.esquisse.native.es_brush_overrides
 import fr.pilmil.esquisse.native.es_config
 import fr.pilmil.esquisse.native.es_doc_checkpoint
 import fr.pilmil.esquisse.native.es_doc_close
 import fr.pilmil.esquisse.native.es_doc_open
-import fr.pilmil.esquisse.native.es_engine
 import fr.pilmil.esquisse.native.es_engine_create
 import fr.pilmil.esquisse.native.es_engine_destroy
 import fr.pilmil.esquisse.native.es_fill

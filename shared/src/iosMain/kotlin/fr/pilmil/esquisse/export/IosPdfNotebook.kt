@@ -16,7 +16,7 @@ import platform.CoreGraphics.CGContextSetRGBFillColor
 import platform.CoreGraphics.CGContextTranslateCTM
 import platform.CoreGraphics.CGRect
 import platform.CoreGraphics.CGRectMake
-import platform.CoreGraphics.kCGImageAlphaPremultipliedLast
+import platform.CoreGraphics.CGImageAlphaInfo
 import platform.Foundation.NSURL
 import platform.PDFKit.PDFDocument
 import platform.UIKit.UIGraphicsPDFRenderer
@@ -54,7 +54,7 @@ object IosPdfNotebook {
                 bitsPerComponent = 8u,
                 bytesPerRow = (targetW * 4).toULong(),
                 space = colorSpace,
-                bitmapInfo = kCGImageAlphaPremultipliedLast,
+                bitmapInfo = CGImageAlphaInfo.kCGImageAlphaPremultipliedLast.value,
             ) ?: return null
 
             val rect = CGRectMake(0.0, 0.0, targetW.toDouble(), targetH.toDouble())
