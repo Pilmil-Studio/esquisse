@@ -984,6 +984,60 @@ TEST(EngineV2Test, AnimationOnionSkinAndGifExport) {
     std::fclose(fp);
     EXPECT_EQ(std::string(hdr, 6), "GIF89a");
 
+    const std::int32_t holds[2] = {1, 11};
+    ASSERT_EQ(e.exportAnimationGif(gifPath.c_str(), 64, frames, 2, bgId, 12, holds), ES_OK);
+    std::ifstream gif(gifPath, std::ios::binary);
+    const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(gif)), std::istreambuf_iterator<char>());
+    const std::array<std::uint8_t, 8> first{0x21, 0xF9, 0x04, 0, 8, 0, 0, 0};
+    const std::array<std::uint8_t, 8> second{0x21, 0xF9, 0x04, 0, 92, 0, 0, 0};
+    const auto firstControl = std::search(bytes.begin(), bytes.end(), first.begin(), first.end());
+    ASSERT_NE(firstControl, bytes.end());
+    EXPECT_NE(std::search(firstControl + first.size(), bytes.end(), second.begin(), second.end()), bytes.end());
+    const std::int32_t invalidHolds[2] = {0, 1};
+    EXPECT_EQ(e.exportAnimationGif(gifPath.c_str(), 64, frames, 2, bgId, 12, invalidHolds), ES_ERR_ARGUMENT);
+
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+}
+
+TEST(EngineV2Test, AnimationGroupFrameAndOnionSkinLeaveOtherFramesOut) {
+    esquisse::test::TempDir dir;
+    es_config cfg{};
+    cfg.canvas_w = 256;
+    cfg.canvas_h = 256;
+    cfg.budget_bytes = 16u * 1024u * 1024u;
+    CpuRenderBackend backend;
+    Engine e(cfg, &backend);
+    ASSERT_EQ(e.glInit(), ES_OK);
+    ASSERT_EQ(e.openDocument(dir.path().c_str()), ES_OK);
+
+    const std::int32_t blue = 1;
+    ASSERT_EQ(e.fill(10.f, 10.f, 0xFF0000FFu, 0.1f, 0, false), ES_OK);
+    const std::int32_t inner = e.groupWrap(&blue, 1);
+    ASSERT_GT(inner, 0);
+    const std::int32_t group = e.groupWrap(&inner, 1);
+    ASSERT_GT(group, 0);
+    const std::int32_t green = e.addLayer(1);
+    ASSERT_GT(green, 0);
+    ASSERT_EQ(e.setActiveLayer(static_cast<std::uint32_t>(green)), ES_OK);
+    ASSERT_EQ(e.fill(10.f, 10.f, 0xFF00FF00u, 0.1f, 0, false), ES_OK);
+    const std::int32_t blank = e.addLayer(2);
+    ASSERT_GT(blank, 0);
+
+    es_animation_options opt{};
+    opt.animation_mode = 1;
+    opt.active_frame_layer = blank;
+    opt.prev_frame_layer = group;
+    opt.next_frame_layer = -1;
+    opt.bg_layer_id = -1;
+    opt.onion_prev_alpha = 1.0f;
+    ASSERT_EQ(e.setAnimationOptions(opt), ES_OK);
+    std::array<std::uint8_t, 4> pixel{};
+    int w = 0, h = 0;
+    ASSERT_EQ(e.renderAnimationFrame(group, -1, 1, pixel.data(), &w, &h), ES_OK);
+    EXPECT_EQ(pixel, (std::array<std::uint8_t, 4>{0, 0, 255, 255}));
+    ASSERT_EQ(e.renderThumbnail(1, pixel.data(), &w, &h), ES_OK);
+    EXPECT_EQ(pixel, (std::array<std::uint8_t, 4>{217, 68, 68, 255}));
+
     ASSERT_EQ(e.closeDocument(), ES_OK);
 }
 

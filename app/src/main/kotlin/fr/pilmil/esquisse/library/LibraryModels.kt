@@ -123,6 +123,7 @@ data class FeuilletMeta(
     val animationMode: Boolean = false,
     val animationFps: Int = 12,
     val animationBgLayerId: Int = -1,
+    val animationHolds: Map<Int, Int> = emptyMap(),
     val perspective: fr.pilmil.esquisse.atelier.PerspectiveGuideState? = null,
     /** Variante (branche) : feuillet d'origine, étape de l'historique d'où elle part, nom de branche. */
     val parentId: String? = null,

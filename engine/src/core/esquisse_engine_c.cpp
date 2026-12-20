@@ -470,11 +470,27 @@ int es_set_animation_options(es_engine* e, const es_animation_options* opt) {
     });
 }
 
+int es_render_animation_frame(es_engine* e, int frame_id, int bg_layer_id, int max_side,
+                               uint8_t* out, int* out_w, int* out_h) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.renderAnimationFrame(frame_id, bg_layer_id, max_side, out, out_w, out_h);
+    });
+}
+
 int es_export_animation_gif(es_engine* e, const char* path, int max_side,
                             const int32_t* frame_layer_ids, int frame_count,
                             int bg_layer_id, int fps) {
     return guardCall(e, [=](esquisse::Engine& eng) {
         return eng.exportAnimationGif(path, max_side, frame_layer_ids, frame_count, bg_layer_id, fps);
+    });
+}
+
+int es_export_animation_gif_timed(es_engine* e, const char* path, int max_side,
+                                  const int32_t* frame_layer_ids, const int32_t* frame_holds,
+                                  int frame_count, int bg_layer_id, int fps) {
+    if (frame_holds == nullptr) return ES_ERR_ARGUMENT;
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.exportAnimationGif(path, max_side, frame_layer_ids, frame_count, bg_layer_id, fps, frame_holds);
     });
 }
 

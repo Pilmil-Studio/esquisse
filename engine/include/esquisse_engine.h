@@ -270,10 +270,17 @@ typedef struct {
 } es_animation_options;
 
 int  es_set_animation_options(es_engine* e, const es_animation_options* opt);
+/* Rend une image avec son fond partagé, sans changer l'affichage ni la pelure d'oignon. */
+int  es_render_animation_frame(es_engine* e, int frame_id, int bg_layer_id, int max_side,
+                               uint8_t* out, int* out_w, int* out_h);
 /* Exporte une animation GIF89a (boucle infinie) à partir d'une suite ordonnée de calques-images. */
 int  es_export_animation_gif(es_engine* e, const char* path, int max_side,
                              const int32_t* frame_layer_ids, int frame_count,
                              int bg_layer_id, int fps);
+/* frame_holds : durée en pulsations (1–120) pour chaque image, à une cadence de 4–24 ips. */
+int  es_export_animation_gif_timed(es_engine* e, const char* path, int max_side,
+                                   const int32_t* frame_layer_ids, const int32_t* frame_holds,
+                                   int frame_count, int bg_layer_id, int fps);
 
 /* --- Actions complémentaires sur les calques (v2.6, 2 déc. 2026) ------------------------------- */
 int  es_layer_copy_group(es_engine* e, const int32_t* ids, int count, const char* name);
