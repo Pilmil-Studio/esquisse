@@ -163,7 +163,7 @@ class StudioOps(
         if (!next) clearCloneSource()
     }
 
-    fun setCloneAligned(aligned: Boolean) {
+    fun updateCloneAligned(aligned: Boolean) {
         cloneAligned = aligned
     }
 
@@ -184,7 +184,7 @@ class StudioOps(
 
     // ---- Aperçu motif raccordable ----
 
-    fun setTileablePreview(enabled: Boolean) {
+    fun updateTileablePreview(enabled: Boolean) {
         tileablePreview = enabled
         ctl.engineOp { it.setTileablePreview(enabled) }
     }

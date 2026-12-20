@@ -48,7 +48,7 @@ internal fun CloneToolSection(studio: StudioOps) {
         modifier = Modifier.fillMaxWidth(),
     ) { studio.toggleClone() }
     if (studio.cloneActive) {
-        SwitchRow(stringResource(R.string.clone_aligned), studio.cloneAligned) { studio.setCloneAligned(it) }
+        SwitchRow(stringResource(R.string.clone_aligned), studio.cloneAligned) { studio.updateCloneAligned(it) }
         Text(
             stringResource(if (studio.cloneSourceSet) R.string.clone_hint_ready else R.string.clone_hint_pick),
             color = EsquisseColors.StudioMutedLight,
@@ -65,7 +65,7 @@ internal fun CloneToolSection(studio: StudioOps) {
 internal fun CanvasStudioSection(studio: StudioOps) {
     var dialog by remember { mutableIntStateOf(DIALOG_NONE) }
     HorizontalDivider(color = EsquisseColors.StudioBorder)
-    SwitchRow(stringResource(R.string.tileable_preview), studio.tileablePreview) { studio.setTileablePreview(it) }
+    SwitchRow(stringResource(R.string.tileable_preview), studio.tileablePreview) { studio.updateTileablePreview(it) }
     Text(stringResource(R.string.tileable_preview_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
     HorizontalDivider(color = EsquisseColors.StudioBorder)
     SectionTitle(stringResource(R.string.canvas_ops_title))
