@@ -20,7 +20,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.coroutines.resume
-import kotlin.math.max
 
 /**
  * Contrôleur de la timeline d'animation image par image (évolution 08-C).
@@ -39,8 +38,9 @@ class AnimationController(
 ) {
     var active by mutableStateOf(false)
         private set
-    var currentIndex by mutableIntStateOf(0)
-        private set
+    private var currentFrameId by mutableIntStateOf(-1)
+    val currentIndex: Int
+        get() = frames().indexOfFirst { it.id == currentFrameId }.coerceAtLeast(0)
     var fps by mutableIntStateOf(initialFps.coerceIn(MIN_FPS, MAX_FPS))
     var onionPrev by mutableStateOf(true)
     var onionNext by mutableStateOf(true)
@@ -59,13 +59,14 @@ class AnimationController(
 
     fun open(chooseDefaultBackground: Boolean = true) {
         val all = AnimationTiming.frames(atelier.nodes, -1)
+        if (all.isEmpty()) return
         if (all.size >= 2 && bgLayerId < 0 && chooseDefaultBackground) {
             bgLayerId = all.first().id
         }
         val activeRoot = LayerListModel.ancestors(atelier.nodes, atelier.activeLayerId).lastOrNull()?.id
             ?: atelier.activeLayerId
-        val idx = frames().indexOfFirst { it.id == activeRoot }.coerceAtLeast(0)
-        currentIndex = idx
+        val frames = frames()
+        currentFrameId = frames.firstOrNull { it.id == activeRoot }?.id ?: frames.firstOrNull()?.id ?: -1
         active = true
         persistTiming()
         syncEngine()
@@ -102,10 +103,24 @@ class AnimationController(
         onPersist(active, fps, bgLayerId, frameHolds)
     }
 
+    fun onLayerStackChanged() {
+        val nodes = atelier.nodes
+        if (nodes.isEmpty()) return
+        val ids = nodes.mapTo(mutableSetOf()) { it.id }
+        val liveHolds = frameHolds.filterKeys { it in ids }
+        if (liveHolds != frameHolds || (bgLayerId > 0 && bgLayerId !in ids)) {
+            frameHolds = liveHolds
+            if (bgLayerId !in ids) bgLayerId = -1
+            persistTiming()
+        }
+        invalidateCache()
+        syncEngine()
+    }
+
     fun selectFrame(index: Int) {
         val frames = frames()
         if (frames.isEmpty()) return
-        currentIndex = index.coerceIn(0, frames.lastIndex)
+        currentFrameId = frames[index.coerceIn(0, frames.lastIndex)].id
         syncEngine()
     }
 
@@ -114,8 +129,6 @@ class AnimationController(
         bgLayerId = if (shared && all.size >= 2) all.first().id else -1
         persistTiming()
         invalidateCache()
-        val frames = frames()
-        if (currentIndex >= frames.size) currentIndex = max(0, frames.lastIndex)
         syncEngine()
     }
 
@@ -139,7 +152,11 @@ class AnimationController(
                 atelier.refreshLayers()
                 invalidateCache()
                 view.post {
-                    currentIndex = this@AnimationController.frames().indexOfFirst { it.id == newId }.coerceAtLeast(0)
+                    currentFrameId = newId
+                    if (newId in frameHolds) {
+                        frameHolds = frameHolds - newId
+                        persistTiming()
+                    }
                     syncEngine()
                 }
             }
@@ -149,14 +166,16 @@ class AnimationController(
     fun deleteCurrentFrame() {
         val frames = frames()
         if (frames.size <= 1) return
-        val target = frames[currentIndex.coerceIn(0, frames.lastIndex)]
+        val index = currentIndex
+        val target = frames[index]
+        val nextId = (frames.getOrNull(index + 1) ?: frames[index - 1]).id
         view.runOnEngine(redraw = true) { e ->
             val rc = if (target.isGroup) e.groupRemove(target.id) else e.layerRemove(target.id)
             if (rc == EsquisseConstants.ES_OK) {
                 atelier.refreshLayers()
                 invalidateCache()
                 view.post {
-                    currentIndex = currentIndex.coerceIn(0, max(0, this@AnimationController.frames().lastIndex))
+                    currentFrameId = nextId
                     syncEngine()
                 }
             }
@@ -173,6 +192,7 @@ class AnimationController(
         if (frames.isEmpty()) return
         val idx = currentIndex.coerceIn(0, frames.lastIndex)
         val curId = frames[idx].id
+        currentFrameId = curId
         val activeId = AnimationTiming.drawingLayer(atelier.nodes, curId, atelier.activeLayerId) ?: return
         val prevId = if (onionPrev && idx > 0) frames[idx - 1].id else -1
         val nextId = if (onionNext && idx + 1 < frames.size) frames[idx + 1].id else -1

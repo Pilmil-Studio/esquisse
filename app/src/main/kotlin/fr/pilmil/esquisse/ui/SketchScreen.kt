@@ -164,6 +164,7 @@ import fr.pilmil.esquisse.ui.workspace.WorkspacePrototypeHost
 import fr.pilmil.esquisse.ui.workspace.shouldComposeWorkspaceHost
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -671,7 +672,7 @@ fun SketchScreen(
             context, controller, canvasView,
             feuillet.meta.animationFps, feuillet.meta.animationBgLayerId, feuillet.meta.animationHolds,
         ) { mode, fps, bgId, holds ->
-            ioScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            ioScope.launch(Dispatchers.Main.immediate, start = CoroutineStart.UNDISPATCHED) {
                 animationWrites.withLock {
                     sheetOps.saveAnimation(feuillet, mode, fps, bgId, holds)
                 }
@@ -682,6 +683,11 @@ fun SketchScreen(
         if (feuillet.meta.animationMode) {
             snapshotFlow { controller.nodes }.first { it.isNotEmpty() }
             animController.open(chooseDefaultBackground = false)
+        }
+    }
+    LaunchedEffect(animController) {
+        snapshotFlow { controller.nodes.map { it.id to it.parentId } }.collect {
+            animController.onLayerStackChanged()
         }
     }
     var perspectiveState by remember(feuillet.meta.id) {

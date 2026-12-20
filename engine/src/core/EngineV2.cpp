@@ -5980,7 +5980,7 @@ void Engine::applyGroupedFinalTile(ComposeJob& job, int first, int last, int act
 
         std::uint32_t tintRgb = 0;
         float animationOpacity = 1.0f;
-        if (exact && job.filters && !shouldComposeLayer(node.id, tintRgb, animationOpacity)) continue;
+        if (job.filters && !shouldComposeLayer(node.id, tintRgb, animationOpacity)) continue;
         if (exact && i == activeIdx) {
             backend_->setActiveOpacity(opacity * animationOpacity);
             backend_->setActiveBlendMode(toBlendModeLocal(node.blend_mode));

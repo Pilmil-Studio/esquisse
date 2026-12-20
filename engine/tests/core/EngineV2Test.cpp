@@ -1020,8 +1020,10 @@ TEST(EngineV2Test, AnimationGroupFrameAndOnionSkinLeaveOtherFramesOut) {
     ASSERT_GT(green, 0);
     ASSERT_EQ(e.setActiveLayer(static_cast<std::uint32_t>(green)), ES_OK);
     ASSERT_EQ(e.fill(10.f, 10.f, 0xFF00FF00u, 0.1f, 0, false), ES_OK);
-    const std::int32_t blank = e.addLayer(2);
+    const std::int32_t blank = e.addLayer(1);
     ASSERT_GT(blank, 0);
+    ASSERT_EQ(e.setLayerProps(green, 1.0f, ES_BLEND_MULTIPLY, true, false, false), ES_OK);
+    ASSERT_EQ(e.setActiveLayer(static_cast<std::uint32_t>(blank)), ES_OK);
 
     es_animation_options opt{};
     opt.animation_mode = 1;
@@ -1037,6 +1039,18 @@ TEST(EngineV2Test, AnimationGroupFrameAndOnionSkinLeaveOtherFramesOut) {
     EXPECT_EQ(pixel, (std::array<std::uint8_t, 4>{0, 0, 255, 255}));
     ASSERT_EQ(e.renderThumbnail(1, pixel.data(), &w, &h), ES_OK);
     EXPECT_EQ(pixel, (std::array<std::uint8_t, 4>{217, 68, 68, 255}));
+    e.renderFull(kIdentityView);
+    ASSERT_GE(backend.screen().size(), 4u);
+    EXPECT_TRUE(std::equal(pixel.begin(), pixel.end(), backend.screen().begin()));
+
+    opt.next_frame_layer = green;
+    opt.onion_next_alpha = 0.6f;
+    ASSERT_EQ(e.setAnimationOptions(opt), ES_OK);
+    ASSERT_EQ(e.renderThumbnail(1, pixel.data(), &w, &h), ES_OK);
+    e.renderFull(kIdentityView);
+    for (std::size_t channel = 0; channel < pixel.size(); ++channel) {
+        EXPECT_NEAR(pixel[channel], backend.screen()[channel], 2);
+    }
 
     ASSERT_EQ(e.closeDocument(), ES_OK);
 }
