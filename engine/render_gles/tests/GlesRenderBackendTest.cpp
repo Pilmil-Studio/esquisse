@@ -1521,6 +1521,141 @@ TEST_F(GlesRenderBackendTest, AlphaLockAndPigmentMatchCpu) {
     EXPECT_GT(gt[greenIdx + 1], gt[greenIdx + 2]);
 }
 
+// Gigue de couleur par tampon : mêmes tampons et mêmes octets de gigue des deux côtés. Écart toléré : 2 niveaux
+// sur 255 (écart mesuré : 2). Le CPU arrondit la couleur du tampon à l'octet puis la mélange par part de dépôt en
+// octets (un arrondi par recouvrement) ; le GPU garde la couleur cumulée en demi-flottants et la divise par la
+// couverture au commit.
+TEST_F(GlesRenderBackendTest, ColourJitterMatchesCpuOnTwentyDabs) {
+    constexpr int kW = 256;
+    constexpr int kH = 256;
+    ASSERT_TRUE(gles_->init(kW, kH));
+    CpuRenderBackend cpu;
+    ASSERT_TRUE(cpu.init(kW, kH));
+
+    BrushParams params{};
+    params.hueJitter = 0.5f;
+    params.satJitter = 0.4f;
+    params.lightJitter = 0.3f;
+
+    std::uint32_t lcg = 12345u;
+    const auto nextByte = [&lcg]() {
+        lcg = lcg * 1664525u + 1013904223u;
+        return static_cast<std::uint8_t>(static_cast<std::int8_t>(static_cast<int>((lcg >> 16) % 255u) - 127));
+    };
+    std::vector<Dab> dabs;
+    for (int i = 0; i < 20; ++i) {
+        Dab d{20.0f + 10.5f * static_cast<float>(i), 100.0f + 12.0f * std::sin(0.6f * static_cast<float>(i)),
+              14.0f, 0.6f, 0.0f};
+        d.colourJitter[0] = nextByte();
+        d.colourJitter[1] = nextByte();
+        d.colourJitter[2] = nextByte();
+        dabs.push_back(d);
+    }
+
+    for (const bool pigment : {false, true}) {
+        StrokeStyle style{};
+        style.rgba = 0xFFCC4422u;
+        style.opacity = 0.9f;
+        style.hardness = 0.5f;
+        style.pigment = pigment;
+        gles_->setExtendedBrushDynamics(params, 7u);
+        cpu.setExtendedBrushDynamics(params, 7u);
+        gles_->beginStroke(style);
+        cpu.beginStroke(style);
+        gles_->stampWet(dabs.data(), static_cast<int>(dabs.size()));
+        cpu.stampWet(dabs.data(), static_cast<int>(dabs.size()));
+        gles_->commitWet(CanvasRect{0, 0, kW, kH});
+        cpu.commitWet(CanvasRect{0, 0, kW, kH});
+        expectTilesNear(readTileBlocking(0, 0), extractCpuTile(cpu, 0, 0), 2,
+                        pigment ? "Gigue de couleur, pigment" : "Gigue de couleur");
+    }
+
+    // Gigue coupée : retour à la couleur unie, texture de couleur libérée.
+    gles_->setExtendedBrushDynamics(BrushParams{}, 8u);
+    cpu.setExtendedBrushDynamics(BrushParams{}, 8u);
+    StrokeStyle plain{};
+    plain.rgba = 0xFF2288CCu;
+    plain.opacity = 0.7f;
+    plain.hardness = 0.6f;
+    gles_->beginStroke(plain);
+    cpu.beginStroke(plain);
+    gles_->stampWet(dabs.data(), static_cast<int>(dabs.size()));
+    cpu.stampWet(dabs.data(), static_cast<int>(dabs.size()));
+    gles_->commitWet(CanvasRect{0, 0, kW, kH});
+    cpu.commitWet(CanvasRect{0, 0, kW, kH});
+    expectTilesNear(readTileBlocking(0, 0), extractCpuTile(cpu, 0, 0), 2, "Sans gigue");
+}
+
+// Clonage : décalage fixé au premier tampon, instantané pris au début du trait, 0 hors toile. Tolérance de 1 niveau
+// comme les autres commits (le CPU multiplie des octets, le GPU des flottants).
+TEST_F(GlesRenderBackendTest, CloneStrokeMatchesCpuAlignedAndNotAligned) {
+    constexpr int kW = 256;
+    constexpr int kH = 256;
+    ASSERT_TRUE(gles_->init(kW, kH));
+    CpuRenderBackend cpu;
+    ASSERT_TRUE(cpu.init(kW, kH));
+
+    std::vector<std::uint8_t> initTile(kTileBytes, 0);
+    for (int y = 0; y < kH; ++y) {
+        for (int x = 0; x < kW; ++x) {
+            const std::size_t idx = (static_cast<std::size_t>(y) * kTileWidth + static_cast<std::size_t>(x)) * 4u;
+            const std::uint8_t a = static_cast<std::uint8_t>(96 + (x * 3 + y) % 160);
+            initTile[idx + 0] = static_cast<std::uint8_t>(x * a / 255);
+            initTile[idx + 1] = static_cast<std::uint8_t>(y * a / 255);
+            initTile[idx + 2] = static_cast<std::uint8_t>(((x ^ y) & 0xFF) * a / 255);
+            initTile[idx + 3] = a;
+        }
+    }
+    gles_->uploadActiveTile(0, 0, initTile.data());
+    cpu.uploadActiveTile(0, 0, initTile.data());
+
+    const auto stroke = [&](const char* label, float x0, float y0) {
+        StrokeStyle style{};
+        style.rgba = 0xFF000000u;
+        style.opacity = 0.85f;
+        style.hardness = 0.5f;
+        gles_->beginStroke(style);
+        cpu.beginStroke(style);
+        // Les tampons se recouvrent : l'instantané doit rester celui du début du trait.
+        Dab dabs[6];
+        for (int i = 0; i < 6; ++i) {
+            dabs[i] = Dab{x0 + 9.0f * static_cast<float>(i), y0 + 4.0f * static_cast<float>(i), 16.0f, 0.8f, 0.0f};
+        }
+        gles_->stampWet(dabs, 6);
+        cpu.stampWet(dabs, 6);
+        gles_->commitWet(CanvasRect{0, 0, kW, kH});
+        cpu.commitWet(CanvasRect{0, 0, kW, kH});
+        expectTilesNear(readTileBlocking(0, 0), extractCpuTile(cpu, 0, 0), 1, label);
+    };
+
+    // Décalage non entier, source en partie hors toile (x < 0 côté gauche).
+    gles_->setCloneSource(14.25f, 60.5f, 0, false);
+    cpu.setCloneSource(14.25f, 60.5f, 0, false);
+    EXPECT_TRUE(gles_->hasCloneSource());
+    stroke("Clonage non aligné, trait 1", 120.0f, 150.0f);
+    stroke("Clonage non aligné, trait 2 (décalage recalculé)", 60.0f, 200.0f);
+
+    // Aligné : le décalage du premier trait est conservé au trait suivant.
+    gles_->setCloneSource(30.0f, 40.0f, 0, true);
+    cpu.setCloneSource(30.0f, 40.0f, 0, true);
+    stroke("Clonage aligné, trait 1", 170.0f, 120.0f);
+    float gx = 0.0f, gy = 0.0f, cx = 0.0f, cy = 0.0f;
+    ASSERT_TRUE(gles_->cloneOffset(gx, gy));
+    ASSERT_TRUE(cpu.cloneOffset(cx, cy));
+    EXPECT_FLOAT_EQ(gx, cx);
+    EXPECT_FLOAT_EQ(gy, cy);
+    stroke("Clonage aligné, trait 2 (décalage conservé)", 90.0f, 90.0f);
+    ASSERT_TRUE(gles_->cloneOffset(gx, gy));
+    EXPECT_FLOAT_EQ(gx, cx);
+    EXPECT_FLOAT_EQ(gy, cy);
+
+    // Source effacée : trait ordinaire, instantané libéré.
+    gles_->clearCloneSource();
+    cpu.clearCloneSource();
+    EXPECT_FALSE(gles_->hasCloneSource());
+    stroke("Sans clonage", 200.0f, 30.0f);
+}
+
 TEST_F(GlesRenderBackendTest, WatercolorSelfOverlapKeepsHueAndMatchesCpu) {
     ASSERT_TRUE(gles_->init(256, 256));
     CpuRenderBackend cpu;

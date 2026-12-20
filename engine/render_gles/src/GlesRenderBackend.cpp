@@ -37,6 +37,8 @@ static_assert(offsetof(Dab, radius) == 2 * sizeof(float), "Dab::radius doit suiv
 static_assert(offsetof(Dab, flow) == 3 * sizeof(float), "Dab::flow doit suivre Dab::radius");
 static_assert(offsetof(Dab, angle) == 4 * sizeof(float), "Dab::angle doit suivre Dab::flow");
 static_assert(offsetof(Dab, aspect) == 5 * sizeof(float), "Dab::aspect doit suivre Dab::angle");
+static_assert(offsetof(Dab, colourJitter) == 6 * sizeof(float) + 1, "Dab::colourJitter doit suivre Dab::tipShape");
+static_assert(sizeof(Dab) == 28, "Dab ne doit pas grandir (Metal exige 28 octets)");
 
 #ifndef NDEBUG
 inline void checkGlError(const char* where) noexcept {
@@ -257,6 +259,21 @@ public:
     void clearWet(const CanvasRect& r) override;
     void commitWet(const CanvasRect& r) override;
 
+    void setExtendedBrushDynamics(const BrushParams& params, std::uint64_t seed) override;
+    void setCloneSource(float srcX, float srcY, int layerId, bool aligned) override;
+    void clearCloneSource() override;
+    bool cloneOffset(float& x, float& y) const noexcept override {
+        x = cloneOffsetX_;
+        y = cloneOffsetY_;
+        return cloneActive_ && cloneOffsetSet_;
+    }
+    void setCloneOffset(float x, float y) noexcept override {
+        cloneOffsetX_ = x;
+        cloneOffsetY_ = y;
+        cloneOffsetSet_ = cloneActive_;
+    }
+    bool hasCloneSource() const noexcept override { return cloneActive_; }
+
     ReadbackTicket requestReadback(int tx, int ty) override;
     bool pollReadback(ReadbackTicket t, std::uint8_t* out) override;
     void flushReadbacks() override;
@@ -419,6 +436,26 @@ private:
     GLuint aboveFbo_ = 0;
     GLuint wetTex_ = 0;
     GLuint wetFbo_ = 0;
+    // Gigue de couleur : RVB prémultiplié par la couverture cumulée + couverture en A, allouée au premier tampon
+    // avec gigue et libérée quand une brosse sans gigue prend le relais, à release() et au trim.
+    GLuint wetColTex_ = 0;
+    GLuint wetColFbo_ = 0;
+    bool colourJitter_ = false;
+    float jitterAmp_[3] = {0.0f, 0.0f, 0.0f};
+    // Clonage : instantané du calque actif pris au début du trait (une seule texture, réutilisée d'un trait à l'autre).
+    GLuint cloneTex_ = 0;
+    GLuint cloneFbo_ = 0;
+    bool cloneActive_ = false;
+    bool cloneAligned_ = false;
+    bool cloneOffsetSet_ = false;
+    float cloneSrcX_ = 0.0f;
+    float cloneSrcY_ = 0.0f;
+    float cloneOffsetX_ = 0.0f;
+    float cloneOffsetY_ = 0.0f;
+    bool cloneSnapshotValid_ = false;
+    void freeWetColour() noexcept;
+    void freeCloneSnapshot() noexcept;
+    bool ensureWetColour() noexcept;
     // Atlas d'historique (évolution 17, phase 4) et tuile d'échange.
     int gpuSlotsRequested_ = 0;
     int gpuSlots_ = 0;
@@ -520,6 +557,13 @@ private:
     GLint stampWetHardnessLoc_ = -1;
     GLint stampWetGrainStrengthLoc_ = -1;
     GLint stampWetPaperTexLoc_ = -1;
+    GLint stampWetColourPassLoc_ = -1;
+    GLint stampWetJitterOnLoc_ = -1;
+    GLint stampWetBaseColourLoc_ = -1;
+    GLint stampWetJitterAmpLoc_ = -1;
+    GLint commitWetColTexLoc_ = -1, commitWetHasColLoc_ = -1;
+    GLint commitWetCloneLoc_ = -1, commitWetCloneTexLoc_ = -1, commitWetCloneOffsetLoc_ = -1;
+    GLint commitPigColTexLoc_ = -1, commitPigHasColLoc_ = -1;
 
     GLuint commitWetProg_ = 0;
     GLint commitWetDstRectLoc_ = -1;
@@ -723,6 +767,17 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     stampWetHardnessLoc_ = glGetUniformLocation(stampWetProg_, "uHardness");
     stampWetGrainStrengthLoc_ = glGetUniformLocation(stampWetProg_, "uGrainStrength");
     stampWetPaperTexLoc_ = glGetUniformLocation(stampWetProg_, "uPaperTex");
+    stampWetColourPassLoc_ = glGetUniformLocation(stampWetProg_, "uColourPass");
+    stampWetJitterOnLoc_ = glGetUniformLocation(stampWetProg_, "uJitterOn");
+    stampWetBaseColourLoc_ = glGetUniformLocation(stampWetProg_, "uBaseColour");
+    stampWetJitterAmpLoc_ = glGetUniformLocation(stampWetProg_, "uJitterAmp");
+    commitWetColTexLoc_ = glGetUniformLocation(commitWetProg_, "uWetColTex");
+    commitWetHasColLoc_ = glGetUniformLocation(commitWetProg_, "uHasWetCol");
+    commitWetCloneLoc_ = glGetUniformLocation(commitWetProg_, "uClone");
+    commitWetCloneTexLoc_ = glGetUniformLocation(commitWetProg_, "uCloneTex");
+    commitWetCloneOffsetLoc_ = glGetUniformLocation(commitWetProg_, "uCloneOffset");
+    commitPigColTexLoc_ = glGetUniformLocation(commitWetPigmentProg_, "uWetColTex");
+    commitPigHasColLoc_ = glGetUniformLocation(commitWetPigmentProg_, "uHasWetCol");
 
     commitWetDstRectLoc_ = glGetUniformLocation(commitWetProg_, "uDstRect");
     commitWetCanvasSizeLoc_ = glGetUniformLocation(commitWetProg_, "uCanvasSize");
@@ -941,6 +996,10 @@ bool GlesRenderBackendImpl::createGeometry() noexcept {
     glVertexAttribIPointer(3, 1, GL_UNSIGNED_BYTE, static_cast<GLsizei>(sizeof(Dab)),
                            reinterpret_cast<const void*>(offsetof(Dab, tipShape)));
     glVertexAttribDivisor(3, 1);
+    glEnableVertexAttribArray(4);
+    glVertexAttribPointer(4, 3, GL_BYTE, GL_TRUE, static_cast<GLsizei>(sizeof(Dab)),
+                          reinterpret_cast<const void*>(offsetof(Dab, colourJitter)));
+    glVertexAttribDivisor(4, 1);
 
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindVertexArray(0);
@@ -1175,6 +1234,11 @@ void GlesRenderBackendImpl::release() {
     atlasCols_ = 0;
     delFbo(aboveFbo_);
     delFbo(wetFbo_);
+    delFbo(wetColFbo_);
+    delTex(wetColTex_);
+    delFbo(cloneFbo_);
+    delTex(cloneTex_);
+    cloneSnapshotValid_ = false;
     delFbo(clipBaseFbo_);
     delFbo(finalTileFbo_);
     freeGroupLevels(1);
@@ -1449,7 +1513,102 @@ void GlesRenderBackendImpl::beginStroke(const StrokeStyle& style) {
     }
     ScopedFboViewport scoped;
     clearFboZero(wetFbo_);
+    if (wetColFbo_ != 0) {
+        clearFboZero(wetColFbo_);
+    }
+    cloneSnapshotValid_ = false;
+    if (cloneActive_) {
+        if (!cloneAligned_) {
+            cloneOffsetSet_ = false;
+        }
+        if (cloneTex_ == 0) {
+            if (createRenderTarget(cloneTex_, cloneFbo_, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE,
+                                   canvasW_, canvasH_, GL_NEAREST)) {
+                cloneSnapshotValid_ = true;
+            } else {
+                cloneTex_ = 0;
+                cloneFbo_ = 0;
+            }
+        } else {
+            cloneSnapshotValid_ = true;
+        }
+        if (cloneSnapshotValid_) {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, activeFbo_);
+            glBindTexture(GL_TEXTURE_2D, cloneTex_);
+            glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, canvasW_, canvasH_);
+            glBindTexture(GL_TEXTURE_2D, 0);
+        }
+    }
     checkGlError("beginStroke");
+}
+
+void GlesRenderBackendImpl::setExtendedBrushDynamics(const BrushParams& params, std::uint64_t) {
+    jitterAmp_[0] = std::clamp(params.hueJitter, 0.0f, 1.0f);
+    jitterAmp_[1] = std::clamp(params.satJitter, 0.0f, 1.0f);
+    jitterAmp_[2] = std::clamp(params.lightJitter, 0.0f, 1.0f);
+    colourJitter_ = params.hueJitter > 0.0f || params.satJitter > 0.0f || params.lightJitter > 0.0f;
+    if (!colourJitter_ && ready_) {
+        freeWetColour();
+    }
+}
+
+void GlesRenderBackendImpl::setCloneSource(float srcX, float srcY, int, bool aligned) {
+    cloneActive_ = true;
+    cloneSrcX_ = srcX;
+    cloneSrcY_ = srcY;
+    cloneAligned_ = aligned;
+    cloneOffsetSet_ = false;
+}
+
+void GlesRenderBackendImpl::clearCloneSource() {
+    cloneActive_ = false;
+    cloneOffsetSet_ = false;
+    if (ready_) {
+        freeCloneSnapshot();
+    }
+}
+
+void GlesRenderBackendImpl::freeWetColour() noexcept {
+    if (wetColFbo_ != 0) {
+        glDeleteFramebuffers(1, &wetColFbo_);
+        wetColFbo_ = 0;
+    }
+    if (wetColTex_ != 0) {
+        glDeleteTextures(1, &wetColTex_);
+        wetColTex_ = 0;
+    }
+}
+
+void GlesRenderBackendImpl::freeCloneSnapshot() noexcept {
+    if (cloneFbo_ != 0) {
+        glDeleteFramebuffers(1, &cloneFbo_);
+        cloneFbo_ = 0;
+    }
+    if (cloneTex_ != 0) {
+        glDeleteTextures(1, &cloneTex_);
+        cloneTex_ = 0;
+    }
+    cloneSnapshotValid_ = false;
+}
+
+bool GlesRenderBackendImpl::ensureWetColour() noexcept {
+    if (wetColTex_ != 0) {
+        return true;
+    }
+    bool created = false;
+    if (caps_.halfFloatRenderable) {
+        created = createRenderTarget(wetColTex_, wetColFbo_, GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT,
+                                     canvasW_, canvasH_, GL_NEAREST);
+    }
+    if (!created) {
+        created = createRenderTarget(wetColTex_, wetColFbo_, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE,
+                                     canvasW_, canvasH_, GL_NEAREST);
+    }
+    if (!created) {
+        wetColTex_ = 0;
+        wetColFbo_ = 0;
+    }
+    return created;
 }
 
 void GlesRenderBackendImpl::uploadDabInstances(const Dab* dabs, int n) noexcept {
@@ -1469,7 +1628,15 @@ void GlesRenderBackendImpl::stampWet(const Dab* dabs, int n) {
     if (!ready_ || dabs == nullptr || n <= 0) {
         return;
     }
+    if (cloneActive_ && !cloneOffsetSet_) {
+        cloneOffsetX_ = cloneSrcX_ - dabs[0].x;
+        cloneOffsetY_ = cloneSrcY_ - dabs[0].y;
+        cloneOffsetSet_ = true;
+    }
     ScopedFboViewport scoped;
+    // Couleur propre à chaque tampon : seulement hors gomme, et si la texture de couleur a pu être allouée
+    // (avant de lier les cibles : la création change le FBO courant et le masque de couleur).
+    const bool jitter = colourJitter_ && !style_.erase && ensureWetColour();
 
     uploadDabInstances(dabs, n);
 
@@ -1488,6 +1655,12 @@ void GlesRenderBackendImpl::stampWet(const Dab* dabs, int n) {
     glUniform2f(stampWetCanvasSizeLoc_, static_cast<float>(canvasW_), static_cast<float>(canvasH_));
     glUniform1f(stampWetHardnessLoc_, style_.hardness);
     glUniform1f(stampWetGrainStrengthLoc_, std::max(0.0f, style_.grainStrength));
+    glUniform1i(stampWetColourPassLoc_, 0);
+    float base[3]{};
+    unpackColorRgb(style_.rgba, base);
+    glUniform1i(stampWetJitterOnLoc_, jitter ? 1 : 0);
+    glUniform3fv(stampWetBaseColourLoc_, 1, base);
+    glUniform3fv(stampWetJitterAmpLoc_, 1, jitterAmp_);
 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, paperTex_);
@@ -1495,6 +1668,16 @@ void GlesRenderBackendImpl::stampWet(const Dab* dabs, int n) {
 
     glBindVertexArray(vao_);
     glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, n);
+    if (jitter) {
+        // Seconde passe : mêmes tampons, même couverture, vers la texture de couleur. RVB' = RVB + couleur × c × (1 − A),
+        // A' = c + A × (1 − c) : équivalent au mélange par part du nouveau dépôt du rendu CPU.
+        glBindFramebuffer(GL_FRAMEBUFFER, wetColFbo_);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glBlendFuncSeparate(GL_ONE_MINUS_DST_ALPHA, GL_ONE, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        glUniform1i(stampWetColourPassLoc_, 1);
+        glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, n);
+        glUniform1i(stampWetColourPassLoc_, 0);
+    }
     glBindVertexArray(0);
 
     glBindTexture(GL_TEXTURE_2D, 0);
@@ -1518,6 +1701,10 @@ void GlesRenderBackendImpl::clearWet(const CanvasRect& r) {
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT);
+    if (wetColFbo_ != 0) {
+        glBindFramebuffer(GL_FRAMEBUFFER, wetColFbo_);
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
     glDisable(GL_SCISSOR_TEST);
     checkGlError("clearWet");
 }
@@ -1545,8 +1732,11 @@ void GlesRenderBackendImpl::commitWet(const CanvasRect& r) {
     float color[3]{};
     unpackColorRgb(style_.rgba, color);
     const float opacity = std::clamp(style_.opacity, 0.0f, 1.0f);
+    const bool useClone = cloneActive_ && cloneSnapshotValid_ && !style_.erase;
+    const bool useJitter = colourJitter_ && !style_.erase && wetColTex_ != 0;
 
-    if (!style_.erase && style_.pigment) {
+    // Le clonage prime sur le pigment, comme dans le rendu CPU.
+    if (!style_.erase && style_.pigment && !useClone) {
         ScopedFboViewport scoped;
         if (commitPingTex_ == 0) {
             commitPingW_ = std::min(kCommitChunk, canvasW_);
@@ -1601,11 +1791,22 @@ void GlesRenderBackendImpl::commitWet(const CanvasRect& r) {
                 glActiveTexture(GL_TEXTURE1);
                 glBindTexture(GL_TEXTURE_2D, commitPingTex_);
                 glUniform1i(commitPigDstTexLoc_, 1);
+                glUniform1i(commitPigHasColLoc_, useJitter ? 1 : 0);
+                if (useJitter) {
+                    glActiveTexture(GL_TEXTURE2);
+                    glBindTexture(GL_TEXTURE_2D, wetColTex_);
+                    glUniform1i(commitPigColTexLoc_, 2);
+                    glActiveTexture(GL_TEXTURE1);
+                }
 
                 glBindVertexArray(vao_);
                 glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
                 glBindVertexArray(0);
 
+                if (useJitter) {
+                    glActiveTexture(GL_TEXTURE2);
+                    glBindTexture(GL_TEXTURE_2D, 0);
+                }
                 glActiveTexture(GL_TEXTURE1);
                 glBindTexture(GL_TEXTURE_2D, 0);
                 glActiveTexture(GL_TEXTURE0);
@@ -1656,11 +1857,30 @@ void GlesRenderBackendImpl::commitWet(const CanvasRect& r) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glUniform1i(commitWetTexLoc_, 0);
+        glUniform1i(commitWetCloneLoc_, useClone ? 1 : 0);
+        glUniform1i(commitWetHasColLoc_, (useJitter && !useClone) ? 1 : 0);
+        if (useClone) {
+            glUniform2f(commitWetCloneOffsetLoc_, cloneOffsetX_, cloneOffsetY_);
+            glActiveTexture(GL_TEXTURE2);
+            glBindTexture(GL_TEXTURE_2D, cloneTex_);
+            glUniform1i(commitWetCloneTexLoc_, 2);
+            glActiveTexture(GL_TEXTURE0);
+        } else if (useJitter) {
+            glActiveTexture(GL_TEXTURE2);
+            glBindTexture(GL_TEXTURE_2D, wetColTex_);
+            glUniform1i(commitWetColTexLoc_, 2);
+            glActiveTexture(GL_TEXTURE0);
+        }
 
         glBindVertexArray(vao_);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         glBindVertexArray(0);
 
+        if (useClone || useJitter) {
+            glActiveTexture(GL_TEXTURE2);
+            glBindTexture(GL_TEXTURE_2D, 0);
+            glActiveTexture(GL_TEXTURE0);
+        }
         glBindTexture(GL_TEXTURE_2D, 0);
         unbindSelection();
         glDisable(GL_BLEND);
@@ -2715,6 +2935,8 @@ void GlesRenderBackendImpl::releaseGroupBuffers() {
         return;
     }
     freeGroupLevels(1);
+    freeWetColour();
+    freeCloneSnapshot();
     if (activeSrcFbo_ != 0) {
         glDeleteFramebuffers(1, &activeSrcFbo_);
         activeSrcFbo_ = 0;
