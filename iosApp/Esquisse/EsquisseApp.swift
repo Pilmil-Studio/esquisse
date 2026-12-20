@@ -1,7 +1,7 @@
 import SwiftUI
 import EsquisseShared
 
-@main
+// Point d'entrée Compose : non activé tant que l'hôte Metal (engine/render_metal/host/main.mm) porte l'application.
 struct EsquisseApp: App {
     var body: some Scene {
         WindowGroup {
