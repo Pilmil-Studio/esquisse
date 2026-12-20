@@ -34,8 +34,6 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            implementation("fr.pilmil.core:core-platform:0.1.0")
-            implementation("fr.pilmil.core:core-designsystem:0.1.0")
             implementation(compose.runtime)
             implementation(compose.foundation)
             implementation(compose.material3)
