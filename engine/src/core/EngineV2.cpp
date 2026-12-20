@@ -3974,43 +3974,52 @@ int Engine::setAnimationOptions(const es_animation_options& opt) {
     animationOptions_.onionPrevAlpha = std::clamp(opt.onion_prev_alpha, 0.0f, 1.0f);
     animationOptions_.onionNextAlpha = std::clamp(opt.onion_next_alpha, 0.0f, 1.0f);
     animationOptions_.bgLayerId = opt.bg_layer_id;
-    if (backendReady()) {
-        rebuildComposite(RenderBackend::Composite::Below);
-        rebuildComposite(RenderBackend::Composite::Above);
-    }
+    syncBackendLayersAndComposites();
     return ES_OK;
 }
 
+int Engine::renderAnimationFrame(int frameId, int bgLayerId, int maxSide, std::uint8_t* out, int* outW, int* outH) {
+    if (frameId <= 0 || findLayerIndex(static_cast<std::uint32_t>(frameId)) < 0) return ES_ERR_ARGUMENT;
+    if (backendReady()) flushAndCollectReadbacks();
+    struct RestoreOptions {
+        AnimationOptions& options;
+        AnimationOptions saved;
+        ~RestoreOptions() { options = saved; }
+    } restore{animationOptions_, animationOptions_};
+    animationOptions_ = AnimationOptions{};
+    animationOptions_.animationMode = true;
+    animationOptions_.activeFrameLayer = frameId;
+    animationOptions_.bgLayerId = bgLayerId;
+    return renderThumbnail(maxSide, out, outW, outH);
+}
+
 int Engine::exportAnimationGif(const char* path, int maxSide, const std::int32_t* frameLayerIds,
-                               int frameCount, int bgLayerId, int fps) {
+                               int frameCount, int bgLayerId, int fps, const std::int32_t* frameHolds) {
     if (!docOpen_ || !tileStore_) {
         return ES_ERR_STATE;
     }
     if (path == nullptr || maxSide <= 0 || frameLayerIds == nullptr || frameCount <= 0 || fps <= 0) {
         return ES_ERR_ARGUMENT;
     }
+    if (frameHolds && (fps < 4 || fps > 24 ||
+        std::any_of(frameHolds, frameHolds + frameCount, [](int hold) { return hold < 1 || hold > 120; }))) {
+        return ES_ERR_ARGUMENT;
+    }
     flushAndCollectReadbacks();
 
-    const AnimationOptions savedAnim = animationOptions_;
     int outW = 0;
     int outH = 0;
     std::vector<std::uint8_t> frameRgba(static_cast<std::size_t>(maxSide) * static_cast<std::size_t>(maxSide) * 4u);
 
     formats::GifWriter writer;
     bool opened = false;
-    const int delayCs = std::max(2, (100 + fps / 2) / fps);
+    const int legacyDelayCs = std::max(2, (100 + fps / 2) / fps);
+    std::int64_t elapsedTicks = 0;
+    std::int64_t elapsedCs = 0;
     int rc = ES_OK;
 
     for (int i = 0; i < frameCount; ++i) {
-        animationOptions_.animationMode = true;
-        animationOptions_.activeFrameLayer = frameLayerIds[i];
-        animationOptions_.prevFrameLayer = -1;
-        animationOptions_.nextFrameLayer = -1;
-        animationOptions_.onionPrevAlpha = 0.0f;
-        animationOptions_.onionNextAlpha = 0.0f;
-        animationOptions_.bgLayerId = bgLayerId;
-
-        rc = renderThumbnail(maxSide, frameRgba.data(), &outW, &outH);
+        rc = renderAnimationFrame(frameLayerIds[i], bgLayerId, maxSide, frameRgba.data(), &outW, &outH);
         if (rc != ES_OK) {
             break;
         }
@@ -4021,12 +4030,18 @@ int Engine::exportAnimationGif(const char* path, int maxSide, const std::int32_t
             }
             opened = true;
         }
+        int delayCs = legacyDelayCs;
+        if (frameHolds) {
+            elapsedTicks += frameHolds[i];
+            const std::int64_t endCs = (elapsedTicks * 100 + fps / 2) / fps;
+            delayCs = static_cast<int>(endCs - elapsedCs);
+            elapsedCs = endCs;
+        }
         if (!writer.addFrame(frameRgba.data(), delayCs)) {
             rc = ES_ERR_IO;
             break;
         }
     }
-    animationOptions_ = savedAnim;
     if (opened && !writer.close() && rc == ES_OK) {
         rc = ES_ERR_IO;
     }
@@ -5834,14 +5849,18 @@ void Engine::composeGroupContent(ComposeJob& job, int index, std::uint8_t* out) 
 
 void Engine::composeGroup(ComposeJob& job, int index, std::uint8_t* acc, float opacityMul) const {
     const LayerState& group = layers_[static_cast<std::size_t>(index)];
-    const std::uint8_t opByte = pixel_math::floatToByte(std::clamp(group.opacity * opacityMul, 0.0f, 1.0f));
+    std::uint32_t tintRgb = 0u;
+    float animationOpacity = 1.0f;
+    if (job.filters) shouldComposeLayer(group.id, tintRgb, animationOpacity);
+    const std::uint8_t opByte = pixel_math::floatToByte(
+        std::clamp(group.opacity * opacityMul * animationOpacity, 0.0f, 1.0f));
     if (opByte == 0u || !subtreeHasPixels(job, index)) {
         return;   // sous-arbre vide sur cette tuile : aucun tampon
     }
     job.touched = true;
     const int level = ancestorCount(index);
     const bool masked = hasActiveMask(group);
-    if (group.blend_mode == ES_BLEND_PASS_THROUGH) {
+    if (group.blend_mode == ES_BLEND_PASS_THROUGH && tintRgb == 0u) {
         ComposeJob children = job;
         children.lo = 0;
         children.hi = static_cast<int>(layers_.size());
@@ -5868,7 +5887,10 @@ void Engine::composeGroup(ComposeJob& job, int index, std::uint8_t* acc, float o
     }
     std::uint8_t* content = groupBuffer(level);
     composeGroupContent(job, index, content);
-    blendTileRange(acc, content, nullptr, opByte, toBlendModeLocal(group.blend_mode), job.pStart, job.pEnd);
+    if (tintRgb != 0u) tintPremul(content, job.pStart, job.pEnd, tintRgb);
+    const BlendMode mode = group.blend_mode == ES_BLEND_PASS_THROUGH ? BlendMode::Normal :
+                           toBlendModeLocal(group.blend_mode);
+    blendTileRange(acc, content, nullptr, opByte, mode, job.pStart, job.pEnd);
 }
 
 void Engine::composeGroupedRows(int tx, int ty, std::size_t pStart, std::size_t pEnd, std::uint8_t* acc,
@@ -5915,6 +5937,19 @@ void Engine::applyGroupedFinalTile(ComposeJob& job, int first, int last, int act
         }
         const float opacity = node.opacity * opacityMul;
         if (node.isGroup()) {
+            std::uint32_t tintRgb = 0u;
+            float animationOpacity = 1.0f;
+            if (job.filters) shouldComposeLayer(node.id, tintRgb, animationOpacity);
+            if (tintRgb != 0u) {
+                if (!subtreeHasPixels(job, i)) continue;
+                auto* content = groupBuffer(ancestorCount(i));
+                composeGroupContent(job, i, content);
+                tintPremul(content, job.pStart, job.pEnd, tintRgb);
+                const BlendMode mode = node.blend_mode == ES_BLEND_PASS_THROUGH ? BlendMode::Normal :
+                                       toBlendModeLocal(node.blend_mode);
+                backend_->finalTileApply(content, opacity * animationOpacity, mode, nullptr);
+                continue;
+            }
             if (exact) {
                 if (!(i < activeIdx && activeIdx < end) && !subtreeHasPixels(job, i)) continue;
                 const bool pass = node.blend_mode == ES_BLEND_PASS_THROUGH;
@@ -5963,7 +5998,7 @@ void Engine::applyGroupedFinalTile(ComposeJob& job, int first, int last, int act
 
         std::uint32_t tintRgb = 0;
         float animationOpacity = 1.0f;
-        if (exact && job.filters && !shouldComposeLayer(node.id, tintRgb, animationOpacity)) continue;
+        if (job.filters && !shouldComposeLayer(node.id, tintRgb, animationOpacity)) continue;
         if (exact && i == activeIdx) {
             backend_->setActiveOpacity(opacity * animationOpacity);
             backend_->setActiveBlendMode(toBlendModeLocal(node.blend_mode));

@@ -371,6 +371,7 @@
     <string name="anim_close">Close</string>
     <string name="anim_add_frame">+ Frame</string>
     <string name="anim_del_frame">Delete</string>
+    <string name="anim_hold_fmt">Hold · %1$d frames</string>
     <string name="anim_onion_prev">Previous frame</string>
     <string name="anim_onion_next">Next frame</string>
     <string name="anim_export_gif">GIF</string>

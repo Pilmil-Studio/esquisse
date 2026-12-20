@@ -197,8 +197,9 @@ public:
         std::int32_t bgLayerId = -1;
     };
     int setAnimationOptions(const es_animation_options& opt);
+    int renderAnimationFrame(int frameId, int bgLayerId, int maxSide, std::uint8_t* out, int* outW, int* outH);
     int exportAnimationGif(const char* path, int maxSide, const std::int32_t* frameLayerIds,
-                           int frameCount, int bgLayerId, int fps);
+                           int frameCount, int bgLayerId, int fps, const std::int32_t* frameHolds = nullptr);
 
     // --- Actions complémentaires sur les calques (v2.6) ---
     int duplicateLayer(int id);

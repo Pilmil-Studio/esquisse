@@ -97,6 +97,8 @@ data class CarnetMeta(
     }
 }
 
+data class LayerFolder(val id: String, val name: String, val layerIds: List<Int>, val hidden: Boolean = false)
+
 internal fun List<LayerFolder>.groupHiddenLayerIds(): IntArray =
     asSequence().filter { it.hidden }.flatMap { it.layerIds.asSequence() }.toList().toIntArray()
 
@@ -121,6 +123,7 @@ data class FeuilletMeta(
     val animationMode: Boolean = false,
     val animationFps: Int = 12,
     val animationBgLayerId: Int = -1,
+    val animationHolds: Map<Int, Int> = emptyMap(),
     val perspective: fr.pilmil.esquisse.atelier.PerspectiveGuideState? = null,
     /** Variante (branche) : feuillet d'origine, étape de l'historique d'où elle part, nom de branche. */
     val parentId: String? = null,

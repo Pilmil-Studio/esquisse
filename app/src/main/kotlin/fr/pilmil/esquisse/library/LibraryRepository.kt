@@ -599,6 +599,7 @@ class LibraryRepository(
             animationMode = map?.get("animationMode") == true,
             animationFps = ((map?.get("animationFps") as? Number)?.toInt() ?: 12).coerceIn(4, 24),
             animationBgLayerId = (map?.get("animationBgLayerId") as? Number)?.toInt() ?: -1,
+            animationHolds = fr.pilmil.esquisse.atelier.AnimationTiming.readHolds(map?.get("animationHolds")),
             perspective = fr.pilmil.esquisse.atelier.PerspectiveGuideState.fromJson(map),
             parentId = (map?.get("parentId") as? String)?.takeIf { it.isNotBlank() && it != feuilletDir.name },
             forkStep = ((map?.get("forkStep") as? Number)?.toInt() ?: 0).coerceAtLeast(0),
@@ -656,60 +657,19 @@ class LibraryRepository(
     }
 
     /** Persiste les options d'animation image par image sans toucher à `updatedAtMs`. */
-    fun saveFeuilletAnimation(feuilletDir: File, mode: Boolean, fps: Int, bgLayerId: Int) {
+    fun saveFeuilletAnimation(feuilletDir: File, mode: Boolean, fps: Int, bgLayerId: Int, holds: Map<Int, Int>) {
         synchronized(VIEW_LOCK) {
             if (!File(feuilletDir, META_FILE).isFile) return
             val current = readFeuilletMeta(feuilletDir)
             writeFeuilletMeta(
                 feuilletDir,
-                current.copy(animationMode = mode, animationFps = fps.coerceIn(4, 24), animationBgLayerId = bgLayerId),
+                current.copy(
+                    animationMode = mode,
+                    animationFps = fps.coerceIn(4, 24),
+                    animationBgLayerId = bgLayerId,
+                    animationHolds = holds,
+                ),
             )
-        }
-    }
-
-    /** Lit les durées de maintien (en nombre d'images) associées aux calques d'animation d'un feuillet. */
-    fun readFeuilletAnimationHolds(feuilletDir: File): Map<Int, Int> {
-        val file = File(feuilletDir, ANIMATION_HOLDS_FILE)
-        val raw = if (file.isFile) {
-            runCatching { SimpleJson.parseObject(file.readText(Charsets.UTF_8)) }.getOrNull()
-        } else {
-            null
-        }
-        val source = raw ?: run {
-            val metaFile = File(feuilletDir, META_FILE)
-            if (!metaFile.isFile) return emptyMap()
-            val meta = runCatching { SimpleJson.parseObject(metaFile.readText(Charsets.UTF_8)) }.getOrNull()
-            meta?.get("animationHolds") as? Map<*, *>
-        } ?: return emptyMap()
-
-        val result = linkedMapOf<Int, Int>()
-        for ((k, v) in source) {
-            val layerId = (k as? String)?.toIntOrNull() ?: continue
-            val count = (v as? Number)?.toInt() ?: continue
-            if (layerId > 0 && count > 1) {
-                result[layerId] = count.coerceIn(1, 24)
-            }
-        }
-        return result
-    }
-
-    /** Persiste les durées de maintien des images d'animation sans toucher à `updatedAtMs`. */
-    fun saveFeuilletAnimationHolds(feuilletDir: File, holds: Map<Int, Int>) {
-        synchronized(VIEW_LOCK) {
-            if (!feuilletDir.isDirectory) return
-            val target = File(feuilletDir, ANIMATION_HOLDS_FILE)
-            val cleaned = linkedMapOf<String, Any?>()
-            for ((layerId, count) in holds) {
-                val clamped = count.coerceIn(1, 24)
-                if (layerId > 0 && clamped > 1) {
-                    cleaned[layerId.toString()] = clamped
-                }
-            }
-            if (cleaned.isEmpty()) {
-                if (target.exists()) target.delete()
-            } else {
-                atomicWriteText(target, SimpleJson.formatObject(cleaned))
-            }
         }
     }
 
@@ -762,10 +722,11 @@ class LibraryRepository(
                 meta.view?.let { putAll(it.toJsonFields()) }
                 meta.reference?.let { putAll(it.toJsonFields()) }
                 if (meta.importedBase) put("importedBase", true)
-                if (meta.animationMode) {
-                    put("animationMode", true)
-                    put("animationFps", meta.animationFps)
-                    put("animationBgLayerId", meta.animationBgLayerId)
+                if (meta.animationMode) put("animationMode", true)
+                if (meta.animationFps != 12) put("animationFps", meta.animationFps)
+                if (meta.animationBgLayerId != -1) put("animationBgLayerId", meta.animationBgLayerId)
+                if (meta.animationHolds.isNotEmpty()) {
+                    put("animationHolds", meta.animationHolds.mapKeys { (id, _) -> id.toString() })
                 }
                 meta.perspective?.takeIf { it.vpCount > 0 }?.let { putAll(it.toJsonFields()) }
                 meta.parentId?.let {
@@ -816,7 +777,6 @@ class LibraryRepository(
         private const val VARIANT_DRAFT_PREFIX = ".variante-"
         private const val ADOPTION_JOURNAL = ".adoption.json"
         private const val ACTIVE_SHEET_FILE = ".active-sheet"
-        private const val ANIMATION_HOLDS_FILE = "animation_holds.json"
         private const val MAX_BRANCH_NAME = 60
         const val META_FILE = "meta.json"
         const val THUMB_FILE = "thumb.png"

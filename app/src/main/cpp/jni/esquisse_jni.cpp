@@ -960,14 +960,17 @@ ES_JNI(jint, nativeExportBand)(
     return copyOut(env, out, buf, static_cast<std::size_t>(outSize)) ? ES_OK : ES_ERR_ARGUMENT;
 }
 
-ES_JNI(jint, nativeRenderThumbnail)(JNIEnv* env, jobject, jlong handle, jint maxSide, jbyteArray out, jintArray dims) {
+ES_JNI(jint, nativeRenderThumbnail)(JNIEnv* env, jobject, jlong handle, jint maxSide, jbyteArray out, jintArray dims,
+                                  jint frameId, jint bgLayerId) {
     auto* h = fromJlong(handle);
     if (h == nullptr || h->engine == nullptr || maxSide <= 0 || maxSide > 2048) {
         return ES_ERR_ARGUMENT;
     }
     std::uint8_t* buf = scratchBytes(h, static_cast<std::size_t>(maxSide) * maxSide * 4u);
     int w = 0, hh = 0;
-    const int rc = es_render_thumbnail(h->engine, maxSide, buf, &w, &hh);
+    const int rc = frameId > 0
+        ? es_render_animation_frame(h->engine, frameId, bgLayerId, maxSide, buf, &w, &hh)
+        : es_render_thumbnail(h->engine, maxSide, buf, &w, &hh);
     if (rc != ES_OK) {
         return rc;
     }
@@ -1098,23 +1101,26 @@ ES_JNI(jint, nativeSetAnimationOptions)(
 
 ES_JNI(jint, nativeExportAnimationGif)(
     JNIEnv* env, jobject, jlong handle, jstring path, jint maxSide, jintArray frameLayerIds,
-    jint bgLayerId, jint fps
+    jintArray frameHolds, jint bgLayerId, jint fps
 ) {
     es_engine* e = engineOf(handle);
     std::string p;
-    if (e == nullptr || !readString(env, path, p) || frameLayerIds == nullptr) {
+    if (e == nullptr || !readString(env, path, p) || frameLayerIds == nullptr || frameHolds == nullptr) {
         return ES_ERR_ARGUMENT;
     }
     const jsize n = env->GetArrayLength(frameLayerIds);
-    if (n <= 0) {
+    if (n <= 0 || env->GetArrayLength(frameHolds) != n) {
         return ES_ERR_ARGUMENT;
     }
     std::vector<jint> ids(static_cast<std::size_t>(n));
+    std::vector<jint> holds(static_cast<std::size_t>(n));
     env->GetIntArrayRegion(frameLayerIds, 0, n, ids.data());
+    env->GetIntArrayRegion(frameHolds, 0, n, holds.data());
     static_assert(sizeof(jint) == sizeof(int32_t), "jint must match int32_t");
-    return es_export_animation_gif(e, p.c_str(), maxSide,
-                                   reinterpret_cast<const int32_t*>(ids.data()),
-                                   static_cast<int>(n), bgLayerId, fps);
+    return es_export_animation_gif_timed(e, p.c_str(), maxSide,
+                                         reinterpret_cast<const int32_t*>(ids.data()),
+                                         reinterpret_cast<const int32_t*>(holds.data()),
+                                         static_cast<int>(n), bgLayerId, fps);
 }
 
 ES_JNI(jint, nativeLayerSetGroupHidden)(JNIEnv* env, jobject, jlong handle, jintArray ids) {

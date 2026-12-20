@@ -560,7 +560,12 @@ class EsquisseEngine(
         callInt { nativeExportBand(it, scale, y0, rows, out, out.size) }
 
     fun renderThumbnail(maxSide: Int, out: ByteArray): Pair<Int, Int>? {
-        val rc = callInt { nativeRenderThumbnail(it, maxSide, out, dims) }
+        val rc = callInt { nativeRenderThumbnail(it, maxSide, out, dims, 0, -1) }
+        return if (rc == EsquisseConstants.ES_OK) dims[0] to dims[1] else null
+    }
+
+    fun renderAnimationFrame(frameId: Int, bgLayerId: Int, maxSide: Int, out: ByteArray): Pair<Int, Int>? {
+        val rc = callInt { nativeRenderThumbnail(it, maxSide, out, dims, frameId, bgLayerId) }
         return if (rc == EsquisseConstants.ES_OK) dims[0] to dims[1] else null
     }
 
@@ -633,9 +638,10 @@ class EsquisseEngine(
         path: String,
         maxSide: Int,
         frameLayerIds: IntArray,
+        frameHolds: IntArray,
         bgLayerId: Int,
         fps: Int,
-    ): Int = callInt { nativeExportAnimationGif(it, path, maxSide, frameLayerIds, bgLayerId, fps) }
+    ): Int = callInt { nativeExportAnimationGif(it, path, maxSide, frameLayerIds, frameHolds, bgLayerId, fps) }
 
     fun layerSetGroupHidden(ids: IntArray): Int = callInt { nativeLayerSetGroupHidden(it, ids) }
 
@@ -1025,7 +1031,9 @@ class EsquisseEngine(
         outSize: Int,
     ): Int
 
-    private external fun nativeRenderThumbnail(handle: Long, maxSide: Int, out: ByteArray, dims: IntArray): Int
+    private external fun nativeRenderThumbnail(
+        handle: Long, maxSide: Int, out: ByteArray, dims: IntArray, frameId: Int, bgLayerId: Int,
+    ): Int
     private external fun nativeHistoryCount(handle: Long): Int
     private external fun nativeHistoryFork(handle: Long, step: Int, destDir: String): Int
     private external fun nativeHistoryMarkers(handle: Long): IntArray
@@ -1056,6 +1064,7 @@ class EsquisseEngine(
         path: String,
         maxSide: Int,
         frameLayerIds: IntArray,
+        frameHolds: IntArray,
         bgLayerId: Int,
         fps: Int,
     ): Int

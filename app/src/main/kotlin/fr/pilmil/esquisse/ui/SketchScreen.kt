@@ -23,6 +23,7 @@ import fr.pilmil.esquisse.library.LibraryRepository
 import fr.pilmil.esquisse.library.SavedView
 import fr.pilmil.esquisse.library.ViewRestore
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -166,7 +167,11 @@ import fr.pilmil.esquisse.ui.workspace.WorkspacePrototypeHost
 import fr.pilmil.esquisse.ui.workspace.shouldComposeWorkspaceHost
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.Locale
 import java.util.UUID
@@ -678,16 +683,28 @@ fun SketchScreen(
         onDelete = { e -> controller.deleteVariant(e, scope) },
         onTrace = { e -> variantsOpen = false; startTrace(e) },
     )
-    val animController = remember(canvasView) {
-        AnimationController(context, controller, canvasView) { mode, fps, bgId ->
-            scope.launch(Dispatchers.IO) {
-                sheetOps.saveAnimation(feuillet, mode, fps, bgId)
+    val animationWrites = remember { Mutex() }
+    val animController = remember(canvasView, feuillet.meta.id) {
+        AnimationController(
+            context, controller, canvasView,
+            feuillet.meta.animationFps, feuillet.meta.animationBgLayerId, feuillet.meta.animationHolds,
+        ) { mode, fps, bgId, holds ->
+            ioScope.launch(Dispatchers.Main.immediate, start = CoroutineStart.UNDISPATCHED) {
+                animationWrites.withLock {
+                    sheetOps.saveAnimation(feuillet, mode, fps, bgId, holds)
+                }
             }
         }
     }
     LaunchedEffect(feuillet.meta.id) {
         if (feuillet.meta.animationMode) {
-            animController.open(feuillet.meta.animationFps, feuillet.meta.animationBgLayerId)
+            snapshotFlow { controller.nodes }.first { it.isNotEmpty() }
+            animController.open(chooseDefaultBackground = false)
+        }
+    }
+    LaunchedEffect(animController) {
+        snapshotFlow { controller.nodes.map { it.id to it.parentId } }.collect {
+            animController.onLayerStackChanged()
         }
     }
     var perspectiveState by remember(feuillet.meta.id) {

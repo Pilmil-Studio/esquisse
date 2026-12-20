@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="anim_hold_label">Maintien</string>
-    <string name="anim_hold_badge_fmt">×%1$d</string>
-    <string name="anim_hold_decrease">Réduire le maintien de l\'image</string>
-    <string name="anim_hold_increase">Augmenter le maintien de l\'image</string>
-    <string name="anim_hold_frame_cd">Image %1$d, maintien %2$d</string>
-</resources>

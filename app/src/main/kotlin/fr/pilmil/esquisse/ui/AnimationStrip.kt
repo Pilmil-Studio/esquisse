@@ -1,5 +1,6 @@
 package fr.pilmil.esquisse.ui
 
+import android.os.SystemClock
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,12 +11,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -32,18 +31,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.atelier.AnimationController
+import fr.pilmil.esquisse.atelier.AnimationTiming
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -59,24 +56,31 @@ fun AnimationStrip(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val frames = anim.frameLayers()
+    val frames = anim.frames()
     var previewBmp by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
 
     DisposableEffect(anim) {
         onDispose { anim.isPlaying = false }
     }
 
-    LaunchedEffect(anim.isPlaying, anim.fps, frames.size) {
+    val frameIds = frames.map { it.id }
+    val holds = frameIds.map(anim::holdForFrame)
+    LaunchedEffect(anim.isPlaying, anim.fps, frameIds, holds) {
         if (!anim.isPlaying || frames.size <= 1) {
             previewBmp = null
             return@LaunchedEffect
         }
         var idx = anim.currentIndex.coerceIn(0, frames.lastIndex)
+        anim.invalidateCache()
+        val fps = anim.fps
+        val startedAt = SystemClock.uptimeMillis()
+        var ticks = 0L
         while (anim.isPlaying && frames.isNotEmpty()) {
-            val frame = frames[idx % frames.size]
+            val frame = frames[idx]
             previewBmp = anim.getCachedFramePreview(frame.id)
-            anim.selectFrame(idx % frames.size)
-            delay(anim.frameDelayMs(frame.id))
+            anim.selectFrame(idx)
+            ticks += holds[idx]
+            delay((startedAt + AnimationTiming.elapsedMs(ticks, fps) - SystemClock.uptimeMillis()).coerceAtLeast(1L))
             idx = (idx + 1) % frames.size
         }
         previewBmp = null
@@ -122,8 +126,6 @@ fun AnimationStrip(
                 ) {
                     itemsIndexed(frames, key = { _, l -> l.id }) { idx, layer ->
                         val selected = idx == anim.currentIndex
-                        val hold = anim.holdFor(layer.id)
-                        val frameCd = stringResource(R.string.anim_hold_frame_cd, idx + 1, hold)
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
@@ -135,7 +137,6 @@ fun AnimationStrip(
                                     if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioBorder,
                                     RoundedCornerShape(8.dp),
                                 )
-                                .semantics { contentDescription = frameCd }
                                 .clickable { anim.isPlaying = false; anim.selectFrame(idx) },
                         ) {
                             Text(
@@ -143,56 +144,7 @@ fun AnimationStrip(
                                 color = if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
                                 fontSize = 13.sp,
                             )
-                            if (hold > 1) {
-                                Text(
-                                    text = stringResource(R.string.anim_hold_badge_fmt, hold),
-                                    color = EsquisseColors.StudioAccent,
-                                    fontSize = 10.sp,
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .padding(end = 4.dp, bottom = 2.dp),
-                                )
-                            }
                         }
-                    }
-                }
-            }
-
-            val activeFrame = frames.getOrNull(anim.currentIndex.coerceIn(0, (frames.size - 1).coerceAtLeast(0)))
-            if (activeFrame != null) {
-                val activeHold = anim.holdFor(activeFrame.id)
-                val decCd = stringResource(R.string.anim_hold_decrease)
-                val incCd = stringResource(R.string.anim_hold_increase)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.anim_hold_label),
-                        color = EsquisseColors.StudioPaperDefault,
-                        fontSize = 12.sp,
-                    )
-                    HoldStepButton(
-                        label = "−",
-                        enabled = activeHold > AnimationController.MIN_HOLD,
-                        description = decCd,
-                    ) {
-                        anim.isPlaying = false
-                        anim.setFrameHold(activeFrame.id, activeHold - 1)
-                    }
-                    Text(
-                        text = stringResource(R.string.anim_hold_badge_fmt, activeHold),
-                        color = if (activeHold > 1) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
-                    HoldStepButton(
-                        label = "+",
-                        enabled = activeHold < AnimationController.MAX_HOLD,
-                        description = incCd,
-                    ) {
-                        anim.isPlaying = false
-                        anim.setFrameHold(activeFrame.id, activeHold + 1)
                     }
                 }
             }
@@ -200,9 +152,28 @@ fun AnimationStrip(
             Slider(
                 value = anim.fps.toFloat(),
                 onValueChange = { anim.fps = it.roundToInt().coerceIn(AnimationController.MIN_FPS, AnimationController.MAX_FPS) },
+                onValueChangeFinished = anim::persistTiming,
                 valueRange = AnimationController.MIN_FPS.toFloat()..AnimationController.MAX_FPS.toFloat(),
                 colors = studioSliderColors(),
             )
+
+            holds.getOrNull(anim.currentIndex)?.let { hold ->
+                Text(
+                    stringResource(R.string.anim_hold_fmt, hold),
+                    color = EsquisseColors.StudioPaperDefault,
+                    fontSize = 13.sp,
+                )
+                Slider(
+                    value = hold.toFloat(),
+                    onValueChange = {
+                        anim.isPlaying = false
+                        anim.setCurrentHold(it.roundToInt())
+                    },
+                    onValueChangeFinished = anim::persistTiming,
+                    valueRange = 1f..AnimationTiming.MAX_HOLD.toFloat(),
+                    colors = studioSliderColors(),
+                )
+            }
 
             @OptIn(ExperimentalLayoutApi::class)
             FlowRow(
@@ -225,31 +196,5 @@ fun AnimationStrip(
                 AtelierChip(stringResource(R.string.anim_export_mp4), false) { onExportMp4() }
             }
         }
-    }
-}
-
-@Composable
-private fun HoldStepButton(
-    label: String,
-    enabled: Boolean,
-    description: String,
-    onClick: () -> Unit,
-) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(EsquisseColors.StudioFloatingElevated)
-            .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(10.dp))
-            .alpha(if (enabled) 1f else 0.4f)
-            .semantics { contentDescription = description }
-            .clickable(enabled = enabled, onClick = onClick),
-    ) {
-        Text(
-            text = label,
-            color = EsquisseColors.StudioPaperDefault,
-            fontSize = 15.sp,
-        )
     }
 }
