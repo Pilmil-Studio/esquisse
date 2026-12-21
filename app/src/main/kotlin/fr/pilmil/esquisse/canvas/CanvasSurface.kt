@@ -1373,7 +1373,9 @@ class EsquisseCanvasView(
         val count = if (allUp) 0 else n
         val cx = if (n > 0) sx / n else 0f
         val cy = if (n > 0) sy / n else 0f
-        if (masked == MotionEvent.ACTION_CANCEL || event.pointerCount >= 2 && (0 until event.pointerCount).any {
+        if (masked == MotionEvent.ACTION_CANCEL ||
+            MotionEventConverter.isCanceled(event.flags) ||
+            event.pointerCount >= 2 && (0 until event.pointerCount).any {
                 MotionEventConverter.toPointerTool(event, it).isStylusOrEraser()
             }
         ) {
@@ -1394,7 +1396,7 @@ class EsquisseCanvasView(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        val action = MotionEventConverter.toTouchAction(event) ?: return super.onTouchEvent(event)
+        val action = MotionEventConverter.toTouchAction(event, activePointerId) ?: return super.onTouchEvent(event)
         InputProbe.onTouch(event, display)
         observeQuickGesture(event)
         val reserveForEdgeSwipe = when (action) {

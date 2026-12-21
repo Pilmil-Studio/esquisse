@@ -10,12 +10,32 @@ import fr.pilmil.esquisse.engine.RawSampleBuffer
  */
 object MotionEventConverter {
 
-    fun toTouchAction(event: MotionEvent): TouchAction? = when (event.actionMasked) {
+    fun isCanceled(flags: Int): Boolean = (flags and MotionEvent.FLAG_CANCELED) != 0
+
+    fun toTouchAction(
+        event: MotionEvent,
+        activePointerId: Int = MotionEvent.INVALID_POINTER_ID,
+    ): TouchAction? {
+        val isActivePointer = event.actionMasked != MotionEvent.ACTION_POINTER_UP ||
+            activePointerId == MotionEvent.INVALID_POINTER_ID ||
+            event.getPointerId(event.actionIndex) == activePointerId
+        return toTouchAction(event.actionMasked, event.flags, isActivePointer)
+    }
+
+    fun toTouchAction(
+        actionMasked: Int,
+        flags: Int = 0,
+        isActivePointer: Boolean = true,
+    ): TouchAction? = when (actionMasked) {
         MotionEvent.ACTION_DOWN -> TouchAction.DOWN
         MotionEvent.ACTION_POINTER_DOWN -> TouchAction.POINTER_DOWN
         MotionEvent.ACTION_MOVE -> TouchAction.MOVE
-        MotionEvent.ACTION_POINTER_UP -> TouchAction.POINTER_UP
-        MotionEvent.ACTION_UP -> TouchAction.UP
+        MotionEvent.ACTION_POINTER_UP -> if (isActivePointer && isCanceled(flags)) {
+            TouchAction.CANCEL
+        } else {
+            TouchAction.POINTER_UP
+        }
+        MotionEvent.ACTION_UP -> if (isCanceled(flags)) TouchAction.CANCEL else TouchAction.UP
         MotionEvent.ACTION_CANCEL -> TouchAction.CANCEL
         else -> null
     }
