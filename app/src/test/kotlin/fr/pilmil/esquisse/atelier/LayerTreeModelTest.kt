@@ -215,10 +215,31 @@ class LayerTreeModelTest {
     @Test
     fun mergeDownNeedsASiblingLayerBelow() {
         assertTrue(LayerListModel.canMergeDown(flat, 2))
+        assertEquals(1, LayerListModel.mergeDownTarget(flat, 2)?.id)
+        assertFalse(LayerListModel.mergeDownBakesMasks(flat, 2))
         assertFalse(LayerListModel.canMergeDown(flat, 1))
+        assertNull(LayerListModel.mergeDownTarget(flat, 1))
         assertFalse(LayerListModel.canMergeDown(tree, 4))
         assertFalse(LayerListModel.canMergeDown(tree, 2))
-        assertFalse(LayerListModel.canMergeDown(change(flat, 1) { it.copy(hasMask = true) }, 2))
+        assertFalse(LayerListModel.canMergeDown(tree, 10))
+        assertNull(LayerListModel.mergeDownTarget(tree, 10))
+    }
+
+    @Test
+    fun mergeDownSupportsMaskedLayersAndSignalsBaking() {
+        val maskedBelow = change(flat, 1) { it.copy(hasMask = true, maskEnabled = true) }
+        val maskedAbove = change(flat, 2) { it.copy(hasMask = true, maskEnabled = true) }
+        val maskedBoth = change(maskedBelow, 2) { it.copy(hasMask = true, maskEnabled = false) }
+        assertTrue(LayerListModel.canMergeDown(maskedBelow, 2))
+        assertTrue(LayerListModel.mergeDownBakesMasks(maskedBelow, 2))
+        assertTrue(LayerListModel.canMergeDown(maskedAbove, 2))
+        assertTrue(LayerListModel.mergeDownBakesMasks(maskedAbove, 2))
+        assertTrue(LayerListModel.canMergeDown(maskedBoth, 2))
+        assertTrue(LayerListModel.mergeDownBakesMasks(maskedBoth, 2))
+        assertFalse(LayerListModel.mergeDownBakesMasks(maskedBelow, 1))
+        val maskedGroup = change(tree, 11) { it.copy(hasMask = true) }
+        assertFalse(LayerListModel.canMergeDown(maskedGroup, 4))
+        assertFalse(LayerListModel.mergeDownBakesMasks(maskedGroup, 4))
     }
 
     @Test
