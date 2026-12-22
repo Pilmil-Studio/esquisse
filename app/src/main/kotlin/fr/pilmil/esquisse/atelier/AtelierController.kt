@@ -673,7 +673,18 @@ class AtelierController(
     }
 
     fun mergeLayerDown(id: Int) {
-        layerOp(success = R.string.fb_layer_merged) { it.layerMergeDown(id) }
+        val below = LayerListModel.mergeDownTarget(nodes, id)
+        if (isLocked(id) || (below != null && isLocked(below.id))) {
+            onWarning(str(R.string.fb_layer_is_locked))
+            return
+        }
+        layerOp(success = R.string.fb_layer_merged) { e ->
+            val rc = e.layerMergeDown(id)
+            if (rc >= 0 && (maskCarrier == id || (below != null && maskCarrier == below.id))) {
+                maskCarrier = 0
+            }
+            rc
+        }
     }
 
     fun clearLayer(id: Int) {

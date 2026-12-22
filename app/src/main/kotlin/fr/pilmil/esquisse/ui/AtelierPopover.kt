@@ -590,6 +590,7 @@ private fun LayersTab(controller: AtelierController) {
                             onMoveDown = detailsDown,
                             canDelete = fullDisplay.size > 1,
                             canMergeDown = LayerListModel.canMergeDown(nodes, layer.id),
+                            mergeBakesMasks = LayerListModel.mergeDownBakesMasks(nodes, layer.id),
                             clipBlocked = LayerListModel.clipBlockedByPassThrough(nodes, layer.id),
                             treeActions = { NodeTreeActions(controller, node) },
                             maskActions = { MaskActions(controller, node) },
@@ -1113,9 +1114,7 @@ private fun LayerRow(
                 EsquisseColors.StudioAccent,
                 onClick = onToggleLock,
             ),
-            if (!layer.hasMask) {
-                SwipeRowAction(Icons.Default.ContentCopy, stringResource(R.string.layer_duplicate), EsquisseColors.StudioPaperDefault, onClick = onDuplicate)
-            } else null,
+            SwipeRowAction(Icons.Default.ContentCopy, stringResource(R.string.layer_duplicate), EsquisseColors.StudioPaperDefault, onClick = onDuplicate),
             deleteAction,
         ),
         startActions = listOf(
@@ -1535,6 +1534,7 @@ private fun LayerDetails(
     onMoveDown: (() -> Unit)?,
     canDelete: Boolean,
     canMergeDown: Boolean,
+    mergeBakesMasks: Boolean,
     clipBlocked: Boolean,
     treeActions: @Composable () -> Unit,
     maskActions: @Composable () -> Unit,
@@ -1670,12 +1670,22 @@ private fun LayerDetails(
                 fontSize = 11.sp,
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-            if (!layer.hasMask) AtelierChip(stringResource(R.string.layer_duplicate), false, onClick = onDuplicate)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        ) {
+            AtelierChip(stringResource(R.string.layer_duplicate), false, onClick = onDuplicate)
             if (canMergeDown) {
                 AtelierChip(stringResource(R.string.layer_merge_down), false, onClick = onMergeDown)
             }
             AtelierChoiceChip(stringResource(R.string.layer_reference), isReference, onClick = onToggleReference)
+        }
+        if (mergeBakesMasks) {
+            Text(
+                stringResource(R.string.ux_masques_merge_applies),
+                color = EsquisseColors.StudioMutedLight,
+                fontSize = 11.sp,
+            )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
             AtelierChip(stringResource(R.string.layer_clear), false, onClick = onClear)

@@ -117,6 +117,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
@@ -188,16 +189,6 @@ private val displaySaver = listSaver<DisplayOptions, Any?>(
     save = { it.toList() },
     restore = { DisplayOptions.fromList(it) },
 )
-
-private enum class ActivePopover {
-    NONE,
-    BRUSHES,
-    ERASER,
-    COLOR,
-    ATELIER,
-    SETTINGS,
-    TOOLS,
-}
 
 private sealed class BrushEditorTarget {
     data class EditPreset(val descriptor: BrushDescriptor) : BrushEditorTarget()
@@ -1493,13 +1484,18 @@ fun SketchScreen(
         }
     }
     val msgSavedQuick = stringResource(R.string.fb_saved)
+    fun selectDrawingTool(useEraser: Boolean) {
+        val next = ToolSelection(isEraserSelected, activePopover).tap(useEraser)
+        isEraserSelected = next.eraser
+        activePopover = next.popover
+    }
     fun runQuickAction(act: QuickMenuAction) {
         when (act) {
             QuickMenuAction.UNDO -> canvasView.undo()
             QuickMenuAction.REDO -> canvasView.redo()
             QuickMenuAction.MIRROR -> display = display.copy(mirror = !display.mirror)
             QuickMenuAction.GRAYSCALE -> display = display.copy(grayscale = !display.grayscale)
-            QuickMenuAction.ERASER -> callbacks.onActiveToolChange(preferences.activeBrush, !preferences.eraserSelected)
+            QuickMenuAction.ERASER -> selectDrawingTool(useEraser = !isEraserSelected)
             QuickMenuAction.EYEDROPPER -> activePopover = ActivePopover.COLOR
             QuickMenuAction.SELECTION -> if (selection.active) selection.finish() else selection.enter()
             QuickMenuAction.NEW_LAYER -> controller.addLayer()
@@ -2102,40 +2098,25 @@ fun SketchScreen(
                                 contentDescription = stringResource(R.string.save_indicator_cd),
                             )
 
-                            // Brosses (ouvre le popover avec les 7 brosses)
+                            // Changer d’outil laisse la toile libre. Retoucher l’outil actif ouvre ses options.
                             ToolButton(
-                                selected = !isEraserSelected || activePopover == ActivePopover.BRUSHES,
+                                selected = !isEraserSelected,
                                 contentDescription = stringResource(R.string.tool_brushes_menu),
+                                drawingTool = true,
                                 onClick = {
-                                    if (isEraserSelected) {
-                                        isEraserSelected = false
-                                    }
-                                    activePopover = if (activePopover == ActivePopover.BRUSHES) {
-                                        ActivePopover.NONE
-                                    } else {
-                                        ActivePopover.BRUSHES
-                                    }
+                                    selectDrawingTool(useEraser = false)
                                     haptic.pulseClick()
                                 },
                             ) { tint ->
                                 ToolIcon(brushId = activeBrush, tint = tint)
                             }
 
-                            // Gomme (tap pour activer, re-tap pour choisir Gomme / Mie de pain)
                             ToolButton(
                                 selected = isEraserSelected,
                                 contentDescription = stringResource(R.string.tool_eraser),
+                                drawingTool = true,
                                 onClick = {
-                                    if (isEraserSelected) {
-                                        activePopover = if (activePopover == ActivePopover.ERASER) {
-                                            ActivePopover.NONE
-                                        } else {
-                                            ActivePopover.ERASER
-                                        }
-                                    } else {
-                                        isEraserSelected = true
-                                        activePopover = ActivePopover.NONE
-                                    }
+                                    selectDrawingTool(useEraser = true)
                                     haptic.pulseClick()
                                 },
                             ) { tint ->
@@ -3312,6 +3293,7 @@ private fun ToolButton(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     label: String? = null,
+    drawingTool: Boolean = false,
     icon: @Composable (tint: Color) -> Unit,
 ) {
     Box(
@@ -3326,7 +3308,11 @@ private fun ToolButton(
                 onLongClick = onLongClick,
                 role = Role.Button,
             )
-            .then(if (label == null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier),
+            .then(if (drawingTool && selected) Modifier.border(2.dp, EsquisseColors.StudioAccent, CircleShape) else Modifier)
+            .semantics {
+                if (label == null) this.contentDescription = contentDescription
+                if (drawingTool) this.selected = selected
+            },
     ) {
         val tint = if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault
         if (label == null) {
