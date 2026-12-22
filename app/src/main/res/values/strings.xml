@@ -846,4 +846,18 @@
     <string name="brush_dual_tip_strength">Second tip strength</string>
     <string name="brush_pressure_gamma">Pressure curve (gamma)</string>
     <string name="brush_bitmap_tip_note">This brush uses an imported bitmap tip.</string>
+    <string name="palette_flip_side">Switch palette side</string>
+    <string name="palette_side_left">Docked on the left edge</string>
+    <string name="palette_side_right">Docked on the right edge</string>
+    <string name="palette_side_top">Docked on the top edge</string>
+    <string name="palette_side_bottom">Docked on the bottom edge</string>
+    <string name="palette_quick_tool_to_eraser">Active tool: %1$s. Switch to eraser</string>
+    <string name="palette_quick_tool_to_brush">Active tool: eraser. Switch to %1$s</string>
+    <string name="palette_layer_status">Active layer %1$d of %2$d: %3$s. Open layers</string>
+    <string name="palette_layer_status_unnamed">Active layer %1$d of %2$d. Open layers</string>
+    <string name="palette_layer_mask_editing">Editing mask</string>
+    <string name="palette_layer_locked">Locked</string>
+    <string name="palette_mask_badge">M</string>
+    <string name="palette_size_value_px">%1$d px</string>
+    <string name="palette_opacity_value_pct">%1$d%%</string>
 </resources>

@@ -1,18 +1,28 @@
 package fr.pilmil.esquisse.ui
 
+import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,12 +35,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -100,6 +113,10 @@ fun DockablePanel(
     bottomInset: Dp = 0.dp,
     content: @Composable (horizontal: Boolean, grip: Modifier) -> Unit,
 ) {
+    val context = LocalContext.current
+    fun reduceMotion(): Boolean = runCatching {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }.getOrDefault(false)
     val density = LocalDensity.current
     val marginPx = with(density) { margin.toPx() }
     val topPx = with(density) { topInset.toPx() }
@@ -137,7 +154,7 @@ fun DockablePanel(
         LaunchedEffect(dock, panelSize, w, h, topPx, bottomPx, marginPx) {
             if (panelSize == IntSize.Zero || dragging) return@LaunchedEffect
             val t = target(dock, panelSize)
-            if (!placed) {
+            if (!placed || reduceMotion()) {
                 pos.snapTo(t)
                 placed = true
             } else {
@@ -185,20 +202,32 @@ fun DockablePanel(
                     snap.value()
                     change.value(p)
                     scope.launch {
-                        pos.animateTo(target(p, panelSize), spring(dampingRatio = Spring.DampingRatioLowBouncy))
+                        val dest = target(p, panelSize)
+                        if (reduceMotion()) {
+                            pos.snapTo(dest)
+                        } else {
+                            pos.animateTo(dest, spring(dampingRatio = Spring.DampingRatioLowBouncy))
+                        }
                     }
                 },
                 onDragCancel = {
                     dragging = false
                     preview = null
-                    scope.launch { pos.animateTo(target(dockState.value, panelSize)) }
+                    scope.launch {
+                        val dest = target(dockState.value, panelSize)
+                        if (reduceMotion()) pos.snapTo(dest) else pos.animateTo(dest)
+                    }
                 },
             )
         }
 
+        val maxPanelWidth = (maxWidth - margin * 2).coerceAtLeast(48.dp)
+        val maxPanelHeight = (maxHeight - topInset - bottomInset - margin * 2).coerceAtLeast(48.dp)
         Box(
             modifier = Modifier
                 .offset { IntOffset(pos.value.x.roundToInt(), pos.value.y.roundToInt()) }
+                .widthIn(max = maxPanelWidth)
+                .heightIn(max = maxPanelHeight)
                 .onSizeChanged { panelSize = it },
         ) {
             content(dock.horizontal, grip)
@@ -206,21 +235,88 @@ fun DockablePanel(
     }
 }
 
-/** Poignée de saisie du panneau : deux petits traits, zone de toucher de 48 dp. */
+/**
+ * Poignée de saisie du panneau : cible tactile 48 × 48 dp, glisser vers n'importe quel bord
+ * ou appui simple pour basculer rapidement gauche ↔ droite (accessible TalkBack).
+ */
 @Composable
-fun DockGrip(horizontal: Boolean, grip: Modifier, description: String) {
+fun DockGrip(
+    horizontal: Boolean,
+    grip: Modifier,
+    description: String,
+    onQuickFlip: (() -> Unit)? = null,
+    flipActionLabel: String? = null,
+    stateDescriptionText: String? = null,
+) {
+    val tapModifier = if (onQuickFlip != null) {
+        Modifier.clickable(
+            onClickLabel = flipActionLabel,
+            role = Role.Button,
+            onClick = onQuickFlip,
+        )
+    } else {
+        Modifier
+    }
     Box(
         contentAlignment = Alignment.Center,
-        modifier = grip
-            .size(if (horizontal) 32.dp else 48.dp, if (horizontal) 48.dp else 32.dp)
-            .semantics { contentDescription = description },
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .then(tapModifier)
+            .then(grip)
+            .semantics {
+                contentDescription = description
+                if (stateDescriptionText != null) {
+                    stateDescription = stateDescriptionText
+                }
+            },
     ) {
-        Box(
-            modifier = Modifier
-                .size(if (horizontal) 4.dp else 22.dp, if (horizontal) 22.dp else 4.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(EsquisseColors.StudioMutedLight.copy(alpha = 0.8f)),
-        )
+        if (onQuickFlip != null) {
+            if (horizontal) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(3.dp, 18.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(EsquisseColors.StudioMutedLight),
+                    )
+                    Icon(
+                        imageVector = Icons.Default.SwapHoriz,
+                        contentDescription = null,
+                        tint = EsquisseColors.StudioMutedLight,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            } else {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp, 3.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(EsquisseColors.StudioMutedLight),
+                    )
+                    Icon(
+                        imageVector = Icons.Default.SwapHoriz,
+                        contentDescription = null,
+                        tint = EsquisseColors.StudioMutedLight,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(if (horizontal) 4.dp else 22.dp, if (horizontal) 22.dp else 4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(EsquisseColors.StudioMutedLight.copy(alpha = 0.8f)),
+            )
+        }
     }
 }
 

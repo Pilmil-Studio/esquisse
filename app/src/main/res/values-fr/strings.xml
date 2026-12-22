@@ -841,4 +841,18 @@
     <string name="brush_dual_tip_strength">Force de la seconde pointe</string>
     <string name="brush_pressure_gamma">Courbe de pression (gamma)</string>
     <string name="brush_bitmap_tip_note">Cette brosse utilise une pointe bitmap importée.</string>
+    <string name="palette_flip_side">Changer la palette de côté</string>
+    <string name="palette_side_left">Ancrée à gauche</string>
+    <string name="palette_side_right">Ancrée à droite</string>
+    <string name="palette_side_top">Ancrée en haut</string>
+    <string name="palette_side_bottom">Ancrée en bas</string>
+    <string name="palette_quick_tool_to_eraser">Outil actif : %1$s. Passer à la gomme</string>
+    <string name="palette_quick_tool_to_brush">Outil actif : gomme. Reprendre %1$s</string>
+    <string name="palette_layer_status">Calque actif %1$d sur %2$d : %3$s. Ouvrir les calques</string>
+    <string name="palette_layer_status_unnamed">Calque actif %1$d sur %2$d. Ouvrir les calques</string>
+    <string name="palette_layer_mask_editing">Édition du masque</string>
+    <string name="palette_layer_locked">Verrouillé</string>
+    <string name="palette_mask_badge">M</string>
+    <string name="palette_size_value_px">%1$d px</string>
+    <string name="palette_opacity_value_pct">%1$d %%</string>
 </resources>
