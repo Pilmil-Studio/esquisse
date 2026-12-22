@@ -319,11 +319,23 @@ object LayerListModel {
         return next?.id ?: -1
     }
 
-    /** Fusion avec le dessous : deux calques frères, adjacents et sans masque. */
-    fun canMergeDown(nodes: List<EngineNode>, id: Int): Boolean {
+    /** Fusion avec le dessous : deux calques frères et adjacents (leurs masques éventuels sont appliqués). */
+    fun canMergeDown(nodes: List<EngineNode>, id: Int): Boolean =
+        mergeDownTarget(nodes, id) != null
+
+    /** Calque frère immédiatement dessous [id] dans le même parent, s'il peut recevoir une fusion. */
+    fun mergeDownTarget(nodes: List<EngineNode>, id: Int): EngineNode? {
+        val node = find(nodes, id) ?: return null
+        if (node.isGroup) return null
+        val below = children(nodes, node.parentId).getOrNull(rankOf(nodes, node) - 1) ?: return null
+        return below.takeUnless { it.isGroup }
+    }
+
+    /** Vrai si la fusion vers le bas cuit au moins un masque (celui du calque ou celui du dessous). */
+    fun mergeDownBakesMasks(nodes: List<EngineNode>, id: Int): Boolean {
         val node = find(nodes, id) ?: return false
-        val below = children(nodes, node.parentId).getOrNull(rankOf(nodes, node) - 1) ?: return false
-        return !node.isGroup && !node.hasMask && !below.isGroup && !below.hasMask
+        val below = mergeDownTarget(nodes, id) ?: return false
+        return node.hasMask || below.hasMask
     }
 
     /** La base d'écrêtage serait un groupe Transmettre, qui n'a pas de forme propre. */
