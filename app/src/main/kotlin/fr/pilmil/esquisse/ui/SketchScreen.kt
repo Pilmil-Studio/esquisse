@@ -41,6 +41,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -52,6 +53,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -72,6 +74,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -109,10 +112,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1240,15 +1248,19 @@ fun SketchScreen(
     @Composable
     fun SliderBarContent(horizontal: Boolean) {
         val window = LocalConfiguration.current
-        val available = if (horizontal) window.screenWidthDp.dp - 120.dp
-            else window.screenHeightDp.dp - toolbarHeight - 130.dp
-        val trackLength = (available / 2).coerceIn(48.dp, 132.dp)
+        val extraChrome = if (isFreeSketch) 0.dp else 104.dp
+        val available = if (horizontal) window.screenWidthDp.dp - 120.dp - extraChrome
+            else window.screenHeightDp.dp - toolbarHeight - 130.dp - extraChrome
+        val trackLength = (available / 2).coerceIn(48.dp, 120.dp)
+        val sizeValueDesc = stringResource(R.string.palette_size_value_px, radiusPx.roundToInt())
+        val opacityValueDesc = stringResource(R.string.palette_opacity_value_pct, (opacity * 100).roundToInt())
         val sizeSlider: @Composable () -> Unit = {
             VerticalTrackSlider(
                 value = radiusPx,
                 valueRange = currentDescriptor.minSizePx..currentDescriptor.maxSizePx,
                 stepForHaptic = max(1f, (currentDescriptor.maxSizePx - currentDescriptor.minSizePx) / 16f),
                 label = stringResource(R.string.slider_size),
+                valueDescription = sizeValueDesc,
                 haptic = haptic,
                 trackLength = trackLength,
                 fractionToValue = { f ->
@@ -1267,6 +1279,7 @@ fun SketchScreen(
                 valueRange = 0.1f..1.0f,
                 stepForHaptic = 0.1f,
                 label = stringResource(R.string.slider_opacity),
+                valueDescription = opacityValueDesc,
                 haptic = haptic,
                 trackLength = trackLength,
                 onValueChange = { opacity = it },
@@ -1274,22 +1287,191 @@ fun SketchScreen(
             )
         }
         val sizeText = "${radiusPx.roundToInt()}"
-        val opacityText = "${(opacity * 100).toInt()}%"
+        val opacityText = "${(opacity * 100).roundToInt()}%"
+        val activeBrushName = stringResource(getBrushDescriptor(activeBrush).nameRes)
+        val quickToolButton: @Composable () -> Unit = {
+            if (!isFreeSketch) {
+                val quickToolDesc = if (isEraserSelected) {
+                    stringResource(R.string.palette_quick_tool_to_brush, activeBrushName)
+                } else {
+                    stringResource(R.string.palette_quick_tool_to_eraser, activeBrushName)
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .then(
+                            if (isEraserSelected) {
+                                Modifier.border(2.dp, EsquisseColors.StudioAccent, CircleShape)
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .clickable(role = Role.Button) {
+                            isEraserSelected = FloatingPaletteDock.toggleEraser(isEraserSelected)
+                            activePopover = ActivePopover.NONE
+                            haptic.pulseClick()
+                        }
+                        .semantics {
+                            contentDescription = quickToolDesc
+                        },
+                ) {
+                    ToolIcon(
+                        brushId = if (isEraserSelected) EsquisseConstants.BRUSH_ERASER else activeBrush,
+                        tint = if (isEraserSelected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
+                    )
+                }
+            }
+        }
+        val layerSummary = remember(
+            controller.layers,
+            controller.activeLayerId,
+            controller.maskEditNodeId,
+            controller.activeLayerLocked,
+        ) {
+            PaletteLayerSummary.fromLayers(
+                layers = controller.layers,
+                activeLayerId = controller.activeLayerId,
+                maskEditNodeId = controller.maskEditNodeId,
+                isLocked = controller.activeLayerLocked,
+            )
+        }
+        val layerStatusButton: @Composable () -> Unit = {
+            if (!isFreeSketch && layerSummary.isVisible) {
+                val baseLayerDesc = if (layerSummary.activeName != null) {
+                    stringResource(
+                        R.string.palette_layer_status,
+                        layerSummary.activeIndex1Based.coerceAtLeast(1),
+                        layerSummary.layerCount.coerceAtLeast(1),
+                        layerSummary.activeName,
+                    )
+                } else {
+                    stringResource(
+                        R.string.palette_layer_status_unnamed,
+                        layerSummary.activeIndex1Based.coerceAtLeast(1),
+                        layerSummary.layerCount.coerceAtLeast(1),
+                    )
+                }
+                val maskStateLabel = if (layerSummary.isMaskEditing) {
+                    stringResource(R.string.palette_layer_mask_editing)
+                } else {
+                    null
+                }
+                val lockedStateLabel = if (layerSummary.isLocked) {
+                    stringResource(R.string.palette_layer_locked)
+                } else {
+                    null
+                }
+                val layerStateDesc = listOfNotNull(maskStateLabel, lockedStateLabel).joinToString(", ")
+                val badgeTint = if (layerSummary.isMaskEditing || layerSummary.isLocked) {
+                    EsquisseColors.StudioAccent
+                } else {
+                    EsquisseColors.StudioPaperDefault
+                }
+                val badgeText = layerSummary.badgeTextFor(stringResource(R.string.palette_mask_badge))
+                val pillShape = RoundedCornerShape(24.dp)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(pillShape)
+                        .then(
+                            if (layerSummary.isMaskEditing) {
+                                Modifier.border(1.5.dp, EsquisseColors.StudioAccent, pillShape)
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .clickable(role = Role.Button) {
+                            layersRequest++
+                            workspaceMode = WorkspaceMode.ATELIER
+                            activePopover = ActivePopover.ATELIER
+                            haptic.pulseClick()
+                        }
+                        .clearAndSetSemantics {
+                            contentDescription = baseLayerDesc
+                            if (layerStateDesc.isNotEmpty()) {
+                                stateDescription = layerStateDesc
+                            }
+                        }
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (layerSummary.isLocked) Icons.Default.Lock else Icons.Default.Layers,
+                            contentDescription = null,
+                            tint = badgeTint,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        if (badgeText.isNotEmpty()) {
+                            Text(
+                                text = badgeText,
+                                color = badgeTint,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+            }
+        }
         if (horizontal) {
-            Text(sizeText, color = EsquisseColors.StudioPaperDefault, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 4.dp))
+            quickToolButton()
+            Text(
+                sizeText,
+                color = EsquisseColors.StudioPaperDefault,
+                fontSize = 11.sp,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .clearAndSetSemantics {},
+            )
             Box(Modifier.rotateClockwise()) { sizeSlider() }
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(opacityText, color = EsquisseColors.StudioPaperDefault, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 4.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                opacityText,
+                color = EsquisseColors.StudioPaperDefault,
+                fontSize = 11.sp,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .clearAndSetSemantics {},
+            )
             Box(Modifier.rotateClockwise()) { opacitySlider() }
+            layerStatusButton()
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(sizeText, color = EsquisseColors.StudioPaperDefault, fontSize = 11.sp)
+                quickToolButton()
+                Text(
+                    sizeText,
+                    color = EsquisseColors.StudioPaperDefault,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
                 Spacer(modifier = Modifier.height(4.dp))
                 sizeSlider()
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(opacityText, color = EsquisseColors.StudioPaperDefault, fontSize = 11.sp)
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    opacityText,
+                    color = EsquisseColors.StudioPaperDefault,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
                 Spacer(modifier = Modifier.height(4.dp))
                 opacitySlider()
+                layerStatusButton()
             }
         }
     }
@@ -2573,21 +2755,25 @@ fun SketchScreen(
                     }
                 }
 
-                // Curseurs de taille et d'opacité : barre aimantée aux bords, à glisser par sa poignée de tous les côtés.
-                val sliderDock = PanelDock.decode(preferences.sliderDock) ?: PanelDock(
-                    if (preferences.handedness == Handedness.RIGHT_HANDED) DockEdge.LEFT else DockEdge.RIGHT,
-                    0.5f,
-                )
+                // Palette flottante ambidextre : bascule rapide gauche/droite, outil/gomme, taille, opacité et calque actif.
+                val sliderDock = FloatingPaletteDock.resolve(preferences.sliderDock, preferences.handedness)
                 val gripLabel = stringResource(R.string.slider_bar_move)
+                val flipActionLabel = stringResource(R.string.palette_flip_side)
+                val dockStateDesc = when (sliderDock.edge) {
+                    DockEdge.LEFT -> stringResource(R.string.palette_side_left)
+                    DockEdge.RIGHT -> stringResource(R.string.palette_side_right)
+                    DockEdge.TOP -> stringResource(R.string.palette_side_top)
+                    DockEdge.BOTTOM -> stringResource(R.string.palette_side_bottom)
+                }
+                val quickFlipSide: () -> Unit = {
+                    val flipped = FloatingPaletteDock.flipSide(sliderDock, preferences.handedness)
+                    haptic.snap()
+                    callbacks.onSliderDockChange(flipped.dock.encode(), flipped.handedness)
+                }
                 DockablePanel(
                     dock = sliderDock,
                     onDockChange = { d ->
-                        val hand = when (d.edge) {
-                            DockEdge.LEFT -> Handedness.RIGHT_HANDED
-                            DockEdge.RIGHT -> Handedness.LEFT_HANDED
-                            else -> null
-                        }
-                        callbacks.onSliderDockChange(d.encode(), hand)
+                        callbacks.onSliderDockChange(d.encode(), FloatingPaletteDock.handednessFor(d.edge))
                     },
                     onSnap = { haptic.snap() },
                     topInset = toolbarHeight + 20.dp,
@@ -2604,17 +2790,35 @@ fun SketchScreen(
                         if (horizontal) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                                modifier = Modifier
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 4.dp, vertical = 4.dp),
                             ) {
-                                DockGrip(horizontal = true, grip = grip, description = gripLabel)
+                                DockGrip(
+                                    horizontal = true,
+                                    grip = grip,
+                                    description = gripLabel,
+                                    onQuickFlip = quickFlipSide,
+                                    flipActionLabel = flipActionLabel,
+                                    stateDescriptionText = dockStateDesc,
+                                )
                                 SliderBarContent(horizontal = true)
                             }
                         } else {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.padding(bottom = 12.dp, start = 4.dp, end = 4.dp),
+                                modifier = Modifier
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(vertical = 4.dp, horizontal = 4.dp),
                             ) {
-                                DockGrip(horizontal = false, grip = grip, description = gripLabel)
+                                DockGrip(
+                                    horizontal = false,
+                                    grip = grip,
+                                    description = gripLabel,
+                                    onQuickFlip = quickFlipSide,
+                                    flipActionLabel = flipActionLabel,
+                                    stateDescriptionText = dockStateDesc,
+                                )
                                 SliderBarContent(horizontal = false)
                             }
                         }
@@ -3132,6 +3336,7 @@ private fun VerticalTrackSlider(
     valueRange: ClosedFloatingPointRange<Float>,
     stepForHaptic: Float,
     label: String,
+    valueDescription: String,
     haptic: HapticFeedback,
     trackLength: Dp,
     fractionToValue: (Float) -> Float = { f ->
@@ -3155,7 +3360,30 @@ private fun VerticalTrackSlider(
         modifier = Modifier
             .width(48.dp)
             .height(trackLength)
-            .semantics { contentDescription = label }
+            .semantics(mergeDescendants = true) {
+                contentDescription = label
+                stateDescription = valueDescription
+                progressBarRangeInfo = ProgressBarRangeInfo(
+                    current = fraction,
+                    range = 0f..1f,
+                    steps = SliderAccessibilityMath.DEFAULT_STEP_COUNT,
+                )
+                setProgress { targetFraction ->
+                    val clamped = SliderAccessibilityMath.coerceFraction(targetFraction)
+                    onValueChange(fractionToValue(clamped))
+                    haptic.tick()
+                    true
+                }
+            }
+            .pointerInput(valueRange, fractionToValue) {
+                detectTapGestures { offset ->
+                    val f = (1f - (offset.y / size.height.toFloat())).coerceIn(0f, 1f)
+                    val newVal = fractionToValue(f)
+                    lastBucket = ((newVal - valueRange.start) / stepForHaptic).toInt()
+                    haptic.tick()
+                    onValueChange(newVal)
+                }
+            }
             .pointerInput(valueRange, fractionToValue) {
                 detectVerticalDragGestures(
                     onDragStart = {
@@ -3189,7 +3417,7 @@ private fun VerticalTrackSlider(
             val trackX = (size.width - trackW) * 0.5f
             val fillH = size.height * fraction
             drawRoundRect(
-                color = Color(0x55FFFFFF),
+                color = Color(0x6BFFFFFF),
                 topLeft = Offset(trackX, 0f),
                 size = Size(trackW, size.height),
                 cornerRadius = CornerRadius(trackW * 0.5f, trackW * 0.5f),

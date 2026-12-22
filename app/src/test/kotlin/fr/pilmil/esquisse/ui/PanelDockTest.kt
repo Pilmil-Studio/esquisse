@@ -21,5 +21,6 @@ class PanelDockTest {
         assertNull(PanelDock.decode("NOWHERE:0.2"))
         assertNull(PanelDock.decode(null))
         assertEquals(true, PanelDock(DockEdge.TOP, 0f).horizontal)
+        assertEquals(false, PanelDock(DockEdge.LEFT, 0.5f).horizontal)
     }
 }
