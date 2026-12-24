@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.DocumentsContract
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -85,6 +86,8 @@ class AtelierController(
     private val context: Context,
     private val feuillet: FeuilletEntry,
     private val sheetOps: SheetOps,
+    /** État d'affichage partagé avec l'écran, qui le sauvegarde (survit à la recréation de l'activité). */
+    private val displayState: MutableState<DisplayOptions>,
 ) {
     // ---- État observé par l'interface ----
     /** Calques seuls, du bas vers le haut. */
@@ -123,8 +126,9 @@ class AtelierController(
         private set
     var busyLabel by mutableStateOf<String?>(null)
         private set
-    var display by mutableStateOf(DisplayOptions())
-        private set
+    var display: DisplayOptions
+        get() = displayState.value
+        private set(value) { displayState.value = value }
     var pendingExport by mutableStateOf<PendingExport?>(null)
         private set
 
