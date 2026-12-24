@@ -78,6 +78,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -232,6 +233,11 @@ private val displaySaver = listSaver<DisplayOptions, Any?>(
     save = { it.toList() },
     restore = { DisplayOptions.fromList(it) },
 )
+
+/** État d'affichage sauvegardé, partagé avec le contrôleur (hors de SketchScreen, que le vérificateur de classes supporte mal quand on l'agrandit). */
+@Composable
+private fun rememberDisplayState(docDir: String, gridType: Int): MutableState<DisplayOptions> =
+    rememberSaveable(docDir, stateSaver = displaySaver) { mutableStateOf(DisplayOptions(gridType = gridType)) }
 
 private sealed class BrushEditorTarget {
     /** Réglage d'une brosse existante ; [BrushCatalog.resolveEdit] décide de ce que l'enregistrement écrit. */
@@ -507,9 +513,8 @@ private fun SketchScreenContent(
 
     // ---- Atelier ----
     var paperArgb by rememberSaveable(docDir) { mutableIntStateOf(feuillet.meta.paperColorArgb) }
-    var display by rememberSaveable(docDir, stateSaver = displaySaver) {
-        mutableStateOf(DisplayOptions(gridType = feuillet.meta.gridType.engineCode))
-    }
+    val displayState = rememberDisplayState(docDir, feuillet.meta.gridType.engineCode)
+    var display by displayState
     var fillActive by rememberSaveable { mutableStateOf(false) }
     var fillTolerance by rememberSaveable { mutableFloatStateOf(preferences.colorDropTolerance) }
     var fillGap by rememberSaveable { mutableIntStateOf(0) }
@@ -674,7 +679,7 @@ private fun SketchScreenContent(
         flushView()
     }
 
-    val controller = remember(canvasView) { AtelierController(canvasView, context, feuillet, sheetOps) }
+    val controller = remember(canvasView) { AtelierController(canvasView, context, feuillet, sheetOps, displayState) }
     val currentPreferences = rememberUpdatedState(preferences)
     applyStrokeProfile[0] = { stylus ->
         val p = currentPreferences.value
