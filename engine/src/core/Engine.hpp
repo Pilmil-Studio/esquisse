@@ -204,7 +204,7 @@ public:
     // --- Actions complémentaires sur les calques (v2.6) ---
     int duplicateLayer(int id);
     /* Suffixe des copies de calques (« nom (suffixe) ») ; « copie » par défaut. */
-    void setCopySuffix(const char* utf8);
+    int setCopySuffix(const char* utf8);
     int copyLayerGroup(const std::int32_t* ids, int count, const char* name, float opacity, int blendMode);
     int mergeLayerDown(int id);
     int clearLayer(int id);

@@ -4127,8 +4127,10 @@ int Engine::copyLayerGroup(const std::int32_t* ids, int count, const char* name,
     return commitForkLayer(rec);
 }
 
-void Engine::setCopySuffix(const char* utf8) {
-    if (utf8 != nullptr && utf8[0] != '\0') copySuffix_ = utf8;
+int Engine::setCopySuffix(const char* utf8) {
+    if (utf8 == nullptr || utf8[0] == '\0') return ES_ERR_ARGUMENT;
+    copySuffix_ = utf8;
+    return ES_OK;
 }
 
 int Engine::duplicateLayer(int id) {

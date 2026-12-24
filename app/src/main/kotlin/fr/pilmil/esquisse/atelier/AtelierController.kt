@@ -565,10 +565,8 @@ class AtelierController(
     }
 
     fun duplicateLayer(id: Int) {
-        val copySuffix = str(R.string.copy_suffix)
         layerOp(success = R.string.fb_layer_duplicated) { e ->
             applyLimits(e)
-            e.setCopySuffix(copySuffix)
             val copyId = e.layerDuplicate(id)
             if (copyId > 0) {
                 postMain {

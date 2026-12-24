@@ -24,6 +24,7 @@ import androidx.graphics.opengl.egl.EGLManager
 import androidx.graphics.opengl.egl.EGLSpec
 import androidx.input.motionprediction.MotionEventPredictor
 import fr.pilmil.esquisse.BuildConfig
+import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.engine.BrushDynamics
 import fr.pilmil.esquisse.engine.BrushOverrides
 import fr.pilmil.esquisse.engine.BrushTipBitmap
@@ -340,7 +341,7 @@ class EsquisseCanvasView(
         canvasWidth = resolvedCanvasSize.first,
         canvasHeight = resolvedCanvasSize.second,
         dpPerPx = dpPerPx,
-    )
+    ).also { it.setCopySuffix(context.getString(R.string.copy_suffix)) }
 
     private val batchPool = ConcurrentLinkedQueue<StrokeRenderBatch>().apply {
         repeat(16) { add(StrokeRenderBatch()) }
