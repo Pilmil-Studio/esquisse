@@ -1150,6 +1150,15 @@ ES_JNI(jint, nativeLayerCopyGroup)(
     return es_layer_copy_group_with_props(e, members.data(), count, utf8.c_str(), opacity, blendMode);
 }
 
+ES_JNI(jint, nativeSetCopySuffix)(JNIEnv* env, jobject, jlong handle, jstring suffix) {
+    es_engine* e = engineOf(handle);
+    std::string utf8;
+    if (e == nullptr || !readString(env, suffix, utf8)) {
+        return ES_ERR_ARGUMENT;
+    }
+    return es_set_copy_suffix(e, utf8.c_str());
+}
+
 ES_JNI(jint, nativeLayerDuplicate)(JNIEnv*, jobject, jlong handle, jint id) {
     es_engine* e = engineOf(handle);
     return e != nullptr ? es_layer_duplicate(e, id) : ES_ERR_ARGUMENT;

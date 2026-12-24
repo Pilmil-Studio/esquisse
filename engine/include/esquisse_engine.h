@@ -313,6 +313,7 @@ int  es_layer_copy_group(es_engine* e, const int32_t* ids, int count, const char
 int  es_layer_copy_group_with_props(es_engine* e, const int32_t* ids, int count, const char* name,
                                     float opacity, int blend_mode);
 int  es_layer_duplicate(es_engine* e, int id);
+int  es_set_copy_suffix(es_engine* e, const char* utf8);   /* suffixe des copies de calques, ex. « copy » */
 int  es_layer_merge_down(es_engine* e, int id);
 int  es_set_reference_layer(es_engine* e, int id);
 int  es_layer_clear(es_engine* e, int id);

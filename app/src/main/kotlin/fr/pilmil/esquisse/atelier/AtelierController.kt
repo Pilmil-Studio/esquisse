@@ -565,8 +565,10 @@ class AtelierController(
     }
 
     fun duplicateLayer(id: Int) {
+        val copySuffix = str(R.string.copy_suffix)
         layerOp(success = R.string.fb_layer_duplicated) { e ->
             applyLimits(e)
+            e.setCopySuffix(copySuffix)
             val copyId = e.layerDuplicate(id)
             if (copyId > 0) {
                 postMain {
@@ -683,6 +685,8 @@ class AtelierController(
             if (rc >= 0 && (maskCarrier == id || (below != null && maskCarrier == below.id))) {
                 maskCarrier = 0
             }
+            // Le calque fusionné disparaît : le moteur rend actif celui qui l'a reçu, le contrôleur doit suivre.
+            if (rc >= 0 && below != null && activeLayerId == id) postMain { activeLayerId = below.id }
             rc
         }
     }
