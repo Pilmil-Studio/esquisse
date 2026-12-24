@@ -649,6 +649,10 @@ class EsquisseEngine(
         callInt { nativeLayerCopyGroup(it, ids, name, opacity, blendMode) }
 
     fun layerDuplicate(id: Int): Int = callInt { nativeLayerDuplicate(it, id) }
+
+    /** À appeler avant docOpen : la relecture du journal nomme les copies avec ce suffixe. */
+    fun setCopySuffix(suffix: String): Int = callInt { nativeSetCopySuffix(it, suffix) }
+
     fun layerMergeDown(id: Int): Int = callInt { nativeLayerMergeDown(it, id) }
     fun layerClear(id: Int): Int = callInt { nativeLayerClear(it, id) }
     fun layerFlip(id: Int, horizontal: Boolean): Int =
@@ -1071,6 +1075,7 @@ class EsquisseEngine(
     private external fun nativeLayerSetGroupHidden(handle: Long, ids: IntArray): Int
     private external fun nativeLayerCopyGroup(handle: Long, ids: IntArray, name: String, opacity: Float, blendMode: Int): Int
     private external fun nativeLayerDuplicate(handle: Long, id: Int): Int
+    private external fun nativeSetCopySuffix(handle: Long, suffix: String): Int
     private external fun nativeLayerMergeDown(handle: Long, id: Int): Int
     private external fun nativeLayerClear(handle: Long, id: Int): Int
     private external fun nativeLayerFlip(handle: Long, id: Int, horizontal: Int): Int

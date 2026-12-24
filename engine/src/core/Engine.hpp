@@ -203,6 +203,8 @@ public:
 
     // --- Actions complémentaires sur les calques (v2.6) ---
     int duplicateLayer(int id);
+    /* Suffixe des copies de calques (« nom (suffixe) ») ; « copie » par défaut. */
+    int setCopySuffix(const char* utf8);
     int copyLayerGroup(const std::int32_t* ids, int count, const char* name, float opacity, int blendMode);
     int mergeLayerDown(int id);
     int clearLayer(int id);
@@ -670,6 +672,7 @@ private:
     std::vector<std::uint32_t> composeHidden_;
     std::vector<std::uint32_t> timelapseHidden_;
     std::uint32_t nextLayerId_ = 1;
+    std::string copySuffix_ = "copie";
     std::uint32_t activeLayerId_ = 1;
 
     // Groupes (évolution 19) : limites de l'appareil et tampons de composition, un par niveau de groupe, alloués à la

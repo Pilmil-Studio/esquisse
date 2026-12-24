@@ -507,6 +507,10 @@ int es_layer_duplicate(es_engine* e, int id) {
     return guardCall(e, [=](esquisse::Engine& eng) { return eng.duplicateLayer(id); });
 }
 
+int es_set_copy_suffix(es_engine* e, const char* utf8) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.setCopySuffix(utf8); });
+}
+
 int es_layer_merge_down(es_engine* e, int id) {
     return guardCall(e, [=](esquisse::Engine& eng) { return eng.mergeLayerDown(id); });
 }

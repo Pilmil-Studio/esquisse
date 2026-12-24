@@ -743,7 +743,7 @@ int HistoryPreviewCache::forkLayer(int step, int layerId) {
     rec.flags = static_cast<std::uint8_t>((srcLayer.visible ? 1u : 0u) |
                                           (srcLayer.alpha_lock ? 2u : 0u) |
                                           (srcLayer.clip ? 4u : 0u));
-    rec.name = srcLayer.name + " (copie)";
+    rec.name = srcLayer.name + " (" + owner_.copySuffix_ + ")";
 
     std::vector<std::uint8_t> px(kTileBytes);
     std::vector<std::uint8_t> packed(kTileBytes);

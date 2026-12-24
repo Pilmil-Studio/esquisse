@@ -683,6 +683,8 @@ class AtelierController(
             if (rc >= 0 && (maskCarrier == id || (below != null && maskCarrier == below.id))) {
                 maskCarrier = 0
             }
+            // Le calque fusionné disparaît : le moteur rend actif celui qui l'a reçu, le contrôleur doit suivre.
+            if (rc >= 0 && below != null && activeLayerId == id) postMain { activeLayerId = below.id }
             rc
         }
     }

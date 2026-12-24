@@ -4127,6 +4127,12 @@ int Engine::copyLayerGroup(const std::int32_t* ids, int count, const char* name,
     return commitForkLayer(rec);
 }
 
+int Engine::setCopySuffix(const char* utf8) {
+    if (utf8 == nullptr || utf8[0] == '\0') return ES_ERR_ARGUMENT;
+    copySuffix_ = utf8;
+    return ES_OK;
+}
+
 int Engine::duplicateLayer(int id) {
     if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty() || id <= 0) {
         return ES_ERR_STATE;
@@ -4176,7 +4182,7 @@ int Engine::duplicateLayer(int id) {
     rec.flags = static_cast<std::uint8_t>((src.visible ? 1u : 0u) |
                                           (src.alpha_lock ? 2u : 0u) |
                                           (src.clip ? 4u : 0u));
-    rec.name = src.name + " (copie)";
+    rec.name = src.name + " (" + copySuffix_ + ")";
 
     std::vector<std::uint8_t> px(kTileBytes);
     std::vector<std::uint8_t> packed(kTileBytes);
@@ -6654,7 +6660,7 @@ int Engine::executeDuplicate(const LayerOpPayload& op, bool updateBackend) {
         if (i > 0) {
             block[i].parent_id = renamed[block[i].parent_id];
         }
-        block[i].name += " (copie)";
+        block[i].name += " (" + copySuffix_ + ")";
         nextLayerId_ = std::max(nextLayerId_, op.ids[i] + 1u);
     }
     layers_.insert(layers_.begin() + end, block.begin(), block.end());
