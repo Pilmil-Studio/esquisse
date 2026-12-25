@@ -241,7 +241,7 @@ Sur le périmètre fonctionnel d'illustration 2D hors ligne, le socle livré cou
 Reste à valider pour atteindre le niveau pro en usage réel :
 
 - [ ] **Validation terrain du trait et de l'ergonomie.** Mesurer la latence et la régularité du trait au doigt sur la tablette témoin (SM-T510), éprouver les stylets actifs (S-Pen, USI, EMR, Apple Pencil), dérouler TalkBack et mener les essais utilisateurs P1 à P4.
-- [x] **Fiabilité sous contrainte.** Divergence de la série 36 résolue par l'unification et la persistance atomique de `wetTiles_` dans `state.bin`, `UndoEntry::canvasTextMetas`, le rejeu `executeLiquify` (`recordUndo = true`) et le registre des pointes bitmap transmis aux rejeux ; 40 séries (20 000 opérations, 44 arrêts brutaux, série 36 incluse) passent avec 0 divergence de pixel (essai complet de 200 séries en cours).
+- [x] **Fiabilité sous contrainte.** Divergence de la série 36 résolue par l'unification et la persistance atomique de `wetTiles_` dans `state.bin`, `UndoEntry::canvasTextMetas`, le rejeu `executeLiquify` (`recordUndo = true`) et le registre des pointes bitmap transmis aux rejeux ; l'essai complet de **200 séries** (`100 000` opérations, `4 862` comparaisons, `1 202` checkpoints, `215` réouvertures propres, `195` arrêts brutaux, pic mémoire `72 Mo`) passe avec **0 divergence de pixel**.
 - [ ] **Finition Atelier et portage iPad.** Le code Android (séparation Carnet/Atelier, profils matériels réactifs, familles de brosses, comparaison de teintes, lasso remplir/effacer, mode téléphone, 14 langues) et le socle iOS/Metal/KMP sont livrés sur la branche d'intégration ; restent la validation complète sur `macos-15` (Metal XCTests, compilation Swift/KMP) et les essais sur iPad réel.
 
 ### Séparation Carnet / Atelier et profils matériels

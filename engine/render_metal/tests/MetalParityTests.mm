@@ -193,15 +193,19 @@ struct ScopedEngine {
                              label);
 }
 
-- (void)assertActiveMatches:(NSString*)label {
+- (void)assertActiveMatches:(NSString*)label tolerance:(int)tolerance {
     for (int ty = 0; ty < kTilesY; ++ty) {
         for (int tx = 0; tx < kTilesX; ++tx) {
             const auto gpu = readTile(*_metal, tx, ty);
             const auto cpu = readTile(*_cpu, tx, ty);
-            XCTAssertLessThanOrEqual(maxDifference(gpu.data(), cpu.data(), kTileBytes), kTolerance,
+            XCTAssertLessThanOrEqual(maxDifference(gpu.data(), cpu.data(), kTileBytes), tolerance,
                                      @"%@ tuile (%d, %d)", label, tx, ty);
         }
     }
+}
+
+- (void)assertActiveMatches:(NSString*)label {
+    [self assertActiveMatches:label tolerance:kTolerance];
 }
 
 - (void)testBlendModes {
@@ -423,7 +427,8 @@ struct ScopedEngine {
             r->stampWet(dabs.data(), static_cast<int>(dabs.size()));
             r->commitWet(CanvasRect{0, 0, kW, kH});
         }
-        [self assertActiveMatches:pigment ? @"gigue couleur pigment" : @"gigue couleur normale"];
+        // Le CPU arrondit wetRgb_ sur 8 bits à chaque tampon superposé (RGBA16Float sur Metal) : tolérance 3.
+        [self assertActiveMatches:pigment ? @"gigue couleur pigment" : @"gigue couleur normale" tolerance:3];
     }
 
     // Retour à une brosse sans gigue.
@@ -589,12 +594,12 @@ struct ScopedEngine {
     XCTAssertEqualWithAccuracy(my, cy, 1e-4f);
     [self assertActiveMatches:@"clonage aligné"];
 
-    // 2. stampClone direct.
+    // 2. stampClone direct (3 tampons successifs sur RGBA8 : arrondi mul255 CPU vs flottant Metal -> tolérance 3).
     for (RenderBackend* r : {static_cast<RenderBackend*>(_metal.get()), static_cast<RenderBackend*>(_cpu.get())}) {
         r->setCloneOffset(-80.0f, -70.0f);
         r->stampClone(dabs.data(), 3);
     }
-    [self assertActiveMatches:@"stampClone direct"];
+    [self assertActiveMatches:@"stampClone direct" tolerance:3];
 
     // 3. Libération explicite des tuiles sources et clonage multi-calques via Engine (layerId = 0 composite, >0 calque).
     _metal->clearCloneSourceTiles();
@@ -611,7 +616,7 @@ struct ScopedEngine {
     for (es_engine* e : {engM.e, engC.e}) {
         es_set_present_options(e, 0xFFF7F4EEu, 0.0f, 0, ES_GRID_NONE, 0.0f, 0);
         es_fill(e, 10.0f, 10.0f, 0xFFD04020u, 0.0f, 0, 0); // calque 1 : fond rouge-orangé
-        const int topLayer = es_layer_add(e, -1);
+        const int topLayer = es_layer_add(e, 1);
         XCTAssertGreaterThan(topLayer, 0);
         es_layer_set_active(e, topLayer);
 
@@ -733,7 +738,7 @@ struct ScopedEngine {
         XCTAssertGreaterThan(grp, 0);
         es_layer_set_props(e, grp, 0.8f, ES_BLEND_NORMAL, 1, 0, 0);
 
-        const int active = es_layer_add(e, -1);
+        const int active = es_layer_add(e, 2);
         XCTAssertGreaterThan(active, 0);
         XCTAssertEqual(es_layer_reparent(e, active, grp, 0), ES_OK);
         XCTAssertEqual(es_layer_set_active(e, active), ES_OK);
@@ -926,10 +931,10 @@ struct ScopedEngine {
     XCTAssertLessThanOrEqual(maxDifference(finalScreen.data(), flatScreen.data(), flatScreen.size()), kTolerance,
                              @"équivalence mode plat / mode final");
 
-    // Même pile avec finalTileBeginGrouped + finalApplyActive + finalTileApply.
+    // Même pile avec finalTileBeginGrouped (clearBase = false : repart de below_) + finalApplyActive + finalTileApply.
     for (int ty = 0; ty < kTilesY; ++ty) {
         for (int tx = 0; tx < kTilesX; ++tx) {
-            XCTAssertTrue(_metal->finalTileBeginGrouped(tx, ty, true));
+            XCTAssertTrue(_metal->finalTileBeginGrouped(tx, ty, false));
             _metal->finalApplyActive();
             _metal->finalTileApply(aboveTile.data(), 0.6f, BlendMode::Normal, nullptr);
             _metal->finalTileEnd();
@@ -939,7 +944,23 @@ struct ScopedEngine {
     std::vector<std::uint8_t> groupedFlatScreen(flatScreen.size());
     XCTAssertTrue(_metal->readSurface(groupedFlatScreen.data()));
     XCTAssertLessThanOrEqual(maxDifference(groupedFlatScreen.data(), flatScreen.data(), flatScreen.size()), kTolerance,
-                             @"équivalence mode plat / mode final groupé");
+                             @"équivalence mode plat / mode final groupé (clearBase=false)");
+
+    // Même pile avec clearBase = true en fournissant explicitement le fond belowTile.
+    const auto belowTile = patternTile(3);
+    for (int ty = 0; ty < kTilesY; ++ty) {
+        for (int tx = 0; tx < kTilesX; ++tx) {
+            XCTAssertTrue(_metal->finalTileBeginGrouped(tx, ty, true));
+            _metal->finalTileApply(belowTile.data(), 1.0f, BlendMode::Normal, nullptr);
+            _metal->finalApplyActive();
+            _metal->finalTileApply(aboveTile.data(), 0.6f, BlendMode::Normal, nullptr);
+            _metal->finalTileEnd();
+        }
+    }
+    _metal->present(kIdentity, CanvasRect{}, nullptr, 0);
+    XCTAssertTrue(_metal->readSurface(groupedFlatScreen.data()));
+    XCTAssertLessThanOrEqual(maxDifference(groupedFlatScreen.data(), flatScreen.data(), flatScreen.size()), kTolerance,
+                             @"équivalence mode plat / mode final groupé (clearBase=true)");
 }
 
 - (void)testGroupBufferBoundsAndRelease {
