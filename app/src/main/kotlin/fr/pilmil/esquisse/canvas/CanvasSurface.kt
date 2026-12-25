@@ -471,6 +471,7 @@ class EsquisseCanvasView(
                 idleHandler.postDelayed(longPressRunnable, GestureArbiter.DEFAULT_LONG_PRESS_MS.toLong())
                 if (drawBlocked) {
                     blockedStroke = true
+                    setDrawingFrameRate(false)
                     post { onDrawBlocked() }
                     return
                 }
@@ -481,6 +482,7 @@ class EsquisseCanvasView(
                     fillDownRawX = lastRawX
                     fillDownRawY = lastRawY
                     fillPending = true
+                    setDrawingFrameRate(false)
                     return
                 }
                 activeStrokeTrack = true
@@ -545,6 +547,7 @@ class EsquisseCanvasView(
 
             override fun onLassoBegin(sx: Float, sy: Float) {
                 cancelIdleCommit()
+                setDrawingFrameRate(true)
                 val c = activeTransform.screenToCanvas(sx, sy)
                 post { onStrokeDrawingChanged(true) }
                 selectionHost?.lassoBegin(c.x, c.y)
@@ -556,11 +559,13 @@ class EsquisseCanvasView(
             }
 
             override fun onLassoEnd() {
+                setDrawingFrameRate(false)
                 post { onStrokeDrawingChanged(false) }
                 selectionHost?.lassoEnd()
             }
 
             override fun onLassoCancel() {
+                setDrawingFrameRate(false)
                 post { onStrokeDrawingChanged(false) }
                 selectionHost?.lassoCancel()
             }
@@ -1690,6 +1695,7 @@ class EsquisseCanvasView(
 
     fun onHostStop(thumbFile: File? = null) {
         cancelIdleCommit()
+        setDrawingFrameRate(false)
         stopFrameCallback()
         val latch = CountDownLatch(1)
         frontBufferedRenderer.execute {
@@ -1781,6 +1787,7 @@ class EsquisseCanvasView(
 
     fun releaseAll(thumbFile: File? = null) {
         cancelIdleCommit()
+        setDrawingFrameRate(false)
         stopFrameCallback()
         if (destroyed) return
         destroyed = true

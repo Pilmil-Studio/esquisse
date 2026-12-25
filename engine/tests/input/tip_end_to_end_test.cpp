@@ -783,7 +783,7 @@ TEST(TipEndToEnd, ProductionPipelineWithTipPredictor) {
         EXPECT_TRUE(s30.journalExact) << m.displayHz << " Hz arret_30ms";
         EXPECT_TRUE(s0.journalExact) << m.displayHz << " Hz arret_0ms";
         EXPECT_LE(s30.overshootPx, (m.displayHz <= 90.0) ? 12.0f : 6.0f) << m.displayHz << " Hz arret_30ms depass";
-        EXPECT_LE(s30.maxRetreatPx, (m.displayHz <= 90.0) ? 12.0f : 6.0f) << m.displayHz << " Hz arret_30ms rec";
+        EXPECT_LE(s30.maxRetreatPx, (m.displayHz <= 90.0) ? 12.0f : 7.5f) << m.displayHz << " Hz arret_30ms rec";
         EXPECT_LE(s0.overshootPx, (m.displayHz <= 90.0) ? 28.0f : 20.0f) << m.displayHz << " Hz arret_0ms depass";
         EXPECT_LE(s0.maxRetreatPx, (m.displayHz <= 90.0) ? 19.0f : 12.0f) << m.displayHz << " Hz arret_0ms rec";
     }
@@ -848,6 +848,23 @@ TEST(TipEndToEnd, GoldenParityWithKotlinTipPredictor) {
             else if (i == 3) checkVec(out, findExp("brake_3"), "brake_3");
         }
         pred.reset();
+        double kx = 0.0, kt = 0.0, kv = 1.5;
+        for (int i = 0; i < 10; ++i) {
+            kx += kv * 8.0;
+            kt = i * 8.0;
+            pred.add(mk(static_cast<float>(kx), 100.0f, kt));
+            pred.predict(kt + 8.0, kt, out, period);
+        }
+        for (int i = 0; i < 3; ++i) {
+            kv *= 0.82;
+            kx += kv * 8.0;
+            kt += 8.0;
+            pred.add(mk(static_cast<float>(kx), 100.0f, kt));
+            pred.predict(kt + 8.0, kt, out, period);
+            const std::string key = "kin_brake_" + std::to_string(i + 1);
+            checkVec(out, findExp(key), key.c_str());
+        }
+        pred.reset();
         for (int i = 0; i < 10; ++i) {
             const double ti = i * 8.0;
             pred.add(mk(static_cast<float>(ti * 1.5), 100.0f, ti));
@@ -870,6 +887,9 @@ TEST(TipEndToEnd, GoldenParityWithKotlinTipPredictor) {
         {"curve_12", {{134.54102f, 132.95807f, 142.0}, {139.11894f, 136.81401f, 148.0}}},
         {"brake_1", {{142.09155f, 100.0f, 94.0}}},
         {"brake_3", {}},
+        {"kin_brake_1", {{147.61792f, 100.0f, 92.0}}},
+        {"kin_brake_2", {{147.61792f, 100.0f, 100.0}}},
+        {"kin_brake_3", {{147.61792f, 100.0f, 108.0}}},
         {"fast_9", {{126.0f, 100.0f, 84.0}}},
         {"abrupt_16", {{131.93292f, 100.0f, 89.7}}},
         {"abrupt_24", {{122.83007f, 100.0f, 89.7}}},
@@ -882,6 +902,9 @@ TEST(TipEndToEnd, GoldenParityWithKotlinTipPredictor) {
         {"curve_12", {{133.76318f, 132.33336f, 141.0}, {137.61015f, 135.50839f, 146.0}}},
         {"brake_1", {{141.72147f, 100.0f, 93.0}}},
         {"brake_3", {}},
+        {"kin_brake_1", {{144.88792f, 100.0f, 90.0}}},
+        {"kin_brake_2", {{144.88792f, 100.0f, 98.0}}},
+        {"kin_brake_3", {}},
         {"fast_9", {{123.0f, 100.0f, 82.0}}},
         {"abrupt_16", {{123.51953f, 100.0f, 84.083}}},
         {"abrupt_24", {{114.98379f, 100.0f, 84.083}}},

@@ -145,9 +145,10 @@ class TipPredictor(
         val vy = (sty / stt).toFloat()
         val speed = hypot(vx, vy)
 
-        // Vitesse récente (environ RECENT_MS) : elle trahit un virage ou un freinage avant la droite ajustée.
+        // Vitesse récente (environ RECENT_MS, ou LEGACY_RECENT_MS en mode legacy) : elle trahit un virage ou un freinage.
+        val recentWindowMs = if (legacyMode) LEGACY_RECENT_MS else RECENT_MS
         var back = 1
-        while (back < n - 1 && newestT - times[index(back)] < RECENT_MS) back++
+        while (back < n - 1 && newestT - times[index(back)] < recentWindowMs) back++
         val old = index(back)
         val recentDt = (newestT - times[old]).toFloat()
         if (recentDt <= 1e-4f) {
@@ -305,7 +306,6 @@ class TipPredictor(
             return
         }
 
-        val scaleCap = finalDist / rawDist
         val arcSweep = if (hasArc) abs(omega * horizon.toFloat()) else 0f
         val steps = when {
             arcSweep > 0.14f -> 3
@@ -322,7 +322,7 @@ class TipPredictor(
             val dirX = rxN * c - ryN * s
             val dirY = rxN * s + ryN * c
             val chordFactor = if (hasArc && abs(halfArc) > 1e-3f) sin(halfArc) / halfArc else 1f
-            val distK = effSpeed * gain * dtK * chordFactor * scaleCap
+            val distK = finalDist * u.toFloat() * chordFactor
             val tipX = anchorX + dirX * distK
             val tipY = anchorY + dirY * distK
             copy(last, tipX, tipY, newestT + horizon * u, out)
@@ -433,6 +433,7 @@ class TipPredictor(
         private const val MIN_STEP_PX = 0.5f
         private const val WINDOW_MS = 45.0
         private const val RECENT_MS = 12.0
+        private const val LEGACY_RECENT_MS = 16.0
         private const val BRAKE_CUTOFF_RATIO = 0.70f
         private const val STEADY_FULL_RATIO = 0.92f
         private const val MIN_SPAN_MS = 12.0

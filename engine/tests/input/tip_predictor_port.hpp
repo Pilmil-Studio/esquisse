@@ -42,6 +42,7 @@ public:
     static constexpr float kFullSpeed = 0.4f;
     static constexpr double kWindowMs = 45.0;
     static constexpr double kRecentMs = 12.0;
+    static constexpr double kLegacyRecentMs = 16.0;
     static constexpr float kBrakeCutoffRatio = 0.70f;
     static constexpr float kSteadyFullRatio = 0.92f;
     static constexpr double kMinSpanMs = 12.0;
@@ -125,8 +126,9 @@ public:
         const float vy = static_cast<float>(sty / stt);
         const float speed = std::hypot(vx, vy);
 
+        const double recentWindowMs = legacyMode_ ? kLegacyRecentMs : kRecentMs;
         int back = 1;
-        while (back < n - 1 && newestT - buf_[index(back)].t_ms < kRecentMs) ++back;
+        while (back < n - 1 && newestT - buf_[index(back)].t_ms < recentWindowMs) ++back;
         const es_raw_sample& old = buf_[index(back)];
         const float recentDt = static_cast<float>(newestT - old.t_ms);
         if (recentDt <= 1e-4f) {
@@ -282,7 +284,6 @@ public:
             return;
         }
 
-        const float scaleCap = finalDist / rawDist;
         const float arcSweep = hasArc ? std::fabs(omega * static_cast<float>(horizon)) : 0.0f;
         const int steps = (arcSweep > 0.14f) ? 3 : ((arcSweep > 0.05f) ? 2 : 1);
         for (int k = 1; k <= steps; ++k) {
@@ -295,7 +296,7 @@ public:
             const float dirX = rxN * c - ryN * s;
             const float dirY = rxN * s + ryN * c;
             const float chordFactor = (hasArc && std::fabs(halfArc) > 1e-3f) ? std::sin(halfArc) / halfArc : 1.0f;
-            const float distK = effSpeed * gain_ * dtK * chordFactor * scaleCap;
+            const float distK = finalDist * static_cast<float>(u) * chordFactor;
             es_raw_sample p = last;
             p.sx = anchorX + dirX * distK;
             p.sy = anchorY + dirY * distK;

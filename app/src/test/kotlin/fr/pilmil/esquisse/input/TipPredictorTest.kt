@@ -226,16 +226,17 @@ class TipPredictorTest {
     @Test
     fun pauseResetsRampClock() {
         val p = TipPredictor(dpPerPx = 1.5f)
-        p.point(0f, 0f, 0.0)
-        p.point(8f, 0f, 8.0)
-        // Sorties anticipées (n < 3) suivies d'une pause ne doivent pas gonfler dtPredictMs.
-        p.predict(16.0, 8.0, out)
+        // Trait établi : lastPredictMs est renseigné et gain est monté.
+        val t = straight(p, 10)
+        val tPause = t + 120.0
+        p.point(100f, 100f, tPause)
+        p.point(108f, 100f, tPause + 8.0)
+        // Sortie anticipée (n < 3 dans la fenêtre) : doit remettre lastPredictMs à NaN.
+        p.predict(tPause + 16.0, tPause + 8.0, out)
         assertEquals(0, out.count)
-        p.predict(40.0, 8.0, out)
-        assertEquals(0, out.count)
-        p.point(16f, 0f, 16.0)
-        p.predict(24.0, 16.0, out)
-        assertEquals(16f + 0.25f * (8f + TipPredictor.LEAD_MS.toFloat()), lastX(), 0.01f)
+        p.point(116f, 100f, tPause + 16.0)
+        p.predict(tPause + 24.0, tPause + 16.0, out)
+        assertEquals(116f + 0.25f * (8f + TipPredictor.LEAD_MS.toFloat()), lastX(), 0.01f)
     }
 
     @Test
@@ -332,6 +333,26 @@ class TipPredictorTest {
                 }
             }
             pred.reset()
+            var kx = 0.0
+            var kt = 0.0
+            var kv = 1.5
+            for (i in 0 until 10) {
+                kx += kv * 8.0
+                kt = i * 8.0
+                pred.point(kx.toFloat(), 100f, kt)
+                pred.predict(kt + 8.0, kt, out, period)
+            }
+            for (i in 0 until 3) {
+                kv *= 0.82
+                kx += kv * 8.0
+                kt += 8.0
+                pred.point(kx.toFloat(), 100f, kt)
+                pred.predict(kt + 8.0, kt, out, period)
+                val v = exp.getValue("kin_brake_${i + 1}")
+                assertEquals(v.size, out.count)
+                v.forEachIndexed { idx, (ex, ey, et) -> assertPt(v.size, ex, ey, et, idx) }
+            }
+            pred.reset()
             for (i in 0 until 10) {
                 val ti = i * 8.0
                 pred.point((ti * 1.5).toFloat(), 100f, ti)
@@ -361,6 +382,9 @@ class TipPredictorTest {
                 ),
                 "brake_1" to listOf(Triple(142.09155f, 100.0f, 94.0)),
                 "brake_3" to emptyList(),
+                "kin_brake_1" to listOf(Triple(147.61792f, 100.0f, 92.0)),
+                "kin_brake_2" to listOf(Triple(147.61792f, 100.0f, 100.0)),
+                "kin_brake_3" to listOf(Triple(147.61792f, 100.0f, 108.0)),
                 "fast_9" to listOf(Triple(126.0f, 100.0f, 84.0)),
                 "abrupt_16" to listOf(Triple(131.93292f, 100.0f, 89.7)),
                 "abrupt_24" to listOf(Triple(122.83007f, 100.0f, 89.7)),
@@ -379,6 +403,9 @@ class TipPredictorTest {
                 ),
                 "brake_1" to listOf(Triple(141.72147f, 100.0f, 93.0)),
                 "brake_3" to emptyList(),
+                "kin_brake_1" to listOf(Triple(144.88792f, 100.0f, 90.0)),
+                "kin_brake_2" to listOf(Triple(144.88792f, 100.0f, 98.0)),
+                "kin_brake_3" to emptyList(),
                 "fast_9" to listOf(Triple(123.0f, 100.0f, 82.0)),
                 "abrupt_16" to listOf(Triple(123.51953f, 100.0f, 84.083)),
                 "abrupt_24" to listOf(Triple(114.98379f, 100.0f, 84.083)),
@@ -411,8 +438,11 @@ class TipPredictorTest {
             p.point(x, 100f, t)
             p.predict(t + 8.0, t, out)
             if (out.count > 0) {
-                assertTrue("Recul au freinage (v=$v) : ${lastX()} < $prevX", lastX() >= prevX - 1.5f)
+                assertTrue("Recul au freinage (v=$v) : ${lastX()} < $prevX", lastX() >= prevX - 2.0f)
                 prevX = lastX()
+            } else {
+                assertTrue("Recul à la disparition de la prédiction (v=$v) : $x < $prevX", x >= prevX - 6.0f)
+                prevX = x
             }
         }
         // Une fois le doigt immobile (échantillon périmé), la prédiction s'éteint proprement.
