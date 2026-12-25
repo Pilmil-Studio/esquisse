@@ -1,0 +1,20 @@
+<resources>
+    <string name="ux_plaisir_colordrop_hint">Відпустіть, щоб залити</string>
+    <string name="ux_plaisir_colordrop_threshold_fmt">Поріг %1$d%%</string>
+    <string name="ux_plaisir_colordrop_done">Готово</string>
+    <string name="ux_plaisir_colordrop_outside">За межами полотна</string>
+    <string name="ux_plaisir_colordrop_action_cd">Заливка перетягуванням кольору</string>
+    <string name="ux_plaisir_hover_cursor_label">Курсор наведення стилуса</string>
+    <string name="ux_plaisir_hover_cursor_desc">Показує кільце розміру пензля під час наведення стилуса.</string>
+    <string name="ux_plaisir_fullscreen_enter">На весь екран</string>
+    <string name="ux_plaisir_fullscreen_exit">Вийти з повноекранного режиму</string>
+    <string name="ux_plaisir_lasso_fill">Заливка ласо</string>
+    <string name="ux_plaisir_presets_title">Збережені розміри</string>
+    <string name="ux_plaisir_presets_add">Зберегти %1$d px</string>
+    <string name="ux_plaisir_presets_remove_cd">Вилучити розмір %1$d px</string>
+    <string name="ux_plaisir_presets_cycle">Наступний збережений розмір</string>
+    <string name="ux_plaisir_presets_empty">Торкніться Зберегти, щоб закріпити до 4 розмірів.</string>
+    <string name="ux_plaisir_presets_open_cd">Збережені розміри, %1$d px</string>
+    <string name="ux_plaisir_shortcuts_title">Клавіатурні скорочення</string>
+    <string name="ux_plaisir_shortcuts_body">Ctrl/Cmd+Z: Скасувати\nCtrl/Cmd+Shift+Z або Y: Повторити\nB: Пензель · E: Гумка · I: Колір\nG: Заливка · L: Ласо · Shift+L: Заливка ласо · T: Текст\n[ / ]: Розмір · + / -: Масштаб · 0: Скинути вигляд\nM: Дзеркало · V: Відтінки сірого · F / F11: На весь екран\nCtrl/Cmd+Shift+N: Новий шар · Esc: Закрити / Скасувати</string>
+</resources>

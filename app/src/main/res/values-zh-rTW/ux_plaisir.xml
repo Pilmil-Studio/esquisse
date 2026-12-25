@@ -1,0 +1,20 @@
+<resources>
+    <string name="ux_plaisir_colordrop_hint">放開以填滿</string>
+    <string name="ux_plaisir_colordrop_threshold_fmt">臨界值 %1$d%%</string>
+    <string name="ux_plaisir_colordrop_done">完成</string>
+    <string name="ux_plaisir_colordrop_outside">畫布之外</string>
+    <string name="ux_plaisir_colordrop_action_cd">拖放顏色填滿</string>
+    <string name="ux_plaisir_hover_cursor_label">觸控筆懸停游標</string>
+    <string name="ux_plaisir_hover_cursor_desc">懸停觸控筆時顯示與筆刷大小一致的圓環。</string>
+    <string name="ux_plaisir_fullscreen_enter">全螢幕</string>
+    <string name="ux_plaisir_fullscreen_exit">結束全螢幕</string>
+    <string name="ux_plaisir_lasso_fill">套索填滿</string>
+    <string name="ux_plaisir_presets_title">尺寸預設</string>
+    <string name="ux_plaisir_presets_add">儲存 %1$d px</string>
+    <string name="ux_plaisir_presets_remove_cd">移除 %1$d px 預設</string>
+    <string name="ux_plaisir_presets_cycle">下一個尺寸預設</string>
+    <string name="ux_plaisir_presets_empty">點選儲存可固定最多 4 個筆刷尺寸。</string>
+    <string name="ux_plaisir_presets_open_cd">尺寸預設，%1$d px</string>
+    <string name="ux_plaisir_shortcuts_title">鍵盤快捷鍵</string>
+    <string name="ux_plaisir_shortcuts_body">Ctrl/Cmd+Z：復原\nCtrl/Cmd+Shift+Z 或 Y：重做\nB：筆刷 · E：橡皮擦 · I：顏色\nG：填滿 · L：套索 · Shift+L：套索填滿 · T：文字\n[ / ]：筆刷大小 · + / -：縮放 · 0：重設檢視\nM：鏡像 · V：灰階預覽 · F / F11：全螢幕\nCtrl/Cmd+Shift+N：新增圖層 · Esc：關閉 / 取消</string>
+</resources>

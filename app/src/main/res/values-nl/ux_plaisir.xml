@@ -1,0 +1,20 @@
+<resources>
+    <string name="ux_plaisir_colordrop_hint">Loslaten om te vullen</string>
+    <string name="ux_plaisir_colordrop_threshold_fmt">Drempel %1$d%%</string>
+    <string name="ux_plaisir_colordrop_done">Klaar</string>
+    <string name="ux_plaisir_colordrop_outside">Buiten het doek</string>
+    <string name="ux_plaisir_colordrop_action_cd">Kleur slepen om te vullen</string>
+    <string name="ux_plaisir_hover_cursor_label">Zweefcursor van stylus</string>
+    <string name="ux_plaisir_hover_cursor_desc">Toont een ring met de penseelgrootte wanneer de stylus erboven zweeft.</string>
+    <string name="ux_plaisir_fullscreen_enter">Volledig scherm</string>
+    <string name="ux_plaisir_fullscreen_exit">Volledig scherm sluiten</string>
+    <string name="ux_plaisir_lasso_fill">Lasso vullen</string>
+    <string name="ux_plaisir_presets_title">Groottevoorinstellingen</string>
+    <string name="ux_plaisir_presets_add">%1$d px opslaan</string>
+    <string name="ux_plaisir_presets_remove_cd">Voorinstelling %1$d px verwijderen</string>
+    <string name="ux_plaisir_presets_cycle">Volgende groottevoorinstelling</string>
+    <string name="ux_plaisir_presets_empty">Tik op Opslaan om maximaal 4 groottes vast te zetten.</string>
+    <string name="ux_plaisir_presets_open_cd">Groottevoorinstellingen, %1$d px</string>
+    <string name="ux_plaisir_shortcuts_title">Sneltoetsen</string>
+    <string name="ux_plaisir_shortcuts_body">Ctrl/Cmd+Z: Ongedaan maken\nCtrl/Cmd+Shift+Z of Y: Opnieuw\nB: Penseel · E: Gum · I: Kleur\nG: Vullen · L: Lasso · Shift+L: Lasso vullen · T: Tekst\n[ / ]: Grootte · + / -: Zoom · 0: Weergave resetten\nM: Spiegelen · V: Grijswaarden · F / F11: Volledig scherm\nCtrl/Cmd+Shift+N: Nieuwe laag · Esc: Sluiten / Annuleren</string>
+</resources>

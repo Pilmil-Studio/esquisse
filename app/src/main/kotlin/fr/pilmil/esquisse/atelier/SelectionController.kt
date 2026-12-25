@@ -219,6 +219,13 @@ class SelectionController(
         autoAction = autoAction.toggle(target)
     }
 
+    /** Active le mode sélection au lasso avec l'action voulue (sans basculer si déjà active). */
+    fun enterLasso(action: SelectionAutoAction) {
+        shape = SelectionShape.LASSO
+        autoAction = action
+        enter()
+    }
+
     /** Recopie l'état de [session] vers l'interface (à appeler sur le thread du moteur) ; [then] suit sur le thread UI. */
     private fun publish(e: SelectionEngine, then: () -> Unit = {}) {
         val state = session.state(e)

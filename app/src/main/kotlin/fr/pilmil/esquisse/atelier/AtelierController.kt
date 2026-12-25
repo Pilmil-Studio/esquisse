@@ -963,6 +963,60 @@ class AtelierController(
         refreshLayers()
     }
 
+    /** Uniquement lu et écrit sur le thread moteur : garantit exactement 1 étape Undo par geste ColorDrop. */
+    private var colorDropUndoPending = false
+
+    /**
+     * Remplissage ColorDrop remplaçant l'aperçu précédent sur le thread moteur (`undo` puis `fill`)
+     * afin de ne laisser qu'une seule étape dans l'historique pour tout le geste.
+     */
+    fun colorDropFill(
+        cx: Float,
+        cy: Float,
+        argb: Int,
+        settings: FillSettings,
+        firstInGesture: Boolean,
+        onDone: (Boolean) -> Unit = {},
+    ) {
+        if (refuseIfLocked()) {
+            onDone(false)
+            return
+        }
+        view.runOnEngine(redraw = true) { e ->
+            if (firstInGesture) {
+                colorDropUndoPending = false
+            } else if (colorDropUndoPending) {
+                e.undo()
+                colorDropUndoPending = false
+            }
+            val rc = e.fill(cx, cy, argb or 0xFF000000.toInt(), settings.tolerance, settings.gapPx, settings.referenceAll)
+            colorDropUndoPending = (rc == EsquisseConstants.ES_OK)
+            postMain {
+                if (rc != EsquisseConstants.ES_OK) report(rc)
+                onDone(rc == EsquisseConstants.ES_OK)
+            }
+        }
+        refreshLayers()
+    }
+
+    /** Annule un aperçu ColorDrop encore posé lorsque le geste sort hors toile ou est annulé. */
+    fun cancelColorDropPreview() {
+        view.runOnEngine(redraw = true) { e ->
+            if (colorDropUndoPending) {
+                e.undo()
+                colorDropUndoPending = false
+            }
+        }
+        refreshLayers()
+    }
+
+    /** Clôture la session ColorDrop afin qu'aucun ajustement ultérieur n'annule un nouveau trait. */
+    fun endColorDropSession() {
+        view.runOnEngine(redraw = false) {
+            colorDropUndoPending = false
+        }
+    }
+
     fun fillGradient(x0: Float, y0: Float, x1: Float, y1: Float, color0: Int, color1: Int, type: Int) {
         if (refuseIfLocked()) return
         layerOp { it.fillGradient(x0, y0, x1, y1, color0, color1, type) }

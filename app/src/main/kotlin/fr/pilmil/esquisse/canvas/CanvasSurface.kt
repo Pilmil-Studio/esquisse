@@ -1455,7 +1455,41 @@ class EsquisseCanvasView(
         }
     }
 
+    /** État du curseur de survol stylet (`ACTION_HOVER_*`), observé uniquement en phase Draw. */
+    val hoverCursorState = fr.pilmil.esquisse.input.HoverCursorState()
+    var hoverCursorEnabled: Boolean = true
+        set(value) {
+            field = value
+            if (!value) hoverCursorState.hide()
+        }
+
+    override fun onHoverEvent(event: MotionEvent): Boolean {
+        if (!hoverCursorEnabled) {
+            hoverCursorState.hide()
+            return super.onHoverEvent(event)
+        }
+        val toolType = event.getToolType(0)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_HOVER_ENTER,
+            MotionEvent.ACTION_HOVER_MOVE,
+            -> {
+                hoverCursorState.update(
+                    x = event.x,
+                    y = event.y,
+                    toolType = toolType,
+                    tilt = MotionEventConverter.sanitizeAngle(event.getAxisValue(MotionEvent.AXIS_TILT, 0)),
+                    orientation = MotionEventConverter.sanitizeAngle(event.getOrientation(0)),
+                )
+            }
+            MotionEvent.ACTION_HOVER_EXIT -> hoverCursorState.hide()
+        }
+        return super.onHoverEvent(event)
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            hoverCursorState.hide()
+        }
         val action = MotionEventConverter.toTouchAction(event, activePointerId) ?: return super.onTouchEvent(event)
         InputProbe.onTouch(event, display)
         observeQuickGesture(event)
@@ -1658,6 +1692,26 @@ class EsquisseCanvasView(
         hasUserTransform = true
         onTransformChanged(fitted)
         requestMulti("L1028")
+    }
+
+    /** Zoome autour du centre de la vue (raccourcis clavier +/-). */
+    fun scaleViewBy(factor: Float) {
+        if (width <= 0 || height <= 0 || !factor.isFinite() || factor <= 0f) return
+        val cur = activeTransform
+        val cx = width * 0.5f
+        val cy = height * 0.5f
+        val nextZoom = (cur.zoom * factor).coerceIn(ViewTransform.MIN_ZOOM, ViewTransform.MAX_ZOOM)
+        val ratio = nextZoom / cur.zoom.coerceAtLeast(1e-4f)
+        val next = cur.copy(
+            zoom = nextZoom,
+            panX = cx - (cx - cur.panX) * ratio,
+            panY = cy - (cy - cur.panY) * ratio,
+        ).clamped()
+        activeTransform = next
+        arbiter.transform = next
+        hasUserTransform = true
+        onTransformChanged(next)
+        requestMulti("scaleViewBy")
     }
 
     fun onHostStart() {

@@ -88,6 +88,7 @@ fun SettingsPopover(
     quickPinchReset: Boolean = false,
     shadingMode: Boolean = false,
     shadingAngleDeg: Float = UserPrefsData.DEFAULT_SHADING_ANGLE_DEG,
+    showHoverCursor: Boolean = true,
     onToggleStylusOnly: (Boolean) -> Unit,
     onPalmThresholdChange: (Float) -> Unit,
     onChangeHandedness: (Handedness) -> Unit,
@@ -97,6 +98,7 @@ fun SettingsPopover(
     onQuickPinchResetChange: (Boolean) -> Unit = {},
     onShadingModeChange: (Boolean) -> Unit = {},
     onShadingAngleChange: (Float) -> Unit = {},
+    onShowHoverCursorChange: (Boolean) -> Unit = {},
     onReplayGestures: () -> Unit,
     quickGestures: Map<QuickGesture, QuickMenuAction?> =
         QuickGesture.DEFAULTS,
@@ -194,6 +196,8 @@ fun SettingsPopover(
                     ) {
                         SwitchRow(stringResource(R.string.stylus_only_title), stylusOnlyMode, onChange = onToggleStylusOnly)
                         SettingNote(stringResource(R.string.stylus_only_desc))
+                        SwitchRow(stringResource(R.string.ux_plaisir_hover_cursor_label), showHoverCursor, onChange = onShowHoverCursorChange)
+                        SettingNote(stringResource(R.string.ux_plaisir_hover_cursor_desc))
                         SettingSlider(
                             label = stringResource(R.string.palm_threshold_label),
                             valueText = palmText,

@@ -96,6 +96,8 @@ enum class QuickMenuAction {
     QUICK_MENU,
     LAYERS,
     BRUSHES,
+    FULLSCREEN,
+    LASSO_FILL,
     ;
 
     companion object {
@@ -237,6 +239,12 @@ data class UserPrefsData(
     val quickMenuTipEnabled: Boolean = true,
     /** Profils de geste (doigt / stylet) ; `stabilizationPct` et `pressureCurve` restent le miroir du profil par défaut. */
     val gestureProfiles: GestureProfiles = GestureProfiles.migrated(stabilizationPct, pressureCurve),
+    /** Tolérance mémorisée du dépôt de couleur (ColorDrop) et du remplissage rapide. */
+    val colorDropTolerance: Float = 0.15f,
+    /** Anneau de survol stylet (`ACTION_HOVER_*`). */
+    val showHoverCursor: Boolean = true,
+    /** Paliers de taille favoris (max 4, triés croissant). */
+    val sizePresetsPx: List<Float> = SizePresets.DEFAULTS,
 ) {
     /** Réglages de tracé du profil de l'outil ; à lire au début du trait seulement. */
     fun effectiveFor(isStylus: Boolean): DrawingSettings = gestureProfiles.effectiveFor(isStylus).settings
@@ -399,6 +407,9 @@ class UserPreferencesStore(context: Context) {
             quickGestures = QuickGesture.decode(prefs[KEY_QUICK_GESTURES]),
             quickMenuTipEnabled = prefs[KEY_QUICK_MENU_TIP_ENABLED] ?: true,
             gestureProfiles = GestureProfiles.decode(prefs[KEY_GESTURE_PROFILES], stabilization, curve, defaultProfileName()),
+            colorDropTolerance = (prefs[KEY_COLOR_DROP_TOLERANCE] ?: 0.15f).coerceIn(0.02f, 0.95f),
+            showHoverCursor = prefs[KEY_SHOW_HOVER_CURSOR] ?: true,
+            sizePresetsPx = SizePresets.decode(prefs[KEY_SIZE_PRESETS]),
         )
     }
 
@@ -670,6 +681,24 @@ class UserPreferencesStore(context: Context) {
         }
     }
 
+    suspend fun setColorDropTolerance(tolerance: Float) {
+        dataStore.edit { prefs ->
+            prefs[KEY_COLOR_DROP_TOLERANCE] = tolerance.coerceIn(0.02f, 0.95f)
+        }
+    }
+
+    suspend fun setShowHoverCursor(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_SHOW_HOVER_CURSOR] = enabled
+        }
+    }
+
+    suspend fun setSizePresets(presets: List<Float>) {
+        dataStore.edit { prefs ->
+            prefs[KEY_SIZE_PRESETS] = SizePresets.encode(presets)
+        }
+    }
+
     private companion object {
         val KEY_DEVICE_CLASS = stringPreferencesKey("device_class")
         val KEY_DEVICE_CLASS_VERSION = intPreferencesKey("device_class_version")
@@ -707,5 +736,8 @@ class UserPreferencesStore(context: Context) {
         val KEY_SLIDER_DOCK = stringPreferencesKey("slider_dock")
         val KEY_QUICK_GESTURES = stringPreferencesKey("quick_gestures")
         val KEY_GESTURE_PROFILES = stringPreferencesKey("gesture_profiles")
+        val KEY_COLOR_DROP_TOLERANCE = floatPreferencesKey("color_drop_tolerance")
+        val KEY_SHOW_HOVER_CURSOR = booleanPreferencesKey("show_hover_cursor")
+        val KEY_SIZE_PRESETS = stringPreferencesKey("size_presets_px")
     }
 }

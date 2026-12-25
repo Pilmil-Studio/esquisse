@@ -7,6 +7,8 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -54,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.prefs.SizePresets
 import kotlin.math.roundToInt
 
 /** Barre fine : le fond dessiné fait 36 dp de haut, les boutons gardent leurs 48 dp de zone tactile. */
@@ -275,6 +278,9 @@ internal fun PhoneSliderPanel(
     onSizeDragActive: (Boolean) -> Unit,
     onOpacityDragActive: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    sizePresets: List<Float> = emptyList(),
+    onSavePreset: (() -> Unit)? = null,
+    onRemovePreset: ((Float) -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(18.dp)
     Surface(
@@ -291,6 +297,35 @@ internal fun PhoneSliderPanel(
                 onChange = { onSizeChange(BrushSizeScale.fractionToSize(it, minSizePx, maxSizePx)) },
                 onDragActive = onSizeDragActive,
             )
+            if (onSavePreset != null) {
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                ) {
+                    SizePresets.presetsInRange(sizePresets, minSizePx, maxSizePx).forEach { preset ->
+                        val px = preset.roundToInt()
+                        AtelierChoiceChip(
+                            label = "$px px",
+                            selected = kotlin.math.abs(sizePx - preset) < 0.75f,
+                            onClick = { onSizeChange(preset) },
+                        )
+                    }
+                    AtelierChip(
+                        label = stringResource(R.string.ux_plaisir_presets_add, sizePx.roundToInt()),
+                        selected = false,
+                        onClick = onSavePreset,
+                    )
+                    if (onRemovePreset != null && sizePresets.any { kotlin.math.abs(it - sizePx) < 0.75f }) {
+                        AtelierChip(
+                            label = stringResource(R.string.ux_plaisir_presets_remove_cd, sizePx.roundToInt()),
+                            selected = false,
+                            onClick = { onRemovePreset(sizePx) },
+                        )
+                    }
+                }
+            }
             PhoneSliderRow(
                 label = stringResource(R.string.slider_opacity),
                 valueText = stringResource(R.string.palette_opacity_value_pct, (opacity * 100).roundToInt()),
