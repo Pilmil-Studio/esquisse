@@ -1,0 +1,151 @@
+# Publication manuelle iOS / iPadOS vers TestFlight (App Store Connect).
+# Aucun déclenchement automatique : lancement manuel uniquement via Actions > TestFlight iOS > Run workflow.
+# Exige l'accord explicite du mainteneur et les secrets Apple configurés dans le dépôt.
+name: TestFlight iOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmer_envoi:
+        description: "Confirmer l'envoi vers TestFlight (saisir OUI pour autoriser la publication)"
+        type: string
+        required: true
+        default: "NON"
+      notes_testeurs:
+        description: "Notes de version pour les testeurs TestFlight (optionnel)"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-testflight
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    name: Archive Release et envoi TestFlight
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Vérifier la confirmation manuelle et les secrets Apple
+        env:
+          CONFIRM: ${{ inputs.confirmer_envoi }}
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+          CERT_P12: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_P12 }}
+          CERT_PASS: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+          PROFILE_B64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ "$CONFIRM" != "OUI" ]; then
+            echo "::error::Envoi annulé : saisir OUI dans confirmer_envoi pour publier sur TestFlight."
+            exit 1
+          fi
+          for var in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 CERT_P12 CERT_PASS PROFILE_B64 TEAM_ID; do
+            if [ -z "${!var}" ]; then
+              echo "::error::Secret manquant : $var"
+              exit 1
+            fi
+          done
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Conformité hors ligne (sources)
+        run: |
+          if grep -rnE 'NSAppTransportSecurity|NSAllowsArbitraryLoads|NSLocalNetworkUsageDescription|NSBonjourServices|com\.apple\.security\.network|com\.apple\.developer\.networking' iosApp shared engine/render_metal; then
+            echo "Clé ou capacité réseau présente"; exit 1
+          fi
+          if grep -rnE 'URLSession|NSURLConnection|CFSocket|CFStream|CFNetwork|<Network/|import Network|getaddrinfo' iosApp shared/src/iosMain engine/render_metal/src engine/render_metal/host engine/render_metal/include; then
+            echo "API réseau utilisée"; exit 1
+          fi
+          plutil -lint iosApp/Esquisse/PrivacyInfo.xcprivacy
+          plutil -lint iosApp/ExportOptions.plist
+
+      - name: Construire EsquisseEngine.xcframework (Release)
+        run: CONFIG=Release ./scripts/build-ios-xcframework.sh
+
+      - name: Construire :shared Release pour appareil (iosArm64)
+        run: ./gradlew --no-daemon :shared:linkReleaseFrameworkIosArm64
+
+      - name: Générer le projet Xcode
+        run: |
+          brew install xcodegen
+          xcodegen generate --spec iosApp/project.yml
+
+      - name: Installer le certificat et le profil de provisioning
+        env:
+          CERT_P12: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_P12 }}
+          CERT_PASS: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+          PROFILE_B64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/esquisse-signing.keychain-db"
+          KEYCHAIN_PASS="$(uuidgen)"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+
+          echo "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/dist.p12"
+          security import "$RUNNER_TEMP/dist.p12" -P "$CERT_PASS" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          echo "$PROFILE_B64" | base64 --decode > "$HOME/Library/MobileDevice/Provisioning Profiles/esquisse.mobileprovision"
+
+      - name: Archiver et exporter l'IPA Release
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          xcodebuild archive \
+            -project iosApp/Esquisse.xcodeproj \
+            -scheme Esquisse \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath build/ios/Esquisse.xcarchive \
+            DEVELOPMENT_TEAM="$TEAM_ID"
+
+          APP="build/ios/Esquisse.xcarchive/Products/Applications/Esquisse.app"
+          if otool -L "$APP/Esquisse" | grep -E '/(CFNetwork|Network)\.framework'; then
+            echo "Framework réseau lié dans l'archive Release"; exit 1
+          fi
+
+          xcodebuild -exportArchive \
+            -archivePath build/ios/Esquisse.xcarchive \
+            -exportOptionsPlist iosApp/ExportOptions.plist \
+            -exportPath build/ios/export \
+            -allowProvisioningUpdates
+
+      - name: Envoyer sur TestFlight (App Store Connect)
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+        run: |
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          printf '%s\n' "$ASC_KEY_P8" > "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          IPA="$(find build/ios/export -name '*.ipa' | head -n 1)"
+          test -n "$IPA"
+          xcrun altool --upload-app \
+            --type ios \
+            --file "$IPA" \
+            --apiKey "$ASC_KEY_ID" \
+            --apiIssuer "$ASC_ISSUER_ID"
+
+      - name: Nettoyer les secrets temporaires
+        if: always()
+        run: |
+          rm -rf "$HOME/.appstoreconnect/private_keys" \
+                 "$HOME/Library/MobileDevice/Provisioning Profiles/esquisse.mobileprovision" \
+                 "$RUNNER_TEMP/dist.p12"
+          security delete-keychain "$RUNNER_TEMP/esquisse-signing.keychain-db" 2>/dev/null || true
