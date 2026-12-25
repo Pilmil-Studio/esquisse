@@ -407,7 +407,9 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
 
     private func startDisplayLink(screen: UIScreen) {
         stopDisplayLink()
-        let link = screen.displayLink(target: self, selector: #selector(onDisplayLink(_:)))
+        guard let link = screen.displayLink(withTarget: self, selector: #selector(onDisplayLink(_:))) else {
+            return
+        }
         let maxRate = min(120.0, Float(screen.maximumFramesPerSecond))
         link.preferredFrameRateRange = CAFrameRateRange(
             minimum: min(60.0, maxRate),
