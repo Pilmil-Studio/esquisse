@@ -246,7 +246,7 @@ Reste à valider pour atteindre le niveau pro en usage réel :
 
 ### Pistes produit et communauté (téléphones, brosses, authenticité)
 
-- [ ] **Mode téléphone Android confortable.** Conserver le mode *Carnet* épuré au pouce (barre basse et panneaux modaux) pour le croquis nomade sur smartphone ; garder iPad avant iPhone en phase 7.
+- [ ] **Mode téléphone Android dédié (`screenWidthDp < 600`).** Réduire l’encombrement visuel de `SketchScreen.kt` (chrome visuel affiné à `32–36.dp` tout en gardant les cibles tactiles à `48.dp`), déplacer les commandes Carnet vers une barre basse accessible au pouce en portrait, rendre les curseurs latéraux escamotables, ouvrir les panneaux Atelier en feuille basse (*BottomSheet*) et auto-masquer les barres pendant le trait ; garder iPad avant iPhone en phase 7.
 - [ ] **Import de brosses en lot et packs autonomes.** Passer à `OpenMultipleDocuments()`, extraire toutes les pointes d'un `.abr` multi-brosses et introduire un pack `.esqpack` (`.esqbrush` + pointes PNG embarquées).
 - [ ] **Inspirations ciblées d'Infinite Painter.** Évaluer les formes géométriques ré-éditables par poignées après tracé, le mode motif sans raccord en temps réel et des guides spécialisés (rapporteur, guides courbes).
 - [ ] **Authenticité et preuve de création humaine hors ligne.** Esquisse garantit déjà l'absence d'IA générative, de traceur et de permission `INTERNET`, avec journal de commandes rejouable et timelapse MP4. Reste à étudier l'horodatage local et l'empreinte SHA-256 chaînée (journal + rendu final + statistiques de session) exportables pour vérification ou ancrage externe volontaire par l'artiste.
