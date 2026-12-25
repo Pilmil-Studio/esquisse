@@ -1,0 +1,25 @@
+<resources>
+    <string name="ux_masques_title">Máscara de capa</string>
+    <string name="ux_masques_add_reveal">Añadir máscara (mostrar todo)</string>
+    <string name="ux_masques_add_hide">Añadir máscara (ocultar todo)</string>
+    <string name="ux_masques_add_selection">Máscara desde selección</string>
+    <string name="ux_masques_edit_pixels">Editar píxeles</string>
+    <string name="ux_masques_edit_mask">Editar máscara</string>
+    <string name="ux_masques_enabled">Máscara activa</string>
+    <string name="ux_masques_invert">Invertir máscara</string>
+    <string name="ux_masques_apply">Aplicar máscara</string>
+    <string name="ux_masques_apply_unavailable_group">Acopla primero el grupo para aplicar su máscara.</string>
+    <string name="ux_masques_merge_applies">Al fusionar se aplican las máscaras.</string>
+    <string name="ux_masques_hint">El negro oculta, el blanco muestra. El borrador muestra.</string>
+    <string name="ux_masques_thumb_mask">Máscara de %1$s</string>
+    <string name="ux_masques_state_editing">en edición</string>
+    <string name="ux_masques_state_off">desactivada</string>
+    <string name="ux_masques_need_selection">Selecciona primero un área o elige otro tipo de máscara.</string>
+    <string name="ux_masques_already">Este elemento ya tiene una máscara.</string>
+    <string name="ux_masques_fb_added">Máscara añadida</string>
+    <string name="ux_masques_fb_inverted">Máscara invertida</string>
+    <string name="ux_masques_fb_enabled">Máscara activada</string>
+    <string name="ux_masques_fb_disabled">Máscara desactivada</string>
+    <string name="ux_masques_fb_applied">Máscara aplicada a los píxeles</string>
+    <string name="ux_masques_fb_removed">Máscara eliminada</string>
+</resources>
