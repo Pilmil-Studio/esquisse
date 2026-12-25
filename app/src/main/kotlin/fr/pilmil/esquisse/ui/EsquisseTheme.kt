@@ -1,6 +1,15 @@
 package fr.pilmil.esquisse.ui
 
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.em
 
 /**
  * Palette des deux ambiances décrites dans `specs/design-system.md`.
@@ -14,6 +23,9 @@ object EsquisseColors {
     val StationeryInk = Color(0xFF1E1E20)
     val StationeryMuted = Color(0xFF5C5A55)
     val StationeryAccent = Color(0xFFC78A28)
+
+    /** Accent assombri pour un texte, une icône ou un contour porteur de sens : [StationeryAccent] reste décoratif. */
+    val StationeryAccentInk = Color(0xFF855812)
     val StationeryDanger = Color(0xFFB3261E)
 
     // B. Toile & Atelier — « Studio neutre »
@@ -24,4 +36,76 @@ object EsquisseColors {
     val StudioPaperDefault = Color(0xFFF7F4EE)
     val StudioMutedLight = Color(0xFFB3AFA8)
     val StudioAccent = Color(0xFFFFD580)
+    val StudioInk = Color(0xFF1E1E20)
+    val StudioDanger = Color(0xFFF29A96)
+
+    /** Contour qui porte un état ou délimite un champ ; [StudioBorder] ne fait que séparer. */
+    val StudioOutline = Color(0xFF8F8F97)
+
+    /** Icône d'un élément visible mais masqué par son parent. */
+    val StudioDimmed = Color(0xFF8C8983)
+
+    /** Fond d'un choix retenu, posé sur une surface du studio. */
+    val StudioSelectedBg = Color(0x33FFD580)
+}
+
+/** Tous les rôles sont fixés : un rôle oublié reprendrait les teintes mauves de Material. */
+val EsquisseStudioDarkColorScheme: ColorScheme = darkColorScheme(
+    primary = EsquisseColors.StudioAccent,
+    onPrimary = EsquisseColors.StudioInk,
+    primaryContainer = Color(0xFF55492F),
+    onPrimaryContainer = EsquisseColors.StudioAccent,
+    inversePrimary = EsquisseColors.StationeryAccentInk,
+    secondary = EsquisseColors.StudioAccent,
+    onSecondary = EsquisseColors.StudioInk,
+    secondaryContainer = Color(0xFF55492F),
+    onSecondaryContainer = EsquisseColors.StudioAccent,
+    tertiary = EsquisseColors.StudioMutedLight,
+    onTertiary = EsquisseColors.StudioInk,
+    tertiaryContainer = EsquisseColors.StudioBorder,
+    onTertiaryContainer = EsquisseColors.StudioPaperDefault,
+    background = EsquisseColors.StudioWorkspaceBg,
+    onBackground = EsquisseColors.StudioPaperDefault,
+    surface = EsquisseColors.StudioInk,
+    onSurface = EsquisseColors.StudioPaperDefault,
+    surfaceVariant = EsquisseColors.StudioFloatingElevated,
+    onSurfaceVariant = EsquisseColors.StudioMutedLight,
+    surfaceTint = EsquisseColors.StudioFloatingElevated,
+    inverseSurface = EsquisseColors.StudioPaperDefault,
+    inverseOnSurface = EsquisseColors.StudioInk,
+    error = EsquisseColors.StudioDanger,
+    onError = EsquisseColors.StudioInk,
+    errorContainer = Color(0xFF5C2B29),
+    onErrorContainer = Color(0xFFFFDAD6),
+    outline = EsquisseColors.StudioOutline,
+    outlineVariant = EsquisseColors.StudioBorder,
+    scrim = Color.Black,
+    surfaceBright = Color(0xFF3A3A40),
+    surfaceDim = EsquisseColors.StudioInk,
+    surfaceContainerLowest = Color(0xFF18181A),
+    surfaceContainerLow = EsquisseColors.StudioInk,
+    surfaceContainer = EsquisseColors.StudioWorkspaceBg,
+    surfaceContainerHigh = EsquisseColors.StudioFloatingElevated,
+    surfaceContainerHighest = Color(0xFF333338),
+)
+
+/** Ambiance « Studio neutre » : toile, Atelier, et leurs dialogues, menus et champs. Indépendante du thème du système. */
+@Composable
+fun EsquisseStudioTheme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = EsquisseStudioDarkColorScheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
+        // Interligne relatif : les petits textes du studio n'héritent pas des 24 sp fixes de Material.
+        CompositionLocalProvider(
+            LocalContentColor provides EsquisseColors.StudioPaperDefault,
+            LocalTextStyle provides LocalTextStyle.current.copy(lineHeight = 1.35.em),
+            content = content,
+        )
+    }
+}
+
+/** Ambiance claire de la galerie, pour un écran papier affiché par-dessus la toile. */
+@Composable
+fun EsquisseStationeryTheme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = lightColorScheme(), typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
+        CompositionLocalProvider(LocalContentColor provides EsquisseColors.StationeryInk, content = content)
+    }
 }

@@ -1,38 +1,42 @@
 package fr.pilmil.esquisse.ui
 
+import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,8 +45,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -52,6 +63,10 @@ import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.engine.TextLayerInfo
 import fr.pilmil.esquisse.input.ViewTransform
+import fr.pilmil.esquisse.prefs.FontCatalog
+import fr.pilmil.esquisse.prefs.FontImportError
+import fr.pilmil.esquisse.prefs.FontImportResult
+import fr.pilmil.esquisse.prefs.ImportedFont
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -72,8 +87,18 @@ data class TextToolState(
     val editingLayerId: Int = -1,
     /** Couleur gardée du calque repris ; `null` = couleur active. */
     val argb: Int? = null,
+    /** Police importée ([ImportedFont.id]) ; `null` = police livrée désignée par [fontIndex]. */
+    val importedFontId: String? = null,
 ) {
-    val fontId: String get() = TEXT_FONTS.getOrElse(fontIndex) { TEXT_FONTS[0] }.assetName
+    val fontId: String get() = importedFontId ?: TEXT_FONTS.getOrElse(fontIndex) { TEXT_FONTS[0] }.assetName
+
+    fun withBuiltInFont(index: Int): TextToolState = copy(fontIndex = index, importedFontId = null)
+
+    fun withImportedFont(id: String): TextToolState = copy(importedFontId = id)
+
+    /** La police [id] quitte le catalogue : un nouveau texte revient à la première police livrée, un calque repris garde la sienne. */
+    fun afterFontRemoved(id: String): TextToolState =
+        if (importedFontId == id && editingLayerId < 0) withBuiltInFont(0) else this
 
     fun toLayerInfo(activeArgb: Int) = TextLayerInfo(
         x = canvasX, y = canvasY, fontPx = fontSizePx, angleDeg = angleDeg,
@@ -93,6 +118,8 @@ data class TextToolState(
             canvasY = info.y,
             editingLayerId = id,
             argb = info.argb,
+            // Une police importée n'est pas dans la liste livrée : sans cela, valider la remplacerait par la première.
+            importedFontId = info.fontId.takeIf(FontCatalog::isImportedId),
         )
     }
 }
@@ -106,6 +133,26 @@ val TEXT_FONTS = listOf(
     TextFontSpec("display.ttf", R.string.text_font_display),
 )
 
+/** Message d'un import de police, avec la suite à donner. */
+internal fun fontImportMessage(result: FontImportResult): Int = when (result) {
+    is FontImportResult.Success -> if (result.alreadyPresent) R.string.font_import_present else R.string.font_import_done
+    is FontImportResult.Failure -> when (result.error) {
+        FontImportError.TOO_LARGE -> R.string.font_import_too_large
+        FontImportError.UNREADABLE -> R.string.font_import_unreadable
+        FontImportError.NOT_A_FONT -> R.string.font_import_not_a_font
+        FontImportError.DAMAGED -> R.string.font_import_damaged
+        FontImportError.STORAGE -> R.string.font_import_storage
+    }
+}
+
+internal val FONT_LIMIT_MIB: Int = (FontCatalog.MAX_FONT_BYTES / (1024L * 1024L)).toInt()
+
+/** Famille d'affichage d'une police importée ; `null` si Android ne sait pas la lire (le rendu final vient du moteur). */
+@Composable
+private fun rememberImportedFamily(font: ImportedFont?): FontFamily? = remember(font?.id) {
+    font?.let { runCatching { FontFamily(Typeface.createFromFile(it.file)) }.getOrNull() }
+}
+
 /** Surimpression interactive pour positionner le texte sur la toile au doigt. */
 @Composable
 fun TextPlacementOverlay(
@@ -115,9 +162,12 @@ fun TextPlacementOverlay(
     mirror: Boolean,
     onMove: (Float, Float) -> Unit,
     modifier: Modifier = Modifier,
+    fonts: List<ImportedFont> = emptyList(),
 ) {
+    val importedFamily = rememberImportedFamily(fonts.firstOrNull { it.id == state.importedFontId })
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
+    val current = rememberUpdatedState(state)
 
     fun project(cx: Float, cy: Float): Offset {
         val p = transform.canvasToScreen(cx, cy)
@@ -134,7 +184,7 @@ fun TextPlacementOverlay(
                     val sx = if (mirror) -drag.x else drag.x
                     val dx = (sx * cos(-transform.rotationRad) - drag.y * sin(-transform.rotationRad)) / transform.zoom
                     val dy = (sx * sin(-transform.rotationRad) + drag.y * cos(-transform.rotationRad)) / transform.zoom
-                    onMove(state.canvasX + dx, state.canvasY + dy)
+                    onMove(current.value.canvasX + dx, current.value.canvasY + dy)
                 }
             },
     ) {
@@ -148,12 +198,12 @@ fun TextPlacementOverlay(
         }
         if (state.text.isNotEmpty() && boxSize.width > 0) {
             val approxSp = with(density) { (state.fontSizePx * transform.zoom).coerceIn(10f, 360f).toSp() }
-            val family = when (state.fontIndex) {
+            val family = importedFamily ?: when (state.fontIndex) {
                 1 -> FontFamily.Serif
                 2 -> FontFamily.Monospace
                 else -> FontFamily.SansSerif
             }
-            val weight = if (state.fontIndex == 3) FontWeight.Black else FontWeight.Normal
+            val weight = if (state.importedFontId == null && state.fontIndex == 3) FontWeight.Black else FontWeight.Normal
             val align = when (state.align) {
                 1 -> TextAlign.Center
                 2 -> TextAlign.End
@@ -176,6 +226,7 @@ fun TextPlacementOverlay(
 }
 
 /** Barre flottante de saisie et réglage de l'outil Texte. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TextToolBar(
     state: TextToolState,
@@ -183,7 +234,14 @@ fun TextToolBar(
     onCancel: () -> Unit,
     onApply: () -> Unit,
     modifier: Modifier = Modifier,
+    fonts: List<ImportedFont> = emptyList(),
+    onImportFont: (() -> Unit)? = null,
+    onDeleteFont: (ImportedFont) -> Unit = {},
+    /** Échec du dernier import, gardé sous les yeux tant que l'outil est ouvert ou qu'un autre import n'a pas réussi. */
+    fontNotice: String? = null,
 ) {
+    var toDelete by remember { mutableStateOf<ImportedFont?>(null) }
+    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.55f).dp
     Surface(
         color = EsquisseColors.StudioFloatingBg,
         shape = RoundedCornerShape(20.dp),
@@ -192,87 +250,141 @@ fun TextToolBar(
             .imePadding()
             .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(20.dp)),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(12.dp)) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()).padding(12.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = stringResource(R.string.tool_text),
                     style = MaterialTheme.typography.titleSmall,
-                    color = Color.White,
-                    modifier = Modifier.weight(1f),
+                    color = EsquisseColors.StudioPaperDefault,
+                    modifier = Modifier.weight(1f).semantics { heading() },
                 )
-                IconButton(onClick = onCancel) {
-                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_cancel), tint = Color.White)
+                IconButton(onClick = onCancel, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.text_discard), tint = EsquisseColors.StudioPaperDefault)
                 }
-                IconButton(onClick = onApply, enabled = state.text.isNotBlank()) {
-                    Icon(Icons.Default.Check, contentDescription = stringResource(R.string.text_apply), tint = EsquisseColors.StudioAccent)
+                val canApply = state.text.isNotBlank()
+                IconButton(onClick = onApply, enabled = canApply, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        Icons.Default.Check,
+                        contentDescription = stringResource(R.string.text_apply),
+                        tint = if (canApply) EsquisseColors.StudioAccent else EsquisseColors.StudioDimmed,
+                    )
                 }
             }
             OutlinedTextField(
                 value = state.text,
                 onValueChange = { onChange(state.copy(text = it)) },
-                placeholder = { Text(stringResource(R.string.text_placeholder)) },
+                label = { Text(stringResource(R.string.text_placeholder)) },
                 maxLines = 3,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 110.dp),
+                modifier = Modifier.fillMaxWidth(),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                TEXT_FONTS.forEachIndexed { idx, spec ->
-                    FilterChip(
-                        selected = state.fontIndex == idx,
-                        onClick = { onChange(state.copy(fontIndex = idx)) },
-                        label = { Text(stringResource(spec.labelRes), fontSize = 12.sp) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(R.string.text_size, state.fontSizePx.roundToInt()), color = Color.White, fontSize = 12.sp)
-                Slider(
-                    value = state.fontSizePx,
-                    onValueChange = { onChange(state.copy(fontSizePx = it)) },
-                    valueRange = 16f..240f,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = { onChange(state.copy(align = 0)) }) {
-                    Icon(Icons.AutoMirrored.Filled.FormatAlignLeft, contentDescription = null, tint = if (state.align == 0) EsquisseColors.StudioAccent else Color.White)
-                }
-                IconButton(onClick = { onChange(state.copy(align = 1)) }) {
-                    Icon(Icons.Default.FormatAlignCenter, contentDescription = null, tint = if (state.align == 1) EsquisseColors.StudioAccent else Color.White)
-                }
-                IconButton(onClick = { onChange(state.copy(align = 2)) }) {
-                    Icon(Icons.AutoMirrored.Filled.FormatAlignRight, contentDescription = null, tint = if (state.align == 2) EsquisseColors.StudioAccent else Color.White)
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            FontPicker(state, fonts, onChange, onImportFont) { toDelete = it }
+            if (fontNotice != null) {
                 Text(
-                    text = stringResource(R.string.text_angle, state.angleDeg.roundToInt()),
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    modifier = Modifier.clickable { onChange(state.copy(angleDeg = 0f)) },
+                    fontNotice,
+                    color = EsquisseColors.StudioDanger,
+                    fontSize = 13.sp,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
-                Spacer(Modifier.width(8.dp))
-                Slider(
-                    value = state.angleDeg,
-                    onValueChange = { onChange(state.copy(angleDeg = it)) },
-                    valueRange = -45f..45f,
-                    modifier = Modifier.weight(1f),
-                )
-                if (state.editingLayerId < 0 && !state.editable) {
-                    Checkbox(checked = state.newLayer, onCheckedChange = { onChange(state.copy(newLayer = it)) })
-                    Text(stringResource(R.string.text_new_layer), color = Color.White, fontSize = 12.sp)
+            }
+            LabeledBrushSlider(
+                label = stringResource(R.string.slider_size),
+                valueText = stringResource(R.string.text_size, state.fontSizePx.roundToInt()),
+                value = state.fontSizePx,
+                range = 16f..240f,
+                onValueChange = { onChange(state.copy(fontSizePx = it)) },
+            )
+            Row {
+                listOf(
+                    Triple(Icons.AutoMirrored.Filled.FormatAlignLeft, R.string.text_align_left, 0),
+                    Triple(Icons.Default.FormatAlignCenter, R.string.text_align_center, 1),
+                    Triple(Icons.AutoMirrored.Filled.FormatAlignRight, R.string.text_align_right, 2),
+                ).forEach { (icon, label, value) ->
+                    val selected = state.align == value
+                    IconButton(
+                        onClick = { onChange(state.copy(align = value)) },
+                        modifier = Modifier.size(48.dp).semantics { this.selected = selected },
+                    ) {
+                        Icon(
+                            icon,
+                            contentDescription = stringResource(label),
+                            tint = if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
+                        )
+                    }
                 }
+            }
+            LabeledBrushSlider(
+                label = stringResource(R.string.text_angle_label),
+                valueText = stringResource(R.string.text_angle, state.angleDeg.roundToInt()),
+                value = state.angleDeg,
+                range = -45f..45f,
+                onValueChange = { onChange(state.copy(angleDeg = it)) },
+            )
+            if (state.angleDeg != 0f) {
+                AtelierChip(stringResource(R.string.text_angle_reset), false) { onChange(state.copy(angleDeg = 0f)) }
             }
             if (state.editingLayerId < 0) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Checkbox(checked = state.editable, onCheckedChange = { onChange(state.copy(editable = it)) })
-                    Text(stringResource(R.string.text_editable_layer), color = Color.White, fontSize = 12.sp)
+                SwitchRow(stringResource(R.string.text_editable_layer), state.editable) { onChange(state.copy(editable = it)) }
+                if (!state.editable) {
+                    SwitchRow(stringResource(R.string.text_new_layer), state.newLayer) { onChange(state.copy(newLayer = it)) }
                 }
             } else if (state.argb != null) {
-                FilterChip(
-                    selected = false,
-                    onClick = { onChange(state.copy(argb = null)) },
-                    label = { Text(stringResource(R.string.text_use_active_color), fontSize = 12.sp) },
-                )
+                AtelierChip(stringResource(R.string.text_use_active_color), false) { onChange(state.copy(argb = null)) }
             }
         }
+    }
+    toDelete?.let { font ->
+        AlertDialog(
+            onDismissRequest = { toDelete = null },
+            title = { Text(stringResource(R.string.font_delete_title)) },
+            text = { Text(stringResource(R.string.font_delete_message, font.displayName)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    toDelete = null
+                    onDeleteFont(font)
+                }) { Text(stringResource(R.string.font_delete_confirm)) }
+            },
+            dismissButton = { TextButton(onClick = { toDelete = null }) { Text(stringResource(R.string.action_cancel)) } },
+        )
+    }
+}
+
+/** Polices livrées, puis polices importées et leur gestion. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FontPicker(
+    state: TextToolState,
+    fonts: List<ImportedFont>,
+    onChange: (TextToolState) -> Unit,
+    onImportFont: (() -> Unit)?,
+    onDelete: (ImportedFont) -> Unit,
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        TEXT_FONTS.forEachIndexed { idx, spec ->
+            AtelierChoiceChip(stringResource(spec.labelRes), state.importedFontId == null && state.fontIndex == idx) {
+                onChange(state.withBuiltInFont(idx))
+            }
+        }
+        fonts.forEach { font ->
+            AtelierChoiceChip(font.displayName, state.importedFontId == font.id) { onChange(state.withImportedFont(font.id)) }
+        }
+        // Police retirée du catalogue mais encore copiée dans le feuillet : elle reste affichée et utilisable ici.
+        val orphan = state.importedFontId?.takeIf { id -> fonts.none { it.id == id } }
+        if (orphan != null) AtelierChoiceChip(stringResource(R.string.font_kept_in_sheet), true) {}
+    }
+    if (onImportFont != null) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            AtelierChip(stringResource(R.string.font_import), false, onClick = onImportFont)
+            fonts.firstOrNull { it.id == state.importedFontId }?.let { font ->
+                AtelierChip(stringResource(R.string.font_delete_named, font.displayName), false) { onDelete(font) }
+            }
+        }
+        Text(
+            stringResource(R.string.font_import_note, FONT_LIMIT_MIB),
+            color = EsquisseColors.StudioMutedLight,
+            fontSize = 12.sp,
+        )
     }
 }

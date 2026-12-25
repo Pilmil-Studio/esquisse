@@ -1,18 +1,21 @@
 package fr.pilmil.esquisse.ui
 
+import androidx.compose.ui.graphics.nativeCanvas
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,14 +26,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.sp
-import fr.pilmil.esquisse.R
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,17 +34,17 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.input.ViewTransform
 import kotlin.math.roundToInt
 
@@ -148,64 +143,61 @@ fun GuidesOverlay(
             if (keptX.size != xs.value.size || keptY.size != ys.value.size) change.value(keptX, keptY)
         }
         guidesX.forEachIndexed { i, gx ->
-            val h = handleFor(toScreen(gx, 0f), toScreen(gx, canvasH.toFloat())) ?: return@forEachIndexed
+            val top = toScreen(gx, 0f)
+            val bottom = toScreen(gx, canvasH.toFloat())
+            val h = handleFor(top, bottom) ?: return@forEachIndexed
             androidx.compose.runtime.key("x$i") {
                 val hState = rememberUpdatedState(h)
-                GuideHandle(h, guideColor, onDragEnd = { commitDrop() }) { delta ->
-                    if (xs.value.getOrNull(i) == null) return@GuideHandle
-                    val target = hState.value + delta
-                    val c = transformState.value.screenToCanvas(if (mirror) boxSize.width - target.x else target.x, target.y)
-                    val list = xs.value.toMutableList()
-                    list[i] = c.x
-                    change.value(list, ys.value)
-                }
+                CanvasHandle(
+                    at = h,
+                    color = guideColor,
+                    description = stringResource(R.string.guide_line_vertical, i + 1),
+                    axes = GuideGeometry.nudgeAxes(top, bottom),
+                    onDragEnd = { commitDrop() },
+                    extraActions = listOf(
+                        HandleAction(stringResource(R.string.guide_line_remove)) {
+                            change.value(xs.value.filterIndexed { k, _ -> k != i }, ys.value)
+                        },
+                    ),
+                    onDrag = { delta ->
+                        if (xs.value.getOrNull(i) == null) return@CanvasHandle
+                        val target = hState.value + delta
+                        val c = transformState.value.screenToCanvas(if (mirror) boxSize.width - target.x else target.x, target.y)
+                        val list = xs.value.toMutableList()
+                        list[i] = c.x
+                        change.value(list, ys.value)
+                    },
+                )
             }
         }
         guidesY.forEachIndexed { i, gy ->
-            val h = handleFor(toScreen(0f, gy), toScreen(canvasW.toFloat(), gy)) ?: return@forEachIndexed
+            val start = toScreen(0f, gy)
+            val end = toScreen(canvasW.toFloat(), gy)
+            val h = handleFor(start, end) ?: return@forEachIndexed
             androidx.compose.runtime.key("y$i") {
                 val hState = rememberUpdatedState(h)
-                GuideHandle(h, guideColor, onDragEnd = { commitDrop() }) { delta ->
-                    if (ys.value.getOrNull(i) == null) return@GuideHandle
-                    val target = hState.value + delta
-                    val c = transformState.value.screenToCanvas(if (mirror) boxSize.width - target.x else target.x, target.y)
-                    val list = ys.value.toMutableList()
-                    list[i] = c.y
-                    change.value(xs.value, list)
-                }
-            }
-        }
-    }
-}
-
-/** Poignée ronde de 48 dp ; [onDrag] reçoit chaque petit déplacement à l'écran. */
-@Composable
-private fun GuideHandle(at: Offset, color: Color, onDragEnd: () -> Unit, onDrag: (Offset) -> Unit) {
-    val onDragState = rememberUpdatedState(onDrag)
-    val onEndState = rememberUpdatedState(onDragEnd)
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .offset { IntOffset((at.x - 24.dp.toPx()).roundToInt(), (at.y - 24.dp.toPx()).roundToInt()) }
-            .size(48.dp)
-            .pointerInput(Unit) {
-                detectDragGestures(
-                    onDragEnd = { onEndState.value() },
-                    onDragCancel = { onEndState.value() },
-                    onDrag = { change, d ->
-                        change.consume()
-                        onDragState.value(d)
+                CanvasHandle(
+                    at = h,
+                    color = guideColor,
+                    description = stringResource(R.string.guide_line_horizontal, i + 1),
+                    axes = GuideGeometry.nudgeAxes(start, end),
+                    onDragEnd = { commitDrop() },
+                    extraActions = listOf(
+                        HandleAction(stringResource(R.string.guide_line_remove)) {
+                            change.value(xs.value, ys.value.filterIndexed { k, _ -> k != i })
+                        },
+                    ),
+                    onDrag = { delta ->
+                        if (ys.value.getOrNull(i) == null) return@CanvasHandle
+                        val target = hState.value + delta
+                        val c = transformState.value.screenToCanvas(if (mirror) boxSize.width - target.x else target.x, target.y)
+                        val list = ys.value.toMutableList()
+                        list[i] = c.y
+                        change.value(xs.value, list)
                     },
                 )
-            },
-    ) {
-        Box(
-            modifier = Modifier
-                .size(18.dp)
-                .clip(CircleShape)
-                .background(color.copy(alpha = 0.35f))
-                .border(2.dp, color, CircleShape),
-        )
+            }
+        }
     }
 }
 
@@ -246,7 +238,7 @@ fun TracePill(
                 colors = studioSliderColors(),
                 modifier = Modifier.width(140.dp),
             )
-            IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) {
+            IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Default.Close, stringResource(R.string.trace_remove), tint = EsquisseColors.StudioMutedLight)
             }
         }
@@ -254,6 +246,7 @@ fun TracePill(
 }
 
 /** Mode repères : ajouter un repère vertical ou horizontal (au centre), tout effacer, terminer. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GuidesPill(onAddVertical: () -> Unit, onAddHorizontal: () -> Unit, onClear: () -> Unit, onDone: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
@@ -262,9 +255,9 @@ fun GuidesPill(onAddVertical: () -> Unit, onAddHorizontal: () -> Unit, onClear: 
         shape = shape,
         modifier = Modifier.border(1.dp, EsquisseColors.StudioBorder, shape),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
+        FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         ) {
             AtelierChip(stringResource(R.string.guides_add_vertical), false, onClick = onAddVertical)

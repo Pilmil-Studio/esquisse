@@ -1,15 +1,8 @@
 package fr.pilmil.esquisse.ui
 
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.ui.zIndex
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.foundation.layout.offset
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.heightIn
-import kotlin.math.roundToInt
+import androidx.compose.ui.semantics.selected
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.ui.semantics.heading
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -22,10 +15,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,21 +31,27 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -66,6 +69,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -81,7 +85,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -94,32 +100,35 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.atelier.AtelierCapabilities
+import fr.pilmil.esquisse.atelier.HighDefPreset
 import fr.pilmil.esquisse.backup.CarnetBackupException
 import fr.pilmil.esquisse.backup.CarnetBackupVault
 import fr.pilmil.esquisse.backup.journalArchiveErrorRes
-import fr.pilmil.esquisse.atelier.AtelierCapabilities
-import fr.pilmil.esquisse.atelier.HighDefPreset
-import fr.pilmil.esquisse.engine.DeviceProfile
 import fr.pilmil.esquisse.engine.MemoryBudget
 import fr.pilmil.esquisse.library.CarnetEntry
 import fr.pilmil.esquisse.library.CarnetMeta
 import fr.pilmil.esquisse.library.FeuilletEntry
-import fr.pilmil.esquisse.library.SheetOrganizer
-import fr.pilmil.esquisse.library.SheetSort
 import fr.pilmil.esquisse.library.FeuilletSearchResult
 import fr.pilmil.esquisse.library.GridType
-import fr.pilmil.esquisse.library.searchFeuillets
 import fr.pilmil.esquisse.library.PaperTint
+import fr.pilmil.esquisse.library.SheetOrganizer
+import fr.pilmil.esquisse.library.SheetSort
 import fr.pilmil.esquisse.library.ThumbnailService
+import fr.pilmil.esquisse.library.searchFeuillets
 import fr.pilmil.esquisse.prompts.PromptRoller
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -162,20 +171,22 @@ fun GalleryScreen(
     onExportCarnetPdf: suspend (carnet: CarnetEntry, uri: Uri) -> Boolean = { _, _ -> false },
     onSetSheetSort: (carnetId: String, sort: SheetSort) -> Unit = { _, _ -> },
     onSetSheetOrder: (carnetId: String, order: List<String>) -> Unit = { _, _ -> },
+    /** Feuillet ouvert directement dans l'Atelier ; il peut toujours revenir au Carnet. */
+    onCreateIllustration: (carnetId: String, widthPx: Int, heightPx: Int) -> Unit = { _, _, _ -> },
+    /** Import d'une tranche de PDF ; null retire l'entrée du menu. */
+    onImportPdf: PdfImporter? = null,
+    /** Ce que l'appareil permet, tenu à jour pendant la première session. */
+    capabilities: AtelierCapabilities? = null,
 ) {
     val context = LocalContext.current
     val window = LocalConfiguration.current
     val shortWindow = window.screenHeightDp < 420
     val compact = window.screenWidthDp < 420 || shortWindow
+    // Écran étroit et grands caractères : les libellés longs passent sous les titres ou en description.
+    val tight = compact && window.fontScale > 1.3f
     val scope = rememberCoroutineScope()
     val dm = context.resources.displayMetrics
-    val budget = remember(dm.widthPixels, dm.heightPixels) {
-        MemoryBudget.measureAndCalculate(
-            context = context,
-            screenWidthPx = dm.widthPixels.coerceAtLeast(1920),
-            screenHeightPx = dm.heightPixels.coerceAtLeast(1200),
-        )
-    }
+    val budget = rememberSessionBudget(dm.widthPixels, dm.heightPixels)
     val defaultPortraitSize = remember(budget, dm.widthPixels, dm.heightPixels) {
         MemoryBudget.defaultPortraitCanvasSize(budget, dm.widthPixels, dm.heightPixels)
     }
@@ -222,6 +233,27 @@ fun GalleryScreen(
                 vaultResultDialog = carnet.meta.title to (if (ok) msgPdfDone else msgPdfFailed)
             }
         }
+    }
+
+    var pdfImport by remember { mutableStateOf<PdfImportState?>(null) }
+    val pdfCancelled = remember { AtomicBoolean(false) }
+    fun startPdfImport(request: PdfImportRequest) {
+        val importer = onImportPdf ?: return
+        pdfCancelled.set(false)
+        pdfImport = PdfImportState.Running(request)
+        scope.launch {
+            val outcome = importer(request, pdfCancelled::get) { done, total ->
+                // Thread de travail : l'état est mis à jour sur celui de l'interface.
+                scope.launch {
+                    if (pdfImport is PdfImportState.Running) pdfImport = PdfImportState.Running(request, done, total)
+                }
+            }
+            pdfImport = PdfImportState.Finished(request, outcome)
+            outcome.carnetId?.takeIf { outcome.pages.isNotEmpty() }?.let(onSelectCarnet)
+        }
+    }
+    val openPdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) startPdfImport(PdfImportRequest(uri, pdfTitle(context, uri)))
     }
 
     DisposableEffect(Unit) {
@@ -374,12 +406,22 @@ fun GalleryScreen(
                             tint = EsquisseColors.StationeryInk,
                         )
                     }
-                    TextButton(onClick = { showGuideDialog = true }) {
-                        Text(
-                            text = stringResource(R.string.learn_title),
-                            color = EsquisseColors.StationeryInk,
-                            maxLines = 1,
-                        )
+                    if (tight) {
+                        IconButton(onClick = { showGuideDialog = true }, modifier = Modifier.size(48.dp)) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.HelpOutline,
+                                contentDescription = stringResource(R.string.learn_title),
+                                tint = EsquisseColors.StationeryInk,
+                            )
+                        }
+                    } else {
+                        TextButton(onClick = { showGuideDialog = true }) {
+                            Text(
+                                text = stringResource(R.string.learn_title),
+                                color = EsquisseColors.StationeryInk,
+                                maxLines = 1,
+                            )
+                        }
                     }
                     Box {
                         if (compact) {
@@ -395,7 +437,7 @@ fun GalleryScreen(
                                 color = EsquisseColors.StationerySurface,
                                 shape = RoundedCornerShape(20.dp),
                                 modifier = Modifier
-                                    .height(44.dp)
+                                    .heightIn(min = 48.dp)
                                     .border(1.dp, EsquisseColors.StationeryBorder, RoundedCornerShape(20.dp))
                                     .clip(RoundedCornerShape(20.dp))
                                     .clickable(role = Role.Button) { showImportMenu = true },
@@ -432,6 +474,15 @@ fun GalleryScreen(
                                     openRestoreLauncher.launch(arrayOf("*/*"))
                                 },
                             )
+                            if (onImportPdf != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.pdf_import_action), color = EsquisseColors.StationeryInk) },
+                                    onClick = {
+                                        showImportMenu = false
+                                        openPdfLauncher.launch(arrayOf("application/pdf"))
+                                    },
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.action_open_journal_archive), color = EsquisseColors.StationeryInk) },
                                 onClick = {
@@ -450,7 +501,7 @@ fun GalleryScreen(
                             color = EsquisseColors.StationerySurface,
                             shape = RoundedCornerShape(20.dp),
                             modifier = Modifier
-                                .height(44.dp)
+                                .heightIn(min = 48.dp)
                                 .border(1.dp, EsquisseColors.StationeryBorder, RoundedCornerShape(20.dp))
                                 .clip(RoundedCornerShape(20.dp))
                                 .clickable(role = Role.Button) { showNewCarnetDialog = true },
@@ -528,13 +579,7 @@ fun GalleryScreen(
             Spacer(modifier = Modifier.height(if (shortWindow) 2.dp else 10.dp))
 
             // En-tête des feuillets du carnet actif
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = if (shortWindow) 2.dp else 6.dp),
-            ) {
+            if (tight) {
                 Text(
                     text = activeCarnet?.meta?.title ?: "",
                     color = EsquisseColors.StationeryInk,
@@ -543,20 +588,38 @@ fun GalleryScreen(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.padding(horizontal = 20.dp).semantics { heading() },
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = if (shortWindow) 2.dp else 6.dp),
+            ) {
+                if (!tight) Text(
+                    text = activeCarnet?.meta?.title ?: "",
+                    color = EsquisseColors.StationeryInk,
+                    fontFamily = FontFamily.Serif,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).semantics { heading() },
                 )
                 if (activeCarnet != null) {
                     Box {
                         val currentSortLabel = stringResource(sortLabel(activeCarnet.meta.sheetSort))
                         if (compact) {
                             IconButton(onClick = { sortMenuOpen = true }, modifier = Modifier.size(48.dp)) {
-                                Icon(Icons.Default.Sort, currentSortLabel, tint = EsquisseColors.StationeryAccent)
+                                Icon(Icons.Default.Sort, currentSortLabel, tint = EsquisseColors.StationeryAccentInk)
                             }
                         } else {
-                            TextButton(onClick = { sortMenuOpen = true }, modifier = Modifier.height(48.dp)) {
-                                Icon(Icons.Default.Sort, null, tint = EsquisseColors.StationeryAccent, modifier = Modifier.size(18.dp))
+                            TextButton(onClick = { sortMenuOpen = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Icon(Icons.Default.Sort, null, tint = EsquisseColors.StationeryAccentInk, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text(currentSortLabel, color = EsquisseColors.StationeryAccent, fontSize = 13.sp)
+                                Text(currentSortLabel, color = EsquisseColors.StationeryAccentInk, fontSize = 13.sp)
                             }
                         }
                         DropdownMenu(
@@ -569,7 +632,7 @@ fun GalleryScreen(
                                     text = {
                                         Text(
                                             stringResource(sortLabel(sort)),
-                                            color = if (sort == activeCarnet.meta.sheetSort) EsquisseColors.StationeryAccent else EsquisseColors.StationeryInk,
+                                            color = if (sort == activeCarnet.meta.sheetSort) EsquisseColors.StationeryAccentInk else EsquisseColors.StationeryInk,
                                         )
                                     },
                                     onClick = {
@@ -590,11 +653,11 @@ fun GalleryScreen(
                 }
                 TextButton(
                     onClick = { showCustomFeuilletDialog = true },
-                    modifier = Modifier.height(48.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(
                         text = stringResource(R.string.feuillet_custom_format_chip),
-                        color = EsquisseColors.StationeryAccent,
+                        color = EsquisseColors.StationeryAccentInk,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                     )
@@ -611,6 +674,8 @@ fun GalleryScreen(
                         text = stringResource(R.string.gallery_search_hint),
                         color = EsquisseColors.StationeryMuted,
                         fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
                 leadingIcon = {
@@ -673,7 +738,7 @@ fun GalleryScreen(
                         start = if (compact) 16.dp else 20.dp,
                         end = if (compact) 16.dp else 20.dp,
                         top = 8.dp,
-                        bottom = 96.dp,
+                        bottom = if (compact && !shortWindow) 156.dp else 100.dp,
                     ),
                     horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
                     verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
@@ -714,52 +779,45 @@ fun GalleryScreen(
             }
         }
 
-        // Bouton principal « + Nouveau feuillet » : tap = format portrait écran, appui long = personnalisé
-        val newSheetDesc = stringResource(R.string.feuillet_new_button)
-        Surface(
-            color = EsquisseColors.StationeryInk,
-            shape = RoundedCornerShape(26.dp),
-            shadowElevation = 4.dp,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(if (shortWindow) 10.dp else 22.dp)
-                .height(54.dp)
-                .clip(RoundedCornerShape(26.dp))
-                .combinedClickable(
-                    onClick = {
-                        if (activeCarnetId.isNotEmpty()) {
-                            onCreateQuickFeuillet(
-                                activeCarnetId,
-                                defaultPortraitSize.first,
-                                defaultPortraitSize.second,
-                            )
-                        }
-                    },
-                    onLongClick = { showCustomFeuilletDialog = true },
-                )
-                .semantics { contentDescription = newSheetDesc },
-        ) {
+        // Deux entrées sans dialogue : le feuillet du Carnet (appui long = format personnalisé), et l'illustration ouverte
+        // dans l'Atelier. On passe ensuite de l'un à l'autre sans rien perdre.
+        val newSheet = {
+            if (activeCarnetId.isNotEmpty()) {
+                onCreateQuickFeuillet(activeCarnetId, defaultPortraitSize.first, defaultPortraitSize.second)
+            }
+        }
+        val newIllustration = {
+            if (activeCarnetId.isNotEmpty()) {
+                onCreateIllustration(activeCarnetId, defaultPortraitSize.first, defaultPortraitSize.second)
+            }
+        }
+        val buttonsModifier = Modifier.align(Alignment.BottomEnd).padding(if (shortWindow) 10.dp else 22.dp)
+        if (compact && !shortWindow && !tight) {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp), modifier = buttonsModifier) {
+                IllustrationButton(newIllustration)
+                NewSheetButton(newSheet) { showCustomFeuilletDialog = true }
+            }
+        } else {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = buttonsModifier,
             ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = null,
-                    tint = EsquisseColors.StationeryBg,
-                )
-                Text(
-                    text = stringResource(R.string.feuillet_new_button),
-                    color = EsquisseColors.StationeryBg,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                )
+                IllustrationButton(newIllustration, iconOnly = tight)
+                NewSheetButton(newSheet) { showCustomFeuilletDialog = true }
             }
         }
     }
 
     // Dialogues & modales
+    pdfImport?.let { state ->
+        PdfImportDialog(
+            state = state,
+            onCancel = { pdfCancelled.set(true) },
+            onContinue = { startPdfImport(it) },
+            onClose = { pdfImport = null },
+        )
+    }
     if (reorderOpen && activeCarnet != null) {
         SheetReorderDialog(
             sheets = SheetOrganizer.order(activeCarnet.feuillets, activeCarnet.meta.sheetSort, activeCarnet.meta.sheetOrder)
@@ -823,7 +881,7 @@ fun GalleryScreen(
                     TextButton(onClick = { activePrompt = promptRoller.next() }) {
                         Text(
                             text = stringResource(R.string.prompt_another),
-                            color = EsquisseColors.StationeryAccent,
+                            color = EsquisseColors.StationeryAccentInk,
                         )
                     }
                     TextButton(onClick = { activePrompt = null }) {
@@ -925,6 +983,7 @@ fun GalleryScreen(
             ),
             screenPortraitSize = defaultPortraitSize,
             budget = budget,
+            capabilities = capabilities,
             onDismiss = { showCustomFeuilletDialog = false },
             onConfirm = { title, paperArgb, gridType, w, h ->
                 showCustomFeuilletDialog = false
@@ -982,6 +1041,74 @@ fun GalleryScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun NewSheetButton(onClick: () -> Unit, onCustomFormat: () -> Unit) {
+    val shape = RoundedCornerShape(26.dp)
+    val customLabel = stringResource(R.string.feuillet_custom_format_chip)
+    Surface(
+        color = EsquisseColors.StationeryInk,
+        shape = shape,
+        shadowElevation = 4.dp,
+        modifier = Modifier
+            .clip(shape)
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onClick,
+                onLongClickLabel = customLabel,
+                onLongClick = onCustomFormat,
+            ),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.heightIn(min = 54.dp).padding(horizontal = 20.dp, vertical = 6.dp),
+        ) {
+            Icon(Icons.Default.Add, contentDescription = null, tint = EsquisseColors.StationeryBg)
+            Text(
+                text = stringResource(R.string.feuillet_new_button),
+                color = EsquisseColors.StationeryBg,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun IllustrationButton(onClick: () -> Unit, iconOnly: Boolean = false) {
+    val label = stringResource(R.string.gallery_new_illustration)
+    val shape = RoundedCornerShape(24.dp)
+    Surface(
+        color = EsquisseColors.StationeryCard,
+        shape = shape,
+        shadowElevation = 3.dp,
+        modifier = Modifier
+            .border(1.dp, EsquisseColors.StationeryMuted, shape)
+            .clip(shape)
+            .clickable(role = Role.Button, onClick = onClick),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 6.dp),
+        ) {
+            Icon(
+                Icons.Default.Layers,
+                contentDescription = if (iconOnly) label else null,
+                tint = EsquisseColors.StationeryInk,
+                modifier = Modifier.size(20.dp),
+            )
+            if (!iconOnly) Text(
+                text = label,
+                color = EsquisseColors.StationeryInk,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+    }
+}
+
 @Composable
 private fun CarnetCoverCard(
     carnet: CarnetEntry,
@@ -999,16 +1126,18 @@ private fun CarnetCoverCard(
     val isDarkCover = coverColor.luminance() < 0.42f
     val titleColor = if (isDarkCover) Color(0xFFFAF7F2) else EsquisseColors.StationeryInk
     val subtitleColor = if (isDarkCover) Color(0xFFDED9CE) else EsquisseColors.StationeryMuted
-    val borderColor = if (selected) EsquisseColors.StationeryAccent else EsquisseColors.StationeryBorder
+    val borderColor = if (selected) EsquisseColors.StationeryAccentInk else EsquisseColors.StationeryBorder
     Surface(
         color = coverColor,
         shape = RoundedCornerShape(16.dp),
         shadowElevation = if (selected) 4.dp else 1.dp,
         modifier = Modifier
             .width(172.dp)
-            .height(if (shortWindow) 56.dp else 84.dp)
+            .height(IntrinsicSize.Min)
+            .heightIn(min = if (shortWindow) 56.dp else 84.dp)
             .border(if (selected) 2.5.dp else 1.dp, borderColor, RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
+            .semantics { this.selected = selected }
             .clickable(role = Role.Button, onClick = onSelect),
     ) {
         Row(
@@ -1185,14 +1314,14 @@ private fun FeuilletCard(
                             Icon(
                                 Icons.Default.CallSplit,
                                 null,
-                                tint = EsquisseColors.StationeryAccent,
+                                tint = EsquisseColors.StationeryAccentInk,
                                 modifier = Modifier.size(12.dp),
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = branchLabel,
-                                color = EsquisseColors.StationeryAccent,
-                                fontSize = 11.sp,
+                                color = EsquisseColors.StationeryAccentInk,
+                                fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1202,7 +1331,7 @@ private fun FeuilletCard(
                         Text(
                             text = carnetLabel,
                             color = EsquisseColors.StationeryMuted,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -1210,14 +1339,14 @@ private fun FeuilletCard(
                         Text(
                             text = gridLabel(feuillet.meta.gridType),
                             color = EsquisseColors.StationeryMuted,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                         )
                     }
                 }
                 Box {
                     IconButton(
                         onClick = { menuExpanded = true },
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.MoreVert,
@@ -1339,6 +1468,32 @@ private fun gridLabel(gridType: GridType): String = when (gridType) {
     GridType.THIRDS -> stringResource(R.string.grid_thirds)
 }
 
+/** Pastille de teinte : 48 dp au toucher, 34 dp à l'œil. */
+@Composable
+private fun PaperSwatch(argb: Int, selected: Boolean, description: String, onClick: () -> Unit) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .semantics { contentDescription = description },
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(Color(argb))
+                .border(
+                    width = if (selected) 3.dp else 1.dp,
+                    color = if (selected) EsquisseColors.StationeryAccentInk else EsquisseColors.StationeryMuted,
+                    shape = CircleShape,
+                ),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CreateCarnetDialog(
     defaultTitle: String,
@@ -1360,21 +1515,11 @@ private fun CreateCarnetDialog(
                     singleLine = true,
                     label = { Text(stringResource(R.string.field_title)) },
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CarnetMeta.COVER_PALETTE.forEach { argb ->
-                        val selected = argb == coverColor
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(Color(argb))
-                                .border(
-                                    width = if (selected) 2.5.dp else 1.dp,
-                                    color = if (selected) EsquisseColors.StationeryAccent else EsquisseColors.StationeryBorder,
-                                    shape = CircleShape,
-                                )
-                                .clickable { coverColor = argb },
-                        )
+                FlowRow {
+                    CarnetMeta.COVER_PALETTE.forEachIndexed { i, argb ->
+                        PaperSwatch(argb, argb == coverColor, stringResource(R.string.cover_color_named, i + 1, colorHex(argb))) {
+                            coverColor = argb
+                        }
                     }
                 }
             }
@@ -1514,6 +1659,7 @@ private fun CustomFeuilletDialog(
     defaultTitle: String,
     screenPortraitSize: Pair<Int, Int>,
     budget: fr.pilmil.esquisse.engine.MemoryBudgetResult,
+    capabilities: AtelierCapabilities?,
     onDismiss: () -> Unit,
     onConfirm: (
         title: String,
@@ -1531,9 +1677,7 @@ private fun CustomFeuilletDialog(
 
     val squareSize = MemoryBudget.clampDimensionsToBudget(2048, 2048, budget)
     val a4Size = MemoryBudget.clampDimensionsToBudget(1448, 2048, budget)
-    val highDefPresets = remember(budget) {
-        AtelierCapabilities.of(DeviceProfile.sessionClass(), budget).highDefPresets
-    }
+    val highDefPresets = capabilities?.highDefPresets.orEmpty()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1542,7 +1686,7 @@ private fun CustomFeuilletDialog(
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.widthIn(max = 420.dp),
+                modifier = Modifier.widthIn(max = 420.dp).verticalScroll(rememberScrollState()),
             ) {
                 OutlinedTextField(
                     value = title,
@@ -1649,20 +1793,21 @@ private fun FormatPresetChip(
         color = EsquisseColors.StationerySurface,
         shape = RoundedCornerShape(10.dp),
         modifier = Modifier
-            .height(34.dp)
+            .heightIn(min = 48.dp)
             .border(1.dp, EsquisseColors.StationeryBorder, RoundedCornerShape(10.dp))
             .clip(RoundedCornerShape(10.dp))
             .clickable(role = Role.Button, onClick = onClick),
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 10.dp),
+            modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp),
         ) {
             Text(text = label, color = EsquisseColors.StationeryInk, fontSize = 12.sp)
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PaperAndGridSelector(
     selectedPaperArgb: Int,
@@ -1677,21 +1822,13 @@ private fun PaperAndGridSelector(
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PaperTint.entries.forEach { tint ->
-                val selected = tint.argb == selectedPaperArgb
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(Color(tint.argb))
-                        .border(
-                            width = if (selected) 2.5.dp else 1.dp,
-                            color = if (selected) EsquisseColors.StationeryAccent else EsquisseColors.StationeryBorder,
-                            shape = CircleShape,
-                        )
-                        .clickable(role = Role.RadioButton) { onSelectPaper(tint.argb) },
-                )
+        FlowRow {
+            PaperTint.entries.forEachIndexed { i, tint ->
+                PaperSwatch(
+                    tint.argb,
+                    tint.argb == selectedPaperArgb,
+                    stringResource(R.string.paper_tint_named, i + 1, colorHex(tint.argb)),
+                ) { onSelectPaper(tint.argb) }
             }
         }
         Text(
@@ -1710,14 +1847,14 @@ private fun PaperAndGridSelector(
                     color = if (selected) EsquisseColors.StationeryInk else EsquisseColors.StationerySurface,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
-                        .height(34.dp)
+                        .heightIn(min = 48.dp)
                         .border(1.dp, EsquisseColors.StationeryBorder, RoundedCornerShape(12.dp))
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable(role = Role.RadioButton) { onSelectGrid(grid) },
+                        .selectable(selected, role = Role.RadioButton) { onSelectGrid(grid) },
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
-                        modifier = Modifier.padding(horizontal = 10.dp),
+                        modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp),
                     ) {
                         Text(
                             text = gridLabel(grid),
@@ -1751,32 +1888,37 @@ private fun SheetReorderDialog(
     var order by remember(sheets) { mutableStateOf(sheets) }
     var dragId by remember { mutableStateOf<String?>(null) }
     var dragDy by remember { mutableFloatStateOf(0f) }
-    val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { 52.dp.toPx() }
+    var rowPx by remember { mutableIntStateOf(1) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.sheet_reorder)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(R.string.sheet_reorder_hint), fontSize = 12.sp, color = EsquisseColors.StationeryMuted)
+                Text(stringResource(R.string.sheet_reorder_hint_buttons), fontSize = 12.sp, color = EsquisseColors.StationeryMuted)
                 Column(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                     order.forEachIndexed { index, sheet ->
                         androidx.compose.runtime.key(sheet.meta.id) {
                             val dragging = dragId == sheet.meta.id
-                            val endDrag = {
-                                val to = (index + (dragDy / rowPx).roundToInt()).coerceIn(0, order.size - 1)
-                                if (to != index) {
-                                    order = order.toMutableList().also { l -> l.add(to, l.removeAt(index)) }
-                                }
+                            fun moveBy(delta: Int) {
+                                val from = order.indexOfFirst { it.meta.id == sheet.meta.id }
+                                val to = (from + delta).coerceIn(0, order.lastIndex)
+                                if (from >= 0 && to != from) order = order.toMutableList().also { l -> l.add(to, l.removeAt(from)) }
+                            }
+                            fun endDrag() {
+                                moveBy((dragDy / rowPx.coerceAtLeast(1)).roundToInt())
                                 dragId = null
                                 dragDy = 0f
                             }
+                            val upLabel = stringResource(R.string.sheet_move_up, sheet.meta.title)
+                            val downLabel = stringResource(R.string.sheet_move_down, sheet.meta.title)
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .zIndex(if (dragging) 1f else 0f)
                                     .offset { IntOffset(0, if (dragging) dragDy.roundToInt() else 0) }
                                     .fillMaxWidth()
-                                    .height(52.dp)
+                                    .heightIn(min = 52.dp)
+                                    .onSizeChanged { rowPx = it.height }
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(if (dragging) EsquisseColors.StationeryBorder else Color.Transparent)
                                     .pointerInput(sheet.meta.id) {
@@ -1788,13 +1930,10 @@ private fun SheetReorderDialog(
                                         )
                                     },
                             ) {
-                                Icon(
-                                    Icons.Default.DragHandle,
-                                    null,
-                                    tint = EsquisseColors.StationeryMuted,
+                                Box(
+                                    contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .size(44.dp)
-                                        .padding(10.dp)
+                                        .size(48.dp)
                                         .pointerInput(sheet.meta.id) {
                                             detectVerticalDragGestures(
                                                 onDragStart = { dragId = sheet.meta.id; dragDy = 0f },
@@ -1803,14 +1942,21 @@ private fun SheetReorderDialog(
                                                 onDragCancel = { endDrag() },
                                             )
                                         },
-                                )
+                                ) { Icon(Icons.Default.DragHandle, null, tint = EsquisseColors.StationeryMuted) }
                                 Text(
                                     "${index + 1}. ${sheet.meta.title}",
                                     fontSize = 14.sp,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     color = EsquisseColors.StationeryInk,
+                                    modifier = Modifier.weight(1f),
                                 )
+                                IconButton(onClick = { moveBy(-1) }, enabled = index > 0, modifier = Modifier.size(48.dp)) {
+                                    Icon(Icons.Default.KeyboardArrowUp, upLabel)
+                                }
+                                IconButton(onClick = { moveBy(1) }, enabled = index < order.lastIndex, modifier = Modifier.size(48.dp)) {
+                                    Icon(Icons.Default.KeyboardArrowDown, downLabel)
+                                }
                             }
                         }
                     }

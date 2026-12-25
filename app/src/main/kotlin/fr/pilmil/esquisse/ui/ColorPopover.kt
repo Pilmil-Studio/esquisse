@@ -1,5 +1,8 @@
 package fr.pilmil.esquisse.ui
 
+import androidx.compose.foundation.layout.IntrinsicSize
+import java.util.Locale
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -35,6 +39,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,10 +55,18 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
@@ -92,6 +105,7 @@ data class UserPaletteActions(
  * - 4 palettes prêtes à l'emploi ;
  * - palettes personnelles (si [paletteActions] est fourni).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ColorPopover(
     currentColorArgb: Int,
@@ -151,67 +165,45 @@ fun ColorPopover(
         shape = RoundedCornerShape(22.dp),
         tonalElevation = 6.dp,
         modifier = modifier
-            .width(340.dp)
-            .heightIn(max = 640.dp)
-            .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(22.dp)),
+            .studioPanel(340.dp, RoundedCornerShape(22.dp))
+            .studioPanelHeight(640.dp),
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(14.dp),
         ) {
-            // Aperçu ancien / nouveau + sélecteur de masque harmonique
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(17.dp))
-                        .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(17.dp)),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(36.dp)
-                            .height(34.dp)
-                            .background(Color(compare.previous))
-                            .clickable(role = Role.Button) {
-                                val target = compare.previous
-                                hsv = ColorMath.argbToHsv(target)
-                                commit(target)
-                            },
-                    )
-                    Box(
-                        modifier = Modifier
-                            .width(36.dp)
-                            .height(34.dp)
-                            .background(Color(currentColorArgb)),
-                    )
-                }
+            CompareSwatches(compare.previous, currentColorArgb) {
+                val target = compare.previous
+                hsv = ColorMath.argbToHsv(target)
+                commit(target)
+            }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    HarmonyChip(
-                        label = stringResource(R.string.harmony_none),
-                        selected = harmonyMode == HarmonyMode.NONE,
-                        onClick = { harmonyMode = HarmonyMode.NONE },
-                    )
-                    HarmonyChip(
-                        label = stringResource(R.string.harmony_comp),
-                        selected = harmonyMode == HarmonyMode.COMPLEMENTARY,
-                        onClick = { harmonyMode = HarmonyMode.COMPLEMENTARY },
-                    )
-                    HarmonyChip(
-                        label = stringResource(R.string.harmony_triad),
-                        selected = harmonyMode == HarmonyMode.TRIAD,
-                        onClick = { harmonyMode = HarmonyMode.TRIAD },
-                    )
-                    HarmonyChip(
-                        label = stringResource(R.string.harmony_tetrad),
-                        selected = harmonyMode == HarmonyMode.TETRAD,
-                        onClick = { harmonyMode = HarmonyMode.TETRAD },
-                    )
+            // Bande rapide : les dernières couleurs restent à portée sans faire défiler le panneau.
+            if (shownRecents.isNotEmpty()) {
+                val recentLabel = stringResource(R.string.recent_colors)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .semantics { contentDescription = recentLabel },
+                ) {
+                    shownRecents.forEach { argb ->
+                        SwatchButton(argb, argb == currentColorArgb) {
+                            hsv = ColorMath.argbToHsv(argb)
+                            commit(argb)
+                        }
+                    }
+                }
+            }
+
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(
+                    HarmonyMode.NONE to R.string.harmony_none,
+                    HarmonyMode.COMPLEMENTARY to R.string.harmony_comp,
+                    HarmonyMode.TRIAD to R.string.harmony_triad,
+                    HarmonyMode.TETRAD to R.string.harmony_tetrad,
+                ).forEach { (mode, label) ->
+                    AtelierChoiceChip(stringResource(label), harmonyMode == mode) { harmonyMode = mode }
                 }
             }
 
@@ -223,9 +215,31 @@ fun ColorPopover(
                     .height(220.dp),
             ) {
                 var dragTarget by remember { mutableStateOf<DragTarget?>(null) }
+                val wheelLabel = stringResource(R.string.color_wheel)
+                val hexText = stringResource(R.string.color_hex, colorHex(currentColorArgb))
+                val adjustments = listOf(
+                    ColorStep(R.string.color_hue_plus, hue = 15f),
+                    ColorStep(R.string.color_hue_minus, hue = -15f),
+                    ColorStep(R.string.color_saturation_plus, saturation = 0.1f),
+                    ColorStep(R.string.color_saturation_minus, saturation = -0.1f),
+                    ColorStep(R.string.color_lightness_plus, value = 0.1f),
+                    ColorStep(R.string.color_lightness_minus, value = -0.1f),
+                ).map { step ->
+                    CustomAccessibilityAction(stringResource(step.label)) {
+                        val next = step.applyTo(hsv.h, hsv.s, hsv.v)
+                        hsv = hsv.copy(h = next.first, s = next.second, v = next.third)
+                        commit(ColorMath.hsvToArgb(next.first, next.second, next.third))
+                        true
+                    }
+                }
                 Canvas(
                     modifier = Modifier
                         .size(220.dp)
+                        .semantics {
+                            contentDescription = wheelLabel
+                            stateDescription = hexText
+                            customActions = adjustments
+                        }
                         .pointerInput(Unit) {
                             detectTapGestures { offset ->
                                 val w = size.width.toFloat()
@@ -399,103 +413,29 @@ fun ColorPopover(
                     Text(
                         text = stringResource(R.string.harmony_swatches),
                         color = EsquisseColors.StudioMutedLight,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                     )
                     harmonicColors.forEach { argb ->
-                        Box(
-                            modifier = Modifier
-                                .size(26.dp)
-                                .clip(CircleShape)
-                                .background(Color(argb))
-                                .border(1.dp, EsquisseColors.StudioPaperDefault, CircleShape)
-                                .clickable {
-                                    hsv = ColorMath.argbToHsv(argb)
-                                    commit(argb)
-                                },
-                        )
+                        SwatchButton(argb, argb == currentColorArgb) {
+                            hsv = ColorMath.argbToHsv(argb)
+                            commit(argb)
+                        }
                     }
-                }
-            }
-
-            // Historique des 8 dernières couleurs
-            Text(
-                text = stringResource(R.string.recent_colors),
-                color = EsquisseColors.StudioMutedLight,
-                fontSize = 11.sp,
-            )
-            Row(
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                shownRecents.forEach { argb ->
-                    val selected = argb == currentColorArgb
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(Color(argb))
-                            .border(
-                                width = if (selected) 2.5.dp else 1.dp,
-                                color = if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioBorder,
-                                shape = CircleShape,
-                            )
-                            .clickable(role = Role.Button) {
-                                hsv = ColorMath.argbToHsv(argb)
-                                commit(argb)
-                            },
-                    )
                 }
             }
 
             // 4 palettes prêtes à l'emploi
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 BuiltInPalettes.ALL.forEachIndexed { idx, _ ->
-                    val selected = idx == activePaletteIdx
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(28.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) Color(0x33FFD580) else EsquisseColors.StudioFloatingElevated)
-                            .clickable(role = Role.Button) { activePaletteIdx = idx }
-                            .padding(horizontal = 4.dp),
-                    ) {
-                        Text(
-                            text = paletteNames[idx],
-                            color = if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioMutedLight,
-                            fontSize = 11.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            maxLines = 1,
-                        )
-                    }
+                    AtelierChoiceChip(paletteNames[idx], idx == activePaletteIdx) { activePaletteIdx = idx }
                 }
             }
-
-            Row(
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+            FlowRow(modifier = Modifier.fillMaxWidth()) {
                 BuiltInPalettes.ALL[activePaletteIdx].colors.forEach { argb ->
-                    val selected = argb == currentColorArgb
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(argb))
-                            .border(
-                                width = if (selected) 2.dp else 1.dp,
-                                color = if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioBorder,
-                                shape = RoundedCornerShape(8.dp),
-                            )
-                            .clickable(role = Role.Button) {
-                                hsv = ColorMath.argbToHsv(argb)
-                                commit(argb)
-                            },
-                    )
+                    SwatchButton(argb, argb == currentColorArgb, square = true) {
+                        hsv = ColorMath.argbToHsv(argb)
+                        commit(argb)
+                    }
                 }
             }
 
@@ -509,9 +449,7 @@ fun ColorPopover(
                         hsv = ColorMath.argbToHsv(argb)
                         commit(argb)
                     },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -533,6 +471,7 @@ private fun UserPalettesSection(
     var menuPaletteId by remember { mutableStateOf<String?>(null) }
     var menuColorIndex by remember { mutableStateOf<Int?>(null) }
     var renamingPalette by remember { mutableStateOf<UserPalette?>(null) }
+    var editingColors by remember { mutableStateOf(false) }
 
     LaunchedEffect(userPalettes) {
         val currentIds = userPalettes.map { it.id }.toSet()
@@ -552,18 +491,9 @@ private fun UserPalettesSection(
 
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = modifier.verticalScroll(rememberScrollState()),
+        modifier = modifier,
     ) {
-        Text(
-            text = stringResource(R.string.my_palettes),
-            color = EsquisseColors.StudioMutedLight,
-            fontSize = 11.sp,
-        )
-        Text(
-            text = stringResource(R.string.palette_settings_hint),
-            color = EsquisseColors.StudioMutedLight,
-            fontSize = 10.sp,
-        )
+        SectionTitle(stringResource(R.string.my_palettes))
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -577,11 +507,12 @@ private fun UserPalettesSection(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .height(28.dp)
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(
-                                if (selected) Color(0x33FFD580) else EsquisseColors.StudioFloatingElevated,
+                                if (selected) EsquisseColors.StudioSelectedBg else EsquisseColors.StudioFloatingElevated,
                             )
+                            .semantics { this.selected = selected }
                             .combinedClickable(
                                 role = Role.Button,
                                 onClick = { selectedPaletteId = palette.id },
@@ -592,7 +523,7 @@ private fun UserPalettesSection(
                         Text(
                             text = palette.name,
                             color = if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioMutedLight,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             maxLines = 1,
                         )
@@ -670,31 +601,41 @@ private fun UserPalettesSection(
                 Text(
                     text = stringResource(R.string.palette_deleted),
                     color = EsquisseColors.StudioMutedLight,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                 )
                 Text(
                     text = "·",
                     color = EsquisseColors.StudioMutedLight,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                 )
                 Text(
                     text = stringResource(R.string.action_undo),
                     color = EsquisseColors.StudioAccent,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable(role = Role.Button) {
-                        paletteActions.onUndoDelete()
-                    },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clickable(role = Role.Button) { paletteActions.onUndoDelete() },
                 )
             }
         }
 
         if (selectedPalette != null) {
+            // Équivalents à l'appui simple des appuis longs sur une palette ou sur une couleur.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                PaletteActionChip(
+                    label = stringResource(R.string.palette_options, selectedPalette.name),
+                    onClick = { menuPaletteId = selectedPalette.id },
+                )
+                if (selectedPalette.colors.isNotEmpty()) {
+                    AtelierChoiceChip(stringResource(R.string.palette_edit_colors), editingColors) { editingColors = !editingColors }
+                }
+            }
             if (selectedPalette.colors.isEmpty()) {
                 Text(
                     text = stringResource(R.string.palette_empty_hint),
                     color = EsquisseColors.StudioMutedLight,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                 )
             }
 
@@ -705,24 +646,29 @@ private fun UserPalettesSection(
             ) {
                 selectedPalette.colors.forEachIndexed { index, argb ->
                     val selected = argb == currentColorArgb
+                    val colorLabel = stringResource(R.string.color_hex, colorHex(argb))
                     Box {
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(48.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(Color(argb))
+                                .semantics {
+                                    contentDescription = colorLabel
+                                    this.selected = selected
+                                }
                                 .border(
                                     width = if (selected) 2.dp else 1.dp,
                                     color = if (selected) {
                                         EsquisseColors.StudioAccent
                                     } else {
-                                        EsquisseColors.StudioBorder
+                                        EsquisseColors.StudioOutline
                                     },
                                     shape = RoundedCornerShape(8.dp),
                                 )
                                 .combinedClickable(
                                     role = Role.Button,
-                                    onClick = { onSelectColor(argb) },
+                                    onClick = { if (editingColors) menuColorIndex = index else onSelectColor(argb) },
                                     onLongClick = { menuColorIndex = index },
                                 ),
                         )
@@ -764,7 +710,7 @@ private fun UserPalettesSection(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(48.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(EsquisseColors.StudioFloatingElevated)
                             .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(8.dp))
@@ -804,7 +750,7 @@ private fun UserPalettesSection(
                         renamingPalette = null
                     },
                 ) {
-                    Text(stringResource(R.string.action_ok))
+                    Text(stringResource(R.string.action_save))
                 }
             },
             dismissButton = {
@@ -817,56 +763,91 @@ private fun UserPalettesSection(
 }
 
 @Composable
-private fun PaletteActionChip(
-    label: String,
-    onClick: () -> Unit,
-) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .height(28.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(EsquisseColors.StudioFloatingElevated)
-            .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(10.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp),
-    ) {
-        Text(
-            text = label,
-            color = EsquisseColors.StudioMutedLight,
-            fontSize = 11.sp,
-            maxLines = 1,
-        )
-    }
-}
+private fun PaletteActionChip(label: String, onClick: () -> Unit) = AtelierChip(label, false, onClick = onClick)
 
 private enum class DragTarget { RING, SQUARE }
 
+/** Pas des actions de lecteur d'écran sur la roue. */
+internal class ColorStep(val label: Int, val hue: Float = 0f, val saturation: Float = 0f, val value: Float = 0f) {
+    fun applyTo(h: Float, s: Float, v: Float): Triple<Float, Float, Float> =
+        Triple(((h + hue) % 360f + 360f) % 360f, (s + saturation).coerceIn(0f, 1f), (v + value).coerceIn(0f, 1f))
+}
+
+internal fun colorHex(argb: Int): String = String.format(Locale.ROOT, "#%06X", argb and 0xFFFFFF)
+
+/** Noir ou blanc, selon ce qui se lit le mieux sur [argb] : au moins 4,5:1 dans tous les cas. */
+internal fun inkOn(argb: Int): Color = if (Color(argb or 0xFF000000.toInt()).luminance() > 0.179f) Color.Black else Color.White
+
+/** Couleur précédente et couleur active côte à côte ; toucher la précédente la rétablit. */
 @Composable
-private fun HarmonyChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
+private fun CompareSwatches(previousArgb: Int, currentArgb: Int, onRestore: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    val previousText = stringResource(R.string.color_previous)
+    val currentText = stringResource(R.string.color_current)
+    val previousHex = colorHex(previousArgb)
+    val currentHex = colorHex(currentArgb)
+    val restore = stringResource(R.string.color_restore_previous)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .clip(shape)
+            .border(1.dp, EsquisseColors.StudioOutline, shape),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .heightIn(min = 48.dp)
+                .background(Color(previousArgb))
+                .clickable(role = Role.Button, onClickLabel = restore, onClick = onRestore)
+                .clearAndSetSemantics { contentDescription = "$previousText, $previousHex" }
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+        ) {
+            Text(previousText, color = inkOn(previousArgb), fontSize = 12.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .heightIn(min = 48.dp)
+                .background(Color(currentArgb))
+                .clearAndSetSemantics { contentDescription = "$currentText, $currentHex" }
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+        ) {
+            Text(currentText, color = inkOn(currentArgb), fontSize = 12.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/** Pastille de couleur : 48 dp au toucher, 34 dp à l'œil. */
+@Composable
+private fun SwatchButton(argb: Int, selected: Boolean, square: Boolean = false, onClick: () -> Unit) {
+    val label = stringResource(R.string.color_hex, colorHex(argb))
+    val shape = if (square) RoundedCornerShape(8.dp) else CircleShape
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .height(28.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) Color(0x33FFD580) else EsquisseColors.StudioFloatingElevated)
-            .border(
-                width = if (selected) 1.dp else 0.dp,
-                color = if (selected) EsquisseColors.StudioAccent else Color.Transparent,
-                shape = RoundedCornerShape(10.dp),
-            )
+            .size(48.dp)
+            .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 8.dp),
+            .semantics {
+                contentDescription = label
+                this.selected = selected
+            },
     ) {
-        Text(
-            text = label,
-            color = if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioMutedLight,
-            fontSize = 11.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(shape)
+                .background(Color(argb))
+                .border(
+                    width = if (selected) 3.dp else 1.dp,
+                    color = if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioOutline,
+                    shape = shape,
+                ),
         )
     }
 }

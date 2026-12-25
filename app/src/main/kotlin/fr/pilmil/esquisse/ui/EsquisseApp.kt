@@ -1,17 +1,12 @@
 package fr.pilmil.esquisse.ui
 
-import fr.pilmil.esquisse.export.HeadlessSheetBands
-import fr.pilmil.esquisse.export.PdfNotebookExporter
-import fr.pilmil.esquisse.export.PdfSheetInput
-import fr.pilmil.esquisse.library.SheetOrganizer
-import fr.pilmil.esquisse.library.SheetSort
-import android.graphics.Bitmap
 import android.provider.DocumentsContract
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -20,36 +15,40 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.atelier.SheetOps
+import fr.pilmil.esquisse.atelier.WorkspaceMode
 import fr.pilmil.esquisse.backup.CarnetBackupException
 import fr.pilmil.esquisse.backup.CarnetBackupVault
 import fr.pilmil.esquisse.backup.JournalArchiveException
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
-import fr.pilmil.esquisse.atelier.SheetOps
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
 import fr.pilmil.esquisse.engine.MemoryBudget
+import fr.pilmil.esquisse.export.HeadlessSheetBands
+import fr.pilmil.esquisse.export.PdfNotebookExporter
+import fr.pilmil.esquisse.export.PdfSheetInput
 import fr.pilmil.esquisse.library.CarnetEntry
 import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.library.GridType
 import fr.pilmil.esquisse.library.LibraryRepository
 import fr.pilmil.esquisse.library.PaperTint
+import fr.pilmil.esquisse.library.SheetOrganizer
+import fr.pilmil.esquisse.library.SheetSort
 import fr.pilmil.esquisse.library.ThumbnailService
 import fr.pilmil.esquisse.prefs.OnboardingState
 import fr.pilmil.esquisse.prefs.OnboardingStep
 import fr.pilmil.esquisse.prefs.UserPreferencesStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.first
-import java.io.ByteArrayOutputStream
 
 private enum class AppRoute {
     WELCOME,
@@ -73,17 +72,14 @@ fun EsquisseApp(
     val prefsOrNull by prefsStore.preferencesFlow.collectAsState(initial = null)
 
     val dm = context.resources.displayMetrics
-    val memoryBudget = remember(dm.widthPixels, dm.heightPixels) {
-        MemoryBudget.measureAndCalculate(
-            context = context,
-            screenWidthPx = dm.widthPixels.coerceAtLeast(1920),
-            screenHeightPx = dm.heightPixels.coerceAtLeast(1200),
-        )
-    }
+    // Suit le classement de l'appareil ; le feuillet déjà ouvert garde le budget de son ouverture.
+    val memoryBudget = rememberSessionBudget(dm.widthPixels, dm.heightPixels)
     val defaultPortraitSize = remember(memoryBudget) {
         MemoryBudget.defaultPortraitCanvasSize(memoryBudget, dm.widthPixels, dm.heightPixels)
     }
     val sheetOps = remember(repository, memoryBudget) { SheetOps(repository, memoryBudget) }
+    val capabilitiesFlow = remember(sheetOps) { sheetOps.capabilitiesFlow() }
+    val capabilities by capabilitiesFlow.collectAsState(initial = null)
 
     var route by rememberSaveable { mutableStateOf<AppRoute?>(null) }
     var activeCarnetId by rememberSaveable { mutableStateOf("") }
@@ -487,6 +483,39 @@ fun EsquisseApp(
                         runCatching { PdfNotebookExporter().exportToUri(context, uri, carnet.meta.title, bands) }.isSuccess
                     }
                 },
+                onCreateIllustration = { carnetId, w, h ->
+                    scope.launch {
+                        val sheet = withContext(Dispatchers.IO) {
+                            val existingCount = repository.listFeuillets(carnetId).size
+                            repository.createFeuillet(
+                                carnetId = carnetId,
+                                title = context.getString(R.string.illustration_default_title, existingCount + 1),
+                                paperColorArgb = PaperTint.DEFAULT.argb,
+                                gridType = GridType.NONE,
+                                widthPx = w,
+                                heightPx = h,
+                            )
+                        }
+                        // Enregistré avant l'ouverture : l'écran de dessin lit le mode dans la fiche du feuillet.
+                        if (sheet != null) sheetOps.saveWorkspaceMode(sheet, WorkspaceMode.ATELIER)
+                        reloadLibrary()
+                        if (sheet != null) openFeuillet(sheet)
+                    }
+                },
+                onImportPdf = { request, isCancelled, onProgress ->
+                    val outcome = sheetOps.importPdf(
+                        context = context,
+                        uri = request.uri,
+                        title = request.title,
+                        carnetId = request.carnetId,
+                        firstPage = request.firstPage,
+                        isCancelled = isCancelled,
+                        onProgress = onProgress,
+                    )
+                    reloadLibrary()
+                    outcome
+                },
+                capabilities = capabilities,
                 onSetSheetSort = { carnetId, sort ->
                     scope.launch {
                         withContext(Dispatchers.IO) {
