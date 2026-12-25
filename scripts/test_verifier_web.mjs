@@ -1,0 +1,353 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const verifierPath = path.resolve(import.meta.dirname, '../docs/verifier.js');
+const V = require(verifierPath);
+const enc = new TextEncoder();
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c ^= buf[i];
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) >>> 0 : (c >>> 1);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const t = Buffer.from(type, 'ascii');
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(Buffer.concat([t, data])), 0);
+  return Buffer.concat([len, t, data, crcBuf]);
+}
+
+function makePng(width, height, rgbaPixels, extraChunks = []) {
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // RGBA
+  const raw = Buffer.alloc(height * (1 + width * 4));
+  for (let y = 0; y < height; y++) {
+    raw[y * (1 + width * 4)] = 0;
+    Buffer.from(rgbaPixels.buffer, rgbaPixels.byteOffset + y * width * 4, width * 4)
+      .copy(raw, y * (1 + width * 4) + 1);
+  }
+  const idat = zlib.deflateSync(raw);
+  return new Uint8Array(Buffer.concat([
+    sig,
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', idat),
+    ...extraChunks,
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]));
+}
+
+function makeZipStore(entries) {
+  const localParts = [];
+  const cdParts = [];
+  let offset = 0;
+  for (const [name, dataU8] of Object.entries(entries)) {
+    const nameBuf = Buffer.from(name, 'utf8');
+    const data = Buffer.from(dataU8);
+    const crc = crc32(data);
+    const lh = Buffer.alloc(30);
+    lh.writeUInt32LE(0x04034b50, 0);
+    lh.writeUInt16LE(20, 4);
+    lh.writeUInt16LE(0, 8); // STORE
+    lh.writeUInt32LE(crc, 14);
+    lh.writeUInt32LE(data.length, 18);
+    lh.writeUInt32LE(data.length, 22);
+    lh.writeUInt16LE(nameBuf.length, 26);
+    localParts.push(lh, nameBuf, data);
+
+    const ch = Buffer.alloc(46);
+    ch.writeUInt32LE(0x02014b50, 0);
+    ch.writeUInt16LE(20, 4);
+    ch.writeUInt16LE(20, 6);
+    ch.writeUInt16LE(0, 10);
+    ch.writeUInt32LE(crc, 16);
+    ch.writeUInt32LE(data.length, 20);
+    ch.writeUInt32LE(data.length, 24);
+    ch.writeUInt16LE(nameBuf.length, 28);
+    ch.writeUInt32LE(offset, 42);
+    cdParts.push(ch, nameBuf);
+
+    offset += lh.length + nameBuf.length + data.length;
+  }
+  const cd = Buffer.concat(cdParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(Object.keys(entries).length, 8);
+  eocd.writeUInt16LE(Object.keys(entries).length, 10);
+  eocd.writeUInt32LE(cd.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return new Uint8Array(Buffer.concat([...localParts, cd, eocd]));
+}
+
+function derTlv(tag, content) {
+  const len = content.length;
+  const lenBuf = len < 0x80 ? Buffer.from([len]) : Buffer.from([0x81, len]);
+  return Buffer.concat([Buffer.from([tag]), lenBuf, content]);
+}
+
+function makeFakeTsr(digestBytes) {
+  const sha256Oid = derTlv(0x06, Buffer.from([0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01]));
+  const algId = derTlv(0x30, sha256Oid);
+  const msgImprint = derTlv(0x30, Buffer.concat([algId, derTlv(0x04, Buffer.from(digestBytes))]));
+  const tstInfo = derTlv(0x30, Buffer.concat([
+    derTlv(0x02, Buffer.from([1])),
+    derTlv(0x06, Buffer.from([0x2a, 0x01])),
+    msgImprint,
+    derTlv(0x02, Buffer.from([0x42])),
+    derTlv(0x18, Buffer.from('20261225190000Z', 'ascii')),
+  ]));
+  const tstOid = derTlv(0x06, Buffer.from([0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x10, 0x01, 0x04]));
+  const eContent = derTlv(0xa0, derTlv(0x04, tstInfo));
+  const contentInfo = derTlv(0x30, Buffer.concat([tstOid, eContent]));
+  const statusInfo = derTlv(0x30, derTlv(0x02, Buffer.from([0])));
+  return new Uint8Array(derTlv(0x30, Buffer.concat([statusInfo, contentInfo])));
+}
+
+function makeFakeOts(digestBytes) {
+  const magic = Buffer.from([
+    0x00, 0x4f, 0x70, 0x65, 0x6e, 0x54, 0x69, 0x6d, 0x65, 0x73, 0x74, 0x61, 0x6d, 0x70, 0x73,
+    0x00, 0x00, 0x50, 0x72, 0x6f, 0x6f, 0x66, 0x00,
+    0xbf, 0x89, 0xe2, 0xe8, 0x84, 0xe8, 0x92, 0x94,
+  ]);
+  return new Uint8Array(Buffer.concat([magic, Buffer.from([0x01, 0x08]), Buffer.from(digestBytes)]));
+}
+
+async function generateKeyPair() {
+  const kp = await globalThis.crypto.subtle.generateKey(
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    true,
+    ['sign', 'verify'],
+  );
+  const spki = new Uint8Array(await globalThis.crypto.subtle.exportKey('spki', kp.publicKey));
+  const fp = await V.sha256Hex(spki);
+  return { kp, spki, fp };
+}
+
+async function signManifest(kp, spki, fp, manifestObj, extraEnv = {}) {
+  const manifestBytes = enc.encode(JSON.stringify(manifestObj));
+  const sigInput = new Uint8Array(Buffer.concat([Buffer.from('ESQUISSE-PROOF-SIG-V1\0'), manifestBytes]));
+  const sig = new Uint8Array(await globalThis.crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    kp.privateKey,
+    sigInput,
+  ));
+  const proofDigest = await V.sha256Hex(new Uint8Array(Buffer.concat([manifestBytes, sig])));
+  return {
+    envelopeJson: JSON.stringify({
+      envelope_version: 1,
+      manifest_utf8_b64: V.base64UrlEncode(manifestBytes),
+      manifest_sha256: await V.sha256Hex(manifestBytes),
+      signature: {
+        alg: 'ES256',
+        sig_b64: V.base64UrlEncode(sig),
+        public_key_spki_b64: V.base64UrlEncode(spki),
+        key_fingerprint_sha256: fp,
+        key_backing: 'tee',
+        attestation_chain_pem: [],
+      },
+      proof_digest_sha256: proofDigest,
+      ...extraEnv,
+    }),
+    proofDigestBytes: V.fromHex(proofDigest),
+  };
+}
+
+function makePatternPixels(w, h) {
+  const px = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 4;
+      px[o] = (x * 7 + y * 3) & 0xff;
+      px[o + 1] = ((x ^ y) * 5) & 0xff;
+      px[o + 2] = (y * 9 + 40) & 0xff;
+      px[o + 3] = 255;
+    }
+  }
+  return px;
+}
+
+test('static audit: zero network, cookie, storage, or unsafe DOM sinks in verifier.js', () => {
+  const src = fs.readFileSync(verifierPath, 'utf8');
+  for (const forbidden of [
+    'localStorage', 'sessionStorage', 'indexedDB', 'document.cookie',
+    'XMLHttpRequest', 'sendBeacon', 'innerHTML', 'outerHTML', 'insertAdjacentHTML',
+  ]) {
+    assert.equal(src.includes(forbidden), false, `Forbidden API found: ${forbidden}`);
+  }
+  assert.equal(/\bfetch\s*\(/.test(src), false, 'fetch() must not appear');
+});
+
+test('PNG esQp + XMP: exact match, 1-px tamper, stripped copy + companion, perceptual match', async () => {
+  const { kp, spki, fp } = await generateKeyPair();
+  const px = makePatternPixels(48, 36);
+  const barePng = makePng(48, 36, px);
+  const bareInfo = await V.inspectPngBytes(barePng);
+
+  const manifest = {
+    schema: 'fr.pilmil.esquisse.proof.v1',
+    document_id: '00000000-0000-4000-8000-000000000001',
+    genesis_mode: 'blank',
+    journal: { chain_head_sha256: 'a'.repeat(64) },
+    render: {
+      canvas_width: 48,
+      canvas_height: 36,
+      canonical_pixels_sha256: bareInfo.canonicalPixelsSha256,
+      perceptual_hashes: {
+        phash_64: bareInfo.perceptual.phash64,
+        dhash_64: bareInfo.perceptual.dhash64,
+        iscc_style_visual_id: bareInfo.perceptual.isccStyleVisualId,
+      },
+    },
+    c2pa_aligned: {
+      spec_reference: 'C2PA-v2.2-semantic',
+      digital_source_type: 'http://cv.iptc.org/newscodes/digitalsourcetype/digitalArt',
+    },
+    artifact: { format: 'png', artifact_sha256: bareInfo.artifactSha256 },
+    session_stats: { stroke_count: 12, input_integrity: { os_verified_event_count: 12 } },
+  };
+  const { envelopeJson, proofDigestBytes } = await signManifest(kp, spki, fp, manifest);
+  const xmpPayload = Buffer.concat([
+    Buffer.from('XML:com.adobe.xmp\0\0\0\0\0', 'ascii'),
+    Buffer.from('<x:xmpmeta>digitalArt</x:xmpmeta>', 'utf8'),
+  ]);
+  const signedPng = makePng(48, 36, px, [
+    pngChunk('esQp', Buffer.from(envelopeJson, 'utf8')),
+    pngChunk('iTXt', xmpPayload),
+  ]);
+
+  const exactRes = await V.verifyBundle({ mainBytes: signedPng, expectedFingerprint: V.shortKeyIdFromFingerprint(fp) });
+  assert.equal(exactRes.status, 'VERIFIED_EXACT');
+  assert.equal(exactRes.checks.artifactMatch, true);
+  assert.equal(exactRes.checks.pixelsMatch, true);
+  assert.ok(exactRes.mainInfo.xmpText.includes('digitalArt'));
+
+  const untrustedRes = await V.verifyBundle({ mainBytes: signedPng });
+  assert.equal(untrustedRes.status, 'VERIFIED_UNTRUSTED_KEY');
+
+  // 1-pixel tamper inside signed PNG -> TAMPERED_CONTENT
+  const tamperedPx = px.slice();
+  tamperedPx[0] ^= 0x01;
+  const tamperedPng = makePng(48, 36, tamperedPx, [pngChunk('esQp', Buffer.from(envelopeJson, 'utf8'))]);
+  const tamperedRes = await V.verifyBundle({ mainBytes: tamperedPng });
+  assert.equal(tamperedRes.status, 'TAMPERED_CONTENT');
+
+  // Copy with slight noise + companion .esqproof.json -> VERIFIED_PERCEPTUAL_COPY
+  const copyPx = px.slice();
+  for (let i = 0; i < copyPx.length; i += 4) {
+    copyPx[i] = Math.min(255, copyPx[i] + 1);
+  }
+  const copyPng = makePng(48, 36, copyPx);
+  const copyRes = await V.verifyBundle({ mainBytes: copyPng, companionBytes: enc.encode(envelopeJson) });
+  assert.equal(copyRes.status, 'VERIFIED_PERCEPTUAL_COPY');
+  assert.equal(copyRes.checks.perceptualMatch, true);
+
+  // Receipts (.tsr and .ots)
+  const goodTsr = makeFakeTsr(proofDigestBytes);
+  assert.equal(V.inspectReceiptBytes(goodTsr, proofDigestBytes).valid, true);
+  const badDigest = new Uint8Array(32).fill(0x55);
+  assert.equal(V.inspectReceiptBytes(goodTsr, badDigest).valid, false);
+  assert.equal(V.inspectReceiptBytes(goodTsr.subarray(0, 12), proofDigestBytes).valid, false);
+
+  const goodOts = makeFakeOts(proofDigestBytes);
+  assert.equal(V.inspectReceiptBytes(goodOts, proofDigestBytes).valid, true);
+  assert.equal(V.inspectReceiptBytes(goodOts, badDigest).valid, false);
+
+  // Revocation and rotation keycard checks
+  const revPayload = enc.encode('revoke-2026');
+  const revSig = new Uint8Array(await globalThis.crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    kp.privateKey,
+    new Uint8Array(Buffer.concat([Buffer.from('ESQUISSE-KEY-REVOKE-V1\0'), revPayload])),
+  ));
+  const revCard = JSON.stringify({
+    artist_name: 'Artiste Test',
+    public_key_spki_b64: V.base64UrlEncode(spki),
+    key_fingerprint_sha256: fp,
+    revocation: {
+      payload_utf8_b64: V.base64UrlEncode(revPayload),
+      sig_b64: V.base64UrlEncode(revSig),
+    },
+  });
+  const revRes = await V.verifyBundle({ mainBytes: signedPng, keyCardText: revCard });
+  assert.equal(revRes.status, 'KEY_REVOKED');
+
+  const oldKey = await generateKeyPair();
+  const rotPayload = enc.encode(`rotate:${fp}`);
+  const rotSig = new Uint8Array(await globalThis.crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    oldKey.kp.privateKey,
+    new Uint8Array(Buffer.concat([Buffer.from('ESQUISSE-KEY-ROTATE-V1\0'), rotPayload])),
+  ));
+  const rotCard = JSON.stringify({
+    artist_name: 'Artiste Test',
+    public_key_spki_b64: V.base64UrlEncode(oldKey.spki),
+    key_fingerprint_sha256: oldKey.fp,
+    rotation: {
+      new_public_key_spki_b64: V.base64UrlEncode(spki),
+      payload_utf8_b64: V.base64UrlEncode(rotPayload),
+      sig_b64: V.base64UrlEncode(rotSig),
+    },
+  });
+  const rotRes = await V.verifyBundle({ mainBytes: signedPng, keyCardText: rotCard });
+  assert.equal(rotRes.status, 'VERIFIED_EXACT');
+  assert.equal(rotRes.trust.status, 'card_rotated');
+});
+
+test('ORA archive and .esqproof zip verification', async () => {
+  const { kp, spki, fp } = await generateKeyPair();
+  const px = makePatternPixels(32, 32);
+  const mergedPng = makePng(32, 32, px);
+  const mergedInfo = await V.inspectPngBytes(mergedPng);
+  const baseEntries = {
+    'mimetype': enc.encode('image/openraster'),
+    'stack.xml': enc.encode('<image w="32" h="32"></image>'),
+    'mergedimage.png': mergedPng,
+  };
+  const entriesMap = new Map(Object.entries(baseEntries));
+  const oraHash = await V.computeOraEntriesSha256(entriesMap);
+  const manifest = {
+    schema: 'fr.pilmil.esquisse.proof.v1',
+    document_id: '00000000-0000-4000-8000-000000000002',
+    render: {
+      canonical_pixels_sha256: mergedInfo.canonicalPixelsSha256,
+      perceptual_hashes: { phash_64: mergedInfo.perceptual.phash64, dhash_64: mergedInfo.perceptual.dhash64 },
+    },
+    artifact: { format: 'ora', ora_entries_sha256: oraHash },
+  };
+  const { envelopeJson } = await signManifest(kp, spki, fp, manifest);
+  const oraBytes = makeZipStore({ ...baseEntries, 'META-INF/esquisse-proof.json': enc.encode(envelopeJson) });
+  const okOra = await V.verifyBundle({ mainBytes: oraBytes, expectedFingerprint: fp });
+  assert.equal(okOra.status, 'VERIFIED_EXACT');
+  assert.equal(okOra.checks.oraMatch, true);
+
+  const badOra = makeZipStore({
+    ...baseEntries,
+    'stack.xml': enc.encode('<image w="32" h="32" tampered="1"></image>'),
+    'META-INF/esquisse-proof.json': enc.encode(envelopeJson),
+  });
+  const badRes = await V.verifyBundle({ mainBytes: badOra });
+  assert.equal(badRes.status, 'TAMPERED_CONTENT');
+  assert.equal(badRes.checks.oraMatch, false);
+
+  const esqProofZip = makeZipStore({
+    'proof_envelope.json': enc.encode(envelopeJson),
+    'journal.bin': new Uint8Array([1, 2, 3, 4]),
+  });
+  const proofRes = await V.verifyBundle({ mainBytes: esqProofZip });
+  assert.equal(proofRes.status, 'VERIFIED_UNTRUSTED_KEY');
+  assert.equal(proofRes.hasJournal, true);
+});

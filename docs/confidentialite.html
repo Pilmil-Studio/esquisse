@@ -57,6 +57,7 @@ h1,h2 { font-family:var(--pm-display); text-wrap:balance; }
 <header class="wrap top">
   <a class="brand" href="./"><img src="icone-128.png" alt="" width="36" height="36">Esquisse</a>
   <nav class="nav" aria-label="Navigation">
+    <a href="verifier.html">Vérifier une œuvre</a>
     <a href="sources.html">Sources</a>
     <a href="confidentialite.html">Confidentialité</a>
     <a href="https://github.com/Pilmil-Studio/esquisse">Code source</a>
@@ -84,6 +85,9 @@ h1,h2 { font-family:var(--pm-display); text-wrap:balance; }
 
   <h2>Données conservées sur l'appareil</h2>
   <p>Vos carnets, tuiles de dessin, journaux d'historique et préférences (main dominante, réglages de brosse) sont enregistrés dans le stockage privé de l'application. Ils sont supprimés si vous désinstallez l'application ou effacez ses données.</p>
+
+  <h2>Preuve d'authenticité et vérificateur web</h2>
+  <p>Lorsque vous choisissez d'exporter une œuvre avec sa preuve d'authenticité (option désactivée par défaut), la clé privée matérielle ne quitte jamais le stockage sécurisé de votre appareil. L'attestation matérielle de l'appareil reste également désactivée par défaut. La page <a href="verifier.html">Vérifier une œuvre</a> exécute tous les contrôles localement dans le navigateur : aucun fichier n'est envoyé, aucun cookie ni stockage local n'est utilisé (<code>connect-src 'none'</code>).</p>
 
   <h2>Contact</h2>
   <p>Pour toute question sur la vie privée : <strong>contact@pilmil.org</strong>. Le code source est public et vérifiable sur <a href="https://github.com/Pilmil-Studio/esquisse">GitHub</a>.</p>
