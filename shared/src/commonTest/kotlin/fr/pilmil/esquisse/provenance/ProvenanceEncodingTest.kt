@@ -71,6 +71,46 @@ class ProvenanceEncodingTest {
     }
 
     @Test
+    fun qrKeyPayloadEncodesParsesAndFitsInsideOfflineQrCode() {
+        val fp = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        val shortId = ShortKeyId.fromFingerprintHex(fp)!!
+
+        val bare = QrKeyPayloadCodec.encode(fp)
+        assertEquals("ESQKEY1|id=$shortId|fp=$fp", bare)
+        val parsedBare = QrKeyPayloadCodec.parseOrNull(bare!!)
+        assertEquals(QrKeyPayload(shortId, fp, ""), parsedBare)
+        assertNotNull(OfflineQrCode.encodeOrNull(bare))
+        assertTrue(OfflineQrCode.verifyBlockSyndromes(bare.encodeToByteArray()))
+
+        val fancyName = "Atelier Léa 日本 🎨 | = & test"
+        val withName = QrKeyPayloadCodec.encode(fp, fancyName)
+        assertNotNull(withName)
+        assertTrue(withName.encodeToByteArray().size <= OfflineQrCode.maxByteCapacity(10))
+        val parsedName = QrKeyPayloadCodec.parseOrNull(withName)
+        assertNotNull(parsedName)
+        assertEquals(shortId, parsedName.shortId)
+        assertEquals(fp, parsedName.fingerprintSha256)
+        assertEquals(fancyName, parsedName.artistName)
+        assertNotNull(OfflineQrCode.encodeOrNull(withName))
+        assertTrue(OfflineQrCode.verifyBlockSyndromes(withName.encodeToByteArray()))
+
+        val longName = "Élodie🎨".repeat(20)
+        val truncated = QrKeyPayloadCodec.encode(fp, longName)
+        assertNotNull(truncated)
+        assertTrue(truncated.encodeToByteArray().size <= OfflineQrCode.maxByteCapacity(10))
+        val parsedTrunc = QrKeyPayloadCodec.parseOrNull(truncated)
+        assertNotNull(parsedTrunc)
+        assertTrue(parsedTrunc.artistName.isNotEmpty() && longName.startsWith(parsedTrunc.artistName))
+        assertNotNull(OfflineQrCode.encodeOrNull(truncated))
+        assertTrue(OfflineQrCode.verifyBlockSyndromes(truncated.encodeToByteArray()))
+
+        // Rejets : id incohérent, préfixe absent, percent-encoding invalide.
+        assertNull(QrKeyPayloadCodec.parseOrNull("ESQKEY1|id=ESQ-0000-0000-0000|fp=$fp"))
+        assertNull(QrKeyPayloadCodec.parseOrNull("id=$shortId|fp=$fp"))
+        assertNull(QrKeyPayloadCodec.parseOrNull("ESQKEY1|id=$shortId|fp=$fp|name=%ZZ"))
+    }
+
+    @Test
     fun offlineQrCodeBuildsValidStructuralMatricesAcrossVersions() {
         val short = OfflineQrCode.encodeOrNull("ESQ-ABCD-EFGH-JKMN")
         assertNotNull(short)

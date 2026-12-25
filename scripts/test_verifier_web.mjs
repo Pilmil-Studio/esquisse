@@ -464,3 +464,162 @@ test('PNG filters (Sub/Up/Average/Paeth), RGB8, DEFLATE ZIP, and malformed safet
   assert.equal(V.inspectReceiptBytes(new Uint8Array([0x00, 0x4f, 0x70]), new Uint8Array(32)).valid, false);
   assert.equal((await V.verifyBundle({ mainBytes: encodeWithFilter(0) })).status, 'NO_PROOF_FOUND');
 });
+
+test('2-level Artist Identity certificate and post-loss device revocation', async () => {
+  const master = await generateKeyPair();
+  const device = await generateKeyPair();
+  const px = makePatternPixels(32, 32);
+  const barePng = makePng(32, 32, px);
+  const bareInfo = await V.inspectPngBytes(barePng);
+
+  const certPayload = enc.encode(JSON.stringify({
+    master_fingerprint_sha256: master.fp,
+    device_fingerprint_sha256: device.fp,
+    issued_utc: '2026-12-25T20:00:00Z',
+  }));
+  const certSig = new Uint8Array(await globalThis.crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    master.kp.privateKey,
+    new Uint8Array(Buffer.concat([Buffer.from('ESQUISSE-DEVICE-CERT-V1\0'), certPayload])),
+  ));
+  const artistIdentity = {
+    master_public_key_spki_b64: V.base64UrlEncode(master.spki),
+    master_fingerprint_sha256: master.fp,
+    master_short_id: V.shortKeyIdFromFingerprint(master.fp),
+    device_seal_cert: {
+      payload_utf8_b64: V.base64UrlEncode(certPayload),
+      sig_b64: V.base64UrlEncode(certSig),
+    },
+  };
+  const manifest = {
+    schema: 'fr.pilmil.esquisse.proof.v1',
+    document_id: '00000000-0000-4000-8000-000000000003',
+    render: { canonical_pixels_sha256: bareInfo.canonicalPixelsSha256 },
+    artifact: { format: 'png', artifact_sha256: bareInfo.artifactSha256 },
+  };
+  const manifestBytes = enc.encode(JSON.stringify(manifest));
+  const sig = new Uint8Array(await globalThis.crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    device.kp.privateKey,
+    new Uint8Array(Buffer.concat([Buffer.from('ESQUISSE-PROOF-SIG-V1\0'), manifestBytes])),
+  ));
+  const envJson = JSON.stringify({
+    envelope_version: 1,
+    manifest_utf8_b64: V.base64UrlEncode(manifestBytes),
+    manifest_sha256: await V.sha256Hex(manifestBytes),
+    signature: {
+      alg: 'ES256',
+      sig_b64: V.base64UrlEncode(sig),
+      public_key_spki_b64: V.base64UrlEncode(device.spki),
+      key_fingerprint_sha256: device.fp,
+      key_backing: 'tee',
+      attestation_chain_pem: [],
+      artist_identity: artistIdentity,
+    },
+    proof_digest_sha256: await V.sha256Hex(new Uint8Array(Buffer.concat([manifestBytes, sig]))),
+  });
+  const signedPng = makePng(32, 32, px, [pngChunk('esQp', Buffer.from(envJson, 'utf8'))]);
+
+  // Confiance via l'identifiant court d'artiste (même si on ne connaît pas l'appareil)
+  const okMaster = await V.verifyBundle({
+    mainBytes: signedPng,
+    expectedFingerprint: V.shortKeyIdFromFingerprint(master.fp),
+  });
+  assert.equal(okMaster.status, 'VERIFIED_EXACT');
+  assert.equal(okMaster.trust.masterShortId, V.shortKeyIdFromFingerprint(master.fp));
+
+  // Révocation post-perte du sceau d'appareil signée par la clé d'atelier
+  const revPayload = enc.encode(`revoke:${device.fp}:2026-12-26T10:00:00Z:lost`);
+  const revSig = new Uint8Array(await globalThis.crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    master.kp.privateKey,
+    new Uint8Array(Buffer.concat([Buffer.from('ESQUISSE-KEY-REVOKE-V1\0'), revPayload])),
+  ));
+  const masterCard = JSON.stringify({
+    artist_name: 'Claire',
+    public_key_spki_b64: V.base64UrlEncode(master.spki),
+    key_fingerprint_sha256: master.fp,
+    revoked_devices: [{
+      payload_utf8_b64: V.base64UrlEncode(revPayload),
+      sig_b64: V.base64UrlEncode(revSig),
+    }],
+  });
+  const revRes = await V.verifyBundle({ mainBytes: signedPng, keyCardText: masterCard });
+  assert.equal(revRes.status, 'KEY_REVOKED');
+});
+
+test('ESQKEY1 QR payload parsing extracts artist name and enforces fingerprint match', async () => {
+  const master = await generateKeyPair();
+  const device = await generateKeyPair();
+  const other = await generateKeyPair();
+  const px = makePatternPixels(32, 32);
+  const barePng = makePng(32, 32, px);
+  const bareInfo = await V.inspectPngBytes(barePng);
+
+  const certPayload = enc.encode(JSON.stringify({
+    master_fingerprint_sha256: master.fp,
+    device_fingerprint_sha256: device.fp,
+    issued_utc: '2026-12-25T20:00:00Z',
+  }));
+  const certSig = new Uint8Array(await globalThis.crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    master.kp.privateKey,
+    new Uint8Array(Buffer.concat([Buffer.from('ESQUISSE-DEVICE-CERT-V1\0'), certPayload])),
+  ));
+  const manifest = {
+    schema: 'fr.pilmil.esquisse.proof.v1',
+    document_id: '00000000-0000-4000-8000-000000000004',
+    render: { canonical_pixels_sha256: bareInfo.canonicalPixelsSha256 },
+    artifact: { format: 'png', artifact_sha256: bareInfo.artifactSha256 },
+  };
+  const manifestBytes = enc.encode(JSON.stringify(manifest));
+  const sig = new Uint8Array(await globalThis.crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    device.kp.privateKey,
+    new Uint8Array(Buffer.concat([Buffer.from('ESQUISSE-PROOF-SIG-V1\0'), manifestBytes])),
+  ));
+  const envJson = JSON.stringify({
+    envelope_version: 1,
+    manifest_utf8_b64: V.base64UrlEncode(manifestBytes),
+    manifest_sha256: await V.sha256Hex(manifestBytes),
+    signature: {
+      alg: 'ES256',
+      sig_b64: V.base64UrlEncode(sig),
+      public_key_spki_b64: V.base64UrlEncode(device.spki),
+      key_fingerprint_sha256: device.fp,
+      key_backing: 'tee',
+      attestation_chain_pem: [],
+      artist_identity: {
+        master_public_key_spki_b64: V.base64UrlEncode(master.spki),
+        master_fingerprint_sha256: master.fp,
+        master_short_id: V.shortKeyIdFromFingerprint(master.fp),
+        device_seal_cert: {
+          payload_utf8_b64: V.base64UrlEncode(certPayload),
+          sig_b64: V.base64UrlEncode(certSig),
+        },
+      },
+    },
+    proof_digest_sha256: await V.sha256Hex(new Uint8Array(Buffer.concat([manifestBytes, sig]))),
+  });
+  const signedPng = makePng(32, 32, px, [pngChunk('esQp', Buffer.from(envJson, 'utf8'))]);
+
+  const qrOk = `ESQKEY1|id=${V.shortKeyIdFromFingerprint(master.fp)}|fp=${master.fp}|name=Atelier%20L%C3%A9a`;
+  const parsed = V.parseQrKeyPayload(qrOk);
+  assert.deepEqual(parsed, {
+    shortId: V.shortKeyIdFromFingerprint(master.fp),
+    fingerprintSha256: master.fp,
+    artistName: 'Atelier Léa',
+  });
+  const resOk = await V.verifyBundle({ mainBytes: signedPng, expectedFingerprint: qrOk });
+  assert.equal(resOk.status, 'VERIFIED_EXACT');
+  assert.equal(resOk.trust.artistLabel, 'Atelier Léa');
+
+  const qrBad = `ESQKEY1|id=${V.shortKeyIdFromFingerprint(other.fp)}|fp=${other.fp}|name=Autre`;
+  const resBad = await V.verifyBundle({ mainBytes: signedPng, expectedFingerprint: qrBad });
+  assert.equal(resBad.status, 'TAMPERED_CONTENT');
+  assert.equal(resBad.trust.matchesExpected, false);
+  assert.equal(resBad.trust.artistLabel, null);
+
+  assert.equal(V.parseQrKeyPayload(`ESQKEY1|id=ESQ-0000-0000-0000|fp=${master.fp}`), null);
+  assert.equal(V.parseQrKeyPayload('ESQKEY1|fp=invalid'), null);
+});

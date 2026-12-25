@@ -10,6 +10,9 @@ object ProvenanceDomains {
     val SIGNATURE: ByteArray = "ESQUISSE-PROOF-SIG-V1\u0000".encodeToByteArray()
     val KEY_REVOKE: ByteArray = "ESQUISSE-KEY-REVOKE-V1\u0000".encodeToByteArray()
     val KEY_ROTATE: ByteArray = "ESQUISSE-KEY-ROTATE-V1\u0000".encodeToByteArray()
+    val ATELIER_KEY: ByteArray = "ESQUISSE-ATELIER-KEY-V1\u0000".encodeToByteArray()
+    val P256_PRIV: ByteArray = "P256-PRIV-V1\u0000".encodeToByteArray()
+    val DEVICE_CERT: ByteArray = "ESQUISSE-DEVICE-CERT-V1\u0000".encodeToByteArray()
 }
 
 /** Drapeaux `input_source_flags` de `STROKE_BEGIN` v9 (bits 0–7). */
@@ -77,6 +80,18 @@ data class ProvenanceTimestampEntry(
     val declaredGenTimeUtc: String = "",
 )
 
+data class DeviceSealCertificate(
+    val payloadUtf8B64: String,
+    val sigB64: String,
+)
+
+data class ArtistIdentityProof(
+    val masterPublicKeySpkiB64: String,
+    val masterFingerprintSha256: String,
+    val masterShortId: String,
+    val deviceSealCert: DeviceSealCertificate,
+)
+
 data class ProvenanceSignature(
     val alg: String = "ES256",
     val sigB64: String,
@@ -84,6 +99,7 @@ data class ProvenanceSignature(
     val keyFingerprintSha256: String,
     val keyBacking: ProvenanceKeyBacking,
     val attestationChainPem: List<String> = emptyList(),
+    val artistIdentity: ArtistIdentityProof? = null,
 )
 
 data class ProvenanceEnvelope(
@@ -103,6 +119,18 @@ data class ProvenanceEnvelope(
             "key_backing" to signature.keyBacking.wireName,
             "attestation_chain_pem" to signature.attestationChainPem,
         )
+        val ai = signature.artistIdentity
+        if (ai != null) {
+            sigMap["artist_identity"] = linkedMapOf<String, Any?>(
+                "master_public_key_spki_b64" to ai.masterPublicKeySpkiB64,
+                "master_fingerprint_sha256" to ai.masterFingerprintSha256,
+                "master_short_id" to ai.masterShortId,
+                "device_seal_cert" to linkedMapOf<String, Any?>(
+                    "payload_utf8_b64" to ai.deviceSealCert.payloadUtf8B64,
+                    "sig_b64" to ai.deviceSealCert.sigB64,
+                ),
+            )
+        }
         val tsList = externalTimestamps.map { ts ->
             linkedMapOf<String, Any?>(
                 "kind" to ts.kind,
@@ -137,6 +165,28 @@ data class ProvenanceEnvelope(
             val attChain = (sigMap["attestation_chain_pem"] as? List<*>)
                 ?.mapNotNull { it as? String }
                 ?: emptyList()
+            val aiMap = sigMap["artist_identity"] as? Map<String, Any?>
+            val artistIdentity = if (aiMap != null) {
+                val mSpki = aiMap["master_public_key_spki_b64"] as? String
+                val mFp = aiMap["master_fingerprint_sha256"] as? String
+                val mShort = (aiMap["master_short_id"] as? String)
+                    ?: mFp?.let { ShortKeyId.fromFingerprintHex(it) }
+                val certMap = aiMap["device_seal_cert"] as? Map<String, Any?>
+                val certPayload = certMap?.get("payload_utf8_b64") as? String
+                val certSig = certMap?.get("sig_b64") as? String
+                if (mSpki != null && mFp != null && mShort != null && certPayload != null && certSig != null) {
+                    ArtistIdentityProof(
+                        masterPublicKeySpkiB64 = mSpki,
+                        masterFingerprintSha256 = mFp,
+                        masterShortId = mShort,
+                        deviceSealCert = DeviceSealCertificate(certPayload, certSig),
+                    )
+                } else {
+                    null
+                }
+            } else {
+                null
+            }
             val proofDigest = root["proof_digest_sha256"] as? String ?: return null
             val tsList = (root["external_timestamps"] as? List<*>)
                 ?.mapNotNull { raw ->
@@ -158,6 +208,7 @@ data class ProvenanceEnvelope(
                     keyFingerprintSha256 = fp,
                     keyBacking = backing,
                     attestationChainPem = attChain,
+                    artistIdentity = artistIdentity,
                 ),
                 proofDigestSha256 = proofDigest,
                 externalTimestamps = tsList,

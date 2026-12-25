@@ -5,6 +5,7 @@
   const DOMAIN_SIG = asciiBytes('ESQUISSE-PROOF-SIG-V1\0');
   const DOMAIN_REVOKE = asciiBytes('ESQUISSE-KEY-REVOKE-V1\0');
   const DOMAIN_ROTATE = asciiBytes('ESQUISSE-KEY-ROTATE-V1\0');
+  const DOMAIN_DEVICE_CERT = asciiBytes('ESQUISSE-DEVICE-CERT-V1\0');
   const PNG_SIG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const PNG_IEND = new Uint8Array([0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]);
   const OTS_MAGIC = new Uint8Array([
@@ -68,7 +69,7 @@
       card_trust: "2. Clé d'artiste et horodatage (optionnel)",
       label_keyfile: 'Fiche de clé publique (.esqkey.json ou esquisse-keys.json)',
       hint_keyfile: "Permet de vérifier l'identité déclarée, une rotation signée ou une révocation.",
-      label_fp: 'Empreinte ou ID court attendu (ESQ-XXXX-XXXX-XXXX ou SHA-256)',
+      label_fp: 'Empreinte, ID court ou QR d’artiste (ESQ-…, SHA-256 ou ESQKEY1|…)',
       label_receipt: "Reçu d'horodatage externe (.tsr ou .ots, optionnel)",
       btn_verify: 'Vérifier localement',
       btn_clear: 'Effacer de la mémoire',
@@ -123,6 +124,8 @@
       k_phash: 'Distance pHash / dHash',
       k_soft_binding: 'Identifiant visuel (Soft-Binding)',
       k_short_id: 'Identifiant court',
+      k_artist_id: 'Signature d’artiste (identité)',
+      k_device_seal: 'Sceau d’appareil',
       k_fp: 'Empreinte clé (SHA-256 SPKI)',
       k_backing: 'Stockage clé déclaré',
       k_trust: 'Correspondance de confiance',
@@ -173,7 +176,7 @@
       card_trust: '2. Artist key and timestamp (optional)',
       label_keyfile: 'Public key card (.esqkey.json or esquisse-keys.json)',
       hint_keyfile: 'Lets you verify the declared identity, signed key rotation, or revocation.',
-      label_fp: 'Expected fingerprint or short ID (ESQ-XXXX-XXXX-XXXX or SHA-256)',
+      label_fp: 'Expected fingerprint, short ID, or artist QR (ESQ-…, SHA-256, or ESQKEY1|…)',
       label_receipt: 'External timestamp receipt (.tsr or .ots, optional)',
       btn_verify: 'Verify locally',
       btn_clear: 'Clear from memory',
@@ -228,6 +231,8 @@
       k_phash: 'pHash / dHash distance',
       k_soft_binding: 'Visual ID (Soft-Binding)',
       k_short_id: 'Short ID',
+      k_artist_id: 'Artist signature (identity)',
+      k_device_seal: 'Device seal',
       k_fp: 'Key fingerprint (SHA-256 SPKI)',
       k_backing: 'Declared key backing',
       k_trust: 'Trust match',
@@ -1006,9 +1011,83 @@
     return inspectRfc3161Tsr(bytes, expectedDigestBytes);
   }
 
+  function parseQrKeyPayload(raw) {
+    if (typeof raw !== 'string') return null;
+    const trimmed = raw.trim();
+    if (!trimmed.startsWith('ESQKEY1|')) return null;
+    const parts = trimmed.slice('ESQKEY1|'.length).split('|');
+    let idRaw = null;
+    let fpRaw = null;
+    let nameRaw = null;
+    for (const part of parts) {
+      const eq = part.indexOf('=');
+      if (eq <= 0) return null;
+      const key = part.slice(0, eq);
+      const val = part.slice(eq + 1);
+      if (key === 'id') idRaw = val;
+      else if (key === 'fp') fpRaw = val;
+      else if (key === 'name') nameRaw = val;
+      else return null;
+    }
+    if (!fpRaw || !/^[0-9a-fA-F]{64}$/.test(fpRaw.trim())) return null;
+    const fp = fpRaw.trim().toLowerCase();
+    const derivedId = shortKeyIdFromFingerprint(fp);
+    if (!derivedId) return null;
+    if (idRaw !== null) {
+      const normId = normalizeShortKeyId(idRaw);
+      if (!normId || normId !== derivedId) return null;
+    }
+    let artistName = '';
+    if (nameRaw !== null) {
+      try {
+        artistName = decodeURIComponent(nameRaw).trim();
+      } catch (_) {
+        return null;
+      }
+    }
+    return { shortId: derivedId, fingerprintSha256: fp, artistName };
+  }
+
+  // --- Vérification de certificat 2 niveaux (Clé d'atelier -> Sceau d'appareil) ---
+
+  async function verifyArtistIdentity(artistIdentity, deviceFingerprintHex) {
+    if (!artistIdentity || typeof artistIdentity !== 'object') return null;
+    const masterSpki = base64UrlDecode(artistIdentity.master_public_key_spki_b64 || '');
+    const cert = artistIdentity.device_seal_cert || {};
+    const certPayload = base64UrlDecode(cert.payload_utf8_b64 || '');
+    const certSig = base64UrlDecode(cert.sig_b64 || '');
+    if (!masterSpki || masterSpki.length === 0 || !certPayload || certPayload.length === 0 || !certSig) {
+      return { valid: false, reason: 'Incomplete artist_identity certificate' };
+    }
+    const masterFp = await sha256Hex(masterSpki);
+    if (artistIdentity.master_fingerprint_sha256 &&
+        artistIdentity.master_fingerprint_sha256.toLowerCase() !== masterFp) {
+      return { valid: false, reason: 'master_fingerprint_sha256 mismatch' };
+    }
+    const certOk = await verifyEs256Signature(masterSpki, certSig, concatBytes([DOMAIN_DEVICE_CERT, certPayload]));
+    if (!certOk) return { valid: false, reason: 'Invalid device_seal_cert signature' };
+
+    let payloadObj;
+    try {
+      payloadObj = JSON.parse(TEXT_DEC_STRICT.decode(certPayload));
+    } catch (_) {
+      return { valid: false, reason: 'Invalid device_seal_cert JSON' };
+    }
+    if ((payloadObj.device_fingerprint_sha256 || '').toLowerCase() !== deviceFingerprintHex ||
+        (payloadObj.master_fingerprint_sha256 || '').toLowerCase() !== masterFp) {
+      return { valid: false, reason: 'device_seal_cert fingerprint mismatch' };
+    }
+    return {
+      valid: true,
+      masterFp,
+      masterShortId: shortKeyIdFromFingerprint(masterFp),
+      masterSpki,
+    };
+  }
+
   // --- Vérification de fiche de clé (.esqkey.json / esquisse-keys.json) ---
 
-  async function evaluateKeyTrust(keyFingerprintHex, expectedInput, keyCardJson) {
+  async function evaluateKeyTrust(keyFingerprintHex, expectedInput, keyCardJson, verifiedArtist = null) {
     const out = {
       status: 'none',
       artistLabel: null,
@@ -1016,16 +1095,31 @@
       rotatedFrom: null,
       matchesExpected: null,
       shortId: shortKeyIdFromFingerprint(keyFingerprintHex),
+      masterShortId: verifiedArtist && verifiedArtist.valid ? verifiedArtist.masterShortId : null,
+      masterFp: verifiedArtist && verifiedArtist.valid ? verifiedArtist.masterFp : null,
     };
+
+    const masterFp = verifiedArtist && verifiedArtist.valid ? verifiedArtist.masterFp : null;
+    const masterShort = verifiedArtist && verifiedArtist.valid ? verifiedArtist.masterShortId : null;
 
     if (expectedInput && expectedInput.trim().length > 0) {
       const clean = expectedInput.trim();
-      const normShort = normalizeShortKeyId(clean);
-      if (normShort) {
-        out.matchesExpected = normShort === out.shortId;
+      const qr = parseQrKeyPayload(clean);
+      if (qr) {
+        out.matchesExpected = qr.fingerprintSha256 === keyFingerprintHex ||
+          (masterFp !== null && qr.fingerprintSha256 === masterFp);
+        if (out.matchesExpected && qr.artistName) {
+          out.artistLabel = qr.artistName;
+        }
       } else {
-        const cleanHex = clean.replace(/\s+/g, '').toLowerCase();
-        out.matchesExpected = /^[0-9a-f]{64}$/.test(cleanHex) && cleanHex === keyFingerprintHex;
+        const normShort = normalizeShortKeyId(clean);
+        if (normShort) {
+          out.matchesExpected = normShort === out.shortId || (masterShort !== null && normShort === masterShort);
+        } else {
+          const cleanHex = clean.replace(/\s+/g, '').toLowerCase();
+          out.matchesExpected = /^[0-9a-f]{64}$/.test(cleanHex) &&
+            (cleanHex === keyFingerprintHex || (masterFp !== null && cleanHex === masterFp));
+        }
       }
       out.status = out.matchesExpected ? 'match' : 'mismatch';
     }
@@ -1050,7 +1144,26 @@
       const fp = await sha256Hex(spki);
       if (card.key_fingerprint_sha256 && card.key_fingerprint_sha256.toLowerCase() !== fp) continue;
 
-      if (fp === keyFingerprintHex) {
+      // Révocation d'un sceau d'appareil signée par la clé d'atelier (post-perte).
+      if (masterFp && fp === masterFp && Array.isArray(card.revoked_devices)) {
+        for (const rd of card.revoked_devices) {
+          if (!rd || typeof rd !== 'object') continue;
+          const rPayload = base64UrlDecode(rd.payload_utf8_b64 || '');
+          const rSig = base64UrlDecode(rd.sig_b64 || '');
+          if (!rPayload || !rSig) continue;
+          const ok = await verifyEs256Signature(spki, rSig, concatBytes([DOMAIN_REVOKE, rPayload]));
+          if (!ok) continue;
+          const text = TEXT_DEC.decode(rPayload).toLowerCase();
+          if (text.includes(keyFingerprintHex)) {
+            out.revoked = true;
+            out.status = 'revoked';
+            out.artistLabel = typeof card.artist_name === 'string' ? card.artist_name : out.artistLabel;
+            return out;
+          }
+        }
+      }
+
+      if (fp === keyFingerprintHex || (masterFp && fp === masterFp)) {
         out.artistLabel = typeof card.artist_name === 'string'
           ? card.artist_name
           : typeof card.label === 'string'
@@ -1084,7 +1197,7 @@
         if (newSpki && rotSig && rotPayload.length > 0) {
           const newFp = await sha256Hex(newSpki);
           const ok = await verifyEs256Signature(spki, rotSig, concatBytes([DOMAIN_ROTATE, rotPayload]));
-          if (ok && newFp === keyFingerprintHex) {
+          if (ok && (newFp === keyFingerprintHex || (masterFp && newFp === masterFp))) {
             out.rotatedFrom = shortKeyIdFromFingerprint(fp);
             out.artistLabel = typeof card.artist_name === 'string' ? card.artist_name : out.artistLabel;
             if (out.status === 'none') out.status = 'card_rotated';
@@ -1291,7 +1404,14 @@
         phashDist <= DEFAULT_PHASH_MAX_DIST && dhashDist <= DEFAULT_DHASH_MAX_DIST;
     }
 
-    const trust = await evaluateKeyTrust(spkiSha256, expectedFingerprint, keyCardText);
+    const verifiedArtist = sigObj.artist_identity
+      ? await verifyArtistIdentity(sigObj.artist_identity, spkiSha256)
+      : null;
+    if (verifiedArtist && !verifiedArtist.valid) {
+      return { status: 'INVALID_SIGNATURE', reason: verifiedArtist.reason, mainInfo };
+    }
+
+    const trust = await evaluateKeyTrust(spkiSha256, expectedFingerprint, keyCardText, verifiedArtist);
 
     const receipts = [];
     if (Array.isArray(envelope.external_timestamps)) {
@@ -1367,6 +1487,7 @@
     base64UrlEncode,
     shortKeyIdFromFingerprint,
     normalizeShortKeyId,
+    parseQrKeyPayload,
     computeCanonicalPixelsSha256,
     computePerceptualHashes,
     hammingDistanceHex64,
@@ -1574,7 +1695,12 @@
     const kCard = el('article', 'ver-card');
     kCard.appendChild(el('h2', '', t('sec_key')));
     const kt = el('table', 'kv-table');
-    addRow(kt, t('k_short_id'), codeEl(res.trust.shortId || '—'));
+    if (res.trust.masterShortId) {
+      addRow(kt, t('k_artist_id'), codeEl(res.trust.masterShortId));
+      addRow(kt, t('k_device_seal'), codeEl(res.trust.shortId || '—'));
+    } else {
+      addRow(kt, t('k_short_id'), codeEl(res.trust.shortId || '—'));
+    }
     addRow(kt, t('k_fp'), codeEl(res.keyFingerprintSha256));
     addRow(kt, t('k_backing'), res.keyBacking);
     const trustText = res.trust.revoked
