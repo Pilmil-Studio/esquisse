@@ -244,6 +244,13 @@ Reste à valider pour atteindre le niveau pro en usage réel :
 - [ ] **Fiabilité sous contrainte.** Identifier et corriger la divergence de 3 niveaux sur un pixel observée à la série 36 sur 200 lors du stress test avec réouverture brutale.
 - [ ] **Finition Atelier et portage iPad.** Livrer la séparation nette Carnet / Atelier avec profils matériels exigeants (6–12 Go+ de RAM), la bibliothèque de brosses étendue par familles, la comparaison de teintes et le remplissage au lasso, ainsi que la vérification sur macOS et iPad réel du backend Metal.
 
+### Pistes produit et communauté (téléphones, brosses, authenticité)
+
+- [ ] **Mode téléphone Android confortable.** Conserver le mode *Carnet* épuré au pouce (barre basse et panneaux modaux) pour le croquis nomade sur smartphone ; garder iPad avant iPhone en phase 7.
+- [ ] **Import de brosses en lot et packs autonomes.** Passer à `OpenMultipleDocuments()`, extraire toutes les pointes d'un `.abr` multi-brosses et introduire un pack `.esqpack` (`.esqbrush` + pointes PNG embarquées).
+- [ ] **Inspirations ciblées d'Infinite Painter.** Évaluer les formes géométriques ré-éditables par poignées après tracé, le mode motif sans raccord en temps réel et des guides spécialisés (rapporteur, guides courbes).
+- [ ] **Authenticité et preuve de création humaine hors ligne.** Esquisse garantit déjà l'absence d'IA générative, de traceur et de permission `INTERNET`, avec journal de commandes rejouable et timelapse MP4. Reste à étudier l'horodatage local et l'empreinte SHA-256 chaînée (journal + rendu final + statistiques de session) exportables pour vérification ou ancrage externe volontaire par l'artiste.
+
 ### Séparation Carnet / Atelier et profils matériels
 
 - [ ] **Séparer plus nettement les espaces Carnet et Atelier.** Maintenir le mode *Carnet* centré sur le croquis rapide, la légèreté (tablettes 2 Go de RAM, `armeabi-v7a`) et un encombrement minimal, et structurer le mode *Atelier* comme un espace d'illustration avancé à part entière (panneaux dédiés, réglages contextuels d'outil, passage fluide sans perte d'état ni de cadrage).
