@@ -234,6 +234,16 @@ Pour chaque changement moteur, vérifier les anciens feuillets, l’annulation, 
 - Reste à développer : les quatre chantiers ci-dessous (séparation Carnet/Atelier, profil matériel exigeant, bibliothèque de brosses étendue, comparaison de teintes et remplissage au lasso) et la toile iOS des lots 2 et 3 (module `:shared` posé, non vérifié sur macOS).
 - Stress des nouvelles fonctions : 3 séries de 500 opérations passent ; la série 36 d'un essai de 200 séries diverge de 3 niveaux sur un pixel après une réouverture brutale, cause non identifiée.
 
+### État au 25 déc. 2026 — Évaluation « niveau pro » (1.3.1+)
+
+Sur le périmètre fonctionnel d'illustration 2D hors ligne, le socle livré sur `main` couvre l'essentiel d'une application avancée : moteur OpenGL ES par tuiles `256×256` sous budget mémoire (190,4 Mio PSS mesurés sur SM-T510), groupes imbriqués, masques 8 bits, modes de fusion W3C, calques de réglage et retouches (courbes, balance, carte de dégradé, TSL, flous, netteté, clonage, Fluidité, déformations), éditeur `.esqbrush` + pointes ABR + mélange humide persistant, perspective 1–3 points, texte ré-éditable, animation avec pelure d'oignon et timelapse MP4, import/export `.ora`/`.psd`/PDF multipage, frise d'historique non linéaire avec variantes, palette flottante ambidextre et bascule gomme/brosse directe.
+
+Reste à valider pour atteindre le niveau pro en usage réel :
+
+- [ ] **Validation terrain du trait et de l'ergonomie.** Mesurer la latence et la régularité du trait au doigt sur la tablette témoin (SM-T510), éprouver les stylets actifs (S-Pen, USI, EMR, Apple Pencil) et mener les essais utilisateurs P1 à P4.
+- [ ] **Fiabilité sous contrainte.** Identifier et corriger la divergence de 3 niveaux sur un pixel observée à la série 36 sur 200 lors du stress test avec réouverture brutale.
+- [ ] **Finition Atelier et portage iPad.** Livrer la séparation nette Carnet / Atelier avec profils matériels exigeants (6–12 Go+ de RAM), la bibliothèque de brosses étendue par familles, la comparaison de teintes et le remplissage au lasso, ainsi que la vérification sur macOS et iPad réel du backend Metal.
+
 ### Séparation Carnet / Atelier et profils matériels
 
 - [ ] **Séparer plus nettement les espaces Carnet et Atelier.** Maintenir le mode *Carnet* centré sur le croquis rapide, la légèreté (tablettes 2 Go de RAM, `armeabi-v7a`) et un encombrement minimal, et structurer le mode *Atelier* comme un espace d'illustration avancé à part entière (panneaux dédiés, réglages contextuels d'outil, passage fluide sans perte d'état ni de cadrage).
