@@ -39,6 +39,18 @@ Ajoute les outils d'illustration sans encombrer le mode par défaut :
 - **Fenêtre de référence flottante** : épingler une image modèle dans un coin de la toile (zoomable + pipette directe dessus) pour dessiner d'après photo ou modèle sans quitter la feuille.
 - **Journal de commandes rejouable** : enregistrer les traits sous forme de flux de commandes compact plutôt qu'en vidéo live, permettant de générer un **timelapse local** à la demande sans coût CPU/batterie pendant le dessin.
 
+### Frontière Carnet / Atelier et adaptation téléphone
+
+La frontière entre *Carnet* et *Atelier* s'appuie sur `WorkspaceFeature` comme source unique côté code, sans retirer les outils déjà accessibles depuis le menu *Outils* en mode *Carnet*.
+
+| Aspect | Mode *Carnet* | Mode *Atelier* |
+| :--- | :--- | :--- |
+| Point d'entrée | Ouverture directe ou bouton `+ Nouveau feuillet` | Bascule en un appui depuis la toile ou entrée non bloquante « Nouvelle illustration (Atelier) » dans la galerie |
+| Outils et panneaux | Essentiels de dessin et menu *Outils* existant conservé | Familles de brosses étendues, studio de dynamique, calques/groupes/masques, sélection avancée (lasso remplir/effacer, baguette magique), clonage, motifs par axe, Fluidité (`RECONSTRUCT`), format de toile et import/export avancé |
+| Sortie (`onExitAtelier()`) | Conserve le cadrage, la couleur et la brosse active | Valide ou efface proprement la sélection en cours et désactive le clonage et l'aperçu motif |
+| Téléphone (`screenWidthDp < 600`) | Barre basse au pouce en portrait, chrome visuel affiné (`32–36 dp` sur cibles `48 dp`), curseurs taille/opacité escamotables, auto-masquage pendant le trait | Panneaux ouverts en feuille basse (`40–55 %` de la hauteur, largeur bornée à l'écran) |
+| Tablette (`screenWidthDp >= 600`) | Barres latérales et curseurs selon la latéralité | Panneaux flottants ou ancrés selon le profil matériel réactif |
+
 ---
 
 ## 2. Gestuelle tactile standardisée
