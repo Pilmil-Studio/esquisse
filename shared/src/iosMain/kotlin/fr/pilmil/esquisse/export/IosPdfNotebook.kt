@@ -42,6 +42,13 @@ import platform.UIKit.UIImage
  * isole chaque page dans un `autoreleasepool` afin de contenir la mémoire sur les carnets multi-pages.
  */
 object IosPdfNotebook {
+    private class PdfBox(
+        val originX: Double,
+        val originY: Double,
+        val width: Double,
+        val height: Double,
+    )
+
     fun pageCount(pdfPath: String): Int {
         if (pdfPath.isBlank()) return 0
         return autoreleasepool {
@@ -66,10 +73,10 @@ object IosPdfNotebook {
             val page = doc.pageAtIndex(pageIndex.toULong()) ?: return@autoreleasepool null
             val pageRef = page.pageRef ?: return@autoreleasepool null
             val bounds: CValue<CGRect> = page.boundsForBox(kPDFDisplayBoxMediaBox)
-            val (originX, originY, pageW, pageH) = bounds.useContents {
-                listOf(origin.x, origin.y, size.width, size.height)
+            val box = bounds.useContents {
+                PdfBox(origin.x, origin.y, size.width, size.height)
             }
-            if (pageW <= 0.0 || pageH <= 0.0) return@autoreleasepool null
+            if (box.width <= 0.0 || box.height <= 0.0) return@autoreleasepool null
 
             val out = ByteArray((pixelCount * 4L).toInt())
             val colorSpace = CGColorSpaceCreateDeviceRGB() ?: return@autoreleasepool null
@@ -90,8 +97,8 @@ object IosPdfNotebook {
                         CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 1.0)
                         CGContextFillRect(ctx, rect)
                         CGContextSaveGState(ctx)
-                        CGContextScaleCTM(ctx, targetW.toDouble() / pageW, targetH.toDouble() / pageH)
-                        CGContextTranslateCTM(ctx, -originX, -originY)
+                        CGContextScaleCTM(ctx, targetW.toDouble() / box.width, targetH.toDouble() / box.height)
+                        CGContextTranslateCTM(ctx, -box.originX, -box.originY)
                         CGContextDrawPDFPage(ctx, pageRef)
                         CGContextRestoreGState(ctx)
                     } finally {
