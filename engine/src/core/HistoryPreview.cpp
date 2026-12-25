@@ -8,6 +8,7 @@
 #include <deque>
 #include <dirent.h>
 #include <functional>
+#include <set>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <unordered_set>
@@ -468,6 +469,21 @@ int HistoryPreviewCache::reloadJournalIfChanged() {
             stepEnd_.push_back(i + 1);
         }
     }
+    selectiveSteps_.clear();
+    bool redoLater = false;   // un « rétablir » plus loin a pu refaire le retrait annulé
+    for (std::size_t s = stepEnd_.size(); s-- > 0;) {
+        const JournalRecord& rec = records_[stepEnd_[s] - 1];
+        redoLater = redoLater || rec.type == RecordType::REDO;
+        SelectiveUndoRecord sur{};
+        if (rec.type != RecordType::SELECTIVE_UNDO || !decodeSelectiveUndo(rec.payload, sur) || sur.tiles.empty()) {
+            continue;
+        }
+        // Enregistrements voisins : une opération de toile intercalée (non comptée comme étape) serait annulée à la place.
+        const bool undone = !redoLater && s + 1 < stepEnd_.size() && stepEnd_[s + 1] == stepEnd_[s] + 1 &&
+                            records_[stepEnd_[s]].type == RecordType::UNDO;
+        selectiveSteps_.push_back(
+            {static_cast<int>(s + 1), static_cast<int>(sur.targetStep), sur.layerId, undone});
+    }
     journalSize_ = size;
     journalLoaded_ = true;
     if (!prefixKept) {
@@ -789,14 +805,12 @@ int HistoryPreviewCache::forkLayer(int step, int layerId) {
     return owner_.commitForkLayer(rec);
 }
 
-std::uint32_t HistoryPreviewCache::selectiveUndoTarget(int step, std::size_t& startIdx) {
-    if (reloadJournalIfChanged() != ES_OK || step <= 0 || step > static_cast<int>(stepEnd_.size())) {
-        return 0;
-    }
+bool HistoryPreviewCache::stepHead(int step, std::size_t& startIdx) const {
+    if (step <= 0 || step > static_cast<int>(stepEnd_.size())) return false;
     const auto index = static_cast<std::size_t>(step - 1);
     const auto previousEnd = index == 0 ? 0u : stepEnd_[index - 1];
     const auto endIdx = stepEnd_[index];
-    if (endIdx <= previousEnd || endIdx > records_.size()) return 0;
+    if (endIdx <= previousEnd || endIdx > records_.size()) return false;
 
     // Un trait annulé ou une commande intermédiaire peut précéder le trait validé dans la même étape.
     startIdx = endIdx - 1;
@@ -804,7 +818,52 @@ std::uint32_t HistoryPreviewCache::selectiveUndoTarget(int step, std::size_t& st
         while (startIdx > previousEnd && records_[startIdx].type != RecordType::STROKE_BEGIN) {
             --startIdx;
         }
-        if (records_[startIdx].type != RecordType::STROKE_BEGIN) return 0;
+        if (records_[startIdx].type != RecordType::STROKE_BEGIN) return false;
+    }
+    return true;
+}
+
+bool HistoryPreviewCache::isTargetOfSelectiveUndo(int step, std::uint32_t layerId) const {
+    return std::any_of(selectiveSteps_.begin(), selectiveSteps_.end(), [&](const SelectiveStep& s) {
+        return s.target == step && s.layerId == layerId && !s.undone;
+    });
+}
+
+bool HistoryPreviewCache::planSelectiveReplay(int step, std::uint32_t layerId, SelectiveReplay& plan) const {
+    if (isTargetOfSelectiveUndo(step, layerId)) return false;
+    std::set<int> skipped{step};
+    // Sauter un retrait oblige à sauter sa cible, donc à repartir de plus tôt et à revoir les retraits qui suivent.
+    for (bool grew = true; grew;) {
+        grew = false;
+        for (const SelectiveStep& s : selectiveSteps_) {
+            if (s.undone || s.layerId != layerId || s.step <= *skipped.begin() || skipped.count(s.step) != 0) continue;
+            if (s.target <= 0 || s.target >= s.step) return false;
+            skipped.insert(s.step);
+            skipped.insert(s.target);
+            grew = true;
+        }
+    }
+    plan.firstStep = *skipped.begin();
+    plan.skips.clear();
+    for (const int s : skipped) {
+        std::size_t begin = 0;
+        if (!stepHead(s, begin)) return false;
+        plan.skips.emplace_back(begin, stepEnd_[static_cast<std::size_t>(s - 1)]);
+    }
+    if (skipped.size() == 1) return true;
+    // Annuler ou rétablir dépile une étape que le rejeu n'aurait plus : on ne sait pas laquelle.
+    for (int s = plan.firstStep + 1; s <= static_cast<int>(stepEnd_.size()); ++s) {
+        const RecordType t = records_[stepEnd_[static_cast<std::size_t>(s - 1)] - 1].type;
+        const bool undoesSelective = std::any_of(selectiveSteps_.begin(), selectiveSteps_.end(),
+            [s](const SelectiveStep& sel) { return sel.undone && sel.step == s - 1; });
+        if ((t == RecordType::UNDO && !undoesSelective) || t == RecordType::REDO) return false;
+    }
+    return true;
+}
+
+std::uint32_t HistoryPreviewCache::selectiveUndoTarget(int step, std::size_t& startIdx) {
+    if (reloadJournalIfChanged() != ES_OK || !stepHead(step, startIdx)) {
+        return 0;
     }
     const JournalRecord& head = records_[startIdx];
     std::uint32_t targetLayer = 0;
@@ -861,8 +920,9 @@ std::uint64_t strokeTileKey(std::uint32_t layerId, int tx, int ty) noexcept {
 
 // Index borné des traits récents. Les étapes sont classées du plus ancien au plus récent :
 //  - trait de peinture reconstructible (Stroke) : candidat, repéré par son emprise puis par ses tampons ;
-//  - trait qui modifie l'existant (gomme, estompe, aquarelle, mélange) : Blocker, il n'empêche la recherche que sous son
-//    emprise (ailleurs il ne change aucun pixel du trait visé) ;
+//  - trait qui modifie l'existant (gomme, estompe, aquarelle, mélange, clonage) : Blocker, il n'empêche la recherche que
+//    sous son emprise (ailleurs il ne change aucun pixel du trait visé) ;
+//  - retrait sélectif : barrière limitée aux tuiles qu'il a réécrites sur son calque ;
 //  - opération raster sur un calque (remplissage, transformation, effacement de sélection, import, masque, retrait) ou
 //    opération que l'on ne sait pas interpréter : barrière, elle borne la recherche pour ce calque (ou pour tous).
 // Les imports raster ne sont jamais candidats ; ceux d'un autre calque ne gênent pas la recherche.
@@ -888,9 +948,9 @@ void HistoryPreviewCache::rebuildStrokeIndex() {
     };
     auto insertEntry = [&](const IndexEntry& entry) {
         // Un trait (ou une zone) entièrement hors de la toile n'a rien de visible.
-        if (entry.maxX < -kStrokeIndexMaxTolerance || entry.maxY < -kStrokeIndexMaxTolerance ||
+        if (!entry.tileable && (entry.maxX < -kStrokeIndexMaxTolerance || entry.maxY < -kStrokeIndexMaxTolerance ||
             entry.minX > static_cast<float>(cw) + kStrokeIndexMaxTolerance ||
-            entry.minY > static_cast<float>(ch) + kStrokeIndexMaxTolerance) {
+            entry.minY > static_cast<float>(ch) + kStrokeIndexMaxTolerance)) {
             return;
         }
         const std::uint16_t id = static_cast<std::uint16_t>(idx.entries.size());
@@ -899,10 +959,21 @@ void HistoryPreviewCache::rebuildStrokeIndex() {
             const int t = static_cast<int>(std::floor(v / static_cast<float>(kSelectionTileSize)));
             return std::clamp(t, 0, tiles - 1);
         };
-        const int tx0 = toTile(entry.minX - kStrokeIndexMaxTolerance, tilesX);
-        const int tx1 = toTile(entry.maxX + kStrokeIndexMaxTolerance, tilesX);
-        const int ty0 = toTile(entry.minY - kStrokeIndexMaxTolerance, tilesY);
-        const int ty1 = toTile(entry.maxY + kStrokeIndexMaxTolerance, tilesY);
+        int tx0 = toTile(entry.minX - kStrokeIndexMaxTolerance, tilesX);
+        int tx1 = toTile(entry.maxX + kStrokeIndexMaxTolerance, tilesX);
+        int ty0 = toTile(entry.minY - kStrokeIndexMaxTolerance, tilesY);
+        int ty1 = toTile(entry.maxY + kStrokeIndexMaxTolerance, tilesY);
+        // Trait raccordé qui déborde : il réapparaît au bord opposé, on le range sur toute la rangée ou la colonne.
+        if (entry.tileable && (entry.minX - kStrokeIndexMaxTolerance < 0.f ||
+                               entry.maxX + kStrokeIndexMaxTolerance >= static_cast<float>(cw))) {
+            tx0 = 0;
+            tx1 = tilesX - 1;
+        }
+        if (entry.tileable && (entry.minY - kStrokeIndexMaxTolerance < 0.f ||
+                               entry.maxY + kStrokeIndexMaxTolerance >= static_cast<float>(ch))) {
+            ty0 = 0;
+            ty1 = tilesY - 1;
+        }
         if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) > kStrokeIndexMaxTilesPerEntry) {
             idx.wide[entry.layerId].push_back(id);
         } else {
@@ -914,7 +985,19 @@ void HistoryPreviewCache::rebuildStrokeIndex() {
         }
     };
 
-    std::vector<StrokeSample> chunk;
+    // Source de clonage en vigueur à l'enregistrement `cloneScan` : elle fait de tout trait de peinture une copie.
+    bool cloneActive = false;
+    std::size_t cloneScan = 0;
+    const auto cloneActiveAt = [&](std::size_t recordIdx) {
+        for (; cloneScan < recordIdx; ++cloneScan) {
+            CloneSourceRecord source{};
+            if (records_[cloneScan].type == RecordType::CLONE_SOURCE) {
+                cloneActive = !decodeCloneSource(records_[cloneScan].payload, source) || source.active;
+            }
+        }
+        return cloneActive;
+    };
+
     const std::size_t first = stepEnd_.size() > kStrokeIndexSteps ? stepEnd_.size() - kStrokeIndexSteps : 0u;
     for (std::size_t s = first; s < stepEnd_.size(); ++s) {
         const std::uint32_t step = static_cast<std::uint32_t>(s + 1);
@@ -924,8 +1007,26 @@ void HistoryPreviewCache::rebuildStrokeIndex() {
             raise(0, step);
             continue;
         }
+        // Recadrage, retournement... ne comptent pas comme une étape : ils précèdent celle qui se termine ici et
+        // déplacent les pixels de tous les traits antérieurs.
+        for (std::size_t i = previous; i + 1 < end; ++i) {
+            if (records_[i].type == RecordType::CANVAS_OP) raise(0, step - 1);
+        }
         const JournalRecord& terminal = records_[end - 1];
         switch (terminal.type) {
+        case RecordType::CLONE_SOURCE:   // choisir une source ne change aucun pixel
+            break;
+        case RecordType::SELECTIVE_UNDO: {
+            SelectiveUndoRecord sur{};
+            if (!decodeSelectiveUndo(terminal.payload, sur)) {
+                raise(0, step);
+                break;
+            }
+            for (const TilePatchEntry& te : sur.tiles) {
+                idx.tileBarrier[strokeTileKey(sur.layerId, te.tx, te.ty)] = step;
+            }
+            break;
+        }
         case RecordType::LAYER_OP: {
             LayerOpPayload op{};
             if (!decodeLayerOp(terminal.payload, op)) {
@@ -938,8 +1039,18 @@ void HistoryPreviewCache::rebuildStrokeIndex() {
             case LayerOpKind::Add:
             case LayerOpKind::Move:
             case LayerOpKind::SetProps:   // visibilité, opacité, mode : aucun pixel ne change
+            case LayerOpKind::GroupAdd:
+            case LayerOpKind::Reparent:
+            case LayerOpKind::Ungroup:
+            case LayerOpKind::GroupWrap:
+            case LayerOpKind::MaskAdd:    // le masque courant est lu au moment du toucher (hiddenByMask)
+            case LayerOpKind::MaskInvert:
+            case LayerOpKind::MaskEnable:
                 break;
-            default:   // Remove, SetMask : ne concernent que le calque visé
+            case LayerOpKind::MaskRemove:
+                if (op.maskFlag) raise(op.layerId, step);   // appliqué aux pixels
+                break;
+            default:   // Remove, SetMask... : ne concernent que le calque visé
                 raise(op.layerId, step);
                 break;
             }
@@ -1045,7 +1156,9 @@ void HistoryPreviewCache::rebuildStrokeIndex() {
                 }
             }
             const bool modifiesPixels = stroke.params.erase || stroke.preset == ES_BRUSH_SMUDGE ||
-                stroke.preset == ES_BRUSH_WATERCOLOR || stroke.params.mixRatio > 0.f;
+                stroke.preset == ES_BRUSH_WATERCOLOR || stroke.params.mixRatio > 0.f ||
+                stroke.preset == ES_BRUSH_CLONE || cloneActiveAt(begin);
+            entry.tileable = stroke.tileable;
             entry.kind = modifiesPixels ? IndexKind::Blocker : IndexKind::Stroke;
             const float reach = stroke.params.baseRadius * (stroke.params.maxRadiusFactor + 1.f) *
                                     (stroke.params.scatter + 4.f) + maxSegment * 2.f;
@@ -1057,11 +1170,14 @@ void HistoryPreviewCache::rebuildStrokeIndex() {
             break;
         }
         default:
-            // Annuler, rétablir, retrait sélectif, effets de calque, texte, dégradé... : on ne sait pas lesquels
-            // de ces pixels le trait visé a pu perdre ou gagner.
+            // Annuler, rétablir, effets de calque, texte, dégradé... : on ne sait pas lesquels de ces pixels le trait
+            // visé a pu perdre ou gagner.
             raise(0, step);
             break;
         }
+    }
+    for (std::size_t i = stepEnd_.empty() ? 0u : stepEnd_.back(); i < records_.size(); ++i) {
+        if (records_[i].type == RecordType::CANVAS_OP) raise(0, static_cast<std::uint32_t>(stepEnd_.size()));
     }
 }
 
@@ -1122,8 +1238,12 @@ bool HistoryPreviewCache::strokeHitsPoint(const IndexEntry& entry, float x, floa
     SelectionTileKind coverKind = SelectionTileKind::Full;
     const auto coveredAt = [&](float px, float py) {
         if (stroke.selection.whole) return true;
-        const int ix = std::clamp(static_cast<int>(std::floor(px)), 0, cw - 1);
-        const int iy = std::clamp(static_cast<int>(std::floor(py)), 0, ch - 1);
+        const auto toPixel = [&](float v, int size) {
+            const int i = static_cast<int>(std::floor(v));
+            return stroke.tileable ? ((i % size) + size) % size : std::clamp(i, 0, size - 1);
+        };
+        const int ix = toPixel(px, cw);
+        const int iy = toPixel(py, ch);
         const int tx = ix / kSelectionTileSize;
         const int ty = iy / kSelectionTileSize;
         if (tx != coverTx || ty != coverTy) {
@@ -1142,13 +1262,74 @@ bool HistoryPreviewCache::strokeHitsPoint(const IndexEntry& entry, float x, floa
         if (base.flow <= 0.f) continue;
         for (int b = 0; b < branches; ++b) {
             const Dab dab = Engine::transformDabForBranch(base, sym, b);
-            const float dx = x - dab.x;
-            const float dy = y - dab.y;
+            float dx = x - dab.x;
+            float dy = y - dab.y;
+            if (stroke.tileable) {   // copie du tampon la plus proche du toucher, d'un bord à l'autre
+                dx = std::remainder(dx, static_cast<float>(cw));
+                dy = std::remainder(dy, static_cast<float>(ch));
+            }
             const float reach = dabBoundsRadius(dab) + tolerance;
             if (std::abs(dx) > reach || std::abs(dy) > reach) continue;
             const auto frame = pixel_math::makeDabFrame(dab);
             if (pixel_math::dabDistance(frame, dx, dy) > dab.radius + tolerance) continue;
             if (coveredAt(x, y) || coveredAt(dab.x, dab.y)) return true;
+        }
+    }
+    return false;
+}
+
+bool HistoryPreviewCache::hiddenByMask(std::uint32_t layerId, float x, float y, float radius, bool& visible) const {
+    constexpr int kSide = static_cast<int>(kTileWidth);
+    visible = false;
+    std::vector<const LayerState*> masked;
+    const LayerState* node = owner_.findNode(layerId);
+    for (int guard = 0; node != nullptr && guard <= kGroupDepthHardMax; ++guard) {
+        if (Engine::hasActiveMask(*node)) masked.push_back(node);
+        node = node->parent_id == 0 ? nullptr : owner_.findNode(node->parent_id);
+    }
+
+    const int cw = static_cast<int>(owner_.cfg_.canvas_w);
+    const int ch = static_cast<int>(owner_.cfg_.canvas_h);
+    const int px = std::clamp(static_cast<int>(std::floor(x)), 0, cw - 1);
+    const int py = std::clamp(static_cast<int>(std::floor(y)), 0, ch - 1);
+    std::vector<std::uint8_t> maskPx(masked.empty() ? 0u : kMaskTileBytes);
+    for (const LayerState* m : masked) {
+        owner_.readMaskTile(*m, px / kSide, py / kSide, maskPx.data());
+        if (maskPx[static_cast<std::size_t>(py % kSide) * kTileWidth + static_cast<std::size_t>(px % kSide)] == 0u) {
+            return true;
+        }
+    }
+
+    const int x0 = std::max(0, static_cast<int>(std::floor(x - radius)));
+    const int y0 = std::max(0, static_cast<int>(std::floor(y - radius)));
+    const int x1 = std::min(cw - 1, static_cast<int>(std::floor(x + radius)));
+    const int y1 = std::min(ch - 1, static_cast<int>(std::floor(y + radius)));
+    if (x0 > x1 || y0 > y1) return false;
+    std::vector<std::uint8_t> rgba(kTileBytes);
+    std::vector<std::uint8_t> shown(kMaskTileBytes);
+    for (int ty = y0 / kSide; ty <= y1 / kSide && !visible; ++ty) {
+        for (int tx = x0 / kSide; tx <= x1 / kSide && !visible; ++tx) {
+            const TileKey key = makeTileKey(static_cast<std::uint16_t>(layerId), static_cast<std::uint16_t>(tx),
+                                            static_cast<std::uint16_t>(ty));
+            if (owner_.tileStore_->state(key) == TileState::Empty || !owner_.tileStore_->read(key, rgba.data())) continue;
+            std::fill(shown.begin(), shown.end(), std::uint8_t{1});
+            for (const LayerState* m : masked) {
+                owner_.readMaskTile(*m, tx, ty, maskPx.data());
+                for (std::size_t i = 0; i < shown.size(); ++i) shown[i] &= maskPx[i] != 0u ? 1u : 0u;
+            }
+            for (int iy = std::max(y0, ty * kSide); iy <= std::min(y1, (ty + 1) * kSide - 1) && !visible; ++iy) {
+                for (int ix = std::max(x0, tx * kSide); ix <= std::min(x1, (tx + 1) * kSide - 1); ++ix) {
+                    const float dx = static_cast<float>(ix) + 0.5f - x;
+                    const float dy = static_cast<float>(iy) + 0.5f - y;
+                    if (dx * dx + dy * dy > radius * radius) continue;
+                    const std::size_t i = static_cast<std::size_t>(iy - ty * kSide) * kTileWidth +
+                                          static_cast<std::size_t>(ix - tx * kSide);
+                    if (rgba[i * kTileChannels + 3u] != 0u && shown[i] != 0u) {
+                        visible = true;
+                        break;
+                    }
+                }
+            }
         }
     }
     return false;
@@ -1161,7 +1342,12 @@ int HistoryPreviewCache::strokeAt(float x, float y, float tolerance) {
     if (activeIndex < 0) return 0;
     const auto& layer = owner_.layers_[static_cast<std::size_t>(activeIndex)];
     // Visibilité effective (dossier parent compris), opacité, verrouillage de l'alpha et écrêtage.
-    if (!owner_.layerVisible(layer) || layer.opacity <= 0.f || layer.alpha_lock || layer.clip) return 0;
+    if (!owner_.layerVisible(layer) || layer.opacity <= 0.f || owner_.ancestorOpacity(activeIndex) <= 0.f ||
+        layer.alpha_lock || layer.clip) {
+        return 0;
+    }
+    bool visible = false;   // un pixel du calque se voit-il sous le toucher (un pixel de marge pour l'anticrénelage) ?
+    if (hiddenByMask(activeId, x, y, tolerance + 1.f, visible)) return 0;
 
     rebuildStrokeIndex();
     const StrokeIndex& idx = strokeIndex_;
@@ -1186,39 +1372,67 @@ int HistoryPreviewCache::strokeAt(float x, float y, float tolerance) {
         const auto b = idx.barrier.find(id);
         if (b != idx.barrier.end()) limit = std::max(limit, b->second);
     }
+    const auto patched = idx.tileBarrier.find(strokeTileKey(activeId, tx, ty));
+    if (patched != idx.tileBarrier.end()) limit = std::max(limit, patched->second);
 
+    // Le toucher tombe-t-il dans l'emprise de l'entrée (d'un bord à l'autre de la toile pour un trait raccordé) ?
+    const auto within = [&](float v, float lo, float hi, int size, bool wraps) {
+        if (!wraps) return v >= lo - tolerance && v <= hi + tolerance;
+        const float period = static_cast<float>(size);
+        return std::ceil((lo - tolerance - v) / period) <= std::floor((hi + tolerance - v) / period);
+    };
+
+    // Une opération plus récente a pu déplacer, recouvrir ou effacer le trait trouvé : l'appelant l'explique au lieu de
+    // dire qu'il n'y a rien ici. Sur une zone vide où aucun trait n'est passé, il n'y a rien à expliquer.
+    bool blocked = false;
     float searchedArc = 0.f;
     for (const std::uint16_t id : candidates) {
         const IndexEntry& entry = idx.entries[id];
-        // Une opération raster plus récente que ce trait : il a pu être déplacé, rempli ou effacé. L'appelant
-        // l'explique au lieu de dire qu'il n'y a rien ici.
-        if (entry.step <= limit) return ES_ERR_UNSUPPORTED;
-        if (x < entry.minX - tolerance || x > entry.maxX + tolerance ||
-            y < entry.minY - tolerance || y > entry.maxY + tolerance) {
+        if (entry.step <= limit) {
+            blocked = true;
+        } else if (isTargetOfSelectiveUndo(static_cast<int>(entry.step), activeId)) {
+            continue;   // déjà retiré
+        }
+        if (!within(x, entry.minX, entry.maxX, cw, entry.tileable) ||
+            !within(y, entry.minY, entry.maxY, ch, entry.tileable)) {
             continue;
         }
-        if (entry.kind == IndexKind::Blocker) return ES_ERR_UNSUPPORTED;
+        if (entry.kind == IndexKind::Blocker) {
+            if (visible) return ES_ERR_UNSUPPORTED;
+            blocked = true;
+            continue;
+        }
         float arc = 0.f;
         bool unsupported = false;
         const bool hit = strokeHitsPoint(entry, x, y, tolerance, arc, unsupported);
         if (unsupported) return ES_ERR_UNSUPPORTED;
         searchedArc += arc;
-        if (hit) return static_cast<int>(entry.step);
+        if (hit) {
+            if (blocked) return ES_ERR_UNSUPPORTED;
+            // Sans pixel visible, le trait n'a rien déposé ici (grain, pointe image) : chercher dessous.
+            SelectiveReplay plan;
+            if (visible) {
+                return planSelectiveReplay(static_cast<int>(entry.step), activeId, plan)
+                    ? static_cast<int>(entry.step) : ES_ERR_UNSUPPORTED;
+            }
+        }
         if (searchedArc > 4.f * kStrokeMaxArc) return ES_ERR_UNSUPPORTED;
     }
-    return limit > 0 ? ES_ERR_UNSUPPORTED : 0;
+    return visible && limit > 0 ? ES_ERR_UNSUPPORTED : 0;
 }
 
 int HistoryPreviewCache::canSelectiveUndo(int step) {
     std::size_t startIdx = 0;
-    return selectiveUndoTarget(step, startIdx) != 0 ? 1 : 0;
+    const std::uint32_t layerId = selectiveUndoTarget(step, startIdx);
+    SelectiveReplay plan;
+    return layerId != 0 && planSelectiveReplay(step, layerId, plan) ? 1 : 0;
 }
 
 int HistoryPreviewCache::selectiveUndo(int step) {
     std::size_t startIdx = 0;
     const auto targetLayer = selectiveUndoTarget(step, startIdx);
-    if (targetLayer == 0) return ES_ERR_STATE;
-    const auto endIdx = stepEnd_[static_cast<std::size_t>(step - 1)];
+    SelectiveReplay plan;
+    if (targetLayer == 0 || !planSelectiveReplay(step, targetLayer, plan)) return ES_ERR_STATE;
 
     int rc = ES_OK;
     if (!engine_) {
@@ -1229,10 +1443,10 @@ int HistoryPreviewCache::selectiveUndo(int step) {
         takeSnapshot(0, 0);
     }
 
-    // Repartir de l'instantané immédiatement antérieur à `step`, rejouer [snap .. startIdx) puis [endIdx .. fin).
+    // Repartir de l'instantané immédiatement antérieur à la première étape sautée, rejouer tout le reste.
     const Snapshot* best = nullptr;
     for (const auto& sp : snapshots_) {
-        if (sp->step <= step - 1) {
+        if (sp->step <= plan.firstStep - 1) {
             best = sp.get();
         }
     }
@@ -1244,19 +1458,15 @@ int HistoryPreviewCache::selectiveUndo(int step) {
         }
         takeSnapshot(0, 0);
     }
-    if (startIdx > cursorIdx_) {
-        rc = engine_->replayRecords(records_, cursorIdx_, startIdx);
+    std::size_t from = cursorIdx_;
+    plan.skips.emplace_back(records_.size(), records_.size());
+    for (const auto& [skipBegin, skipEnd] : plan.skips) {
+        rc = engine_->replayRecords(records_, from, skipBegin);
         if (rc != ES_OK) {
             destroyTempEngine();
             return rc;
         }
-    }
-    if (endIdx < records_.size()) {
-        rc = engine_->replayRecords(records_, endIdx, records_.size());
-        if (rc != ES_OK) {
-            destroyTempEngine();
-            return rc;
-        }
+        from = skipEnd;
     }
     // L'état du moteur temporaire ne correspond plus à la frise : on le libère après extraction.
     SelectiveUndoRecord sur;

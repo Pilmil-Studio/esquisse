@@ -249,6 +249,14 @@ void InputStage::emitPendingFirst(float rawSx, float rawSy, double tMs, std::vec
         pendingFirst_.pressure = p;
         lastSimPressure_ = p;
     }
+    if (axisState_ == AxisState::Deciding) {
+        held_[0] = pendingFirst_;
+        heldCount_ = 1;
+        return;
+    }
+    snapToGuides(pendingFirst_.x, pendingFirst_.y);
+    lastEmittedX_ = pendingFirst_.x;
+    lastEmittedY_ = pendingFirst_.y;
     out.push_back(pendingFirst_);
 }
 
@@ -259,8 +267,16 @@ void InputStage::flushPending(std::vector<StrokeSample>& out) {
             // Sans mouvement, la pression initiale (0,78) donnait un point plus gros qu'un début de trait.
             pendingFirst_.pressure = std::min(pendingFirst_.pressure, profile_.simStartPressureMax);
         }
+        axisState_ = AxisState::Free;
+        snapToGuides(pendingFirst_.x, pendingFirst_.y);
+        lastEmittedX_ = pendingFirst_.x;
+        lastEmittedY_ = pendingFirst_.y;
         out.push_back(pendingFirst_);
         return;
+    }
+    if (heldCount_ > 0) {
+        axisState_ = AxisState::Free;           // trait trop court pour avoir une direction
+        releaseHeld(out);
     }
 
     // Au lever, le trait rejoint le doigt (sauf si la corde tirée est active).
@@ -295,6 +311,7 @@ void InputStage::flushPending(std::vector<StrokeSample>& out) {
 
     float cx = 0.0f, cy = 0.0f;
     screenToCanvas(targetSx, targetSy, cx, cy);
+    snapToGuides(cx, cy);
     if (std::hypot(cx - lastEmittedX_, cy - lastEmittedY_) > 0.25f) {
         const float p = (prevRaw_.pressure >= 0.0f)
             ? applyStylusCurve(prevRaw_.pressure, profile_)
@@ -321,57 +338,111 @@ StrokeSample InputStage::makeSample(
     return out;
 }
 
-bool InputStage::tryEmitSample(const StrokeSample& sampleIn, std::vector<StrokeSample>& out) noexcept {
-    StrokeSample sample = sampleIn;
-    if (persp_.snap && persp_.vpCount > 0) {
-        if (perspState_ == PerspSnapState::Deciding) {
-            const float dx = sample.x - perspOriginX_;
-            const float dy = sample.y - perspOriginY_;
-            const float dist = std::hypot(dx, dy);
-            if (dist >= 12.0f) {
-                const float ux = dx / dist;
-                const float uy = dy / dist;
-                float bestDot = 0.0f;
-                float bestX = 1.0f, bestY = 0.0f;
-                auto checkDir = [&](float cx, float cy) {
-                    const float len = std::hypot(cx, cy);
-                    if (len <= 1e-4f) return;
-                    const float nx = cx / len;
-                    const float ny = cy / len;
-                    const float d = std::abs(ux * nx + uy * ny);
-                    if (d > bestDot) {
-                        bestDot = d;
-                        bestX = nx;
-                        bestY = ny;
-                    }
-                };
-                checkDir(1.0f, 0.0f);
-                checkDir(0.0f, 1.0f);
-                for (int i = 0; i < std::min(persp_.vpCount, 3); ++i) {
-                    checkDir(persp_.vpX[i] - perspOriginX_, persp_.vpY[i] - perspOriginY_);
-                }
-                constexpr float kCos20Deg = 0.9396926f;
-                if (bestDot >= kCos20Deg) {
-                    perspState_ = PerspSnapState::Locked;
-                    perspDirX_ = bestX;
-                    perspDirY_ = bestY;
-                } else {
-                    perspState_ = PerspSnapState::Free;
-                }
-            }
+bool InputStage::gridSnapActive() const noexcept {
+    if (!gridSnap_.enabled) {
+        return false;
+    }
+    switch (gridSnap_.gridType) {
+    case GridSnapType::Dots:
+    case GridSnapType::Squares:
+    case GridSnapType::Isometric:
+        return std::isfinite(gridSnap_.spacingPx) && gridSnap_.spacingPx > 0.0f;
+    case GridSnapType::Thirds:
+        return true;
+    case GridSnapType::None:
+        break;
+    }
+    return false;
+}
+
+void InputStage::decideAxis(float cx, float cy) noexcept {
+    constexpr float kPerspectiveObservePx = 12.0f;
+    constexpr float kGridObservePx = 4.0f;
+    constexpr float kCos20Deg = 0.9396926f;     // au-delà de 20° d'écart, le trait reste libre
+    constexpr float kCos30Deg = 0.8660254f;
+
+    const float dx = cx - axisOriginX_;
+    const float dy = cy - axisOriginY_;
+    const float dist = std::hypot(dx, dy);
+    // Grille : 4 px de toile, et jamais moins de 4 px d'écran (toile dézoomée), où l'angle ne serait que du bruit.
+    const float canvasPerScreen = std::hypot(view_[0], view_[3]);
+    const float observe = axisSource_ == AxisSource::Perspective
+        ? kPerspectiveObservePx
+        : kGridObservePx * std::max(1.0f, canvasPerScreen);
+    if (dist < observe) {
+        return;
+    }
+
+    float bestDot = 0.0f;
+    const auto checkDir = [&](float ax, float ay) {
+        const float len = std::hypot(ax, ay);
+        if (len <= 1e-4f) {
+            return;
         }
-        if (perspState_ == PerspSnapState::Locked) {
-            const float proj = (sample.x - perspOriginX_) * perspDirX_ + (sample.y - perspOriginY_) * perspDirY_;
-            sample.x = perspOriginX_ + proj * perspDirX_;
-            sample.y = perspOriginY_ + proj * perspDirY_;
+        const float d = std::abs(dx * ax + dy * ay) / (dist * len);
+        if (d > bestDot) {
+            bestDot = d;
+            axisDirX_ = ax / len;
+            axisDirY_ = ay / len;
+        }
+    };
+    checkDir(0.0f, 1.0f);
+    if (axisSource_ == AxisSource::Grid && gridSnap_.gridType == GridSnapType::Isometric) {
+        checkDir(kCos30Deg, 0.5f);
+        checkDir(kCos30Deg, -0.5f);
+    } else {
+        checkDir(1.0f, 0.0f);
+    }
+    if (axisSource_ == AxisSource::Perspective) {
+        for (int i = 0; i < std::min(persp_.vpCount, 3); ++i) {
+            checkDir(persp_.vpX[i] - axisOriginX_, persp_.vpY[i] - axisOriginY_);
         }
     }
-    if (shapeGuide_.snap && shapeGuide_.type != 0) {
-        const float rad = shapeGuide_.angleDeg * 3.14159265358979323846f / 180.0f;
+    axisState_ = bestDot >= kCos20Deg ? AxisState::Locked : AxisState::Free;
+    if (axisState_ == AxisState::Locked && axisSource_ == AxisSource::Grid) {
+        alignOriginToGrid();
+    }
+}
+
+void InputStage::alignOriginToGrid() noexcept {
+    // Cote de l'origine sur la normale à l'axe : les lignes de la grille y sont les multiples du pas.
+    const float nx = -axisDirY_;
+    const float ny = axisDirX_;
+    const float offset = nx * axisOriginX_ + ny * axisOriginY_;
+    float target = offset;
+    if (gridSnap_.gridType == GridSnapType::Thirds) {
+        // Lignes très espacées : on ne rejoint un tiers que si le trait part à côté.
+        constexpr float kThirdsCatchPx = 24.0f;
+        const float size = std::abs(nx) > 0.5f ? gridSnap_.canvasW : gridSnap_.canvasH;
+        const float sign = (nx + ny) < 0.0f ? -1.0f : 1.0f;
+        float best = kThirdsCatchPx;
+        for (int k = 1; k <= 2 && size > 0.0f; ++k) {
+            const float line = sign * size * static_cast<float>(k) / 3.0f;
+            if (std::abs(line - offset) <= best) {
+                best = std::abs(line - offset);
+                target = line;
+            }
+        }
+    } else {
+        const float spacing = std::max(1.0f, gridSnap_.spacingPx);   // même plancher que l'affichage
+        target = std::round(offset / spacing) * spacing;
+    }
+    axisOriginX_ += nx * (target - offset);
+    axisOriginY_ += ny * (target - offset);
+}
+
+void InputStage::snapToGuides(float& cx, float& cy) const noexcept {
+    if (axisState_ == AxisState::Locked) {
+        const float proj = (cx - axisOriginX_) * axisDirX_ + (cy - axisOriginY_) * axisDirY_;
+        cx = axisOriginX_ + proj * axisDirX_;
+        cy = axisOriginY_ + proj * axisDirY_;
+    }
+    if (shapeSnapActive()) {
+        const float rad = shapeGuide_.angleDeg * kPi / 180.0f;
         const float cs = std::cos(rad);
         const float sn = std::sin(rad);
-        const float dx = sample.x - shapeGuide_.cx;
-        const float dy = sample.y - shapeGuide_.cy;
+        const float dx = cx - shapeGuide_.cx;
+        const float dy = cy - shapeGuide_.cy;
         const float lx = cs * dx + sn * dy;
         const float ly = -sn * dx + cs * dy;
         float sx = lx;
@@ -383,9 +454,29 @@ bool InputStage::tryEmitSample(const StrokeSample& sampleIn, std::vector<StrokeS
             sx = shapeGuide_.rx * std::cos(ang);
             sy = shapeGuide_.ry * std::sin(ang);
         }
-        sample.x = shapeGuide_.cx + cs * sx - sn * sy;
-        sample.y = shapeGuide_.cy + sn * sx + cs * sy;
+        cx = shapeGuide_.cx + cs * sx - sn * sy;
+        cy = shapeGuide_.cy + sn * sx + cs * sy;
     }
+}
+
+void InputStage::releaseHeld(std::vector<StrokeSample>& out) noexcept {
+    const int count = heldCount_;
+    heldCount_ = 0;
+    for (int i = 0; i < count; ++i) {
+        StrokeSample s = held_[i];
+        snapToGuides(s.x, s.y);
+        if (i > 0 && std::hypot(s.x - lastEmittedX_, s.y - lastEmittedY_) < profile_.minCanvasStepPx) {
+            continue;
+        }
+        lastEmittedX_ = s.x;
+        lastEmittedY_ = s.y;
+        out.push_back(s);
+    }
+}
+
+bool InputStage::tryEmitSample(const StrokeSample& sampleIn, std::vector<StrokeSample>& out) noexcept {
+    StrokeSample sample = sampleIn;
+    snapToGuides(sample.x, sample.y);
     if (hasLastEmitted_) {
         const float dx = sample.x - lastEmittedX_;
         const float dy = sample.y - lastEmittedY_;
@@ -396,6 +487,17 @@ bool InputStage::tryEmitSample(const StrokeSample& sampleIn, std::vector<StrokeS
     hasLastEmitted_ = true;
     lastEmittedX_ = sample.x;
     lastEmittedY_ = sample.y;
+    if (axisState_ == AxisState::Deciding) {
+        held_[heldCount_++] = sampleIn;
+        decideAxis(sampleIn.x, sampleIn.y);
+        if (axisState_ == AxisState::Deciding && heldCount_ == kHeldCap) {
+            axisState_ = AxisState::Free;
+        }
+        if (axisState_ != AxisState::Deciding) {
+            releaseHeld(out);
+        }
+        return true;
+    }
     out.push_back(sample);
     return true;
 }
@@ -416,8 +518,11 @@ void InputStage::begin(const RawSample& s, const InputProfile& p, const float vi
         view_[3] = 0.0f; view_[4] = 1.0f; view_[5] = 0.0f;
         view_[6] = 0.0f; view_[7] = 0.0f; view_[8] = 1.0f;
     }
-    perspState_ = PerspSnapState::Deciding;
-    screenToCanvas(s.sx, s.sy, perspOriginX_, perspOriginY_);
+    axisSource_ = perspectiveSnapActive() ? AxisSource::Perspective
+        : (!shapeSnapActive() && gridSnapActive()) ? AxisSource::Grid : AxisSource::None;
+    axisState_ = axisSource_ == AxisSource::None ? AxisState::Free : AxisState::Deciding;
+    heldCount_ = 0;
+    screenToCanvas(s.sx, s.sy, axisOriginX_, axisOriginY_);
     dpPerPx_ = (dpPerPx > 1e-4f) ? dpPerPx : 1.5f;
 
     filter_.setParams(profile_.minCutoffHz, profile_.beta, profile_.dCutoffHz);
@@ -533,6 +638,17 @@ InputStage InputStage::cloneForPreview() const noexcept {
     copy.hasTouchMajorRange_ = hasTouchMajorRange_;
     copy.touchMajorMin_ = touchMajorMin_;
     copy.touchMajorMax_ = touchMajorMax_;
+    copy.persp_ = persp_;
+    copy.shapeGuide_ = shapeGuide_;
+    copy.gridSnap_ = gridSnap_;
+    copy.axisSource_ = axisSource_;
+    copy.axisState_ = axisState_;
+    copy.axisOriginX_ = axisOriginX_;
+    copy.axisOriginY_ = axisOriginY_;
+    copy.axisDirX_ = axisDirX_;
+    copy.axisDirY_ = axisDirY_;
+    copy.heldCount_ = heldCount_;
+    std::copy_n(held_, heldCount_, copy.held_);
     return copy;
 }
 
@@ -591,7 +707,7 @@ void InputStage::addStep(const RawSample& s, bool allowHoldCatchUp, std::vector<
     // Rattrapage d'immobilité (après que le trait a démarré) : après ~85-95 ms dans le rayon de tremblement,
     // on émet un unique point vers la moyenne lissée du doigt (pas le point brut) sans attendre la sortie
     // de la zone morte, puis on ignore les oscillations suivantes tant que le doigt reste immobile.
-    if (allowHoldCatchUp && !hasPendingFirst_ && hasLastEmitted_) {
+    if (allowHoldCatchUp && !hasPendingFirst() && hasLastEmitted_) {
         if (caughtUpInHold_) {
             const float holdExitR = std::max(stillR * 1.35f, 5.0f * dpPerPx_);
             if (std::hypot(s.sx - holdAnchorSx_, s.sy - holdAnchorSy_) <= holdExitR) {
@@ -682,6 +798,7 @@ void InputStage::addStep(const RawSample& s, bool allowHoldCatchUp, std::vector<
 
                 float catchCx = 0.0f, catchCy = 0.0f;
                 screenToCanvas(targetSx, targetSy, catchCx, catchCy);
+                snapToGuides(catchCx, catchCy);
                 if (std::hypot(catchCx - lastEmittedX_, catchCy - lastEmittedY_) > 0.25f) {
                     const float p = (s.pressure >= 0.0f)
                         ? applyStylusCurve(s.pressure, profile_)
@@ -855,6 +972,8 @@ void InputStage::end() {
     active_ = false;
     hasPendingFirst_ = false;
     hasLastEmitted_ = false;
+    heldCount_ = 0;
+    axisState_ = AxisState::Free;
     pullSx_ = 0.0f;
     pullSy_ = 0.0f;
     lastEmittedTimeMs_ = 0.0;

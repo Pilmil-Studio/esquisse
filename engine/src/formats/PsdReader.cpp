@@ -89,7 +89,6 @@ struct PsdParsedLayer {
     bool maskRelative = false;
     bool maskInverted = false;
     PsdMaskImport mask;                 // rectangle brut, tel que lu
-    bool clipping = false;
     bool unknownBlend = false;
     std::string unknownBlendKey;
     std::uint32_t sectionType = 0; // 0=normal, 1/2=dossier ouvert/fermé, 3=fin de groupe
@@ -604,6 +603,9 @@ struct PsdEmitter {
     FormatStatus emitGroup(const PsdNode& node, PsdInherited inherited, int depth) {
         const PsdParsedLayer& header = layers[static_cast<std::size_t>(node.layer)];
         warnUnknownBlend(header);
+        if (header.meta.clip) {
+            result.addWarning("Écrêtage du groupe PSD '" + header.meta.name + "' ignoré");
+        }
         if (depth < maxDepth) {
             PsdGroupImport meta;
             meta.name = header.meta.name;
@@ -641,9 +643,6 @@ struct PsdEmitter {
         meta.visible = meta.visible && inherited.visible;
         if (meta.blendMode == FileBlendMode::PassThrough) {
             meta.blendMode = FileBlendMode::Normal;
-        }
-        if (layer.clipping) {
-            result.addWarning("Masque d'écrêtage PSD ignoré sur '" + meta.name + "'");
         }
         warnUnknownBlend(layer);
 
@@ -869,7 +868,7 @@ FormatStatus importPsd(ByteSource& source, PsdLayerReceiver& receiver) {
         applyBlendKey(layer, blendKey);
 
         layer.meta.opacity = static_cast<float>(props[8]) / 255.0f;
-        layer.clipping = (props[9] != 0);
+        layer.meta.clip = (props[9] != 0);
         const std::uint8_t flags = props[10];
         layer.meta.visible = ((flags & 0x02u) == 0u);
         const std::uint32_t extraLen = readBe32(props + 12);

@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "brush/BrushParams.hpp"
@@ -96,6 +97,7 @@ private:
         std::size_t beginIdx = 0;        // indice du STROKE_BEGIN dans records_
         std::size_t endIdx = 0;          // indice du STROKE_END (exclu : fin de l'étape)
         float arc = 0.f;
+        bool tileable = false;           // trait raccordé : l'emprise se répète au pas de la toile
     };
     struct StrokeIndex {
         bool valid = false;
@@ -106,12 +108,35 @@ private:
         std::unordered_map<std::uint64_t, std::vector<std::uint16_t>> tiles;  // (calque, tuile) -> indices d'entrées
         std::unordered_map<std::uint32_t, std::vector<std::uint16_t>> wide;   // calque -> entrées trop larges
         std::unordered_map<std::uint32_t, std::uint32_t> barrier;             // calque (0 = tous) -> dernière étape infranchissable
+        std::unordered_map<std::uint64_t, std::uint32_t> tileBarrier;         // (calque, tuile) -> dernier retrait sélectif
     };
 
     void rebuildStrokeIndex();
     bool decodeStrokeEntry(const IndexEntry& entry, StrokeBeginPayload& stroke, std::vector<BrushSample>& samples,
                            float& arc, float& maxSegment);
     bool strokeHitsPoint(const IndexEntry& entry, float x, float y, float tolerance, float& arc, bool& unsupported);
+
+    // Retrait sélectif présent dans le journal.
+    struct SelectiveStep {
+        int step = 0;
+        int target = 0;
+        std::uint32_t layerId = 0;
+        bool undone = false;             // annulé à l'étape suivante : les deux se compensent au rejeu
+    };
+    // Enregistrements à sauter pour rejouer l'histoire comme si une étape n'avait pas eu lieu.
+    struct SelectiveReplay {
+        int firstStep = 0;                                          // première étape sautée
+        std::vector<std::pair<std::size_t, std::size_t>> skips;     // intervalles [début, fin) croissants
+    };
+    // Un retrait antérieur est un correctif de tuiles calculé AVEC l'étape visée : le rejouer la ferait réapparaître.
+    // Il est donc sauté avec sa propre cible. Faux si l'étape est déjà retirée ou si un annuler/rétablir s'intercale.
+    bool planSelectiveReplay(int step, std::uint32_t layerId, SelectiveReplay& plan) const;
+    // Indice du premier enregistrement propre à l'étape (STROKE_BEGIN pour un trait) ; faux si le journal est incohérent.
+    bool stepHead(int step, std::size_t& startIdx) const;
+    bool isTargetOfSelectiveUndo(int step, std::uint32_t layerId) const;
+    // Vrai si un masque du calque ou d'un de ses groupes cache entièrement le pixel touché ; sinon `visible` dit s'il
+    // reste un pixel non transparent et non masqué à moins de `radius`.
+    bool hiddenByMask(std::uint32_t layerId, float x, float y, float radius, bool& visible) const;
 
     int reloadJournalIfChanged();
     std::uint32_t selectiveUndoTarget(int step, std::size_t& startIdx);
@@ -135,6 +160,7 @@ private:
 
     std::vector<JournalRecord> records_;
     std::vector<std::size_t> stepEnd_;   // stepEnd_[s - 1] = indice de fin (exclu) de l'étape s
+    std::vector<SelectiveStep> selectiveSteps_;
     bool journalLoaded_ = false;
     std::int64_t journalSize_ = -1;
 
