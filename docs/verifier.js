@@ -73,10 +73,16 @@
       btn_verify: 'Vérifier localement',
       btn_clear: 'Effacer de la mémoire',
       limits_title: 'Ce que cette vérification prouve — et ses limites',
-      limit_1: "Prouvé : la signature ECDSA P-256 (ES256) sur le manifeste exact, l'intégrité des pixels canoniques (ou la correspondance visuelle pHash/dHash pour une copie recompressée), la cohérence des entrées ORA, et l'empreinte contenue dans un reçu .tsr ou .ots.",
-      limit_2: "Non prouvé hors ligne : ce vérificateur ne peut pas empêcher une compromission complète du système d'exploitation (root, injection uinput, émulateur ou APK modifié). Il n'a pas valeur de certification « garanti sans IA ».",
-      limit_3: "Horloge : les dates déclarées dans le manifeste proviennent de l'appareil ; seul un reçu d'horodatage externe vérifié (.tsr / .ots) apporte une borne temporelle indépendante.",
-      limit_4: "Niveau 2 (rejeu complet) : le navigateur réalise le Niveau 1 sans rien télécharger. Pour rejouer intégralement journal.bin en pixels, utilisez l'application Esquisse ou l'outil en ligne de commande esquisse-verify.",
+      page_title: 'Vérifier une œuvre Esquisse · local et sans stockage',
+      limit_1_lbl: 'Prouvé :',
+      limit_1_body: "la signature ECDSA P-256 (ES256) sur le manifeste exact, l'intégrité des pixels canoniques (ou la correspondance visuelle pHash/dHash pour une copie recompressée), la cohérence des entrées ORA, et l'empreinte contenue dans un reçu .tsr ou .ots.",
+      limit_2_lbl: 'Non prouvé hors ligne :',
+      limit_2_body: "ce vérificateur ne peut pas empêcher une compromission complète du système d'exploitation (root, injection uinput, émulateur ou APK modifié). Il n'a pas valeur de certification « garanti sans IA ».",
+      limit_3_lbl: 'Horloge :',
+      limit_3_body: "les dates déclarées dans le manifeste proviennent de l'appareil ; seul un reçu d'horodatage externe vérifié (.tsr / .ots) apporte une borne temporelle indépendante.",
+      limit_4_lbl: 'Niveau 2 (rejeu complet) :',
+      limit_4_body: "le navigateur réalise le Niveau 1 sans rien télécharger. Pour rejouer intégralement journal.bin en pixels, utilisez l'application Esquisse ou l'outil en ligne de commande",
+      foot_contact: 'Contact :',
       foot_license: 'Licence MPL-2.0',
       foot_pilmil_ver: 'Vérificateur sur pilmil.org',
       foot_made: 'Une application Pilmil Studio',
@@ -172,10 +178,16 @@
       btn_verify: 'Verify locally',
       btn_clear: 'Clear from memory',
       limits_title: 'What this check proves — and its limits',
-      limit_1: 'Proved: the ECDSA P-256 (ES256) signature over the exact manifest bytes, canonical pixel integrity (or perceptual pHash/dHash match for a recompressed copy), ORA archive entry consistency, and the digest embedded in a .tsr or .ots receipt.',
-      limit_2: 'Not proved offline: this verifier cannot stop full operating-system compromise (root, uinput injection, emulator, or modified APK). It is not a “guaranteed AI-free” certification.',
-      limit_3: 'Clock: dates declared in the manifest come from the device; only a verified external timestamp receipt (.tsr / .ots) provides an independent time bound.',
-      limit_4: 'Level 2 (full replay): the browser runs Level 1 with zero downloads. To deterministically replay journal.bin into pixels, use the Esquisse app or the esquisse-verify command-line tool.',
+      page_title: 'Verify an Esquisse artwork · local and zero storage',
+      limit_1_lbl: 'Proved:',
+      limit_1_body: 'the ECDSA P-256 (ES256) signature over the exact manifest bytes, canonical pixel integrity (or perceptual pHash/dHash match for a recompressed copy), ORA archive entry consistency, and the digest embedded in a .tsr or .ots receipt.',
+      limit_2_lbl: 'Not proved offline:',
+      limit_2_body: 'this verifier cannot stop full operating-system compromise (root, uinput injection, emulator, or modified APK). It is not a “guaranteed AI-free” certification.',
+      limit_3_lbl: 'Clock:',
+      limit_3_body: 'dates declared in the manifest come from the device; only a verified external timestamp receipt (.tsr / .ots) provides an independent time bound.',
+      limit_4_lbl: 'Level 2 (full replay):',
+      limit_4_body: 'the browser runs Level 1 with zero downloads. To deterministically replay journal.bin into pixels, use the Esquisse app or the command-line tool',
+      foot_contact: 'Contact:',
       foot_license: 'MPL-2.0 licence',
       foot_pilmil_ver: 'Verifier on pilmil.org',
       foot_made: 'A Pilmil Studio app',
@@ -1390,6 +1402,7 @@
   function applyLanguage(lang) {
     currentLang = lang === 'en' ? 'en' : 'fr';
     document.documentElement.lang = currentLang;
+    document.title = t('page_title');
     document.querySelectorAll('[data-i18n]').forEach((el) => {
       const k = el.getAttribute('data-i18n');
       if (k && I18N[currentLang][k]) {

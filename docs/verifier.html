@@ -80,17 +80,17 @@
   <section class="limits-box" aria-labelledby="h-limits">
     <h2 id="h-limits" data-i18n="limits_title">Ce que cette vérification prouve — et ses limites</h2>
     <ul>
-      <li data-i18n="limit_1"><strong>Prouvé :</strong> la signature ECDSA P-256 (ES256) sur le manifeste exact, l'intégrité des pixels canoniques (ou la correspondance visuelle pHash/dHash pour une copie recompressée), la cohérence des entrées ORA, et l'empreinte contenue dans un reçu .tsr ou .ots.</li>
-      <li data-i18n="limit_2"><strong>Non prouvé hors ligne :</strong> ce vérificateur ne peut pas empêcher une compromission complète du système d'exploitation (root, injection uinput, émulateur ou APK modifié). Il n'a pas valeur de certification « garanti sans IA ».</li>
-      <li data-i18n="limit_3"><strong>Horloge :</strong> les dates déclarées dans le manifeste proviennent de l'appareil ; seul un reçu d'horodatage externe vérifié (.tsr / .ots) apporte une borne temporelle indépendante.</li>
-      <li data-i18n="limit_4"><strong>Niveau 2 (rejeu complet) :</strong> le navigateur réalise le Niveau 1 sans rien télécharger. Pour rejouer intégralement journal.bin en pixels, utilisez l'application Esquisse ou l'outil en ligne de commande <code>esquisse-verify</code>.</li>
+      <li><strong data-i18n="limit_1_lbl">Prouvé :</strong> <span data-i18n="limit_1_body">la signature ECDSA P-256 (ES256) sur le manifeste exact, l'intégrité des pixels canoniques (ou la correspondance visuelle pHash/dHash pour une copie recompressée), la cohérence des entrées ORA, et l'empreinte contenue dans un reçu .tsr ou .ots.</span></li>
+      <li><strong data-i18n="limit_2_lbl">Non prouvé hors ligne :</strong> <span data-i18n="limit_2_body">ce vérificateur ne peut pas empêcher une compromission complète du système d'exploitation (root, injection uinput, émulateur ou APK modifié). Il n'a pas valeur de certification « garanti sans IA ».</span></li>
+      <li><strong data-i18n="limit_3_lbl">Horloge :</strong> <span data-i18n="limit_3_body">les dates déclarées dans le manifeste proviennent de l'appareil ; seul un reçu d'horodatage externe vérifié (.tsr / .ots) apporte une borne temporelle indépendante.</span></li>
+      <li><strong data-i18n="limit_4_lbl">Niveau 2 (rejeu complet) :</strong> <span data-i18n="limit_4_body">le navigateur réalise le Niveau 1 sans rien télécharger. Pour rejouer intégralement journal.bin en pixels, utilisez l'application Esquisse ou l'outil en ligne de commande</span> <code>esquisse-verify</code>.</li>
     </ul>
   </section>
 </main>
 
 <footer class="foot">
   <div class="pm-wrap">
-    <p>Contact : contact@pilmil.org · <a href="https://github.com/Pilmil-Studio/esquisse/blob/main/LICENSE" data-i18n="foot_license">Licence MPL-2.0</a> · <a href="https://pilmil.org/verifier/" data-i18n="foot_pilmil_ver">Vérificateur sur pilmil.org</a></p>
+    <p><span data-i18n="foot_contact">Contact :</span> <a href="mailto:contact@pilmil.org">contact@pilmil.org</a> · <a href="https://github.com/Pilmil-Studio/esquisse/blob/main/LICENSE" data-i18n="foot_license">Licence MPL-2.0</a> · <a href="https://pilmil.org/verifier/" data-i18n="foot_pilmil_ver">Vérificateur sur pilmil.org</a></p>
     <div class="pm-brand">
       <p><img src="pilmil-logo.svg" alt="" width="22" height="22"><span data-i18n="foot_made">Une application Pilmil Studio</span></p>
       <a href="https://pilmil.org/" data-i18n="foot_apps">Découvrir toutes nos applications hors ligne →</a>
