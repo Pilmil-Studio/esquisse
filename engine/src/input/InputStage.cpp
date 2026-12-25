@@ -590,7 +590,6 @@ void InputStage::preview(const RawSample* samples, int n, std::vector<StrokeSamp
     const float stillR = std::max(1.0f, tmp.profile_.stillCatchUpRadiusDp * tmp.dpPerPx_);
     const float holdExitR = std::max(stillR * 1.35f, 5.0f * tmp.dpPerPx_);
     bool emittedAny = false;
-    bool hasPrevPred = false;
     float prevPredSx = 0.0f;
     float prevPredSy = 0.0f;
 
@@ -610,7 +609,6 @@ void InputStage::preview(const RawSample* samples, int n, std::vector<StrokeSamp
             if (d <= dead || d <= 1e-4f) {
                 prevPredSx = s.sx;
                 prevPredSy = s.sy;
-                hasPrevPred = true;
                 continue;
             }
             const float r = (d - dead) / d;
@@ -633,10 +631,8 @@ void InputStage::preview(const RawSample* samples, int n, std::vector<StrokeSamp
                 targetSy = tmp.lastEmittedSy_ + dy;
             }
         }
-        (void)hasPrevPred;
         prevPredSx = s.sx;
         prevPredSy = s.sy;
-        hasPrevPred = true;
 
         float cx = 0.0f;
         float cy = 0.0f;

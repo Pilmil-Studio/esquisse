@@ -44,8 +44,6 @@ public:
         speedScale_ = speedScale;
     }
 
-    void setSpeedScale(float speedScale) noexcept { speedScale_ = speedScale; }
-
     std::pair<float, float> filter(float x, float y, double timestampMs) noexcept {
         if (!initialized_) {
             resetTo(x, y, 0.0f, 0.0f, timestampMs);

@@ -118,6 +118,7 @@ class TipPredictor(
             gain = 0f
             smoothSpeed = 0f
             hasPrevTip = false
+            lastPredictMs = Double.NaN
             return
         }
         val meanT = sumT / n
@@ -135,7 +136,9 @@ class TipPredictor(
         }
         if (stt <= 1e-9) {
             gain = 0f
+            smoothSpeed = 0f
             hasPrevTip = false
+            lastPredictMs = Double.NaN
             return
         }
         val vx = (stx / stt).toFloat()
@@ -149,7 +152,9 @@ class TipPredictor(
         val recentDt = (newestT - times[old]).toFloat()
         if (recentDt <= 1e-4f) {
             gain = 0f
+            smoothSpeed = 0f
             hasPrevTip = false
+            lastPredictMs = Double.NaN
             return
         }
         val lastX = floats[last * STRIDE]
@@ -170,7 +175,11 @@ class TipPredictor(
         val minStepPx = MIN_STEP_DP * scale
         val safePeriod = framePeriodMs.coerceIn(4.0, 33.4)
         val leadMs = (safePeriod * LEAD_FRAME_FRACTION).coerceIn(MIN_LEAD_MS, LEAD_MS)
-        val maxHorizonMs = min(MAX_HORIZON_MS, safePeriod * 2.0)
+        val sampleDt = (spanMs / max(1, n - 1)).coerceIn(3.5, 18.0)
+        val staleStartMs = max(STALE_MIN_START_MS, sampleDt * STALE_SAMPLE_MULT + STALE_PAD_MS)
+        val staleSpanMs = max(STALE_MIN_SPAN_MS, safePeriod * STALE_PERIOD_MULT)
+        val staleEndMs = staleStartMs + staleSpanMs
+        val maxHorizonMs = min(MAX_HORIZON_MS, min(staleStartMs + leadMs, safePeriod * MAX_HORIZON_PERIOD_MULT))
 
         val effectiveFrameMs = if (lastPredictMs.isNaN()) frameMs else max(frameMs, lastPredictMs)
         val dtPredictMs = if (lastPredictMs.isNaN()) {
@@ -180,7 +189,9 @@ class TipPredictor(
         }
         lastPredictMs = effectiveFrameMs
 
-        val horizon = (effectiveFrameMs + leadMs - newestT).coerceIn(0.0, maxHorizonMs)
+        val age = max(0.0, effectiveFrameMs - newestT)
+        val effAge = min(age, staleStartMs)
+        val horizon = (effAge + leadMs).coerceIn(0.0, maxHorizonMs)
         var target = 0f
         var straight = 0f
         var fresh = 0f
@@ -195,8 +206,7 @@ class TipPredictor(
             val cosAngle = dot / (speed * recent)
             straight = ((cosAngle - MIN_COS) / (STRAIGHT_FULL_COS - MIN_COS)).coerceIn(0f, 1f)
             val steady = ((recent / speed - BRAKE_CUTOFF_RATIO) / (STEADY_FULL_RATIO - BRAKE_CUTOFF_RATIO)).coerceIn(0f, 1f)
-            val age = (effectiveFrameMs - newestT).toFloat()
-            fresh = ((STALE_END_MS - age) / (STALE_END_MS - STALE_START_MS)).coerceIn(0f, 1f)
+            fresh = ((staleEndMs - age) / (staleEndMs - staleStartMs)).toFloat().coerceIn(0f, 1f)
             target = moving * straight * steady * steady * fresh
 
             if (cosAngle >= MIN_COS) {
@@ -228,7 +238,15 @@ class TipPredictor(
             return
         }
 
-        val rawDist = effSpeed * gain * horizon.toFloat()
+        var rawDist = effSpeed * gain * horizon.toFloat()
+        if (speed > slowSpeed && recent > 0f && recent < KINEMATIC_BRAKE_RATIO * speed && rawDist > 0f) {
+            val dtAngleBrake = (-0.5f * recentDt - meanT.toFloat()).coerceAtLeast(4f)
+            val aPar = (recent - speed) / dtAngleBrake
+            val tStop = -recent / aPar
+            val hEff = min(horizon.toFloat(), tStop)
+            val kinDist = max(0f, recent * hEff + 0.5f * aPar * hEff * hEff) * gain
+            rawDist = min(rawDist, kinDist)
+        }
 
         // Ancre débruitée décomposée (tangentielle / normale) : gomme la gigue d'horodatage sans écraser les courbes.
         val ux = vx / speed
@@ -253,11 +271,21 @@ class TipPredictor(
         val dirEndY = rxN * endS + ryN * endC
 
         var finalDist = min(rawDist, maxStepPx)
-        // Maintien non-reculant au freinage en ligne droite : le doigt rattrape la pointe sans saut arrière.
-        if (hasPrevTip && straight >= 0.85f && fresh > 0.2f && speed > slowSpeed && horizon > 0.0) {
+        // Résorption progressive du maintien au freinage et à l'arrêt : aucun blocage suivi d'un saut arrière.
+        if (hasPrevTip && straight >= 0.85f && fresh > 0f && speed > slowSpeed && horizon > 0.0) {
             val prevAhead = (prevTipX - anchorX) * dirEndX + (prevTipY - anchorY) * dirEndY
             if (prevAhead > finalDist && prevAhead <= maxStepPx) {
-                finalDist = prevAhead
+                if (age <= staleStartMs && recent >= HOLD_MIN_RECENT_RATIO * speed &&
+                    (prevAhead - finalDist) <= HOLD_MAX_EXCESS_DP * scale
+                ) {
+                    finalDist = prevAhead
+                } else {
+                    val dropRate = (RETRACT_FRACTION * (dtPredictMs / 16.67)).toFloat().coerceIn(0.12f, 0.50f)
+                    val maxDrop = max(RETRACT_MIN_DROP_DP * scale, prevAhead * dropRate)
+                    val retracted = max(finalDist, prevAhead - maxDrop)
+                    val freshCap = max(rawDist, prevAhead * max(0.45f, fresh))
+                    finalDist = min(retracted, freshCap)
+                }
             }
         } else {
             hasPrevTip = false
@@ -341,7 +369,7 @@ class TipPredictor(
                 val dTheta = atan2(cross.toDouble(), dot.toDouble()).toFloat()
                 val dtAngle = (-0.5f * recentDt - meanT.toFloat()).coerceAtLeast(4f)
                 val omega = (dTheta / dtAngle).coerceIn(-MAX_OMEGA, MAX_OMEGA)
-                val horizonEst = (frameMs + LEAD_MS - newestT).coerceIn(0.0, MAX_HORIZON_MS).toFloat()
+                val horizonEst = (frameMs + LEGACY_LEAD_MS - newestT).coerceIn(0.0, LEGACY_MAX_HORIZON_MS).toFloat()
                 val rot = omega * (0.5f * recentDt + 0.5f * horizonEst)
                 val rxN = rx / recent
                 val ryN = ry / recent
@@ -353,7 +381,7 @@ class TipPredictor(
         }
         gain = min(target, gain + GAIN_RISE)
 
-        val horizon = (frameMs + LEAD_MS - newestT).coerceIn(0.0, MAX_HORIZON_MS)
+        val horizon = (frameMs + LEGACY_LEAD_MS - newestT).coerceIn(0.0, LEGACY_MAX_HORIZON_MS)
         val dist = speed * gain * horizon.toFloat()
         var dx = dirX * dist
         var dy = dirY * dist
@@ -376,15 +404,28 @@ class TipPredictor(
 
     companion object {
         /** Avance visée au-delà de la date de l'image (réf. 60 Hz) : principal réglage entre traîne et dépassement. */
-        const val LEAD_MS = 12.0
-        const val MAX_HORIZON_MS = 32.0
+        const val LEAD_MS = 4.0
+        const val LEGACY_LEAD_MS = 12.0
+        const val MAX_HORIZON_MS = 18.5
+        private const val LEGACY_MAX_HORIZON_MS = 32.0
         const val MAX_STEP_PX = 96f
         const val DEFAULT_DP_PER_PX = 1.5f
         const val DEFAULT_FRAME_PERIOD_MS = 1000.0 / 60.0
         const val GAIN_RAMP_MS = 64.0
         private const val SPEED_EMA_TAU_MS = 14.0
-        private const val LEAD_FRAME_FRACTION = 0.72
-        private const val MIN_LEAD_MS = 5.0
+        private const val LEAD_FRAME_FRACTION = 0.24
+        private const val MIN_LEAD_MS = 1.5
+        private const val STALE_MIN_START_MS = 10.5
+        private const val STALE_SAMPLE_MULT = 1.15
+        private const val STALE_PAD_MS = 4.5
+        private const val STALE_MIN_SPAN_MS = 16.0
+        private const val STALE_PERIOD_MULT = 1.40
+        private const val MAX_HORIZON_PERIOD_MULT = 1.45
+        private const val KINEMATIC_BRAKE_RATIO = 0.88f
+        private const val HOLD_MAX_EXCESS_DP = 3.5f
+        private const val HOLD_MIN_RECENT_RATIO = 0.65f
+        private const val RETRACT_MIN_DROP_DP = 1.2f
+        private const val RETRACT_FRACTION = 0.45f
         private const val MAX_STEP_DP = 64f
         private const val MIN_STEP_DP = 0.5f / 1.5f
         private const val SLOW_SPEED_DP_PER_MS = 0.08f / 1.5f

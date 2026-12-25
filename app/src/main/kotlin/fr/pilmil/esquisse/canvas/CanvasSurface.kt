@@ -278,7 +278,7 @@ class EsquisseCanvasView(
     @Volatile private var pickerX = 0f
     @Volatile var pickerLayerOnly = false
     @Volatile private var pickerY = 0f
-    private val longPressRunnable = Runnable { arbiter.onLongPressTimeout(android.os.SystemClock.uptimeMillis().toDouble()) }
+    private val longPressRunnable = Runnable { arbiter.onLongPressTimeout(System.nanoTime() / 1_000_000.0) }
 
     /** Exécute [block] sur le thread de rendu, document ouvert et rendu prêt. */
     fun runOnEngine(redraw: Boolean = false, block: (EsquisseEngine) -> Unit) {
@@ -379,10 +379,12 @@ class EsquisseCanvasView(
     val useDrawingRefresh = diagSwitches["voile"] ?: true
     private val diagFrontDraws = java.util.concurrent.atomic.AtomicInteger(0)
     private var diagLastMs = 0.0
+    private val usePredictionV1 = BuildConfig.DIAGNOSTIC_LOGS && diagSwitches["prediction_v1"] == true
     private val tipPredictor = TipPredictor(
         dpPerPx = dpPerPx,
-        legacyMode = BuildConfig.DIAGNOSTIC_LOGS && diagSwitches["prediction_v1"] == true,
+        legacyMode = usePredictionV1,
     )
+    private var highRefreshActive = false
     private val moveScratch = RawSampleBuffer(64)
     private val upScratch = RawSampleBuffer(16)
     private var lastPredictPushMs = Double.NEGATIVE_INFINITY
@@ -484,6 +486,7 @@ class EsquisseCanvasView(
                 activeStrokeTrack = true
                 uiHadPredicted = false
                 lastPredictPushMs = Double.NEGATIVE_INFINITY
+                setDrawingFrameRate(true)
                 lastStrokeSx = sx
                 lastStrokeSy = sy
                 lastStrokePressure = pressure
@@ -698,6 +701,7 @@ class EsquisseCanvasView(
                 post { onStrokeDrawingChanged(false) }
                 frontBufferedRenderer.cancel()
                 frontRequested.set(false)
+                setDrawingFrameRate(false)
                 commandQueue.add(acquireBatch().apply { isCancel = true })
                 requestMulti("L432")
             }
@@ -763,28 +767,37 @@ class EsquisseCanvasView(
                 post { onTransformChanged(fitted) }
             }
             requestMulti("L495")
-            applyPreferredSurfaceFrameRate()
         }
 
-        override fun surfaceDestroyed(holder: SurfaceHolder) = Unit
+        override fun surfaceDestroyed(holder: SurfaceHolder) {
+            highRefreshActive = false
+        }
     }
 
-    private fun applyPreferredSurfaceFrameRate() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+    private fun setDrawingFrameRate(active: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || highRefreshActive == active) return
         val surface = holder.surface ?: return
         if (!surface.isValid) return
-        val maxHz = display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: display?.refreshRate ?: 60f
-        if (maxHz <= 61f) return
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (active) {
+            val maxHz = display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: display?.refreshRate ?: 60f
+            if (maxHz <= 61f) return
+            runCatching {
                 surface.setFrameRate(
                     maxHz,
                     Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
                     Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS,
                 )
-            } else {
-                surface.setFrameRate(maxHz, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
             }
+            highRefreshActive = true
+        } else {
+            runCatching {
+                surface.setFrameRate(
+                    0f,
+                    Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
+                    Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS,
+                )
+            }
+            highRefreshActive = false
         }
     }
 
@@ -911,6 +924,7 @@ class EsquisseCanvasView(
         android.os.Trace.beginSection("esq.commit")
         frontBufferedRenderer.commit()
         android.os.Trace.endSection()
+        setDrawingFrameRate(false)
         scheduleEngineIdle()
     }
     private val idleWork = Runnable {
@@ -1046,8 +1060,9 @@ class EsquisseCanvasView(
                             )
                         }
                         if (useTipPrediction) {
-                            // Ne pas redécouper un intervalle déjà servi par ACTION_MOVE il y a moins de 0,45 période.
-                            if (tick != null || frameMs - lastPredictPushMs >= periodMs * 0.45) {
+                            // Ne pas redécouper un intervalle déjà servi par ACTION_MOVE il y a moins de 0,45 période
+                            // (hors prediction_v1=1, qui isole TipPredictor v1 sur le pont d'aperçu actuel).
+                            if (usePredictionV1 || tick != null || frameMs - lastPredictPushMs >= periodMs * 0.45) {
                                 val b = tick ?: acquireBatch()
                                 val predMs = max(frameMs, lastPredictPushMs)
                                 tipPredictor.predict(predMs, lastStrokeTMs, b.predicted, periodMs)
@@ -1404,7 +1419,7 @@ class EsquisseCanvasView(
         onGesture = { g -> post { onQuickGesture(g) } },
     ).apply { isEnabled = { quickGestureEnabled(it) } }
 
-    private val quickGestureTick = Runnable { quickGestures.tick(android.os.SystemClock.uptimeMillis().toDouble()) }
+    private val quickGestureTick = Runnable { quickGestures.tick(System.nanoTime() / 1_000_000.0) }
 
     private fun observeQuickGesture(event: MotionEvent) {
         val masked = event.actionMasked

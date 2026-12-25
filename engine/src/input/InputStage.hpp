@@ -29,7 +29,7 @@ struct StrokeSample {       // docs/architecture.md §9.1 ; c'est ce qui part au
  * avec vitesses de pression simulée converties en dp d'écran par ms.
  */
 struct InputProfile {
-    // --- 1€ Filter (coordonnées d'écran, vitesses en px d'écran / s) ---
+    // --- 1€ Filter (coordonnées d'écran, vitesses normalisées en px équivalents à 1,5 px/dp / s) ---
     float minCutoffHz = 1.2f;
     float beta = 0.015f;
     float dCutoffHz = 1.0f;
