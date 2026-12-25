@@ -1,7 +1,6 @@
 package fr.pilmil.esquisse.ui
 
 import android.graphics.Typeface
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -42,7 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -153,7 +151,7 @@ private fun rememberImportedFamily(font: ImportedFont?): FontFamily? = remember(
     font?.let { runCatching { FontFamily(Typeface.createFromFile(it.file)) }.getOrNull() }
 }
 
-/** Surimpression interactive pour positionner le texte sur la toile au doigt. */
+/** Surimpression interactive pour positionner le texte sur la toile au doigt ou par pas. */
 @Composable
 fun TextPlacementOverlay(
     state: TextToolState,
@@ -163,39 +161,40 @@ fun TextPlacementOverlay(
     onMove: (Float, Float) -> Unit,
     modifier: Modifier = Modifier,
     fonts: List<ImportedFont> = emptyList(),
+    canvasWidth: Int = 0,
+    canvasHeight: Int = 0,
 ) {
     val importedFamily = rememberImportedFamily(fonts.firstOrNull { it.id == state.importedFontId })
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
     val current = rememberUpdatedState(state)
+    val transformState = rememberUpdatedState(transform)
 
     fun project(cx: Float, cy: Float): Offset {
         val p = transform.canvasToScreen(cx, cy)
         return Offset(if (mirror) boxSize.width - p.x else p.x, p.y)
     }
 
+    fun moveByScreenDelta(drag: Offset) {
+        val t = transformState.value
+        val sx = if (mirror) -drag.x else drag.x
+        val dx = (sx * cos(-t.rotationRad) - drag.y * sin(-t.rotationRad)) / t.zoom
+        val dy = (sx * sin(-t.rotationRad) + drag.y * cos(-t.rotationRad)) / t.zoom
+        onMove(current.value.canvasX + dx, current.value.canvasY + dy)
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .onSizeChanged { boxSize = it }
-            .pointerInput(transform, mirror) {
+            .pointerInput(mirror) {
                 detectDragGestures { change, drag ->
                     change.consume()
-                    val sx = if (mirror) -drag.x else drag.x
-                    val dx = (sx * cos(-transform.rotationRad) - drag.y * sin(-transform.rotationRad)) / transform.zoom
-                    val dy = (sx * sin(-transform.rotationRad) + drag.y * cos(-transform.rotationRad)) / transform.zoom
-                    onMove(current.value.canvasX + dx, current.value.canvasY + dy)
+                    moveByScreenDelta(drag)
                 }
             },
     ) {
         val anchor = project(state.canvasX, state.canvasY)
-        Canvas(Modifier.fillMaxSize()) {
-            val r = 10.dp.toPx()
-            drawCircle(Color(0xAA000000), r + 1.5.dp.toPx(), anchor, style = Stroke(3.dp.toPx()))
-            drawCircle(EsquisseColors.StudioAccent, r, anchor, style = Stroke(2.dp.toPx()))
-            drawLine(EsquisseColors.StudioAccent, Offset(anchor.x - r * 1.4f, anchor.y), Offset(anchor.x + r * 1.4f, anchor.y), 1.5.dp.toPx())
-            drawLine(EsquisseColors.StudioAccent, Offset(anchor.x, anchor.y - r * 1.4f), Offset(anchor.x, anchor.y + r * 1.4f), 1.5.dp.toPx())
-        }
         if (state.text.isNotEmpty() && boxSize.width > 0) {
             val approxSp = with(density) { (state.fontSizePx * transform.zoom).coerceIn(10f, 360f).toSp() }
             val family = importedFamily ?: when (state.fontIndex) {
@@ -222,6 +221,28 @@ fun TextPlacementOverlay(
                 modifier = Modifier.padding(start = offsetDp.x.coerceAtLeast(0f).dp, top = offsetDp.y.coerceAtLeast(0f).dp),
             )
         }
+        val margin = with(density) { 24.dp.toPx() }
+        val handlePos = if (boxSize.width > 0 && boxSize.height > 0) {
+            GuideGeometry.clampInside(anchor, boxSize.width.toFloat(), boxSize.height.toFloat(), margin)
+        } else {
+            anchor
+        }
+        CanvasHandle(
+            at = handlePos,
+            color = EsquisseColors.StudioAccent,
+            description = stringResource(R.string.canvas_anchor),
+            onDrag = ::moveByScreenDelta,
+            extraActions = listOf(
+                HandleAction(stringResource(R.string.shape_guide_center_action)) {
+                    if (canvasWidth > 0 && canvasHeight > 0) {
+                        onMove(canvasWidth / 2f, canvasHeight / 2f)
+                    } else if (boxSize.width > 0 && boxSize.height > 0) {
+                        val c = transformState.value.screenToCanvas(boxSize.width / 2f, boxSize.height / 2f)
+                        onMove(c.x, c.y)
+                    }
+                },
+            ),
+        )
     }
 }
 

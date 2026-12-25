@@ -1135,7 +1135,7 @@ private fun LayerCompositeDialog(onDismiss: () -> Unit, onCreate: (Float, Int) -
             Column {
                 Text(stringResource(R.string.layer_folder_composite_hidden))
                 Text(stringResource(R.string.layer_opacity_fmt, (opacity * 100).roundToInt()))
-                Slider(value = opacity, onValueChange = { opacity = it })
+                Slider(value = opacity, onValueChange = { opacity = it }, colors = studioSliderColors())
                 LayerBlendMenu(blendMode, showLabel = true) { blendMode = it }
             }
         },

@@ -11,6 +11,7 @@ class LocalizationCompletenessTest {
     private class Resource(
         val key: String,
         val isPlural: Boolean,
+        val isArray: Boolean,
         val translatable: Boolean,
         /** Texte par quantité (`plurals`), par rang (`string-array`) ou sous la clé vide (`string`). */
         val texts: Map<String, String>,
@@ -82,6 +83,32 @@ class LocalizationCompletenessTest {
     }
 
     @Test
+    fun slavicPluralsHaveAllFourForms() {
+        val incomplete = SLAVIC_LOCALES.flatMap { locale ->
+            translations[locale].orEmpty()
+                .filter { it.isPlural }
+                .mapNotNull { resource ->
+                    val missing = SLAVIC_QUANTITIES.filterNot { it in resource.texts }
+                    if (missing.isEmpty()) null else "$locale ${resource.key} : ${missing.joinToString()}"
+                }
+        }
+        assertNone("Formes plurielles slaves manquantes", incomplete)
+    }
+
+    @Test
+    fun stringArraysMatchDefaultLength() {
+        val reference = base.filter { it.isArray && it.translatable }.associateBy { it.key }
+        val mismatches = translations.flatMap { (locale, resources) ->
+            resources.filter { it.isArray }.mapNotNull { resource ->
+                val expected = reference[resource.key]?.texts?.size ?: return@mapNotNull null
+                val found = resource.texts.size
+                if (found == expected) null else "$locale ${resource.key} : $found au lieu de $expected"
+            }
+        }
+        assertNone("Tableaux de longueur différente", mismatches)
+    }
+
+    @Test
     fun noBlankTextNorUnescapedApostrophe() {
         val texts = allFolders.flatMap { (folder, resources) ->
             resources.flatMap { resource ->
@@ -103,6 +130,7 @@ class LocalizationCompletenessTest {
             Resource(
                 key = "${element.tagName}/${element.getAttribute("name")}",
                 isPlural = element.tagName == "plurals",
+                isArray = element.tagName == "string-array",
                 translatable = element.getAttribute("translatable") != "false",
                 texts = textsOf(element),
             )
@@ -144,6 +172,8 @@ class LocalizationCompletenessTest {
 
     private companion object {
         val LOCALES = listOf("fr", "de", "es", "in", "it", "ja", "ko", "nl", "pl", "pt-rBR", "uk", "zh-rCN", "zh-rTW")
+        val SLAVIC_LOCALES = listOf("pl", "uk")
+        val SLAVIC_QUANTITIES = listOf("one", "few", "many", OTHER)
         val TYPES = setOf("string", "plurals", "string-array")
         val NOT_A_LOCALE = Regex("""^values-(night|v\d|sw\d|w\d)""")
         // Sans le drapeau espace : « 60 %, se activa » serait lu comme un spécificateur.

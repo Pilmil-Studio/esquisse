@@ -2370,6 +2370,8 @@ private fun SketchScreenContent(
                 mirror = display.mirror,
                 onMove = { nx, ny -> textTool = textTool.copy(canvasX = nx, canvasY = ny) },
                 fonts = importedFonts,
+                canvasWidth = feuillet.meta.widthPx.takeIf { it > 0 } ?: 1200,
+                canvasHeight = feuillet.meta.heightPx.takeIf { it > 0 } ?: 1920,
             )
         }
 

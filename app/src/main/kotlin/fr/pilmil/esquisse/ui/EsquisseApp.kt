@@ -221,58 +221,61 @@ fun EsquisseApp(
         if (prefs != null && currentRoute != null) {
             when (currentRoute) {
         AppRoute.WELCOME -> {
-            WelcomeOnboardingScreen(
-                inputProfile = onboardingState.inputProfile,
-                onSelectInputProfile = { profile ->
-                    onboardingState = onboardingState.updatePreferences(inputProfile = profile)
-                },
-                onStart = {
-                    val chosen = onboardingState
-                    onboardingState = chosen.startSandbox()
-                    scope.launch {
-                        prefsStore.setOnboardingResult(
-                            completed = false,
-                            handedness = chosen.handedness,
-                            inputProfile = chosen.inputProfile,
-                        )
-                        val sheet = withContext(Dispatchers.IO) {
-                            repository.findFeuillet(activeCarnetId, activeFeuilletId)
-                                ?: repository.ensureInitialFeuillet(
-                                    defaultCarnetTitle = defaultCarnetName,
-                                    defaultFeuilletTitle = defaultFeuilletName,
-                                    widthPx = defaultPortraitSize.first,
-                                    heightPx = defaultPortraitSize.second,
-                                )
+            EsquisseStationeryTheme {
+                WelcomeOnboardingScreen(
+                    inputProfile = onboardingState.inputProfile,
+                    onSelectInputProfile = { profile ->
+                        onboardingState = onboardingState.updatePreferences(inputProfile = profile)
+                    },
+                    onStart = {
+                        val chosen = onboardingState
+                        onboardingState = chosen.startSandbox()
+                        scope.launch {
+                            prefsStore.setOnboardingResult(
+                                completed = false,
+                                handedness = chosen.handedness,
+                                inputProfile = chosen.inputProfile,
+                            )
+                            val sheet = withContext(Dispatchers.IO) {
+                                repository.findFeuillet(activeCarnetId, activeFeuilletId)
+                                    ?: repository.ensureInitialFeuillet(
+                                        defaultCarnetTitle = defaultCarnetName,
+                                        defaultFeuilletTitle = defaultFeuilletName,
+                                        widthPx = defaultPortraitSize.first,
+                                        heightPx = defaultPortraitSize.second,
+                                    )
+                            }
+                            openFeuillet(sheet)
                         }
-                        openFeuillet(sheet)
-                    }
-                },
-                onSkip = {
-                    val skipped = onboardingState.skipWelcome()
-                    onboardingState = skipped
-                    scope.launch {
-                        prefsStore.setOnboardingResult(
-                            completed = true,
-                            handedness = skipped.handedness,
-                            inputProfile = skipped.inputProfile,
-                        )
-                        val sheet = withContext(Dispatchers.IO) {
-                            repository.findFeuillet(activeCarnetId, activeFeuilletId)
-                                ?: repository.ensureInitialFeuillet(
-                                    defaultCarnetTitle = defaultCarnetName,
-                                    defaultFeuilletTitle = defaultFeuilletName,
-                                    widthPx = defaultPortraitSize.first,
-                                    heightPx = defaultPortraitSize.second,
-                                )
+                    },
+                    onSkip = {
+                        val skipped = onboardingState.skipWelcome()
+                        onboardingState = skipped
+                        scope.launch {
+                            prefsStore.setOnboardingResult(
+                                completed = true,
+                                handedness = skipped.handedness,
+                                inputProfile = skipped.inputProfile,
+                            )
+                            val sheet = withContext(Dispatchers.IO) {
+                                repository.findFeuillet(activeCarnetId, activeFeuilletId)
+                                    ?: repository.ensureInitialFeuillet(
+                                        defaultCarnetTitle = defaultCarnetName,
+                                        defaultFeuilletTitle = defaultFeuilletName,
+                                        widthPx = defaultPortraitSize.first,
+                                        heightPx = defaultPortraitSize.second,
+                                    )
+                            }
+                            openFeuillet(sheet)
                         }
-                        openFeuillet(sheet)
-                    }
-                },
-            )
+                    },
+                )
+            }
         }
 
         AppRoute.GALLERY -> {
-            GalleryScreen(
+            EsquisseStationeryTheme {
+                GalleryScreen(
                 carnets = carnets,
                 selectedCarnetId = activeCarnetId,
                 thumbVersion = thumbVersion,
@@ -539,7 +542,8 @@ fun EsquisseApp(
                         reloadLibrary()
                     }
                 },
-            )
+                )
+            }
         }
 
         AppRoute.CANVAS -> {

@@ -63,6 +63,29 @@ class EsquisseThemeContrastTest {
     }
 
     @Test
+    fun lightSchemePairsAreReadable() {
+        val c = EsquisseStationeryLightColorScheme
+        listOf(
+            Triple("primary", c.onPrimary, c.primary),
+            Triple("primaryContainer", c.onPrimaryContainer, c.primaryContainer),
+            Triple("secondaryContainer", c.onSecondaryContainer, c.secondaryContainer),
+            Triple("tertiary", c.onTertiary, c.tertiary),
+            Triple("tertiaryContainer", c.onTertiaryContainer, c.tertiaryContainer),
+            Triple("surface", c.onSurface, c.surface),
+            Triple("surfaceVariant", c.onSurfaceVariant, c.surfaceVariant),
+            Triple("dialogue", c.onSurfaceVariant, c.surfaceContainerHigh),
+            Triple("menu", c.onSurface, c.surfaceContainer),
+            Triple("champ", c.onSurfaceVariant, c.surfaceContainerHighest),
+            Triple("bouton de dialogue", c.primary, c.surfaceContainerHigh),
+            Triple("erreur", c.error, c.surfaceContainerHigh),
+            Triple("onError", c.onError, c.error),
+            Triple("errorContainer", c.onErrorContainer, c.errorContainer),
+            Triple("inverse", c.inverseOnSurface, c.inverseSurface),
+        ).forEach { (name, front, back) -> check(name, front, back, 4.5f) }
+        check("outline", c.outline, c.surfaceContainerHigh, 3f)
+    }
+
+    @Test
     fun stationeryTextsAreReadable() {
         listOf(EsquisseColors.StationeryBg, EsquisseColors.StationerySurface, EsquisseColors.StationeryCard).forEach { back ->
             check("encre", EsquisseColors.StationeryInk, back, 4.5f)

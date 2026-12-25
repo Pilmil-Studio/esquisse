@@ -93,8 +93,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -832,6 +834,7 @@ fun GalleryScreen(
     if (pdfBusy) {
         AlertDialog(
             onDismissRequest = {},
+            containerColor = EsquisseColors.StationeryBg,
             confirmButton = {},
             text = { Text(stringResource(R.string.busy_pdf)) },
         )
@@ -1173,7 +1176,7 @@ private fun CarnetCoverCard(
                         color = titleColor,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
+                        maxLines = if (largeText()) 2 else 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
@@ -1306,7 +1309,7 @@ private fun FeuilletCard(
                         color = EsquisseColors.StationeryInk,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
-                        maxLines = 1,
+                        maxLines = if (largeText()) 2 else 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (branchLabel != null) {
@@ -1891,6 +1894,7 @@ private fun SheetReorderDialog(
     var rowPx by remember { mutableIntStateOf(1) }
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = EsquisseColors.StationeryBg,
         title = { Text(stringResource(R.string.sheet_reorder)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1911,6 +1915,7 @@ private fun SheetReorderDialog(
                             }
                             val upLabel = stringResource(R.string.sheet_move_up, sheet.meta.title)
                             val downLabel = stringResource(R.string.sheet_move_down, sheet.meta.title)
+                            val handleLabel = stringResource(R.string.layer_drag_named, sheet.meta.title)
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
@@ -1921,6 +1926,12 @@ private fun SheetReorderDialog(
                                     .onSizeChanged { rowPx = it.height }
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(if (dragging) EsquisseColors.StationeryBorder else Color.Transparent)
+                                    .semantics {
+                                        customActions = buildList {
+                                            if (index > 0) add(CustomAccessibilityAction(upLabel) { moveBy(-1); true })
+                                            if (index < order.lastIndex) add(CustomAccessibilityAction(downLabel) { moveBy(1); true })
+                                        }
+                                    }
                                     .pointerInput(sheet.meta.id) {
                                         detectDragGesturesAfterLongPress(
                                             onDragStart = { dragId = sheet.meta.id; dragDy = 0f },
@@ -1934,6 +1945,7 @@ private fun SheetReorderDialog(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .size(48.dp)
+                                        .semantics { contentDescription = handleLabel }
                                         .pointerInput(sheet.meta.id) {
                                             detectVerticalDragGestures(
                                                 onDragStart = { dragId = sheet.meta.id; dragDy = 0f },

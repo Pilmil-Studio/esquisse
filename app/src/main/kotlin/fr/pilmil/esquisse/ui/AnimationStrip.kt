@@ -11,9 +11,10 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -123,14 +124,14 @@ fun AnimationStrip(
                 }
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f).height(52.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 ) {
                     itemsIndexed(frames, key = { _, l -> l.id }) { idx, layer ->
                         val selected = idx == anim.currentIndex
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(width = 56.dp, height = 48.dp)
+                                .sizeIn(minWidth = 56.dp, minHeight = 48.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(if (selected) EsquisseColors.StudioSelectedBg else Color(0xFF3A3A40))
                                 .border(

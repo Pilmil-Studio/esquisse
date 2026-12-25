@@ -89,6 +89,46 @@ val EsquisseStudioDarkColorScheme: ColorScheme = darkColorScheme(
     surfaceContainerHighest = Color(0xFF333338),
 )
 
+/** Tous les rôles sont fixés : un rôle oublié reprendrait les teintes mauves de Material. */
+val EsquisseStationeryLightColorScheme: ColorScheme = lightColorScheme(
+    primary = EsquisseColors.StationeryAccentInk,
+    onPrimary = EsquisseColors.StationeryCard,
+    primaryContainer = Color(0xFFF4E4C8),
+    onPrimaryContainer = EsquisseColors.StationeryInk,
+    inversePrimary = EsquisseColors.StudioAccent,
+    secondary = EsquisseColors.StationeryAccentInk,
+    onSecondary = EsquisseColors.StationeryCard,
+    secondaryContainer = EsquisseColors.StationerySurface,
+    onSecondaryContainer = EsquisseColors.StationeryInk,
+    tertiary = EsquisseColors.StationeryMuted,
+    onTertiary = EsquisseColors.StationeryCard,
+    tertiaryContainer = EsquisseColors.StationeryBorder,
+    onTertiaryContainer = EsquisseColors.StationeryInk,
+    background = EsquisseColors.StationeryBg,
+    onBackground = EsquisseColors.StationeryInk,
+    surface = EsquisseColors.StationeryBg,
+    onSurface = EsquisseColors.StationeryInk,
+    surfaceVariant = EsquisseColors.StationerySurface,
+    onSurfaceVariant = EsquisseColors.StationeryMuted,
+    surfaceTint = EsquisseColors.StationerySurface,
+    inverseSurface = EsquisseColors.StudioInk,
+    inverseOnSurface = EsquisseColors.StationeryBg,
+    error = EsquisseColors.StationeryDanger,
+    onError = EsquisseColors.StationeryCard,
+    errorContainer = Color(0xFFF9DEDC),
+    onErrorContainer = Color(0xFF410E0B),
+    outline = EsquisseColors.StationeryMuted,
+    outlineVariant = EsquisseColors.StationeryBorder,
+    scrim = Color.Black,
+    surfaceBright = EsquisseColors.StationeryCard,
+    surfaceDim = Color(0xFFE3DFD6),
+    surfaceContainerLowest = EsquisseColors.StationeryCard,
+    surfaceContainerLow = EsquisseColors.StationeryBg,
+    surfaceContainer = EsquisseColors.StationerySurface,
+    surfaceContainerHigh = EsquisseColors.StationeryBg,
+    surfaceContainerHighest = Color(0xFFE5E1D8),
+)
+
 /** Ambiance « Studio neutre » : toile, Atelier, et leurs dialogues, menus et champs. Indépendante du thème du système. */
 @Composable
 fun EsquisseStudioTheme(content: @Composable () -> Unit) {
@@ -105,7 +145,7 @@ fun EsquisseStudioTheme(content: @Composable () -> Unit) {
 /** Ambiance claire de la galerie, pour un écran papier affiché par-dessus la toile. */
 @Composable
 fun EsquisseStationeryTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = lightColorScheme(), typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
+    MaterialTheme(colorScheme = EsquisseStationeryLightColorScheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
         CompositionLocalProvider(LocalContentColor provides EsquisseColors.StationeryInk, content = content)
     }
 }

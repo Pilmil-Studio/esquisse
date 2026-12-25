@@ -54,6 +54,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -306,10 +308,10 @@ fun SandboxPillsOverlay(
                     }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = onFinish, modifier = Modifier.heightIn(min = 40.dp)) {
+                    TextButton(onClick = onFinish, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(stringResource(R.string.sandbox_done), color = EsquisseColors.StudioAccent, fontSize = 13.sp)
                     }
-                    TextButton(onClick = onToggleHelp, modifier = Modifier.heightIn(min = 40.dp)) {
+                    TextButton(onClick = onToggleHelp, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(stringResource(R.string.sandbox_help), color = EsquisseColors.StudioPaperDefault, fontSize = 13.sp)
                     }
                 }
@@ -331,10 +333,14 @@ private fun GestureCheckPill(
         targetValue = if (checked) EsquisseColors.StudioAccent else EsquisseColors.StudioBorder,
         label = "pillBorder",
     )
+    val doneLabel = stringResource(R.string.guides_done)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier
+            .semantics(mergeDescendants = true) {
+                if (checked) stateDescription = doneLabel
+            }
             .clip(RoundedCornerShape(16.dp))
             .background(bg)
             .border(1.dp, borderColor, RoundedCornerShape(16.dp))
@@ -567,15 +573,14 @@ fun OnboardingTooltipsCard(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = stringResource(R.string.onboarding_tip_close),
-                    tint = EsquisseColors.StudioMutedLight,
-                    modifier = Modifier
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .clickable(role = Role.Button, onClick = onDismiss),
-                )
+                IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = stringResource(R.string.onboarding_tip_close),
+                        tint = EsquisseColors.StudioMutedLight,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
             Text(
                 text = stringResource(bodyId),
@@ -588,14 +593,17 @@ fun OnboardingTooltipsCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                TextButton(onClick = onOpenGuide) {
+                TextButton(onClick = onOpenGuide, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(
                         text = stringResource(R.string.onboarding_tip_open_guide),
                         color = EsquisseColors.StudioMutedLight,
                         fontSize = 12.sp,
                     )
                 }
-                TextButton(onClick = if (isLast) onDismiss else onNext) {
+                TextButton(
+                    onClick = if (isLast) onDismiss else onNext,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(
                         text = stringResource(if (isLast) R.string.onboarding_tip_close else R.string.onboarding_tip_next),
                         color = EsquisseColors.StudioAccent,

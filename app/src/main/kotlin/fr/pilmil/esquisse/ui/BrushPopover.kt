@@ -621,60 +621,102 @@ private fun BrushRowItem(
     modifier: Modifier = Modifier,
     previewContent: DrawScope.() -> Unit,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .semantics { selected = isSelected }
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (isSelected) Color(0x28FFD580) else Color.Transparent)
-            .border(
-                width = if (isSelected) 1.5.dp else 0.dp,
-                color = if (isSelected) EsquisseColors.StudioAccent else Color.Transparent,
-                shape = RoundedCornerShape(14.dp),
-            )
-            .combinedClickable(
-                role = Role.Button,
-                onClick = onClick,
-                onLongClick = onLongClick ?: onEdit,
-            )
-            .padding(start = 10.dp, end = if (onEdit == null) 10.dp else 0.dp),
-    ) {
-        Column(modifier = Modifier.weight(2f)) {
-            Text(
-                text = name,
-                color = if (isSelected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
-                fontSize = 13.sp,
-                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (badge != null) {
-                Text(
-                    text = badge,
-                    color = EsquisseColors.StudioAccent,
-                    fontSize = 11.sp,
-                )
-            }
-        }
-        Spacer(modifier = Modifier.width(8.dp))
-        Canvas(
-            modifier = Modifier
-                .weight(1f)
-                .height(28.dp),
-            onDraw = previewContent,
+    val rowModifier = modifier
+        .fillMaxWidth()
+        .heightIn(min = 48.dp)
+        .semantics { selected = isSelected }
+        .clip(RoundedCornerShape(14.dp))
+        .background(if (isSelected) Color(0x28FFD580) else Color.Transparent)
+        .border(
+            width = if (isSelected) 1.5.dp else 0.dp,
+            color = if (isSelected) EsquisseColors.StudioAccent else Color.Transparent,
+            shape = RoundedCornerShape(14.dp),
         )
-        if (onEdit != null) {
-            IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
-                Icon(
-                    Icons.Default.Tune,
-                    contentDescription = stringResource(R.string.brush_edit_named, name),
-                    tint = EsquisseColors.StudioMutedLight,
-                    modifier = Modifier.size(18.dp),
+        .combinedClickable(
+            role = Role.Button,
+            onClick = onClick,
+            onLongClick = onLongClick ?: onEdit,
+        )
+
+    if (largeText()) {
+        Column(
+            modifier = rowModifier.padding(
+                start = 10.dp,
+                end = 10.dp,
+                top = 6.dp,
+                bottom = if (onEdit == null) 6.dp else 2.dp,
+            ),
+        ) {
+            BrushRowLabel(name = name, isSelected = isSelected, badge = badge)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(28.dp),
+                    onDraw = previewContent,
                 )
+                if (onEdit != null) {
+                    BrushEditButton(name = name, onEdit = onEdit)
+                }
             }
         }
+    } else {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = rowModifier.padding(start = 10.dp, end = if (onEdit == null) 10.dp else 0.dp),
+        ) {
+            Column(modifier = Modifier.weight(2f)) {
+                BrushRowLabel(name = name, isSelected = isSelected, badge = badge)
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Canvas(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(28.dp),
+                onDraw = previewContent,
+            )
+            if (onEdit != null) {
+                BrushEditButton(name = name, onEdit = onEdit)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrushRowLabel(
+    name: String,
+    isSelected: Boolean,
+    badge: String?,
+) {
+    Text(
+        text = name,
+        color = if (isSelected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
+        fontSize = 13.sp,
+        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
+    if (badge != null) {
+        Text(
+            text = badge,
+            color = EsquisseColors.StudioAccent,
+            fontSize = 11.sp,
+        )
+    }
+}
+
+@Composable
+private fun BrushEditButton(name: String, onEdit: () -> Unit) {
+    IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
+        Icon(
+            Icons.Default.Tune,
+            contentDescription = stringResource(R.string.brush_edit_named, name),
+            tint = EsquisseColors.StudioMutedLight,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 

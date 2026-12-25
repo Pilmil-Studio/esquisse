@@ -21,8 +21,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
+import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.color.UserPalette
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.input.GestureArbiter
@@ -338,7 +340,11 @@ internal object PhoneScreenshotFixtures {
                         handedness = Handedness.RIGHT_HANDED,
                         stringPullDp = 0f,
                         quickShape = true,
-                        gestureProfiles = GestureProfiles.migrated(0f, PressureCurve.LINEAR),
+                        gestureProfiles = GestureProfiles.migrated(
+                            0f,
+                            PressureCurve.LINEAR,
+                            stringResource(R.string.ux_f_profile_default_name),
+                        ),
                         pressureAvailable = true,
                         onToggleStylusOnly = {},
                         onPalmThresholdChange = {},
