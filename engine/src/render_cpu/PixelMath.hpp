@@ -624,4 +624,92 @@ inline float dabDistance(const DabFrame& f, float dx, float dy) noexcept {
     return std::sqrt(u * u + v * v);
 }
 
+// --- Motif raccordable (0 = non, 1 = X et Y, 2 = X seul, 3 = Y seul) ------------------------------
+
+inline constexpr bool tileWrapsX(int mode) noexcept { return mode == 1 || mode == 2; }
+inline constexpr bool tileWrapsY(int mode) noexcept { return mode == 1 || mode == 3; }
+inline constexpr int sanitizeTileMode(int mode) noexcept { return (mode >= 1 && mode <= 3) ? mode : 0; }
+
+/// Indice ramené dans [0, size), y compris pour les valeurs négatives.
+inline constexpr int wrapIndex(int v, int size) noexcept {
+    const int m = v % size;
+    return m < 0 ? m + size : m;
+}
+
+/// Ajoute à `out` les copies d'un tampon décalées d'un nombre entier de toiles qui touchent la toile, sur les axes
+/// raccordés seulement (une copie, inchangée, sans raccord). `outIndex` reçoit l'indice du tampon d'origine.
+inline void appendWrappedDabs(const Dab& dab, std::uint32_t index, int canvasW, int canvasH, int mode,
+                              std::vector<Dab>& out, std::vector<std::uint32_t>& outIndex) {
+    if (!std::isfinite(dab.x) || !std::isfinite(dab.y) || !std::isfinite(dab.radius) || dab.radius <= 0.0f ||
+        canvasW <= 0 || canvasH <= 0) {
+        return;
+    }
+    const float reach = dabBoundsRadius(dab);
+    const auto span = [reach](float centre, int size, bool wraps, int& k0, int& k1) {
+        k0 = 0;
+        k1 = 0;
+        if (wraps) {
+            k0 = static_cast<int>(std::floor((centre - reach) / static_cast<float>(size)));
+            k1 = static_cast<int>(std::ceil((centre + reach) / static_cast<float>(size))) - 1;
+        }
+    };
+    int kx0 = 0, kx1 = 0, ky0 = 0, ky1 = 0;
+    span(dab.x, canvasW, tileWrapsX(mode), kx0, kx1);
+    span(dab.y, canvasH, tileWrapsY(mode), ky0, ky1);
+    for (int ky = ky0; ky <= ky1; ++ky) {
+        for (int kx = kx0; kx <= kx1; ++kx) {
+            Dab copy = dab;
+            copy.x -= static_cast<float>(kx) * static_cast<float>(canvasW);
+            copy.y -= static_cast<float>(ky) * static_cast<float>(canvasH);
+            out.push_back(copy);
+            outIndex.push_back(index);
+        }
+    }
+}
+
+// --- Pointes image --------------------------------------------------------------------------------
+
+inline constexpr int kMaxTipSide = 256;         // côté conservé en mémoire (64 Kio au plus par pointe)
+inline constexpr int kMaxTipInputSide = 1024;   // côté accepté à l'enregistrement
+
+struct BitmapTip {
+    int w = 0;
+    int h = 0;
+    std::vector<std::uint8_t> alpha;
+};
+
+/// Pointe prête à l'emploi, réduite par moyenne de blocs quand un côté dépasse kMaxTipSide. La pointe couvre toujours
+/// le carré du tampon : réduire un seul côté ne la déforme pas. Vide si les arguments sont invalides.
+inline BitmapTip makeBitmapTip(const std::uint8_t* alpha, int w, int h) {
+    BitmapTip tip;
+    if (alpha == nullptr || w <= 0 || h <= 0 || w > kMaxTipInputSide || h > kMaxTipInputSide) {
+        return tip;
+    }
+    tip.w = std::min(w, kMaxTipSide);
+    tip.h = std::min(h, kMaxTipSide);
+    if (tip.w == w && tip.h == h) {
+        tip.alpha.assign(alpha, alpha + static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
+        return tip;
+    }
+    tip.alpha.resize(static_cast<std::size_t>(tip.w) * static_cast<std::size_t>(tip.h));
+    for (int y = 0; y < tip.h; ++y) {
+        const int sy0 = y * h / tip.h;
+        const int sy1 = std::max(sy0 + 1, (y + 1) * h / tip.h);
+        for (int x = 0; x < tip.w; ++x) {
+            const int sx0 = x * w / tip.w;
+            const int sx1 = std::max(sx0 + 1, (x + 1) * w / tip.w);
+            std::uint32_t sum = 0;
+            for (int sy = sy0; sy < sy1; ++sy) {
+                for (int sx = sx0; sx < sx1; ++sx) {
+                    sum += alpha[static_cast<std::size_t>(sy) * static_cast<std::size_t>(w) + static_cast<std::size_t>(sx)];
+                }
+            }
+            const std::uint32_t n = static_cast<std::uint32_t>((sy1 - sy0) * (sx1 - sx0));
+            tip.alpha[static_cast<std::size_t>(y) * static_cast<std::size_t>(tip.w) + static_cast<std::size_t>(x)] =
+                static_cast<std::uint8_t>((sum + n / 2u) / n);
+        }
+    }
+    return tip;
+}
+
 } // namespace esquisse::pixel_math

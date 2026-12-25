@@ -16,7 +16,7 @@ namespace esquisse {
  * Conventions :
  * - below_, active_, above_ et screen_ sont en RGBA8 prémultiplié, origine en haut à gauche ;
  * - wet_ est un masque 16 bits pleine toile (en 8 bits, l'accumulation plafonnait sous l'opacité aux faibles flows) ;
- * - grainStrength de StrokeStyle est volontairement ignoré dans cette implémentation de référence.
+ * - le grain ancré au trait (GrainAnchor::Stroke) est volontairement ignoré ici, celui ancré à la toile est appliqué.
  */
 class CpuRenderBackend final : public RenderBackend {
 public:
@@ -59,6 +59,10 @@ public:
     void setSelectionActive(bool active) override;
     void setSelectionTile(int tx, int ty, const std::uint8_t* cov) override;
 
+    void setSelectionVeil(float alpha) override;
+    void setVeilTile(int tx, int ty, const std::uint8_t* cov) override;
+    void setVeilTransform(const float m[6]) override;
+
     bool liftedBegin(int originX, int originY, int texW, int texH, int texel) override;
     void liftedUploadRect(int x, int y, int w, int h, const std::uint8_t* rgba) override;
     void liftedSetTransform(const float m[6]) override;
@@ -79,14 +83,19 @@ public:
 
     static constexpr std::size_t kMaxWetTiles = 512;
 
-    bool registerBitmapTip(std::int32_t id, const std::uint8_t* alpha, int w, int h);
-    void unregisterBitmapTip(std::int32_t id);
-    void clearBitmapTips();
+    bool registerBitmapTip(std::int32_t id, const std::uint8_t* alpha, int w, int h) override;
+    void unregisterBitmapTip(std::int32_t id) override;
+    void clearBitmapTips() override;
 
-    void setExtendedBrushDynamics(const BrushParams& params, std::uint64_t seed = 0);
+    void setExtendedBrushDynamics(const BrushParams& params, std::uint64_t seed = 0) override;
 
-    void setCloneSource(float srcX, float srcY, int layerId, bool aligned);
-    void clearCloneSource();
+    void setCloneSource(float srcX, float srcY, int layerId, bool aligned) override;
+    void clearCloneSource() override;
+    // Pixels de la source (calque désigné ou composite visible, préparés par l'appelant). Dès qu'une tuile est fournie,
+    // elles remplacent l'instantané du calque actif ; une tuile non fournie est transparente.
+    void setCloneSourceTile(int tx, int ty, const std::uint8_t* pixels) override;
+    void clearCloneSourceTiles() override;
+    void setCloneActiveBrush(bool active) noexcept override { cloneBrush_ = active; }
     bool cloneOffset(float& x, float& y) const noexcept override {
         x = cloneOffsetX_;
         y = cloneOffsetY_;
@@ -97,18 +106,20 @@ public:
         cloneOffsetY_ = y;
         cloneOffsetSet_ = cloneActive_;
     }
-    bool hasCloneSource() const noexcept { return cloneActive_; }
-    void stampClone(const Dab* dabs, int n);
+    bool hasCloneSource() const noexcept override { return cloneActive_; }
+    void stampClone(const Dab* dabs, int n) override;
 
-    void setTileablePreview(bool enabled) noexcept { tileable_ = enabled; }
-    bool tileablePreview() const noexcept { return tileable_; }
+    void setTileablePreview(bool enabled) noexcept override { tileMode_ = enabled ? 1 : 0; }
+    bool tileablePreview() const noexcept override { return tileMode_ != 0; }
+    void setTileableMode(int mode) noexcept override { tileMode_ = pixel_math::sanitizeTileMode(mode); }
+    int tileableMode() const noexcept override { return tileMode_; }
 
-    void setActiveLayerId(int layerId) noexcept { activeLayerId_ = layerId; }
+    void setActiveLayerId(int layerId) noexcept override { activeLayerId_ = layerId; }
     float sampleWetPickup(int layerId, float x, float y, float radius,
-                          std::uint32_t* outPickedArgb = nullptr);
-    void touchWetTile(int layerId, int tx, int ty, float wetness, std::uint32_t pigmentArgb);
-    void dryWetTiles(float decayFactor);
-    void clearWetTiles();
+                          std::uint32_t* outPickedArgb = nullptr) override;
+    void touchWetTile(int layerId, int tx, int ty, float wetness, std::uint32_t pigmentArgb) override;
+    void dryWetTiles(float decayFactor) override;
+    void clearWetTiles() override;
     std::vector<WetTileState> exportWetTiles() const;
     std::vector<WetTileEntry> exportWetTileEntries() const override;
     void importWetTiles(const std::vector<WetTileState>& tiles);
@@ -137,12 +148,6 @@ private:
         int remainingPolls = 0;
     };
 
-    struct BitmapTip {
-        int w = 0;
-        int h = 0;
-        std::vector<std::uint8_t> alpha;
-    };
-
     static std::uint64_t makeWetTileKey(int layerId, int tx, int ty) noexcept;
     void evictOldestWetTileIfNeeded();
     float sampleBitmapTip(std::int32_t id, const Dab& dab, float dx, float dy) const noexcept;
@@ -152,11 +157,25 @@ private:
     void applyCloneToPixel(std::uint8_t* dstRgba, int x, int y, std::uint16_t wetU16) const noexcept;
 
     CanvasRect clipToCanvas(const CanvasRect& r) const noexcept;
+    bool wrapX() const noexcept { return pixel_math::tileWrapsX(tileMode_); }
+    bool wrapY() const noexcept { return pixel_math::tileWrapsY(tileMode_); }
+    // Indice de toile d'un indice brut : replié sur un axe raccordé, inchangé sinon.
+    int canvasX(int x) const noexcept { return wrapX() ? pixel_math::wrapIndex(x, canvasW_) : x; }
+    int canvasY(int y) const noexcept { return wrapY() ? pixel_math::wrapIndex(y, canvasH_) : y; }
+    // Rectangle brut d'un tampon, limité à la toile sur les axes non raccordés.
+    CanvasRect dabRect(const Dab& dab) const noexcept;
+    // Fixe le décalage source - tampon au premier tampon du clonage.
+    void latchCloneOffset(const Dab& first) noexcept;
+    // Couverture du voile au point de toile (cx, cy). bilinear : aperçu réduit ou transformation en cours.
+    float veilCoverage(double cx, double cy, bool bilinear) const noexcept;
     // Contenu soulevé échantillonné en (cx, cy) (coordonnées de toile continues) : RGBA prémultiplié, 0 hors texture.
     bool sampleLifted(double cx, double cy, std::uint8_t out[4]) const noexcept;
     std::vector<std::uint8_t>& compositeBuffer(Composite which) noexcept;
     // argb non nul : couleur du pixel à la place de celle du style (gigue de couleur).
     void applyWetToPixel(std::uint8_t* rgba, std::uint16_t wetU16, const std::uint32_t* argb = nullptr) const noexcept;
+    // Applique le trait en cours au pixel (x, y) : clonage, couleur de gigue ou couleur unie. Même calcul à la fusion et
+    // à l'affichage, pour que rien ne change au lever.
+    void applyStrokeToPixel(std::uint8_t* rgba, int x, int y, std::uint16_t wetU16) const noexcept;
     // Couverture de sélection au pixel (255 si la sélection n'est pas active, 0 si la tuile n'a pas été fournie).
     std::uint8_t selectionCoverage(int x, int y) const noexcept;
     std::uint16_t maskWet(std::uint16_t w, int x, int y) const noexcept;
@@ -208,11 +227,17 @@ private:
     int selTilesX_ = 0;
     std::unordered_map<int, std::vector<std::uint8_t>> selTiles_;
 
+    // Voile hors sélection (affichage seul) : couverture par tuile, indépendante de selTiles_.
+    float veilAlpha_ = 0.0f;
+    bool veilXform_ = false;
+    double veilInv_[6] = {1, 0, 0, 1, 0, 0};   // a', b', c', d', tx', ty' de M⁻¹
+    std::unordered_map<int, std::vector<std::uint8_t>> veilTiles_;
+
     PresentOptions options_{};
     StrokeStyle style_{};
 
     // Dynamique étendue & tampons bitmap
-    std::unordered_map<std::int32_t, BitmapTip> bitmapTips_;
+    std::unordered_map<std::int32_t, pixel_math::BitmapTip> bitmapTips_;
     std::int32_t bitmapTipId_ = -1;
     float contourNoise_ = 0.0f;
     std::int32_t dualTipShape_ = -1;
@@ -232,6 +257,8 @@ private:
 
     // Tampon de clonage
     bool cloneActive_ = false;
+    bool cloneBrush_ = true;      // false : la source reste définie mais la brosse du trait ne clone pas
+    bool cloneStroke_ = false;    // le trait en cours clone (fixé à beginStroke)
     float cloneSrcX_ = 0.0f;
     float cloneSrcY_ = 0.0f;
     int cloneLayerId_ = -1;
@@ -239,10 +266,12 @@ private:
     bool cloneOffsetSet_ = false;
     float cloneOffsetX_ = 0.0f;
     float cloneOffsetY_ = 0.0f;
-    std::vector<std::uint8_t> cloneSnapshot_;
+    std::vector<std::uint8_t> cloneSnapshot_;   // calque actif au début du trait, sans tuiles fournies
+    bool cloneTilesProvided_ = false;
+    std::unordered_map<int, std::vector<std::uint8_t>> cloneTiles_;
 
-    // Répétition sans couture
-    bool tileable_ = false;
+    // Motif raccordable : 0 = non, 1 = X et Y, 2 = X seul, 3 = Y seul
+    int tileMode_ = 0;
 
     int readbackLatency_ = 0;
     ReadbackTicket nextTicket_ = 1;

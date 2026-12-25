@@ -30,6 +30,9 @@ constexpr int kPboRingSize = 8;   // taille par défaut ; le profil d'appareil l
 constexpr int kPboRingMin = 4;
 constexpr int kPboRingMax = 32;
 constexpr std::size_t kInitialInstanceCapacity = 4096;
+// Pointes image gardées en texture (64 Kio au plus chacune) ; au-delà, la moins récemment utilisée cède sa place et sera
+// renvoyée depuis la RAM au besoin.
+constexpr int kMaxTipTextures = 8;
 
 static_assert(offsetof(Dab, x) == 0, "Dab::x doit être à l'offset 0");
 static_assert(offsetof(Dab, y) == sizeof(float), "Dab::y doit suivre Dab::x");
@@ -144,12 +147,26 @@ float computeViewZoom(const float* view, int canvasW, int canvasH) noexcept {
     return std::min(sx, sy);
 }
 
-GLuint compileShader(GLenum type, const char* source) noexcept {
+// source : morceaux terminés par nullptr. defines (facultatif) est inséré juste après la ligne #version.
+GLuint compileShader(GLenum type, const char* const* source, const char* defines) noexcept {
     const GLuint shader = glCreateShader(type);
     if (shader == 0) {
         return 0;
     }
-    glShaderSource(shader, 1, &source, nullptr);
+    std::vector<const char*> parts;
+    std::vector<GLint> lengths;   // négatif : chaîne terminée par un zéro
+    const char* body = std::strchr(source[0], '\n') + 1;
+    parts.push_back(source[0]);
+    lengths.push_back(static_cast<GLint>(body - source[0]));
+    parts.push_back(defines != nullptr ? defines : "");
+    lengths.push_back(-1);
+    parts.push_back(body);
+    lengths.push_back(-1);
+    for (const char* const* chunk = source + 1; *chunk != nullptr; ++chunk) {
+        parts.push_back(*chunk);
+        lengths.push_back(-1);
+    }
+    glShaderSource(shader, static_cast<GLsizei>(parts.size()), parts.data(), lengths.data());
     glCompileShader(shader);
     GLint compiled = GL_FALSE;
     glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
@@ -169,12 +186,12 @@ GLuint compileShader(GLenum type, const char* source) noexcept {
     return shader;
 }
 
-GLuint linkProgram(const char* vertSrc, const char* fragSrc) noexcept {
-    const GLuint vs = compileShader(GL_VERTEX_SHADER, vertSrc);
+GLuint linkProgram(const char* const* vertSrc, const char* const* fragSrc, const char* defines = nullptr) noexcept {
+    const GLuint vs = compileShader(GL_VERTEX_SHADER, vertSrc, defines);
     if (vs == 0) {
         return 0;
     }
-    const GLuint fs = compileShader(GL_FRAGMENT_SHADER, fragSrc);
+    const GLuint fs = compileShader(GL_FRAGMENT_SHADER, fragSrc, defines);
     if (fs == 0) {
         glDeleteShader(vs);
         return 0;
@@ -259,9 +276,24 @@ public:
     void clearWet(const CanvasRect& r) override;
     void commitWet(const CanvasRect& r) override;
 
+    void restartStrokeDabCounter() noexcept override { strokeDabCounter_ = 0; }
+
+    bool registerBitmapTip(std::int32_t id, const std::uint8_t* alpha, int w, int h) override;
+    void unregisterBitmapTip(std::int32_t id) override;
+    void clearBitmapTips() override;
     void setExtendedBrushDynamics(const BrushParams& params, std::uint64_t seed) override;
+
+    void setTileablePreview(bool enabled) noexcept override { tileMode_ = enabled ? 1 : 0; }
+    bool tileablePreview() const noexcept override { return tileMode_ != 0; }
+    void setTileableMode(int mode) noexcept override { tileMode_ = pixel_math::sanitizeTileMode(mode); }
+    int tileableMode() const noexcept override { return tileMode_; }
+
     void setCloneSource(float srcX, float srcY, int layerId, bool aligned) override;
     void clearCloneSource() override;
+    void setCloneSourceTile(int tx, int ty, const std::uint8_t* pixels) override;
+    void clearCloneSourceTiles() override;
+    void setCloneActiveBrush(bool active) noexcept override { cloneBrush_ = active; }
+    void stampClone(const Dab* dabs, int n) override;
     bool cloneOffset(float& x, float& y) const noexcept override {
         x = cloneOffsetX_;
         y = cloneOffsetY_;
@@ -349,6 +381,71 @@ private:
         std::vector<std::uint8_t> cpuPixels;
     };
 
+    // Emplacements d'uniformes de la dynamique étendue (programmes compilés avec ESQ_EXTENDED seulement).
+    struct DynamicsLocs {
+        GLint seed16 = -1, contourNoise = -1, hasTip = -1, tipTex = -1, dualShape = -1, dualScale = -1, dualStrength = -1;
+    };
+    struct CloneLocs {
+        GLint tex = -1, offset = -1, wrap = -1;
+    };
+    struct StampProgram {
+        GLuint prog = 0;
+        GLint canvasSize = -1, hardness = -1, grainStrength = -1, paperTex = -1, colourPass = -1;
+        GLint jitterOn = -1, baseColour = -1, jitterAmp = -1;
+        DynamicsLocs dyn;
+    };
+    struct DabsProgram {
+        GLuint prog = 0;
+        GLint canvasSize = -1, view = -1, viewportSize = -1, hardness = -1, opacity = -1, grainStrength = -1;
+        GLint paperTex = -1, grayscale = -1, clipBaseTex = -1, activeClipped = -1, hasClipBaseTex = -1;
+        GLint hasSel = -1, selTex = -1, jitterOn = -1, baseColour = -1, jitterAmp = -1, clone = -1;
+        CloneLocs cloneLocs;
+        DynamicsLocs dyn;
+    };
+    // Trait en cours lu par l'affichage et le mode final (kGlslApplyWet).
+    struct StrokeSourceLocs {
+        GLint source = -1, wetColTex = -1;
+        CloneLocs clone;
+    };
+    struct TipEntry {
+        pixel_math::BitmapTip tip;   // gardée en RAM : survit à la perte du contexte GL
+        GLuint tex = 0;
+        std::uint64_t lastUse = 0;
+    };
+
+    static DynamicsLocs dynamicsLocs(GLuint prog) noexcept;
+    static CloneLocs cloneLocs(GLuint prog) noexcept;
+    static StrokeSourceLocs strokeSourceLocs(GLuint prog) noexcept;
+    static bool linkStampProgram(StampProgram& p, const char* defines) noexcept;
+    static bool linkDabsProgram(DabsProgram& p, const char* defines) noexcept;
+    bool dualTipOn() const noexcept { return dualTipShape_ >= 0 && dualTipStrength_ > 0.0f; }
+    // true si la brosse demande la dynamique étendue et que ses programmes sont prêts (compilés au premier besoin).
+    bool useExtendedPrograms() noexcept;
+    // Uniformes de la dynamique étendue ; lie la pointe image sur l'unité donnée.
+    void applyDynamics(const DynamicsLocs& locs, int tipUnit) noexcept;
+    void applyClone(const CloneLocs& locs, int unit, float offsetX, float offsetY) const noexcept;
+    GLuint tipTexture(std::int32_t id) noexcept;
+    void deleteRetiredTips() noexcept;
+    // Envoie les tampons (et leurs copies raccordées) comme instances ; renvoie leur nombre.
+    // firstIndex : indice du premier tampon dans le trait ; tous à 0 si provisional.
+    int uploadDabs(const Dab* dabs, int n, bool withIndex, std::uint32_t firstIndex, bool provisional) noexcept;
+    void drawDabs(int n, bool withIndex) noexcept;
+
+    bool wrapX() const noexcept { return pixel_math::tileWrapsX(tileMode_); }
+    bool wrapY() const noexcept { return pixel_math::tileWrapsY(tileMode_); }
+    // Découpe un rectangle brut aux bords de la toile sur les axes raccordés : fn(rectangle de toile, x brut, y brut).
+    template <typename Fn>
+    void forEachWrappedPiece(const CanvasRect& raw, Fn&& fn) const;
+
+    // Le trait en cours clone, mais sa source n'a pas pu être allouée : il ne dépose rien (plutôt qu'un aplat).
+    bool cloneSourceMissing() const noexcept { return cloneStroke_ && !cloneSnapshotValid_; }
+    int strokeSource() const noexcept;
+    void bindStrokeSource(const StrokeSourceLocs& locs, int unit) noexcept;
+    bool ensureCloneTexture() noexcept;
+    void latchCloneOffset(const Dab& first) noexcept;
+    static void uploadRgbaTile(GLuint tex, const CanvasRect& clipped, const std::uint8_t* pixels) noexcept;
+    static void clearFboRect(GLuint fbo, const CanvasRect& r) noexcept;
+
     CanvasRect clipToCanvas(const CanvasRect& r) const noexcept;
     void probeCapabilities(bool& tryHalfFloat) noexcept;
     bool createPrograms() noexcept;
@@ -363,7 +460,6 @@ private:
     bool ensureFinalTileTarget() noexcept;
     void clearFboZero(GLuint fbo) noexcept;
     void updateCanvasSamplingFilter(GLint filter) noexcept;
-    void uploadDabInstances(const Dab* dabs, int n) noexcept;
     void blendTileOntoFbo(GLuint targetFbo, int dstW, int dstH, int dstX, int dstY,
                           int copyW, int copyH, int localX, int localY,
                           const std::uint8_t* pixels, float opacity, BlendMode mode,
@@ -442,7 +538,30 @@ private:
     GLuint wetColFbo_ = 0;
     bool colourJitter_ = false;
     float jitterAmp_[3] = {0.0f, 0.0f, 0.0f};
-    // Clonage : instantané du calque actif pris au début du trait (une seule texture, réutilisée d'un trait à l'autre).
+    // Pointes image, seconde pointe, bruit de contour.
+    std::unordered_map<std::int32_t, TipEntry> tips_;
+    std::vector<GLuint> retiredTips_;   // textures remplacées, supprimées au prochain tracé (contexte GL courant)
+    std::uint64_t tipUseSeq_ = 0;
+    std::int32_t bitmapTipId_ = -1;
+    float contourNoise_ = 0.0f;
+    std::int32_t dualTipShape_ = -1;
+    float dualTipScale_ = 1.0f;
+    float dualTipStrength_ = 0.0f;
+    std::uint32_t strokeSeed16_ = 0;
+    std::uint32_t strokeDabCounter_ = 0;
+    bool extendedFailed_ = false;       // variante refusée par le pilote : trait sans dynamique étendue
+
+    // Motif raccordable : 0 = non, 1 = X et Y, 2 = X seul, 3 = Y seul.
+    int tileMode_ = 0;
+    std::vector<Dab> dabScratch_;
+    std::vector<std::uint32_t> dabIndexScratch_;
+
+    // Clonage : une seule texture pleine toile, allouée tant qu'une source est active. Contient les tuiles fournies par
+    // le moteur (calque désigné ou composite visible), sinon un instantané du calque actif pris au début du trait.
+    bool cloneBrush_ = true;
+    bool cloneStroke_ = false;
+    bool cloneTilesProvided_ = false;
+    std::vector<bool> cloneTileFilled_; // tuiles non vides dans cloneTex_ ; vide : texture à remettre à zéro
     GLuint cloneTex_ = 0;
     GLuint cloneFbo_ = 0;
     bool cloneActive_ = false;
@@ -477,7 +596,6 @@ private:
     GLint finBegHasSelLoc_ = -1, finBegSelTexLoc_ = -1;
     GLint dirHasSelLoc_ = -1, dirSelTexLoc_ = -1;
     GLint presCanHasSelLoc_ = -1, presCanSelTexLoc_ = -1;
-    GLint presDabsHasSelLoc_ = -1, presDabsSelTexLoc_ = -1;
 
     // Voile hors sélection : couverture R8 pleine toile propre au voile (allouée seulement tant qu'il est actif), lue par
     // texelFetch dans present(). veilXform_ : la couverture suit une transformation affine (inverse dans veilInv_).
@@ -539,6 +657,7 @@ private:
     GLuint vao_ = 0;
     GLuint quadVbo_ = 0;
     GLuint instanceVbo_ = 0;
+    GLuint dabIndexVbo_ = 0;   // indice de tampon par instance, programmes étendus seulement
     std::size_t instanceCapacity_ = 0;
 
     // Anneau de 8 PBO pour la relecture asynchrone
@@ -552,17 +671,11 @@ private:
     ReadbackTicket nextTicket_ = 1;
 
     // Programmes et emplacements d'uniformes
-    GLuint stampWetProg_ = 0;
-    GLint stampWetCanvasSizeLoc_ = -1;
-    GLint stampWetHardnessLoc_ = -1;
-    GLint stampWetGrainStrengthLoc_ = -1;
-    GLint stampWetPaperTexLoc_ = -1;
-    GLint stampWetColourPassLoc_ = -1;
-    GLint stampWetJitterOnLoc_ = -1;
-    GLint stampWetBaseColourLoc_ = -1;
-    GLint stampWetJitterAmpLoc_ = -1;
+    StampProgram stampWet_;
+    StampProgram stampWetExt_;
     GLint commitWetColTexLoc_ = -1, commitWetHasColLoc_ = -1;
-    GLint commitWetCloneLoc_ = -1, commitWetCloneTexLoc_ = -1, commitWetCloneOffsetLoc_ = -1;
+    GLint commitWetCloneLoc_ = -1;
+    CloneLocs commitWetCloneLocs_;
     GLint commitPigColTexLoc_ = -1, commitPigHasColLoc_ = -1;
 
     GLuint commitWetProg_ = 0;
@@ -624,6 +737,7 @@ private:
     GLint finBegActiveClippedLoc_ = -1;
     GLint finBegHasClipBaseTexLoc_ = -1;
     GLint finBegStageLoc_ = -1;
+    StrokeSourceLocs finBegStrokeSrc_;
     GLint finBegMaskTargetLoc_ = -1;
     GLint finBegMaskedTexLoc_ = -1;
 
@@ -636,7 +750,7 @@ private:
     GLint dirDstOriginLoc_ = -1;
     GLint dirSrcOriginLoc_ = -1;
     GLint dirSrcSizeLoc_ = -1;
-    GLint dirCanvasSizeILoc_ = -1;
+    GLint dirWrapShiftLoc_ = -1;
     GLint dirDabCenterLoc_ = -1;
     GLint dirRadiusLoc_ = -1;
     GLint dirFrameLoc_ = -1;
@@ -678,6 +792,7 @@ private:
     GLint presCanActiveClippedLoc_ = -1;
     GLint presCanHasClipBaseTexLoc_ = -1;
     GLint presCanFinalModeLoc_ = -1;
+    StrokeSourceLocs presCanStrokeSrc_;
     GLint presCanMaskTargetLoc_ = -1;
     GLint presCanMaskedTexLoc_ = -1;
     GLint presCanGrayscaleLoc_ = -1;
@@ -694,19 +809,8 @@ private:
     GLint presCanLiftInvLoc_ = -1;
     GLint presCanLiftInvTLoc_ = -1;
 
-    GLuint presentDabsProg_ = 0;
-    GLint presDabsCanvasSizeLoc_ = -1;
-    GLint presDabsViewLoc_ = -1;
-    GLint presDabsViewportSizeLoc_ = -1;
-    GLint presDabsHardnessLoc_ = -1;
-    GLint presDabsOpacityLoc_ = -1;
-    GLint presDabsColorLoc_ = -1;
-    GLint presDabsGrainStrengthLoc_ = -1;
-    GLint presDabsPaperTexLoc_ = -1;
-    GLint presDabsGrayscaleLoc_ = -1;
-    GLint presDabsClipBaseTexLoc_ = -1;
-    GLint presDabsActiveClippedLoc_ = -1;
-    GLint presDabsHasClipBaseTexLoc_ = -1;
+    DabsProgram presentDabs_;
+    DabsProgram presentDabsExt_;
 };
 
 CanvasRect GlesRenderBackendImpl::clipToCanvas(const CanvasRect& r) const noexcept {
@@ -746,8 +850,95 @@ void GlesRenderBackendImpl::probeCapabilities(bool& tryHalfFloat) noexcept {
     tryHalfFloat = hasHalfFloatExt;
 }
 
+GlesRenderBackendImpl::DynamicsLocs GlesRenderBackendImpl::dynamicsLocs(GLuint prog) noexcept {
+    DynamicsLocs l;
+    l.seed16 = glGetUniformLocation(prog, "uSeed16");
+    l.contourNoise = glGetUniformLocation(prog, "uContourNoise");
+    l.hasTip = glGetUniformLocation(prog, "uHasTip");
+    l.tipTex = glGetUniformLocation(prog, "uTipTex");
+    l.dualShape = glGetUniformLocation(prog, "uDualShape");
+    l.dualScale = glGetUniformLocation(prog, "uDualScale");
+    l.dualStrength = glGetUniformLocation(prog, "uDualStrength");
+    return l;
+}
+
+GlesRenderBackendImpl::CloneLocs GlesRenderBackendImpl::cloneLocs(GLuint prog) noexcept {
+    CloneLocs l;
+    l.tex = glGetUniformLocation(prog, "uCloneTex");
+    l.offset = glGetUniformLocation(prog, "uCloneOffset");
+    l.wrap = glGetUniformLocation(prog, "uCloneWrap");
+    return l;
+}
+
+GlesRenderBackendImpl::StrokeSourceLocs GlesRenderBackendImpl::strokeSourceLocs(GLuint prog) noexcept {
+    StrokeSourceLocs l;
+    l.source = glGetUniformLocation(prog, "uStrokeSource");
+    l.wetColTex = glGetUniformLocation(prog, "uWetColTex");
+    l.clone = cloneLocs(prog);
+    return l;
+}
+
+bool GlesRenderBackendImpl::linkStampProgram(StampProgram& p, const char* defines) noexcept {
+    p.prog = linkProgram(gles_shaders::kStampWetVert, gles_shaders::kStampWetFrag, defines);
+    if (p.prog == 0) {
+        return false;
+    }
+    p.canvasSize = glGetUniformLocation(p.prog, "uCanvasSize");
+    p.hardness = glGetUniformLocation(p.prog, "uHardness");
+    p.grainStrength = glGetUniformLocation(p.prog, "uGrainStrength");
+    p.paperTex = glGetUniformLocation(p.prog, "uPaperTex");
+    p.colourPass = glGetUniformLocation(p.prog, "uColourPass");
+    p.jitterOn = glGetUniformLocation(p.prog, "uJitterOn");
+    p.baseColour = glGetUniformLocation(p.prog, "uBaseColour");
+    p.jitterAmp = glGetUniformLocation(p.prog, "uJitterAmp");
+    p.dyn = dynamicsLocs(p.prog);
+    return true;
+}
+
+bool GlesRenderBackendImpl::linkDabsProgram(DabsProgram& p, const char* defines) noexcept {
+    p.prog = linkProgram(gles_shaders::kPresentDabsVert, gles_shaders::kPresentDabsFrag, defines);
+    if (p.prog == 0) {
+        return false;
+    }
+    p.canvasSize = glGetUniformLocation(p.prog, "uCanvasSize");
+    p.view = glGetUniformLocation(p.prog, "uView");
+    p.viewportSize = glGetUniformLocation(p.prog, "uViewportSize");
+    p.hardness = glGetUniformLocation(p.prog, "uHardness");
+    p.opacity = glGetUniformLocation(p.prog, "uOpacity");
+    p.grainStrength = glGetUniformLocation(p.prog, "uGrainStrength");
+    p.paperTex = glGetUniformLocation(p.prog, "uPaperTex");
+    p.grayscale = glGetUniformLocation(p.prog, "uGrayscale");
+    p.clipBaseTex = glGetUniformLocation(p.prog, "uClipBaseTex");
+    p.activeClipped = glGetUniformLocation(p.prog, "uActiveClipped");
+    p.hasClipBaseTex = glGetUniformLocation(p.prog, "uHasClipBaseTex");
+    p.hasSel = glGetUniformLocation(p.prog, "uHasSel");
+    p.selTex = glGetUniformLocation(p.prog, "uSelTex");
+    p.jitterOn = glGetUniformLocation(p.prog, "uJitterOn");
+    p.baseColour = glGetUniformLocation(p.prog, "uBaseColour");
+    p.jitterAmp = glGetUniformLocation(p.prog, "uJitterAmp");
+    p.clone = glGetUniformLocation(p.prog, "uClone");
+    p.cloneLocs = cloneLocs(p.prog);
+    p.dyn = dynamicsLocs(p.prog);
+    return true;
+}
+
+bool GlesRenderBackendImpl::useExtendedPrograms() noexcept {
+    const bool wanted = contourNoise_ > 0.0f || dualTipOn() || tips_.count(bitmapTipId_) != 0u;
+    if (!wanted || !ready_ || extendedFailed_) {
+        return false;
+    }
+    if (stampWetExt_.prog != 0 && presentDabsExt_.prog != 0) {
+        return true;
+    }
+    constexpr const char* kDefines = "#define ESQ_EXTENDED 1\n";
+    if (!linkStampProgram(stampWetExt_, kDefines) || !linkDabsProgram(presentDabsExt_, kDefines)) {
+        extendedFailed_ = true;
+        return false;
+    }
+    return true;
+}
+
 bool GlesRenderBackendImpl::createPrograms() noexcept {
-    stampWetProg_ = linkProgram(gles_shaders::kStampWetVert, gles_shaders::kStampWetFrag);
     commitWetProg_ = linkProgram(gles_shaders::kCanvasRectVert, gles_shaders::kCommitWetFrag);
     commitWetPigmentProg_ = linkProgram(gles_shaders::kCanvasRectVert, gles_shaders::kCommitWetPigmentFrag);
     compositeNormalProg_ = linkProgram(gles_shaders::kCanvasRectVert, gles_shaders::kCompositeNormalFrag);
@@ -755,27 +946,17 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     finalBeginProg_ = linkProgram(gles_shaders::kCanvasRectVert, gles_shaders::kFinalBeginFrag);
     stampDirectProg_ = linkProgram(gles_shaders::kCanvasRectVert, gles_shaders::kStampDirectFrag);
     presentCanvasProg_ = linkProgram(gles_shaders::kPresentCanvasVert, gles_shaders::kPresentCanvasFrag);
-    presentDabsProg_ = linkProgram(gles_shaders::kPresentDabsVert, gles_shaders::kPresentDabsFrag);
 
-    if (!stampWetProg_ || !commitWetProg_ || !commitWetPigmentProg_ || !compositeNormalProg_ ||
+    if (!linkStampProgram(stampWet_, nullptr) || !linkDabsProgram(presentDabs_, nullptr) || !commitWetProg_ || !commitWetPigmentProg_ || !compositeNormalProg_ ||
         !compositeBlendProg_ || !finalBeginProg_ || !stampDirectProg_ ||
-        !presentCanvasProg_ || !presentDabsProg_) {
+        !presentCanvasProg_) {
         return false;
     }
 
-    stampWetCanvasSizeLoc_ = glGetUniformLocation(stampWetProg_, "uCanvasSize");
-    stampWetHardnessLoc_ = glGetUniformLocation(stampWetProg_, "uHardness");
-    stampWetGrainStrengthLoc_ = glGetUniformLocation(stampWetProg_, "uGrainStrength");
-    stampWetPaperTexLoc_ = glGetUniformLocation(stampWetProg_, "uPaperTex");
-    stampWetColourPassLoc_ = glGetUniformLocation(stampWetProg_, "uColourPass");
-    stampWetJitterOnLoc_ = glGetUniformLocation(stampWetProg_, "uJitterOn");
-    stampWetBaseColourLoc_ = glGetUniformLocation(stampWetProg_, "uBaseColour");
-    stampWetJitterAmpLoc_ = glGetUniformLocation(stampWetProg_, "uJitterAmp");
     commitWetColTexLoc_ = glGetUniformLocation(commitWetProg_, "uWetColTex");
     commitWetHasColLoc_ = glGetUniformLocation(commitWetProg_, "uHasWetCol");
     commitWetCloneLoc_ = glGetUniformLocation(commitWetProg_, "uClone");
-    commitWetCloneTexLoc_ = glGetUniformLocation(commitWetProg_, "uCloneTex");
-    commitWetCloneOffsetLoc_ = glGetUniformLocation(commitWetProg_, "uCloneOffset");
+    commitWetCloneLocs_ = cloneLocs(commitWetProg_);
     commitPigColTexLoc_ = glGetUniformLocation(commitWetPigmentProg_, "uWetColTex");
     commitPigHasColLoc_ = glGetUniformLocation(commitWetPigmentProg_, "uHasWetCol");
 
@@ -832,6 +1013,8 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     finBegActiveOpacityLoc_ = glGetUniformLocation(finalBeginProg_, "uActiveOpacity");
     finBegActiveClippedLoc_ = glGetUniformLocation(finalBeginProg_, "uActiveClipped");
     finBegHasClipBaseTexLoc_ = glGetUniformLocation(finalBeginProg_, "uHasClipBaseTex");
+    finBegStrokeSrc_ = strokeSourceLocs(finalBeginProg_);
+    presCanStrokeSrc_ = strokeSourceLocs(presentCanvasProg_);
     finBegStageLoc_ = glGetUniformLocation(finalBeginProg_, "uStage");
     finBegMaskTargetLoc_ = glGetUniformLocation(finalBeginProg_, "uMaskTarget");
     finBegMaskedTexLoc_ = glGetUniformLocation(finalBeginProg_, "uMaskedLayerTex");
@@ -844,7 +1027,7 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     dirDstOriginLoc_ = glGetUniformLocation(stampDirectProg_, "uDstOrigin");
     dirSrcOriginLoc_ = glGetUniformLocation(stampDirectProg_, "uSrcOrigin");
     dirSrcSizeLoc_ = glGetUniformLocation(stampDirectProg_, "uSrcSize");
-    dirCanvasSizeILoc_ = glGetUniformLocation(stampDirectProg_, "uCanvasSizeI");
+    dirWrapShiftLoc_ = glGetUniformLocation(stampDirectProg_, "uWrapShift");
     dirDabCenterLoc_ = glGetUniformLocation(stampDirectProg_, "uDabCenter");
     dirRadiusLoc_ = glGetUniformLocation(stampDirectProg_, "uRadius");
     dirFrameLoc_ = glGetUniformLocation(stampDirectProg_, "uFrame");
@@ -890,15 +1073,6 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     presCanLiftInvLoc_ = glGetUniformLocation(presentCanvasProg_, "uLiftInv");
     presCanLiftInvTLoc_ = glGetUniformLocation(presentCanvasProg_, "uLiftInvT");
 
-    presDabsViewLoc_ = glGetUniformLocation(presentDabsProg_, "uView");
-    presDabsViewportSizeLoc_ = glGetUniformLocation(presentDabsProg_, "uViewportSize");
-    presDabsHardnessLoc_ = glGetUniformLocation(presentDabsProg_, "uHardness");
-    presDabsOpacityLoc_ = glGetUniformLocation(presentDabsProg_, "uOpacity");
-    presDabsColorLoc_ = glGetUniformLocation(presentDabsProg_, "uColor");
-    presDabsGrainStrengthLoc_ = glGetUniformLocation(presentDabsProg_, "uGrainStrength");
-    presDabsPaperTexLoc_ = glGetUniformLocation(presentDabsProg_, "uPaperTex");
-    presDabsGrayscaleLoc_ = glGetUniformLocation(presentDabsProg_, "uGrayscale");
-    presDabsCanvasSizeLoc_ = glGetUniformLocation(presentDabsProg_, "uCanvasSize");
 
     commitWetHasSelLoc_ = glGetUniformLocation(commitWetProg_, "uHasSel");
     commitWetSelTexLoc_ = glGetUniformLocation(commitWetProg_, "uSelTex");
@@ -915,11 +1089,6 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     presCanVeilAlphaLoc_ = glGetUniformLocation(presentCanvasProg_, "uVeilAlpha");
     presCanVeilInvLoc_ = glGetUniformLocation(presentCanvasProg_, "uVeilInv");
     presCanVeilInvTLoc_ = glGetUniformLocation(presentCanvasProg_, "uVeilInvT");
-    presDabsClipBaseTexLoc_ = glGetUniformLocation(presentDabsProg_, "uClipBaseTex");
-    presDabsActiveClippedLoc_ = glGetUniformLocation(presentDabsProg_, "uActiveClipped");
-    presDabsHasClipBaseTexLoc_ = glGetUniformLocation(presentDabsProg_, "uHasClipBaseTex");
-    presDabsHasSelLoc_ = glGetUniformLocation(presentDabsProg_, "uHasSel");
-    presDabsSelTexLoc_ = glGetUniformLocation(presentDabsProg_, "uSelTex");
 
     // Facultatif : sans ce programme, le moteur retombe sur l'affichage sans isolation de groupe.
     groupPassProg_ = linkProgram(gles_shaders::kCanvasRectVert, gles_shaders::kGroupPassThroughFrag);
@@ -946,7 +1115,8 @@ void GlesRenderBackendImpl::destroyPrograms() noexcept {
             p = 0;
         }
     };
-    delProg(stampWetProg_);
+    delProg(stampWet_.prog);
+    delProg(stampWetExt_.prog);
     delProg(commitWetProg_);
     delProg(commitWetPigmentProg_);
     delProg(compositeNormalProg_);
@@ -955,14 +1125,17 @@ void GlesRenderBackendImpl::destroyPrograms() noexcept {
     delProg(groupPassProg_);
     delProg(stampDirectProg_);
     delProg(presentCanvasProg_);
-    delProg(presentDabsProg_);
+    delProg(presentDabs_.prog);
+    delProg(presentDabsExt_.prog);
+    extendedFailed_ = false;
 }
 
 bool GlesRenderBackendImpl::createGeometry() noexcept {
     glGenVertexArrays(1, &vao_);
     glGenBuffers(1, &quadVbo_);
     glGenBuffers(1, &instanceVbo_);
-    if (!vao_ || !quadVbo_ || !instanceVbo_) {
+    glGenBuffers(1, &dabIndexVbo_);
+    if (!vao_ || !quadVbo_ || !instanceVbo_ || !dabIndexVbo_) {
         return false;
     }
 
@@ -1000,6 +1173,10 @@ bool GlesRenderBackendImpl::createGeometry() noexcept {
     glVertexAttribPointer(4, 3, GL_BYTE, GL_TRUE, static_cast<GLsizei>(sizeof(Dab)),
                           reinterpret_cast<const void*>(offsetof(Dab, colourJitter)));
     glVertexAttribDivisor(4, 1);
+    // Attribut 5 (indice du tampon) : décrit ici, activé seulement le temps d'un dessin étendu (drawDabs).
+    glBindBuffer(GL_ARRAY_BUFFER, dabIndexVbo_);
+    glVertexAttribIPointer(5, 1, GL_UNSIGNED_INT, static_cast<GLsizei>(sizeof(std::uint32_t)), nullptr);
+    glVertexAttribDivisor(5, 1);
 
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindVertexArray(0);
@@ -1239,6 +1416,14 @@ void GlesRenderBackendImpl::release() {
     delFbo(cloneFbo_);
     delTex(cloneTex_);
     cloneSnapshotValid_ = false;
+    cloneStroke_ = false;
+    cloneTilesProvided_ = false;
+    cloneTileFilled_.clear();
+    for (auto& [id, entry] : tips_) {
+        (void)id;
+        delTex(entry.tex);   // l'alpha reste en RAM : renvoyé au premier tracé du prochain contexte
+    }
+    deleteRetiredTips();
     delFbo(clipBaseFbo_);
     delFbo(finalTileFbo_);
     freeGroupLevels(1);
@@ -1279,6 +1464,10 @@ void GlesRenderBackendImpl::release() {
         glDeleteBuffers(1, &instanceVbo_);
         instanceVbo_ = 0;
     }
+    if (dabIndexVbo_ != 0) {
+        glDeleteBuffers(1, &dabIndexVbo_);
+        dabIndexVbo_ = 0;
+    }
     if (quadVbo_ != 0) {
         glDeleteBuffers(1, &quadVbo_);
         quadVbo_ = 0;
@@ -1304,6 +1493,27 @@ void GlesRenderBackendImpl::release() {
     ready_ = false;
 }
 
+// clipped : tuile limitée à la toile (jamais découpée en haut ni à gauche). pixels : tuile entière.
+void GlesRenderBackendImpl::uploadRgbaTile(GLuint tex, const CanvasRect& clipped, const std::uint8_t* pixels) noexcept {
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, kTileSize);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, clipped.x0, clipped.y0, clipped.x1 - clipped.x0, clipped.y1 - clipped.y0,
+                    GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+void GlesRenderBackendImpl::clearFboRect(GLuint fbo, const CanvasRect& r) noexcept {
+    ScopedFboViewport scoped;
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glDisable(GL_SCISSOR_TEST);
+}
+
 void GlesRenderBackendImpl::uploadActiveTile(int tx, int ty, const std::uint8_t* pixels) {
     if (!ready_) {
         return;
@@ -1317,36 +1527,10 @@ void GlesRenderBackendImpl::uploadActiveTile(int tx, int ty, const std::uint8_t*
 
     flushDeferredOverlapping(clipped);
 
-    const int copyW = clipped.x1 - clipped.x0;
-    const int copyH = clipped.y1 - clipped.y0;
-    const int localX = clipped.x0 - baseX;
-    const int localY = clipped.y0 - baseY;
-
     if (pixels == nullptr) {
-        ScopedFboViewport scoped;
-        glBindFramebuffer(GL_FRAMEBUFFER, activeFbo_);
-        glEnable(GL_SCISSOR_TEST);
-        glScissor(clipped.x0, clipped.y0, copyW, copyH);
-        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-        glClear(GL_COLOR_BUFFER_BIT);
-        glDisable(GL_SCISSOR_TEST);
+        clearFboRect(activeFbo_, clipped);
     } else {
-        glBindTexture(GL_TEXTURE_2D, activeTex_);
-        const bool needSubrect = (localX != 0 || localY != 0 || copyW != kTileSize);
-        if (needSubrect) {
-            glPixelStorei(GL_UNPACK_ROW_LENGTH, kTileSize);
-            glPixelStorei(GL_UNPACK_SKIP_PIXELS, localX);
-            glPixelStorei(GL_UNPACK_SKIP_ROWS, localY);
-        }
-        glTexSubImage2D(GL_TEXTURE_2D, 0, clipped.x0, clipped.y0, copyW, copyH,
-                        GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-        if (needSubrect) {
-            glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-            glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
-            glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
-        }
-        glBindTexture(GL_TEXTURE_2D, 0);
+        uploadRgbaTile(activeTex_, clipped, pixels);
     }
     checkGlError("uploadActiveTile");
 }
@@ -1383,6 +1567,10 @@ void GlesRenderBackendImpl::setSelectionActive(bool active) {
             selActive_ = false;
             return;
         }
+    } else if (active && !selActive_) {
+        // Une tuile non fournie compte pour 0 : effacer la couverture de la sélection précédente.
+        ScopedFboViewport scoped;
+        clearFboZero(selFbo_);
     }
     selActive_ = active;
     checkGlError("setSelectionActive");
@@ -1508,6 +1696,7 @@ void GlesRenderBackendImpl::setVeilTransform(const float m[6]) {
 void GlesRenderBackendImpl::beginStroke(const StrokeStyle& style) {
     style_ = style;
     hasPrevDirectDab_ = false;
+    strokeDabCounter_ = 0;
     if (!ready_) {
         return;
     }
@@ -1516,23 +1705,18 @@ void GlesRenderBackendImpl::beginStroke(const StrokeStyle& style) {
     if (wetColFbo_ != 0) {
         clearFboZero(wetColFbo_);
     }
+    cloneStroke_ = cloneActive_ && cloneBrush_ && !style.erase;
     cloneSnapshotValid_ = false;
-    if (cloneActive_) {
+    if (cloneStroke_) {
         if (!cloneAligned_) {
             cloneOffsetSet_ = false;
         }
-        if (cloneTex_ == 0) {
-            if (createRenderTarget(cloneTex_, cloneFbo_, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE,
-                                   canvasW_, canvasH_, GL_NEAREST)) {
-                cloneSnapshotValid_ = true;
-            } else {
-                cloneTex_ = 0;
-                cloneFbo_ = 0;
+        cloneSnapshotValid_ = ensureCloneTexture();
+        if (cloneSnapshotValid_ && cloneTilesProvided_) {
+            if (cloneTileFilled_.empty()) {
+                clearFboZero(cloneFbo_);   // source entièrement vide : aucune tuile envoyée
             }
-        } else {
-            cloneSnapshotValid_ = true;
-        }
-        if (cloneSnapshotValid_) {
+        } else if (cloneSnapshotValid_) {
             glBindFramebuffer(GL_READ_FRAMEBUFFER, activeFbo_);
             glBindTexture(GL_TEXTURE_2D, cloneTex_);
             glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, canvasW_, canvasH_);
@@ -1542,7 +1726,7 @@ void GlesRenderBackendImpl::beginStroke(const StrokeStyle& style) {
     checkGlError("beginStroke");
 }
 
-void GlesRenderBackendImpl::setExtendedBrushDynamics(const BrushParams& params, std::uint64_t) {
+void GlesRenderBackendImpl::setExtendedBrushDynamics(const BrushParams& params, std::uint64_t seed) {
     jitterAmp_[0] = std::clamp(params.hueJitter, 0.0f, 1.0f);
     jitterAmp_[1] = std::clamp(params.satJitter, 0.0f, 1.0f);
     jitterAmp_[2] = std::clamp(params.lightJitter, 0.0f, 1.0f);
@@ -1550,6 +1734,110 @@ void GlesRenderBackendImpl::setExtendedBrushDynamics(const BrushParams& params, 
     if (!colourJitter_ && ready_) {
         freeWetColour();
     }
+    bitmapTipId_ = params.bitmapTipId;
+    contourNoise_ = std::clamp(params.contourNoise, 0.0f, 1.0f);
+    dualTipShape_ = params.dualTipShape;
+    dualTipScale_ = std::clamp(params.dualTipScale, 0.1f, 4.0f);
+    dualTipStrength_ = std::clamp(params.dualTipStrength, 0.0f, 1.0f);
+    strokeSeed16_ = static_cast<std::uint32_t>(seed & 0xFFFFu);
+}
+
+bool GlesRenderBackendImpl::registerBitmapTip(std::int32_t id, const std::uint8_t* alpha, int w, int h) {
+    if (id < 0) {
+        return false;
+    }
+    pixel_math::BitmapTip tip = pixel_math::makeBitmapTip(alpha, w, h);
+    if (tip.alpha.empty()) {
+        return false;
+    }
+    unregisterBitmapTip(id);
+    tips_[id].tip = std::move(tip);
+    return true;
+}
+
+// L'enregistrement peut se faire sans contexte GL (avant init) : les textures ne sont touchées qu'au tracé.
+void GlesRenderBackendImpl::unregisterBitmapTip(std::int32_t id) {
+    const auto it = tips_.find(id);
+    if (it == tips_.end()) {
+        return;
+    }
+    if (it->second.tex != 0) {
+        retiredTips_.push_back(it->second.tex);
+    }
+    tips_.erase(it);
+}
+
+void GlesRenderBackendImpl::clearBitmapTips() {
+    for (const auto& [id, entry] : tips_) {
+        (void)id;
+        if (entry.tex != 0) {
+            retiredTips_.push_back(entry.tex);
+        }
+    }
+    tips_.clear();
+}
+
+void GlesRenderBackendImpl::deleteRetiredTips() noexcept {
+    if (!retiredTips_.empty()) {
+        glDeleteTextures(static_cast<GLsizei>(retiredTips_.size()), retiredTips_.data());
+        retiredTips_.clear();
+    }
+}
+
+GLuint GlesRenderBackendImpl::tipTexture(std::int32_t id) noexcept {
+    deleteRetiredTips();
+    const auto it = tips_.find(id);
+    if (it == tips_.end()) {
+        return 0;
+    }
+    it->second.lastUse = ++tipUseSeq_;
+    if (it->second.tex != 0) {
+        return it->second.tex;
+    }
+    int live = 0;
+    TipEntry* oldest = nullptr;
+    for (auto& [otherId, entry] : tips_) {
+        (void)otherId;
+        if (entry.tex != 0) {
+            ++live;
+            if (oldest == nullptr || entry.lastUse < oldest->lastUse) {
+                oldest = &entry;
+            }
+        }
+    }
+    if (live >= kMaxTipTextures) {
+        glDeleteTextures(1, &oldest->tex);
+        oldest->tex = 0;
+    }
+    GLuint tex = 0;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    const pixel_math::BitmapTip& tip = it->second.tip;
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, tip.w, tip.h, 0, GL_RED, GL_UNSIGNED_BYTE, tip.alpha.data());
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    it->second.tex = tex;
+    return tex;
+}
+
+void GlesRenderBackendImpl::applyDynamics(const DynamicsLocs& locs, int tipUnit) noexcept {
+    const GLenum unit = static_cast<GLenum>(GL_TEXTURE0 + tipUnit);
+    glActiveTexture(unit);
+    const GLuint tex = tipTexture(bitmapTipId_);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glActiveTexture(GL_TEXTURE0);
+    glUniform1i(locs.tipTex, tipUnit);
+    glUniform1i(locs.hasTip, tex != 0 ? 1 : 0);
+    glUniform1ui(locs.seed16, strokeSeed16_);
+    glUniform1f(locs.contourNoise, contourNoise_);
+    glUniform1i(locs.dualShape, dualTipOn() ? dualTipShape_ : -1);
+    glUniform1f(locs.dualScale, dualTipScale_);
+    glUniform1f(locs.dualStrength, dualTipStrength_);
 }
 
 void GlesRenderBackendImpl::setCloneSource(float srcX, float srcY, int, bool aligned) {
@@ -1562,10 +1850,135 @@ void GlesRenderBackendImpl::setCloneSource(float srcX, float srcY, int, bool ali
 
 void GlesRenderBackendImpl::clearCloneSource() {
     cloneActive_ = false;
+    cloneStroke_ = false;
     cloneOffsetSet_ = false;
-    if (ready_) {
+    clearCloneSourceTiles();
+}
+
+void GlesRenderBackendImpl::setCloneSourceTile(int tx, int ty, const std::uint8_t* pixels) {
+    if (!ready_ || tx < 0 || ty < 0) {
+        return;
+    }
+    const int baseX = tx * kTileSize;
+    const int baseY = ty * kTileSize;
+    const CanvasRect clipped = clipToCanvas(CanvasRect{baseX, baseY, baseX + kTileSize, baseY + kTileSize});
+    if (clipped.empty()) {
+        return;
+    }
+    cloneTilesProvided_ = true;
+    const int tilesX = (canvasW_ + kTileSize - 1) / kTileSize;
+    const int tilesY = (canvasH_ + kTileSize - 1) / kTileSize;
+    const std::size_t idx = static_cast<std::size_t>(ty) * static_cast<std::size_t>(tilesX) + static_cast<std::size_t>(tx);
+    if (pixels == nullptr) {
+        if (!cloneTileFilled_.empty() && cloneTileFilled_[idx]) {
+            clearFboRect(cloneFbo_, clipped);
+            cloneTileFilled_[idx] = false;
+        }
+        return;
+    }
+    if (!ensureCloneTexture()) {
+        return;
+    }
+    if (cloneTileFilled_.empty()) {
+        // Première tuile de cette source : la texture peut encore porter la précédente.
+        ScopedFboViewport scoped;
+        clearFboZero(cloneFbo_);
+        cloneTileFilled_.assign(static_cast<std::size_t>(tilesX) * static_cast<std::size_t>(tilesY), false);
+    }
+    uploadRgbaTile(cloneTex_, clipped, pixels);
+    cloneTileFilled_[idx] = true;
+    checkGlError("setCloneSourceTile");
+}
+
+void GlesRenderBackendImpl::clearCloneSourceTiles() {
+    cloneTilesProvided_ = false;
+    cloneTileFilled_.clear();
+    // Source encore active : la texture resservira au prochain trait (le moteur renvoie les tuiles à chaque trait).
+    if (ready_ && !cloneActive_) {
         freeCloneSnapshot();
     }
+}
+
+bool GlesRenderBackendImpl::ensureCloneTexture() noexcept {
+    if (cloneTex_ != 0) {
+        return true;
+    }
+    ScopedFboViewport scoped;
+    if (!createRenderTarget(cloneTex_, cloneFbo_, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, canvasW_, canvasH_,
+                            GL_NEAREST)) {
+        cloneTex_ = 0;
+        cloneFbo_ = 0;
+        return false;
+    }
+    return true;
+}
+
+void GlesRenderBackendImpl::latchCloneOffset(const Dab& first) noexcept {
+    if (!cloneOffsetSet_) {
+        cloneOffsetX_ = cloneSrcX_ - first.x;
+        cloneOffsetY_ = cloneSrcY_ - first.y;
+        cloneOffsetSet_ = true;
+    }
+}
+
+void GlesRenderBackendImpl::applyClone(const CloneLocs& locs, int unit, float offsetX, float offsetY) const noexcept {
+    glUniform1i(locs.tex, unit);
+    glUniform2f(locs.offset, offsetX, offsetY);
+    glUniform2i(locs.wrap, wrapX() ? 1 : 0, wrapY() ? 1 : 0);
+    glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + unit));
+    glBindTexture(GL_TEXTURE_2D, cloneTex_);
+    glActiveTexture(GL_TEXTURE0);
+}
+
+int GlesRenderBackendImpl::strokeSource() const noexcept {
+    if (cloneStroke_) {
+        return 2;
+    }
+    return (colourJitter_ && !style_.erase && wetColTex_ != 0) ? 1 : 0;
+}
+
+void GlesRenderBackendImpl::bindStrokeSource(const StrokeSourceLocs& locs, int unit) noexcept {
+    const int source = strokeSource();
+    glUniform1i(locs.source, source);
+    glUniform1i(locs.wetColTex, unit);   // les deux échantillonneurs partagent l'unité : un seul est lu
+    glUniform1i(locs.clone.tex, unit);
+    if (source == 2) {
+        applyClone(locs.clone, unit, cloneOffsetX_, cloneOffsetY_);
+    } else if (source == 1) {
+        glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + unit));
+        glBindTexture(GL_TEXTURE_2D, wetColTex_);
+        glActiveTexture(GL_TEXTURE0);
+    }
+}
+
+// Dépose chaque tampon directement dans le calque actif, l'un après l'autre (le masque humide doit être vide).
+void GlesRenderBackendImpl::stampClone(const Dab* dabs, int n) {
+    if (!ready_ || !cloneActive_ || !cloneBrush_ || dabs == nullptr || n <= 0) {
+        return;
+    }
+    if (!cloneStroke_) {
+        const std::uint32_t counter = strokeDabCounter_;
+        beginStroke(style_);
+        strokeDabCounter_ = counter;
+    }
+    const float grain = style_.grainStrength;
+    style_.grainStrength = 0.0f;
+    for (int i = 0; i < n; ++i) {
+        stampWet(&dabs[i], 1);
+        const float reach = dabBoundsRadius(dabs[i]) + 1.0f;
+        CanvasRect r{static_cast<int>(std::floor(dabs[i].x - reach)), static_cast<int>(std::floor(dabs[i].y - reach)),
+                     static_cast<int>(std::ceil(dabs[i].x + reach)), static_cast<int>(std::ceil(dabs[i].y + reach))};
+        if (wrapX()) {
+            r.x0 = 0;
+            r.x1 = canvasW_;
+        }
+        if (wrapY()) {
+            r.y0 = 0;
+            r.y1 = canvasH_;
+        }
+        commitWet(r);
+    }
+    style_.grainStrength = grain;
 }
 
 void GlesRenderBackendImpl::freeWetColour() noexcept {
@@ -1589,6 +2002,7 @@ void GlesRenderBackendImpl::freeCloneSnapshot() noexcept {
         cloneTex_ = 0;
     }
     cloneSnapshotValid_ = false;
+    cloneTileFilled_.clear();
 }
 
 bool GlesRenderBackendImpl::ensureWetColour() noexcept {
@@ -1611,7 +2025,26 @@ bool GlesRenderBackendImpl::ensureWetColour() noexcept {
     return created;
 }
 
-void GlesRenderBackendImpl::uploadDabInstances(const Dab* dabs, int n) noexcept {
+int GlesRenderBackendImpl::uploadDabs(const Dab* dabs, int n, bool withIndex, std::uint32_t firstIndex,
+                                      bool provisional) noexcept {
+    dabIndexScratch_.clear();
+    if (tileMode_ != 0) {
+        // Une copie par passage de bord, à la suite de l'original : l'ordre de dépôt reste celui du trait.
+        dabScratch_.clear();
+        for (int i = 0; i < n; ++i) {
+            pixel_math::appendWrappedDabs(dabs[i], provisional ? 0u : firstIndex + static_cast<std::uint32_t>(i),
+                                          canvasW_, canvasH_, tileMode_, dabScratch_, dabIndexScratch_);
+        }
+        dabs = dabScratch_.data();
+        n = static_cast<int>(dabScratch_.size());
+    } else if (withIndex) {
+        for (int i = 0; i < n; ++i) {
+            dabIndexScratch_.push_back(provisional ? 0u : firstIndex + static_cast<std::uint32_t>(i));
+        }
+    }
+    if (n <= 0) {
+        return 0;
+    }
     const std::size_t count = static_cast<std::size_t>(n);
     glBindBuffer(GL_ARRAY_BUFFER, instanceVbo_);
     if (count > instanceCapacity_) {
@@ -1621,24 +2054,46 @@ void GlesRenderBackendImpl::uploadDabInstances(const Dab* dabs, int n) noexcept 
     } else {
         glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(count * sizeof(Dab)), dabs);
     }
+    if (withIndex) {
+        glBindBuffer(GL_ARRAY_BUFFER, dabIndexVbo_);
+        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(count * sizeof(std::uint32_t)), dabIndexScratch_.data(),
+                     GL_STREAM_DRAW);
+    }
     glBindBuffer(GL_ARRAY_BUFFER, 0);
+    return n;
+}
+
+// VAO déjà lié.
+void GlesRenderBackendImpl::drawDabs(int n, bool withIndex) noexcept {
+    if (withIndex) {
+        glEnableVertexAttribArray(5);
+    }
+    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, n);
+    if (withIndex) {
+        glDisableVertexAttribArray(5);
+    }
 }
 
 void GlesRenderBackendImpl::stampWet(const Dab* dabs, int n) {
     if (!ready_ || dabs == nullptr || n <= 0) {
         return;
     }
-    if (cloneActive_ && !cloneOffsetSet_) {
-        cloneOffsetX_ = cloneSrcX_ - dabs[0].x;
-        cloneOffsetY_ = cloneSrcY_ - dabs[0].y;
-        cloneOffsetSet_ = true;
+    if (cloneStroke_) {
+        latchCloneOffset(dabs[0]);
     }
+    const std::uint32_t firstIndex = strokeDabCounter_;
+    strokeDabCounter_ += static_cast<std::uint32_t>(n);
     ScopedFboViewport scoped;
     // Couleur propre à chaque tampon : seulement hors gomme, et si la texture de couleur a pu être allouée
     // (avant de lier les cibles : la création change le FBO courant et le masque de couleur).
     const bool jitter = colourJitter_ && !style_.erase && ensureWetColour();
 
-    uploadDabInstances(dabs, n);
+    const bool extended = useExtendedPrograms();
+    const int instances = uploadDabs(dabs, n, extended, firstIndex, false);
+    if (instances == 0) {
+        return;
+    }
+    const StampProgram& p = extended ? stampWetExt_ : stampWet_;
 
     glBindFramebuffer(GL_FRAMEBUFFER, wetFbo_);
     glViewport(0, 0, canvasW_, canvasH_);
@@ -1651,35 +2106,43 @@ void GlesRenderBackendImpl::stampWet(const Dab* dabs, int n) {
     glBlendEquation(GL_FUNC_ADD);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_COLOR);
 
-    glUseProgram(stampWetProg_);
-    glUniform2f(stampWetCanvasSizeLoc_, static_cast<float>(canvasW_), static_cast<float>(canvasH_));
-    glUniform1f(stampWetHardnessLoc_, style_.hardness);
-    glUniform1f(stampWetGrainStrengthLoc_, std::max(0.0f, style_.grainStrength));
-    glUniform1i(stampWetColourPassLoc_, 0);
+    glUseProgram(p.prog);
+    glUniform2f(p.canvasSize, static_cast<float>(canvasW_), static_cast<float>(canvasH_));
+    glUniform1f(p.hardness, style_.hardness);
+    glUniform1f(p.grainStrength, std::max(0.0f, style_.grainStrength));
+    glUniform1i(p.colourPass, 0);
     float base[3]{};
     unpackColorRgb(style_.rgba, base);
-    glUniform1i(stampWetJitterOnLoc_, jitter ? 1 : 0);
-    glUniform3fv(stampWetBaseColourLoc_, 1, base);
-    glUniform3fv(stampWetJitterAmpLoc_, 1, jitterAmp_);
+    glUniform1i(p.jitterOn, jitter ? 1 : 0);
+    glUniform3fv(p.baseColour, 1, base);
+    glUniform3fv(p.jitterAmp, 1, jitterAmp_);
 
+    if (extended) {
+        applyDynamics(p.dyn, 1);
+    }
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, paperTex_);
-    glUniform1i(stampWetPaperTexLoc_, 0);
+    glUniform1i(p.paperTex, 0);
 
     glBindVertexArray(vao_);
-    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, n);
+    drawDabs(instances, extended);
     if (jitter) {
         // Seconde passe : mêmes tampons, même couverture, vers la texture de couleur. RVB' = RVB + couleur × c × (1 − A),
         // A' = c + A × (1 − c) : équivalent au mélange par part du nouveau dépôt du rendu CPU.
         glBindFramebuffer(GL_FRAMEBUFFER, wetColFbo_);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glBlendFuncSeparate(GL_ONE_MINUS_DST_ALPHA, GL_ONE, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-        glUniform1i(stampWetColourPassLoc_, 1);
-        glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, n);
-        glUniform1i(stampWetColourPassLoc_, 0);
+        glUniform1i(p.colourPass, 1);
+        drawDabs(instances, extended);
+        glUniform1i(p.colourPass, 0);
     }
     glBindVertexArray(0);
 
+    if (extended) {
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glActiveTexture(GL_TEXTURE0);
+    }
     glBindTexture(GL_TEXTURE_2D, 0);
     glDisable(GL_BLEND);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -1718,7 +2181,7 @@ void GlesRenderBackendImpl::commitWet(const CanvasRect& r) {
         return;
     }
     // Gomme verrouillée en alpha : sans effet sur l'alpha (ni sur le RVB prémultiplié).
-    if (style_.erase && style_.alphaLock) {
+    if ((style_.erase && style_.alphaLock) || cloneSourceMissing()) {
         clearWet(clipped);
         checkGlError("commitWet");
         return;
@@ -1732,8 +2195,8 @@ void GlesRenderBackendImpl::commitWet(const CanvasRect& r) {
     float color[3]{};
     unpackColorRgb(style_.rgba, color);
     const float opacity = std::clamp(style_.opacity, 0.0f, 1.0f);
-    const bool useClone = cloneActive_ && cloneSnapshotValid_ && !style_.erase;
-    const bool useJitter = colourJitter_ && !style_.erase && wetColTex_ != 0;
+    const bool useClone = strokeSource() == 2;
+    const bool useJitter = strokeSource() == 1;
 
     // Le clonage prime sur le pigment, comme dans le rendu CPU.
     if (!style_.erase && style_.pigment && !useClone) {
@@ -1858,13 +2321,9 @@ void GlesRenderBackendImpl::commitWet(const CanvasRect& r) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glUniform1i(commitWetTexLoc_, 0);
         glUniform1i(commitWetCloneLoc_, useClone ? 1 : 0);
-        glUniform1i(commitWetHasColLoc_, (useJitter && !useClone) ? 1 : 0);
+        glUniform1i(commitWetHasColLoc_, useJitter ? 1 : 0);
         if (useClone) {
-            glUniform2f(commitWetCloneOffsetLoc_, cloneOffsetX_, cloneOffsetY_);
-            glActiveTexture(GL_TEXTURE2);
-            glBindTexture(GL_TEXTURE_2D, cloneTex_);
-            glUniform1i(commitWetCloneTexLoc_, 2);
-            glActiveTexture(GL_TEXTURE0);
+            applyClone(commitWetCloneLocs_, 2, cloneOffsetX_, cloneOffsetY_);
         } else if (useJitter) {
             glActiveTexture(GL_TEXTURE2);
             glBindTexture(GL_TEXTURE_2D, wetColTex_);
@@ -2690,7 +3149,7 @@ void GlesRenderBackendImpl::drawFinalBegin(int stage, GLuint targetFbo, int copy
                 static_cast<float>(clipped.y0) / fh,
                 static_cast<float>(copyW) / fw, static_cast<float>(copyH) / fh);
     glUniform3fv(finBegStrokeColorLoc_, 1, strokeColor);
-    glUniform1f(finBegStrokeOpacityLoc_, std::clamp(style_.opacity, 0.0f, 1.0f));
+    glUniform1f(finBegStrokeOpacityLoc_, cloneSourceMissing() ? 0.0f : std::clamp(style_.opacity, 0.0f, 1.0f));
     glUniform1i(finBegStrokeEraseLoc_, style_.erase ? 1 : 0);
     glUniform1i(finBegStrokeAlphaLockLoc_, style_.alphaLock ? 1 : 0);
     glUniform1i(finBegStrokePigmentLoc_, style_.pigment ? 1 : 0);
@@ -2701,6 +3160,7 @@ void GlesRenderBackendImpl::drawFinalBegin(int stage, GLuint targetFbo, int copy
     glUniform1i(finBegMaskTargetLoc_, maskTarget ? 1 : 0);
     glUniform1i(finBegMaskedTexLoc_, 9);
     bindSelection(finBegHasSelLoc_, finBegSelTexLoc_);
+    bindStrokeSource(finBegStrokeSrc_, 10);
 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, belowTex_);
@@ -2727,6 +3187,8 @@ void GlesRenderBackendImpl::drawFinalBegin(int stage, GLuint targetFbo, int copy
         glActiveTexture(GL_TEXTURE9);
         glBindTexture(GL_TEXTURE_2D, 0);
     }
+    glActiveTexture(GL_TEXTURE10);
+    glBindTexture(GL_TEXTURE_2D, 0);
     for (int unit = 3; unit >= 0; --unit) {
         glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + unit));
         glBindTexture(GL_TEXTURE_2D, 0);
@@ -3157,38 +3619,28 @@ bool GlesRenderBackendImpl::uploadMaskedLayerTile(int tx, int ty, const std::uin
     if (clipped.empty()) {
         return true;
     }
-    const int copyW = clipped.x1 - clipped.x0;
-    const int copyH = clipped.y1 - clipped.y0;
-    const int localX = clipped.x0 - baseX;
-    const int localY = clipped.y0 - baseY;
-
     if (pixels == nullptr) {
-        ScopedFboViewport scoped;
-        glBindFramebuffer(GL_FRAMEBUFFER, maskedLayerFbo_);
-        glEnable(GL_SCISSOR_TEST);
-        glScissor(clipped.x0, clipped.y0, copyW, copyH);
-        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-        glClear(GL_COLOR_BUFFER_BIT);
-        glDisable(GL_SCISSOR_TEST);
+        clearFboRect(maskedLayerFbo_, clipped);
     } else {
-        glBindTexture(GL_TEXTURE_2D, maskedLayerTex_);
-        const bool needSubrect = (localX != 0 || localY != 0 || copyW != kTileSize);
-        if (needSubrect) {
-            glPixelStorei(GL_UNPACK_ROW_LENGTH, kTileSize);
-            glPixelStorei(GL_UNPACK_SKIP_PIXELS, localX);
-            glPixelStorei(GL_UNPACK_SKIP_ROWS, localY);
-        }
-        glTexSubImage2D(GL_TEXTURE_2D, 0, clipped.x0, clipped.y0, copyW, copyH, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-        if (needSubrect) {
-            glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-            glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
-            glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
-        }
-        glBindTexture(GL_TEXTURE_2D, 0);
+        uploadRgbaTile(maskedLayerTex_, clipped, pixels);
     }
     checkGlError("uploadMaskedLayerTile");
     return true;
+}
+
+template <typename Fn>
+void GlesRenderBackendImpl::forEachWrappedPiece(const CanvasRect& raw, Fn&& fn) const {
+    for (int y = raw.y0; y < raw.y1;) {
+        const int cy = wrapY() ? pixel_math::wrapIndex(y, canvasH_) : y;
+        const int h = wrapY() ? std::min(raw.y1 - y, canvasH_ - cy) : raw.y1 - y;
+        for (int x = raw.x0; x < raw.x1;) {
+            const int cx = wrapX() ? pixel_math::wrapIndex(x, canvasW_) : x;
+            const int w = wrapX() ? std::min(raw.x1 - x, canvasW_ - cx) : raw.x1 - x;
+            fn(CanvasRect{cx, cy, cx + w, cy + h}, x, y);
+            x += w;
+        }
+        y += h;
+    }
 }
 
 void GlesRenderBackendImpl::stampDirect(const Dab* dabs, int n, const DirectParams& params) {
@@ -3217,14 +3669,24 @@ void GlesRenderBackendImpl::stampDirect(const Dab* dabs, int n, const DirectPara
         const float clampedFlow = std::clamp(dab.flow, 0.0f, 1.0f);
         const pixel_math::DabFrame frame = pixel_math::makeDabFrame(dab);
         const float reach = dabBoundsRadius(dab);
-        const int x0 = std::max(0, static_cast<int>(std::floor(dab.x - reach)));
-        const int y0 = std::max(0, static_cast<int>(std::floor(dab.y - reach)));
-        const int x1 = std::min(canvasW_, static_cast<int>(std::ceil(dab.x + reach)));
-        const int y1 = std::min(canvasH_, static_cast<int>(std::ceil(dab.y + reach)));
+        // Coordonnées brutes sur un axe raccordé, limitées à la toile sinon.
+        int x0 = static_cast<int>(std::floor(dab.x - reach));
+        int y0 = static_cast<int>(std::floor(dab.y - reach));
+        int x1 = static_cast<int>(std::ceil(dab.x + reach));
+        int y1 = static_cast<int>(std::ceil(dab.y + reach));
+        if (!wrapX()) {
+            x0 = std::max(0, x0);
+            x1 = std::min(canvasW_, x1);
+        }
+        if (!wrapY()) {
+            y0 = std::max(0, y0);
+            y1 = std::min(canvasH_, y1);
+        }
         if (x0 >= x1 || y0 >= y1) {
             continue;
         }
-        flushDeferredOverlapping(CanvasRect{x0, y0, x1, y1});
+        forEachWrappedPiece(CanvasRect{x0, y0, x1, y1},
+                            [this](const CanvasRect& piece, int, int) { flushDeferredOverlapping(piece); });
 
         // Parcourir les blocs dans le sens opposé à d pour ne jamais écraser active_avant(p - d).
         const int numX = (x1 - x0 + kDirectChunkSize - 1) / kDirectChunkSize;
@@ -3233,32 +3695,36 @@ void GlesRenderBackendImpl::stampDirect(const Dab* dabs, int n, const DirectPara
             const int jy = (dy >= 0.0f) ? (numY - 1 - iy) : iy;
             const int cy0 = y0 + jy * kDirectChunkSize;
             const int cy1 = std::min(y1, cy0 + kDirectChunkSize);
-            const int ch = cy1 - cy0;
 
             for (int ix = 0; ix < numX; ++ix) {
                 const int jx = (dx >= 0.0f) ? (numX - 1 - ix) : ix;
                 const int cx0 = x0 + jx * kDirectChunkSize;
                 const int cx1 = std::min(x1, cx0 + kDirectChunkSize);
-                const int cw = cx1 - cx0;
 
                 const int minSrcX = static_cast<int>(std::floor(static_cast<float>(cx0) - dx));
                 const int maxSrcX = static_cast<int>(std::floor(static_cast<float>(cx1 - 1) - dx)) + 2;
                 const int minSrcY = static_cast<int>(std::floor(static_cast<float>(cy0) - dy));
                 const int maxSrcY = static_cast<int>(std::floor(static_cast<float>(cy1 - 1) - dy)) + 2;
-                const int srcX0 = std::max(0, minSrcX);
-                const int srcY0 = std::max(0, minSrcY);
-                const int srcX1 = std::min(canvasW_, maxSrcX);
-                const int srcY1 = std::min(canvasH_, maxSrcY);
+                const int srcX0 = wrapX() ? minSrcX : std::max(0, minSrcX);
+                const int srcY0 = wrapY() ? minSrcY : std::max(0, minSrcY);
+                const int srcX1 = wrapX() ? maxSrcX : std::min(canvasW_, maxSrcX);
+                const int srcY1 = wrapY() ? maxSrcY : std::min(canvasH_, maxSrcY);
                 const int srcW = std::max(0, srcX1 - srcX0);
                 const int srcH = std::max(0, srcY1 - srcY0);
 
                 // Copier destination et source dans les tuiles de travail depuis activeFbo_.
                 glBindFramebuffer(GL_READ_FRAMEBUFFER, activeFbo_);
-                glBindTexture(GL_TEXTURE_2D, workTileTex_);
-                glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, cx0, cy0, cw, ch);
+                const auto copyToTile = [this](GLuint tex, const CanvasRect& raw) {
+                    glBindTexture(GL_TEXTURE_2D, tex);
+                    forEachWrappedPiece(raw, [&raw](const CanvasRect& piece, int rawX, int rawY) {
+                        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, rawX - raw.x0, rawY - raw.y0, piece.x0, piece.y0,
+                                            piece.x1 - piece.x0, piece.y1 - piece.y0);
+                    });
+                };
+                const CanvasRect chunk{cx0, cy0, cx1, cy1};
+                copyToTile(workTileTex_, chunk);
                 if (srcW > 0 && srcH > 0) {
-                    glBindTexture(GL_TEXTURE_2D, pingPongTex_);
-                    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, srcX0, srcY0, srcW, srcH);
+                    copyToTile(pingPongTex_, CanvasRect{srcX0, srcY0, srcX1, srcY1});
                 }
                 glBindTexture(GL_TEXTURE_2D, 0);
 
@@ -3272,15 +3738,10 @@ void GlesRenderBackendImpl::stampDirect(const Dab* dabs, int n, const DirectPara
                 glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 
                 glUseProgram(stampDirectProg_);
-                glUniform4f(dirDstRectLoc_, static_cast<float>(cx0), static_cast<float>(cy0),
-                            static_cast<float>(cw), static_cast<float>(ch));
                 glUniform2f(dirCanvasSizeLoc_, fw, fh);
-                glUniform4f(dirUvRectLoc_, static_cast<float>(cx0), static_cast<float>(cy0),
-                            static_cast<float>(cw), static_cast<float>(ch));
                 glUniform2i(dirDstOriginLoc_, cx0, cy0);
                 glUniform2i(dirSrcOriginLoc_, srcX0, srcY0);
                 glUniform2i(dirSrcSizeLoc_, srcW, srcH);
-                glUniform2i(dirCanvasSizeILoc_, canvasW_, canvasH_);
                 glUniform2f(dirDabCenterLoc_, dab.x, dab.y);
                 glUniform1f(dirRadiusLoc_, dab.radius);
                 glUniform1i(dirTipShapeLoc_, dab.tipShape);
@@ -3303,7 +3764,14 @@ void GlesRenderBackendImpl::stampDirect(const Dab* dabs, int n, const DirectPara
                 glUniform1i(dirSrcTexLoc_, 1);
 
                 glBindVertexArray(vao_);
-                glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                forEachWrappedPiece(chunk, [this](const CanvasRect& piece, int rawX, int rawY) {
+                    const float w = static_cast<float>(piece.x1 - piece.x0);
+                    const float h = static_cast<float>(piece.y1 - piece.y0);
+                    glUniform4f(dirDstRectLoc_, static_cast<float>(piece.x0), static_cast<float>(piece.y0), w, h);
+                    glUniform4f(dirUvRectLoc_, static_cast<float>(rawX), static_cast<float>(rawY), w, h);
+                    glUniform2i(dirWrapShiftLoc_, rawX - piece.x0, rawY - piece.y0);
+                    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                });
                 glBindVertexArray(0);
 
                 glActiveTexture(GL_TEXTURE1);
@@ -3495,7 +3963,7 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
     unpackColorRgb(options_.paperColor, paperColor);
     unpackColorRgb(style_.rgba, strokeColor);
     unpackColorArgb(options_.gridColor, gridColor);
-    const float strokeOpacity = std::clamp(style_.opacity, 0.0f, 1.0f);
+    const float strokeOpacity = cloneSourceMissing() ? 0.0f : std::clamp(style_.opacity, 0.0f, 1.0f);
 
     glDisable(GL_BLEND);
     glUseProgram(presentCanvasProg_);
@@ -3527,6 +3995,7 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
     glUniform4f(presCanView2x2Loc_, viewRow[0], viewRow[1], viewRow[3], viewRow[4]);
     glUniform4f(presCanInvView2x2Loc_, invViewRow[0], invViewRow[1], invViewRow[3], invViewRow[4]);
     bindSelection(presCanHasSelLoc_, presCanSelTexLoc_);
+    bindStrokeSource(presCanStrokeSrc_, 10);
 
     // Voile hors sélection : mode 1 (zoom >= 1 : couverture au pixel de toile, bord net), 2 (zoom < 1 : bilinéaire,
     // pas de crénelage), 3 (aperçu de transformation affine : bilinéaire après M⁻¹).
@@ -3582,33 +4051,47 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
     if (screenOnlyDabs != nullptr && nScreenOnly > 0 &&
         pixel_math::floatToByte(screenStrokeOpacity) > 0 &&
         !(style_.erase && style_.alphaLock)) {
-        uploadDabInstances(screenOnlyDabs, nScreenOnly);
+        const bool extended = useExtendedPrograms();
+        const int instances = uploadDabs(screenOnlyDabs, nScreenOnly, extended, 0u, true);
+        const DabsProgram& p = extended ? presentDabsExt_ : presentDabs_;
 
         glEnable(GL_BLEND);
         glBlendEquation(GL_FUNC_ADD);
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 
-        glUseProgram(presentDabsProg_);
-        glUniformMatrix3fv(presDabsViewLoc_, 1, GL_FALSE, viewCol);
-        glUniform2f(presDabsViewportSizeLoc_, static_cast<float>(vp[2]), static_cast<float>(vp[3]));
-        glUniform1f(presDabsHardnessLoc_, style_.hardness);
-        glUniform1f(presDabsOpacityLoc_, screenStrokeOpacity);
-        glUniform3fv(presDabsColorLoc_, 1, style_.erase ? paperColor : strokeColor);
-        glUniform1f(presDabsGrainStrengthLoc_, std::max(0.0f, style_.grainStrength));
-        glUniform1i(presDabsPaperTexLoc_, 4);
-        glUniform1i(presDabsGrayscaleLoc_, options_.grayscale ? 1 : 0);
-        glUniform2f(presDabsCanvasSizeLoc_, static_cast<float>(canvasW_), static_cast<float>(canvasH_));
-        glUniform1i(presDabsClipBaseTexLoc_, 5);
-        glUniform1i(presDabsActiveClippedLoc_, activeClipped_ ? 1 : 0);
-        glUniform1i(presDabsHasClipBaseTexLoc_, clipBaseTex_ != 0 ? 1 : 0);
-        bindSelection(presDabsHasSelLoc_, presDabsSelTexLoc_);
+        glUseProgram(p.prog);
+        glUniformMatrix3fv(p.view, 1, GL_FALSE, viewCol);
+        glUniform2f(p.viewportSize, static_cast<float>(vp[2]), static_cast<float>(vp[3]));
+        glUniform1f(p.hardness, style_.hardness);
+        glUniform1f(p.opacity, screenStrokeOpacity);
+        glUniform3fv(p.baseColour, 1, style_.erase ? paperColor : strokeColor);
+        glUniform1i(p.jitterOn, (colourJitter_ && !style_.erase) ? 1 : 0);
+        glUniform3fv(p.jitterAmp, 1, jitterAmp_);
+        glUniform1f(p.grainStrength, std::max(0.0f, style_.grainStrength));
+        glUniform1i(p.paperTex, 4);
+        glUniform1i(p.grayscale, options_.grayscale ? 1 : 0);
+        glUniform2f(p.canvasSize, static_cast<float>(canvasW_), static_cast<float>(canvasH_));
+        glUniform1i(p.clipBaseTex, 5);
+        glUniform1i(p.activeClipped, activeClipped_ ? 1 : 0);
+        glUniform1i(p.hasClipBaseTex, clipBaseTex_ != 0 ? 1 : 0);
+        bindSelection(p.hasSel, p.selTex);
+        glUniform1i(p.clone, cloneStroke_ ? 1 : 0);
+        glUniform1i(p.cloneLocs.tex, 10);
+        if (cloneStroke_) {
+            // Avant le premier tampon posé : décalage du premier tampon provisoire, pour cette image seulement.
+            applyClone(p.cloneLocs, 10, cloneOffsetSet_ ? cloneOffsetX_ : cloneSrcX_ - screenOnlyDabs[0].x,
+                       cloneOffsetSet_ ? cloneOffsetY_ : cloneSrcY_ - screenOnlyDabs[0].y);
+        }
+        if (extended) {
+            applyDynamics(p.dyn, 11);
+        }
 
-        glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, nScreenOnly);
+        drawDabs(instances, extended);
         glDisable(GL_BLEND);
     }
 
     glBindVertexArray(0);
-    for (int unit = 9; unit >= 0; --unit) {
+    for (int unit = 11; unit >= 0; --unit) {
         glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + unit));
         glBindTexture(GL_TEXTURE_2D, 0);
     }
