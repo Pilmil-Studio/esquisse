@@ -716,6 +716,94 @@ typedef struct {
 int  es_provenance_inspect_receipt(const uint8_t* bytes, size_t len, const uint8_t expected_digest[32],
                                    es_provenance_receipt_info* out);
 
+/* Callback fourni par la plateforme (Android Keystore, Secure Enclave, bancs) pour signer les octets UTF-8 exacts
+ * du manifeste et retourner l'enveloppe JSON UTF-8 (`proof_envelope.json`). Retourne ES_OK si réussi ;
+ * si le tampon est trop petit, écrit la taille requise dans *out_len et retourne ES_ERR_ARGUMENT (l'appelant réessaie). */
+typedef int (*es_provenance_sign_fn)(const uint8_t* manifest_utf8, size_t manifest_len,
+                                     uint8_t* out_envelope_utf8, size_t out_capacity,
+                                     size_t* out_len, void* user_data);
+
+typedef struct {
+    uint32_t struct_size;               /* sizeof(es_provenance_export_params), à remplir avant l'appel */
+    const char* engine_version;         /* UTF-8 ; NULL : celle de la dernière session */
+    const char* platform;               /* idem */
+    int32_t  with_paper;                /* 1 : fond papier opaque (RGB), 0 : transparent (RGBA) */
+    int32_t  paper_texture_code;
+    int32_t  embed_xmp;                 /* 1 : ajoute le chunk iTXt XMP minimal (PNG uniquement) */
+    int64_t  sealed_utc_epoch_s;        /* indicatif */
+    es_provenance_sign_fn sign_fn;
+    void*    sign_user_data;
+} es_provenance_export_params;
+
+/* Exports en une passe avec preuve intégrée (chunk PNG `esQp` + XMP optionnel, ou `META-INF/esquisse-proof.json`
+ * dans l'archive ORA). En cas d'échec du callback de signature, le fichier partiel est supprimé. */
+int  es_export_png_with_provenance(es_engine* e, const char* path, const es_provenance_export_params* params);
+int  es_export_ora_with_provenance(es_engine* e, const char* path, const es_provenance_export_params* params);
+
+/* Inspection structurelle d'un PNG ou d'une archive ORA (empreintes exactes, perceptuelles, preuve et XMP).
+ * Retourne un objet JSON UTF-8 sans 0 final. Mêmes règles de tampon que es_provenance_prepare_manifest. */
+int  es_provenance_inspect_png(const char* path, uint8_t* out_json, size_t capacity, size_t* out_len);
+int  es_provenance_inspect_ora(const char* path, uint8_t* out_json, size_t capacity, size_t* out_len);
+
+enum {
+    ES_REPLAY_VERIFIED_FULL = 0,
+    ES_REPLAY_VERIFIED_TOLERANCE = 1,
+    ES_REPLAY_ERR_INVALID_JOURNAL = 2,
+    ES_REPLAY_ERR_CHAIN_MISMATCH = 3,
+    ES_REPLAY_ERR_STATS_MISMATCH = 4,
+    ES_REPLAY_ERR_PIXELS_MISMATCH = 5,
+    ES_REPLAY_ERR_IO = 6,
+    ES_REPLAY_ERR_UNSUPPORTED = 7
+};
+
+typedef struct {
+    uint32_t struct_size;               /* sizeof(es_provenance_replay_params), à remplir avant l'appel */
+    const char* journal_path;
+    const char* assets_dir;             /* NULL ou dossier contenant imports/, fonts/, tips/ */
+    const char* temp_work_dir;          /* NULL : dossier temporaire système */
+    uint32_t canvas_w;                  /* 0 : lu depuis PROVENANCE_GENESIS */
+    uint32_t canvas_h;                  /* 0 : lu depuis PROVENANCE_GENESIS */
+    int32_t  with_paper;
+    uint32_t paper_tint_argb;
+    float    paper_grain;
+    int32_t  has_expected_chain_head;
+    uint8_t  expected_chain_head_sha256[32];
+    int32_t  has_expected_pixels_sha256;
+    uint8_t  expected_pixels_sha256[32];
+    int32_t  has_expected_phash;
+    uint64_t expected_phash_64;
+    uint64_t expected_dhash_64;
+    int32_t  max_phash_dist;            /* 0 : défaut (2 en rejeu sans image de référence) */
+    int32_t  max_dhash_dist;            /* 0 : défaut (2) */
+    int32_t  has_expected_counts;
+    uint64_t expected_stroke_count;
+    uint64_t expected_total_sample_count;
+    uint64_t expected_last_seq;
+    const char* reference_png_path;     /* NULL ou PNG de référence pour calcul de max_channel_diff */
+} es_provenance_replay_params;
+
+typedef struct {
+    uint32_t struct_size;               /* sizeof(es_provenance_replay_result), à remplir avant l'appel */
+    int32_t  verdict;                   /* ES_REPLAY_* */
+    uint32_t canvas_w;
+    uint32_t canvas_h;
+    uint64_t replayed_last_seq;
+    uint64_t replayed_record_count;
+    uint64_t replayed_stroke_count;
+    uint64_t replayed_total_sample_count;
+    uint8_t  replayed_chain_head_sha256[32];
+    uint8_t  replayed_pixels_sha256[32];
+    uint64_t replayed_phash_64;
+    uint64_t replayed_dhash_64;
+    int32_t  phash_distance;
+    int32_t  dhash_distance;
+    int32_t  max_channel_diff;          /* -1 si non calculé */
+} es_provenance_replay_result;
+
+/* Rejeu déterministe isolé (CPU) d'un journal.bin : contrôle strict de seq=1..N, genèse, tête de chaîne,
+ * compteurs et pixels canoniques rejoués. Retourne ES_OK quand out->verdict est renseigné. */
+int  es_provenance_replay_verify(const es_provenance_replay_params* params, es_provenance_replay_result* out);
+
 #ifdef __cplusplus
 }
 #endif

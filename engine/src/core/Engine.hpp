@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -31,6 +32,14 @@
 #include "tiles/TileStore.hpp"
 
 namespace esquisse {
+
+namespace formats {
+struct PngProvenanceDigest;
+}
+
+int inspectPngProvenanceJson(const char* path, std::string& outJson);
+int inspectOraProvenanceJson(const char* path, std::string& outJson);
+int replayVerifyProvenance(const es_provenance_replay_params* params, es_provenance_replay_result* out);
 
 class HistoryPreviewCache;
 
@@ -270,6 +279,11 @@ public:
                                 const char* engineVersion, const char* platform);
     int getProvenanceSummary(es_provenance_summary* out);
     int prepareProvenanceManifest(const es_provenance_manifest_params* params, std::string& outManifest);
+    int exportPngWithProvenance(const char* path, const es_provenance_export_params* params);
+    int exportOraWithProvenance(const char* path, const es_provenance_export_params* params);
+    int computeProvenanceDigest(bool withPaper, formats::PngProvenanceDigest& outDigest,
+                                const std::function<void(int y, const std::uint8_t* row, int bytesPerRow)>& rowCb = {});
+    int replayJournalRecords(const std::vector<JournalRecord>& records) { return replayJournal(records); }
     // Chaîne à jour jusqu'au dernier enregistrement écrit ; inactive pour un document sans genèse.
     ProvenanceChain provenanceChain() { return journal_.provenanceChain(); }
 

@@ -2738,7 +2738,7 @@ int Engine::exportOra(const char* path) {
     doc.paper.grainId = importedPaperGrainId_;
     doc.paper.present = true;
 
-    const formats::FormatStatus st = formats::exportOra(doc, oraLayers, sink, formats::OraExportOptions{true});
+    const formats::FormatStatus st = formats::exportOra(doc, oraLayers, sink, formats::OraExportOptions{true, {}});
     if (!st.ok) {
         return formatErrorToEs(st.error);
     }
@@ -7484,6 +7484,322 @@ int Engine::prepareProvenanceManifest(const es_provenance_manifest_params* param
     std::copy_n(params->ora_entries_sha256, in.oraEntriesSha256.size(), in.oraEntriesSha256.begin());
     in.sealedUtcEpochS = params->sealed_utc_epoch_s;
     outManifest = chain.buildCanonicalManifestJson(in);
+    return ES_OK;
+}
+
+namespace {
+
+class NullByteSink final : public formats::ByteSink {
+public:
+    bool write(const void*, std::size_t) override { return true; }
+};
+
+int invokeProvenanceSigner(const std::string& manifest, const es_provenance_export_params& params,
+                           std::string& outEnvelope) {
+    if (params.sign_fn == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    constexpr std::size_t kMaxEnvelopeBytes = 4u * 1024u * 1024u;
+    std::vector<std::uint8_t> buf(16u * 1024u);
+    std::size_t outLen = 0;
+    int rc = params.sign_fn(reinterpret_cast<const std::uint8_t*>(manifest.data()), manifest.size(),
+                            buf.data(), buf.size(), &outLen, params.sign_user_data);
+    if (rc == ES_ERR_ARGUMENT && outLen > buf.size() && outLen <= kMaxEnvelopeBytes) {
+        buf.resize(outLen);
+        rc = params.sign_fn(reinterpret_cast<const std::uint8_t*>(manifest.data()), manifest.size(),
+                            buf.data(), buf.size(), &outLen, params.sign_user_data);
+    }
+    if (rc != ES_OK) {
+        return rc;
+    }
+    if (outLen == 0 || outLen > buf.size()) {
+        return ES_ERR_STATE;
+    }
+    outEnvelope.assign(reinterpret_cast<const char*>(buf.data()), outLen);
+    return ES_OK;
+}
+
+} // namespace
+
+int Engine::computeProvenanceDigest(
+    bool withPaper, formats::PngProvenanceDigest& outDigest,
+    const std::function<void(int y, const std::uint8_t* row, int bytesPerRow)>& rowCb) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    if (backendReady()) {
+        flushAndCollectReadbacks();
+    }
+    const int cw = static_cast<int>(cfg_.canvas_w);
+    const int ch = static_cast<int>(cfg_.canvas_h);
+    const int channels = withPaper ? 3 : 4;
+
+    NullByteSink sink;
+    formats::PngProvenanceOptions prov;
+    prov.enabled = true;
+    prov.signCallback = [&](const formats::PngProvenanceDigest& d) -> std::string {
+        outDigest = d;
+        return {};
+    };
+    formats::PngStreamWriter writer;
+    formats::FormatStatus st = writer.begin(cw, ch, sink, !withPaper, &prov);
+    if (!st.ok) {
+        return formatErrorToEs(st.error);
+    }
+    constexpr int kStripRows = 32;
+    std::vector<std::uint8_t> stripPremul(static_cast<std::size_t>(cw) * kStripRows * 4u);
+    std::vector<std::uint8_t> rowOut(static_cast<std::size_t>(cw) * static_cast<std::size_t>(channels));
+    std::vector<std::uint8_t> compTile(kTileBytes);
+    std::vector<std::uint8_t> layerTile(kTileBytes);
+    std::vector<std::uint8_t> clipTile;
+    for (int cy0 = 0; cy0 < ch; cy0 += kStripRows) {
+        const int rows = std::min(kStripRows, ch - cy0);
+        composeStripRows(cy0, rows, withPaper, stripPremul.data(), compTile, layerTile, clipTile);
+        for (int sy = 0; sy < rows; ++sy) {
+            const std::uint8_t* srcRow = stripPremul.data() + static_cast<std::size_t>(sy) * cw * 4u;
+            if (withPaper) {
+                for (int x = 0; x < cw; ++x) {
+                    rowOut[static_cast<std::size_t>(x) * 3u + 0u] = srcRow[static_cast<std::size_t>(x) * 4u + 0u];
+                    rowOut[static_cast<std::size_t>(x) * 3u + 1u] = srcRow[static_cast<std::size_t>(x) * 4u + 1u];
+                    rowOut[static_cast<std::size_t>(x) * 3u + 2u] = srcRow[static_cast<std::size_t>(x) * 4u + 2u];
+                }
+            } else {
+                for (int x = 0; x < cw; ++x) {
+                    formats::premulToStraight(
+                        srcRow + static_cast<std::size_t>(x) * 4u,
+                        rowOut.data() + static_cast<std::size_t>(x) * 4u);
+                }
+            }
+            if (rowCb) {
+                rowCb(cy0 + sy, rowOut.data(), static_cast<int>(rowOut.size()));
+            }
+            st = writer.writeRow(rowOut.data());
+            if (!st.ok) {
+                return formatErrorToEs(st.error);
+            }
+        }
+    }
+    st = writer.finish();
+    return st.ok ? ES_OK : formatErrorToEs(st.error);
+}
+
+int Engine::exportPngWithProvenance(const char* path, const es_provenance_export_params* params) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    if (path == nullptr || path[0] == '\0' || params == nullptr ||
+        params->struct_size < sizeof(*params) || params->sign_fn == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    if (!journal_.hasProvenanceChain()) {
+        return ES_ERR_UNSUPPORTED;
+    }
+    if (backendReady()) {
+        flushAndCollectReadbacks();
+    }
+
+    const bool withPaper = params->with_paper != 0;
+    const int cw = static_cast<int>(cfg_.canvas_w);
+    const int ch = static_cast<int>(cfg_.canvas_h);
+
+    formats::FileByteSink sink(path);
+    if (!sink.isOpen()) {
+        return ES_ERR_IO;
+    }
+
+    int callbackErr = ES_OK;
+    formats::PngProvenanceOptions prov;
+    prov.enabled = true;
+    prov.embedXmp = params->embed_xmp != 0;
+    prov.signCallback = [&](const formats::PngProvenanceDigest& digest) -> std::string {
+        es_provenance_manifest_params mp{};
+        mp.struct_size = sizeof(mp);
+        mp.engine_version = params->engine_version;
+        mp.platform = params->platform;
+        mp.with_paper = withPaper ? 1 : 0;
+        mp.paper_texture_code = params->paper_texture_code;
+        std::copy_n(digest.canonicalPixelsSha256.data(), 32u, mp.canonical_pixels_sha256);
+        mp.phash_64 = digest.phash64;
+        mp.dhash_64 = digest.dhash64;
+        mp.artifact_format = "png";
+        std::copy_n(digest.artifactSha256.data(), 32u, mp.artifact_sha256);
+        mp.sealed_utc_epoch_s = params->sealed_utc_epoch_s;
+
+        std::string manifest;
+        callbackErr = prepareProvenanceManifest(&mp, manifest);
+        if (callbackErr != ES_OK) {
+            return {};
+        }
+        std::string envelope;
+        callbackErr = invokeProvenanceSigner(manifest, *params, envelope);
+        return callbackErr == ES_OK ? envelope : std::string{};
+    };
+
+    formats::PngStreamWriter writer;
+    formats::FormatStatus st = writer.begin(cw, ch, sink, !withPaper, &prov);
+    if (!st.ok) {
+        sink.close();
+        std::remove(path);
+        return formatErrorToEs(st.error);
+    }
+
+    constexpr int kStripRows = 32;
+    std::vector<std::uint8_t> stripPremul(static_cast<std::size_t>(cw) * kStripRows * 4u);
+    std::vector<std::uint8_t> rowOut(static_cast<std::size_t>(cw) * (withPaper ? 3u : 4u));
+    std::vector<std::uint8_t> compTile(kTileBytes);
+    std::vector<std::uint8_t> layerTile(kTileBytes);
+    std::vector<std::uint8_t> clipTile;
+
+    for (int cy0 = 0; cy0 < ch; cy0 += kStripRows) {
+        const int rows = std::min(kStripRows, ch - cy0);
+        composeStripRows(cy0, rows, withPaper, stripPremul.data(), compTile, layerTile, clipTile);
+        for (int sy = 0; sy < rows; ++sy) {
+            const std::uint8_t* srcRow = stripPremul.data() + static_cast<std::size_t>(sy) * cw * 4u;
+            if (withPaper) {
+                for (int x = 0; x < cw; ++x) {
+                    rowOut[static_cast<std::size_t>(x) * 3u + 0u] = srcRow[static_cast<std::size_t>(x) * 4u + 0u];
+                    rowOut[static_cast<std::size_t>(x) * 3u + 1u] = srcRow[static_cast<std::size_t>(x) * 4u + 1u];
+                    rowOut[static_cast<std::size_t>(x) * 3u + 2u] = srcRow[static_cast<std::size_t>(x) * 4u + 2u];
+                }
+            } else {
+                for (int x = 0; x < cw; ++x) {
+                    formats::premulToStraight(
+                        srcRow + static_cast<std::size_t>(x) * 4u,
+                        rowOut.data() + static_cast<std::size_t>(x) * 4u);
+                }
+            }
+            st = writer.writeRow(rowOut.data());
+            if (!st.ok) {
+                sink.close();
+                std::remove(path);
+                return formatErrorToEs(st.error);
+            }
+        }
+    }
+
+    st = writer.finish();
+    const bool closed = sink.close();
+    if (callbackErr != ES_OK) {
+        std::remove(path);
+        return callbackErr;
+    }
+    if (!st.ok) {
+        std::remove(path);
+        return formatErrorToEs(st.error);
+    }
+    if (!closed) {
+        std::remove(path);
+        return ES_ERR_IO;
+    }
+    return ES_OK;
+}
+
+int Engine::exportOraWithProvenance(const char* path, const es_provenance_export_params* params) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    if (path == nullptr || path[0] == '\0' || params == nullptr ||
+        params->struct_size < sizeof(*params) || params->sign_fn == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    if (!journal_.hasProvenanceChain()) {
+        return ES_ERR_UNSUPPORTED;
+    }
+    if (backendReady()) {
+        flushAndCollectReadbacks();
+    }
+
+    const int cw = static_cast<int>(cfg_.canvas_w);
+    const int ch = static_cast<int>(cfg_.canvas_h);
+    const bool withPaper = params->with_paper != 0;
+
+    std::vector<std::unique_ptr<EngineLayerTileSource>> sources;
+    std::vector<formats::OraLayerExport> oraLayers;
+    sources.reserve(layers_.size());
+    oraLayers.reserve(layers_.size());
+
+    for (int i = 0; i < static_cast<int>(layers_.size()); ++i) {
+        const LayerState& layer = layers_[static_cast<std::size_t>(i)];
+        formats::OraLayerExport entry;
+        entry.name = layer.name.empty() ? ("Layer " + std::to_string(oraLayers.size() + 1u)) : layer.name;
+        entry.opacity = layer.opacity;
+        entry.visible = layer.visible;
+        entry.blendMode = toFileBlendMode(layer.blend_mode);
+        entry.isGroup = layer.isGroup();
+        entry.parentIndex = layer.parent_id == 0 ? -1 : findLayerIndex(layer.parent_id);
+        entry.mask = makeFileMask(*tileStore_, layer, cw, ch);
+
+        if (!entry.isGroup) {
+            int baseIdx = findClipBaseIndex(i);
+            if (baseIdx >= 0 && layers_[static_cast<std::size_t>(baseIdx)].isGroup()) {
+                baseIdx = -1;
+            }
+            const LayerState* base = baseIdx < 0 ? nullptr : &layers_[static_cast<std::size_t>(baseIdx)];
+            auto src = std::make_unique<EngineLayerTileSource>(
+                cw, ch, *tileStore_, static_cast<std::uint16_t>(layer.id),
+                base != nullptr, base == nullptr || base->visible,
+                base == nullptr ? 0u : static_cast<std::uint16_t>(base->id),
+                [this](TileKey key, std::uint8_t* pixels) { applyLayerMask(key, pixels); });
+            entry.source = src.get();
+            sources.push_back(std::move(src));
+        }
+        oraLayers.push_back(std::move(entry));
+    }
+
+    formats::FileByteSink sink(path);
+    if (!sink.isOpen()) {
+        return ES_ERR_IO;
+    }
+    formats::OraDocument doc;
+    doc.canvasWidth = cw;
+    doc.canvasHeight = ch;
+    doc.paper.colorArgb = presentOptions_.paperColor;
+    doc.paper.grainStrength = presentOptions_.paperGrain;
+    doc.paper.grainId = importedPaperGrainId_;
+    doc.paper.present = true;
+
+    int callbackErr = ES_OK;
+    formats::OraExportOptions opts;
+    opts.paperInMergedImage = withPaper;
+    opts.provenanceCallback = [&](const formats::OraProvenanceDigest& digest) -> std::string {
+        es_provenance_manifest_params mp{};
+        mp.struct_size = sizeof(mp);
+        mp.engine_version = params->engine_version;
+        mp.platform = params->platform;
+        mp.with_paper = withPaper ? 1 : 0;
+        mp.paper_texture_code = params->paper_texture_code;
+        std::copy_n(digest.canonicalPixelsSha256.data(), 32u, mp.canonical_pixels_sha256);
+        mp.phash_64 = digest.phash64;
+        mp.dhash_64 = digest.dhash64;
+        mp.artifact_format = "ora";
+        mp.has_ora_entries = 1;
+        std::copy_n(digest.oraEntriesSha256.data(), 32u, mp.ora_entries_sha256);
+        mp.sealed_utc_epoch_s = params->sealed_utc_epoch_s;
+
+        std::string manifest;
+        callbackErr = prepareProvenanceManifest(&mp, manifest);
+        if (callbackErr != ES_OK) {
+            return {};
+        }
+        std::string envelope;
+        callbackErr = invokeProvenanceSigner(manifest, *params, envelope);
+        return callbackErr == ES_OK ? envelope : std::string{};
+    };
+
+    const formats::FormatStatus st = formats::exportOra(doc, oraLayers, sink, opts);
+    const bool closed = sink.close();
+    if (callbackErr != ES_OK) {
+        std::remove(path);
+        return callbackErr;
+    }
+    if (!st.ok) {
+        std::remove(path);
+        return formatErrorToEs(st.error);
+    }
+    if (!closed) {
+        std::remove(path);
+        return ES_ERR_IO;
+    }
     return ES_OK;
 }
 

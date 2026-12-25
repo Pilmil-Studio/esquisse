@@ -934,4 +934,43 @@ int es_provenance_inspect_receipt(const uint8_t* bytes, size_t len, const uint8_
         return static_cast<int>(r.status == esquisse::ReceiptStatus::Valid ? ES_OK : ES_ERR_CORRUPTED);
     });
 }
+
+int es_export_png_with_provenance(es_engine* e, const char* path, const es_provenance_export_params* params) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.exportPngWithProvenance(path, params); });
+}
+
+int es_export_ora_with_provenance(es_engine* e, const char* path, const es_provenance_export_params* params) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.exportOraWithProvenance(path, params); });
+}
+
+int es_provenance_inspect_png(const char* path, uint8_t* out_json, size_t capacity, size_t* out_len) {
+    if (path == nullptr || path[0] == '\0' || out_len == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    return guardFree([=] {
+        *out_len = 0;
+        std::string json;
+        const int rc = esquisse::inspectPngProvenanceJson(path, json);
+        return rc != ES_OK ? rc : copyBytes(json.data(), json.size(), out_json, capacity, out_len);
+    });
+}
+
+int es_provenance_inspect_ora(const char* path, uint8_t* out_json, size_t capacity, size_t* out_len) {
+    if (path == nullptr || path[0] == '\0' || out_len == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    return guardFree([=] {
+        *out_len = 0;
+        std::string json;
+        const int rc = esquisse::inspectOraProvenanceJson(path, json);
+        return rc != ES_OK ? rc : copyBytes(json.data(), json.size(), out_json, capacity, out_len);
+    });
+}
+
+int es_provenance_replay_verify(const es_provenance_replay_params* params, es_provenance_replay_result* out) {
+    if (params == nullptr || out == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    return guardFree([=] { return esquisse::replayVerifyProvenance(params, out); });
+}
 } // extern "C"
