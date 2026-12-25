@@ -351,3 +351,116 @@ test('ORA archive and .esqproof zip verification', async () => {
   assert.equal(proofRes.status, 'VERIFIED_UNTRUSTED_KEY');
   assert.equal(proofRes.hasJournal, true);
 });
+
+test('PNG filters (Sub/Up/Average/Paeth), RGB8, DEFLATE ZIP, and malformed safety', async () => {
+  const w = 16;
+  const h = 16;
+  const rgb = new Uint8Array(w * h * 3);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 3;
+      rgb[o] = (x * 15 + y * 5) & 0xff;
+      rgb[o + 1] = (y * 13 + 7) & 0xff;
+      rgb[o + 2] = ((x + y) * 11) & 0xff;
+    }
+  }
+  const stride = w * 3;
+  const paeth = (a, b, c) => {
+    const p = a + b - c;
+    const pa = Math.abs(p - a);
+    const pb = Math.abs(p - b);
+    const pc = Math.abs(p - c);
+    return (pa <= pb && pa <= pc) ? a : (pb <= pc ? b : c);
+  };
+  const encodeWithFilter = (filterId) => {
+    const raw = Buffer.alloc(h * (1 + stride));
+    for (let y = 0; y < h; y++) {
+      raw[y * (1 + stride)] = filterId;
+      for (let x = 0; x < stride; x++) {
+        const cur = rgb[y * stride + x];
+        const left = x >= 3 ? rgb[y * stride + x - 3] : 0;
+        const up = y > 0 ? rgb[(y - 1) * stride + x] : 0;
+        const ul = y > 0 && x >= 3 ? rgb[(y - 1) * stride + x - 3] : 0;
+        let encVal = cur;
+        if (filterId === 1) encVal = (cur - left) & 0xff;
+        else if (filterId === 2) encVal = (cur - up) & 0xff;
+        else if (filterId === 3) encVal = (cur - ((left + up) >>> 1)) & 0xff;
+        else if (filterId === 4) encVal = (cur - paeth(left, up, ul)) & 0xff;
+        raw[y * (1 + stride) + 1 + x] = encVal;
+      }
+    }
+    const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(w, 0);
+    ihdr.writeUInt32BE(h, 4);
+    ihdr[8] = 8;
+    ihdr[9] = 2; // RGB8
+    return new Uint8Array(Buffer.concat([
+      sig,
+      pngChunk('IHDR', ihdr),
+      pngChunk('IDAT', zlib.deflateSync(raw)),
+      pngChunk('IEND', Buffer.alloc(0)),
+    ]));
+  };
+
+  const baseline = await V.inspectPngBytes(encodeWithFilter(0));
+  for (const f of [1, 2, 3, 4]) {
+    const info = await V.inspectPngBytes(encodeWithFilter(f));
+    assert.equal(info.canonicalPixelsSha256, baseline.canonicalPixelsSha256, `Filter ${f} canonical hash mismatch`);
+    assert.equal(info.perceptual.phash64, baseline.perceptual.phash64, `Filter ${f} pHash mismatch`);
+    assert.equal(info.perceptual.dhash64, baseline.perceptual.dhash64, `Filter ${f} dHash mismatch`);
+  }
+
+  // DEFLATE ZIP (method 8) + rejection of path traversal '..'
+  const makeZipDeflate = (entries) => {
+    const localParts = [];
+    const cdParts = [];
+    let offset = 0;
+    for (const [name, dataU8] of Object.entries(entries)) {
+      const nameBuf = Buffer.from(name, 'utf8');
+      const data = Buffer.from(dataU8);
+      const comp = zlib.deflateRawSync(data);
+      const crc = crc32(data);
+      const lh = Buffer.alloc(30);
+      lh.writeUInt32LE(0x04034b50, 0);
+      lh.writeUInt16LE(20, 4);
+      lh.writeUInt16LE(8, 8); // DEFLATE
+      lh.writeUInt32LE(crc, 14);
+      lh.writeUInt32LE(comp.length, 18);
+      lh.writeUInt32LE(data.length, 22);
+      lh.writeUInt16LE(nameBuf.length, 26);
+      localParts.push(lh, nameBuf, comp);
+
+      const ch = Buffer.alloc(46);
+      ch.writeUInt32LE(0x02014b50, 0);
+      ch.writeUInt16LE(20, 4);
+      ch.writeUInt16LE(20, 6);
+      ch.writeUInt16LE(8, 10);
+      ch.writeUInt32LE(crc, 16);
+      ch.writeUInt32LE(comp.length, 20);
+      ch.writeUInt32LE(data.length, 24);
+      ch.writeUInt16LE(nameBuf.length, 28);
+      ch.writeUInt32LE(offset, 42);
+      cdParts.push(ch, nameBuf);
+      offset += lh.length + nameBuf.length + comp.length;
+    }
+    const cd = Buffer.concat(cdParts);
+    const eocd = Buffer.alloc(22);
+    eocd.writeUInt32LE(0x06054b50, 0);
+    eocd.writeUInt16LE(Object.keys(entries).length, 8);
+    eocd.writeUInt16LE(Object.keys(entries).length, 10);
+    eocd.writeUInt32LE(cd.length, 12);
+    eocd.writeUInt32LE(offset, 16);
+    return new Uint8Array(Buffer.concat([...localParts, cd, eocd]));
+  };
+
+  const z = makeZipDeflate({ 'hello.txt': enc.encode('bonjour esquisse '.repeat(10)) });
+  const unzipped = await V.readZipEntries(z);
+  assert.equal(new TextDecoder().decode(unzipped.get('hello.txt')), 'bonjour esquisse '.repeat(10));
+
+  await assert.rejects(() => V.readZipEntries(makeZipDeflate({ '../evil.txt': enc.encode('x') })));
+  await assert.rejects(() => V.inspectPngBytes(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0])));
+  assert.equal(V.inspectReceiptBytes(new Uint8Array([0x30, 0x82, 0x01]), new Uint8Array(32)).valid, false);
+  assert.equal(V.inspectReceiptBytes(new Uint8Array([0x00, 0x4f, 0x70]), new Uint8Array(32)).valid, false);
+  assert.equal((await V.verifyBundle({ mainBytes: encodeWithFilter(0) })).status, 'NO_PROOF_FOUND');
+});
