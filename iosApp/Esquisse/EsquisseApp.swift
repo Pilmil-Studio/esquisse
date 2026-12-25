@@ -147,11 +147,11 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
         canvasView?.setBrush(id: brushId, radiusPx: radiusPx, opacity: opacity, colorArgb: colorArgb)
     }
 
-    func undo() {
+    func undo_() {
         canvasView?.undo()
     }
 
-    func redo() {
+    func redo_() {
         canvasView?.redo()
     }
 
