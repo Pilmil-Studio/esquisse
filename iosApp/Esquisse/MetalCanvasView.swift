@@ -118,7 +118,7 @@ final class MetalCanvasView: UIView {
         metalLayer.drawableSize = CGSize(width: drawableW, height: drawableH)
 
         if engine == nil, bounds.width > 0, bounds.height > 0 {
-            initializeEngine(width: drawableW, height: drawableH, dpPerPx: Float(1.0 / scale))
+            initializeEngine(width: drawableW, height: drawableH, dpPerPx: Float(scale))
         }
     }
 
