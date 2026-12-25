@@ -127,12 +127,16 @@ struct WetTileEntry {
     float wetness = 0.0f;
     std::uint32_t pigment_argb = 0;
     std::uint64_t last_touch_seq = 0;
+    double deposited_ms = 0.0;
+    bool has_timestamp = false;
 
     bool operator==(const WetTileEntry& other) const {
         return tile_key == other.tile_key &&
                wetness == other.wetness &&
                pigment_argb == other.pigment_argb &&
-               last_touch_seq == other.last_touch_seq;
+               last_touch_seq == other.last_touch_seq &&
+               has_timestamp == other.has_timestamp &&
+               (!has_timestamp || deposited_ms == other.deposited_ms);
     }
     bool operator!=(const WetTileEntry& other) const { return !(*this == other); }
 };
@@ -196,17 +200,19 @@ struct UndoTileRef {
 /// Entrée d'historique persistée : liste de couples `(TileKey, ColdHandle)` dans `undo.pack`.
 struct UndoEntryIndex {
     std::vector<UndoTileRef> tiles;
-    // Version 6 : étape de redimensionnement de la toile (tailles avant / après).
+    // Version 6 : étape de redimensionnement de la toile (tailles avant / après) et métadonnées texte.
     bool has_canvas_resize = false;
     std::uint32_t prev_canvas_w = 0;
     std::uint32_t prev_canvas_h = 0;
     std::uint32_t next_canvas_w = 0;
     std::uint32_t next_canvas_h = 0;
+    std::vector<std::pair<std::uint32_t, TextLayerMeta>> canvas_text_metas;
 
     bool operator==(const UndoEntryIndex& other) const {
         return tiles == other.tiles && has_canvas_resize == other.has_canvas_resize &&
                prev_canvas_w == other.prev_canvas_w && prev_canvas_h == other.prev_canvas_h &&
-               next_canvas_w == other.next_canvas_w && next_canvas_h == other.next_canvas_h;
+               next_canvas_w == other.next_canvas_w && next_canvas_h == other.next_canvas_h &&
+               canvas_text_metas == other.canvas_text_metas;
     }
     bool operator!=(const UndoEntryIndex& other) const { return !(*this == other); }
 };

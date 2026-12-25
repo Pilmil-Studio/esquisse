@@ -633,10 +633,12 @@ int Engine::executeCanvasOp(const CanvasOpRecord& rec, bool recordUndo, bool upd
     selection_ = SelectionDesc{};
     input_.setPerspectiveGuides(InputStage::PerspectiveGuides{});
     input_.setShapeGuide(InputStage::ShapeGuide{});
-    wetTiles_.fill({});
-    nextWetTile_ = 0;
-    pendingWetTiles_.clear();
+    clearWetTiles();
+    clearLiquifySession();
     cloneSource_ = CloneSourceRecord{};
+    cloneOffsetSet_ = false;
+    cloneOffsetX_ = 0.0f;
+    cloneOffsetY_ = 0.0f;
     gpuDirtyKeys_.clear();
     historyPreview_.reset();
 
@@ -646,6 +648,7 @@ int Engine::executeCanvasOp(const CanvasOpRecord& rec, bool recordUndo, bool upd
         }
         backend_->clearWetTiles();
         backend_->clearCloneSource();
+        backend_->clearCloneSourceTiles();
         uploadActiveLayerToBackend(true);
         syncBackendLayersAndComposites();
     }

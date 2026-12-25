@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace esquisse {
 
@@ -104,8 +105,10 @@ std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
         in.params.dualTipStrength != 0.0f ||
         in.params.pressureGamma != 1.0f ||
         in.params.bitmapTipId != -1 ||
-        in.tileable ||
-        in.wetPickup != 0.0f;
+        in.tileableMode != 0u ||
+        in.wetPickup != 0.0f ||
+        in.timestampMs != 0.0 ||
+        in.hasWetSamplePos;
     if (hasExtended || hasV8Tail) {
         detail::appendU8(buf, static_cast<std::uint8_t>(in.params.grainAnchor));
         detail::appendF32Le(buf, in.params.fixedAspect);
@@ -124,8 +127,18 @@ std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
         detail::appendF32Le(buf, in.params.dualTipStrength);
         detail::appendF32Le(buf, in.params.pressureGamma);
         detail::appendU32Le(buf, static_cast<std::uint32_t>(in.params.bitmapTipId));
-        detail::appendU8(buf, in.tileable ? 1u : 0u);
+        detail::appendU8(buf, in.tileableMode);
         detail::appendF32Le(buf, in.wetPickup);
+        if (in.timestampMs != 0.0 || in.hasWetSamplePos) {
+            std::uint64_t tsBits = 0;
+            std::memcpy(&tsBits, &in.timestampMs, sizeof(tsBits));
+            detail::appendU64Le(buf, tsBits);
+            detail::appendU8(buf, in.hasWetSamplePos ? 1u : 0u);
+            if (in.hasWetSamplePos) {
+                detail::appendF32Le(buf, in.wetSampleX);
+                detail::appendF32Le(buf, in.wetSampleY);
+            }
+        }
     }
     return buf;
 }
@@ -247,13 +260,31 @@ bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload&
                 !cursor.readF32Le(parsed.params.dualTipStrength) || !isFiniteF32(parsed.params.dualTipStrength) ||
                 !cursor.readF32Le(parsed.params.pressureGamma) || !isFiniteF32(parsed.params.pressureGamma) ||
                 !cursor.readU32Le(rawBitmapTip) ||
-                !cursor.readU8(tileableFlag) || tileableFlag > 1u ||
+                !cursor.readU8(tileableFlag) || tileableFlag > 3u ||
                 !cursor.readF32Le(parsed.wetPickup) || !isFiniteF32(parsed.wetPickup)) {
                 return false;
             }
             parsed.params.dualTipShape = static_cast<std::int32_t>(rawDualTip);
             parsed.params.bitmapTipId = static_cast<std::int32_t>(rawBitmapTip);
-            parsed.tileable = tileableFlag != 0u;
+            parsed.tileableMode = tileableFlag;
+            if (cursor.remaining() > 0u) {
+                std::uint64_t tsBits = 0;
+                std::uint8_t hasPos = 0;
+                if (!cursor.readU64Le(tsBits) || !cursor.readU8(hasPos) || hasPos > 1u) {
+                    return false;
+                }
+                std::memcpy(&parsed.timestampMs, &tsBits, sizeof(tsBits));
+                if (!std::isfinite(parsed.timestampMs)) {
+                    return false;
+                }
+                parsed.hasWetSamplePos = (hasPos != 0u);
+                if (parsed.hasWetSamplePos) {
+                    if (!cursor.readF32Le(parsed.wetSampleX) || !isFiniteF32(parsed.wetSampleX) ||
+                        !cursor.readF32Le(parsed.wetSampleY) || !isFiniteF32(parsed.wetSampleY)) {
+                        return false;
+                    }
+                }
+            }
         }
     }
 
@@ -1139,7 +1170,8 @@ bool decodeText(const std::vector<std::uint8_t>& buf, TextRecord& out) {
 
 std::vector<std::uint8_t> encodeLiquify(const LiquifyRecord& in) {
     std::vector<std::uint8_t> buf;
-    detail::appendU8(buf, kSelectionRecordVersion);
+    const std::uint8_t version = in.refTiles.empty() ? kSelectionRecordVersion : 2u;
+    detail::appendU8(buf, version);
     detail::appendU32Le(buf, in.layerId);
     detail::appendU8(buf, in.mode);
     detail::appendF32Le(buf, in.radiusPx);
@@ -1149,6 +1181,9 @@ std::vector<std::uint8_t> encodeLiquify(const LiquifyRecord& in) {
         detail::appendF32Le(buf, v);
     }
     appendSelection(buf, in.selection);
+    if (version >= 2u) {
+        appendTilePatches(buf, in.refTiles);
+    }
     return buf;
 }
 
@@ -1157,9 +1192,9 @@ bool decodeLiquify(const std::vector<std::uint8_t>& buf, LiquifyRecord& out) {
     std::uint8_t version = 0;
     std::uint32_t count = 0;
     LiquifyRecord parsed;
-    if (!cursor.readU8(version) || version != kSelectionRecordVersion ||
+    if (!cursor.readU8(version) || (version != kSelectionRecordVersion && version != 2u) ||
         !cursor.readU32Le(parsed.layerId) ||
-        !cursor.readU8(parsed.mode) || parsed.mode > 3u ||
+        !cursor.readU8(parsed.mode) || parsed.mode > 4u ||
         !cursor.readF32Le(parsed.radiusPx) || !std::isfinite(parsed.radiusPx) || parsed.radiusPx <= 0.0f ||
         !cursor.readF32Le(parsed.strength) || !std::isfinite(parsed.strength) ||
         !cursor.readU32Le(count) || count == 0u || count > 20000u ||
@@ -1172,7 +1207,13 @@ bool decodeLiquify(const std::vector<std::uint8_t>& buf, LiquifyRecord& out) {
             return false;
         }
     }
-    if (!readSelection(cursor, parsed.selection) || cursor.remaining() != 0u) {
+    if (!readSelection(cursor, parsed.selection)) {
+        return false;
+    }
+    if (version >= 2u && !readTilePatches(cursor, parsed.refTiles)) {
+        return false;
+    }
+    if (cursor.remaining() != 0u) {
         return false;
     }
     out = std::move(parsed);

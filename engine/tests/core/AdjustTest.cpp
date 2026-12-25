@@ -428,5 +428,105 @@ TEST(AdjustReplayTest, UndoHistoryIsCutAtTheLastStructureStepWhenCheckpointedWit
     }
 }
 
+TEST(AdjustLayerTest, LiveWetStrokeUnderAdjustmentLayerStaysVisible) {
+    FxDoc doc(kW, kH);
+    const int baseId = doc.layer(FxImage(static_cast<std::size_t>(kW) * kH * 4u, 0), kW, kH);
+    // Calque de réglage fort : assombrit fortement ce qui est dessous.
+    es_adjust_v2 adj = fxIdentityAdjust();
+    adj.lightness = -55.0f;
+    const int adjId = es_adjust_layer_add(doc.e(), 0, -1, &adj);
+    ASSERT_GT(adjId, 0);
+    ASSERT_EQ(es_layer_set_active(doc.e(), baseId), ES_OK);
+    es_render_full(doc.e(), kFxIdentity);
+    const FxImage screenBefore = doc.backend().screen();
+
+    // Début et milieu d'un trait vif (avant es_stroke_end) : le rendu live doit montrer le trait réglé.
+    es_raw_sample s0{20.0f, 100.0f, 0.0, 0.9f, -1.f, 0.f, 0.f};
+    ASSERT_EQ(es_stroke_begin(doc.e(), ES_BRUSH_MARKER, 18.0f, 0xFF20C020u, 1.0f, 1u, kFxIdentity, &s0), ES_OK);
+    const es_raw_sample pts[6] = {
+        {40.0f, 100.0f, 12.0, 0.9f, -1.f, 0.f, 0.f},
+        {60.0f, 100.0f, 24.0, 0.9f, -1.f, 0.f, 0.f},
+        {80.0f, 100.0f, 36.0, 0.9f, -1.f, 0.f, 0.f},
+        {100.0f, 100.0f, 48.0, 0.9f, -1.f, 0.f, 0.f},
+        {120.0f, 100.0f, 60.0, 0.9f, -1.f, 0.f, 0.f},
+        {140.0f, 100.0f, 72.0, 0.9f, -1.f, 0.f, 0.f},
+    };
+    ASSERT_EQ(es_stroke_add(doc.e(), pts, 6), ES_OK);
+    es_render_front(doc.e(), kFxIdentity, nullptr, 0);
+    es_render_full(doc.e(), kFxIdentity);
+    const FxImage screenLive = doc.backend().screen();
+    ASSERT_EQ(screenLive.size(), screenBefore.size());
+
+    const std::size_t mid = (static_cast<std::size_t>(100) * kW + 80) * 4u;
+    // Le pixel au centre du trait en cours change nettement par rapport au fond déjà assombri, et subit le réglage
+    // (canal vert assombri en dessous de 180 par l'assombrissement du calque de réglage).
+    EXPECT_NE(screenLive[mid + 0u], screenBefore[mid + 0u]);
+    EXPECT_GT(screenLive[mid + 1u], screenLive[mid + 0u] + 20);
+    EXPECT_LT(screenLive[mid + 1u], 180);
+
+    ASSERT_EQ(es_stroke_end(doc.e()), ES_OK);
+    es_render_full(doc.e(), kFxIdentity);
+    const FxImage screenAfter = doc.backend().screen();
+    EXPECT_GT(screenAfter[mid + 1u], screenAfter[mid + 0u] + 20);
+}
+
+TEST(AdjustLayerTest, AdjustmentLayerInsideGroupModifiesGroupPixels) {
+    FxDoc doc(kW, kH);
+    const int patChild = doc.patternLayer();
+    const std::int32_t gIds[1] = {patChild};
+    const int g = es_group_wrap(doc.e(), gIds, 1);
+    ASSERT_GT(g, 0);
+
+    FxDoc plainDoc(kW, kH);
+    const int patPlain = plainDoc.patternLayer();
+    const std::int32_t gpIds[1] = {patPlain};
+    const int gp = es_group_wrap(plainDoc.e(), gpIds, 1);
+    ASSERT_GT(gp, 0);
+
+    const es_adjust_v2 adj = pointwise();
+    const int adjId = es_adjust_layer_add(doc.e(), g, -1, &adj);
+    ASSERT_GT(adjId, 0);
+
+    const FxImage withAdj = doc.compose();
+    const FxImage withoutAdj = plainDoc.compose();
+    EXPECT_NE(fxHash(withAdj), fxHash(withoutAdj));
+    doc.restart(false);
+    EXPECT_EQ(doc.compose(), withAdj);
+}
+
+TEST(AdjustLayerTest, LiveOpacityPreviewUpdatesScreenWithoutAddingHistory) {
+    FxDoc doc(kW, kH);
+    FxImage solidBlue(static_cast<std::size_t>(kW) * kH * 4u, 0);
+    for (std::size_t i = 0; i < solidBlue.size(); i += 4u) {
+        solidBlue[i + 0u] = 10;
+        solidBlue[i + 1u] = 40;
+        solidBlue[i + 2u] = 240;
+        solidBlue[i + 3u] = 255;
+    }
+    const int topId = doc.layer(solidBlue, kW, kH);
+    es_render_full(doc.e(), kFxIdentity);
+    const FxImage screenFull = doc.backend().screen();
+    const int histBefore = es_history_count(doc.e());
+
+    ASSERT_EQ(es_layer_set_opacity_preview(doc.e(), static_cast<std::uint32_t>(topId), 0.25f), ES_OK);
+    EXPECT_EQ(es_history_count(doc.e()), histBefore);
+    es_render_full(doc.e(), kFxIdentity);
+    const FxImage screenPreview = doc.backend().screen();
+
+    const std::size_t p = (static_cast<std::size_t>(50) * kW + 50) * 4u;
+    // Avec papier clair (R ~247) et bleu à 25%, le canal rouge remonte nettement au-dessus de 150.
+    EXPECT_LT(screenFull[p + 0u], 25);
+    EXPECT_GT(screenPreview[p + 0u], 150);
+
+    // L'export/composition documentaire n'est pas altéré par l'aperçu, et opacity < 0 annule l'aperçu.
+    es_layer_info info{};
+    ASSERT_EQ(es_layer_get(doc.e(), 1, &info), ES_OK);
+    EXPECT_FLOAT_EQ(info.opacity, 1.0f);
+
+    ASSERT_EQ(es_layer_set_opacity_preview(doc.e(), static_cast<std::uint32_t>(topId), -1.0f), ES_OK);
+    es_render_full(doc.e(), kFxIdentity);
+    EXPECT_EQ(doc.backend().screen(), screenFull);
+}
+
 } // namespace
 } // namespace esquisse::test

@@ -569,8 +569,25 @@ int es_clone_clear_source(es_engine* e) {
     return guardCall(e, [](esquisse::Engine& eng) { return eng.clearCloneSource(); });
 }
 
-int es_set_tileable_preview(es_engine* e, int enabled) {
-    return guardCall(e, [=](esquisse::Engine& eng) { return eng.setTileablePreview(enabled != 0); });
+int es_set_tileable_preview(es_engine* e, int mode) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.setTileablePreview(mode); });
+}
+
+int es_layer_set_opacity_preview(es_engine* e, uint32_t layer_id, float opacity) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.setLayerOpacityPreview(layer_id, opacity); });
+}
+
+int es_set_grid_snap(es_engine* e, int enabled, int grid_type, float spacing_px) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.setGridSnap(enabled != 0, grid_type, spacing_px);
+    });
+}
+
+int es_doc_imported_paper(es_engine* e, uint32_t* out_argb, float* out_strength,
+                          char* out_grain_id, size_t grain_cap, int* out_has_paper) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.getImportedPaper(out_argb, out_strength, out_grain_id, grain_cap, out_has_paper);
+    });
 }
 
 int es_canvas_crop(es_engine* e, int x, int y, int width, int height) {
@@ -813,5 +830,13 @@ int es_layer_mask_thumbnail(es_engine* e, int node_id, int max_side, uint8_t* ou
 
 int es_selection_set_veil(es_engine* e, float alpha) {
     return guardCall(e, [=](esquisse::Engine& eng) { return eng.setSelectionVeil(alpha); });
+}
+
+int es_liquify_begin_session(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.liquifyBeginSession(); });
+}
+
+int es_liquify_end_session(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.liquifyEndSession(); });
 }
 } // extern "C"

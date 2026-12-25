@@ -86,6 +86,7 @@ public:
     std::function<void(es_engine*)> beforeOpen;
 
     es_engine* e() const { return engine_; }
+    const CpuRenderBackend& backend() const { return *backend_; }
     const std::string& path() const { return dir_.path(); }
 
     void stop(bool close) {

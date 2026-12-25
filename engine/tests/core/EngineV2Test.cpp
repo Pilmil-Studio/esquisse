@@ -1567,5 +1567,107 @@ TEST(EngineV2Test, GroupCompositePreservesExternalClippingAndItsOwnProperties) {
     es_engine_destroy(e);
 }
 
+TEST(EngineV2Test, LiquifyReplayUndoAndMode4Reconstruct) {
+    test::TempDir dir;
+    const es_config cfg = makeCfg(256, 256);
+    std::vector<std::uint8_t> solid(256u * 256u * 4u, 0u);
+    for (int y = 60; y < 140; ++y) {
+        for (int x = 60; x < 140; ++x) {
+            const std::size_t i = (static_cast<std::size_t>(y) * 256u + static_cast<std::size_t>(x)) * 4u;
+            solid[i + 0u] = 220;
+            solid[i + 3u] = 255;
+        }
+    }
+
+    auto readCanvas = [](es_engine* e) {
+        std::vector<std::uint8_t> out(256u * 256u * 4u, 0u);
+        EXPECT_EQ(es_export_band(e, 1.0f, 0, 256, out.data()), ES_OK);
+        return out;
+    };
+
+    test::FakeBackend b1(0);
+    es_engine* e = es_engine_create(&cfg, &b1);
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+    const int lid = es_import_image(e, solid.data(), 256, 256, ES_IMPORT_NORMAL);
+    ASSERT_GT(lid, 0);
+    ASSERT_EQ(es_layer_set_active(e, lid), ES_OK);
+    const std::vector<std::uint8_t> original = readCanvas(e);
+
+    // Hors session, mode 4 Reconstruct est un no-op sûr.
+    const float reconPts[4] = {140.0f, 100.0f, 150.0f, 100.0f};
+    EXPECT_EQ(es_liquify_stroke(e, 4, 24.0f, 0.9f, reconPts, 2), ES_OK);
+    EXPECT_EQ(readCanvas(e), original);
+
+    ASSERT_EQ(es_liquify_begin_session(e), ES_OK);
+    // Pousse le bord droit du carré vers x = 160..170.
+    const float pushPts[6] = {130.0f, 100.0f, 150.0f, 100.0f, 170.0f, 100.0f};
+    ASSERT_EQ(es_liquify_stroke(e, 0, 26.0f, 1.0f, pushPts, 3), ES_OK);
+    const std::vector<std::uint8_t> afterPush = readCanvas(e);
+    EXPECT_NE(afterPush, original);
+
+    // Mode 4 Reconstruct ramène les pixels poussés vers l'instantané de référence.
+    const float rPts[4] = {155.0f, 100.0f, 165.0f, 100.0f};
+    ASSERT_EQ(es_liquify_stroke(e, 4, 28.0f, 1.0f, rPts, 2), ES_OK);
+    const std::vector<std::uint8_t> afterRecon = readCanvas(e);
+    EXPECT_NE(afterRecon, afterPush);
+    ASSERT_EQ(es_liquify_end_session(e), ES_OK);
+
+    // Arrêt brutal : le rejeu du journal doit reproduire afterRecon, puis deux annulations rendent original.
+    es_engine_destroy(e);
+    test::FakeBackend b2(0);
+    es_engine* e2 = es_engine_create(&cfg, &b2);
+    ASSERT_EQ(es_gl_init(e2), ES_OK);
+    ASSERT_EQ(es_doc_open(e2, dir.path().c_str()), ES_OK);
+    EXPECT_EQ(readCanvas(e2), afterRecon);
+    ASSERT_EQ(es_undo(e2), 1);
+    EXPECT_EQ(readCanvas(e2), afterPush);
+    ASSERT_EQ(es_undo(e2), 1);
+    EXPECT_EQ(readCanvas(e2), original);
+    ASSERT_EQ(es_doc_close(e2), ES_OK);
+    es_engine_destroy(e2);
+}
+
+TEST(EngineV2Test, ExportJpgComposesPaperGrainAndGridSnapImportedPaperApi) {
+    test::TempDir docFlat, docGrain, outDir;
+    const es_config cfg = makeCfg(128, 128);
+
+    auto exportWithGrain = [&](test::TempDir& dir, float grain, const std::string& jpgPath) {
+        test::FakeBackend b(0);
+        es_engine* e = es_engine_create(&cfg, &b);
+        EXPECT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+        EXPECT_EQ(es_set_present_options(e, 0xFFF7F4EEu, grain, 0, ES_GRID_NONE, 64.0f, 0u), ES_OK);
+
+        // API de grille et de papier importé.
+        EXPECT_EQ(es_set_grid_snap(e, 1, ES_GRID_SQUARES, 32.0f), ES_OK);
+        EXPECT_EQ(es_set_grid_snap(e, 1, 99, 32.0f), ES_ERR_ARGUMENT);
+        std::uint32_t argb = 0;
+        float strength = -1.0f;
+        char gid[32]{};
+        int hasPaper = -1;
+        EXPECT_EQ(es_doc_imported_paper(e, &argb, &strength, gid, sizeof(gid), &hasPaper), ES_OK);
+        EXPECT_EQ(hasPaper, 0);
+
+        EXPECT_EQ(es_export_jpg(e, jpgPath.c_str(), 95), ES_OK);
+        EXPECT_EQ(es_doc_close(e), ES_OK);
+        es_engine_destroy(e);
+    };
+
+    const std::string flatJpg = outDir.file("flat.jpg");
+    const std::string grainJpg = outDir.file("grain.jpg");
+    exportWithGrain(docFlat, 0.0f, flatJpg);
+    exportWithGrain(docGrain, 0.6f, grainJpg);
+
+    auto readBytes = [](const std::string& path) {
+        std::ifstream f(path, std::ios::binary);
+        return std::vector<std::uint8_t>(std::istreambuf_iterator<char>(f), {});
+    };
+    const std::vector<std::uint8_t> bFlat = readBytes(flatJpg);
+    const std::vector<std::uint8_t> bGrain = readBytes(grainJpg);
+    ASSERT_GT(bFlat.size(), 100u);
+    ASSERT_GT(bGrain.size(), bFlat.size());
+    EXPECT_NE(bGrain, bFlat);
+}
+
 } // namespace
 } // namespace esquisse

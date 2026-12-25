@@ -128,7 +128,7 @@ TEST(CloneSourceTest, RefusesUnknownLayersAndCallsDuringAStroke) {
     FxDoc doc(kW, kH);
     const int id = doc.layer(leftHalfPattern(), kW, kH);
     EXPECT_EQ(es_clone_set_source(doc.e(), 10.0f, 10.0f, 4242, 1), ES_ERR_ARGUMENT);
-    EXPECT_EQ(es_clone_set_source(doc.e(), 10.0f, 10.0f, -1, 1), ES_ERR_ARGUMENT);
+    EXPECT_EQ(es_clone_set_source(doc.e(), 10.0f, 10.0f, -2, 1), ES_ERR_ARGUMENT);
 
     es_raw_sample first{50.0f, 50.0f, 0.0, 0.8f, -1.f, 0.f, 0.f};
     ASSERT_EQ(es_stroke_begin(doc.e(), ES_BRUSH_PEN, 8.0f, 0xFF000000u, 1.0f, 1u, kFxIdentity, &first), ES_OK);
@@ -150,6 +150,86 @@ TEST(CloneSourceTest, CanvasOperationDropsTheSourceConsistentlyOnReplay) {
     const FxImage expected = doc.compose();
     doc.restart(false);
     EXPECT_EQ(doc.compose(), expected);
+}
+
+TEST(CloneSourceTest, SupportsActiveLayerCompositeAndSpecificLayerSources) {
+    // Couche 1 : rectangle rouge sur [0..150). Couche 2 (active) : rectangle bleu sur [0..150).
+    FxImage redLeft(static_cast<std::size_t>(kW) * kH * 4u, 0);
+    FxImage blueLeft(static_cast<std::size_t>(kW) * kH * 4u, 0);
+    for (int y = 0; y < kH; ++y) {
+        for (int x = 0; x < kW / 2; ++x) {
+            const std::size_t idx = (static_cast<std::size_t>(y) * kW + x) * 4u;
+            redLeft[idx + 0u] = 220;
+            redLeft[idx + 3u] = 255;
+            blueLeft[idx + 2u] = 220;
+            blueLeft[idx + 3u] = 128;   // alpha 50% pour distinguer composite vs calque actif
+        }
+    }
+
+    // 1) layerId = -1 : calque actif uniquement (bleu, pas rouge).
+    {
+        FxDoc doc(kW, kH);
+        doc.layer(redLeft, kW, kH);
+        doc.layer(blueLeft, kW, kH);
+        ASSERT_EQ(es_clone_set_source(doc.e(), 50.0f, 100.0f, -1, 1), ES_OK);
+        ASSERT_EQ(doc.stroke(ES_BRUSH_CLONE, 0xFF000000u, 220.0f, 240.0f, 100.0f, 14.0f, 11), ES_OK);
+        const FxImage img = doc.compose();
+        // Sur le fond papier clair (~247), le bleu semi-transparent (R petit, B élevé) domine sur le rouge.
+        EXPECT_GT(px(img, 230, 100)[2], px(img, 230, 100)[0] + 20);
+        const FxImage beforeCrash = img;
+        doc.restart(false);
+        EXPECT_EQ(doc.compose(), beforeCrash);
+    }
+
+    // 2) layerId = 0 : composite visible (rouge + bleu -> R > 80 et B > 80 mélangés).
+    {
+        FxDoc doc(kW, kH);
+        const int rId = doc.layer(redLeft, kW, kH);
+        doc.layer(blueLeft, kW, kH);
+        const int targetId = doc.layer(FxImage(static_cast<std::size_t>(kW) * kH * 4u, 0), kW, kH);
+        ASSERT_GT(targetId, rId);
+        ASSERT_EQ(es_clone_set_source(doc.e(), 50.0f, 100.0f, 0, 1), ES_OK);
+        ASSERT_EQ(doc.stroke(ES_BRUSH_CLONE, 0xFF000000u, 220.0f, 240.0f, 100.0f, 14.0f, 12), ES_OK);
+        const FxImage img = doc.compose();
+        // Composite source opaque : le canal rouge du dessous (220) contribue fortement (~110).
+        EXPECT_GT(px(img, 230, 100)[0], 90);
+        EXPECT_GT(px(img, 230, 100)[2], 90);
+        doc.restart(false);
+        EXPECT_EQ(doc.compose(), img);
+    }
+}
+
+TEST(CloneSourceTest, OnlyActivatesForCloneBrushNotOtherBrushes) {
+    FxImage redLeft(static_cast<std::size_t>(kW) * kH * 4u, 0);
+    for (int y = 0; y < kH; ++y) {
+        for (int x = 0; x < kW / 2; ++x) {
+            const std::size_t idx = (static_cast<std::size_t>(y) * kW + x) * 4u;
+            redLeft[idx + 0u] = 240;
+            redLeft[idx + 3u] = 255;
+        }
+    }
+    FxDoc doc(kW, kH);
+    const int srcId = doc.layer(redLeft, kW, kH);
+    doc.layer(FxImage(static_cast<std::size_t>(kW) * kH * 4u, 0), kW, kH);
+    ASSERT_EQ(es_clone_set_source(doc.e(), 50.0f, 100.0f, srcId, 1), ES_OK);
+
+    // Avec un stylo bleu, la source de clonage ne doit PAS détourner le trait.
+    ASSERT_EQ(doc.stroke(ES_BRUSH_MARKER, 0xFF0000FFu, 210.0f, 250.0f, 100.0f, 14.0f, 15), ES_OK);
+    const FxImage img = doc.compose();
+    EXPECT_LT(px(img, 230, 100)[0], 30);
+    EXPECT_GT(px(img, 230, 100)[2], 200);
+}
+
+int changedRows(const FxImage& a, const FxImage& b, int y0, int y1) {
+    int n = 0;
+    for (int y = y0; y < y1; ++y) {
+        for (int x = 0; x < kW; ++x) {
+            for (int c = 0; c < 4; ++c) {
+                n += px(a, x, y)[c] != px(b, x, y)[c] ? 1 : 0;
+            }
+        }
+    }
+    return n;
 }
 
 // --- Aperçu raccordable ----------------------------------------------------------------------------------------------
@@ -192,6 +272,26 @@ TEST(TileablePreviewTest, WrappedStrokeIsReplayedAfterCrashAndUndoRestoresBothSi
     ASSERT_EQ(es_undo(doc.e()), 1);
     ASSERT_EQ(es_undo(doc.e()), 1);
     EXPECT_EQ(doc.compose(), blank);
+}
+
+TEST(TileablePreviewTest, SeparateXAndYWrappingModes) {
+    // Mode 0 = désactivé, 1 = X+Y, 2 = X seul, 3 = Y seul. Argument invalide refusé.
+    FxDoc doc(kW, kH);
+    EXPECT_EQ(es_set_tileable_preview(doc.e(), -1), ES_ERR_ARGUMENT);
+    EXPECT_EQ(es_set_tileable_preview(doc.e(), 4), ES_ERR_ARGUMENT);
+    for (int mode = 0; mode <= 3; ++mode) {
+        EXPECT_EQ(es_set_tileable_preview(doc.e(), mode), ES_OK);
+    }
+
+    // Contrôle que le rejeu après arrêt brutal reste déterministe dans les modes 2 (X) et 3 (Y).
+    for (const int mode : {2, 3}) {
+        FxDoc d(kW, kH);
+        EXPECT_EQ(es_set_tileable_preview(d.e(), mode), ES_OK);
+        EXPECT_EQ(d.stroke(ES_BRUSH_MARKER, 0xFFFF0000u, 2.0f, 12.0f, 2.0f, 18.0f, 21u + mode), ES_OK);
+        const FxImage expected = d.compose();
+        d.restart(false);
+        EXPECT_EQ(d.compose(), expected);
+    }
 }
 
 // --- Pointes bitmap : bornes d'enregistrement ---------------------------------------------------------------------

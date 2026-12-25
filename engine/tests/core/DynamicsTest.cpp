@@ -306,5 +306,56 @@ TEST(DynamicsWetTest, WetTilesAreRebuiltByTheJournalWithoutCheckpoint) {
     EXPECT_EQ(replayed, continuous);
 }
 
+TEST(DynamicsWetTest, WetStateUsesStateBinNotStaleOrMissingWetTilesBin) {
+    auto nothing = [](FxDoc&) {};
+    const FxImage continuous = wetScene(nothing);
+    const FxImage withRemovedWetBin = wetScene([](FxDoc& doc) {
+        ASSERT_EQ(es_doc_checkpoint(doc.e()), ES_OK);
+        doc.stop(true);
+        // Supprime un éventuel wet_tiles.bin ou écrit un contenu corrompu/plus récent : state.bin doit primer.
+        {
+            std::ofstream bogus(doc.path() + "/wet_tiles.bin", std::ios::binary | std::ios::trunc);
+            const char junk[] = "WET!";
+            bogus.write(junk, sizeof(junk));
+        }
+        doc.start();
+    });
+    EXPECT_EQ(withRemovedWetBin, continuous);
+}
+
+TEST(DynamicsWetTest, OffCanvasStrokeStillDriesAndClearsWetTilesIdenticallyOnReplay) {
+    auto runScene = [](bool crashAfterOffCanvas, bool clearByTimeGap) {
+        FxDoc doc(kW, kH);
+        es_brush_overrides wet{};
+        wet.grain_strength = -1.0f;
+        wet.hardness = -1.0f;
+        wet.speed_sensitivity = -1.0f;
+        wet.start_style = -1;
+        wet.end_style = -1;
+        wet.scatter = -1.0f;
+        wet.tilt_response = -1.0f;
+        wet.fixed_aspect = -1.0f;
+        wet.tip_shape = -1;
+        wet.wetness = 0.6f;
+        EXPECT_EQ(doc.stroke(ES_BRUSH_MARKER, 0xFFC02020u, 40.0f, 200.0f, 90.0f, 18.0f, 31, 0.0, 1.0f, &wet, 1.0f),
+                  ES_OK);
+
+        // Trait entièrement hors toile (!allBounds.empty() && touched.empty()).
+        es_brush_overrides dry = wet;
+        dry.wetness = 0.0f;
+        const double offCanvasT = clearByTimeGap ? 5000.0 : 1200.0;
+        EXPECT_EQ(doc.stroke(ES_BRUSH_MARKER, 0xFF2040D0u, -120.0f, -40.0f, 90.0f, 10.0f, 33, offCanvasT, 1.0f,
+                             &dry, 1.0f), ES_OK);
+        if (crashAfterOffCanvas) {
+            doc.restart(false);
+        }
+        EXPECT_EQ(doc.stroke(ES_BRUSH_MARKER, 0xFF2040D0u, 80.0f, 240.0f, 96.0f, 18.0f, 34, offCanvasT + 300.0,
+                             1.0f, &dry, 1.0f), ES_OK);
+        return doc.compose();
+    };
+    EXPECT_EQ(runScene(true, false), runScene(false, false));
+    EXPECT_EQ(runScene(true, true), runScene(false, true));
+}
+
 } // namespace
 } // namespace esquisse::test
