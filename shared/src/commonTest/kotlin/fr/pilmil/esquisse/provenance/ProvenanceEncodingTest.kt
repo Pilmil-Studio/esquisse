@@ -85,6 +85,12 @@ class ProvenanceEncodingTest {
 
         // Dépassement de la capacité v10 (213 octets)
         assertNull(OfflineQrCode.encodeOrNull("x".repeat(OfflineQrCode.maxByteCapacity(10) + 1)))
+
+        // Syndromes GF(256) Reed-Solomon nuls sur tous les blocs (versions 1, 2, 5, 7, 8, 10)
+        for (len in listOf(10, 22, 70, 110, 140, OfflineQrCode.maxByteCapacity(10))) {
+            val payload = ByteArray(len) { (it * 29 + 7).toByte() }
+            assertTrue(OfflineQrCode.verifyBlockSyndromes(payload), "Syndrome RS non nul pour len=$len")
+        }
     }
 
     private fun assertFinderAndTiming(qr: QrMatrix) {

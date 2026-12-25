@@ -115,6 +115,45 @@ object OfflineQrCode {
         return QrMatrix(version = version, size = size, modules = bestModules)
     }
 
+    internal fun verifyBlockSyndromes(payload: ByteArray): Boolean {
+        val version = chooseVersion(payload.size) ?: return false
+        val spec = ECC_M_BLOCKS[version]
+        val ecPerBlock = spec[0]
+        val g1Blocks = spec[1]
+        val g1Len = spec[2]
+        val g2Blocks = spec[3]
+        val g2Len = spec[4]
+        val totalDataCw = g1Blocks * g1Len + g2Blocks * g2Len
+        val dataCw = buildDataCodewords(payload, version, totalDataCw)
+        val gen = rsGeneratorPoly(ecPerBlock)
+        var offset = 0
+        repeat(g1Blocks) {
+            val block = dataCw.copyOfRange(offset, offset + g1Len)
+            offset += g1Len
+            val full = block + rsRemainder(block, gen, ecPerBlock)
+            if (!checkSyndromesZero(full, ecPerBlock)) return false
+        }
+        repeat(g2Blocks) {
+            val block = dataCw.copyOfRange(offset, offset + g2Len)
+            offset += g2Len
+            val full = block + rsRemainder(block, gen, ecPerBlock)
+            if (!checkSyndromesZero(full, ecPerBlock)) return false
+        }
+        return true
+    }
+
+    private fun checkSyndromesZero(codeword: IntArray, ecCount: Int): Boolean {
+        for (i in 0 until ecCount) {
+            val root = GF_EXP[i]
+            var acc = 0
+            for (c in codeword) {
+                acc = gfMul(acc, root) xor c
+            }
+            if (acc != 0) return false
+        }
+        return true
+    }
+
     private fun chooseVersion(byteCount: Int): Int? {
         for (v in MIN_VERSION..MAX_VERSION) {
             if (byteCount <= maxByteCapacity(v)) return v

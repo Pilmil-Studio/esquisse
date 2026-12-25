@@ -1,6 +1,7 @@
 package fr.pilmil.esquisse.input
 
 import android.view.MotionEvent
+import fr.pilmil.esquisse.provenance.ProvenanceInputFlags
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -279,5 +280,51 @@ class MotionEventConverterTest {
         assertEquals(1, listener.begins)
         assertEquals(0, listener.cancels)
         assertEquals(1, listener.ends)
+    }
+
+    @Test
+    fun `computeProvenanceInputFlags encodes public source integrity and obscured bits`() {
+        val stylusFlags = MotionEventConverter.computeProvenanceInputFlags(
+            toolType = MotionEvent.TOOL_TYPE_STYLUS,
+            flags = 0,
+            hasHwPressure = true,
+            hasHwTilt = true,
+            osVerified = true,
+            isVirtualOrSyntheticDevice = false,
+            verifiedObscured = false,
+        )
+        assertEquals(ProvenanceInputFlags.SOURCE_STYLUS, stylusFlags and ProvenanceInputFlags.SOURCE_MASK)
+        assertTrue((stylusFlags and ProvenanceInputFlags.BIT_HW_PRESSURE) != 0)
+        assertTrue((stylusFlags and ProvenanceInputFlags.BIT_HW_TILT) != 0)
+        assertTrue((stylusFlags and ProvenanceInputFlags.BIT_OS_VERIFIED) != 0)
+        assertTrue((stylusFlags and ProvenanceInputFlags.BIT_ACCESSIBILITY_GENERATED) == 0)
+        assertTrue((stylusFlags and ProvenanceInputFlags.BIT_OBSCURED_WINDOW) == 0)
+
+        val obscuredFinger = MotionEventConverter.computeProvenanceInputFlags(
+            toolType = MotionEvent.TOOL_TYPE_FINGER,
+            flags = MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED,
+            hasHwPressure = false,
+            hasHwTilt = false,
+            osVerified = false,
+            isVirtualOrSyntheticDevice = true,
+            verifiedObscured = false,
+        )
+        assertEquals(ProvenanceInputFlags.SOURCE_FINGER, obscuredFinger and ProvenanceInputFlags.SOURCE_MASK)
+        assertTrue((obscuredFinger and ProvenanceInputFlags.BIT_ACCESSIBILITY_GENERATED) != 0)
+        assertTrue((obscuredFinger and ProvenanceInputFlags.BIT_OBSCURED_WINDOW) != 0)
+
+        val mouseVerifiedObscured = MotionEventConverter.computeProvenanceInputFlags(
+            toolType = MotionEvent.TOOL_TYPE_MOUSE,
+            flags = 0,
+            hasHwPressure = false,
+            hasHwTilt = false,
+            osVerified = true,
+            isVirtualOrSyntheticDevice = false,
+            verifiedObscured = true,
+        )
+        assertEquals(ProvenanceInputFlags.SOURCE_MOUSE, mouseVerifiedObscured and ProvenanceInputFlags.SOURCE_MASK)
+        assertTrue((mouseVerifiedObscured and ProvenanceInputFlags.BIT_OBSCURED_WINDOW) != 0)
+        // Une entrée synthétique / accessibilité reste toujours dessinable (jamais bloquée).
+        assertEquals(TouchAction.DOWN, MotionEventConverter.toTouchAction(MotionEvent.ACTION_DOWN))
     }
 }
