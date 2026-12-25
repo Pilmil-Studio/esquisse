@@ -15,6 +15,7 @@ import android.view.PixelCopy
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.graphics.lowlatency.BufferInfo
@@ -1796,8 +1797,11 @@ fun CanvasSurface(
     view: EsquisseCanvasView,
     modifier: Modifier = Modifier,
 ) {
-    AndroidView(
-        factory = { view },
-        modifier = modifier,
-    )
+    // Recrée l'AndroidView si l'instance change (ex. ouverture directe d'une variante).
+    key(view) {
+        AndroidView(
+            factory = { view },
+            modifier = modifier,
+        )
+    }
 }
