@@ -543,6 +543,12 @@ SCENARIOS = [
     ("12_galerie_carnets_persistance", test_12_galerie_carnets_persistance),
 ]
 
+try:
+    from parcours_etendus import SCENARIOS_ETENDUS  # noqa: E402
+    SCENARIOS.extend(SCENARIOS_ETENDUS)
+except ImportError:
+    pass
+
 
 def main():
     p = argparse.ArgumentParser(description="Suite de tests d'interface Esquisse sur émulateur.")

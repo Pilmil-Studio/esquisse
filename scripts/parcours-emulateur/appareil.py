@@ -148,7 +148,9 @@ class Appareil:
 
     def reinitialiser(self, effacer=True):
         """Remet l'écran, la police et l'appli dans un état propre puis lance MainActivity."""
+        self.sh("cmd statusbar collapse")
         self.sh("settings put system font_scale 1.0")
+        self.sh("settings put system user_rotation 0")
         self.sh("wm size reset")
         self._taille = None
         self.sh("logcat -c")
