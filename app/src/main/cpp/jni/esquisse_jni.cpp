@@ -461,7 +461,7 @@ Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeStrokeBeginCustom(
     overrides.tilt_response = tiltResponse;
     overrides.fixed_aspect = fixedAspect;
     overrides.tip_shape = tipShape;
-    overrides.wetness = (std::isfinite(wetPickup) && wetPickup > 0.0f) ? wetPickup : -1.0f;
+    overrides.wetness = -1.0f;   // réglage de la brosse : wetPickup n'agit que sur une zone encore humide
 
     return es_stroke_begin_wet(
         h->engine, brush, baseRadius, static_cast<uint32_t>(color), opacity,
@@ -1416,7 +1416,7 @@ ES_JNI(jint, nativeStrokeBeginDynamics)(
     overrides.start_style = oi[0];
     overrides.end_style = oi[1];
     overrides.tip_shape = oi[2];
-    overrides.wetness = (std::isfinite(wetPickup) && wetPickup > 0.0f) ? wetPickup : -1.0f;
+    overrides.wetness = -1.0f;   // réglage de la brosse : wetPickup n'agit que sur une zone encore humide
 
     es_brush_dynamics dyn{};
     dyn.struct_size = sizeof(es_brush_dynamics);

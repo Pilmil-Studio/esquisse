@@ -896,7 +896,7 @@ class IosEngineBridge(
         snap: Boolean,
     ): Int = withEngine { es_set_shape_guide(it, type, cx, cy, rx, ry, angleDeg, if (snap) 1 else 0) }
 
-    /** [layerId] : `-1` = image composée, `0` = calque actif, `> 0` = calque précis. */
+    /** [layerId] : `-1` = calque actif, `0` = image composée (sans papier), `> 0` = calque précis. */
     fun cloneSetSource(srcX: Float, srcY: Float, layerId: Int, aligned: Boolean): Int =
         withEngine { es_clone_set_source(it, srcX, srcY, layerId, if (aligned) 1 else 0) }
 
@@ -1330,7 +1330,7 @@ class IosEngineBridge(
             tilt_response = overrides.tiltResponse
             fixed_aspect = overrides.fixedAspect
             tip_shape = overrides.tipShape
-            wetness = overrides.wetPickup
+            wetness = -1f // réglage de la brosse : wetPickup n'agit que sur une zone encore humide
         }
 
     private fun kotlinx.cinterop.MemScope.allocAdjustV2(a: IosAdjustV2): es_adjust_v2 =

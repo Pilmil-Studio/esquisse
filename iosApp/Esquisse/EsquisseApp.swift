@@ -84,6 +84,10 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
         view.onBrushChanged = { [weak self] newBrushId in
             self?.state.activeBrushId = newBrushId
         }
+        view.onDocumentReady = { [weak self, weak view] dir, widthPx, heightPx in
+            guard let self, let view, view === self.canvasView else { return }
+            self.handleDocumentReady(dir: dir, widthPx: widthPx, heightPx: heightPx)
+        }
         self.canvasView = view
         return view
     }
@@ -107,6 +111,11 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
 
     func openFeuillet(feuilletId: String) {
         guard let meta = repo.findFeuillet(id: feuilletId) else { return }
+        if state.activeFeuillet == nil {
+            // Depuis la galerie, l'interface crée une nouvelle toile : l'ancienne, peut-être encore en vie, est fermée.
+            canvasView?.retire()
+            canvasView = nil
+        }
         let item = IosFeuilletItem(
             id: meta.id,
             carnetId: meta.carnetId,
@@ -129,6 +138,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
         if state.activeFeuillet?.id == feuilletId {
             state.activeFeuillet = nil
         }
+        pendingImports.removeAll { $0.feuilletId == feuilletId }
         _ = repo.deleteFeuillet(id: feuilletId)
         refreshFeuillets()
     }
@@ -216,39 +226,79 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
         }
     }
 
+    /// Encode au fil de l'eau : une seule image en mémoire, produite sur le thread du moteur (principal) à la demande
+    /// de l'encodeur, qui tourne sur sa propre file.
     private func exportTimelapse(from view: MetalCanvasView, baseName: String) {
-        let maxSide = 1080
-        guard view.openTimelapse(maxSide: maxSide, strokesPerFrame: 2) else { return }
-        var buffer = [UInt8](repeating: 0, count: maxSide * maxSide * 4)
-        var frames: [(width: Int, height: Int, rgba: [UInt8])] = []
-        while true {
-            let next = view.nextTimelapseFrame(into: &buffer)
-            if !next.hasFrame { break }
-            let byteCount = next.width * next.height * 4
-            frames.append((next.width, next.height, Array(buffer.prefix(byteCount))))
-        }
-        view.closeTimelapse()
-
-        guard let first = frames.first else { return }
+        guard let source = TimelapseFrameSource(view: view, maxSide: 1080, strokesPerFrame: 2) else { return }
         let outURL = PlatformIos.temporaryExportURL(fileName: "\(baseName)-timelapse.mp4")
-        var idx = 0
         PlatformIos.exportTimelapseMp4(
             outputURL: outURL,
-            width: first.width,
-            height: first.height,
+            width: source.width,
+            height: source.height,
             fps: 24,
-            nextRgbaFrame: {
-                guard idx < frames.count else { return nil }
-                let data = frames[idx].rgba
-                idx += 1
-                return data
-            },
+            nextRgbaFrame: { source.next() },
             completion: { ok in
-                if ok {
+                source.close()
+                if ok && !source.failed {
                     PlatformIos.presentShareSheet(url: outURL)
+                } else {
+                    try? FileManager.default.removeItem(at: outURL)
                 }
             }
         )
+    }
+
+    // MARK: - Importation
+
+    private struct PendingImport {
+        let feuilletId: String
+        let width: Int
+        let height: Int
+        let rgba: [UInt8]
+    }
+
+    /// Images choisies avant que la toile de leur feuillet ne soit prête (import depuis la galerie, démarrage).
+    private var pendingImports: [PendingImport] = []
+
+    private func importIntoActiveFeuillet(title: String, image: (width: Int, height: Int, rgba: [UInt8])) {
+        let targetId: String
+        if let active = state.activeFeuillet {
+            targetId = active.id
+        } else {
+            guard let created = repo.createFeuillet(title: title, widthPx: image.width, heightPx: image.height) else {
+                state.statusMessage = "Import impossible."
+                return
+            }
+            targetId = created.id
+        }
+        pendingImports.append(
+            PendingImport(feuilletId: targetId, width: image.width, height: image.height, rgba: image.rgba)
+        )
+        if state.activeFeuillet == nil {
+            refreshFeuillets()
+            openFeuillet(feuilletId: targetId)
+        }
+        runPendingImports()
+    }
+
+    private func runPendingImports() {
+        guard let active = state.activeFeuillet, let view = canvasView,
+              view.isDocumentReady, view.documentDir == active.dirPath else { return }
+        let ready = pendingImports.filter { $0.feuilletId == active.id }
+        pendingImports.removeAll { $0.feuilletId == active.id }
+        for item in ready where !view.importImageRgba(item.rgba, width: item.width, height: item.height) {
+            state.statusMessage = "Import impossible."
+        }
+    }
+
+    private func handleDocumentReady(dir: String, widthPx: Int, heightPx: Int) {
+        guard let active = state.activeFeuillet, active.dirPath == dir else { return }
+        // La taille d'un fichier ORA ou PSD n'est connue qu'une fois le document ouvert.
+        if repo.updateFeuilletSize(id: active.id, widthPx: widthPx, heightPx: heightPx) {
+            refreshFeuillets()
+            state.activeFeuillet = state.feuillets.first { $0.id == active.id } ?? active
+        }
+        runPendingImports()
     }
 
     func presentImportPicker() {
@@ -274,33 +324,70 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
                 }
             } else if ext == "pdf" {
                 if let page = PlatformIos.renderPdfFirstPageRgba(url: url, maxSide: 2048) {
-                    if self.state.activeFeuillet == nil,
-                       let created = self.repo.createFeuillet(
-                           title: url.deletingPathExtension().lastPathComponent,
-                           widthPx: page.width,
-                           heightPx: page.height
-                       ) {
-                        self.refreshFeuillets()
-                        self.openFeuillet(feuilletId: created.id)
-                    }
-                    _ = self.canvasView?.importImageRgba(page.rgba, width: page.width, height: page.height)
+                    self.importIntoActiveFeuillet(title: url.deletingPathExtension().lastPathComponent, image: page)
                 }
             } else if ext == "png" || ext == "jpg" || ext == "jpeg" {
                 if let decoded = PlatformIos.decodeImageRgba(at: url, maxSide: 4096) {
-                    if self.state.activeFeuillet == nil,
-                       let created = self.repo.createFeuillet(
-                           title: url.deletingPathExtension().lastPathComponent,
-                           widthPx: decoded.width,
-                           heightPx: decoded.height
-                       ) {
-                        self.refreshFeuillets()
-                        self.openFeuillet(feuilletId: created.id)
-                    }
-                    _ = self.canvasView?.importImageRgba(decoded.rgba, width: decoded.width, height: decoded.height)
+                    self.importIntoActiveFeuillet(title: url.deletingPathExtension().lastPathComponent, image: decoded)
                 }
             } else {
                 self.state.statusMessage = "Format importé : \(url.lastPathComponent)"
             }
         }
+    }
+}
+
+/// Images d'un timelapse demandées une à une par l'encodeur. Le tampon est réutilisé d'une image à l'autre.
+private final class TimelapseFrameSource {
+    let width: Int
+    let height: Int
+    private(set) var failed = false
+
+    private weak var view: MetalCanvasView?
+    private let session: Int
+    private var buffer: [UInt8]
+    private var firstPending = true
+
+    /// Thread principal. Produit la première image, qui fixe la taille de la vidéo.
+    init?(view: MetalCanvasView, maxSide: Int, strokesPerFrame: Int) {
+        guard let session = view.openTimelapse(maxSide: maxSide, strokesPerFrame: strokesPerFrame) else { return nil }
+        var first = [UInt8](repeating: 0, count: maxSide * maxSide * 4)
+        guard case let .frame(width, height) = view.nextTimelapseFrame(session: session, into: &first) else {
+            view.closeTimelapse(session: session)
+            return nil
+        }
+        self.view = view
+        self.session = session
+        self.width = width
+        self.height = height
+        self.buffer = first
+    }
+
+    /// Appelé depuis la file de l'encodeur ; `nil` à la fin du timelapse ou si le document a été fermé entre-temps.
+    func next() -> [UInt8]? {
+        if firstPending {
+            firstPending = false
+            return buffer
+        }
+        return DispatchQueue.main.sync { () -> [UInt8]? in
+            guard let view else {
+                failed = true
+                return nil
+            }
+            switch view.nextTimelapseFrame(session: session, into: &buffer) {
+            case let .frame(width, height) where width == self.width && height == self.height:
+                return buffer
+            case .end:
+                return nil
+            default:
+                failed = true
+                return nil
+            }
+        }
+    }
+
+    /// Thread principal.
+    func close() {
+        view?.closeTimelapse(session: session)
     }
 }

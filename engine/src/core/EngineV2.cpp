@@ -3545,6 +3545,7 @@ int Engine::historyFork(int step, const char* destDir) {
 
     CpuRenderBackend tempBackend;
     Engine tempEngine(cfg_, &tempBackend);
+    tempEngine.brushTips_ = brushTips_;
     int rc = tempEngine.glInit();
     if (rc != ES_OK) {
         return rc;
@@ -3640,6 +3641,7 @@ int Engine::historyPreviewReference(int step, int maxSide, std::uint8_t* out, in
 
     CpuRenderBackend tempBackend;
     Engine tempEngine(tempCfg, &tempBackend);
+    tempEngine.brushTips_ = brushTips_;
     tempEngine.assetSourceDir_ = docDir_;
     int rc = tempEngine.glInit();
     if (rc != ES_OK) {
@@ -3715,6 +3717,7 @@ int Engine::timelapseOpenRange(int maxSide, int strokesPerFrame, int startStep, 
     tl->backend = std::make_unique<CpuRenderBackend>();
     tl->engine = std::make_unique<Engine>(tempCfg, tl->backend.get());
     tl->engine->assetSourceDir_ = docDir_;
+    tl->engine->brushTips_ = brushTips_;
     tl->engine->composeHidden_ = timelapseHidden_;
 
     int rc = tl->engine->glInit();

@@ -403,6 +403,18 @@ TextLayerMeta metaFromRecord(const TextLayerRecord& rec) {
 
 // --- Opérations sur la toile ------------------------------------------------------------------------------
 
+int Engine::canvasSize(int* outWidth, int* outHeight) const noexcept {
+    if (outWidth == nullptr || outHeight == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    if (!docOpen_) {
+        return ES_ERR_STATE;
+    }
+    *outWidth = static_cast<int>(cfg_.canvas_w);
+    *outHeight = static_cast<int>(cfg_.canvas_h);
+    return ES_OK;
+}
+
 int Engine::canvasCrop(int x, int y, int width, int height) {
     if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;

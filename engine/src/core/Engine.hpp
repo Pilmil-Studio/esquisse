@@ -226,12 +226,14 @@ public:
     int setCloneSource(float srcX, float srcY, int layerId, bool aligned);
     int clearCloneSource();
     int setTileablePreview(int mode);
+    int canvasSize(int* outWidth, int* outHeight) const noexcept;
     int canvasCrop(int x, int y, int width, int height);
     int canvasResize(int newWidth, int newHeight, int anchor, int resample);
     int canvasTransform(int op);
     int textLayerAdd(int parentId, int indexInParent, const es_text_layer_info* info);
     int textLayerUpdate(int id, const es_text_layer_info* info);
     int textLayerGet(int id, es_text_layer_info* out) const;
+    // La pointe est gardée par le moteur : rendue à chaque glInit et transmise aux moteurs temporaires de rejeu.
     int registerBrushTip(int tipId, const std::uint8_t* alpha, int w, int h);
 
     // --- Guides de perspective (v2.6, spec 08-A) ---
@@ -527,6 +529,10 @@ private:
                                const std::uint8_t* activePreviewTile, bool exact);
     bool needsFinalMode(int activeIdx, bool previewOpacity = false) const noexcept;
     bool needsGroupedFinal(int activeIdx, bool previewOpacity = false) const noexcept;
+    bool hasVisibleAdjustAbove(int activeIdx) const noexcept;
+    // Vrai si les tuiles finales sont composées par le moteur depuis le magasin (calque de réglage au-dessus du calque
+    // actif, ou groupes sans rendu exact) : elles suivent alors les relectures, pas la texture active.
+    bool finalComposedFromStore() const noexcept;
     void renumberLayers() noexcept;
 
     int appendJournal(RecordType type, const std::vector<std::uint8_t>& payload, std::uint64_t* outSeq = nullptr);
@@ -571,6 +577,11 @@ private:
     mutable std::vector<std::uint8_t> layerMaskTile_;
     void rebuildComposite(RenderBackend::Composite which);
     void updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTile = nullptr);
+    void composeFinalTileFromStore(int tx, int ty, int activeIdx, const std::uint8_t* activePreviewTile);
+    // Relecture immédiate (bloquante) de la texture active pendant un trait que composeActiveTileWithWet ne sait pas
+    // reproduire. Le magasin n'est pas modifié : il garde l'état d'avant le trait.
+    bool readStrokeTileNow(int tx, int ty, std::uint8_t* out);
+    bool strokePreviewIsApproximate() const noexcept;
     void updateFinalTilesForRect(const CanvasRect& r);
     void syncBackendLayersAndComposites();
     void restoreActiveTilesInRect(const CanvasRect& r);
@@ -739,6 +750,13 @@ private:
     ShadingStage shading_{};
     bool quickShapeEnabled_ = false;
     PresentOptions presentOptions_{};
+    struct BrushTip {
+        int w = 0;
+        int h = 0;
+        std::vector<std::uint8_t> alpha;
+    };
+    // Partagé avec les moteurs temporaires ; indépendant du document ouvert.
+    std::unordered_map<int, std::shared_ptr<const BrushTip>> brushTips_;
     mutable std::vector<std::uint8_t> exportPaperTile_;
     mutable std::uint32_t exportPaperColor_ = 0;
     mutable float exportPaperGrain_ = -1.0f;
@@ -746,6 +764,8 @@ private:
     bool shouldComposeLayer(std::uint32_t layerId, std::uint32_t& outTintRgb, float& outOpacityMul) const noexcept;
     bool finalMode_ = false;
     bool groupedFinal_ = false;
+    bool groupedFinalFallback_ = false;   // rendu groupé refusé par le backend : composition depuis le magasin
+    bool replaying_ = false;              // rejeu du journal : l'écran est resynchronisé en bloc ensuite
     CanvasRect finalDirtyRect_{};
 
     // --- Sélection (v3) : description non persistée, et transformation en cours ---
@@ -775,6 +795,7 @@ private:
     std::uint32_t strokeLayerId_ = 0;
     int strokeBrush_ = ES_BRUSH_PENCIL;
     bool strokeIsDirect_ = false;
+    bool strokeReadsTexture_ = false;   // trait fusionné dont la texture active fait foi (voir readStrokeTileNow)
     BrushParams strokeParams_{};
     std::uint32_t strokeColor_ = 0xFF000000u;
     float strokeOpacity_ = 1.0f;

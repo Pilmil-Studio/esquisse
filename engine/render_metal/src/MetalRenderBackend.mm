@@ -1561,9 +1561,7 @@ void MetalRenderBackendImpl::stampWet(const Dab* dabs, int n) {
         u.jitterAmp = simd_make_float4(jitterAmp_[0], jitterAmp_[1], jitterAmp_[2], 0.0f);
         u.canvasSize = simd_make_float2(static_cast<float>(canvasW_), static_cast<float>(canvasH_));
         u.hardness = style_.hardness;
-        u.grainStrength = (style_.grainAnchor == GrainAnchor::Canvas)
-            ? std::clamp(style_.grainStrength, 0.0f, 1.0f)
-            : 0.0f;
+        u.grainStrength = std::max(0.0f, style_.grainStrength);   // les deux ancrages, comme le rendu GLES
         u.grainAnchor = (style_.grainAnchor == GrainAnchor::Canvas) ? 1 : 0;
         u.jitterOn = jitter ? 1 : 0;
         u.dualTipShape = dualTipShape_;
@@ -3120,9 +3118,7 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
             du.canvasSize = vu.canvasSize;
             du.hardness = style_.hardness;
             du.opacity = screenStrokeOpacity;
-            du.grainStrength = (style_.grainAnchor == GrainAnchor::Canvas)
-                ? std::clamp(style_.grainStrength, 0.0f, 1.0f)
-                : 0.0f;
+            du.grainStrength = std::max(0.0f, style_.grainStrength);
             du.contourNoise = contourNoise_;
             du.dualTipScale = dualTipScale_;
             du.dualTipStrength = dualTipStrength_;

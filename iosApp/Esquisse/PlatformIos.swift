@@ -151,6 +151,16 @@ final class NotebookRepository {
         writeFeuilletMeta(meta)
     }
 
+    /// Aligne `meta.json` sur la taille réelle de la toile ; vrai si elle a changé.
+    @discardableResult
+    func updateFeuilletSize(id: String, widthPx: Int, heightPx: Int) -> Bool {
+        guard var meta = findFeuillet(id: id), meta.widthPx != widthPx || meta.heightPx != heightPx else { return false }
+        meta.widthPx = widthPx
+        meta.heightPx = heightPx
+        writeFeuilletMeta(meta)
+        return true
+    }
+
     private func readFeuilletMeta(dirURL: URL, carnetId: String) -> IosFeuilletMeta {
         let id = dirURL.lastPathComponent
         let metaURL = dirURL.appendingPathComponent("meta.json")

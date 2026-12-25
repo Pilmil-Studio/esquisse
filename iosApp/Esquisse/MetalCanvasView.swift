@@ -118,18 +118,25 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
     var onHistoryChanged: ((Bool, Bool) -> Void)?
     var onLayersChanged: (([EngineLayerSnapshot], Int32) -> Void)?
     var onBrushChanged: ((Int32) -> Void)?
+    /// Document ouvert et rendu prêt : dossier et taille réelle de la toile (celle du fichier, pas celle demandée).
+    var onDocumentReady: ((String, Int, Int) -> Void)?
 
     private var engine: OpaquePointer?
     private var backend: UnsafeMutableRawPointer?
     private var displayLink: CADisplayLink?
 
-    private var documentDir: String
+    private(set) var documentDir: String
     private var canvasWidth: Int
     private var canvasHeight: Int
     private var lastDrawableSize: CGSize = .zero
     private var viewTransform = CanvasViewTransform()
     private var hasUserTransform = false
     private var backgrounded = false
+    private var retired = false
+    private var timelapseSession: Int?
+    private var lastTimelapseSession = 0
+
+    var isDocumentReady: Bool { engine != nil }
 
     private var viewCanvasToScreen: [Float] = [1, 0, 0, 0, 1, 0, 0, 0, 1]
     private var viewScreenToCanvas: [Float] = [1, 0, 0, 0, 1, 0, 0, 0, 1]
@@ -283,7 +290,7 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
             requestFrame()
         }
 
-        if engine == nil, bounds.width > 0, bounds.height > 0 {
+        if engine == nil, !retired, bounds.width > 0, bounds.height > 0 {
             // Convention identique à Android CanvasSurface.kt : dp_per_px = pixels par dp (= scale).
             initializeEngine(dpPerPx: Float(max(1.0, scale)))
         }
@@ -291,7 +298,7 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if let win = window {
+        if let win = window, !retired {
             startDisplayLink(screen: win.screen)
         } else {
             stopDisplayLink()
@@ -329,6 +336,13 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
         }
         engine = e
 
+        var realWidth: Int32 = 0
+        var realHeight: Int32 = 0
+        if es_canvas_size(e, &realWidth, &realHeight) == 0 {
+            canvasWidth = Int(realWidth)
+            canvasHeight = Int(realHeight)
+        }
+
         if !hasUserTransform, lastDrawableSize.width > 0, lastDrawableSize.height > 0 {
             viewTransform = CanvasViewTransform.fitToScreen(
                 canvasWidth: canvasWidth,
@@ -339,13 +353,23 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
             syncMatrices()
         }
 
+        activateTopLayer()
         notifyHistoryState()
         notifyLayersState()
         needsFullRender = true
         requestFrame()
+        onDocumentReady?(documentDir, canvasWidth, canvasHeight)
+    }
+
+    /// Ferme le document d'une vue que l'interface va remplacer : un document n'est jamais ouvert par deux moteurs.
+    func retire() {
+        retired = true
+        stopDisplayLink()
+        tearDownEngine()
     }
 
     private func tearDownEngine() {
+        timelapseSession = nil
         if let e = engine {
             if activeStrokeTouch != nil {
                 _ = es_stroke_cancel(e)
@@ -657,10 +681,16 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
 
     private func notifyLayersState() {
         let layers = currentLayers()
-        if !layers.contains(where: { $0.id == activeLayerId }), let top = layers.last {
-            activeLayerId = top.id
+        if !layers.contains(where: { $0.id == activeLayerId }) {
+            activateTopLayer()
         }
         onLayersChanged?(layers, activeLayerId)
+    }
+
+    /// Rend actif le calque du dessus dans le moteur et dans la vue : les deux désignent toujours le même calque.
+    private func activateTopLayer() {
+        guard let e = engine, let top = currentLayers().last?.id, es_layer_set_active(e, top) == 0 else { return }
+        activeLayerId = top
     }
 
     // MARK: - Exports / Importation hors ligne
@@ -718,23 +748,36 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
         return (Int(outW), Int(outH), Array(out.prefix(byteCount)))
     }
 
-    func openTimelapse(maxSide: Int = 1080, strokesPerFrame: Int = 2) -> Bool {
-        guard let e = engine else { return false }
-        return es_timelapse_open(e, Int32(maxSide), Int32(strokesPerFrame)) == 0
+    enum TimelapseFrame {
+        case frame(width: Int, height: Int)
+        case end
+        case failed
     }
 
-    func nextTimelapseFrame(into buffer: inout [UInt8]) -> (hasFrame: Bool, width: Int, height: Int) {
-        guard let e = engine else { return (false, 0, 0) }
+    /// Ouvre un timelapse et rend son numéro de session, qui devient invalide dès que le document est fermé.
+    func openTimelapse(maxSide: Int = 1080, strokesPerFrame: Int = 2) -> Int? {
+        guard let e = engine, es_timelapse_open(e, Int32(maxSide), Int32(strokesPerFrame)) == 0 else { return nil }
+        lastTimelapseSession += 1
+        timelapseSession = lastTimelapseSession
+        return lastTimelapseSession
+    }
+
+    /// Produit une seule image dans `buffer` (`maxSide * maxSide * 4` octets). Thread principal, celui du moteur.
+    func nextTimelapseFrame(session: Int, into buffer: inout [UInt8]) -> TimelapseFrame {
+        guard let e = engine, timelapseSession == session else { return .failed }
         var w: Int32 = 0
         var h: Int32 = 0
         let rc = buffer.withUnsafeMutableBufferPointer { buf in
             es_timelapse_next(e, buf.baseAddress, &w, &h)
         }
-        return (rc == 1 && w > 0 && h > 0, Int(w), Int(h))
+        if rc == 0 { return .end }
+        guard rc == 1, w > 0, h > 0 else { return .failed }
+        return .frame(width: Int(w), height: Int(h))
     }
 
-    func closeTimelapse() {
-        guard let e = engine else { return }
+    func closeTimelapse(session: Int) {
+        guard let e = engine, timelapseSession == session else { return }
+        timelapseSession = nil
         es_timelapse_close(e)
     }
 

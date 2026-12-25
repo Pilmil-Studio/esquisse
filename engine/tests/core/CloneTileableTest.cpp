@@ -312,40 +312,14 @@ TEST(BitmapTipTest, RegistrationBoundsAreEnforced) {
     EXPECT_EQ(es_brush_tip_register(doc.e(), 2, nullptr, 16, 16), ES_ERR_ARGUMENT);
 }
 
-// Pointe en croix, 33 x 33.
-std::vector<std::uint8_t> crossTip() {
-    std::vector<std::uint8_t> a(33u * 33u, 0);
-    for (int i = 0; i < 33; ++i) {
-        for (int t = -2; t <= 2; ++t) {
-            a[static_cast<std::size_t>(i) * 33u + static_cast<std::size_t>(16 + t)] = 255;
-            a[static_cast<std::size_t>(16 + t) * 33u + static_cast<std::size_t>(i)] = 255;
-        }
-    }
-    return a;
-}
-
-es_brush_dynamics tipDynamics(int tipId) {
-    es_brush_dynamics d{};
-    d.struct_size = sizeof(d);
-    d.spacing_ratio = -1.0f;
-    d.angle_jitter = -1.0f;
-    d.dwell_boost = -1.0f;
-    d.grain_anchor = -1;
-    d.dual_tip_shape = -1;
-    d.dual_tip_scale = 1.0f;
-    d.pressure_gamma = 1.0f;
-    d.bitmap_tip_id = tipId;
-    return d;
-}
-
 TEST(BitmapTipTest, TipShapesTheStrokeAndAnUnknownIdFallsBackToTheRoundTip) {
-    const std::vector<std::uint8_t> tip = crossTip();
+    const std::vector<std::uint8_t> tip = fxCrossTip();
     auto paint = [&](int tipId, bool registerTip) {
         FxDoc doc(kW, kH);
         if (registerTip) {
             EXPECT_EQ(es_brush_tip_register(doc.e(), 3, tip.data(), 33, 33), ES_OK);
         }
-        const es_brush_dynamics dyn = tipDynamics(tipId);
+        const es_brush_dynamics dyn = fxTipDynamics(tipId);
         EXPECT_EQ(doc.stroke(ES_BRUSH_MARKER, 0xFF303030u, 60.0f, 220.0f, 100.0f, 24.0f, 9, 0.0, 1.0f, nullptr, 0.0f,
                              &dyn), ES_OK);
         return doc.compose();
@@ -358,16 +332,111 @@ TEST(BitmapTipTest, TipShapesTheStrokeAndAnUnknownIdFallsBackToTheRoundTip) {
 }
 
 TEST(BitmapTipTest, ReplayNeedsTheTipRegisteredBeforeOpeningAndThenMatches) {
-    const std::vector<std::uint8_t> tip = crossTip();
+    const std::vector<std::uint8_t> tip = fxCrossTip();
     FxDoc doc(kW, kH);
     doc.beforeOpen = [&](es_engine* e) { EXPECT_EQ(es_brush_tip_register(e, 3, tip.data(), 33, 33), ES_OK); };
     doc.restart(true);   // ré-ouvre avec la pointe déjà enregistrée
-    const es_brush_dynamics dyn = tipDynamics(3);
+    const es_brush_dynamics dyn = fxTipDynamics(3);
     ASSERT_EQ(doc.stroke(ES_BRUSH_MARKER, 0xFF303030u, 60.0f, 220.0f, 100.0f, 24.0f, 9, 0.0, 1.0f, nullptr, 0.0f, &dyn),
               ES_OK);
     const FxImage expected = doc.compose();
     doc.restart(false);
     EXPECT_EQ(doc.compose(), expected);
+}
+
+// --- Pointes bitmap dans les moteurs temporaires (reprise, frise, timelapse, retrait sélectif) ----------------------
+
+constexpr int kTipId = 3;
+
+int tipStroke(FxDoc& doc, std::uint32_t color, float x0, float x1, float y, std::uint64_t seed) {
+    const es_brush_dynamics dyn = fxTipDynamics(kTipId);
+    return doc.stroke(ES_BRUSH_MARKER, color, x0, x1, y, 24.0f, seed, 0.0, 1.0f, nullptr, 0.0f, &dyn);
+}
+
+void registerCross(es_engine* e) {
+    const std::vector<std::uint8_t> tip = fxCrossTip();
+    EXPECT_EQ(es_brush_tip_register(e, kTipId, tip.data(), 33, 33), ES_OK);
+}
+
+FxImage preview(FxDoc& doc, int step) {
+    FxImage out(static_cast<std::size_t>(kW) * kW * 4u);
+    int w = 0, h = 0;
+    EXPECT_EQ(es_history_preview(doc.e(), step, kW, out.data(), &w, &h), ES_OK);
+    out.resize(static_cast<std::size_t>(w) * h * 4u);
+    return out;
+}
+
+FxImage thumbnail(FxDoc& doc) {
+    FxImage out(static_cast<std::size_t>(kW) * kW * 4u);
+    int w = 0, h = 0;
+    EXPECT_EQ(es_render_thumbnail(doc.e(), kW, out.data(), &w, &h), ES_OK);
+    out.resize(static_cast<std::size_t>(w) * h * 4u);
+    return out;
+}
+
+// Ordre de l'appli Android : pointe enregistrée, document ouvert, puis rendu initialisé (le journal y est rejoué).
+TEST(BitmapTipTest, CrashRecoveryKeepsTheTipWhenRegisteredBeforeOpenAndGlInit) {
+    FxDoc doc(kW, kH);
+    registerCross(doc.e());
+    ASSERT_EQ(tipStroke(doc, 0xFF303030u, 60.0f, 220.0f, 100.0f, 9), ES_OK);
+    const FxImage expected = doc.compose();
+    doc.stop(false);   // arrêt brutal
+
+    es_config cfg{};
+    cfg.budget_bytes = 32u * 1024u * 1024u;
+    cfg.canvas_w = kW;
+    cfg.canvas_h = kH;
+    cfg.dp_per_px = 1.5f;
+    CpuRenderBackend backend;
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_NE(e, nullptr);
+    registerCross(e);
+    backend.clearBitmapTips();   // rendu neuf : seul le registre du moteur peut les rendre à glInit
+    ASSERT_EQ(es_doc_open(e, doc.path().c_str()), ES_OK);
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+    ASSERT_EQ(es_set_present_options(e, 0xFFF7F4EEu, 0.0f, 0, ES_GRID_NONE, 64.0f, 0u), ES_OK);
+    FxImage recovered(static_cast<std::size_t>(kW) * kH * 4u);
+    EXPECT_EQ(es_export_band(e, 1.0f, 0, kH, recovered.data()), ES_OK);
+    EXPECT_EQ(recovered, expected);
+    EXPECT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
+}
+
+TEST(BitmapTipTest, SelectiveUndoReplaysTheOtherStrokesWithTheirTip) {
+    auto paint = [](bool withMiddle) {
+        FxDoc doc(kW, kH);
+        registerCross(doc.e());
+        EXPECT_EQ(tipStroke(doc, 0xFF303030u, 60.0f, 220.0f, 90.0f, 9), ES_OK);
+        if (withMiddle) {
+            EXPECT_EQ(doc.stroke(ES_BRUSH_MARKER, 0xFFC02020u, 80.0f, 200.0f, 100.0f, 20.0f, 10), ES_OK);
+        }
+        EXPECT_EQ(tipStroke(doc, 0xFF2040D0u, 70.0f, 210.0f, 115.0f, 11), ES_OK);
+        if (withMiddle) {
+            EXPECT_EQ(es_history_selective_undo(doc.e(), 2), ES_OK);
+        }
+        return doc.compose();
+    };
+    EXPECT_EQ(paint(true), paint(false));
+}
+
+TEST(BitmapTipTest, HistoryPreviewAndTimelapseUseTheTip) {
+    FxDoc doc(kW, kH);
+    ASSERT_EQ(doc.stroke(ES_BRUSH_MARKER, 0xFFC02020u, 80.0f, 200.0f, 40.0f, 12.0f, 10), ES_OK);
+    (void)preview(doc, 1);   // moteur d'aperçu déjà construit : la pointe enregistrée ensuite doit l'atteindre
+    registerCross(doc.e());
+    ASSERT_EQ(tipStroke(doc, 0xFF303030u, 60.0f, 220.0f, 120.0f, 9), ES_OK);
+    const FxImage expected = thumbnail(doc);
+    EXPECT_EQ(preview(doc, 2), expected);
+
+    ASSERT_EQ(es_timelapse_open(doc.e(), kW, 2), ES_OK);
+    FxImage frame(static_cast<std::size_t>(kW) * kW * 4u);
+    FxImage last;
+    int w = 0, h = 0;
+    while (es_timelapse_next(doc.e(), frame.data(), &w, &h) == 1) {
+        last.assign(frame.begin(), frame.begin() + static_cast<std::ptrdiff_t>(w) * h * 4);
+    }
+    es_timelapse_close(doc.e());
+    EXPECT_EQ(last, expected);
 }
 
 } // namespace

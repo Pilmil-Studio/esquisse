@@ -43,6 +43,7 @@ import fr.pilmil.esquisse.input.InteractionMode
 import fr.pilmil.esquisse.input.DisplayResampler
 import fr.pilmil.esquisse.input.TipPredictor
 import fr.pilmil.esquisse.input.MotionEventConverter
+import fr.pilmil.esquisse.prefs.BrushTipStore
 import fr.pilmil.esquisse.prefs.QuickGesture
 import fr.pilmil.esquisse.input.PointerTool
 import fr.pilmil.esquisse.input.PressureCurve
@@ -848,6 +849,7 @@ class EsquisseCanvasView(
         engine.bindGlThread()
         if (!docOpened) {
             val t = System.nanoTime()
+            registerPersistedTips()
             if (engine.docOpen(documentDir) == EsquisseConstants.ES_OK) {
                 docOpened = true
             }
@@ -864,6 +866,24 @@ class EsquisseCanvasView(
                 refreshHistoryState()
             }
             logOpen("es_gl_init terminé en %.0f ms".format((System.nanoTime() - t) / 1e6))
+        }
+    }
+
+    /**
+     * Donne au moteur les pointes images enregistrées : la reprise du journal (docOpen puis glInit), la frise et le
+     * retrait sélectif refont les traits avec leur pointe d'origine.
+     */
+    private fun registerPersistedTips() {
+        val dir = File(context.filesDir, "brush-tips")
+        val store = BrushTipStore(dir)
+        dir.listFiles { f -> f.extension == "tip" }.orEmpty()
+            .mapNotNull { it.nameWithoutExtension.toIntOrNull() }
+            .forEach { id -> store.load(id)?.let(::registerTip) }
+    }
+
+    private fun registerTip(tip: BrushTipBitmap) {
+        if (registeredTips[tip.id] !== tip && engine.brushTipRegister(tip.id, tip.alpha, tip.width, tip.height) >= 0) {
+            registeredTips[tip.id] = tip
         }
     }
 
@@ -1143,11 +1163,7 @@ class EsquisseCanvasView(
         val overrides = batch.brushOverrides
         val dynamics = batch.brushDynamics
         if (dynamics != null) {
-            batch.brushTip?.let { tip ->
-                if (registeredTips[tip.id] !== tip && engine.brushTipRegister(tip.id, tip.alpha, tip.width, tip.height) >= 0) {
-                    registeredTips[tip.id] = tip
-                }
-            }
+            batch.brushTip?.let(::registerTip)
             engine.strokeBeginDynamics(
                 brush = batch.brush,
                 baseRadius = batch.baseRadius,

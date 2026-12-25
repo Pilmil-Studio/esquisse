@@ -3398,7 +3398,9 @@ void GlesRenderBackendImpl::releaseGroupBuffers() {
     }
     freeGroupLevels(1);
     freeWetColour();
-    freeCloneSnapshot();
+    if (!cloneStroke_) {
+        freeCloneSnapshot();   // un trait de clonage en cours y lit encore sa source
+    }
     if (activeSrcFbo_ != 0) {
         glDeleteFramebuffers(1, &activeSrcFbo_);
         activeSrcFbo_ = 0;

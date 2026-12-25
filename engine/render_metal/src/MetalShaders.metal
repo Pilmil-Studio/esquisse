@@ -232,7 +232,7 @@ static float stampWetCov(DabVarying in, constant EsqStampUniforms& u,
     if (cov <= 0.0f) {
         return 0.0f;
     }
-    if (u.grainAnchor != 0 && u.grainStrength > 0.0f) {
+    if (u.grainStrength > 0.0f) {
         float grain = paper.sample(kPaperSampler, in.canvasPos / 256.0f).r;
         cov *= mix(1.0f, grain, clamp(u.grainStrength, 0.0f, 1.0f));
     }

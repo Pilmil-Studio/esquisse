@@ -108,7 +108,6 @@ private:
         std::unordered_map<std::uint64_t, std::vector<std::uint16_t>> tiles;  // (calque, tuile) -> indices d'entrées
         std::unordered_map<std::uint32_t, std::vector<std::uint16_t>> wide;   // calque -> entrées trop larges
         std::unordered_map<std::uint32_t, std::uint32_t> barrier;             // calque (0 = tous) -> dernière étape infranchissable
-        std::unordered_map<std::uint64_t, std::uint32_t> tileBarrier;         // (calque, tuile) -> dernier retrait sélectif
     };
 
     void rebuildStrokeIndex();

@@ -357,5 +357,41 @@ TEST(DynamicsWetTest, OffCanvasStrokeStillDriesAndClearsWetTilesIdenticallyOnRep
     EXPECT_EQ(runScene(true, true), runScene(false, true));
 }
 
+// Appel des hôtes Android et iOS : wetness = -1 (réglage de la brosse) et wet_pickup > 0. L'humidité n'agit alors que là
+// où un trait récent a mouillé la toile ; une valeur positive de wetness mélangerait partout, même sur du sec.
+TEST(DynamicsWetTest, PickupWithDefaultWetnessIsDryOnDryCanvasAndPicksColourWhereStillWet) {
+    es_brush_overrides ov{};
+    ov.grain_strength = ov.hardness = ov.speed_sensitivity = -1.0f;
+    ov.start_style = ov.end_style = -1;
+    ov.scatter = ov.tilt_response = ov.fixed_aspect = -1.0f;
+    ov.tip_shape = -1;
+    ov.wetness = -1.0f;
+    constexpr int kWide = 600;   // tuiles x < 256 : zone peinte ; x >= 256 : zone sèche
+    const FxImage pattern = fxPattern(kWide, kH);
+
+    auto scene = [&](bool wetFirst, float x0, float x1, float pickup) {
+        FxDoc doc(kWide, kH);
+        doc.layer(pattern, kWide, kH);
+        EXPECT_EQ(doc.stroke(ES_BRUSH_MARKER, 0xFFFF0000u, 40.0f, 200.0f, 90.0f, 18.0f, 31, 0.0, 1.0f, &ov,
+                             wetFirst ? 1.0f : 0.0f), ES_OK);
+        EXPECT_EQ(doc.stroke(ES_BRUSH_MARKER, 0xFF0000FFu, x0, x1, 100.0f, 18.0f, 32, 1000.0, 1.0f, &ov, pickup),
+                  ES_OK);
+        return doc.compose();
+    };
+
+    // Zone jamais mouillée : la reprise ne change rien.
+    EXPECT_EQ(scene(true, 300.0f, 500.0f, 1.0f), scene(true, 300.0f, 500.0f, 0.0f));
+    // Zone peinte sans humidité : sèche aussi.
+    EXPECT_EQ(scene(false, 80.0f, 230.0f, 1.0f), scene(false, 80.0f, 230.0f, 0.0f));
+    // Zone encore humide : le bleu se charge du rouge du dessous.
+    const FxImage picked = scene(true, 80.0f, 230.0f, 1.0f);
+    const FxImage dry = scene(true, 80.0f, 230.0f, 0.0f);
+    int redder = 0;
+    for (std::size_t i = 0; i < picked.size(); i += 4u) {
+        redder += static_cast<int>(picked[i]) > static_cast<int>(dry[i]) + 10 ? 1 : 0;
+    }
+    EXPECT_GT(redder, 50);
+}
+
 } // namespace
 } // namespace esquisse::test

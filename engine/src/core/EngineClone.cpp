@@ -2,8 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
+#include <utility>
 #include <vector>
 
+#include "core/HistoryPreview.hpp"
 #include "core/RecordCodec.hpp"
 #include "core/RenderBackend.hpp"
 #include "tiles/TileConstants.hpp"
@@ -138,7 +141,6 @@ int Engine::setTileablePreview(int mode) {
     return ES_OK;
 }
 
-// Le registre des pointes vit dans le backend ; le rendu de trait y lit bitmapTipId.
 int Engine::registerBrushTip(int tipId, const std::uint8_t* alpha, int w, int h) {
     if (tipId < 0 || alpha == nullptr || w < 1 || h < 1 || w > 256 || h > 256) {
         return ES_ERR_ARGUMENT;
@@ -146,7 +148,22 @@ int Engine::registerBrushTip(int tipId, const std::uint8_t* alpha, int w, int h)
     if (backend_ == nullptr) {
         return ES_ERR_STATE;
     }
-    return backend_->registerBitmapTip(tipId, alpha, w, h) ? ES_OK : ES_ERR_ARGUMENT;
+    const std::size_t size = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+    const auto it = brushTips_.find(tipId);
+    if (it != brushTips_.end() && it->second->w == w && it->second->h == h &&
+        std::equal(it->second->alpha.begin(), it->second->alpha.end(), alpha)) {
+        return ES_OK;
+    }
+    auto tip = std::make_shared<BrushTip>();
+    tip->w = w;
+    tip->h = h;
+    tip->alpha.assign(alpha, alpha + size);
+    if (!backend_->registerBitmapTip(tipId, alpha, w, h)) {
+        return ES_ERR_ARGUMENT;
+    }
+    brushTips_[tipId] = std::move(tip);
+    historyPreview_.reset();   // son moteur a été construit avec l'ancien registre
+    return ES_OK;
 }
 
 std::vector<WetTileEntry> Engine::collectWetTilesForSave() const {

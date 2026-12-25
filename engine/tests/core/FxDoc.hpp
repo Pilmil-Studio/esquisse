@@ -72,6 +72,32 @@ inline es_adjust_v2 fxIdentityAdjust() {
     return a;
 }
 
+// Pointe en croix, 33 x 33.
+inline std::vector<std::uint8_t> fxCrossTip() {
+    std::vector<std::uint8_t> a(33u * 33u, 0);
+    for (int i = 0; i < 33; ++i) {
+        for (int t = -2; t <= 2; ++t) {
+            a[static_cast<std::size_t>(i) * 33u + static_cast<std::size_t>(16 + t)] = 255;
+            a[static_cast<std::size_t>(16 + t) * 33u + static_cast<std::size_t>(i)] = 255;
+        }
+    }
+    return a;
+}
+
+inline es_brush_dynamics fxTipDynamics(int tipId) {
+    es_brush_dynamics d{};
+    d.struct_size = sizeof(d);
+    d.spacing_ratio = -1.0f;
+    d.angle_jitter = -1.0f;
+    d.dwell_boost = -1.0f;
+    d.grain_anchor = -1;
+    d.dual_tip_shape = -1;
+    d.dual_tip_scale = 1.0f;
+    d.pressure_gamma = 1.0f;
+    d.bitmap_tip_id = tipId;
+    return d;
+}
+
 class FxDoc {
 public:
     explicit FxDoc(int w = 300, int h = 200, std::uint32_t budget = 32u * 1024u * 1024u)
@@ -87,6 +113,7 @@ public:
 
     es_engine* e() const { return engine_; }
     const CpuRenderBackend& backend() const { return *backend_; }
+    CpuRenderBackend& backend() { return *backend_; }
     const std::string& path() const { return dir_.path(); }
 
     void stop(bool close) {

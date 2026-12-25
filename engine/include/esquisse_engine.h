@@ -573,6 +573,7 @@ int  es_adjust_layer_set(es_engine* e, int id, const es_adjust_v2* a);
 int  es_adjust_layer_get(es_engine* e, int id, es_adjust_v2* out);
 
 /* --- Tampon de clonage (Jalon 4/5) --------------------------------------------------------------- */
+/* layer_id : -1 = calque actif, 0 = image composée (sans papier), > 0 = ce calque ou ce groupe. */
 int  es_clone_set_source(es_engine* e, float src_x, float src_y, int layer_id, int aligned);
 int  es_clone_clear_source(es_engine* e);
 
@@ -587,6 +588,8 @@ int  es_doc_imported_paper(es_engine* e, uint32_t* out_argb, float* out_strength
                            char* out_grain_id, size_t grain_cap, int* out_has_paper);
 
 /* --- Opérations sur la toile (Jalon 4/5) --------------------------------------------------------- */
+/* Taille réelle de la toile du document ouvert, après es_gl_init : elle prime sur celle demandée dans es_config. */
+int  es_canvas_size(es_engine* e, int* out_width, int* out_height);
 int  es_canvas_crop(es_engine* e, int x, int y, int width, int height);
 int  es_canvas_resize(es_engine* e, int new_width, int new_height, int anchor, int resample);
 int  es_canvas_transform(es_engine* e, int op);

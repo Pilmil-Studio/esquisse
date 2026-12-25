@@ -429,6 +429,7 @@ int HistoryPreviewCache::rebuildTempEngine() {
     backend_ = std::make_unique<CpuRenderBackend>();
     engine_ = std::make_unique<Engine>(tempCfg, backend_.get());
     engine_->assetSourceDir_ = owner_.docDir_;
+    engine_->brushTips_ = owner_.brushTips_;
     int rc = engine_->glInit();
     if (rc == ES_OK) {
         rc = engine_->openDocument(tempDir_.c_str());
@@ -922,7 +923,7 @@ std::uint64_t strokeTileKey(std::uint32_t layerId, int tx, int ty) noexcept {
 //  - trait de peinture reconstructible (Stroke) : candidat, repéré par son emprise puis par ses tampons ;
 //  - trait qui modifie l'existant (gomme, estompe, aquarelle, mélange, clonage) : Blocker, il n'empêche la recherche que
 //    sous son emprise (ailleurs il ne change aucun pixel du trait visé) ;
-//  - retrait sélectif : barrière limitée aux tuiles qu'il a réécrites sur son calque ;
+//  - retrait sélectif lisible : aucune barrière ;
 //  - opération raster sur un calque (remplissage, transformation, effacement de sélection, import, masque, retrait) ou
 //    opération que l'on ne sait pas interpréter : barrière, elle borne la recherche pour ce calque (ou pour tous).
 // Les imports raster ne sont jamais candidats ; ceux d'un autre calque ne gênent pas la recherche.

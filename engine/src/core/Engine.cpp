@@ -62,6 +62,19 @@ bool fileExists(const std::string& path) {
     return ::stat(path.c_str(), &st) == 0;
 }
 
+// Marque un rejeu en cours (imbriqué ou non) et rétablit l'état précédent en sortie.
+class ReplayScope {
+public:
+    explicit ReplayScope(bool& flag) noexcept : flag_(flag), previous_(flag) { flag_ = true; }
+    ~ReplayScope() { flag_ = previous_; }
+    ReplayScope(const ReplayScope&) = delete;
+    ReplayScope& operator=(const ReplayScope&) = delete;
+
+private:
+    bool& flag_;
+    bool previous_;
+};
+
 std::uint16_t keyLayerId(TileKey key) noexcept {
     return static_cast<std::uint16_t>((key >> 32) & 0xFFFFu);
 }
@@ -326,6 +339,23 @@ bool Engine::needsFinalMode(int activeIdx, bool previewOpacity) const noexcept {
     return false;
 }
 
+bool Engine::hasVisibleAdjustAbove(int activeIdx) const noexcept {
+    if (activeIdx < 0) {
+        return false;
+    }
+    for (int i = activeIdx + 1; i < static_cast<int>(layers_.size()); ++i) {
+        const LayerState& l = layers_[static_cast<std::size_t>(i)];
+        if (l.kind == ES_NODE_ADJUSTMENT && layerVisible(l) && effectiveLayerOpacity(l, true) > 0.0f) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Engine::finalComposedFromStore() const noexcept {
+    return finalMode_ && (groupedFinalFallback_ || hasVisibleAdjustAbove(findLayerIndex(activeLayerId_)));
+}
+
 bool Engine::needsGroupedFinal(int activeIdx, bool previewOpacity) const noexcept {
     if (activeIdx < 0 || !hasGroups() || !backend_->supportsGroupedFinal()) return false;
     for (int i = 0; i < static_cast<int>(layers_.size()); ++i) {
@@ -416,6 +446,7 @@ void Engine::resetDocumentState(bool resetBackend) noexcept {
 
     finalMode_ = false;
     groupedFinal_ = false;
+    groupedFinalFallback_ = false;
     finalDirtyRect_ = CanvasRect{};
 
     strokeActive_ = false;
@@ -1725,17 +1756,17 @@ std::size_t Engine::collectReadyReadbacks(std::size_t maxTiles) {
 
     if (finalMode_ && !activeUpdatedTiles.empty()) {
         const int activeIdx = findLayerIndex(activeLayerId_);
-        bool hasClippedToActive = false;
-        if (activeIdx >= 0) {
+        bool refresh = !replaying_ && finalComposedFromStore();
+        if (!refresh && activeIdx >= 0) {
             for (int i = activeIdx + 1; i < static_cast<int>(layers_.size()); ++i) {
                 // Avec des groupes, la base d'un calque écrêté peut être un groupe qui contient le calque actif.
                 if (layers_[static_cast<std::size_t>(i)].clip && (hasGroups() || findClipBaseIndex(i) == activeIdx)) {
-                    hasClippedToActive = true;
+                    refresh = true;
                     break;
                 }
             }
         }
-        if (hasClippedToActive) {
+        if (refresh) {
             std::sort(activeUpdatedTiles.begin(), activeUpdatedTiles.end());
             activeUpdatedTiles.erase(
                 std::unique(activeUpdatedTiles.begin(), activeUpdatedTiles.end()),
@@ -2238,6 +2269,38 @@ void Engine::composeActiveTileWithWet(int tx, int ty, const std::uint8_t* active
     }
 }
 
+bool Engine::strokePreviewIsApproximate() const noexcept {
+    const BrushParams& p = strokeParams_;
+    return strokeBrush_ == ES_BRUSH_CLONE || p.mixRatio > 0.0f || p.grainStrength > 0.0f || p.bitmapTipId >= 0 ||
+           p.contourNoise > 0.0f || (p.dualTipShape >= 0 && p.dualTipStrength > 0.0f);
+}
+
+bool Engine::readStrokeTileNow(int tx, int ty, std::uint8_t* out) {
+    // Une relecture encore en file rendrait le magasin (et l'ordre des tickets) incertain : beginStroke l'a vidée.
+    if (!strokeActive_ || (!strokeIsDirect_ && !strokeReadsTexture_) || strokeLayerId_ != activeLayerId_ ||
+        strokeTargetMask_ || maskSurfaceLive_ || !readbackQueue_.empty()) {
+        return false;
+    }
+    const ReadbackTicket ticket = backend_->requestReadback(tx, ty);
+    backend_->flushReadbacks();
+    return backend_->pollReadback(ticket, out);
+}
+
+// Compose toute la tuile affichée, papier opaque compris, avec le calque actif du magasin et le trait en cours.
+void Engine::composeFinalTileFromStore(int tx, int ty, int activeIdx, const std::uint8_t* activePreviewTile) {
+    groupLayerScratch_.resize(kTileBytes);
+    groupClipScratch_.resize(kTileBytes);
+    std::vector<std::uint8_t> active(kTileBytes);
+    if (activePreviewTile != nullptr || !readStrokeTileNow(tx, ty, active.data())) {
+        composeActiveTileWithWet(tx, ty, activePreviewTile, active.data());
+    }
+    composeTileRowsWithScratch(tx, ty, 0, static_cast<int>(kTileHeight), groupLayerScratch_.data(), true,
+                               scratchTileA_, scratchTileB_, 0, -1, activeIdx, active.data(), true);
+    backend_->finalTileBegin(tx, ty);
+    backend_->finalTileApply(groupLayerScratch_.data(), 1.0f, BlendMode::Normal, nullptr);
+    backend_->finalTileEnd();
+}
+
 void Engine::updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTile) {
     if (!backendReady() || !tileStore_ || !finalMode_) {
         return;
@@ -2249,44 +2312,18 @@ void Engine::updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTi
     if (activeIdx < 0) {
         return;
     }
-    {
-        bool hasAdjustAbove = false;
-        for (int i = activeIdx + 1; i < static_cast<int>(layers_.size()); ++i) {
-            const LayerState& l = layers_[static_cast<std::size_t>(i)];
-            if (l.kind == ES_NODE_ADJUSTMENT && layerVisible(l) && effectiveLayerOpacity(l, true) > 0.0f) {
-                hasAdjustAbove = true;
-                break;
-            }
-        }
-        if (hasAdjustAbove) {
-            groupLayerScratch_.resize(kTileBytes);
-            groupClipScratch_.resize(kTileBytes);
-            std::vector<std::uint8_t> activeWithWet(kTileBytes);
-            composeActiveTileWithWet(tx, ty, activePreviewTile, activeWithWet.data());
-            composeTileRowsWithScratch(tx, ty, 0, static_cast<int>(kTileHeight),
-                                       groupLayerScratch_.data(), true, scratchTileA_, scratchTileB_,
-                                       0, -1, activeIdx, activeWithWet.data(), true);
-            backend_->finalTileBegin(tx, ty);
-            backend_->finalTileApply(groupLayerScratch_.data(), 1.0f, BlendMode::Normal, nullptr);
-            backend_->finalTileEnd();
-            return;
-        }
+    if (hasVisibleAdjustAbove(activeIdx)) {
+        composeFinalTileFromStore(tx, ty, activeIdx, activePreviewTile);
+        return;
     }
     if (hasGroups()) {
         groupLayerScratch_.resize(kTileBytes);
         groupClipScratch_.resize(kTileBytes);
         const bool exact = groupedFinal_ && backend_->finalTileBeginGrouped(tx, ty, true);
-        if (groupedFinal_ && !exact) {
+        groupedFinalFallback_ = groupedFinal_ && !exact;
+        if (groupedFinalFallback_) {
             // Le rendu final historique ne conserve pas tous les masques imbriqués.
-            // Le secours affiche la dernière tuile validée par le moteur, avec son papier opaque.
-            std::vector<std::uint8_t> activeWithWet(kTileBytes);
-            composeActiveTileWithWet(tx, ty, activePreviewTile, activeWithWet.data());
-            composeTileRowsWithScratch(tx, ty, 0, static_cast<int>(kTileHeight), groupLayerScratch_.data(),
-                                       true, scratchTileA_, scratchTileB_, 0, -1,
-                                       activeIdx, activeWithWet.data(), true);
-            backend_->finalTileBegin(tx, ty);
-            backend_->finalTileApply(groupLayerScratch_.data(), 1.0f, BlendMode::Normal, nullptr);
-            backend_->finalTileEnd();
+            composeFinalTileFromStore(tx, ty, activeIdx, activePreviewTile);
             return;
         }
         if (!exact) backend_->finalTileBegin(tx, ty);
@@ -2374,6 +2411,7 @@ void Engine::syncBackendLayersAndComposites() {
     }
     const int activeIdx = findLayerIndex(activeLayerId_);
     groupedFinal_ = needsGroupedFinal(activeIdx, true);
+    groupedFinalFallback_ = false;
     finalMode_ = groupedFinal_ || needsFinalMode(activeIdx, true);
     if (groupedFinal_) backend_->setMaxGroupDepth(static_cast<int>(limits_.max_group_depth));
     const auto* active = activeIdx >= 0 ? &layers_[static_cast<std::size_t>(activeIdx)] : nullptr;
@@ -3294,9 +3332,10 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     if (maskSurfaceLive_ && (!maskStroke || carrier != activeLayerId_)) {
         leaveMaskSurface();
     }
-    if (isDirect || maskStroke || brush == ES_BRUSH_CLONE) {
+    if (isDirect || maskStroke || brush == ES_BRUSH_CLONE || finalComposedFromStore()) {
         // Garantit que tileStore_ contient l'état exact d'avant le trait (annulation provisoire) ; en cible Masque,
-        // la texture active recevra le masque : plus rien ne doit rester à y relire.
+        // la texture active recevra le masque : plus rien ne doit rester à y relire. Sous un calque de réglage,
+        // l'aperçu part du magasin : sans cette attente, le trait précédent disparaîtrait de l'écran.
         flushAndCollectReadbacks();
     } else {
         collectFrameReadbacks();
@@ -3472,6 +3511,7 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     strokeLayerId_ = carrier;
     strokeBrush_ = brush;
     strokeIsDirect_ = isDirect;
+    strokeReadsTexture_ = false;
     strokeDepositsMoisture_ = wetStroke;
     strokeParams_ = bp;
     strokeColor_ = color;
@@ -4030,7 +4070,11 @@ int Engine::endStroke() {
     }
 
     if (finalMode_ && !clearRect.empty()) {
+        // La fusion est faite : ce que l'aperçu du moteur ne reproduit pas se lit dans la texture active, avant que les
+        // relectures de l'historique n'entrent en file. Rien ne redessine l'écran quand celles-ci arrivent au repos.
+        strokeReadsTexture_ = strokePreviewIsApproximate();
         updateFinalTilesForRect(clearRect);
+        strokeReadsTexture_ = false;
     }
     if (strokeBrush_ == ES_BRUSH_CLONE && cloneSource_.active && cloneSource_.aligned) {
         if (backend_->cloneOffset(cloneOffsetX_, cloneOffsetY_)) {
@@ -4478,6 +4522,7 @@ int Engine::historyState() const noexcept {
 }
 
 int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::vector<StrokeSample>& samples) {
+    const ReplayScope replayScope(replaying_);
     const int layerIdx = findLayerIndex(beginData.layerId);
     if (layerIdx < 0 || (beginData.targetMask && !hasMask(layers_[static_cast<std::size_t>(layerIdx)]))) {
         return ES_ERR_CORRUPTED;
@@ -5048,6 +5093,7 @@ int Engine::replaySingleRecord(const JournalRecord& rec, bool& inStroke,
 }
 
 int Engine::replayJournal(const std::vector<JournalRecord>& records) {
+    const ReplayScope replayScope(replaying_);
     bool inStroke = false;
     StrokeBeginPayload strokeBegin{};
     std::vector<StrokeSample> strokeSamples;
@@ -5123,8 +5169,6 @@ int Engine::runCheckpointInternal() {
     if (nextBase.clone_offset_set) {
         nextBase.clone_offset_x = cloneOffsetX_;
         nextBase.clone_offset_y = cloneOffsetY_;
-    } else if (cloneSource_.active && backendReady()) {
-        nextBase.clone_offset_set = backend_->cloneOffset(nextBase.clone_offset_x, nextBase.clone_offset_y);
     }
     {
         std::uint32_t maxId = 0;
@@ -5246,6 +5290,9 @@ int Engine::glInit() {
     }
     glInitDone_ = true;
     maskSurfaceLive_ = false;   // contexte neuf : la texture active repart en pixels
+    for (const auto& [id, tip] : brushTips_) {
+        (void)backend_->registerBitmapTip(id, tip->alpha.data(), tip->w, tip->h);   // avant tout rejeu du journal
+    }
     backend_->setPresentOptions(presentOptions_);
     backend_->setTileableMode(tileableMode_);
     if (cloneSource_.active) {

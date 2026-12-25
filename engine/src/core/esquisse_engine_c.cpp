@@ -590,6 +590,10 @@ int es_doc_imported_paper(es_engine* e, uint32_t* out_argb, float* out_strength,
     });
 }
 
+int es_canvas_size(es_engine* e, int* out_width, int* out_height) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.canvasSize(out_width, out_height); });
+}
+
 int es_canvas_crop(es_engine* e, int x, int y, int width, int height) {
     return guardCall(e, [=](esquisse::Engine& eng) { return eng.canvasCrop(x, y, width, height); });
 }

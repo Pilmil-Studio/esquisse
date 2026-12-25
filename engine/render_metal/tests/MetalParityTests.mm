@@ -1008,7 +1008,7 @@ struct ScopedEngine {
     [self assertActiveMatches:@"GrainAnchor::Canvas"];
     const auto canvasTile = readTile(*_metal, 0, 0);
 
-    // 2. GrainAnchor::Stroke : pas de modulation par le grain de toile, parité avec CpuRenderBackend.
+    // 2. GrainAnchor::Stroke : le CPU de référence l'ignore par contrat, Metal le module comme GLES (aspect du crayon).
     StrokeStyle strokeStyle = canvasStyle;
     strokeStyle.grainAnchor = GrainAnchor::Stroke;
     for (RenderBackend* r : {static_cast<RenderBackend*>(_metal.get()), static_cast<RenderBackend*>(_cpu.get())}) {
@@ -1017,11 +1017,21 @@ struct ScopedEngine {
         r->stampWet(&dab, 1);
         r->commitWet(CanvasRect{0, 0, kW, kH});
     }
-    [self assertActiveMatches:@"GrainAnchor::Stroke"];
     const auto strokeTile = readTile(*_metal, 0, 0);
+    const auto strokeCpuTile = readTile(*_cpu, 0, 0);
+    XCTAssertGreaterThan(maxDifference(strokeTile.data(), strokeCpuTile.data(), kTileBytes), 20);
+    // Le CPU, lui, distingue les deux ancrages : le grain de toile module, celui du trait non.
+    XCTAssertGreaterThan(maxDifference(canvasTile.data(), strokeCpuTile.data(), kTileBytes), 20);
 
-    // Le mode Canvas produit une variation spatiale d'alpha par rapport au mode Stroke uniforme.
-    XCTAssertGreaterThan(maxDifference(canvasTile.data(), strokeTile.data(), kTileBytes), 20);
+    // 3. Sans grain, l'ancrage Stroke retrouve la parité : l'écart ne vient que du grain.
+    strokeStyle.grainStrength = 0.0f;
+    for (RenderBackend* r : {static_cast<RenderBackend*>(_metal.get()), static_cast<RenderBackend*>(_cpu.get())}) {
+        r->uploadActiveTile(0, 0, nullptr);
+        r->beginStroke(strokeStyle);
+        r->stampWet(&dab, 1);
+        r->commitWet(CanvasRect{0, 0, kW, kH});
+    }
+    [self assertActiveMatches:@"GrainAnchor::Stroke sans grain"];
 }
 
 @end
