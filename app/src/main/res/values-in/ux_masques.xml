@@ -1,0 +1,25 @@
+<resources>
+    <string name="ux_masques_title">Mask lapisan</string>
+    <string name="ux_masques_add_reveal">Tambah mask (tampilkan semua)</string>
+    <string name="ux_masques_add_hide">Tambah mask (sembunyikan semua)</string>
+    <string name="ux_masques_add_selection">Mask dari seleksi</string>
+    <string name="ux_masques_edit_pixels">Ubah piksel</string>
+    <string name="ux_masques_edit_mask">Ubah mask</string>
+    <string name="ux_masques_enabled">Mask aktif</string>
+    <string name="ux_masques_invert">Balik mask</string>
+    <string name="ux_masques_apply">Terapkan mask</string>
+    <string name="ux_masques_apply_unavailable_group">Ratakan grup dulu untuk menerapkan mask-nya.</string>
+    <string name="ux_masques_merge_applies">Penggabungan menerapkan mask.</string>
+    <string name="ux_masques_hint">Hitam menyembunyikan, putih menampilkan. Penghapus menampilkan.</string>
+    <string name="ux_masques_thumb_mask">Mask %1$s</string>
+    <string name="ux_masques_state_editing">sedang diedit</string>
+    <string name="ux_masques_state_off">nonaktif</string>
+    <string name="ux_masques_need_selection">Pilih suatu area dulu, atau pilih jenis mask lain.</string>
+    <string name="ux_masques_already">Item ini sudah memiliki mask.</string>
+    <string name="ux_masques_fb_added">Mask ditambahkan</string>
+    <string name="ux_masques_fb_inverted">Mask dibalik</string>
+    <string name="ux_masques_fb_enabled">Mask diaktifkan</string>
+    <string name="ux_masques_fb_disabled">Mask dinonaktifkan</string>
+    <string name="ux_masques_fb_applied">Mask diterapkan ke piksel</string>
+    <string name="ux_masques_fb_removed">Mask dihapus</string>
+</resources>
