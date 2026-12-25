@@ -1,5 +1,6 @@
 package fr.pilmil.esquisse.library
 
+import fr.pilmil.esquisse.engine.ImportedPaper
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -385,6 +386,7 @@ class LibraryRepository(
             branchName = branch?.take(60),
             paperGrain = source.meta.paperGrain,
             paperTexture = source.meta.paperTexture,
+            paperGrainId = source.meta.paperGrainId,
         )
         FeuilletEntry(from.carnetId, meta, dir, File(dir, THUMB_FILE))
     }
@@ -408,6 +410,64 @@ class LibraryRepository(
     fun discardVariantDraft(draft: FeuilletEntry) {
         if (draft.dir.name == "$VARIANT_DRAFT_PREFIX${draft.meta.id}") draft.dir.deleteRecursively()
     }
+
+    // ---- Pages importées ----
+
+    /**
+     * Prépare un feuillet dans un dossier masqué, le temps que le moteur y écrive la page : un arrêt brutal ne laisse
+     * jamais une page vide dans la galerie. Suite : [publishImportedPage] ou [discardImportedPage].
+     */
+    fun prepareImportedPage(carnetId: String, title: String, width: Int, height: Int): FeuilletEntry? =
+        synchronized(VIEW_LOCK) {
+            val carnetDir = File(carnetsRoot, carnetId)
+            if (!carnetDir.isDirectory) return@synchronized null
+            val id = uniqueId("feuillet", carnetDir)
+            val dir = File(carnetDir, "$IMPORT_DRAFT_PREFIX$id")
+            if (!dir.mkdir()) return@synchronized null
+            val now = clockMs()
+            val meta = FeuilletMeta(
+                id = id,
+                title = title.trim().ifEmpty { DEFAULT_FEUILLET_TITLE },
+                widthPx = width.coerceAtLeast(0),
+                heightPx = height.coerceAtLeast(0),
+                createdAtMs = now,
+                updatedAtMs = now,
+            )
+            FeuilletEntry(carnetId, meta, dir, File(dir, THUMB_FILE))
+        }
+
+    /** Rend visible une page dont le document est écrit ; null si le document manque. */
+    fun publishImportedPage(draft: FeuilletEntry): FeuilletEntry? = synchronized(VIEW_LOCK) {
+        val carnetDir = draft.dir.parentFile ?: return@synchronized null
+        val target = File(carnetDir, draft.meta.id)
+        if (!isImportDraft(draft) || !File(draft.dir, "state.bin").isFile || target.exists()) return@synchronized null
+        writeFeuilletMeta(draft.dir, draft.meta)
+        Files.move(draft.dir.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        touchCarnet(carnetDir, draft.meta.updatedAtMs)
+        draft.copy(dir = target, thumbFile = File(target, THUMB_FILE))
+    }
+
+    fun discardImportedPage(draft: FeuilletEntry) {
+        if (isImportDraft(draft)) draft.dir.deleteRecursively()
+    }
+
+    private fun isImportDraft(entry: FeuilletEntry): Boolean = entry.dir.name == "$IMPORT_DRAFT_PREFIX${entry.meta.id}"
+
+    /**
+     * Reprend dans la fiche le papier d'un fichier importé. La teinte est rendue opaque ; un blanc pur devient la teinte
+     * par défaut, comme partout ailleurs. Le grain est borné à celui que l'appli sait afficher.
+     */
+    fun applyImportedPaper(carnetId: String, feuilletId: String, paper: ImportedPaper): FeuilletMeta? =
+        editFeuillet(carnetId, feuilletId, touch = false) {
+            val argb = paper.argb or 0xFF000000.toInt()
+            val strength = if (paper.strength.isFinite()) paper.strength.coerceIn(0f, PaperTexture.MAX_GRAIN) else 0f
+            it.copy(
+                paperColorArgb = if (argb == 0xFFFFFFFF.toInt()) PaperTint.DEFAULT.argb else argb,
+                paperGrain = strength,
+                paperTexture = PaperTexture.nearest(strength).code,
+                paperGrainId = paper.grainId.trim().ifEmpty { null },
+            )
+        }
 
     /** Marque [feuilletId] comme variante de [parentId], partie de l'étape [forkStep], sous le nom [branchName]. */
     fun setVariantInfo(carnetId: String, feuilletId: String, parentId: String?, forkStep: Int, branchName: String?): FeuilletMeta? =
@@ -609,6 +669,7 @@ class LibraryRepository(
             timelapseHiddenLayers = intList(map?.get("timelapseHiddenLayers")),
             paperGrain = ((map?.get("paperGrain") as? Number)?.toFloat() ?: -1f).let { if (it < 0f) -1f else it.coerceAtMost(1f) },
             paperTexture = ((map?.get("paperTexture") as? Number)?.toInt() ?: 0).coerceAtLeast(0),
+            paperGrainId = (map?.get("paperGrainId") as? String)?.takeIf { it.isNotBlank() },
             guidesX = floatList(map?.get("guidesX")),
             guidesY = floatList(map?.get("guidesY")),
             traceSheetId = (map?.get("traceSheetId") as? String)?.takeIf { it.isNotBlank() && it != feuilletDir.name },
@@ -743,6 +804,7 @@ class LibraryRepository(
                 if (meta.timelapseHiddenLayers.isNotEmpty()) put("timelapseHiddenLayers", meta.timelapseHiddenLayers)
                 if (meta.paperGrain >= 0f) put("paperGrain", meta.paperGrain.toDouble())
                 if (meta.paperTexture != 0) put("paperTexture", meta.paperTexture)
+                meta.paperGrainId?.let { put("paperGrainId", it) }
                 if (meta.guidesX.isNotEmpty()) put("guidesX", meta.guidesX.map { it.toDouble() })
                 if (meta.guidesY.isNotEmpty()) put("guidesY", meta.guidesY.map { it.toDouble() })
                 meta.traceSheetId?.let {
@@ -775,6 +837,7 @@ class LibraryRepository(
         const val CARNETS_DIR = "carnets"
         private val VIEW_LOCK = Any()
         private const val VARIANT_DRAFT_PREFIX = ".variante-"
+        private const val IMPORT_DRAFT_PREFIX = ".import-"
         private const val ADOPTION_JOURNAL = ".adoption.json"
         private const val ACTIVE_SHEET_FILE = ".active-sheet"
         private const val MAX_BRANCH_NAME = 60

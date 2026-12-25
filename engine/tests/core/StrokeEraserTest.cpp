@@ -4,6 +4,7 @@
 // symétrie et sélection historique.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 
@@ -198,7 +199,8 @@ TEST(StrokeEraserTest, RasterImportIsNeverACandidateAndOnlyBlocksItsOwnLayer) {
     ASSERT_GT(imported, 0);
     ASSERT_EQ(e.setActiveLayer(imported), ES_OK);
     // Le calque importé ne contient aucun trait : le contenu raster n'est pas un trait que l'on sait retirer.
-    EXPECT_EQ(e.historyStrokeAt(32.f, 32.f, 3.f), ES_ERR_UNSUPPORTED);
+    EXPECT_EQ(e.historyStrokeAt(256.f, 192.f, 3.f), ES_ERR_UNSUPPORTED);
+    EXPECT_EQ(e.historyStrokeAt(32.f, 32.f, 3.f), 0);   // image centrée : ici le calque est vide
 
     ASSERT_EQ(e.setActiveLayer(f.layerId), ES_OK);
     EXPECT_EQ(e.historyStrokeAt(100.f, 100.f, 3.f), step);
@@ -383,6 +385,264 @@ TEST(StrokeEraserTest, WetMixStrokesBlockOnlyUnderTheirFootprintAndPreserveSelec
     EXPECT_EQ(e.historyStrokeAt(340.f, 60.f, 3.f), target);
     EXPECT_EQ(e.historyCanSelectiveUndo(target), 1);
     EXPECT_EQ(e.historySelectiveUndo(target), ES_OK);
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+}
+
+std::vector<std::uint8_t> composed(Engine& e) {
+    std::vector<std::uint8_t> rgba(512u * 512u * 4u);
+    int w = 0, h = 0;
+    EXPECT_EQ(e.renderThumbnail(512, rgba.data(), &w, &h), ES_OK);
+    rgba.resize(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4u);
+    return rgba;
+}
+
+TEST(StrokeEraserTest, ZeroOpacityAncestorGroupIsNotErasable) {
+    Fixture f;
+    ASSERT_TRUE(f.open());
+    Engine& e = f.engine;
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 100.f, 200.f, 100.f), ES_OK);
+    const int step = e.historyCount();
+    const int outer = e.groupAdd(0, 0);
+    ASSERT_GT(outer, 0);
+    const int inner = e.groupAdd(outer, 0);
+    ASSERT_GT(inner, 0);
+    ASSERT_EQ(e.reparentLayer(f.layerId, inner, 0), ES_OK);
+    ASSERT_EQ(e.setActiveLayer(f.layerId), ES_OK);
+    EXPECT_EQ(e.historyStrokeAt(100.f, 100.f, 3.f), step);
+
+    ASSERT_EQ(e.setLayerProps(outer, 0.f, ES_BLEND_NORMAL, true, false, false), ES_OK);
+    EXPECT_EQ(e.historyStrokeAt(100.f, 100.f, 3.f), 0);
+    ASSERT_EQ(e.setLayerProps(outer, 0.4f, ES_BLEND_NORMAL, true, false, false), ES_OK);
+    EXPECT_EQ(e.historyStrokeAt(100.f, 100.f, 3.f), step);
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+}
+
+TEST(StrokeEraserTest, PixelHiddenByALayerOrGroupMaskIsNotErasable) {
+    for (const bool onGroup : {false, true}) {
+        Fixture f;
+        ASSERT_TRUE(f.open());
+        Engine& e = f.engine;
+        int carrier = f.layerId;
+        if (onGroup) {
+            carrier = e.groupAdd(0, 0);
+            ASSERT_GT(carrier, 0);
+            ASSERT_EQ(e.reparentLayer(f.layerId, carrier, 0), ES_OK);
+            ASSERT_EQ(e.setActiveLayer(f.layerId), ES_OK);
+        }
+        ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 100.f, 280.f, 100.f), ES_OK);
+        const int step = e.historyCount();
+        // Masque révélant la moitié gauche seulement.
+        const float rect[8] = {0.f, 0.f, 150.f, 0.f, 150.f, 384.f, 0.f, 384.f};
+        ASSERT_EQ(e.selectionLasso(rect, 4, 0), ES_OK);
+        ASSERT_EQ(e.maskAdd(carrier, ES_MASK_FROM_SELECTION), ES_OK);
+        ASSERT_EQ(e.selectionClear(), ES_OK);
+        ASSERT_EQ(e.setActiveLayer(f.layerId), ES_OK);
+
+        EXPECT_EQ(e.historyStrokeAt(100.f, 100.f, 3.f), step) << onGroup;
+        EXPECT_EQ(e.historyStrokeAt(220.f, 100.f, 3.f), 0) << onGroup;
+        EXPECT_EQ(e.historyStrokeAt(270.f, 100.f, 3.f), 0) << onGroup;   // seconde tuile
+        ASSERT_EQ(e.maskSetEnabled(carrier, false), ES_OK);
+        EXPECT_EQ(e.historyStrokeAt(220.f, 100.f, 3.f), step) << onGroup;   // le pixel se voit de nouveau
+        ASSERT_EQ(e.closeDocument(), ES_OK);
+    }
+}
+
+TEST(StrokeEraserTest, SelectiveUndoOnlyBlocksTheTilesItPatchedOnItsLayer) {
+    Fixture f(1024, 512);
+    ASSERT_TRUE(f.open());
+    Engine& e = f.engine;
+    const int other = e.addLayer(e.layerCount());
+    ASSERT_GT(other, 0);
+    ASSERT_EQ(e.setActiveLayer(other), ES_OK);
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 100.f, 200.f, 100.f, 1u), ES_OK);
+    const int otherStep = e.historyCount();
+
+    ASSERT_EQ(e.setActiveLayer(f.layerId), ES_OK);
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 60.f, 200.f, 60.f, 2u), ES_OK);
+    const int near = e.historyCount();
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 600.f, 60.f, 700.f, 60.f, 3u), ES_OK);
+    const int far = e.historyCount();
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 600.f, 400.f, 700.f, 400.f, 4u), ES_OK);
+    const int kept = e.historyCount();
+
+    ASSERT_EQ(e.historyStrokeAt(100.f, 60.f, 3.f), near);
+    ASSERT_EQ(e.historySelectiveUndo(near), ES_OK);
+    EXPECT_EQ(e.historyStrokeAt(100.f, 200.f, 3.f), 0);    // tuile corrigée, mais rien n'est jamais passé ici
+    // Second retrait sur le même calque, dans une autre tuile.
+    ASSERT_EQ(e.historyStrokeAt(650.f, 60.f, 3.f), far);
+    ASSERT_EQ(e.historySelectiveUndo(far), ES_OK);
+    EXPECT_EQ(e.historyStrokeAt(650.f, 400.f, 3.f), kept);
+    // L'autre calque n'a rien perdu, dans les tuiles mêmes que le premier retrait a corrigées.
+    ASSERT_EQ(e.setActiveLayer(other), ES_OK);
+    EXPECT_EQ(e.historyStrokeAt(100.f, 100.f, 3.f), otherStep);
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+}
+
+TEST(StrokeEraserTest, SequentialSelectiveUndosDoNotBringRemovedStrokesBack) {
+    // Trois traits croisés dans la même tuile, retirés dans les deux ordres : seul le dernier doit rester.
+    const auto run = [](const std::vector<int>& strokes, const std::vector<int>& removals) {
+        Fixture f;
+        EXPECT_TRUE(f.open());
+        Engine& e = f.engine;
+        const int base = e.historyCount();
+        for (const int s : strokes) {
+            const float y = 60.f + 30.f * static_cast<float>(s);
+            EXPECT_EQ(line(e, ES_BRUSH_PEN, 40.f, y, 200.f, 150.f - y * 0.5f, static_cast<std::uint64_t>(s + 1)), ES_OK);
+        }
+        for (const int r : removals) {
+            EXPECT_EQ(e.historyCanSelectiveUndo(base + r), 1);
+            EXPECT_EQ(e.historySelectiveUndo(base + r), ES_OK);
+            EXPECT_EQ(e.historyCanSelectiveUndo(base + r), 0);   // déjà retiré
+        }
+        const auto image = composed(e);
+        EXPECT_EQ(e.closeDocument(), ES_OK);
+        return image;
+    };
+    const auto expected = run({2}, {});
+    EXPECT_EQ(run({0, 1, 2}, {1, 2}), expected);
+    EXPECT_EQ(run({0, 1, 2}, {2, 1}), expected);
+    EXPECT_NE(run({0, 1, 2}, {2}), expected);
+}
+
+TEST(StrokeEraserTest, UndoneSelectiveUndoCanBeRedoneOnAnotherStroke) {
+    Fixture f;
+    ASSERT_TRUE(f.open());
+    Engine& e = f.engine;
+    const int base = e.historyCount();
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 60.f, 200.f, 60.f, 1u), ES_OK);
+    const auto onlyFirst = composed(e);
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 120.f, 200.f, 120.f, 2u), ES_OK);
+    ASSERT_EQ(e.historySelectiveUndo(base + 1), ES_OK);
+    ASSERT_EQ(e.undo(), 1);
+    ASSERT_EQ(e.historySelectiveUndo(base + 2), ES_OK);
+    EXPECT_EQ(composed(e), onlyFirst);
+
+    // Annuler puis tracer : l'histoire ne dit plus quelle étape l'annulation a dépilée, on refuse plutôt que deviner.
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 180.f, 200.f, 180.f, 3u), ES_OK);
+    ASSERT_EQ(e.undo(), 1);
+    EXPECT_EQ(e.historyCanSelectiveUndo(base + 1), 0);
+    EXPECT_EQ(e.historySelectiveUndo(base + 1), ES_ERR_STATE);
+    EXPECT_EQ(composed(e), onlyFirst);
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+}
+
+TEST(StrokeEraserTest, UndoingACanvasOperationDoesNotCountAsUndoingTheSelectiveUndo) {
+    Fixture f;
+    ASSERT_TRUE(f.open());
+    Engine& e = f.engine;
+    const int base = e.historyCount();
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 60.f, 200.f, 60.f, 1u), ES_OK);
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 120.f, 200.f, 120.f, 2u), ES_OK);
+    ASSERT_EQ(e.historySelectiveUndo(base + 1), ES_OK);
+    const auto image = composed(e);
+    ASSERT_EQ(e.canvasTransform(0), ES_OK);
+    ASSERT_EQ(e.undo(), 1);                                    // annule le miroir, pas le retrait
+    ASSERT_EQ(composed(e), image);
+    EXPECT_EQ(e.historyCanSelectiveUndo(base + 1), 0);         // toujours retiré
+    EXPECT_EQ(e.historySelectiveUndo(base + 2), ES_ERR_STATE); // refusé plutôt que de faire réapparaître le premier
+    EXPECT_EQ(composed(e), image);
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+}
+
+TEST(StrokeEraserTest, EmptyAreaReturnsZeroDespiteABarrierElsewhere) {
+    Fixture f;
+    ASSERT_TRUE(f.open());
+    Engine& e = f.engine;
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 100.f, 120.f, 100.f, 1u), ES_OK);
+    // Remplissage borné à une petite sélection : barrière du calque, mais le reste de la toile est vide.
+    const float rect[8] = {400.f, 300.f, 440.f, 300.f, 440.f, 340.f, 400.f, 340.f};
+    ASSERT_EQ(e.selectionLasso(rect, 4, 0), ES_OK);
+    ASSERT_GE(e.fill(420.f, 320.f, 0xFF00AA00u, 0.f, 0, false), 0);
+    ASSERT_EQ(e.selectionClear(), ES_OK);
+
+    EXPECT_EQ(e.historyStrokeAt(200.f, 230.f, 3.f), 0);                    // même tuile que le trait
+    EXPECT_EQ(e.historyStrokeAt(480.f, 40.f, 3.f), 0);
+    EXPECT_EQ(e.historyStrokeAt(420.f, 320.f, 3.f), ES_ERR_UNSUPPORTED);   // sur le remplissage
+    EXPECT_EQ(e.historyStrokeAt(80.f, 100.f, 3.f), ES_ERR_UNSUPPORTED);    // trait antérieur
+
+    // Gomme passée sur une zone vierge : rien à expliquer non plus.
+    ASSERT_EQ(line(e, ES_BRUSH_ERASER, 300.f, 40.f, 300.f, 100.f, 2u), ES_OK);
+    EXPECT_EQ(e.historyStrokeAt(300.f, 70.f, 3.f), 0);
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+}
+
+TEST(StrokeEraserTest, CloneSourceIsNoBarrierAndCloneStrokesBlockLocally) {
+    Fixture f;
+    ASSERT_TRUE(f.open());
+    Engine& e = f.engine;
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 100.f, 200.f, 100.f, 1u), ES_OK);
+    const int pen = e.historyCount();
+    ASSERT_EQ(e.setCloneSource(60.f, 100.f, f.layerId, true), ES_OK);
+    EXPECT_EQ(e.historyStrokeAt(100.f, 100.f, 3.f), pen);
+
+    ASSERT_EQ(line(e, ES_BRUSH_CLONE, 380.f, 300.f, 460.f, 300.f, 2u), ES_OK);
+    EXPECT_EQ(e.historyStrokeAt(420.f, 300.f, 3.f), ES_ERR_UNSUPPORTED);
+    EXPECT_EQ(e.historyStrokeAt(100.f, 100.f, 3.f), pen);
+    // Toute brosse copie tant que la source est active.
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 380.f, 300.f, 460.f, 300.f, 3u), ES_OK);
+    EXPECT_EQ(e.historyStrokeAt(420.f, 300.f, 3.f), ES_ERR_UNSUPPORTED);
+    ASSERT_EQ(e.clearCloneSource(), ES_OK);
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 380.f, 40.f, 460.f, 40.f, 4u), ES_OK);
+    EXPECT_EQ(e.historyStrokeAt(420.f, 40.f, 3.f), e.historyCount());
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+}
+
+TEST(StrokeEraserTest, TileableStrokeIsFoundOnTheOppositeEdge) {
+    Fixture f;
+    ASSERT_TRUE(f.open());
+    Engine& e = f.engine;
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 460.f, 200.f, 552.f, 200.f, 1u), ES_OK);
+    EXPECT_EQ(e.historyStrokeAt(20.f, 200.f, 3.f), 0);     // sans raccord, rien de l'autre côté
+    ASSERT_EQ(e.setTileablePreview(true), ES_OK);
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 460.f, 100.f, 552.f, 100.f, 2u), ES_OK);
+    const int step = e.historyCount();
+    ASSERT_EQ(e.setTileablePreview(false), ES_OK);
+
+    EXPECT_EQ(e.historyStrokeAt(490.f, 100.f, 3.f), step);
+    EXPECT_EQ(e.historyStrokeAt(20.f, 100.f, 3.f), step);
+    EXPECT_EQ(e.historyStrokeAt(200.f, 100.f, 3.f), 0);
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+}
+
+TEST(StrokeEraserTest, StrokeWithoutPixelsUnderTheTapIsNotSelected) {
+    Fixture f;
+    ASSERT_TRUE(f.open());
+    Engine& e = f.engine;
+    // Pointe image dont seul le tiers haut est opaque : le bas du trait est dans l'emprise des tampons, sans rien déposer.
+    std::vector<std::uint8_t> tip(32u * 32u, 0u);
+    std::fill_n(tip.begin(), 11u * 32u, std::uint8_t{255});
+    ASSERT_EQ(e.registerBrushTip(3, tip.data(), 32, 32), ES_OK);
+    es_brush_dynamics dyn{};
+    dyn.struct_size = sizeof(dyn);
+    dyn.spacing_ratio = dyn.angle_jitter = dyn.dwell_boost = -1.f;
+    dyn.grain_anchor = dyn.dual_tip_shape = -1;
+    dyn.dual_tip_scale = dyn.pressure_gamma = 1.f;
+    dyn.bitmap_tip_id = 3;
+    const es_raw_sample s0 = raw(100.f, 200.f, 0.0);
+    ASSERT_EQ(e.beginStroke(ES_BRUSH_MARKER, 24.0f, 0xFF223344u, 1.0f, 7u, kView, &s0, nullptr, 0.f, &dyn), ES_OK);
+    std::vector<es_raw_sample> pts;
+    for (int k = 1; k <= 12; ++k) pts.push_back(raw(100.f + 15.f * static_cast<float>(k), 200.f, k * 10.0));
+    ASSERT_EQ(e.addStrokeSamples(pts.data(), static_cast<int>(pts.size())), ES_OK);
+    ASSERT_EQ(e.endStroke(), ES_OK);
+    const int step = e.historyCount();
+
+    EXPECT_EQ(e.historyStrokeAt(190.f, 188.f, 1.f), step);
+    EXPECT_EQ(e.historyStrokeAt(190.f, 212.f, 1.f), 0);
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+}
+
+TEST(StrokeEraserTest, CanvasFlipHidesOlderStrokeGeometry) {
+    Fixture f;
+    ASSERT_TRUE(f.open());
+    Engine& e = f.engine;
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 100.f, 120.f, 100.f, 1u), ES_OK);
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 392.f, 100.f, 472.f, 100.f, 2u), ES_OK);
+    ASSERT_EQ(e.canvasTransform(0), ES_OK);
+    // Miroir horizontal : les deux traits ont échangé leur place : désigner l'un par l'ancienne géométrie retirerait l'autre.
+    EXPECT_EQ(e.historyStrokeAt(80.f, 100.f, 3.f), ES_ERR_UNSUPPORTED);
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 200.f, 300.f, 280.f, 300.f, 3u), ES_OK);
+    EXPECT_EQ(e.historyStrokeAt(240.f, 300.f, 3.f), e.historyCount());
+    EXPECT_EQ(e.historyStrokeAt(80.f, 100.f, 3.f), ES_ERR_UNSUPPORTED);
     ASSERT_EQ(e.closeDocument(), ES_OK);
 }
 

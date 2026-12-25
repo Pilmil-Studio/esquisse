@@ -1,7 +1,9 @@
 package fr.pilmil.esquisse.prefs
 
+import fr.pilmil.esquisse.engine.BrushDynamics
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.util.UUID
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -31,6 +33,21 @@ data class AbrImportResult(
 )
 
 /**
+ * Brosses ajoutées à la bibliothèque par [AbrBrushImporter.importIntoLibrary].
+ *
+ * @property brushes bibliothèque complète après l'import.
+ * @property libraryFull des pointes lisibles ont été laissées de côté : plus de place pour une brosse ou une pointe.
+ * @property saveFailed l'écriture a échoué ; rien n'a été ajouté.
+ */
+data class AbrLibraryImport(
+    val added: List<CustomBrush>,
+    val brushes: List<CustomBrush>,
+    val source: AbrImportResult,
+    val libraryFull: Boolean = false,
+    val saveFailed: Boolean = false,
+)
+
+/**
  * Lit les pointes échantillonnées des brosses Photoshop `.abr` : versions 1 et 2, puis 6 et suivantes
  * (section `8BIMsamp`), données brutes ou PackBits, 8 ou 16 bits. Les brosses calculées sont ignorées.
  * Les images sont réduites ligne par ligne : aucune pointe pleine résolution n'est allouée.
@@ -38,7 +55,9 @@ data class AbrImportResult(
 object AbrBrushImporter {
 
     const val MAX_INPUT_BYTES: Int = 24 * 1024 * 1024
-    const val MAX_TIP_SIDE: Int = 512
+
+    /** Celui du moteur : une pointe plus grande est réduite pendant la lecture, jamais allouée en entier. */
+    const val MAX_TIP_SIDE: Int = BrushTipStore.MAX_SIDE
     const val MAX_SOURCE_SIDE: Int = 8192
     const val MAX_TIPS: Int = 64
 
@@ -99,6 +118,51 @@ object AbrBrushImporter {
             val brush = BrushTipImporter.buildCustomBrush(tip.mask)
             brush.copy(id = "${brush.id}_$index")
         }
+
+    /**
+     * Ajoute à la bibliothèque une brosse par pointe lisible, chacune liée à sa pointe bitmap. Les brosses existantes ne
+     * changent pas ; les pointes écrites sont retirées si la bibliothèque ne peut pas être enregistrée.
+     */
+    fun importIntoLibrary(
+        bytes: ByteArray,
+        fallbackName: String,
+        tips: BrushTipStore,
+        brushes: CustomBrushStore,
+    ): AbrLibraryImport {
+        val source = parse(bytes, fallbackName)
+        val current = brushes.loadAll()
+        val room = (CustomBrushStore.MAX_CUSTOM_BRUSHES - current.size).coerceAtLeast(0)
+        val added = ArrayList<CustomBrush>()
+        for (tip in source.tips.take(room)) {
+            val tipId = tips.save(tip.mask.width, tip.mask.height, tip.mask.alpha) ?: break
+            added += brushFor(tip, tipId)
+        }
+        val saved = added.isEmpty() || brushes.saveAll(current + added)
+        if (!saved) added.forEach { brush -> brush.adjustment.dynamics?.let { tips.delete(it.bitmapTipId) } }
+        return AbrLibraryImport(
+            added = if (saved) added else emptyList(),
+            brushes = if (saved) current + added else current,
+            source = source,
+            libraryFull = added.size < source.tips.size,
+            saveFailed = !saved,
+        )
+    }
+
+    private fun brushFor(tip: AbrTip, tipId: Int): CustomBrush {
+        val brush = BrushTipImporter.buildCustomBrush(tip.mask)
+        // Photoshop compte en % du diamètre, le moteur en part du rayon.
+        val spacing = tip.spacingPercent?.takeIf { it > 0 }
+            ?.let { (it / 50f).coerceIn(BrushDynamics.SPACING_MIN, BrushDynamics.SPACING_MAX) }
+        return brush.copy(
+            id = UUID.randomUUID().toString(),
+            adjustment = brush.adjustment.copy(
+                dynamics = BrushDynamics(
+                    spacingRatio = spacing ?: BrushDynamics.NEUTRAL.spacingRatio,
+                    bitmapTipId = tipId,
+                ),
+            ),
+        )
+    }
 
     fun parse(bytes: ByteArray, fallbackName: String): AbrImportResult {
         if (bytes.size > MAX_INPUT_BYTES) return AbrImportResult(emptyList(), error = AbrError.TOO_LARGE)

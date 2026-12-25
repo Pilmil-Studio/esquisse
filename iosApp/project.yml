@@ -14,8 +14,8 @@ settings:
     CLANG_CXX_LANGUAGE_STANDARD: c++17
     CLANG_ENABLE_OBJC_ARC: YES
     SWIFT_VERSION: "5.0"
-    CURRENT_PROJECT_VERSION: 10100   # version.properties : versionCode
-    MARKETING_VERSION: 1.1.0         # version.properties : versionName
+    CURRENT_PROJECT_VERSION: 10301   # version.properties : versionCode
+    MARKETING_VERSION: 1.3.1         # version.properties : versionName
 
 targets:
   Esquisse:
@@ -35,6 +35,50 @@ targets:
         UILaunchScreen: {}
         CADisableMinimumFrameDurationOnPhone: true   # 120 Hz sur iPhone ProMotion
         ITSAppUsesNonExemptEncryption: false
+        LSSupportsOpeningDocumentsInPlace: true
+        UIFileSharingEnabled: true
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Document OpenRaster
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes:
+              - org.openraster.ora
+          - CFBundleTypeName: Document Photoshop
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - com.adobe.photoshop-image
+          - CFBundleTypeName: Image PNG
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.png
+          - CFBundleTypeName: Document PDF
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - com.adobe.pdf
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: org.openraster.ora
+            UTTypeDescription: Document OpenRaster
+            UTTypeConformsTo:
+              - public.zip-archive
+              - public.data
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - ora
+              public.mime-type:
+                - image/openraster
+          - UTTypeIdentifier: com.adobe.photoshop-image
+            UTTypeDescription: Document Photoshop
+            UTTypeConformsTo:
+              - public.image
+              - public.data
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - psd
+              public.mime-type:
+                - image/vnd.adobe.photoshop
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
@@ -49,15 +93,25 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: fr.esquisse.app
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        FRAMEWORK_SEARCH_PATHS:
-          - $(inherited)
-          - $(SRCROOT)/../shared/build/bin/iosSimulatorArm64/debugFramework
-          - $(SRCROOT)/../shared/build/bin/iosArm64/debugFramework
-          - $(SRCROOT)/../shared/build/bin/iosArm64/releaseFramework
         OTHER_LDFLAGS:
           - $(inherited)
           - -framework
           - EsquisseShared
+      configs:
+        Debug:
+          "FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]":
+            - $(inherited)
+            - $(SRCROOT)/../shared/build/bin/iosSimulatorArm64/debugFramework
+          "FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]":
+            - $(inherited)
+            - $(SRCROOT)/../shared/build/bin/iosArm64/debugFramework
+        Release:
+          "FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]":
+            - $(inherited)
+            - $(SRCROOT)/../shared/build/bin/iosSimulatorArm64/releaseFramework
+          "FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]":
+            - $(inherited)
+            - $(SRCROOT)/../shared/build/bin/iosArm64/releaseFramework
     dependencies:
       - framework: ../build/ios/EsquisseEngine.xcframework
         embed: false
@@ -65,8 +119,11 @@ targets:
       - sdk: Metal.framework
       - sdk: QuartzCore.framework
       - sdk: CoreGraphics.framework
+      - sdk: CoreVideo.framework
+      - sdk: CoreMedia.framework
       - sdk: PDFKit.framework
       - sdk: AVFoundation.framework
+      - sdk: UniformTypeIdentifiers.framework
       - sdk: libz.tbd
       - sdk: libc++.tbd
 

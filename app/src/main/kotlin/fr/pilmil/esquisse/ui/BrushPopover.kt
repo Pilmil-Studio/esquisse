@@ -1,5 +1,7 @@
 package fr.pilmil.esquisse.ui
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.semantics.heading
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -10,9 +12,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,12 +24,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +58,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -61,9 +66,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.atelier.WorkspaceFeature
+import fr.pilmil.esquisse.atelier.WorkspaceMode
 import fr.pilmil.esquisse.brush.AtelierBrushPreset
 import fr.pilmil.esquisse.brush.BrushCatalog
-import fr.pilmil.esquisse.brush.BrushCatalogItem
 import fr.pilmil.esquisse.brush.BrushFamily
 import fr.pilmil.esquisse.engine.DeviceClass
 import fr.pilmil.esquisse.engine.EsquisseConstants
@@ -330,21 +336,23 @@ fun BrushPopover(
     deviceClass: DeviceClass = DeviceClass.MODEST,
     selectedExtendedBrushId: String? = null,
     onSelectExtendedBrush: (AtelierBrushPreset) -> Unit = {},
+    onEditExtendedBrush: (AtelierBrushPreset) -> Unit = {},
 ) {
     val rawColor = Color(previewColorArgb)
     val strokeColor = if (rawColor.luminance() < 0.16f) EsquisseColors.StudioPaperDefault else rawColor
     val scrollState = rememberScrollState()
-    val showExtendedCatalog = BrushCatalog.isExtendedCatalogEnabled(isAtelierMode, deviceClass)
-    var familyFilter by remember { mutableStateOf<BrushFamily?>(null) }
+    val workspace = if (isAtelierMode) WorkspaceMode.ATELIER else WorkspaceMode.CARNET
+    val byFamily = WorkspaceFeature.EXTENDED_BRUSHES.availableIn(workspace)
+    val sections = remember(byFamily, deviceClass) { BrushCatalog.familySections(byFamily, deviceClass) }
+    var familyFilter by rememberSaveable { mutableStateOf<BrushFamily?>(null) }
 
     Surface(
         color = EsquisseColors.StudioFloatingBg,
         shape = RoundedCornerShape(20.dp),
         tonalElevation = 6.dp,
         modifier = modifier
-            .width(292.dp)
-            .heightIn(max = 460.dp)
-            .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(20.dp)),
+            .studioPanel(292.dp, RoundedCornerShape(20.dp))
+            .studioPanelHeight(460.dp),
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -353,14 +361,14 @@ fun BrushPopover(
                 .padding(10.dp),
         ) {
             AtelierChip(stringResource(R.string.color_swatch), false, onClick = onOpenColors)
+            // Une brosse de l'Atelier reste active au retour dans le Carnet, où elle n'est pas dans la liste : on la nomme.
+            val keptPreset = if (byFamily || selectedCustomBrushId != null) null else BrushCatalog.findExtendedBrush(selectedExtendedBrushId)
+            if (keptPreset != null) {
+                BrushListHeading(stringResource(R.string.brush_kept_from_atelier))
+                ExtendedBrushRow(keptPreset, !isEraserActive, strokeColor, onSelectExtendedBrush, onEditExtendedBrush)
+            }
             if (customBrushes.isNotEmpty()) {
-                Text(
-                    text = stringResource(R.string.brush_section_custom),
-                    color = EsquisseColors.StudioPaperDefault.copy(alpha = 0.65f),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                )
+                BrushListHeading(stringResource(R.string.brush_section_custom))
                 customBrushes.forEach { custom ->
                     val isSelected = !isEraserActive && selectedCustomBrushId == custom.id
                     val base = getBrushDescriptor(custom.basePresetId)
@@ -434,7 +442,7 @@ fun BrushPopover(
                     .padding(horizontal = 2.dp, vertical = 2.dp),
             ) {
                 Surface(
-                    color = Color(0x22FFD580),
+                    color = EsquisseColors.StudioSelectedBg,
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
@@ -460,7 +468,7 @@ fun BrushPopover(
                         .clickable(role = Role.Button, onClick = onImportCustomBrush),
                 ) {
                     Text(
-                        text = stringResource(R.string.brush_import),
+                        text = stringResource(R.string.brush_import_batch),
                         color = EsquisseColors.StudioPaperDefault,
                         fontSize = 12.sp,
                         modifier = Modifier
@@ -475,28 +483,23 @@ fun BrushPopover(
                 modifier = Modifier.padding(vertical = 4.dp),
             )
 
-            Text(
-                text = stringResource(R.string.brush_section_presets),
-                color = EsquisseColors.StudioPaperDefault.copy(alpha = 0.65f),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-            )
+            BrushListHeading(stringResource(R.string.brush_section_presets))
 
-            if (!showExtendedCatalog) {
-                ALL_BRUSHES.forEach { brush ->
-                    val isSelected = !isEraserActive && selectedCustomBrushId == null &&
-                        selectedExtendedBrushId == null && selectedBrushId == brush.id
-                    val adjustment = brushAdjustments[brush.id] ?: BrushAdjustment()
-                    BrushRowItem(
-                        name = stringResource(brush.nameRes),
-                        isSelected = isSelected,
-                        onClick = { onSelectBrush(brush.id) },
-                        onLongClick = { onEditPreset(brush) },
-                    ) {
-                        drawEffectiveBrushPreview(brush, adjustment, strokeColor)
-                    }
+            val essentialRow: @Composable (BrushDescriptor) -> Unit = { brush ->
+                val isSelected = !isEraserActive && selectedCustomBrushId == null &&
+                    selectedExtendedBrushId == null && selectedBrushId == brush.id
+                val adjustment = brushAdjustments[brush.id] ?: BrushAdjustment()
+                BrushRowItem(
+                    name = stringResource(brush.nameRes),
+                    isSelected = isSelected,
+                    onClick = { onSelectBrush(brush.id) },
+                    onEdit = { onEditPreset(brush) },
+                ) {
+                    drawEffectiveBrushPreview(brush, adjustment, strokeColor)
                 }
+            }
+            if (!byFamily) {
+                ALL_BRUSHES.forEach { essentialRow(it) }
             } else {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -518,56 +521,60 @@ fun BrushPopover(
                         )
                     }
                 }
-
-                val grouped = BrushCatalog.catalogByFamily(
-                    isAtelierMode = isAtelierMode,
-                    deviceClass = deviceClass,
-                    familyFilter = familyFilter,
-                )
-                grouped.forEach { (family, items) ->
+                if (!BrushCatalog.isExtendedCatalogEnabled(byFamily, deviceClass)) {
                     Text(
-                        text = stringResource(family.labelRes),
-                        color = EsquisseColors.StudioAccent.copy(alpha = 0.85f),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        stringResource(R.string.brush_extended_unavailable),
+                        color = EsquisseColors.StudioMutedLight,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp),
                     )
-                    items.forEach { item ->
-                        when (item) {
-                            is BrushCatalogItem.Essential -> {
-                                val brush = item.descriptor
-                                val isSelected = !isEraserActive && selectedCustomBrushId == null &&
-                                    selectedExtendedBrushId == null && selectedBrushId == brush.id
-                                val adjustment = brushAdjustments[brush.id] ?: BrushAdjustment()
-                                BrushRowItem(
-                                    name = stringResource(brush.nameRes),
-                                    isSelected = isSelected,
-                                    onClick = { onSelectBrush(brush.id) },
-                                    onLongClick = { onEditPreset(brush) },
-                                ) {
-                                    drawEffectiveBrushPreview(brush, adjustment, strokeColor)
-                                }
-                            }
-                            is BrushCatalogItem.Extended -> {
-                                val preset = item.preset
-                                val isSelected = !isEraserActive && selectedCustomBrushId == null &&
-                                    selectedExtendedBrushId == preset.id
-                                val desc = remember(preset.id) { preset.toBrushDescriptor() }
-                                BrushRowItem(
-                                    name = stringResource(preset.nameRes),
-                                    isSelected = isSelected,
-                                    badge = stringResource(R.string.brush_badge_atelier),
-                                    onClick = { onSelectExtendedBrush(preset) },
-                                    onLongClick = { onEditPreset(desc) },
-                                ) {
-                                    drawEffectiveBrushPreview(desc, preset.adjustment, strokeColor)
-                                }
-                            }
-                        }
+                }
+                sections.filter { familyFilter == null || it.family == familyFilter }.forEach { section ->
+                    BrushListHeading(stringResource(section.family.labelRes), EsquisseColors.StudioAccent)
+                    section.essentials.forEach { essentialRow(it) }
+                    section.extended.forEach { preset ->
+                        ExtendedBrushRow(
+                            preset = preset,
+                            selected = !isEraserActive && selectedCustomBrushId == null && selectedExtendedBrushId == preset.id,
+                            strokeColor = strokeColor,
+                            onSelect = onSelectExtendedBrush,
+                            onEdit = onEditExtendedBrush,
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun BrushListHeading(text: String, color: Color = EsquisseColors.StudioMutedLight) {
+    Text(
+        text = text,
+        color = color,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp).semantics { heading() },
+    )
+}
+
+@Composable
+private fun ExtendedBrushRow(
+    preset: AtelierBrushPreset,
+    selected: Boolean,
+    strokeColor: Color,
+    onSelect: (AtelierBrushPreset) -> Unit,
+    onEdit: (AtelierBrushPreset) -> Unit,
+) {
+    val desc = remember(preset.id) { preset.toBrushDescriptor() }
+    BrushRowItem(
+        name = stringResource(preset.nameRes),
+        isSelected = selected,
+        badge = stringResource(R.string.brush_badge_atelier),
+        onClick = { onSelect(preset) },
+        onEdit = { onEdit(preset) },
+    ) {
+        drawEffectiveBrushPreview(desc, preset.adjustment, strokeColor)
     }
 }
 
@@ -578,24 +585,25 @@ private fun FamilyFilterChip(
     onClick: () -> Unit,
 ) {
     Surface(
-        color = if (selected) Color(0x30FFD580) else Color(0x14FFFFFF),
+        color = if (selected) EsquisseColors.StudioSelectedBg else Color(0x14FFFFFF),
         shape = RoundedCornerShape(10.dp),
         modifier = Modifier
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(10.dp))
             .border(
                 width = if (selected) 1.dp else 0.dp,
                 color = if (selected) EsquisseColors.StudioAccent else Color.Transparent,
                 shape = RoundedCornerShape(10.dp),
             )
-            .clickable(role = Role.Tab, onClick = onClick),
+            .selectable(selected, role = Role.Tab, onClick = onClick),
     ) {
         Text(
             text = label,
             color = if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+            modifier = Modifier.wrapContentHeight(Alignment.CenterVertically).padding(horizontal = 10.dp, vertical = 5.dp),
         )
     }
 }
@@ -606,55 +614,108 @@ private fun BrushRowItem(
     name: String,
     isSelected: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    /** Réglage de la brosse : bouton visible, repris par l'appui long. */
+    onEdit: (() -> Unit)? = null,
     badge: String? = null,
     modifier: Modifier = Modifier,
     previewContent: DrawScope.() -> Unit,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .semantics { selected = isSelected }
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (isSelected) Color(0x28FFD580) else Color.Transparent)
-            .border(
-                width = if (isSelected) 1.5.dp else 0.dp,
-                color = if (isSelected) EsquisseColors.StudioAccent else Color.Transparent,
-                shape = RoundedCornerShape(14.dp),
-            )
-            .combinedClickable(
-                role = Role.Button,
-                onClick = onClick,
-                onLongClick = onLongClick,
-            )
-            .padding(horizontal = 10.dp),
-    ) {
-        Column(modifier = Modifier.weight(2f)) {
-            Text(
-                text = name,
-                color = if (isSelected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
-                fontSize = 13.sp,
-                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (badge != null) {
-                Text(
-                    text = badge,
-                    color = EsquisseColors.StudioAccent.copy(alpha = 0.78f),
-                    fontSize = 9.sp,
-                    maxLines = 1,
+    val rowModifier = modifier
+        .fillMaxWidth()
+        .heightIn(min = 48.dp)
+        .semantics { selected = isSelected }
+        .clip(RoundedCornerShape(14.dp))
+        .background(if (isSelected) Color(0x28FFD580) else Color.Transparent)
+        .border(
+            width = if (isSelected) 1.5.dp else 0.dp,
+            color = if (isSelected) EsquisseColors.StudioAccent else Color.Transparent,
+            shape = RoundedCornerShape(14.dp),
+        )
+        .combinedClickable(
+            role = Role.Button,
+            onClick = onClick,
+            onLongClick = onLongClick ?: onEdit,
+        )
+
+    if (largeText()) {
+        Column(
+            modifier = rowModifier.padding(
+                start = 10.dp,
+                end = 10.dp,
+                top = 6.dp,
+                bottom = if (onEdit == null) 6.dp else 2.dp,
+            ),
+        ) {
+            BrushRowLabel(name = name, isSelected = isSelected, badge = badge)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(28.dp),
+                    onDraw = previewContent,
                 )
+                if (onEdit != null) {
+                    BrushEditButton(name = name, onEdit = onEdit)
+                }
             }
         }
-        Spacer(modifier = Modifier.width(8.dp))
-        Canvas(
-            modifier = Modifier
-                .weight(1f)
-                .height(28.dp),
-            onDraw = previewContent,
+    } else {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = rowModifier.padding(start = 10.dp, end = if (onEdit == null) 10.dp else 0.dp),
+        ) {
+            Column(modifier = Modifier.weight(2f)) {
+                BrushRowLabel(name = name, isSelected = isSelected, badge = badge)
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Canvas(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(28.dp),
+                onDraw = previewContent,
+            )
+            if (onEdit != null) {
+                BrushEditButton(name = name, onEdit = onEdit)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrushRowLabel(
+    name: String,
+    isSelected: Boolean,
+    badge: String?,
+) {
+    Text(
+        text = name,
+        color = if (isSelected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
+        fontSize = 13.sp,
+        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
+    if (badge != null) {
+        Text(
+            text = badge,
+            color = EsquisseColors.StudioAccent,
+            fontSize = 11.sp,
+        )
+    }
+}
+
+@Composable
+private fun BrushEditButton(name: String, onEdit: () -> Unit) {
+    IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
+        Icon(
+            Icons.Default.Tune,
+            contentDescription = stringResource(R.string.brush_edit_named, name),
+            tint = EsquisseColors.StudioMutedLight,
+            modifier = Modifier.size(18.dp),
         )
     }
 }

@@ -5,13 +5,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
@@ -56,6 +57,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
@@ -94,7 +96,9 @@ internal fun ReferenceOverlay(
     val density = LocalDensity.current
     val marginPx = with(density) { 8.dp.toPx() }
     val snapPx = with(density) { 24.dp.toPx() }
-    val titlePx = with(density) { 32.dp.toPx() }
+    val titlePx = with(density) { 48.dp.toPx() }
+    // Trois boutons de 48 dp tiennent toujours dans la barre de titre.
+    val minWidthPx = with(density) { 148.dp.toPx() }.coerceAtMost(screenW)
     val commit by rememberUpdatedState(onCommit)
     val picked by rememberUpdatedState(onColorPicked)
 
@@ -107,7 +111,7 @@ internal fun ReferenceOverlay(
     val imgW = bitmap?.width ?: 4
     val imgH = bitmap?.height ?: 3
 
-    val wPx = ReferenceGeometry.clampWidth(live.widthFrac * screenW, screenW)
+    val wPx = ReferenceGeometry.clampWidth(live.widthFrac * screenW, screenW).coerceAtLeast(minWidthPx)
     val imageHPx = ReferenceGeometry.imageHeight(wPx, imgW, imgH).coerceAtMost(screenH * 0.8f)
     val totalHPx = titlePx + imageHPx
     val (winX, winY) = ReferenceGeometry.snap(live.xFrac * screenW, live.yFrac * screenH, wPx, totalHPx, screenW, screenH, marginPx, 0f)
@@ -115,7 +119,7 @@ internal fun ReferenceOverlay(
     val imageOrigin by rememberUpdatedState(Offset(winX, winY + titlePx))
 
     fun snapAndCommit(s: ReferenceState) {
-        val w = ReferenceGeometry.clampWidth(s.widthFrac * screenW, screenW)
+        val w = ReferenceGeometry.clampWidth(s.widthFrac * screenW, screenW).coerceAtLeast(minWidthPx)
         val h = if (s.minimized) with(density) { 48.dp.toPx() } else titlePx + ReferenceGeometry.imageHeight(w, imgW, imgH)
         val (x, y) = ReferenceGeometry.snap(s.xFrac * screenW, s.yFrac * screenH, if (s.minimized) h else w, h, screenW, screenH, marginPx, snapPx)
         val next = s.copy(xFrac = x / screenW, yFrac = y / screenH, widthFrac = w / screenW).sanitized()
@@ -135,6 +139,7 @@ internal fun ReferenceOverlay(
                     .clip(CircleShape)
                     .background(EsquisseColors.StudioFloatingElevated)
                     .border(2.dp, EsquisseColors.StudioAccent, CircleShape)
+                    .clickable(role = Role.Button) { snapAndCommit(live.copy(minimized = false)) }
                     .semantics { contentDescription = restoreCd }
                     .pointerInput(Unit) {
                         detectDragGestures(
@@ -144,8 +149,7 @@ internal fun ReferenceOverlay(
                             },
                             onDragEnd = { snapAndCommit(live) },
                         )
-                    }
-                    .pointerInput(Unit) { detectTapGestures { snapAndCommit(live.copy(minimized = false)) } },
+                    },
             ) {
                 if (image != null) {
                     Image(bitmap = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -172,6 +176,14 @@ internal fun ReferenceOverlay(
                 onOpacity = { live = live.copy(opacity = it) },
                 onOpacityDone = { snapAndCommit(live) },
                 onMinimize = { snapAndCommit(live.copy(minimized = true)) },
+                onResize = { factor ->
+                    val w = ReferenceGeometry.clampWidth(live.widthFrac * screenW * factor, screenW)
+                    snapAndCommit(live.copy(widthFrac = w / screenW))
+                },
+                onOtherSide = {
+                    val onLeft = live.xFrac * screenW + wPx / 2f < screenW / 2f
+                    snapAndCommit(live.copy(xFrac = if (onLeft) 1f else 0f))
+                },
                 onClose = onClose,
             )
             Box(
@@ -257,7 +269,7 @@ internal fun ReferenceOverlay(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .size(28.dp)
+                        .size(48.dp)
                         .semantics { contentDescription = resizeCd }
                         .pointerInput(Unit) {
                             detectDragGestures(
@@ -270,7 +282,7 @@ internal fun ReferenceOverlay(
                             )
                         },
                 ) {
-                    Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                    Canvas(modifier = Modifier.fillMaxSize().padding(start = 26.dp, top = 26.dp, end = 6.dp, bottom = 6.dp)) {
                         val c = EsquisseColors.StudioPaperDefault.copy(alpha = 0.8f)
                         drawLine(c, Offset(size.width, 0f), Offset(0f, size.height), strokeWidth = 2.dp.toPx())
                         drawLine(c, Offset(size.width, size.height * 0.5f), Offset(size.width * 0.5f, size.height), strokeWidth = 2.dp.toPx())
@@ -310,13 +322,15 @@ private fun ReferenceTitleBar(
     onOpacity: (Float) -> Unit,
     onOpacityDone: () -> Unit,
     onMinimize: () -> Unit,
+    onResize: (factor: Float) -> Unit,
+    onOtherSide: () -> Unit,
     onClose: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .height(32.dp)
+            .height(48.dp)
             .pointerInput(Unit) {
                 detectDragGestures(
                     onDrag = { change, drag ->
@@ -327,18 +341,18 @@ private fun ReferenceTitleBar(
                 )
             },
     ) {
-        Spacer(modifier = Modifier.width(10.dp))
         // Poignée (repère visuel du déplacement)
         Box(
             modifier = Modifier
+                .weight(1f, fill = false)
                 .size(width = 28.dp, height = 4.dp)
                 .clip(RoundedCornerShape(2.dp))
                 .background(EsquisseColors.StudioMutedLight),
         )
         Spacer(modifier = Modifier.weight(1f))
         Box {
-            IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Default.Opacity, stringResource(R.string.reference_opacity), tint = EsquisseColors.StudioPaperDefault, modifier = Modifier.size(18.dp))
+            IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Default.Opacity, stringResource(R.string.reference_options), tint = EsquisseColors.StudioPaperDefault, modifier = Modifier.size(18.dp))
             }
             DropdownMenu(
                 expanded = menuOpen,
@@ -346,7 +360,6 @@ private fun ReferenceTitleBar(
                     menuOpen = false
                     onOpacityDone()
                 },
-                modifier = Modifier.background(EsquisseColors.StudioFloatingElevated),
             ) {
                 Column(modifier = Modifier.width(200.dp).padding(horizontal = 12.dp, vertical = 4.dp)) {
                     Text(
@@ -359,14 +372,19 @@ private fun ReferenceTitleBar(
                         onValueChange = onOpacity,
                         onValueChangeFinished = onOpacityDone,
                         valueRange = ReferenceState.MIN_OPACITY..1f,
+                        colors = studioSliderColors(),
                     )
                 }
+                // Déplacer et redimensionner sans glisser.
+                DropdownMenuItem(text = { Text(stringResource(R.string.reference_bigger)) }, onClick = { onResize(1.25f) })
+                DropdownMenuItem(text = { Text(stringResource(R.string.reference_smaller)) }, onClick = { onResize(0.8f) })
+                DropdownMenuItem(text = { Text(stringResource(R.string.reference_other_side)) }, onClick = onOtherSide)
             }
         }
-        IconButton(onClick = onMinimize, modifier = Modifier.size(32.dp)) {
+        IconButton(onClick = onMinimize, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Default.Remove, stringResource(R.string.reference_minimize), tint = EsquisseColors.StudioPaperDefault, modifier = Modifier.size(18.dp))
         }
-        IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
+        IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Default.Close, stringResource(R.string.reference_close), tint = EsquisseColors.StudioPaperDefault, modifier = Modifier.size(18.dp))
         }
     }

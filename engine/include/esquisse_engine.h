@@ -8,6 +8,7 @@
 #ifndef ESQUISSE_ENGINE_H
 #define ESQUISSE_ENGINE_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -406,13 +407,15 @@ int  es_selection_to_new_layer(es_engine* e, int cut);
    {cos t, sin t, -sin t, cos t, cx − cx·cos t + cy·sin t, cy − cx·sin t − cy·cos t}. Échelles admises : de 1/256 à 256
    (sinon ES_ERR_ARGUMENT).
    begin n'écrit rien : l'aperçu (renderFull / renderFront) montre le calque avec la zone sélectionnée vidée et le
-   contenu soulevé dessiné par-dessus, en mode Normal et pleine opacité (comme le calque actif dans l'affichage du
-   moteur), au-dessus du dessous et du calque actif, sous les calques supérieurs (au-dessus de tout en mode final).
+   contenu soulevé dessiné par-dessus, en mode Normal avec l'opacité du calque actif (activeOpacity), au-dessus du
+   dessous et du calque actif, sous les calques supérieurs (au-dessus de tout en mode final).
    commit calcule le résultat sur le CPU, par tuile (bilinéaire prémultiplié, pré-filtre en boîte sous l'échelle 0,5,
    translation entière = copie exacte), puis une étape d'historique ; une matrice identité équivaut à cancel. */
 int  es_transform_begin(es_engine* e);
 int  es_transform_update(es_engine* e, const float m[6]);
 int  es_transform_update_mesh(es_engine* e, const float xy18[18]);
+int  es_liquify_begin_session(es_engine* e);
+int  es_liquify_end_session(es_engine* e);
 int  es_liquify_stroke(es_engine* e, int mode, float radius_px, float strength,
                        const float* xy, int n_points);
 int  es_transform_commit(es_engine* e);
@@ -430,17 +433,17 @@ int  es_render_text(es_engine* e, const uint8_t* font_ttf, uint32_t font_size,
 /* type : 0 = off, 1 = règle (angle_deg autour de (cx, cy)), 2 = ellipse (demi-axes rx, ry, angle_deg). */
 int  es_set_shape_guide(es_engine* e, int type, float cx, float cy, float rx, float ry, float angle_deg, int snap);
 
-/* --- Profil d'appareil (évolution 17, phase 1, 1er déc. 2026) ------------------------------------- */
-/* Budgets du travail de fond (relectures, historique), réglés une fois par appareil. Sans appel, le moteur garde
-   ses valeurs d'origine : pbo_ring 8, readback_per_frame 2, readback_high_water 96, undo_ram_bytes 8 Mo.
-   worker_buffers (phase 3) et gpu_undo_tiles (phase 4) sont mémorisés mais SANS EFFET pour l'instant. */
+/* --- Profil d'appareil (évolution 17) ---------------------------------------------------------------- */
+/* Budgets du travail de fond (relectures, compression, historique), réglés une fois par appareil. Sans appel, le
+   moteur garde ses valeurs d'origine : pbo_ring 8, readback_per_frame 2, readback_high_water 96,
+   undo_ram_bytes 8 Mo, worker_buffers 0, gpu_undo_tiles 0. */
 typedef struct {
     uint32_t pbo_ring;            /* 4..32 : emplacements de relecture du rendu */
     uint32_t readback_per_frame;  /* 1..8 : tuiles rangées par image hors trait */
     uint32_t readback_high_water; /* 16..512 : file de relectures au-delà de laquelle on range plus vite */
     uint32_t undo_ram_bytes;      /* 4 Mo..128 Mo : historique en RAM avant passage au disque */
-    uint32_t worker_buffers;      /* 0 = pas de thread (phase 3, sans effet) */
-    uint32_t gpu_undo_tiles;      /* 0 = désactivé (phase 4, sans effet) */
+    uint32_t worker_buffers;      /* 0 = compression sur place ; > 0 = tampons du travailleur asynchrone (max 32) */
+    uint32_t gpu_undo_tiles;      /* 0 = historique CPU ; > 0 = emplacements d'instantanés GPU (max 1024) */
 } es_perf_profile;
 /* À appeler avant es_gl_init (l'anneau de relecture est alloué à l'init) : ES_ERR_STATE sinon. Les valeurs hors
    bornes sont ramenées dans l'intervalle, sans erreur. */
@@ -570,13 +573,23 @@ int  es_adjust_layer_set(es_engine* e, int id, const es_adjust_v2* a);
 int  es_adjust_layer_get(es_engine* e, int id, es_adjust_v2* out);
 
 /* --- Tampon de clonage (Jalon 4/5) --------------------------------------------------------------- */
+/* layer_id : -1 = calque actif, 0 = image composée (sans papier), > 0 = ce calque ou ce groupe. */
 int  es_clone_set_source(es_engine* e, float src_x, float src_y, int layer_id, int aligned);
 int  es_clone_clear_source(es_engine* e);
 
 /* --- Aperçu motif sans couture (Jalon 4/5) ------------------------------------------------------- */
-int  es_set_tileable_preview(es_engine* e, int enabled);
+/* mode : 0 = désactivé, 1 = X+Y, 2 = X seul, 3 = Y seul. */
+int  es_set_tileable_preview(es_engine* e, int mode);
+
+/* --- Aperçu d'opacité de calque, aimantation grille, papier importé ------------------------------- */
+int  es_layer_set_opacity_preview(es_engine* e, uint32_t layer_id, float opacity);
+int  es_set_grid_snap(es_engine* e, int enabled, int grid_type, float spacing_px);
+int  es_doc_imported_paper(es_engine* e, uint32_t* out_argb, float* out_strength,
+                           char* out_grain_id, size_t grain_cap, int* out_has_paper);
 
 /* --- Opérations sur la toile (Jalon 4/5) --------------------------------------------------------- */
+/* Taille réelle de la toile du document ouvert, après es_gl_init : elle prime sur celle demandée dans es_config. */
+int  es_canvas_size(es_engine* e, int* out_width, int* out_height);
 int  es_canvas_crop(es_engine* e, int x, int y, int width, int height);
 int  es_canvas_resize(es_engine* e, int new_width, int new_height, int anchor, int resample);
 int  es_canvas_transform(es_engine* e, int op);

@@ -7,11 +7,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +18,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -33,13 +32,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /** Côté ouvert d'une ligne glissable : START = glissée vers la droite, END = glissée vers la gauche. */
 enum class SwipeSide { START, END }
@@ -69,7 +69,7 @@ private val ACTION_WIDTH = 52.dp
 fun SwipeRevealRow(
     open: SwipeSide?,
     onOpenChange: (SwipeSide?) -> Unit,
-    height: Dp,
+    minHeight: Dp,
     modifier: Modifier = Modifier,
     startActions: List<SwipeRowAction> = emptyList(),
     endActions: List<SwipeRowAction> = emptyList(),
@@ -100,8 +100,15 @@ fun SwipeRevealRow(
         if (offset.value != target) offset.animateTo(target, settle)
     }
 
-    BoxWithConstraints(modifier = modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(12.dp))) {
-        val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+    var widthPx by remember { mutableFloatStateOf(1f) }
+    // La hauteur vient du contenu : une ligne grandit avec la taille des caractères.
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = minHeight)
+            .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .clip(RoundedCornerShape(12.dp)),
+    ) {
         val fullPx = widthPx * 0.6f
         val x = offset.value
         val revealFrac = when {
@@ -113,7 +120,7 @@ fun SwipeRevealRow(
         val armedTint = if (x > 0f) fullSwipeStart?.tint else fullSwipeEnd?.tint
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .matchParentSize()
                 .background(if (armed && armedTint != null) armedTint.copy(alpha = 0.35f) else Color(0xFF2E2E33)),
         ) {
             if (x > 0f) {
@@ -125,8 +132,8 @@ fun SwipeRevealRow(
         Box(
             modifier = Modifier
                 .offset { IntOffset(offset.value.roundToInt(), 0) }
-                .fillMaxSize()
-                .pointerInput(startReveal, endReveal) {
+                .fillMaxWidth()
+                .pointerInput(startReveal, endReveal, fullPx) {
                     val tracker = VelocityTracker()
                     detectHorizontalDragGestures(
                         onDragStart = { tracker.resetTracking(); beyond = false },

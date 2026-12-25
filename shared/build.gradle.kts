@@ -30,6 +30,33 @@ kotlin {
             baseName = "EsquisseShared"
             isStatic = true
         }
+        iosTarget.binaries.configureEach {
+            if (outputKind == org.jetbrains.kotlin.gradle.plugin.mpp.NativeOutputKind.TEST) {
+                val slice = if (iosTarget.name == "iosArm64") "device" else "simulator"
+                val engineLib = rootProject.file("build/ios/$slice/libEsquisseEngine.a")
+                if (engineLib.exists()) {
+                    linkerOpts(
+                        engineLib.absolutePath,
+                        "-framework",
+                        "Foundation",
+                        "-framework",
+                        "Metal",
+                        "-framework",
+                        "QuartzCore",
+                        "-framework",
+                        "CoreGraphics",
+                        "-framework",
+                        "PDFKit",
+                        "-framework",
+                        "AVFoundation",
+                        "-framework",
+                        "UIKit",
+                        "-lz",
+                        "-lc++",
+                    )
+                }
+            }
+        }
     }
 
     sourceSets {

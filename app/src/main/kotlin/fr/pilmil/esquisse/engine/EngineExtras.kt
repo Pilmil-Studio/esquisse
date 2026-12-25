@@ -27,6 +27,16 @@ object EngineExtras {
 
     /** Pas, en pixels de toile, d'un appui sur « dilater » ou « contracter ». */
     const val SELECTION_EXPAND_STEP_PX = 4f
+
+    /** Bornes du moteur : dilatation (`SelectionDesc::expand`) et contour progressif (`selectionFeather`). */
+    const val SELECTION_EXPAND_MAX_PX = 20f
+    const val SELECTION_FEATHER_MAX_PX = 32f
+
+    /** Tampon de `es_doc_imported_paper`, terminateur compris. */
+    const val PAPER_GRAIN_ID_BYTES = 64
+
+    /** Valeur de `es_layer_set_opacity_preview` qui retire l'aperçu. */
+    const val OPACITY_PREVIEW_CLEAR = -1f
 }
 
 /** Point de passage d'une courbe de ton, valeurs 0..1. */
@@ -249,14 +259,82 @@ data class BrushDynamics(
         const val GAMMA_MAX = 2.5f
         const val DUAL_SCALE_MIN = 0.3f
         const val DUAL_SCALE_MAX = 3f
+
+        /** Espacement des tampons, en part du rayon (bornes du moteur). */
+        const val SPACING_MIN = 0.05f
+        const val SPACING_MAX = 4f
     }
 }
 
 /** Pointe bitmap : alpha 8 bits, [width] x [height], enregistrée dans le moteur sous [id]. */
 class BrushTipBitmap(val id: Int, val width: Int, val height: Int, val alpha: ByteArray)
 
-/** Source du tampon de clonage : calque échantillonné et mode aligné (la source suit le déplacement du trait). */
-data class CloneSourceMode(val layerId: Int, val aligned: Boolean)
+/**
+ * Source du tampon de clonage : calque échantillonné ([ACTIVE_LAYER], [VISIBLE_COMPOSITE] ou un identifiant de nœud)
+ * et mode aligné (la source suit le déplacement du trait).
+ */
+data class CloneSourceMode(val layerId: Int, val aligned: Boolean) {
+    companion object {
+        /** Le calque actif au moment du trait. */
+        const val ACTIVE_LAYER = -1
+
+        /** Tous les calques visibles, sans le papier. */
+        const val VISIBLE_COMPOSITE = 0
+
+        /** [requested] si le moteur l'accepte, sinon le calque actif (calque supprimé, valeur inconnue). */
+        fun resolveLayerId(requested: Int, nodeIds: Collection<Int>): Int = when {
+            requested == VISIBLE_COMPOSITE -> VISIBLE_COMPOSITE
+            requested > 0 && requested in nodeIds -> requested
+            else -> ACTIVE_LAYER
+        }
+    }
+}
+
+/** Raccords montrés par l'aperçu motif (`es_set_tileable_preview`). */
+enum class TileableMode(val engineCode: Int) {
+    OFF(0),
+    BOTH(1),
+    HORIZONTAL(2),
+    VERTICAL(3),
+    ;
+
+    companion object {
+        fun fromCode(code: Int): TileableMode = entries.firstOrNull { it.engineCode == code } ?: OFF
+
+        fun of(enabled: Boolean): TileableMode = if (enabled) BOTH else OFF
+    }
+}
+
+/** Modes de `es_liquify_stroke`. */
+enum class LiquifyMode(val engineCode: Int) {
+    PUSH(0),
+    BLOAT(1),
+    PINCH(2),
+    SWIRL(3),
+
+    /** Rend peu à peu l'état du début de session ; sans session ouverte, le moteur ne fait rien. */
+    RECONSTRUCT(4),
+    ;
+
+    val needsSession: Boolean get() = this == RECONSTRUCT
+
+    companion object {
+        fun fromCode(code: Int): LiquifyMode? = entries.firstOrNull { it.engineCode == code }
+    }
+}
+
+/** Aimantation du trait à la grille affichée (`es_set_grid_snap`). */
+data class GridSnap(
+    val enabled: Boolean = false,
+    val gridType: Int = EsquisseConstants.GRID_NONE,
+    val spacingPx: Float = 0f,
+) {
+    /** Sans grille choisie, l'aimantation n'a rien à suivre. */
+    val isActive: Boolean get() = enabled && gridType != EsquisseConstants.GRID_NONE
+}
+
+/** Papier lu dans un document importé (`es_doc_imported_paper`) ; [strength] a l'échelle du grain d'affichage. */
+data class ImportedPaper(val argb: Int, val strength: Float, val grainId: String)
 
 /** Calque texte rééditable (`es_text_layer_info`). */
 data class TextLayerInfo(

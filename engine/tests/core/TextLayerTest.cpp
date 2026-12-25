@@ -352,5 +352,29 @@ TEST(TextLayerTest, LayerIdsOfUndoneLayersAreNotReusedAfterCleanReopen) {
     EXPECT_NE(second, first);
 }
 
+TEST(TextLayerTest, CheckpointAndUndoOfCanvasOperationRestoresTextMetadata) {
+    for (const bool cleanClose : {true, false}) {
+        FxDoc doc(kW, kH);
+        installFakeFont(doc);
+        const es_text_layer_info in = info("Rogner et annuler");
+        const int id = es_text_layer_add(doc.e(), 0, -1, &in);
+        ASSERT_GT(id, 0);
+        ASSERT_EQ(es_canvas_crop(doc.e(), 10, 10, 180, 140), ES_OK);
+        ASSERT_EQ(es_doc_checkpoint(doc.e()), ES_OK);
+
+        doc.restart(cleanClose);
+        installFakeFont(doc);
+
+        int rc = 0;
+        getText(doc.e(), id, &rc);
+        EXPECT_EQ(rc, ES_ERR_ARGUMENT);
+
+        ASSERT_EQ(es_undo(doc.e()), 1);
+        const es_text_layer_info restored = getText(doc.e(), id, &rc);
+        EXPECT_EQ(rc, ES_OK);
+        EXPECT_TRUE(sameText(restored, in));
+    }
+}
+
 } // namespace
 } // namespace esquisse::test

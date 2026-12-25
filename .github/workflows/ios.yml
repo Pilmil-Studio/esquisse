@@ -1,4 +1,4 @@
-# iOS / iPadOS : shaders Metal, XCFramework du moteur, hôte XcodeGen, tests sur simulateur iPad.
+# iOS / iPadOS : shaders Metal, XCFramework du moteur, module KMP :shared, hôte XcodeGen et tests simulateur iPad.
 # Aucun secret, aucun envoi à Apple.
 name: iOS
 
@@ -6,17 +6,23 @@ on:
   push:
     branches: ["**"]
     paths:
+      - "engine/include/**"
+      - "engine/src/**"
       - "engine/render_metal/**"
       - "shared/**"
       - "iosApp/**"
       - "scripts/build-ios-xcframework.sh"
+      - "version.properties"
       - ".github/workflows/ios.yml"
   pull_request:
     paths:
+      - "engine/include/**"
+      - "engine/src/**"
       - "engine/render_metal/**"
       - "shared/**"
       - "iosApp/**"
       - "scripts/build-ios-xcframework.sh"
+      - "version.properties"
       - ".github/workflows/ios.yml"
   workflow_dispatch:
 
@@ -29,7 +35,7 @@ concurrency:
 
 jobs:
   ios:
-    name: Metal, XCFramework et simulateur iPad
+    name: Metal, XCFramework, KMP :shared et simulateur iPad
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -42,18 +48,23 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Aucune permission réseau (sources)
+      - name: Conformité hors ligne et alignement de version
         run: |
-          if grep -rnE 'NSAppTransportSecurity|NSAllowsArbitraryLoads|NSLocalNetworkUsageDescription|NSBonjourServices|com\.apple\.security\.network|com\.apple\.developer\.networking' iosApp engine/render_metal; then
+          if grep -rnE 'NSAppTransportSecurity|NSAllowsArbitraryLoads|NSLocalNetworkUsageDescription|NSBonjourServices|com\.apple\.security\.network|com\.apple\.developer\.networking' iosApp shared engine/render_metal; then
             echo "Clé ou capacité réseau présente"; exit 1
           fi
-          if grep -rnE 'URLSession|NSURLConnection|CFSocket|CFStream|CFNetwork|<Network/|getaddrinfo' engine/render_metal/src engine/render_metal/host engine/render_metal/include; then
+          if grep -rnE 'URLSession|NSURLConnection|CFSocket|CFStream|CFNetwork|<Network/|import Network|getaddrinfo' iosApp shared/src/iosMain engine/render_metal/src engine/render_metal/host engine/render_metal/include; then
             echo "API réseau utilisée"; exit 1
           fi
           if grep -nE '^packages:' iosApp/project.yml; then
             echo "Dépendance distante déclarée"; exit 1
           fi
           plutil -lint iosApp/Esquisse/PrivacyInfo.xcprivacy
+          plutil -lint iosApp/ExportOptions.plist
+          ver_code="$(grep '^versionCode=' version.properties | cut -d= -f2)"
+          ver_name="$(grep '^versionName=' version.properties | cut -d= -f2)"
+          grep -q "CURRENT_PROJECT_VERSION: ${ver_code}" iosApp/project.yml
+          grep -q "MARKETING_VERSION: ${ver_name}" iosApp/project.yml
 
       - name: Versions des outils
         run: |
@@ -68,8 +79,9 @@ jobs:
       - name: Construire EsquisseEngine.xcframework
         run: ./scripts/build-ios-xcframework.sh
 
-      - name: Construire le framework KMP :shared
-        run: ./gradlew --no-daemon :shared:linkDebugFrameworkIosSimulatorArm64
+      - name: Tester et lier le framework KMP :shared
+        run: |
+          ./gradlew --no-daemon :shared:iosSimulatorArm64Test :shared:linkDebugFrameworkIosSimulatorArm64
 
       - name: Générer le projet Xcode
         run: |

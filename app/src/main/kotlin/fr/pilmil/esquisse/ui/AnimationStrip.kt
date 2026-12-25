@@ -4,7 +4,6 @@ import android.os.SystemClock
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,12 +11,14 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -36,13 +37,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.atelier.AnimationController
 import fr.pilmil.esquisse.atelier.AnimationTiming
-import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /**
  * Bandeau d'animation image par image escamotable (spec 08-C) :
@@ -122,22 +124,22 @@ fun AnimationStrip(
                 }
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f).height(52.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 ) {
                     itemsIndexed(frames, key = { _, l -> l.id }) { idx, layer ->
                         val selected = idx == anim.currentIndex
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(width = 56.dp, height = 48.dp)
+                                .sizeIn(minWidth = 56.dp, minHeight = 48.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (selected) Color(0x33FFD580) else Color(0xFF3A3A40))
+                                .background(if (selected) EsquisseColors.StudioSelectedBg else Color(0xFF3A3A40))
                                 .border(
                                     if (selected) 2.dp else 1.dp,
                                     if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioBorder,
                                     RoundedCornerShape(8.dp),
                                 )
-                                .clickable { anim.isPlaying = false; anim.selectFrame(idx) },
+                                .selectable(selected, role = Role.Button) { anim.isPlaying = false; anim.selectFrame(idx) },
                         ) {
                             Text(
                                 text = "${idx + 1}",

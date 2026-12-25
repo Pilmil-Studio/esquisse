@@ -2,6 +2,7 @@ package fr.pilmil.esquisse.prefs
 
 import android.graphics.BitmapFactory
 import fr.pilmil.esquisse.engine.BrushDynamics
+import fr.pilmil.esquisse.engine.EsquisseConstants
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
@@ -162,7 +163,7 @@ object BrushTipImporter {
         return CustomBrush(
             id = "tip_${abs(cleanName.hashCode())}_${System.currentTimeMillis() % 100000}",
             name = cleanName,
-            basePresetId = 3, // Fusain / pointe texturée par défaut
+            basePresetId = EsquisseConstants.BRUSH_CHARCOAL,
             adjustment = BrushAdjustment(
                 hardness = hardness,
                 grain = grain,

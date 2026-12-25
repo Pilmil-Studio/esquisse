@@ -1,0 +1,25 @@
+<resources>
+    <string name="ux_masques_title">Ebenenmaske</string>
+    <string name="ux_masques_add_reveal">Maske hinzufügen (alles zeigen)</string>
+    <string name="ux_masques_add_hide">Maske hinzufügen (alles verbergen)</string>
+    <string name="ux_masques_add_selection">Maske aus Auswahl</string>
+    <string name="ux_masques_edit_pixels">Pixel bearbeiten</string>
+    <string name="ux_masques_edit_mask">Maske bearbeiten</string>
+    <string name="ux_masques_enabled">Maske aktiv</string>
+    <string name="ux_masques_invert">Maske umkehren</string>
+    <string name="ux_masques_apply">Maske anwenden</string>
+    <string name="ux_masques_apply_unavailable_group">Reduziere zuerst die Gruppe, um ihre Maske anzuwenden.</string>
+    <string name="ux_masques_merge_applies">Beim Zusammenführen werden Masken angewendet.</string>
+    <string name="ux_masques_hint">Schwarz verbirgt, Weiß zeigt. Der Radierer zeigt.</string>
+    <string name="ux_masques_thumb_mask">Maske von %1$s</string>
+    <string name="ux_masques_state_editing">in Bearbeitung</string>
+    <string name="ux_masques_state_off">deaktiviert</string>
+    <string name="ux_masques_need_selection">Wähle zuerst einen Bereich aus oder wähle eine andere Art von Maske.</string>
+    <string name="ux_masques_already">Dieses Element hat bereits eine Maske.</string>
+    <string name="ux_masques_fb_added">Maske hinzugefügt</string>
+    <string name="ux_masques_fb_inverted">Maske umgekehrt</string>
+    <string name="ux_masques_fb_enabled">Maske aktiviert</string>
+    <string name="ux_masques_fb_disabled">Maske deaktiviert</string>
+    <string name="ux_masques_fb_applied">Maske auf die Pixel angewendet</string>
+    <string name="ux_masques_fb_removed">Maske gelöscht</string>
+</resources>

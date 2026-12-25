@@ -427,5 +427,39 @@ TEST(CanvasHistoryTest, CrashReplayWithoutCheckpointRebuildsTheCanvas) {
     EXPECT_TRUE(same(expected, doc));
 }
 
+TEST(CanvasSizeTest, ReportsTheDocumentSizeRatherThanTheRequestedOne) {
+    FxDoc doc(kW, kH);
+    int w = 0;
+    int h = 0;
+    ASSERT_EQ(es_canvas_size(doc.e(), &w, &h), ES_OK);
+    EXPECT_EQ(w, kW);
+    EXPECT_EQ(h, kH);
+    EXPECT_EQ(es_canvas_size(doc.e(), nullptr, &h), ES_ERR_ARGUMENT);
+    EXPECT_EQ(es_canvas_size(nullptr, &w, &h), ES_ERR_ARGUMENT);
+
+    // Import ORA : la taille vient du fichier, même si l'hôte ouvre le document avec une autre toile.
+    TempDir out;
+    const std::string ora = out.path() + "/source.ora";
+    ASSERT_EQ(es_export_ora(doc.e(), ora.c_str()), ES_OK);
+    TempDir imported;
+    ASSERT_EQ(es_import_document(ora.c_str(), imported.path().c_str(), 4096, nullptr, 0), ES_OK);
+    es_config cfg{};
+    cfg.budget_bytes = 32u * 1024u * 1024u;
+    cfg.canvas_w = 2048;
+    cfg.canvas_h = 2048;
+    cfg.dp_per_px = 1.5f;
+    CpuRenderBackend backend;
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_NE(e, nullptr);
+    EXPECT_EQ(es_canvas_size(e, &w, &h), ES_ERR_STATE);
+    ASSERT_EQ(es_doc_open(e, imported.path().c_str()), ES_OK);
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+    ASSERT_EQ(es_canvas_size(e, &w, &h), ES_OK);
+    EXPECT_EQ(w, kW);
+    EXPECT_EQ(h, kH);
+    EXPECT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
+}
+
 } // namespace
 } // namespace esquisse::test

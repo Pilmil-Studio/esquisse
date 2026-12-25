@@ -6,6 +6,12 @@ import android.os.Build
 import fr.pilmil.esquisse.BuildConfig
 import fr.pilmil.esquisse.prefs.DeviceClassRecord
 import fr.pilmil.esquisse.prefs.UserPreferencesStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import java.io.File
 
@@ -241,23 +247,45 @@ object DeviceProfile {
     /** À incrémenter si les seuils de [DeviceClassifier] changent : force un nouveau classement. */
     const val CLASS_VERSION = 1
 
-    @Volatile
-    private var resolved: DeviceClass? = null
+    private val resolvedState = MutableStateFlow<DeviceClass?>(null)
     private val started = java.util.concurrent.atomic.AtomicBoolean(false)
 
+    /**
+     * Classe de la session : null pendant le classement, puis une seule valeur définitive (modeste si le classement
+     * échoue). Les abonnés l'apprennent dès la fin du banc, sans attendre le lancement suivant.
+     */
+    val resolvedClassFlow: StateFlow<DeviceClass?> = resolvedState.asStateFlow()
+
     /** Classe connue pour cette session, ou null si le classement n'est pas fini. */
-    fun resolvedClass(): DeviceClass? = resolved
+    fun resolvedClass(): DeviceClass? = resolvedState.value
+
+    internal fun publish(deviceClass: DeviceClass?) {
+        resolvedState.value = deviceClass
+    }
 
     /** Classe à appliquer : [forced] (variante « mesure »), sinon la classe connue, sinon modeste. */
     fun sessionClass(forced: DeviceClass? = null): DeviceClass =
-        forced ?: resolved ?: DeviceClass.MODEST
+        forced ?: resolvedClass() ?: DeviceClass.MODEST
 
     /**
      * Capacités de l'appareil pour cette session : palier de mémoire, plafonds et options haut de gamme. Calcul
      * léger, refait à chaque appel (la classe peut se préciser après le premier lancement) ; rien n'est persisté.
      */
     fun sessionCapacity(context: Context, forced: DeviceClass? = null): CapacityProfile =
-        CapacityProfile.resolve(readTotalMem(context), forced ?: resolved, readHardwareFeatures(context))
+        CapacityProfile.resolve(readTotalMem(context), forced ?: resolvedClass(), readHardwareFeatures(context))
+
+    /** [sessionCapacity] tenu à jour : valeur prudente tout de suite, valeur définitive dès la classe connue. */
+    fun sessionCapacityFlow(context: Context): Flow<CapacityProfile> {
+        val app = context.applicationContext
+        return capacityFlow(readTotalMem(app), readHardwareFeatures(app))
+    }
+
+    internal fun capacityFlow(
+        totalMemBytes: Long?,
+        features: HardwareFeatures = HardwareFeatures(),
+        classes: Flow<DeviceClass?> = resolvedClassFlow,
+    ): Flow<CapacityProfile> =
+        classes.map { CapacityProfile.resolve(totalMemBytes, it, features) }.distinctUntilChanged()
 
     /** Lance le classement une seule fois, sur un thread de fond de faible priorité. */
     fun startResolve(context: Context) {
@@ -265,7 +293,10 @@ object DeviceProfile {
         val app = context.applicationContext
         Thread({
             runCatching { resolve(app) }
-                .onFailure { android.util.Log.w("EsqDiag", "classement de l'appareil impossible : $it") }
+                .onFailure {
+                    android.util.Log.w("EsqDiag", "classement de l'appareil impossible : $it")
+                    if (resolvedClass() == null) publish(DeviceClass.MODEST)
+                }
         }, "esq-device-profile").apply {
             priority = Thread.MIN_PRIORITY
             isDaemon = true
@@ -278,12 +309,12 @@ object DeviceProfile {
         val appVersion = BuildConfig.VERSION_NAME
         val record = runCatching { runBlocking { store.deviceClassRecord() } }.getOrNull()
         if (DeviceClassifier.isRecordCurrent(record, CLASS_VERSION, Build.VERSION.SDK_INT, appVersion)) {
-            resolved = DeviceClass.fromId(record?.deviceClass)
+            publish(DeviceClass.fromId(record?.deviceClass))
             return
         }
         val inputs = readInputs(context, DeviceProfileBench.run())
         val deviceClass = DeviceClassifier.classify(inputs)
-        resolved = deviceClass
+        publish(deviceClass)
         android.util.Log.i("EsqDiag", "appareil classé ${deviceClass.id} : $inputs")
         runCatching {
             runBlocking {

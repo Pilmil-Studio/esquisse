@@ -130,9 +130,9 @@ public:
     }
 
     test::TempDir dir;
+    CpuRenderBackend cpuBackend_;
     std::unique_ptr<Engine> eng;
     es_config cfg_{};
-    CpuRenderBackend cpuBackend_;
 };
 
 std::array<std::uint8_t, 4> at(const std::vector<std::uint8_t>& b, int x, int y) {

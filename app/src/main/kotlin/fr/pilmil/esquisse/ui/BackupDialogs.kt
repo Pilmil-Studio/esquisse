@@ -227,7 +227,7 @@ internal fun BackupProgressDialog(message: String) {
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 CircularProgressIndicator(
-                    color = EsquisseColors.StationeryAccent,
+                    color = EsquisseColors.StationeryAccentInk,
                     modifier = Modifier.size(28.dp),
                 )
                 Text(

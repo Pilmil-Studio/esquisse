@@ -554,7 +554,7 @@ int Engine::executeAdjustLayer(const AdjustLayerRecord& rec, bool recordUndo, bo
 
 void Engine::applyAdjustLayerToTileRange(const LayerState& adjLayer, int tx, int ty, std::size_t pStart,
                                          std::size_t pEnd, std::uint8_t* acc, std::uint8_t* tmpTile,
-                                         std::uint8_t* maskTile) const {
+                                         std::uint8_t* maskTile, bool previewOpacity) const {
     if (!adjLayer.has_adjust || acc == nullptr || tmpTile == nullptr || pEnd <= pStart || pEnd > kTileBytes) {
         return;
     }
@@ -562,7 +562,8 @@ void Engine::applyAdjustLayerToTileRange(const LayerState& adjLayer, int tx, int
     if (isAdjustV2Identity(adj)) {
         return;
     }
-    const std::uint8_t opByte = pixel_math::floatToByte(std::clamp(adjLayer.opacity, 0.0f, 1.0f));
+    const float op = effectiveLayerOpacity(adjLayer, previewOpacity);
+    const std::uint8_t opByte = pixel_math::floatToByte(std::clamp(op, 0.0f, 1.0f));
     if (opByte == 0u) {
         return;
     }

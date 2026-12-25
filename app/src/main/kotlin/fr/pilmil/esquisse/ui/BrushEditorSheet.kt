@@ -1,24 +1,28 @@
 package fr.pilmil.esquisse.ui
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.ui.semantics.heading
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -37,11 +41,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.brush.BrushDynamicsProfile
 import fr.pilmil.esquisse.engine.BrushDynamics
 import fr.pilmil.esquisse.prefs.BrushAdjustment
 import fr.pilmil.esquisse.prefs.BrushEdgeStyle
@@ -64,12 +72,16 @@ import kotlin.math.roundToInt
 fun BrushEditorDialog(
     base: BrushDescriptor,
     initialAdjustment: BrushAdjustment,
+    /** Faux pour le réglage d'une brosse essentielle, qui n'a ni nom à saisir ni dynamique étendue. */
     isCreateOrRename: Boolean,
     initialName: String,
     previewColorArgb: Int,
     onDismiss: () -> Unit,
     onConfirm: (name: String, adjustment: BrushAdjustment) -> Unit,
+    /** Brosse livrée qui sert de modèle : l'enregistrement en crée une copie personnelle. */
+    copyOf: String? = null,
 ) {
+    val fallbackName = stringResource(R.string.brush_default_name)
     var name by remember { mutableStateOf(initialName) }
     var grain by remember { mutableFloatStateOf(initialAdjustment.grain ?: base.defaultGrain) }
     var hardness by remember { mutableFloatStateOf(initialAdjustment.hardness ?: base.defaultHardness) }
@@ -147,7 +159,15 @@ fun BrushEditorDialog(
                     color = EsquisseColors.StudioPaperDefault,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.semantics { heading() },
                 )
+                if (copyOf != null) {
+                    Text(
+                        stringResource(R.string.brush_editor_copy_note, copyOf),
+                        color = EsquisseColors.StudioMutedLight,
+                        fontSize = 12.sp,
+                    )
+                }
 
                 if (isCreateOrRename) {
                     OutlinedTextField(
@@ -176,6 +196,8 @@ fun BrushEditorDialog(
                         drawEffectiveBrushPreview(base, currentAdjustment, strokeColor)
                     }
                 }
+
+                BrushDynamicsSummary(BrushDynamicsProfile.of(currentAdjustment, base))
 
                 LabeledBrushSlider(
                     label = stringResource(R.string.brush_editor_grain),
@@ -219,7 +241,7 @@ fun BrushEditorDialog(
                     ).forEach { (style, labelRes) ->
                         val selected = edgeStyle == style
                         Surface(
-                            color = if (selected) Color(0x30FFD580) else Color(0x18FFFFFF),
+                            color = if (selected) EsquisseColors.StudioSelectedBg else Color(0x18FFFFFF),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .weight(1f)
@@ -229,26 +251,37 @@ fun BrushEditorDialog(
                                     color = if (selected) EsquisseColors.StudioAccent else Color.Transparent,
                                     shape = RoundedCornerShape(10.dp),
                                 )
-                                .clickable(role = Role.RadioButton) { edgeStyle = style },
+                                .selectable(selected, role = Role.RadioButton) { edgeStyle = style },
                         ) {
                             Text(
                                 text = stringResource(labelRes),
                                 color = if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
                                 fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .wrapContentHeight(Alignment.CenterVertically)
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
                             )
                         }
                     }
                 }
 
                 // Tiroir avancé pour utilisateurs exigeants
+                val advancedState = stringResource(
+                    if (showAdvanced) R.string.section_state_open else R.string.section_state_closed,
+                )
                 TextButton(
                     onClick = { showAdvanced = !showAdvanced },
-                    modifier = Modifier.align(Alignment.Start),
+                    modifier = Modifier.align(Alignment.Start).semantics { stateDescription = advancedState },
                 ) {
+                    Icon(
+                        if (showAdvanced) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        tint = EsquisseColors.StudioAccent,
+                    )
                     Text(
-                        text = (if (showAdvanced) "▾ " else "▸ ") + stringResource(R.string.brush_editor_advanced),
+                        text = stringResource(R.string.brush_editor_advanced),
                         color = EsquisseColors.StudioAccent,
                         fontSize = 13.sp,
                     )
@@ -276,8 +309,9 @@ fun BrushEditorDialog(
                                     FilterChip(
                                         selected = tipShape == tip,
                                         onClick = { tipShape = tip },
-                                        label = { Text(stringResource(label), maxLines = 1) },
-                                        modifier = Modifier.weight(1f),
+                                        label = { Text(stringResource(label)) },
+                                        colors = studioFilterChipColors(),
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                     )
                                 }
                             }
@@ -344,18 +378,18 @@ fun BrushEditorDialog(
                     ) {
                         Text(
                             text = stringResource(R.string.brush_editor_reset),
-                            color = EsquisseColors.StudioPaperDefault.copy(alpha = 0.8f),
+                            color = EsquisseColors.StudioMutedLight,
                             fontSize = 12.sp,
                         )
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = onDismiss) {
-                            Text(stringResource(android.R.string.cancel))
+                            Text(stringResource(R.string.action_cancel))
                         }
                         Button(
                             onClick = {
-                                val finalName = name.trim().ifEmpty { "Ma brosse" }
+                                val finalName = name.trim().ifEmpty { fallbackName }
                                 onConfirm(finalName, currentAdjustment)
                             },
                             colors = ButtonDefaults.buttonColors(
@@ -363,7 +397,7 @@ fun BrushEditorDialog(
                                 contentColor = Color(0xFF1A1A1D),
                             ),
                         ) {
-                            Text(stringResource(android.R.string.ok))
+                            Text(stringResource(R.string.brush_editor_save))
                         }
                     }
                 }
@@ -392,7 +426,7 @@ internal fun LabeledBrushSlider(
             )
             Text(
                 text = valueText,
-                color = EsquisseColors.StudioPaperDefault.copy(alpha = 0.75f),
+                color = EsquisseColors.StudioMutedLight,
                 fontSize = 12.sp,
             )
         }
@@ -401,6 +435,11 @@ internal fun LabeledBrushSlider(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onValueChange,
             valueRange = range,
+            colors = studioSliderColors(),
+            modifier = Modifier.semantics {
+                contentDescription = label
+                stateDescription = valueText
+            },
         )
     }
 }
