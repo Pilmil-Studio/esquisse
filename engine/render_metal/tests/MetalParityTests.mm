@@ -773,8 +773,9 @@ struct ScopedEngine {
         XCTAssertEqual(es_layer_set_props(e, active, 0.7f, ES_BLEND_NORMAL, 1, 0, 0), ES_OK);
         es_render_full(e, viewId);
     }
+    // Chaîne de passes RGBA8 (commitWet + calque 0,7 + réglage + groupe 0,8 + fond) : tolérance 3 comme sur GLES.
     XCTAssertTrue(_metal->readSurface(screenM.data()));
-    XCTAssertLessThanOrEqual(maxDifference(screenM.data(), _cpu->screen().data(), screenM.size()), kTolerance,
+    XCTAssertLessThanOrEqual(maxDifference(screenM.data(), _cpu->screen().data(), screenM.size()), 3,
                              @"réglage dans groupe après commitWet");
 
     // Hors groupe : calque de réglage racine au-dessus d'un trait humide en cours sur un nouveau calque.
@@ -942,8 +943,9 @@ struct ScopedEngine {
     }
     _metal->present(kIdentity, CanvasRect{}, nullptr, 0);
     std::vector<std::uint8_t> groupedFlatScreen(flatScreen.size());
+    // Chaîne de passes RGBA8 du mode final groupé (tolérance 3 octets alignée sur GLES).
     XCTAssertTrue(_metal->readSurface(groupedFlatScreen.data()));
-    XCTAssertLessThanOrEqual(maxDifference(groupedFlatScreen.data(), flatScreen.data(), flatScreen.size()), kTolerance,
+    XCTAssertLessThanOrEqual(maxDifference(groupedFlatScreen.data(), flatScreen.data(), flatScreen.size()), 3,
                              @"équivalence mode plat / mode final groupé (clearBase=false)");
 
     // Même pile avec clearBase = true en fournissant explicitement le fond belowTile.
@@ -959,7 +961,7 @@ struct ScopedEngine {
     }
     _metal->present(kIdentity, CanvasRect{}, nullptr, 0);
     XCTAssertTrue(_metal->readSurface(groupedFlatScreen.data()));
-    XCTAssertLessThanOrEqual(maxDifference(groupedFlatScreen.data(), flatScreen.data(), flatScreen.size()), kTolerance,
+    XCTAssertLessThanOrEqual(maxDifference(groupedFlatScreen.data(), flatScreen.data(), flatScreen.size()), 3,
                              @"équivalence mode plat / mode final groupé (clearBase=true)");
 }
 
