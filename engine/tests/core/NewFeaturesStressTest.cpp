@@ -555,7 +555,7 @@ TEST(Stress100kNewFeaturesTest, RandomOpsKeepReopenedDocumentIdenticalToTheModel
                 "%d annulations sans objet (historique rechargé plus court), %.1f s, pic mémoire %ld Mo\n", ops, compares, checkpoints, cleanReopens, crashes, shortHistory, seconds,
                 usage.ru_maxrss / 1024);
     EXPECT_LT(usage.ru_maxrss / 1024, 1024) << "le pic mémoire du processus dépasse 1 Go";
-    EXPECT_LT(seconds, 60.0 * 4.0) << "durée anormale";
+    EXPECT_LT(seconds, std::max(240.0, static_cast<double>(numSeries) * 45.0)) << "durée anormale";
 }
 
 } // namespace

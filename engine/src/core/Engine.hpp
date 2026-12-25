@@ -645,7 +645,7 @@ private:
 
     void abortProvisionalStroke(bool writeJournal);
     int runCheckpointInternal();
-    void resetDocumentState() noexcept;
+    void resetDocumentState(bool resetBackend = true) noexcept;
 
     CanvasRect computeDabBounds(const Dab* dabs, int n) const noexcept;
     CanvasRect computeDabBoundsForMode(const Dab* dabs, int n, int tileableMode) const noexcept;
@@ -909,6 +909,7 @@ private:
     float opacityPreviewValue_ = -1.0f;
 
     // Aimantation grille & papier importé (Wave 2/3)
+    void syncGridSnapToInput() noexcept;
     bool gridSnapEnabled_ = false;
     int gridSnapType_ = ES_GRID_NONE;
     float gridSnapSpacingPx_ = 64.0f;

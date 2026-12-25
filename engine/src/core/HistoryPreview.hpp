@@ -97,7 +97,7 @@ private:
         std::size_t beginIdx = 0;        // indice du STROKE_BEGIN dans records_
         std::size_t endIdx = 0;          // indice du STROKE_END (exclu : fin de l'étape)
         float arc = 0.f;
-        bool tileable = false;           // trait raccordé : l'emprise se répète au pas de la toile
+        std::uint8_t tileableMode = 0;   // trait raccordé : 0=off, 1=X+Y, 2=X seul, 3=Y seul
     };
     struct StrokeIndex {
         bool valid = false;

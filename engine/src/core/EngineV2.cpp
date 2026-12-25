@@ -2732,9 +2732,10 @@ int Engine::exportOra(const char* path) {
     doc.canvasHeight = ch;
     doc.paper.colorArgb = presentOptions_.paperColor;
     doc.paper.grainStrength = presentOptions_.paperGrain;
+    doc.paper.grainId = importedPaperGrainId_;
     doc.paper.present = true;
 
-    const formats::FormatStatus st = formats::exportOra(doc, oraLayers, sink);
+    const formats::FormatStatus st = formats::exportOra(doc, oraLayers, sink, formats::OraExportOptions{true});
     if (!st.ok) {
         return formatErrorToEs(st.error);
     }
@@ -3011,6 +3012,12 @@ int Engine::importDocument(const char* srcPath, const char* destDir, int canvasM
             }
         }
 
+        void onPaper(const formats::OraPaper& paper) override {
+            if (paper.present) {
+                importedPaper_ = paper;
+            }
+        }
+
         formats::TileSink* beginLayer(const formats::OraLayerImport& meta) override {
             return addLayer(meta.name, meta.opacity, meta.visible, meta.blendMode);
         }
@@ -3020,7 +3027,11 @@ int Engine::importDocument(const char* srcPath, const char* destDir, int canvasM
         }
 
         formats::TileSink* beginLayer(const formats::PsdLayerImport& meta) override {
-            return addLayer(meta.name, meta.opacity, meta.visible, meta.blendMode);
+            formats::TileSink* sink = addLayer(meta.name, meta.opacity, meta.visible, meta.blendMode);
+            if (!limitExceeded_ && !layers_.empty()) {
+                layers_.back().clip = meta.clip;
+            }
+            return sink;
         }
 
         void endLayer(const formats::PsdLayerImport&, formats::TileSink*) override {
@@ -3096,7 +3107,33 @@ int Engine::importDocument(const char* srcPath, const char* destDir, int canvasM
             }
             if (pack.flush() != DocStatus::Ok) return ES_ERR_IO;
             pack.close();
-            return saveDocStateAtomic(dir_, base) == DocStatus::Ok ? ES_OK : ES_ERR_IO;
+            if (saveDocStateAtomic(dir_, base) != DocStatus::Ok) return ES_ERR_IO;
+            const std::string paperPath = detail::joinPath(dir_, "paper.meta");
+            ::unlink(paperPath.c_str());
+            if (importedPaper_.present) {
+                const std::string tmpPath = paperPath + ".tmp";
+                FILE* pf = std::fopen(tmpPath.c_str(), "wb");
+                if (pf == nullptr) return ES_ERR_IO;
+                std::string grain = importedPaper_.grainId;
+                if (grain.size() > 256u) grain.resize(256u);
+                for (char& ch : grain) {
+                    if (ch == '\n' || ch == '\r') ch = ' ';
+                }
+                const float strength = std::clamp(
+                    std::isfinite(importedPaper_.grainStrength) ? importedPaper_.grainStrength : 0.0f, 0.0f, 1.0f);
+                const int n = std::fprintf(pf, "argb=%08x\nstrength=%.6f\ngrain=%s\n",
+                                           importedPaper_.colorArgb, static_cast<double>(strength), grain.c_str());
+                const bool ok = n > 0 && std::fflush(pf) == 0 && std::fclose(pf) == 0;
+                if (!ok) {
+                    ::unlink(tmpPath.c_str());
+                    return ES_ERR_IO;
+                }
+                if (::rename(tmpPath.c_str(), paperPath.c_str()) != 0) {
+                    ::unlink(tmpPath.c_str());
+                    return ES_ERR_IO;
+                }
+            }
+            return ES_OK;
         }
 
         const std::vector<std::string>& warnings() const noexcept { return warnings_; }
@@ -3213,6 +3250,7 @@ int Engine::importDocument(const char* srcPath, const char* destDir, int canvasM
         std::unique_ptr<TileStore> store_;
         std::unique_ptr<StoreLayerTileSink> curSink_;
         std::vector<std::uint8_t> compressScratch_;
+        formats::OraPaper importedPaper_{};
     } receiver(destDir, canvasMaxSide);
 
     formats::OraDocument oraDoc;
@@ -7087,6 +7125,16 @@ int Engine::selectionToNewLayerInTree(bool cut) {
     return rc;
 }
 
+void Engine::syncGridSnapToInput() noexcept {
+    GridSnapConfig g;
+    g.enabled = gridSnapEnabled_ && (gridSnapType_ != ES_GRID_NONE);
+    g.gridType = static_cast<GridSnapType>(gridSnapType_);
+    g.spacingPx = gridSnapSpacingPx_;
+    g.canvasW = static_cast<float>(cfg_.canvas_w);
+    g.canvasH = static_cast<float>(cfg_.canvas_h);
+    input_.setGridSnap(g);
+}
+
 int Engine::setGridSnap(bool enabled, int gridType, float spacingPx) {
     if (!docOpen_) {
         return ES_ERR_STATE;
@@ -7099,6 +7147,7 @@ int Engine::setGridSnap(bool enabled, int gridType, float spacingPx) {
     if (std::isfinite(spacingPx) && spacingPx >= 4.0f) {
         gridSnapSpacingPx_ = std::min(spacingPx, 4096.0f);
     }
+    syncGridSnapToInput();
     return ES_OK;
 }
 

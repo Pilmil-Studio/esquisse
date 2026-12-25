@@ -209,7 +209,7 @@ Engine::Engine(const es_config& cfg, RenderBackend* backend)
 Engine::~Engine() {
     // Destruction sans es_doc_close : ferme les descripteurs sans écrire de checkpoint,
     // afin de préserver la sémantique de récupération après arrêt brutal.
-    resetDocumentState();
+    resetDocumentState(false);
 }
 
 int Engine::docStatusToEs(DocStatus s) const noexcept {
@@ -345,13 +345,15 @@ void Engine::renumberLayers() noexcept {
     }
 }
 
-void Engine::resetDocumentState() noexcept {
-    if (transform_.active && backendReady()) {
+void Engine::resetDocumentState(bool resetBackend) noexcept {
+    if (resetBackend && transform_.active && backendReady()) {
         backend_->liftedEnd();
     }
     transform_ = TransformSession{};
     selection_ = SelectionDesc{};
-    refreshSelectionVeil();
+    if (resetBackend) {
+        refreshSelectionVeil();
+    }
     timelapseClose();
     assetSourceDir_.clear();
     atomicTileStore_.store(nullptr, std::memory_order_release);
@@ -366,13 +368,13 @@ void Engine::resetDocumentState() noexcept {
     layers_.clear();
     groupHidden_.clear();
     releaseGroupBuffers();
-    if (backendReady()) backend_->releaseGroupBuffers();
+    if (resetBackend && backendReady()) backend_->releaseGroupBuffers();
     treeRepairs_ = 0;
     maskTiles_.store(0, std::memory_order_relaxed);
     editTarget_ = ES_TARGET_PIXELS;
     maskNodeId_ = 0;
     targetActiveId_ = 0;
-    if (maskSurfaceLive_ && backendReady()) {
+    if (resetBackend && maskSurfaceLive_ && backendReady()) {
         backend_->setActiveTarget(ActiveTarget::Pixels);
     }
     maskSurfaceLive_ = false;
@@ -390,6 +392,10 @@ void Engine::resetDocumentState() noexcept {
     importedPaperArgb_ = 0xFFF7F4EEu;
     importedPaperStrength_ = 0.0f;
     importedPaperGrainId_.clear();
+    gridSnapEnabled_ = false;
+    gridSnapType_ = ES_GRID_NONE;
+    gridSnapSpacingPx_ = 64.0f;
+    input_.setGridSnap(GridSnapConfig{});
     tileableMode_ = 0;
     cloneSource_ = CloneSourceRecord{};
     cloneOffsetSet_ = false;
@@ -397,7 +403,7 @@ void Engine::resetDocumentState() noexcept {
     cloneOffsetY_ = 0.0f;
     adjustPreviewActive_ = false;
     adjustPreview_ = makeDefaultAdjustV2();
-    if (backendReady()) {
+    if (resetBackend && backendReady()) {
         backend_->clearWetTiles();
         backend_->clearCloneSource();
         backend_->clearCloneSourceTiles();
@@ -640,6 +646,36 @@ int Engine::openDocument(const char* dir) {
     }
 
     docOpen_ = true;
+    syncGridSnapToInput();
+    {
+        const std::string paperPath = detail::joinPath(docDir_, "paper.meta");
+        FILE* pf = std::fopen(paperPath.c_str(), "rb");
+        if (pf != nullptr) {
+            char line[320]{};
+            std::uint32_t argb = 0xFFF7F4EEu;
+            float strength = 0.0f;
+            std::string grainId;
+            bool ok = false;
+            while (std::fgets(line, static_cast<int>(sizeof(line)), pf) != nullptr) {
+                std::string s(line);
+                while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back();
+                if (s.rfind("argb=", 0) == 0) {
+                    argb = static_cast<std::uint32_t>(std::strtoul(s.c_str() + 5, nullptr, 16));
+                    ok = true;
+                } else if (s.rfind("strength=", 0) == 0) {
+                    strength = static_cast<float>(std::strtod(s.c_str() + 9, nullptr));
+                    ok = true;
+                } else if (s.rfind("grain=", 0) == 0) {
+                    grainId = s.substr(6, 256);
+                    ok = true;
+                }
+            }
+            std::fclose(pf);
+            if (ok) {
+                setImportedPaper(argb, strength, grainId);
+            }
+        }
+    }
 
     if (!committedState_.wet_tiles.empty()) {
         importWetTileEntries(committedState_.wet_tiles);
@@ -3200,6 +3236,7 @@ int Engine::setPresentOptions(std::uint32_t paperColor, float paperGrain, bool g
         presentOptions_.gridSpacing = gridSpacing;
     }
     presentOptions_.gridColor = gridColor;
+    syncGridSnapToInput();
     if (backendReady()) {
         backend_->setPresentOptions(presentOptions_);
     }
@@ -5339,6 +5376,7 @@ bool Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
                 float cx = 0.0f;
                 float cy = 0.0f;
                 transformPoint(strokeView_, esx + (rsx - esx) * r, esy + (rsy - esy) * r, cx, cy);
+                input_.snapForDisplay(cx, cy);
                 const BrushSample tail{cx, cy,
                                        static_cast<float>(std::max(0.0, input_.lastSampleTimeMs() - strokeFirstRaw_.tMs)),
                                        (tailFromPendingStart_ && input_.hasPendingFirst()) ? input_.pendingFirstForDisplay().pressure : strokeLastPressure_,

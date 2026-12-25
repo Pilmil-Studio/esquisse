@@ -633,6 +633,7 @@ int Engine::executeCanvasOp(const CanvasOpRecord& rec, bool recordUndo, bool upd
     selection_ = SelectionDesc{};
     input_.setPerspectiveGuides(InputStage::PerspectiveGuides{});
     input_.setShapeGuide(InputStage::ShapeGuide{});
+    syncGridSnapToInput();
     clearWetTiles();
     clearLiquifySession();
     cloneSource_ = CloneSourceRecord{};

@@ -23,6 +23,7 @@
 #include "core/RecordCodec.hpp"
 #include "doc/doc_state.hpp"
 #include "esquisse_engine.h"
+#include "formats/OraCodec.hpp"
 #include "render_cpu/CpuRenderBackend.hpp"
 #include "tiles/TileConstants.hpp"
 
@@ -1667,6 +1668,120 @@ TEST(EngineV2Test, ExportJpgComposesPaperGrainAndGridSnapImportedPaperApi) {
     ASSERT_GT(bFlat.size(), 100u);
     ASSERT_GT(bGrain.size(), bFlat.size());
     EXPECT_NE(bGrain, bFlat);
+}
+
+TEST(EngineV2Test, GridSnapPsdClippingAndOraPaperRoundTripThroughEngine) {
+    // 1. Aimantation grille bout-en-bout via es_set_grid_snap.
+    {
+        test::TempDir dir;
+        CpuRenderBackend backend;
+        const es_config cfg = makeCfg(256, 256);
+        es_engine* e = es_engine_create(&cfg, &backend);
+        ASSERT_EQ(es_gl_init(e), ES_OK);
+        ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+        ASSERT_EQ(es_set_grid_snap(e, 1, ES_GRID_SQUARES, 32.0f), ES_OK);
+
+        // Trait horizontal légèrement incliné près de y = 64 : doit se caler sur la ligne y = 64.
+        drawLineStroke(e, ES_BRUSH_MARKER, 20.0f, 67.0f, 180.0f, 75.0f, 0xFF112233u, 3.0f, 1.0f, 7u, 0.0);
+        std::uint32_t onLine = 0;
+        std::uint32_t offLine = 0;
+        ASSERT_EQ(es_pick_color_layer(e, 120.5f, 64.5f, 1, &onLine), ES_OK);
+        ASSERT_EQ(es_pick_color_layer(e, 120.5f, 73.5f, 1, &offLine), ES_OK);
+        EXPECT_NE(onLine >> 24, 0u);
+        EXPECT_EQ(offLine >> 24, 0u);
+        ASSERT_EQ(es_doc_close(e), ES_OK);
+        es_engine_destroy(e);
+    }
+
+    // 2. Écrêtage PSD conservé à l'import dans DocState / moteur.
+    {
+        test::TempDir srcDir, outDir, impDir;
+        CpuRenderBackend backend;
+        const es_config cfg = makeCfg(128, 128);
+        es_engine* e = es_engine_create(&cfg, &backend);
+        ASSERT_EQ(es_gl_init(e), ES_OK);
+        ASSERT_EQ(es_doc_open(e, srcDir.path().c_str()), ES_OK);
+        ASSERT_EQ(es_fill(e, 10.0f, 10.0f, 0xFFFF0000u, 0.0f, 0, 0), ES_OK);
+        const int top = es_layer_add(e, 1);
+        ASSERT_GT(top, 1);
+        ASSERT_EQ(es_layer_set_props(e, top, 1.0f, ES_BLEND_NORMAL, 1, 0, 1), ES_OK);
+        const std::string psdPath = outDir.file("clip.psd");
+        ASSERT_EQ(es_export_psd(e, psdPath.c_str()), ES_OK);
+        ASSERT_EQ(es_doc_close(e), ES_OK);
+        es_engine_destroy(e);
+
+        ASSERT_EQ(es_import_document(psdPath.c_str(), impDir.path().c_str(), 256, nullptr, 0), ES_OK);
+        DocState st;
+        ASSERT_EQ(loadDocState(impDir.path(), st), DocStatus::Ok);
+        ASSERT_EQ(st.layers.size(), 2u);
+        EXPECT_FALSE(st.layers[0].clip);
+        EXPECT_TRUE(st.layers[1].clip);
+    }
+
+    // 3. Papier ORA (couleur, grainId, intensité) importé puis réexporté via le moteur.
+    {
+        test::TempDir outDir, impDir, reexpDir;
+        const std::string oraIn = outDir.file("paper_in.ora");
+        {
+            formats::FileByteSink sink(oraIn);
+            ASSERT_TRUE(sink.isOpen());
+            formats::OraDocument doc;
+            doc.canvasWidth = 64;
+            doc.canvasHeight = 64;
+            doc.paper.present = true;
+            doc.paper.colorArgb = 0xFFAA8866u;
+            doc.paper.grainStrength = 0.45f;
+            doc.paper.grainId = "watercolor";
+            struct EmptyTileSource final : formats::TileSource {
+                int width() const override { return 64; }
+                int height() const override { return 64; }
+                bool readTile(int, int, std::uint8_t* out) override {
+                    std::memset(out, 0, kTileBytes);
+                    return true;
+                }
+            } emptySrc;
+            formats::OraLayerExport layer;
+            layer.name = "Bg";
+            layer.source = &emptySrc;
+            ASSERT_TRUE(formats::exportOra(doc, {layer}, sink, formats::OraExportOptions{true}).ok);
+            ASSERT_TRUE(sink.close());
+        }
+
+        ASSERT_EQ(es_import_document(oraIn.c_str(), impDir.path().c_str(), 256, nullptr, 0), ES_OK);
+        CpuRenderBackend backend;
+        const es_config cfg = makeCfg(64, 64);
+        es_engine* e = es_engine_create(&cfg, &backend);
+        ASSERT_EQ(es_gl_init(e), ES_OK);
+        ASSERT_EQ(es_doc_open(e, impDir.path().c_str()), ES_OK);
+
+        std::uint32_t argb = 0;
+        float strength = 0.0f;
+        char gid[64]{};
+        int hasPaper = 0;
+        ASSERT_EQ(es_doc_imported_paper(e, &argb, &strength, gid, sizeof(gid), &hasPaper), ES_OK);
+        EXPECT_EQ(hasPaper, 1);
+        EXPECT_EQ(argb, 0xFFAA8866u);
+        EXPECT_NEAR(strength, 0.45f, 1e-4f);
+        EXPECT_STREQ(gid, "watercolor");
+
+        ASSERT_EQ(es_set_present_options(e, argb, strength, 0, ES_GRID_NONE, 64.0f, 0u), ES_OK);
+        const std::string oraOut = reexpDir.file("paper_out.ora");
+        ASSERT_EQ(es_export_ora(e, oraOut.c_str()), ES_OK);
+        ASSERT_EQ(es_doc_close(e), ES_OK);
+        es_engine_destroy(e);
+
+        struct NoopReceiver final : formats::OraLayerReceiver {
+            formats::TileSink* beginLayer(const formats::OraLayerImport&) override { return nullptr; }
+        } rec;
+        formats::FileByteSource src(oraOut);
+        ASSERT_TRUE(src.isOpen());
+        formats::OraDocument readDoc;
+        ASSERT_TRUE(formats::importOra(src, rec, &readDoc).ok);
+        EXPECT_TRUE(readDoc.paper.present);
+        EXPECT_EQ(readDoc.paper.colorArgb, 0xFFAA8866u);
+        EXPECT_NEAR(readDoc.paper.grainStrength, 0.45f, 1e-4f);
+        EXPECT_EQ(readDoc.paper.grainId, "watercolor");
+    }
 }
 
 } // namespace

@@ -947,10 +947,13 @@ void HistoryPreviewCache::rebuildStrokeIndex() {
         b = std::max(b, step);
     };
     auto insertEntry = [&](const IndexEntry& entry) {
+        const bool wrapX = (entry.tileableMode == 1u || entry.tileableMode == 2u);
+        const bool wrapY = (entry.tileableMode == 1u || entry.tileableMode == 3u);
         // Un trait (ou une zone) entièrement hors de la toile n'a rien de visible.
-        if (!entry.tileable && (entry.maxX < -kStrokeIndexMaxTolerance || entry.maxY < -kStrokeIndexMaxTolerance ||
-            entry.minX > static_cast<float>(cw) + kStrokeIndexMaxTolerance ||
-            entry.minY > static_cast<float>(ch) + kStrokeIndexMaxTolerance)) {
+        if ((!wrapX && (entry.maxX < -kStrokeIndexMaxTolerance ||
+                        entry.minX > static_cast<float>(cw) + kStrokeIndexMaxTolerance)) ||
+            (!wrapY && (entry.maxY < -kStrokeIndexMaxTolerance ||
+                        entry.minY > static_cast<float>(ch) + kStrokeIndexMaxTolerance))) {
             return;
         }
         const std::uint16_t id = static_cast<std::uint16_t>(idx.entries.size());
@@ -964,13 +967,13 @@ void HistoryPreviewCache::rebuildStrokeIndex() {
         int ty0 = toTile(entry.minY - kStrokeIndexMaxTolerance, tilesY);
         int ty1 = toTile(entry.maxY + kStrokeIndexMaxTolerance, tilesY);
         // Trait raccordé qui déborde : il réapparaît au bord opposé, on le range sur toute la rangée ou la colonne.
-        if (entry.tileable && (entry.minX - kStrokeIndexMaxTolerance < 0.f ||
-                               entry.maxX + kStrokeIndexMaxTolerance >= static_cast<float>(cw))) {
+        if (wrapX && (entry.minX - kStrokeIndexMaxTolerance < 0.f ||
+                      entry.maxX + kStrokeIndexMaxTolerance >= static_cast<float>(cw))) {
             tx0 = 0;
             tx1 = tilesX - 1;
         }
-        if (entry.tileable && (entry.minY - kStrokeIndexMaxTolerance < 0.f ||
-                               entry.maxY + kStrokeIndexMaxTolerance >= static_cast<float>(ch))) {
+        if (wrapY && (entry.minY - kStrokeIndexMaxTolerance < 0.f ||
+                      entry.maxY + kStrokeIndexMaxTolerance >= static_cast<float>(ch))) {
             ty0 = 0;
             ty1 = tilesY - 1;
         }
@@ -1020,10 +1023,6 @@ void HistoryPreviewCache::rebuildStrokeIndex() {
             SelectiveUndoRecord sur{};
             if (!decodeSelectiveUndo(terminal.payload, sur)) {
                 raise(0, step);
-                break;
-            }
-            for (const TilePatchEntry& te : sur.tiles) {
-                idx.tileBarrier[strokeTileKey(sur.layerId, te.tx, te.ty)] = step;
             }
             break;
         }
@@ -1158,7 +1157,7 @@ void HistoryPreviewCache::rebuildStrokeIndex() {
             const bool modifiesPixels = stroke.params.erase || stroke.preset == ES_BRUSH_SMUDGE ||
                 stroke.preset == ES_BRUSH_WATERCOLOR || stroke.params.mixRatio > 0.f ||
                 stroke.preset == ES_BRUSH_CLONE || cloneActiveAt(begin);
-            entry.tileable = stroke.tileable;
+            entry.tileableMode = stroke.tileableMode;
             entry.kind = modifiesPixels ? IndexKind::Blocker : IndexKind::Stroke;
             const float reach = stroke.params.baseRadius * (stroke.params.maxRadiusFactor + 1.f) *
                                     (stroke.params.scatter + 4.f) + maxSegment * 2.f;
@@ -1236,14 +1235,16 @@ bool HistoryPreviewCache::strokeHitsPoint(const IndexEntry& entry, float x, floa
     std::vector<std::uint8_t> cover;
     int coverTx = -1, coverTy = -1;
     SelectionTileKind coverKind = SelectionTileKind::Full;
+    const bool wrapX = (stroke.tileableMode == 1u || stroke.tileableMode == 2u);
+    const bool wrapY = (stroke.tileableMode == 1u || stroke.tileableMode == 3u);
     const auto coveredAt = [&](float px, float py) {
         if (stroke.selection.whole) return true;
-        const auto toPixel = [&](float v, int size) {
+        const auto toPixel = [&](float v, int size, bool wraps) {
             const int i = static_cast<int>(std::floor(v));
-            return stroke.tileable ? ((i % size) + size) % size : std::clamp(i, 0, size - 1);
+            return wraps ? ((i % size) + size) % size : std::clamp(i, 0, size - 1);
         };
-        const int ix = toPixel(px, cw);
-        const int iy = toPixel(py, ch);
+        const int ix = toPixel(px, cw, wrapX);
+        const int iy = toPixel(py, ch, wrapY);
         const int tx = ix / kSelectionTileSize;
         const int ty = iy / kSelectionTileSize;
         if (tx != coverTx || ty != coverTy) {
@@ -1264,8 +1265,10 @@ bool HistoryPreviewCache::strokeHitsPoint(const IndexEntry& entry, float x, floa
             const Dab dab = Engine::transformDabForBranch(base, sym, b);
             float dx = x - dab.x;
             float dy = y - dab.y;
-            if (stroke.tileable) {   // copie du tampon la plus proche du toucher, d'un bord à l'autre
+            if (wrapX) {   // copie du tampon la plus proche du toucher, d'un bord à l'autre
                 dx = std::remainder(dx, static_cast<float>(cw));
+            }
+            if (wrapY) {
                 dy = std::remainder(dy, static_cast<float>(ch));
             }
             const float reach = dabBoundsRadius(dab) + tolerance;
@@ -1372,8 +1375,6 @@ int HistoryPreviewCache::strokeAt(float x, float y, float tolerance) {
         const auto b = idx.barrier.find(id);
         if (b != idx.barrier.end()) limit = std::max(limit, b->second);
     }
-    const auto patched = idx.tileBarrier.find(strokeTileKey(activeId, tx, ty));
-    if (patched != idx.tileBarrier.end()) limit = std::max(limit, patched->second);
 
     // Le toucher tombe-t-il dans l'emprise de l'entrée (d'un bord à l'autre de la toile pour un trait raccordé) ?
     const auto within = [&](float v, float lo, float hi, int size, bool wraps) {
@@ -1393,8 +1394,10 @@ int HistoryPreviewCache::strokeAt(float x, float y, float tolerance) {
         } else if (isTargetOfSelectiveUndo(static_cast<int>(entry.step), activeId)) {
             continue;   // déjà retiré
         }
-        if (!within(x, entry.minX, entry.maxX, cw, entry.tileable) ||
-            !within(y, entry.minY, entry.maxY, ch, entry.tileable)) {
+        const bool wrapX = (entry.tileableMode == 1u || entry.tileableMode == 2u);
+        const bool wrapY = (entry.tileableMode == 1u || entry.tileableMode == 3u);
+        if (!within(x, entry.minX, entry.maxX, cw, wrapX) ||
+            !within(y, entry.minY, entry.maxY, ch, wrapY)) {
             continue;
         }
         if (entry.kind == IndexKind::Blocker) {
