@@ -684,12 +684,20 @@ int Engine::openDocument(const char* dir) {
         const std::string wetPath = detail::joinPath(docDir_, kWetTilesFileName);
         struct stat wetSt {};
         struct stat stateSt {};
-        if (::stat(wetPath.c_str(), &wetSt) == 0 && ::stat(statePath.c_str(), &stateSt) == 0 &&
-            (wetSt.st_mtim.tv_sec < stateSt.st_mtim.tv_sec ||
-             (wetSt.st_mtim.tv_sec == stateSt.st_mtim.tv_sec && wetSt.st_mtim.tv_nsec <= stateSt.st_mtim.tv_nsec))) {
-            std::vector<WetTileEntry> loadedWet;
-            if (loadWetTiles(docDir_, loadedWet) == DocStatus::Ok && !loadedWet.empty()) {
-                importWetTileEntries(loadedWet);
+        if (::stat(wetPath.c_str(), &wetSt) == 0 && ::stat(statePath.c_str(), &stateSt) == 0) {
+#if defined(__APPLE__)
+            const auto& wetMtime = wetSt.st_mtimespec;
+            const auto& stateMtime = stateSt.st_mtimespec;
+#else
+            const auto& wetMtime = wetSt.st_mtim;
+            const auto& stateMtime = stateSt.st_mtim;
+#endif
+            if (wetMtime.tv_sec < stateMtime.tv_sec ||
+                (wetMtime.tv_sec == stateMtime.tv_sec && wetMtime.tv_nsec <= stateMtime.tv_nsec)) {
+                std::vector<WetTileEntry> loadedWet;
+                if (loadWetTiles(docDir_, loadedWet) == DocStatus::Ok && !loadedWet.empty()) {
+                    importWetTileEntries(loadedWet);
+                }
             }
         }
     }
