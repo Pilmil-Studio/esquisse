@@ -14,7 +14,7 @@ struct EsqDab {
     packed_float4 posRadiusFlow;
     packed_float2 angleAspect;
     uchar tipShape;
-    uchar pad[3];
+    char colourJitter[3];
 };
 
 struct DabVarying {
@@ -24,7 +24,11 @@ struct DabVarying {
     float radius;
     float flow;
     int tipShape [[flat]];
-    float3 frame;           // cos(angle), sin(angle), 1 / aspect ; 0 = tampon rond
+    int useFrame [[flat]];
+    int isElliptical [[flat]];
+    float contourPhase [[flat]];
+    float3 frame;           // cos(angle), sin(angle), 1 / aspect
+    float3 colour [[flat]]; // couleur après gigue
 };
 
 struct CanvasVarying {
@@ -38,10 +42,48 @@ struct ScreenVarying {
 
 constexpr sampler kSelSampler(coord::normalized, address::clamp_to_edge, filter::nearest);
 constexpr sampler kPaperSampler(coord::normalized, address::repeat, filter::linear);
+constexpr sampler kTipSampler(coord::normalized, address::clamp_to_edge, filter::linear);
 
 // ---------------------------------------------------------------------------------------------
 // Tampons
 // ---------------------------------------------------------------------------------------------
+
+// Même conversion que StrokeBuilder::shiftColour (TSL), y compris l'arrondi à l'octet.
+static float3 shiftColour(float3 rgb, float3 amp, float3 rnd) {
+    float maxC = max(rgb.r, max(rgb.g, rgb.b));
+    float minC = min(rgb.r, min(rgb.g, rgb.b));
+    float delta = maxC - minC;
+    float l = 0.5f * (maxC + minC);
+    float s = 0.0f;
+    float h = 0.0f;
+    if (delta > 1e-6f) {
+        s = delta / (1.0f - abs(2.0f * l - 1.0f));
+        if (maxC == rgb.r) {
+            h = 60.0f * fmod((rgb.g - rgb.b) / delta, 6.0f);
+        } else if (maxC == rgb.g) {
+            h = 60.0f * ((rgb.b - rgb.r) / delta + 2.0f);
+        } else {
+            h = 60.0f * ((rgb.r - rgb.g) / delta + 4.0f);
+        }
+        if (h < 0.0f) {
+            h += 360.0f;
+        }
+    }
+    h = fmod(h + rnd.x * amp.x * 180.0f + 360.0f, 360.0f);
+    s = clamp(s + rnd.y * amp.y, 0.0f, 1.0f);
+    l = clamp(l + rnd.z * amp.z, 0.0f, 1.0f);
+    float c = (1.0f - abs(2.0f * l - 1.0f)) * s;
+    float x = c * (1.0f - abs(fmod(h / 60.0f, 2.0f) - 1.0f));
+    float m = l - 0.5f * c;
+    float3 o = float3(0.0f);
+    if (h < 60.0f) { o = float3(c, x, 0.0f); }
+    else if (h < 120.0f) { o = float3(x, c, 0.0f); }
+    else if (h < 180.0f) { o = float3(0.0f, c, x); }
+    else if (h < 240.0f) { o = float3(0.0f, x, c); }
+    else if (h < 300.0f) { o = float3(x, 0.0f, c); }
+    else { o = float3(c, 0.0f, x); }
+    return floor(clamp(o + m, 0.0f, 1.0f) * 255.0f + 0.5f) / 255.0f;
+}
 
 static float dabCoverage(float dist, float radius, float hardness) {
     if (radius <= 0.0f || dist >= radius) {
@@ -61,24 +103,69 @@ static float dabCoverage(float dist, float radius, float hardness) {
 }
 
 // Mêmes profils que pixel_math::dabDistance.
-static float dabDistance(float2 rel, float3 frame, int tipShape, float radius) {
-    float dist = length(rel);
-    if (frame.z > 0.0f) {
-        float u = rel.x * frame.x + rel.y * frame.y;
-        float v = (-rel.x * frame.y + rel.y * frame.x) * frame.z;
-        dist = length(float2(u, v));
-        if (tipShape == 1) {
-            float r = max(radius, 0.5f);
-            float stripe = 0.5f + 0.5f * sin((v / r) * 20.0f);
-            dist = max(abs(u), abs(v)) + stripe * r * 0.25f;
-        } else if (tipShape == 2) {
-            dist = max(abs(u), abs(v)) * 0.85f + dist * 0.15f;
-        } else if (tipShape == 3) {
-            float grain = 0.5f + 0.5f * sin(u * 1.7f) * cos(v * 2.3f);
-            dist += grain * max(radius, 0.5f) * 0.30f;
-        }
+static float dabDistance(float2 rel, float3 frame, int useFrame, int tipShape, float radius) {
+    if (useFrame == 0 && tipShape == 0) {
+        return length(rel);
+    }
+    float u = rel.x * frame.x + rel.y * frame.y;
+    float v = (-rel.x * frame.y + rel.y * frame.x) * frame.z;
+    float dist = length(float2(u, v));
+    if (tipShape == 1) {
+        float r = max(radius, 0.5f);
+        float stripe = 0.5f + 0.5f * sin((v / r) * 20.0f);
+        dist = max(abs(u), abs(v)) + stripe * r * 0.25f;
+    } else if (tipShape == 2) {
+        dist = max(abs(u), abs(v)) * 0.85f + dist * 0.15f;
+    } else if (tipShape == 3) {
+        float grain = 0.5f + 0.5f * sin(u * 1.7f) * cos(v * 2.3f);
+        dist += grain * max(radius, 0.5f) * 0.30f;
     }
     return dist;
+}
+
+static float sampleBitmapTip(texture2d<float> bitmapTip, float2 local, float3 frame, float radius) {
+    if (radius <= 0.0f) {
+        return 0.0f;
+    }
+    float u = (local.x * frame.x + local.y * frame.y) / radius;
+    float v = ((-local.x * frame.y + local.y * frame.x) * frame.z) / radius;
+    if (u < -1.0f || u > 1.0f || v < -1.0f || v > 1.0f) {
+        return 0.0f;
+    }
+    float2 tipSz = float2(float(bitmapTip.get_width()), float(bitmapTip.get_height()));
+    float2 coord = ((float2(u, v) * 0.5f + 0.5f) * (tipSz - 1.0f) + 0.5f) / tipSz;
+    return bitmapTip.sample(kTipSampler, coord).r;
+}
+
+static float computeDabCoverage(float2 local, float3 frame, int useFrame, int isElliptical,
+                                int tipShape, float radius, float hardness,
+                                float contourNoise, float contourPhase,
+                                int dualTipShape, float dualTipScale, float dualTipStrength,
+                                int bitmapTipOn, texture2d<float> bitmapTip) {
+    float dist = dabDistance(local, frame, useFrame, tipShape, radius);
+    if (contourNoise > 0.0f) {
+        float theta = (abs(local.x) < 1e-6f && abs(local.y) < 1e-6f) ? 0.0f : atan2(local.y, local.x);
+        float n = 0.5f + 0.5f * sin(theta * 7.0f + contourPhase) * cos(theta * 13.0f - contourPhase * 1.7f);
+        dist += contourNoise * radius * 0.25f * n;
+    }
+    float cov = dabCoverage(dist, radius, hardness);
+    if (cov <= 0.0f) {
+        return 0.0f;
+    }
+    if (bitmapTipOn != 0) {
+        cov *= sampleBitmapTip(bitmapTip, local, frame, radius);
+        if (cov <= 0.0f) {
+            return 0.0f;
+        }
+    }
+    if (dualTipShape >= 0 && dualTipStrength > 0.0f) {
+        float dualRadius = max(0.5f, radius * dualTipScale);
+        int dualUseFrame = (isElliptical != 0 || dualTipShape != 0) ? 1 : 0;
+        float dualDist = dabDistance(local, frame, dualUseFrame, dualTipShape, dualRadius);
+        float dualCov = dabCoverage(dualDist, dualRadius, hardness);
+        cov *= (1.0f - dualTipStrength) + dualTipStrength * dualCov;
+    }
+    return cov;
 }
 
 // Quadrilatère du tampon en pixels de toile ; position à remplir par l'appelant.
@@ -90,12 +177,16 @@ static DabVarying makeDab(uint vid, const device EsqDab& dab) {
     float r = prf.z;
     float flow = clamp(prf.w, 0.0f, 1.0f);
     out.tipShape = tip;
+    out.contourPhase = 0.0f;
+    out.colour = float3(0.0f);
     if (r <= 0.0f || flow <= 0.0f) {
         out.position = float4(2.0f, 2.0f, 0.0f, 1.0f);
         out.local = float2(0.0f);
         out.canvasPos = float2(0.0f);
         out.radius = 0.0f;
         out.flow = 0.0f;
+        out.useFrame = 0;
+        out.isElliptical = 0;
         out.frame = float3(0.0f);
         return out;
     }
@@ -106,9 +197,9 @@ static DabVarying makeDab(uint vid, const device EsqDab& dab) {
     out.canvasPos = prf.xy + local;
     out.radius = r;
     out.flow = flow;
-    out.frame = (shape.y < 1.0f || tip != 0)
-        ? float3(cos(shape.x), sin(shape.x), 1.0f / max(shape.y, 0.05f))
-        : float3(0.0f);
+    out.isElliptical = (shape.y < 1.0f) ? 1 : 0;
+    out.useFrame = (shape.y < 1.0f || tip != 0) ? 1 : 0;
+    out.frame = float3(cos(shape.x), sin(shape.x), (shape.y < 1.0f) ? (1.0f / max(shape.y, 0.05f)) : 1.0f);
     out.position = float4(0.0f, 0.0f, 0.0f, 1.0f);
     return out;
 }
@@ -116,8 +207,14 @@ static DabVarying makeDab(uint vid, const device EsqDab& dab) {
 vertex DabVarying esq_stamp_wet_vs(uint vid [[vertex_id]],
                                    uint iid [[instance_id]],
                                    const device EsqDab* dabs [[buffer(0)]],
-                                   constant EsqStampUniforms& u [[buffer(1)]]) {
-    DabVarying out = makeDab(vid, dabs[iid]);
+                                   constant EsqStampUniforms& u [[buffer(1)]],
+                                   const device uint* dabIndices [[buffer(2)]]) {
+    const device EsqDab& dab = dabs[iid];
+    DabVarying out = makeDab(vid, dab);
+    uint dabIdx = (u.hasDabIndices != 0) ? dabIndices[iid] : (u.dabBaseIndex + iid);
+    out.contourPhase = float((u.strokeSeed16 ^ dabIdx) & 0xFFFFu) * 0.001f;
+    float3 rnd = float3(float(dab.colourJitter[0]), float(dab.colourJitter[1]), float(dab.colourJitter[2])) / 127.0f;
+    out.colour = (u.jitterOn != 0) ? shiftColour(u.baseColor.rgb, u.jitterAmp.xyz, rnd) : u.baseColor.rgb;
     if (out.radius > 0.0f) {
         float2 n = out.canvasPos / u.canvasSize;
         out.position = float4(n.x * 2.0f - 1.0f, 1.0f - n.y * 2.0f, 0.0f, 1.0f);
@@ -125,24 +222,56 @@ vertex DabVarying esq_stamp_wet_vs(uint vid [[vertex_id]],
     return out;
 }
 
-fragment float4 esq_stamp_wet_fs(DabVarying in [[stage_in]],
-                                 constant EsqStampUniforms& u [[buffer(1)]],
-                                 texture2d<float> paper [[texture(0)]]) {
-    float dist = dabDistance(in.local, in.frame, in.tipShape, in.radius);
-    float cov = dabCoverage(dist, in.radius, u.hardness);
+static float stampWetCov(DabVarying in, constant EsqStampUniforms& u,
+                         texture2d<float> paper, texture2d<float> bitmapTip) {
+    float cov = computeDabCoverage(in.local, in.frame, in.useFrame, in.isElliptical,
+                                   in.tipShape, in.radius, u.hardness,
+                                   u.contourNoise, in.contourPhase,
+                                   u.dualTipShape, u.dualTipScale, u.dualTipStrength,
+                                   u.bitmapTipOn, bitmapTip);
     if (cov <= 0.0f) {
-        discard_fragment();
+        return 0.0f;
     }
-    if (u.grainStrength > 0.0f) {
+    if (u.grainAnchor != 0 && u.grainStrength > 0.0f) {
         float grain = paper.sample(kPaperSampler, in.canvasPos / 256.0f).r;
         cov *= mix(1.0f, grain, clamp(u.grainStrength, 0.0f, 1.0f));
     }
     float c = clamp(cov * in.flow, 0.0f, 1.0f);
     // Sous ce seuil, la couverture du tampon s'arrondit à zéro en U16 sur le CPU.
     if (c < 0.5f / 65535.0f) {
+        return 0.0f;
+    }
+    return c;
+}
+
+fragment float4 esq_stamp_wet_fs(DabVarying in [[stage_in]],
+                                 constant EsqStampUniforms& u [[buffer(1)]],
+                                 texture2d<float> paper [[texture(0)]],
+                                 texture2d<float> bitmapTip [[texture(1)]]) {
+    float c = stampWetCov(in, u, paper, bitmapTip);
+    if (c <= 0.0f) {
         discard_fragment();
     }
     return float4(c, 0.0f, 0.0f, 1.0f);
+}
+
+struct WetJitterOut {
+    float4 cov [[color(0)]];
+    float4 col [[color(1)]];
+};
+
+fragment WetJitterOut esq_stamp_wet_jitter_fs(DabVarying in [[stage_in]],
+                                              constant EsqStampUniforms& u [[buffer(1)]],
+                                              texture2d<float> paper [[texture(0)]],
+                                              texture2d<float> bitmapTip [[texture(1)]]) {
+    float c = stampWetCov(in, u, paper, bitmapTip);
+    if (c <= 0.0f) {
+        discard_fragment();
+    }
+    WetJitterOut out;
+    out.cov = float4(c, 0.0f, 0.0f, 1.0f);
+    out.col = float4(in.colour * c, c);
+    return out;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -205,11 +334,33 @@ static float wetAt(texture2d<float, access::read> wet, texture2d<float, access::
     return w;
 }
 
-// Fusion normale et gomme : mêmes résultats que la fusion fixe du rendu GLES.
+static float4 sampleCloneTex(texture2d<float, access::read> cloneTex, int hasCloneTex,
+                             int2 canvasSize, int tileableMode, float2 pos) {
+    if (hasCloneTex == 0) {
+        return float4(0.0f);
+    }
+    int2 sp = int2(floor(pos));
+    bool wrapX = (tileableMode == 1 || tileableMode == 2);
+    bool wrapY = (tileableMode == 1 || tileableMode == 3);
+    if (wrapX) {
+        sp.x = ((sp.x % canvasSize.x) + canvasSize.x) % canvasSize.x;
+    }
+    if (wrapY) {
+        sp.y = ((sp.y % canvasSize.y) + canvasSize.y) % canvasSize.y;
+    }
+    if (sp.x < 0 || sp.y < 0 || sp.x >= canvasSize.x || sp.y >= canvasSize.y) {
+        return float4(0.0f);
+    }
+    return cloneTex.read(uint2(sp));
+}
+
+// Fusion normale, gomme et clonage : mêmes résultats que le rendu CPU de référence.
 kernel void esq_commit_wet(texture2d<float, access::read> dstCopy [[texture(0)]],
                            texture2d<float, access::read> wet [[texture(1)]],
                            texture2d<float, access::read> sel [[texture(2)]],
                            texture2d<float, access::write> active [[texture(3)]],
+                           texture2d<float, access::read> wetCol [[texture(4)]],
+                           texture2d<float, access::read> cloneTex [[texture(5)]],
                            constant EsqCommitUniforms& u [[buffer(0)]],
                            uint2 gid [[thread_position_in_grid]]) {
     if (int(gid.x) >= u.size.x || int(gid.y) >= u.size.y) {
@@ -222,14 +373,37 @@ kernel void esq_commit_wet(texture2d<float, access::read> dstCopy [[texture(0)]]
         return;
     }
     float4 d = dstCopy.read(gid);
-    float3 color = u.stroke.color.rgb;
     float4 result;
     if (u.stroke.erase != 0) {
+        if (u.stroke.alphaLock != 0) {
+            return;
+        }
         result = d * (1.0f - a);
-    } else if (u.stroke.alphaLock != 0) {
-        result = float4(color * a * d.a + d.rgb * (1.0f - a), d.a);
+    } else if (u.useClone != 0) {
+        float4 src = sampleCloneTex(cloneTex, u.hasCloneTex, u.canvasSize, u.tileableMode,
+                                    float2(p) + 0.5f + u.cloneOffset);
+        float4 sr = src * a;
+        if (u.stroke.alphaLock != 0) {
+            if (d.a <= 0.0f) {
+                return;
+            }
+            result = float4(sr.rgb * d.a + d.rgb * (1.0f - sr.a), d.a);
+        } else {
+            result = sr + d * (1.0f - sr.a);
+        }
     } else {
-        result = float4(color * a, a) + d * (1.0f - a);
+        float3 color = u.stroke.color.rgb;
+        if (u.hasWetCol != 0) {
+            float4 wc = wetCol.read(p);
+            if (wc.a > 1e-6f) {
+                color = clamp(wc.rgb / wc.a, 0.0f, 1.0f);
+            }
+        }
+        if (u.stroke.alphaLock != 0) {
+            result = float4(color * a * d.a + d.rgb * (1.0f - a), d.a);
+        } else {
+            result = float4(color * a, a) + d * (1.0f - a);
+        }
     }
     active.write(result, p);
 }
@@ -238,6 +412,7 @@ kernel void esq_commit_pigment(texture2d<float, access::read> dstCopy [[texture(
                                texture2d<float, access::read> wet [[texture(1)]],
                                texture2d<float, access::read> sel [[texture(2)]],
                                texture2d<float, access::write> active [[texture(3)]],
+                               texture2d<float, access::read> wetCol [[texture(4)]],
                                constant EsqCommitUniforms& u [[buffer(0)]],
                                uint2 gid [[thread_position_in_grid]]) {
     if (int(gid.x) >= u.size.x || int(gid.y) >= u.size.y) {
@@ -251,6 +426,12 @@ kernel void esq_commit_pigment(texture2d<float, access::read> dstCopy [[texture(
     }
     float4 d = dstCopy.read(gid);
     float3 color = u.stroke.color.rgb;
+    if (u.hasWetCol != 0) {
+        float4 wc = wetCol.read(p);
+        if (wc.a > 1e-6f) {
+            color = clamp(wc.rgb / wc.a, 0.0f, 1.0f);
+        }
+    }
     if (d.a <= 0.0f) {
         if (u.stroke.alphaLock != 0) {
             return;
@@ -261,6 +442,51 @@ kernel void esq_commit_pigment(texture2d<float, access::read> dstCopy [[texture(
     float3 rSrgb = pigmentMix(d.rgb, d.a, color, t);
     float outA = (u.stroke.alphaLock != 0) ? d.a : (d.a + t * (1.0f - d.a));
     active.write(float4(rSrgb * outA, outA), p);
+}
+
+kernel void esq_stamp_clone(texture2d<float, access::read> dstCopy [[texture(0)]],
+                            texture2d<float, access::read> cloneTex [[texture(1)]],
+                            texture2d<float, access::read> sel [[texture(2)]],
+                            texture2d<float, access::write> active [[texture(3)]],
+                            texture2d<float> bitmapTip [[texture(4)]],
+                            constant EsqCloneUniforms& u [[buffer(0)]],
+                            uint2 gid [[thread_position_in_grid]]) {
+    if (int(gid.x) >= u.size.x || int(gid.y) >= u.size.y) {
+        return;
+    }
+    int2 p = u.dstOrigin + int2(gid);
+    float2 local = (float2(p) + 0.5f) - u.dabCenter;
+    float contourPhase = float((u.strokeSeed16 ^ u.dabIndex) & 0xFFFFu) * 0.001f;
+    float cov = computeDabCoverage(local, u.frame.xyz, (u.frame.w > 0.0f) ? 1 : 0, u.isElliptical,
+                                   u.tipShape, u.radius, u.hardness,
+                                   u.contourNoise, contourPhase,
+                                   u.dualTipShape, u.dualTipScale, u.dualTipStrength,
+                                   u.bitmapTipOn, bitmapTip);
+    if (cov <= 0.0f) {
+        return;
+    }
+    float w = clamp(cov * u.flow, 0.0f, 1.0f);
+    if (u.hasSel != 0) {
+        w *= sel.read(uint2(p)).r;
+    }
+    float k = clamp(w * u.opacity, 0.0f, 1.0f);
+    if (k <= 0.0f) {
+        return;
+    }
+    float4 d = dstCopy.read(gid);
+    float4 src = sampleCloneTex(cloneTex, u.hasCloneTex, u.canvasSize, u.tileableMode,
+                                float2(p) + 0.5f + u.cloneOffset);
+    float4 sr = src * k;
+    float4 result;
+    if (u.alphaLock != 0) {
+        if (d.a <= 0.0f) {
+            return;
+        }
+        result = float4(sr.rgb * d.a + d.rgb * (1.0f - sr.a), d.a);
+    } else {
+        result = sr + d * (1.0f - sr.a);
+    }
+    active.write(result, uint2(p));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -471,7 +697,7 @@ kernel void esq_stamp_direct(texture2d<float, access::read> dstCopy [[texture(0)
     int2 p = int2(u.dstOrigin) + int2(gid);
     float4 dst = dstCopy.read(gid);
     float2 rel = (float2(p) + 0.5f) - u.dabCenter;
-    float dist = dabDistance(rel, u.frame.xyz, u.tipShape, u.radius);
+    float dist = dabDistance(rel, u.frame.xyz, (u.frame.z > 0.0f) ? 1 : 0, u.tipShape, u.radius);
     float cov = dabCoverage(dist, u.radius, u.hardness);
     float k = clamp(cov * u.flow * u.strength, 0.0f, 1.0f);
     if (u.hasSel != 0) {
@@ -708,14 +934,19 @@ fragment float4 esq_present_dabs_fs(DabVarying in [[stage_in]],
                                     sampler canvasSampler [[sampler(0)]],
                                     texture2d<float> paper [[texture(0)]],
                                     texture2d<float> clipBase [[texture(1)]],
-                                    texture2d<float, access::read> sel [[texture(2)]]) {
-    float dist = dabDistance(in.local, in.frame, in.tipShape, in.radius);
+                                    texture2d<float, access::read> sel [[texture(2)]],
+                                    texture2d<float> bitmapTip [[texture(3)]]) {
     // Hors de la feuille, rien n'est peint (sinon la gomme blanchirait l'espace de travail).
     if (in.canvasPos.x < 0.0f || in.canvasPos.y < 0.0f ||
         in.canvasPos.x >= u.canvasSize.x || in.canvasPos.y >= u.canvasSize.y) {
         discard_fragment();
     }
-    float cov = dabCoverage(dist, in.radius, u.hardness);
+    float phase = float(u.strokeSeed16 & 0xFFFFu) * 0.001f;
+    float cov = computeDabCoverage(in.local, in.frame, in.useFrame, in.isElliptical,
+                                   in.tipShape, in.radius, u.hardness,
+                                   u.contourNoise, phase,
+                                   u.dualTipShape, u.dualTipScale, u.dualTipStrength,
+                                   u.bitmapTipOn, bitmapTip);
     if (cov <= 0.0f) {
         discard_fragment();
     }
