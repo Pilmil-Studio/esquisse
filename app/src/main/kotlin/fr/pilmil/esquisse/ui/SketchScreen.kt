@@ -22,6 +22,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -84,6 +87,8 @@ import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -94,18 +99,31 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
@@ -128,6 +146,7 @@ import fr.pilmil.esquisse.atelier.AtelierController
 import fr.pilmil.esquisse.atelier.DisplayOptions
 import fr.pilmil.esquisse.atelier.FillSettings
 import fr.pilmil.esquisse.atelier.PerspectiveGuideState
+import fr.pilmil.esquisse.atelier.SelectionAutoAction
 import fr.pilmil.esquisse.atelier.SelectionController
 import fr.pilmil.esquisse.atelier.SelectionShape
 import fr.pilmil.esquisse.atelier.SheetOps
@@ -149,8 +168,13 @@ import fr.pilmil.esquisse.engine.DeviceProfile
 import fr.pilmil.esquisse.engine.EngineExtras
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.engine.TileableMode
+import fr.pilmil.esquisse.input.ColorDropMath
+import fr.pilmil.esquisse.input.ColorDropPhase
+import fr.pilmil.esquisse.input.ColorDropUiState
 import fr.pilmil.esquisse.input.GestureEvent
+import fr.pilmil.esquisse.input.KeyboardShortcuts
 import fr.pilmil.esquisse.input.PressureCurve
+import fr.pilmil.esquisse.input.ShortcutAction
 import fr.pilmil.esquisse.input.ViewTransform
 import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.library.GridType
@@ -171,6 +195,7 @@ import fr.pilmil.esquisse.prefs.OnboardingState
 import fr.pilmil.esquisse.prefs.OnboardingStep
 import fr.pilmil.esquisse.prefs.QuickGesture
 import fr.pilmil.esquisse.prefs.QuickMenuAction
+import fr.pilmil.esquisse.prefs.SizePresets
 import fr.pilmil.esquisse.prefs.UserPrefsData
 import fr.pilmil.esquisse.prefs.WorkspaceLayoutStore
 import fr.pilmil.esquisse.ui.workspace.WorkspaceFormFactor
@@ -186,6 +211,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
@@ -243,6 +269,9 @@ data class SketchCallbacks(
     val onQuickMenuTipChange: (Boolean) -> Unit = {},
     val onSliderDockChange: (encoded: String, handedness: Handedness?) -> Unit = { _, _ -> },
     val onQuickGestureChange: (QuickGesture, QuickMenuAction?) -> Unit = { _, _ -> },
+    val onColorDropToleranceChange: (Float) -> Unit = {},
+    val onShowHoverCursorChange: (Boolean) -> Unit = {},
+    val onSizePresetsChange: (List<Float>) -> Unit = {},
 )
 
 /**
@@ -475,9 +504,19 @@ private fun SketchScreenContent(
         mutableStateOf(DisplayOptions(gridType = feuillet.meta.gridType.engineCode))
     }
     var fillActive by rememberSaveable { mutableStateOf(false) }
-    var fillTolerance by rememberSaveable { mutableFloatStateOf(0.15f) }
+    var fillTolerance by rememberSaveable { mutableFloatStateOf(preferences.colorDropTolerance) }
     var fillGap by rememberSaveable { mutableIntStateOf(0) }
     var fillRefAll by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(preferences.colorDropTolerance) { fillTolerance = preferences.colorDropTolerance }
+    var fullScreenMode by rememberSaveable { mutableStateOf(false) }
+    var sizePresetsOpen by remember { mutableStateOf(false) }
+    var colorDropState by remember { mutableStateOf(ColorDropUiState(tolerance = preferences.colorDropTolerance)) }
+    var colorDropAdjustDragging by remember { mutableStateOf(false) }
+    val colorDropHoldJob = remember { arrayOfNulls<Job>(1) }
+    val colorDropLastPreviewMs = remember { longArrayOf(0L) }
+    val colorDropLiveStartTol = remember { floatArrayOf(preferences.colorDropTolerance) }
+    val colorDropHoldAnchor = remember { floatArrayOf(0f, 0f) }
+    val keyboardFocusRequester = remember { FocusRequester() }
     var strokePickerOpen by remember { mutableStateOf(false) }
     var strokeTarget by remember { mutableStateOf<StrokeRemovalTarget?>(null) }
     var historyOpen by rememberSaveable { mutableStateOf(false) }
@@ -1366,6 +1405,8 @@ private fun SketchScreenContent(
         val trackLength = (available / 2).coerceIn(48.dp, 120.dp)
         val sizeValueDesc = stringResource(R.string.palette_size_value_px, radiusPx.roundToInt())
         val opacityValueDesc = stringResource(R.string.palette_opacity_value_pct, (opacity * 100).roundToInt())
+        val cyclePresetLabel = stringResource(R.string.ux_plaisir_presets_cycle)
+        val presetsOpenCd = stringResource(R.string.ux_plaisir_presets_open_cd, radiusPx.roundToInt())
         val sizeSlider: @Composable () -> Unit = {
             VerticalTrackSlider(
                 value = radiusPx,
@@ -1380,6 +1421,24 @@ private fun SketchScreenContent(
                 },
                 valueToFraction = { v ->
                     BrushSizeScale.sizeToFraction(v, currentDescriptor.minSizePx, currentDescriptor.maxSizePx)
+                },
+                presets = SizePresets.presetsInRange(
+                    preferences.sizePresetsPx,
+                    currentDescriptor.minSizePx,
+                    currentDescriptor.maxSizePx,
+                ),
+                cyclePresetLabel = cyclePresetLabel,
+                onCyclePreset = {
+                    val next = SizePresets.cycleNextPreset(
+                        radiusPx,
+                        preferences.sizePresetsPx,
+                        currentDescriptor.minSizePx,
+                        currentDescriptor.maxSizePx,
+                    )
+                    if (next != null) {
+                        radiusPx = next
+                        haptic.tick()
+                    }
                 },
                 onValueChange = { radiusPx = it },
                 onDragActiveChange = { sizeDragging = it },
@@ -1536,16 +1595,23 @@ private fun SketchScreenContent(
         }
         if (horizontal) {
             quickToolButton()
-            Text(
-                sizeText,
-                color = EsquisseColors.StudioPaperDefault,
-                fontSize = 11.sp,
-                maxLines = 1,
-                softWrap = false,
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .padding(horizontal = 4.dp)
-                    .clearAndSetSemantics {},
-            )
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(role = Role.Button) { sizePresetsOpen = true }
+                    .semantics { contentDescription = presetsOpenCd },
+            ) {
+                Text(
+                    sizeText,
+                    color = EsquisseColors.StudioPaperDefault,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
             Box(Modifier.rotateClockwise()) { sizeSlider() }
             Spacer(modifier = Modifier.width(8.dp))
             Text(
@@ -1563,14 +1629,22 @@ private fun SketchScreenContent(
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 quickToolButton()
-                Text(
-                    sizeText,
-                    color = EsquisseColors.StudioPaperDefault,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.clearAndSetSemantics {},
-                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(role = Role.Button) { sizePresetsOpen = true }
+                        .semantics { contentDescription = presetsOpenCd },
+                ) {
+                    Text(
+                        sizeText,
+                        color = EsquisseColors.StudioPaperDefault,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
                 Spacer(modifier = Modifier.height(4.dp))
                 sizeSlider()
                 Spacer(modifier = Modifier.height(10.dp))
@@ -1635,6 +1709,17 @@ private fun SketchScreenContent(
                 activePopover = ActivePopover.ATELIER
             }
             QuickMenuAction.BRUSHES -> activePopover = ActivePopover.BRUSHES
+            QuickMenuAction.FULLSCREEN -> {
+                activePopover = ActivePopover.NONE
+                fullScreenMode = !fullScreenMode
+            }
+            QuickMenuAction.LASSO_FILL -> {
+                activePopover = ActivePopover.NONE
+                fillActive = false
+                historyOpen = false
+                workspaceMode = WorkspaceMode.ATELIER
+                selection.enterLasso(SelectionAutoAction.FILL)
+            }
         }
     }
     canvasView.quickGesturesLeftHanded = preferences.handedness == Handedness.LEFT_HANDED
@@ -1666,6 +1751,14 @@ private fun SketchScreenContent(
             listOf(
                 ToolEntry(WorkspaceTool.SELECTION, Icons.Default.Gesture, R.string.sel_start, selection.active) {
                     closeTools { atelierActions.onToggleSelection() }
+                },
+                ToolEntry(
+                    WorkspaceTool.LASSO_FILL,
+                    Icons.Default.FormatColorFill,
+                    R.string.ux_plaisir_lasso_fill,
+                    selection.active && selection.shape == SelectionShape.LASSO && selection.autoAction == SelectionAutoAction.FILL,
+                ) {
+                    closeTools { runQuickAction(QuickMenuAction.LASSO_FILL) }
                 },
                 ToolEntry(WorkspaceTool.FILL, Icons.Default.FormatColorFill, R.string.actions_fill, fillActive) {
                     closeTools {
@@ -1789,6 +1882,9 @@ private fun SketchScreenContent(
                 ToolEntry(WorkspaceTool.ANIMATION, Icons.Default.Movie, R.string.anim_short, animController.active) {
                     closeTools { atelierActions.onToggleAnimation() }
                 },
+                ToolEntry(WorkspaceTool.FULLSCREEN, Icons.Default.Fullscreen, R.string.ux_plaisir_fullscreen_enter, fullScreenMode) {
+                    closeTools { fullScreenMode = !fullScreenMode }
+                },
                 ToolEntry(
                     WorkspaceTool.FREE_SKETCH, Icons.Default.Casino,
                     R.string.free_sketch_title,
@@ -1811,7 +1907,7 @@ private fun SketchScreenContent(
         }
     }
 
-    val phoneBarVisible = phone && !isFreeSketch && !selection.transforming && !textTool.active
+    val phoneBarVisible = phone && !isFreeSketch && !fullScreenMode && !selection.transforming && !textTool.active
     // Place laissée à la barre basse par tout ce qui s'aligne en bas de l'écran.
     val phoneBarInset = if (phoneBarVisible) 56.dp else 0.dp
 
@@ -2037,6 +2133,7 @@ private fun SketchScreenContent(
                             fillTolerance = f.tolerance
                             fillGap = f.gapPx
                             fillRefAll = f.referenceAll
+                            callbacks.onColorDropToleranceChange(f.tolerance)
                         },
                         historyOpen = historyOpen,
                         actions = atelierActions,
@@ -2094,6 +2191,7 @@ private fun SketchScreenContent(
                         quickPinchReset = preferences.quickPinchReset,
                         shadingMode = preferences.shadingMode,
                         shadingAngleDeg = preferences.shadingAngleDeg,
+                        showHoverCursor = preferences.showHoverCursor,
                         onToggleStylusOnly = callbacks.onToggleStylusOnly,
                         onPalmThresholdChange = callbacks.onPalmThresholdChange,
                         onChangeHandedness = callbacks.onChangeHandedness,
@@ -2103,6 +2201,7 @@ private fun SketchScreenContent(
                         onQuickPinchResetChange = callbacks.onQuickPinchResetChange,
                         onShadingModeChange = callbacks.onShadingModeChange,
                         onShadingAngleChange = callbacks.onShadingAngleChange,
+                        onShowHoverCursorChange = callbacks.onShowHoverCursorChange,
                         quickGestures = preferences.quickGestures,
                         onQuickGestureChange = callbacks.onQuickGestureChange,
                         onResetTips = callbacks.onResetTips,
@@ -2146,15 +2245,284 @@ private fun SketchScreenContent(
         rotationRad = savedRotation,
     )
 
+    canvasView.hoverCursorEnabled = preferences.showHoverCursor && !isFreeSketch && !selection.transforming
+
+    BackHandler(enabled = fullScreenMode && !isFreeSketch && activePopover == ActivePopover.NONE && !quickMenuOpen) {
+        fullScreenMode = false
+    }
+
+    LaunchedEffect(textTool.active, brushEditorTarget, showGuideDialog, showAboutDialog) {
+        if (!textTool.active && brushEditorTarget == null && !showGuideDialog && !showAboutDialog) {
+            runCatching { keyboardFocusRequester.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(colorDropState.phase, colorDropState.tolerance, colorDropAdjustDragging) {
+        if (colorDropState.phase == ColorDropPhase.POST_DROP_ADJUST && !colorDropAdjustDragging) {
+            delay(ColorDropUiState.POST_DROP_AUTO_HIDE_MS)
+            controller.endColorDropSession()
+            colorDropState = ColorDropUiState(tolerance = fillTolerance)
+        }
+    }
+
+    LaunchedEffect(activePopover, isFreeSketch, selection.active) {
+        if (colorDropState.phase == ColorDropPhase.POST_DROP_ADJUST &&
+            (activePopover != ActivePopover.NONE || isFreeSketch || selection.active)
+        ) {
+            controller.endColorDropSession()
+            colorDropState = ColorDropUiState(tolerance = fillTolerance)
+        }
+    }
+
+    LaunchedEffect(chromeFade.alpha.value < 0.99f) {
+        if (chromeFade.alpha.value < 0.99f && colorDropState.phase == ColorDropPhase.POST_DROP_ADJUST) {
+            controller.endColorDropSession()
+            colorDropState = ColorDropUiState(tolerance = fillTolerance)
+        }
+    }
+
+    val currentRootColor = rememberUpdatedState(selectedColor)
+    val currentDisplayMirror = rememberUpdatedState(display.mirror)
+    val currentTransformRef = rememberUpdatedState(currentViewTransform)
+    val currentFillRef = rememberUpdatedState(fillSettings)
+    val colorDropAllowed = !isFreeSketch && !selection.transforming && !textTool.active
+
+    fun triggerColorDropPreview(cx: Float, cy: Float, argb: Int, tol: Float, force: Boolean, firstInGesture: Boolean = false) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (!force && now - colorDropLastPreviewMs[0] < ColorDropUiState.LIVE_PREVIEW_THROTTLE_MS) return
+        colorDropLastPreviewMs[0] = now
+        val settings = currentFillRef.value.copy(tolerance = tol)
+        controller.colorDropFill(cx, cy, argb, settings, firstInGesture = firstInGesture)
+    }
+
+    fun startColorDrop(rootX: Float, rootY: Float) {
+        if (!colorDropAllowed || controller.refuseIfLocked()) return
+        activePopover = ActivePopover.NONE
+        val (cx, cy) = ColorDropMath.screenToCanvasMirrored(
+            rootX,
+            rootY,
+            canvasView.width.toFloat(),
+            currentDisplayMirror.value,
+            currentTransformRef.value,
+        )
+        val inside = ColorDropMath.isInsideCanvas(cx, cy, canvasView.canvasWidthPx, canvasView.canvasHeightPx)
+        val startTol = fillTolerance
+        colorDropHoldAnchor[0] = rootX
+        colorDropHoldAnchor[1] = rootY
+        colorDropState = ColorDropUiState(
+            phase = ColorDropPhase.DRAGGING,
+            colorArgb = currentRootColor.value,
+            fingerX = rootX,
+            fingerY = rootY,
+            canvasX = cx,
+            canvasY = cy,
+            insideCanvas = inside,
+            tolerance = startTol,
+        )
+        colorDropHoldJob[0]?.cancel()
+        if (inside) {
+            colorDropHoldJob[0] = scope.launch {
+                delay(ColorDropUiState.HOLD_THRESHOLD_MS)
+                val st = colorDropState
+                if (st.phase == ColorDropPhase.DRAGGING && st.insideCanvas) {
+                    haptic.pulseClick()
+                    colorDropLiveStartTol[0] = st.tolerance
+                    colorDropState = st.copy(phase = ColorDropPhase.LIVE_THRESHOLD)
+                    triggerColorDropPreview(st.canvasX, st.canvasY, st.colorArgb, st.tolerance, force = true, firstInGesture = true)
+                }
+            }
+        }
+    }
+
+    fun moveColorDrop(rootX: Float, rootY: Float, densityPx: Float) {
+        val st = colorDropState
+        if (st.phase == ColorDropPhase.DRAGGING) {
+            val (cx, cy) = ColorDropMath.screenToCanvasMirrored(
+                rootX,
+                rootY,
+                canvasView.width.toFloat(),
+                currentDisplayMirror.value,
+                currentTransformRef.value,
+            )
+            val inside = ColorDropMath.isInsideCanvas(cx, cy, canvasView.canvasWidthPx, canvasView.canvasHeightPx)
+            val stillRadiusPx = ColorDropUiState.HOLD_STILL_RADIUS_DP * densityPx
+            val moved = ColorDropMath.shouldResetHoldAnchor(
+                rootX,
+                rootY,
+                colorDropHoldAnchor[0],
+                colorDropHoldAnchor[1],
+                stillRadiusPx,
+            )
+            colorDropState = st.copy(
+                fingerX = rootX,
+                fingerY = rootY,
+                canvasX = cx,
+                canvasY = cy,
+                insideCanvas = inside,
+            )
+            if (!inside) {
+                colorDropHoldJob[0]?.cancel()
+                colorDropHoldAnchor[0] = rootX
+                colorDropHoldAnchor[1] = rootY
+            } else if (moved || colorDropHoldJob[0]?.isActive != true) {
+                colorDropHoldAnchor[0] = rootX
+                colorDropHoldAnchor[1] = rootY
+                colorDropHoldJob[0]?.cancel()
+                colorDropHoldJob[0] = scope.launch {
+                    delay(ColorDropUiState.HOLD_THRESHOLD_MS)
+                    val cur = colorDropState
+                    if (cur.phase == ColorDropPhase.DRAGGING && cur.insideCanvas) {
+                        haptic.pulseClick()
+                        colorDropLiveStartTol[0] = cur.tolerance
+                        colorDropState = cur.copy(phase = ColorDropPhase.LIVE_THRESHOLD)
+                        triggerColorDropPreview(cur.canvasX, cur.canvasY, cur.colorArgb, cur.tolerance, force = true, firstInGesture = true)
+                    }
+                }
+            }
+        } else if (st.phase == ColorDropPhase.LIVE_THRESHOLD) {
+            val nextTol = ColorDropMath.toleranceFromHorizontalDrag(
+                startTolerance = colorDropLiveStartTol[0],
+                dxPx = rootX - st.fingerX,
+                dragSpanPx = ColorDropUiState.THRESHOLD_DRAG_SPAN_DP * densityPx,
+            )
+            colorDropState = st.copy(tolerance = nextTol)
+            triggerColorDropPreview(st.canvasX, st.canvasY, st.colorArgb, nextTol, force = false)
+        }
+    }
+
+    fun finishColorDrop() {
+        colorDropHoldJob[0]?.cancel()
+        val st = colorDropState
+        if (st.phase == ColorDropPhase.DRAGGING) {
+            if (st.insideCanvas) {
+                fillTolerance = st.tolerance
+                callbacks.onColorDropToleranceChange(st.tolerance)
+                haptic.snap()
+                val settings = currentFillRef.value.copy(tolerance = st.tolerance)
+                controller.colorDropFill(st.canvasX, st.canvasY, st.colorArgb, settings, firstInGesture = true) { ok ->
+                    colorDropState = if (ok) st.copy(phase = ColorDropPhase.POST_DROP_ADJUST)
+                    else ColorDropUiState(tolerance = fillTolerance)
+                }
+            } else {
+                controller.endColorDropSession()
+                colorDropState = ColorDropUiState(tolerance = fillTolerance)
+            }
+        } else if (st.phase == ColorDropPhase.LIVE_THRESHOLD) {
+            fillTolerance = st.tolerance
+            callbacks.onColorDropToleranceChange(st.tolerance)
+            haptic.snap()
+            val settings = currentFillRef.value.copy(tolerance = st.tolerance)
+            controller.colorDropFill(st.canvasX, st.canvasY, st.colorArgb, settings, firstInGesture = false) { ok ->
+                colorDropState = if (ok) st.copy(phase = ColorDropPhase.POST_DROP_ADJUST)
+                else ColorDropUiState(tolerance = fillTolerance)
+            }
+        }
+    }
+
+    fun cancelColorDrop() {
+        colorDropHoldJob[0]?.cancel()
+        if (colorDropState.phase == ColorDropPhase.LIVE_THRESHOLD) {
+            controller.cancelColorDropPreview()
+        } else {
+            controller.endColorDropSession()
+        }
+        colorDropState = ColorDropUiState(tolerance = fillTolerance)
+    }
+
+    fun handleShortcut(action: ShortcutAction) {
+        if (isFreeSketch) {
+            when (action) {
+                ShortcutAction.ESCAPE, ShortcutAction.TOGGLE_FULLSCREEN -> fullScreenMode = !fullScreenMode
+                else -> Unit
+            }
+            return
+        }
+        when (action) {
+            ShortcutAction.UNDO -> canvasView.undo()
+            ShortcutAction.REDO -> canvasView.redo()
+            ShortcutAction.TOOL_BRUSH -> selectDrawingTool(useEraser = false)
+            ShortcutAction.TOOL_ERASER -> selectDrawingTool(useEraser = true)
+            ShortcutAction.TOOL_EYEDROPPER -> activePopover = ActivePopover.COLOR
+            ShortcutAction.TOOL_FILL -> {
+                fillActive = !fillActive
+                if (fillActive) selection.finish()
+            }
+            ShortcutAction.TOOL_LASSO -> {
+                fillActive = false
+                historyOpen = false
+                workspaceMode = WorkspaceMode.ATELIER
+                selection.enterLasso(SelectionAutoAction.SELECT)
+            }
+            ShortcutAction.TOOL_LASSO_FILL -> runQuickAction(QuickMenuAction.LASSO_FILL)
+            ShortcutAction.TOOL_TEXT -> atelierActions.onOpenTextTool()
+            ShortcutAction.BRUSH_SMALLER -> {
+                radiusPx = KeyboardShortcuts.stepBrushSize(
+                    radiusPx, larger = false, currentDescriptor.minSizePx, currentDescriptor.maxSizePx,
+                )
+            }
+            ShortcutAction.BRUSH_LARGER -> {
+                radiusPx = KeyboardShortcuts.stepBrushSize(
+                    radiusPx, larger = true, currentDescriptor.minSizePx, currentDescriptor.maxSizePx,
+                )
+            }
+            ShortcutAction.ZOOM_IN -> canvasView.scaleViewBy(1.25f)
+            ShortcutAction.ZOOM_OUT -> canvasView.scaleViewBy(0.8f)
+            ShortcutAction.RESET_VIEW -> atelierActions.onResetView()
+            ShortcutAction.TOGGLE_MIRROR -> runQuickAction(QuickMenuAction.MIRROR)
+            ShortcutAction.TOGGLE_GRAYSCALE -> runQuickAction(QuickMenuAction.GRAYSCALE)
+            ShortcutAction.TOGGLE_FULLSCREEN -> {
+                activePopover = ActivePopover.NONE
+                fullScreenMode = !fullScreenMode
+            }
+            ShortcutAction.NEW_LAYER -> controller.addLayer()
+            ShortcutAction.ESCAPE -> when {
+                quickMenuOpen -> quickMenuOpen = false
+                activePopover != ActivePopover.NONE -> activePopover = ActivePopover.NONE
+                sizePresetsOpen -> sizePresetsOpen = false
+                colorDropState.active -> {
+                    controller.endColorDropSession()
+                    colorDropState = ColorDropUiState(tolerance = fillTolerance)
+                }
+                fullScreenMode -> fullScreenMode = false
+                selection.transforming -> selection.cancelTransform()
+                selection.active -> selection.finish()
+                fillActive -> fillActive = false
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .onSizeChanged { rootSize = it }
+            .focusRequester(keyboardFocusRequester)
+            .focusable()
+            .onPreviewKeyEvent { keyEvent ->
+                if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (textTool.active || brushEditorTarget != null || showGuideDialog || showAboutDialog) {
+                    return@onPreviewKeyEvent false
+                }
+                val action = KeyboardShortcuts.resolveShortcut(
+                    keyCode = keyEvent.nativeKeyEvent.keyCode,
+                    isCtrlOrMeta = keyEvent.isCtrlPressed || keyEvent.isMetaPressed,
+                    isShift = keyEvent.isShiftPressed,
+                    isAlt = keyEvent.isAltPressed,
+                    isRepeat = keyEvent.nativeKeyEvent.repeatCount > 0,
+                ) ?: return@onPreviewKeyEvent false
+                handleShortcut(action)
+                true
+            }
             .background(EsquisseColors.StudioWorkspaceBg),
     ) {
         CanvasSurface(
             view = canvasView,
             modifier = Modifier.fillMaxSize(),
+        )
+        HoverCursorOverlay(
+            state = canvasView.hoverCursorState,
+            brushRadiusPxProvider = { radiusPx },
+            zoomProvider = { currentViewTransform.zoom },
+            enabled = preferences.showHoverCursor && !isFreeSketch && !selection.transforming,
         )
 
         // Axes de symétrie et guides de perspective en surimpression (hors document)
@@ -2426,8 +2794,8 @@ private fun SketchScreenContent(
             )
         }
 
-        // Interface normale (masquée pendant le mode Croquis libre)
-        if (!isFreeSketch) {
+        // Interface normale (masquée pendant le mode Croquis libre et le plein écran)
+        if (!isFreeSketch && !fullScreenMode) {
             // Pendant une transformation, seule la barre de transformation reste : les outils de dessin sont refusés.
             if (!selection.transforming) {
                 if (activePopover != ActivePopover.NONE) {
@@ -2548,22 +2916,37 @@ private fun SketchScreenContent(
                                     ToolIcon(brushId = EsquisseConstants.BRUSH_ERASER, tint = tint)
                                 }
 
-                                // Couleur active
+                                // Couleur active (tap = panneau, glisser = dépôt de couleur)
                                 val colorDesc = stringResource(R.string.color_swatch)
+                                val swatchOriginTablet = remember { arrayOf(Offset.Zero) }
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .size(48.dp)
                                         .clip(CircleShape)
-                                        .clickable(role = Role.Button) {
-                                            activePopover = if (activePopover == ActivePopover.COLOR) {
-                                                ActivePopover.NONE
-                                            } else {
-                                                ActivePopover.COLOR
-                                            }
-                                            haptic.pulseClick()
-                                        }
-                                        .semantics { contentDescription = colorDesc },
+                                        .onGloballyPositioned { swatchOriginTablet[0] = it.positionInRoot() }
+                                        .colorDropSwatchGesture(
+                                            originProvider = { swatchOriginTablet[0] },
+                                            enabledProvider = { colorDropAllowed },
+                                            onTap = {
+                                                activePopover = if (activePopover == ActivePopover.COLOR) {
+                                                    ActivePopover.NONE
+                                                } else {
+                                                    ActivePopover.COLOR
+                                                }
+                                                haptic.pulseClick()
+                                            },
+                                            onDragStart = { rx, ry -> startColorDrop(rx, ry) },
+                                            onDragMove = { rx, ry, dens ->
+                                                moveColorDrop(rx, ry, dens)
+                                            },
+                                            onDragEnd = { finishColorDrop() },
+                                            onDragCancel = { cancelColorDrop() },
+                                        )
+                                        .semantics {
+                                            role = Role.Button
+                                            contentDescription = colorDesc
+                                        },
                                 ) {
                                     Box(
                                         modifier = Modifier
@@ -2943,6 +3326,19 @@ private fun SketchScreenContent(
                             onOpacityChange = { opacity = it },
                             onSizeDragActive = { sizeDragging = it },
                             onOpacityDragActive = { opacityDragging = it },
+                            sizePresets = preferences.sizePresetsPx,
+                            onSavePreset = {
+                                callbacks.onSizePresetsChange(
+                                    SizePresets.addPreset(preferences.sizePresetsPx, radiusPx),
+                                )
+                                haptic.tick()
+                            },
+                            onRemovePreset = { px ->
+                                callbacks.onSizePresetsChange(
+                                    SizePresets.removePreset(preferences.sizePresetsPx, px),
+                                )
+                                haptic.tick()
+                            },
                         )
                     }
                     PhoneBottomBar {
@@ -2964,14 +3360,38 @@ private fun SketchScreenContent(
                             },
                             selected = isEraserSelected,
                         ) { tint -> ToolIcon(brushId = EsquisseConstants.BRUSH_ERASER, tint = tint) }
-                        PhoneBarButton(
-                            stringResource(R.string.color_swatch),
-                            onClick = {
-                                slidersOpen = false
-                                activePopover = if (activePopover == ActivePopover.COLOR) ActivePopover.NONE else ActivePopover.COLOR
-                                haptic.pulseClick()
-                            },
-                            state = stringResource(R.string.color_hex, colorHex(selectedColor)),
+                        val phoneSwatchDesc = stringResource(R.string.color_swatch)
+                        val phoneSwatchState = stringResource(R.string.color_hex, colorHex(selectedColor))
+                        val swatchOriginPhone = remember { arrayOf(Offset.Zero) }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .clip(CircleShape)
+                                .onGloballyPositioned { swatchOriginPhone[0] = it.positionInRoot() }
+                                .colorDropSwatchGesture(
+                                    originProvider = { swatchOriginPhone[0] },
+                                    enabledProvider = { colorDropAllowed },
+                                    onTap = {
+                                        slidersOpen = false
+                                        activePopover = if (activePopover == ActivePopover.COLOR) ActivePopover.NONE else ActivePopover.COLOR
+                                        haptic.pulseClick()
+                                    },
+                                    onDragStart = { rx, ry ->
+                                        slidersOpen = false
+                                        startColorDrop(rx, ry)
+                                    },
+                                    onDragMove = { rx, ry, dens ->
+                                        moveColorDrop(rx, ry, dens)
+                                    },
+                                    onDragEnd = { finishColorDrop() },
+                                    onDragCancel = { cancelColorDrop() },
+                                )
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = phoneSwatchDesc
+                                    stateDescription = phoneSwatchState
+                                },
                         ) {
                             Box(
                                 modifier = Modifier
@@ -3049,6 +3469,27 @@ private fun SketchScreenContent(
                             }
                         }
                     }
+                }
+            }
+        } else if (fullScreenMode && !isFreeSketch) {
+            Surface(
+                color = EsquisseColors.StudioFloatingBg.copy(alpha = 0.85f),
+                shape = CircleShape,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .safeDrawingPadding()
+                    .padding(top = 10.dp, end = 12.dp)
+                    .border(1.dp, EsquisseColors.StudioBorder, CircleShape),
+            ) {
+                IconButton(
+                    onClick = { fullScreenMode = false },
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.FullscreenExit,
+                        contentDescription = stringResource(R.string.ux_plaisir_fullscreen_exit),
+                        tint = EsquisseColors.StudioPaperDefault,
+                    )
                 }
             }
         } else {
@@ -3398,6 +3839,48 @@ private fun SketchScreenContent(
             )
         }
 
+        ColorDropOverlay(
+            state = colorDropState,
+            rootWidthPx = rootSize.width.toFloat(),
+            rootHeightPx = rootSize.height.toFloat(),
+            topOffsetDp = statusTop.value,
+            onAdjustTolerance = { nextTol ->
+                fillTolerance = nextTol
+                colorDropState = colorDropState.copy(tolerance = nextTol)
+                callbacks.onColorDropToleranceChange(nextTol)
+                val st = colorDropState
+                triggerColorDropPreview(st.canvasX, st.canvasY, st.colorArgb, nextTol, force = false)
+            },
+            onAdjustDragState = { dragging -> colorDropAdjustDragging = dragging },
+            onDismissAdjust = {
+                controller.endColorDropSession()
+                colorDropState = ColorDropUiState(tolerance = fillTolerance)
+            },
+        )
+
+        if (sizePresetsOpen) {
+            SizePresetsDialog(
+                currentSizePx = radiusPx,
+                presets = preferences.sizePresetsPx,
+                minSizePx = currentDescriptor.minSizePx,
+                maxSizePx = currentDescriptor.maxSizePx,
+                onSelect = { preset ->
+                    radiusPx = preset
+                    sizePresetsOpen = false
+                    haptic.tick()
+                },
+                onSaveCurrent = {
+                    callbacks.onSizePresetsChange(SizePresets.addPreset(preferences.sizePresetsPx, radiusPx))
+                    haptic.tick()
+                },
+                onRemove = { px ->
+                    callbacks.onSizePresetsChange(SizePresets.removePreset(preferences.sizePresetsPx, px))
+                    haptic.tick()
+                },
+                onDismiss = { sizePresetsOpen = false },
+            )
+        }
+
         QuickShapePulse(shapePulseX, shapePulseY, shapePulseNonce, Modifier.fillMaxSize())
 
         // Retours d'action (toast animé, avec « Annuler » quand l'action s'annule)
@@ -3545,6 +4028,9 @@ private fun VerticalTrackSlider(
         val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1e-4f)
         ((v - valueRange.start) / span).coerceIn(0f, 1f)
     },
+    presets: List<Float> = emptyList(),
+    cyclePresetLabel: String? = null,
+    onCyclePreset: (() -> Unit)? = null,
     onValueChange: (Float) -> Unit,
     onDragActiveChange: (Boolean) -> Unit = {},
 ) {
@@ -3571,6 +4057,14 @@ private fun VerticalTrackSlider(
                     onValueChange(fractionToValue(clamped))
                     haptic.tick()
                     true
+                }
+                if (cyclePresetLabel != null && onCyclePreset != null && presets.isNotEmpty()) {
+                    customActions = listOf(
+                        CustomAccessibilityAction(cyclePresetLabel) {
+                            onCyclePreset()
+                            true
+                        },
+                    )
                 }
             }
             .pointerInput(valueRange, fractionToValue) {
@@ -3626,6 +4120,17 @@ private fun VerticalTrackSlider(
                 size = Size(trackW, fillH),
                 cornerRadius = CornerRadius(trackW * 0.5f, trackW * 0.5f),
             )
+            presets.forEach { preset ->
+                val pf = valueToFraction(preset).coerceIn(0f, 1f)
+                val py = size.height * (1f - pf)
+                val halfTick = 6.dp.toPx()
+                drawLine(
+                    color = EsquisseColors.StudioPaperDefault.copy(alpha = 0.78f),
+                    start = Offset(size.width * 0.5f - halfTick, py),
+                    end = Offset(size.width * 0.5f + halfTick, py),
+                    strokeWidth = 2.dp.toPx(),
+                )
+            }
             drawCircle(
                 color = EsquisseColors.StudioPaperDefault,
                 radius = if (isDragging) 8.5.dp.toPx() else 7.dp.toPx(),
@@ -3698,3 +4203,160 @@ private const val PREVIEW_BEFORE_SIDE = 223
 private const val PREVIEW_AFTER_SIDE = 224
 
 private data class StrokeRemovalTarget(val x: Float, val y: Float, val tolerance: Float, val step: Int, val layerId: Int)
+
+/**
+ * Geste unifié sur la pastille couleur : tap court ouvre le panneau Couleur, glissement au-delà du
+ * seuil lance ColorDrop sans conflit avec le tap.
+ */
+@Composable
+private fun Modifier.colorDropSwatchGesture(
+    originProvider: () -> Offset,
+    enabledProvider: () -> Boolean,
+    onTap: () -> Unit,
+    onDragStart: (rootX: Float, rootY: Float) -> Unit,
+    onDragMove: (rootX: Float, rootY: Float, densityPx: Float) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
+): Modifier {
+    val curOrigin = rememberUpdatedState(originProvider)
+    val curEnabled = rememberUpdatedState(enabledProvider)
+    val curOnTap = rememberUpdatedState(onTap)
+    val curOnStart = rememberUpdatedState(onDragStart)
+    val curOnMove = rememberUpdatedState(onDragMove)
+    val curOnEnd = rememberUpdatedState(onDragEnd)
+    val curOnCancel = rememberUpdatedState(onDragCancel)
+    return this.pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val slop = viewConfiguration.touchSlop
+            val downOrigin = curOrigin.value()
+            val startRootX = downOrigin.x + down.position.x
+            val startRootY = downOrigin.y + down.position.y
+            var dragging = false
+            var cancelled = false
+            var finished = false
+            while (!finished) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id }
+                if (change == null) {
+                    cancelled = true
+                    finished = true
+                    break
+                }
+                if (!change.pressed) {
+                    finished = true
+                    break
+                }
+                val origin = curOrigin.value()
+                val rx = origin.x + change.position.x
+                val ry = origin.y + change.position.y
+                if (!dragging && curEnabled.value() &&
+                    ColorDropMath.isDragExceededSlop(rx - startRootX, ry - startRootY, slop)
+                ) {
+                    dragging = true
+                    change.consume()
+                    curOnStart.value(rx, ry)
+                } else if (dragging) {
+                    change.consume()
+                    curOnMove.value(rx, ry, density)
+                }
+            }
+            if (dragging) {
+                if (cancelled) curOnCancel.value() else curOnEnd.value()
+            } else if (!cancelled) {
+                curOnTap.value()
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SizePresetsDialog(
+    currentSizePx: Float,
+    presets: List<Float>,
+    minSizePx: Float,
+    maxSizePx: Float,
+    onSelect: (Float) -> Unit,
+    onSaveCurrent: () -> Unit,
+    onRemove: (Float) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val curPx = currentSizePx.roundToInt()
+    val usable = SizePresets.presetsInRange(presets, minSizePx, maxSizePx)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = EsquisseColors.StudioFloatingBg,
+        title = {
+            Text(
+                stringResource(R.string.ux_plaisir_presets_title),
+                color = EsquisseColors.StudioPaperDefault,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (usable.isEmpty()) {
+                    Text(
+                        stringResource(R.string.ux_plaisir_presets_empty),
+                        color = EsquisseColors.StudioMutedLight,
+                        fontSize = 13.sp,
+                    )
+                } else {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        usable.forEach { preset ->
+                            val px = preset.roundToInt()
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(EsquisseColors.StudioFloatingElevated)
+                                    .border(
+                                        1.dp,
+                                        if (kotlin.math.abs(currentSizePx - preset) < 0.75f) {
+                                            EsquisseColors.StudioAccent
+                                        } else {
+                                            EsquisseColors.StudioBorder
+                                        },
+                                        RoundedCornerShape(12.dp),
+                                    ),
+                            ) {
+                                TextButton(
+                                    onClick = { onSelect(preset) },
+                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                                ) {
+                                    Text("$px px", color = EsquisseColors.StudioPaperDefault)
+                                }
+                                IconButton(
+                                    onClick = { onRemove(preset) },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = stringResource(R.string.ux_plaisir_presets_remove_cd, px),
+                                        tint = EsquisseColors.StudioMutedLight,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                AtelierChip(
+                    label = stringResource(R.string.ux_plaisir_presets_add, curPx),
+                    selected = true,
+                    onClick = onSaveCurrent,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_close), color = EsquisseColors.StudioAccent)
+            }
+        },
+    )
+}

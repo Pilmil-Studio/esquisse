@@ -676,6 +676,9 @@ fun EsquisseApp(
                     onResetTips = { scope.launch { prefsStore.resetTips() } },
                     onSliderDockChange = { encoded, hand -> scope.launch { prefsStore.setSliderDock(encoded, hand) } },
                     onQuickGestureChange = { g, a -> scope.launch { prefsStore.setQuickGesture(g, a) } },
+                    onColorDropToleranceChange = { tol -> scope.launch { prefsStore.setColorDropTolerance(tol) } },
+                    onShowHoverCursorChange = { on -> scope.launch { prefsStore.setShowHoverCursor(on) } },
+                    onSizePresetsChange = { presets -> scope.launch { prefsStore.setSizePresets(presets) } },
                     onFeuilletStyleChanged = { paperArgb, grid ->
                         scope.launch {
                             withContext(Dispatchers.IO) {
