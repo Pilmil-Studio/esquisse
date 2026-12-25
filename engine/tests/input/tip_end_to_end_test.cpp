@@ -12,6 +12,7 @@
 #include "../core/FakeBackend.hpp"
 #include "core/Engine.hpp"
 #include "display_resampler_port.hpp"
+#include "tip_predictor_port.hpp"
 #include "esquisse_engine.h"
 
 #include <gtest/gtest.h>
@@ -19,6 +20,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <random>
 #include <string>
@@ -333,6 +336,291 @@ TEST(TipEndToEnd, RegularityAndLagWithDisplayResampler) {
         std::printf("%-8s %-10s | %9.2f %12.2f %12.2f %10.2f\n", gs.path.c_str(), (gs.speed + " px/ms").c_str(), r[0], r[1], r[2], r[3]);
     }
     EXPECT_TRUE(directWitness) << "le temoin sans rééchantillonnage devrait depasser 1,3 sur au moins un scénario";
+}
+
+namespace {
+
+std::vector<std::uint8_t> readJournalBytes(const std::string& dirPath) {
+    std::vector<std::uint8_t> out;
+    for (const auto& entry : std::filesystem::directory_iterator(dirPath)) {
+        const std::string name = entry.path().filename().string();
+        if (name.find("journal") != std::string::npos && entry.is_regular_file()) {
+            std::ifstream f(entry.path(), std::ios::binary);
+            std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            out.insert(out.end(), bytes.begin(), bytes.end());
+        }
+    }
+    return out;
+}
+
+int countReversals(const std::vector<Frame>& frames, float minRetreatPx = 0.5f) {
+    std::vector<Vec> av;
+    for (std::size_t i = 1; i < frames.size(); ++i) {
+        if (frames[i - 1].hasTip && frames[i].hasTip && frames[i - 1].t >= kEdgeMs && frames[i].t <= kGestureMs - kEdgeMs) {
+            av.push_back({frames[i].tip.x - frames[i - 1].tip.x, frames[i].tip.y - frames[i - 1].tip.y});
+        }
+    }
+    int rev = 0;
+    for (std::size_t i = 3; i < av.size(); ++i) {
+        const float dx = av[i - 3].x + av[i - 2].x + av[i - 1].x;
+        const float dy = av[i - 3].y + av[i - 2].y + av[i - 1].y;
+        const float n = std::hypot(dx, dy);
+        if (n > 1e-4f) {
+            const float proj = (av[i].x * dx + av[i].y * dy) / n;
+            if (proj < -minRetreatPx) {
+                ++rev;
+            }
+        }
+    }
+    return rev;
+}
+
+struct ProdResult {
+    Stats stats;
+    int reversals = 0;
+    int brakingReversals = 0;
+    double cornerOvershootDp = 0.0;
+    double postCornerErrorPx = 0.0;
+    double liftJumpDp = 0.0;
+    std::vector<std::uint8_t> journal;
+};
+
+ProdResult runProduction(const Gesture& gs, double displayHz, double sensorHz, bool usePrediction, unsigned seed,
+                         float cornerX = 700.0f, double cornerTimeMs = -1.0) {
+    ProdResult res;
+    const double frameMs = 1000.0 / displayHz;
+    constexpr float kDpPerPx = 1.5f;
+
+    test::TempDir dir;
+    TipBackend backend;
+    es_config cfg{};
+    cfg.budget_bytes = 64u * 1024u * 1024u;
+    cfg.canvas_w = 2600;
+    cfg.canvas_h = 1000;
+    cfg.dp_per_px = kDpPerPx;
+    Engine eng(cfg, &backend);
+    EXPECT_EQ(eng.glInit(), ES_OK);
+    EXPECT_EQ(eng.openDocument(dir.path().c_str()), ES_OK);
+    EXPECT_EQ(eng.setStabilization(0.25f), ES_OK);
+    EXPECT_EQ(eng.setInputOptions(0.0f, true), ES_OK);
+
+    std::vector<double> sOfT;
+    double s = 0.0;
+    for (int ms = 0; ms <= static_cast<int>(kGestureMs); ++ms) {
+        sOfT.push_back(std::min(s, static_cast<double>(gs.geom.length())));
+        s += gs.v(static_cast<float>(ms));
+    }
+    auto sAt = [&](double t) {
+        const double k = std::clamp(t, 0.0, static_cast<double>(sOfT.size() - 1));
+        const std::size_t i = static_cast<std::size_t>(k);
+        const double a = k - static_cast<double>(i);
+        return sOfT[i] + (sOfT[std::min(i + 1, sOfT.size() - 1)] - sOfT[i]) * a;
+    };
+    auto fingerAt = [&](double t) { return gs.geom.at(static_cast<float>(sAt(t))); };
+    auto timeOfS = [&](double ss) {
+        const auto it = std::lower_bound(sOfT.begin(), sOfT.end(), ss);
+        if (it == sOfT.begin()) return 0.0;
+        if (it == sOfT.end()) return static_cast<double>(sOfT.size() - 1);
+        const std::size_t i = static_cast<std::size_t>(it - sOfT.begin());
+        const double d = sOfT[i] - sOfT[i - 1];
+        return static_cast<double>(i - 1) + (d > 1e-9 ? (ss - sOfT[i - 1]) / d : 0.0);
+    };
+
+    std::mt19937 rng(seed);
+    std::uniform_real_distribution<float> uni(-1.0f, 1.0f);
+    const double phase = 2.0 * (uni(rng) * 0.5 + 0.5);
+    std::vector<es_raw_sample> raw;
+    for (double nominal = 0.0; nominal <= kGestureMs; nominal += 1000.0 / sensorHz) {
+        const Vec p = fingerAt(nominal);
+        double rep = nominal + (raw.empty() ? 0.0 : uni(rng) * 0.8);
+        if (!raw.empty()) rep = std::max(rep, raw.back().t_ms - kT0 + 0.5);
+        es_raw_sample r{};
+        r.sx = p.x;
+        r.sy = p.y;
+        r.t_ms = kT0 + rep;
+        r.pressure = -1.0f;
+        r.touch_major = 12.0f;
+        raw.push_back(r);
+    }
+
+    EXPECT_EQ(eng.beginStroke(ES_BRUSH_PENCIL, 6.0f, 0xFF000000u, 1.0f, 7u, kView, &raw[0]), ES_OK);
+    test::TipPredictorPort pred(kDpPerPx);
+    pred.add(raw[0]);
+
+    std::vector<es_raw_sample> predicted;
+    std::vector<Frame> frames;
+    std::size_t next = 1;
+    double lastT = raw[0].t_ms;
+    es_raw_sample lastRaw = raw[0];
+    const double firstFrame = kT0 + 4.0 + phase;
+
+    for (int n = 0;; ++n) {
+        const double T = firstFrame + n * frameMs;
+        if (T - kT0 > kGestureMs) break;
+        const double cut = 4.0 + uni(rng) * 2.0;
+        std::vector<es_raw_sample> batch;
+        while (next < raw.size() && raw[next].t_ms <= T - cut) batch.push_back(raw[next++]);
+        if (!batch.empty()) {
+            eng.addStrokeSamples(batch.data(), static_cast<int>(batch.size()));
+            for (const auto& r : batch) pred.add(r);
+            lastT = batch.back().t_ms;
+            lastRaw = batch.back();
+        }
+        if (T - lastT >= 12.0) {
+            es_raw_sample tick = lastRaw;
+            tick.t_ms = T;
+            eng.addStrokeSamples(&tick, 1);
+        }
+        predicted.clear();
+        if (usePrediction) {
+            pred.predict(T, lastT, predicted, frameMs);
+        }
+        eng.renderFront(kView, predicted.empty() ? nullptr : predicted.data(), static_cast<int>(predicted.size()));
+        Frame f{};
+        f.t = T - kT0;
+        const auto& so = backend.lastScreenOnlyDabs();
+        if (!so.empty()) { f.tip = {so.back().x, so.back().y}; f.hasTip = true; }
+        else if (backend.hasWet) { f.tip = {backend.lastWet.x, backend.lastWet.y}; f.hasTip = true; }
+        frames.push_back(f);
+    }
+
+    const Vec lastLiveTip = frames.empty() ? Vec{raw.back().sx, raw.back().sy} : frames.back().tip;
+    EXPECT_EQ(eng.endStroke(), ES_OK);
+    const Vec finalFinger = fingerAt(kGestureMs);
+    res.liftJumpDp = std::hypot(finalFinger.x - lastLiveTip.x, finalFinger.y - lastLiveTip.y) / kDpPerPx;
+    res.reversals = countReversals(frames);
+    if (gs.path == "angle_90_freine") {
+        res.brakingReversals = countReversals(frames, 1.5f);
+    }
+    if (gs.path == "angle_90_freine" || gs.path == "angle_90_brutal") {
+        double maxX = 0.0;
+        double maxPostX = 0.0;
+        for (const Frame& f : frames) {
+            if (!f.hasTip) continue;
+            maxX = std::max(maxX, static_cast<double>(f.tip.x));
+            if (cornerTimeMs > 0.0 && f.t >= cornerTimeMs + 20.0) {
+                maxPostX = std::max(maxPostX, static_cast<double>(f.tip.x));
+            }
+        }
+        res.cornerOvershootDp = std::max(0.0, (maxX - cornerX) / kDpPerPx);
+        res.postCornerErrorPx = std::max(0.0, maxPostX - cornerX);
+    }
+    res.journal = readJournalBytes(dir.path());
+
+    for (std::size_t i = 1; i < frames.size(); ++i) {
+        const Frame& a = frames[i - 1];
+        const Frame& b = frames[i];
+        if (!a.hasTip || !b.hasTip || a.t < kEdgeMs || b.t > kGestureMs - kEdgeMs) continue;
+        const double ta = std::hypot(b.tip.x - a.tip.x, b.tip.y - a.tip.y);
+        res.stats.adv.push_back(ta);
+        const double sf = sAt(b.t);
+        const float sTip = gs.geom.project(b.tip, static_cast<float>(sf - 400.0), static_cast<float>(sf + 100.0));
+        res.stats.lag.push_back(b.t - timeOfS(static_cast<double>(sTip)));
+    }
+    return res;
+}
+
+} // namespace
+
+TEST(TipEndToEnd, ProductionPipelineWithTipPredictor) {
+    const Path line([](float u) { return Vec{100.0f + 2280.0f * u, 100.0f + 744.0f * u}; });
+    const Path curve([](float u) {
+        return Vec{100.0f + 2300.0f * u, 500.0f + 250.0f * std::sin(u * 6.2832f * 1.5f)};
+    });
+    const std::vector<Gesture> gestures = {
+        {"droite", "1.5", line, [](float t) { return 1.5f * ramp(t); }, true},
+        {"courbe", "1.5", curve, [](float t) { return 1.5f * ramp(t); }, true},
+    };
+    const struct { double displayHz, sensorHz; } modes[] = {
+        {60.0, 120.0},
+        {90.0, 120.0},
+        {120.0, 240.0},
+        {144.0, 240.0},
+    };
+
+    std::printf("\nPipeline de production (USE_DISPLAY_RESAMPLING=false + TipPredictor + preview pont direct)\n"
+                "%-5s %-6s %-6s | %5s %5s %5s %4s %6s | %5s %5s %5s %4s %6s | journal\n",
+                "Hz", "capt", "chemin", "OFF r", "lg50", "lg90", "rec", "sautDp", "ON r", "lg50", "lg90", "rec", "sautDp");
+    for (const auto& m : modes) {
+        for (const auto& gs : gestures) {
+            const ProdResult off = runProduction(gs, m.displayHz, m.sensorHz, false, 701u);
+            const ProdResult on = runProduction(gs, m.displayHz, m.sensorHz, true, 701u);
+            const bool journalExact = !off.journal.empty() && off.journal == on.journal;
+            std::printf("%3.0fHz %4.0fHz %-6s | %5.2f %5.1f %5.1f %4d %6.2f | %5.2f %5.1f %5.1f %4d %6.2f | %s\n",
+                        m.displayHz, m.sensorHz, gs.path.c_str(),
+                        ratio(off.stats.adv), pct(off.stats.lag, 0.5), pct(off.stats.lag, 0.9), off.reversals, off.liftJumpDp,
+                        ratio(on.stats.adv), pct(on.stats.lag, 0.5), pct(on.stats.lag, 0.9), on.reversals, on.liftJumpDp,
+                        journalExact ? "IDENTIQUE" : "DIVERGENT");
+            EXPECT_TRUE(journalExact) << m.displayHz << " Hz " << gs.path;
+            EXPECT_EQ(on.reversals, 0) << m.displayHz << " Hz " << gs.path;
+            EXPECT_LE(ratio(on.stats.adv), 1.4) << m.displayHz << " Hz " << gs.path;
+            EXPECT_LE(pct(on.stats.lag, 0.5), pct(off.stats.lag, 0.5) + 0.5) << m.displayHz << " Hz " << gs.path;
+        }
+    }
+
+    // 1. Coin réaliste avec freinage humain : smoothstep 1,5 -> 0,12 px/ms sur 100 ms avant le sommet (t = 400 ms).
+    auto speedFreine = [](float t) {
+        if (t <= 300.0f) return 1.5f * ramp(t);
+        if (t <= 400.0f) {
+            const float u = (t - 300.0f) / 100.0f;
+            const float k = u * u * (3.0f - 2.0f * u);
+            return 1.5f + (0.12f - 1.5f) * k;
+        }
+        if (t <= 500.0f) {
+            const float u = (t - 400.0f) / 100.0f;
+            const float k = u * u * (3.0f - 2.0f * u);
+            return 0.12f + (1.5f - 0.12f) * k;
+        }
+        return 1.5f;
+    };
+    double sCorner = 0.0;
+    for (int ms = 0; ms < 400; ++ms) sCorner += speedFreine(static_cast<float>(ms));
+    const float cornerFreineX = 100.0f + static_cast<float>(sCorner);
+    const Path pathFreine([sCorner](float u) {
+        const float s = static_cast<float>(sCorner);
+        return u <= 0.5f
+            ? Vec{100.0f + 2.0f * s * u, 300.0f}
+            : Vec{100.0f + s, 300.0f + 2.0f * s * (u - 0.5f)};
+    });
+    const Gesture cornerFreine{"angle_90_freine", "1.5", pathFreine, speedFreine, true};
+    for (const auto& m : modes) {
+        const ProdResult off = runProduction(cornerFreine, m.displayHz, m.sensorHz, false, 701u, cornerFreineX, 400.0);
+        const ProdResult on = runProduction(cornerFreine, m.displayHz, m.sensorHz, true, 701u, cornerFreineX, 400.0);
+        const bool journalExact = !off.journal.empty() && off.journal == on.journal;
+        std::printf("%3.0fHz %4.0fHz %-15s | depass=%.2fdp (OFF %.2fdp) rec>1.5px=%d (OFF %d) | %s\n",
+                    m.displayHz, m.sensorHz, "angle_90_freine", on.cornerOvershootDp, off.cornerOvershootDp,
+                    on.brakingReversals, off.brakingReversals, journalExact ? "IDENTIQUE" : "DIVERGENT");
+        EXPECT_TRUE(journalExact) << m.displayHz << " Hz angle_90_freine";
+        EXPECT_LE(on.cornerOvershootDp, 2.5) << m.displayHz << " Hz angle_90_freine";
+        EXPECT_EQ(on.brakingReversals, 0) << m.displayHz << " Hz angle_90_freine";
+    }
+
+    // 2. Coin brutal sans freinage (1,5 px/ms constant) : journal intact, dépassement borné, retour rapide.
+    const Path pathBrutal([](float u) {
+        return u <= 0.5f
+            ? Vec{100.0f + 1200.0f * u, 300.0f}
+            : Vec{700.0f, 300.0f + 1200.0f * (u - 0.5f)};
+    });
+    auto speedBrutal = [](float t) { return 1.5f * ramp(t); };
+    double sBrutal = 0.0;
+    double cornerBrutalT = 0.0;
+    for (int ms = 0; ms <= static_cast<int>(kGestureMs); ++ms) {
+        if (sBrutal >= 600.0) { cornerBrutalT = static_cast<double>(ms); break; }
+        sBrutal += speedBrutal(static_cast<float>(ms));
+    }
+    const Gesture cornerBrutal{"angle_90_brutal", "1.5", pathBrutal, speedBrutal, true};
+    for (const auto& m : modes) {
+        const ProdResult off = runProduction(cornerBrutal, m.displayHz, m.sensorHz, false, 701u, 700.0f, cornerBrutalT);
+        const ProdResult on = runProduction(cornerBrutal, m.displayHz, m.sensorHz, true, 701u, 700.0f, cornerBrutalT);
+        const bool journalExact = !off.journal.empty() && off.journal == on.journal;
+        const double maxBoundDp = (m.displayHz <= 90.0) ? 16.0 : 10.0;
+        std::printf("%3.0fHz %4.0fHz %-15s | depass=%.2fdp post=%.2fpx (OFF %.2fdp) | %s\n",
+                    m.displayHz, m.sensorHz, "angle_90_brutal", on.cornerOvershootDp, on.postCornerErrorPx,
+                    off.cornerOvershootDp, journalExact ? "IDENTIQUE" : "DIVERGENT");
+        EXPECT_TRUE(journalExact) << m.displayHz << " Hz angle_90_brutal";
+        EXPECT_LE(on.cornerOvershootDp, maxBoundDp) << m.displayHz << " Hz angle_90_brutal";
+        EXPECT_LE(on.postCornerErrorPx, 2.0) << m.displayHz << " Hz angle_90_brutal";
+    }
 }
 
 } // namespace

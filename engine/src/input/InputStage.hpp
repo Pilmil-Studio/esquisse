@@ -176,6 +176,10 @@ public:
     }
 
 private:
+    static constexpr float kRefPxPerDp = 1.5f;
+    float speedScale() const noexcept { return kRefPxPerDp / dpPerPx_; }
+    void pushRawHistory(const RawSample& s, float cx, float cy, float pressure) noexcept;
+    void resetRawHistory(const RawSample& s, float cx, float cy, float pressure) noexcept;
     InputStage cloneForPreview() const noexcept;
     void addStep(const RawSample& s, bool allowHoldCatchUp, std::vector<StrokeSample>& out);
     void resetNotch(float sx, float sy) noexcept;
@@ -277,11 +281,23 @@ private:
         float sy = 0.0f;
         float arc = 0.0f;
     };
-    static constexpr int kArcWindowCap = 16;
+    static constexpr int kArcWindowCap = 64;
     ArcSample arcWindow_[kArcWindowCap]{};
     int arcHead_ = 0;
     int arcCount_ = 0;
     float arcTotal_ = 0.0f;
+
+    // Historique brut récent (tampon circulaire fixe, zéro allocation) : détection de sommets invariante en cadence.
+    struct RawHistSample {
+        float sx = 0.0f, sy = 0.0f;
+        float cx = 0.0f, cy = 0.0f;
+        double tMs = 0.0;
+        float pressure = 0.0f, tilt = 0.0f, orientation = 0.0f;
+    };
+    static constexpr int kRawHistCap = 24;
+    RawHistSample rawHist_[kRawHistCap]{};
+    int rawHistHead_ = 0;
+    int rawHistCount_ = 0;
 
     // Fenêtre glissante de détection d'immobilité (rattrapage sans bruit vers la moyenne du doigt).
     std::deque<RawSample> stillWindow_;
