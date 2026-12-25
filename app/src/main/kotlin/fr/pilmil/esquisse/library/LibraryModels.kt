@@ -42,6 +42,9 @@ enum class PaperTexture(val code: Int, val grain: Float, val label: Int) {
     companion object {
         const val MAX_GRAIN = 0.15f
         fun fromCode(code: Int): PaperTexture = entries.firstOrNull { it.code == code } ?: DRAWING
+
+        /** Texture dont le grain est le plus proche de [grain]. */
+        fun nearest(grain: Float): PaperTexture = entries.minBy { kotlin.math.abs(it.grain - grain) }
     }
 }
 
@@ -134,6 +137,8 @@ data class FeuilletMeta(
     /** Papier : intensité du grain (< 0 : valeur par défaut) et texture ([PaperTexture]). */
     val paperGrain: Float = -1f,
     val paperTexture: Int = 0,
+    /** Identifiant de grain lu dans un ORA importé, gardé tel quel ; null : aucun. */
+    val paperGrainId: String? = null,
     /** Repères posés sur la toile, en pixels de toile : verticaux (x) et horizontaux (y). */
     val guidesX: List<Float> = emptyList(),
     val guidesY: List<Float> = emptyList(),

@@ -1,6 +1,7 @@
 package fr.pilmil.esquisse.atelier
 
 import fr.pilmil.esquisse.engine.EsquisseConstants
+import fr.pilmil.esquisse.engine.GridSnap
 
 /** Options d'affichage et de guides de la toile ; rien ici ne modifie le document. */
 data class DisplayOptions(
@@ -14,6 +15,8 @@ data class DisplayOptions(
     val grayscale: Boolean = false,
     /** Miroir horizontal de la vue (transformation de vue seulement). */
     val mirror: Boolean = false,
+    /** Les traits s'alignent sur la grille affichée ; sans effet tant qu'aucune grille n'est choisie. */
+    val gridSnap: Boolean = false,
 ) {
     fun resolvedCenter(canvasW: Int, canvasH: Int): Pair<Float, Float> =
         (centerX ?: (canvasW / 2f)) to (centerY ?: (canvasH / 2f))
@@ -27,11 +30,15 @@ data class DisplayOptions(
 
     fun toggleMirror(): DisplayOptions = copy(mirror = !mirror)
     fun toggleGrayscale(): DisplayOptions = copy(grayscale = !grayscale)
+    fun toggleGridSnap(): DisplayOptions = copy(gridSnap = !gridSnap)
+
+    fun toGridSnap(): GridSnap = GridSnap(gridSnap, gridType, gridSpacing)
 
     val hasSymmetry: Boolean get() = symmetryMode != EsquisseConstants.SYM_NONE
 
-    /** Sérialisation pour rememberSaveable. */
-    fun toList(): List<Any?> = listOf(symmetryMode, radialCount, centerX, centerY, gridType, gridSpacing, grayscale, mirror)
+    /** Sérialisation pour rememberSaveable : un nouveau champ s'ajoute à la fin et reste facultatif dans [fromList]. */
+    fun toList(): List<Any?> =
+        listOf(symmetryMode, radialCount, centerX, centerY, gridType, gridSpacing, grayscale, mirror, gridSnap)
 
     companion object {
         const val DEFAULT_GRID_SPACING = 64f
@@ -51,6 +58,7 @@ data class DisplayOptions(
             gridSpacing = l[5] as Float,
             grayscale = l[6] as Boolean,
             mirror = l[7] as Boolean,
+            gridSnap = l.getOrNull(8) as? Boolean ?: false,
         )
     }
 }

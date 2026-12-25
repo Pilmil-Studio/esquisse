@@ -28,6 +28,7 @@ import fr.pilmil.esquisse.engine.BrushDynamics
 import fr.pilmil.esquisse.engine.BrushOverrides
 import fr.pilmil.esquisse.engine.BrushTipBitmap
 import fr.pilmil.esquisse.engine.CloneSourceMode
+import fr.pilmil.esquisse.engine.GridSnap
 import fr.pilmil.esquisse.engine.DeviceClass
 import fr.pilmil.esquisse.engine.DeviceClassifier
 import fr.pilmil.esquisse.engine.DeviceProfile
@@ -199,7 +200,49 @@ class EsquisseCanvasView(
     /** Non nul avec le tampon de clonage : l'appui long pose la source au lieu de prélever une couleur. */
     @Volatile var cloneSource: CloneSourceMode? = null
     var onCloneSourceSet: (rc: Int) -> Unit = {}
-    private val registeredTips = HashSet<Int>()
+
+    /** Dernière source acceptée par le moteur : point et réglage (thread GL). */
+    private var clonePoint: FloatArray? = null
+    private var cloneMode = CloneSourceMode(CloneSourceMode.ACTIVE_LAYER, aligned = true)
+
+    /** Pointes déjà données au moteur ; un identifiant libéré peut resservir pour une autre pointe. */
+    private val registeredTips = HashMap<Int, BrushTipBitmap>()
+
+    /** Aimantation à la grille, renvoyée au moteur après chaque initialisation. */
+    @Volatile
+    var gridSnap: GridSnap = GridSnap()
+        private set
+
+    fun applyGridSnap(snap: GridSnap) {
+        if (snap == gridSnap) return
+        gridSnap = snap
+        runOnEngine { it.setGridSnap(gridSnap) }
+    }
+
+    /** Change le calque ou le mode aligné (null : inchangé) sans reposer la source ; sans source posée, ne fait rien. */
+    fun reapplyCloneSource(layerId: Int? = null, aligned: Boolean? = null, onResult: (rc: Int) -> Unit = {}) {
+        runOnEngine { e ->
+            val p = clonePoint ?: return@runOnEngine
+            val rc = setCloneSource(e, p[0], p[1], CloneSourceMode(layerId ?: cloneMode.layerId, aligned ?: cloneMode.aligned))
+            post { onResult(rc) }
+        }
+    }
+
+    private fun setCloneSource(e: EsquisseEngine, x: Float, y: Float, mode: CloneSourceMode): Int {
+        val rc = e.cloneSetSource(x, y, mode.layerId, mode.aligned)
+        if (rc >= 0) {
+            clonePoint = floatArrayOf(x, y)
+            cloneMode = mode
+        }
+        return rc
+    }
+
+    fun clearCloneSource() {
+        runOnEngine { e ->
+            clonePoint = null
+            e.cloneClearSource()
+        }
+    }
     var eraserBrushType: Int = EsquisseConstants.BRUSH_ERASER
     var brushRadiusPx: Float = 16f
     var brushOpacity: Float = 0.95f
@@ -608,7 +651,7 @@ class EsquisseCanvasView(
                 val clone = cloneSource
                 if (clone != null) {
                     runOnEngine { e ->
-                        val rc = e.cloneSetSource(c.x, c.y, clone.layerId, clone.aligned)
+                        val rc = setCloneSource(e, c.x, c.y, clone)
                         post { onCloneSourceSet(rc) }
                     }
                     return
@@ -815,6 +858,7 @@ class EsquisseCanvasView(
             applyPerfProfile()
             if (engine.glInit() == EsquisseConstants.ES_OK) {
                 glInitialized = true
+                engine.setGridSnap(gridSnap)
                 engineSetup?.invoke(engine)
                 // Après glInit : la reprise éventuelle de traits du journal est faite.
                 refreshHistoryState()
@@ -1100,8 +1144,8 @@ class EsquisseCanvasView(
         val dynamics = batch.brushDynamics
         if (dynamics != null) {
             batch.brushTip?.let { tip ->
-                if (tip.id !in registeredTips && engine.brushTipRegister(tip.id, tip.alpha, tip.width, tip.height) >= 0) {
-                    registeredTips.add(tip.id)
+                if (registeredTips[tip.id] !== tip && engine.brushTipRegister(tip.id, tip.alpha, tip.width, tip.height) >= 0) {
+                    registeredTips[tip.id] = tip
                 }
             }
             engine.strokeBeginDynamics(

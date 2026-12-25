@@ -1,6 +1,7 @@
 package fr.pilmil.esquisse.atelier
 
 import android.content.Context
+import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -8,14 +9,21 @@ import androidx.compose.runtime.setValue
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
 import fr.pilmil.esquisse.engine.AdjustV2
+import fr.pilmil.esquisse.engine.CloneSourceMode
 import fr.pilmil.esquisse.engine.EngineExtras
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.engine.EsquisseEngine
 import fr.pilmil.esquisse.engine.EsquisseFiles
+import fr.pilmil.esquisse.engine.LiquifyMode
 import fr.pilmil.esquisse.engine.TextLayerInfo
+import fr.pilmil.esquisse.engine.TileableMode
 import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.library.LibraryRepository
+import fr.pilmil.esquisse.prefs.FontCatalog
+import fr.pilmil.esquisse.prefs.FontImportResult
+import fr.pilmil.esquisse.prefs.ImportedFont
 import java.io.File
+import java.io.InputStream
 import kotlin.concurrent.thread
 
 /** Ce qu'est un calque pour les réglages et le texte. */
@@ -38,7 +46,21 @@ class StudioOps(
         private set
     var cloneSourceSet by mutableStateOf(false)
         private set
-    var tileablePreview by mutableStateOf(false)
+
+    /** Calque choisi pour la source : `CloneSourceMode.ACTIVE_LAYER`, `VISIBLE_COMPOSITE` ou un identifiant. */
+    var cloneLayerId by mutableStateOf(CloneSourceMode.ACTIVE_LAYER)
+        private set
+
+    var tileableMode by mutableStateOf(TileableMode.OFF)
+        private set
+    val tileablePreview: Boolean get() = tileableMode != TileableMode.OFF
+
+    /** Session de fluidité ouverte : le mode Reconstruire peut revenir à l'état du calque à son ouverture. */
+    var liquifySessionActive by mutableStateOf(false)
+        private set
+
+    /** Faux quand le calque est trop lourd pour garder sa référence en mémoire : le mode Reconstruire est sans effet. */
+    var liquifyCanReconstruct by mutableStateOf(false)
         private set
 
     /** Un aperçu de réglage est affiché sur le calque actif. */
@@ -118,40 +140,99 @@ class StudioOps(
 
     // ---- Calques texte ----
 
-    /** Copie la police livrée dans `fonts/` du dossier du document (le moteur l'y relit à chaque rendu). */
-    private fun ensureFont(fontId: String): Boolean {
-        val target = File(File(feuillet.dir, "fonts"), fontId)
-        if (target.isFile && target.length() > 0L) return true
-        return runCatching {
-            target.parentFile?.mkdirs()
-            context.assets.open("fonts/$fontId").use { input -> target.outputStream().use { input.copyTo(it) } }
-            true
-        }.getOrDefault(false)
+    /** Polices importées par l'utilisateur, communes à tous les feuillets. */
+    val fonts: FontCatalog by lazy { FontCatalog(File(context.filesDir, FontCatalog.DIR_NAME)) }
+
+    /** Importe une police choisie avec le sélecteur système, hors du thread principal ; [onResult] revient dessus. */
+    fun importFont(uri: Uri, onResult: (FontImportResult) -> Unit) {
+        thread(name = "esquisse-font") {
+            val result = fonts.importFromUri(context, uri)
+            view.post { onResult(result) }
+        }
     }
+
+    fun listFonts(onResult: (List<ImportedFont>) -> Unit) {
+        thread(name = "esquisse-font") {
+            val found = fonts.list()
+            view.post { onResult(found) }
+        }
+    }
+
+    /** Retire une police du catalogue ; les feuillets qui s'en servent gardent leur copie. */
+    fun deleteFont(id: String, onResult: (Boolean) -> Unit = {}) {
+        thread(name = "esquisse-font") {
+            val deleted = fonts.delete(id)
+            view.post { onResult(deleted) }
+        }
+    }
+
+    /**
+     * Copie la police (importée ou livrée) dans `fonts/` du dossier du document, où le moteur la relit à chaque rendu.
+     * Une copie déjà présente suffit : le feuillet reste modifiable après le retrait de la police du catalogue.
+     */
+    private fun ensureFont(fontId: String): File? =
+        FontCatalog.copyInto(File(feuillet.dir, "fonts"), fontId) { openFont(fontId) }
+
+    private fun openFont(fontId: String): InputStream =
+        fonts.find(fontId)?.file?.inputStream() ?: context.assets.open("fonts/$fontId")
+
+    /** Lit [prepare] sur un thread de travail puis appelle [use] sur le thread principal ; un échec est signalé. */
+    private fun <T : Any> withFont(prepare: () -> T?, use: (T) -> Unit) {
+        thread(name = "esquisse-font") {
+            val ready = runCatching(prepare).getOrNull()
+            view.post { if (ready != null) use(ready) else ctl.reportError(EsquisseConstants.ES_ERR_IO) }
+        }
+    }
+
+    /** Octets d'une police importée ou livrée, pour un texte rendu directement dans les pixels. */
+    internal fun withFontBytes(fontId: String, use: (ByteArray) -> Unit) =
+        withFont({ openFont(fontId).use { it.readBytes() } }, use)
 
     fun addTextLayer(info: TextLayerInfo) {
         val active = ctl.activeLayerId
-        thread(name = "esquisse-font") {
-            if (!ensureFont(info.fontId)) {
-                view.post { ctl.reportError(EsquisseConstants.ES_ERR_IO) }
-                return@thread
-            }
-            view.post {
-                ctl.engineOp { e ->
-                    val spot = LayerListModel.insertionAbove(e.nodes(), active).spot
-                    e.textLayerAdd(spot.parentId, spot.index, info)
-                }
+        withFont({ ensureFont(info.fontId) }) {
+            ctl.engineOp { e ->
+                val spot = LayerListModel.insertionAbove(e.nodes(), active).spot
+                e.textLayerAdd(spot.parentId, spot.index, info)
             }
         }
     }
 
     fun updateTextLayer(id: Int, info: TextLayerInfo) {
-        thread(name = "esquisse-font") {
-            if (!ensureFont(info.fontId)) {
-                view.post { ctl.reportError(EsquisseConstants.ES_ERR_IO) }
-                return@thread
-            }
-            view.post { ctl.engineOp { it.textLayerUpdate(id, info) } }
+        withFont({ ensureFont(info.fontId) }) { ctl.engineOp { it.textLayerUpdate(id, info) } }
+    }
+
+    // ---- Fluidité ----
+
+    /** Ouverture de l'outil : l'état du calque actif devient la référence du mode Reconstruire. */
+    fun beginLiquifySession() {
+        liquifySessionActive = true
+        view.runOnEngine { ensureLiquifySession(it) }
+    }
+
+    /** Fermeture de l'outil : libère la référence. */
+    fun endLiquifySession() {
+        if (!liquifySessionActive) return
+        liquifySessionActive = false
+        liquifyCanReconstruct = false
+        view.runOnEngine { it.liquifyEndSession() }
+    }
+
+    /** Le moteur perd la référence en changeant de calque ou en annulant : elle est reprise avant le trait suivant. */
+    private fun ensureLiquifySession(e: EsquisseEngine) {
+        if (e.liquifySessionCurrent) return
+        val ok = e.liquifyBeginSession() == EsquisseConstants.ES_OK
+        view.post { liquifyCanReconstruct = ok && liquifySessionActive }
+    }
+
+    /** [mode] : code d'un [LiquifyMode]. Hors session, Reconstruire ne ferait rien : l'appel est ignoré. */
+    internal fun liquifyStroke(mode: Int, radiusPx: Float, strength: Float, xy: FloatArray, nPoints: Int) {
+        val known = LiquifyMode.fromCode(mode) ?: return ctl.reportError(EsquisseConstants.ES_ERR_ARGUMENT)
+        val inSession = liquifySessionActive
+        if (known.needsSession && !inSession) return
+        ctl.engineOp { e ->
+            if (inSession) ensureLiquifySession(e)
+            e.liquifyStroke(mode, radiusPx, strength, xy, nPoints)
         }
     }
 
@@ -165,6 +246,22 @@ class StudioOps(
 
     fun updateCloneAligned(aligned: Boolean) {
         cloneAligned = aligned
+        reapplyCloneSource(aligned = aligned)
+    }
+
+    /** [layerId] : voir [CloneSourceMode] ; un calque absent de l'arbre revient au calque actif. */
+    fun selectCloneLayer(layerId: Int) {
+        cloneLayerId = CloneSourceMode.resolveLayerId(layerId, ctl.nodes.map { it.id })
+        reapplyCloneSource(layerId = cloneLayerId)
+    }
+
+    /** Réglage à donner à `EsquisseCanvasView.cloneSource`. */
+    fun cloneSourceMode(): CloneSourceMode =
+        CloneSourceMode(CloneSourceMode.resolveLayerId(cloneLayerId, ctl.nodes.map { it.id }), cloneAligned)
+
+    /** Une source déjà posée garde son point et prend le nouveau réglage. */
+    private fun reapplyCloneSource(layerId: Int? = null, aligned: Boolean? = null) {
+        if (cloneSourceSet) view.reapplyCloneSource(layerId, aligned) { rc -> if (rc < 0) ctl.reportError(rc) }
     }
 
     /** Retour du moteur après l'appui long qui pose la source. */
@@ -179,14 +276,16 @@ class StudioOps(
 
     fun clearCloneSource() {
         cloneSourceSet = false
-        view.runOnEngine { it.cloneClearSource() }
+        view.clearCloneSource()
     }
 
     // ---- Aperçu motif raccordable ----
 
-    fun updateTileablePreview(enabled: Boolean) {
-        tileablePreview = enabled
-        ctl.engineOp { it.setTileablePreview(enabled) }
+    fun updateTileablePreview(enabled: Boolean) = selectTileableMode(TileableMode.of(enabled))
+
+    fun selectTileableMode(mode: TileableMode) {
+        tileableMode = mode
+        ctl.engineOp { it.setTileablePreview(mode) }
     }
 
     // ---- Toile ----

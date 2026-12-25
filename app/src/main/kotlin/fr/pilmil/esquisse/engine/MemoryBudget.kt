@@ -3,6 +3,9 @@ package fr.pilmil.esquisse.engine
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Debug
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -112,6 +115,22 @@ object MemoryBudget {
             fallbackHeight = screenHeightPx,
             tier = RamTier.forDevice(memInfo.totalMem, deviceClass),
         )
+    }
+
+    /**
+     * Budget de la session, recalculé quand la classe de l'appareil est connue. Seul un nouveau feuillet doit suivre
+     * la nouvelle valeur : la toile ouverte garde le budget de sa création. Le palier 2 Go reste à [MAX_BUDGET_BYTES]
+     * quelle que soit la classe (voir [RamTier.forDevice]).
+     */
+    fun sessionBudgetFlow(
+        context: Context,
+        screenWidthPx: Int = FALLBACK_CANVAS_WIDTH,
+        screenHeightPx: Int = FALLBACK_CANVAS_HEIGHT,
+    ): Flow<MemoryBudgetResult> {
+        val app = context.applicationContext
+        return DeviceProfile.resolvedClassFlow
+            .map { measureAndCalculate(app, screenWidthPx, screenHeightPx, it) }
+            .distinctUntilChanged()
     }
 
     /**
