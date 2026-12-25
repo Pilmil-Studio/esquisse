@@ -3286,7 +3286,7 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     if (maskSurfaceLive_ && (!maskStroke || carrier != activeLayerId_)) {
         leaveMaskSurface();
     }
-    if (isDirect || maskStroke) {
+    if (isDirect || maskStroke || brush == ES_BRUSH_CLONE) {
         // Garantit que tileStore_ contient l'état exact d'avant le trait (annulation provisoire) ; en cible Masque,
         // la texture active recevra le masque : plus rien ne doit rester à y relire.
         flushAndCollectReadbacks();
