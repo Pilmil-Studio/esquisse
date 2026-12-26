@@ -221,7 +221,8 @@ def test_17_reglages_image_motifs_clonage(a: Appareil):
     a.taper("layer_more", par="desc", index=0)
     adj = a.defiler_jusqua("adjust_title", max_essais=5)
     a.toucher(*adj.centre)
-    a.attendre_element("adjust_section_basic", par="texte", delai=5)
+    # Le panneau se déplie sous le bouton, hors de la zone visible.
+    a.defiler_jusqua("adjust_section_basic", max_essais=5)
     for sec in ("adjust_section_curves", "adjust_section_blur", "adjust_section_detail", "adjust_section_basic"):
         a.taper_si_present(sec, par="texte")
     a.taper_si_present("adjust_done", par="texte") or a.taper_si_present("adjust_apply", par="texte")
