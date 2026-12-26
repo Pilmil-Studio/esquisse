@@ -393,7 +393,7 @@ class ProofVerifierTest {
             extraReceipts = listOf(badOts),
             runLevel2Replay = false,
         )
-        assertEquals(ProvenanceVerdict.TAMPERED_CONTENT, badExtra.verdict)
+        assertEquals(ProvenanceVerdict.INVALID_RECEIPT, badExtra.verdict)
         assertFalse(badExtra.timestampReceipts.last().valid)
     }
 

@@ -377,6 +377,9 @@ class ProofVerifier(
                 envelopeJson = pngInfo.proofJson
             }
         } else if (isZip) {
+            if (artifactFile.length() > MAX_ZIP_TOTAL_BYTES) {
+                return VerificationReport(ProvenanceVerdict.INVALID_FORMAT, "Archive trop volumineuse")
+            }
             val zipBytes = runCatching { artifactFile.readBytes() }.getOrNull()
                 ?: return VerificationReport(ProvenanceVerdict.INVALID_FORMAT, "Lecture archive impossible")
             val parsedBundle = readProofZipSafely(zipBytes)
@@ -400,6 +403,9 @@ class ProofVerifier(
         if (companionProofFile != null) {
             if (!companionProofFile.isFile) {
                 return VerificationReport(ProvenanceVerdict.INVALID_FORMAT, "Preuve séparée introuvable")
+            }
+            if (companionProofFile.length() > MAX_ZIP_TOTAL_BYTES) {
+                return VerificationReport(ProvenanceVerdict.INVALID_FORMAT, "Preuve séparée trop volumineuse")
             }
             val compBytes = runCatching { companionProofFile.readBytes() }.getOrNull()
                 ?: return VerificationReport(ProvenanceVerdict.INVALID_FORMAT, "Lecture preuve séparée impossible")
@@ -530,6 +536,7 @@ class ProofVerifier(
 
         if (pngInfo != null) {
             val expArt = (artMap?.get("artifact_sha256") as? String)?.lowercase(Locale.ROOT).orEmpty()
+            if (expArt.isEmpty() && expPixels.isEmpty()) exactFailed = true
             if (expArt.isNotEmpty() && pngInfo.artifactSha256 != expArt) exactFailed = true
             if (expPixels.isNotEmpty() && pngInfo.canonicalPixelsSha256 != expPixels) exactFailed = true
             if (expPhash != null && expDhash != null) {
@@ -540,6 +547,7 @@ class ProofVerifier(
             }
         } else if (oraInfo != null) {
             val expOra = (artMap?.get("ora_entries_sha256") as? String)?.lowercase(Locale.ROOT).orEmpty()
+            if (expOra.isEmpty() && expPixels.isEmpty()) exactFailed = true
             if (expOra.isNotEmpty() && oraInfo.oraEntriesSha256 != expOra) exactFailed = true
             if (expPixels.isNotEmpty() && oraInfo.canonicalPixelsSha256 != expPixels) exactFailed = true
         } else if (isImageFile) {
@@ -626,7 +634,7 @@ class ProofVerifier(
                 finalReason = "L'identité attendue ne correspond pas à la signature"
             }
             invalidReceiptReason != null -> {
-                finalVerdict = ProvenanceVerdict.TAMPERED_CONTENT
+                finalVerdict = ProvenanceVerdict.INVALID_RECEIPT
                 finalReason = invalidReceiptReason
             }
             replayVerdict != null &&
@@ -758,11 +766,17 @@ class ProofVerifier(
                         val payload = EcDsaEncoding.base64UrlDecodeOrNull(payloadB64) ?: continue
                         val sig = EcDsaEncoding.base64UrlDecodeOrNull(sigB64) ?: continue
                         if (AndroidKeystoreSigner.verifyEs256(cSpki, sig, ProvenanceDomains.KEY_REVOKE, payload)) {
-                            val payloadStr = payload.toString(Charsets.UTF_8).lowercase(Locale.ROOT)
+                            val payloadStr = payload.toString(Charsets.UTF_8)
                             val payloadJson = SimpleJson.parseObjectOrNull(payloadStr)
-                            val targetFp = (payloadJson?.get("revoked_device_fingerprint_sha256") as? String)
-                                ?: (payloadJson?.get("device_fingerprint_sha256") as? String)
-                            if (targetFp == deviceFpHex || (targetFp == null && payloadStr.contains(deviceFpHex))) {
+                            val matchesDevice = if (payloadJson != null) {
+                                val targetFp = ((payloadJson["revoked_device_fingerprint_sha256"] as? String)
+                                    ?: (payloadJson["device_fingerprint_sha256"] as? String))
+                                    ?.lowercase(Locale.ROOT)
+                                targetFp == deviceFpHex
+                            } else {
+                                payloadStr.lowercase(Locale.ROOT).startsWith("revoke:$deviceFpHex")
+                            }
+                            if (matchesDevice) {
                                 return KeyTrustEvaluation(
                                     status = KeyTrustStatus.REVOKED,
                                     shortId = masterShortId ?: deviceShortId,
@@ -807,7 +821,9 @@ class ProofVerifier(
                     AndroidKeystoreSigner.verifyEs256(cSpki, rotSig, ProvenanceDomains.KEY_ROTATE, rotPayload)
                 ) {
                     val newFp = AndroidKeystoreSigner.sha256Hex(newSpki)
-                    if (newFp == deviceFpHex || (masterFpHex != null && newFp == masterFpHex)) {
+                    if (TrustedKeysStore.rotationPayloadBindsNewKey(rotPayload, cFp, newFp) &&
+                        (newFp == deviceFpHex || (masterFpHex != null && newFp == masterFpHex))
+                    ) {
                         status = KeyTrustStatus.TRUSTED_ROTATED
                         rotatedFrom = ShortKeyId.fromFingerprintHex(cFp)
                         if (cArtist != null && artistName == null) artistName = cArtist

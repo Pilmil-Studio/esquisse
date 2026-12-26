@@ -138,6 +138,7 @@
     <string name="prov_verdict_untrusted_key">Valid signature — artist key not yet confirmed</string>
     <string name="prov_verdict_key_revoked">Revoked artist device key</string>
     <string name="prov_verdict_invalid_signature">Invalid cryptographic signature</string>
+    <string name="prov_verdict_invalid_receipt">Invalid timestamp receipt</string>
     <string name="prov_verdict_tampered_content">Modified content or broken proof</string>
     <string name="prov_verdict_invalid_format">Unreadable file or invalid proof format</string>
     <string name="prov_verdict_no_proof_found">No authenticity proof found in this file</string>

@@ -86,9 +86,16 @@ class SecureEnclaveSigner(
     private var cachedBacking: ProvenanceKeyBacking = ProvenanceKeyBacking.SOFTWARE
 
     fun getOrCreateKey(): SecKeyRef? {
-        findExistingKey()?.let { return it }
+        findExistingKey(onlySecureEnclave = true)?.let {
+            cachedBacking = ProvenanceKeyBacking.SECURE_ENCLAVE
+            return it
+        }
+        findExistingKey(onlySecureEnclave = false)?.let {
+            cachedBacking = ProvenanceKeyBacking.SOFTWARE
+            return it
+        }
         createKey(useSecureEnclave = true)?.let {
-            cachedBacking = ProvenanceKeyBacking.STRONGBOX
+            cachedBacking = ProvenanceKeyBacking.SECURE_ENCLAVE
             return it
         }
         createKey(useSecureEnclave = false)?.let {
@@ -100,41 +107,49 @@ class SecureEnclaveSigner(
 
     fun exportPublicKeySpkiDer(): ByteArray? {
         val priv = getOrCreateKey() ?: return null
-        val pub = SecKeyCopyPublicKey(priv) ?: return null
         return try {
-            val rawRef = SecKeyCopyExternalRepresentation(pub, null) ?: return null
+            val pub = SecKeyCopyPublicKey(priv) ?: return null
             try {
-                val len = CFDataGetLength(rawRef).toInt()
-                val ptr = CFDataGetBytePtr(rawRef) ?: return null
-                // Point X9.63 non compressé attendu : 0x04 || X(32) || Y(32) = 65 octets.
-                if (len != 65 || ptr[0].toInt() != 0x04) return null
-                val spki = ByteArray(P256_SPKI_PREFIX.size + len)
-                P256_SPKI_PREFIX.copyInto(spki, 0)
-                for (i in 0 until len) {
-                    spki[P256_SPKI_PREFIX.size + i] = ptr[i].toByte()
+                val rawRef = SecKeyCopyExternalRepresentation(pub, null) ?: return null
+                try {
+                    val len = CFDataGetLength(rawRef).toInt()
+                    val ptr = CFDataGetBytePtr(rawRef) ?: return null
+                    // Point X9.63 non compressé attendu : 0x04 || X(32) || Y(32) = 65 octets.
+                    if (len != 65 || ptr[0].toInt() != 0x04) return null
+                    val spki = ByteArray(P256_SPKI_PREFIX.size + len)
+                    P256_SPKI_PREFIX.copyInto(spki, 0)
+                    for (i in 0 until len) {
+                        spki[P256_SPKI_PREFIX.size + i] = ptr[i].toByte()
+                    }
+                    spki
+                } finally {
+                    CFRelease(rawRef)
                 }
-                spki
             } finally {
-                CFRelease(rawRef)
+                CFRelease(pub)
             }
         } finally {
-            CFRelease(pub)
+            CFRelease(priv)
         }
     }
 
     fun signManifest(manifestUtf8: ByteArray): IosSignatureResult? {
         val priv = getOrCreateKey() ?: return null
-        val spki = exportPublicKeySpkiDer() ?: return null
-        val message = ByteArray(ProvenanceDomains.SIGNATURE.size + manifestUtf8.size)
-        ProvenanceDomains.SIGNATURE.copyInto(message, 0)
-        manifestUtf8.copyInto(message, ProvenanceDomains.SIGNATURE.size)
-        val der = signRaw(priv, message) ?: return null
-        val p1363 = EcDsaEncoding.derToP1363OrNull(der) ?: return null
-        return IosSignatureResult(
-            signatureP1363 = p1363,
-            publicKeySpkiDer = spki,
-            backing = cachedBacking,
-        )
+        return try {
+            val spki = exportPublicKeySpkiDer() ?: return null
+            val message = ByteArray(ProvenanceDomains.SIGNATURE.size + manifestUtf8.size)
+            ProvenanceDomains.SIGNATURE.copyInto(message, 0)
+            manifestUtf8.copyInto(message, ProvenanceDomains.SIGNATURE.size)
+            val der = signRaw(priv, message) ?: return null
+            val p1363 = EcDsaEncoding.derToP1363OrNull(der) ?: return null
+            IosSignatureResult(
+                signatureP1363 = p1363,
+                publicKeySpkiDer = spki,
+                backing = cachedBacking,
+            )
+        } finally {
+            CFRelease(priv)
+        }
     }
 
     private fun signRaw(priv: SecKeyRef, message: ByteArray): ByteArray? = memScoped {
@@ -161,10 +176,10 @@ class SecureEnclaveSigner(
         }
     }
 
-    private fun findExistingKey(): SecKeyRef? = memScoped {
+    private fun findExistingKey(onlySecureEnclave: Boolean): SecKeyRef? = memScoped {
         val query = CFDictionaryCreateMutable(
             kCFAllocatorDefault,
-            5,
+            6,
             kCFTypeDictionaryKeyCallBacks.ptr,
             kCFTypeDictionaryValueCallBacks.ptr,
         ) ?: return@memScoped null
@@ -175,6 +190,9 @@ class SecureEnclaveSigner(
             CFDictionaryAddValue(query, kSecAttrApplicationTag, tagRef)
             CFDictionaryAddValue(query, kSecAttrKeyType, kSecAttrKeyTypeECSECPrimeRandom)
             CFDictionaryAddValue(query, kSecAttrKeyClass, kSecAttrKeyClassPrivate)
+            if (onlySecureEnclave) {
+                CFDictionaryAddValue(query, kSecAttrTokenID, kSecAttrTokenIDSecureEnclave)
+            }
             CFDictionaryAddValue(query, kSecReturnRef, kCFBooleanTrueRef())
             val out = alloc<CFTypeRefVar>()
             val status = SecItemCopyMatching(query, out.ptr)

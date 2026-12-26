@@ -138,6 +138,7 @@
     <string name="prov_verdict_untrusted_key">Signature valide — clé d\'artiste non confirmée</string>
     <string name="prov_verdict_key_revoked">Clé d\'appareil révoquée par l\'artiste</string>
     <string name="prov_verdict_invalid_signature">Signature cryptographique invalide</string>
+    <string name="prov_verdict_invalid_receipt">Reçu d\'horodatage invalide</string>
     <string name="prov_verdict_tampered_content">Contenu modifié ou preuve incohérente</string>
     <string name="prov_verdict_invalid_format">Fichier illisible ou format de preuve invalide</string>
     <string name="prov_verdict_no_proof_found">Aucune preuve d\'authenticité détectée</string>

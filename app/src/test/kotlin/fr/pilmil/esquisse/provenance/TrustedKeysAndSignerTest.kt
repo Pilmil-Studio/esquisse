@@ -110,4 +110,34 @@ class TrustedKeysAndSignerTest {
         val entry = store.importKeyCardJson(cardWithForgedRev.toJson()).getOrThrow()
         assertFalse(entry.revoked)
     }
+
+    @Test
+    fun rotationRejectsSubstitutedPublicKey() {
+        val store = TrustedKeysStore(File(tempFolder.root, "trusted_keys_rot.json"))
+        val oldSigner = SoftwareEcdsaP256Signer.generate()
+        val legitNew = SoftwareEcdsaP256Signer.generate()
+        val attacker = SoftwareEcdsaP256Signer.generate()
+
+        val legitRotation = AndroidKeystoreSigner.buildSignedRotation(
+            oldSigner = oldSigner,
+            newPublicKeySpki = legitNew.ensurePublicKeySpki(),
+            utcIso = "2026-12-26T00:00:00Z",
+        )
+        val substitutedRotation = legitRotation.copy(
+            newPublicKeySpkiB64 = EcDsaEncoding.base64UrlEncode(attacker.ensurePublicKeySpki()),
+        )
+        val forgedCard = AndroidKeystoreSigner.buildKeyCard(
+            signer = oldSigner,
+            artistName = "Alice",
+            rotation = substitutedRotation,
+        )
+        assertEquals(
+            null,
+            TrustedKeysStore.verifyRotationTargetOnCard(forgedCard, oldSigner.ensurePublicKeySpki()),
+        )
+        assertEquals(
+            KeyTrustStatus.NONE,
+            store.evaluateKey(attacker.keyFingerprintSha256Hex(), extraKeyCards = listOf(forgedCard)).status,
+        )
+    }
 }

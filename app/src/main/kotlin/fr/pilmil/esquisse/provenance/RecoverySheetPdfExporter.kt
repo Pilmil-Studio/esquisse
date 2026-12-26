@@ -341,7 +341,16 @@ class RecoverySheetPdfExporter {
         canvas.drawText(content.labels.publicIdentityHeader, textLeft, ty, labelPaint)
         ty += 16f
         if (content.artistName.isNotBlank()) {
-            canvas.drawText(content.artistName, textLeft, ty, valuePaint)
+            val maxArtistWidth = (qrLeft - 14f - textLeft).coerceAtLeast(60f)
+            val drawnArtistName = if (valuePaint.measureText(content.artistName) <= maxArtistWidth) {
+                content.artistName
+            } else {
+                val ellipsis = "…"
+                val avail = (maxArtistWidth - valuePaint.measureText(ellipsis)).coerceAtLeast(0f)
+                val count = valuePaint.breakText(content.artistName, true, avail, null)
+                content.artistName.take(count).trimEnd() + ellipsis
+            }
+            canvas.drawText(drawnArtistName, textLeft, ty, valuePaint)
             ty += 18f
         }
         canvas.drawText(content.labels.shortIdLabel, textLeft, ty, fpPaint)

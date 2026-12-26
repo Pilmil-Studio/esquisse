@@ -198,13 +198,35 @@ class TrustedKeysStore(
             return card.revoked
         }
 
+        fun rotationPayloadBindsNewKey(payloadBytes: ByteArray, oldFpHex: String, newFpHex: String): Boolean {
+            val oldNorm = oldFpHex.lowercase()
+            val newNorm = newFpHex.lowercase()
+            val text = payloadBytes.toString(Charsets.UTF_8).trim()
+            val obj = SimpleJson.parseObjectOrNull(text)
+            if (obj != null) {
+                val declaredNew = ((obj["new_fingerprint_sha256"] as? String)
+                    ?: (obj["new_key_fingerprint_sha256"] as? String))
+                    ?.lowercase()
+                if (declaredNew != newNorm) return false
+                val declaredOld = (obj["old_fingerprint_sha256"] as? String)?.lowercase()
+                return declaredOld == null || declaredOld == oldNorm
+            }
+            val parts = text.lowercase().split(':')
+            if (parts.firstOrNull() != "rotate") return false
+            return (parts.getOrNull(1) == oldNorm && parts.getOrNull(2) == newNorm) ||
+                parts.getOrNull(1) == newNorm
+        }
+
         fun verifyRotationTargetOnCard(card: ProvenanceKeyCard, oldSpkiBytes: ByteArray): String? {
             val rot = card.rotation ?: return null
             val newSpki = EcDsaEncoding.base64UrlDecodeOrNull(rot.newPublicKeySpkiB64) ?: return null
             val payload = EcDsaEncoding.base64UrlDecodeOrNull(rot.payloadUtf8B64) ?: return null
             val sig = EcDsaEncoding.base64UrlDecodeOrNull(rot.sigB64) ?: return null
             val ok = AndroidKeystoreSigner.verifyEs256(oldSpkiBytes, sig, ProvenanceDomains.KEY_ROTATE, payload)
-            return if (ok) AndroidKeystoreSigner.sha256Hex(newSpki) else null
+            if (!ok) return null
+            val oldFp = AndroidKeystoreSigner.sha256Hex(oldSpkiBytes)
+            val newFp = AndroidKeystoreSigner.sha256Hex(newSpki)
+            return if (rotationPayloadBindsNewKey(payload, oldFp, newFp)) newFp else null
         }
     }
 }

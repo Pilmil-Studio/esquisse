@@ -2750,6 +2750,8 @@ private fun verdictPresentation(
         Triple(Icons.Default.Warning, palette.danger, stringResource(R.string.prov_verdict_key_revoked))
     ProvenanceVerdict.INVALID_SIGNATURE ->
         Triple(Icons.Default.Warning, palette.danger, stringResource(R.string.prov_verdict_invalid_signature))
+    ProvenanceVerdict.INVALID_RECEIPT ->
+        Triple(Icons.Default.Warning, palette.danger, stringResource(R.string.prov_verdict_invalid_receipt))
     ProvenanceVerdict.TAMPERED_CONTENT ->
         Triple(Icons.Default.Warning, palette.danger, stringResource(R.string.prov_verdict_tampered_content))
     ProvenanceVerdict.INVALID_FORMAT ->
