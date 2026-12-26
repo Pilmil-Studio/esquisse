@@ -271,6 +271,8 @@ Le Carnet vise le plafond de 200 Mio PSS déjà défini pour la tablette témoin
 
 ### Pistes à valider avec des utilisateurs
 
+- [ ] **Formats de toile et adaptation à l’écran.** Compléter les préréglages portrait écran, carré, A4 et les dimensions personnalisées avec des profils téléphone et tablette en portrait et paysage, ainsi qu’A5, A4, A3 et affiche. Pour l’impression, choisir les dimensions en mm et la résolution, afficher la taille en pixels et la capacité estimée avant création, puis vérifier les dimensions physiques du PDF. Pour l’écran, choisir un ratio et une taille en pixels. Tester le même feuillet sur téléphone et tablette, en portrait et paysage, avec conservation du cadrage et accès aux outils. Valider le budget mémoire et l’export en flux des grandes affiches sur les profils compatibles.
+
 - **Reprise de projet.** Prototyper un historique des brosses et couleurs propre au feuillet et un panneau de références locales avec pipette. Tester la reprise d’une illustration après plusieurs jours. [Demandes Krita Artists](https://krita-artists.org/t/brush-colour-history-that-saves-to-the-kra-file/117009) · [Demandes Procreate](https://www.reddit.com/r/ProCreate/comments/1ddd402) · [Références dans Infinite Painter](https://docs.infinitestudio.art/painter/projects/?lang=en)
 - **Encrage hybride.** Évaluer des formes et traits rééditables par poignées, avec remplissage guidé par le calque d’encrage. Vérifier sur un dessin complet que les corrections et l’export SVG préservent les formes prises en charge à un coût mémoire borné. [Calques vectoriels dans Clip Studio Paint](https://www.clipstudio.net/en/design/features-resources/) · [Demandes Procreate](https://www.reddit.com/r/ProCreate/comments/1lds1dm)
 
