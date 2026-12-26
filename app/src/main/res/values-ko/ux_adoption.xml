@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="demo_carnet_title">첫 번째 노트</string>
+    <string name="demo_feuillet_title">샘플 시트</string>
+    <string name="demo_layer_colors">색상</string>
+    <string name="demo_layer_sketch">스케치</string>
+    <string name="demo_layer_ink">잉크</string>
+    <string name="external_import_title">가져온 이미지</string>
+    <string name="about_copy_diagnostics">기술 정보 복사</string>
+    <string name="about_diagnostics_copied">기술 정보를 복사했습니다</string>
+</resources>

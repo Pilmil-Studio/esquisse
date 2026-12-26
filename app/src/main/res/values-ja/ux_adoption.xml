@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="demo_carnet_title">最初のノート</string>
+    <string name="demo_feuillet_title">サンプルシート</string>
+    <string name="demo_layer_colors">カラー</string>
+    <string name="demo_layer_sketch">下書き</string>
+    <string name="demo_layer_ink">ペン入れ</string>
+    <string name="external_import_title">取り込み画像</string>
+    <string name="about_copy_diagnostics">技術情報をコピー</string>
+    <string name="about_diagnostics_copied">技術情報をコピーしました</string>
+</resources>
