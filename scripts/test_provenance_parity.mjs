@@ -283,6 +283,81 @@ try {
   assert.equal(cliRev.json.status, 'KEY_REVOKED');
   assert.equal(cliRev.exitCode, 1);
 
+  // 4b. Un autre appareil révoqué dont le champ JSON reason cite l'empreinte courante ne doit pas révoquer celui-ci
+  const otherDevFp = 'e'.repeat(64);
+  const revOtherJson = enc.encode(JSON.stringify({
+    version: 1,
+    master_fingerprint_sha256: master.fp,
+    revoked_device_fingerprint_sha256: otherDevFp,
+    reason: `replaced by ${device.fp}`,
+    revoked_utc: '2026-12-26T00:20:00Z',
+  }));
+  const revOtherSig = new Uint8Array(await crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    master.kp.privateKey,
+    new Uint8Array(Buffer.concat([Buffer.from('ESQUISSE-KEY-REVOKE-V1\0'), revOtherJson])),
+  ));
+  const revOtherCardPath = path.join(tmp, 'revoked_other.esqkey.json');
+  const revOtherCard = JSON.stringify({
+    artist_name: 'Léa',
+    public_key_spki_b64: V.base64UrlEncode(master.spki),
+    key_fingerprint_sha256: master.fp,
+    revoked_devices: [{ payload_utf8_b64: V.base64UrlEncode(revOtherJson), sig_b64: V.base64UrlEncode(revOtherSig) }],
+  });
+  fs.writeFileSync(revOtherCardPath, revOtherCard);
+  assert.equal((await V.verifyBundle({ mainBytes: signedPng, keyCardText: revOtherCard })).status, 'VERIFIED_EXACT');
+  const cliNotRev = runCli([signedPath, '--key', revOtherCardPath]);
+  assert.equal(cliNotRev.json.status, 'VERIFIED_EXACT');
+  assert.equal(cliNotRev.exitCode, 0);
+
+  // 4c. Rotation signée oldKey -> master substituée avec other.spki : rejetée des deux côtés
+  const oldArtist = await generateKeyPair();
+  const rotLegitPayload = enc.encode(`rotate:${oldArtist.fp}:${master.fp}:2026-12-26T00:00:00Z`);
+  const rotLegitSig = new Uint8Array(await crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    oldArtist.kp.privateKey,
+    new Uint8Array(Buffer.concat([Buffer.from('ESQUISSE-KEY-ROTATE-V1\0'), rotLegitPayload])),
+  ));
+  const rotLegitCard = JSON.stringify({
+    artist_name: 'Léa',
+    public_key_spki_b64: V.base64UrlEncode(oldArtist.spki),
+    key_fingerprint_sha256: oldArtist.fp,
+    rotation: {
+      new_public_key_spki_b64: V.base64UrlEncode(master.spki),
+      payload_utf8_b64: V.base64UrlEncode(rotLegitPayload),
+      sig_b64: V.base64UrlEncode(rotLegitSig),
+    },
+  });
+  const rotLegitCardPath = path.join(tmp, 'rot_legit.esqkey.json');
+  fs.writeFileSync(rotLegitCardPath, rotLegitCard);
+  assert.equal((await V.verifyBundle({ mainBytes: signedPng, keyCardText: rotLegitCard })).status, 'VERIFIED_EXACT');
+  const cliRotOk = runCli([signedPath, '--key', rotLegitCardPath]);
+  assert.equal(cliRotOk.json.status, 'VERIFIED_EXACT');
+  assert.equal(cliRotOk.exitCode, 0);
+
+  const rotForgedPayload = enc.encode(`rotate:${oldArtist.fp}:${other.fp}:2026-12-26T00:00:00Z`);
+  const rotForgedSig = new Uint8Array(await crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    oldArtist.kp.privateKey,
+    new Uint8Array(Buffer.concat([Buffer.from('ESQUISSE-KEY-ROTATE-V1\0'), rotForgedPayload])),
+  ));
+  const rotForgedCard = JSON.stringify({
+    artist_name: 'Léa',
+    public_key_spki_b64: V.base64UrlEncode(oldArtist.spki),
+    key_fingerprint_sha256: oldArtist.fp,
+    rotation: {
+      new_public_key_spki_b64: V.base64UrlEncode(master.spki),
+      payload_utf8_b64: V.base64UrlEncode(rotForgedPayload),
+      sig_b64: V.base64UrlEncode(rotForgedSig),
+    },
+  });
+  const rotForgedCardPath = path.join(tmp, 'rot_forged.esqkey.json');
+  fs.writeFileSync(rotForgedCardPath, rotForgedCard);
+  assert.equal((await V.verifyBundle({ mainBytes: signedPng, keyCardText: rotForgedCard })).status, 'VERIFIED_UNTRUSTED_KEY');
+  const cliRotBad = runCli([signedPath, '--key', rotForgedCardPath]);
+  assert.equal(cliRotBad.json.status, 'VERIFIED_UNTRUSTED_KEY');
+  assert.equal(cliRotBad.exitCode, 2);
+
   // 5. PNG altéré d'un pixel
   const badPx = px.slice();
   badPx[0] ^= 1;

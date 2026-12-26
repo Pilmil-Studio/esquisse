@@ -134,7 +134,7 @@ pre { margin: .5rem 0 0; padding: .75rem 1rem; border-radius: 10px; background: 
   min-height: 48px;
   padding: .5rem .75rem;
   border-radius: 10px;
-  border: 1px solid var(--pm-line);
+  border: 1px solid var(--pm-muted);
   background: var(--pm-bg);
   color: var(--pm-fg);
   font: inherit;
@@ -161,7 +161,7 @@ pre { margin: .5rem 0 0; padding: .75rem 1rem; border-radius: 10px; background: 
   cursor: pointer;
 }
 .ver-btn:hover { filter: brightness(1.06); }
-.ver-btn.ghost { background: transparent; color: var(--pm-fg); border-color: var(--pm-line); }
+.ver-btn.ghost { background: transparent; color: var(--pm-fg); border-color: var(--pm-muted); }
 .ver-btn.ghost:hover { border-color: var(--pm-fg); }
 
 .ver-results { margin-top: 1.5rem; }
@@ -193,7 +193,7 @@ pre { margin: .5rem 0 0; padding: .75rem 1rem; border-radius: 10px; background: 
   .kv-table th, .kv-table td { border-bottom: 0; padding: .1rem 0; }
 }
 
-.badge { display: inline-block; max-width: 100%; padding: .12rem .5rem; border-radius: 6px; font-weight: 700; font-size: .78rem; border: 1px solid currentColor; white-space: nowrap; overflow-wrap: normal; }
+.badge { display: inline-block; max-width: 100%; padding: .12rem .5rem; border-radius: 6px; font-weight: 700; font-size: .78rem; border: 1px solid currentColor; white-space: normal; overflow-wrap: anywhere; }
 .badge.ok { color: var(--ver-ok-fg); background: var(--ver-ok-bg); }
 .badge.warn { color: var(--ver-warn-fg); background: var(--ver-warn-bg); }
 .badge.err { color: var(--ver-err-fg); background: var(--ver-err-bg); }

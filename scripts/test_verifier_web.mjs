@@ -656,3 +656,106 @@ test('ESQKEY1 QR payload parsing extracts artist name and enforces fingerprint m
   assert.equal(V.parseQrKeyPayload(`ESQKEY1|id=ESQ-0000-0000-0000|fp=${master.fp}`), null);
   assert.equal(V.parseQrKeyPayload('ESQKEY1|fp=invalid'), null);
 });
+
+test('security regressions: rotation binding, perceptual mismatch, unbound content, invalid receipt, revoked override', async () => {
+  const oldArtist = await generateKeyPair();
+  const legitNew = await generateKeyPair();
+  const attacker = await generateKeyPair();
+  const px = makePatternPixels(32, 32);
+  const barePng = makePng(32, 32, px);
+  const bareInfo = await V.inspectPngBytes(barePng);
+
+  // 1. Rotation signée légitime oldArtist -> legitNew, substituée avec attacker.spki
+  const rotPayload = enc.encode(`rotate:${oldArtist.fp}:${legitNew.fp}:2026-12-26T00:00:00Z`);
+  const rotSig = new Uint8Array(await globalThis.crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    oldArtist.kp.privateKey,
+    new Uint8Array(Buffer.concat([Buffer.from('ESQUISSE-KEY-ROTATE-V1\0'), rotPayload])),
+  ));
+  const attackerSignedPng = makePng(32, 32, px, [pngChunk('esQp', Buffer.from((await signManifest(attacker.kp, attacker.spki, attacker.fp, {
+    schema: 'fr.pilmil.esquisse.proof.v1',
+    document_id: '00000000-0000-4000-8000-000000000020',
+    render: {
+      canonical_pixels_sha256: bareInfo.canonicalPixelsSha256,
+      perceptual_hashes: { phash_64: bareInfo.perceptual.phash64, dhash_64: bareInfo.perceptual.dhash64 },
+    },
+    artifact: { format: 'png', artifact_sha256: bareInfo.artifactSha256 },
+  })).envelopeJson, 'utf8'))]);
+  const forgedRotCard = JSON.stringify({
+    artist_name: 'Alice',
+    public_key_spki_b64: V.base64UrlEncode(oldArtist.spki),
+    key_fingerprint_sha256: oldArtist.fp,
+    rotation: {
+      new_public_key_spki_b64: V.base64UrlEncode(attacker.spki),
+      payload_utf8_b64: V.base64UrlEncode(rotPayload),
+      sig_b64: V.base64UrlEncode(rotSig),
+    },
+  });
+  assert.equal((await V.verifyBundle({ mainBytes: attackerSignedPng, keyCardText: forgedRotCard })).status, 'VERIFIED_UNTRUSTED_KEY');
+  const legitSignedPng = makePng(32, 32, px, [pngChunk('esQp', Buffer.from((await signManifest(legitNew.kp, legitNew.spki, legitNew.fp, {
+    schema: 'fr.pilmil.esquisse.proof.v1',
+    document_id: '00000000-0000-4000-8000-000000000021',
+    render: { canonical_pixels_sha256: bareInfo.canonicalPixelsSha256 },
+    artifact: { format: 'png', artifact_sha256: bareInfo.artifactSha256 },
+  })).envelopeJson, 'utf8'))]);
+  const legitRotCard = JSON.stringify({
+    artist_name: 'Alice',
+    public_key_spki_b64: V.base64UrlEncode(oldArtist.spki),
+    key_fingerprint_sha256: oldArtist.fp,
+    rotation: {
+      new_public_key_spki_b64: V.base64UrlEncode(legitNew.spki),
+      payload_utf8_b64: V.base64UrlEncode(rotPayload),
+      sig_b64: V.base64UrlEncode(rotSig),
+    },
+  });
+  assert.equal((await V.verifyBundle({ mainBytes: legitSignedPng, keyCardText: legitRotCard })).status, 'VERIFIED_EXACT');
+
+  // 2. Copie perceptuelle avec expectedFingerprint incompatible -> TAMPERED_CONTENT
+  const companion = (await signManifest(legitNew.kp, legitNew.spki, legitNew.fp, {
+    schema: 'fr.pilmil.esquisse.proof.v1',
+    document_id: '00000000-0000-4000-8000-000000000022',
+    render: {
+      canonical_pixels_sha256: '0'.repeat(64),
+      perceptual_hashes: { phash_64: bareInfo.perceptual.phash64, dhash_64: bareInfo.perceptual.dhash64 },
+    },
+    artifact: { format: 'png', artifact_sha256: '1'.repeat(64) },
+  })).envelopeJson;
+  const copyBadKey = await V.verifyBundle({
+    mainBytes: barePng,
+    companionBytes: enc.encode(companion),
+    expectedFingerprint: attacker.fp,
+  });
+  assert.equal(copyBadKey.status, 'TAMPERED_CONTENT');
+
+  // 3. Fichier binaire sans rapport + preuve ORA sans artifact_sha256 -> TAMPERED_CONTENT
+  const oraOnlyProof = (await signManifest(legitNew.kp, legitNew.spki, legitNew.fp, {
+    schema: 'fr.pilmil.esquisse.proof.v1',
+    document_id: '00000000-0000-4000-8000-000000000023',
+    render: { canonical_pixels_sha256: bareInfo.canonicalPixelsSha256 },
+    artifact: { format: 'ora', ora_entries_sha256: 'a'.repeat(64) },
+  })).envelopeJson;
+  const unrelatedPdf = enc.encode('%PDF-1.4\nunrelated document');
+  assert.equal((await V.verifyBundle({ mainBytes: unrelatedPdf, companionBytes: enc.encode(oraOnlyProof) })).status, 'TAMPERED_CONTENT');
+
+  // 4. Reçu .tsr / .ots invalide -> verdict global INVALID_RECEIPT
+  const badOts = makeFakeOts(new Uint8Array(32).fill(0x99));
+  const withBadReceipt = await V.verifyBundle({
+    mainBytes: legitSignedPng,
+    expectedFingerprint: legitNew.fp,
+    externalReceiptBytes: badOts,
+  });
+  assert.equal(withBadReceipt.status, 'INVALID_RECEIPT');
+
+  // 5. Fiche revoked: true + bloc revocation mal signé -> reste KEY_REVOKED
+  const badRevCard = JSON.stringify({
+    artist_name: 'Alice',
+    public_key_spki_b64: V.base64UrlEncode(legitNew.spki),
+    key_fingerprint_sha256: legitNew.fp,
+    revoked: true,
+    revocation: {
+      payload_utf8: `revoke:${legitNew.fp}:fake`,
+      sig_b64: V.base64UrlEncode(new Uint8Array(64)),
+    },
+  });
+  assert.equal((await V.verifyBundle({ mainBytes: legitSignedPng, keyCardText: badRevCard })).status, 'KEY_REVOKED');
+});

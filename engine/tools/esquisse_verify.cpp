@@ -877,6 +877,7 @@ int main(int argc, char** argv) {
     if (hasPng) {
         const std::string expArt = art ? toLower(art->getString("artifact_sha256")) : "";
         const std::string expPx = ren ? toLower(ren->getString("canonical_pixels_sha256")) : "";
+        if (expArt.empty() && expPx.empty()) exactFailed = true;
         if (!expArt.empty() && Sha256::toHex(pngInfo.artifactSha256) != expArt) exactFailed = true;
         if (!expPx.empty() && Sha256::toHex(pngInfo.canonicalPixelsSha256) != expPx) exactFailed = true;
         std::uint64_t expPh = 0, expDh = 0;
@@ -889,6 +890,7 @@ int main(int argc, char** argv) {
     } else if (hasOra) {
         const std::string expOra = art ? toLower(art->getString("ora_entries_sha256")) : "";
         const std::string expPx = ren ? toLower(ren->getString("canonical_pixels_sha256")) : "";
+        if (expOra.empty() && expPx.empty()) exactFailed = true;
         if (!expOra.empty() && Sha256::toHex(oraInfo.oraEntriesSha256) != expOra) exactFailed = true;
         if (!expPx.empty() && Sha256::toHex(oraInfo.canonicalPixelsSha256) != expPx) exactFailed = true;
     }
@@ -959,7 +961,17 @@ int main(int argc, char** argv) {
                         if (verifyWithDomain(cSpki, rSig, kDomainRevoke, sizeof(kDomainRevoke),
                                              rPayload.data(), rPayload.size())) {
                             std::string pStr(reinterpret_cast<const char*>(rPayload.data()), rPayload.size());
-                            if (toLower(pStr).find(spkiHex) != std::string::npos) {
+                            JsonValue pJson;
+                            bool matchesDevice = false;
+                            if (JsonParser(pStr).parse(pJson) && pJson.isObject()) {
+                                const std::string target = toLower(pJson.getString(
+                                    "revoked_device_fingerprint_sha256",
+                                    pJson.getString("device_fingerprint_sha256")));
+                                matchesDevice = (target == spkiHex);
+                            } else {
+                                matchesDevice = toLower(pStr).rfind("revoke:" + spkiHex, 0) == 0;
+                            }
+                            if (matchesDevice) {
                                 revoked = true;
                                 artistName = card.getString("artist_name", artistName);
                             }
@@ -991,7 +1003,29 @@ int main(int argc, char** argv) {
                         verifyWithDomain(cSpki, rotSig, kDomainRotate, sizeof(kDomainRotate),
                                          rotPayload.data(), rotPayload.size())) {
                         const std::string nHex = Sha256::toHex(Sha256::hash(newSpki.data(), newSpki.size()));
-                        if ((nHex == spkiHex || (hasMaster && nHex == masterHex)) && trustStatus == "none") {
+                        std::string rpStr(reinterpret_cast<const char*>(rotPayload.data()), rotPayload.size());
+                        bool bindsNewKey = false;
+                        JsonValue rpJson;
+                        if (JsonParser(rpStr).parse(rpJson) && rpJson.isObject()) {
+                            const std::string dNew = toLower(rpJson.getString(
+                                "new_fingerprint_sha256",
+                                rpJson.getString("new_key_fingerprint_sha256")));
+                            const std::string dOld = toLower(rpJson.getString("old_fingerprint_sha256"));
+                            bindsNewKey = (dNew == nHex) && (dOld.empty() || dOld == cHex);
+                        } else {
+                            const std::string low = toLower(rpStr);
+                            if (low.rfind("rotate:", 0) == 0) {
+                                const std::size_t p1 = low.find(':', 7);
+                                const std::string f1 = low.substr(7, p1 == std::string::npos ? std::string::npos : p1 - 7);
+                                std::string f2;
+                                if (p1 != std::string::npos) {
+                                    const std::size_t p2 = low.find(':', p1 + 1);
+                                    f2 = low.substr(p1 + 1, p2 == std::string::npos ? std::string::npos : p2 - (p1 + 1));
+                                }
+                                bindsNewKey = (f1 == cHex && f2 == nHex) || (f1 == nHex);
+                            }
+                        }
+                        if (bindsNewKey && (nHex == spkiHex || (hasMaster && nHex == masterHex)) && trustStatus == "none") {
                             trustStatus = "card_rotated";
                         }
                     }

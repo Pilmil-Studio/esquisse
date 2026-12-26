@@ -99,6 +99,8 @@
       s_revoked_desc: "La signature est techniquement correcte, mais la fiche de clé signale une révocation pour cette clé publique.",
       s_invalid_sig: 'Signature invalide',
       s_invalid_sig_desc: "La signature ECDSA P-256 ne correspond pas aux octets du manifeste ou la clé publique est incohérente.",
+      s_invalid_receipt: "Reçu d'horodatage invalide",
+      s_invalid_receipt_desc: "Un reçu .tsr ou .ots embarqué ou fourni est malformé ou ne correspond pas à l'empreinte de cette preuve.",
       s_tampered: 'Contenu altéré ou incohérent',
       s_tampered_desc: 'Les empreintes recalculées ne correspondent pas à celles scellées dans le manifeste signé.',
       s_no_proof: 'Aucune preuve Esquisse détectée',
@@ -206,6 +208,8 @@
       s_revoked_desc: 'The signature is technically valid, but the key card reports this public key as revoked.',
       s_invalid_sig: 'Invalid signature',
       s_invalid_sig_desc: 'The ECDSA P-256 signature does not match the manifest bytes or the public key is inconsistent.',
+      s_invalid_receipt: 'Invalid timestamp receipt',
+      s_invalid_receipt_desc: 'An embedded or supplied .tsr or .ots receipt is malformed or does not match this proof digest.',
       s_tampered: 'Tampered or mismatched content',
       s_tampered_desc: 'Recomputed hashes do not match the digests sealed inside the signed manifest.',
       s_no_proof: 'No Esquisse proof found',
@@ -933,7 +937,7 @@
       return { kind: 'rfc3161', valid: false, reason: 'Missing PKIStatusInfo' };
     }
     const statusInt = readDerTlv(bytes, statusInfo.valStart, statusInfo.end);
-    if (!statusInt || statusInt.tag !== 0x02 || statusInt.len < 1) {
+    if (!statusInt || statusInt.tag !== 0x02 || statusInt.len !== 1) {
       return { kind: 'rfc3161', valid: false, reason: 'Missing PKIStatus' };
     }
     const statusCode = bytes[statusInt.valStart];
@@ -1073,6 +1077,9 @@
     } catch (_) {
       return { valid: false, reason: 'Invalid device_seal_cert JSON' };
     }
+    if (!payloadObj || typeof payloadObj !== 'object') {
+      return { valid: false, reason: 'Invalid device_seal_cert JSON' };
+    }
     if ((payloadObj.device_fingerprint_sha256 || '').toLowerCase() !== deviceFingerprintHex ||
         (payloadObj.master_fingerprint_sha256 || '').toLowerCase() !== masterFp) {
       return { valid: false, reason: 'device_seal_cert fingerprint mismatch' };
@@ -1083,6 +1090,22 @@
       masterShortId: shortKeyIdFromFingerprint(masterFp),
       masterSpki,
     };
+  }
+
+  function rotationPayloadBindsNewKey(payloadBytes, oldFpHex, newFpHex) {
+    const text = TEXT_DEC.decode(payloadBytes).trim();
+    try {
+      const obj = JSON.parse(text);
+      if (!obj || typeof obj !== 'object') return false;
+      const declaredNew = String(obj.new_fingerprint_sha256 || obj.new_key_fingerprint_sha256 || '').toLowerCase();
+      if (declaredNew !== newFpHex) return false;
+      if (obj.old_fingerprint_sha256 && String(obj.old_fingerprint_sha256).toLowerCase() !== oldFpHex) return false;
+      return true;
+    } catch (_) {
+      const parts = text.toLowerCase().split(':');
+      if (parts[0] !== 'rotate') return false;
+      return (parts[1] === oldFpHex && parts[2] === newFpHex) || parts[1] === newFpHex;
+    }
   }
 
   // --- Vérification de fiche de clé (.esqkey.json / esquisse-keys.json) ---
@@ -1174,19 +1197,19 @@
       }
 
       if (fp === keyFingerprintHex || (masterFp && fp === masterFp)) {
-        out.artistLabel = typeof card.artist_name === 'string'
-          ? card.artist_name
-          : typeof card.label === 'string'
-            ? card.label
-            : null;
+        if (typeof card.artist_name === 'string' && card.artist_name.trim()) {
+          out.artistLabel = card.artist_name;
+        } else if (typeof card.label === 'string' && card.label.trim()) {
+          out.artistLabel = card.label;
+        }
         if (card.revoked === true || card.revocation) {
           let revValid = card.revoked === true;
           if (card.revocation && typeof card.revocation === 'object') {
-            const revSig = base64UrlDecode(card.revocation.sig_b64 || '');
-            const revPayload = base64UrlDecode(card.revocation.payload_utf8_b64 || '') ||
-              TEXT_ENC.encode(card.revocation.payload_utf8 || '');
-            if (revSig && revPayload.length > 0) {
-              revValid = await verifyEs256Signature(spki, revSig, concatBytes([DOMAIN_REVOKE, revPayload]));
+            const revSig = card.revocation.sig_b64 ? base64UrlDecode(card.revocation.sig_b64) : null;
+            const revPayload = (card.revocation.payload_utf8_b64 ? base64UrlDecode(card.revocation.payload_utf8_b64) : null) ||
+              (card.revocation.payload_utf8 ? TEXT_ENC.encode(card.revocation.payload_utf8) : null);
+            if (revSig && revPayload && revPayload.length > 0) {
+              revValid = revValid || await verifyEs256Signature(spki, revSig, concatBytes([DOMAIN_REVOKE, revPayload]));
             }
           }
           if (revValid) {
@@ -1200,16 +1223,20 @@
 
       if (card.rotation && typeof card.rotation === 'object') {
         const rot = card.rotation;
-        const newSpki = base64UrlDecode(rot.new_public_key_spki_b64 || '');
-        const rotSig = base64UrlDecode(rot.sig_b64 || '');
-        const rotPayload = base64UrlDecode(rot.payload_utf8_b64 || '') ||
-          TEXT_ENC.encode(rot.payload_utf8 || '');
-        if (newSpki && rotSig && rotPayload.length > 0) {
+        const newSpki = rot.new_public_key_spki_b64 ? base64UrlDecode(rot.new_public_key_spki_b64) : null;
+        const rotSig = rot.sig_b64 ? base64UrlDecode(rot.sig_b64) : null;
+        const rotPayload = (rot.payload_utf8_b64 ? base64UrlDecode(rot.payload_utf8_b64) : null) ||
+          (rot.payload_utf8 ? TEXT_ENC.encode(rot.payload_utf8) : null);
+        if (newSpki && rotSig && rotPayload && rotPayload.length > 0) {
           const newFp = await sha256Hex(newSpki);
           const ok = await verifyEs256Signature(spki, rotSig, concatBytes([DOMAIN_ROTATE, rotPayload]));
-          if (ok && (newFp === keyFingerprintHex || (masterFp && newFp === masterFp))) {
+          if (ok &&
+              rotationPayloadBindsNewKey(rotPayload, fp, newFp) &&
+              (newFp === keyFingerprintHex || (masterFp && newFp === masterFp))) {
             out.rotatedFrom = shortKeyIdFromFingerprint(fp);
-            out.artistLabel = typeof card.artist_name === 'string' ? card.artist_name : out.artistLabel;
+            if (typeof card.artist_name === 'string' && card.artist_name.trim()) {
+              out.artistLabel = card.artist_name;
+            }
             if (out.status === 'none') out.status = 'card_rotated';
           }
         }
@@ -1392,7 +1419,9 @@
     let perceptualMatch = false;
 
     if (mainInfo && mainInfo.format === 'png') {
-      artifactMatch = !art.artifact_sha256 || mainInfo.artifactSha256 === art.artifact_sha256.toLowerCase();
+      if (art.artifact_sha256) {
+        artifactMatch = mainInfo.artifactSha256 === art.artifact_sha256.toLowerCase();
+      }
       if (mainInfo.canonicalPixelsSha256 && ren.canonical_pixels_sha256) {
         pixelsMatch = mainInfo.canonicalPixelsSha256 === ren.canonical_pixels_sha256.toLowerCase();
       }
@@ -1428,10 +1457,17 @@
       for (const ts of envelope.external_timestamps) {
         if (!ts || !ts.receipt_b64) continue;
         const rBytes = base64UrlDecode(ts.receipt_b64);
-        if (rBytes) {
+        if (rBytes && rBytes.length > 0) {
           receipts.push({
             source: ts.kind || 'embedded',
             ...inspectReceiptBytes(rBytes, proofDigestBytes),
+          });
+        } else {
+          receipts.push({
+            source: ts.kind || 'embedded',
+            kind: ts.kind || 'unknown',
+            valid: false,
+            reason: 'Invalid base64url receipt',
           });
         }
       }
@@ -1443,18 +1479,26 @@
       receipts.push({ source: 'uploaded', ...inspectReceiptBytes(externalReceiptBytes, proofDigestBytes) });
     }
 
-    const exactCheckFailed = (artifactMatch === false) || (pixelsMatch === false) || (oraMatch === false);
+    const isProofOnlyMain = !mainInfo || mainInfo.format === 'esqproof' || mainInfo.format === 'esqproof.json';
+    const hasExactMatch = (artifactMatch === true) || (pixelsMatch === true) || (oraMatch === true);
+    const exactCheckFailed = (artifactMatch === false) || (pixelsMatch === false) || (oraMatch === false) ||
+      (!isProofOnlyMain && !hasExactMatch);
+    const hasInvalidReceipt = receipts.some((r) => !r.valid);
+
     let status;
-    if (exactCheckFailed) {
-      if (perceptualMatch && mainInfo.format !== 'ora' && (envelopeSource === 'esqproof' || envelopeSource === 'esqproof.json' || mainInfo.format !== 'png')) {
-        status = trust.revoked ? 'KEY_REVOKED' : 'VERIFIED_PERCEPTUAL_COPY';
-      } else {
-        status = 'TAMPERED_CONTENT';
-      }
-    } else if (trust.revoked) {
+    if (trust.revoked) {
       status = 'KEY_REVOKED';
     } else if (trust.matchesExpected === false) {
       status = 'TAMPERED_CONTENT';
+    } else if (hasInvalidReceipt) {
+      status = 'INVALID_RECEIPT';
+    } else if (exactCheckFailed) {
+      if (perceptualMatch && mainInfo && mainInfo.format !== 'ora' &&
+          (envelopeSource === 'esqproof' || envelopeSource === 'esqproof.json' || mainInfo.format !== 'png')) {
+        status = 'VERIFIED_PERCEPTUAL_COPY';
+      } else {
+        status = 'TAMPERED_CONTENT';
+      }
     } else if (trust.status === 'none') {
       status = 'VERIFIED_UNTRUSTED_KEY';
     } else {
@@ -1590,6 +1634,7 @@
       case 'VERIFIED_UNTRUSTED_KEY': return { cls: 'info', icon: 'i', title: t('s_untrusted'), desc: t('s_untrusted_desc') };
       case 'KEY_REVOKED': return { cls: 'err', icon: '✕', title: t('s_revoked'), desc: t('s_revoked_desc') };
       case 'INVALID_SIGNATURE': return { cls: 'err', icon: '✕', title: t('s_invalid_sig'), desc: t('s_invalid_sig_desc') };
+      case 'INVALID_RECEIPT': return { cls: 'err', icon: '✕', title: t('s_invalid_receipt'), desc: t('s_invalid_receipt_desc') };
       case 'TAMPERED_CONTENT': return { cls: 'err', icon: '✕', title: t('s_tampered'), desc: t('s_tampered_desc') };
       case 'NO_PROOF_FOUND': return { cls: 'warn', icon: '!', title: t('s_no_proof'), desc: t('s_no_proof_desc') };
       default: return { cls: 'err', icon: '✕', title: t('s_invalid_fmt'), desc: t('s_invalid_fmt_desc') };
@@ -1653,6 +1698,7 @@
     box.appendChild(el('p', 'status-desc', res.reason ? `${meta.desc} (${res.reason})` : meta.desc));
     container.appendChild(box);
 
+    clearPreviewUrl();
     if (!res.manifest) return;
 
     const grid = el('div', 'res-grid');
