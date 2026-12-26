@@ -74,8 +74,11 @@ class AndroidKeystoreSigner(
         return runCatching {
             val attAlias = "${keyAlias}_att_tmp"
             generateKeyPair(attAlias, preferStrongBox = true, attestationChallenge = challenge)
-            val chain = keyStore.getCertificateChain(attAlias)?.toList().orEmpty()
-            keyStore.deleteEntry(attAlias)
+            val chain = try {
+                keyStore.getCertificateChain(attAlias)?.toList().orEmpty()
+            } finally {
+                runCatching { keyStore.deleteEntry(attAlias) }
+            }
             chain.map { cert ->
                 val b64 = Base64.getMimeEncoder(64, "\n".toByteArray(Charsets.US_ASCII))
                     .encodeToString(cert.encoded)

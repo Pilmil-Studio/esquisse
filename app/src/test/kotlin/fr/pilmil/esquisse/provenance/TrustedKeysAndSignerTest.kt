@@ -104,11 +104,20 @@ class TrustedKeysAndSignerTest {
         val cardWithForgedRev = AndroidKeystoreSigner.buildKeyCard(
             signer = signer,
             artistName = "Victim",
-            revoked = true,
+            revoked = false,
             revocation = forgedRev,
         )
         val entry = store.importKeyCardJson(cardWithForgedRev.toJson()).getOrThrow()
         assertFalse(entry.revoked)
+
+        val cardRevokedFlagWithBadSig = AndroidKeystoreSigner.buildKeyCard(
+            signer = signer,
+            artistName = "Victim",
+            revoked = true,
+            revocation = forgedRev,
+        )
+        val entryRevoked = store.importKeyCardJson(cardRevokedFlagWithBadSig.toJson()).getOrThrow()
+        assertTrue(entryRevoked.revoked)
     }
 
     @Test

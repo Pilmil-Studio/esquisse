@@ -46,13 +46,17 @@ object ProofArchiveBuilder {
                 writeEntry(zip, ENTRY_MANIFEST, manifestBytes)
             }
             if (journalFile != null && journalFile.isFile) {
-                writeEntry(zip, ENTRY_JOURNAL, journalFile.readBytes())
+                writeEntryFromFile(zip, ENTRY_JOURNAL, journalFile)
             }
             for ((name, file) in assetFiles.toSortedMap()) {
-                val cleanName = sanitizeLeafName(name)
-                if (file.isFile) {
-                    writeEntry(zip, "$DIR_ASSETS$cleanName", file.readBytes())
+                if (!file.isFile) continue
+                val entryName = if (REPLAY_SUBDIRS.any { name.startsWith(it) }) {
+                    require(isSafeZipPath(name)) { "Chemin d'actif ZIP interdit : $name" }
+                    name
+                } else {
+                    "$DIR_ASSETS${sanitizeLeafName(name)}"
                 }
+                writeEntryFromFile(zip, entryName, file)
             }
             for ((name, bytes) in receiptFiles.toSortedMap()) {
                 val cleanName = sanitizeLeafName(name)
@@ -90,6 +94,7 @@ object ProofArchiveBuilder {
                     name == ENTRY_MANIFEST -> manifestBytes = data
                     name == ENTRY_JOURNAL -> journalBytes = data
                     name.startsWith(DIR_ASSETS) -> assets[name.removePrefix(DIR_ASSETS)] = data
+                    REPLAY_SUBDIRS.any { name.startsWith(it) } -> assets[name] = data
                     name.startsWith(DIR_TIMESTAMPS) -> timestamps[name.removePrefix(DIR_TIMESTAMPS)] = data
                 }
                 zis.closeEntry()
@@ -122,10 +127,19 @@ object ProofArchiveBuilder {
         return cleaned
     }
 
+    private val REPLAY_SUBDIRS = listOf("imports/", "fonts/", "tips/")
+
     private fun writeEntry(zip: ZipOutputStream, entryName: String, bytes: ByteArray) {
         val entry = ZipEntry(entryName).apply { time = 0L }
         zip.putNextEntry(entry)
         zip.write(bytes)
+        zip.closeEntry()
+    }
+
+    private fun writeEntryFromFile(zip: ZipOutputStream, entryName: String, file: File) {
+        val entry = ZipEntry(entryName).apply { time = 0L }
+        zip.putNextEntry(entry)
+        file.inputStream().buffered().use { it.copyTo(zip) }
         zip.closeEntry()
     }
 

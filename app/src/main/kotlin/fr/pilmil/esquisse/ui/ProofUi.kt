@@ -922,9 +922,8 @@ internal fun ArtistIdentityContent(
             }
         } else {
             // Nom d'artiste éditable + enregistrement
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 OutlinedTextField(
@@ -934,7 +933,7 @@ internal fun ArtistIdentityContent(
                     label = { Text(stringResource(R.string.prov_artist_name_label)) },
                     placeholder = { Text(stringResource(R.string.prov_artist_name_hint)) },
                     colors = fieldColors,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Button(
                     onClick = onSaveArtistName,
@@ -942,7 +941,9 @@ internal fun ArtistIdentityContent(
                         containerColor = palette.accent,
                         contentColor = palette.onAccent,
                     ),
-                    modifier = Modifier.heightIn(min = 48.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
                 ) {
                     Text(stringResource(R.string.prov_artist_name_save))
                 }
@@ -1105,8 +1106,8 @@ internal fun ArtistIdentityContent(
                                 color = palette.muted,
                                 fontSize = 12.sp,
                             )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 OutlinedTextField(
@@ -1117,7 +1118,7 @@ internal fun ArtistIdentityContent(
                                         Text(stringResource(R.string.prov_quiz_word_label_fmt, quizIndices.first + 1))
                                     },
                                     colors = fieldColors,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                                 OutlinedTextField(
                                     value = quizInput2,
@@ -1127,7 +1128,7 @@ internal fun ArtistIdentityContent(
                                         Text(stringResource(R.string.prov_quiz_word_label_fmt, quizIndices.second + 1))
                                     },
                                     colors = fieldColors,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                             }
                             OutlinedButton(

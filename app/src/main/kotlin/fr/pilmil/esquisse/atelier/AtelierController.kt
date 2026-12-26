@@ -45,6 +45,7 @@ import fr.pilmil.esquisse.provenance.AtelierMasterKey
 import fr.pilmil.esquisse.provenance.DefaultProvenanceNativeAdapter
 import fr.pilmil.esquisse.provenance.EcDsaEncoding
 import fr.pilmil.esquisse.provenance.ImportedReceiptResult
+import fr.pilmil.esquisse.provenance.ProofArchiveBuilder
 import fr.pilmil.esquisse.provenance.ProofBundleExportInput
 import fr.pilmil.esquisse.provenance.ProofExporter
 import fr.pilmil.esquisse.provenance.ProvenanceEnvelope
@@ -1281,10 +1282,28 @@ class AtelierController(
     }
 
     private fun collectFeuilletAssets(): Map<String, File> {
-        val dir = File(feuillet.dir, CarnetArchivePaths.ASSETS_DIR)
-        if (!dir.isDirectory) return emptyMap()
-        val files = dir.listFiles()?.filter { it.isFile }?.sortedBy { it.name }.orEmpty()
-        return files.associateBy { it.name }
+        val result = linkedMapOf<String, File>()
+        val flatAssetsDir = File(feuillet.dir, CarnetArchivePaths.ASSETS_DIR)
+        if (flatAssetsDir.isDirectory) {
+            flatAssetsDir.listFiles()?.filter { it.isFile }?.sortedBy { it.name }?.forEach { file ->
+                result[file.name] = file
+            }
+        }
+        // Sous-dossiers lus à la racine du ZIP par ProvenanceReplay.cpp et esquisse_verify.
+        for (subdirName in listOf("imports", "fonts", "tips")) {
+            val dir = File(feuillet.dir, subdirName)
+            if (!dir.isDirectory) continue
+            dir.walkTopDown()
+                .filter { it.isFile }
+                .sortedBy { it.invariantSeparatorsPath }
+                .forEach { file ->
+                    val rel = file.relativeTo(feuillet.dir).invariantSeparatorsPath
+                    if (ProofArchiveBuilder.isSafeZipPath(rel)) {
+                        result[rel] = file
+                    }
+                }
+        }
+        return result
     }
 
     private fun writeFileToUri(src: File, uri: Uri) {
@@ -1307,6 +1326,9 @@ class AtelierController(
         ioScope.launch {
             val tmpBundle = File(exportDir(), "bundle_${System.nanoTime()}.esqproof")
             val result = runCatching {
+                if (includeJournal) {
+                    callOnEngine { e -> e.docCheckpoint() }
+                }
                 val sealed = prepareSealedProof(hardwareAttestation).getOrThrow()
                 val journalFile = if (includeJournal) {
                     File(feuillet.dir, ProofExporter.JOURNAL_FILE).takeIf { it.isFile }
@@ -1456,8 +1478,21 @@ class AtelierController(
         busyLabel = str(R.string.busy_import)
         ioScope.launch {
             val result = runCatching {
-                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: throw IOException("Flux d'entrée indisponible")
+                val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    var total = 0
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > MAX_RECEIPT_BYTES) {
+                            throw IOException("Reçu d'horodatage trop volumineux")
+                        }
+                        out.write(buf, 0, n)
+                    }
+                    out.toByteArray()
+                } ?: throw IOException("Flux d'entrée indisponible")
                 val digestHex = readLastProofDigest()
                     ?: prepareSealedProof(hardwareAttestation = false).getOrNull()?.envelope?.proofDigestSha256
                     ?: throw IllegalStateException(str(R.string.prov_no_digest_yet))
@@ -1939,5 +1974,6 @@ class AtelierController(
         private const val TIMELAPSE_SIDE = 720
         private const val TIMELAPSE_TARGET_SECONDS = 10
         private const val HEADLESS_BUDGET = 24L * 1024L * 1024L
+        private const val MAX_RECEIPT_BYTES = 1024 * 1024
     }
 }

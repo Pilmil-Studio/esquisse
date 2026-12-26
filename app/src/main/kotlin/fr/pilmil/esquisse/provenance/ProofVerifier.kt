@@ -395,6 +395,9 @@ class ProofVerifier(
                 }
             }
         } else if (isLikelyJsonFile(artifactFile)) {
+            if (artifactFile.length() > MAX_JSON_BYTES) {
+                return VerificationReport(ProvenanceVerdict.INVALID_FORMAT, "Fichier JSON trop volumineux")
+            }
             envelopeJson = runCatching { artifactFile.readText(Charsets.UTF_8) }.getOrNull()
         } else {
             isImageFile = true
@@ -404,12 +407,14 @@ class ProofVerifier(
             if (!companionProofFile.isFile) {
                 return VerificationReport(ProvenanceVerdict.INVALID_FORMAT, "Preuve séparée introuvable")
             }
-            if (companionProofFile.length() > MAX_ZIP_TOTAL_BYTES) {
+            val compHead = readHeaderBytes(companionProofFile, 4)
+            val compIsZip = compHead.size >= 4 && compHead[0] == 0x50.toByte() && compHead[1] == 0x4b.toByte()
+            val maxCompBytes = if (compIsZip) MAX_ZIP_TOTAL_BYTES else MAX_JSON_BYTES
+            if (companionProofFile.length() > maxCompBytes) {
                 return VerificationReport(ProvenanceVerdict.INVALID_FORMAT, "Preuve séparée trop volumineuse")
             }
             val compBytes = runCatching { companionProofFile.readBytes() }.getOrNull()
                 ?: return VerificationReport(ProvenanceVerdict.INVALID_FORMAT, "Lecture preuve séparée impossible")
-            val compIsZip = compBytes.size >= 4 && compBytes[0] == 0x50.toByte() && compBytes[1] == 0x4b.toByte()
             if (compIsZip) {
                 val parsed = readProofZipSafely(compBytes)
                     ?: return VerificationReport(ProvenanceVerdict.INVALID_FORMAT, "Paquet .esqproof invalide")
@@ -1110,5 +1115,6 @@ class ProofVerifier(
         private const val MAX_ZIP_ENTRIES = 4096
         private const val MAX_ZIP_ENTRY_BYTES = 64L * 1024L * 1024L
         private const val MAX_ZIP_TOTAL_BYTES = 128L * 1024L * 1024L
+        private const val MAX_JSON_BYTES = 16L * 1024L * 1024L
     }
 }

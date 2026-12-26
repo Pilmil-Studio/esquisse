@@ -189,13 +189,11 @@ class TrustedKeysStore(
 
     companion object {
         fun verifyRevocationOnCard(card: ProvenanceKeyCard, spkiBytes: ByteArray): Boolean {
-            val rev = card.revocation
-            if (rev != null) {
-                val payload = EcDsaEncoding.base64UrlDecodeOrNull(rev.payloadUtf8B64) ?: return false
-                val sig = EcDsaEncoding.base64UrlDecodeOrNull(rev.sigB64) ?: return false
-                return AndroidKeystoreSigner.verifyEs256(spkiBytes, sig, ProvenanceDomains.KEY_REVOKE, payload)
-            }
-            return card.revoked
+            if (card.revoked) return true
+            val rev = card.revocation ?: return false
+            val payload = EcDsaEncoding.base64UrlDecodeOrNull(rev.payloadUtf8B64) ?: return false
+            val sig = EcDsaEncoding.base64UrlDecodeOrNull(rev.sigB64) ?: return false
+            return AndroidKeystoreSigner.verifyEs256(spkiBytes, sig, ProvenanceDomains.KEY_REVOKE, payload)
         }
 
         fun rotationPayloadBindsNewKey(payloadBytes: ByteArray, oldFpHex: String, newFpHex: String): Boolean {

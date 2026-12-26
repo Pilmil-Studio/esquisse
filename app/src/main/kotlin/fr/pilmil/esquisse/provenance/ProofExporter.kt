@@ -165,7 +165,7 @@ class ProofExporter(
             val receiptsDir = File(feuilletDir, CarnetArchivePaths.PROOF_RECEIPTS_DIR)
             if (receiptsDir.isDirectory && digestBytes != null && digestBytes.size == 32) {
                 receiptsDir.listFiles()?.sortedBy { it.name }?.forEach { file ->
-                    if (!file.isFile) return@forEach
+                    if (!file.isFile || file.length() > MAX_RECEIPT_BYTES) return@forEach
                     val ext = file.extension.lowercase(Locale.ROOT)
                     if (ext != "tsr" && ext != "ots") return@forEach
                     val bytes = runCatching { file.readBytes() }.getOrNull() ?: return@forEach
@@ -301,6 +301,7 @@ class ProofExporter(
 
     companion object {
         const val JOURNAL_FILE = "journal.bin"
+        private const val MAX_RECEIPT_BYTES = 1024L * 1024L
 
         fun sha256File(file: File): ByteArray {
             val md = MessageDigest.getInstance("SHA-256")

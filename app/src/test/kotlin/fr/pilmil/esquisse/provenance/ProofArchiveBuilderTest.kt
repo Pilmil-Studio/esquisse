@@ -24,6 +24,8 @@ class ProofArchiveBuilderTest {
 
         val journalFile = File(tempFolder.root, "journal.bin").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
         val assetFile = File(tempFolder.root, "tip.bin").apply { writeBytes(byteArrayOf(9, 8, 7)) }
+        val fontFile = File(tempFolder.root, "sample.ttf").apply { writeBytes(byteArrayOf(5, 6, 7)) }
+        val importFile = File(tempFolder.root, "bg.png").apply { writeBytes(byteArrayOf(8, 9)) }
         val receipt = byteArrayOf(0x30, 0x05, 0x02, 0x01, 0x00)
         val outFile = File(tempFolder.root, "oeuvre.esqproof")
 
@@ -32,7 +34,11 @@ class ProofArchiveBuilderTest {
             envelope = env,
             manifestBytes = manifestBytes,
             journalFile = journalFile,
-            assetFiles = mapOf("abc.bin" to assetFile),
+            assetFiles = mapOf(
+                "abc.bin" to assetFile,
+                "fonts/sample.ttf" to fontFile,
+                "imports/bg.png" to importFile,
+            ),
             receiptFiles = mapOf("ancrage.tsr" to receipt),
         )
 
@@ -41,6 +47,8 @@ class ProofArchiveBuilderTest {
         assertArrayEquals(manifestBytes, parsed.manifestBytes)
         assertArrayEquals(byteArrayOf(1, 2, 3, 4), parsed.journalBytes)
         assertArrayEquals(byteArrayOf(9, 8, 7), parsed.assets["abc.bin"])
+        assertArrayEquals(byteArrayOf(5, 6, 7), parsed.assets["fonts/sample.ttf"])
+        assertArrayEquals(byteArrayOf(8, 9), parsed.assets["imports/bg.png"])
         assertArrayEquals(receipt, parsed.timestamps["ancrage.tsr"])
     }
 
