@@ -910,6 +910,10 @@ int main(int argc, char** argv) {
         if (expOra.empty() && expPx.empty()) exactFailed = true;
         if (!expOra.empty() && Sha256::toHex(oraInfo.oraEntriesSha256) != expOra) exactFailed = true;
         if (!expPx.empty() && Sha256::toHex(oraInfo.canonicalPixelsSha256) != expPx) exactFailed = true;
+    } else if (!hasZipProof && (format != "esqproof.json" || !proofPath.empty())) {
+        const std::string expArt = art ? toLower(art->getString("artifact_sha256")) : "";
+        const std::string actualArt = Sha256::toHex(Sha256::hash(mainBytes.data(), mainBytes.size()));
+        if (expArt.empty() || actualArt != expArt) exactFailed = true;
     }
 
     // Confiance (expected / QR ESQKEY1|... / fiche .esqkey.json)
@@ -995,24 +999,25 @@ int main(int argc, char** argv) {
                         }
                     }
                 }
+                bool cardRevoked = card.getBool("revoked", false);
+                const JsonValue* revObj = card.get("revocation");
+                if (revObj && revObj->isObject()) {
+                    std::vector<std::uint8_t> rPayload, rSig;
+                    if (base64UrlDecode(revObj->getString("payload_utf8_b64"), rPayload) &&
+                        base64UrlDecode(revObj->getString("sig_b64"), rSig) &&
+                        verifyWithDomain(cSpki, rSig, kDomainRevoke, sizeof(kDomainRevoke),
+                                         rPayload.data(), rPayload.size())) {
+                        cardRevoked = true;
+                    }
+                }
                 if (cHex == spkiHex || (hasMaster && cHex == masterHex)) {
                     const std::string n = card.getString("artist_name");
                     if (!n.empty()) artistName = n;
-                    if (card.getBool("revoked", false)) revoked = true;
-                    const JsonValue* revObj = card.get("revocation");
-                    if (revObj && revObj->isObject()) {
-                        std::vector<std::uint8_t> rPayload, rSig;
-                        if (base64UrlDecode(revObj->getString("payload_utf8_b64"), rPayload) &&
-                            base64UrlDecode(revObj->getString("sig_b64"), rSig) &&
-                            verifyWithDomain(cSpki, rSig, kDomainRevoke, sizeof(kDomainRevoke),
-                                             rPayload.data(), rPayload.size())) {
-                            revoked = true;
-                        }
-                    }
+                    if (cardRevoked) revoked = true;
                     if (trustStatus == "none") trustStatus = "card_ok";
                 }
                 const JsonValue* rotObj = card.get("rotation");
-                if (rotObj && rotObj->isObject()) {
+                if (!cardRevoked && rotObj && rotObj->isObject()) {
                     std::vector<std::uint8_t> newSpki, rotPayload, rotSig;
                     if (base64UrlDecode(rotObj->getString("new_public_key_spki_b64"), newSpki) &&
                         base64UrlDecode(rotObj->getString("payload_utf8_b64"), rotPayload) &&

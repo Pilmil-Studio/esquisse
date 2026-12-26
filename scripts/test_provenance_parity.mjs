@@ -448,7 +448,53 @@ try {
   assert.equal(cliOraBad.json.status, 'TAMPERED_CONTENT');
   assert.equal(cliOraBad.exitCode, 1);
 
-  console.log('PARITY OK: 9/9 scénarios C++ esquisse_verify ↔ JS WebCrypto verifier.js identiques');
+  // 10. Fichier binaire/PDF sans rapport + preuve PNG séparée -> TAMPERED_CONTENT
+  const proofOnlyPath = path.join(tmp, 'companion.esqproof.json');
+  fs.writeFileSync(proofOnlyPath, envJson);
+  const unrelatedPdfBytes = enc.encode('%PDF-1.4\nunrelated document');
+  const unrelatedPdfPath = path.join(tmp, 'unrelated.pdf');
+  fs.writeFileSync(unrelatedPdfPath, unrelatedPdfBytes);
+  const jsUnrelated = await V.verifyBundle({ mainBytes: unrelatedPdfBytes, companionBytes: enc.encode(envJson) });
+  const cliUnrelated = runCli([unrelatedPdfPath, '--proof', proofOnlyPath]);
+  assert.equal(jsUnrelated.status, 'TAMPERED_CONTENT');
+  assert.equal(cliUnrelated.json.status, 'TAMPERED_CONTENT');
+  assert.equal(cliUnrelated.exitCode, 1);
+
+  // 11. Ancienne clé révoquée portant une rotation valide vers device -> ne doit PAS accorder card_rotated
+  const rotOldPayload = enc.encode(`rotate:${other.fp}:${device.fp}:2026-12-26T00:00:00Z`);
+  const rotOldSig = new Uint8Array(await crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    other.kp.privateKey,
+    new Uint8Array(Buffer.concat([Buffer.from('ESQUISSE-KEY-ROTATE-V1\0'), rotOldPayload])),
+  ));
+  const revOldPayload = enc.encode(`revoke:${other.fp}:compromised`);
+  const revOldSig = new Uint8Array(await crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    other.kp.privateKey,
+    new Uint8Array(Buffer.concat([Buffer.from('ESQUISSE-KEY-REVOKE-V1\0'), revOldPayload])),
+  ));
+  const revokedRotCard = JSON.stringify({
+    artist_name: 'Ancienne',
+    public_key_spki_b64: V.base64UrlEncode(other.spki),
+    key_fingerprint_sha256: other.fp,
+    revoked: true,
+    revocation: { payload_utf8_b64: V.base64UrlEncode(revOldPayload), sig_b64: V.base64UrlEncode(revOldSig) },
+    rotation: {
+      new_public_key_spki_b64: V.base64UrlEncode(device.spki),
+      payload_utf8_b64: V.base64UrlEncode(rotOldPayload),
+      sig_b64: V.base64UrlEncode(rotOldSig),
+    },
+  });
+  const revokedRotCardPath = path.join(tmp, 'revoked_rot.esqkey.json');
+  fs.writeFileSync(revokedRotCardPath, revokedRotCard);
+  const jsRevRot = await V.verifyBundle({ mainBytes: signedPng, keyCardText: revokedRotCard });
+  const cliRevRot = runCli([signedPath, '--key', revokedRotCardPath]);
+  assert.equal(jsRevRot.status, 'VERIFIED_UNTRUSTED_KEY');
+  assert.equal(cliRevRot.json.status, 'VERIFIED_UNTRUSTED_KEY');
+  assert.equal(jsRevRot.trust.status, 'none');
+  assert.equal(cliRevRot.exitCode, 2);
+
+  console.log('PARITY OK: 11/11 scénarios C++ esquisse_verify ↔ JS WebCrypto verifier.js identiques');
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

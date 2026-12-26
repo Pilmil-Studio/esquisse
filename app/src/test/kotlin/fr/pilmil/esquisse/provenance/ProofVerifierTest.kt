@@ -171,6 +171,35 @@ class ProofVerifierTest {
         val tamperedFile = File(tempFolder.root, "tampered.png").apply { writeBytes(tamperedPng) }
         val tamperedReport = verifier.verify(tamperedFile, expectedKeyReference = qrPayload)
         assertEquals(ProvenanceVerdict.TAMPERED_CONTENT, tamperedReport.verdict)
+
+        // PDF valide + preuve séparée liée par artifact_sha256 -> VERIFIED_EXACT ; PDF altéré -> TAMPERED_CONTENT
+        val pdfBytes = "%PDF-1.4\n1 0 obj << >> endobj\n%%EOF\n".toByteArray(Charsets.UTF_8)
+        val pdfFile = File(tempFolder.root, "planche.pdf").apply { writeBytes(pdfBytes) }
+        val pdfManifest = buildManifestBytes(
+            width = w,
+            height = h,
+            withPaper = true,
+            canonicalPixelsSha = canonicalPxSha,
+            phash64 = phash,
+            dhash64 = dhash,
+            artifactFormat = "pdf",
+            artifactSha = EcDsaEncoding.hexEncode(sha256(pdfBytes)),
+        )
+        val pdfEnv = exporter.buildSignedEnvelope(pdfManifest)
+        val pdfProofFile = File(tempFolder.root, "planche.esqproof.json").apply {
+            writeText(pdfEnv.toJson(pretty = false), Charsets.UTF_8)
+        }
+        assertEquals(
+            ProvenanceVerdict.VERIFIED_EXACT,
+            verifier.verify(pdfFile, companionProofFile = pdfProofFile, expectedKeyReference = qrPayload).verdict,
+        )
+        val badPdfFile = File(tempFolder.root, "planche_tampered.pdf").apply {
+            writeBytes(pdfBytes + byteArrayOf(0x20))
+        }
+        assertEquals(
+            ProvenanceVerdict.TAMPERED_CONTENT,
+            verifier.verify(badPdfFile, companionProofFile = pdfProofFile, expectedKeyReference = qrPayload).verdict,
+        )
     }
 
     @Test

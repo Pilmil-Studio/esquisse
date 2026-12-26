@@ -67,7 +67,9 @@ class AndroidKeystoreSigner(
 
     /**
      * L'attestation matérielle est **désactivée par défaut** (`challenge == null`).
-     * Elle n'est générée que sur choix explicite de l'utilisateur (« Preuve renforcée »).
+     * Android Keystore ne permettant pas d'attester rétroactivement une clé persistante sans
+     * la régénérer, une clé temporaire atteste la présence StrongBox/TEE de l'appareil avec
+     * un défi lié à la clé publique et au manifeste (`SHA-256(spki || manifest || nonce)`).
      */
     override fun attestationChainPem(challenge: ByteArray?): List<String> {
         if (challenge == null || challenge.isEmpty()) return emptyList()
@@ -249,6 +251,14 @@ class AndroidKeystoreSigner(
                 update(sigRaw)
                 EcDsaEncoding.hexEncode(digest())
             }
+            val boundChallenge = attestationChallenge?.takeIf { it.isNotEmpty() }?.let { nonce ->
+                MessageDigest.getInstance("SHA-256").run {
+                    update(spki)
+                    update(manifestBytes)
+                    update(nonce)
+                    digest()
+                }
+            }
             return ProvenanceEnvelope(
                 envelopeVersion = 1,
                 manifestUtf8B64 = EcDsaEncoding.base64UrlEncode(manifestBytes),
@@ -259,7 +269,7 @@ class AndroidKeystoreSigner(
                     publicKeySpkiB64 = EcDsaEncoding.base64UrlEncode(spki),
                     keyFingerprintSha256 = fp,
                     keyBacking = signer.backing,
-                    attestationChainPem = signer.attestationChainPem(attestationChallenge),
+                    attestationChainPem = signer.attestationChainPem(boundChallenge),
                 ),
                 proofDigestSha256 = proofDigest,
                 externalTimestamps = externalTimestamps,

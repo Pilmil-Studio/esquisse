@@ -539,6 +539,8 @@ class ProofVerifier(
         val expDhash = ShortKeyId.parseHex64OrNull(phMap?.get("dhash_64") as? String ?: "")
         val expPixels = (renderMap?.get("canonical_pixels_sha256") as? String)?.lowercase(Locale.ROOT).orEmpty()
 
+        val isProofOnlyMain = companionProofFile == null &&
+            (bundleData != null || (pngInfo == null && oraInfo == null && !isImageFile))
         if (pngInfo != null) {
             val expArt = (artMap?.get("artifact_sha256") as? String)?.lowercase(Locale.ROOT).orEmpty()
             if (expArt.isEmpty() && expPixels.isEmpty()) exactFailed = true
@@ -555,19 +557,25 @@ class ProofVerifier(
             if (expOra.isEmpty() && expPixels.isEmpty()) exactFailed = true
             if (expOra.isNotEmpty() && oraInfo.oraEntriesSha256 != expOra) exactFailed = true
             if (expPixels.isNotEmpty() && oraInfo.canonicalPixelsSha256 != expPixels) exactFailed = true
-        } else if (isImageFile) {
-            // Copie image recompressée (JPEG, WebP, etc.) comparée avec preuve séparée
-            exactFailed = true
-            val decoded = native.decodeImagePixels(artifactFile)
-            if (decoded != null && expPhash != null && expDhash != null) {
-                val hashes = PerceptualHashKotlin.compute(
-                    decoded.pixels, decoded.width, decoded.height, decoded.channels,
-                )
-                if (hashes != null) {
-                    phashDist = ShortKeyId.hammingDistance(hashes.first, expPhash)
-                    dhashDist = ShortKeyId.hammingDistance(hashes.second, expDhash)
-                    perceptualMatch = phashDist <= PerceptualHashKotlin.DEFAULT_PHASH_MAX_DIST &&
-                        dhashDist <= PerceptualHashKotlin.DEFAULT_DHASH_MAX_DIST
+        } else if (!isProofOnlyMain) {
+            val expArt = (artMap?.get("artifact_sha256") as? String)?.lowercase(Locale.ROOT).orEmpty()
+            val actualArt = runCatching { EcDsaEncoding.hexEncode(ProofExporter.sha256File(artifactFile)) }.getOrDefault("")
+            if (expArt.isNotEmpty() && actualArt == expArt) {
+                exactFailed = false
+            } else {
+                // Copie image recompressée (JPEG, WebP, etc.) ou fichier binaire non lié comparé avec preuve séparée
+                exactFailed = true
+                val decoded = native.decodeImagePixels(artifactFile)
+                if (decoded != null && expPhash != null && expDhash != null) {
+                    val hashes = PerceptualHashKotlin.compute(
+                        decoded.pixels, decoded.width, decoded.height, decoded.channels,
+                    )
+                    if (hashes != null) {
+                        phashDist = ShortKeyId.hammingDistance(hashes.first, expPhash)
+                        dhashDist = ShortKeyId.hammingDistance(hashes.second, expDhash)
+                        perceptualMatch = phashDist <= PerceptualHashKotlin.DEFAULT_PHASH_MAX_DIST &&
+                            dhashDist <= PerceptualHashKotlin.DEFAULT_DHASH_MAX_DIST
+                    }
                 }
             }
         }
@@ -795,18 +803,19 @@ class ProofVerifier(
             }
 
             ProvenanceKeyCard.parseOrNull(SimpleJson.formatCompactObject(cardMap))?.let { compatCards.add(it) }
+            val revokedFlag = (cardMap["revoked"] as? Boolean) ?: false
+            val revMap = cardMap["revocation"] as? Map<String, Any?>
+            val revValid = if (revMap != null) {
+                val p = EcDsaEncoding.base64UrlDecodeOrNull(revMap["payload_utf8_b64"] as? String ?: "")
+                val s = EcDsaEncoding.base64UrlDecodeOrNull(revMap["sig_b64"] as? String ?: "")
+                p != null && s != null && AndroidKeystoreSigner.verifyEs256(cSpki, s, ProvenanceDomains.KEY_REVOKE, p)
+            } else {
+                false
+            }
+            val cardRevoked = revokedFlag || revValid
             if (cFp == deviceFpHex || (masterFpHex != null && cFp == masterFpHex)) {
                 if (cArtist != null && artistName == null) artistName = cArtist
-                val revokedFlag = (cardMap["revoked"] as? Boolean) ?: false
-                val revMap = cardMap["revocation"] as? Map<String, Any?>
-                val revValid = if (revMap != null) {
-                    val p = EcDsaEncoding.base64UrlDecodeOrNull(revMap["payload_utf8_b64"] as? String ?: "")
-                    val s = EcDsaEncoding.base64UrlDecodeOrNull(revMap["sig_b64"] as? String ?: "")
-                    p != null && s != null && AndroidKeystoreSigner.verifyEs256(cSpki, s, ProvenanceDomains.KEY_REVOKE, p)
-                } else {
-                    false
-                }
-                if (revokedFlag || revValid) {
+                if (cardRevoked) {
                     return KeyTrustEvaluation(
                         status = KeyTrustStatus.REVOKED,
                         shortId = if (cFp == masterFpHex && masterShortId != null) masterShortId else deviceShortId,
@@ -818,7 +827,7 @@ class ProofVerifier(
             }
 
             val rotMap = cardMap["rotation"] as? Map<String, Any?>
-            if (rotMap != null && status == KeyTrustStatus.NONE) {
+            if (!cardRevoked && rotMap != null && status == KeyTrustStatus.NONE) {
                 val newSpki = EcDsaEncoding.base64UrlDecodeOrNull(rotMap["new_public_key_spki_b64"] as? String ?: "")
                 val rotPayload = EcDsaEncoding.base64UrlDecodeOrNull(rotMap["payload_utf8_b64"] as? String ?: "")
                 val rotSig = EcDsaEncoding.base64UrlDecodeOrNull(rotMap["sig_b64"] as? String ?: "")

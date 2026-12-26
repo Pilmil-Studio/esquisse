@@ -30,11 +30,11 @@ object ShortKeyId {
         }
         return buildString(18) {
             append(PREFIX)
-            append(symbols, 0, 4)
+            appendRange(symbols, 0, 4)
             append('-')
-            append(symbols, 4, 4)
+            appendRange(symbols, 4, 8)
             append('-')
-            append(symbols, 8, 4)
+            appendRange(symbols, 8, 12)
         }
     }
 

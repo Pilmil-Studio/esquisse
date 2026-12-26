@@ -81,9 +81,13 @@ object ProofArchiveBuilder {
                 entryCount++
                 require(entryCount <= MAX_ENTRIES) { "Trop d'entrées dans le paquet .esqproof" }
                 val name = entry.name
+                if (entry.isDirectory) {
+                    val trimmed = name.removeSuffix("/")
+                    require(trimmed.isEmpty() || isSafeZipPath(trimmed)) { "Chemin ZIP interdit : $name" }
+                    continue
+                }
                 require(isSafeZipPath(name)) { "Chemin ZIP interdit : $name" }
                 require(seen.add(name)) { "Entrée ZIP en double : $name" }
-                if (entry.isDirectory) continue
 
                 val data = readBounded(zis, MAX_ENTRY_BYTES)
                 totalBytes += data.size.toLong()

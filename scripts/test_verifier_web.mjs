@@ -758,4 +758,36 @@ test('security regressions: rotation binding, perceptual mismatch, unbound conte
     },
   });
   assert.equal((await V.verifyBundle({ mainBytes: legitSignedPng, keyCardText: badRevCard })).status, 'KEY_REVOKED');
+
+  // 6. Ancienne clé révoquée + rotation valide -> ne doit PAS accorder card_rotated
+  const oldRevRotPayload = enc.encode(`rotate:${oldArtist.fp}:${legitNew.fp}:2026-12-26T00:00:00Z`);
+  const oldRevRotSig = new Uint8Array(await globalThis.crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    oldArtist.kp.privateKey,
+    new Uint8Array(Buffer.concat([Buffer.from('ESQUISSE-KEY-ROTATE-V1\0'), oldRevRotPayload])),
+  ));
+  const oldRevokePayload = enc.encode(`revoke:${oldArtist.fp}:compromised`);
+  const oldRevokeSig = new Uint8Array(await globalThis.crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    oldArtist.kp.privateKey,
+    new Uint8Array(Buffer.concat([Buffer.from('ESQUISSE-KEY-REVOKE-V1\0'), oldRevokePayload])),
+  ));
+  const revokedWithRotCard = JSON.stringify({
+    artist_name: 'Alice',
+    public_key_spki_b64: V.base64UrlEncode(oldArtist.spki),
+    key_fingerprint_sha256: oldArtist.fp,
+    revoked: true,
+    revocation: {
+      payload_utf8_b64: V.base64UrlEncode(oldRevokePayload),
+      sig_b64: V.base64UrlEncode(oldRevokeSig),
+    },
+    rotation: {
+      new_public_key_spki_b64: V.base64UrlEncode(legitNew.spki),
+      payload_utf8_b64: V.base64UrlEncode(oldRevRotPayload),
+      sig_b64: V.base64UrlEncode(oldRevRotSig),
+    },
+  });
+  const revRotRes = await V.verifyBundle({ mainBytes: legitSignedPng, keyCardText: revokedWithRotCard });
+  assert.equal(revRotRes.status, 'VERIFIED_UNTRUSTED_KEY');
+  assert.equal(revRotRes.trust.status, 'none');
 });

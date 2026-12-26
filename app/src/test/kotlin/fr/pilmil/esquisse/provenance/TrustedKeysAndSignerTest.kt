@@ -149,4 +149,37 @@ class TrustedKeysAndSignerTest {
             store.evaluateKey(attacker.keyFingerprintSha256Hex(), extraKeyCards = listOf(forgedCard)).status,
         )
     }
+
+    @Test
+    fun rotationRejectedWhenOldCardIsRevoked() {
+        val store = TrustedKeysStore(File(tempFolder.root, "trusted_keys_rev_rot.json"))
+        val oldSigner = SoftwareEcdsaP256Signer.generate()
+        val newSigner = SoftwareEcdsaP256Signer.generate()
+
+        val validRotation = AndroidKeystoreSigner.buildSignedRotation(
+            oldSigner = oldSigner,
+            newPublicKeySpki = newSigner.ensurePublicKeySpki(),
+            utcIso = "2026-12-26T00:00:00Z",
+        )
+        val validRevocation = AndroidKeystoreSigner.buildSignedRevocation(
+            signer = oldSigner,
+            reason = "compromised",
+            utcIso = "2026-12-26T00:01:00Z",
+        )
+        val revokedOldCard = AndroidKeystoreSigner.buildKeyCard(
+            signer = oldSigner,
+            artistName = "Alice",
+            revoked = true,
+            revocation = validRevocation,
+            rotation = validRotation,
+        )
+        assertEquals(
+            null,
+            TrustedKeysStore.verifyRotationTargetOnCard(revokedOldCard, oldSigner.ensurePublicKeySpki()),
+        )
+        assertEquals(
+            KeyTrustStatus.NONE,
+            store.evaluateKey(newSigner.keyFingerprintSha256Hex(), extraKeyCards = listOf(revokedOldCard)).status,
+        )
+    }
 }

@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -54,6 +56,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -312,7 +315,10 @@ fun ArtistIdentityDialog(
     val masterKey = remember(context) { AtelierMasterKey(context) }
     val keyBackup = remember { AtelierKeyBackup() }
     val pdfExporter = remember { RecoverySheetPdfExporter() }
-    val wordLists = remember(context) { AtelierMasterKey.loadAllWordLists(context) }
+    var wordLists by remember { mutableStateOf<Map<Bip39Language, List<String>>>(emptyMap()) }
+    LaunchedEffect(context) {
+        wordLists = withContext(Dispatchers.IO) { AtelierMasterKey.loadAllWordLists(context) }
+    }
 
     var identity by remember { mutableStateOf(masterKey.loadIdentity()) }
     var currentDeviceFp by remember { mutableStateOf("") }
@@ -389,7 +395,9 @@ fun ArtistIdentityDialog(
                     } != null
                 }.getOrDefault(false)
             }
-            if (ok) feedbackMessage = context.getString(R.string.prov_keycard_exported)
+            feedbackMessage = context.getString(
+                if (ok) R.string.prov_keycard_exported else R.string.prov_export_failed,
+            )
         }
     }
 
@@ -409,7 +417,9 @@ fun ArtistIdentityDialog(
             val ok = withContext(Dispatchers.IO) {
                 runCatching { pdfExporter.exportToUri(context, uri, content) }.isSuccess
             }
-            if (ok) feedbackMessage = context.getString(R.string.prov_pdf_exported)
+            feedbackMessage = context.getString(
+                if (ok) R.string.prov_pdf_exported else R.string.prov_export_failed,
+            )
         }
     }
 
@@ -444,7 +454,9 @@ fun ArtistIdentityDialog(
                     context.contentResolver.openOutputStream(uri)?.use { it.write(container) } != null
                 }.getOrDefault(false)
             }
-            if (ok) feedbackMessage = context.getString(R.string.prov_backup_exported)
+            feedbackMessage = context.getString(
+                if (ok) R.string.prov_backup_exported else R.string.prov_export_failed,
+            )
         }
     }
 
@@ -455,7 +467,7 @@ fun ArtistIdentityDialog(
         scope.launch {
             val name = queryDisplayName(context, uri) ?: "backup.esqkey-backup"
             val bytes = withContext(Dispatchers.IO) {
-                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                readUriBytesBounded(context, uri, MAX_KEY_OR_RECEIPT_BYTES)
             }
             if (bytes != null) {
                 restoreBackupBytes = bytes
@@ -463,6 +475,8 @@ fun ArtistIdentityDialog(
                 restoreError = null
                 decryptedBackup?.entropy16?.fill(0)
                 decryptedBackup = null
+            } else {
+                restoreError = context.getString(R.string.prov_restore_error_backup)
             }
         }
     }
@@ -474,12 +488,14 @@ fun ArtistIdentityDialog(
         scope.launch {
             val name = queryDisplayName(context, uri) ?: "backup.esqkey-backup"
             val bytes = withContext(Dispatchers.IO) {
-                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                readUriBytesBounded(context, uri, MAX_KEY_OR_RECEIPT_BYTES)
             }
             if (bytes != null) {
                 revokeBackupBytes = bytes
                 revokeBackupFileName = name
                 revokeError = null
+            } else {
+                revokeError = context.getString(R.string.prov_restore_error_backup)
             }
         }
     }
@@ -1143,6 +1159,7 @@ internal fun ArtistIdentityContent(
                                     text = stringResource(R.string.prov_quiz_confirmed),
                                     tint = palette.success,
                                     palette = palette,
+                                    isLiveRegion = true,
                                 )
                             } else if (quizVerified == false) {
                                 StatusBanner(
@@ -1150,6 +1167,7 @@ internal fun ArtistIdentityContent(
                                     text = stringResource(R.string.prov_quiz_mismatch),
                                     tint = palette.danger,
                                     palette = palette,
+                                    isLiveRegion = true,
                                 )
                             }
                         }
@@ -1327,37 +1345,47 @@ private fun DevicesAndRevocationSection(
                         color = palette.muted,
                         fontSize = 12.sp,
                     )
-                    revocableDevices.forEach { dev ->
-                        val chosen = dev.deviceFingerprintSha256 == selectedLostDeviceFp
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.surface)
-                                .border(
-                                    width = if (chosen) 1.5.dp else 1.dp,
-                                    color = if (chosen) palette.accent else palette.outline,
-                                    shape = RoundedCornerShape(10.dp),
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .selectableGroup(),
+                    ) {
+                        revocableDevices.forEach { dev ->
+                            val chosen = dev.deviceFingerprintSha256 == selectedLostDeviceFp
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.surface)
+                                    .border(
+                                        width = if (chosen) 1.5.dp else 1.dp,
+                                        color = if (chosen) palette.accent else palette.outline,
+                                        shape = RoundedCornerShape(10.dp),
+                                    )
+                                    .selectable(
+                                        selected = chosen,
+                                        role = Role.RadioButton,
+                                        onClick = { onSelectLostDevice(dev.deviceFingerprintSha256) },
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (chosen) Icons.Default.Check else Icons.Default.Lock,
+                                    contentDescription = null,
+                                    tint = if (chosen) palette.accent else palette.muted,
+                                    modifier = Modifier.size(18.dp),
                                 )
-                                .clickable(role = Role.RadioButton) { onSelectLostDevice(dev.deviceFingerprintSha256) }
-                                .semantics { selected = chosen }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (chosen) Icons.Default.Check else Icons.Default.Lock,
-                                contentDescription = null,
-                                tint = if (chosen) palette.accent else palette.muted,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                text = "${dev.deviceShortId} (${backingLabel(dev.deviceBacking)})",
-                                color = palette.ink,
-                                fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace,
-                            )
+                                Text(
+                                    text = "${dev.deviceShortId} (${backingLabel(dev.deviceBacking)})",
+                                    color = palette.ink,
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                )
+                            }
                         }
                     }
                     OutlinedTextField(
@@ -1405,6 +1433,7 @@ private fun DevicesAndRevocationSection(
                             text = revokeError,
                             tint = palette.danger,
                             palette = palette,
+                            isLiveRegion = true,
                         )
                     }
                     Button(
@@ -1428,6 +1457,7 @@ private fun DevicesAndRevocationSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DeviceRow(
     device: KnownDeviceEntry,
@@ -1451,7 +1481,7 @@ private fun DeviceRow(
             tint = if (isRevoked) palette.danger else palette.accent,
             modifier = Modifier.size(16.dp),
         )
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = device.deviceShortId,
                 color = palette.ink,
@@ -1464,22 +1494,29 @@ private fun DeviceRow(
                 color = palette.muted,
                 fontSize = 11.sp,
             )
-        }
-        if (isCurrent) {
-            Text(
-                text = stringResource(R.string.prov_device_current_tag),
-                color = palette.success,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-        if (isRevoked) {
-            Text(
-                text = stringResource(R.string.prov_device_revoked_tag),
-                color = palette.danger,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
+            if (isCurrent || isRevoked) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    if (isCurrent) {
+                        Text(
+                            text = stringResource(R.string.prov_device_current_tag),
+                            color = palette.success,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    if (isRevoked) {
+                        Text(
+                            text = stringResource(R.string.prov_device_revoked_tag),
+                            color = palette.danger,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -1593,7 +1630,9 @@ private fun Bip39LanguageSelector(
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .selectableGroup(),
         ) {
             if (includeAuto) {
                 LanguageChip(
@@ -1634,8 +1673,11 @@ private fun LanguageChip(
                 color = if (chosen) palette.accent else palette.outline,
                 shape = RoundedCornerShape(10.dp),
             )
-            .clickable(role = Role.RadioButton, onClick = onClick)
-            .semantics { selected = chosen }
+            .selectable(
+                selected = chosen,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
         Text(
@@ -1689,7 +1731,9 @@ internal fun ArtistRestoreContent(
         if (largeTabs) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .selectableGroup(),
             ) {
                 RestoreTabButton(
                     label = stringResource(R.string.prov_restore_tab_words),
@@ -1709,7 +1753,9 @@ internal fun ArtistRestoreContent(
         } else {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .selectableGroup(),
             ) {
                 RestoreTabButton(
                     label = stringResource(R.string.prov_restore_tab_words),
@@ -1759,6 +1805,7 @@ internal fun ArtistRestoreContent(
                     text = errorMessage,
                     tint = palette.danger,
                     palette = palette,
+                    isLiveRegion = true,
                 )
             }
             Button(
@@ -1843,6 +1890,7 @@ internal fun ArtistRestoreContent(
                     text = errorMessage,
                     tint = palette.danger,
                     palette = palette,
+                    isLiveRegion = true,
                 )
             }
         }
@@ -1873,8 +1921,11 @@ private fun RestoreTabButton(
             .clip(RoundedCornerShape(10.dp))
             .background(if (chosen) palette.accent else palette.surface)
             .border(1.dp, if (chosen) palette.accent else palette.outline, RoundedCornerShape(10.dp))
-            .clickable(role = Role.Tab, onClick = onClick)
-            .semantics { selected = chosen }
+            .selectable(
+                selected = chosen,
+                role = Role.Tab,
+                onClick = onClick,
+            )
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
         Text(
@@ -1928,7 +1979,9 @@ private fun KeyBackupPassphraseDialog(
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.widthIn(max = 420.dp),
+                modifier = Modifier
+                    .widthIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
             ) {
                 Text(
                     text = stringResource(R.string.prov_backup_passphrase_desc),
@@ -2107,7 +2160,7 @@ fun VerifyArtworkDialog(
         scope.launch {
             val name = queryDisplayName(context, uri) ?: "artist.esqkey.json"
             val text = withContext(Dispatchers.IO) {
-                context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                readUriBytesBounded(context, uri, MAX_KEY_OR_RECEIPT_BYTES)?.toString(Charsets.UTF_8)
             }
             if (!text.isNullOrBlank()) {
                 keyCardsJson = listOf(text)
@@ -2122,7 +2175,7 @@ fun VerifyArtworkDialog(
         scope.launch {
             val name = queryDisplayName(context, uri) ?: "receipt.tsr"
             val bytes = withContext(Dispatchers.IO) {
-                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                readUriBytesBounded(context, uri, MAX_KEY_OR_RECEIPT_BYTES)
             }
             if (bytes != null && bytes.isNotEmpty()) {
                 extraReceipts = listOf(bytes)
@@ -2306,15 +2359,27 @@ internal fun VerifyArtworkContent(
             }
         }
 
-        OutlinedTextField(
-            value = expectedRef,
-            onValueChange = onExpectedRefChange,
-            singleLine = true,
-            label = { Text(stringResource(R.string.prov_verify_expected_ref_label)) },
-            placeholder = { Text(stringResource(R.string.prov_verify_expected_ref_hint)) },
-            colors = fieldColors,
+        val expectedRefLabel = stringResource(R.string.prov_verify_expected_ref_label)
+        Column(
+            verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.fillMaxWidth(),
-        )
+        ) {
+            Text(
+                text = expectedRefLabel,
+                color = palette.muted,
+                fontSize = 12.sp,
+            )
+            OutlinedTextField(
+                value = expectedRef,
+                onValueChange = onExpectedRefChange,
+                singleLine = true,
+                placeholder = { Text(stringResource(R.string.prov_verify_expected_ref_hint)) },
+                colors = fieldColors,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = expectedRefLabel },
+            )
+        }
 
         if (parsedQrFromInput != null) {
             Surface(
@@ -2344,6 +2409,7 @@ internal fun VerifyArtworkContent(
                             text = stringResource(R.string.prov_verify_saved_trusted_artist),
                             tint = palette.success,
                             palette = palette,
+                            isLiveRegion = true,
                         )
                     } else {
                         OutlinedButton(
@@ -2426,13 +2492,6 @@ private fun VerificationReportView(
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                 )
-                if (report.reason.isNotBlank()) {
-                    Text(
-                        text = report.reason,
-                        color = palette.ink,
-                        fontSize = 12.sp,
-                    )
-                }
             }
         }
     }
@@ -2632,7 +2691,7 @@ private fun VerificationReportView(
                             stringResource(
                                 R.string.prov_report_receipt_invalid_fmt,
                                 ts.kind.uppercase(Locale.ROOT),
-                                ts.reason,
+                                stringResource(R.string.prov_verdict_invalid_receipt),
                             )
                         },
                         color = palette.ink,
@@ -2810,12 +2869,43 @@ private fun queryDisplayName(context: Context, uri: Uri): String? =
 private fun sanitizeLeaf(raw: String): String =
     raw.trim().replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "file" }
 
+private const val MAX_KEY_OR_RECEIPT_BYTES = 1024 * 1024
+private const val MAX_IMPORT_COPY_BYTES = 128L * 1024L * 1024L
+
+private fun readUriBytesBounded(context: Context, uri: Uri, maxBytes: Int): ByteArray? =
+    runCatching {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                total += n
+                if (total > maxBytes) return null
+                out.write(buf, 0, n)
+            }
+            out.toByteArray()
+        }
+    }.getOrNull()
+
 private fun copyUriToTempFile(context: Context, uri: Uri, dest: File): File? =
     runCatching {
         dest.parentFile?.mkdirs()
         context.contentResolver.openInputStream(uri)?.use { input ->
             dest.outputStream().buffered().use { output ->
-                input.copyTo(output)
+                val buf = ByteArray(16 * 1024)
+                var total = 0L
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    total += n
+                    if (total > MAX_IMPORT_COPY_BYTES) {
+                        dest.delete()
+                        return null
+                    }
+                    output.write(buf, 0, n)
+                }
             }
         } ?: return null
         dest

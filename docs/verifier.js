@@ -1196,32 +1196,31 @@
         }
       }
 
+      let cardRevoked = card.revoked === true;
+      if (card.revocation && typeof card.revocation === 'object') {
+        const revSig = card.revocation.sig_b64 ? base64UrlDecode(card.revocation.sig_b64) : null;
+        const revPayload = (card.revocation.payload_utf8_b64 ? base64UrlDecode(card.revocation.payload_utf8_b64) : null) ||
+          (card.revocation.payload_utf8 ? TEXT_ENC.encode(card.revocation.payload_utf8) : null);
+        if (revSig && revPayload && revPayload.length > 0) {
+          cardRevoked = cardRevoked || await verifyEs256Signature(spki, revSig, concatBytes([DOMAIN_REVOKE, revPayload]));
+        }
+      }
+
       if (fp === keyFingerprintHex || (masterFp && fp === masterFp)) {
         if (typeof card.artist_name === 'string' && card.artist_name.trim()) {
           out.artistLabel = card.artist_name;
         } else if (typeof card.label === 'string' && card.label.trim()) {
           out.artistLabel = card.label;
         }
-        if (card.revoked === true || card.revocation) {
-          let revValid = card.revoked === true;
-          if (card.revocation && typeof card.revocation === 'object') {
-            const revSig = card.revocation.sig_b64 ? base64UrlDecode(card.revocation.sig_b64) : null;
-            const revPayload = (card.revocation.payload_utf8_b64 ? base64UrlDecode(card.revocation.payload_utf8_b64) : null) ||
-              (card.revocation.payload_utf8 ? TEXT_ENC.encode(card.revocation.payload_utf8) : null);
-            if (revSig && revPayload && revPayload.length > 0) {
-              revValid = revValid || await verifyEs256Signature(spki, revSig, concatBytes([DOMAIN_REVOKE, revPayload]));
-            }
-          }
-          if (revValid) {
-            out.revoked = true;
-            out.status = 'revoked';
-            return out;
-          }
+        if (cardRevoked) {
+          out.revoked = true;
+          out.status = 'revoked';
+          return out;
         }
         if (out.status === 'none') out.status = 'card_ok';
       }
 
-      if (card.rotation && typeof card.rotation === 'object') {
+      if (!cardRevoked && card.rotation && typeof card.rotation === 'object') {
         const rot = card.rotation;
         const newSpki = rot.new_public_key_spki_b64 ? base64UrlDecode(rot.new_public_key_spki_b64) : null;
         const rotSig = rot.sig_b64 ? base64UrlDecode(rot.sig_b64) : null;

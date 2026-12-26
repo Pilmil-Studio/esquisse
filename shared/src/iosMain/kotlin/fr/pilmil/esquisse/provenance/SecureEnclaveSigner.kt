@@ -51,21 +51,11 @@ import platform.Security.kSecClassKey
 import platform.Security.kSecKeyAlgorithmECDSASignatureMessageX962SHA256
 import platform.Security.kSecPrivateKeyAttrs
 import platform.Security.kSecReturnRef
-import platform.darwin.mach_continuous_time
-import platform.darwin.mach_timebase_info
-import platform.darwin.mach_timebase_info_data_t
+import platform.Foundation.NSProcessInfo
 
-/** Horloge monotone iOS basée sur `mach_continuous_time()`. */
+/** Horloge monotone iOS basée sur `NSProcessInfo.systemUptime`. */
 object IosMonotonicClock {
-    fun nowMillis(): Long = memScoped {
-        val info = alloc<mach_timebase_info_data_t>()
-        mach_timebase_info(info.ptr)
-        val ticks = mach_continuous_time()
-        val denom = info.denom.toULong()
-        if (denom == 0uL) return@memScoped 0L
-        val nanos = (ticks / denom) * info.numer.toULong()
-        (nanos / 1_000_000uL).toLong()
-    }
+    fun nowMillis(): Long = (NSProcessInfo.processInfo.systemUptime * 1000.0).toLong()
 }
 
 /** Résultat d'une signature ECDSA P-256 côté iOS (IEEE P1363 64 octets). */

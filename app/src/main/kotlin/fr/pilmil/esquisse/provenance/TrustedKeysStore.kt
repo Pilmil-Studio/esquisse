@@ -216,6 +216,7 @@ class TrustedKeysStore(
         }
 
         fun verifyRotationTargetOnCard(card: ProvenanceKeyCard, oldSpkiBytes: ByteArray): String? {
+            if (verifyRevocationOnCard(card, oldSpkiBytes)) return null
             val rot = card.rotation ?: return null
             val newSpki = EcDsaEncoding.base64UrlDecodeOrNull(rot.newPublicKeySpkiB64) ?: return null
             val payload = EcDsaEncoding.base64UrlDecodeOrNull(rot.payloadUtf8B64) ?: return null

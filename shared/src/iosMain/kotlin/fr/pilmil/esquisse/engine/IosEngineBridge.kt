@@ -1308,6 +1308,11 @@ class IosEngineBridge(
         return block(e)
     }
 
+    private inline fun <T> withEngineOrNull(block: (CPointer<es_engine>) -> T?): T? {
+        val e = engine ?: return null
+        return block(e)
+    }
+
     private fun kotlinx.cinterop.MemScope.allocSample(
         sx: Float,
         sy: Float,
@@ -1432,7 +1437,7 @@ class IosEngineBridge(
         es_provenance_record_session(e, event, activeSessionMs, wallUtcEpochS, engineVersion, platform)
     }
 
-    fun provenanceGetSummary(): IosProvenanceSummary? = withEngine { e ->
+    fun provenanceGetSummary(): IosProvenanceSummary? = withEngineOrNull { e ->
         memScoped {
             val s = alloc<es_provenance_summary>().apply {
                 struct_size = sizeOf<es_provenance_summary>().toUInt()
@@ -1478,7 +1483,7 @@ class IosEngineBridge(
         }
     }
 
-    fun provenancePrepareManifest(params: IosProvenanceManifestParams): ByteArray? = withEngine { e ->
+    fun provenancePrepareManifest(params: IosProvenanceManifestParams): ByteArray? = withEngineOrNull { e ->
         memScoped {
             val p = alloc<es_provenance_manifest_params>().apply {
                 struct_size = sizeOf<es_provenance_manifest_params>().toUInt()

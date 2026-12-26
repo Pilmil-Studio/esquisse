@@ -303,17 +303,20 @@ class RecoverySheetPdfExporter {
         val qrTop = cardRect.top + 12f
         drawQrMatrix(canvas, qrMatrix, qrLeft, qrTop, qrBoxSize)
 
-        val qrCaptionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val qrCaptionPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_INK_MUTED
             textSize = 7.5f
-            textAlign = Paint.Align.CENTER
+            typeface = Typeface.SANS_SERIF
         }
-        canvas.drawText(
-            content.labels.qrCaption,
-            qrLeft + qrBoxSize / 2f,
-            qrTop + qrBoxSize + 10f,
-            qrCaptionPaint,
-        )
+        val qrCaptionLayout = StaticLayout.Builder
+            .obtain(content.labels.qrCaption, 0, content.labels.qrCaption.length, qrCaptionPaint, qrBoxSize.toInt())
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setIncludePad(false)
+            .build()
+        canvas.save()
+        canvas.translate(qrLeft, qrTop + qrBoxSize + 3f)
+        qrCaptionLayout.draw(canvas)
+        canvas.restore()
 
         val textLeft = cardRect.left + 16f
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -562,7 +565,7 @@ class RecoverySheetPdfExporter {
         private const val COLOR_INK = 0xFF181A1F.toInt()
         private const val COLOR_INK_MUTED = 0xFF52565E.toInt()
         private const val COLOR_TEAL = 0xFF1E6B7B.toInt()
-        private const val COLOR_TERRACOTTA = 0xFFB85D38.toInt()
+        private const val COLOR_TERRACOTTA = 0xFF9A4624.toInt()
         private const val COLOR_BORDER = 0xFFD8D1C4.toInt()
         private const val COLOR_CARD_BG = 0xFFFFFFFF.toInt()
         private const val COLOR_WARNING_BG = 0xFFFAF1EC.toInt()

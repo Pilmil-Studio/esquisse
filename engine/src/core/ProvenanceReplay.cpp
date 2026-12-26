@@ -347,13 +347,6 @@ int replayVerifyProvenance(const es_provenance_replay_params* params, es_provena
             out->verdict = ES_REPLAY_VERIFIED_TOLERANCE;
             return ES_OK;
         }
-        const int maxPh = params->max_phash_dist > 0 ? params->max_phash_dist : 2;
-        const int maxDh = params->max_dhash_dist > 0 ? params->max_dhash_dist : 2;
-        if (!refReady && params->has_expected_phash != 0 &&
-            out->phash_distance <= maxPh && out->dhash_distance <= maxDh) {
-            out->verdict = ES_REPLAY_VERIFIED_TOLERANCE;
-            return ES_OK;
-        }
         out->verdict = ES_REPLAY_ERR_PIXELS_MISMATCH;
         return ES_OK;
     }

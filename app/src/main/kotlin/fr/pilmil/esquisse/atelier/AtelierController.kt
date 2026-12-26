@@ -1226,12 +1226,45 @@ class AtelierController(
         val envelope: ProvenanceEnvelope,
     )
 
+    private fun sealedCacheDir(): File = File(context.filesDir, AtelierMasterKey.PROVENANCE_DIR)
+    private fun sealedStateFile(): File = File(sealedCacheDir(), "sealed_state_${feuillet.meta.id}.txt")
+    private fun sealedManifestFile(): File = File(sealedCacheDir(), "sealed_manifest_${feuillet.meta.id}.json")
+    private fun sealedEnvelopeFile(): File = File(sealedCacheDir(), "sealed_envelope_${feuillet.meta.id}.json")
+
     private fun prepareSealedProof(hardwareAttestation: Boolean): Result<SealedProofData> {
-        val tmpPng = File(exportDir(), "prov_tmp_${System.nanoTime()}.png")
         val pngPaper = ExportPaper.forPng(
             feuillet.meta.copy(paperColorArgb = paperArgb, paperGrain = paperGrain),
             withPaper = true,
         )
+        val summary = callOnEngine { e -> e.provenanceGetSummary() }
+        val stateKey = if (summary != null && summary.state == EsquisseEngine.PROVENANCE_CHAINED) {
+            val headHex = EcDsaEncoding.hexEncode(summary.chainHeadSha256)
+            "$headHex|${summary.lastSeq}|${pngPaper.withPaper}|${paperTexture.code}|$hardwareAttestation"
+        } else {
+            null
+        }
+        if (stateKey != null) {
+            val cached = runCatching {
+                val sf = sealedStateFile()
+                val mf = sealedManifestFile()
+                val ef = sealedEnvelopeFile()
+                if (sf.isFile && mf.isFile && ef.isFile && sf.readText(Charsets.UTF_8) == stateKey) {
+                    val mBytes = mf.readBytes()
+                    val env = ProvenanceEnvelope.parseOrNull(ef.readText(Charsets.UTF_8))
+                    if (mBytes.isNotEmpty() && env != null) {
+                        saveLastProofDigest(env.proofDigestSha256)
+                        SealedProofData(mBytes, env)
+                    } else {
+                        null
+                    }
+                } else {
+                    null
+                }
+            }.getOrNull()
+            if (cached != null) return Result.success(cached)
+        }
+
+        val tmpPng = File(exportDir(), "prov_tmp_${System.nanoTime()}.png")
         return try {
             val exportRc = callOnEngine { e ->
                 e.setPresentOptions(pngPaper.paperArgb, pngPaper.grain, false, 0, 0f, 0)
@@ -1275,6 +1308,17 @@ class AtelierController(
                 attestationChallenge = challenge,
             )
             saveLastProofDigest(envelope.proofDigestSha256)
+            if (stateKey != null) {
+                runCatching {
+                    sealedCacheDir().mkdirs()
+                    LibraryRepository.atomicWriteBytes(sealedManifestFile(), manifestBytes)
+                    LibraryRepository.atomicWriteBytes(
+                        sealedEnvelopeFile(),
+                        envelope.toJson(pretty = false).toByteArray(Charsets.UTF_8),
+                    )
+                    LibraryRepository.atomicWriteBytes(sealedStateFile(), stateKey.toByteArray(Charsets.UTF_8))
+                }
+            }
             Result.success(SealedProofData(manifestBytes, envelope))
         } finally {
             tmpPng.delete()
