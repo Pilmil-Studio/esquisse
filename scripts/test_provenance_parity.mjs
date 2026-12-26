@@ -98,6 +98,39 @@ function makeZipStore(entries) {
   return new Uint8Array(Buffer.concat([...localParts, cd, eocd]));
 }
 
+function derTlv(tag, content) {
+  const len = content.length;
+  const lenBuf = len < 0x80 ? Buffer.from([len]) : Buffer.from([0x81, len]);
+  return Buffer.concat([Buffer.from([tag]), lenBuf, content]);
+}
+
+function makeFakeTsr(digestBytes) {
+  const sha256Oid = derTlv(0x06, Buffer.from([0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01]));
+  const algId = derTlv(0x30, sha256Oid);
+  const msgImprint = derTlv(0x30, Buffer.concat([algId, derTlv(0x04, Buffer.from(digestBytes))]));
+  const tstInfo = derTlv(0x30, Buffer.concat([
+    derTlv(0x02, Buffer.from([1])),
+    derTlv(0x06, Buffer.from([0x2a, 0x01])),
+    msgImprint,
+    derTlv(0x02, Buffer.from([0x42])),
+    derTlv(0x18, Buffer.from('20261225190000Z', 'ascii')),
+  ]));
+  const tstOid = derTlv(0x06, Buffer.from([0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x10, 0x01, 0x04]));
+  const eContent = derTlv(0xa0, derTlv(0x04, tstInfo));
+  const contentInfo = derTlv(0x30, Buffer.concat([tstOid, eContent]));
+  const statusInfo = derTlv(0x30, derTlv(0x02, Buffer.from([0])));
+  return new Uint8Array(derTlv(0x30, Buffer.concat([statusInfo, contentInfo])));
+}
+
+function makeFakeOts(digestBytes) {
+  const magic = Buffer.from([
+    0x00, 0x4f, 0x70, 0x65, 0x6e, 0x54, 0x69, 0x6d, 0x65, 0x73, 0x74, 0x61, 0x6d, 0x70, 0x73,
+    0x00, 0x00, 0x50, 0x72, 0x6f, 0x6f, 0x66, 0x00,
+    0xbf, 0x89, 0xe2, 0xe8, 0x84, 0xe8, 0x92, 0x94,
+  ]);
+  return new Uint8Array(Buffer.concat([magic, Buffer.from([0x01, 0x08]), Buffer.from(digestBytes)]));
+}
+
 async function generateKeyPair() {
   const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
   const spki = new Uint8Array(await crypto.subtle.exportKey('spki', kp.publicKey));
@@ -298,7 +331,42 @@ try {
   assert.equal(cliOra.json.status, 'VERIFIED_EXACT');
   assert.equal(cliOra.exitCode, 0);
 
-  console.log('PARITY OK: 6/6 scénarios C++ esquisse_verify ↔ JS WebCrypto verifier.js identiques');
+  // 7. Reçu RFC 3161 (.tsr) valide et invalide
+  const pngProofDigest = V.fromHex(await V.sha256Hex(new Uint8Array(Buffer.concat([mBytes, sig]))));
+  const badDigest = new Uint8Array(32).fill(0x5a);
+  const tsrOkPath = path.join(tmp, 'ok.tsr');
+  const tsrBadPath = path.join(tmp, 'bad.tsr');
+  fs.writeFileSync(tsrOkPath, makeFakeTsr(pngProofDigest));
+  fs.writeFileSync(tsrBadPath, makeFakeTsr(badDigest));
+  assert.equal(runCli([signedPath, '--expected', qrOk, '--receipt', tsrOkPath]).exitCode, 0);
+  assert.equal((await V.verifyBundle({ mainBytes: signedPng, expectedFingerprint: qrOk, externalReceiptBytes: makeFakeTsr(pngProofDigest) })).receipts[0].valid, true);
+  assert.equal(runCli([signedPath, '--expected', qrOk, '--receipt', tsrBadPath]).json.status, 'INVALID_RECEIPT');
+  assert.equal((await V.verifyBundle({ mainBytes: signedPng, expectedFingerprint: qrOk, externalReceiptBytes: makeFakeTsr(badDigest) })).receipts[0].valid, false);
+
+  // 8. Preuve OpenTimestamps (.ots) valide et invalide
+  const otsOkPath = path.join(tmp, 'ok.ots');
+  const otsBadPath = path.join(tmp, 'bad.ots');
+  fs.writeFileSync(otsOkPath, makeFakeOts(pngProofDigest));
+  fs.writeFileSync(otsBadPath, makeFakeOts(badDigest));
+  assert.equal(runCli([signedPath, '--expected', qrOk, '--receipt', otsOkPath]).exitCode, 0);
+  assert.equal((await V.verifyBundle({ mainBytes: signedPng, expectedFingerprint: qrOk, externalReceiptBytes: makeFakeOts(pngProofDigest) })).receipts[0].valid, true);
+  assert.equal(runCli([signedPath, '--expected', qrOk, '--receipt', otsBadPath]).json.status, 'INVALID_RECEIPT');
+  assert.equal((await V.verifyBundle({ mainBytes: signedPng, expectedFingerprint: qrOk, externalReceiptBytes: makeFakeOts(badDigest) })).receipts[0].valid, false);
+
+  // 9. ORA altérée (stack.xml modifié)
+  const oraBad = makeZipStore({
+    ...oraBase,
+    'stack.xml': enc.encode(`<image w="${w}" h="${h}" x="1"></image>`),
+    'META-INF/esquisse-proof.json': enc.encode(oraEnv),
+  });
+  const oraBadPath = path.join(tmp, 'tampered.ora');
+  fs.writeFileSync(oraBadPath, oraBad);
+  assert.equal((await V.verifyBundle({ mainBytes: oraBad, expectedFingerprint: device.fp })).status, 'TAMPERED_CONTENT');
+  const cliOraBad = runCli([oraBadPath, '--expected', device.fp]);
+  assert.equal(cliOraBad.json.status, 'TAMPERED_CONTENT');
+  assert.equal(cliOraBad.exitCode, 1);
+
+  console.log('PARITY OK: 9/9 scénarios C++ esquisse_verify ↔ JS WebCrypto verifier.js identiques');
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
