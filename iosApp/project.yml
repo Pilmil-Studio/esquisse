@@ -124,6 +124,8 @@ targets:
       - sdk: PDFKit.framework
       - sdk: AVFoundation.framework
       - sdk: UniformTypeIdentifiers.framework
+      - sdk: Security.framework
+      - sdk: CryptoKit.framework
       - sdk: libz.tbd
       - sdk: libc++.tbd
 
@@ -133,6 +135,10 @@ targets:
     platform: iOS
     sources:
       - path: ../engine/render_metal/tests
+        group: Tests
+      - path: Esquisse/ProvenanceIos.swift
+        group: Tests
+      - path: EsquisseTests
         group: Tests
     settings:
       base:
@@ -145,6 +151,8 @@ targets:
       - sdk: Metal.framework
       - sdk: QuartzCore.framework
       - sdk: CoreGraphics.framework
+      - sdk: Security.framework
+      - sdk: CryptoKit.framework
       - sdk: libz.tbd
       - sdk: libc++.tbd
 
