@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>9. Atelier &amp; historique · Manuel d'Esquisse</title>
+<link rel="icon" type="image/png" href="../favicon.png">
+<link rel="stylesheet" href="manuel.css">
+</head>
+<body>
+<a class="skip" href="#contenu">Aller au contenu</a>
+<header class="man-top">
+  <a class="man-brand" href="../"><img src="../icone-128.png" alt="" width="32" height="32">Esquisse</a>
+  <nav class="man-topnav" aria-label="Navigation"><a href="../">Accueil</a><a href="./">Manuel</a><a href="../confidentialite.html">Confidentialité</a></nav>
+</header>
+<div class="man-layout">
+  <details class="man-sidebar" open><summary>Chapitres</summary><ul class="man-side-list">
+    <li><a href="./">Vue d'ensemble</a></li>
+    <li><a href="demarrer.html">1. Démarrer (Carnet &amp; Atelier)</a></li>
+    <li><a href="gestes-interface.html">2. Gestes &amp; interface</a></li>
+    <li><a href="brosses-matiere.html">3. Brosses &amp; matière</a></li>
+    <li><a href="couleurs-palettes.html">4. Couleurs &amp; palettes</a></li>
+    <li><a href="calques-masques.html">5. Calques &amp; masques</a></li>
+    <li><a href="selections-retouches.html">6. Sélections &amp; retouches</a></li>
+    <li><a href="guides-symetrie.html">7. Guides &amp; symétrie</a></li>
+    <li><a href="texte-bd-animation.html">8. Texte, BD &amp; animation</a></li>
+    <li><a href="atelier-historique.html" aria-current="page">9. Atelier &amp; historique</a></li>
+    <li><a href="exports-authenticite.html">10. Exports &amp; authenticité</a></li>
+  </ul></details>
+  <main id="contenu" class="man-content">
+    <p class="kicker">Chapitre 9 · Outils d'atelier</p>
+    <h1>Historique vivant, rétroviseur et collaboration</h1>
+    <p class="man-lead">Des outils pensés pour corriger ses proportions, revenir dans l'historique sans perte et partager un dessin hors ligne.</p>
+
+    <nav class="toc-strip" aria-label="Sur cette page">
+      <a href="#historique">Frise &amp; journal vivant</a>
+      <a href="#retroviseur">Rétroviseur &amp; vignette</a>
+      <a href="#tandem">Tandem .esqpatch &amp; multi-réf</a>
+    </nav>
+
+    <article class="tool-card" id="historique">
+      <h2>Frise d'historique, bifurcation &amp; journal vivant <span class="badge atelier">Atelier</span></h2>
+      <p><strong>À quoi ça sert :</strong> remonter à n'importe quelle étape du journal binaire, extraire un calque depuis une étape passée, ou retirer sélectivement un trait ancien tout en conservant les traits suivants.</p>
+      <p class="where"><strong>Où le trouver :</strong> Atelier → <em>Outils</em> → Historique.</p>
+      <figure class="schema-fig">
+        <svg viewBox="0 0 520 95" width="520" height="95" role="img" aria-label="Frise d'historique linéaire et bifurcation non destructive">
+          <line x1="30" y1="40" x2="460" y2="40" stroke="currentColor" stroke-width="2"/>
+          <circle cx="60" cy="40" r="7" fill="currentColor"/><circle cx="160" cy="40" r="7" fill="currentColor"/>
+          <circle cx="260" cy="40" r="8" fill="#1E6B7B"/><circle cx="360" cy="40" r="7" fill="currentColor"/>
+          <path d="M260 40 Q290 72 340 72 L450 72" fill="none" stroke="#8A4A2B" stroke-width="2"/>
+          <text x="345" y="66" fill="currentColor" font-size="13">Bifurcation / calque extrait</text>
+        </svg>
+        <figcaption>Chaque étape du journal peut servir à extraire un calque ou bifurquer une variante.</figcaption>
+      </figure>
+    </article>
+
+    <article class="tool-card" id="retroviseur">
+      <h2>Rétroviseur d'atelier &amp; vignette en direct <span class="badge atelier">Atelier</span></h2>
+      <p><strong>À quoi ça sert :</strong> repérer immédiatement les erreurs d'équilibre ou de valeurs grâce au basculement N&amp;B perceptuel, au négatif, au miroir rapide, aux grilles (tiers / nombre d'or) et à la vignette « timbre-poste » flottante.</p>
+      <p class="where"><strong>Où le trouver :</strong> Atelier → <em>Outils</em> → Innovations Atelier → Rétroviseur d'atelier / Vignette en direct.</p>
+    </article>
+
+    <article class="tool-card" id="tandem">
+      <h2>Atelier à deux hors ligne (.esqpatch) &amp; multi-références <span class="badge atelier">Atelier</span></h2>
+      <p><strong>À quoi ça sert :</strong> échanger uniquement les modifications incrémentales (<code>.esqpatch</code>) entre deux appareils sans serveur ni compte, et épingler jusqu'à 4 images locales de référence.</p>
+      <p class="where"><strong>Où le trouver :</strong> Atelier → <em>Outils</em> → Innovations Atelier → Atelier à deux (<code>.esqpatch</code>).</p>
+    </article>
+
+    <nav class="chapter-nav" aria-label="Navigation entre chapitres">
+      <a href="texte-bd-animation.html">← 8. Texte, BD &amp; animation</a>
+      <a href="exports-authenticite.html">10. Exports &amp; authenticité →</a>
+    </nav>
+  </main>
+</div>
+<footer class="man-foot"><p>Esquisse · Documentation hors ligne</p></footer>
+</body>
+</html>

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>1. Démarrer · Manuel d'Esquisse</title>
+<link rel="icon" type="image/png" href="../favicon.png">
+<link rel="stylesheet" href="manuel.css">
+</head>
+<body>
+<a class="skip" href="#contenu">Aller au contenu</a>
+<header class="man-top">
+  <a class="man-brand" href="../"><img src="../icone-128.png" alt="" width="32" height="32">Esquisse</a>
+  <nav class="man-topnav" aria-label="Navigation"><a href="../">Accueil</a><a href="./">Manuel</a><a href="../confidentialite.html">Confidentialité</a></nav>
+</header>
+<div class="man-layout">
+  <details class="man-sidebar" open><summary>Chapitres</summary><ul class="man-side-list">
+    <li><a href="./">Vue d'ensemble</a></li>
+    <li><a href="demarrer.html" aria-current="page">1. Démarrer (Carnet &amp; Atelier)</a></li>
+    <li><a href="gestes-interface.html">2. Gestes &amp; interface</a></li>
+    <li><a href="brosses-matiere.html">3. Brosses &amp; matière</a></li>
+    <li><a href="couleurs-palettes.html">4. Couleurs &amp; palettes</a></li>
+    <li><a href="calques-masques.html">5. Calques &amp; masques</a></li>
+    <li><a href="selections-retouches.html">6. Sélections &amp; retouches</a></li>
+    <li><a href="guides-symetrie.html">7. Guides &amp; symétrie</a></li>
+    <li><a href="texte-bd-animation.html">8. Texte, BD &amp; animation</a></li>
+    <li><a href="atelier-historique.html">9. Atelier &amp; historique</a></li>
+    <li><a href="exports-authenticite.html">10. Exports &amp; authenticité</a></li>
+  </ul></details>
+  <main id="contenu" class="man-content">
+    <p class="kicker">Chapitre 1 · Premiers pas</p>
+    <h1>Démarrer : du Carnet simple à l'Atelier</h1>
+    <p class="man-lead">Esquisse est pensé pour être utile dès la première minute : pas de compte, pas de tableau de bord complexe, une feuille prête à dessiner — puis l'Atelier quand vous êtes prêt.</p>
+
+    <nav class="toc-strip" aria-label="Sur cette page">
+      <a href="#carnet-atelier">Carnet vs Atelier</a>
+      <a href="#galerie">Galerie &amp; variantes</a>
+      <a href="#papier">Papier &amp; grain</a>
+      <a href="#croquis-libre">Croquis libre</a>
+    </nav>
+
+    <article class="tool-card" id="carnet-atelier">
+      <h2>Carnet vs Atelier <span class="badge carnet">Carnet</span> <span class="badge atelier">Atelier</span></h2>
+      <p><strong>À quoi ça sert :</strong> éviter de noyer les débutants sous 50 icônes. En <em>Carnet</em>, vous n'avez que la brosse, la gomme, la couleur et annuler/rétablir. L'<em>Atelier</em> débloque calques, masques, sélections, filtres et réglages avancés.</p>
+      <p class="where"><strong>Où le trouver :</strong> Pilule <em>Atelier</em> sur l'écran de dessin, ou « Nouvelle illustration (Atelier) » dans la Galerie.</p>
+      <ol class="steps">
+        <li>Ouvrez un feuillet : vous démarrez en mode <strong>Carnet</strong>, sans panneau ouvert.</li>
+        <li>Choisissez éventuellement une amorce « Briser la glace » si la feuille blanche vous bloque.</li>
+        <li>Touchez la pilule <strong>Atelier</strong> dès que vous avez besoin d'un second calque, d'une perspective ou d'une retouche.</li>
+      </ol>
+      <figure class="schema-fig">
+        <svg viewBox="0 0 560 150" width="560" height="150" role="img" aria-label="Comparaison entre l'espace Carnet et l'espace Atelier">
+          <rect x="10" y="14" width="245" height="122" rx="14" fill="none" stroke="currentColor" stroke-opacity="0.35"/>
+          <text x="26" y="40" fill="currentColor" font-size="15" font-weight="700">Carnet (immédiat)</text>
+          <text x="26" y="66" fill="currentColor" font-size="13">• Brosse, gomme, couleur</text>
+          <text x="26" y="88" fill="currentColor" font-size="13">• Annuler / rétablir</text>
+          <text x="26" y="110" fill="currentColor" font-size="13">• Zéro panneau encombrant</text>
+          <path d="M265 75 L295 75" stroke="currentColor" stroke-width="2" marker-end="url(#arr)"/>
+          <rect x="305" y="14" width="245" height="122" rx="14" fill="none" stroke="currentColor" stroke-opacity="0.55"/>
+          <text x="321" y="40" fill="currentColor" font-size="15" font-weight="700">Atelier (complet)</text>
+          <text x="321" y="66" fill="currentColor" font-size="13">• Calques, groupes, masques</text>
+          <text x="321" y="88" fill="currentColor" font-size="13">• Sélections, Fluidité, courbes</text>
+          <text x="321" y="110" fill="currentColor" font-size="13">• Guides, BD, animation, exports</text>
+        </svg>
+        <figcaption>Passage instantané entre Carnet et Atelier sans fermer le dessin.</figcaption>
+      </figure>
+      <div class="tip-box"><strong>Astuce :</strong> en quittant l'Atelier vers le Carnet, votre brosse et votre couleur restent conservées, et les outils temporaires (sélection, clonage) sont nettoyés proprement.</div>
+    </article>
+
+    <article class="tool-card" id="galerie">
+      <h2>Galerie, carnets et variantes <span class="badge carnet">Carnet</span></h2>
+      <p><strong>À quoi ça sert :</strong> classer vos dessins en carnets, dupliquer un feuillet en <em>variante</em> pour tenter une autre colorisation sans risque, et sauvegarder un carnet complet sur votre appareil.</p>
+      <p class="where"><strong>Où le trouver :</strong> Écran d'accueil (Galerie) → menu <strong>⋮</strong> d'un carnet ou d'un feuillet.</p>
+      <ol class="steps">
+        <li>Appuyez sur <strong>+</strong> pour créer un carnet (format portrait, paysage ou personnalisé).</li>
+        <li>Chaque trait est écrit en continu sur l'appareil : vous pouvez quitter l'application à tout moment.</li>
+        <li>Utilisez <em>Créer une variante</em> pour tester une piste parallèle sans toucher à l'original.</li>
+      </ol>
+    </article>
+
+    <article class="tool-card" id="papier">
+      <h2>Papier, teinte et grain (dont fond uni) <span class="badge carnet">Carnet</span></h2>
+      <p><strong>À quoi ça sert :</strong> régler la couleur de fond de la feuille et sa texture : <em>Lisse (sans grain)</em>, Vélin, Dessin, Grain fin ou Aquarelle.</p>
+      <p class="where"><strong>Où le trouver :</strong> Atelier → onglet <em>Toile</em> → Papier &amp; Grain.</p>
+      <ol class="steps">
+        <li>Choisissez une teinte de papier (crème, blanc, gris moyen pour travailler les valeurs, ou teinte sombre).</li>
+        <li>Sélectionnez <strong>Lisse</strong> pour un fond parfaitement uni (grain à 0) ou un grain texturé.</li>
+        <li>Modifiez-le à tout moment : le fond est appliqué non destructivement sous vos calques.</li>
+      </ol>
+    </article>
+
+    <article class="tool-card" id="croquis-libre">
+      <h2>Croquis libre temporisé <span class="badge carnet">Carnet</span></h2>
+      <p><strong>À quoi ça sert :</strong> masquer tous les panneaux pendant une durée choisie (5 à 30 min) pour dessiner sans jugement ni distraction, idéal pour se débloquer.</p>
+      <p class="where"><strong>Où le trouver :</strong> Atelier → onglet <em>Fichiers</em> → Croquis libre.</p>
+    </article>
+
+    <nav class="chapter-nav" aria-label="Navigation entre chapitres">
+      <a href="./">← Vue d'ensemble</a>
+      <a href="gestes-interface.html">2. Gestes &amp; interface →</a>
+    </nav>
+  </main>
+</div>
+<footer class="man-foot"><p>Esquisse · Documentation hors ligne</p></footer>
+</body>
+</html>
