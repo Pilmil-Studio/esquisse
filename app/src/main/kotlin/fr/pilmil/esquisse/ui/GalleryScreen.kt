@@ -394,6 +394,8 @@ fun GalleryScreen(
                 }
 
                 var showImportMenu by remember { mutableStateOf(false) }
+                var showGlobalInnovations by remember { mutableStateOf(false) }
+                var globalInnovationsState by remember { mutableStateOf(AtelierInnovationsState()) }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -492,7 +494,21 @@ fun GalleryScreen(
                                     openJournalLauncher.launch(arrayOf("*/*"))
                                 },
                             )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.innov_panel_title), color = EsquisseColors.StationeryInk) },
+                                onClick = {
+                                    showImportMenu = false
+                                    showGlobalInnovations = true
+                                },
+                            )
                         }
+                    }
+                    if (showGlobalInnovations) {
+                        GlobalInnovationsDialog(
+                            state = globalInnovationsState,
+                            onStateChange = { globalInnovationsState = it },
+                            onDismiss = { showGlobalInnovations = false },
+                        )
                     }
                     if (compact) {
                         IconButton(onClick = { showNewCarnetDialog = true }, modifier = Modifier.size(48.dp)) {

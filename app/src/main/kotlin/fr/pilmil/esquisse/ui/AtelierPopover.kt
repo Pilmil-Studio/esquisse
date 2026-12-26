@@ -145,6 +145,8 @@ class AtelierActions(
     val onOpenTextTool: () -> Unit = {},
     /** PDF de ce feuillet seul (le PDF du carnet entier reste à côté, et dans le menu du carnet de la galerie). */
     val onExportSheetPdf: () -> Unit = {},
+    /** Ouvre le panneau des innovations Atelier (rétroviseur, menu radial, étude, BD, matière). */
+    val onOpenInnovations: () -> Unit = {},
 )
 
 /**
@@ -1996,6 +1998,9 @@ private fun ToolsTab(
     }
     AtelierChip(stringResource(R.string.liquify_title), liquifyActive, modifier = Modifier.fillMaxWidth()) {
         onToggleLiquify()
+    }
+    AtelierChip(stringResource(R.string.innov_panel_title), false, modifier = Modifier.fillMaxWidth()) {
+        actions.onOpenInnovations()
     }
     CloneToolSection(controller)
     HorizontalDivider(color = EsquisseColors.StudioBorder)

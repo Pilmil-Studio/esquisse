@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="innov_panel_title">Inovasi Studio</string>
+    <string name="innov_mirror_title">Cermin studio</string>
+    <string name="innov_mirror_bw">Hitam putih perseptual</string>
+    <string name="innov_mirror_neg">Negatif</string>
+    <string name="innov_mirror_flip">Balik cepat</string>
+    <string name="innov_mirror_grid_none">Tanpa kisi proporsi</string>
+    <string name="innov_mirror_grid_thirds">Aturan sepertiga</string>
+    <string name="innov_mirror_grid_golden">Rasio emas</string>
+
+    <string name="innov_radial_title">Menu radial buta</string>
+    <string name="innov_radial_hint">Ketuk sektor atau geser dari tengah tanpa meninggalkan goresan.</string>
+    <string name="innov_radial_close">Tutup menu radial</string>
+
+    <string name="innov_thumb_title">Miniatur langsung</string>
+    <string name="innov_thumb_bw">Miniatur H&amp;P</string>
+    <string name="innov_thumb_desc">Pratinjau keterbacaan ukuran prangko langsung</string>
+
+    <string name="innov_study_title">Studi berwaktu</string>
+    <string name="innov_study_pick_images">Pilih referensi lokal</string>
+    <string name="innov_study_start">Mulai studi</string>
+    <string name="innov_study_pause">Jeda</string>
+    <string name="innov_study_resume">Lanjutkan</string>
+    <string name="innov_study_next">Pose berikutnya</string>
+    <string name="innov_study_stop">Akhiri studi</string>
+    <string name="innov_study_contact">Ekspor lembar kontak</string>
+    <string name="innov_study_pose_progress">Pose %1$d dari %2$d — tersisa %3$dd</string>
+
+    <string name="innov_comic_title">Tata letak komik &amp; pratinjau cetak</string>
+    <string name="innov_comic_ltr">Panel kiri ke kanan</string>
+    <string name="innov_comic_manga">Manga (kanan ke kiri)</string>
+    <string name="innov_comic_bleed">Tampilkan batas potong &amp; bleed</string>
+    <string name="innov_comic_softproof">Pratinjau cetak lembut</string>
+
+    <string name="innov_spectral_mix">Campuran pigmen spektral</string>
+    <string name="innov_active_paper">Kertas aktif &amp; penghapus uleni</string>
+    <string name="innov_dry_accum">Akumulasi kering multi-sapuan</string>
+    <string name="innov_impasto">Relief impasto 2,5D</string>
+    <string name="innov_organic_symmetry">Simetri organik</string>
+    <string name="innov_gesture_guides">Panduan tersirat gestur</string>
+    <string name="innov_gap_fill">Isi toleran celah di bawah garis</string>
+    <string name="innov_palette_live">Palet kanvas langsung</string>
+    <string name="innov_harmony_zorn">Zorn</string>
+    <string name="innov_harmony_triad">Triad</string>
+    <string name="innov_harmony_comp">Komplementer</string>
+    <string name="innov_harmony_analog">Analog</string>
+    <string name="innov_tandem_title">Tandem lokal (.esqpatch)</string>
+    <string name="innov_tandem_export">Ekspor patch delta</string>
+    <string name="innov_tandem_import">Gabungkan patch delta</string>
+    <string name="innov_camera_title">Timelapse kamera studio tetap</string>
+    <string name="innov_living_journal">Jurnal hidup non-linear</string>
+</resources>

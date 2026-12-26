@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="innov_panel_title">アトリエ新機能</string>
+    <string name="innov_mirror_title">アトリエミラー</string>
+    <string name="innov_mirror_bw">知覚グレースケール</string>
+    <string name="innov_mirror_neg">ネガ反転</string>
+    <string name="innov_mirror_flip">クイック反転</string>
+    <string name="innov_mirror_grid_none">比率グリッドなし</string>
+    <string name="innov_mirror_grid_thirds">三分割法</string>
+    <string name="innov_mirror_grid_golden">黄金比</string>
+
+    <string name="innov_radial_title">ブラインドラジアルメニュー</string>
+    <string name="innov_radial_hint">描画から目を離さず中央からスライドまたはタップします。</string>
+    <string name="innov_radial_close">ラジアルメニューを閉じる</string>
+
+    <string name="innov_thumb_title">ライブサムネイル</string>
+    <string name="innov_thumb_bw">白黒サムネイル</string>
+    <string name="innov_thumb_desc">ライブ切手サイズ視認性プレビュー</string>
+
+    <string name="innov_study_title">タイムドクロッキー</string>
+    <string name="innov_study_pick_images">ローカル参考画像を選択</string>
+    <string name="innov_study_start">クロッキー開始</string>
+    <string name="innov_study_pause">一時停止</string>
+    <string name="innov_study_resume">再開</string>
+    <string name="innov_study_next">次のポーズ</string>
+    <string name="innov_study_stop">終了</string>
+    <string name="innov_study_contact">コンタクトシート書き出し</string>
+    <string name="innov_study_pose_progress">ポーズ %1$d / %2$d — 残り %3$d秒</string>
+
+    <string name="innov_comic_title">コマ割り＆ソフトプルーフ</string>
+    <string name="innov_comic_ltr">左から右へのコマ割り</string>
+    <string name="innov_comic_manga">マンガ（右から左）</string>
+    <string name="innov_comic_bleed">裁ち落とし・トンボ表示</string>
+    <string name="innov_comic_softproof">印刷ソフトプルーフ</string>
+
+    <string name="innov_spectral_mix">スペクトル混色</string>
+    <string name="innov_active_paper">アクティブ用紙＆練り消し</string>
+    <string name="innov_dry_accum">ドライ重ね塗り</string>
+    <string name="innov_impasto">2.5D厚塗りレリーフ</string>
+    <string name="innov_organic_symmetry">有機的対称描画</string>
+    <string name="innov_gesture_guides">ジェスチャー推定ガイド</string>
+    <string name="innov_gap_fill">隙間閉じ下塗り</string>
+    <string name="innov_palette_live">ライブキャンバスパレット</string>
+    <string name="innov_harmony_zorn">ツォルン</string>
+    <string name="innov_harmony_triad">トライアド</string>
+    <string name="innov_harmony_comp">補色</string>
+    <string name="innov_harmony_analog">類似色</string>
+    <string name="innov_tandem_title">ローカルタンデム (.esqpatch)</string>
+    <string name="innov_tandem_export">差分パッチ書き出し</string>
+    <string name="innov_tandem_import">差分パッチ統合</string>
+    <string name="innov_camera_title">固定カメラタイムラプス</string>
+    <string name="innov_living_journal">非線形ライブ履歴</string>
+</resources>

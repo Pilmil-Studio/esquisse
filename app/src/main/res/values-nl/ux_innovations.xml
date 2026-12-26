@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="innov_panel_title">Atelier-innovaties</string>
+    <string name="innov_mirror_title">Atelierspiegel</string>
+    <string name="innov_mirror_bw">Perceptueel zwart-wit</string>
+    <string name="innov_mirror_neg">Negatief</string>
+    <string name="innov_mirror_flip">Snel spiegelen</string>
+    <string name="innov_mirror_grid_none">Geen verhoudingsraster</string>
+    <string name="innov_mirror_grid_thirds">Regel van derden</string>
+    <string name="innov_mirror_grid_golden">Gulden snede</string>
+
+    <string name="innov_radial_title">Blind radiaal menu</string>
+    <string name="innov_radial_hint">Tik op een sector of veeg vanuit het midden zonder van het doek te kijken.</string>
+    <string name="innov_radial_close">Radiaal menu sluiten</string>
+
+    <string name="innov_thumb_title">Live miniatuur</string>
+    <string name="innov_thumb_bw">Z/W-miniatuur</string>
+    <string name="innov_thumb_desc">Live leesbaarheidsvoorbeeld op postzegelformaat</string>
+
+    <string name="innov_study_title">Getimede modelstudie</string>
+    <string name="innov_study_pick_images">Lokale referenties kiezen</string>
+    <string name="innov_study_start">Studie starten</string>
+    <string name="innov_study_pause">Pauze</string>
+    <string name="innov_study_resume">Hervatten</string>
+    <string name="innov_study_next">Volgende pose</string>
+    <string name="innov_study_stop">Studie beëindigen</string>
+    <string name="innov_study_contact">Contactvel exporteren</string>
+    <string name="innov_study_pose_progress">Pose %1$d van %2$d — %3$ds over</string>
+
+    <string name="innov_comic_title">Stripindeling &amp; drukproef</string>
+    <string name="innov_comic_ltr">Kaders links naar rechts</string>
+    <string name="innov_comic_manga">Manga (rechts naar links)</string>
+    <string name="innov_comic_bleed">Snijlijnen &amp; afloop tonen</string>
+    <string name="innov_comic_softproof">Zachte drukproefweergave</string>
+
+    <string name="innov_spectral_mix">Spectrale pigmentmenging</string>
+    <string name="innov_active_paper">Actief papier &amp; kneedgum</string>
+    <string name="innov_dry_accum">Droge meervoudige verzadiging</string>
+    <string name="innov_impasto">2,5D impasto-reliëf</string>
+    <string name="innov_organic_symmetry">Organische symmetrie</string>
+    <string name="innov_gesture_guides">Gebaar-afgeleide hulplijnen</string>
+    <string name="innov_gap_fill">Kier-tolerante vulling onder lijn</string>
+    <string name="innov_palette_live">Live doekpalet</string>
+    <string name="innov_harmony_zorn">Zorn</string>
+    <string name="innov_harmony_triad">Triade</string>
+    <string name="innov_harmony_comp">Complementair</string>
+    <string name="innov_harmony_analog">Analoog</string>
+    <string name="innov_tandem_title">Lokaal tandem (.esqpatch)</string>
+    <string name="innov_tandem_export">Deltapatch exporteren</string>
+    <string name="innov_tandem_import">Deltapatch samenvoegen</string>
+    <string name="innov_camera_title">Vaste atelier-timelapse</string>
+    <string name="innov_living_journal">Niet-lineair live logboek</string>
+</resources>
