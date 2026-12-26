@@ -70,6 +70,8 @@ Objectif : valider d'abord la **fluidité du trait sur matériel modeste** avant
 
 Objectif : rendre les fonctions existantes faciles à découvrir sans alourdir le mode Carnet ni transformer l'Atelier en interface permanente pleine de panneaux. Les validations se font par tests utilisateurs et retours volontaires ; aucune télémétrie n'est ajoutée à l'application.
 
+**Régression Android sur émulateur — 26 déc. 2026.** Sur l’AVD tablette API 35, `scripts/parcours-emulateur/parcours.py` valide 23 scénarios sur 24 en 220,2 s au commit local `c947bc3` ([suite #89](https://github.com/Pilmil-Studio/esquisse/pull/89), [correctif grille et symétrie #88](https://github.com/Pilmil-Studio/esquisse/pull/88), [correctif des variantes #90](https://github.com/Pilmil-Studio/esquisse/pull/90)). Les scénarios de recréation de l’activité et de réouverture des variantes passent. Le scénario 17 échoue aussi en relance isolée : le menu du calque reste ouvert et l’onglet « Basics » des réglages d’image n’apparaît pas. Vérifier la commande et son ciblage par le scénario. Les essais P1 à P4 avec des utilisateurs, les mesures du trait sur la SM-T510 et les essais stylet restent ouverts.
+
 ### P1 — Réduire la friction dans le mode Carnet
 - [ ] Tester le premier dessin avec 5 personnes découvrant l'application, sans aide orale.
 - [ ] Vérifier que les actions principales restent visibles et compréhensibles : outil, gomme, couleur, annuler/rétablir et accès à l'Atelier.
@@ -246,6 +248,8 @@ Pour chaque changement moteur, vérifier les anciens feuillets, l’annulation, 
 ## Phase 7 — Portage iOS (KMP + Compose Multiplatform)
 
 La première cible est l’iPad avec Apple Pencil. Partager la logique et l’interface via Kotlin Multiplatform et Compose Multiplatform, avec le moteur C++17 et Metal pour la toile. Les documents Android et iPad doivent circuler hors ligne. Valider le parcours sur iPad avant d’étendre la distribution à l’iPhone.
+
+**Validation CI — 26 déc. 2026.** Le contrôle macOS de la [PR #92](https://github.com/Pilmil-Studio/esquisse/pull/92) passe sur `9afc459` pour Metal, le XCFramework, le module partagé et le simulateur iPad. Restent les essais sur iPad avec Apple Pencil, l’ouverture des mêmes feuillets sur les deux plateformes, la récupération après interruption, les exports et la diffusion TestFlight sur demande. [Résultat CI iOS](https://github.com/Pilmil-Studio/esquisse/actions/runs/51750513368/job/160690343765)
 
 - [ ] **Lot 1 — Backend Metal et XCFramework.** Compiler le socle sur macOS et vérifier la parité avec le CPU pour les modes de fusion, les groupes, les masques, la sélection et le mélange pigmentaire. Vérifier la relecture asynchrone et le coût des tampons par tuile.
 - [ ] **Lot 2 — Module partagé et interopérabilité C.** Extraire d’abord la logique pure vers `:shared`, puis partager les écrans. Relier le moteur via `cinterop` et brancher le stockage, le sélecteur de fichiers, PDFKit et l’export vidéo sur iPadOS. Vérifier l’ouverture des mêmes feuillets sur les deux plateformes.
