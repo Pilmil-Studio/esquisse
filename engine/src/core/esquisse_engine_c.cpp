@@ -843,4 +843,55 @@ int es_liquify_begin_session(es_engine* e) {
 int es_liquify_end_session(es_engine* e) {
     return guardCall(e, [](esquisse::Engine& eng) { return eng.liquifyEndSession(); });
 }
+
+int es_vector_layer_add(es_engine* e, int parent_id, int index_in_parent) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.vectorLayerAdd(parent_id, index_in_parent); });
+}
+
+int es_vector_path_count(es_engine* e, int layer_id) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.vectorPathCount(layer_id); });
+}
+
+int es_vector_path_get(es_engine* e, int layer_id, int path_index,
+                       es_vector_path_header* out_header, es_vector_node* out_nodes, int max_nodes) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.vectorPathGet(layer_id, path_index, out_header, out_nodes, max_nodes);
+    });
+}
+
+int es_vector_path_hit(es_engine* e, int layer_id, float cx, float cy, float tolerance_px) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.vectorPathHit(layer_id, cx, cy, tolerance_px); });
+}
+
+int es_vector_path_add(es_engine* e, int layer_id,
+                       const es_vector_path_header* header, const es_vector_node* nodes, int node_count) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.vectorPathAdd(layer_id, header, nodes, node_count); });
+}
+
+int es_vector_path_update(es_engine* e, int layer_id, int path_index,
+                          const es_vector_path_header* header, const es_vector_node* nodes, int node_count) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.vectorPathUpdate(layer_id, path_index, header, nodes, node_count);
+    });
+}
+
+int es_vector_path_remove(es_engine* e, int layer_id, int path_index) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.vectorPathRemove(layer_id, path_index); });
+}
+
+int es_vector_path_translate(es_engine* e, int layer_id, int path_index, float dx, float dy) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.vectorPathTranslate(layer_id, path_index, dx, dy); });
+}
+
+int es_vector_layer_rasterize(es_engine* e, int layer_id) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.vectorLayerRasterize(layer_id); });
+}
+
+int es_export_svg(es_engine* e, const char* path, int flags) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.exportSvg(path, flags); });
+}
+
+int es_import_svg_layer(es_engine* e, const char* path) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.importSvgLayer(path); });
+}
 } // extern "C"

@@ -145,6 +145,10 @@ class AtelierActions(
     val onOpenTextTool: () -> Unit = {},
     /** PDF de ce feuillet seul (le PDF du carnet entier reste à côté, et dans le menu du carnet de la galerie). */
     val onExportSheetPdf: () -> Unit = {},
+    /** Importe un fichier SVG comme nouveau calque vectoriel dans ce feuillet. */
+    val onImportSvgLayer: () -> Unit = {},
+    /** Ouvre l'éditeur de courbes Bézier sur un calque vectoriel et referme le popover. */
+    val onEditVector: (layerId: Int) -> Unit = {},
 )
 
 /**
@@ -224,7 +228,11 @@ fun AtelierPopover(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 when (tab) {
-                    AtelierTab.LAYERS -> LayersTab(controller, capabilities)
+                    AtelierTab.LAYERS -> LayersTab(
+                        controller = controller,
+                        capabilities = capabilities,
+                        onEditVector = actions.onEditVector,
+                    )
                     AtelierTab.TOOLS -> ToolsTab(
                         controller = controller,
                         fillActive = fillActive,
@@ -326,7 +334,11 @@ private val LAYER_TOUCH_TARGET = 48.dp
 private val LAYER_CHIP_HEIGHT = 34.dp
 
 @Composable
-private fun LayersTab(controller: AtelierController, capabilities: AtelierCapabilities?) {
+private fun LayersTab(
+    controller: AtelierController,
+    capabilities: AtelierCapabilities?,
+    onEditVector: (Int) -> Unit = {},
+) {
     val nodes = controller.nodes
     val fullDisplay = controller.layers.asReversed()
     var filterId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -366,12 +378,19 @@ private fun LayersTab(controller: AtelierController, capabilities: AtelierCapabi
     }
 
     val advisedLayers = capabilities?.advisedLayerCount ?: AtelierCapabilities.ADVISED_LAYERS_MODEST
+    val newVectorCd = stringResource(R.string.ux_vector_new_layer_cd)
     Row(verticalAlignment = Alignment.CenterVertically) {
         // En grands caractères, l'onglet sélectionné suffit à titrer.
         if (largeText()) Spacer(Modifier.weight(1f)) else SectionTitle(stringResource(R.string.atelier_tab_layers), Modifier.weight(1f))
         if (folder == null) {
             AtelierChip(stringResource(R.string.ux_groupes_new), false, onClick = controller::addGroup)
         }
+        AtelierChip(
+            label = stringResource(R.string.ux_vector_new_layer),
+            selected = false,
+            modifier = Modifier.semantics { contentDescription = newVectorCd },
+            onClick = { controller.addVectorLayer(folder?.id) },
+        )
         IconButton(onClick = { controller.addLayer(folder?.id) }, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Default.Add, stringResource(R.string.layer_add), tint = EsquisseColors.StudioAccent)
         }
@@ -625,6 +644,8 @@ private fun LayersTab(controller: AtelierController, capabilities: AtelierCapabi
                             hiddenInTimelapse = layer.id in controller.timelapseHiddenLayers,
                             onToggleTimelapse = { controller.toggleTimelapseHidden(layer.id) },
                             studioActions = { StudioLayerActions(controller, layer.id) },
+                            onEditVector = if (layer.isVector) ({ onEditVector(layer.id) }) else null,
+                            onRasterizeVector = if (layer.isVector) ({ controller.rasterizeVectorLayer(layer.id) }) else null,
                             onDelete = { toDelete = layer },
                         )
                     }
@@ -1317,6 +1338,23 @@ private fun LayerRow(
                 if (hasMask && (nesting < NARROW_NESTING || maskEditing)) {
                     MaskThumbButton(maskThumb, displayName, maskEnabled, maskEditing, 32.dp, onEditMask)
                 }
+                if (layer.isVector) {
+                    val badgeCd = stringResource(R.string.ux_vector_badge_cd)
+                    Box(
+                        modifier = Modifier
+                            .padding(start = 4.dp)
+                            .border(1.dp, EsquisseColors.StudioAccent, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                            .semantics { contentDescription = badgeCd },
+                    ) {
+                        Text(
+                            stringResource(R.string.ux_vector_badge),
+                            color = EsquisseColors.StudioAccent,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
                 if (locked) {
                     Icon(
                         Icons.Default.Lock,
@@ -1718,6 +1756,8 @@ private fun LayerDetails(
     isReference: Boolean,
     onToggleReference: () -> Unit,
     studioActions: @Composable () -> Unit,
+    onEditVector: (() -> Unit)? = null,
+    onRasterizeVector: (() -> Unit)? = null,
     onDelete: () -> Unit,
     locked: Boolean = false,
     onToggleLock: () -> Unit = {},
@@ -1863,6 +1903,16 @@ private fun LayerDetails(
             AtelierChip(stringResource(R.string.layer_clear), false, onClick = onClear)
             AtelierChip(stringResource(R.string.layer_flip_h), false, onClick = onFlipH)
             AtelierChip(stringResource(R.string.layer_flip_v), false, onClick = onFlipV)
+        }
+        if (onEditVector != null || onRasterizeVector != null) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (onEditVector != null) {
+                    AtelierChip(stringResource(R.string.ux_vector_edit), false, onClick = onEditVector)
+                }
+                if (onRasterizeVector != null) {
+                    AtelierChip(stringResource(R.string.ux_vector_rasterize), false, onClick = onRasterizeVector)
+                }
+            }
         }
         studioActions()
     }
@@ -2463,8 +2513,13 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
     }
     FileActionRow(
         icon = Icons.Default.Description,
-        label = stringResource(R.string.import_ora_psd),
+        label = stringResource(R.string.ux_vector_import_hint),
         onClick = actions.onImportDocument,
+    )
+    FileActionRow(
+        icon = Icons.Default.Layers,
+        label = stringResource(R.string.ux_vector_import_layer),
+        onClick = actions.onImportSvgLayer,
     )
 
     HorizontalDivider(color = EsquisseColors.StudioBorder)
@@ -2517,6 +2572,11 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
             controller.export(ExportFormat.PSD)
         }
     }
+    FileActionRow(
+        icon = Icons.Default.Layers,
+        label = stringResource(R.string.ux_vector_mode_svg),
+        onClick = { controller.export(ExportFormat.SVG) },
+    )
     FileActionRow(
         icon = Icons.Default.PictureAsPdf,
         label = stringResource(R.string.export_pdf_sheet),

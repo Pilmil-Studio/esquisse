@@ -68,6 +68,13 @@ object EsquisseConstants {
     // es_node_info.kind
     const val NODE_LAYER = 0
     const val NODE_GROUP = 1
+    const val NODE_ADJUSTMENT = 2
+    const val NODE_VECTOR = 3
+
+    // es_export_svg : drapeaux
+    const val SVG_EXPORT_WITH_PAPER = 1
+    const val SVG_EXPORT_VECTORIZE_JOURNAL = 2
+    const val SVG_EXPORT_EMBED_RASTER = 4
 
     // es_layer_mask_add : mode initial du masque
     const val MASK_REVEAL_ALL = 0
@@ -211,6 +218,32 @@ data class EngineLayer(
     val alphaLock: Boolean,
     val clip: Boolean,
     val hasMask: Boolean = false,
+    val isVector: Boolean = false,
+)
+
+/** Nœud d'une courbe de Bézier cubique vectorielle (coordonnées absolues en px de toile). */
+data class VectorNodeData(
+    val x: Float,
+    val y: Float,
+    val inX: Float = x,
+    val inY: Float = y,
+    val outX: Float = x,
+    val outY: Float = y,
+    val width: Float = 4f,
+)
+
+/** Chemin vectoriel appartenant à un calque [EsquisseConstants.NODE_VECTOR]. */
+data class VectorPathData(
+    val id: Int = 0,
+    val strokeArgb: Int = 0xFF000000.toInt(),
+    val fillArgb: Int = 0,
+    val strokeWidth: Float = 4f,
+    val opacity: Float = 1f,
+    val cap: Int = 0,
+    val join: Int = 0,
+    val closed: Boolean = false,
+    val variableWidth: Boolean = false,
+    val nodes: List<VectorNodeData> = emptyList(),
 )
 
 /**
@@ -232,6 +265,8 @@ data class EngineNode(
     val hasMask: Boolean = false,
     val maskEnabled: Boolean = false,
     val maskDefault: Int = 255,
+    val isVector: Boolean = false,
 ) {
-    fun toLayer(): EngineLayer = EngineLayer(id, name, opacity, blendMode, visible, alphaLock, clip, hasMask)
+    fun toLayer(): EngineLayer =
+        EngineLayer(id, name, opacity, blendMode, visible, alphaLock, clip, hasMask, isVector)
 }
