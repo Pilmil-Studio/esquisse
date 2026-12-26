@@ -1,5 +1,6 @@
 #include "esquisse_engine.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <memory>
@@ -51,6 +52,30 @@ int guardCall(es_engine* e, Fn&& fn) noexcept {
     } catch (...) {
         return ES_ERR_STATE;
     }
+}
+
+template <typename Fn>
+int guardFree(Fn&& fn) noexcept {
+    try {
+        return fn();
+    } catch (const std::bad_alloc&) {
+        return ES_ERR_MEMORY;
+    } catch (...) {
+        return ES_ERR_STATE;
+    }
+}
+
+int copyBytes(const void* data, std::size_t size, std::uint8_t* out, std::size_t capacity,
+              std::size_t* out_len) noexcept {
+    *out_len = size;
+    if (out == nullptr) {
+        return ES_OK;
+    }
+    if (capacity < size) {
+        return ES_ERR_ARGUMENT;
+    }
+    std::memcpy(out, data, size);
+    return ES_OK;
 }
 
 } // namespace
@@ -842,5 +867,110 @@ int es_liquify_begin_session(es_engine* e) {
 
 int es_liquify_end_session(es_engine* e) {
     return guardCall(e, [](esquisse::Engine& eng) { return eng.liquifyEndSession(); });
+}
+
+int es_provenance_set_stroke_input_meta(es_engine* e, uint8_t input_source_flags, uint32_t mono_duration_ms,
+                                        uint32_t inter_stroke_pause_ms) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.setNextStrokeInputMeta(input_source_flags, mono_duration_ms, inter_stroke_pause_ms);
+    });
+}
+
+int es_provenance_record_session(es_engine* e, int event, uint64_t active_session_ms, int64_t wall_utc_epoch_s,
+                                 const char* engine_version, const char* platform) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.recordProvenanceSession(event, active_session_ms, wall_utc_epoch_s, engine_version, platform);
+    });
+}
+
+int es_provenance_get_summary(es_engine* e, es_provenance_summary* out) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.getProvenanceSummary(out); });
+}
+
+int es_provenance_prepare_manifest(es_engine* e, const es_provenance_manifest_params* params,
+                                   uint8_t* out, size_t capacity, size_t* out_len) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        if (out_len == nullptr) {
+            return static_cast<int>(ES_ERR_ARGUMENT);
+        }
+        *out_len = 0;
+        std::string manifest;
+        const int rc = eng.prepareProvenanceManifest(params, manifest);
+        return rc != ES_OK ? rc : copyBytes(manifest.data(), manifest.size(), out, capacity, out_len);
+    });
+}
+
+int es_provenance_build_tsq(const uint8_t digest[32], const uint8_t nonce[8],
+                            uint8_t* out, size_t capacity, size_t* out_len) {
+    if (digest == nullptr || nonce == nullptr || out_len == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    return guardFree([=] {
+        esquisse::Digest256 d;
+        std::memcpy(d.data(), digest, d.size());
+        const std::vector<std::uint8_t> tsq = esquisse::buildRfc3161Tsq(d, nonce);
+        return copyBytes(tsq.data(), tsq.size(), out, capacity, out_len);
+    });
+}
+
+int es_provenance_inspect_receipt(const uint8_t* bytes, size_t len, const uint8_t expected_digest[32],
+                                  es_provenance_receipt_info* out) {
+    if (bytes == nullptr || expected_digest == nullptr || out == nullptr || out->struct_size < sizeof(*out)) {
+        return ES_ERR_ARGUMENT;
+    }
+    return guardFree([=] {
+        esquisse::Digest256 d;
+        std::memcpy(d.data(), expected_digest, d.size());
+        const esquisse::TimestampReceipt r = esquisse::inspectTimestampReceipt(bytes, len, d);
+        const std::uint32_t structSize = out->struct_size;
+        *out = es_provenance_receipt_info{};
+        out->struct_size = structSize;
+        out->kind = static_cast<int32_t>(r.kind);
+        out->status = static_cast<int32_t>(r.status);
+        out->has_gen_time = r.hasGenTime ? 1 : 0;
+        out->gen_time_epoch_s = r.genTimeEpochS;
+        std::memcpy(out->gen_time_utc, r.genTimeUtc.c_str(),
+                    std::min(r.genTimeUtc.size() + 1u, sizeof(out->gen_time_utc)));
+        return static_cast<int>(r.status == esquisse::ReceiptStatus::Valid ? ES_OK : ES_ERR_CORRUPTED);
+    });
+}
+
+int es_export_png_with_provenance(es_engine* e, const char* path, const es_provenance_export_params* params) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.exportPngWithProvenance(path, params); });
+}
+
+int es_export_ora_with_provenance(es_engine* e, const char* path, const es_provenance_export_params* params) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.exportOraWithProvenance(path, params); });
+}
+
+int es_provenance_inspect_png(const char* path, uint8_t* out_json, size_t capacity, size_t* out_len) {
+    if (path == nullptr || path[0] == '\0' || out_len == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    return guardFree([=] {
+        *out_len = 0;
+        std::string json;
+        const int rc = esquisse::inspectPngProvenanceJson(path, json);
+        return rc != ES_OK ? rc : copyBytes(json.data(), json.size(), out_json, capacity, out_len);
+    });
+}
+
+int es_provenance_inspect_ora(const char* path, uint8_t* out_json, size_t capacity, size_t* out_len) {
+    if (path == nullptr || path[0] == '\0' || out_len == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    return guardFree([=] {
+        *out_len = 0;
+        std::string json;
+        const int rc = esquisse::inspectOraProvenanceJson(path, json);
+        return rc != ES_OK ? rc : copyBytes(json.data(), json.size(), out_json, capacity, out_len);
+    });
+}
+
+int es_provenance_replay_verify(const es_provenance_replay_params* params, es_provenance_replay_result* out) {
+    if (params == nullptr || out == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    return guardFree([=] { return esquisse::replayVerifyProvenance(params, out); });
 }
 } // extern "C"

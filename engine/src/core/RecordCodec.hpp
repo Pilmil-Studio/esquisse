@@ -1,6 +1,7 @@
 #pragma once
 
 #include "brush/BrushParams.hpp"
+#include "doc/journal.hpp"
 #include "selection/SelectionMask.hpp"
 #include "input/InputStage.hpp"
 
@@ -108,6 +109,14 @@ inline constexpr std::uint8_t kSelectionRecordVersion = 1;
  *      MaskInvert (node_id), MaskEnable (node_id, enabled:u8), Duplicate (source_id, count:u32, ids:u32[count]).
  *    - LAYER_EXTRA : op 5 / 6 = miroir horizontal / vertical avec le masque ; op 7 = fusion vers le bas d'un calque
  *      écrêté sur sa base (écrêtage cuit).
+ *
+ * 9. Authenticité (évolution 20). Écrits seulement dans un document chaîné ; sans information, les versions précédentes
+ *    restent produites, octet pour octet.
+ *    - STROKE_BEGIN v9 : champs de la version 5 (98 octets) + input_source_flags:u8 (décalage 98, voir kInput* dans
+ *      doc/provenance_chain.hpp) + bloc sélection (toujours présent) + target:u8 + la même fin étendue facultative
+ *      qu'aux versions 5 à 7. Écrite seulement si input_source_flags est non nul (0 = source inconnue).
+ *    - STROKE_END v3 : voir StrokeEndPayload (doc/journal.hpp).
+ *    - PROVENANCE_GENESIS (27) et PROVENANCE_SESSION (28) : doc/journal.hpp.
  */
 
 
@@ -131,6 +140,7 @@ struct StrokeBeginPayload {
     float wetSampleX = 0.0f;    // point d'échantillonnage humide exact (coordonnées de toile)
     float wetSampleY = 0.0f;
     bool hasWetSamplePos = false;
+    std::uint8_t inputSourceFlags = 0; // v9 : source et intégrité de l'entrée, sans effet sur les pixels
 };
 
 enum class LayerOpKind : std::uint8_t {
@@ -414,6 +424,10 @@ bool decodeStrokeSamples(const std::vector<std::uint8_t>& buf, std::vector<Strok
 
 std::vector<std::uint8_t> encodeEmptyRecordPayload();
 bool decodeEmptyRecordPayload(const std::vector<std::uint8_t>& buf);
+
+/// Version 3, ou charge utile vide (version 2) si tous les champs sont nuls.
+std::vector<std::uint8_t> encodeStrokeEnd(const StrokeEndPayload& in);
+bool decodeStrokeEnd(const std::vector<std::uint8_t>& buf, StrokeEndPayload& out);
 
 std::vector<std::uint8_t> encodeLayerOp(const LayerOpPayload& in);
 bool decodeLayerOp(const std::vector<std::uint8_t>& buf, LayerOpPayload& out);

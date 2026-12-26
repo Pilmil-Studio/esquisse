@@ -8,6 +8,8 @@
 #include <cerrno>
 #include <cmath>
 #include <cstring>
+#include <ctime>
+#include <limits>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -414,6 +416,13 @@ void Engine::resetDocumentState(bool resetBackend) noexcept {
     activeLayerId_ = 1;
     nextSeq_ = 1;
     lastCompletedSeq_ = 0;
+    provenanceSessionIndex_ = 0;
+    provenanceSessionOpen_ = false;
+    provenanceEngineVersion_.clear();
+    provenancePlatform_.clear();
+    nextStrokeMeta_ = StrokeInputMeta{};
+    strokeMeta_ = StrokeInputMeta{};
+    hasLastStrokeEnd_ = false;
     clearWetTiles();
     clearLiquifySession();
     opacityPreviewLayerId_ = 0;
@@ -482,6 +491,59 @@ void Engine::resetDocumentState(bool resetBackend) noexcept {
     readbackPendingAtomic_.store(0, std::memory_order_relaxed);
 }
 
+int Engine::startProvenance(const std::string& journalPath) {
+    // Un journal réduit à une genèse vient d'une création interrompue avant state.bin : rien n'y est dessiné, on
+    // recommence. Tout autre contenu (state.bin perdu) est laissé tel quel, sans chaîne.
+    bool onlyGenesis = true;
+    const JournalReadResult existing = JournalReader::forEach(journalPath, [&](const JournalRecord& rec) {
+        onlyGenesis = onlyGenesis && rec.type == RecordType::PROVENANCE_GENESIS && rec.seq == 1u;
+    });
+    if (existing.status != DocStatus::Ok && existing.status != DocStatus::NotFound) {
+        return docStatusToEs(existing.status);
+    }
+    const DocStatus opened = journal_.openAt(journalPath, onlyGenesis ? 0u : existing.valid_end_offset);
+    if (opened != DocStatus::Ok) {
+        return docStatusToEs(opened);
+    }
+    if (!provenanceEnabled_ || !onlyGenesis) {
+        return ES_OK;
+    }
+
+    ProvenanceGenesisPayload genesis;
+    genesis.documentId = generateDocumentId();
+    genesis.canvasW = cfg_.canvas_w;
+    genesis.canvasH = cfg_.canvas_h;
+    genesis.mode = genesisMode_;
+    genesis.initialStateHash = genesisStateHash_;
+    genesis.createdUtcEpochS = static_cast<std::int64_t>(std::time(nullptr));
+    journal_.setProvenanceChain(ProvenanceChain{});
+    DocStatus st = journal_.append(RecordType::PROVENANCE_GENESIS, 1u, encodeProvenanceGenesis(genesis));
+    if (st == DocStatus::Ok) {
+        st = journal_.sync();
+    }
+    return docStatusToEs(st);
+}
+
+ProvenanceChain Engine::resumeProvenance(const std::vector<JournalRecord>& pending) const {
+    ProvenanceChain chain = committedState_.provenance;
+    const auto advance = [&chain](const JournalRecord& rec) {
+        (void)chain.advance(rec.type, rec.seq, rec.payload.data(), rec.payload.size());
+    };
+    if (chain.active && chain.lastSeq() < committedState_.seq) {
+        // Ne se produit pas avec un state.bin écrit par ce moteur : les enregistrements manquants ne sont plus que dans
+        // le journal.
+        chain = ProvenanceChain{};
+        (void)JournalReader::forEach(detail::joinPath(docDir_, kJournalFileName), advance);
+        return chain;
+    }
+    // Sans chaîne dans state.bin, seule une genèse en tête du journal en ouvre une (archive restaurée avec un state.bin
+    // vierge) : `advance` ignore tout le reste.
+    for (const JournalRecord& rec : pending) {
+        advance(rec);
+    }
+    return chain;
+}
+
 int Engine::openDocument(const char* dir) {
     if (dir == nullptr || dir[0] == '\0') {
         return ES_ERR_ARGUMENT;
@@ -505,17 +567,23 @@ int Engine::openDocument(const char* dir) {
     const std::size_t arenaBytes = std::min<std::size_t>(rawArenaBytes, 32u * 1024u * 1024u);
 
     const std::string statePath = detail::joinPath(docDir_, kStateFileName);
+    const std::string journalPath = detail::joinPath(docDir_, kJournalFileName);
     const bool hasExistingState = fileExists(statePath);
 
     std::vector<JournalRecord> pendingJournal;
-    bool journalEndKnown = false;
     std::uint64_t journalValidEnd = 0;
     if (!hasExistingState) {
+        const int genesisRc = startProvenance(journalPath);
+        if (genesisRc != ES_OK) {
+            resetDocumentState();
+            return genesisRc;
+        }
         DocState initial;
         initial.canvas_width = cfg_.canvas_w;
         initial.canvas_height = cfg_.canvas_h;
         initial.layers = {LayerState{1u, 0, 1.0f, ES_BLEND_NORMAL, true, false, false, ""}};
-        initial.seq = 0;
+        initial.provenance = journal_.provenanceChain();
+        initial.seq = initial.provenance.lastSeq();   // 1 avec la genèse, 0 sans chaîne
         initial.pack_filename = kDefaultTilePackFileName;
 
         const DocStatus st = saveDocStateAtomic(docDir_, initial);
@@ -527,8 +595,8 @@ int Engine::openDocument(const char* dir) {
         layers_ = committedState_.layers;
         nextLayerId_ = 2;
         activeLayerId_ = 1;
-        lastCompletedSeq_ = 0;
-        nextSeq_ = 1;
+        lastCompletedSeq_ = committedState_.seq;
+        nextSeq_ = lastCompletedSeq_ + 1u;
     } else {
         OpenDocumentResult res = ::esquisse::openDocument(docDir_);
         if (res.status != DocStatus::Ok) {
@@ -553,7 +621,6 @@ int Engine::openDocument(const char* dir) {
         treeRepairs_ = res.state.tree_repairs;
         committedState_ = std::move(res.state);
         pendingJournal = std::move(res.pending_journal);
-        journalEndKnown = true;  // evite de relire tout le journal à l'ouverture de l'écrivain
         journalValidEnd = res.journal_valid_end_offset;
 
         layers_ = committedState_.layers;
@@ -605,12 +672,19 @@ int Engine::openDocument(const char* dir) {
         resetDocumentState();
         return ES_ERR_IO;
     }
-    const std::string journalPath = detail::joinPath(docDir_, kJournalFileName);
-    const DocStatus jStatus = journalEndKnown ? journal_.openAt(journalPath, journalValidEnd)
-                                              : journal_.open(journalPath);
-    if (jStatus != DocStatus::Ok) {
-        resetDocumentState();
-        return docStatusToEs(jStatus);
+    if (hasExistingState) {
+        // Fin du préfixe sain déjà établie ci-dessus : l'écrivain ne relit pas le journal.
+        const DocStatus jStatus = journal_.openAt(journalPath, journalValidEnd);
+        if (jStatus != DocStatus::Ok) {
+            resetDocumentState();
+            return docStatusToEs(jStatus);
+        }
+        const ProvenanceChain chain = resumeProvenance(pendingJournal);
+        if (chain.active) {
+            nextSeq_ = std::max(nextSeq_, chain.lastSeq() + 1u);
+            provenanceSessionIndex_ = chain.lastSessionIndex();
+            journal_.setProvenanceChain(chain);
+        }
     }
 
     tileStore_ = std::make_unique<TileStore>(poolSlots, arenaBytes, &tilesPack_);
@@ -778,7 +852,8 @@ int Engine::openDocument(const char* dir) {
 int Engine::appendJournal(RecordType type, const std::vector<std::uint8_t>& payload, std::uint64_t* outSeq) {
     historyPreview_.reset();  // le journal change : le moteur d'aperçu est périmé
     if (maskSurfaceLive_ && type != RecordType::STROKE_BEGIN && type != RecordType::STROKE_SAMPLES &&
-        type != RecordType::STROKE_END && type != RecordType::STROKE_CANCEL) {
+        type != RecordType::STROKE_END && type != RecordType::STROKE_CANCEL &&
+        type != RecordType::PROVENANCE_SESSION) {
         leaveMaskSurface();   // toute autre opération travaille avec les pixels dans la texture active
     }
     const std::uint64_t seq = nextSeq_;
@@ -3478,11 +3553,18 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     payload.wetSampleX = wetSampleX;
     payload.wetSampleY = wetSampleY;
     payload.hasWetSamplePos = true;
+    strokeMeta_ = nextStrokeMeta_;
+    nextStrokeMeta_ = StrokeInputMeta{};
+    if (!journal_.hasProvenanceChain()) {
+        strokeMeta_ = StrokeInputMeta{};   // sans chaîne : STROKE_BEGIN d'avant l'évolution 20
+    }
+    payload.inputSourceFlags = strokeMeta_.flags;
 
     const int jrc = appendJournal(RecordType::STROKE_BEGIN, encodeStrokeBegin(payload));
     if (jrc != ES_OK) {
         return jrc;
     }
+    strokeBeganAt_ = std::chrono::steady_clock::now();
 
     const int activeIdx = findLayerIndex(activeLayerId_);
     const bool alphaLock =
@@ -3593,6 +3675,7 @@ bool Engine::tryApplyQuickShape() {
     payload.wetSampleX = strokeWetSampleX_;
     payload.wetSampleY = strokeWetSampleY_;
     payload.hasWetSamplePos = true;
+    payload.inputSourceFlags = strokeMeta_.flags;
 
     if (appendJournal(RecordType::STROKE_BEGIN, encodeStrokeBegin(payload)) != ES_OK) {
         return false;
@@ -3902,6 +3985,61 @@ int Engine::cancelStroke() {
     return ES_OK;
 }
 
+// Agrégats du trait terminé, en entiers : pression en millièmes, positions au seizième de pixel, temps en microsecondes.
+StrokeEndPayload Engine::finishStrokeMeta() {
+    StrokeEndPayload out;
+    if (!journal_.hasProvenanceChain()) {
+        return out;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    const auto elapsedMs = [](std::chrono::steady_clock::time_point from, std::chrono::steady_clock::time_point to) {
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(to - from).count();
+        return static_cast<std::uint32_t>(std::clamp<std::int64_t>(ms, 0, std::numeric_limits<std::uint32_t>::max()));
+    };
+    out.monoDurationMs = strokeMeta_.monoDurationMs != 0 ? strokeMeta_.monoDurationMs : elapsedMs(strokeBeganAt_, now);
+    out.interStrokePauseMs = strokeMeta_.interStrokePauseMs;
+    if (out.interStrokePauseMs == 0 && hasLastStrokeEnd_) {
+        out.interStrokePauseMs = elapsedMs(lastStrokeEndedAt_, strokeBeganAt_);
+    }
+    lastStrokeEndedAt_ = now;
+    hasLastStrokeEnd_ = true;
+
+    const std::size_t n = strokeBrushSamples_.size();
+    if (n == 0) {
+        return out;
+    }
+    const auto fixed = [](float v) {
+        return static_cast<std::int64_t>(std::llround(std::clamp(v, -1.0e6f, 1.0e6f) * 16.0f));
+    };
+    std::uint64_t sum = 0;
+    std::uint64_t sq = 0;
+    std::uint64_t length16 = 0;
+    std::int64_t px = 0;
+    std::int64_t py = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+        const BrushSample& s = strokeBrushSamples_[i];
+        const auto p = static_cast<std::uint64_t>(std::lround(std::clamp(s.pressure, 0.0f, 1.0f) * 1000.0f));
+        sum += p;
+        sq += p * p;
+        const std::int64_t x = fixed(s.x);
+        const std::int64_t y = fixed(s.y);
+        if (i != 0) {
+            length16 += integerSqrt(static_cast<std::uint64_t>((x - px) * (x - px) + (y - py) * (y - py)));
+        }
+        px = x;
+        py = y;
+    }
+    out.pressureMeanMilli = static_cast<std::uint16_t>((sum + n / 2u) / n);
+    out.pressureM2Scaled = static_cast<std::uint32_t>((sq * n - sum * sum) / (static_cast<std::uint64_t>(n) * n));
+    const double spanMs = static_cast<double>(strokeBrushSamples_.back().t) - strokeBrushSamples_.front().t;
+    const auto spanUs = static_cast<std::uint64_t>(std::llround(std::clamp(spanMs, 0.0, 1.0e9) * 1000.0));
+    if (spanUs != 0) {
+        out.speedMeanPxS = static_cast<std::uint32_t>(std::min<std::uint64_t>(
+            length16 * 62'500u / spanUs, ProvenanceKinematics::kMaxSpeedPxS));   // 1 000 000 µs / 16
+    }
+    return out;
+}
+
 int Engine::endStroke() {
     if (!docOpen_ || !backendReady() || !strokeActive_) {
         return ES_ERR_STATE;
@@ -3961,6 +4099,7 @@ int Engine::endStroke() {
         payload.wetSampleX = strokeWetSampleX_;
         payload.wetSampleY = strokeWetSampleY_;
         payload.hasWetSamplePos = true;
+        payload.inputSourceFlags = strokeMeta_.flags;
         strokeBrushSamples_ = strokeEditedShapeSamples_;
         int rc = appendJournal(RecordType::STROKE_CANCEL, encodeEmptyRecordPayload());
         if (rc == ES_OK) rc = appendJournal(RecordType::STROKE_BEGIN, encodeStrokeBegin(payload));
@@ -3974,7 +4113,7 @@ int Engine::endStroke() {
     strokeBuilder_.finish(scratchEndAllDabs_);
 
     std::uint64_t seq = 0;
-    const int jrc = appendJournal(RecordType::STROKE_END, encodeEmptyRecordPayload(), &seq);
+    const int jrc = appendJournal(RecordType::STROKE_END, encodeStrokeEnd(finishStrokeMeta()), &seq);
     if (jrc != ES_OK) {
         return jrc;
     }
@@ -4723,7 +4862,8 @@ int Engine::replaySingleRecord(const JournalRecord& rec, bool& inStroke,
         break;
     }
     case RecordType::STROKE_END: {
-        if (!decodeEmptyRecordPayload(rec.payload)) {
+        StrokeEndPayload end;
+        if (!decodeStrokeEnd(rec.payload, end)) {
             return ES_ERR_CORRUPTED;
         }
         if (inStroke) {
@@ -5086,6 +5226,13 @@ int Engine::replaySingleRecord(const JournalRecord& rec, bool& inStroke,
         outStepCompleted = true;
         break;
     }
+    case RecordType::PROVENANCE_GENESIS:
+    case RecordType::PROVENANCE_SESSION:
+        // Aucun effet sur les pixels ni sur les étapes. Jamais écrits pendant un trait : celui qui serait encore ouvert
+        // a été abandonné par un arrêt brutal.
+        discardOpenStroke();
+        lastCompletedSeq_ = rec.seq;
+        break;
     default:
         break;
     }
@@ -5198,6 +5345,13 @@ int Engine::runCheckpointInternal() {
         idx.next_canvas_h = entry.nextCanvasH;
         idx.canvas_text_metas = entry.canvasTextMetas;
         nextBase.undo_history.push_back(std::move(idx));
+    }
+
+    if (journal_.hasProvenanceChain()) {
+        // La chaîne de state.bin ne doit pas devancer le journal sur le disque. Un échec de fdatasync n'empêche pas de
+        // sauver le dessin.
+        (void)journal_.sync();
+        nextBase.provenance = journal_.provenanceChain();
     }
 
     std::vector<DirtyTile> dirtyTiles;
