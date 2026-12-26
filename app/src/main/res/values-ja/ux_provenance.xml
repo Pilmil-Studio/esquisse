@@ -1,0 +1,222 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- エントリーポイント -->
+    <string name="prov_menu_artist_signature">自分の作家署名</string>
+    <string name="prov_menu_verify_artwork">作品を検証</string>
+
+    <!-- スタジオのファイルタブ：任意エクスポート -->
+    <string name="prov_export_section_title">真正性証明（任意）</string>
+    <string name="prov_include_proof_switch">真正性証明を含める</string>
+    <string name="prov_include_proof_note">既定ではオフです。オンにすると、PNGおよびORAの書き出しにローカルの暗号署名を埋め込みます。</string>
+    <string name="prov_embed_xmp_switch">デジタルアート用XMPタグを埋め込む（PNG）</string>
+    <string name="prov_hardware_attestation_switch">端末のハードウェア構成証明を含める</string>
+    <string name="prov_hardware_attestation_note">プライバシー注記：ハードウェア構成証明は端末証明書のメタデータ（パッチレベル、起動状態）を追加します。既定ではオフです。</string>
+    <string name="prov_include_journal_switch">完全再生用の描画ジャーナルを含める</string>
+    <string name="prov_action_export_bundle">証明バンドルを書き出す (.esqproof)</string>
+    <string name="prov_action_export_json">軽量証明を書き出す (.esqproof.json)</string>
+    <string name="prov_action_export_log">生ジャーナルを書き出す (.esqlog)</string>
+    <string name="prov_action_export_tsq">タイムスタンプ要求を書き出す (.tsq)</string>
+    <string name="prov_action_import_receipt">タイムスタンプ受領証を読み込む (.tsr / .ots)</string>
+    <string name="prov_export_saved">証明ファイルを書き出しました</string>
+    <string name="prov_export_failed">証明の書き出しに失敗しました</string>
+    <string name="prov_export_unsupported_sheet">このシートは証明チェーン導入前に作成されたため、さかのぼって封印できません。</string>
+    <string name="prov_receipt_imported_fmt">タイムスタンプ受領証を保存しました (%1$s)</string>
+    <string name="prov_receipt_import_failed">受領証が拒否されました：このシートの証明ダイジェストと一致しません</string>
+    <string name="prov_no_digest_yet">まずこのシートの証明または .tsq 要求を書き出してください</string>
+
+    <!-- 作家署名ダイアログ -->
+    <string name="prov_identity_title">自分の作家署名</string>
+    <string name="prov_identity_close">閉じる</string>
+    <string name="prov_identity_intro">作家署名はアカウントやサーバーなしでオフライン動作します。12語のリカバリーフレーズがスタジオ鍵を保護し、描画に使う各端末を承認します。</string>
+    <string name="prov_artist_name_label">作家名（任意）</string>
+    <string name="prov_artist_name_hint">公開QRコードと鍵カードに表示されます</string>
+    <string name="prov_artist_name_save">名前を保存</string>
+    <string name="prov_artist_name_saved">作家名を更新しました</string>
+    <string name="prov_bip39_language_label">12語 BIP-39 フレーズの言語</string>
+    <string name="prov_create_identity_button">自分の作家署名を作成</string>
+    <string name="prov_open_restore_button">既存の署名を復元</string>
+    <string name="prov_back_to_identity">署名に戻る</string>
+
+    <!-- 設定済みの署名 -->
+    <string name="prov_public_qr_heading">公開作家QRコード</string>
+    <string name="prov_public_qr_cd_fmt">%1$s の公開QRコード、短縮ID %2$s。公開鍵の指紋と作家名のみを含み、秘密の12語は含みません。</string>
+    <string name="prov_public_qr_cd_anon_fmt">公開QRコード、短縮ID %1$s。公開鍵の指紋のみを含み、秘密の12語は含みません。</string>
+    <string name="prov_short_id_label">短縮ID</string>
+    <string name="prov_fingerprint_label">SHA-256 公開指紋</string>
+    <string name="prov_copy_fingerprint">指紋をコピー</string>
+    <string name="prov_copy_qr">QR内容をコピー</string>
+    <string name="prov_copied_feedback">クリップボードにコピーしました</string>
+    <string name="prov_export_keycard">公開鍵カードを書き出す (.esqkey.json)</string>
+    <string name="prov_keycard_exported">公開鍵カードを書き出しました</string>
+
+    <!-- 12語バックアップアシスタント -->
+    <string name="prov_backup_heading">リカバリーフレーズの控え（12語）</string>
+    <string name="prov_backup_warning">この12語をオフラインの安全な場所に保管してください。決して共有しないでください。新しい端末の承認や紛失端末の失効に使います。この画面を閉じると表示は消えます。</string>
+    <string name="prov_word_item_cd_fmt">%1$d 番目の単語：%2$s</string>
+    <string name="prov_quiz_heading">控えの確認</string>
+    <string name="prov_quiz_prompt_fmt">書き留めたことを確認するため、%1$d 番目と %2$d 番目の単語を入力してください：</string>
+    <string name="prov_quiz_word_label_fmt">%1$d 番目の単語</string>
+    <string name="prov_quiz_verify_button">単語を確認</string>
+    <string name="prov_quiz_confirmed">単語を確認しました</string>
+    <string name="prov_quiz_mismatch">入力した単語がリカバリーフレーズと一致しません</string>
+    <string name="prov_export_pdf_sheet">印刷用A4リカバリーシートを書き出す (PDF)</string>
+    <string name="prov_pdf_exported">A4リカバリーシートを保存しました</string>
+    <string name="prov_export_encrypted_backup">暗号化バックアップを書き出す (.esqkey-backup)</string>
+    <string name="prov_backup_passphrase_title">鍵バックアップを暗号化</string>
+    <string name="prov_backup_passphrase_desc">.esqkey-backup ファイルを保護するため、8文字以上のパスフレーズを設定してください。</string>
+    <string name="prov_backup_passphrase_label">パスフレーズ（8文字以上）</string>
+    <string name="prov_backup_passphrase_confirm">パスフレーズを再入力</string>
+    <string name="prov_backup_passphrase_too_short">8文字以上が必要です</string>
+    <string name="prov_backup_passphrase_mismatch">パスフレーズが一致しません</string>
+    <string name="prov_backup_exported">暗号化バックアップを保存しました</string>
+
+    <!-- 端末と紛失時の失効 -->
+    <string name="prov_devices_heading">承認済み端末</string>
+    <plurals name="prov_known_devices_count">
+        <item quantity="other">%1$d 台の承認済み端末</item>
+    </plurals>
+    <plurals name="prov_revoked_devices_count">
+        <item quantity="other">%1$d 台の失効済み端末</item>
+    </plurals>
+    <string name="prov_device_current_tag">この端末</string>
+    <string name="prov_device_revoked_tag">失効済み</string>
+    <string name="prov_report_lost_button">紛失した端末を報告</string>
+    <string name="prov_revoke_heading">紛失した端末を失効</string>
+    <string name="prov_revoke_desc">紛失した端末を選び、短い理由を入力して、12語のフレーズまたは .esqkey-backup ファイルで確定してください。</string>
+    <string name="prov_revoke_reason_label">理由（任意）</string>
+    <string name="prov_revoke_reason_default">端末の紛失または盗難</string>
+    <string name="prov_revoke_with_words_label">12語のフレーズ</string>
+    <string name="prov_revoke_with_backup_button">.esqkey-backup ファイルを使う</string>
+    <string name="prov_revoke_confirm_button">失効に署名</string>
+    <string name="prov_revoke_success">端末を失効しました。検証者が失効を確認できるよう、更新した .esqkey.json カードを書き出してください。</string>
+    <string name="prov_revoke_no_other_devices">このスタジオ鍵に登録されている他の端末はまだありません。</string>
+    <string name="prov_revoke_error_mismatch">リカバリー情報がこのスタジオ鍵と一致しません</string>
+
+    <!-- 復元画面 -->
+    <string name="prov_restore_title">作家署名を復元</string>
+    <string name="prov_restore_tab_words">12語</string>
+    <string name="prov_restore_tab_backup">.esqkey-backup ファイル</string>
+    <string name="prov_restore_words_label">12語のリカバリー単語</string>
+    <string name="prov_restore_words_hint">12語をスペースで区切って入力</string>
+    <string name="prov_restore_auto_lang">言語を自動検出</string>
+    <string name="prov_restore_pick_backup">.esqkey-backup ファイルを選択</string>
+    <string name="prov_restore_backup_loaded_fmt">読み込み済みバックアップ：%1$s</string>
+    <string name="prov_restore_backup_passphrase">バックアップのパスフレーズ</string>
+    <string name="prov_restore_decrypt_button">バックアップを復号</string>
+    <string name="prov_restore_confirm_button">この端末に署名を復元</string>
+    <string name="prov_restore_success">この端末に作家署名を復元しました</string>
+    <string name="prov_restore_error_words">12語のフレーズまたはチェックサムが無効です</string>
+    <string name="prov_restore_error_backup">バックアップファイルを復号できませんでした</string>
+
+    <!-- 作品を検証ダイアログ -->
+    <string name="prov_verify_title">作品を検証</string>
+    <string name="prov_verify_pick_main">作品または証明ファイルを選択</string>
+    <string name="prov_verify_main_selected_fmt">選択済み：%1$s</string>
+    <string name="prov_verify_pick_companion">別ファイルの証明を追加 (.esqproof / .esqproof.json)</string>
+    <string name="prov_verify_companion_selected_fmt">証明：%1$s</string>
+    <string name="prov_verify_pick_keycard">鍵カードを追加 (.esqkey.json)</string>
+    <string name="prov_verify_keycard_selected_fmt">鍵カード：%1$s</string>
+    <string name="prov_verify_pick_receipt">タイムスタンプ受領証を追加 (.tsr / .ots)</string>
+    <string name="prov_verify_receipt_selected_fmt">受領証：%1$s</string>
+    <string name="prov_verify_expected_ref_label">照合する指紋・短縮ID・作家QR（任意）</string>
+    <string name="prov_verify_expected_ref_hint">ESQ-…、64文字の SHA-256 または ESQKEY1|…</string>
+    <string name="prov_verify_qr_artist_fmt">QRの作家名：%1$s (%2$s)</string>
+    <string name="prov_verify_save_trusted_artist">信頼する作家リストに保存</string>
+    <string name="prov_verify_saved_trusted_artist">ローカルの信頼済み鍵に作家を追加しました</string>
+    <string name="prov_verify_run_button">ローカルで検証</string>
+    <string name="prov_verify_running">署名とファイルの整合性を確認しています…</string>
+    <string name="prov_verify_replay_button">完全な決定論的再生を実行（レベル2）</string>
+    <string name="prov_verify_replay_running">CPU上で描画ストロークを再生しています…</string>
+
+    <!-- 判定（10種類） -->
+    <string name="prov_verdict_verified_full">検証済み — 完全再生で完全一致</string>
+    <string name="prov_verdict_verified_tolerance">検証済み — ±1階調の丸め誤差内で再生一致</string>
+    <string name="prov_verdict_verified_exact">検証済み — 署名とピクセルが完全一致</string>
+    <string name="prov_verdict_perceptual_copy">視覚的に一致（再圧縮されたコピー）</string>
+    <string name="prov_verdict_untrusted_key">署名は有効 — 作家鍵は未確認</string>
+    <string name="prov_verdict_key_revoked">作家の端末鍵は失効済み</string>
+    <string name="prov_verdict_invalid_signature">暗号署名が不正です</string>
+    <string name="prov_verdict_invalid_receipt">タイムスタンプ受領証が不正です</string>
+    <string name="prov_verdict_tampered_content">内容が改変されたか証明が破損しています</string>
+    <string name="prov_verdict_invalid_format">ファイルが読み取れないか証明形式が不正です</string>
+    <string name="prov_verdict_no_proof_found">このファイルには真正性証明が見つかりません</string>
+
+    <!-- レポートの各セクション -->
+    <string name="prov_report_identity_heading">作家と端末の識別情報</string>
+    <string name="prov_report_artist_label">作家</string>
+    <string name="prov_report_artist_unknown">未確認の作家</string>
+    <string name="prov_report_master_id_label">スタジオ鍵（レベル2）</string>
+    <string name="prov_report_device_id_label">端末シール（レベル1）</string>
+    <string name="prov_report_backing_label">鍵の保管先</string>
+    <string name="prov_backing_strongbox">StrongBox ハードウェアチップ</string>
+    <string name="prov_backing_tee">TEE セキュアハードウェア</string>
+    <string name="prov_backing_secure_enclave">Secure Enclave</string>
+    <string name="prov_backing_software">ソフトウェア鍵ストレージ</string>
+    <string name="prov_backing_unknown">保管先不明</string>
+
+    <string name="prov_report_creation_heading">制作の概要</string>
+    <string name="prov_report_genesis_label">開始状態</string>
+    <string name="prov_genesis_blank">空白のシート</string>
+    <string name="prov_genesis_imported_ora">読み込んだ ORA ドキュメント</string>
+    <string name="prov_genesis_imported_psd">読み込んだ PSD ドキュメント</string>
+    <string name="prov_genesis_forked_variant">派生バリエーション</string>
+    <string name="prov_genesis_unknown">不明</string>
+    <plurals name="prov_report_strokes_count">
+        <item quantity="other">%1$d ストローク</item>
+    </plurals>
+    <plurals name="prov_report_samples_count">
+        <item quantity="other">%1$d サンプル</item>
+    </plurals>
+    <plurals name="prov_report_sessions_count">
+        <item quantity="other">%1$d セッション</item>
+    </plurals>
+    <string name="prov_report_duration_fmt">実描画時間：%1$s</string>
+    <string name="prov_report_perceptual_dist_fmt">視覚ハッシュ距離：pHash=%1$d, dHash=%2$d</string>
+
+    <string name="prov_report_disclosures_heading">構成の記録</string>
+    <string name="prov_report_disclosures_none">ラスター画像の読み込み、選択的取り消し、分岐レイヤーは記録されていません。</string>
+    <plurals name="prov_disclosure_imports">
+        <item quantity="other">ラスター画像読み込み %1$d 件</item>
+    </plurals>
+    <plurals name="prov_disclosure_selective_undo">
+        <item quantity="other">選択的ストローク削除 %1$d 件</item>
+    </plurals>
+    <plurals name="prov_disclosure_fork_layer">
+        <item quantity="other">レイヤー分岐 %1$d 件</item>
+    </plurals>
+    <plurals name="prov_disclosure_text_records">
+        <item quantity="other">テキスト挿入 %1$d 件</item>
+    </plurals>
+
+    <string name="prov_report_input_heading">OS入力の整合性</string>
+    <string name="prov_report_input_verified_fmt">OS検証済みイベント：%1$d • 支援/仮想：%2$d • 重なりウィンドウ：%3$d</string>
+    <string name="prov_report_input_neutral_note">参考情報：支援機能による入力イベントは透明性のため集計されますが、描画を妨げることはありません。</string>
+
+    <string name="prov_report_kinematics_heading">集計キネマティクス</string>
+    <string name="prov_report_kinematics_fmt">平均筆圧：%1$d/1000 • 平均速度：%2$d px/s • 休止中央値：%3$d ms • キャンセル率：%4$d bps</string>
+
+    <string name="prov_report_receipts_heading">外部タイムスタンプ</string>
+    <string name="prov_report_receipts_none">外部タイムスタンプ受領証 (.tsr / .ots) は添付されていません。</string>
+    <string name="prov_report_receipt_valid_fmt">%1$s 有効 (%2$s)</string>
+    <string name="prov_report_receipt_invalid_fmt">%1$s 無効 (%2$s)</string>
+
+    <string name="prov_report_limits_heading">この証明が示す範囲と限界</string>
+    <string name="prov_report_limits_body">このオフライン検証は暗号署名、ジャーナルの連鎖、出力ピクセルを確認します。外部タイムスタンプ受領証がない場合、日時は端末時計に依存します。別画面を見ながらの手動模写は数学的には検出できません。</string>
+
+    <!-- 印刷用 A4 リカバリーシート PDF ラベル -->
+    <string name="prov_pdf_sub_brand">オフラインスタジオ • P-256 暗号鍵</string>
+    <string name="prov_pdf_badge_prefix">BIP-39</string>
+    <string name="prov_pdf_document_title">リカバリーシート — スタジオ鍵</string>
+    <string name="prov_pdf_identity_header">作家の公開識別情報</string>
+    <string name="prov_pdf_short_id_label">短縮ID</string>
+    <string name="prov_pdf_fingerprint_label">SHA-256 公開指紋</string>
+    <string name="prov_pdf_created_utc_fmt">作成日時 (UTC)：%1$s</string>
+    <string name="prov_pdf_qr_caption">公開QR（秘密の単語なし）</string>
+    <string name="prov_pdf_words_title">秘密のリカバリーフレーズ（BIP-39 の12語・順番どおり）</string>
+    <string name="prov_pdf_warning_title">オフライン警告 — スタジオの秘密情報</string>
+    <string name="prov_pdf_warning_bullet_1">• 印刷したこのシートは安全な場所に保管してください。どのサーバーも Pilmil サービスもこのフレーズを保存しません。</string>
+    <string name="prov_pdf_warning_bullet_2">• この12語を撮影したり共有したりしないでください。新しい端末を承認できます。</string>
+    <string name="prov_pdf_warning_bullet_3">• 公開してよいのは公開QRコード、短縮ID (ESQ-…)、SHA-256 指紋のみです。</string>
+    <string name="prov_pdf_warning_bullet_4">• タブレットを紛失した場合は、このフレーズで紛失端末を失効してください (revoked_devices)。</string>
+    <string name="prov_pdf_notes_title">スタジオメモ</string>
+</resources>

@@ -92,6 +92,8 @@ fun EsquisseApp(
     var splashVisible by rememberSaveable(showOpeningVeil) { mutableStateOf(showOpeningVeil) }
     var initialCanvasReady by rememberSaveable { mutableStateOf(false) }
     var exitingToGalleryVeil by remember { mutableStateOf(false) }
+    var showArtistIdentityDialog by rememberSaveable { mutableStateOf(false) }
+    var showVerifyArtworkDialog by rememberSaveable { mutableStateOf(false) }
 
     val defaultCarnetName = context.getString(R.string.carnet_default_title, 1)
     val defaultFeuilletName = context.getString(R.string.feuillet_default_title, 1)
@@ -542,6 +544,8 @@ fun EsquisseApp(
                         reloadLibrary()
                     }
                 },
+                onOpenArtistIdentity = { showArtistIdentityDialog = true },
+                onOpenVerifyArtwork = { showVerifyArtworkDialog = true },
                 )
             }
         }
@@ -698,10 +702,30 @@ fun EsquisseApp(
                     onEraserVariantChange = { variantId ->
                         scope.launch { prefsStore.setEraserVariant(variantId) }
                     },
+                    onOpenArtistIdentity = { showArtistIdentityDialog = true },
+                    onOpenVerifyArtwork = { showVerifyArtworkDialog = true },
                 ),
             )
         }
         }
+        }
+
+        if (showArtistIdentityDialog || showVerifyArtworkDialog) {
+            val hostDialog: @Composable (@Composable () -> Unit) -> Unit = { content ->
+                if (currentRoute == AppRoute.CANVAS) {
+                    EsquisseStudioTheme(content = content)
+                } else {
+                    EsquisseStationeryTheme(content = content)
+                }
+            }
+            hostDialog {
+                if (showArtistIdentityDialog) {
+                    ArtistIdentityDialog(onDismiss = { showArtistIdentityDialog = false })
+                }
+                if (showVerifyArtworkDialog) {
+                    VerifyArtworkDialog(onDismiss = { showVerifyArtworkDialog = false })
+                }
+            }
         }
 
         RouteTransitionVeil(visible = exitingToGalleryVeil)

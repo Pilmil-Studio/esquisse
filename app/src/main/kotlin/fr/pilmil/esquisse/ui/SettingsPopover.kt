@@ -106,6 +106,8 @@ fun SettingsPopover(
     onQuickMenuTipChange: (Boolean) -> Unit = {},
     onShowGuide: () -> Unit = {},
     onShowAbout: () -> Unit = {},
+    onShowArtistIdentity: (() -> Unit)? = null,
+    onShowVerifyArtwork: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var tab by rememberSaveable { mutableStateOf(SettingsTab.DRAWING) }
@@ -264,6 +266,12 @@ fun SettingsPopover(
                 AtelierChip(stringResource(R.string.guide_button), false, onClick = onShowGuide)
                 AtelierChip(stringResource(R.string.help_gestures_button), false, onClick = onReplayGestures)
                 AtelierChip(stringResource(R.string.about_button), false, onClick = onShowAbout)
+                if (onShowArtistIdentity != null) {
+                    AtelierChip(stringResource(R.string.prov_menu_artist_signature), false, onClick = onShowArtistIdentity)
+                }
+                if (onShowVerifyArtwork != null) {
+                    AtelierChip(stringResource(R.string.prov_menu_verify_artwork), false, onClick = onShowVerifyArtwork)
+                }
             }
         }
     }

@@ -1,0 +1,231 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Entry points -->
+    <string name="prov_menu_artist_signature">My artist signature</string>
+    <string name="prov_menu_verify_artwork">Verify an artwork</string>
+
+    <!-- Atelier FilesTab opt-in export -->
+    <string name="prov_export_section_title">Authenticity proof (opt-in)</string>
+    <string name="prov_include_proof_switch">Include authenticity proof</string>
+    <string name="prov_include_proof_note">Disabled by default. When enabled, PNG and ORA exports embed a local cryptographic signature.</string>
+    <string name="prov_embed_xmp_switch">Embed XMP digital art tag (PNG)</string>
+    <string name="prov_hardware_attestation_switch">Include hardware device attestation</string>
+    <string name="prov_hardware_attestation_note">Privacy note: hardware attestation adds device certificate metadata (patch level, boot state). Disabled by default.</string>
+    <string name="prov_include_journal_switch">Include drawing journal for full replay</string>
+    <string name="prov_action_export_bundle">Export proof bundle (.esqproof)</string>
+    <string name="prov_action_export_json">Export lightweight proof (.esqproof.json)</string>
+    <string name="prov_action_export_log">Export raw journal (.esqlog)</string>
+    <string name="prov_action_export_tsq">Export timestamp request (.tsq)</string>
+    <string name="prov_action_import_receipt">Import timestamp receipt (.tsr / .ots)</string>
+    <string name="prov_export_saved">Proof file exported</string>
+    <string name="prov_export_failed">Proof export failed</string>
+    <string name="prov_export_unsupported_sheet">This sheet was created before proof chaining and cannot be sealed retroactively.</string>
+    <string name="prov_receipt_imported_fmt">Timestamp receipt saved (%1$s)</string>
+    <string name="prov_receipt_import_failed">Timestamp receipt rejected: does not match this sheet\'s proof digest</string>
+    <string name="prov_no_digest_yet">Export a proof or .tsq request for this sheet first</string>
+
+    <!-- Artist Identity Dialog -->
+    <string name="prov_identity_title">My artist signature</string>
+    <string name="prov_identity_close">Close</string>
+    <string name="prov_identity_intro">Your artist signature works offline with no account or server. A 12-word recovery phrase protects your studio key and certifies each device you draw on.</string>
+    <string name="prov_artist_name_label">Artist name (optional)</string>
+    <string name="prov_artist_name_hint">Shown on your public QR code and key card</string>
+    <string name="prov_artist_name_save">Save name</string>
+    <string name="prov_artist_name_saved">Artist name updated</string>
+    <string name="prov_bip39_language_label">12-word phrase language</string>
+    <string name="prov_create_identity_button">Create my artist signature</string>
+    <string name="prov_open_restore_button">Restore an existing signature</string>
+    <string name="prov_back_to_identity">Back to signature</string>
+
+    <!-- Configured identity -->
+    <string name="prov_public_qr_heading">Public artist QR code</string>
+    <string name="prov_public_qr_cd_fmt">Public QR code for %1$s, short ID %2$s. Contains only public key fingerprint and artist name, never the 12 secret words.</string>
+    <string name="prov_public_qr_cd_anon_fmt">Public QR code, short ID %1$s. Contains only public key fingerprint, never the 12 secret words.</string>
+    <string name="prov_short_id_label">Short ID</string>
+    <string name="prov_fingerprint_label">SHA-256 public fingerprint</string>
+    <string name="prov_copy_fingerprint">Copy fingerprint</string>
+    <string name="prov_copy_qr">Copy QR content</string>
+    <string name="prov_copied_feedback">Copied to clipboard</string>
+    <string name="prov_export_keycard">Export my public key card (.esqkey.json)</string>
+    <string name="prov_keycard_exported">Public key card exported</string>
+
+    <!-- 12-word backup assistant -->
+    <string name="prov_backup_heading">Recovery phrase backup (12 words)</string>
+    <string name="prov_backup_warning">Keep these 12 words offline in a safe place. Never share them: they authorize new devices and revoke lost ones. They disappear when you close this screen.</string>
+    <string name="prov_word_item_cd_fmt">Word %1$d: %2$s</string>
+    <string name="prov_quiz_heading">Confirmation check</string>
+    <string name="prov_quiz_prompt_fmt">Enter word #%1$d and word #%2$d from your phrase to confirm you wrote them down:</string>
+    <string name="prov_quiz_word_label_fmt">Word #%1$d</string>
+    <string name="prov_quiz_verify_button">Confirm words</string>
+    <string name="prov_quiz_confirmed">Words confirmed</string>
+    <string name="prov_quiz_mismatch">Those words do not match your recovery phrase</string>
+    <string name="prov_export_pdf_sheet">Export printable A4 recovery sheet (PDF)</string>
+    <string name="prov_pdf_exported">A4 recovery sheet saved</string>
+    <string name="prov_export_encrypted_backup">Export encrypted backup (.esqkey-backup)</string>
+    <string name="prov_backup_passphrase_title">Encrypt key backup</string>
+    <string name="prov_backup_passphrase_desc">Choose a passphrase of at least 8 characters to protect your .esqkey-backup file.</string>
+    <string name="prov_backup_passphrase_label">Passphrase (8+ characters)</string>
+    <string name="prov_backup_passphrase_confirm">Confirm passphrase</string>
+    <string name="prov_backup_passphrase_too_short">At least 8 characters required</string>
+    <string name="prov_backup_passphrase_mismatch">Passphrases do not match</string>
+    <string name="prov_backup_exported">Encrypted backup saved</string>
+
+    <!-- Devices & post-loss revocation -->
+    <string name="prov_devices_heading">Authorized devices</string>
+    <plurals name="prov_known_devices_count">
+        <item quantity="one">%1$d authorized device</item>
+        <item quantity="other">%1$d authorized devices</item>
+    </plurals>
+    <plurals name="prov_revoked_devices_count">
+        <item quantity="one">%1$d revoked device</item>
+        <item quantity="other">%1$d revoked devices</item>
+    </plurals>
+    <string name="prov_device_current_tag">This device</string>
+    <string name="prov_device_revoked_tag">Revoked</string>
+    <string name="prov_report_lost_button">Report a lost device</string>
+    <string name="prov_revoke_heading">Revoke a lost device</string>
+    <string name="prov_revoke_desc">Select the lost device, give a short reason, and confirm with your 12-word phrase or .esqkey-backup file.</string>
+    <string name="prov_revoke_reason_label">Reason (optional)</string>
+    <string name="prov_revoke_reason_default">Lost or stolen device</string>
+    <string name="prov_revoke_with_words_label">12-word phrase</string>
+    <string name="prov_revoke_with_backup_button">Use .esqkey-backup file</string>
+    <string name="prov_revoke_confirm_button">Sign revocation</string>
+    <string name="prov_revoke_success">Device revoked. Export your updated .esqkey.json card so verifiers see the revocation.</string>
+    <string name="prov_revoke_no_other_devices">No other device is registered on this studio key yet.</string>
+    <string name="prov_revoke_error_mismatch">Recovery secret does not match this studio key</string>
+
+    <!-- Restore view -->
+    <string name="prov_restore_title">Restore an artist signature</string>
+    <string name="prov_restore_tab_words">12 words</string>
+    <string name="prov_restore_tab_backup">.esqkey-backup file</string>
+    <string name="prov_restore_words_label">12 recovery words</string>
+    <string name="prov_restore_words_hint">Separate the 12 words with spaces</string>
+    <string name="prov_restore_auto_lang">Auto-detect language</string>
+    <string name="prov_restore_pick_backup">Choose .esqkey-backup file</string>
+    <string name="prov_restore_backup_loaded_fmt">Loaded backup file: %1$s</string>
+    <string name="prov_restore_backup_passphrase">Backup passphrase</string>
+    <string name="prov_restore_decrypt_button">Unlock backup</string>
+    <string name="prov_restore_confirm_button">Restore signature on this device</string>
+    <string name="prov_restore_success">Artist signature restored on this device</string>
+    <string name="prov_restore_error_words">Invalid 12-word phrase or checksum</string>
+    <string name="prov_restore_error_backup">Could not unlock backup file</string>
+
+    <!-- Verify Artwork Dialog -->
+    <string name="prov_verify_title">Verify an artwork</string>
+    <string name="prov_verify_pick_main">Choose artwork or proof file</string>
+    <string name="prov_verify_main_selected_fmt">Selected: %1$s</string>
+    <string name="prov_verify_pick_companion">Add separate proof (.esqproof / .esqproof.json)</string>
+    <string name="prov_verify_companion_selected_fmt">Proof: %1$s</string>
+    <string name="prov_verify_pick_keycard">Add key card (.esqkey.json)</string>
+    <string name="prov_verify_keycard_selected_fmt">Key card: %1$s</string>
+    <string name="prov_verify_pick_receipt">Add timestamp receipt (.tsr / .ots)</string>
+    <string name="prov_verify_receipt_selected_fmt">Receipt: %1$s</string>
+    <string name="prov_verify_expected_ref_label">Expected fingerprint, short ID or artist QR (optional)</string>
+    <string name="prov_verify_expected_ref_hint">ESQ-…, 64-char SHA-256 or ESQKEY1|…</string>
+    <string name="prov_verify_qr_artist_fmt">QR artist name: %1$s (%2$s)</string>
+    <string name="prov_verify_save_trusted_artist">Save to my trusted artists</string>
+    <string name="prov_verify_saved_trusted_artist">Artist added to local trusted keys</string>
+    <string name="prov_verify_run_button">Verify locally</string>
+    <string name="prov_verify_running">Checking signature and file integrity…</string>
+    <string name="prov_verify_replay_button">Run full deterministic replay (Level 2)</string>
+    <string name="prov_verify_replay_running">Replaying drawing strokes on CPU…</string>
+
+    <!-- Verdicts (10 values) -->
+    <string name="prov_verdict_verified_full">Verified — exact full replay</string>
+    <string name="prov_verdict_verified_tolerance">Verified — replay within 1-level rounding tolerance</string>
+    <string name="prov_verdict_verified_exact">Verified — exact signature and pixels</string>
+    <string name="prov_verdict_perceptual_copy">Matched perceptual copy (recompressed image)</string>
+    <string name="prov_verdict_untrusted_key">Valid signature — artist key not yet confirmed</string>
+    <string name="prov_verdict_key_revoked">Revoked artist device key</string>
+    <string name="prov_verdict_invalid_signature">Invalid cryptographic signature</string>
+    <string name="prov_verdict_invalid_receipt">Invalid timestamp receipt</string>
+    <string name="prov_verdict_tampered_content">Modified content or broken proof</string>
+    <string name="prov_verdict_invalid_format">Unreadable file or invalid proof format</string>
+    <string name="prov_verdict_no_proof_found">No authenticity proof found in this file</string>
+
+    <!-- Report sections -->
+    <string name="prov_report_identity_heading">Artist &amp; device identity</string>
+    <string name="prov_report_artist_label">Artist</string>
+    <string name="prov_report_artist_unknown">Unconfirmed artist</string>
+    <string name="prov_report_master_id_label">Studio key (Level 2)</string>
+    <string name="prov_report_device_id_label">Device seal (Level 1)</string>
+    <string name="prov_report_backing_label">Key storage</string>
+    <string name="prov_backing_strongbox">StrongBox hardware chip</string>
+    <string name="prov_backing_tee">TEE secure hardware</string>
+    <string name="prov_backing_secure_enclave">Secure Enclave</string>
+    <string name="prov_backing_software">Software key storage</string>
+    <string name="prov_backing_unknown">Unknown storage</string>
+
+    <string name="prov_report_creation_heading">Creation summary</string>
+    <string name="prov_report_genesis_label">Genesis mode</string>
+    <string name="prov_genesis_blank">Blank sheet</string>
+    <string name="prov_genesis_imported_ora">Imported ORA document</string>
+    <string name="prov_genesis_imported_psd">Imported PSD document</string>
+    <string name="prov_genesis_forked_variant">Forked variant</string>
+    <string name="prov_genesis_unknown">Unknown</string>
+    <plurals name="prov_report_strokes_count">
+        <item quantity="one">%1$d stroke</item>
+        <item quantity="other">%1$d strokes</item>
+    </plurals>
+    <plurals name="prov_report_samples_count">
+        <item quantity="one">%1$d sample</item>
+        <item quantity="other">%1$d samples</item>
+    </plurals>
+    <plurals name="prov_report_sessions_count">
+        <item quantity="one">%1$d session</item>
+        <item quantity="other">%1$d sessions</item>
+    </plurals>
+    <string name="prov_report_duration_fmt">Active drawing time: %1$s</string>
+    <string name="prov_report_perceptual_dist_fmt">Visual hash distance: pHash=%1$d, dHash=%2$d</string>
+
+    <string name="prov_report_disclosures_heading">Composition disclosures</string>
+    <string name="prov_report_disclosures_none">No raster imports, selective undo, or forked layers recorded.</string>
+    <plurals name="prov_disclosure_imports">
+        <item quantity="one">%1$d raster image import</item>
+        <item quantity="other">%1$d raster image imports</item>
+    </plurals>
+    <plurals name="prov_disclosure_selective_undo">
+        <item quantity="one">%1$d selective undo patch</item>
+        <item quantity="other">%1$d selective undo patches</item>
+    </plurals>
+    <plurals name="prov_disclosure_fork_layer">
+        <item quantity="one">%1$d forked layer patch</item>
+        <item quantity="other">%1$d forked layer patches</item>
+    </plurals>
+    <plurals name="prov_disclosure_text_records">
+        <item quantity="one">%1$d text record</item>
+        <item quantity="other">%1$d text records</item>
+    </plurals>
+
+    <string name="prov_report_input_heading">OS input integrity</string>
+    <string name="prov_report_input_verified_fmt">OS verified events: %1$d • Accessibility/virtual: %2$d • Obscured window: %3$d</string>
+    <string name="prov_report_input_neutral_note">Informational only: assistive input events are counted transparently and are never blocked.</string>
+
+    <string name="prov_report_kinematics_heading">Aggregated kinematics</string>
+    <string name="prov_report_kinematics_fmt">Mean pressure: %1$d/1000 • Mean speed: %2$d px/s • Median pause: %3$d ms • Cancelled rate: %4$d bps</string>
+
+    <string name="prov_report_receipts_heading">External timestamps</string>
+    <string name="prov_report_receipts_none">No external timestamp receipt (.tsr / .ots) attached.</string>
+    <string name="prov_report_receipt_valid_fmt">%1$s valid (%2$s)</string>
+    <string name="prov_report_receipt_invalid_fmt">%1$s invalid (%2$s)</string>
+
+    <string name="prov_report_limits_heading">What this proof establishes and its limits</string>
+    <string name="prov_report_limits_body">This offline proof checks cryptographic signatures, journal chaining, and pixel output. Without an external timestamp receipt, dates rely on the device clock; manual visual tracing from another screen cannot be detected mathematically.</string>
+
+    <!-- Printable A4 Recovery Sheet PDF labels -->
+    <string name="prov_pdf_sub_brand">Offline studio • P-256 cryptographic key</string>
+    <string name="prov_pdf_badge_prefix">BIP-39</string>
+    <string name="prov_pdf_document_title">Recovery sheet — Studio key</string>
+    <string name="prov_pdf_identity_header">ARTIST PUBLIC IDENTITY</string>
+    <string name="prov_pdf_short_id_label">Short ID</string>
+    <string name="prov_pdf_fingerprint_label">SHA-256 public fingerprint</string>
+    <string name="prov_pdf_created_utc_fmt">Created (UTC): %1$s</string>
+    <string name="prov_pdf_qr_caption">Public QR (no secret words)</string>
+    <string name="prov_pdf_words_title">Secret recovery phrase (12 BIP-39 words in order)</string>
+    <string name="prov_pdf_warning_title">OFFLINE WARNING — STUDIO SECRET</string>
+    <string name="prov_pdf_warning_bullet_1">• Store this printed sheet in a safe place. No server or Pilmil service stores this phrase.</string>
+    <string name="prov_pdf_warning_bullet_2">• Do not photograph or share these 12 words: they can authorize new devices.</string>
+    <string name="prov_pdf_warning_bullet_3">• Only the public QR code, short ID (ESQ-…), and SHA-256 fingerprint may be shared publicly.</string>
+    <string name="prov_pdf_warning_bullet_4">• If a tablet is lost, use this phrase to revoke the lost device (revoked_devices).</string>
+    <string name="prov_pdf_notes_title">Studio notes</string>
+</resources>
