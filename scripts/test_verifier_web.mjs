@@ -553,6 +553,32 @@ test('2-level Artist Identity certificate and post-loss device revocation', asyn
   });
   const revRes = await V.verifyBundle({ mainBytes: signedPng, keyCardText: masterCard });
   assert.equal(revRes.status, 'KEY_REVOKED');
+
+  // Un autre appareil révoqué dont le champ reason cite l'empreinte courante ne doit pas révoquer l'appareil courant.
+  const otherDeviceFp = 'f'.repeat(64);
+  const jsonRevOther = enc.encode(JSON.stringify({
+    version: 1,
+    master_fingerprint_sha256: master.fp,
+    revoked_device_fingerprint_sha256: otherDeviceFp,
+    reason: `replaced by ${device.fp}`,
+    revoked_utc: '2026-12-26T10:05:00Z',
+  }));
+  const jsonRevOtherSig = new Uint8Array(await globalThis.crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    master.kp.privateKey,
+    new Uint8Array(Buffer.concat([Buffer.from('ESQUISSE-KEY-REVOKE-V1\0'), jsonRevOther])),
+  ));
+  const otherCard = JSON.stringify({
+    artist_name: 'Claire',
+    public_key_spki_b64: V.base64UrlEncode(master.spki),
+    key_fingerprint_sha256: master.fp,
+    revoked_devices: [{
+      payload_utf8_b64: V.base64UrlEncode(jsonRevOther),
+      sig_b64: V.base64UrlEncode(jsonRevOtherSig),
+    }],
+  });
+  const notRevRes = await V.verifyBundle({ mainBytes: signedPng, keyCardText: otherCard });
+  assert.equal(notRevRes.status, 'VERIFIED_EXACT');
 });
 
 test('ESQKEY1 QR payload parsing extracts artist name and enforces fingerprint match', async () => {

@@ -1153,8 +1153,18 @@
           if (!rPayload || !rSig) continue;
           const ok = await verifyEs256Signature(spki, rSig, concatBytes([DOMAIN_REVOKE, rPayload]));
           if (!ok) continue;
-          const text = TEXT_DEC.decode(rPayload).toLowerCase();
-          if (text.includes(keyFingerprintHex)) {
+          const text = TEXT_DEC.decode(rPayload);
+          let matchesDevice = false;
+          try {
+            const pObj = JSON.parse(text);
+            if (pObj && typeof pObj === 'object') {
+              const target = String(pObj.revoked_device_fingerprint_sha256 || pObj.device_fingerprint_sha256 || '').toLowerCase();
+              matchesDevice = target === keyFingerprintHex;
+            }
+          } catch (_) {
+            matchesDevice = text.toLowerCase().startsWith(`revoke:${keyFingerprintHex}`);
+          }
+          if (matchesDevice) {
             out.revoked = true;
             out.status = 'revoked';
             out.artistLabel = typeof card.artist_name === 'string' ? card.artist_name : out.artistLabel;
