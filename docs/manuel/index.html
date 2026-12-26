@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Manuel d'Esquisse · Documentation</title>
-<meta name="description" content="Guide complet des fonctions d'Esquisse : Carnet, Atelier, gestes, brosses, calques, sélections, guides, BD, animation, exports et authenticité hors ligne.">
+<meta name="description" content="Guide progressif et complet d'Esquisse : premiers pas en Carnet, gestes, brosses, calques, sélections, guides, BD, animation, exports et authenticité hors ligne.">
 <link rel="icon" type="image/png" href="../favicon.png">
 <link rel="stylesheet" href="manuel.css">
 </head>
@@ -40,25 +40,32 @@
   </details>
 
   <main id="contenu" class="man-content">
-    <p class="kicker">Documentation · 100 % hors ligne</p>
+    <p class="kicker">Documentation progressive · 100 % hors ligne</p>
     <h1>Manuel d'Esquisse</h1>
-    <p class="man-lead">Tout ce que fait Esquisse, rangé par gestes et domaines : l'essentiel immédiat côté <strong>Carnet</strong>, et les outils avancés côté <strong>Atelier</strong>.</p>
+    <p class="man-lead">Que vous traciez votre premier croquis ou que vous gériez des planches à plusieurs dizaines de calques, chaque chapitre avance par étapes : l'essentiel immédiat en <strong>Carnet</strong>, puis les outils avancés en <strong>Atelier</strong>.</p>
 
-    <div class="search-box">
-      <label for="man-search">Rechercher un outil ou un geste</label>
+    <div class="tip-box">
+      <strong>Parcours progressif conseillé :</strong>
+      <strong>1. Débuter</strong> (<a href="demarrer.html">Démarrer</a>, <a href="gestes-interface.html">Gestes</a>) →
+      <strong>2. Progresser</strong> (<a href="brosses-matiere.html">Brosses</a>, <a href="couleurs-palettes.html">Couleurs</a>, <a href="guides-symetrie.html">Guides</a>) →
+      <strong>3. Maîtriser l'Atelier</strong> (<a href="calques-masques.html">Calques &amp; masques</a>, <a href="selections-retouches.html">Retouches</a>, <a href="atelier-historique.html">Historique vivant</a>).
+    </div>
+
+    <div class="search-box" style="margin-top:1.25rem">
+      <label for="man-search">Rechercher un outil, un geste ou un format</label>
       <input id="man-search" type="search" autocomplete="off" placeholder="Ex. masque, ColorDrop, ABR, impâtement, PDF, 12 mots…">
       <ul class="search-results" id="man-search-results" aria-live="polite"></ul>
     </div>
 
     <div class="hub-grid">
-      <a class="hub-card" href="demarrer.html"><h2>1. Démarrer</h2><p>Carnet vs Atelier, galerie, variantes, papier uni ou texturé et croquis libre.</p></a>
-      <a class="hub-card" href="gestes-interface.html"><h2>2. Gestes &amp; interface</h2><p>Gestes à 2–3 doigts, stylet, QuickMenu, menu radial aveugle et mode téléphone.</p></a>
-      <a class="hub-card" href="brosses-matiere.html"><h2>3. Brosses &amp; matière</h2><p>Familles de brosses, import ABR, mélange spectral, papier actif et empâtement 2,5D.</p></a>
-      <a class="hub-card" href="couleurs-palettes.html"><h2>4. Couleurs &amp; palettes</h2><p>Roue chromatique, comparaison de teintes, harmonies, palette vivante et ColorDrop.</p></a>
-      <a class="hub-card" href="calques-masques.html"><h2>5. Calques &amp; masques</h2><p>Groupes imbriqués, masques 8 bits, écrêtage, 17 modes W3C et calques de réglage.</p></a>
-      <a class="hub-card" href="selections-retouches.html"><h2>6. Sélections &amp; retouches</h2><p>Lasso, baguette, remplissage sous le trait, Fluidité, clonage, courbes et balance.</p></a>
-      <a class="hub-card" href="guides-symetrie.html"><h2>7. Guides &amp; symétrie</h2><p>Grilles, perspective 1–3 points, symétrie organique, guides gestuels et règles.</p></a>
-      <a class="hub-card" href="texte-bd-animation.html"><h2>8. Texte, BD &amp; animation</h2><p>Texte rééditable, planches BD/manga, épreuvage, frise et études chronométrées.</p></a>
+      <a class="hub-card" href="demarrer.html"><h2>1. Démarrer</h2><p>Premiers pas en Carnet, amorces anti-page blanche, papier uni/grain et passage à l'Atelier.</p></a>
+      <a class="hub-card" href="gestes-interface.html"><h2>2. Gestes &amp; interface</h2><p>Gestes à 2–3 doigts, stylet, rejet de paume, QuickMenu et menu radial aveugle.</p></a>
+      <a class="hub-card" href="brosses-matiere.html"><h2>3. Brosses &amp; matière</h2><p>Crayon à aquarelle, import ABR, mélange spectral Kubelka-Munk, papier actif et impasto 2,5D.</p></a>
+      <a class="hub-card" href="couleurs-palettes.html"><h2>4. Couleurs &amp; palettes</h2><p>Roue chromatique, comparaison actif/précédent, harmonies contraintes et ColorDrop.</p></a>
+      <a class="hub-card" href="calques-masques.html"><h2>5. Calques &amp; masques</h2><p>Empilement, groupes imbriqués, masques 8 bits, 17 modes W3C et calques de réglage.</p></a>
+      <a class="hub-card" href="selections-retouches.html"><h2>6. Sélections &amp; retouches</h2><p>Lasso, baguette, remplissage sous le trait, Fluidité, clonage et gomme d'intersection.</p></a>
+      <a class="hub-card" href="guides-symetrie.html"><h2>7. Guides &amp; symétrie</h2><p>Perspective 1–3 points, symétrie organique, guides gestuels et mosaïque 3×3.</p></a>
+      <a class="hub-card" href="texte-bd-animation.html"><h2>8. Texte, BD &amp; animation</h2><p>Texte TTF/OTF, planches BD/manga, épreuvage, animation et études chronométrées.</p></a>
       <a class="hub-card" href="atelier-historique.html"><h2>9. Atelier &amp; historique</h2><p>Frise non linéaire, journal vivant, rétroviseur, vignette en direct et tandem.</p></a>
       <a class="hub-card" href="exports-authenticite.html"><h2>10. Exports &amp; authenticité</h2><p>PNG, ORA, PSD, PDF, MP4 caméra fixe, Clé d'atelier 12 mots et vérificateur.</p></a>
     </div>

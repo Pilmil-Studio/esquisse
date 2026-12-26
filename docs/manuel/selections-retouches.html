@@ -29,28 +29,51 @@
     <li><a href="exports-authenticite.html">10. Exports &amp; authenticité</a></li>
   </ul></details>
   <main id="contenu" class="man-content">
-    <p class="kicker">Chapitre 6</p>
-    <h1>Sélections et retouches</h1>
-    <p class="man-lead">Isoler, remplir, déformer, cloner ou corriger vos couleurs et contours.</p>
+    <p class="kicker">Chapitre 6 · Isolation &amp; retouches</p>
+    <h1>Sélections, remplissage et retouches</h1>
+    <p class="man-lead">Isoler une zone, poser des à-plats propres sous l'encrage, déformer sans pixeliser et nettoyer les intersections.</p>
+
+    <nav class="toc-strip" aria-label="Sur cette page">
+      <a href="#selection">Lasso &amp; baguette</a>
+      <a href="#sous-trait">Remplissage sous le trait</a>
+      <a href="#retouches">Fluidité, clonage &amp; courbes</a>
+      <a href="#gomme-intersection">Gomme d'intersection</a>
+    </nav>
 
     <article class="tool-card" id="selection">
       <h2>Lasso, rectangle, ellipse &amp; baguette magique <span class="badge atelier">Atelier</span></h2>
-      <p><strong>À quoi ça sert :</strong> tracer une zone, inverser, dilater/contracter, remplir ou effacer directement au lasso.</p>
+      <p><strong>À quoi ça sert :</strong> entourer une partie du dessin pour la déplacer, la déformer, la copier sur un autre calque ou la remplir/effacer d'un appui.</p>
+      <p class="where"><strong>Où le trouver :</strong> Atelier → <em>Outils</em> → Sélection.</p>
+      <ol class="steps">
+        <li>Choisissez Lasso, Rectangle, Ellipse ou Baguette magique.</li>
+        <li>Ajoutez ou retranchez des zones, puis utilisez la barre du bas pour <em>Remplir</em>, <em>Effacer</em>, <em>Inverser</em> ou <em>Transformer</em>.</li>
+      </ol>
     </article>
 
     <article class="tool-card" id="sous-trait">
       <h2>Remplissage « sous le trait » tolérant les brèches <span class="badge atelier">Atelier</span></h2>
-      <p><strong>À quoi ça sert :</strong> remplir un à-plat sur un calque dessous en fermant automatiquement les micro-ouvertures de l'encrage sans laisser de liseré blanc.</p>
+      <p><strong>À quoi ça sert :</strong> colorier sur un calque placé sous votre encrage sans que la couleur ne fuie par les micro-ouvertures du contour et sans liseré blanc.</p>
+      <p class="where"><strong>Où le trouver :</strong> Atelier → <em>Outils</em> → Innovations Atelier → Remplissage sous le trait.</p>
+      <figure class="schema-fig">
+        <svg viewBox="0 0 520 100" width="520" height="100" role="img" aria-label="Remplissage tolérant les brèches sous le trait d'encrage">
+          <rect x="30" y="16" width="140" height="68" fill="none" stroke="currentColor" stroke-width="4" stroke-dasharray="115 12"/>
+          <text x="190" y="54" fill="currentColor" font-size="14">Fermeture 1–2 px →</text>
+          <rect x="330" y="16" width="140" height="68" fill="#1E6B7B" fill-opacity="0.35" stroke="currentColor" stroke-width="4" stroke-dasharray="115 12"/>
+        </svg>
+        <figcaption>Les brèches microscopiques du contour sont pontées automatiquement avant le remplissage.</figcaption>
+      </figure>
     </article>
 
     <article class="tool-card" id="retouches">
       <h2>Maillage, Fluidité, clonage, courbes &amp; balance <span class="badge atelier">Atelier</span></h2>
-      <p><strong>À quoi ça sert :</strong> déformer par grille, pousser/gonfler avec Fluidité (et reconstruire), cloner depuis une source, ou ajuster courbes, balance des couleurs, flous et netteté.</p>
+      <p><strong>À quoi ça sert :</strong> corriger une silhouette avec le maillage ou Fluidité (pousser, pincer, gonfler, reconstruire), cloner une texture depuis un autre calque ou ajuster la colorimétrie (courbes, balance, TSL, flous directionnel/radial, netteté).</p>
+      <p class="where"><strong>Où le trouver :</strong> Atelier → <em>Outils</em> (Fluidité, Clonage, Dégradé) et <em>Calques</em> (Réglages v2).</p>
     </article>
 
     <article class="tool-card" id="gomme-intersection">
       <h2>Gomme d'intersection d'encrage <span class="badge atelier">Atelier</span></h2>
-      <p><strong>À quoi ça sert :</strong> effacer d'un appui un bout de trait qui dépasse d'un croisement jusqu'à l'intersection la plus proche.</p>
+      <p><strong>À quoi ça sert :</strong> effacer proprement le bout d'un trait qui dépasse d'un croisement jusqu'à l'intersection la plus proche, sans zoomer.</p>
+      <p class="where"><strong>Où le trouver :</strong> moteur d'encrage Atelier (détection via l'index de traits).</p>
     </article>
 
     <nav class="chapter-nav" aria-label="Navigation entre chapitres">

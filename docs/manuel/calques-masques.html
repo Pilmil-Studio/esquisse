@@ -29,25 +29,53 @@
     <li><a href="exports-authenticite.html">10. Exports &amp; authenticité</a></li>
   </ul></details>
   <main id="contenu" class="man-content">
-    <p class="kicker">Chapitre 5</p>
-    <h1>Calques, groupes et masques</h1>
-    <p class="man-lead">Empiler, grouper, masquer et ajuster sans détruire vos pixels originaux.</p>
+    <p class="kicker">Chapitre 5 · Composition non destructive</p>
+    <h1>Calques, groupes et masques de fusion</h1>
+    <p class="man-lead">Séparer le croquis, l'encrage, les à-plats et les ombres pour pouvoir tout corriger sans rien casser.</p>
+
+    <nav class="toc-strip" aria-label="Sur cette page">
+      <a href="#groupes">Calques &amp; groupes</a>
+      <a href="#masques">Masques 8 bits</a>
+      <a href="#reglages">Calques de réglage</a>
+    </nav>
 
     <article class="tool-card" id="groupes">
       <h2>Calques, groupes imbriqués &amp; écrêtage <span class="badge atelier">Atelier</span></h2>
-      <p><strong>À quoi ça sert :</strong> organiser l'illustration en groupes imbriqués, verrouiller l'alpha, écrêter un calque sur celui du dessous, dupliquer, fusionner ou régler l'opacité en glissant sur la ligne.</p>
-      <p><strong>Modes de fusion :</strong> 17 modes W3C (Normal, Produit, Superposition, Incrustation, Densité couleur, Lumière douce, Teinte, Saturation, Luminosité…).</p>
+      <p><strong>À quoi ça sert :</strong> ranger vos calques dans des dossiers imbriqués, écrêter une ombre sur la silhouette du calque inférieur, verrouiller la transparence (verrou alpha) et régler l'opacité en glissant horizontalement sur la ligne.</p>
+      <p class="where"><strong>Où le trouver :</strong> Atelier → onglet <em>Calques</em>.</p>
+      <ol class="steps">
+        <li>Appuyez sur <strong>+</strong> pour ajouter un calque (ou créez un groupe pour réunir plusieurs calques).</li>
+        <li>Glissez horizontalement sur un calque pour ajuster son opacité en direct.</li>
+        <li>Touchez la puce de mode de fusion pour passer en <em>Produit</em> (ombres), <em>Superposition</em> (lumières) ou parmi les 17 modes W3C.</li>
+      </ol>
     </article>
 
     <article class="tool-card" id="masques">
       <h2>Masques de fusion 8 bits <span class="badge atelier">Atelier</span></h2>
-      <p><strong>À quoi ça sert :</strong> cacher ou révéler une zone d'un calque ou d'un groupe en peignant en niveaux de gris, sans effacer le dessin.</p>
-      <p><strong>Où le trouver :</strong> menu d'un calque → <em>Ajouter un masque</em> (tout montrer, tout masquer ou depuis la sélection).</p>
+      <p><strong>À quoi ça sert :</strong> cacher ou révéler une partie d'un calque ou d'un groupe sans jamais effacer ses pixels.</p>
+      <p class="where"><strong>Où le trouver :</strong> menu <strong>⋮</strong> d'un calque → <em>Ajouter un masque</em>.</p>
+      <ol class="steps">
+        <li>Choisissez <em>Tout montrer</em>, <em>Tout masquer</em> ou <em>Depuis la sélection</em>.</li>
+        <li>Peignez sur le masque : le noir cache, le blanc révèle, les gris dosent la transparence.</li>
+        <li>Depuis le menu du calque, vous pouvez inverser, désactiver ou appliquer définitivement le masque.</li>
+      </ol>
+      <figure class="schema-fig">
+        <svg viewBox="0 0 520 115" width="520" height="115" role="img" aria-label="Pile de calques avec groupe, masque et calque de réglage">
+          <rect x="20" y="12" width="480" height="26" rx="6" fill="none" stroke="currentColor" stroke-opacity="0.5"/>
+          <text x="34" y="30" fill="currentColor" font-size="13">Calque de réglage (Courbes / TSL) — agit en dessous</text>
+          <rect x="20" y="45" width="480" height="26" rx="6" fill="none" stroke="currentColor" stroke-opacity="0.5"/>
+          <text x="34" y="63" fill="currentColor" font-size="13">Groupe « Personnage » + Masque 8 bits (cache sans effacer)</text>
+          <rect x="44" y="78" width="456" height="26" rx="6" fill="none" stroke="currentColor" stroke-opacity="0.35"/>
+          <text x="58" y="96" fill="currentColor" font-size="13">Calques enfants : Encrage / Ombre (écrêté) / Couleur</text>
+        </svg>
+        <figcaption>Organisation type d'une illustration non destructive.</figcaption>
+      </figure>
     </article>
 
     <article class="tool-card" id="reglages">
       <h2>Calques de réglage <span class="badge atelier">Atelier</span></h2>
-      <p><strong>À quoi ça sert :</strong> appliquer courbes, balance des couleurs, TSL ou carte de dégradé de façon réversible sur les calques inférieurs.</p>
+      <p><strong>À quoi ça sert :</strong> corriger les couleurs et contrastes (courbes, balance, TSL, carte de dégradé) sur toute la pile inférieure de façon réversible.</p>
+      <p class="where"><strong>Où le trouver :</strong> Atelier → onglet <em>Calques</em> → menu Ajouter un calque de réglage.</p>
     </article>
 
     <nav class="chapter-nav" aria-label="Navigation entre chapitres">

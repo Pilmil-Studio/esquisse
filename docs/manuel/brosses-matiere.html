@@ -12,9 +12,7 @@
 <a class="skip" href="#contenu">Aller au contenu</a>
 <header class="man-top">
   <a class="man-brand" href="../"><img src="../icone-128.png" alt="" width="32" height="32">Esquisse</a>
-  <nav class="man-topnav" aria-label="Navigation">
-    <a href="../">Accueil</a><a href="./">Manuel</a><a href="../confidentialite.html">Confidentialité</a>
-  </nav>
+  <nav class="man-topnav" aria-label="Navigation"><a href="../">Accueil</a><a href="./">Manuel</a><a href="../confidentialite.html">Confidentialité</a></nav>
 </header>
 <div class="man-layout">
   <details class="man-sidebar" open><summary>Chapitres</summary><ul class="man-side-list">
@@ -31,30 +29,53 @@
     <li><a href="exports-authenticite.html">10. Exports &amp; authenticité</a></li>
   </ul></details>
   <main id="contenu" class="man-content">
-    <p class="kicker">Chapitre 3</p>
-    <h1>Brosses et matière</h1>
-    <p class="man-lead">Un jeu essentiel en Carnet et un studio de dynamique complet en Atelier, avec physique pigmentaire et relief léger.</p>
+    <p class="kicker">Chapitre 3 · Tracé &amp; matière</p>
+    <h1>Brosses, pigments et matière</h1>
+    <p class="man-lead">Des crayons immédiats en Carnet, et un moteur de dynamique et de physique pigmentaire en Atelier.</p>
+
+    <nav class="toc-strip" aria-label="Sur cette page">
+      <a href="#brosses">Familles &amp; dynamique</a>
+      <a href="#import-abr">Import ABR / PNG</a>
+      <a href="#spectral">Mélange spectral</a>
+      <a href="#matiere">Papier actif &amp; impasto</a>
+    </nav>
 
     <article class="tool-card" id="brosses">
       <h2>Familles de brosses &amp; studio de dynamique <span class="badge carnet">Carnet</span> <span class="badge atelier">Atelier</span></h2>
-      <p><strong>À quoi ça sert :</strong> croquis/fusain, encrage, aquarelle/gouache, textures et tampons, réglables par courbes pression/vitesse/inclinaison, variation TSL, bruit de contour et double pointe.</p>
-      <p><strong>Où le trouver :</strong> sélecteur de brosse → <em>Modifier / Studio</em> (format ouvert <code>.esqbrush</code>).</p>
+      <p><strong>À quoi ça sert :</strong> dessiner avec des familles organisées (croquis/fusain, encrage, aquarelle/gouache, textures/tampons) et régler pression, vitesse, inclinaison, variation TSL, bruit de contour et double pointe.</p>
+      <p class="where"><strong>Où le trouver :</strong> barre d'outils → icône <em>Brosses</em> → icône de réglage d'une brosse.</p>
+      <ol class="steps">
+        <li>En <em>Carnet</em>, choisissez directement Crayon, Feutre, Pinceau ou Gomme.</li>
+        <li>En <em>Atelier</em>, ouvrez le studio de brosse pour ajuster la dynamique ou enregistrer votre preset (<code>.esqbrush</code>).</li>
+      </ol>
     </article>
 
     <article class="tool-card" id="import-abr">
       <h2>Import en lot (.esqbrush, .abr, .gbr, PNG) <span class="badge atelier">Atelier</span></h2>
-      <p><strong>À quoi ça sert :</strong> importer plusieurs pointes et brosses locales d'un seul coup.</p>
-      <p><strong>Où le trouver :</strong> panneau Brosses → Importer.</p>
+      <p><strong>À quoi ça sert :</strong> importer d'un coup vos pointes bitmap ou brosses existantes sans conversion externe.</p>
+      <p class="where"><strong>Où le trouver :</strong> panneau <em>Brosses</em> → Importer (sélection multiple).</p>
     </article>
 
     <article class="tool-card" id="spectral">
       <h2>Mélange pigmentaire spectral Kubelka-Munk <span class="badge atelier">Atelier</span></h2>
-      <p><strong>À quoi ça sert :</strong> éviter les mélanges RGB boueux (bleu + jaune produit un vrai vert lumineux).</p>
+      <p><strong>À quoi ça sert :</strong> éviter les mélanges RGB boueux ou grisâtres entre deux couleurs humides : le bleu et le jaune produisent un vert lumineux comme sur une vraie palette.</p>
+      <p class="where"><strong>Où le trouver :</strong> Accueil (Galerie) → menu ⋮ → <em>Innovations Atelier</em> → Mélange spectral Kubelka-Munk.</p>
+      <figure class="schema-fig">
+        <svg viewBox="0 0 520 90" width="520" height="90" role="img" aria-label="Comparaison mélange RGB terne et mélange spectral Kubelka-Munk vert lumineux">
+          <circle cx="48" cy="45" r="24" fill="#0044DD"/><circle cx="116" cy="45" r="24" fill="#FFDD00"/>
+          <text x="155" y="50" fill="currentColor" font-size="14">RGB classique →</text>
+          <circle cx="290" cy="45" r="22" fill="#80906E"/>
+          <text x="325" y="50" fill="currentColor" font-size="14">Spectral KM →</text>
+          <circle cx="455" cy="45" r="24" fill="#2E9E56"/>
+        </svg>
+        <figcaption>À gauche : mélange RGB linéaire désaturé ; à droite : mélange spectral 4 bandes.</figcaption>
+      </figure>
     </article>
 
     <article class="tool-card" id="matiere">
       <h2>Papier actif, gomme mie-de-pain &amp; empâtement 2,5D <span class="badge atelier">Atelier</span></h2>
-      <p><strong>À quoi ça sert :</strong> alléger d'abord les sommets du grain avec la gomme mie-de-pain, accumuler la matière sèche au temps de contact ou projeter un relief directionnel sur les couches épaisses.</p>
+      <p><strong>À quoi ça sert :</strong> alléger d'abord les sommets du grain avec la gomme mie-de-pain sans percer le dessin, accumuler l'encre sèche au temps de contact, ou donner un relief directionnel rasant aux couches épaisses.</p>
+      <p class="where"><strong>Où le trouver :</strong> Accueil (Galerie) → menu ⋮ → <em>Innovations Atelier</em> (réglages globaux de matière).</p>
     </article>
 
     <nav class="chapter-nav" aria-label="Navigation entre chapitres">
