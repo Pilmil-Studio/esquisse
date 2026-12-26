@@ -1797,6 +1797,14 @@ private fun SketchScreenContent(
                 ) {
                     closeTools { atelierActions.onStartFreeSketch(3) }
                 },
+                ToolEntry(
+                    WorkspaceTool.GUIDE,
+                    androidx.compose.material.icons.Icons.AutoMirrored.Filled.HelpOutline,
+                    R.string.guide_button,
+                    showGuideDialog,
+                ) {
+                    closeTools { showGuideDialog = true }
+                },
             ),
         ),
     ).availableIn(workspaceMode)

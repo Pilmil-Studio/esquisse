@@ -27,6 +27,7 @@ enum class WorkspaceTool(val feature: WorkspaceFeature?) {
     VARIANTS(WorkspaceFeature.UNDO_REDO_GESTURES),
     ANIMATION(null),
     FREE_SKETCH(null),
+    GUIDE(null),
     ;
 
     fun availableIn(mode: WorkspaceMode): Boolean = feature?.availableIn(mode) ?: true
