@@ -1,0 +1,33 @@
+package fr.pilmil.esquisse.engine
+
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/** Dimensions physiques d'un feuillet, en millimètres et points par pouce. */
+data class PaperFormat(val widthMm: Double, val heightMm: Double, val dpi: Int) {
+    fun pixels(): Pair<Int, Int>? {
+        if (!widthMm.isFinite() || !heightMm.isFinite() || widthMm <= 0 || heightMm <= 0 || dpi <= 0) return null
+        val w = widthMm * dpi / 25.4
+        val h = heightMm * dpi / 25.4
+        if (w < 1 || h < 1 || w > Int.MAX_VALUE || h > Int.MAX_VALUE) return null
+        return w.roundToInt() to h.roundToInt()
+    }
+
+    fun landscape(): PaperFormat = copy(widthMm = heightMm, heightMm = widthMm)
+}
+
+object CanvasFormats {
+    val paperSizes = listOf(148 to 210, 210 to 297, 297 to 420, 420 to 594)
+
+    fun fits(width: Int, height: Int, budget: MemoryBudgetResult): Boolean {
+        val maxSide = minOf(4096, max(budget.canvasWidth, budget.canvasHeight))
+        val maxArea = budget.canvasWidth.toLong() * budget.canvasHeight
+        return width >= 256 && height >= 256 && width <= maxSide && height <= maxSide &&
+            width.toLong() * height <= maxArea
+    }
+
+    fun screenRatio(shortSide: Int, tablet: Boolean, landscape: Boolean): Pair<Int, Int> {
+        val longSide = (shortSide * if (tablet) 4.0 / 3.0 else 19.5 / 9.0).roundToInt()
+        return if (landscape) longSide to shortSide else shortSide to longSide
+    }
+}
