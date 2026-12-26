@@ -2855,6 +2855,11 @@ int Engine::exportPsd(const char* path) {
 }
 
 int Engine::exportPng(const char* path, bool withPaper) {
+    return exportPngRegion(path, withPaper, {0, 0, static_cast<int>(cfg_.canvas_w),
+                                            static_cast<int>(cfg_.canvas_h)});
+}
+
+int Engine::exportPngRegion(const char* path, bool withPaper, CanvasRect region) {
     if (!docOpen_ || !tileStore_ || strokeActive_ || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
@@ -2867,6 +2872,10 @@ int Engine::exportPng(const char* path, bool withPaper) {
 
     const int cw = static_cast<int>(cfg_.canvas_w);
     const int ch = static_cast<int>(cfg_.canvas_h);
+    if (region.empty() || region.x0 < 0 || region.y0 < 0 || region.x1 > cw || region.y1 > ch) {
+        return ES_ERR_ARGUMENT;
+    }
+    const int width = region.x1 - region.x0;
 
     formats::FileByteSink sink(path);
     if (!sink.isOpen()) {
@@ -2874,7 +2883,7 @@ int Engine::exportPng(const char* path, bool withPaper) {
     }
 
     formats::PngStreamWriter writer;
-    formats::FormatStatus st = writer.begin(cw, ch, sink, !withPaper);
+    formats::FormatStatus st = writer.begin(width, region.y1 - region.y0, sink, !withPaper);
     if (!st.ok) {
         return formatErrorToEs(st.error);
     }
@@ -2882,25 +2891,25 @@ int Engine::exportPng(const char* path, bool withPaper) {
     // Bande de 32 lignes (512 Ko en 4096 de large) pour borner le pic mémoire < 4 Mo.
     constexpr int kStripRows = 32;
     std::vector<std::uint8_t> stripPremul(static_cast<std::size_t>(cw) * kStripRows * 4u);
-    std::vector<std::uint8_t> rowOut(static_cast<std::size_t>(cw) * (withPaper ? 3u : 4u));
+    std::vector<std::uint8_t> rowOut(static_cast<std::size_t>(width) * (withPaper ? 3u : 4u));
     std::vector<std::uint8_t> compTile(kTileBytes);
     std::vector<std::uint8_t> layerTile(kTileBytes);
     std::vector<std::uint8_t> clipTile;
 
-    for (int cy0 = 0; cy0 < ch; cy0 += kStripRows) {
-        const int rows = std::min(kStripRows, ch - cy0);
+    for (int cy0 = region.y0; cy0 < region.y1; cy0 += kStripRows) {
+        const int rows = std::min(kStripRows, region.y1 - cy0);
         composeStripRows(cy0, rows, withPaper, stripPremul.data(), compTile, layerTile, clipTile);
 
         for (int sy = 0; sy < rows; ++sy) {
-            const std::uint8_t* srcRow = stripPremul.data() + static_cast<std::size_t>(sy) * cw * 4u;
+            const std::uint8_t* srcRow = stripPremul.data() + (static_cast<std::size_t>(sy) * cw + region.x0) * 4u;
             if (withPaper) {
-                for (int x = 0; x < cw; ++x) {
+                for (int x = 0; x < width; ++x) {
                     rowOut[static_cast<std::size_t>(x) * 3u + 0u] = srcRow[static_cast<std::size_t>(x) * 4u + 0u];
                     rowOut[static_cast<std::size_t>(x) * 3u + 1u] = srcRow[static_cast<std::size_t>(x) * 4u + 1u];
                     rowOut[static_cast<std::size_t>(x) * 3u + 2u] = srcRow[static_cast<std::size_t>(x) * 4u + 2u];
                 }
             } else {
-                for (int x = 0; x < cw; ++x) {
+                for (int x = 0; x < width; ++x) {
                     formats::premulToStraight(
                         srcRow + static_cast<std::size_t>(x) * 4u,
                         rowOut.data() + static_cast<std::size_t>(x) * 4u);

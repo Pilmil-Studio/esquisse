@@ -165,6 +165,7 @@ public:
     int exportOra(const char* path);
     int exportPsd(const char* path);
     int exportPng(const char* path, bool withPaper);
+    int exportPngRegion(const char* path, bool withPaper, CanvasRect region);
     int exportJpg(const char* path, int quality);
     static int importDocument(const char* srcPath, const char* destDir, int canvasMaxSide,
                               char* warnings, int warningsSize);

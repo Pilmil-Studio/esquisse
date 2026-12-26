@@ -375,6 +375,12 @@ int es_export_png(es_engine* e, const char* path, int with_paper) {
     return guardCall(e, [=](esquisse::Engine& eng) { return eng.exportPng(path, with_paper != 0); });
 }
 
+int es_export_png_region(es_engine* e, const char* path, int left, int top, int right, int bottom) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.exportPngRegion(path, false, {left, top, right, bottom});
+    });
+}
+
 int es_export_jpg(es_engine* e, const char* path, int quality) {
     return guardCall(e, [=](esquisse::Engine& eng) { return eng.exportJpg(path, quality); });
 }

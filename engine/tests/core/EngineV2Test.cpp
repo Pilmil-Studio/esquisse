@@ -702,6 +702,28 @@ TEST(EngineV2Test, ExportBandMatchesRenderThumbnail) {
     es_engine_destroy(e);
 }
 
+TEST(EngineV2Test, PngRegionExportsTransparentCompositeWithRequestedDimensions) {
+    test::TempDir dir;
+    test::TempDir out;
+    test::FakeBackend backend(0);
+    const auto cfg = makeCfg(512, 512);
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+
+    const auto path = out.file("zone.png");
+    EXPECT_EQ(es_export_png_region(e, path.c_str(), 511, 255, 513, 257), ES_ERR_ARGUMENT);
+    ASSERT_EQ(es_export_png_region(e, path.c_str(), 255, 255, 257, 258), ES_OK);
+    std::ifstream png(path, std::ios::binary);
+    std::array<unsigned char, 26> header{};
+    ASSERT_TRUE(png.read(reinterpret_cast<char*>(header.data()), header.size()));
+    EXPECT_EQ(header[19], 2);
+    EXPECT_EQ(header[23], 3);
+    EXPECT_EQ(header[25], 6);
+
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
+}
+
 TEST(EngineV2Test, PaperGrainChangesOpaqueBandsWithoutChangingTransparentExport) {
     test::TempDir dir;
     test::TempDir out;

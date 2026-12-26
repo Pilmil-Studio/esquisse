@@ -947,6 +947,14 @@ ES_JNI(jint, nativeExportPng)(JNIEnv* env, jobject, jlong handle, jstring path, 
     return (e != nullptr && readString(env, path, p)) ? es_export_png(e, p.c_str(), withPaper) : ES_ERR_ARGUMENT;
 }
 
+ES_JNI(jint, nativeExportPngRegion)(JNIEnv* env, jobject, jlong handle, jstring path,
+                                       jint left, jint top, jint right, jint bottom) {
+    es_engine* e = engineOf(handle);
+    std::string p;
+    return (e != nullptr && readString(env, path, p))
+        ? es_export_png_region(e, p.c_str(), left, top, right, bottom) : ES_ERR_ARGUMENT;
+}
+
 ES_JNI(jint, nativeExportJpg)(JNIEnv* env, jobject, jlong handle, jstring path, jint quality) {
     es_engine* e = engineOf(handle);
     std::string p;

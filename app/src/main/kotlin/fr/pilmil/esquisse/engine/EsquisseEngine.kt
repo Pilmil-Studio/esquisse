@@ -614,6 +614,9 @@ class EsquisseEngine(
 
     fun exportOra(path: String): Int = callInt { nativeExportOra(it, path) }
     fun exportPsd(path: String): Int = callInt { nativeExportPsd(it, path) }
+    fun exportPngRegion(path: String, left: Int, top: Int, right: Int, bottom: Int): Int =
+        callInt { nativeExportPngRegion(it, path, left, top, right, bottom) }
+
     fun exportPng(path: String, withPaper: Boolean): Int =
         callInt { nativeExportPng(it, path, if (withPaper) 1 else 0) }
 
@@ -1191,6 +1194,9 @@ class EsquisseEngine(
 
     private external fun nativeExportOra(handle: Long, path: String): Int
     private external fun nativeExportPsd(handle: Long, path: String): Int
+    private external fun nativeExportPngRegion(
+        handle: Long, path: String, left: Int, top: Int, right: Int, bottom: Int,
+    ): Int
     private external fun nativeExportPng(handle: Long, path: String, withPaper: Int): Int
     private external fun nativeExportSvg(handle: Long, path: String, flags: Int): Int
     private external fun nativeImportSvgLayer(handle: Long, path: String): Int
