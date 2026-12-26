@@ -51,6 +51,8 @@ kotlin {
                         "AVFoundation",
                         "-framework",
                         "UIKit",
+                        "-framework",
+                        "Security",
                         "-lz",
                         "-lc++",
                     )
