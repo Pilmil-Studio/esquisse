@@ -7,8 +7,10 @@ import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.EGLContext
 import android.opengl.GLES20
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.PixelCopy
@@ -35,6 +37,7 @@ import fr.pilmil.esquisse.engine.DeviceProfile
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.engine.EsquisseEngine
 import fr.pilmil.esquisse.engine.MemoryBudget
+import fr.pilmil.esquisse.engine.ProvenanceSummary
 import fr.pilmil.esquisse.engine.RawSampleBuffer
 import fr.pilmil.esquisse.input.GestureArbiter
 import fr.pilmil.esquisse.input.GestureEvent
@@ -122,6 +125,11 @@ class StrokeRenderBatch {
     val samples = RawSampleBuffer(64)
     val predicted = RawSampleBuffer(16)
 
+    var hasProvenanceMeta: Boolean = false
+    var provenanceInputFlags: Int = 0
+    var provenancePauseMs: Long = 0L
+    var provenanceDurationMs: Long = 0L
+
     fun reset() {
         isBegin = false
         isEnd = false
@@ -132,6 +140,10 @@ class StrokeRenderBatch {
         brushOverrides = null
         brushDynamics = null
         brushTip = null
+        hasProvenanceMeta = false
+        provenanceInputFlags = 0
+        provenancePauseMs = 0L
+        provenanceDurationMs = 0L
         samples.clear()
         predicted.clear()
     }
@@ -455,6 +467,8 @@ class EsquisseCanvasView(
     private var docOpened = false
     private var glInitialized = false
     private var destroyed = false
+    private var sessionOpened = false
+    private var sessionOpenMonoMs = 0L
 
     @Volatile
     private var activeTransform: ViewTransform = initialTransform
@@ -535,8 +549,12 @@ class EsquisseCanvasView(
                     tipPredictor.add(sx, sy, tMs, pressure, touchMajor, tilt, orientation)
                 }
                 post { onStrokeDrawingChanged(true) }
+                strokeStartMonoMs = downStrokeMonoMs
                 val batch = acquireBatch()
                 batch.isBegin = true
+                batch.hasProvenanceMeta = true
+                batch.provenanceInputFlags = downProvenanceInputFlags
+                batch.provenancePauseMs = downProvenancePauseMs
                 batch.brush = if (isEraser) eraserBrushType else brushType
                 batch.brushOverrides = if (isEraser) null else brushOverrides
                 batch.brushDynamics = if (isEraser) null else brushDynamics
@@ -690,6 +708,10 @@ class EsquisseCanvasView(
                 }
                 activeStrokeTrack = false
                 uiHadPredicted = false
+                val nowMonoMs = SystemClock.elapsedRealtime()
+                val durationMs = if (strokeStartMonoMs > 0L) (nowMonoMs - strokeStartMonoMs).coerceAtLeast(1L) else 0L
+                strokeStartMonoMs = 0L
+                lastStrokeEndMonoMs = nowMonoMs
                 post { onStrokeDrawingChanged(false) }
                 // Tout le tampon part avant la fin du trait, dans l'ordre.
                 flushResampler()
@@ -699,6 +721,8 @@ class EsquisseCanvasView(
                 // trait suivant, et le rangement des tuiles relues tombait au début de ce trait (mesuré sur SM-T510).
                 val endBatch = acquireBatch()
                 endBatch.isEnd = true
+                endBatch.hasProvenanceMeta = durationMs > 0L
+                endBatch.provenanceDurationMs = durationMs
                 commandQueue.add(endBatch)
                 requestFrontFrame(force = true)
                 ensureFrameCallback()
@@ -715,6 +739,8 @@ class EsquisseCanvasView(
                 fillPending = false
                 activeStrokeTrack = false
                 uiHadPredicted = false
+                strokeStartMonoMs = 0L
+                lastStrokeEndMonoMs = SystemClock.elapsedRealtime()
                 resampler.reset()
                 post { onStrokeDrawingChanged(false) }
                 frontBufferedRenderer.cancel()
@@ -852,6 +878,17 @@ class EsquisseCanvasView(
             registerPersistedTips()
             if (engine.docOpen(documentDir) == EsquisseConstants.ES_OK) {
                 docOpened = true
+                if (!sessionOpened) {
+                    sessionOpenMonoMs = SystemClock.elapsedRealtime()
+                    val rc = engine.provenanceRecordSession(
+                        event = EsquisseEngine.PROVENANCE_SESSION_OPEN,
+                        activeSessionMs = 0L,
+                        wallUtcEpochS = System.currentTimeMillis() / 1000L,
+                        engineVersion = BuildConfig.VERSION_NAME,
+                        platform = currentPlatformTag(),
+                    )
+                    sessionOpened = rc == EsquisseConstants.ES_OK
+                }
             }
             logOpen("es_doc_open terminé en %.0f ms".format((System.nanoTime() - t) / 1e6))
         }
@@ -1160,6 +1197,13 @@ class EsquisseCanvasView(
     }
 
     private fun beginStrokeOnEngine(batch: StrokeRenderBatch) {
+        if (batch.hasProvenanceMeta) {
+            engine.provenanceSetStrokeInputMeta(
+                inputSourceFlags = batch.provenanceInputFlags,
+                monoDurationMs = 0L,
+                interStrokePauseMs = batch.provenancePauseMs,
+            )
+        }
         val overrides = batch.brushOverrides
         val dynamics = batch.brushDynamics
         if (dynamics != null) {
@@ -1251,9 +1295,14 @@ class EsquisseCanvasView(
                             glPredicted.clear()
                         }
                     }
-                    if (batch.isEnd && engine.strokeEnd() == EsquisseConstants.ES_OK) {
-                        endedStroke = true
-                        glPredicted.clear()
+                    if (batch.isEnd) {
+                        if (batch.hasProvenanceMeta && batch.provenanceDurationMs > 0L) {
+                            engine.provenanceSetStrokeInputMeta(0, batch.provenanceDurationMs, 0L)
+                        }
+                        if (engine.strokeEnd() == EsquisseConstants.ES_OK) {
+                            endedStroke = true
+                            glPredicted.clear()
+                        }
                     }
                 }
             }
@@ -1477,6 +1526,14 @@ class EsquisseCanvasView(
             requestUnbufferedDispatch(event)
             activePointerId = event.getPointerId(0)
             activeToolIsStylus = MotionEventConverter.toPointerTool(event, 0).isStylusOrEraser()
+            val nowMonoMs = SystemClock.elapsedRealtime()
+            downProvenanceInputFlags = MotionEventConverter.extractProvenanceInputFlags(context, event, 0)
+            downProvenancePauseMs = if (lastStrokeEndMonoMs > 0L) {
+                (nowMonoMs - lastStrokeEndMonoMs).coerceAtLeast(0L)
+            } else {
+                0L
+            }
+            downStrokeMonoMs = nowMonoMs
         }
         motionPredictor?.record(event)
 
@@ -1606,6 +1663,11 @@ class EsquisseCanvasView(
     }
 
     private var activeStrokeTrack = false
+    private var downProvenanceInputFlags = 0
+    private var downProvenancePauseMs = 0L
+    private var downStrokeMonoMs = 0L
+    private var strokeStartMonoMs = 0L
+    private var lastStrokeEndMonoMs = 0L
 
     // Dernier échantillon brut envoyé au moteur (thread UI) : relancé par le battement quand le doigt ne bouge plus.
     private var lastStrokeSx = 0f
@@ -1758,6 +1820,24 @@ class EsquisseCanvasView(
         }
     }
 
+    fun readProvenanceSummary(onResult: (ProvenanceSummary?) -> Unit) {
+        runOnEngine { e ->
+            val summary = e.provenanceGetSummary()
+            post { onResult(summary) }
+        }
+    }
+
+    private fun currentPlatformTag(): String {
+        val abi = Build.SUPPORTED_ABIS.firstOrNull()?.lowercase() ?: return "android"
+        return when {
+            abi.startsWith("arm64") -> "android-arm64"
+            abi.startsWith("armeabi") -> "android-armv7"
+            abi == "x86_64" -> "android-x86_64"
+            abi == "x86" -> "android-x86"
+            else -> "android-$abi"
+        }
+    }
+
     fun releaseAll(thumbFile: File? = null) {
         cancelIdleCommit()
         stopFrameCallback()
@@ -1773,6 +1853,17 @@ class EsquisseCanvasView(
                     }
                 } catch (t: Throwable) {
                     android.util.Log.w("EsquisseCanvasView", "Erreur checkpoint/thumbnail dans releaseAll", t)
+                }
+                if (sessionOpened) {
+                    val activeMs = (SystemClock.elapsedRealtime() - sessionOpenMonoMs).coerceAtLeast(0L)
+                    engine.provenanceRecordSession(
+                        event = EsquisseEngine.PROVENANCE_SESSION_CLOSE,
+                        activeSessionMs = activeMs,
+                        wallUtcEpochS = System.currentTimeMillis() / 1000L,
+                        engineVersion = BuildConfig.VERSION_NAME,
+                        platform = currentPlatformTag(),
+                    )
+                    sessionOpened = false
                 }
                 engine.docClose()
                 docOpened = false

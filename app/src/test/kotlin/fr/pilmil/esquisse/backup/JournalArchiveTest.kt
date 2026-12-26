@@ -154,6 +154,21 @@ class JournalArchiveTest {
     }
 
     @Test
+    fun scannerSkipsProvenanceRecordsWithoutBreakingStepCount() {
+        val bytes = record(27, 1, ByteArray(16)) +
+            record(28, 2, ByteArray(8)) +
+            record(1, 3) +
+            record(2, 4, byteArrayOf(1, 2, 3)) +
+            record(3, 5) +
+            record(28, 6, ByteArray(8))
+        val scan = JournalScanner.scan(ByteArrayInputStream(bytes), bytes.size.toLong())
+        assertEquals(1, scan.steps)
+        assertEquals(6, scan.records)
+        assertEquals(bytes.size.toLong(), scan.validEnd)
+        assertEquals(bytes.size.toLong(), scan.cleanEnd)
+    }
+
+    @Test
     fun scannerStopsOnBadCrcAndNonIncreasingSeq() {
         val first = record(1, 1) + record(3, 2)
         val corrupted = record(5, 3).also { it[it.size - 1] = (it[it.size - 1].toInt() xor 0x55).toByte() }
