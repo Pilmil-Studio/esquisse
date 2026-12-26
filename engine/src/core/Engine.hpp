@@ -233,6 +233,22 @@ public:
     int textLayerAdd(int parentId, int indexInParent, const es_text_layer_info* info);
     int textLayerUpdate(int id, const es_text_layer_info* info);
     int textLayerGet(int id, es_text_layer_info* out) const;
+
+    // --- Calques vectoriels et SVG hybride (évolution 21) ---
+    int vectorLayerAdd(int parentId, int indexInParent);
+    int vectorPathCount(int layerId) const noexcept;
+    int vectorPathGet(int layerId, int pathIndex,
+                      es_vector_path_header* outHeader, es_vector_node* outNodes, int maxNodes) const noexcept;
+    int vectorPathHit(int layerId, float cx, float cy, float tolerancePx) const noexcept;
+    int vectorPathAdd(int layerId, const es_vector_path_header* header, const es_vector_node* nodes, int nodeCount);
+    int vectorPathUpdate(int layerId, int pathIndex,
+                         const es_vector_path_header* header, const es_vector_node* nodes, int nodeCount);
+    int vectorPathRemove(int layerId, int pathIndex);
+    int vectorPathTranslate(int layerId, int pathIndex, float dx, float dy);
+    int vectorLayerRasterize(int layerId);
+    int exportSvg(const char* path, int flags);
+    int importSvgLayer(const char* path);
+    static int importSvgDocument(const char* srcPath, const char* destDir, int canvasMaxSide);
     // La pointe est gardée par le moteur : rendue à chaque glInit et transmise aux moteurs temporaires de rejeu.
     int registerBrushTip(int tipId, const std::uint8_t* alpha, int w, int h);
 
@@ -378,6 +394,14 @@ private:
         // Calques de texte rastérisés par l'opération de toile : métadonnées rendues à l'annulation (en mémoire
         // seulement ; un historique relu depuis state.bin ne les porte pas).
         std::vector<std::pair<std::uint32_t, TextLayerMeta>> canvasTextMetas;
+        struct VectorLayerBackup {
+            std::uint32_t id = 0;
+            std::uint8_t kind = kNodeVector;
+            bool hasVector = false;
+            VectorLayerData data;
+        };
+        // Calques vectoriels modifiés par une opération de toile ou fusion vers le bas : état d'avant pour annulation exacte.
+        std::vector<VectorLayerBackup> canvasVectorMetas;
     };
 
     // Transformation en cours (aperçu GPU, rien n'est écrit dans le magasin avant commit).
@@ -904,6 +928,14 @@ private:
     int executeAdjustLayer(const AdjustLayerRecord& rec, bool recordUndo, bool updateBackend);
     int executeCanvasOp(const CanvasOpRecord& rec, bool recordUndo, bool updateBackend);
     int executeTextLayer(const TextLayerRecord& rec, bool recordUndo, bool updateBackend);
+    int executeVectorOp(const VectorOpRecord& rec, bool recordUndo, bool updateBackend);
+    void rasterizeVectorLayerTiles(std::uint32_t layerId, const void* dirtyBoundsPtr,
+                                   UndoEntry* undoEntry, bool updateBackend);
+    void commitVectorStroke(const CanvasRect& clearRect);
+    void applyVectorStroke(std::uint32_t layerId, const std::vector<BrushSample>& samples,
+                           int preset, const BrushParams& params, std::uint32_t color,
+                           float opacity, const SymmetryOptions& sym,
+                           bool recordUndo, bool updateBackend);
     void rasterizeTextLayerToTiles(std::uint32_t layerId, const TextLayerMeta& meta, UndoEntry* undoEntry);
     void clearLayerPixelTiles(std::uint32_t layerId, UndoEntry* undoEntry);
     void applyAdjustLayerToTileRange(const LayerState& adjLayer, int tx, int ty, std::size_t pStart, std::size_t pEnd,

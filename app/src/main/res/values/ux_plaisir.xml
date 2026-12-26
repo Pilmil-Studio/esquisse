@@ -1,0 +1,20 @@
+<resources>
+    <string name="ux_plaisir_colordrop_hint">Drop to fill</string>
+    <string name="ux_plaisir_colordrop_threshold_fmt">Threshold %1$d%%</string>
+    <string name="ux_plaisir_colordrop_done">Done</string>
+    <string name="ux_plaisir_colordrop_outside">Outside canvas</string>
+    <string name="ux_plaisir_colordrop_action_cd">Color drop fill</string>
+    <string name="ux_plaisir_hover_cursor_label">Stylus hover cursor</string>
+    <string name="ux_plaisir_hover_cursor_desc">Shows a ring matching brush size when hovering with a stylus.</string>
+    <string name="ux_plaisir_fullscreen_enter">Full screen</string>
+    <string name="ux_plaisir_fullscreen_exit">Exit full screen</string>
+    <string name="ux_plaisir_lasso_fill">Lasso fill</string>
+    <string name="ux_plaisir_presets_title">Size presets</string>
+    <string name="ux_plaisir_presets_add">Save %1$d px</string>
+    <string name="ux_plaisir_presets_remove_cd">Remove %1$d px preset</string>
+    <string name="ux_plaisir_presets_cycle">Next size preset</string>
+    <string name="ux_plaisir_presets_empty">Tap Save to pin up to 4 brush sizes.</string>
+    <string name="ux_plaisir_presets_open_cd">Size presets, %1$d px</string>
+    <string name="ux_plaisir_shortcuts_title">Keyboard shortcuts</string>
+    <string name="ux_plaisir_shortcuts_body">Ctrl/Cmd+Z: Undo\nCtrl/Cmd+Shift+Z or Y: Redo\nB: Brush · E: Eraser · I: Color\nG: Fill · L: Lasso · Shift+L: Lasso fill · T: Text\n[ / ]: Brush size · + / -: Zoom · 0: Reset view\nM: Mirror · V: Grayscale · F / F11: Full screen\nCtrl/Cmd+Shift+N: New layer · Esc: Close / Cancel</string>
+</resources>

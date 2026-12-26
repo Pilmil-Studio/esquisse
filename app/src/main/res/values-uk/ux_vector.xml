@@ -1,0 +1,32 @@
+<resources>
+    <string name="ux_vector_mode_label">Тип малюнка</string>
+    <string name="ux_vector_mode_pixels">Пікселі</string>
+    <string name="ux_vector_mode_svg">Вектор (SVG)</string>
+    <string name="ux_vector_new_layer">+ SVG</string>
+    <string name="ux_vector_new_layer_cd">Додати векторний шар</string>
+    <string name="ux_vector_badge">SVG</string>
+    <string name="ux_vector_badge_cd">Векторний шар</string>
+    <string name="ux_vector_edit">Редагувати криві</string>
+    <string name="ux_vector_edit_short">Вектор · Правка</string>
+    <string name="ux_vector_rasterize">Перетворити в пікселі</string>
+    <string name="ux_vector_import_layer">Імпортувати шар SVG</string>
+    <string name="ux_vector_export_svg">SVG</string>
+    <string name="ux_vector_import_hint">Імпорт ORA, PSD або SVG</string>
+    <string name="ux_vector_tool_edit">Редагувати вектор</string>
+    <string name="ux_vector_close_path">Замкнути контур</string>
+    <string name="ux_vector_open_path">Розімкнути контур</string>
+    <string name="ux_vector_toggle_fill">Заливка</string>
+    <string name="ux_vector_width_down">Тонша лінія</string>
+    <string name="ux_vector_width_up">Товстіша лінія</string>
+    <string name="ux_vector_delete_path">Видалити контур</string>
+    <string name="ux_vector_done">Готово</string>
+    <string name="ux_vector_hint">Торкніться контуру для вибору, потім перетягуйте вузли або ручки</string>
+    <string name="ux_vector_width_fmt">%1$d px</string>
+    <string name="ux_vector_fb_added">Векторний шар додано</string>
+    <string name="ux_vector_fb_imported">Шар SVG імпортовано</string>
+    <string name="ux_vector_fb_rasterized">Перетворено в пікселі</string>
+    <string name="ux_vector_fb_path_updated">Контур оновлено</string>
+    <string name="ux_vector_fb_path_removed">Контур видалено</string>
+    <string name="ux_vector_err_too_large">Файл SVG завеликий (макс. 8 МБ)</string>
+    <string name="ux_vector_err_invalid">Некоректний або непідтримуваний файл SVG</string>
+</resources>

@@ -367,6 +367,7 @@ class EsquisseEngine(
             hasMask = nodeInts[9] != 0,
             maskEnabled = nodeInts[10] != 0,
             maskDefault = nodeInts[11],
+            isVector = nodeInts[1] == EsquisseConstants.NODE_VECTOR,
         )
     }
 
@@ -608,6 +609,106 @@ class EsquisseEngine(
     fun exportPsd(path: String): Int = callInt { nativeExportPsd(it, path) }
     fun exportPng(path: String, withPaper: Boolean): Int =
         callInt { nativeExportPng(it, path, if (withPaper) 1 else 0) }
+
+    fun exportSvg(path: String, flags: Int): Int =
+        callInt { nativeExportSvg(it, path, flags) }
+
+    fun importSvgLayer(path: String): Int =
+        callInt { nativeImportSvgLayer(it, path) }
+
+    fun vectorLayerAdd(parentId: Int, indexInParent: Int): Int =
+        callInt { nativeVectorLayerAdd(it, parentId, indexInParent) }
+
+    fun vectorPathCount(layerId: Int): Int =
+        callInt { nativeVectorPathCount(it, layerId) }
+
+    fun vectorPathGet(layerId: Int, pathIndex: Int): VectorPathData? {
+        assertGlThread()
+        val h = handle
+        if (h == 0L) return null
+        val hi = IntArray(VECTOR_HEADER_INT_COUNT)
+        val hf = FloatArray(VECTOR_HEADER_FLOAT_COUNT)
+        val nodeCount = nativeVectorPathGet(h, layerId, pathIndex, hi, hf, null)
+        if (nodeCount < 0) return null
+        val packed = if (nodeCount > 0) FloatArray(nodeCount * VECTOR_NODE_FLOAT_STRIDE) else null
+        if (packed != null) {
+            val got = nativeVectorPathGet(h, layerId, pathIndex, hi, hf, packed)
+            if (got < 0) return null
+        }
+        val nodes = if (packed != null) {
+            List(nodeCount) { i ->
+                val b = i * VECTOR_NODE_FLOAT_STRIDE
+                VectorNodeData(
+                    x = packed[b],
+                    y = packed[b + 1],
+                    inX = packed[b + 2],
+                    inY = packed[b + 3],
+                    outX = packed[b + 4],
+                    outY = packed[b + 5],
+                    width = packed[b + 6],
+                )
+            }
+        } else {
+            emptyList()
+        }
+        return VectorPathData(
+            id = hi[0],
+            strokeArgb = hi[1],
+            fillArgb = hi[2],
+            strokeWidth = hf[0],
+            opacity = hf[1],
+            cap = hi[3],
+            join = hi[4],
+            closed = hi[5] != 0,
+            variableWidth = hi[6] != 0,
+            nodes = nodes,
+        )
+    }
+
+    fun vectorPathHit(layerId: Int, cx: Float, cy: Float, tolerancePx: Float): Int =
+        callInt { nativeVectorPathHit(it, layerId, cx, cy, tolerancePx) }
+
+    fun vectorPathAdd(layerId: Int, path: VectorPathData): Int = callInt { h ->
+        val packed = packVectorNodes(path.nodes)
+        nativeVectorPathAdd(h, layerId, vectorHeaderInts(path), vectorHeaderFloats(path), packed, path.nodes.size)
+    }
+
+    fun vectorPathUpdate(layerId: Int, pathIndex: Int, path: VectorPathData): Int = callInt { h ->
+        val packed = packVectorNodes(path.nodes)
+        nativeVectorPathUpdate(
+            h, layerId, pathIndex, vectorHeaderInts(path), vectorHeaderFloats(path), packed, path.nodes.size,
+        )
+    }
+
+    fun vectorPathRemove(layerId: Int, pathIndex: Int): Int =
+        callInt { nativeVectorPathRemove(it, layerId, pathIndex) }
+
+    fun vectorPathTranslate(layerId: Int, pathIndex: Int, dx: Float, dy: Float): Int =
+        callInt { nativeVectorPathTranslate(it, layerId, pathIndex, dx, dy) }
+
+    fun vectorLayerRasterize(layerId: Int): Int =
+        callInt { nativeVectorLayerRasterize(it, layerId) }
+
+    private fun vectorHeaderInts(p: VectorPathData): IntArray = intArrayOf(
+        p.id, p.strokeArgb, p.fillArgb, p.cap, p.join, if (p.closed) 1 else 0, if (p.variableWidth) 1 else 0,
+    )
+
+    private fun vectorHeaderFloats(p: VectorPathData): FloatArray = floatArrayOf(p.strokeWidth, p.opacity)
+
+    private fun packVectorNodes(nodes: List<VectorNodeData>): FloatArray {
+        val out = FloatArray(nodes.size * VECTOR_NODE_FLOAT_STRIDE)
+        nodes.forEachIndexed { i, n ->
+            val b = i * VECTOR_NODE_FLOAT_STRIDE
+            out[b] = n.x
+            out[b + 1] = n.y
+            out[b + 2] = n.inX
+            out[b + 3] = n.inY
+            out[b + 4] = n.outX
+            out[b + 5] = n.outY
+            out[b + 6] = n.width
+        }
+        return out
+    }
     fun exportJpg(path: String, quality: Int): Int = callInt { nativeExportJpg(it, path, quality) }
 
     fun exportBand(scale: Float, y0: Int, rows: Int, out: ByteArray): Int =
@@ -1083,6 +1184,51 @@ class EsquisseEngine(
     private external fun nativeExportOra(handle: Long, path: String): Int
     private external fun nativeExportPsd(handle: Long, path: String): Int
     private external fun nativeExportPng(handle: Long, path: String, withPaper: Int): Int
+    private external fun nativeExportSvg(handle: Long, path: String, flags: Int): Int
+    private external fun nativeImportSvgLayer(handle: Long, path: String): Int
+    private external fun nativeVectorLayerAdd(handle: Long, parentId: Int, indexInParent: Int): Int
+    private external fun nativeVectorPathCount(handle: Long, layerId: Int): Int
+    private external fun nativeVectorPathGet(
+        handle: Long,
+        layerId: Int,
+        pathIndex: Int,
+        outHeaderInts: IntArray,
+        outHeaderFloats: FloatArray,
+        outNodes: FloatArray?,
+    ): Int
+    private external fun nativeVectorPathHit(
+        handle: Long,
+        layerId: Int,
+        cx: Float,
+        cy: Float,
+        tolerancePx: Float,
+    ): Int
+    private external fun nativeVectorPathAdd(
+        handle: Long,
+        layerId: Int,
+        headerInts: IntArray,
+        headerFloats: FloatArray,
+        nodesArr: FloatArray,
+        nodeCount: Int,
+    ): Int
+    private external fun nativeVectorPathUpdate(
+        handle: Long,
+        layerId: Int,
+        pathIndex: Int,
+        headerInts: IntArray,
+        headerFloats: FloatArray,
+        nodesArr: FloatArray,
+        nodeCount: Int,
+    ): Int
+    private external fun nativeVectorPathRemove(handle: Long, layerId: Int, pathIndex: Int): Int
+    private external fun nativeVectorPathTranslate(
+        handle: Long,
+        layerId: Int,
+        pathIndex: Int,
+        dx: Float,
+        dy: Float,
+    ): Int
+    private external fun nativeVectorLayerRasterize(handle: Long, layerId: Int): Int
     private external fun nativeExportJpg(handle: Long, path: String, quality: Int): Int
     private external fun nativeExportBand(
         handle: Long,
@@ -1318,6 +1464,9 @@ class EsquisseEngine(
     companion object {
         /** Taille du tableau rempli par `nativeNodeGet`. */
         private const val NODE_INT_COUNT = 12
+        private const val VECTOR_HEADER_INT_COUNT = 7
+        private const val VECTOR_HEADER_FLOAT_COUNT = 2
+        private const val VECTOR_NODE_FLOAT_STRIDE = 7
 
         init {
             System.loadLibrary("esquisse")

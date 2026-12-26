@@ -58,6 +58,7 @@ bool completesStep(RecordType t, bool& inStroke) noexcept {
     case RecordType::TRANSFORM_MESH:
     case RecordType::TEXT:
     case RecordType::LIQUIFY:
+    case RecordType::VECTOR_OP:
         inStroke = false;
         return true;
     default:

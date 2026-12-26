@@ -3,6 +3,7 @@
 #include "brush/BrushParams.hpp"
 #include "selection/SelectionMask.hpp"
 #include "input/InputStage.hpp"
+#include "vector/VectorTypes.hpp"
 
 #include <array>
 #include <cstdint>
@@ -371,6 +372,20 @@ struct AdjustLayerRecord {
     AdjustV2Record adjust{};
 };
 
+/// Opérations vectorielles persistées dans `journal.bin` (`RecordType::VECTOR_OP = 27`).
+/// op : 1=AddLayer, 2=AddPath, 3=UpdatePath, 4=RemovePath, 5=TranslatePath, 6=Rasterize, 7=ReplaceLayerData.
+struct VectorOpRecord {
+    std::uint8_t op = 0;
+    std::uint32_t layerId = 0;
+    std::uint32_t parentId = 0;
+    std::int32_t indexInParent = -1;
+    std::int32_t pathIndex = -1;
+    float dx = 0.0f;
+    float dy = 0.0f;
+    VectorPath path{};
+    VectorLayerData layerData{};
+};
+
 std::vector<std::uint8_t> encodeSelectionErase(const SelectionEraseRecord& in);
 bool decodeSelectionErase(const std::vector<std::uint8_t>& buf, SelectionEraseRecord& out);
 std::vector<std::uint8_t> encodeSelectionToLayer(const SelectionToLayerRecord& in);
@@ -405,6 +420,8 @@ std::vector<std::uint8_t> encodeCloneSource(const CloneSourceRecord& in);
 bool decodeCloneSource(const std::vector<std::uint8_t>& buf, CloneSourceRecord& out);
 std::vector<std::uint8_t> encodeAdjustLayer(const AdjustLayerRecord& in);
 bool decodeAdjustLayer(const std::vector<std::uint8_t>& buf, AdjustLayerRecord& out);
+std::vector<std::uint8_t> encodeVectorOp(const VectorOpRecord& in);
+bool decodeVectorOp(const std::vector<std::uint8_t>& buf, VectorOpRecord& out);
 
 std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in);
 bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload& out);

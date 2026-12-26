@@ -826,6 +826,7 @@ class IosEngineBridge(
                 hasMask = info.has_mask != 0,
                 maskEnabled = info.mask_enabled != 0,
                 maskDefault = info.mask_default,
+                isVector = info.kind == EsquisseConstants.NODE_VECTOR,
             )
         }
     }
@@ -1192,6 +1193,21 @@ class IosEngineBridge(
 
     fun exportJpg(path: String, quality: Int): Int =
         withEngine { es_export_jpg(it, path, quality) }
+
+    fun vectorLayerAdd(parentId: Int, indexInParent: Int): Int =
+        withEngine { es_vector_layer_add(it, parentId, indexInParent) }
+
+    fun vectorPathCount(layerId: Int): Int =
+        withEngine { es_vector_path_count(it, layerId) }
+
+    fun vectorLayerRasterize(layerId: Int): Int =
+        withEngine { es_vector_layer_rasterize(it, layerId) }
+
+    fun exportSvg(path: String, flags: Int): Int =
+        withEngine { es_export_svg(it, path, flags) }
+
+    fun importSvgLayer(path: String): Int =
+        withEngine { es_import_svg_layer(it, path) }
 
     fun exportBand(scale: Float, y0: Int, h: Int, outRgba: ByteArray): Int = withEngine { e ->
         if (h <= 0 || outRgba.isEmpty()) return@withEngine EsquisseConstants.ES_ERR_ARGUMENT

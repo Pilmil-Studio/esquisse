@@ -276,6 +276,8 @@ internal fun quickMenuIcon(action: QuickMenuAction): ImageVector = when (action)
     QuickMenuAction.QUICK_MENU -> Icons.Default.Dashboard
     QuickMenuAction.LAYERS -> Icons.Default.Layers
     QuickMenuAction.BRUSHES -> Icons.Default.Palette
+    QuickMenuAction.FULLSCREEN -> Icons.Default.CenterFocusStrong
+    QuickMenuAction.LASSO_FILL -> Icons.Default.FormatColorFill
 }
 
 internal fun quickMenuLabelRes(action: QuickMenuAction): Int = when (action) {
@@ -297,4 +299,6 @@ internal fun quickMenuLabelRes(action: QuickMenuAction): Int = when (action) {
     QuickMenuAction.QUICK_MENU -> R.string.quick_menu_title
     QuickMenuAction.LAYERS -> R.string.atelier_tab_layers
     QuickMenuAction.BRUSHES -> R.string.tool_brushes_menu
+    QuickMenuAction.FULLSCREEN -> R.string.ux_plaisir_fullscreen_enter
+    QuickMenuAction.LASSO_FILL -> R.string.ux_plaisir_lasso_fill
 }

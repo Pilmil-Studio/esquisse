@@ -1,0 +1,20 @@
+<resources>
+    <string name="ux_plaisir_colordrop_hint">Loslassen zum Füllen</string>
+    <string name="ux_plaisir_colordrop_threshold_fmt">Schwellenwert %1$d %%</string>
+    <string name="ux_plaisir_colordrop_done">Fertig</string>
+    <string name="ux_plaisir_colordrop_outside">Außerhalb der Leinwand</string>
+    <string name="ux_plaisir_colordrop_action_cd">Farbe ablegen</string>
+    <string name="ux_plaisir_hover_cursor_label">Stift-Schwebecursor</string>
+    <string name="ux_plaisir_hover_cursor_desc">Zeigt beim Schweben mit dem Stift einen Ring in Pinselgröße.</string>
+    <string name="ux_plaisir_fullscreen_enter">Vollbild</string>
+    <string name="ux_plaisir_fullscreen_exit">Vollbild beenden</string>
+    <string name="ux_plaisir_lasso_fill">Lasso-Füllung</string>
+    <string name="ux_plaisir_presets_title">Größenstufen</string>
+    <string name="ux_plaisir_presets_add">%1$d px speichern</string>
+    <string name="ux_plaisir_presets_remove_cd">Stufe %1$d px entfernen</string>
+    <string name="ux_plaisir_presets_cycle">Nächste Größenstufe</string>
+    <string name="ux_plaisir_presets_empty">Tippe auf Speichern, um bis zu 4 Größen zu sichern.</string>
+    <string name="ux_plaisir_presets_open_cd">Größenstufen, %1$d px</string>
+    <string name="ux_plaisir_shortcuts_title">Tastenkürzel</string>
+    <string name="ux_plaisir_shortcuts_body">Strg/Cmd+Z: Rückgängig\nStrg/Cmd+Umschalt+Z oder Y: Wiederholen\nB: Pinsel · E: Radierer · I: Farbe\nG: Füllen · L: Lasso · Umschalt+L: Lasso-Füllung · T: Text\n[ / ]: Pinselgröße · + / -: Zoom · 0: Ansicht zurücksetzen\nM: Spiegeln · V: Graustufen · F / F11: Vollbild\nStrg/Cmd+Umschalt+N: Neue Ebene · Esc: Schließen / Abbrechen</string>
+</resources>

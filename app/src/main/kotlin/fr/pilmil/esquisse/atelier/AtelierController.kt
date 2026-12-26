@@ -70,6 +70,7 @@ enum class ExportFormat(val ext: String, val mime: String) {
     PSD("psd", "image/vnd.adobe.photoshop"),
     PNG("png", "image/png"),
     JPG("jpg", "image/jpeg"),
+    SVG("svg", "image/svg+xml"),
 }
 
 /** Export prêt dans le cache, en attente du choix Enregistrer / Partager. */
@@ -113,6 +114,10 @@ class AtelierController(
 
     /** Miniatures des masques (calques et groupes), en niveaux de gris : blanc = révélé. */
     val maskThumbs = mutableStateMapOf<Int, Bitmap>()
+
+    /** État de l'édition interactive des courbes Bézier sur un calque vectoriel. */
+    var vectorEdit by mutableStateOf(VectorEditState())
+        private set
 
     /** Nœud dont le masque reçoit les traits (cible Masque du moteur) ; 0 = cible Pixels. */
     var maskEditNodeId by mutableStateOf(0)
@@ -431,6 +436,109 @@ class AtelierController(
                 }
             }
             rc
+        }
+    }
+
+    /** Ajoute un calque vectoriel (`ES_NODE_VECTOR`) juste au-dessus du calque actif, en une seule étape annulable. */
+    fun addVectorLayer(folderId: String? = null) {
+        val activeId = activeLayerId
+        expandAncestors(activeId)
+        layerOp(success = R.string.ux_vector_fb_added, undoable = true) { e ->
+            applyLimits(e)
+            val spot = LayerListModel.insertionAbove(e.nodes(), activeId).spot
+            val id = e.vectorLayerAdd(spot.parentId, spot.index)
+            if (id > 0) {
+                e.layerSetActive(id)
+                postMain {
+                    activeLayerId = id
+                    if (folderId != null) moveLayerToFolder(id, folderId)
+                }
+            }
+            id
+        }
+    }
+
+    /** Convertit un calque vectoriel en calque pixel standard (annulable). */
+    fun rasterizeVectorLayer(id: Int) {
+        if (vectorEdit.layerId == id) exitVectorEdit()
+        layerOp(success = R.string.ux_vector_fb_rasterized, undoable = true) { e ->
+            e.vectorLayerRasterize(id)
+        }
+    }
+
+    /** Active le mode d'édition des courbes Bézier sur un calque vectoriel. */
+    fun enterVectorEdit(layerId: Int = activeLayerId) {
+        val node = nodes.firstOrNull { it.id == layerId } ?: return
+        if (!node.isVector) return
+        activeLayerId = layerId
+        vectorEdit = VectorEditState(active = true, layerId = layerId)
+        view.runOnEngine { e -> e.layerSetActive(layerId) }
+    }
+
+    fun exitVectorEdit() {
+        vectorEdit = VectorEditState()
+    }
+
+    /** Sélectionne le chemin vectoriel touché en coordonnées de toile (ou désélectionne si aucun). */
+    fun selectVectorPathAt(cx: Float, cy: Float, tolerancePx: Float) {
+        val lid = vectorEdit.layerId
+        if (!vectorEdit.active || lid <= 0) return
+        view.runOnEngine { e ->
+            val hit = e.vectorPathHit(lid, cx, cy, tolerancePx)
+            val path = if (hit >= 0) e.vectorPathGet(lid, hit) else null
+            postMain {
+                if (vectorEdit.active && vectorEdit.layerId == lid) {
+                    vectorEdit = if (hit >= 0 && path != null) {
+                        VectorEditState.selectPath(lid, hit, path)
+                    } else {
+                        VectorEditState(active = true, layerId = lid)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Enregistre une modification du chemin sélectionné en une seule étape d'historique. */
+    fun commitVectorPathUpdate(updated: fr.pilmil.esquisse.engine.VectorPathData) {
+        val st = vectorEdit
+        if (!st.active || st.layerId <= 0 || st.pathIndex < 0) return
+        val lid = st.layerId
+        val pIdx = st.pathIndex
+        view.runOnEngine(redraw = true) { e ->
+            val rc = e.vectorPathUpdate(lid, pIdx, updated)
+            if (rc == EsquisseConstants.ES_OK) {
+                val fresh = e.vectorPathGet(lid, pIdx) ?: updated
+                postMain {
+                    if (vectorEdit.active && vectorEdit.layerId == lid && vectorEdit.pathIndex == pIdx) {
+                        vectorEdit = VectorEditState.selectPath(lid, pIdx, fresh)
+                    }
+                    onSuccess(str(R.string.ux_vector_fb_path_updated), true)
+                }
+                refreshLayers()
+            } else {
+                postMain { report(rc) }
+            }
+        }
+    }
+
+    fun removeSelectedVectorPath() {
+        val st = vectorEdit
+        if (!st.active || st.layerId <= 0 || st.pathIndex < 0) return
+        val lid = st.layerId
+        val pIdx = st.pathIndex
+        view.runOnEngine(redraw = true) { e ->
+            val rc = e.vectorPathRemove(lid, pIdx)
+            if (rc == EsquisseConstants.ES_OK) {
+                postMain {
+                    if (vectorEdit.active && vectorEdit.layerId == lid) {
+                        vectorEdit = VectorEditState(active = true, layerId = lid)
+                    }
+                    onSuccess(str(R.string.ux_vector_fb_path_removed), true)
+                }
+                refreshLayers()
+            } else {
+                postMain { report(rc) }
+            }
         }
     }
 
@@ -963,6 +1071,60 @@ class AtelierController(
         refreshLayers()
     }
 
+    /** Uniquement lu et écrit sur le thread moteur : garantit exactement 1 étape Undo par geste ColorDrop. */
+    private var colorDropUndoPending = false
+
+    /**
+     * Remplissage ColorDrop remplaçant l'aperçu précédent sur le thread moteur (`undo` puis `fill`)
+     * afin de ne laisser qu'une seule étape dans l'historique pour tout le geste.
+     */
+    fun colorDropFill(
+        cx: Float,
+        cy: Float,
+        argb: Int,
+        settings: FillSettings,
+        firstInGesture: Boolean,
+        onDone: (Boolean) -> Unit = {},
+    ) {
+        if (refuseIfLocked()) {
+            onDone(false)
+            return
+        }
+        view.runOnEngine(redraw = true) { e ->
+            if (firstInGesture) {
+                colorDropUndoPending = false
+            } else if (colorDropUndoPending) {
+                e.undo()
+                colorDropUndoPending = false
+            }
+            val rc = e.fill(cx, cy, argb or 0xFF000000.toInt(), settings.tolerance, settings.gapPx, settings.referenceAll)
+            colorDropUndoPending = (rc == EsquisseConstants.ES_OK)
+            postMain {
+                if (rc != EsquisseConstants.ES_OK) report(rc)
+                onDone(rc == EsquisseConstants.ES_OK)
+            }
+        }
+        refreshLayers()
+    }
+
+    /** Annule un aperçu ColorDrop encore posé lorsque le geste sort hors toile ou est annulé. */
+    fun cancelColorDropPreview() {
+        view.runOnEngine(redraw = true) { e ->
+            if (colorDropUndoPending) {
+                e.undo()
+                colorDropUndoPending = false
+            }
+        }
+        refreshLayers()
+    }
+
+    /** Clôture la session ColorDrop afin qu'aucun ajustement ultérieur n'annule un nouveau trait. */
+    fun endColorDropSession() {
+        view.runOnEngine(redraw = false) {
+            colorDropUndoPending = false
+        }
+    }
+
     fun fillGradient(x0: Float, y0: Float, x1: Float, y1: Float, color0: Int, color1: Int, type: Int) {
         if (refuseIfLocked()) return
         layerOp { it.fillGradient(x0, y0, x1, y1, color0, color1, type) }
@@ -1066,6 +1228,7 @@ class AtelierController(
                 ExportFormat.PSD -> e.exportPsd(out.absolutePath)
                 ExportFormat.PNG -> exportPng(e, out, pngPaper)
                 ExportFormat.JPG -> e.exportJpg(out.absolutePath, 92)
+                ExportFormat.SVG -> exportSvg(e, out, pngPaper)
             }
             postMain {
                 busyLabel = null
@@ -1076,6 +1239,18 @@ class AtelierController(
                     report(if (rc >= 0) EsquisseConstants.ES_ERR_IO else rc)
                 }
             }
+        }
+    }
+
+    private fun exportSvg(e: EsquisseEngine, out: File, paper: ExportPaper.Options): Int {
+        e.setPresentOptions(paper.paperArgb, paper.grain, false, 0, 0f, 0)
+        val flags = EsquisseConstants.SVG_EXPORT_VECTORIZE_JOURNAL or
+            EsquisseConstants.SVG_EXPORT_EMBED_RASTER or
+            (if (paper.withPaper) EsquisseConstants.SVG_EXPORT_WITH_PAPER else 0)
+        return try {
+            e.exportSvg(out.absolutePath, flags)
+        } finally {
+            applyTo(e)
         }
     }
 
@@ -1160,6 +1335,7 @@ class AtelierController(
             val ext = when {
                 lower.endsWith(".psd") -> "psd"
                 lower.endsWith(".ora") -> "ora"
+                lower.endsWith(".svg") -> "svg"
                 else -> ""
             }
             if (ext.isEmpty()) {
@@ -1180,6 +1356,57 @@ class AtelierController(
                     if (outcome.warnings.isNotBlank()) onMessage(outcome.warnings.lines().first())
                     onOpenSheet(sheet)
                 }
+            }
+        }
+    }
+
+    /** Importe un fichier `.svg` (max 8 Mo) comme nouveau calque vectoriel dans le feuillet ouvert. */
+    fun importSvgLayer(uri: Uri, scope: kotlinx.coroutines.CoroutineScope) {
+        busyLabel = str(R.string.busy_import)
+        scope.launch(Dispatchers.IO) {
+            val tmp = File(exportDir(), "import_layer_${System.nanoTime()}.svg")
+            var totalBytes = 0L
+            var tooLarge = false
+            val copied = runCatching {
+                val input = context.contentResolver.openInputStream(uri) ?: return@runCatching false
+                input.use { src ->
+                    tmp.outputStream().use { dst ->
+                        val buf = ByteArray(16 * 1024)
+                        while (true) {
+                            val n = src.read(buf)
+                            if (n <= 0) break
+                            totalBytes += n
+                            if (totalBytes > MAX_SVG_IMPORT_BYTES) {
+                                tooLarge = true
+                                return@runCatching false
+                            }
+                            dst.write(buf, 0, n)
+                        }
+                    }
+                }
+                totalBytes > 0L
+            }.getOrDefault(false)
+            if (!copied) {
+                tmp.delete()
+                withContext(Dispatchers.Main) {
+                    busyLabel = null
+                    onWarning(str(if (tooLarge) R.string.ux_vector_err_too_large else R.string.ux_vector_err_invalid))
+                }
+                return@launch
+            }
+            view.runOnEngine(redraw = true) { e ->
+                val rc = e.importSvgLayer(tmp.absolutePath)
+                tmp.delete()
+                postMain {
+                    busyLabel = null
+                    if (rc > 0) {
+                        activeLayerId = rc
+                        onSuccess(str(R.string.ux_vector_fb_imported), true)
+                    } else {
+                        onWarning(str(if (rc == EsquisseConstants.ES_ERR_LIMIT) R.string.ux_vector_err_too_large else R.string.ux_vector_err_invalid))
+                    }
+                }
+                if (rc > 0) refreshLayers()
             }
         }
     }
@@ -1548,5 +1775,6 @@ class AtelierController(
         private const val TIMELAPSE_SIDE = 720
         private const val TIMELAPSE_TARGET_SECONDS = 10
         private const val HEADLESS_BUDGET = 24L * 1024L * 1024L
+        private const val MAX_SVG_IMPORT_BYTES = 8L * 1024L * 1024L
     }
 }

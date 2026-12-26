@@ -1,0 +1,20 @@
+<resources>
+    <string name="ux_plaisir_colordrop_hint">Upuść, aby wypełnić</string>
+    <string name="ux_plaisir_colordrop_threshold_fmt">Próg %1$d%%</string>
+    <string name="ux_plaisir_colordrop_done">Gotowe</string>
+    <string name="ux_plaisir_colordrop_outside">Poza płótnem</string>
+    <string name="ux_plaisir_colordrop_action_cd">Wypełnienie upuszczeniem koloru</string>
+    <string name="ux_plaisir_hover_cursor_label">Kursor unoszenia rysika</string>
+    <string name="ux_plaisir_hover_cursor_desc">Pokazuje pierścień w rozmiarze pędzla podczas unoszenia rysika.</string>
+    <string name="ux_plaisir_fullscreen_enter">Pełny ekran</string>
+    <string name="ux_plaisir_fullscreen_exit">Zamknij pełny ekran</string>
+    <string name="ux_plaisir_lasso_fill">Wypełnienie lassem</string>
+    <string name="ux_plaisir_presets_title">Zapisane rozmiary</string>
+    <string name="ux_plaisir_presets_add">Zapisz %1$d px</string>
+    <string name="ux_plaisir_presets_remove_cd">Usuń rozmiar %1$d px</string>
+    <string name="ux_plaisir_presets_cycle">Następny zapisany rozmiar</string>
+    <string name="ux_plaisir_presets_empty">Dotknij Zapisz, aby przypiąć do 4 rozmiarów.</string>
+    <string name="ux_plaisir_presets_open_cd">Zapisane rozmiary, %1$d px</string>
+    <string name="ux_plaisir_shortcuts_title">Skróty klawiaturowe</string>
+    <string name="ux_plaisir_shortcuts_body">Ctrl/Cmd+Z: Cofnij\nCtrl/Cmd+Shift+Z lub Y: Ponów\nB: Pędzel · E: Gumka · I: Kolor\nG: Wypełnij · L: Lasso · Shift+L: Wypełnienie lassem · T: Tekst\n[ / ]: Rozmiar · + / -: Powiększenie · 0: Resetuj widok\nM: Lustro · V: Skala szarości · F / F11: Pełny ekran\nCtrl/Cmd+Shift+N: Nowa warstwa · Esc: Zamknij / Anuluj</string>
+</resources>

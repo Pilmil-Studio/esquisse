@@ -1,0 +1,20 @@
+<resources>
+    <string name="ux_plaisir_colordrop_hint">Relâcher pour remplir</string>
+    <string name="ux_plaisir_colordrop_threshold_fmt">Seuil %1$d %%</string>
+    <string name="ux_plaisir_colordrop_done">OK</string>
+    <string name="ux_plaisir_colordrop_outside">Hors de la toile</string>
+    <string name="ux_plaisir_colordrop_action_cd">Dépôt de couleur</string>
+    <string name="ux_plaisir_hover_cursor_label">Curseur de survol du stylet</string>
+    <string name="ux_plaisir_hover_cursor_desc">Affiche un anneau à la taille de la brosse au survol du stylet.</string>
+    <string name="ux_plaisir_fullscreen_enter">Plein écran</string>
+    <string name="ux_plaisir_fullscreen_exit">Quitter le plein écran</string>
+    <string name="ux_plaisir_lasso_fill">Remplir au lasso</string>
+    <string name="ux_plaisir_presets_title">Paliers de taille</string>
+    <string name="ux_plaisir_presets_add">Enregistrer %1$d px</string>
+    <string name="ux_plaisir_presets_remove_cd">Retirer le palier %1$d px</string>
+    <string name="ux_plaisir_presets_cycle">Palier de taille suivant</string>
+    <string name="ux_plaisir_presets_empty">Touchez Enregistrer pour mémoriser jusqu\'à 4 tailles.</string>
+    <string name="ux_plaisir_presets_open_cd">Paliers de taille, %1$d px</string>
+    <string name="ux_plaisir_shortcuts_title">Raccourcis clavier</string>
+    <string name="ux_plaisir_shortcuts_body">Ctrl/Cmd+Z : Annuler\nCtrl/Cmd+Maj+Z ou Y : Rétablir\nB : Brosse · E : Gomme · I : Couleur\nG : Remplir · L : Lasso · Maj+L : Remplir au lasso · T : Texte\n[ / ] : Taille · + / - : Zoom · 0 : Réinitialiser la vue\nM : Miroir · V : Niveaux de gris · F / F11 : Plein écran\nCtrl/Cmd+Maj+N : Nouveau calque · Échap : Fermer / Annuler</string>
+</resources>

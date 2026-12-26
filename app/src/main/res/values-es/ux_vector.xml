@@ -1,0 +1,32 @@
+<resources>
+    <string name="ux_vector_mode_label">Tipo de dibujo</string>
+    <string name="ux_vector_mode_pixels">Píxeles</string>
+    <string name="ux_vector_mode_svg">Vectorial (SVG)</string>
+    <string name="ux_vector_new_layer">+ SVG</string>
+    <string name="ux_vector_new_layer_cd">Añadir capa vectorial</string>
+    <string name="ux_vector_badge">SVG</string>
+    <string name="ux_vector_badge_cd">Capa vectorial</string>
+    <string name="ux_vector_edit">Editar curvas</string>
+    <string name="ux_vector_edit_short">Vector · Editar</string>
+    <string name="ux_vector_rasterize">Convertir a píxeles</string>
+    <string name="ux_vector_import_layer">Importar capa SVG</string>
+    <string name="ux_vector_export_svg">SVG</string>
+    <string name="ux_vector_import_hint">Importar ORA, PSD o SVG</string>
+    <string name="ux_vector_tool_edit">Editar vector</string>
+    <string name="ux_vector_close_path">Cerrar trazo</string>
+    <string name="ux_vector_open_path">Abrir trazo</string>
+    <string name="ux_vector_toggle_fill">Relleno</string>
+    <string name="ux_vector_width_down">Trazo más fino</string>
+    <string name="ux_vector_width_up">Trazo más grueso</string>
+    <string name="ux_vector_delete_path">Eliminar trazo</string>
+    <string name="ux_vector_done">Listo</string>
+    <string name="ux_vector_hint">Toca un trazo para seleccionarlo y arrastra nodos o tiradores</string>
+    <string name="ux_vector_width_fmt">%1$d px</string>
+    <string name="ux_vector_fb_added">Capa vectorial añadida</string>
+    <string name="ux_vector_fb_imported">Capa SVG importada</string>
+    <string name="ux_vector_fb_rasterized">Convertida a píxeles</string>
+    <string name="ux_vector_fb_path_updated">Trazo actualizado</string>
+    <string name="ux_vector_fb_path_removed">Trazo eliminado</string>
+    <string name="ux_vector_err_too_large">Archivo SVG demasiado grande (máx. 8 MB)</string>
+    <string name="ux_vector_err_invalid">Archivo SVG no válido o no compatible</string>
+</resources>

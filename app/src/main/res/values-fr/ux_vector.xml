@@ -1,0 +1,32 @@
+<resources>
+    <string name="ux_vector_mode_label">Type de dessin</string>
+    <string name="ux_vector_mode_pixels">Pixels</string>
+    <string name="ux_vector_mode_svg">Vectoriel (SVG)</string>
+    <string name="ux_vector_new_layer">+ SVG</string>
+    <string name="ux_vector_new_layer_cd">Ajouter un calque vectoriel</string>
+    <string name="ux_vector_badge">SVG</string>
+    <string name="ux_vector_badge_cd">Calque vectoriel</string>
+    <string name="ux_vector_edit">Modifier les courbes</string>
+    <string name="ux_vector_edit_short">Vecteur · Éditer</string>
+    <string name="ux_vector_rasterize">Convertir en pixels</string>
+    <string name="ux_vector_import_layer">Importer un calque SVG</string>
+    <string name="ux_vector_export_svg">SVG</string>
+    <string name="ux_vector_import_hint">Importer ORA, PSD ou SVG</string>
+    <string name="ux_vector_tool_edit">Éditer le vecteur</string>
+    <string name="ux_vector_close_path">Fermer le tracé</string>
+    <string name="ux_vector_open_path">Ouvrir le tracé</string>
+    <string name="ux_vector_toggle_fill">Remplissage</string>
+    <string name="ux_vector_width_down">Affiner le trait</string>
+    <string name="ux_vector_width_up">Épaissir le trait</string>
+    <string name="ux_vector_delete_path">Supprimer le tracé</string>
+    <string name="ux_vector_done">Terminer</string>
+    <string name="ux_vector_hint">Touchez un tracé pour le sélectionner, puis glissez les nœuds ou poignées</string>
+    <string name="ux_vector_width_fmt">%1$d px</string>
+    <string name="ux_vector_fb_added">Calque vectoriel ajouté</string>
+    <string name="ux_vector_fb_imported">Calque SVG importé</string>
+    <string name="ux_vector_fb_rasterized">Converti en pixels</string>
+    <string name="ux_vector_fb_path_updated">Tracé mis à jour</string>
+    <string name="ux_vector_fb_path_removed">Tracé supprimé</string>
+    <string name="ux_vector_err_too_large">Fichier SVG trop volumineux (max 8 Mo)</string>
+    <string name="ux_vector_err_invalid">Fichier SVG invalide ou non pris en charge</string>
+</resources>

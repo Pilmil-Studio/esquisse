@@ -947,6 +947,186 @@ ES_JNI(jint, nativeExportJpg)(JNIEnv* env, jobject, jlong handle, jstring path, 
     return (e != nullptr && readString(env, path, p)) ? es_export_jpg(e, p.c_str(), quality) : ES_ERR_ARGUMENT;
 }
 
+ES_JNI(jint, nativeVectorLayerAdd)(JNIEnv*, jobject, jlong handle, jint parentId, jint indexInParent) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_vector_layer_add(e, parentId, indexInParent) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeVectorPathCount)(JNIEnv*, jobject, jlong handle, jint layerId) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_vector_path_count(e, layerId) : ES_ERR_ARGUMENT;
+}
+
+// outHeaderInts = [id, strokeArgb, fillArgb, cap, join, closed, variableWidth] (7),
+// outHeaderFloats = [strokeWidth, opacity] (2),
+// outNodes = [x, y, inX, inY, outX, outY, width] * maxNodes (ou null). Retourne node_count ou erreur négative.
+ES_JNI(jint, nativeVectorPathGet)(
+    JNIEnv* env, jobject, jlong handle, jint layerId, jint pathIndex,
+    jintArray outHeaderInts, jfloatArray outHeaderFloats, jfloatArray outNodes
+) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr || outHeaderInts == nullptr || outHeaderFloats == nullptr ||
+        env->GetArrayLength(outHeaderInts) < 7 || env->GetArrayLength(outHeaderFloats) < 2) {
+        return ES_ERR_ARGUMENT;
+    }
+    const int maxNodes = (outNodes != nullptr) ? (env->GetArrayLength(outNodes) / 7) : 0;
+    std::vector<es_vector_node> nodes(static_cast<std::size_t>(std::max(0, maxNodes)));
+    es_vector_path_header hdr{};
+    hdr.struct_size = sizeof(es_vector_path_header);
+    const int rc = es_vector_path_get(
+        e, layerId, pathIndex, &hdr, maxNodes > 0 ? nodes.data() : nullptr, maxNodes);
+    if (rc != ES_OK) {
+        return rc;
+    }
+    const jint hi[7] = {
+        static_cast<jint>(hdr.id),
+        static_cast<jint>(hdr.stroke_argb),
+        static_cast<jint>(hdr.fill_argb),
+        hdr.cap,
+        hdr.join,
+        hdr.closed,
+        hdr.variable_width,
+    };
+    const jfloat hf[2] = {hdr.stroke_width, hdr.opacity};
+    env->SetIntArrayRegion(outHeaderInts, 0, 7, hi);
+    env->SetFloatArrayRegion(outHeaderFloats, 0, 2, hf);
+    const int copyN = std::min(maxNodes, hdr.node_count);
+    if (outNodes != nullptr && copyN > 0) {
+        std::vector<jfloat> packed(static_cast<std::size_t>(copyN) * 7u);
+        for (int i = 0; i < copyN; ++i) {
+            const es_vector_node& n = nodes[static_cast<std::size_t>(i)];
+            const std::size_t base = static_cast<std::size_t>(i) * 7u;
+            packed[base] = n.x;
+            packed[base + 1] = n.y;
+            packed[base + 2] = n.in_x;
+            packed[base + 3] = n.in_y;
+            packed[base + 4] = n.out_x;
+            packed[base + 5] = n.out_y;
+            packed[base + 6] = n.width;
+        }
+        env->SetFloatArrayRegion(outNodes, 0, copyN * 7, packed.data());
+    }
+    return hdr.node_count;
+}
+
+ES_JNI(jint, nativeVectorPathHit)(
+    JNIEnv*, jobject, jlong handle, jint layerId, jfloat cx, jfloat cy, jfloat tolerancePx
+) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_vector_path_hit(e, layerId, cx, cy, tolerancePx) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeVectorPathAdd)(
+    JNIEnv* env, jobject, jlong handle, jint layerId,
+    jintArray headerInts, jfloatArray headerFloats, jfloatArray nodesArr, jint nodeCount
+) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr || headerInts == nullptr || headerFloats == nullptr ||
+        env->GetArrayLength(headerInts) < 7 || env->GetArrayLength(headerFloats) < 2 ||
+        nodeCount < 0 || (nodeCount > 0 && (nodesArr == nullptr || env->GetArrayLength(nodesArr) < nodeCount * 7))) {
+        return ES_ERR_ARGUMENT;
+    }
+    jint hi[7]{};
+    jfloat hf[2]{};
+    env->GetIntArrayRegion(headerInts, 0, 7, hi);
+    env->GetFloatArrayRegion(headerFloats, 0, 2, hf);
+    std::vector<es_vector_node> nodes(static_cast<std::size_t>(nodeCount));
+    if (nodeCount > 0) {
+        std::vector<jfloat> packed(static_cast<std::size_t>(nodeCount) * 7u);
+        env->GetFloatArrayRegion(nodesArr, 0, nodeCount * 7, packed.data());
+        for (int i = 0; i < nodeCount; ++i) {
+            const std::size_t base = static_cast<std::size_t>(i) * 7u;
+            nodes[static_cast<std::size_t>(i)] = es_vector_node{
+                packed[base], packed[base + 1], packed[base + 2], packed[base + 3],
+                packed[base + 4], packed[base + 5], packed[base + 6],
+            };
+        }
+    }
+    es_vector_path_header hdr{};
+    hdr.struct_size = sizeof(es_vector_path_header);
+    hdr.id = static_cast<uint32_t>(hi[0]);
+    hdr.stroke_argb = static_cast<uint32_t>(hi[1]);
+    hdr.fill_argb = static_cast<uint32_t>(hi[2]);
+    hdr.stroke_width = hf[0];
+    hdr.opacity = hf[1];
+    hdr.cap = hi[3];
+    hdr.join = hi[4];
+    hdr.closed = hi[5];
+    hdr.variable_width = hi[6];
+    hdr.node_count = nodeCount;
+    return es_vector_path_add(e, layerId, &hdr, nodeCount > 0 ? nodes.data() : nullptr, nodeCount);
+}
+
+ES_JNI(jint, nativeVectorPathUpdate)(
+    JNIEnv* env, jobject, jlong handle, jint layerId, jint pathIndex,
+    jintArray headerInts, jfloatArray headerFloats, jfloatArray nodesArr, jint nodeCount
+) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr || headerInts == nullptr || headerFloats == nullptr ||
+        env->GetArrayLength(headerInts) < 7 || env->GetArrayLength(headerFloats) < 2 ||
+        nodeCount < 0 || (nodeCount > 0 && (nodesArr == nullptr || env->GetArrayLength(nodesArr) < nodeCount * 7))) {
+        return ES_ERR_ARGUMENT;
+    }
+    jint hi[7]{};
+    jfloat hf[2]{};
+    env->GetIntArrayRegion(headerInts, 0, 7, hi);
+    env->GetFloatArrayRegion(headerFloats, 0, 2, hf);
+    std::vector<es_vector_node> nodes(static_cast<std::size_t>(nodeCount));
+    if (nodeCount > 0) {
+        std::vector<jfloat> packed(static_cast<std::size_t>(nodeCount) * 7u);
+        env->GetFloatArrayRegion(nodesArr, 0, nodeCount * 7, packed.data());
+        for (int i = 0; i < nodeCount; ++i) {
+            const std::size_t base = static_cast<std::size_t>(i) * 7u;
+            nodes[static_cast<std::size_t>(i)] = es_vector_node{
+                packed[base], packed[base + 1], packed[base + 2], packed[base + 3],
+                packed[base + 4], packed[base + 5], packed[base + 6],
+            };
+        }
+    }
+    es_vector_path_header hdr{};
+    hdr.struct_size = sizeof(es_vector_path_header);
+    hdr.id = static_cast<uint32_t>(hi[0]);
+    hdr.stroke_argb = static_cast<uint32_t>(hi[1]);
+    hdr.fill_argb = static_cast<uint32_t>(hi[2]);
+    hdr.stroke_width = hf[0];
+    hdr.opacity = hf[1];
+    hdr.cap = hi[3];
+    hdr.join = hi[4];
+    hdr.closed = hi[5];
+    hdr.variable_width = hi[6];
+    hdr.node_count = nodeCount;
+    return es_vector_path_update(e, layerId, pathIndex, &hdr, nodeCount > 0 ? nodes.data() : nullptr, nodeCount);
+}
+
+ES_JNI(jint, nativeVectorPathRemove)(JNIEnv*, jobject, jlong handle, jint layerId, jint pathIndex) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_vector_path_remove(e, layerId, pathIndex) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeVectorPathTranslate)(
+    JNIEnv*, jobject, jlong handle, jint layerId, jint pathIndex, jfloat dx, jfloat dy
+) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_vector_path_translate(e, layerId, pathIndex, dx, dy) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeVectorLayerRasterize)(JNIEnv*, jobject, jlong handle, jint layerId) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_vector_layer_rasterize(e, layerId) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeExportSvg)(JNIEnv* env, jobject, jlong handle, jstring path, jint flags) {
+    es_engine* e = engineOf(handle);
+    std::string p;
+    return (e != nullptr && readString(env, path, p)) ? es_export_svg(e, p.c_str(), flags) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeImportSvgLayer)(JNIEnv* env, jobject, jlong handle, jstring path) {
+    es_engine* e = engineOf(handle);
+    std::string p;
+    return (e != nullptr && readString(env, path, p)) ? es_import_svg_layer(e, p.c_str()) : ES_ERR_ARGUMENT;
+}
+
 ES_JNI(jint, nativeExportBand)(
     JNIEnv* env, jobject, jlong handle, jfloat scale, jint y0, jint rows, jbyteArray out, jint outSize
 ) {
