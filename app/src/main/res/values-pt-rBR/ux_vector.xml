@@ -1,0 +1,32 @@
+<resources>
+    <string name="ux_vector_mode_label">Tipo de desenho</string>
+    <string name="ux_vector_mode_pixels">Pixels</string>
+    <string name="ux_vector_mode_svg">Vetorial (SVG)</string>
+    <string name="ux_vector_new_layer">+ SVG</string>
+    <string name="ux_vector_new_layer_cd">Adicionar camada vetorial</string>
+    <string name="ux_vector_badge">SVG</string>
+    <string name="ux_vector_badge_cd">Camada vetorial</string>
+    <string name="ux_vector_edit">Editar curvas</string>
+    <string name="ux_vector_edit_short">Vetor · Editar</string>
+    <string name="ux_vector_rasterize">Converter em pixels</string>
+    <string name="ux_vector_import_layer">Importar camada SVG</string>
+    <string name="ux_vector_export_svg">SVG</string>
+    <string name="ux_vector_import_hint">Importar ORA, PSD ou SVG</string>
+    <string name="ux_vector_tool_edit">Editar vetor</string>
+    <string name="ux_vector_close_path">Fechar traço</string>
+    <string name="ux_vector_open_path">Abrir traço</string>
+    <string name="ux_vector_toggle_fill">Preenchimento</string>
+    <string name="ux_vector_width_down">Traço mais fino</string>
+    <string name="ux_vector_width_up">Traço mais grosso</string>
+    <string name="ux_vector_delete_path">Excluir traço</string>
+    <string name="ux_vector_done">Concluir</string>
+    <string name="ux_vector_hint">Toque em um traço para selecioná-lo e arraste nós ou alças</string>
+    <string name="ux_vector_width_fmt">%1$d px</string>
+    <string name="ux_vector_fb_added">Camada vetorial adicionada</string>
+    <string name="ux_vector_fb_imported">Camada SVG importada</string>
+    <string name="ux_vector_fb_rasterized">Convertida em pixels</string>
+    <string name="ux_vector_fb_path_updated">Traço atualizado</string>
+    <string name="ux_vector_fb_path_removed">Traço excluído</string>
+    <string name="ux_vector_err_too_large">Arquivo SVG muito grande (máx. 8 MB)</string>
+    <string name="ux_vector_err_invalid">Arquivo SVG inválido ou não compatível</string>
+</resources>

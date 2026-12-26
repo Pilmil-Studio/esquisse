@@ -1,0 +1,32 @@
+<resources>
+    <string name="ux_vector_mode_label">Drawing type</string>
+    <string name="ux_vector_mode_pixels">Pixels</string>
+    <string name="ux_vector_mode_svg">Vector (SVG)</string>
+    <string name="ux_vector_new_layer">+ SVG</string>
+    <string name="ux_vector_new_layer_cd">Add vector layer</string>
+    <string name="ux_vector_badge">SVG</string>
+    <string name="ux_vector_badge_cd">Vector layer</string>
+    <string name="ux_vector_edit">Edit curves</string>
+    <string name="ux_vector_edit_short">Vector · Edit</string>
+    <string name="ux_vector_rasterize">Convert to pixels</string>
+    <string name="ux_vector_import_layer">Import SVG layer</string>
+    <string name="ux_vector_export_svg">SVG</string>
+    <string name="ux_vector_import_hint">Import ORA, PSD, or SVG</string>
+    <string name="ux_vector_tool_edit">Edit vector</string>
+    <string name="ux_vector_close_path">Close path</string>
+    <string name="ux_vector_open_path">Open path</string>
+    <string name="ux_vector_toggle_fill">Toggle fill</string>
+    <string name="ux_vector_width_down">Thinner stroke</string>
+    <string name="ux_vector_width_up">Thicker stroke</string>
+    <string name="ux_vector_delete_path">Delete path</string>
+    <string name="ux_vector_done">Done</string>
+    <string name="ux_vector_hint">Tap a path to select it, then drag nodes or handles</string>
+    <string name="ux_vector_width_fmt">%1$d px</string>
+    <string name="ux_vector_fb_added">Vector layer added</string>
+    <string name="ux_vector_fb_imported">SVG layer imported</string>
+    <string name="ux_vector_fb_rasterized">Converted to pixels</string>
+    <string name="ux_vector_fb_path_updated">Path updated</string>
+    <string name="ux_vector_fb_path_removed">Path deleted</string>
+    <string name="ux_vector_err_too_large">SVG file is too large (max 8 MB)</string>
+    <string name="ux_vector_err_invalid">Invalid or unsupported SVG file</string>
+</resources>

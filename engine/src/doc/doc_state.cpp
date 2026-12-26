@@ -73,6 +73,11 @@ bool needsAdjustFullVersion(const DocState& state) noexcept {
                        [](const WetTileEntry& w) { return w.has_timestamp; });
 }
 
+bool usesVectorVersion(const DocState& state) noexcept {
+    return std::any_of(state.layers.begin(), state.layers.end(),
+                       [](const LayerState& l) { return l.isVector() || l.has_vector; });
+}
+
 constexpr std::size_t kWetTileEntrySerializedBytes = 8 + 4 + 4 + 8;
 
 template <typename Predicate>
@@ -210,7 +215,9 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
     // plus écrite : elle reste lue, et son plan de masque est migré à l'ouverture (Engine::openDocument). Des
     // instantanés d'historique hérités peuvent subsister dans une version 4.
     std::uint8_t version = kDocStateVersion;
-    if (needsAdjustFullVersion(state)) {
+    if (usesVectorVersion(state)) {
+        version = kDocStateVersionWithVector;
+    } else if (needsAdjustFullVersion(state)) {
         version = kDocStateVersionWithAdjustFull;
     } else if (usesExtendedFields(state)) {
         version = kDocStateVersionWithExtended;
@@ -249,7 +256,8 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
         if (version >= kDocStateVersionWithExtended) {
             const std::uint8_t extFlags =
                 (layer.has_adjust ? 1u : 0u) |
-                (layer.has_text ? 2u : 0u);
+                (layer.has_text ? 2u : 0u) |
+                ((version >= kDocStateVersionWithVector && layer.has_vector) ? 4u : 0u);
             detail::appendU8(buf, extFlags);
             if (layer.has_adjust) {
                 detail::appendF32Le(buf, layer.adjust.hue_deg);
@@ -292,6 +300,9 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
                 buf.insert(buf.end(), layer.text.font_id.begin(), layer.text.font_id.end());
                 detail::appendU32Le(buf, static_cast<std::uint32_t>(layer.text.utf8_text.size()));
                 buf.insert(buf.end(), layer.text.utf8_text.begin(), layer.text.utf8_text.end());
+            }
+            if (version >= kDocStateVersionWithVector && layer.has_vector) {
+                vector_io::appendLayerData(buf, layer.vector_data);
             }
         }
     }
@@ -423,7 +434,7 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
     if (!cursor.readU8(version)) {
         return DocStatus::Corrupted;
     }
-    if (version < kDocStateVersionV1 || version > std::min(maxVersion, kDocStateVersionWithAdjustFull)) {
+    if (version < kDocStateVersionV1 || version > std::min(maxVersion, kDocStateVersionWithVector)) {
         return DocStatus::UnsupportedVersion;
     }
 
@@ -486,17 +497,20 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
         if (version >= kDocStateVersionWithGroups) {
             if (!cursor.readU8(layer.kind) || !cursor.readU32Le(layer.parent_id) ||
                 !cursor.readU8(layer.group_flags) || !cursor.readU8(layer.mask_default) ||
-                layer.kind > 2u || (layer.group_flags & ~0x07u) != 0u) {
+                layer.kind > (version >= kDocStateVersionWithVector ? kNodeVector : 2u) ||
+                (layer.group_flags & ~0x07u) != 0u) {
                 return DocStatus::Corrupted;
             }
         }
         if (version >= kDocStateVersionWithExtended) {
             std::uint8_t extFlags = 0;
-            if (!cursor.readU8(extFlags) || (extFlags & ~0x03u) != 0u) {
+            const std::uint8_t validExtMask = (version >= kDocStateVersionWithVector) ? 0x07u : 0x03u;
+            if (!cursor.readU8(extFlags) || (extFlags & ~validExtMask) != 0u) {
                 return DocStatus::Corrupted;
             }
             layer.has_adjust = (extFlags & 1u) != 0u;
             layer.has_text = (extFlags & 2u) != 0u;
+            layer.has_vector = (extFlags & 4u) != 0u;
             if (layer.has_adjust) {
                 std::uint8_t gradFlag = 0;
                 if (!cursor.readF32Le(layer.adjust.hue_deg) ||
@@ -560,6 +574,18 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
                 }
                 layer.text.utf8_text.resize(textLen);
                 if (textLen > 0 && !cursor.readBytes(&layer.text.utf8_text[0], textLen)) {
+                    return DocStatus::Corrupted;
+                }
+            }
+            if (version >= kDocStateVersionWithVector && layer.has_vector) {
+                const std::uint8_t* ptr = data + (payload_size - cursor.remaining());
+                std::size_t rem = cursor.remaining();
+                if (!vector_io::readLayerData(ptr, rem, layer.vector_data)) {
+                    return DocStatus::Corrupted;
+                }
+                const std::size_t consumed = cursor.remaining() - rem;
+                std::vector<std::uint8_t> skip(consumed);
+                if (consumed > 0 && !cursor.readBytes(skip.data(), consumed)) {
                     return DocStatus::Corrupted;
                 }
             }

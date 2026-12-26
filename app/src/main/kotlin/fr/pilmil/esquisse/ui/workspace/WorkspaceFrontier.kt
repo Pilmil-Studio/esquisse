@@ -14,6 +14,7 @@ enum class WorkspaceTool(val feature: WorkspaceFeature?) {
     GRADIENT(WorkspaceFeature.SELECTION_AND_LASSO),
     STROKE_PICKER(WorkspaceFeature.UNDO_REDO_GESTURES),
     STROKE_ERASER(WorkspaceFeature.UNDO_REDO_GESTURES),
+    VECTOR_EDIT(null),
     TEXT(null),
     LIQUIFY(null),
     RULER(WorkspaceFeature.GUIDES_SYMMETRY_PERSPECTIVE),

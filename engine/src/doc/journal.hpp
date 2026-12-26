@@ -40,6 +40,7 @@ enum class RecordType : std::uint8_t {
     CANVAS_OP = 24,
     CLONE_SOURCE = 25,
     ADJUST_LAYER = 26,
+    VECTOR_OP = 27,
 };
 
 bool isValidRecordType(std::uint8_t raw);

@@ -946,6 +946,9 @@ private fun SketchScreenContent(
     val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) controller.importDocument(uri, scope)
     }
+    val svgLayerPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) controller.importSvgLayer(uri, scope)
+    }
     val pdfSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         if (uri != null) controller.exportPdf(uri, carnetTitle, scope)
     }
@@ -1199,6 +1202,16 @@ private fun SketchScreenContent(
         onImportDocument = {
             activePopover = ActivePopover.NONE
             documentPicker.launch(arrayOf("*/*"))
+        },
+        onImportSvgLayer = {
+            activePopover = ActivePopover.NONE
+            svgLayerPicker.launch(arrayOf("image/svg+xml", "*/*"))
+        },
+        onEditVector = { layerId ->
+            activePopover = ActivePopover.NONE
+            fillActive = false
+            selection.finish()
+            controller.enterVectorEdit(layerId)
         },
         onExportPdf = {
             activePopover = ActivePopover.NONE
@@ -1788,6 +1801,22 @@ private fun SketchScreenContent(
                 ToolEntry(WorkspaceTool.STROKE_ERASER, Icons.Default.History, R.string.stroke_eraser_title, historyOpen) {
                     closeTools {
                         if (!historyOpen) atelierActions.onToggleHistory()
+                    }
+                },
+                ToolEntry(
+                    WorkspaceTool.VECTOR_EDIT,
+                    Icons.Default.Gesture,
+                    R.string.ux_vector_tool_edit,
+                    controller.vectorEdit.active,
+                ) {
+                    closeTools {
+                        if (controller.vectorEdit.active) {
+                            controller.exitVectorEdit()
+                        } else if (controller.layers.any { it.id == controller.activeLayerId && it.isVector }) {
+                            atelierActions.onEditVector(controller.activeLayerId)
+                        } else {
+                            controller.addVectorLayer()
+                        }
                     }
                 },
                 ToolEntry(WorkspaceTool.TEXT, Icons.Default.TextFields, R.string.tool_text, false) {
@@ -3837,6 +3866,48 @@ private fun SketchScreenContent(
                 onPick = { e -> tracePickList = null; startTrace(e) },
                 onDismiss = { tracePickList = null },
             )
+        }
+
+        if (controller.vectorEdit.active) {
+            VectorEditOverlay(
+                controller = controller,
+                viewTransform = currentViewTransform,
+                mirror = display.mirror,
+                viewWidthPx = rootSize.width.toFloat(),
+                activeColorArgb = selectedColor,
+                topPaddingDp = statusTop,
+                onDone = { controller.exitVectorEdit() },
+            )
+        } else if (!isFreeSketch && !fullScreenMode && !selection.transforming && !textTool.active &&
+            controller.layers.any { it.id == controller.activeLayerId && it.isVector }
+        ) {
+            Surface(
+                color = EsquisseColors.StudioFloatingBg,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = phoneBarInset + 16.dp)
+                    .heightIn(min = 48.dp)
+                    .border(1.dp, EsquisseColors.StudioAccent, RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable(role = Role.Button) {
+                        fillActive = false
+                        selection.finish()
+                        controller.enterVectorEdit(controller.activeLayerId)
+                    },
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.ux_vector_edit_short),
+                        color = EsquisseColors.StudioAccent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
         }
 
         ColorDropOverlay(

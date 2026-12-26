@@ -1,0 +1,32 @@
+<resources>
+    <string name="ux_vector_mode_label">绘画类型</string>
+    <string name="ux_vector_mode_pixels">像素</string>
+    <string name="ux_vector_mode_svg">矢量 (SVG)</string>
+    <string name="ux_vector_new_layer">+ SVG</string>
+    <string name="ux_vector_new_layer_cd">添加矢量图层</string>
+    <string name="ux_vector_badge">SVG</string>
+    <string name="ux_vector_badge_cd">矢量图层</string>
+    <string name="ux_vector_edit">编辑曲线</string>
+    <string name="ux_vector_edit_short">矢量 · 编辑</string>
+    <string name="ux_vector_rasterize">转换为像素</string>
+    <string name="ux_vector_import_layer">导入 SVG 图层</string>
+    <string name="ux_vector_export_svg">SVG</string>
+    <string name="ux_vector_import_hint">导入 ORA、PSD 或 SVG</string>
+    <string name="ux_vector_tool_edit">编辑矢量</string>
+    <string name="ux_vector_close_path">闭合路径</string>
+    <string name="ux_vector_open_path">打开路径</string>
+    <string name="ux_vector_toggle_fill">切换填充</string>
+    <string name="ux_vector_width_down">变细</string>
+    <string name="ux_vector_width_up">变粗</string>
+    <string name="ux_vector_delete_path">删除路径</string>
+    <string name="ux_vector_done">完成</string>
+    <string name="ux_vector_hint">点按路径选中，然后拖动节点或控制柄</string>
+    <string name="ux_vector_width_fmt">%1$d px</string>
+    <string name="ux_vector_fb_added">已添加矢量图层</string>
+    <string name="ux_vector_fb_imported">已导入 SVG 图层</string>
+    <string name="ux_vector_fb_rasterized">已转换为像素</string>
+    <string name="ux_vector_fb_path_updated">路径已更新</string>
+    <string name="ux_vector_fb_path_removed">路径已删除</string>
+    <string name="ux_vector_err_too_large">SVG 文件过大（最大 8 MB）</string>
+    <string name="ux_vector_err_invalid">SVG 文件无效或不受支持</string>
+</resources>

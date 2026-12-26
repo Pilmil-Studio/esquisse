@@ -1,0 +1,32 @@
+<resources>
+    <string name="ux_vector_mode_label">Tekeningtype</string>
+    <string name="ux_vector_mode_pixels">Pixels</string>
+    <string name="ux_vector_mode_svg">Vector (SVG)</string>
+    <string name="ux_vector_new_layer">+ SVG</string>
+    <string name="ux_vector_new_layer_cd">Vectorlaag toevoegen</string>
+    <string name="ux_vector_badge">SVG</string>
+    <string name="ux_vector_badge_cd">Vectorlaag</string>
+    <string name="ux_vector_edit">Curven bewerken</string>
+    <string name="ux_vector_edit_short">Vector · Bewerken</string>
+    <string name="ux_vector_rasterize">Omzetten naar pixels</string>
+    <string name="ux_vector_import_layer">SVG-laag importeren</string>
+    <string name="ux_vector_export_svg">SVG</string>
+    <string name="ux_vector_import_hint">ORA, PSD of SVG importeren</string>
+    <string name="ux_vector_tool_edit">Vector bewerken</string>
+    <string name="ux_vector_close_path">Pad sluiten</string>
+    <string name="ux_vector_open_path">Pad openen</string>
+    <string name="ux_vector_toggle_fill">Vulling wisselen</string>
+    <string name="ux_vector_width_down">Dunnere lijn</string>
+    <string name="ux_vector_width_up">Dikkere lijn</string>
+    <string name="ux_vector_delete_path">Pad verwijderen</string>
+    <string name="ux_vector_done">Klaar</string>
+    <string name="ux_vector_hint">Tik op een pad om het te selecteren en sleep knooppunten of grepen</string>
+    <string name="ux_vector_width_fmt">%1$d px</string>
+    <string name="ux_vector_fb_added">Vectorlaag toegevoegd</string>
+    <string name="ux_vector_fb_imported">SVG-laag geïmporteerd</string>
+    <string name="ux_vector_fb_rasterized">Omgezet naar pixels</string>
+    <string name="ux_vector_fb_path_updated">Pad bijgewerkt</string>
+    <string name="ux_vector_fb_path_removed">Pad verwijderd</string>
+    <string name="ux_vector_err_too_large">SVG-bestand is te groot (max. 8 MB)</string>
+    <string name="ux_vector_err_invalid">Ongeldig of niet-ondersteund SVG-bestand</string>
+</resources>

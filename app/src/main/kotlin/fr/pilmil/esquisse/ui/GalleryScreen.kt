@@ -151,6 +151,7 @@ fun GalleryScreen(
         gridType: GridType,
         widthPx: Int,
         heightPx: Int,
+        isVector: Boolean,
     ) -> Unit,
     onRenameFeuillet: (carnetId: String, feuilletId: String, newTitle: String) -> Unit,
     onUpdateFeuilletStyle: (
@@ -988,9 +989,9 @@ fun GalleryScreen(
             budget = budget,
             capabilities = capabilities,
             onDismiss = { showCustomFeuilletDialog = false },
-            onConfirm = { title, paperArgb, gridType, w, h ->
+            onConfirm = { title, paperArgb, gridType, w, h, isVector ->
                 showCustomFeuilletDialog = false
-                onCreateCustomFeuillet(activeCarnetId, title, paperArgb, gridType, w, h)
+                onCreateCustomFeuillet(activeCarnetId, title, paperArgb, gridType, w, h, isVector)
             },
         )
     }
@@ -1670,6 +1671,7 @@ private fun CustomFeuilletDialog(
         gridType: GridType,
         widthPx: Int,
         heightPx: Int,
+        isVector: Boolean,
     ) -> Unit,
 ) {
     var title by remember { mutableStateOf(defaultTitle) }
@@ -1677,6 +1679,7 @@ private fun CustomFeuilletDialog(
     var gridType by remember { mutableStateOf(GridType.NONE) }
     var widthText by remember { mutableStateOf(screenPortraitSize.first.toString()) }
     var heightText by remember { mutableStateOf(screenPortraitSize.second.toString()) }
+    var isVector by remember { mutableStateOf(false) }
 
     val squareSize = MemoryBudget.clampDimensionsToBudget(2048, 2048, budget)
     val a4Size = MemoryBudget.clampDimensionsToBudget(1448, 2048, budget)
@@ -1761,6 +1764,25 @@ private fun CustomFeuilletDialog(
                     onSelectPaper = { paperArgb = it },
                     onSelectGrid = { gridType = it },
                 )
+
+                Text(
+                    text = stringResource(R.string.ux_vector_mode_label),
+                    color = EsquisseColors.StationeryInk,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FormatChoiceChip(
+                        label = stringResource(R.string.ux_vector_mode_pixels),
+                        selected = !isVector,
+                        onClick = { isVector = false },
+                    )
+                    FormatChoiceChip(
+                        label = stringResource(R.string.ux_vector_mode_svg),
+                        selected = isVector,
+                        onClick = { isVector = true },
+                    )
+                }
             }
         },
         confirmButton = {
@@ -1769,7 +1791,7 @@ private fun CustomFeuilletDialog(
                     val reqW = widthText.toIntOrNull() ?: screenPortraitSize.first
                     val reqH = heightText.toIntOrNull() ?: screenPortraitSize.second
                     val clamped = MemoryBudget.clampDimensionsToBudget(reqW, reqH, budget)
-                    onConfirm(title, paperArgb, gridType, clamped.first, clamped.second)
+                    onConfirm(title, paperArgb, gridType, clamped.first, clamped.second, isVector)
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = EsquisseColors.StationeryInk,
@@ -1785,6 +1807,39 @@ private fun CustomFeuilletDialog(
             }
         },
     )
+}
+
+@Composable
+private fun FormatChoiceChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        color = if (selected) EsquisseColors.StationeryInk else EsquisseColors.StationerySurface,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .border(
+                if (selected) 2.dp else 1.dp,
+                if (selected) EsquisseColors.StationeryInk else EsquisseColors.StationeryBorder,
+                RoundedCornerShape(10.dp),
+            )
+            .clip(RoundedCornerShape(10.dp))
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp),
+        ) {
+            Text(
+                text = label,
+                color = if (selected) EsquisseColors.StationeryBg else EsquisseColors.StationeryInk,
+                fontSize = 13.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            )
+        }
+    }
 }
 
 @Composable

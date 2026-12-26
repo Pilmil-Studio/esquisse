@@ -1,0 +1,32 @@
+<resources>
+    <string name="ux_vector_mode_label">繪圖類型</string>
+    <string name="ux_vector_mode_pixels">像素</string>
+    <string name="ux_vector_mode_svg">向量 (SVG)</string>
+    <string name="ux_vector_new_layer">+ SVG</string>
+    <string name="ux_vector_new_layer_cd">新增向量圖層</string>
+    <string name="ux_vector_badge">SVG</string>
+    <string name="ux_vector_badge_cd">向量圖層</string>
+    <string name="ux_vector_edit">編輯曲線</string>
+    <string name="ux_vector_edit_short">向量 · 編輯</string>
+    <string name="ux_vector_rasterize">轉換為像素</string>
+    <string name="ux_vector_import_layer">匯入 SVG 圖層</string>
+    <string name="ux_vector_export_svg">SVG</string>
+    <string name="ux_vector_import_hint">匯入 ORA、PSD 或 SVG</string>
+    <string name="ux_vector_tool_edit">編輯向量</string>
+    <string name="ux_vector_close_path">閉合路徑</string>
+    <string name="ux_vector_open_path">開啟路徑</string>
+    <string name="ux_vector_toggle_fill">切換填色</string>
+    <string name="ux_vector_width_down">變細</string>
+    <string name="ux_vector_width_up">變粗</string>
+    <string name="ux_vector_delete_path">刪除路徑</string>
+    <string name="ux_vector_done">完成</string>
+    <string name="ux_vector_hint">點選路徑以選取，再拖曳節點或控制點</string>
+    <string name="ux_vector_width_fmt">%1$d px</string>
+    <string name="ux_vector_fb_added">已新增向量圖層</string>
+    <string name="ux_vector_fb_imported">已匯入 SVG 圖層</string>
+    <string name="ux_vector_fb_rasterized">已轉換為像素</string>
+    <string name="ux_vector_fb_path_updated">路徑已更新</string>
+    <string name="ux_vector_fb_path_removed">路徑已刪除</string>
+    <string name="ux_vector_err_too_large">SVG 檔案過大（上限 8 MB）</string>
+    <string name="ux_vector_err_invalid">SVG 檔案無效或不支援</string>
+</resources>

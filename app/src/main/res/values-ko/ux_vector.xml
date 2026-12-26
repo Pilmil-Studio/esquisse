@@ -1,0 +1,32 @@
+<resources>
+    <string name="ux_vector_mode_label">그리기 유형</string>
+    <string name="ux_vector_mode_pixels">픽셀</string>
+    <string name="ux_vector_mode_svg">벡터 (SVG)</string>
+    <string name="ux_vector_new_layer">+ SVG</string>
+    <string name="ux_vector_new_layer_cd">벡터 레이어 추가</string>
+    <string name="ux_vector_badge">SVG</string>
+    <string name="ux_vector_badge_cd">벡터 레이어</string>
+    <string name="ux_vector_edit">곡선 편집</string>
+    <string name="ux_vector_edit_short">벡터 · 편집</string>
+    <string name="ux_vector_rasterize">픽셀로 변환</string>
+    <string name="ux_vector_import_layer">SVG 레이어 가져오기</string>
+    <string name="ux_vector_export_svg">SVG</string>
+    <string name="ux_vector_import_hint">ORA, PSD 또는 SVG 가져오기</string>
+    <string name="ux_vector_tool_edit">벡터 편집</string>
+    <string name="ux_vector_close_path">경로 닫기</string>
+    <string name="ux_vector_open_path">경로 열기</string>
+    <string name="ux_vector_toggle_fill">채우기 전환</string>
+    <string name="ux_vector_width_down">선 가늘게</string>
+    <string name="ux_vector_width_up">선 굵게</string>
+    <string name="ux_vector_delete_path">경로 삭제</string>
+    <string name="ux_vector_done">완료</string>
+    <string name="ux_vector_hint">경로를 탭해 선택한 뒤 노드나 핸들을 드래그하세요</string>
+    <string name="ux_vector_width_fmt">%1$d px</string>
+    <string name="ux_vector_fb_added">벡터 레이어가 추가되었습니다</string>
+    <string name="ux_vector_fb_imported">SVG 레이어를 가져왔습니다</string>
+    <string name="ux_vector_fb_rasterized">픽셀로 변환되었습니다</string>
+    <string name="ux_vector_fb_path_updated">경로가 업데이트되었습니다</string>
+    <string name="ux_vector_fb_path_removed">경로가 삭제되었습니다</string>
+    <string name="ux_vector_err_too_large">SVG 파일이 너무 큽니다 (최대 8MB)</string>
+    <string name="ux_vector_err_invalid">유효하지 않거나 지원되지 않는 SVG 파일입니다</string>
+</resources>

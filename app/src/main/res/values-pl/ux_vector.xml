@@ -1,0 +1,32 @@
+<resources>
+    <string name="ux_vector_mode_label">Typ rysunku</string>
+    <string name="ux_vector_mode_pixels">Piksele</string>
+    <string name="ux_vector_mode_svg">Wektor (SVG)</string>
+    <string name="ux_vector_new_layer">+ SVG</string>
+    <string name="ux_vector_new_layer_cd">Dodaj warstwę wektorową</string>
+    <string name="ux_vector_badge">SVG</string>
+    <string name="ux_vector_badge_cd">Warstwa wektorowa</string>
+    <string name="ux_vector_edit">Edytuj krzywe</string>
+    <string name="ux_vector_edit_short">Wektor · Edytuj</string>
+    <string name="ux_vector_rasterize">Konwertuj na piksele</string>
+    <string name="ux_vector_import_layer">Importuj warstwę SVG</string>
+    <string name="ux_vector_export_svg">SVG</string>
+    <string name="ux_vector_import_hint">Importuj ORA, PSD lub SVG</string>
+    <string name="ux_vector_tool_edit">Edytuj wektor</string>
+    <string name="ux_vector_close_path">Zamknij ścieżkę</string>
+    <string name="ux_vector_open_path">Otwórz ścieżkę</string>
+    <string name="ux_vector_toggle_fill">Wypełnienie</string>
+    <string name="ux_vector_width_down">Cieńsza linia</string>
+    <string name="ux_vector_width_up">Grubsza linia</string>
+    <string name="ux_vector_delete_path">Usuń ścieżkę</string>
+    <string name="ux_vector_done">Gotowe</string>
+    <string name="ux_vector_hint">Stuknij ścieżkę, aby ją zaznaczyć, a następnie przeciągaj węzły lub uchwyty</string>
+    <string name="ux_vector_width_fmt">%1$d px</string>
+    <string name="ux_vector_fb_added">Dodano warstwę wektorową</string>
+    <string name="ux_vector_fb_imported">Zaimportowano warstwę SVG</string>
+    <string name="ux_vector_fb_rasterized">Przekonwertowano na piksele</string>
+    <string name="ux_vector_fb_path_updated">Zaktualizowano ścieżkę</string>
+    <string name="ux_vector_fb_path_removed">Usunięto ścieżkę</string>
+    <string name="ux_vector_err_too_large">Plik SVG jest za duży (maks. 8 MB)</string>
+    <string name="ux_vector_err_invalid">Nieprawidłowy lub nieobsługiwany plik SVG</string>
+</resources>

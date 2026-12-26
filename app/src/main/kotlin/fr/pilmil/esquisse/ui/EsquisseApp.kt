@@ -305,10 +305,10 @@ fun EsquisseApp(
                         if (sheet != null) openFeuillet(sheet)
                     }
                 },
-                onCreateCustomFeuillet = { carnetId, title, paperArgb, gridType, w, h ->
+                onCreateCustomFeuillet = { carnetId, title, paperArgb, gridType, w, h, isVector ->
                     scope.launch {
-                        val sheet = withContext(Dispatchers.IO) {
-                            repository.createFeuillet(
+                        val sheet = if (isVector) {
+                            sheetOps.createVectorFeuillet(
                                 carnetId = carnetId,
                                 title = title,
                                 paperColorArgb = paperArgb,
@@ -316,6 +316,17 @@ fun EsquisseApp(
                                 widthPx = w,
                                 heightPx = h,
                             )
+                        } else {
+                            withContext(Dispatchers.IO) {
+                                repository.createFeuillet(
+                                    carnetId = carnetId,
+                                    title = title,
+                                    paperColorArgb = paperArgb,
+                                    gridType = gridType,
+                                    widthPx = w,
+                                    heightPx = h,
+                                )
+                            }
                         }
                         reloadLibrary()
                         if (sheet != null) openFeuillet(sheet)

@@ -1,0 +1,32 @@
+<resources>
+    <string name="ux_vector_mode_label">Tipo di disegno</string>
+    <string name="ux_vector_mode_pixels">Pixel</string>
+    <string name="ux_vector_mode_svg">Vettoriale (SVG)</string>
+    <string name="ux_vector_new_layer">+ SVG</string>
+    <string name="ux_vector_new_layer_cd">Aggiungi livello vettoriale</string>
+    <string name="ux_vector_badge">SVG</string>
+    <string name="ux_vector_badge_cd">Livello vettoriale</string>
+    <string name="ux_vector_edit">Modifica curve</string>
+    <string name="ux_vector_edit_short">Vettore · Modifica</string>
+    <string name="ux_vector_rasterize">Converti in pixel</string>
+    <string name="ux_vector_import_layer">Importa livello SVG</string>
+    <string name="ux_vector_export_svg">SVG</string>
+    <string name="ux_vector_import_hint">Importa ORA, PSD o SVG</string>
+    <string name="ux_vector_tool_edit">Modifica vettore</string>
+    <string name="ux_vector_close_path">Chiudi tracciato</string>
+    <string name="ux_vector_open_path">Apri tracciato</string>
+    <string name="ux_vector_toggle_fill">Riempimento</string>
+    <string name="ux_vector_width_down">Tratto più sottile</string>
+    <string name="ux_vector_width_up">Tratto più spesso</string>
+    <string name="ux_vector_delete_path">Elimina tracciato</string>
+    <string name="ux_vector_done">Fine</string>
+    <string name="ux_vector_hint">Tocca un tracciato per selezionarlo, poi trascina nodi o maniglie</string>
+    <string name="ux_vector_width_fmt">%1$d px</string>
+    <string name="ux_vector_fb_added">Livello vettoriale aggiunto</string>
+    <string name="ux_vector_fb_imported">Livello SVG importato</string>
+    <string name="ux_vector_fb_rasterized">Convertito in pixel</string>
+    <string name="ux_vector_fb_path_updated">Tracciato aggiornato</string>
+    <string name="ux_vector_fb_path_removed">Tracciato eliminato</string>
+    <string name="ux_vector_err_too_large">File SVG troppo grande (max 8 MB)</string>
+    <string name="ux_vector_err_invalid">File SVG non valido o non supportato</string>
+</resources>

@@ -461,6 +461,7 @@ bool isCompletedStepRecord(RecordType t, bool& inStroke) noexcept {
     case RecordType::TRANSFORM_MESH:
     case RecordType::TEXT:
     case RecordType::LIQUIFY:   // même liste que HistoryPreview::completesStep
+    case RecordType::VECTOR_OP:
         inStroke = false;
         return true;
     default:
@@ -2976,6 +2977,13 @@ int Engine::importDocument(const char* srcPath, const char* destDir, int canvasM
     }
 
     const std::string srcStr(srcPath);
+    const bool isSvg = endsWithIgnoreCase(srcStr, ".svg");
+    if (isSvg) {
+        if (!ensureDirRecursiveLocal(destDir)) {
+            return ES_ERR_IO;
+        }
+        return Engine::importSvgDocument(srcPath, destDir, canvasMaxSide);
+    }
     const bool isOra = endsWithIgnoreCase(srcStr, ".ora");
     const bool isPsd = endsWithIgnoreCase(srcStr, ".psd");
     if (!isOra && !isPsd) {
@@ -4399,8 +4407,10 @@ int Engine::duplicateLayer(int id) {
     if (srcIdx < 0) {
         return ES_ERR_ARGUMENT;
     }
-    // Groupe (avec son sous-arbre) ou calque masqué : opération de structure, masques compris.
-    if (layers_[static_cast<std::size_t>(srcIdx)].isGroup() || hasMask(layers_[static_cast<std::size_t>(srcIdx)])) {
+    // Groupe (avec son sous-arbre), calque masqué ou calque vectoriel : opération de structure atomique journalisée.
+    if (layers_[static_cast<std::size_t>(srcIdx)].isGroup() ||
+        hasMask(layers_[static_cast<std::size_t>(srcIdx)]) ||
+        layers_[static_cast<std::size_t>(srcIdx)].isVector()) {
         const int end = subtreeEnd(srcIdx);
         int added = 0;
         for (int i = srcIdx; i < end; ++i) {
@@ -4595,6 +4605,14 @@ int Engine::executeLayerExtra(const LayerExtraRecord& rec, bool updateBackend) {
         entry.layerChange = LayerChange::Insert;
         entry.layerState = srcLayer;
         entry.layerIndex = idx;
+        if (dstLayer.isVector()) {
+            UndoEntry::VectorLayerBackup vb;
+            vb.id = dstLayer.id;
+            vb.kind = dstLayer.kind;
+            vb.hasVector = dstLayer.has_vector;
+            vb.data = dstLayer.vector_data;
+            entry.canvasVectorMetas.push_back(std::move(vb));
+        }
         if (hasMask(dstLayer)) {
             entry.maskProps.push_back(MaskProps{
                 dstLayer.id, static_cast<std::uint8_t>(dstLayer.group_flags & (kNodeFlagHasMask | kNodeFlagMaskEnabled)),
@@ -4653,6 +4671,11 @@ int Engine::executeLayerExtra(const LayerExtraRecord& rec, bool updateBackend) {
         LayerState& merged = layers_[static_cast<std::size_t>(idx - 1)];
         merged.group_flags = static_cast<std::uint8_t>(merged.group_flags & ~(kNodeFlagHasMask | kNodeFlagMaskEnabled));
         merged.mask_default = 255;
+        if (merged.isVector()) {
+            merged.kind = kNodeLayer;
+            merged.has_vector = false;
+            merged.vector_data = VectorLayerData{};
+        }
         layers_.erase(layers_.begin() + idx);
         renumberLayers();
         if (activeLayerId_ == srcLayer.id) {
@@ -4665,6 +4688,16 @@ int Engine::executeLayerExtra(const LayerExtraRecord& rec, bool updateBackend) {
     } else if (rec.op == 2u) {
         // Clear
         UndoEntry entry;
+        bool hadVectorPaths = false;
+        LayerState& clearLayer = layers_[static_cast<std::size_t>(idx)];
+        if (clearLayer.isVector()) {
+            entry.layerState.id = clearLayer.id;
+            entry.layerState.kind = clearLayer.kind;
+            entry.layerState.has_vector = clearLayer.has_vector;
+            entry.layerState.vector_data = clearLayer.vector_data;
+            hadVectorPaths = !clearLayer.vector_data.paths.empty();
+            clearLayer.vector_data.paths.clear();
+        }
         for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
             for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
                 const TileKey k = makeTileKey(lid, tx, ty);
@@ -4679,7 +4712,7 @@ int Engine::executeLayerExtra(const LayerExtraRecord& rec, bool updateBackend) {
                 spillGrowingEntry(entry);
             }
         }
-        if (!entry.tiles.empty()) {
+        if (!entry.tiles.empty() || hadVectorPaths) {
             entry.spilled = false;
             undoStack_.push_back(std::move(entry));
             redoStack_.clear();
@@ -4690,6 +4723,40 @@ int Engine::executeLayerExtra(const LayerExtraRecord& rec, bool updateBackend) {
         const bool horiz = (rec.op == 3u || rec.op == 5u);
         const int cw = static_cast<int>(cfg_.canvas_w);
         const int ch = static_cast<int>(cfg_.canvas_h);
+        if (layers_[static_cast<std::size_t>(idx)].isVector()) {
+            LayerState& vLayer = layers_[static_cast<std::size_t>(idx)];
+            UndoEntry entry;
+            entry.layerState.id = vLayer.id;
+            entry.layerState.kind = vLayer.kind;
+            entry.layerState.has_vector = vLayer.has_vector;
+            entry.layerState.vector_data = vLayer.vector_data;
+            const bool hadPaths = !vLayer.vector_data.paths.empty();
+            for (VectorPath& p : vLayer.vector_data.paths) {
+                for (VectorNode& n : p.nodes) {
+                    if (horiz) {
+                        n.x = static_cast<float>(cw) - n.x;
+                        n.in_x = static_cast<float>(cw) - n.in_x;
+                        n.out_x = static_cast<float>(cw) - n.out_x;
+                    } else {
+                        n.y = static_cast<float>(ch) - n.y;
+                        n.in_y = static_cast<float>(ch) - n.in_y;
+                        n.out_y = static_cast<float>(ch) - n.out_y;
+                    }
+                }
+            }
+            if (hadPaths) {
+                rasterizeVectorLayerTiles(rec.layerId, nullptr, &entry, false);
+            }
+            if (rec.op >= 5u && hasMask(vLayer)) {
+                flipMask(rec.layerId, horiz, entry);
+            }
+            if (!entry.tiles.empty() || hadPaths) {
+                entry.spilled = false;
+                undoStack_.push_back(std::move(entry));
+                redoStack_.clear();
+                enforceUndoLimits();
+            }
+        } else {
         constexpr std::uint16_t kTempLid = 0xFFFFu;
 
         std::vector<std::uint8_t> dstPx(kTileBytes);
@@ -4800,6 +4867,7 @@ int Engine::executeLayerExtra(const LayerExtraRecord& rec, bool updateBackend) {
             undoStack_.push_back(std::move(entry));
             redoStack_.clear();
             enforceUndoLimits();
+        }
         }
     }
 
@@ -6402,7 +6470,9 @@ int Engine::getNodeInfo(int flatIndex, es_node_info* out) const noexcept {
     es_node_info info{};
     info.struct_size = out->struct_size;
     info.id = static_cast<int>(node.id);
-    info.kind = node.isGroup() ? ES_NODE_GROUP : ES_NODE_LAYER;
+    info.kind = node.isGroup() ? ES_NODE_GROUP
+              : node.isVector() ? ES_NODE_VECTOR
+              : (node.kind == ES_NODE_ADJUSTMENT ? ES_NODE_ADJUSTMENT : ES_NODE_LAYER);
     info.parent_id = static_cast<int>(node.parent_id);
     info.depth = ancestorCount(flatIndex) + (node.isGroup() ? 1 : 0);
     info.expanded = node.isGroup() && (node.group_flags & kNodeFlagCollapsed) == 0 ? 1 : 0;

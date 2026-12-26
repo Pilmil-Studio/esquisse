@@ -1,0 +1,32 @@
+<resources>
+    <string name="ux_vector_mode_label">Zeichnungstyp</string>
+    <string name="ux_vector_mode_pixels">Pixel</string>
+    <string name="ux_vector_mode_svg">Vektor (SVG)</string>
+    <string name="ux_vector_new_layer">+ SVG</string>
+    <string name="ux_vector_new_layer_cd">Vektorebene hinzufügen</string>
+    <string name="ux_vector_badge">SVG</string>
+    <string name="ux_vector_badge_cd">Vektorebene</string>
+    <string name="ux_vector_edit">Kurven bearbeiten</string>
+    <string name="ux_vector_edit_short">Vektor · Bearbeiten</string>
+    <string name="ux_vector_rasterize">In Pixel umwandeln</string>
+    <string name="ux_vector_import_layer">SVG-Ebene importieren</string>
+    <string name="ux_vector_export_svg">SVG</string>
+    <string name="ux_vector_import_hint">ORA, PSD oder SVG importieren</string>
+    <string name="ux_vector_tool_edit">Vektor bearbeiten</string>
+    <string name="ux_vector_close_path">Pfad schließen</string>
+    <string name="ux_vector_open_path">Pfad öffnen</string>
+    <string name="ux_vector_toggle_fill">Füllung umschalten</string>
+    <string name="ux_vector_width_down">Linie dünner</string>
+    <string name="ux_vector_width_up">Linie dicker</string>
+    <string name="ux_vector_delete_path">Pfad löschen</string>
+    <string name="ux_vector_done">Fertig</string>
+    <string name="ux_vector_hint">Pfad antippen, dann Knoten oder Griffe ziehen</string>
+    <string name="ux_vector_width_fmt">%1$d px</string>
+    <string name="ux_vector_fb_added">Vektorebene hinzugefügt</string>
+    <string name="ux_vector_fb_imported">SVG-Ebene importiert</string>
+    <string name="ux_vector_fb_rasterized">In Pixel umgewandelt</string>
+    <string name="ux_vector_fb_path_updated">Pfad aktualisiert</string>
+    <string name="ux_vector_fb_path_removed">Pfad gelöscht</string>
+    <string name="ux_vector_err_too_large">SVG-Datei zu groß (max. 8 MB)</string>
+    <string name="ux_vector_err_invalid">Ungültige oder nicht unterstützte SVG-Datei</string>
+</resources>
