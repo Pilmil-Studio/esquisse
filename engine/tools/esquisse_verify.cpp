@@ -653,6 +653,18 @@ int main(int argc, char** argv) {
                 return 1;
             }
             envelopeJson.assign(reinterpret_cast<const char*>(buf.data()), buf.size());
+            for (std::size_t i = 0; i < zr.entries().size(); ++i) {
+                const auto& e = zr.entries()[i];
+                if (!isSafeZipPath(e.name) || e.name.back() == '/') continue;
+                if (e.name.rfind("timestamps/", 0) == 0 &&
+                    e.name.size() >= 4 &&
+                    (e.name.substr(e.name.size() - 4) == ".tsr" || e.name.substr(e.name.size() - 4) == ".ots")) {
+                    std::vector<std::uint8_t> data;
+                    if (zr.readEntryToMemory(i, data, kMaxZipEntryBytes).ok) {
+                        zipReceipts.emplace_back(e.name, std::move(data));
+                    }
+                }
+            }
             if (zr.findEntry("journal.bin") >= 0) {
                 hasJournal = true;
                 std::error_code ec;
@@ -663,24 +675,17 @@ int main(int argc, char** argv) {
                 }
                 for (std::size_t i = 0; i < zr.entries().size(); ++i) {
                     const auto& e = zr.entries()[i];
+                    if (!isSafeZipPath(e.name) || e.name.back() == '/') continue;
                     if (e.name == "journal.bin" ||
                         e.name.rfind("imports/", 0) == 0 ||
                         e.name.rfind("fonts/", 0) == 0 ||
                         e.name.rfind("tips/", 0) == 0) {
-                        if (e.name.back() == '/') continue;
                         std::vector<std::uint8_t> data;
                         if (!zr.readEntryToMemory(i, data, kMaxZipEntryBytes).ok) continue;
                         fs::path dst = extractDir.path / e.name;
                         fs::create_directories(dst.parent_path(), ec);
                         std::ofstream out(dst, std::ios::binary);
                         out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
-                    } else if (e.name.rfind("timestamps/", 0) == 0 &&
-                               (e.name.size() >= 4 && (e.name.substr(e.name.size() - 4) == ".tsr" ||
-                                                       e.name.substr(e.name.size() - 4) == ".ots"))) {
-                        std::vector<std::uint8_t> data;
-                        if (zr.readEntryToMemory(i, data, kMaxZipEntryBytes).ok) {
-                            zipReceipts.emplace_back(e.name, std::move(data));
-                        }
                     }
                 }
             }
@@ -721,6 +726,18 @@ int main(int argc, char** argv) {
                 return 1;
             }
             envelopeJson.assign(reinterpret_cast<const char*>(buf.data()), buf.size());
+            for (std::size_t i = 0; i < zr.entries().size(); ++i) {
+                const auto& e = zr.entries()[i];
+                if (!isSafeZipPath(e.name) || e.name.back() == '/') continue;
+                if (e.name.rfind("timestamps/", 0) == 0 &&
+                    e.name.size() >= 4 &&
+                    (e.name.substr(e.name.size() - 4) == ".tsr" || e.name.substr(e.name.size() - 4) == ".ots")) {
+                    std::vector<std::uint8_t> data;
+                    if (zr.readEntryToMemory(i, data, kMaxZipEntryBytes).ok) {
+                        zipReceipts.emplace_back(e.name, std::move(data));
+                    }
+                }
+            }
             if (zr.findEntry("journal.bin") >= 0 && !hasJournal) {
                 hasJournal = true;
                 std::error_code ec;
