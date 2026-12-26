@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Faire son premier dessin et l’exporter en PNG · Esquisse</title>
+<meta name="description" content="Dessinez une petite île dans Esquisse, ajoutez des couleurs sur un calque séparé et enregistrez votre feuillet en PNG sur Android.">
+<link rel="canonical" href="https://esquisse.pilmil.org/premier-dessin.html">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="pilmil.css">
+<style>
+:root { --pm-accent:#1E6B7B; --pm-on-accent:#FFF; --pm-bg:#F7F4EE; --pm-surface:#FFFDF9; --pm-fg:#181A1F; --pm-muted:#565B64; --pm-line:#DDD6C8; color-scheme:light; }
+@media (prefers-color-scheme: dark) {
+  :root { --pm-accent:#67C3D4; --pm-on-accent:#0F1416; --pm-bg:#161719; --pm-surface:#1E2023; --pm-fg:#F0EEE9; --pm-muted:#A3A8B2; --pm-line:#2B2E35; color-scheme:dark; }
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--pm-bg); color:var(--pm-fg); font:1.0625rem/1.6 system-ui,sans-serif; }
+a { color:var(--pm-accent); text-underline-offset:.2em; }
+:focus-visible { outline:3px solid var(--pm-accent); outline-offset:3px; }
+.skip { position:absolute; inset-inline-start:1rem; top:1rem; transform:translateY(-200%); z-index:1; }
+.skip:focus { transform:none; }
+.top { display:flex; align-items:center; justify-content:space-between; gap:.5rem 1rem; flex-wrap:wrap; padding-block:.75rem; border-bottom:1px solid var(--pm-line); }
+.top a { display:inline-flex; align-items:center; gap:.55rem; min-height:44px; }
+.brand { color:var(--pm-fg); font:700 1.25rem var(--pm-display); text-decoration:none; }
+.brand img { border-radius:9px; }
+.guide { max-width:790px; padding-block:clamp(2rem,6vw,4rem); }
+h1,h2 { font-family:var(--pm-display); line-height:1.12; text-wrap:balance; }
+h1 { margin:0; max-width:19ch; font-size:clamp(2.15rem,6vw,4rem); letter-spacing:-.035em; }
+h2 { margin:0 0 .65rem; font-size:clamp(1.35rem,3vw,1.8rem); }
+.intro { max-width:58ch; color:var(--pm-muted); }
+.steps { margin:2rem 0 0; padding-inline-start:1.6rem; }
+.steps > li { padding:1.25rem 0 1.25rem .25rem; border-top:1px solid var(--pm-line); }
+.steps > li::marker { color:var(--pm-accent); font-weight:700; }
+.steps p { margin:0 0 .75rem; max-width:61ch; }
+.steps p:last-child { margin-bottom:0; }
+.example { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); align-items:start; gap:1.25rem; }
+figure { margin:0; max-width:320px; }
+figure img { display:block; width:100%; height:auto; border-radius:12px; }
+figcaption { margin-top:.5rem; color:var(--pm-muted); font-size:.875rem; line-height:1.45; }
+.note { max-width:61ch; color:var(--pm-muted); margin:1.25rem 0 0; }
+@media (max-width:580px) { .example { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<a class="skip pm-btn" href="#contenu">Aller au contenu</a>
+<header class="pm-wrap top">
+  <a class="brand" href="./"><img src="icone-128.png" alt="" width="36" height="36">Esquisse</a>
+  <a href="./#installer">Installer sur Android</a>
+</header>
+<main class="pm-wrap guide" id="contenu">
+  <h1>Faire son premier dessin et l’exporter en PNG</h1>
+  <p class="intro">Dessinez une petite île au doigt ou au stylet. Vous tracerez le contour sur un calque, ajouterez les couleurs sur un autre, puis enregistrerez une image à partager.</p>
+
+  <ol class="steps">
+    <li>
+      <h2>Ouvrez un feuillet</h2>
+      <p>Dans la galerie d’Esquisse, ouvrez un carnet et touchez <strong>+ Nouveau feuillet</strong>. Si l’écran « Votre première feuille est prête » s’affiche, choisissez <strong>Feuille vierge teintée</strong>.</p>
+    </li>
+    <li>
+      <h2>Tracez les contours</h2>
+      <div class="example">
+        <p>Touchez le bouton de l’outil de dessin en haut. Si ce bouton sert d’abord à quitter la gomme, touchez-le à nouveau pour ouvrir les brosses. Dans <strong>Brosses fournies</strong>, choisissez <strong>Crayon</strong>. Avec le rond de couleur, choisissez un gris foncé. Tracez le contour de l’île, deux sommets et quelques traits pour les vagues. La flèche <strong>Annuler</strong> retire le dernier trait.</p>
+        <figure>
+          <img src="img/tuto-trait.webp" alt="Contour sombre de l’île, avec deux sommets et quelques traits pour les vagues." width="780" height="850" loading="lazy" decoding="async">
+          <figcaption>L’île au crayon, avant la couleur.</figcaption>
+        </figure>
+      </div>
+    </li>
+    <li>
+      <h2>Ajoutez les couleurs sur un calque</h2>
+      <div class="example">
+        <div>
+          <p>Ouvrez <strong>Atelier</strong> avec le bouton aux trois curseurs dans la barre du haut. Dans <strong>Calques</strong>, touchez <strong>+</strong>. Esquisse ajoute un calque au-dessus du croquis et le sélectionne.</p>
+          <p>Refermez le panneau avec le bouton <strong>Atelier</strong>, touchez le rond de couleur et choisissez un bleu. Repassez quelques vagues. Dans <strong>Atelier → Calques</strong>, touchez l’œil du calque du haut pour masquer le bleu, puis touchez-le à nouveau pour le réafficher. Le contour reste visible pendant l’essai.</p>
+        </div>
+        <figure>
+          <img src="img/tuto-calques.webp" alt="Panneau Calques du dessin. Calque 2 est sélectionné au-dessus de Calque 1. Chaque ligne a une icône en forme d’œil." width="780" height="850" loading="lazy" decoding="async">
+          <figcaption>Calque 2 contient les touches bleues. Calque 1 contient le trait.</figcaption>
+        </figure>
+      </div>
+    </li>
+    <li>
+      <h2>Enregistrez l’image</h2>
+      <div class="example">
+        <div>
+          <p>Dans <strong>Atelier</strong>, ouvrez <strong>Fichiers</strong>. Sous <strong>Exporter</strong>, sur la ligne <strong>Image</strong>, choisissez <strong>PNG</strong>. Quand « Export prêt » s’affiche, touchez <strong>Enregistrer dans Images</strong> ou <strong>Partager</strong>.</p>
+          <p>Si vous l’avez enregistrée, cherchez votre île dans le dossier Esquisse de vos images. Vous pouvez revenir au feuillet dans Esquisse pour continuer à le modifier.</p>
+        </div>
+        <figure>
+          <img src="img/tuto-couleurs.webp" alt="L’île terminée dans Esquisse, avec le contour sombre et les vagues bleues." width="780" height="850" loading="lazy" decoding="async">
+          <figcaption>Le feuillet terminé, prêt à exporter.</figcaption>
+        </figure>
+      </div>
+    </li>
+  </ol>
+  <p class="note">Pour transférer le dessin en gardant ses calques, choisissez <strong>OpenRaster</strong> dans <strong>Fichiers</strong>, sur la ligne <strong>Calques</strong>.</p>
+  <p><a href="./">Retour à la présentation d’Esquisse</a></p>
+</main>
+</body>
+</html>
