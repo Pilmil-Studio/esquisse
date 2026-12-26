@@ -1,0 +1,231 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Pontos de entrada -->
+    <string name="prov_menu_artist_signature">Minha assinatura de artista</string>
+    <string name="prov_menu_verify_artwork">Verificar uma obra</string>
+
+    <!-- Exportação opcional na aba Arquivos do Estúdio -->
+    <string name="prov_export_section_title">Prova de autenticidade (opcional)</string>
+    <string name="prov_include_proof_switch">Incluir prova de autenticidade</string>
+    <string name="prov_include_proof_note">Desativada por padrão. Quando ativada, exportações PNG e ORA incorporam uma assinatura criptográfica local.</string>
+    <string name="prov_embed_xmp_switch">Incorporar tag XMP de arte digital (PNG)</string>
+    <string name="prov_hardware_attestation_switch">Incluir atestado de hardware do dispositivo</string>
+    <string name="prov_hardware_attestation_note">Privacidade: o atestado adiciona metadados do certificado do dispositivo (nível de patch, estado de inicialização). Desativado por padrão.</string>
+    <string name="prov_include_journal_switch">Incluir diário de desenho para reprodução completa</string>
+    <string name="prov_action_export_bundle">Exportar pacote de prova (.esqproof)</string>
+    <string name="prov_action_export_json">Exportar prova leve (.esqproof.json)</string>
+    <string name="prov_action_export_log">Exportar diário bruto (.esqlog)</string>
+    <string name="prov_action_export_tsq">Exportar solicitação de carimbo de data/hora (.tsq)</string>
+    <string name="prov_action_import_receipt">Importar recibo de carimbo de data/hora (.tsr / .ots)</string>
+    <string name="prov_export_saved">Arquivo de prova exportado</string>
+    <string name="prov_export_failed">Falha ao exportar a prova</string>
+    <string name="prov_export_unsupported_sheet">Esta folha foi criada antes do encadeamento de provas e não pode ser selada retroativamente.</string>
+    <string name="prov_receipt_imported_fmt">Recibo de carimbo de data/hora salvo (%1$s)</string>
+    <string name="prov_receipt_import_failed">Recibo recusado: não corresponde ao resumo da prova desta folha</string>
+    <string name="prov_no_digest_yet">Exporte primeiro uma prova ou solicitação .tsq para esta folha</string>
+
+    <!-- Diálogo Minha assinatura de artista -->
+    <string name="prov_identity_title">Minha assinatura de artista</string>
+    <string name="prov_identity_close">Fechar</string>
+    <string name="prov_identity_intro">Sua assinatura de artista funciona offline, sem conta nem servidor. Uma frase de recuperação de 12 palavras protege sua chave de estúdio e autoriza cada dispositivo em que você desenha.</string>
+    <string name="prov_artist_name_label">Nome de artista (opcional)</string>
+    <string name="prov_artist_name_hint">Exibido no seu código QR público e no cartão de chave</string>
+    <string name="prov_artist_name_save">Salvar nome</string>
+    <string name="prov_artist_name_saved">Nome de artista atualizado</string>
+    <string name="prov_bip39_language_label">Idioma das 12 palavras BIP-39</string>
+    <string name="prov_create_identity_button">Criar minha assinatura de artista</string>
+    <string name="prov_open_restore_button">Restaurar uma assinatura existente</string>
+    <string name="prov_back_to_identity">Voltar para a assinatura</string>
+
+    <!-- Identidade configurada -->
+    <string name="prov_public_qr_heading">Código QR público de artista</string>
+    <string name="prov_public_qr_cd_fmt">Código QR público de %1$s, ID curto %2$s. Contém apenas a impressão digital da chave pública e o nome de artista, nunca as 12 palavras secretas.</string>
+    <string name="prov_public_qr_cd_anon_fmt">Código QR público, ID curto %1$s. Contém apenas a impressão digital da chave pública, nunca as 12 palavras secretas.</string>
+    <string name="prov_short_id_label">ID curto</string>
+    <string name="prov_fingerprint_label">Impressão digital pública SHA-256</string>
+    <string name="prov_copy_fingerprint">Copiar impressão digital</string>
+    <string name="prov_copy_qr">Copiar conteúdo do QR</string>
+    <string name="prov_copied_feedback">Copiado para a área de transferência</string>
+    <string name="prov_export_keycard">Exportar meu cartão público (.esqkey.json)</string>
+    <string name="prov_keycard_exported">Cartão público exportado</string>
+
+    <!-- Assistente de backup de 12 palavras -->
+    <string name="prov_backup_heading">Backup da frase de recuperação (12 palavras)</string>
+    <string name="prov_backup_warning">Guarde estas 12 palavras offline em um lugar seguro. Nunca as compartilhe: elas autorizam novos dispositivos e revogam os perdidos. Elas somem ao fechar esta tela.</string>
+    <string name="prov_word_item_cd_fmt">Palavra %1$d: %2$s</string>
+    <string name="prov_quiz_heading">Verificação da cópia</string>
+    <string name="prov_quiz_prompt_fmt">Digite a palavra nº %1$d e a palavra nº %2$d da sua frase para confirmar que você as anotou:</string>
+    <string name="prov_quiz_word_label_fmt">Palavra nº %1$d</string>
+    <string name="prov_quiz_verify_button">Confirmar palavras</string>
+    <string name="prov_quiz_confirmed">Palavras confirmadas</string>
+    <string name="prov_quiz_mismatch">Essas palavras não correspondem à sua frase de recuperação</string>
+    <string name="prov_export_pdf_sheet">Exportar folha A4 imprimível (PDF)</string>
+    <string name="prov_pdf_exported">Folha de recuperação A4 salva</string>
+    <string name="prov_export_encrypted_backup">Exportar backup criptografado (.esqkey-backup)</string>
+    <string name="prov_backup_passphrase_title">Criptografar backup da chave</string>
+    <string name="prov_backup_passphrase_desc">Escolha uma frase-senha com pelo menos 8 caracteres para proteger seu arquivo .esqkey-backup.</string>
+    <string name="prov_backup_passphrase_label">Frase-senha (8+ caracteres)</string>
+    <string name="prov_backup_passphrase_confirm">Confirmar frase-senha</string>
+    <string name="prov_backup_passphrase_too_short">Pelo menos 8 caracteres necessários</string>
+    <string name="prov_backup_passphrase_mismatch">As frases-senha não coincidem</string>
+    <string name="prov_backup_exported">Backup criptografado salvo</string>
+
+    <!-- Dispositivos e revogação pós-perda -->
+    <string name="prov_devices_heading">Dispositivos autorizados</string>
+    <plurals name="prov_known_devices_count">
+        <item quantity="one">%1$d dispositivo autorizado</item>
+        <item quantity="other">%1$d dispositivos autorizados</item>
+    </plurals>
+    <plurals name="prov_revoked_devices_count">
+        <item quantity="one">%1$d dispositivo revogado</item>
+        <item quantity="other">%1$d dispositivos revogados</item>
+    </plurals>
+    <string name="prov_device_current_tag">Este dispositivo</string>
+    <string name="prov_device_revoked_tag">Revogado</string>
+    <string name="prov_report_lost_button">Informar dispositivo perdido</string>
+    <string name="prov_revoke_heading">Revogar um dispositivo perdido</string>
+    <string name="prov_revoke_desc">Selecione o dispositivo perdido, informe um motivo breve e confirme com sua frase de 12 palavras ou arquivo .esqkey-backup.</string>
+    <string name="prov_revoke_reason_label">Motivo (opcional)</string>
+    <string name="prov_revoke_reason_default">Dispositivo perdido ou roubado</string>
+    <string name="prov_revoke_with_words_label">Frase de 12 palavras</string>
+    <string name="prov_revoke_with_backup_button">Usar arquivo .esqkey-backup</string>
+    <string name="prov_revoke_confirm_button">Assinar revogação</string>
+    <string name="prov_revoke_success">Dispositivo revogado. Exporte seu cartão .esqkey.json atualizado para que verificadores vejam a revogação.</string>
+    <string name="prov_revoke_no_other_devices">Nenhum outro dispositivo está registrado nesta chave de estúdio ainda.</string>
+    <string name="prov_revoke_error_mismatch">O segredo de recuperação não corresponde a esta chave de estúdio</string>
+
+    <!-- Tela de restauração -->
+    <string name="prov_restore_title">Restaurar uma assinatura de artista</string>
+    <string name="prov_restore_tab_words">12 palavras</string>
+    <string name="prov_restore_tab_backup">Arquivo .esqkey-backup</string>
+    <string name="prov_restore_words_label">12 palavras de recuperação</string>
+    <string name="prov_restore_words_hint">Separe as 12 palavras com espaços</string>
+    <string name="prov_restore_auto_lang">Detectar idioma automaticamente</string>
+    <string name="prov_restore_pick_backup">Escolher arquivo .esqkey-backup</string>
+    <string name="prov_restore_backup_loaded_fmt">Backup carregado: %1$s</string>
+    <string name="prov_restore_backup_passphrase">Frase-senha do backup</string>
+    <string name="prov_restore_decrypt_button">Desbloquear backup</string>
+    <string name="prov_restore_confirm_button">Restaurar assinatura neste dispositivo</string>
+    <string name="prov_restore_success">Assinatura de artista restaurada neste dispositivo</string>
+    <string name="prov_restore_error_words">Frase de 12 palavras ou soma de verificação inválida</string>
+    <string name="prov_restore_error_backup">Não foi possível desbloquear o arquivo de backup</string>
+
+    <!-- Diálogo Verificar uma obra -->
+    <string name="prov_verify_title">Verificar uma obra</string>
+    <string name="prov_verify_pick_main">Escolher arquivo de obra ou prova</string>
+    <string name="prov_verify_main_selected_fmt">Selecionado: %1$s</string>
+    <string name="prov_verify_pick_companion">Adicionar prova separada (.esqproof / .esqproof.json)</string>
+    <string name="prov_verify_companion_selected_fmt">Prova: %1$s</string>
+    <string name="prov_verify_pick_keycard">Adicionar cartão de chave (.esqkey.json)</string>
+    <string name="prov_verify_keycard_selected_fmt">Cartão de chave: %1$s</string>
+    <string name="prov_verify_pick_receipt">Adicionar recibo de carimbo de data/hora (.tsr / .ots)</string>
+    <string name="prov_verify_receipt_selected_fmt">Recibo: %1$s</string>
+    <string name="prov_verify_expected_ref_label">Impressão digital, ID curto ou QR de artista esperado (opcional)</string>
+    <string name="prov_verify_expected_ref_hint">ESQ-…, SHA-256 de 64 caracteres ou ESQKEY1|…</string>
+    <string name="prov_verify_qr_artist_fmt">Artista do QR: %1$s (%2$s)</string>
+    <string name="prov_verify_save_trusted_artist">Salvar nos meus artistas confiáveis</string>
+    <string name="prov_verify_saved_trusted_artist">Artista adicionado às chaves locais confiáveis</string>
+    <string name="prov_verify_run_button">Verificar localmente</string>
+    <string name="prov_verify_running">Verificando assinatura e integridade do arquivo…</string>
+    <string name="prov_verify_replay_button">Executar reprodução determinística completa (Nível 2)</string>
+    <string name="prov_verify_replay_running">Reproduzindo traços do desenho na CPU…</string>
+
+    <!-- Vereditos (10 valores) -->
+    <string name="prov_verdict_verified_full">Verificada — reprodução completa exata</string>
+    <string name="prov_verdict_verified_tolerance">Verificada — reprodução dentro da tolerância de arredondamento ±1</string>
+    <string name="prov_verdict_verified_exact">Verificada — assinatura e pixels exatos</string>
+    <string name="prov_verdict_perceptual_copy">Correspondência visual (cópia recomprimida)</string>
+    <string name="prov_verdict_untrusted_key">Assinatura válida — chave de artista ainda não confirmada</string>
+    <string name="prov_verdict_key_revoked">Chave de dispositivo revogada pelo artista</string>
+    <string name="prov_verdict_invalid_signature">Assinatura criptográfica inválida</string>
+    <string name="prov_verdict_invalid_receipt">Recibo de carimbo de data/hora inválido</string>
+    <string name="prov_verdict_tampered_content">Conteúdo alterado ou prova corrompida</string>
+    <string name="prov_verdict_invalid_format">Arquivo ilegível ou formato de prova inválido</string>
+    <string name="prov_verdict_no_proof_found">Nenhuma prova de autenticidade encontrada neste arquivo</string>
+
+    <!-- Seções do relatório -->
+    <string name="prov_report_identity_heading">Identidade do artista e do dispositivo</string>
+    <string name="prov_report_artist_label">Artista</string>
+    <string name="prov_report_artist_unknown">Artista não confirmado</string>
+    <string name="prov_report_master_id_label">Chave de estúdio (Nível 2)</string>
+    <string name="prov_report_device_id_label">Selo do dispositivo (Nível 1)</string>
+    <string name="prov_report_backing_label">Armazenamento da chave</string>
+    <string name="prov_backing_strongbox">Chip de hardware StrongBox</string>
+    <string name="prov_backing_tee">Hardware seguro TEE</string>
+    <string name="prov_backing_secure_enclave">Secure Enclave</string>
+    <string name="prov_backing_software">Armazenamento por software</string>
+    <string name="prov_backing_unknown">Armazenamento desconhecido</string>
+
+    <string name="prov_report_creation_heading">Resumo da criação</string>
+    <string name="prov_report_genesis_label">Modo inicial</string>
+    <string name="prov_genesis_blank">Folha em branco</string>
+    <string name="prov_genesis_imported_ora">Documento ORA importado</string>
+    <string name="prov_genesis_imported_psd">Documento PSD importado</string>
+    <string name="prov_genesis_forked_variant">Variante derivada</string>
+    <string name="prov_genesis_unknown">Desconhecido</string>
+    <plurals name="prov_report_strokes_count">
+        <item quantity="one">%1$d traço</item>
+        <item quantity="other">%1$d traços</item>
+    </plurals>
+    <plurals name="prov_report_samples_count">
+        <item quantity="one">%1$d amostra</item>
+        <item quantity="other">%1$d amostras</item>
+    </plurals>
+    <plurals name="prov_report_sessions_count">
+        <item quantity="one">%1$d sessão</item>
+        <item quantity="other">%1$d sessões</item>
+    </plurals>
+    <string name="prov_report_duration_fmt">Tempo ativo de desenho: %1$s</string>
+    <string name="prov_report_perceptual_dist_fmt">Distância de hash visual: pHash=%1$d, dHash=%2$d</string>
+
+    <string name="prov_report_disclosures_heading">Declarações de composição</string>
+    <string name="prov_report_disclosures_none">Nenhuma importação raster, desfazer seletivo ou camada bifurcada registrada.</string>
+    <plurals name="prov_disclosure_imports">
+        <item quantity="one">%1$d importação de imagem raster</item>
+        <item quantity="other">%1$d importações de imagens raster</item>
+    </plurals>
+    <plurals name="prov_disclosure_selective_undo">
+        <item quantity="one">%1$d remoção seletiva de traço</item>
+        <item quantity="other">%1$d remoções seletivas de traços</item>
+    </plurals>
+    <plurals name="prov_disclosure_fork_layer">
+        <item quantity="one">%1$d bifurcação de camada</item>
+        <item quantity="other">%1$d bifurcações de camadas</item>
+    </plurals>
+    <plurals name="prov_disclosure_text_records">
+        <item quantity="one">%1$d inserção de texto</item>
+        <item quantity="other">%1$d inserções de texto</item>
+    </plurals>
+
+    <string name="prov_report_input_heading">Integridade de entrada do sistema</string>
+    <string name="prov_report_input_verified_fmt">Eventos verificados pelo SO: %1$d • Assistência/virtuais: %2$d • Janela coberta: %3$d</string>
+    <string name="prov_report_input_neutral_note">Apenas informativo: eventos de entrada assistiva são contados de forma transparente e nunca são bloqueados.</string>
+
+    <string name="prov_report_kinematics_heading">Cinemática agregada</string>
+    <string name="prov_report_kinematics_fmt">Pressão média: %1$d/1000 • Velocidade média: %2$d px/s • Pausa mediana: %3$d ms • Taxa cancelada: %4$d bps</string>
+
+    <string name="prov_report_receipts_heading">Carimbos de data/hora externos</string>
+    <string name="prov_report_receipts_none">Nenhum recibo externo de carimbo de data/hora (.tsr / .ots) anexado.</string>
+    <string name="prov_report_receipt_valid_fmt">%1$s válido (%2$s)</string>
+    <string name="prov_report_receipt_invalid_fmt">%1$s inválido (%2$s)</string>
+
+    <string name="prov_report_limits_heading">O que esta prova estabelece e seus limites</string>
+    <string name="prov_report_limits_body">Esta verificação offline confere assinaturas criptográficas, encadeamento do diário e pixels gerados. Sem recibo externo de carimbo de data/hora, as datas dependem do relógio do dispositivo; o decalque visual manual a partir de outra tela não pode ser detectado matematicamente.</string>
+
+    <!-- Rótulos do PDF A4 da folha de recuperação -->
+    <string name="prov_pdf_sub_brand">Estúdio offline • Chave criptográfica P-256</string>
+    <string name="prov_pdf_badge_prefix">BIP-39</string>
+    <string name="prov_pdf_document_title">Folha de recuperação — Chave de estúdio</string>
+    <string name="prov_pdf_identity_header">IDENTIDADE PÚBLICA DO ARTISTA</string>
+    <string name="prov_pdf_short_id_label">ID curto</string>
+    <string name="prov_pdf_fingerprint_label">Impressão digital pública SHA-256</string>
+    <string name="prov_pdf_created_utc_fmt">Criada (UTC): %1$s</string>
+    <string name="prov_pdf_qr_caption">QR público (sem palavras secretas)</string>
+    <string name="prov_pdf_words_title">Frase secreta de recuperação (12 palavras BIP-39 em ordem)</string>
+    <string name="prov_pdf_warning_title">AVISO OFFLINE — SEGREDO DE ESTÚDIO</string>
+    <string name="prov_pdf_warning_bullet_1">• Guarde esta folha impressa em um lugar seguro. Nenhum servidor ou serviço da Pilmil armazena esta frase.</string>
+    <string name="prov_pdf_warning_bullet_2">• Não fotografe nem compartilhe estas 12 palavras: elas podem autorizar novos dispositivos.</string>
+    <string name="prov_pdf_warning_bullet_3">• Somente o código QR público, o ID curto (ESQ-…) e a impressão digital SHA-256 podem ser compartilhados publicamente.</string>
+    <string name="prov_pdf_warning_bullet_4">• Em caso de perda de um tablet, use esta frase para revogar o dispositivo perdido (revoked_devices).</string>
+    <string name="prov_pdf_notes_title">Notas do estúdio</string>
+</resources>

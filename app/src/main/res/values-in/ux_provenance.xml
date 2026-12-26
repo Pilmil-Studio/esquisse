@@ -1,0 +1,222 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Titik masuk -->
+    <string name="prov_menu_artist_signature">Tanda tangan seniman saya</string>
+    <string name="prov_menu_verify_artwork">Verifikasi karya</string>
+
+    <!-- Ekspor opsional di tab File Studio -->
+    <string name="prov_export_section_title">Bukti keaslian (opsional)</string>
+    <string name="prov_include_proof_switch">Sertakan bukti keaslian</string>
+    <string name="prov_include_proof_note">Nonaktif secara bawaan. Jika diaktifkan, ekspor PNG dan ORA menyematkan tanda tangan kriptografi lokal.</string>
+    <string name="prov_embed_xmp_switch">Sematkan tag XMP seni digital (PNG)</string>
+    <string name="prov_hardware_attestation_switch">Sertakan atestasi perangkat keras</string>
+    <string name="prov_hardware_attestation_note">Catatan privasi: atestasi menambahkan metadata sertifikat perangkat (tingkat patch, status boot). Nonaktif secara bawaan.</string>
+    <string name="prov_include_journal_switch">Sertakan jurnal gambar untuk putar ulang penuh</string>
+    <string name="prov_action_export_bundle">Ekspor paket bukti (.esqproof)</string>
+    <string name="prov_action_export_json">Ekspor bukti ringan (.esqproof.json)</string>
+    <string name="prov_action_export_log">Ekspor jurnal mentah (.esqlog)</string>
+    <string name="prov_action_export_tsq">Ekspor permintaan stempel waktu (.tsq)</string>
+    <string name="prov_action_import_receipt">Impor tanda terima stempel waktu (.tsr / .ots)</string>
+    <string name="prov_export_saved">File bukti diekspor</string>
+    <string name="prov_export_failed">Ekspor bukti gagal</string>
+    <string name="prov_export_unsupported_sheet">Lembar ini dibuat sebelum perantaian bukti dan tidak dapat disegel secara surut.</string>
+    <string name="prov_receipt_imported_fmt">Tanda terima stempel waktu disimpan (%1$s)</string>
+    <string name="prov_receipt_import_failed">Tanda terima ditolak: tidak cocok dengan ringkasan bukti lembar ini</string>
+    <string name="prov_no_digest_yet">Ekspor bukti atau permintaan .tsq terlebih dahulu untuk lembar ini</string>
+
+    <!-- Dialog Tanda Tangan Seniman -->
+    <string name="prov_identity_title">Tanda tangan seniman saya</string>
+    <string name="prov_identity_close">Tutup</string>
+    <string name="prov_identity_intro">Tanda tangan seniman Anda bekerja luring tanpa akun atau server. Frasa pemulihan 12 kata melindungi kunci studio Anda dan mengesahkan setiap perangkat tempat Anda menggambar.</string>
+    <string name="prov_artist_name_label">Nama seniman (opsional)</string>
+    <string name="prov_artist_name_hint">Ditampilkan pada kode QR publik dan kartu kunci Anda</string>
+    <string name="prov_artist_name_save">Simpan nama</string>
+    <string name="prov_artist_name_saved">Nama seniman diperbarui</string>
+    <string name="prov_bip39_language_label">Bahasa frasa 12 kata BIP-39</string>
+    <string name="prov_create_identity_button">Buat tanda tangan seniman saya</string>
+    <string name="prov_open_restore_button">Pulihkan tanda tangan yang ada</string>
+    <string name="prov_back_to_identity">Kembali ke tanda tangan</string>
+
+    <!-- Identitas terkonfigurasi -->
+    <string name="prov_public_qr_heading">Kode QR publik seniman</string>
+    <string name="prov_public_qr_cd_fmt">Kode QR publik untuk %1$s, ID singkat %2$s. Hanya berisi sidik jari kunci publik dan nama seniman, tidak pernah berisi 12 kata rahasia.</string>
+    <string name="prov_public_qr_cd_anon_fmt">Kode QR publik, ID singkat %1$s. Hanya berisi sidik jari kunci publik, tidak pernah berisi 12 kata rahasia.</string>
+    <string name="prov_short_id_label">ID singkat</string>
+    <string name="prov_fingerprint_label">Sidik jari publik SHA-256</string>
+    <string name="prov_copy_fingerprint">Salin sidik jari</string>
+    <string name="prov_copy_qr">Salin isi QR</string>
+    <string name="prov_copied_feedback">Disalin ke papan klip</string>
+    <string name="prov_export_keycard">Ekspor kartu kunci publik (.esqkey.json)</string>
+    <string name="prov_keycard_exported">Kartu kunci publik diekspor</string>
+
+    <!-- Asisten cadangan 12 kata -->
+    <string name="prov_backup_heading">Cadangan frasa pemulihan (12 kata)</string>
+    <string name="prov_backup_warning">Simpan 12 kata ini secara luring di tempat aman. Jangan pernah membagikannya: kata-kata ini mengotorisasi perangkat baru dan mencabut yang hilang. Daftar ini hilang saat layar ditutup.</string>
+    <string name="prov_word_item_cd_fmt">Kata %1$d: %2$s</string>
+    <string name="prov_quiz_heading">Pemeriksaan konfirmasi</string>
+    <string name="prov_quiz_prompt_fmt">Masukkan kata ke-%1$d dan kata ke-%2$d dari frasa Anda untuk memastikan Anda sudah mencatatnya:</string>
+    <string name="prov_quiz_word_label_fmt">Kata ke-%1$d</string>
+    <string name="prov_quiz_verify_button">Konfirmasi kata</string>
+    <string name="prov_quiz_confirmed">Kata terkonfirmasi</string>
+    <string name="prov_quiz_mismatch">Kata tersebut tidak cocok dengan frasa pemulihan Anda</string>
+    <string name="prov_export_pdf_sheet">Ekspor lembar pemulihan A4 siap cetak (PDF)</string>
+    <string name="prov_pdf_exported">Lembar pemulihan A4 disimpan</string>
+    <string name="prov_export_encrypted_backup">Ekspor cadangan terenkripsi (.esqkey-backup)</string>
+    <string name="prov_backup_passphrase_title">Enkripsi cadangan kunci</string>
+    <string name="prov_backup_passphrase_desc">Pilih frasa sandi minimal 8 karakter untuk melindungi file .esqkey-backup Anda.</string>
+    <string name="prov_backup_passphrase_label">Frasa sandi (min. 8 karakter)</string>
+    <string name="prov_backup_passphrase_confirm">Konfirmasi frasa sandi</string>
+    <string name="prov_backup_passphrase_too_short">Diperlukan minimal 8 karakter</string>
+    <string name="prov_backup_passphrase_mismatch">Frasa sandi tidak cocok</string>
+    <string name="prov_backup_exported">Cadangan terenkripsi disimpan</string>
+
+    <!-- Perangkat & pencabutan pascakehilangan -->
+    <string name="prov_devices_heading">Perangkat terotorisasi</string>
+    <plurals name="prov_known_devices_count">
+        <item quantity="other">%1$d perangkat terotorisasi</item>
+    </plurals>
+    <plurals name="prov_revoked_devices_count">
+        <item quantity="other">%1$d perangkat dicabut</item>
+    </plurals>
+    <string name="prov_device_current_tag">Perangkat ini</string>
+    <string name="prov_device_revoked_tag">Dicabut</string>
+    <string name="prov_report_lost_button">Laporkan perangkat hilang</string>
+    <string name="prov_revoke_heading">Cabut perangkat yang hilang</string>
+    <string name="prov_revoke_desc">Pilih perangkat yang hilang, berikan alasan singkat, lalu konfirmasi dengan frasa 12 kata atau file .esqkey-backup.</string>
+    <string name="prov_revoke_reason_label">Alasan (opsional)</string>
+    <string name="prov_revoke_reason_default">Perangkat hilang atau dicuri</string>
+    <string name="prov_revoke_with_words_label">Frasa 12 kata</string>
+    <string name="prov_revoke_with_backup_button">Gunakan file .esqkey-backup</string>
+    <string name="prov_revoke_confirm_button">Tandatangani pencabutan</string>
+    <string name="prov_revoke_success">Perangkat dicabut. Ekspor kartu .esqkey.json terbaru agar pemeriksa melihat pencabutan ini.</string>
+    <string name="prov_revoke_no_other_devices">Belum ada perangkat lain yang terdaftar pada kunci studio ini.</string>
+    <string name="prov_revoke_error_mismatch">Rahasia pemulihan tidak cocok dengan kunci studio ini</string>
+
+    <!-- Tampilan pemulihan -->
+    <string name="prov_restore_title">Pulihkan tanda tangan seniman</string>
+    <string name="prov_restore_tab_words">12 kata</string>
+    <string name="prov_restore_tab_backup">File .esqkey-backup</string>
+    <string name="prov_restore_words_label">12 kata pemulihan</string>
+    <string name="prov_restore_words_hint">Pisahkan 12 kata dengan spasi</string>
+    <string name="prov_restore_auto_lang">Deteksi bahasa otomatis</string>
+    <string name="prov_restore_pick_backup">Pilih file .esqkey-backup</string>
+    <string name="prov_restore_backup_loaded_fmt">File cadangan dimuat: %1$s</string>
+    <string name="prov_restore_backup_passphrase">Frasa sandi cadangan</string>
+    <string name="prov_restore_decrypt_button">Buka kunci cadangan</string>
+    <string name="prov_restore_confirm_button">Pulihkan tanda tangan di perangkat ini</string>
+    <string name="prov_restore_success">Tanda tangan seniman dipulihkan di perangkat ini</string>
+    <string name="prov_restore_error_words">Frasa 12 kata atau checksum tidak valid</string>
+    <string name="prov_restore_error_backup">Tidak dapat membuka kunci file cadangan</string>
+
+    <!-- Dialog Verifikasi Karya -->
+    <string name="prov_verify_title">Verifikasi karya</string>
+    <string name="prov_verify_pick_main">Pilih file karya atau bukti</string>
+    <string name="prov_verify_main_selected_fmt">Dipilih: %1$s</string>
+    <string name="prov_verify_pick_companion">Tambahkan bukti terpisah (.esqproof / .esqproof.json)</string>
+    <string name="prov_verify_companion_selected_fmt">Bukti: %1$s</string>
+    <string name="prov_verify_pick_keycard">Tambahkan kartu kunci (.esqkey.json)</string>
+    <string name="prov_verify_keycard_selected_fmt">Kartu kunci: %1$s</string>
+    <string name="prov_verify_pick_receipt">Tambahkan tanda terima stempel waktu (.tsr / .ots)</string>
+    <string name="prov_verify_receipt_selected_fmt">Tanda terima: %1$s</string>
+    <string name="prov_verify_expected_ref_label">Sidik jari, ID singkat, atau QR seniman yang diharapkan (opsional)</string>
+    <string name="prov_verify_expected_ref_hint">ESQ-…, SHA-256 64 karakter, atau ESQKEY1|…</string>
+    <string name="prov_verify_qr_artist_fmt">Nama seniman QR: %1$s (%2$s)</string>
+    <string name="prov_verify_save_trusted_artist">Simpan ke seniman tepercaya saya</string>
+    <string name="prov_verify_saved_trusted_artist">Seniman ditambahkan ke kunci lokal tepercaya</string>
+    <string name="prov_verify_run_button">Verifikasi secara lokal</string>
+    <string name="prov_verify_running">Memeriksa tanda tangan dan integritas file…</string>
+    <string name="prov_verify_replay_button">Jalankan putar ulang deterministik penuh (Level 2)</string>
+    <string name="prov_verify_replay_running">Memutar ulang goresan gambar di CPU…</string>
+
+    <!-- Putusan (10 nilai) -->
+    <string name="prov_verdict_verified_full">Terverifikasi — putar ulang penuh persis</string>
+    <string name="prov_verdict_verified_tolerance">Terverifikasi — putar ulang dalam toleransi pembulatan ±1</string>
+    <string name="prov_verdict_verified_exact">Terverifikasi — tanda tangan dan piksel persis</string>
+    <string name="prov_verdict_perceptual_copy">Cocok secara visual (salinan terkompresi ulang)</string>
+    <string name="prov_verdict_untrusted_key">Tanda tangan valid — kunci seniman belum dikonfirmasi</string>
+    <string name="prov_verdict_key_revoked">Kunci perangkat seniman telah dicabut</string>
+    <string name="prov_verdict_invalid_signature">Tanda tangan kriptografi tidak valid</string>
+    <string name="prov_verdict_invalid_receipt">Tanda terima stempel waktu tidak valid</string>
+    <string name="prov_verdict_tampered_content">Konten diubah atau bukti rusak</string>
+    <string name="prov_verdict_invalid_format">File tidak terbaca atau format bukti tidak valid</string>
+    <string name="prov_verdict_no_proof_found">Tidak ditemukan bukti keaslian dalam file ini</string>
+
+    <!-- Bagian laporan -->
+    <string name="prov_report_identity_heading">Identitas seniman &amp; perangkat</string>
+    <string name="prov_report_artist_label">Seniman</string>
+    <string name="prov_report_artist_unknown">Seniman belum dikonfirmasi</string>
+    <string name="prov_report_master_id_label">Kunci studio (Level 2)</string>
+    <string name="prov_report_device_id_label">Segel perangkat (Level 1)</string>
+    <string name="prov_report_backing_label">Penyimpanan kunci</string>
+    <string name="prov_backing_strongbox">Chip perangkat keras StrongBox</string>
+    <string name="prov_backing_tee">Perangkat keras aman TEE</string>
+    <string name="prov_backing_secure_enclave">Secure Enclave</string>
+    <string name="prov_backing_software">Penyimpanan kunci perangkat lunak</string>
+    <string name="prov_backing_unknown">Penyimpanan tidak dikenal</string>
+
+    <string name="prov_report_creation_heading">Ringkasan pembuatan</string>
+    <string name="prov_report_genesis_label">Mode awal</string>
+    <string name="prov_genesis_blank">Lembar kosong</string>
+    <string name="prov_genesis_imported_ora">Dokumen ORA yang diimpor</string>
+    <string name="prov_genesis_imported_psd">Dokumen PSD yang diimpor</string>
+    <string name="prov_genesis_forked_variant">Varian turunan</string>
+    <string name="prov_genesis_unknown">Tidak diketahui</string>
+    <plurals name="prov_report_strokes_count">
+        <item quantity="other">%1$d goresan</item>
+    </plurals>
+    <plurals name="prov_report_samples_count">
+        <item quantity="other">%1$d sampel</item>
+    </plurals>
+    <plurals name="prov_report_sessions_count">
+        <item quantity="other">%1$d sesi</item>
+    </plurals>
+    <string name="prov_report_duration_fmt">Waktu menggambar aktif: %1$s</string>
+    <string name="prov_report_perceptual_dist_fmt">Jarak hash visual: pHash=%1$d, dHash=%2$d</string>
+
+    <string name="prov_report_disclosures_heading">Catatan komposisi</string>
+    <string name="prov_report_disclosures_none">Tidak ada impor gambar raster, urungkan selektif, atau lapisan bercabang.</string>
+    <plurals name="prov_disclosure_imports">
+        <item quantity="other">%1$d impor gambar raster</item>
+    </plurals>
+    <plurals name="prov_disclosure_selective_undo">
+        <item quantity="other">%1$d penghapusan goresan selektif</item>
+    </plurals>
+    <plurals name="prov_disclosure_fork_layer">
+        <item quantity="other">%1$d percabangan lapisan</item>
+    </plurals>
+    <plurals name="prov_disclosure_text_records">
+        <item quantity="other">%1$d entri teks</item>
+    </plurals>
+
+    <string name="prov_report_input_heading">Integritas input sistem</string>
+    <string name="prov_report_input_verified_fmt">Peristiwa terverifikasi OS: %1$d • Bantu/virtual: %2$d • Jendela tertutup: %3$d</string>
+    <string name="prov_report_input_neutral_note">Hanya informasi: peristiwa input bantu dihitung secara transparan dan tidak pernah diblokir.</string>
+
+    <string name="prov_report_kinematics_heading">Kinematika teragregasi</string>
+    <string name="prov_report_kinematics_fmt">Tekanan rata-rata: %1$d/1000 • Kecepatan rata-rata: %2$d px/s • Jeda median: %3$d ms • Tingkat batal: %4$d bps</string>
+
+    <string name="prov_report_receipts_heading">Stempel waktu eksternal</string>
+    <string name="prov_report_receipts_none">Tidak ada tanda terima stempel waktu eksternal (.tsr / .ots) yang dilampirkan.</string>
+    <string name="prov_report_receipt_valid_fmt">%1$s valid (%2$s)</string>
+    <string name="prov_report_receipt_invalid_fmt">%1$s tidak valid (%2$s)</string>
+
+    <string name="prov_report_limits_heading">Cakupan dan batasan bukti ini</string>
+    <string name="prov_report_limits_body">Verifikasi luring ini memeriksa tanda tangan kriptografi, perantaian jurnal, dan keluaran piksel. Tanpa tanda terima stempel waktu eksternal, tanggal bergantung pada jam perangkat; penjiplakan visual manual dari layar lain tidak dapat dideteksi secara matematis.</string>
+
+    <!-- Label PDF A4 Lembar Pemulihan -->
+    <string name="prov_pdf_sub_brand">Studio luring • Kunci kriptografi P-256</string>
+    <string name="prov_pdf_badge_prefix">BIP-39</string>
+    <string name="prov_pdf_document_title">Lembar pemulihan — Kunci studio</string>
+    <string name="prov_pdf_identity_header">IDENTITAS PUBLIK SENIMAN</string>
+    <string name="prov_pdf_short_id_label">ID singkat</string>
+    <string name="prov_pdf_fingerprint_label">Sidik jari publik SHA-256</string>
+    <string name="prov_pdf_created_utc_fmt">Dibuat (UTC): %1$s</string>
+    <string name="prov_pdf_qr_caption">QR publik (tanpa kata rahasia)</string>
+    <string name="prov_pdf_words_title">Frasa pemulihan rahasia (12 kata BIP-39 berurutan)</string>
+    <string name="prov_pdf_warning_title">PERINGATAN LURING — RAHASIA STUDIO</string>
+    <string name="prov_pdf_warning_bullet_1">• Simpan lembar cetak ini di tempat aman. Tidak ada server atau layanan Pilmil yang menyimpan frasa ini.</string>
+    <string name="prov_pdf_warning_bullet_2">• Jangan memotret atau membagikan 12 kata ini: kata-kata ini dapat mengotorisasi perangkat baru.</string>
+    <string name="prov_pdf_warning_bullet_3">• Hanya kode QR publik, ID singkat (ESQ-…), dan sidik jari SHA-256 yang boleh dibagikan ke publik.</string>
+    <string name="prov_pdf_warning_bullet_4">• Jika tablet hilang, gunakan frasa ini untuk mencabut perangkat yang hilang (revoked_devices).</string>
+    <string name="prov_pdf_notes_title">Catatan studio</string>
+</resources>
