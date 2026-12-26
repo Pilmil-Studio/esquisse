@@ -716,7 +716,10 @@ int main(int argc, char** argv) {
                 return 1;
             }
             std::vector<std::uint8_t> buf;
-            zr.readEntryToMemory(static_cast<std::size_t>(zr.findEntry("proof_envelope.json")), buf, kMaxZipEntryBytes);
+            if (!zr.readEntryToMemory(static_cast<std::size_t>(zr.findEntry("proof_envelope.json")), buf, kMaxZipEntryBytes).ok) {
+                std::cerr << "Lecture proof_envelope.json échouée (--proof)\n";
+                return 1;
+            }
             envelopeJson.assign(reinterpret_cast<const char*>(buf.data()), buf.size());
             if (zr.findEntry("journal.bin") >= 0 && !hasJournal) {
                 hasJournal = true;
@@ -1063,7 +1066,7 @@ int main(int argc, char** argv) {
             rp.expected_stroke_count = statsObj->getUint("stroke_count");
             rp.expected_total_sample_count = statsObj->getUint("total_sample_count");
         }
-        if (ph && statsObj) {
+        if (ph) {
             std::uint64_t p = 0, d = 0;
             if (esquisse::formats::parseHex64(ph->getString("phash_64"), p) &&
                 esquisse::formats::parseHex64(ph->getString("dhash_64"), d)) {
