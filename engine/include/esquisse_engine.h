@@ -614,6 +614,196 @@ int  es_text_layer_add(es_engine* e, int parent_id, int index_in_parent, const e
 int  es_text_layer_update(es_engine* e, int id, const es_text_layer_info* info);
 int  es_text_layer_get(es_engine* e, int id, es_text_layer_info* out);
 
+/* --- Authenticité hors ligne (évolution 20, 25 déc. 2026) ------------------------------------------ */
+/* Tout nouveau document (feuillet vierge, import ORA/PSD, variante) porte une chaîne SHA-256 sur son journal, tenue
+ * par le thread de fond du journal. Un document antérieur reste utilisable sans chaîne
+ * (ES_PROVENANCE_LEGACY_UNCHAINED) : aucune chaîne n'est créée après coup. */
+enum { ES_PROVENANCE_LEGACY_UNCHAINED = 0, ES_PROVENANCE_CHAINED = 1 };
+enum { ES_GENESIS_BLANK = 0, ES_GENESIS_IMPORTED_ORA = 1, ES_GENESIS_IMPORTED_PSD = 2, ES_GENESIS_FORKED_VARIANT = 3 };
+enum { ES_PROVENANCE_SESSION_OPEN = 1, ES_PROVENANCE_SESSION_CLOSE = 2 };
+
+/* input_source_flags : bits 0 à 2 = source, puis un bit par propriété, relevés une fois à l'appui (ACTION_DOWN). */
+enum { ES_INPUT_SOURCE_UNKNOWN = 0, ES_INPUT_SOURCE_FINGER = 1, ES_INPUT_SOURCE_STYLUS = 2,
+       ES_INPUT_SOURCE_STYLUS_ERASER = 3, ES_INPUT_SOURCE_MOUSE = 4,
+       ES_INPUT_HARDWARE_PRESSURE = 1 << 3,
+       ES_INPUT_HARDWARE_TILT = 1 << 4,
+       ES_INPUT_OS_VERIFIED = 1 << 5,      /* InputManager.verifyInputEvent (API 30+) */
+       ES_INPUT_ACCESSIBILITY = 1 << 6,    /* FLAG_IS_GENERATED_BY_ACCESSIBILITY ou événement injecté */
+       ES_INPUT_OBSCURED = 1 << 7 };       /* FLAG_WINDOW_IS_OBSCURED ou _PARTIALLY_OBSCURED */
+
+/* Avant es_stroke_begin : décrit le prochain trait (consommé par lui). Pendant un trait : complète sa durée et la pause
+ * qui le précède (valeurs non nulles seulement ; les drapeaux, déjà journalisés, sont ignorés). Une durée ou une pause
+ * laissée à 0 est mesurée par le moteur avec son horloge monotone. Sans effet sur un document sans chaîne. */
+int  es_provenance_set_stroke_input_meta(es_engine* e, uint8_t input_source_flags, uint32_t mono_duration_ms,
+                                         uint32_t inter_stroke_pause_ms);
+
+/* Ouverture ou fermeture de session, hors tracé (ES_ERR_STATE pendant un trait, ou fermeture sans ouverture).
+ * active_session_ms : durée active depuis l'ouverture, horloge monotone. wall_utc_epoch_s : indicatif.
+ * engine_version et platform : UTF-8, 255 octets au plus, NULL = vide.
+ * Document sans chaîne : ES_OK, rien n'est écrit. N'ajoute aucune étape à l'historique. */
+int  es_provenance_record_session(es_engine* e, int event, uint64_t active_session_ms, int64_t wall_utc_epoch_s,
+                                  const char* engine_version, const char* platform);
+
+typedef struct {
+    uint32_t struct_size;               /* sizeof(es_provenance_summary), à remplir avant l'appel */
+    int32_t  state;                     /* ES_PROVENANCE_* ; sans chaîne, tout le reste vaut 0 */
+    int32_t  genesis_mode;              /* ES_GENESIS_* */
+    char     document_id[37];           /* UUID v4, terminé par 0 */
+    uint8_t  initial_state_sha256[32];
+    uint8_t  chain_head_sha256[32];
+    uint64_t last_seq, record_count;
+    int64_t  created_utc_epoch_s;       /* indicatif */
+    uint64_t session_count, active_draw_duration_ms;
+    uint64_t stroke_count, cancelled_stroke_count, total_sample_count;
+    uint64_t undo_count, redo_count, fill_count, transform_count, adjust_count;
+    uint64_t strokes_by_input[5];       /* indexé par ES_INPUT_SOURCE_* */
+    uint64_t samples_with_hardware_pressure, samples_with_tilt;
+    uint64_t os_verified_event_count, accessibility_generated_count, obscured_window_count;
+    uint64_t pressure_mean_milli, pressure_stddev_milli;
+    uint64_t speed_mean_px_s, speed_stddev_px_s;
+    uint64_t pause_p50_ms, pause_p90_ms;
+    uint64_t cancelled_rate_bps;
+    uint64_t import_record_count, selective_undo_count, fork_layer_count, text_record_count;
+} es_provenance_summary;
+
+/* Possible pendant un trait. */
+int  es_provenance_get_summary(es_engine* e, es_provenance_summary* out);
+
+typedef struct {
+    uint32_t struct_size;               /* sizeof(es_provenance_manifest_params), à remplir avant l'appel */
+    const char* engine_version;         /* UTF-8 ; NULL : celle de la dernière session de cette ouverture */
+    const char* platform;               /* idem */
+    int32_t  with_paper;                /* teinte et grain : ceux de es_set_present_options */
+    int32_t  paper_texture_code;
+    uint8_t  canonical_pixels_sha256[32];
+    uint64_t phash_64, dhash_64;
+    const char* artifact_format;        /* "png", "ora" ou "pdf" */
+    uint8_t  artifact_sha256[32];
+    int32_t  has_ora_entries;           /* 1 : ora_entries_sha256 est renseigné */
+    uint8_t  ora_entries_sha256[32];
+    int64_t  sealed_utc_epoch_s;        /* indicatif */
+} es_provenance_manifest_params;
+
+/* Octets UTF-8 exacts de manifest.json (sans 0 final), à signer précédés du séparateur "ESQUISSE-PROOF-SIG-V1\0".
+ * Synchronise le journal, calcule son empreinte et vérifie que la chaîne la recouvre (ES_ERR_CORRUPTED sinon).
+ * *out_len reçoit la taille nécessaire. out = NULL : taille seule. Tampon trop petit : ES_ERR_ARGUMENT, rien n'est écrit.
+ * ES_ERR_UNSUPPORTED : document sans chaîne. */
+int  es_provenance_prepare_manifest(es_engine* e, const es_provenance_manifest_params* params,
+                                    uint8_t* out, size_t capacity, size_t* out_len);
+
+/* Requête RFC 3161 (.tsq) DER pour une empreinte SHA-256, certReq = TRUE. 69 octets au plus ; mêmes règles que
+ * ci-dessus pour out, capacity et out_len. nonce : 8 octets aléatoires. Aucun document requis. */
+int  es_provenance_build_tsq(const uint8_t digest[32], const uint8_t nonce[8],
+                             uint8_t* out, size_t capacity, size_t* out_len);
+
+enum { ES_RECEIPT_UNKNOWN = 0, ES_RECEIPT_RFC3161 = 1, ES_RECEIPT_OPENTIMESTAMPS = 2 };
+enum { ES_RECEIPT_STATUS_VALID = 0, ES_RECEIPT_STATUS_UNKNOWN_FORMAT = 1, ES_RECEIPT_STATUS_MALFORMED = 2,
+       ES_RECEIPT_STATUS_UNSUPPORTED_VERSION = 3, ES_RECEIPT_STATUS_UNSUPPORTED_ALGORITHM = 4,
+       ES_RECEIPT_STATUS_DIGEST_MISMATCH = 5, ES_RECEIPT_STATUS_REFUSED = 6 };
+
+typedef struct {
+    uint32_t struct_size;               /* sizeof(es_provenance_receipt_info), à remplir avant l'appel */
+    int32_t  kind;                      /* ES_RECEIPT_* */
+    int32_t  status;                    /* ES_RECEIPT_STATUS_* */
+    int32_t  has_gen_time;              /* .tsr valide seulement */
+    int64_t  gen_time_epoch_s;
+    char     gen_time_utc[21];          /* AAAA-MM-JJTHH:MM:SSZ, vide sans date */
+} es_provenance_receipt_info;
+
+/* Inspection structurelle locale d'un reçu .tsr ou .ots : forme et empreinte. La signature de l'autorité et l'ancrage
+ * dans un bloc ne sont PAS vérifiés. ES_OK seulement si le reçu est conforme et porte sur expected_digest ;
+ * ES_ERR_CORRUPTED sinon, avec la raison dans out->status. Aucun document requis. */
+int  es_provenance_inspect_receipt(const uint8_t* bytes, size_t len, const uint8_t expected_digest[32],
+                                   es_provenance_receipt_info* out);
+
+/* Callback fourni par la plateforme (Android Keystore, Secure Enclave, bancs) pour signer les octets UTF-8 exacts
+ * du manifeste et retourner l'enveloppe JSON UTF-8 (`proof_envelope.json`). Retourne ES_OK si réussi ;
+ * si le tampon est trop petit, écrit la taille requise dans *out_len et retourne ES_ERR_ARGUMENT (l'appelant réessaie). */
+typedef int (*es_provenance_sign_fn)(const uint8_t* manifest_utf8, size_t manifest_len,
+                                     uint8_t* out_envelope_utf8, size_t out_capacity,
+                                     size_t* out_len, void* user_data);
+
+typedef struct {
+    uint32_t struct_size;               /* sizeof(es_provenance_export_params), à remplir avant l'appel */
+    const char* engine_version;         /* UTF-8 ; NULL : celle de la dernière session */
+    const char* platform;               /* idem */
+    int32_t  with_paper;                /* 1 : fond papier opaque (RGB), 0 : transparent (RGBA) */
+    int32_t  paper_texture_code;
+    int32_t  embed_xmp;                 /* 1 : ajoute le chunk iTXt XMP minimal (PNG uniquement) */
+    int64_t  sealed_utc_epoch_s;        /* indicatif */
+    es_provenance_sign_fn sign_fn;
+    void*    sign_user_data;
+} es_provenance_export_params;
+
+/* Exports en une passe avec preuve intégrée (chunk PNG `esQp` + XMP optionnel, ou `META-INF/esquisse-proof.json`
+ * dans l'archive ORA). En cas d'échec du callback de signature, le fichier partiel est supprimé. */
+int  es_export_png_with_provenance(es_engine* e, const char* path, const es_provenance_export_params* params);
+int  es_export_ora_with_provenance(es_engine* e, const char* path, const es_provenance_export_params* params);
+
+/* Inspection structurelle d'un PNG ou d'une archive ORA (empreintes exactes, perceptuelles, preuve et XMP).
+ * Retourne un objet JSON UTF-8 sans 0 final. Mêmes règles de tampon que es_provenance_prepare_manifest. */
+int  es_provenance_inspect_png(const char* path, uint8_t* out_json, size_t capacity, size_t* out_len);
+int  es_provenance_inspect_ora(const char* path, uint8_t* out_json, size_t capacity, size_t* out_len);
+
+enum {
+    ES_REPLAY_VERIFIED_FULL = 0,
+    ES_REPLAY_VERIFIED_TOLERANCE = 1,
+    ES_REPLAY_ERR_INVALID_JOURNAL = 2,
+    ES_REPLAY_ERR_CHAIN_MISMATCH = 3,
+    ES_REPLAY_ERR_STATS_MISMATCH = 4,
+    ES_REPLAY_ERR_PIXELS_MISMATCH = 5,
+    ES_REPLAY_ERR_IO = 6,
+    ES_REPLAY_ERR_UNSUPPORTED = 7
+};
+
+typedef struct {
+    uint32_t struct_size;               /* sizeof(es_provenance_replay_params), à remplir avant l'appel */
+    const char* journal_path;
+    const char* assets_dir;             /* NULL ou dossier contenant imports/, fonts/, tips/ */
+    const char* temp_work_dir;          /* NULL : dossier temporaire système */
+    uint32_t canvas_w;                  /* 0 : lu depuis PROVENANCE_GENESIS */
+    uint32_t canvas_h;                  /* 0 : lu depuis PROVENANCE_GENESIS */
+    int32_t  with_paper;
+    uint32_t paper_tint_argb;
+    float    paper_grain;
+    int32_t  has_expected_chain_head;
+    uint8_t  expected_chain_head_sha256[32];
+    int32_t  has_expected_pixels_sha256;
+    uint8_t  expected_pixels_sha256[32];
+    int32_t  has_expected_phash;
+    uint64_t expected_phash_64;
+    uint64_t expected_dhash_64;
+    int32_t  max_phash_dist;            /* 0 : défaut (2 en rejeu sans image de référence) */
+    int32_t  max_dhash_dist;            /* 0 : défaut (2) */
+    int32_t  has_expected_counts;
+    uint64_t expected_stroke_count;
+    uint64_t expected_total_sample_count;
+    uint64_t expected_last_seq;
+    const char* reference_png_path;     /* NULL ou PNG de référence pour calcul de max_channel_diff */
+} es_provenance_replay_params;
+
+typedef struct {
+    uint32_t struct_size;               /* sizeof(es_provenance_replay_result), à remplir avant l'appel */
+    int32_t  verdict;                   /* ES_REPLAY_* */
+    uint32_t canvas_w;
+    uint32_t canvas_h;
+    uint64_t replayed_last_seq;
+    uint64_t replayed_record_count;
+    uint64_t replayed_stroke_count;
+    uint64_t replayed_total_sample_count;
+    uint8_t  replayed_chain_head_sha256[32];
+    uint8_t  replayed_pixels_sha256[32];
+    uint64_t replayed_phash_64;
+    uint64_t replayed_dhash_64;
+    int32_t  phash_distance;
+    int32_t  dhash_distance;
+    int32_t  max_channel_diff;          /* -1 si non calculé */
+} es_provenance_replay_result;
+
+/* Rejeu déterministe isolé (CPU) d'un journal.bin : contrôle strict de seq=1..N, genèse, tête de chaîne,
+ * compteurs et pixels canoniques rejoués. Retourne ES_OK quand out->verdict est renseigné. */
+int  es_provenance_replay_verify(const es_provenance_replay_params* params, es_provenance_replay_result* out);
+
 #ifdef __cplusplus
 }
 #endif
