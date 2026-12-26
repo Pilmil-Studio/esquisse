@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="demo_carnet_title">Перший записник</string>
+    <string name="demo_feuillet_title">Зразок аркуша</string>
+    <string name="demo_layer_colors">Кольори</string>
+    <string name="demo_layer_sketch">Начерк</string>
+    <string name="demo_layer_ink">Туш</string>
+    <string name="external_import_title">Імпортоване зображення</string>
+    <string name="about_copy_diagnostics">Скопіювати технічну інформацію</string>
+    <string name="about_diagnostics_copied">Технічну інформацію скопійовано</string>
+</resources>

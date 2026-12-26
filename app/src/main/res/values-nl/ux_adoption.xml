@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="demo_carnet_title">Eerste notitieboek</string>
+    <string name="demo_feuillet_title">Voorbeeldblad</string>
+    <string name="demo_layer_colors">Kleuren</string>
+    <string name="demo_layer_sketch">Schets</string>
+    <string name="demo_layer_ink">Inkt</string>
+    <string name="external_import_title">Geïmporteerde afbeelding</string>
+    <string name="about_copy_diagnostics">Technische info kopiëren</string>
+    <string name="about_diagnostics_copied">Technische info gekopieerd</string>
+</resources>

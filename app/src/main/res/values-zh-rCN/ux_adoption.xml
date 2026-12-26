@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="demo_carnet_title">第一个画本</string>
+    <string name="demo_feuillet_title">示例画页</string>
+    <string name="demo_layer_colors">颜色</string>
+    <string name="demo_layer_sketch">草图</string>
+    <string name="demo_layer_ink">勾线</string>
+    <string name="external_import_title">导入的图片</string>
+    <string name="about_copy_diagnostics">复制技术信息</string>
+    <string name="about_diagnostics_copied">已复制技术信息</string>
+</resources>

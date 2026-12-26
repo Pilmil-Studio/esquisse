@@ -1,7 +1,9 @@
 package fr.pilmil.esquisse
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock
@@ -19,6 +21,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
 import fr.pilmil.esquisse.engine.DeviceProfile
+import fr.pilmil.esquisse.library.ExternalImageIntent
 import fr.pilmil.esquisse.library.LibraryRepository
 import fr.pilmil.esquisse.prefs.AppLocaleManager
 import fr.pilmil.esquisse.prefs.UserPreferencesStore
@@ -43,6 +46,7 @@ class MainActivity : ComponentActivity() {
     private var rootLayout: FrameLayout? = null
     private var splashView: SplashOverlayView? = null
     private var externalSplashActive by mutableStateOf(true)
+    private var pendingExternalImageUri by mutableStateOf<Uri?>(null)
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLocaleManager.wrapContext(newBase))
@@ -58,6 +62,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = lightBar, navigationBarStyle = lightBar)
 
         val launchNewSketch = intent?.action == ACTION_NEW_SKETCH
+        pendingExternalImageUri = ExternalImageIntent.extractImageUri(intent)
         splashDone = savedInstanceState?.getBoolean(STATE_SPLASH_DONE) == true
         externalSplashActive = !splashDone
 
@@ -104,6 +109,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        ExternalImageIntent.extractImageUri(intent)?.let { pendingExternalImageUri = it }
+    }
+
     private fun mountComposeApp(launchNewSketch: Boolean) {
         if (appMounted || isFinishing || isDestroyed) return
         appMounted = true
@@ -114,6 +125,8 @@ class MainActivity : ComponentActivity() {
                 MaterialTheme {
                     EsquisseApp(
                         launchNewSketch = launchNewSketch,
+                        externalImageUri = pendingExternalImageUri,
+                        onExternalImageConsumed = { pendingExternalImageUri = null },
                         onCanvasCreated = { canvasViewRef = it },
                         showOpeningVeil = false,
                         externalSplashActive = externalSplashActive,

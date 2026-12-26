@@ -60,6 +60,8 @@ private enum class AppRoute {
 fun EsquisseApp(
     launchNewSketch: Boolean,
     onCanvasCreated: (EsquisseCanvasView?) -> Unit,
+    externalImageUri: android.net.Uri? = null,
+    onExternalImageConsumed: () -> Unit = {},
     showOpeningVeil: Boolean = true,
     externalSplashActive: Boolean = false,
     onInitialScreenReady: () -> Unit = {},
@@ -120,6 +122,21 @@ fun EsquisseApp(
                 )!!
                 Triple(repository.listCarnets(), sheet, AppRoute.CANVAS)
             } else if (!prefs.onboardingCompleted) {
+                if (existing.isEmpty()) {
+                    runCatching {
+                        fr.pilmil.esquisse.export.DemoFeuilletCreator.ensureDemoIfLibraryEmpty(
+                            repository = repository,
+                            writer = fr.pilmil.esquisse.export.HeadlessDemoWriter(memoryBudget.totalCeilingBytes),
+                            carnetTitle = context.getString(R.string.demo_carnet_title),
+                            feuilletTitle = context.getString(R.string.demo_feuillet_title),
+                            layerColorsName = context.getString(R.string.demo_layer_colors),
+                            layerSketchName = context.getString(R.string.demo_layer_sketch),
+                            layerInkName = context.getString(R.string.demo_layer_ink),
+                            widthPx = defaultPortraitSize.first,
+                            heightPx = defaultPortraitSize.second,
+                        )
+                    }
+                }
                 val first = repository.ensureInitialFeuillet(
                     defaultCarnetTitle = defaultCarnetName,
                     defaultFeuilletTitle = defaultFeuilletName,
@@ -162,6 +179,33 @@ fun EsquisseApp(
             )
         }
         route = initialData.third
+    }
+
+    LaunchedEffect(externalImageUri, route) {
+        val uri = externalImageUri ?: return@LaunchedEffect
+        if (route == null) return@LaunchedEffect
+        val importTitle = context.getString(R.string.external_import_title)
+        val imported = withContext(Dispatchers.IO) {
+            runCatching {
+                fr.pilmil.esquisse.export.ExternalImageImporter.importIntoNewFeuillet(
+                    context = context,
+                    repository = repository,
+                    memoryBudget = memoryBudget,
+                    uri = uri,
+                    defaultCarnetTitle = defaultCarnetName,
+                    importTitle = importTitle,
+                    preferredCarnetId = activeCarnetId,
+                )
+            }.getOrNull()
+        }
+        onExternalImageConsumed()
+        if (imported != null) {
+            reloadLibrary()
+            activeCarnetId = imported.carnetId
+            activeFeuilletId = imported.meta.id
+            prefsStore.setLastOpenedFeuillet(imported.carnetId, imported.meta.id)
+            route = AppRoute.CANVAS
+        }
     }
 
     val prefs = prefsOrNull
