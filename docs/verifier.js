@@ -1737,7 +1737,7 @@
         `P=${kin.pressure_mean_milli ?? 0}±${kin.pressure_stddev_milli ?? 0}‰, v=${kin.speed_mean_px_s ?? 0}±${kin.speed_stddev_px_s ?? 0} px/s, pause p50/p90=${kin.pause_p50_ms ?? 0}/${kin.pause_p90_ms ?? 0} ms, cancel=${kin.cancelled_rate_bps ?? 0} bps`,
       );
     }
-    const impCount = Array.isArray(dis.import_record_seqs) ? dis.import_record_seqs.length : 0;
+    const impCount = dis.import_record_count ?? (Array.isArray(dis.import_record_seqs) ? dis.import_record_seqs.length : 0);
     addRow(
       st,
       t('k_disclosures'),
