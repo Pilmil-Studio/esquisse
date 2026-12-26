@@ -524,7 +524,28 @@ try {
   assert.equal(cliZipComp.json.status, 'TAMPERED_CONTENT');
   assert.equal(cliZipComp.exitCode, 1);
 
-  console.log('PARITY OK: 13/13 scénarios C++ esquisse_verify ↔ JS WebCrypto verifier.js identiques');
+  // 14. Preuve seule (.esqproof.json et .esqproof ZIP) contenant artifact_sha256 -> VERIFIED_EXACT
+  const jsAloneJson = await V.verifyBundle({
+    mainBytes: enc.encode(envJson),
+    mainName: 'companion.esqproof.json',
+    expectedFingerprint: qrOk,
+  });
+  const cliAloneJson = runCli([proofOnlyPath, '--expected', qrOk]);
+  assert.equal(jsAloneJson.status, 'VERIFIED_EXACT');
+  assert.equal(cliAloneJson.json.status, 'VERIFIED_EXACT');
+  assert.equal(cliAloneJson.exitCode, 0);
+
+  const jsAloneZip = await V.verifyBundle({
+    mainBytes: dummyZipBytes,
+    mainName: 'bundle.esqproof',
+    expectedFingerprint: qrOk,
+  });
+  const cliAloneZip = runCli([dummyZipPath, '--expected', qrOk]);
+  assert.equal(jsAloneZip.status, 'VERIFIED_EXACT');
+  assert.equal(cliAloneZip.json.status, 'VERIFIED_EXACT');
+  assert.equal(cliAloneZip.exitCode, 0);
+
+  console.log('PARITY OK: 14/14 scénarios C++ esquisse_verify ↔ JS WebCrypto verifier.js identiques');
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

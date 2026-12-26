@@ -805,4 +805,20 @@ test('security regressions: rotation binding, perceptual mismatch, unbound conte
     expectedFingerprint: legitNew.fp,
   });
   assert.equal(unrelatedJsonRes.status, 'TAMPERED_CONTENT');
+
+  // 8. Preuve seule (.esqproof.json et .esqproof ZIP) contenant artifact_sha256 -> VERIFIED_EXACT
+  const standaloneJsonRes = await V.verifyBundle({
+    mainBytes: enc.encode(legitPngCompanion),
+    mainName: 'artwork.esqproof.json',
+    expectedFingerprint: legitNew.fp,
+  });
+  assert.equal(standaloneJsonRes.status, 'VERIFIED_EXACT');
+  assert.equal(standaloneJsonRes.checks.artifactMatch, null);
+  const standaloneZipRes = await V.verifyBundle({
+    mainBytes: makeZipStore({ 'proof_envelope.json': enc.encode(legitPngCompanion) }),
+    mainName: 'artwork.esqproof',
+    expectedFingerprint: legitNew.fp,
+  });
+  assert.equal(standaloneZipRes.status, 'VERIFIED_EXACT');
+  assert.equal(standaloneZipRes.checks.artifactMatch, null);
 });

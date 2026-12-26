@@ -1417,6 +1417,8 @@
     let dhashDist = null;
     let perceptualMatch = false;
 
+    const isProofOnlyMain = !companionBytes && (!mainInfo || mainInfo.format === 'esqproof' || mainInfo.format === 'esqproof.json');
+
     if (mainInfo && mainInfo.format === 'png') {
       if (art.artifact_sha256) {
         artifactMatch = mainInfo.artifactSha256 === art.artifact_sha256.toLowerCase();
@@ -1431,7 +1433,7 @@
       if (mainInfo.canonicalPixelsSha256 && ren.canonical_pixels_sha256) {
         pixelsMatch = mainInfo.canonicalPixelsSha256 === ren.canonical_pixels_sha256.toLowerCase();
       }
-    } else if (mainInfo && mainInfo.artifactSha256 && art.artifact_sha256) {
+    } else if (!isProofOnlyMain && mainInfo && mainInfo.artifactSha256 && art.artifact_sha256) {
       artifactMatch = mainInfo.artifactSha256 === art.artifact_sha256.toLowerCase();
     }
 
@@ -1478,7 +1480,6 @@
       receipts.push({ source: 'uploaded', ...inspectReceiptBytes(externalReceiptBytes, proofDigestBytes) });
     }
 
-    const isProofOnlyMain = !companionBytes && (!mainInfo || mainInfo.format === 'esqproof' || mainInfo.format === 'esqproof.json');
     const hasExactMatch = (artifactMatch === true) || (pixelsMatch === true) || (oraMatch === true);
     const exactCheckFailed = (artifactMatch === false) || (pixelsMatch === false) || (oraMatch === false) ||
       (!isProofOnlyMain && !hasExactMatch);
