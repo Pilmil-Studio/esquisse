@@ -11,6 +11,8 @@ class CanvasFormatsTest {
         assertEquals(1654 to 2339, a4.pixels())
         assertEquals(2339 to 1654, a4.landscape().pixels())
         assertEquals(4, CanvasFormats.paperSizes.size)
+        assertEquals(595 to 842, a4.points())
+        assertEquals(842 to 595, a4.landscape().points())
     }
 
     @Test fun rejectsInvalidAndOutOfBudget() {

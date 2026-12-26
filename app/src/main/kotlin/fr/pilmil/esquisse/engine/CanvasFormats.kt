@@ -7,11 +7,19 @@ import kotlin.math.roundToInt
 data class PaperFormat(val widthMm: Double, val heightMm: Double, val dpi: Int) {
     fun pixels(): Pair<Int, Int>? {
         if (!widthMm.isFinite() || !heightMm.isFinite() || widthMm <= 0 || heightMm <= 0 || dpi <= 0) return null
+        if (widthMm * 72.0 / 25.4 !in 1.0..14400.0 || heightMm * 72.0 / 25.4 !in 1.0..14400.0) return null
         val w = widthMm * dpi / 25.4
         val h = heightMm * dpi / 25.4
         if (w < 1 || h < 1 || w > Int.MAX_VALUE || h > Int.MAX_VALUE) return null
         return w.roundToInt() to h.roundToInt()
     }
+
+    fun resized(width: Int, height: Int): PaperFormat = copy(
+        widthMm = width * 25.4 / dpi,
+        heightMm = height * 25.4 / dpi,
+    )
+
+    fun points(): Pair<Int, Int> = (widthMm * 72.0 / 25.4).roundToInt() to (heightMm * 72.0 / 25.4).roundToInt()
 
     fun landscape(): PaperFormat = copy(widthMm = heightMm, heightMm = widthMm)
 }

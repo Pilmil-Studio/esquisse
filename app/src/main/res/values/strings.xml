@@ -871,5 +871,4 @@
     <string name="canvas_invalid">Invalid dimensions</string>
     <string name="canvas_capacity">Profile recommendation: %1$d layers</string>
     <string name="canvas_over_budget">Size exceeds this device’s capacity. Reduce dimensions or DPI.</string>
-    <string name="canvas_pdf_pending">PDF export does not yet retain the physical size.</string>
 </resources>

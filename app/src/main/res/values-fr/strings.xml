@@ -866,5 +866,4 @@
     <string name="canvas_invalid">Dimensions invalides</string>
     <string name="canvas_capacity">Conseil du profil : %1$d calques</string>
     <string name="canvas_over_budget">Format au-delà de la capacité de cet appareil. Réduisez les dimensions ou les ppp.</string>
-    <string name="canvas_pdf_pending">L’export PDF ne conserve pas encore la taille physique.</string>
 </resources>

@@ -133,6 +133,7 @@ class LibraryRepository(
         gridType: GridType = GridType.NONE,
         widthPx: Int = 0,
         heightPx: Int = 0,
+        physicalPaper: fr.pilmil.esquisse.engine.PaperFormat? = null,
     ): FeuilletEntry? {
         val carnetDir = File(carnetsRoot, carnetId)
         if (!carnetDir.isDirectory) return null
@@ -151,6 +152,7 @@ class LibraryRepository(
             gridType = gridType,
             widthPx = widthPx.coerceAtLeast(0),
             heightPx = heightPx.coerceAtLeast(0),
+            physicalPaper = physicalPaper?.takeIf { it.pixels() == (widthPx to heightPx) },
             createdAtMs = now,
             updatedAtMs = now,
         )
@@ -209,7 +211,13 @@ class LibraryRepository(
         val carnetDir = File(carnetsRoot, carnetId)
         val dir = File(carnetDir, feuilletId)
         if (!dir.isDirectory) return null
-        val updated = readFeuilletMeta(dir).copy(
+        val current = readFeuilletMeta(dir)
+        val resizedPaper = current.physicalPaper?.let {
+            if (widthPx == current.widthPx && heightPx == current.heightPx) it
+            else if (widthPx > 0 && heightPx > 0) it.resized(widthPx, heightPx) else null
+        }
+        val updated = current.copy(
+            physicalPaper = resizedPaper,
             widthPx = widthPx.coerceAtLeast(0),
             heightPx = heightPx.coerceAtLeast(0),
             updatedAtMs = clockMs(),
@@ -385,6 +393,10 @@ class LibraryRepository(
             branchName = branch?.take(60),
             paperGrain = source.meta.paperGrain,
             paperTexture = source.meta.paperTexture,
+            physicalPaper = source.meta.physicalPaper?.let {
+                if (width == source.meta.widthPx && height == source.meta.heightPx) it
+                else if (width > 0 && height > 0) it.resized(width, height) else null
+            },
         )
         FeuilletEntry(from.carnetId, meta, dir, File(dir, THUMB_FILE))
     }
@@ -614,6 +626,12 @@ class LibraryRepository(
             traceSheetId = (map?.get("traceSheetId") as? String)?.takeIf { it.isNotBlank() && it != feuilletDir.name },
             traceOpacity = ((map?.get("traceOpacity") as? Number)?.toFloat() ?: 0.35f).coerceIn(0.05f, 1f),
             workspaceMode = fr.pilmil.esquisse.atelier.WorkspaceMode.fromStorage(map?.get("workspaceMode") as? String),
+            physicalPaper = (map?.get("physicalPaper") as? Map<*, *>)?.let { raw ->
+                val w = (raw["widthMm"] as? Number)?.toDouble() ?: return@let null
+                val h = (raw["heightMm"] as? Number)?.toDouble() ?: return@let null
+                val dpi = (raw["dpi"] as? Number)?.toInt() ?: return@let null
+                fr.pilmil.esquisse.engine.PaperFormat(w, h, dpi).takeIf { it.pixels() == (widthPx to heightPx) }
+            },
         )
     }
 
@@ -719,6 +737,7 @@ class LibraryRepository(
                 "createdAtMs" to meta.createdAtMs,
                 "updatedAtMs" to meta.updatedAtMs,
             ).apply {
+                meta.physicalPaper?.let { put("physicalPaper", mapOf("widthMm" to it.widthMm, "heightMm" to it.heightMm, "dpi" to it.dpi)) }
                 meta.view?.let { putAll(it.toJsonFields()) }
                 meta.reference?.let { putAll(it.toJsonFields()) }
                 if (meta.importedBase) put("importedBase", true)

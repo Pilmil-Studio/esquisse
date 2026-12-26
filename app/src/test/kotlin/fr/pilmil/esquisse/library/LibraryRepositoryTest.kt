@@ -15,6 +15,23 @@ class LibraryRepositoryTest {
     val tempFolder = TemporaryFolder()
 
     @Test
+    fun paperMetadataSurvivesReopeningDuplicationAndVariant() {
+        val repo = LibraryRepository(tempFolder.root)
+        val carnet = repo.createCarnet("Carnet")
+        val paper = fr.pilmil.esquisse.engine.PaperFormat(210.0, 297.0, 200)
+        val sheet = repo.createFeuillet(carnet.meta.id, "A4", widthPx = 1654, heightPx = 2339, physicalPaper = paper)!!
+        assertEquals(paper, repo.readFeuilletMeta(sheet.dir).physicalPaper)
+        assertEquals(paper, repo.duplicateFeuillet(carnet.meta.id, sheet.meta.id)!!.meta.physicalPaper)
+        val draft = repo.prepareVariant(sheet, "Variante", 1654, 2339, 0, "Variante")!!
+        assertEquals(paper, draft.meta.physicalPaper)
+        val changed = repo.updateFeuilletSize(carnet.meta.id, sheet.meta.id, 1000, 2000)!!
+        assertEquals(1000 to 2000, changed.physicalPaper!!.pixels())
+        assertEquals(changed.physicalPaper, repo.readFeuilletMeta(sheet.dir).physicalPaper)
+        val old = repo.createFeuillet(carnet.meta.id, "Ancien")!!
+        assertEquals(null, repo.readFeuilletMeta(old.dir).physicalPaper)
+    }
+
+    @Test
     fun animationTimingSurvivesClosingAndReopeningTheSheet() {
         val repo = LibraryRepository(tempFolder.root)
         val carnet = repo.createCarnet("Carnet")

@@ -141,6 +141,7 @@ fun GalleryScreen(
         gridType: GridType,
         widthPx: Int,
         heightPx: Int,
+        physicalPaper: PaperFormat?,
     ) -> Unit,
     onRenameFeuillet: (carnetId: String, feuilletId: String, newTitle: String) -> Unit,
     onUpdateFeuilletStyle: (
@@ -927,9 +928,9 @@ fun GalleryScreen(
             screenPortraitSize = defaultPortraitSize,
             budget = budget,
             onDismiss = { showCustomFeuilletDialog = false },
-            onConfirm = { title, paperArgb, gridType, w, h ->
+            onConfirm = { title, paperArgb, gridType, w, h, physicalPaper ->
                 showCustomFeuilletDialog = false
-                onCreateCustomFeuillet(activeCarnetId, title, paperArgb, gridType, w, h)
+                onCreateCustomFeuillet(activeCarnetId, title, paperArgb, gridType, w, h, physicalPaper)
             },
         )
     }
@@ -1522,6 +1523,7 @@ private fun CustomFeuilletDialog(
         gridType: GridType,
         widthPx: Int,
         heightPx: Int,
+        physicalPaper: PaperFormat?,
     ) -> Unit,
 ) {
     var title by remember { mutableStateOf(defaultTitle) }
@@ -1631,9 +1633,6 @@ private fun CustomFeuilletDialog(
                         )
                     }
                 }
-                if (printMode) {
-                    Text(stringResource(R.string.canvas_pdf_pending), color = EsquisseColors.StationeryMuted)
-                }
                 Text(
                     text = dimensions?.let { "${it.first} × ${it.second} px" } ?: stringResource(R.string.canvas_invalid),
                     color = EsquisseColors.StationeryInk,
@@ -1655,7 +1654,7 @@ private fun CustomFeuilletDialog(
             Button(
                 enabled = fits,
                 onClick = {
-                    dimensions?.let { onConfirm(title, paperArgb, gridType, it.first, it.second) }
+                    dimensions?.let { onConfirm(title, paperArgb, gridType, it.first, it.second, if (printMode) paper else null) }
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = EsquisseColors.StationeryInk,
