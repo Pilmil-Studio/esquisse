@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="innov_panel_title">Innovaciones del Taller</string>
+    <string name="innov_mirror_title">Espejo de taller</string>
+    <string name="innov_mirror_bw">B/N perceptivo</string>
+    <string name="innov_mirror_neg">Negativo</string>
+    <string name="innov_mirror_flip">Volteo rápido</string>
+    <string name="innov_mirror_grid_none">Sin cuadrícula de proporción</string>
+    <string name="innov_mirror_grid_thirds">Regla de los tercios</string>
+    <string name="innov_mirror_grid_golden">Proporción áurea</string>
+
+    <string name="innov_radial_title">Menú radial ciego</string>
+    <string name="innov_radial_hint">Toca un sector o desliza desde el centro sin apartar la vista del trazo.</string>
+    <string name="innov_radial_close">Cerrar menú radial</string>
+
+    <string name="innov_thumb_title">Miniatura en vivo</string>
+    <string name="innov_thumb_bw">Miniatura en B/N</string>
+    <string name="innov_thumb_desc">Vista previa de legibilidad en miniatura</string>
+
+    <string name="innov_study_title">Estudio cronometrado</string>
+    <string name="innov_study_pick_images">Elegir referencias locales</string>
+    <string name="innov_study_start">Iniciar estudio</string>
+    <string name="innov_study_pause">Pausa</string>
+    <string name="innov_study_resume">Reanudar</string>
+    <string name="innov_study_next">Siguiente pose</string>
+    <string name="innov_study_stop">Finalizar estudio</string>
+    <string name="innov_study_contact">Exportar hoja de contacto</string>
+    <string name="innov_study_pose_progress">Pose %1$d de %2$d — %3$ds restantes</string>
+
+    <string name="innov_comic_title">Viñetas y prueba de impresión</string>
+    <string name="innov_comic_ltr">Viñetas de izquierda a derecha</string>
+    <string name="innov_comic_manga">Manga (de derecha a izquierda)</string>
+    <string name="innov_comic_bleed">Mostrar corte y sangrado</string>
+    <string name="innov_comic_softproof">Vista previa de impresión suave</string>
+
+    <string name="innov_spectral_mix">Mezcla espectral de pigmentos</string>
+    <string name="innov_active_paper">Papel activo y goma maleable</string>
+    <string name="innov_dry_accum">Acumulación seca multipasada</string>
+    <string name="innov_impasto">Relieve empastado 2,5D</string>
+    <string name="innov_organic_symmetry">Simetría orgánica</string>
+    <string name="innov_gesture_guides">Guías inferidas del gesto</string>
+    <string name="innov_gap_fill">Relleno bajo trazo tolerante a huecos</string>
+    <string name="innov_palette_live">Paleta viva del lienzo</string>
+    <string name="innov_harmony_zorn">Zorn</string>
+    <string name="innov_harmony_triad">Tríada</string>
+    <string name="innov_harmony_comp">Complementaria</string>
+    <string name="innov_harmony_analog">Análoga</string>
+    <string name="innov_tandem_title">Tándem local (.esqpatch)</string>
+    <string name="innov_tandem_export">Exportar parche delta</string>
+    <string name="innov_tandem_import">Fusionar parche delta</string>
+    <string name="innov_camera_title">Timelapse de cámara fija</string>
+    <string name="innov_living_journal">Diario vivo no lineal</string>
+</resources>

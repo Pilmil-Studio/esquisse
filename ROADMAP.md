@@ -262,6 +262,31 @@ Reste à valider pour atteindre le niveau pro en usage réel :
 - [ ] **Fonctions différenciantes à coût réduit.** Étudier la comparaison en pelure d'oignon entre variantes ou étapes de frise, et le timelapse incrémental par tuiles sales lors de l'export MP4.
 - [ ] **Oracle CI de parité CPU / GLES / Metal.** Étendre les tests de parité existants (CPU/GLES Mesa et CPU/Metal XCTest) vers une comparaison automatisée de scènes de stress pixel à pixel à seuil strict.
 
+### Pistes d'innovation (Atelier & moteur)
+
+- [x] **1. Mélange pigmentaire spectral (Kubelka-Munk 4 bandes).** Modèle spectral 4 bandes implémenté et testé dans `engine/src/innovations/PigmentPhysics.*` (`SpectralMix::mixRgba`) ; raccordé aux options globales (`GlobalInnovationsDialog`).
+- [x] **2. Journal vivant & historique non linéaire (« Git du dessin »).** Opérations non destructives `JournalLivingOps` (restyle/retrait par `seq` et références de branches `ESQBR1`) testées dans `JournalWorkflowTest`.
+- [x] **3. Timelapse sans nausée (« caméra d'atelier ») & *process-book*.** Planification à cadrage fixe et extraction de palette `WorkshopCamera::planFixedFrame` testées en C++ et reliées au panneau Atelier.
+- [x] **4. Guides inférés du geste (sans menu de règles).** Détection de point de fuite et d'ellipse en perspective (`GestureGuideInference`) livrée et testée dans `:shared`.
+- [x] **5. Papier actif & gomme mie-de-pain physique.** Modulation par hauteur de grain (`ActivePaper::grainHeight`, `kneadedErase`, `capillaryBleed`) testée dans `PigmentPhysicsTest`.
+- [x] **6. Rétroviseur d'atelier (valeurs, négatif, miroir & proportions).** Bascule non destructive N&B, négatif (`InnovationsController.displayColorMatrix`), miroir rapide et grilles tiers/nombre d'or (`StudioProportionAndComicOverlay`).
+- [x] **7. Menu radial aveugle & couronne de pouce (« sans quitter la pointe »).** Hit-test directionnel à 8 secteurs (`BlindRadialHitTest`) et `BlindRadialOverlay` avec équivalent tactile en un appui.
+- [x] **8. Palette vivante extraite de la toile & harmonies contraintes.** Extraction dominante `InnovationsController.extractSwatchesFromBitmap` et harmonies Zorn, triade, complémentaire et analogue.
+- [x] **9. Calques de référence & remplissage « sous le trait » tolérant les brèches.** Fermeture morphologique des micro-brèches et débordement sous-pixel (`GapTolerantFloodFill`) testés dans `:shared`.
+- [x] **10. Brosses à accumulation sèche & grattage multi-passages.** Saturation progressive au temps de contact et grattage révélant le grain (`DryAccumulation::applyPass`) testés en C++.
+- [x] **11. Planches de bande dessinée & pré-contrôle d'impression doux hors ligne.** Générateur `ComicPanelLayout`, repères coupe/fond perdu et simulation douce papier mat (`displayColorMatrix`).
+- [x] **12. Relief d'empâtement 2,5D léger (*impasto* 1 octet/pixel).** Tuile avec élision uniforme (`ImpastoTile`) et ombrage directionnel Sobel (`ImpastoLighting`) testés dans `PigmentPhysicsTest`.
+- [x] **13. Atelier à deux hors ligne par patchs delta (`.esqpatch`).** Codec binaire `ESQPTCH1` et fusion déterministe (`TandemSession`) testés en C++ sans permission `INTERNET`.
+- [x] **14. Séances de croquis chronométrés (*modèle vivant* local).** Minuteur non piégeant `TimedStudyBanner` (validé en `de ×2`), références locales et planche contact (`buildContactSheet`).
+- [x] **15. Symétrie organique (anti-reflet mécanique).** Variation déterministe par branche (`OrganicSymmetry::branchVariation`) testée dans `JournalWorkflowTest`.
+- [x] **16. Vignette de lisibilité en direct (« timbre-poste »).** Aperçu flottant `LiveThumbnailPip` avec mode N&B optionnel.
+- [x] **17. Gomme d'intersection d'encrage *(façon Clip Studio Paint)*.** Coupe exacte du dépassement à l'intersection la plus proche (`InkIntersectionEraser`) testée dans `PcStudioToolsTest`.
+- [x] **18. Mode mosaïque plein écran en direct *(façon Krita Wrap-Around)*.** Génération des 9 décalages 3×3 (`WrapAroundPreview`) testée dans `:shared`.
+- [x] **19. Règles parallèles & lignes de vitesse en 1 geste *(façon PaintTool SAI / CSP)*.** Contraintes `RulerConstraints::snapParallel` et `snapRadial` testées dans `PcStudioToolsTest`.
+- [x] **20. Aide à l'ombrage par direction de lumière *(façon CSP Shading Assist)*.** Passe d'ombre directionnelle `ShadingAssist::computeShadowPass` testée dans `PcStudioToolsTest`.
+- [x] **21. Finition de pointe à la levée *(façon SAI / Lazy Nezumi)*.** Effilement progressif de fin de trait (`LiftOffTaper::applyTailTaper`) testé dans `PcStudioToolsTest`.
+- [x] **22. Mini-planche « PureRef » multi-références.** Gestionnaire multi-vignettes borné à 4 cartes (`MultiReferenceBoard`) testé dans `:shared`.
+
 ---
 
 ## Phase 7 — Portage iOS (KMP + Compose Multiplatform)

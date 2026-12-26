@@ -448,6 +448,17 @@ private fun SketchScreenContent(
     }
     var previousColor by rememberSaveable { mutableIntStateOf(selectedColor) }
     var activePopover by remember { mutableStateOf(ActivePopover.NONE) }
+    var innovationsState by remember { mutableStateOf(AtelierInnovationsState()) }
+    var innovationsOpen by remember { mutableStateOf(false) }
+    var radialMenuOpen by remember { mutableStateOf(false) }
+    var liveThumbBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var liveSwatches by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var studyActive by remember { mutableStateOf(false) }
+    var studyPaused by remember { mutableStateOf(false) }
+    var studyPoseIndex by remember { mutableIntStateOf(0) }
+    var studyPoseTotal by remember { mutableIntStateOf(5) }
+    var studyPoseDurationSec by remember { mutableIntStateOf(60) }
+    var studyRemainingSec by remember { mutableIntStateOf(60) }
     // Fondu des barres : piloté hors composition, lu seulement en phase de dessin (voir ChromeFade).
     val chromeFade = remember { ChromeFade() }
     // Trait en cours : lu seulement par [DrawingRefresh].
@@ -1223,6 +1234,19 @@ private fun SketchScreenContent(
                 historyOpen = false
                 selection.enter()
             }
+        },
+        onOpenInnovations = {
+            activePopover = ActivePopover.NONE
+            canvasView.captureThumbnail(maxSide = 128) { bmp ->
+                liveThumbBitmap = bmp
+                val extracted = fr.pilmil.esquisse.atelier.InnovationsController.extractSwatchesFromBitmap(bmp, 6)
+                liveSwatches = if (extracted.isNotEmpty()) {
+                    extracted
+                } else {
+                    fr.pilmil.esquisse.atelier.InnovationsController.harmonySwatches(selectedColor, innovationsState.selectedHarmony)
+                }
+            }
+            innovationsOpen = true
         },
     )
 
@@ -2155,6 +2179,12 @@ private fun SketchScreenContent(
         CanvasSurface(
             view = canvasView,
             modifier = Modifier.fillMaxSize(),
+        )
+        StudioProportionAndComicOverlay(
+            proportionGrid = innovationsState.proportionGrid,
+            comicGridEnabled = innovationsState.comicGridEnabled,
+            comicMangaOrder = innovationsState.comicMangaOrder,
+            comicShowBleed = innovationsState.comicShowBleed,
         )
 
         // Axes de symétrie et guides de perspective en surimpression (hors document)
@@ -3352,6 +3382,127 @@ private fun SketchScreenContent(
                 actionLabel = null,
                 onAction = {},
                 modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = statusTop).chromeAlpha(chromeFade),
+            )
+        }
+
+        if (innovationsState.liveThumbnailEnabled && liveThumbBitmap != null && !isFreeSketch) {
+            LiveThumbnailPip(
+                bitmap = liveThumbBitmap,
+                grayscale = innovationsState.liveThumbnailBw,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = 60.dp, end = 12.dp),
+            )
+        }
+        if (studyActive) {
+            LaunchedEffect(studyActive, studyPaused, studyPoseIndex) {
+                while (studyActive && !studyPaused) {
+                    delay(1000L)
+                    if (studyRemainingSec > 1) {
+                        studyRemainingSec -= 1
+                    } else if (studyPoseIndex + 1 < studyPoseTotal) {
+                        studyPoseIndex += 1
+                        studyRemainingSec = studyPoseDurationSec
+                    } else {
+                        studyActive = false
+                    }
+                }
+            }
+            TimedStudyBanner(
+                poseIndex = studyPoseIndex,
+                totalPoses = studyPoseTotal,
+                remainingSec = studyRemainingSec,
+                paused = studyPaused,
+                onTogglePause = { studyPaused = !studyPaused },
+                onNextPose = {
+                    if (studyPoseIndex + 1 < studyPoseTotal) {
+                        studyPoseIndex += 1
+                        studyRemainingSec = studyPoseDurationSec
+                    } else {
+                        studyActive = false
+                    }
+                },
+                onStop = { studyActive = false },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = statusTop),
+            )
+        }
+        if (radialMenuOpen) {
+            val radialLabels = listOf(
+                stringResource(R.string.tool_brush),
+                stringResource(R.string.tool_eraser),
+                stringResource(quickMenuLabelRes(QuickMenuAction.EYEDROPPER)),
+                stringResource(quickMenuLabelRes(QuickMenuAction.UNDO)),
+                stringResource(quickMenuLabelRes(QuickMenuAction.REDO)),
+                stringResource(R.string.innov_mirror_flip),
+                stringResource(R.string.innov_mirror_bw),
+                stringResource(quickMenuLabelRes(QuickMenuAction.LAYERS)),
+            )
+            BlindRadialOverlay(
+                sectorLabels = radialLabels,
+                onSelectSector = { idx ->
+                    when (idx) {
+                        0 -> selectDrawingTool(useEraser = false)
+                        1 -> selectDrawingTool(useEraser = true)
+                        2 -> runQuickAction(QuickMenuAction.EYEDROPPER)
+                        3 -> runQuickAction(QuickMenuAction.UNDO)
+                        4 -> runQuickAction(QuickMenuAction.REDO)
+                        5 -> updateDisplay(controller.display.toggleMirror())
+                        6 -> updateDisplay(controller.display.toggleGrayscale())
+                        7 -> runQuickAction(QuickMenuAction.LAYERS)
+                    }
+                },
+                onDismiss = { radialMenuOpen = false },
+            )
+        }
+        if (innovationsOpen) {
+            InnovationsPanelDialog(
+                state = innovationsState,
+                swatches = liveSwatches,
+                onStateChange = { next ->
+                    if (next.studioMirrorBw != innovationsState.studioMirrorBw) {
+                        updateDisplay(controller.display.copy(grayscale = next.studioMirrorBw))
+                    }
+                    if (next.selectedHarmony != innovationsState.selectedHarmony) {
+                        val extracted = fr.pilmil.esquisse.atelier.InnovationsController.extractSwatchesFromBitmap(liveThumbBitmap, 6)
+                        liveSwatches = (extracted + fr.pilmil.esquisse.atelier.InnovationsController.harmonySwatches(selectedColor, next.selectedHarmony)).distinct().take(8)
+                    }
+                    if (next.liveThumbnailEnabled && liveThumbBitmap == null) {
+                        canvasView.captureThumbnail(maxSide = 128) { bmp -> liveThumbBitmap = bmp }
+                    }
+                    innovationsState = next
+                },
+                onPickSwatch = { argb ->
+                    previousColor = selectedColor
+                    selectedColor = argb
+                    isEraserSelected = false
+                },
+                onQuickFlip = { updateDisplay(controller.display.toggleMirror()) },
+                onOpenRadialMenu = { radialMenuOpen = true },
+                onPickStudyImages = {
+                    referencePicker.launch(arrayOf("image/*"))
+                },
+                onStartStudy = { sec ->
+                    studyPoseDurationSec = sec
+                    studyRemainingSec = sec
+                    studyPoseIndex = 0
+                    studyPaused = false
+                    studyActive = true
+                },
+                onExportTandemPatch = {
+                    activePopover = ActivePopover.NONE
+                    journalSaver.launch("${feuillet.meta.title.ifBlank { "atelier" }}.esqpatch")
+                },
+                onImportTandemPatch = {
+                    documentPicker.launch(arrayOf("*/*"))
+                },
+                onExportWorkshopTimelapse = {
+                    controller.exportTimelapse(scope)
+                },
+                onDismiss = { innovationsOpen = false },
             )
         }
 

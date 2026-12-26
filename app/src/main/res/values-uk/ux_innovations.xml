@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="innov_panel_title">Інновації Майстерні</string>
+    <string name="innov_mirror_title">Дзеркало майстерні</string>
+    <string name="innov_mirror_bw">Перцептивне Ч/Б</string>
+    <string name="innov_mirror_neg">Негатив</string>
+    <string name="innov_mirror_flip">Швидке віддзеркалення</string>
+    <string name="innov_mirror_grid_none">Без сітки пропорцій</string>
+    <string name="innov_mirror_grid_thirds">Правило третин</string>
+    <string name="innov_mirror_grid_golden">Золотий перетин</string>
+
+    <string name="innov_radial_title">Сліпе радіальне меню</string>
+    <string name="innov_radial_hint">Торкніться сектора або проведіть від центру, не відриваючи погляду від штриха.</string>
+    <string name="innov_radial_close">Закрити радіальне меню</string>
+
+    <string name="innov_thumb_title">Жива мініатюра</string>
+    <string name="innov_thumb_bw">Ч/Б мініатюра</string>
+    <string name="innov_thumb_desc">Попередній перегляд читабельності у малому форматі</string>
+
+    <string name="innov_study_title">Начерки з таймером</string>
+    <string name="innov_study_pick_images">Вибрати локальні референси</string>
+    <string name="innov_study_start">Почати сеанс</string>
+    <string name="innov_study_pause">Пауза</string>
+    <string name="innov_study_resume">Продовжити</string>
+    <string name="innov_study_next">Наступна поза</string>
+    <string name="innov_study_stop">Завершити</string>
+    <string name="innov_study_contact">Експортувати контактний лист</string>
+    <string name="innov_study_pose_progress">Поза %1$d з %2$d — лишилося %3$dс</string>
+
+    <string name="innov_comic_title">Комікс-сітка та кольоропроба</string>
+    <string name="innov_comic_ltr">Кадри зліва направо</string>
+    <string name="innov_comic_manga">Манґа (справа наліво)</string>
+    <string name="innov_comic_bleed">Показати обріз та виліт</string>
+    <string name="innov_comic_softproof">М\'яка проба друку</string>
+
+    <string name="innov_spectral_mix">Спектральне змішування пігментів</string>
+    <string name="innov_active_paper">Активний папір і клячка</string>
+    <string name="innov_dry_accum">Сухе багатошарове насичення</string>
+    <string name="innov_impasto">Рельєф імпасто 2,5D</string>
+    <string name="innov_organic_symmetry">Органічна симетрія</string>
+    <string name="innov_gesture_guides">Напрямні з жесту</string>
+    <string name="innov_gap_fill">Заливка під контур із допуском проміжків</string>
+    <string name="innov_palette_live">Жива палітра полотна</string>
+    <string name="innov_harmony_zorn">Цорн</string>
+    <string name="innov_harmony_triad">Тріада</string>
+    <string name="innov_harmony_comp">Комплементарна</string>
+    <string name="innov_harmony_analog">Аналогова</string>
+    <string name="innov_tandem_title">Локальний тандем (.esqpatch)</string>
+    <string name="innov_tandem_export">Експортувати дельта-патч</string>
+    <string name="innov_tandem_import">Об\'єднати дельта-патч</string>
+    <string name="innov_camera_title">Таймлапс із фіксованої камери</string>
+    <string name="innov_living_journal">Нелінійний живий журнал</string>
+</resources>

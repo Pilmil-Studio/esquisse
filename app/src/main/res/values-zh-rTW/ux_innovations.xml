@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="innov_panel_title">工坊創新功能</string>
+    <string name="innov_mirror_title">工坊鏡像檢查</string>
+    <string name="innov_mirror_bw">感知黑白</string>
+    <string name="innov_mirror_neg">負片反相</string>
+    <string name="innov_mirror_flip">快速翻轉</string>
+    <string name="innov_mirror_grid_none">無比例格線</string>
+    <string name="innov_mirror_grid_thirds">三分法格線</string>
+    <string name="innov_mirror_grid_golden">黃金比例</string>
+
+    <string name="innov_radial_title">盲操作輪盤選單</string>
+    <string name="innov_radial_hint">視線不離筆觸，點擊扇區或從中心滑動。</string>
+    <string name="innov_radial_close">關閉輪盤選單</string>
+
+    <string name="innov_thumb_title">即時縮圖</string>
+    <string name="innov_thumb_bw">黑白縮圖</string>
+    <string name="innov_thumb_desc">郵票尺寸即時可讀性預覽</string>
+
+    <string name="innov_study_title">限時速寫練習</string>
+    <string name="innov_study_pick_images">選擇本機參考圖</string>
+    <string name="innov_study_start">開始練習</string>
+    <string name="innov_study_pause">暫停</string>
+    <string name="innov_study_resume">繼續</string>
+    <string name="innov_study_next">下一張</string>
+    <string name="innov_study_stop">結束練習</string>
+    <string name="innov_study_contact">匯出縮圖總覽</string>
+    <string name="innov_study_pose_progress">第 %1$d / %2$d 組 — 剩餘 %3$d秒</string>
+
+    <string name="innov_comic_title">漫畫分格與印刷軟打樣</string>
+    <string name="innov_comic_ltr">由左至右分格</string>
+    <string name="innov_comic_manga">日漫（由右至左）</string>
+    <string name="innov_comic_bleed">顯示裁切與出血線</string>
+    <string name="innov_comic_softproof">印刷紙張軟打樣</string>
+
+    <string name="innov_spectral_mix">光譜顏料混色</string>
+    <string name="innov_active_paper">活性紙紋與軟橡皮擦</string>
+    <string name="innov_dry_accum">乾筆多次疊色</string>
+    <string name="innov_impasto">2.5D 厚塗肌理</string>
+    <string name="innov_organic_symmetry">自然手繪對稱</string>
+    <string name="innov_gesture_guides">手勢推斷輔助線</string>
+    <string name="innov_gap_fill">線稿下容錯閉合填色</string>
+    <string name="innov_palette_live">畫布即時提取色板</string>
+    <string name="innov_harmony_zorn">佐恩四色</string>
+    <string name="innov_harmony_triad">三色組</string>
+    <string name="innov_harmony_comp">互補色</string>
+    <string name="innov_harmony_analog">鄰近色</string>
+    <string name="innov_tandem_title">本機雙人協作 (.esqpatch)</string>
+    <string name="innov_tandem_export">匯出增量修補檔</string>
+    <string name="innov_tandem_import">合併增量修補檔</string>
+    <string name="innov_camera_title">固定機位縮時攝影</string>
+    <string name="innov_living_journal">非線性即時歷史</string>
+</resources>

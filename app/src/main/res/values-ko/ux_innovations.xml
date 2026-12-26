@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="innov_panel_title">아틀리에 혁신 기능</string>
+    <string name="innov_mirror_title">스튜디오 거울</string>
+    <string name="innov_mirror_bw">지각적 흑백</string>
+    <string name="innov_mirror_neg">네거티브</string>
+    <string name="innov_mirror_flip">빠른 좌우 반전</string>
+    <string name="innov_mirror_grid_none">비율 격자 없음</string>
+    <string name="innov_mirror_grid_thirds">삼분할 법칙</string>
+    <string name="innov_mirror_grid_golden">황금비</string>
+
+    <string name="innov_radial_title">블라인드 방사형 메뉴</string>
+    <string name="innov_radial_hint">선을 놓지 않고 중앙에서 밀거나 섹터를 탭하세요.</string>
+    <string name="innov_radial_close">방사형 메뉴 닫기</string>
+
+    <string name="innov_thumb_title">실시간 썸네일</string>
+    <string name="innov_thumb_bw">흑백 썸네일</string>
+    <string name="innov_thumb_desc">실시간 우표 크기 가독성 미리보기</string>
+
+    <string name="innov_study_title">타이머 크로키</string>
+    <string name="innov_study_pick_images">로컬 참고 이미지 선택</string>
+    <string name="innov_study_start">크로키 시작</string>
+    <string name="innov_study_pause">일시정지</string>
+    <string name="innov_study_resume">계속</string>
+    <string name="innov_study_next">다음 포즈</string>
+    <string name="innov_study_stop">종료</string>
+    <string name="innov_study_contact">밀착 인화지 내보내기</string>
+    <string name="innov_study_pose_progress">포즈 %1$d / %2$d — %3$d초 남음</string>
+
+    <string name="innov_comic_title">만화 컷 &amp; 인쇄 교정</string>
+    <string name="innov_comic_ltr">왼쪽에서 오른쪽 패널</string>
+    <string name="innov_comic_manga">만화 (오른쪽에서 왼쪽)</string>
+    <string name="innov_comic_bleed">재단 및 도련 표시</string>
+    <string name="innov_comic_softproof">소프트프루프 인쇄 미리보기</string>
+
+    <string name="innov_spectral_mix">스펙트럼 안료 혼색</string>
+    <string name="innov_active_paper">활성 종이 &amp; 떡지우개</string>
+    <string name="innov_dry_accum">건식 다중 누적</string>
+    <string name="innov_impasto">2.5D 임파스토 질감</string>
+    <string name="innov_organic_symmetry">유기적 대칭</string>
+    <string name="innov_gesture_guides">제스처 추론 가이드</string>
+    <string name="innov_gap_fill">선화 아래 틈새 보정 채우기</string>
+    <string name="innov_palette_live">실시간 캔버스 팔레트</string>
+    <string name="innov_harmony_zorn">존</string>
+    <string name="innov_harmony_triad">삼색조</string>
+    <string name="innov_harmony_comp">보색</string>
+    <string name="innov_harmony_analog">유사색</string>
+    <string name="innov_tandem_title">로컬 협업 (.esqpatch)</string>
+    <string name="innov_tandem_export">델타 패치 내보내기</string>
+    <string name="innov_tandem_import">델타 패치 병합</string>
+    <string name="innov_camera_title">고정 카메라 타임랩스</string>
+    <string name="innov_living_journal">비선형 라이브 기록</string>
+</resources>

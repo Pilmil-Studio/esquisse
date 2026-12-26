@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="innov_panel_title">Atelier innovations</string>
+    <string name="innov_mirror_title">Studio mirror</string>
+    <string name="innov_mirror_bw">Perceptual B&amp;W</string>
+    <string name="innov_mirror_neg">Negative</string>
+    <string name="innov_mirror_flip">Quick flip</string>
+    <string name="innov_mirror_grid_none">No proportion grid</string>
+    <string name="innov_mirror_grid_thirds">Rule of thirds</string>
+    <string name="innov_mirror_grid_golden">Golden ratio</string>
+
+    <string name="innov_radial_title">Blind radial menu</string>
+    <string name="innov_radial_hint">Tap a sector or slide from center without leaving the stroke.</string>
+    <string name="innov_radial_close">Close radial menu</string>
+
+    <string name="innov_thumb_title">Live thumbnail</string>
+    <string name="innov_thumb_bw">B&amp;W thumbnail</string>
+    <string name="innov_thumb_desc">Live postage-stamp readability preview</string>
+
+    <string name="innov_study_title">Timed figure study</string>
+    <string name="innov_study_pick_images">Pick local references</string>
+    <string name="innov_study_start">Start study</string>
+    <string name="innov_study_pause">Pause</string>
+    <string name="innov_study_resume">Resume</string>
+    <string name="innov_study_next">Next pose</string>
+    <string name="innov_study_stop">End study</string>
+    <string name="innov_study_contact">Export contact sheet</string>
+    <string name="innov_study_pose_progress">Pose %1$d of %2$d — %3$ds left</string>
+
+    <string name="innov_comic_title">Comic layout &amp; soft-proof</string>
+    <string name="innov_comic_ltr">Left-to-right panels</string>
+    <string name="innov_comic_manga">Manga (right-to-left)</string>
+    <string name="innov_comic_bleed">Show trim &amp; bleed marks</string>
+    <string name="innov_comic_softproof">Soft-proof print preview</string>
+
+    <string name="innov_spectral_mix">Spectral pigment mix</string>
+    <string name="innov_active_paper">Active paper &amp; kneaded eraser</string>
+    <string name="innov_dry_accum">Dry multi-pass accumulation</string>
+    <string name="innov_impasto">2.5D impasto relief</string>
+    <string name="innov_organic_symmetry">Organic symmetry</string>
+    <string name="innov_gesture_guides">Gesture-inferred guides</string>
+    <string name="innov_gap_fill">Gap-tolerant fill under lineart</string>
+    <string name="innov_palette_live">Live canvas palette</string>
+    <string name="innov_harmony_zorn">Zorn</string>
+    <string name="innov_harmony_triad">Triad</string>
+    <string name="innov_harmony_comp">Complementary</string>
+    <string name="innov_harmony_analog">Analogous</string>
+    <string name="innov_tandem_title">Local tandem (.esqpatch)</string>
+    <string name="innov_tandem_export">Export delta patch</string>
+    <string name="innov_tandem_import">Merge delta patch</string>
+    <string name="innov_camera_title">Fixed workshop camera timelapse</string>
+    <string name="innov_living_journal">Non-linear living journal</string>
+</resources>
