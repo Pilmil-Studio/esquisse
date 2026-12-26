@@ -23,6 +23,7 @@ import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.engine.EsquisseEngine
 import fr.pilmil.esquisse.engine.HistoryMarker
 import fr.pilmil.esquisse.engine.ImportedPaper
+import fr.pilmil.esquisse.engine.ProvenanceSummary
 import fr.pilmil.esquisse.engine.RamTier
 import fr.pilmil.esquisse.export.BandSource
 import fr.pilmil.esquisse.export.ExportPaper
@@ -130,6 +131,8 @@ class AtelierController(
         private set
     var pendingExport by mutableStateOf<PendingExport?>(null)
         private set
+    var provenanceSummary by mutableStateOf<ProvenanceSummary?>(null)
+        private set
 
     /** Message court affiché par l'écran (toast). */
     var onMessage: (String) -> Unit = {}
@@ -235,6 +238,13 @@ class AtelierController(
         view.runOnEngine(redraw = true, block = setup)
         followDeviceClass()
         refreshLayers()
+        refreshProvenanceSummary()
+    }
+
+    fun refreshProvenanceSummary() {
+        view.readProvenanceSummary { summary ->
+            provenanceSummary = summary
+        }
     }
 
     fun applyDisplay(options: DisplayOptions) {

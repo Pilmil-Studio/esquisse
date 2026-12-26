@@ -795,6 +795,162 @@ class EsquisseEngine(
         return TextLayerInfo(f[0], f[1], f[2], f[3], n[0], n[1], cString(font), cString(text))
     }
 
+    // ---- Authenticité hors ligne (Lot P2A) ----
+
+    /** Renseigne les drapeaux matériels/OS avant `strokeBegin` ou complète la durée monotone avant `strokeEnd`. */
+    fun provenanceSetStrokeInputMeta(
+        inputSourceFlags: Int,
+        monoDurationMs: Long = 0L,
+        interStrokePauseMs: Long = 0L,
+    ): Int = callInt {
+        nativeProvenanceSetStrokeInputMeta(it, inputSourceFlags and 0xFF, monoDurationMs, interStrokePauseMs)
+    }
+
+    /** Enregistre une ouverture (`1`) ou fermeture (`2`) de session hors tracé. */
+    fun provenanceRecordSession(
+        event: Int,
+        activeSessionMs: Long,
+        wallUtcEpochS: Long,
+        engineVersion: String? = null,
+        platform: String? = null,
+    ): Int = callInt {
+        nativeProvenanceRecordSession(it, event, activeSessionMs, wallUtcEpochS, engineVersion, platform)
+    }
+
+    /** Snapshot léger des compteurs de provenance du document ouvert (`null` si erreur). */
+    fun provenanceGetSummary(): ProvenanceSummary? {
+        assertGlThread()
+        val h = handle
+        if (h == 0L) return null
+        val longs = LongArray(36)
+        val bytes = ByteArray(101)
+        val rc = nativeProvenanceGetSummary(h, longs, bytes)
+        if (rc != EsquisseConstants.ES_OK) return null
+        val docId = cString(bytes.copyOfRange(0, 37))
+        val initialHash = bytes.copyOfRange(37, 69)
+        val chainHead = bytes.copyOfRange(69, 101)
+        return ProvenanceSummary(
+            state = longs[0].toInt(),
+            genesisMode = longs[1].toInt(),
+            documentId = docId,
+            initialStateSha256 = initialHash,
+            chainHeadSha256 = chainHead,
+            lastSeq = longs[2],
+            recordCount = longs[3],
+            createdUtcEpochS = longs[4],
+            sessionCount = longs[5],
+            activeDrawDurationMs = longs[6],
+            strokeCount = longs[7],
+            cancelledStrokeCount = longs[8],
+            totalSampleCount = longs[9],
+            undoCount = longs[10],
+            redoCount = longs[11],
+            fillCount = longs[12],
+            transformCount = longs[13],
+            adjustCount = longs[14],
+            strokesByInput = longArrayOf(longs[15], longs[16], longs[17], longs[18], longs[19]),
+            samplesWithHardwarePressure = longs[20],
+            samplesWithTilt = longs[21],
+            osVerifiedEventCount = longs[22],
+            accessibilityGeneratedCount = longs[23],
+            obscuredWindowCount = longs[24],
+            pressureMeanMilli = longs[25],
+            pressureStddevMilli = longs[26],
+            speedMeanPxS = longs[27],
+            speedStddevPxS = longs[28],
+            pauseP50Ms = longs[29],
+            pauseP90Ms = longs[30],
+            cancelledRateBps = longs[31],
+            importRecordCount = longs[32],
+            selectiveUndoCount = longs[33],
+            forkLayerCount = longs[34],
+            textRecordCount = longs[35],
+        )
+    }
+
+    /** Prépare les octets UTF-8 canoniques de `manifest.json` prêts à signer. */
+    fun provenancePrepareManifest(
+        engineVersion: String?,
+        platform: String?,
+        withPaper: Boolean,
+        paperTextureCode: Int,
+        canonicalPixelsSha256: ByteArray,
+        phash64: Long,
+        dhash64: Long,
+        artifactFormat: String,
+        artifactSha256: ByteArray,
+        oraEntriesSha256: ByteArray? = null,
+        sealedUtcEpochS: Long = System.currentTimeMillis() / 1000L,
+    ): ProvenanceManifestResult {
+        assertGlThread()
+        val h = handle
+        if (h == 0L) return ProvenanceManifestResult(EsquisseConstants.ES_ERR_STATE, null)
+        val status = IntArray(1)
+        val bytes = nativeProvenancePrepareManifest(
+            handle = h,
+            engineVersion = engineVersion,
+            platform = platform,
+            withPaper = if (withPaper) 1 else 0,
+            paperTextureCode = paperTextureCode,
+            canonicalPixelsSha256 = canonicalPixelsSha256,
+            phash64 = phash64,
+            dhash64 = dhash64,
+            artifactFormat = artifactFormat,
+            artifactSha256 = artifactSha256,
+            hasOraEntries = if (oraEntriesSha256 != null) 1 else 0,
+            oraEntriesSha256 = oraEntriesSha256,
+            sealedUtcEpochS = sealedUtcEpochS,
+            outStatus = status,
+        )
+        return ProvenanceManifestResult(status[0], bytes)
+    }
+
+    /** Exporte un PNG signé en une seule passe (chunk `esQp` + XMP optionnel). */
+    fun exportPngWithProvenance(
+        path: String,
+        engineVersion: String?,
+        platform: String?,
+        withPaper: Boolean,
+        paperTextureCode: Int,
+        embedXmp: Boolean,
+        sealedUtcEpochS: Long,
+        signer: ProvenanceManifestSigner,
+    ): Int = callInt {
+        nativeExportPngWithProvenance(
+            handle = it,
+            path = path,
+            engineVersion = engineVersion,
+            platform = platform,
+            withPaper = if (withPaper) 1 else 0,
+            paperTextureCode = paperTextureCode,
+            embedXmp = if (embedXmp) 1 else 0,
+            sealedUtcEpochS = sealedUtcEpochS,
+            signer = signer,
+        )
+    }
+
+    /** Exporte une archive ORA signée (`META-INF/esquisse-proof.json`). */
+    fun exportOraWithProvenance(
+        path: String,
+        engineVersion: String?,
+        platform: String?,
+        withPaper: Boolean,
+        paperTextureCode: Int,
+        sealedUtcEpochS: Long,
+        signer: ProvenanceManifestSigner,
+    ): Int = callInt {
+        nativeExportOraWithProvenance(
+            handle = it,
+            path = path,
+            engineVersion = engineVersion,
+            platform = platform,
+            withPaper = if (withPaper) 1 else 0,
+            paperTextureCode = paperTextureCode,
+            sealedUtcEpochS = sealedUtcEpochS,
+            signer = signer,
+        )
+    }
+
     private fun textFloats(i: TextLayerInfo) = floatArrayOf(i.x, i.y, i.fontPx, i.angleDeg)
     private fun textInts(i: TextLayerInfo) = intArrayOf(i.argb, i.align)
 
@@ -1314,10 +1470,97 @@ class EsquisseEngine(
     private external fun nativeTimelapseClose(handle: Long)
     private external fun nativeHistoryPreviewEnd(handle: Long)
     private external fun nativeIdle(handle: Long, budgetUs: Int): Int
+    private external fun nativeProvenanceSetStrokeInputMeta(
+        handle: Long,
+        inputSourceFlags: Int,
+        monoDurationMs: Long,
+        interStrokePauseMs: Long,
+    ): Int
+
+    private external fun nativeProvenanceRecordSession(
+        handle: Long,
+        event: Int,
+        activeSessionMs: Long,
+        wallUtcEpochS: Long,
+        engineVersion: String?,
+        platform: String?,
+    ): Int
+
+    private external fun nativeProvenanceGetSummary(
+        handle: Long,
+        outLongs: LongArray,
+        outBytes: ByteArray,
+    ): Int
+
+    private external fun nativeProvenancePrepareManifest(
+        handle: Long,
+        engineVersion: String?,
+        platform: String?,
+        withPaper: Int,
+        paperTextureCode: Int,
+        canonicalPixelsSha256: ByteArray,
+        phash64: Long,
+        dhash64: Long,
+        artifactFormat: String,
+        artifactSha256: ByteArray,
+        hasOraEntries: Int,
+        oraEntriesSha256: ByteArray?,
+        sealedUtcEpochS: Long,
+        outStatus: IntArray,
+    ): ByteArray?
+
+    private external fun nativeExportPngWithProvenance(
+        handle: Long,
+        path: String,
+        engineVersion: String?,
+        platform: String?,
+        withPaper: Int,
+        paperTextureCode: Int,
+        embedXmp: Int,
+        sealedUtcEpochS: Long,
+        signer: ProvenanceManifestSigner,
+    ): Int
+
+    private external fun nativeExportOraWithProvenance(
+        handle: Long,
+        path: String,
+        engineVersion: String?,
+        platform: String?,
+        withPaper: Int,
+        paperTextureCode: Int,
+        sealedUtcEpochS: Long,
+        signer: ProvenanceManifestSigner,
+    ): Int
 
     companion object {
         /** Taille du tableau rempli par `nativeNodeGet`. */
         private const val NODE_INT_COUNT = 12
+
+        const val PROVENANCE_LEGACY_UNCHAINED = 0
+        const val PROVENANCE_CHAINED = 1
+        const val PROVENANCE_SESSION_OPEN = 1
+        const val PROVENANCE_SESSION_CLOSE = 2
+
+        const val REPLAY_VERIFIED_FULL = 0
+        const val REPLAY_VERIFIED_TOLERANCE = 1
+        const val REPLAY_ERR_INVALID_JOURNAL = 2
+        const val REPLAY_ERR_CHAIN_MISMATCH = 3
+        const val REPLAY_ERR_STATS_MISMATCH = 4
+        const val REPLAY_ERR_PIXELS_MISMATCH = 5
+        const val REPLAY_ERR_IO = 6
+        const val REPLAY_ERR_UNSUPPORTED = 7
+
+        const val RECEIPT_UNKNOWN = 0
+        const val RECEIPT_RFC3161 = 1
+        const val RECEIPT_OPENTIMESTAMPS = 2
+
+        const val RECEIPT_STATUS_VALID = 0
+        const val RECEIPT_STATUS_UNKNOWN_FORMAT = 1
+        const val RECEIPT_STATUS_MALFORMED = 2
+        const val RECEIPT_STATUS_UNSUPPORTED_VERSION = 3
+        const val RECEIPT_STATUS_UNSUPPORTED_ALGORITHM = 4
+        const val RECEIPT_STATUS_DIGEST_MISMATCH = 5
+        const val RECEIPT_STATUS_REFUSED = 6
 
         init {
             System.loadLibrary("esquisse")
@@ -1325,11 +1568,243 @@ class EsquisseEngine(
     }
 }
 
+/** Callback appelé par le moteur C++ lors de l'export PNG/ORA signé. */
+fun interface ProvenanceManifestSigner {
+    fun signManifest(manifestUtf8: ByteArray): ByteArray?
+}
+
+data class ProvenanceManifestResult(
+    val rc: Int,
+    val manifestBytes: ByteArray?,
+)
+
+data class ProvenanceSummary(
+    val state: Int,
+    val genesisMode: Int,
+    val documentId: String,
+    val initialStateSha256: ByteArray,
+    val chainHeadSha256: ByteArray,
+    val lastSeq: Long,
+    val recordCount: Long,
+    val createdUtcEpochS: Long,
+    val sessionCount: Long,
+    val activeDrawDurationMs: Long,
+    val strokeCount: Long,
+    val cancelledStrokeCount: Long,
+    val totalSampleCount: Long,
+    val undoCount: Long,
+    val redoCount: Long,
+    val fillCount: Long,
+    val transformCount: Long,
+    val adjustCount: Long,
+    val strokesByInput: LongArray,
+    val samplesWithHardwarePressure: Long,
+    val samplesWithTilt: Long,
+    val osVerifiedEventCount: Long,
+    val accessibilityGeneratedCount: Long,
+    val obscuredWindowCount: Long,
+    val pressureMeanMilli: Long,
+    val pressureStddevMilli: Long,
+    val speedMeanPxS: Long,
+    val speedStddevPxS: Long,
+    val pauseP50Ms: Long,
+    val pauseP90Ms: Long,
+    val cancelledRateBps: Long,
+    val importRecordCount: Long,
+    val selectiveUndoCount: Long,
+    val forkLayerCount: Long,
+    val textRecordCount: Long,
+) {
+    val isChained: Boolean get() = state == EsquisseEngine.PROVENANCE_CHAINED
+}
+
+data class NativeReceiptInspection(
+    val rc: Int,
+    val kind: Int,
+    val status: Int,
+    val hasGenTime: Boolean,
+    val genTimeEpochS: Long,
+    val genTimeUtc: String,
+)
+
+data class NativeReplayResult(
+    val rc: Int,
+    val verdict: Int,
+    val canvasWidth: Int,
+    val canvasHeight: Int,
+    val replayedLastSeq: Long,
+    val replayedRecordCount: Long,
+    val replayedStrokeCount: Long,
+    val replayedTotalSampleCount: Long,
+    val replayedChainHeadSha256: ByteArray,
+    val replayedPixelsSha256: ByteArray,
+    val replayedPhash64: Long,
+    val replayedDhash64: Long,
+    val phashDistance: Int,
+    val dhashDistance: Int,
+    val maxChannelDiff: Int,
+)
+
 /** Fonctions du moteur qui n'ont pas besoin d'un document ouvert. */
 object EsquisseFiles {
     init {
         System.loadLibrary("esquisse")
     }
+
+    /** Construit une requête RFC 3161 (.tsq) pour un digest SHA-256 de 32 octets et un nonce de 8 octets. */
+    fun provenanceBuildTsq(digest32: ByteArray, nonce8: ByteArray): ByteArray? {
+        if (digest32.size != 32 || nonce8.size != 8) return null
+        val status = IntArray(1)
+        return nativeProvenanceBuildTsq(digest32, nonce8, status)
+    }
+
+    /** Inspecte localement un reçu `.tsr` ou `.ots` vis-à-vis de `expectedDigest32`. */
+    fun provenanceInspectReceipt(bytes: ByteArray, expectedDigest32: ByteArray): NativeReceiptInspection {
+        if (bytes.isEmpty() || expectedDigest32.size != 32) {
+            return NativeReceiptInspection(
+                rc = EsquisseConstants.ES_ERR_ARGUMENT,
+                kind = EsquisseEngine.RECEIPT_UNKNOWN,
+                status = EsquisseEngine.RECEIPT_STATUS_MALFORMED,
+                hasGenTime = false,
+                genTimeEpochS = 0L,
+                genTimeUtc = "",
+            )
+        }
+        val longs = LongArray(4)
+        val genUtc = ByteArray(21)
+        val rc = nativeProvenanceInspectReceipt(bytes, expectedDigest32, longs, genUtc)
+        val end = genUtc.indexOf(0).let { if (it < 0) genUtc.size else it }
+        return NativeReceiptInspection(
+            rc = rc,
+            kind = longs[0].toInt(),
+            status = longs[1].toInt(),
+            hasGenTime = longs[2] != 0L,
+            genTimeEpochS = longs[3],
+            genTimeUtc = String(genUtc, 0, end, Charsets.UTF_8),
+        )
+    }
+
+    fun provenanceInspectPng(path: String): Pair<Int, String?> {
+        val status = IntArray(1)
+        val bytes = nativeProvenanceInspectPng(path, status)
+        return status[0] to bytes?.toString(Charsets.UTF_8)
+    }
+
+    fun provenanceInspectOra(path: String): Pair<Int, String?> {
+        val status = IntArray(1)
+        val bytes = nativeProvenanceInspectOra(path, status)
+        return status[0] to bytes?.toString(Charsets.UTF_8)
+    }
+
+    fun provenanceReplayVerify(
+        journalPath: String,
+        assetsDir: String? = null,
+        tempWorkDir: String? = null,
+        canvasW: Int = 0,
+        canvasH: Int = 0,
+        withPaper: Boolean = true,
+        paperTintArgb: Int = 0xFFF7F4EE.toInt(),
+        paperGrain: Float = 0.03f,
+        expectedChainHeadSha256: ByteArray? = null,
+        expectedPixelsSha256: ByteArray? = null,
+        expectedPhash64: Long? = null,
+        expectedDhash64: Long? = null,
+        maxPhashDist: Int = 0,
+        maxDhashDist: Int = 0,
+        expectedStrokeCount: Long? = null,
+        expectedTotalSampleCount: Long? = null,
+        expectedLastSeq: Long? = null,
+        referencePngPath: String? = null,
+    ): NativeReplayResult {
+        val longs = LongArray(12)
+        val bytes = ByteArray(64)
+        val hasPhash = expectedPhash64 != null && expectedDhash64 != null
+        val hasCounts = expectedStrokeCount != null && expectedTotalSampleCount != null && expectedLastSeq != null
+        val rc = nativeProvenanceReplayVerify(
+            journalPath = journalPath,
+            assetsDir = assetsDir,
+            tempWorkDir = tempWorkDir,
+            canvasW = canvasW,
+            canvasH = canvasH,
+            withPaper = if (withPaper) 1 else 0,
+            paperTintArgb = paperTintArgb,
+            paperGrain = paperGrain,
+            expectedChainHead = expectedChainHeadSha256,
+            expectedPixelsSha256 = expectedPixelsSha256,
+            hasExpectedPhash = if (hasPhash) 1 else 0,
+            expectedPhash64 = expectedPhash64 ?: 0L,
+            expectedDhash64 = expectedDhash64 ?: 0L,
+            maxPhashDist = maxPhashDist,
+            maxDhashDist = maxDhashDist,
+            hasExpectedCounts = if (hasCounts) 1 else 0,
+            expectedStrokeCount = expectedStrokeCount ?: 0L,
+            expectedTotalSampleCount = expectedTotalSampleCount ?: 0L,
+            expectedLastSeq = expectedLastSeq ?: 0L,
+            referencePngPath = referencePngPath,
+            outLongs = longs,
+            outBytes = bytes,
+        )
+        return NativeReplayResult(
+            rc = rc,
+            verdict = longs[0].toInt(),
+            canvasWidth = longs[1].toInt(),
+            canvasHeight = longs[2].toInt(),
+            replayedLastSeq = longs[3],
+            replayedRecordCount = longs[4],
+            replayedStrokeCount = longs[5],
+            replayedTotalSampleCount = longs[6],
+            replayedChainHeadSha256 = bytes.copyOfRange(0, 32),
+            replayedPixelsSha256 = bytes.copyOfRange(32, 64),
+            replayedPhash64 = longs[7],
+            replayedDhash64 = longs[8],
+            phashDistance = longs[9].toInt(),
+            dhashDistance = longs[10].toInt(),
+            maxChannelDiff = longs[11].toInt(),
+        )
+    }
+
+    @JvmStatic
+    private external fun nativeProvenanceBuildTsq(digest: ByteArray, nonce: ByteArray, outStatus: IntArray): ByteArray?
+
+    @JvmStatic
+    private external fun nativeProvenanceInspectReceipt(
+        bytes: ByteArray,
+        expectedDigest: ByteArray,
+        outLongs: LongArray,
+        outGenTimeUtc: ByteArray,
+    ): Int
+
+    @JvmStatic
+    private external fun nativeProvenanceInspectPng(path: String, outStatus: IntArray): ByteArray?
+
+    @JvmStatic
+    private external fun nativeProvenanceInspectOra(path: String, outStatus: IntArray): ByteArray?
+
+    @JvmStatic
+    private external fun nativeProvenanceReplayVerify(
+        journalPath: String,
+        assetsDir: String?,
+        tempWorkDir: String?,
+        canvasW: Int,
+        canvasH: Int,
+        withPaper: Int,
+        paperTintArgb: Int,
+        paperGrain: Float,
+        expectedChainHead: ByteArray?,
+        expectedPixelsSha256: ByteArray?,
+        hasExpectedPhash: Int,
+        expectedPhash64: Long,
+        expectedDhash64: Long,
+        maxPhashDist: Int,
+        maxDhashDist: Int,
+        hasExpectedCounts: Int,
+        expectedStrokeCount: Long,
+        expectedTotalSampleCount: Long,
+        expectedLastSeq: Long,
+        referencePngPath: String?,
+        outLongs: LongArray,
+        outBytes: ByteArray,
+    ): Int
 
     /**
      * Crée un nouveau document dans [destDir] à partir d'un `.ora` ou d'un `.psd`.

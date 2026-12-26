@@ -1,0 +1,513 @@
+package fr.pilmil.esquisse.provenance
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.DashPathEffect
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import android.net.Uri
+import java.io.File
+import java.io.IOException
+import java.io.OutputStream
+
+/**
+ * Contenu pur JVM d'une fiche de reprise A4 de Clé d'atelier.
+ * Séparé du rendu Android [PdfDocument] pour garantir par test unitaire que le QR public
+ * ne contient jamais les 12 mots secrets.
+ */
+data class RecoverySheetContent(
+    val artistName: String,
+    val masterFingerprintSha256: String,
+    val masterShortId: String,
+    val language: Bip39Language,
+    val words: List<String>,
+    val createdUtc: String = "",
+) {
+    init {
+        require(words.size == Bip39Mnemonic.WORD_COUNT_12) {
+            "Exactement 12 mots BIP-39 attendus (${words.size})"
+        }
+        val fpBytes = EcDsaEncoding.hexDecodeOrNull(masterFingerprintSha256.trim())
+        require(fpBytes != null && fpBytes.size == 32) {
+            "Empreinte SHA-256 maître invalide"
+        }
+        require(masterShortId.isNotBlank()) { "Identifiant court requis" }
+    }
+
+    /**
+     * Construit le contenu public du QR Code (`ESQKEY1|id=...|fp=...|name=...`).
+     * N'inclut JAMAIS les 12 mots secrets ni aucune clé privée.
+     */
+    fun buildPublicQrContent(): String =
+        QrKeyPayloadCodec.encode(masterFingerprintSha256, artistName)
+            ?: error("Impossible d'encoder la charge utile QR publique")
+
+    fun buildPublicQrMatrix(): QrMatrix =
+        OfflineQrCode.encodeOrNull(buildPublicQrContent())
+            ?: error("Impossible de générer la matrice QR hors ligne")
+
+    fun formattedFingerprintGroups(): String =
+        ShortKeyId.formatFingerprintGroups(masterFingerprintSha256)
+
+    companion object {
+        fun fromIdentity(
+            identity: AtelierIdentity,
+            words: List<String>,
+        ): RecoverySheetContent = RecoverySheetContent(
+            artistName = identity.artistName,
+            masterFingerprintSha256 = identity.masterFingerprintSha256,
+            masterShortId = identity.masterShortId,
+            language = identity.wordlistLang,
+            words = words.toList(),
+            createdUtc = identity.createdUtc,
+        )
+    }
+}
+
+/**
+ * Exporteur PDF A4 (595 × 842 pt) imprimable pour la fiche de reprise d'une Clé d'atelier.
+ * 100 % hors ligne, palette Stationery (`#F7F4EE`, `#181A1F`, `#1E6B7B`, `#B85D38`, `#D8D1C4`).
+ */
+class RecoverySheetPdfExporter {
+
+    fun exportToUri(
+        context: Context,
+        uri: Uri,
+        content: RecoverySheetContent,
+    ) {
+        val out = context.contentResolver.openOutputStream(uri)
+            ?: throw IOException("Flux de sortie PDF indisponible pour $uri")
+        out.use { exportToStream(it, content) }
+    }
+
+    fun exportToFile(
+        outFile: File,
+        content: RecoverySheetContent,
+    ) {
+        outFile.parentFile?.mkdirs()
+        outFile.outputStream().buffered().use { exportToStream(it, content) }
+    }
+
+    fun exportToStream(
+        outputStream: OutputStream,
+        content: RecoverySheetContent,
+    ) {
+        val qrMatrix = content.buildPublicQrMatrix()
+        val document = PdfDocument()
+        try {
+            val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH_PT, PAGE_HEIGHT_PT, 1).create()
+            val page = document.startPage(pageInfo)
+            drawPage(page.canvas, content, qrMatrix)
+            document.finishPage(page)
+            document.writeTo(outputStream)
+        } finally {
+            document.close()
+        }
+    }
+
+    private fun drawPage(
+        canvas: Canvas,
+        content: RecoverySheetContent,
+        qrMatrix: QrMatrix,
+    ) {
+        val bgPaint = Paint().apply {
+            color = COLOR_PAPER
+            style = Paint.Style.FILL
+        }
+        canvas.drawRect(0f, 0f, PAGE_WIDTH_PT.toFloat(), PAGE_HEIGHT_PT.toFloat(), bgPaint)
+
+        var y = MARGIN_PT
+        y = drawHeader(canvas, content, y)
+        y += 14f
+        y = drawPublicIdentityCard(canvas, content, qrMatrix, y)
+        y += 16f
+        y = drawWordsGrid(canvas, content, y)
+        y += 14f
+        y = drawWarningBox(canvas, y)
+        y += 14f
+        drawNotesBox(canvas, y)
+    }
+
+    private fun drawHeader(canvas: Canvas, content: RecoverySheetContent, top: Float): Float {
+        val monoSize = 30f
+        drawMonogram(canvas, MARGIN_PT, top, monoSize)
+
+        val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_INK
+            textSize = 15f
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        }
+        canvas.drawText("Esquisse", MARGIN_PT + monoSize + 10f, top + 14f, brandPaint)
+
+        val subBrandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_INK_MUTED
+            textSize = 8.5f
+            typeface = Typeface.SANS_SERIF
+        }
+        canvas.drawText(
+            "Atelier hors ligne • Clé cryptographique P-256",
+            MARGIN_PT + monoSize + 10f,
+            top + 27f,
+            subBrandPaint,
+        )
+
+        val badgeText = "BIP-39 • ${content.language.displayName}"
+        val badgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_TEAL
+            textSize = 9f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val badgeW = badgeTextPaint.measureText(badgeText) + 18f
+        val badgeRect = RectF(
+            PAGE_WIDTH_PT - MARGIN_PT - badgeW,
+            top + 3f,
+            PAGE_WIDTH_PT - MARGIN_PT,
+            top + 23f,
+        )
+        val badgeBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_CARD_BG
+            style = Paint.Style.FILL
+        }
+        val badgeStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_TEAL
+            style = Paint.Style.STROKE
+            strokeWidth = 1f
+        }
+        canvas.drawRoundRect(badgeRect, 10f, 10f, badgeBg)
+        canvas.drawRoundRect(badgeRect, 10f, 10f, badgeStroke)
+        canvas.drawText(badgeText, badgeRect.left + 9f, badgeRect.top + 13.5f, badgeTextPaint)
+
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_INK
+            textSize = 19f
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        }
+        val titleY = top + monoSize + 24f
+        canvas.drawText("Fiche de reprise — Clé d'atelier", MARGIN_PT, titleY, titlePaint)
+
+        val linePaint = Paint().apply {
+            color = COLOR_BORDER
+            strokeWidth = 1f
+        }
+        val bottomY = titleY + 10f
+        canvas.drawLine(MARGIN_PT, bottomY, PAGE_WIDTH_PT - MARGIN_PT, bottomY, linePaint)
+        return bottomY
+    }
+
+    private fun drawMonogram(canvas: Canvas, x: Float, y: Float, size: Float) {
+        val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_TEAL
+            style = Paint.Style.FILL
+        }
+        val rect = RectF(x, y, x + size, y + size)
+        canvas.drawRoundRect(rect, 7f, 7f, framePaint)
+
+        val nibPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_PAPER
+            style = Paint.Style.STROKE
+            strokeWidth = 2.2f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        val path = Path().apply {
+            moveTo(x + size * 0.28f, y + size * 0.72f)
+            lineTo(x + size * 0.50f, y + size * 0.25f)
+            lineTo(x + size * 0.72f, y + size * 0.72f)
+            moveTo(x + size * 0.35f, y + size * 0.58f)
+            lineTo(x + size * 0.65f, y + size * 0.58f)
+        }
+        canvas.drawPath(path, nibPaint)
+
+        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_TERRACOTTA
+            style = Paint.Style.FILL
+        }
+        canvas.drawCircle(x + size * 0.74f, y + size * 0.27f, 2.5f, dotPaint)
+    }
+
+    private fun drawPublicIdentityCard(
+        canvas: Canvas,
+        content: RecoverySheetContent,
+        qrMatrix: QrMatrix,
+        top: Float,
+    ): Float {
+        val cardHeight = 148f
+        val cardRect = RectF(MARGIN_PT, top, PAGE_WIDTH_PT - MARGIN_PT, top + cardHeight)
+        val cardFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_CARD_BG
+            style = Paint.Style.FILL
+        }
+        val cardStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_BORDER
+            style = Paint.Style.STROKE
+            strokeWidth = 1f
+        }
+        canvas.drawRoundRect(cardRect, 8f, 8f, cardFill)
+        canvas.drawRoundRect(cardRect, 8f, 8f, cardStroke)
+
+        val qrBoxSize = 114f
+        val qrLeft = cardRect.right - 14f - qrBoxSize
+        val qrTop = cardRect.top + 12f
+        drawQrMatrix(canvas, qrMatrix, qrLeft, qrTop, qrBoxSize)
+
+        val qrCaptionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_INK_MUTED
+            textSize = 7.5f
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText(
+            "QR public (sans mots secrets)",
+            qrLeft + qrBoxSize / 2f,
+            qrTop + qrBoxSize + 10f,
+            qrCaptionPaint,
+        )
+
+        val textLeft = cardRect.left + 16f
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_TEAL
+            textSize = 8.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_INK
+            textSize = 13f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val monoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_INK
+            textSize = 13.5f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        }
+        val fpPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_INK_MUTED
+            textSize = 8.5f
+            typeface = Typeface.MONOSPACE
+        }
+
+        var ty = cardRect.top + 20f
+        canvas.drawText("IDENTITÉ PUBLIQUE DE L'ARTISTE", textLeft, ty, labelPaint)
+        ty += 16f
+        if (content.artistName.isNotBlank()) {
+            canvas.drawText(content.artistName, textLeft, ty, valuePaint)
+            ty += 18f
+        }
+        canvas.drawText("Identifiant court", textLeft, ty, fpPaint)
+        ty += 14f
+        canvas.drawText(content.masterShortId, textLeft, ty, monoPaint)
+        ty += 18f
+
+        canvas.drawText("Empreinte publique SHA-256", textLeft, ty, fpPaint)
+        ty += 12f
+        val groups = content.formattedFingerprintGroups().split(' ')
+        val line1 = groups.take(8).joinToString(" ")
+        val line2 = groups.drop(8).joinToString(" ")
+        canvas.drawText(line1, textLeft, ty, fpPaint)
+        ty += 11f
+        canvas.drawText(line2, textLeft, ty, fpPaint)
+
+        if (content.createdUtc.isNotBlank()) {
+            ty += 13f
+            canvas.drawText("Créée (UTC) : ${content.createdUtc}", textLeft, ty, fpPaint)
+        }
+        return cardRect.bottom
+    }
+
+    private fun drawQrMatrix(
+        canvas: Canvas,
+        matrix: QrMatrix,
+        left: Float,
+        top: Float,
+        boxSize: Float,
+    ) {
+        val totalModules = matrix.size + OfflineQrCode.QUIET_ZONE_MODULES * 2
+        val moduleSize = boxSize / totalModules.toFloat()
+
+        val quietFill = Paint().apply {
+            color = COLOR_CARD_BG
+            style = Paint.Style.FILL
+        }
+        val borderPaint = Paint().apply {
+            color = COLOR_BORDER
+            style = Paint.Style.STROKE
+            strokeWidth = 0.75f
+        }
+        canvas.drawRect(left, top, left + boxSize, top + boxSize, quietFill)
+        canvas.drawRect(left, top, left + boxSize, top + boxSize, borderPaint)
+
+        val darkPaint = Paint().apply {
+            color = COLOR_INK
+            style = Paint.Style.FILL
+        }
+        val originX = left + OfflineQrCode.QUIET_ZONE_MODULES * moduleSize
+        val originY = top + OfflineQrCode.QUIET_ZONE_MODULES * moduleSize
+        for (my in 0 until matrix.size) {
+            for (mx in 0 until matrix.size) {
+                if (matrix.isDark(mx, my)) {
+                    val rx = originX + mx * moduleSize
+                    val ry = originY + my * moduleSize
+                    canvas.drawRect(rx, ry, rx + moduleSize, ry + moduleSize, darkPaint)
+                }
+            }
+        }
+    }
+
+    private fun drawWordsGrid(
+        canvas: Canvas,
+        content: RecoverySheetContent,
+        top: Float,
+    ): Float {
+        val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_INK
+            textSize = 11.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        canvas.drawText("Phrase secrète de reprise (12 mots BIP-39 dans l'ordre)", MARGIN_PT, top + 12f, sectionPaint)
+
+        val gridTop = top + 22f
+        val cols = 2
+        val rows = 6
+        val colGap = 14f
+        val rowGap = 10f
+        val contentW = PAGE_WIDTH_PT - 2f * MARGIN_PT
+        val cardW = (contentW - colGap) / cols.toFloat()
+        val cardH = 38f
+
+        val cardBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_CARD_BG
+            style = Paint.Style.FILL
+        }
+        val cardStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_BORDER
+            style = Paint.Style.STROKE
+            strokeWidth = 1f
+        }
+        val idxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_TEAL
+            textSize = 10.5f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        }
+        val wordPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_INK
+            textSize = 13.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+
+        for (i in 0 until Bip39Mnemonic.WORD_COUNT_12) {
+            val row = i % rows
+            val col = i / rows
+            val x = MARGIN_PT + col * (cardW + colGap)
+            val y = gridTop + row * (cardH + rowGap)
+            val r = RectF(x, y, x + cardW, y + cardH)
+            canvas.drawRoundRect(r, 6f, 6f, cardBg)
+            canvas.drawRoundRect(r, 6f, 6f, cardStroke)
+
+            val num = (i + 1).toString().padStart(2, '0')
+            canvas.drawText(num, x + 12f, y + 23.5f, idxPaint)
+            canvas.drawText(content.words[i], x + 38f, y + 23.5f, wordPaint)
+        }
+        return gridTop + rows * cardH + (rows - 1) * rowGap
+    }
+
+    private fun drawWarningBox(canvas: Canvas, top: Float): Float {
+        val boxH = 88f
+        val rect = RectF(MARGIN_PT, top, PAGE_WIDTH_PT - MARGIN_PT, top + boxH)
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_WARNING_BG
+            style = Paint.Style.FILL
+        }
+        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_TERRACOTTA
+            style = Paint.Style.STROKE
+            strokeWidth = 1.25f
+        }
+        canvas.drawRoundRect(rect, 7f, 7f, fill)
+        canvas.drawRoundRect(rect, 7f, 7f, stroke)
+
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_TERRACOTTA
+            textSize = 10f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_INK
+            textSize = 8.8f
+            typeface = Typeface.SANS_SERIF
+        }
+        val tx = rect.left + 14f
+        canvas.drawText("AVERTISSEMENT HORS LIGNE — SECRET D'ATELIER", tx, rect.top + 19f, titlePaint)
+        canvas.drawText(
+            "• Conservez cette fiche imprimée en lieu sûr. Aucun serveur ni service Pilmil ne stocke cette phrase.",
+            tx,
+            rect.top + 35f,
+            bodyPaint,
+        )
+        canvas.drawText(
+            "• Ne photographiez pas ces 12 mots et ne les partagez jamais : ils permettent d'autoriser de nouveaux appareils.",
+            tx,
+            rect.top + 49f,
+            bodyPaint,
+        )
+        canvas.drawText(
+            "• Seuls le QR Code public, l'identifiant court (ESQ-…) et l'empreinte SHA-256 peuvent être diffusés.",
+            tx,
+            rect.top + 63f,
+            bodyPaint,
+        )
+        canvas.drawText(
+            "• En cas de perte d'une tablette, utilisez cette phrase pour révoquer l'appareil perdu (revoked_devices).",
+            tx,
+            rect.top + 77f,
+            bodyPaint,
+        )
+        return rect.bottom
+    }
+
+    private fun drawNotesBox(canvas: Canvas, top: Float) {
+        val bottom = PAGE_HEIGHT_PT - MARGIN_PT
+        if (bottom - top < 48f) return
+        val rect = RectF(MARGIN_PT, top, PAGE_WIDTH_PT - MARGIN_PT, bottom)
+        val dottedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_BORDER
+            style = Paint.Style.STROKE
+            strokeWidth = 1f
+            pathEffect = DashPathEffect(floatArrayOf(3.5f, 4f), 0f)
+        }
+        canvas.drawRoundRect(rect, 7f, 7f, dottedPaint)
+
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_INK_MUTED
+            textSize = 9f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        canvas.drawText("Notes d'atelier", rect.left + 14f, rect.top + 18f, labelPaint)
+
+        val rulePaint = Paint().apply {
+            color = COLOR_BORDER
+            strokeWidth = 0.7f
+            pathEffect = DashPathEffect(floatArrayOf(2f, 3f), 0f)
+        }
+        var lineY = rect.top + 38f
+        while (lineY < rect.bottom - 12f) {
+            canvas.drawLine(rect.left + 14f, lineY, rect.right - 14f, lineY, rulePaint)
+            lineY += 22f
+        }
+    }
+
+    companion object {
+        const val PAGE_WIDTH_PT = 595
+        const val PAGE_HEIGHT_PT = 842
+        private const val MARGIN_PT = 36f
+
+        private const val COLOR_PAPER = 0xFFF7F4EE.toInt()
+        private const val COLOR_INK = 0xFF181A1F.toInt()
+        private const val COLOR_INK_MUTED = 0xFF52565E.toInt()
+        private const val COLOR_TEAL = 0xFF1E6B7B.toInt()
+        private const val COLOR_TERRACOTTA = 0xFFB85D38.toInt()
+        private const val COLOR_BORDER = 0xFFD8D1C4.toInt()
+        private const val COLOR_CARD_BG = 0xFFFFFFFF.toInt()
+        private const val COLOR_WARNING_BG = 0xFFFAF1EC.toInt()
+    }
+}
