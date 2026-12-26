@@ -1,0 +1,222 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 入口 -->
+    <string name="prov_menu_artist_signature">我的作者簽名</string>
+    <string name="prov_menu_verify_artwork">驗證作品</string>
+
+    <!-- 工作室檔案分頁：自願匯出 -->
+    <string name="prov_export_section_title">真實性證明（選用）</string>
+    <string name="prov_include_proof_switch">包含真實性證明</string>
+    <string name="prov_include_proof_note">預設關閉。開啟後，PNG 與 ORA 匯出檔案將嵌入本機加密簽章。</string>
+    <string name="prov_embed_xmp_switch">嵌入數位藝術 XMP 標籤（PNG）</string>
+    <string name="prov_hardware_attestation_switch">包含裝置硬體證明</string>
+    <string name="prov_hardware_attestation_note">隱私提示：硬體證明會附加裝置憑證中繼資料（修補層級、開機狀態）。預設關閉。</string>
+    <string name="prov_include_journal_switch">包含用於完整重播的繪製日誌</string>
+    <string name="prov_action_export_bundle">匯出證明套件 (.esqproof)</string>
+    <string name="prov_action_export_json">匯出輕量證明 (.esqproof.json)</string>
+    <string name="prov_action_export_log">匯出原始日誌 (.esqlog)</string>
+    <string name="prov_action_export_tsq">匯出時間戳記請求 (.tsq)</string>
+    <string name="prov_action_import_receipt">匯入時間戳記收據 (.tsr / .ots)</string>
+    <string name="prov_export_saved">已匯出證明檔案</string>
+    <string name="prov_export_failed">證明匯出失敗</string>
+    <string name="prov_export_unsupported_sheet">此畫頁建立於證明鏈機制之前，無法追溯封印。</string>
+    <string name="prov_receipt_imported_fmt">已儲存時間戳記收據 (%1$s)</string>
+    <string name="prov_receipt_import_failed">收據遭拒絕：與此畫頁的證明摘要不符</string>
+    <string name="prov_no_digest_yet">請先為此畫頁匯出證明或 .tsq 請求</string>
+
+    <!-- 作者簽名對話框 -->
+    <string name="prov_identity_title">我的作者簽名</string>
+    <string name="prov_identity_close">關閉</string>
+    <string name="prov_identity_intro">你的作者簽名完全離線運作，無需帳號或伺服器。12 詞復原片語保護你的工作室金鑰，並授權你繪圖使用的每部裝置。</string>
+    <string name="prov_artist_name_label">作者名稱（選填）</string>
+    <string name="prov_artist_name_hint">顯示於你的公開 QR 碼與金鑰卡上</string>
+    <string name="prov_artist_name_save">儲存名稱</string>
+    <string name="prov_artist_name_saved">作者名稱已更新</string>
+    <string name="prov_bip39_language_label">12 詞 BIP-39 片語語言</string>
+    <string name="prov_create_identity_button">建立我的作者簽名</string>
+    <string name="prov_open_restore_button">還原既有簽名</string>
+    <string name="prov_back_to_identity">返回簽名</string>
+
+    <!-- 已設定身分 -->
+    <string name="prov_public_qr_heading">公開作者 QR 碼</string>
+    <string name="prov_public_qr_cd_fmt">%1$s 的公開 QR 碼，短 ID %2$s。僅包含公鑰指紋與作者名稱，絕不包含 12 個機密詞。</string>
+    <string name="prov_public_qr_cd_anon_fmt">公開 QR 碼，短 ID %1$s。僅包含公鑰指紋，絕不包含 12 個機密詞。</string>
+    <string name="prov_short_id_label">短 ID</string>
+    <string name="prov_fingerprint_label">SHA-256 公開指紋</string>
+    <string name="prov_copy_fingerprint">複製指紋</string>
+    <string name="prov_copy_qr">複製 QR 內容</string>
+    <string name="prov_copied_feedback">已複製到剪貼簿</string>
+    <string name="prov_export_keycard">匯出我的公鑰卡 (.esqkey.json)</string>
+    <string name="prov_keycard_exported">公鑰卡已匯出</string>
+
+    <!-- 12 詞備份助理 -->
+    <string name="prov_backup_heading">復原片語備份（12 詞）</string>
+    <string name="prov_backup_warning">請將這 12 個詞離線妥善保存，切勿分享：它們可用於授權新裝置及撤銷遺失裝置。關閉此畫面後將不再顯示。</string>
+    <string name="prov_word_item_cd_fmt">第 %1$d 個詞：%2$s</string>
+    <string name="prov_quiz_heading">抄錄確認</string>
+    <string name="prov_quiz_prompt_fmt">請輸入片語中的第 %1$d 個詞與第 %2$d 個詞，以確認你已記下：</string>
+    <string name="prov_quiz_word_label_fmt">第 %1$d 個詞</string>
+    <string name="prov_quiz_verify_button">確認詞語</string>
+    <string name="prov_quiz_confirmed">詞語已確認</string>
+    <string name="prov_quiz_mismatch">輸入的詞語與復原片語不符</string>
+    <string name="prov_export_pdf_sheet">匯出可列印 A4 復原單 (PDF)</string>
+    <string name="prov_pdf_exported">A4 復原單已儲存</string>
+    <string name="prov_export_encrypted_backup">匯出加密備份 (.esqkey-backup)</string>
+    <string name="prov_backup_passphrase_title">加密金鑰備份</string>
+    <string name="prov_backup_passphrase_desc">請設定至少 8 個字元的密碼片語以保護 .esqkey-backup 檔案。</string>
+    <string name="prov_backup_passphrase_label">密碼片語（至少 8 字元）</string>
+    <string name="prov_backup_passphrase_confirm">確認密碼片語</string>
+    <string name="prov_backup_passphrase_too_short">至少需要 8 個字元</string>
+    <string name="prov_backup_passphrase_mismatch">兩次輸入的密碼片語不一致</string>
+    <string name="prov_backup_exported">加密備份已儲存</string>
+
+    <!-- 裝置與遺失後撤銷 -->
+    <string name="prov_devices_heading">已授權裝置</string>
+    <plurals name="prov_known_devices_count">
+        <item quantity="other">%1$d 部已授權裝置</item>
+    </plurals>
+    <plurals name="prov_revoked_devices_count">
+        <item quantity="other">%1$d 部已撤銷裝置</item>
+    </plurals>
+    <string name="prov_device_current_tag">此裝置</string>
+    <string name="prov_device_revoked_tag">已撤銷</string>
+    <string name="prov_report_lost_button">通報裝置遺失</string>
+    <string name="prov_revoke_heading">撤銷遺失裝置</string>
+    <string name="prov_revoke_desc">選擇遺失裝置，填寫簡短原因，並以 12 詞片語或 .esqkey-backup 檔案確認。</string>
+    <string name="prov_revoke_reason_label">原因（選填）</string>
+    <string name="prov_revoke_reason_default">裝置遺失或遭竊</string>
+    <string name="prov_revoke_with_words_label">12 詞片語</string>
+    <string name="prov_revoke_with_backup_button">使用 .esqkey-backup 檔案</string>
+    <string name="prov_revoke_confirm_button">簽署撤銷紀錄</string>
+    <string name="prov_revoke_success">裝置已撤銷。請匯出更新後的 .esqkey.json 公鑰卡，讓驗證者能看見撤銷狀態。</string>
+    <string name="prov_revoke_no_other_devices">此工作室金鑰尚未登錄其他裝置。</string>
+    <string name="prov_revoke_error_mismatch">提供的復原密鑰與此工作室金鑰不符</string>
+
+    <!-- 還原畫面 -->
+    <string name="prov_restore_title">還原作者簽名</string>
+    <string name="prov_restore_tab_words">12 詞</string>
+    <string name="prov_restore_tab_backup">.esqkey-backup 檔案</string>
+    <string name="prov_restore_words_label">12 個復原詞</string>
+    <string name="prov_restore_words_hint">以空格分隔 12 個詞</string>
+    <string name="prov_restore_auto_lang">自動偵測語言</string>
+    <string name="prov_restore_pick_backup">選擇 .esqkey-backup 檔案</string>
+    <string name="prov_restore_backup_loaded_fmt">已載入備份檔案：%1$s</string>
+    <string name="prov_restore_backup_passphrase">備份密碼片語</string>
+    <string name="prov_restore_decrypt_button">解鎖備份</string>
+    <string name="prov_restore_confirm_button">在此裝置上還原簽名</string>
+    <string name="prov_restore_success">已在此裝置上還原作者簽名</string>
+    <string name="prov_restore_error_words">12 詞片語或校驗碼無效</string>
+    <string name="prov_restore_error_backup">無法解鎖備份檔案</string>
+
+    <!-- 驗證作品對話框 -->
+    <string name="prov_verify_title">驗證作品</string>
+    <string name="prov_verify_pick_main">選擇作品或證明檔案</string>
+    <string name="prov_verify_main_selected_fmt">已選擇：%1$s</string>
+    <string name="prov_verify_pick_companion">加入獨立證明 (.esqproof / .esqproof.json)</string>
+    <string name="prov_verify_companion_selected_fmt">證明：%1$s</string>
+    <string name="prov_verify_pick_keycard">加入公鑰卡 (.esqkey.json)</string>
+    <string name="prov_verify_keycard_selected_fmt">公鑰卡：%1$s</string>
+    <string name="prov_verify_pick_receipt">加入時間戳記收據 (.tsr / .ots)</string>
+    <string name="prov_verify_receipt_selected_fmt">收據：%1$s</string>
+    <string name="prov_verify_expected_ref_label">預期指紋、短 ID 或作者 QR 碼（選填）</string>
+    <string name="prov_verify_expected_ref_hint">ESQ-…、64 字元 SHA-256 或 ESQKEY1|…</string>
+    <string name="prov_verify_qr_artist_fmt">QR 作者名稱：%1$s (%2$s)</string>
+    <string name="prov_verify_save_trusted_artist">儲存至我信任的作者</string>
+    <string name="prov_verify_saved_trusted_artist">已將作者加入本機信任金鑰</string>
+    <string name="prov_verify_run_button">本機驗證</string>
+    <string name="prov_verify_running">正在檢查簽章與檔案完整性…</string>
+    <string name="prov_verify_replay_button">執行完整決定性重播（第 2 級）</string>
+    <string name="prov_verify_replay_running">正在 CPU 上重播繪製筆觸…</string>
+
+    <!-- 驗證結果（10 種） -->
+    <string name="prov_verdict_verified_full">已驗證 — 完整重播完全一致</string>
+    <string name="prov_verdict_verified_tolerance">已驗證 — 重播於 ±1 階捨入容差內一致</string>
+    <string name="prov_verdict_verified_exact">已驗證 — 簽章與像素完全一致</string>
+    <string name="prov_verdict_perceptual_copy">視覺相符（重新壓縮的副本）</string>
+    <string name="prov_verdict_untrusted_key">簽章有效 — 作者金鑰尚未確認</string>
+    <string name="prov_verdict_key_revoked">作者裝置金鑰已撤銷</string>
+    <string name="prov_verdict_invalid_signature">加密簽章無效</string>
+    <string name="prov_verdict_invalid_receipt">時間戳記收據無效</string>
+    <string name="prov_verdict_tampered_content">內容遭修改或證明損毀</string>
+    <string name="prov_verdict_invalid_format">檔案無法讀取或證明格式無效</string>
+    <string name="prov_verdict_no_proof_found">此檔案中未找到真實性證明</string>
+
+    <!-- 報告區段 -->
+    <string name="prov_report_identity_heading">作者與裝置身分</string>
+    <string name="prov_report_artist_label">作者</string>
+    <string name="prov_report_artist_unknown">未確認作者</string>
+    <string name="prov_report_master_id_label">工作室金鑰（第 2 級）</string>
+    <string name="prov_report_device_id_label">裝置印記（第 1 級）</string>
+    <string name="prov_report_backing_label">金鑰儲存</string>
+    <string name="prov_backing_strongbox">StrongBox 硬體晶片</string>
+    <string name="prov_backing_tee">TEE 安全硬體</string>
+    <string name="prov_backing_secure_enclave">Secure Enclave</string>
+    <string name="prov_backing_software">軟體金鑰儲存</string>
+    <string name="prov_backing_unknown">未知儲存</string>
+
+    <string name="prov_report_creation_heading">創作摘要</string>
+    <string name="prov_report_genesis_label">起始模式</string>
+    <string name="prov_genesis_blank">空白畫頁</string>
+    <string name="prov_genesis_imported_ora">匯入的 ORA 文件</string>
+    <string name="prov_genesis_imported_psd">匯入的 PSD 文件</string>
+    <string name="prov_genesis_forked_variant">衍生變體</string>
+    <string name="prov_genesis_unknown">未知</string>
+    <plurals name="prov_report_strokes_count">
+        <item quantity="other">%1$d 筆觸</item>
+    </plurals>
+    <plurals name="prov_report_samples_count">
+        <item quantity="other">%1$d 取樣點</item>
+    </plurals>
+    <plurals name="prov_report_sessions_count">
+        <item quantity="other">%1$d 次工作階段</item>
+    </plurals>
+    <string name="prov_report_duration_fmt">有效繪製時間：%1$s</string>
+    <string name="prov_report_perceptual_dist_fmt">視覺雜湊距離：pHash=%1$d, dHash=%2$d</string>
+
+    <string name="prov_report_disclosures_heading">構成紀錄</string>
+    <string name="prov_report_disclosures_none">未記錄點陣影像匯入、選擇性復原或分岔圖層。</string>
+    <plurals name="prov_disclosure_imports">
+        <item quantity="other">%1$d 次點陣影像匯入</item>
+    </plurals>
+    <plurals name="prov_disclosure_selective_undo">
+        <item quantity="other">%1$d 次選擇性筆觸移除</item>
+    </plurals>
+    <plurals name="prov_disclosure_fork_layer">
+        <item quantity="other">%1$d 次圖層分岔</item>
+    </plurals>
+    <plurals name="prov_disclosure_text_records">
+        <item quantity="other">%1$d 次文字插入</item>
+    </plurals>
+
+    <string name="prov_report_input_heading">系統輸入完整性</string>
+    <string name="prov_report_input_verified_fmt">系統驗證事件：%1$d • 輔助/虛擬：%2$d • 視窗遮擋：%3$d</string>
+    <string name="prov_report_input_neutral_note">僅供參考：輔助輸入事件會透明統計，絕不會阻擋繪圖。</string>
+
+    <string name="prov_report_kinematics_heading">彙總運動學</string>
+    <string name="prov_report_kinematics_fmt">平均壓感：%1$d/1000 • 平均速度：%2$d px/s • 中位停頓：%3$d ms • 取消率：%4$d bps</string>
+
+    <string name="prov_report_receipts_heading">外部時間戳記</string>
+    <string name="prov_report_receipts_none">未附加外部時間戳記收據 (.tsr / .ots)。</string>
+    <string name="prov_report_receipt_valid_fmt">%1$s 有效 (%2$s)</string>
+    <string name="prov_report_receipt_invalid_fmt">%1$s 無效 (%2$s)</string>
+
+    <string name="prov_report_limits_heading">此證明的作用與限制</string>
+    <string name="prov_report_limits_body">此離線驗證會檢查加密簽章、日誌鏈與輸出像素。若無外部時間戳記收據，日期仰賴裝置時鐘；對照其他螢幕的人工臨摹無法以數學方式偵測。</string>
+
+    <!-- 可列印 A4 復原單 PDF 標籤 -->
+    <string name="prov_pdf_sub_brand">離線工作室 • P-256 加密金鑰</string>
+    <string name="prov_pdf_badge_prefix">BIP-39</string>
+    <string name="prov_pdf_document_title">復原單 — 工作室金鑰</string>
+    <string name="prov_pdf_identity_header">作者公開身分</string>
+    <string name="prov_pdf_short_id_label">短 ID</string>
+    <string name="prov_pdf_fingerprint_label">SHA-256 公開指紋</string>
+    <string name="prov_pdf_created_utc_fmt">建立時間 (UTC)：%1$s</string>
+    <string name="prov_pdf_qr_caption">公開 QR（不含機密詞）</string>
+    <string name="prov_pdf_words_title">機密復原片語（依序 12 個 BIP-39 詞）</string>
+    <string name="prov_pdf_warning_title">離線警示 — 工作室機密</string>
+    <string name="prov_pdf_warning_bullet_1">• 請將此列印單保存在安全處。沒有任何伺服器或 Pilmil 服務會儲存此片語。</string>
+    <string name="prov_pdf_warning_bullet_2">• 請勿拍攝或分享這 12 個詞：它們可用於授權新裝置。</string>
+    <string name="prov_pdf_warning_bullet_3">• 僅公開 QR 碼、短 ID (ESQ-…) 與 SHA-256 指紋可公開分享。</string>
+    <string name="prov_pdf_warning_bullet_4">• 若平板遺失，請使用此片語撤銷遺失裝置 (revoked_devices)。</string>
+    <string name="prov_pdf_notes_title">工作室筆記</string>
+</resources>

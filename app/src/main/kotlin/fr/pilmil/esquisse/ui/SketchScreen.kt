@@ -243,6 +243,8 @@ data class SketchCallbacks(
     val onQuickMenuTipChange: (Boolean) -> Unit = {},
     val onSliderDockChange: (encoded: String, handedness: Handedness?) -> Unit = { _, _ -> },
     val onQuickGestureChange: (QuickGesture, QuickMenuAction?) -> Unit = { _, _ -> },
+    val onOpenArtistIdentity: () -> Unit = {},
+    val onOpenVerifyArtwork: () -> Unit = {},
 )
 
 /**
@@ -1151,6 +1153,8 @@ private fun SketchScreenContent(
         }
     }
 
+    val provenanceLaunchers = rememberProvenanceExportLaunchers(controller, feuillet.meta.title)
+
     val atelierActions = AtelierActions(
         onPickPhoto = { extract ->
             pendingPhotoExtract = extract
@@ -1176,6 +1180,26 @@ private fun SketchScreenContent(
         onArchiveJournal = {
             activePopover = ActivePopover.NONE
             journalSaver.launch(JournalArchiveFormat.fileName(feuillet.meta.title, System.currentTimeMillis()))
+        },
+        onExportProofBundle = { includeJournal, hardwareAttestation ->
+            activePopover = ActivePopover.NONE
+            provenanceLaunchers.launchExportBundle(includeJournal, hardwareAttestation)
+        },
+        onExportProofJson = { hardwareAttestation ->
+            activePopover = ActivePopover.NONE
+            provenanceLaunchers.launchExportProofJson(hardwareAttestation)
+        },
+        onExportRawJournal = {
+            activePopover = ActivePopover.NONE
+            provenanceLaunchers.launchExportRawJournal()
+        },
+        onExportTsq = { hardwareAttestation ->
+            activePopover = ActivePopover.NONE
+            provenanceLaunchers.launchExportTsq(hardwareAttestation)
+        },
+        onImportTimestampReceipt = {
+            activePopover = ActivePopover.NONE
+            provenanceLaunchers.launchImportReceipt()
         },
         onToggleHistory = {
             historyOpen = !historyOpen
@@ -2121,6 +2145,14 @@ private fun SketchScreenContent(
                         onShowAbout = {
                             activePopover = ActivePopover.NONE
                             showAboutDialog = true
+                        },
+                        onShowArtistIdentity = {
+                            activePopover = ActivePopover.NONE
+                            callbacks.onOpenArtistIdentity()
+                        },
+                        onShowVerifyArtwork = {
+                            activePopover = ActivePopover.NONE
+                            callbacks.onOpenVerifyArtwork()
                         },
                     )
                 }
