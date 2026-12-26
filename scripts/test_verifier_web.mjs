@@ -790,4 +790,19 @@ test('security regressions: rotation binding, perceptual mismatch, unbound conte
   const revRotRes = await V.verifyBundle({ mainBytes: legitSignedPng, keyCardText: revokedWithRotCard });
   assert.equal(revRotRes.status, 'VERIFIED_UNTRUSTED_KEY');
   assert.equal(revRotRes.trust.status, 'none');
+
+  // 7. JSON principal sans rapport ({}) + preuve PNG valide séparée -> TAMPERED_CONTENT
+  const legitPngCompanion = (await signManifest(legitNew.kp, legitNew.spki, legitNew.fp, {
+    schema: 'fr.pilmil.esquisse.proof.v1',
+    document_id: '00000000-0000-4000-8000-000000000024',
+    render: { canonical_pixels_sha256: bareInfo.canonicalPixelsSha256 },
+    artifact: { format: 'png', artifact_sha256: bareInfo.artifactSha256 },
+  })).envelopeJson;
+  const unrelatedJsonRes = await V.verifyBundle({
+    mainBytes: enc.encode('{}'),
+    mainName: 'unrelated.json',
+    companionBytes: enc.encode(legitPngCompanion),
+    expectedFingerprint: legitNew.fp,
+  });
+  assert.equal(unrelatedJsonRes.status, 'TAMPERED_CONTENT');
 });

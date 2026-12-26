@@ -494,7 +494,37 @@ try {
   assert.equal(jsRevRot.trust.status, 'none');
   assert.equal(cliRevRot.exitCode, 2);
 
-  console.log('PARITY OK: 11/11 scénarios C++ esquisse_verify ↔ JS WebCrypto verifier.js identiques');
+  // 12. Fichier JSON sans rapport ({}) + preuve PNG séparée -> TAMPERED_CONTENT
+  const unrelatedJsonBytes = enc.encode('{}');
+  const unrelatedJsonPath = path.join(tmp, 'unrelated.json');
+  fs.writeFileSync(unrelatedJsonPath, unrelatedJsonBytes);
+  const jsUnrelJson = await V.verifyBundle({
+    mainBytes: unrelatedJsonBytes,
+    mainName: 'unrelated.json',
+    companionBytes: enc.encode(envJson),
+    expectedFingerprint: qrOk,
+  });
+  const cliUnrelJson = runCli([unrelatedJsonPath, '--proof', proofOnlyPath, '--expected', qrOk]);
+  assert.equal(jsUnrelJson.status, 'TAMPERED_CONTENT');
+  assert.equal(cliUnrelJson.json.status, 'TAMPERED_CONTENT');
+  assert.equal(cliUnrelJson.exitCode, 1);
+
+  // 13. Paquet .esqproof ZIP principal + preuve PNG séparée -> TAMPERED_CONTENT
+  const dummyZipBytes = makeZipStore({ 'proof_envelope.json': enc.encode(envJson) });
+  const dummyZipPath = path.join(tmp, 'bundle.esqproof');
+  fs.writeFileSync(dummyZipPath, dummyZipBytes);
+  const jsZipComp = await V.verifyBundle({
+    mainBytes: dummyZipBytes,
+    mainName: 'bundle.esqproof',
+    companionBytes: enc.encode(envJson),
+    expectedFingerprint: qrOk,
+  });
+  const cliZipComp = runCli([dummyZipPath, '--proof', proofOnlyPath, '--expected', qrOk]);
+  assert.equal(jsZipComp.status, 'TAMPERED_CONTENT');
+  assert.equal(cliZipComp.json.status, 'TAMPERED_CONTENT');
+  assert.equal(cliZipComp.exitCode, 1);
+
+  console.log('PARITY OK: 13/13 scénarios C++ esquisse_verify ↔ JS WebCrypto verifier.js identiques');
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

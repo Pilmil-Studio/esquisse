@@ -38,6 +38,7 @@ import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.library.LibraryRepository
 import fr.pilmil.esquisse.library.LayerFolder
 import fr.pilmil.esquisse.library.PaperTexture
+import fr.pilmil.esquisse.library.SimpleJson
 import fr.pilmil.esquisse.library.groupHiddenLayerIds
 import fr.pilmil.esquisse.prefs.UserPrefsData
 import fr.pilmil.esquisse.provenance.AndroidKeystoreSigner
@@ -1227,9 +1228,7 @@ class AtelierController(
     )
 
     private fun sealedCacheDir(): File = File(context.filesDir, AtelierMasterKey.PROVENANCE_DIR)
-    private fun sealedStateFile(): File = File(sealedCacheDir(), "sealed_state_${feuillet.meta.id}.txt")
-    private fun sealedManifestFile(): File = File(sealedCacheDir(), "sealed_manifest_${feuillet.meta.id}.json")
-    private fun sealedEnvelopeFile(): File = File(sealedCacheDir(), "sealed_envelope_${feuillet.meta.id}.json")
+    private fun sealedProofFile(): File = File(sealedCacheDir(), "sealed_proof_${feuillet.meta.id}.json")
 
     private fun prepareSealedProof(hardwareAttestation: Boolean): Result<SealedProofData> {
         val pngPaper = ExportPaper.forPng(
@@ -1245,21 +1244,17 @@ class AtelierController(
         }
         if (stateKey != null) {
             val cached = runCatching {
-                val sf = sealedStateFile()
-                val mf = sealedManifestFile()
-                val ef = sealedEnvelopeFile()
-                if (sf.isFile && mf.isFile && ef.isFile && sf.readText(Charsets.UTF_8) == stateKey) {
-                    val mBytes = mf.readBytes()
-                    val env = ProvenanceEnvelope.parseOrNull(ef.readText(Charsets.UTF_8))
-                    if (mBytes.isNotEmpty() && env != null) {
-                        saveLastProofDigest(env.proofDigestSha256)
-                        SealedProofData(mBytes, env)
-                    } else {
-                        null
-                    }
-                } else {
-                    null
-                }
+                val sf = sealedProofFile()
+                if (!sf.isFile) return@runCatching null
+                val obj = SimpleJson.parseObjectOrNull(sf.readText(Charsets.UTF_8)) ?: return@runCatching null
+                if (obj["state_key"] != stateKey) return@runCatching null
+                val mB64 = obj["manifest_b64"] as? String ?: return@runCatching null
+                val envJson = obj["envelope_json"] as? String ?: return@runCatching null
+                val mBytes = EcDsaEncoding.base64UrlDecodeOrNull(mB64) ?: return@runCatching null
+                val env = ProvenanceEnvelope.parseOrNull(envJson) ?: return@runCatching null
+                if (mBytes.isEmpty()) return@runCatching null
+                saveLastProofDigest(env.proofDigestSha256)
+                SealedProofData(mBytes, env)
             }.getOrNull()
             if (cached != null) return Result.success(cached)
         }
@@ -1311,12 +1306,14 @@ class AtelierController(
             if (stateKey != null) {
                 runCatching {
                     sealedCacheDir().mkdirs()
-                    LibraryRepository.atomicWriteBytes(sealedManifestFile(), manifestBytes)
-                    LibraryRepository.atomicWriteBytes(
-                        sealedEnvelopeFile(),
-                        envelope.toJson(pretty = false).toByteArray(Charsets.UTF_8),
+                    val cacheJson = SimpleJson.formatCompactObject(
+                        linkedMapOf(
+                            "state_key" to stateKey,
+                            "manifest_b64" to EcDsaEncoding.base64UrlEncode(manifestBytes),
+                            "envelope_json" to envelope.toJson(pretty = false),
+                        ),
                     )
-                    LibraryRepository.atomicWriteBytes(sealedStateFile(), stateKey.toByteArray(Charsets.UTF_8))
+                    LibraryRepository.atomicWriteBytes(sealedProofFile(), cacheJson.toByteArray(Charsets.UTF_8))
                 }
             }
             Result.success(SealedProofData(manifestBytes, envelope))

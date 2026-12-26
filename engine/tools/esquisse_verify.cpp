@@ -910,7 +910,7 @@ int main(int argc, char** argv) {
         if (expOra.empty() && expPx.empty()) exactFailed = true;
         if (!expOra.empty() && Sha256::toHex(oraInfo.oraEntriesSha256) != expOra) exactFailed = true;
         if (!expPx.empty() && Sha256::toHex(oraInfo.canonicalPixelsSha256) != expPx) exactFailed = true;
-    } else if (!hasZipProof && (format != "esqproof.json" || !proofPath.empty())) {
+    } else if (!proofPath.empty() || (!hasZipProof && format != "esqproof.json")) {
         const std::string expArt = art ? toLower(art->getString("artifact_sha256")) : "";
         const std::string actualArt = Sha256::toHex(Sha256::hash(mainBytes.data(), mainBytes.size()));
         if (expArt.empty() || actualArt != expArt) exactFailed = true;

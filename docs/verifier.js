@@ -1305,7 +1305,7 @@
             zipReceipts.push({ name, bytes: data });
           }
         }
-        mainInfo = { format: 'esqproof', hasJournal };
+        mainInfo = { format: 'esqproof', hasJournal, artifactSha256: await sha256Hex(mainBytes) };
       } else if (entries.has('mergedimage.png')) {
         const oraEntriesSha256 = await computeOraEntriesSha256(entries);
         const mergedInfo = await inspectPngBytes(entries.get('mergedimage.png'));
@@ -1331,7 +1331,7 @@
       if (textStart && mainName.toLowerCase().endsWith('.json')) {
         envelopeText = TEXT_DEC_STRICT.decode(mainBytes);
         envelopeSource = 'esqproof.json';
-        mainInfo = { format: 'esqproof.json' };
+        mainInfo = { format: 'esqproof.json', artifactSha256: await sha256Hex(mainBytes) };
       } else {
         mainInfo = {
           format: copyPixels ? copyPixels.format || 'image-copy' : 'binary',
@@ -1478,7 +1478,7 @@
       receipts.push({ source: 'uploaded', ...inspectReceiptBytes(externalReceiptBytes, proofDigestBytes) });
     }
 
-    const isProofOnlyMain = !mainInfo || mainInfo.format === 'esqproof' || mainInfo.format === 'esqproof.json';
+    const isProofOnlyMain = !companionBytes && (!mainInfo || mainInfo.format === 'esqproof' || mainInfo.format === 'esqproof.json');
     const hasExactMatch = (artifactMatch === true) || (pixelsMatch === true) || (oraMatch === true);
     const exactCheckFailed = (artifactMatch === false) || (pixelsMatch === false) || (oraMatch === false) ||
       (!isProofOnlyMain && !hasExactMatch);
