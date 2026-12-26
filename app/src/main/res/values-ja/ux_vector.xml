@@ -1,0 +1,32 @@
+<resources>
+    <string name="ux_vector_mode_label">描画タイプ</string>
+    <string name="ux_vector_mode_pixels">ピクセル</string>
+    <string name="ux_vector_mode_svg">ベクター (SVG)</string>
+    <string name="ux_vector_new_layer">+ SVG</string>
+    <string name="ux_vector_new_layer_cd">ベクターレイヤーを追加</string>
+    <string name="ux_vector_badge">SVG</string>
+    <string name="ux_vector_badge_cd">ベクターレイヤー</string>
+    <string name="ux_vector_edit">曲線を編集</string>
+    <string name="ux_vector_edit_short">ベクター・編集</string>
+    <string name="ux_vector_rasterize">ピクセルに変換</string>
+    <string name="ux_vector_import_layer">SVGレイヤーを読み込む</string>
+    <string name="ux_vector_export_svg">SVG</string>
+    <string name="ux_vector_import_hint">ORA・PSD・SVGを読み込む</string>
+    <string name="ux_vector_tool_edit">ベクター編集</string>
+    <string name="ux_vector_close_path">パスを閉じる</string>
+    <string name="ux_vector_open_path">パスを開く</string>
+    <string name="ux_vector_toggle_fill">塗りつぶし切替</string>
+    <string name="ux_vector_width_down">線を細くする</string>
+    <string name="ux_vector_width_up">線を太くする</string>
+    <string name="ux_vector_delete_path">パスを削除</string>
+    <string name="ux_vector_done">完了</string>
+    <string name="ux_vector_hint">パスをタップして選択し、アンカーやハンドルをドラッグします</string>
+    <string name="ux_vector_width_fmt">%1$d px</string>
+    <string name="ux_vector_fb_added">ベクターレイヤーを追加しました</string>
+    <string name="ux_vector_fb_imported">SVGレイヤーを読み込みました</string>
+    <string name="ux_vector_fb_rasterized">ピクセルに変換しました</string>
+    <string name="ux_vector_fb_path_updated">パスを更新しました</string>
+    <string name="ux_vector_fb_path_removed">パスを削除しました</string>
+    <string name="ux_vector_err_too_large">SVGファイルが大きすぎます（最大8MB）</string>
+    <string name="ux_vector_err_invalid">無効または未対応のSVGファイルです</string>
+</resources>

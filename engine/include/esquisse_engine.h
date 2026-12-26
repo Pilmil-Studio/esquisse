@@ -473,7 +473,7 @@ int  es_set_limits(es_engine* e, const es_limits* l);
 /* L'arbre est une liste plate du bas vers le haut ; un groupe précède ses enfants. Avec des groupes, es_layer_add
    ajoute à la racine (index = rang parmi les nœuds racine), es_layer_move déplace parmi les frères (rang), et
    es_layer_count / es_layer_get ne listent que les calques. Un groupe n'est jamais calque actif. */
-enum { ES_NODE_LAYER = 0, ES_NODE_GROUP = 1, ES_NODE_ADJUSTMENT = 2 };
+enum { ES_NODE_LAYER = 0, ES_NODE_GROUP = 1, ES_NODE_ADJUSTMENT = 2, ES_NODE_VECTOR = 3 };
 typedef struct {
     uint32_t struct_size;       /* sizeof(es_node_info), à remplir avant l'appel */
     int id;
@@ -613,6 +613,49 @@ typedef struct {
 int  es_text_layer_add(es_engine* e, int parent_id, int index_in_parent, const es_text_layer_info* info);
 int  es_text_layer_update(es_engine* e, int id, const es_text_layer_info* info);
 int  es_text_layer_get(es_engine* e, int id, es_text_layer_info* out);
+
+/* --- Calques vectoriels et SVG hybride (évolution 21) --------------------------------------------- */
+enum {
+    ES_SVG_EXPORT_WITH_PAPER = 1,
+    ES_SVG_EXPORT_VECTORIZE_JOURNAL = 2,
+    ES_SVG_EXPORT_EMBED_RASTER = 4
+};
+
+typedef struct {
+    float x, y;
+    float in_x, in_y;
+    float out_x, out_y;
+    float width;
+} es_vector_node;
+
+typedef struct {
+    uint32_t struct_size;           /* sizeof(es_vector_path_header), à remplir avant l'appel */
+    uint32_t id;
+    uint32_t stroke_argb;           /* 0 = sans contour */
+    uint32_t fill_argb;             /* 0 = sans remplissage */
+    float stroke_width;
+    float opacity;
+    int cap;                        /* 0 = round, 1 = butt, 2 = square */
+    int join;                       /* 0 = round, 1 = miter, 2 = bevel */
+    int closed;                     /* 0 / 1 */
+    int variable_width;             /* 0 / 1 */
+    int node_count;
+} es_vector_path_header;
+
+int  es_vector_layer_add(es_engine* e, int parent_id, int index_in_parent);
+int  es_vector_path_count(es_engine* e, int layer_id);
+int  es_vector_path_get(es_engine* e, int layer_id, int path_index,
+                        es_vector_path_header* out_header, es_vector_node* out_nodes, int max_nodes);
+int  es_vector_path_hit(es_engine* e, int layer_id, float cx, float cy, float tolerance_px);
+int  es_vector_path_add(es_engine* e, int layer_id,
+                        const es_vector_path_header* header, const es_vector_node* nodes, int node_count);
+int  es_vector_path_update(es_engine* e, int layer_id, int path_index,
+                           const es_vector_path_header* header, const es_vector_node* nodes, int node_count);
+int  es_vector_path_remove(es_engine* e, int layer_id, int path_index);
+int  es_vector_path_translate(es_engine* e, int layer_id, int path_index, float dx, float dy);
+int  es_vector_layer_rasterize(es_engine* e, int layer_id);
+int  es_export_svg(es_engine* e, const char* path, int flags);
+int  es_import_svg_layer(es_engine* e, const char* path);
 
 #ifdef __cplusplus
 }

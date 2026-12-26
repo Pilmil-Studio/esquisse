@@ -15,6 +15,7 @@ import fr.pilmil.esquisse.export.HeadlessPageWriter
 import fr.pilmil.esquisse.export.HeadlessSheetBands
 import fr.pilmil.esquisse.export.PdfNotebookImporter
 import fr.pilmil.esquisse.library.FeuilletEntry
+import fr.pilmil.esquisse.library.GridType
 import fr.pilmil.esquisse.library.LibraryRepository
 import fr.pilmil.esquisse.library.PdfCarnetImport
 import fr.pilmil.esquisse.library.PdfCarnetImporter
@@ -175,4 +176,49 @@ class SheetOps(
         withContext(Dispatchers.IO) {
             repository.saveFeuilletWorkspaceMode(sheet.dir, mode)
         }
+
+    /**
+     * Crée un feuillet initialisé avec un calque vectoriel (`ES_NODE_VECTOR`, `state.bin` v7) prêt à dessiner en SVG.
+     */
+    suspend fun createVectorFeuillet(
+        carnetId: String,
+        title: String,
+        paperColorArgb: Int,
+        gridType: GridType,
+        widthPx: Int,
+        heightPx: Int,
+    ): FeuilletEntry? = withContext(Dispatchers.IO) {
+        val sheet = repository.createFeuillet(
+            carnetId = carnetId,
+            title = title,
+            paperColorArgb = paperColorArgb,
+            gridType = gridType,
+            widthPx = widthPx,
+            heightPx = heightPx,
+        ) ?: return@withContext null
+        val engine = EsquisseEngine(HeadlessSheetBands.HEADLESS_BUDGET, widthPx, heightPx, 1f, headless = true)
+        val ok = try {
+            if (!engine.isCreated || engine.docOpen(sheet.dir.absolutePath) != EsquisseConstants.ES_OK) {
+                false
+            } else {
+                val firstId = engine.layers().firstOrNull()?.id ?: -1
+                val vecId = engine.vectorLayerAdd(0, -1)
+                if (vecId > 0) {
+                    if (firstId > 0 && firstId != vecId) engine.layerRemove(firstId)
+                    engine.layerSetActive(vecId)
+                    engine.docCheckpoint() == EsquisseConstants.ES_OK
+                } else {
+                    false
+                }
+            }
+        } finally {
+            runCatching { engine.docClose() }
+            engine.destroy()
+        }
+        if (!ok) {
+            repository.deleteFeuillet(carnetId, sheet.meta.id)
+            return@withContext null
+        }
+        sheet
+    }
 }

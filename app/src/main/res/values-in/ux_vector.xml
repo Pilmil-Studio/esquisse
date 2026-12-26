@@ -1,0 +1,32 @@
+<resources>
+    <string name="ux_vector_mode_label">Jenis gambar</string>
+    <string name="ux_vector_mode_pixels">Piksel</string>
+    <string name="ux_vector_mode_svg">Vektor (SVG)</string>
+    <string name="ux_vector_new_layer">+ SVG</string>
+    <string name="ux_vector_new_layer_cd">Tambah lapisan vektor</string>
+    <string name="ux_vector_badge">SVG</string>
+    <string name="ux_vector_badge_cd">Lapisan vektor</string>
+    <string name="ux_vector_edit">Edit kurva</string>
+    <string name="ux_vector_edit_short">Vektor · Edit</string>
+    <string name="ux_vector_rasterize">Konversi ke piksel</string>
+    <string name="ux_vector_import_layer">Impor lapisan SVG</string>
+    <string name="ux_vector_export_svg">SVG</string>
+    <string name="ux_vector_import_hint">Impor ORA, PSD, atau SVG</string>
+    <string name="ux_vector_tool_edit">Edit vektor</string>
+    <string name="ux_vector_close_path">Tutup jalur</string>
+    <string name="ux_vector_open_path">Buka jalur</string>
+    <string name="ux_vector_toggle_fill">Isian</string>
+    <string name="ux_vector_width_down">Garis lebih tipis</string>
+    <string name="ux_vector_width_up">Garis lebih tebal</string>
+    <string name="ux_vector_delete_path">Hapus jalur</string>
+    <string name="ux_vector_done">Selesai</string>
+    <string name="ux_vector_hint">Ketuk jalur untuk memilih, lalu seret simpul atau pegangan</string>
+    <string name="ux_vector_width_fmt">%1$d px</string>
+    <string name="ux_vector_fb_added">Lapisan vektor ditambahkan</string>
+    <string name="ux_vector_fb_imported">Lapisan SVG diimpor</string>
+    <string name="ux_vector_fb_rasterized">Dikonversi ke piksel</string>
+    <string name="ux_vector_fb_path_updated">Jalur diperbarui</string>
+    <string name="ux_vector_fb_path_removed">Jalur dihapus</string>
+    <string name="ux_vector_err_too_large">File SVG terlalu besar (maks. 8 MB)</string>
+    <string name="ux_vector_err_invalid">File SVG tidak valid atau tidak didukung</string>
+</resources>
