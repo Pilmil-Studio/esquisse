@@ -187,8 +187,13 @@ pre { margin: .5rem 0 0; padding: .75rem 1rem; border-radius: 10px; background: 
 .kv-table th, .kv-table td { text-align: left; padding: .45rem .35rem; border-bottom: 1px solid var(--pm-line); vertical-align: top; overflow-wrap: anywhere; }
 .kv-table th { width: 42%; font-weight: 600; color: var(--pm-muted); }
 .kv-table td code { font-size: .82rem; }
+@media (max-width: 520px) {
+  .kv-table, .kv-table tbody, .kv-table tr, .kv-table th, .kv-table td { display: block; width: 100%; }
+  .kv-table tr { padding: .45rem 0; border-bottom: 1px solid var(--pm-line); }
+  .kv-table th, .kv-table td { border-bottom: 0; padding: .1rem 0; }
+}
 
-.badge { display: inline-block; padding: .1rem .5rem; border-radius: 6px; font-weight: 700; font-size: .8rem; border: 1px solid currentColor; }
+.badge { display: inline-block; max-width: 100%; padding: .12rem .5rem; border-radius: 6px; font-weight: 700; font-size: .78rem; border: 1px solid currentColor; white-space: nowrap; overflow-wrap: normal; }
 .badge.ok { color: var(--ver-ok-fg); background: var(--ver-ok-bg); }
 .badge.warn { color: var(--ver-warn-fg); background: var(--ver-warn-bg); }
 .badge.err { color: var(--ver-err-fg); background: var(--ver-err-bg); }
