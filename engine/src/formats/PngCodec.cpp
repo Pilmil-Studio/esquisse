@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstring>
+#include <string_view>
 
 #include "doc/crc32.hpp"
 #include "formats/Premul.hpp"
@@ -13,8 +15,15 @@ namespace esquisse::formats {
 namespace {
 
 constexpr std::uint8_t kPngSignature[8] = {0x89u, 0x50u, 0x4Eu, 0x47u, 0x0Du, 0x0Au, 0x1Au, 0x0Au};
+constexpr std::uint8_t kPngIendChunk[12] = {
+    0x00u, 0x00u, 0x00u, 0x00u,
+    0x49u, 0x45u, 0x4Eu, 0x44u,
+    0xAEu, 0x42u, 0x60u, 0x82u
+};
 constexpr std::uint32_t kMaxAncillaryChunkBytes = 16u * 1024u * 1024u;
+constexpr std::uint64_t kMaxInspectionPixelBytes = 256ull * 1024ull * 1024ull;
 constexpr std::size_t kIoChunkSize = 32u * 1024u;
+constexpr std::string_view kXmpItxtKeyword = "XML:com.adobe.xmp";
 
 void writeBe32(std::uint8_t* p, std::uint32_t v) noexcept {
     p[0] = static_cast<std::uint8_t>((v >> 24) & 0xFFu);
@@ -53,6 +62,229 @@ std::size_t filterScore(const std::uint8_t* filtered, std::size_t len) noexcept 
     return sum;
 }
 
+std::string xmlEscape(std::string_view s) {
+    std::string out;
+    out.reserve(s.size());
+    for (char c : s) {
+        switch (c) {
+        case '&': out += "&amp;"; break;
+        case '<': out += "&lt;"; break;
+        case '>': out += "&gt;"; break;
+        case '"': out += "&quot;"; break;
+        case '\'': out += "&apos;"; break;
+        default: out.push_back(c); break;
+        }
+    }
+    return out;
+}
+
+/// Extrait la valeur hexadécimale d'un champ JSON `"proof_digest_sha256":"..."` s'il est présent.
+std::string extractJsonStringField(std::string_view json, std::string_view key) {
+    const std::string needle = "\"" + std::string(key) + "\"";
+    std::size_t pos = 0;
+    while (true) {
+        pos = json.find(needle, pos);
+        if (pos == std::string_view::npos) {
+            return {};
+        }
+        std::size_t cur = pos + needle.size();
+        while (cur < json.size() &&
+               (json[cur] == ' ' || json[cur] == '\t' || json[cur] == '\n' || json[cur] == '\r')) {
+            ++cur;
+        }
+        if (cur >= json.size() || json[cur] != ':') {
+            pos += needle.size();
+            continue;
+        }
+        ++cur;
+        while (cur < json.size() &&
+               (json[cur] == ' ' || json[cur] == '\t' || json[cur] == '\n' || json[cur] == '\r')) {
+            ++cur;
+        }
+        if (cur >= json.size() || json[cur] != '"') {
+            return {};
+        }
+        ++cur;
+        std::string val;
+        while (cur < json.size()) {
+            const char c = json[cur++];
+            if (c == '"') {
+                return val;
+            }
+            if (c == '\\') {
+                if (cur >= json.size()) {
+                    return {};
+                }
+                val.push_back(json[cur++]);
+                continue;
+            }
+            if (static_cast<unsigned char>(c) < 0x20u) {
+                return {};
+            }
+            val.push_back(c);
+            if (val.size() > 128u) {
+                return {};
+            }
+        }
+        return {};
+    }
+}
+
+std::string buildMinimalXmpPacket(const PngProvenanceDigest& digest, const std::string& envelopeJson) {
+    const std::string proofDigest = extractJsonStringField(envelopeJson, "proof_digest_sha256");
+
+    std::string xmp;
+    xmp.reserve(768u);
+    xmp += "<?xpacket begin=\"\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n";
+    xmp += "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n";
+    xmp += "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n";
+    xmp += "<rdf:Description rdf:about=\"\" "
+           "xmlns:iptcExt=\"http://iptc.org/std/Iptc4xmpExt/2008-02-29/\" "
+           "xmlns:esquisse=\"https://pilmil.org/ns/esquisse/1.0/\">\n";
+    xmp += "<iptcExt:DigitalSourceType>http://cv.iptc.org/newscodes/digitalsourcetype/digitalArt</iptcExt:DigitalSourceType>\n";
+    xmp += "<esquisse:SoftBinding>";
+    xmp += xmlEscape(digest.isccStyleVisualId);
+    xmp += "</esquisse:SoftBinding>\n";
+    if (!proofDigest.empty()) {
+        const std::string digestTag =
+            "<esquisse:ProofDigestSha256>" + xmlEscape(proofDigest) + "</esquisse:ProofDigestSha256>\n";
+        if (xmp.size() + digestTag.size() + 64u <= 1024u) {
+            xmp += digestTag;
+        }
+    }
+    xmp += "</rdf:Description>\n";
+    xmp += "</rdf:RDF>\n";
+    xmp += "</x:xmpmeta>\n";
+    xmp += "<?xpacket end=\"r\"?>";
+    return xmp;
+}
+
+bool isInspectableChunkType(const char type[4]) noexcept {
+    return std::memcmp(type, "esQp", 4) == 0 || std::memcmp(type, "iTXt", 4) == 0;
+}
+
+FormatStatus inflateZlibBounded(const std::uint8_t* src, std::size_t srcLen,
+                                std::size_t maxOut, std::string& out) {
+    z_stream zs{};
+    if (inflateInit(&zs) != Z_OK) {
+        return FormatStatus::fail(FormatError::MemoryLimit, "Échec d'initialisation inflate iTXt");
+    }
+    zs.next_in = const_cast<Bytef*>(src);
+    zs.avail_in = static_cast<uInt>(srcLen);
+
+    std::array<std::uint8_t, 4096> buf{};
+    out.clear();
+    while (true) {
+        zs.next_out = buf.data();
+        zs.avail_out = static_cast<uInt>(buf.size());
+        const int rc = inflate(&zs, Z_NO_FLUSH);
+        const std::size_t produced = buf.size() - zs.avail_out;
+        if (out.size() + produced > maxOut) {
+            inflateEnd(&zs);
+            return FormatStatus::fail(FormatError::LimitExceeded, "Contenu iTXt compressé trop volumineux");
+        }
+        out.append(reinterpret_cast<const char*>(buf.data()), produced);
+        if (rc == Z_STREAM_END) {
+            inflateEnd(&zs);
+            return FormatStatus::success();
+        }
+        if (rc != Z_OK || (zs.avail_in == 0 && produced == 0)) {
+            inflateEnd(&zs);
+            return FormatStatus::fail(FormatError::Corrupted, "Flux iTXt compressé corrompu");
+        }
+    }
+}
+
+class PngInspectionObserver final : public PngStreamReader::ChunkObserver {
+public:
+    explicit PngInspectionObserver(PngProvenanceInspection& out) : out_(out) {}
+
+    void onArtifactBytes(const void* data, std::size_t size) override {
+        artifactHasher_.update(data, size);
+    }
+
+    FormatStatus onHeaderParsed(int width, int height) override {
+        const std::uint64_t pixelBytes =
+            static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) * 4ull;
+        if (pixelBytes > kMaxInspectionPixelBytes) {
+            return FormatStatus::fail(FormatError::LimitExceeded, "Image PNG trop grande (plafond 256 Mio)");
+        }
+        return FormatStatus::success();
+    }
+
+    FormatStatus onInspectableChunk(const char type[4],
+                                      const std::uint8_t hdr[8],
+                                      const std::vector<std::uint8_t>& payload,
+                                      const std::uint8_t crcBuf[4]) override {
+        if (std::memcmp(type, "esQp", 4) == 0) {
+            if (out_.hasEsQp) {
+                return FormatStatus::fail(FormatError::Corrupted, "Plusieurs blocs esQp dans le PNG");
+            }
+            out_.hasEsQp = true;
+            out_.esQpJson.assign(reinterpret_cast<const char*>(payload.data()), payload.size());
+            return FormatStatus::success();
+        }
+
+        if (std::memcmp(type, "iTXt", 4) == 0) {
+            const auto nul1It = std::find(payload.begin(), payload.end(), std::uint8_t{0});
+            if (nul1It != payload.end()) {
+                const std::size_t nul1 = static_cast<std::size_t>(nul1It - payload.begin());
+                const std::string_view keyword(reinterpret_cast<const char*>(payload.data()), nul1);
+                if (keyword == kXmpItxtKeyword) {
+                    if (out_.hasXmp) {
+                        return FormatStatus::fail(FormatError::Corrupted, "Plusieurs blocs XMP dans le PNG");
+                    }
+                    if (nul1 + 3u >= payload.size()) {
+                        return FormatStatus::fail(FormatError::Corrupted, "Bloc iTXt XMP tronqué");
+                    }
+                    const std::uint8_t compFlag = payload[nul1 + 1u];
+                    const std::uint8_t compMethod = payload[nul1 + 2u];
+                    const auto nul2It = std::find(payload.begin() + static_cast<std::ptrdiff_t>(nul1 + 3u),
+                                                  payload.end(), std::uint8_t{0});
+                    if (nul2It == payload.end()) {
+                        return FormatStatus::fail(FormatError::Corrupted, "Langue iTXt XMP tronquée");
+                    }
+                    const auto nul3It = std::find(nul2It + 1, payload.end(), std::uint8_t{0});
+                    if (nul3It == payload.end()) {
+                        return FormatStatus::fail(FormatError::Corrupted, "Mot-clé traduit iTXt XMP tronqué");
+                    }
+                    const std::size_t textOffset = static_cast<std::size_t>(nul3It - payload.begin()) + 1u;
+                    const std::size_t textLen = payload.size() - textOffset;
+                    if (compFlag == 0u) {
+                        out_.xmpXml.assign(reinterpret_cast<const char*>(payload.data() + textOffset), textLen);
+                    } else if (compFlag == 1u) {
+                        if (compMethod != 0u) {
+                            return FormatStatus::fail(FormatError::Unsupported,
+                                                      "Méthode de compression iTXt non prise en charge");
+                        }
+                        FormatStatus st = inflateZlibBounded(payload.data() + textOffset, textLen,
+                                                             kMaxAncillaryChunkBytes, out_.xmpXml);
+                        if (!st.ok) return st;
+                    } else {
+                        return FormatStatus::fail(FormatError::Corrupted, "Indicateur de compression iTXt invalide");
+                    }
+                    out_.hasXmp = true;
+                    return FormatStatus::success();
+                }
+            }
+        }
+
+        // Autre iTXt (hors XMP) : inclus dans l'empreinte d'artefact.
+        artifactHasher_.update(hdr, 8u);
+        if (!payload.empty()) {
+            artifactHasher_.update(payload.data(), payload.size());
+        }
+        artifactHasher_.update(crcBuf, 4u);
+        return FormatStatus::success();
+    }
+
+    Digest256 finalizeArtifact() noexcept { return artifactHasher_.finalize(); }
+
+private:
+    PngProvenanceInspection& out_;
+    Sha256 artifactHasher_;
+};
+
 } // namespace
 
 // --- PngStreamWriter ----------------------------------------------------------------------------
@@ -64,29 +296,43 @@ PngStreamWriter::~PngStreamWriter() {
     }
 }
 
-bool PngStreamWriter::writeChunk(const char type[4], const void* data, std::size_t size) {
+bool PngStreamWriter::writeRawAndHash(const void* data, std::size_t size, bool hashArtifact) {
+    if (!sink_ || (size > 0 && !data)) {
+        return false;
+    }
+    if (!sink_->write(data, size)) {
+        return false;
+    }
+    if (provenanceActive_ && hashArtifact && size > 0) {
+        artifactHasher_.update(data, size);
+    }
+    return true;
+}
+
+bool PngStreamWriter::writeChunk(const char type[4], const void* data, std::size_t size, bool hashArtifact) {
     if (!sink_ || size > 0x7FFFFFFFu) {
         return false;
     }
     std::uint8_t header[8];
     writeBe32(header, static_cast<std::uint32_t>(size));
     std::memcpy(header + 4, type, 4);
-    if (!sink_->write(header, 8)) {
+    if (!writeRawAndHash(header, 8, hashArtifact)) {
         return false;
     }
     std::uint32_t crc = crc32Update(0u, type, 4);
     if (size > 0) {
-        if (!sink_->write(data, size)) {
+        if (!writeRawAndHash(data, size, hashArtifact)) {
             return false;
         }
         crc = crc32Update(crc, data, size);
     }
     std::uint8_t crcBuf[4];
     writeBe32(crcBuf, crc);
-    return sink_->write(crcBuf, 4);
+    return writeRawAndHash(crcBuf, 4, hashArtifact);
 }
 
-FormatStatus PngStreamWriter::begin(int width, int height, ByteSink& sink, bool withAlpha) {
+FormatStatus PngStreamWriter::begin(int width, int height, ByteSink& sink, bool withAlpha,
+                                    const PngProvenanceOptions* provenance) {
     if (width <= 0 || height <= 0 ||
         static_cast<std::uint32_t>(width) > kMaxImageDimension ||
         static_cast<std::uint32_t>(height) > kMaxImageDimension) {
@@ -107,7 +353,24 @@ FormatStatus PngStreamWriter::begin(int width, int height, ByteSink& sink, bool 
     finished_ = false;
     failed_ = false;
 
-    if (!sink_->write(kPngSignature, sizeof(kPngSignature))) {
+    provenanceActive_ = (provenance != nullptr && provenance->enabled);
+    if (provenanceActive_) {
+        provenance_ = *provenance;
+        canonicalPixelsHasher_.reset();
+        canonicalPixelsHasher_.update(kDomainPixels, sizeof(kDomainPixels));
+        canonicalPixelsHasher_.updateU32Le(static_cast<std::uint32_t>(width));
+        canonicalPixelsHasher_.updateU32Le(static_cast<std::uint32_t>(height));
+        canonicalPixelsHasher_.updateU8(static_cast<std::uint8_t>(bpp_));
+        artifactHasher_.reset();
+        if (!phashAcc_.begin(width, height, bpp_)) {
+            failed_ = true;
+            return FormatStatus::fail(FormatError::InvalidArgument, "Initialisation PerceptualHash impossible");
+        }
+    } else {
+        provenance_ = PngProvenanceOptions{};
+    }
+
+    if (!writeRawAndHash(kPngSignature, sizeof(kPngSignature), true)) {
         failed_ = true;
         return FormatStatus::fail(FormatError::IoError, "Échec d'écriture de la signature PNG");
     }
@@ -120,7 +383,7 @@ FormatStatus PngStreamWriter::begin(int width, int height, ByteSink& sink, bool 
     ihdr[10] = 0;
     ihdr[11] = 0;
     ihdr[12] = 0;
-    if (!writeChunk("IHDR", ihdr, sizeof(ihdr))) {
+    if (!writeChunk("IHDR", ihdr, sizeof(ihdr), true)) {
         failed_ = true;
         return FormatStatus::fail(FormatError::IoError, "Échec d'écriture IHDR");
     }
@@ -146,7 +409,6 @@ FormatStatus PngStreamWriter::flushDeflate(int flushMode) {
         z_.avail_out = static_cast<uInt>(zlibOut_.size());
         const int rc = deflate(&z_, flushMode);
         if (rc == Z_STREAM_ERROR || rc == Z_BUF_ERROR) {
-            // Z_BUF_ERROR peut survenir en fin de flush si avail_in==0 sans progrès
             if (rc == Z_BUF_ERROR && z_.avail_out == zlibOut_.size() && flushMode == Z_NO_FLUSH) {
                 break;
             }
@@ -155,7 +417,7 @@ FormatStatus PngStreamWriter::flushDeflate(int flushMode) {
         }
         const std::size_t produced = zlibOut_.size() - z_.avail_out;
         if (produced > 0) {
-            if (!writeChunk("IDAT", zlibOut_.data(), produced)) {
+            if (!writeChunk("IDAT", zlibOut_.data(), produced, true)) {
                 failed_ = true;
                 return FormatStatus::fail(FormatError::IoError, "Échec d'écriture IDAT");
             }
@@ -179,6 +441,14 @@ FormatStatus PngStreamWriter::writeRow(const std::uint8_t* rowPixels) {
     }
     if (rowsWritten_ >= height_) {
         return FormatStatus::fail(FormatError::InvalidArgument, "Trop de lignes écrites dans le PNG");
+    }
+
+    if (provenanceActive_) {
+        canonicalPixelsHasher_.update(rowPixels, rowBytes_);
+        if (!phashAcc_.addRow(rowPixels)) {
+            failed_ = true;
+            return FormatStatus::fail(FormatError::IoError, "Échec d'accumulation PerceptualHash");
+        }
     }
 
     const int bpp = bpp_;
@@ -245,7 +515,68 @@ FormatStatus PngStreamWriter::finish() {
     deflateEnd(&z_);
     zInit_ = false;
 
-    if (!writeChunk("IEND", nullptr, 0)) {
+    if (provenanceActive_) {
+        Sha256 artifactWithIend = artifactHasher_;
+        artifactWithIend.update(kPngIendChunk, sizeof(kPngIendChunk));
+
+        PerceptualHashes ph{};
+        if (!phashAcc_.finalize(ph)) {
+            failed_ = true;
+            return FormatStatus::fail(FormatError::IoError, "Finalisation PerceptualHash impossible");
+        }
+
+        PngProvenanceDigest digest;
+        digest.width = width_;
+        digest.height = height_;
+        digest.channels = bpp_;
+        digest.canonicalPixelsSha256 = canonicalPixelsHasher_.finalize();
+        digest.artifactSha256 = artifactWithIend.finalize();
+        digest.phash64 = ph.phash64;
+        digest.dhash64 = ph.dhash64;
+        digest.isccStyleVisualId = isccStyleVisualId(ph.phash64, ph.dhash64);
+
+        std::string envelopeJson;
+        if (provenance_.signCallback) {
+            envelopeJson = provenance_.signCallback(digest);
+        }
+
+        if (!envelopeJson.empty()) {
+            if (envelopeJson.size() > kMaxAncillaryChunkBytes) {
+                failed_ = true;
+                return FormatStatus::fail(FormatError::LimitExceeded, "Enveloppe esQp trop volumineuse");
+            }
+            if (!writeChunk("esQp", envelopeJson.data(), envelopeJson.size(), false)) {
+                failed_ = true;
+                return FormatStatus::fail(FormatError::IoError, "Échec d'écriture du bloc esQp");
+            }
+        }
+
+        if (provenance_.embedXmp) {
+            const std::string xmp = provenance_.xmpCallback
+                ? provenance_.xmpCallback(digest, envelopeJson)
+                : buildMinimalXmpPacket(digest, envelopeJson);
+            if (!xmp.empty()) {
+                static constexpr char kXmpHeader[22] = {
+                    'X', 'M', 'L', ':', 'c', 'o', 'm', '.', 'a', 'd', 'o', 'b', 'e', '.', 'x', 'm', 'p', '\0',
+                    0, 0, 0, 0
+                };
+                std::vector<std::uint8_t> itxt;
+                itxt.reserve(sizeof(kXmpHeader) + xmp.size());
+                itxt.insert(itxt.end(), kXmpHeader, kXmpHeader + sizeof(kXmpHeader));
+                itxt.insert(itxt.end(), xmp.begin(), xmp.end());
+                if (itxt.size() > kMaxAncillaryChunkBytes) {
+                    failed_ = true;
+                    return FormatStatus::fail(FormatError::LimitExceeded, "Bloc XMP trop volumineux");
+                }
+                if (!writeChunk("iTXt", itxt.data(), itxt.size(), false)) {
+                    failed_ = true;
+                    return FormatStatus::fail(FormatError::IoError, "Échec d'écriture du bloc iTXt XMP");
+                }
+            }
+        }
+    }
+
+    if (!writeChunk("IEND", nullptr, 0, false)) {
         failed_ = true;
         return FormatStatus::fail(FormatError::IoError, "Échec d'écriture IEND");
     }
@@ -262,37 +593,61 @@ PngStreamReader::~PngStreamReader() {
     }
 }
 
-FormatStatus PngStreamReader::readExactAndCrc(void* dst, std::size_t size, std::uint32_t& crc) {
+FormatStatus PngStreamReader::readExactAndCrc(void* dst, std::size_t size, std::uint32_t& crc, bool hashArtifact) {
     if (!src_->readExact(dst, size)) {
         return FormatStatus::fail(FormatError::Corrupted, "Fin de fichier PNG prématurée");
     }
     crc = crc32Update(crc, dst, size);
+    if (observer_ && hashArtifact && size > 0) {
+        observer_->onArtifactBytes(dst, size);
+    }
     return FormatStatus::success();
 }
 
-FormatStatus PngStreamReader::readChunkHeader(std::uint32_t& outLen, char outType[4]) {
-    std::uint8_t hdr[8]{};
-    if (!src_->readExact(hdr, sizeof(hdr))) {
+FormatStatus PngStreamReader::readChunkHeader(std::uint32_t& outLen, char outType[4], std::uint8_t outHdr[8]) {
+    if (!src_->readExact(outHdr, 8u)) {
         return FormatStatus::fail(FormatError::Corrupted, "En-tête de bloc PNG tronqué");
     }
-    outLen = readBe32(hdr);
-    std::memcpy(outType, hdr + 4, 4);
+    outLen = readBe32(outHdr);
+    std::memcpy(outType, outHdr + 4, 4);
     if (outLen > 0x7FFFFFFFu) {
         return FormatStatus::fail(FormatError::Corrupted, "Taille de bloc PNG hors norme");
     }
     return FormatStatus::success();
 }
 
-FormatStatus PngStreamReader::skipAndVerifyChunk(std::uint32_t len, std::uint32_t initCrc) {
+FormatStatus PngStreamReader::skipAndVerifyChunk(const char type[4], std::uint32_t len, std::uint32_t initCrc,
+                                                 const std::uint8_t hdr[8]) {
     if (len > kMaxAncillaryChunkBytes) {
         return FormatStatus::fail(FormatError::LimitExceeded, "Bloc PNG trop volumineux");
+    }
+
+    if (observer_ && isInspectableChunkType(type)) {
+        std::vector<std::uint8_t> payload(len);
+        std::uint32_t crc = initCrc;
+        if (len > 0) {
+            FormatStatus st = readExactAndCrc(payload.data(), len, crc, false);
+            if (!st.ok) return st;
+        }
+        std::uint8_t crcBuf[4]{};
+        if (!src_->readExact(crcBuf, 4)) {
+            return FormatStatus::fail(FormatError::Corrupted, "CRC de bloc PNG tronqué");
+        }
+        if (readBe32(crcBuf) != crc) {
+            return FormatStatus::fail(FormatError::Corrupted, "CRC de bloc PNG invalide");
+        }
+        return observer_->onInspectableChunk(type, hdr, payload, crcBuf);
+    }
+
+    if (observer_) {
+        observer_->onArtifactBytes(hdr, 8u);
     }
     std::array<std::uint8_t, 4096> scratch{};
     std::uint32_t crc = initCrc;
     std::uint32_t rem = len;
     while (rem > 0) {
         const std::size_t n = std::min<std::size_t>(rem, scratch.size());
-        FormatStatus st = readExactAndCrc(scratch.data(), n, crc);
+        FormatStatus st = readExactAndCrc(scratch.data(), n, crc, true);
         if (!st.ok) return st;
         rem -= static_cast<std::uint32_t>(n);
     }
@@ -302,6 +657,9 @@ FormatStatus PngStreamReader::skipAndVerifyChunk(std::uint32_t len, std::uint32_
     }
     if (readBe32(crcBuf) != crc) {
         return FormatStatus::fail(FormatError::Corrupted, "CRC de bloc PNG invalide");
+    }
+    if (observer_) {
+        observer_->onArtifactBytes(crcBuf, 4u);
     }
     return FormatStatus::success();
 }
@@ -329,22 +687,32 @@ FormatStatus PngStreamReader::begin(SequentialSource& src) {
     if (!src_->readExact(sig, sizeof(sig)) || std::memcmp(sig, kPngSignature, sizeof(sig)) != 0) {
         return FormatStatus::fail(FormatError::Corrupted, "Signature PNG invalide");
     }
+    if (observer_) {
+        observer_->onArtifactBytes(sig, sizeof(sig));
+    }
 
     std::uint32_t len = 0;
     char type[4]{};
-    FormatStatus st = readChunkHeader(len, type);
+    std::uint8_t hdr[8]{};
+    FormatStatus st = readChunkHeader(len, type, hdr);
     if (!st.ok) return st;
     if (std::memcmp(type, "IHDR", 4) != 0 || len != 13) {
         return FormatStatus::fail(FormatError::Corrupted, "Bloc IHDR manquant ou invalide");
     }
+    if (observer_) {
+        observer_->onArtifactBytes(hdr, 8u);
+    }
 
     std::uint8_t ihdr[13]{};
     std::uint32_t crc = crc32Update(0u, type, 4);
-    st = readExactAndCrc(ihdr, sizeof(ihdr), crc);
+    st = readExactAndCrc(ihdr, sizeof(ihdr), crc, true);
     if (!st.ok) return st;
     std::uint8_t crcBuf[4]{};
     if (!src_->readExact(crcBuf, 4) || readBe32(crcBuf) != crc) {
         return FormatStatus::fail(FormatError::Corrupted, "CRC IHDR invalide");
+    }
+    if (observer_) {
+        observer_->onArtifactBytes(crcBuf, 4u);
     }
 
     const std::uint32_t w = readBe32(ihdr);
@@ -354,6 +722,11 @@ FormatStatus PngStreamReader::begin(SequentialSource& src) {
     }
     width_ = static_cast<int>(w);
     height_ = static_cast<int>(h);
+    if (observer_) {
+        st = observer_->onHeaderParsed(width_, height_);
+        if (!st.ok) return st;
+    }
+
     bitDepth_ = ihdr[8];
     colorType_ = ihdr[9];
     const std::uint8_t compMethod = ihdr[10];
@@ -405,11 +778,14 @@ FormatStatus PngStreamReader::begin(SequentialSource& src) {
     // Parcourt les blocs jusqu'au premier IDAT
     bool foundIdat = false;
     while (!foundIdat) {
-        st = readChunkHeader(len, type);
+        st = readChunkHeader(len, type, hdr);
         if (!st.ok) return st;
         std::uint32_t chunkCrc = crc32Update(0u, type, 4);
 
         if (std::memcmp(type, "IDAT", 4) == 0) {
+            if (observer_) {
+                observer_->onArtifactBytes(hdr, 8u);
+            }
             idatRemaining_ = len;
             idatCrc_ = chunkCrc;
             foundIdat = true;
@@ -418,11 +794,17 @@ FormatStatus PngStreamReader::begin(SequentialSource& src) {
             if (hasPlte_ || len == 0 || len > 768 || (len % 3) != 0) {
                 return FormatStatus::fail(FormatError::Corrupted, "Palette PNG invalide");
             }
+            if (observer_) {
+                observer_->onArtifactBytes(hdr, 8u);
+            }
             palette_.resize(len);
-            st = readExactAndCrc(palette_.data(), len, chunkCrc);
+            st = readExactAndCrc(palette_.data(), len, chunkCrc, true);
             if (!st.ok) return st;
             if (!src_->readExact(crcBuf, 4) || readBe32(crcBuf) != chunkCrc) {
                 return FormatStatus::fail(FormatError::Corrupted, "CRC PLTE invalide");
+            }
+            if (observer_) {
+                observer_->onArtifactBytes(crcBuf, 4u);
             }
             hasPlte_ = true;
         } else if (std::memcmp(type, "tRNS", 4) == 0) {
@@ -435,23 +817,28 @@ FormatStatus PngStreamReader::begin(SequentialSource& src) {
                 (colorType_ == 4 || colorType_ == 6)) {
                 return FormatStatus::fail(FormatError::Corrupted, "Bloc tRNS incohérent");
             }
+            if (observer_) {
+                observer_->onArtifactBytes(hdr, 8u);
+            }
             trns_.resize(len);
             if (len > 0) {
-                st = readExactAndCrc(trns_.data(), len, chunkCrc);
+                st = readExactAndCrc(trns_.data(), len, chunkCrc, true);
                 if (!st.ok) return st;
             }
             if (!src_->readExact(crcBuf, 4) || readBe32(crcBuf) != chunkCrc) {
                 return FormatStatus::fail(FormatError::Corrupted, "CRC tRNS invalide");
             }
+            if (observer_) {
+                observer_->onArtifactBytes(crcBuf, 4u);
+            }
             hasTrns_ = true;
         } else if (std::memcmp(type, "IEND", 4) == 0) {
             return FormatStatus::fail(FormatError::Corrupted, "Image PNG sans données IDAT");
         } else {
-            // Bloc critique inconnu ? Bit 5 du premier octet à 0 => critique
             if ((static_cast<std::uint8_t>(type[0]) & 0x20u) == 0u) {
                 return FormatStatus::fail(FormatError::Unsupported, "Bloc critique PNG inconnu");
             }
-            st = skipAndVerifyChunk(len, chunkCrc);
+            st = skipAndVerifyChunk(type, len, chunkCrc, hdr);
             if (!st.ok) return st;
         }
     }
@@ -479,14 +866,21 @@ FormatStatus PngStreamReader::advanceToNextIdat() {
     if (!src_->readExact(crcBuf, 4) || readBe32(crcBuf) != idatCrc_) {
         return FormatStatus::fail(FormatError::Corrupted, "CRC IDAT invalide");
     }
+    if (observer_) {
+        observer_->onArtifactBytes(crcBuf, 4u);
+    }
 
     while (true) {
         std::uint32_t len = 0;
         char type[4]{};
-        FormatStatus st = readChunkHeader(len, type);
+        std::uint8_t hdr[8]{};
+        FormatStatus st = readChunkHeader(len, type, hdr);
         if (!st.ok) return st;
         std::uint32_t chunkCrc = crc32Update(0u, type, 4);
         if (std::memcmp(type, "IDAT", 4) == 0) {
+            if (observer_) {
+                observer_->onArtifactBytes(hdr, 8u);
+            }
             idatRemaining_ = len;
             idatCrc_ = chunkCrc;
             return FormatStatus::success();
@@ -498,13 +892,17 @@ FormatStatus PngStreamReader::advanceToNextIdat() {
             if (!src_->readExact(crcBuf, 4) || readBe32(crcBuf) != chunkCrc) {
                 return FormatStatus::fail(FormatError::Corrupted, "CRC IEND invalide");
             }
+            if (observer_) {
+                observer_->onArtifactBytes(hdr, 8u);
+                observer_->onArtifactBytes(crcBuf, 4u);
+            }
             reachedIend_ = true;
             return FormatStatus::success();
         }
         if ((static_cast<std::uint8_t>(type[0]) & 0x20u) == 0u) {
             return FormatStatus::fail(FormatError::Corrupted, "Bloc critique inattendu après IDAT");
         }
-        st = skipAndVerifyChunk(len, chunkCrc);
+        st = skipAndVerifyChunk(type, len, chunkCrc, hdr);
         if (!st.ok) return st;
     }
 }
@@ -529,7 +927,7 @@ FormatStatus PngStreamReader::inflateExact(void* dst, std::size_t size) {
                 }
             }
             const std::size_t toRead = std::min<std::size_t>(idatRemaining_, inBuf_.size());
-            FormatStatus st = readExactAndCrc(inBuf_.data(), toRead, idatCrc_);
+            FormatStatus st = readExactAndCrc(inBuf_.data(), toRead, idatCrc_, true);
             if (!st.ok) return st;
             idatRemaining_ -= static_cast<std::uint32_t>(toRead);
             z_.next_in = inBuf_.data();
@@ -752,7 +1150,6 @@ FormatStatus PngStreamReader::finish() {
         return FormatStatus::fail(FormatError::Corrupted, "Nombre de lignes PNG lu incomplet");
     }
 
-    // S'assure que le flux zlib se termine proprement sans données décompressées excédentaires
     std::array<std::uint8_t, 64> extra{};
     while (!zStreamEnd_) {
         if (z_.avail_in == 0) {
@@ -762,7 +1159,7 @@ FormatStatus PngStreamReader::finish() {
             }
             if (idatRemaining_ > 0) {
                 const std::size_t toRead = std::min<std::size_t>(idatRemaining_, inBuf_.size());
-                FormatStatus st = readExactAndCrc(inBuf_.data(), toRead, idatCrc_);
+                FormatStatus st = readExactAndCrc(inBuf_.data(), toRead, idatCrc_, true);
                 if (!st.ok) return st;
                 idatRemaining_ -= static_cast<std::uint32_t>(toRead);
                 z_.next_in = inBuf_.data();
@@ -786,13 +1183,12 @@ FormatStatus PngStreamReader::finish() {
         }
     }
 
-    // Ignore d'éventuels octets compressés résiduels dans les blocs IDAT restants jusqu'à IEND
     while (!reachedIend_) {
         if (idatRemaining_ > 0) {
             std::array<std::uint8_t, 256> discard{};
             while (idatRemaining_ > 0) {
                 const std::size_t n = std::min<std::size_t>(idatRemaining_, discard.size());
-                FormatStatus st = readExactAndCrc(discard.data(), n, idatCrc_);
+                FormatStatus st = readExactAndCrc(discard.data(), n, idatCrc_, true);
                 if (!st.ok) return st;
                 idatRemaining_ -= static_cast<std::uint32_t>(n);
             }
@@ -806,9 +1202,10 @@ FormatStatus PngStreamReader::finish() {
     return FormatStatus::success();
 }
 
-// --- Helpers haut niveau ------------------------------------------------------------------------
+// --- Helpers haut niveau et inspection ----------------------------------------------------------
 
-FormatStatus exportPng(TileSource& src, ByteSink& sink, bool withAlpha) {
+FormatStatus exportPng(TileSource& src, ByteSink& sink, bool withAlpha,
+                       const PngProvenanceOptions* provenance) {
     const int width = src.width();
     const int height = src.height();
     if (width <= 0 || height <= 0 ||
@@ -818,14 +1215,13 @@ FormatStatus exportPng(TileSource& src, ByteSink& sink, bool withAlpha) {
     }
 
     PngStreamWriter writer;
-    FormatStatus st = writer.begin(width, height, sink, withAlpha);
+    FormatStatus st = writer.begin(width, height, sink, withAlpha, provenance);
     if (!st.ok) return st;
 
     const int tilesX = (width + static_cast<int>(kTileWidth) - 1) / static_cast<int>(kTileWidth);
     const int tilesY = (height + static_cast<int>(kTileHeight) - 1) / static_cast<int>(kTileHeight);
     const std::size_t outChannels = withAlpha ? 4u : 3u;
 
-    // Une seule rangée de tuiles en mémoire + une ligne de balayage
     std::vector<std::uint8_t> tileRowBuf(static_cast<std::size_t>(tilesX) * kTileBytes);
     std::vector<std::uint8_t> scanline(static_cast<std::size_t>(width) * outChannels);
 
@@ -908,6 +1304,111 @@ FormatStatus importPng(SequentialSource& src, TileSink& sink, int& outWidth, int
     }
 
     return reader.finish();
+}
+
+PngProvenanceInspection inspectPngStream(SequentialSource& src) {
+    PngProvenanceInspection out;
+    PngInspectionObserver observer(out);
+    PngStreamReader reader;
+    reader.setChunkObserver(&observer);
+
+    FormatStatus st = reader.begin(src);
+    if (!st.ok) {
+        out.status = std::move(st);
+        return out;
+    }
+
+    const int width = reader.width();
+    const int height = reader.height();
+    const int channels = (reader.colorType() == 2 && !reader.hasTrns()) ? 3 : 4;
+    out.width = width;
+    out.height = height;
+    out.channels = channels;
+
+    Sha256 pixelsHasher;
+    pixelsHasher.update(kDomainPixels, sizeof(kDomainPixels));
+    pixelsHasher.updateU32Le(static_cast<std::uint32_t>(width));
+    pixelsHasher.updateU32Le(static_cast<std::uint32_t>(height));
+    pixelsHasher.updateU8(static_cast<std::uint8_t>(channels));
+
+    PerceptualHashAccumulator phashAcc;
+    if (!phashAcc.begin(width, height, channels)) {
+        out.status = FormatStatus::fail(FormatError::InvalidArgument, "Dimensions PNG hors bornes");
+        return out;
+    }
+
+    std::vector<std::uint8_t> rgbaRow(static_cast<std::size_t>(width) * 4u);
+    std::vector<std::uint8_t> rgbRow(channels == 3 ? static_cast<std::size_t>(width) * 3u : 0u);
+
+    for (int y = 0; y < height; ++y) {
+        st = reader.readRow(rgbaRow.data());
+        if (!st.ok) {
+            out.status = std::move(st);
+            return out;
+        }
+        const std::uint8_t* rowPtr = rgbaRow.data();
+        std::size_t rowBytes = rgbaRow.size();
+        if (channels == 3) {
+            for (int x = 0; x < width; ++x) {
+                rgbRow[static_cast<std::size_t>(x) * 3u + 0u] = rgbaRow[static_cast<std::size_t>(x) * 4u + 0u];
+                rgbRow[static_cast<std::size_t>(x) * 3u + 1u] = rgbaRow[static_cast<std::size_t>(x) * 4u + 1u];
+                rgbRow[static_cast<std::size_t>(x) * 3u + 2u] = rgbaRow[static_cast<std::size_t>(x) * 4u + 2u];
+            }
+            rowPtr = rgbRow.data();
+            rowBytes = rgbRow.size();
+        }
+        pixelsHasher.update(rowPtr, rowBytes);
+        if (!phashAcc.addRow(rowPtr)) {
+            out.status = FormatStatus::fail(FormatError::Corrupted, "Erreur PerceptualHash à la lecture PNG");
+            return out;
+        }
+    }
+
+    st = reader.finish();
+    if (!st.ok) {
+        out.status = std::move(st);
+        return out;
+    }
+
+    std::uint8_t trailing = 0;
+    if (src.read(&trailing, 1u) != 0u || src.hasError()) {
+        out.status = FormatStatus::fail(FormatError::Corrupted, "Données excédentaires après IEND");
+        return out;
+    }
+
+    PerceptualHashes ph{};
+    if (!phashAcc.finalize(ph)) {
+        out.status = FormatStatus::fail(FormatError::Corrupted, "Finalisation PerceptualHash impossible");
+        return out;
+    }
+
+    out.canonicalPixelsSha256 = pixelsHasher.finalize();
+    out.artifactSha256 = observer.finalizeArtifact();
+    out.phash64 = ph.phash64;
+    out.dhash64 = ph.dhash64;
+    out.isccStyleVisualId = isccStyleVisualId(ph.phash64, ph.dhash64);
+    out.status = FormatStatus::success();
+    return out;
+}
+
+PngProvenanceInspection inspectPngProvenance(const std::string& path) {
+    FileByteSource src(path);
+    if (!src.isOpen()) {
+        PngProvenanceInspection out;
+        out.status = FormatStatus::fail(FormatError::IoError, "Impossible d'ouvrir le fichier PNG");
+        return out;
+    }
+    return inspectPngStream(src);
+}
+
+PngProvenanceInspection inspectPngProvenance(const std::uint8_t* data, std::size_t size) {
+    if (!data && size > 0) {
+        PngProvenanceInspection out;
+        out.status = FormatStatus::fail(FormatError::InvalidArgument, "Tampon PNG nul");
+        return out;
+    }
+    MemoryByteSource src(data, size);
+    return inspectPngStream(src);
 }
 
 } // namespace esquisse::formats

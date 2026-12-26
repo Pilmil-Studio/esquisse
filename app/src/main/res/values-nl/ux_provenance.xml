@@ -1,0 +1,231 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Ingangspunten -->
+    <string name="prov_menu_artist_signature">Mijn kunstenaarshandtekening</string>
+    <string name="prov_menu_verify_artwork">Een werk verifiëren</string>
+
+    <!-- Optionele export in Bestanden van de Studio -->
+    <string name="prov_export_section_title">Echtheidsbewijs (optioneel)</string>
+    <string name="prov_include_proof_switch">Echtheidsbewijs opnemen</string>
+    <string name="prov_include_proof_note">Standaard uitgeschakeld. Indien ingeschakeld bevatten PNG- en ORA-exports een lokale cryptografische handtekening.</string>
+    <string name="prov_embed_xmp_switch">XMP-tag voor digitale kunst insluiten (PNG)</string>
+    <string name="prov_hardware_attestation_switch">Hardware-apparaatattestatie toevoegen</string>
+    <string name="prov_hardware_attestation_note">Privacy-opmerking: hardware-attestatie voegt apparaatcertificaat-metadata toe (patchniveau, opstartstatus). Standaard uitgeschakeld.</string>
+    <string name="prov_include_journal_switch">Tekenjournaal opnemen voor volledige herhaling</string>
+    <string name="prov_action_export_bundle">Bewijspakket exporteren (.esqproof)</string>
+    <string name="prov_action_export_json">Lichtgewicht bewijs exporteren (.esqproof.json)</string>
+    <string name="prov_action_export_log">Ruw journaal exporteren (.esqlog)</string>
+    <string name="prov_action_export_tsq">Tijdstempelverzoek exporteren (.tsq)</string>
+    <string name="prov_action_import_receipt">Tijdstempelbewijs importeren (.tsr / .ots)</string>
+    <string name="prov_export_saved">Bewijsbestand geëxporteerd</string>
+    <string name="prov_export_failed">Exporteren van bewijs mislukt</string>
+    <string name="prov_export_unsupported_sheet">Dit blad is gemaakt vóór bewijsketening en kan niet met terugwerkende kracht worden verzegeld.</string>
+    <string name="prov_receipt_imported_fmt">Tijdstempelbewijs opgeslagen (%1$s)</string>
+    <string name="prov_receipt_import_failed">Bewijs geweigerd: komt niet overeen met de bewijs-digest van dit blad</string>
+    <string name="prov_no_digest_yet">Exporteer eerst een bewijs of een .tsq-verzoek voor dit blad</string>
+
+    <!-- Dialoog Kunstenaarshandtekening -->
+    <string name="prov_identity_title">Mijn kunstenaarshandtekening</string>
+    <string name="prov_identity_close">Sluiten</string>
+    <string name="prov_identity_intro">Je kunstenaarshandtekening werkt offline zonder account of server. Een herstelzin van 12 woorden beschermt je studiosleutel en machtigt elk apparaat waarop je tekent.</string>
+    <string name="prov_artist_name_label">Kunstenaarsnaam (optioneel)</string>
+    <string name="prov_artist_name_hint">Getoond op je openbare QR-code en sleutelkaart</string>
+    <string name="prov_artist_name_save">Naam opslaan</string>
+    <string name="prov_artist_name_saved">Kunstenaarsnaam bijgewerkt</string>
+    <string name="prov_bip39_language_label">Taal van de 12 BIP-39-woorden</string>
+    <string name="prov_create_identity_button">Mijn kunstenaarshandtekening aanmaken</string>
+    <string name="prov_open_restore_button">Bestaande handtekening herstellen</string>
+    <string name="prov_back_to_identity">Terug naar handtekening</string>
+
+    <!-- Geconfigureerde identiteit -->
+    <string name="prov_public_qr_heading">Openbare QR-code van kunstenaar</string>
+    <string name="prov_public_qr_cd_fmt">Openbare QR-code voor %1$s, korte ID %2$s. Bevat alleen de vingerafdruk van de publieke sleutel en kunstenaarsnaam, nooit de 12 geheime woorden.</string>
+    <string name="prov_public_qr_cd_anon_fmt">Openbare QR-code, korte ID %1$s. Bevat alleen de vingerafdruk van de publieke sleutel, nooit de 12 geheime woorden.</string>
+    <string name="prov_short_id_label">Korte ID</string>
+    <string name="prov_fingerprint_label">SHA-256 publieke vingerafdruk</string>
+    <string name="prov_copy_fingerprint">Vingerafdruk kopiëren</string>
+    <string name="prov_copy_qr">QR-inhoud kopiëren</string>
+    <string name="prov_copied_feedback">Gekopieerd naar klembord</string>
+    <string name="prov_export_keycard">Mijn publieke sleutelkaart exporteren (.esqkey.json)</string>
+    <string name="prov_keycard_exported">Publieke sleutelkaart geëxporteerd</string>
+
+    <!-- Back-upassistent voor 12 woorden -->
+    <string name="prov_backup_heading">Back-up van herstelzin (12 woorden)</string>
+    <string name="prov_backup_warning">Bewaar deze 12 woorden offline op een veilige plek. Deel ze nooit: ze machtigen nieuwe apparaten en trekken verloren apparaten in. Ze verdwijnen zodra je dit scherm sluit.</string>
+    <string name="prov_word_item_cd_fmt">Woord %1$d: %2$s</string>
+    <string name="prov_quiz_heading">Controle van kopie</string>
+    <string name="prov_quiz_prompt_fmt">Voer woord nr. %1$d en woord nr. %2$d van je zin in om te bevestigen dat je ze hebt genoteerd:</string>
+    <string name="prov_quiz_word_label_fmt">Woord nr. %1$d</string>
+    <string name="prov_quiz_verify_button">Woorden bevestigen</string>
+    <string name="prov_quiz_confirmed">Woorden bevestigd</string>
+    <string name="prov_quiz_mismatch">Deze woorden komen niet overeen met je herstelzin</string>
+    <string name="prov_export_pdf_sheet">Afdrukbaar A4-herstelblad exporteren (PDF)</string>
+    <string name="prov_pdf_exported">A4-herstelblad opgeslagen</string>
+    <string name="prov_export_encrypted_backup">Versleutelde back-up exporteren (.esqkey-backup)</string>
+    <string name="prov_backup_passphrase_title">Sleutelback-up versleutelen</string>
+    <string name="prov_backup_passphrase_desc">Kies een wachtzin van minstens 8 tekens om je .esqkey-backup-bestand te beveiligen.</string>
+    <string name="prov_backup_passphrase_label">Wachtzin (min. 8 tekens)</string>
+    <string name="prov_backup_passphrase_confirm">Wachtzin bevestigen</string>
+    <string name="prov_backup_passphrase_too_short">Minstens 8 tekens vereist</string>
+    <string name="prov_backup_passphrase_mismatch">Wachtzinnen komen niet overeen</string>
+    <string name="prov_backup_exported">Versleutelde back-up opgeslagen</string>
+
+    <!-- Apparaten en intrekking na verlies -->
+    <string name="prov_devices_heading">Gemachtigde apparaten</string>
+    <plurals name="prov_known_devices_count">
+        <item quantity="one">%1$d gemachtigd apparaat</item>
+        <item quantity="other">%1$d gemachtigde apparaten</item>
+    </plurals>
+    <plurals name="prov_revoked_devices_count">
+        <item quantity="one">%1$d ingetrokken apparaat</item>
+        <item quantity="other">%1$d ingetrokken apparaten</item>
+    </plurals>
+    <string name="prov_device_current_tag">Dit apparaat</string>
+    <string name="prov_device_revoked_tag">Ingetrokken</string>
+    <string name="prov_report_lost_button">Verloren apparaat melden</string>
+    <string name="prov_revoke_heading">Verloren apparaat intrekken</string>
+    <string name="prov_revoke_desc">Selecteer het verloren apparaat, geef een korte reden op en bevestig met je 12-woordenzin of .esqkey-backup-bestand.</string>
+    <string name="prov_revoke_reason_label">Reden (optioneel)</string>
+    <string name="prov_revoke_reason_default">Verloren of gestolen apparaat</string>
+    <string name="prov_revoke_with_words_label">12-woordenzin</string>
+    <string name="prov_revoke_with_backup_button">.esqkey-backup-bestand gebruiken</string>
+    <string name="prov_revoke_confirm_button">Intrekking ondertekenen</string>
+    <string name="prov_revoke_success">Apparaat ingetrokken. Exporteer je bijgewerkte .esqkey.json-kaart zodat controleurs de intrekking zien.</string>
+    <string name="prov_revoke_no_other_devices">Er is nog geen ander apparaat op deze studiosleutel geregistreerd.</string>
+    <string name="prov_revoke_error_mismatch">Herstelgeheim komt niet overeen met deze studiosleutel</string>
+
+    <!-- Herstelweergave -->
+    <string name="prov_restore_title">Een kunstenaarshandtekening herstellen</string>
+    <string name="prov_restore_tab_words">12 woorden</string>
+    <string name="prov_restore_tab_backup">.esqkey-backup-bestand</string>
+    <string name="prov_restore_words_label">12 herstelwoorden</string>
+    <string name="prov_restore_words_hint">Scheid de 12 woorden met spaties</string>
+    <string name="prov_restore_auto_lang">Taal automatisch herkennen</string>
+    <string name="prov_restore_pick_backup">.esqkey-backup-bestand kiezen</string>
+    <string name="prov_restore_backup_loaded_fmt">Back-upbestand geladen: %1$s</string>
+    <string name="prov_restore_backup_passphrase">Wachtzin van back-up</string>
+    <string name="prov_restore_decrypt_button">Back-up ontgrendelen</string>
+    <string name="prov_restore_confirm_button">Handtekening op dit apparaat herstellen</string>
+    <string name="prov_restore_success">Kunstenaarshandtekening op dit apparaat hersteld</string>
+    <string name="prov_restore_error_words">Ongeldige 12-woordenzin of controlesom</string>
+    <string name="prov_restore_error_backup">Kan back-upbestand niet ontgrendelen</string>
+
+    <!-- Dialoog Een werk verifiëren -->
+    <string name="prov_verify_title">Een werk verifiëren</string>
+    <string name="prov_verify_pick_main">Kies werk- of bewijsbestand</string>
+    <string name="prov_verify_main_selected_fmt">Geselecteerd: %1$s</string>
+    <string name="prov_verify_pick_companion">Los bewijs toevoegen (.esqproof / .esqproof.json)</string>
+    <string name="prov_verify_companion_selected_fmt">Bewijs: %1$s</string>
+    <string name="prov_verify_pick_keycard">Sleutelkaart toevoegen (.esqkey.json)</string>
+    <string name="prov_verify_keycard_selected_fmt">Sleutelkaart: %1$s</string>
+    <string name="prov_verify_pick_receipt">Tijdstempelbewijs toevoegen (.tsr / .ots)</string>
+    <string name="prov_verify_receipt_selected_fmt">Bewijs: %1$s</string>
+    <string name="prov_verify_expected_ref_label">Verwachte vingerafdruk, korte ID of kunstenaars-QR (optioneel)</string>
+    <string name="prov_verify_expected_ref_hint">ESQ-…, 64-tekens SHA-256 of ESQKEY1|…</string>
+    <string name="prov_verify_qr_artist_fmt">QR-kunstenaarsnaam: %1$s (%2$s)</string>
+    <string name="prov_verify_save_trusted_artist">Opslaan bij vertrouwde kunstenaars</string>
+    <string name="prov_verify_saved_trusted_artist">Kunstenaar toegevoegd aan lokale vertrouwde sleutels</string>
+    <string name="prov_verify_run_button">Lokaal verifiëren</string>
+    <string name="prov_verify_running">Handtekening en bestandsintegriteit controleren…</string>
+    <string name="prov_verify_replay_button">Volledige deterministische herhaling uitvoeren (Niveau 2)</string>
+    <string name="prov_verify_replay_running">Tekenstreken opnieuw afspelen op CPU…</string>
+
+    <!-- Oordelen (10 waarden) -->
+    <string name="prov_verdict_verified_full">Geverifieerd — exacte volledige herhaling</string>
+    <string name="prov_verdict_verified_tolerance">Geverifieerd — herhaling binnen ±1 afrondingsmarge</string>
+    <string name="prov_verdict_verified_exact">Geverifieerd — exacte handtekening en pixels</string>
+    <string name="prov_verdict_perceptual_copy">Visuele overeenkomst (opnieuw gecomprimeerde kopie)</string>
+    <string name="prov_verdict_untrusted_key">Geldige handtekening — kunstenaarssleutel nog niet bevestigd</string>
+    <string name="prov_verdict_key_revoked">Ingetrokken apparaatsleutel van kunstenaar</string>
+    <string name="prov_verdict_invalid_signature">Ongeldige cryptografische handtekening</string>
+    <string name="prov_verdict_invalid_receipt">Ongeldig tijdstempelbewijs</string>
+    <string name="prov_verdict_tampered_content">Gewijzigde inhoud of beschadigd bewijs</string>
+    <string name="prov_verdict_invalid_format">Onleesbaar bestand of ongeldig bewijsformaat</string>
+    <string name="prov_verdict_no_proof_found">Geen echtheidsbewijs gevonden in dit bestand</string>
+
+    <!-- Rapportsecties -->
+    <string name="prov_report_identity_heading">Identiteit van kunstenaar &amp; apparaat</string>
+    <string name="prov_report_artist_label">Kunstenaar</string>
+    <string name="prov_report_artist_unknown">Niet-bevestigde kunstenaar</string>
+    <string name="prov_report_master_id_label">Studiosleutel (Niveau 2)</string>
+    <string name="prov_report_device_id_label">Apparaatzegel (Niveau 1)</string>
+    <string name="prov_report_backing_label">Sleutelopslag</string>
+    <string name="prov_backing_strongbox">StrongBox-hardwarechip</string>
+    <string name="prov_backing_tee">TEE-beveiligde hardware</string>
+    <string name="prov_backing_secure_enclave">Secure Enclave</string>
+    <string name="prov_backing_software">Softwarematige sleutelopslag</string>
+    <string name="prov_backing_unknown">Onbekende opslag</string>
+
+    <string name="prov_report_creation_heading">Overzicht van creatie</string>
+    <string name="prov_report_genesis_label">Startmodus</string>
+    <string name="prov_genesis_blank">Leeg blad</string>
+    <string name="prov_genesis_imported_ora">Geïmporteerd ORA-document</string>
+    <string name="prov_genesis_imported_psd">Geïmporteerd PSD-document</string>
+    <string name="prov_genesis_forked_variant">Afgeleide variant</string>
+    <string name="prov_genesis_unknown">Onbekend</string>
+    <plurals name="prov_report_strokes_count">
+        <item quantity="one">%1$d streek</item>
+        <item quantity="other">%1$d streken</item>
+    </plurals>
+    <plurals name="prov_report_samples_count">
+        <item quantity="one">%1$d sample</item>
+        <item quantity="other">%1$d samples</item>
+    </plurals>
+    <plurals name="prov_report_sessions_count">
+        <item quantity="one">%1$d sessie</item>
+        <item quantity="other">%1$d sessies</item>
+    </plurals>
+    <string name="prov_report_duration_fmt">Actieve tekentijd: %1$s</string>
+    <string name="prov_report_perceptual_dist_fmt">Visuele hash-afstand: pHash=%1$d, dHash=%2$d</string>
+
+    <string name="prov_report_disclosures_heading">Samenstellingsmeldingen</string>
+    <string name="prov_report_disclosures_none">Geen rasterimports, selectief ongedaan maken of vertakte lagen geregistreerd.</string>
+    <plurals name="prov_disclosure_imports">
+        <item quantity="one">%1$d import van rasterafbeelding</item>
+        <item quantity="other">%1$d imports van rasterafbeeldingen</item>
+    </plurals>
+    <plurals name="prov_disclosure_selective_undo">
+        <item quantity="one">%1$d selectieve streekverwijdering</item>
+        <item quantity="other">%1$d selectieve streekverwijderingen</item>
+    </plurals>
+    <plurals name="prov_disclosure_fork_layer">
+        <item quantity="one">%1$d laagvertakking</item>
+        <item quantity="other">%1$d laagvertakkingen</item>
+    </plurals>
+    <plurals name="prov_disclosure_text_records">
+        <item quantity="one">%1$d tekstinvoeging</item>
+        <item quantity="other">%1$d tekstinvoegingen</item>
+    </plurals>
+
+    <string name="prov_report_input_heading">Integriteit van OS-invoer</string>
+    <string name="prov_report_input_verified_fmt">OS-geverifieerde gebeurtenissen: %1$d • Hulp/virtueel: %2$d • Bedekt venster: %3$d</string>
+    <string name="prov_report_input_neutral_note">Alleen ter informatie: ondersteunende invoergebeurtenissen worden transparant geteld en nooit geblokkeerd.</string>
+
+    <string name="prov_report_kinematics_heading">Geaggregeerde kinematica</string>
+    <string name="prov_report_kinematics_fmt">Gem. druk: %1$d/1000 • Gem. snelheid: %2$d px/s • Mediane pauze: %3$d ms • Geannuleerd: %4$d bps</string>
+
+    <string name="prov_report_receipts_heading">Externe tijdstempels</string>
+    <string name="prov_report_receipts_none">Geen extern tijdstempelbewijs (.tsr / .ots) bijgevoegd.</string>
+    <string name="prov_report_receipt_valid_fmt">%1$s geldig (%2$s)</string>
+    <string name="prov_report_receipt_invalid_fmt">%1$s ongeldig (%2$s)</string>
+
+    <string name="prov_report_limits_heading">Wat dit bewijs vaststelt en de grenzen ervan</string>
+    <string name="prov_report_limits_body">Deze offline controle toetst cryptografische handtekeningen, journaalketening en pixeluitvoer. Zonder extern tijdstempelbewijs steunen datums op de apparaatklok; handmatig overtekenen vanaf een ander scherm is wiskundig niet detecteerbaar.</string>
+
+    <!-- PDF-labels voor afdrukbaar A4-herstelblad -->
+    <string name="prov_pdf_sub_brand">Offline studio • P-256 cryptografische sleutel</string>
+    <string name="prov_pdf_badge_prefix">BIP-39</string>
+    <string name="prov_pdf_document_title">Herstelblad — Studiosleutel</string>
+    <string name="prov_pdf_identity_header">OPENBARE KUNSTENAARSIDENTITEIT</string>
+    <string name="prov_pdf_short_id_label">Korte ID</string>
+    <string name="prov_pdf_fingerprint_label">SHA-256 publieke vingerafdruk</string>
+    <string name="prov_pdf_created_utc_fmt">Gemaakt (UTC): %1$s</string>
+    <string name="prov_pdf_qr_caption">Openbare QR (geen geheime woorden)</string>
+    <string name="prov_pdf_words_title">Geheime herstelzin (12 BIP-39-woorden op volgorde)</string>
+    <string name="prov_pdf_warning_title">OFFLINE WAARSCHUWING — STUDIOGEHEIM</string>
+    <string name="prov_pdf_warning_bullet_1">• Bewaar dit afgedrukte blad op een veilige plek. Geen enkele server of Pilmil-dienst slaat deze zin op.</string>
+    <string name="prov_pdf_warning_bullet_2">• Fotografeer of deel deze 12 woorden niet: ze kunnen nieuwe apparaten machtigen.</string>
+    <string name="prov_pdf_warning_bullet_3">• Alleen de openbare QR-code, korte ID (ESQ-…) en SHA-256-vingerafdruk mogen openbaar worden gedeeld.</string>
+    <string name="prov_pdf_warning_bullet_4">• Bij verlies van een tablet gebruik je deze zin om het verloren apparaat in te trekken (revoked_devices).</string>
+    <string name="prov_pdf_notes_title">Studionotities</string>
+</resources>

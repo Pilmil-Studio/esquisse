@@ -1942,4 +1942,699 @@ Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeRenderText(
     return rc;
 }
 
+// ===================================== Authenticité hors ligne (Lot P2A) =====================================
+
+namespace {
+
+bool readOptionalString(JNIEnv* env, jstring js, std::string& out, bool& hasValue) {
+    if (js == nullptr) {
+        out.clear();
+        hasValue = false;
+        return true;
+    }
+    const char* c = env->GetStringUTFChars(js, nullptr);
+    if (c == nullptr) {
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        }
+        return false;
+    }
+    out.assign(c);
+    env->ReleaseStringUTFChars(js, c);
+    hasValue = true;
+    return true;
+}
+
+bool readFixedBytes(JNIEnv* env, jbyteArray arr, std::uint8_t* dst, std::size_t expectedLen) {
+    if (arr == nullptr || env->GetArrayLength(arr) != static_cast<jsize>(expectedLen)) {
+        return false;
+    }
+    env->GetByteArrayRegion(arr, 0, static_cast<jsize>(expectedLen), reinterpret_cast<jbyte*>(dst));
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return false;
+    }
+    return true;
+}
+
+void writeStatusCode(JNIEnv* env, jintArray outStatus, int rc) {
+    if (outStatus != nullptr && env->GetArrayLength(outStatus) >= 1) {
+        const jint v = rc;
+        env->SetIntArrayRegion(outStatus, 0, 1, &v);
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        }
+    }
+}
+
+jbyteArray toJavaByteArray(JNIEnv* env, const std::uint8_t* data, std::size_t len) {
+    if (len > static_cast<std::size_t>(INT32_MAX)) {
+        return nullptr;
+    }
+    jbyteArray arr = env->NewByteArray(static_cast<jsize>(len));
+    if (arr == nullptr) {
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        }
+        return nullptr;
+    }
+    if (len > 0 && data != nullptr) {
+        env->SetByteArrayRegion(arr, 0, static_cast<jsize>(len), reinterpret_cast<const jbyte*>(data));
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            env->DeleteLocalRef(arr);
+            return nullptr;
+        }
+    }
+    return arr;
+}
+
+struct JniSignContext {
+    JavaVM* vm = nullptr;
+    jobject callbackGlobal = nullptr;
+    jmethodID signMethod = nullptr;
+    bool hasCached = false;
+    std::vector<std::uint8_t> cachedEnvelope;
+};
+
+struct JniEnvAttachment {
+    JavaVM* vm = nullptr;
+    JNIEnv* env = nullptr;
+    bool attached = false;
+
+    explicit JniEnvAttachment(JavaVM* javaVm) noexcept : vm(javaVm) {
+        if (vm == nullptr) {
+            return;
+        }
+        const jint res = vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
+        if (res == JNI_EDETACHED) {
+            if (vm->AttachCurrentThread(&env, nullptr) == JNI_OK) {
+                attached = true;
+            } else {
+                env = nullptr;
+            }
+        } else if (res != JNI_OK) {
+            env = nullptr;
+        }
+    }
+
+    ~JniEnvAttachment() {
+        if (attached && vm != nullptr) {
+            vm->DetachCurrentThread();
+        }
+    }
+};
+
+struct GlobalRefGuard {
+    JNIEnv* env = nullptr;
+    jobject ref = nullptr;
+
+    ~GlobalRefGuard() {
+        if (env != nullptr && ref != nullptr) {
+            env->DeleteGlobalRef(ref);
+        }
+    }
+};
+
+int jniProvenanceSignCallback(
+    const uint8_t* manifestUtf8,
+    size_t manifestLen,
+    uint8_t* outEnvelopeUtf8,
+    size_t outCapacity,
+    size_t* outLen,
+    void* userData
+) {
+    if (outLen == nullptr || userData == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    *outLen = 0;
+    if (manifestLen > 0 && manifestUtf8 == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    auto* ctx = static_cast<JniSignContext*>(userData);
+    if (!ctx->hasCached) {
+        JniEnvAttachment attach(ctx->vm);
+        JNIEnv* env = attach.env;
+        if (env == nullptr || ctx->callbackGlobal == nullptr || ctx->signMethod == nullptr) {
+            return ES_ERR_STATE;
+        }
+        if (manifestLen > static_cast<std::size_t>(INT32_MAX)) {
+            return ES_ERR_ARGUMENT;
+        }
+        jbyteArray jManifest = env->NewByteArray(static_cast<jsize>(manifestLen));
+        if (jManifest == nullptr || env->ExceptionCheck()) {
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+            }
+            if (jManifest != nullptr) {
+                env->DeleteLocalRef(jManifest);
+            }
+            return ES_ERR_STATE;
+        }
+        if (manifestLen > 0) {
+            env->SetByteArrayRegion(
+                jManifest, 0, static_cast<jsize>(manifestLen), reinterpret_cast<const jbyte*>(manifestUtf8)
+            );
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+                env->DeleteLocalRef(jManifest);
+                return ES_ERR_STATE;
+            }
+        }
+        jbyteArray jResult = static_cast<jbyteArray>(
+            env->CallObjectMethod(ctx->callbackGlobal, ctx->signMethod, jManifest)
+        );
+        env->DeleteLocalRef(jManifest);
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            if (jResult != nullptr) {
+                env->DeleteLocalRef(jResult);
+            }
+            return ES_ERR_STATE;
+        }
+        if (jResult == nullptr) {
+            return ES_ERR_STATE;
+        }
+        const jsize resLen = env->GetArrayLength(jResult);
+        if (resLen <= 0) {
+            env->DeleteLocalRef(jResult);
+            return ES_ERR_STATE;
+        }
+        ctx->cachedEnvelope.resize(static_cast<std::size_t>(resLen));
+        env->GetByteArrayRegion(jResult, 0, resLen, reinterpret_cast<jbyte*>(ctx->cachedEnvelope.data()));
+        env->DeleteLocalRef(jResult);
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            ctx->cachedEnvelope.clear();
+            return ES_ERR_STATE;
+        }
+        ctx->hasCached = true;
+    }
+
+    const std::size_t need = ctx->cachedEnvelope.size();
+    *outLen = need;
+    if (outEnvelopeUtf8 == nullptr || outCapacity < need) {
+        return ES_ERR_ARGUMENT;
+    }
+    if (need > 0) {
+        std::memcpy(outEnvelopeUtf8, ctx->cachedEnvelope.data(), need);
+    }
+    return ES_OK;
+}
+
+bool prepareJniSignContext(JNIEnv* env, jobject signer, JniSignContext& ctx, GlobalRefGuard& guard) {
+    if (env == nullptr || signer == nullptr) {
+        return false;
+    }
+    if (env->GetJavaVM(&ctx.vm) != JNI_OK || ctx.vm == nullptr) {
+        return false;
+    }
+    jclass cls = env->GetObjectClass(signer);
+    if (cls == nullptr || env->ExceptionCheck()) {
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        }
+        if (cls != nullptr) {
+            env->DeleteLocalRef(cls);
+        }
+        return false;
+    }
+    ctx.signMethod = env->GetMethodID(cls, "signManifest", "([B)[B");
+    env->DeleteLocalRef(cls);
+    if (ctx.signMethod == nullptr || env->ExceptionCheck()) {
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        }
+        return false;
+    }
+    ctx.callbackGlobal = env->NewGlobalRef(signer);
+    if (ctx.callbackGlobal == nullptr) {
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        }
+        return false;
+    }
+    guard.env = env;
+    guard.ref = ctx.callbackGlobal;
+    return true;
+}
+
+} // namespace
+
+ES_JNI(jint, nativeProvenanceSetStrokeInputMeta)(
+    JNIEnv*, jobject, jlong handle, jint inputSourceFlags, jlong monoDurationMs, jlong interStrokePauseMs
+) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr || inputSourceFlags < 0 || inputSourceFlags > 0xFF ||
+        monoDurationMs < 0 || interStrokePauseMs < 0) {
+        return ES_ERR_ARGUMENT;
+    }
+    const std::uint32_t dur = static_cast<std::uint32_t>(std::min<jlong>(monoDurationMs, 0xFFFFFFFFLL));
+    const std::uint32_t pause = static_cast<std::uint32_t>(std::min<jlong>(interStrokePauseMs, 0xFFFFFFFFLL));
+    return es_provenance_set_stroke_input_meta(e, static_cast<std::uint8_t>(inputSourceFlags), dur, pause);
+}
+
+ES_JNI(jint, nativeProvenanceRecordSession)(
+    JNIEnv* env, jobject, jlong handle, jint event, jlong activeSessionMs, jlong wallUtcEpochS,
+    jstring engineVersion, jstring platform
+) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr || activeSessionMs < 0) {
+        return ES_ERR_ARGUMENT;
+    }
+    std::string engVer;
+    std::string plat;
+    bool hasEngVer = false;
+    bool hasPlat = false;
+    if (!readOptionalString(env, engineVersion, engVer, hasEngVer) ||
+        !readOptionalString(env, platform, plat, hasPlat)) {
+        return ES_ERR_ARGUMENT;
+    }
+    return es_provenance_record_session(
+        e,
+        event,
+        static_cast<std::uint64_t>(activeSessionMs),
+        static_cast<std::int64_t>(wallUtcEpochS),
+        hasEngVer ? engVer.c_str() : nullptr,
+        hasPlat ? plat.c_str() : nullptr
+    );
+}
+
+// outLongs >= 36 éléments, outBytes >= 101 octets (document_id[37] + initial_state_sha256[32] + chain_head_sha256[32]).
+ES_JNI(jint, nativeProvenanceGetSummary)(
+    JNIEnv* env, jobject, jlong handle, jlongArray outLongs, jbyteArray outBytes
+) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr || outLongs == nullptr || outBytes == nullptr ||
+        env->GetArrayLength(outLongs) < 36 || env->GetArrayLength(outBytes) < 101) {
+        return ES_ERR_ARGUMENT;
+    }
+    es_provenance_summary s{};
+    s.struct_size = sizeof(es_provenance_summary);
+    const int rc = es_provenance_get_summary(e, &s);
+    if (rc != ES_OK) {
+        return rc;
+    }
+    const jlong longs[36] = {
+        static_cast<jlong>(s.state),
+        static_cast<jlong>(s.genesis_mode),
+        static_cast<jlong>(s.last_seq),
+        static_cast<jlong>(s.record_count),
+        static_cast<jlong>(s.created_utc_epoch_s),
+        static_cast<jlong>(s.session_count),
+        static_cast<jlong>(s.active_draw_duration_ms),
+        static_cast<jlong>(s.stroke_count),
+        static_cast<jlong>(s.cancelled_stroke_count),
+        static_cast<jlong>(s.total_sample_count),
+        static_cast<jlong>(s.undo_count),
+        static_cast<jlong>(s.redo_count),
+        static_cast<jlong>(s.fill_count),
+        static_cast<jlong>(s.transform_count),
+        static_cast<jlong>(s.adjust_count),
+        static_cast<jlong>(s.strokes_by_input[0]),
+        static_cast<jlong>(s.strokes_by_input[1]),
+        static_cast<jlong>(s.strokes_by_input[2]),
+        static_cast<jlong>(s.strokes_by_input[3]),
+        static_cast<jlong>(s.strokes_by_input[4]),
+        static_cast<jlong>(s.samples_with_hardware_pressure),
+        static_cast<jlong>(s.samples_with_tilt),
+        static_cast<jlong>(s.os_verified_event_count),
+        static_cast<jlong>(s.accessibility_generated_count),
+        static_cast<jlong>(s.obscured_window_count),
+        static_cast<jlong>(s.pressure_mean_milli),
+        static_cast<jlong>(s.pressure_stddev_milli),
+        static_cast<jlong>(s.speed_mean_px_s),
+        static_cast<jlong>(s.speed_stddev_px_s),
+        static_cast<jlong>(s.pause_p50_ms),
+        static_cast<jlong>(s.pause_p90_ms),
+        static_cast<jlong>(s.cancelled_rate_bps),
+        static_cast<jlong>(s.import_record_count),
+        static_cast<jlong>(s.selective_undo_count),
+        static_cast<jlong>(s.fork_layer_count),
+        static_cast<jlong>(s.text_record_count),
+    };
+    std::uint8_t bytes[101]{};
+    std::memcpy(bytes, s.document_id, 37u);
+    std::memcpy(bytes + 37u, s.initial_state_sha256, 32u);
+    std::memcpy(bytes + 69u, s.chain_head_sha256, 32u);
+    env->SetLongArrayRegion(outLongs, 0, 36, longs);
+    env->SetByteArrayRegion(outBytes, 0, 101, reinterpret_cast<const jbyte*>(bytes));
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return ES_ERR_ARGUMENT;
+    }
+    return ES_OK;
+}
+
+ES_JNI(jbyteArray, nativeProvenancePrepareManifest)(
+    JNIEnv* env, jobject, jlong handle,
+    jstring engineVersion, jstring platform,
+    jint withPaper, jint paperTextureCode,
+    jbyteArray canonicalPixelsSha256, jlong phash64, jlong dhash64,
+    jstring artifactFormat, jbyteArray artifactSha256,
+    jint hasOraEntries, jbyteArray oraEntriesSha256,
+    jlong sealedUtcEpochS, jintArray outStatus
+) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr) {
+        writeStatusCode(env, outStatus, ES_ERR_STATE);
+        return nullptr;
+    }
+    std::string engVer;
+    std::string plat;
+    std::string fmt;
+    bool hasEngVer = false;
+    bool hasPlat = false;
+    if (!readOptionalString(env, engineVersion, engVer, hasEngVer) ||
+        !readOptionalString(env, platform, plat, hasPlat) ||
+        !readString(env, artifactFormat, fmt)) {
+        writeStatusCode(env, outStatus, ES_ERR_ARGUMENT);
+        return nullptr;
+    }
+    es_provenance_manifest_params mp{};
+    mp.struct_size = sizeof(es_provenance_manifest_params);
+    mp.engine_version = hasEngVer ? engVer.c_str() : nullptr;
+    mp.platform = hasPlat ? plat.c_str() : nullptr;
+    mp.with_paper = withPaper;
+    mp.paper_texture_code = paperTextureCode;
+    if (!readFixedBytes(env, canonicalPixelsSha256, mp.canonical_pixels_sha256, 32u) ||
+        !readFixedBytes(env, artifactSha256, mp.artifact_sha256, 32u)) {
+        writeStatusCode(env, outStatus, ES_ERR_ARGUMENT);
+        return nullptr;
+    }
+    mp.phash_64 = static_cast<std::uint64_t>(phash64);
+    mp.dhash_64 = static_cast<std::uint64_t>(dhash64);
+    mp.artifact_format = fmt.c_str();
+    mp.has_ora_entries = hasOraEntries != 0 ? 1 : 0;
+    if (mp.has_ora_entries != 0) {
+        if (!readFixedBytes(env, oraEntriesSha256, mp.ora_entries_sha256, 32u)) {
+            writeStatusCode(env, outStatus, ES_ERR_ARGUMENT);
+            return nullptr;
+        }
+    }
+    mp.sealed_utc_epoch_s = static_cast<std::int64_t>(sealedUtcEpochS);
+
+    std::size_t outLen = 0;
+    int rc = es_provenance_prepare_manifest(e, &mp, nullptr, 0u, &outLen);
+    if (rc != ES_OK && rc != ES_ERR_ARGUMENT) {
+        writeStatusCode(env, outStatus, rc);
+        return nullptr;
+    }
+    if (outLen == 0u || outLen > 16u * 1024u * 1024u) {
+        writeStatusCode(env, outStatus, rc != ES_OK ? rc : ES_ERR_MEMORY);
+        return nullptr;
+    }
+    std::vector<std::uint8_t> buf(outLen);
+    std::size_t actualLen = 0;
+    rc = es_provenance_prepare_manifest(e, &mp, buf.data(), buf.size(), &actualLen);
+    writeStatusCode(env, outStatus, rc);
+    if (rc != ES_OK) {
+        return nullptr;
+    }
+    return toJavaByteArray(env, buf.data(), actualLen);
+}
+
+ES_JNI(jint, nativeExportPngWithProvenance)(
+    JNIEnv* env, jobject, jlong handle, jstring path,
+    jstring engineVersion, jstring platform,
+    jint withPaper, jint paperTextureCode, jint embedXmp,
+    jlong sealedUtcEpochS, jobject signer
+) {
+    es_engine* e = engineOf(handle);
+    std::string p;
+    std::string engVer;
+    std::string plat;
+    bool hasEngVer = false;
+    bool hasPlat = false;
+    if (e == nullptr || !readString(env, path, p) ||
+        !readOptionalString(env, engineVersion, engVer, hasEngVer) ||
+        !readOptionalString(env, platform, plat, hasPlat)) {
+        return ES_ERR_ARGUMENT;
+    }
+    JniSignContext ctx{};
+    GlobalRefGuard guard{};
+    if (!prepareJniSignContext(env, signer, ctx, guard)) {
+        return ES_ERR_ARGUMENT;
+    }
+    es_provenance_export_params ep{};
+    ep.struct_size = sizeof(es_provenance_export_params);
+    ep.engine_version = hasEngVer ? engVer.c_str() : nullptr;
+    ep.platform = hasPlat ? plat.c_str() : nullptr;
+    ep.with_paper = withPaper;
+    ep.paper_texture_code = paperTextureCode;
+    ep.embed_xmp = embedXmp;
+    ep.sealed_utc_epoch_s = static_cast<std::int64_t>(sealedUtcEpochS);
+    ep.sign_fn = jniProvenanceSignCallback;
+    ep.sign_user_data = &ctx;
+    return es_export_png_with_provenance(e, p.c_str(), &ep);
+}
+
+ES_JNI(jint, nativeExportOraWithProvenance)(
+    JNIEnv* env, jobject, jlong handle, jstring path,
+    jstring engineVersion, jstring platform,
+    jint withPaper, jint paperTextureCode,
+    jlong sealedUtcEpochS, jobject signer
+) {
+    es_engine* e = engineOf(handle);
+    std::string p;
+    std::string engVer;
+    std::string plat;
+    bool hasEngVer = false;
+    bool hasPlat = false;
+    if (e == nullptr || !readString(env, path, p) ||
+        !readOptionalString(env, engineVersion, engVer, hasEngVer) ||
+        !readOptionalString(env, platform, plat, hasPlat)) {
+        return ES_ERR_ARGUMENT;
+    }
+    JniSignContext ctx{};
+    GlobalRefGuard guard{};
+    if (!prepareJniSignContext(env, signer, ctx, guard)) {
+        return ES_ERR_ARGUMENT;
+    }
+    es_provenance_export_params ep{};
+    ep.struct_size = sizeof(es_provenance_export_params);
+    ep.engine_version = hasEngVer ? engVer.c_str() : nullptr;
+    ep.platform = hasPlat ? plat.c_str() : nullptr;
+    ep.with_paper = withPaper;
+    ep.paper_texture_code = paperTextureCode;
+    ep.embed_xmp = 0;
+    ep.sealed_utc_epoch_s = static_cast<std::int64_t>(sealedUtcEpochS);
+    ep.sign_fn = jniProvenanceSignCallback;
+    ep.sign_user_data = &ctx;
+    return es_export_ora_with_provenance(e, p.c_str(), &ep);
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseFiles_nativeProvenanceBuildTsq(
+    JNIEnv* env, jclass, jbyteArray digest, jbyteArray nonce, jintArray outStatus
+) {
+    std::uint8_t digestBytes[32]{};
+    std::uint8_t nonceBytes[8]{};
+    if (!readFixedBytes(env, digest, digestBytes, 32u) ||
+        !readFixedBytes(env, nonce, nonceBytes, 8u)) {
+        writeStatusCode(env, outStatus, ES_ERR_ARGUMENT);
+        return nullptr;
+    }
+    std::uint8_t stackBuf[128]{};
+    std::size_t outLen = 0;
+    int rc = es_provenance_build_tsq(digestBytes, nonceBytes, stackBuf, sizeof(stackBuf), &outLen);
+    if (rc == ES_OK) {
+        writeStatusCode(env, outStatus, ES_OK);
+        return toJavaByteArray(env, stackBuf, outLen);
+    }
+    if (rc == ES_ERR_ARGUMENT && outLen > sizeof(stackBuf) && outLen <= 4096u) {
+        std::vector<std::uint8_t> heapBuf(outLen);
+        std::size_t actualLen = 0;
+        rc = es_provenance_build_tsq(digestBytes, nonceBytes, heapBuf.data(), heapBuf.size(), &actualLen);
+        writeStatusCode(env, outStatus, rc);
+        return rc == ES_OK ? toJavaByteArray(env, heapBuf.data(), actualLen) : nullptr;
+    }
+    writeStatusCode(env, outStatus, rc);
+    return nullptr;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseFiles_nativeProvenanceInspectReceipt(
+    JNIEnv* env, jclass, jbyteArray bytes, jbyteArray expectedDigest, jlongArray outLongs, jbyteArray outGenTimeUtc
+) {
+    if (bytes == nullptr || outLongs == nullptr || outGenTimeUtc == nullptr ||
+        env->GetArrayLength(outLongs) < 4 || env->GetArrayLength(outGenTimeUtc) < 21) {
+        return ES_ERR_ARGUMENT;
+    }
+    std::uint8_t digestBytes[32]{};
+    if (!readFixedBytes(env, expectedDigest, digestBytes, 32u)) {
+        return ES_ERR_ARGUMENT;
+    }
+    const jsize len = env->GetArrayLength(bytes);
+    if (len <= 0 || len > 16 * 1024 * 1024) {
+        return ES_ERR_ARGUMENT;
+    }
+    std::vector<std::uint8_t> buf(static_cast<std::size_t>(len));
+    env->GetByteArrayRegion(bytes, 0, len, reinterpret_cast<jbyte*>(buf.data()));
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return ES_ERR_ARGUMENT;
+    }
+    es_provenance_receipt_info info{};
+    info.struct_size = sizeof(es_provenance_receipt_info);
+    const int rc = es_provenance_inspect_receipt(buf.data(), buf.size(), digestBytes, &info);
+    const jlong longs[4] = {
+        static_cast<jlong>(info.kind),
+        static_cast<jlong>(info.status),
+        static_cast<jlong>(info.has_gen_time),
+        static_cast<jlong>(info.gen_time_epoch_s),
+    };
+    env->SetLongArrayRegion(outLongs, 0, 4, longs);
+    env->SetByteArrayRegion(outGenTimeUtc, 0, 21, reinterpret_cast<const jbyte*>(info.gen_time_utc));
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return ES_ERR_ARGUMENT;
+    }
+    return rc;
+}
+
+namespace {
+
+jbyteArray inspectProvenancePath(
+    JNIEnv* env,
+    jstring path,
+    jintArray outStatus,
+    int (*inspectFn)(const char*, uint8_t*, size_t, size_t*)
+) {
+    std::string p;
+    if (!readString(env, path, p) || p.empty()) {
+        writeStatusCode(env, outStatus, ES_ERR_ARGUMENT);
+        return nullptr;
+    }
+    std::size_t outLen = 0;
+    int rc = inspectFn(p.c_str(), nullptr, 0u, &outLen);
+    if (rc != ES_OK && rc != ES_ERR_ARGUMENT) {
+        writeStatusCode(env, outStatus, rc);
+        return nullptr;
+    }
+    if (outLen == 0u || outLen > 16u * 1024u * 1024u) {
+        writeStatusCode(env, outStatus, rc != ES_OK ? rc : ES_ERR_MEMORY);
+        return nullptr;
+    }
+    std::vector<std::uint8_t> buf(outLen);
+    std::size_t actualLen = 0;
+    rc = inspectFn(p.c_str(), buf.data(), buf.size(), &actualLen);
+    writeStatusCode(env, outStatus, rc);
+    if (rc != ES_OK) {
+        return nullptr;
+    }
+    return toJavaByteArray(env, buf.data(), actualLen);
+}
+
+} // namespace
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseFiles_nativeProvenanceInspectPng(
+    JNIEnv* env, jclass, jstring path, jintArray outStatus
+) {
+    return inspectProvenancePath(env, path, outStatus, es_provenance_inspect_png);
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseFiles_nativeProvenanceInspectOra(
+    JNIEnv* env, jclass, jstring path, jintArray outStatus
+) {
+    return inspectProvenancePath(env, path, outStatus, es_provenance_inspect_ora);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseFiles_nativeProvenanceReplayVerify(
+    JNIEnv* env, jclass,
+    jstring journalPath, jstring assetsDir, jstring tempWorkDir,
+    jint canvasW, jint canvasH, jint withPaper, jint paperTintArgb, jfloat paperGrain,
+    jbyteArray expectedChainHead, jbyteArray expectedPixelsSha256,
+    jint hasExpectedPhash, jlong expectedPhash64, jlong expectedDhash64,
+    jint maxPhashDist, jint maxDhashDist,
+    jint hasExpectedCounts, jlong expectedStrokeCount, jlong expectedTotalSampleCount, jlong expectedLastSeq,
+    jstring referencePngPath, jlongArray outLongs, jbyteArray outBytes
+) {
+    if (outLongs == nullptr || outBytes == nullptr ||
+        env->GetArrayLength(outLongs) < 12 || env->GetArrayLength(outBytes) < 64) {
+        return ES_ERR_ARGUMENT;
+    }
+    std::string jPath;
+    std::string aDir;
+    std::string tmpDir;
+    std::string refPng;
+    bool hasAssets = false;
+    bool hasTemp = false;
+    bool hasRefPng = false;
+    if (!readString(env, journalPath, jPath) || jPath.empty() ||
+        !readOptionalString(env, assetsDir, aDir, hasAssets) ||
+        !readOptionalString(env, tempWorkDir, tmpDir, hasTemp) ||
+        !readOptionalString(env, referencePngPath, refPng, hasRefPng)) {
+        return ES_ERR_ARGUMENT;
+    }
+
+    es_provenance_replay_params rp{};
+    rp.struct_size = sizeof(es_provenance_replay_params);
+    rp.journal_path = jPath.c_str();
+    rp.assets_dir = hasAssets && !aDir.empty() ? aDir.c_str() : nullptr;
+    rp.temp_work_dir = hasTemp && !tmpDir.empty() ? tmpDir.c_str() : nullptr;
+    rp.canvas_w = canvasW > 0 ? static_cast<std::uint32_t>(canvasW) : 0u;
+    rp.canvas_h = canvasH > 0 ? static_cast<std::uint32_t>(canvasH) : 0u;
+    rp.with_paper = withPaper;
+    rp.paper_tint_argb = static_cast<std::uint32_t>(paperTintArgb);
+    rp.paper_grain = paperGrain;
+    if (expectedChainHead != nullptr) {
+        if (!readFixedBytes(env, expectedChainHead, rp.expected_chain_head_sha256, 32u)) {
+            return ES_ERR_ARGUMENT;
+        }
+        rp.has_expected_chain_head = 1;
+    }
+    if (expectedPixelsSha256 != nullptr) {
+        if (!readFixedBytes(env, expectedPixelsSha256, rp.expected_pixels_sha256, 32u)) {
+            return ES_ERR_ARGUMENT;
+        }
+        rp.has_expected_pixels_sha256 = 1;
+    }
+    rp.has_expected_phash = hasExpectedPhash != 0 ? 1 : 0;
+    rp.expected_phash_64 = static_cast<std::uint64_t>(expectedPhash64);
+    rp.expected_dhash_64 = static_cast<std::uint64_t>(expectedDhash64);
+    rp.max_phash_dist = maxPhashDist;
+    rp.max_dhash_dist = maxDhashDist;
+    rp.has_expected_counts = hasExpectedCounts != 0 ? 1 : 0;
+    rp.expected_stroke_count = expectedStrokeCount >= 0 ? static_cast<std::uint64_t>(expectedStrokeCount) : 0u;
+    rp.expected_total_sample_count =
+        expectedTotalSampleCount >= 0 ? static_cast<std::uint64_t>(expectedTotalSampleCount) : 0u;
+    rp.expected_last_seq = expectedLastSeq >= 0 ? static_cast<std::uint64_t>(expectedLastSeq) : 0u;
+    rp.reference_png_path = hasRefPng && !refPng.empty() ? refPng.c_str() : nullptr;
+
+    es_provenance_replay_result rr{};
+    rr.struct_size = sizeof(es_provenance_replay_result);
+    const int rc = es_provenance_replay_verify(&rp, &rr);
+    if (rc != ES_OK) {
+        return rc;
+    }
+    const jlong longs[12] = {
+        static_cast<jlong>(rr.verdict),
+        static_cast<jlong>(rr.canvas_w),
+        static_cast<jlong>(rr.canvas_h),
+        static_cast<jlong>(rr.replayed_last_seq),
+        static_cast<jlong>(rr.replayed_record_count),
+        static_cast<jlong>(rr.replayed_stroke_count),
+        static_cast<jlong>(rr.replayed_total_sample_count),
+        static_cast<jlong>(rr.replayed_phash_64),
+        static_cast<jlong>(rr.replayed_dhash_64),
+        static_cast<jlong>(rr.phash_distance),
+        static_cast<jlong>(rr.dhash_distance),
+        static_cast<jlong>(rr.max_channel_diff),
+    };
+    std::uint8_t bytes[64]{};
+    std::memcpy(bytes, rr.replayed_chain_head_sha256, 32u);
+    std::memcpy(bytes + 32u, rr.replayed_pixels_sha256, 32u);
+    env->SetLongArrayRegion(outLongs, 0, 12, longs);
+    env->SetByteArrayRegion(outBytes, 0, 64, reinterpret_cast<const jbyte*>(bytes));
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return ES_ERR_ARGUMENT;
+    }
+    return ES_OK;
+}
+
 } // extern "C"

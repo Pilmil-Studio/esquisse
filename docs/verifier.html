@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Vérifier une œuvre Esquisse · local et sans stockage</title>
+<meta name="description" content="Vérificateur 100 % local d'une preuve d'authenticité Esquisse (PNG esQp, OpenRaster, .esqproof, fiche de clé, reçu .tsr/.ots). Aucun envoi, aucun cookie, aucun stockage.">
+<link rel="canonical" href="https://esquisse.pilmil.org/verifier.html">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="pilmil.css">
+<link rel="stylesheet" href="verifier.css">
+</head>
+<body data-page-lang="fr" data-lang-mode="toggle">
+<a class="skip" href="#contenu" data-i18n="skip">Aller au contenu</a>
+<header class="wrap top">
+  <a class="brand" href="./"><img src="icone-128.png" alt="" width="34" height="34">Esquisse</a>
+  <nav class="nav" aria-label="Navigation">
+    <a href="sources.html" data-i18n="nav_sources">Sources</a>
+    <a href="confidentialite.html" data-i18n="nav_privacy">Confidentialité</a>
+    <a href="https://github.com/Pilmil-Studio/esquisse" data-i18n="nav_code">Code source</a>
+    <span class="lang-group" role="group" aria-label="Langue / Language">
+      <button type="button" class="lang-btn" data-set-lang="fr" aria-pressed="true" lang="fr">FR</button>
+      <button type="button" class="lang-btn" data-set-lang="en" aria-pressed="false" lang="en">EN</button>
+    </span>
+  </nav>
+</header>
+
+<main class="wrap ver-main" id="contenu">
+  <h1 data-i18n="title">Vérifier une œuvre Esquisse</h1>
+  <p class="ver-lead" data-i18n="lead">Contrôlez la signature cryptographique, les empreintes de pixels ou visuelles, la fiche de clé de l'artiste et les éventuels reçus d'horodatage directement dans votre navigateur.</p>
+
+  <div class="privacy-banner" role="note">
+    <strong data-i18n="privacy_strong">Traitement 100 % local, zéro stockage.</strong>
+    <span data-i18n="privacy_body">Aucun fichier n'est envoyé, aucun cookie, aucun stockage local et aucune requête réseau (CSP connect-src 'none'). Vous pouvez couper votre connexion avant d'ouvrir vos fichiers.</span>
+  </div>
+
+  <div class="ver-grid">
+    <section class="ver-card" aria-labelledby="h-artwork">
+      <h2 id="h-artwork" data-i18n="card_main">1. Image ou paquet de preuve</h2>
+      <label class="dropzone" id="dz-main" for="input-main">
+        <input class="file-input" id="input-main" type="file" accept=".png,.ora,.esqproof,.json,.jpg,.jpeg,.webp,.pdf,image/png,image/jpeg,image/webp,application/json,application/zip,application/pdf">
+        <strong data-i18n="drop_main_title">Choisir ou déposer le fichier principal</strong>
+        <span data-i18n="drop_main_hint">PNG signé (esQp), archive OpenRaster (.ora), paquet .esqproof, preuve .esqproof.json ou copie JPEG/WebP/PDF.</span>
+      </label>
+      <ul class="file-list" id="main-file-info" aria-live="polite"></ul>
+
+      <div class="field">
+        <label for="input-companion" data-i18n="label_companion">Preuve séparée (.esqproof ou .esqproof.json, optionnel)</label>
+        <input id="input-companion" type="file" accept=".esqproof,.json,application/json,application/zip">
+        <p class="field-hint" data-i18n="hint_companion">Utile pour vérifier une copie recompressée (JPEG/WebP), un PDF ou un PNG dont les métadonnées ont été retirées.</p>
+      </div>
+    </section>
+
+    <section class="ver-card" aria-labelledby="h-trust">
+      <h2 id="h-trust" data-i18n="card_trust">2. Clé d'artiste et horodatage (optionnel)</h2>
+      <div class="field">
+        <label for="input-keyfile" data-i18n="label_keyfile">Fiche de clé publique (.esqkey.json ou esquisse-keys.json)</label>
+        <input id="input-keyfile" type="file" accept=".json,.esqkey,application/json">
+        <p class="field-hint" data-i18n="hint_keyfile">Permet de vérifier l'identité déclarée, une rotation signée ou une révocation.</p>
+      </div>
+      <div class="field">
+        <label for="input-fingerprint" data-i18n="label_fp">Empreinte, ID court ou QR d’artiste (ESQ-…, SHA-256 ou ESQKEY1|…)</label>
+        <input id="input-fingerprint" type="text" autocomplete="off" spellcheck="false" placeholder="ESQ-XXXX-XXXX-XXXX / ESQKEY1|…">
+      </div>
+      <div class="field">
+        <label for="input-receipt" data-i18n="label_receipt">Reçu d'horodatage externe (.tsr ou .ots, optionnel)</label>
+        <input id="input-receipt" type="file" accept=".tsr,.ots,application/octet-stream">
+      </div>
+    </section>
+  </div>
+
+  <div class="ver-actions">
+    <button type="button" class="ver-btn" id="btn-verify" data-i18n="btn_verify">Vérifier localement</button>
+    <button type="button" class="ver-btn ghost" id="btn-clear" data-i18n="btn_clear">Effacer de la mémoire</button>
+  </div>
+
+  <section class="ver-results" id="results" aria-live="polite" aria-atomic="false"></section>
+
+  <section class="limits-box" aria-labelledby="h-limits">
+    <h2 id="h-limits" data-i18n="limits_title">Ce que cette vérification prouve — et ses limites</h2>
+    <ul>
+      <li><strong data-i18n="limit_1_lbl">Prouvé :</strong> <span data-i18n="limit_1_body">la signature ECDSA P-256 (ES256) sur le manifeste exact, l'intégrité des pixels canoniques (ou la correspondance visuelle pHash/dHash pour une copie recompressée), la cohérence des entrées ORA, et l'empreinte contenue dans un reçu .tsr ou .ots.</span></li>
+      <li><strong data-i18n="limit_2_lbl">Non prouvé hors ligne :</strong> <span data-i18n="limit_2_body">ce vérificateur ne peut pas empêcher une compromission complète du système d'exploitation (root, injection uinput, émulateur ou APK modifié). Il n'a pas valeur de certification « garanti sans IA ».</span></li>
+      <li><strong data-i18n="limit_3_lbl">Horloge :</strong> <span data-i18n="limit_3_body">les dates déclarées dans le manifeste proviennent de l'appareil ; seul un reçu d'horodatage externe vérifié (.tsr / .ots) apporte une borne temporelle indépendante.</span></li>
+      <li><strong data-i18n="limit_4_lbl">Niveau 2 (rejeu complet) :</strong> <span data-i18n="limit_4_body">le navigateur réalise le Niveau 1 sans rien télécharger. Pour rejouer intégralement journal.bin en pixels, utilisez l'application Esquisse ou l'outil en ligne de commande</span> <code>esquisse-verify</code>.</li>
+    </ul>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="pm-wrap">
+    <p><span data-i18n="foot_contact">Contact :</span> <a href="mailto:contact@pilmil.org">contact@pilmil.org</a> · <a href="https://github.com/Pilmil-Studio/esquisse/blob/main/LICENSE" data-i18n="foot_license">Licence MPL-2.0</a> · <a href="https://pilmil.org/verifier/" data-i18n="foot_pilmil_ver">Vérificateur sur pilmil.org</a></p>
+    <div class="pm-brand">
+      <p><img src="pilmil-logo.svg" alt="" width="22" height="22"><span data-i18n="foot_made">Une application Pilmil Studio</span></p>
+      <a href="https://pilmil.org/" data-i18n="foot_apps">Découvrir toutes nos applications hors ligne →</a>
+    </div>
+  </div>
+</footer>
+<script src="verifier.js" defer></script>
+</body>
+</html>

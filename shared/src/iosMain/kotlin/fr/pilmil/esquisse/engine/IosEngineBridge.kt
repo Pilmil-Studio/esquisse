@@ -10,20 +10,27 @@ import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.FloatVar
 import kotlinx.cinterop.IntVar
+import kotlinx.cinterop.StableRef
 import kotlinx.cinterop.UByteVar
 import kotlinx.cinterop.UIntVar
+import kotlinx.cinterop.ULongVar
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.allocArray
+import kotlinx.cinterop.asStableRef
+import kotlinx.cinterop.cstr
 import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.pointed
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.set
 import kotlinx.cinterop.sizeOf
+import kotlinx.cinterop.staticCFunction
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
+import platform.posix.size_t
 import kotlin.math.min
 
 /** Statistiques mémoire du moteur (`es_mem_stats`). */
@@ -1301,6 +1308,11 @@ class IosEngineBridge(
         return block(e)
     }
 
+    private inline fun <T> withEngineOrNull(block: (CPointer<es_engine>) -> T?): T? {
+        val e = engine ?: return null
+        return block(e)
+    }
+
     private fun kotlinx.cinterop.MemScope.allocSample(
         sx: Float,
         sy: Float,
@@ -1402,6 +1414,188 @@ class IosEngineBridge(
             writeUtf8To(info.text, utf8_text, 1024)
         }
 
+    fun provenanceSetStrokeInputMeta(
+        inputSourceFlags: Int,
+        monoDurationMs: Int = 0,
+        interStrokePauseMs: Int = 0,
+    ): Int = withEngine { e ->
+        es_provenance_set_stroke_input_meta(
+            e,
+            inputSourceFlags.toUByte(),
+            monoDurationMs.toUInt(),
+            interStrokePauseMs.toUInt(),
+        )
+    }
+
+    fun provenanceRecordSession(
+        event: Int,
+        activeSessionMs: ULong,
+        wallUtcEpochS: Long,
+        engineVersion: String?,
+        platform: String?,
+    ): Int = withEngine { e ->
+        es_provenance_record_session(e, event, activeSessionMs, wallUtcEpochS, engineVersion, platform)
+    }
+
+    fun provenanceGetSummary(): IosProvenanceSummary? = withEngineOrNull { e ->
+        memScoped {
+            val s = alloc<es_provenance_summary>().apply {
+                struct_size = sizeOf<es_provenance_summary>().toUInt()
+            }
+            if (es_provenance_get_summary(e, s.ptr) != EsquisseConstants.ES_OK) return@memScoped null
+            IosProvenanceSummary(
+                state = s.state,
+                genesisMode = s.genesis_mode,
+                documentId = s.document_id.toKString(),
+                initialStateSha256 = ByteArray(32) { s.initial_state_sha256[it].toByte() },
+                chainHeadSha256 = ByteArray(32) { s.chain_head_sha256[it].toByte() },
+                lastSeq = s.last_seq,
+                recordCount = s.record_count,
+                createdUtcEpochS = s.created_utc_epoch_s,
+                sessionCount = s.session_count,
+                activeDrawDurationMs = s.active_draw_duration_ms,
+                strokeCount = s.stroke_count,
+                cancelledStrokeCount = s.cancelled_stroke_count,
+                totalSampleCount = s.total_sample_count,
+                undoCount = s.undo_count,
+                redoCount = s.redo_count,
+                fillCount = s.fill_count,
+                transformCount = s.transform_count,
+                adjustCount = s.adjust_count,
+                strokesByInput = List(5) { s.strokes_by_input[it] },
+                samplesWithHardwarePressure = s.samples_with_hardware_pressure,
+                samplesWithTilt = s.samples_with_tilt,
+                osVerifiedEventCount = s.os_verified_event_count,
+                accessibilityGeneratedCount = s.accessibility_generated_count,
+                obscuredWindowCount = s.obscured_window_count,
+                pressureMeanMilli = s.pressure_mean_milli,
+                pressureStddevMilli = s.pressure_stddev_milli,
+                speedMeanPxS = s.speed_mean_px_s,
+                speedStddevPxS = s.speed_stddev_px_s,
+                pauseP50Ms = s.pause_p50_ms,
+                pauseP90Ms = s.pause_p90_ms,
+                cancelledRateBps = s.cancelled_rate_bps,
+                importRecordCount = s.import_record_count,
+                selectiveUndoCount = s.selective_undo_count,
+                forkLayerCount = s.fork_layer_count,
+                textRecordCount = s.text_record_count,
+            )
+        }
+    }
+
+    fun provenancePrepareManifest(params: IosProvenanceManifestParams): ByteArray? = withEngineOrNull { e ->
+        memScoped {
+            val p = alloc<es_provenance_manifest_params>().apply {
+                struct_size = sizeOf<es_provenance_manifest_params>().toUInt()
+                engine_version = params.engineVersion?.cstr?.ptr
+                platform = params.platform?.cstr?.ptr
+                with_paper = if (params.withPaper) 1 else 0
+                paper_texture_code = params.paperTextureCode
+                for (i in 0 until min(32, params.canonicalPixelsSha256.size)) {
+                    canonical_pixels_sha256[i] = params.canonicalPixelsSha256[i].toUByte()
+                }
+                phash_64 = params.phash64
+                dhash_64 = params.dhash64
+                artifact_format = params.artifactFormat.cstr?.ptr
+                for (i in 0 until min(32, params.artifactSha256.size)) {
+                    artifact_sha256[i] = params.artifactSha256[i].toUByte()
+                }
+                if (params.oraEntriesSha256 != null && params.oraEntriesSha256.size == 32) {
+                    has_ora_entries = 1
+                    for (i in 0 until 32) {
+                        ora_entries_sha256[i] = params.oraEntriesSha256[i].toUByte()
+                    }
+                }
+                sealed_utc_epoch_s = params.sealedUtcEpochS
+            }
+            val lenVar = alloc<ULongVar>()
+            val rcSize = es_provenance_prepare_manifest(e, p.ptr, null, 0uL, lenVar.ptr)
+            if (rcSize != EsquisseConstants.ES_OK || lenVar.value == 0uL) return@memScoped null
+            val size = lenVar.value.toInt()
+            val buf = allocArray<UByteVar>(size)
+            val rc = es_provenance_prepare_manifest(e, p.ptr, buf, size.toULong(), lenVar.ptr)
+            if (rc != EsquisseConstants.ES_OK) return@memScoped null
+            ByteArray(lenVar.value.toInt()) { buf[it].toByte() }
+        }
+    }
+
+    fun exportPngWithProvenance(
+        path: String,
+        withPaper: Boolean,
+        paperTextureCode: Int,
+        embedXmp: Boolean,
+        sealedUtcEpochS: Long,
+        engineVersion: String?,
+        platform: String?,
+        signer: (ByteArray) -> ByteArray?,
+    ): Int = exportWithProvenance(
+        path = path,
+        isOra = false,
+        withPaper = withPaper,
+        paperTextureCode = paperTextureCode,
+        embedXmp = embedXmp,
+        sealedUtcEpochS = sealedUtcEpochS,
+        engineVersion = engineVersion,
+        platform = platform,
+        signer = signer,
+    )
+
+    fun exportOraWithProvenance(
+        path: String,
+        withPaper: Boolean,
+        paperTextureCode: Int,
+        sealedUtcEpochS: Long,
+        engineVersion: String?,
+        platform: String?,
+        signer: (ByteArray) -> ByteArray?,
+    ): Int = exportWithProvenance(
+        path = path,
+        isOra = true,
+        withPaper = withPaper,
+        paperTextureCode = paperTextureCode,
+        embedXmp = false,
+        sealedUtcEpochS = sealedUtcEpochS,
+        engineVersion = engineVersion,
+        platform = platform,
+        signer = signer,
+    )
+
+    private fun exportWithProvenance(
+        path: String,
+        isOra: Boolean,
+        withPaper: Boolean,
+        paperTextureCode: Int,
+        embedXmp: Boolean,
+        sealedUtcEpochS: Long,
+        engineVersion: String?,
+        platform: String?,
+        signer: (ByteArray) -> ByteArray?,
+    ): Int = withEngine { e ->
+        val stableRef = StableRef.create(IosSignCallbackHolder(signer))
+        try {
+            memScoped {
+                val p = alloc<es_provenance_export_params>().apply {
+                    struct_size = sizeOf<es_provenance_export_params>().toUInt()
+                    engine_version = engineVersion?.cstr?.ptr
+                    this.platform = platform?.cstr?.ptr
+                    with_paper = if (withPaper) 1 else 0
+                    paper_texture_code = paperTextureCode
+                    embed_xmp = if (embedXmp) 1 else 0
+                    sealed_utc_epoch_s = sealedUtcEpochS
+                    sign_fn = iosProvenanceSignTrampoline
+                    sign_user_data = stableRef.asCPointer()
+                }
+                if (isOra) {
+                    es_export_ora_with_provenance(e, path, p.ptr)
+                } else {
+                    es_export_png_with_provenance(e, path, p.ptr)
+                }
+            }
+        } finally {
+            stableRef.dispose()
+        }
+    }
+
     private fun copyLutTo(src: ByteArray, dst: CArrayPointer<UByteVar>) {
         for (i in 0 until 256) {
             dst[i] = if (i < src.size) src[i].toUByte() else i.toUByte()
@@ -1450,4 +1644,283 @@ object IosEngineFiles {
     }
 
     fun benchLz4(tiles: Int): Int = es_bench_lz4(tiles)
+
+    fun provenanceBuildTsq(digest32: ByteArray, nonce8: ByteArray): ByteArray? {
+        if (digest32.size != 32 || nonce8.size != 8) return null
+        return memScoped {
+            val lenVar = alloc<ULongVar>()
+            val cap = 128
+            val buf = allocArray<UByteVar>(cap)
+            val rc = digest32.usePinned { dPin ->
+                nonce8.usePinned { nPin ->
+                    es_provenance_build_tsq(
+                        dPin.addressOf(0).reinterpret(),
+                        nPin.addressOf(0).reinterpret(),
+                        buf,
+                        cap.toULong(),
+                        lenVar.ptr,
+                    )
+                }
+            }
+            if (rc != EsquisseConstants.ES_OK) return@memScoped null
+            ByteArray(lenVar.value.toInt()) { buf[it].toByte() }
+        }
+    }
+
+    fun provenanceInspectReceipt(
+        receiptBytes: ByteArray,
+        expectedDigest32: ByteArray,
+    ): IosProvenanceReceiptInfo? {
+        if (expectedDigest32.size != 32 || receiptBytes.isEmpty()) return null
+        return memScoped {
+            val info = alloc<es_provenance_receipt_info>().apply {
+                struct_size = sizeOf<es_provenance_receipt_info>().toUInt()
+            }
+            val rc = receiptBytes.usePinned { rPin ->
+                expectedDigest32.usePinned { dPin ->
+                    es_provenance_inspect_receipt(
+                        rPin.addressOf(0).reinterpret(),
+                        receiptBytes.size.toULong(),
+                        dPin.addressOf(0).reinterpret(),
+                        info.ptr,
+                    )
+                }
+            }
+            IosProvenanceReceiptInfo(
+                ok = rc == EsquisseConstants.ES_OK,
+                kind = info.kind,
+                status = info.status,
+                hasGenTime = info.has_gen_time != 0,
+                genTimeEpochS = info.gen_time_epoch_s,
+                genTimeUtc = info.gen_time_utc.toKString(),
+            )
+        }
+    }
+
+    fun provenanceInspectPng(path: String): String? = readProvenanceInspectJson(path, isOra = false)
+
+    fun provenanceInspectOra(path: String): String? = readProvenanceInspectJson(path, isOra = true)
+
+    private fun readProvenanceInspectJson(path: String, isOra: Boolean): String? = memScoped {
+        val lenVar = alloc<ULongVar>()
+        val rcSize = if (isOra) {
+            es_provenance_inspect_ora(path, null, 0uL, lenVar.ptr)
+        } else {
+            es_provenance_inspect_png(path, null, 0uL, lenVar.ptr)
+        }
+        if (rcSize != EsquisseConstants.ES_OK || lenVar.value == 0uL) return@memScoped null
+        val size = lenVar.value.toInt()
+        val buf = allocArray<UByteVar>(size)
+        val rc = if (isOra) {
+            es_provenance_inspect_ora(path, buf, size.toULong(), lenVar.ptr)
+        } else {
+            es_provenance_inspect_png(path, buf, size.toULong(), lenVar.ptr)
+        }
+        if (rc != EsquisseConstants.ES_OK) return@memScoped null
+        ByteArray(lenVar.value.toInt()) { buf[it].toByte() }.decodeToString()
+    }
+
+    fun provenanceReplayVerify(params: IosProvenanceReplayParams): IosProvenanceReplayResult? = memScoped {
+        val p = alloc<es_provenance_replay_params>().apply {
+            struct_size = sizeOf<es_provenance_replay_params>().toUInt()
+            journal_path = params.journalPath.cstr.ptr
+            assets_dir = params.assetsDir?.cstr?.ptr
+            temp_work_dir = params.tempWorkDir?.cstr?.ptr
+            canvas_w = params.canvasWidth.toUInt()
+            canvas_h = params.canvasHeight.toUInt()
+            with_paper = if (params.withPaper) 1 else 0
+            paper_tint_argb = params.paperTintArgb.toUInt()
+            paper_grain = params.paperGrain
+            if (params.expectedChainHeadSha256 != null && params.expectedChainHeadSha256.size == 32) {
+                has_expected_chain_head = 1
+                for (i in 0 until 32) {
+                    expected_chain_head_sha256[i] = params.expectedChainHeadSha256[i].toUByte()
+                }
+            }
+            if (params.expectedPixelsSha256 != null && params.expectedPixelsSha256.size == 32) {
+                has_expected_pixels_sha256 = 1
+                for (i in 0 until 32) {
+                    expected_pixels_sha256[i] = params.expectedPixelsSha256[i].toUByte()
+                }
+            }
+            if (params.expectedPhash64 != null && params.expectedDhash64 != null) {
+                has_expected_phash = 1
+                expected_phash_64 = params.expectedPhash64
+                expected_dhash_64 = params.expectedDhash64
+            }
+            max_phash_dist = params.maxPhashDist
+            max_dhash_dist = params.maxDhashDist
+            if (params.expectedStrokeCount != null &&
+                params.expectedTotalSampleCount != null &&
+                params.expectedLastSeq != null
+            ) {
+                has_expected_counts = 1
+                expected_stroke_count = params.expectedStrokeCount
+                expected_total_sample_count = params.expectedTotalSampleCount
+                expected_last_seq = params.expectedLastSeq
+            }
+            reference_png_path = params.referencePngPath?.cstr?.ptr
+        }
+        val res = alloc<es_provenance_replay_result>().apply {
+            struct_size = sizeOf<es_provenance_replay_result>().toUInt()
+        }
+        val rc = es_provenance_replay_verify(p.ptr, res.ptr)
+        if (rc != EsquisseConstants.ES_OK) return@memScoped null
+        IosProvenanceReplayResult(
+            verdict = res.verdict,
+            canvasWidth = res.canvas_w.toInt(),
+            canvasHeight = res.canvas_h.toInt(),
+            replayedLastSeq = res.replayed_last_seq,
+            replayedRecordCount = res.replayed_record_count,
+            replayedStrokeCount = res.replayed_stroke_count,
+            replayedTotalSampleCount = res.replayed_total_sample_count,
+            replayedChainHeadSha256 = ByteArray(32) { res.replayed_chain_head_sha256[it].toByte() },
+            replayedPixelsSha256 = ByteArray(32) { res.replayed_pixels_sha256[it].toByte() },
+            replayedPhash64 = res.replayed_phash_64,
+            replayedDhash64 = res.replayed_dhash_64,
+            phashDistance = res.phash_distance,
+            dhashDistance = res.dhash_distance,
+            maxChannelDiff = res.max_channel_diff,
+        )
+    }
+}
+
+/** Résumé des compteurs de provenance (`es_provenance_summary`). */
+data class IosProvenanceSummary(
+    val state: Int,
+    val genesisMode: Int,
+    val documentId: String,
+    val initialStateSha256: ByteArray,
+    val chainHeadSha256: ByteArray,
+    val lastSeq: ULong,
+    val recordCount: ULong,
+    val createdUtcEpochS: Long,
+    val sessionCount: ULong,
+    val activeDrawDurationMs: ULong,
+    val strokeCount: ULong,
+    val cancelledStrokeCount: ULong,
+    val totalSampleCount: ULong,
+    val undoCount: ULong,
+    val redoCount: ULong,
+    val fillCount: ULong,
+    val transformCount: ULong,
+    val adjustCount: ULong,
+    val strokesByInput: List<ULong>,
+    val samplesWithHardwarePressure: ULong,
+    val samplesWithTilt: ULong,
+    val osVerifiedEventCount: ULong,
+    val accessibilityGeneratedCount: ULong,
+    val obscuredWindowCount: ULong,
+    val pressureMeanMilli: ULong,
+    val pressureStddevMilli: ULong,
+    val speedMeanPxS: ULong,
+    val speedStddevPxS: ULong,
+    val pauseP50Ms: ULong,
+    val pauseP90Ms: ULong,
+    val cancelledRateBps: ULong,
+    val importRecordCount: ULong,
+    val selectiveUndoCount: ULong,
+    val forkLayerCount: ULong,
+    val textRecordCount: ULong,
+)
+
+/** Paramètres de préparation du manifeste (`es_provenance_manifest_params`). */
+data class IosProvenanceManifestParams(
+    val engineVersion: String? = null,
+    val platform: String? = null,
+    val withPaper: Boolean = true,
+    val paperTextureCode: Int = 0,
+    val canonicalPixelsSha256: ByteArray = ByteArray(32),
+    val phash64: ULong = 0uL,
+    val dhash64: ULong = 0uL,
+    val artifactFormat: String = "png",
+    val artifactSha256: ByteArray = ByteArray(32),
+    val oraEntriesSha256: ByteArray? = null,
+    val sealedUtcEpochS: Long = 0L,
+)
+
+/** Résultat d'inspection d'un reçu `.tsr` ou `.ots` (`es_provenance_receipt_info`). */
+data class IosProvenanceReceiptInfo(
+    val ok: Boolean,
+    val kind: Int,
+    val status: Int,
+    val hasGenTime: Boolean,
+    val genTimeEpochS: Long,
+    val genTimeUtc: String,
+)
+
+/** Paramètres du rejeu déterministe Niveau 2 (`es_provenance_replay_params`). */
+data class IosProvenanceReplayParams(
+    val journalPath: String,
+    val assetsDir: String? = null,
+    val tempWorkDir: String? = null,
+    val canvasWidth: Int = 0,
+    val canvasHeight: Int = 0,
+    val withPaper: Boolean = true,
+    val paperTintArgb: Int = 0xFFF7F4EE.toInt(),
+    val paperGrain: Float = 0.03f,
+    val expectedChainHeadSha256: ByteArray? = null,
+    val expectedPixelsSha256: ByteArray? = null,
+    val expectedPhash64: ULong? = null,
+    val expectedDhash64: ULong? = null,
+    val maxPhashDist: Int = 0,
+    val maxDhashDist: Int = 0,
+    val expectedStrokeCount: ULong? = null,
+    val expectedTotalSampleCount: ULong? = null,
+    val expectedLastSeq: ULong? = null,
+    val referencePngPath: String? = null,
+)
+
+/** Résultat du rejeu déterministe Niveau 2 (`es_provenance_replay_result`). */
+data class IosProvenanceReplayResult(
+    val verdict: Int,
+    val canvasWidth: Int,
+    val canvasHeight: Int,
+    val replayedLastSeq: ULong,
+    val replayedRecordCount: ULong,
+    val replayedStrokeCount: ULong,
+    val replayedTotalSampleCount: ULong,
+    val replayedChainHeadSha256: ByteArray,
+    val replayedPixelsSha256: ByteArray,
+    val replayedPhash64: ULong,
+    val replayedDhash64: ULong,
+    val phashDistance: Int,
+    val dhashDistance: Int,
+    val maxChannelDiff: Int,
+)
+
+private class IosSignCallbackHolder(val signer: (ByteArray) -> ByteArray?)
+
+private val iosProvenanceSignTrampoline = staticCFunction {
+    manifestPtr: CPointer<UByteVar>?,
+    manifestLen: size_t,
+    outPtr: CPointer<UByteVar>?,
+    outCapacity: size_t,
+    outLenPtr: CPointer<ULongVar>?,
+    userData: COpaquePointer?,
+    ->
+    if (manifestPtr == null || outLenPtr == null || userData == null) {
+        EsquisseConstants.ES_ERR_ARGUMENT
+    } else {
+        try {
+            val holder = userData.asStableRef<IosSignCallbackHolder>().get()
+            val manifestBytes = ByteArray(manifestLen.toInt()) { manifestPtr[it].toByte() }
+            val envelope = holder.signer(manifestBytes)
+            if (envelope == null || envelope.isEmpty()) {
+                EsquisseConstants.ES_ERR_STATE
+            } else {
+                outLenPtr.pointed.value = envelope.size.toULong()
+                if (outPtr == null || outCapacity < envelope.size.toULong()) {
+                    EsquisseConstants.ES_ERR_ARGUMENT
+                } else {
+                    for (i in envelope.indices) {
+                        outPtr[i] = envelope[i].toUByte()
+                    }
+                    EsquisseConstants.ES_OK
+                }
+            }
+        } catch (_: Throwable) {
+            EsquisseConstants.ES_ERR_STATE
+        }
+    }
 }

@@ -1,7 +1,12 @@
 package fr.pilmil.esquisse.input
 
+import android.content.Context
+import android.hardware.input.InputManager
+import android.os.Build
 import android.view.MotionEvent
+import android.view.VerifiedMotionEvent
 import fr.pilmil.esquisse.engine.RawSampleBuffer
+import fr.pilmil.esquisse.provenance.ProvenanceInputFlags
 
 /**
  * Convertisseur unique de [MotionEvent] Android vers tableaux primitifs et entrées de [GestureArbiter].
@@ -83,6 +88,96 @@ object MotionEventConverter {
 
     fun isStylusPrimaryButtonPressed(event: MotionEvent): Boolean =
         (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
+
+    /**
+     * Calcule les drapeaux `input_source_flags` (8 bits) à partir d'informations publiques Android.
+     * Pur et testable sur JVM ; aucun drapeau `@hide` utilisé.
+     * Strictement informatif : ne bloque jamais un utilisateur d'accessibilité.
+     */
+    fun computeProvenanceInputFlags(
+        toolType: Int,
+        flags: Int,
+        hasHwPressure: Boolean,
+        hasHwTilt: Boolean,
+        osVerified: Boolean,
+        isVirtualOrSyntheticDevice: Boolean,
+        verifiedObscured: Boolean = false,
+    ): Int {
+        val source = when (toolType) {
+            MotionEvent.TOOL_TYPE_FINGER -> ProvenanceInputFlags.SOURCE_FINGER
+            MotionEvent.TOOL_TYPE_STYLUS -> ProvenanceInputFlags.SOURCE_STYLUS
+            MotionEvent.TOOL_TYPE_ERASER -> ProvenanceInputFlags.SOURCE_STYLUS_ERASER
+            MotionEvent.TOOL_TYPE_MOUSE -> ProvenanceInputFlags.SOURCE_MOUSE
+            else -> ProvenanceInputFlags.SOURCE_UNKNOWN
+        }
+        val obscuredMask = MotionEvent.FLAG_WINDOW_IS_OBSCURED or MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED
+        val isObscured = verifiedObscured || (flags and obscuredMask) != 0
+        return ProvenanceInputFlags.compose(
+            source = source,
+            hasHwPressure = hasHwPressure,
+            hasHwTilt = hasHwTilt,
+            osVerified = osVerified,
+            accessibilityGenerated = isVirtualOrSyntheticDevice,
+            obscuredWindow = isObscured,
+        )
+    }
+
+    /**
+     * À appeler une seule fois sur `ACTION_DOWN` (coût nul sur `ACTION_MOVE`).
+     * Utilise `InputManager.verifyInputEvent` (API 30+), `InputDevice.isVirtual()` et les
+     * drapeaux publics `FLAG_WINDOW_IS_OBSCURED` / `FLAG_WINDOW_IS_PARTIALLY_OBSCURED`.
+     */
+    fun extractProvenanceInputFlags(
+        context: Context,
+        event: MotionEvent,
+        pointerIndex: Int = 0,
+    ): Int {
+        if (pointerIndex !in 0 until event.pointerCount) {
+            return ProvenanceInputFlags.SOURCE_UNKNOWN
+        }
+        val toolType = event.getToolType(pointerIndex)
+        val device = event.device
+        val isStylusOrEraser = toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER
+        val pressureRange = if (isStylusOrEraser && device != null) {
+            device.getMotionRange(MotionEvent.AXIS_PRESSURE, event.source)
+                ?: device.getMotionRange(MotionEvent.AXIS_PRESSURE)
+        } else {
+            null
+        }
+        val tiltRange = if (isStylusOrEraser && device != null) {
+            device.getMotionRange(MotionEvent.AXIS_TILT, event.source)
+                ?: device.getMotionRange(MotionEvent.AXIS_TILT)
+        } else {
+            null
+        }
+        val hasHwPressure = pressureRange != null && pressureRange.range > 0f
+        val hasHwTilt = tiltRange != null && tiltRange.range > 0f
+        val isVirtualOrSynthetic = event.deviceId <= 0 || device == null || device.isVirtual
+
+        var osVerified = false
+        var verifiedObscured = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val verified = runCatching {
+                val inputManager = context.getSystemService(Context.INPUT_SERVICE) as? InputManager
+                inputManager?.verifyInputEvent(event) as? VerifiedMotionEvent
+            }.getOrNull()
+            if (verified != null) {
+                osVerified = true
+                verifiedObscured =
+                    (verified.getFlag(MotionEvent.FLAG_WINDOW_IS_OBSCURED) == true) ||
+                        (verified.getFlag(MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED) == true)
+            }
+        }
+        return computeProvenanceInputFlags(
+            toolType = toolType,
+            flags = event.flags,
+            hasHwPressure = hasHwPressure,
+            hasHwTilt = hasHwTilt,
+            osVerified = osVerified,
+            isVirtualOrSyntheticDevice = isVirtualOrSynthetic,
+            verifiedObscured = verifiedObscured,
+        )
+    }
 
     /**
      * Remplit [outBuffer] avec tous les points historiques puis le point courant du pointeur 0,

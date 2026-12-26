@@ -7,10 +7,13 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <dirent.h>
 #include <errno.h>
 #include <functional>
+#include <map>
 #include <memory>
+#include <set>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <unordered_map>
@@ -2735,7 +2738,7 @@ int Engine::exportOra(const char* path) {
     doc.paper.grainId = importedPaperGrainId_;
     doc.paper.present = true;
 
-    const formats::FormatStatus st = formats::exportOra(doc, oraLayers, sink, formats::OraExportOptions{true});
+    const formats::FormatStatus st = formats::exportOra(doc, oraLayers, sink, formats::OraExportOptions{true, {}});
     if (!st.ok) {
         return formatErrorToEs(st.error);
     }
@@ -3061,7 +3064,7 @@ int Engine::importDocument(const char* srcPath, const char* destDir, int canvasM
             return this;
         }
 
-        int writeDocument() {
+        int writeDocument(GenesisMode genesisMode) {
             if (dstW_ <= 0 || dstH_ <= 0) return ES_ERR_CORRUPTED;
             if (!store_) return ES_ERR_IO;
             if (std::none_of(layers_.begin(), layers_.end(), [](const LayerState& node) {
@@ -3082,9 +3085,6 @@ int Engine::importDocument(const char* srcPath, const char* destDir, int canvasM
                 TilePack up;
                 if (up.open(detail::joinPath(dir_, "undo.pack")) != DocStatus::Ok) return ES_ERR_IO;
                 up.close();
-                JournalWriter jw;
-                if (jw.open(detail::joinPath(dir_, "journal.bin")) != DocStatus::Ok) return ES_ERR_IO;
-                jw.close();
             }
 
             std::sort(dirtyKeys_.begin(), dirtyKeys_.end());
@@ -3099,14 +3099,43 @@ int Engine::importDocument(const char* srcPath, const char* destDir, int canvasM
             TilePack pack;
             if (pack.open(detail::joinPath(dir_, base.pack_filename)) != DocStatus::Ok) return ES_ERR_IO;
             std::vector<std::uint8_t> tileBuf(kTileBytes), block;
+            // Empreinte de l'état initial, tous calques et masques compris : kDomainPixels || w_le32 || h_le32 || 0:u8
+            // (0 canal : suite de tuiles, jamais une image composée) || pour chaque tuile non vide, par clé croissante,
+            // clé_le64 || taille_le32 || octets (RGBA prémultiplié, ou masque 8 bits).
+            Sha256 pixels;
+            pixels.update(kDomainPixels, sizeof(kDomainPixels));
+            pixels.updateU32Le(base.canvas_width);
+            pixels.updateU32Le(base.canvas_height);
+            pixels.updateU8(0u);
             for (const TileKey key : dirtyKeys_) {
                 if (store_->state(key) == TileState::Empty) continue;
                 if (!store_->read(key, tileBuf.data())) return ES_ERR_IO;
+                pixels.updateU64Le(key);
+                pixels.updateU32Le(static_cast<std::uint32_t>(tileBytes(key)));
+                pixels.update(tileBuf.data(), tileBytes(key));
                 compressTileForCheckpoint(tileBuf.data(), tileBytes(key), compressScratch_, block);
                 base.tile_index.emplace(key, pack.put(key, block));
             }
             if (pack.flush() != DocStatus::Ok) return ES_ERR_IO;
             pack.close();
+            {
+                ProvenanceGenesisPayload genesis;
+                genesis.documentId = generateDocumentId();
+                genesis.canvasW = base.canvas_width;
+                genesis.canvasH = base.canvas_height;
+                genesis.mode = genesisMode;
+                genesis.initialStateHash = pixels.finalize();
+                genesis.createdUtcEpochS = static_cast<std::int64_t>(std::time(nullptr));
+                JournalWriter jw;
+                if (jw.open(detail::joinPath(dir_, "journal.bin")) != DocStatus::Ok) return ES_ERR_IO;
+                jw.setProvenanceChain(ProvenanceChain{});
+                if (jw.append(RecordType::PROVENANCE_GENESIS, 1u, encodeProvenanceGenesis(genesis)) != DocStatus::Ok ||
+                    jw.sync() != DocStatus::Ok) {
+                    return ES_ERR_IO;
+                }
+                base.provenance = jw.provenanceChain();
+                base.seq = base.provenance.lastSeq();
+            }
             if (saveDocStateAtomic(dir_, base) != DocStatus::Ok) return ES_ERR_IO;
             const std::string paperPath = detail::joinPath(dir_, "paper.meta");
             ::unlink(paperPath.c_str());
@@ -3260,7 +3289,7 @@ int Engine::importDocument(const char* srcPath, const char* destDir, int canvasM
         return formatErrorToEs(st.error);
     }
 
-    const int writeRc = receiver.writeDocument();
+    const int writeRc = receiver.writeDocument(isOra ? GenesisMode::ImportedOra : GenesisMode::ImportedPsd);
     if (writeRc != ES_OK) {
         return writeRc;
     }
@@ -3514,6 +3543,22 @@ int Engine::historyFork(int step, const char* destDir) {
     }
     prefix.resize(cleanEnd);
 
+    // La variante a sa propre genèse, liée à la tête de chaîne du parent au point de bifurcation (nulle si le parent
+    // n'est pas chaîné). Celle du parent n'est pas recopiée ; ses sessions le sont, avec les traits qu'elles couvrent.
+    ProvenanceChain parentChain;
+    for (std::size_t i = 0; i < jr.records.size() && i < std::max<std::size_t>(cleanEnd, 1u); ++i) {
+        const JournalRecord& rec = jr.records[i];
+        (void)parentChain.advance(rec.type, rec.seq, rec.payload.data(), rec.payload.size());
+    }
+    prefix.erase(std::remove_if(prefix.begin(), prefix.end(), [](const JournalRecord& rec) {
+        return rec.type == RecordType::PROVENANCE_GENESIS;
+    }), prefix.end());
+    if (!prefix.empty() && prefix.front().seq == 1u) {
+        for (JournalRecord& rec : prefix) {
+            ++rec.seq;   // parent sans genèse : seq = 1 revient à celle de la variante
+        }
+    }
+
     if (!ensureDirRecursiveLocal(destDir)) {
         return ES_ERR_IO;
     }
@@ -3546,6 +3591,8 @@ int Engine::historyFork(int step, const char* destDir) {
     CpuRenderBackend tempBackend;
     Engine tempEngine(cfg_, &tempBackend);
     tempEngine.brushTips_ = brushTips_;
+    tempEngine.genesisMode_ = GenesisMode::ForkedVariant;
+    tempEngine.genesisStateHash_ = parentChain.chainHead();
     int rc = tempEngine.glInit();
     if (rc != ES_OK) {
         return rc;
@@ -3643,6 +3690,7 @@ int Engine::historyPreviewReference(int step, int maxSide, std::uint8_t* out, in
     Engine tempEngine(tempCfg, &tempBackend);
     tempEngine.brushTips_ = brushTips_;
     tempEngine.assetSourceDir_ = docDir_;
+    tempEngine.provenanceEnabled_ = false;
     int rc = tempEngine.glInit();
     if (rc != ES_OK) {
         return rc;
@@ -3718,6 +3766,7 @@ int Engine::timelapseOpenRange(int maxSide, int strokesPerFrame, int startStep, 
     tl->engine = std::make_unique<Engine>(tempCfg, tl->backend.get());
     tl->engine->assetSourceDir_ = docDir_;
     tl->engine->brushTips_ = brushTips_;
+    tl->engine->provenanceEnabled_ = false;
     tl->engine->composeHidden_ = timelapseHidden_;
 
     int rc = tl->engine->glInit();
@@ -7181,6 +7230,575 @@ int Engine::getImportedPaper(std::uint32_t* outArgb, float* outStrength, char* o
             std::memcpy(outGrainId, importedPaperGrainId_.data(), n);
         }
         outGrainId[n] = '\0';
+    }
+    return ES_OK;
+}
+
+// --- Authenticité hors ligne (évolution 20) ------------------------------------------------------
+
+namespace {
+
+bool hashFileSha256(const std::string& path, Digest256& out) {
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (f == nullptr) {
+        return false;
+    }
+    Sha256 sha;
+    std::vector<std::uint8_t> buf(64u * 1024u);
+    std::size_t n = 0;
+    while ((n = std::fread(buf.data(), 1, buf.size(), f)) > 0) {
+        sha.update(buf.data(), n);
+    }
+    const bool ok = std::ferror(f) == 0;
+    std::fclose(f);
+    if (ok) {
+        out = sha.finalize();
+    }
+    return ok;
+}
+
+// Un chemin lu dans le journal ne doit pas sortir du dossier du document.
+bool isSafeRelativePath(const std::string& path) {
+    return !path.empty() && path.front() != '/' && path.find("..") == std::string::npos &&
+           path.find('\0') == std::string::npos;
+}
+
+} // namespace
+
+int Engine::setNextStrokeInputMeta(std::uint8_t flags, std::uint32_t monoDurationMs, std::uint32_t interStrokePauseMs) {
+    if (!docOpen_) {
+        return ES_ERR_STATE;
+    }
+    if (!strokeActive_) {
+        nextStrokeMeta_ = StrokeInputMeta{flags, monoDurationMs, interStrokePauseMs};
+        return ES_OK;
+    }
+    if (monoDurationMs != 0) {
+        strokeMeta_.monoDurationMs = monoDurationMs;
+    }
+    if (interStrokePauseMs != 0) {
+        strokeMeta_.interStrokePauseMs = interStrokePauseMs;
+    }
+    return ES_OK;
+}
+
+int Engine::recordProvenanceSession(int event, std::uint64_t activeSessionMs, std::int64_t wallUtcEpochS,
+                                    const char* engineVersion, const char* platform) {
+    if (event != kProvenanceSessionOpen && event != kProvenanceSessionClose) {
+        return ES_ERR_ARGUMENT;
+    }
+    ProvenanceSessionPayload session;
+    session.event = static_cast<std::uint8_t>(event);
+    session.activeSessionMs = activeSessionMs;
+    session.wallUtcEpochS = wallUtcEpochS;
+    session.engineVersion = engineVersion != nullptr ? engineVersion : "";
+    session.platform = platform != nullptr ? platform : "";
+    if (session.engineVersion.size() > kMaxProvenanceStringBytes || session.platform.size() > kMaxProvenanceStringBytes) {
+        return ES_ERR_ARGUMENT;
+    }
+    if (!docOpen_ || strokeActive_) {
+        return ES_ERR_STATE;
+    }
+    if (!journal_.hasProvenanceChain()) {
+        return ES_OK;
+    }
+    const bool opening = event == kProvenanceSessionOpen;
+    if (!opening && !provenanceSessionOpen_) {
+        return ES_ERR_STATE;
+    }
+    session.sessionIndex = provenanceSessionIndex_ + (opening ? 1u : 0u);
+
+    JournalRecord rec;
+    rec.type = RecordType::PROVENANCE_SESSION;
+    rec.payload = encodeProvenanceSession(session);
+    const int rc = appendJournal(rec.type, rec.payload, &rec.seq);
+    if (rc != ES_OK) {
+        return rc;
+    }
+    provenanceSessionIndex_ = session.sessionIndex;
+    provenanceSessionOpen_ = opening;
+    if (deferredReplay_.empty()) {
+        lastCompletedSeq_ = rec.seq;
+    } else {
+        deferredReplay_.push_back(std::move(rec));   // le rejeu en attente reste la seule référence de lastCompletedSeq_
+    }
+    if (engineVersion != nullptr) {
+        provenanceEngineVersion_ = std::move(session.engineVersion);
+    }
+    if (platform != nullptr) {
+        provenancePlatform_ = std::move(session.platform);
+    }
+    return ES_OK;
+}
+
+int Engine::getProvenanceSummary(es_provenance_summary* out) {
+    if (out == nullptr || out->struct_size < sizeof(*out)) {
+        return ES_ERR_ARGUMENT;
+    }
+    if (!docOpen_) {
+        return ES_ERR_STATE;
+    }
+    const std::uint32_t structSize = out->struct_size;
+    *out = es_provenance_summary{};
+    out->struct_size = structSize;
+    if (!journal_.hasProvenanceChain()) {
+        out->state = ES_PROVENANCE_LEGACY_UNCHAINED;
+        return ES_OK;
+    }
+    const ProvenanceChain chain = journal_.provenanceChain();
+    const ProvenanceStats& s = chain.stats();
+    out->state = ES_PROVENANCE_CHAINED;
+    out->genesis_mode = static_cast<int32_t>(chain.genesisMode());
+    const std::string uuid = formatUuidV4(chain.documentId());
+    std::memcpy(out->document_id, uuid.c_str(), std::min(uuid.size() + 1u, sizeof(out->document_id)));
+    std::memcpy(out->initial_state_sha256, chain.initialStateHash().data(), sizeof(out->initial_state_sha256));
+    std::memcpy(out->chain_head_sha256, chain.chainHead().data(), sizeof(out->chain_head_sha256));
+    out->last_seq = chain.lastSeq();
+    out->record_count = chain.recordCount();
+    out->created_utc_epoch_s = chain.createdUtcEpochS();
+    out->session_count = s.sessionCount;
+    out->active_draw_duration_ms = s.activeDrawDurationMs;
+    out->stroke_count = s.strokeCount;
+    out->cancelled_stroke_count = s.cancelledStrokeCount;
+    out->total_sample_count = s.totalSampleCount;
+    out->undo_count = s.undoCount;
+    out->redo_count = s.redoCount;
+    out->fill_count = s.fillCount;
+    out->transform_count = s.transformCount;
+    out->adjust_count = s.adjustCount;
+    std::copy(s.strokesByInput.begin(), s.strokesByInput.end(), out->strokes_by_input);
+    out->samples_with_hardware_pressure = s.samplesWithHardwarePressure;
+    out->samples_with_tilt = s.samplesWithTilt;
+    out->os_verified_event_count = s.inputIntegrity.osVerifiedEventCount;
+    out->accessibility_generated_count = s.inputIntegrity.accessibilityGeneratedCount;
+    out->obscured_window_count = s.inputIntegrity.obscuredWindowCount;
+    out->pressure_mean_milli = s.kinematics.pressureMeanMilli();
+    out->pressure_stddev_milli = s.kinematics.pressureStddevMilli();
+    out->speed_mean_px_s = s.kinematics.speedMeanPxS();
+    out->speed_stddev_px_s = s.kinematics.speedStddevPxS();
+    out->pause_p50_ms = s.kinematics.pauseP50Ms();
+    out->pause_p90_ms = s.kinematics.pauseP90Ms();
+    out->cancelled_rate_bps = s.cancelledRateBps();
+    out->import_record_count = s.disclosures.importRecordCount;
+    out->selective_undo_count = s.disclosures.selectiveUndoCount;
+    out->fork_layer_count = s.disclosures.forkLayerCount;
+    out->text_record_count = s.disclosures.textRecordCount;
+    return ES_OK;
+}
+
+int Engine::prepareProvenanceManifest(const es_provenance_manifest_params* params, std::string& outManifest) {
+    if (params == nullptr || params->struct_size < sizeof(*params) || params->artifact_format == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    ProvenanceManifestInputs in;
+    in.artifactFormat = params->artifact_format;
+    if (in.artifactFormat != "png" && in.artifactFormat != "ora" && in.artifactFormat != "pdf") {
+        return ES_ERR_ARGUMENT;
+    }
+    if (!docOpen_ || strokeActive_ || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    if (!journal_.hasProvenanceChain()) {
+        return ES_ERR_UNSUPPORTED;
+    }
+
+    // Une seule lecture du journal : empreinte du fichier, chaîne refaite depuis seq = 1 et ressources externes citées.
+    ProvenanceChain rebuilt;
+    std::map<std::string, ProvenanceExternalAsset> assets;   // ordre des chemins : manifeste reproductible
+    std::set<std::int32_t> tipIds;
+    std::uint64_t omitted = 0;
+    const auto cite = [&](const char* kind, const std::string& path, std::uint64_t seq) {
+        if (assets.count(path) != 0) {
+            return;
+        }
+        if (assets.size() >= ProvenanceDisclosures::kMaxExternalAssets) {
+            ++omitted;
+            return;
+        }
+        ProvenanceExternalAsset asset;
+        asset.kind = kind;
+        asset.path = path;
+        asset.recordSeq = seq;
+        assets.emplace(path, std::move(asset));
+    };
+    const DocStatus st = journal_.computeFileSha256(in.journalFileSha256, [&](const JournalRecord& rec) {
+        (void)rebuilt.advance(rec.type, rec.seq, rec.payload.data(), rec.payload.size());
+        if (rec.type == RecordType::IMPORT) {
+            ImportPayload imp{};
+            if (decodeImport(rec.payload, imp)) {
+                cite("import", imp.assetPath, rec.seq);
+            }
+        } else if (rec.type == RecordType::TEXT_LAYER) {
+            TextLayerRecord text{};
+            if (decodeTextLayer(rec.payload, text) && !text.fontId.empty()) {
+                cite("font", detail::joinPath("fonts", text.fontId), rec.seq);
+            }
+        } else if (rec.type == RecordType::STROKE_BEGIN) {
+            StrokeBeginPayload stroke{};
+            if (decodeStrokeBegin(rec.payload, stroke) && stroke.params.bitmapTipId >= 0) {
+                tipIds.insert(stroke.params.bitmapTipId);
+            }
+        }
+    });
+    if (st != DocStatus::Ok) {
+        return docStatusToEs(st);
+    }
+    ProvenanceChain chain = journal_.provenanceChain();
+    if (chain != rebuilt) {
+        return ES_ERR_CORRUPTED;   // journal abîmé ou modifié derrière le moteur
+    }
+
+    ProvenanceDisclosures& d = chain.disclosures();
+    d.externalAssetsOmitted = omitted;
+    for (auto& [path, asset] : assets) {
+        asset.resolved = isSafeRelativePath(path) && hashFileSha256(detail::joinPath(docDir_, path), asset.sha256);
+        d.externalAssets.push_back(std::move(asset));
+    }
+    for (const std::int32_t id : tipIds) {
+        const auto it = brushTips_.find(id);
+        if (it == brushTips_.end() || d.customBitmapTipsSha256.size() >= ProvenanceDisclosures::kMaxBitmapTips) {
+            ++d.customBitmapTipsUnresolved;
+            continue;
+        }
+        Sha256 sha;   // largeur_le32 || hauteur_le32 || alpha
+        sha.updateU32Le(static_cast<std::uint32_t>(it->second->w));
+        sha.updateU32Le(static_cast<std::uint32_t>(it->second->h));
+        sha.update(it->second->alpha.data(), it->second->alpha.size());
+        d.customBitmapTipsSha256.push_back(sha.finalize());
+    }
+
+    in.engineVersion = params->engine_version != nullptr ? params->engine_version : provenanceEngineVersion_;
+    in.platform = params->platform != nullptr ? params->platform : provenancePlatform_;
+    in.canvasWidth = cfg_.canvas_w;
+    in.canvasHeight = cfg_.canvas_h;
+    in.withPaper = params->with_paper != 0;
+    in.paperTintArgb = presentOptions_.paperColor;
+    in.paperTextureCode = params->paper_texture_code;
+    in.paperGrainMilli = static_cast<std::uint32_t>(
+        std::lround(std::clamp(presentOptions_.paperGrain, 0.0f, 1.0f) * 1000.0f));
+    std::copy_n(params->canonical_pixels_sha256, in.canonicalPixelsSha256.size(), in.canonicalPixelsSha256.begin());
+    in.phash64 = params->phash_64;
+    in.dhash64 = params->dhash_64;
+    std::copy_n(params->artifact_sha256, in.artifactSha256.size(), in.artifactSha256.begin());
+    in.hasOraEntries = params->has_ora_entries != 0;
+    std::copy_n(params->ora_entries_sha256, in.oraEntriesSha256.size(), in.oraEntriesSha256.begin());
+    in.sealedUtcEpochS = params->sealed_utc_epoch_s;
+    outManifest = chain.buildCanonicalManifestJson(in);
+    return ES_OK;
+}
+
+namespace {
+
+class NullByteSink final : public formats::ByteSink {
+public:
+    bool write(const void*, std::size_t) override { return true; }
+};
+
+int invokeProvenanceSigner(const std::string& manifest, const es_provenance_export_params& params,
+                           std::string& outEnvelope) {
+    if (params.sign_fn == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    constexpr std::size_t kMaxEnvelopeBytes = 4u * 1024u * 1024u;
+    std::vector<std::uint8_t> buf(16u * 1024u);
+    std::size_t outLen = 0;
+    int rc = params.sign_fn(reinterpret_cast<const std::uint8_t*>(manifest.data()), manifest.size(),
+                            buf.data(), buf.size(), &outLen, params.sign_user_data);
+    if (rc == ES_ERR_ARGUMENT && outLen > buf.size() && outLen <= kMaxEnvelopeBytes) {
+        buf.resize(outLen);
+        rc = params.sign_fn(reinterpret_cast<const std::uint8_t*>(manifest.data()), manifest.size(),
+                            buf.data(), buf.size(), &outLen, params.sign_user_data);
+    }
+    if (rc != ES_OK) {
+        return rc;
+    }
+    if (outLen == 0 || outLen > buf.size()) {
+        return ES_ERR_STATE;
+    }
+    outEnvelope.assign(reinterpret_cast<const char*>(buf.data()), outLen);
+    return ES_OK;
+}
+
+} // namespace
+
+int Engine::computeProvenanceDigest(
+    bool withPaper, formats::PngProvenanceDigest& outDigest,
+    const std::function<void(int y, const std::uint8_t* row, int bytesPerRow)>& rowCb) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    if (backendReady()) {
+        flushAndCollectReadbacks();
+    }
+    const int cw = static_cast<int>(cfg_.canvas_w);
+    const int ch = static_cast<int>(cfg_.canvas_h);
+    const int channels = withPaper ? 3 : 4;
+
+    NullByteSink sink;
+    formats::PngProvenanceOptions prov;
+    prov.enabled = true;
+    prov.signCallback = [&](const formats::PngProvenanceDigest& d) -> std::string {
+        outDigest = d;
+        return {};
+    };
+    formats::PngStreamWriter writer;
+    formats::FormatStatus st = writer.begin(cw, ch, sink, !withPaper, &prov);
+    if (!st.ok) {
+        return formatErrorToEs(st.error);
+    }
+    constexpr int kStripRows = 32;
+    std::vector<std::uint8_t> stripPremul(static_cast<std::size_t>(cw) * kStripRows * 4u);
+    std::vector<std::uint8_t> rowOut(static_cast<std::size_t>(cw) * static_cast<std::size_t>(channels));
+    std::vector<std::uint8_t> compTile(kTileBytes);
+    std::vector<std::uint8_t> layerTile(kTileBytes);
+    std::vector<std::uint8_t> clipTile;
+    for (int cy0 = 0; cy0 < ch; cy0 += kStripRows) {
+        const int rows = std::min(kStripRows, ch - cy0);
+        composeStripRows(cy0, rows, withPaper, stripPremul.data(), compTile, layerTile, clipTile);
+        for (int sy = 0; sy < rows; ++sy) {
+            const std::uint8_t* srcRow = stripPremul.data() + static_cast<std::size_t>(sy) * cw * 4u;
+            if (withPaper) {
+                for (int x = 0; x < cw; ++x) {
+                    rowOut[static_cast<std::size_t>(x) * 3u + 0u] = srcRow[static_cast<std::size_t>(x) * 4u + 0u];
+                    rowOut[static_cast<std::size_t>(x) * 3u + 1u] = srcRow[static_cast<std::size_t>(x) * 4u + 1u];
+                    rowOut[static_cast<std::size_t>(x) * 3u + 2u] = srcRow[static_cast<std::size_t>(x) * 4u + 2u];
+                }
+            } else {
+                for (int x = 0; x < cw; ++x) {
+                    formats::premulToStraight(
+                        srcRow + static_cast<std::size_t>(x) * 4u,
+                        rowOut.data() + static_cast<std::size_t>(x) * 4u);
+                }
+            }
+            if (rowCb) {
+                rowCb(cy0 + sy, rowOut.data(), static_cast<int>(rowOut.size()));
+            }
+            st = writer.writeRow(rowOut.data());
+            if (!st.ok) {
+                return formatErrorToEs(st.error);
+            }
+        }
+    }
+    st = writer.finish();
+    return st.ok ? ES_OK : formatErrorToEs(st.error);
+}
+
+int Engine::exportPngWithProvenance(const char* path, const es_provenance_export_params* params) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    if (path == nullptr || path[0] == '\0' || params == nullptr ||
+        params->struct_size < sizeof(*params) || params->sign_fn == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    if (!journal_.hasProvenanceChain()) {
+        return ES_ERR_UNSUPPORTED;
+    }
+    if (backendReady()) {
+        flushAndCollectReadbacks();
+    }
+
+    const bool withPaper = params->with_paper != 0;
+    const int cw = static_cast<int>(cfg_.canvas_w);
+    const int ch = static_cast<int>(cfg_.canvas_h);
+
+    formats::FileByteSink sink(path);
+    if (!sink.isOpen()) {
+        return ES_ERR_IO;
+    }
+
+    int callbackErr = ES_OK;
+    formats::PngProvenanceOptions prov;
+    prov.enabled = true;
+    prov.embedXmp = params->embed_xmp != 0;
+    prov.signCallback = [&](const formats::PngProvenanceDigest& digest) -> std::string {
+        es_provenance_manifest_params mp{};
+        mp.struct_size = sizeof(mp);
+        mp.engine_version = params->engine_version;
+        mp.platform = params->platform;
+        mp.with_paper = withPaper ? 1 : 0;
+        mp.paper_texture_code = params->paper_texture_code;
+        std::copy_n(digest.canonicalPixelsSha256.data(), 32u, mp.canonical_pixels_sha256);
+        mp.phash_64 = digest.phash64;
+        mp.dhash_64 = digest.dhash64;
+        mp.artifact_format = "png";
+        std::copy_n(digest.artifactSha256.data(), 32u, mp.artifact_sha256);
+        mp.sealed_utc_epoch_s = params->sealed_utc_epoch_s;
+
+        std::string manifest;
+        callbackErr = prepareProvenanceManifest(&mp, manifest);
+        if (callbackErr != ES_OK) {
+            return {};
+        }
+        std::string envelope;
+        callbackErr = invokeProvenanceSigner(manifest, *params, envelope);
+        return callbackErr == ES_OK ? envelope : std::string{};
+    };
+
+    formats::PngStreamWriter writer;
+    formats::FormatStatus st = writer.begin(cw, ch, sink, !withPaper, &prov);
+    if (!st.ok) {
+        sink.close();
+        std::remove(path);
+        return formatErrorToEs(st.error);
+    }
+
+    constexpr int kStripRows = 32;
+    std::vector<std::uint8_t> stripPremul(static_cast<std::size_t>(cw) * kStripRows * 4u);
+    std::vector<std::uint8_t> rowOut(static_cast<std::size_t>(cw) * (withPaper ? 3u : 4u));
+    std::vector<std::uint8_t> compTile(kTileBytes);
+    std::vector<std::uint8_t> layerTile(kTileBytes);
+    std::vector<std::uint8_t> clipTile;
+
+    for (int cy0 = 0; cy0 < ch; cy0 += kStripRows) {
+        const int rows = std::min(kStripRows, ch - cy0);
+        composeStripRows(cy0, rows, withPaper, stripPremul.data(), compTile, layerTile, clipTile);
+        for (int sy = 0; sy < rows; ++sy) {
+            const std::uint8_t* srcRow = stripPremul.data() + static_cast<std::size_t>(sy) * cw * 4u;
+            if (withPaper) {
+                for (int x = 0; x < cw; ++x) {
+                    rowOut[static_cast<std::size_t>(x) * 3u + 0u] = srcRow[static_cast<std::size_t>(x) * 4u + 0u];
+                    rowOut[static_cast<std::size_t>(x) * 3u + 1u] = srcRow[static_cast<std::size_t>(x) * 4u + 1u];
+                    rowOut[static_cast<std::size_t>(x) * 3u + 2u] = srcRow[static_cast<std::size_t>(x) * 4u + 2u];
+                }
+            } else {
+                for (int x = 0; x < cw; ++x) {
+                    formats::premulToStraight(
+                        srcRow + static_cast<std::size_t>(x) * 4u,
+                        rowOut.data() + static_cast<std::size_t>(x) * 4u);
+                }
+            }
+            st = writer.writeRow(rowOut.data());
+            if (!st.ok) {
+                sink.close();
+                std::remove(path);
+                return formatErrorToEs(st.error);
+            }
+        }
+    }
+
+    st = writer.finish();
+    const bool closed = sink.close();
+    if (callbackErr != ES_OK) {
+        std::remove(path);
+        return callbackErr;
+    }
+    if (!st.ok) {
+        std::remove(path);
+        return formatErrorToEs(st.error);
+    }
+    if (!closed) {
+        std::remove(path);
+        return ES_ERR_IO;
+    }
+    return ES_OK;
+}
+
+int Engine::exportOraWithProvenance(const char* path, const es_provenance_export_params* params) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    if (path == nullptr || path[0] == '\0' || params == nullptr ||
+        params->struct_size < sizeof(*params) || params->sign_fn == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    if (!journal_.hasProvenanceChain()) {
+        return ES_ERR_UNSUPPORTED;
+    }
+    if (backendReady()) {
+        flushAndCollectReadbacks();
+    }
+
+    const int cw = static_cast<int>(cfg_.canvas_w);
+    const int ch = static_cast<int>(cfg_.canvas_h);
+    const bool withPaper = params->with_paper != 0;
+
+    std::vector<std::unique_ptr<EngineLayerTileSource>> sources;
+    std::vector<formats::OraLayerExport> oraLayers;
+    sources.reserve(layers_.size());
+    oraLayers.reserve(layers_.size());
+
+    for (int i = 0; i < static_cast<int>(layers_.size()); ++i) {
+        const LayerState& layer = layers_[static_cast<std::size_t>(i)];
+        formats::OraLayerExport entry;
+        entry.name = layer.name.empty() ? ("Layer " + std::to_string(oraLayers.size() + 1u)) : layer.name;
+        entry.opacity = layer.opacity;
+        entry.visible = layer.visible;
+        entry.blendMode = toFileBlendMode(layer.blend_mode);
+        entry.isGroup = layer.isGroup();
+        entry.parentIndex = layer.parent_id == 0 ? -1 : findLayerIndex(layer.parent_id);
+        entry.mask = makeFileMask(*tileStore_, layer, cw, ch);
+
+        if (!entry.isGroup) {
+            int baseIdx = findClipBaseIndex(i);
+            if (baseIdx >= 0 && layers_[static_cast<std::size_t>(baseIdx)].isGroup()) {
+                baseIdx = -1;
+            }
+            const LayerState* base = baseIdx < 0 ? nullptr : &layers_[static_cast<std::size_t>(baseIdx)];
+            auto src = std::make_unique<EngineLayerTileSource>(
+                cw, ch, *tileStore_, static_cast<std::uint16_t>(layer.id),
+                base != nullptr, base == nullptr || base->visible,
+                base == nullptr ? 0u : static_cast<std::uint16_t>(base->id),
+                [this](TileKey key, std::uint8_t* pixels) { applyLayerMask(key, pixels); });
+            entry.source = src.get();
+            sources.push_back(std::move(src));
+        }
+        oraLayers.push_back(std::move(entry));
+    }
+
+    formats::FileByteSink sink(path);
+    if (!sink.isOpen()) {
+        return ES_ERR_IO;
+    }
+    formats::OraDocument doc;
+    doc.canvasWidth = cw;
+    doc.canvasHeight = ch;
+    doc.paper.colorArgb = presentOptions_.paperColor;
+    doc.paper.grainStrength = presentOptions_.paperGrain;
+    doc.paper.grainId = importedPaperGrainId_;
+    doc.paper.present = true;
+
+    int callbackErr = ES_OK;
+    formats::OraExportOptions opts;
+    opts.paperInMergedImage = withPaper;
+    opts.provenanceCallback = [&](const formats::OraProvenanceDigest& digest) -> std::string {
+        es_provenance_manifest_params mp{};
+        mp.struct_size = sizeof(mp);
+        mp.engine_version = params->engine_version;
+        mp.platform = params->platform;
+        mp.with_paper = withPaper ? 1 : 0;
+        mp.paper_texture_code = params->paper_texture_code;
+        std::copy_n(digest.canonicalPixelsSha256.data(), 32u, mp.canonical_pixels_sha256);
+        mp.phash_64 = digest.phash64;
+        mp.dhash_64 = digest.dhash64;
+        mp.artifact_format = "ora";
+        mp.has_ora_entries = 1;
+        std::copy_n(digest.oraEntriesSha256.data(), 32u, mp.ora_entries_sha256);
+        mp.sealed_utc_epoch_s = params->sealed_utc_epoch_s;
+
+        std::string manifest;
+        callbackErr = prepareProvenanceManifest(&mp, manifest);
+        if (callbackErr != ES_OK) {
+            return {};
+        }
+        std::string envelope;
+        callbackErr = invokeProvenanceSigner(manifest, *params, envelope);
+        return callbackErr == ES_OK ? envelope : std::string{};
+    };
+
+    const formats::FormatStatus st = formats::exportOra(doc, oraLayers, sink, opts);
+    const bool closed = sink.close();
+    if (callbackErr != ES_OK) {
+        std::remove(path);
+        return callbackErr;
+    }
+    if (!st.ok) {
+        std::remove(path);
+        return formatErrorToEs(st.error);
+    }
+    if (!closed) {
+        std::remove(path);
+        return ES_ERR_IO;
     }
     return ES_OK;
 }

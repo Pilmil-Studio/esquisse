@@ -7,10 +7,13 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <string_view>
+#include <utility>
 
 #include "formats/NodeTree.hpp"
+#include "formats/PerceptualHash.hpp"
 #include "formats/PngCodec.hpp"
 #include "formats/Premul.hpp"
 #include "formats/ZipCodec.hpp"
@@ -20,9 +23,92 @@ namespace esquisse::formats {
 namespace {
 
 constexpr std::uint64_t kMaxXmlBytes = 4u * 1024u * 1024u;
+constexpr std::uint64_t kMaxProofBytes = 16u * 1024u * 1024u;
+constexpr std::uint64_t kMaxTotalOraUncompressedBytes = 1024ull * 1024ull * 1024ull;
+constexpr std::uint64_t kMaxInspectionPixelBytes = 256ull * 1024ull * 1024ull;
 constexpr int kMaxXmlDepth = 64;
 constexpr std::size_t kMaxOraLayers = 2048;
 constexpr std::size_t kMaxPaperGrainIdBytes = 256;
+constexpr std::string_view kOraProofEntryPath = "META-INF/esquisse-proof.json";
+
+class HashingByteSink final : public ByteSink {
+public:
+    explicit HashingByteSink(ByteSink& inner) : inner_(inner) {}
+    bool write(const void* data, std::size_t size) override {
+        if (size > 0 && data) {
+            hasher_.update(data, size);
+        }
+        return inner_.write(data, size);
+    }
+    Digest256 finalize() noexcept { return hasher_.finalize(); }
+
+private:
+    ByteSink& inner_;
+    Sha256 hasher_;
+};
+
+class HashingSequentialSource final : public SequentialSource {
+public:
+    explicit HashingSequentialSource(SequentialSource& inner) : inner_(inner) {}
+    std::size_t read(void* dst, std::size_t size) override {
+        const std::size_t n = inner_.read(dst, size);
+        if (n > 0 && dst) {
+            hasher_.update(dst, n);
+        }
+        return n;
+    }
+    bool hasError() const override { return inner_.hasError(); }
+    Digest256 finalize() noexcept { return hasher_.finalize(); }
+
+private:
+    SequentialSource& inner_;
+    Sha256 hasher_;
+};
+
+Digest256 computeOraEntriesSha256(std::vector<std::pair<std::string, std::string>>& entries) {
+    std::sort(entries.begin(), entries.end(),
+              [](const auto& a, const auto& b) {
+                  return std::lexicographical_compare(
+                      reinterpret_cast<const unsigned char*>(a.first.data()),
+                      reinterpret_cast<const unsigned char*>(a.first.data() + a.first.size()),
+                      reinterpret_cast<const unsigned char*>(b.first.data()),
+                      reinterpret_cast<const unsigned char*>(b.first.data() + b.first.size()));
+              });
+    Sha256 hasher;
+    for (const auto& [path, hex] : entries) {
+        hasher.update(path.data(), path.size());
+        hasher.updateU8(0u);
+        hasher.update(hex.data(), hex.size());
+        hasher.updateU8('\n');
+    }
+    return hasher.finalize();
+}
+
+bool isSafeOraEntryPath(std::string_view name) noexcept {
+    if (name.empty() || name.find('\0') != std::string_view::npos) {
+        return false;
+    }
+    if (name.front() == '/' || name.front() == '\\' || name.find('\\') != std::string_view::npos) {
+        return false;
+    }
+    if (name.size() >= 2 && std::isalpha(static_cast<unsigned char>(name[0])) && name[1] == ':') {
+        return false;
+    }
+    std::size_t pos = 0;
+    while (pos < name.size()) {
+        const std::size_t slash = name.find('/', pos);
+        const std::size_t end = (slash == std::string_view::npos) ? name.size() : slash;
+        const std::string_view seg = name.substr(pos, end - pos);
+        if (seg == "." || seg == "..") {
+            return false;
+        }
+        if (slash == std::string_view::npos) {
+            break;
+        }
+        pos = slash + 1u;
+    }
+    return true;
+}
 
 std::string xmlEscape(std::string_view s) {
     std::string out;
@@ -858,10 +944,16 @@ FormatStatus exportOra(int canvasWidth, int canvasHeight,
     st = zip.begin(sink);
     if (!st.ok) return st;
 
+    const bool trackProvenance = static_cast<bool>(options.provenanceCallback);
+    std::vector<std::pair<std::string, std::string>> entryDigests;
+
     // 1. mimetype en premier, non compressé
     static constexpr char kMime[] = "image/openraster";
     st = zip.writeEntry("mimetype", kMime, sizeof(kMime) - 1, false);
     if (!st.ok) return st;
+    if (trackProvenance) {
+        entryDigests.emplace_back("mimetype", Sha256::toHex(Sha256::hash(kMime, sizeof(kMime) - 1)));
+    }
 
     // 2. stack.xml (les calques sont listés du haut vers le bas)
     std::ostringstream xml;
@@ -891,6 +983,9 @@ FormatStatus exportOra(int canvasWidth, int canvasHeight,
     const std::string xmlStr = xml.str();
     st = zip.writeEntry("stack.xml", xmlStr.data(), xmlStr.size(), true);
     if (!st.ok) return st;
+    if (trackProvenance) {
+        entryDigests.emplace_back("stack.xml", Sha256::toHex(Sha256::hash(xmlStr.data(), xmlStr.size())));
+    }
 
     // 3. data/layerN.png en flux
     for (std::size_t i = 0; i < layersBottomToTop.size(); ++i) {
@@ -898,8 +993,15 @@ FormatStatus exportOra(int canvasWidth, int canvasHeight,
         const std::string entryName = "data/layer" + std::to_string(i) + ".png";
         st = zip.beginEntry(entryName, false);
         if (!st.ok) return st;
-        st = exportPng(*pngSources[i], zip.entrySink(), true);
-        if (!st.ok) return st;
+        if (trackProvenance) {
+            HashingByteSink layerSink(zip.entrySink());
+            st = exportPng(*pngSources[i], layerSink, true);
+            if (!st.ok) return st;
+            entryDigests.emplace_back(entryName, Sha256::toHex(layerSink.finalize()));
+        } else {
+            st = exportPng(*pngSources[i], zip.entrySink(), true);
+            if (!st.ok) return st;
+        }
         st = zip.endEntry();
         if (!st.ok) return st;
     }
@@ -923,8 +1025,23 @@ FormatStatus exportOra(int canvasWidth, int canvasHeight,
     st = zip.beginEntry("mergedimage.png", false);
     if (!st.ok) return st;
 
+    Sha256 mergedPixelsHasher;
+    PerceptualHashAccumulator phashAcc;
+    if (trackProvenance) {
+        mergedPixelsHasher.update(kDomainPixels, sizeof(kDomainPixels));
+        mergedPixelsHasher.updateU32Le(static_cast<std::uint32_t>(canvasWidth));
+        mergedPixelsHasher.updateU32Le(static_cast<std::uint32_t>(canvasHeight));
+        mergedPixelsHasher.updateU8(4u);
+        if (!phashAcc.begin(canvasWidth, canvasHeight, 4)) {
+            return FormatStatus::fail(FormatError::InvalidArgument, "Initialisation PerceptualHash impossible");
+        }
+    }
+
+    HashingByteSink mergedFileSink(zip.entrySink());
     PngStreamWriter mergedPng;
-    st = mergedPng.begin(canvasWidth, canvasHeight, zip.entrySink(), true);
+    st = mergedPng.begin(canvasWidth, canvasHeight,
+                         trackProvenance ? static_cast<ByteSink&>(mergedFileSink) : zip.entrySink(),
+                         true);
     if (!st.ok) return st;
 
     const int tilesX = (canvasWidth + static_cast<int>(kTileWidth) - 1) / static_cast<int>(kTileWidth);
@@ -980,6 +1097,12 @@ FormatStatus exportOra(int canvasWidth, int canvasHeight,
                     thumbAcc[accIdx + 4] += 1u;
                 }
             }
+            if (trackProvenance) {
+                mergedPixelsHasher.update(straightRow.data(), straightRow.size());
+                if (!phashAcc.addRow(straightRow.data())) {
+                    return FormatStatus::fail(FormatError::IoError, "Échec d'accumulation PerceptualHash");
+                }
+            }
             st = mergedPng.writeRow(straightRow.data());
             if (!st.ok) return st;
         }
@@ -987,6 +1110,9 @@ FormatStatus exportOra(int canvasWidth, int canvasHeight,
 
     st = mergedPng.finish();
     if (!st.ok) return st;
+    if (trackProvenance) {
+        entryDigests.emplace_back("mergedimage.png", Sha256::toHex(mergedFileSink.finalize()));
+    }
     st = zip.endEntry();
     if (!st.ok) return st;
 
@@ -994,8 +1120,11 @@ FormatStatus exportOra(int canvasWidth, int canvasHeight,
     st = zip.beginEntry("Thumbnails/thumbnail.png", false);
     if (!st.ok) return st;
 
+    HashingByteSink thumbFileSink(zip.entrySink());
     PngStreamWriter thumbPng;
-    st = thumbPng.begin(thumbW, thumbH, zip.entrySink(), true);
+    st = thumbPng.begin(thumbW, thumbH,
+                        trackProvenance ? static_cast<ByteSink&>(thumbFileSink) : zip.entrySink(),
+                        true);
     if (!st.ok) return st;
 
     std::vector<std::uint8_t> thumbRow(static_cast<std::size_t>(thumbW) * 4u);
@@ -1023,8 +1152,36 @@ FormatStatus exportOra(int canvasWidth, int canvasHeight,
 
     st = thumbPng.finish();
     if (!st.ok) return st;
+    if (trackProvenance) {
+        entryDigests.emplace_back("Thumbnails/thumbnail.png", Sha256::toHex(thumbFileSink.finalize()));
+    }
     st = zip.endEntry();
     if (!st.ok) return st;
+
+    // 6. META-INF/esquisse-proof.json optionnel
+    if (trackProvenance) {
+        PerceptualHashes ph{};
+        if (!phashAcc.finalize(ph)) {
+            return FormatStatus::fail(FormatError::IoError, "Finalisation PerceptualHash impossible");
+        }
+        OraProvenanceDigest digest;
+        digest.width = canvasWidth;
+        digest.height = canvasHeight;
+        digest.canonicalPixelsSha256 = mergedPixelsHasher.finalize();
+        digest.phash64 = ph.phash64;
+        digest.dhash64 = ph.dhash64;
+        digest.isccStyleVisualId = isccStyleVisualId(ph.phash64, ph.dhash64);
+        digest.oraEntriesSha256 = computeOraEntriesSha256(entryDigests);
+
+        const std::string proofJson = options.provenanceCallback(digest);
+        if (!proofJson.empty()) {
+            if (proofJson.size() > kMaxProofBytes) {
+                return FormatStatus::fail(FormatError::LimitExceeded, "Preuve OpenRaster trop volumineuse");
+            }
+            st = zip.writeEntry(kOraProofEntryPath, proofJson.data(), proofJson.size(), true);
+            if (!st.ok) return st;
+        }
+    }
 
     st = zip.finish();
     if (!st.ok) return st;
@@ -1184,6 +1341,199 @@ FormatStatus importOra(ByteSource& source, OraLayerReceiver& receiver, OraDocume
     if (!st.ok) return st;
 
     return result;
+}
+
+OraProvenanceInspection inspectOraProvenance(ByteSource& source) {
+    OraProvenanceInspection out;
+    ZipReader zip;
+    FormatStatus st = zip.open(source);
+    if (!st.ok) {
+        out.status = std::move(st);
+        return out;
+    }
+
+    const auto& entries = zip.entries();
+    if (entries.size() > kMaxOraLayers + 64u) {
+        out.status = FormatStatus::fail(FormatError::LimitExceeded, "Trop d'entrées dans l'archive OpenRaster");
+        return out;
+    }
+
+    std::uint64_t totalDeclaredBytes = 0;
+    std::set<std::string> seenNames;
+    bool hasStackXml = false;
+    bool hasMergedPng = false;
+    for (const auto& entry : entries) {
+        if (!isSafeOraEntryPath(entry.name)) {
+            out.status = FormatStatus::fail(FormatError::Corrupted,
+                                            "Chemin d'entrée ZIP invalide ou traversant : " + entry.name);
+            return out;
+        }
+        if (!seenNames.insert(entry.name).second) {
+            out.status = FormatStatus::fail(FormatError::Corrupted,
+                                            "Entrée ZIP en double : " + entry.name);
+            return out;
+        }
+        if (entry.uncompressedSize > kDefaultMaxZipEntryBytes) {
+            out.status = FormatStatus::fail(FormatError::LimitExceeded,
+                                            "Entrée ZIP dépasse le plafond individuel : " + entry.name);
+            return out;
+        }
+        totalDeclaredBytes += entry.uncompressedSize;
+        if (totalDeclaredBytes > kMaxTotalOraUncompressedBytes) {
+            out.status = FormatStatus::fail(FormatError::LimitExceeded,
+                                            "Taille décompressée totale ORA excessive");
+            return out;
+        }
+        if (entry.name == "stack.xml") hasStackXml = true;
+        if (entry.name == "mergedimage.png") hasMergedPng = true;
+    }
+
+    if (!hasStackXml) {
+        out.status = FormatStatus::fail(FormatError::Corrupted, "stack.xml manquant dans l'archive OpenRaster");
+        return out;
+    }
+    if (!hasMergedPng) {
+        out.status = FormatStatus::fail(FormatError::Corrupted, "mergedimage.png manquant dans l'archive OpenRaster");
+        return out;
+    }
+
+    std::vector<std::pair<std::string, std::string>> entryDigests;
+    entryDigests.reserve(entries.size());
+    std::array<std::uint8_t, 8192> chunkBuf{};
+
+    for (std::size_t idx = 0; idx < entries.size(); ++idx) {
+        const auto& entry = entries[idx];
+        if (entry.name == kOraProofEntryPath) {
+            std::vector<std::uint8_t> proofBytes;
+            st = zip.readEntryToMemory(idx, proofBytes, kMaxProofBytes);
+            if (!st.ok) {
+                out.status = std::move(st);
+                return out;
+            }
+            out.hasProof = true;
+            out.proofJson.assign(reinterpret_cast<const char*>(proofBytes.data()), proofBytes.size());
+            continue;
+        }
+
+        if (entry.name == "mergedimage.png") {
+            ZipEntryStream pngZipStream;
+            st = zip.openEntry(idx, pngZipStream, kDefaultMaxZipEntryBytes);
+            if (!st.ok) {
+                out.status = std::move(st);
+                return out;
+            }
+            HashingSequentialSource hashingSrc(pngZipStream);
+            PngStreamReader reader;
+            st = reader.begin(hashingSrc);
+            if (!st.ok) {
+                out.status = std::move(st);
+                return out;
+            }
+
+            const int w = reader.width();
+            const int h = reader.height();
+            if (static_cast<std::uint64_t>(w) * static_cast<std::uint64_t>(h) * 4ull > kMaxInspectionPixelBytes) {
+                out.status = FormatStatus::fail(FormatError::LimitExceeded,
+                                                "mergedimage.png trop grande (plafond 256 Mio)");
+                return out;
+            }
+            out.width = w;
+            out.height = h;
+
+            Sha256 pixelsHasher;
+            pixelsHasher.update(kDomainPixels, sizeof(kDomainPixels));
+            pixelsHasher.updateU32Le(static_cast<std::uint32_t>(w));
+            pixelsHasher.updateU32Le(static_cast<std::uint32_t>(h));
+            pixelsHasher.updateU8(4u);
+
+            PerceptualHashAccumulator phashAcc;
+            if (!phashAcc.begin(w, h, 4)) {
+                out.status = FormatStatus::fail(FormatError::InvalidArgument, "Dimensions mergedimage.png invalides");
+                return out;
+            }
+
+            std::vector<std::uint8_t> rgbaRow(static_cast<std::size_t>(w) * 4u);
+            for (int y = 0; y < h; ++y) {
+                st = reader.readRow(rgbaRow.data());
+                if (!st.ok) {
+                    out.status = std::move(st);
+                    return out;
+                }
+                pixelsHasher.update(rgbaRow.data(), rgbaRow.size());
+                if (!phashAcc.addRow(rgbaRow.data())) {
+                    out.status = FormatStatus::fail(FormatError::Corrupted, "Erreur PerceptualHash mergedimage.png");
+                    return out;
+                }
+            }
+
+            st = reader.finish();
+            if (!st.ok) {
+                out.status = std::move(st);
+                return out;
+            }
+
+            // Draine jusqu'à EOF pour vérifier l'absence d'octets après IEND et valider le CRC32 ZIP.
+            std::uint8_t extra = 0;
+            if (hashingSrc.read(&extra, 1u) != 0u) {
+                out.status = FormatStatus::fail(FormatError::Corrupted, "Données excédentaires dans mergedimage.png");
+                return out;
+            }
+            if (pngZipStream.hasError()) {
+                out.status = pngZipStream.status();
+                return out;
+            }
+
+            PerceptualHashes ph{};
+            if (!phashAcc.finalize(ph)) {
+                out.status = FormatStatus::fail(FormatError::Corrupted, "Finalisation PerceptualHash impossible");
+                return out;
+            }
+            out.canonicalPixelsSha256 = pixelsHasher.finalize();
+            out.phash64 = ph.phash64;
+            out.dhash64 = ph.dhash64;
+            out.isccStyleVisualId = isccStyleVisualId(ph.phash64, ph.dhash64);
+            entryDigests.emplace_back(entry.name, Sha256::toHex(hashingSrc.finalize()));
+            continue;
+        }
+
+        ZipEntryStream stream;
+        st = zip.openEntry(idx, stream, kDefaultMaxZipEntryBytes);
+        if (!st.ok) {
+            out.status = std::move(st);
+            return out;
+        }
+        Sha256 entryHasher;
+        while (!stream.isEof()) {
+            const std::size_t n = stream.read(chunkBuf.data(), chunkBuf.size());
+            if (stream.hasError()) {
+                out.status = stream.status();
+                return out;
+            }
+            if (n == 0u) {
+                break;
+            }
+            entryHasher.update(chunkBuf.data(), n);
+        }
+        if (stream.hasError()) {
+            out.status = stream.status();
+            return out;
+        }
+        entryDigests.emplace_back(entry.name, Sha256::toHex(entryHasher.finalize()));
+    }
+
+    out.oraEntriesSha256 = computeOraEntriesSha256(entryDigests);
+    out.status = FormatStatus::success();
+    return out;
+}
+
+OraProvenanceInspection inspectOraProvenance(const std::string& path) {
+    FileByteSource src(path);
+    if (!src.isOpen()) {
+        OraProvenanceInspection out;
+        out.status = FormatStatus::fail(FormatError::IoError, "Impossible d'ouvrir le fichier OpenRaster");
+        return out;
+    }
+    return inspectOraProvenance(src);
 }
 
 } // namespace esquisse::formats

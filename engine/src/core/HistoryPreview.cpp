@@ -430,6 +430,7 @@ int HistoryPreviewCache::rebuildTempEngine() {
     engine_ = std::make_unique<Engine>(tempCfg, backend_.get());
     engine_->assetSourceDir_ = owner_.docDir_;
     engine_->brushTips_ = owner_.brushTips_;
+    engine_->provenanceEnabled_ = false;
     int rc = engine_->glInit();
     if (rc == ES_OK) {
         rc = engine_->openDocument(tempDir_.c_str());
@@ -452,17 +453,22 @@ int HistoryPreviewCache::reloadJournalIfChanged() {
     if (journalLoaded_ && size == journalSize_) {
         return ES_OK;
     }
-    const JournalReadResult jr = JournalReader::readFrom(path, 0);
+    JournalReadResult jr = JournalReader::readFrom(path, 0);
     if (jr.status != DocStatus::Ok && jr.status != DocStatus::NotFound) {
         return owner_.docStatusToEs(jr.status);
     }
+    // Genèse et sessions n'ont aucun effet graphique : retirées ici, elles ne s'intercalent pas entre deux étapes que
+    // l'analyse ci-dessous suppose voisines.
+    jr.records.erase(std::remove_if(jr.records.begin(), jr.records.end(), [](const JournalRecord& rec) {
+        return rec.type == RecordType::PROVENANCE_GENESIS || rec.type == RecordType::PROVENANCE_SESSION;
+    }), jr.records.end());
     // Le journal ne fait que croître : un préfixe inchangé garde curseur et vignettes. S'il a rétréci
     // (ou si le préfixe diffère), tout est invalidé.
     bool prefixKept = journalLoaded_ && size > journalSize_ && jr.records.size() >= records_.size();
     if (prefixKept && !records_.empty()) {
         prefixKept = jr.records[records_.size() - 1] == records_.back();
     }
-    records_ = jr.records;
+    records_ = std::move(jr.records);
     stepEnd_.clear();
     bool inStroke = false;
     for (std::size_t i = 0; i < records_.size(); ++i) {

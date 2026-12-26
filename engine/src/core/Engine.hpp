@@ -2,9 +2,11 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -30,6 +32,14 @@
 #include "tiles/TileStore.hpp"
 
 namespace esquisse {
+
+namespace formats {
+struct PngProvenanceDigest;
+}
+
+int inspectPngProvenanceJson(const char* path, std::string& outJson);
+int inspectOraProvenanceJson(const char* path, std::string& outJson);
+int replayVerifyProvenance(const es_provenance_replay_params* params, es_provenance_replay_result* out);
 
 class HistoryPreviewCache;
 
@@ -262,6 +272,20 @@ public:
     int endStroke();
     int strokeConstrain(bool constrained);
     int strokeShapeState() const noexcept { return (strokeActive_ && strokeQuickShapeApplied_) ? 1 : 0; }
+
+    // --- Authenticité hors ligne (évolution 20, voir esquisse_engine.h) ---
+    int setNextStrokeInputMeta(std::uint8_t flags, std::uint32_t monoDurationMs, std::uint32_t interStrokePauseMs);
+    int recordProvenanceSession(int event, std::uint64_t activeSessionMs, std::int64_t wallUtcEpochS,
+                                const char* engineVersion, const char* platform);
+    int getProvenanceSummary(es_provenance_summary* out);
+    int prepareProvenanceManifest(const es_provenance_manifest_params* params, std::string& outManifest);
+    int exportPngWithProvenance(const char* path, const es_provenance_export_params* params);
+    int exportOraWithProvenance(const char* path, const es_provenance_export_params* params);
+    int computeProvenanceDigest(bool withPaper, formats::PngProvenanceDigest& outDigest,
+                                const std::function<void(int y, const std::uint8_t* row, int bytesPerRow)>& rowCb = {});
+    int replayJournalRecords(const std::vector<JournalRecord>& records) { return replayJournal(records); }
+    // Chaîne à jour jusqu'au dernier enregistrement écrit ; inactive pour un document sans genèse.
+    ProvenanceChain provenanceChain() { return journal_.provenanceChain(); }
 
     // --- Historique ---
     int undo();
@@ -536,6 +560,11 @@ private:
     void renumberLayers() noexcept;
 
     int appendJournal(RecordType type, const std::vector<std::uint8_t>& payload, std::uint64_t* outSeq = nullptr);
+    // Journal d'un document neuf : PROVENANCE_GENESIS en seq = 1, sur disque avant state.bin.
+    int startProvenance(const std::string& journalPath);
+    // Chaîne d'un document existant, avancée sur les enregistrements postérieurs à state.bin.
+    ProvenanceChain resumeProvenance(const std::vector<JournalRecord>& pending) const;
+    StrokeEndPayload finishStrokeMeta();
     std::size_t collectReadyReadbacks(std::size_t maxTiles = static_cast<std::size_t>(-1));
     void collectFrameReadbacks();
     void flushAndCollectReadbacks();
@@ -738,6 +767,25 @@ private:
 
     std::uint64_t nextSeq_ = 1;
     std::uint64_t lastCompletedSeq_ = 0;
+
+    // Authenticité (évolution 20). La chaîne elle-même vit dans journal_.
+    bool provenanceEnabled_ = true;   // faux : moteurs temporaires de rejeu (aperçu, timelapse)
+    GenesisMode genesisMode_ = GenesisMode::Blank;   // genèse du prochain document créé (variante)
+    Digest256 genesisStateHash_{};
+    std::uint32_t provenanceSessionIndex_ = 0;
+    bool provenanceSessionOpen_ = false;
+    std::string provenanceEngineVersion_;
+    std::string provenancePlatform_;
+    struct StrokeInputMeta {
+        std::uint8_t flags = 0;
+        std::uint32_t monoDurationMs = 0;
+        std::uint32_t interStrokePauseMs = 0;
+    };
+    StrokeInputMeta nextStrokeMeta_{};
+    StrokeInputMeta strokeMeta_{};
+    std::chrono::steady_clock::time_point strokeBeganAt_{};
+    std::chrono::steady_clock::time_point lastStrokeEndedAt_{};
+    bool hasLastStrokeEnd_ = false;
     std::uint32_t strokesSinceCheckpoint_ = 0;
     std::unordered_set<TileKey> dirtyKeys_;
     std::vector<JournalRecord> deferredReplay_;

@@ -5,13 +5,16 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.provider.DocumentsContract
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
+import fr.pilmil.esquisse.BuildConfig
 import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.backup.CarnetArchivePaths
 import fr.pilmil.esquisse.backup.JournalArchiveException
 import fr.pilmil.esquisse.backup.JournalArchiveWriter
 import fr.pilmil.esquisse.backup.journalArchiveErrorRes
@@ -23,6 +26,7 @@ import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.engine.EsquisseEngine
 import fr.pilmil.esquisse.engine.HistoryMarker
 import fr.pilmil.esquisse.engine.ImportedPaper
+import fr.pilmil.esquisse.engine.ProvenanceSummary
 import fr.pilmil.esquisse.engine.RamTier
 import fr.pilmil.esquisse.export.BandSource
 import fr.pilmil.esquisse.export.ExportPaper
@@ -34,8 +38,18 @@ import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.library.LibraryRepository
 import fr.pilmil.esquisse.library.LayerFolder
 import fr.pilmil.esquisse.library.PaperTexture
+import fr.pilmil.esquisse.library.SimpleJson
 import fr.pilmil.esquisse.library.groupHiddenLayerIds
 import fr.pilmil.esquisse.prefs.UserPrefsData
+import fr.pilmil.esquisse.provenance.AndroidKeystoreSigner
+import fr.pilmil.esquisse.provenance.AtelierMasterKey
+import fr.pilmil.esquisse.provenance.DefaultProvenanceNativeAdapter
+import fr.pilmil.esquisse.provenance.EcDsaEncoding
+import fr.pilmil.esquisse.provenance.ImportedReceiptResult
+import fr.pilmil.esquisse.provenance.ProofArchiveBuilder
+import fr.pilmil.esquisse.provenance.ProofBundleExportInput
+import fr.pilmil.esquisse.provenance.ProofExporter
+import fr.pilmil.esquisse.provenance.ProvenanceEnvelope
 import fr.pilmil.esquisse.timelapse.TimelapseEncoder
 import fr.pilmil.esquisse.timelapse.TimelapseFrameSource
 import kotlinx.coroutines.CoroutineScope
@@ -49,7 +63,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.nio.ByteBuffer
+import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -129,6 +145,8 @@ class AtelierController(
     var display by mutableStateOf(DisplayOptions())
         private set
     var pendingExport by mutableStateOf<PendingExport?>(null)
+        private set
+    var provenanceSummary by mutableStateOf<ProvenanceSummary?>(null)
         private set
 
     /** Message court affiché par l'écran (toast). */
@@ -235,6 +253,13 @@ class AtelierController(
         view.runOnEngine(redraw = true, block = setup)
         followDeviceClass()
         refreshLayers()
+        refreshProvenanceSummary()
+    }
+
+    fun refreshProvenanceSummary() {
+        view.readProvenanceSummary { summary ->
+            provenanceSummary = summary
+        }
     }
 
     fun applyDisplay(options: DisplayOptions) {
@@ -1089,6 +1114,448 @@ class AtelierController(
         }
     }
 
+    // ---- Preuve d'authenticité (opt-in) ----
+
+    private val keystoreSigner by lazy { AndroidKeystoreSigner() }
+    private val masterKey by lazy { AtelierMasterKey(context) }
+    private val proofExporter by lazy { ProofExporter(keystoreSigner, masterKey) }
+    private val proofRandom by lazy { SecureRandom() }
+
+    @Volatile
+    private var lastSealedProofDigestHex: String? = null
+
+    private fun digestTrackingFile(): File =
+        File(File(context.filesDir, AtelierMasterKey.PROVENANCE_DIR), "digest_${feuillet.meta.id}.txt")
+
+    private fun saveLastProofDigest(digestHex: String) {
+        if (digestHex.isBlank()) return
+        lastSealedProofDigestHex = digestHex
+        runCatching {
+            val file = digestTrackingFile()
+            file.parentFile?.mkdirs()
+            LibraryRepository.atomicWriteBytes(file, digestHex.toByteArray(Charsets.UTF_8))
+        }
+    }
+
+    private fun readLastProofDigest(): String? {
+        lastSealedProofDigestHex?.takeIf { it.length == 64 }?.let { return it }
+        val stored = runCatching { digestTrackingFile().readText(Charsets.UTF_8).trim() }.getOrNull()
+            ?.takeIf { it.length == 64 }
+        if (stored != null) lastSealedProofDigestHex = stored
+        return stored
+    }
+
+    private fun androidPlatformLabel(): String = "Android ${Build.VERSION.RELEASE}"
+
+    private fun buildAttestationChallenge(hardwareAttestation: Boolean): ByteArray? =
+        if (hardwareAttestation) ByteArray(32).also { proofRandom.nextBytes(it) } else null
+
+    fun exportWithProvenance(
+        format: ExportFormat,
+        withPaper: Boolean = true,
+        embedXmp: Boolean = false,
+        hardwareAttestation: Boolean = false,
+    ) {
+        if (format != ExportFormat.PNG && format != ExportFormat.ORA) {
+            export(format, withPaper)
+            return
+        }
+        val out = File(exportDir(), "${safeName()}_${System.currentTimeMillis() % 100000}.${format.ext}")
+        busyLabel = str(R.string.busy_export)
+        val pngPaper = ExportPaper.forPng(
+            feuillet.meta.copy(paperColorArgb = paperArgb, paperGrain = paperGrain),
+            withPaper,
+        )
+        val challenge = buildAttestationChallenge(hardwareAttestation)
+        val platform = androidPlatformLabel()
+        val version = BuildConfig.VERSION_NAME
+        view.runOnEngine { e ->
+            e.setPresentOptions(pngPaper.paperArgb, pngPaper.grain, false, 0, 0f, 0)
+            val rc = try {
+                when (format) {
+                    ExportFormat.PNG -> proofExporter.exportPngWithProvenance(
+                        engine = e,
+                        outFile = out,
+                        engineVersion = version,
+                        platform = platform,
+                        withPaper = pngPaper.withPaper,
+                        paperTextureCode = paperTexture.code,
+                        embedXmp = embedXmp,
+                        attestationChallenge = challenge,
+                    )
+                    ExportFormat.ORA -> proofExporter.exportOraWithProvenance(
+                        engine = e,
+                        outFile = out,
+                        engineVersion = version,
+                        platform = platform,
+                        withPaper = pngPaper.withPaper,
+                        paperTextureCode = paperTexture.code,
+                        attestationChallenge = challenge,
+                    )
+                    else -> EsquisseConstants.ES_ERR_ARGUMENT
+                }
+            } finally {
+                applyTo(e)
+            }
+            if (rc == EsquisseConstants.ES_OK && out.isFile) {
+                val envJson = when (format) {
+                    ExportFormat.PNG -> DefaultProvenanceNativeAdapter.inspectPng(out.absolutePath)?.proofJson
+                    ExportFormat.ORA -> DefaultProvenanceNativeAdapter.inspectOra(out.absolutePath)?.proofJson
+                    else -> null
+                }
+                envJson?.let { ProvenanceEnvelope.parseOrNull(it)?.proofDigestSha256 }
+                    ?.let(::saveLastProofDigest)
+            }
+            postMain {
+                busyLabel = null
+                if (rc == EsquisseConstants.ES_OK && out.isFile) {
+                    if (format == ExportFormat.ORA) share(out, format.mime) else offer(out, format.mime)
+                } else {
+                    out.delete()
+                    if (rc == EsquisseConstants.ES_ERR_UNSUPPORTED) {
+                        onWarning(str(R.string.prov_export_unsupported_sheet))
+                    } else {
+                        report(if (rc >= 0) EsquisseConstants.ES_ERR_IO else rc)
+                    }
+                }
+            }
+        }
+    }
+
+    private data class SealedProofData(
+        val manifestBytes: ByteArray,
+        val envelope: ProvenanceEnvelope,
+    )
+
+    private fun sealedCacheDir(): File = File(context.filesDir, AtelierMasterKey.PROVENANCE_DIR)
+    private fun sealedProofFile(): File = File(sealedCacheDir(), "sealed_proof_${feuillet.meta.id}.json")
+
+    private fun prepareSealedProof(hardwareAttestation: Boolean): Result<SealedProofData> {
+        val pngPaper = ExportPaper.forPng(
+            feuillet.meta.copy(paperColorArgb = paperArgb, paperGrain = paperGrain),
+            withPaper = true,
+        )
+        val summary = callOnEngine { e -> e.provenanceGetSummary() }
+        val stateKey = if (summary != null && summary.state == EsquisseEngine.PROVENANCE_CHAINED) {
+            val headHex = EcDsaEncoding.hexEncode(summary.chainHeadSha256)
+            "$headHex|${summary.lastSeq}|${pngPaper.withPaper}|${paperTexture.code}|$hardwareAttestation"
+        } else {
+            null
+        }
+        if (stateKey != null) {
+            val cached = runCatching {
+                val sf = sealedProofFile()
+                if (!sf.isFile) return@runCatching null
+                val obj = SimpleJson.parseObjectOrNull(sf.readText(Charsets.UTF_8)) ?: return@runCatching null
+                if (obj["state_key"] != stateKey) return@runCatching null
+                val mB64 = obj["manifest_b64"] as? String ?: return@runCatching null
+                val envJson = obj["envelope_json"] as? String ?: return@runCatching null
+                val mBytes = EcDsaEncoding.base64UrlDecodeOrNull(mB64) ?: return@runCatching null
+                val env = ProvenanceEnvelope.parseOrNull(envJson) ?: return@runCatching null
+                if (mBytes.isEmpty()) return@runCatching null
+                saveLastProofDigest(env.proofDigestSha256)
+                SealedProofData(mBytes, env)
+            }.getOrNull()
+            if (cached != null) return Result.success(cached)
+        }
+
+        val tmpPng = File(exportDir(), "prov_tmp_${System.nanoTime()}.png")
+        return try {
+            val exportRc = callOnEngine { e ->
+                e.setPresentOptions(pngPaper.paperArgb, pngPaper.grain, false, 0, 0f, 0)
+                try {
+                    e.exportPng(tmpPng.absolutePath, pngPaper.withPaper)
+                } finally {
+                    applyTo(e)
+                }
+            } ?: return Result.failure(IOException(str(R.string.msg_action_failed)))
+            if (exportRc != EsquisseConstants.ES_OK || !tmpPng.isFile) {
+                return Result.failure(IOException(str(R.string.prov_export_failed)))
+            }
+            val inspected = DefaultProvenanceNativeAdapter.inspectPng(tmpPng.absolutePath)
+                ?: return Result.failure(IOException(str(R.string.prov_export_failed)))
+            val canonicalPx = EcDsaEncoding.hexDecodeOrNull(inspected.canonicalPixelsSha256)
+            val artifactSha = EcDsaEncoding.hexDecodeOrNull(inspected.artifactSha256)
+            if (canonicalPx == null || canonicalPx.size != 32 || artifactSha == null || artifactSha.size != 32) {
+                return Result.failure(IOException(str(R.string.prov_export_failed)))
+            }
+            val prep = callOnEngine { e ->
+                e.provenancePrepareManifest(
+                    engineVersion = BuildConfig.VERSION_NAME,
+                    platform = androidPlatformLabel(),
+                    withPaper = pngPaper.withPaper,
+                    paperTextureCode = paperTexture.code,
+                    canonicalPixelsSha256 = canonicalPx,
+                    phash64 = inspected.phash64.toLong(),
+                    dhash64 = inspected.dhash64.toLong(),
+                    artifactFormat = "png",
+                    artifactSha256 = artifactSha,
+                )
+            } ?: return Result.failure(IOException(str(R.string.msg_action_failed)))
+            if (prep.rc == EsquisseConstants.ES_ERR_UNSUPPORTED) {
+                return Result.failure(IllegalStateException(str(R.string.prov_export_unsupported_sheet)))
+            }
+            val manifestBytes = prep.manifestBytes
+                ?: return Result.failure(IOException(str(R.string.prov_export_failed)))
+            val challenge = buildAttestationChallenge(hardwareAttestation)
+            val envelope = proofExporter.buildSignedEnvelope(
+                manifestBytes = manifestBytes,
+                attestationChallenge = challenge,
+            )
+            saveLastProofDigest(envelope.proofDigestSha256)
+            if (stateKey != null) {
+                runCatching {
+                    sealedCacheDir().mkdirs()
+                    val cacheJson = SimpleJson.formatCompactObject(
+                        linkedMapOf(
+                            "state_key" to stateKey,
+                            "manifest_b64" to EcDsaEncoding.base64UrlEncode(manifestBytes),
+                            "envelope_json" to envelope.toJson(pretty = false),
+                        ),
+                    )
+                    LibraryRepository.atomicWriteBytes(sealedProofFile(), cacheJson.toByteArray(Charsets.UTF_8))
+                }
+            }
+            Result.success(SealedProofData(manifestBytes, envelope))
+        } finally {
+            tmpPng.delete()
+        }
+    }
+
+    private fun collectFeuilletAssets(): Map<String, File> {
+        val result = linkedMapOf<String, File>()
+        val flatAssetsDir = File(feuillet.dir, CarnetArchivePaths.ASSETS_DIR)
+        if (flatAssetsDir.isDirectory) {
+            flatAssetsDir.listFiles()?.filter { it.isFile }?.sortedBy { it.name }?.forEach { file ->
+                result[file.name] = file
+            }
+        }
+        // Sous-dossiers lus à la racine du ZIP par ProvenanceReplay.cpp et esquisse_verify.
+        for (subdirName in listOf("imports", "fonts", "tips")) {
+            val dir = File(feuillet.dir, subdirName)
+            if (!dir.isDirectory) continue
+            dir.walkTopDown()
+                .filter { it.isFile }
+                .sortedBy { it.invariantSeparatorsPath }
+                .forEach { file ->
+                    val rel = file.relativeTo(feuillet.dir).invariantSeparatorsPath
+                    if (ProofArchiveBuilder.isSafeZipPath(rel)) {
+                        result[rel] = file
+                    }
+                }
+        }
+        return result
+    }
+
+    private fun writeFileToUri(src: File, uri: Uri) {
+        val out = context.contentResolver.openOutputStream(uri)
+            ?: throw IOException("Flux de sortie indisponible")
+        out.use { dst ->
+            src.inputStream().buffered().use { input ->
+                input.copyTo(dst)
+            }
+        }
+    }
+
+    fun exportProofBundleToUri(
+        uri: Uri,
+        includeJournal: Boolean,
+        hardwareAttestation: Boolean,
+        onDone: (Boolean, String?) -> Unit,
+    ) {
+        busyLabel = str(R.string.busy_export)
+        ioScope.launch {
+            val tmpBundle = File(exportDir(), "bundle_${System.nanoTime()}.esqproof")
+            val result = runCatching {
+                if (includeJournal) {
+                    callOnEngine { e -> e.docCheckpoint() }
+                }
+                val sealed = prepareSealedProof(hardwareAttestation).getOrThrow()
+                val journalFile = if (includeJournal) {
+                    File(feuillet.dir, ProofExporter.JOURNAL_FILE).takeIf { it.isFile }
+                } else {
+                    null
+                }
+                val assets = if (includeJournal) collectFeuilletAssets() else emptyMap()
+                proofExporter.exportProofBundle(
+                    outFile = tmpBundle,
+                    input = ProofBundleExportInput(
+                        manifestBytes = sealed.manifestBytes,
+                        envelope = sealed.envelope,
+                        journalFile = journalFile,
+                        assetFiles = assets,
+                    ),
+                    feuilletDir = feuillet.dir,
+                )
+                writeFileToUri(tmpBundle, uri)
+            }
+            tmpBundle.delete()
+            if (result.isFailure) {
+                runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+            }
+            withContext(Dispatchers.Main) {
+                busyLabel = null
+                result.fold(
+                    onSuccess = {
+                        onSuccess(str(R.string.prov_export_saved), false)
+                        onDone(true, null)
+                    },
+                    onFailure = { err ->
+                        val msg = err.localizedMessage ?: str(R.string.prov_export_failed)
+                        onWarning(msg)
+                        onDone(false, msg)
+                    },
+                )
+            }
+        }
+    }
+
+    fun exportProofJsonToUri(
+        uri: Uri,
+        hardwareAttestation: Boolean,
+        onDone: (Boolean, String?) -> Unit,
+    ) {
+        busyLabel = str(R.string.busy_export)
+        ioScope.launch {
+            val tmpJson = File(exportDir(), "proof_${System.nanoTime()}.esqproof.json")
+            val result = runCatching {
+                val sealed = prepareSealedProof(hardwareAttestation).getOrThrow()
+                proofExporter.exportLightweightProofJson(tmpJson, sealed.envelope, pretty = true)
+                writeFileToUri(tmpJson, uri)
+            }
+            tmpJson.delete()
+            if (result.isFailure) {
+                runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+            }
+            withContext(Dispatchers.Main) {
+                busyLabel = null
+                result.fold(
+                    onSuccess = {
+                        onSuccess(str(R.string.prov_export_saved), false)
+                        onDone(true, null)
+                    },
+                    onFailure = { err ->
+                        val msg = err.localizedMessage ?: str(R.string.prov_export_failed)
+                        onWarning(msg)
+                        onDone(false, msg)
+                    },
+                )
+            }
+        }
+    }
+
+    fun exportRawJournalToUri(
+        uri: Uri,
+        onDone: (Boolean, String?) -> Unit,
+    ) {
+        busyLabel = str(R.string.busy_export)
+        ioScope.launch {
+            val tmpLog = File(exportDir(), "journal_${System.nanoTime()}.esqlog")
+            val result = runCatching {
+                callOnEngine { e -> e.docCheckpoint() }
+                proofExporter.exportRawJournal(feuillet.dir, tmpLog)
+                writeFileToUri(tmpLog, uri)
+            }
+            tmpLog.delete()
+            if (result.isFailure) {
+                runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+            }
+            withContext(Dispatchers.Main) {
+                busyLabel = null
+                result.fold(
+                    onSuccess = {
+                        onSuccess(str(R.string.prov_export_saved), false)
+                        onDone(true, null)
+                    },
+                    onFailure = { err ->
+                        val msg = err.localizedMessage ?: str(R.string.prov_export_failed)
+                        onWarning(msg)
+                        onDone(false, msg)
+                    },
+                )
+            }
+        }
+    }
+
+    fun exportTsqToUri(
+        uri: Uri,
+        hardwareAttestation: Boolean,
+        onDone: (Boolean, String?) -> Unit,
+    ) {
+        busyLabel = str(R.string.busy_export)
+        ioScope.launch {
+            val tmpTsq = File(exportDir(), "req_${System.nanoTime()}.tsq")
+            val result = runCatching {
+                val sealed = prepareSealedProof(hardwareAttestation).getOrThrow()
+                proofExporter.exportTsq(sealed.envelope.proofDigestSha256, tmpTsq)
+                writeFileToUri(tmpTsq, uri)
+            }
+            tmpTsq.delete()
+            if (result.isFailure) {
+                runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+            }
+            withContext(Dispatchers.Main) {
+                busyLabel = null
+                result.fold(
+                    onSuccess = {
+                        onSuccess(str(R.string.prov_export_saved), false)
+                        onDone(true, null)
+                    },
+                    onFailure = { err ->
+                        val msg = err.localizedMessage ?: str(R.string.prov_export_failed)
+                        onWarning(msg)
+                        onDone(false, msg)
+                    },
+                )
+            }
+        }
+    }
+
+    fun importTimestampReceiptFromUri(
+        uri: Uri,
+        displayName: String,
+        onDone: (Result<ImportedReceiptResult>) -> Unit,
+    ) {
+        busyLabel = str(R.string.busy_import)
+        ioScope.launch {
+            val result = runCatching {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    var total = 0
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > MAX_RECEIPT_BYTES) {
+                            throw IOException("Reçu d'horodatage trop volumineux")
+                        }
+                        out.write(buf, 0, n)
+                    }
+                    out.toByteArray()
+                } ?: throw IOException("Flux d'entrée indisponible")
+                val digestHex = readLastProofDigest()
+                    ?: prepareSealedProof(hardwareAttestation = false).getOrNull()?.envelope?.proofDigestSha256
+                    ?: throw IllegalStateException(str(R.string.prov_no_digest_yet))
+                proofExporter.importTimestampReceipt(
+                    feuilletDir = feuillet.dir,
+                    fileName = displayName,
+                    receiptBytes = bytes,
+                    expectedProofDigestHex = digestHex,
+                ).getOrThrow()
+            }
+            withContext(Dispatchers.Main) {
+                busyLabel = null
+                result.onSuccess { imported ->
+                    onSuccess(context.getString(R.string.prov_receipt_imported_fmt, imported.entry.kind), false)
+                }.onFailure {
+                    onWarning(str(R.string.prov_receipt_import_failed))
+                }
+                onDone(result)
+            }
+        }
+    }
+
     private fun offer(file: File, mime: String) {
         pendingExport?.file?.delete()
         pendingExport = PendingExport(file, mime)
@@ -1548,5 +2015,6 @@ class AtelierController(
         private const val TIMELAPSE_SIDE = 720
         private const val TIMELAPSE_TARGET_SECONDS = 10
         private const val HEADLESS_BUDGET = 24L * 1024L * 1024L
+        private const val MAX_RECEIPT_BYTES = 1024 * 1024
     }
 }

@@ -1,0 +1,249 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Точки входу -->
+    <string name="prov_menu_artist_signature">Мій підпис митця</string>
+    <string name="prov_menu_verify_artwork">Перевірити роботу</string>
+
+    <!-- Добровільний експорт на вкладці Файли Студії -->
+    <string name="prov_export_section_title">Доказ автентичності (за бажанням)</string>
+    <string name="prov_include_proof_switch">Додати доказ автентичності</string>
+    <string name="prov_include_proof_note">Вимкнено за замовчуванням. Коли увімкнено, експорт PNG та ORA містить локальний криптографічний підпис.</string>
+    <string name="prov_embed_xmp_switch">Вбудувати XMP-тег цифрового мистецтва (PNG)</string>
+    <string name="prov_hardware_attestation_switch">Додати апаратну атестацію пристрою</string>
+    <string name="prov_hardware_attestation_note">Примітка щодо приватності: атестація додає метадані сертифіката пристрою (рівень виправлень, стан завантаження). Вимкнено за замовчуванням.</string>
+    <string name="prov_include_journal_switch">Додати журнал малювання для повного відтворення</string>
+    <string name="prov_action_export_bundle">Експортувати пакет доказу (.esqproof)</string>
+    <string name="prov_action_export_json">Експортувати легкий доказ (.esqproof.json)</string>
+    <string name="prov_action_export_log">Експортувати сирий журнал (.esqlog)</string>
+    <string name="prov_action_export_tsq">Експортувати запит позначки часу (.tsq)</string>
+    <string name="prov_action_import_receipt">Імпортувати квитанцію позначки часу (.tsr / .ots)</string>
+    <string name="prov_export_saved">Файл доказу експортовано</string>
+    <string name="prov_export_failed">Не вдалося експортувати доказ</string>
+    <string name="prov_export_unsupported_sheet">Цей аркуш створено до запровадження ланцюжка доказів, його не можна запечатати заднім числом.</string>
+    <string name="prov_receipt_imported_fmt">Квитанцію позначки часу збережено (%1$s)</string>
+    <string name="prov_receipt_import_failed">Квитанцію відхилено: не збігається з дайджестом доказу цього аркуша</string>
+    <string name="prov_no_digest_yet">Спочатку експортуйте доказ або запит .tsq для цього аркуша</string>
+
+    <!-- Діалог Підпис митця -->
+    <string name="prov_identity_title">Мій підпис митця</string>
+    <string name="prov_identity_close">Закрити</string>
+    <string name="prov_identity_intro">Ваш підпис митця працює офлайн без облікового запису чи сервера. Фраза відновлення з 12 слів захищає ключ студії та авторизує кожен пристрій, на якому ви малюєте.</string>
+    <string name="prov_artist_name_label">Ім’я митця (необов’язково)</string>
+    <string name="prov_artist_name_hint">Показується на публічному QR-коді та картці ключа</string>
+    <string name="prov_artist_name_save">Зберегти ім’я</string>
+    <string name="prov_artist_name_saved">Ім’я митця оновлено</string>
+    <string name="prov_bip39_language_label">Мова 12 слів BIP-39</string>
+    <string name="prov_create_identity_button">Створити мій підпис митця</string>
+    <string name="prov_open_restore_button">Відновити наявний підпис</string>
+    <string name="prov_back_to_identity">Назад до підпису</string>
+
+    <!-- Налаштована ідентичність -->
+    <string name="prov_public_qr_heading">Публічний QR-код митця</string>
+    <string name="prov_public_qr_cd_fmt">Публічний QR-код для %1$s, короткий ID %2$s. Містить лише відбиток публічного ключа та ім’я митця, ніколи 12 секретних слів.</string>
+    <string name="prov_public_qr_cd_anon_fmt">Публічний QR-код, короткий ID %1$s. Містить лише відбиток публічного ключа, ніколи 12 секретних слів.</string>
+    <string name="prov_short_id_label">Короткий ID</string>
+    <string name="prov_fingerprint_label">Публічний відбиток SHA-256</string>
+    <string name="prov_copy_fingerprint">Копіювати відбиток</string>
+    <string name="prov_copy_qr">Копіювати вміст QR</string>
+    <string name="prov_copied_feedback">Скопійовано в буфер обміну</string>
+    <string name="prov_export_keycard">Експортувати публічну картку (.esqkey.json)</string>
+    <string name="prov_keycard_exported">Публічну картку експортовано</string>
+
+    <!-- Помічник резервної копії 12 слів -->
+    <string name="prov_backup_heading">Резервна копія фрази відновлення (12 слів)</string>
+    <string name="prov_backup_warning">Зберігайте ці 12 слів офлайн у безпечному місці. Ніколи не діліться ними: вони авторизують нові пристрої та відкликають загублені. Вони зникнуть після закриття екрана.</string>
+    <string name="prov_word_item_cd_fmt">Слово %1$d: %2$s</string>
+    <string name="prov_quiz_heading">Перевірка запису</string>
+    <string name="prov_quiz_prompt_fmt">Введіть слово № %1$d і слово № %2$d вашої фрази, щоб підтвердити запис:</string>
+    <string name="prov_quiz_word_label_fmt">Слово № %1$d</string>
+    <string name="prov_quiz_verify_button">Підтвердити слова</string>
+    <string name="prov_quiz_confirmed">Слова підтверджено</string>
+    <string name="prov_quiz_mismatch">Ці слова не збігаються з вашою фразою відновлення</string>
+    <string name="prov_export_pdf_sheet">Експортувати аркуш A4 для друку (PDF)</string>
+    <string name="prov_pdf_exported">Аркуш відновлення A4 збережено</string>
+    <string name="prov_export_encrypted_backup">Експортувати зашифровану копію (.esqkey-backup)</string>
+    <string name="prov_backup_passphrase_title">Зашифрувати копію ключа</string>
+    <string name="prov_backup_passphrase_desc">Виберіть парольну фразу щонайменше з 8 символів для захисту файлу .esqkey-backup.</string>
+    <string name="prov_backup_passphrase_label">Парольна фраза (мін. 8 символів)</string>
+    <string name="prov_backup_passphrase_confirm">Підтвердити парольну фразу</string>
+    <string name="prov_backup_passphrase_too_short">Потрібно щонайменше 8 символів</string>
+    <string name="prov_backup_passphrase_mismatch">Парольні фрази не збігаються</string>
+    <string name="prov_backup_exported">Зашифровану копію збережено</string>
+
+    <!-- Пристрої та відкликання після втрати -->
+    <string name="prov_devices_heading">Авторизовані пристрої</string>
+    <plurals name="prov_known_devices_count">
+        <item quantity="one">%1$d авторизований пристрій</item>
+        <item quantity="few">%1$d авторизовані пристрої</item>
+        <item quantity="many">%1$d авторизованих пристроїв</item>
+        <item quantity="other">%1$d авторизованого пристрою</item>
+    </plurals>
+    <plurals name="prov_revoked_devices_count">
+        <item quantity="one">%1$d відкликаний пристрій</item>
+        <item quantity="few">%1$d відкликані пристрої</item>
+        <item quantity="many">%1$d відкликаних пристроїв</item>
+        <item quantity="other">%1$d відкликаного пристрою</item>
+    </plurals>
+    <string name="prov_device_current_tag">Цей пристрій</string>
+    <string name="prov_device_revoked_tag">Відкликано</string>
+    <string name="prov_report_lost_button">Повідомити про втрату пристрою</string>
+    <string name="prov_revoke_heading">Відкликати загублений пристрій</string>
+    <string name="prov_revoke_desc">Виберіть загублений пристрій, укажіть коротку причину та підтвердьте фразою з 12 слів або файлом .esqkey-backup.</string>
+    <string name="prov_revoke_reason_label">Причина (необов’язково)</string>
+    <string name="prov_revoke_reason_default">Пристрій загублено або викрадено</string>
+    <string name="prov_revoke_with_words_label">Фраза з 12 слів</string>
+    <string name="prov_revoke_with_backup_button">Використати файл .esqkey-backup</string>
+    <string name="prov_revoke_confirm_button">Підписати відкликання</string>
+    <string name="prov_revoke_success">Пристрій відкликано. Експортуйте оновлену картку .esqkey.json, щоб під час перевірки було видно відкликання.</string>
+    <string name="prov_revoke_no_other_devices">На цьому ключі студії ще не зареєстровано жодного іншого пристрою.</string>
+    <string name="prov_revoke_error_mismatch">Секрет відновлення не відповідає цьому ключу студії</string>
+
+    <!-- Екран відновлення -->
+    <string name="prov_restore_title">Відновити підпис митця</string>
+    <string name="prov_restore_tab_words">12 слів</string>
+    <string name="prov_restore_tab_backup">Файл .esqkey-backup</string>
+    <string name="prov_restore_words_label">12 слів відновлення</string>
+    <string name="prov_restore_words_hint">Розділіть 12 слів пробілами</string>
+    <string name="prov_restore_auto_lang">Автовизначення мови</string>
+    <string name="prov_restore_pick_backup">Вибрати файл .esqkey-backup</string>
+    <string name="prov_restore_backup_loaded_fmt">Завантажено копію: %1$s</string>
+    <string name="prov_restore_backup_passphrase">Парольна фраза копії</string>
+    <string name="prov_restore_decrypt_button">Розблокувати копію</string>
+    <string name="prov_restore_confirm_button">Відновити підпис на цьому пристрої</string>
+    <string name="prov_restore_success">Підпис митця відновлено на цьому пристрої</string>
+    <string name="prov_restore_error_words">Недійсна фраза з 12 слів або контрольна сума</string>
+    <string name="prov_restore_error_backup">Не вдалося розблокувати файл копії</string>
+
+    <!-- Діалог Перевірити роботу -->
+    <string name="prov_verify_title">Перевірити роботу</string>
+    <string name="prov_verify_pick_main">Вибрати файл роботи або доказу</string>
+    <string name="prov_verify_main_selected_fmt">Вибрано: %1$s</string>
+    <string name="prov_verify_pick_companion">Додати окремий доказ (.esqproof / .esqproof.json)</string>
+    <string name="prov_verify_companion_selected_fmt">Доказ: %1$s</string>
+    <string name="prov_verify_pick_keycard">Додати картку ключа (.esqkey.json)</string>
+    <string name="prov_verify_keycard_selected_fmt">Картка ключа: %1$s</string>
+    <string name="prov_verify_pick_receipt">Додати квитанцію позначки часу (.tsr / .ots)</string>
+    <string name="prov_verify_receipt_selected_fmt">Квитанція: %1$s</string>
+    <string name="prov_verify_expected_ref_label">Очікуваний відбиток, короткий ID або QR митця (необов’язково)</string>
+    <string name="prov_verify_expected_ref_hint">ESQ-…, 64-символьний SHA-256 або ESQKEY1|…</string>
+    <string name="prov_verify_qr_artist_fmt">Митець із QR: %1$s (%2$s)</string>
+    <string name="prov_verify_save_trusted_artist">Зберегти в довірених митцях</string>
+    <string name="prov_verify_saved_trusted_artist">Митця додано до локальних довірених ключів</string>
+    <string name="prov_verify_run_button">Перевірити локально</string>
+    <string name="prov_verify_running">Перевірка підпису та цілісності файлу…</string>
+    <string name="prov_verify_replay_button">Запустити повне детерміноване відтворення (Рівень 2)</string>
+    <string name="prov_verify_replay_running">Відтворення штрихів малюнка на CPU…</string>
+
+    <!-- Вердикти (10 значень) -->
+    <string name="prov_verdict_verified_full">Перевірено — точне повне відтворення</string>
+    <string name="prov_verdict_verified_tolerance">Перевірено — відтворення в межах допуску округлення ±1</string>
+    <string name="prov_verdict_verified_exact">Перевірено — точний підпис і пікселі</string>
+    <string name="prov_verdict_perceptual_copy">Візуальний збіг (перестиснута копія)</string>
+    <string name="prov_verdict_untrusted_key">Підпис дійсний — ключ митця ще не підтверджено</string>
+    <string name="prov_verdict_key_revoked">Ключ пристрою митця відкликано</string>
+    <string name="prov_verdict_invalid_signature">Недійсний криптографічний підпис</string>
+    <string name="prov_verdict_invalid_receipt">Недійсна квитанція позначки часу</string>
+    <string name="prov_verdict_tampered_content">Вміст змінено або доказ пошкоджено</string>
+    <string name="prov_verdict_invalid_format">Нечитабельний файл або недійсний формат доказу</string>
+    <string name="prov_verdict_no_proof_found">У цьому файлі не знайдено доказу автентичності</string>
+
+    <!-- Розділи звіту -->
+    <string name="prov_report_identity_heading">Ідентичність митця та пристрою</string>
+    <string name="prov_report_artist_label">Митець</string>
+    <string name="prov_report_artist_unknown">Непідтверджений митець</string>
+    <string name="prov_report_master_id_label">Ключ студії (Рівень 2)</string>
+    <string name="prov_report_device_id_label">Печатка пристрою (Рівень 1)</string>
+    <string name="prov_report_backing_label">Сховище ключа</string>
+    <string name="prov_backing_strongbox">Апаратний чип StrongBox</string>
+    <string name="prov_backing_tee">Захищене обладнання TEE</string>
+    <string name="prov_backing_secure_enclave">Secure Enclave</string>
+    <string name="prov_backing_software">Програмне сховище ключів</string>
+    <string name="prov_backing_unknown">Невідоме сховище</string>
+
+    <string name="prov_report_creation_heading">Підсумок створення</string>
+    <string name="prov_report_genesis_label">Початковий режим</string>
+    <string name="prov_genesis_blank">Чистий аркуш</string>
+    <string name="prov_genesis_imported_ora">Імпортований документ ORA</string>
+    <string name="prov_genesis_imported_psd">Імпортований документ PSD</string>
+    <string name="prov_genesis_forked_variant">Похідний варіант</string>
+    <string name="prov_genesis_unknown">Невідомо</string>
+    <plurals name="prov_report_strokes_count">
+        <item quantity="one">%1$d штрих</item>
+        <item quantity="few">%1$d штрихи</item>
+        <item quantity="many">%1$d штрихів</item>
+        <item quantity="other">%1$d штриха</item>
+    </plurals>
+    <plurals name="prov_report_samples_count">
+        <item quantity="one">%1$d відлік</item>
+        <item quantity="few">%1$d відліки</item>
+        <item quantity="many">%1$d відліків</item>
+        <item quantity="other">%1$d відліку</item>
+    </plurals>
+    <plurals name="prov_report_sessions_count">
+        <item quantity="one">%1$d сеанс</item>
+        <item quantity="few">%1$d сеанси</item>
+        <item quantity="many">%1$d сеансів</item>
+        <item quantity="other">%1$d сеансу</item>
+    </plurals>
+    <string name="prov_report_duration_fmt">Активний час малювання: %1$s</string>
+    <string name="prov_report_perceptual_dist_fmt">Відстань візуального хешу: pHash=%1$d, dHash=%2$d</string>
+
+    <string name="prov_report_disclosures_heading">Відомості про композицію</string>
+    <string name="prov_report_disclosures_none">Імпорт растрових зображень, вибіркове скасування чи розгалужені шари не зафіксовано.</string>
+    <plurals name="prov_disclosure_imports">
+        <item quantity="one">%1$d імпорт растрового зображення</item>
+        <item quantity="few">%1$d імпорти растрових зображень</item>
+        <item quantity="many">%1$d імпортів растрових зображень</item>
+        <item quantity="other">%1$d імпорту растрового зображення</item>
+    </plurals>
+    <plurals name="prov_disclosure_selective_undo">
+        <item quantity="one">%1$d вибіркове вилучення штриха</item>
+        <item quantity="few">%1$d вибіркові вилучення штрихів</item>
+        <item quantity="many">%1$d вибіркових вилучень штрихів</item>
+        <item quantity="other">%1$d вибіркового вилучення штриха</item>
+    </plurals>
+    <plurals name="prov_disclosure_fork_layer">
+        <item quantity="one">%1$d розгалуження шару</item>
+        <item quantity="few">%1$d розгалуження шарів</item>
+        <item quantity="many">%1$d розгалужень шарів</item>
+        <item quantity="other">%1$d розгалуження шару</item>
+    </plurals>
+    <plurals name="prov_disclosure_text_records">
+        <item quantity="one">%1$d текстовий запис</item>
+        <item quantity="few">%1$d текстові записи</item>
+        <item quantity="many">%1$d текстових записів</item>
+        <item quantity="other">%1$d текстового запису</item>
+    </plurals>
+
+    <string name="prov_report_input_heading">Цілісність системного введення</string>
+    <string name="prov_report_input_verified_fmt">Перевірені ОС події: %1$d • Допоміжні/віртуальні: %2$d • Перекрите вікно: %3$d</string>
+    <string name="prov_report_input_neutral_note">Лише для інформації: події допоміжного введення підраховуються прозоро й ніколи не блокуються.</string>
+
+    <string name="prov_report_kinematics_heading">Узагальнена кінематика</string>
+    <string name="prov_report_kinematics_fmt">Сер. натиск: %1$d/1000 • Сер. швидкість: %2$d px/s • Медіана паузи: %3$d ms • Частка скасувань: %4$d bps</string>
+
+    <string name="prov_report_receipts_heading">Зовнішні позначки часу</string>
+    <string name="prov_report_receipts_none">Зовнішню квитанцію позначки часу (.tsr / .ots) не додано.</string>
+    <string name="prov_report_receipt_valid_fmt">%1$s дійсна (%2$s)</string>
+    <string name="prov_report_receipt_invalid_fmt">%1$s недійсна (%2$s)</string>
+
+    <string name="prov_report_limits_heading">Що встановлює цей доказ і які його межі</string>
+    <string name="prov_report_limits_body">Ця офлайн-перевірка звіряє криптографічні підписи, ланцюжок журналу та вихідні пікселі. Без зовнішньої квитанції позначки часу дати залежать від годинника пристрою; ручне змальовування з іншого екрана не виявляється математично.</string>
+
+    <!-- Мітки PDF A4 аркуша відновлення -->
+    <string name="prov_pdf_sub_brand">Офлайн-студія • Криптографічний ключ P-256</string>
+    <string name="prov_pdf_badge_prefix">BIP-39</string>
+    <string name="prov_pdf_document_title">Аркуш відновлення — Ключ студії</string>
+    <string name="prov_pdf_identity_header">ПУБЛІЧНА ІДЕНТИЧНІСТЬ МИТЦЯ</string>
+    <string name="prov_pdf_short_id_label">Короткий ID</string>
+    <string name="prov_pdf_fingerprint_label">Публічний відбиток SHA-256</string>
+    <string name="prov_pdf_created_utc_fmt">Створено (UTC): %1$s</string>
+    <string name="prov_pdf_qr_caption">Публічний QR (без секретних слів)</string>
+    <string name="prov_pdf_words_title">Секретна фраза відновлення (12 слів BIP-39 по порядку)</string>
+    <string name="prov_pdf_warning_title">ОФЛАЙН-ПОПЕРЕДЖЕННЯ — ТАЄМНИЦЯ СТУДІЇ</string>
+    <string name="prov_pdf_warning_bullet_1">• Зберігайте цей роздрукований аркуш у безпечному місці. Жоден сервер чи сервіс Pilmil не зберігає цю фразу.</string>
+    <string name="prov_pdf_warning_bullet_2">• Не фотографуйте й не передавайте ці 12 слів: вони дають змогу авторизувати нові пристрої.</string>
+    <string name="prov_pdf_warning_bullet_3">• Публічно можна поширювати лише публічний QR-код, короткий ID (ESQ-…) і відбиток SHA-256.</string>
+    <string name="prov_pdf_warning_bullet_4">• У разі втрати планшета скористайтеся цією фразою, щоб відкликати загублений пристрій (revoked_devices).</string>
+    <string name="prov_pdf_notes_title">Нотатки студії</string>
+</resources>
