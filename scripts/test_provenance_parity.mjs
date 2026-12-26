@@ -100,7 +100,10 @@ function makeZipStore(entries) {
 
 function derTlv(tag, content) {
   const len = content.length;
-  const lenBuf = len < 0x80 ? Buffer.from([len]) : Buffer.from([0x81, len]);
+  let lenBuf;
+  if (len < 0x80) lenBuf = Buffer.from([len]);
+  else if (len < 0x100) lenBuf = Buffer.from([0x81, len]);
+  else lenBuf = Buffer.from([0x82, (len >> 8) & 0xff, len & 0xff]);
   return Buffer.concat([Buffer.from([tag]), lenBuf, content]);
 }
 
@@ -116,8 +119,11 @@ function makeFakeTsr(digestBytes) {
     derTlv(0x18, Buffer.from('20261225190000Z', 'ascii')),
   ]));
   const tstOid = derTlv(0x06, Buffer.from([0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x10, 0x01, 0x04]));
-  const eContent = derTlv(0xa0, derTlv(0x04, tstInfo));
-  const contentInfo = derTlv(0x30, Buffer.concat([tstOid, eContent]));
+  const signedDataOid = derTlv(0x06, Buffer.from([0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x02]));
+  const encapContentInfo = derTlv(0x30, Buffer.concat([tstOid, derTlv(0xa0, derTlv(0x04, tstInfo))]));
+  const digestAlgs = derTlv(0x31, algId);
+  const signedData = derTlv(0x30, Buffer.concat([derTlv(0x02, Buffer.from([3])), digestAlgs, encapContentInfo]));
+  const contentInfo = derTlv(0x30, Buffer.concat([signedDataOid, derTlv(0xa0, signedData)]));
   const statusInfo = derTlv(0x30, derTlv(0x02, Buffer.from([0])));
   return new Uint8Array(derTlv(0x30, Buffer.concat([statusInfo, contentInfo])));
 }
@@ -128,7 +134,8 @@ function makeFakeOts(digestBytes) {
     0x00, 0x00, 0x50, 0x72, 0x6f, 0x6f, 0x66, 0x00,
     0xbf, 0x89, 0xe2, 0xe8, 0x84, 0xe8, 0x92, 0x94,
   ]);
-  return new Uint8Array(Buffer.concat([magic, Buffer.from([0x01, 0x08]), Buffer.from(digestBytes)]));
+  const pendingTrailer = Buffer.from([0x00, 0x83, 0xdf, 0xe3, 0x0d, 0x2e, 0xf9, 0x0c, 0x8e, 0x00]);
+  return new Uint8Array(Buffer.concat([magic, Buffer.from([0x01, 0x08]), Buffer.from(digestBytes), pendingTrailer]));
 }
 
 async function generateKeyPair() {

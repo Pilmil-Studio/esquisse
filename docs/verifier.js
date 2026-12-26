@@ -978,7 +978,7 @@
   }
 
   function inspectOtsProof(bytes, expectedDigestBytes) {
-    if (bytes.length < OTS_MAGIC.length + 2 + 32) {
+    if (bytes.length < OTS_MAGIC.length + 2 + 32 + 1) {
       return { kind: 'opentimestamps', valid: false, reason: 'Truncated .ots file' };
     }
     if (!bytesEqual(bytes.subarray(0, OTS_MAGIC.length), OTS_MAGIC)) {
