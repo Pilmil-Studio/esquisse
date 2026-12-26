@@ -9,9 +9,55 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import fr.pilmil.esquisse.R
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
+
+/**
+ * Libellés localisables de la fiche de reprise A4. Les valeurs par défaut en français préservent
+ * la compatibilité des tests JVM sans [Context].
+ */
+data class RecoverySheetLabels(
+    val subBrand: String = "Atelier hors ligne • Clé cryptographique P-256",
+    val badgePrefix: String = "BIP-39",
+    val documentTitle: String = "Fiche de reprise — Clé d'atelier",
+    val publicIdentityHeader: String = "IDENTITÉ PUBLIQUE DE L'ARTISTE",
+    val shortIdLabel: String = "Identifiant court",
+    val fingerprintLabel: String = "Empreinte publique SHA-256",
+    val createdUtcFormat: String = "Créée (UTC) : %s",
+    val qrCaption: String = "QR public (sans mots secrets)",
+    val wordsSectionTitle: String = "Phrase secrète de reprise (12 mots BIP-39 dans l'ordre)",
+    val warningTitle: String = "AVERTISSEMENT HORS LIGNE — SECRET D'ATELIER",
+    val warningBullet1: String = "• Conservez cette fiche imprimée en lieu sûr. Aucun serveur ni service Pilmil ne stocke cette phrase.",
+    val warningBullet2: String = "• Ne photographiez pas ces 12 mots et ne les partagez jamais : ils permettent d'autoriser de nouveaux appareils.",
+    val warningBullet3: String = "• Seuls le QR Code public, l'identifiant court (ESQ-…) et l'empreinte SHA-256 peuvent être diffusés.",
+    val warningBullet4: String = "• En cas de perte d'une tablette, utilisez cette phrase pour révoquer l'appareil perdu (revoked_devices).",
+    val notesTitle: String = "Notes d'atelier",
+) {
+    companion object {
+        fun fromContext(context: Context): RecoverySheetLabels = RecoverySheetLabels(
+            subBrand = context.getString(R.string.prov_pdf_sub_brand),
+            badgePrefix = context.getString(R.string.prov_pdf_badge_prefix),
+            documentTitle = context.getString(R.string.prov_pdf_document_title),
+            publicIdentityHeader = context.getString(R.string.prov_pdf_identity_header),
+            shortIdLabel = context.getString(R.string.prov_pdf_short_id_label),
+            fingerprintLabel = context.getString(R.string.prov_pdf_fingerprint_label),
+            createdUtcFormat = context.getString(R.string.prov_pdf_created_utc_fmt, "%s"),
+            qrCaption = context.getString(R.string.prov_pdf_qr_caption),
+            wordsSectionTitle = context.getString(R.string.prov_pdf_words_title),
+            warningTitle = context.getString(R.string.prov_pdf_warning_title),
+            warningBullet1 = context.getString(R.string.prov_pdf_warning_bullet_1),
+            warningBullet2 = context.getString(R.string.prov_pdf_warning_bullet_2),
+            warningBullet3 = context.getString(R.string.prov_pdf_warning_bullet_3),
+            warningBullet4 = context.getString(R.string.prov_pdf_warning_bullet_4),
+            notesTitle = context.getString(R.string.prov_pdf_notes_title),
+        )
+    }
+}
 
 /**
  * Contenu pur JVM d'une fiche de reprise A4 de Clé d'atelier.
@@ -25,6 +71,7 @@ data class RecoverySheetContent(
     val language: Bip39Language,
     val words: List<String>,
     val createdUtc: String = "",
+    val labels: RecoverySheetLabels = RecoverySheetLabels(),
 ) {
     init {
         require(words.size == Bip39Mnemonic.WORD_COUNT_12) {
@@ -56,6 +103,7 @@ data class RecoverySheetContent(
         fun fromIdentity(
             identity: AtelierIdentity,
             words: List<String>,
+            labels: RecoverySheetLabels = RecoverySheetLabels(),
         ): RecoverySheetContent = RecoverySheetContent(
             artistName = identity.artistName,
             masterFingerprintSha256 = identity.masterFingerprintSha256,
@@ -63,6 +111,7 @@ data class RecoverySheetContent(
             language = identity.wordlistLang,
             words = words.toList(),
             createdUtc = identity.createdUtc,
+            labels = labels,
         )
     }
 }
@@ -126,12 +175,13 @@ class RecoverySheetPdfExporter {
         y += 16f
         y = drawWordsGrid(canvas, content, y)
         y += 14f
-        y = drawWarningBox(canvas, y)
+        y = drawWarningBox(canvas, content.labels, y)
         y += 14f
-        drawNotesBox(canvas, y)
+        drawNotesBox(canvas, content.labels, y)
     }
 
     private fun drawHeader(canvas: Canvas, content: RecoverySheetContent, top: Float): Float {
+        val labels = content.labels
         val monoSize = 30f
         drawMonogram(canvas, MARGIN_PT, top, monoSize)
 
@@ -148,13 +198,13 @@ class RecoverySheetPdfExporter {
             typeface = Typeface.SANS_SERIF
         }
         canvas.drawText(
-            "Atelier hors ligne • Clé cryptographique P-256",
+            labels.subBrand,
             MARGIN_PT + monoSize + 10f,
             top + 27f,
             subBrandPaint,
         )
 
-        val badgeText = "BIP-39 • ${content.language.displayName}"
+        val badgeText = "${labels.badgePrefix} • ${content.language.displayName}"
         val badgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TEAL
             textSize = 9f
@@ -186,7 +236,7 @@ class RecoverySheetPdfExporter {
             typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
         }
         val titleY = top + monoSize + 24f
-        canvas.drawText("Fiche de reprise — Clé d'atelier", MARGIN_PT, titleY, titlePaint)
+        canvas.drawText(labels.documentTitle, MARGIN_PT, titleY, titlePaint)
 
         val linePaint = Paint().apply {
             color = COLOR_BORDER
@@ -259,7 +309,7 @@ class RecoverySheetPdfExporter {
             textAlign = Paint.Align.CENTER
         }
         canvas.drawText(
-            "QR public (sans mots secrets)",
+            content.labels.qrCaption,
             qrLeft + qrBoxSize / 2f,
             qrTop + qrBoxSize + 10f,
             qrCaptionPaint,
@@ -288,18 +338,18 @@ class RecoverySheetPdfExporter {
         }
 
         var ty = cardRect.top + 20f
-        canvas.drawText("IDENTITÉ PUBLIQUE DE L'ARTISTE", textLeft, ty, labelPaint)
+        canvas.drawText(content.labels.publicIdentityHeader, textLeft, ty, labelPaint)
         ty += 16f
         if (content.artistName.isNotBlank()) {
             canvas.drawText(content.artistName, textLeft, ty, valuePaint)
             ty += 18f
         }
-        canvas.drawText("Identifiant court", textLeft, ty, fpPaint)
+        canvas.drawText(content.labels.shortIdLabel, textLeft, ty, fpPaint)
         ty += 14f
         canvas.drawText(content.masterShortId, textLeft, ty, monoPaint)
         ty += 18f
 
-        canvas.drawText("Empreinte publique SHA-256", textLeft, ty, fpPaint)
+        canvas.drawText(content.labels.fingerprintLabel, textLeft, ty, fpPaint)
         ty += 12f
         val groups = content.formattedFingerprintGroups().split(' ')
         val line1 = groups.take(8).joinToString(" ")
@@ -310,7 +360,12 @@ class RecoverySheetPdfExporter {
 
         if (content.createdUtc.isNotBlank()) {
             ty += 13f
-            canvas.drawText("Créée (UTC) : ${content.createdUtc}", textLeft, ty, fpPaint)
+            val createdLine = if (content.labels.createdUtcFormat.contains("%s")) {
+                content.labels.createdUtcFormat.replace("%s", content.createdUtc)
+            } else {
+                "${content.labels.createdUtcFormat} ${content.createdUtc}"
+            }
+            canvas.drawText(createdLine, textLeft, ty, fpPaint)
         }
         return cardRect.bottom
     }
@@ -364,7 +419,7 @@ class RecoverySheetPdfExporter {
             textSize = 11.5f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
-        canvas.drawText("Phrase secrète de reprise (12 mots BIP-39 dans l'ordre)", MARGIN_PT, top + 12f, sectionPaint)
+        canvas.drawText(content.labels.wordsSectionTitle, MARGIN_PT, top + 12f, sectionPaint)
 
         val gridTop = top + 22f
         val cols = 2
@@ -411,8 +466,26 @@ class RecoverySheetPdfExporter {
         return gridTop + rows * cardH + (rows - 1) * rowGap
     }
 
-    private fun drawWarningBox(canvas: Canvas, top: Float): Float {
-        val boxH = 88f
+    private fun drawWarningBox(canvas: Canvas, labels: RecoverySheetLabels, top: Float): Float {
+        val textWidth = (PAGE_WIDTH_PT - 2f * MARGIN_PT - 28f).toInt().coerceAtLeast(100)
+        val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_INK
+            textSize = 8.8f
+            typeface = Typeface.SANS_SERIF
+        }
+        val bulletsText = listOf(
+            labels.warningBullet1,
+            labels.warningBullet2,
+            labels.warningBullet3,
+            labels.warningBullet4,
+        ).joinToString("\n")
+        val layout = StaticLayout.Builder
+            .obtain(bulletsText, 0, bulletsText.length, bodyPaint, textWidth)
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            .setLineSpacing(2.5f, 1f)
+            .setIncludePad(false)
+            .build()
+        val boxH = maxOf(88f, 34f + layout.height.toFloat())
         val rect = RectF(MARGIN_PT, top, PAGE_WIDTH_PT - MARGIN_PT, top + boxH)
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_WARNING_BG
@@ -431,41 +504,16 @@ class RecoverySheetPdfExporter {
             textSize = 10f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
-        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = COLOR_INK
-            textSize = 8.8f
-            typeface = Typeface.SANS_SERIF
-        }
         val tx = rect.left + 14f
-        canvas.drawText("AVERTISSEMENT HORS LIGNE — SECRET D'ATELIER", tx, rect.top + 19f, titlePaint)
-        canvas.drawText(
-            "• Conservez cette fiche imprimée en lieu sûr. Aucun serveur ni service Pilmil ne stocke cette phrase.",
-            tx,
-            rect.top + 35f,
-            bodyPaint,
-        )
-        canvas.drawText(
-            "• Ne photographiez pas ces 12 mots et ne les partagez jamais : ils permettent d'autoriser de nouveaux appareils.",
-            tx,
-            rect.top + 49f,
-            bodyPaint,
-        )
-        canvas.drawText(
-            "• Seuls le QR Code public, l'identifiant court (ESQ-…) et l'empreinte SHA-256 peuvent être diffusés.",
-            tx,
-            rect.top + 63f,
-            bodyPaint,
-        )
-        canvas.drawText(
-            "• En cas de perte d'une tablette, utilisez cette phrase pour révoquer l'appareil perdu (revoked_devices).",
-            tx,
-            rect.top + 77f,
-            bodyPaint,
-        )
+        canvas.drawText(labels.warningTitle, tx, rect.top + 19f, titlePaint)
+        canvas.save()
+        canvas.translate(tx, rect.top + 27f)
+        layout.draw(canvas)
+        canvas.restore()
         return rect.bottom
     }
 
-    private fun drawNotesBox(canvas: Canvas, top: Float) {
+    private fun drawNotesBox(canvas: Canvas, labels: RecoverySheetLabels, top: Float) {
         val bottom = PAGE_HEIGHT_PT - MARGIN_PT
         if (bottom - top < 48f) return
         val rect = RectF(MARGIN_PT, top, PAGE_WIDTH_PT - MARGIN_PT, bottom)
@@ -482,7 +530,7 @@ class RecoverySheetPdfExporter {
             textSize = 9f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
-        canvas.drawText("Notes d'atelier", rect.left + 14f, rect.top + 18f, labelPaint)
+        canvas.drawText(labels.notesTitle, rect.left + 14f, rect.top + 18f, labelPaint)
 
         val rulePaint = Paint().apply {
             color = COLOR_BORDER
