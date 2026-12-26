@@ -855,4 +855,16 @@
     <string name="palette_mask_badge">M</string>
     <string name="palette_size_value_px">%1$d px</string>
     <string name="palette_opacity_value_pct">%1$d %%</string>
+    <string name="canvas_screen">Écran</string>
+    <string name="canvas_print">Impression</string>
+    <string name="canvas_rotate">Tourner</string>
+    <string name="canvas_phone">Téléphone</string>
+    <string name="canvas_tablet">Tablette</string>
+    <string name="canvas_width_mm">Largeur (mm)</string>
+    <string name="canvas_height_mm">Hauteur (mm)</string>
+    <string name="canvas_dpi">PPP</string>
+    <string name="canvas_invalid">Dimensions invalides</string>
+    <string name="canvas_capacity">Conseil du profil : %1$d calques</string>
+    <string name="canvas_over_budget">Format au-delà de la capacité de cet appareil. Réduisez les dimensions ou les ppp.</string>
+    <string name="canvas_pdf_pending">L’export PDF ne conserve pas encore la taille physique.</string>
 </resources>
