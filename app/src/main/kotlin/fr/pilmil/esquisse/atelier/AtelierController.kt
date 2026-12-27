@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
@@ -1111,6 +1112,40 @@ class AtelierController(
     }
 
     // ---- Remplissage ----
+
+    var guidedFlatsActive by mutableStateOf(false)
+        private set
+    var guidedFlatMarkCount by mutableIntStateOf(0)
+        private set
+    private val guidedFlatMarks = ArrayList<Int>()
+
+    fun setGuidedFlats(active: Boolean) {
+        guidedFlatsActive = active
+        guidedFlatMarks.clear()
+        guidedFlatMarkCount = 0
+    }
+
+    fun addGuidedFlatMark(x: Float, y: Float, argb: Int) {
+        if (!guidedFlatsActive || guidedFlatMarkCount >= 255 || x < 0f || y < 0f) return
+        guidedFlatMarks.add(x.toInt())
+        guidedFlatMarks.add(y.toInt())
+        guidedFlatMarks.add(argb or 0xFF000000.toInt())
+        guidedFlatMarkCount++
+    }
+
+    fun generateGuidedFlats(onSuccess: () -> Unit) {
+        if (guidedFlatMarks.isEmpty()) return
+        val marks = guidedFlatMarks.toIntArray()
+        val reference = if (referenceLayerId > 0) referenceLayerId else activeLayerId
+        layerOp { engine ->
+            val rc = engine.generateGuidedFlats(reference, marks)
+            if (rc >= 0) postMain {
+                setGuidedFlats(false)
+                onSuccess()
+            }
+            rc
+        }
+    }
 
     fun fillAt(cx: Float, cy: Float, argb: Int, settings: FillSettings) {
         if (refuseIfLocked()) return

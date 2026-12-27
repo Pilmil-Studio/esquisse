@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "core/Engine.hpp"
+#include "selection/GuidedFlats.hpp"
 #include "core/RenderBackend.hpp"
 #include "lz4/lz4.h"
 #include "tiles/TileConstants.hpp"
@@ -366,6 +367,28 @@ int es_pick_color_layer(es_engine* e, float cx, float cy, int layer_id, uint32_t
 
 int es_read_composite_patch(es_engine* e, int x, int y, int w, int h, uint8_t* out) {
     return guardCall(e, [=](esquisse::Engine& eng) { return eng.readCompositePatch(x, y, w, h, out); });
+}
+
+int es_generate_guided_flats(es_engine* e, int reference_id, const int32_t* marks, int count) {
+    return guardCall(e, [&](esquisse::Engine& eng) -> int {
+        if (marks == nullptr || count <= 0 || count > 255) {
+            return ES_ERR_ARGUMENT;
+        }
+        std::vector<esquisse::FlatSeed> seeds;
+        seeds.reserve(static_cast<std::size_t>(count));
+        std::array<std::uint32_t, 256> palette{};
+        for (int i = 0; i < count; ++i) {
+            if (marks[3 * i] < 0 || marks[3 * i + 1] < 0) {
+                return ES_ERR_ARGUMENT;
+            }
+            const auto label = static_cast<std::uint8_t>(i + 1);
+            seeds.push_back({static_cast<std::uint32_t>(marks[3 * i]),
+                             static_cast<std::uint32_t>(marks[3 * i + 1]), label});
+            palette[label] = static_cast<std::uint32_t>(marks[3 * i + 2]);
+        }
+        constexpr std::size_t workingBytes = 4u * 1024u * 1024u;
+        return eng.generateGuidedFlats(reference_id, seeds, palette, workingBytes);
+    });
 }
 
 int es_fill(es_engine* e, float cx, float cy, uint32_t argb, float tolerance, int gap_px, int reference_all) {

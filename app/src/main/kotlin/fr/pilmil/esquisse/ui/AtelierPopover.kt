@@ -2139,6 +2139,11 @@ private fun ToolsTab(
         }
     }
 
+    AtelierChip(stringResource(R.string.guided_flats), controller.guidedFlatsActive) {
+        val enable = !controller.guidedFlatsActive
+        controller.setGuidedFlats(enable)
+        onFillActive(enable)
+    }
     val fillExpanded = fillActive || showFillSettings
     val fillState = stringResource(if (fillExpanded) R.string.section_state_open else R.string.section_state_closed)
     Row(

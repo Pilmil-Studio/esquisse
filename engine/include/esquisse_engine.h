@@ -219,6 +219,8 @@ int  es_read_composite_patch(es_engine* e, int x, int y, int w, int h, uint8_t* 
 /* --- Remplissage --------------------------------------------------------------------------------- */
 /* tolerance 0..1 ; gap_px : fermeture des petits interstices ; reference_all : référence = image composée
    (sinon calque actif). Écrit dans le calque actif, entrée d'historique et FILL au journal. */
+/* Marques successives : x, y, ARGB. Renvoie l'identifiant du calque généré. */
+int es_generate_guided_flats(es_engine* e, int reference_id, const int32_t* marks, int count);
 int  es_fill(es_engine* e, float cx, float cy, uint32_t argb, float tolerance, int gap_px, int reference_all);
 
 /* --- Import d'image ------------------------------------------------------------------------------ */

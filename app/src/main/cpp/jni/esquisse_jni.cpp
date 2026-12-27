@@ -947,6 +947,17 @@ ES_JNI(jint, nativeExportPng)(JNIEnv* env, jobject, jlong handle, jstring path, 
     return (e != nullptr && readString(env, path, p)) ? es_export_png(e, p.c_str(), withPaper) : ES_ERR_ARGUMENT;
 }
 
+ES_JNI(jint, nativeGenerateGuidedFlats)(JNIEnv* env, jobject, jlong handle,
+                                       jint referenceId, jintArray marks) {
+    if (marks == nullptr) return ES_ERR_ARGUMENT;
+    const auto size = env->GetArrayLength(marks);
+    if (size <= 0 || size > 255 * 3 || size % 3 != 0) return ES_ERR_ARGUMENT;
+    std::vector<jint> values(size);
+    env->GetIntArrayRegion(marks, 0, size, values.data());
+    if (env->ExceptionCheck()) return ES_ERR_ARGUMENT;
+    return es_generate_guided_flats(engineOf(handle), referenceId, values.data(), size / 3);
+}
+
 ES_JNI(jint, nativeLayerSetVisibility)(JNIEnv* env, jobject, jlong handle,
                                       jintArray ids, jbyteArray flags) {
     auto* e = engineOf(handle);

@@ -87,6 +87,11 @@ class EsquisseEngine(
         return if (h != 0L) nativeLayerSetActive(h, id) else EsquisseConstants.ES_ERR_STATE
     }
 
+    fun generateGuidedFlats(referenceId: Int, marks: IntArray): Int =
+        callInt { nativeGenerateGuidedFlats(it, referenceId, marks) }
+
+    private external fun nativeGenerateGuidedFlats(handle: Long, referenceId: Int, marks: IntArray): Int
+
     fun layerSetVisibility(visibility: Map<Int, Boolean>): Int {
         val entries = visibility.entries.toList()
         return callInt { handle ->

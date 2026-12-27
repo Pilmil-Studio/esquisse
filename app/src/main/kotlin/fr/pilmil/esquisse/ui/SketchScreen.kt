@@ -909,7 +909,13 @@ private fun SketchScreenContent(
     val currentFill = rememberUpdatedState(fillSettings)
     val currentQuickShape = rememberUpdatedState(preferences.quickShape)
     val currentColor = rememberUpdatedState(selectedColor)
-    canvasView.onFillTap = { cx, cy -> controller.fillAt(cx, cy, currentColor.value, currentFill.value) }
+    LaunchedEffect(fillActive) {
+        if (!fillActive && controller.guidedFlatsActive) controller.setGuidedFlats(false)
+    }
+    canvasView.onFillTap = { cx, cy ->
+        if (controller.guidedFlatsActive) controller.addGuidedFlatMark(cx, cy, currentColor.value)
+        else controller.fillAt(cx, cy, currentColor.value, currentFill.value)
+    }
     var shapePulseNonce by remember { mutableIntStateOf(0) }
     var shapePulseX by remember { mutableFloatStateOf(0f) }
     var shapePulseY by remember { mutableFloatStateOf(0f) }
@@ -3836,20 +3842,10 @@ private fun SketchScreenContent(
         }
 
         // Travail en cours (importation, exports) ou outil de remplissage actif
-        val busy = controller.busyLabel
-        if (busy != null) {
-            StatusPill(
-                text = busy,
-                actionLabel = stringResource(R.string.busy_cancel),
-                onAction = { controller.cancelBusy() },
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = statusTop),
-            )
-        } else if (fillActive && !isFreeSketch) {
-            StatusPill(
-                text = stringResource(R.string.fill_active_hint),
-                actionLabel = stringResource(R.string.fill_stop),
-                onAction = { fillActive = false },
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = statusTop).chromeAlpha(chromeFade),
+        if (controller.busyLabel != null || (fillActive && !isFreeSketch)) {
+            FillToolStatus(
+                controller, { fillActive = false },
+                Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = statusTop),
             )
         } else if (selection.active && !selection.transforming && !isFreeSketch &&
             selectionVersion >= 0 && !selection.model.hasSelection
@@ -4502,4 +4498,26 @@ private fun SizePresetsDialog(
             }
         },
     )
+}
+
+
+@Composable
+private fun FillToolStatus(controller: AtelierController, stopFill: () -> Unit, modifier: Modifier) {
+    val busy = controller.busyLabel
+    if (busy != null) {
+        StatusPill(busy, stringResource(R.string.busy_cancel), { controller.cancelBusy() }, modifier)
+    } else if (controller.guidedFlatsActive) {
+        Row(modifier) {
+            TextButton(
+                enabled = controller.guidedFlatMarkCount > 0,
+                onClick = { controller.generateGuidedFlats(stopFill) },
+            ) { Text(stringResource(R.string.guided_flats)) }
+            TextButton(onClick = {
+                controller.setGuidedFlats(false)
+                stopFill()
+            }) { Text(stringResource(R.string.action_cancel)) }
+        }
+    } else {
+        StatusPill(stringResource(R.string.fill_active_hint), stringResource(R.string.fill_stop), stopFill, modifier)
+    }
 }
