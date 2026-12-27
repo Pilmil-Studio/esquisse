@@ -38,17 +38,35 @@ DocStatus TilePack::open(const std::string& path) {
     return DocStatus::Ok;
 }
 
+DocStatus TilePack::openReadOnly(const std::string& path) {
+    close();
+    int fd;
+    do {
+        fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    } while (fd < 0 && errno == EINTR);
+    if (fd < 0) return DocStatus::IoError;
+    if (!detail::fileSizeFd(fd, write_offset_)) {
+        ::close(fd);
+        return DocStatus::IoError;
+    }
+    fd_ = fd;
+    path_ = path;
+    read_only_ = true;
+    return DocStatus::Ok;
+}
+
 void TilePack::close() {
     if (fd_ >= 0) {
         ::close(fd_);
         fd_ = -1;
     }
     write_offset_ = 0;
+    read_only_ = false;
     path_.clear();
 }
 
 ColdHandle TilePack::put(TileKey key, const std::vector<std::uint8_t>& block) {
-    if (fd_ < 0) {
+    if (fd_ < 0 || read_only_) {
         throw std::runtime_error("TilePack::put appelé sur un fichier fermé");
     }
     if (block.size() > std::numeric_limits<std::uint32_t>::max()) {
@@ -142,7 +160,7 @@ bool TilePack::readEntrySize(ColdHandle handle, std::uint32_t& block_len_out) co
 }
 
 DocStatus TilePack::flush() {
-    if (fd_ < 0) {
+    if (fd_ < 0 || read_only_) {
         return DocStatus::IoError;
     }
     return detail::fsyncFd(fd_) ? DocStatus::Ok : DocStatus::IoError;

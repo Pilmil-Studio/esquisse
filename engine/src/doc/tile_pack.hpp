@@ -22,6 +22,7 @@ public:
 
     /// Ouvre ou crée le fichier pack. Positionne la fin d'écriture à la taille actuelle.
     DocStatus open(const std::string& path);
+    DocStatus openReadOnly(const std::string& path);
     void close();
     bool isOpen() const { return fd_ >= 0; }
 
@@ -51,6 +52,7 @@ public:
 private:
     int fd_ = -1;
     std::uint64_t write_offset_ = 0;
+    bool read_only_ = false;
     std::string path_;
 };
 
