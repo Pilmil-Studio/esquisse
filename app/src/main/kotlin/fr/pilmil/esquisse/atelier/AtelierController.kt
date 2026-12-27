@@ -8,7 +8,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
@@ -1115,27 +1115,30 @@ class AtelierController(
 
     var guidedFlatsActive by mutableStateOf(false)
         private set
-    var guidedFlatMarkCount by mutableIntStateOf(0)
-        private set
-    private val guidedFlatMarks = ArrayList<Int>()
+    internal data class GuidedFlatMark(val x: Int, val y: Int, val argb: Int)
+
+    private val mutableGuidedFlatMarks = mutableStateListOf<GuidedFlatMark>()
+    internal val guidedFlatMarks: List<GuidedFlatMark> get() = mutableGuidedFlatMarks
+    val guidedFlatMarkCount: Int get() = mutableGuidedFlatMarks.size
 
     fun setGuidedFlats(active: Boolean) {
         guidedFlatsActive = active
-        guidedFlatMarks.clear()
-        guidedFlatMarkCount = 0
+        mutableGuidedFlatMarks.clear()
     }
 
     fun addGuidedFlatMark(x: Float, y: Float, argb: Int) {
         if (!guidedFlatsActive || guidedFlatMarkCount >= 255 || x < 0f || y < 0f) return
-        guidedFlatMarks.add(x.toInt())
-        guidedFlatMarks.add(y.toInt())
-        guidedFlatMarks.add(argb or 0xFF000000.toInt())
-        guidedFlatMarkCount++
+        mutableGuidedFlatMarks.add(GuidedFlatMark(x.toInt(), y.toInt(), argb or 0xFF000000.toInt()))
     }
 
     fun generateGuidedFlats(onSuccess: () -> Unit) {
         if (guidedFlatMarks.isEmpty()) return
-        val marks = guidedFlatMarks.toIntArray()
+        val marks = IntArray(guidedFlatMarkCount * 3)
+        guidedFlatMarks.forEachIndexed { index, mark ->
+            marks[3 * index] = mark.x
+            marks[3 * index + 1] = mark.y
+            marks[3 * index + 2] = mark.argb
+        }
         val reference = if (referenceLayerId > 0) referenceLayerId else activeLayerId
         layerOp { engine ->
             val rc = engine.generateGuidedFlats(reference, marks)
