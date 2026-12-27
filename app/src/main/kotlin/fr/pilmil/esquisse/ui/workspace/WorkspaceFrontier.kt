@@ -9,10 +9,12 @@ import fr.pilmil.esquisse.atelier.WorkspaceMode
  */
 enum class WorkspaceTool(val feature: WorkspaceFeature?) {
     SELECTION(WorkspaceFeature.SELECTION_AND_LASSO),
+    LASSO_FILL(WorkspaceFeature.SELECTION_AND_LASSO),
     FILL(WorkspaceFeature.SELECTION_AND_LASSO),
     GRADIENT(WorkspaceFeature.SELECTION_AND_LASSO),
     STROKE_PICKER(WorkspaceFeature.UNDO_REDO_GESTURES),
     STROKE_ERASER(WorkspaceFeature.UNDO_REDO_GESTURES),
+    VECTOR_EDIT(null),
     TEXT(null),
     LIQUIFY(null),
     RULER(WorkspaceFeature.GUIDES_SYMMETRY_PERSPECTIVE),
@@ -26,6 +28,7 @@ enum class WorkspaceTool(val feature: WorkspaceFeature?) {
     HISTORY(WorkspaceFeature.UNDO_REDO_GESTURES),
     VARIANTS(WorkspaceFeature.UNDO_REDO_GESTURES),
     ANIMATION(null),
+    FULLSCREEN(null),
     FREE_SKETCH(null),
     ;
 
