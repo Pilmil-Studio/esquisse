@@ -23,6 +23,17 @@ class CanvasFormatsTest {
         assertTrue(CanvasFormats.fits(1024, 2048, budget))
     }
 
+    @Test fun reducesResolutionWithoutChangingPaperSize() {
+        val poster = PaperFormat(420.0, 594.0, 1200)
+        val dpi = CanvasFormats.lowerCompatibleDpi(poster, budget)!!
+        val (width, height) = poster.copy(dpi = dpi).pixels()!!
+        assertTrue(CanvasFormats.fits(width, height, budget))
+        val (nextWidth, nextHeight) = poster.copy(dpi = dpi + 1).pixels()!!
+        assertFalse(CanvasFormats.fits(nextWidth, nextHeight, budget))
+        assertEquals(dpi, CanvasFormats.lowerCompatibleDpi(poster.landscape(), budget))
+        assertNull(CanvasFormats.lowerCompatibleDpi(PaperFormat(1.0, 594.0, 1200), budget))
+    }
+
     @Test fun screenOrientations() {
         assertEquals(900 to 1950, CanvasFormats.screenRatio(900, false, false))
         assertEquals(1200 to 900, CanvasFormats.screenRatio(900, true, true))

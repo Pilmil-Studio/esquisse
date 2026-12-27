@@ -34,6 +34,15 @@ object CanvasFormats {
             width.toLong() * height <= maxArea
     }
 
+    fun lowerCompatibleDpi(paper: PaperFormat, budget: MemoryBudgetResult): Int? {
+        // La saisie de la résolution est limitée à quatre chiffres.
+        for (dpi in minOf(paper.dpi, 9999) - 1 downTo 1) {
+            val (width, height) = paper.copy(dpi = dpi).pixels() ?: continue
+            if (fits(width, height, budget)) return dpi
+        }
+        return null
+    }
+
     fun screenRatio(shortSide: Int, tablet: Boolean, landscape: Boolean): Pair<Int, Int> {
         val longSide = (shortSide * if (tablet) 4.0 / 3.0 else 19.5 / 9.0).roundToInt()
         return if (landscape) longSide to shortSide else shortSide to longSide

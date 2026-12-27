@@ -1544,6 +1544,9 @@ private fun CustomFeuilletDialog(
         if (w != null && h != null) w to h else null
     }
     val fits = dimensions?.let { CanvasFormats.fits(it.first, it.second, budget) } == true
+    val adaptedDpi = remember(printMode, fits, paper, budget) {
+        if (printMode && !fits && dimensions != null) CanvasFormats.lowerCompatibleDpi(paper, budget) else null
+    }
     val advisedLayers = AtelierCapabilities.of(DeviceProfile.sessionClass(), budget).advisedLayerCount
 
     AlertDialog(
@@ -1641,6 +1644,12 @@ private fun CustomFeuilletDialog(
                     text = if (fits) stringResource(R.string.canvas_capacity, advisedLayers) else stringResource(R.string.canvas_over_budget),
                     color = EsquisseColors.StationeryMuted,
                 )
+
+                if (adaptedDpi != null) {
+                    TextButton(onClick = { dpi = adaptedDpi.toString() }) {
+                        Text(stringResource(R.string.canvas_adapt_dpi))
+                    }
+                }
 
                 PaperAndGridSelector(
                     selectedPaperArgb = paperArgb,
