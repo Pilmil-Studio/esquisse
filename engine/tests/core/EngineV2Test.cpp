@@ -750,6 +750,26 @@ TEST(EngineV2Test, LinkedRasterCompositeReadsUpdatedSourcePixels) {
     EXPECT_EQ(row[15 * 4 + 1], 0);
     EXPECT_EQ(row[15 * 4 + 2], 255);
     ASSERT_EQ(engine.closeDocument(), ES_OK);
+    ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
+    EXPECT_EQ(engine.linkedRasterSource(linked), 0);
+    const int linkedAgain = engine.addLinkedRasterLayer(linked, 2);
+    ASSERT_GT(linkedAgain, linked);
+    std::vector<std::uint8_t> frame(64u * 64u * 4u);
+    int width = 0;
+    int height = 0;
+    ASSERT_EQ(engine.renderAnimationFrame(linkedAgain, -1, 64, frame.data(), &width, &height), ES_OK);
+    ASSERT_EQ(width, 64);
+    ASSERT_EQ(height, 64);
+    EXPECT_EQ(frame[2], 255);
+    EXPECT_EQ(frame[0], 0);
+    const std::int32_t ids[] = {linked, linkedAgain};
+    const std::string gifPath = dir.file("linked.gif");
+    ASSERT_EQ(engine.exportAnimationGif(gifPath.c_str(), 64, ids, 2, -1, 12, nullptr), ES_OK);
+    std::ifstream gif(gifPath, std::ios::binary);
+    char signature[6]{};
+    ASSERT_TRUE(gif.read(signature, sizeof(signature)));
+    EXPECT_EQ(std::string(signature, sizeof(signature)), "GIF89a");
+    ASSERT_EQ(engine.closeDocument(), ES_OK);
 }
 
 TEST(EngineV2Test, RasterAffineCompositeReadsTheOriginalTilesAtEveryEdit) {
