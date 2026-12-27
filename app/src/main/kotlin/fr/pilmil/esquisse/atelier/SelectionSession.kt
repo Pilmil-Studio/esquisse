@@ -82,6 +82,25 @@ class SelectionSession {
         return rc
     }
 
+    internal fun restoreNamed(e: fr.pilmil.esquisse.engine.EsquisseEngine, bytes: ByteArray): Int {
+        val rc = e.restoreNamedSelection(bytes)
+        if (rc < 0) return rc
+        val input = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        input.get() // Version contrôlée par le moteur.
+        val kind = input.get().toInt()
+        featherPx = if (kind == 2 || kind == 4) input.float else 0f
+        expandPx = if (kind == 3 || kind == 4) input.float else 0f
+        val inverted = input.get().toInt() != 0
+        val polygons = List(input.int) {
+            val subtract = input.get().toInt() == 2
+            val points = FloatArray(input.int * 2) { input.float }
+            SelectionPolygon(points, subtract)
+        }
+        model.restore(SelectionModel.Snapshot(inverted, polygons))
+        exact = true
+        return rc
+    }
+
     fun selectAll(e: SelectionEngine): Int = e.selectionAll().alsoIfOk {
         resetShape()
         model.selectAll()

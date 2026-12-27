@@ -1861,6 +1861,29 @@ ES_JNI(jint, nativeSelectionInvert)(JNIEnv*, jobject, jlong handle) {
     return e != nullptr ? es_selection_invert(e) : ES_ERR_ARGUMENT;
 }
 
+ES_JNI(jbyteArray, nativeSaveNamedSelection)(JNIEnv* env, jobject, jlong handle) {
+    auto* e = engineOf(handle);
+    const int size = es_selection_save_named(e, nullptr, 0);
+    if (size <= 0) return nullptr;
+    std::vector<std::uint8_t> bytes(size);
+    if (es_selection_save_named(e, bytes.data(), size) != size) return nullptr;
+    auto result = env->NewByteArray(size);
+    if (result != nullptr) {
+        env->SetByteArrayRegion(result, 0, size, reinterpret_cast<const jbyte*>(bytes.data()));
+    }
+    return result;
+}
+
+ES_JNI(jint, nativeRestoreNamedSelection)(JNIEnv* env, jobject, jlong handle, jbyteArray contents) {
+    if (contents == nullptr) return ES_ERR_ARGUMENT;
+    const auto size = env->GetArrayLength(contents);
+    if (size <= 0 || size > 2 * 1024 * 1024) return ES_ERR_ARGUMENT;
+    std::vector<std::uint8_t> bytes(size);
+    env->GetByteArrayRegion(contents, 0, size, reinterpret_cast<jbyte*>(bytes.data()));
+    if (env->ExceptionCheck()) return ES_ERR_ARGUMENT;
+    return es_selection_restore_named(engineOf(handle), bytes.data(), size);
+}
+
 ES_JNI(jint, nativeSelectionClear)(JNIEnv*, jobject, jlong handle) {
     es_engine* e = engineOf(handle);
     return e != nullptr ? es_selection_clear(e) : ES_ERR_ARGUMENT;

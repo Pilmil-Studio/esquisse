@@ -258,6 +258,47 @@ class SelectionController(
         }
     }
 
+    var savedSelectionNames by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    private fun selectionFile(name: String) = java.io.File(
+        atelier.namedSelectionDirectory,
+        android.net.Uri.encode(name) + ".sel",
+    )
+
+    fun loadSavedSelections() {
+        view.runOnEngine {
+            val names = atelier.namedSelectionDirectory.listFiles().orEmpty()
+                .filter { it.isFile && it.extension == "sel" }
+                .map { android.net.Uri.decode(it.nameWithoutExtension) }.sorted()
+            view.post { savedSelectionNames = names }
+        }
+    }
+
+    fun saveSelection(name: String) {
+        val label = name.trim().take(20)
+        if (!editable() || label.isEmpty()) return
+        view.runOnEngine { engine ->
+            val bytes = engine.saveNamedSelection()
+            val result = when {
+                bytes == null -> EsquisseConstants.ES_ERR_ARGUMENT
+                else -> runCatching {
+                    fr.pilmil.esquisse.library.LibraryRepository.atomicWriteBytes(selectionFile(label), bytes)
+                    EsquisseConstants.ES_OK
+                }.getOrDefault(EsquisseConstants.ES_ERR_IO)
+            }
+            if (result < 0) view.post { reportSelection(result) }
+        }
+    }
+
+    fun recallSelection(name: String) = selectionOp(redraw = true) { engine ->
+        runCatching {
+            val file = selectionFile(name)
+            if (file.length() !in 1..2L * 1024 * 1024) EsquisseConstants.ES_ERR_ARGUMENT
+            else restoreNamed(engine, file.readBytes())
+        }.getOrDefault(EsquisseConstants.ES_ERR_IO)
+    }
+
     fun selectAll() = selectionOp { selectAll(it) }
     fun invert() = selectionOp { invert(it) }
     fun clear() = selectionOp { clear(it) }

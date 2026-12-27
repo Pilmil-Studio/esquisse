@@ -569,6 +569,16 @@ class EsquisseEngine(
 
     override fun selectionAll(): Int = callInt { nativeSelectionAll(it) }
     override fun selectionInvert(): Int = callInt { nativeSelectionInvert(it) }
+    fun saveNamedSelection(): ByteArray? {
+        assertGlThread()
+        val h = handle
+        return if (h == 0L) null else nativeSaveNamedSelection(h)
+    }
+    fun restoreNamedSelection(bytes: ByteArray): Int = callInt { nativeRestoreNamedSelection(it, bytes) }
+
+    private external fun nativeSaveNamedSelection(handle: Long): ByteArray?
+    private external fun nativeRestoreNamedSelection(handle: Long, bytes: ByteArray): Int
+
     override fun selectionClear(): Int = callInt { nativeSelectionClear(it) }
 
     /** Remplit [out] (x, y, largeur, hauteur) et renvoie true si la sélection est non vide. */

@@ -579,6 +579,8 @@ class AtelierController(
         showPixels(id)
     }
 
+    internal val namedSelectionDirectory get() = File(feuillet.dir, "named-selections")
+
     var visibilityCompositionNames by mutableStateOf<List<String>>(emptyList())
         private set
 
