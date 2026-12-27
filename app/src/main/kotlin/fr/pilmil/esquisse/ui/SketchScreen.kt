@@ -1,17 +1,8 @@
 package fr.pilmil.esquisse.ui
 
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.platform.LocalAccessibilityManager
-import androidx.compose.ui.semantics.onClick
-import kotlinx.coroutines.flow.drop
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -23,19 +14,13 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,9 +39,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -64,7 +47,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
@@ -99,7 +81,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush as ComposeBrush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.TransformOrigin
@@ -115,9 +96,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -129,6 +109,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -140,8 +121,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import fr.pilmil.core.designsystem.PilmilSpacing
 import fr.pilmil.core.platform.haptic.HapticFeedback
@@ -160,16 +139,11 @@ import fr.pilmil.esquisse.atelier.SheetOps
 import fr.pilmil.esquisse.atelier.WorkspaceFeature
 import fr.pilmil.esquisse.atelier.WorkspaceMode
 import fr.pilmil.esquisse.atelier.onExitAtelier
-import fr.pilmil.esquisse.backup.JournalArchiveFormat
 import fr.pilmil.esquisse.brush.BrushCatalog
-import fr.pilmil.esquisse.brush.BrushEditResult
 import fr.pilmil.esquisse.brush.BrushEditSource
 import fr.pilmil.esquisse.canvas.CanvasSurface
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
-import fr.pilmil.esquisse.color.GplPalette
 import fr.pilmil.esquisse.color.UserPalette
-import fr.pilmil.esquisse.color.UserPalettesStore
-import fr.pilmil.esquisse.color.dominantColors
 import fr.pilmil.esquisse.engine.DeviceClass
 import fr.pilmil.esquisse.engine.DeviceProfile
 import fr.pilmil.esquisse.engine.EngineExtras
@@ -199,22 +173,13 @@ import fr.pilmil.esquisse.prefs.Handedness
 import fr.pilmil.esquisse.prefs.ImportedFont
 import fr.pilmil.esquisse.prefs.InputProfile
 import fr.pilmil.esquisse.prefs.OnboardingState
-import fr.pilmil.esquisse.prefs.OnboardingStep
 import fr.pilmil.esquisse.prefs.QuickGesture
 import fr.pilmil.esquisse.prefs.QuickMenuAction
 import fr.pilmil.esquisse.prefs.SizePresets
 import fr.pilmil.esquisse.prefs.UserPrefsData
-import fr.pilmil.esquisse.prefs.WorkspaceLayoutStore
 import fr.pilmil.esquisse.ui.workspace.WorkspaceFormFactor
-import fr.pilmil.esquisse.ui.workspace.WorkspacePrototypeHost
 import fr.pilmil.esquisse.ui.workspace.WorkspaceTool
-import fr.pilmil.esquisse.ui.workspace.shouldComposeWorkspaceHost
 import fr.pilmil.esquisse.ui.workspace.workspaceFormFactor
-import java.io.File
-import java.util.Locale
-import java.util.UUID
-import kotlin.math.max
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -222,18 +187,23 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 private val displaySaver = listSaver<DisplayOptions, Any?>(
     save = { it.toList() },
     restore = { DisplayOptions.fromList(it) },
 )
 
-private sealed class BrushEditorTarget {
+internal sealed class BrushEditorTarget {
     /** Réglage d'une brosse existante ; [BrushCatalog.resolveEdit] décide de ce que l'enregistrement écrit. */
     data class Edit(val source: BrushEditSource) : BrushEditorTarget()
     data class CreateCustom(val base: BrushDescriptor, val initial: BrushAdjustment, val suggestedName: String) : BrushEditorTarget()
@@ -339,31 +309,41 @@ private fun SketchScreenContent(
     val haptic = remember(view) { ViewHapticFeedback(view) }
     val phone = workspaceFormFactor(LocalConfiguration.current.screenWidthDp) == WorkspaceFormFactor.PHONE
     // Curseurs du téléphone : repliés tant qu'on ne les demande pas.
-    var slidersOpen by remember { mutableStateOf(false) }
+    val slidersOpenState = remember { mutableStateOf(false) }
+    var slidersOpen by slidersOpenState
 
     val docDir = feuillet.dir.absolutePath
-    var canUndo by remember(docDir) { mutableStateOf(true) }
-    var canRedo by remember(docDir) { mutableStateOf(false) }
+    val canUndoState = remember(docDir) { mutableStateOf(true) }
+    var canUndo by canUndoState
+    val canRedoState = remember(docDir) { mutableStateOf(false) }
+    var canRedo by canRedoState
 
     // Priorité à l'état d'instance, sinon dernier outil persisté (reprise après arrêt forcé).
-    var activeBrush by rememberSaveable { mutableIntStateOf(preferences.activeBrush) }
-    var activeCustomBrushId by rememberSaveable { mutableStateOf(preferences.activeCustomBrushId) }
-    var activeExtendedBrushId by rememberSaveable { mutableStateOf<String?>(null) }
+    val activeBrushState = rememberSaveable { mutableIntStateOf(preferences.activeBrush) }
+    var activeBrush by activeBrushState
+    val activeCustomBrushIdState = rememberSaveable { mutableStateOf(preferences.activeCustomBrushId) }
+    var activeCustomBrushId by activeCustomBrushIdState
+    val activeExtendedBrushIdState = rememberSaveable { mutableStateOf<String?>(null) }
+    var activeExtendedBrushId by activeExtendedBrushIdState
     var eraserVariantId by rememberSaveable { mutableIntStateOf(preferences.eraserVariantId) }
-    var isEraserSelected by rememberSaveable { mutableStateOf(preferences.eraserSelected) }
+    val isEraserSelectedState = rememberSaveable { mutableStateOf(preferences.eraserSelected) }
+    var isEraserSelected by isEraserSelectedState
     LaunchedEffect(activeBrush, isEraserSelected) { callbacks.onActiveToolChange(activeBrush, isEraserSelected) }
 
     val customBrushStore = remember(context) { CustomBrushStore(File(context.filesDir, "brushes.json")) }
     val brushTipStore = remember(context) { BrushTipStore(File(context.filesDir, "brush-tips")) }
-    var customBrushes by remember { mutableStateOf(customBrushStore.loadAll()) }
+    val customBrushesState = remember { mutableStateOf(customBrushStore.loadAll()) }
+    var customBrushes by customBrushesState
     val localBrushAdjustments = remember { mutableStateMapOf<Int, BrushAdjustment>() }
     LaunchedEffect(preferences.brushAdjustments) {
         localBrushAdjustments.clear()
         localBrushAdjustments.putAll(preferences.brushAdjustments)
     }
     val deviceClass by DeviceProfile.resolvedClassFlow.collectAsState()
-    var brushEditorTarget by remember { mutableStateOf<BrushEditorTarget?>(null) }
-    var pendingExportBrush by remember { mutableStateOf<CustomBrush?>(null) }
+    val brushEditorTargetState = remember { mutableStateOf<BrushEditorTarget?>(null) }
+    var brushEditorTarget by brushEditorTargetState
+    val pendingExportBrushState = remember { mutableStateOf<CustomBrush?>(null) }
+    var pendingExportBrush by pendingExportBrushState
 
     val msgLimitReached = stringResource(R.string.brush_limit_reached)
     val msgBrushDeleted = stringResource(R.string.brush_deleted)
@@ -371,7 +351,8 @@ private fun SketchScreenContent(
     val activeCustomBrush = customBrushes.firstOrNull { it.id == activeCustomBrushId }
     val activeExtendedBrush = BrushCatalog.ATELIER_EXTENDED_BRUSHES.firstOrNull { it.id == activeExtendedBrushId }
 
-    var freeSketchRemainingSec by rememberSaveable { mutableStateOf<Int?>(null) }
+    val freeSketchRemainingSecState = rememberSaveable { mutableStateOf<Int?>(null) }
+    var freeSketchRemainingSec by freeSketchRemainingSecState
     val isFreeSketch = freeSketchRemainingSec != null
 
     val currentBrushId = if (isEraserSelected && !isFreeSketch) {
@@ -429,20 +410,22 @@ private fun SketchScreenContent(
         }
     }
 
-    var radiusPx by rememberSaveable {
+    val radiusPxState = rememberSaveable {
         mutableFloatStateOf(
             (brushSizes[currentBrushId]
                 ?: preferences.getBrushSize(currentBrushId, currentDescriptor.defaultSizePx))
                 .coerceIn(currentDescriptor.minSizePx, currentDescriptor.maxSizePx)
         )
     }
-    var opacity by rememberSaveable {
+    var radiusPx by radiusPxState
+    val opacityState = rememberSaveable {
         mutableFloatStateOf(
             (brushOpacities[currentBrushId]
                 ?: preferences.getBrushOpacity(currentBrushId, currentDescriptor.defaultOpacity))
                 .coerceIn(0.1f, 1.0f)
         )
     }
+    var opacity by opacityState
 
     var lastBrushId by rememberSaveable { mutableIntStateOf(currentBrushId) }
 
@@ -479,18 +462,22 @@ private fun SketchScreenContent(
         callbacks.onBrushOpacityChange(currentBrushId, opacity)
     }
 
-    var selectedColor by rememberSaveable {
+    val selectedColorState = rememberSaveable {
         mutableIntStateOf(preferences.recentColors.firstOrNull() ?: 0xFF1E1E20.toInt())
     }
-    var previousColor by rememberSaveable { mutableIntStateOf(selectedColor) }
-    var activePopover by remember { mutableStateOf(ActivePopover.NONE) }
+    var selectedColor by selectedColorState
+    val previousColorState = rememberSaveable { mutableIntStateOf(selectedColor) }
+    var previousColor by previousColorState
+    val activePopoverState = remember { mutableStateOf(ActivePopover.NONE) }
+    var activePopover by activePopoverState
     // Fondu des barres : piloté hors composition, lu seulement en phase de dessin (voir ChromeFade).
     val chromeFade = remember { ChromeFade() }
     // Trait en cours : lu seulement par [DrawingRefresh].
     val strokeDrawing = remember { mutableStateOf(false) }
-    var isExiting by remember { mutableStateOf(false) }
+    val isExitingState = remember { mutableStateOf(false) }
+    var isExiting by isExitingState
 
-    var promptBanner by rememberSaveable(docDir) { mutableStateOf(initialPromptBanner) }
+    val promptBannerState = rememberSaveable(docDir) { mutableStateOf(initialPromptBanner) }
     val feedback = remember { FeedbackState() }
     val msgViewReset = stringResource(R.string.toast_view_reset)
     val msgStylusDetected = stringResource(R.string.toast_stylus_detected)
@@ -510,13 +497,16 @@ private fun SketchScreenContent(
     var display by rememberSaveable(docDir, stateSaver = displaySaver) {
         mutableStateOf(DisplayOptions(gridType = feuillet.meta.gridType.engineCode))
     }
-    var fillActive by rememberSaveable { mutableStateOf(false) }
+    val fillActiveState = rememberSaveable { mutableStateOf(false) }
+    var fillActive by fillActiveState
     var fillTolerance by rememberSaveable { mutableFloatStateOf(preferences.colorDropTolerance) }
     var fillGap by rememberSaveable { mutableIntStateOf(0) }
     var fillRefAll by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(preferences.colorDropTolerance) { fillTolerance = preferences.colorDropTolerance }
-    var fullScreenMode by rememberSaveable { mutableStateOf(false) }
-    var sizePresetsOpen by remember { mutableStateOf(false) }
+    val fullScreenModeState = rememberSaveable { mutableStateOf(false) }
+    var fullScreenMode by fullScreenModeState
+    val sizePresetsOpenState = remember { mutableStateOf(false) }
+    var sizePresetsOpen by sizePresetsOpenState
     var colorDropState by remember(docDir) { mutableStateOf(ColorDropUiState(tolerance = preferences.colorDropTolerance)) }
     // Posé plus bas : les rappels de la toile sont créés avant le contrôleur.
     val closeColorDropAdjust = remember { arrayOf<(() -> Unit)?>(null) }
@@ -526,16 +516,25 @@ private fun SketchScreenContent(
     val colorDropLiveStartTol = remember { floatArrayOf(preferences.colorDropTolerance) }
     val colorDropHoldAnchor = remember { floatArrayOf(0f, 0f) }
     val keyboardFocusRequester = remember { FocusRequester() }
-    var strokePickerOpen by remember { mutableStateOf(false) }
-    var strokeTarget by remember { mutableStateOf<StrokeRemovalTarget?>(null) }
-    var historyOpen by rememberSaveable { mutableStateOf(false) }
-    var showAboutDialog by rememberSaveable { mutableStateOf(false) }
-    var showGuideDialog by rememberSaveable { mutableStateOf(false) }
-    var showOnboardingTips by rememberSaveable { mutableStateOf(false) }
-    var onboardingTipIndex by rememberSaveable { mutableIntStateOf(0) }
+    val strokePickerOpenState = remember { mutableStateOf(false) }
+    var strokePickerOpen by strokePickerOpenState
+    val strokeTargetState = remember { mutableStateOf<StrokeRemovalTarget?>(null) }
+    var strokeTarget by strokeTargetState
+    val historyOpenState = rememberSaveable { mutableStateOf(false) }
+    var historyOpen by historyOpenState
+    val showAboutDialogState = rememberSaveable { mutableStateOf(false) }
+    var showAboutDialog by showAboutDialogState
+    val showGuideDialogState = rememberSaveable { mutableStateOf(false) }
+    var showGuideDialog by showGuideDialogState
+    val showOnboardingTipsState = rememberSaveable { mutableStateOf(false) }
+    var showOnboardingTips by showOnboardingTipsState
+    val onboardingTipIndexState = rememberSaveable { mutableIntStateOf(0) }
+    var onboardingTipIndex by onboardingTipIndexState
     var sheetReady by remember(docDir) { mutableStateOf(false) }
-    var sizeDragging by remember { mutableStateOf(false) }
-    var opacityDragging by remember { mutableStateOf(false) }
+    val sizeDraggingState = remember { mutableStateOf(false) }
+    var sizeDragging by sizeDraggingState
+    val opacityDraggingState = remember { mutableStateOf(false) }
+    var opacityDragging by opacityDraggingState
     LaunchedEffect(docDir) {
         delay(600L)
         sheetReady = true
@@ -545,7 +544,8 @@ private fun SketchScreenContent(
     var pickerX by remember { mutableFloatStateOf(0f) }
     var pickerY by remember { mutableFloatStateOf(0f) }
     var pickerTick by remember { mutableIntStateOf(0) }
-    var rootSize by remember { mutableStateOf(IntSize.Zero) }
+    val rootSizeState = remember { mutableStateOf(IntSize.Zero) }
+    var rootSize by rootSizeState
     val msgNotAvailable = stringResource(R.string.msg_not_available)
 
     var savedPanX by rememberSaveable(docDir) { mutableFloatStateOf(0f) }
@@ -723,7 +723,8 @@ private fun SketchScreenContent(
     val selection = remember(canvasView) { SelectionController(canvasView, context, controller) }
 
     // ---- Variantes, verrou de calque, décalque et repères (retours d'essai de décembre 2026) ----
-    var variantsOpen by remember(docDir) { mutableStateOf(false) }
+    val variantsOpenState = remember(docDir) { mutableStateOf(false) }
+    var variantsOpen by variantsOpenState
     LaunchedEffect(docDir) { controller.loadVariants(scope) }
     LaunchedEffect(docDir) {
         delay(700L)
@@ -735,23 +736,31 @@ private fun SketchScreenContent(
     canvasView.onDrawBlocked = { controller.refuseIfLocked() }
     canvasView.onStrokeRefused = { controller.reportError(EsquisseConstants.ES_ERR_UNSUPPORTED) }
     val diskMeta = remember(docDir) { libraryRepo.readFeuilletMeta(feuillet.dir) }
-    var workspaceMode by rememberSaveable(docDir) { mutableStateOf(diskMeta.workspaceMode) }
+    val workspaceModeState = rememberSaveable(docDir) { mutableStateOf(diskMeta.workspaceMode) }
+    var workspaceMode by workspaceModeState
     LaunchedEffect(docDir, workspaceMode) {
         sheetOps.saveWorkspaceMode(feuillet, workspaceMode)
     }
-    var guidesX by remember(docDir) { mutableStateOf(diskMeta.guidesX) }
-    var guidesY by remember(docDir) { mutableStateOf(diskMeta.guidesY) }
-    var guidesEditing by remember(docDir) { mutableStateOf(false) }
+    val guidesXState = remember(docDir) { mutableStateOf(diskMeta.guidesX) }
+    var guidesX by guidesXState
+    val guidesYState = remember(docDir) { mutableStateOf(diskMeta.guidesY) }
+    var guidesY by guidesYState
+    val guidesEditingState = remember(docDir) { mutableStateOf(false) }
+    var guidesEditing by guidesEditingState
     fun setGuides(xs: List<Float>, ys: List<Float>) {
         guidesX = xs
         guidesY = ys
         val dir = feuillet.dir
         ioScope.launch { runCatching { libraryRepo.saveFeuilletGuides(dir, xs, ys) } }
     }
-    var traceSheetId by remember(docDir) { mutableStateOf(diskMeta.traceSheetId) }
-    var traceOpacity by remember(docDir) { mutableFloatStateOf(diskMeta.traceOpacity) }
-    var traceBitmap by remember(docDir) { mutableStateOf<Bitmap?>(null) }
-    var traceTitle by remember(docDir) { mutableStateOf("") }
+    val traceSheetIdState = remember(docDir) { mutableStateOf(diskMeta.traceSheetId) }
+    var traceSheetId by traceSheetIdState
+    val traceOpacityState = remember(docDir) { mutableFloatStateOf(diskMeta.traceOpacity) }
+    var traceOpacity by traceOpacityState
+    val traceBitmapState = remember(docDir) { mutableStateOf<Bitmap?>(null) }
+    var traceBitmap by traceBitmapState
+    val traceTitleState = remember(docDir) { mutableStateOf("") }
+    var traceTitle by traceTitleState
     fun saveTrace() {
         val dir = feuillet.dir
         val id = traceSheetId
@@ -808,12 +817,13 @@ private fun SketchScreenContent(
             animController.onLayerStackChanged()
         }
     }
-    var perspectiveState by remember(feuillet.meta.id) {
+    val perspectiveStateState = remember(feuillet.meta.id) {
         mutableStateOf(
             feuillet.meta.perspective
                 ?: PerspectiveGuideState.defaults(canvasView.canvasWidthPx, canvasView.canvasHeightPx),
         )
     }
+    var perspectiveState by perspectiveStateState
     LaunchedEffect(perspectiveState) {
         canvasView.runOnEngine {
             it.setPerspectiveGuides(perspectiveState.vpCount, perspectiveState.toFloatArray(), perspectiveState.snap)
@@ -822,22 +832,28 @@ private fun SketchScreenContent(
             LibraryRepository(context.filesDir).saveFeuilletPerspective(feuillet.dir, perspectiveState)
         }
     }
-    var gradientType by remember { mutableStateOf<Int?>(null) }
+    val gradientTypeState = remember { mutableStateOf<Int?>(null) }
+    var gradientType by gradientTypeState
     var gradientUseSecondColor by remember { mutableStateOf(false) }
-    var liquifyActive by remember { mutableStateOf(false) }
-    var liquifySettings by remember { mutableStateOf(LiquifySettings()) }
-    var quickMenuOpen by remember { mutableStateOf(false) }
+    val liquifyActiveState = remember { mutableStateOf(false) }
+    var liquifyActive by liquifyActiveState
+    val liquifySettingsState = remember { mutableStateOf(LiquifySettings()) }
+    val quickMenuOpenState = remember { mutableStateOf(false) }
+    var quickMenuOpen by quickMenuOpenState
     var layersRequest by remember { mutableIntStateOf(0) }
-    var textTool by remember { mutableStateOf(TextToolState()) }
+    val textToolState = remember { mutableStateOf(TextToolState()) }
+    var textTool by textToolState
     controller.studio.onEditText = { id, info ->
         activePopover = ActivePopover.NONE
         textTool = TextToolState.editing(id, info)
     }
-    var importedFonts by remember { mutableStateOf<List<ImportedFont>>(emptyList()) }
+    val importedFontsState = remember { mutableStateOf<List<ImportedFont>>(emptyList()) }
+    var importedFonts by importedFontsState
     LaunchedEffect(controller, textTool.active) {
         if (textTool.active) controller.studio.listFonts { importedFonts = it }
     }
-    var fontNotice by remember(textTool.active) { mutableStateOf<String?>(null) }
+    val fontNoticeState = remember(textTool.active) { mutableStateOf<String?>(null) }
+    var fontNotice by fontNoticeState
     val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             controller.studio.importFont(uri) { result ->
@@ -859,7 +875,7 @@ private fun SketchScreenContent(
     }
     var pickerLayerOnly by rememberSaveable { mutableStateOf(false) }
     canvasView.pickerLayerOnly = pickerLayerOnly
-    var shapeGuide by remember {
+    val shapeGuideState = remember {
         mutableStateOf(
             ShapeGuideState(
                 cx = (feuillet.meta.widthPx.takeIf { it > 0 } ?: 1200) * 0.5f,
@@ -867,6 +883,7 @@ private fun SketchScreenContent(
             ),
         )
     }
+    var shapeGuide by shapeGuideState
     LaunchedEffect(shapeGuide) {
         canvasView.runOnEngine {
             it.setShapeGuide(
@@ -962,240 +979,43 @@ private fun SketchScreenContent(
         controller.setShading(preferences.shadingMode, preferences.shadingAngleDeg)
     }
 
-    var pendingPhotoExtract by remember { mutableStateOf(false) }
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        val extract = pendingPhotoExtract
-        if (uri != null) controller.importPhoto(uri, extract)
-    }
-    val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) controller.importDocument(uri, scope)
-    }
-    val svgLayerPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) controller.importSvgLayer(uri, scope)
-    }
-    val pdfSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
-        if (uri != null) controller.exportPdf(uri, carnetTitle, scope)
-    }
-    val pdfSheetSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
-        if (uri != null) controller.exportPdf(uri, carnetTitle, scope, onlyThisSheet = true)
-    }
-    val journalSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        if (uri != null) controller.archiveJournal(uri, scope)
-    }
 
-    val exportBrushLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json"),
-    ) { uri ->
-        val target = pendingExportBrush
-        pendingExportBrush = null
-        if (uri != null && target != null) {
-            scope.launch(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(CustomBrushStore.encodeEsqBrush(target).toByteArray(Charsets.UTF_8))
-                    }
-                }
-            }
-        }
-    }
-    val importBrushLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) {
-            scope.launch {
-                val result = withContext(Dispatchers.IO) {
-                    BrushBatchImport.run(BrushBatchImport.read(context, uris), brushTipStore, customBrushStore)
-                }
-                customBrushes = result.brushes
-                result.added.singleOrNull()?.let { only ->
-                    activeCustomBrushId = only.id
-                    activeExtendedBrushId = null
-                    activeBrush = only.basePresetId
-                    isEraserSelected = false
-                    activePopover = ActivePopover.NONE
-                }
-                val complete = result.rejected.isEmpty() && !result.libraryFull
-                feedback.show(
-                    BrushBatchImport.message(context, result),
-                    if (complete) FeedbackKind.SUCCESS else FeedbackKind.WARNING,
-                )
-            }
-        }
-    }
-
-    // --- Palettes personnelles ---
-    val userPalettesStore = remember(context) { UserPalettesStore(File(context.filesDir, "palettes.json")) }
-    var userPalettes by remember { mutableStateOf<List<UserPalette>>(emptyList()) }
-    var deletedPalette by remember { mutableStateOf<Pair<UserPalette, Int>?>(null) }
-    var pendingExportPaletteId by remember { mutableStateOf<String?>(null) }
-    val msgPaletteEmptyDrawing = stringResource(R.string.palette_empty_drawing)
-    val msgPaletteUnreadable = stringResource(R.string.palette_unreadable)
-    val msgPaletteDrawingName = stringResource(R.string.palette_drawing_name)
-
-    LaunchedEffect(userPalettesStore) {
-        userPalettes = withContext(Dispatchers.IO) {
-            runCatching { userPalettesStore.load() }.getOrDefault(emptyList())
-        }
-    }
-    LaunchedEffect(controller, userPalettes) {
-        controller.refreshFlatSwatches(userPalettes)
-    }
-    LaunchedEffect(deletedPalette) {
-        if (deletedPalette != null) {
-            delay(5000L)
-            deletedPalette = null
-        }
-    }
-
-    fun mutatePalettes(block: () -> List<UserPalette>) {
-        scope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) { block() }
-            }.onSuccess { updated ->
-                userPalettes = updated
-            }.onFailure { err ->
-                showToast(err.localizedMessage ?: msgPaletteUnreadable)
-            }
-        }
-    }
-
-    val gplImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val parsed = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        GplPalette.parse(stream.bufferedReader(Charsets.UTF_8).readLines())
-                    }
-                }.getOrNull()
-            }
-            if (parsed == null || parsed.entries.isEmpty()) {
-                showToast(msgPaletteUnreadable)
-                return@launch
-            }
-            mutatePalettes {
-                userPalettesStore.createWithColors(parsed.name, parsed.entries.map { it.argb })
-            }
-        }
-    }
-
-    val gplExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-        val exportId = pendingExportPaletteId
-        pendingExportPaletteId = null
-        if (uri == null || exportId == null) return@rememberLauncherForActivityResult
-        val palette = userPalettes.find { it.id == exportId }
-            ?: return@rememberLauncherForActivityResult
-        val entries = palette.colors.map { argb ->
-            val r = (argb shr 16) and 0xFF
-            val g = (argb shr 8) and 0xFF
-            val b = argb and 0xFF
-            val hex = String.format(Locale.ROOT, "#%02X%02X%02X", r, g, b)
-            GplPalette.GplEntry(r = r, g = g, b = b, name = hex)
-        }
-        val gpl = GplPalette(name = palette.name, columns = 0, entries = entries)
-        scope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(GplPalette.format(gpl).toByteArray(Charsets.UTF_8))
-                    }
-                }
-            }.onFailure { err ->
-                showToast(err.localizedMessage ?: msgPaletteUnreadable)
-            }
-        }
-    }
-
-    val msgPaletteArranged = stringResource(R.string.fb_palette_arranged)
-    val msgPaletteDuplicated = stringResource(R.string.fb_palette_duplicated)
-    val msgCopySuffix = stringResource(R.string.copy_suffix)
-    val paletteActions = UserPaletteActions(
-        onPickSwatch = { palette, swatch, argb ->
-            pickedFlatSwatch.value = fr.pilmil.esquisse.atelier.FlatSwatch(palette, swatch) to argb
-        },
-        onReplaceSwatch = { palette, swatch, argb ->
-            mutatePalettes { userPalettesStore.replaceColor(palette, swatch, argb) }
-        },
-        onCreate = {
-            val defaultName = context.getString(R.string.palette_default_name, userPalettes.size + 1)
-            mutatePalettes { userPalettesStore.create(defaultName) }
-        },
-        onRename = { id, name ->
-            mutatePalettes { userPalettesStore.rename(id, name) }
-        },
-        onDelete = { id ->
-            val idx = userPalettes.indexOfFirst { it.id == id }
-            if (idx >= 0) {
-                deletedPalette = userPalettes[idx] to idx
-            }
-            mutatePalettes { userPalettesStore.delete(id) }
-        },
-        onAddColor = { id, argb ->
-            mutatePalettes { userPalettesStore.addColor(id, argb) }
-        },
-        onRemoveColor = { id, index ->
-            mutatePalettes { userPalettesStore.removeColor(id, index) }
-        },
-        onMoveColor = { id, from, to ->
-            mutatePalettes { userPalettesStore.moveColor(id, from, to) }
-        },
-        onArrange = { id, mode ->
-            mutatePalettes { userPalettesStore.arrange(id, mode) }
-            feedback.show(msgPaletteArranged, FeedbackKind.SUCCESS)
-        },
-        onDuplicate = { id ->
-            mutatePalettes { userPalettesStore.duplicate(id, msgCopySuffix) }
-            feedback.show(msgPaletteDuplicated, FeedbackKind.SUCCESS)
-        },
-        onFromDrawing = {
-            canvasView.captureThumbnail(256) { bmp ->
-                if (bmp == null || bmp.width <= 0 || bmp.height <= 0) {
-                    showToast(msgPaletteEmptyDrawing)
-                    return@captureThumbnail
-                }
-                val w = bmp.width
-                val h = bmp.height
-                scope.launch {
-                    val colors = withContext(Dispatchers.Default) {
-                        val pixels = IntArray(w * h)
-                        bmp.getPixels(pixels, 0, w, 0, 0, w, h)
-                        val bytes = ByteArray(w * h * 4)
-                        for (i in pixels.indices) {
-                            val p = pixels[i]
-                            val off = i * 4
-                            bytes[off] = ((p shr 16) and 0xFF).toByte()
-                            bytes[off + 1] = ((p shr 8) and 0xFF).toByte()
-                            bytes[off + 2] = (p and 0xFF).toByte()
-                            bytes[off + 3] = ((p ushr 24) and 0xFF).toByte()
-                        }
-                        dominantColors(bytes, w, h, 12)
-                    }
-                    if (colors.isEmpty()) {
-                        showToast(msgPaletteEmptyDrawing)
-                        return@launch
-                    }
-                    mutatePalettes {
-                        userPalettesStore.createWithColors(msgPaletteDrawingName, colors)
-                    }
-                }
-            }
-        },
-        onImportGpl = { gplImporter.launch(arrayOf("*/*")) },
-        onExportGpl = { id ->
-            val palette = userPalettes.find { it.id == id } ?: return@UserPaletteActions
-            pendingExportPaletteId = id
-            gplExporter.launch("${palette.name}.gpl")
-        },
-        onUndoDelete = {
-            val pending = deletedPalette ?: return@UserPaletteActions
-            deletedPalette = null
-            mutatePalettes { userPalettesStore.restore(pending.first, pending.second) }
-        },
+    val (exportBrushLauncher, importBrushLauncher) = rememberSketchBrushFiles(
+        context = context,
+        scope = scope,
+        brushTipStore = brushTipStore,
+        customBrushStore = customBrushStore,
+        feedback = feedback,
+        pendingExportBrushState = pendingExportBrushState,
+        customBrushesState = customBrushesState,
+        activeCustomBrushIdState = activeCustomBrushIdState,
+        activeExtendedBrushIdState = activeExtendedBrushIdState,
+        activeBrushState = activeBrushState,
+        isEraserSelectedState = isEraserSelectedState,
+        activePopoverState = activePopoverState,
     )
+
+
+    val (userPalettes, canRestorePalette, paletteActions) = rememberSketchPalettes(
+        context = context,
+        scope = scope,
+        canvasView = canvasView,
+        controller = controller,
+        feedback = feedback,
+        showToast = { showToast(it) },
+        pickedFlatSwatch = pickedFlatSwatch,
+    )
+
     // --- Image de référence flottante (évolution 3) : jamais un calque, ni export, ni journal, ni timelapse ---
-    var referenceState by remember(docDir) { mutableStateOf(feuillet.meta.reference) }
-    var referenceBitmap by remember(docDir) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    var referenceRevision by remember(docDir) { mutableIntStateOf(0) }
+    val referenceStateState = remember(docDir) { mutableStateOf(feuillet.meta.reference) }
+    var referenceState by referenceStateState
+    val referenceBitmapState = remember(docDir) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var referenceBitmap by referenceBitmapState
+    val referenceRevisionState = remember(docDir) { mutableIntStateOf(0) }
+    var referenceRevision by referenceRevisionState
     // Référence fermée, encore récupérable quelques secondes (message annulable).
-    var referenceRemoved by remember(docDir) { mutableStateOf<fr.pilmil.esquisse.reference.ReferenceState?>(null) }
+    val referenceRemovedState = remember(docDir) { mutableStateOf<fr.pilmil.esquisse.reference.ReferenceState?>(null) }
+    var referenceRemoved by referenceRemovedState
     val msgReferenceError = stringResource(R.string.reference_error)
     fun persistReference(s: fr.pilmil.esquisse.reference.ReferenceState?) {
         val dir = feuillet.dir
@@ -1228,92 +1048,27 @@ private fun SketchScreenContent(
         }
     }
 
-    val atelierActions = AtelierActions(
-        onPickPhoto = { extract ->
-            pendingPhotoExtract = extract
-            activePopover = ActivePopover.NONE
-            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-        },
-        onImportDocument = {
-            activePopover = ActivePopover.NONE
-            documentPicker.launch(arrayOf("*/*"))
-        },
-        onImportSvgLayer = {
-            activePopover = ActivePopover.NONE
-            svgLayerPicker.launch(arrayOf("image/svg+xml", "*/*"))
-        },
-        onEditVector = { layerId ->
-            activePopover = ActivePopover.NONE
-            fillActive = false
-            selection.finish()
-            controller.enterVectorEdit(layerId)
-        },
-        onExportPdf = {
-            activePopover = ActivePopover.NONE
-            pdfSaver.launch("${carnetTitle.ifBlank { "carnet" }}.pdf")
-        },
-        onExportSheetPdf = {
-            activePopover = ActivePopover.NONE
-            pdfSheetSaver.launch("${feuillet.meta.title.ifBlank { "feuillet" }}.pdf")
-        },
-        onExportTimelapse = {
-            activePopover = ActivePopover.NONE
-            controller.exportTimelapse(scope)
-        },
-        onArchiveJournal = {
-            activePopover = ActivePopover.NONE
-            journalSaver.launch(JournalArchiveFormat.fileName(feuillet.meta.title, System.currentTimeMillis()))
-        },
-        onToggleHistory = {
-            historyOpen = !historyOpen
-            if (historyOpen) animController.close()
-            activePopover = ActivePopover.NONE
-        },
-        onToggleAnimation = {
-            if (animController.active) animController.close()
-            else {
-                historyOpen = false
-                animController.open()
-            }
-            activePopover = ActivePopover.NONE
-        },
-        onOpenTextTool = {
-            activePopover = ActivePopover.NONE
-            textTool = textTool.copy(
-                active = true,
-                canvasX = (canvasView.canvasWidthPx.takeIf { it > 0 } ?: 1200) * 0.2f,
-                canvasY = (canvasView.canvasHeightPx.takeIf { it > 0 } ?: 1920) * 0.35f,
-            )
-        },
-        onStartFreeSketch = { minutes ->
-            activePopover = ActivePopover.NONE
-            selection.finish()
-            isEraserSelected = false
-            freeSketchRemainingSec = minutes * 60
-        },
-        onResetView = {
-            activePopover = ActivePopover.NONE
-            canvasView.resetView()
-            showToast(msgViewReset)
-        },
-        onOpenReference = {
-            activePopover = ActivePopover.NONE
-            referencePicker.launch(arrayOf("image/*"))
-        },
-        onToggleSelection = {
-            activePopover = ActivePopover.NONE
-            if (selection.active) {
-                selection.finish()
-            } else {
-                // Le doigt entoure une zone : ni remplissage ni frise d'historique en même temps.
-                fillActive = false
-                historyOpen = false
-                selection.enter()
-            }
-        },
+    val atelierActions = rememberSketchAtelierActions(
+        controller = controller,
+        scope = scope,
+        carnetTitle = carnetTitle,
+        feuillet = feuillet,
+        canvasView = canvasView,
+        selection = selection,
+        animController = animController,
+        showToast = { showToast(it) },
+        msgViewReset = msgViewReset,
+        openReference = { referencePicker.launch(arrayOf("image/*")) },
+        activePopoverState = activePopoverState,
+        fillActiveState = fillActiveState,
+        historyOpenState = historyOpenState,
+        textToolState = textToolState,
+        isEraserSelectedState = isEraserSelectedState,
+        freeSketchRemainingSecState = freeSketchRemainingSecState,
     )
 
-    var isStarted by remember { mutableStateOf(false) }
+    val isStartedState = remember { mutableStateOf(false) }
+    var isStarted by isStartedState
 
     val referencePreviewSide = referenceState?.takeUnless { it.minimized }?.let {
         fr.pilmil.esquisse.reference.ReferenceGeometry.previewSide(rootSize.width * it.widthFrac, it.zoom)
@@ -1339,67 +1094,21 @@ private fun SketchScreenContent(
         }
     }
 
-    DisposableEffect(lifecycleOwner, canvasView) {
-        callbacks.onCanvasCreated(canvasView)
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> {
-                    isStarted = true
-                    canvasView.onHostStart()
-                }
-                Lifecycle.Event.ON_STOP -> {
-                    isStarted = false
-                    // Mise en arrière-plan pendant une transformation : on valide (rien ne se perd).
-                    selection.commitIfTransforming()
-                    flushView()
-                    canvasView.onHostStop(feuillet.thumbFile)
-                }
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            callbacks.onCanvasCreated(null)
-            flushView()
-            selection.commitIfTransforming()
-            canvasView.releaseAll(feuillet.thumbFile)
-        }
-    }
-
-    LaunchedEffect(isStarted, canvasView) {
-        while (isStarted) {
-            delay(30_000L)
-            if (isStarted) {
-                canvasView.checkpoint()
-            }
-        }
-    }
-
-    // Passage automatique vers l'étape 3 dès que les 3 gestes du bac à sable sont cochés
-    LaunchedEffect(onboardingState.step, onboardingState.allGesturesCompleted) {
-        if (onboardingState.step == OnboardingStep.SANDBOX && onboardingState.allGesturesCompleted) {
-            delay(900L)
-            callbacks.onFinishSandbox()
-        }
-    }
-
-    // Minuteur du mode Croquis libre
-    LaunchedEffect(isFreeSketch) {
-        if (!isFreeSketch) return@LaunchedEffect
-        while (true) {
-            delay(1000L)
-            val current = freeSketchRemainingSec ?: break
-            if (current <= 1) {
-                freeSketchRemainingSec = null
-                haptic.pulseWarning()
-                showToast(msgFreeSketchDone)
-                break
-            } else {
-                freeSketchRemainingSec = current - 1
-            }
-        }
-    }
+    SketchSessionEffects(
+        lifecycleOwner = lifecycleOwner,
+        canvasView = canvasView,
+        callbacks = callbacks,
+        selection = selection,
+        flushView = { flushView() },
+        feuillet = feuillet,
+        isStartedState = isStartedState,
+        onboardingState = onboardingState,
+        isFreeSketch = isFreeSketch,
+        freeSketchRemainingSecState = freeSketchRemainingSecState,
+        haptic = haptic,
+        showToast = { showToast(it) },
+        msgFreeSketchDone = msgFreeSketchDone,
+    )
 
     fun exitToGallery() {
         if (isExiting) return
@@ -1439,7 +1148,8 @@ private fun SketchScreenContent(
     // Badge « Dans la sélection » : visible quand l'outil de dessin est revenu et qu'une sélection limite les traits.
     val badgeVisible = !isFreeSketch && !selection.transforming && !selection.active &&
         selectionVersion >= 0 && selection.model.hasSelection
-    var toolbarHeightPx by remember { mutableIntStateOf(0) }
+    val toolbarHeightPxState = remember { mutableIntStateOf(0) }
+    var toolbarHeightPx by toolbarHeightPxState
     val toolbarHeight = with(LocalDensity.current) { toolbarHeightPx.toDp() }.coerceAtLeast(56.dp)
     val statusTop = toolbarHeight + if (badgeVisible) 68.dp else 24.dp
 
@@ -1712,7 +1422,8 @@ private fun SketchScreenContent(
     }
 
     // ---- Menu Outils, actions rapides et décalque ----
-    var tracePickList by remember { mutableStateOf<List<FeuilletEntry>?>(null) }
+    val tracePickListState = remember { mutableStateOf<List<FeuilletEntry>?>(null) }
+    var tracePickList by tracePickListState
     fun openTracePicker() {
         scope.launch {
             tracePickList = sheetOps.listSheets(feuillet.carnetId).filter { it.meta.id != feuillet.meta.id }
@@ -2149,7 +1860,7 @@ private fun SketchScreenContent(
             ActivePopover.COLOR -> {
                 SketchColorPanel(
                     selectedColor, previousColor, preferences.recentColors,
-                    userPalettes, paletteActions, deletedPalette != null,
+                    userPalettes, paletteActions, canRestorePalette,
                     onPreview = { argb ->
                         pickedFlatSwatch.value = null
                         selectedColor = argb
@@ -2605,208 +2316,51 @@ private fun SketchScreenContent(
 
         // Axes de symétrie et guides de perspective en surimpression (hors document)
         if (!isFreeSketch) {
-            SymmetryOverlay(
+            SketchCanvasAids(
                 display = display,
-                transform = currentViewTransform,
-                canvasW = canvasView.canvasWidthPx,
-                canvasH = canvasView.canvasHeightPx,
-                onCenterChange = { x, y ->
-                    updateDisplay(controller.display.copy(centerX = x, centerY = y))
-                },
+                currentViewTransform = currentViewTransform,
+                canvasView = canvasView,
+                updateDisplay = { updateDisplay(it) },
+                controller = controller,
+                traceBitmapState = traceBitmapState,
+                traceOpacityState = traceOpacityState,
+                selection = selection,
+                shapeGuideState = shapeGuideState,
+                perspectiveStateState = perspectiveStateState,
+                guidesXState = guidesXState,
+                guidesYState = guidesYState,
+                guidesEditingState = guidesEditingState,
+                setGuides = { xs, ys -> setGuides(xs, ys) },
+                workspaceModeState = workspaceModeState,
+                activePopoverState = activePopoverState,
+                historyOpenState = historyOpenState,
+                historyTickProvider = { historyTick },
+                liquifyActiveState = liquifyActiveState,
+                liquifySettingsState = liquifySettingsState,
+                phoneBarInset = phoneBarInset,
             )
-            TraceOverlay(
-                bitmap = traceBitmap,
-                opacity = traceOpacity,
-                transform = currentViewTransform,
-                mirror = display.mirror,
-                canvasW = canvasView.canvasWidthPx,
-                canvasH = canvasView.canvasHeightPx,
+            SketchGradientOverlay(
+                gradientTypeState = gradientTypeState,
+                gradientUseSecondColor = gradientUseSecondColor,
+                preferences = preferences,
+                selectedColorState = selectedColorState,
+                display = display,
+                phoneBarInset = phoneBarInset,
+                canvasView = canvasView,
+                currentViewTransform = currentViewTransform,
+                controller = controller,
             )
-            // Le Carnet ne compose l'hôte que si une aide déjà active (sélection, règle, perspective, repères) doit rester visible.
-            val atelierAidsInUse = selection.active || selection.transforming || selection.model.hasSelection ||
-                shapeGuide.type != 0 || perspectiveState.vpCount > 0 || guidesX.isNotEmpty() || guidesY.isNotEmpty()
-            if (workspaceMode == WorkspaceMode.ATELIER || atelierAidsInUse) {
-                AtelierOverlayHost(
-                    controller = controller,
-                    selection = selection,
-                    popoverOpen = activePopover == ActivePopover.ATELIER,
-                    historyOpen = historyOpen,
-                    historyTickProvider = { historyTick },
-                    perspectiveState = perspectiveState,
-                    onPerspectiveChange = { perspectiveState = it },
-                    shapeGuide = shapeGuide,
-                    onShapeGuideChange = { shapeGuide = it },
-                    guidesX = guidesX,
-                    guidesY = guidesY,
-                    guidesEditing = guidesEditing,
-                    onGuidesChange = { xs, ys -> setGuides(xs, ys) },
-                    viewTransform = currentViewTransform,
-                    display = display,
-                    canvasWidthPx = canvasView.canvasWidthPx,
-                    canvasHeightPx = canvasView.canvasHeightPx,
-                )
-            }
-            if (liquifyActive) {
-                LiquifyOverlay(
-                    controller = controller,
-                    settings = liquifySettings,
-                    onSettings = { liquifySettings = it },
-                    transform = currentViewTransform,
-                    mirror = display.mirror,
-                    bottomInset = phoneBarInset,
-                    onClose = { liquifyActive = false },
-                )
-            }
-            val gType = gradientType
-            if (gType != null) {
-                val gEndColor = if (gradientUseSecondColor) {
-                    preferences.recentColors.getOrElse(1) { 0xFFFFFFFF.toInt() }
-                } else {
-                    0x00000000
-                }
-                var dragStart by remember(gType) { mutableStateOf<Offset?>(null) }
-                var dragEnd by remember(gType) { mutableStateOf<Offset?>(null) }
-                var activeHandle by remember { mutableStateOf(-1) }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(gType, selectedColor, gEndColor, display.mirror) {
-                            detectDragGestures(
-                                onDragStart = { pos ->
-                                    val s = dragStart
-                                    val e = dragEnd
-                                    if (s != null && e != null) {
-                                        val hitR = 40.dp.toPx()
-                                        activeHandle = when {
-                                            (pos - s).getDistance() <= hitR -> 0
-                                            (pos - e).getDistance() <= hitR -> 1
-                                            else -> 2
-                                        }
-                                    } else {
-                                        activeHandle = 2
-                                    }
-                                    if (activeHandle == 2) {
-                                        dragStart = pos
-                                        dragEnd = pos
-                                    }
-                                },
-                                onDrag = { change, _ ->
-                                    change.consume()
-                                    when (activeHandle) {
-                                        0 -> dragStart = change.position
-                                        else -> dragEnd = change.position
-                                    }
-                                },
-                                onDragEnd = { activeHandle = -1 },
-                                onDragCancel = { activeHandle = -1 },
-                            )
-                        },
-                ) {
-                    val s = dragStart
-                    val e = dragEnd
-                    if (s != null && e != null) {
-                        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                            val previewColors = listOf(
-                                Color(selectedColor).copy(alpha = 0.45f),
-                                Color(gEndColor).copy(alpha = if (gradientUseSecondColor) 0.45f else 0f),
-                            )
-                            val dist = (e - s).getDistance().coerceAtLeast(1f)
-                            val brush = if (gType == 0) {
-                                ComposeBrush.linearGradient(previewColors, start = s, end = e)
-                            } else {
-                                ComposeBrush.radialGradient(previewColors, center = s, radius = dist)
-                            }
-                            drawRect(brush = brush)
-                            drawLine(Color(0xCCFFD580), s, e, strokeWidth = 2.dp.toPx())
-                            drawCircle(Color(selectedColor), radius = 10.dp.toPx(), center = s)
-                            drawCircle(Color.White, radius = 10.dp.toPx(), center = s, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
-                            drawCircle(Color(gEndColor), radius = 10.dp.toPx(), center = e)
-                            drawCircle(Color(0xCCFFD580), radius = 10.dp.toPx(), center = e, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
-                        }
-                    }
-                    Surface(
-                        color = EsquisseColors.StudioFloatingBg,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .padding(start = 12.dp, end = 12.dp, bottom = 16.dp + phoneBarInset)
-                            .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(16.dp)),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        ) {
-                            Text(
-                                stringResource(R.string.gradient_hint),
-                                color = EsquisseColors.StudioMutedLight,
-                                fontSize = 12.sp,
-                            )
-                            TextButton(onClick = { gradientType = null }) {
-                                Text(stringResource(R.string.action_cancel), color = EsquisseColors.StudioMutedLight)
-                            }
-                            TextButton(
-                                enabled = s != null && e != null && (e - s).getDistance() > 2f,
-                                onClick = {
-                                    if (s != null && e != null) {
-                                        val sx0 = if (display.mirror) canvasView.width - s.x else s.x
-                                        val sx1 = if (display.mirror) canvasView.width - e.x else e.x
-                                        val c0 = currentViewTransform.screenToCanvas(sx0, s.y)
-                                        val c1 = currentViewTransform.screenToCanvas(sx1, e.y)
-                                        controller.fillGradient(c0.x, c0.y, c1.x, c1.y, selectedColor, gEndColor, gType)
-                                    }
-                                    gradientType = null
-                                },
-                            ) {
-                                Text(stringResource(R.string.xf_apply), color = EsquisseColors.StudioAccent)
-                            }
-                        }
-                    }
-                }
-            }
         }
 
-        if (strokePickerOpen && !isFreeSketch) {
-            val tolerance = with(LocalDensity.current) { 5.dp.toPx() } / currentViewTransform.zoom
-            Box(
-                modifier = Modifier.fillMaxSize().pointerInput(currentViewTransform, display.mirror, tolerance, controller.activeLayerId) {
-                    detectTapGestures { point ->
-                        val sx = if (display.mirror) size.width - point.x else point.x
-                        val hit = currentViewTransform.screenToCanvas(sx, point.y)
-                        val layerId = controller.activeLayerId
-                        controller.findStroke(hit.x, hit.y, tolerance) { step ->
-                            if (strokePickerOpen && controller.activeLayerId == layerId) {
-                                strokeTarget = StrokeRemovalTarget(hit.x, hit.y, tolerance, step, layerId)
-                            }
-                        }
-                    }
-                },
-            )
-            Surface(
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp).padding(bottom = phoneBarInset),
-                color = EsquisseColors.StudioFloatingBg,
-                shape = RoundedCornerShape(14.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp)) {
-                    Text(
-                        stringResource(
-                            when (val step = strokeTarget?.step) {
-                                null -> R.string.stroke_picker_hint
-                                EsquisseConstants.ES_ERR_UNSUPPORTED -> R.string.stroke_picker_blocked
-                                else -> if (step <= 0) R.string.stroke_picker_no_match else R.string.stroke_picker_hint
-                            },
-                        ),
-                        color = EsquisseColors.StudioPaperDefault,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    TextButton(onClick = {
-                        strokePickerOpen = false
-                        strokeTarget = null
-                    }) { Text(stringResource(R.string.sel_done)) }
-                }
-            }
-        }
+        SketchStrokePickerOverlay(
+            strokePickerOpenState = strokePickerOpenState,
+            strokeTargetState = strokeTargetState,
+            isFreeSketch = isFreeSketch,
+            currentViewTransform = currentViewTransform,
+            display = display,
+            controller = controller,
+            phoneBarInset = phoneBarInset,
+        )
 
         if (textTool.active) {
             TextPlacementOverlay(
@@ -2844,42 +2398,22 @@ private fun SketchScreenContent(
                 .background(EsquisseColors.StudioFloatingBg),
         )
 
-        // Image de référence flottante : au-dessus de la toile, sous les barres et les popovers.
-        val refState = referenceState
-        if (refState != null) {
-            ReferenceOverlay(
-                bitmap = referenceBitmap,
-                state = refState,
-                screenW = rootSize.width.toFloat(),
-                screenH = rootSize.height.toFloat(),
-                drawingFade = { chromeFade.alpha.value },
-                onCommit = { s ->
-                    referenceState = s
-                    persistReference(s)
-                },
-                onColorPicked = { x, y, fallback ->
-                    val dir = feuillet.dir
-                    val revision = referenceRevision
-                    scope.launch {
-                        val argb = withContext(Dispatchers.IO) {
-                            fr.pilmil.esquisse.reference.ReferenceImageStore.sampleColor(dir, x, y)
-                        } ?: fallback
-                        if (referenceRevision == revision && referenceState != null) {
-                            previousColor = selectedColor
-                            selectedColor = argb
-                            isEraserSelected = false
-                            callbacks.onCommitColor(argb)
-                            haptic.pulseClick()
-                        }
-                    }
-                },
-                onClose = {
-                    referenceRemoved = refState
-                    referenceState = null
-                    persistReference(null)
-                },
-            )
-        }
+        SketchReferenceWindow(
+            referenceStateState = referenceStateState,
+            referenceBitmapState = referenceBitmapState,
+            referenceRevisionState = referenceRevisionState,
+            referenceRemovedState = referenceRemovedState,
+            rootSizeState = rootSizeState,
+            chromeFade = chromeFade,
+            persistReference = { persistReference(it) },
+            feuillet = feuillet,
+            scope = scope,
+            previousColorState = previousColorState,
+            selectedColorState = selectedColorState,
+            isEraserSelectedState = isEraserSelectedState,
+            callbacks = callbacks,
+            haptic = haptic,
+        )
 
         // Interface normale (masquée pendant le mode Croquis libre et le plein écran)
         if (!isFreeSketch && !fullScreenMode) {
@@ -2939,243 +2473,54 @@ private fun SketchScreenContent(
                             )
                         }
                     } else {
-                        // Pilule supérieure complète (`specs/design-system.md` §2)
-                        Surface(
-                            color = EsquisseColors.StudioFloatingBg,
-                            shape = RoundedCornerShape(24.dp),
-                            modifier = Modifier.onSizeChanged { toolbarHeightPx = it.height }.border(
-                                1.dp,
-                                EsquisseColors.StudioBorder,
-                                RoundedCornerShape(24.dp),
-                            ),
-                        ) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(PilmilSpacing.xs, Alignment.CenterHorizontally),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            ) {
-                                IconButton(
-                                    onClick = { exitToGallery() },
-                                    enabled = !isExiting,
-                                    modifier = Modifier.size(48.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = stringResource(R.string.action_back_gallery),
-                                        tint = EsquisseColors.StudioPaperDefault,
-                                    )
-                                }
-
-                                // Enregistrement automatique : visible, et forçable d'un appui
-                                val msgSaved = stringResource(R.string.fb_saved)
-                                SaveIndicator(
-                                    changeTick = { historyTick },
-                                    onSaveNow = {
-                                        canvasView.checkpoint()
-                                        haptic.confirm()
-                                        feedback.show(msgSaved, FeedbackKind.SUCCESS)
-                                    },
-                                    contentDescription = stringResource(R.string.save_indicator_cd),
-                                )
-
-                                // Changer d’outil laisse la toile libre. Retoucher l’outil actif ouvre ses options.
-                                ToolButton(
-                                    selected = !isEraserSelected,
-                                    contentDescription = stringResource(R.string.tool_brushes_menu),
-                                    drawingTool = true,
-                                    onClick = {
-                                        selectDrawingTool(useEraser = false)
-                                        haptic.pulseClick()
-                                    },
-                                ) { tint ->
-                                    ToolIcon(brushId = activeBrush, tint = tint)
-                                }
-
-                                ToolButton(
-                                    selected = isEraserSelected,
-                                    contentDescription = stringResource(R.string.tool_eraser),
-                                    drawingTool = true,
-                                    onClick = {
-                                        selectDrawingTool(useEraser = true)
-                                        haptic.pulseClick()
-                                    },
-                                ) { tint ->
-                                    ToolIcon(brushId = EsquisseConstants.BRUSH_ERASER, tint = tint)
-                                }
-
-                                // Couleur active (tap = panneau, glisser = dépôt de couleur)
-                                val colorDesc = stringResource(R.string.color_swatch)
-                                val swatchOriginTablet = remember { arrayOf(Offset.Zero) }
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .onGloballyPositioned { swatchOriginTablet[0] = it.positionInRoot() }
-                                        .colorDropSwatchGesture(
-                                            originProvider = { swatchOriginTablet[0] },
-                                            enabledProvider = { colorDropAllowed },
-                                            onTap = {
-                                                activePopover = if (activePopover == ActivePopover.COLOR) {
-                                                    ActivePopover.NONE
-                                                } else {
-                                                    ActivePopover.COLOR
-                                                }
-                                                haptic.pulseClick()
-                                            },
-                                            onDragStart = { rx, ry -> startColorDrop(rx, ry) },
-                                            onDragMove = { rx, ry, dens ->
-                                                moveColorDrop(rx, ry, dens)
-                                            },
-                                            onDragEnd = { finishColorDrop() },
-                                            onDragCancel = { cancelColorDrop() },
-                                        )
-                                        .semantics {
-                                            role = Role.Button
-                                            contentDescription = colorDesc
-                                        },
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(selectedColor))
-                                            .border(
-                                                width = if (activePopover == ActivePopover.COLOR) 2.5.dp else 1.5.dp,
-                                                color = if (activePopover == ActivePopover.COLOR) {
-                                                    EsquisseColors.StudioAccent
-                                                } else {
-                                                    EsquisseColors.StudioPaperDefault
-                                                },
-                                                shape = CircleShape,
-                                            ),
-                                    )
-                                }
-
-                                // Annuler / Rétablir
-                                IconButton(
-                                    onClick = { canvasView.undo() },
-                                    enabled = canUndo,
-                                    modifier = Modifier.size(48.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.Undo,
-                                        contentDescription = stringResource(R.string.action_undo),
-                                        tint = if (canUndo) EsquisseColors.StudioPaperDefault else EsquisseColors.StudioDimmed,
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { canvasView.redo() },
-                                    enabled = canRedo,
-                                    modifier = Modifier.size(48.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.Redo,
-                                        contentDescription = stringResource(R.string.action_redo),
-                                        tint = if (canRedo) EsquisseColors.StudioPaperDefault else EsquisseColors.StudioDimmed,
-                                    )
-                                }
-
-                                // Outils : tous les outils au même endroit (retour d'essai : « avoir un menu outil »)
-                                ToolButton(
-                                    selected = activePopover == ActivePopover.TOOLS,
-                                    contentDescription = stringResource(R.string.tools_menu_title),
-                                    onClick = {
-                                        activePopover = if (activePopover == ActivePopover.TOOLS) ActivePopover.NONE else ActivePopover.TOOLS
-                                        haptic.pulseClick()
-                                    },
-                                ) { tint ->
-                                    Icon(imageVector = Icons.Default.Apps, contentDescription = null, tint = tint)
-                                }
-
-                                // Atelier (appui long = QuickMenu)
-                                ToolButton(
-                                    selected = workspaceMode == WorkspaceMode.ATELIER && activePopover == ActivePopover.ATELIER,
-                                    contentDescription = stringResource(R.string.atelier_button_cd),
-                                    label = stringResource(R.string.atelier_workspace_label),
-                                    onClick = {
-                                        openAtelierPanel()
-                                        haptic.pulseClick()
-                                    },
-                                    onLongClick = {
-                                        activePopover = ActivePopover.NONE
-                                        quickMenuOpen = true
-                                        haptic.pulseClick()
-                                    },
-                                ) { tint ->
-                                    Icon(
-                                        imageVector = Icons.Default.Tune,
-                                        contentDescription = null,
-                                        tint = tint,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (badgeVisible) {
-                        Spacer(modifier = Modifier.height(PilmilSpacing.sm))
-                        SelectionBadge(onClear = { selection.deselect() })
-                    }
-                    val tree = controller.variantTree
-                    val currentNode = tree.firstOrNull { it.entry.meta.id == feuillet.meta.id }
-                    val showVariantBranch = !isFreeSketch && tree.size > 1 && currentNode != null
-                    val variantTipVisible = showVariantBranch &&
-                        currentNode!!.entry.meta.isVariant &&
-                        TIP_VARIANT !in preferences.seenTips
-                    if (showVariantBranch) {
-                        Spacer(modifier = Modifier.height(PilmilSpacing.sm))
-                        VariantChip(
-                            label = branchLabel(currentNode!!.entry),
-                            count = tree.size - 1,
-                            onClick = { variantsOpen = !variantsOpen; historyOpen = false },
-                        )
-                        if (variantTipVisible) {
-                            Spacer(modifier = Modifier.height(PilmilSpacing.xs))
-                            TipBubble(
-                                text = stringResource(R.string.tip_variant_arrival),
-                                onDismiss = { callbacks.onMarkTipSeen(TIP_VARIANT) },
-                                modifier = Modifier.widthIn(max = 460.dp),
-                            )
-                        }
-                    }
-                    val canShowSliderTip = !phone && onboardingState.step == OnboardingStep.COMPLETED &&
-                        !variantTipVisible &&
-                        !badgeVisible &&
-                        traceSheetId == null &&
-                        !guidesEditing &&
-                        TIP_SLIDER_DOCK !in preferences.seenTips &&
-                        preferences.sliderDock == null
-                    if (canShowSliderTip) {
-                        Spacer(modifier = Modifier.height(PilmilSpacing.sm))
-                        TipBubble(
-                            text = stringResource(R.string.tip_slider_dock),
-                            onDismiss = { callbacks.onMarkTipSeen(TIP_SLIDER_DOCK) },
-                            modifier = Modifier.widthIn(max = 460.dp),
+                        SketchToolPill(
+                            exitToGallery = { exitToGallery() },
+                            isExitingState = isExitingState,
+                            toolbarHeightPxState = toolbarHeightPxState,
+                            historyTickProvider = { historyTick },
+                            canvasView = canvasView,
+                            haptic = haptic,
+                            feedback = feedback,
+                            activeBrushState = activeBrushState,
+                            isEraserSelectedState = isEraserSelectedState,
+                            selectDrawingTool = { selectDrawingTool(it) },
+                            selectedColorState = selectedColorState,
+                            activePopoverState = activePopoverState,
+                            colorDropAllowed = colorDropAllowed,
+                            startColorDrop = { x, y -> startColorDrop(x, y) },
+                            moveColorDrop = { x, y, d -> moveColorDrop(x, y, d) },
+                            finishColorDrop = { finishColorDrop() },
+                            cancelColorDrop = { cancelColorDrop() },
+                            canUndoState = canUndoState,
+                            canRedoState = canRedoState,
+                            workspaceModeState = workspaceModeState,
+                            openAtelierPanel = { openAtelierPanel() },
+                            quickMenuOpenState = quickMenuOpenState,
                         )
                     }
-                    if (!isFreeSketch && traceSheetId != null) {
-                        Spacer(modifier = Modifier.height(PilmilSpacing.sm))
-                        TracePill(
-                            title = traceTitle,
-                            opacity = traceOpacity,
-                            onOpacity = { traceOpacity = it },
-                            onOpacityDone = { saveTrace() },
-                            onClose = {
-                                traceSheetId = null
-                                saveTrace()
-                            },
-                        )
-                    }
-                    if (!isFreeSketch && guidesEditing) {
-                        Spacer(modifier = Modifier.height(PilmilSpacing.sm))
-                        GuidesPill(
-                            onAddVertical = { setGuides(guidesX + canvasView.canvasWidthPx / 2f, guidesY) },
-                            onAddHorizontal = { setGuides(guidesX, guidesY + canvasView.canvasHeightPx / 2f) },
-                            onClear = { setGuides(emptyList(), emptyList()) },
-                            onDone = { guidesEditing = false },
-                        )
-                    }
+
+                    SketchTopBanners(
+                        badgeVisible = badgeVisible,
+                        selection = selection,
+                        controller = controller,
+                        feuillet = feuillet,
+                        isFreeSketch = isFreeSketch,
+                        preferences = preferences,
+                        variantsOpenState = variantsOpenState,
+                        historyOpenState = historyOpenState,
+                        callbacks = callbacks,
+                        phone = phone,
+                        onboardingState = onboardingState,
+                        traceSheetIdState = traceSheetIdState,
+                        traceTitleState = traceTitleState,
+                        traceOpacityState = traceOpacityState,
+                        saveTrace = { saveTrace() },
+                        guidesEditingState = guidesEditingState,
+                        guidesXState = guidesXState,
+                        guidesYState = guidesYState,
+                        setGuides = { xs, ys -> setGuides(xs, ys) },
+                        canvasView = canvasView,
+                    )
 
                     // Popovers ancrés sous la pilule (tablette)
                     if (!phone) AnimatedContent(
@@ -3193,186 +2538,44 @@ private fun SketchScreenContent(
                         PopoverContent(popover)
                     }
 
-                    val editorTarget = brushEditorTarget
-                    if (editorTarget != null) {
-                        val source = (editorTarget as? BrushEditorTarget.Edit)?.source
-                        val create = editorTarget as? BrushEditorTarget.CreateCustom
-                        val baseId = when (source) {
-                            is BrushEditSource.Essential -> source.presetId
-                            is BrushEditSource.Extended -> source.preset.basePresetId
-                            is BrushEditSource.Custom -> source.brush.basePresetId
-                            null -> create?.base?.id ?: activeBrush
-                        }
-                        val initAdj = when (source) {
-                            is BrushEditSource.Essential -> localBrushAdjustments[source.presetId] ?: BrushAdjustment()
-                            is BrushEditSource.Extended -> source.preset.adjustment
-                            is BrushEditSource.Custom -> source.brush.adjustment
-                            null -> create?.initial ?: BrushAdjustment()
-                        }
-                        val extendedName = (source as? BrushEditSource.Extended)?.let { stringResource(it.preset.nameRes) }
-                        val saveCustom: (CustomBrush, Boolean) -> Unit = { brush, select ->
-                            val updated = customBrushStore.addOrUpdate(brush)
-                            if (updated == null) {
-                                showToast(msgLimitReached)
-                            } else {
-                                customBrushes = updated
-                                if (select) {
-                                    activeCustomBrushId = brush.id
-                                    activeExtendedBrushId = null
-                                    activeBrush = brush.basePresetId
-                                    brush.sizePx?.let { radiusPx = it }
-                                    brush.opacity?.let { opacity = it }
-                                    isEraserSelected = false
-                                    activePopover = ActivePopover.NONE
-                                }
-                            }
-                        }
-                        BrushEditorDialog(
-                            base = getBrushDescriptor(baseId),
-                            initialAdjustment = initAdj,
-                            isCreateOrRename = source !is BrushEditSource.Essential,
-                            initialName = when (source) {
-                                is BrushEditSource.Custom -> source.brush.name
-                                is BrushEditSource.Extended -> extendedName.orEmpty()
-                                else -> create?.suggestedName.orEmpty()
-                            },
-                            previewColorArgb = selectedColor,
-                            onDismiss = { brushEditorTarget = null },
-                            copyOf = extendedName,
-                            onConfirm = { newName, adj ->
-                                if (source == null) {
-                                    saveCustom(
-                                        CustomBrush(
-                                            id = UUID.randomUUID().toString(),
-                                            name = newName,
-                                            basePresetId = baseId,
-                                            adjustment = adj,
-                                            sizePx = radiusPx,
-                                            opacity = opacity,
-                                        ),
-                                        true,
-                                    )
-                                } else {
-                                    // Une brosse livrée n'est jamais remplacée : l'Atelier donne une brosse personnelle.
-                                    when (val result = BrushCatalog.resolveEdit(source, adj, newName)) {
-                                        is BrushEditResult.AdjustEssential -> {
-                                            if (result.adjustment.isDefault) {
-                                                localBrushAdjustments.remove(result.presetId)
-                                            } else {
-                                                localBrushAdjustments[result.presetId] = result.adjustment
-                                            }
-                                            callbacks.onBrushAdjustmentChange(result.presetId, result.adjustment)
-                                        }
-                                        is BrushEditResult.SaveCustom ->
-                                            saveCustom(result.brush, source is BrushEditSource.Extended)
-                                    }
-                                }
-                                brushEditorTarget = null
-                            },
-                        )
-                    }
+                    SketchBrushEditor(
+                        brushEditorTargetState = brushEditorTargetState,
+                        activeBrushState = activeBrushState,
+                        activeCustomBrushIdState = activeCustomBrushIdState,
+                        activeExtendedBrushIdState = activeExtendedBrushIdState,
+                        isEraserSelectedState = isEraserSelectedState,
+                        activePopoverState = activePopoverState,
+                        radiusPxState = radiusPxState,
+                        opacityState = opacityState,
+                        selectedColorState = selectedColorState,
+                        customBrushesState = customBrushesState,
+                        localBrushAdjustments = localBrushAdjustments,
+                        customBrushStore = customBrushStore,
+                        msgLimitReached = msgLimitReached,
+                        showToast = { showToast(it) },
+                        callbacks = callbacks,
+                    )
 
-                    // Pastilles du bac à sable (étape 2 de l'onboarding ou Aide → Gestes)
-                    if (onboardingState.step == OnboardingStep.SANDBOX && activePopover == ActivePopover.NONE) {
-                        Spacer(modifier = Modifier.height(PilmilSpacing.sm))
-                        SandboxPillsOverlay(
-                            state = onboardingState,
-                            onFinish = callbacks.onFinishSandbox,
-                            onToggleHelp = { showOnboardingTips = !showOnboardingTips },
-                        )
-                        if (showOnboardingTips) {
-                            val tipSliderEdge = PanelDock.decode(preferences.sliderDock)?.edge ?: if (
-                                preferences.handedness == Handedness.RIGHT_HANDED
-                            ) {
-                                DockEdge.LEFT
-                            } else {
-                                DockEdge.RIGHT
-                            }
-                            Spacer(modifier = Modifier.height(PilmilSpacing.xs))
-                            OnboardingTooltipsCard(
-                                tipIndex = onboardingTipIndex,
-                                onNext = { onboardingTipIndex = (onboardingTipIndex + 1).coerceAtMost(3) },
-                                onDismiss = { showOnboardingTips = false },
-                                onOpenGuide = { showGuideDialog = true },
-                                modifier = Modifier.padding(
-                                    start = if (tipSliderEdge == DockEdge.LEFT) 64.dp else 12.dp,
-                                    end = if (tipSliderEdge == DockEdge.RIGHT) 64.dp else 12.dp,
-                                ),
-                            )
-                        }
-                    }
+                    SketchSandboxPills(
+                        onboardingState = onboardingState,
+                        activePopoverState = activePopoverState,
+                        callbacks = callbacks,
+                        showOnboardingTipsState = showOnboardingTipsState,
+                        onboardingTipIndexState = onboardingTipIndexState,
+                        showGuideDialogState = showGuideDialogState,
+                        preferences = preferences,
+                    )
                 }
 
                 if (!phone) {
-                    // Palette flottante ambidextre : bascule rapide gauche/droite, outil/gomme, taille, opacité et calque actif.
-                    val sliderDock = FloatingPaletteDock.resolve(preferences.sliderDock, preferences.handedness)
-                    val gripLabel = stringResource(R.string.slider_bar_move)
-                    val flipActionLabel = stringResource(R.string.palette_flip_side)
-                    val dockStateDesc = when (sliderDock.edge) {
-                        DockEdge.LEFT -> stringResource(R.string.palette_side_left)
-                        DockEdge.RIGHT -> stringResource(R.string.palette_side_right)
-                        DockEdge.TOP -> stringResource(R.string.palette_side_top)
-                        DockEdge.BOTTOM -> stringResource(R.string.palette_side_bottom)
-                    }
-                    val quickFlipSide: () -> Unit = {
-                        val flipped = FloatingPaletteDock.flipSide(sliderDock, preferences.handedness)
-                        haptic.snap()
-                        callbacks.onSliderDockChange(flipped.dock.encode(), flipped.handedness)
-                    }
-                    DockablePanel(
-                        dock = sliderDock,
-                        onDockChange = { d ->
-                            callbacks.onSliderDockChange(d.encode(), FloatingPaletteDock.handednessFor(d.edge))
-                        },
-                        onSnap = { haptic.snap() },
-                        topInset = toolbarHeight + 20.dp,
-                        modifier = Modifier
-                            .statusBarsPadding()
-                            .navigationBarsPadding()
-                            .chromeAlpha(chromeFade),
-                    ) { horizontal, grip ->
-                        Surface(
-                            color = EsquisseColors.StudioFloatingBg,
-                            shape = RoundedCornerShape(18.dp),
-                            modifier = Modifier.border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(18.dp)),
-                        ) {
-                            if (horizontal) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .horizontalScroll(rememberScrollState())
-                                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                                ) {
-                                    DockGrip(
-                                        horizontal = true,
-                                        grip = grip,
-                                        description = gripLabel,
-                                        onQuickFlip = quickFlipSide,
-                                        flipActionLabel = flipActionLabel,
-                                        stateDescriptionText = dockStateDesc,
-                                    )
-                                    SliderBarContent(horizontal = true)
-                                }
-                            } else {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier
-                                        .verticalScroll(rememberScrollState())
-                                        .padding(vertical = 4.dp, horizontal = 4.dp),
-                                ) {
-                                    DockGrip(
-                                        horizontal = false,
-                                        grip = grip,
-                                        description = gripLabel,
-                                        onQuickFlip = quickFlipSide,
-                                        flipActionLabel = flipActionLabel,
-                                        stateDescriptionText = dockStateDesc,
-                                    )
-                                    SliderBarContent(horizontal = false)
-                                }
-                            }
-                        }
-                    }
+                    SketchSliderDock(
+                        preferences = preferences,
+                        haptic = haptic,
+                        callbacks = callbacks,
+                        toolbarHeight = toolbarHeight,
+                        chromeFade = chromeFade,
+                        sliderBar = { SliderBarContent(it) },
+                    )
                 }
 
                 // Bulle d'aperçu en direct (taille au zoom courant + opacité) pendant le glissement d'un curseur
@@ -3394,233 +2597,44 @@ private fun SketchScreenContent(
             }
 
             if (phoneBarVisible) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(start = 8.dp, end = 8.dp, bottom = 4.dp)
-                        .chromeAlpha(chromeFade),
-                ) {
-                    AnimatedVisibility(visible = slidersOpen, enter = fadeIn(tween(120)), exit = fadeOut(tween(120))) {
-                        PhoneSliderPanel(
-                            sizePx = radiusPx,
-                            opacity = opacity,
-                            minSizePx = currentDescriptor.minSizePx,
-                            maxSizePx = currentDescriptor.maxSizePx,
-                            onSizeChange = { radiusPx = it },
-                            onOpacityChange = { opacity = it },
-                            onSizeDragActive = { sizeDragging = it },
-                            onOpacityDragActive = { opacityDragging = it },
-                            sizePresets = preferences.sizePresetsPx,
-                            onSavePreset = {
-                                callbacks.onSizePresetsChange(
-                                    SizePresets.addPreset(preferences.sizePresetsPx, radiusPx),
-                                )
-                                haptic.tick()
-                            },
-                            onRemovePreset = { px ->
-                                callbacks.onSizePresetsChange(
-                                    SizePresets.removePreset(preferences.sizePresetsPx, px),
-                                )
-                                haptic.tick()
-                            },
-                        )
-                    }
-                    PhoneBottomBar {
-                        PhoneBarButton(
-                            stringResource(R.string.tool_brushes_menu),
-                            onClick = {
-                                slidersOpen = false
-                                selectDrawingTool(useEraser = false)
-                                haptic.pulseClick()
-                            },
-                            selected = !isEraserSelected,
-                        ) { tint -> ToolIcon(brushId = activeBrush, tint = tint) }
-                        PhoneBarButton(
-                            stringResource(R.string.tool_eraser),
-                            onClick = {
-                                slidersOpen = false
-                                selectDrawingTool(useEraser = true)
-                                haptic.pulseClick()
-                            },
-                            selected = isEraserSelected,
-                        ) { tint -> ToolIcon(brushId = EsquisseConstants.BRUSH_ERASER, tint = tint) }
-                        val phoneSwatchDesc = stringResource(R.string.color_swatch)
-                        val phoneSwatchState = stringResource(R.string.color_hex, colorHex(selectedColor))
-                        val swatchOriginPhone = remember { arrayOf(Offset.Zero) }
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                .clip(CircleShape)
-                                .onGloballyPositioned { swatchOriginPhone[0] = it.positionInRoot() }
-                                .colorDropSwatchGesture(
-                                    originProvider = { swatchOriginPhone[0] },
-                                    enabledProvider = { colorDropAllowed },
-                                    onTap = {
-                                        slidersOpen = false
-                                        activePopover = if (activePopover == ActivePopover.COLOR) ActivePopover.NONE else ActivePopover.COLOR
-                                        haptic.pulseClick()
-                                    },
-                                    onDragStart = { rx, ry ->
-                                        slidersOpen = false
-                                        startColorDrop(rx, ry)
-                                    },
-                                    onDragMove = { rx, ry, dens ->
-                                        moveColorDrop(rx, ry, dens)
-                                    },
-                                    onDragEnd = { finishColorDrop() },
-                                    onDragCancel = { cancelColorDrop() },
-                                )
-                                .semantics {
-                                    role = Role.Button
-                                    contentDescription = phoneSwatchDesc
-                                    stateDescription = phoneSwatchState
-                                },
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(selectedColor))
-                                    .border(1.5.dp, EsquisseColors.StudioPaperDefault, CircleShape),
-                            )
-                        }
-                        PhoneSizeChip(
-                            sizePx = radiusPx,
-                            opacity = opacity,
-                            minSizePx = currentDescriptor.minSizePx,
-                            maxSizePx = currentDescriptor.maxSizePx,
-                            open = slidersOpen,
-                            onToggle = {
-                                activePopover = ActivePopover.NONE
-                                slidersOpen = !slidersOpen
-                                haptic.pulseClick()
-                            },
-                            onSizeChange = { radiusPx = it },
-                            onOpacityChange = { opacity = it },
-                            onDragActive = { active ->
-                                sizeDragging = active
-                                slidersOpen = active
-                            },
-                        )
-                        PhoneBarButton(
-                            stringResource(R.string.tools_menu_title),
-                            onClick = {
-                                slidersOpen = false
-                                activePopover = if (activePopover == ActivePopover.TOOLS) ActivePopover.NONE else ActivePopover.TOOLS
-                                haptic.pulseClick()
-                            },
-                            selected = activePopover == ActivePopover.TOOLS,
-                        ) { tint -> Icon(Icons.Default.Apps, null, tint = tint, modifier = Modifier.size(20.dp)) }
-                    }
-                }
+                SketchPhoneControls(
+                    chromeFade = chromeFade,
+                    slidersOpenState = slidersOpenState,
+                    radiusPxState = radiusPxState,
+                    opacityState = opacityState,
+                    currentDescriptor = currentDescriptor,
+                    sizeDraggingState = sizeDraggingState,
+                    opacityDraggingState = opacityDraggingState,
+                    preferences = preferences,
+                    callbacks = callbacks,
+                    haptic = haptic,
+                    activeBrushState = activeBrushState,
+                    isEraserSelectedState = isEraserSelectedState,
+                    selectDrawingTool = { selectDrawingTool(it) },
+                    selectedColorState = selectedColorState,
+                    activePopoverState = activePopoverState,
+                    colorDropAllowed = colorDropAllowed,
+                    startColorDrop = { x, y -> startColorDrop(x, y) },
+                    moveColorDrop = { x, y, d -> moveColorDrop(x, y, d) },
+                    finishColorDrop = { finishColorDrop() },
+                    cancelColorDrop = { cancelColorDrop() },
+                )
             }
-            // Consigne d'amorce issue du dé (si ouverte avec une amorce)
-            promptBanner?.let { bannerText ->
-                if (!onboardingState.icebreakerActive && !selection.active) {
-                    Surface(
-                        color = EsquisseColors.StudioFloatingBg,
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .padding(bottom = 14.dp + phoneBarInset, start = 20.dp, end = 20.dp)
-                            .widthIn(max = 540.dp)
-                            .chromeAlpha(chromeFade)
-                            .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(18.dp)),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                        ) {
-                            Text(
-                                text = bannerText,
-                                color = EsquisseColors.StudioPaperDefault,
-                                fontSize = 12.sp,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            IconButton(
-                                onClick = { promptBanner = null },
-                                modifier = Modifier.size(48.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = stringResource(R.string.action_close),
-                                    tint = EsquisseColors.StudioMutedLight,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            SketchPromptBanner(
+                promptBannerState = promptBannerState,
+                onboardingState = onboardingState,
+                selection = selection,
+                phoneBarInset = phoneBarInset,
+                chromeFade = chromeFade,
+            )
         } else if (fullScreenMode && !isFreeSketch) {
-            Surface(
-                color = EsquisseColors.StudioFloatingBg.copy(alpha = 0.85f),
-                shape = CircleShape,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .safeDrawingPadding()
-                    .padding(top = 10.dp, end = 12.dp)
-                    .border(1.dp, EsquisseColors.StudioBorder, CircleShape),
-            ) {
-                IconButton(
-                    onClick = { fullScreenMode = false },
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.FullscreenExit,
-                        contentDescription = stringResource(R.string.ux_plaisir_fullscreen_exit),
-                        tint = EsquisseColors.StudioPaperDefault,
-                    )
-                }
-            }
+            SketchFullScreenExit(
+                fullScreenModeState = fullScreenModeState,
+            )
         } else {
-            // Badge discret du minuteur en mode Croquis libre
-            val remaining = freeSketchRemainingSec ?: 0
-            val mm = remaining / 60
-            val ss = remaining % 60
-            val timeFormatted = String.format(Locale.ROOT, "%02d:%02d", mm, ss)
-            Surface(
-                color = EsquisseColors.StationeryCard,
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .safeDrawingPadding()
-                    .padding(top = 12.dp, end = 14.dp)
-                    .border(1.dp, EsquisseColors.StationeryBorder, RoundedCornerShape(20.dp)),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                ) {
-                    Column {
-                        Text(
-                            text = stringResource(R.string.free_sketch_title),
-                            color = EsquisseColors.StationeryInk,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(timeFormatted, color = EsquisseColors.StationeryMuted, fontSize = 12.sp)
-                    }
-                    IconButton(
-                        onClick = { freeSketchRemainingSec = null },
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = stringResource(R.string.free_sketch_stop),
-                            tint = EsquisseColors.StationeryInk,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-            }
+            SketchFreeSketchBadge(
+                freeSketchRemainingSecState = freeSketchRemainingSecState,
+            )
         }
 
         // Loupe de la pipette
@@ -3649,173 +2663,60 @@ private fun SketchScreenContent(
             )
         }
 
-        // Frise d'historique escamotable
-        if (historyOpen && !isFreeSketch) {
-            HistoryStrip(
-                controller = controller,
-                onFork = { step -> historyOpen = false; controller.createVariant(step, scope) },
-                onExportRange = { startStep, endStep ->
-                    historyOpen = false
-                    controller.exportTimelapse(scope, startStep, endStep)
-                },
-                onClose = { historyOpen = false },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 12.dp + phoneBarInset, start = 12.dp, end = 12.dp)
-                    .chromeAlpha(chromeFade),
-                showIntroTip = TIP_HISTORY !in preferences.seenTips,
-                onIntroTipSeen = { callbacks.onMarkTipSeen(TIP_HISTORY) },
-                onOpenVariants = {
-                    historyOpen = false
-                    controller.loadVariants(scope)
-                    variantsOpen = true
-                },
-                onMessage = { feedback.show(it) },
-                onStepTick = { haptic.tick() },
-            )
-        }
+        SketchTimePanels(
+            historyOpenState = historyOpenState,
+            isFreeSketch = isFreeSketch,
+            controller = controller,
+            scope = scope,
+            phoneBarInset = phoneBarInset,
+            chromeFade = chromeFade,
+            preferences = preferences,
+            callbacks = callbacks,
+            variantsOpenState = variantsOpenState,
+            feedback = feedback,
+            haptic = haptic,
+            feuillet = feuillet,
+            variantActions = variantActions,
+            animController = animController,
+            historyTickProvider = { historyTick },
+        )
 
-        // Panneau des variantes (branches)
-        if (variantsOpen && !isFreeSketch) {
-            VariantsPanel(
-                tree = controller.variantTree,
-                currentId = feuillet.meta.id,
-                actions = variantActions,
-                onBoardExport = controller::shareVariantBoard,
-                onClose = { variantsOpen = false },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 12.dp + phoneBarInset, start = 12.dp, end = 12.dp),
-            )
-        }
+        SketchTextToolBar(
+            textToolState = textToolState,
+            selectedColorState = selectedColorState,
+            controller = controller,
+            importedFontsState = importedFontsState,
+            fontNoticeState = fontNoticeState,
+            onImportFont = { fontPicker.launch(arrayOf("*/*")) },
+            phoneBarInset = phoneBarInset,
+        )
 
-        // Timeline d'animation image par image
-        if (animController.active && !isFreeSketch) {
-            AnimationStrip(
-                anim = animController,
-                changeTick = { historyTick },
-                onExportGif = {
-                    animController.exportGif(scope) { file, rc ->
-                        if (file != null) controller.offerExport(file, "image/gif")
-                        else controller.reportError(rc)
-                    }
-                },
-                onExportMp4 = {
-                    animController.exportMp4(scope) { file, rc ->
-                        if (file != null) controller.offerExport(file, "video/mp4")
-                        else controller.reportError(rc)
-                    }
-                },
-                onClose = { animController.close() },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 12.dp + phoneBarInset, start = 12.dp, end = 12.dp)
-                    .chromeAlpha(chromeFade),
-            )
-        }
+        SketchWorkspacePrototype(
+            context = context,
+            controller = controller,
+            preferences = preferences,
+            isFreeSketch = isFreeSketch,
+            activeBrushState = activeBrushState,
+            activeCustomBrushIdState = activeCustomBrushIdState,
+            activeExtendedBrushIdState = activeExtendedBrushIdState,
+            isEraserSelectedState = isEraserSelectedState,
+            selectedColorState = selectedColorState,
+            previousColorState = previousColorState,
+            callbacks = callbacks,
+            runQuickAction = { runQuickAction(it) },
+            activePopoverState = activePopoverState,
+        )
 
-        if (textTool.active) {
-            TextToolBar(
-                state = textTool,
-                onChange = { textTool = it },
-                onCancel = { textTool = textTool.copy(active = false, editingLayerId = -1, argb = null) },
-                onApply = {
-                    val tool = textTool
-                    when {
-                        tool.editingLayerId >= 0 ->
-                            controller.studio.updateTextLayer(tool.editingLayerId, tool.toLayerInfo(selectedColor))
-                        tool.editable -> controller.studio.addTextLayer(tool.toLayerInfo(selectedColor))
-                        else -> controller.renderText(
-                            fontAssetName = tool.fontId,
-                            text = tool.text,
-                            x = tool.canvasX,
-                            y = tool.canvasY,
-                            fontPx = tool.fontSizePx,
-                            argb = selectedColor,
-                            align = tool.align,
-                            angleDeg = tool.angleDeg,
-                            newLayer = tool.newLayer,
-                        )
-                    }
-                    textTool = textTool.copy(active = false, text = "", editingLayerId = -1, argb = null)
-                },
-                fonts = importedFonts,
-                fontNotice = fontNotice,
-                onImportFont = { fontPicker.launch(arrayOf("*/*")) },
-                onDeleteFont = { font ->
-                    controller.studio.deleteFont(font.id) {
-                        textTool = textTool.afterFontRemoved(font.id)
-                        controller.studio.listFonts { importedFonts = it }
-                    }
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 12.dp + phoneBarInset, start = 12.dp, end = 12.dp),
-            )
-        }
-
-        // Prototype du lot G : interrupteur lu ici (rarement modifié), hôte non composé quand il est éteint.
-        val workspaceStore = remember { WorkspaceLayoutStore(context) }
-        val workspaceProtoOn by workspaceStore.enabled.collectAsState(initial = false)
-        if (shouldComposeWorkspaceHost(workspaceProtoOn, isFreeSketch)) {
-            WorkspacePrototypeHost(
-                store = workspaceStore,
-                controller = controller,
-                handedness = preferences.handedness,
-                quickSlots = preferences.quickMenuSlots,
-                activeBrushProvider = { activeBrush },
-                colorProvider = { selectedColor },
-                previousColorProvider = { previousColor },
-                recentColors = preferences.recentColors,
-                onSelectBrush = { id ->
-                    activeCustomBrushId = null
-                    activeExtendedBrushId = null
-                    activeBrush = id
-                    isEraserSelected = false
-                },
-                onColorPreview = { argb ->
-                    selectedColor = argb
-                    isEraserSelected = false
-                },
-                onColorCommit = { argb ->
-                    if (argb != selectedColor) previousColor = selectedColor
-                    selectedColor = argb
-                    isEraserSelected = false
-                    callbacks.onCommitColor(argb)
-                },
-                onQuickAction = { act -> runQuickAction(act) },
-                hidePinned = activePopover != ActivePopover.NONE,
-            )
-        }
-
-        if (quickMenuOpen && !isFreeSketch) {
-            QuickMenuOverlay(
-                slots = preferences.quickMenuSlots,
-                showIntroTip = preferences.quickMenuTipEnabled && TIP_QUICK_MENU !in preferences.seenTips,
-                onIntroTipSeen = { callbacks.onMarkTipSeen(TIP_QUICK_MENU) },
-                onAction = { act -> runQuickAction(act) },
-                onSlotsChange = callbacks.onQuickMenuSlotsChange,
-                onDismiss = { quickMenuOpen = false },
-            )
-        }
-
-        // Barres d'actions de la sélection (en bas) : sélection ou transformation
-        if (!isFreeSketch && selection.active) {
-            val barModifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 12.dp + phoneBarInset, start = 12.dp, end = 12.dp)
-                .chromeAlpha(chromeFade)
-            if (selection.transforming) {
-                TransformBar(selection, barModifier)
-            } else {
-                SelectionBar(selection, barModifier)
-            }
-        }
+        SketchQuickMenuAndSelection(
+            quickMenuOpenState = quickMenuOpenState,
+            isFreeSketch = isFreeSketch,
+            preferences = preferences,
+            callbacks = callbacks,
+            runQuickAction = { runQuickAction(it) },
+            selection = selection,
+            phoneBarInset = phoneBarInset,
+            chromeFade = chromeFade,
+        )
 
         if (phone && !isFreeSketch) {
             // Au-dessus des barres du bas (sélection, historique). Dernier panneau montré : la feuille garde son contenu pendant sa sortie.
@@ -3836,112 +2737,46 @@ private fun SketchScreenContent(
             }
         }
 
-        // Référence fermée : message annulable quelques secondes.
-        val removedRef = referenceRemoved
-        if (removedRef != null) {
-            StatusPill(
-                text = stringResource(R.string.reference_removed),
-                actionLabel = stringResource(R.string.reference_undo),
-                onAction = {
-                    referenceRemoved = null
-                    referenceState = removedRef
-                    persistReference(removedRef)
-                },
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp + phoneBarInset),
-            )
-        }
+        SketchStatusPills(
+            referenceRemovedState = referenceRemovedState,
+            referenceStateState = referenceStateState,
+            persistReference = { persistReference(it) },
+            phoneBarInset = phoneBarInset,
+            controller = controller,
+            fillActiveState = fillActiveState,
+            isFreeSketch = isFreeSketch,
+            fillGap = fillGap,
+            statusTop = statusTop,
+            selection = selection,
+            selectionVersion = selectionVersion,
+            chromeFade = chromeFade,
+        )
 
-        // Travail en cours (importation, exports) ou outil de remplissage actif
-        if (controller.busyLabel != null || (fillActive && !isFreeSketch)) {
-            FillToolStatus(
-                controller, fillGap, { fillActive = false },
-                Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = statusTop),
-            )
-        } else if (selection.active && !selection.transforming && !isFreeSketch &&
-            selectionVersion >= 0 && !selection.model.hasSelection
-        ) {
-            StatusPill(
-                text = stringResource(
-                    when (selection.shape) {
-                        SelectionShape.LASSO -> R.string.sel_hint
-                        SelectionShape.RECT -> R.string.sel_hint_rect
-                        SelectionShape.ELLIPSE -> R.string.sel_hint_ellipse
-                        SelectionShape.WAND -> R.string.sel_hint_wand
-                    },
-                ),
-                actionLabel = null,
-                onAction = {},
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = statusTop).chromeAlpha(chromeFade),
-            )
-        }
+        SketchDialogs(
+            onboardingState = onboardingState,
+            callbacks = callbacks,
+            controller = controller,
+            scope = scope,
+            showAboutDialogState = showAboutDialogState,
+            showGuideDialogState = showGuideDialogState,
+            tracePickListState = tracePickListState,
+            startTrace = { startTrace(it) },
+        )
 
-        // Étape 3 d'onboarding : choix Feuille vierge vs Briser la glace
-        if (onboardingState.step == OnboardingStep.ICEBREAKER_CHOICE) {
-            EsquisseStationeryTheme {
-                IcebreakerChoiceOverlay(
-                    onChooseBlank = callbacks.onChooseBlankSheet,
-                    onChooseIcebreaker = callbacks.onChooseIcebreaker,
-                )
-            }
-        }
-
-        PendingArtworkExport(controller, scope)
-
-        if (showAboutDialog) {
-            EsquisseStationeryTheme { AboutDialog(onDismiss = { showAboutDialog = false }) }
-        }
-        if (showGuideDialog) {
-            UserGuideDialog(onDismiss = { showGuideDialog = false })
-        }
-        tracePickList?.let { list ->
-            TracePickerDialog(
-                sheets = list,
-                onPick = { e -> tracePickList = null; startTrace(e) },
-                onDismiss = { tracePickList = null },
-            )
-        }
-
-        if (controller.vectorEdit.active) {
-            VectorEditOverlay(
-                controller = controller,
-                viewTransform = currentViewTransform,
-                mirror = display.mirror,
-                viewWidthPx = rootSize.width.toFloat(),
-                activeColorArgb = selectedColor,
-                topPaddingDp = statusTop,
-                onDone = { controller.exitVectorEdit() },
-            )
-        } else if (!isFreeSketch && !fullScreenMode && !selection.transforming && !textTool.active &&
-            controller.layers.any { it.id == controller.activeLayerId && it.isVector }
-        ) {
-            Surface(
-                color = EsquisseColors.StudioFloatingBg,
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = phoneBarInset + 16.dp)
-                    .heightIn(min = 48.dp)
-                    .border(1.dp, EsquisseColors.StudioAccent, RoundedCornerShape(18.dp))
-                    .clip(RoundedCornerShape(18.dp))
-                    .clickable(role = Role.Button) {
-                        fillActive = false
-                        selection.finish()
-                        controller.enterVectorEdit(controller.activeLayerId)
-                    },
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.ux_vector_edit_short),
-                        color = EsquisseColors.StudioAccent,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
-        }
+        SketchVectorEdit(
+            controller = controller,
+            currentViewTransform = currentViewTransform,
+            display = display,
+            rootSizeState = rootSizeState,
+            selectedColorState = selectedColorState,
+            statusTop = statusTop,
+            isFreeSketch = isFreeSketch,
+            fullScreenModeState = fullScreenModeState,
+            selection = selection,
+            textToolState = textToolState,
+            phoneBarInset = phoneBarInset,
+            fillActiveState = fillActiveState,
+        )
 
         ColorDropOverlay(
             state = colorDropState,
@@ -3967,28 +2802,14 @@ private fun SketchScreenContent(
             onDismissAdjust = { closeColorDrop() },
         )
 
-        if (sizePresetsOpen) {
-            SizePresetsDialog(
-                currentSizePx = radiusPx,
-                presets = preferences.sizePresetsPx,
-                minSizePx = currentDescriptor.minSizePx,
-                maxSizePx = currentDescriptor.maxSizePx,
-                onSelect = { preset ->
-                    radiusPx = preset
-                    sizePresetsOpen = false
-                    haptic.tick()
-                },
-                onSaveCurrent = {
-                    callbacks.onSizePresetsChange(SizePresets.addPreset(preferences.sizePresetsPx, radiusPx))
-                    haptic.tick()
-                },
-                onRemove = { px ->
-                    callbacks.onSizePresetsChange(SizePresets.removePreset(preferences.sizePresetsPx, px))
-                    haptic.tick()
-                },
-                onDismiss = { sizePresetsOpen = false },
-            )
-        }
+        SketchSizePresets(
+            sizePresetsOpenState = sizePresetsOpenState,
+            radiusPxState = radiusPxState,
+            preferences = preferences,
+            currentDescriptor = currentDescriptor,
+            haptic = haptic,
+            callbacks = callbacks,
+        )
 
         QuickShapePulse(shapePulseX, shapePulseY, shapePulseNonce, Modifier.fillMaxSize())
 
@@ -4071,51 +2892,6 @@ private fun BrushPreviewBubble(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
             )
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ToolButton(
-    selected: Boolean,
-    contentDescription: String,
-    onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null,
-    label: String? = null,
-    drawingTool: Boolean = false,
-    icon: @Composable (tint: Color) -> Unit,
-) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .widthIn(min = 48.dp)
-            .clip(CircleShape)
-            .background(if (label != null) EsquisseColors.StudioFloatingElevated else Color.Transparent)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick,
-                role = Role.Button,
-            )
-            .then(if (drawingTool && selected) Modifier.border(2.dp, EsquisseColors.StudioAccent, CircleShape) else Modifier)
-            .semantics {
-                if (label == null) this.contentDescription = contentDescription
-                if (drawingTool) this.selected = selected
-            },
-    ) {
-        val tint = if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault
-        if (label == null) {
-            icon(tint)
-        } else {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            ) {
-                icon(tint)
-                Text(label, color = tint, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            }
         }
     }
 }
@@ -4261,10 +3037,10 @@ private fun ActivePopover.titleRes(): Int = when (this) {
 /** Délai pendant lequel une référence fermée peut être rétablie. */
 private const val REFERENCE_UNDO_MS = 4_000L
 
-private const val TIP_QUICK_MENU = "quick_menu_intro"
-private const val TIP_HISTORY = "history_intro"
-private const val TIP_VARIANT = "variant_arrival"
-private const val TIP_SLIDER_DOCK = "slider_dock"
+internal const val TIP_QUICK_MENU = "quick_menu_intro"
+internal const val TIP_HISTORY = "history_intro"
+internal const val TIP_VARIANT = "variant_arrival"
+internal const val TIP_SLIDER_DOCK = "slider_dock"
 private const val TRACE_MAX_SIDE = 1280
 
 @Composable
@@ -4311,100 +3087,11 @@ private fun StrokeRemovalDialog(
 private const val PREVIEW_BEFORE_SIDE = 223
 private const val PREVIEW_AFTER_SIDE = 224
 
-private data class StrokeRemovalTarget(val x: Float, val y: Float, val tolerance: Float, val step: Int, val layerId: Int)
-
-/**
- * Geste unifié sur la pastille couleur : tap court ouvre le panneau Couleur, glissement au-delà du
- * seuil lance ColorDrop sans conflit avec le tap.
- */
-@Composable
-private fun Modifier.colorDropSwatchGesture(
-    originProvider: () -> Offset,
-    enabledProvider: () -> Boolean,
-    onTap: () -> Unit,
-    onDragStart: (rootX: Float, rootY: Float) -> Unit,
-    onDragMove: (rootX: Float, rootY: Float, densityPx: Float) -> Unit,
-    onDragEnd: () -> Unit,
-    onDragCancel: () -> Unit,
-): Modifier {
-    val curOrigin = rememberUpdatedState(originProvider)
-    val curEnabled = rememberUpdatedState(enabledProvider)
-    val curOnTap = rememberUpdatedState(onTap)
-    val curOnStart = rememberUpdatedState(onDragStart)
-    val curOnMove = rememberUpdatedState(onDragMove)
-    val curOnEnd = rememberUpdatedState(onDragEnd)
-    val curOnCancel = rememberUpdatedState(onDragCancel)
-    val interaction = remember { MutableInteractionSource() }
-    return this
-        .indication(interaction, LocalIndication.current)
-        .onKeyEvent { event ->
-            val activates = event.key == Key.Enter || event.key == Key.NumPadEnter ||
-                event.key == Key.DirectionCenter || event.key == Key.Spacebar
-            if (activates && event.type == KeyEventType.KeyUp) curOnTap.value()
-            activates
-        }
-        .focusable(interactionSource = interaction)
-        .semantics {
-            onClick {
-                curOnTap.value()
-                true
-            }
-        }
-        .pointerInput(Unit) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                val slop = viewConfiguration.touchSlop
-                val downOrigin = curOrigin.value()
-                val startRootX = downOrigin.x + down.position.x
-                val startRootY = downOrigin.y + down.position.y
-                var dragging = false
-                var cancelled = false
-                var finished = false
-                var ended = false
-                try {
-                    while (!finished) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id }
-                        if (change == null) {
-                            cancelled = true
-                            finished = true
-                            break
-                        }
-                        if (!change.pressed) {
-                            finished = true
-                            break
-                        }
-                        val origin = curOrigin.value()
-                        val rx = origin.x + change.position.x
-                        val ry = origin.y + change.position.y
-                        if (!dragging && curEnabled.value() &&
-                            ColorDropMath.isDragExceededSlop(rx - startRootX, ry - startRootY, slop)
-                        ) {
-                            dragging = true
-                            change.consume()
-                            curOnStart.value(rx, ry)
-                        } else if (dragging) {
-                            change.consume()
-                            curOnMove.value(rx, ry, density)
-                        }
-                    }
-                    if (dragging) {
-                        ended = true
-                        if (cancelled) curOnCancel.value() else curOnEnd.value()
-                    } else if (!cancelled) {
-                        curOnTap.value()
-                    }
-                } finally {
-                    // Pastille retirée en plein glissement (plein écran…) : le réticule ne doit pas rester.
-                    if (dragging && !ended) curOnCancel.value()
-                }
-            }
-        }
-}
+internal data class StrokeRemovalTarget(val x: Float, val y: Float, val tolerance: Float, val step: Int, val layerId: Int)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SizePresetsDialog(
+internal fun SizePresetsDialog(
     currentSizePx: Float,
     presets: List<Float>,
     minSizePx: Float,
@@ -4495,7 +3182,7 @@ private fun SizePresetsDialog(
 
 
 @Composable
-private fun PendingArtworkExport(controller: AtelierController, scope: CoroutineScope) {
+internal fun PendingArtworkExport(controller: AtelierController, scope: CoroutineScope) {
     controller.pendingExport?.let { pending ->
         AlertDialog(
             onDismissRequest = { controller.discardExport() },
@@ -4543,7 +3230,7 @@ private fun SketchColorPanel(
 }
 
 @Composable
-private fun FillToolStatus(controller: AtelierController, gapPx: Int, stopFill: () -> Unit, modifier: Modifier) {
+internal fun FillToolStatus(controller: AtelierController, gapPx: Int, stopFill: () -> Unit, modifier: Modifier) {
     val busy = controller.busyLabel
     if (busy != null) {
         StatusPill(busy, stringResource(R.string.busy_cancel), { controller.cancelBusy() }, modifier)
