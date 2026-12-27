@@ -173,23 +173,43 @@ double maxPressureStep(const std::vector<StrokeSample>& out) {
     return m;
 }
 
+// Écart (dp) du sommet (60, 10) à la polyligne émise.
+double cornerErrorDp(const std::vector<StrokeSample>& out, double pxPerDp) {
+    double best = 1e9;
+    const double vx = 60.0 * pxPerDp;
+    const double vy = 10.0 * pxPerDp;
+    for (std::size_t i = 0; i + 1 < out.size(); ++i) {
+        const double ax = out[i].x, ay = out[i].y;
+        const double bx = out[i + 1].x, by = out[i + 1].y;
+        const double dx = bx - ax, dy = by - ay;
+        const double lenSq = dx * dx + dy * dy;
+        const double u = lenSq > 1e-9 ? std::clamp(((vx - ax) * dx + (vy - ay) * dy) / lenSq, 0.0, 1.0) : 0.0;
+        const double d = std::hypot(vx - (ax + dx * u), vy - (ay + dy * u)) / pxPerDp;
+        best = std::min(best, d);
+    }
+    return best;
+}
+
 TEST(InputStageReplay, ObservedCase120HzIdentityStabilization50) {
     // 120 échantillons/s, doigt à 200 dp/s pendant 1 s en ligne droite, stabilisation 50 %, convention de l'appli
-    // (dp_per_px = densité). Avec 1/densité, 3 px/dp donne 5,03 dp au lieu de 5,74 : la densité transmise compte.
-    const double density[] = {1.0, 3.0};
-    const double expected[] = {9.40, 5.74};
-    for (int i = 0; i < 2; ++i) {
+    // (dp_per_px = densité). Avec le filtre normalisé en dp/s (réf. 1,5 px/dp), la traîne est invariante en densité.
+    const double density[] = {1.0, 1.5, 3.0};
+    double trails[3]{};
+    double minTrail = 1e9, maxTrail = 0.0;
+    for (int i = 0; i < 3; ++i) {
         std::vector<In> in;
         for (int k = 0; k <= 120; ++k) {
             const double t = k / 120.0;
             in.push_back({10.0 + 200.0 * t, 40.0, kT0 + t * 1000.0, -1.0f});
         }
         const Replayed r = replay(in, density[i], 0.5f);
-        const Replayed contract = replay(in, density[i], 0.5f, false);
-        std::printf("[cas observé] %.1f px/dp : traîne finale %.3f dp (attendu %.2f) ; avec dp_per_px = 1/densité "
-                    "(contrat documenté) : %.3f dp\n", density[i], r.finalTrailDp, expected[i], contract.finalTrailDp);
-        EXPECT_NEAR(r.finalTrailDp, expected[i], 0.10) << density[i] << " px/dp";
+        trails[i] = r.finalTrailDp;
+        minTrail = std::min(minTrail, trails[i]);
+        maxTrail = std::max(maxTrail, trails[i]);
+        std::printf("[cas observé] %.1f px/dp : traîne finale %.3f dp\n", density[i], trails[i]);
+        EXPECT_LE(trails[i], 8.5) << density[i] << " px/dp";
     }
+    EXPECT_LE(maxTrail - minTrail, 0.5) << "dispersion entre densités";
 }
 
 TEST(InputStageReplay, Deterministic) {
@@ -238,6 +258,10 @@ TEST(InputStageReplay, MetricsTableAndGuardrails) {
                 const bool isCorner = std::strcmp(sc.name, "angle_90") == 0;
                 const double noise = isNoise ? residualNoiseDp(r.out, d) : NAN;
                 const double over = isCorner ? overshootDp(r.out, d) : NAN;
+                if (isCorner) {
+                    EXPECT_LT(cornerErrorDp(r.out, d), 1.5) << hz << " Hz " << d << " px/dp";
+                    EXPECT_LE(over, 0.25) << hz << " Hz " << d << " px/dp";
+                }
                 const double dp = sc.stylus ? pressureGap(r.out, sc) : maxPressureStep(r.out);
                 std::printf("%-14s %5.0f %6.1f | %7.2f %7.2f %8.3f %8.3f %8.3f %6zu\n", sc.name, hz, d,
                             r.finalTrailDp, r.maxTrailDp, noise, over, dp, r.out.size());
