@@ -315,6 +315,7 @@ int Engine::adjustV2Commit(const es_adjust_v2* adj) {
 }
 
 int Engine::executeAdjustV2(const AdjustV2Record& rec, bool recordUndo, bool updateBackend) {
+    noteSourceEdit(rec.layerId);
     const int idx = findLayerIndex(rec.layerId);
     if (idx < 0) {
         return ES_ERR_CORRUPTED;

@@ -1297,6 +1297,7 @@ int Engine::readCompositePatch(int x, int y, int w, int h, std::uint8_t* out) {
 int Engine::executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t argb,
                         float tolerance, int gapPx, bool referenceAll,
                         bool recordUndo, bool updateBackend, const SelectionDesc& sel, bool targetMask) {
+    noteSourceEdit(layerId);
     const int layerIdx = findLayerIndex(layerId);
     if (layerIdx < 0 || (targetMask && !hasMask(layers_[static_cast<std::size_t>(layerIdx)]))) {
         return ES_ERR_CORRUPTED;
@@ -2140,6 +2141,7 @@ int Engine::liquifyStroke(int mode, float radiusPx, float strength, const float*
 }
 
 int Engine::executeLiquify(const LiquifyRecord& rec, bool recordUndo, bool updateBackend) {
+    noteSourceEdit(rec.layerId);
     const int layerIdx = findLayerIndex(rec.layerId);
     if (layerIdx < 0) return ES_ERR_CORRUPTED;
     const std::uint16_t lid = static_cast<std::uint16_t>(rec.layerId);
@@ -4700,6 +4702,7 @@ int Engine::flipLayer(int id, bool horizontal) {
 }
 
 int Engine::executeLayerExtra(const LayerExtraRecord& rec, bool updateBackend) {
+    noteSourceEdit(rec.layerId);
     const int idx = findLayerIndex(rec.layerId);
     if (idx < 0) {
         return ES_ERR_CORRUPTED;
@@ -5191,6 +5194,7 @@ int Engine::adjustCommit(const es_adjust& adj) {
 }
 
 int Engine::executeAdjustColor(const AdjustColorRecord& rec, bool updateBackend) {
+    noteSourceEdit(rec.layerId);
     const int idx = findLayerIndex(rec.layerId);
     if (idx < 0) {
         return ES_ERR_CORRUPTED;
@@ -5444,6 +5448,7 @@ int Engine::commitSelectiveUndo(const SelectiveUndoRecord& rec) {
 }
 
 int Engine::executeSelectiveUndo(const SelectiveUndoRecord& rec, bool updateBackend) {
+    noteSourceEdit(rec.layerId);
     if (findLayerIndex(rec.layerId) < 0) {
         return ES_ERR_CORRUPTED;
     }
@@ -5594,6 +5599,7 @@ int Engine::fillPattern(int patternId, float scale, float angleDeg, std::uint32_
 }
 
 int Engine::executeGradient(const GradientRecord& rec, bool updateBackend) {
+    noteSourceEdit(rec.layerId);
     const int idx = findLayerIndex(rec.layerId);
     if (idx < 0) {
         return ES_ERR_CORRUPTED;
@@ -5708,6 +5714,7 @@ int Engine::executeGradient(const GradientRecord& rec, bool updateBackend) {
 }
 
 int Engine::executePattern(const PatternRecord& rec, bool updateBackend) {
+    noteSourceEdit(rec.layerId);
     const int idx = findLayerIndex(rec.layerId);
     if (idx < 0) {
         return ES_ERR_CORRUPTED;
@@ -5880,6 +5887,7 @@ int Engine::renderText(const std::uint8_t* fontTtf, std::size_t fontSize,
 }
 
 int Engine::executeText(const TextRecord& rec, bool updateBackend) {
+    noteSourceEdit(rec.layerId);
     if (rec.w == 0 || rec.h == 0 || rec.rawBytes == 0) {
         return ES_OK;
     }

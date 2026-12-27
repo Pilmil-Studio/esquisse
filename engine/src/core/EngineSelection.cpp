@@ -304,6 +304,7 @@ CanvasRect Engine::computeLiftBox(std::uint32_t layerId, const SelectionDesc& de
 
 int Engine::executeSelectionErase(std::uint32_t layerId, const SelectionDesc& desc, bool updateBackend,
                                   bool targetMask) {
+    noteSourceEdit(layerId);
     const int nodeIdx = findLayerIndex(layerId);
     if (nodeIdx < 0 || (targetMask && !hasMask(layers_[static_cast<std::size_t>(nodeIdx)]))) {
         return ES_ERR_CORRUPTED;
@@ -391,6 +392,7 @@ int Engine::executeSelectionErase(std::uint32_t layerId, const SelectionDesc& de
 
 int Engine::executeSelectionToLayer(std::uint32_t layerId, std::uint32_t newLayerId, bool cut,
                                     const SelectionDesc& desc, bool updateBackend) {
+    noteSourceEdit(layerId);
     const int srcIdx = findLayerIndex(layerId);
     if (srcIdx < 0) {
         return ES_ERR_CORRUPTED;
@@ -609,6 +611,7 @@ void Engine::transformMaskTiles(std::uint32_t nodeId, Renderer& renderer, Select
 
 int Engine::executeTransform(std::uint32_t layerId, const Affine& m, const SelectionDesc& desc, bool updateBackend,
                              std::vector<std::uint32_t>* outTouched, bool withMask) {
+    noteSourceEdit(layerId);
     if (findLayerIndex(layerId) < 0) {
         return ES_ERR_CORRUPTED;
     }
@@ -754,6 +757,7 @@ int Engine::executeTransform(std::uint32_t layerId, const Affine& m, const Selec
 int Engine::executeTransformMesh(std::uint32_t layerId, const MeshGrid3x3& mesh, const SelectionDesc& desc,
                                  bool updateBackend, std::vector<std::uint32_t>* outTouched, bool preview,
                                  bool withMask) {
+    noteSourceEdit(layerId);
     if (findLayerIndex(layerId) < 0) {
         return ES_ERR_CORRUPTED;
     }
@@ -1409,6 +1413,7 @@ int Engine::transformCommit() {
     if (!docOpen_ || !transform_.active) {
         return ES_ERR_STATE;
     }
+    noteSourceEdit(transform_.layerId);
     const LayerState* node = findNode(transform_.layerId);
     const bool withMask = node != nullptr && hasMask(*node);
     if ((!transform_.isMesh && transform_.m.isIdentity()) || (transform_.liftBox.empty() && !withMask)) {

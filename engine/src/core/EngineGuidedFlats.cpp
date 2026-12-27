@@ -172,6 +172,7 @@ int Engine::recolorFlat(int id, std::uint8_t label, std::uint32_t from, std::uin
 }
 
 int Engine::applyFlatRecolor(const LayerOpPayload& op, bool updateBackend, bool record) {
+    noteSourceEdit(op.layerId);
     const int index = findLayerIndex(op.layerId);
     if (index < 0 || layers_[index].flat_index_seq == 0) return ES_ERR_ARGUMENT;
     const auto relative = "assets/import_" + std::to_string(layers_[index].flat_index_seq) + ".png.indices";

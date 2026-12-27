@@ -21,6 +21,7 @@
 
 #include "../doc/test_temp_dir.hpp"
 #include "FakeBackend.hpp"
+#include "core/Effects.hpp"
 #include "core/Engine.hpp"
 #include "core/RecordCodec.hpp"
 #include "selection/GuidedFlats.hpp"
@@ -728,6 +729,232 @@ TEST(EngineV2Test, LinkedRasterReferencesPersistAndResolveToTheOriginal) {
     ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
     EXPECT_EQ(engine.linkedRasterSource(linked), 1);
     EXPECT_EQ(engine.linkedRasterSource(secondLink), 1);
+    ASSERT_EQ(engine.closeDocument(), ES_OK);
+}
+
+void expectNoDanglingLink(const esquisse::Engine& engine) {
+    for (const auto& layer : engine.layers()) {
+        if (layer.linked_raster_id == 0) continue;
+        EXPECT_TRUE(std::any_of(engine.layers().begin(), engine.layers().end(), [&](const auto& other) {
+            return other.id == layer.linked_raster_id;
+        })) << "calque " << layer.id << " lié à un calque absent";
+    }
+}
+
+TEST(EngineV2Test, CreatingALinkIsUndoable) {
+    test::TempDir notebook;
+    const auto sourceDir = notebook.file("source");
+    const auto dir = notebook.file("target");
+    std::filesystem::create_directory(sourceDir);
+    std::filesystem::create_directory(dir);
+    test::FakeBackend backend(0);
+    esquisse::Engine engine(makeCfg(256, 256), &backend);
+    ASSERT_EQ(engine.openDocument(sourceDir.c_str()), ES_OK);
+    ASSERT_EQ(engine.closeDocument(), ES_OK);
+    ASSERT_EQ(engine.openDocument(dir.c_str()), ES_OK);
+    const int linked = engine.addLinkedRasterLayer(1, 1);
+    ASSERT_GT(linked, 0);
+    EXPECT_EQ(engine.undo(), 1);
+    EXPECT_EQ(engine.layerCount(), 1);
+    EXPECT_EQ(engine.redo(), 1);
+    EXPECT_EQ(engine.linkedRasterSource(linked), 1);
+    const int external = engine.addSheetRasterLink("source", 1, 2);
+    ASSERT_GT(external, 0);
+    EXPECT_EQ(engine.undo(), 1);
+    EXPECT_EQ(engine.layerCount(), 2);
+    EXPECT_EQ(engine.redo(), 1);
+    std::string sheet;
+    bool readable = false;
+    EXPECT_EQ(engine.sheetRasterLink(external, sheet, readable), 1);
+    // Annuler ne retire jamais le dernier calque.
+    ASSERT_EQ(engine.removeLayer(linked), ES_OK);
+    ASSERT_EQ(engine.removeLayer(1), ES_OK);
+    EXPECT_EQ(engine.undo(), 1);
+    EXPECT_EQ(engine.layerCount(), 1);
+    ASSERT_EQ(engine.closeDocument(), ES_OK);
+}
+
+TEST(EngineV2Test, UndoingTheSourceCreationNeverLeavesADanglingLink) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    esquisse::Engine engine(makeCfg(256, 256), &backend);
+    ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
+    const std::uint8_t pixel[] = {255, 0, 0, 255};
+    const int source = engine.importImage(pixel, 1, 1, ES_IMPORT_NORMAL, 5, 6);
+    ASSERT_GT(source, 0);
+    ASSERT_GT(engine.addLinkedRasterLayer(source, 2), 0);
+    while (engine.undo() == 1) expectNoDanglingLink(engine);
+    while (engine.redo() == 1) expectNoDanglingLink(engine);
+    while (engine.undo() == 1) expectNoDanglingLink(engine);
+    ASSERT_EQ(engine.closeDocument(), ES_OK);
+    ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
+    ASSERT_EQ(engine.closeDocument(), ES_OK);
+}
+
+TEST(EngineV2Test, RemovingASourceScrubsItsLinksFromTheHistory) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    esquisse::Engine engine(makeCfg(256, 256), &backend);
+    ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
+    const int source = engine.addLayer(1);
+    const int linked = engine.addLinkedRasterLayer(source, 2);
+    const int group = engine.groupAdd(0, 0);
+    ASSERT_EQ(engine.reparentLayer(linked, group, 0), ES_OK);
+    ASSERT_EQ(engine.removeGroup(group), ES_OK);
+    ASSERT_EQ(engine.removeLayer(source), ES_OK);
+    while (engine.undo() == 1) expectNoDanglingLink(engine);
+    while (engine.redo() == 1) expectNoDanglingLink(engine);
+    ASSERT_EQ(engine.closeDocument(), ES_OK);
+    ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
+
+    // Même chose pour un lien annulé, dont la source est ensuite supprimée.
+    const int other = engine.addLayer(1);
+    ASSERT_GT(engine.addLinkedRasterLayer(other, 2), 0);
+    ASSERT_EQ(engine.undo(), 1);
+    ASSERT_EQ(engine.removeLayer(other), ES_OK);
+    EXPECT_EQ(engine.redo(), 0);
+    expectNoDanglingLink(engine);
+    ASSERT_EQ(engine.closeDocument(), ES_OK);
+}
+
+TEST(EngineV2Test, UndoingADetachedLinkKeepsItsPixelsAndSurvivesACrash) {
+    test::TempDir root;
+    const auto dir = root.file("doc");
+    const auto copy = root.file("crash");
+    std::filesystem::create_directory(dir);
+    test::FakeBackend backend(0);
+    esquisse::Engine engine(makeCfg(256, 256), &backend);
+    ASSERT_EQ(engine.openDocument(dir.c_str()), ES_OK);
+    ASSERT_EQ(engine.fill(15.f, 15.f, 0xFFFF0000u, 0.f, 0, false), ES_OK);
+    ASSERT_EQ(engine.checkpoint(), ES_OK);
+    const int linked = engine.addLinkedRasterLayer(1, 1);
+    ASSERT_EQ(engine.detachLinkedRasterLayer(linked), ES_OK);
+    ASSERT_EQ(engine.undo(), 1);
+    EXPECT_EQ(engine.layerCount(), 1);
+    ASSERT_EQ(engine.redo(), 1);
+    ASSERT_EQ(engine.setLayerVisibility({{1, false}}), ES_OK);
+    std::array<std::uint8_t, 256 * 4> row{};
+    ASSERT_EQ(engine.exportBand(1.f, 15, 1, row.data()), ES_OK);
+    EXPECT_EQ(row[15 * 4], 255);
+    ASSERT_EQ(engine.undo(), 1);
+    std::filesystem::copy(dir, copy, std::filesystem::copy_options::recursive);
+    ASSERT_EQ(engine.closeDocument(), ES_OK);
+
+    test::FakeBackend replayBackend(0);
+    esquisse::Engine replayed(makeCfg(256, 256), &replayBackend);
+    ASSERT_EQ(replayed.openDocument(copy.c_str()), ES_OK);
+    EXPECT_EQ(replayed.layerCount(), 1);
+    expectNoDanglingLink(replayed);
+    ASSERT_EQ(replayed.closeDocument(), ES_OK);
+}
+
+TEST(EngineV2Test, ProjectedLayersRefuseEveryPixelWrite) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    esquisse::Engine engine(makeCfg(256, 256), &backend);
+    ASSERT_EQ(engine.glInit(), ES_OK);
+    ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
+    ASSERT_EQ(engine.fill(15.f, 15.f, 0xFFFF0000u, 0.f, 0, false), ES_OK);
+    const int linked = engine.addLinkedRasterLayer(1, 1);
+    const int moved = engine.addLayer(2);
+    ASSERT_EQ(engine.setLayerRasterAffine(moved, {1.f, 0.f, 0.f, 1.f, 20.f, 0.f}), ES_OK);
+    ASSERT_EQ(engine.selectionAll(), ES_OK);
+    const std::vector<std::uint8_t> font(64, 0);
+    const float path[] = {10.f, 10.f, 40.f, 40.f};
+    es_adjust hue{120.f, 0.f, 0.f, 0.f, 0.f};
+    es_adjust_v2 hueV2{};
+    hueV2 = esquisse::makeDefaultAdjustV2();
+    hueV2.hue_deg = 90.f;
+    for (const int id : {linked, moved}) {
+        SCOPED_TRACE(id);
+        ASSERT_EQ(engine.setActiveLayer(id), ES_OK);
+        EXPECT_EQ(engine.fill(15.f, 15.f, 0xFF0000FFu, 0.f, 0, false), ES_ERR_UNSUPPORTED);
+        EXPECT_EQ(engine.fillGradient(0.f, 0.f, 100.f, 100.f, 0xFF000000u, 0xFFFFFFFFu, 0), ES_ERR_UNSUPPORTED);
+        EXPECT_EQ(engine.fillPattern(0, 1.f, 0.f, 0xFF000000u), ES_ERR_UNSUPPORTED);
+        EXPECT_EQ(engine.renderText(font.data(), font.size(), "a", 10.f, 10.f, 12.f, 0xFF000000u, 0, 0.f),
+                  ES_ERR_UNSUPPORTED);
+        EXPECT_EQ(engine.liquifyBeginSession(), ES_ERR_UNSUPPORTED);
+        EXPECT_EQ(engine.liquifyStroke(0, 16.f, 0.5f, path, 2), ES_ERR_UNSUPPORTED);
+        EXPECT_EQ(engine.adjustCommit(hue), ES_ERR_UNSUPPORTED);
+        EXPECT_EQ(engine.adjustPreview(&hueV2), ES_ERR_UNSUPPORTED);
+        EXPECT_EQ(engine.adjustV2Commit(&hueV2), ES_ERR_UNSUPPORTED);
+        EXPECT_EQ(engine.selectionErase(), ES_ERR_UNSUPPORTED);
+        EXPECT_EQ(engine.selectionToNewLayer(false), ES_ERR_UNSUPPORTED);
+        EXPECT_EQ(engine.selectionToNewLayer(true), ES_ERR_UNSUPPORTED);
+        EXPECT_EQ(engine.transformBegin(), ES_ERR_UNSUPPORTED);
+        EXPECT_EQ(engine.clearLayer(id), ES_ERR_UNSUPPORTED);
+        EXPECT_EQ(engine.flipLayer(id, true), ES_ERR_UNSUPPORTED);
+        ASSERT_EQ(engine.maskAdd(id, 0), ES_OK);
+        EXPECT_EQ(engine.maskRemove(id, true), ES_ERR_UNSUPPORTED);
+        EXPECT_EQ(engine.maskRemove(id, false), ES_OK);
+    }
+    ASSERT_EQ(engine.closeDocument(), ES_OK);
+}
+
+TEST(EngineV2Test, MergingNeverDropsProjectedPixels) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    esquisse::Engine engine(makeCfg(512, 256), &backend);
+    ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
+    const std::uint8_t pixel[] = {255, 0, 0, 255};
+    const int source = engine.importImage(pixel, 1, 1, ES_IMPORT_NORMAL, 5, 6);
+    ASSERT_EQ(engine.setLayerRasterAffine(source, {1.f, 0.f, 0.f, 1.f, 300.f, 0.f}), ES_OK);
+    // Calque transformé, en source comme en destination : refus plutôt que perte.
+    EXPECT_EQ(engine.mergeLayerDown(source), ES_ERR_UNSUPPORTED);
+    ASSERT_EQ(engine.addLayer(2), source + 1);
+    EXPECT_EQ(engine.mergeLayerDown(source + 1), ES_ERR_UNSUPPORTED);
+
+    // Aplatir un groupe compose la projection avant de vider les tuiles lues.
+    const int group = engine.groupAdd(0, 0);
+    ASSERT_EQ(engine.reparentLayer(source, group, 0), ES_OK);
+    std::array<std::uint8_t, 512 * 4> before{}, after{};
+    ASSERT_EQ(engine.exportBand(1.f, 6, 1, before.data()), ES_OK);
+    ASSERT_EQ(before[305 * 4 + 1], 0);
+    ASSERT_GT(engine.flattenGroup(group), 0);
+    ASSERT_EQ(engine.exportBand(1.f, 6, 1, after.data()), ES_OK);
+    EXPECT_EQ(after, before);
+    ASSERT_EQ(engine.undo(), 1);
+    ASSERT_EQ(engine.exportBand(1.f, 6, 1, after.data()), ES_OK);
+    EXPECT_EQ(after, before);
+
+    // Idem en fusionnant le groupe sur le calque du dessous.
+    ASSERT_EQ(engine.moveLayer(group, 1), ES_OK);
+    ASSERT_EQ(engine.exportBand(1.f, 6, 1, before.data()), ES_OK);
+    ASSERT_EQ(engine.mergeLayerDown(group), ES_OK);
+    ASSERT_EQ(engine.exportBand(1.f, 6, 1, after.data()), ES_OK);
+    EXPECT_EQ(after, before);
+    ASSERT_EQ(engine.closeDocument(), ES_OK);
+}
+
+TEST(EngineV2Test, EditingASourceRefreshesItsLinkedDisplay) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    esquisse::Engine engine(makeCfg(512, 256), &backend);
+    ASSERT_EQ(engine.glInit(), ES_OK);
+    ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
+    const int linked = engine.addLinkedRasterLayer(1, 1);
+    ASSERT_EQ(engine.setLayerRasterAffine(linked, {1.f, 0.f, 0.f, 1.f, 256.f, 0.f}), ES_OK);
+    ASSERT_EQ(engine.setActiveLayer(1), ES_OK);
+    const auto shown = [&] {
+        engine.renderFull(kIdentityView);
+        return static_cast<int>(backend.readAbovePixel(256 + 40, 40)[3]);
+    };
+    EXPECT_EQ(shown(), 0);
+
+    const es_raw_sample first = makeRaw(40.f, 40.f, 0.0, 1.f);
+    ASSERT_EQ(engine.beginStroke(ES_BRUSH_PEN, 12.f, 0xFF000000u, 1.f, 1u, kIdentityView, &first), ES_OK);
+    const es_raw_sample second = makeRaw(60.f, 40.f, 30.0, 1.f);
+    ASSERT_EQ(engine.addStrokeSamples(&second, 1), ES_OK);
+    ASSERT_EQ(engine.endStroke(), ES_OK);
+    EXPECT_GT(shown(), 0) << "trait";
+    ASSERT_EQ(engine.undo(), 1);
+    EXPECT_EQ(shown(), 0) << "annulation";
+    ASSERT_EQ(engine.redo(), 1);
+    EXPECT_GT(shown(), 0) << "rétablissement";
+    ASSERT_EQ(engine.clearLayer(1), ES_OK);
+    EXPECT_EQ(shown(), 0) << "effacement";
+    ASSERT_EQ(engine.fill(40.f, 40.f, 0xFF0000FFu, 0.f, 0, false), ES_OK);
+    EXPECT_GT(shown(), 0) << "remplissage";
     ASSERT_EQ(engine.closeDocument(), ES_OK);
 }
 

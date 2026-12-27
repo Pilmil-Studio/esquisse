@@ -1682,6 +1682,7 @@ int Engine::tryGpuUndoRedo(bool isUndo) {
     // Échange sur le GPU : après l'échange, l'emplacement garde l'état quitté, qui sert à l'opération inverse.
     for (const auto& snap : entry.tiles) {
         backend_->gpuSwapTile(snap.gpuSlot, keyTx(snap.key), keyTy(snap.key));
+        noteSourceEdit(keyLayerId(snap.key));
         gpuDirtyKeys_.insert(snap.key);
     }
     dstStack.push_back(std::move(entry));
@@ -4222,6 +4223,7 @@ int Engine::endStroke() {
     }
 
     input_.end();
+    noteSourceEdit(strokeLayerId_);
 
     // Forme éditée : la forme finale (après édition et contrainte) est ce qui est journalisé, pour un rejeu exact.
     if (strokeQuickShapeApplied_ && !strokeEditedShapeSamples_.empty()) {
@@ -4639,6 +4641,7 @@ int Engine::applyUndoRedo(bool isUndo) {
     std::vector<std::uint8_t> restoredPixels;
     for (const auto& snap : entry.tiles) {
         const std::uint16_t lid = keyLayerId(snap.key);
+        noteSourceEdit(lid);
         const std::uint16_t tx = keyTx(snap.key);
         const std::uint16_t ty = keyTy(snap.key);
         const int layerIdx = findLayerIndex(lid);
@@ -5895,6 +5898,11 @@ void Engine::renderFull(const float viewCanvasToScreen[9]) {
 
     collectFrameReadbacks();
     flushPendingWetDabs();
+    if (linkedDisplayStale_ && !strokeActive_ && !transform_.active) {
+        flushAndCollectReadbacks();
+        syncBackendLayersAndComposites();
+        linkedDisplayStale_ = false;
+    }
     if (finalMode_ && !finalDirtyRect_.empty()) {
         updateFinalTilesForRect(finalDirtyRect_);
         finalDirtyRect_ = CanvasRect{};
