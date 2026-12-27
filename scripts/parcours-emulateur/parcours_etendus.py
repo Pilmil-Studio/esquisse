@@ -543,7 +543,7 @@ def test_24_edge_cases_robustesse_et_permissions(a: Appareil):
 
     # 2. Traits jusqu'aux bords de la toile (hors geste Retour système et barre de notifications)
     a.glisser(90, int(h * 0.50), l - 90, int(h * 0.50), duree=180)
-    a.glisser(int(l * 0.50), 160, int(l * 0.50), h - 100, duree=180)
+    a.glisser(l // 2, int(h * 0.12), l // 2, int(h * 0.90), duree=180)
     time.sleep(0.25)
 
     # 3. Rafale de 8 annulations puis 4 rétablissements
@@ -554,17 +554,24 @@ def test_24_edge_cases_robustesse_et_permissions(a: Appareil):
     a.verifier_vivant()
 
     # 4. Rotation paysage → tracé → retour portrait
+    rotation_auto = a.sh("settings get system accelerometer_rotation").strip()
+    rotation_initiale = a.sh("settings get system user_rotation").strip()
     try:
-        a.sh("settings put system accelerometer_rotation 0")
-        a.sh("settings put system user_rotation 1")
+        a.sh("wm user-rotation lock 1")
         time.sleep(1.5)
         a.verifier_vivant()
         a.attendre_element("atelier_workspace_label", par="texte", delai=10)
-        lp, hp = a.taille_ecran(rafraichir=True)
+        paysage = a.image()
+        lp, hp = paysage.l, paysage.h
+        if lp <= hp:
+            raise Echec("la toile ne passe pas en paysage")
         a.glisser(int(lp * 0.35), int(hp * 0.45), int(lp * 0.65), int(hp * 0.55), duree=200)
         time.sleep(0.3)
     finally:
-        a.sh("settings put system user_rotation 0")
+        if rotation_auto == "0" and rotation_initiale in ("0", "1", "2", "3"):
+            a.sh(f"wm user-rotation lock {rotation_initiale}")
+        else:
+            a.sh("wm user-rotation free")
         time.sleep(1.2)
         a.taille_ecran(rafraichir=True)
     a.verifier_vivant()
