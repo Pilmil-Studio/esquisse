@@ -86,7 +86,8 @@ object JournalArchiveFormat {
 
     /** Liste blanche des noms d'entrées zip : tout le reste est refusé (anti zip slip). */
     fun isValidEntryName(name: String): Boolean =
-        name == MANIFEST_ENTRY || name == META_ENTRY || name == JOURNAL_ENTRY || isAssetPath(name)
+        name == MANIFEST_ENTRY || name == META_ENTRY || name == JOURNAL_ENTRY ||
+            isAssetPath(name) || (name.endsWith(".indices") && isAssetPath(name.removeSuffix(".indices")))
 
     fun isValidCanvas(width: Int, height: Int): Boolean =
         width in MIN_CANVAS_SIDE..MAX_CANVAS_SIDE && height in MIN_CANVAS_SIDE..MAX_CANVAS_SIDE
@@ -332,7 +333,14 @@ object JournalArchiveWriter {
             throw JournalArchiveException(JournalArchiveException.Reason.TOO_LARGE, "Journal trop volumineux")
         }
 
-        val assets = scan.assetPaths.sorted().map { path ->
+        val assetPaths = scan.assetPaths.sorted().flatMap { path ->
+            val indices = "$path.indices"
+            listOf(path, indices).filter { it == path || File(feuilletDir, it).isFile }
+        }
+        if (assetPaths.size + 3 > JournalArchiveFormat.MAX_ENTRIES) {
+            throw JournalArchiveException(JournalArchiveException.Reason.TOO_LARGE, "Trop d’entrées")
+        }
+        val assets = assetPaths.map { path ->
             val f = File(feuilletDir, path)
             if (!f.isFile) {
                 throw JournalArchiveException(
@@ -550,6 +558,8 @@ class JournalArchiveReader(
                 val dst = File(sheet.dir, path)
                 dst.parentFile?.mkdirs()
                 moveFile(File(staging, path), dst)
+                val indices = File(staging, "$path.indices")
+                if (indices.isFile) moveFile(indices, File(sheet.dir, "$path.indices"))
             }
             // En dernier : sans state.bin, le moteur ne rejoue rien (voir InitialDocState).
             LibraryRepository.atomicWriteBytes(

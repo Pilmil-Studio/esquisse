@@ -222,6 +222,16 @@ class JournalArchiveTest {
         val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3)
         File(sheet.dir, "assets").mkdirs()
         File(sheet.dir, "assets/import_4.png").writeBytes(png)
+        val indices = ByteBuffer.allocate(1045).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("EFI1".toByteArray())
+            putInt(0)
+            putInt(0)
+            putInt(1)
+            putInt(1)
+            position(1044)
+            put(1)
+        }.array()
+        File(sheet.dir, "assets/import_4.png.indices").writeBytes(indices)
         File(sheet.dir, "tiles.pack").writeBytes(byteArrayOf(9, 9, 9)) // ne doit pas être archivé
         File(sheet.dir, "state.bin").writeBytes(byteArrayOf(8, 8))
 
@@ -230,7 +240,7 @@ class JournalArchiveTest {
         assertEquals(JournalManifest(1200, 1920, 3, 77L), manifest)
 
         val names = zipEntryNames(out.toByteArray())
-        assertEquals(listOf("manifest.json", "meta.json", "journal.bin", "assets/import_4.png"), names)
+        assertEquals(listOf("manifest.json", "meta.json", "journal.bin", "assets/import_4.png", "assets/import_4.png.indices"), names)
 
         val target = repo.createCarnet("Cible")
         val imported = JournalArchiveReader(repo).importInto(
@@ -247,6 +257,7 @@ class JournalArchiveTest {
         assertEquals(1920, imported.meta.heightPx)
         assertArrayEquals(journal, File(imported.dir, "journal.bin").readBytes())
         assertArrayEquals(png, File(imported.dir, "assets/import_4.png").readBytes())
+        assertArrayEquals(indices, File(imported.dir, "assets/import_4.png.indices").readBytes())
         assertArrayEquals(InitialDocState.bytes(1200, 1920), File(imported.dir, "state.bin").readBytes())
         assertFalse(File(imported.dir, "tiles.pack").exists())
         // Pas de dossier temporaire résiduel dans le carnet cible.
