@@ -5,9 +5,12 @@ import fr.pilmil.esquisse.library.LibraryRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.io.IOException
 
 class DemoFeuilletCreatorTest {
 
@@ -18,8 +21,9 @@ class DemoFeuilletCreatorTest {
     fun createsThreeLayerDemoOnlyWhenLibraryIsEmpty() {
         val repo = LibraryRepository(tempFolder.newFolder("lib"))
         var recordedLayers: List<DemoLayerSpec> = emptyList()
-        val writer = DemoDocumentWriter { _, _, _, layers ->
+        val writer = DemoDocumentWriter { dir, _, _, layers ->
             recordedLayers = layers
+            File(dir, "state.bin").writeText("document fabriqué")
         }
 
         val demo = DemoFeuilletCreator.ensureDemoIfLibraryEmpty(
@@ -52,5 +56,24 @@ class DemoFeuilletCreatorTest {
         )
         assertNull(second)
         assertEquals(1, repo.listCarnets().size)
+    }
+
+    @Test
+    fun failedDemoLeavesNoEmptySheet() {
+        val repo = LibraryRepository(tempFolder.newFolder("lib"))
+        val failure = runCatching {
+            DemoFeuilletCreator.ensureDemoIfLibraryEmpty(
+                repository = repo,
+                writer = { _, _, _, _ -> throw IOException("disque plein") },
+                carnetTitle = "Découverte",
+                feuilletTitle = "Exemple",
+                layerColorsName = "Couleurs",
+                layerSketchName = "Croquis",
+                layerInkName = "Encrage",
+            )
+        }
+
+        assertTrue(failure.isFailure)
+        assertTrue(repo.listCarnets().single().feuillets.isEmpty())
     }
 }

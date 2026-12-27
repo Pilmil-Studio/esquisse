@@ -1,6 +1,7 @@
 package fr.pilmil.esquisse.ui
 
 import android.provider.DocumentsContract
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -123,7 +124,7 @@ fun EsquisseApp(
                 )!!
                 Triple(repository.listCarnets(), sheet, AppRoute.CANVAS)
             } else if (!prefs.onboardingCompleted) {
-                if (existing.isEmpty()) {
+                val demo = if (existing.isEmpty()) {
                     runCatching {
                         fr.pilmil.esquisse.export.DemoFeuilletCreator.ensureDemoIfLibraryEmpty(
                             repository = repository,
@@ -136,14 +137,25 @@ fun EsquisseApp(
                             widthPx = defaultPortraitSize.first,
                             heightPx = defaultPortraitSize.second,
                         )
-                    }
+                    }.getOrNull()
+                } else {
+                    null
                 }
-                val first = repository.ensureInitialFeuillet(
-                    defaultCarnetTitle = defaultCarnetName,
-                    defaultFeuilletTitle = defaultFeuilletName,
-                    widthPx = defaultPortraitSize.first,
-                    heightPx = defaultPortraitSize.second,
-                )
+                // L'accueil fait dessiner sur une feuille vierge en mode Carnet : l'exemple reste intact dans la galerie.
+                val first = demo?.let {
+                    repository.createFeuillet(
+                        carnetId = it.carnetId,
+                        title = defaultFeuilletName,
+                        widthPx = defaultPortraitSize.first,
+                        heightPx = defaultPortraitSize.second,
+                    )
+                }?.also { repository.setActiveFeuillet(it.carnetId, it.meta.id) }
+                    ?: repository.ensureInitialFeuillet(
+                        defaultCarnetTitle = defaultCarnetName,
+                        defaultFeuilletTitle = defaultFeuilletName,
+                        widthPx = defaultPortraitSize.first,
+                        heightPx = defaultPortraitSize.second,
+                    )
                 Triple(repository.listCarnets(), first, AppRoute.WELCOME)
             } else {
                 // Démarrage à froid : toujours l'accueil (galerie). Reprendre la dernière feuille
@@ -185,25 +197,32 @@ fun EsquisseApp(
     LaunchedEffect(externalImageUri, route) {
         val uri = externalImageUri ?: return@LaunchedEffect
         if (route == null) return@LaunchedEffect
-        val importTitle = context.getString(R.string.external_import_title)
-        val imported = withContext(Dispatchers.IO) {
-            runCatching {
-                fr.pilmil.esquisse.export.ExternalImageImporter.importIntoNewFeuillet(
-                    context = context,
-                    repository = repository,
-                    memoryBudget = memoryBudget,
-                    uri = uri,
-                    defaultCarnetTitle = defaultCarnetName,
-                    importTitle = importTitle,
-                    preferredCarnetId = activeCarnetId,
-                )
-            }.getOrNull()
-        }
+        // Consommée avant l'import, qui sort de cet effet : changer d'écran ou recréer l'activité ne le relance pas.
         onExternalImageConsumed()
-        if (imported != null) {
+        val importTitle = context.getString(R.string.external_import_title)
+        val carnetId = activeCarnetId
+        scope.launch {
+            val imported = withContext(Dispatchers.IO) {
+                runCatching {
+                    fr.pilmil.esquisse.export.ExternalImageImporter.importIntoNewFeuillet(
+                        context = context,
+                        repository = repository,
+                        memoryBudget = memoryBudget,
+                        uri = uri,
+                        defaultCarnetTitle = defaultCarnetName,
+                        importTitle = importTitle,
+                        preferredCarnetId = carnetId,
+                    )
+                }.getOrNull()
+            }
             reloadLibrary()
+            if (imported == null) {
+                Toast.makeText(context, R.string.journal_import_error_title, Toast.LENGTH_LONG).show()
+                return@launch
+            }
             activeCarnetId = imported.carnetId
             activeFeuilletId = imported.meta.id
+            activePromptBanner = null
             prefsStore.setLastOpenedFeuillet(imported.carnetId, imported.meta.id)
             route = AppRoute.CANVAS
         }

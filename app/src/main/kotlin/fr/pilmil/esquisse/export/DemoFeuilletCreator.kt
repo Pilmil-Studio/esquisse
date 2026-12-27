@@ -9,12 +9,11 @@ import fr.pilmil.esquisse.atelier.WorkspaceMode
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.engine.EsquisseEngine
 import fr.pilmil.esquisse.library.FeuilletEntry
-import fr.pilmil.esquisse.library.GridType
 import fr.pilmil.esquisse.library.LibraryRepository
-import fr.pilmil.esquisse.library.PaperTint
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 /** Descripteur d'un calque d'exemple (ordre du bas vers le haut). */
 data class DemoLayerSpec(
@@ -48,27 +47,28 @@ object DemoFeuilletCreator {
     ): FeuilletEntry? {
         if (repository.listCarnets().isNotEmpty()) return null
         val carnet = repository.createCarnet(carnetTitle)
-        val sheet = repository.createFeuillet(
-            carnetId = carnet.meta.id,
-            title = feuilletTitle,
-            paperColorArgb = PaperTint.DEFAULT.argb,
-            gridType = GridType.NONE,
-            widthPx = widthPx,
-            heightPx = heightPx,
-        ) ?: return null
+        // Brouillon masqué : un échec ou un arrêt brutal ne laisse pas d'exemple vide dans la galerie.
+        val draft = repository.prepareImportedPage(carnet.meta.id, feuilletTitle, widthPx, heightPx) ?: return null
 
         val specs = listOf(
             DemoLayerSpec(name = layerColorsName, opacity = 1f),
             DemoLayerSpec(name = layerSketchName, opacity = 0.6f),
             DemoLayerSpec(name = layerInkName, opacity = 1f),
         )
-        writer.write(sheet.dir, sheet.meta.widthPx, sheet.meta.heightPx, specs)
+        var sheet: FeuilletEntry? = null
+        try {
+            writer.write(draft.dir, draft.meta.widthPx, draft.meta.heightPx, specs)
+            sheet = repository.publishImportedPage(draft)
+        } finally {
+            if (sheet == null) repository.discardImportedPage(draft)
+        }
+        if (sheet == null) return null
         repository.saveFeuilletWorkspaceMode(sheet.dir, WorkspaceMode.ATELIER)
         return repository.findFeuillet(sheet.carnetId, sheet.meta.id) ?: sheet
     }
 }
 
-/** Implémentation headless via [EsquisseEngine] générant 3 calques vectoriels tramés en RGBA. */
+/** Implémentation headless via [EsquisseEngine] : 3 calques en pixels, sous le calque vide que le moteur crée à l'ouverture. */
 class HeadlessDemoWriter(
     private val engineBudgetBytes: Long,
 ) : DemoDocumentWriter {
@@ -82,9 +82,7 @@ class HeadlessDemoWriter(
             layers.forEachIndexed { index, spec ->
                 val bmp = renderLayerBitmap(index, w, h)
                 try {
-                    val buf = ByteBuffer.allocateDirect(w * h * 4)
-                    bmp.copyPixelsToBuffer(buf)
-                    buf.rewind()
+                    val buf = straightPixels(bmp)
                     val layerId = checkRc("import calque $index", engine.importImage(buf, w, h, EsquisseConstants.IMPORT_NORMAL))
                     checkRc("ordre calque $index", engine.layerMove(layerId, index))
                     checkRc("nom calque $index", engine.layerSetName(layerId, spec.name))
@@ -109,6 +107,18 @@ class HeadlessDemoWriter(
         } finally {
             engine.destroy()
         }
+    }
+
+    /** `importImage` attend des couleurs non prémultipliées, que `copyPixelsToBuffer` ne donne pas pour un bitmap dessiné. */
+    private fun straightPixels(bmp: Bitmap): ByteBuffer {
+        val buf = ByteBuffer.allocateDirect(bmp.width * bmp.height * 4).order(ByteOrder.BIG_ENDIAN)
+        val row = IntArray(bmp.width)
+        for (y in 0 until bmp.height) {
+            bmp.getPixels(row, 0, bmp.width, 0, y, bmp.width, 1)
+            for (argb in row) buf.putInt((argb shl 8) or (argb ushr 24))
+        }
+        buf.rewind()
+        return buf
     }
 
     private fun renderLayerBitmap(index: Int, w: Int, h: Int): Bitmap {
