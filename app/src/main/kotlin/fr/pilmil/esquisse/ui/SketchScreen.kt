@@ -2843,12 +2843,21 @@ private fun SketchScreenContent(
                     referenceState = s
                     persistReference(s)
                 },
-                onColorPicked = { argb ->
-                    previousColor = selectedColor
-                    selectedColor = argb
-                    isEraserSelected = false
-                    callbacks.onCommitColor(argb)
-                    haptic.pulseClick()
+                onColorPicked = { x, y, fallback ->
+                    val dir = feuillet.dir
+                    val revision = referenceRevision
+                    scope.launch {
+                        val argb = withContext(Dispatchers.IO) {
+                            fr.pilmil.esquisse.reference.ReferenceImageStore.sampleColor(dir, x, y)
+                        } ?: fallback
+                        if (referenceRevision == revision && referenceState != null) {
+                            previousColor = selectedColor
+                            selectedColor = argb
+                            isEraserSelected = false
+                            callbacks.onCommitColor(argb)
+                            haptic.pulseClick()
+                        }
+                    }
                 },
                 onClose = {
                     referenceRemoved = refState

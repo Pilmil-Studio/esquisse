@@ -3,6 +3,8 @@ package fr.pilmil.esquisse.reference
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
+import android.graphics.Rect
 import android.net.Uri
 import java.io.File
 
@@ -57,6 +59,24 @@ object ReferenceImageStore {
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         BitmapFactory.decodeFile(f.absolutePath, opts)
+    }.getOrNull()
+
+    /** Prélève un pixel dans la référence locale à sa résolution conservée. */
+    @Suppress("DEPRECATION")
+    fun sampleColor(feuilletDir: File, fractionX: Float, fractionY: Float): Int? = runCatching {
+        val decoder = BitmapRegionDecoder.newInstance(file(feuilletDir).absolutePath, false) ?: return null
+        try {
+            val x = (fractionX * decoder.width).toInt().coerceIn(0, decoder.width - 1)
+            val y = (fractionY * decoder.height).toInt().coerceIn(0, decoder.height - 1)
+            val pixel = decoder.decodeRegion(Rect(x, y, x + 1, y + 1), BitmapFactory.Options()) ?: return null
+            try {
+                pixel.getPixel(0, 0) or 0xFF000000.toInt()
+            } finally {
+                pixel.recycle()
+            }
+        } finally {
+            decoder.recycle()
+        }
     }.getOrNull()
 
     fun delete(feuilletDir: File) {
