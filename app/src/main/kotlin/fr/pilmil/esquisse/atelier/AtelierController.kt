@@ -679,6 +679,9 @@ class AtelierController(
                 opacity = layer.opacity,
                 blendMode = layer.blendMode,
                 visible = layer.visible,
+    val canvasWidthPx: Int get() = view.canvasWidthPx
+    val canvasHeightPx: Int get() = view.canvasHeightPx
+
                 alphaLock = layer.alphaLock,
                 clip = layer.clip,
             )

@@ -15,22 +15,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import fr.pilmil.esquisse.R
-import kotlin.math.PI
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.hypot
-import kotlin.math.sin
+import fr.pilmil.esquisse.atelier.RasterTransform
+import kotlin.math.roundToInt
 
 @Composable
-internal fun RasterTransformDialog(matrix: FloatArray, onDismiss: () -> Unit, onSave: (FloatArray) -> Unit) {
-    var x by remember(matrix) { mutableStateOf(matrix[4].toString()) }
-    var y by remember(matrix) { mutableStateOf(matrix[5].toString()) }
-    var angle by remember(matrix) { mutableStateOf((atan2(matrix[1], matrix[0]) * 180.0 / PI).toFloat().toString()) }
-    var scale by remember(matrix) { mutableStateOf((hypot(matrix[0], matrix[1]) * 100f).toString()) }
+internal fun RasterTransformDialog(
+    matrix: FloatArray,
+    canvasWidth: Int,
+    canvasHeight: Int,
+    onDismiss: () -> Unit,
+    onSave: (FloatArray) -> Unit,
+) {
+    val initial = remember(matrix) { RasterTransform.fromMatrix(matrix, canvasWidth, canvasHeight) }
+    var x by remember(matrix) { mutableStateOf(shown(initial.x)) }
+    var y by remember(matrix) { mutableStateOf(shown(initial.y)) }
+    var angle by remember(matrix) { mutableStateOf(shown(initial.degrees)) }
+    var scale by remember(matrix) { mutableStateOf(shown(initial.percent)) }
     val tx = x.replace(',', '.').toFloatOrNull()?.takeIf { it.isFinite() }
     val ty = y.replace(',', '.').toFloatOrNull()?.takeIf { it.isFinite() }
     val degrees = angle.replace(',', '.').toFloatOrNull()?.takeIf { it.isFinite() }
-    val factor = scale.replace(',', '.').toFloatOrNull()?.div(100f)?.takeIf { it in (1f / 256f)..256f }
+    val percent = scale.replace(',', '.').toFloatOrNull()?.takeIf { it / 100f in (1f / 256f)..256f }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -45,13 +49,10 @@ internal fun RasterTransformDialog(matrix: FloatArray, onDismiss: () -> Unit, on
         },
         confirmButton = {
             TextButton(
-                enabled = tx != null && ty != null && degrees != null && factor != null,
+                enabled = tx != null && ty != null && degrees != null && percent != null,
                 onClick = {
-                    if (tx != null && ty != null && degrees != null && factor != null) {
-                        val radians = degrees.toDouble() * PI / 180.0
-                        val a = (cos(radians) * factor).toFloat()
-                        val b = (sin(radians) * factor).toFloat()
-                        onSave(floatArrayOf(a, b, -b, a, tx, ty))
+                    if (tx != null && ty != null && degrees != null && percent != null) {
+                        onSave(RasterTransform(tx, ty, degrees, percent).toMatrix(canvasWidth, canvasHeight))
                     }
                 },
             ) { Text(stringResource(R.string.action_save)) }
@@ -59,3 +60,5 @@ internal fun RasterTransformDialog(matrix: FloatArray, onDismiss: () -> Unit, on
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
+
+private fun shown(value: Float): String = ((value * 100f).roundToInt() / 100f).toString()

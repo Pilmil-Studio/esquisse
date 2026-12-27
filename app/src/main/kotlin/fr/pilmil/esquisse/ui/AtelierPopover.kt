@@ -389,6 +389,8 @@ private fun LayersTab(
     affineEdit?.let { (id, matrix) ->
         RasterTransformDialog(
             matrix = matrix,
+            canvasWidth = controller.canvasWidthPx,
+            canvasHeight = controller.canvasHeightPx,
             onDismiss = { affineEdit = null },
             onSave = {
                 controller.setRasterTransform(id, it)
