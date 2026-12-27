@@ -216,7 +216,9 @@ class JournalArchiveTest {
             widthPx = 1200,
             heightPx = 1920,
         )!!
-        val journal = sampleJournal()
+        val positioned = importPayload("assets/import_4.png").apply { this[0] = 3 } + ByteArray(8)
+        val detach = byteArrayOf(1, 25, 2, 0, 0, 0, 1, '5'.code.toByte())
+        val journal = record(9, 4, positioned) + record(7, 5, detach)
         val torn = journal + record(1, 6) + record(2, 7) // trait en cours : exclu de l'archive
         File(sheet.dir, "journal.bin").writeBytes(torn)
         val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3)
@@ -232,15 +234,19 @@ class JournalArchiveTest {
             put(1)
         }.array()
         File(sheet.dir, "assets/import_4.png.indices").writeBytes(indices)
+        File(sheet.dir, "assets/detach_5.tiles").writeBytes(byteArrayOf())
         File(sheet.dir, "tiles.pack").writeBytes(byteArrayOf(9, 9, 9)) // ne doit pas être archivé
         File(sheet.dir, "state.bin").writeBytes(byteArrayOf(8, 8))
 
         val out = ByteArrayOutputStream()
         val manifest = JournalArchiveWriter.export(sheet.dir, repo.readFeuilletMeta(sheet.dir), 1200, 1920, out, nowMs = 77L)
-        assertEquals(JournalManifest(1200, 1920, 3, 77L), manifest)
+        assertEquals(JournalManifest(1200, 1920, 2, 77L), manifest)
 
         val names = zipEntryNames(out.toByteArray())
-        assertEquals(listOf("manifest.json", "meta.json", "journal.bin", "assets/import_4.png", "assets/import_4.png.indices"), names)
+        assertEquals(listOf(
+            "manifest.json", "meta.json", "journal.bin", "assets/detach_5.tiles",
+            "assets/import_4.png", "assets/import_4.png.indices",
+        ), names)
 
         val target = repo.createCarnet("Cible")
         val imported = JournalArchiveReader(repo).importInto(
@@ -259,6 +265,7 @@ class JournalArchiveTest {
         assertArrayEquals(png, File(imported.dir, "assets/import_4.png").readBytes())
         assertArrayEquals(indices, File(imported.dir, "assets/import_4.png.indices").readBytes())
         assertArrayEquals(InitialDocState.bytes(1200, 1920), File(imported.dir, "state.bin").readBytes())
+        assertTrue(File(imported.dir, "assets/detach_5.tiles").isFile)
         assertFalse(File(imported.dir, "tiles.pack").exists())
         // Pas de dossier temporaire résiduel dans le carnet cible.
         assertEquals(listOf(imported.dir.name), target.dir.listFiles()!!.filter { it.isDirectory }.map { it.name })

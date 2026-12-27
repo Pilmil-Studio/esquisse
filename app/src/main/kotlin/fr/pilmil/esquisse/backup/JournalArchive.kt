@@ -84,10 +84,14 @@ object JournalArchiveFormat {
     /** Chemin d'asset tel que l'écrit le moteur (`assets/import_<seq>.png`) : jamais de `..`, de `/` initial ni de `\`. */
     fun isAssetPath(path: String): Boolean = ASSET_PATH.matches(path)
 
+    private val DETACHED_TILE_PATH = Regex("assets/detach_[0-9]{1,20}\\.tiles")
+
+    fun isDetachedTilePath(path: String): Boolean = DETACHED_TILE_PATH.matches(path)
+
     /** Liste blanche des noms d'entrées zip : tout le reste est refusé (anti zip slip). */
     fun isValidEntryName(name: String): Boolean =
         name == MANIFEST_ENTRY || name == META_ENTRY || name == JOURNAL_ENTRY ||
-            isAssetPath(name) || (name.endsWith(".indices") && isAssetPath(name.removeSuffix(".indices")))
+            isAssetPath(name) || isDetachedTilePath(name) || (name.endsWith(".indices") && isAssetPath(name.removeSuffix(".indices")))
 
     fun isValidCanvas(width: Int, height: Int): Boolean =
         width in MIN_CANVAS_SIDE..MAX_CANVAS_SIDE && height in MIN_CANVAS_SIDE..MAX_CANVAS_SIDE
@@ -240,6 +244,7 @@ object JournalScanner {
                 TYPE_UNDO, TYPE_REDO, TYPE_LAYER_OP, TYPE_FILL -> {
                     inStroke = false
                     steps++
+                    if (type == TYPE_LAYER_OP) detachedTileAssetPath(body)?.let(assets::add)
                 }
                 TYPE_IMPORT -> {
                     inStroke = false
@@ -258,12 +263,26 @@ object JournalScanner {
     }
 
     /** Charge utile IMPORT : `version u8, layerId u32, insertIndex u32, mode u8, pathLen u32, path`. */
+    private fun detachedTileAssetPath(body: ByteArray): String? {
+        val start = RECORD_MIN_BODY
+        if (body.size <= start + 1 || body[start + 1].toInt() != 25) return null
+        val lengthOffset = start + 6
+        if (body.size <= lengthOffset) throw badImport()
+        val length = body[lengthOffset].toInt() and 0xFF
+        if (length != body.size - lengthOffset - 1) throw badImport()
+        val id = String(body, lengthOffset + 1, length, Charsets.US_ASCII)
+        val path = "assets/detach_$id.tiles"
+        if (!JournalArchiveFormat.isDetachedTilePath(path)) throw badImport()
+        return path
+    }
+
     private fun importAssetPath(body: ByteArray): String {
         val payloadStart = RECORD_MIN_BODY
         val payloadLen = body.size - payloadStart
         if (payloadLen < 14) throw badImport()
         val pathLen = u32(body, payloadStart + 10)
-        if (pathLen <= 0L || pathLen != (payloadLen - 14).toLong()) throw badImport()
+        val positionBytes = if (body[payloadStart].toInt() == 3) 8 else 0
+        if (pathLen <= 0L || pathLen != (payloadLen - 14 - positionBytes).toLong()) throw badImport()
         val path = String(body, payloadStart + 14, pathLen.toInt(), Charsets.UTF_8)
         if (!JournalArchiveFormat.isAssetPath(path)) throw badImport()
         return path
@@ -532,7 +551,7 @@ class JournalArchiveReader(
         for (path in scan.assetPaths) {
             val asset = File(staging, path)
             if (!asset.isFile) throw corrupted("Image importée absente : $path")
-            if (!hasPngSignature(asset)) throw corrupted("Image importée invalide : $path")
+            if (JournalArchiveFormat.isAssetPath(path) && !hasPngSignature(asset)) throw corrupted("Image importée invalide : $path")
         }
 
         val metaMap = SimpleJson.parseObjectOrNull(metaFile.readText(Charsets.UTF_8))
