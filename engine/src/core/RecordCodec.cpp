@@ -1487,4 +1487,52 @@ bool decodeAdjustLayer(const std::vector<std::uint8_t>& buf, AdjustLayerRecord& 
     return true;
 }
 
+std::vector<std::uint8_t> encodeVectorOp(const VectorOpRecord& in) {
+    std::vector<std::uint8_t> buf;
+    buf.reserve(64u);
+    vector_io::appendU8(buf, kSelectionRecordVersion);
+    vector_io::appendU8(buf, in.op);
+    vector_io::appendU32Le(buf, in.layerId);
+    vector_io::appendU32Le(buf, in.parentId);
+    vector_io::appendU32Le(buf, static_cast<std::uint32_t>(in.indexInParent));
+    vector_io::appendU32Le(buf, static_cast<std::uint32_t>(in.pathIndex));
+    vector_io::appendF32Le(buf, in.dx);
+    vector_io::appendF32Le(buf, in.dy);
+    if (in.op == 2u || in.op == 3u) {
+        vector_io::appendPath(buf, in.path);
+    } else if (in.op == 7u) {
+        vector_io::appendLayerData(buf, in.layerData);
+    }
+    return buf;
+}
+
+bool decodeVectorOp(const std::vector<std::uint8_t>& buf, VectorOpRecord& out) {
+    const std::uint8_t* cur = buf.data();
+    std::size_t rem = buf.size();
+    std::uint8_t v = 0;
+    std::uint32_t rawParentIdx = 0;
+    std::uint32_t rawPathIdx = 0;
+    VectorOpRecord parsed;
+    if (!vector_io::readU8(cur, rem, v) || v != kSelectionRecordVersion ||
+        !vector_io::readU8(cur, rem, parsed.op) || parsed.op < 1u || parsed.op > 7u ||
+        !vector_io::readU32Le(cur, rem, parsed.layerId) ||
+        !vector_io::readU32Le(cur, rem, parsed.parentId) ||
+        !vector_io::readU32Le(cur, rem, rawParentIdx) ||
+        !vector_io::readU32Le(cur, rem, rawPathIdx) ||
+        !vector_io::readF32Le(cur, rem, parsed.dx) ||
+        !vector_io::readF32Le(cur, rem, parsed.dy)) {
+        return false;
+    }
+    parsed.indexInParent = static_cast<std::int32_t>(rawParentIdx);
+    parsed.pathIndex = static_cast<std::int32_t>(rawPathIdx);
+    if (parsed.op == 2u || parsed.op == 3u) {
+        if (!vector_io::readPath(cur, rem, parsed.path)) return false;
+    } else if (parsed.op == 7u) {
+        if (!vector_io::readLayerData(cur, rem, parsed.layerData)) return false;
+    }
+    if (rem != 0u) return false;
+    out = std::move(parsed);
+    return true;
+}
+
 } // namespace esquisse

@@ -1261,6 +1261,27 @@ void Engine::enforceUndoLimits() {
     while (redoStack_.size() > kMaxUndoSteps) {
         redoStack_.pop_front();
     }
+
+    const auto layerBytes = [](const VectorLayerData& data) {
+        std::size_t bytes = data.paths.size() * sizeof(VectorPath);
+        for (const VectorPath& p : data.paths) bytes += p.nodes.size() * sizeof(VectorNode);
+        return bytes;
+    };
+    const auto entryBytes = [&layerBytes](const UndoEntry& e) {
+        std::size_t bytes = layerBytes(e.layerState.vector_data);
+        for (const auto& vb : e.canvasVectorMetas) bytes += layerBytes(vb.data);
+        for (const LayerState& node : e.tree.nodes) bytes += layerBytes(node.vector_data);
+        return bytes;
+    };
+    std::size_t vectorBytes = 0;
+    for (const auto& e : undoStack_) vectorBytes += entryBytes(e);
+    for (const auto& e : redoStack_) vectorBytes += entryBytes(e);
+    for (auto* stack : {&undoStack_, &redoStack_}) {
+        while (vectorBytes > kMaxUndoVectorBytes && stack->size() > 1u) {
+            vectorBytes -= entryBytes(stack->front());
+            stack->pop_front();
+        }
+    }
     recomputeUndoRamBytes();
 
     if (undoRamBytesCur_ > undoRamBytesMax_) {
@@ -3329,6 +3350,10 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
         return ES_ERR_UNSUPPORTED;   // aucune brosse à mélange sur un masque
     }
     const std::uint32_t carrier = maskStroke ? editCarrier() : activeLayerId_;
+    // Estompe et tampon ne produisent pas de chemin : refusés sur un calque vectoriel.
+    if (!maskStroke && (isDirect || brush == ES_BRUSH_CLONE) && isVectorLayer(carrier)) {
+        return ES_ERR_UNSUPPORTED;
+    }
     if (maskSurfaceLive_ && (!maskStroke || carrier != activeLayerId_)) {
         leaveMaskSurface();
     }
@@ -3995,6 +4020,35 @@ int Engine::endStroke() {
 
     // Tuiles touchées, connues avant la fusion : en historique GPU, leur ancien contenu est copié dans l'atlas
     // (copie GPU, sans synchronisation) avant que commitWet ne l'écrase ; aucune relecture après le trait.
+    const int strokeLayerIdxVec = findLayerIndex(strokeLayerId_);
+    const bool isVectorStroke = !strokeTargetMask_ && strokeLayerIdxVec >= 0 &&
+                                layers_[static_cast<std::size_t>(strokeLayerIdxVec)].isVector();
+    if (isVectorStroke) {
+        commitVectorStroke(clearRect);
+        if (finalMode_ && !clearRect.empty()) {
+            updateFinalTilesForRect(clearRect);
+        }
+        recomputeUndoRamBytes();
+        endSelectionPaint();
+        strokeActive_ = false;
+        strokeTargetMask_ = false;
+        strokeDeferred_ = false;
+        strokeIsDirect_ = false;
+        strokeQuickShapeApplied_ = false;
+        directStampedCount_ = 0;
+        strokePresentedAnyFrame_ = false;
+        strokePendingWetDabs_.clear();
+        strokeWetDabs_.clear();
+        strokeProvisionalDabs_.clear();
+        strokeBrushSamples_.clear();
+        strokeBounds_ = CanvasRect{};
+        strokeFrameDirty_ = CanvasRect{};
+        strokePrevScreenOnlyBounds_ = CanvasRect{};
+        finalDirtyRect_ = CanvasRect{};
+        ++strokesSinceCheckpoint_;
+        return ES_OK;
+    }
+
     scratchTouchedTiles_.clear();
     if (!scratchSymDabs_.empty() && !allBounds.empty()) {
         collectTouchedTiles(scratchSymDabs_, cfg_.canvas_w, cfg_.canvas_h, scratchTouchedTiles_, tileableMode_);
@@ -4221,6 +4275,23 @@ int Engine::applyUndoRedo(bool isUndo) {
         }
     }
 
+    // Calques vectoriels modifiés par une opération de toile ou fusion vers le bas : restaurés hors hasCanvasResize.
+    for (const auto& vb : entry.canvasVectorMetas) {
+        const int vi = findLayerIndex(vb.id);
+        if (vi >= 0) {
+            LayerState& node = layers_[static_cast<std::size_t>(vi)];
+            UndoEntry::VectorLayerBackup prev;
+            prev.id = node.id;
+            prev.kind = node.kind;
+            prev.hasVector = node.has_vector;
+            prev.data = node.vector_data;
+            inverse.canvasVectorMetas.push_back(std::move(prev));
+            node.kind = vb.kind;
+            node.has_vector = vb.hasVector;
+            node.vector_data = vb.data;
+        }
+    }
+
     // v3 : une étape « vers un nouveau calque » change la structure. Réinsertion avant les tuiles (rétablir) ;
     // retrait après les tuiles de la source (annuler).
     const bool layerStructureChanged = (entry.layerChange != LayerChange::None);
@@ -4254,10 +4325,19 @@ int Engine::applyUndoRedo(bool isUndo) {
         if (pIdx >= 0) {
             LayerState& node = layers_[static_cast<std::size_t>(pIdx)];
             inverse.layerState.id = changedLayerId;
+            inverse.layerState.kind = node.kind;
             inverse.layerState.has_text = node.has_text;
             inverse.layerState.text = node.text;
             inverse.layerState.has_adjust = node.has_adjust;
             inverse.layerState.adjust = node.adjust;
+            inverse.layerState.has_vector = node.has_vector;
+            inverse.layerState.vector_data = node.vector_data;
+            if (entry.layerState.has_vector || node.has_vector || entry.layerState.kind == kNodeVector ||
+                node.kind == kNodeVector) {
+                node.kind = entry.layerState.kind;
+                node.has_vector = entry.layerState.has_vector;
+                node.vector_data = entry.layerState.vector_data;
+            }
             node.has_text = entry.layerState.has_text;
             node.text = entry.layerState.text;
             node.has_adjust = entry.layerState.has_adjust;
@@ -4521,6 +4601,17 @@ int Engine::historyState() const noexcept {
     return state;
 }
 
+std::uint64_t Engine::historyTopId() const noexcept {
+    if (!docOpen_) {
+        return 0;
+    }
+    // Une entrée encore en relecture passera au sommet de la pile : c'est déjà elle que undo() retirerait.
+    if (!pendingUndoEntries_.empty()) {
+        return pendingUndoEntries_.back().entry.stepId;
+    }
+    return undoStack_.empty() ? 0 : undoStack_.back().stepId;
+}
+
 int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::vector<StrokeSample>& samples) {
     const ReplayScope replayScope(replaying_);
     const int layerIdx = findLayerIndex(beginData.layerId);
@@ -4569,14 +4660,24 @@ int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::v
                           beginData.params.baseRadius, beginData.timestampMs, nullptr);
     }
 
-    const std::vector<Dab> allDabs = buildStroke(
-        beginData.params, beginData.seed, brushSamples.data(), static_cast<int>(brushSamples.size()));
-
     SymmetryOptions sym{};
     sym.mode = static_cast<int>(beginData.symmetryMode);
     sym.cx = beginData.symmetryCx;
     sym.cy = beginData.symmetryCy;
     sym.radialCount = beginData.symmetryRadialCount;
+
+    if (!beginData.targetMask && layers_[static_cast<std::size_t>(layerIdx)].isVector()) {
+        applyVectorStroke(beginData.layerId, brushSamples, beginData.preset, beginData.params,
+                          beginData.color, beginData.opacity, sym, true, backendReady());
+        backend_->setTileableMode(prevTileableMode);
+        redoStack_.clear();
+        recomputeUndoRamBytes();
+        ++strokesSinceCheckpoint_;
+        return ES_OK;
+    }
+
+    const std::vector<Dab> allDabs = buildStroke(
+        beginData.params, beginData.seed, brushSamples.data(), static_cast<int>(brushSamples.size()));
 
     std::vector<Dab> symDabs;
     expandSymmetryDabs(allDabs, sym, symDabs);
@@ -5050,6 +5151,21 @@ int Engine::replaySingleRecord(const JournalRecord& rec, bool& inStroke,
         outStepCompleted = true;
         break;
     }
+    case RecordType::VECTOR_OP: {
+        VectorOpRecord vor{};
+        if (!decodeVectorOp(rec.payload, vor)) {
+            return ES_ERR_CORRUPTED;
+        }
+        discardOpenStroke();
+        flushAndCollectReadbacks();
+        const int rc = executeVectorOp(vor, true, backendReady());
+        if (rc != ES_OK) {
+            return rc;
+        }
+        lastCompletedSeq_ = rec.seq;
+        outStepCompleted = true;
+        break;
+    }
     case RecordType::TRANSFORM_MESH: {
         TransformMeshRecord tmr{};
         if (!decodeTransformMesh(rec.payload, tmr)) {
@@ -5147,8 +5263,9 @@ int Engine::runCheckpointInternal() {
     for (std::size_t i = undoStack_.size(); i > 0; --i) {
         const UndoEntry& e = undoStack_[i - 1];
         const LayerChange change = e.layerChange;
-        // Les étapes de texte et de réglage (layerState sans changement) ne sont pas non plus portées par state.bin.
-        if ((change != LayerChange::None && change != LayerChange::Mask) ||
+        // Les étapes de texte et de réglage (layerState sans changement) ne sont pas non plus portées par state.bin,
+        // ni la géométrie d'avant d'une opération de toile sur un calque vectoriel.
+        if (!e.canvasVectorMetas.empty() || (change != LayerChange::None && change != LayerChange::Mask) ||
             (change == LayerChange::None && e.layerState.id != 0)) {
             undoStack_.erase(undoStack_.begin(), undoStack_.begin() + static_cast<std::ptrdiff_t>(i));
             break;

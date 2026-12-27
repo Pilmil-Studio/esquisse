@@ -1,0 +1,20 @@
+<resources>
+    <string name="ux_plaisir_colordrop_hint">Lepaskan untuk mengisi</string>
+    <string name="ux_plaisir_colordrop_threshold_fmt">Ambang %1$d%%</string>
+    <string name="ux_plaisir_colordrop_done">Selesai</string>
+    <string name="ux_plaisir_colordrop_outside">Di luar kanvas</string>
+    <string name="ux_plaisir_colordrop_action_cd">Isi dengan seret warna</string>
+    <string name="ux_plaisir_hover_cursor_label">Kursor melayang stylus</string>
+    <string name="ux_plaisir_hover_cursor_desc">Menampilkan cincin sesuai ukuran kuas saat stylus melayang.</string>
+    <string name="ux_plaisir_fullscreen_enter">Layar penuh</string>
+    <string name="ux_plaisir_fullscreen_exit">Keluar layar penuh</string>
+    <string name="ux_plaisir_lasso_fill">Isi laso</string>
+    <string name="ux_plaisir_presets_title">Preset ukuran</string>
+    <string name="ux_plaisir_presets_add">Simpan %1$d px</string>
+    <string name="ux_plaisir_presets_remove_cd">Hapus preset %1$d px</string>
+    <string name="ux_plaisir_presets_cycle">Preset ukuran berikutnya</string>
+    <string name="ux_plaisir_presets_empty">Ketuk Simpan untuk menyematkan hingga 4 ukuran.</string>
+    <string name="ux_plaisir_presets_open_cd">Preset ukuran, %1$d px</string>
+    <string name="ux_plaisir_shortcuts_title">Pintasan papan ketik</string>
+    <string name="ux_plaisir_shortcuts_body">Ctrl/Cmd+Z: Urungkan\nCtrl/Cmd+Shift+Z atau Y: Ulangi\nB: Kuas · E: Penghapus · I: Warna\nG: Isi · L: Laso · Shift+L: Isi laso · T: Teks\n[ / ]: Ukuran kuas · + / -: Zoom · 0: Atur ulang tampilan\nM: Cermin · V: Skala abu-abu · F / F11: Layar penuh\nCtrl/Cmd+Shift+N: Lapisan baru · Esc: Tutup / Batal</string>
+</resources>
