@@ -195,6 +195,14 @@ private fun GesturesAndShapesTopic() {
         }
     }
     GuideInstructions(R.string.guide_gestures_list)
+    HorizontalDivider(color = EsquisseColors.StudioBorder)
+    Text(
+        text = stringResource(R.string.ux_plaisir_shortcuts_title),
+        color = EsquisseColors.StudioAccent,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
+    GuideInstructions(R.string.ux_plaisir_shortcuts_body)
 }
 
 private sealed class GuideShape {

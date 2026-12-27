@@ -219,6 +219,13 @@ class SelectionController(
         autoAction = autoAction.toggle(target)
     }
 
+    /** Active le mode sélection au lasso avec l'action voulue (sans basculer si déjà active). */
+    fun enterLasso(action: SelectionAutoAction) {
+        shape = SelectionShape.LASSO
+        autoAction = action
+        enter()
+    }
+
     /** Recopie l'état de [session] vers l'interface (à appeler sur le thread du moteur) ; [then] suit sur le thread UI. */
     private fun publish(e: SelectionEngine, then: () -> Unit = {}) {
         val state = session.state(e)
@@ -305,6 +312,7 @@ class SelectionController(
             rc >= 0 -> Unit
             rc == EsquisseConstants.ES_ERR_STATE ->
                 onMessage(str(if (locked()) R.string.sel_msg_locked else R.string.sel_msg_empty))
+            rc == EsquisseConstants.ES_ERR_UNSUPPORTED -> onMessage(str(atelier.unsupportedMessage()))
             else -> onMessage(str(R.string.msg_action_failed))
         }
     }

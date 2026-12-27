@@ -26,8 +26,8 @@ import java.io.File
 import java.io.InputStream
 import kotlin.concurrent.thread
 
-/** Ce qu'est un calque pour les réglages et le texte. */
-enum class LayerKind { PIXELS, ADJUSTMENT, TEXT }
+/** Ce qu'est un calque pour les réglages, le texte et le vectoriel. */
+enum class LayerKind { PIXELS, ADJUSTMENT, TEXT, VECTOR }
 
 /**
  * Réglages v2, calques de réglage, calques texte rééditables, tampon de clonage, aperçu motif et opérations sur la
@@ -127,9 +127,12 @@ class StudioOps(
     /** Détermine si [id] est un calque de réglage ou un calque texte, avec ses réglages courants. */
     fun probeLayer(id: Int, onResult: (LayerKind, AdjustV2?, TextLayerInfo?) -> Unit) {
         view.runOnEngine { e ->
-            val adjust = e.adjustLayerGet(id)
-            val text = if (adjust == null) e.textLayerGet(id) else null
+            val node = e.nodes().firstOrNull { it.id == id }
+            val isVec = node?.isVector == true
+            val adjust = if (!isVec) e.adjustLayerGet(id) else null
+            val text = if (!isVec && adjust == null) e.textLayerGet(id) else null
             val kind = when {
+                isVec -> LayerKind.VECTOR
                 adjust != null -> LayerKind.ADJUSTMENT
                 text != null -> LayerKind.TEXT
                 else -> LayerKind.PIXELS

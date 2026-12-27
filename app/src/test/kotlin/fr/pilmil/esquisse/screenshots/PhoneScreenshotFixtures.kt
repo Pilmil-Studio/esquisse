@@ -150,7 +150,7 @@ internal object PhoneScreenshotFixtures {
                     onSelectCarnet = {},
                     onOpenFeuillet = {},
                     onCreateQuickFeuillet = { _, _, _ -> },
-                    onCreateCustomFeuillet = { _, _, _, _, _, _ -> },
+                    onCreateCustomFeuillet = { _, _, _, _, _, _, _ -> },
                     onRenameFeuillet = { _, _, _ -> },
                     onUpdateFeuilletStyle = { _, _, _, _ -> },
                     onDuplicateFeuillet = { _, _ -> },

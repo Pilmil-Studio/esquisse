@@ -1031,6 +1031,9 @@ int Engine::selectionErase() {
     if (idx < 0 || (!maskTarget && layers_[static_cast<std::size_t>(idx)].alpha_lock)) {
         return ES_ERR_STATE;
     }
+    if (!maskTarget && isVectorLayer(carrier)) {
+        return ES_ERR_UNSUPPORTED;
+    }
     const CanvasRect bounds = esquisse::selectionCoverageBounds(selection_, static_cast<int>(cfg_.canvas_w),
                                                         static_cast<int>(cfg_.canvas_h));
     if (bounds.empty()) {
@@ -1062,6 +1065,9 @@ int Engine::selectionToNewLayer(bool cut) {
     const int idx = findLayerIndex(activeLayerId_);
     if (idx < 0 || (cut && layers_[static_cast<std::size_t>(idx)].alpha_lock)) {
         return ES_ERR_STATE;
+    }
+    if (cut && isVectorLayer(activeLayerId_)) {
+        return ES_ERR_UNSUPPORTED;
     }
     const CanvasRect bounds = esquisse::selectionCoverageBounds(selection_, static_cast<int>(cfg_.canvas_w),
                                                                 static_cast<int>(cfg_.canvas_h));
@@ -1262,6 +1268,9 @@ int Engine::transformBegin() {
     const int idx = findLayerIndex(activeLayerId_);
     if (idx < 0 || layers_[static_cast<std::size_t>(idx)].alpha_lock) {
         return ES_ERR_STATE;
+    }
+    if (isVectorLayer(activeLayerId_)) {
+        return ES_ERR_UNSUPPORTED;
     }
     const CanvasRect bounds = esquisse::selectionBounds(selection_, static_cast<int>(cfg_.canvas_w),
                                                         static_cast<int>(cfg_.canvas_h));

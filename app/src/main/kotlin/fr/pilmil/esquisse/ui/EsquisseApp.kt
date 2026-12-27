@@ -9,6 +9,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -349,10 +350,10 @@ fun EsquisseApp(
                         if (sheet != null) openFeuillet(sheet)
                     }
                 },
-                onCreateCustomFeuillet = { carnetId, title, paperArgb, gridType, w, h ->
+                onCreateCustomFeuillet = { carnetId, title, paperArgb, gridType, w, h, isVector ->
                     scope.launch {
-                        val sheet = withContext(Dispatchers.IO) {
-                            repository.createFeuillet(
+                        val sheet = if (isVector) {
+                            sheetOps.createVectorFeuillet(
                                 carnetId = carnetId,
                                 title = title,
                                 paperColorArgb = paperArgb,
@@ -360,6 +361,17 @@ fun EsquisseApp(
                                 widthPx = w,
                                 heightPx = h,
                             )
+                        } else {
+                            withContext(Dispatchers.IO) {
+                                repository.createFeuillet(
+                                    carnetId = carnetId,
+                                    title = title,
+                                    paperColorArgb = paperArgb,
+                                    gridType = gridType,
+                                    widthPx = w,
+                                    heightPx = h,
+                                )
+                            }
                         }
                         reloadLibrary()
                         if (sheet != null) openFeuillet(sheet)
@@ -607,6 +619,7 @@ fun EsquisseApp(
                 }
             }
 
+            key(activeFeuillet.dir.absolutePath) {
             SketchScreen(
                 feuillet = activeFeuillet,
                 preferences = prefs,
@@ -720,6 +733,9 @@ fun EsquisseApp(
                     onResetTips = { scope.launch { prefsStore.resetTips() } },
                     onSliderDockChange = { encoded, hand -> scope.launch { prefsStore.setSliderDock(encoded, hand) } },
                     onQuickGestureChange = { g, a -> scope.launch { prefsStore.setQuickGesture(g, a) } },
+                    onColorDropToleranceChange = { tol -> scope.launch { prefsStore.setColorDropTolerance(tol) } },
+                    onShowHoverCursorChange = { on -> scope.launch { prefsStore.setShowHoverCursor(on) } },
+                    onSizePresetsChange = { presets -> scope.launch { prefsStore.setSizePresets(presets) } },
                     onFeuilletStyleChanged = { paperArgb, grid ->
                         scope.launch {
                             withContext(Dispatchers.IO) {
@@ -744,6 +760,7 @@ fun EsquisseApp(
                     },
                 ),
             )
+            }
         }
         }
         }

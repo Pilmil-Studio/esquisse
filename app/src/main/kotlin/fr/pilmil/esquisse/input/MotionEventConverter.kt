@@ -1,5 +1,6 @@
 package fr.pilmil.esquisse.input
 
+import android.os.Build
 import android.view.MotionEvent
 import fr.pilmil.esquisse.engine.RawSampleBuffer
 
@@ -84,6 +85,22 @@ object MotionEventConverter {
     fun isStylusPrimaryButtonPressed(event: MotionEvent): Boolean =
         (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
 
+    /** Horodatage en millisecondes avec résolution nanoseconde sur API 34+. */
+    fun eventTimeMs(event: MotionEvent): Double =
+        if (Build.VERSION.SDK_INT >= 34) {
+            event.eventTimeNanos / 1_000_000.0
+        } else {
+            event.eventTime.toDouble()
+        }
+
+    /** Horodatage historique en millisecondes avec résolution nanoseconde sur API 34+. */
+    fun historicalEventTimeMs(event: MotionEvent, pos: Int): Double =
+        if (Build.VERSION.SDK_INT >= 34) {
+            event.getHistoricalEventTimeNanos(pos) / 1_000_000.0
+        } else {
+            event.getHistoricalEventTime(pos).toDouble()
+        }
+
     /**
      * Remplit [outBuffer] avec tous les points historiques puis le point courant du pointeur 0,
      * sans aucune allocation par événement.
@@ -101,7 +118,7 @@ object MotionEventConverter {
         for (h in 0 until histCount) {
             val sx = event.getHistoricalX(pointerIndex, h)
             val sy = event.getHistoricalY(pointerIndex, h)
-            val tMs = event.getHistoricalEventTime(h).toDouble()
+            val tMs = historicalEventTimeMs(event, h)
             val p = normalizePressure(event, pointerIndex, event.getHistoricalPressure(pointerIndex, h), curve)
             val tm = sanitizeTouchMajor(event.getHistoricalTouchMajor(pointerIndex, h))
             val tilt = sanitizeAngle(event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, pointerIndex, h))
@@ -111,7 +128,7 @@ object MotionEventConverter {
 
         val sx = event.getX(pointerIndex)
         val sy = event.getY(pointerIndex)
-        val tMs = event.eventTime.toDouble()
+        val tMs = eventTimeMs(event)
         val p = normalizePressure(event, pointerIndex, event.getPressure(pointerIndex), curve)
         val tm = sanitizeTouchMajor(event.getTouchMajor(pointerIndex))
         val tilt = sanitizeAngle(event.getAxisValue(MotionEvent.AXIS_TILT, pointerIndex))

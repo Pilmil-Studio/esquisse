@@ -1,0 +1,20 @@
+<resources>
+    <string name="ux_plaisir_colordrop_hint">Rilascia per riempire</string>
+    <string name="ux_plaisir_colordrop_threshold_fmt">Soglia %1$d%%</string>
+    <string name="ux_plaisir_colordrop_done">Fatto</string>
+    <string name="ux_plaisir_colordrop_outside">Fuori dalla tela</string>
+    <string name="ux_plaisir_colordrop_action_cd">Riempimento per trascinamento</string>
+    <string name="ux_plaisir_hover_cursor_label">Cursore di passaggio dello stilo</string>
+    <string name="ux_plaisir_hover_cursor_desc">Mostra un anello della dimensione del pennello al passaggio dello stilo.</string>
+    <string name="ux_plaisir_fullscreen_enter">Schermo intero</string>
+    <string name="ux_plaisir_fullscreen_exit">Esci da schermo intero</string>
+    <string name="ux_plaisir_lasso_fill">Riempimento lazo</string>
+    <string name="ux_plaisir_presets_title">Dimensioni preferite</string>
+    <string name="ux_plaisir_presets_add">Salva %1$d px</string>
+    <string name="ux_plaisir_presets_remove_cd">Rimuovi %1$d px</string>
+    <string name="ux_plaisir_presets_cycle">Dimensione preferita successiva</string>
+    <string name="ux_plaisir_presets_empty">Tocca Salva per fissare fino a 4 dimensioni.</string>
+    <string name="ux_plaisir_presets_open_cd">Dimensioni preferite, %1$d px</string>
+    <string name="ux_plaisir_shortcuts_title">Scorciatoie da tastiera</string>
+    <string name="ux_plaisir_shortcuts_body">Ctrl/Cmd+Z: Annulla\nCtrl/Cmd+Maiusc+Z o Y: Ripeti\nB: Pennello · E: Gomma · I: Colore\nG: Riempi · L: Lazo · Maiusc+L: Riempimento lazo · T: Testo\n[ / ]: Dimensione · + / -: Zoom · 0: Reimposta vista\nM: Specchio · V: Scala di grigi · F / F11: Schermo intero\nCtrl/Cmd+Maiusc+N: Nuovo livello · Esc: Chiudi / Annulla</string>
+</resources>
