@@ -958,6 +958,11 @@ ES_JNI(jint, nativeGenerateGuidedFlats)(JNIEnv* env, jobject, jlong handle,
     return es_generate_guided_flats(engineOf(handle), referenceId, values.data(), size / 3, gapPx);
 }
 
+ES_JNI(jint, nativeRecolorFlat)(JNIEnv*, jobject, jlong handle, jint id, jint label, jint from, jint to) {
+    return es_recolor_flat(engineOf(handle), id, label, static_cast<std::uint32_t>(from),
+                           static_cast<std::uint32_t>(to));
+}
+
 ES_JNI(jint, nativeAddLinkedRaster)(JNIEnv*, jobject, jlong handle, jint source, jint index) {
     return es_layer_add_linked_raster(engineOf(handle), source, index);
 }

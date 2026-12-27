@@ -422,6 +422,13 @@ int es_generate_guided_flats(es_engine* e, int reference_id, const int32_t* mark
     });
 }
 
+int es_recolor_flat(es_engine* e, int id, int label, uint32_t from_argb, uint32_t to_argb) {
+    if (label < 1 || label > 255) return ES_ERR_ARGUMENT;
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.recolorFlat(id, static_cast<std::uint8_t>(label), from_argb, to_argb);
+    });
+}
+
 int es_fill(es_engine* e, float cx, float cy, uint32_t argb, float tolerance, int gap_px, int reference_all) {
     return guardCall(e, [=](esquisse::Engine& eng) {
         return eng.fill(cx, cy, argb, tolerance, gap_px, reference_all != 0);

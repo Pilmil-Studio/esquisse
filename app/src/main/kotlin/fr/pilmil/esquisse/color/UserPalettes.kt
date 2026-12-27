@@ -4,11 +4,13 @@ import fr.pilmil.esquisse.library.SimpleJson
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.UUID
 
 data class UserPalette(
     val id: String,
     val name: String,
     val colors: List<Int>,
+    val swatchIds: List<String> = colors.indices.map { "s_$it" },
 )
 
 /** Réglages d'une palette (retour d'essai : « gestion de palette avec paramètres »). */
@@ -62,7 +64,12 @@ class UserPalettesStore(
                     colors.add(c.toLong().toInt())
                 }
             }
-            result.add(UserPalette(id = id, name = name, colors = colors.take(30)))
+            val storedColors = colors.take(30)
+            val storedIds = (pMap["swatchIds"] as? List<*>)?.filterIsInstance<String>()
+            val swatchIds = storedIds?.takeIf { ids ->
+                ids.size == storedColors.size && ids.distinct().size == ids.size && ids.all { it.isNotBlank() }
+            } ?: storedColors.indices.map { "s_$it" }
+            result.add(UserPalette(id, name, storedColors, swatchIds))
         }
         return result
     }
@@ -72,7 +79,8 @@ class UserPalettesStore(
             linkedMapOf<String, Any?>(
                 "id" to p.id,
                 "name" to p.name,
-                "colors" to p.colors.take(30).map { it.toLong() }
+                "colors" to p.colors.take(30).map { it.toLong() },
+                "swatchIds" to p.swatchIds.take(30)
             )
         }
         val root = linkedMapOf<String, Any?>(
@@ -101,7 +109,7 @@ class UserPalettesStore(
             return current
         }
         val boundedIndex = index.coerceIn(0, current.size)
-        current.add(boundedIndex, palette.copy(colors = palette.colors.distinct().take(30)))
+        current.add(boundedIndex, palette.withColorOrder(palette.colors.distinct().take(30)))
         save(current)
         return current
     }
@@ -130,7 +138,7 @@ class UserPalettesStore(
                 if (p.colors.size >= 30 || p.colors.contains(argb)) {
                     p
                 } else {
-                    p.copy(colors = p.colors + argb)
+                    p.copy(colors = p.colors + argb, swatchIds = p.swatchIds + UUID.randomUUID().toString())
                 }
             } else {
                 p
@@ -147,7 +155,7 @@ class UserPalettesStore(
                 if (index in p.colors.indices) {
                     val mutable = p.colors.toMutableList()
                     mutable.removeAt(index)
-                    p.copy(colors = mutable)
+                    p.copy(colors = mutable, swatchIds = p.swatchIds.toMutableList().apply { removeAt(index) })
                 } else {
                     p
                 }
@@ -159,8 +167,33 @@ class UserPalettesStore(
         return updated
     }
 
+    fun replaceColor(id: String, swatchId: String, argb: Int): List<UserPalette> {
+        val updated = load().map { palette ->
+            val index = palette.swatchIds.indexOf(swatchId)
+            if (palette.id != id || index < 0 || argb in palette.colors) return@map palette
+            palette.copy(colors = palette.colors.toMutableList().apply { set(index, argb) })
+        }
+        save(updated)
+        return updated
+    }
+
+    private fun UserPalette.withColorOrder(order: List<Int>): UserPalette {
+        val ids = colors.zip(swatchIds).groupBy({ it.first }, { it.second })
+            .mapValues { (_, values) -> ArrayDeque(values) }
+        return copy(colors = order, swatchIds = order.map { ids.getValue(it).removeFirst() })
+    }
+
     fun arrange(id: String, mode: PaletteArrange): List<UserPalette> {
-        val updated = load().map { p -> if (p.id == id) p.copy(colors = PaletteArranger.arrange(p.colors, mode)) else p }
+        val updated = load().map { palette ->
+            when {
+                palette.id != id -> palette
+                mode == PaletteArrange.REVERSE -> palette.copy(
+                    colors = palette.colors.asReversed(),
+                    swatchIds = palette.swatchIds.asReversed(),
+                )
+                else -> palette.withColorOrder(PaletteArranger.arrange(palette.colors, mode))
+            }
+        }
         save(updated)
         return updated
     }
@@ -182,7 +215,8 @@ class UserPalettesStore(
                     val mutable = p.colors.toMutableList()
                     val item = mutable.removeAt(de)
                     mutable.add(vers, item)
-                    p.copy(colors = mutable)
+                    val ids = p.swatchIds.toMutableList().apply { add(vers, removeAt(de)) }
+                    p.copy(colors = mutable, swatchIds = ids)
                 } else {
                     p
                 }

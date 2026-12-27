@@ -92,6 +92,11 @@ class EsquisseEngine(
 
     private external fun nativeGenerateGuidedFlats(handle: Long, referenceId: Int, marks: IntArray, gapPx: Int): Int
 
+    fun recolorFlat(id: Int, label: Int, from: Int, to: Int): Int =
+        callInt { nativeRecolorFlat(it, id, label, from, to) }
+
+    private external fun nativeRecolorFlat(handle: Long, id: Int, label: Int, from: Int, to: Int): Int
+
     fun addLinkedRaster(source: Int, index: Int): Int = callInt { nativeAddLinkedRaster(it, source, index) }
     fun linkedRasterSource(id: Int): Int = callInt { nativeLinkedRasterSource(it, id) }
     fun detachLinkedRaster(id: Int): Int = callInt { nativeDetachLinkedRaster(it, id) }
