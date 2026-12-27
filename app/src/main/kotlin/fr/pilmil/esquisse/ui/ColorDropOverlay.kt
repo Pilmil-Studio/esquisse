@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -122,6 +123,7 @@ fun ColorDropOverlay(
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .offset { IntOffset(chipX, chipY) }
+                    .widthIn(max = 260.dp)
                     .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(14.dp)),
             ) {
                 Column(
@@ -133,7 +135,6 @@ fun ColorDropOverlay(
                         color = EsquisseColors.StudioPaperDefault,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
-                        maxLines = 1,
                     )
                     if (state.phase == ColorDropPhase.LIVE_THRESHOLD) {
                         val norm = ((state.tolerance - ColorDropUiState.MIN_TOLERANCE) /
@@ -154,6 +155,7 @@ fun ColorDropOverlay(
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
+                    .statusBarsPadding()
                     .padding(top = topOffsetDp.dp, start = 16.dp, end = 16.dp)
                     .widthIn(max = 380.dp)
                     .fillMaxWidth()

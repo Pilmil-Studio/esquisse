@@ -1,5 +1,12 @@
 package fr.pilmil.esquisse.ui
 
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.semantics.onClick
 import kotlinx.coroutines.flow.drop
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
@@ -510,7 +517,9 @@ private fun SketchScreenContent(
     LaunchedEffect(preferences.colorDropTolerance) { fillTolerance = preferences.colorDropTolerance }
     var fullScreenMode by rememberSaveable { mutableStateOf(false) }
     var sizePresetsOpen by remember { mutableStateOf(false) }
-    var colorDropState by remember { mutableStateOf(ColorDropUiState(tolerance = preferences.colorDropTolerance)) }
+    var colorDropState by remember(docDir) { mutableStateOf(ColorDropUiState(tolerance = preferences.colorDropTolerance)) }
+    // Posé plus bas : les rappels de la toile sont créés avant le contrôleur.
+    val closeColorDropAdjust = remember { arrayOf<(() -> Unit)?>(null) }
     var colorDropAdjustDragging by remember { mutableStateOf(false) }
     val colorDropHoldJob = remember { arrayOfNulls<Job>(1) }
     val colorDropLastPreviewMs = remember { longArrayOf(0L) }
@@ -587,6 +596,7 @@ private fun SketchScreenContent(
                 historyTick++
             },
             onHistoryActionConfirmed = { _ ->
+                closeColorDropAdjust[0]?.invoke()
                 // Retour haptique seul : la bulle « Annulé / Rétabli » était superflue (retour de test).
                 haptic.pulseClick()
             },
@@ -608,6 +618,7 @@ private fun SketchScreenContent(
                 if (!drawing) strokeTool.fill(false)
                 scope.launch { chromeFade.setDrawing(drawing) }
                 if (drawing) {
+                    closeColorDropAdjust[0]?.invoke()
                     activePopover = ActivePopover.NONE
                     slidersOpen = false
                 }
@@ -2286,11 +2297,30 @@ private fun SketchScreenContent(
         }
     }
 
+    fun closeColorDrop() {
+        controller.endColorDropSession()
+        colorDropState = ColorDropUiState(tolerance = fillTolerance)
+    }
+    closeColorDropAdjust[0] = {
+        if (colorDropState.phase == ColorDropPhase.POST_DROP_ADJUST) closeColorDrop()
+    }
+
+    // Un panneau ouvert au clavier ou par un geste en plein écran serait invisible : il en fait sortir.
+    LaunchedEffect(activePopover) {
+        if (activePopover != ActivePopover.NONE && !isFreeSketch) fullScreenMode = false
+    }
+
+    val accessibility = LocalAccessibilityManager.current
     LaunchedEffect(colorDropState.phase, colorDropState.tolerance, colorDropAdjustDragging) {
         if (colorDropState.phase == ColorDropPhase.POST_DROP_ADJUST && !colorDropAdjustDragging) {
-            delay(ColorDropUiState.POST_DROP_AUTO_HIDE_MS)
-            controller.endColorDropSession()
-            colorDropState = ColorDropUiState(tolerance = fillTolerance)
+            delay(
+                accessibility?.calculateRecommendedTimeoutMillis(
+                    ColorDropUiState.POST_DROP_AUTO_HIDE_MS,
+                    containsText = true,
+                    containsControls = true,
+                ) ?: ColorDropUiState.POST_DROP_AUTO_HIDE_MS,
+            )
+            closeColorDrop()
         }
     }
 
@@ -2298,15 +2328,7 @@ private fun SketchScreenContent(
         if (colorDropState.phase == ColorDropPhase.POST_DROP_ADJUST &&
             (activePopover != ActivePopover.NONE || isFreeSketch || selection.active)
         ) {
-            controller.endColorDropSession()
-            colorDropState = ColorDropUiState(tolerance = fillTolerance)
-        }
-    }
-
-    LaunchedEffect(chromeFade.alpha.value < 0.99f) {
-        if (chromeFade.alpha.value < 0.99f && colorDropState.phase == ColorDropPhase.POST_DROP_ADJUST) {
-            controller.endColorDropSession()
-            colorDropState = ColorDropUiState(tolerance = fillTolerance)
+            closeColorDrop()
         }
     }
 
@@ -2321,7 +2343,10 @@ private fun SketchScreenContent(
         if (!force && now - colorDropLastPreviewMs[0] < ColorDropUiState.LIVE_PREVIEW_THROTTLE_MS) return
         colorDropLastPreviewMs[0] = now
         val settings = currentFillRef.value.copy(tolerance = tol)
-        controller.colorDropFill(cx, cy, argb, settings, firstInGesture = firstInGesture)
+        controller.colorDropFill(cx, cy, argb, settings, firstInGesture = firstInGesture) { ok ->
+            // Session fermée (annulation, autre opération) ou refus : le réticule et le bandeau disparaissent.
+            if (!ok) colorDropState = ColorDropUiState(tolerance = fillTolerance)
+        }
     }
 
     fun startColorDrop(rootX: Float, rootY: Float) {
@@ -2429,8 +2454,11 @@ private fun SketchScreenContent(
                 haptic.snap()
                 val settings = currentFillRef.value.copy(tolerance = st.tolerance)
                 controller.colorDropFill(st.canvasX, st.canvasY, st.colorArgb, settings, firstInGesture = true) { ok ->
-                    colorDropState = if (ok) st.copy(phase = ColorDropPhase.POST_DROP_ADJUST)
-                    else ColorDropUiState(tolerance = fillTolerance)
+                    // Geste annulé entre-temps : ne pas rouvrir le bandeau.
+                    if (colorDropState.phase == st.phase) {
+                        colorDropState = if (ok) st.copy(phase = ColorDropPhase.POST_DROP_ADJUST)
+                        else ColorDropUiState(tolerance = fillTolerance)
+                    }
                 }
             } else {
                 controller.endColorDropSession()
@@ -2442,8 +2470,10 @@ private fun SketchScreenContent(
             haptic.snap()
             val settings = currentFillRef.value.copy(tolerance = st.tolerance)
             controller.colorDropFill(st.canvasX, st.canvasY, st.colorArgb, settings, firstInGesture = false) { ok ->
-                colorDropState = if (ok) st.copy(phase = ColorDropPhase.POST_DROP_ADJUST)
-                else ColorDropUiState(tolerance = fillTolerance)
+                if (colorDropState.phase == st.phase) {
+                    colorDropState = if (ok) st.copy(phase = ColorDropPhase.POST_DROP_ADJUST)
+                    else ColorDropUiState(tolerance = fillTolerance)
+                }
             }
         }
     }
@@ -2459,13 +2489,8 @@ private fun SketchScreenContent(
     }
 
     fun handleShortcut(action: ShortcutAction) {
-        if (isFreeSketch) {
-            when (action) {
-                ShortcutAction.ESCAPE, ShortcutAction.TOGGLE_FULLSCREEN -> fullScreenMode = !fullScreenMode
-                else -> Unit
-            }
-            return
-        }
+        // En Croquis libre, aucun raccourci : le plein écran, sans effet visible, surprendrait à la sortie.
+        if (isFreeSketch) return
         when (action) {
             ShortcutAction.UNDO -> canvasView.undo()
             ShortcutAction.REDO -> canvasView.redo()
@@ -2473,8 +2498,13 @@ private fun SketchScreenContent(
             ShortcutAction.TOOL_ERASER -> selectDrawingTool(useEraser = true)
             ShortcutAction.TOOL_EYEDROPPER -> activePopover = ActivePopover.COLOR
             ShortcutAction.TOOL_FILL -> {
-                fillActive = !fillActive
-                if (fillActive) selection.finish()
+                // Éteindre reste possible ; allumer exige l'outil, et ne valide pas une transformation au passage.
+                if (fillActive) {
+                    fillActive = false
+                } else if (WorkspaceTool.FILL.availableIn(workspaceMode) && !selection.transforming) {
+                    fillActive = true
+                    selection.finish()
+                }
             }
             ShortcutAction.TOOL_LASSO -> {
                 fillActive = false
@@ -2508,10 +2538,9 @@ private fun SketchScreenContent(
                 quickMenuOpen -> quickMenuOpen = false
                 activePopover != ActivePopover.NONE -> activePopover = ActivePopover.NONE
                 sizePresetsOpen -> sizePresetsOpen = false
-                colorDropState.active -> {
-                    controller.endColorDropSession()
-                    colorDropState = ColorDropUiState(tolerance = fillTolerance)
-                }
+                // Pendant le geste, Échap retire l'aperçu ; une fois relâché, le remplissage est gardé.
+                colorDropState.phase == ColorDropPhase.POST_DROP_ADJUST -> closeColorDrop()
+                colorDropState.active -> cancelColorDrop()
                 fullScreenMode -> fullScreenMode = false
                 selection.transforming -> selection.cancelTransform()
                 selection.active -> selection.finish()
@@ -2528,7 +2557,10 @@ private fun SketchScreenContent(
             .focusable()
             .onPreviewKeyEvent { keyEvent ->
                 if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                if (textTool.active || brushEditorTarget != null || showGuideDialog || showAboutDialog) {
+                // Champ de saisie actif (renommage de calque…) : les touches lui reviennent.
+                if (view.onCheckIsTextEditor() || textTool.active || brushEditorTarget != null ||
+                    showGuideDialog || showAboutDialog
+                ) {
                     return@onPreviewKeyEvent false
                 }
                 val action = KeyboardShortcuts.resolveShortcut(
@@ -3922,11 +3954,16 @@ private fun SketchScreenContent(
                 val st = colorDropState
                 triggerColorDropPreview(st.canvasX, st.canvasY, st.colorArgb, nextTol, force = false)
             },
-            onAdjustDragState = { dragging -> colorDropAdjustDragging = dragging },
-            onDismissAdjust = {
-                controller.endColorDropSession()
-                colorDropState = ColorDropUiState(tolerance = fillTolerance)
+            onAdjustDragState = { dragging ->
+                val released = colorDropAdjustDragging && !dragging
+                colorDropAdjustDragging = dragging
+                // La limite de fréquence a pu écarter la dernière valeur du curseur.
+                val st = colorDropState
+                if (released && st.phase == ColorDropPhase.POST_DROP_ADJUST) {
+                    triggerColorDropPreview(st.canvasX, st.canvasY, st.colorArgb, st.tolerance, force = true)
+                }
             },
+            onDismissAdjust = { closeColorDrop() },
         )
 
         if (sizePresetsOpen) {
@@ -4296,49 +4333,72 @@ private fun Modifier.colorDropSwatchGesture(
     val curOnMove = rememberUpdatedState(onDragMove)
     val curOnEnd = rememberUpdatedState(onDragEnd)
     val curOnCancel = rememberUpdatedState(onDragCancel)
-    return this.pointerInput(Unit) {
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            val slop = viewConfiguration.touchSlop
-            val downOrigin = curOrigin.value()
-            val startRootX = downOrigin.x + down.position.x
-            val startRootY = downOrigin.y + down.position.y
-            var dragging = false
-            var cancelled = false
-            var finished = false
-            while (!finished) {
-                val event = awaitPointerEvent()
-                val change = event.changes.firstOrNull { it.id == down.id }
-                if (change == null) {
-                    cancelled = true
-                    finished = true
-                    break
-                }
-                if (!change.pressed) {
-                    finished = true
-                    break
-                }
-                val origin = curOrigin.value()
-                val rx = origin.x + change.position.x
-                val ry = origin.y + change.position.y
-                if (!dragging && curEnabled.value() &&
-                    ColorDropMath.isDragExceededSlop(rx - startRootX, ry - startRootY, slop)
-                ) {
-                    dragging = true
-                    change.consume()
-                    curOnStart.value(rx, ry)
-                } else if (dragging) {
-                    change.consume()
-                    curOnMove.value(rx, ry, density)
-                }
-            }
-            if (dragging) {
-                if (cancelled) curOnCancel.value() else curOnEnd.value()
-            } else if (!cancelled) {
+    val interaction = remember { MutableInteractionSource() }
+    return this
+        .indication(interaction, LocalIndication.current)
+        .onKeyEvent { event ->
+            val activates = event.key == Key.Enter || event.key == Key.NumPadEnter ||
+                event.key == Key.DirectionCenter || event.key == Key.Spacebar
+            if (activates && event.type == KeyEventType.KeyUp) curOnTap.value()
+            activates
+        }
+        .focusable(interactionSource = interaction)
+        .semantics {
+            onClick {
                 curOnTap.value()
+                true
             }
         }
-    }
+        .pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val slop = viewConfiguration.touchSlop
+                val downOrigin = curOrigin.value()
+                val startRootX = downOrigin.x + down.position.x
+                val startRootY = downOrigin.y + down.position.y
+                var dragging = false
+                var cancelled = false
+                var finished = false
+                var ended = false
+                try {
+                    while (!finished) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change == null) {
+                            cancelled = true
+                            finished = true
+                            break
+                        }
+                        if (!change.pressed) {
+                            finished = true
+                            break
+                        }
+                        val origin = curOrigin.value()
+                        val rx = origin.x + change.position.x
+                        val ry = origin.y + change.position.y
+                        if (!dragging && curEnabled.value() &&
+                            ColorDropMath.isDragExceededSlop(rx - startRootX, ry - startRootY, slop)
+                        ) {
+                            dragging = true
+                            change.consume()
+                            curOnStart.value(rx, ry)
+                        } else if (dragging) {
+                            change.consume()
+                            curOnMove.value(rx, ry, density)
+                        }
+                    }
+                    if (dragging) {
+                        ended = true
+                        if (cancelled) curOnCancel.value() else curOnEnd.value()
+                    } else if (!cancelled) {
+                        curOnTap.value()
+                    }
+                } finally {
+                    // Pastille retirée en plein glissement (plein écran…) : le réticule ne doit pas rester.
+                    if (dragging && !ended) curOnCancel.value()
+                }
+            }
+        }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

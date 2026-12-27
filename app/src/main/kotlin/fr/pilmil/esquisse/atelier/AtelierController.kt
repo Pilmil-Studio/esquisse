@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.backup.JournalArchiveException
+import fr.pilmil.esquisse.backup.JournalArchiveFormat
 import fr.pilmil.esquisse.backup.JournalArchiveWriter
 import fr.pilmil.esquisse.backup.journalArchiveErrorRes
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
@@ -30,6 +31,9 @@ import fr.pilmil.esquisse.export.HeadlessSheetBands
 import fr.pilmil.esquisse.export.MediaStoreSaver
 import fr.pilmil.esquisse.export.PdfNotebookExporter
 import fr.pilmil.esquisse.export.PdfSheetInput
+import fr.pilmil.esquisse.input.ColorDropEngine
+import fr.pilmil.esquisse.input.ColorDropSession
+import fr.pilmil.esquisse.input.LatestOnly
 import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.library.LibraryRepository
 import fr.pilmil.esquisse.library.LayerFolder
@@ -1071,12 +1075,27 @@ class AtelierController(
         refreshLayers()
     }
 
-    /** Uniquement lu et écrit sur le thread moteur : garantit exactement 1 étape Undo par geste ColorDrop. */
-    private var colorDropUndoPending = false
+    /** Thread moteur seulement. */
+    private val colorDropSession = ColorDropSession()
+
+    /** Thread UI seulement. */
+    private val colorDropQueue = LatestOnly<ColorDropRequest> { request, done -> runColorDrop(request, done) }
+
+    private class ColorDropRequest(
+        val cx: Float,
+        val cy: Float,
+        val argb: Int,
+        val settings: FillSettings,
+        val first: Boolean,
+        val layerId: Int,
+        val onDone: (Boolean) -> Unit,
+    )
+
+    private data class ColorDropKey(val docDir: String, val layerId: Int, val maskTarget: Boolean)
 
     /**
-     * Remplissage ColorDrop remplaçant l'aperçu précédent sur le thread moteur (`undo` puis `fill`)
-     * afin de ne laisser qu'une seule étape dans l'historique pour tout le geste.
+     * Remplissage ColorDrop remplaçant l'aperçu précédent ([ColorDropSession]), pour ne laisser qu'une seule étape
+     * dans l'historique. [onDone] reçoit false si rien n'est rempli ; une demande dépassée ne l'appelle pas.
      */
     fun colorDropFill(
         cx: Float,
@@ -1090,18 +1109,20 @@ class AtelierController(
             onDone(false)
             return
         }
+        colorDropQueue.submit(
+            ColorDropRequest(cx, cy, argb, settings, firstInGesture, activeLayerId, onDone),
+            immediate = firstInGesture,
+        )
+    }
+
+    private fun runColorDrop(request: ColorDropRequest, done: () -> Unit) {
         view.runOnEngine(redraw = true) { e ->
-            if (firstInGesture) {
-                colorDropUndoPending = false
-            } else if (colorDropUndoPending) {
-                e.undo()
-                colorDropUndoPending = false
-            }
-            val rc = e.fill(cx, cy, argb or 0xFF000000.toInt(), settings.tolerance, settings.gapPx, settings.referenceAll)
-            colorDropUndoPending = (rc == EsquisseConstants.ES_OK)
+            val key = colorDropKey(e, request.layerId)
+            val rc = colorDropSession.fill(colorDropEngine(e, key, request), key, request.first)
             postMain {
-                if (rc != EsquisseConstants.ES_OK) report(rc)
-                onDone(rc == EsquisseConstants.ES_OK)
+                if (rc != null && rc != EsquisseConstants.ES_OK) report(rc)
+                request.onDone(rc == EsquisseConstants.ES_OK)
+                done()
             }
         }
         refreshLayers()
@@ -1109,21 +1130,47 @@ class AtelierController(
 
     /** Annule un aperçu ColorDrop encore posé lorsque le geste sort hors toile ou est annulé. */
     fun cancelColorDropPreview() {
+        colorDropQueue.clear()
+        val layerId = activeLayerId
         view.runOnEngine(redraw = true) { e ->
-            if (colorDropUndoPending) {
-                e.undo()
-                colorDropUndoPending = false
-            }
+            val key = colorDropKey(e, layerId)
+            colorDropSession.cancel(colorDropEngine(e, key), key)
         }
         refreshLayers()
     }
 
-    /** Clôture la session ColorDrop afin qu'aucun ajustement ultérieur n'annule un nouveau trait. */
+    /** Clôture la session ColorDrop ; le dernier seuil demandé est d'abord appliqué. */
     fun endColorDropSession() {
-        view.runOnEngine(redraw = false) {
-            colorDropUndoPending = false
-        }
+        colorDropQueue.flush()
+        view.runOnEngine(redraw = false) { colorDropSession.close() }
     }
+
+    private fun colorDropKey(e: EsquisseEngine, layerId: Int) =
+        ColorDropKey(feuillet.dir.absolutePath, layerId, e.editTargetGet() == EsquisseConstants.TARGET_MASK)
+
+    private fun colorDropEngine(e: EsquisseEngine, key: ColorDropKey, request: ColorDropRequest? = null) =
+        object : ColorDropEngine {
+            // Le journal est écrit de façon synchrone : sa taille sert de révision sans le relire.
+            override fun revision(): Long = File(feuillet.dir, JournalArchiveFormat.JOURNAL_ENTRY).length()
+
+            override fun snapshot(): ByteArray? {
+                val channels = if (key.maskTarget) 1 else 4
+                val out = ByteArray(COLOR_DROP_SNAPSHOT_SIDE * COLOR_DROP_SNAPSHOT_SIDE * channels)
+                val dims = if (key.maskTarget) {
+                    e.maskThumbnail(key.layerId, COLOR_DROP_SNAPSHOT_SIDE, out)
+                } else {
+                    e.layerThumbnail(key.layerId, COLOR_DROP_SNAPSHOT_SIDE, out)
+                }
+                return out.takeIf { dims != null }
+            }
+
+            override fun fill(): Int = request?.let {
+                val s = it.settings
+                e.fill(it.cx, it.cy, it.argb or 0xFF000000.toInt(), s.tolerance, s.gapPx, s.referenceAll)
+            } ?: EsquisseConstants.ES_ERR_STATE
+
+            override fun undo(): Boolean = e.undo() > 0
+        }
 
     fun fillGradient(x0: Float, y0: Float, x1: Float, y1: Float, color0: Int, color1: Int, type: Int) {
         if (refuseIfLocked()) return
@@ -1772,6 +1819,7 @@ class AtelierController(
 
     companion object {
         private const val THUMB_SIDE = 64
+        private const val COLOR_DROP_SNAPSHOT_SIDE = 256
         private const val TIMELAPSE_SIDE = 720
         private const val TIMELAPSE_TARGET_SECONDS = 10
         private const val HEADLESS_BUDGET = 24L * 1024L * 1024L
