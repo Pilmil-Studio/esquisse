@@ -728,6 +728,11 @@ TEST(EngineV2Test, GuidedFlatsUsesInkAndSelection) {
     palette[1] = 0xFFFF0000u;
     palette[2] = 0xFF0000FFu;
     ASSERT_GT(engine.generateGuidedFlats(1, seeds, palette, 1024 * 1024), 1);
+    ASSERT_EQ(engine.layerCount(), 2);
+    ASSERT_GT(engine.undo(), 0);
+    EXPECT_EQ(engine.layerCount(), 1);
+    ASSERT_GT(engine.redo(), 0);
+    EXPECT_EQ(engine.layerCount(), 2);
     ASSERT_EQ(engine.closeDocument(), ES_OK);
     ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
     ASSERT_EQ(engine.layerCount(), 2);

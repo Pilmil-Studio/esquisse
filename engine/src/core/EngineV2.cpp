@@ -2572,6 +2572,15 @@ int Engine::executeImportImage(const std::uint8_t* rgba, int w, int h, int mode,
         }
     }
 
+    if (positioned) {
+        UndoEntry entry;
+        entry.layerChange = LayerChange::Remove;
+        entry.layerState.id = layerId;
+        undoStack_.push_back(std::move(entry));
+        redoStack_.clear();
+        enforceUndoLimits();
+    }
+
     if (updateBackend && backendReady()) {
         syncBackendLayersAndComposites();
     }
