@@ -3674,6 +3674,7 @@ private fun SketchScreenContent(
                 tree = controller.variantTree,
                 currentId = feuillet.meta.id,
                 actions = variantActions,
+                onBoardExport = controller::shareVariantBoard,
                 onClose = { variantsOpen = false },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)

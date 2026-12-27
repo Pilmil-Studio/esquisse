@@ -85,6 +85,7 @@ fun VariantsPanel(
     actions: VariantActions,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    onBoardExport: ((java.io.File) -> Unit)? = null,
 ) {
     val thumbs = remember { mutableStateMapOf<String, Bitmap>() }
     LaunchedEffect(tree) {
@@ -105,6 +106,12 @@ fun VariantsPanel(
     var deleting by remember { mutableStateOf<FeuilletEntry?>(null) }
     var adopting by remember { mutableStateOf<FeuilletEntry?>(null) }
     val byId = remember(tree) { tree.associate { it.entry.meta.id to it.entry } }
+    var boardOpen by remember { mutableStateOf(false) }
+    val root = tree.firstOrNull()?.entry
+    if (boardOpen && root != null && onBoardExport != null) {
+        VariantBoardDialog(root, tree.map { it.entry }, onBoardExport) { boardOpen = false }
+    }
+
 
     Surface(
         color = EsquisseColors.StudioFloatingBg,
@@ -123,6 +130,9 @@ fun VariantsPanel(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f).padding(start = 8.dp).semantics { heading() },
                 )
+                if (onBoardExport != null && tree.size > 1) {
+                    AtelierChip(stringResource(R.string.variant_board), boardOpen, onClick = { boardOpen = true })
+                }
                 AtelierChip(stringResource(R.string.history_close), false, onClick = onClose)
             }
             Text(

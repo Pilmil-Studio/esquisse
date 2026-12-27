@@ -1863,6 +1863,8 @@ class AtelierController(
     fun reportError(rc: Int) = report(rc)
     fun offerExport(file: File, mime: String) = offer(file, mime)
 
+    fun shareVariantBoard(file: File) = share(file, "application/pdf")
+
     fun exportTimelapse(
         scope: kotlinx.coroutines.CoroutineScope,
         startStep: Int = 0,
