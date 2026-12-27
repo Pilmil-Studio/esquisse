@@ -1,0 +1,4 @@
+<resources>
+    <string name="anim_link_frame">Tautkan bingkai</string>
+    <string name="anim_detach_frame">Lepaskan</string>
+</resources>

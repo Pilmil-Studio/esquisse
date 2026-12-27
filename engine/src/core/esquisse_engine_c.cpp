@@ -108,6 +108,18 @@ int es_layer_has_mask(es_engine* e, int id) {
     return guardCall(e, [&](esquisse::Engine& eng) { return eng.hasLayerMask(id); });
 }
 
+int es_layer_add_linked_raster(es_engine* e, int source_id, int index) {
+    return guardCall(e, [&](esquisse::Engine& eng) { return eng.addLinkedRasterLayer(source_id, index); });
+}
+
+int es_layer_get_linked_raster_source(es_engine* e, int id) {
+    return guardCall(e, [&](esquisse::Engine& eng) { return eng.linkedRasterSource(id); });
+}
+
+int es_layer_detach_linked_raster(es_engine* e, int id) {
+    return guardCall(e, [&](esquisse::Engine& eng) { return eng.detachLinkedRasterLayer(id); });
+}
+
 int es_layer_set_raster_affine(es_engine* e, int id, const float matrix[6]) {
     return guardCall(e, [&](esquisse::Engine& eng) -> int {
         if (matrix == nullptr) return ES_ERR_ARGUMENT;

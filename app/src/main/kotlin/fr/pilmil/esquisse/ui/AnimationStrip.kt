@@ -189,6 +189,18 @@ fun AnimationStrip(
                     ) { anim.isPlaying = !anim.isPlaying }
                 }
                 AtelierChip(stringResource(R.string.anim_add_frame), false) { anim.isPlaying = false; anim.addFrame() }
+                if (frames.getOrNull(anim.currentIndex)?.isGroup == false) {
+                    AtelierChip(stringResource(R.string.anim_link_frame), false) {
+                        anim.isPlaying = false
+                        anim.addFrame(linked = true)
+                    }
+                }
+                if (anim.currentFrameLinked) {
+                    AtelierChip(stringResource(R.string.anim_detach_frame), false) {
+                        anim.isPlaying = false
+                        anim.detachCurrentFrame()
+                    }
+                }
                 if (frames.size > 1) {
                     AtelierChip(stringResource(R.string.anim_del_frame), false) { anim.isPlaying = false; anim.deleteCurrentFrame() }
                 }

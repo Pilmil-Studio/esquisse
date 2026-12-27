@@ -95,6 +95,9 @@ int  es_layer_remove(es_engine* e, int id);
 int  es_layer_set_active(es_engine* e, int id);
 /* ES_ERR_UNSUPPORTED si un calque non Normal se retrouverait AU-DESSUS du calque actif (§6.1, repli à venir). */
 /* Matrice affine [a, b, c, d, tx, ty] du calque raster. */
+int es_layer_add_linked_raster(es_engine* e, int source_id, int index);
+int es_layer_get_linked_raster_source(es_engine* e, int id);
+int es_layer_detach_linked_raster(es_engine* e, int id);
 int es_layer_set_raster_affine(es_engine* e, int id, const float matrix[6]);
 int es_layer_get_raster_affine(es_engine* e, int id, float matrix[6]);
 int es_layer_set_visibility(es_engine* e, const uint32_t* ids, const uint8_t* visible, int count);

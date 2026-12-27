@@ -142,12 +142,29 @@ class AnimationController(
         syncEngine()
     }
 
-    fun addFrame() {
+    var currentFrameLinked by mutableStateOf(false)
+        private set
+
+    fun detachCurrentFrame() {
+        val id = currentFrameId
+        view.runOnEngine(redraw = true) { engine ->
+            val rc = engine.detachLinkedRaster(id)
+            if (rc == EsquisseConstants.ES_OK) {
+                invalidateCache()
+                atelier.refreshLayers()
+            }
+            view.post {
+                if (rc == EsquisseConstants.ES_OK) syncEngine() else atelier.reportError(rc)
+            }
+        }
+    }
+
+    fun addFrame(linked: Boolean = false) {
         val frames = frames()
         val curId = frames.getOrNull(currentIndex)?.id ?: -1
         val insertAt = LayerListModel.insertionAbove(atelier.nodes, curId).rootIndex
         view.runOnEngine(redraw = true) { e ->
-            val newId = e.layerAdd(insertAt)
+            val newId = if (linked) e.addLinkedRaster(curId, insertAt) else e.layerAdd(insertAt)
             if (newId > 0) {
                 atelier.refreshLayers()
                 invalidateCache()
@@ -157,8 +174,10 @@ class AnimationController(
                         frameHolds = frameHolds - newId
                         persistTiming()
                     }
-                    syncEngine()
+                    if (frames().any { it.id == newId }) syncEngine()
                 }
+            } else {
+                view.post { atelier.reportError(newId) }
             }
         }
     }
@@ -198,6 +217,8 @@ class AnimationController(
         val nextId = if (onionNext && idx + 1 < frames.size) frames[idx + 1].id else -1
         if (activeId != atelier.activeLayerId) atelier.selectLayer(activeId)
         view.runOnEngine(redraw = true) { e ->
+            val linked = e.linkedRasterSource(curId) > 0
+            view.post { if (currentFrameId == curId) currentFrameLinked = linked }
             e.setAnimationOptions(
                 enabled = true,
                 activeFrameLayer = curId,

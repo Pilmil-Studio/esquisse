@@ -958,6 +958,18 @@ ES_JNI(jint, nativeGenerateGuidedFlats)(JNIEnv* env, jobject, jlong handle,
     return es_generate_guided_flats(engineOf(handle), referenceId, values.data(), size / 3, gapPx);
 }
 
+ES_JNI(jint, nativeAddLinkedRaster)(JNIEnv*, jobject, jlong handle, jint source, jint index) {
+    return es_layer_add_linked_raster(engineOf(handle), source, index);
+}
+
+ES_JNI(jint, nativeLinkedRasterSource)(JNIEnv*, jobject, jlong handle, jint id) {
+    return es_layer_get_linked_raster_source(engineOf(handle), id);
+}
+
+ES_JNI(jint, nativeDetachLinkedRaster)(JNIEnv*, jobject, jlong handle, jint id) {
+    return es_layer_detach_linked_raster(engineOf(handle), id);
+}
+
 ES_JNI(jint, nativeLayerGetRasterAffine)(JNIEnv* env, jobject, jlong handle, jint id, jfloatArray matrix) {
     if (matrix == nullptr || env->GetArrayLength(matrix) != 6) return ES_ERR_ARGUMENT;
     float values[6]{};

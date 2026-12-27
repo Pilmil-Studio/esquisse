@@ -1,0 +1,4 @@
+<resources>
+    <string name="anim_link_frame">Połącz klatkę</string>
+    <string name="anim_detach_frame">Odłącz</string>
+</resources>

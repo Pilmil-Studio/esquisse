@@ -92,6 +92,14 @@ class EsquisseEngine(
 
     private external fun nativeGenerateGuidedFlats(handle: Long, referenceId: Int, marks: IntArray, gapPx: Int): Int
 
+    fun addLinkedRaster(source: Int, index: Int): Int = callInt { nativeAddLinkedRaster(it, source, index) }
+    fun linkedRasterSource(id: Int): Int = callInt { nativeLinkedRasterSource(it, id) }
+    fun detachLinkedRaster(id: Int): Int = callInt { nativeDetachLinkedRaster(it, id) }
+
+    private external fun nativeAddLinkedRaster(handle: Long, source: Int, index: Int): Int
+    private external fun nativeLinkedRasterSource(handle: Long, id: Int): Int
+    private external fun nativeDetachLinkedRaster(handle: Long, id: Int): Int
+
     fun getRasterAffine(id: Int, matrix: FloatArray): Int = callInt { nativeLayerGetRasterAffine(it, id, matrix) }
 
     fun setRasterAffine(id: Int, matrix: FloatArray): Int = callInt { nativeLayerSetRasterAffine(it, id, matrix) }
