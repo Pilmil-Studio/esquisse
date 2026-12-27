@@ -877,7 +877,8 @@ TEST(EngineV2Test, SheetLinkReadsNewSourceAfterReopening) {
     ASSERT_EQ(target.openDocument(targetDir.c_str()), ES_OK);
     EXPECT_EQ(target.addSheetRasterLink("../source", 1, 1), ES_ERR_ARGUMENT);
     EXPECT_EQ(target.addSheetRasterLink("target", 1, 1), ES_ERR_ARGUMENT);
-    ASSERT_GT(target.addSheetRasterLink("source", 1, 1), 1);
+    const int linked = target.addSheetRasterLink("source", 1, 1);
+    ASSERT_GT(linked, 1);
     std::array<std::uint8_t, 256 * 4> row{};
     ASSERT_EQ(target.exportBand(1.f, 20, 1, row.data()), ES_OK);
     EXPECT_EQ(row[20 * 4], 255);
@@ -889,6 +890,23 @@ TEST(EngineV2Test, SheetLinkReadsNewSourceAfterReopening) {
     ASSERT_EQ(target.openDocument(targetDir.c_str()), ES_OK);
     ASSERT_EQ(target.exportBand(1.f, 20, 1, row.data()), ES_OK);
     EXPECT_EQ(row[20 * 4], 0);
+    EXPECT_EQ(row[20 * 4 + 2], 255);
+    ASSERT_EQ(target.detachLinkedRasterLayer(linked), ES_OK);
+    ASSERT_EQ(target.closeDocument(), ES_OK);
+    ASSERT_EQ(source.openDocument(sourceDir.c_str()), ES_OK);
+    ASSERT_EQ(source.fill(20.f, 20.f, 0xFF00FF00u, 0.f, 0, false), ES_OK);
+    ASSERT_EQ(source.closeDocument(), ES_OK);
+    ASSERT_EQ(target.openDocument(targetDir.c_str()), ES_OK);
+    ASSERT_EQ(target.exportBand(1.f, 20, 1, row.data()), ES_OK);
+    EXPECT_EQ(row[20 * 4 + 1], 0);
+    EXPECT_EQ(row[20 * 4 + 2], 255);
+    const auto forkDir = notebook.file("variant");
+    ASSERT_GT(target.historyCount(), 1);
+    ASSERT_EQ(target.historyFork(target.historyCount(), forkDir.c_str()), ES_OK);
+    ASSERT_EQ(target.closeDocument(), ES_OK);
+    ASSERT_EQ(target.openDocument(forkDir.c_str()), ES_OK);
+    ASSERT_EQ(target.exportBand(1.f, 20, 1, row.data()), ES_OK);
+    EXPECT_EQ(row[20 * 4 + 1], 0);
     EXPECT_EQ(row[20 * 4 + 2], 255);
     ASSERT_EQ(target.closeDocument(), ES_OK);
 }

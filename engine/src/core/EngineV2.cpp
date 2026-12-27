@@ -3619,6 +3619,17 @@ int Engine::historyFork(int step, const char* destDir) {
 
     // Copier les assets référencés par les enregistrements IMPORT dans `destDir/assets/`.
     for (const auto& rec : prefix) {
+        if (rec.type == RecordType::LAYER_OP) {
+            LayerOpPayload op{};
+            if (!decodeLayerOp(rec.payload, op)) return ES_ERR_CORRUPTED;
+            if (op.op == LayerOpKind::DetachSheetRasterLink) {
+                const auto asset = "assets/detach_" + op.name + ".tiles";
+                if (!ensureDirRecursiveLocal(detail::joinPath(destDir, "assets")) ||
+                    !copyFileBinary(detail::joinPath(docDir_, asset), detail::joinPath(destDir, asset))) {
+                    return ES_ERR_IO;
+                }
+            }
+        }
         if (rec.type != RecordType::IMPORT) {
             continue;
         }

@@ -631,6 +631,8 @@ private:
     void uploadActiveLayerToBackend(bool clearEmptyTiles);
     // only : tuiles (ty << 16 | tx) à renvoyer quand seule leur découpe a changé ; nullptr = toutes.
     void syncActiveClipBase(const std::vector<std::uint32_t>* only = nullptr);
+    int detachSheetRasterLink(std::uint32_t id);
+    int applySheetRasterDetach(const LayerOpPayload& op, bool updateBackend);
     SheetRasterSource* sheetRasterSource(const std::string& sheet, std::uint32_t id) const;
     void projectRasterLayerTile(const LayerState& layer, int tx, int ty, std::uint8_t* output) const;
     void applyLayerMask(TileKey colorKey, std::uint8_t* pixels) const;

@@ -3,6 +3,10 @@
 #include <algorithm>
 #include <cstring>
 #include <functional>
+#include <cerrno>
+#include <cstdio>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "selection/AffineLayerProjection.hpp"
 #include "doc/posix_io.hpp"
@@ -88,6 +92,87 @@ int Engine::addSheetRasterLink(const std::string& sheet, int sourceId, int index
     if (result != ES_OK) return result;
     lastCompletedSeq_ = seq;
     return static_cast<int>(op.layerId);
+}
+
+int Engine::detachSheetRasterLink(std::uint32_t id) {
+    const auto& layer = layers_[findLayerIndex(id)];
+    auto* source = sheetRasterSource(layer.linked_sheet_id, layer.linked_sheet_layer);
+    if (source == nullptr) return ES_ERR_IO;
+    flushAndCollectReadbacks();
+    const auto assets = detail::joinPath(docDir_, "assets");
+    if (::mkdir(assets.c_str(), 0755) != 0 && errno != EEXIST) return ES_ERR_IO;
+    const auto assetId = std::to_string(nextSeq_);
+    const auto snapshot = detail::joinPath(assets, "detach_" + assetId + ".tiles");
+    const auto temporary = snapshot + ".tmp";
+    ::unlink(temporary.c_str());
+
+    TilePack pack;
+    if (pack.open(temporary) != DocStatus::Ok) return ES_ERR_IO;
+    std::vector<std::uint8_t> tile(kTileBytes);
+    try {
+        for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
+            for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
+                if (!source->readTile(tx, ty, tile.data())) {
+                    ::unlink(temporary.c_str());
+                    return ES_ERR_IO;
+                }
+                if (std::any_of(tile.begin(), tile.end(), [](std::uint8_t b) { return b != 0; })) {
+                    pack.put(makeTileKey(static_cast<std::uint16_t>(id), tx, ty), tile);
+                }
+            }
+        }
+        if (pack.flush() != DocStatus::Ok || ::rename(temporary.c_str(), snapshot.c_str()) != 0 ||
+            !detail::fsyncDir(assets)) {
+            ::unlink(temporary.c_str());
+            return ES_ERR_IO;
+        }
+    } catch (...) {
+        ::unlink(temporary.c_str());
+        return ES_ERR_IO;
+    }
+    pack.close();
+
+    LayerOpPayload op{};
+    op.op = LayerOpKind::DetachSheetRasterLink;
+    op.layerId = id;
+    op.name = assetId;
+    std::uint64_t seq = 0;
+    const int journal = appendJournal(RecordType::LAYER_OP, encodeLayerOp(op), &seq);
+    if (journal != ES_OK) return journal;
+    const int result = applyLayerOp(op, true);
+    if (result == ES_OK) lastCompletedSeq_ = seq;
+    return result;
+}
+
+int Engine::applySheetRasterDetach(const LayerOpPayload& op, bool updateBackend) {
+    const int index = findLayerIndex(op.layerId);
+    if (index < 0 || layers_[index].linked_sheet_layer == 0) return ES_ERR_ARGUMENT;
+    const auto& base = assetSourceDir_.empty() ? docDir_ : assetSourceDir_;
+    const auto path = detail::joinPath(base, "assets/detach_" + op.name + ".tiles");
+    TilePack pack;
+    if (pack.openReadOnly(path) != DocStatus::Ok) return ES_ERR_IO;
+
+    std::vector<std::uint8_t> tile;
+    for (ColdHandle offset = 0; offset < pack.fileSize();) {
+        TileKey key = 0;
+        std::uint32_t bytes = 0;
+        if (!pack.readEntrySize(offset, bytes) || bytes != kTileBytes ||
+            !pack.getWithKey(offset, key, tile) ||
+            key >> 32 != op.layerId || (key >> 16 & 0xFFFFu) >= tilesX_ ||
+            (key & 0xFFFFu) >= tilesY_) return ES_ERR_CORRUPTED;
+        tileStore_->write(key, tile.data());
+        dirtyKeys_.insert(key);
+        offset += TilePack::kHeaderSize + bytes;
+    }
+
+    auto& layer = layers_[index];
+    layer.linked_sheet_id.clear();
+    layer.linked_sheet_layer = 0;
+    if (updateBackend && backendReady()) {
+        if (layer.id == activeLayerId_) uploadActiveLayerToBackend(true);
+        syncBackendLayersAndComposites();
+    }
+    return ES_OK;
 }
 
 void Engine::projectRasterLayerTile(const LayerState& layer, int tx, int ty, std::uint8_t* output) const {

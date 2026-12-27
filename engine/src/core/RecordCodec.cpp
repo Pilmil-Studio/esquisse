@@ -397,6 +397,10 @@ std::vector<std::uint8_t> encodeLayerOp(const LayerOpPayload& in) {
         break;
     case LayerOpKind::DetachRasterLink:
         break;
+    case LayerOpKind::DetachSheetRasterLink:
+        detail::appendU8(buf, static_cast<std::uint8_t>(in.name.size()));
+        buf.insert(buf.end(), in.name.begin(), in.name.end());
+        break;
     case LayerOpKind::AddSheetRasterLink:
         detail::appendU32Le(buf, in.parentId);
         detail::appendU32Le(buf, static_cast<std::uint32_t>(in.index));
@@ -582,6 +586,15 @@ bool decodeLayerOp(const std::vector<std::uint8_t>& buf, LayerOpPayload& out) {
         if (cursor.remaining() != 0) return false;
         parsed.op = LayerOpKind::DetachRasterLink;
         break;
+    case static_cast<std::uint8_t>(LayerOpKind::DetachSheetRasterLink): {
+        parsed.op = LayerOpKind::DetachSheetRasterLink;
+        std::uint8_t length = 0;
+        if (!cursor.readU8(length) || length == 0 || length > 20 || cursor.remaining() != length) return false;
+        parsed.name.resize(length);
+        if (!cursor.readBytes(parsed.name.data(), length) ||
+            parsed.name.find_first_not_of("0123456789") != std::string::npos) return false;
+        break;
+    }
     case static_cast<std::uint8_t>(LayerOpKind::AddSheetRasterLink): {
         parsed.op = LayerOpKind::AddSheetRasterLink;
         std::uint32_t index = 0;

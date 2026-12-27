@@ -2771,6 +2771,8 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
     }
     case LayerOpKind::RecolorFlat:
         return applyFlatRecolor(op, updateBackend);
+    case LayerOpKind::DetachSheetRasterLink:
+        return applySheetRasterDetach(op, updateBackend);
     case LayerOpKind::DetachRasterLink: {
         const int index = findLayerIndex(op.layerId);
         if (index < 0 || !tileStore_) return ES_ERR_ARGUMENT;
@@ -2975,6 +2977,10 @@ int Engine::addLinkedRasterLayer(int sourceId, int index) {
 
 int Engine::detachLinkedRasterLayer(int id) {
     if (!docOpen_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) return ES_ERR_STATE;
+    const int index = id > 0 ? findLayerIndex(static_cast<std::uint32_t>(id)) : -1;
+    if (index >= 0 && layers_[index].linked_sheet_layer != 0) {
+        return detachSheetRasterLink(static_cast<std::uint32_t>(id));
+    }
     const int source = linkedRasterSource(id);
     if (source <= 0) return ES_ERR_ARGUMENT;
     const int sourceIndex = findLayerIndex(static_cast<std::uint32_t>(source));
