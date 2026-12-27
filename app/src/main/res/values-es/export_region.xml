@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="export_selection_png">Selección PNG</string>
+    <string name="export_region_save">Nombrar zona</string>
+    <string name="export_regions_all">Exportar zonas</string>
 </resources>

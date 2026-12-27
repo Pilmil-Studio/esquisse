@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="export_selection_png">Selezione PNG</string>
+    <string name="export_region_save">Nomina area</string>
+    <string name="export_regions_all">Esporta aree</string>
 </resources>

@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="export_selection_png">选区 PNG</string>
+    <string name="export_region_save">命名区域</string>
+    <string name="export_regions_all">导出区域</string>
 </resources>

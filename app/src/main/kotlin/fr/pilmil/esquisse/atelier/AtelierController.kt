@@ -1261,6 +1261,71 @@ class AtelierController(
     private fun safeName(): String =
         feuillet.meta.title.replace(Regex("[^A-Za-z0-9_-]"), "_").take(40).ifEmpty { "esquisse" }
 
+    fun saveExportRegion(name: String) {
+        if (busyLabel != null || name.isBlank()) return
+        busyLabel = str(R.string.busy_export)
+        view.runOnEngine { engine ->
+            val bounds = FloatArray(4)
+            val ok = engine.selectionBounds(bounds) && runCatching {
+                val regions = ExportRegions.read(feuillet.dir)
+                regions[name.trim()] = ExportRegion(
+                    bounds[0].toInt(), bounds[1].toInt(),
+                    (bounds[0] + bounds[2]).toInt(), (bounds[1] + bounds[3]).toInt(),
+                )
+                ExportRegions.write(feuillet.dir, regions)
+            }.isSuccess
+            postMain {
+                busyLabel = null
+                if (!ok) report(EsquisseConstants.ES_ERR_ARGUMENT)
+            }
+        }
+    }
+
+    fun exportSavedRegions() {
+        if (busyLabel != null) return
+        busyLabel = str(R.string.busy_export)
+        val stamp = System.currentTimeMillis()
+        val destination = exportDir()
+        view.runOnEngine { engine ->
+            val files = mutableListOf<File>()
+            val rc = runCatching {
+                val regions = ExportRegions.read(feuillet.dir)
+                var status = if (regions.isEmpty()) EsquisseConstants.ES_ERR_ARGUMENT else EsquisseConstants.ES_OK
+                for ((index, entry) in regions.entries.withIndex()) {
+                    val (name, region) = entry
+                    val label = name.replace(Regex("[^\\p{L}\\p{N}_-]"), "_").take(40)
+                    val file = File(destination, "${safeName()}_${stamp}_${index + 1}_$label.png")
+                    files.add(file)
+                    status = engine.exportPngRegion(file.absolutePath, region.left, region.top, region.right, region.bottom)
+                    if (status != EsquisseConstants.ES_OK) break
+                }
+                status
+            }.getOrDefault(EsquisseConstants.ES_ERR_IO)
+            postMain {
+                busyLabel = null
+                if (rc == EsquisseConstants.ES_OK && files.all { it.isFile }) {
+                    shareRegions(files)
+                } else {
+                    files.forEach { it.delete() }
+                    report(if (rc >= 0) EsquisseConstants.ES_ERR_IO else rc)
+                }
+            }
+        }
+    }
+
+    private fun shareRegions(files: List<File>) {
+        val authority = "${context.packageName}.fileprovider"
+        val uris = ArrayList(files.map { FileProvider.getUriForFile(context, authority, it) })
+        val send = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = ExportFormat.PNG.mime
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(
+            Intent.createChooser(send, str(R.string.atelier_export_share)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+
     fun exportSelectedRegion() {
         if (busyLabel != null) return
         val out = File(exportDir(), "${safeName()}_zone_${System.currentTimeMillis()}.png")

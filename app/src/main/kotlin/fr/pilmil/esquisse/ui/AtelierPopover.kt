@@ -2551,6 +2551,26 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
     AtelierChip(stringResource(R.string.export_selection_png), false) {
         controller.exportSelectedRegion()
     }
+    var namingRegion by remember { mutableStateOf(false) }
+    AtelierChip(stringResource(R.string.export_region_save), false) { namingRegion = true }
+    AtelierChip(stringResource(R.string.export_regions_all), false) { controller.exportSavedRegions() }
+    if (namingRegion) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { namingRegion = false },
+            title = { Text(stringResource(R.string.export_region_save)) },
+            text = { TextField(value = name, onValueChange = { name = it.take(80) }, singleLine = true) },
+            confirmButton = {
+                TextButton(enabled = name.isNotBlank(), onClick = {
+                    controller.saveExportRegion(name)
+                    namingRegion = false
+                }) { Text(stringResource(R.string.action_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { namingRegion = false }) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),

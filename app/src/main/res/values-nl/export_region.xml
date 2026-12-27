@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="export_selection_png">Selectie als PNG</string>
+    <string name="export_region_save">Gebied benoemen</string>
+    <string name="export_regions_all">Gebieden exporteren</string>
 </resources>

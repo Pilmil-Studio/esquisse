@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="export_selection_png">Pilihan PNG</string>
+    <string name="export_region_save">Namai area</string>
+    <string name="export_regions_all">Ekspor area</string>
 </resources>
