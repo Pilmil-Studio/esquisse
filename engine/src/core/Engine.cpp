@@ -2762,6 +2762,8 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
         }
         return ES_OK;
     }
+    case LayerOpKind::RecolorFlat:
+        return applyFlatRecolor(op, updateBackend);
     case LayerOpKind::DetachRasterLink: {
         const int index = findLayerIndex(op.layerId);
         if (index < 0 || !tileStore_) return ES_ERR_ARGUMENT;

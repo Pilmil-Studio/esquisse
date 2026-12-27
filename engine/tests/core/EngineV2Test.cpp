@@ -883,7 +883,8 @@ TEST(EngineV2Test, GuidedFlatsUsesInkAndSelection) {
     std::array<std::uint32_t, 256> palette{};
     palette[1] = 0xFFFF0000u;
     palette[2] = 0xFF0000FFu;
-    ASSERT_GT(engine.generateGuidedFlats(1, seeds, palette, 1024 * 1024), 1);
+    const int flats = engine.generateGuidedFlats(1, seeds, palette, 1024 * 1024);
+    ASSERT_GT(flats, 1);
     ASSERT_EQ(engine.layerCount(), 2);
     ASSERT_GT(engine.undo(), 0);
     EXPECT_EQ(engine.layerCount(), 1);
@@ -919,6 +920,18 @@ TEST(EngineV2Test, GuidedFlatsUsesInkAndSelection) {
     EXPECT_EQ(row[11 * 4 + 2], 0);
     EXPECT_EQ(row[18 * 4], 0);
     EXPECT_EQ(row[18 * 4 + 2], 255);
+    ASSERT_EQ(engine.recolorFlat(flats, 1, palette[1], 0xFF00FF00u), ES_OK);
+    ASSERT_EQ(engine.exportBand(1.f, 11, 1, row.data()), ES_OK);
+    EXPECT_EQ(row[11 * 4 + 1], 255);
+    EXPECT_EQ(row[18 * 4 + 2], 255);
+    ASSERT_GT(engine.undo(), 0);
+    ASSERT_EQ(engine.exportBand(1.f, 11, 1, row.data()), ES_OK);
+    EXPECT_EQ(row[11 * 4], 255);
+    ASSERT_GT(engine.redo(), 0);
+    ASSERT_EQ(engine.closeDocument(), ES_OK);
+    ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
+    ASSERT_EQ(engine.exportBand(1.f, 11, 1, row.data()), ES_OK);
+    EXPECT_EQ(row[11 * 4 + 1], 255);
     ASSERT_EQ(engine.setActiveLayer(1), ES_OK);
     const float gap[] = {14, 11, 15, 11, 15, 12, 14, 12};
     ASSERT_EQ(engine.selectionLasso(gap, 4, 0), ES_OK);

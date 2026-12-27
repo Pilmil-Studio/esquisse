@@ -84,6 +84,7 @@ public:
     int addLinkedRasterLayer(int sourceId, int index);
     int linkedRasterSource(int id) const;
     int detachLinkedRasterLayer(int id);
+    int recolorFlat(int id, std::uint8_t label, std::uint32_t from, std::uint32_t to);
     int removeLayer(int id);
     int setActiveLayer(int id);
     int setLayerRasterAffine(int id, const std::array<float, 6>& matrix);
@@ -686,6 +687,7 @@ private:
     int executeImportImage(const std::uint8_t* rgba, int w, int h, int mode,
                            std::uint32_t layerId, std::int32_t insertIndex, bool updateBackend, int x, int y,
                            std::uint64_t flatIndexSeq = 0);
+    int applyFlatRecolor(const LayerOpPayload& op, bool updateBackend, bool record = false);
     int replayImportRecord(const ImportPayload& imp, std::uint64_t seq);
 
     // --- v3 : sélection et transformation (EngineSelection.cpp) ---

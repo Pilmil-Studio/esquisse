@@ -3,6 +3,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <memory>
+
+#include "doc/posix_io.hpp"
 
 #include "selection/GuidedFlats.hpp"
 #include "tiles/TileConstants.hpp"
@@ -150,6 +154,98 @@ int Engine::generateGuidedFlats(
     };
     return importImage(rgba.data(), region.x1 - region.x0, region.y1 - region.y0,
                        ES_IMPORT_NORMAL, region.x0, region.y0, &header, &labels);
+}
+
+int Engine::recolorFlat(int id, std::uint8_t label, std::uint32_t from, std::uint32_t to) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    if (id <= 0 || label == 0 || from == to) return ES_ERR_ARGUMENT;
+    flushAndCollectReadbacks();
+    LayerOpPayload op{};
+    op.op = LayerOpKind::RecolorFlat;
+    op.layerId = static_cast<std::uint32_t>(id);
+    op.flatLabel = label;
+    op.flatFrom = from;
+    op.flatTo = to;
+    return applyFlatRecolor(op, true, true);
+}
+
+int Engine::applyFlatRecolor(const LayerOpPayload& op, bool updateBackend, bool record) {
+    const int index = findLayerIndex(op.layerId);
+    if (index < 0 || layers_[index].flat_index_seq == 0) return ES_ERR_ARGUMENT;
+    const auto relative = "assets/import_" + std::to_string(layers_[index].flat_index_seq) + ".png.indices";
+    const auto path = detail::joinPath(assetSourceDir_.empty() ? docDir_ : assetSourceDir_, relative);
+    std::unique_ptr<std::FILE, decltype(&std::fclose)> file(std::fopen(path.c_str(), "rb"), &std::fclose);
+    FlatIndexHeader header;
+    if (!file || !readFlatIndexHeader(::fileno(file.get()), header)) return ES_ERR_IO;
+    if (header.x > cfg_.canvas_w || header.y > cfg_.canvas_h ||
+        header.width > cfg_.canvas_w - header.x || header.height > cfg_.canvas_h - header.y) {
+        return ES_ERR_CORRUPTED;
+    }
+
+    auto premul = [](std::uint32_t color) {
+        const auto alpha = (color >> 24) & 255u;
+        return std::array<std::uint8_t, 4>{
+            static_cast<std::uint8_t>(((color >> 16 & 255u) * alpha + 127u) / 255u),
+            static_cast<std::uint8_t>(((color >> 8 & 255u) * alpha + 127u) / 255u),
+            static_cast<std::uint8_t>(((color & 255u) * alpha + 127u) / 255u),
+            static_cast<std::uint8_t>(alpha),
+        };
+    };
+    const auto from = premul(op.flatFrom);
+    const auto to = premul(op.flatTo);
+    const auto endX = header.x + header.width;
+    const auto endY = header.y + header.height;
+    const auto side = static_cast<std::uint32_t>(kTileWidth);
+    const int fd = ::fileno(file.get());
+    std::array<std::uint8_t, kTileWidth> labels{};
+    std::vector<std::uint8_t> tile(kTileBytes);
+    UndoEntry undo;
+    std::vector<std::uint32_t> modified;
+    std::uint64_t seq = 0;
+    for (auto ty = header.y / side; ty <= (endY - 1) / side; ++ty) {
+        for (auto tx = header.x / side; tx <= (endX - 1) / side; ++tx) {
+            const auto left = std::max(header.x, tx * side);
+            const auto right = std::min(endX, (tx + 1) * side);
+            const auto key = makeTileKey(static_cast<std::uint16_t>(op.layerId),
+                                         static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
+            if (!tileStore_->read(key, tile.data())) return ES_ERR_IO;
+            bool changed = false;
+            for (auto y = std::max(header.y, ty * side); y < std::min(endY, (ty + 1) * side); ++y) {
+                if (!readFlatIndexSpan(fd, header, y - header.y, left - header.x, right - left, labels.data())) {
+                    return ES_ERR_IO;
+                }
+                for (auto x = left; x < right; ++x) {
+                    if (labels[x - left] != op.flatLabel) continue;
+                    auto* pixel = tile.data() + ((y - ty * side) * side + x - tx * side) * 4;
+                    if (!std::equal(from.begin(), from.end(), pixel)) continue;
+                    std::copy(to.begin(), to.end(), pixel);
+                    changed = true;
+                }
+            }
+            if (!changed) continue;
+            if (record && seq == 0) {
+                const int rc = appendJournal(RecordType::LAYER_OP, encodeLayerOp(op), &seq);
+                if (rc != ES_OK) return rc;
+            }
+            auto snapshot = captureSnapshotFromStore(key);
+            undo.ramBytes += snapshot.kind == UndoTileSnapshot::Kind::Uniform ? 4u : snapshot.data.size();
+            undo.tiles.push_back(std::move(snapshot));
+            tileStore_->write(key, tile.data());
+            dirtyKeys_.insert(key);
+            modified.push_back((ty << 16) | tx);
+            spillGrowingEntry(undo);
+        }
+    }
+    if (!modified.empty()) {
+        undoStack_.push_back(std::move(undo));
+        redoStack_.clear();
+        enforceUndoLimits();
+        if (updateBackend) refreshBackendAfterTileEdits(op.layerId, modified);
+    }
+    if (seq != 0) lastCompletedSeq_ = seq;
+    return ES_OK;
 }
 
 } // namespace esquisse

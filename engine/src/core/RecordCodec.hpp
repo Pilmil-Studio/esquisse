@@ -159,7 +159,8 @@ enum class LayerOpKind : std::uint8_t {
     SetVisibility = 19,
     SetRasterAffine = 20,
     AddRasterLink = 21,
-    DetachRasterLink = 22
+    DetachRasterLink = 22,
+    RecolorFlat = 23
 };
 
 struct LayerOpPayload {
@@ -173,6 +174,9 @@ struct LayerOpPayload {
     bool clip = false;
     std::string name;
     std::map<std::uint32_t, bool> visibility;
+    std::uint8_t flatLabel = 0;
+    std::uint32_t flatFrom = 0;
+    std::uint32_t flatTo = 0;
     std::array<float, 6> rasterAffine{1.f, 0.f, 0.f, 1.f, 0.f, 0.f};
     SelectionDesc mask{}; // whole retire le masque, autrement la sélection donne la couverture à conserver
     // Groupes : layerId désigne le nœud (ou le groupe créé) ; index est un rang parmi les frères (-1 = au-dessus).
