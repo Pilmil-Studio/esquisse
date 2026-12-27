@@ -69,6 +69,7 @@ fun AnimationStrip(
     val holds = frameIds.map(anim::holdForFrame)
     LaunchedEffect(anim.isPlaying, anim.fps, frameIds, holds) {
         if (!anim.isPlaying || frames.size <= 1) {
+            anim.invalidateCache()
             previewBmp = null
             return@LaunchedEffect
         }

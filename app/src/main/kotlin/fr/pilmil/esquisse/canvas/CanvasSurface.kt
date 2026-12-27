@@ -373,6 +373,9 @@ class EsquisseCanvasView(
         screenWidthPx = context.resources.displayMetrics.widthPixels.coerceAtLeast(1920),
         screenHeightPx = context.resources.displayMetrics.heightPixels.coerceAtLeast(1200),
     )
+
+    internal val animationPreviewCacheBytes: Int
+        get() = (budget.engineBudgetBytes / 16).coerceIn(1024L * 1024, 12L * 1024 * 1024).toInt()
     private val resolvedCanvasSize = if (requestedCanvasWidth > 0 && requestedCanvasHeight > 0) {
         MemoryBudget.clampDimensionsToBudget(requestedCanvasWidth, requestedCanvasHeight, budget)
     } else {

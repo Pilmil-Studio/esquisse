@@ -49,9 +49,11 @@ class AnimationController(
         private set
     private var frameHolds by mutableStateOf(initialHolds)
 
-    // Cache LRU borné à 12 Mo d'images composées à la taille d'aperçu pour une lecture fluide à 12 ips.
-    private val frameCache = object : LruCache<Int, Bitmap>(MAX_CACHE_BYTES) {
-        override fun sizeOf(key: Int, value: Bitmap): Int = value.byteCount
+    private data class FramePreviewKey(val layerId: Int, val backgroundId: Int, val maxSide: Int)
+
+    private val cacheRevision = java.util.concurrent.atomic.AtomicInteger()
+    private val frameCache = object : LruCache<FramePreviewKey, Bitmap>(view.animationPreviewCacheBytes) {
+        override fun sizeOf(key: FramePreviewKey, value: Bitmap): Int = value.allocationByteCount
     }
 
     /** Images ordonnées du bas vers le haut (hors fond partagé). */
@@ -77,7 +79,7 @@ class AnimationController(
         isPlaying = false
         active = false
         persistTiming()
-        frameCache.evictAll()
+        invalidateCache()
         view.runOnEngine(redraw = true) { e ->
             e.setAnimationOptions(
                 enabled = false,
@@ -202,6 +204,7 @@ class AnimationController(
     }
 
     fun invalidateCache() {
+        cacheRevision.incrementAndGet()
         frameCache.evictAll()
     }
 
@@ -233,8 +236,10 @@ class AnimationController(
     }
 
     suspend fun getCachedFramePreview(layerId: Int, maxSide: Int = 512): Bitmap? {
-        frameCache.get(layerId)?.let { return it }
         val background = bgLayerId
+        val key = FramePreviewKey(layerId, background, maxSide)
+        val revision = cacheRevision.get()
+        frameCache.get(key)?.let { return it }
         val bmp = suspendCancellableCoroutine<Bitmap?> { cont ->
             view.runOnEngine { e ->
                 if (!cont.isActive) return@runOnEngine
@@ -253,9 +258,8 @@ class AnimationController(
                 cont.resume(out)
             }
         }
-        if (bmp != null) {
-            frameCache.put(layerId, bmp)
-        }
+        if (cacheRevision.get() != revision) return null
+        if (bmp != null) frameCache.put(key, bmp)
         return bmp
     }
 
@@ -361,6 +365,5 @@ class AnimationController(
         const val MIN_FPS = 4
         const val MAX_FPS = 24
         private const val EXPORT_MAX_SIDE = 720
-        private const val MAX_CACHE_BYTES = 12 * 1024 * 1024
     }
 }
