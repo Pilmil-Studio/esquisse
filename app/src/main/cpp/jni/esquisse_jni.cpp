@@ -2087,7 +2087,7 @@ Java_fr_pilmil_esquisse_engine_EsquisseFiles_nativeReadDocSize(JNIEnv* env, jcla
 }
 
 // Une entrée « id\trang\tnom » par calque liable, ou null si le feuillet est illisible.
-JNIEXPORT jobjectArray JNICALL
+JNIEXPORT jobject JNICALL
 Java_fr_pilmil_esquisse_engine_EsquisseFiles_nativeLinkableLayers(JNIEnv* env, jclass, jstring dir) {
     std::string d;
     if (!readString(env, dir, d)) {

@@ -396,6 +396,7 @@ private fun LayersTab(
             },
         )
     }
+    SheetLinkAction(controller)
     var showCompositions by remember { mutableStateOf(false) }
     AtelierChip(stringResource(R.string.visibility_compositions), false) {
         controller.loadVisibilityCompositions()
@@ -614,6 +615,7 @@ private fun LayersTab(
                 } else {
                     val layer = node.toLayer()
                     LayerRow(
+                        linkLabel = controller.sheetLinks[layer.id]?.let { sheetLinkLabel(it) },
                         layer = layer,
                         // Sans nom donné, le rang affiché aussi par la palette flottante.
                         displayName = layer.name.ifBlank {
@@ -693,7 +695,10 @@ private fun LayersTab(
                             onToggleLock = { controller.toggleLayerLock(layer.id) },
                             hiddenInTimelapse = layer.id in controller.timelapseHiddenLayers,
                             onToggleTimelapse = { controller.toggleTimelapseHidden(layer.id) },
-                            studioActions = { StudioLayerActions(controller, layer.id) },
+                            studioActions = {
+                                SheetLinkDetails(controller, layer.id)
+                                StudioLayerActions(controller, layer.id)
+                            },
                             onEditVector = if (layer.isVector) ({ onEditVector(layer.id) }) else null,
                             onRasterizeVector = if (layer.isVector) ({ controller.rasterizeVectorLayer(layer.id) }) else null,
                             onDelete = { toDelete = layer },
@@ -1287,6 +1292,7 @@ private fun LayerRow(
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
+    linkLabel: String? = null,
 ) {
     val moveActions = moves.map { move -> CustomAccessibilityAction(move.label) { move.run(); true } }
     val shape = RoundedCornerShape(12.dp)
@@ -1413,18 +1419,20 @@ private fun LayerRow(
                         modifier = Modifier.padding(start = 4.dp).size(16.dp),
                     )
                 }
-                Text(
-                    displayName,
-                    color = if (layer.visible && !hiddenByGroup) {
-                        EsquisseColors.StudioPaperDefault
-                    } else {
-                        EsquisseColors.StudioMutedLight
-                    },
-                    fontSize = 13.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
-                )
+                Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                    Text(
+                        displayName,
+                        color = if (layer.visible && !hiddenByGroup) {
+                            EsquisseColors.StudioPaperDefault
+                        } else {
+                            EsquisseColors.StudioMutedLight
+                        },
+                        fontSize = 13.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (linkLabel != null) SheetLinkLabel(linkLabel)
+                }
                 LayerEyeButton(displayName, eyeState, hiddenByGroup, onToggleVisible)
                 IconButton(onClick = onMore, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.MoreVert, stringResource(R.string.layer_more), tint = EsquisseColors.StudioMutedLight)

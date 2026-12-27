@@ -15,6 +15,9 @@ import androidx.core.content.FileProvider
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.backup.JournalArchiveException
 import fr.pilmil.esquisse.backup.JournalArchiveWriter
+import fr.pilmil.esquisse.engine.EsquisseFiles
+import fr.pilmil.esquisse.engine.LinkableLayer
+import fr.pilmil.esquisse.engine.SheetLink
 import fr.pilmil.esquisse.backup.journalArchiveErrorRes
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
 import fr.pilmil.esquisse.engine.DeviceProfile
@@ -83,6 +86,9 @@ class PendingExport(val file: File, val mime: String)
 /** Limite de l'appareil visée par une action : choisit le message affiché sur ES_ERR_LIMIT. */
 private enum class DeviceLimit { LAYERS, GROUP_DEPTH }
 
+/** Titre du feuillet source d'un calque lié ; [readable] faux : la source ne se lit plus. */
+data class LayerSheetLink(val sheetTitle: String, val readable: Boolean)
+
 /**
  * Passerelle entre l'interface Atelier et le moteur. Tous les appels au moteur passent par le thread de rendu
  * ([EsquisseCanvasView.runOnEngine]) ; les résultats reviennent sur le thread principal.
@@ -110,6 +116,10 @@ class AtelierController(
         private set
 
     var activeLayerId by mutableStateOf(-1)
+        private set
+
+    /** Calques liés à un autre feuillet du carnet, par identifiant de calque. */
+    var sheetLinks by mutableStateOf<Map<Int, LayerSheetLink>>(emptyMap())
         private set
 
     var referenceLayerId by mutableStateOf(-1)
@@ -340,6 +350,7 @@ class AtelierController(
             val tree = e.nodes()
             val list = tree.filterNot { it.isGroup }.map { it.toLayer() }
             val count = e.historyCount()
+            val links = list.mapNotNull { l -> e.sheetLink(l.id)?.let { l.id to describeSheetLink(it) } }.toMap()
             val bufs = HashMap<Int, Bitmap>()
             // La cible revient aux pixels d'elle-même (calque actif changé, masque retiré, annulation) : on relit.
             val editing = MaskModel.editingNode(tree, e.editTargetGet(), maskCarrier)
@@ -368,6 +379,7 @@ class AtelierController(
             postMain {
                 nodes = tree
                 layers = list
+                sheetLinks = links
                 historyCount = max(count, 0)
                 if (activeLayerId !in list.map { it.id }) activeLayerId = list.lastOrNull()?.id ?: -1
                 thumbs.keys.retainAll(list.map { it.id }.toSet())
@@ -549,6 +561,37 @@ class AtelierController(
             } else {
                 postMain { report(rc) }
             }
+        }
+    }
+
+    // ---- Calques liés à un autre feuillet ----
+
+    private fun describeSheetLink(link: SheetLink): LayerSheetLink {
+        val dir = File(feuillet.dir.parentFile, link.sheetId)
+        return LayerSheetLink(if (dir.isDirectory) repo.readFeuilletMeta(dir).title else "", link.readable)
+    }
+
+    suspend fun linkableSheets(): List<FeuilletEntry> =
+        sheetOps.listSheets(feuillet.carnetId).filter { it.meta.id != feuillet.meta.id }
+
+    suspend fun linkableLayers(sheet: FeuilletEntry): List<LinkableLayer> =
+        withContext(Dispatchers.IO) { EsquisseFiles.linkableLayers(sheet.dir.absolutePath) }
+
+    fun addSheetLink(sheet: FeuilletEntry, layerId: Int) {
+        val activeId = activeLayerId
+        layerOp(success = R.string.sheet_link_added, undoable = false) { e ->
+            applyLimits(e)
+            val index = LayerListModel.insertionAbove(e.nodes(), activeId).rootIndex
+            val id = e.addSheetLink(sheet.dir.name, layerId, index)
+            // Le point de reprise inscrit la dépendance, lue avant toute suppression de feuillet.
+            if (id > 0) e.docCheckpoint() else id
+        }
+    }
+
+    fun detachSheetLink(id: Int) {
+        layerOp(success = R.string.sheet_link_detached, undoable = false) { e ->
+            val rc = e.detachLinkedRaster(id)
+            if (rc == EsquisseConstants.ES_OK) e.docCheckpoint() else rc
         }
     }
 
@@ -1966,21 +2009,27 @@ class AtelierController(
         busyLabel = str(R.string.busy_journal_archive)
         val width = view.canvasWidthPx
         val height = view.canvasHeightPx
-        scope.launch(Dispatchers.IO) {
-            var failure: Throwable? = null
-            try {
-                val meta = LibraryRepository(context.filesDir).readFeuilletMeta(feuillet.dir)
-                val out = context.contentResolver.openOutputStream(uri)
-                    ?: throw JournalArchiveException(JournalArchiveException.Reason.IO, "Flux de sortie indisponible")
-                out.use { JournalArchiveWriter.export(feuillet.dir, meta, width, height, it) }
-            } catch (t: Throwable) {
-                failure = t
-                runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
-            }
-            withContext(Dispatchers.Main) {
-                busyLabel = null
-                val error = failure
-                onMessage(str(if (error == null) R.string.msg_journal_archived else journalArchiveErrorRes(error)))
+        // Les liens actifs viennent du moteur : `state.bin` peut précéder les dernières actions.
+        view.runOnEngine(redraw = false) { e ->
+            val linked = e.layers().mapNotNull { e.sheetLink(it.id)?.sheetId }.toSet()
+            scope.launch(Dispatchers.IO) {
+                var failure: Throwable? = null
+                try {
+                    val meta = LibraryRepository(context.filesDir).readFeuilletMeta(feuillet.dir)
+                    val out = context.contentResolver.openOutputStream(uri)
+                        ?: throw JournalArchiveException(JournalArchiveException.Reason.IO, "Flux de sortie indisponible")
+                    out.use {
+                        JournalArchiveWriter.export(feuillet.dir, meta, width, height, it, sheetDependencies = { linked })
+                    }
+                } catch (t: Throwable) {
+                    failure = t
+                    runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                }
+                withContext(Dispatchers.Main) {
+                    busyLabel = null
+                    val error = failure
+                    onMessage(str(if (error == null) R.string.msg_journal_archived else journalArchiveErrorRes(error)))
+                }
             }
         }
     }
