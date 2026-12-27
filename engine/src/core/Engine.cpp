@@ -3725,6 +3725,9 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     payload.wetSampleX = wetSampleX;
     payload.wetSampleY = wetSampleY;
     payload.hasWetSamplePos = true;
+    if (isDirect && std::isfinite(wetPickup) && wetPickup > 0.f) {
+        payload.smudgeStrength = std::min(wetPickup, 1.f);
+    }
 
     const int jrc = appendJournal(RecordType::STROKE_BEGIN, encodeStrokeBegin(payload));
     if (jrc != ES_OK) {
@@ -3761,6 +3764,7 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     strokeReadsTexture_ = false;
     strokeDepositsMoisture_ = wetStroke;
     strokeParams_ = bp;
+    strokeSmudgeStrength_ = payload.smudgeStrength;
     strokeColor_ = color;
     strokeOpacity_ = opacity;
     strokeSeed_ = seed;
@@ -3836,6 +3840,7 @@ bool Engine::tryApplyQuickShape() {
     payload.targetMask = strokeTargetMask_;
     payload.tileableMode = static_cast<std::uint8_t>(tileableMode_);
     payload.wetPickup = strokeDepositsMoisture_ ? 1.0f : 0.0f;
+    payload.smudgeStrength = strokeSmudgeStrength_;
     payload.timestampMs = strokeFirstRaw_.tMs;
     payload.wetSampleX = strokeWetSampleX_;
     payload.wetSampleY = strokeWetSampleY_;
@@ -3896,7 +3901,7 @@ void Engine::renderQuickShapeSamples(const std::vector<BrushSample>& gen) {
     if (!fullDabs.empty()) {
         if (strokeIsDirect_) {
             ensureSelectionTilesForDabs(fullDabs.data(), static_cast<int>(fullDabs.size()));
-            backend_->stampDirect(fullDabs.data(), static_cast<int>(fullDabs.size()), DirectParams{0.6f});
+            backend_->stampDirect(fullDabs.data(), static_cast<int>(fullDabs.size()), DirectParams{strokeSmudgeStrength_});
             directStampedCount_ = fullDabs.size();
             const CanvasRect addedRect = computeDabBounds(fullDabs.data(), static_cast<int>(fullDabs.size()));
             strokeBounds_ = addedRect;
@@ -4041,7 +4046,7 @@ int Engine::addStrokeSamples(const es_raw_sample* samples, int n) {
         if (!scratchCommitted_.empty()) {
             if (strokeIsDirect_) {
                 ensureSelectionTilesForDabs(scratchCommitted_.data(), static_cast<int>(scratchCommitted_.size()));
-                backend_->stampDirect(scratchCommitted_.data(), static_cast<int>(scratchCommitted_.size()), DirectParams{0.6f});
+                backend_->stampDirect(scratchCommitted_.data(), static_cast<int>(scratchCommitted_.size()), DirectParams{strokeSmudgeStrength_});
                 directStampedCount_ += scratchCommitted_.size();
                 const CanvasRect addedRect = computeDabBounds(scratchCommitted_.data(), static_cast<int>(scratchCommitted_.size()));
                 strokeBounds_ = unionRect(strokeBounds_, addedRect);
@@ -4204,6 +4209,7 @@ int Engine::endStroke() {
         payload.targetMask = strokeTargetMask_;
         payload.tileableMode = static_cast<std::uint8_t>(tileableMode_);
         payload.wetPickup = strokeDepositsMoisture_ ? 1.0f : 0.0f;
+        payload.smudgeStrength = strokeSmudgeStrength_;
         payload.timestampMs = strokeFirstRaw_.tMs;
         payload.wetSampleX = strokeWetSampleX_;
         payload.wetSampleY = strokeWetSampleY_;
@@ -4308,7 +4314,7 @@ int Engine::endStroke() {
             if (scratchEndAllDabs_.size() > directStampedCount_) {
                 backend_->stampDirect(scratchEndAllDabs_.data() + directStampedCount_,
                                       static_cast<int>(scratchEndAllDabs_.size() - directStampedCount_),
-                                      DirectParams{0.6f});
+                                      DirectParams{strokeSmudgeStrength_});
             }
         } else {
             restoreActiveTilesInRect(strokeBounds_);
@@ -4324,7 +4330,7 @@ int Engine::endStroke() {
                     branchDabs.push_back(transformDabForBranch(d, strokeSymmetry_, b));
                 }
                 backend_->beginStroke(style);
-                backend_->stampDirect(branchDabs.data(), static_cast<int>(branchDabs.size()), DirectParams{0.6f});
+                backend_->stampDirect(branchDabs.data(), static_cast<int>(branchDabs.size()), DirectParams{strokeSmudgeStrength_});
             }
         }
     } else {
@@ -4925,7 +4931,7 @@ int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::v
         } else if (beginData.preset == ES_BRUSH_SMUDGE) {
             if (sym.mode == ES_SYM_NONE) {
                 backend_->beginStroke(style);
-                backend_->stampDirect(allDabs.data(), static_cast<int>(allDabs.size()), DirectParams{0.6f});
+                backend_->stampDirect(allDabs.data(), static_cast<int>(allDabs.size()), DirectParams{beginData.smudgeStrength});
             } else {
                 const int branches = symmetryBranchCount(sym);
                 std::vector<Dab> branchDabs;
@@ -4936,7 +4942,7 @@ int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::v
                         branchDabs.push_back(transformDabForBranch(d, sym, b));
                     }
                     backend_->beginStroke(style);
-                    backend_->stampDirect(branchDabs.data(), static_cast<int>(branchDabs.size()), DirectParams{0.6f});
+                    backend_->stampDirect(branchDabs.data(), static_cast<int>(branchDabs.size()), DirectParams{beginData.smudgeStrength});
                 }
             }
         } else {

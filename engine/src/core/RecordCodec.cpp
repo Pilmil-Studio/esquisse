@@ -109,7 +109,7 @@ std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
         in.tileableMode != 0u ||
         in.wetPickup != 0.0f ||
         in.timestampMs != 0.0 ||
-        in.hasWetSamplePos;
+        in.hasWetSamplePos || in.smudgeStrength != 0.6f;
     if (hasExtended || hasV8Tail) {
         detail::appendU8(buf, static_cast<std::uint8_t>(in.params.grainAnchor));
         detail::appendF32Le(buf, in.params.fixedAspect);
@@ -130,7 +130,7 @@ std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
         detail::appendU32Le(buf, static_cast<std::uint32_t>(in.params.bitmapTipId));
         detail::appendU8(buf, in.tileableMode);
         detail::appendF32Le(buf, in.wetPickup);
-        if (in.timestampMs != 0.0 || in.hasWetSamplePos) {
+        if (in.timestampMs != 0.0 || in.hasWetSamplePos || in.smudgeStrength != 0.6f) {
             std::uint64_t tsBits = 0;
             std::memcpy(&tsBits, &in.timestampMs, sizeof(tsBits));
             detail::appendU64Le(buf, tsBits);
@@ -138,6 +138,9 @@ std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
             if (in.hasWetSamplePos) {
                 detail::appendF32Le(buf, in.wetSampleX);
                 detail::appendF32Le(buf, in.wetSampleY);
+            }
+            if (in.smudgeStrength != 0.6f) {
+                detail::appendF32Le(buf, in.smudgeStrength);
             }
         }
     }
@@ -284,6 +287,12 @@ bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload&
                         !cursor.readF32Le(parsed.wetSampleY) || !isFiniteF32(parsed.wetSampleY)) {
                         return false;
                     }
+                }
+                if (cursor.remaining() > 0u &&
+                    (!cursor.readF32Le(parsed.smudgeStrength) ||
+                     !isFiniteF32(parsed.smudgeStrength) ||
+                     parsed.smudgeStrength < 0.f || parsed.smudgeStrength > 1.f)) {
+                    return false;
                 }
             }
         }

@@ -849,6 +849,7 @@ private:
     std::uint32_t strokeLayerId_ = 0;
     int strokeBrush_ = ES_BRUSH_PENCIL;
     bool strokeIsDirect_ = false;
+    float strokeSmudgeStrength_ = 0.6f;
     bool strokeReadsTexture_ = false;   // trait fusionné dont la texture active fait foi (voir readStrokeTileNow)
     BrushParams strokeParams_{};
     std::uint32_t strokeColor_ = 0xFF000000u;

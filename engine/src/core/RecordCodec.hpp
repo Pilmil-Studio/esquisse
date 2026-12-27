@@ -133,6 +133,7 @@ struct StrokeBeginPayload {
     float wetSampleX = 0.0f;    // point d'échantillonnage humide exact (coordonnées de toile)
     float wetSampleY = 0.0f;
     bool hasWetSamplePos = false;
+    float smudgeStrength = 0.6f;
 };
 
 enum class LayerOpKind : std::uint8_t {
