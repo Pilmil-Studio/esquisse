@@ -408,6 +408,8 @@ private fun LayersTab(
         var name by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showCompositions = false },
+            shape = RoundedCornerShape(4.dp),
+            tonalElevation = 0.dp,
             title = { Text(stringResource(R.string.visibility_compositions)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -2623,6 +2625,8 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
         var name by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { namingRegion = false },
+            shape = RoundedCornerShape(4.dp),
+            tonalElevation = 0.dp,
             title = { Text(stringResource(R.string.export_region_save)) },
             text = { TextField(value = name, onValueChange = { name = it.take(80) }, singleLine = true) },
             confirmButton = {

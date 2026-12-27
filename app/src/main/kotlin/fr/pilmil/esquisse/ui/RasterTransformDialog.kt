@@ -2,6 +2,7 @@ package fr.pilmil.esquisse.ui
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -14,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.atelier.RasterTransform
 import kotlin.math.roundToInt
@@ -38,6 +40,8 @@ internal fun RasterTransformDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(4.dp),
+        tonalElevation = 0.dp,
         title = { Text(stringResource(R.string.sel_transform)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {

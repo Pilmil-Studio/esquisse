@@ -95,6 +95,7 @@ internal fun VariantBoardDialog(
         onDismissRequest = { if (!busy) onClose() },
         title = { Text(stringResource(R.string.variant_board)) },
         shape = RoundedCornerShape(4.dp),
+        tonalElevation = 0.dp,
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (failed) Text(stringResource(R.string.msg_save_failed))

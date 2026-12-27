@@ -336,6 +336,8 @@ fun SelectionBar(controller: SelectionController, modifier: Modifier = Modifier)
         var name by remember { mutableStateOf("") }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showSaved = false },
+            shape = RoundedCornerShape(4.dp),
+            tonalElevation = 0.dp,
             title = { Text(stringResource(R.string.named_selections)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {

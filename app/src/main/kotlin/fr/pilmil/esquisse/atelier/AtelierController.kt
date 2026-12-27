@@ -679,6 +679,9 @@ class AtelierController(
         }.getOrDefault(EsquisseConstants.ES_ERR_IO)
     }
 
+    val canvasWidthPx: Int get() = view.canvasWidthPx
+    val canvasHeightPx: Int get() = view.canvasHeightPx
+
     fun readRasterTransform(id: Int, onRead: (FloatArray) -> Unit) {
         view.runOnEngine { engine ->
             val matrix = FloatArray(6)
@@ -698,9 +701,6 @@ class AtelierController(
                 opacity = layer.opacity,
                 blendMode = layer.blendMode,
                 visible = layer.visible,
-    val canvasWidthPx: Int get() = view.canvasWidthPx
-    val canvasHeightPx: Int get() = view.canvasHeightPx
-
                 alphaLock = layer.alphaLock,
                 clip = layer.clip,
             )

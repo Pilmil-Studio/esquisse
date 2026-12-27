@@ -52,6 +52,7 @@ internal fun LegibilityDialog(bitmap: Bitmap, onClose: () -> Unit) {
     AlertDialog(
         onDismissRequest = onClose,
         shape = RoundedCornerShape(4.dp),
+        tonalElevation = 0.dp,
         title = { Text(stringResource(R.string.legibility_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
