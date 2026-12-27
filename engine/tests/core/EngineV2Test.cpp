@@ -859,6 +859,65 @@ TEST(EngineV2Test, RasterAffineParametersCanBeReeditedAfterReopen) {
     ASSERT_EQ(engine.closeDocument(), ES_OK);
 }
 
+TEST(EngineV2Test, SheetInspectionListsLinkableLayersAndDependencies) {
+    test::TempDir notebook;
+    const auto sourceDir = notebook.file("source");
+    const auto targetDir = notebook.file("target");
+    std::filesystem::create_directory(sourceDir);
+    std::filesystem::create_directory(targetDir);
+    const auto cfg = makeCfg(256, 256);
+    test::FakeBackend sourceBackend(0);
+    esquisse::Engine source(cfg, &sourceBackend);
+    ASSERT_EQ(source.openDocument(sourceDir.c_str()), ES_OK);
+    ASSERT_EQ(source.setLayerName(1, "Encre"), ES_OK);
+    ASSERT_GT(source.addLinkedRasterLayer(1, 1), 1);
+    ASSERT_EQ(source.closeDocument(), ES_OK);
+
+    std::array<es_linkable_layer, 4> layers{};
+    ASSERT_EQ(es_sheet_linkable_layers(sourceDir.c_str(), layers.data(), 4), 1);
+    EXPECT_EQ(layers[0].id, 1);
+    EXPECT_EQ(layers[0].rank, 1);
+    EXPECT_STREQ(layers[0].name, "Encre");
+    std::array<char, 64> sheets{};
+    EXPECT_EQ(es_sheet_dependencies(sourceDir.c_str(), sheets.data(), 64), 0);
+    EXPECT_EQ(es_sheet_dependencies(notebook.file("absent").c_str(), sheets.data(), 64), ES_ERR_IO);
+
+    test::FakeBackend targetBackend(0);
+    esquisse::Engine target(cfg, &targetBackend);
+    ASSERT_EQ(target.openDocument(targetDir.c_str()), ES_OK);
+    const int linked = target.addSheetRasterLink("source", 1, 1);
+    ASSERT_GT(linked, 1);
+    std::string sheet;
+    bool readable = false;
+    EXPECT_EQ(target.sheetRasterLink(linked, sheet, readable), 1);
+    EXPECT_EQ(sheet, "source");
+    EXPECT_TRUE(readable);
+    EXPECT_EQ(target.sheetRasterLink(1, sheet, readable), 0);
+    ASSERT_EQ(target.checkpoint(), ES_OK);
+    ASSERT_EQ(es_sheet_dependencies(targetDir.c_str(), sheets.data(), 64), 1);
+    EXPECT_STREQ(sheets.data(), "source");
+    ASSERT_EQ(es_sheet_linkable_layers(targetDir.c_str(), layers.data(), 4), 1);
+    EXPECT_EQ(layers[0].id, 1);
+
+    ASSERT_EQ(target.closeDocument(), ES_OK);
+
+    const auto awayDir = notebook.file("away");
+    std::filesystem::rename(sourceDir, awayDir);
+    ASSERT_EQ(target.openDocument(targetDir.c_str()), ES_OK);
+    EXPECT_EQ(target.sheetRasterLink(linked, sheet, readable), 1);
+    EXPECT_FALSE(readable);
+    EXPECT_EQ(target.detachLinkedRasterLayer(linked), ES_ERR_IO);
+    ASSERT_EQ(target.closeDocument(), ES_OK);
+
+    std::filesystem::rename(awayDir, sourceDir);
+    ASSERT_EQ(target.openDocument(targetDir.c_str()), ES_OK);
+    ASSERT_EQ(target.detachLinkedRasterLayer(linked), ES_OK);
+    ASSERT_EQ(target.checkpoint(), ES_OK);
+    EXPECT_EQ(es_sheet_dependencies(targetDir.c_str(), sheets.data(), 64), 0);
+    EXPECT_EQ(target.undo(), 0);  // les opérations de calque n'entrent pas dans la pile d'annulation
+    ASSERT_EQ(target.closeDocument(), ES_OK);
+}
+
 TEST(EngineV2Test, SheetLinkReadsNewSourceAfterReopening) {
     test::TempDir notebook;
     const auto sourceDir = notebook.file("source");

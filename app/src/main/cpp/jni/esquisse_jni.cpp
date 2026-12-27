@@ -975,6 +975,24 @@ ES_JNI(jint, nativeDetachLinkedRaster)(JNIEnv*, jobject, jlong handle, jint id) 
     return es_layer_detach_linked_raster(engineOf(handle), id);
 }
 
+ES_JNI(jint, nativeAddSheetLink)(JNIEnv* env, jobject, jlong handle, jstring sheet, jint source, jint index) {
+    std::string name;
+    if (!readString(env, sheet, name)) return ES_ERR_ARGUMENT;
+    return es_layer_add_sheet_link(engineOf(handle), name.c_str(), source, index);
+}
+
+// out = [calque source, lisible]. Renvoie le dossier du feuillet source, ou null sans lien.
+ES_JNI(jstring, nativeSheetLink)(JNIEnv* env, jobject, jlong handle, jint id, jintArray out) {
+    if (out == nullptr || env->GetArrayLength(out) != 2) return nullptr;
+    char sheet[129]{};
+    int readable = 0;
+    const int source = es_layer_get_sheet_link(engineOf(handle), id, sheet, sizeof(sheet), &readable);
+    if (source <= 0) return nullptr;
+    const jint values[2] = {source, readable};
+    env->SetIntArrayRegion(out, 0, 2, values);
+    return env->NewStringUTF(sheet);
+}
+
 ES_JNI(jint, nativeLayerGetRasterAffine)(JNIEnv* env, jobject, jlong handle, jint id, jfloatArray matrix) {
     if (matrix == nullptr || env->GetArrayLength(matrix) != 6) return ES_ERR_ARGUMENT;
     float values[6]{};
@@ -2066,6 +2084,42 @@ Java_fr_pilmil_esquisse_engine_EsquisseFiles_nativeReadDocSize(JNIEnv* env, jcla
     }
     writeDims(env, dims, static_cast<int>(st.canvas_width), static_cast<int>(st.canvas_height));
     return ES_OK;
+}
+
+// Une entrée « id\trang\tnom » par calque liable, ou null si le feuillet est illisible.
+JNIEXPORT jobjectArray JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseFiles_nativeLinkableLayers(JNIEnv* env, jclass, jstring dir) {
+    std::string d;
+    if (!readString(env, dir, d)) {
+        return nullptr;
+    }
+    std::vector<es_linkable_layer> layers(512);
+    const int count = es_sheet_linkable_layers(d.c_str(), layers.data(), static_cast<int>(layers.size()));
+    if (count < 0) {
+        return nullptr;
+    }
+    jobjectArray result = env->NewObjectArray(count, env->FindClass("java/lang/String"), nullptr);
+    for (int i = 0; result != nullptr && i < count; ++i) {
+        const auto entry = std::to_string(layers[i].id) + '\t' + std::to_string(layers[i].rank) + '\t' + layers[i].name;
+        jstring text = env->NewStringUTF(entry.c_str());
+        env->SetObjectArrayElement(result, i, text);
+        env->DeleteLocalRef(text);
+    }
+    return result;
+}
+
+// Dossiers séparés par des sauts de ligne, ou null si le feuillet est illisible.
+JNIEXPORT jstring JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseFiles_nativeSheetDependencies(JNIEnv* env, jclass, jstring dir) {
+    std::string d;
+    if (!readString(env, dir, d)) {
+        return nullptr;
+    }
+    std::vector<char> out(65536, '\0');
+    if (es_sheet_dependencies(d.c_str(), out.data(), static_cast<int>(out.size())) < 0) {
+        return nullptr;
+    }
+    return env->NewStringUTF(out.data());
 }
 
 // Conversion RGBA8 -> YUV 4:2:0 (BT.601, plage limitée), mêmes formules entières que

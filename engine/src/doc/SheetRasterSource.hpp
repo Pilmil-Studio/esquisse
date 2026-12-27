@@ -8,6 +8,7 @@ namespace esquisse {
 // Vue en lecture seule du dernier point de reprise d'un calque raster.
 class SheetRasterSource {
 public:
+    static bool linkable(const LayerState& layer);
     DocStatus open(const std::string& document, std::uint16_t layerId);
     bool readTile(std::uint16_t tx, std::uint16_t ty, std::uint8_t* output);
     std::uint64_t sequence() const noexcept { return sequence_; }

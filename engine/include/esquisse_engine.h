@@ -98,6 +98,22 @@ int  es_layer_set_active(es_engine* e, int id);
 int es_layer_add_linked_raster(es_engine* e, int source_id, int index);
 int es_layer_get_linked_raster_source(es_engine* e, int id);
 int es_layer_detach_linked_raster(es_engine* e, int id);
+/* Lien vers un calque de pixels d'un autre feuillet du carnet (dossier frère) ; renvoie l'id du calque lié.
+   Détachement : es_layer_detach_linked_raster. */
+int es_layer_add_sheet_link(es_engine* e, const char* sheet_dir_name, int source_layer_id, int index);
+/* Renvoie l'id du calque source (0 : pas de lien entre feuillets) ; sheet reçoit le dossier du feuillet source. */
+int es_layer_get_sheet_link(es_engine* e, int id, char* sheet, int capacity, int* readable);
+
+/* Lecture du dernier point de reprise d'un feuillet, sans moteur ni chargement des tuiles. */
+typedef struct {
+    int id;
+    int rank;                   /* 1 = calque du bas, groupes exclus */
+    char name[64];              /* UTF-8, terminé par 0 */
+} es_linkable_layer;
+/* Renvoie le nombre de calques liables écrits dans out, du bas vers le haut. */
+int es_sheet_linkable_layers(const char* dir, es_linkable_layer* out, int capacity);
+/* Dossiers des feuillets dont dépend un lien actif, séparés par '\n' ; renvoie leur nombre. */
+int es_sheet_dependencies(const char* dir, char* out, int capacity);
 int es_layer_set_raster_affine(es_engine* e, int id, const float matrix[6]);
 int es_layer_get_raster_affine(es_engine* e, int id, float matrix[6]);
 int es_layer_set_visibility(es_engine* e, const uint32_t* ids, const uint8_t* visible, int count);

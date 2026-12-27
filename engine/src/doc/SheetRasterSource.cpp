@@ -9,6 +9,11 @@
 
 namespace esquisse {
 
+bool SheetRasterSource::linkable(const LayerState& layer) {
+    return layer.kind == kNodeLayer && !layer.has_text && !layer.has_adjust && !layer.has_vector &&
+           !layer.requiresRasterProjection();
+}
+
 DocStatus SheetRasterSource::open(const std::string& document, std::uint16_t layerId) {
     pack_.close();
     index_.clear();
@@ -21,8 +26,7 @@ DocStatus SheetRasterSource::open(const std::string& document, std::uint16_t lay
     const auto layer = std::find_if(state.layers.begin(), state.layers.end(), [layerId](const auto& entry) {
         return entry.id == layerId;
     });
-    if (layer == state.layers.end() || layer->kind != kNodeLayer ||
-        layer->has_text || layer->has_adjust || layer->has_vector || layer->requiresRasterProjection()) {
+    if (layer == state.layers.end() || !linkable(*layer)) {
         return DocStatus::InvalidArgument;
     }
     const auto name = state.pack_filename.empty() ? "tiles.pack" : state.pack_filename;

@@ -94,6 +94,16 @@ int Engine::addSheetRasterLink(const std::string& sheet, int sourceId, int index
     return static_cast<int>(op.layerId);
 }
 
+int Engine::sheetRasterLink(int id, std::string& sheet, bool& readable) const {
+    if (!docOpen_) return ES_ERR_STATE;
+    const int index = id > 0 ? findLayerIndex(static_cast<std::uint32_t>(id)) : -1;
+    if (index < 0) return ES_ERR_ARGUMENT;
+    const auto& layer = layers_[static_cast<std::size_t>(index)];
+    sheet = layer.linked_sheet_id;
+    readable = layer.linked_sheet_layer != 0 && sheetRasterSource(sheet, layer.linked_sheet_layer) != nullptr;
+    return static_cast<int>(layer.linked_sheet_layer);
+}
+
 int Engine::detachSheetRasterLink(std::uint32_t id) {
     const auto& layer = layers_[findLayerIndex(id)];
     auto* source = sheetRasterSource(layer.linked_sheet_id, layer.linked_sheet_layer);

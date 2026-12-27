@@ -100,10 +100,24 @@ class EsquisseEngine(
     fun addLinkedRaster(source: Int, index: Int): Int = callInt { nativeAddLinkedRaster(it, source, index) }
     fun linkedRasterSource(id: Int): Int = callInt { nativeLinkedRasterSource(it, id) }
     fun detachLinkedRaster(id: Int): Int = callInt { nativeDetachLinkedRaster(it, id) }
+    fun addSheetLink(sheetId: String, layerId: Int, index: Int): Int =
+        callInt { nativeAddSheetLink(it, sheetId, layerId, index) }
+
+    /** Lien du calque [id] vers un autre feuillet, ou null. */
+    fun sheetLink(id: Int): SheetLink? {
+        assertGlThread()
+        val h = handle
+        if (h == 0L) return null
+        val out = IntArray(2)
+        val sheetId = nativeSheetLink(h, id, out) ?: return null
+        return SheetLink(sheetId, out[0], out[1] != 0)
+    }
 
     private external fun nativeAddLinkedRaster(handle: Long, source: Int, index: Int): Int
     private external fun nativeLinkedRasterSource(handle: Long, id: Int): Int
     private external fun nativeDetachLinkedRaster(handle: Long, id: Int): Int
+    private external fun nativeAddSheetLink(handle: Long, sheetId: String, layerId: Int, index: Int): Int
+    private external fun nativeSheetLink(handle: Long, id: Int, out: IntArray): String?
 
     fun getRasterAffine(id: Int, matrix: FloatArray): Int = callInt { nativeLayerGetRasterAffine(it, id, matrix) }
 
@@ -1543,6 +1557,12 @@ class EsquisseEngine(
     }
 }
 
+/** Lien d'un calque vers le calque [layerId] du feuillet [sheetId] du même carnet. */
+data class SheetLink(val sheetId: String, val layerId: Int, val readable: Boolean)
+
+/** Calque d'un feuillet fermé qu'un autre feuillet peut lier ; [rank] : 1 = calque du bas. */
+data class LinkableLayer(val id: Int, val rank: Int, val name: String)
+
 /** Fonctions du moteur qui n'ont pas besoin d'un document ouvert. */
 object EsquisseFiles {
     init {
@@ -1566,6 +1586,16 @@ object EsquisseFiles {
         val dims = IntArray(2)
         return if (nativeReadDocSize(docDir, dims) == EsquisseConstants.ES_OK) dims[0] to dims[1] else null
     }
+
+    /** Calques liables du dernier point de reprise de [docDir] ; vide si le feuillet est illisible. */
+    fun linkableLayers(docDir: String): List<LinkableLayer> = nativeLinkableLayers(docDir).orEmpty().map { entry ->
+        val (id, rank, name) = entry.split('\t', limit = 3)
+        LinkableLayer(id.toInt(), rank.toInt(), name)
+    }
+
+    /** Dossiers des feuillets dont [docDir] dépend par un lien actif. */
+    fun sheetDependencies(docDir: String): Set<String> =
+        nativeSheetDependencies(docDir)?.split('\n')?.filter { it.isNotEmpty() }?.toSet().orEmpty()
 
     /**
      * Conversion RGBA8 -> YUV 4:2:0 en C++ dans des plans à tampons directs (mêmes formules que
@@ -1597,4 +1627,10 @@ object EsquisseFiles {
 
     @JvmStatic
     private external fun nativeReadDocSize(dir: String, dims: IntArray): Int
+
+    @JvmStatic
+    private external fun nativeLinkableLayers(dir: String): Array<String>?
+
+    @JvmStatic
+    private external fun nativeSheetDependencies(dir: String): String?
 }

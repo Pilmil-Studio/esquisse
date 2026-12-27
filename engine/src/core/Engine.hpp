@@ -84,6 +84,7 @@ public:
     int addLayer(int index);
     int addLinkedRasterLayer(int sourceId, int index);
     int addSheetRasterLink(const std::string& sheet, int sourceId, int index);
+    int sheetRasterLink(int id, std::string& sheet, bool& readable) const;
     int linkedRasterSource(int id) const;
     int detachLinkedRasterLayer(int id);
     int recolorFlat(int id, std::uint8_t label, std::uint32_t from, std::uint32_t to);
