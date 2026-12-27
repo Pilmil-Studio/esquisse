@@ -26,6 +26,8 @@ inline constexpr bool isLayerMask8Key(TileKey key) noexcept { return (key & kLay
 class ColdStorage {
 public:
     virtual ~ColdStorage() = default;
+    // Vrai lorsque les handles restent valides après un nouvel enregistrement de la même clé.
+    virtual bool keepsOldHandles() const noexcept { return false; }
     // Enregistre un bloc et renvoie son handle. Ne garde pas de pointeur sur `block`.
     virtual ColdHandle put(TileKey key, const std::vector<std::uint8_t>& block) = 0;
     // Relit le bloc. Renvoie false si le handle est inconnu ou le bloc corrompu.

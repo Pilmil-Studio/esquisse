@@ -68,6 +68,10 @@ public:
     // Lit une tuile dans out (tileBytes(key) octets), quel que soit son état ; zéros si absente.
     bool read(TileKey key, std::uint8_t* out);
 
+    // Partage le bloc froid immuable d'une tuile. Les écritures suivantes divergent.
+    // Les deux clés doivent désigner le même format de pixels.
+    bool shareSnapshot(TileKey source, TileKey destination);
+
     // Source d'un instantané d'historique, lue sans décompresser ni recompresser.
     enum class SnapshotSource : std::uint8_t {
         Empty,      // tuile absente ou vide

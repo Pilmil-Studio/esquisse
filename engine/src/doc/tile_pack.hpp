@@ -25,6 +25,8 @@ public:
     void close();
     bool isOpen() const { return fd_ >= 0; }
 
+    bool keepsOldHandles() const noexcept override { return true; }
+
     /// Ajoute un bloc en fin de fichier et renvoie sa position (handle).
     /// Lève `std::runtime_error` en cas d'erreur d'E/S ou d'argument invalide.
     ColdHandle put(TileKey key, const std::vector<std::uint8_t>& block) override;

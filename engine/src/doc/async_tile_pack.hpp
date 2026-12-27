@@ -40,6 +40,8 @@ public:
 
     bool isOpen() const;
 
+    bool keepsOldHandles() const noexcept override { return true; }
+
     /// Réserve immédiatement la position en fin de fichier, confie l'écriture à `IoWorker`
     /// et renvoie le handle sans attendre. Lève `std::runtime_error` si fermé ou invalide.
     ColdHandle put(TileKey key, const std::vector<std::uint8_t>& block) override;
