@@ -157,7 +157,8 @@ enum class LayerOpKind : std::uint8_t {
     Duplicate = 18,    // calque masqué ou groupe : layerId = source, ids = nouveaux ids du sous-arbre
     SetVisibility = 19,
     SetRasterAffine = 20,
-    AddRasterLink = 21
+    AddRasterLink = 21,
+    DetachRasterLink = 22
 };
 
 struct LayerOpPayload {

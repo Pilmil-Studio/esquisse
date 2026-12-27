@@ -743,6 +743,12 @@ TEST(EngineV2Test, LinkedRasterCompositeReadsUpdatedSourcePixels) {
     ASSERT_EQ(engine.exportBand(1.f, 15, 1, row.data()), ES_OK);
     EXPECT_EQ(row[15 * 4], 0);
     EXPECT_EQ(row[15 * 4 + 2], 255);
+    ASSERT_EQ(engine.detachLinkedRasterLayer(linked), ES_OK);
+    EXPECT_EQ(engine.linkedRasterSource(linked), 0);
+    ASSERT_EQ(engine.fill(15.f, 15.f, 0xFF00FF00u, 0.f, 0, false), ES_OK);
+    ASSERT_EQ(engine.exportBand(1.f, 15, 1, row.data()), ES_OK);
+    EXPECT_EQ(row[15 * 4 + 1], 0);
+    EXPECT_EQ(row[15 * 4 + 2], 255);
     ASSERT_EQ(engine.closeDocument(), ES_OK);
 }
 

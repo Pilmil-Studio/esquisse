@@ -2762,6 +2762,29 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
         }
         return ES_OK;
     }
+    case LayerOpKind::DetachRasterLink: {
+        const int index = findLayerIndex(op.layerId);
+        if (index < 0 || !tileStore_) return ES_ERR_ARGUMENT;
+        auto& layer = layers_[static_cast<std::size_t>(index)];
+        if (layer.linked_raster_id == 0) return ES_ERR_ARGUMENT;
+        const auto sourceId = static_cast<std::uint16_t>(layer.linked_raster_id);
+        for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
+            for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
+                const auto source = makeTileKey(sourceId, tx, ty);
+                const auto destination = makeTileKey(static_cast<std::uint16_t>(layer.id), tx, ty);
+                if (tileStore_->state(source) == TileState::Empty &&
+                    tileStore_->state(destination) == TileState::Empty) continue;
+                if (!tileStore_->shareSnapshot(source, destination)) return ES_ERR_IO;
+                dirtyKeys_.insert(destination);
+            }
+        }
+        layer.linked_raster_id = 0;
+        if (updateBackend && backendReady()) {
+            if (layer.id == activeLayerId_) uploadActiveLayerToBackend(true);
+            syncBackendLayersAndComposites();
+        }
+        return ES_OK;
+    }
     case LayerOpKind::SetRasterAffine: {
         const int index = findLayerIndex(op.layerId);
         if (index < 0) return ES_ERR_ARGUMENT;
@@ -2925,6 +2948,27 @@ int Engine::addLinkedRasterLayer(int sourceId, int index) {
     if (rc != ES_OK) return rc;
     lastCompletedSeq_ = seq;
     return static_cast<int>(op.layerId);
+}
+
+int Engine::detachLinkedRasterLayer(int id) {
+    if (!docOpen_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) return ES_ERR_STATE;
+    const int source = linkedRasterSource(id);
+    if (source <= 0) return ES_ERR_ARGUMENT;
+    const int sourceIndex = findLayerIndex(static_cast<std::uint32_t>(source));
+    if (sourceIndex < 0) return ES_ERR_ARGUMENT;
+    const auto& original = layers_[static_cast<std::size_t>(sourceIndex)];
+    if (original.has_raster_affine || hasActiveMask(original)) return ES_ERR_UNSUPPORTED;
+
+    flushAndCollectReadbacks();
+    LayerOpPayload op{};
+    op.op = LayerOpKind::DetachRasterLink;
+    op.layerId = static_cast<std::uint32_t>(id);
+    std::uint64_t seq = 0;
+    const int journalResult = appendJournal(RecordType::LAYER_OP, encodeLayerOp(op), &seq);
+    if (journalResult != ES_OK) return journalResult;
+    const int rc = applyLayerOp(op, true);
+    if (rc == ES_OK) lastCompletedSeq_ = seq;
+    return rc;
 }
 
 int Engine::removeLayer(int id) {

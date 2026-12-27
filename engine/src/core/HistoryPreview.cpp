@@ -1041,6 +1041,7 @@ void HistoryPreviewCache::rebuildStrokeIndex() {
             case LayerOpKind::SetName:
             case LayerOpKind::Add:
             case LayerOpKind::Move:
+            case LayerOpKind::DetachRasterLink:
             case LayerOpKind::AddRasterLink:
             case LayerOpKind::SetRasterAffine:
             case LayerOpKind::SetVisibility:

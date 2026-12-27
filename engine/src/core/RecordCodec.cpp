@@ -380,6 +380,8 @@ std::vector<std::uint8_t> encodeLayerOp(const LayerOpPayload& in) {
         detail::appendU8(buf, flags);
         break;
     }
+    case LayerOpKind::DetachRasterLink:
+        break;
     case LayerOpKind::AddRasterLink:
         detail::appendU32Le(buf, in.parentId);
         detail::appendU32Le(buf, static_cast<std::uint32_t>(in.index));
@@ -549,6 +551,10 @@ bool decodeLayerOp(const std::vector<std::uint8_t>& buf, LayerOpPayload& out) {
         parsed.clip = (flags & 4u) != 0u;
         break;
     }
+    case static_cast<std::uint8_t>(LayerOpKind::DetachRasterLink):
+        if (cursor.remaining() != 0) return false;
+        parsed.op = LayerOpKind::DetachRasterLink;
+        break;
     case static_cast<std::uint8_t>(LayerOpKind::AddRasterLink): {
         parsed.op = LayerOpKind::AddRasterLink;
         std::uint32_t index = 0;
