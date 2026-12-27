@@ -261,6 +261,7 @@ Reste à valider pour atteindre le niveau pro en usage réel :
 - [ ] **Optimisations mémoire et stockage (expérimentation A/B `mesure`).** Évaluer l'élision des tuiles uniformes (descripteur 32 bits sans buffer 256 Ko), la compression LZ4 à chaud des calques inactifs et l'historique hybride (journal léger + instantanés périodiques).
 - [ ] **Fonctions différenciantes à coût réduit.** Étudier la comparaison en pelure d'oignon entre variantes ou étapes de frise, et le timelapse incrémental par tuiles sales lors de l'export MP4.
 - [ ] [Planche de variantes commentée](specs/evolutions/atelier-differenciation/SPEC.md) accessible depuis Frise → Variantes. Vérifier la réouverture, l’ordre et le PDF sur appareil.
+- [ ] [Calques liés entre feuillets](specs/evolutions/atelier-avance/SPEC.md) depuis le panneau Calques. Pont natif vérifié sur émulateur ; restent le parcours tactile, la vignette de galerie après modification de la source et les mesures sur SM-T510.
 - [ ] [Images d’animation liées](specs/evolutions/atelier-avance/SPEC.md) dans la frise d’animation. Vérifier la modification de la source, le détachement et la réouverture sur appareil.
 - [ ] **Oracle CI de parité CPU / GLES / Metal.** Étendre les tests de parité existants (CPU/GLES Mesa et CPU/Metal XCTest) vers une comparaison automatisée de scènes de stress pixel à pixel à seuil strict.
 
