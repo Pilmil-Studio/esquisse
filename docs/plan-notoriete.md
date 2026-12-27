@@ -26,13 +26,13 @@ Aucune télémétrie : les indicateurs sont publics (étoiles, téléchargements
 - [ ] Vidéo courte (20 s) du trait au doigt sur tablette modeste : à tourner par Quentin sur l'appareil témoin.
 
 ### Lot B — Distribution
-- [ ] F-Droid : demande d'inclusion dans `fdroiddata` (métadonnées prêtes dans `fastlane/`, `version.properties` lu par F-Droid). Brouillon : [docs/marketing/lancement.md](marketing/lancement.md). Action de Quentin : ouvrir la demande.
+- [ ] F-Droid : demande d'inclusion dans `fdroiddata` (métadonnées prêtes dans `fastlane/`, `version.properties` lu par F-Droid). Brouillon de métadonnées : `docs/marketing/fdroid/fr.esquisse.app.yml`, non testé avec `fdroid build`; textes : [lancement.md](marketing/lancement.md). Action de Quentin : ouvrir la demande.
 - [ ] Fiches Play en français et en anglais : captures tablette à jour (voir `docs/marketing/`), texte court centré sur « hors ligne, sans compte, tablettes modestes ».
 - [ ] IzzyOnDroid (dépôt tiers avec APK signé GitHub) : plus rapide que F-Droid.
 - [ ] Listes d'alternatives : AlternativeTo (Procreate, Infinite Painter, Sketchbook), LibreAlt, Android Open Source apps.
 
 ### Lot C — Lancement public (textes prêts, publication par Quentin)
-- [ ] Publications dans `docs/marketing/lancement.md` : Reddit (r/androidapps, r/opensource, r/FediDev non, r/learnart pour le dessin), Journal du Hacker, LinuxFr, Mastodon.
+- [ ] Publications dans `docs/marketing/lancement.md` : Reddit (r/androidapps, r/opensource, r/learnart pour le dessin), Journal du Hacker, LinuxFr, Mastodon.
 - [ ] Show HN seulement avec la vidéo et un lien direct vers l'APK.
 - [ ] Un fil par plateforme, réponse aux commentaires dans la journée.
 

@@ -20,3 +20,5 @@ Fichier `metadata/fr.esquisse.app.yml` : Categories Graphics ; License MPL-2.0 ;
 
 ## AlternativeTo
 Alternative à : Procreate, Infinite Painter, Autodesk Sketchbook. Étiquettes : open source, offline, Android, stylus.
+
+Le brouillon complet de métadonnées F-Droid est dans `docs/marketing/fdroid/fr.esquisse.app.yml`. Il n'a pas été testé avec `fdroid build` : le valider avant d'ouvrir la demande.
