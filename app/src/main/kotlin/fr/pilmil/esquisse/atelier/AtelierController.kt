@@ -1131,7 +1131,7 @@ class AtelierController(
         mutableGuidedFlatMarks.add(GuidedFlatMark(x.toInt(), y.toInt(), argb or 0xFF000000.toInt()))
     }
 
-    fun generateGuidedFlats(onSuccess: () -> Unit) {
+    fun generateGuidedFlats(gapPx: Int, onSuccess: () -> Unit) {
         if (guidedFlatMarks.isEmpty()) return
         val marks = IntArray(guidedFlatMarkCount * 3)
         guidedFlatMarks.forEachIndexed { index, mark ->
@@ -1141,7 +1141,7 @@ class AtelierController(
         }
         val reference = if (referenceLayerId > 0) referenceLayerId else activeLayerId
         layerOp { engine ->
-            val rc = engine.generateGuidedFlats(reference, marks)
+            val rc = engine.generateGuidedFlats(reference, marks, gapPx)
             if (rc >= 0) postMain {
                 setGuidedFlats(false)
                 onSuccess()

@@ -369,7 +369,7 @@ int es_read_composite_patch(es_engine* e, int x, int y, int w, int h, uint8_t* o
     return guardCall(e, [=](esquisse::Engine& eng) { return eng.readCompositePatch(x, y, w, h, out); });
 }
 
-int es_generate_guided_flats(es_engine* e, int reference_id, const int32_t* marks, int count) {
+int es_generate_guided_flats(es_engine* e, int reference_id, const int32_t* marks, int count, int gapPx) {
     return guardCall(e, [&](esquisse::Engine& eng) -> int {
         if (marks == nullptr || count <= 0 || count > 255) {
             return ES_ERR_ARGUMENT;
@@ -387,7 +387,7 @@ int es_generate_guided_flats(es_engine* e, int reference_id, const int32_t* mark
             palette[label] = static_cast<std::uint32_t>(marks[3 * i + 2]);
         }
         constexpr std::size_t workingBytes = 4u * 1024u * 1024u;
-        return eng.generateGuidedFlats(reference_id, seeds, palette, workingBytes);
+        return eng.generateGuidedFlats(reference_id, seeds, palette, workingBytes, gapPx);
     });
 }
 

@@ -1,6 +1,7 @@
 #include "core/Engine.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 #include "selection/GuidedFlats.hpp"
 #include "tiles/TileConstants.hpp"
@@ -9,7 +10,7 @@ namespace esquisse {
 
 int Engine::prepareGuidedFlats(
     int referenceId, const std::vector<FlatSeed>& canvasSeeds, std::size_t workingBytes,
-    CanvasRect& region, std::vector<std::uint8_t>& labels) {
+    CanvasRect& region, std::vector<std::uint8_t>& labels, int gapPx) {
     if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
@@ -50,6 +51,9 @@ int Engine::prepareGuidedFlats(
     }
 
     flushAndCollectReadbacks();
+    constexpr std::uint8_t ink = 1u;
+    constexpr std::uint8_t outsideSelection = 2u;
+    constexpr std::uint8_t expandedInk = 3u;
     std::vector<std::uint8_t> blocked(static_cast<std::size_t>(area));
     SelectionMaskCache selectionMask(selection_, 1);
     for (int ty = box.y0 / tileSide; ty <= (box.y1 - 1) / tileSide; ++ty) {
@@ -68,8 +72,38 @@ int Engine::prepareGuidedFlats(
                     const auto tilePixel = static_cast<std::size_t>(y - tileTop) * tileSide + x - tileLeft;
                     blocked[static_cast<std::size_t>(y - box.y0) * width + x - box.x0] =
                         kind == SelectionTileKind::Empty ||
-                        (kind == SelectionTileKind::Partial && coverage[tilePixel] == 0) ||
-                        scratchTileA_[tilePixel * 4 + 3] >= 128;
+                        (kind == SelectionTileKind::Partial && coverage[tilePixel] == 0)
+                            ? outsideSelection : (scratchTileA_[tilePixel * 4 + 3] >= 128 ? ink : 0u);
+                }
+            }
+        }
+    }
+
+    // Comme dans le pot de peinture, dilater l'encre dans un disque.
+    // Les pixels ajoutés ne deviennent pas des centres de dilatation.
+    const int radius = std::clamp(gapPx, 0, 64);
+    const int w = static_cast<int>(width);
+    const int h = static_cast<int>(height);
+    if (radius > 0) {
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                if (blocked[static_cast<std::size_t>(y) * width + x] != ink) continue;
+                bool boundary = false;
+                for (int ny = std::max(0, y - 1); ny <= std::min(h - 1, y + 1) && !boundary; ++ny) {
+                    for (int nx = std::max(0, x - 1); nx <= std::min(w - 1, x + 1); ++nx) {
+                        if (blocked[static_cast<std::size_t>(ny) * width + nx] != ink) {
+                            boundary = true;
+                            break;
+                        }
+                    }
+                }
+                if (!boundary) continue;
+                for (int dy = std::max(-radius, -y); dy <= std::min(radius, h - 1 - y); ++dy) {
+                    const int reach = static_cast<int>(std::sqrt(radius * radius - dy * dy));
+                    for (int dx = std::max(-reach, -x); dx <= std::min(reach, w - 1 - x); ++dx) {
+                        auto& entry = blocked[static_cast<std::size_t>(y + dy) * width + x + dx];
+                        if (entry == 0) entry = expandedInk;
+                    }
                 }
             }
         }
@@ -90,12 +124,12 @@ int Engine::prepareGuidedFlats(
 
 int Engine::generateGuidedFlats(
     int referenceId, const std::vector<FlatSeed>& seeds,
-    const std::array<std::uint32_t, 256>& palette, std::size_t workingBytes) {
+    const std::array<std::uint32_t, 256>& palette, std::size_t workingBytes, int gapPx) {
     CanvasRect region{};
     std::vector<std::uint8_t> labels;
     // L'import garde simultanément les pixels droits et prémultipliés.
     const std::size_t preparationBudget = workingBytes / 3u * 2u;
-    const int result = prepareGuidedFlats(referenceId, seeds, preparationBudget, region, labels);
+    const int result = prepareGuidedFlats(referenceId, seeds, preparationBudget, region, labels, gapPx);
     if (result != ES_OK) {
         return result;
     }

@@ -737,6 +737,16 @@ TEST(EngineV2Test, GuidedFlatsUsesInkAndSelection) {
     EXPECT_EQ(row[11 * 4 + 2], 0);
     EXPECT_EQ(row[18 * 4], 0);
     EXPECT_EQ(row[18 * 4 + 2], 255);
+    ASSERT_EQ(engine.setActiveLayer(1), ES_OK);
+    const float gap[] = {14, 11, 15, 11, 15, 12, 14, 12};
+    ASSERT_EQ(engine.selectionLasso(gap, 4, 0), ES_OK);
+    ASSERT_EQ(engine.selectionErase(), ES_OK);
+    ASSERT_EQ(engine.selectionLasso(box, 4, 0), ES_OK);
+    const std::vector<esquisse::FlatSeed> oneSeed{{11, 11, 1}};
+    ASSERT_EQ(engine.prepareGuidedFlats(1, oneSeed, 1024 * 1024, region, labels), ES_OK);
+    EXPECT_EQ(labels[8], 1);
+    ASSERT_EQ(engine.prepareGuidedFlats(1, oneSeed, 1024 * 1024, region, labels, 1), ES_OK);
+    EXPECT_EQ(labels[8], 0);
     ASSERT_EQ(engine.closeDocument(), ES_OK);
 }
 

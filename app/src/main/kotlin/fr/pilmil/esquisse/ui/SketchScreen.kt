@@ -3844,7 +3844,7 @@ private fun SketchScreenContent(
         // Travail en cours (importation, exports) ou outil de remplissage actif
         if (controller.busyLabel != null || (fillActive && !isFreeSketch)) {
             FillToolStatus(
-                controller, { fillActive = false },
+                controller, fillGap, { fillActive = false },
                 Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = statusTop),
             )
         } else if (selection.active && !selection.transforming && !isFreeSketch &&
@@ -4502,7 +4502,7 @@ private fun SizePresetsDialog(
 
 
 @Composable
-private fun FillToolStatus(controller: AtelierController, stopFill: () -> Unit, modifier: Modifier) {
+private fun FillToolStatus(controller: AtelierController, gapPx: Int, stopFill: () -> Unit, modifier: Modifier) {
     val busy = controller.busyLabel
     if (busy != null) {
         StatusPill(busy, stringResource(R.string.busy_cancel), { controller.cancelBusy() }, modifier)
@@ -4510,7 +4510,7 @@ private fun FillToolStatus(controller: AtelierController, stopFill: () -> Unit, 
         Row(modifier) {
             TextButton(
                 enabled = controller.guidedFlatMarkCount > 0,
-                onClick = { controller.generateGuidedFlats(stopFill) },
+                onClick = { controller.generateGuidedFlats(gapPx, stopFill) },
             ) { Text(stringResource(R.string.guided_flats)) }
             TextButton(onClick = {
                 controller.setGuidedFlats(false)
