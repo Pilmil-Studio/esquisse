@@ -192,4 +192,22 @@ class LibraryRepositoryTest {
         assertEquals(guides, reloaded.perspective)
         assertEquals(sheet.meta.updatedAtMs, reloaded.updatedAtMs)
     }
+
+    @Test
+    fun deleteFeuilletIsRefusedWhileAnotherSheetDependsOnIt() {
+        val dependencies = mutableMapOf<String, Set<String>>()
+        val repo = LibraryRepository(tempFolder.newFolder("liens"), sheetDependencies = { dependencies[it.name].orEmpty() })
+        val carnet = repo.createCarnet("Carnet")
+        val source = repo.createFeuillet(carnet.meta.id, "Source")!!
+        val target = repo.createFeuillet(carnet.meta.id, "Cible")!!
+        dependencies[target.meta.id] = setOf(source.meta.id)
+
+        assertEquals(listOf(target.meta.id), repo.feuilletDependents(carnet.meta.id, source.meta.id).map { it.meta.id })
+        assertFalse(repo.deleteFeuillet(carnet.meta.id, source.meta.id))
+        assertTrue(source.dir.isDirectory)
+
+        dependencies.clear()
+        assertTrue(repo.deleteFeuillet(carnet.meta.id, source.meta.id))
+        assertFalse(source.dir.exists())
+    }
 }

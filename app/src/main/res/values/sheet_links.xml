@@ -1,0 +1,15 @@
+<resources>
+    <string name="sheet_link_action">Link</string>
+    <string name="sheet_link_pick_sheet">Sheet</string>
+    <string name="sheet_link_pick_layer">Layer</string>
+    <string name="sheet_link_no_sheet">This notebook has no other sheet.</string>
+    <string name="sheet_link_no_layer">This sheet has no linkable layer.</string>
+    <string name="sheet_link_back">Back</string>
+    <string name="sheet_link_label">Linked · %1$s</string>
+    <string name="sheet_link_missing">Source missing</string>
+    <string name="sheet_link_detach">Detach</string>
+    <string name="sheet_link_added">Linked layer added</string>
+    <string name="sheet_link_detached">Layer detached</string>
+    <string name="sheet_link_delete_refused">Sheet used by a linked layer: %1$s</string>
+    <string name="journal_error_linked">Detach linked layers before exporting.</string>
+</resources>

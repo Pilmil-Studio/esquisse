@@ -1,0 +1,15 @@
+<resources>
+    <string name="sheet_link_action">Пов’язати</string>
+    <string name="sheet_link_pick_sheet">Аркуш</string>
+    <string name="sheet_link_pick_layer">Шар</string>
+    <string name="sheet_link_no_sheet">У цьому зошиті немає інших аркушів.</string>
+    <string name="sheet_link_no_layer">На цьому аркуші немає шарів, які можна пов’язати.</string>
+    <string name="sheet_link_back">Назад</string>
+    <string name="sheet_link_label">Пов’язаний · %1$s</string>
+    <string name="sheet_link_missing">Джерело відсутнє</string>
+    <string name="sheet_link_detach">Відв’язати</string>
+    <string name="sheet_link_added">Пов’язаний шар додано</string>
+    <string name="sheet_link_detached">Шар відв’язано</string>
+    <string name="sheet_link_delete_refused">Аркуш використовується пов’язаним шаром: %1$s</string>
+    <string name="journal_error_linked">Відв’яжіть пов’язані шари перед експортом.</string>
+</resources>

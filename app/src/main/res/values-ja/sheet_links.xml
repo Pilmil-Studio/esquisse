@@ -1,0 +1,15 @@
+<resources>
+    <string name="sheet_link_action">リンク</string>
+    <string name="sheet_link_pick_sheet">シート</string>
+    <string name="sheet_link_pick_layer">レイヤー</string>
+    <string name="sheet_link_no_sheet">このノートには他のシートがありません。</string>
+    <string name="sheet_link_no_layer">このシートにはリンクできるレイヤーがありません。</string>
+    <string name="sheet_link_back">戻る</string>
+    <string name="sheet_link_label">リンク · %1$s</string>
+    <string name="sheet_link_missing">参照元なし</string>
+    <string name="sheet_link_detach">解除</string>
+    <string name="sheet_link_added">リンクレイヤーを追加しました</string>
+    <string name="sheet_link_detached">レイヤーのリンクを解除しました</string>
+    <string name="sheet_link_delete_refused">リンクレイヤーが使用中のシートです: %1$s</string>
+    <string name="journal_error_linked">書き出す前にリンクレイヤーを解除してください。</string>
+</resources>

@@ -1,5 +1,6 @@
 package fr.pilmil.esquisse.library
 
+import fr.pilmil.esquisse.engine.EsquisseFiles
 import fr.pilmil.esquisse.engine.ImportedPaper
 import java.io.File
 import java.nio.file.Files
@@ -13,6 +14,7 @@ import java.util.UUID
  */
 class LibraryRepository(
     filesDir: File,
+    private val sheetDependencies: (File) -> Set<String> = ::readSheetDependencies,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
 ) {
     val carnetsRoot: File = File(filesDir, CARNETS_DIR)
@@ -301,10 +303,16 @@ class LibraryRepository(
         )
     }
 
+    /** Feuillets du carnet dont un calque lié lit [feuilletId]. */
+    fun feuilletDependents(carnetId: String, feuilletId: String): List<FeuilletEntry> =
+        listFeuillets(carnetId).filter { it.dir.name != feuilletId && feuilletId in sheetDependencies(it.dir) }
+
+    /** Refusé (false) tant qu'un autre feuillet du carnet dépend de celui-ci. */
     fun deleteFeuillet(carnetId: String, feuilletId: String): Boolean {
         val carnetDir = File(carnetsRoot, carnetId)
         val dir = File(carnetDir, feuilletId)
         if (!dir.isDirectory) return false
+        if (feuilletDependents(carnetId, feuilletId).isNotEmpty()) return false
         // Les variantes d'un feuillet supprimé se rattachent à son propre parent (comme une branche Git dont on
         // supprime l'intermédiaire) ; un décalque qui le visait est retiré.
         val removed = readFeuilletMeta(dir)
@@ -902,6 +910,13 @@ class LibraryRepository(
             }
         }
     }
+}
+
+/** Dépendances lues dans le `state.bin` du feuillet ; vide sans la bibliothèque native (tests JVM). */
+internal fun readSheetDependencies(feuilletDir: File): Set<String> = try {
+    EsquisseFiles.sheetDependencies(feuilletDir.absolutePath)
+} catch (_: LinkageError) {
+    emptySet()
 }
 
 /** Champs d'arbre d'un feuillet écrasés par une adoption (valeurs absolues, donc rejouables). */

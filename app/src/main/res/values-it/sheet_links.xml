@@ -1,0 +1,15 @@
+<resources>
+    <string name="sheet_link_action">Collega</string>
+    <string name="sheet_link_pick_sheet">Foglio</string>
+    <string name="sheet_link_pick_layer">Livello</string>
+    <string name="sheet_link_no_sheet">Questo quaderno non contiene altri fogli.</string>
+    <string name="sheet_link_no_layer">Questo foglio non contiene livelli collegabili.</string>
+    <string name="sheet_link_back">Indietro</string>
+    <string name="sheet_link_label">Collegato · %1$s</string>
+    <string name="sheet_link_missing">Origine assente</string>
+    <string name="sheet_link_detach">Scollega</string>
+    <string name="sheet_link_added">Livello collegato aggiunto</string>
+    <string name="sheet_link_detached">Livello scollegato</string>
+    <string name="sheet_link_delete_refused">Foglio usato da un livello collegato: %1$s</string>
+    <string name="journal_error_linked">Scollega i livelli collegati prima di esportare.</string>
+</resources>

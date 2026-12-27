@@ -286,6 +286,22 @@ class JournalArchiveTest {
     }
 
     @Test
+    fun exportRefusesSheetsWithAnActiveLink() {
+        val repo = LibraryRepository(tempFolder.root)
+        val carnet = repo.createCarnet("Source")
+        val sheet = repo.createFeuillet(carnet.meta.id, "Lié", widthPx = 800, heightPx = 600)!!
+        File(sheet.dir, "journal.bin").writeBytes(sampleJournal())
+        val output = ByteArrayOutputStream()
+        assertReason(JournalArchiveException.Reason.LINKED_LAYERS) {
+            JournalArchiveWriter.export(
+                sheet.dir, repo.readFeuilletMeta(sheet.dir), 800, 600, output,
+                sheetDependencies = { setOf("feuillet-source") },
+            )
+        }
+        assertEquals(0, output.size())
+    }
+
+    @Test
     fun exportRefusesEmptyJournalAndMissingAsset() {
         val repo = LibraryRepository(tempFolder.root)
         val carnet = repo.createCarnet("Source")

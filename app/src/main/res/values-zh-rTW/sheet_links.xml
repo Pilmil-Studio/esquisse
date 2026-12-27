@@ -1,0 +1,15 @@
+<resources>
+    <string name="sheet_link_action">連結</string>
+    <string name="sheet_link_pick_sheet">畫頁</string>
+    <string name="sheet_link_pick_layer">圖層</string>
+    <string name="sheet_link_no_sheet">此畫本沒有其他畫頁。</string>
+    <string name="sheet_link_no_layer">此畫頁沒有可連結的圖層。</string>
+    <string name="sheet_link_back">返回</string>
+    <string name="sheet_link_label">已連結 · %1$s</string>
+    <string name="sheet_link_missing">來源遺失</string>
+    <string name="sheet_link_detach">解除</string>
+    <string name="sheet_link_added">已新增連結圖層</string>
+    <string name="sheet_link_detached">已解除圖層連結</string>
+    <string name="sheet_link_delete_refused">畫頁正由連結圖層使用：%1$s</string>
+    <string name="journal_error_linked">匯出前請解除連結圖層。</string>
+</resources>

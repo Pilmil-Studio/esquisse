@@ -4,6 +4,7 @@ import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.library.FeuilletMeta
 import fr.pilmil.esquisse.library.GridType
 import fr.pilmil.esquisse.library.LibraryRepository
+import fr.pilmil.esquisse.library.readSheetDependencies
 import fr.pilmil.esquisse.library.PaperTint
 import fr.pilmil.esquisse.library.SimpleJson
 import java.io.BufferedInputStream
@@ -46,6 +47,7 @@ class JournalArchiveException(
 
         /** Le dessin de départ n'est pas dans le journal (feuillet issu d'un ORA / PSD). */
         BASE_NOT_IN_JOURNAL,
+        LINKED_LAYERS,
         TOO_LARGE,
         UNSUPPORTED_VERSION,
         CORRUPTED,
@@ -323,7 +325,15 @@ object JournalArchiveWriter {
         canvasHeight: Int,
         output: OutputStream,
         nowMs: Long = System.currentTimeMillis(),
+        sheetDependencies: (File) -> Set<String> = ::readSheetDependencies,
     ): JournalManifest {
+        // L'archive n'emporte qu'un feuillet : la source d'un lien actif manquerait.
+        if (sheetDependencies(feuilletDir).isNotEmpty()) {
+            throw JournalArchiveException(
+                JournalArchiveException.Reason.LINKED_LAYERS,
+                "Un calque est lié à un autre feuillet",
+            )
+        }
         if (meta.importedBase) {
             throw JournalArchiveException(
                 JournalArchiveException.Reason.BASE_NOT_IN_JOURNAL,

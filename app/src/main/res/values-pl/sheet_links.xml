@@ -1,0 +1,15 @@
+<resources>
+    <string name="sheet_link_action">Połącz</string>
+    <string name="sheet_link_pick_sheet">Kartka</string>
+    <string name="sheet_link_pick_layer">Warstwa</string>
+    <string name="sheet_link_no_sheet">Ten szkicownik nie zawiera innej kartki.</string>
+    <string name="sheet_link_no_layer">Ta kartka nie zawiera warstwy do połączenia.</string>
+    <string name="sheet_link_back">Wstecz</string>
+    <string name="sheet_link_label">Połączona · %1$s</string>
+    <string name="sheet_link_missing">Brak źródła</string>
+    <string name="sheet_link_detach">Odłącz</string>
+    <string name="sheet_link_added">Dodano połączoną warstwę</string>
+    <string name="sheet_link_detached">Odłączono warstwę</string>
+    <string name="sheet_link_delete_refused">Kartka używana przez połączoną warstwę: %1$s</string>
+    <string name="journal_error_linked">Przed eksportem odłącz połączone warstwy.</string>
+</resources>

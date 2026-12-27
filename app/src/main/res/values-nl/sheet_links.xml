@@ -1,0 +1,15 @@
+<resources>
+    <string name="sheet_link_action">Koppelen</string>
+    <string name="sheet_link_pick_sheet">Blad</string>
+    <string name="sheet_link_pick_layer">Laag</string>
+    <string name="sheet_link_no_sheet">Dit schetsboek bevat geen ander blad.</string>
+    <string name="sheet_link_no_layer">Dit blad bevat geen koppelbare laag.</string>
+    <string name="sheet_link_back">Terug</string>
+    <string name="sheet_link_label">Gekoppeld · %1$s</string>
+    <string name="sheet_link_missing">Bron ontbreekt</string>
+    <string name="sheet_link_detach">Ontkoppelen</string>
+    <string name="sheet_link_added">Gekoppelde laag toegevoegd</string>
+    <string name="sheet_link_detached">Laag ontkoppeld</string>
+    <string name="sheet_link_delete_refused">Blad wordt gebruikt door een gekoppelde laag: %1$s</string>
+    <string name="journal_error_linked">Ontkoppel de gekoppelde lagen vóór het exporteren.</string>
+</resources>

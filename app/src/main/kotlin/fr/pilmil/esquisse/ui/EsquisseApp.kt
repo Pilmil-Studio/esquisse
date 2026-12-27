@@ -1,6 +1,7 @@
 package fr.pilmil.esquisse.ui
 
 import android.provider.DocumentsContract
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -358,8 +359,14 @@ fun EsquisseApp(
                 },
                 onDeleteFeuillet = { carnetId, feuilletId ->
                     scope.launch {
-                        withContext(Dispatchers.IO) {
-                            repository.deleteFeuillet(carnetId, feuilletId)
+                        val dependents = withContext(Dispatchers.IO) {
+                            repository.feuilletDependents(carnetId, feuilletId)
+                                .also { if (it.isEmpty()) repository.deleteFeuillet(carnetId, feuilletId) }
+                        }
+                        if (dependents.isNotEmpty()) {
+                            val titles = dependents.joinToString { it.meta.title }
+                            Toast.makeText(context, context.getString(R.string.sheet_link_delete_refused, titles), Toast.LENGTH_LONG)
+                                .show()
                         }
                         reloadLibrary()
                     }
