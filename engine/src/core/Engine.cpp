@@ -324,6 +324,9 @@ bool Engine::needsFinalMode(int activeIdx, bool previewOpacity) const noexcept {
     if (activeIdx < 0) {
         return false;
     }
+    if (layers_[static_cast<std::size_t>(activeIdx)].has_raster_affine) {
+        return true;
+    }
     for (int i = activeIdx + 1; i < static_cast<int>(layers_.size()); ++i) {
         const LayerState& l = layers_[static_cast<std::size_t>(i)];
         if (!layerVisible(l) || effectiveLayerOpacity(l, previewOpacity) <= 0.0f) {
@@ -2073,21 +2076,30 @@ void Engine::rebuildComposite(RenderBackend::Composite which) {
         for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
             for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
                 const TileKey k = makeTileKey(lid, tx, ty);
-                if (tileStore_->state(k) == TileState::Empty) {
+                if (!layer.has_raster_affine && tileStore_->state(k) == TileState::Empty) {
                     continue;
                 }
                 const std::uint8_t* clipBasePtr = nullptr;
                 if (isClipped) {
                     const TileKey bk = makeTileKey(baseLid, tx, ty);
-                    if (tileStore_->state(bk) == TileState::Empty) {
+                    const auto& base = layers_[static_cast<std::size_t>(baseIdx)];
+                    if (!base.has_raster_affine && tileStore_->state(bk) == TileState::Empty) {
                         continue;
                     }
-                    tileStore_->read(bk, scratchTileB_.data());
-                    applyLayerMask(bk, scratchTileB_.data());
+                    if (base.has_raster_affine) {
+                        projectRasterLayerTile(base, tx, ty, scratchTileB_.data());
+                    } else {
+                        tileStore_->read(bk, scratchTileB_.data());
+                        applyLayerMask(bk, scratchTileB_.data());
+                    }
                     clipBasePtr = scratchTileB_.data();
                 }
-                tileStore_->read(k, scratchTileA_.data());
-                applyLayerMask(k, scratchTileA_.data());
+                if (layer.has_raster_affine) {
+                    projectRasterLayerTile(layer, tx, ty, scratchTileA_.data());
+                } else {
+                    tileStore_->read(k, scratchTileA_.data());
+                    applyLayerMask(k, scratchTileA_.data());
+                }
                 if (tintRgb != 0u) {
                     applyPremulTint(scratchTileA_.data(), kTileBytes, tintRgb);
                 }
@@ -2311,12 +2323,13 @@ bool Engine::readStrokeTileNow(int tx, int ty, std::uint8_t* out) {
 void Engine::composeFinalTileFromStore(int tx, int ty, int activeIdx, const std::uint8_t* activePreviewTile) {
     groupLayerScratch_.resize(kTileBytes);
     groupClipScratch_.resize(kTileBytes);
-    std::vector<std::uint8_t> active(kTileBytes);
-    if (activePreviewTile != nullptr || !readStrokeTileNow(tx, ty, active.data())) {
+    const bool projected = activeIdx >= 0 && layers_[static_cast<std::size_t>(activeIdx)].has_raster_affine;
+    std::vector<std::uint8_t> active(projected ? 0u : kTileBytes);
+    if (!projected && (activePreviewTile != nullptr || !readStrokeTileNow(tx, ty, active.data()))) {
         composeActiveTileWithWet(tx, ty, activePreviewTile, active.data());
     }
     composeTileRowsWithScratch(tx, ty, 0, static_cast<int>(kTileHeight), groupLayerScratch_.data(), true,
-                               scratchTileA_, scratchTileB_, 0, -1, activeIdx, active.data(), true);
+                               scratchTileA_, scratchTileB_, 0, -1, activeIdx, projected ? nullptr : active.data(), true);
     backend_->finalTileBegin(tx, ty);
     backend_->finalTileApply(groupLayerScratch_.data(), 1.0f, BlendMode::Normal, nullptr);
     backend_->finalTileEnd();
@@ -2333,7 +2346,7 @@ void Engine::updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTi
     if (activeIdx < 0) {
         return;
     }
-    if (hasVisibleAdjustAbove(activeIdx)) {
+    if (layers_[static_cast<std::size_t>(activeIdx)].has_raster_affine || hasVisibleAdjustAbove(activeIdx)) {
         composeFinalTileFromStore(tx, ty, activeIdx, activePreviewTile);
         return;
     }
@@ -2366,7 +2379,7 @@ void Engine::updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTi
         if (!shouldComposeLayer(layer.id, tintRgb, animationOpacity)) continue;
         const std::uint16_t lid = static_cast<std::uint16_t>(layer.id);
         const TileKey k = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
-        if (tileStore_->state(k) == TileState::Empty) {
+        if (!layer.has_raster_affine && tileStore_->state(k) == TileState::Empty) {
             continue;
         }
         const std::uint8_t* clipBasePtr = nullptr;
@@ -2387,16 +2400,24 @@ void Engine::updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTi
                     clipBasePtr = scratchTileB_.data();
                 }
             } else {
-                if (tileStore_->state(baseKey) == TileState::Empty) {
+                if (!baseLayer.has_raster_affine && tileStore_->state(baseKey) == TileState::Empty) {
                     continue;
                 }
-                tileStore_->read(baseKey, scratchTileB_.data());
-                applyLayerMask(baseKey, scratchTileB_.data());
+                if (baseLayer.has_raster_affine) {
+                    projectRasterLayerTile(baseLayer, tx, ty, scratchTileB_.data());
+                } else {
+                    tileStore_->read(baseKey, scratchTileB_.data());
+                    applyLayerMask(baseKey, scratchTileB_.data());
+                }
                 clipBasePtr = scratchTileB_.data();
             }
         }
-        tileStore_->read(k, scratchTileA_.data());
-        applyLayerMask(k, scratchTileA_.data());
+        if (layer.has_raster_affine) {
+            projectRasterLayerTile(layer, tx, ty, scratchTileA_.data());
+        } else {
+            tileStore_->read(k, scratchTileA_.data());
+            applyLayerMask(k, scratchTileA_.data());
+        }
         if (tintRgb != 0u) applyPremulTint(scratchTileA_.data(), kTileBytes, tintRgb);
         backend_->finalTileApply(scratchTileA_.data(), layerOp * animationOpacity,
                                  toBlendMode(layer.blend_mode), clipBasePtr);
@@ -3427,6 +3448,11 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
         if (!std::isfinite(viewScreenToCanvas[i])) {
             return ES_ERR_ARGUMENT;
         }
+    }
+
+    const int projectedLayer = findLayerIndex(activeLayerId_);
+    if (projectedLayer >= 0 && layers_[static_cast<std::size_t>(projectedLayer)].has_raster_affine) {
+        return ES_ERR_UNSUPPORTED;
     }
 
     const bool isDirect = (brush == ES_BRUSH_SMUDGE);

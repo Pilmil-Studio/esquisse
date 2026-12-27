@@ -6464,7 +6464,7 @@ void Engine::applyGroupedFinalTile(ComposeJob& job, int first, int last, int act
         }
 
         const TileKey key = makeTileKey(static_cast<std::uint16_t>(node.id), utx, uty);
-        if (tileStore_->state(key) == TileState::Empty) {
+        if (!node.has_raster_affine && tileStore_->state(key) == TileState::Empty) {
             continue;
         }
         const std::uint8_t* clipPtr = nullptr;
@@ -6487,16 +6487,24 @@ void Engine::applyGroupedFinalTile(ComposeJob& job, int first, int last, int act
                 applyLayerMask(baseKey, job.clipTile);
                 clipPtr = job.clipTile;
             } else {
-                if (tileStore_->state(baseKey) == TileState::Empty) {
+                if (!base.has_raster_affine && tileStore_->state(baseKey) == TileState::Empty) {
                     continue;
                 }
-                tileStore_->read(baseKey, job.clipTile);
-                applyLayerMask(baseKey, job.clipTile);
+                if (base.has_raster_affine) {
+                    projectRasterLayerTile(base, job.tx, job.ty, job.clipTile);
+                } else {
+                    tileStore_->read(baseKey, job.clipTile);
+                    applyLayerMask(baseKey, job.clipTile);
+                }
                 clipPtr = job.clipTile;
             }
         }
-        tileStore_->read(key, job.layerTile);
-        applyLayerMask(key, job.layerTile);
+        if (node.has_raster_affine) {
+            projectRasterLayerTile(node, job.tx, job.ty, job.layerTile);
+        } else {
+            tileStore_->read(key, job.layerTile);
+            applyLayerMask(key, job.layerTile);
+        }
         if (tintRgb != 0u) tintPremul(job.layerTile, job.pStart, job.pEnd, tintRgb);
         backend_->finalTileApply(job.layerTile, opacity * animationOpacity, toBlendModeLocal(node.blend_mode), clipPtr);
     }

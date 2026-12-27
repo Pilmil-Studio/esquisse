@@ -707,12 +707,20 @@ TEST(EngineV2Test, RasterAffineCompositeReadsTheOriginalTilesAtEveryEdit) {
     test::TempDir dir;
     test::FakeBackend backend(0);
     esquisse::Engine engine(makeCfg(512, 256), &backend);
+    ASSERT_EQ(engine.glInit(), ES_OK);
     ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
     const std::uint8_t pixel[] = {255, 0, 0, 255};
     const int id = engine.importImage(pixel, 1, 1, ES_IMPORT_NORMAL, 5, 6);
     ASSERT_GT(id, 0);
+    ASSERT_EQ(engine.setActiveLayer(id), ES_OK);
     std::array<float, 6> matrix{1.f, 0.f, 0.f, 1.f, 256.f, 0.f};
     ASSERT_EQ(engine.setLayerRasterAffine(id, matrix), ES_OK);
+
+    EXPECT_TRUE(backend.finalModeEnabled());
+    EXPECT_EQ(backend.readAbovePixel(261, 6)[1], 0);
+    EXPECT_GT(backend.readAbovePixel(5, 6)[1], 0);
+    ASSERT_EQ(engine.setActiveLayer(1), ES_OK);
+    EXPECT_EQ(backend.readAbovePixel(261, 6)[3], 255);
 
     std::array<std::uint8_t, 512 * 4> row{};
     ASSERT_EQ(engine.exportBand(1.f, 6, 1, row.data()), ES_OK);
