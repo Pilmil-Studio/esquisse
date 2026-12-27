@@ -92,6 +92,13 @@ class EsquisseEngine(
 
     private external fun nativeGenerateGuidedFlats(handle: Long, referenceId: Int, marks: IntArray, gapPx: Int): Int
 
+    fun getRasterAffine(id: Int, matrix: FloatArray): Int = callInt { nativeLayerGetRasterAffine(it, id, matrix) }
+
+    fun setRasterAffine(id: Int, matrix: FloatArray): Int = callInt { nativeLayerSetRasterAffine(it, id, matrix) }
+
+    private external fun nativeLayerGetRasterAffine(handle: Long, id: Int, matrix: FloatArray): Int
+    private external fun nativeLayerSetRasterAffine(handle: Long, id: Int, matrix: FloatArray): Int
+
     fun layerSetVisibility(visibility: Map<Int, Boolean>): Int {
         val entries = visibility.entries.toList()
         return callInt { handle ->

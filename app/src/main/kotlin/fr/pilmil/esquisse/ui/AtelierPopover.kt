@@ -379,6 +379,23 @@ private fun LayersTab(
 
     val advisedLayers = capabilities?.advisedLayerCount ?: AtelierCapabilities.ADVISED_LAYERS_MODEST
     val newVectorCd = stringResource(R.string.ux_vector_new_layer_cd)
+    var affineEdit by remember { mutableStateOf<Pair<Int, FloatArray>?>(null) }
+    if (controller.activeLayerId > 0) {
+        AtelierChip(stringResource(R.string.sel_transform), false) {
+            val id = controller.activeLayerId
+            controller.readRasterTransform(id) { affineEdit = id to it }
+        }
+    }
+    affineEdit?.let { (id, matrix) ->
+        RasterTransformDialog(
+            matrix = matrix,
+            onDismiss = { affineEdit = null },
+            onSave = {
+                controller.setRasterTransform(id, it)
+                affineEdit = null
+            },
+        )
+    }
     var showCompositions by remember { mutableStateOf(false) }
     AtelierChip(stringResource(R.string.visibility_compositions), false) {
         controller.loadVisibilityCompositions()

@@ -617,6 +617,18 @@ class AtelierController(
         }.getOrDefault(EsquisseConstants.ES_ERR_IO)
     }
 
+    fun readRasterTransform(id: Int, onRead: (FloatArray) -> Unit) {
+        view.runOnEngine { engine ->
+            val matrix = FloatArray(6)
+            val rc = engine.getRasterAffine(id, matrix)
+            postMain {
+                if (rc == EsquisseConstants.ES_OK) onRead(matrix) else report(rc)
+            }
+        }
+    }
+
+    fun setRasterTransform(id: Int, matrix: FloatArray) = layerOp { it.setRasterAffine(id, matrix) }
+
     fun updateLayer(layer: EngineLayer) {
         patchNode(layer.id) {
             it.copy(

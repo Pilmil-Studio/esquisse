@@ -108,6 +108,25 @@ int es_layer_has_mask(es_engine* e, int id) {
     return guardCall(e, [&](esquisse::Engine& eng) { return eng.hasLayerMask(id); });
 }
 
+int es_layer_set_raster_affine(es_engine* e, int id, const float matrix[6]) {
+    return guardCall(e, [&](esquisse::Engine& eng) -> int {
+        if (matrix == nullptr) return ES_ERR_ARGUMENT;
+        std::array<float, 6> values{};
+        std::copy_n(matrix, values.size(), values.begin());
+        return eng.setLayerRasterAffine(id, values);
+    });
+}
+
+int es_layer_get_raster_affine(es_engine* e, int id, float matrix[6]) {
+    return guardCall(e, [&](esquisse::Engine& eng) -> int {
+        if (matrix == nullptr) return ES_ERR_ARGUMENT;
+        std::array<float, 6> values{};
+        const int result = eng.layerRasterAffine(id, values);
+        if (result == ES_OK) std::copy(values.begin(), values.end(), matrix);
+        return result;
+    });
+}
+
 int es_layer_set_visibility(es_engine* e, const uint32_t* ids, const uint8_t* visible, int count) {
     return guardCall(e, [=](esquisse::Engine& eng) -> int {
         if (count < 0 || count > 65535 || (count > 0 && (ids == nullptr || visible == nullptr))) {

@@ -958,6 +958,22 @@ ES_JNI(jint, nativeGenerateGuidedFlats)(JNIEnv* env, jobject, jlong handle,
     return es_generate_guided_flats(engineOf(handle), referenceId, values.data(), size / 3, gapPx);
 }
 
+ES_JNI(jint, nativeLayerGetRasterAffine)(JNIEnv* env, jobject, jlong handle, jint id, jfloatArray matrix) {
+    if (matrix == nullptr || env->GetArrayLength(matrix) != 6) return ES_ERR_ARGUMENT;
+    float values[6]{};
+    const int result = es_layer_get_raster_affine(engineOf(handle), id, values);
+    if (result == ES_OK) env->SetFloatArrayRegion(matrix, 0, 6, values);
+    return result;
+}
+
+ES_JNI(jint, nativeLayerSetRasterAffine)(JNIEnv* env, jobject, jlong handle, jint id, jfloatArray matrix) {
+    if (matrix == nullptr || env->GetArrayLength(matrix) != 6) return ES_ERR_ARGUMENT;
+    float values[6]{};
+    env->GetFloatArrayRegion(matrix, 0, 6, values);
+    if (env->ExceptionCheck()) return ES_ERR_ARGUMENT;
+    return es_layer_set_raster_affine(engineOf(handle), id, values);
+}
+
 ES_JNI(jint, nativeLayerSetVisibility)(JNIEnv* env, jobject, jlong handle,
                                       jintArray ids, jbyteArray flags) {
     auto* e = engineOf(handle);
