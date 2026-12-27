@@ -5,7 +5,7 @@ Aucune télémétrie : les indicateurs sont publics (étoiles, téléchargements
 
 ## Diagnostic au 27 décembre 2026
 
-- Produit solide (v1.3.1, 14 langues, ORA/PSD, variantes), mais 0 étoile, dépôt sans description ni sujets, aucune présence hors GitHub et Play.
+- Produit solide (v1.3.1, 14 langues, ORA/PSD, variantes), mais 0 étoile au 27 décembre 2026 (description et sujets du dépôt ajoutés ce jour-là), aucune présence hors GitHub et Play.
 - Site en français seulement, aperçu social réduit à l'icône, pas de page en anglais.
 - Pas de distribution F-Droid alors que le public visé (libre, hors ligne) la fréquente.
 - Les engagements (aucune permission, aucun traceur, pas d'IA générative) sont le meilleur argument et sont peu visibles.

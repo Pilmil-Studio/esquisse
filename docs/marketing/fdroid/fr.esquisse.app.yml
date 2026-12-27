@@ -19,7 +19,8 @@ Builds:
     submodules: true
     sudo:
       - apt-get update
-      - apt-get install -y cmake ninja-build
+      - apt-get install -y ninja-build
+    prebuild: sdkmanager "cmake;4.1.2"   # à valider : le CMake épinglé par app/build.gradle.kts doit venir du SDK
     gradle:
       - yes
     ndk: 28.2.13676358
