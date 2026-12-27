@@ -217,6 +217,10 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
     // instantanés d'historique hérités peuvent subsister dans une version 4.
     std::uint8_t version = kDocStateVersion;
     if (std::any_of(state.layers.begin(), state.layers.end(), [](const LayerState& layer) {
+            return layer.linked_raster_id != 0;
+        })) {
+        version = kDocStateVersionWithRasterLinks;
+    } else if (std::any_of(state.layers.begin(), state.layers.end(), [](const LayerState& layer) {
             return layer.has_raster_affine;
         })) {
         version = kDocStateVersionWithRasterAffine;
@@ -263,7 +267,8 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
                 (layer.has_adjust ? 1u : 0u) |
                 (layer.has_text ? 2u : 0u) |
                 ((version >= kDocStateVersionWithVector && layer.has_vector) ? 4u : 0u) |
-                ((version >= kDocStateVersionWithRasterAffine && layer.has_raster_affine) ? 8u : 0u);
+                ((version >= kDocStateVersionWithRasterAffine && layer.has_raster_affine) ? 8u : 0u) |
+                ((version >= kDocStateVersionWithRasterLinks && layer.linked_raster_id != 0) ? 16u : 0u);
             detail::appendU8(buf, extFlags);
             if (layer.has_adjust) {
                 detail::appendF32Le(buf, layer.adjust.hue_deg);
@@ -312,6 +317,9 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
             }
             if (version >= kDocStateVersionWithRasterAffine && layer.has_raster_affine) {
                 for (float value : layer.raster_affine) detail::appendF32Le(buf, value);
+            }
+            if (version >= kDocStateVersionWithRasterLinks && layer.linked_raster_id != 0) {
+                detail::appendU32Le(buf, layer.linked_raster_id);
             }
         }
     }
@@ -443,7 +451,7 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
     if (!cursor.readU8(version)) {
         return DocStatus::Corrupted;
     }
-    if (version < kDocStateVersionV1 || version > std::min(maxVersion, kDocStateVersionWithRasterAffine)) {
+    if (version < kDocStateVersionV1 || version > std::min(maxVersion, kDocStateVersionWithRasterLinks)) {
         return DocStatus::UnsupportedVersion;
     }
 
@@ -513,7 +521,8 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
         }
         if (version >= kDocStateVersionWithExtended) {
             std::uint8_t extFlags = 0;
-            const std::uint8_t validExtMask = version >= kDocStateVersionWithRasterAffine ? 0x0Fu :
+            const std::uint8_t validExtMask = version >= kDocStateVersionWithRasterLinks ? 0x1Fu :
+                version >= kDocStateVersionWithRasterAffine ? 0x0Fu :
                 (version >= kDocStateVersionWithVector ? 0x07u : 0x03u);
             if (!cursor.readU8(extFlags) || (extFlags & ~validExtMask) != 0u) {
                 return DocStatus::Corrupted;
@@ -610,6 +619,27 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
                 if (!isUsableAffine(affineFromFloats(layer.raster_affine.data()))) {
                     return DocStatus::Corrupted;
                 }
+            }
+            if ((extFlags & 16u) != 0u &&
+                (!cursor.readU32Le(layer.linked_raster_id) || layer.linked_raster_id == 0)) {
+                return DocStatus::Corrupted;
+            }
+
+        }
+    }
+
+    if (version >= kDocStateVersionWithRasterLinks) {
+        const auto plainRaster = [](const LayerState& layer) {
+            return layer.kind == kNodeLayer && !layer.has_adjust && !layer.has_text && !layer.has_vector;
+        };
+        std::unordered_set<std::uint32_t> sources;
+        for (const auto& layer : parsed.layers) {
+            if (plainRaster(layer) && layer.linked_raster_id == 0) sources.insert(layer.id);
+        }
+        for (const auto& layer : parsed.layers) {
+            if (layer.linked_raster_id != 0 &&
+                (!plainRaster(layer) || sources.count(layer.linked_raster_id) == 0)) {
+                return DocStatus::Corrupted;
             }
         }
     }
