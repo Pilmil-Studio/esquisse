@@ -3338,7 +3338,8 @@ int Engine::layerThumbnail(int id, int maxSide, std::uint8_t* out, int* outW, in
     if (nodeIdx < 0) {
         return ES_ERR_ARGUMENT;
     }
-    const bool isGroup = layers_[static_cast<std::size_t>(nodeIdx)].isGroup();
+    const auto& node = layers_[static_cast<std::size_t>(nodeIdx)];
+    const bool isGroup = node.isGroup();
 
     if (backendReady() && !readbackQueue_.empty()) {
         flushAndCollectReadbacks();
@@ -3387,6 +3388,9 @@ int Engine::layerThumbnail(int id, int maxSide, std::uint8_t* out, int* outW, in
                 if (!isEmpty) {
                     composeGroupContent(job, nodeIdx, scratchTileA_.data());
                 }
+            } else if (node.requiresRasterProjection()) {
+                projectRasterLayerTile(node, tx, ty, scratchTileA_.data());
+                isEmpty = false;
             } else if (!isEmpty) {
                 tileStore_->read(k, scratchTileA_.data());
                 applyLayerMask(k, scratchTileA_.data());

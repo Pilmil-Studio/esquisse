@@ -762,6 +762,11 @@ TEST(EngineV2Test, LinkedRasterCompositeReadsUpdatedSourcePixels) {
     ASSERT_EQ(height, 64);
     EXPECT_EQ(frame[2], 255);
     EXPECT_EQ(frame[0], 0);
+    std::fill(frame.begin(), frame.end(), 0);
+    ASSERT_EQ(engine.layerThumbnail(linkedAgain, 64, frame.data(), &width, &height), ES_OK);
+    EXPECT_EQ(frame[0], 0);
+    EXPECT_EQ(frame[2], 255);
+    EXPECT_EQ(frame[3], 255);
     const std::int32_t ids[] = {linked, linkedAgain};
     const std::string gifPath = dir.file("linked.gif");
     ASSERT_EQ(engine.exportAnimationGif(gifPath.c_str(), 64, ids, 2, -1, 12, nullptr), ES_OK);
