@@ -49,11 +49,32 @@ private:
 
 void Engine::projectRasterLayerTile(const LayerState& layer, int tx, int ty, std::uint8_t* output) const {
     const CanvasRect sourceBounds{0, 0, static_cast<int>(cfg_.canvas_w), static_cast<int>(cfg_.canvas_h)};
-    RasterSource source(sourceBounds, [&](int sx, int sy, std::uint8_t* pixels) {
+    const auto readSourceTile = [&](int sx, int sy, std::uint8_t* pixels) {
         const auto key = makeTileKey(static_cast<std::uint16_t>(layer.id), sx, sy);
-        if (!tileStore_->read(key, pixels)) std::memset(pixels, 0, kTileBytes);
+        if (layer.linked_raster_id != 0) {
+            const int index = findLayerIndex(layer.linked_raster_id);
+            if (index < 0 || layers_[static_cast<std::size_t>(index)].linked_raster_id != 0) {
+                std::memset(pixels, 0, kTileBytes);
+                return;
+            }
+            const auto& original = layers_[static_cast<std::size_t>(index)];
+            if (original.has_raster_affine) {
+                projectRasterLayerTile(original, sx, sy, pixels);
+            } else {
+                const auto sourceKey = makeTileKey(static_cast<std::uint16_t>(original.id), sx, sy);
+                if (!tileStore_->read(sourceKey, pixels)) std::memset(pixels, 0, kTileBytes);
+                applyLayerMask(sourceKey, pixels);
+            }
+        } else if (!tileStore_->read(key, pixels)) {
+            std::memset(pixels, 0, kTileBytes);
+        }
         applyLayerMask(key, pixels);
-    });
+    };
+    if (!layer.has_raster_affine) {
+        readSourceTile(tx, ty, output);
+        return;
+    }
+    RasterSource source(sourceBounds, readSourceTile);
     AffineLayerProjection projection(affineFromFloats(layer.raster_affine.data()), sourceBounds, source);
     if (!projection.renderTileRegion(
             {tx * tileSide, ty * tileSide, (tx + 1) * tileSide, (ty + 1) * tileSide}, output)) {

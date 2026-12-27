@@ -324,7 +324,7 @@ bool Engine::needsFinalMode(int activeIdx, bool previewOpacity) const noexcept {
     if (activeIdx < 0) {
         return false;
     }
-    if (layers_[static_cast<std::size_t>(activeIdx)].has_raster_affine) {
+    if (layers_[static_cast<std::size_t>(activeIdx)].requiresRasterProjection()) {
         return true;
     }
     for (int i = activeIdx + 1; i < static_cast<int>(layers_.size()); ++i) {
@@ -2076,17 +2076,17 @@ void Engine::rebuildComposite(RenderBackend::Composite which) {
         for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
             for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
                 const TileKey k = makeTileKey(lid, tx, ty);
-                if (!layer.has_raster_affine && tileStore_->state(k) == TileState::Empty) {
+                if (!layer.requiresRasterProjection() && tileStore_->state(k) == TileState::Empty) {
                     continue;
                 }
                 const std::uint8_t* clipBasePtr = nullptr;
                 if (isClipped) {
                     const TileKey bk = makeTileKey(baseLid, tx, ty);
                     const auto& base = layers_[static_cast<std::size_t>(baseIdx)];
-                    if (!base.has_raster_affine && tileStore_->state(bk) == TileState::Empty) {
+                    if (!base.requiresRasterProjection() && tileStore_->state(bk) == TileState::Empty) {
                         continue;
                     }
-                    if (base.has_raster_affine) {
+                    if (base.requiresRasterProjection()) {
                         projectRasterLayerTile(base, tx, ty, scratchTileB_.data());
                     } else {
                         tileStore_->read(bk, scratchTileB_.data());
@@ -2094,7 +2094,7 @@ void Engine::rebuildComposite(RenderBackend::Composite which) {
                     }
                     clipBasePtr = scratchTileB_.data();
                 }
-                if (layer.has_raster_affine) {
+                if (layer.requiresRasterProjection()) {
                     projectRasterLayerTile(layer, tx, ty, scratchTileA_.data());
                 } else {
                     tileStore_->read(k, scratchTileA_.data());
@@ -2323,7 +2323,7 @@ bool Engine::readStrokeTileNow(int tx, int ty, std::uint8_t* out) {
 void Engine::composeFinalTileFromStore(int tx, int ty, int activeIdx, const std::uint8_t* activePreviewTile) {
     groupLayerScratch_.resize(kTileBytes);
     groupClipScratch_.resize(kTileBytes);
-    const bool projected = activeIdx >= 0 && layers_[static_cast<std::size_t>(activeIdx)].has_raster_affine;
+    const bool projected = activeIdx >= 0 && layers_[static_cast<std::size_t>(activeIdx)].requiresRasterProjection();
     std::vector<std::uint8_t> active(projected ? 0u : kTileBytes);
     if (!projected && (activePreviewTile != nullptr || !readStrokeTileNow(tx, ty, active.data()))) {
         composeActiveTileWithWet(tx, ty, activePreviewTile, active.data());
@@ -2346,7 +2346,7 @@ void Engine::updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTi
     if (activeIdx < 0) {
         return;
     }
-    if (layers_[static_cast<std::size_t>(activeIdx)].has_raster_affine || hasVisibleAdjustAbove(activeIdx)) {
+    if (layers_[static_cast<std::size_t>(activeIdx)].requiresRasterProjection() || hasVisibleAdjustAbove(activeIdx)) {
         composeFinalTileFromStore(tx, ty, activeIdx, activePreviewTile);
         return;
     }
@@ -2379,7 +2379,7 @@ void Engine::updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTi
         if (!shouldComposeLayer(layer.id, tintRgb, animationOpacity)) continue;
         const std::uint16_t lid = static_cast<std::uint16_t>(layer.id);
         const TileKey k = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
-        if (!layer.has_raster_affine && tileStore_->state(k) == TileState::Empty) {
+        if (!layer.requiresRasterProjection() && tileStore_->state(k) == TileState::Empty) {
             continue;
         }
         const std::uint8_t* clipBasePtr = nullptr;
@@ -2400,10 +2400,10 @@ void Engine::updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTi
                     clipBasePtr = scratchTileB_.data();
                 }
             } else {
-                if (!baseLayer.has_raster_affine && tileStore_->state(baseKey) == TileState::Empty) {
+                if (!baseLayer.requiresRasterProjection() && tileStore_->state(baseKey) == TileState::Empty) {
                     continue;
                 }
-                if (baseLayer.has_raster_affine) {
+                if (baseLayer.requiresRasterProjection()) {
                     projectRasterLayerTile(baseLayer, tx, ty, scratchTileB_.data());
                 } else {
                     tileStore_->read(baseKey, scratchTileB_.data());
@@ -2412,7 +2412,7 @@ void Engine::updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTi
                 clipBasePtr = scratchTileB_.data();
             }
         }
-        if (layer.has_raster_affine) {
+        if (layer.requiresRasterProjection()) {
             projectRasterLayerTile(layer, tx, ty, scratchTileA_.data());
         } else {
             tileStore_->read(k, scratchTileA_.data());
@@ -3502,7 +3502,7 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     }
 
     const int projectedLayer = findLayerIndex(activeLayerId_);
-    if (projectedLayer >= 0 && layers_[static_cast<std::size_t>(projectedLayer)].has_raster_affine) {
+    if (projectedLayer >= 0 && layers_[static_cast<std::size_t>(projectedLayer)].requiresRasterProjection()) {
         return ES_ERR_UNSUPPORTED;
     }
 

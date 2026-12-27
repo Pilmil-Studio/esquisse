@@ -171,6 +171,8 @@ struct LayerState {
     bool has_raster_affine = false;
     std::uint32_t linked_raster_id = 0;
 
+    bool requiresRasterProjection() const noexcept { return has_raster_affine || linked_raster_id != 0; }
+
     bool isGroup() const noexcept { return kind == kNodeGroup; }
     bool isVector() const noexcept { return kind == kNodeVector; }
 

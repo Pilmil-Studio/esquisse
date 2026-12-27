@@ -979,7 +979,7 @@ void Engine::composeTileRowsWithScratch(int tx, int ty, int ly0, int ly1,
 
         const TileKey key = makeTileKey(static_cast<std::uint16_t>(layer.id), utx, uty);
         const bool useOverride = (i == activeOverrideIdx && activeOverrideTile != nullptr);
-        if (!useOverride && !layer.has_raster_affine && tileStore_->state(key) == TileState::Empty) {
+        if (!useOverride && !layer.requiresRasterProjection() && tileStore_->state(key) == TileState::Empty) {
             continue;
         }
 
@@ -992,7 +992,7 @@ void Engine::composeTileRowsWithScratch(int tx, int ty, int ly0, int ly1,
             }
             const TileKey bKey = makeTileKey(static_cast<std::uint16_t>(baseLayer.id), utx, uty);
             const bool baseOverride = (baseIdx == activeOverrideIdx && activeOverrideTile != nullptr);
-            if (!baseOverride && !baseLayer.has_raster_affine && tileStore_->state(bKey) == TileState::Empty) {
+            if (!baseOverride && !baseLayer.requiresRasterProjection() && tileStore_->state(bKey) == TileState::Empty) {
                 continue;
             }
             if (clipTile.size() < kTileBytes) {
@@ -1000,23 +1000,23 @@ void Engine::composeTileRowsWithScratch(int tx, int ty, int ly0, int ly1,
             }
             if (baseOverride) {
                 std::memcpy(clipTile.data(), activeOverrideTile, kTileBytes);
-            } else if (baseLayer.has_raster_affine) {
+            } else if (baseLayer.requiresRasterProjection()) {
                 projectRasterLayerTile(baseLayer, tx, ty, clipTile.data());
             } else {
                 tileStore_->read(bKey, clipTile.data());
             }
-            if (baseOverride || !baseLayer.has_raster_affine) applyLayerMask(bKey, clipTile.data());
+            if (baseOverride || !baseLayer.requiresRasterProjection()) applyLayerMask(bKey, clipTile.data());
             clipPtr = clipTile.data();
         }
 
         if (useOverride) {
             std::memcpy(layerTile.data(), activeOverrideTile, kTileBytes);
-        } else if (layer.has_raster_affine) {
+        } else if (layer.requiresRasterProjection()) {
             projectRasterLayerTile(layer, tx, ty, layerTile.data());
         } else {
             tileStore_->read(key, layerTile.data());
         }
-        if (useOverride || !layer.has_raster_affine) applyLayerMask(key, layerTile.data());
+        if (useOverride || !layer.requiresRasterProjection()) applyLayerMask(key, layerTile.data());
         if (tintRgb != 0u) {
             tintPremul(layerTile.data(), pStart, pEnd, tintRgb);
         }
@@ -1117,7 +1117,7 @@ int Engine::pickColor(float cx, float cy, std::uint32_t* outArgb) {
             continue;
         }
         const TileKey key = makeTileKey(static_cast<std::uint16_t>(layer.id), utx, uty);
-        if (tileStore_->state(key) == TileState::Empty) {
+        if (!layer.requiresRasterProjection() && tileStore_->state(key) == TileState::Empty) {
             continue;
         }
 
@@ -1129,19 +1129,27 @@ int Engine::pickColor(float cx, float cy, std::uint32_t* outArgb) {
                 continue;
             }
             const TileKey bKey = makeTileKey(static_cast<std::uint16_t>(baseLayer.id), utx, uty);
-            if (tileStore_->state(bKey) == TileState::Empty) {
+            if (!baseLayer.requiresRasterProjection() && tileStore_->state(bKey) == TileState::Empty) {
                 continue;
             }
-            tileStore_->read(bKey, scratchTileB_.data());
-            applyLayerMask(bKey, scratchTileB_.data());
+            if (baseLayer.requiresRasterProjection()) {
+                projectRasterLayerTile(baseLayer, tx, ty, scratchTileB_.data());
+            } else {
+                tileStore_->read(bKey, scratchTileB_.data());
+                applyLayerMask(bKey, scratchTileB_.data());
+            }
             baseA = scratchTileB_[pxOff + 3u];
             if (baseA == 0u) {
                 continue;
             }
         }
 
-        tileStore_->read(key, scratchTileA_.data());
-        applyLayerMask(key, scratchTileA_.data());
+        if (layer.requiresRasterProjection()) {
+            projectRasterLayerTile(layer, tx, ty, scratchTileA_.data());
+        } else {
+            tileStore_->read(key, scratchTileA_.data());
+            applyLayerMask(key, scratchTileA_.data());
+        }
         std::uint8_t sr = scratchTileA_[pxOff + 0u];
         std::uint8_t sg = scratchTileA_[pxOff + 1u];
         std::uint8_t sb = scratchTileA_[pxOff + 2u];
@@ -6107,7 +6115,7 @@ bool Engine::subtreeHasPixels(const ComposeJob& job, int groupIndex) const noexc
             }
         } else if ((i == job.activeOverrideIdx && job.activeOverrideTile != nullptr) ||
                    node.kind == ES_NODE_ADJUSTMENT ||
-                   node.has_raster_affine || tileStore_->state(makeTileKey(static_cast<std::uint16_t>(node.id),
+                   node.requiresRasterProjection() || tileStore_->state(makeTileKey(static_cast<std::uint16_t>(node.id),
                                                  static_cast<std::uint16_t>(job.tx),
                                                  static_cast<std::uint16_t>(job.ty))) != TileState::Empty) {
             return true;
@@ -6220,7 +6228,7 @@ void Engine::composeLeaf(ComposeJob& job, int index, std::uint8_t* acc, float op
     const std::uint16_t uty = static_cast<std::uint16_t>(job.ty);
     const TileKey key = makeTileKey(static_cast<std::uint16_t>(layer.id), utx, uty);
     const bool useOverride = (index == job.activeOverrideIdx && job.activeOverrideTile != nullptr);
-    if (!useOverride && !layer.has_raster_affine && tileStore_->state(key) == TileState::Empty) {
+    if (!useOverride && !layer.requiresRasterProjection() && tileStore_->state(key) == TileState::Empty) {
         return;
     }
 
@@ -6242,29 +6250,29 @@ void Engine::composeLeaf(ComposeJob& job, int index, std::uint8_t* acc, float op
         } else {
             const TileKey baseKey = makeTileKey(static_cast<std::uint16_t>(base.id), utx, uty);
             const bool baseOverride = (baseIdx == job.activeOverrideIdx && job.activeOverrideTile != nullptr);
-            if (!baseOverride && !base.has_raster_affine && tileStore_->state(baseKey) == TileState::Empty) {
+            if (!baseOverride && !base.requiresRasterProjection() && tileStore_->state(baseKey) == TileState::Empty) {
                 return;
             }
             if (baseOverride) {
                 std::memcpy(job.clipTile, job.activeOverrideTile, kTileBytes);
-            } else if (base.has_raster_affine) {
+            } else if (base.requiresRasterProjection()) {
                 projectRasterLayerTile(base, job.tx, job.ty, job.clipTile);
             } else {
                 tileStore_->read(baseKey, job.clipTile);
             }
-            if (baseOverride || !base.has_raster_affine) applyLayerMask(baseKey, job.clipTile);
+            if (baseOverride || !base.requiresRasterProjection()) applyLayerMask(baseKey, job.clipTile);
             clipPtr = job.clipTile;
         }
     }
 
     if (useOverride) {
         std::memcpy(job.layerTile, job.activeOverrideTile, kTileBytes);
-    } else if (layer.has_raster_affine) {
+    } else if (layer.requiresRasterProjection()) {
         projectRasterLayerTile(layer, job.tx, job.ty, job.layerTile);
     } else {
         tileStore_->read(key, job.layerTile);
     }
-    if (useOverride || !layer.has_raster_affine) applyLayerMask(key, job.layerTile);
+    if (useOverride || !layer.requiresRasterProjection()) applyLayerMask(key, job.layerTile);
     if (tintRgb != 0u) {
         tintPremul(job.layerTile, job.pStart, job.pEnd, tintRgb);
     }
@@ -6464,7 +6472,7 @@ void Engine::applyGroupedFinalTile(ComposeJob& job, int first, int last, int act
         }
 
         const TileKey key = makeTileKey(static_cast<std::uint16_t>(node.id), utx, uty);
-        if (!node.has_raster_affine && tileStore_->state(key) == TileState::Empty) {
+        if (!node.requiresRasterProjection() && tileStore_->state(key) == TileState::Empty) {
             continue;
         }
         const std::uint8_t* clipPtr = nullptr;
@@ -6487,10 +6495,10 @@ void Engine::applyGroupedFinalTile(ComposeJob& job, int first, int last, int act
                 applyLayerMask(baseKey, job.clipTile);
                 clipPtr = job.clipTile;
             } else {
-                if (!base.has_raster_affine && tileStore_->state(baseKey) == TileState::Empty) {
+                if (!base.requiresRasterProjection() && tileStore_->state(baseKey) == TileState::Empty) {
                     continue;
                 }
-                if (base.has_raster_affine) {
+                if (base.requiresRasterProjection()) {
                     projectRasterLayerTile(base, job.tx, job.ty, job.clipTile);
                 } else {
                     tileStore_->read(baseKey, job.clipTile);
@@ -6499,7 +6507,7 @@ void Engine::applyGroupedFinalTile(ComposeJob& job, int first, int last, int act
                 clipPtr = job.clipTile;
             }
         }
-        if (node.has_raster_affine) {
+        if (node.requiresRasterProjection()) {
             projectRasterLayerTile(node, job.tx, job.ty, job.layerTile);
         } else {
             tileStore_->read(key, job.layerTile);

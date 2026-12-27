@@ -722,6 +722,30 @@ TEST(EngineV2Test, LinkedRasterReferencesPersistAndResolveToTheOriginal) {
     ASSERT_EQ(engine.closeDocument(), ES_OK);
 }
 
+TEST(EngineV2Test, LinkedRasterCompositeReadsUpdatedSourcePixels) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    esquisse::Engine engine(makeCfg(256, 256), &backend);
+    ASSERT_EQ(engine.glInit(), ES_OK);
+    ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
+    ASSERT_EQ(engine.fill(15.f, 15.f, 0xFFFF0000u, 0.f, 0, false), ES_OK);
+    const int linked = engine.addLinkedRasterLayer(1, 1);
+    ASSERT_GT(linked, 0);
+    ASSERT_EQ(engine.setLayerVisibility({{1, false}}), ES_OK);
+    ASSERT_EQ(engine.setActiveLayer(linked), ES_OK);
+    EXPECT_EQ(backend.readAbovePixel(15, 15)[1], 0);
+    std::array<std::uint8_t, 256 * 4> row{};
+    ASSERT_EQ(engine.exportBand(1.f, 15, 1, row.data()), ES_OK);
+    EXPECT_EQ(row[15 * 4 + 2], 0);
+
+    ASSERT_EQ(engine.setActiveLayer(1), ES_OK);
+    ASSERT_EQ(engine.fill(15.f, 15.f, 0xFF0000FFu, 0.f, 0, false), ES_OK);
+    ASSERT_EQ(engine.exportBand(1.f, 15, 1, row.data()), ES_OK);
+    EXPECT_EQ(row[15 * 4], 0);
+    EXPECT_EQ(row[15 * 4 + 2], 255);
+    ASSERT_EQ(engine.closeDocument(), ES_OK);
+}
+
 TEST(EngineV2Test, RasterAffineCompositeReadsTheOriginalTilesAtEveryEdit) {
     test::TempDir dir;
     test::FakeBackend backend(0);
