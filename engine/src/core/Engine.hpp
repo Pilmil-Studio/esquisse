@@ -32,6 +32,8 @@
 
 namespace esquisse {
 
+struct FlatIndexHeader;
+
 struct FlatSeed;
 
 class HistoryPreviewCache;
@@ -132,7 +134,9 @@ public:
     int pickColorLayer(float cx, float cy, int layerId, std::uint32_t* outArgb);
     int readCompositePatch(int x, int y, int w, int h, std::uint8_t* out);
     int fill(float cx, float cy, std::uint32_t argb, float tolerance, int gapPx, bool referenceAll);
-    int importImage(const std::uint8_t* rgba, int w, int h, int mode, int x = -1, int y = -1);
+    int importImage(const std::uint8_t* rgba, int w, int h, int mode, int x = -1, int y = -1,
+                    const FlatIndexHeader* indexHeader = nullptr,
+                    const std::vector<std::uint8_t>* labels = nullptr);
 
     // --- Sélection et transformation (v3, voir esquisse_engine.h) ---
     int selectionLasso(const float* xy, int nPoints, int mode);

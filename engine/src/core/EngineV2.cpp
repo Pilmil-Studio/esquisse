@@ -1,4 +1,5 @@
 #include "core/Engine.hpp"
+#include "selection/FlatIndexAsset.hpp"
 
 #include <algorithm>
 #include <array>
@@ -2630,7 +2631,8 @@ int Engine::replayImportRecord(const ImportPayload& imp) {
     return executeImportImage(rgba.data(), w, h, imp.mode, imp.layerId, imp.insertIndex, backendReady(), imp.x, imp.y);
 }
 
-int Engine::importImage(const std::uint8_t* rgba, int w, int h, int mode, int x, int y) {
+int Engine::importImage(const std::uint8_t* rgba, int w, int h, int mode, int x, int y,
+                        const FlatIndexHeader* indexHeader, const std::vector<std::uint8_t>* labels) {
     if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
@@ -2701,8 +2703,23 @@ int Engine::importImage(const std::uint8_t* rgba, int w, int h, int mode, int x,
     imp.y = y;
 
     std::uint64_t writtenSeq = 0;
+    const std::string indexPath = absPath + ".indices";
+    if (indexHeader != nullptr && labels != nullptr) {
+        const std::string temporary = indexPath + ".tmp";
+        ::unlink(temporary.c_str());
+        if (!writeFlatIndices(temporary, *indexHeader, *labels)) {
+            return ES_ERR_IO;
+        }
+        if (::rename(temporary.c_str(), indexPath.c_str()) != 0) {
+            ::unlink(temporary.c_str());
+            return ES_ERR_IO;
+        }
+    } else {
+        ::unlink(indexPath.c_str());
+    }
     const int jrc = appendJournal(RecordType::IMPORT, encodeImport(imp), &writtenSeq);
     if (jrc != ES_OK) {
+        ::unlink(indexPath.c_str());
         return jrc;
     }
 
@@ -3606,6 +3623,16 @@ int Engine::historyFork(int step, const char* destDir) {
         }
         if (!copyFileBinary(detail::joinPath(docDir_, imp.assetPath),
                             detail::joinPath(destDir, imp.assetPath))) {
+            return ES_ERR_IO;
+        }
+        const auto sourceIndices = detail::joinPath(docDir_, imp.assetPath + ".indices");
+        const auto destIndices = detail::joinPath(destDir, imp.assetPath + ".indices");
+        struct stat indicesInfo {};
+        if (::stat(sourceIndices.c_str(), &indicesInfo) == 0) {
+            if (!copyFileBinary(sourceIndices, destIndices)) return ES_ERR_IO;
+        } else if (errno == ENOENT) {
+            ::unlink(destIndices.c_str());
+        } else {
             return ES_ERR_IO;
         }
     }

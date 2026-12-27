@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 
 #include <fstream>
+#include <fcntl.h>
+#include <unistd.h>
 #include <iterator>
 
 #include <algorithm>
@@ -22,6 +24,7 @@
 #include "core/Engine.hpp"
 #include "core/RecordCodec.hpp"
 #include "selection/GuidedFlats.hpp"
+#include "selection/FlatIndexAsset.hpp"
 #include "doc/doc_state.hpp"
 #include "esquisse_engine.h"
 #include "formats/OraCodec.hpp"
@@ -889,6 +892,23 @@ TEST(EngineV2Test, GuidedFlatsUsesInkAndSelection) {
     ASSERT_EQ(engine.closeDocument(), ES_OK);
     ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
     ASSERT_EQ(engine.layerCount(), 2);
+    std::filesystem::path indexAsset;
+    for (const auto& asset : std::filesystem::directory_iterator(dir.file("assets"))) {
+        if (asset.path().extension() == ".indices") indexAsset = asset.path();
+    }
+    ASSERT_FALSE(indexAsset.empty());
+    const int fd = ::open(indexAsset.c_str(), O_RDONLY | O_CLOEXEC);
+    ASSERT_GE(fd, 0);
+    esquisse::FlatIndexHeader header;
+    EXPECT_TRUE(esquisse::readFlatIndexHeader(fd, header));
+    EXPECT_EQ(header.x, 10u);
+    EXPECT_EQ(header.y, 10u);
+    EXPECT_EQ(header.palette, palette);
+    std::array<std::uint8_t, 3> saved{};
+    EXPECT_TRUE(esquisse::readFlatIndexSpan(fd, header, 0, 3, saved.size(), saved.data()));
+    EXPECT_EQ(saved, (std::array<std::uint8_t, 3>{1, 0, 2}));
+    EXPECT_FALSE(esquisse::readFlatIndexSpan(fd, header, 0, 9, saved.size(), saved.data()));
+    ::close(fd);
     std::array<std::uint8_t, 256 * 4> row{};
     ASSERT_EQ(engine.exportBand(1.f, 11, 1, row.data()), ES_OK);
     EXPECT_EQ(row[11 * 4], 255);

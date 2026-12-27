@@ -1,4 +1,5 @@
 #include "core/Engine.hpp"
+#include "selection/FlatIndexAsset.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -142,8 +143,13 @@ int Engine::generateGuidedFlats(
         rgba[i * 4u + 2u] = static_cast<std::uint8_t>(color);
         rgba[i * 4u + 3u] = static_cast<std::uint8_t>(color >> 24);
     }
+    const FlatIndexHeader header{
+        static_cast<std::uint32_t>(region.x0), static_cast<std::uint32_t>(region.y0),
+        static_cast<std::uint32_t>(region.x1 - region.x0),
+        static_cast<std::uint32_t>(region.y1 - region.y0), palette,
+    };
     return importImage(rgba.data(), region.x1 - region.x0, region.y1 - region.y0,
-                       ES_IMPORT_NORMAL, region.x0, region.y0);
+                       ES_IMPORT_NORMAL, region.x0, region.y0, &header, &labels);
 }
 
 } // namespace esquisse
