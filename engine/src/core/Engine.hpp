@@ -32,6 +32,8 @@
 
 namespace esquisse {
 
+struct FlatSeed;
+
 class HistoryPreviewCache;
 
 struct HistoryPreviewStats {
@@ -135,6 +137,8 @@ public:
     int selectionAll();
     int selectionInvert();
     int selectionClear();
+    int prepareGuidedFlats(int referenceId, const std::vector<FlatSeed>& canvasSeeds,
+                           std::size_t workingBytes, CanvasRect& region, std::vector<std::uint8_t>& labels);
     int saveNamedSelection(std::vector<std::uint8_t>& bytes) const;
     int restoreNamedSelection(const std::vector<std::uint8_t>& bytes);
     int selectionBounds(float outXywh[4]) const;

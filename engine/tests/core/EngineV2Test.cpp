@@ -21,6 +21,7 @@
 #include "FakeBackend.hpp"
 #include "core/Engine.hpp"
 #include "core/RecordCodec.hpp"
+#include "selection/GuidedFlats.hpp"
 #include "doc/doc_state.hpp"
 #include "esquisse_engine.h"
 #include "formats/OraCodec.hpp"
@@ -700,6 +701,30 @@ TEST(EngineV2Test, ExportBandMatchesRenderThumbnail) {
 
     ASSERT_EQ(es_doc_close(e), ES_OK);
     es_engine_destroy(e);
+}
+
+TEST(EngineV2Test, GuidedFlatsUsesInkAndSelection) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    esquisse::Engine engine(makeCfg(256, 256), &backend);
+    ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
+    const float ink[] = {14, 10, 15, 10, 15, 14, 14, 14};
+    ASSERT_EQ(engine.selectionLasso(ink, 4, 0), ES_OK);
+    ASSERT_EQ(engine.fill(14.5f, 11.5f, 0xFF000000u, 0.f, 0, false), ES_OK);
+    const float box[] = {10, 10, 20, 10, 20, 14, 10, 14};
+    ASSERT_EQ(engine.selectionLasso(box, 4, 0), ES_OK);
+
+    esquisse::CanvasRect region{};
+    std::vector<std::uint8_t> labels;
+    const std::vector<esquisse::FlatSeed> seeds{{11, 11, 1}, {18, 11, 2}};
+    EXPECT_EQ(engine.prepareGuidedFlats(1, seeds, 64, region, labels), ES_ERR_MEMORY);
+    ASSERT_EQ(engine.prepareGuidedFlats(1, seeds, 1024 * 1024, region, labels), ES_OK);
+    ASSERT_EQ(labels.size(), 40u);
+    EXPECT_EQ(region.x0, 10);
+    EXPECT_EQ(labels[3], 1);
+    EXPECT_EQ(labels[4], 0);
+    EXPECT_EQ(labels[5], 2);
+    ASSERT_EQ(engine.closeDocument(), ES_OK);
 }
 
 TEST(EngineV2Test, NamedSelectionRoundTripsAfterReopening) {
