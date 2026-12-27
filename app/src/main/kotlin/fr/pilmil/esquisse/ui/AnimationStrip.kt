@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -53,6 +54,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun AnimationStrip(
     anim: AnimationController,
+    changeTick: () -> Int,
     onExportGif: () -> Unit,
     onExportMp4: () -> Unit,
     onClose: () -> Unit,
@@ -63,6 +65,10 @@ fun AnimationStrip(
 
     DisposableEffect(anim) {
         onDispose { anim.isPlaying = false }
+    }
+
+    LaunchedEffect(anim, changeTick) {
+        snapshotFlow(changeTick).collect { anim.invalidateCache() }
     }
 
     val frameIds = frames.map { it.id }

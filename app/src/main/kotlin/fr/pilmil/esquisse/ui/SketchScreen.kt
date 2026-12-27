@@ -3686,6 +3686,7 @@ private fun SketchScreenContent(
         if (animController.active && !isFreeSketch) {
             AnimationStrip(
                 anim = animController,
+                changeTick = { historyTick },
                 onExportGif = {
                     animController.exportGif(scope) { file, rc ->
                         if (file != null) controller.offerExport(file, "image/gif")
