@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 #include "MetalRenderBackend.hpp"
@@ -50,6 +51,7 @@ constexpr NSUInteger kThreadsPerGroup = 8;
 static_assert(sizeof(Dab) == 28, "Dab doit avoir la disposition de EsqDab (MetalShaders.metal)");
 static_assert(offsetof(Dab, angle) == 16, "Dab::angle doit suivre Dab::flow");
 static_assert(offsetof(Dab, tipShape) == 24, "Dab::tipShape doit suivre Dab::aspect");
+static_assert(offsetof(Dab, colourJitter) == 25, "Dab::colourJitter doit suivre Dab::tipShape");
 
 void unpackColorRgb(std::uint32_t rgba, float out[3]) noexcept {
     out[0] = static_cast<float>((rgba >> 16) & 0xFFu) / 255.0f;
@@ -167,7 +169,26 @@ public:
     void beginStroke(const StrokeStyle& style) override;
     void stampWet(const Dab* dabs, int n) override;
     void clearWet(const CanvasRect& r) override;
+    void restartStrokeDabCounter() noexcept override { strokeDabCounter_ = 0; }
     void commitWet(const CanvasRect& r) override;
+
+    bool registerBitmapTip(std::int32_t id, const std::uint8_t* alpha, int w, int h) override;
+    void unregisterBitmapTip(std::int32_t id) override;
+    void clearBitmapTips() override;
+    void setExtendedBrushDynamics(const BrushParams& params, std::uint64_t seed = 0) override;
+    void setCloneSource(float srcX, float srcY, int layerId, bool aligned) override;
+    void clearCloneSource() override;
+    void setCloneSourceTile(int tx, int ty, const std::uint8_t* pixels) override;
+    void clearCloneSourceTiles() override;
+    void setCloneActiveBrush(bool active) noexcept override;
+    bool cloneOffset(float& x, float& y) const noexcept override;
+    void setCloneOffset(float x, float y) noexcept override;
+    bool hasCloneSource() const noexcept override { return cloneActive_; }
+    void stampClone(const Dab* dabs, int n) override;
+    void setTileablePreview(bool enabled) noexcept override { setTileableMode(enabled ? 1 : 0); }
+    bool tileablePreview() const noexcept override { return tileableMode_ != 0; }
+    void setTileableMode(int mode) noexcept override;
+    int tileableMode() const noexcept override { return tileableMode_; }
 
     ReadbackTicket requestReadback(int tx, int ty) override;
     bool pollReadback(ReadbackTicket t, std::uint8_t* out) override;
@@ -271,7 +292,7 @@ private:
     void endEncoding();
     id<MTLBlitCommandEncoder> blitEncoder();
     id<MTLComputeCommandEncoder> computeEncoder();
-    id<MTLRenderCommandEncoder> wetEncoder();
+    id<MTLRenderCommandEncoder> wetEncoder(bool jitter);
     void commit();
     void popInFlight();
     void reapCompleted();
@@ -297,6 +318,11 @@ private:
     bool selectionOn() const noexcept { return selActive_ && sel_ != nil; }
     EsqStroke strokeUniforms() const noexcept;
     void uploadMaskTile(id<MTLTexture> tex, int tx, int ty, const std::uint8_t* cov);
+    bool ensureWetColour();
+    bool ensureCloneTexture();
+    id<MTLTexture> bitmapTipTexture(std::int32_t tipId);
+    void expandTileableDabs(const Dab* dabs, int n, std::uint32_t baseIndex,
+                            std::vector<Dab>& outDabs, std::vector<std::uint32_t>& outIndices) const;
     // Fusionne une tuile source sur la destination lue dans `readTex` et écrit dans `writeTex`. readTex == nil :
     // la zone de writeTex est d'abord copiée dans workDst_.
     void blendTile(const TileRect& t, const std::uint8_t* pixels, const std::uint8_t* clipBase, float opacity,
@@ -358,7 +384,9 @@ private:
     id<MTLComputePipelineState> compositePso_ = nil;
     id<MTLComputePipelineState> finalBeginPso_ = nil;
     id<MTLComputePipelineState> stampDirectPso_ = nil;
+    id<MTLComputePipelineState> stampClonePso_ = nil;
     id<MTLRenderPipelineState> stampWetPso_ = nil;
+    id<MTLRenderPipelineState> stampWetJitterPso_ = nil;
     id<MTLRenderPipelineState> fillPso_ = nil;
     id<MTLRenderPipelineState> presentCanvasPso_ = nil;
     id<MTLRenderPipelineState> presentDabsPso_ = nil;
@@ -434,6 +462,42 @@ private:
 
     bool selActive_ = false;
 
+    // Dynamique étendue, pointes bitmap, clonage, raccord sans couture
+    struct BitmapTip {
+        int w = 0;
+        int h = 0;
+        std::vector<std::uint8_t> alpha;
+        id<MTLTexture> tex = nil;
+    };
+    std::unordered_map<std::int32_t, BitmapTip> bitmapTips_;
+    std::int32_t bitmapTipId_ = -1;
+    float contourNoise_ = 0.0f;
+    std::int32_t dualTipShape_ = -1;
+    float dualTipScale_ = 1.0f;
+    float dualTipStrength_ = 0.0f;
+    std::uint64_t strokeSeed_ = 0;
+    std::uint32_t strokeDabCounter_ = 0;
+    bool colourJitter_ = false;
+    float jitterAmp_[3] = {0.0f, 0.0f, 0.0f};
+    id<MTLTexture> wetCol_ = nil;
+    bool wetPassHasJitter_ = false;
+
+    bool cloneActive_ = false;
+    bool cloneActiveBrush_ = true;
+    bool cloneAligned_ = false;
+    bool cloneOffsetSet_ = false;
+    bool cloneSourceTilesPopulated_ = false;
+    bool cloneSnapshotValid_ = false;
+    float cloneSrcX_ = 0.0f;
+    float cloneSrcY_ = 0.0f;
+    float cloneOffsetX_ = 0.0f;
+    float cloneOffsetY_ = 0.0f;
+    id<MTLTexture> cloneTex_ = nil;
+
+    int tileableMode_ = 0;
+    std::vector<Dab> wrappedDabsScratch_;
+    std::vector<std::uint32_t> wrappedIndicesScratch_;
+
     // Surface composée : CAMetalLayer ne conserve pas l'image précédente, present(dirty) a besoin de la nôtre.
     id<MTLTexture> surface_ = nil;
     bool surfaceValid_ = false;
@@ -500,14 +564,24 @@ id<MTLComputeCommandEncoder> MetalRenderBackendImpl::computeEncoder() {
 }
 
 // Passe de tamponnage gardée ouverte entre deux stampWet : sur un GPU à tuiles, chaque passe recharge la toile.
-id<MTLRenderCommandEncoder> MetalRenderBackendImpl::wetEncoder() {
+id<MTLRenderCommandEncoder> MetalRenderBackendImpl::wetEncoder(bool jitter) {
+    if (encoding_ == Encoding::Wet && wetPassHasJitter_ != jitter) {
+        endEncoding();
+    }
     if (encoding_ != Encoding::Wet) {
         endEncoding();
         passDesc_.colorAttachments[0].texture = wet_;
         passDesc_.colorAttachments[0].loadAction = MTLLoadActionLoad;
         passDesc_.colorAttachments[0].storeAction = MTLStoreActionStore;
+        if (jitter && wetCol_ != nil) {
+            passDesc_.colorAttachments[1].texture = wetCol_;
+            passDesc_.colorAttachments[1].loadAction = MTLLoadActionLoad;
+            passDesc_.colorAttachments[1].storeAction = MTLStoreActionStore;
+        }
         wetPass_ = [commandBuffer() renderCommandEncoderWithDescriptor:passDesc_];
         passDesc_.colorAttachments[0].texture = nil;
+        passDesc_.colorAttachments[1].texture = nil;
+        wetPassHasJitter_ = jitter;
         encoding_ = Encoding::Wet;
     }
     return wetPass_;
@@ -644,8 +718,10 @@ void MetalRenderBackendImpl::clearTexture(id<MTLTexture> tex) {
 
 void MetalRenderBackendImpl::clearRegion(id<MTLTexture> tex, const CanvasRect& r, std::size_t bytesPerPixel) {
     id<MTLBlitCommandEncoder> blit = blitEncoder();
-    for (int y = r.y0; y < r.y1; y += kTileSize) {
-        const NSUInteger h = static_cast<NSUInteger>(std::min(kTileSize, r.y1 - y));
+    const int maxStepY = std::max(1, static_cast<int>(kTileBytes / (static_cast<std::size_t>(kTileSize) * bytesPerPixel)));
+    const int stepY = std::min(kTileSize, maxStepY);
+    for (int y = r.y0; y < r.y1; y += stepY) {
+        const NSUInteger h = static_cast<NSUInteger>(std::min(stepY, r.y1 - y));
         for (int x = r.x0; x < r.x1; x += kTileSize) {
             const NSUInteger w = static_cast<NSUInteger>(std::min(kTileSize, r.x1 - x));
             [blit copyFromBuffer:zero_
@@ -755,10 +831,43 @@ bool MetalRenderBackendImpl::createPipelines() {
     compositePso_ = compute(@"esq_composite");
     finalBeginPso_ = compute(@"esq_final_begin");
     stampDirectPso_ = compute(@"esq_stamp_direct");
+    stampClonePso_ = compute(@"esq_stamp_clone");
     groupPassPso_ = compute(@"esq_group_passthrough");   // facultatif : sans elle, repli sans isolation de groupe
     caps_.groupedFinalReady = (groupPassPso_ != nil);
     stampWetPso_ = render(@"esq_stamp_wet_vs", @"esq_stamp_wet_fs", MTLPixelFormatR16Float, YES,
                           MTLBlendFactorOne, MTLBlendFactorOneMinusSourceColor);
+    {
+        MTLRenderPipelineDescriptor* d = [[MTLRenderPipelineDescriptor alloc] init];
+        d.vertexFunction = [library newFunctionWithName:@"esq_stamp_wet_vs"];
+        d.fragmentFunction = [library newFunctionWithName:@"esq_stamp_wet_jitter_fs"];
+        if (d.vertexFunction != nil && d.fragmentFunction != nil) {
+            MTLRenderPipelineColorAttachmentDescriptor* c0 = d.colorAttachments[0];
+            c0.pixelFormat = MTLPixelFormatR16Float;
+            c0.blendingEnabled = YES;
+            c0.rgbBlendOperation = MTLBlendOperationAdd;
+            c0.alphaBlendOperation = MTLBlendOperationAdd;
+            c0.sourceRGBBlendFactor = MTLBlendFactorOne;
+            c0.sourceAlphaBlendFactor = MTLBlendFactorOne;
+            c0.destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceColor;
+            c0.destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceColor;
+
+            MTLRenderPipelineColorAttachmentDescriptor* c1 = d.colorAttachments[1];
+            c1.pixelFormat = MTLPixelFormatRGBA16Float;
+            c1.blendingEnabled = YES;
+            c1.rgbBlendOperation = MTLBlendOperationAdd;
+            c1.alphaBlendOperation = MTLBlendOperationAdd;
+            c1.sourceRGBBlendFactor = MTLBlendFactorOneMinusDestinationAlpha;
+            c1.destinationRGBBlendFactor = MTLBlendFactorOne;
+            c1.sourceAlphaBlendFactor = MTLBlendFactorOne;
+            c1.destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+
+            NSError* failure = nil;
+            stampWetJitterPso_ = [device_ newRenderPipelineStateWithDescriptor:d error:&failure];
+            if (stampWetJitterPso_ == nil) {
+                error = failure;
+            }
+        }
+    }
     fillPso_ = render(@"esq_fullscreen_vs", @"esq_fill_fs", MTLPixelFormatRGBA8Unorm, NO,
                       MTLBlendFactorOne, MTLBlendFactorZero);
     presentCanvasPso_ = render(@"esq_present_canvas_vs", @"esq_present_canvas_fs", MTLPixelFormatRGBA8Unorm, NO,
@@ -779,7 +888,8 @@ bool MetalRenderBackendImpl::createPipelines() {
     linearSampler_ = [device_ newSamplerStateWithDescriptor:sd];
 
     const bool ok = commitWetPso_ != nil && commitPigmentPso_ != nil && compositePso_ != nil &&
-                    finalBeginPso_ != nil && stampDirectPso_ != nil && stampWetPso_ != nil && fillPso_ != nil &&
+                    finalBeginPso_ != nil && stampDirectPso_ != nil && stampClonePso_ != nil &&
+                    stampWetPso_ != nil && stampWetJitterPso_ != nil && fillPso_ != nil &&
                     presentCanvasPso_ != nil && presentDabsPso_ != nil && blitDrawablePso_ != nil &&
                     nearestSampler_ != nil && linearSampler_ != nil;
     if (!ok) {
@@ -915,6 +1025,19 @@ void MetalRenderBackendImpl::release() {
     active_ = nil;
     above_ = nil;
     wet_ = nil;
+    wetCol_ = nil;
+    wetPassHasJitter_ = false;
+    cloneTex_ = nil;
+    cloneSnapshotValid_ = false;
+    cloneSourceTilesPopulated_ = false;
+    cloneActive_ = false;
+    cloneOffsetSet_ = false;
+    cloneActiveBrush_ = true;
+    tileableMode_ = 0;
+    strokeDabCounter_ = 0;
+    for (auto& kv : bitmapTips_) {
+        kv.second.tex = nil;
+    }
     clipBase_ = nil;
     sel_ = nil;
     veil_ = nil;
@@ -952,7 +1075,9 @@ void MetalRenderBackendImpl::release() {
     compositePso_ = nil;
     finalBeginPso_ = nil;
     stampDirectPso_ = nil;
+    stampClonePso_ = nil;
     stampWetPso_ = nil;
+    stampWetJitterPso_ = nil;
     fillPso_ = nil;
     presentCanvasPso_ = nil;
     presentDabsPso_ = nil;
@@ -981,6 +1106,14 @@ void MetalRenderBackendImpl::releaseMemory() {
     staging_[0].used = 0; // gardé : repli de stage()
     stagingCurrent_ = 0;
     commitScratch_ = nil;
+    if (!colourJitter_) {
+        wetCol_ = nil;
+    }
+    if (!cloneActive_) {
+        cloneTex_ = nil;
+        cloneSnapshotValid_ = false;
+        cloneSourceTilesPopulated_ = false;
+    }
     releaseGroupBuffers();
     surface_ = nil;
     surfaceValid_ = false;
@@ -1092,19 +1225,287 @@ void MetalRenderBackendImpl::uploadActiveTile(int tx, int ty, const std::uint8_t
             return;
         }
         const Staged s = stage(static_cast<std::size_t>(t.w) * static_cast<std::size_t>(t.h) * kTileChannels);
+        if (s.ptr == nullptr) {
+            return;
+        }
         packTileRows(pixels, t.localX, t.localY, t.w, t.h, kTileChannels, s.ptr);
         uploadRegion(s, 0, kTileChannels, active_, t.rect.x0, t.rect.y0, t.w, t.h);
     }
 }
 
+bool MetalRenderBackendImpl::ensureWetColour() {
+    if (wetCol_ != nil) {
+        return true;
+    }
+    if (!ready_) {
+        return false;
+    }
+    wetCol_ = makeTexture(MTLPixelFormatRGBA16Float, canvasW_, canvasH_,
+                          MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget);
+    if (wetCol_ == nil) {
+        return false;
+    }
+    clearTexture(wetCol_);
+    return true;
+}
+
+bool MetalRenderBackendImpl::ensureCloneTexture() {
+    if (cloneTex_ != nil) {
+        return true;
+    }
+    if (!ready_) {
+        return false;
+    }
+    cloneTex_ = makeTexture(MTLPixelFormatRGBA8Unorm, canvasW_, canvasH_,
+                            MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite | MTLTextureUsageRenderTarget);
+    if (cloneTex_ == nil) {
+        return false;
+    }
+    clearTexture(cloneTex_);
+    return true;
+}
+
+id<MTLTexture> MetalRenderBackendImpl::bitmapTipTexture(std::int32_t tipId) {
+    if (tipId < 0 || !ready_) {
+        return nil;
+    }
+    auto it = bitmapTips_.find(tipId);
+    if (it == bitmapTips_.end() || it->second.w <= 0 || it->second.h <= 0) {
+        return nil;
+    }
+    BitmapTip& tip = it->second;
+    if (tip.tex == nil) {
+        tip.tex = makeTexture(MTLPixelFormatR8Unorm, tip.w, tip.h, MTLTextureUsageShaderRead);
+        if (tip.tex == nil) {
+            return nil;
+        }
+        const std::size_t bytes = static_cast<std::size_t>(tip.w) * static_cast<std::size_t>(tip.h);
+        const Staged s = stage(bytes);
+        if (s.ptr == nullptr) {
+            tip.tex = nil;
+            return nil;
+        }
+        std::memcpy(s.ptr, tip.alpha.data(), bytes);
+        uploadRegion(s, 0, 1, tip.tex, 0, 0, tip.w, tip.h);
+    }
+    return tip.tex;
+}
+
+void MetalRenderBackendImpl::expandTileableDabs(const Dab* dabs, int n, std::uint32_t baseIndex,
+                                                std::vector<Dab>& outDabs,
+                                                std::vector<std::uint32_t>& outIndices) const {
+    outDabs.clear();
+    outIndices.clear();
+    const bool wrapX = (tileableMode_ == 1 || tileableMode_ == 2);
+    const bool wrapY = (tileableMode_ == 1 || tileableMode_ == 3);
+    const float fw = static_cast<float>(canvasW_);
+    const float fh = static_cast<float>(canvasH_);
+    for (int i = 0; i < n; ++i) {
+        const Dab& d = dabs[i];
+        const std::uint32_t idx = baseIndex + static_cast<std::uint32_t>(i);
+        if (d.radius <= 0.0f || d.flow <= 0.0f) {
+            continue;
+        }
+        const float reach = dabBoundsRadius(d) + 0.5f;
+        int kx0 = 0, kx1 = 0;
+        int ky0 = 0, ky1 = 0;
+        if (wrapX && fw > 0.0f) {
+            kx0 = static_cast<int>(std::floor(-(d.x + reach) / fw));
+            kx1 = static_cast<int>(std::floor((fw - d.x + reach) / fw));
+            if (kx1 - kx0 > 8) {
+                kx1 = kx0 + 8;
+            }
+        }
+        if (wrapY && fh > 0.0f) {
+            ky0 = static_cast<int>(std::floor(-(d.y + reach) / fh));
+            ky1 = static_cast<int>(std::floor((fh - d.y + reach) / fh));
+            if (ky1 - ky0 > 8) {
+                ky1 = ky0 + 8;
+            }
+        }
+        for (int ky = ky0; ky <= ky1; ++ky) {
+            for (int kx = kx0; kx <= kx1; ++kx) {
+                Dab copy = d;
+                copy.x = d.x + static_cast<float>(kx) * fw;
+                copy.y = d.y + static_cast<float>(ky) * fh;
+                outDabs.push_back(copy);
+                outIndices.push_back(idx);
+            }
+        }
+    }
+}
+
+bool MetalRenderBackendImpl::registerBitmapTip(std::int32_t id, const std::uint8_t* alpha, int w, int h) {
+    if (id < 0 || alpha == nullptr || w <= 0 || h <= 0 || w > 4096 || h > 4096) {
+        return false;
+    }
+    BitmapTip tip;
+    if (w <= 256 && h <= 256) {
+        tip.w = w;
+        tip.h = h;
+        const std::size_t count = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+        tip.alpha.assign(alpha, alpha + count);
+    } else {
+        const double scale = std::min(256.0 / static_cast<double>(w), 256.0 / static_cast<double>(h));
+        tip.w = std::clamp(static_cast<int>(std::lround(static_cast<double>(w) * scale)), 1, 256);
+        tip.h = std::clamp(static_cast<int>(std::lround(static_cast<double>(h) * scale)), 1, 256);
+        tip.alpha.resize(static_cast<std::size_t>(tip.w) * static_cast<std::size_t>(tip.h));
+        for (int dy = 0; dy < tip.h; ++dy) {
+            const int sy0 = static_cast<int>((static_cast<std::int64_t>(dy) * h) / tip.h);
+            const int sy1 = std::max(sy0 + 1, static_cast<int>((static_cast<std::int64_t>(dy + 1) * h + tip.h - 1) / tip.h));
+            for (int dx = 0; dx < tip.w; ++dx) {
+                const int sx0 = static_cast<int>((static_cast<std::int64_t>(dx) * w) / tip.w);
+                const int sx1 = std::max(sx0 + 1, static_cast<int>((static_cast<std::int64_t>(dx + 1) * w + tip.w - 1) / tip.w));
+                std::uint32_t sum = 0;
+                std::uint32_t cnt = 0;
+                for (int sy = sy0; sy < std::min(sy1, h); ++sy) {
+                    const std::size_t rowOff = static_cast<std::size_t>(sy) * static_cast<std::size_t>(w);
+                    for (int sx = sx0; sx < std::min(sx1, w); ++sx) {
+                        sum += alpha[rowOff + static_cast<std::size_t>(sx)];
+                        ++cnt;
+                    }
+                }
+                tip.alpha[static_cast<std::size_t>(dy) * static_cast<std::size_t>(tip.w) + static_cast<std::size_t>(dx)] =
+                    static_cast<std::uint8_t>(cnt > 0 ? (sum + cnt / 2u) / cnt : 0u);
+            }
+        }
+    }
+    @autoreleasepool {
+        bitmapTips_[id] = std::move(tip);
+    }
+    return true;
+}
+
+void MetalRenderBackendImpl::unregisterBitmapTip(std::int32_t id) {
+    @autoreleasepool {
+        bitmapTips_.erase(id);
+    }
+}
+
+void MetalRenderBackendImpl::clearBitmapTips() {
+    @autoreleasepool {
+        bitmapTips_.clear();
+    }
+}
+
+void MetalRenderBackendImpl::setExtendedBrushDynamics(const BrushParams& params, std::uint64_t seed) {
+    bitmapTipId_ = params.bitmapTipId;
+    contourNoise_ = std::clamp(params.contourNoise, 0.0f, 1.0f);
+    dualTipShape_ = params.dualTipShape;
+    dualTipScale_ = std::clamp(params.dualTipScale, 0.1f, 4.0f);
+    dualTipStrength_ = std::clamp(params.dualTipStrength, 0.0f, 1.0f);
+    strokeSeed_ = seed;
+    jitterAmp_[0] = std::clamp(params.hueJitter, 0.0f, 1.0f);
+    jitterAmp_[1] = std::clamp(params.satJitter, 0.0f, 1.0f);
+    jitterAmp_[2] = std::clamp(params.lightJitter, 0.0f, 1.0f);
+    colourJitter_ = params.hueJitter > 0.0f || params.satJitter > 0.0f || params.lightJitter > 0.0f;
+    if (!colourJitter_ && ready_) {
+        @autoreleasepool {
+            if (encoding_ == Encoding::Wet && wetPassHasJitter_) {
+                endEncoding();
+            }
+            wetCol_ = nil;
+        }
+    }
+}
+
+void MetalRenderBackendImpl::setCloneSource(float srcX, float srcY, int layerId, bool aligned) {
+    (void)layerId;
+    cloneActive_ = true;
+    cloneSrcX_ = srcX;
+    cloneSrcY_ = srcY;
+    cloneAligned_ = aligned;
+    cloneOffsetSet_ = false;
+}
+
+void MetalRenderBackendImpl::clearCloneSource() {
+    cloneActive_ = false;
+    cloneOffsetSet_ = false;
+    clearCloneSourceTiles();
+}
+
+void MetalRenderBackendImpl::setCloneSourceTile(int tx, int ty, const std::uint8_t* pixels) {
+    if (!ready_) {
+        return;
+    }
+    cloneSourceTilesPopulated_ = true;
+    const TileRect t = tileRect(tx, ty);
+    if (t.rect.empty()) {
+        return;
+    }
+    @autoreleasepool {
+        if (pixels == nullptr) {
+            if (cloneTex_ != nil) {
+                clearRegion(cloneTex_, t.rect, kTileChannels);
+            }
+            return;
+        }
+        if (!ensureCloneTexture()) {
+            return;
+        }
+        const Staged s = stage(static_cast<std::size_t>(t.w) * static_cast<std::size_t>(t.h) * kTileChannels);
+        if (s.ptr == nullptr) {
+            return;
+        }
+        packTileRows(pixels, t.localX, t.localY, t.w, t.h, kTileChannels, s.ptr);
+        uploadRegion(s, 0, kTileChannels, cloneTex_, t.rect.x0, t.rect.y0, t.w, t.h);
+        cloneSnapshotValid_ = true;
+    }
+}
+
+void MetalRenderBackendImpl::clearCloneSourceTiles() {
+    @autoreleasepool {
+        cloneSourceTilesPopulated_ = false;
+        cloneSnapshotValid_ = false;
+        cloneTex_ = nil;
+    }
+}
+
+void MetalRenderBackendImpl::setCloneActiveBrush(bool active) noexcept {
+    cloneActiveBrush_ = active;
+}
+
+bool MetalRenderBackendImpl::cloneOffset(float& x, float& y) const noexcept {
+    x = cloneOffsetX_;
+    y = cloneOffsetY_;
+    return cloneActive_ && cloneOffsetSet_;
+}
+
+void MetalRenderBackendImpl::setCloneOffset(float x, float y) noexcept {
+    cloneOffsetX_ = x;
+    cloneOffsetY_ = y;
+    cloneOffsetSet_ = cloneActive_;
+}
+
+void MetalRenderBackendImpl::setTileableMode(int mode) noexcept {
+    tileableMode_ = (mode >= 0 && mode <= 3) ? mode : 0;
+}
+
 void MetalRenderBackendImpl::beginStroke(const StrokeStyle& style) {
     style_ = style;
     hasPrevDirectDab_ = false;
+    strokeDabCounter_ = 0;
     if (!ready_) {
         return;
     }
     @autoreleasepool {
         clearTexture(wet_);
+        if (wetCol_ != nil) {
+            clearTexture(wetCol_);
+        }
+        if (cloneActive_ && cloneActiveBrush_) {
+            if (!cloneAligned_) {
+                cloneOffsetSet_ = false;
+            }
+            if (!cloneSourceTilesPopulated_) {
+                if (ensureCloneTexture()) {
+                    copyRegion(active_, 0, 0, cloneTex_, 0, 0, canvasW_, canvasH_);
+                    cloneSnapshotValid_ = true;
+                } else {
+                    cloneSnapshotValid_ = false;
+                }
+            }
+        }
     }
 }
 
@@ -1112,29 +1513,82 @@ void MetalRenderBackendImpl::stampWet(const Dab* dabs, int n) {
     if (!ready_ || dabs == nullptr || n <= 0) {
         return;
     }
+    const bool useClone = cloneActive_ && cloneActiveBrush_;
+    if (useClone && !cloneOffsetSet_) {
+        cloneOffsetX_ = cloneSrcX_ - dabs[0].x;
+        cloneOffsetY_ = cloneSrcY_ - dabs[0].y;
+        cloneOffsetSet_ = true;
+    }
     @autoreleasepool {
-        const std::size_t bytes = static_cast<std::size_t>(n) * sizeof(Dab);
-        const Staged s = stage(bytes);
+        const bool jitter = colourJitter_ && !style_.erase && !useClone && ensureWetColour();
+        id<MTLTexture> tipTex = bitmapTipTexture(bitmapTipId_);
+
+        const std::uint32_t baseIndex = strokeDabCounter_;
+        strokeDabCounter_ += static_cast<std::uint32_t>(n);
+
+        const Dab* drawDabs = dabs;
+        int drawCount = n;
+        const std::uint32_t* drawIndices = nullptr;
+        if (tileableMode_ != 0) {
+            expandTileableDabs(dabs, n, baseIndex, wrappedDabsScratch_, wrappedIndicesScratch_);
+            if (wrappedDabsScratch_.empty()) {
+                return;
+            }
+            drawDabs = wrappedDabsScratch_.data();
+            drawCount = static_cast<int>(wrappedDabsScratch_.size());
+            drawIndices = wrappedIndicesScratch_.data();
+        }
+
+        const std::size_t dabBytes = static_cast<std::size_t>(drawCount) * sizeof(Dab);
+        const std::size_t idxAlign = 16;
+        const std::size_t dabPadded = (dabBytes + idxAlign - 1) & ~(idxAlign - 1);
+        const std::size_t idxBytes = (drawIndices != nullptr)
+            ? static_cast<std::size_t>(drawCount) * sizeof(std::uint32_t)
+            : 0u;
+        const Staged s = stage(dabPadded + idxBytes);
         if (s.ptr == nullptr) {
             return; // trait trop long pour la mémoire disponible
         }
-        std::memcpy(s.ptr, dabs, bytes);
+        std::memcpy(s.ptr, drawDabs, dabBytes);
+        if (drawIndices != nullptr) {
+            std::memcpy(s.ptr + dabPadded, drawIndices, idxBytes);
+        }
 
+        float baseColor[3]{};
+        unpackColorRgb(style_.rgba, baseColor);
         EsqStampUniforms u{};
+        u.baseColor = simd_make_float4(baseColor[0], baseColor[1], baseColor[2], 1.0f);
+        u.jitterAmp = simd_make_float4(jitterAmp_[0], jitterAmp_[1], jitterAmp_[2], 0.0f);
         u.canvasSize = simd_make_float2(static_cast<float>(canvasW_), static_cast<float>(canvasH_));
         u.hardness = style_.hardness;
-        u.grainStrength = std::max(0.0f, style_.grainStrength);
+        u.grainStrength = std::max(0.0f, style_.grainStrength);   // les deux ancrages, comme le rendu GLES
+        u.grainAnchor = (style_.grainAnchor == GrainAnchor::Canvas) ? 1 : 0;
+        u.jitterOn = jitter ? 1 : 0;
+        u.dualTipShape = dualTipShape_;
+        u.dualTipScale = dualTipScale_;
+        u.dualTipStrength = dualTipStrength_;
+        u.contourNoise = contourNoise_;
+        u.bitmapTipOn = (tipTex != nil) ? 1 : 0;
+        u.strokeSeed16 = static_cast<unsigned int>(strokeSeed_ & 0xFFFFu);
+        u.dabBaseIndex = baseIndex;
+        u.hasDabIndices = (drawIndices != nullptr) ? 1 : 0;
 
-        id<MTLRenderCommandEncoder> enc = wetEncoder();
-        [enc setRenderPipelineState:stampWetPso_];
+        id<MTLRenderCommandEncoder> enc = wetEncoder(jitter);
+        [enc setRenderPipelineState:jitter ? stampWetJitterPso_ : stampWetPso_];
         [enc setVertexBuffer:s.buffer offset:s.offset atIndex:0];
         [enc setVertexBytes:&u length:sizeof(u) atIndex:1];
+        if (drawIndices != nullptr) {
+            [enc setVertexBuffer:s.buffer offset:s.offset + dabPadded atIndex:2];
+        } else {
+            [enc setVertexBuffer:zero_ offset:0 atIndex:2];
+        }
         [enc setFragmentBytes:&u length:sizeof(u) atIndex:1];
         [enc setFragmentTexture:paper_ atIndex:0];
+        [enc setFragmentTexture:(tipTex != nil ? tipTex : dummy_) atIndex:1];
         [enc drawPrimitives:MTLPrimitiveTypeTriangleStrip
                 vertexStart:0
                 vertexCount:4
-              instanceCount:static_cast<NSUInteger>(n)];
+              instanceCount:static_cast<NSUInteger>(drawCount)];
     }
 }
 
@@ -1149,8 +1603,14 @@ void MetalRenderBackendImpl::clearWet(const CanvasRect& r) {
     @autoreleasepool {
         if (clipped.x0 == 0 && clipped.y0 == 0 && clipped.x1 == canvasW_ && clipped.y1 == canvasH_) {
             clearTexture(wet_);
+            if (wetCol_ != nil) {
+                clearTexture(wetCol_);
+            }
         } else {
             clearRegion(wet_, clipped, 2);
+            if (wetCol_ != nil) {
+                clearRegion(wetCol_, clipped, 8);
+            }
         }
     }
 }
@@ -1159,7 +1619,9 @@ void MetalRenderBackendImpl::commitWet(const CanvasRect& r) {
     if (!ready_) {
         return;
     }
-    const CanvasRect clipped = clipToCanvas(r);
+    const CanvasRect clipped = (tileableMode_ != 0)
+        ? CanvasRect{0, 0, canvasW_, canvasH_}
+        : clipToCanvas(r);
     if (clipped.empty()) {
         return;
     }
@@ -1168,6 +1630,9 @@ void MetalRenderBackendImpl::commitWet(const CanvasRect& r) {
         clearWet(clipped);
         return;
     }
+    const bool useClone = cloneActive_ && cloneActiveBrush_ &&
+                          (cloneSnapshotValid_ || cloneSourceTilesPopulated_) && !style_.erase;
+    const bool useJitter = colourJitter_ && !style_.erase && !useClone && wetCol_ != nil;
     @autoreleasepool {
         flushDeferredOverlapping(clipped);
         if (commitScratch_ == nil) {
@@ -1177,7 +1642,7 @@ void MetalRenderBackendImpl::commitWet(const CanvasRect& r) {
         id<MTLTexture> scratch = (commitScratch_ != nil) ? commitScratch_ : workDst_;
         const int stepX = static_cast<int>(scratch.width);
         const int stepY = static_cast<int>(scratch.height);
-        const bool pigment = !style_.erase && style_.pigment;
+        const bool pigment = !style_.erase && style_.pigment && !useClone;
 
         for (int y0 = clipped.y0; y0 < clipped.y1; y0 += stepY) {
             const int subH = std::min(stepY, clipped.y1 - y0);
@@ -1189,18 +1654,129 @@ void MetalRenderBackendImpl::commitWet(const CanvasRect& r) {
                 u.stroke = strokeUniforms();
                 u.origin = simd_make_int2(x0, y0);
                 u.size = simd_make_int2(subW, subH);
+                u.cloneOffset = simd_make_float2(cloneOffsetX_, cloneOffsetY_);
+                u.canvasSize = simd_make_int2(canvasW_, canvasH_);
                 u.hasSel = selectionOn() ? 1 : 0;
+                u.hasWetCol = useJitter ? 1 : 0;
+                u.useClone = useClone ? 1 : 0;
+                u.hasCloneTex = (useClone && cloneTex_ != nil) ? 1 : 0;
+                u.tileableMode = tileableMode_;
 
                 id<MTLComputeCommandEncoder> enc = computeEncoder();
                 [enc setTexture:scratch atIndex:0];
                 [enc setTexture:wet_ atIndex:1];
                 [enc setTexture:(selectionOn() ? sel_ : dummy_) atIndex:2];
                 [enc setTexture:active_ atIndex:3];
+                [enc setTexture:(useJitter ? wetCol_ : dummy_) atIndex:4];
+                if (!pigment) {
+                    [enc setTexture:((useClone && cloneTex_ != nil) ? cloneTex_ : dummy_) atIndex:5];
+                }
                 [enc setBytes:&u length:sizeof(u) atIndex:0];
                 dispatch(enc, pigment ? commitPigmentPso_ : commitWetPso_, subW, subH);
             }
         }
         clearWet(clipped);
+    }
+}
+
+void MetalRenderBackendImpl::stampClone(const Dab* dabs, int n) {
+    if (!ready_ || !cloneActive_ || !cloneActiveBrush_ || dabs == nullptr || n <= 0) {
+        return;
+    }
+    if (style_.erase && style_.alphaLock) {
+        return;
+    }
+    const float op = std::clamp(style_.opacity, 0.0f, 1.0f);
+    if (op <= 0.0f) {
+        return;
+    }
+    @autoreleasepool {
+        if (!cloneSourceTilesPopulated_ && !cloneSnapshotValid_) {
+            if (ensureCloneTexture()) {
+                copyRegion(active_, 0, 0, cloneTex_, 0, 0, canvasW_, canvasH_);
+                cloneSnapshotValid_ = true;
+            }
+        }
+        if (!cloneOffsetSet_) {
+            cloneOffsetX_ = cloneSrcX_ - dabs[0].x;
+            cloneOffsetY_ = cloneSrcY_ - dabs[0].y;
+            cloneOffsetSet_ = true;
+        }
+        id<MTLTexture> tipTex = bitmapTipTexture(bitmapTipId_);
+        if (commitScratch_ == nil) {
+            commitScratch_ = makeTexture(MTLPixelFormatRGBA8Unorm, std::min(kCommitChunk, canvasW_),
+                                         std::min(kCommitChunk, canvasH_), MTLTextureUsageShaderRead);
+        }
+        id<MTLTexture> scratch = (commitScratch_ != nil) ? commitScratch_ : workDst_;
+        const int stepX = static_cast<int>(scratch.width);
+        const int stepY = static_cast<int>(scratch.height);
+
+        const std::uint32_t baseIndex = strokeDabCounter_;
+        strokeDabCounter_ += static_cast<std::uint32_t>(n);
+
+        expandTileableDabs(dabs, n, baseIndex, wrappedDabsScratch_, wrappedIndicesScratch_);
+        for (std::size_t i = 0; i < wrappedDabsScratch_.size(); ++i) {
+            const Dab& dab = wrappedDabsScratch_[i];
+            const std::uint32_t dabIdx = wrappedIndicesScratch_[i];
+            const float reach = dabBoundsRadius(dab);
+            const CanvasRect clipped = clipToCanvas(CanvasRect{
+                static_cast<int>(std::floor(dab.x - reach)),
+                static_cast<int>(std::floor(dab.y - reach)),
+                static_cast<int>(std::ceil(dab.x + reach)),
+                static_cast<int>(std::ceil(dab.y + reach)),
+            });
+            if (clipped.empty()) {
+                continue;
+            }
+            flushDeferredOverlapping(clipped);
+            const pixel_math::DabFrame frame = pixel_math::makeDabFrame(dab);
+            const float clampedFlow = std::clamp(dab.flow, 0.0f, 1.0f);
+            const float c = std::cos(dab.angle);
+            const float s = std::sin(dab.angle);
+            const float invAspect = (dab.aspect < 1.0f) ? (1.0f / std::max(dab.aspect, 0.05f)) : 1.0f;
+
+            for (int y0 = clipped.y0; y0 < clipped.y1; y0 += stepY) {
+                const int subH = std::min(stepY, clipped.y1 - y0);
+                for (int x0 = clipped.x0; x0 < clipped.x1; x0 += stepX) {
+                    const int subW = std::min(stepX, clipped.x1 - x0);
+                    copyRegion(active_, x0, y0, scratch, 0, 0, subW, subH);
+
+                    EsqCloneUniforms u{};
+                    u.frame = simd_make_float4(c, s, invAspect, frame.round ? 0.0f : 1.0f);
+                    u.dstOrigin = simd_make_int2(x0, y0);
+                    u.size = simd_make_int2(subW, subH);
+                    u.canvasSize = simd_make_int2(canvasW_, canvasH_);
+                    u.dabCenter = simd_make_float2(dab.x, dab.y);
+                    u.cloneOffset = simd_make_float2(cloneOffsetX_, cloneOffsetY_);
+                    u.radius = dab.radius;
+                    u.hardness = style_.hardness;
+                    u.flow = clampedFlow;
+                    u.opacity = op;
+                    u.contourNoise = contourNoise_;
+                    u.dualTipScale = dualTipScale_;
+                    u.dualTipStrength = dualTipStrength_;
+                    u.dualTipShape = dualTipShape_;
+                    u.tipShape = dab.tipShape;
+                    u.isElliptical = (dab.aspect < 1.0f) ? 1 : 0;
+                    u.bitmapTipOn = (tipTex != nil) ? 1 : 0;
+                    u.hasSel = selectionOn() ? 1 : 0;
+                    u.hasCloneTex = (cloneTex_ != nil) ? 1 : 0;
+                    u.alphaLock = style_.alphaLock ? 1 : 0;
+                    u.tileableMode = tileableMode_;
+                    u.strokeSeed16 = static_cast<unsigned int>(strokeSeed_ & 0xFFFFu);
+                    u.dabIndex = dabIdx;
+
+                    id<MTLComputeCommandEncoder> enc = computeEncoder();
+                    [enc setTexture:scratch atIndex:0];
+                    [enc setTexture:(cloneTex_ != nil ? cloneTex_ : dummy_) atIndex:1];
+                    [enc setTexture:(selectionOn() ? sel_ : dummy_) atIndex:2];
+                    [enc setTexture:active_ atIndex:3];
+                    [enc setTexture:(tipTex != nil ? tipTex : dummy_) atIndex:4];
+                    [enc setBytes:&u length:sizeof(u) atIndex:0];
+                    dispatch(enc, stampClonePso_, subW, subH);
+                }
+            }
+        }
     }
 }
 
@@ -1690,6 +2266,9 @@ void MetalRenderBackendImpl::blendTile(const TileRect& t, const std::uint8_t* pi
     const bool hasClip = (clipBase != nullptr);
     const std::size_t pixelCount = static_cast<std::size_t>(t.w) * static_cast<std::size_t>(t.h);
     const Staged s = stage(pixelCount * kTileChannels + (hasClip ? pixelCount : 0));
+    if (s.ptr == nullptr) {
+        return;
+    }
     packTileRows(pixels, t.localX, t.localY, t.w, t.h, kTileChannels, s.ptr);
     uploadRegion(s, 0, kTileChannels, workSrc_, 0, 0, t.w, t.h);
     if (hasClip) {
@@ -2277,6 +2856,9 @@ void MetalRenderBackendImpl::uploadMaskTile(id<MTLTexture> tex, int tx, int ty, 
             return;
         }
         const Staged s = stage(static_cast<std::size_t>(t.w) * static_cast<std::size_t>(t.h));
+        if (s.ptr == nullptr) {
+            return;
+        }
         packTileRows(cov, t.localX, t.localY, t.w, t.h, 1, s.ptr);
         uploadRegion(s, 0, 1, tex, t.rect.x0, t.rect.y0, t.w, t.h);
     }
@@ -2428,12 +3010,22 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
         const bool drawDabs = screenOnlyDabs != nullptr && nScreenOnly > 0 &&
                               pixel_math::floatToByte(screenStrokeOpacity) > 0 &&
                               !(style_.erase && style_.alphaLock);
+        id<MTLTexture> tipTex = drawDabs ? bitmapTipTexture(bitmapTipId_) : nil;
         Staged dabs;
+        int drawDabCount = nScreenOnly;
         if (drawDabs) {
-            const std::size_t bytes = static_cast<std::size_t>(nScreenOnly) * sizeof(Dab);
-            dabs = stage(bytes);
-            if (dabs.ptr != nullptr) {
-                std::memcpy(dabs.ptr, screenOnlyDabs, bytes);
+            const Dab* srcDabs = screenOnlyDabs;
+            if (tileableMode_ != 0) {
+                expandTileableDabs(screenOnlyDabs, nScreenOnly, 0u, wrappedDabsScratch_, wrappedIndicesScratch_);
+                srcDabs = wrappedDabsScratch_.data();
+                drawDabCount = static_cast<int>(wrappedDabsScratch_.size());
+            }
+            if (drawDabCount > 0) {
+                const std::size_t bytes = static_cast<std::size_t>(drawDabCount) * sizeof(Dab);
+                dabs = stage(bytes);
+                if (dabs.ptr != nullptr) {
+                    std::memcpy(dabs.ptr, srcDabs, bytes);
+                }
             }
         }
 
@@ -2519,7 +3111,7 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
         [enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
 
         // 3. Tampons provisoires/prédits à l'écran uniquement (sans toucher wet ni active).
-        if (drawDabs && dabs.ptr != nullptr) {
+        if (drawDabs && dabs.ptr != nullptr && drawDabCount > 0) {
             EsqDabUniforms du{};
             const float* color = style_.erase ? paperColor : strokeColor;
             du.color = simd_make_float4(color[0], color[1], color[2], 1.0f);
@@ -2527,6 +3119,12 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
             du.hardness = style_.hardness;
             du.opacity = screenStrokeOpacity;
             du.grainStrength = std::max(0.0f, style_.grainStrength);
+            du.contourNoise = contourNoise_;
+            du.dualTipScale = dualTipScale_;
+            du.dualTipStrength = dualTipStrength_;
+            du.dualTipShape = dualTipShape_;
+            du.bitmapTipOn = (tipTex != nil) ? 1 : 0;
+            du.strokeSeed16 = static_cast<unsigned int>(strokeSeed_ & 0xFFFFu);
             du.hasSel = selectionOn() ? 1 : 0;
             du.activeClipped = activeClipped_ ? 1 : 0;
             du.hasClipBase = clipBase_ != nil ? 1 : 0;
@@ -2540,10 +3138,11 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
             [enc setFragmentTexture:paper_ atIndex:0];
             [enc setFragmentTexture:(clipBase_ != nil ? clipBase_ : dummy_) atIndex:1];
             [enc setFragmentTexture:(selectionOn() ? sel_ : dummy_) atIndex:2];
+            [enc setFragmentTexture:(tipTex != nil ? tipTex : dummy_) atIndex:3];
             [enc drawPrimitives:MTLPrimitiveTypeTriangleStrip
                     vertexStart:0
                     vertexCount:4
-                  instanceCount:static_cast<NSUInteger>(nScreenOnly)];
+                  instanceCount:static_cast<NSUInteger>(drawDabCount)];
         }
         [enc endEncoding];
         surfaceValid_ = true;

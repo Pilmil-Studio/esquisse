@@ -2021,4 +2021,75 @@ TEST(EngineTest, RenderFrontFallsBackToLiveTailWhenPredictionProducesNothing) {
 }
 
 } // namespace
+
+struct EngineTileableTestAccess {
+    static CanvasRect computeBounds(const Engine& eng, const Dab* dabs, int n, int mode) {
+        return eng.computeDabBoundsForMode(dabs, n, mode);
+    }
+    static void touchedTiles(const std::vector<Dab>& dabs, std::uint32_t w, std::uint32_t h,
+                             std::vector<std::uint32_t>& out, int mode) {
+        Engine::collectTouchedTiles(dabs, w, h, out, mode);
+    }
+};
+
+namespace {
+
+class TileModeTrackingBackend final : public test::FakeBackend {
+public:
+    using test::FakeBackend::FakeBackend;
+    void setTileableMode(int mode) noexcept override {
+        lastMode = mode;
+        test::FakeBackend::setTileablePreview(mode != 0);
+    }
+    int tileableMode() const noexcept override { return lastMode; }
+    int lastMode = 0;
+};
+
+TEST(EngineTest, TileableModesWrapDabBoundsAndTilesPerAxis) {
+    test::TempDir dir;
+    const es_config cfg = makeConfig(300, 200);
+    TileModeTrackingBackend backend(0);
+    Engine eng(cfg, &backend);
+    ASSERT_EQ(eng.glInit(), ES_OK);
+    ASSERT_EQ(eng.openDocument(dir.path().c_str()), ES_OK);
+
+    // 1) Dab négatif en X mais dans [0, H) en Y : x = [-15..-5], y = [95..105].
+    const Dab leftOut{-10.0f, 100.0f, 5.0f, 1.0f, 0.0f, 1.0f};
+    EXPECT_TRUE(EngineTileableTestAccess::computeBounds(eng, &leftOut, 1, 0).empty());
+    EXPECT_FALSE(EngineTileableTestAccess::computeBounds(eng, &leftOut, 1, 1).empty());
+    EXPECT_FALSE(EngineTileableTestAccess::computeBounds(eng, &leftOut, 1, 2).empty());
+    EXPECT_TRUE(EngineTileableTestAccess::computeBounds(eng, &leftOut, 1, 3).empty());
+
+    // 2) Dab négatif en Y mais dans [0, W) en X : x = [95..105], y = [-15..-5].
+    const Dab topOut{100.0f, -10.0f, 5.0f, 1.0f, 0.0f, 1.0f};
+    EXPECT_TRUE(EngineTileableTestAccess::computeBounds(eng, &topOut, 1, 0).empty());
+    EXPECT_FALSE(EngineTileableTestAccess::computeBounds(eng, &topOut, 1, 1).empty());
+    EXPECT_TRUE(EngineTileableTestAccess::computeBounds(eng, &topOut, 1, 2).empty());
+    EXPECT_FALSE(EngineTileableTestAccess::computeBounds(eng, &topOut, 1, 3).empty());
+
+    // 3) Tuiles touchées pour leftOut en mode 2 (X seul -> tuile tx=1, ty=0 sur toile 300x200) vs mode 3 (vide).
+    std::vector<std::uint32_t> tilesX, tilesY;
+    EngineTileableTestAccess::touchedTiles({leftOut}, 300, 200, tilesX, 2);
+    EngineTileableTestAccess::touchedTiles({leftOut}, 300, 200, tilesY, 3);
+    ASSERT_EQ(tilesX.size(), 1u);
+    EXPECT_EQ(tilesX[0], (0u << 16) | 1u);
+    EXPECT_TRUE(tilesY.empty());
+
+    // 4) Mode transmis au backend en direct et au rejeu.
+    ASSERT_EQ(eng.setTileablePreview(2), ES_OK);
+    const es_raw_sample s0 = makeRaw(20.0f, 30.0f, 0.0, 0.8f);
+    ASSERT_EQ(eng.beginStroke(ES_BRUSH_PEN, 6.0f, 0xFF000000u, 1.0f, 1u, kIdentityView, &s0), ES_OK);
+    EXPECT_EQ(backend.lastMode, 2);
+    ASSERT_EQ(eng.endStroke(), ES_OK);
+    ASSERT_EQ(eng.closeDocument(), ES_OK);
+
+    TileModeTrackingBackend replayBackend(0);
+    Engine eng2(cfg, &replayBackend);
+    ASSERT_EQ(eng2.glInit(), ES_OK);
+    ASSERT_EQ(eng2.openDocument(dir.path().c_str()), ES_OK);
+    EXPECT_EQ(replayBackend.lastMode, 0);   // restauré après le rejeu du trait
+    ASSERT_EQ(eng2.closeDocument(), ES_OK);
+}
+
+} // namespace
 } // namespace esquisse

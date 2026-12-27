@@ -891,7 +891,9 @@ void Engine::composeTile(int tx, int ty, std::uint8_t* outPremul, bool withPaper
 void Engine::composeTileRowsWithScratch(int tx, int ty, int ly0, int ly1,
                                         std::uint8_t* outPremul, bool withPaper,
                                         std::vector<std::uint8_t>& layerTile,
-                                        std::vector<std::uint8_t>& clipTile, int firstLayer, int endLayer) const {
+                                        std::vector<std::uint8_t>& clipTile, int firstLayer, int endLayer,
+                                        int activeOverrideIdx, const std::uint8_t* activeOverrideTile,
+                                        bool previewOpacity) const {
     const int r0 = std::clamp(ly0, 0, kTileSize);
     const int r1 = std::clamp(ly1, r0, kTileSize);
     if (r0 >= r1) {
@@ -940,7 +942,8 @@ void Engine::composeTileRowsWithScratch(int tx, int ty, int ly0, int ly1,
             clipTile.resize(kTileBytes);
         }
         composeGroupedRows(tx, ty, pStart, pEnd, outPremul, layerTile.data(), clipTile.data(), 0,
-                           static_cast<int>(layers_.size()), true);
+                           static_cast<int>(layers_.size()), true, activeOverrideIdx, activeOverrideTile,
+                           previewOpacity);
         return;
     }
 
@@ -950,7 +953,8 @@ void Engine::composeTileRowsWithScratch(int tx, int ty, int ly0, int ly1,
     const int limit = endLayer < 0 ? static_cast<int>(layers_.size()) : endLayer;
     for (int i = firstLayer; i < limit; ++i) {
         const LayerState& layer = layers_[static_cast<std::size_t>(i)];
-        if (!(endLayer < 0 ? layerVisible(layer) : layer.visible) || layer.opacity <= 0.0f) {
+        const float layerOp = effectiveLayerOpacity(layer, previewOpacity);
+        if (!(endLayer < 0 ? layerVisible(layer) : layer.visible) || layerOp <= 0.0f) {
             continue;
         }
         if (endLayer < 0 && !composeHidden_.empty() &&
@@ -962,17 +966,19 @@ void Engine::composeTileRowsWithScratch(int tx, int ty, int ly0, int ly1,
         if (endLayer < 0 && !shouldComposeLayer(layer.id, tintRgb, opacityMul)) {
             continue;
         }
-        const std::uint8_t opByte = pixel_math::floatToByte(std::clamp(layer.opacity * opacityMul, 0.0f, 1.0f));
+        const std::uint8_t opByte = pixel_math::floatToByte(std::clamp(layerOp * opacityMul, 0.0f, 1.0f));
         if (opByte == 0u) {
             continue;
         }
         if (layer.kind == ES_NODE_ADJUSTMENT) {
-            applyAdjustLayerToTileRange(layer, tx, ty, pStart, pEnd, outPremul, layerTile.data(), nullptr);
+            applyAdjustLayerToTileRange(layer, tx, ty, pStart, pEnd, outPremul, layerTile.data(), nullptr,
+                                        previewOpacity);
             continue;
         }
 
         const TileKey key = makeTileKey(static_cast<std::uint16_t>(layer.id), utx, uty);
-        if (tileStore_->state(key) == TileState::Empty) {
+        const bool useOverride = (i == activeOverrideIdx && activeOverrideTile != nullptr);
+        if (!useOverride && tileStore_->state(key) == TileState::Empty) {
             continue;
         }
 
@@ -984,18 +990,27 @@ void Engine::composeTileRowsWithScratch(int tx, int ty, int ly0, int ly1,
                 continue;
             }
             const TileKey bKey = makeTileKey(static_cast<std::uint16_t>(baseLayer.id), utx, uty);
-            if (tileStore_->state(bKey) == TileState::Empty) {
+            const bool baseOverride = (baseIdx == activeOverrideIdx && activeOverrideTile != nullptr);
+            if (!baseOverride && tileStore_->state(bKey) == TileState::Empty) {
                 continue;
             }
             if (clipTile.size() < kTileBytes) {
                 clipTile.resize(kTileBytes);
             }
-            tileStore_->read(bKey, clipTile.data());
+            if (baseOverride) {
+                std::memcpy(clipTile.data(), activeOverrideTile, kTileBytes);
+            } else {
+                tileStore_->read(bKey, clipTile.data());
+            }
             applyLayerMask(bKey, clipTile.data());
             clipPtr = clipTile.data();
         }
 
-        tileStore_->read(key, layerTile.data());
+        if (useOverride) {
+            std::memcpy(layerTile.data(), activeOverrideTile, kTileBytes);
+        } else {
+            tileStore_->read(key, layerTile.data());
+        }
         applyLayerMask(key, layerTile.data());
         if (tintRgb != 0u) {
             tintPremul(layerTile.data(), pStart, pEnd, tintRgb);
@@ -1946,11 +1961,59 @@ int Engine::selectionMagicWand(float cx, float cy, float tolerance, int gapPx, b
     return selectionLasso(poly.data(), static_cast<int>(poly.size() / 2u), mode);
 }
 
+void Engine::clearLiquifySession() noexcept {
+    liquifySessionActive_ = false;
+    liquifyLayerId_ = 0;
+    liquifyRefTiles_.clear();
+    liquifyRefBytes_ = 0;
+}
+
+int Engine::liquifyBeginSession() {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    const int layerIdx = findLayerIndex(activeLayerId_);
+    if (layerIdx < 0 || layers_[static_cast<std::size_t>(layerIdx)].isGroup() ||
+        layers_[static_cast<std::size_t>(layerIdx)].kind == ES_NODE_ADJUSTMENT) {
+        return ES_ERR_STATE;
+    }
+    flushAndCollectReadbacks();
+    clearLiquifySession();
+
+    const std::size_t maxBytes = std::max<std::size_t>(kTileBytes * 4u, undoRamBytesMax_);
+    const std::uint16_t lid = static_cast<std::uint16_t>(activeLayerId_);
+    for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
+        for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
+            const TileKey k = makeTileKey(lid, tx, ty);
+            if (tileStore_->state(k) == TileState::Empty) {
+                continue;
+            }
+            UndoTileSnapshot snap = captureSnapshotFromStore(k);
+            const std::size_t bytes =
+                (snap.kind == UndoTileSnapshot::Kind::Uniform) ? 4u : snap.data.size();
+            if (liquifyRefBytes_ + bytes > maxBytes) {
+                clearLiquifySession();
+                return ES_ERR_MEMORY;
+            }
+            liquifyRefBytes_ += bytes;
+            liquifyRefTiles_.emplace(k, std::move(snap));
+        }
+    }
+    liquifySessionActive_ = true;
+    liquifyLayerId_ = activeLayerId_;
+    return ES_OK;
+}
+
+int Engine::liquifyEndSession() {
+    clearLiquifySession();
+    return ES_OK;
+}
+
 int Engine::liquifyStroke(int mode, float radiusPx, float strength, const float* xy, int nPoints) {
     if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
-    if (mode < 0 || mode > 3 || !std::isfinite(radiusPx) || radiusPx <= 1.0f ||
+    if (mode < 0 || mode > 4 || !std::isfinite(radiusPx) || radiusPx <= 1.0f ||
         !std::isfinite(strength) || xy == nullptr || nPoints <= 0 || nPoints > 20000) {
         return ES_ERR_ARGUMENT;
     }
@@ -1962,6 +2025,9 @@ int Engine::liquifyStroke(int mode, float radiusPx, float strength, const float*
     for (int i = 0; i < nPoints * 2; ++i) {
         if (!std::isfinite(xy[i])) return ES_ERR_ARGUMENT;
     }
+    if (mode == 4 && (!liquifySessionActive_ || liquifyLayerId_ != activeLayerId_)) {
+        return ES_OK;   // hors session : repli sûr sans effet
+    }
 
     flushAndCollectReadbacks();
 
@@ -1972,6 +2038,72 @@ int Engine::liquifyStroke(int mode, float radiusPx, float strength, const float*
     rec.strength = std::clamp(strength, 0.01f, 1.0f);
     rec.xy.assign(xy, xy + nPoints * 2);
     rec.selection = selection_;
+
+    if (mode == 4) {
+        const int cw = static_cast<int>(cfg_.canvas_w);
+        const int ch = static_cast<int>(cfg_.canvas_h);
+        float minX = rec.xy[0], maxX = rec.xy[0];
+        float minY = rec.xy[1], maxY = rec.xy[1];
+        for (int i = 1; i < nPoints; ++i) {
+            minX = std::min(minX, rec.xy[2 * i]);
+            maxX = std::max(maxX, rec.xy[2 * i]);
+            minY = std::min(minY, rec.xy[2 * i + 1]);
+            maxY = std::max(maxY, rec.xy[2 * i + 1]);
+        }
+        const int bx0 = std::max(0, static_cast<int>(std::floor(minX - rec.radiusPx - 2.0f)));
+        const int by0 = std::max(0, static_cast<int>(std::floor(minY - rec.radiusPx - 2.0f)));
+        const int bx1 = std::min(cw, static_cast<int>(std::ceil(maxX + rec.radiusPx + 2.0f)));
+        const int by1 = std::min(ch, static_cast<int>(std::ceil(maxY + rec.radiusPx + 2.0f)));
+        if (bx0 < bx1 && by0 < by1) {
+            const int tx0 = bx0 / kTileSize;
+            const int ty0 = by0 / kTileSize;
+            const int tx1 = (bx1 - 1) / kTileSize;
+            const int ty1 = (by1 - 1) / kTileSize;
+            const std::uint16_t lid = static_cast<std::uint16_t>(activeLayerId_);
+            std::vector<std::uint8_t> tmpPx;
+            for (int ty = ty0; ty <= ty1; ++ty) {
+                for (int tx = tx0; tx <= tx1; ++tx) {
+                    const TileKey k = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
+                    const auto it = liquifyRefTiles_.find(k);
+                    if (it == liquifyRefTiles_.end()) {
+                        continue;
+                    }
+                    TilePatchEntry te{};
+                    te.tx = static_cast<std::uint16_t>(tx);
+                    te.ty = static_cast<std::uint16_t>(ty);
+                    const UndoTileSnapshot& snap = it->second;
+                    if (snap.kind == UndoTileSnapshot::Kind::Empty) {
+                        te.kind = 0u;
+                    } else if (snap.kind == UndoTileSnapshot::Kind::Uniform) {
+                        te.kind = 1u;
+                        te.uniform = snap.uniformColor;
+                    } else if (snap.kind == UndoTileSnapshot::Kind::Compressed) {
+                        te.kind = 2u;
+                        te.data = snap.data;
+                    } else if (snap.kind == UndoTileSnapshot::Kind::Raw) {
+                        te.kind = 3u;
+                        te.data = snap.data;
+                    } else {
+                        bool isEmpty = false;
+                        if (!decodeSnapshotToPixels(snap, tmpPx, isEmpty)) {
+                            return ES_ERR_CORRUPTED;
+                        }
+                        te.kind = isEmpty ? 0u : 3u;
+                        if (!isEmpty) te.data = tmpPx;
+                    }
+                    rec.refTiles.push_back(std::move(te));
+                }
+            }
+            if (rec.refTiles.empty()) {
+                // Garantit version 2 au journal même si toutes les tuiles de référence étaient transparentes.
+                TilePatchEntry emptyRef{};
+                emptyRef.tx = static_cast<std::uint16_t>(tx0);
+                emptyRef.ty = static_cast<std::uint16_t>(ty0);
+                emptyRef.kind = 0u;
+                rec.refTiles.push_back(emptyRef);
+            }
+        }
+    }
 
     std::uint64_t seq = 0;
     const int jrc = appendJournal(RecordType::LIQUIFY, encodeLiquify(rec), &seq);
@@ -2013,17 +2145,69 @@ int Engine::executeLiquify(const LiquifyRecord& rec, bool recordUndo, bool updat
     const int tx1 = (bx1 - 1) / kTileSize;
     const int ty1 = (by1 - 1) / kTileSize;
 
-    // Cache en lecture seule des tuiles source dans le rectangle affecté (avant modification).
     const int cacheCols = tx1 - tx0 + 1;
     const int cacheRows = ty1 - ty0 + 1;
     std::vector<std::vector<std::uint8_t>> srcTiles(static_cast<std::size_t>(cacheCols) * cacheRows);
-    for (int ty = ty0; ty <= ty1; ++ty) {
-        for (int tx = tx0; tx <= tx1; ++tx) {
-            const TileKey k = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
-            if (tileStore_->state(k) != TileState::Empty) {
-                auto& buf = srcTiles[static_cast<std::size_t>(ty - ty0) * cacheCols + (tx - tx0)];
-                buf.resize(kTileBytes);
-                tileStore_->read(k, buf.data());
+
+    if (rec.mode == 4u) {
+        if (rec.refTiles.empty() && (!liquifySessionActive_ || liquifyLayerId_ != rec.layerId)) {
+            return ES_OK;
+        }
+        // Pour Reconstruct, srcTiles contient les tuiles de référence (avant session).
+        if (!rec.refTiles.empty()) {
+            for (const TilePatchEntry& te : rec.refTiles) {
+                if (te.tx < tx0 || te.tx > tx1 || te.ty < ty0 || te.ty > ty1) {
+                    continue;
+                }
+                auto& buf = srcTiles[static_cast<std::size_t>(te.ty - ty0) * cacheCols + (te.tx - tx0)];
+                if (te.kind == 0u) {
+                    buf.clear();
+                } else if (te.kind == 1u) {
+                    buf.resize(kTileBytes);
+                    for (std::size_t i = 0; i < kTileBytes; i += 4u) {
+                        std::memcpy(buf.data() + i, &te.uniform, 4u);
+                    }
+                } else if (te.kind == 2u) {
+                    buf.resize(kTileBytes);
+                    const int dec = LZ4_decompress_safe(
+                        reinterpret_cast<const char*>(te.data.data()),
+                        reinterpret_cast<char*>(buf.data()),
+                        static_cast<int>(te.data.size()),
+                        static_cast<int>(kTileBytes));
+                    if (dec != static_cast<int>(kTileBytes)) {
+                        return ES_ERR_CORRUPTED;
+                    }
+                } else if (te.kind == 3u && te.data.size() == kTileBytes) {
+                    buf = te.data;
+                } else {
+                    return ES_ERR_CORRUPTED;
+                }
+            }
+        } else {
+            for (int ty = ty0; ty <= ty1; ++ty) {
+                for (int tx = tx0; tx <= tx1; ++tx) {
+                    const TileKey k = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
+                    const auto it = liquifyRefTiles_.find(k);
+                    if (it == liquifyRefTiles_.end()) continue;
+                    bool isEmpty = false;
+                    auto& buf = srcTiles[static_cast<std::size_t>(ty - ty0) * cacheCols + (tx - tx0)];
+                    if (!decodeSnapshotToPixels(it->second, buf, isEmpty)) {
+                        return ES_ERR_CORRUPTED;
+                    }
+                    if (isEmpty) buf.clear();
+                }
+            }
+        }
+    } else {
+        // Cache en lecture seule des tuiles source dans le rectangle affecté (avant modification).
+        for (int ty = ty0; ty <= ty1; ++ty) {
+            for (int tx = tx0; tx <= tx1; ++tx) {
+                const TileKey k = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
+                if (tileStore_->state(k) != TileState::Empty) {
+                    auto& buf = srcTiles[static_cast<std::size_t>(ty - ty0) * cacheCols + (tx - tx0)];
+                    buf.resize(kTileBytes);
+                    tileStore_->read(k, buf.data());
+                }
             }
         }
     }
@@ -2084,7 +2268,14 @@ int Engine::executeLiquify(const LiquifyRecord& rec, bool recordUndo, bool updat
             if (sk == SelectionTileKind::Empty) continue;
 
             const auto& orig = srcTiles[static_cast<std::size_t>(ty - ty0) * cacheCols + (tx - tx0)];
-            if (orig.empty()) {
+            if (rec.mode == 4u) {
+                const TileKey curKey = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
+                if (tileStore_->state(curKey) == TileState::Empty) {
+                    std::memset(dstTile.data(), 0, kTileBytes);
+                } else {
+                    tileStore_->read(curKey, dstTile.data());
+                }
+            } else if (orig.empty()) {
                 std::memset(dstTile.data(), 0, kTileBytes);
             } else {
                 std::memcpy(dstTile.data(), orig.data(), kTileBytes);
@@ -2105,14 +2296,14 @@ int Engine::executeLiquify(const LiquifyRecord& rec, bool recordUndo, bool updat
                         : selMask[static_cast<std::size_t>(ly) * kTileSize + lx];
                     if (sm == 0u) continue;
 
-                    float sx = static_cast<float>(ox + lx) + 0.5f;
-                    float sy = static_cast<float>(oy + ly) + 0.5f;
+                    const std::size_t p = (static_cast<std::size_t>(ly) * kTileSize + lx) * 4u;
+                    std::uint8_t sampled[4];
 
-                    // Applique les échantillons en ordre inverse pour le champ de déplacement inverse.
-                    if (rec.mode == 0) {
-                        for (int i = nPts - 1; i >= 1; --i) {
-                            const float dxSeg = rec.xy[2 * i] - rec.xy[2 * (i - 1)];
-                            const float dySeg = rec.xy[2 * i + 1] - rec.xy[2 * (i - 1) + 1];
+                    if (rec.mode == 4u) {
+                        const float sx = static_cast<float>(ox + lx) + 0.5f;
+                        const float sy = static_cast<float>(oy + ly) + 0.5f;
+                        float alpha = 0.0f;
+                        for (int i = 0; i < nPts; ++i) {
                             const float px = rec.xy[2 * i];
                             const float py = rec.xy[2 * i + 1];
                             const float ddx = sx - px;
@@ -2120,42 +2311,70 @@ int Engine::executeLiquify(const LiquifyRecord& rec, bool recordUndo, bool updat
                             const float d2 = ddx * ddx + ddy * ddy;
                             if (d2 < R2) {
                                 const float w = 1.0f - std::sqrt(d2) / R;
-                                const float falloff = w * w * rec.strength;
-                                sx -= dxSeg * falloff;
-                                sy -= dySeg * falloff;
+                                const float f = w * w * rec.strength;
+                                alpha = 1.0f - (1.0f - alpha) * (1.0f - f);
                             }
                         }
+                        if (alpha <= 0.0f) {
+                            continue;
+                        }
+                        for (int c = 0; c < 4; ++c) {
+                            const float cur = static_cast<float>(dstTile[p + c]);
+                            const float refV = orig.empty() ? 0.0f : static_cast<float>(orig[p + c]);
+                            sampled[c] = static_cast<std::uint8_t>(
+                                std::clamp(std::lround(cur + (refV - cur) * alpha), 0L, 255L));
+                        }
                     } else {
-                        for (int i = nPts - 1; i >= 0; --i) {
-                            const float px = rec.xy[2 * i];
-                            const float py = rec.xy[2 * i + 1];
-                            const float ddx = sx - px;
-                            const float ddy = sy - py;
-                            const float d2 = ddx * ddx + ddy * ddy;
-                            if (d2 < R2 && d2 > 1e-4f) {
-                                const float dist = std::sqrt(d2);
-                                const float w = 1.0f - dist / R;
-                                const float f = w * w * rec.strength * 0.35f;
-                                if (rec.mode == 1) { // Bloat
-                                    sx -= ddx * f;
-                                    sy -= ddy * f;
-                                } else if (rec.mode == 2) { // Pinch
-                                    sx += ddx * f;
-                                    sy += ddy * f;
-                                } else { // Swirl
-                                    const float ang = f * 1.5f;
-                                    const float c = std::cos(ang);
-                                    const float s = std::sin(ang);
-                                    sx = px + ddx * c - ddy * s;
-                                    sy = py + ddx * s + ddy * c;
+                        float sx = static_cast<float>(ox + lx) + 0.5f;
+                        float sy = static_cast<float>(oy + ly) + 0.5f;
+
+                        // Applique les échantillons en ordre inverse pour le champ de déplacement inverse.
+                        if (rec.mode == 0) {
+                            for (int i = nPts - 1; i >= 1; --i) {
+                                const float dxSeg = rec.xy[2 * i] - rec.xy[2 * (i - 1)];
+                                const float dySeg = rec.xy[2 * i + 1] - rec.xy[2 * (i - 1) + 1];
+                                const float px = rec.xy[2 * i];
+                                const float py = rec.xy[2 * i + 1];
+                                const float ddx = sx - px;
+                                const float ddy = sy - py;
+                                const float d2 = ddx * ddx + ddy * ddy;
+                                if (d2 < R2) {
+                                    const float w = 1.0f - std::sqrt(d2) / R;
+                                    const float falloff = w * w * rec.strength;
+                                    sx -= dxSeg * falloff;
+                                    sy -= dySeg * falloff;
+                                }
+                            }
+                        } else {
+                            for (int i = nPts - 1; i >= 0; --i) {
+                                const float px = rec.xy[2 * i];
+                                const float py = rec.xy[2 * i + 1];
+                                const float ddx = sx - px;
+                                const float ddy = sy - py;
+                                const float d2 = ddx * ddx + ddy * ddy;
+                                if (d2 < R2 && d2 > 1e-4f) {
+                                    const float dist = std::sqrt(d2);
+                                    const float w = 1.0f - dist / R;
+                                    const float f = w * w * rec.strength * 0.35f;
+                                    if (rec.mode == 1) { // Bloat
+                                        sx -= ddx * f;
+                                        sy -= ddy * f;
+                                    } else if (rec.mode == 2) { // Pinch
+                                        sx += ddx * f;
+                                        sy += ddy * f;
+                                    } else { // Swirl
+                                        const float ang = f * 1.5f;
+                                        const float c = std::cos(ang);
+                                        const float s = std::sin(ang);
+                                        sx = px + ddx * c - ddy * s;
+                                        sy = py + ddx * s + ddy * c;
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    std::uint8_t sampled[4];
-                    sampleSrc(sx - 0.5f, sy - 0.5f, sampled);
-                    const std::size_t p = (static_cast<std::size_t>(ly) * kTileSize + lx) * 4u;
+                        sampleSrc(sx - 0.5f, sy - 0.5f, sampled);
+                    }
                     if (sm < 255u) {
                         const std::uint8_t inv = static_cast<std::uint8_t>(255u - sm);
                         for (int c = 0; c < 4; ++c) {
@@ -2479,7 +2698,7 @@ int Engine::exportOra(const char* path) {
     for (int i = 0; i < static_cast<int>(layers_.size()); ++i) {
         const LayerState& layer = layers_[static_cast<std::size_t>(i)];
         formats::OraLayerExport entry;
-        entry.name = layer.name.empty() ? ("Calque " + std::to_string(oraLayers.size() + 1u)) : layer.name;
+        entry.name = layer.name.empty() ? ("Layer " + std::to_string(oraLayers.size() + 1u)) : layer.name;
         entry.opacity = layer.opacity;
         entry.visible = layer.visible;
         entry.blendMode = toFileBlendMode(layer.blend_mode);
@@ -2513,9 +2732,10 @@ int Engine::exportOra(const char* path) {
     doc.canvasHeight = ch;
     doc.paper.colorArgb = presentOptions_.paperColor;
     doc.paper.grainStrength = presentOptions_.paperGrain;
+    doc.paper.grainId = importedPaperGrainId_;
     doc.paper.present = true;
 
-    const formats::FormatStatus st = formats::exportOra(doc, oraLayers, sink);
+    const formats::FormatStatus st = formats::exportOra(doc, oraLayers, sink, formats::OraExportOptions{true});
     if (!st.ok) {
         return formatErrorToEs(st.error);
     }
@@ -2541,7 +2761,7 @@ int Engine::exportPsd(const char* path) {
     for (int i = 0; i < static_cast<int>(layers_.size()); ++i) {
         const LayerState& layer = layers_[static_cast<std::size_t>(i)];
         formats::PsdLayerExport entry;
-        entry.name = layer.name.empty() ? ("Calque " + std::to_string(psdLayers.size() + 1u)) : layer.name;
+        entry.name = layer.name.empty() ? ("Layer " + std::to_string(psdLayers.size() + 1u)) : layer.name;
         entry.opacity = layer.opacity;
         entry.visible = layer.visible;
         entry.alphaLock = layer.alpha_lock;
@@ -2726,7 +2946,7 @@ int Engine::exportJpg(const char* path, int quality) {
 
     for (int cy0 = 0; cy0 < ch; cy0 += kStripRows) {
         const int rows = std::min(kStripRows, ch - cy0);
-        composeStripRows(cy0, rows, false, stripPremul.data(), compTile, layerTile, clipTile);
+        composeStripRows(cy0, rows, true, stripPremul.data(), compTile, layerTile, clipTile);
 
         for (int sy = 0; sy < rows; ++sy) {
             st = writer.writeRowPremulRgba(
@@ -2792,6 +3012,12 @@ int Engine::importDocument(const char* srcPath, const char* destDir, int canvasM
             }
         }
 
+        void onPaper(const formats::OraPaper& paper) override {
+            if (paper.present) {
+                importedPaper_ = paper;
+            }
+        }
+
         formats::TileSink* beginLayer(const formats::OraLayerImport& meta) override {
             return addLayer(meta.name, meta.opacity, meta.visible, meta.blendMode);
         }
@@ -2801,7 +3027,11 @@ int Engine::importDocument(const char* srcPath, const char* destDir, int canvasM
         }
 
         formats::TileSink* beginLayer(const formats::PsdLayerImport& meta) override {
-            return addLayer(meta.name, meta.opacity, meta.visible, meta.blendMode);
+            formats::TileSink* sink = addLayer(meta.name, meta.opacity, meta.visible, meta.blendMode);
+            if (!limitExceeded_ && !layers_.empty()) {
+                layers_.back().clip = meta.clip;
+            }
+            return sink;
         }
 
         void endLayer(const formats::PsdLayerImport&, formats::TileSink*) override {
@@ -2877,7 +3107,33 @@ int Engine::importDocument(const char* srcPath, const char* destDir, int canvasM
             }
             if (pack.flush() != DocStatus::Ok) return ES_ERR_IO;
             pack.close();
-            return saveDocStateAtomic(dir_, base) == DocStatus::Ok ? ES_OK : ES_ERR_IO;
+            if (saveDocStateAtomic(dir_, base) != DocStatus::Ok) return ES_ERR_IO;
+            const std::string paperPath = detail::joinPath(dir_, "paper.meta");
+            ::unlink(paperPath.c_str());
+            if (importedPaper_.present) {
+                const std::string tmpPath = paperPath + ".tmp";
+                FILE* pf = std::fopen(tmpPath.c_str(), "wb");
+                if (pf == nullptr) return ES_ERR_IO;
+                std::string grain = importedPaper_.grainId;
+                if (grain.size() > 256u) grain.resize(256u);
+                for (char& ch : grain) {
+                    if (ch == '\n' || ch == '\r') ch = ' ';
+                }
+                const float strength = std::clamp(
+                    std::isfinite(importedPaper_.grainStrength) ? importedPaper_.grainStrength : 0.0f, 0.0f, 1.0f);
+                const int n = std::fprintf(pf, "argb=%08x\nstrength=%.6f\ngrain=%s\n",
+                                           importedPaper_.colorArgb, static_cast<double>(strength), grain.c_str());
+                const bool ok = n > 0 && std::fflush(pf) == 0 && std::fclose(pf) == 0;
+                if (!ok) {
+                    ::unlink(tmpPath.c_str());
+                    return ES_ERR_IO;
+                }
+                if (::rename(tmpPath.c_str(), paperPath.c_str()) != 0) {
+                    ::unlink(tmpPath.c_str());
+                    return ES_ERR_IO;
+                }
+            }
+            return ES_OK;
         }
 
         const std::vector<std::string>& warnings() const noexcept { return warnings_; }
@@ -2994,6 +3250,7 @@ int Engine::importDocument(const char* srcPath, const char* destDir, int canvasM
         std::unique_ptr<TileStore> store_;
         std::unique_ptr<StoreLayerTileSink> curSink_;
         std::vector<std::uint8_t> compressScratch_;
+        formats::OraPaper importedPaper_{};
     } receiver(destDir, canvasMaxSide);
 
     formats::OraDocument oraDoc;
@@ -3288,6 +3545,7 @@ int Engine::historyFork(int step, const char* destDir) {
 
     CpuRenderBackend tempBackend;
     Engine tempEngine(cfg_, &tempBackend);
+    tempEngine.brushTips_ = brushTips_;
     int rc = tempEngine.glInit();
     if (rc != ES_OK) {
         return rc;
@@ -3383,6 +3641,7 @@ int Engine::historyPreviewReference(int step, int maxSide, std::uint8_t* out, in
 
     CpuRenderBackend tempBackend;
     Engine tempEngine(tempCfg, &tempBackend);
+    tempEngine.brushTips_ = brushTips_;
     tempEngine.assetSourceDir_ = docDir_;
     int rc = tempEngine.glInit();
     if (rc != ES_OK) {
@@ -3458,6 +3717,7 @@ int Engine::timelapseOpenRange(int maxSide, int strokesPerFrame, int startStep, 
     tl->backend = std::make_unique<CpuRenderBackend>();
     tl->engine = std::make_unique<Engine>(tempCfg, tl->backend.get());
     tl->engine->assetSourceDir_ = docDir_;
+    tl->engine->brushTips_ = brushTips_;
     tl->engine->composeHidden_ = timelapseHidden_;
 
     int rc = tl->engine->glInit();
@@ -3960,8 +4220,8 @@ int Engine::executeForkLayer(const ForkLayerRecord& rec, bool updateBackend) {
     redoStack_.clear();
     enforceUndoLimits();
 
-    if (updateBackend && backend_) {
-        uploadActiveLayerToBackend(true);
+    if (updateBackend && backendReady()) {
+        syncBackendLayersAndComposites();
     }
     return ES_OK;
 }
@@ -4960,8 +5220,15 @@ int Engine::executeAdjustColor(const AdjustColorRecord& rec, bool updateBackend)
         enforceUndoLimits();
     }
 
-    if (updateBackend && backend_) {
-        uploadActiveLayerToBackend(true);
+    if (updateBackend && backendReady()) {
+        if (rec.layerId == activeLayerId_) {
+            uploadActiveLayerToBackend(true);
+            if (finalMode_) {
+                updateFinalTilesForRect(CanvasRect{0, 0, cw, ch});
+            }
+        } else {
+            syncBackendLayersAndComposites();
+        }
     }
     return ES_OK;
 }
@@ -5008,8 +5275,15 @@ int Engine::executeSelectiveUndo(const SelectiveUndoRecord& rec, bool updateBack
         redoStack_.clear();
         enforceUndoLimits();
     }
-    if (updateBackend && backend_) {
-        uploadActiveLayerToBackend(true);
+    if (updateBackend && backendReady()) {
+        if (rec.layerId == activeLayerId_) {
+            uploadActiveLayerToBackend(true);
+            if (finalMode_) {
+                updateFinalTilesForRect(CanvasRect{0, 0, static_cast<int>(cfg_.canvas_w), static_cast<int>(cfg_.canvas_h)});
+            }
+        } else {
+            syncBackendLayersAndComposites();
+        }
     }
     return ES_OK;
 }
@@ -5219,8 +5493,15 @@ int Engine::executeGradient(const GradientRecord& rec, bool updateBackend) {
         redoStack_.clear();
         enforceUndoLimits();
     }
-    if (updateBackend && backend_) {
-        uploadActiveLayerToBackend(true);
+    if (updateBackend && backendReady()) {
+        if (rec.layerId == activeLayerId_) {
+            uploadActiveLayerToBackend(true);
+            if (finalMode_) {
+                updateFinalTilesForRect(CanvasRect{0, 0, cw, ch});
+            }
+        } else {
+            syncBackendLayersAndComposites();
+        }
     }
     return ES_OK;
 }
@@ -5326,8 +5607,15 @@ int Engine::executePattern(const PatternRecord& rec, bool updateBackend) {
         redoStack_.clear();
         enforceUndoLimits();
     }
-    if (updateBackend && backend_) {
-        uploadActiveLayerToBackend(true);
+    if (updateBackend && backendReady()) {
+        if (rec.layerId == activeLayerId_) {
+            uploadActiveLayerToBackend(true);
+            if (finalMode_) {
+                updateFinalTilesForRect(CanvasRect{0, 0, cw, ch});
+            }
+        } else {
+            syncBackendLayersAndComposites();
+        }
     }
     return ES_OK;
 }
@@ -5484,8 +5772,15 @@ int Engine::executeText(const TextRecord& rec, bool updateBackend) {
         redoStack_.clear();
         enforceUndoLimits();
     }
-    if (updateBackend && backend_) {
-        uploadActiveLayerToBackend(true);
+    if (updateBackend && backendReady()) {
+        if (rec.layerId == activeLayerId_) {
+            uploadActiveLayerToBackend(true);
+            if (finalMode_) {
+                updateFinalTilesForRect(CanvasRect{0, 0, cw, ch});
+            }
+        } else {
+            syncBackendLayersAndComposites();
+        }
     }
     return ES_OK;
 }
@@ -5606,7 +5901,15 @@ int Engine::flatPositionForChild(std::uint32_t parentId, int rank) const {
     return parent < 0 ? static_cast<int>(layers_.size()) : subtreeEnd(parent);
 }
 
-float Engine::ancestorOpacity(int index) const noexcept {
+float Engine::effectiveLayerOpacity(const LayerState& layer, bool previewOpacity) const noexcept {
+    if (previewOpacity && opacityPreviewLayerId_ != 0u && layer.id == opacityPreviewLayerId_ &&
+        opacityPreviewValue_ >= 0.0f) {
+        return std::clamp(opacityPreviewValue_, 0.0f, 1.0f);
+    }
+    return layer.opacity;
+}
+
+float Engine::ancestorOpacity(int index, bool previewOpacity) const noexcept {
     float opacity = 1.0f;
     std::uint32_t parent = index < 0 ? 0u : layers_[static_cast<std::size_t>(index)].parent_id;
     for (int guard = 0; parent != 0 && guard <= kGroupDepthHardMax; ++guard) {
@@ -5614,7 +5917,7 @@ float Engine::ancestorOpacity(int index) const noexcept {
         if (p < 0) {
             break;
         }
-        opacity *= layers_[static_cast<std::size_t>(p)].opacity;
+        opacity *= effectiveLayerOpacity(layers_[static_cast<std::size_t>(p)], previewOpacity);
         parent = layers_[static_cast<std::size_t>(p)].parent_id;
     }
     return opacity;
@@ -5674,14 +5977,17 @@ bool Engine::subtreeHasPixels(const ComposeJob& job, int groupIndex) const noexc
     const int end = subtreeEnd(groupIndex);
     for (int i = groupIndex + 1; i < end; i = subtreeEnd(i)) {
         const LayerState& node = layers_[static_cast<std::size_t>(i)];
-        if (node.parent_id != id || !nodeShown(job, node) || node.opacity <= 0.0f) {
+        if (node.parent_id != id || !nodeShown(job, node) ||
+            effectiveLayerOpacity(node, job.previewOpacity) <= 0.0f) {
             continue;
         }
         if (node.isGroup()) {
             if (subtreeHasPixels(job, i)) {
                 return true;
             }
-        } else if (tileStore_->state(makeTileKey(static_cast<std::uint16_t>(node.id),
+        } else if ((i == job.activeOverrideIdx && job.activeOverrideTile != nullptr) ||
+                   node.kind == ES_NODE_ADJUSTMENT ||
+                   tileStore_->state(makeTileKey(static_cast<std::uint16_t>(node.id),
                                                  static_cast<std::uint16_t>(job.tx),
                                                  static_cast<std::uint16_t>(job.ty))) != TileState::Empty) {
             return true;
@@ -5749,14 +6055,15 @@ void Engine::composeNode(ComposeJob& job, int index, std::uint8_t* acc, float op
         // La borne de la fenêtre coupe le groupe (il contient le calque actif) : enfants composés à plat, sans
         // isolation. C'est exact pour un groupe Transmettre opaque sans masque ; sinon c'est le repli d'affichage
         // en attendant le mode final de groupe (étape 4).
+        const float nodeOp = effectiveLayerOpacity(node, job.previewOpacity);
         if (!hasActiveMask(node)) {
-            composeSiblings(job, index + 1, end, acc, opacityMul * node.opacity);
+            composeSiblings(job, index + 1, end, acc, opacityMul * nodeOp);
             return;
         }
         // Groupe masqué coupé : le masque module la part de chaque côté, comme un Transmettre partiel.
         std::uint8_t* before = groupBuffer(ancestorCount(index));
         std::memcpy(before + job.pStart, acc + job.pStart, job.pEnd - job.pStart);
-        composeSiblings(job, index + 1, end, acc, opacityMul * node.opacity);
+        composeSiblings(job, index + 1, end, acc, opacityMul * nodeOp);
         const std::uint8_t* mask = readGroupMask(node, job.tx, job.ty);
         for (std::size_t p = job.pStart; p < job.pEnd; p += 4u) {
             const std::uint8_t k = mask[p / 4u];
@@ -5778,19 +6085,22 @@ void Engine::composeLeaf(ComposeJob& job, int index, std::uint8_t* acc, float op
     if (job.filters && !shouldComposeLayer(layer.id, tintRgb, animOpacity)) {
         return;
     }
+    const float layerOp = effectiveLayerOpacity(layer, job.previewOpacity);
     const std::uint8_t opByte =
-        pixel_math::floatToByte(std::clamp(layer.opacity * animOpacity * opacityMul, 0.0f, 1.0f));
-    if (opByte == 0u || layer.opacity <= 0.0f) {
+        pixel_math::floatToByte(std::clamp(layerOp * animOpacity * opacityMul, 0.0f, 1.0f));
+    if (opByte == 0u || layerOp <= 0.0f) {
         return;
     }
     if (layer.kind == ES_NODE_ADJUSTMENT) {
-        applyAdjustLayerToTileRange(layer, job.tx, job.ty, job.pStart, job.pEnd, acc, job.layerTile, nullptr);
+        applyAdjustLayerToTileRange(layer, job.tx, job.ty, job.pStart, job.pEnd, acc, job.layerTile, nullptr,
+                                    job.previewOpacity);
         return;
     }
     const std::uint16_t utx = static_cast<std::uint16_t>(job.tx);
     const std::uint16_t uty = static_cast<std::uint16_t>(job.ty);
     const TileKey key = makeTileKey(static_cast<std::uint16_t>(layer.id), utx, uty);
-    if (tileStore_->state(key) == TileState::Empty) {
+    const bool useOverride = (index == job.activeOverrideIdx && job.activeOverrideTile != nullptr);
+    if (!useOverride && tileStore_->state(key) == TileState::Empty) {
         return;
     }
 
@@ -5811,16 +6121,25 @@ void Engine::composeLeaf(ComposeJob& job, int index, std::uint8_t* acc, float op
             clipPtr = content;
         } else {
             const TileKey baseKey = makeTileKey(static_cast<std::uint16_t>(base.id), utx, uty);
-            if (tileStore_->state(baseKey) == TileState::Empty) {
+            const bool baseOverride = (baseIdx == job.activeOverrideIdx && job.activeOverrideTile != nullptr);
+            if (!baseOverride && tileStore_->state(baseKey) == TileState::Empty) {
                 return;
             }
-            tileStore_->read(baseKey, job.clipTile);
+            if (baseOverride) {
+                std::memcpy(job.clipTile, job.activeOverrideTile, kTileBytes);
+            } else {
+                tileStore_->read(baseKey, job.clipTile);
+            }
             applyLayerMask(baseKey, job.clipTile);
             clipPtr = job.clipTile;
         }
     }
 
-    tileStore_->read(key, job.layerTile);
+    if (useOverride) {
+        std::memcpy(job.layerTile, job.activeOverrideTile, kTileBytes);
+    } else {
+        tileStore_->read(key, job.layerTile);
+    }
     applyLayerMask(key, job.layerTile);
     if (tintRgb != 0u) {
         tintPremul(job.layerTile, job.pStart, job.pEnd, tintRgb);
@@ -5853,7 +6172,7 @@ void Engine::composeGroup(ComposeJob& job, int index, std::uint8_t* acc, float o
     float animationOpacity = 1.0f;
     if (job.filters) shouldComposeLayer(group.id, tintRgb, animationOpacity);
     const std::uint8_t opByte = pixel_math::floatToByte(
-        std::clamp(group.opacity * opacityMul * animationOpacity, 0.0f, 1.0f));
+        std::clamp(effectiveLayerOpacity(group, job.previewOpacity) * opacityMul * animationOpacity, 0.0f, 1.0f));
     if (opByte == 0u || !subtreeHasPixels(job, index)) {
         return;   // sous-arbre vide sur cette tuile : aucun tampon
     }
@@ -5895,8 +6214,10 @@ void Engine::composeGroup(ComposeJob& job, int index, std::uint8_t* acc, float o
 
 void Engine::composeGroupedRows(int tx, int ty, std::size_t pStart, std::size_t pEnd, std::uint8_t* acc,
                                 std::uint8_t* layerTile, std::uint8_t* clipTile, int lo, int hi,
-                                bool filters) const {
-    ComposeJob job{tx, ty, pStart, pEnd, lo, hi, filters, layerTile, clipTile, false};
+                                bool filters, int activeOverrideIdx, const std::uint8_t* activeOverrideTile,
+                                bool previewOpacity) const {
+    ComposeJob job{tx, ty, pStart, pEnd, lo, hi, filters, layerTile, clipTile, false,
+                   previewOpacity, activeOverrideIdx, activeOverrideTile};
     composeSiblings(job, 0, static_cast<int>(layers_.size()), acc, 1.0f);
 }
 
@@ -5913,7 +6234,8 @@ void Engine::rebuildGroupedComposite(RenderBackend::Composite which, int activeI
         for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
             for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
                 std::memset(acc.data(), 0, kTileBytes);
-                ComposeJob job{tx, ty, 0, kTileBytes, lo, hi, true, layerTile.data(), clipTile.data(), false};
+                ComposeJob job{tx, ty, 0, kTileBytes, lo, hi, true, layerTile.data(), clipTile.data(), false,
+                               true, -1, nullptr};
                 composeSiblings(job, 0, static_cast<int>(layers_.size()), acc.data(), 1.0f);
                 if (job.touched) {
                     backend_->compositeTile(which, tx, ty, acc.data(), 1.0f, BlendMode::Normal, nullptr);
@@ -5932,10 +6254,11 @@ void Engine::applyGroupedFinalTile(ComposeJob& job, int first, int last, int act
     for (int i = first; i < last; i = subtreeEnd(i)) {
         const int end = subtreeEnd(i);
         const LayerState& node = layers_[static_cast<std::size_t>(i)];
-        if (end <= job.lo || !nodeShown(job, node) || node.opacity <= 0.0f) {
+        const float nodeOp = effectiveLayerOpacity(node, job.previewOpacity);
+        if (end <= job.lo || !nodeShown(job, node) || nodeOp <= 0.0f) {
             continue;
         }
-        const float opacity = node.opacity * opacityMul;
+        const float opacity = nodeOp * opacityMul;
         if (node.isGroup()) {
             std::uint32_t tintRgb = 0u;
             float animationOpacity = 1.0f;
@@ -6003,6 +6326,16 @@ void Engine::applyGroupedFinalTile(ComposeJob& job, int first, int last, int act
             backend_->setActiveOpacity(opacity * animationOpacity);
             backend_->setActiveBlendMode(toBlendModeLocal(node.blend_mode));
             backend_->finalApplyActive();
+            continue;
+        }
+        if (node.kind == ES_NODE_ADJUSTMENT) {
+            std::vector<std::uint8_t> activeWithWet(kTileBytes);
+            composeActiveTileWithWet(job.tx, job.ty, activePreviewTile, activeWithWet.data());
+            std::vector<std::uint8_t> adjAcc(kTileBytes), adjLayerTile(kTileBytes), adjClipTile(kTileBytes);
+            composeTileRowsWithScratch(job.tx, job.ty, 0, static_cast<int>(kTileHeight), adjAcc.data(),
+                                       true, adjLayerTile, adjClipTile, 0, i + 1,
+                                       activeIdx, activeWithWet.data(), job.previewOpacity);
+            backend_->finalTileApply(adjAcc.data(), 1.0f, BlendMode::Normal, nullptr);
             continue;
         }
 
@@ -6793,6 +7126,63 @@ int Engine::selectionToNewLayerInTree(bool cut) {
         }
     }
     return rc;
+}
+
+void Engine::syncGridSnapToInput() noexcept {
+    GridSnapConfig g;
+    g.enabled = gridSnapEnabled_ && (gridSnapType_ != ES_GRID_NONE);
+    g.gridType = static_cast<GridSnapType>(gridSnapType_);
+    g.spacingPx = gridSnapSpacingPx_;
+    g.canvasW = static_cast<float>(cfg_.canvas_w);
+    g.canvasH = static_cast<float>(cfg_.canvas_h);
+    input_.setGridSnap(g);
+}
+
+int Engine::setGridSnap(bool enabled, int gridType, float spacingPx) {
+    if (!docOpen_) {
+        return ES_ERR_STATE;
+    }
+    if (gridType < ES_GRID_NONE || gridType > ES_GRID_THIRDS) {
+        return ES_ERR_ARGUMENT;
+    }
+    gridSnapEnabled_ = enabled && (gridType != ES_GRID_NONE);
+    gridSnapType_ = gridType;
+    if (std::isfinite(spacingPx) && spacingPx >= 4.0f) {
+        gridSnapSpacingPx_ = std::min(spacingPx, 4096.0f);
+    }
+    syncGridSnapToInput();
+    return ES_OK;
+}
+
+void Engine::setImportedPaper(std::uint32_t argb, float strength, const std::string& grainId) {
+    importedPaperPresent_ = true;
+    importedPaperArgb_ = argb;
+    importedPaperStrength_ = std::clamp(std::isfinite(strength) ? strength : 0.0f, 0.0f, 1.0f);
+    importedPaperGrainId_ = grainId;
+}
+
+int Engine::getImportedPaper(std::uint32_t* outArgb, float* outStrength, char* outGrainId,
+                             std::size_t grainCap, int* outHasPaper) const noexcept {
+    if (!docOpen_) {
+        return ES_ERR_STATE;
+    }
+    if (outHasPaper != nullptr) {
+        *outHasPaper = importedPaperPresent_ ? 1 : 0;
+    }
+    if (outArgb != nullptr) {
+        *outArgb = importedPaperArgb_;
+    }
+    if (outStrength != nullptr) {
+        *outStrength = importedPaperStrength_;
+    }
+    if (outGrainId != nullptr && grainCap > 0u) {
+        const std::size_t n = std::min(importedPaperGrainId_.size(), grainCap - 1u);
+        if (n > 0u) {
+            std::memcpy(outGrainId, importedPaperGrainId_.data(), n);
+        }
+        outGrainId[n] = '\0';
+    }
+    return ES_OK;
 }
 
 } // namespace esquisse

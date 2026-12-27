@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <sys/types.h>
 
 #include "formats/NodeTree.hpp"
 #include "formats/Premul.hpp"
@@ -11,33 +12,85 @@ namespace esquisse::formats {
 
 namespace {
 
-void writeU8(std::FILE* fp, std::uint8_t v) {
-    std::fwrite(&v, 1, 1, fp);
+/// Fichier de sortie : positions sur 64 bits, première erreur mémorisée (les appels suivants ne font plus rien).
+class PsdFile {
+public:
+    explicit PsdFile(const char* path) : fp_(std::fopen(path, "wb")), ok_(fp_ != nullptr) {}
+    ~PsdFile() { close(); }
+    PsdFile(const PsdFile&) = delete;
+    PsdFile& operator=(const PsdFile&) = delete;
+
+    bool ok() const noexcept { return ok_; }
+
+    void write(const void* data, std::size_t size) {
+        if (ok_ && size > 0 && std::fwrite(data, 1, size, fp_) != size) {
+            ok_ = false;
+        }
+    }
+
+    std::int64_t tell() {
+        const off_t pos = ok_ ? ::ftello(fp_) : off_t{-1};
+        if (pos < 0) {
+            ok_ = false;
+        }
+        return static_cast<std::int64_t>(pos);
+    }
+
+    void seek(std::int64_t pos) {
+        // off_t peut ne faire que 32 bits (armeabi-v7a) : une position tronquée écraserait le début du fichier.
+        const off_t target = static_cast<off_t>(pos);
+        if (ok_ && (pos < 0 || static_cast<std::int64_t>(target) != pos || ::fseeko(fp_, target, SEEK_SET) != 0)) {
+            ok_ = false;
+        }
+    }
+
+    bool close() {
+        if (fp_ != nullptr && std::fclose(fp_) != 0) {
+            ok_ = false;
+        }
+        fp_ = nullptr;
+        return ok_;
+    }
+
+private:
+    std::FILE* fp_ = nullptr;
+    bool ok_ = false;
+};
+
+void writeU8(PsdFile& fp, std::uint8_t v) {
+    fp.write(&v, 1);
 }
 
-void writeBe16(std::FILE* fp, std::uint16_t v) {
+void writeBe16(PsdFile& fp, std::uint16_t v) {
     const std::uint8_t b[2] = {
         static_cast<std::uint8_t>((v >> 8u) & 0xFFu),
         static_cast<std::uint8_t>(v & 0xFFu),
     };
-    std::fwrite(b, 1, 2, fp);
+    fp.write(b, 2);
 }
 
-void writeBe32(std::FILE* fp, std::uint32_t v) {
+void writeBe32(PsdFile& fp, std::uint32_t v) {
     const std::uint8_t b[4] = {
         static_cast<std::uint8_t>((v >> 24u) & 0xFFu),
         static_cast<std::uint8_t>((v >> 16u) & 0xFFu),
         static_cast<std::uint8_t>((v >> 8u) & 0xFFu),
         static_cast<std::uint8_t>(v & 0xFFu),
     };
-    std::fwrite(b, 1, 4, fp);
+    fp.write(b, 4);
 }
 
-void writeBe32At(std::FILE* fp, long pos, std::uint32_t v) {
-    const long cur = std::ftell(fp);
-    std::fseek(fp, pos, SEEK_SET);
+void writeBe32At(PsdFile& fp, std::int64_t pos, std::uint32_t v) {
+    const std::int64_t cur = fp.tell();
+    fp.seek(pos);
     writeBe32(fp, v);
-    std::fseek(fp, cur, SEEK_SET);
+    fp.seek(cur);
+}
+
+/// Longueur de section sur 32 bits ; faux si elle n'y tient pas (limite du format PSD v1).
+bool sectionLength(std::int64_t begin, std::int64_t end, std::uint32_t& out) {
+    const std::int64_t len = end - begin;
+    out = static_cast<std::uint32_t>(len);
+    return len >= 0 && len <= std::int64_t{0xFFFFFFFF};
 }
 
 // Compression PackBits standard d'une ligne de `len` octets.
@@ -164,13 +217,13 @@ Rect maskRect(const MaskExport& mask, int width, int height) {
 
 /// Écrit un canal en RLE PackBits par bandes et renvoie sa longueur dans `len`.
 /// [fillRows] remplit `rows` lignes à partir de `y` (relatif au rectangle), largeur `lw`.
-bool writeChannel(std::FILE* fp, int lw, int lh,
-                  const std::function<bool(int y, int rows, std::uint8_t* out)>& fillRows,
-                  std::uint32_t& len) {
-    const long cStart = std::ftell(fp);
+FormatStatus writeChannel(PsdFile& fp, int lw, int lh,
+                          const std::function<bool(int y, int rows, std::uint8_t* out)>& fillRows,
+                          std::uint32_t& len) {
+    const std::int64_t cStart = fp.tell();
     writeBe16(fp, 1);                                  // RLE
     if (lw > 0 && lh > 0) {
-        const long rowLensPos = std::ftell(fp);
+        const std::int64_t rowLensPos = fp.tell();
         for (int r = 0; r < lh; ++r) writeBe16(fp, 0); // placeholders
 
         std::vector<std::uint16_t> rowLens(static_cast<std::size_t>(lh), 0);
@@ -180,32 +233,38 @@ bool writeChannel(std::FILE* fp, int lw, int lh,
         for (int y = 0; y < lh; y += kBandRows) {
             const int rows = std::min(kBandRows, lh - y);
             if (!fillRows(y, rows, band.data())) {
-                return false;
+                return FormatStatus::fail(FormatError::IoError, "Layer band read failed");
             }
             for (int r = 0; r < rows; ++r) {
                 std::memcpy(rowPlanar.data(), band.data() + static_cast<std::size_t>(r) * lw,
                             static_cast<std::size_t>(lw));
                 packBitsRow(rowPlanar.data(), lw, rleRow);
                 rowLens[static_cast<std::size_t>(y + r)] = static_cast<std::uint16_t>(rleRow.size());
-                std::fwrite(rleRow.data(), 1, rleRow.size(), fp);
+                fp.write(rleRow.data(), rleRow.size());
             }
         }
-        const long cEnd = std::ftell(fp);
-        std::fseek(fp, rowLensPos, SEEK_SET);
+        const std::int64_t cEnd = fp.tell();
+        fp.seek(rowLensPos);
         for (int r = 0; r < lh; ++r) writeBe16(fp, rowLens[static_cast<std::size_t>(r)]);
-        std::fseek(fp, cEnd, SEEK_SET);
+        fp.seek(cEnd);
     }
-    len = static_cast<std::uint32_t>(std::ftell(fp) - cStart);
-    return true;
+    const std::int64_t end = fp.tell();
+    if (!fp.ok()) {
+        return FormatStatus::fail(FormatError::IoError, "PSD write failed");
+    }
+    if (!sectionLength(cStart, end, len)) {
+        return FormatStatus::fail(FormatError::LimitExceeded, "PSD channel too large");
+    }
+    return FormatStatus::success();
 }
 
 /// Données supplémentaires d'un enregistrement : masque, plages de fusion, noms et `lsct`.
-void writeExtraData(std::FILE* fp, const Record& record, int width, int height) {
+void writeExtraData(PsdFile& fp, const Record& record, int width, int height) {
     const PsdLayerExport& l = *record.node;
     const bool isEnd = record.kind == Record::Kind::GroupEnd;
     const std::string name = isEnd ? std::string("</Layer group>") : l.name;
 
-    const long extraLenPos = std::ftell(fp);
+    const std::int64_t extraLenPos = fp.tell();
     writeBe32(fp, 0);                                  // placeholder extra data length
 
     if (l.mask.present && !isEnd) {
@@ -227,7 +286,7 @@ void writeExtraData(std::FILE* fp, const Record& record, int width, int height) 
     const std::size_t pascalLen = std::min<std::size_t>(name.size(), 255u);
     writeU8(fp, static_cast<std::uint8_t>(pascalLen));
     if (pascalLen > 0) {
-        std::fwrite(name.data(), 1, pascalLen, fp);
+        fp.write(name.data(), pascalLen);
     }
     const std::size_t totalPascal = 1u + pascalLen;
     const std::size_t pad = (4u - (totalPascal % 4u)) % 4u;
@@ -236,7 +295,7 @@ void writeExtraData(std::FILE* fp, const Record& record, int width, int height) 
     // Bloc `luni` (nom Unicode UTF-16BE)
     std::vector<std::uint16_t> utf16;
     utf8ToUtf16Be(name, utf16);
-    std::fwrite("8BIMluni", 1, 8, fp);
+    fp.write("8BIMluni", 8);
     const std::uint32_t luniDataBytes = 4u + static_cast<std::uint32_t>(utf16.size()) * 2u;
     const std::uint32_t luniPad = (luniDataBytes % 4u == 0u) ? 0u : (4u - (luniDataBytes % 4u));
     writeBe32(fp, luniDataBytes + luniPad);
@@ -246,18 +305,18 @@ void writeExtraData(std::FILE* fp, const Record& record, int width, int height) 
 
     // Bloc `lsct` : 3 = fin de groupe ; 1/2 = en-tête ouvert/replié avec sa clé de mode.
     if (isEnd) {
-        std::fwrite("8BIMlsct", 1, 8, fp);
+        fp.write("8BIMlsct", 8);
         writeBe32(fp, 4);
         writeBe32(fp, 3);
     } else if (record.kind == Record::Kind::GroupHeader) {
-        std::fwrite("8BIMlsct", 1, 8, fp);
+        fp.write("8BIMlsct", 8);
         writeBe32(fp, 12);
         writeBe32(fp, l.collapsed ? 2u : 1u);
-        std::fwrite("8BIM", 1, 4, fp);
-        std::fwrite(psdBlendKey(l.blendMode), 1, 4, fp);
+        fp.write("8BIM", 4);
+        fp.write(psdBlendKey(l.blendMode), 4);
     }
 
-    const long extraEnd = std::ftell(fp);
+    const std::int64_t extraEnd = fp.tell();
     writeBe32At(fp, extraLenPos, static_cast<std::uint32_t>(extraEnd - extraLenPos - 4));
 }
 
@@ -287,16 +346,16 @@ FormatStatus exportPsd(
     if (records.size() > kMaxPsdRecords) {
         return FormatStatus::fail(FormatError::LimitExceeded, "Too many PSD layers");
     }
-    std::FILE* fp = std::fopen(path, "wb");
-    if (fp == nullptr) {
+    PsdFile fp(path);
+    if (!fp.ok()) {
         return FormatStatus::fail(FormatError::IoError, "Cannot open PSD output");
     }
 
     // 1. File Header (26 octets)
-    std::fwrite("8BPS", 1, 4, fp);
+    fp.write("8BPS", 4);
     writeBe16(fp, 1);                                  // version 1
     std::uint8_t reserved[6]{};
-    std::fwrite(reserved, 1, 6, fp);
+    fp.write(reserved, 6);
     writeBe16(fp, 3);                                  // 3 canaux (RGB) pour l'image composite
     writeBe32(fp, static_cast<std::uint32_t>(height));
     writeBe32(fp, static_cast<std::uint32_t>(width));
@@ -308,17 +367,17 @@ FormatStatus exportPsd(
     writeBe32(fp, 0);
 
     // 3. Layer and Mask Information Section
-    const long layerMaskLenPos = std::ftell(fp);
+    const std::int64_t layerMaskLenPos = fp.tell();
     writeBe32(fp, 0);                                  // placeholder
 
     if (!layers.empty()) {
-        const long layerInfoLenPos = std::ftell(fp);
+        const std::int64_t layerInfoLenPos = fp.tell();
         writeBe32(fp, 0);                              // placeholder
         writeBe16(fp, static_cast<std::uint16_t>(records.size()));
 
         // Positions des longueurs de canaux à corriger : -1(A), 0(R), 1(G), 2(B), puis -2 (masque).
         static constexpr std::int16_t kChanIds[5] = {-1, 0, 1, 2, -2};
-        std::vector<std::vector<long>> patchPos(records.size());
+        std::vector<std::vector<std::int64_t>> patchPos(records.size());
 
         // 3a. Layer records
         for (std::size_t li = 0; li < records.size(); ++li) {
@@ -340,15 +399,15 @@ FormatStatus exportPsd(
             patchPos[li].resize(static_cast<std::size_t>(channels));
             for (int c = 0; c < channels; ++c) {
                 writeBe16(fp, static_cast<std::uint16_t>(kChanIds[c]));
-                patchPos[li][static_cast<std::size_t>(c)] = std::ftell(fp);
+                patchPos[li][static_cast<std::size_t>(c)] = fp.tell();
                 writeBe32(fp, 2);                      // placeholder (au moins 2 octets compression)
             }
 
             // Un groupe Transmettre porte « norm » ici et « pass » dans lsct, comme Photoshop.
             const FileBlendMode mode =
                 (isEnd || l.blendMode == FileBlendMode::PassThrough) ? FileBlendMode::Normal : l.blendMode;
-            std::fwrite("8BIM", 1, 4, fp);
-            std::fwrite(psdBlendKey(mode), 1, 4, fp);
+            fp.write("8BIM", 4);
+            fp.write(psdBlendKey(mode), 4);
             const float opacity = isEnd ? 1.0f : std::clamp(l.opacity, 0.0f, 1.0f);
             writeU8(fp, static_cast<std::uint8_t>(opacity * 255.0f + 0.5f));
             writeU8(fp, (isLayer && l.clip) ? 1u : 0u);
@@ -378,7 +437,7 @@ FormatStatus exportPsd(
             static constexpr int kRgbaOffset[4] = {3, 0, 1, 2};
             for (std::size_t c = 0; c < patchPos[li].size(); ++c) {
                 std::uint32_t len = 0;
-                bool ok = false;
+                FormatStatus st;
                 if (c < 4u) {
                     const auto fill = [&](int y, int rows, std::uint8_t* out) {
                         bandRgba.resize(static_cast<std::size_t>(lw) * static_cast<std::size_t>(rows) * 4u);
@@ -391,24 +450,27 @@ FormatStatus exportPsd(
                         }
                         return true;
                     };
-                    ok = writeChannel(fp, lw, lh, fill, len);
+                    st = writeChannel(fp, lw, lh, fill, len);
                 } else {
                     const Rect r = maskRect(l.mask, width, height);
                     const auto fill = [&](int y, int rows, std::uint8_t* out) {
                         return readMaskRegion(l.mask, r.left, r.top + y, r.width(), rows, out, maskScratch);
                     };
-                    ok = writeChannel(fp, r.width(), r.height(), fill, len);
+                    st = writeChannel(fp, r.width(), r.height(), fill, len);
                 }
-                if (!ok) {
-                    std::fclose(fp);
-                    return FormatStatus::fail(FormatError::IoError, "Layer band read failed");
+                if (!st.ok) {
+                    return st;
                 }
                 writeBe32At(fp, patchPos[li][c], len);
             }
         }
 
-        const long layerInfoEnd = std::ftell(fp);
-        std::uint32_t layerInfoLen = static_cast<std::uint32_t>(layerInfoEnd - layerInfoLenPos - 4);
+        const std::int64_t layerInfoEnd = fp.tell();
+        std::uint32_t layerInfoLen = 0;
+        if (!sectionLength(layerInfoLenPos + 4, layerInfoEnd, layerInfoLen) || layerInfoLen == 0xFFFFFFFFu) {
+            return fp.ok() ? FormatStatus::fail(FormatError::LimitExceeded, "PSD layers too large")
+                           : FormatStatus::fail(FormatError::IoError, "PSD write failed");
+        }
         if ((layerInfoLen & 1u) != 0u) {
             writeU8(fp, 0);
             ++layerInfoLen;
@@ -417,12 +479,17 @@ FormatStatus exportPsd(
         writeBe32(fp, 0);                              // Global layer mask info (0)
     }
 
-    const long layerMaskEnd = std::ftell(fp);
-    writeBe32At(fp, layerMaskLenPos, static_cast<std::uint32_t>(layerMaskEnd - layerMaskLenPos - 4));
+    const std::int64_t layerMaskEnd = fp.tell();
+    std::uint32_t layerMaskLen = 0;
+    if (!sectionLength(layerMaskLenPos + 4, layerMaskEnd, layerMaskLen)) {
+        return fp.ok() ? FormatStatus::fail(FormatError::LimitExceeded, "PSD layers too large")
+                       : FormatStatus::fail(FormatError::IoError, "PSD write failed");
+    }
+    writeBe32At(fp, layerMaskLenPos, layerMaskLen);
 
     // 4. Image Data Section (3 canaux RGB, RLE PackBits, par bandes)
     writeBe16(fp, 1);                                  // RLE
-    const long compRowLensPos = std::ftell(fp);
+    const std::int64_t compRowLensPos = fp.tell();
     for (int i = 0; i < 3 * height; ++i) writeBe16(fp, 0);
 
     std::vector<std::uint16_t> compRowLens(static_cast<std::size_t>(3 * height), 0);
@@ -433,8 +500,10 @@ FormatStatus exportPsd(
     for (int c = 0; c < 3; ++c) {
         for (int y = 0; y < height; y += kBandRows) {
             const int rows = std::min(kBandRows, height - y);
+            if (!fp.ok()) {
+                return FormatStatus::fail(FormatError::IoError, "PSD write failed");
+            }
             if (!composeBand(y, rows, compBand.data())) {
-                std::fclose(fp);
                 return FormatStatus::fail(FormatError::IoError, "Composite band read failed");
             }
             for (int r = 0; r < rows; ++r) {
@@ -445,18 +514,16 @@ FormatStatus exportPsd(
                 packBitsRow(compPlanar.data(), width, compRle);
                 compRowLens[static_cast<std::size_t>(c * height + y + r)] =
                     static_cast<std::uint16_t>(compRle.size());
-                std::fwrite(compRle.data(), 1, compRle.size(), fp);
+                fp.write(compRle.data(), compRle.size());
             }
         }
     }
-    const long compEnd = std::ftell(fp);
-    std::fseek(fp, compRowLensPos, SEEK_SET);
+    const std::int64_t compEnd = fp.tell();
+    fp.seek(compRowLensPos);
     for (const std::uint16_t rl : compRowLens) writeBe16(fp, rl);
-    std::fseek(fp, compEnd, SEEK_SET);
+    fp.seek(compEnd);
 
-    const bool ok = (std::ferror(fp) == 0);
-    std::fclose(fp);
-    return ok ? FormatStatus{} : FormatStatus::fail(FormatError::IoError, "PSD write failed");
+    return fp.close() ? FormatStatus{} : FormatStatus::fail(FormatError::IoError, "PSD write failed");
 }
 
 } // namespace esquisse::formats

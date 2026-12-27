@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
@@ -22,21 +21,30 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
+import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.color.UserPalette
 import fr.pilmil.esquisse.engine.EsquisseConstants
+import fr.pilmil.esquisse.input.GestureArbiter
+import fr.pilmil.esquisse.input.PressureCurve
 import fr.pilmil.esquisse.library.CarnetEntry
 import fr.pilmil.esquisse.library.CarnetMeta
 import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.library.FeuilletMeta
 import fr.pilmil.esquisse.library.GridType
 import fr.pilmil.esquisse.library.PaperTint
+import fr.pilmil.esquisse.prefs.GestureProfiles
+import fr.pilmil.esquisse.prefs.Handedness
 import fr.pilmil.esquisse.prefs.InputProfile
 import fr.pilmil.esquisse.ui.BrushPopover
 import fr.pilmil.esquisse.ui.ColorPopover
 import fr.pilmil.esquisse.ui.EsquisseColors
+import fr.pilmil.esquisse.ui.EsquisseStationeryTheme
+import fr.pilmil.esquisse.ui.EsquisseStudioTheme
 import fr.pilmil.esquisse.ui.GalleryScreen
+import fr.pilmil.esquisse.ui.SettingsPopover
 import fr.pilmil.esquisse.ui.WelcomeOnboardingScreen
 import java.io.File
 
@@ -134,7 +142,7 @@ internal object PhoneScreenshotFixtures {
     fun GallerySnapshot(french: Boolean) {
         val carnets = sampleCarnets(french)
         CompositionLocalProvider(LocalActivityResultRegistryOwner provides dummyRegistryOwner) {
-            MaterialTheme {
+            EsquisseStationeryTheme {
                 GalleryScreen(
                     carnets = carnets,
                     selectedCarnetId = carnets.first().meta.id,
@@ -163,7 +171,7 @@ internal object PhoneScreenshotFixtures {
 
     @Composable
     fun OnboardingSnapshot() {
-        MaterialTheme {
+        EsquisseStationeryTheme {
             WelcomeOnboardingScreen(
                 inputProfile = InputProfile.FINGER_OR_SIMPLE_STYLUS,
                 onSelectInputProfile = {},
@@ -238,7 +246,7 @@ internal object PhoneScreenshotFixtures {
 
     @Composable
     fun BrushesSnapshot() {
-        MaterialTheme {
+        EsquisseStudioTheme {
             Box(modifier = Modifier.fillMaxSize()) {
                 SketchBackdrop()
                 Box(
@@ -286,7 +294,7 @@ internal object PhoneScreenshotFixtures {
                 ),
             ),
         )
-        MaterialTheme {
+        EsquisseStudioTheme {
             Box(modifier = Modifier.fillMaxSize()) {
                 SketchBackdrop()
                 Box(
@@ -308,6 +316,43 @@ internal object PhoneScreenshotFixtures {
                         onColorPreview = {},
                         onColorCommitted = {},
                         userPalettes = palettes,
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun SettingsSnapshot() {
+        EsquisseStudioTheme {
+            Box(modifier = Modifier.fillMaxSize()) {
+                SketchBackdrop()
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .safeDrawingPadding()
+                        .padding(16.dp),
+                ) {
+                    SettingsPopover(
+                        stylusOnlyMode = false,
+                        palmThresholdMm = GestureArbiter.DEFAULT_PALM_THRESHOLD_MM,
+                        handedness = Handedness.RIGHT_HANDED,
+                        stringPullDp = 0f,
+                        quickShape = true,
+                        gestureProfiles = GestureProfiles.migrated(
+                            0f,
+                            PressureCurve.LINEAR,
+                            stringResource(R.string.ux_f_profile_default_name),
+                        ),
+                        pressureAvailable = true,
+                        onToggleStylusOnly = {},
+                        onPalmThresholdChange = {},
+                        onChangeHandedness = {},
+                        onStringPullChange = {},
+                        onQuickShapeChange = {},
+                        onGestureProfilesChange = {},
+                        onReplayGestures = {},
                     )
                 }
             }

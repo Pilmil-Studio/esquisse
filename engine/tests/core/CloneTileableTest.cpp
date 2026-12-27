@@ -128,7 +128,7 @@ TEST(CloneSourceTest, RefusesUnknownLayersAndCallsDuringAStroke) {
     FxDoc doc(kW, kH);
     const int id = doc.layer(leftHalfPattern(), kW, kH);
     EXPECT_EQ(es_clone_set_source(doc.e(), 10.0f, 10.0f, 4242, 1), ES_ERR_ARGUMENT);
-    EXPECT_EQ(es_clone_set_source(doc.e(), 10.0f, 10.0f, -1, 1), ES_ERR_ARGUMENT);
+    EXPECT_EQ(es_clone_set_source(doc.e(), 10.0f, 10.0f, -2, 1), ES_ERR_ARGUMENT);
 
     es_raw_sample first{50.0f, 50.0f, 0.0, 0.8f, -1.f, 0.f, 0.f};
     ASSERT_EQ(es_stroke_begin(doc.e(), ES_BRUSH_PEN, 8.0f, 0xFF000000u, 1.0f, 1u, kFxIdentity, &first), ES_OK);
@@ -150,6 +150,86 @@ TEST(CloneSourceTest, CanvasOperationDropsTheSourceConsistentlyOnReplay) {
     const FxImage expected = doc.compose();
     doc.restart(false);
     EXPECT_EQ(doc.compose(), expected);
+}
+
+TEST(CloneSourceTest, SupportsActiveLayerCompositeAndSpecificLayerSources) {
+    // Couche 1 : rectangle rouge sur [0..150). Couche 2 (active) : rectangle bleu sur [0..150).
+    FxImage redLeft(static_cast<std::size_t>(kW) * kH * 4u, 0);
+    FxImage blueLeft(static_cast<std::size_t>(kW) * kH * 4u, 0);
+    for (int y = 0; y < kH; ++y) {
+        for (int x = 0; x < kW / 2; ++x) {
+            const std::size_t idx = (static_cast<std::size_t>(y) * kW + x) * 4u;
+            redLeft[idx + 0u] = 220;
+            redLeft[idx + 3u] = 255;
+            blueLeft[idx + 2u] = 220;
+            blueLeft[idx + 3u] = 128;   // alpha 50% pour distinguer composite vs calque actif
+        }
+    }
+
+    // 1) layerId = -1 : calque actif uniquement (bleu, pas rouge).
+    {
+        FxDoc doc(kW, kH);
+        doc.layer(redLeft, kW, kH);
+        doc.layer(blueLeft, kW, kH);
+        ASSERT_EQ(es_clone_set_source(doc.e(), 50.0f, 100.0f, -1, 1), ES_OK);
+        ASSERT_EQ(doc.stroke(ES_BRUSH_CLONE, 0xFF000000u, 220.0f, 240.0f, 100.0f, 14.0f, 11), ES_OK);
+        const FxImage img = doc.compose();
+        // Sur le fond papier clair (~247), le bleu semi-transparent (R petit, B élevé) domine sur le rouge.
+        EXPECT_GT(px(img, 230, 100)[2], px(img, 230, 100)[0] + 20);
+        const FxImage beforeCrash = img;
+        doc.restart(false);
+        EXPECT_EQ(doc.compose(), beforeCrash);
+    }
+
+    // 2) layerId = 0 : composite visible (rouge + bleu -> R > 80 et B > 80 mélangés).
+    {
+        FxDoc doc(kW, kH);
+        const int rId = doc.layer(redLeft, kW, kH);
+        doc.layer(blueLeft, kW, kH);
+        const int targetId = doc.layer(FxImage(static_cast<std::size_t>(kW) * kH * 4u, 0), kW, kH);
+        ASSERT_GT(targetId, rId);
+        ASSERT_EQ(es_clone_set_source(doc.e(), 50.0f, 100.0f, 0, 1), ES_OK);
+        ASSERT_EQ(doc.stroke(ES_BRUSH_CLONE, 0xFF000000u, 220.0f, 240.0f, 100.0f, 14.0f, 12), ES_OK);
+        const FxImage img = doc.compose();
+        // Composite source opaque : le canal rouge du dessous (220) contribue fortement (~110).
+        EXPECT_GT(px(img, 230, 100)[0], 90);
+        EXPECT_GT(px(img, 230, 100)[2], 90);
+        doc.restart(false);
+        EXPECT_EQ(doc.compose(), img);
+    }
+}
+
+TEST(CloneSourceTest, OnlyActivatesForCloneBrushNotOtherBrushes) {
+    FxImage redLeft(static_cast<std::size_t>(kW) * kH * 4u, 0);
+    for (int y = 0; y < kH; ++y) {
+        for (int x = 0; x < kW / 2; ++x) {
+            const std::size_t idx = (static_cast<std::size_t>(y) * kW + x) * 4u;
+            redLeft[idx + 0u] = 240;
+            redLeft[idx + 3u] = 255;
+        }
+    }
+    FxDoc doc(kW, kH);
+    const int srcId = doc.layer(redLeft, kW, kH);
+    doc.layer(FxImage(static_cast<std::size_t>(kW) * kH * 4u, 0), kW, kH);
+    ASSERT_EQ(es_clone_set_source(doc.e(), 50.0f, 100.0f, srcId, 1), ES_OK);
+
+    // Avec un stylo bleu, la source de clonage ne doit PAS détourner le trait.
+    ASSERT_EQ(doc.stroke(ES_BRUSH_MARKER, 0xFF0000FFu, 210.0f, 250.0f, 100.0f, 14.0f, 15), ES_OK);
+    const FxImage img = doc.compose();
+    EXPECT_LT(px(img, 230, 100)[0], 30);
+    EXPECT_GT(px(img, 230, 100)[2], 200);
+}
+
+int changedRows(const FxImage& a, const FxImage& b, int y0, int y1) {
+    int n = 0;
+    for (int y = y0; y < y1; ++y) {
+        for (int x = 0; x < kW; ++x) {
+            for (int c = 0; c < 4; ++c) {
+                n += px(a, x, y)[c] != px(b, x, y)[c] ? 1 : 0;
+            }
+        }
+    }
+    return n;
 }
 
 // --- Aperçu raccordable ----------------------------------------------------------------------------------------------
@@ -194,6 +274,26 @@ TEST(TileablePreviewTest, WrappedStrokeIsReplayedAfterCrashAndUndoRestoresBothSi
     EXPECT_EQ(doc.compose(), blank);
 }
 
+TEST(TileablePreviewTest, SeparateXAndYWrappingModes) {
+    // Mode 0 = désactivé, 1 = X+Y, 2 = X seul, 3 = Y seul. Argument invalide refusé.
+    FxDoc doc(kW, kH);
+    EXPECT_EQ(es_set_tileable_preview(doc.e(), -1), ES_ERR_ARGUMENT);
+    EXPECT_EQ(es_set_tileable_preview(doc.e(), 4), ES_ERR_ARGUMENT);
+    for (int mode = 0; mode <= 3; ++mode) {
+        EXPECT_EQ(es_set_tileable_preview(doc.e(), mode), ES_OK);
+    }
+
+    // Contrôle que le rejeu après arrêt brutal reste déterministe dans les modes 2 (X) et 3 (Y).
+    for (const int mode : {2, 3}) {
+        FxDoc d(kW, kH);
+        EXPECT_EQ(es_set_tileable_preview(d.e(), mode), ES_OK);
+        EXPECT_EQ(d.stroke(ES_BRUSH_MARKER, 0xFFFF0000u, 2.0f, 12.0f, 2.0f, 18.0f, 21u + mode), ES_OK);
+        const FxImage expected = d.compose();
+        d.restart(false);
+        EXPECT_EQ(d.compose(), expected);
+    }
+}
+
 // --- Pointes bitmap : bornes d'enregistrement ---------------------------------------------------------------------
 
 TEST(BitmapTipTest, RegistrationBoundsAreEnforced) {
@@ -212,40 +312,14 @@ TEST(BitmapTipTest, RegistrationBoundsAreEnforced) {
     EXPECT_EQ(es_brush_tip_register(doc.e(), 2, nullptr, 16, 16), ES_ERR_ARGUMENT);
 }
 
-// Pointe en croix, 33 x 33.
-std::vector<std::uint8_t> crossTip() {
-    std::vector<std::uint8_t> a(33u * 33u, 0);
-    for (int i = 0; i < 33; ++i) {
-        for (int t = -2; t <= 2; ++t) {
-            a[static_cast<std::size_t>(i) * 33u + static_cast<std::size_t>(16 + t)] = 255;
-            a[static_cast<std::size_t>(16 + t) * 33u + static_cast<std::size_t>(i)] = 255;
-        }
-    }
-    return a;
-}
-
-es_brush_dynamics tipDynamics(int tipId) {
-    es_brush_dynamics d{};
-    d.struct_size = sizeof(d);
-    d.spacing_ratio = -1.0f;
-    d.angle_jitter = -1.0f;
-    d.dwell_boost = -1.0f;
-    d.grain_anchor = -1;
-    d.dual_tip_shape = -1;
-    d.dual_tip_scale = 1.0f;
-    d.pressure_gamma = 1.0f;
-    d.bitmap_tip_id = tipId;
-    return d;
-}
-
 TEST(BitmapTipTest, TipShapesTheStrokeAndAnUnknownIdFallsBackToTheRoundTip) {
-    const std::vector<std::uint8_t> tip = crossTip();
+    const std::vector<std::uint8_t> tip = fxCrossTip();
     auto paint = [&](int tipId, bool registerTip) {
         FxDoc doc(kW, kH);
         if (registerTip) {
             EXPECT_EQ(es_brush_tip_register(doc.e(), 3, tip.data(), 33, 33), ES_OK);
         }
-        const es_brush_dynamics dyn = tipDynamics(tipId);
+        const es_brush_dynamics dyn = fxTipDynamics(tipId);
         EXPECT_EQ(doc.stroke(ES_BRUSH_MARKER, 0xFF303030u, 60.0f, 220.0f, 100.0f, 24.0f, 9, 0.0, 1.0f, nullptr, 0.0f,
                              &dyn), ES_OK);
         return doc.compose();
@@ -258,16 +332,111 @@ TEST(BitmapTipTest, TipShapesTheStrokeAndAnUnknownIdFallsBackToTheRoundTip) {
 }
 
 TEST(BitmapTipTest, ReplayNeedsTheTipRegisteredBeforeOpeningAndThenMatches) {
-    const std::vector<std::uint8_t> tip = crossTip();
+    const std::vector<std::uint8_t> tip = fxCrossTip();
     FxDoc doc(kW, kH);
     doc.beforeOpen = [&](es_engine* e) { EXPECT_EQ(es_brush_tip_register(e, 3, tip.data(), 33, 33), ES_OK); };
     doc.restart(true);   // ré-ouvre avec la pointe déjà enregistrée
-    const es_brush_dynamics dyn = tipDynamics(3);
+    const es_brush_dynamics dyn = fxTipDynamics(3);
     ASSERT_EQ(doc.stroke(ES_BRUSH_MARKER, 0xFF303030u, 60.0f, 220.0f, 100.0f, 24.0f, 9, 0.0, 1.0f, nullptr, 0.0f, &dyn),
               ES_OK);
     const FxImage expected = doc.compose();
     doc.restart(false);
     EXPECT_EQ(doc.compose(), expected);
+}
+
+// --- Pointes bitmap dans les moteurs temporaires (reprise, frise, timelapse, retrait sélectif) ----------------------
+
+constexpr int kTipId = 3;
+
+int tipStroke(FxDoc& doc, std::uint32_t color, float x0, float x1, float y, std::uint64_t seed) {
+    const es_brush_dynamics dyn = fxTipDynamics(kTipId);
+    return doc.stroke(ES_BRUSH_MARKER, color, x0, x1, y, 24.0f, seed, 0.0, 1.0f, nullptr, 0.0f, &dyn);
+}
+
+void registerCross(es_engine* e) {
+    const std::vector<std::uint8_t> tip = fxCrossTip();
+    EXPECT_EQ(es_brush_tip_register(e, kTipId, tip.data(), 33, 33), ES_OK);
+}
+
+FxImage preview(FxDoc& doc, int step) {
+    FxImage out(static_cast<std::size_t>(kW) * kW * 4u);
+    int w = 0, h = 0;
+    EXPECT_EQ(es_history_preview(doc.e(), step, kW, out.data(), &w, &h), ES_OK);
+    out.resize(static_cast<std::size_t>(w) * h * 4u);
+    return out;
+}
+
+FxImage thumbnail(FxDoc& doc) {
+    FxImage out(static_cast<std::size_t>(kW) * kW * 4u);
+    int w = 0, h = 0;
+    EXPECT_EQ(es_render_thumbnail(doc.e(), kW, out.data(), &w, &h), ES_OK);
+    out.resize(static_cast<std::size_t>(w) * h * 4u);
+    return out;
+}
+
+// Ordre de l'appli Android : pointe enregistrée, document ouvert, puis rendu initialisé (le journal y est rejoué).
+TEST(BitmapTipTest, CrashRecoveryKeepsTheTipWhenRegisteredBeforeOpenAndGlInit) {
+    FxDoc doc(kW, kH);
+    registerCross(doc.e());
+    ASSERT_EQ(tipStroke(doc, 0xFF303030u, 60.0f, 220.0f, 100.0f, 9), ES_OK);
+    const FxImage expected = doc.compose();
+    doc.stop(false);   // arrêt brutal
+
+    es_config cfg{};
+    cfg.budget_bytes = 32u * 1024u * 1024u;
+    cfg.canvas_w = kW;
+    cfg.canvas_h = kH;
+    cfg.dp_per_px = 1.5f;
+    CpuRenderBackend backend;
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_NE(e, nullptr);
+    registerCross(e);
+    backend.clearBitmapTips();   // rendu neuf : seul le registre du moteur peut les rendre à glInit
+    ASSERT_EQ(es_doc_open(e, doc.path().c_str()), ES_OK);
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+    ASSERT_EQ(es_set_present_options(e, 0xFFF7F4EEu, 0.0f, 0, ES_GRID_NONE, 64.0f, 0u), ES_OK);
+    FxImage recovered(static_cast<std::size_t>(kW) * kH * 4u);
+    EXPECT_EQ(es_export_band(e, 1.0f, 0, kH, recovered.data()), ES_OK);
+    EXPECT_EQ(recovered, expected);
+    EXPECT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
+}
+
+TEST(BitmapTipTest, SelectiveUndoReplaysTheOtherStrokesWithTheirTip) {
+    auto paint = [](bool withMiddle) {
+        FxDoc doc(kW, kH);
+        registerCross(doc.e());
+        EXPECT_EQ(tipStroke(doc, 0xFF303030u, 60.0f, 220.0f, 90.0f, 9), ES_OK);
+        if (withMiddle) {
+            EXPECT_EQ(doc.stroke(ES_BRUSH_MARKER, 0xFFC02020u, 80.0f, 200.0f, 100.0f, 20.0f, 10), ES_OK);
+        }
+        EXPECT_EQ(tipStroke(doc, 0xFF2040D0u, 70.0f, 210.0f, 115.0f, 11), ES_OK);
+        if (withMiddle) {
+            EXPECT_EQ(es_history_selective_undo(doc.e(), 2), ES_OK);
+        }
+        return doc.compose();
+    };
+    EXPECT_EQ(paint(true), paint(false));
+}
+
+TEST(BitmapTipTest, HistoryPreviewAndTimelapseUseTheTip) {
+    FxDoc doc(kW, kH);
+    ASSERT_EQ(doc.stroke(ES_BRUSH_MARKER, 0xFFC02020u, 80.0f, 200.0f, 40.0f, 12.0f, 10), ES_OK);
+    (void)preview(doc, 1);   // moteur d'aperçu déjà construit : la pointe enregistrée ensuite doit l'atteindre
+    registerCross(doc.e());
+    ASSERT_EQ(tipStroke(doc, 0xFF303030u, 60.0f, 220.0f, 120.0f, 9), ES_OK);
+    const FxImage expected = thumbnail(doc);
+    EXPECT_EQ(preview(doc, 2), expected);
+
+    ASSERT_EQ(es_timelapse_open(doc.e(), kW, 2), ES_OK);
+    FxImage frame(static_cast<std::size_t>(kW) * kW * 4u);
+    FxImage last;
+    int w = 0, h = 0;
+    while (es_timelapse_next(doc.e(), frame.data(), &w, &h) == 1) {
+        last.assign(frame.begin(), frame.begin() + static_cast<std::ptrdiff_t>(w) * h * 4);
+    }
+    es_timelapse_close(doc.e());
+    EXPECT_EQ(last, expected);
 }
 
 } // namespace

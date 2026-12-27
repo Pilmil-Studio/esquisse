@@ -1,17 +1,30 @@
 package fr.pilmil.esquisse.atelier
 
+import android.content.Context
+import android.net.Uri
 import fr.pilmil.esquisse.backup.JournalArchiveReader
 import fr.pilmil.esquisse.engine.DeviceClass
 import fr.pilmil.esquisse.engine.DeviceProfile
 import fr.pilmil.esquisse.engine.EsquisseConstants
+import fr.pilmil.esquisse.engine.EsquisseEngine
 import fr.pilmil.esquisse.engine.EsquisseFiles
+import fr.pilmil.esquisse.engine.ImportedPaper
 import fr.pilmil.esquisse.engine.MemoryBudgetResult
 import fr.pilmil.esquisse.engine.MemoryBudget
+import fr.pilmil.esquisse.export.HeadlessPageWriter
+import fr.pilmil.esquisse.export.HeadlessSheetBands
+import fr.pilmil.esquisse.export.PdfNotebookImporter
 import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.library.LibraryRepository
+import fr.pilmil.esquisse.library.PdfCarnetImport
+import fr.pilmil.esquisse.library.PdfCarnetImporter
+import fr.pilmil.esquisse.library.PdfImportMemory
 import fr.pilmil.esquisse.library.SheetOrganizer
 import fr.pilmil.esquisse.library.VariantNode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.InputStream
@@ -34,6 +47,9 @@ class SheetOps(
     fun capabilities(deviceClass: DeviceClass = DeviceProfile.sessionClass()): AtelierCapabilities =
         AtelierCapabilities.of(deviceClass, budget)
 
+    /** [capabilities] tenu à jour pendant la première session, quand la classe de l'appareil se précise. */
+    fun capabilitiesFlow(): Flow<AtelierCapabilities> = AtelierCapabilities.flow(flowOf(budget))
+
     suspend fun importDocument(carnetId: String, src: File, title: String): ImportOutcome = withContext(Dispatchers.IO) {
         val sheet = repository.createFeuillet(carnetId, title) ?: return@withContext ImportOutcome(null, EsquisseConstants.ES_ERR_STATE, "")
         val warnings = StringBuilder()
@@ -44,8 +60,51 @@ class SheetOps(
             return@withContext ImportOutcome(null, if (rc == EsquisseConstants.ES_OK) EsquisseConstants.ES_ERR_UNSUPPORTED else rc, warnings.toString())
         }
         val sized = repository.updateFeuilletSize(carnetId, sheet.meta.id, size.first, size.second) ?: sheet.meta
-        val meta = repository.markImportedBase(carnetId, sheet.meta.id) ?: sized
+        val based = repository.markImportedBase(carnetId, sheet.meta.id) ?: sized
+        val paper = if (src.extension.equals("ora", ignoreCase = true)) readImportedPaper(sheet.dir, size) else null
+        val meta = paper?.let { repository.applyImportedPaper(carnetId, sheet.meta.id, it) } ?: based
         ImportOutcome(sheet.copy(meta = meta), EsquisseConstants.ES_OK, warnings.toString())
+    }
+
+    /** Un papier illisible n'empêche pas l'import : le feuillet garde le papier par défaut. */
+    private fun readImportedPaper(dir: File, size: Pair<Int, Int>): ImportedPaper? = runCatching {
+        val e = EsquisseEngine(HeadlessSheetBands.HEADLESS_BUDGET, size.first, size.second, 1f, headless = true)
+        try {
+            if (!e.isCreated || e.docOpen(dir.absolutePath) != EsquisseConstants.ES_OK) return@runCatching null
+            e.docImportedPaper().also { e.docClose() }
+        } finally {
+            e.destroy()
+        }
+    }.getOrNull()
+
+    /**
+     * Importe un PDF, une page par feuillet : la page est sur le calque du bas, un calque vide au-dessus reçoit les
+     * annotations. Une seule page est en mémoire à la fois.
+     *
+     * Annuler (par [isCancelled] ou en annulant la coroutine) ou échouer retire les pages déjà écrites. Un document de plus
+     * de `PdfImportOptions.DEFAULT_MAX_PAGES` pages s'importe par tranches : rappeler avec [PdfCarnetImport.carnetId] et
+     * [PdfCarnetImport.nextPage].
+     *
+     * @param carnetId carnet à compléter ; null pour en créer un nommé [title].
+     * @param onProgress pages écrites et pages de la tranche, sur un thread de travail.
+     */
+    suspend fun importPdf(
+        context: Context,
+        uri: Uri,
+        title: String,
+        carnetId: String? = null,
+        firstPage: Int = 0,
+        isCancelled: () -> Boolean = { false },
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): PdfCarnetImport = withContext(Dispatchers.IO) {
+        val options = PdfImportMemory.options(budget, firstPage)
+        PdfCarnetImporter(repository).run(carnetId, title, HeadlessPageWriter()) { sink ->
+            PdfNotebookImporter().importFromUri(
+                context, uri, sink, options,
+                isCancelled = { !isActive || isCancelled() },
+                onProgress = { page, count -> onProgress(page + 1, count) },
+            )
+        }
     }
 
     /**

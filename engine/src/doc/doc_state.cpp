@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cmath>
+#include <cstring>
 #include <fcntl.h>
 #include <unistd.h>
 #include <unordered_map>
@@ -66,7 +68,9 @@ bool needsAdjustFullVersion(const DocState& state) noexcept {
            std::any_of(state.layers.begin(), state.layers.end(),
                        [](const LayerState& l) { return l.has_adjust && l.adjust.hasExtendedFields(); }) ||
            std::any_of(state.undo_history.begin(), state.undo_history.end(),
-                       [](const UndoEntryIndex& e) { return e.has_canvas_resize; });
+                       [](const UndoEntryIndex& e) { return e.has_canvas_resize || !e.canvas_text_metas.empty(); }) ||
+           std::any_of(state.wet_tiles.begin(), state.wet_tiles.end(),
+                       [](const WetTileEntry& w) { return w.has_timestamp; });
 }
 
 constexpr std::size_t kWetTileEntrySerializedBytes = 8 + 4 + 4 + 8;
@@ -342,6 +346,58 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
             }
         }
         detail::appendU32Le(buf, state.next_layer_id);
+
+        const bool hasTextMetas = std::any_of(state.undo_history.begin(), state.undo_history.end(),
+                                              [](const UndoEntryIndex& e) { return !e.canvas_text_metas.empty(); });
+        const std::size_t wetCount = std::min(state.wet_tiles.size(), kMaxPersistedWetTiles);
+        const bool hasWetTimestamps = std::any_of(state.wet_tiles.begin(),
+                                                  state.wet_tiles.begin() + static_cast<std::ptrdiff_t>(wetCount),
+                                                  [](const WetTileEntry& w) { return w.has_timestamp; });
+        if (hasTextMetas || hasWetTimestamps) {
+            const std::uint8_t tailFlags = (hasTextMetas ? 1u : 0u) | (hasWetTimestamps ? 2u : 0u);
+            detail::appendU8(buf, tailFlags);
+            if (hasTextMetas) {
+                std::uint32_t entryCount = 0;
+                for (const auto& entry : state.undo_history) {
+                    if (!entry.canvas_text_metas.empty()) {
+                        ++entryCount;
+                    }
+                }
+                detail::appendU32Le(buf, entryCount);
+                for (std::size_t idx = 0; idx < state.undo_history.size(); ++idx) {
+                    const auto& metas = state.undo_history[idx].canvas_text_metas;
+                    if (metas.empty()) {
+                        continue;
+                    }
+                    detail::appendU32Le(buf, static_cast<std::uint32_t>(idx));
+                    detail::appendU32Le(buf, static_cast<std::uint32_t>(metas.size()));
+                    for (const auto& [layerId, tm] : metas) {
+                        detail::appendU32Le(buf, layerId);
+                        detail::appendF32Le(buf, tm.x);
+                        detail::appendF32Le(buf, tm.y);
+                        detail::appendF32Le(buf, tm.font_px);
+                        detail::appendF32Le(buf, tm.angle_deg);
+                        detail::appendU32Le(buf, tm.argb);
+                        detail::appendU32Le(buf, static_cast<std::uint32_t>(tm.align));
+                        detail::appendU32Le(buf, static_cast<std::uint32_t>(tm.font_id.size()));
+                        buf.insert(buf.end(), tm.font_id.begin(), tm.font_id.end());
+                        detail::appendU32Le(buf, static_cast<std::uint32_t>(tm.utf8_text.size()));
+                        buf.insert(buf.end(), tm.utf8_text.begin(), tm.utf8_text.end());
+                    }
+                }
+            }
+            if (hasWetTimestamps) {
+                for (std::size_t i = 0; i < wetCount; ++i) {
+                    const auto& wt = state.wet_tiles[i];
+                    detail::appendU8(buf, wt.has_timestamp ? 1u : 0u);
+                    if (wt.has_timestamp) {
+                        std::uint64_t bits = 0;
+                        std::memcpy(&bits, &wt.deposited_ms, sizeof(bits));
+                        detail::appendU64Le(buf, bits);
+                    }
+                }
+            }
+        }
     }
 
     const std::uint32_t crc = crc32(buf.data(), buf.size());
@@ -607,6 +663,70 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
         }
         if (!cursor.readU32Le(parsed.next_layer_id)) {
             return DocStatus::Corrupted;
+        }
+        if (cursor.remaining() > 0) {
+            std::uint8_t tailFlags = 0;
+            if (!cursor.readU8(tailFlags) || tailFlags == 0u || (tailFlags & ~0x03u) != 0u) {
+                return DocStatus::Corrupted;
+            }
+            if ((tailFlags & 1u) != 0u) {
+                std::uint32_t entryCount = 0;
+                if (!cursor.readU32Le(entryCount) || entryCount > parsed.undo_history.size()) {
+                    return DocStatus::Corrupted;
+                }
+                for (std::uint32_t e = 0; e < entryCount; ++e) {
+                    std::uint32_t undoIdx = 0;
+                    std::uint32_t metaCount = 0;
+                    if (!cursor.readU32Le(undoIdx) || undoIdx >= parsed.undo_history.size() ||
+                        !cursor.readU32Le(metaCount) || metaCount > cursor.remaining() / 28u) {
+                        return DocStatus::Corrupted;
+                    }
+                    auto& dst = parsed.undo_history[undoIdx].canvas_text_metas;
+                    dst.resize(metaCount);
+                    for (std::uint32_t m = 0; m < metaCount; ++m) {
+                        std::uint32_t rawAlign = 0, fontLen = 0, textLen = 0;
+                        auto& [lid, tm] = dst[m];
+                        if (!cursor.readU32Le(lid) ||
+                            !cursor.readF32Le(tm.x) || !cursor.readF32Le(tm.y) ||
+                            !cursor.readF32Le(tm.font_px) || !cursor.readF32Le(tm.angle_deg) ||
+                            !cursor.readU32Le(tm.argb) || !cursor.readU32Le(rawAlign) ||
+                            !cursor.readU32Le(fontLen) || cursor.remaining() < fontLen) {
+                            return DocStatus::Corrupted;
+                        }
+                        tm.align = static_cast<std::int32_t>(rawAlign);
+                        tm.font_id.resize(fontLen);
+                        if (fontLen > 0 && !cursor.readBytes(&tm.font_id[0], fontLen)) {
+                            return DocStatus::Corrupted;
+                        }
+                        if (!cursor.readU32Le(textLen) || cursor.remaining() < textLen) {
+                            return DocStatus::Corrupted;
+                        }
+                        tm.utf8_text.resize(textLen);
+                        if (textLen > 0 && !cursor.readBytes(&tm.utf8_text[0], textLen)) {
+                            return DocStatus::Corrupted;
+                        }
+                    }
+                }
+            }
+            if ((tailFlags & 2u) != 0u) {
+                for (auto& wt : parsed.wet_tiles) {
+                    std::uint8_t hasTs = 0;
+                    if (!cursor.readU8(hasTs) || hasTs > 1u) {
+                        return DocStatus::Corrupted;
+                    }
+                    wt.has_timestamp = (hasTs != 0u);
+                    if (wt.has_timestamp) {
+                        std::uint64_t bits = 0;
+                        if (!cursor.readU64Le(bits)) {
+                            return DocStatus::Corrupted;
+                        }
+                        std::memcpy(&wt.deposited_ms, &bits, sizeof(bits));
+                        if (!std::isfinite(wt.deposited_ms)) {
+                            return DocStatus::Corrupted;
+                        }
+                    }
+                }
+            }
         }
     }
 

@@ -1,0 +1,25 @@
+<resources>
+    <string name="ux_masques_title">Laagmasker</string>
+    <string name="ux_masques_add_reveal">Masker toevoegen (alles tonen)</string>
+    <string name="ux_masques_add_hide">Masker toevoegen (alles verbergen)</string>
+    <string name="ux_masques_add_selection">Masker uit selectie</string>
+    <string name="ux_masques_edit_pixels">Pixels bewerken</string>
+    <string name="ux_masques_edit_mask">Masker bewerken</string>
+    <string name="ux_masques_enabled">Masker aan</string>
+    <string name="ux_masques_invert">Masker omkeren</string>
+    <string name="ux_masques_apply">Masker toepassen</string>
+    <string name="ux_masques_apply_unavailable_group">Voeg de groep eerst samen om het masker toe te passen.</string>
+    <string name="ux_masques_merge_applies">Samenvoegen past maskers toe.</string>
+    <string name="ux_masques_hint">Zwart verbergt, wit toont. De gum toont.</string>
+    <string name="ux_masques_thumb_mask">Masker van %1$s</string>
+    <string name="ux_masques_state_editing">in bewerking</string>
+    <string name="ux_masques_state_off">uit</string>
+    <string name="ux_masques_need_selection">Selecteer eerst een gebied of kies een ander soort masker.</string>
+    <string name="ux_masques_already">Dit item heeft al een masker.</string>
+    <string name="ux_masques_fb_added">Masker toegevoegd</string>
+    <string name="ux_masques_fb_inverted">Masker omgekeerd</string>
+    <string name="ux_masques_fb_enabled">Masker ingeschakeld</string>
+    <string name="ux_masques_fb_disabled">Masker uitgeschakeld</string>
+    <string name="ux_masques_fb_applied">Masker op de pixels toegepast</string>
+    <string name="ux_masques_fb_removed">Masker verwijderd</string>
+</resources>

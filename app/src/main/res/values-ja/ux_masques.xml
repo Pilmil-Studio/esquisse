@@ -1,0 +1,25 @@
+<resources>
+    <string name="ux_masques_title">レイヤーマスク</string>
+    <string name="ux_masques_add_reveal">マスクを追加（すべて表示）</string>
+    <string name="ux_masques_add_hide">マスクを追加（すべて隠す）</string>
+    <string name="ux_masques_add_selection">選択範囲からマスク</string>
+    <string name="ux_masques_edit_pixels">画素を編集</string>
+    <string name="ux_masques_edit_mask">マスクを編集</string>
+    <string name="ux_masques_enabled">マスク有効</string>
+    <string name="ux_masques_invert">マスクを反転</string>
+    <string name="ux_masques_apply">マスクを適用</string>
+    <string name="ux_masques_apply_unavailable_group">マスクを適用するには、先にグループを統合してください。</string>
+    <string name="ux_masques_merge_applies">結合するとマスクが適用されます。</string>
+    <string name="ux_masques_hint">黒は隠し、白は表示します。消しゴムは表示します。</string>
+    <string name="ux_masques_thumb_mask">%1$sのマスク</string>
+    <string name="ux_masques_state_editing">編集中</string>
+    <string name="ux_masques_state_off">無効</string>
+    <string name="ux_masques_need_selection">先に範囲を選択するか、別の種類のマスクを選んでください。</string>
+    <string name="ux_masques_already">この項目にはすでにマスクがあります。</string>
+    <string name="ux_masques_fb_added">マスクを追加しました</string>
+    <string name="ux_masques_fb_inverted">マスクを反転しました</string>
+    <string name="ux_masques_fb_enabled">マスクを有効にしました</string>
+    <string name="ux_masques_fb_disabled">マスクを無効にしました</string>
+    <string name="ux_masques_fb_applied">マスクを画素に適用しました</string>
+    <string name="ux_masques_fb_removed">マスクを削除しました</string>
+</resources>

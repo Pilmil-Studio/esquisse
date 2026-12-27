@@ -353,7 +353,8 @@ private val Context.esquisseDataStore: DataStore<Preferences> by preferencesData
 )
 
 class UserPreferencesStore(context: Context) {
-    private val dataStore = context.applicationContext.esquisseDataStore
+    private val appContext = context.applicationContext
+    private val dataStore = appContext.esquisseDataStore
 
     val preferencesFlow: Flow<UserPrefsData> = dataStore.data.map { prefs ->
         val hand = when (prefs[KEY_HANDEDNESS]) {
@@ -397,12 +398,12 @@ class UserPreferencesStore(context: Context) {
             seenTips = prefs[KEY_SEEN_TIPS]?.split(',')?.filter { it.isNotBlank() }?.toSet().orEmpty(),
             quickGestures = QuickGesture.decode(prefs[KEY_QUICK_GESTURES]),
             quickMenuTipEnabled = prefs[KEY_QUICK_MENU_TIP_ENABLED] ?: true,
-            gestureProfiles = GestureProfiles.decode(prefs[KEY_GESTURE_PROFILES], stabilization, curve, defaultProfileName),
+            gestureProfiles = GestureProfiles.decode(prefs[KEY_GESTURE_PROFILES], stabilization, curve, defaultProfileName()),
         )
     }
 
-    private val defaultProfileName: String =
-        context.applicationContext.getString(R.string.ux_f_profile_default_name)
+    private fun defaultProfileName(): String =
+        AppLocaleManager.wrapContext(appContext).getString(R.string.ux_f_profile_default_name)
 
     private fun readLegacyCurve(prefs: Preferences): PressureCurve = PressureCurve.of(
         x = prefs[KEY_PRESSURE_CURVE_X] ?: PressureCurve.LINEAR.x,
@@ -422,7 +423,7 @@ class UserPreferencesStore(context: Context) {
         prefs[KEY_GESTURE_PROFILES],
         (prefs[KEY_STABILIZATION_PCT] ?: UserPrefsData.DEFAULT_STABILIZATION_PCT).coerceIn(0f, 100f),
         readLegacyCurve(prefs),
-        defaultProfileName,
+        defaultProfileName(),
     )
 
     /**

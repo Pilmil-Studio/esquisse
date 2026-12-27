@@ -22,6 +22,7 @@ import fr.pilmil.esquisse.engine.EngineNode
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.engine.EsquisseEngine
 import fr.pilmil.esquisse.engine.HistoryMarker
+import fr.pilmil.esquisse.engine.ImportedPaper
 import fr.pilmil.esquisse.engine.RamTier
 import fr.pilmil.esquisse.export.BandSource
 import fr.pilmil.esquisse.export.ExportPaper
@@ -41,6 +42,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -182,7 +185,7 @@ class AtelierController(
 
     /**
      * Transmet au moteur les limites du palier de l'appareil ; sans cet appel, il garde celles du palier 2 Go.
-     * Rappelé avant chaque création : la classe de l'appareil peut n'être connue qu'après l'ouverture.
+     * Rappelé avant chaque création, et par [followDeviceClass] quand la classe n'est connue qu'après l'ouverture.
      */
     private fun applyLimits(e: EsquisseEngine) {
         val capacity = DeviceProfile.sessionCapacity(context)
@@ -190,6 +193,15 @@ class AtelierController(
         postMain {
             maxGroupDepth = capacity.maxGroupDepth
             maxLayers = capacity.maxLayers
+        }
+    }
+
+    /** Premier lancement : les plafonds du palier réel remplacent les valeurs prudentes dès la fin du classement. */
+    private fun followDeviceClass() {
+        if (DeviceProfile.resolvedClass() != null) return
+        ioScope.launch {
+            DeviceProfile.resolvedClassFlow.filterNotNull().first()
+            view.runOnEngine { applyLimits(it) }
         }
     }
 
@@ -213,6 +225,7 @@ class AtelierController(
         quickShape = quick
         stabilizationPct = stabilization
         view.mirror = initial.mirror
+        view.applyGridSnap(initial.toGridSnap())
         val setup: (EsquisseEngine) -> Unit = { e ->
             applyLimits(e)
             applyTo(e)
@@ -220,13 +233,31 @@ class AtelierController(
         }
         view.engineSetup = setup
         view.runOnEngine(redraw = true, block = setup)
+        followDeviceClass()
         refreshLayers()
     }
 
     fun applyDisplay(options: DisplayOptions) {
         display = options
         view.mirror = options.mirror
+        view.applyGridSnap(options.toGridSnap())
         view.runOnEngine(redraw = true) { applyTo(it) }
+    }
+
+    /** Active ou coupe l'aimantation ; renvoie les options à garder par l'écran, qui les possède. */
+    fun setGridSnap(enabled: Boolean): DisplayOptions {
+        val next = display.copy(gridSnap = enabled)
+        display = next
+        view.applyGridSnap(next.toGridSnap())
+        return next
+    }
+
+    /** Papier du fichier ORA d'où vient ce feuillet, ou null (déjà repris dans sa fiche à l'importation). */
+    fun readImportedPaper(onResult: (ImportedPaper?) -> Unit) {
+        view.runOnEngine { e ->
+            val paper = e.docImportedPaper()
+            postMain { onResult(paper) }
+        }
     }
 
     private val repo by lazy { LibraryRepository(context.filesDir) }
@@ -447,12 +478,43 @@ class AtelierController(
         }
     }
 
+    /**
+     * Fixe l'opacité d'un calque ou d'un groupe, en une étape d'annulation. Termine l'aperçu de
+     * [previewLayerOpacity] ; une valeur inchangée le retire sans créer d'étape.
+     */
     fun setLayerOpacity(id: Int, opacity: Float) {
+        pendingOpacity.set(null)
         layerOp { e ->
-            val node = e.nodes().firstOrNull { it.id == id } ?: return@layerOp EsquisseConstants.ES_ERR_ARGUMENT
-            if (node.opacity == opacity) return@layerOp EsquisseConstants.ES_OK
-            e.layerSetProps(id, opacity, node.blendMode, node.visible, node.alphaLock, node.clip)
+            val node = e.nodes().firstOrNull { it.id == id }
+            val rc = when {
+                node == null -> EsquisseConstants.ES_ERR_ARGUMENT
+                node.opacity == opacity -> EsquisseConstants.ES_OK
+                else -> e.layerSetProps(id, opacity, node.blendMode, node.visible, node.alphaLock, node.clip)
+            }
+            if (rc < 0 || node?.opacity == opacity) e.layerClearOpacityPreview()
+            rc
         }
+    }
+
+    private class OpacityRequest(val id: Int, val opacity: Float)
+
+    private val pendingOpacity = AtomicReference<OpacityRequest?>(null)
+
+    /**
+     * Montre une opacité pendant que le doigt glisse, sans rien écrire dans l'historique : seule la dernière valeur
+     * demandée est rendue. Le geste se termine par [setLayerOpacity] ou par [cancelLayerOpacityPreview].
+     */
+    fun previewLayerOpacity(id: Int, opacity: Float) {
+        pendingOpacity.set(OpacityRequest(id, opacity.coerceIn(0f, 1f)))
+        view.runOnEngine(redraw = true) { e ->
+            pendingOpacity.getAndSet(null)?.let { e.layerSetOpacityPreview(it.id, it.opacity) }
+        }
+    }
+
+    /** Geste abandonné ou panneau fermé : le calque reprend son opacité enregistrée. */
+    fun cancelLayerOpacityPreview() {
+        pendingOpacity.set(null)
+        view.runOnEngine(redraw = true) { it.layerClearOpacityPreview() }
     }
 
     fun renameLayer(id: Int, name: String) {
@@ -913,9 +975,10 @@ class AtelierController(
 
     fun liquifyStroke(mode: Int, radiusPx: Float, strength: Float, xy: FloatArray, nPoints: Int) {
         if (refuseIfLocked()) return
-        layerOp { it.liquifyStroke(mode, radiusPx, strength, xy, nPoints) }
+        studio.liquifyStroke(mode, radiusPx, strength, xy, nPoints)
     }
 
+    /** [fontAssetName] : police livrée ou identifiant d'une police importée (voir `FontCatalog`). */
     fun renderText(
         fontAssetName: String,
         text: String,
@@ -927,18 +990,15 @@ class AtelierController(
         angleDeg: Float,
         newLayer: Boolean,
     ) {
-        val ttf = runCatching { context.assets.open("fonts/$fontAssetName").use { it.readBytes() } }.getOrNull()
-        if (ttf == null) {
-            postMain { report(EsquisseConstants.ES_ERR_IO) }
-            return
-        }
         val activeId = activeLayerId
-        layerOp { e ->
-            if (newLayer) {
-                val newId = addLayerAbove(e, activeId)
-                if (newId < 0) return@layerOp newId
+        studio.withFontBytes(fontAssetName) { ttf ->
+            layerOp { e ->
+                if (newLayer) {
+                    val newId = addLayerAbove(e, activeId)
+                    if (newId < 0) return@layerOp newId
+                }
+                e.renderText(ttf, text, x, y, fontPx, argb, align, angleDeg)
             }
-            e.renderText(ttf, text, x, y, fontPx, argb, align, angleDeg)
         }
     }
 

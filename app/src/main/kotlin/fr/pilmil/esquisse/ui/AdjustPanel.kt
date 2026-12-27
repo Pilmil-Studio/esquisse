@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -273,7 +274,10 @@ private fun SwatchRow(selected: Int, onPick: (Int) -> Unit) {
                     .heightIn(min = 48.dp)
                     .weight(1f)
                     .clickable(role = Role.Button) { onPick(argb) }
-                    .semantics { contentDescription = hex },
+                    .semantics {
+                        contentDescription = hex
+                        this.selected = argb == selected
+                    },
             ) {
                 Box(
                     Modifier
@@ -282,7 +286,7 @@ private fun SwatchRow(selected: Int, onPick: (Int) -> Unit) {
                         .background(Color(argb))
                         .border(
                             width = if (argb == selected) 2.dp else 1.dp,
-                            color = if (argb == selected) EsquisseColors.StudioAccent else EsquisseColors.StudioBorder,
+                            color = if (argb == selected) EsquisseColors.StudioAccent else EsquisseColors.StudioOutline,
                             shape = RoundedCornerShape(6.dp),
                         ),
                 )

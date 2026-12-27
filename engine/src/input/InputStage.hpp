@@ -120,6 +120,20 @@ struct InputProfile {
     static InputProfile fromStabilization(float amount) noexcept;
 };
 
+/// Grilles d'affichage reconnues par l'aimantation (mêmes valeurs que ES_GRID_* et GridType).
+enum class GridSnapType : int { None = 0, Dots = 1, Squares = 2, Isometric = 3, Thirds = 4 };
+
+/// Aimantation passive à la grille : la direction du trait se verrouille au départ sur un axe de la grille (horizontale
+/// ou verticale ; ±30° ou 90° en isométrique), et le trait se cale sur la ligne de grille la plus proche.
+struct GridSnapConfig {
+    bool enabled = false;
+    GridSnapType gridType = GridSnapType::None;
+    float spacingPx = 64.0f;    // pixels de toile ; ignoré pour les tiers
+    // Taille de la toile, utile aux tiers seulement. Nulle : direction verrouillée, sans calage sur une ligne.
+    float canvasW = 0.0f;
+    float canvasH = 0.0f;
+};
+
 class InputStage {
 public:
     // Issue du dernier add() : sert au banc de diagnostic (pourquoi un point n'a pas été émis).
@@ -151,16 +165,20 @@ public:
     /// Dernière position brute connue en coordonnées de toile.
     void lastRawCanvas(float& outX, float& outY) const noexcept;
 
-    bool hasPendingFirst() const noexcept { return hasPendingFirst_; }
+    bool hasPendingFirst() const noexcept { return hasPendingFirst_ || heldCount_ > 0; }
     // Point de départ encore en attente, tel qu'il sera émis (pression de départ plafonnée) : sert à l'affichage
     // seul d'un début de trait (queue vive) avant que le doigt ne sorte de la zone morte.
     StrokeSample pendingFirstForDisplay() const noexcept {
-        StrokeSample s = pendingFirst_;
+        StrokeSample s = heldCount_ > 0 ? held_[0] : pendingFirst_;
         if (firstIsSimulated_) {
             s.pressure = std::min(s.pressure, profile_.simStartPressureMax);
         }
+        snapToGuides(s.x, s.y);
         return s;
     }
+    // Ramène un point de toile sur le guide ou l'axe suivi par le trait en cours (sans effet sinon) : pour les points
+    // d'affichage que l'appelant construit lui-même (queue vive).
+    void snapForDisplay(float& cx, float& cy) const noexcept { snapToGuides(cx, cy); }
     float stringPullDp() const noexcept { return profile_.stringPullDp; }
     float stillRadiusPx() const noexcept { return std::max(0.0f, profile_.stillRadiusDp) * dpPerPx_; }
     double lastSampleTimeMs() const noexcept { return lastSampleTimeMs_; }
@@ -246,15 +264,38 @@ public:
     };
     void setShapeGuide(const ShapeGuide& g) noexcept { shapeGuide_ = g; }
 
+    // Prise en compte au prochain begin(). Un guide explicite aimanté (règle, ellipse, perspective) l'emporte.
+    void setGridSnap(const GridSnapConfig& g) noexcept { gridSnap_ = g; }
+
 private:
-    enum class PerspSnapState { Deciding, Locked, Free };
+    bool perspectiveSnapActive() const noexcept { return persp_.snap && persp_.vpCount > 0; }
+    bool shapeSnapActive() const noexcept { return shapeGuide_.snap && shapeGuide_.type != 0; }
+    bool gridSnapActive() const noexcept;
+    // Direction du trait observée sur ses premiers pixels : verrouille l'axe le plus proche, ou laisse le trait libre.
+    void decideAxis(float cx, float cy) noexcept;
+    void alignOriginToGrid() noexcept;
+    // Axe verrouillé, puis règle ou ellipse.
+    void snapToGuides(float& cx, float& cy) const noexcept;
+    // Émet les points retenus pendant l'observation de la direction, ramenés sur l'axe s'il est verrouillé.
+    void releaseHeld(std::vector<StrokeSample>& out) noexcept;
+
+    // Axe suivi par le trait, choisi au begin() : perspective, sinon grille.
+    enum class AxisSource { None, Perspective, Grid };
+    enum class AxisState { Deciding, Locked, Free };
     PerspectiveGuides persp_{};
     ShapeGuide shapeGuide_{};
-    PerspSnapState perspState_ = PerspSnapState::Deciding;
-    float perspOriginX_ = 0.0f;
-    float perspOriginY_ = 0.0f;
-    float perspDirX_ = 1.0f;
-    float perspDirY_ = 0.0f;
+    GridSnapConfig gridSnap_{};
+    AxisSource axisSource_ = AxisSource::None;
+    AxisState axisState_ = AxisState::Free;
+    float axisOriginX_ = 0.0f;
+    float axisOriginY_ = 0.0f;
+    float axisDirX_ = 1.0f;
+    float axisDirY_ = 0.0f;
+    // Points retenus tant que la direction n'est pas décidée : émis tels quels, ils dessinaient un crochet entre le
+    // départ et l'axe. Tampon fixe (aucune allocation) ; plein, le trait est un gribouillis et reste libre.
+    static constexpr int kHeldCap = 32;
+    StrokeSample held_[kHeldCap]{};
+    int heldCount_ = 0;
     // Même point en coordonnées d'écran filtrées (zone morte stillRadiusDp).
     float lastEmittedSx_ = 0.0f;
     float lastEmittedSy_ = 0.0f;

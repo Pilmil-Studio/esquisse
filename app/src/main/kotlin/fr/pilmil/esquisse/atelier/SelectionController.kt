@@ -10,6 +10,8 @@ import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
 import fr.pilmil.esquisse.canvas.SelectionTouchHost
 import fr.pilmil.esquisse.engine.EsquisseConstants
+import fr.pilmil.esquisse.engine.EsquisseEngine
+import fr.pilmil.esquisse.engine.SelectionEngine
 import fr.pilmil.esquisse.input.InteractionMode
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.cos
@@ -61,8 +63,9 @@ class LassoTrace {
 
 /**
  * Sélection et transformation côté appli (partie B de `specs/evolutions/01-selection-lasso.md`) : garde le
- * [SelectionModel], les gestes en cours, et appelle le moteur sur son thread (`runOnEngine`). Le modèle n'est mis à jour
- * qu'après un code ES_OK du moteur, pour refléter exactement ce qu'il a reçu.
+ * [SelectionModel], les gestes en cours, et appelle le moteur sur son thread (`runOnEngine`). Toute modification passe
+ * par [SelectionSession], dont l'état est recopié ici après chaque opération : modèle, réglages et boîte englobante
+ * reflètent ce que le moteur a reçu.
  *
  * Sortie de l'Atelier, changement de feuillet, mise en arrière-plan pendant une transformation : [commitIfTransforming]
  * valide. C'est le choix le moins destructeur, rien ne se perd.
@@ -91,8 +94,24 @@ class SelectionController(
     var autoAction by mutableStateOf(SelectionAutoAction.SELECT)
         private set
 
+    /** Contour progressif de la sélection en place ; revient à 0 quand elle est remplacée ou vidée. */
     var featherPx by mutableFloatStateOf(0f)
         private set
+
+    /** Dilatation (positive) ou contraction (négative) cumulée de la sélection en place. */
+    var expandPx by mutableFloatStateOf(0f)
+        private set
+
+    /** Boîte englobante de la sélection ; null sans sélection ou si elle est vide. */
+    var bounds by mutableStateOf<SelectionBounds?>(null)
+        private set
+
+    /** Faux après la baguette magique : les contours du modèle ne montrent alors que la boîte de la sélection. */
+    var exactContour by mutableStateOf(true)
+        private set
+
+    /** Thread du moteur uniquement. */
+    private val session = SelectionSession()
 
     var wandTolerance by mutableFloatStateOf(0.15f)
         private set
@@ -200,8 +219,18 @@ class SelectionController(
         autoAction = autoAction.toggle(target)
     }
 
-    private fun bump() {
-        modelVersion++
+    /** Recopie l'état de [session] vers l'interface (à appeler sur le thread du moteur) ; [then] suit sur le thread UI. */
+    private fun publish(e: SelectionEngine, then: () -> Unit = {}) {
+        val state = session.state(e)
+        view.post {
+            if (state.whole) model.clear() else model.restore(SelectionModel.Snapshot(state.inverted, state.polygons))
+            featherPx = state.featherPx
+            expandPx = state.expandPx
+            exactContour = state.exactContour
+            bounds = state.bounds
+            modelVersion++
+            then()
+        }
     }
 
     private fun locked(): Boolean =
@@ -214,58 +243,55 @@ class SelectionController(
 
     // ---- Modifier la sélection ----
 
-    private fun selectionOp(engineOp: (fr.pilmil.esquisse.engine.EsquisseEngine) -> Int, onOk: () -> Unit) {
+    private fun selectionOp(redraw: Boolean = false, op: SelectionSession.(EsquisseEngine) -> Int) {
         if (!editable()) return
-        view.runOnEngine { e ->
-            val rc = engineOp(e)
-            view.post {
-                if (rc >= 0) {
-                    onOk()
-                    bump()
-                } else {
-                    reportSelection(rc)
-                }
-            }
+        view.runOnEngine(redraw) { e ->
+            val rc = session.op(e)
+            if (rc >= 0) publish(e) else view.post { reportSelection(rc) }
         }
     }
 
-    fun selectAll() = selectionOp({ it.selectionAll() }) { model.selectAll() }
-    fun invert() = selectionOp({ it.selectionInvert() }) { model.invert() }
-    fun clear() = selectionOp({ it.selectionClear() }) { model.clear() }
+    fun selectAll() = selectionOp { selectAll(it) }
+    fun invert() = selectionOp { invert(it) }
+    fun clear() = selectionOp { clear(it) }
 
     /** Croix du badge « Dans la sélection » : désélectionner depuis l'outil de dessin. */
     fun deselect() = clear()
 
     private fun applyLasso(xy: FloatArray) {
         if (!idle()) return
-        val action = autoAction
-        if (action == SelectionAutoAction.SELECT) {
-            val m = mode
-            selectionOp({ it.selectionLasso(xy, xy.size / 2, m.engineCode) }) { model.applyLasso(xy, m.engineCode) }
-            return
+        val engineMode = mode.engineCode
+        when (autoAction) {
+            SelectionAutoAction.SELECT -> selectionOp { lasso(it, xy, engineMode) }
+            SelectionAutoAction.FILL -> lassoFill(xy)
+            SelectionAutoAction.ERASE -> lassoErase(xy)
         }
+    }
+
+    /**
+     * Remplit l'intérieur du contour [xy] (x0, y0, x1, y1... en pixels de toile) sur le calque actif, en une étape
+     * d'annulation. La sélection en place n'intervient pas et reste telle quelle ; celle de la baguette magique, que
+     * l'appli ne saurait pas rétablir, fait refuser l'opération avec un message.
+     */
+    fun lassoFill(xy: FloatArray, colorArgb: Int = view.brushColorArgb) =
+        isolatedLasso(xy, SelectionAutoAction.FILL) { it.fillGradient(0f, 0f, 1f, 0f, colorArgb, colorArgb, 0) }
+
+    /** Efface l'intérieur du contour [xy] sur le calque actif ; mêmes règles que [lassoFill]. */
+    fun lassoErase(xy: FloatArray) = isolatedLasso(xy, SelectionAutoAction.ERASE) { it.selectionErase() }
+
+    private fun isolatedLasso(xy: FloatArray, action: SelectionAutoAction, op: (SelectionEngine) -> Int) {
+        if (!editable() || !SelectionModel.isUsable(xy)) return
         when (action.layerBlock(atelier.activeLayerLocked, locked())) {
             SelectionLayerBlock.LAYER_LOCKED -> return onMessage(str(R.string.fb_layer_is_locked))
             SelectionLayerBlock.ALPHA_LOCKED -> return onMessage(str(R.string.sel_msg_locked))
             null -> Unit
         }
-        val color = view.brushColorArgb
         view.runOnEngine(redraw = true) { e ->
-            val lassoRc = e.selectionLasso(xy, xy.size / 2, EsquisseConstants.SELECTION_REPLACE)
-            if (lassoRc < 0) {
-                view.post { reportSelection(lassoRc) }
-                return@runOnEngine
-            }
-            val rc = when (action) {
-                SelectionAutoAction.FILL -> e.fillGradient(0f, 0f, 1f, 0f, color, color, 0)
-                SelectionAutoAction.ERASE -> e.selectionErase()
-                SelectionAutoAction.SELECT -> EsquisseConstants.ES_OK
-            }
-            e.selectionClear()
-            view.post {
-                model.clear()
-                bump()
-                if (rc >= 0) afterOperation() else reportOp(rc)
+            when (val result = session.isolated(e, xy, op)) {
+                IsolatedResult.Refused -> view.post { onMessage(str(R.string.sel_msg_too_complex)) }
+                is IsolatedResult.Done -> publish(e) {
+                    if (result.rc >= 0) afterOperation() else reportOp(result.rc)
+                }
             }
         }
     }
@@ -368,43 +394,17 @@ class SelectionController(
         quadMode = false
         activeMeshHandle = -1
         updateMode()
-        // La sélection suit le contenu : ses polygones passent par la matrice validée (absence de sélection : inchangée).
-        val moved = if (!wasMesh && !g.isIdentity) model.transformedSnapshot(m) else null
+        val identity = g.isIdentity
         view.runOnEngine(redraw = true) { e ->
             val updated = if (pts != null) e.transformUpdateMesh(pts) else e.transformUpdate(m)
             val rc = if (updated >= 0) e.transformCommit() else updated
             if (rc < 0 && e.transformActive()) e.transformCancel()
-            val followed = moved != null && rc >= 0 && rebuildSelection(e, moved)
-            if ((moved != null && rc >= 0 && !followed) || (wasMesh && rc >= 0)) e.selectionClear()
-            view.post {
-                if (rc >= 0) {
-                    if (moved != null) {
-                        if (followed) model.restore(moved) else model.clear()
-                        bump()
-                    } else if (wasMesh) {
-                        model.clear()
-                        bump()
-                    }
-                    afterOperation()
-                } else {
-                    reportOp(rc)
-                }
+            if (rc >= 0) {
+                // La sélection suit le contenu ; une déformation par grille n'a pas de contour équivalent.
+                if (wasMesh) session.clear(e) else if (!identity) session.follow(e, m)
             }
+            publish(e) { if (rc >= 0) afterOperation() else reportOp(rc) }
         }
-    }
-
-    /**
-     * Renvoie au moteur la sélection transformée : désélectionner, partir d'une sélection vide (inverser une absence de
-     * sélection), ajouter ou retirer chaque polygone dans l'ordre, puis inverser si besoin. Faux au premier refus.
-     */
-    private fun rebuildSelection(e: fr.pilmil.esquisse.engine.EsquisseEngine, snap: SelectionModel.Snapshot): Boolean {
-        if (e.selectionClear() < 0 || e.selectionInvert() < 0) return false
-        for (p in snap.polygons) {
-            val mode = if (p.subtract) EsquisseConstants.SELECTION_SUBTRACT else EsquisseConstants.SELECTION_ADD
-            if (e.selectionLasso(p.xy, p.pointCount, mode) < 0) return false
-        }
-        if (snap.inverted && e.selectionInvert() < 0) return false
-        return true
     }
 
     fun cancelTransform() {
@@ -523,18 +523,21 @@ class SelectionController(
         shape = SelectionShape.entries[(shape.ordinal + 1) % SelectionShape.entries.size]
     }
 
-    fun setSelectionFeather(radiusPx: Float) {
-        featherPx = radiusPx.coerceIn(0f, 32f)
-        view.runOnEngine(redraw = true) { e ->
-            e.selectionFeather(featherPx)
-        }
+    /** Sans effet s'il n'y a pas de sélection. */
+    fun setSelectionFeather(radiusPx: Float) = selectionOp(redraw = true) { feather(it, radiusPx) }
+
+    /** Dilate (positif) ou contracte (négatif) la sélection de [deltaPx] pixels de toile ; les appels se cumulent. */
+    fun expandSelection(deltaPx: Float) = selectionOp(redraw = true) { expandBy(it, deltaPx) }
+
+    fun updateWandTolerance(tolerance: Float) {
+        wandTolerance = tolerance.coerceIn(0f, 1f)
     }
 
-    /** Dilate (positif) ou contracte (négatif) la sélection de [deltaPx] pixels de toile. */
-    fun expandSelection(deltaPx: Float) {
-        view.runOnEngine(redraw = true) { e ->
-            e.selectionExpand(deltaPx)
-        }
+    /** Baguette magique au point de toile ([cx], [cy]), avec le mode courant (nouveau, ajouter, retirer). */
+    fun magicWandAt(cx: Float, cy: Float, referenceAll: Boolean = false) {
+        val engineMode = mode.engineCode
+        val tolerance = wandTolerance
+        selectionOp(redraw = true) { magicWand(it, cx, cy, tolerance, engineMode, referenceAll = referenceAll) }
     }
 
     override fun lassoBegin(cx: Float, cy: Float) {
@@ -616,18 +619,7 @@ class SelectionController(
         view.removeCallbacks(holdToConstrain)
         if (shape == SelectionShape.WAND) {
             lasso.clear()
-            val engMode = mode.engineCode
-            val tol = wandTolerance
-            view.runOnEngine(redraw = true) { e ->
-                val rc = e.selectionMagicWand(shapeStartX, shapeStartY, tol, 0, false, engMode)
-                view.post {
-                    if (rc >= 0) {
-                        bump()
-                    } else {
-                        reportOp(rc)
-                    }
-                }
-            }
+            magicWandAt(shapeStartX, shapeStartY)
             return
         }
         val xy = lasso.snapshot()

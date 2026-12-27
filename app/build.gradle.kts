@@ -153,3 +153,7 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
+
+tasks.withType<Test>().configureEach {
+    inputs.dir("src/main/res")
+}

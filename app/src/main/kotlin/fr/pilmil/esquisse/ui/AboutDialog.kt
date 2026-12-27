@@ -1,5 +1,6 @@
 package fr.pilmil.esquisse.ui
 
+import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
@@ -10,6 +11,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,10 +48,19 @@ fun AboutDialog(onDismiss: () -> Unit) {
                     fontSize = 13.sp,
                 )
                 Text(
+                    text = stringResource(R.string.hardware_title),
+                    color = EsquisseColors.StationeryInk,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    modifier = Modifier.semantics { heading() },
+                )
+                HardwareProfileBlock(labelColor = EsquisseColors.StationeryMuted, valueColor = EsquisseColors.StationeryInk)
+                Text(
                     text = stringResource(R.string.about_licenses_title),
                     color = EsquisseColors.StationeryInk,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp,
+                    modifier = Modifier.semantics { heading() },
                 )
                 Text(
                     text = stringResource(R.string.about_licenses_body),

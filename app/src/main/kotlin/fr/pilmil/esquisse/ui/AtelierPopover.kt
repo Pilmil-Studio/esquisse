@@ -11,19 +11,21 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -47,10 +50,10 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -65,6 +68,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -74,16 +78,22 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -95,7 +105,6 @@ import fr.pilmil.esquisse.atelier.AtelierCapabilities
 import fr.pilmil.esquisse.atelier.AtelierController
 import fr.pilmil.esquisse.atelier.BlendFamily
 import fr.pilmil.esquisse.atelier.BlendModeFamilies
-import fr.pilmil.esquisse.engine.DeviceProfile
 import fr.pilmil.esquisse.atelier.DisplayOptions
 import fr.pilmil.esquisse.atelier.ExportFormat
 import fr.pilmil.esquisse.atelier.FillSettings
@@ -105,16 +114,16 @@ import fr.pilmil.esquisse.atelier.LayerRowMath
 import fr.pilmil.esquisse.atelier.LayerTreeRow
 import fr.pilmil.esquisse.atelier.MaskModel
 import fr.pilmil.esquisse.atelier.PerspectiveGuideState
+import fr.pilmil.esquisse.atelier.WorkspaceMode
 import fr.pilmil.esquisse.engine.EngineLayer
 import fr.pilmil.esquisse.engine.EngineNode
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.library.LayerFolder
 import fr.pilmil.esquisse.library.PaperTexture
 import fr.pilmil.esquisse.library.PaperTint
+import fr.pilmil.esquisse.ui.workspace.AtelierTab
 import fr.pilmil.esquisse.ui.workspace.WorkspacePrototypeEntry
 import kotlin.math.roundToInt
-
-private enum class AtelierTab { LAYERS, TOOLS, CANVAS, FILES }
 
 /** Callbacks de l'onglet Outils/Fichiers qui demandent un sélecteur système ou un état de l'écran. */
 class AtelierActions(
@@ -175,42 +184,31 @@ fun AtelierPopover(
     onStabilizationChange: (Float) -> Unit = {},
     quickShape: Boolean = true,
     onQuickShapeChange: (Boolean) -> Unit = {},
+    capabilities: AtelierCapabilities? = null,
 ) {
-    var tab by rememberSaveable(layersRequest) { mutableStateOf(AtelierTab.LAYERS) }
+    val tabs = AtelierTab.visibleIn(WorkspaceMode.ATELIER)
+    var tab by rememberSaveable(layersRequest) { mutableStateOf(tabs.first()) }
     Surface(
         color = EsquisseColors.StudioFloatingBg,
         shape = RoundedCornerShape(20.dp),
         tonalElevation = 6.dp,
-        modifier = modifier
-            .width(340.dp)
-            .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(20.dp)),
+        modifier = modifier.studioPanel(340.dp, RoundedCornerShape(20.dp)),
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                AtelierTabButton(
-                    label = stringResource(R.string.atelier_tab_layers),
-                    icon = Icons.Default.Layers,
-                    selected = tab == AtelierTab.LAYERS,
-                    modifier = Modifier.weight(1f),
-                ) { tab = AtelierTab.LAYERS }
-                AtelierTabButton(
-                    label = stringResource(R.string.atelier_tab_tools),
-                    icon = Icons.Default.Build,
-                    selected = tab == AtelierTab.TOOLS,
-                    modifier = Modifier.weight(1f),
-                ) { tab = AtelierTab.TOOLS }
-                AtelierTabButton(
-                    label = stringResource(R.string.atelier_tab_canvas),
-                    icon = Icons.Default.GridOn,
-                    selected = tab == AtelierTab.CANVAS,
-                    modifier = Modifier.weight(1f),
-                ) { tab = AtelierTab.CANVAS }
-                AtelierTabButton(
-                    label = stringResource(R.string.atelier_tab_files),
-                    icon = Icons.Default.FolderOpen,
-                    selected = tab == AtelierTab.FILES,
-                    modifier = Modifier.weight(1f),
-                ) { tab = AtelierTab.FILES }
+            val large = largeText()
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = if (large) Modifier.horizontalScroll(rememberScrollState()) else Modifier,
+            ) {
+                tabs.forEach { entry ->
+                    AtelierTabButton(
+                        label = stringResource(entry.labelRes()),
+                        icon = entry.icon(),
+                        selected = tab == entry,
+                        modifier = if (large) Modifier.widthIn(min = 64.dp) else Modifier.weight(1f),
+                    ) { tab = entry }
+                }
                 IconButton(onClick = onOpenSettings, modifier = Modifier.size(48.dp)) {
                     Icon(
                         Icons.Default.Settings,
@@ -221,12 +219,12 @@ fun AtelierPopover(
             }
             Column(
                 modifier = Modifier
-                    .heightIn(max = 460.dp)
+                    .studioPanelHeight(460.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 when (tab) {
-                    AtelierTab.LAYERS -> LayersTab(controller)
+                    AtelierTab.LAYERS -> LayersTab(controller, capabilities)
                     AtelierTab.TOOLS -> ToolsTab(
                         controller = controller,
                         fillActive = fillActive,
@@ -268,6 +266,20 @@ fun AtelierPopover(
     }
 }
 
+private fun AtelierTab.labelRes(): Int = when (this) {
+    AtelierTab.LAYERS -> R.string.atelier_tab_layers
+    AtelierTab.TOOLS -> R.string.atelier_tab_tools
+    AtelierTab.CANVAS -> R.string.atelier_tab_canvas
+    AtelierTab.FILES -> R.string.atelier_tab_files
+}
+
+private fun AtelierTab.icon(): ImageVector = when (this) {
+    AtelierTab.LAYERS -> Icons.Default.Layers
+    AtelierTab.TOOLS -> Icons.Default.Build
+    AtelierTab.CANVAS -> Icons.Default.GridOn
+    AtelierTab.FILES -> Icons.Default.FolderOpen
+}
+
 @Composable
 private fun AtelierTabButton(
     label: String,
@@ -284,16 +296,16 @@ private fun AtelierTabButton(
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(shape)
-            .background(if (selected) Color(0x33FFD580) else EsquisseColors.StudioFloatingElevated)
+            .background(if (selected) EsquisseColors.StudioSelectedBg else EsquisseColors.StudioFloatingElevated)
             .border(if (selected) 1.dp else 0.dp, if (selected) EsquisseColors.StudioAccent else Color.Transparent, shape)
-            .clickable(role = Role.Tab, onClick = onClick)
+            .selectable(selected, role = Role.Tab, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 4.dp),
     ) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
         Text(
             text = label,
             color = tint,
-            fontSize = 10.sp,
+            fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -305,17 +317,16 @@ private fun AtelierTabButton(
 // Calques
 // ---------------------------------------------------------------------------------------------------------------
 
-private val ROW_HEIGHT = 72.dp
-
-/** Pas d'une ligne à la suivante (hauteur + espacement de la colonne), pour le glisser-déposer. */
-private val ROW_STEP = ROW_HEIGHT + 10.dp
+/** Hauteur minimale d'une ligne (deux rangées de contrôles) ; elle grandit avec la taille des caractères. */
+private val ROW_MIN_HEIGHT = 100.dp
+private val ROW_GAP = 10.dp
 
 /** Taille tactile minimale des contrôles directs d'une ligne ; le visuel de la pilule et de la puce reste plus fin. */
 private val LAYER_TOUCH_TARGET = 48.dp
-private val LAYER_CHIP_HEIGHT = 32.dp
+private val LAYER_CHIP_HEIGHT = 34.dp
 
 @Composable
-private fun LayersTab(controller: AtelierController) {
+private fun LayersTab(controller: AtelierController, capabilities: AtelierCapabilities?) {
     val nodes = controller.nodes
     val fullDisplay = controller.layers.asReversed()
     var filterId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -327,7 +338,10 @@ private fun LayersTab(controller: AtelierController) {
     var confirm by remember { mutableStateOf<GroupConfirm?>(null) }
     var dragId by remember { mutableIntStateOf(-1) }
     var dragDy by remember { mutableFloatStateOf(0f) }
-    val stepPx = with(LocalDensity.current) { ROW_STEP.toPx() }
+    val density = LocalDensity.current
+    // Hauteur réelle des lignes : le pas du glissement suit la taille des caractères.
+    var rowHeightPx by remember { mutableIntStateOf(0) }
+    val stepPx = with(density) { maxOf(ROW_MIN_HEIGHT.toPx(), rowHeightPx.toFloat()) + ROW_GAP.toPx() }
     // Un dossier filtre les calques à plat ; sinon l'arbre, sans les enfants du groupe en cours de glissement.
     val rows = remember(nodes, folder, dragId) {
         if (folder == null) {
@@ -351,15 +365,10 @@ private fun LayersTab(controller: AtelierController) {
         }
     }
 
-    val advisedLayers = remember { AtelierCapabilities.advisedLayerCount(DeviceProfile.sessionClass()) }
+    val advisedLayers = capabilities?.advisedLayerCount ?: AtelierCapabilities.ADVISED_LAYERS_MODEST
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            stringResource(R.string.atelier_tab_layers),
-            color = EsquisseColors.StudioPaperDefault,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1f),
-        )
+        // En grands caractères, l'onglet sélectionné suffit à titrer.
+        if (largeText()) Spacer(Modifier.weight(1f)) else SectionTitle(stringResource(R.string.atelier_tab_layers), Modifier.weight(1f))
         if (folder == null) {
             AtelierChip(stringResource(R.string.ux_groupes_new), false, onClick = controller::addGroup)
         }
@@ -371,7 +380,7 @@ private fun LayersTab(controller: AtelierController) {
         Text(
             stringResource(R.string.layer_recommended_warning, advisedLayers),
             color = EsquisseColors.StudioAccent,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             modifier = Modifier.padding(bottom = 4.dp),
         )
     }
@@ -442,18 +451,15 @@ private fun LayersTab(controller: AtelierController) {
             Text(
                 stringResource(R.string.layer_folder_composite_sequence),
                 color = EsquisseColors.StudioMutedLight,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
             )
         }
     }
     if (folder != null && folderMembers.isEmpty()) {
         Text(stringResource(R.string.layer_folder_empty), color = EsquisseColors.StudioMutedLight, fontSize = 12.sp)
     }
-    Text(
-        stringResource(R.string.layer_swipe_hint),
-        color = EsquisseColors.StudioMutedLight,
-        fontSize = 11.sp,
-    )
+    val inSheet = LocalPanelInSheet.current
+    if (!inSheet) LayerRowsHint()
     var openSwipeId by remember { mutableIntStateOf(-1) }
     var openSwipeSide by remember { mutableStateOf<SwipeSide?>(null) }
     val hasGroups = nodes.any { it.isGroup }
@@ -464,7 +470,8 @@ private fun LayersTab(controller: AtelierController) {
             val rowFocus = remember { FocusRequester() }
             val nesting = if (folder == null) row.nesting else 0
             val indent = LayerListModel.indentDp(nesting).dp
-            val description = if (hasGroups) rowDescription(row) else null
+            val rank = controller.layers.indexOfFirst { it.id == node.id } + 1
+            val description = if (hasGroups) rowDescription(row, rank) else null
             val hint = drop?.takeIf { it.rowId == node.id }
             // Sans dossier : parmi les frères. Dans un dossier : à la place du voisin affiché.
             val stepSpot = { up: Boolean ->
@@ -494,6 +501,7 @@ private fun LayersTab(controller: AtelierController) {
                 controller.onDragFeedback(false)
                 if (target != null) controller.moveNode(node.id, target.spot)
             }
+            val moves = nodeMoves(controller, node, onMoveUp, onMoveDown, inTree = folder == null)
             val detailsUp: (() -> Unit)? = onMoveUp?.let { move -> { rowFocus.requestFocus(); move() } }
             val detailsDown: (() -> Unit)? = onMoveDown?.let { move -> { rowFocus.requestFocus(); move() } }
             Column(
@@ -519,13 +527,15 @@ private fun LayersTab(controller: AtelierController) {
                         dropInto = hint?.into == true && hint.valid,
                         dragging = dragging,
                         rowFocus = rowFocus,
-                        onMoveUp = onMoveUp,
-                        onMoveDown = onMoveDown,
+                        moves = moves,
+                        onHeight = { rowHeightPx = it },
                         swipeOpen = if (openSwipeId == node.id) openSwipeSide else null,
                         onSwipeOpenChange = onSwipeOpenChange,
                         onSwipeThreshold = { controller.onSwipeThreshold() },
                         onToggleExpanded = { controller.setGroupExpanded(node.id, !node.expanded) },
                         onToggleVisible = { controller.updateGroup(node.copy(visible = !node.visible)) },
+                        onBlendMode = { controller.updateGroup(node.copy(blendMode = it)) },
+                        opacityActions = opacityActions(controller, node.id),
                         onDelete = { confirm = GroupConfirm(GroupAction.DELETE, node) },
                         onMore = { expandedId = if (expandedId == node.id) -1 else node.id },
                         onDragStart = onDragStart,
@@ -536,13 +546,17 @@ private fun LayersTab(controller: AtelierController) {
                     val layer = node.toLayer()
                     LayerRow(
                         layer = layer,
+                        // Sans nom donné, le rang affiché aussi par la palette flottante.
+                        displayName = layer.name.ifBlank {
+                            stringResource(R.string.layer_default_name, controller.layers.indexOfFirst { it.id == layer.id } + 1)
+                        },
                         indent = indent,
                         nesting = nesting,
                         description = description,
                         hiddenByGroup = row.hiddenByAncestor,
                         rowFocus = rowFocus,
-                        onMoveUp = onMoveUp,
-                        onMoveDown = onMoveDown,
+                        moves = moves,
+                        onHeight = { rowHeightPx = it },
                         active = layer.id == controller.activeLayerId,
                         thumb = controller.thumbs[layer.id],
                         hasMask = node.hasMask,
@@ -566,7 +580,7 @@ private fun LayersTab(controller: AtelierController) {
                         onToggleVisible = { controller.updateLayer(layer.copy(visible = !layer.visible)) },
                         onBlendMode = { controller.updateLayer(layer.copy(blendMode = it)) },
                         eyeState = LayerRowMath.eyeState(layer.id, layer.visible, controller.layerFolders),
-                        onOpacityCommit = { controller.setLayerOpacity(layer.id, it) },
+                        opacityActions = opacityActions(controller, layer.id),
                         onMore = { expandedId = if (expandedId == layer.id) -1 else layer.id },
                         onDragStart = onDragStart,
                         onDrag = { dragDy += it },
@@ -596,7 +610,7 @@ private fun LayersTab(controller: AtelierController) {
                             maskActions = { MaskActions(controller, node) },
                             folders = controller.layerFolders,
                             onFolderChange = { controller.moveLayerToFolder(layer.id, it) },
-                            onOpacityChange = { controller.setLayerOpacity(layer.id, it) },
+                            opacityActions = opacityActions(controller, layer.id),
                             onChange = { controller.updateLayer(it) },
                             onRename = { controller.renameLayer(layer.id, it) },
                             onDuplicate = { controller.duplicateLayer(layer.id) },
@@ -618,6 +632,8 @@ private fun LayersTab(controller: AtelierController) {
             }
         }
     }
+    // Peu de hauteur dans la feuille basse : les calques d'abord.
+    if (inSheet) LayerRowsHint()
     toDelete?.let { l ->
         AlertDialog(
             onDismissRequest = { toDelete = null },
@@ -642,6 +658,15 @@ private fun LayersTab(controller: AtelierController) {
             },
         )
     }
+}
+
+@Composable
+private fun LayerRowsHint() {
+    Text(
+        stringResource(R.string.layer_rows_hint),
+        color = EsquisseColors.StudioMutedLight,
+        fontSize = 12.sp,
+    )
 }
 
 // ---- Groupes de calques ----
@@ -680,10 +705,10 @@ private fun nodeName(node: EngineNode): String =
 
 /** Description TalkBack : nom, groupe parent et niveau. */
 @Composable
-private fun rowDescription(row: LayerTreeRow): String {
-    // Les calques n'ont pas de nom tant qu'on ne les a pas renommés.
+private fun rowDescription(row: LayerTreeRow, rank: Int): String {
+    // Un calque jamais renommé est annoncé par son rang (« Calque 2 »).
     val noName = stringResource(R.string.ux_groupes_no_name)
-    val name = row.node.name.ifBlank { noName }
+    val name = row.node.name.ifBlank { if (row.node.isGroup) noName else rank.toString() }
     val parent = row.parentName?.ifBlank { noName }
     val group = row.node.isGroup
     return if (parent == null) {
@@ -692,6 +717,111 @@ private fun rowDescription(row: LayerTreeRow): String {
     } else {
         val res = if (group) R.string.ux_groupes_row_group_in else R.string.ux_groupes_row_layer_in
         stringResource(res, name, parent, row.level)
+    }
+}
+
+/** Suite d'un réglage d'opacité en direct : aperçu sans étape d'annulation, puis une seule étape, ou retour en arrière. */
+private class OpacityActions(val preview: (Float) -> Unit, val commit: (Float) -> Unit, val cancel: () -> Unit)
+
+private fun opacityActions(controller: AtelierController, id: Int) = OpacityActions(
+    preview = { controller.previewLayerOpacity(id, it) },
+    commit = { controller.setLayerOpacity(id, it) },
+    cancel = { controller.cancelLayerOpacityPreview() },
+)
+
+/** Déplacements d'une ligne sans glisser : menu de la poignée et actions de lecteur d'écran. */
+@Composable
+private fun nodeMoves(
+    controller: AtelierController,
+    node: EngineNode,
+    onMoveUp: (() -> Unit)?,
+    onMoveDown: (() -> Unit)?,
+    inTree: Boolean,
+): List<HandleAction> {
+    val nodes = controller.nodes
+    val up = stringResource(R.string.ux_layers_move_up)
+    val down = stringResource(R.string.ux_layers_move_down)
+    val out = stringResource(R.string.ux_groupes_move_out)
+    val targets = if (inTree) LayerListModel.moveIntoTargets(nodes, node.id, controller.maxGroupDepth) else emptyList()
+    val intoLabels = targets.map { stringResource(R.string.layer_move_into_named, nodeName(it)) }
+    return buildList {
+        onMoveUp?.let { add(HandleAction(up, it)) }
+        onMoveDown?.let { add(HandleAction(down, it)) }
+        if (inTree) {
+            LayerListModel.moveOutSpot(nodes, node.id)?.let { spot ->
+                add(HandleAction(out) { controller.moveNode(node.id, spot) })
+            }
+        }
+        targets.forEachIndexed { i, target ->
+            add(HandleAction(intoLabels[i]) { controller.moveNode(node.id, LayerListModel.topSpot(nodes, target.id, node.id)) })
+        }
+    }
+}
+
+/** Poignée d'une ligne : elle se glisse aussitôt, sans appui long ; un simple toucher ouvre les mêmes déplacements en menu. */
+@Composable
+private fun RowDragHandle(
+    id: Int,
+    name: String,
+    moves: List<HandleAction>,
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val start by rememberUpdatedState(onDragStart)
+    val drag by rememberUpdatedState(onDrag)
+    val end by rememberUpdatedState(onDragEnd)
+    val description = stringResource(R.string.layer_drag_named, name)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(LAYER_TOUCH_TARGET)
+            .pointerInput(id) {
+                detectVerticalDragGestures(
+                    onDragStart = { start() },
+                    onVerticalDrag = { change, amount ->
+                        change.consume()
+                        drag(amount)
+                    },
+                    onDragEnd = { end() },
+                    onDragCancel = { end() },
+                )
+            }
+            .clickable(enabled = moves.isNotEmpty(), role = Role.Button) { menuOpen = true }
+            .semantics { contentDescription = description },
+    ) {
+        Icon(Icons.Default.DragHandle, contentDescription = null, tint = EsquisseColors.StudioMutedLight)
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            moves.forEach { move ->
+                DropdownMenuItem(
+                    text = { Text(move.label) },
+                    onClick = {
+                        menuOpen = false
+                        move.run()
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** Seconde rangée d'une ligne : mode de fusion et opacité, réglables sans ouvrir les détails. */
+@Composable
+private fun RowDirectControls(
+    blendMode: Int,
+    isGroup: Boolean,
+    opacity: Float,
+    onBlendMode: (Int) -> Unit,
+    opacityActions: OpacityActions,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp),
+    ) {
+        Box(modifier = Modifier.weight(1f)) { LayerBlendMenu(blendMode, isGroup = isGroup, onModeChange = onBlendMode) }
+        LayerOpacityPill(opacity, opacityActions, Modifier.weight(1f))
     }
 }
 
@@ -711,13 +841,15 @@ private fun GroupRow(
     dropInto: Boolean,
     dragging: Boolean,
     rowFocus: FocusRequester,
-    onMoveUp: (() -> Unit)?,
-    onMoveDown: (() -> Unit)?,
+    moves: List<HandleAction>,
+    onHeight: (Int) -> Unit,
     swipeOpen: SwipeSide?,
     onSwipeOpenChange: (SwipeSide?) -> Unit,
     onSwipeThreshold: () -> Unit,
     onToggleExpanded: () -> Unit,
     onToggleVisible: () -> Unit,
+    onBlendMode: (Int) -> Unit,
+    opacityActions: OpacityActions,
     onDelete: () -> Unit,
     onMore: () -> Unit,
     onDragStart: () -> Unit,
@@ -726,12 +858,7 @@ private fun GroupRow(
 ) {
     val name = nodeName(group)
     val spokenName = group.name.ifBlank { stringResource(R.string.ux_groupes_no_name) }
-    val moveUpLabel = stringResource(R.string.ux_layers_move_up)
-    val moveDownLabel = stringResource(R.string.ux_layers_move_down)
-    val moveActions = listOfNotNull(
-        onMoveUp?.let { move -> CustomAccessibilityAction(moveUpLabel) { move(); true } },
-        onMoveDown?.let { move -> CustomAccessibilityAction(moveDownLabel) { move(); true } },
-    )
+    val moveActions = moves.map { move -> CustomAccessibilityAction(move.label) { move.run(); true } }
     val expandedState = stringResource(
         if (group.expanded) R.string.ux_groupes_state_expanded else R.string.ux_groupes_state_collapsed,
     )
@@ -746,35 +873,41 @@ private fun GroupRow(
     val currentOnDragStart by rememberUpdatedState(onDragStart)
     val currentOnDrag by rememberUpdatedState(onDrag)
     val currentOnDragEnd by rememberUpdatedState(onDragEnd)
+    val endActions = listOf(
+        SwipeRowAction(
+            Icons.Default.Delete,
+            stringResource(R.string.ux_groupes_delete),
+            EsquisseColors.StudioDanger,
+            onClick = onDelete,
+        ),
+    )
+    val startActions = listOf(
+        SwipeRowAction(
+            if (group.visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+            stringResource(if (group.visible) R.string.layer_hide else R.string.layer_show),
+            EsquisseColors.StudioPaperDefault,
+            onClick = onToggleVisible,
+        ),
+    )
+    // Les actions du balayage existent aussi pour le lecteur d'écran.
+    val rowActions = moveActions + (startActions + endActions).filter { it.enabled }.map { action ->
+        CustomAccessibilityAction(action.label) { action.onClick(); true }
+    }
     SwipeRevealRow(
         open = swipeOpen,
         onOpenChange = onSwipeOpenChange,
-        height = ROW_HEIGHT,
+        minHeight = ROW_MIN_HEIGHT,
         modifier = Modifier.padding(start = indent),
-        endActions = listOf(
-            SwipeRowAction(
-                Icons.Default.Delete,
-                stringResource(R.string.ux_groupes_delete),
-                Color(0xFFE57373),
-                onClick = onDelete,
-            ),
-        ),
-        startActions = listOf(
-            SwipeRowAction(
-                if (group.visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                stringResource(R.string.layer_visible),
-                EsquisseColors.StudioPaperDefault,
-                onClick = onToggleVisible,
-            ),
-        ),
+        endActions = endActions,
+        startActions = startActions,
         onThreshold = onSwipeThreshold,
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        Column(
+            verticalArrangement = Arrangement.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(ROW_HEIGHT)
+                .heightIn(min = ROW_MIN_HEIGHT)
+                .onSizeChanged { onHeight(it.height) }
                 .clip(shape)
                 .background(if (dragging) Color(0xFF3A3A40) else EsquisseColors.StudioFloatingElevated)
                 .border(borderWidth, if (borderWidth > 0.dp) EsquisseColors.StudioAccent else Color.Transparent, shape)
@@ -793,29 +926,27 @@ private fun GroupRow(
                 .semantics {
                     contentDescription = description
                     stateDescription = state
-                    customActions = moveActions
+                    customActions = rowActions
                 }
                 .clickable(role = Role.Button) {
                     if (swipeOpen != null) onSwipeOpenChange(null) else onToggleExpanded()
                 },
         ) {
-            IconButton(onClick = onToggleExpanded, modifier = Modifier.size(LAYER_TOUCH_TARGET)) {
-                Icon(
-                    if (group.expanded) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    stringResource(
-                        if (group.expanded) R.string.ux_groupes_collapse else R.string.ux_groupes_expand,
-                        spokenName,
-                    ),
-                    tint = EsquisseColors.StudioPaperDefault,
-                )
-            }
-            if (nesting < NARROW_NESTING) {
-                Icon(Icons.Default.FolderOpen, null, tint = EsquisseColors.StudioAccent, modifier = Modifier.size(24.dp))
-            }
-            if (hasMask && (nesting < NARROW_NESTING || maskEditing)) {
-                MaskThumbButton(maskThumb, spokenName, maskEnabled, maskEditing, 32.dp, onEditMask)
-            }
-            Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RowDragHandle(group.id, spokenName, moves, onDragStart, onDrag, onDragEnd)
+                IconButton(onClick = onToggleExpanded, modifier = Modifier.size(LAYER_TOUCH_TARGET)) {
+                    Icon(
+                        if (group.expanded) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        stringResource(
+                            if (group.expanded) R.string.ux_groupes_collapse else R.string.ux_groupes_expand,
+                            spokenName,
+                        ),
+                        tint = EsquisseColors.StudioAccent,
+                    )
+                }
+                if (hasMask && (nesting < NARROW_NESTING || maskEditing)) {
+                    MaskThumbButton(maskThumb, spokenName, maskEnabled, maskEditing, 32.dp, onEditMask)
+                }
                 Text(
                     name,
                     color = if (group.visible && !hiddenByGroup) {
@@ -825,55 +956,47 @@ private fun GroupRow(
                     },
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
                 )
-                Text(
-                    stringResource(
-                        R.string.ux_groupes_summary,
-                        stringResource(blendLabel(group.blendMode)),
-                        LayerRowMath.percent(group.opacity),
-                    ),
-                    color = EsquisseColors.StudioMutedLight,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                LayerEyeButton(
+                    name = spokenName,
+                    eyeState = if (group.visible) LayerEyeState.VISIBLE else LayerEyeState.HIDDEN,
+                    hiddenByGroup = hiddenByGroup,
+                    onClick = onToggleVisible,
                 )
+                IconButton(onClick = onMore, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.MoreVert, stringResource(R.string.ux_groupes_more), tint = EsquisseColors.StudioMutedLight)
+                }
             }
-            LayerEyeButton(
-                eyeState = if (group.visible) LayerEyeState.VISIBLE else LayerEyeState.HIDDEN,
-                hiddenByGroup = hiddenByGroup,
-                onClick = onToggleVisible,
-            )
-            IconButton(onClick = onMore, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Default.MoreVert, stringResource(R.string.ux_groupes_more), tint = EsquisseColors.StudioMutedLight)
-            }
+            RowDirectControls(group.blendMode, isGroup = true, group.opacity, onBlendMode, opacityActions)
         }
     }
 }
 
-/** Œil d'une ligne, atténué quand un dossier ou un groupe parent masque déjà le contenu. */
+/** Œil d'une ligne, grisé quand un dossier ou un groupe parent masque déjà le contenu ; l'état le dit aussi en clair. */
 @Composable
-private fun LayerEyeButton(eyeState: LayerEyeState, hiddenByGroup: Boolean, onClick: () -> Unit) {
+private fun LayerEyeButton(name: String, eyeState: LayerEyeState, hiddenByGroup: Boolean, onClick: () -> Unit) {
     val hidden = eyeState == LayerEyeState.HIDDEN
-    val groupHidden = hiddenByGroup && !hidden
-    val dimmed = groupHidden || eyeState == LayerEyeState.VISIBLE_FOLDER_HIDDEN
-    val label = when {
-        groupHidden -> R.string.ux_groupes_visible_group_hidden
-        eyeState == LayerEyeState.VISIBLE_FOLDER_HIDDEN -> R.string.layer_visible_folder_hidden
-        else -> R.string.layer_visible
-    }
-    IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
+    val dimmed = hiddenByGroup || eyeState == LayerEyeState.VISIBLE_FOLDER_HIDDEN
+    val state = stringResource(layerEyeStateRes(eyeState, hiddenByGroup))
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp).semantics { stateDescription = state }) {
         Icon(
             if (hidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-            stringResource(label),
-            tint = if (dimmed) {
-                EsquisseColors.StudioMutedLight.copy(alpha = 0.55f)
-            } else {
-                EsquisseColors.StudioPaperDefault
-            },
+            stringResource(if (hidden) R.string.layer_show_named else R.string.layer_hide_named, name),
+            tint = if (dimmed) EsquisseColors.StudioDimmed else EsquisseColors.StudioPaperDefault,
         )
     }
+}
+
+/** État annoncé par l'œil : ce que règle la ligne, puis ce qui la masque malgré tout. */
+internal fun layerEyeStateRes(eyeState: LayerEyeState, hiddenByGroup: Boolean): Int = when {
+    eyeState == LayerEyeState.HIDDEN && hiddenByGroup -> R.string.layer_state_hidden_twice
+    eyeState == LayerEyeState.HIDDEN -> R.string.layer_state_hidden
+    hiddenByGroup -> R.string.ux_groupes_visible_group_hidden
+    eyeState == LayerEyeState.VISIBLE_FOLDER_HIDDEN -> R.string.layer_visible_folder_hidden
+    else -> R.string.layer_visible
 }
 
 /** Ranger un calque ou un groupe : nouveau groupe, sortie du groupe, déplacement dans un autre. */
@@ -918,10 +1041,11 @@ private fun GroupDetails(
     onConfirm: (GroupAction) -> Unit,
 ) {
     var opacity by remember(group.id, group.opacity) { mutableFloatStateOf(group.opacity) }
+    val opacityLabel = stringResource(R.string.slider_opacity)
     var name by remember(group.id) { mutableStateOf(group.name) }
     val studioTextButton = ButtonDefaults.textButtonColors(
         contentColor = EsquisseColors.StudioAccent,
-        disabledContentColor = EsquisseColors.StudioMutedLight.copy(alpha = 0.45f),
+        disabledContentColor = EsquisseColors.StudioDimmed,
     )
     Column(
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -962,9 +1086,13 @@ private fun GroupDetails(
         )
         Slider(
             value = opacity,
-            onValueChange = { opacity = it },
+            onValueChange = {
+                opacity = it
+                controller.previewLayerOpacity(group.id, it)
+            },
             onValueChangeFinished = { controller.setLayerOpacity(group.id, opacity) },
             colors = studioSliderColors(),
+            modifier = Modifier.semantics { contentDescription = opacityLabel },
         )
         LayerBlendMenu(group.blendMode, showLabel = true, isGroup = true) {
             controller.updateGroup(group.copy(blendMode = it))
@@ -1007,7 +1135,7 @@ private fun LayerCompositeDialog(onDismiss: () -> Unit, onCreate: (Float, Int) -
             Column {
                 Text(stringResource(R.string.layer_folder_composite_hidden))
                 Text(stringResource(R.string.layer_opacity_fmt, (opacity * 100).roundToInt()))
-                Slider(value = opacity, onValueChange = { opacity = it })
+                Slider(value = opacity, onValueChange = { opacity = it }, colors = studioSliderColors())
                 LayerBlendMenu(blendMode, showLabel = true) { blendMode = it }
             }
         },
@@ -1052,13 +1180,14 @@ private fun LayerFolderDialog(
 @Composable
 private fun LayerRow(
     layer: EngineLayer,
+    displayName: String,
     indent: Dp,
     nesting: Int,
     description: String?,
     hiddenByGroup: Boolean,
     rowFocus: FocusRequester,
-    onMoveUp: (() -> Unit)?,
-    onMoveDown: (() -> Unit)?,
+    moves: List<HandleAction>,
+    onHeight: (Int) -> Unit,
     active: Boolean,
     thumb: android.graphics.Bitmap?,
     hasMask: Boolean,
@@ -1082,64 +1211,65 @@ private fun LayerRow(
     onToggleVisible: () -> Unit,
     onBlendMode: (Int) -> Unit,
     eyeState: LayerEyeState,
-    onOpacityCommit: (Float) -> Unit,
+    opacityActions: OpacityActions,
     onMore: () -> Unit,
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
 ) {
-    val moveUpLabel = stringResource(R.string.ux_layers_move_up)
-    val moveDownLabel = stringResource(R.string.ux_layers_move_down)
-    val moveActions = listOfNotNull(
-        onMoveUp?.let { move -> CustomAccessibilityAction(moveUpLabel) { move(); true } },
-        onMoveDown?.let { move -> CustomAccessibilityAction(moveDownLabel) { move(); true } },
-    )
+    val moveActions = moves.map { move -> CustomAccessibilityAction(move.label) { move.run(); true } }
     val shape = RoundedCornerShape(12.dp)
     val currentOnDragStart by rememberUpdatedState(onDragStart)
     val currentOnDrag by rememberUpdatedState(onDrag)
     val currentOnDragEnd by rememberUpdatedState(onDragEnd)
-    val danger = Color(0xFFE57373)
+    val danger = EsquisseColors.StudioDanger
     val deleteAction = SwipeRowAction(Icons.Default.Delete, stringResource(R.string.layer_delete), danger, canDelete, onDelete)
     // Glisser vers la gauche : Verrouiller, Dupliquer, Supprimer (glissement complet = supprimer, annulable) ;
     // vers la droite : Visible et Timelapse (retour d'essai : « swapper les calques »).
+    val endActions = listOfNotNull(
+        SwipeRowAction(
+            if (locked) Icons.Default.LockOpen else Icons.Default.Lock,
+            stringResource(if (locked) R.string.layer_unlock else R.string.layer_lock),
+            EsquisseColors.StudioAccent,
+            onClick = onToggleLock,
+        ),
+        SwipeRowAction(Icons.Default.ContentCopy, stringResource(R.string.layer_duplicate), EsquisseColors.StudioPaperDefault, onClick = onDuplicate),
+        deleteAction,
+    )
+    val startActions = listOf(
+        SwipeRowAction(
+            if (layer.visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+            stringResource(if (layer.visible) R.string.layer_hide else R.string.layer_show),
+            EsquisseColors.StudioPaperDefault,
+            onClick = onToggleVisible,
+        ),
+        SwipeRowAction(
+            Icons.Default.Movie,
+            stringResource(R.string.layer_timelapse_hide),
+            if (hiddenInTimelapse) EsquisseColors.StudioAccent else EsquisseColors.StudioMutedLight,
+            onClick = onToggleTimelapse,
+        ),
+    )
+    // Les actions du balayage existent aussi pour le lecteur d'écran.
+    val rowActions = moveActions + (startActions + endActions).filter { it.enabled }.map { action ->
+        CustomAccessibilityAction(action.label) { action.onClick(); true }
+    }
     SwipeRevealRow(
         open = swipeOpen,
         onOpenChange = onSwipeOpenChange,
-        height = ROW_HEIGHT,
+        minHeight = ROW_MIN_HEIGHT,
         modifier = Modifier.padding(start = indent),
-        endActions = listOfNotNull(
-            SwipeRowAction(
-                if (locked) Icons.Default.LockOpen else Icons.Default.Lock,
-                stringResource(if (locked) R.string.layer_unlock else R.string.layer_lock),
-                EsquisseColors.StudioAccent,
-                onClick = onToggleLock,
-            ),
-            SwipeRowAction(Icons.Default.ContentCopy, stringResource(R.string.layer_duplicate), EsquisseColors.StudioPaperDefault, onClick = onDuplicate),
-            deleteAction,
-        ),
-        startActions = listOf(
-            SwipeRowAction(
-                if (layer.visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                stringResource(R.string.layer_visible),
-                EsquisseColors.StudioPaperDefault,
-                onClick = onToggleVisible,
-            ),
-            SwipeRowAction(
-                Icons.Default.Movie,
-                stringResource(R.string.layer_timelapse_hide),
-                if (hiddenInTimelapse) EsquisseColors.StudioAccent else EsquisseColors.StudioMutedLight,
-                onClick = onToggleTimelapse,
-            ),
-        ),
+        endActions = endActions,
+        startActions = startActions,
         fullSwipeEnd = if (canDelete) SwipeRowAction(Icons.Default.Delete, stringResource(R.string.layer_delete), danger, onClick = onDeleteNow) else null,
         onThreshold = onSwipeThreshold,
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        Column(
+            verticalArrangement = Arrangement.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(ROW_HEIGHT)
+                .heightIn(min = ROW_MIN_HEIGHT)
+                .onSizeChanged { onHeight(it.height) }
                 .clip(shape)
                 .background(if (dragging) Color(0xFF3A3A40) else EsquisseColors.StudioFloatingElevated)
                 .border(if (active) 1.5.dp else 0.dp, if (active) EsquisseColors.StudioAccent else Color.Transparent, shape)
@@ -1158,85 +1288,61 @@ private fun LayerRow(
                 .focusRequester(rowFocus)
                 .semantics {
                     selected = active && !maskEditing
-                    customActions = moveActions
+                    customActions = rowActions
                     if (description != null) contentDescription = description
                 }
                 .clickable(role = Role.Button) { if (swipeOpen != null) onSwipeOpenChange(null) else onSelect() },
         ) {
-            // Sous un groupe, la poignée cède sa place : l'appui long sur la ligne déplace déjà le calque.
-            if (nesting == 0) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RowDragHandle(layer.id, displayName, moves, onDragStart, onDrag, onDragEnd)
+                val thumbSize = if (nesting < NARROW_NESTING) 40.dp else 32.dp
+                // Avec un masque, un contour marque la vignette modifiée (pixels ou masque) ; le toucher de la ligne
+                // choisit les pixels, celui de la vignette de masque choisit le masque.
+                val pixelsOutlined = hasMask && active && !maskEditing
                 Box(
                     modifier = Modifier
-                        .size(LAYER_TOUCH_TARGET)
-                        .pointerInput(layer.id) {
-                            detectVerticalDragGestures(
-                                onDragStart = { currentOnDragStart() },
-                                onVerticalDrag = { change, dragAmount ->
-                                    change.consume()
-                                    currentOnDrag(dragAmount)
-                                },
-                                onDragEnd = { currentOnDragEnd() },
-                                onDragCancel = { currentOnDragEnd() },
-                            )
-                        },
-                    contentAlignment = Alignment.Center,
+                        .size(thumbSize)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(EsquisseColors.StudioPaperDefault)
+                        .border(
+                            if (pixelsOutlined) 2.dp else 0.dp,
+                            if (pixelsOutlined) EsquisseColors.StudioAccent else Color.Transparent,
+                            RoundedCornerShape(6.dp),
+                        ),
                 ) {
-                    Icon(Icons.Default.DragHandle, contentDescription = stringResource(R.string.layer_drag), tint = EsquisseColors.StudioMutedLight)
+                    if (thumb != null) {
+                        Image(thumb.asImageBitmap(), null, contentScale = ContentScale.Fit, modifier = Modifier.size(thumbSize))
+                    }
                 }
-            }
-            val thumbSize = if (nesting < NARROW_NESTING) 40.dp else 32.dp
-            // Avec un masque, un contour marque la vignette modifiée (pixels ou masque) ; le toucher de la ligne
-            // choisit les pixels, celui de la vignette de masque choisit le masque.
-            val pixelsOutlined = hasMask && active && !maskEditing
-            Box(
-                modifier = Modifier
-                    .size(thumbSize)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xFFF7F4EE))
-                    .border(
-                        if (pixelsOutlined) 2.dp else 0.dp,
-                        if (pixelsOutlined) EsquisseColors.StudioAccent else Color.Transparent,
-                        RoundedCornerShape(6.dp),
-                    ),
-            ) {
-                if (thumb != null) {
-                    Image(thumb.asImageBitmap(), null, contentScale = ContentScale.Fit, modifier = Modifier.size(thumbSize))
+                if (hasMask && (nesting < NARROW_NESTING || maskEditing)) {
+                    MaskThumbButton(maskThumb, displayName, maskEnabled, maskEditing, 32.dp, onEditMask)
                 }
-            }
-            if (hasMask && (nesting < NARROW_NESTING || maskEditing)) {
-                val name = if (layer.name.isBlank()) stringResource(R.string.ux_groupes_no_name) else layer.name
-                MaskThumbButton(maskThumb, name, maskEnabled, maskEditing, 32.dp, onEditMask)
-            }
-            if (locked) {
-                Icon(
-                    Icons.Default.Lock,
-                    stringResource(R.string.layer_locked_badge),
-                    tint = EsquisseColors.StudioAccent,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-            Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                if (locked) {
+                    Icon(
+                        Icons.Default.Lock,
+                        stringResource(R.string.layer_locked_badge),
+                        tint = EsquisseColors.StudioAccent,
+                        modifier = Modifier.padding(start = 4.dp).size(16.dp),
+                    )
+                }
                 Text(
-                    layer.name,
+                    displayName,
                     color = if (layer.visible && !hiddenByGroup) {
                         EsquisseColors.StudioPaperDefault
                     } else {
                         EsquisseColors.StudioMutedLight
                     },
                     fontSize = 13.sp,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
                 )
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // Ligne trop étroite au-delà d'un niveau : le mode reste accessible dans les réglages.
-                    if (nesting <= 1) LayerBlendMenu(layer.blendMode, onModeChange = onBlendMode)
-                    LayerOpacityPill(layer.opacity, onCommit = onOpacityCommit)
+                LayerEyeButton(displayName, eyeState, hiddenByGroup, onToggleVisible)
+                IconButton(onClick = onMore, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.MoreVert, stringResource(R.string.layer_more), tint = EsquisseColors.StudioMutedLight)
                 }
             }
-            LayerEyeButton(eyeState, hiddenByGroup, onToggleVisible)
-            IconButton(onClick = onMore, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Default.MoreVert, stringResource(R.string.layer_more), tint = EsquisseColors.StudioMutedLight)
-            }
+            RowDirectControls(layer.blendMode, isGroup = false, layer.opacity, onBlendMode, opacityActions)
         }
     }
 }
@@ -1322,7 +1428,7 @@ private fun MaskActions(controller: AtelierController, node: EngineNode) {
             AtelierChoiceChip(stringResource(R.string.ux_masques_edit_mask), editing) { controller.editMask(node.id) }
         }
         if (editing) {
-            Text(stringResource(R.string.ux_masques_hint), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
+            Text(stringResource(R.string.ux_masques_hint), color = EsquisseColors.StudioMutedLight, fontSize = 12.sp)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically, modifier = chipRow) {
             ToggleChip(
@@ -1343,7 +1449,7 @@ private fun MaskActions(controller: AtelierController, node: EngineNode) {
             Text(
                 stringResource(R.string.ux_masques_apply_unavailable_group),
                 color = EsquisseColors.StudioMutedLight,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
             )
         }
     }
@@ -1385,88 +1491,137 @@ private fun familyLabel(family: BlendFamily): Int? = when (family) {
     BlendFamily.COLOR -> R.string.ux_groupes_family_color
 }
 
-/** Pilule d'opacité : glisser horizontalement ; l'aperçu est local, une seule étape d'annulation au relâchement. */
+/**
+ * Pilule d'opacité : la glisser montre le résultat sur la toile, la relâcher crée une seule étape d'annulation. Un
+ * simple toucher ouvre des valeurs et des pas de 5 % ; le lecteur d'écran la traite comme un curseur.
+ */
 @Composable
-private fun LayerOpacityPill(opacity: Float, onCommit: (Float) -> Unit) {
+private fun LayerOpacityPill(opacity: Float, actions: OpacityActions, modifier: Modifier = Modifier) {
     var live by remember(opacity) { mutableFloatStateOf(-1f) }
     var widthPx by remember { mutableFloatStateOf(1f) }
+    var menuOpen by remember { mutableStateOf(false) }
+    val dragging = remember { booleanArrayOf(false) }
     val shown = if (live >= 0f) live else opacity
     val neutral = LayerRowMath.isNeutral(shown)
-    val currentCommit by rememberUpdatedState(onCommit)
+    val current by rememberUpdatedState(actions)
     val currentOpacity by rememberUpdatedState(opacity)
-    val description = stringResource(R.string.layer_opacity_fmt, LayerRowMath.percent(shown))
+    val label = stringResource(R.string.slider_opacity)
+    val valueText = stringResource(R.string.layer_opacity_pill, LayerRowMath.percent(shown))
     val more = stringResource(R.string.layer_opacity_increase)
     val less = stringResource(R.string.layer_opacity_decrease)
-    val shape = RoundedCornerShape(16.dp)
-    // Zone tactile de 48 dp ; seule la pilule de 32 dp est dessinée.
+    val shape = RoundedCornerShape(17.dp)
+    fun commitIfChanged(value: Float) {
+        LayerRowMath.commitValue(currentOpacity, value)?.let { current.commit(it) }
+    }
+    // Panneau fermé pendant le geste : le calque ne garde pas l'aperçu.
+    DisposableEffect(Unit) {
+        onDispose { if (dragging[0]) current.cancel() }
+    }
+    // Zone tactile de 48 dp ; seule la pilule de 34 dp est dessinée.
     Box(
-        modifier = Modifier
-            .width(64.dp)
-            .height(LAYER_TOUCH_TARGET)
-            .semantics {
-                contentDescription = description
-                customActions = listOf(
-                    CustomAccessibilityAction(more) { currentCommit(LayerRowMath.stepped(currentOpacity, 1)); true },
-                    CustomAccessibilityAction(less) { currentCommit(LayerRowMath.stepped(currentOpacity, -1)); true },
-                )
-            }
+        modifier = modifier
+            .heightIn(min = LAYER_TOUCH_TARGET)
+            .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
             .pointerInput(Unit) {
                 var start = 0f
                 var acc = 0f
                 var latest = 0f
                 var lastEmit = 0L
                 detectHorizontalDragGestures(
-                    onDragStart = { start = currentOpacity; acc = 0f; latest = start; lastEmit = 0L; live = start },
+                    onDragStart = {
+                        dragging[0] = true
+                        start = currentOpacity
+                        acc = 0f
+                        latest = start
+                        lastEmit = 0L
+                        live = start
+                    },
                     onHorizontalDrag = { change, amount ->
                         change.consume()
                         acc += amount
                         latest = LayerRowMath.opacityFromDrag(start, acc, widthPx)
-                        // Affichage limité ; la valeur finale est toujours la dernière calculée.
+                        // Aperçu limité ; la valeur finale est toujours la dernière calculée.
                         val now = change.uptimeMillis
                         if (LayerRowMath.shouldEmitLive(lastEmit, now, latest)) {
                             lastEmit = now
                             live = latest
+                            current.preview(latest)
                         }
                     },
                     onDragEnd = {
+                        dragging[0] = false
                         val value = LayerRowMath.commitValue(start, latest)
                         if (value != null) {
                             live = value
-                            currentCommit(value)
+                            current.commit(value)
                         } else {
                             live = -1f
+                            current.cancel()
                         }
                     },
-                    onDragCancel = { live = -1f },
+                    onDragCancel = {
+                        dragging[0] = false
+                        live = -1f
+                        current.cancel()
+                    },
                 )
             }
-            .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) },
+            .clip(shape)
+            .clickable(role = Role.Button) { menuOpen = true }
+            .clearAndSetSemantics {
+                contentDescription = label
+                stateDescription = valueText
+                progressBarRangeInfo = ProgressBarRangeInfo(shown.coerceIn(0f, 1f), 0f..1f, OPACITY_STEPS)
+                setProgress { target ->
+                    commitIfChanged(target.coerceIn(0f, 1f))
+                    true
+                }
+                customActions = listOf(
+                    CustomAccessibilityAction(more) { commitIfChanged(LayerRowMath.stepped(currentOpacity, 1)); true },
+                    CustomAccessibilityAction(less) { commitIfChanged(LayerRowMath.stepped(currentOpacity, -1)); true },
+                )
+            },
         contentAlignment = Alignment.Center,
     ) {
+        val fill = if (neutral) Color.White.copy(alpha = 0.06f) else EsquisseColors.StudioAccent.copy(alpha = 0.30f)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(LAYER_CHIP_HEIGHT)
+                .heightIn(min = LAYER_CHIP_HEIGHT)
                 .clip(shape)
-                .background(Color.White.copy(alpha = 0.08f)),
+                .background(Color.White.copy(alpha = 0.08f))
+                .drawBehind { drawRect(fill, size = size.copy(width = size.width * shown.coerceIn(0f, 1f))) },
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(shown.coerceIn(0f, 1f))
-                    .background(if (neutral) Color.White.copy(alpha = 0.06f) else EsquisseColors.StudioAccent.copy(alpha = 0.30f))
-                    .align(Alignment.CenterStart),
-            )
             Text(
-                stringResource(R.string.layer_opacity_pill, LayerRowMath.percent(shown)),
-                color = if (neutral) EsquisseColors.StudioMutedLight else EsquisseColors.StudioAccent,
+                valueText,
+                color = EsquisseColors.StudioPaperDefault,
                 fontSize = 12.sp,
                 maxLines = 1,
             )
         }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            // Le menu reste ouvert sur les pas, pour les enchaîner.
+            DropdownMenuItem(text = { Text(more) }, onClick = { commitIfChanged(LayerRowMath.stepped(currentOpacity, 1)) })
+            DropdownMenuItem(text = { Text(less) }, onClick = { commitIfChanged(LayerRowMath.stepped(currentOpacity, -1)) })
+            HorizontalDivider()
+            OPACITY_PRESETS.forEach { preset ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.layer_opacity_pill, preset)) },
+                    onClick = {
+                        menuOpen = false
+                        commitIfChanged(preset / 100f)
+                    },
+                )
+            }
+        }
     }
 }
+
+private val OPACITY_PRESETS = listOf(100, 75, 50, 25)
+
+/** Crans annoncés entre 0 et 100 % : pas de 5 %. */
+private const val OPACITY_STEPS = 19
 
 @Composable
 private fun LayerBlendMenu(
@@ -1480,16 +1635,26 @@ private fun LayerBlendMenu(
     val description = stringResource(R.string.layer_blend_mode_format, modeLabel)
     Box {
         Box(
-            modifier = (if (showLabel) Modifier.fillMaxWidth() else Modifier.widthIn(max = 120.dp))
+            modifier = Modifier
+                .fillMaxWidth()
                 .heightIn(min = LAYER_TOUCH_TARGET)
+                .clip(RoundedCornerShape(17.dp))
                 .clickable(role = Role.Button) { open = true }
                 .semantics { contentDescription = description },
             contentAlignment = if (showLabel) Alignment.CenterStart else Alignment.Center,
         ) {
-            // Zone tactile de 48 dp ; la puce dessinée fait 32 dp.
+            // Zone tactile de 48 dp ; la puce dessinée fait 34 dp.
             Box(
-                modifier = (if (showLabel) Modifier else Modifier.height(LAYER_CHIP_HEIGHT).clip(RoundedCornerShape(16.dp))
-                    .background(EsquisseColors.StudioAccent.copy(alpha = 0.14f)).padding(horizontal = 10.dp)),
+                modifier = if (showLabel) {
+                    Modifier
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = LAYER_CHIP_HEIGHT)
+                        .clip(RoundedCornerShape(17.dp))
+                        .background(EsquisseColors.StudioAccent.copy(alpha = 0.14f))
+                        .padding(horizontal = 10.dp)
+                },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -1507,7 +1672,8 @@ private fun LayerBlendMenu(
                 familyLabel(family)?.let { header ->
                     Text(
                         stringResource(header),
-                        fontSize = 11.sp,
+                        color = EsquisseColors.StudioMutedLight,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).semantics { heading() },
                     )
@@ -1527,6 +1693,7 @@ private fun LayerBlendMenu(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LayerDetails(
     layer: EngineLayer,
@@ -1540,7 +1707,7 @@ private fun LayerDetails(
     maskActions: @Composable () -> Unit,
     folders: List<LayerFolder>,
     onFolderChange: (String?) -> Unit,
-    onOpacityChange: (Float) -> Unit,
+    opacityActions: OpacityActions,
     onChange: (EngineLayer) -> Unit,
     onRename: (String) -> Unit,
     onDuplicate: () -> Unit,
@@ -1558,6 +1725,7 @@ private fun LayerDetails(
     onToggleTimelapse: () -> Unit = {},
 ) {
     var opacity by remember(layer.id, layer.opacity) { mutableFloatStateOf(layer.opacity) }
+    val opacityLabel = stringResource(R.string.slider_opacity)
     var name by remember(layer.id) { mutableStateOf(layer.name) }
     Column(
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1565,7 +1733,7 @@ private fun LayerDetails(
     ) {
         val studioTextButton = ButtonDefaults.textButtonColors(
             contentColor = EsquisseColors.StudioAccent,
-            disabledContentColor = EsquisseColors.StudioMutedLight.copy(alpha = 0.45f),
+            disabledContentColor = EsquisseColors.StudioDimmed,
         )
         Row {
             TextButton(
@@ -1624,13 +1792,17 @@ private fun LayerDetails(
         )
         Slider(
             value = opacity,
-            onValueChange = { opacity = it },
-            onValueChangeFinished = { onOpacityChange(opacity) },
+            onValueChange = {
+                opacity = it
+                opacityActions.preview(it)
+            },
+            onValueChangeFinished = { opacityActions.commit(opacity) },
             colors = studioSliderColors(),
+            modifier = Modifier.semantics { contentDescription = opacityLabel },
         )
         LayerBlendMenu(layer.blendMode, showLabel = true) { onChange(layer.copy(blendMode = it)) }
         treeActions()
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             ToggleChip(stringResource(R.string.layer_lock), locked, Icons.Default.Lock, Icons.Default.LockOpen, onClick = onToggleLock)
             ToggleChip(
                 stringResource(R.string.layer_timelapse_hide),
@@ -1659,7 +1831,7 @@ private fun LayerDetails(
                 Icon(
                     Icons.Default.Delete,
                     stringResource(R.string.layer_delete),
-                    tint = if (canDelete) Color(0xFFE57373) else EsquisseColors.StudioBorder,
+                    tint = if (canDelete) EsquisseColors.StudioDanger else EsquisseColors.StudioBorder,
                 )
             }
         }
@@ -1667,7 +1839,7 @@ private fun LayerDetails(
             Text(
                 stringResource(R.string.ux_groupes_clip_pass_through),
                 color = EsquisseColors.StudioMutedLight,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
             )
         }
         Row(
@@ -1684,10 +1856,10 @@ private fun LayerDetails(
             Text(
                 stringResource(R.string.ux_masques_merge_applies),
                 color = EsquisseColors.StudioMutedLight,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             AtelierChip(stringResource(R.string.layer_clear), false, onClick = onClear)
             AtelierChip(stringResource(R.string.layer_flip_h), false, onClick = onFlipH)
             AtelierChip(stringResource(R.string.layer_flip_v), false, onClick = onFlipV)
@@ -1712,8 +1884,8 @@ private fun ToggleChip(
             .heightIn(min = 48.dp)
             .alpha(if (enabled) 1f else 0.45f)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (on) Color(0x33FFD580) else EsquisseColors.StudioFloatingElevated)
-            .clickable(enabled = enabled, role = Role.Switch, onClick = onClick)
+            .background(if (on) EsquisseColors.StudioSelectedBg else EsquisseColors.StudioFloatingElevated)
+            .toggleable(value = on, enabled = enabled, role = Role.Switch) { onClick() }
             .padding(horizontal = 10.dp),
     ) {
         Icon(
@@ -1751,6 +1923,7 @@ private fun ToolsTab(
 ) {
     var showFillSettings by rememberSaveable { mutableStateOf(false) }
     var showPatternPanel by rememberSaveable { mutableStateOf(false) }
+    val patternState = stringResource(if (showPatternPanel) R.string.section_state_open else R.string.section_state_closed)
     var patternId by rememberSaveable { mutableIntStateOf(0) }
     var patternScale by rememberSaveable { mutableFloatStateOf(1.0f) }
     var patternAngle by rememberSaveable { mutableFloatStateOf(45f) }
@@ -1824,7 +1997,7 @@ private fun ToolsTab(
     AtelierChip(stringResource(R.string.liquify_title), liquifyActive, modifier = Modifier.fillMaxWidth()) {
         onToggleLiquify()
     }
-    CloneToolSection(controller.studio)
+    CloneToolSection(controller)
     HorizontalDivider(color = EsquisseColors.StudioBorder)
     SectionTitle(stringResource(R.string.picker_source_title))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1844,6 +2017,7 @@ private fun ToolsTab(
             .clip(RoundedCornerShape(10.dp))
             .background(EsquisseColors.StudioFloatingElevated)
             .clickable(role = Role.Button) { showPatternPanel = !showPatternPanel }
+            .semantics { stateDescription = patternState }
             .padding(horizontal = 12.dp),
     ) {
         Icon(Icons.Default.GridOn, contentDescription = null, tint = EsquisseColors.StudioMutedLight, modifier = Modifier.size(16.dp))
@@ -1872,9 +2046,9 @@ private fun ToolsTab(
                     }
                 }
             }
-            Text("${"%.1f".format(patternScale)}×", color = EsquisseColors.StudioPaperDefault, fontSize = 11.sp)
+            Text("${"%.1f".format(patternScale)}×", color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
             Slider(value = patternScale, onValueChange = { patternScale = it }, valueRange = 0.5f..4.0f, colors = studioSliderColors())
-            Text("${patternAngle.roundToInt()}°", color = EsquisseColors.StudioPaperDefault, fontSize = 11.sp)
+            Text("${patternAngle.roundToInt()}°", color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
             Slider(value = patternAngle, onValueChange = { patternAngle = it }, valueRange = 0f..180f, colors = studioSliderColors())
             AtelierChip(stringResource(R.string.pattern_apply), true) {
                 controller.fillPattern(patternId, patternScale, patternAngle, activeColorArgb)
@@ -1883,6 +2057,7 @@ private fun ToolsTab(
     }
 
     val fillExpanded = fillActive || showFillSettings
+    val fillState = stringResource(if (fillExpanded) R.string.section_state_open else R.string.section_state_closed)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1892,6 +2067,7 @@ private fun ToolsTab(
             .clip(RoundedCornerShape(10.dp))
             .background(EsquisseColors.StudioFloatingElevated)
             .clickable(role = Role.Button) { showFillSettings = !fillExpanded }
+            .semantics { stateDescription = fillState }
             .padding(horizontal = 12.dp),
     ) {
         Icon(Icons.Default.Tune, contentDescription = null, tint = EsquisseColors.StudioMutedLight, modifier = Modifier.size(16.dp))
@@ -1955,14 +2131,14 @@ private fun ToolsTab(
 
     HorizontalDivider(color = EsquisseColors.StudioBorder)
     SectionTitle(stringResource(R.string.free_sketch_title))
-    Text(stringResource(R.string.free_sketch_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
+    Text(stringResource(R.string.free_sketch_desc), color = EsquisseColors.StudioMutedLight, fontSize = 12.sp)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         listOf(2, 3, 5).forEach { minutes ->
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .weight(1f)
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(EsquisseColors.StudioFloatingElevated)
                     .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(12.dp))
@@ -1991,7 +2167,7 @@ private fun ToolTile(
         modifier = modifier
             .heightIn(min = 52.dp)
             .clip(shape)
-            .background(if (active) Color(0x33FFD580) else EsquisseColors.StudioFloatingElevated)
+            .background(if (active) EsquisseColors.StudioSelectedBg else EsquisseColors.StudioFloatingElevated)
             .border(1.dp, if (active) EsquisseColors.StudioAccent else EsquisseColors.StudioBorder, shape)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp),
@@ -2002,7 +2178,7 @@ private fun ToolTile(
             color = tint,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -2012,6 +2188,7 @@ private fun ToolTile(
 // Toile (guides, papier, vérification)
 // ---------------------------------------------------------------------------------------------------------------
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CanvasTab(
     controller: AtelierController,
@@ -2037,9 +2214,9 @@ private fun CanvasTab(
         EsquisseConstants.SYM_BOTH to R.string.sym_both,
         EsquisseConstants.SYM_RADIAL to R.string.sym_radial,
     )
-    symModes.chunked(3).forEach { r ->
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            r.forEach { (m, res) -> AtelierChoiceChip(stringResource(res), d.symmetryMode == m) { controller.applyDisplay(d.copy(symmetryMode = m)) } }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        symModes.forEach { (m, res) ->
+            AtelierChoiceChip(stringResource(res), d.symmetryMode == m) { controller.applyDisplay(d.copy(symmetryMode = m)) }
         }
     }
     if (d.symmetryMode == EsquisseConstants.SYM_RADIAL) {
@@ -2065,9 +2242,9 @@ private fun CanvasTab(
         EsquisseConstants.GRID_ISO to R.string.grid_iso,
         EsquisseConstants.GRID_THIRDS to R.string.grid_thirds,
     )
-    grids.chunked(3).forEach { r ->
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            r.forEach { (g, res) -> AtelierChoiceChip(stringResource(res), d.gridType == g) { controller.applyDisplay(d.copy(gridType = g)) } }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        grids.forEach { (g, res) ->
+            AtelierChoiceChip(stringResource(res), d.gridType == g) { controller.applyDisplay(d.copy(gridType = g)) }
         }
     }
     if (d.gridType != EsquisseConstants.GRID_NONE && d.gridType != EsquisseConstants.GRID_THIRDS) {
@@ -2080,6 +2257,14 @@ private fun CanvasTab(
         )
     }
 
+    val hasGrid = d.gridType != EsquisseConstants.GRID_NONE
+    SwitchRow(stringResource(R.string.grid_snap), d.gridSnap && hasGrid, enabled = hasGrid) { controller.setGridSnap(it) }
+    Text(
+        stringResource(if (hasGrid) R.string.grid_snap_desc else R.string.grid_snap_needs_grid),
+        color = EsquisseColors.StudioMutedLight,
+        fontSize = 12.sp,
+    )
+
     HorizontalDivider(color = EsquisseColors.StudioBorder)
     SectionTitle(stringResource(R.string.drawing_aids_title))
     DrawingAidControls(stabilizationPct, onStabilizationChange, quickShape, onQuickShapeChange)
@@ -2087,7 +2272,7 @@ private fun CanvasTab(
     SectionTitle(stringResource(R.string.persp_title))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         listOf(0, 1, 2, 3).forEach { count ->
-            val label = if (count == 0) stringResource(R.string.persp_off) else "${count} pt"
+            val label = if (count == 0) stringResource(R.string.persp_off) else pluralStringResource(R.plurals.persp_points, count, count)
             AtelierChoiceChip(label, perspective.vpCount == count, modifier = Modifier.weight(1f)) {
                 onPerspectiveChange(perspective.copy(vpCount = count))
             }
@@ -2116,9 +2301,9 @@ private fun CanvasTab(
         SwitchRow(stringResource(R.string.persp_snap), shapeGuide.snap) {
             onShapeGuideChange(shapeGuide.copy(snap = it))
         }
-        SectionTitle(stringResource(R.string.shape_guide_angle, shapeGuide.angleDeg.toInt()))
+        SectionTitle(stringResource(R.string.shape_guide_angle, GuideGeometry.displayDegrees(shapeGuide.angleDeg)))
         Slider(
-            value = shapeGuide.angleDeg,
+            value = GuideGeometry.halfTurn(shapeGuide.angleDeg),
             onValueChange = { onShapeGuideChange(shapeGuide.copy(angleDeg = it)) },
             valueRange = -90f..90f,
             colors = studioSliderColors(),
@@ -2143,8 +2328,9 @@ private fun CanvasTab(
 
     HorizontalDivider(color = EsquisseColors.StudioBorder)
     SectionTitle(stringResource(R.string.guides_paper))
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        PaperTint.entries.forEach { tint ->
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        PaperTint.entries.forEachIndexed { i, tint ->
+            val tintLabel = stringResource(R.string.paper_tint_named, i + 1, colorHex(tint.argb))
             Box(
                 modifier = Modifier
                     .size(48.dp)
@@ -2153,10 +2339,11 @@ private fun CanvasTab(
                     .background(Color(tint.argb))
                     .border(
                         if (tint.argb == paperArgb) 2.5.dp else 1.dp,
-                        if (tint.argb == paperArgb) EsquisseColors.StudioAccent else EsquisseColors.StudioBorder,
+                        if (tint.argb == paperArgb) EsquisseColors.StudioAccent else EsquisseColors.StudioOutline,
                         CircleShape,
                     )
-                    .clickable(role = Role.Button) { onPaperChange(tint.argb) },
+                    .selectable(tint.argb == paperArgb, role = Role.RadioButton) { onPaperChange(tint.argb) }
+                    .semantics { contentDescription = tintLabel },
             )
         }
     }
@@ -2170,7 +2357,7 @@ private fun CanvasTab(
     Text(
         stringResource(R.string.paper_grain_fmt, (controller.paperGrain * 1000f).roundToInt() / 10f),
         color = EsquisseColors.StudioMutedLight,
-        fontSize = 11.sp,
+        fontSize = 12.sp,
     )
     Slider(
         value = controller.paperGrain,
@@ -2182,8 +2369,8 @@ private fun CanvasTab(
     TextButton(onClick = controller::resetPaperGrain) {
         Text(stringResource(R.string.paper_reset_grain), color = EsquisseColors.StudioAccent)
     }
-    Text(stringResource(R.string.paper_texture_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
-    Text(stringResource(R.string.paper_vs_brush_grain_hint), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
+    Text(stringResource(R.string.paper_texture_desc), color = EsquisseColors.StudioMutedLight, fontSize = 12.sp)
+    Text(stringResource(R.string.paper_vs_brush_grain_hint), color = EsquisseColors.StudioMutedLight, fontSize = 12.sp)
 
     HorizontalDivider(color = EsquisseColors.StudioBorder)
     SectionTitle(stringResource(R.string.guides_check))
@@ -2231,7 +2418,7 @@ private fun CanvasQuickButton(
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(shape)
-            .background(if (active) Color(0x33FFD580) else EsquisseColors.StudioFloatingElevated)
+            .background(if (active) EsquisseColors.StudioSelectedBg else EsquisseColors.StudioFloatingElevated)
             .border(if (active) 1.dp else 0.dp, if (active) EsquisseColors.StudioAccent else Color.Transparent, shape)
             .semantics { contentDescription = contentDesc }
             .clickable(role = Role.Button, onClick = onClick)
@@ -2239,7 +2426,7 @@ private fun CanvasQuickButton(
     ) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(4.dp))
-        Text(label, color = tint, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, color = tint, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -2265,7 +2452,7 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
             stringResource(R.string.actions_photo),
             color = EsquisseColors.StudioPaperDefault,
             fontSize = 12.sp,
-            modifier = Modifier.width(48.dp),
+            modifier = Modifier.widthIn(min = 48.dp, max = 84.dp),
         )
         AtelierChip(stringResource(R.string.photo_normal), false, modifier = Modifier.weight(1f)) {
             actions.onPickPhoto(false)
@@ -2297,7 +2484,7 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
             stringResource(R.string.files_export_image),
             color = EsquisseColors.StudioPaperDefault,
             fontSize = 12.sp,
-            modifier = Modifier.width(48.dp),
+            modifier = Modifier.widthIn(min = 48.dp, max = 84.dp),
         )
         AtelierChip(stringResource(R.string.export_png), false, modifier = Modifier.weight(1f)) {
             controller.export(ExportFormat.PNG)
@@ -2321,7 +2508,7 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
             stringResource(R.string.files_export_layers),
             color = EsquisseColors.StudioPaperDefault,
             fontSize = 12.sp,
-            modifier = Modifier.width(48.dp),
+            modifier = Modifier.widthIn(min = 48.dp, max = 84.dp),
         )
         AtelierChip(stringResource(R.string.export_ora), false, modifier = Modifier.weight(1f)) {
             controller.export(ExportFormat.ORA)
@@ -2385,24 +2572,36 @@ private fun FileActionRow(
 // ---------------------------------------------------------------------------------------------------------------
 
 @Composable
-internal fun SectionTitle(text: String) {
-    Text(text, color = EsquisseColors.StudioPaperDefault, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+internal fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        color = EsquisseColors.StudioPaperDefault,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = modifier.semantics { heading() },
+    )
 }
 
 @Composable
-internal fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
     ) {
-        Text(label, color = EsquisseColors.StudioPaperDefault, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Text(
+            label,
+            color = if (enabled) EsquisseColors.StudioPaperDefault else EsquisseColors.StudioDimmed,
+            fontSize = 13.sp,
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
+        )
         Switch(
             checked = checked,
             onCheckedChange = null,
+            enabled = enabled,
             colors = studioSwitchColors(),
         )
     }
@@ -2421,8 +2620,9 @@ internal fun AtelierChoiceChip(
     label: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onClick: () -> Unit,
-) = AtelierChipContent(label, selected, modifier, isChoice = true, onClick = onClick)
+) = AtelierChipContent(label, selected, modifier, isChoice = true, enabled = enabled, onClick = onClick)
 
 @Composable
 private fun AtelierChipContent(
@@ -2430,6 +2630,7 @@ private fun AtelierChipContent(
     selected: Boolean,
     modifier: Modifier,
     isChoice: Boolean,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Row(
@@ -2438,15 +2639,15 @@ private fun AtelierChipContent(
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) Color(0x33FFD580) else EsquisseColors.StudioFloatingElevated)
+            .background(if (selected) EsquisseColors.StudioSelectedBg else EsquisseColors.StudioFloatingElevated)
             .border(
                 width = if (selected) 1.dp else 0.dp,
                 color = if (selected) EsquisseColors.StudioAccent else Color.Transparent,
                 shape = RoundedCornerShape(10.dp),
             )
             .then(if (isChoice) Modifier.semantics { this.selected = selected } else Modifier)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
         if (isChoice && selected) {
             Icon(
@@ -2458,10 +2659,15 @@ private fun AtelierChipContent(
         }
         Text(
             text = label,
-            color = if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioMutedLight,
+            color = when {
+                !enabled -> EsquisseColors.StudioDimmed
+                selected -> EsquisseColors.StudioAccent
+                else -> EsquisseColors.StudioPaperDefault
+            },
             fontSize = 12.sp,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
         )
     }
 }

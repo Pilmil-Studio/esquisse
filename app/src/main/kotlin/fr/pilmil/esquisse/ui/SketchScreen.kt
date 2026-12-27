@@ -1,50 +1,31 @@
 package fr.pilmil.esquisse.ui
 
+import kotlinx.coroutines.flow.drop
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.saveable.listSaver
-import androidx.compose.runtime.snapshots.SnapshotStateMap
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
-import kotlin.math.max
-import kotlin.math.roundToInt
-import fr.pilmil.esquisse.library.GridType
-import fr.pilmil.esquisse.library.ThumbnailService
-import fr.pilmil.esquisse.library.LibraryRepository
-import fr.pilmil.esquisse.library.SavedView
-import fr.pilmil.esquisse.library.ViewRestore
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,18 +40,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
@@ -82,17 +64,23 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -101,12 +89,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush as ComposeBrush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -122,6 +111,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -131,40 +122,50 @@ import fr.pilmil.core.designsystem.PilmilSpacing
 import fr.pilmil.core.platform.haptic.HapticFeedback
 import fr.pilmil.core.platform.haptic.ViewHapticFeedback
 import fr.pilmil.esquisse.R
-import fr.pilmil.esquisse.canvas.CanvasSurface
 import fr.pilmil.esquisse.atelier.AnimationController
-import fr.pilmil.esquisse.atelier.AtelierController
 import fr.pilmil.esquisse.atelier.ArrivalMessages
-import fr.pilmil.esquisse.atelier.PerspectiveGuideState
+import fr.pilmil.esquisse.atelier.AtelierController
 import fr.pilmil.esquisse.atelier.DisplayOptions
 import fr.pilmil.esquisse.atelier.FillSettings
+import fr.pilmil.esquisse.atelier.PerspectiveGuideState
 import fr.pilmil.esquisse.atelier.SelectionController
 import fr.pilmil.esquisse.atelier.SelectionShape
 import fr.pilmil.esquisse.atelier.SheetOps
+import fr.pilmil.esquisse.atelier.WorkspaceFeature
 import fr.pilmil.esquisse.atelier.WorkspaceMode
 import fr.pilmil.esquisse.atelier.onExitAtelier
-import fr.pilmil.esquisse.brush.BrushCatalog
-import fr.pilmil.esquisse.canvas.EsquisseCanvasView
-import fr.pilmil.esquisse.engine.CloneSourceMode
-import fr.pilmil.esquisse.engine.DeviceProfile
-import fr.pilmil.esquisse.engine.EngineExtras
-import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.backup.JournalArchiveFormat
+import fr.pilmil.esquisse.brush.BrushCatalog
+import fr.pilmil.esquisse.brush.BrushEditResult
+import fr.pilmil.esquisse.brush.BrushEditSource
+import fr.pilmil.esquisse.canvas.CanvasSurface
+import fr.pilmil.esquisse.canvas.EsquisseCanvasView
 import fr.pilmil.esquisse.color.GplPalette
 import fr.pilmil.esquisse.color.UserPalette
 import fr.pilmil.esquisse.color.UserPalettesStore
 import fr.pilmil.esquisse.color.dominantColors
+import fr.pilmil.esquisse.engine.DeviceClass
+import fr.pilmil.esquisse.engine.DeviceProfile
+import fr.pilmil.esquisse.engine.EngineExtras
+import fr.pilmil.esquisse.engine.EsquisseConstants
+import fr.pilmil.esquisse.engine.TileableMode
 import fr.pilmil.esquisse.input.GestureEvent
 import fr.pilmil.esquisse.input.PressureCurve
 import fr.pilmil.esquisse.input.ViewTransform
 import fr.pilmil.esquisse.library.FeuilletEntry
+import fr.pilmil.esquisse.library.GridType
+import fr.pilmil.esquisse.library.LibraryRepository
+import fr.pilmil.esquisse.library.SavedView
+import fr.pilmil.esquisse.library.ThumbnailService
+import fr.pilmil.esquisse.library.ViewRestore
 import fr.pilmil.esquisse.prefs.BrushAdjustment
-import fr.pilmil.esquisse.prefs.BrushTipImporter
 import fr.pilmil.esquisse.prefs.BrushTipStore
 import fr.pilmil.esquisse.prefs.CustomBrush
 import fr.pilmil.esquisse.prefs.CustomBrushStore
+import fr.pilmil.esquisse.prefs.FontImportResult
 import fr.pilmil.esquisse.prefs.GestureProfiles
 import fr.pilmil.esquisse.prefs.Handedness
+import fr.pilmil.esquisse.prefs.ImportedFont
 import fr.pilmil.esquisse.prefs.InputProfile
 import fr.pilmil.esquisse.prefs.OnboardingState
 import fr.pilmil.esquisse.prefs.OnboardingStep
@@ -172,18 +173,27 @@ import fr.pilmil.esquisse.prefs.QuickGesture
 import fr.pilmil.esquisse.prefs.QuickMenuAction
 import fr.pilmil.esquisse.prefs.UserPrefsData
 import fr.pilmil.esquisse.prefs.WorkspaceLayoutStore
+import fr.pilmil.esquisse.ui.workspace.WorkspaceFormFactor
 import fr.pilmil.esquisse.ui.workspace.WorkspacePrototypeHost
+import fr.pilmil.esquisse.ui.workspace.WorkspaceTool
 import fr.pilmil.esquisse.ui.workspace.shouldComposeWorkspaceHost
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import fr.pilmil.esquisse.ui.workspace.workspaceFormFactor
 import java.io.File
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 private val displaySaver = listSaver<DisplayOptions, Any?>(
     save = { it.toList() },
@@ -191,9 +201,9 @@ private val displaySaver = listSaver<DisplayOptions, Any?>(
 )
 
 private sealed class BrushEditorTarget {
-    data class EditPreset(val descriptor: BrushDescriptor) : BrushEditorTarget()
+    /** Réglage d'une brosse existante ; [BrushCatalog.resolveEdit] décide de ce que l'enregistrement écrit. */
+    data class Edit(val source: BrushEditSource) : BrushEditorTarget()
     data class CreateCustom(val base: BrushDescriptor, val initial: BrushAdjustment, val suggestedName: String) : BrushEditorTarget()
-    data class EditCustom(val custom: CustomBrush) : BrushEditorTarget()
 }
 
 @Immutable
@@ -243,7 +253,6 @@ data class SketchCallbacks(
  * - mode Croquis libre (minuteur 2-5 min, interface masquée, annuler désactivé) ;
  * - toasts discrets sur les gestes invisibles.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SketchScreen(
     feuillet: FeuilletEntry,
@@ -257,11 +266,44 @@ fun SketchScreen(
     onFirstFrameRendered: () -> Unit = {},
     onStartExitToGallery: () -> Unit = {},
 ) {
+    EsquisseStudioTheme {
+        SketchScreenContent(
+            feuillet = feuillet,
+            preferences = preferences,
+            onboardingState = onboardingState,
+            initialPromptBanner = initialPromptBanner,
+            sheetOps = sheetOps,
+            carnetTitle = carnetTitle,
+            callbacks = callbacks,
+            appSplashVisible = appSplashVisible,
+            onFirstFrameRendered = onFirstFrameRendered,
+            onStartExitToGallery = onStartExitToGallery,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SketchScreenContent(
+    feuillet: FeuilletEntry,
+    preferences: UserPrefsData,
+    onboardingState: OnboardingState,
+    initialPromptBanner: String?,
+    sheetOps: SheetOps,
+    carnetTitle: String,
+    callbacks: SketchCallbacks,
+    appSplashVisible: Boolean,
+    onFirstFrameRendered: () -> Unit,
+    onStartExitToGallery: () -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     val view = LocalView.current
     val haptic = remember(view) { ViewHapticFeedback(view) }
+    val phone = workspaceFormFactor(LocalConfiguration.current.screenWidthDp) == WorkspaceFormFactor.PHONE
+    // Curseurs du téléphone : repliés tant qu'on ne les demande pas.
+    var slidersOpen by remember { mutableStateOf(false) }
 
     val docDir = feuillet.dir.absolutePath
     var canUndo by remember(docDir) { mutableStateOf(true) }
@@ -283,11 +325,11 @@ fun SketchScreen(
         localBrushAdjustments.clear()
         localBrushAdjustments.putAll(preferences.brushAdjustments)
     }
+    val deviceClass by DeviceProfile.resolvedClassFlow.collectAsState()
     var brushEditorTarget by remember { mutableStateOf<BrushEditorTarget?>(null) }
     var pendingExportBrush by remember { mutableStateOf<CustomBrush?>(null) }
 
     val msgLimitReached = stringResource(R.string.brush_limit_reached)
-    val msgImportInvalid = stringResource(R.string.brush_import_invalid)
     val msgBrushDeleted = stringResource(R.string.brush_deleted)
 
     val activeCustomBrush = customBrushes.firstOrNull { it.id == activeCustomBrushId }
@@ -528,6 +570,7 @@ fun SketchScreen(
                 scope.launch { chromeFade.setDrawing(drawing) }
                 if (drawing) {
                     activePopover = ActivePopover.NONE
+                    slidersOpen = false
                 }
             },
             onGestureEvent = { event ->
@@ -593,8 +636,16 @@ fun SketchScreen(
         }
     }
     controller.onMessage = { showToast(it) }
+    // Tout changement d'affichage passe par le contrôleur ; l'écran en garde la copie qui survit à une rotation.
+    LaunchedEffect(controller) {
+        snapshotFlow { controller.display }.drop(1).collect { display = it }
+    }
+    fun updateDisplay(next: DisplayOptions) {
+        display = next
+        controller.applyDisplay(next)
+    }
     val cloning = controller.studio.cloneActive && !isEraserSelected && !isFreeSketch
-    canvasView.cloneSource = if (cloning) CloneSourceMode(controller.activeLayerId, controller.studio.cloneAligned) else null
+    canvasView.cloneSource = if (cloning) controller.studio.cloneSourceMode() else null
     if (cloning) {
         canvasView.brushType = EngineExtras.BRUSH_CLONE
         canvasView.brushOverrides = null
@@ -723,14 +774,37 @@ fun SketchScreen(
     var gradientType by remember { mutableStateOf<Int?>(null) }
     var gradientUseSecondColor by remember { mutableStateOf(false) }
     var liquifyActive by remember { mutableStateOf(false) }
-    var liquifyMode by remember { mutableIntStateOf(0) }
-    var liquifyRadiusPx by remember { mutableFloatStateOf(72f) }
+    var liquifySettings by remember { mutableStateOf(LiquifySettings()) }
     var quickMenuOpen by remember { mutableStateOf(false) }
     var layersRequest by remember { mutableIntStateOf(0) }
     var textTool by remember { mutableStateOf(TextToolState()) }
     controller.studio.onEditText = { id, info ->
         activePopover = ActivePopover.NONE
         textTool = TextToolState.editing(id, info)
+    }
+    var importedFonts by remember { mutableStateOf<List<ImportedFont>>(emptyList()) }
+    LaunchedEffect(controller, textTool.active) {
+        if (textTool.active) controller.studio.listFonts { importedFonts = it }
+    }
+    var fontNotice by remember(textTool.active) { mutableStateOf<String?>(null) }
+    val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            controller.studio.importFont(uri) { result ->
+                val message = context.getString(fontImportMessage(result), FONT_LIMIT_MIB)
+                when (result) {
+                    is FontImportResult.Success -> {
+                        fontNotice = null
+                        textTool = textTool.withImportedFont(result.font.id)
+                        controller.studio.listFonts { importedFonts = it }
+                        feedback.show(message, FeedbackKind.SUCCESS)
+                    }
+                    is FontImportResult.Failure -> {
+                        haptic.reject()
+                        fontNotice = message
+                    }
+                }
+            }
+        }
     }
     var pickerLayerOnly by rememberSaveable { mutableStateOf(false) }
     canvasView.pickerLayerOnly = pickerLayerOnly
@@ -841,6 +915,44 @@ fun SketchScreen(
     }
     val journalSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) controller.archiveJournal(uri, scope)
+    }
+
+    val exportBrushLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        val target = pendingExportBrush
+        pendingExportBrush = null
+        if (uri != null && target != null) {
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(CustomBrushStore.encodeEsqBrush(target).toByteArray(Charsets.UTF_8))
+                    }
+                }
+            }
+        }
+    }
+    val importBrushLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    BrushBatchImport.run(BrushBatchImport.read(context, uris), brushTipStore, customBrushStore)
+                }
+                customBrushes = result.brushes
+                result.added.singleOrNull()?.let { only ->
+                    activeCustomBrushId = only.id
+                    activeExtendedBrushId = null
+                    activeBrush = only.basePresetId
+                    isEraserSelected = false
+                    activePopover = ActivePopover.NONE
+                }
+                val complete = result.rejected.isEmpty() && !result.libraryFull
+                feedback.show(
+                    BrushBatchImport.message(context, result),
+                    if (complete) FeedbackKind.SUCCESS else FeedbackKind.WARNING,
+                )
+            }
+        }
     }
 
     // --- Palettes personnelles ---
@@ -1288,7 +1400,8 @@ fun SketchScreen(
         }
         val sizeText = "${radiusPx.roundToInt()}"
         val opacityText = "${(opacity * 100).roundToInt()}%"
-        val activeBrushName = stringResource(getBrushDescriptor(activeBrush).nameRes)
+        val activeBrushName = activeCustomBrush?.name
+            ?: stringResource(activeExtendedBrush?.nameRes ?: getBrushDescriptor(activeBrush).nameRes)
         val quickToolButton: @Composable () -> Unit = {
             if (!isFreeSketch) {
                 val quickToolDesc = if (isEraserSelected) {
@@ -1493,8 +1606,8 @@ fun SketchScreen(
         when (act) {
             QuickMenuAction.UNDO -> canvasView.undo()
             QuickMenuAction.REDO -> canvasView.redo()
-            QuickMenuAction.MIRROR -> display = display.copy(mirror = !display.mirror)
-            QuickMenuAction.GRAYSCALE -> display = display.copy(grayscale = !display.grayscale)
+            QuickMenuAction.MIRROR -> updateDisplay(controller.display.toggleMirror())
+            QuickMenuAction.GRAYSCALE -> updateDisplay(controller.display.toggleGrayscale())
             QuickMenuAction.ERASER -> selectDrawingTool(useEraser = !isEraserSelected)
             QuickMenuAction.EYEDROPPER -> activePopover = ActivePopover.COLOR
             QuickMenuAction.SELECTION -> if (selection.active) selection.finish() else selection.enter()
@@ -1536,6 +1649,12 @@ fun SketchScreen(
             runQuickAction(act)
         }
     }
+    /** Entre dans l'Atelier panneau ouvert ; déjà dedans, ouvre ou ferme le panneau. */
+    fun openAtelierPanel() {
+        val showing = workspaceMode == WorkspaceMode.ATELIER && activePopover == ActivePopover.ATELIER
+        workspaceMode = WorkspaceMode.ATELIER
+        activePopover = if (showing) ActivePopover.NONE else ActivePopover.ATELIER
+    }
     fun closeTools(block: () -> Unit) {
         activePopover = ActivePopover.NONE
         haptic.pulseClick()
@@ -1545,22 +1664,22 @@ fun SketchScreen(
         ToolSection(
             R.string.tools_section_draw,
             listOf(
-                ToolEntry(Icons.Default.Gesture, R.string.sel_start, selection.active) {
+                ToolEntry(WorkspaceTool.SELECTION, Icons.Default.Gesture, R.string.sel_start, selection.active) {
                     closeTools { atelierActions.onToggleSelection() }
                 },
-                ToolEntry(Icons.Default.FormatColorFill, R.string.actions_fill, fillActive) {
+                ToolEntry(WorkspaceTool.FILL, Icons.Default.FormatColorFill, R.string.actions_fill, fillActive) {
                     closeTools {
                         fillActive = !fillActive
                         if (fillActive) selection.finish()
                     }
                 },
-                ToolEntry(Icons.Default.Opacity, R.string.gradient_title, gradientType != null) {
+                ToolEntry(WorkspaceTool.GRADIENT, Icons.Default.Opacity, R.string.gradient_title, gradientType != null) {
                     closeTools {
                         gradientType = if (gradientType == null) 0 else null
                         if (gradientType != null) liquifyActive = false
                     }
                 },
-                ToolEntry(Icons.Default.Gesture, R.string.stroke_picker_title, strokePickerOpen) {
+                ToolEntry(WorkspaceTool.STROKE_PICKER, Icons.Default.Gesture, R.string.stroke_picker_title, strokePickerOpen) {
                     closeTools {
                         strokePickerOpen = !strokePickerOpen
                         strokeTarget = null
@@ -1573,15 +1692,15 @@ fun SketchScreen(
                         }
                     }
                 },
-                ToolEntry(Icons.Default.History, R.string.stroke_eraser_title, historyOpen) {
+                ToolEntry(WorkspaceTool.STROKE_ERASER, Icons.Default.History, R.string.stroke_eraser_title, historyOpen) {
                     closeTools {
                         if (!historyOpen) atelierActions.onToggleHistory()
                     }
                 },
-                ToolEntry(Icons.Default.TextFields, R.string.tool_text, false) {
+                ToolEntry(WorkspaceTool.TEXT, Icons.Default.TextFields, R.string.tool_text, false) {
                     closeTools { atelierActions.onOpenTextTool() }
                 },
-                ToolEntry(Icons.Default.BlurOn, R.string.liquify_title, liquifyActive) {
+                ToolEntry(WorkspaceTool.LIQUIFY, Icons.Default.BlurOn, R.string.liquify_title, liquifyActive) {
                     closeTools {
                         liquifyActive = !liquifyActive
                         if (liquifyActive) gradientType = null
@@ -1592,7 +1711,7 @@ fun SketchScreen(
         ToolSection(
             R.string.tools_section_guide,
             listOf(
-                ToolEntry(Icons.Default.Straighten, R.string.shape_guide_ruler, shapeGuide.type == 1) {
+                ToolEntry(WorkspaceTool.RULER, Icons.Default.Straighten, R.string.shape_guide_ruler, shapeGuide.type == 1) {
                     closeTools {
                         shapeGuide = if (shapeGuide.type == 1) shapeGuide.copy(type = 0) else shapeGuide.copy(
                             type = 1,
@@ -1601,7 +1720,7 @@ fun SketchScreen(
                         )
                     }
                 },
-                ToolEntry(Icons.Default.RadioButtonUnchecked, R.string.shape_guide_ellipse, shapeGuide.type == 2) {
+                ToolEntry(WorkspaceTool.ELLIPSE, Icons.Default.RadioButtonUnchecked, R.string.shape_guide_ellipse, shapeGuide.type == 2) {
                     closeTools {
                         shapeGuide = if (shapeGuide.type == 2) shapeGuide.copy(type = 0) else shapeGuide.copy(
                             type = 2,
@@ -1610,7 +1729,7 @@ fun SketchScreen(
                         )
                     }
                 },
-                ToolEntry(Icons.Default.GridOn, R.string.persp_title, perspectiveState.vpCount > 0) {
+                ToolEntry(WorkspaceTool.PERSPECTIVE, Icons.Default.GridOn, R.string.persp_title, perspectiveState.vpCount > 0) {
                     closeTools {
                         perspectiveState = if (perspectiveState.vpCount > 0) {
                             perspectiveState.copy(vpCount = 0)
@@ -1619,18 +1738,20 @@ fun SketchScreen(
                         }
                     }
                 },
-                ToolEntry(Icons.Default.Flip, R.string.guides_mirror_short, display.mirror) {
+                ToolEntry(WorkspaceTool.MIRROR, Icons.Default.Flip, R.string.guides_mirror_short, display.mirror) {
                     closeTools { runQuickAction(QuickMenuAction.MIRROR) }
                 },
-                ToolEntry(Icons.Default.Flip, R.string.guides_symmetry, display.hasSymmetry) {
+                ToolEntry(WorkspaceTool.SYMMETRY, Icons.Default.Flip, R.string.guides_symmetry, display.hasSymmetry) {
                     closeTools {
-                        val next = display.copy(
-                            symmetryMode = if (display.hasSymmetry) EsquisseConstants.SYM_NONE else EsquisseConstants.SYM_VERTICAL,
+                        val shown = controller.display
+                        updateDisplay(
+                            shown.copy(
+                                symmetryMode = if (shown.hasSymmetry) EsquisseConstants.SYM_NONE else EsquisseConstants.SYM_VERTICAL,
+                            ),
                         )
-                        display = next
                     }
                 },
-                ToolEntry(Icons.Default.Straighten, R.string.guides_title, guidesEditing) {
+                ToolEntry(WorkspaceTool.GUIDES, Icons.Default.Straighten, R.string.guides_title, guidesEditing) {
                     closeTools {
                         guidesEditing = !guidesEditing
                         if (guidesEditing && guidesX.isEmpty() && guidesY.isEmpty()) {
@@ -1638,7 +1759,7 @@ fun SketchScreen(
                         }
                     }
                 },
-                ToolEntry(Icons.Default.Layers, R.string.trace_title, traceSheetId != null) {
+                ToolEntry(WorkspaceTool.TRACE, Icons.Default.Layers, R.string.trace_title, traceSheetId != null) {
                     closeTools {
                         if (traceSheetId != null) {
                             traceSheetId = null
@@ -1648,7 +1769,7 @@ fun SketchScreen(
                         }
                     }
                 },
-                ToolEntry(Icons.Default.Image, R.string.reference_short, false) {
+                ToolEntry(WorkspaceTool.REFERENCE, Icons.Default.Image, R.string.reference_short, false) {
                     closeTools { atelierActions.onOpenReference() }
                 },
             ),
@@ -1656,20 +1777,20 @@ fun SketchScreen(
         ToolSection(
             R.string.tools_section_time,
             listOf(
-                ToolEntry(Icons.Default.History, R.string.history_short, historyOpen) {
+                ToolEntry(WorkspaceTool.HISTORY, Icons.Default.History, R.string.history_short, historyOpen) {
                     closeTools { atelierActions.onToggleHistory() }
                 },
-                ToolEntry(Icons.Default.AccountTree, R.string.variants_title, variantsOpen) {
+                ToolEntry(WorkspaceTool.VARIANTS, Icons.Default.AccountTree, R.string.variants_title, variantsOpen) {
                     closeTools {
                         controller.loadVariants(scope)
                         variantsOpen = !variantsOpen
                     }
                 },
-                ToolEntry(Icons.Default.Movie, R.string.anim_short, animController.active) {
+                ToolEntry(WorkspaceTool.ANIMATION, Icons.Default.Movie, R.string.anim_short, animController.active) {
                     closeTools { atelierActions.onToggleAnimation() }
                 },
                 ToolEntry(
-                    Icons.Default.Casino,
+                    WorkspaceTool.FREE_SKETCH, Icons.Default.Casino,
                     R.string.free_sketch_title,
                     isFreeSketch,
                     supportingText = R.string.free_sketch_desc,
@@ -1678,7 +1799,345 @@ fun SketchScreen(
                 },
             ),
         ),
-    )
+    ).availableIn(workspaceMode)
+
+    val capabilitiesFlow = remember(sheetOps) { sheetOps.capabilitiesFlow() }
+
+    // Une transformation lancée juste avant la sortie de l'Atelier démarre après coup : elle est validée, pas laissée sans barre.
+    LaunchedEffect(workspaceMode, selection.transforming, selection.active) {
+        if (workspaceMode == WorkspaceMode.CARNET && selection.transforming && !selection.active) {
+            selection.commitTransform()
+            selection.clear()
+        }
+    }
+
+    val phoneBarVisible = phone && !isFreeSketch && !selection.transforming && !textTool.active
+    // Place laissée à la barre basse par tout ce qui s'aligne en bas de l'écran.
+    val phoneBarInset = if (phoneBarVisible) 56.dp else 0.dp
+
+    /** Retour au Carnet : brosse, cadrage et dessin restent ; la sélection est validée puis effacée. */
+    fun leaveAtelier() {
+        val result = onExitAtelier(
+            activeBrushId = activeBrush,
+            hasActiveSelection = selection.active || selection.transforming || selection.model.hasSelection,
+            activeExtendedBrushId = activeExtendedBrushId,
+            activeCustomBrushId = activeCustomBrushId,
+        )
+        if (result.shouldCommitSelection) selection.finish()
+        if (result.shouldClearSelection) selection.clear()
+        // Sans contrôle visible dans le Carnet, ces deux outils resteraient actifs à l'insu de l'utilisateur.
+        if (controller.studio.cloneActive) controller.studio.toggleClone()
+        if (controller.studio.tileablePreview) controller.studio.selectTileableMode(TileableMode.OFF)
+        activeBrush = result.activeBrushId
+        activeExtendedBrushId = result.activeExtendedBrushId
+        activeCustomBrushId = result.activeCustomBrushId
+        activePopover = ActivePopover.NONE
+        workspaceMode = result.mode
+    }
+
+    /** Panneau ouvert : sous la pilule sur tablette, dans la feuille basse sur téléphone. */
+    @Composable
+    fun PopoverContent(popover: ActivePopover) {
+        when (popover) {
+            ActivePopover.BRUSHES -> {
+                Column {
+                    Spacer(modifier = Modifier.height(PilmilSpacing.sm))
+                    BrushPopover(
+                        selectedBrushId = activeBrush,
+                        selectedCustomBrushId = activeCustomBrushId,
+                        isEraserActive = isEraserSelected,
+                        previewColorArgb = selectedColor,
+                        onOpenColors = { activePopover = ActivePopover.COLOR },
+                        customBrushes = customBrushes,
+                        brushAdjustments = localBrushAdjustments,
+                        onSelectBrush = { brushId ->
+                            activeCustomBrushId = null
+                            activeExtendedBrushId = null
+                            activeBrush = brushId
+                            isEraserSelected = false
+                            activePopover = ActivePopover.NONE
+                            haptic.pulseClick()
+                        },
+                        onSelectCustomBrush = { custom ->
+                            activeCustomBrushId = custom.id
+                            activeExtendedBrushId = null
+                            activeBrush = custom.basePresetId
+                            custom.sizePx?.let { radiusPx = it }
+                            custom.opacity?.let { opacity = it }
+                            isEraserSelected = false
+                            activePopover = ActivePopover.NONE
+                            haptic.pulseClick()
+                        },
+                        onEditPreset = { desc ->
+                            brushEditorTarget = BrushEditorTarget.Edit(BrushEditSource.Essential(desc.id))
+                        },
+                        onCreateCustomBrush = {
+                            if (customBrushes.size >= CustomBrushStore.MAX_CUSTOM_BRUSHES) {
+                                showToast(msgLimitReached)
+                            } else {
+                                val base = getBrushDescriptor(activeBrush)
+                                val initAdj = activeCustomBrush?.adjustment
+                                    ?: activeExtendedBrush?.adjustment
+                                    ?: localBrushAdjustments[activeBrush]
+                                    ?: BrushAdjustment()
+                                brushEditorTarget = BrushEditorTarget.CreateCustom(
+                                    base = base,
+                                    initial = initAdj,
+                                    suggestedName = context.getString(R.string.brush_default_name_fmt, customBrushes.size + 1),
+                                )
+                            }
+                        },
+                        onEditCustomBrush = { custom ->
+                            brushEditorTarget = BrushEditorTarget.Edit(BrushEditSource.Custom(custom))
+                        },
+                        onDuplicateCustomBrush = { custom ->
+                            if (customBrushes.size >= CustomBrushStore.MAX_CUSTOM_BRUSHES) {
+                                showToast(msgLimitReached)
+                            } else {
+                                val copy = custom.copy(
+                                    id = UUID.randomUUID().toString(),
+                                    name = "${custom.name} (2)".take(CustomBrushStore.MAX_NAME_LENGTH),
+                                )
+                                customBrushStore.addOrUpdate(copy)?.let { customBrushes = it }
+                            }
+                        },
+                        onExportCustomBrush = { custom ->
+                            pendingExportBrush = custom
+                            val safe = custom.name.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "brosse" }
+                            exportBrushLauncher.launch("$safe.esqbrush")
+                        },
+                        onDeleteCustomBrush = { custom ->
+                            customBrushes = customBrushStore.delete(custom.id)
+                            val tipId = custom.adjustment.dynamics?.bitmapTipId ?: -1
+                            if (tipId >= 0 && customBrushes.none { it.adjustment.dynamics?.bitmapTipId == tipId }) {
+                                brushTipStore.delete(tipId)
+                            }
+                            if (activeCustomBrushId == custom.id) {
+                                activeCustomBrushId = null
+                            }
+                            showToast(msgBrushDeleted)
+                        },
+                        onImportCustomBrush = {
+                            importBrushLauncher.launch(arrayOf("*/*"))
+                        },
+                        isAtelierMode = WorkspaceFeature.EXTENDED_BRUSHES.availableIn(workspaceMode),
+                        deviceClass = deviceClass ?: DeviceClass.MODEST,
+                        selectedExtendedBrushId = activeExtendedBrushId,
+                        onEditExtendedBrush = { preset ->
+                            if (customBrushes.size >= CustomBrushStore.MAX_CUSTOM_BRUSHES) {
+                                showToast(msgLimitReached)
+                            } else {
+                                brushEditorTarget = BrushEditorTarget.Edit(BrushEditSource.Extended(preset))
+                            }
+                        },
+                        onSelectExtendedBrush = { preset ->
+                            activeCustomBrushId = null
+                            activeExtendedBrushId = preset.id
+                            activeBrush = preset.basePresetId
+                            radiusPx = preset.defaultSizePx
+                            opacity = preset.defaultOpacity
+                            isEraserSelected = false
+                            activePopover = ActivePopover.NONE
+                            haptic.pulseClick()
+                        },
+                    )
+                }
+            }
+            ActivePopover.ERASER -> {
+                Column {
+                    Spacer(modifier = Modifier.height(PilmilSpacing.sm))
+                    Surface(
+                        color = EsquisseColors.StudioFloatingBg,
+                        shape = RoundedCornerShape(16.dp),
+                        tonalElevation = 6.dp,
+                        modifier = Modifier.studioPanel(220.dp, RoundedCornerShape(16.dp)),
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(8.dp),
+                        ) {
+                            ERASER_VARIANTS.forEach { variant ->
+                                val selected = eraserVariantId == variant.id
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .heightIn(min = 48.dp)
+                                        .background(if (selected) EsquisseColors.StudioSelectedBg else Color.Transparent)
+                                        .selectable(selected, role = Role.RadioButton) {
+                                            eraserVariantId = variant.id
+                                            callbacks.onEraserVariantChange(variant.id)
+                                            isEraserSelected = true
+                                            activePopover = ActivePopover.NONE
+                                            haptic.pulseClick()
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(variant.nameRes),
+                                        color = if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
+                                        fontSize = 13.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            ActivePopover.COLOR -> {
+                Column {
+                    Spacer(modifier = Modifier.height(PilmilSpacing.sm))
+                    ColorPopover(
+                        currentColorArgb = selectedColor,
+                        previousColorArgb = previousColor,
+                        recentColors = preferences.recentColors,
+                        onColorPreview = { argb ->
+                            selectedColor = argb
+                            isEraserSelected = false
+                        },
+                        onColorCommitted = { argb ->
+                            if (argb != selectedColor) {
+                                previousColor = selectedColor
+                            }
+                            selectedColor = argb
+                            isEraserSelected = false
+                            callbacks.onCommitColor(argb)
+                            haptic.pulseClick()
+                        },
+                        userPalettes = userPalettes,
+                        paletteActions = paletteActions,
+                        hasDeletedPaletteToUndo = deletedPalette != null,
+                    )
+                }
+            }
+            ActivePopover.ATELIER -> {
+                if (workspaceMode == WorkspaceMode.ATELIER) {
+                    AtelierPopoverHost(
+                        controller = controller,
+                        layersRequest = layersRequest,
+                        paperArgb = paperArgb,
+                        onPaperChange = { argb ->
+                            paperArgb = argb
+                            controller.setPaper(argb)
+                            callbacks.onFeuilletStyleChanged(argb, GridType.fromCode(display.gridType))
+                        },
+                        fillActive = fillActive,
+                        fillSettings = fillSettings,
+                        selectionActive = selection.active,
+                        onFillActive = {
+                            fillActive = it
+                            if (it) {
+                                selection.finish()
+                                activePopover = ActivePopover.NONE
+                            }
+                        },
+                        onFillSettings = { f ->
+                            fillTolerance = f.tolerance
+                            fillGap = f.gapPx
+                            fillRefAll = f.referenceAll
+                        },
+                        historyOpen = historyOpen,
+                        actions = atelierActions,
+                        capabilities = capabilitiesFlow,
+                        onOpenSettings = { activePopover = ActivePopover.SETTINGS },
+                        perspective = perspectiveState,
+                        onPerspectiveChange = { perspectiveState = it },
+                        onResetPerspective = {
+                            val defaults = PerspectiveGuideState.defaults(canvasView.canvasWidthPx, canvasView.canvasHeightPx)
+                            perspectiveState = defaults.copy(vpCount = perspectiveState.vpCount, snap = perspectiveState.snap)
+                        },
+                        stabilizationPct = preferences.stabilizationPct,
+                        onStabilizationChange = callbacks.onStabilizationChange,
+                        quickShape = preferences.quickShape,
+                        onQuickShapeChange = callbacks.onQuickShapeChange,
+                        shapeGuide = shapeGuide,
+                        onShapeGuideChange = { shapeGuide = it },
+                        pickerLayerOnly = pickerLayerOnly,
+                        onPickerLayerOnlyChange = { pickerLayerOnly = it },
+                        activeColorArgb = selectedColor,
+                        gradientType = gradientType,
+                        gradientUseSecondColor = gradientUseSecondColor,
+                        onGradientSecondColorChange = { gradientUseSecondColor = it },
+                        onGradientMode = {
+                            gradientType = it
+                            if (it != null) {
+                                liquifyActive = false
+                                activePopover = ActivePopover.NONE
+                            }
+                        },
+                        liquifyActive = liquifyActive,
+                        onToggleLiquify = {
+                            liquifyActive = !liquifyActive
+                            if (liquifyActive) {
+                                gradientType = null
+                                activePopover = ActivePopover.NONE
+                            }
+                        },
+                        onExitAtelier = ::leaveAtelier,
+                    )
+                }
+            }
+            ActivePopover.SETTINGS -> {
+                Column {
+                    Spacer(modifier = Modifier.height(PilmilSpacing.sm))
+                    SettingsPopover(
+                        stylusOnlyMode = preferences.stylusOnlyMode,
+                        palmThresholdMm = preferences.palmThresholdMm,
+                        handedness = preferences.handedness,
+                        stringPullDp = preferences.stringPullDp,
+                        quickShape = preferences.quickShape,
+                        gestureProfiles = preferences.gestureProfiles,
+                        pressureAvailable = preferences.stylusAutoDetected ||
+                            preferences.inputProfile == InputProfile.PRESSURE_STYLUS,
+                        quickPinchReset = preferences.quickPinchReset,
+                        shadingMode = preferences.shadingMode,
+                        shadingAngleDeg = preferences.shadingAngleDeg,
+                        onToggleStylusOnly = callbacks.onToggleStylusOnly,
+                        onPalmThresholdChange = callbacks.onPalmThresholdChange,
+                        onChangeHandedness = callbacks.onChangeHandedness,
+                        onStringPullChange = callbacks.onStringPullChange,
+                        onQuickShapeChange = callbacks.onQuickShapeChange,
+                        onGestureProfilesChange = callbacks.onGestureProfilesChange,
+                        onQuickPinchResetChange = callbacks.onQuickPinchResetChange,
+                        onShadingModeChange = callbacks.onShadingModeChange,
+                        onShadingAngleChange = callbacks.onShadingAngleChange,
+                        quickGestures = preferences.quickGestures,
+                        onQuickGestureChange = callbacks.onQuickGestureChange,
+                        onResetTips = callbacks.onResetTips,
+                        quickMenuTipEnabled = preferences.quickMenuTipEnabled,
+                        onQuickMenuTipChange = callbacks.onQuickMenuTipChange,
+                        onReplayGestures = {
+                            activePopover = ActivePopover.NONE
+                            onboardingTipIndex = 0
+                            showOnboardingTips = true
+                            callbacks.onReplayGestures()
+                        },
+                        onShowGuide = {
+                            activePopover = ActivePopover.NONE
+                            showGuideDialog = true
+                        },
+                        onShowAbout = {
+                            activePopover = ActivePopover.NONE
+                            showAboutDialog = true
+                        },
+                    )
+                }
+            }
+            ActivePopover.TOOLS -> {
+                Column {
+                    Spacer(modifier = Modifier.height(PilmilSpacing.sm))
+                    ToolsMenu(
+                        sections = toolSections(),
+                        onQuickMenu = { closeTools { quickMenuOpen = true } },
+                        onClose = { activePopover = ActivePopover.NONE },
+                    )
+                }
+            }
+            ActivePopover.NONE -> Unit
+        }
+    }
 
     val currentViewTransform = ViewTransform(
         panX = savedPanX,
@@ -1706,7 +2165,7 @@ fun SketchScreen(
                 canvasW = canvasView.canvasWidthPx,
                 canvasH = canvasView.canvasHeightPx,
                 onCenterChange = { x, y ->
-                    controller.applyDisplay(display.copy(centerX = x, centerY = y))
+                    updateDisplay(controller.display.copy(centerX = x, centerY = y))
                 },
             )
             TraceOverlay(
@@ -1742,89 +2201,15 @@ fun SketchScreen(
                 )
             }
             if (liquifyActive) {
-                var curScreen by remember { mutableStateOf<Offset?>(null) }
-                val tracePts = remember { ArrayList<Float>(128) }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(liquifyMode, liquifyRadiusPx, display.mirror) {
-                            detectDragGestures(
-                                onDragStart = { pos ->
-                                    curScreen = pos
-                                    tracePts.clear()
-                                    val sx = if (display.mirror) canvasView.width - pos.x else pos.x
-                                    val c = currentViewTransform.screenToCanvas(sx, pos.y)
-                                    tracePts.add(c.x)
-                                    tracePts.add(c.y)
-                                },
-                                onDrag = { change, _ ->
-                                    change.consume()
-                                    val pos = change.position
-                                    curScreen = pos
-                                    val sx = if (display.mirror) canvasView.width - pos.x else pos.x
-                                    val c = currentViewTransform.screenToCanvas(sx, pos.y)
-                                    tracePts.add(c.x)
-                                    tracePts.add(c.y)
-                                },
-                                onDragEnd = {
-                                    curScreen = null
-                                    if (tracePts.size >= 2) {
-                                        controller.liquifyStroke(
-                                            liquifyMode,
-                                            liquifyRadiusPx,
-                                            0.65f,
-                                            tracePts.toFloatArray(),
-                                            tracePts.size / 2,
-                                        )
-                                    }
-                                    tracePts.clear()
-                                },
-                                onDragCancel = {
-                                    curScreen = null
-                                    tracePts.clear()
-                                },
-                            )
-                        },
-                ) {
-                    curScreen?.let { pt ->
-                        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                            val rScreen = liquifyRadiusPx * currentViewTransform.zoom
-                            drawCircle(
-                                Color(0xCCFFD580),
-                                radius = rScreen.coerceAtLeast(8f),
-                                center = pt,
-                                style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()),
-                            )
-                        }
-                    }
-                    Surface(
-                        color = EsquisseColors.StudioFloatingBg,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .padding(bottom = 16.dp)
-                            .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(16.dp)),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        ) {
-                            listOf(
-                                0 to R.string.liquify_push,
-                                1 to R.string.liquify_bloat,
-                                2 to R.string.liquify_pinch,
-                                3 to R.string.liquify_swirl,
-                            ).forEach { (m, res) ->
-                                AtelierChip(stringResource(res), liquifyMode == m) { liquifyMode = m }
-                            }
-                            TextButton(onClick = { liquifyActive = false }) {
-                                Text(stringResource(R.string.action_close), color = EsquisseColors.StudioAccent)
-                            }
-                        }
-                    }
-                }
+                LiquifyOverlay(
+                    controller = controller,
+                    settings = liquifySettings,
+                    onSettings = { liquifySettings = it },
+                    transform = currentViewTransform,
+                    mirror = display.mirror,
+                    bottomInset = phoneBarInset,
+                    onClose = { liquifyActive = false },
+                )
             }
             val gType = gradientType
             if (gType != null) {
@@ -1899,7 +2284,7 @@ fun SketchScreen(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
-                            .padding(bottom = 16.dp)
+                            .padding(start = 12.dp, end = 12.dp, bottom = 16.dp + phoneBarInset)
                             .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(16.dp)),
                     ) {
                         Row(
@@ -1953,7 +2338,7 @@ fun SketchScreen(
                 },
             )
             Surface(
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp).padding(bottom = phoneBarInset),
                 color = EsquisseColors.StudioFloatingBg,
                 shape = RoundedCornerShape(14.dp),
             ) {
@@ -1984,6 +2369,9 @@ fun SketchScreen(
                 transform = currentViewTransform,
                 mirror = display.mirror,
                 onMove = { nx, ny -> textTool = textTool.copy(canvasX = nx, canvasY = ny) },
+                fonts = importedFonts,
+                canvasWidth = feuillet.meta.widthPx.takeIf { it > 0 } ?: 1200,
+                canvasHeight = feuillet.meta.heightPx.takeIf { it > 0 } ?: 1920,
             )
         }
 
@@ -2059,35 +2447,32 @@ fun SketchScreen(
                         .padding(top = 10.dp, start = 12.dp, end = 12.dp)
                         .chromeAlpha(chromeFade),
                 ) {
-                    // Pilule supérieure complète (`specs/design-system.md` §2)
-                    Surface(
-                        color = EsquisseColors.StudioFloatingBg,
-                        shape = RoundedCornerShape(24.dp),
-                        modifier = Modifier.onSizeChanged { toolbarHeightPx = it.height }.border(
-                            1.dp,
-                            EsquisseColors.StudioBorder,
-                            RoundedCornerShape(24.dp),
-                        ),
-                    ) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(PilmilSpacing.xs, Alignment.CenterHorizontally),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    if (phone) {
+                        val msgSaved = stringResource(R.string.fb_saved)
+                        PhoneTopBar(
+                            onBack = { exitToGallery() },
+                            backEnabled = !isExiting,
+                            canUndo = canUndo,
+                            canRedo = canRedo,
+                            onUndo = { canvasView.undo() },
+                            onRedo = { canvasView.redo() },
+                            inAtelier = workspaceMode == WorkspaceMode.ATELIER,
+                            onAtelier = {
+                                openAtelierPanel()
+                                haptic.pulseClick()
+                            },
+                            menu = listOf(
+                                PhoneMenuEntry(R.string.quick_menu_title) {
+                                    activePopover = ActivePopover.NONE
+                                    quickMenuOpen = true
+                                },
+                                PhoneMenuEntry(R.string.history_short) { atelierActions.onToggleHistory() },
+                                PhoneMenuEntry(R.string.variants_title) { runQuickAction(QuickMenuAction.VARIANTS) },
+                                PhoneMenuEntry(R.string.action_reset_view) { atelierActions.onResetView() },
+                                PhoneMenuEntry(R.string.atelier_settings) { activePopover = ActivePopover.SETTINGS },
+                            ),
+                            modifier = Modifier.onSizeChanged { toolbarHeightPx = it.height },
                         ) {
-                            IconButton(
-                                onClick = { exitToGallery() },
-                                enabled = !isExiting,
-                                modifier = Modifier.size(48.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = stringResource(R.string.action_back_gallery),
-                                    tint = EsquisseColors.StudioPaperDefault,
-                                )
-                            }
-
-                            // Enregistrement automatique : visible, et forçable d'un appui
-                            val msgSaved = stringResource(R.string.fb_saved)
                             SaveIndicator(
                                 changeTick = { historyTick },
                                 onSaveNow = {
@@ -2097,131 +2482,163 @@ fun SketchScreen(
                                 },
                                 contentDescription = stringResource(R.string.save_indicator_cd),
                             )
+                        }
+                    } else {
+                        // Pilule supérieure complète (`specs/design-system.md` §2)
+                        Surface(
+                            color = EsquisseColors.StudioFloatingBg,
+                            shape = RoundedCornerShape(24.dp),
+                            modifier = Modifier.onSizeChanged { toolbarHeightPx = it.height }.border(
+                                1.dp,
+                                EsquisseColors.StudioBorder,
+                                RoundedCornerShape(24.dp),
+                            ),
+                        ) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(PilmilSpacing.xs, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                IconButton(
+                                    onClick = { exitToGallery() },
+                                    enabled = !isExiting,
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = stringResource(R.string.action_back_gallery),
+                                        tint = EsquisseColors.StudioPaperDefault,
+                                    )
+                                }
 
-                            // Changer d’outil laisse la toile libre. Retoucher l’outil actif ouvre ses options.
-                            ToolButton(
-                                selected = !isEraserSelected,
-                                contentDescription = stringResource(R.string.tool_brushes_menu),
-                                drawingTool = true,
-                                onClick = {
-                                    selectDrawingTool(useEraser = false)
-                                    haptic.pulseClick()
-                                },
-                            ) { tint ->
-                                ToolIcon(brushId = activeBrush, tint = tint)
-                            }
+                                // Enregistrement automatique : visible, et forçable d'un appui
+                                val msgSaved = stringResource(R.string.fb_saved)
+                                SaveIndicator(
+                                    changeTick = { historyTick },
+                                    onSaveNow = {
+                                        canvasView.checkpoint()
+                                        haptic.confirm()
+                                        feedback.show(msgSaved, FeedbackKind.SUCCESS)
+                                    },
+                                    contentDescription = stringResource(R.string.save_indicator_cd),
+                                )
 
-                            ToolButton(
-                                selected = isEraserSelected,
-                                contentDescription = stringResource(R.string.tool_eraser),
-                                drawingTool = true,
-                                onClick = {
-                                    selectDrawingTool(useEraser = true)
-                                    haptic.pulseClick()
-                                },
-                            ) { tint ->
-                                ToolIcon(brushId = EsquisseConstants.BRUSH_ERASER, tint = tint)
-                            }
-
-                            // Couleur active
-                            val colorDesc = stringResource(R.string.color_swatch)
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .clickable(role = Role.Button) {
-                                        activePopover = if (activePopover == ActivePopover.COLOR) {
-                                            ActivePopover.NONE
-                                        } else {
-                                            ActivePopover.COLOR
-                                        }
+                                // Changer d’outil laisse la toile libre. Retoucher l’outil actif ouvre ses options.
+                                ToolButton(
+                                    selected = !isEraserSelected,
+                                    contentDescription = stringResource(R.string.tool_brushes_menu),
+                                    drawingTool = true,
+                                    onClick = {
+                                        selectDrawingTool(useEraser = false)
                                         haptic.pulseClick()
-                                    }
-                                    .semantics { contentDescription = colorDesc },
-                            ) {
+                                    },
+                                ) { tint ->
+                                    ToolIcon(brushId = activeBrush, tint = tint)
+                                }
+
+                                ToolButton(
+                                    selected = isEraserSelected,
+                                    contentDescription = stringResource(R.string.tool_eraser),
+                                    drawingTool = true,
+                                    onClick = {
+                                        selectDrawingTool(useEraser = true)
+                                        haptic.pulseClick()
+                                    },
+                                ) { tint ->
+                                    ToolIcon(brushId = EsquisseConstants.BRUSH_ERASER, tint = tint)
+                                }
+
+                                // Couleur active
+                                val colorDesc = stringResource(R.string.color_swatch)
                                 Box(
+                                    contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .size(28.dp)
+                                        .size(48.dp)
                                         .clip(CircleShape)
-                                        .background(Color(selectedColor))
-                                        .border(
-                                            width = if (activePopover == ActivePopover.COLOR) 2.5.dp else 1.5.dp,
-                                            color = if (activePopover == ActivePopover.COLOR) {
-                                                EsquisseColors.StudioAccent
+                                        .clickable(role = Role.Button) {
+                                            activePopover = if (activePopover == ActivePopover.COLOR) {
+                                                ActivePopover.NONE
                                             } else {
-                                                EsquisseColors.StudioPaperDefault
-                                            },
-                                            shape = CircleShape,
-                                        ),
-                                )
-                            }
-
-                            // Annuler / Rétablir
-                            IconButton(
-                                onClick = { canvasView.undo() },
-                                enabled = canUndo,
-                                modifier = Modifier.size(48.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Undo,
-                                    contentDescription = stringResource(R.string.action_undo),
-                                    tint = if (canUndo) EsquisseColors.StudioPaperDefault else Color.Gray,
-                                )
-                            }
-                            IconButton(
-                                onClick = { canvasView.redo() },
-                                enabled = canRedo,
-                                modifier = Modifier.size(48.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Redo,
-                                    contentDescription = stringResource(R.string.action_redo),
-                                    tint = if (canRedo) EsquisseColors.StudioPaperDefault else Color.Gray,
-                                )
-                            }
-
-                            // Outils : tous les outils au même endroit (retour d'essai : « avoir un menu outil »)
-                            ToolButton(
-                                selected = activePopover == ActivePopover.TOOLS,
-                                contentDescription = stringResource(R.string.tools_menu_title),
-                                onClick = {
-                                    activePopover = if (activePopover == ActivePopover.TOOLS) ActivePopover.NONE else ActivePopover.TOOLS
-                                    haptic.pulseClick()
-                                },
-                            ) { tint ->
-                                Icon(imageVector = Icons.Default.Apps, contentDescription = null, tint = tint)
-                            }
-
-                            // Atelier (appui long = QuickMenu)
-                            ToolButton(
-                                selected = workspaceMode == WorkspaceMode.ATELIER && activePopover == ActivePopover.ATELIER,
-                                contentDescription = stringResource(R.string.atelier_button_cd),
-                                label = stringResource(R.string.atelier_workspace_label),
-                                onClick = {
-                                    if (workspaceMode == WorkspaceMode.CARNET) {
-                                        workspaceMode = WorkspaceMode.ATELIER
-                                        activePopover = ActivePopover.ATELIER
-                                    } else {
-                                        activePopover = if (activePopover == ActivePopover.ATELIER) {
-                                            ActivePopover.NONE
-                                        } else {
-                                            ActivePopover.ATELIER
+                                                ActivePopover.COLOR
+                                            }
+                                            haptic.pulseClick()
                                         }
-                                    }
-                                    haptic.pulseClick()
-                                },
-                                onLongClick = {
-                                    activePopover = ActivePopover.NONE
-                                    quickMenuOpen = true
-                                    haptic.pulseClick()
-                                },
-                            ) { tint ->
-                                Icon(
-                                    imageVector = Icons.Default.Tune,
-                                    contentDescription = null,
-                                    tint = tint,
-                                )
+                                        .semantics { contentDescription = colorDesc },
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(selectedColor))
+                                            .border(
+                                                width = if (activePopover == ActivePopover.COLOR) 2.5.dp else 1.5.dp,
+                                                color = if (activePopover == ActivePopover.COLOR) {
+                                                    EsquisseColors.StudioAccent
+                                                } else {
+                                                    EsquisseColors.StudioPaperDefault
+                                                },
+                                                shape = CircleShape,
+                                            ),
+                                    )
+                                }
+
+                                // Annuler / Rétablir
+                                IconButton(
+                                    onClick = { canvasView.undo() },
+                                    enabled = canUndo,
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Undo,
+                                        contentDescription = stringResource(R.string.action_undo),
+                                        tint = if (canUndo) EsquisseColors.StudioPaperDefault else EsquisseColors.StudioDimmed,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { canvasView.redo() },
+                                    enabled = canRedo,
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Redo,
+                                        contentDescription = stringResource(R.string.action_redo),
+                                        tint = if (canRedo) EsquisseColors.StudioPaperDefault else EsquisseColors.StudioDimmed,
+                                    )
+                                }
+
+                                // Outils : tous les outils au même endroit (retour d'essai : « avoir un menu outil »)
+                                ToolButton(
+                                    selected = activePopover == ActivePopover.TOOLS,
+                                    contentDescription = stringResource(R.string.tools_menu_title),
+                                    onClick = {
+                                        activePopover = if (activePopover == ActivePopover.TOOLS) ActivePopover.NONE else ActivePopover.TOOLS
+                                        haptic.pulseClick()
+                                    },
+                                ) { tint ->
+                                    Icon(imageVector = Icons.Default.Apps, contentDescription = null, tint = tint)
+                                }
+
+                                // Atelier (appui long = QuickMenu)
+                                ToolButton(
+                                    selected = workspaceMode == WorkspaceMode.ATELIER && activePopover == ActivePopover.ATELIER,
+                                    contentDescription = stringResource(R.string.atelier_button_cd),
+                                    label = stringResource(R.string.atelier_workspace_label),
+                                    onClick = {
+                                        openAtelierPanel()
+                                        haptic.pulseClick()
+                                    },
+                                    onLongClick = {
+                                        activePopover = ActivePopover.NONE
+                                        quickMenuOpen = true
+                                        haptic.pulseClick()
+                                    },
+                                ) { tint ->
+                                    Icon(
+                                        imageVector = Icons.Default.Tune,
+                                        contentDescription = null,
+                                        tint = tint,
+                                    )
+                                }
                             }
                         }
                     }
@@ -2252,7 +2669,7 @@ fun SketchScreen(
                             )
                         }
                     }
-                    val canShowSliderTip = onboardingState.step == OnboardingStep.COMPLETED &&
+                    val canShowSliderTip = !phone && onboardingState.step == OnboardingStep.COMPLETED &&
                         !variantTipVisible &&
                         !badgeVisible &&
                         traceSheetId == null &&
@@ -2290,56 +2707,8 @@ fun SketchScreen(
                         )
                     }
 
-                    val exportBrushLauncher = rememberLauncherForActivityResult(
-                        ActivityResultContracts.CreateDocument("application/json"),
-                    ) { uri ->
-                        val target = pendingExportBrush
-                        pendingExportBrush = null
-                        if (uri != null && target != null) {
-                            scope.launch(Dispatchers.IO) {
-                                runCatching {
-                                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                                        out.write(CustomBrushStore.encodeEsqBrush(target).toByteArray(Charsets.UTF_8))
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    val importBrushLauncher = rememberLauncherForActivityResult(
-                        ActivityResultContracts.OpenDocument(),
-                    ) { uri ->
-                        if (uri != null) {
-                            scope.launch(Dispatchers.IO) {
-                                val bytes = runCatching {
-                                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                                }.getOrNull()
-                                val decoded = bytes?.let {
-                                    CustomBrushStore.decodeEsqBrush(it.toString(Charsets.UTF_8))
-                                        ?: BrushTipImporter.importFromBytes(it, uri.lastPathSegment ?: "tip", brushTipStore)
-                                }
-                                withContext(Dispatchers.Main) {
-                                    if (decoded == null) {
-                                        showToast(msgImportInvalid)
-                                    } else {
-                                        val updated = customBrushStore.addOrUpdate(decoded)
-                                        if (updated == null) {
-                                            showToast(msgLimitReached)
-                                        } else {
-                                            customBrushes = updated
-                                            activeCustomBrushId = decoded.id
-                                            activeBrush = decoded.basePresetId
-                                            isEraserSelected = false
-                                            activePopover = ActivePopover.NONE
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Popovers ancrés sous la pilule
-                    AnimatedContent(
+                    // Popovers ancrés sous la pilule (tablette)
+                    if (!phone) AnimatedContent(
                         targetState = activePopover,
                         transitionSpec = {
                             (fadeIn(tween(140)) + scaleIn(
@@ -2351,372 +2720,81 @@ fun SketchScreen(
                         modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                         label = "popover",
                     ) { popover ->
-                        when (popover) {
-                            ActivePopover.BRUSHES -> {
-                                Column {
-                                    Spacer(modifier = Modifier.height(PilmilSpacing.sm))
-                                    BrushPopover(
-                                        selectedBrushId = activeBrush,
-                                        selectedCustomBrushId = activeCustomBrushId,
-                                        isEraserActive = isEraserSelected,
-                                        previewColorArgb = selectedColor,
-                                        onOpenColors = { activePopover = ActivePopover.COLOR },
-                                        customBrushes = customBrushes,
-                                        brushAdjustments = localBrushAdjustments,
-                                        onSelectBrush = { brushId ->
-                                            activeCustomBrushId = null
-                                            activeExtendedBrushId = null
-                                            activeBrush = brushId
-                                            isEraserSelected = false
-                                            activePopover = ActivePopover.NONE
-                                            haptic.pulseClick()
-                                        },
-                                        onSelectCustomBrush = { custom ->
-                                            activeCustomBrushId = custom.id
-                                            activeExtendedBrushId = null
-                                            activeBrush = custom.basePresetId
-                                            custom.sizePx?.let { radiusPx = it }
-                                            custom.opacity?.let { opacity = it }
-                                            isEraserSelected = false
-                                            activePopover = ActivePopover.NONE
-                                            haptic.pulseClick()
-                                        },
-                                        onEditPreset = { desc ->
-                                            brushEditorTarget = BrushEditorTarget.EditPreset(desc)
-                                        },
-                                        onCreateCustomBrush = {
-                                            if (customBrushes.size >= CustomBrushStore.MAX_CUSTOM_BRUSHES) {
-                                                showToast(msgLimitReached)
-                                            } else {
-                                                val base = getBrushDescriptor(activeBrush)
-                                                val initAdj = activeCustomBrush?.adjustment
-                                                    ?: localBrushAdjustments[activeBrush]
-                                                    ?: BrushAdjustment()
-                                                brushEditorTarget = BrushEditorTarget.CreateCustom(
-                                                    base = base,
-                                                    initial = initAdj,
-                                                    suggestedName = "Ma brosse ${customBrushes.size + 1}",
-                                                )
-                                            }
-                                        },
-                                        onEditCustomBrush = { custom ->
-                                            brushEditorTarget = BrushEditorTarget.EditCustom(custom)
-                                        },
-                                        onDuplicateCustomBrush = { custom ->
-                                            if (customBrushes.size >= CustomBrushStore.MAX_CUSTOM_BRUSHES) {
-                                                showToast(msgLimitReached)
-                                            } else {
-                                                val copy = custom.copy(
-                                                    id = UUID.randomUUID().toString(),
-                                                    name = "${custom.name} (2)".take(CustomBrushStore.MAX_NAME_LENGTH),
-                                                )
-                                                customBrushStore.addOrUpdate(copy)?.let { customBrushes = it }
-                                            }
-                                        },
-                                        onExportCustomBrush = { custom ->
-                                            pendingExportBrush = custom
-                                            val safe = custom.name.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "brosse" }
-                                            exportBrushLauncher.launch("$safe.esqbrush")
-                                        },
-                                        onDeleteCustomBrush = { custom ->
-                                            customBrushes = customBrushStore.delete(custom.id)
-                                            val tipId = custom.adjustment.dynamics?.bitmapTipId ?: -1
-                                            if (tipId >= 0 && customBrushes.none { it.adjustment.dynamics?.bitmapTipId == tipId }) {
-                                                brushTipStore.delete(tipId)
-                                            }
-                                            if (activeCustomBrushId == custom.id) {
-                                                activeCustomBrushId = null
-                                            }
-                                            showToast(msgBrushDeleted)
-                                        },
-                                        onImportCustomBrush = {
-                                            importBrushLauncher.launch(arrayOf("*/*"))
-                                        },
-                                        isAtelierMode = workspaceMode == WorkspaceMode.ATELIER,
-                                        deviceClass = DeviceProfile.sessionClass(),
-                                        selectedExtendedBrushId = activeExtendedBrushId,
-                                        onSelectExtendedBrush = { preset ->
-                                            activeCustomBrushId = null
-                                            activeExtendedBrushId = preset.id
-                                            activeBrush = preset.basePresetId
-                                            radiusPx = preset.defaultSizePx
-                                            opacity = preset.defaultOpacity
-                                            isEraserSelected = false
-                                            activePopover = ActivePopover.NONE
-                                            haptic.pulseClick()
-                                        },
-                                    )
-                                }
-                            }
-                            ActivePopover.ERASER -> {
-                                Column {
-                                    Spacer(modifier = Modifier.height(PilmilSpacing.sm))
-                                    Surface(
-                                        color = EsquisseColors.StudioFloatingBg,
-                                        shape = RoundedCornerShape(16.dp),
-                                        tonalElevation = 6.dp,
-                                        modifier = Modifier
-                                            .width(220.dp)
-                                            .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(16.dp)),
-                                    ) {
-                                        Column(
-                                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                                            modifier = Modifier.padding(8.dp),
-                                        ) {
-                                            ERASER_VARIANTS.forEach { variant ->
-                                                val selected = eraserVariantId == variant.id
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clip(RoundedCornerShape(10.dp))
-                                                        .background(if (selected) Color(0x28FFD580) else Color.Transparent)
-                                                        .clickable(role = Role.Button) {
-                                                            eraserVariantId = variant.id
-                                                            callbacks.onEraserVariantChange(variant.id)
-                                                            isEraserSelected = true
-                                                            activePopover = ActivePopover.NONE
-                                                            haptic.pulseClick()
-                                                        }
-                                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                                ) {
-                                                    Text(
-                                                        text = stringResource(variant.nameRes),
-                                                        color = if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
-                                                        fontSize = 13.sp,
-                                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            ActivePopover.COLOR -> {
-                                Column {
-                                    Spacer(modifier = Modifier.height(PilmilSpacing.sm))
-                                    ColorPopover(
-                                        currentColorArgb = selectedColor,
-                                        previousColorArgb = previousColor,
-                                        recentColors = preferences.recentColors,
-                                        onColorPreview = { argb ->
-                                            selectedColor = argb
-                                            isEraserSelected = false
-                                        },
-                                        onColorCommitted = { argb ->
-                                            if (argb != selectedColor) {
-                                                previousColor = selectedColor
-                                            }
-                                            selectedColor = argb
-                                            isEraserSelected = false
-                                            callbacks.onCommitColor(argb)
-                                            haptic.pulseClick()
-                                        },
-                                        userPalettes = userPalettes,
-                                        paletteActions = paletteActions,
-                                        hasDeletedPaletteToUndo = deletedPalette != null,
-                                    )
-                                }
-                            }
-                            ActivePopover.ATELIER -> {
-                                if (workspaceMode == WorkspaceMode.ATELIER) {
-                                    AtelierPopoverHost(
-                                        controller = controller,
-                                        layersRequest = layersRequest,
-                                        paperArgb = paperArgb,
-                                        onPaperChange = { argb ->
-                                            paperArgb = argb
-                                            controller.setPaper(argb)
-                                            callbacks.onFeuilletStyleChanged(argb, GridType.fromCode(display.gridType))
-                                        },
-                                        fillActive = fillActive,
-                                        fillSettings = fillSettings,
-                                        selectionActive = selection.active,
-                                        onFillActive = {
-                                            fillActive = it
-                                            if (it) {
-                                                selection.finish()
-                                                activePopover = ActivePopover.NONE
-                                            }
-                                        },
-                                        onFillSettings = { f ->
-                                            fillTolerance = f.tolerance
-                                            fillGap = f.gapPx
-                                            fillRefAll = f.referenceAll
-                                        },
-                                        historyOpen = historyOpen,
-                                        actions = atelierActions,
-                                        onOpenSettings = { activePopover = ActivePopover.SETTINGS },
-                                        perspective = perspectiveState,
-                                        onPerspectiveChange = { perspectiveState = it },
-                                        onResetPerspective = {
-                                            val defaults = PerspectiveGuideState.defaults(canvasView.canvasWidthPx, canvasView.canvasHeightPx)
-                                            perspectiveState = defaults.copy(vpCount = perspectiveState.vpCount, snap = perspectiveState.snap)
-                                        },
-                                        stabilizationPct = preferences.stabilizationPct,
-                                        onStabilizationChange = callbacks.onStabilizationChange,
-                                        quickShape = preferences.quickShape,
-                                        onQuickShapeChange = callbacks.onQuickShapeChange,
-                                        shapeGuide = shapeGuide,
-                                        onShapeGuideChange = { shapeGuide = it },
-                                        pickerLayerOnly = pickerLayerOnly,
-                                        onPickerLayerOnlyChange = { pickerLayerOnly = it },
-                                        activeColorArgb = selectedColor,
-                                        gradientType = gradientType,
-                                        gradientUseSecondColor = gradientUseSecondColor,
-                                        onGradientSecondColorChange = { gradientUseSecondColor = it },
-                                        onGradientMode = {
-                                            gradientType = it
-                                            if (it != null) {
-                                                liquifyActive = false
-                                                activePopover = ActivePopover.NONE
-                                            }
-                                        },
-                                        liquifyActive = liquifyActive,
-                                        onToggleLiquify = {
-                                            liquifyActive = !liquifyActive
-                                            if (liquifyActive) {
-                                                gradientType = null
-                                                activePopover = ActivePopover.NONE
-                                            }
-                                        },
-                                        onExitAtelier = {
-                                            val result = onExitAtelier(
-                                                activeBrushId = activeBrush,
-                                                hasActiveSelection = selection.active || selection.transforming || selection.model.hasSelection,
-                                                activeExtendedBrushId = activeExtendedBrushId,
-                                                activeCustomBrushId = activeCustomBrushId,
-                                            )
-                                            if (result.shouldCommitSelection) selection.finish()
-                                            if (result.shouldClearSelection) selection.clear()
-                                            activePopover = ActivePopover.NONE
-                                            workspaceMode = result.mode
-                                        },
-                                    )
-                                }
-                            }
-                            ActivePopover.SETTINGS -> {
-                                Column {
-                                    Spacer(modifier = Modifier.height(PilmilSpacing.sm))
-                                    SettingsPopover(
-                                        stylusOnlyMode = preferences.stylusOnlyMode,
-                                        palmThresholdMm = preferences.palmThresholdMm,
-                                        handedness = preferences.handedness,
-                                        stringPullDp = preferences.stringPullDp,
-                                        quickShape = preferences.quickShape,
-                                        gestureProfiles = preferences.gestureProfiles,
-                                        pressureAvailable = preferences.stylusAutoDetected ||
-                                            preferences.inputProfile == InputProfile.PRESSURE_STYLUS,
-                                        quickPinchReset = preferences.quickPinchReset,
-                                        shadingMode = preferences.shadingMode,
-                                        shadingAngleDeg = preferences.shadingAngleDeg,
-                                        onToggleStylusOnly = callbacks.onToggleStylusOnly,
-                                        onPalmThresholdChange = callbacks.onPalmThresholdChange,
-                                        onChangeHandedness = callbacks.onChangeHandedness,
-                                        onStringPullChange = callbacks.onStringPullChange,
-                                        onQuickShapeChange = callbacks.onQuickShapeChange,
-                                        onGestureProfilesChange = callbacks.onGestureProfilesChange,
-                                        onQuickPinchResetChange = callbacks.onQuickPinchResetChange,
-                                        onShadingModeChange = callbacks.onShadingModeChange,
-                                        onShadingAngleChange = callbacks.onShadingAngleChange,
-                                        quickGestures = preferences.quickGestures,
-                                        onQuickGestureChange = callbacks.onQuickGestureChange,
-                                        onResetTips = callbacks.onResetTips,
-                                        quickMenuTipEnabled = preferences.quickMenuTipEnabled,
-                                        onQuickMenuTipChange = callbacks.onQuickMenuTipChange,
-                                        onReplayGestures = {
-                                            activePopover = ActivePopover.NONE
-                                            onboardingTipIndex = 0
-                                            showOnboardingTips = true
-                                            callbacks.onReplayGestures()
-                                        },
-                                        onShowGuide = {
-                                            activePopover = ActivePopover.NONE
-                                            showGuideDialog = true
-                                        },
-                                        onShowAbout = {
-                                            activePopover = ActivePopover.NONE
-                                            showAboutDialog = true
-                                        },
-                                    )
-                                }
-                            }
-                            ActivePopover.TOOLS -> {
-                                Column {
-                                    Spacer(modifier = Modifier.height(PilmilSpacing.sm))
-                                    ToolsMenu(
-                                        sections = toolSections(),
-                                        onQuickMenu = { closeTools { quickMenuOpen = true } },
-                                        onClose = { activePopover = ActivePopover.NONE },
-                                    )
-                                }
-                            }
-                            ActivePopover.NONE -> Unit
-                        }
+                        PopoverContent(popover)
                     }
 
                     val editorTarget = brushEditorTarget
                     if (editorTarget != null) {
-                        val baseDesc = when (editorTarget) {
-                            is BrushEditorTarget.EditPreset -> editorTarget.descriptor
-                            is BrushEditorTarget.CreateCustom -> editorTarget.base
-                            is BrushEditorTarget.EditCustom -> getBrushDescriptor(editorTarget.custom.basePresetId)
+                        val source = (editorTarget as? BrushEditorTarget.Edit)?.source
+                        val create = editorTarget as? BrushEditorTarget.CreateCustom
+                        val baseId = when (source) {
+                            is BrushEditSource.Essential -> source.presetId
+                            is BrushEditSource.Extended -> source.preset.basePresetId
+                            is BrushEditSource.Custom -> source.brush.basePresetId
+                            null -> create?.base?.id ?: activeBrush
                         }
-                        val initAdj = when (editorTarget) {
-                            is BrushEditorTarget.EditPreset ->
-                                localBrushAdjustments[editorTarget.descriptor.id] ?: BrushAdjustment()
-                            is BrushEditorTarget.CreateCustom -> editorTarget.initial
-                            is BrushEditorTarget.EditCustom -> editorTarget.custom.adjustment
+                        val initAdj = when (source) {
+                            is BrushEditSource.Essential -> localBrushAdjustments[source.presetId] ?: BrushAdjustment()
+                            is BrushEditSource.Extended -> source.preset.adjustment
+                            is BrushEditSource.Custom -> source.brush.adjustment
+                            null -> create?.initial ?: BrushAdjustment()
                         }
-                        val isCreateOrRename = editorTarget !is BrushEditorTarget.EditPreset
-                        val initName = when (editorTarget) {
-                            is BrushEditorTarget.EditPreset -> ""
-                            is BrushEditorTarget.CreateCustom -> editorTarget.suggestedName
-                            is BrushEditorTarget.EditCustom -> editorTarget.custom.name
+                        val extendedName = (source as? BrushEditSource.Extended)?.let { stringResource(it.preset.nameRes) }
+                        val saveCustom: (CustomBrush, Boolean) -> Unit = { brush, select ->
+                            val updated = customBrushStore.addOrUpdate(brush)
+                            if (updated == null) {
+                                showToast(msgLimitReached)
+                            } else {
+                                customBrushes = updated
+                                if (select) {
+                                    activeCustomBrushId = brush.id
+                                    activeExtendedBrushId = null
+                                    activeBrush = brush.basePresetId
+                                    brush.sizePx?.let { radiusPx = it }
+                                    brush.opacity?.let { opacity = it }
+                                    isEraserSelected = false
+                                    activePopover = ActivePopover.NONE
+                                }
+                            }
                         }
                         BrushEditorDialog(
-                            base = baseDesc,
+                            base = getBrushDescriptor(baseId),
                             initialAdjustment = initAdj,
-                            isCreateOrRename = isCreateOrRename,
-                            initialName = initName,
+                            isCreateOrRename = source !is BrushEditSource.Essential,
+                            initialName = when (source) {
+                                is BrushEditSource.Custom -> source.brush.name
+                                is BrushEditSource.Extended -> extendedName.orEmpty()
+                                else -> create?.suggestedName.orEmpty()
+                            },
                             previewColorArgb = selectedColor,
                             onDismiss = { brushEditorTarget = null },
+                            copyOf = extendedName,
                             onConfirm = { newName, adj ->
-                                when (editorTarget) {
-                                    is BrushEditorTarget.EditPreset -> {
-                                        val id = editorTarget.descriptor.id
-                                        if (adj.isDefault) {
-                                            localBrushAdjustments.remove(id)
-                                        } else {
-                                            localBrushAdjustments[id] = adj
-                                        }
-                                        callbacks.onBrushAdjustmentChange(id, adj)
-                                    }
-                                    is BrushEditorTarget.CreateCustom -> {
-                                        val created = CustomBrush(
+                                if (source == null) {
+                                    saveCustom(
+                                        CustomBrush(
                                             id = UUID.randomUUID().toString(),
                                             name = newName,
-                                            basePresetId = editorTarget.base.id,
+                                            basePresetId = baseId,
                                             adjustment = adj,
                                             sizePx = radiusPx,
                                             opacity = opacity,
-                                        )
-                                        customBrushStore.addOrUpdate(created)?.let { updated ->
-                                            customBrushes = updated
-                                            activeCustomBrushId = created.id
-                                            activeBrush = created.basePresetId
-                                            isEraserSelected = false
-                                            activePopover = ActivePopover.NONE
-                                        } ?: showToast(msgLimitReached)
-                                    }
-                                    is BrushEditorTarget.EditCustom -> {
-                                        val edited = editorTarget.custom.copy(
-                                            name = newName,
-                                            adjustment = adj,
-                                        )
-                                        customBrushStore.addOrUpdate(edited)?.let { updated ->
-                                            customBrushes = updated
+                                        ),
+                                        true,
+                                    )
+                                } else {
+                                    // Une brosse livrée n'est jamais remplacée : l'Atelier donne une brosse personnelle.
+                                    when (val result = BrushCatalog.resolveEdit(source, adj, newName)) {
+                                        is BrushEditResult.AdjustEssential -> {
+                                            if (result.adjustment.isDefault) {
+                                                localBrushAdjustments.remove(result.presetId)
+                                            } else {
+                                                localBrushAdjustments[result.presetId] = result.adjustment
+                                            }
+                                            callbacks.onBrushAdjustmentChange(result.presetId, result.adjustment)
                                         }
+                                        is BrushEditResult.SaveCustom ->
+                                            saveCustom(result.brush, source is BrushEditSource.Extended)
                                     }
                                 }
                                 brushEditorTarget = null
@@ -2755,71 +2833,73 @@ fun SketchScreen(
                     }
                 }
 
-                // Palette flottante ambidextre : bascule rapide gauche/droite, outil/gomme, taille, opacité et calque actif.
-                val sliderDock = FloatingPaletteDock.resolve(preferences.sliderDock, preferences.handedness)
-                val gripLabel = stringResource(R.string.slider_bar_move)
-                val flipActionLabel = stringResource(R.string.palette_flip_side)
-                val dockStateDesc = when (sliderDock.edge) {
-                    DockEdge.LEFT -> stringResource(R.string.palette_side_left)
-                    DockEdge.RIGHT -> stringResource(R.string.palette_side_right)
-                    DockEdge.TOP -> stringResource(R.string.palette_side_top)
-                    DockEdge.BOTTOM -> stringResource(R.string.palette_side_bottom)
-                }
-                val quickFlipSide: () -> Unit = {
-                    val flipped = FloatingPaletteDock.flipSide(sliderDock, preferences.handedness)
-                    haptic.snap()
-                    callbacks.onSliderDockChange(flipped.dock.encode(), flipped.handedness)
-                }
-                DockablePanel(
-                    dock = sliderDock,
-                    onDockChange = { d ->
-                        callbacks.onSliderDockChange(d.encode(), FloatingPaletteDock.handednessFor(d.edge))
-                    },
-                    onSnap = { haptic.snap() },
-                    topInset = toolbarHeight + 20.dp,
-                    modifier = Modifier
-                        .statusBarsPadding()
-                        .navigationBarsPadding()
-                        .chromeAlpha(chromeFade),
-                ) { horizontal, grip ->
-                    Surface(
-                        color = EsquisseColors.StudioFloatingBg,
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier.border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(18.dp)),
-                    ) {
-                        if (horizontal) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .horizontalScroll(rememberScrollState())
-                                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                            ) {
-                                DockGrip(
-                                    horizontal = true,
-                                    grip = grip,
-                                    description = gripLabel,
-                                    onQuickFlip = quickFlipSide,
-                                    flipActionLabel = flipActionLabel,
-                                    stateDescriptionText = dockStateDesc,
-                                )
-                                SliderBarContent(horizontal = true)
-                            }
-                        } else {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(vertical = 4.dp, horizontal = 4.dp),
-                            ) {
-                                DockGrip(
-                                    horizontal = false,
-                                    grip = grip,
-                                    description = gripLabel,
-                                    onQuickFlip = quickFlipSide,
-                                    flipActionLabel = flipActionLabel,
-                                    stateDescriptionText = dockStateDesc,
-                                )
-                                SliderBarContent(horizontal = false)
+                if (!phone) {
+                    // Palette flottante ambidextre : bascule rapide gauche/droite, outil/gomme, taille, opacité et calque actif.
+                    val sliderDock = FloatingPaletteDock.resolve(preferences.sliderDock, preferences.handedness)
+                    val gripLabel = stringResource(R.string.slider_bar_move)
+                    val flipActionLabel = stringResource(R.string.palette_flip_side)
+                    val dockStateDesc = when (sliderDock.edge) {
+                        DockEdge.LEFT -> stringResource(R.string.palette_side_left)
+                        DockEdge.RIGHT -> stringResource(R.string.palette_side_right)
+                        DockEdge.TOP -> stringResource(R.string.palette_side_top)
+                        DockEdge.BOTTOM -> stringResource(R.string.palette_side_bottom)
+                    }
+                    val quickFlipSide: () -> Unit = {
+                        val flipped = FloatingPaletteDock.flipSide(sliderDock, preferences.handedness)
+                        haptic.snap()
+                        callbacks.onSliderDockChange(flipped.dock.encode(), flipped.handedness)
+                    }
+                    DockablePanel(
+                        dock = sliderDock,
+                        onDockChange = { d ->
+                            callbacks.onSliderDockChange(d.encode(), FloatingPaletteDock.handednessFor(d.edge))
+                        },
+                        onSnap = { haptic.snap() },
+                        topInset = toolbarHeight + 20.dp,
+                        modifier = Modifier
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                            .chromeAlpha(chromeFade),
+                    ) { horizontal, grip ->
+                        Surface(
+                            color = EsquisseColors.StudioFloatingBg,
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier.border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(18.dp)),
+                        ) {
+                            if (horizontal) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                                ) {
+                                    DockGrip(
+                                        horizontal = true,
+                                        grip = grip,
+                                        description = gripLabel,
+                                        onQuickFlip = quickFlipSide,
+                                        flipActionLabel = flipActionLabel,
+                                        stateDescriptionText = dockStateDesc,
+                                    )
+                                    SliderBarContent(horizontal = true)
+                                }
+                            } else {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(vertical = 4.dp, horizontal = 4.dp),
+                                ) {
+                                    DockGrip(
+                                        horizontal = false,
+                                        grip = grip,
+                                        description = gripLabel,
+                                        onQuickFlip = quickFlipSide,
+                                        flipActionLabel = flipActionLabel,
+                                        stateDescriptionText = dockStateDesc,
+                                    )
+                                    SliderBarContent(horizontal = false)
+                                }
                             }
                         }
                     }
@@ -2843,6 +2923,94 @@ fun SketchScreen(
                 }
             }
 
+            if (phoneBarVisible) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(start = 8.dp, end = 8.dp, bottom = 4.dp)
+                        .chromeAlpha(chromeFade),
+                ) {
+                    AnimatedVisibility(visible = slidersOpen, enter = fadeIn(tween(120)), exit = fadeOut(tween(120))) {
+                        PhoneSliderPanel(
+                            sizePx = radiusPx,
+                            opacity = opacity,
+                            minSizePx = currentDescriptor.minSizePx,
+                            maxSizePx = currentDescriptor.maxSizePx,
+                            onSizeChange = { radiusPx = it },
+                            onOpacityChange = { opacity = it },
+                            onSizeDragActive = { sizeDragging = it },
+                            onOpacityDragActive = { opacityDragging = it },
+                        )
+                    }
+                    PhoneBottomBar {
+                        PhoneBarButton(
+                            stringResource(R.string.tool_brushes_menu),
+                            onClick = {
+                                slidersOpen = false
+                                selectDrawingTool(useEraser = false)
+                                haptic.pulseClick()
+                            },
+                            selected = !isEraserSelected,
+                        ) { tint -> ToolIcon(brushId = activeBrush, tint = tint) }
+                        PhoneBarButton(
+                            stringResource(R.string.tool_eraser),
+                            onClick = {
+                                slidersOpen = false
+                                selectDrawingTool(useEraser = true)
+                                haptic.pulseClick()
+                            },
+                            selected = isEraserSelected,
+                        ) { tint -> ToolIcon(brushId = EsquisseConstants.BRUSH_ERASER, tint = tint) }
+                        PhoneBarButton(
+                            stringResource(R.string.color_swatch),
+                            onClick = {
+                                slidersOpen = false
+                                activePopover = if (activePopover == ActivePopover.COLOR) ActivePopover.NONE else ActivePopover.COLOR
+                                haptic.pulseClick()
+                            },
+                            state = stringResource(R.string.color_hex, colorHex(selectedColor)),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(selectedColor))
+                                    .border(1.5.dp, EsquisseColors.StudioPaperDefault, CircleShape),
+                            )
+                        }
+                        PhoneSizeChip(
+                            sizePx = radiusPx,
+                            opacity = opacity,
+                            minSizePx = currentDescriptor.minSizePx,
+                            maxSizePx = currentDescriptor.maxSizePx,
+                            open = slidersOpen,
+                            onToggle = {
+                                activePopover = ActivePopover.NONE
+                                slidersOpen = !slidersOpen
+                                haptic.pulseClick()
+                            },
+                            onSizeChange = { radiusPx = it },
+                            onOpacityChange = { opacity = it },
+                            onDragActive = { active ->
+                                sizeDragging = active
+                                slidersOpen = active
+                            },
+                        )
+                        PhoneBarButton(
+                            stringResource(R.string.tools_menu_title),
+                            onClick = {
+                                slidersOpen = false
+                                activePopover = if (activePopover == ActivePopover.TOOLS) ActivePopover.NONE else ActivePopover.TOOLS
+                                haptic.pulseClick()
+                            },
+                            selected = activePopover == ActivePopover.TOOLS,
+                        ) { tint -> Icon(Icons.Default.Apps, null, tint = tint, modifier = Modifier.size(20.dp)) }
+                    }
+                }
+            }
             // Consigne d'amorce issue du dé (si ouverte avec une amorce)
             promptBanner?.let { bannerText ->
                 if (!onboardingState.icebreakerActive && !selection.active) {
@@ -2852,7 +3020,7 @@ fun SketchScreen(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
-                            .padding(bottom = 14.dp, start = 20.dp, end = 20.dp)
+                            .padding(bottom = 14.dp + phoneBarInset, start = 20.dp, end = 20.dp)
                             .widthIn(max = 540.dp)
                             .chromeAlpha(chromeFade)
                             .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(18.dp)),
@@ -2870,7 +3038,7 @@ fun SketchScreen(
                             )
                             IconButton(
                                 onClick = { promptBanner = null },
-                                modifier = Modifier.size(36.dp),
+                                modifier = Modifier.size(48.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
@@ -2966,7 +3134,7 @@ fun SketchScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = 12.dp, start = 12.dp, end = 12.dp)
+                    .padding(bottom = 12.dp + phoneBarInset, start = 12.dp, end = 12.dp)
                     .chromeAlpha(chromeFade),
                 showIntroTip = TIP_HISTORY !in preferences.seenTips,
                 onIntroTipSeen = { callbacks.onMarkTipSeen(TIP_HISTORY) },
@@ -2990,7 +3158,7 @@ fun SketchScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = 12.dp, start = 12.dp, end = 12.dp),
+                    .padding(bottom = 12.dp + phoneBarInset, start = 12.dp, end = 12.dp),
             )
         }
 
@@ -3014,7 +3182,7 @@ fun SketchScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = 12.dp, start = 12.dp, end = 12.dp)
+                    .padding(bottom = 12.dp + phoneBarInset, start = 12.dp, end = 12.dp)
                     .chromeAlpha(chromeFade),
             )
         }
@@ -3044,10 +3212,19 @@ fun SketchScreen(
                     }
                     textTool = textTool.copy(active = false, text = "", editingLayerId = -1, argb = null)
                 },
+                fonts = importedFonts,
+                fontNotice = fontNotice,
+                onImportFont = { fontPicker.launch(arrayOf("*/*")) },
+                onDeleteFont = { font ->
+                    controller.studio.deleteFont(font.id) {
+                        textTool = textTool.afterFontRemoved(font.id)
+                        controller.studio.listFonts { importedFonts = it }
+                    }
+                },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = 12.dp, start = 12.dp, end = 12.dp),
+                    .padding(bottom = 12.dp + phoneBarInset, start = 12.dp, end = 12.dp),
             )
         }
 
@@ -3101,12 +3278,31 @@ fun SketchScreen(
             val barModifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 12.dp, start = 12.dp, end = 12.dp)
+                .padding(bottom = 12.dp + phoneBarInset, start = 12.dp, end = 12.dp)
                 .chromeAlpha(chromeFade)
             if (selection.transforming) {
                 TransformBar(selection, barModifier)
             } else {
                 SelectionBar(selection, barModifier)
+            }
+        }
+
+        if (phone && !isFreeSketch) {
+            // Au-dessus des barres du bas (sélection, historique). Dernier panneau montré : la feuille garde son contenu pendant sa sortie.
+            val lastPopover = remember { arrayOf(ActivePopover.NONE) }
+            if (activePopover != ActivePopover.NONE) lastPopover[0] = activePopover
+            AnimatedVisibility(
+                visible = activePopover != ActivePopover.NONE && !selection.transforming,
+                enter = slideInVertically(tween(180)) { it } + fadeIn(tween(120)),
+                exit = slideOutVertically(tween(140)) { it } + fadeOut(tween(120)),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                val shown = lastPopover[0]
+                StudioBottomSheet(
+                    title = stringResource(shown.titleRes()),
+                    onClose = { activePopover = ActivePopover.NONE },
+                    headerAction = { if (shown == ActivePopover.ATELIER) ExitAtelierButton(::leaveAtelier) },
+                ) { PopoverContent(shown) }
             }
         }
 
@@ -3121,7 +3317,7 @@ fun SketchScreen(
                     referenceState = removedRef
                     persistReference(removedRef)
                 },
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp + phoneBarInset),
             )
         }
 
@@ -3161,10 +3357,12 @@ fun SketchScreen(
 
         // Étape 3 d'onboarding : choix Feuille vierge vs Briser la glace
         if (onboardingState.step == OnboardingStep.ICEBREAKER_CHOICE) {
-            IcebreakerChoiceOverlay(
-                onChooseBlank = callbacks.onChooseBlankSheet,
-                onChooseIcebreaker = callbacks.onChooseIcebreaker,
-            )
+            EsquisseStationeryTheme {
+                IcebreakerChoiceOverlay(
+                    onChooseBlank = callbacks.onChooseBlankSheet,
+                    onChooseIcebreaker = callbacks.onChooseIcebreaker,
+                )
+            }
         }
 
         controller.pendingExport?.let { pending ->
@@ -3187,7 +3385,7 @@ fun SketchScreen(
         }
 
         if (showAboutDialog) {
-            AboutDialog(onDismiss = { showAboutDialog = false })
+            EsquisseStationeryTheme { AboutDialog(onDismiss = { showAboutDialog = false }) }
         }
         if (showGuideDialog) {
             UserGuideDialog(onDismiss = { showGuideDialog = false })
@@ -3208,7 +3406,7 @@ fun SketchScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = if (selection.active) 150.dp else 66.dp),
+                .padding(bottom = (if (selection.active) 150.dp else 66.dp) + phoneBarInset),
         )
     }
 }
@@ -3435,6 +3633,15 @@ private fun VerticalTrackSlider(
             )
         }
     }
+}
+
+private fun ActivePopover.titleRes(): Int = when (this) {
+    ActivePopover.NONE, ActivePopover.BRUSHES -> R.string.tool_brushes_menu
+    ActivePopover.ERASER -> R.string.tool_eraser
+    ActivePopover.COLOR -> R.string.color_swatch
+    ActivePopover.ATELIER -> R.string.atelier_workspace_label
+    ActivePopover.SETTINGS -> R.string.settings_title
+    ActivePopover.TOOLS -> R.string.tools_menu_title
 }
 
 /** Délai pendant lequel une référence fermée peut être rétablie. */

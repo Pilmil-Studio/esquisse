@@ -403,6 +403,18 @@ TextLayerMeta metaFromRecord(const TextLayerRecord& rec) {
 
 // --- Opérations sur la toile ------------------------------------------------------------------------------
 
+int Engine::canvasSize(int* outWidth, int* outHeight) const noexcept {
+    if (outWidth == nullptr || outHeight == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    if (!docOpen_) {
+        return ES_ERR_STATE;
+    }
+    *outWidth = static_cast<int>(cfg_.canvas_w);
+    *outHeight = static_cast<int>(cfg_.canvas_h);
+    return ES_OK;
+}
+
 int Engine::canvasCrop(int x, int y, int width, int height) {
     if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
@@ -633,10 +645,13 @@ int Engine::executeCanvasOp(const CanvasOpRecord& rec, bool recordUndo, bool upd
     selection_ = SelectionDesc{};
     input_.setPerspectiveGuides(InputStage::PerspectiveGuides{});
     input_.setShapeGuide(InputStage::ShapeGuide{});
-    wetTiles_.fill({});
-    nextWetTile_ = 0;
-    pendingWetTiles_.clear();
+    syncGridSnapToInput();
+    clearWetTiles();
+    clearLiquifySession();
     cloneSource_ = CloneSourceRecord{};
+    cloneOffsetSet_ = false;
+    cloneOffsetX_ = 0.0f;
+    cloneOffsetY_ = 0.0f;
     gpuDirtyKeys_.clear();
     historyPreview_.reset();
 
@@ -646,6 +661,7 @@ int Engine::executeCanvasOp(const CanvasOpRecord& rec, bool recordUndo, bool upd
         }
         backend_->clearWetTiles();
         backend_->clearCloneSource();
+        backend_->clearCloneSourceTiles();
         uploadActiveLayerToBackend(true);
         syncBackendLayersAndComposites();
     }

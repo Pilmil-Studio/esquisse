@@ -2845,6 +2845,845 @@ TEST_F(GroupedFinalTest, MaskTargetDisplayMultipliesLayerByMaskLevelInPresentAnd
     compare("retour en cible Pixels");
 }
 
+// --- Parité de la dynamique étendue, du clonage, des motifs et du voile ------------------------------------------
+// Même suite d'appels sur le rendu GLES et le rendu CPU de référence : pixels du calque actif puis image affichée.
+
+// Pointe fabriquée, sans symétrie : une erreur d'axe, d'orientation ou de demi-texel se voit.
+std::vector<std::uint8_t> parityTip(int w, int h) {
+    std::vector<std::uint8_t> a(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const float u = static_cast<float>(x) / static_cast<float>(std::max(1, w - 1));
+            const float v = static_cast<float>(y) / static_cast<float>(std::max(1, h - 1));
+            const float f = 0.15f + 0.6f * u + 0.25f * std::sin(9.0f * v + 4.0f * u);
+            a[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)] =
+                pixel_math::floatToByte(f);
+        }
+    }
+    return a;
+}
+
+// Tuile RGBA prémultipliée dont chaque zone est reconnaissable ; `seed` change les teintes.
+std::vector<std::uint8_t> parityTile(int tx, int ty, int seed) {
+    std::vector<std::uint8_t> t(kTileBytes);
+    for (int y = 0; y < kTileSize; ++y) {
+        for (int x = 0; x < kTileSize; ++x) {
+            const int cx = tx * kTileSize + x;
+            const int cy = ty * kTileSize + y;
+            const int a = 90 + (cx * 3 + cy * 2 + seed * 31) % 166;
+            std::uint8_t* p = &t[(static_cast<std::size_t>(y) * kTileWidth + static_cast<std::size_t>(x)) * 4u];
+            p[0] = static_cast<std::uint8_t>(((cx + seed * 40) % 256) * a / 255);
+            p[1] = static_cast<std::uint8_t>(((cy * 2 + seed * 70) % 256) * a / 255);
+            p[2] = static_cast<std::uint8_t>((((cx ^ cy) + seed * 20) % 256) * a / 255);
+            p[3] = static_cast<std::uint8_t>(a);
+        }
+    }
+    return t;
+}
+
+// Écart toléré sur le calque après une seule opération : le CPU arrondit masque, opacité puis couleur à l'octet, le GPU
+// n'arrondit qu'à l'écriture.
+constexpr int kCommitTolerance = 2;
+
+class GlesParityTest : public GlesRenderBackendTest {
+protected:
+    void open(int w, int h) {
+        w_ = w;
+        h_ = h;
+        ASSERT_TRUE(gles_->init(w, h));
+        ASSERT_TRUE(cpu_.init(w, h));
+        cpu_.setScreenSize(w, h);
+        PresentOptions o{};
+        o.paperGrain = 0.0f;
+        both([&](RenderBackend& b) { b.setPresentOptions(o); });
+        ASSERT_TRUE(target_->create(w, h));
+    }
+    void TearDown() override {
+        target_.reset();   // avant la destruction du contexte
+        GlesRenderBackendTest::TearDown();
+    }
+
+    template <typename Fn>
+    void both(Fn&& fn) {
+        fn(static_cast<RenderBackend&>(*gles_));
+        fn(static_cast<RenderBackend&>(cpu_));
+    }
+
+    int tilesX() const { return (w_ + kTileSize - 1) / kTileSize; }
+    int tilesY() const { return (h_ + kTileSize - 1) / kTileSize; }
+
+    void fillActive(int seed) {
+        for (int ty = 0; ty < tilesY(); ++ty) {
+            for (int tx = 0; tx < tilesX(); ++tx) {
+                const auto tile = parityTile(tx, ty, seed);
+                both([&](RenderBackend& b) { b.uploadActiveTile(tx, ty, tile.data()); });
+            }
+        }
+    }
+    void clearActive() {
+        for (int ty = 0; ty < tilesY(); ++ty) {
+            for (int tx = 0; tx < tilesX(); ++tx) {
+                both([&](RenderBackend& b) { b.uploadActiveTile(tx, ty, nullptr); });
+            }
+        }
+    }
+
+    void expectActiveNear(int tolerance, const std::string& label) {
+        for (int ty = 0; ty < tilesY(); ++ty) {
+            for (int tx = 0; tx < tilesX(); ++tx) {
+                expectTilesNear(readTileBlocking(tx, ty), extractCpuTile(cpu_, tx, ty), tolerance,
+                                (label + " tuile " + std::to_string(tx) + "," + std::to_string(ty)).c_str());
+            }
+        }
+        // Repartir des mêmes pixels : chaque opération est jugée seule, sans cumul d'arrondis d'un trait à l'autre.
+        for (int ty = 0; ty < tilesY(); ++ty) {
+            for (int tx = 0; tx < tilesX(); ++tx) {
+                gles_->uploadActiveTile(tx, ty, extractCpuTile(cpu_, tx, ty).data());
+            }
+        }
+    }
+
+    // edge : bord d'écran ignoré (le quad GLES et la boucle CPU ne tranchent pas pareil un bord à cheval).
+    void expectPresentNear(int tolerance, const std::string& label, const Dab* provisional = nullptr, int n = 0,
+                           const float* view = nullptr, int edge = 0) {
+        static const float kIdentity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+        const float* m = view != nullptr ? view : kIdentity;
+        glBindFramebuffer(GL_FRAMEBUFFER, target_->fbo);
+        glViewport(0, 0, w_, h_);
+        gles_->present(m, CanvasRect{}, provisional, n);
+        cpu_.present(m, CanvasRect{}, provisional, n);
+        const std::vector<std::uint8_t> got = target_->readTopDown();
+        int worst = 0, bad = 0, fx = -1, fy = -1;
+        for (int y = edge; y < h_ - edge; ++y) {
+            for (int x = edge; x < w_ - edge; ++x) {
+                const std::size_t i = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w_) + static_cast<std::size_t>(x)) * 4u;
+                for (std::size_t c = 0; c < 3u; ++c) {
+                    const int d = std::abs(static_cast<int>(got[i + c]) - static_cast<int>(cpu_.screen()[i + c]));
+                    worst = std::max(worst, d);
+                    if (d > tolerance) {
+                        if (bad++ == 0) {
+                            fx = x;
+                            fy = y;
+                        }
+                    }
+                }
+            }
+        }
+        EXPECT_EQ(bad, 0) << label << " : écart max " << worst << ", premier en (" << fx << ", " << fy << ")";
+        EXPECT_EQ(glGetError(), static_cast<GLenum>(GL_NO_ERROR)) << label;
+    }
+
+    void stroke(const StrokeStyle& style, const std::vector<Dab>& dabs) {
+        both([&](RenderBackend& b) {
+            b.beginStroke(style);
+            b.stampWet(dabs.data(), static_cast<int>(dabs.size()));
+            b.commitWet(CanvasRect{0, 0, w_, h_});
+        });
+    }
+    void strokeAndCompare(const StrokeStyle& style, const std::vector<Dab>& dabs, int tolerance, const std::string& label) {
+        stroke(style, dabs);
+        expectActiveNear(tolerance, label);
+    }
+
+    int activeAlphaSum() const {
+        int sum = 0;
+        for (std::size_t i = 3; i < cpu_.active().size(); i += 4u) {
+            sum += cpu_.active()[i] != 0 ? 1 : 0;
+        }
+        return sum;
+    }
+
+    int w_ = 0;
+    int h_ = 0;
+    CpuRenderBackend cpu_;
+    std::unique_ptr<OffscreenTarget> target_ = std::make_unique<OffscreenTarget>();
+};
+
+StrokeStyle parityStyle(std::uint32_t rgba = 0xFF2060C0u, float opacity = 0.9f, float hardness = 0.6f) {
+    StrokeStyle s{};
+    s.rgba = rgba;
+    s.opacity = opacity;
+    s.hardness = hardness;
+    return s;
+}
+
+std::vector<Dab> parityPath(int n, float x0, float y0, float dx, float dy, float radius, float flow = 0.6f,
+                            float aspect = 1.0f, std::uint8_t shape = 0) {
+    std::vector<Dab> out;
+    for (int i = 0; i < n; ++i) {
+        const float t = static_cast<float>(i);
+        Dab d{x0 + dx * t, y0 + dy * t + 6.0f * std::sin(t * 0.7f), radius, flow, 0.35f * t, aspect, shape, {}};
+        d.colourJitter[0] = static_cast<std::uint8_t>(static_cast<std::int8_t>((i * 47) % 255 - 127));
+        d.colourJitter[1] = static_cast<std::uint8_t>(static_cast<std::int8_t>((i * 91) % 255 - 127));
+        d.colourJitter[2] = static_cast<std::uint8_t>(static_cast<std::int8_t>((i * 13) % 255 - 127));
+        out.push_back(d);
+    }
+    return out;
+}
+
+TEST_F(GlesParityTest, BitmapTipsMatchCpuIncludingDownsampledAndDegenerateSizes) {
+    // Enregistrement avant init : le moteur le fait quand le contexte GL n'existe pas encore.
+    const int sizes[6][2] = {{33, 21}, {256, 256}, {256, 16}, {700, 400}, {1, 1}, {1, 40}};
+    for (int i = 0; i < 6; ++i) {
+        const auto tip = parityTip(sizes[i][0], sizes[i][1]);
+        both([&](RenderBackend& b) { EXPECT_TRUE(b.registerBitmapTip(i, tip.data(), sizes[i][0], sizes[i][1])); });
+    }
+    const auto tooBig = parityTip(1025, 4);
+    both([&](RenderBackend& b) {
+        EXPECT_FALSE(b.registerBitmapTip(9, tooBig.data(), 1025, 4));
+        EXPECT_FALSE(b.registerBitmapTip(-1, tooBig.data(), 4, 4));
+        EXPECT_FALSE(b.registerBitmapTip(9, nullptr, 4, 4));
+    });
+    open(300, 280);
+    for (int i = 0; i < 6; ++i) {
+        clearActive();
+        BrushParams p{};
+        p.bitmapTipId = i;
+        both([&](RenderBackend& b) { b.setExtendedBrushDynamics(p, 5u); });
+        strokeAndCompare(parityStyle(), parityPath(7, 40.0f, 60.0f, 33.0f, 20.0f, 34.0f), kCommitTolerance,
+                         "Pointe image " + std::to_string(i));
+        strokeAndCompare(parityStyle(0xFFC04020u, 0.8f, 0.9f),
+                         parityPath(5, 60.0f, 220.0f, 40.0f, -8.0f, 26.0f, 0.8f, 0.4f, 2), kCommitTolerance,
+                         "Pointe image, tampon aplati " + std::to_string(i));
+        EXPECT_GT(activeAlphaSum(), 500);
+    }
+    // Identifiant inconnu : pointe ronde ordinaire.
+    clearActive();
+    BrushParams unknown{};
+    unknown.bitmapTipId = 77;
+    both([&](RenderBackend& b) { b.setExtendedBrushDynamics(unknown, 5u); });
+    stroke(parityStyle(), parityPath(7, 40.0f, 60.0f, 33.0f, 20.0f, 34.0f));
+    expectActiveNear(kCommitTolerance, "Pointe inconnue");
+}
+
+TEST_F(GlesParityTest, ManyTipsAreEvictedReplacedAndSurviveAContextLoss) {
+    open(256, 256);
+    const auto paintAll = [&](const std::string& label) {
+        for (int id = 0; id < 12; ++id) {   // plus que de textures gardées
+            clearActive();
+            BrushParams p{};
+            p.bitmapTipId = id;
+            both([&](RenderBackend& b) { b.setExtendedBrushDynamics(p, 1u); });
+            stroke(parityStyle(), parityPath(4, 60.0f, 90.0f, 40.0f, 20.0f, 30.0f));
+            expectActiveNear(kCommitTolerance, label + " pointe " + std::to_string(id));
+        }
+    };
+    for (int id = 0; id < 12; ++id) {
+        const auto tip = parityTip(9 + id * 5, 30 - id);
+        both([&](RenderBackend& b) { ASSERT_TRUE(b.registerBitmapTip(id, tip.data(), 9 + id * 5, 30 - id)); });
+    }
+    paintAll("Premier passage,");
+    paintAll("Second passage,");
+    // Remplacement et retrait d'une pointe déjà en texture.
+    const auto other = parityTip(64, 64);
+    both([&](RenderBackend& b) {
+        ASSERT_TRUE(b.registerBitmapTip(11, other.data(), 64, 64));
+        b.unregisterBitmapTip(10);
+    });
+    paintAll("Après remplacement,");
+    // Contexte perdu puis recréé : les pointes sont renvoyées depuis la RAM, sans nouvel enregistrement.
+    gles_->release();
+    ASSERT_TRUE(gles_->init(256, 256));
+    paintAll("Après perte du contexte,");
+    both([&](RenderBackend& b) { b.clearBitmapTips(); });
+    paintAll("Registre vidé,");
+}
+
+TEST_F(GlesParityTest, DualTipAndContourNoiseMatchCpu) {
+    open(300, 280);
+    const auto tip = parityTip(40, 40);
+    both([&](RenderBackend& b) { ASSERT_TRUE(b.registerBitmapTip(3, tip.data(), 40, 40)); });
+    for (int shape = -1; shape <= 3; ++shape) {
+        for (const float scale : {0.5f, 1.6f}) {
+            for (const float noise : {0.0f, 0.7f}) {
+                clearActive();
+                BrushParams p{};
+                p.dualTipShape = shape;
+                p.dualTipScale = scale;
+                p.dualTipStrength = 0.75f;
+                p.contourNoise = noise;
+                p.bitmapTipId = (shape == 2) ? 3 : -1;
+                both([&](RenderBackend& b) { b.setExtendedBrushDynamics(p, 0x1234567890ABull); });
+                const std::string label = "Seconde pointe " + std::to_string(shape) + " x" + std::to_string(scale) +
+                                          " bruit " + std::to_string(noise);
+                strokeAndCompare(parityStyle(), parityPath(8, 40.0f, 60.0f, 30.0f, 18.0f, 30.0f), kCommitTolerance, label);
+                strokeAndCompare(parityStyle(0xFF802020u, 1.0f, 0.3f),
+                                 parityPath(6, 60.0f, 210.0f, 30.0f, 4.0f, 24.0f, 0.7f, 0.5f), kCommitTolerance, label + " aplati");
+            }
+        }
+    }
+}
+
+TEST_F(GlesParityTest, ContourNoiseFollowsTheDabIndexAcrossBatchesAndRestamps) {
+    open(300, 200);
+    BrushParams p{};
+    p.contourNoise = 1.0f;
+    both([&](RenderBackend& b) { b.setExtendedBrushDynamics(p, 0xFFF3u); });
+    const auto path = parityPath(20, 30.0f, 90.0f, 12.0f, 0.0f, 25.0f, 0.5f);
+    const CanvasRect all{0, 0, 300, 200};
+    // Trait posé en plusieurs envois, comme en direct.
+    both([&](RenderBackend& b) {
+        b.beginStroke(parityStyle());
+        b.stampWet(path.data(), 3);
+        b.stampWet(path.data() + 3, 9);
+        b.stampWet(path.data() + 12, 8);
+    });
+    expectPresentNear(3, "Bruit de contour, trait vif", path.data(), 2);
+    both([&](RenderBackend& b) { b.commitWet(all); });
+    expectActiveNear(2, "Bruit de contour, envois successifs");
+    const std::vector<std::uint8_t> split = readTileBlocking(0, 0);
+
+    // Le même trait retamponné d'un bloc au lever retrouve les mêmes indices.
+    clearActive();
+    both([&](RenderBackend& b) {
+        b.beginStroke(parityStyle());
+        b.stampWet(path.data(), 7);
+        b.clearWet(all);
+        b.restartStrokeDabCounter();
+        b.stampWet(path.data(), 20);
+        b.commitWet(all);
+    });
+    expectActiveNear(2, "Bruit de contour, retamponné");
+    expectTilesNear(readTileBlocking(0, 0), split, 1, "Bruit de contour, lever contre direct");
+}
+
+TEST_F(GlesParityTest, CanvasAnchoredGrainMatchesCpuAndIsCorrelatedBetweenStrokes) {
+    open(600, 300);
+    both([](RenderBackend& b) { b.setExtendedBrushDynamics(BrushParams{}, 0u); });
+    StrokeStyle s = parityStyle(0xFF303030u, 0.9f, 0.8f);
+    s.grainAnchor = GrainAnchor::Canvas;
+    for (const float strength : {0.4f, 1.0f, 1.7f}) {   // au-delà de 1 : borné des deux côtés
+        clearActive();
+        s.grainStrength = strength;
+        both([&](RenderBackend& b) {
+            b.beginStroke(s);
+            const auto path = parityPath(18, 40.0f, 80.0f, 30.0f, 8.0f, 32.0f, 0.5f);
+            b.stampWet(path.data(), 18);
+        });
+        const auto tail = parityPath(3, 300.0f, 60.0f, 20.0f, 4.0f, 20.0f, 0.7f);
+        expectPresentNear(3, "Grain de toile, trait vif et tampons provisoires", tail.data(), 3);
+        both([](RenderBackend& b) { b.commitWet(CanvasRect{0, 0, 600, 300}); });
+        expectActiveNear(kCommitTolerance, "Grain ancré à la toile, force " + std::to_string(strength));
+    }
+    // Ancrage au trait : le CPU de référence l'ignore par contrat, le rendu GLES le module (aspect du crayon).
+    clearActive();
+    s.grainAnchor = GrainAnchor::Stroke;
+    s.grainStrength = 0.8f;
+    stroke(s, parityPath(6, 60.0f, 80.0f, 20.0f, 4.0f, 30.0f, 0.5f));
+    EXPECT_NE(readTileBlocking(0, 0), extractCpuTile(cpu_, 0, 0));
+}
+
+TEST_F(GlesParityTest, CloneReadsTheProvidedSourceTilesForEveryLayerChoice) {
+    open(600, 400);
+    for (const int layerId : {-1, 0, 7}) {
+        fillActive(1);
+        both([&](RenderBackend& b) {
+            b.setCloneActiveBrush(true);
+            b.setCloneSource(90.5f, 120.25f, layerId, true);
+            b.clearCloneSourceTiles();
+            for (int ty = 0; ty < tilesY(); ++ty) {
+                for (int tx = 0; tx < tilesX(); ++tx) {
+                    if (tx == 1 && ty == 0) {
+                        b.setCloneSourceTile(tx, ty, nullptr);   // tuile vide : transparente
+                    } else {
+                        b.setCloneSourceTile(tx, ty, parityTile(tx, ty, 5 + layerId).data());
+                    }
+                }
+            }
+        });
+        // Traverse les tuiles de destination et de source ; la fin lit la tuile vide puis hors toile.
+        const auto path = parityPath(24, 200.0f, 150.0f, 17.0f, 9.0f, 30.0f, 0.7f);
+        both([&](RenderBackend& b) {
+            b.beginStroke(parityStyle(0xFF000000u, 0.85f));
+            b.stampWet(path.data(), 24);
+        });
+        const auto tail = parityPath(2, 330.0f, 60.0f, 20.0f, 0.0f, 24.0f, 0.9f);
+        expectPresentNear(3, "Clonage, trait vif, calque " + std::to_string(layerId), tail.data(), 2);
+        both([&](RenderBackend& b) { b.commitWet(CanvasRect{0, 0, w_, h_}); });
+        expectActiveNear(kCommitTolerance, "Clonage, calque " + std::to_string(layerId));
+        const std::vector<std::uint8_t> first = readTileBlocking(1, 1);
+
+        // Nouvelle source : aucune trace des tuiles précédentes, même si l'appelant n'en envoie qu'une.
+        both([&](RenderBackend& b) {
+            b.setCloneSource(90.5f, 120.25f, layerId, false);
+            b.clearCloneSourceTiles();
+            b.setCloneSourceTile(0, 0, parityTile(0, 0, 11).data());
+        });
+        StrokeStyle locked = parityStyle(0xFF000000u, 1.0f);
+        locked.alphaLock = true;
+        stroke(locked, path);
+        expectActiveNear(kCommitTolerance, "Clonage, seconde source, alpha verrouillé");
+        EXPECT_NE(readTileBlocking(1, 1), first);
+
+        // Source entièrement vide : rien n'est déposé, surtout pas la couleur du trait.
+        const std::vector<std::uint8_t> before = readTileBlocking(1, 0);
+        both([&](RenderBackend& b) {
+            b.clearCloneSourceTiles();
+            b.setCloneSourceTile(0, 0, nullptr);
+        });
+        stroke(parityStyle(0xFF000000u, 1.0f), path);
+        expectActiveNear(0, "Clonage, source vide");
+        EXPECT_EQ(readTileBlocking(1, 0), before);
+    }
+}
+
+TEST_F(GlesParityTest, CloneSourceIsIgnoredWhenTheBrushDoesNotCloneAndStampCloneMatches) {
+    open(300, 260);
+    fillActive(2);
+    both([&](RenderBackend& b) {
+        b.setCloneSource(60.0f, 60.0f, -1, true);
+        b.setCloneSourceTile(0, 0, parityTile(0, 0, 9).data());
+        b.setCloneActiveBrush(false);
+    });
+    const auto path = parityPath(8, 150.0f, 120.0f, 12.0f, 6.0f, 22.0f);
+    stroke(parityStyle(0xFFE02020u), path);
+    expectActiveNear(kCommitTolerance, "Brosse ordinaire avec une source définie");
+    float x = 0.0f, y = 0.0f;
+    EXPECT_FALSE(gles_->cloneOffset(x, y));
+    EXPECT_FALSE(cpu_.cloneOffset(x, y));
+
+    both([&](RenderBackend& b) {
+        b.setCloneActiveBrush(true);
+        b.beginStroke(parityStyle(0xFF000000u, 0.8f));
+        b.stampClone(path.data(), 8);
+    });
+    expectActiveNear(3, "stampClone");   // huit fusions à la suite
+    ASSERT_TRUE(gles_->cloneOffset(x, y));
+    float cx = 0.0f, cy = 0.0f;
+    ASSERT_TRUE(cpu_.cloneOffset(cx, cy));
+    EXPECT_FLOAT_EQ(x, cx);
+    EXPECT_FLOAT_EQ(y, cy);
+
+    // La mémoire est rendue avec la source, et un trait ordinaire suit sans clonage.
+    both([](RenderBackend& b) {
+        b.clearCloneSource();
+        b.clearCloneSourceTiles();
+    });
+    stroke(parityStyle(0xFF20E020u), path);
+    expectActiveNear(kCommitTolerance, "Après la source");
+}
+
+// Trait vif : la gigue de couleur et le clonage s'affichent pendant le trait comme après la fusion.
+TEST_F(GlesParityTest, LiveStrokeShowsColourJitterAndCloneInPresentAndFinalMode) {
+    open(300, 280);
+    const auto path = parityPath(10, 40.0f, 90.0f, 20.0f, 9.0f, 24.0f, 0.6f);
+    const auto tail = parityPath(3, 80.0f, 220.0f, 25.0f, -4.0f, 18.0f, 0.8f);
+    for (const int source : {1, 2}) {
+        for (const bool pigment : {false, true}) {
+            for (const bool lock : {false, true}) {
+                fillActive(3);
+                BrushParams p{};
+                p.hueJitter = source == 1 ? 0.6f : 0.0f;
+                p.lightJitter = source == 1 ? 0.3f : 0.0f;
+                StrokeStyle s = parityStyle(0xFFCC4422u, 0.9f, 0.5f);
+                s.pigment = pigment;
+                s.alphaLock = lock;
+                both([&](RenderBackend& b) {
+                    b.setExtendedBrushDynamics(p, 3u);
+                    if (source == 2) {
+                        b.setCloneSource(30.0f, 40.0f, 0, false);
+                        b.setCloneSourceTile(0, 0, parityTile(0, 0, 8).data());
+                    } else {
+                        b.clearCloneSource();
+                    }
+                    b.setFinalMode(false);
+                    b.beginStroke(s);
+                    b.stampWet(path.data(), 10);
+                });
+                const std::string label = std::string(source == 1 ? "Gigue" : "Clonage") + (pigment ? " pigment" : "") +
+                                          (lock ? " alpha verrouillé" : "");
+                expectPresentNear(3, label + ", vif", tail.data(), 3);
+                both([&](RenderBackend& b) {
+                    b.setFinalMode(true);
+                    for (int ty = 0; ty < tilesY(); ++ty) {
+                        for (int tx = 0; tx < tilesX(); ++tx) {
+                            b.finalTileBegin(tx, ty);
+                            b.finalTileEnd();
+                        }
+                    }
+                });
+                expectPresentNear(3, label + ", mode final");
+                const std::vector<std::uint8_t> live = cpu_.screen();
+                both([&](RenderBackend& b) {
+                    b.setFinalMode(false);
+                    b.beginComposite(RenderBackend::Composite::Above);   // portait l'image du mode final
+                    b.endComposite(RenderBackend::Composite::Above);
+                    b.commitWet(CanvasRect{0, 0, w_, h_});
+                });
+                expectPresentNear(3, label + ", fusionné");
+                EXPECT_EQ(cpu_.screen(), live) << label << " : l'image change au lever";
+            }
+        }
+    }
+}
+
+TEST_F(GlesParityTest, TileableModesWrapEachAxisForEveryStrokeKind) {
+    constexpr int kW = 300;   // ni multiple de 256 ni carrée
+    constexpr int kH = 270;
+    open(kW, kH);
+    // Débords sur les quatre bords et les coins, plus un tampon une toile entière à gauche et un hors de portée.
+    std::vector<Dab> dabs = parityPath(9, -20.0f, 40.0f, 40.0f, 3.0f, 26.0f, 0.6f);
+    for (const auto& c : {std::array<float, 2>{2.0f, 3.0f}, {298.0f, 268.0f}, {-14.0f, 280.0f}, {150.0f, -9.0f},
+                          {150.0f, 277.0f}, {-290.0f, 200.0f}}) {
+        Dab d{c[0], c[1], 28.0f, 0.7f, 0.5f, 0.6f, 0, {}};
+        d.colourJitter[0] = 60;
+        dabs.push_back(d);
+    }
+    for (int mode = 0; mode <= 3; ++mode) {
+        both([&](RenderBackend& b) {
+            b.setTileableMode(mode);
+            EXPECT_EQ(b.tileableMode(), mode);
+            EXPECT_EQ(b.tileablePreview(), mode != 0);
+        });
+        const std::string m = "Motif " + std::to_string(mode) + ", ";
+        const auto run = [&](const std::string& label, const StrokeStyle& s, const BrushParams& p, int tolerance) {
+            both([&](RenderBackend& b) {
+                b.setExtendedBrushDynamics(p, 21u);
+                b.beginStroke(s);
+                b.stampWet(dabs.data(), static_cast<int>(dabs.size()));
+            });
+            const auto tail = parityPath(4, -10.0f, 262.0f, 6.0f, 3.0f, 20.0f, 0.8f);
+            expectPresentNear(4, m + label + " vif", tail.data(), 4);
+            both([&](RenderBackend& b) { b.commitWet(CanvasRect{0, 0, kW, kH}); });
+            expectActiveNear(tolerance, m + label);
+        };
+        clearActive();
+        run("trait uni", parityStyle(), BrushParams{}, kCommitTolerance);
+        // La part repliée n'existe que sur les axes raccordés : bord droit (X), bord bas (Y).
+        const auto alphaAt = [&](int x, int y) {
+            return static_cast<int>(cpu_.active()[(static_cast<std::size_t>(y) * kW + static_cast<std::size_t>(x)) * 4u + 3u]);
+        };
+        EXPECT_EQ(alphaAt(280, 22) > 0, mode == 1 || mode == 2) << m;
+        EXPECT_EQ(alphaAt(150, 266) > 0, true) << m;    // tampon centré sous le bord bas, visible dans tous les modes
+        EXPECT_EQ(alphaAt(150, 5) > 0, true) << m;
+        EXPECT_EQ(alphaAt(10, 200) > 0, mode == 1 || mode == 2) << m;   // centré à x = -290
+
+        BrushParams jitter{};
+        jitter.hueJitter = 0.5f;
+        jitter.contourNoise = 0.6f;
+        run("gigue et bruit", parityStyle(0xFFB04020u), jitter, 2);
+
+        StrokeStyle grain = parityStyle(0xFF303030u);
+        grain.grainAnchor = GrainAnchor::Canvas;
+        grain.grainStrength = 0.8f;
+        run("grain de toile", grain, BrushParams{}, kCommitTolerance);
+
+        StrokeStyle pigment = parityStyle(0xFF2040C0u, 0.6f, 0.3f);
+        pigment.pigment = true;
+        run("pigment", pigment, BrushParams{}, 2);
+
+        StrokeStyle erase = parityStyle(0xFF000000u, 0.5f);
+        erase.erase = true;
+        run("gomme", erase, BrushParams{}, kCommitTolerance);
+
+        fillActive(4);
+        both([&](RenderBackend& b) {
+            b.setCloneSource(290.0f, 10.0f, 0, false);   // la source aussi passe les bords
+            for (int ty = 0; ty < tilesY(); ++ty) {
+                for (int tx = 0; tx < tilesX(); ++tx) {
+                    b.setCloneSourceTile(tx, ty, parityTile(tx, ty, 6).data());
+                }
+            }
+        });
+        run("clonage", parityStyle(0xFF000000u, 0.9f), BrushParams{}, kCommitTolerance);
+        both([](RenderBackend& b) { b.clearCloneSource(); });
+
+        // Estompe : destination et source repliées.
+        both([&](RenderBackend& b) {
+            b.beginStroke(parityStyle());
+            b.stampDirect(dabs.data(), 9, DirectParams{0.6f});
+        });
+        expectActiveNear(3, m + "estompe");
+    }
+    both([](RenderBackend& b) {
+        b.setTileableMode(42);
+        EXPECT_EQ(b.tileableMode(), 0);
+        b.setTileablePreview(true);
+        EXPECT_EQ(b.tileableMode(), 1);
+    });
+}
+
+TEST_F(GlesParityTest, StaleSelectionCoverageDoesNotLeakIntoTheNextSelection) {
+    open(300, 260);
+    const std::vector<std::uint8_t> full(static_cast<std::size_t>(kTileSize) * kTileSize, 255);
+    const auto path = parityPath(12, 30.0f, 100.0f, 20.0f, 4.0f, 24.0f);
+    both([&](RenderBackend& b) {
+        b.setSelectionActive(true);
+        b.setSelectionTile(0, 0, full.data());
+        b.setSelectionTile(1, 0, full.data());
+    });
+    stroke(parityStyle(), path);
+    expectActiveNear(kCommitTolerance, "Première sélection");
+    clearActive();
+    both([&](RenderBackend& b) {
+        b.setSelectionActive(false);
+        b.setSelectionActive(true);
+        b.setSelectionTile(1, 0, full.data());   // la tuile 0 n'est pas fournie : couverture 0
+    });
+    stroke(parityStyle(), path);
+    expectActiveNear(kCommitTolerance, "Seconde sélection");
+}
+
+TEST_F(GlesParityTest, SelectionVeilMatchesCpuFeatheredZoomedAndTransformed) {
+    open(300, 280);
+    fillActive(2);
+    // Contour progressif : dégradé de couverture sur 60 px ; la tuile (1, 1) n'est jamais fournie (voilée).
+    const auto feather = [](int tx, int ty) {
+        std::vector<std::uint8_t> cov(static_cast<std::size_t>(kTileSize) * kTileSize);
+        for (int y = 0; y < kTileSize; ++y) {
+            for (int x = 0; x < kTileSize; ++x) {
+                const float dx = static_cast<float>(tx * kTileSize + x) - 150.0f;
+                const float dy = static_cast<float>(ty * kTileSize + y) - 140.0f;
+                cov[static_cast<std::size_t>(y) * kTileSize + static_cast<std::size_t>(x)] =
+                    pixel_math::floatToByte((130.0f - std::sqrt(dx * dx + dy * dy)) / 60.0f);
+            }
+        }
+        return cov;
+    };
+    both([&](RenderBackend& b) {
+        b.setSelectionVeil(0.55f);
+        b.setVeilTile(0, 0, feather(0, 0).data());
+        b.setVeilTile(1, 0, feather(1, 0).data());
+        b.setVeilTile(0, 1, feather(0, 1).data());
+    });
+    expectPresentNear(2, "Voile progressif");
+    EXPECT_LT(cpu_.screen()[0], 140);   // coin voilé
+    const float zoomIn[9] = {1.7f, 0.0f, -60.37f, 0.0f, 1.7f, -50.41f, 0.0f, 0.0f, 1.0f};
+    expectPresentNear(3, "Voile, vue agrandie", nullptr, 0, zoomIn);
+
+    // Vue réduite : seule la couverture varie (fond uni), le filtrage des calques n'entre pas en compte.
+    clearActive();
+    const float zoomOut[9] = {0.6f, 0.0f, 20.0f, 0.0f, 0.6f, 15.0f, 0.0f, 0.0f, 1.0f};
+    expectPresentNear(2, "Voile, vue réduite", nullptr, 0, zoomOut);
+
+    // Transformation affine en cours : rotation, échelle et translation, puis matrice non inversible.
+    const float rot[6] = {0.8f, 0.5f, -0.5f, 0.8f, 70.0f, -30.0f};
+    both([&](RenderBackend& b) { b.setVeilTransform(rot); });
+    expectPresentNear(2, "Voile transformé");
+    const float flat[6] = {0.0f, 0.0f, 0.0f, 0.0f, 10.0f, 10.0f};
+    both([&](RenderBackend& b) { b.setVeilTransform(flat); });
+    expectPresentNear(2, "Voile, matrice non inversible");
+
+    both([](RenderBackend& b) {
+        b.setVeilTransform(nullptr);
+        b.setSelectionVeil(0.0f);
+    });
+    expectPresentNear(1, "Voile retiré");
+    // Réactivé : l'ancienne couverture ne revient pas.
+    both([](RenderBackend& b) { b.setSelectionVeil(0.4f); });
+    expectPresentNear(2, "Voile réactivé sans tuile");
+}
+
+// --- Même document, même suite d'opérations, un moteur par rendu ----------------------------------------------------
+
+class GlesEngineParityTest : public GlesParityTest {
+protected:
+    static constexpr int kW = 300;
+    static constexpr int kH = 270;
+
+    void SetUp() override {
+        GlesParityTest::SetUp();
+        if (IsSkipped()) {
+            return;
+        }
+        w_ = kW;
+        h_ = kH;
+        es_config cfg{};
+        cfg.canvas_w = kW;
+        cfg.canvas_h = kH;
+        cfg.budget_bytes = 48u * 1024u * 1024u;
+        cfg.dp_per_px = 1.5f;
+        engines_[0] = std::make_unique<Engine>(cfg, gles_.get());
+        engines_[1] = std::make_unique<Engine>(cfg, &cpu_);
+        for (int i = 0; i < 2; ++i) {
+            ASSERT_EQ(engines_[i]->glInit(), ES_OK);
+            ASSERT_EQ(engines_[i]->openDocument(dirs_[i].path().c_str()), ES_OK);
+            ASSERT_EQ(engines_[i]->setPresentOptions(0xFFF7F4EEu, 0.0f, false, ES_GRID_NONE, 0.0f, 0u), ES_OK);
+        }
+        cpu_.setScreenSize(kW, kH);
+        ASSERT_TRUE(target_->create(kW, kH));
+    }
+    void TearDown() override {
+        for (auto& e : engines_) {
+            if (e) {
+                EXPECT_EQ(e->closeDocument(), ES_OK);
+                e.reset();
+            }
+        }
+        GlesParityTest::TearDown();
+    }
+
+    template <typename Fn>
+    void onBoth(Fn&& fn) {
+        for (auto& e : engines_) {
+            fn(*e);
+        }
+    }
+    static es_raw_sample sample(float x, float y, double t) { return es_raw_sample{x, y, t, 0.8f, -1.0f, 0.0f, 0.0f}; }
+
+    static void begin(Engine& e, int brush, std::uint32_t color, float y, const es_brush_dynamics* dyn = nullptr) {
+        const float view[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+        const es_raw_sample s0 = sample(30.0f, y, 0.0);
+        ASSERT_EQ(e.beginStroke(brush, 16.0f, color, 0.9f, 9u, view, &s0, nullptr, 0.0f, dyn), ES_OK);
+        std::vector<es_raw_sample> pts;
+        for (int i = 1; i <= 20; ++i) {
+            pts.push_back(sample(30.0f + 11.0f * static_cast<float>(i), y + 1.5f * static_cast<float>(i), i * 12.0));
+        }
+        ASSERT_EQ(e.addStrokeSamples(pts.data(), 20), ES_OK);
+    }
+
+    std::vector<std::uint8_t> presentGles() {
+        const float view[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+        glBindFramebuffer(GL_FRAMEBUFFER, target_->fbo);
+        glViewport(0, 0, kW, kH);
+        engines_[0]->renderFull(view);
+        return target_->readTopDown();
+    }
+    void expectScreensNear(int tolerance, const std::string& label) {
+        const float view[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+        const std::vector<std::uint8_t> got = presentGles();
+        engines_[1]->renderFull(view);
+        expectTilesNear(got, cpu_.screen(), tolerance, label.c_str());
+    }
+
+    static es_adjust_v2 adjust(float lightness, float hue) {
+        es_adjust_v2 a{};
+        a.struct_size = sizeof(a);
+        for (int i = 0; i < 256; ++i) {
+            a.curves_luma[i] = a.curves_r[i] = a.curves_g[i] = a.curves_b[i] = static_cast<std::uint8_t>(i);
+        }
+        a.lightness = lightness;
+        a.hue_deg = hue;
+        return a;
+    }
+
+    test::TempDir dirs_[2];
+    std::unique_ptr<Engine> engines_[2];
+};
+
+TEST_F(GlesEngineParityTest, AdjustmentLayerAboveALiveWetStrokeAndLiveOpacity) {
+    int base = 0, top = 0;
+    onBoth([&](Engine& e) {
+        ASSERT_EQ(e.fill(5, 5, 0xFF4488CCu, 0.f, 0, false), ES_OK);
+        base = e.addLayer(1);
+        ASSERT_GT(base, 0);
+        const es_adjust_v2 a = adjust(-35.0f, 40.0f);
+        ASSERT_GT(e.adjustLayerAdd(0, -1, &a), 0);
+        top = e.addLayer(3);
+        ASSERT_GT(top, 0);
+        ASSERT_EQ(e.setActiveLayer(base), ES_OK);
+        begin(e, ES_BRUSH_MARKER, 0xFFE0A020u, 100.0f);
+    });
+    expectScreensNear(3, "Réglage au-dessus d'un trait vif");
+    const std::vector<std::uint8_t> live = target_->readTopDown();
+    onBoth([](Engine& e) { ASSERT_EQ(e.endStroke(), ES_OK); });
+    expectScreensNear(3, "Réglage au-dessus du trait fusionné");
+    for (const float opacity : {0.7f, 0.25f, 0.0f}) {
+        onBoth([&](Engine& e) { ASSERT_EQ(e.setLayerOpacityPreview(static_cast<std::uint32_t>(base), opacity), ES_OK); });
+        expectScreensNear(3, "Opacité en direct " + std::to_string(opacity));
+    }
+    onBoth([&](Engine& e) { ASSERT_EQ(e.setLayerOpacityPreview(static_cast<std::uint32_t>(base), -1.0f), ES_OK); });
+    expectScreensNear(3, "Aperçu d'opacité annulé");
+    EXPECT_NE(live, std::vector<std::uint8_t>(live.size(), live[0]));
+}
+
+TEST_F(GlesEngineParityTest, AdjustmentLayerInsideGroupsWithALiveStroke) {
+    int rootNodes = 1;
+    for (const int mode : {static_cast<int>(ES_BLEND_NORMAL), static_cast<int>(ES_BLEND_PASS_THROUGH)}) {
+        ++rootNodes;   // le groupe ajouté à ce tour
+        onBoth([&](Engine& e) {
+            ASSERT_EQ(e.fill(5, 5, 0xFF66AA88u, 0.f, 0, false), ES_OK);
+            const int group = e.groupAdd(0, -1);
+            ASSERT_GT(group, 0);
+            const int layer = e.addLayer(rootNodes);
+            ASSERT_GT(layer, 0);
+            ASSERT_EQ(e.reparentLayer(layer, group, 0), ES_OK);
+            const es_adjust_v2 a = adjust(-25.0f, -60.0f);
+            ASSERT_GT(e.adjustLayerAdd(group, -1, &a), 0);
+            ASSERT_EQ(e.setLayerProps(group, 0.8f, mode, true, false, false), ES_OK);
+            ASSERT_EQ(e.setActiveLayer(layer), ES_OK);
+            begin(e, ES_BRUSH_MARKER, 0xFFD03060u, 80.0f);
+        });
+        // Référence : l'export du document, exact pour tous les groupes (l'écran du rendu CPU n'a pas de mode final groupé).
+        const std::vector<std::uint8_t> live = presentGles();
+        onBoth([](Engine& e) { ASSERT_EQ(e.endStroke(), ES_OK); });
+        const std::string label = "Réglage dans un groupe, mode " + std::to_string(mode);
+        std::vector<std::uint8_t> exported(static_cast<std::size_t>(kW) * kH * 4u);
+        ASSERT_EQ(engines_[0]->exportBand(1.0f, 0, kH, exported.data()), ES_OK);
+        expectTilesNear(presentGles(), exported, 3, (label + ", trait fusionné").c_str());
+        // Pendant le trait, même image, sauf au bout encore provisoire.
+        int worst = 0;
+        for (int y = 0; y < kH; ++y) {
+            for (int x = 0; x < 180; ++x) {
+                for (std::size_t c = 0; c < 3u; ++c) {
+                    const std::size_t k = (static_cast<std::size_t>(y) * kW + static_cast<std::size_t>(x)) * 4u + c;
+                    worst = std::max(worst, std::abs(static_cast<int>(live[k]) - static_cast<int>(exported[k])));
+                }
+            }
+        }
+        EXPECT_LE(worst, 3) << label << ", trait vif";
+    }
+}
+
+TEST_F(GlesEngineParityTest, CloneBrushThroughTheEngineForEveryLayerChoice) {
+    int lower = 0, upper = 0;
+    onBoth([&](Engine& e) {
+        const float left[8] = {10.f, 40.f, 140.f, 40.f, 140.f, 200.f, 10.f, 200.f};
+        ASSERT_EQ(e.selectionLasso(left, 4, 0), ES_OK);
+        lower = e.addLayer(1);
+        ASSERT_EQ(e.setActiveLayer(lower), ES_OK);
+        ASSERT_EQ(e.fill(60, 100, 0xFFCC2020u, 0.f, 0, false), ES_OK);
+        upper = e.addLayer(2);
+        ASSERT_EQ(e.setActiveLayer(upper), ES_OK);
+        ASSERT_EQ(e.fill(60, 100, 0xFF2030CCu, 0.f, 0, false), ES_OK);
+        ASSERT_EQ(e.setLayerProps(upper, 0.5f, ES_BLEND_NORMAL, true, false, false), ES_OK);
+        ASSERT_EQ(e.selectionClear(), ES_OK);
+    });
+    float y = 60.0f;
+    for (const int source : {-1, 0, lower}) {
+        onBoth([&](Engine& e) {
+            ASSERT_EQ(e.setCloneSource(40.0f, 90.0f, source, true), ES_OK);
+            begin(e, ES_BRUSH_CLONE, 0xFF000000u, y);
+        });
+        expectScreensNear(3, "Clonage vif, source " + std::to_string(source));
+        onBoth([](Engine& e) { ASSERT_EQ(e.endStroke(), ES_OK); });
+        expectScreensNear(3, "Clonage fusionné, source " + std::to_string(source));
+        y += 70.0f;
+    }
+}
+
+TEST_F(GlesEngineParityTest, FeatheredSelectionVeilFollowsAMeshWarp) {
+    onBoth([](Engine& e) {
+        begin(e, ES_BRUSH_MARKER, 0xFF204080u, 110.0f);
+        ASSERT_EQ(e.endStroke(), ES_OK);
+        const float poly[8] = {60.f, 60.f, 240.f, 70.f, 220.f, 200.f, 50.f, 190.f};
+        ASSERT_EQ(e.selectionLasso(poly, 4, 0), ES_OK);
+        ASSERT_EQ(e.selectionFeather(12.0f), ES_OK);
+        ASSERT_EQ(e.setSelectionVeil(0.5f), ES_OK);
+    });
+    expectScreensNear(3, "Voile d'une sélection au contour progressif");
+    onBoth([](Engine& e) {
+        ASSERT_EQ(e.transformBegin(), ES_OK);
+        const float m[6] = {0.9f, 0.2f, -0.2f, 0.9f, 40.0f, 5.0f};
+        ASSERT_EQ(e.transformUpdate(m), ES_OK);
+    });
+    expectScreensNear(4, "Voile pendant une transformation affine");
+    onBoth([](Engine& e) {
+        float b[4]{};
+        ASSERT_EQ(e.selectionBounds(b), 1);
+        float mesh[18];
+        for (int j = 0; j < 3; ++j) {
+            for (int i = 0; i < 3; ++i) {
+                mesh[(j * 3 + i) * 2 + 0] = b[0] + b[2] * 0.5f * static_cast<float>(i) + (j == 1 ? 14.0f : 0.0f);
+                mesh[(j * 3 + i) * 2 + 1] = b[1] + b[3] * 0.5f * static_cast<float>(j) - (i == 1 ? 18.0f : 0.0f);
+            }
+        }
+        ASSERT_EQ(e.transformUpdateMesh(mesh), ES_OK);
+    });
+    expectScreensNear(3, "Voile pendant une déformation par maillage");
+    onBoth([](Engine& e) { ASSERT_EQ(e.transformCommit(), ES_OK); });
+    expectScreensNear(3, "Voile après validation");
+}
 
 } // namespace
 } // namespace esquisse

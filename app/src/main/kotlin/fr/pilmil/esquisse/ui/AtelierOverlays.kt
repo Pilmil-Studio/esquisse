@@ -4,27 +4,27 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,11 +40,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -56,8 +56,10 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
@@ -171,33 +173,18 @@ fun SymmetryOverlay(
                 EsquisseConstants.SYM_RADIAL -> for (k in 0 until display.radialCount) line(PI * k / display.radialCount)
             }
         }
-        Box(
-            modifier = Modifier
-                .offset { IntOffset((handle.x - 24.dp.toPx()).roundToInt(), (handle.y - 24.dp.toPx()).roundToInt()) }
-                .size(48.dp)
-                .semantics { contentDescription = cd }
-                .pointerInput(display.mirror) {
-                    detectDragGestures { change, drag ->
-                        change.consume()
-                        // La position de la poignée évolue de [drag] : on la reconvertit en point de toile.
-                        val cur = handleState.value
-                        val nx = cur.x + drag.x
-                        val ny = cur.y + drag.y
-                        val sx = if (display.mirror) boxSize.width - nx else nx
-                        val c = transformState.value.screenToCanvas(sx, ny)
-                        onCenterChange(c.x, c.y)
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                Modifier
-                    .size(22.dp)
-                    .clip(CircleShape)
-                    .background(Color(0x66FFD580))
-                    .border(2.dp, Color(0xFFFFD580), CircleShape),
-            )
-        }
+        CanvasHandle(
+            at = handle,
+            color = EsquisseColors.StudioAccent,
+            description = cd,
+            onDrag = { drag ->
+                // La position de la poignée évolue de [drag] : on la reconvertit en point de toile.
+                val next = handleState.value + drag
+                val sx = if (display.mirror) boxSize.width - next.x else next.x
+                val c = transformState.value.screenToCanvas(sx, next.y)
+                onCenterChange(c.x, c.y)
+            },
+        )
     }
 }
 
@@ -245,31 +232,17 @@ fun PerspectiveOverlay(
                 val (vx, vy) = state.pointAt(k)
                 val sp = toScreen(vx, vy)
                 val spState = androidx.compose.runtime.rememberUpdatedState(sp)
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .offset { IntOffset((sp.x - 24.dp.toPx()).roundToInt(), (sp.y - 24.dp.toPx()).roundToInt()) }
-                        .size(48.dp)
-                        .pointerInput(k, mirror) {
-                            detectDragGestures { change, drag ->
-                                change.consume()
-                                val cur = spState.value
-                                val nx = cur.x + drag.x
-                                val ny = cur.y + drag.y
-                                val sx = if (mirror) boxSize.width - nx else nx
-                                val c = transformState.value.screenToCanvas(sx, ny)
-                                onPointMove(k, c.x, c.y)
-                            }
-                        },
-                ) {
-                    Box(
-                        Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(handleColors[k].copy(alpha = 0.4f))
-                            .border(2.dp, handleColors[k], CircleShape),
-                    )
-                }
+                CanvasHandle(
+                    at = sp,
+                    color = handleColors[k],
+                    description = stringResource(R.string.persp_handle, k + 1),
+                    onDrag = { drag ->
+                        val next = spState.value + drag
+                        val sx = if (mirror) boxSize.width - next.x else next.x
+                        val c = transformState.value.screenToCanvas(sx, next.y)
+                        onPointMove(k, c.x, c.y)
+                    },
+                )
             }
         }
     }
@@ -285,7 +258,10 @@ data class ShapeGuideState(
     val snap: Boolean = true,
 )
 
-/** Surimpression du guide Règle / Ellipse (hors document) et poignée centrale déplaçable. */
+/**
+ * Surimpression du guide Règle / Ellipse (hors document). Tant que le guide est actif, deux poignées restent sur la
+ * toile : la ronde le déplace, la carrée le fait pivoter autour de son centre.
+ */
 @Composable
 fun ShapeGuideOverlay(
     state: ShapeGuideState,
@@ -293,8 +269,8 @@ fun ShapeGuideOverlay(
     mirror: Boolean,
     canvasW: Int,
     canvasH: Int,
-    showHandles: Boolean,
     onMoveCenter: (Float, Float) -> Unit,
+    onRotate: (angleDeg: Float) -> Unit,
 ) {
     if (state.type == 0) return
     var boxSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
@@ -329,35 +305,64 @@ fun ShapeGuideOverlay(
                 drawPath(path, EsquisseColors.StudioAccent, style = Stroke(2.dp.toPx()))
             }
         }
-        if (showHandles) {
-            val sp = toScreen(state.cx, state.cy)
-            val spState = androidx.compose.runtime.rememberUpdatedState(sp)
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .offset { IntOffset((sp.x - 24.dp.toPx()).roundToInt(), (sp.y - 24.dp.toPx()).roundToInt()) }
-                    .size(48.dp)
-                    .pointerInput(state.type, mirror) {
-                        detectDragGestures { change, drag ->
-                            change.consume()
-                            val cur = spState.value
-                            val nx = cur.x + drag.x
-                            val ny = cur.y + drag.y
-                            val sx = if (mirror) boxSize.width - nx else nx
-                            val c = transformState.value.screenToCanvas(sx, ny)
-                            onMoveCenter(c.x, c.y)
-                        }
-                    },
-            ) {
-                Box(
-                    Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(EsquisseColors.StudioAccent.copy(alpha = 0.4f))
-                        .border(2.dp, EsquisseColors.StudioAccent, CircleShape),
-                )
-            }
+        if (boxSize == androidx.compose.ui.unit.IntSize.Zero) return@Box
+        val density = LocalDensity.current
+        val margin = with(density) { 36.dp.toPx() }
+        val reach = with(density) { 88.dp.toPx() }
+        val w = boxSize.width.toFloat()
+        val h = boxSize.height.toFloat()
+        val center = toScreen(state.cx, state.cy)
+        val rad = state.angleDeg * PI.toFloat() / 180f
+        // Direction à l'écran : la rotation et le miroir de la vue comptent.
+        val toward = toScreen(state.cx + cos(rad) * 100f, state.cy + sin(rad) * 100f)
+        val screenAngle = GuideGeometry.angleTo(center.x, center.y, toward.x, toward.y) ?: 0f
+        val screenRad = screenAngle * PI.toFloat() / 180f
+        val anchor = if (state.type == 1) {
+            GuideGeometry.rulerAnchor(center, screenAngle, w, h, margin)
+        } else {
+            GuideGeometry.clampInside(center, w, h, margin)
         }
+        val along = Offset(cos(screenRad) * reach, sin(screenRad) * reach)
+        // Du côté où la poignée de rotation reste à l'écran.
+        val ahead = anchor + along
+        val flipped = ahead.x !in margin..(w - margin) || ahead.y !in margin..(h - margin)
+        val turnAt = GuideGeometry.clampInside(if (flipped) anchor - along else ahead, w, h, margin)
+        val anchorState = androidx.compose.runtime.rememberUpdatedState(anchor)
+        val turnState = androidx.compose.runtime.rememberUpdatedState(turnAt)
+        val guide = androidx.compose.runtime.rememberUpdatedState(state)
+        fun toCanvas(p: Offset) = transformState.value.screenToCanvas(if (mirror) boxSize.width - p.x else p.x, p.y)
+        CanvasHandle(
+            at = anchor,
+            color = EsquisseColors.StudioAccent,
+            description = stringResource(R.string.shape_guide_move_handle),
+            onDrag = { drag ->
+                val from = toCanvas(anchorState.value)
+                val to = toCanvas(anchorState.value + drag)
+                onMoveCenter(guide.value.cx + to.x - from.x, guide.value.cy + to.y - from.y)
+            },
+            extraActions = listOf(
+                HandleAction(stringResource(R.string.shape_guide_center_action)) { onMoveCenter(canvasW / 2f, canvasH / 2f) },
+            ),
+        )
+        CanvasHandle(
+            at = turnAt,
+            color = EsquisseColors.StudioAccent,
+            description = stringResource(R.string.shape_guide_rotate_handle),
+            axes = HandleAxes.NONE,
+            square = true,
+            state = stringResource(R.string.angle_value, GuideGeometry.displayDegrees(state.angleDeg)),
+            onDrag = { drag ->
+                val p = toCanvas(turnState.value + drag)
+                val angle = GuideGeometry.angleTo(guide.value.cx, guide.value.cy, p.x, p.y)
+                if (angle != null) onRotate(GuideGeometry.nearestHalfTurn(angle, guide.value.angleDeg))
+            },
+            extraActions = listOf(
+                HandleAction(stringResource(R.string.shape_guide_turn_plus)) { onRotate(guide.value.angleDeg + 15f) },
+                HandleAction(stringResource(R.string.shape_guide_turn_minus)) { onRotate(guide.value.angleDeg - 15f) },
+                HandleAction(stringResource(R.string.shape_guide_set_horizontal)) { onRotate(0f) },
+                HandleAction(stringResource(R.string.shape_guide_set_vertical)) { onRotate(90f) },
+            ),
+        )
     }
 }
 
@@ -462,7 +467,7 @@ fun HistoryStrip(
                     )
                 }
                 AtelierChip(stringResource(R.string.variants_title), false, onClick = onOpenVariants)
-                androidx.compose.material3.IconButton(onClick = { helpOpen = true }, modifier = Modifier.size(40.dp)) {
+                androidx.compose.material3.IconButton(onClick = { helpOpen = true }, modifier = Modifier.size(48.dp)) {
                     androidx.compose.material3.Icon(
                         androidx.compose.material.icons.Icons.AutoMirrored.Filled.HelpOutline,
                         contentDescription = stringResource(R.string.history_help_title),
@@ -505,6 +510,7 @@ fun HistoryStrip(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
                         samples.forEach { s ->
+                            val stepLabel = stringResource(R.string.history_step_fmt, s, count)
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -516,7 +522,8 @@ fun HistoryStrip(
                                         if (s == step) EsquisseColors.StudioAccent else Color.Transparent,
                                         RoundedCornerShape(6.dp),
                                     )
-                                    .clickable { isPlaying = false; step = s },
+                                    .selectable(s == step, role = Role.Button) { isPlaying = false; step = s }
+                                    .semantics { contentDescription = stepLabel },
                             ) {
                                 cache[s]?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
                             }
@@ -669,12 +676,12 @@ fun TipBubble(text: String, onDismiss: () -> Unit, onMore: (() -> Unit)? = null,
             shape = RoundedCornerShape(16.dp),
             modifier = modifier
                 .border(1.dp, EsquisseColors.StudioAccent.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
-                .clickable { collapsed = false },
+                .clickable(role = Role.Button) { collapsed = false },
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                modifier = Modifier.heightIn(min = 48.dp).padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
             ) {
                 Text(stringResource(R.string.tip_badge), color = EsquisseColors.StudioAccent, fontSize = 12.sp)
                 Icon(
@@ -706,7 +713,7 @@ fun TipBubble(text: String, onDismiss: () -> Unit, onMore: (() -> Unit)? = null,
         androidx.compose.material3.TextButton(onClick = onDismiss) {
             Text(stringResource(R.string.tip_got_it), color = EsquisseColors.StudioAccent, fontSize = 12.sp)
         }
-        IconButton(onClick = { collapsed = true }, modifier = Modifier.size(32.dp)) {
+        IconButton(onClick = { collapsed = true }, modifier = Modifier.size(48.dp)) {
             Icon(
                 imageVector = Icons.Default.ExpandLess,
                 contentDescription = stringResource(R.string.action_collapse),
@@ -728,9 +735,13 @@ fun StatusPill(text: String, actionLabel: String?, onAction: () -> Unit, modifie
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(start = 16.dp, end = 6.dp),
+            modifier = if (actionLabel == null) {
+                Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            } else {
+                Modifier.padding(start = 16.dp, end = 6.dp)
+            },
         ) {
-            Text(text, color = EsquisseColors.StudioPaperDefault, fontSize = 13.sp)
+            Text(text, color = EsquisseColors.StudioPaperDefault, fontSize = 13.sp, modifier = Modifier.weight(1f, fill = false))
             if (actionLabel != null) AtelierChip(actionLabel, false, onClick = onAction)
         }
     }

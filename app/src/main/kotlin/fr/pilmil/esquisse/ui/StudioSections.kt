@@ -2,16 +2,20 @@ package fr.pilmil.esquisse.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -32,14 +36,19 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.atelier.AtelierController
 import fr.pilmil.esquisse.atelier.CanvasOpsModel
 import fr.pilmil.esquisse.atelier.StudioOps
+import fr.pilmil.esquisse.engine.CloneSourceMode
 import fr.pilmil.esquisse.engine.EngineExtras
+import fr.pilmil.esquisse.engine.TileableMode
 import kotlin.math.roundToInt
 
 /** Onglet Outils : tampon de clonage (l'appui long sur la toile choisit la source). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun CloneToolSection(studio: StudioOps) {
+internal fun CloneToolSection(controller: AtelierController) {
+    val studio = controller.studio
     HorizontalDivider(color = EsquisseColors.StudioBorder)
     SectionTitle(stringResource(R.string.clone_title))
     AtelierChoiceChip(
@@ -49,10 +58,46 @@ internal fun CloneToolSection(studio: StudioOps) {
     ) { studio.toggleClone() }
     if (studio.cloneActive) {
         SwitchRow(stringResource(R.string.clone_aligned), studio.cloneAligned) { studio.updateCloneAligned(it) }
+        val layers = controller.layers
+        val picked = layers.firstOrNull { it.id == studio.cloneLayerId }
+        var choosing by remember { mutableStateOf(false) }
+        val unnamed = stringResource(R.string.ux_groupes_no_name)
+        Text(stringResource(R.string.clone_layer_title), color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            AtelierChoiceChip(
+                stringResource(R.string.clone_layer_active),
+                studio.cloneLayerId == CloneSourceMode.ACTIVE_LAYER,
+            ) { studio.selectCloneLayer(CloneSourceMode.ACTIVE_LAYER) }
+            AtelierChoiceChip(
+                stringResource(R.string.clone_layer_all),
+                studio.cloneLayerId == CloneSourceMode.VISIBLE_COMPOSITE,
+            ) { studio.selectCloneLayer(CloneSourceMode.VISIBLE_COMPOSITE) }
+            Box {
+                AtelierChoiceChip(
+                    if (picked == null) {
+                        stringResource(R.string.clone_layer_pick)
+                    } else {
+                        stringResource(R.string.clone_layer_named, picked.name.ifBlank { unnamed })
+                    },
+                    picked != null,
+                ) { choosing = true }
+                DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+                    layers.asReversed().forEach { layer ->
+                        DropdownMenuItem(
+                            text = { Text(layer.name.ifBlank { unnamed }) },
+                            onClick = {
+                                choosing = false
+                                studio.selectCloneLayer(layer.id)
+                            },
+                        )
+                    }
+                }
+            }
+        }
         Text(
             stringResource(if (studio.cloneSourceSet) R.string.clone_hint_ready else R.string.clone_hint_pick),
             color = EsquisseColors.StudioMutedLight,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
         )
         if (studio.cloneSourceSet) {
             AtelierChip(stringResource(R.string.clone_clear_source), false) { studio.clearCloneSource() }
@@ -61,23 +106,29 @@ internal fun CloneToolSection(studio: StudioOps) {
 }
 
 /** Onglet Toile : aperçu motif raccordable, rognage, redimensionnement, miroirs et rotations. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CanvasStudioSection(studio: StudioOps) {
     var dialog by remember { mutableIntStateOf(DIALOG_NONE) }
     HorizontalDivider(color = EsquisseColors.StudioBorder)
-    SwitchRow(stringResource(R.string.tileable_preview), studio.tileablePreview) { studio.updateTileablePreview(it) }
-    Text(stringResource(R.string.tileable_preview_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
+    SectionTitle(stringResource(R.string.tileable_preview))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        TileableMode.entries.forEach { mode ->
+            AtelierChoiceChip(stringResource(tileableLabel(mode)), studio.tileableMode == mode) { studio.selectTileableMode(mode) }
+        }
+    }
+    Text(stringResource(R.string.tileable_preview_desc), color = EsquisseColors.StudioMutedLight, fontSize = 12.sp)
     HorizontalDivider(color = EsquisseColors.StudioBorder)
     SectionTitle(stringResource(R.string.canvas_ops_title))
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         AtelierChip(stringResource(R.string.canvas_crop), false) { dialog = DIALOG_CROP }
         AtelierChip(stringResource(R.string.canvas_resize), false) { dialog = DIALOG_RESIZE }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         AtelierChip(stringResource(R.string.canvas_flip_h), false) { studio.flipCanvas(horizontal = true) }
         AtelierChip(stringResource(R.string.canvas_flip_v), false) { studio.flipCanvas(horizontal = false) }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         AtelierChip(stringResource(R.string.canvas_rotate_ccw), false) { studio.rotateCanvas(clockwise = false) }
         AtelierChip(stringResource(R.string.canvas_rotate_cw), false) { studio.rotateCanvas(clockwise = true) }
     }
@@ -85,6 +136,13 @@ internal fun CanvasStudioSection(studio: StudioOps) {
         DIALOG_CROP -> CropDialog(studio) { dialog = DIALOG_NONE }
         DIALOG_RESIZE -> ResizeDialog(studio) { dialog = DIALOG_NONE }
     }
+}
+
+private fun tileableLabel(mode: TileableMode): Int = when (mode) {
+    TileableMode.OFF -> R.string.tileable_off
+    TileableMode.BOTH -> R.string.tileable_both
+    TileableMode.HORIZONTAL -> R.string.tileable_horizontal
+    TileableMode.VERTICAL -> R.string.tileable_vertical
 }
 
 private const val DIALOG_NONE = 0
@@ -228,8 +286,8 @@ private fun AnchorGrid(selected: Int, onPick: (Int) -> Unit) {
                             .size(48.dp)
                             .clip(shape)
                             .background(if (index == selected) EsquisseColors.StudioAccent else EsquisseColors.StudioFloatingElevated)
-                            .border(1.dp, EsquisseColors.StudioBorder, shape)
-                            .clickable(role = Role.RadioButton) { onPick(index) }
+                            .border(1.dp, EsquisseColors.StudioOutline, shape)
+                            .selectable(index == selected, role = Role.RadioButton) { onPick(index) }
                             .semantics { contentDescription = label },
                     )
                 }
