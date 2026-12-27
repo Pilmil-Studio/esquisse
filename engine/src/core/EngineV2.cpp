@@ -4512,8 +4512,10 @@ int Engine::duplicateLayer(int id) {
     if (srcIdx < 0) {
         return ES_ERR_ARGUMENT;
     }
-    // Groupe (avec son sous-arbre), calque masqué ou calque vectoriel : opération de structure atomique journalisée.
+    // Groupe (avec son sous-arbre), calque masqué, vectoriel, lié ou transformé : opération de structure journalisée,
+    // qui recopie l'état du calque et pas seulement ses tuiles locales.
     if (layers_[static_cast<std::size_t>(srcIdx)].isGroup() ||
+        layers_[static_cast<std::size_t>(srcIdx)].requiresRasterProjection() ||
         hasMask(layers_[static_cast<std::size_t>(srcIdx)]) ||
         layers_[static_cast<std::size_t>(srcIdx)].isVector()) {
         const int end = subtreeEnd(srcIdx);

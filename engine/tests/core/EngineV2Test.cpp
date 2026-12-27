@@ -859,6 +859,39 @@ TEST(EngineV2Test, RasterAffineParametersCanBeReeditedAfterReopen) {
     ASSERT_EQ(engine.closeDocument(), ES_OK);
 }
 
+TEST(EngineV2Test, DuplicatingProjectedLayerKeepsLinkAndTransform) {
+    test::TempDir notebook;
+    const auto sourceDir = notebook.file("source");
+    const auto targetDir = notebook.file("target");
+    std::filesystem::create_directory(sourceDir);
+    std::filesystem::create_directory(targetDir);
+    const auto cfg = makeCfg(256, 256);
+    test::FakeBackend sourceBackend(0);
+    esquisse::Engine source(cfg, &sourceBackend);
+    ASSERT_EQ(source.openDocument(sourceDir.c_str()), ES_OK);
+    ASSERT_EQ(source.closeDocument(), ES_OK);
+
+    test::FakeBackend targetBackend(0);
+    esquisse::Engine target(cfg, &targetBackend);
+    ASSERT_EQ(target.openDocument(targetDir.c_str()), ES_OK);
+    const int linked = target.addSheetRasterLink("source", 1, 1);
+    ASSERT_GT(linked, 1);
+    const int copy = target.duplicateLayer(linked);
+    ASSERT_GT(copy, linked);
+    std::string sheet;
+    bool readable = false;
+    EXPECT_EQ(target.sheetRasterLink(copy, sheet, readable), 1);
+    EXPECT_EQ(sheet, "source");
+
+    const std::array<float, 6> moved{1.0f, 0.0f, 0.0f, 1.0f, 12.0f, 8.0f};
+    ASSERT_EQ(target.setLayerRasterAffine(1, moved), ES_OK);
+    const int second = target.duplicateLayer(1);
+    ASSERT_GT(second, copy);
+    std::array<float, 6> kept{};
+    ASSERT_EQ(target.layerRasterAffine(second, kept), ES_OK);
+    EXPECT_EQ(kept, moved);
+}
+
 TEST(EngineV2Test, SheetInspectionListsLinkableLayersAndDependencies) {
     test::TempDir notebook;
     const auto sourceDir = notebook.file("source");
