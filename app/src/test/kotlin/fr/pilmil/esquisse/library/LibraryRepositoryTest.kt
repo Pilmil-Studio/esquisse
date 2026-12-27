@@ -1,5 +1,8 @@
 package fr.pilmil.esquisse.library
 
+import fr.pilmil.esquisse.atelier.SheetOps
+import fr.pilmil.esquisse.engine.MemoryBudgetResult
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -209,5 +212,23 @@ class LibraryRepositoryTest {
         dependencies.clear()
         assertTrue(repo.deleteFeuillet(carnet.meta.id, source.meta.id))
         assertFalse(source.dir.exists())
+    }
+
+    @Test
+    fun discardingASheetLinkedElsewhereReportsTheRefusal() {
+        val repo = LibraryRepository(tempFolder.newFolder("refus"), sheetDependencies = { dir ->
+            if (dir.parentFile?.listFiles().orEmpty().any { File(dir, "lien").isFile }) {
+                setOf(File(dir, "lien").readText())
+            } else {
+                emptySet()
+            }
+        })
+        val carnet = repo.createCarnet("Carnet")
+        val source = repo.createFeuillet(carnet.meta.id, "Source")!!
+        val linked = repo.createFeuillet(carnet.meta.id, "Cible")!!
+        File(linked.dir, "lien").writeText(source.dir.name)
+        val ops = SheetOps(repo, MemoryBudgetResult(200L shl 20, 100L shl 20, 2048, 2048))
+        assertFalse(runBlocking { ops.discardSheet(source) })
+        assertTrue(runBlocking { ops.discardSheet(linked) })
     }
 }

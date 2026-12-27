@@ -160,9 +160,13 @@ class SheetOps(
     suspend fun findSheet(carnetId: String, id: String): FeuilletEntry? =
         withContext(Dispatchers.IO) { repository.findFeuillet(carnetId, id) }
 
-    suspend fun discardSheet(sheet: FeuilletEntry) = withContext(Dispatchers.IO) {
+    /** Refusé (false) tant qu'un autre feuillet du carnet dépend de celui-ci. */
+    suspend fun discardSheet(sheet: FeuilletEntry): Boolean = withContext(Dispatchers.IO) {
         repository.deleteFeuillet(sheet.carnetId, sheet.meta.id)
     }
+
+    suspend fun dependentSheets(sheet: FeuilletEntry): List<FeuilletEntry> =
+        withContext(Dispatchers.IO) { repository.feuilletDependents(sheet.carnetId, sheet.meta.id) }
 
     suspend fun listSheets(carnetId: String): List<FeuilletEntry> =
         withContext(Dispatchers.IO) { repository.listFeuillets(carnetId) }

@@ -1160,9 +1160,16 @@ class AtelierController(
     fun deleteVariant(entry: FeuilletEntry, scope: CoroutineScope) {
         if (entry.meta.id == feuillet.meta.id) return
         scope.launch {
-            sheetOps.discardSheet(entry)
+            val deleted = sheetOps.discardSheet(entry)
+            val dependents = if (deleted) emptyList() else sheetOps.dependentSheets(entry)
             variantTree = sheetOps.variantTree(feuillet)
-            onSuccess(str(R.string.fb_variant_deleted), false)
+            when {
+                deleted -> onSuccess(str(R.string.fb_variant_deleted), false)
+                dependents.isEmpty() -> onWarning(str(R.string.msg_action_failed))
+                else -> onWarning(
+                    context.getString(R.string.sheet_link_delete_refused, dependents.joinToString { it.meta.title }),
+                )
+            }
         }
     }
 
