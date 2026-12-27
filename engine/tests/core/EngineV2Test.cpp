@@ -702,6 +702,29 @@ TEST(EngineV2Test, ExportBandMatchesRenderThumbnail) {
     es_engine_destroy(e);
 }
 
+TEST(EngineV2Test, VisibilityBatchPersistsAfterReopening) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    const auto cfg = makeCfg(256, 256);
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+    const int second = es_layer_add(e, 1);
+    ASSERT_GT(second, 1);
+    const std::uint32_t ids[] = {1, static_cast<std::uint32_t>(second)};
+    const std::uint8_t visible[] = {0, 0};
+    ASSERT_EQ(es_layer_set_visibility(e, ids, visible, 2), ES_OK);
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+
+    for (int index = 0; index < 2; ++index) {
+        es_layer_info info{};
+        ASSERT_EQ(es_layer_get(e, index, &info), ES_OK);
+        EXPECT_EQ(info.visible, 0);
+    }
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
+}
+
 TEST(EngineV2Test, PngRegionExportsTransparentCompositeWithRequestedDimensions) {
     test::TempDir dir;
     test::TempDir out;

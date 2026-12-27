@@ -2731,6 +2731,17 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
         }
         return ES_OK;
     }
+    case LayerOpKind::SetVisibility:
+        for (auto& layer : layers_) {
+            const auto saved = op.visibility.find(layer.id);
+            if (saved != op.visibility.end()) {
+                layer.visible = saved->second;
+            }
+        }
+        if (updateBackend && backendReady()) {
+            syncBackendLayersAndComposites();
+        }
+        return ES_OK;
     case LayerOpKind::SetProps: {
         const int idx = findLayerIndex(op.layerId);
         if (idx < 0) {
@@ -2945,6 +2956,34 @@ int Engine::setActiveLayer(int id) {
     }
     lastCompletedSeq_ = seq;
     return ES_OK;
+}
+
+int Engine::setLayerVisibility(const std::map<std::uint32_t, bool>& visibility) {
+    if (!docOpen_ || strokeActive_ || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    LayerOpPayload op{};
+    op.op = LayerOpKind::SetVisibility;
+    for (const auto& layer : layers_) {
+        const auto saved = visibility.find(layer.id);
+        if (saved != visibility.end() && layer.visible != saved->second) {
+            op.visibility.emplace(layer.id, saved->second);
+        }
+    }
+    if (op.visibility.empty()) {
+        return ES_OK;
+    }
+    flushAndCollectReadbacks();
+    std::uint64_t seq = 0;
+    const int journalResult = appendJournal(RecordType::LAYER_OP, encodeLayerOp(op), &seq);
+    if (journalResult != ES_OK) {
+        return journalResult;
+    }
+    const int result = applyLayerOp(op, true);
+    if (result == ES_OK) {
+        lastCompletedSeq_ = seq;
+    }
+    return result;
 }
 
 int Engine::setLayerProps(int id, float opacity, int blendMode, bool visible, bool alphaLock, bool clip) {

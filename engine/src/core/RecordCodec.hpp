@@ -6,6 +6,7 @@
 #include "vector/VectorTypes.hpp"
 
 #include <array>
+#include <map>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -153,7 +154,8 @@ enum class LayerOpKind : std::uint8_t {
     MaskRemove = 15,   // maskFlag = appliquer aux pixels
     MaskInvert = 16,
     MaskEnable = 17,   // maskFlag = activé
-    Duplicate = 18     // calque masqué ou groupe : layerId = source, ids = nouveaux ids du sous-arbre
+    Duplicate = 18,    // calque masqué ou groupe : layerId = source, ids = nouveaux ids du sous-arbre
+    SetVisibility = 19
 };
 
 struct LayerOpPayload {
@@ -166,6 +168,7 @@ struct LayerOpPayload {
     bool alphaLock = false;
     bool clip = false;
     std::string name;
+    std::map<std::uint32_t, bool> visibility;
     SelectionDesc mask{}; // whole retire le masque, autrement la sélection donne la couverture à conserver
     // Groupes : layerId désigne le nœud (ou le groupe créé) ; index est un rang parmi les frères (-1 = au-dessus).
     std::uint32_t parentId = 0;

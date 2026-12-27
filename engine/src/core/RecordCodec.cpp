@@ -379,6 +379,12 @@ std::vector<std::uint8_t> encodeLayerOp(const LayerOpPayload& in) {
         detail::appendU8(buf, flags);
         break;
     }
+    case LayerOpKind::SetVisibility:
+        for (const auto& [id, visible] : in.visibility) {
+            detail::appendU32Le(buf, id);
+            detail::appendU8(buf, visible ? 1u : 0u);
+        }
+        break;
     case LayerOpKind::SetMask:
         appendSelection(buf, in.mask);
         break;
@@ -533,6 +539,22 @@ bool decodeLayerOp(const std::vector<std::uint8_t>& buf, LayerOpPayload& out) {
         parsed.visible = (flags & 1u) != 0u;
         parsed.alphaLock = (flags & 2u) != 0u;
         parsed.clip = (flags & 4u) != 0u;
+        break;
+    }
+    case static_cast<std::uint8_t>(LayerOpKind::SetVisibility): {
+        parsed.op = LayerOpKind::SetVisibility;
+        if (cursor.remaining() == 0 || cursor.remaining() % 5u != 0 ||
+            cursor.remaining() / 5u > 65535u) {
+            return false;
+        }
+        while (cursor.remaining() > 0) {
+            std::uint32_t id = 0;
+            std::uint8_t visible = 0;
+            if (!cursor.readU32Le(id) || !cursor.readU8(visible) || id == 0 || visible > 1u ||
+                !parsed.visibility.emplace(id, visible != 0).second) {
+                return false;
+            }
+        }
         break;
     }
     case static_cast<std::uint8_t>(LayerOpKind::Move): {

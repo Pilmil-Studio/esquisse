@@ -94,6 +94,7 @@ int  es_layer_add(es_engine* e, int index);         /* renvoie l'id (>= 1) ou un
 int  es_layer_remove(es_engine* e, int id);
 int  es_layer_set_active(es_engine* e, int id);
 /* ES_ERR_UNSUPPORTED si un calque non Normal se retrouverait AU-DESSUS du calque actif (§6.1, repli à venir). */
+int es_layer_set_visibility(es_engine* e, const uint32_t* ids, const uint8_t* visible, int count);
 int  es_layer_set_props(es_engine* e, int id, float opacity, int blend_mode, int visible, int alpha_lock, int clip);
 /* Affecte le rendu des dossiers du document ouvert sans modifier la visibilité individuelle des calques. */
 int  es_layer_set_group_hidden(es_engine* e, const int32_t* layer_ids, int count);

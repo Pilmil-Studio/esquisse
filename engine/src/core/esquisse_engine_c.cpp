@@ -107,6 +107,21 @@ int es_layer_has_mask(es_engine* e, int id) {
     return guardCall(e, [&](esquisse::Engine& eng) { return eng.hasLayerMask(id); });
 }
 
+int es_layer_set_visibility(es_engine* e, const uint32_t* ids, const uint8_t* visible, int count) {
+    return guardCall(e, [=](esquisse::Engine& eng) -> int {
+        if (count < 0 || count > 65535 || (count > 0 && (ids == nullptr || visible == nullptr))) {
+            return ES_ERR_ARGUMENT;
+        }
+        std::map<std::uint32_t, bool> values;
+        for (int i = 0; i < count; ++i) {
+            if (ids[i] == 0 || visible[i] > 1 || !values.emplace(ids[i], visible[i] != 0).second) {
+                return ES_ERR_ARGUMENT;
+            }
+        }
+        return eng.setLayerVisibility(values);
+    });
+}
+
 int es_layer_set_props(es_engine* e, int id, float opacity, int blend_mode,
                        int visible, int alpha_lock, int clip) {
     return guardCall(e, [=](esquisse::Engine& eng) {
