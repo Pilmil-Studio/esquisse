@@ -16,7 +16,7 @@ internal data class NotebookRecipeResult(val files: List<File>, val missing: Lis
 internal object NotebookRecipeExporter {
     /** Le carnet est fermé dans l'éditeur pendant l'export depuis la galerie. */
     suspend fun export(plan: NotebookExportPlan, directory: File): NotebookRecipeResult = withContext(Dispatchers.IO) {
-        if (!directory.mkdir() && !directory.isDirectory) throw IOException("Dossier d’export indisponible")
+        if (!directory.mkdirs() && !directory.isDirectory) throw IOException("Dossier d’export indisponible")
         val created = mutableListOf<File>()
         var completed = false
         try {
