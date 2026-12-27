@@ -714,6 +714,12 @@ TEST(EngineV2Test, LinkedRasterReferencesPersistAndResolveToTheOriginal) {
     const int secondLink = engine.addLinkedRasterLayer(linked, 2);
     ASSERT_GT(secondLink, linked);
     EXPECT_EQ(engine.linkedRasterSource(secondLink), 1);
+    EXPECT_EQ(engine.mergeLayerDown(linked), ES_ERR_STATE);
+    const int group = engine.groupAdd(0, 0);
+    ASSERT_GT(group, 0);
+    ASSERT_EQ(engine.reparentLayer(1, group, 0), ES_OK);
+    EXPECT_EQ(engine.removeGroup(group), ES_ERR_STATE);
+    EXPECT_EQ(engine.flattenGroup(group), ES_ERR_STATE);
     EXPECT_EQ(engine.removeLayer(1), ES_ERR_STATE);
     ASSERT_EQ(engine.closeDocument(), ES_OK);
     ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);

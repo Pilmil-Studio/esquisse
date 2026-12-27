@@ -4554,6 +4554,8 @@ int Engine::mergeLayerDown(int id) {
         return ES_ERR_STATE;
     }
     const LayerState& source = layers_[static_cast<std::size_t>(idx)];
+    if (hasRasterLinkOutsideRange(idx, subtreeEnd(idx)) || lower.linked_raster_id != 0 ||
+        source.linked_raster_id != 0) return ES_ERR_STATE;
     // Un groupe se fusionne avec son apparence exacte : visible, sur un calque non verrouillé en alpha.
     if (source.isGroup() && (!source.visible || lower.alpha_lock)) {
         return ES_ERR_STATE;
@@ -6711,6 +6713,17 @@ int Engine::ungroup(int groupId) {
     return commitGroupOp(op);
 }
 
+bool Engine::hasRasterLinkOutsideRange(int first, int end) const noexcept {
+    for (int i = 0; i < static_cast<int>(layers_.size()); ++i) {
+        if (i >= first && i < end) continue;
+        const auto source = layers_[static_cast<std::size_t>(i)].linked_raster_id;
+        if (source == 0) continue;
+        const int index = findLayerIndex(source);
+        if (index >= first && index < end) return true;
+    }
+    return false;
+}
+
 int Engine::removeGroup(int groupId) {
     if (const int state = checkGroupOpState(); state != ES_OK) {
         return state;
@@ -6726,6 +6739,7 @@ int Engine::removeGroup(int groupId) {
     if (pixelLayerCount() - removedLayers < 1) {
         return ES_ERR_STATE;   // il doit rester un calque où dessiner
     }
+    if (hasRasterLinkOutsideRange(idx, subtreeEnd(idx))) return ES_ERR_STATE;
     LayerOpPayload op{};
     op.op = LayerOpKind::GroupRemove;
     op.layerId = static_cast<std::uint32_t>(groupId);
@@ -6754,6 +6768,7 @@ int Engine::flattenGroup(int groupId) {
     if (nextLayerId_ > 0xFFFEu) {
         return ES_ERR_MEMORY;
     }
+    if (hasRasterLinkOutsideRange(idx, subtreeEnd(idx))) return ES_ERR_STATE;
     LayerOpPayload op{};
     op.op = LayerOpKind::GroupFlatten;
     op.layerId = static_cast<std::uint32_t>(groupId);

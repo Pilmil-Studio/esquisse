@@ -481,6 +481,7 @@ private:
     // --- Arbre des calques (évolution 19, EngineV2.cpp) ---
     bool hasGroups() const noexcept;
     int subtreeEnd(int index) const noexcept;
+    bool hasRasterLinkOutsideRange(int first, int end) const noexcept;
     int ancestorCount(int index) const noexcept;
     int groupLevels(int index) const noexcept;       // niveaux de groupes dans le sous-arbre, lui compris
     int maxGroupDepthInDocument() const noexcept;
