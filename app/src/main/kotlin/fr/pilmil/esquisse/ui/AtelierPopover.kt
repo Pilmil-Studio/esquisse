@@ -379,6 +379,39 @@ private fun LayersTab(
 
     val advisedLayers = capabilities?.advisedLayerCount ?: AtelierCapabilities.ADVISED_LAYERS_MODEST
     val newVectorCd = stringResource(R.string.ux_vector_new_layer_cd)
+    var showCompositions by remember { mutableStateOf(false) }
+    AtelierChip(stringResource(R.string.visibility_compositions), false) {
+        controller.loadVisibilityCompositions()
+        showCompositions = true
+    }
+    if (showCompositions) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showCompositions = false },
+            title = { Text(stringResource(R.string.visibility_compositions)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    controller.visibilityCompositionNames.forEach { saved ->
+                        TextButton(onClick = {
+                            controller.applyVisibilityComposition(saved)
+                            showCompositions = false
+                        }) { Text(saved) }
+                    }
+                    TextField(value = name, onValueChange = { name = it.take(80) }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = name.isNotBlank(), onClick = {
+                    controller.saveVisibilityComposition(name)
+                    showCompositions = false
+                }) { Text(stringResource(R.string.action_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCompositions = false }) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
+    }
+
     Row(verticalAlignment = Alignment.CenterVertically) {
         // En grands caractères, l'onglet sélectionné suffit à titrer.
         if (largeText()) Spacer(Modifier.weight(1f)) else SectionTitle(stringResource(R.string.atelier_tab_layers), Modifier.weight(1f))

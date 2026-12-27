@@ -947,6 +947,22 @@ ES_JNI(jint, nativeExportPng)(JNIEnv* env, jobject, jlong handle, jstring path, 
     return (e != nullptr && readString(env, path, p)) ? es_export_png(e, p.c_str(), withPaper) : ES_ERR_ARGUMENT;
 }
 
+ES_JNI(jint, nativeLayerSetVisibility)(JNIEnv* env, jobject, jlong handle,
+                                      jintArray ids, jbyteArray flags) {
+    auto* e = engineOf(handle);
+    if (e == nullptr || ids == nullptr || flags == nullptr) return ES_ERR_ARGUMENT;
+    const auto count = env->GetArrayLength(ids);
+    if (count != env->GetArrayLength(flags) || count > 65535) return ES_ERR_ARGUMENT;
+    std::vector<jint> javaIds(count);
+    std::vector<jbyte> javaFlags(count);
+    env->GetIntArrayRegion(ids, 0, count, javaIds.data());
+    env->GetByteArrayRegion(flags, 0, count, javaFlags.data());
+    if (env->ExceptionCheck()) return ES_ERR_ARGUMENT;
+    const std::vector<std::uint32_t> nativeIds(javaIds.begin(), javaIds.end());
+    const std::vector<std::uint8_t> nativeFlags(javaFlags.begin(), javaFlags.end());
+    return es_layer_set_visibility(e, nativeIds.data(), nativeFlags.data(), count);
+}
+
 ES_JNI(jint, nativeExportPngRegion)(JNIEnv* env, jobject, jlong handle, jstring path,
                                        jint left, jint top, jint right, jint bottom) {
     es_engine* e = engineOf(handle);

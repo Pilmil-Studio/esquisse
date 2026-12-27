@@ -579,6 +579,41 @@ class AtelierController(
         showPixels(id)
     }
 
+    var visibilityCompositionNames by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    fun loadVisibilityCompositions() {
+        view.runOnEngine {
+            postVisibilityCompositions(runCatching { VisibilityCompositions.read(feuillet.dir) })
+        }
+    }
+
+    fun saveVisibilityComposition(name: String) {
+        if (name.isBlank()) return
+        view.runOnEngine { engine ->
+            postVisibilityCompositions(runCatching {
+                val compositions = VisibilityCompositions.read(feuillet.dir)
+                compositions[name.trim()] = engine.nodes().associate { it.id to it.visible }
+                VisibilityCompositions.write(feuillet.dir, compositions)
+                compositions
+            })
+        }
+    }
+
+    private fun postVisibilityCompositions(result: Result<Map<String, Map<Int, Boolean>>>) {
+        postMain {
+            result.onSuccess { visibilityCompositionNames = it.keys.toList() }
+                .onFailure { report(EsquisseConstants.ES_ERR_IO) }
+        }
+    }
+
+    fun applyVisibilityComposition(name: String) = layerOp { engine ->
+        runCatching {
+            val composition = VisibilityCompositions.read(feuillet.dir)[name]
+            if (composition == null) EsquisseConstants.ES_ERR_ARGUMENT else engine.layerSetVisibility(composition)
+        }.getOrDefault(EsquisseConstants.ES_ERR_IO)
+    }
+
     fun updateLayer(layer: EngineLayer) {
         patchNode(layer.id) {
             it.copy(

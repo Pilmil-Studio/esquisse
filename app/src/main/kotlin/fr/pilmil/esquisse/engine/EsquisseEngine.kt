@@ -87,6 +87,18 @@ class EsquisseEngine(
         return if (h != 0L) nativeLayerSetActive(h, id) else EsquisseConstants.ES_ERR_STATE
     }
 
+    fun layerSetVisibility(visibility: Map<Int, Boolean>): Int {
+        val entries = visibility.entries.toList()
+        return callInt { handle ->
+            nativeLayerSetVisibility(
+                handle, IntArray(entries.size) { entries[it].key },
+                ByteArray(entries.size) { if (entries[it].value) 1 else 0 },
+            )
+        }
+    }
+
+    private external fun nativeLayerSetVisibility(handle: Long, ids: IntArray, flags: ByteArray): Int
+
     override fun layerSetProps(
         id: Int,
         opacity: Float,
