@@ -12,4 +12,5 @@
     <string name="sheet_link_detached">Lapisan dilepas</string>
     <string name="sheet_link_delete_refused">Lembar dipakai oleh lapisan tertaut: %1$s</string>
     <string name="journal_error_linked">Lepas lapisan tertaut sebelum mengekspor.</string>
+    <string name="msg_layer_projected">Lapisan tertaut atau ditransformasi: lepaskan atau atur ulang transformasinya untuk mengedit.</string>
 </resources>

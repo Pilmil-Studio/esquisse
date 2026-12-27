@@ -12,4 +12,5 @@
     <string name="sheet_link_detached">Odłączono warstwę</string>
     <string name="sheet_link_delete_refused">Kartka używana przez połączoną warstwę: %1$s</string>
     <string name="journal_error_linked">Przed eksportem odłącz połączone warstwy.</string>
+    <string name="msg_layer_projected">Warstwa połączona lub przekształcona: odłącz ją lub zresetuj przekształcenie, aby ją edytować.</string>
 </resources>

@@ -12,4 +12,5 @@
     <string name="sheet_link_detached">Layer detached</string>
     <string name="sheet_link_delete_refused">Sheet used by a linked layer: %1$s</string>
     <string name="journal_error_linked">Detach linked layers before exporting.</string>
+    <string name="msg_layer_projected">Linked or transformed layer: detach it or reset its transform to edit its pixels.</string>
 </resources>

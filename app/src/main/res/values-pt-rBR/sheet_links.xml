@@ -12,4 +12,5 @@
     <string name="sheet_link_detached">Camada desvinculada</string>
     <string name="sheet_link_delete_refused">Folha usada por uma camada vinculada: %1$s</string>
     <string name="journal_error_linked">Desvincule as camadas antes de exportar.</string>
+    <string name="msg_layer_projected">Camada vinculada ou transformada: desvincule-a ou redefina a transformação para editá-la.</string>
 </resources>

@@ -12,4 +12,5 @@
     <string name="sheet_link_detached">레이어 연결을 해제했습니다</string>
     <string name="sheet_link_delete_refused">연결 레이어에서 사용 중인 시트: %1$s</string>
     <string name="journal_error_linked">내보내기 전에 연결 레이어를 해제하세요.</string>
+    <string name="msg_layer_projected">연결되었거나 변형된 레이어입니다. 편집하려면 연결을 해제하거나 변형을 초기화하세요.</string>
 </resources>

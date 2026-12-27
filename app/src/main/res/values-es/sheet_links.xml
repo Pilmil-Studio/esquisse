@@ -12,4 +12,5 @@
     <string name="sheet_link_detached">Capa desvinculada</string>
     <string name="sheet_link_delete_refused">Hoja usada por una capa vinculada: %1$s</string>
     <string name="journal_error_linked">Desvincula las capas antes de exportar.</string>
+    <string name="msg_layer_projected">Capa vinculada o transformada: desvincúlela o restablezca la transformación para editarla.</string>
 </resources>

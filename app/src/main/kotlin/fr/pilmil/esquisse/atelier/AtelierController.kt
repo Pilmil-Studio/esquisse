@@ -182,6 +182,17 @@ class AtelierController(
 
     private fun str(id: Int) = context.getString(id)
 
+    /** Calques liés ou transformés : le moteur y refuse toute écriture de pixels. */
+    var projectedLayers by mutableStateOf<Set<Int>>(emptySet())
+        private set
+
+    val activeLayerProjected: Boolean get() = activeLayerId in projectedLayers
+
+    /** Message d'un refus du moteur sur l'un des calques [ids], 0 sinon (voir `layerOp`). */
+    private fun projectedFailure(vararg ids: Int): (Int) -> Int = { rc ->
+        if (rc == EsquisseConstants.ES_ERR_UNSUPPORTED && ids.any { it in projectedLayers }) R.string.msg_layer_projected else 0
+    }
+
     private fun report(rc: Int, limit: DeviceLimit = DeviceLimit.LAYERS) {
         when {
             rc >= 0 -> Unit
@@ -191,7 +202,9 @@ class AtelierController(
                     DeviceLimit.GROUP_DEPTH -> context.getString(R.string.ux_groupes_limit_depth, maxGroupDepth)
                 },
             )
-            rc == EsquisseConstants.ES_ERR_UNSUPPORTED -> onMessage(str(unsupportedMessage()))
+            rc == EsquisseConstants.ES_ERR_UNSUPPORTED -> onMessage(
+                str(if (activeLayerProjected) R.string.msg_layer_projected else unsupportedMessage()),
+            )
             else -> onMessage(str(R.string.msg_action_failed))
         }
     }
@@ -351,6 +364,11 @@ class AtelierController(
             val list = tree.filterNot { it.isGroup }.map { it.toLayer() }
             val count = e.historyCount()
             val links = list.mapNotNull { l -> e.sheetLink(l.id)?.let { l.id to describeSheetLink(it) } }.toMap()
+            val matrix = FloatArray(6)
+            val projected = list.map { it.id }.filter { id ->
+                id in links || e.linkedRasterSource(id) > 0 ||
+                    (e.getRasterAffine(id, matrix) == EsquisseConstants.ES_OK && !matrix.contentEquals(IDENTITY_MATRIX))
+            }.toSet()
             val bufs = HashMap<Int, Bitmap>()
             // La cible revient aux pixels d'elle-même (calque actif changé, masque retiré, annulation) : on relit.
             val editing = MaskModel.editingNode(tree, e.editTargetGet(), maskCarrier)
@@ -380,6 +398,7 @@ class AtelierController(
                 nodes = tree
                 layers = list
                 sheetLinks = links
+                projectedLayers = projected
                 historyCount = max(count, 0)
                 if (activeLayerId !in list.map { it.id }) activeLayerId = list.lastOrNull()?.id ?: -1
                 thumbs.keys.retainAll(list.map { it.id }.toSet())
@@ -898,7 +917,10 @@ class AtelierController(
             onWarning(str(R.string.ux_vector_err_pixels))
             return
         }
-        layerOp(success = if (apply) R.string.ux_masques_fb_applied else R.string.ux_masques_fb_removed) {
+        layerOp(
+            success = if (apply) R.string.ux_masques_fb_applied else R.string.ux_masques_fb_removed,
+            failure = projectedFailure(id),
+        ) {
             it.maskRemove(id, apply)
         }
     }
@@ -957,7 +979,7 @@ class AtelierController(
             onWarning(str(R.string.fb_layer_is_locked))
             return
         }
-        layerOp(success = R.string.fb_layer_merged) { e ->
+        layerOp(success = R.string.fb_layer_merged, failure = projectedFailure(id, below?.id ?: id)) { e ->
             val rc = e.layerMergeDown(id)
             if (rc >= 0 && (maskCarrier == id || (below != null && maskCarrier == below.id))) {
                 maskCarrier = 0
@@ -971,11 +993,11 @@ class AtelierController(
             onWarning(str(R.string.fb_layer_is_locked))
             return
         }
-        layerOp(success = R.string.fb_layer_cleared) { it.layerClear(id) }
+        layerOp(success = R.string.fb_layer_cleared, failure = projectedFailure(id)) { it.layerClear(id) }
     }
 
     fun flipLayer(id: Int, horizontal: Boolean) {
-        layerOp(success = R.string.fb_layer_flipped) { it.layerFlip(id, horizontal) }
+        layerOp(success = R.string.fb_layer_flipped, failure = projectedFailure(id)) { it.layerFlip(id, horizontal) }
     }
 
     fun toggleReferenceLayer(id: Int) {
@@ -1073,10 +1095,13 @@ class AtelierController(
         onSuccess(str(if (hide) R.string.fb_layer_timelapse_hidden else R.string.fb_layer_timelapse_shown), false)
     }
 
-    /** Refus d'une action sur le calque actif verrouillé : avertit et renvoie true. */
+    /** Refus d'une écriture sur le calque actif verrouillé, lié ou transformé : avertit et renvoie true. */
     fun refuseIfLocked(): Boolean {
-        if (!activeLayerLocked) return false
-        onWarning(str(R.string.fb_layer_is_locked))
+        when {
+            activeLayerLocked -> onWarning(str(R.string.fb_layer_is_locked))
+            activeLayerProjected -> onWarning(str(R.string.msg_layer_projected))
+            else -> return false
+        }
         return true
     }
 
@@ -2095,6 +2120,7 @@ class AtelierController(
 
     companion object {
         private const val THUMB_SIDE = 64
+        private val IDENTITY_MATRIX = floatArrayOf(1f, 0f, 0f, 1f, 0f, 0f)
         private const val TIMELAPSE_SIDE = 720
         private const val TIMELAPSE_TARGET_SECONDS = 10
         private const val HEADLESS_BUDGET = 24L * 1024L * 1024L

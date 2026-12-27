@@ -12,4 +12,5 @@
     <string name="sheet_link_detached">Шар відв’язано</string>
     <string name="sheet_link_delete_refused">Аркуш використовується пов’язаним шаром: %1$s</string>
     <string name="journal_error_linked">Відв’яжіть пов’язані шари перед експортом.</string>
+    <string name="msg_layer_projected">Пов’язаний або трансформований шар: від’єднайте його або скиньте трансформацію.</string>
 </resources>

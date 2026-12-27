@@ -12,4 +12,5 @@
     <string name="sheet_link_detached">Ebene gelöst</string>
     <string name="sheet_link_delete_refused">Blatt wird von einer verknüpften Ebene verwendet: %1$s</string>
     <string name="journal_error_linked">Verknüpfte Ebenen vor dem Export lösen.</string>
+    <string name="msg_layer_projected">Verknüpfte oder transformierte Ebene: zum Bearbeiten lösen oder Transformation zurücksetzen.</string>
 </resources>

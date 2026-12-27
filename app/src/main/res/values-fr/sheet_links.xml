@@ -12,4 +12,5 @@
     <string name="sheet_link_detached">Calque détaché</string>
     <string name="sheet_link_delete_refused">Feuillet utilisé par un calque lié : %1$s</string>
     <string name="journal_error_linked">Détacher les calques liés avant l’export.</string>
+    <string name="msg_layer_projected">Calque lié ou transformé : détachez-le ou réinitialisez sa transformation pour modifier ses pixels.</string>
 </resources>

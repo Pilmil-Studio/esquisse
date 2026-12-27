@@ -12,4 +12,5 @@
     <string name="sheet_link_detached">Laag ontkoppeld</string>
     <string name="sheet_link_delete_refused">Blad wordt gebruikt door een gekoppelde laag: %1$s</string>
     <string name="journal_error_linked">Ontkoppel de gekoppelde lagen vóór het exporteren.</string>
+    <string name="msg_layer_projected">Gekoppelde of getransformeerde laag: ontkoppel of herstel de transformatie om te bewerken.</string>
 </resources>

@@ -12,4 +12,5 @@
     <string name="sheet_link_detached">レイヤーのリンクを解除しました</string>
     <string name="sheet_link_delete_refused">リンクレイヤーが使用中のシートです: %1$s</string>
     <string name="journal_error_linked">書き出す前にリンクレイヤーを解除してください。</string>
+    <string name="msg_layer_projected">リンクまたは変形されたレイヤーです。編集するにはリンクを解除するか変形をリセットしてください。</string>
 </resources>

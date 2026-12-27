@@ -12,4 +12,5 @@
     <string name="sheet_link_detached">Livello scollegato</string>
     <string name="sheet_link_delete_refused">Foglio usato da un livello collegato: %1$s</string>
     <string name="journal_error_linked">Scollega i livelli collegati prima di esportare.</string>
+    <string name="msg_layer_projected">Livello collegato o trasformato: scollegalo o reimposta la trasformazione per modificarlo.</string>
 </resources>

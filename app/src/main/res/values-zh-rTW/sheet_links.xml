@@ -12,4 +12,5 @@
     <string name="sheet_link_detached">已解除圖層連結</string>
     <string name="sheet_link_delete_refused">畫頁正由連結圖層使用：%1$s</string>
     <string name="journal_error_linked">匯出前請解除連結圖層。</string>
+    <string name="msg_layer_projected">連結或變形過的圖層：請先解除連結或重設變形再編輯。</string>
 </resources>

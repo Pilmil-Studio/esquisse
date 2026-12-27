@@ -351,6 +351,8 @@ class SelectionController(
     private fun reportOp(rc: Int) {
         when {
             rc >= 0 -> Unit
+            rc == EsquisseConstants.ES_ERR_UNSUPPORTED && atelier.activeLayerProjected ->
+                onMessage(str(R.string.msg_layer_projected))
             rc == EsquisseConstants.ES_ERR_STATE ->
                 onMessage(str(if (locked()) R.string.sel_msg_locked else R.string.sel_msg_empty))
             rc == EsquisseConstants.ES_ERR_UNSUPPORTED -> onMessage(str(atelier.unsupportedMessage()))
