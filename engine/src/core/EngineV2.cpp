@@ -1790,6 +1790,7 @@ int Engine::fill(float cx, float cy, std::uint32_t argb, float tolerance, int ga
     if (!maskTarget && isVectorLayer(carrier)) {
         return ES_ERR_UNSUPPORTED;
     }
+    if (isProjectedLayer(carrier)) return ES_ERR_UNSUPPORTED;
 
     flushAndCollectReadbacks();
 
@@ -1989,6 +1990,7 @@ int Engine::liquifyBeginSession() {
     if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
+    if (isProjectedLayer(activeLayerId_)) return ES_ERR_UNSUPPORTED;
     const int layerIdx = findLayerIndex(activeLayerId_);
     if (layerIdx < 0 || layers_[static_cast<std::size_t>(layerIdx)].isGroup() ||
         layers_[static_cast<std::size_t>(layerIdx)].kind == ES_NODE_ADJUSTMENT) {
@@ -2037,6 +2039,7 @@ int Engine::liquifyStroke(int mode, float radiusPx, float strength, const float*
         !std::isfinite(strength) || xy == nullptr || nPoints <= 0 || nPoints > 20000) {
         return ES_ERR_ARGUMENT;
     }
+    if (isProjectedLayer(activeLayerId_)) return ES_ERR_UNSUPPORTED;
     const int layerIdx = findLayerIndex(activeLayerId_);
     if (layerIdx < 0) return ES_ERR_STATE;
     if (isVectorLayer(activeLayerId_)) return ES_ERR_UNSUPPORTED;
@@ -4616,6 +4619,12 @@ int Engine::mergeLayerDown(int id) {
     if (hasRasterLinkOutsideRange(idx, subtreeEnd(idx)) || lower.linked_raster_id != 0 ||
         source.linked_raster_id != 0 || lower.linked_sheet_layer != 0 ||
         source.linked_sheet_layer != 0) return ES_ERR_STATE;
+    // La fusion écrit des tuiles locales : un calque transformé y perdrait sa matrice.
+    if (source.has_raster_affine || lower.has_raster_affine) return ES_ERR_UNSUPPORTED;
+    // Un membre du groupe qui reflète le calque d'en dessous lirait des pixels déjà fusionnés.
+    for (int i = idx; i < subtreeEnd(idx); ++i) {
+        if (layers_[static_cast<std::size_t>(i)].linked_raster_id == lower.id) return ES_ERR_STATE;
+    }
     // Un groupe se fusionne avec son apparence exacte : visible, sur un calque non verrouillé en alpha.
     if (source.isGroup() && (!source.visible || lower.alpha_lock)) {
         return ES_ERR_STATE;
@@ -4639,6 +4648,7 @@ int Engine::clearLayer(int id) {
     if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty() || id <= 0) {
         return ES_ERR_STATE;
     }
+    if (isProjectedLayer(static_cast<std::uint32_t>(id))) return ES_ERR_UNSUPPORTED;
     flushAndCollectReadbacks();
     const int idx = findLayerIndex(static_cast<std::uint32_t>(id));
     if (idx >= 0 && layers_[static_cast<std::size_t>(idx)].isGroup()) {
@@ -4664,6 +4674,7 @@ int Engine::flipLayer(int id, bool horizontal) {
     if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty() || id <= 0) {
         return ES_ERR_STATE;
     }
+    if (isProjectedLayer(static_cast<std::uint32_t>(id))) return ES_ERR_UNSUPPORTED;
     flushAndCollectReadbacks();
     const int idx = findLayerIndex(static_cast<std::uint32_t>(id));
     if (idx < 0) {
@@ -5148,6 +5159,7 @@ int Engine::adjustCommit(const es_adjust& adj) {
     if (isVectorLayer(activeLayerId_)) {
         return ES_ERR_UNSUPPORTED;
     }
+    if (isProjectedLayer(activeLayerId_)) return ES_ERR_UNSUPPORTED;
     flushAndCollectReadbacks();
     if (findLayerIndex(activeLayerId_) < 0) {
         return ES_ERR_STATE;
@@ -5518,6 +5530,7 @@ int Engine::fillGradient(float x0, float y0, float x1, float y1,
     if (isVectorLayer(activeLayerId_)) {
         return ES_ERR_UNSUPPORTED;
     }
+    if (isProjectedLayer(activeLayerId_)) return ES_ERR_UNSUPPORTED;
     flushAndCollectReadbacks();
     if (findLayerIndex(activeLayerId_) < 0) {
         return ES_ERR_STATE;
@@ -5555,6 +5568,7 @@ int Engine::fillPattern(int patternId, float scale, float angleDeg, std::uint32_
     if (isVectorLayer(activeLayerId_)) {
         return ES_ERR_UNSUPPORTED;
     }
+    if (isProjectedLayer(activeLayerId_)) return ES_ERR_UNSUPPORTED;
     flushAndCollectReadbacks();
     if (findLayerIndex(activeLayerId_) < 0) {
         return ES_ERR_STATE;
@@ -5819,6 +5833,7 @@ int Engine::renderText(const std::uint8_t* fontTtf, std::size_t fontSize,
     if (isVectorLayer(activeLayerId_)) {
         return ES_ERR_UNSUPPORTED;
     }
+    if (isProjectedLayer(activeLayerId_)) return ES_ERR_UNSUPPORTED;
     flushAndCollectReadbacks();
     if (findLayerIndex(activeLayerId_) < 0) {
         return ES_ERR_STATE;
@@ -7020,6 +7035,10 @@ int Engine::applyGroupOp(const LayerOpPayload& op, bool updateBackend) {
                         }
                     }
                 }
+            }
+        }
+        for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
+            for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
                 for (const std::uint16_t lid : subtree) {
                     const TileKey color = makeTileKey(lid, tx, ty);
                     for (const TileKey key : {color, color | kLayerMask8Plane}) {
@@ -7293,6 +7312,12 @@ int Engine::executeGroupMergeDown(int index, bool updateBackend) {
                 tileStore_->write(dk, dstPx.data());
                 dirtyKeys_.insert(dk);
             }
+            spillGrowingEntry(entry);
+        }
+    }
+    for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
+        for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
+            const TileKey dk = makeTileKey(dstLid, tx, ty);
             const auto drop = [&](TileKey key) {
                 if (tileStore_->state(key) != TileState::Empty) {
                     captureInto(entry, key);

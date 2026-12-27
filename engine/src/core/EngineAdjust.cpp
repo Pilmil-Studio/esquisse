@@ -213,6 +213,7 @@ int Engine::adjustPreview(const es_adjust_v2* adj) {
     if (adj->struct_size < sizeof(es_adjust_v2) || !validAdjust(*adj)) {
         return ES_ERR_ARGUMENT;
     }
+    if (isProjectedLayer(activeLayerId_)) return ES_ERR_UNSUPPORTED;
     const int idx = findLayerIndex(activeLayerId_);
     if (idx < 0 || layers_[static_cast<std::size_t>(idx)].isGroup() ||
         layers_[static_cast<std::size_t>(idx)].kind == ES_NODE_ADJUSTMENT) {
@@ -286,6 +287,7 @@ int Engine::adjustV2Commit(const es_adjust_v2* adj) {
         adjustPreview(nullptr);
     }
     flushAndCollectReadbacks();
+    if (isProjectedLayer(activeLayerId_)) return ES_ERR_UNSUPPORTED;
     const int idx = findLayerIndex(activeLayerId_);
     if (idx < 0 || layers_[static_cast<std::size_t>(idx)].isGroup() ||
         layers_[static_cast<std::size_t>(idx)].kind == ES_NODE_ADJUSTMENT) {

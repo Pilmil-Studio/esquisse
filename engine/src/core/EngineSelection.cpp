@@ -1050,6 +1050,7 @@ int Engine::selectionErase() {
     }
     const bool maskTarget = editingMask();
     const std::uint32_t carrier = maskTarget ? editCarrier() : activeLayerId_;
+    if (isProjectedLayer(carrier)) return ES_ERR_UNSUPPORTED;
     const int idx = findLayerIndex(carrier);
     // Le verrou alpha ne s'applique pas au masque.
     if (idx < 0 || (!maskTarget && layers_[static_cast<std::size_t>(idx)].alpha_lock)) {
@@ -1086,6 +1087,7 @@ int Engine::selectionToNewLayer(bool cut) {
     if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
+    if (isProjectedLayer(activeLayerId_)) return ES_ERR_UNSUPPORTED;
     const int idx = findLayerIndex(activeLayerId_);
     if (idx < 0 || (cut && layers_[static_cast<std::size_t>(idx)].alpha_lock)) {
         return ES_ERR_STATE;
@@ -1289,6 +1291,7 @@ int Engine::transformBegin() {
     if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
+    if (isProjectedLayer(activeLayerId_)) return ES_ERR_UNSUPPORTED;
     const int idx = findLayerIndex(activeLayerId_);
     if (idx < 0 || layers_[static_cast<std::size_t>(idx)].alpha_lock) {
         return ES_ERR_STATE;

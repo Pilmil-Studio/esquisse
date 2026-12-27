@@ -490,6 +490,10 @@ private:
     bool hasGroups() const noexcept;
     int subtreeEnd(int index) const noexcept;
     bool hasRasterLinkOutsideRange(int first, int end) const noexcept;
+    // Calque lié ou transformé : ses tuiles locales ne sont pas ce qui est affiché, aucune écriture de pixels.
+    bool isProjectedLayer(std::uint32_t id) const noexcept;
+    // Pixels d'un calque modifiés : si des calques liés le reflètent, l'affichage sera recomposé au prochain rendu.
+    void noteSourceEdit(std::uint32_t layerId) noexcept;
     int ancestorCount(int index) const noexcept;
     int groupLevels(int index) const noexcept;       // niveaux de groupes dans le sous-arbre, lui compris
     int maxGroupDepthInDocument() const noexcept;
@@ -831,6 +835,7 @@ private:
     AnimationOptions animationOptions_{};
     bool shouldComposeLayer(std::uint32_t layerId, std::uint32_t& outTintRgb, float& outOpacityMul) const noexcept;
     bool finalMode_ = false;
+    bool linkedDisplayStale_ = false;
     bool groupedFinal_ = false;
     bool groupedFinalFallback_ = false;   // rendu groupé refusé par le backend : composition depuis le magasin
     bool replaying_ = false;              // rejeu du journal : l'écran est resynchronisé en bloc ensuite

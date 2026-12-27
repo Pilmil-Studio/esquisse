@@ -185,6 +185,20 @@ int Engine::applySheetRasterDetach(const LayerOpPayload& op, bool updateBackend)
     return ES_OK;
 }
 
+bool Engine::isProjectedLayer(std::uint32_t id) const noexcept {
+    const int index = findLayerIndex(id);
+    return index >= 0 && layers_[static_cast<std::size_t>(index)].requiresRasterProjection();
+}
+
+void Engine::noteSourceEdit(std::uint32_t layerId) noexcept {
+    for (const auto& layer : layers_) {
+        if (layer.linked_raster_id != 0 && layer.linked_raster_id == layerId) {
+            linkedDisplayStale_ = true;
+            return;
+        }
+    }
+}
+
 void Engine::projectRasterLayerTile(const LayerState& layer, int tx, int ty, std::uint8_t* output) const {
     const CanvasRect sourceBounds{0, 0, static_cast<int>(cfg_.canvas_w), static_cast<int>(cfg_.canvas_h)};
     const auto readSourceTile = [&](int sx, int sy, std::uint8_t* pixels) {
