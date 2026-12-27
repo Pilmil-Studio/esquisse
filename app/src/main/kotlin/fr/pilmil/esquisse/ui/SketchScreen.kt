@@ -909,12 +909,18 @@ private fun SketchScreenContent(
     val currentFill = rememberUpdatedState(fillSettings)
     val currentQuickShape = rememberUpdatedState(preferences.quickShape)
     val currentColor = rememberUpdatedState(selectedColor)
+    val pickedFlatSwatch = remember(docDir) {
+        mutableStateOf<Pair<fr.pilmil.esquisse.atelier.FlatSwatch, Int>?>(null)
+    }
     LaunchedEffect(fillActive) {
         if (!fillActive && controller.guidedFlatsActive) controller.setGuidedFlats(false)
     }
     canvasView.onFillTap = { cx, cy ->
-        if (controller.guidedFlatsActive) controller.addGuidedFlatMark(cx, cy, currentColor.value)
-        else controller.fillAt(cx, cy, currentColor.value, currentFill.value)
+        if (controller.guidedFlatsActive) {
+            val color = currentColor.value
+            val swatch = pickedFlatSwatch.value?.takeIf { it.second == color }?.first
+            controller.addGuidedFlatMark(cx, cy, color, swatch)
+        } else controller.fillAt(cx, cy, currentColor.value, currentFill.value)
     }
     var shapePulseNonce by remember { mutableIntStateOf(0) }
     var shapePulseX by remember { mutableFloatStateOf(0f) }
@@ -1029,6 +1035,9 @@ private fun SketchScreenContent(
             runCatching { userPalettesStore.load() }.getOrDefault(emptyList())
         }
     }
+    LaunchedEffect(controller, userPalettes) {
+        controller.refreshFlatSwatches(userPalettes)
+    }
     LaunchedEffect(deletedPalette) {
         if (deletedPalette != null) {
             delay(5000L)
@@ -1099,6 +1108,12 @@ private fun SketchScreenContent(
     val msgPaletteDuplicated = stringResource(R.string.fb_palette_duplicated)
     val msgCopySuffix = stringResource(R.string.copy_suffix)
     val paletteActions = UserPaletteActions(
+        onPickSwatch = { palette, swatch, argb ->
+            pickedFlatSwatch.value = fr.pilmil.esquisse.atelier.FlatSwatch(palette, swatch) to argb
+        },
+        onReplaceSwatch = { palette, swatch, argb ->
+            mutatePalettes { userPalettesStore.replaceColor(palette, swatch, argb) }
+        },
         onCreate = {
             val defaultName = context.getString(R.string.palette_default_name, userPalettes.size + 1)
             mutatePalettes { userPalettesStore.create(defaultName) }
@@ -2132,30 +2147,23 @@ private fun SketchScreenContent(
                 }
             }
             ActivePopover.COLOR -> {
-                Column {
-                    Spacer(modifier = Modifier.height(PilmilSpacing.sm))
-                    ColorPopover(
-                        currentColorArgb = selectedColor,
-                        previousColorArgb = previousColor,
-                        recentColors = preferences.recentColors,
-                        onColorPreview = { argb ->
-                            selectedColor = argb
-                            isEraserSelected = false
-                        },
-                        onColorCommitted = { argb ->
-                            if (argb != selectedColor) {
-                                previousColor = selectedColor
-                            }
-                            selectedColor = argb
-                            isEraserSelected = false
-                            callbacks.onCommitColor(argb)
-                            haptic.pulseClick()
-                        },
-                        userPalettes = userPalettes,
-                        paletteActions = paletteActions,
-                        hasDeletedPaletteToUndo = deletedPalette != null,
-                    )
-                }
+                SketchColorPanel(
+                    selectedColor, previousColor, preferences.recentColors,
+                    userPalettes, paletteActions, deletedPalette != null,
+                    onPreview = { argb ->
+                        pickedFlatSwatch.value = null
+                        selectedColor = argb
+                        isEraserSelected = false
+                    },
+                    onCommit = { argb ->
+                        pickedFlatSwatch.value = null
+                        if (argb != selectedColor) previousColor = selectedColor
+                        selectedColor = argb
+                        isEraserSelected = false
+                        callbacks.onCommitColor(argb)
+                        haptic.pulseClick()
+                    },
+                )
             }
             ActivePopover.ATELIER -> {
                 if (workspaceMode == WorkspaceMode.ATELIER) {
@@ -3877,24 +3885,7 @@ private fun SketchScreenContent(
             }
         }
 
-        controller.pendingExport?.let { pending ->
-            AlertDialog(
-                onDismissRequest = { controller.discardExport() },
-                title = { Text(stringResource(R.string.export_ready_title)) },
-                text = { Text(stringResource(if (pending.mime.startsWith("video/")) R.string.export_ready_video else R.string.export_ready_image)) },
-                confirmButton = {
-                    TextButton(onClick = { controller.saveExport(scope) }) {
-                        Text(stringResource(if (pending.mime.startsWith("video/")) R.string.export_save_videos else R.string.export_save_pictures))
-                    }
-                },
-                dismissButton = {
-                    Row {
-                        TextButton(onClick = { controller.shareExport() }) { Text(stringResource(R.string.export_share)) }
-                        TextButton(onClick = { controller.discardExport() }) { Text(stringResource(R.string.action_cancel)) }
-                    }
-                },
-            )
-        }
+        PendingArtworkExport(controller, scope)
 
         if (showAboutDialog) {
             EsquisseStationeryTheme { AboutDialog(onDismiss = { showAboutDialog = false }) }
@@ -4502,6 +4493,54 @@ private fun SizePresetsDialog(
     )
 }
 
+
+@Composable
+private fun PendingArtworkExport(controller: AtelierController, scope: CoroutineScope) {
+    controller.pendingExport?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { controller.discardExport() },
+            title = { Text(stringResource(R.string.export_ready_title)) },
+            text = { Text(stringResource(if (pending.mime.startsWith("video/")) R.string.export_ready_video else R.string.export_ready_image)) },
+            confirmButton = {
+                TextButton(onClick = { controller.saveExport(scope) }) {
+                    Text(stringResource(if (pending.mime.startsWith("video/")) R.string.export_save_videos else R.string.export_save_pictures))
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { controller.shareExport() }) { Text(stringResource(R.string.export_share)) }
+                    TextButton(onClick = { controller.discardExport() }) { Text(stringResource(R.string.action_cancel)) }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SketchColorPanel(
+    selected: Int,
+    previous: Int,
+    recent: List<Int>,
+    palettes: List<UserPalette>,
+    actions: UserPaletteActions,
+    canRestorePalette: Boolean,
+    onPreview: (Int) -> Unit,
+    onCommit: (Int) -> Unit,
+) {
+    Column {
+        Spacer(modifier = Modifier.height(PilmilSpacing.sm))
+        ColorPopover(
+            currentColorArgb = selected,
+            previousColorArgb = previous,
+            recentColors = recent,
+            onColorPreview = onPreview,
+            onColorCommitted = onCommit,
+            userPalettes = palettes,
+            paletteActions = actions,
+            hasDeletedPaletteToUndo = canRestorePalette,
+        )
+    }
+}
 
 @Composable
 private fun FillToolStatus(controller: AtelierController, gapPx: Int, stopFill: () -> Unit, modifier: Modifier) {

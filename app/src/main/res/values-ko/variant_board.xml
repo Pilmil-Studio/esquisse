@@ -1,4 +1,5 @@
 <resources>
     <string name="variant_board">변형 보드</string>
     <string name="variant_board_note">메모</string>
+    <string name="palette_replace_swatch">활성 색상 사용</string>
 </resources>

@@ -66,6 +66,7 @@ object CarnetArchivePaths {
         "tiles.pack",
         "journal.bin",
         "undo.pack",
+        "flat-swatches.json",
     )
     const val ASSETS_DIR: String = "assets"
     private val FEUILLET_ID_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")

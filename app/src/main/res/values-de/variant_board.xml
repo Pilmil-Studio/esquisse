@@ -1,4 +1,5 @@
 <resources>
     <string name="variant_board">Variantenübersicht</string>
     <string name="variant_board_note">Notiz</string>
+    <string name="palette_replace_swatch">Aktive Farbe verwenden</string>
 </resources>

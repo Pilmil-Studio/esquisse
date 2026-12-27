@@ -94,6 +94,8 @@ data class UserPaletteActions(
     val onUndoDelete: () -> Unit = {},
     val onArrange: (id: String, mode: fr.pilmil.esquisse.color.PaletteArrange) -> Unit = { _, _ -> },
     val onDuplicate: (id: String) -> Unit = {},
+    val onPickSwatch: (paletteId: String, swatchId: String, argb: Int) -> Unit = { _, _, _ -> },
+    val onReplaceSwatch: (paletteId: String, swatchId: String, argb: Int) -> Unit = { _, _, _ -> },
 )
 
 /**
@@ -668,7 +670,14 @@ private fun UserPalettesSection(
                                 )
                                 .combinedClickable(
                                     role = Role.Button,
-                                    onClick = { if (editingColors) menuColorIndex = index else onSelectColor(argb) },
+                                    onClick = {
+                                        if (editingColors) {
+                                            menuColorIndex = index
+                                        } else {
+                                            onSelectColor(argb)
+                                            paletteActions.onPickSwatch(selectedPalette.id, selectedPalette.swatchIds[index], argb)
+                                        }
+                                    },
                                     onLongClick = { menuColorIndex = index },
                                 ),
                         )
@@ -676,6 +685,16 @@ private fun UserPalettesSection(
                             expanded = menuColorIndex == index,
                             onDismissRequest = { menuColorIndex = null },
                         ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.palette_replace_swatch)) },
+                                enabled = currentColorArgb !in selectedPalette.colors,
+                                onClick = {
+                                    menuColorIndex = null
+                                    paletteActions.onReplaceSwatch(
+                                        selectedPalette.id, selectedPalette.swatchIds[index], currentColorArgb,
+                                    )
+                                },
+                            )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.palette_remove_color)) },
                                 onClick = {

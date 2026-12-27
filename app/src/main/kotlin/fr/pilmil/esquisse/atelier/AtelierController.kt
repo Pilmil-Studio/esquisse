@@ -1127,7 +1127,8 @@ class AtelierController(
 
     var guidedFlatsActive by mutableStateOf(false)
         private set
-    internal data class GuidedFlatMark(val x: Int, val y: Int, val argb: Int)
+    internal data class GuidedFlatMark(val x: Int, val y: Int, val argb: Int, val swatch: FlatSwatch?)
+    private val flatSwatchLinks = FlatSwatchLinks(feuillet.dir)
 
     private val mutableGuidedFlatMarks = mutableStateListOf<GuidedFlatMark>()
     internal val guidedFlatMarks: List<GuidedFlatMark> get() = mutableGuidedFlatMarks
@@ -1138,15 +1139,16 @@ class AtelierController(
         mutableGuidedFlatMarks.clear()
     }
 
-    fun addGuidedFlatMark(x: Float, y: Float, argb: Int) {
+    internal fun addGuidedFlatMark(x: Float, y: Float, argb: Int, swatch: FlatSwatch? = null) {
         if (!guidedFlatsActive || guidedFlatMarkCount >= 255 || x < 0f || y < 0f) return
-        mutableGuidedFlatMarks.add(GuidedFlatMark(x.toInt(), y.toInt(), argb or 0xFF000000.toInt()))
+        mutableGuidedFlatMarks.add(GuidedFlatMark(x.toInt(), y.toInt(), argb or 0xFF000000.toInt(), swatch))
     }
 
     fun generateGuidedFlats(gapPx: Int, onSuccess: () -> Unit) {
         if (guidedFlatMarks.isEmpty()) return
-        val marks = IntArray(guidedFlatMarkCount * 3)
-        guidedFlatMarks.forEachIndexed { index, mark ->
+        val snapshot = guidedFlatMarks.toList()
+        val marks = IntArray(snapshot.size * 3)
+        snapshot.forEachIndexed { index, mark ->
             marks[3 * index] = mark.x
             marks[3 * index + 1] = mark.y
             marks[3 * index + 2] = mark.argb
@@ -1154,6 +1156,12 @@ class AtelierController(
         val reference = if (referenceLayerId > 0) referenceLayerId else activeLayerId
         layerOp { engine ->
             val rc = engine.generateGuidedFlats(reference, marks, gapPx)
+            if (rc > 0) {
+                val links = snapshot.mapIndexedNotNull { index, mark ->
+                    mark.swatch?.let { FlatSwatchLink(rc, index + 1, it, mark.argb) }
+                }
+                if (links.isNotEmpty()) updateFlatSwatchLinks { it + links }
+            }
             if (rc >= 0) postMain {
                 setGuidedFlats(false)
                 onSuccess()
@@ -1161,6 +1169,38 @@ class AtelierController(
             rc
         }
     }
+
+    internal fun refreshFlatSwatches(palettes: List<fr.pilmil.esquisse.color.UserPalette>) {
+        val colors = palettes.flatMap { palette ->
+            palette.swatchIds.zip(palette.colors).map { (id, argb) ->
+                FlatSwatch(palette.id, id) to (argb or 0xFF000000.toInt())
+            }
+        }.toMap()
+        if (colors.isEmpty()) return
+        view.runOnEngine(redraw = true) { engine ->
+            val changed = updateFlatSwatchLinks { links ->
+                links.map { link ->
+                    val color = colors[link.swatch] ?: return@map link
+                    if (color == link.applied ||
+                        engine.recolorFlat(link.layer, link.label, link.applied, color) < 0
+                    ) return@map link
+                    link.copy(applied = color)
+                }
+            }
+            if (changed) postMain { refreshLayers() }
+        }
+    }
+
+    private fun updateFlatSwatchLinks(update: (List<FlatSwatchLink>) -> List<FlatSwatchLink>): Boolean =
+        runCatching {
+            val current = flatSwatchLinks.read()
+            val updated = update(current)
+            if (updated != current) flatSwatchLinks.write(updated)
+            updated != current
+        }.getOrElse {
+            postMain { onWarning(str(R.string.msg_save_failed)) }
+            false
+        }
 
     fun fillAt(cx: Float, cy: Float, argb: Int, settings: FillSettings) {
         if (refuseIfLocked()) return

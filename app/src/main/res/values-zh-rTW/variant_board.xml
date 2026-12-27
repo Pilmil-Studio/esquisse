@@ -1,4 +1,5 @@
 <resources>
     <string name="variant_board">變體對照板</string>
     <string name="variant_board_note">備註</string>
+    <string name="palette_replace_swatch">使用目前色彩</string>
 </resources>
