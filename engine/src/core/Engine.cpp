@@ -2768,13 +2768,27 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
         auto& layer = layers_[static_cast<std::size_t>(index)];
         if (layer.linked_raster_id == 0) return ES_ERR_ARGUMENT;
         const auto sourceId = static_cast<std::uint16_t>(layer.linked_raster_id);
+        const int sourceIndex = findLayerIndex(sourceId);
+        if (sourceIndex < 0) return ES_ERR_ARGUMENT;
+        const auto& original = layers_[static_cast<std::size_t>(sourceIndex)];
+        const bool bakeSource = original.has_raster_affine || hasActiveMask(original);
         for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
             for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
                 const auto source = makeTileKey(sourceId, tx, ty);
                 const auto destination = makeTileKey(static_cast<std::uint16_t>(layer.id), tx, ty);
-                if (tileStore_->state(source) == TileState::Empty &&
-                    tileStore_->state(destination) == TileState::Empty) continue;
-                if (!tileStore_->shareSnapshot(source, destination)) return ES_ERR_IO;
+                if (bakeSource) {
+                    if (original.has_raster_affine) {
+                        projectRasterLayerTile(original, tx, ty, scratchTileA_.data());
+                    } else {
+                        if (!tileStore_->read(source, scratchTileA_.data())) return ES_ERR_IO;
+                        applyLayerMask(source, scratchTileA_.data());
+                    }
+                    tileStore_->write(destination, scratchTileA_.data());
+                } else {
+                    if (tileStore_->state(source) == TileState::Empty &&
+                        tileStore_->state(destination) == TileState::Empty) continue;
+                    if (!tileStore_->shareSnapshot(source, destination)) return ES_ERR_IO;
+                }
                 dirtyKeys_.insert(destination);
             }
         }
@@ -2956,8 +2970,6 @@ int Engine::detachLinkedRasterLayer(int id) {
     if (source <= 0) return ES_ERR_ARGUMENT;
     const int sourceIndex = findLayerIndex(static_cast<std::uint32_t>(source));
     if (sourceIndex < 0) return ES_ERR_ARGUMENT;
-    const auto& original = layers_[static_cast<std::size_t>(sourceIndex)];
-    if (original.has_raster_affine || hasActiveMask(original)) return ES_ERR_UNSUPPORTED;
 
     flushAndCollectReadbacks();
     LayerOpPayload op{};

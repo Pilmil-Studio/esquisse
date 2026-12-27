@@ -772,6 +772,26 @@ TEST(EngineV2Test, LinkedRasterCompositeReadsUpdatedSourcePixels) {
     ASSERT_EQ(engine.closeDocument(), ES_OK);
 }
 
+TEST(EngineV2Test, DetachingTransformedSourcePreservesItsAppearance) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    esquisse::Engine engine(makeCfg(256, 256), &backend);
+    ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
+    ASSERT_EQ(engine.fill(15.f, 15.f, 0xFF0000FFu, 0.f, 0, false), ES_OK);
+    const int linked = engine.addLinkedRasterLayer(1, 1);
+    ASSERT_GT(linked, 0);
+    ASSERT_EQ(engine.setLayerVisibility({{1, false}}), ES_OK);
+    ASSERT_EQ(engine.setLayerRasterAffine(1, {1.f, 0.f, 0.f, 1.f, 20.f, 0.f}), ES_OK);
+    std::array<std::uint8_t, 256 * 4> before{}, after{};
+    ASSERT_EQ(engine.exportBand(1.f, 15, 1, before.data()), ES_OK);
+    ASSERT_EQ(engine.detachLinkedRasterLayer(linked), ES_OK);
+    ASSERT_EQ(engine.exportBand(1.f, 15, 1, after.data()), ES_OK);
+    EXPECT_EQ(after, before);
+    EXPECT_EQ(after[30 * 4], 0);
+    EXPECT_GT(after[0], 0);
+    ASSERT_EQ(engine.closeDocument(), ES_OK);
+}
+
 TEST(EngineV2Test, RasterAffineCompositeReadsTheOriginalTilesAtEveryEdit) {
     test::TempDir dir;
     test::FakeBackend backend(0);
