@@ -1,5 +1,5 @@
 <resources>
-    <string name="ux_g_entry_title">Layout-Test (Prototyp)</string>
+    <string name="ux_g_entry_title">Alternatives Layout</string>
     <string name="ux_g_entry_desc">Favoritenleiste und ein angehefteter Bereich. Standardmäßig aus, zum Vergleich mit der aktuellen Oberfläche.</string>
     <string name="ux_g_panel_brushes">Pinsel</string>
     <string name="ux_g_panel_color">Farbe</string>

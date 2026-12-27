@@ -483,7 +483,7 @@
     <string name="brush_tip_flat">平筆の毛</string>
     <string name="brush_tip_square">角型パステル</string>
     <string name="brush_editor_dry_tip">ドライ</string>
-    <string name="brush_editor_wet_pickup">ウェット混色（試験的）</string>
+    <string name="brush_editor_wet_pickup">ウェット混色</string>
     <string name="atelier_workspace_label">スタジオ</string>
     <string name="atelier_exit_to_carnet">スケッチブックに戻る</string>
     <string name="sandbox_help">ジェスチャーのヘルプ</string>

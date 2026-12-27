@@ -54,7 +54,7 @@
     <string name="brush_tip_flat">Flachborsten</string>
     <string name="brush_tip_square">Quadratisches Pastell</string>
     <string name="brush_editor_dry_tip">Trocken</string>
-    <string name="brush_editor_wet_pickup">Nassaufnahme (experimentell)</string>
+    <string name="brush_editor_wet_pickup">Nassaufnahme</string>
     <string name="brush_editor_aspect">Abflachung</string>
     <string name="brush_editor_reset">Standardwerte</string>
     <string name="brush_action_edit">Bearbeiten</string>

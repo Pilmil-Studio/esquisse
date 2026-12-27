@@ -483,7 +483,7 @@
     <string name="brush_tip_flat">扁平筆毛</string>
     <string name="brush_tip_square">方形粉彩</string>
     <string name="brush_editor_dry_tip">乾性</string>
-    <string name="brush_editor_wet_pickup">濕色沾取（實驗性）</string>
+    <string name="brush_editor_wet_pickup">濕色沾取</string>
     <string name="atelier_workspace_label">工作室</string>
     <string name="atelier_exit_to_carnet">返回速寫本</string>
     <string name="sandbox_help">手勢說明</string>

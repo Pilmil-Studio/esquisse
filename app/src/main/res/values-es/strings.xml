@@ -54,7 +54,7 @@
     <string name="brush_tip_flat">Cerdas planas</string>
     <string name="brush_tip_square">Pastel cuadrado</string>
     <string name="brush_editor_dry_tip">Seco</string>
-    <string name="brush_editor_wet_pickup">Recogida húmeda (experimental)</string>
+    <string name="brush_editor_wet_pickup">Recogida húmeda</string>
     <string name="brush_editor_aspect">Aplanado</string>
     <string name="brush_editor_reset">Valores originales</string>
     <string name="brush_action_edit">Editar</string>
