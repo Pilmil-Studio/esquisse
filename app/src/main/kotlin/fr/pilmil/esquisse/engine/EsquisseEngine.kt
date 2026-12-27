@@ -656,6 +656,14 @@ class EsquisseEngine(
 
     fun exportOra(path: String): Int = callInt { nativeExportOra(it, path) }
     fun exportPsd(path: String): Int = callInt { nativeExportPsd(it, path) }
+    fun exportPngRegionScaled(
+        path: String, left: Int, top: Int, right: Int, bottom: Int, width: Int, height: Int,
+    ): Int = callInt { nativeExportPngRegionScaled(it, path, left, top, right, bottom, width, height) }
+
+    private external fun nativeExportPngRegionScaled(
+        handle: Long, path: String, left: Int, top: Int, right: Int, bottom: Int, width: Int, height: Int,
+    ): Int
+
     fun exportPngRegion(path: String, left: Int, top: Int, right: Int, bottom: Int): Int =
         callInt { nativeExportPngRegion(it, path, left, top, right, bottom) }
 

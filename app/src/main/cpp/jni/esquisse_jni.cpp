@@ -1002,6 +1002,15 @@ ES_JNI(jint, nativeLayerSetVisibility)(JNIEnv* env, jobject, jlong handle,
     return es_layer_set_visibility(e, nativeIds.data(), nativeFlags.data(), count);
 }
 
+ES_JNI(jint, nativeExportPngRegionScaled)(JNIEnv* env, jobject, jlong handle, jstring path,
+                                             jint left, jint top, jint right, jint bottom,
+                                             jint width, jint height) {
+    auto* e = engineOf(handle);
+    std::string file;
+    if (e == nullptr || !readString(env, path, file)) return ES_ERR_ARGUMENT;
+    return es_export_png_region_scaled(e, file.c_str(), left, top, right, bottom, width, height);
+}
+
 ES_JNI(jint, nativeExportPngRegion)(JNIEnv* env, jobject, jlong handle, jstring path,
                                        jint left, jint top, jint right, jint bottom) {
     es_engine* e = engineOf(handle);
