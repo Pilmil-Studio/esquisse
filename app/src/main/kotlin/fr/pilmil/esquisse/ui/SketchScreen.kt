@@ -1172,6 +1172,7 @@ private fun SketchScreenContent(
     // --- Image de référence flottante (évolution 3) : jamais un calque, ni export, ni journal, ni timelapse ---
     var referenceState by remember(docDir) { mutableStateOf(feuillet.meta.reference) }
     var referenceBitmap by remember(docDir) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var referenceRevision by remember(docDir) { mutableIntStateOf(0) }
     // Référence fermée, encore récupérable quelques secondes (message annulable).
     var referenceRemoved by remember(docDir) { mutableStateOf<fr.pilmil.esquisse.reference.ReferenceState?>(null) }
     val msgReferenceError = stringResource(R.string.reference_error)
@@ -1191,7 +1192,8 @@ private fun SketchScreenContent(
                 return@launch
             }
             referenceRemoved = null
-            referenceBitmap = withContext(Dispatchers.IO) { fr.pilmil.esquisse.reference.ReferenceImageStore.load(dir) }
+            referenceBitmap = null
+            referenceRevision++
             val base = referenceState ?: fr.pilmil.esquisse.reference.ReferenceGeometry.defaultState(
                 rightHanded = preferences.handedness == Handedness.RIGHT_HANDED,
                 screenW = rootSize.width.toFloat(),
@@ -1292,16 +1294,16 @@ private fun SketchScreenContent(
 
     var isStarted by remember { mutableStateOf(false) }
 
-    // Image de référence : chargée au premier plan, libérée en arrière-plan (rechargée au retour).
-    LaunchedEffect(docDir, isStarted, referenceState != null) {
-        if (isStarted && referenceState != null) {
-            if (referenceBitmap == null) {
-                val dir = feuillet.dir
-                referenceBitmap = withContext(Dispatchers.IO) { fr.pilmil.esquisse.reference.ReferenceImageStore.load(dir) }
-                if (referenceBitmap == null) {
-                    referenceState = null   // fichier absent ou illisible : pas de fenêtre vide
-                }
+    val referencePreviewSide = referenceState?.takeUnless { it.minimized }?.let {
+        fr.pilmil.esquisse.reference.ReferenceGeometry.previewSide(rootSize.width * it.widthFrac, it.zoom)
+    }
+    LaunchedEffect(docDir, isStarted, referencePreviewSide, referenceRevision) {
+        if (isStarted && referencePreviewSide != null) {
+            val dir = feuillet.dir
+            referenceBitmap = withContext(Dispatchers.IO) {
+                fr.pilmil.esquisse.reference.ReferenceImageStore.load(dir, referencePreviewSide)
             }
+            if (referenceBitmap == null) referenceState = null
         } else {
             referenceBitmap = null
         }

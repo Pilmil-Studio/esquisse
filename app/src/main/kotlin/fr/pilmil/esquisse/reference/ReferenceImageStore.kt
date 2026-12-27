@@ -47,13 +47,13 @@ object ReferenceImageStore {
     }.getOrNull()
 
     /** Image du feuillet, prête à afficher, ou null. */
-    fun load(feuilletDir: File): Bitmap? = runCatching {
+    fun load(feuilletDir: File, previewSide: Int): Bitmap? = runCatching {
         val f = file(feuilletDir)
         if (!f.isFile) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(f.absolutePath, bounds)
         val opts = BitmapFactory.Options().apply {
-            inSampleSize = ReferenceGeometry.sampleSizeFor(bounds.outWidth, bounds.outHeight, MAX_SIDE)
+            inSampleSize = ReferenceGeometry.sampleSizeFor(bounds.outWidth, bounds.outHeight, previewSide.coerceIn(1, MAX_SIDE))
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         BitmapFactory.decodeFile(f.absolutePath, opts)
