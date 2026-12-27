@@ -947,7 +947,7 @@ void CpuRenderBackend::stampDirect(const Dab* dabs, int n, const DirectParams& p
         const float dy = dab.y - prevDirectDab_.y;
         prevDirectDab_ = dab;
 
-        if (dab.radius <= 0.0f || dab.flow <= 0.0f || strength <= 0.0f) {
+        if ((dx == 0.0f && dy == 0.0f) || dab.radius <= 0.0f || dab.flow <= 0.0f || strength <= 0.0f) {
             continue;
         }
         const float clampedFlow = std::clamp(dab.flow, 0.0f, 1.0f);
