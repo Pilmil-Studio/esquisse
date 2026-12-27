@@ -2672,7 +2672,16 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
         ~Refresh() { e->refreshEditTarget(); }
     } refresh{this};
     switch (op.op) {
-    case LayerOpKind::Add: {
+    case LayerOpKind::Add:
+    case LayerOpKind::AddRasterLink: {
+        const bool linked = op.op == LayerOpKind::AddRasterLink;
+        if (linked) {
+            const int sourceIndex = findLayerIndex(op.parentId);
+            if (sourceIndex < 0) return ES_ERR_ARGUMENT;
+            const auto& source = layers_[static_cast<std::size_t>(sourceIndex)];
+            if (source.kind != kNodeLayer || source.linked_raster_id != 0 ||
+                source.has_text || source.has_adjust || source.has_vector) return ES_ERR_ARGUMENT;
+        }
         const int rootCount = static_cast<int>(childIndices(0).size());
         if (op.index < 0 || op.index > rootCount) {
             return ES_ERR_ARGUMENT;
@@ -2682,6 +2691,7 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
         }
         LayerState ls;
         ls.id = op.layerId;
+        ls.linked_raster_id = linked ? op.parentId : 0u;
         ls.order = op.index;
         ls.opacity = 1.0f;
         ls.blend_mode = ES_BLEND_NORMAL;
@@ -2882,6 +2892,41 @@ int Engine::addLayer(int index) {
     return static_cast<int>(newId);
 }
 
+int Engine::linkedRasterSource(int id) const {
+    if (!docOpen_) return ES_ERR_STATE;
+    const int index = id > 0 ? findLayerIndex(static_cast<std::uint32_t>(id)) : -1;
+    return index < 0 ? ES_ERR_ARGUMENT :
+        static_cast<int>(layers_[static_cast<std::size_t>(index)].linked_raster_id);
+}
+
+int Engine::addLinkedRasterLayer(int sourceId, int index) {
+    if (!docOpen_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) return ES_ERR_STATE;
+    const int sourceIndex = sourceId > 0 ? findLayerIndex(static_cast<std::uint32_t>(sourceId)) : -1;
+    if (sourceIndex < 0 || index < 0 || index > static_cast<int>(childIndices(0).size())) {
+        return ES_ERR_ARGUMENT;
+    }
+    const auto& source = layers_[static_cast<std::size_t>(sourceIndex)];
+    if (source.kind != kNodeLayer || source.has_text || source.has_adjust || source.has_vector) {
+        return ES_ERR_ARGUMENT;
+    }
+    if (pixelLayerCount() >= static_cast<int>(limits_.max_layers)) return ES_ERR_LIMIT;
+    if (nextLayerId_ > 0xFFFFu) return ES_ERR_MEMORY;
+    flushAndCollectReadbacks();
+
+    LayerOpPayload op{};
+    op.op = LayerOpKind::AddRasterLink;
+    op.layerId = nextLayerId_;
+    op.parentId = source.linked_raster_id != 0 ? source.linked_raster_id : source.id;
+    op.index = index;
+    std::uint64_t seq = 0;
+    const int journalResult = appendJournal(RecordType::LAYER_OP, encodeLayerOp(op), &seq);
+    if (journalResult != ES_OK) return journalResult;
+    const int rc = applyLayerOp(op, true);
+    if (rc != ES_OK) return rc;
+    lastCompletedSeq_ = seq;
+    return static_cast<int>(op.layerId);
+}
+
 int Engine::removeLayer(int id) {
     if (!docOpen_) {
         return ES_ERR_STATE;
@@ -2896,6 +2941,12 @@ int Engine::removeLayer(int id) {
         return ES_ERR_ARGUMENT;
     }
     if (pixelLayerCount() <= 1) {
+        return ES_ERR_STATE;
+    }
+
+    if (std::any_of(layers_.begin(), layers_.end(), [id](const LayerState& layer) {
+            return layer.linked_raster_id == static_cast<std::uint32_t>(id);
+        })) {
         return ES_ERR_STATE;
     }
 

@@ -79,6 +79,8 @@ public:
 
     // --- Calques ---
     int addLayer(int index);
+    int addLinkedRasterLayer(int sourceId, int index);
+    int linkedRasterSource(int id) const;
     int removeLayer(int id);
     int setActiveLayer(int id);
     int setLayerRasterAffine(int id, const std::array<float, 6>& matrix);

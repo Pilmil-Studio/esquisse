@@ -703,6 +703,25 @@ TEST(EngineV2Test, ExportBandMatchesRenderThumbnail) {
     es_engine_destroy(e);
 }
 
+TEST(EngineV2Test, LinkedRasterReferencesPersistAndResolveToTheOriginal) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    esquisse::Engine engine(makeCfg(256, 256), &backend);
+    ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
+    ASSERT_EQ(engine.addLinkedRasterLayer(42, 1), ES_ERR_ARGUMENT);
+    const int linked = engine.addLinkedRasterLayer(1, 1);
+    ASSERT_GT(linked, 1);
+    const int secondLink = engine.addLinkedRasterLayer(linked, 2);
+    ASSERT_GT(secondLink, linked);
+    EXPECT_EQ(engine.linkedRasterSource(secondLink), 1);
+    EXPECT_EQ(engine.removeLayer(1), ES_ERR_STATE);
+    ASSERT_EQ(engine.closeDocument(), ES_OK);
+    ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
+    EXPECT_EQ(engine.linkedRasterSource(linked), 1);
+    EXPECT_EQ(engine.linkedRasterSource(secondLink), 1);
+    ASSERT_EQ(engine.closeDocument(), ES_OK);
+}
+
 TEST(EngineV2Test, RasterAffineCompositeReadsTheOriginalTilesAtEveryEdit) {
     test::TempDir dir;
     test::FakeBackend backend(0);
