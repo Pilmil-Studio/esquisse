@@ -219,6 +219,10 @@ fun GalleryScreen(
     var vaultProgressMessage by remember { mutableStateOf<String?>(null) }
     var vaultResultDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var recipeCarnet by remember { mutableStateOf<CarnetEntry?>(null) }
+    recipeCarnet?.let { carnet ->
+        NotebookRecipeDialog(carnet, onDismiss = { recipeCarnet = null })
+    }
     var pdfCarnet by remember { mutableStateOf<CarnetEntry?>(null) }
     var pdfBusy by remember { mutableStateOf(false) }
     var reorderOpen by remember { mutableStateOf(false) }
@@ -571,6 +575,7 @@ fun GalleryScreen(
                             }
                         },
                         onDelete = { carnetToDelete = carnet },
+                        onExportRecipes = { recipeCarnet = carnet },
                         onExportPdf = {
                             pdfCarnet = carnet
                             carnetPdfSaver.launch("${carnet.meta.title.ifBlank { "carnet" }}.pdf")
@@ -1123,6 +1128,7 @@ private fun CarnetCoverCard(
     onDuplicate: () -> Unit,
     onBackupPilmil: () -> Unit,
     onDelete: () -> Unit,
+    onExportRecipes: () -> Unit,
     onExportPdf: () -> Unit = {},
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -1221,6 +1227,13 @@ private fun CarnetCoverCard(
                             onClick = {
                                 menuExpanded = false
                                 onExportPdf()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.export_recipes)) },
+                            onClick = {
+                                menuExpanded = false
+                                onExportRecipes()
                             },
                         )
                         DropdownMenuItem(

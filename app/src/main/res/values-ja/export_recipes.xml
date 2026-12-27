@@ -1,0 +1,5 @@
+<resources>
+    <string name="export_recipes">書き出しレシピ</string>
+    <string name="export_recipe_error">書き出しに失敗しました</string>
+    <string name="export_recipe_missing">不足している領域</string>
+</resources>
