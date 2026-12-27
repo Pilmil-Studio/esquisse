@@ -615,6 +615,10 @@ int  es_text_layer_update(es_engine* e, int id, const es_text_layer_info* info);
 int  es_text_layer_get(es_engine* e, int id, es_text_layer_info* out);
 
 /* --- Calques vectoriels et SVG hybride (évolution 21) --------------------------------------------- */
+/* Sur un calque vectoriel, les opérations qui écrivent des pixels (remplissage, dégradé, motif, réglages, texte
+   rastérisé, transformation, fluidité, effacement ou coupe de sélection, estompe, tampon, application du masque)
+   renvoient ES_ERR_UNSUPPORTED sans rien journaliser. Son masque reste modifiable ; es_vector_layer_rasterize lève le
+   refus. */
 enum {
     ES_SVG_EXPORT_WITH_PAPER = 1,
     ES_SVG_EXPORT_VECTORIZE_JOURNAL = 2,

@@ -935,6 +935,8 @@ private:
     void rasterizeVectorLayerTiles(std::uint32_t layerId, const void* dirtyBoundsPtr,
                                    UndoEntry* undoEntry, bool updateBackend);
     void commitVectorStroke(const CanvasRect& clearRect);
+    // Un calque vectoriel se re-rastérise depuis sa géométrie : des pixels écrits à côté seraient perdus.
+    bool isVectorLayer(std::uint32_t layerId) const noexcept;
     bool pathsCoverLayerPixels(std::uint32_t layerId, const std::vector<VectorPath>& paths) const;
     void applyVectorStroke(std::uint32_t layerId, const std::vector<BrushSample>& samples,
                            int preset, const BrushParams& params, std::uint32_t color,

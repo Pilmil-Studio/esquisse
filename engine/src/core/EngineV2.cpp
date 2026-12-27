@@ -1774,6 +1774,9 @@ int Engine::fill(float cx, float cy, std::uint32_t argb, float tolerance, int ga
 
     const bool maskTarget = editingMask();
     const std::uint32_t carrier = maskTarget ? editCarrier() : activeLayerId_;
+    if (!maskTarget && isVectorLayer(carrier)) {
+        return ES_ERR_UNSUPPORTED;
+    }
 
     flushAndCollectReadbacks();
 
@@ -1978,6 +1981,9 @@ int Engine::liquifyBeginSession() {
         layers_[static_cast<std::size_t>(layerIdx)].kind == ES_NODE_ADJUSTMENT) {
         return ES_ERR_STATE;
     }
+    if (isVectorLayer(activeLayerId_)) {
+        return ES_ERR_UNSUPPORTED;
+    }
     flushAndCollectReadbacks();
     clearLiquifySession();
 
@@ -2020,6 +2026,7 @@ int Engine::liquifyStroke(int mode, float radiusPx, float strength, const float*
     }
     const int layerIdx = findLayerIndex(activeLayerId_);
     if (layerIdx < 0) return ES_ERR_STATE;
+    if (isVectorLayer(activeLayerId_)) return ES_ERR_UNSUPPORTED;
     if (layers_[static_cast<std::size_t>(layerIdx)].alpha_lock) {
         return ES_ERR_STATE;
     }
@@ -5035,6 +5042,9 @@ int Engine::adjustCommit(const es_adjust& adj) {
     if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
+    if (isVectorLayer(activeLayerId_)) {
+        return ES_ERR_UNSUPPORTED;
+    }
     flushAndCollectReadbacks();
     if (findLayerIndex(activeLayerId_) < 0) {
         return ES_ERR_STATE;
@@ -5402,6 +5412,9 @@ int Engine::fillGradient(float x0, float y0, float x1, float y1,
     if (type < 0 || type > 1) {
         return ES_ERR_ARGUMENT;
     }
+    if (isVectorLayer(activeLayerId_)) {
+        return ES_ERR_UNSUPPORTED;
+    }
     flushAndCollectReadbacks();
     if (findLayerIndex(activeLayerId_) < 0) {
         return ES_ERR_STATE;
@@ -5435,6 +5448,9 @@ int Engine::fillPattern(int patternId, float scale, float angleDeg, std::uint32_
     }
     if (patternId < 0 || patternId > 3 || scale <= 0.0f) {
         return ES_ERR_ARGUMENT;
+    }
+    if (isVectorLayer(activeLayerId_)) {
+        return ES_ERR_UNSUPPORTED;
     }
     flushAndCollectReadbacks();
     if (findLayerIndex(activeLayerId_) < 0) {
@@ -5696,6 +5712,9 @@ int Engine::renderText(const std::uint8_t* fontTtf, std::size_t fontSize,
     }
     if (!fontTtf || fontSize < 12 || !utf8Text || fontPx <= 0.5f || align < 0 || align > 2) {
         return ES_ERR_ARGUMENT;
+    }
+    if (isVectorLayer(activeLayerId_)) {
+        return ES_ERR_UNSUPPORTED;
     }
     flushAndCollectReadbacks();
     if (findLayerIndex(activeLayerId_) < 0) {

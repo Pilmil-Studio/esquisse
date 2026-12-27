@@ -3350,6 +3350,10 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
         return ES_ERR_UNSUPPORTED;   // aucune brosse à mélange sur un masque
     }
     const std::uint32_t carrier = maskStroke ? editCarrier() : activeLayerId_;
+    // Estompe et tampon ne produisent pas de chemin : refusés sur un calque vectoriel.
+    if (!maskStroke && (isDirect || brush == ES_BRUSH_CLONE) && isVectorLayer(carrier)) {
+        return ES_ERR_UNSUPPORTED;
+    }
     if (maskSurfaceLive_ && (!maskStroke || carrier != activeLayerId_)) {
         leaveMaskSurface();
     }

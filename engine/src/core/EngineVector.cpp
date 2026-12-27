@@ -200,6 +200,11 @@ void Engine::rasterizeVectorLayerTiles(std::uint32_t layerId,
 
 // --- API publique Engine ---
 
+bool Engine::isVectorLayer(std::uint32_t layerId) const noexcept {
+    const int idx = findLayerIndex(layerId);
+    return idx >= 0 && layers_[static_cast<std::size_t>(idx)].isVector();
+}
+
 int Engine::vectorLayerAdd(int parentId, int indexInParent) {
     if (const int state = checkGroupOpState(); state != ES_OK) return state;
     if (parentId < 0 || (parentId > 0 && !isGroupNode(parentId))) return ES_ERR_ARGUMENT;

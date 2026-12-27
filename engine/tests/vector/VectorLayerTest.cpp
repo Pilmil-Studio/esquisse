@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "core/RecordCodec.hpp"
+#include "doc/journal.hpp"
 #include "esquisse_engine.h"
 #include "render_cpu/CpuRenderBackend.hpp"
 
@@ -422,6 +424,135 @@ TEST(VectorLayerTest, JournalReplayWithoutCheckpointRestoresVectorOps) {
     ASSERT_EQ(es_doc_close(e), ES_OK);
     es_engine_destroy(e);
     std::filesystem::remove_all(crash);
+}
+
+// Calque vectoriel actif portant un chemin : une opération refusée ne change ni pixels, ni historique, ni journal.
+struct RefusalFixture : VecFixture {
+    int vec = 0;
+
+    explicit RefusalFixture(const char* tag) : VecFixture(tag) {
+        vec = es_vector_layer_add(e, 0, -1);
+        EXPECT_GT(vec, 0);
+        EXPECT_EQ(es_layer_set_active(e, vec), ES_OK);
+        EXPECT_EQ(addLine(e, vec, 20, 60, 200, 60), ES_OK);
+    }
+    template <typename Op>
+    void expectRefused(Op op) {
+        const auto journal = std::filesystem::file_size(dir / "journal.bin");
+        const int layers = es_node_count(e);
+        EXPECT_EQ(op(), ES_ERR_UNSUPPORTED);
+        EXPECT_EQ(std::filesystem::file_size(dir / "journal.bin"), journal);
+        EXPECT_EQ(es_node_count(e), layers);
+        EXPECT_EQ(es_vector_path_count(e, vec), 1);
+        EXPECT_GT(pick(vec, 100, 60), 0u);
+        EXPECT_EQ(pick(vec, 100, 200), 0u);
+        // La dernière étape reste l'ajout du chemin.
+        ASSERT_EQ(es_undo(e), 1);
+        EXPECT_EQ(es_vector_path_count(e, vec), 0);
+        ASSERT_EQ(es_redo(e), 1);
+    }
+};
+
+TEST(VectorLayerTest, RefusesFill) {
+    RefusalFixture f("refuse_fill");
+    f.expectRefused([&] { return es_fill(f.e, 100, 200, 0xFF00FF00u, 0.1f, 0, 0); });
+}
+
+TEST(VectorLayerTest, RefusesGradientAndPattern) {
+    RefusalFixture f("refuse_gradient");
+    f.expectRefused([&] { return es_fill_gradient(f.e, 0, 0, 200, 200, 0xFF00FF00u, 0xFF0000FFu, 0); });
+    f.expectRefused([&] { return es_fill_pattern(f.e, 0, 1.0f, 0.0f, 0xFF00FF00u); });
+}
+
+TEST(VectorLayerTest, RefusesAdjustments) {
+    RefusalFixture f("refuse_adjust");
+    es_adjust adj{};
+    adj.hue_deg = 90.0f;
+    f.expectRefused([&] { return es_adjust_commit(f.e, &adj); });
+    es_adjust_v2 v2{};
+    v2.struct_size = sizeof(v2);
+    v2.lightness = 40.0f;
+    f.expectRefused([&] { return es_adjust_preview(f.e, &v2); });
+}
+
+TEST(VectorLayerTest, RefusesTransformAndLiquify) {
+    RefusalFixture f("refuse_transform");
+    f.expectRefused([&] { return es_transform_begin(f.e); });
+    f.expectRefused([&] { return es_liquify_begin_session(f.e); });
+    const float xy[4] = {60, 60, 120, 90};
+    f.expectRefused([&] { return es_liquify_stroke(f.e, 0, 40.0f, 0.8f, xy, 2); });
+}
+
+TEST(VectorLayerTest, RefusesSelectionEraseAndCutButAllowsCopy) {
+    RefusalFixture f("refuse_selection");
+    ASSERT_EQ(es_selection_all(f.e), ES_OK);
+    f.expectRefused([&] { return es_selection_erase(f.e); });
+    f.expectRefused([&] { return es_selection_to_new_layer(f.e, 1); });
+    EXPECT_GT(es_selection_to_new_layer(f.e, 0), 0);
+}
+
+TEST(VectorLayerTest, RefusesSmudgeAndCloneStrokes) {
+    RefusalFixture f("refuse_brush");
+    ASSERT_EQ(es_clone_set_source(f.e, 100.0f, 60.0f, -1, 1), ES_OK);
+    for (const int brush : {static_cast<int>(ES_BRUSH_SMUDGE), static_cast<int>(ES_BRUSH_CLONE)}) {
+        const es_raw_sample s{100, 200, 0.0, 0.5f, -1.0f, 0.0f, 0.0f};
+        f.expectRefused([&] { return es_stroke_begin(f.e, brush, 8.0f, 0xFF000000u, 1.0f, 1ull, kIdentity, &s); });
+    }
+}
+
+TEST(VectorLayerTest, MaskStaysPaintableButCannotBeApplied) {
+    RefusalFixture f("refuse_mask");
+    ASSERT_EQ(es_layer_mask_add(f.e, f.vec, ES_MASK_REVEAL_ALL), ES_OK);
+    EXPECT_EQ(es_layer_mask_remove(f.e, f.vec, 1), ES_ERR_UNSUPPORTED);
+    ASSERT_EQ(es_edit_target_set(f.e, ES_TARGET_MASK), ES_OK);
+    EXPECT_EQ(es_fill(f.e, 100, 200, 0xFF000000u, 0.1f, 0, 0), ES_OK);
+    drawSampleStroke(f.e, 20.0f, 60.0f, 200.0f, 60.0f, 0xFF000000u, ES_BRUSH_PEN, 20.0f, 1.0f, 1.0f);
+    es_mask_info info{};
+    info.struct_size = sizeof(info);
+    ASSERT_EQ(es_layer_mask_info(f.e, f.vec, &info), ES_OK);
+    EXPECT_GT(info.tiles, 0u);
+    EXPECT_EQ(es_vector_path_count(f.e, f.vec), 1);
+    ASSERT_EQ(es_layer_mask_remove(f.e, f.vec, 0), ES_OK);
+    EXPECT_GT(f.pick(f.vec, 100, 60), 0u);
+}
+
+TEST(VectorLayerTest, RefusalEndsOnceRasterized) {
+    RefusalFixture f("refuse_end");
+    ASSERT_EQ(es_vector_layer_rasterize(f.e, f.vec), ES_OK);
+    EXPECT_EQ(es_fill(f.e, 100, 200, 0xFF00FF00u, 0.1f, 0, 0), ES_OK);
+}
+
+// Un journal écrit avant le refus peut porter une opération pixel sur un calque vectoriel : il doit encore s'ouvrir.
+TEST(VectorLayerTest, ReplaysOldJournalWithPixelOpOnVectorLayer) {
+    RefusalFixture f("old_journal");
+    const auto copy = makeTempDir("old_journal_copy");
+    std::filesystem::copy(f.dir, copy, std::filesystem::copy_options::recursive |
+                                           std::filesystem::copy_options::overwrite_existing);
+    {
+        const auto path = (copy / "journal.bin").string();
+        const auto read = esquisse::JournalReader::readFrom(path, 0);
+        ASSERT_FALSE(read.records.empty());
+        esquisse::FillPayload fp{};
+        fp.layerId = static_cast<std::uint32_t>(f.vec);
+        fp.cx = 100.0f;
+        fp.cy = 200.0f;
+        fp.argb = 0xFF00FF00u;
+        esquisse::JournalWriter writer;
+        ASSERT_EQ(writer.open(path), esquisse::DocStatus::Ok);
+        ASSERT_EQ(writer.append(esquisse::RecordType::FILL, read.records.back().seq + 1u, esquisse::encodeFill(fp)),
+                  esquisse::DocStatus::Ok);
+    }
+    esquisse::CpuRenderBackend cpu;
+    es_engine* e = es_engine_create(&f.cfg, &cpu);
+    ASSERT_EQ(es_doc_open(e, copy.c_str()), ES_OK);
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+    EXPECT_EQ(es_vector_path_count(e, f.vec), 1);
+    std::uint32_t argb = 0;
+    ASSERT_EQ(es_pick_color_layer(e, 100.0f, 200.0f, f.vec, &argb), ES_OK);
+    EXPECT_GT(argb >> 24, 0u);
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
+    std::filesystem::remove_all(copy);
 }
 
 } // namespace
