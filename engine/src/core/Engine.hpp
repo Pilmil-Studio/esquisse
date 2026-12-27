@@ -684,8 +684,9 @@ private:
                     float tolerance, int gapPx, bool referenceAll,
                     bool recordUndo, bool updateBackend, const SelectionDesc& sel, bool targetMask = false);
     int executeImportImage(const std::uint8_t* rgba, int w, int h, int mode,
-                           std::uint32_t layerId, std::int32_t insertIndex, bool updateBackend, int x, int y);
-    int replayImportRecord(const ImportPayload& imp);
+                           std::uint32_t layerId, std::int32_t insertIndex, bool updateBackend, int x, int y,
+                           std::uint64_t flatIndexSeq = 0);
+    int replayImportRecord(const ImportPayload& imp, std::uint64_t seq);
 
     // --- v3 : sélection et transformation (EngineSelection.cpp) ---
     int executeSelectionErase(std::uint32_t layerId, const SelectionDesc& desc, bool updateBackend,

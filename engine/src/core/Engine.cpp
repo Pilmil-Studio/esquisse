@@ -5422,7 +5422,7 @@ int Engine::replaySingleRecord(const JournalRecord& rec, bool& inStroke,
         }
         discardOpenStroke();
         flushAndCollectReadbacks();
-        const int rc = replayImportRecord(imp);
+        const int rc = replayImportRecord(imp, rec.seq);
         if (rc != ES_OK) {
             return rc;
         }

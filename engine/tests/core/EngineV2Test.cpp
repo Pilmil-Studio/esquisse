@@ -892,6 +892,10 @@ TEST(EngineV2Test, GuidedFlatsUsesInkAndSelection) {
     ASSERT_EQ(engine.closeDocument(), ES_OK);
     ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
     ASSERT_EQ(engine.layerCount(), 2);
+    esquisse::DocState savedState;
+    ASSERT_EQ(esquisse::loadDocState(dir.path(), savedState), esquisse::DocStatus::Ok);
+    ASSERT_EQ(savedState.layers.size(), 2u);
+    EXPECT_GT(savedState.layers[1].flat_index_seq, 0u);
     std::filesystem::path indexAsset;
     for (const auto& asset : std::filesystem::directory_iterator(dir.file("assets"))) {
         if (asset.path().extension() == ".indices") indexAsset = asset.path();

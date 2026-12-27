@@ -2460,7 +2460,8 @@ int Engine::executeLiquify(const LiquifyRecord& rec, bool recordUndo, bool updat
 // --- Import d'image -----------------------------------------------------------------------------
 
 int Engine::executeImportImage(const std::uint8_t* rgba, int w, int h, int mode,
-                               std::uint32_t layerId, std::int32_t insertIndex, bool updateBackend, int x, int y) {
+                               std::uint32_t layerId, std::int32_t insertIndex, bool updateBackend, int x, int y,
+                               std::uint64_t flatIndexSeq) {
     if (rgba == nullptr || w <= 0 || h <= 0) {
         return ES_ERR_ARGUMENT;
     }
@@ -2506,6 +2507,7 @@ int Engine::executeImportImage(const std::uint8_t* rgba, int w, int h, int mode,
 
     LayerState ls;
     ls.id = layerId;
+    ls.flat_index_seq = flatIndexSeq;
     ls.order = insertIndex;
     ls.opacity = 1.0f;
     ls.blend_mode = ES_BLEND_NORMAL;
@@ -2600,7 +2602,7 @@ int Engine::executeImportImage(const std::uint8_t* rgba, int w, int h, int mode,
     return ES_OK;
 }
 
-int Engine::replayImportRecord(const ImportPayload& imp) {
+int Engine::replayImportRecord(const ImportPayload& imp, std::uint64_t seq) {
     const std::string& baseDir = assetSourceDir_.empty() ? docDir_ : assetSourceDir_;
     const std::string fullPath = detail::joinPath(baseDir, imp.assetPath);
     formats::FileByteSource src(fullPath);
@@ -2628,7 +2630,12 @@ int Engine::replayImportRecord(const ImportPayload& imp) {
         return formatErrorToEs(st.error);
     }
 
-    return executeImportImage(rgba.data(), w, h, imp.mode, imp.layerId, imp.insertIndex, backendReady(), imp.x, imp.y);
+    struct stat indexed {};
+    const auto expected = "assets/import_" + std::to_string(seq) + ".png";
+    const bool hasIndices = imp.assetPath == expected && ::stat((fullPath + ".indices").c_str(), &indexed) == 0 &&
+                            S_ISREG(indexed.st_mode);
+    return executeImportImage(rgba.data(), w, h, imp.mode, imp.layerId, imp.insertIndex,
+                              backendReady(), imp.x, imp.y, hasIndices ? seq : 0);
 }
 
 int Engine::importImage(const std::uint8_t* rgba, int w, int h, int mode, int x, int y,
@@ -2723,7 +2730,8 @@ int Engine::importImage(const std::uint8_t* rgba, int w, int h, int mode, int x,
         return jrc;
     }
 
-    const int rc = executeImportImage(rgba, w, h, mode, newId, insertIndex, true, x, y);
+    const int rc = executeImportImage(rgba, w, h, mode, newId, insertIndex, true, x, y,
+                                      indexHeader != nullptr && labels != nullptr ? writtenSeq : 0);
     if (rc != ES_OK) {
         return rc;
     }

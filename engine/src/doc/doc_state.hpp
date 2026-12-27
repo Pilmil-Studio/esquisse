@@ -170,6 +170,7 @@ struct LayerState {
     std::array<float, 6> raster_affine{1.f, 0.f, 0.f, 1.f, 0.f, 0.f};
     bool has_raster_affine = false;
     std::uint32_t linked_raster_id = 0;
+    std::uint64_t flat_index_seq = 0;
 
     bool requiresRasterProjection() const noexcept { return has_raster_affine || linked_raster_id != 0; }
 
@@ -196,6 +197,7 @@ struct LayerState {
                has_vector == other.has_vector &&
                (!has_vector || vector_data == other.vector_data) &&
                linked_raster_id == other.linked_raster_id &&
+               flat_index_seq == other.flat_index_seq &&
                has_raster_affine == other.has_raster_affine &&
                (!has_raster_affine || raster_affine == other.raster_affine);
     }
@@ -290,6 +292,7 @@ inline constexpr std::uint8_t kDocStateVersionWithAdjustFull = 6;
 inline constexpr std::uint8_t kDocStateVersionWithVector = 7;
 inline constexpr std::uint8_t kDocStateVersionWithRasterAffine = 8;
 inline constexpr std::uint8_t kDocStateVersionWithRasterLinks = 9;
+inline constexpr std::uint8_t kDocStateVersionWithFlatIndices = 10;
 inline constexpr std::size_t kMaxPersistedWetTiles = 512;
 inline constexpr const char* kStateFileName = "state.bin";
 inline constexpr const char* kStateTmpFileName = "state.tmp";
@@ -303,7 +306,7 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state);
 /// `maxVersion` plafonne les versions acceptées (tests de compatibilité : lecteur antérieur à la version 4).
 /// En version 4+, un arbre invalide est réparé (voir repairLayerTree), jamais refusé.
 DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocState& out,
-                              std::uint8_t maxVersion = kDocStateVersionWithRasterLinks);
+                              std::uint8_t maxVersion = kDocStateVersionWithFlatIndices);
 
 /// Sérialise / désérialise et persiste atomiquement `wet_tiles.bin` (borné à `kMaxPersistedWetTiles`).
 std::vector<std::uint8_t> serializeWetTiles(const std::vector<WetTileEntry>& tiles);
