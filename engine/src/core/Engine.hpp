@@ -21,6 +21,7 @@
 #include "core/SnapshotWorker.hpp"
 #include "doc/async_tile_pack.hpp"
 #include "doc/doc_state.hpp"
+#include "doc/SheetRasterSource.hpp"
 #include "doc/io_worker.hpp"
 #include "doc/journal.hpp"
 #include "esquisse_engine.h"
@@ -82,6 +83,7 @@ public:
     // --- Calques ---
     int addLayer(int index);
     int addLinkedRasterLayer(int sourceId, int index);
+    int addSheetRasterLink(const std::string& sheet, int sourceId, int index);
     int linkedRasterSource(int id) const;
     int detachLinkedRasterLayer(int id);
     int recolorFlat(int id, std::uint8_t label, std::uint32_t from, std::uint32_t to);
@@ -629,6 +631,7 @@ private:
     void uploadActiveLayerToBackend(bool clearEmptyTiles);
     // only : tuiles (ty << 16 | tx) à renvoyer quand seule leur découpe a changé ; nullptr = toutes.
     void syncActiveClipBase(const std::vector<std::uint32_t>* only = nullptr);
+    SheetRasterSource* sheetRasterSource(const std::string& sheet, std::uint32_t id) const;
     void projectRasterLayerTile(const LayerState& layer, int tx, int ty, std::uint8_t* output) const;
     void applyLayerMask(TileKey colorKey, std::uint8_t* pixels) const;
     // Rejeu de l'ancien LAYER_OP SetMask : même étape d'historique qu'à l'époque, masque 8 bits.
@@ -759,6 +762,7 @@ private:
 
     bool docOpen_ = false;
     std::string docDir_;
+    mutable std::map<std::pair<std::string, std::uint32_t>, std::unique_ptr<SheetRasterSource>> sheetRasterSources_;
     // Un seul thread d'écriture par document, un seul écrivain par fichier (checkpoint compris).
     IoWorker ioWorker_;
     AsyncTilePack tilesPack_{ioWorker_};

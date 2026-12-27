@@ -4601,7 +4601,8 @@ int Engine::mergeLayerDown(int id) {
     }
     const LayerState& source = layers_[static_cast<std::size_t>(idx)];
     if (hasRasterLinkOutsideRange(idx, subtreeEnd(idx)) || lower.linked_raster_id != 0 ||
-        source.linked_raster_id != 0) return ES_ERR_STATE;
+        source.linked_raster_id != 0 || lower.linked_sheet_layer != 0 ||
+        source.linked_sheet_layer != 0) return ES_ERR_STATE;
     // Un groupe se fusionne avec son apparence exacte : visible, sur un calque non verrouillé en alpha.
     if (source.isGroup() && (!source.visible || lower.alpha_lock)) {
         return ES_ERR_STATE;

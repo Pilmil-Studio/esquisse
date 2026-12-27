@@ -160,7 +160,8 @@ enum class LayerOpKind : std::uint8_t {
     SetRasterAffine = 20,
     AddRasterLink = 21,
     DetachRasterLink = 22,
-    RecolorFlat = 23
+    RecolorFlat = 23,
+    AddSheetRasterLink = 24
 };
 
 struct LayerOpPayload {

@@ -379,6 +379,7 @@ void Engine::renumberLayers() noexcept {
 }
 
 void Engine::resetDocumentState(bool resetBackend) noexcept {
+    sheetRasterSources_.clear();
     if (resetBackend && transform_.active && backendReady()) {
         backend_->liftedEnd();
     }
@@ -2673,13 +2674,14 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
     } refresh{this};
     switch (op.op) {
     case LayerOpKind::Add:
-    case LayerOpKind::AddRasterLink: {
+    case LayerOpKind::AddRasterLink:
+    case LayerOpKind::AddSheetRasterLink: {
         const bool linked = op.op == LayerOpKind::AddRasterLink;
         if (linked) {
             const int sourceIndex = findLayerIndex(op.parentId);
             if (sourceIndex < 0) return ES_ERR_ARGUMENT;
             const auto& source = layers_[static_cast<std::size_t>(sourceIndex)];
-            if (source.kind != kNodeLayer || source.linked_raster_id != 0 ||
+            if (source.kind != kNodeLayer || source.linked_raster_id != 0 || source.linked_sheet_layer != 0 ||
                 source.has_text || source.has_adjust || source.has_vector) return ES_ERR_ARGUMENT;
         }
         const int rootCount = static_cast<int>(childIndices(0).size());
@@ -2692,6 +2694,11 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
         LayerState ls;
         ls.id = op.layerId;
         ls.linked_raster_id = linked ? op.parentId : 0u;
+        if (op.op == LayerOpKind::AddSheetRasterLink) {
+            if (!validLinkedSheetId(op.name) || op.parentId == 0 || op.parentId > 0xFFFFu) return ES_ERR_ARGUMENT;
+            ls.linked_sheet_id = op.name;
+            ls.linked_sheet_layer = op.parentId;
+        }
         ls.order = op.index;
         ls.opacity = 1.0f;
         ls.blend_mode = ES_BLEND_NORMAL;
@@ -2945,7 +2952,7 @@ int Engine::addLinkedRasterLayer(int sourceId, int index) {
         return ES_ERR_ARGUMENT;
     }
     const auto& source = layers_[static_cast<std::size_t>(sourceIndex)];
-    if (source.kind != kNodeLayer || source.has_text || source.has_adjust || source.has_vector) {
+    if (source.kind != kNodeLayer || source.has_text || source.has_adjust || source.has_vector || source.linked_sheet_layer != 0) {
         return ES_ERR_ARGUMENT;
     }
     if (pixelLayerCount() >= static_cast<int>(limits_.max_layers)) return ES_ERR_LIMIT;

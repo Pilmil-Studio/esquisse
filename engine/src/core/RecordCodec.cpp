@@ -1,4 +1,5 @@
 #include "core/RecordCodec.hpp"
+#include "doc/doc_state.hpp"
 #include "selection/TransformSampler.hpp"
 
 #include "doc/posix_io.hpp"
@@ -396,6 +397,12 @@ std::vector<std::uint8_t> encodeLayerOp(const LayerOpPayload& in) {
         break;
     case LayerOpKind::DetachRasterLink:
         break;
+    case LayerOpKind::AddSheetRasterLink:
+        detail::appendU32Le(buf, in.parentId);
+        detail::appendU32Le(buf, static_cast<std::uint32_t>(in.index));
+        detail::appendU8(buf, static_cast<std::uint8_t>(in.name.size()));
+        buf.insert(buf.end(), in.name.begin(), in.name.end());
+        break;
     case LayerOpKind::AddRasterLink:
         detail::appendU32Le(buf, in.parentId);
         detail::appendU32Le(buf, static_cast<std::uint32_t>(in.index));
@@ -575,6 +582,18 @@ bool decodeLayerOp(const std::vector<std::uint8_t>& buf, LayerOpPayload& out) {
         if (cursor.remaining() != 0) return false;
         parsed.op = LayerOpKind::DetachRasterLink;
         break;
+    case static_cast<std::uint8_t>(LayerOpKind::AddSheetRasterLink): {
+        parsed.op = LayerOpKind::AddSheetRasterLink;
+        std::uint32_t index = 0;
+        std::uint8_t length = 0;
+        if (!cursor.readU32Le(parsed.parentId) || parsed.parentId == 0 || parsed.parentId > 0xFFFFu ||
+            !cursor.readU32Le(index) || index > 0xFFFFu || !cursor.readU8(length) ||
+            length == 0 || length > 128 || cursor.remaining() != length) return false;
+        parsed.name.resize(length);
+        if (!cursor.readBytes(parsed.name.data(), length) || !validLinkedSheetId(parsed.name)) return false;
+        parsed.index = static_cast<std::int32_t>(index);
+        break;
+    }
     case static_cast<std::uint8_t>(LayerOpKind::AddRasterLink): {
         parsed.op = LayerOpKind::AddRasterLink;
         std::uint32_t index = 0;

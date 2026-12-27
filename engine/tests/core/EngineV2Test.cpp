@@ -859,6 +859,40 @@ TEST(EngineV2Test, RasterAffineParametersCanBeReeditedAfterReopen) {
     ASSERT_EQ(engine.closeDocument(), ES_OK);
 }
 
+TEST(EngineV2Test, SheetLinkReadsNewSourceAfterReopening) {
+    test::TempDir notebook;
+    const auto sourceDir = notebook.file("source");
+    const auto targetDir = notebook.file("target");
+    std::filesystem::create_directory(sourceDir);
+    std::filesystem::create_directory(targetDir);
+    const auto cfg = makeCfg(256, 256);
+    test::FakeBackend sourceBackend(0);
+    esquisse::Engine source(cfg, &sourceBackend);
+    ASSERT_EQ(source.openDocument(sourceDir.c_str()), ES_OK);
+    ASSERT_EQ(source.fill(20.f, 20.f, 0xFFFF0000u, 0.f, 0, false), ES_OK);
+    ASSERT_EQ(source.closeDocument(), ES_OK);
+
+    test::FakeBackend targetBackend(0);
+    esquisse::Engine target(cfg, &targetBackend);
+    ASSERT_EQ(target.openDocument(targetDir.c_str()), ES_OK);
+    EXPECT_EQ(target.addSheetRasterLink("../source", 1, 1), ES_ERR_ARGUMENT);
+    EXPECT_EQ(target.addSheetRasterLink("target", 1, 1), ES_ERR_ARGUMENT);
+    ASSERT_GT(target.addSheetRasterLink("source", 1, 1), 1);
+    std::array<std::uint8_t, 256 * 4> row{};
+    ASSERT_EQ(target.exportBand(1.f, 20, 1, row.data()), ES_OK);
+    EXPECT_EQ(row[20 * 4], 255);
+    ASSERT_EQ(target.closeDocument(), ES_OK);
+
+    ASSERT_EQ(source.openDocument(sourceDir.c_str()), ES_OK);
+    ASSERT_EQ(source.fill(20.f, 20.f, 0xFF0000FFu, 0.f, 0, false), ES_OK);
+    ASSERT_EQ(source.closeDocument(), ES_OK);
+    ASSERT_EQ(target.openDocument(targetDir.c_str()), ES_OK);
+    ASSERT_EQ(target.exportBand(1.f, 20, 1, row.data()), ES_OK);
+    EXPECT_EQ(row[20 * 4], 0);
+    EXPECT_EQ(row[20 * 4 + 2], 255);
+    ASSERT_EQ(target.closeDocument(), ES_OK);
+}
+
 TEST(EngineV2Test, GuidedFlatsUsesInkAndSelection) {
     test::TempDir dir;
     test::FakeBackend backend(0);

@@ -217,6 +217,10 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
     // instantanés d'historique hérités peuvent subsister dans une version 4.
     std::uint8_t version = kDocStateVersion;
     if (std::any_of(state.layers.begin(), state.layers.end(), [](const LayerState& layer) {
+            return layer.linked_sheet_layer != 0;
+        })) {
+        version = kDocStateVersionWithSheetLinks;
+    } else if (std::any_of(state.layers.begin(), state.layers.end(), [](const LayerState& layer) {
             return layer.flat_index_seq != 0;
         })) {
         version = kDocStateVersionWithFlatIndices;
@@ -273,7 +277,8 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
                 ((version >= kDocStateVersionWithVector && layer.has_vector) ? 4u : 0u) |
                 ((version >= kDocStateVersionWithRasterAffine && layer.has_raster_affine) ? 8u : 0u) |
                 ((version >= kDocStateVersionWithRasterLinks && layer.linked_raster_id != 0) ? 16u : 0u) |
-                ((version >= kDocStateVersionWithFlatIndices && layer.flat_index_seq != 0) ? 32u : 0u);
+                ((version >= kDocStateVersionWithFlatIndices && layer.flat_index_seq != 0) ? 32u : 0u) |
+                ((version >= kDocStateVersionWithSheetLinks && layer.linked_sheet_layer != 0) ? 64u : 0u);
             detail::appendU8(buf, extFlags);
             if (layer.has_adjust) {
                 detail::appendF32Le(buf, layer.adjust.hue_deg);
@@ -328,6 +333,11 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
             }
             if (version >= kDocStateVersionWithFlatIndices && layer.flat_index_seq != 0) {
                 detail::appendU64Le(buf, layer.flat_index_seq);
+            }
+            if (version >= kDocStateVersionWithSheetLinks && layer.linked_sheet_layer != 0) {
+                detail::appendU32Le(buf, layer.linked_sheet_layer);
+                detail::appendU8(buf, static_cast<std::uint8_t>(layer.linked_sheet_id.size()));
+                buf.insert(buf.end(), layer.linked_sheet_id.begin(), layer.linked_sheet_id.end());
             }
         }
     }
@@ -459,7 +469,7 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
     if (!cursor.readU8(version)) {
         return DocStatus::Corrupted;
     }
-    if (version < kDocStateVersionV1 || version > std::min(maxVersion, kDocStateVersionWithFlatIndices)) {
+    if (version < kDocStateVersionV1 || version > std::min(maxVersion, kDocStateVersionWithSheetLinks)) {
         return DocStatus::UnsupportedVersion;
     }
 
@@ -529,7 +539,8 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
         }
         if (version >= kDocStateVersionWithExtended) {
             std::uint8_t extFlags = 0;
-            const std::uint8_t validExtMask = version >= kDocStateVersionWithFlatIndices ? 0x3Fu :
+            const std::uint8_t validExtMask = version >= kDocStateVersionWithSheetLinks ? 0x7Fu :
+                version >= kDocStateVersionWithFlatIndices ? 0x3Fu :
                 version >= kDocStateVersionWithRasterLinks ? 0x1Fu :
                 version >= kDocStateVersionWithRasterAffine ? 0x0Fu :
                 (version >= kDocStateVersionWithVector ? 0x07u : 0x03u);
@@ -636,6 +647,18 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
             if ((extFlags & 32u) != 0u &&
                 (!cursor.readU64Le(layer.flat_index_seq) || layer.flat_index_seq == 0 || layer.kind != kNodeLayer)) {
                 return DocStatus::Corrupted;
+            }
+            if ((extFlags & 64u) != 0u) {
+                std::uint8_t nameSize = 0;
+                if (!cursor.readU32Le(layer.linked_sheet_layer) || layer.linked_sheet_layer == 0 ||
+                    layer.linked_sheet_layer > 0xFFFFu || !cursor.readU8(nameSize) ||
+                    nameSize == 0 || nameSize > 128 || layer.linked_raster_id != 0 ||
+                    layer.kind != kNodeLayer || layer.has_adjust || layer.has_text || layer.has_vector) {
+                    return DocStatus::Corrupted;
+                }
+                layer.linked_sheet_id.resize(nameSize);
+                if (!cursor.readBytes(layer.linked_sheet_id.data(), nameSize) ||
+                    !validLinkedSheetId(layer.linked_sheet_id)) return DocStatus::Corrupted;
             }
 
         }
