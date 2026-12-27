@@ -3,6 +3,7 @@
 #include "doc/crc32.hpp"
 #include "doc/posix_io.hpp"
 #include "esquisse_engine.h"
+#include "selection/TransformSampler.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -215,7 +216,11 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
     // plus écrite : elle reste lue, et son plan de masque est migré à l'ouverture (Engine::openDocument). Des
     // instantanés d'historique hérités peuvent subsister dans une version 4.
     std::uint8_t version = kDocStateVersion;
-    if (usesVectorVersion(state)) {
+    if (std::any_of(state.layers.begin(), state.layers.end(), [](const LayerState& layer) {
+            return layer.has_raster_affine;
+        })) {
+        version = kDocStateVersionWithRasterAffine;
+    } else if (usesVectorVersion(state)) {
         version = kDocStateVersionWithVector;
     } else if (needsAdjustFullVersion(state)) {
         version = kDocStateVersionWithAdjustFull;
@@ -257,7 +262,8 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
             const std::uint8_t extFlags =
                 (layer.has_adjust ? 1u : 0u) |
                 (layer.has_text ? 2u : 0u) |
-                ((version >= kDocStateVersionWithVector && layer.has_vector) ? 4u : 0u);
+                ((version >= kDocStateVersionWithVector && layer.has_vector) ? 4u : 0u) |
+                ((version >= kDocStateVersionWithRasterAffine && layer.has_raster_affine) ? 8u : 0u);
             detail::appendU8(buf, extFlags);
             if (layer.has_adjust) {
                 detail::appendF32Le(buf, layer.adjust.hue_deg);
@@ -303,6 +309,9 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
             }
             if (version >= kDocStateVersionWithVector && layer.has_vector) {
                 vector_io::appendLayerData(buf, layer.vector_data);
+            }
+            if (version >= kDocStateVersionWithRasterAffine && layer.has_raster_affine) {
+                for (float value : layer.raster_affine) detail::appendF32Le(buf, value);
             }
         }
     }
@@ -434,7 +443,7 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
     if (!cursor.readU8(version)) {
         return DocStatus::Corrupted;
     }
-    if (version < kDocStateVersionV1 || version > std::min(maxVersion, kDocStateVersionWithVector)) {
+    if (version < kDocStateVersionV1 || version > std::min(maxVersion, kDocStateVersionWithRasterAffine)) {
         return DocStatus::UnsupportedVersion;
     }
 
@@ -504,13 +513,15 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
         }
         if (version >= kDocStateVersionWithExtended) {
             std::uint8_t extFlags = 0;
-            const std::uint8_t validExtMask = (version >= kDocStateVersionWithVector) ? 0x07u : 0x03u;
+            const std::uint8_t validExtMask = version >= kDocStateVersionWithRasterAffine ? 0x0Fu :
+                (version >= kDocStateVersionWithVector ? 0x07u : 0x03u);
             if (!cursor.readU8(extFlags) || (extFlags & ~validExtMask) != 0u) {
                 return DocStatus::Corrupted;
             }
             layer.has_adjust = (extFlags & 1u) != 0u;
             layer.has_text = (extFlags & 2u) != 0u;
             layer.has_vector = (extFlags & 4u) != 0u;
+            layer.has_raster_affine = (extFlags & 8u) != 0u;
             if (layer.has_adjust) {
                 std::uint8_t gradFlag = 0;
                 if (!cursor.readF32Le(layer.adjust.hue_deg) ||
@@ -586,6 +597,17 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
                 const std::size_t consumed = cursor.remaining() - rem;
                 std::vector<std::uint8_t> skip(consumed);
                 if (consumed > 0 && !cursor.readBytes(skip.data(), consumed)) {
+                    return DocStatus::Corrupted;
+                }
+            }
+            if (layer.has_raster_affine) {
+                if (layer.kind != kNodeLayer || layer.has_adjust || layer.has_text || layer.has_vector) {
+                    return DocStatus::Corrupted;
+                }
+                for (float& value : layer.raster_affine) {
+                    if (!cursor.readF32Le(value)) return DocStatus::Corrupted;
+                }
+                if (!isUsableAffine(affineFromFloats(layer.raster_affine.data()))) {
                     return DocStatus::Corrupted;
                 }
             }
