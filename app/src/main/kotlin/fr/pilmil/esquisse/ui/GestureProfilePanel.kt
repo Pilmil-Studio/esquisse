@@ -86,28 +86,18 @@ internal fun GestureProfilePanel(
     var draft by remember(editing.id, editing.settings) { mutableStateOf(DrawingDraft(editing.settings)) }
     var dialog by remember { mutableStateOf<NameDialog?>(null) }
 
-    Text(stringResource(R.string.ux_f_profiles_title), color = EsquisseColors.StudioPaperDefault, fontSize = 13.sp)
-    Text(stringResource(R.string.ux_f_profiles_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
-    Text(
-        stringResource(
-            R.string.ux_f_active_fmt,
-            profiles.effectiveFor(false).name,
-            profiles.effectiveFor(true).name,
-        ),
-        color = EsquisseColors.StudioAccent,
-        fontSize = 12.sp,
-    )
+    Text(stringResource(R.string.ux_f_profiles_desc), color = EsquisseColors.StudioMutedLight, fontSize = 12.sp)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         profiles.profiles.forEach { p ->
-            AtelierChip(p.name, p.id == editing.id) { editingId = p.id }
+            AtelierChoiceChip(p.name, p.id == editing.id) { editingId = p.id }
         }
         AtelierChip(stringResource(R.string.ux_f_profile_new), false) { dialog = NameDialog.NEW }
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        AtelierChip(stringResource(R.string.ux_f_use_finger), profiles.activeForFinger == editing.id) {
+        AtelierChoiceChip(stringResource(R.string.ux_f_use_finger), profiles.activeForFinger == editing.id) {
             onProfilesChange(profiles.selected(false, editing.id))
         }
-        AtelierChip(stringResource(R.string.ux_f_use_stylus), profiles.activeForStylus == editing.id) {
+        AtelierChoiceChip(stringResource(R.string.ux_f_use_stylus), profiles.activeForStylus == editing.id) {
             onProfilesChange(profiles.selected(true, editing.id))
         }
         AtelierChip(stringResource(R.string.ux_f_profile_rename), false) { dialog = NameDialog.RENAME }
@@ -118,10 +108,11 @@ internal fun GestureProfilePanel(
         }
     }
     if (!profiles.canDelete) {
-        Text(stringResource(R.string.ux_f_cannot_delete_last), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
+        Text(stringResource(R.string.ux_f_cannot_delete_last), color = EsquisseColors.StudioMutedLight, fontSize = 12.sp)
     }
 
     val sliderColors = studioSliderColors()
+    val smoothingLabel = stringResource(R.string.settings_stabilization)
     val shown = draft.shown
     Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.settings_stabilization), color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
@@ -136,20 +127,21 @@ internal fun GestureProfilePanel(
         onValueChange = { draft = draft.editStabilization(it.roundToInt().toFloat()) },
         valueRange = 0f..100f,
         colors = sliderColors,
+        modifier = Modifier.semantics { contentDescription = smoothingLabel },
     )
-    Text(stringResource(R.string.settings_stabilization_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
+    Text(stringResource(R.string.settings_stabilization_desc), color = EsquisseColors.StudioMutedLight, fontSize = 12.sp)
 
     if (pressureAvailable) {
-        Text(stringResource(R.string.pressure_curve_desc), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
+        Text(stringResource(R.string.pressure_curve_desc), color = EsquisseColors.StudioMutedLight, fontSize = 12.sp)
         PressureCurveEditor(curve = draft.draft.pressureCurve, onCurveChange = { draft = draft.editCurve(it) })
     } else {
-        Text(stringResource(R.string.ux_f_no_pressure), color = EsquisseColors.StudioMutedLight, fontSize = 11.sp)
+        Text(stringResource(R.string.ux_f_no_pressure), color = EsquisseColors.StudioMutedLight, fontSize = 12.sp)
     }
 
     Text(
         stringResource(if (draft.comparing) R.string.ux_f_preview_adopted else R.string.ux_f_preview_draft),
         color = EsquisseColors.StudioMutedLight,
-        fontSize = 11.sp,
+        fontSize = 12.sp,
     )
     StrokePreview(shown)
     if (draft.isDirty) {
@@ -189,7 +181,7 @@ internal fun GestureProfilePanel(
                         }
                         dialog = null
                     },
-                ) { Text(stringResource(R.string.action_ok)) }
+                ) { Text(stringResource(R.string.action_save)) }
             },
             dismissButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.action_cancel)) } },
         )

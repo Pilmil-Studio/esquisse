@@ -6,8 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,17 +13,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -46,7 +44,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -54,8 +51,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -190,7 +190,7 @@ private fun ChoiceCard(
     modifier: Modifier = Modifier,
 ) {
     val bg = if (selected == true) EsquisseColors.StationeryCard else EsquisseColors.StationerySurface
-    val border = if (selected == true) EsquisseColors.StationeryAccent else EsquisseColors.StationeryBorder
+    val border = if (selected == true) EsquisseColors.StationeryAccentInk else EsquisseColors.StationeryBorder
     val action = if (selected == null) {
         Modifier.clickable(role = Role.Button, onClick = onClick)
     } else {
@@ -248,7 +248,7 @@ fun SandboxPillsOverlay(
             shape = RoundedCornerShape(18.dp),
             modifier = modifier
                 .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(18.dp))
-                .clickable { collapsed = false },
+                .clickable(role = Role.Button) { collapsed = false },
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -298,7 +298,7 @@ fun SandboxPillsOverlay(
                             GestureCheckPill(label = stringResource(label), checked = checked)
                         }
                     }
-                    IconButton(onClick = { collapsed = true }, modifier = Modifier.size(32.dp)) {
+                    IconButton(onClick = { collapsed = true }, modifier = Modifier.size(48.dp)) {
                         Icon(
                             imageVector = Icons.Default.ExpandLess,
                             contentDescription = stringResource(R.string.action_collapse),
@@ -308,10 +308,10 @@ fun SandboxPillsOverlay(
                     }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = onFinish, modifier = Modifier.heightIn(min = 40.dp)) {
+                    TextButton(onClick = onFinish, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(stringResource(R.string.sandbox_done), color = EsquisseColors.StudioAccent, fontSize = 13.sp)
                     }
-                    TextButton(onClick = onToggleHelp, modifier = Modifier.heightIn(min = 40.dp)) {
+                    TextButton(onClick = onToggleHelp, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(stringResource(R.string.sandbox_help), color = EsquisseColors.StudioPaperDefault, fontSize = 13.sp)
                     }
                 }
@@ -333,10 +333,14 @@ private fun GestureCheckPill(
         targetValue = if (checked) EsquisseColors.StudioAccent else EsquisseColors.StudioBorder,
         label = "pillBorder",
     )
+    val doneLabel = stringResource(R.string.guides_done)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier
+            .semantics(mergeDescendants = true) {
+                if (checked) stateDescription = doneLabel
+            }
             .clip(RoundedCornerShape(16.dp))
             .background(bg)
             .border(1.dp, borderColor, RoundedCornerShape(16.dp))
@@ -569,15 +573,14 @@ fun OnboardingTooltipsCard(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = stringResource(R.string.onboarding_tip_close),
-                    tint = EsquisseColors.StudioMutedLight,
-                    modifier = Modifier
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .clickable(role = Role.Button, onClick = onDismiss),
-                )
+                IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = stringResource(R.string.onboarding_tip_close),
+                        tint = EsquisseColors.StudioMutedLight,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
             Text(
                 text = stringResource(bodyId),
@@ -590,14 +593,17 @@ fun OnboardingTooltipsCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                TextButton(onClick = onOpenGuide) {
+                TextButton(onClick = onOpenGuide, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(
                         text = stringResource(R.string.onboarding_tip_open_guide),
                         color = EsquisseColors.StudioMutedLight,
                         fontSize = 12.sp,
                     )
                 }
-                TextButton(onClick = if (isLast) onDismiss else onNext) {
+                TextButton(
+                    onClick = if (isLast) onDismiss else onNext,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(
                         text = stringResource(if (isLast) R.string.onboarding_tip_close else R.string.onboarding_tip_next),
                         color = EsquisseColors.StudioAccent,

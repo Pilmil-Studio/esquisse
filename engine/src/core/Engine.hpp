@@ -46,6 +46,9 @@ class Engine {
 public:
     static constexpr std::size_t kMaxUndoRamBytes = 8u * 1024u * 1024u;
     static constexpr std::size_t kMaxUndoSteps = 200u;
+    // Géométrie vectorielle gardée par l'historique : elle ne se déverse pas sur disque. Valeur fixe, pour que le rejeu
+    // du journal abandonne les mêmes étapes que le direct.
+    static constexpr std::size_t kMaxUndoVectorBytes = 32u * 1024u * 1024u;
     static constexpr std::uint32_t kCheckpointStrokeInterval = 50u;
     // Relectures rangées dans l'historique par image (dessin) ; le reste passe par es_idle.
     static constexpr std::size_t kMaxReadbackTilesPerFrame = 2u;
@@ -76,6 +79,7 @@ public:
     int removeLayer(int id);
     int setActiveLayer(int id);
     int setLayerProps(int id, float opacity, int blendMode, bool visible, bool alphaLock, bool clip);
+    int setLayerOpacityPreview(std::uint32_t layerId, float opacity);
     int setGroupHiddenLayers(const std::int32_t* ids, int count);
     int layerCount() const noexcept;
     int getLayerInfo(int index, es_layer_info* out) const noexcept;
@@ -109,6 +113,10 @@ public:
     void setTailFromPendingStart(bool on) noexcept { tailFromPendingStart_ = on; }
     int setPresentOptions(std::uint32_t paperColor, float paperGrain, bool grayscale,
                           int grid, float gridSpacing, std::uint32_t gridColor);
+    int setGridSnap(bool enabled, int gridType, float spacingPx);
+    void setImportedPaper(std::uint32_t argb, float strength, const std::string& grainId);
+    int getImportedPaper(std::uint32_t* outArgb, float* outStrength, char* outGrainId,
+                         std::size_t grainCap, int* outHasPaper) const noexcept;
 
     // --- Pipette, loupe, remplissage, import (v2) ---
     int pickColor(float cx, float cy, std::uint32_t* outArgb);
@@ -220,13 +228,31 @@ public:
     int adjustLayerGet(int id, es_adjust_v2* out) const;
     int setCloneSource(float srcX, float srcY, int layerId, bool aligned);
     int clearCloneSource();
-    int setTileablePreview(bool enabled);
+    int setTileablePreview(int mode);
+    int canvasSize(int* outWidth, int* outHeight) const noexcept;
     int canvasCrop(int x, int y, int width, int height);
     int canvasResize(int newWidth, int newHeight, int anchor, int resample);
     int canvasTransform(int op);
     int textLayerAdd(int parentId, int indexInParent, const es_text_layer_info* info);
     int textLayerUpdate(int id, const es_text_layer_info* info);
     int textLayerGet(int id, es_text_layer_info* out) const;
+
+    // --- Calques vectoriels et SVG hybride (évolution 21) ---
+    int vectorLayerAdd(int parentId, int indexInParent);
+    int vectorPathCount(int layerId) const noexcept;
+    int vectorPathGet(int layerId, int pathIndex,
+                      es_vector_path_header* outHeader, es_vector_node* outNodes, int maxNodes) const noexcept;
+    int vectorPathHit(int layerId, float cx, float cy, float tolerancePx) const noexcept;
+    int vectorPathAdd(int layerId, const es_vector_path_header* header, const es_vector_node* nodes, int nodeCount);
+    int vectorPathUpdate(int layerId, int pathIndex,
+                         const es_vector_path_header* header, const es_vector_node* nodes, int nodeCount);
+    int vectorPathRemove(int layerId, int pathIndex);
+    int vectorPathTranslate(int layerId, int pathIndex, float dx, float dy);
+    int vectorLayerRasterize(int layerId);
+    int exportSvg(const char* path, int flags);
+    int importSvgLayer(const char* path);
+    static int importSvgDocument(const char* srcPath, const char* destDir, int canvasMaxSide);
+    // La pointe est gardée par le moteur : rendue à chaque glInit et transmise aux moteurs temporaires de rejeu.
     int registerBrushTip(int tipId, const std::uint8_t* alpha, int w, int h);
 
     // --- Guides de perspective (v2.6, spec 08-A) ---
@@ -241,6 +267,8 @@ public:
     int renderText(const std::uint8_t* fontTtf, std::size_t fontSize,
                    const char* utf8Text, float x, float y, float fontPx,
                    std::uint32_t argb, int align, float angleDeg);
+    int liquifyBeginSession();
+    int liquifyEndSession();
     int liquifyStroke(int mode, float radiusPx, float strength, const float* xy, int nPoints);
 
     // --- Trait ---
@@ -258,6 +286,8 @@ public:
     int undo();
     int redo();
     int historyState() const noexcept;
+    /// Identifiant de l'étape que undo() retirerait, 0 si la pile est vide. Ne relit ni n'alloue rien.
+    std::uint64_t historyTopId() const noexcept;
 
     // --- Rendu et mémoire ---
     int glInit();
@@ -276,6 +306,18 @@ public:
         std::uint64_t closeNs = 0;
         int frames = 0;
     };
+
+    // --- État humide unifié (indépendant du rendu) ---
+    static constexpr std::size_t kMaxWetTiles = 256u;
+    float sampleWetPickup(int layerId, float x, float y, float radius,
+                          std::uint32_t* outPickedArgb = nullptr);
+    float sampleWetPickupAt(int layerId, float x, float y, float radius,
+                            double timestampMs, std::uint32_t* outPickedArgb = nullptr);
+    void touchWetTile(int layerId, int tx, int ty, float wetness, std::uint32_t pigmentArgb,
+                      double timestampMs = 0.0, bool hasTimestamp = false);
+    void dryWetTiles(float decayFactor);
+    void clearWetTiles();
+    std::size_t wetTileCount() const noexcept { return wetTiles_.size(); }
 
     // --- Accesseurs internes pour tests ---
     static const TimelapseStats& lastGlobalTimelapseStats() noexcept;
@@ -340,7 +382,14 @@ private:
         std::uint32_t activeAfterId = 0;
     };
 
+    static std::uint64_t nextStepId() noexcept {
+        static std::atomic<std::uint64_t> last{0};
+        return last.fetch_add(1, std::memory_order_relaxed) + 1;
+    }
+
     struct UndoEntry {
+        // Suit l'entrée dans ses déplacements (attente de relecture, pile, échange GPU) : voir historyTopId().
+        std::uint64_t stepId = nextStepId();
         std::vector<UndoTileSnapshot> tiles;
         bool spilled = false;
         std::size_t ramBytes = 0;
@@ -357,6 +406,14 @@ private:
         // Calques de texte rastérisés par l'opération de toile : métadonnées rendues à l'annulation (en mémoire
         // seulement ; un historique relu depuis state.bin ne les porte pas).
         std::vector<std::pair<std::uint32_t, TextLayerMeta>> canvasTextMetas;
+        struct VectorLayerBackup {
+            std::uint32_t id = 0;
+            std::uint8_t kind = kNodeVector;
+            bool hasVector = false;
+            VectorLayerData data;
+        };
+        // Calques vectoriels modifiés par une opération de toile ou fusion vers le bas : état d'avant pour annulation exacte.
+        std::vector<VectorLayerBackup> canvasVectorMetas;
     };
 
     // Transformation en cours (aperçu GPU, rien n'est écrit dans le magasin avant commit).
@@ -415,7 +472,8 @@ private:
     int findPixelLayerFrom(int index) const noexcept;  // premier calque à partir de index, sinon le précédent
     std::vector<int> childIndices(std::uint32_t parentId) const;
     int flatPositionForChild(std::uint32_t parentId, int rank) const;
-    float ancestorOpacity(int index) const noexcept;
+    float ancestorOpacity(int index, bool previewOpacity = false) const noexcept;
+    float effectiveLayerOpacity(const LayerState& layer, bool previewOpacity = false) const noexcept;
     void moveSubtree(int index, std::uint32_t newParentId, int rank);
     void placeBesideSource(std::uint32_t newId, std::uint32_t sourceId);
     int applyGroupOp(const LayerOpPayload& op, bool updateBackend);
@@ -436,6 +494,9 @@ private:
         std::uint8_t* layerTile = nullptr;
         std::uint8_t* clipTile = nullptr;
         bool touched = false;
+        bool previewOpacity = false;
+        int activeOverrideIdx = -1;
+        const std::uint8_t* activeOverrideTile = nullptr;
     };
     bool nodeShown(const ComposeJob& job, const LayerState& node) const noexcept;
     bool subtreeHasPixels(const ComposeJob& job, int groupIndex) const noexcept;
@@ -496,12 +557,18 @@ private:
     // Contenu isolé du groupe (enfants sur transparent, puis masque), dans out.
     void composeGroupContent(ComposeJob& job, int index, std::uint8_t* out) const;
     void composeGroupedRows(int tx, int ty, std::size_t pStart, std::size_t pEnd, std::uint8_t* acc,
-                            std::uint8_t* layerTile, std::uint8_t* clipTile, int lo, int hi, bool filters) const;
+                            std::uint8_t* layerTile, std::uint8_t* clipTile, int lo, int hi, bool filters,
+                            int activeOverrideIdx = -1, const std::uint8_t* activeOverrideTile = nullptr,
+                            bool previewOpacity = false) const;
     void rebuildGroupedComposite(RenderBackend::Composite which, int activeIdx);
     void applyGroupedFinalTile(ComposeJob& job, int first, int last, int activeIdx, float opacityMul,
                                const std::uint8_t* activePreviewTile, bool exact);
-    bool needsFinalMode(int activeIdx) const noexcept;
-    bool needsGroupedFinal(int activeIdx) const noexcept;
+    bool needsFinalMode(int activeIdx, bool previewOpacity = false) const noexcept;
+    bool needsGroupedFinal(int activeIdx, bool previewOpacity = false) const noexcept;
+    bool hasVisibleAdjustAbove(int activeIdx) const noexcept;
+    // Vrai si les tuiles finales sont composées par le moteur depuis le magasin (calque de réglage au-dessus du calque
+    // actif, ou groupes sans rendu exact) : elles suivent alors les relectures, pas la texture active.
+    bool finalComposedFromStore() const noexcept;
     void renumberLayers() noexcept;
 
     int appendJournal(RecordType type, const std::vector<std::uint8_t>& payload, std::uint64_t* outSeq = nullptr);
@@ -546,6 +613,11 @@ private:
     mutable std::vector<std::uint8_t> layerMaskTile_;
     void rebuildComposite(RenderBackend::Composite which);
     void updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTile = nullptr);
+    void composeFinalTileFromStore(int tx, int ty, int activeIdx, const std::uint8_t* activePreviewTile);
+    // Relecture immédiate (bloquante) de la texture active pendant un trait que composeActiveTileWithWet ne sait pas
+    // reproduire. Le magasin n'est pas modifié : il garde l'état d'avant le trait.
+    bool readStrokeTileNow(int tx, int ty, std::uint8_t* out);
+    bool strokePreviewIsApproximate() const noexcept;
     void updateFinalTilesForRect(const CanvasRect& r);
     void syncBackendLayersAndComposites();
     void restoreActiveTilesInRect(const CanvasRect& r);
@@ -554,9 +626,9 @@ private:
     static Dab transformDabForBranch(const Dab& d, const SymmetryOptions& sym, int branch) noexcept;
     static void expandSymmetryDabs(const std::vector<Dab>& in, const SymmetryOptions& sym, std::vector<Dab>& out);
     static void collectTouchedTiles(const std::vector<Dab>& dabs, std::uint32_t canvasW, std::uint32_t canvasH,
-                                        std::vector<std::uint32_t>& out, bool tileable = false);
+                                        std::vector<std::uint32_t>& out, int tileableMode = 0);
     static std::vector<std::uint32_t> collectTouchedTiles(const std::vector<Dab>& dabs, std::uint32_t canvasW, std::uint32_t canvasH,
-                                                            bool tileable = false);
+                                                            int tileableMode = 0);
     bool tryApplyQuickShape();
     void renderQuickShapeSamples(const std::vector<BrushSample>& gen);
     void refreshQuickShape();
@@ -575,7 +647,10 @@ private:
                                     std::uint8_t* outPremul, bool withPaper,
                                     std::vector<std::uint8_t>& layerTile,
                                     std::vector<std::uint8_t>& clipTile,
-                                    int firstLayer = 0, int endLayer = -1) const;
+                                    int firstLayer = 0, int endLayer = -1,
+                                    int activeOverrideIdx = -1,
+                                    const std::uint8_t* activeOverrideTile = nullptr,
+                                    bool previewOpacity = false) const;
     void composeStripRows(int cy0, int rows, bool withPaper, std::uint8_t* stripPremul,
                           std::vector<std::uint8_t>& compTile,
                           std::vector<std::uint8_t>& layerTile,
@@ -617,12 +692,17 @@ private:
 
     void abortProvisionalStroke(bool writeJournal);
     int runCheckpointInternal();
-    void resetDocumentState() noexcept;
+    void resetDocumentState(bool resetBackend = true) noexcept;
 
     CanvasRect computeDabBounds(const Dab* dabs, int n) const noexcept;
+    CanvasRect computeDabBoundsForMode(const Dab* dabs, int n, int tileableMode) const noexcept;
     static CanvasRect unionRect(const CanvasRect& a, const CanvasRect& b) noexcept;
     CanvasRect clipToCanvas(const CanvasRect& r) const noexcept;
     void flushPendingWetDabs();
+    void composeActiveTileWithWet(int tx, int ty, const std::uint8_t* activePreviewTile,
+                                  std::uint8_t* outTile) const;
+    void clearLiquifySession() noexcept;
+    void populateCloneSourceTiles();
 
     // --- v3 partie C : peindre dans la sélection (EngineSelection.cpp) ---
     // La sélection active au début d'un trait le limite jusqu'à sa fin (elle ne peut pas changer pendant un trait).
@@ -706,6 +786,13 @@ private:
     ShadingStage shading_{};
     bool quickShapeEnabled_ = false;
     PresentOptions presentOptions_{};
+    struct BrushTip {
+        int w = 0;
+        int h = 0;
+        std::vector<std::uint8_t> alpha;
+    };
+    // Partagé avec les moteurs temporaires ; indépendant du document ouvert.
+    std::unordered_map<int, std::shared_ptr<const BrushTip>> brushTips_;
     mutable std::vector<std::uint8_t> exportPaperTile_;
     mutable std::uint32_t exportPaperColor_ = 0;
     mutable float exportPaperGrain_ = -1.0f;
@@ -713,6 +800,8 @@ private:
     bool shouldComposeLayer(std::uint32_t layerId, std::uint32_t& outTintRgb, float& outOpacityMul) const noexcept;
     bool finalMode_ = false;
     bool groupedFinal_ = false;
+    bool groupedFinalFallback_ = false;   // rendu groupé refusé par le backend : composition depuis le magasin
+    bool replaying_ = false;              // rejeu du journal : l'écran est resynchronisé en bloc ensuite
     CanvasRect finalDirtyRect_{};
 
     // --- Sélection (v3) : description non persistée, et transformation en cours ---
@@ -742,6 +831,7 @@ private:
     std::uint32_t strokeLayerId_ = 0;
     int strokeBrush_ = ES_BRUSH_PENCIL;
     bool strokeIsDirect_ = false;
+    bool strokeReadsTexture_ = false;   // trait fusionné dont la texture active fait foi (voir readStrokeTileNow)
     BrushParams strokeParams_{};
     std::uint32_t strokeColor_ = 0xFF000000u;
     float strokeOpacity_ = 1.0f;
@@ -764,15 +854,24 @@ private:
     float strokeFingerY_ = 0.0f;
     std::size_t directStampedCount_ = 0;
     float strokeView_[9] = {1.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f};
-    struct WetTile {
-        TileKey key = 0;
+    struct WetTileState {
+        std::uint64_t tileKey = 0;
+        float wetness = 0.0f;
+        std::uint32_t pigmentArgb = 0;
+        std::uint64_t lastTouchSeq = 0;
         double depositedMs = 0.0;
+        bool hasTimestamp = false;
     };
     static constexpr double kWetDryTimeMs = 3000.0;
-    std::array<WetTile, 128> wetTiles_{};
-    std::size_t nextWetTile_ = 0;
+    std::unordered_map<std::uint64_t, WetTileState> wetTiles_;
+    std::uint64_t wetTouchSeq_ = 0;
+    static std::uint64_t makeWetTileKey(int layerId, int tx, int ty) noexcept;
+    void evictOldestWetTileIfNeeded();
+    void importWetTileEntries(const std::vector<WetTileEntry>& tiles);
     bool strokeDepositsMoisture_ = false;
     RawSample strokeFirstRaw_{};
+    float strokeWetSampleX_ = 0.0f;
+    float strokeWetSampleY_ = 0.0f;
     bool strokeHadAdd_ = false;
     float strokeLastPressure_ = 0.5f;
     CanvasRect strokeBounds_{};
@@ -781,6 +880,7 @@ private:
     CanvasRect postStrokeDirty_{};
     bool strokePresentedAnyFrame_ = false;
     std::vector<Dab> strokePendingWetDabs_;
+    std::vector<Dab> strokeWetDabs_;
     std::vector<Dab> scratchCommitted_;
     std::vector<Dab> scratchPreviewCommitted_;   // aperçu de la queue vive (renderFront), capacité réutilisée
     std::vector<Dab> scratchPreviewProvisional_;
@@ -824,6 +924,7 @@ private:
 
     // Aperçus de la frise : moteur temporaire persistant (cf. HistoryPreview.hpp).
     friend class HistoryPreviewCache;
+    friend struct EngineTileableTestAccess;
     std::unique_ptr<HistoryPreviewCache> historyPreview_;
     int commitForkLayer(const ForkLayerRecord& rec);
     int commitSelectiveUndo(const SelectiveUndoRecord& rec);
@@ -839,18 +940,51 @@ private:
     int executeAdjustLayer(const AdjustLayerRecord& rec, bool recordUndo, bool updateBackend);
     int executeCanvasOp(const CanvasOpRecord& rec, bool recordUndo, bool updateBackend);
     int executeTextLayer(const TextLayerRecord& rec, bool recordUndo, bool updateBackend);
+    int executeVectorOp(const VectorOpRecord& rec, bool recordUndo, bool updateBackend);
+    void rasterizeVectorLayerTiles(std::uint32_t layerId, const void* dirtyBoundsPtr,
+                                   UndoEntry* undoEntry, bool updateBackend);
+    void commitVectorStroke(const CanvasRect& clearRect);
+    // Un calque vectoriel se re-rastérise depuis sa géométrie : des pixels écrits à côté seraient perdus.
+    bool isVectorLayer(std::uint32_t layerId) const noexcept;
+    bool pathsCoverLayerPixels(std::uint32_t layerId, const std::vector<VectorPath>& paths) const;
+    void applyVectorStroke(std::uint32_t layerId, const std::vector<BrushSample>& samples,
+                           int preset, const BrushParams& params, std::uint32_t color,
+                           float opacity, const SymmetryOptions& sym,
+                           bool recordUndo, bool updateBackend);
     void rasterizeTextLayerToTiles(std::uint32_t layerId, const TextLayerMeta& meta, UndoEntry* undoEntry);
     void clearLayerPixelTiles(std::uint32_t layerId, UndoEntry* undoEntry);
     void applyAdjustLayerToTileRange(const LayerState& adjLayer, int tx, int ty, std::size_t pStart, std::size_t pEnd,
-                                     std::uint8_t* acc, std::uint8_t* tmpTile, std::uint8_t* maskTile) const;
-    void syncWetTilesToBackend();
+                                     std::uint8_t* acc, std::uint8_t* tmpTile, std::uint8_t* maskTile,
+                                     bool previewOpacity = false) const;
     std::vector<WetTileEntry> collectWetTilesForSave() const;
 
-    bool tileablePreview_ = false;
+    int tileableMode_ = 0;
     CloneSourceRecord cloneSource_{};
-    std::vector<WetTileEntry> pendingWetTiles_;
+    bool cloneOffsetSet_ = false;
+    float cloneOffsetX_ = 0.0f;
+    float cloneOffsetY_ = 0.0f;
     bool adjustPreviewActive_ = false;
     es_adjust_v2 adjustPreview_{};
+
+    // Session Liquify Reconstruct (#45)
+    bool liquifySessionActive_ = false;
+    std::uint32_t liquifyLayerId_ = 0;
+    std::unordered_map<TileKey, UndoTileSnapshot> liquifyRefTiles_;
+    std::size_t liquifyRefBytes_ = 0;
+
+    // Aperçu d'opacité de calque (P3.1)
+    std::uint32_t opacityPreviewLayerId_ = 0;
+    float opacityPreviewValue_ = -1.0f;
+
+    // Aimantation grille & papier importé (Wave 2/3)
+    void syncGridSnapToInput() noexcept;
+    bool gridSnapEnabled_ = false;
+    int gridSnapType_ = ES_GRID_NONE;
+    float gridSnapSpacingPx_ = 64.0f;
+    bool importedPaperPresent_ = false;
+    std::uint32_t importedPaperArgb_ = 0xFFF7F4EEu;
+    float importedPaperStrength_ = 0.0f;
+    std::string importedPaperGrainId_;
 };
 
 } // namespace esquisse

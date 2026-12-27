@@ -403,6 +403,18 @@ TextLayerMeta metaFromRecord(const TextLayerRecord& rec) {
 
 // --- Opérations sur la toile ------------------------------------------------------------------------------
 
+int Engine::canvasSize(int* outWidth, int* outHeight) const noexcept {
+    if (outWidth == nullptr || outHeight == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    if (!docOpen_) {
+        return ES_ERR_STATE;
+    }
+    *outWidth = static_cast<int>(cfg_.canvas_w);
+    *outHeight = static_cast<int>(cfg_.canvas_h);
+    return ES_OK;
+}
+
 int Engine::canvasCrop(int x, int y, int width, int height) {
     if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
@@ -623,20 +635,51 @@ int Engine::executeCanvasOp(const CanvasOpRecord& rec, bool recordUndo, bool upd
             node.has_text = false;
             node.text = TextLayerMeta{};
         }
+        if (node.isVector() && node.has_vector) {
+            if (recordUndo) {
+                UndoEntry::VectorLayerBackup vb;
+                vb.id = node.id;
+                vb.kind = node.kind;
+                vb.hasVector = node.has_vector;
+                vb.data = node.vector_data;
+                entry.canvasVectorMetas.push_back(std::move(vb));
+            }
+            const float widthScale = (g.kind == GeomKind::Scale)
+                ? (0.5f * (static_cast<float>(g.dstW) / static_cast<float>(g.srcW) +
+                           static_cast<float>(g.dstH) / static_cast<float>(g.srcH)))
+                : 1.0f;
+            for (VectorPath& p : node.vector_data.paths) {
+                p.stroke_width = std::clamp(p.stroke_width * widthScale, 0.25f, 4096.0f);
+                for (VectorNode& vn : p.nodes) {
+                    mapPoint(g, vn.x, vn.y, vn.x, vn.y);
+                    mapPoint(g, vn.in_x, vn.in_y, vn.in_x, vn.in_y);
+                    mapPoint(g, vn.out_x, vn.out_y, vn.out_x, vn.out_y);
+                    vn.width = std::clamp(vn.width * widthScale, 0.25f, 4096.0f);
+                }
+            }
+        }
     }
     cfg_.canvas_w = static_cast<std::uint32_t>(g.dstW);
     cfg_.canvas_h = static_cast<std::uint32_t>(g.dstH);
     tilesX_ = static_cast<std::uint16_t>(newTx);
     tilesY_ = static_cast<std::uint16_t>(newTy);
+    for (const LayerState& node : layers_) {
+        if (node.isVector() && node.has_vector) {
+            rasterizeVectorLayerTiles(node.id, nullptr, nullptr, false);
+        }
+    }
 
     // Ce qui dépend des coordonnées de l'ancienne toile est remis à zéro (sélection, guides, humidité, source du clone).
     selection_ = SelectionDesc{};
     input_.setPerspectiveGuides(InputStage::PerspectiveGuides{});
     input_.setShapeGuide(InputStage::ShapeGuide{});
-    wetTiles_.fill({});
-    nextWetTile_ = 0;
-    pendingWetTiles_.clear();
+    syncGridSnapToInput();
+    clearWetTiles();
+    clearLiquifySession();
     cloneSource_ = CloneSourceRecord{};
+    cloneOffsetSet_ = false;
+    cloneOffsetX_ = 0.0f;
+    cloneOffsetY_ = 0.0f;
     gpuDirtyKeys_.clear();
     historyPreview_.reset();
 
@@ -646,6 +689,7 @@ int Engine::executeCanvasOp(const CanvasOpRecord& rec, bool recordUndo, bool upd
         }
         backend_->clearWetTiles();
         backend_->clearCloneSource();
+        backend_->clearCloneSourceTiles();
         uploadActiveLayerToBackend(true);
         syncBackendLayersAndComposites();
     }

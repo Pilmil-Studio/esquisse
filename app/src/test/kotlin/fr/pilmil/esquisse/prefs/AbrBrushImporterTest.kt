@@ -114,8 +114,8 @@ class AbrBrushImporterTest {
 
         val tip = AbrBrushImporter.parse(file, "a.abr").tips.single()
 
-        assertEquals(512, tip.mask.width)
-        assertEquals(128, tip.mask.height)
+        assertEquals(256, tip.mask.width)
+        assertEquals(64, tip.mask.height)
         assertEquals(1024, tip.sourceWidth)
         assertEquals(256, tip.sourceHeight)
         assertTrue(tip.mask.alpha.all { it == 128.toByte() })

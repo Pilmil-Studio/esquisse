@@ -1,0 +1,25 @@
+<resources>
+    <string name="ux_masques_title">图层蒙版</string>
+    <string name="ux_masques_add_reveal">添加蒙版（全部显示）</string>
+    <string name="ux_masques_add_hide">添加蒙版（全部隐藏）</string>
+    <string name="ux_masques_add_selection">从选区创建蒙版</string>
+    <string name="ux_masques_edit_pixels">编辑像素</string>
+    <string name="ux_masques_edit_mask">编辑蒙版</string>
+    <string name="ux_masques_enabled">启用蒙版</string>
+    <string name="ux_masques_invert">反相蒙版</string>
+    <string name="ux_masques_apply">应用蒙版</string>
+    <string name="ux_masques_apply_unavailable_group">请先拼合组，再应用其蒙版。</string>
+    <string name="ux_masques_merge_applies">合并时会应用蒙版。</string>
+    <string name="ux_masques_hint">黑色隐藏，白色显示。橡皮擦用于显示。</string>
+    <string name="ux_masques_thumb_mask">%1$s的蒙版</string>
+    <string name="ux_masques_state_editing">正在编辑</string>
+    <string name="ux_masques_state_off">已停用</string>
+    <string name="ux_masques_need_selection">请先选择一个区域，或选择其他蒙版类型。</string>
+    <string name="ux_masques_already">此项目已有蒙版。</string>
+    <string name="ux_masques_fb_added">已添加蒙版</string>
+    <string name="ux_masques_fb_inverted">已反相蒙版</string>
+    <string name="ux_masques_fb_enabled">已启用蒙版</string>
+    <string name="ux_masques_fb_disabled">已停用蒙版</string>
+    <string name="ux_masques_fb_applied">已将蒙版应用到像素</string>
+    <string name="ux_masques_fb_removed">已删除蒙版</string>
+</resources>

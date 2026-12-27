@@ -30,6 +30,7 @@ import fr.pilmil.esquisse.engine.BrushDynamics
 import fr.pilmil.esquisse.engine.BrushOverrides
 import fr.pilmil.esquisse.engine.BrushTipBitmap
 import fr.pilmil.esquisse.engine.CloneSourceMode
+import fr.pilmil.esquisse.engine.GridSnap
 import fr.pilmil.esquisse.engine.DeviceClass
 import fr.pilmil.esquisse.engine.DeviceClassifier
 import fr.pilmil.esquisse.engine.DeviceProfile
@@ -44,6 +45,7 @@ import fr.pilmil.esquisse.input.InteractionMode
 import fr.pilmil.esquisse.input.DisplayResampler
 import fr.pilmil.esquisse.input.TipPredictor
 import fr.pilmil.esquisse.input.MotionEventConverter
+import fr.pilmil.esquisse.prefs.BrushTipStore
 import fr.pilmil.esquisse.prefs.QuickGesture
 import fr.pilmil.esquisse.input.PointerTool
 import fr.pilmil.esquisse.input.PressureCurve
@@ -201,7 +203,49 @@ class EsquisseCanvasView(
     /** Non nul avec le tampon de clonage : l'appui long pose la source au lieu de prélever une couleur. */
     @Volatile var cloneSource: CloneSourceMode? = null
     var onCloneSourceSet: (rc: Int) -> Unit = {}
-    private val registeredTips = HashSet<Int>()
+
+    /** Dernière source acceptée par le moteur : point et réglage (thread GL). */
+    private var clonePoint: FloatArray? = null
+    private var cloneMode = CloneSourceMode(CloneSourceMode.ACTIVE_LAYER, aligned = true)
+
+    /** Pointes déjà données au moteur ; un identifiant libéré peut resservir pour une autre pointe. */
+    private val registeredTips = HashMap<Int, BrushTipBitmap>()
+
+    /** Aimantation à la grille, renvoyée au moteur après chaque initialisation. */
+    @Volatile
+    var gridSnap: GridSnap = GridSnap()
+        private set
+
+    fun applyGridSnap(snap: GridSnap) {
+        if (snap == gridSnap) return
+        gridSnap = snap
+        runOnEngine { it.setGridSnap(gridSnap) }
+    }
+
+    /** Change le calque ou le mode aligné (null : inchangé) sans reposer la source ; sans source posée, ne fait rien. */
+    fun reapplyCloneSource(layerId: Int? = null, aligned: Boolean? = null, onResult: (rc: Int) -> Unit = {}) {
+        runOnEngine { e ->
+            val p = clonePoint ?: return@runOnEngine
+            val rc = setCloneSource(e, p[0], p[1], CloneSourceMode(layerId ?: cloneMode.layerId, aligned ?: cloneMode.aligned))
+            post { onResult(rc) }
+        }
+    }
+
+    private fun setCloneSource(e: EsquisseEngine, x: Float, y: Float, mode: CloneSourceMode): Int {
+        val rc = e.cloneSetSource(x, y, mode.layerId, mode.aligned)
+        if (rc >= 0) {
+            clonePoint = floatArrayOf(x, y)
+            cloneMode = mode
+        }
+        return rc
+    }
+
+    fun clearCloneSource() {
+        runOnEngine { e ->
+            clonePoint = null
+            e.cloneClearSource()
+        }
+    }
     var eraserBrushType: Int = EsquisseConstants.BRUSH_ERASER
     var brushRadiusPx: Float = 16f
     var brushOpacity: Float = 0.95f
@@ -267,6 +311,9 @@ class EsquisseCanvasView(
      */
     @Volatile var drawBlocked: Boolean = false
     var onDrawBlocked: () -> Unit = {}
+
+    /** Trait refusé par le moteur au départ (estompe ou tampon sur un calque vectoriel) : rien n'est dessiné. */
+    var onStrokeRefused: () -> Unit = {}
     private var blockedStroke = false
 
     /** Dernier point touché, en pixels de la vue (pour situer les retours visuels, ex. QuickShape validé). */
@@ -624,7 +671,7 @@ class EsquisseCanvasView(
                 val clone = cloneSource
                 if (clone != null) {
                     runOnEngine { e ->
-                        val rc = e.cloneSetSource(c.x, c.y, clone.layerId, clone.aligned)
+                        val rc = setCloneSource(e, c.x, c.y, clone)
                         post { onCloneSourceSet(rc) }
                     }
                     return
@@ -866,6 +913,7 @@ class EsquisseCanvasView(
         engine.bindGlThread()
         if (!docOpened) {
             val t = System.nanoTime()
+            registerPersistedTips()
             if (engine.docOpen(documentDir) == EsquisseConstants.ES_OK) {
                 docOpened = true
             }
@@ -876,11 +924,30 @@ class EsquisseCanvasView(
             applyPerfProfile()
             if (engine.glInit() == EsquisseConstants.ES_OK) {
                 glInitialized = true
+                engine.setGridSnap(gridSnap)
                 engineSetup?.invoke(engine)
                 // Après glInit : la reprise éventuelle de traits du journal est faite.
                 refreshHistoryState()
             }
             logOpen("es_gl_init terminé en %.0f ms".format((System.nanoTime() - t) / 1e6))
+        }
+    }
+
+    /**
+     * Donne au moteur les pointes images enregistrées : la reprise du journal (docOpen puis glInit), la frise et le
+     * retrait sélectif refont les traits avec leur pointe d'origine.
+     */
+    private fun registerPersistedTips() {
+        val dir = File(context.filesDir, "brush-tips")
+        val store = BrushTipStore(dir)
+        dir.listFiles { f -> f.extension == "tip" }.orEmpty()
+            .mapNotNull { it.nameWithoutExtension.toIntOrNull() }
+            .forEach { id -> store.load(id)?.let(::registerTip) }
+    }
+
+    private fun registerTip(tip: BrushTipBitmap) {
+        if (registeredTips[tip.id] !== tip && engine.brushTipRegister(tip.id, tip.alpha, tip.width, tip.height) >= 0) {
+            registeredTips[tip.id] = tip
         }
     }
 
@@ -1168,12 +1235,8 @@ class EsquisseCanvasView(
     private fun beginStrokeOnEngine(batch: StrokeRenderBatch) {
         val overrides = batch.brushOverrides
         val dynamics = batch.brushDynamics
-        if (dynamics != null) {
-            batch.brushTip?.let { tip ->
-                if (tip.id !in registeredTips && engine.brushTipRegister(tip.id, tip.alpha, tip.width, tip.height) >= 0) {
-                    registeredTips.add(tip.id)
-                }
-            }
+        val rc = if (dynamics != null) {
+            batch.brushTip?.let(::registerTip)
             engine.strokeBeginDynamics(
                 brush = batch.brush,
                 baseRadius = batch.baseRadius,
@@ -1225,6 +1288,7 @@ class EsquisseCanvasView(
                 orientation = batch.firstOrientation,
             )
         }
+        if (rc == EsquisseConstants.ES_ERR_UNSUPPORTED) post { onStrokeRefused() }
     }
 
     /** Vide toute la file de commandes, dans l'ordre. Renvoie true si un trait a été terminé. */
@@ -1465,7 +1529,41 @@ class EsquisseCanvasView(
         }
     }
 
+    /** État du curseur de survol stylet (`ACTION_HOVER_*`), observé uniquement en phase Draw. */
+    val hoverCursorState = fr.pilmil.esquisse.input.HoverCursorState()
+    var hoverCursorEnabled: Boolean = true
+        set(value) {
+            field = value
+            if (!value) hoverCursorState.hide()
+        }
+
+    override fun onHoverEvent(event: MotionEvent): Boolean {
+        if (!hoverCursorEnabled) {
+            hoverCursorState.hide()
+            return super.onHoverEvent(event)
+        }
+        val toolType = event.getToolType(0)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_HOVER_ENTER,
+            MotionEvent.ACTION_HOVER_MOVE,
+            -> {
+                hoverCursorState.update(
+                    x = event.x,
+                    y = event.y,
+                    toolType = toolType,
+                    tilt = MotionEventConverter.sanitizeAngle(event.getAxisValue(MotionEvent.AXIS_TILT, 0)),
+                    orientation = MotionEventConverter.sanitizeAngle(event.getOrientation(0)),
+                )
+            }
+            MotionEvent.ACTION_HOVER_EXIT -> hoverCursorState.hide()
+        }
+        return super.onHoverEvent(event)
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            hoverCursorState.hide()
+        }
         val action = MotionEventConverter.toTouchAction(event, activePointerId) ?: return super.onTouchEvent(event)
         InputProbe.onTouch(event, display)
         observeQuickGesture(event)
@@ -1684,6 +1782,26 @@ class EsquisseCanvasView(
         hasUserTransform = true
         onTransformChanged(fitted)
         requestMulti("L1028")
+    }
+
+    /** Zoome autour du centre de la vue (raccourcis clavier +/-). */
+    fun scaleViewBy(factor: Float) {
+        if (width <= 0 || height <= 0 || !factor.isFinite() || factor <= 0f) return
+        val cur = activeTransform
+        val cx = width * 0.5f
+        val cy = height * 0.5f
+        val nextZoom = (cur.zoom * factor).coerceIn(ViewTransform.MIN_ZOOM, ViewTransform.MAX_ZOOM)
+        val ratio = nextZoom / cur.zoom.coerceAtLeast(1e-4f)
+        val next = cur.copy(
+            zoom = nextZoom,
+            panX = cx - (cx - cur.panX) * ratio,
+            panY = cy - (cy - cur.panY) * ratio,
+        ).clamped()
+        activeTransform = next
+        arbiter.transform = next
+        hasUserTransform = true
+        onTransformChanged(next)
+        requestMulti("scaleViewBy")
     }
 
     fun onHostStart() {

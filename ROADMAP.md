@@ -204,16 +204,16 @@ Pour chaque changement moteur, vérifier les anciens feuillets, l’annulation, 
 ### Groupes de calques — Composition en direct
 
 - [x] Dossiers de rangement avec visibilité par feuillet et création d’un calque composite ponctuel dont on peut choisir l’opacité et le mode de fusion. [PR #27](https://github.com/Pilmil-Studio/esquisse/pull/27) · [PR #36](https://github.com/Pilmil-Studio/esquisse/pull/36) · [PR #40](https://github.com/Pilmil-Studio/esquisse/pull/40)
-- [ ] Livrer les groupes imbriqués dès la première version dans le moteur, le format natif et le journal. Gérer les membres contigus, la conversion des dossiers, le déplacement et la dissolution en une étape annulable.
-- [ ] Composer les membres dans un tampon temporaire par tuile, puis appliquer l’opacité et le mode de fusion au rendu du groupe. Définir le mode *Transmettre* et les règles d’écrêtage aux frontières. Partager le calcul entre rendu actif, vignettes et exports. [Spécification des calques](specs/evolutions/09-calques-complets.md)
-- [ ] Conserver la hiérarchie à l’import et à l’export ORA et PSD après avoir stabilisé la composition.
+- [x] Livrer les groupes imbriqués dès la première version dans le moteur, le format natif et le journal. Gérer les membres contigus, la conversion des dossiers, le déplacement et la dissolution en une étape annulable.
+- [x] Composer les membres dans un tampon temporaire par tuile, puis appliquer l’opacité et le mode de fusion au rendu du groupe. Définir le mode *Transmettre* et les règles d’écrêtage aux frontières. Partager le calcul entre rendu actif, vignettes et exports. [Spécification des calques](specs/evolutions/09-calques-complets.md)
+- [x] Conserver la hiérarchie à l’import et à l’export ORA et PSD après avoir stabilisé la composition.
 
 ### Masques de fusion — Lots de réalisation
 
 - [x] Créer et remplacer un masque alpha depuis une sélection, retirer le masque, enregistrer l’opération dans le journal et l’appliquer au rendu et aux exports. [PR #34](https://github.com/Pilmil-Studio/esquisse/pull/34)
-- [ ] Afficher une vignette distincte et une cible d’édition du masque. Peindre pour masquer ou révéler, désactiver et réactiver avec annulation.
-- [ ] Fixer le comportement lors de la duplication, de la fusion et de la transformation d’un calque masqué. Maintenir l’aperçu correct pendant le trait, y compris avec opacité de groupe, modes de fusion et écrêtage.
-- [ ] Préserver le canal de masque à l’aller-retour PSD et documenter le rendu appliqué aux calques exportés en OpenRaster.
+- [x] Afficher une vignette distincte et une cible d’édition du masque. Peindre pour masquer ou révéler, désactiver et réactiver avec annulation.
+- [x] Fixer le comportement lors de la duplication, de la fusion et de la transformation d’un calque masqué. Maintenir l’aperçu correct pendant le trait, y compris avec opacité de groupe, modes de fusion et écrêtage.
+- [x] Préserver le canal de masque à l’aller-retour PSD et documenter le rendu appliqué aux calques exportés en OpenRaster.
 - [ ] Comparer CPU/GLES avec opacité et écrêtage. Mesurer la mémoire d’un document 4096 × 4096 avec masquage partiel et comparer la latence du trait et de l’édition du masque sur la SM-T510. [Issue #29](https://github.com/Pilmil-Studio/esquisse/issues/29)
 
 ### Mélange humide
@@ -234,12 +234,33 @@ Pour chaque changement moteur, vérifier les anciens feuillets, l’annulation, 
 - Reste à développer : les quatre chantiers ci-dessous (séparation Carnet/Atelier, profil matériel exigeant, bibliothèque de brosses étendue, comparaison de teintes et remplissage au lasso) et la toile iOS des lots 2 et 3 (module `:shared` posé, non vérifié sur macOS).
 - Stress des nouvelles fonctions : 3 séries de 500 opérations passent ; la série 36 d'un essai de 200 séries diverge de 3 niveaux sur un pixel après une réouverture brutale, cause non identifiée.
 
+### État au 25 déc. 2026 — Évaluation « niveau pro » (1.3.1+)
+
+Sur le périmètre fonctionnel d'illustration 2D hors ligne, le socle livré couvre l'essentiel d'une application avancée : moteur OpenGL ES par tuiles `256×256` sous budget mémoire (190,4 Mio PSS mesurés sur SM-T510), groupes imbriqués, masques 8 bits, modes de fusion W3C, calques de réglage et retouches (courbes, balance, carte de dégradé, TSL, flous, netteté, clonage multi-calques, Fluidité avec session et reconstruction, déformations), éditeur `.esqbrush` + pointes ABR + mélange humide persistant, perspective 1–3 points, texte ré-éditable avec polices locales `.ttf`/`.otf`, animation avec pelure d'oignon et timelapse MP4, import/export `.ora`/`.psd`/PDF multipage, frise d'historique non linéaire avec variantes, palette flottante ambidextre, thème sombre Studio sans Force Dark, 14 langues complètes et adaptation téléphone (`screenWidthDp < 600`).
+
+Reste à valider pour atteindre le niveau pro en usage réel :
+
+- [ ] **Validation terrain du trait et de l'ergonomie.** Mesurer la latence et la régularité du trait au doigt sur la tablette témoin (SM-T510), éprouver les stylets actifs (S-Pen, USI, EMR, Apple Pencil), dérouler TalkBack et mener les essais utilisateurs P1 à P4.
+- [x] **Fiabilité sous contrainte.** Divergence de la série 36 résolue par l'unification et la persistance atomique de `wetTiles_` dans `state.bin`, `UndoEntry::canvasTextMetas`, le rejeu `executeLiquify` (`recordUndo = true`) et le registre des pointes bitmap transmis aux rejeux ; l'essai complet de **200 séries** (`100 000` opérations, `4 862` comparaisons, `1 202` checkpoints, `215` réouvertures propres, `195` arrêts brutaux, pic mémoire `72 Mo`) passe avec **0 divergence de pixel**.
+- [ ] **Finition Atelier et portage iPad.** Le code Android (séparation Carnet/Atelier, profils matériels réactifs, familles de brosses, comparaison de teintes, lasso remplir/effacer, mode téléphone, 14 langues) et le socle iOS/Metal/KMP sont livrés sur la branche d'intégration ; restent la validation complète sur `macos-15` (Metal XCTests, compilation Swift/KMP) et les essais sur iPad réel.
+
 ### Séparation Carnet / Atelier et profils matériels
 
-- [ ] **Séparer plus nettement les espaces Carnet et Atelier.** Maintenir le mode *Carnet* centré sur le croquis rapide, la légèreté (tablettes 2 Go de RAM, `armeabi-v7a`) et un encombrement minimal, et structurer le mode *Atelier* comme un espace d'illustration avancé à part entière (panneaux dédiés, réglages contextuels d'outil, passage fluide sans perte d'état ni de cadrage).
-- [ ] **Adapter automatiquement le mode Atelier aux tablettes exigeantes.** Exploiter le profil matériel détecté au démarrage (6–12 Go+ de RAM, stylet actif, écran haute fréquence) pour augmenter le budget de cache en mémoire, le nombre de calques conseillés, les formats de toile haute définition et la cadence d'aperçu au trait, tout en conservant le même socle hors-ligne.
-- [ ] **Proposer une bibliothèque de brosses étendue en mode Atelier.** Conserver un jeu essentiel léger par défaut en *Carnet* et sur matériel modeste, et ouvrir en *Atelier* une collection enrichie par familles (croquis/fusain, encrage, aquarelle/gouache, textures/tampons) accompagnée d'un studio de dynamique complet (courbes pression/vitesse/inclinaison, variation TSL au trait, bruit de contour, double pointe).
-- [ ] **Compléter les gestes rapides de couleur et de remplissage.** Ajouter au sélecteur de couleur une comparaison directe entre la teinte précédente et la teinte active avec mémoire rapide des nuances récentes, ainsi qu'un outil lasso permettant d'entourer une zone pour la remplir ou l'effacer en un geste.
+- [x] **Séparer plus nettement les espaces Carnet et Atelier.** Frontière pilotée par `WorkspaceFeature` (outils existants conservés dans `ToolsMenu` côté *Carnet*, entrée non bloquante « Nouvelle illustration (Atelier) » en galerie, préservation de la brosse et nettoyage de sélection/clonage/motif dans `onExitAtelier()`).
+- [x] **Adapter automatiquement le mode Atelier aux tablettes exigeantes.** Flux réactifs `DeviceProfile.resolvedClassFlow`, `sessionCapacityFlow`, `MemoryBudget.sessionBudgetFlow` et `SheetOps.capabilitiesFlow()` collectés dans l'interface, avec bloc « Profil matériel » dans les réglages et « À propos ».
+- [x] **Proposer une bibliothèque de brosses étendue en mode Atelier.** Sections `BrushCatalog.familySections` (croquis/fusain, encrage, aquarelle/gouache, textures/tampons) et studio de dynamique (courbes pression/vitesse/inclinaison, variation TSL, bruit de contour, double pointe), avec import en lot `.esqbrush`/`.abr`/`.gbr`/PNG via `OpenMultipleDocuments()`.
+- [x] **Compléter les gestes rapides de couleur et de remplissage.** Comparaison directe entre teinte précédente et teinte active avec mémoire des nuances récentes dans `ColorPopover`, et actions de remplissage et d'effacement au lasso en Atelier (avec garde `exactContour` pour la baguette magique).
+
+### Pistes produit, optimisation et communauté (post-1.3.1)
+
+- [ ] **Mode téléphone Android dédié (`screenWidthDp < 600`).** Chrome visuel affiné (`32–36.dp`) avec cibles `48.dp`, barre basse au pouce en *Carnet* portrait, curseurs taille/opacité escamotables, panneaux *Atelier* en feuille basse (40–55 % de hauteur) et auto-masquage pendant le trait livrés côté code ; reste à valider en usage réel sur smartphone. Garder l'iPad avant l'iPhone en phase 7.
+- [ ] **Import de brosses en lot et packs autonomes.** `OpenMultipleDocuments()` est livré côté code ; restent l'extraction multi-brosses complète des `.abr` complexes et un format `.esqpack` autonome (`.esqbrush` + pointes PNG embarquées).
+- [ ] **Inspirations ciblées d'Infinite Painter.** Évaluer les formes géométriques ré-éditables par poignées après tracé et des guides spécialisés (rapporteur, guides courbes) ; l'aperçu de motif sans raccord par axe est déjà intégré.
+- [ ] **Authenticité et preuve de création humaine hors ligne.** Esquisse garantit déjà l'absence d'IA générative, de traceur et de permission `INTERNET`, avec journal de commandes rejouable et timelapse MP4. La spécification est posée dans `specs/evolutions/20-authenticite-cryptographique.md` (PR brouillon [#91](https://github.com/Pilmil-Studio/esquisse/pull/91)). Arbitrage produit : mécanisme silencieux à la création, exposé uniquement en option discrète (« Exporter la preuve »), à implémenter après la validation du trait sur tablette, l'ergonomie Carnet/Atelier, l'adaptation téléphone et les brosses.
+- [ ] **Optimisations latence et fluidité (expérimentation A/B `mesure`).** Évaluer le LOD dynamique pendant `ACTION_MOVE` (consolidation pleine qualité au lever), les mipmaps/atlas GPU pré-calculés pour les pointes et la calibration tactile guidée en 10 secondes (filtre 1€ et pression simulée).
+- [ ] **Optimisations mémoire et stockage (expérimentation A/B `mesure`).** Évaluer l'élision des tuiles uniformes (descripteur 32 bits sans buffer 256 Ko), la compression LZ4 à chaud des calques inactifs et l'historique hybride (journal léger + instantanés périodiques).
+- [ ] **Fonctions différenciantes à coût réduit.** Étudier la comparaison en pelure d'oignon entre variantes ou étapes de frise, et le timelapse incrémental par tuiles sales lors de l'export MP4.
+- [ ] **Oracle CI de parité CPU / GLES / Metal.** Étendre les tests de parité existants (CPU/GLES Mesa et CPU/Metal XCTest) vers une comparaison automatisée de scènes de stress pixel à pixel à seuil strict.
 
 ---
 

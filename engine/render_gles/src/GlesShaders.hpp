@@ -3,28 +3,12 @@
 
 namespace esquisse::gles_shaders {
 
-inline constexpr const char* kStampWetVert = R"(#version 300 es
-precision highp float;
+// Un shader est une suite de morceaux terminée par nullptr, donnée telle quelle à glShaderSource (le premier commence
+// par la ligne #version). Morceaux communs ci-dessous. Les blocs sous ESQ_EXTENDED n'existent que dans la
+// variante « dynamique étendue » (pointe image, seconde pointe, bruit de contour), compilée à la première brosse qui
+// s'en sert : le programme du trait courant n'en porte aucun coût.
 
-layout(location = 0) in vec2 aPos;
-layout(location = 1) in vec4 aDab; // x, y, radius, flow
-layout(location = 3) in uint aTipShape;
-layout(location = 2) in vec2 aShape; // angle du grand axe, aspect (petit axe / grand axe)
-layout(location = 4) in vec3 aJitter; // Dab::colourJitter (int8 normalisé : octet / 127, dans [-1, 1])
-
-uniform vec2 uCanvasSize;
-uniform int uJitterOn;       // 0 = pas de gigue de couleur : le calcul de teinte est sauté
-uniform vec3 uBaseColour;    // couleur du trait (RVB 0..1)
-uniform vec3 uJitterAmp;     // amplitudes teinte / saturation / luminosité, bornées à [0, 1]
-
-out vec2 vLocal;
-out vec2 vCanvasPos;
-out float vRadius;
-out float vFlow;
-flat out highp int vTipShape;
-flat out vec3 vColour; // couleur du tampon après gigue (passe couleur de stampWet)
-out vec3 vFrame; // cos(angle), sin(angle), 1 / aspect ; 0 = tampon rond
-
+inline constexpr const char* kGlslShiftColour = R"(
 // Même conversion que StrokeBuilder::shiftColour (TSL), y compris l'arrondi à l'octet.
 vec3 shiftColour(vec3 rgb, vec3 amp, vec3 rnd) {
     float maxC = max(rgb.r, max(rgb.g, rgb.b));
@@ -63,7 +47,231 @@ vec3 shiftColour(vec3 rgb, vec3 amp, vec3 rnd) {
     else { o = vec3(c, 0.0, x); }
     return floor(clamp(o + m, 0.0, 1.0) * 255.0 + 0.5) / 255.0;
 }
+)";
 
+// Indice du tampon dans le trait (bruit de contour) et repère de la pointe, toujours rempli même pour un tampon rond.
+inline constexpr const char* kGlslDabIndexVert = R"(
+#ifdef ESQ_EXTENDED
+layout(location = 5) in highp uint aDabIndex;
+uniform highp uint uSeed16;       // 16 bits bas de la graine du trait
+flat out vec3 vTipFrame;          // cos(angle), sin(angle), 1 / aspect
+flat out float vNoisePhase;
+
+void emitDabDynamics(vec2 shape) {
+    vTipFrame = vec3(cos(shape.x), sin(shape.x), (shape.y < 1.0) ? 1.0 / max(shape.y, 0.05) : 1.0);
+    vNoisePhase = float((uSeed16 ^ aDabIndex) & 0xFFFFu) * 0.001;
+}
+#endif
+)";
+
+// Mêmes formules que pixel_math::dabCoverage et pixel_math::dabDistance.
+inline constexpr const char* kGlslDabCoverage = R"(
+float dabCoverage(float dist, float radius, float hardness) {
+    if (radius <= 0.0 || dist >= radius) {
+        return 0.0;
+    }
+    float h = clamp(hardness, 0.0, 1.0);
+    float innerR = radius * h;
+    if (dist <= innerR) {
+        return 1.0;
+    }
+    float span = radius - innerR;
+    if (span <= 0.0) {
+        return 1.0;
+    }
+    float t = clamp((dist - innerR) / span, 0.0, 1.0);
+    return 1.0 - (t * t * (3.0 - 2.0 * t));
+}
+
+// frame : cos(angle), sin(angle), 1 / aspect ; frame.z = 0 : tampon rond.
+float dabDistance(int shape, vec3 frame, float radius, vec2 p) {
+    float dist = length(p);
+    if (frame.z > 0.0) {
+        float u = p.x * frame.x + p.y * frame.y;
+        float v = (-p.x * frame.y + p.y * frame.x) * frame.z;
+        dist = length(vec2(u, v));
+        if (shape == 1) {
+            float r = max(radius, 0.5);
+            float stripe = 0.5 + 0.5 * sin((v / r) * 20.0);
+            dist = max(abs(u), abs(v)) + stripe * r * 0.25;
+        } else if (shape == 2) {
+            dist = max(abs(u), abs(v)) * 0.85 + dist * 0.15;
+        } else if (shape == 3) {
+            float grain = 0.5 + 0.5 * sin(u * 1.7) * cos(v * 2.3);
+            dist += grain * max(radius, 0.5) * 0.30;
+        }
+    }
+    return dist;
+}
+)";
+
+// Couverture complète d'un tampon : mêmes étapes et même ordre que CpuRenderBackend::computeDabCoverage.
+inline constexpr const char* kGlslDabDynamics = R"(
+#ifdef ESQ_EXTENDED
+uniform float uContourNoise;
+uniform int uHasTip;
+uniform sampler2D uTipTex;        // alpha de la pointe, R8, 256×256 au plus
+uniform int uDualShape;           // < 0 : pas de seconde pointe
+uniform float uDualScale;
+uniform float uDualStrength;
+flat in vec3 vTipFrame;
+flat in float vNoisePhase;
+#endif
+
+float fullCoverage(int shape, vec3 frame, float radius, float hardness, vec2 p) {
+    float dist = dabDistance(shape, frame, radius, p);
+#ifdef ESQ_EXTENDED
+    if (uContourNoise > 0.0) {
+        float theta = (p.x == 0.0 && p.y == 0.0) ? 0.0 : atan(p.y, p.x);   // atan(0, 0) est indéfini en GLSL
+        float n = 0.5 + 0.5 * sin(theta * 7.0 + vNoisePhase) * cos(theta * 13.0 - vNoisePhase * 1.7);
+        dist += uContourNoise * radius * 0.25 * n;
+    }
+#endif
+    float cov = dabCoverage(dist, radius, hardness);
+#ifdef ESQ_EXTENDED
+    if (cov <= 0.0) {
+        return 0.0;
+    }
+    if (uHasTip != 0) {
+        vec2 q = vec2(p.x * vTipFrame.x + p.y * vTipFrame.y,
+                      (-p.x * vTipFrame.y + p.y * vTipFrame.x) * vTipFrame.z) / radius;
+        if (abs(q.x) > 1.0 || abs(q.y) > 1.0) {
+            return 0.0;
+        }
+        vec2 sz = vec2(textureSize(uTipTex, 0));
+        cov *= textureLod(uTipTex, ((q * 0.5 + 0.5) * (sz - 1.0) + 0.5) / sz, 0.0).r;
+    }
+    if (uDualShape >= 0) {
+        float r2 = max(0.5, radius * uDualScale);
+        float dualCov = dabCoverage(dabDistance(uDualShape, vTipFrame, r2, p), r2, hardness);
+        cov *= (1.0 - uDualStrength) + uDualStrength * dualCov;
+    }
+#endif
+    return cov;
+}
+)";
+
+// Clonage : pixel source = centre du pixel de toile + décalage, sans interpolation ; replié sur un axe raccordé, 0 hors
+// toile sinon (comme CpuRenderBackend::sampleClonePixel).
+inline constexpr const char* kGlslCloneFetch = R"(
+uniform sampler2D uCloneTex;
+uniform vec2 uCloneOffset;
+uniform ivec2 uCloneWrap;
+
+float cloneWrapAxis(float v, float size) {
+    v -= size * floor(v / size);
+    // La division GPU n'est pas exacte : ramener un résultat tombé sur une borne.
+    return (v >= size) ? v - size : ((v < 0.0) ? v + size : v);
+}
+
+vec4 cloneAt(vec2 pixelCentre) {
+    vec2 sz = vec2(textureSize(uCloneTex, 0));
+    vec2 p = floor(pixelCentre + uCloneOffset);
+    if (uCloneWrap.x != 0) {
+        p.x = cloneWrapAxis(p.x, sz.x);
+    }
+    if (uCloneWrap.y != 0) {
+        p.y = cloneWrapAxis(p.y, sz.y);
+    }
+    if (p.x < 0.0 || p.y < 0.0 || p.x >= sz.x || p.y >= sz.y) {
+        return vec4(0.0);
+    }
+    return texelFetch(uCloneTex, ivec2(p), 0);
+}
+)";
+
+inline constexpr const char* kGlslApplyWet = R"(
+uniform vec3 uStrokeColor;
+uniform float uStrokeOpacity;
+uniform int uStrokeErase;
+uniform int uStrokeAlphaLock;
+uniform int uStrokePigment;
+uniform int uStrokeSource;     // 0 : couleur unie ; 1 : gigue de couleur (uWetColTex) ; 2 : clonage (uCloneTex)
+uniform sampler2D uWetColTex;  // voir kCommitWetFrag
+
+// Trait en cours sur le calque actif, au point de toile c : couleur unie, gigue de couleur ou clonage.
+vec4 applyWetToActive(vec4 act, float w, vec2 c) {
+    float wa = clamp(w * uStrokeOpacity, 0.0, 1.0);
+    if (wa <= 0.0) {
+        return act;
+    }
+    if (uStrokeErase != 0) {
+        if (uStrokeAlphaLock != 0) {
+            return act;
+        }
+        return act * (1.0 - wa);
+    }
+    if (uStrokeSource == 2) {
+        vec4 src = cloneAt(floor(c) + 0.5) * wa;
+        if (uStrokeAlphaLock != 0) {
+            return vec4(src.rgb * act.a + act.rgb * (1.0 - src.a), act.a);
+        }
+        return src + act * (1.0 - src.a);
+    }
+    vec3 strokeCol = uStrokeColor;
+    if (uStrokeSource == 1) {
+        vec4 p = texelFetch(uWetColTex, clamp(ivec2(floor(c)), ivec2(0), textureSize(uWetColTex, 0) - 1), 0);
+        if (p.a > 0.0) {
+            strokeCol = clamp(p.rgb / p.a, 0.0, 1.0);
+        }
+    }
+    if (uStrokePigment != 0) {
+        if (act.a <= 0.0) {
+            if (uStrokeAlphaLock != 0) {
+                return act;
+            }
+            return vec4(strokeCol * wa, wa);
+        }
+        // Le dessous est quantifié en 8 bits prémultipliés : sa couleur dé-prémultipliée n'est connue qu'à
+        // 0,75/(255*alpha) près. Si elle est dans ce bruit de la couleur du trait, c'est la même couleur : on la
+        // recale dessus, sinon le liseré à faible alpha se fige quand le trait repasse (cf. PixelMath.hpp).
+        float snapE = 0.75 / (255.0 * act.a);
+        vec3 dstRaw = clamp(act.rgb / act.a, 0.0, 1.0);
+        vec3 dstSrgb = mix(dstRaw, strokeCol, vec3(lessThanEqual(abs(dstRaw - strokeCol), vec3(snapE))));
+        vec3 rd = clamp(pow(dstSrgb, vec3(2.2)), vec3(0.001), vec3(1.0));
+        vec3 rs = clamp(pow(clamp(strokeCol, 0.0, 1.0), vec3(2.2)), vec3(0.001), vec3(1.0));
+        vec3 ksd = (1.0 - rd) * (1.0 - rd) / (2.0 * rd);
+        vec3 kss = (1.0 - rs) * (1.0 - rs) / (2.0 * rs);
+        vec3 ks = mix(ksd, kss, wa);
+        vec3 rLin = clamp(1.0 / (1.0 + ks + sqrt(ks * ks + 2.0 * ks)), 0.0, 1.0);
+        vec3 rSrgb = pow(rLin, vec3(1.0 / 2.2));
+        float outA = (uStrokeAlphaLock != 0) ? act.a : (act.a + wa * (1.0 - act.a));
+        return vec4(rSrgb * outA, outA);
+    }
+    vec3 srgb = strokeCol * wa;
+    if (uStrokeAlphaLock != 0) {
+        if (act.a <= 0.0) {
+            return act;
+        }
+        return vec4(srgb * act.a + act.rgb * (1.0 - wa), act.a);
+    }
+    return vec4(srgb, wa) + act * (1.0 - wa);
+}
+)";
+
+inline constexpr const char* kStampWetVert[] = {R"(#version 300 es
+precision highp float;
+
+layout(location = 0) in vec2 aPos;
+layout(location = 1) in vec4 aDab; // x, y, radius, flow
+layout(location = 3) in uint aTipShape;
+layout(location = 2) in vec2 aShape; // angle du grand axe, aspect (petit axe / grand axe)
+layout(location = 4) in vec3 aJitter; // Dab::colourJitter (int8 normalisé : octet / 127, dans [-1, 1])
+
+uniform vec2 uCanvasSize;
+uniform int uJitterOn;       // 0 = pas de gigue de couleur : le calcul de teinte est sauté
+uniform vec3 uBaseColour;    // couleur du trait (RVB 0..1)
+uniform vec3 uJitterAmp;     // amplitudes teinte / saturation / luminosité, bornées à [0, 1]
+
+out vec2 vLocal;
+out vec2 vCanvasPos;
+out float vRadius;
+out float vFlow;
+flat out highp int vTipShape;
+flat out vec3 vColour; // couleur du tampon après gigue (passe couleur de stampWet)
+out vec3 vFrame; // cos(angle), sin(angle), 1 / aspect ; 0 = tampon rond
+
+)", kGlslShiftColour, kGlslDabIndexVert, R"(
 void main() {
     vTipShape = int(aTipShape);
     vColour = (uJitterOn != 0) ? shiftColour(uBaseColour, uJitterAmp, aJitter) : uBaseColour;
@@ -76,6 +284,9 @@ void main() {
         vRadius = 0.0;
         vFlow = 0.0;
         vFrame = vec3(0.0);
+#ifdef ESQ_EXTENDED
+        emitDabDynamics(aShape);
+#endif
         return;
     }
     float padR = ((vTipShape == 1 || vTipShape == 2) ? r * 1.414214 : r) + 0.5;
@@ -87,11 +298,14 @@ void main() {
     vCanvasPos = pos;
     vRadius = r;
     vFlow = flow;
+#ifdef ESQ_EXTENDED
+    emitDabDynamics(aShape);
+#endif
     vFrame = (aShape.y < 1.0 || vTipShape != 0) ? vec3(cos(aShape.x), sin(aShape.x), 1.0 / max(aShape.y, 0.05)) : vec3(0.0);
 }
-)";
+)", nullptr};
 
-inline constexpr const char* kStampWetFrag = R"(#version 300 es
+inline constexpr const char* kStampWetFrag[] = {R"(#version 300 es
 precision highp float;
 precision highp sampler2D;
 
@@ -110,42 +324,9 @@ in vec3 vFrame;
 
 out vec4 fragColor;
 
-float dabCoverage(float dist, float radius, float hardness) {
-    if (radius <= 0.0 || dist >= radius) {
-        return 0.0;
-    }
-    float h = clamp(hardness, 0.0, 1.0);
-    float innerR = radius * h;
-    if (dist <= innerR) {
-        return 1.0;
-    }
-    float span = radius - innerR;
-    if (span <= 0.0) {
-        return 1.0;
-    }
-    float t = clamp((dist - innerR) / span, 0.0, 1.0);
-    return 1.0 - (t * t * (3.0 - 2.0 * t));
-}
-
+)", kGlslDabCoverage, kGlslDabDynamics, R"(
 void main() {
-    float dist = length(vLocal);
-    if (vFrame.z > 0.0) {
-        float u = vLocal.x * vFrame.x + vLocal.y * vFrame.y;
-        float v = (-vLocal.x * vFrame.y + vLocal.y * vFrame.x) * vFrame.z;
-        dist = length(vec2(u, v));
-        // Mêmes profils que pixel_math::dabDistance.
-        if (vTipShape == 1) {
-            float r = max(vRadius, 0.5);
-            float stripe = 0.5 + 0.5 * sin((v / r) * 20.0);
-            dist = max(abs(u), abs(v)) + stripe * r * 0.25;
-        } else if (vTipShape == 2) {
-            dist = max(abs(u), abs(v)) * 0.85 + dist * 0.15;
-        } else if (vTipShape == 3) {
-            float grain = 0.5 + 0.5 * sin(u * 1.7) * cos(v * 2.3);
-            dist += grain * max(vRadius, 0.5) * 0.30;
-        }
-    }
-    float cov = dabCoverage(dist, vRadius, uHardness);
+    float cov = fullCoverage(vTipShape, vFrame, vRadius, uHardness, vLocal);
     if (cov <= 0.0) {
         discard;
     }
@@ -159,9 +340,9 @@ void main() {
     }
     fragColor = (uColourPass != 0) ? vec4(vColour * c, c) : vec4(c, 0.0, 0.0, 1.0);
 }
-)";
+)", nullptr};
 
-inline constexpr const char* kCanvasRectVert = R"(#version 300 es
+inline constexpr const char* kCanvasRectVert[] = {R"(#version 300 es
 precision highp float;
 
 layout(location = 0) in vec2 aPos;
@@ -178,9 +359,9 @@ void main() {
     gl_Position = vec4(ndc, 0.0, 1.0);
     vUv = uUvRect.xy + aPos * uUvRect.zw;
 }
-)";
+)", nullptr};
 
-inline constexpr const char* kCommitWetFrag = R"(#version 300 es
+inline constexpr const char* kCommitWetFrag[] = {R"(#version 300 es
 precision highp float;
 precision highp sampler2D;
 
@@ -192,14 +373,12 @@ uniform float uOpacity;
 uniform int uErase;
 uniform sampler2D uWetColTex;  // gigue de couleur : RVB prémultiplié par la couverture cumulée, couverture en A
 uniform int uHasWetCol;
-uniform int uClone;            // 1 : le trait reprend les pixels de l'instantané décalés de uCloneOffset
-uniform sampler2D uCloneTex;
-uniform vec2 uCloneOffset;
+uniform int uClone;            // 1 : le trait reprend les pixels de la source décalés de uCloneOffset
 
 in vec2 vUv;
 
 out vec4 fragColor;
-
+)", kGlslCloneFetch, R"(
 void main() {
     float w = texture(uWetTex, vUv).r;
     if (uHasSel != 0) {
@@ -212,11 +391,7 @@ void main() {
     if (uErase != 0) {
         fragColor = vec4(0.0, 0.0, 0.0, a);
     } else if (uClone != 0) {
-        // Pixel source = centre du pixel courant + décalage, sans interpolation ; 0 hors toile (comme le CPU).
-        ivec2 sp = ivec2(floor(gl_FragCoord.xy + uCloneOffset));
-        ivec2 sz = textureSize(uCloneTex, 0);
-        vec4 src = (sp.x < 0 || sp.y < 0 || sp.x >= sz.x || sp.y >= sz.y) ? vec4(0.0) : texelFetch(uCloneTex, sp, 0);
-        fragColor = src * a;
+        fragColor = cloneAt(gl_FragCoord.xy) * a;
     } else if (uHasWetCol != 0) {
         vec4 p = texture(uWetColTex, vUv);
         fragColor = vec4(clamp(p.rgb / max(p.a, 1e-4), 0.0, 1.0) * a, a);
@@ -224,9 +399,9 @@ void main() {
         fragColor = vec4(uColor * a, a);
     }
 }
-)";
+)", nullptr};
 
-inline constexpr const char* kCommitWetPigmentFrag = R"(#version 300 es
+inline constexpr const char* kCommitWetPigmentFrag[] = {R"(#version 300 es
 precision highp float;
 precision highp sampler2D;
 
@@ -281,9 +456,9 @@ void main() {
     float outA = (uAlphaLock != 0) ? d.a : (d.a + t * (1.0 - d.a));
     fragColor = vec4(rSrgb * outA, outA);
 }
-)";
+)", nullptr};
 
-inline constexpr const char* kCompositeNormalFrag = R"(#version 300 es
+inline constexpr const char* kCompositeNormalFrag[] = {R"(#version 300 es
 precision highp float;
 precision highp sampler2D;
 
@@ -304,9 +479,9 @@ void main() {
     }
     fragColor = s * uOpacity;
 }
-)";
+)", nullptr};
 
-inline constexpr const char* kCompositeBlendFrag = R"(#version 300 es
+inline constexpr const char* kCompositeBlendFrag[] = {R"(#version 300 es
 precision highp float;
 precision highp sampler2D;
 
@@ -430,9 +605,9 @@ void main() {
     float a = s.a + d.a - s.a * d.a;
     fragColor = vec4(clamp(rgb, 0.0, 1.0), clamp(a, 0.0, 1.0));
 }
-)";
+)", nullptr};
 
-inline constexpr const char* kFinalBeginFrag = R"(#version 300 es
+inline constexpr const char* kFinalBeginFrag[] = {R"(#version 300 es
 precision highp float;
 precision highp sampler2D;
 
@@ -442,11 +617,6 @@ uniform sampler2D uWetTex;
 uniform sampler2D uSelTex;     // couverture de sélection R8, pleine toile (peindre dans la sélection)
 uniform int uHasSel;
 uniform sampler2D uClipBaseTex;
-uniform vec3 uStrokeColor;
-uniform float uStrokeOpacity;
-uniform int uStrokeErase;
-uniform int uStrokeAlphaLock;
-uniform int uStrokePigment;
 uniform float uActiveOpacity;
 uniform int uActiveClipped;
 uniform int uHasClipBaseTex;
@@ -467,50 +637,7 @@ float wetAt(vec2 uv) {
     return w;
 }
 
-vec4 applyWetToActive(vec4 act, float w) {
-    float wa = clamp(w * uStrokeOpacity, 0.0, 1.0);
-    if (wa <= 0.0) {
-        return act;
-    }
-    if (uStrokeErase != 0) {
-        if (uStrokeAlphaLock != 0) {
-            return act;
-        }
-        return act * (1.0 - wa);
-    }
-    if (uStrokePigment != 0) {
-        if (act.a <= 0.0) {
-            if (uStrokeAlphaLock != 0) {
-                return act;
-            }
-            return vec4(uStrokeColor * wa, wa);
-        }
-        // Le dessous est quantifié en 8 bits prémultipliés : sa couleur dé-prémultipliée n'est connue qu'à
-        // 0,75/(255*alpha) près. Si elle est dans ce bruit de la couleur du trait, c'est la même couleur : on la
-        // recale dessus, sinon le liseré à faible alpha se fige quand le trait repasse (cf. PixelMath.hpp).
-        float snapE = 0.75 / (255.0 * act.a);
-        vec3 dstRaw = clamp(act.rgb / act.a, 0.0, 1.0);
-        vec3 dstSrgb = mix(dstRaw, uStrokeColor, vec3(lessThanEqual(abs(dstRaw - uStrokeColor), vec3(snapE))));
-        vec3 rd = clamp(pow(dstSrgb, vec3(2.2)), vec3(0.001), vec3(1.0));
-        vec3 rs = clamp(pow(clamp(uStrokeColor, 0.0, 1.0), vec3(2.2)), vec3(0.001), vec3(1.0));
-        vec3 ksd = (1.0 - rd) * (1.0 - rd) / (2.0 * rd);
-        vec3 kss = (1.0 - rs) * (1.0 - rs) / (2.0 * rs);
-        vec3 ks = mix(ksd, kss, wa);
-        vec3 rLin = clamp(1.0 / (1.0 + ks + sqrt(ks * ks + 2.0 * ks)), 0.0, 1.0);
-        vec3 rSrgb = pow(rLin, vec3(1.0 / 2.2));
-        float outA = (uStrokeAlphaLock != 0) ? act.a : (act.a + wa * (1.0 - act.a));
-        return vec4(rSrgb * outA, outA);
-    }
-    vec3 srgb = uStrokeColor * wa;
-    if (uStrokeAlphaLock != 0) {
-        if (act.a <= 0.0) {
-            return act;
-        }
-        return vec4(srgb * act.a + act.rgb * (1.0 - wa), act.a);
-    }
-    return vec4(srgb, wa) + act * (1.0 - wa);
-}
-
+)", kGlslCloneFetch, kGlslApplyWet, R"(
 void main() {
     if (uStage == 3) {
         fragColor = vec4(0.0);
@@ -521,7 +648,7 @@ void main() {
         return;
     }
     vec4 col = (uStage == 2) ? vec4(0.0) : texture(uBelowTex, vUv);
-    vec4 act = applyWetToActive(texture(uActiveTex, vUv), wetAt(vUv));
+    vec4 act = applyWetToActive(texture(uActiveTex, vUv), wetAt(vUv), vUv * vec2(textureSize(uActiveTex, 0)));
     if (uMaskTarget != 0) {
         act = texture(uMaskedLayerTex, vUv) * act.r;
     }
@@ -532,9 +659,9 @@ void main() {
     act *= uActiveOpacity;
     fragColor = act + col * (1.0 - act.a);
 }
-)";
+)", nullptr};
 
-inline constexpr const char* kStampDirectFrag = R"(#version 300 es
+inline constexpr const char* kStampDirectFrag[] = {R"(#version 300 es
 precision highp float;
 precision highp sampler2D;
 
@@ -545,7 +672,7 @@ uniform int uHasSel;
 uniform ivec2 uDstOrigin;
 uniform ivec2 uSrcOrigin;
 uniform ivec2 uSrcSize;
-uniform ivec2 uCanvasSizeI;
+uniform ivec2 uWrapShift;      // coordonnée brute − coordonnée de toile (axes raccordés), 0 sinon
 uniform vec2 uDabCenter;
 uniform float uRadius;
 uniform float uHardness;
@@ -555,31 +682,13 @@ uniform vec2 uDelta;
 uniform int uTipShape;
 uniform vec3 uFrame; // cos(angle), sin(angle), 1 / aspect ; 0 = tampon rond
 
-in vec2 vUv; // coordonnées de toile exactes
+in vec2 vUv; // coordonnées exactes, brutes sur un axe raccordé
 
 out vec4 fragColor;
 
-float dabCoverage(float dist, float radius, float hardness) {
-    if (radius <= 0.0 || dist >= radius) {
-        return 0.0;
-    }
-    float h = clamp(hardness, 0.0, 1.0);
-    float innerR = radius * h;
-    if (dist <= innerR) {
-        return 1.0;
-    }
-    float span = radius - innerR;
-    if (span <= 0.0) {
-        return 1.0;
-    }
-    float t = clamp((dist - innerR) / span, 0.0, 1.0);
-    return 1.0 - (t * t * (3.0 - 2.0 * t));
-}
-
+)", kGlslDabCoverage, R"(
+// La source copiée est déjà limitée à la toile sur les axes non raccordés : hors de la copie, transparent.
 vec4 sampleSrcPixel(ivec2 c) {
-    if (c.x < 0 || c.y < 0 || c.x >= uCanvasSizeI.x || c.y >= uCanvasSizeI.y) {
-        return vec4(0.0);
-    }
     ivec2 loc = c - uSrcOrigin;
     if (loc.x < 0 || loc.y < 0 || loc.x >= uSrcSize.x || loc.y >= uSrcSize.y) {
         return vec4(0.0);
@@ -591,27 +700,11 @@ void main() {
     ivec2 p = ivec2(floor(vUv));
     vec4 dst = texelFetch(uDstTex, p - uDstOrigin, 0);
     vec2 rel = (vec2(p) + 0.5) - uDabCenter;
-    float dist = length(rel);
-    if (uFrame.z > 0.0) {
-        float u = rel.x * uFrame.x + rel.y * uFrame.y;
-        float v = (-rel.x * uFrame.y + rel.y * uFrame.x) * uFrame.z;
-        dist = length(vec2(u, v));
-        // Mêmes profils que pixel_math::dabDistance.
-        if (uTipShape == 1) {
-            float r = max(uRadius, 0.5);
-            float stripe = 0.5 + 0.5 * sin((v / r) * 20.0);
-            dist = max(abs(u), abs(v)) + stripe * r * 0.25;
-        } else if (uTipShape == 2) {
-            dist = max(abs(u), abs(v)) * 0.85 + dist * 0.15;
-        } else if (uTipShape == 3) {
-            float grain = 0.5 + 0.5 * sin(u * 1.7) * cos(v * 2.3);
-            dist += grain * max(uRadius, 0.5) * 0.30;
-        }
-    }
+    float dist = dabDistance(uTipShape, uFrame, uRadius, rel);
     float cov = dabCoverage(dist, uRadius, uHardness);
     float k = clamp(cov * uFlow * uStrength, 0.0, 1.0);
     if (uHasSel != 0) {
-        k *= texelFetch(uSelTex, p, 0).r;
+        k *= texelFetch(uSelTex, p - uWrapShift, 0).r;
     }
     if (k <= 0.0) {
         fragColor = dst;
@@ -627,9 +720,9 @@ void main() {
     vec4 srcVal = mix(mix(s00, s10, frac.x), mix(s01, s11, frac.x), frac.y);
     fragColor = mix(dst, srcVal, k);
 }
-)";
+)", nullptr};
 
-inline constexpr const char* kPresentCanvasVert = R"(#version 300 es
+inline constexpr const char* kPresentCanvasVert[] = {R"(#version 300 es
 precision highp float;
 
 layout(location = 0) in vec2 aPos;
@@ -649,9 +742,9 @@ void main() {
     gl_Position = vec4(ndc, 0.0, 1.0);
     vUv = aPos;
 }
-)";
+)", nullptr};
 
-inline constexpr const char* kPresentCanvasFrag = R"(#version 300 es
+inline constexpr const char* kPresentCanvasFrag[] = {R"(#version 300 es
 precision highp float;
 precision highp sampler2D;
 
@@ -666,11 +759,6 @@ uniform sampler2D uClipBaseTex;
 uniform vec2 uCanvasSize;
 uniform vec3 uPaperColor;
 uniform float uPaperGrain;
-uniform vec3 uStrokeColor;
-uniform float uStrokeOpacity;
-uniform int uStrokeErase;
-uniform int uStrokeAlphaLock;
-uniform int uStrokePigment;
 uniform float uActiveOpacity;
 uniform int uActiveClipped;
 uniform int uHasClipBaseTex;
@@ -709,50 +797,7 @@ float wetAt(vec2 uv) {
     return w;
 }
 
-vec4 applyWetToActive(vec4 act, float w) {
-    float wa = clamp(w * uStrokeOpacity, 0.0, 1.0);
-    if (wa <= 0.0) {
-        return act;
-    }
-    if (uStrokeErase != 0) {
-        if (uStrokeAlphaLock != 0) {
-            return act;
-        }
-        return act * (1.0 - wa);
-    }
-    if (uStrokePigment != 0) {
-        if (act.a <= 0.0) {
-            if (uStrokeAlphaLock != 0) {
-                return act;
-            }
-            return vec4(uStrokeColor * wa, wa);
-        }
-        // Le dessous est quantifié en 8 bits prémultipliés : sa couleur dé-prémultipliée n'est connue qu'à
-        // 0,75/(255*alpha) près. Si elle est dans ce bruit de la couleur du trait, c'est la même couleur : on la
-        // recale dessus, sinon le liseré à faible alpha se fige quand le trait repasse (cf. PixelMath.hpp).
-        float snapE = 0.75 / (255.0 * act.a);
-        vec3 dstRaw = clamp(act.rgb / act.a, 0.0, 1.0);
-        vec3 dstSrgb = mix(dstRaw, uStrokeColor, vec3(lessThanEqual(abs(dstRaw - uStrokeColor), vec3(snapE))));
-        vec3 rd = clamp(pow(dstSrgb, vec3(2.2)), vec3(0.001), vec3(1.0));
-        vec3 rs = clamp(pow(clamp(uStrokeColor, 0.0, 1.0), vec3(2.2)), vec3(0.001), vec3(1.0));
-        vec3 ksd = (1.0 - rd) * (1.0 - rd) / (2.0 * rd);
-        vec3 kss = (1.0 - rs) * (1.0 - rs) / (2.0 * rs);
-        vec3 ks = mix(ksd, kss, wa);
-        vec3 rLin = clamp(1.0 / (1.0 + ks + sqrt(ks * ks + 2.0 * ks)), 0.0, 1.0);
-        vec3 rSrgb = pow(rLin, vec3(1.0 / 2.2));
-        float outA = (uStrokeAlphaLock != 0) ? act.a : (act.a + wa * (1.0 - act.a));
-        return vec4(rSrgb * outA, outA);
-    }
-    vec3 srgb = uStrokeColor * wa;
-    if (uStrokeAlphaLock != 0) {
-        if (act.a <= 0.0) {
-            return act;
-        }
-        return vec4(srgb * act.a + act.rgb * (1.0 - wa), act.a);
-    }
-    return vec4(srgb, wa) + act * (1.0 - wa);
-}
-
+)", kGlslCloneFetch, kGlslApplyWet, R"(
 vec4 liftFetch(ivec2 p) {
     if (p.x < 0 || p.y < 0 || p.x >= int(uLiftTexSize.x) || p.y >= int(uLiftTexSize.y)) {
         return vec4(0.0);
@@ -865,7 +910,7 @@ void main() {
         vec4 b = texture(uBelowTex, vUv);
         col = b.rgb + col * (1.0 - b.a);
 
-        vec4 act = applyWetToActive(texture(uActiveTex, vUv), wetAt(vUv));
+        vec4 act = applyWetToActive(texture(uActiveTex, vUv), wetAt(vUv), canvasPos);
         if (uMaskTarget != 0) {
             act = texture(uMaskedLayerTex, vUv) * act.r;
         }
@@ -902,28 +947,34 @@ void main() {
 
     fragColor = vec4(col, 1.0);
 }
-)";
+)", nullptr};
 
-inline constexpr const char* kPresentDabsVert = R"(#version 300 es
+inline constexpr const char* kPresentDabsVert[] = {R"(#version 300 es
 precision highp float;
 
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec4 aDab; // x, y, radius, flow
 layout(location = 3) in uint aTipShape;
 layout(location = 2) in vec2 aShape; // angle du grand axe, aspect (petit axe / grand axe)
+layout(location = 4) in vec3 aJitter; // voir kStampWetVert
 
 uniform mat3 uView;
 uniform vec2 uViewportSize;
+uniform int uJitterOn;
+uniform vec3 uBaseColour;
+uniform vec3 uJitterAmp;
 
 out vec2 vLocal;
 out vec2 vCanvasPos;
 out float vRadius;
 out float vFlow;
 flat out highp int vTipShape;
+flat out vec3 vColour;
 out vec3 vFrame; // cos(angle), sin(angle), 1 / aspect ; 0 = tampon rond
-
+)", kGlslShiftColour, kGlslDabIndexVert, R"(
 void main() {
     vTipShape = int(aTipShape);
+    vColour = (uJitterOn != 0) ? shiftColour(uBaseColour, uJitterAmp, aJitter) : uBaseColour;
     float r = aDab.z;
     float flow = clamp(aDab.w, 0.0, 1.0);
     if (r <= 0.0 || flow <= 0.0) {
@@ -933,6 +984,9 @@ void main() {
         vRadius = 0.0;
         vFlow = 0.0;
         vFrame = vec3(0.0);
+#ifdef ESQ_EXTENDED
+        emitDabDynamics(aShape);
+#endif
         return;
     }
     float padR = ((vTipShape == 1 || vTipShape == 2) ? r * 1.414214 : r) + 0.5;
@@ -947,17 +1001,20 @@ void main() {
     vCanvasPos = canvasPos;
     vRadius = r;
     vFlow = flow;
+#ifdef ESQ_EXTENDED
+    emitDabDynamics(aShape);
+#endif
     vFrame = (aShape.y < 1.0 || vTipShape != 0) ? vec3(cos(aShape.x), sin(aShape.x), 1.0 / max(aShape.y, 0.05)) : vec3(0.0);
 }
-)";
+)", nullptr};
 
-inline constexpr const char* kPresentDabsFrag = R"(#version 300 es
+inline constexpr const char* kPresentDabsFrag[] = {R"(#version 300 es
 precision highp float;
 precision highp sampler2D;
 
 uniform float uHardness;
 uniform float uOpacity;
-uniform vec3 uColor;
+uniform int uClone;            // 1 : couleur prise dans la source du clonage
 uniform float uGrainStrength;
 uniform sampler2D uPaperTex;
 uniform sampler2D uSelTex;     // couverture de sélection R8, pleine toile (peindre dans la sélection)
@@ -973,49 +1030,17 @@ in vec2 vCanvasPos;
 in float vRadius;
 in float vFlow;
 flat in highp int vTipShape;
+flat in vec3 vColour;
 in vec3 vFrame;
 
 out vec4 fragColor;
 
-float dabCoverage(float dist, float radius, float hardness) {
-    if (radius <= 0.0 || dist >= radius) {
-        return 0.0;
-    }
-    float h = clamp(hardness, 0.0, 1.0);
-    float innerR = radius * h;
-    if (dist <= innerR) {
-        return 1.0;
-    }
-    float span = radius - innerR;
-    if (span <= 0.0) {
-        return 1.0;
-    }
-    float t = clamp((dist - innerR) / span, 0.0, 1.0);
-    return 1.0 - (t * t * (3.0 - 2.0 * t));
-}
-
+)", kGlslDabCoverage, kGlslDabDynamics, kGlslCloneFetch, R"(
 void main() {
-    float dist = length(vLocal);
-    if (vFrame.z > 0.0) {
-        float u = vLocal.x * vFrame.x + vLocal.y * vFrame.y;
-        float v = (-vLocal.x * vFrame.y + vLocal.y * vFrame.x) * vFrame.z;
-        dist = length(vec2(u, v));
-        // Mêmes profils que pixel_math::dabDistance.
-        if (vTipShape == 1) {
-            float r = max(vRadius, 0.5);
-            float stripe = 0.5 + 0.5 * sin((v / r) * 20.0);
-            dist = max(abs(u), abs(v)) + stripe * r * 0.25;
-        } else if (vTipShape == 2) {
-            dist = max(abs(u), abs(v)) * 0.85 + dist * 0.15;
-        } else if (vTipShape == 3) {
-            float grain = 0.5 + 0.5 * sin(u * 1.7) * cos(v * 2.3);
-            dist += grain * max(vRadius, 0.5) * 0.30;
-        }
-    }
     if (vCanvasPos.x < 0.0 || vCanvasPos.y < 0.0 || vCanvasPos.x >= uCanvasSize.x || vCanvasPos.y >= uCanvasSize.y) {
         discard;
     }
-    float cov = dabCoverage(dist, vRadius, uHardness);
+    float cov = fullCoverage(vTipShape, vFrame, vRadius, uHardness, vLocal);
     if (cov <= 0.0) {
         discard;
     }
@@ -1039,17 +1064,17 @@ void main() {
     if (a <= 0.0) {
         discard;
     }
-    vec3 col = uColor;
+    vec4 col = (uClone != 0) ? cloneAt(floor(vCanvasPos) + 0.5) : vec4(vColour, 1.0);
     if (uGrayscale != 0) {
-        col = vec3(dot(col, vec3(0.2126, 0.7152, 0.0722)));
+        col.rgb = vec3(dot(col.rgb, vec3(0.2126, 0.7152, 0.0722)));
     }
-    fragColor = vec4(col * a, a);
+    fragColor = col * a;
 }
-)";
+)", nullptr};
 
 // Fin d'un groupe Transmettre partiel (mode final de groupe) : acc' = S + (acc − S) × k, k = opacité × masque, arrondis
 // à l'octet comme le rendu CPU (mul255(acc, k) + mul255(S, 255 − k)). Écrit dans la tuile courante, sans mélange GL.
-inline constexpr const char* kGroupPassThroughFrag = R"(#version 300 es
+inline constexpr const char* kGroupPassThroughFrag[] = {R"(#version 300 es
 precision highp float;
 precision highp sampler2D;
 
@@ -1072,6 +1097,6 @@ void main() {
     vec4 base = floor(texture(uSavedTex, vUv) * 255.0 * (1.0 - k) + 0.5) / 255.0;
     fragColor = clamp(acc + base, 0.0, 1.0);
 }
-)";
+)", nullptr};
 
 } // namespace esquisse::gles_shaders

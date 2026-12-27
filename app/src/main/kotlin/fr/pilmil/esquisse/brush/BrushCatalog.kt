@@ -2,6 +2,7 @@ package fr.pilmil.esquisse.brush
 
 import androidx.annotation.StringRes
 import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.engine.BrushDynamics
 import fr.pilmil.esquisse.engine.DeviceClass
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.prefs.BrushAdjustment
@@ -20,6 +21,66 @@ enum class BrushFamily(val wireName: String, @StringRes val labelRes: Int) {
     TEXTURES_STAMPS("textures_stamps", R.string.brush_family_textures),
 }
 
+/** Seconde pointe qui module la première. */
+data class DualTip(val shape: BrushTipShape, val scale: Float, val strength: Float)
+
+/**
+ * Résumé lisible de la dynamique d'une brosse, pour l'afficher ou la comparer. Une réponse absente du préréglage est celle
+ * de la brosse de base.
+ */
+data class BrushDynamicsProfile(
+    /** Exposant de la réponse à la pression : sous 1, une pression légère marque davantage. */
+    val pressureGamma: Float,
+    val velocityResponse: Float,
+    val tiltResponse: Float,
+    val hueJitter: Float,
+    val saturationJitter: Float,
+    val lightnessJitter: Float,
+    val contourNoise: Float,
+    val dualTip: DualTip?,
+) {
+    val hasColorJitter: Boolean get() = hueJitter > 0f || saturationJitter > 0f || lightnessJitter > 0f
+
+    companion object {
+        fun of(adjustment: BrushAdjustment, base: BrushDescriptor): BrushDynamicsProfile {
+            val d = adjustment.dynamics ?: BrushDynamics.NEUTRAL
+            return BrushDynamicsProfile(
+                pressureGamma = d.pressureGamma,
+                velocityResponse = adjustment.speedSensitivity ?: base.defaultSpeedSensitivity,
+                tiltResponse = adjustment.tiltResponse ?: base.defaultTiltResponse,
+                hueJitter = d.hueJitter,
+                saturationJitter = d.satJitter,
+                lightnessJitter = d.lightJitter,
+                contourNoise = d.contourNoise,
+                dualTip = BrushTipShape.entries.firstOrNull { it.engineValue == d.dualTipShape && d.dualTipStrength > 0f }
+                    ?.let { DualTip(it, d.dualTipScale, d.dualTipStrength) },
+            )
+        }
+    }
+}
+
+/** Brosse ouverte dans l'éditeur. */
+sealed interface BrushEditSource {
+    /** Brosse essentielle du Carnet. */
+    data class Essential(val presetId: Int) : BrushEditSource
+    data class Extended(val preset: AtelierBrushPreset) : BrushEditSource
+    data class Custom(val brush: CustomBrush) : BrushEditSource
+}
+
+/** Ce que l'enregistrement de l'éditeur doit écrire. */
+sealed interface BrushEditResult {
+    /** Réglage personnel d'une brosse essentielle, réversible : la brosse livrée reste intacte. */
+    data class AdjustEssential(val presetId: Int, val adjustment: BrushAdjustment) : BrushEditResult
+    data class SaveCustom(val brush: CustomBrush) : BrushEditResult
+}
+
+/** Une famille du catalogue, brosses essentielles d'abord. */
+data class BrushFamilySection(
+    val family: BrushFamily,
+    val essentials: List<BrushDescriptor>,
+    val extended: List<AtelierBrushPreset>,
+)
+
 /**
  * Brosse intégrée supplémentaire réservée au mode Atelier (hors classe [DeviceClass.MODEST]).
  * Construite uniquement à partir d'un preset moteur existant et d'un [BrushAdjustment] supporté par [BrushOverrides],
@@ -36,6 +97,9 @@ data class AtelierBrushPreset(
     val defaultSizePx: Float,
     val defaultOpacity: Float,
 ) {
+    val dynamicsProfile: BrushDynamicsProfile
+        get() = BrushDynamicsProfile.of(adjustment, getBrushDescriptor(basePresetId))
+
     fun toBrushDescriptor(): BrushDescriptor {
         val base = getBrushDescriptor(basePresetId)
         return base.copy(
@@ -95,6 +159,7 @@ object BrushCatalog {
                 tiltResponse = 0.85f,
                 fixedAspect = 0.72f,
                 tipShape = BrushTipShape.SQUARE,
+                dynamics = BrushDynamics(lightJitter = 0.05f, contourNoise = 0.18f),
             ),
             minSizePx = 6f,
             maxSizePx = 96f,
@@ -113,6 +178,7 @@ object BrushCatalog {
                 tiltResponse = 0.90f,
                 fixedAspect = 0.60f,
                 tipShape = BrushTipShape.SQUARE,
+                dynamics = BrushDynamics(hueJitter = 0.02f, contourNoise = 0.12f, pressureGamma = 1.15f),
             ),
             minSizePx = 2f,
             maxSizePx = 48f,
@@ -129,6 +195,7 @@ object BrushCatalog {
                 hardness = 0.45f,
                 edgeStyle = BrushEdgeStyle.SOFT,
                 tipShape = BrushTipShape.DRY,
+                dynamics = BrushDynamics(contourNoise = 0.30f, dualTipShape = BrushTipShape.DRY.engineValue, dualTipScale = 1.6f, dualTipStrength = 0.35f),
             ),
             minSizePx = 4f,
             maxSizePx = 96f,
@@ -147,6 +214,7 @@ object BrushCatalog {
                 edgeStyle = BrushEdgeStyle.TAPERED,
                 fixedAspect = 0.45f,
                 tipShape = BrushTipShape.DRY,
+                dynamics = BrushDynamics(contourNoise = 0.08f, pressureGamma = 0.80f),
             ),
             minSizePx = 2f,
             maxSizePx = 36f,
@@ -181,6 +249,7 @@ object BrushCatalog {
                 edgeStyle = BrushEdgeStyle.SOFT,
                 fixedAspect = 0.40f,
                 tipShape = BrushTipShape.FLAT,
+                dynamics = BrushDynamics(lightJitter = 0.04f, satJitter = 0.04f),
             ),
             minSizePx = 6f,
             maxSizePx = 128f,
@@ -198,6 +267,7 @@ object BrushCatalog {
                 speedSensitivity = 0.75f,
                 edgeStyle = BrushEdgeStyle.TAPERED,
                 tipShape = BrushTipShape.DRY,
+                dynamics = BrushDynamics(contourNoise = 0.20f, dualTipShape = BrushTipShape.DRY.engineValue, dualTipScale = 1.4f, dualTipStrength = 0.40f),
             ),
             minSizePx = 4f,
             maxSizePx = 96f,
@@ -232,6 +302,7 @@ object BrushCatalog {
                 edgeStyle = BrushEdgeStyle.ROUND,
                 scatter = 2.40f,
                 fixedAspect = 0.85f,
+                dynamics = BrushDynamics(lightJitter = 0.06f, opacityJitter = 0.25f),
             ),
             minSizePx = 8f,
             maxSizePx = 128f,
@@ -295,6 +366,37 @@ object BrushCatalog {
         ESSENTIAL_FAMILIES[brushId] ?: BrushFamily.SKETCH_CHARCOAL
 
     fun essentialBrushes(): List<BrushDescriptor> = ALL_BRUSHES
+
+    /** Brosse livrée avec le Carnet : son préréglage n'est jamais remplacé. */
+    fun isProtectedPreset(presetId: Int): Boolean = presetId in ESSENTIAL_FAMILIES
+
+    /** Identifiant réservé aux brosses livrées : une brosse personnelle ne peut pas le prendre. */
+    fun isReservedId(id: String): Boolean = findExtendedBrush(id) != null
+
+    /**
+     * Destination d'une modification faite dans l'éditeur. Une brosse Atelier partage l'identifiant moteur d'une brosse
+     * essentielle : l'enregistrer comme réglage de cet identifiant changerait la brosse du Carnet. Elle devient donc
+     * toujours une nouvelle brosse personnelle.
+     */
+    fun resolveEdit(source: BrushEditSource, adjustment: BrushAdjustment, name: String): BrushEditResult = when (source) {
+        is BrushEditSource.Essential -> BrushEditResult.AdjustEssential(source.presetId, adjustment)
+        is BrushEditSource.Extended ->
+            BrushEditResult.SaveCustom(source.preset.toCustomBrush(name).copy(adjustment = adjustment))
+        is BrushEditSource.Custom -> {
+            val id = source.brush.id.takeUnless(::isReservedId) ?: UUID.randomUUID().toString()
+            BrushEditResult.SaveCustom(source.brush.copy(id = id, name = name, adjustment = adjustment))
+        }
+    }
+
+    /** Familles de l'Atelier avec leurs brosses ; sans brosses étendues en Carnet et sur un appareil modeste. */
+    fun familySections(isAtelierMode: Boolean, deviceClass: DeviceClass): List<BrushFamilySection> =
+        catalogByFamily(isAtelierMode, deviceClass).map { (family, items) ->
+            BrushFamilySection(
+                family = family,
+                essentials = items.filterIsInstance<BrushCatalogItem.Essential>().map { it.descriptor },
+                extended = items.filterIsInstance<BrushCatalogItem.Extended>().map { it.preset },
+            )
+        }
 
     fun isExtendedCatalogEnabled(isAtelierMode: Boolean, deviceClass: DeviceClass): Boolean =
         isAtelierMode && deviceClass != DeviceClass.MODEST

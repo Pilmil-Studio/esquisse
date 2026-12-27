@@ -270,6 +270,7 @@ class CustomBrushStore(private val file: File) {
         private fun encodeDynamics(d: BrushDynamics, includeTip: Boolean): Map<String, Any?> {
             val n = BrushDynamics.NEUTRAL
             val out = linkedMapOf<String, Any?>()
+            if (d.spacingRatio >= 0f) out["espacement"] = d.spacingRatio
             if (d.hueJitter != n.hueJitter) out["teinte"] = d.hueJitter
             if (d.satJitter != n.satJitter) out["saturation"] = d.satJitter
             if (d.lightJitter != n.lightJitter) out["clarte"] = d.lightJitter
@@ -286,6 +287,9 @@ class CustomBrushStore(private val file: File) {
         }
 
         private fun decodeDynamics(map: Map<*, *>): BrushDynamics? {
+            val spacing = readBoundedFloat(
+                map["espacement"], BrushDynamics.SPACING_MIN, BrushDynamics.SPACING_MAX,
+            ) ?: return null
             val hue = readUnitFloat(map["teinte"]) ?: return null
             val sat = readUnitFloat(map["saturation"]) ?: return null
             val light = readUnitFloat(map["clarte"]) ?: return null
@@ -302,6 +306,7 @@ class CustomBrushStore(private val file: File) {
             val tip = (map["pointeBitmap"] as? Number)?.toInt()?.takeIf { it >= 0 }
             val n = BrushDynamics.NEUTRAL
             return BrushDynamics(
+                spacingRatio = spacing.value ?: n.spacingRatio,
                 hueJitter = hue.value ?: n.hueJitter,
                 satJitter = sat.value ?: n.satJitter,
                 lightJitter = light.value ?: n.lightJitter,

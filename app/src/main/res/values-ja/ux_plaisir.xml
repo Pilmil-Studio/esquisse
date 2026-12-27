@@ -1,0 +1,20 @@
+<resources>
+    <string name="ux_plaisir_colordrop_hint">離して塗りつぶす</string>
+    <string name="ux_plaisir_colordrop_threshold_fmt">しきい値 %1$d%%</string>
+    <string name="ux_plaisir_colordrop_done">完了</string>
+    <string name="ux_plaisir_colordrop_outside">キャンバス外</string>
+    <string name="ux_plaisir_colordrop_action_cd">カラードロップで塗りつぶし</string>
+    <string name="ux_plaisir_hover_cursor_label">スタイラスのホバーカーソル</string>
+    <string name="ux_plaisir_hover_cursor_desc">スタイラスを近づけたときにブラシサイズのリングを表示します。</string>
+    <string name="ux_plaisir_fullscreen_enter">全画面</string>
+    <string name="ux_plaisir_fullscreen_exit">全画面を終了</string>
+    <string name="ux_plaisir_lasso_fill">投げ縄塗りつぶし</string>
+    <string name="ux_plaisir_presets_title">サイズプリセット</string>
+    <string name="ux_plaisir_presets_add">%1$d px を保存</string>
+    <string name="ux_plaisir_presets_remove_cd">%1$d px のプリセットを削除</string>
+    <string name="ux_plaisir_presets_cycle">次のサイズプリセット</string>
+    <string name="ux_plaisir_presets_empty">保存を押して最大 4 つのサイズを登録できます。</string>
+    <string name="ux_plaisir_presets_open_cd">サイズプリセット、%1$d px</string>
+    <string name="ux_plaisir_shortcuts_title">キーボードショートカット</string>
+    <string name="ux_plaisir_shortcuts_body">Ctrl/Cmd+Z: 元に戻す\nCtrl/Cmd+Shift+Z または Y: やり直す\nB: ブラシ · E: 消しゴム · I: カラー\nG: 塗りつぶし · L: 投げ縄 · Shift+L: 投げ縄塗りつぶし · T: テキスト\n[ / ]: ブラシサイズ · + / -: ズーム · 0: 表示をリセット\nM: 反転表示 · V: グレースケール · F / F11: 全画面\nCtrl/Cmd+Shift+N: 新規レイヤー · Esc: 閉じる / キャンセル</string>
+</resources>

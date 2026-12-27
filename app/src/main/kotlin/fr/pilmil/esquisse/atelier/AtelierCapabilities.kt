@@ -1,8 +1,12 @@
 package fr.pilmil.esquisse.atelier
 
 import fr.pilmil.esquisse.engine.DeviceClass
+import fr.pilmil.esquisse.engine.DeviceProfile
 import fr.pilmil.esquisse.engine.MemoryBudget
 import fr.pilmil.esquisse.engine.MemoryBudgetResult
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** Préréglage de toile haute définition ; [id] sert de clé stable côté interface. */
 enum class HighDefPreset(val id: String, val width: Int, val height: Int) {
@@ -11,8 +15,8 @@ enum class HighDefPreset(val id: String, val width: Int, val height: Int) {
 }
 
 /**
- * Ce que l'Atelier propose selon l'appareil : calculé une fois à partir de la classe d'appareil et du budget mémoire,
- * sans état ni accès Android.
+ * Ce que l'Atelier propose selon l'appareil : calculé à partir de la classe d'appareil et du budget mémoire, sans état
+ * ni accès Android. [flow] le tient à jour quand la classe se précise pendant la première session.
  */
 data class AtelierCapabilities(
     val deviceClass: DeviceClass,
@@ -47,5 +51,13 @@ data class AtelierCapabilities(
                 deviceClass != DeviceClass.MODEST && fitsBudget(it.width, it.height, budget)
             },
         )
+
+        /** Modeste tant que la classe est inconnue, puis la valeur réelle dès la fin du classement. */
+        fun flow(
+            budgets: Flow<MemoryBudgetResult>,
+            classes: Flow<DeviceClass?> = DeviceProfile.resolvedClassFlow,
+        ): Flow<AtelierCapabilities> =
+            combine(classes, budgets) { deviceClass, budget -> of(deviceClass ?: DeviceClass.MODEST, budget) }
+                .distinctUntilChanged()
     }
 }

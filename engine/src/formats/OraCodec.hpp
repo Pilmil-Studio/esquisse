@@ -71,6 +71,13 @@ struct OraDocument {
     OraPaper paper;
 };
 
+/// Options d'export OpenRaster.
+struct OraExportOptions {
+    /// Compose `mergedimage.png` et la miniature sur le papier (couleur et grain d'Esquisse, comme l'export PNG avec
+    /// papier) au lieu d'un fond transparent. Sans effet si `OraPaper::present` est faux.
+    bool paperInMergedImage = false;
+};
+
 /// Récepteur en flux des calques lors de l'import OpenRaster.
 class OraLayerReceiver {
 public:
@@ -99,12 +106,14 @@ public:
 FormatStatus exportOra(int canvasWidth, int canvasHeight,
                        const std::vector<OraLayerExport>& layersBottomToTop,
                        ByteSink& sink,
-                       const OraPaper& paper = {});
+                       const OraPaper& paper = {},
+                       const OraExportOptions& options = {});
 
 inline FormatStatus exportOra(const OraDocument& doc,
                               const std::vector<OraLayerExport>& layersBottomToTop,
-                              ByteSink& sink) {
-    return exportOra(doc.canvasWidth, doc.canvasHeight, layersBottomToTop, sink, doc.paper);
+                              ByteSink& sink,
+                              const OraExportOptions& options = {}) {
+    return exportOra(doc.canvasWidth, doc.canvasHeight, layersBottomToTop, sink, doc.paper, options);
 }
 
 /// Importe un fichier OpenRaster (.ora) en flux.

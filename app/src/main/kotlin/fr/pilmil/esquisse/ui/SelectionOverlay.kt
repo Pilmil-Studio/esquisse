@@ -1,6 +1,10 @@
 package fr.pilmil.esquisse.ui
 
 import android.provider.Settings
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.unit.em
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -23,13 +27,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,22 +48,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.asAndroidPath
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,6 +81,7 @@ import fr.pilmil.esquisse.atelier.SelectionMode
 import fr.pilmil.esquisse.atelier.SelectionShape
 import fr.pilmil.esquisse.engine.EngineExtras
 import fr.pilmil.esquisse.input.ViewTransform
+import kotlin.math.roundToInt
 
 /** Vrai si l'utilisateur a réduit ou coupé les animations du système : les fourmis s'arrêtent alors. */
 private fun animationsReduced(context: android.content.Context): Boolean =
@@ -104,78 +119,77 @@ fun SelectionOverlay(
         canvasToScreen[3] * x + canvasToScreen[4] * y + canvasToScreen[5],
     )
 
-    val antsPath = remember(modelVersion, transform, mirror, boxSize, canvasW, canvasH, gesture == null) {
-        val path = Path()
-        if (gesture == null) {
-            val model = controller.model
-            if (model.inverted) {
-                // Sélection inversée : le contour de la toile borde aussi la zone retenue.
-                val a = project(0f, 0f)
-                val b = project(canvasW.toFloat(), 0f)
-                val c = project(canvasW.toFloat(), canvasH.toFloat())
-                val d = project(0f, canvasH.toFloat())
-                path.moveTo(a.x, a.y)
-                path.lineTo(b.x, b.y)
-                path.lineTo(c.x, c.y)
-                path.lineTo(d.x, d.y)
-                path.close()
-            }
-            for (poly in model.polygons) {
-                val n = poly.pointCount
-                for (i in 0 until n) {
-                    val p = project(poly.xy[2 * i], poly.xy[2 * i + 1])
-                    if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
-                }
-                path.close()
-            }
-        }
-        path
-    }
+    // La baguette magique garde son contour dans le moteur : seule sa boîte est connue ici, on ne montre qu'elle.
+    val exact = controller.exactContour
+    val expandPx = controller.expandPx
+    val bounds = controller.bounds
 
-    val selectionSupport = remember(controller, modelVersion) {
+    // Contour retenu, en pixels de toile, dilaté ou contracté comme dans le moteur.
+    val selectionSupport = remember(controller, modelVersion, exact, expandPx, bounds) {
         val model = controller.model
-        if (!model.hasSelection) null else {
-            var support = Path()
-            for (polygon in model.polygons) {
-                val contour = Path().apply {
-                    moveTo(polygon.xy[0], polygon.xy[1])
-                    for (i in 1 until polygon.pointCount) lineTo(polygon.xy[i * 2], polygon.xy[i * 2 + 1])
-                    close()
+        when {
+            !model.hasSelection -> null
+            !exact -> bounds?.let { b -> Path().apply { addRect(Rect(b.x, b.y, b.x + b.width, b.y + b.height)) } }
+            else -> {
+                var support = Path()
+                for (polygon in model.polygons) {
+                    val contour = Path().apply {
+                        moveTo(polygon.xy[0], polygon.xy[1])
+                        for (i in 1 until polygon.pointCount) lineTo(polygon.xy[i * 2], polygon.xy[i * 2 + 1])
+                        close()
+                    }
+                    val operation = if (polygon.subtract) PathOperation.Difference else PathOperation.Union
+                    support = Path.combine(operation, support, contour)
                 }
-                val operation = if (polygon.subtract) PathOperation.Difference else PathOperation.Union
-                support = Path.combine(operation, support, contour)
+                support.grownBy(expandPx)
             }
-            support
         }
     }
 
+    fun canvasOutline(): Path = Path().apply {
+        val a = project(0f, 0f)
+        val b = project(canvasW.toFloat(), 0f)
+        val c = project(canvasW.toFloat(), canvasH.toFloat())
+        val d = project(0f, canvasH.toFloat())
+        moveTo(a.x, a.y)
+        lineTo(b.x, b.y)
+        lineTo(c.x, c.y)
+        lineTo(d.x, d.y)
+        close()
+    }
+
+    fun toScreen(support: Path): Path = Path().apply {
+        addPath(support)
+        val matrix = android.graphics.Matrix()
+        if (gesture != null) {
+            val affine = FloatArray(6).also(gesture::writeMatrix)
+            matrix.setValues(floatArrayOf(affine[0], affine[2], affine[4], affine[1], affine[3], affine[5], 0f, 0f, 1f))
+            asAndroidPath().transform(matrix)
+        }
+        matrix.setValues(canvasToScreen)
+        asAndroidPath().transform(matrix)
+    }
+
+    val antsPath = remember(selectionSupport, canvasToScreen, canvasW, canvasH, gesture == null) {
+        Path().apply {
+            if (gesture == null && controller.model.hasSelection) {
+                // Sélection inversée : le contour de la toile borde aussi la zone retenue.
+                if (controller.model.inverted) addPath(canvasOutline())
+                selectionSupport?.let { addPath(toScreen(it)) }
+            }
+        }
+    }
+
+    // Même contour que les fourmis : le voile et le trait ne peuvent pas diverger.
     val veilPath = remember(
         selectionSupport, canvasToScreen, canvasW, canvasH, gesture, transformVersion,
-        controller.meshMode, controller.featherPx,
+        controller.meshMode, controller.featherPx, exact,
     ) {
-        if (selectionSupport == null || controller.meshMode || controller.featherPx > 0f) null else {
-            val canvas = Path().apply {
-                val a = project(0f, 0f)
-                val b = project(canvasW.toFloat(), 0f)
-                val c = project(canvasW.toFloat(), canvasH.toFloat())
-                val d = project(0f, canvasH.toFloat())
-                moveTo(a.x, a.y)
-                lineTo(b.x, b.y)
-                lineTo(c.x, c.y)
-                lineTo(d.x, d.y)
-                close()
-            }
-            val support = Path().apply { addPath(selectionSupport) }
-            val matrix = android.graphics.Matrix()
-            if (gesture != null) {
-                val affine = FloatArray(6).also(gesture::writeMatrix)
-                matrix.setValues(floatArrayOf(affine[0], affine[2], affine[4], affine[1], affine[3], affine[5], 0f, 0f, 1f))
-                support.asAndroidPath().transform(matrix)
-            }
-            matrix.setValues(canvasToScreen)
-            support.asAndroidPath().transform(matrix)
+        if (selectionSupport == null || !exact || controller.meshMode || controller.featherPx > 0f) {
+            null
+        } else {
             val operation = if (controller.model.inverted) PathOperation.Intersect else PathOperation.Difference
-            Path.combine(operation, canvas, support)
+            Path.combine(operation, canvasOutline(), toScreen(selectionSupport))
         }
     }
 
@@ -273,6 +287,18 @@ fun SelectionOverlay(
     }
 }
 
+/** Contour dilaté ([px] positif) ou contracté, comme `selectionExpand` dans le moteur. */
+private fun Path.grownBy(px: Float): Path {
+    if (px == 0f || isEmpty) return this
+    val pen = android.graphics.Paint().apply {
+        style = android.graphics.Paint.Style.STROKE
+        strokeJoin = android.graphics.Paint.Join.ROUND
+        strokeWidth = 2f * kotlin.math.abs(px)
+    }
+    val band = Path().also { pen.getFillPath(asAndroidPath(), it.asAndroidPath()) }
+    return Path.combine(if (px > 0f) PathOperation.Union else PathOperation.Difference, this, band)
+}
+
 /** Fourmis : un trait sombre continu sous un trait clair pointillé qu'on fait glisser avec [phase]. */
 private fun DrawScope.drawAnts(path: Path, dash: Float, phase: Float) {
     drawPath(path, Color(0xCC000000), style = Stroke(2.5.dp.toPx()))
@@ -292,7 +318,13 @@ private fun DrawScope.drawHandle(center: Offset, radius: Float) {
 // Barres d'actions
 // ---------------------------------------------------------------------------------------------------------------
 
-/** Barre flottante du mode Sélection : mode du lasso, Tout / Inverser / Désélectionner, actions, Terminer. */
+/** Nombre de boutons par rangée : moins sur un écran étroit ou avec de grands caractères, pour garder les libellés lisibles. */
+internal fun selectionBarColumns(widthDp: Int, fontScale: Float): Int {
+    val usable = minOf(widthDp - 36, 548)
+    return (usable / (76f * fontScale.coerceAtLeast(1f))).toInt().coerceIn(2, 6)
+}
+
+/** Barre flottante du mode Sélection : forme, mode, lasso direct, actions sur la zone, contour, Terminer. */
 @Composable
 fun SelectionBar(controller: SelectionController, modifier: Modifier = Modifier) {
     // Lecture de la version : Effacer et Couper s'activent quand une sélection existe.
@@ -300,40 +332,46 @@ fun SelectionBar(controller: SelectionController, modifier: Modifier = Modifier)
     val mode = controller.mode
     val autoAction = controller.autoAction
     FloatingBar(modifier) {
-        SelectionControlsRow {
-            when (controller.shape) {
-                SelectionShape.LASSO -> BarButton(Icons.Default.Gesture, stringResource(R.string.sel_shape_lasso)) {
-                    controller.cycleShape()
-                }
-                SelectionShape.RECT -> BarButton(Icons.Default.CropSquare, stringResource(R.string.sel_shape_rect), highlighted = true) {
-                    controller.cycleShape()
-                }
-                SelectionShape.ELLIPSE -> BarButton(Icons.Default.RadioButtonUnchecked, stringResource(R.string.sel_shape_ellipse), highlighted = true) {
-                    controller.cycleShape()
-                }
-                SelectionShape.WAND -> BarButton(Icons.Default.AutoFixHigh, stringResource(R.string.sel_shape_wand), highlighted = true) {
-                    controller.cycleShape()
-                }
+        SelectionStatus(controller, hasSelection)
+        if (controller.shape == SelectionShape.WAND) WandToleranceSlider(controller)
+        SelectionControls {
+            val (shapeIcon, shapeLabel) = when (controller.shape) {
+                SelectionShape.LASSO -> Icons.Default.Gesture to R.string.sel_shape_lasso
+                SelectionShape.RECT -> Icons.Default.CropSquare to R.string.sel_shape_rect
+                SelectionShape.ELLIPSE -> Icons.Default.RadioButtonUnchecked to R.string.sel_shape_ellipse
+                SelectionShape.WAND -> Icons.Default.AutoFixHigh to R.string.sel_shape_wand
             }
-            when (mode) {
-                SelectionMode.NEW -> BarButton(
-                    Icons.Default.Gesture, stringResource(R.string.sel_mode_new), highlighted = false,
-                ) { controller.cycleMode() }
-                SelectionMode.ADD -> BarButton(
-                    Icons.Default.Add, stringResource(R.string.sel_mode_add), highlighted = true,
-                ) { controller.cycleMode() }
-                SelectionMode.SUBTRACT -> BarButton(
-                    Icons.Default.Remove, stringResource(R.string.sel_mode_sub), highlighted = true,
-                ) { controller.cycleMode() }
+            BarButton(
+                shapeIcon,
+                stringResource(shapeLabel),
+                description = stringResource(R.string.sel_shape_cd),
+                state = stringResource(shapeLabel),
+                highlighted = controller.shape != SelectionShape.LASSO,
+            ) { controller.cycleShape() }
+            val (modeIcon, modeLabel) = when (mode) {
+                SelectionMode.NEW -> Icons.Default.Gesture to R.string.sel_mode_new
+                SelectionMode.ADD -> Icons.Default.Add to R.string.sel_mode_add
+                SelectionMode.SUBTRACT -> Icons.Default.Remove to R.string.sel_mode_sub
             }
+            BarButton(
+                modeIcon,
+                stringResource(modeLabel),
+                description = stringResource(R.string.sel_mode_cd),
+                state = stringResource(modeLabel),
+                highlighted = mode != SelectionMode.NEW,
+            ) { controller.cycleMode() }
             BarButton(
                 Icons.Default.FormatColorFill,
                 stringResource(R.string.sel_lasso_fill),
+                description = stringResource(R.string.sel_lasso_fill_cd),
+                state = stringResource(if (autoAction == SelectionAutoAction.FILL) R.string.state_on else R.string.state_off),
                 highlighted = autoAction == SelectionAutoAction.FILL,
             ) { controller.toggleAutoAction(SelectionAutoAction.FILL) }
             BarButton(
                 Icons.Default.AutoFixNormal,
                 stringResource(R.string.sel_lasso_erase),
+                description = stringResource(R.string.sel_lasso_erase_cd),
+                state = stringResource(if (autoAction == SelectionAutoAction.ERASE) R.string.state_on else R.string.state_off),
                 highlighted = autoAction == SelectionAutoAction.ERASE,
             ) { controller.toggleAutoAction(SelectionAutoAction.ERASE) }
             BarButton(Icons.Default.SelectAll, stringResource(R.string.sel_all)) { controller.selectAll() }
@@ -341,8 +379,6 @@ fun SelectionBar(controller: SelectionController, modifier: Modifier = Modifier)
             BarButton(Icons.Default.Deselect, stringResource(R.string.sel_clear), enabled = hasSelection) {
                 controller.clear()
             }
-        }
-        SelectionControlsRow {
             BarButton(Icons.Default.OpenWith, stringResource(R.string.sel_transform)) { controller.beginTransform() }
             BarButton(
                 Icons.Default.ContentCopy, stringResource(R.string.sel_copy),
@@ -361,6 +397,7 @@ fun SelectionBar(controller: SelectionController, modifier: Modifier = Modifier)
             BarButton(
                 Icons.Default.BlurOn,
                 stringResource(R.string.sel_feather),
+                state = stringResource(R.string.palette_size_value_px, controller.featherPx.roundToInt()),
                 highlighted = controller.featherPx > 0f,
                 enabled = hasSelection,
             ) {
@@ -371,18 +408,73 @@ fun SelectionBar(controller: SelectionController, modifier: Modifier = Modifier)
                 }
                 controller.setSelectionFeather(next)
             }
-            BarButton(Icons.Default.Check, stringResource(R.string.sel_done), highlighted = true) { controller.finish() }
-        }
-        SelectionControlsRow {
             BarButton(
                 Icons.Default.Add, stringResource(R.string.sel_expand),
-                description = stringResource(R.string.sel_expand_cd), enabled = hasSelection,
+                description = stringResource(R.string.sel_expand_cd),
+                enabled = hasSelection && controller.expandPx < EngineExtras.SELECTION_EXPAND_MAX_PX,
             ) { controller.expandSelection(EngineExtras.SELECTION_EXPAND_STEP_PX) }
             BarButton(
                 Icons.Default.Remove, stringResource(R.string.sel_contract),
-                description = stringResource(R.string.sel_contract_cd), enabled = hasSelection,
+                description = stringResource(R.string.sel_contract_cd),
+                enabled = hasSelection && controller.expandPx > -EngineExtras.SELECTION_EXPAND_MAX_PX,
             ) { controller.expandSelection(-EngineExtras.SELECTION_EXPAND_STEP_PX) }
+            BarButton(Icons.Default.Check, stringResource(R.string.sel_done), highlighted = true) { controller.finish() }
         }
+    }
+}
+
+/** Taille et dilatation de la sélection ; avec la baguette magique, ce que le lasso direct ne peut pas faire et l'issue. */
+@Composable
+private fun SelectionStatus(controller: SelectionController, hasSelection: Boolean) {
+    if (!hasSelection) return
+    val bounds = controller.bounds
+    val expand = controller.expandPx.roundToInt()
+    val parts = listOfNotNull(
+        bounds?.let { stringResource(R.string.sel_bounds, it.width.roundToInt(), it.height.roundToInt()) },
+        when {
+            expand > 0 -> stringResource(R.string.sel_expanded_by, expand)
+            expand < 0 -> stringResource(R.string.sel_contracted_by, -expand)
+            else -> null
+        },
+    )
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp)) {
+        if (parts.isNotEmpty()) {
+            Text(parts.joinToString(" · "), color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp)
+        }
+        if (!controller.exactContour) {
+            val refused = controller.autoAction != SelectionAutoAction.SELECT
+            Text(
+                stringResource(if (refused) R.string.sel_wand_lasso_refused else R.string.sel_wand_box_only),
+                color = if (refused) EsquisseColors.StudioAccent else EsquisseColors.StudioMutedLight,
+                fontSize = 12.sp,
+                modifier = if (refused) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier,
+            )
+            if (refused) {
+                AtelierChip(stringResource(R.string.sel_clear), false) { controller.clear() }
+            }
+        }
+    }
+}
+
+/** Écart de couleur toléré par la baguette ; il vaut pour le prochain appui. */
+@Composable
+private fun WandToleranceSlider(controller: SelectionController) {
+    val label = stringResource(R.string.sel_wand_tolerance)
+    val valueText = stringResource(R.string.palette_opacity_value_pct, (controller.wandTolerance * 100).roundToInt())
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Text(label, color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text(valueText, color = EsquisseColors.StudioAccent, fontSize = 12.sp)
+        }
+        Slider(
+            value = controller.wandTolerance,
+            onValueChange = { controller.updateWandTolerance(it) },
+            colors = studioSliderColors(),
+            modifier = Modifier.semantics {
+                contentDescription = label
+                stateDescription = valueText
+            },
+        )
     }
 }
 
@@ -390,7 +482,7 @@ fun SelectionBar(controller: SelectionController, modifier: Modifier = Modifier)
 @Composable
 fun TransformBar(controller: SelectionController, modifier: Modifier = Modifier) {
     FloatingBar(modifier) {
-        SelectionControlsRow {
+        SelectionControls {
             BarButton(
                 Icons.Default.SwapHoriz, stringResource(R.string.xf_mirror_h),
                 description = stringResource(R.string.xf_mirror_h_cd),
@@ -424,10 +516,14 @@ private fun FloatingBar(modifier: Modifier, content: @Composable () -> Unit) {
         color = EsquisseColors.StudioFloatingBg,
         shape = RoundedCornerShape(20.dp),
         modifier = modifier
-            .widthIn(max = 480.dp)
+            .widthIn(max = 560.dp)
             .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(20.dp)),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(6.dp)) {
+        val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.45f).dp
+        Column(
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()).padding(6.dp),
+        ) {
             content()
         }
     }
@@ -435,17 +531,14 @@ private fun FloatingBar(modifier: Modifier, content: @Composable () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SelectionControlsRow(content: @Composable RowScope.() -> Unit) {
-    if (LocalConfiguration.current.screenWidthDp < 340) {
-        FlowRow(
-            maxItemsInEachRow = 3,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) { content() }
-    } else {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth(), content = content)
-    }
+private fun SelectionControls(content: @Composable RowScope.() -> Unit) {
+    val columns = selectionBarColumns(LocalConfiguration.current.screenWidthDp, LocalDensity.current.fontScale)
+    FlowRow(
+        maxItemsInEachRow = columns,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) { content() }
 }
 
 /** Bouton de barre : icône et libellé court, zone tactile d'au moins 48 dp. */
@@ -456,6 +549,7 @@ private fun RowScope.BarButton(
     description: String = label,
     highlighted: Boolean = false,
     enabled: Boolean = true,
+    state: String? = null,
     onClick: () -> Unit,
 ) {
     val tint = when {
@@ -471,16 +565,23 @@ private fun RowScope.BarButton(
             .heightIn(min = 52.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = description }
+            .clearAndSetSemantics {
+                contentDescription = description
+                if (state != null) stateDescription = state
+            }
             .padding(horizontal = 2.dp, vertical = 4.dp),
     ) {
         Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
         Text(
             text = label,
             color = tint,
-            fontSize = 10.sp,
-            maxLines = 1,
+            fontSize = 11.sp,
+            lineHeight = 1.2.em,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
+            // Un libellé long se coupe au trait d'union plutôt que de finir en points de suspension.
+            style = LocalTextStyle.current.copy(hyphens = Hyphens.Auto, lineBreak = LineBreak.Paragraph),
         )
     }
 }
