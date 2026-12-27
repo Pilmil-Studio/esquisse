@@ -10,6 +10,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -581,6 +582,7 @@ fun EsquisseApp(
                 }
             }
 
+            key(activeFeuillet.dir.absolutePath) {
             SketchScreen(
                 feuillet = activeFeuillet,
                 preferences = prefs,
@@ -721,6 +723,7 @@ fun EsquisseApp(
                     },
                 ),
             )
+            }
         }
         }
         }
