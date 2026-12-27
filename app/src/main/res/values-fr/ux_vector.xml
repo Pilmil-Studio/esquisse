@@ -29,4 +29,5 @@
     <string name="ux_vector_fb_path_removed">Tracé supprimé</string>
     <string name="ux_vector_err_too_large">Fichier SVG trop volumineux (max 8 Mo)</string>
     <string name="ux_vector_err_invalid">Fichier SVG invalide ou non pris en charge</string>
+    <string name="ux_vector_err_pixels">Calque vectoriel : convertissez-le d’abord en pixels</string>
 </resources>

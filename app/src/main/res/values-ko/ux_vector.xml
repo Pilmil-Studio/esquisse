@@ -29,4 +29,5 @@
     <string name="ux_vector_fb_path_removed">경로가 삭제되었습니다</string>
     <string name="ux_vector_err_too_large">SVG 파일이 너무 큽니다 (최대 8MB)</string>
     <string name="ux_vector_err_invalid">유효하지 않거나 지원되지 않는 SVG 파일입니다</string>
+    <string name="ux_vector_err_pixels">벡터 레이어: 먼저 픽셀로 변환하세요</string>
 </resources>

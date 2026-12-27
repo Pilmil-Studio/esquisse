@@ -29,4 +29,5 @@
     <string name="ux_vector_fb_path_removed">Pfad gelöscht</string>
     <string name="ux_vector_err_too_large">SVG-Datei zu groß (max. 8 MB)</string>
     <string name="ux_vector_err_invalid">Ungültige oder nicht unterstützte SVG-Datei</string>
+    <string name="ux_vector_err_pixels">Vektorebene: zuerst in Pixel umwandeln</string>
 </resources>

@@ -312,6 +312,7 @@ class SelectionController(
             rc >= 0 -> Unit
             rc == EsquisseConstants.ES_ERR_STATE ->
                 onMessage(str(if (locked()) R.string.sel_msg_locked else R.string.sel_msg_empty))
+            rc == EsquisseConstants.ES_ERR_UNSUPPORTED -> onMessage(str(atelier.unsupportedMessage()))
             else -> onMessage(str(R.string.msg_action_failed))
         }
     }

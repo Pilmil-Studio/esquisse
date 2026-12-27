@@ -29,4 +29,5 @@
     <string name="ux_vector_fb_path_removed">パスを削除しました</string>
     <string name="ux_vector_err_too_large">SVGファイルが大きすぎます（最大8MB）</string>
     <string name="ux_vector_err_invalid">無効または未対応のSVGファイルです</string>
+    <string name="ux_vector_err_pixels">ベクターレイヤー：先にピクセルに変換してください</string>
 </resources>

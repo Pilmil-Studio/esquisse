@@ -29,4 +29,5 @@
     <string name="ux_vector_fb_path_removed">Usunięto ścieżkę</string>
     <string name="ux_vector_err_too_large">Plik SVG jest za duży (maks. 8 MB)</string>
     <string name="ux_vector_err_invalid">Nieprawidłowy lub nieobsługiwany plik SVG</string>
+    <string name="ux_vector_err_pixels">Warstwa wektorowa: najpierw przekształć ją w piksele</string>
 </resources>

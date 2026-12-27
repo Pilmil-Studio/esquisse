@@ -29,4 +29,5 @@
     <string name="ux_vector_fb_path_removed">Trazo eliminado</string>
     <string name="ux_vector_err_too_large">Archivo SVG demasiado grande (máx. 8 MB)</string>
     <string name="ux_vector_err_invalid">Archivo SVG no válido o no compatible</string>
+    <string name="ux_vector_err_pixels">Capa vectorial: conviértala antes en píxeles</string>
 </resources>

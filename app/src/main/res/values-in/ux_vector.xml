@@ -29,4 +29,5 @@
     <string name="ux_vector_fb_path_removed">Jalur dihapus</string>
     <string name="ux_vector_err_too_large">File SVG terlalu besar (maks. 8 MB)</string>
     <string name="ux_vector_err_invalid">File SVG tidak valid atau tidak didukung</string>
+    <string name="ux_vector_err_pixels">Lapisan vektor: ubah ke piksel dahulu</string>
 </resources>

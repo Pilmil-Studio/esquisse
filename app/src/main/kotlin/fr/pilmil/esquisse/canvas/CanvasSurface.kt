@@ -309,6 +309,9 @@ class EsquisseCanvasView(
      */
     @Volatile var drawBlocked: Boolean = false
     var onDrawBlocked: () -> Unit = {}
+
+    /** Trait refusé par le moteur au départ (estompe ou tampon sur un calque vectoriel) : rien n'est dessiné. */
+    var onStrokeRefused: () -> Unit = {}
     private var blockedStroke = false
 
     /** Dernier point touché, en pixels de la vue (pour situer les retours visuels, ex. QuickShape validé). */
@@ -1162,7 +1165,7 @@ class EsquisseCanvasView(
     private fun beginStrokeOnEngine(batch: StrokeRenderBatch) {
         val overrides = batch.brushOverrides
         val dynamics = batch.brushDynamics
-        if (dynamics != null) {
+        val rc = if (dynamics != null) {
             batch.brushTip?.let(::registerTip)
             engine.strokeBeginDynamics(
                 brush = batch.brush,
@@ -1215,6 +1218,7 @@ class EsquisseCanvasView(
                 orientation = batch.firstOrientation,
             )
         }
+        if (rc == EsquisseConstants.ES_ERR_UNSUPPORTED) post { onStrokeRefused() }
     }
 
     /** Vide toute la file de commandes, dans l'ordre. Renvoie true si un trait a été terminé. */

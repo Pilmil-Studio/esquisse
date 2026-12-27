@@ -733,6 +733,7 @@ private fun SketchScreenContent(
         snapshotFlow { controller.activeLayerLocked }.collect { canvasView.drawBlocked = it }
     }
     canvasView.onDrawBlocked = { controller.refuseIfLocked() }
+    canvasView.onStrokeRefused = { controller.reportError(EsquisseConstants.ES_ERR_UNSUPPORTED) }
     val diskMeta = remember(docDir) { libraryRepo.readFeuilletMeta(feuillet.dir) }
     var workspaceMode by rememberSaveable(docDir) { mutableStateOf(diskMeta.workspaceMode) }
     LaunchedEffect(docDir, workspaceMode) {

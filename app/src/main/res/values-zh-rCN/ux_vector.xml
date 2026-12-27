@@ -29,4 +29,5 @@
     <string name="ux_vector_fb_path_removed">路径已删除</string>
     <string name="ux_vector_err_too_large">SVG 文件过大（最大 8 MB）</string>
     <string name="ux_vector_err_invalid">SVG 文件无效或不受支持</string>
+    <string name="ux_vector_err_pixels">矢量图层：请先转换为像素</string>
 </resources>

@@ -181,10 +181,16 @@ class AtelierController(
                     DeviceLimit.GROUP_DEPTH -> context.getString(R.string.ux_groupes_limit_depth, maxGroupDepth)
                 },
             )
-            rc == EsquisseConstants.ES_ERR_UNSUPPORTED -> onMessage(str(R.string.msg_not_available))
+            rc == EsquisseConstants.ES_ERR_UNSUPPORTED -> onMessage(str(unsupportedMessage()))
             else -> onMessage(str(R.string.msg_action_failed))
         }
     }
+
+    @androidx.annotation.StringRes
+    internal fun unsupportedMessage(): Int = unsupportedMessage(
+        vectorActive = layers.any { it.id == activeLayerId && it.isVector },
+        maskTarget = maskEditNodeId != 0,
+    )
 
     private fun postMain(block: () -> Unit) {
         view.post(block)
@@ -791,6 +797,10 @@ class AtelierController(
         }
         if (apply && isLocked(id)) {
             onWarning(str(R.string.fb_layer_is_locked))
+            return
+        }
+        if (apply && node.isVector) {
+            onWarning(str(R.string.ux_vector_err_pixels))
             return
         }
         layerOp(success = if (apply) R.string.ux_masques_fb_applied else R.string.ux_masques_fb_removed) {

@@ -29,4 +29,5 @@
     <string name="ux_vector_fb_path_removed">Контур видалено</string>
     <string name="ux_vector_err_too_large">Файл SVG завеликий (макс. 8 МБ)</string>
     <string name="ux_vector_err_invalid">Некоректний або непідтримуваний файл SVG</string>
+    <string name="ux_vector_err_pixels">Векторний шар: спершу перетворіть на пікселі</string>
 </resources>

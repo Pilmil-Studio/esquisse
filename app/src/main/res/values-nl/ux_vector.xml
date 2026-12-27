@@ -29,4 +29,5 @@
     <string name="ux_vector_fb_path_removed">Pad verwijderd</string>
     <string name="ux_vector_err_too_large">SVG-bestand is te groot (max. 8 MB)</string>
     <string name="ux_vector_err_invalid">Ongeldig of niet-ondersteund SVG-bestand</string>
+    <string name="ux_vector_err_pixels">Vectorlaag: zet eerst om naar pixels</string>
 </resources>

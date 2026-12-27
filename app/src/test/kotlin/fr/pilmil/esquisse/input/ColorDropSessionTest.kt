@@ -1,5 +1,6 @@
 package fr.pilmil.esquisse.input
 
+import fr.pilmil.esquisse.engine.EsquisseConstants
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -13,11 +14,15 @@ class ColorDropSessionTest {
         /** Faux : remplissage accepté sans étape (interstice, hors sélection), mais journalisé quand même. */
         var fillWrites = true
 
+        /** Code non nul : remplissage refusé, rien n'est écrit ni journalisé. */
+        var refusal = ColorDropEngine.OK
+
         override fun revision() = journal
 
         override fun snapshot() = history.joinToString().toByteArray()
 
         override fun fill(): Int {
+            if (refusal != ColorDropEngine.OK) return refusal
             journal++
             if (fillWrites) history.add("remplissage $journal")
             return ColorDropEngine.OK
@@ -66,6 +71,15 @@ class ColorDropSessionTest {
     fun fillWithoutStepNeverUndoesPreviousWork() {
         engine.fillWrites = false
         session.fill(engine, KEY, first = true)
+        session.fill(engine, KEY, first = false)
+        session.cancel(engine, KEY)
+        assertEquals(listOf("trait 1", "trait 2"), engine.history)
+    }
+
+    @Test
+    fun refusedFillNeitherAddsNorUndoesAStep() {
+        engine.refusal = EsquisseConstants.ES_ERR_UNSUPPORTED
+        assertEquals(EsquisseConstants.ES_ERR_UNSUPPORTED, session.fill(engine, KEY, first = true))
         session.fill(engine, KEY, first = false)
         session.cancel(engine, KEY)
         assertEquals(listOf("trait 1", "trait 2"), engine.history)
