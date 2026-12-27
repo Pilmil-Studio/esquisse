@@ -1231,10 +1231,7 @@ class AtelierController(
             val changed = updateFlatSwatchLinks { links ->
                 links.map { link ->
                     val color = colors[link.swatch] ?: return@map link
-                    if (color == link.applied ||
-                        engine.recolorFlat(link.layer, link.label, link.applied, color) < 0
-                    ) return@map link
-                    link.copy(applied = color)
+                    link.follow(color) { from, to -> engine.recolorFlat(link.layer, link.label, from, to) }
                 }
             }
             if (changed) postMain { refreshLayers() }
