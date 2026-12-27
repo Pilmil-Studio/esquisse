@@ -1310,6 +1310,19 @@ void Engine::enforceUndoLimits() {
 }
 
 void Engine::purgeLayerHistory(std::uint32_t layerId) {
+    std::vector<std::uint32_t> dependents;
+    const auto collect = [&](const LayerState& node) {
+        if (node.linked_raster_id == layerId && findLayerIndex(node.id) < 0) dependents.push_back(node.id);
+    };
+    for (const auto* stack : {&undoStack_, &redoStack_}) {
+        for (const auto& entry : *stack) {
+            for (const auto& node : entry.tree.nodes) collect(node);
+            if (entry.layerChange == LayerChange::Insert) collect(entry.layerState);
+        }
+    }
+    std::sort(dependents.begin(), dependents.end());
+    dependents.erase(std::unique(dependents.begin(), dependents.end()), dependents.end());
+    for (const std::uint32_t dependent : dependents) purgeLayerHistory(dependent);
     scrubLayerFromStructureHistory(undoStack_, layerId);
     scrubLayerFromStructureHistory(redoStack_, layerId);
     auto touchesLayer = [layerId](const UndoEntry& e) {
@@ -2708,6 +2721,15 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
         layers_.insert(layers_.begin() + flatPositionForChild(0, op.index), ls);
         renumberLayers();
         nextLayerId_ = std::max(nextLayerId_, op.layerId + 1u);
+        if (op.op != LayerOpKind::Add) {
+            // Annulable : sinon annuler la création de la source laisserait un lien sans calque.
+            UndoEntry entry;
+            entry.layerChange = LayerChange::Remove;
+            entry.layerState.id = op.layerId;
+            undoStack_.push_back(std::move(entry));
+            redoStack_.clear();
+            enforceUndoLimits();
+        }
         if (updateBackend && backendReady()) {
             syncBackendLayersAndComposites();
         }
@@ -4676,7 +4698,8 @@ int Engine::applyUndoRedo(bool isUndo) {
         }
     }
 
-    if (entry.layerChange == LayerChange::Remove) {
+    // Les autres calques ont pu être supprimés depuis : le dernier calque de pixels reste.
+    if (entry.layerChange == LayerChange::Remove && pixelLayerCount() > 1) {
         const int rIdx = findLayerIndex(changedLayerId);
         if (rIdx < 0) {
             recomputeUndoRamBytes();
