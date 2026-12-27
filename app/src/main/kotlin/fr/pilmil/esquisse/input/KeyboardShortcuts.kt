@@ -43,7 +43,7 @@ object KeyboardShortcuts {
         isRepeat: Boolean = false,
     ): ShortcutAction? {
         if (isAlt) return null
-        val repeatable = isCtrlOrMeta ||
+        val repeatable = (isCtrlOrMeta && keyCode != KeyEvent.KEYCODE_N) ||
             keyCode == KeyEvent.KEYCODE_LEFT_BRACKET ||
             keyCode == KeyEvent.KEYCODE_RIGHT_BRACKET ||
             keyCode == KeyEvent.KEYCODE_EQUALS ||

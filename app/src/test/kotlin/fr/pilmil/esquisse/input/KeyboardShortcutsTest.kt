@@ -39,4 +39,13 @@ class KeyboardShortcutsTest {
         assertEquals(100f, KeyboardShortcuts.stepBrushSize(99f, larger = true, minPx = 1f, maxPx = 100f), 1e-4f)
         assertEquals(1f, KeyboardShortcuts.stepBrushSize(1f, larger = false, minPx = 1f, maxPx = 100f), 1e-4f)
     }
+
+    @Test
+    fun creationShortcutIgnoresKeyRepeat() {
+        assertNull(
+            KeyboardShortcuts.resolveShortcut(
+                KeyEvent.KEYCODE_N, isCtrlOrMeta = true, isShift = true, isAlt = false, isRepeat = true,
+            ),
+        )
+    }
 }

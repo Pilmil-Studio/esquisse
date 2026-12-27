@@ -1771,7 +1771,10 @@ private fun CustomFeuilletDialog(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                ) {
                     FormatChoiceChip(
                         label = stringResource(R.string.ux_vector_mode_pixels),
                         selected = !isVector,

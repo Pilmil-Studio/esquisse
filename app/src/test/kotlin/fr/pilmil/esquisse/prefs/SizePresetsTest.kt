@@ -2,6 +2,8 @@ package fr.pilmil.esquisse.prefs
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SizePresetsTest {
@@ -32,5 +34,11 @@ class SizePresetsTest {
         assertEquals(28f, SizePresets.cycleNextPreset(12f, listOf(4f, 12f, 28f, 64f), 2f, 40f))
         assertEquals(4f, SizePresets.cycleNextPreset(28f, listOf(4f, 12f, 28f, 64f), 2f, 40f))
         assertNull(SizePresets.cycleNextPreset(10f, listOf(2f, 80f), 5f, 50f))
+    }
+
+    @Test
+    fun containsMatchesWhatRemoveWouldDrop() {
+        assertTrue(SizePresets.contains(listOf(12f), 12.4f))
+        assertFalse(SizePresets.contains(listOf(12f), 12.6f))
     }
 }

@@ -49,6 +49,10 @@ object SizePresets {
         return normalize(existing)
     }
 
+    /** Vrai si [removePreset] retirerait un palier pour cette taille (même arrondi). */
+    fun contains(current: List<Float>, valuePx: Float): Boolean =
+        removePreset(current, valuePx).size < normalize(current).size
+
     fun removePreset(current: List<Float>, valuePx: Float): List<Float> {
         val rounded = valuePx.roundToInt().toFloat()
         return normalize(current).filterNot { abs(it - rounded) < 0.5f }

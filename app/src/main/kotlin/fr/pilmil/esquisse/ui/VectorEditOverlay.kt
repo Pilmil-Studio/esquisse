@@ -43,6 +43,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -321,7 +322,10 @@ fun VectorEditOverlay(
                                         VectorEditState.toggleFill(displayed, activeColorArgb),
                                     )
                                 },
-                                modifier = Modifier.size(48.dp).semantics { contentDescription = fillCd },
+                                modifier = Modifier.size(48.dp).semantics {
+                                    contentDescription = fillCd
+                                    selected = displayed.fillArgb != 0
+                                },
                             ) {
                                 Icon(
                                     Icons.Default.FormatColorFill,

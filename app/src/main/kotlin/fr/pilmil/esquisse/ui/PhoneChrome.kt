@@ -317,7 +317,7 @@ internal fun PhoneSliderPanel(
                         selected = false,
                         onClick = onSavePreset,
                     )
-                    if (onRemovePreset != null && sizePresets.any { kotlin.math.abs(it - sizePx) < 0.75f }) {
+                    if (onRemovePreset != null && SizePresets.contains(sizePresets, sizePx)) {
                         AtelierChip(
                             label = stringResource(R.string.ux_plaisir_presets_remove_cd, sizePx.roundToInt()),
                             selected = false,
