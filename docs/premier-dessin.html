@@ -38,6 +38,7 @@ figure { margin:0; max-width:320px; }
 figure img { display:block; width:100%; height:auto; border-radius:12px; }
 figcaption { margin-top:.5rem; color:var(--pm-muted); font-size:.875rem; line-height:1.45; }
 .note { max-width:61ch; color:var(--pm-muted); margin:1.25rem 0 0; }
+.foot { border-top:1px solid var(--pm-line); color:var(--pm-muted); }
 @media (max-width:580px) { .example { grid-template-columns:1fr; } }
 </style>
 </head>
@@ -54,14 +55,15 @@ figcaption { margin-top:.5rem; color:var(--pm-muted); font-size:.875rem; line-he
   <ol class="steps">
     <li>
       <h2>Ouvrez un feuillet</h2>
-      <p>Dans la galerie d’Esquisse, ouvrez un carnet et touchez <strong>+ Nouveau feuillet</strong>. Si l’écran « Votre première feuille est prête » s’affiche, choisissez <strong>Feuille vierge teintée</strong>.</p>
+      <p>À la première ouverture, touchez <strong>Essayer les gestes</strong>. Quand vous avez terminé, touchez <strong>Continuer</strong>, puis <strong>Feuille vierge teintée</strong>. Pour ouvrir directement le feuillet, choisissez <strong>Dessiner sans le guide</strong> sur l’écran d’accueil.</p>
+      <p>Si vous avez déjà utilisé Esquisse, touchez <strong>+ Nouveau feuillet</strong> dans la galerie.</p>
     </li>
     <li>
       <h2>Tracez les contours</h2>
       <div class="example">
         <p>Touchez le bouton de l’outil de dessin en haut. Si ce bouton sert d’abord à quitter la gomme, touchez-le à nouveau pour ouvrir les brosses. Dans <strong>Brosses fournies</strong>, choisissez <strong>Crayon</strong>. Avec le rond de couleur, choisissez un gris foncé. Tracez le contour de l’île, deux sommets et quelques traits pour les vagues. La flèche <strong>Annuler</strong> retire le dernier trait.</p>
         <figure>
-          <img src="img/tuto-trait.webp" alt="Contour sombre de l’île, avec deux sommets et quelques traits pour les vagues." width="780" height="850" loading="lazy" decoding="async">
+          <img src="img/tuto-trait.webp" alt="Contour sombre de l’île, avec deux sommets et quelques traits pour les vagues." width="690" height="765" loading="lazy" decoding="async">
           <figcaption>L’île au crayon, avant la couleur.</figcaption>
         </figure>
       </div>
@@ -96,5 +98,14 @@ figcaption { margin-top:.5rem; color:var(--pm-muted); font-size:.875rem; line-he
   <p class="note">Pour transférer le dessin en gardant ses calques, choisissez <strong>OpenRaster</strong> dans <strong>Fichiers</strong>, sur la ligne <strong>Calques</strong>.</p>
   <p><a href="./">Retour à la présentation d’Esquisse</a></p>
 </main>
+<footer class="foot">
+  <div class="pm-wrap">
+    <p><a href="confidentialite.html">Confidentialité</a> · <a href="sources.html">Sources</a> · <a href="https://github.com/Pilmil-Studio/esquisse">Code source</a></p>
+    <div class="pm-brand">
+      <p><img src="pilmil-logo.svg" alt="" width="22" height="22">Une application Pilmil Studio</p>
+      <a href="https://pilmil.org/">Découvrir les applications Pilmil</a>
+    </div>
+  </div>
+</footer>
 </body>
 </html>
