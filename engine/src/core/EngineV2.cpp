@@ -2447,7 +2447,7 @@ int Engine::executeLiquify(const LiquifyRecord& rec, bool recordUndo, bool updat
 // --- Import d'image -----------------------------------------------------------------------------
 
 int Engine::executeImportImage(const std::uint8_t* rgba, int w, int h, int mode,
-                               std::uint32_t layerId, std::int32_t insertIndex, bool updateBackend) {
+                               std::uint32_t layerId, std::int32_t insertIndex, bool updateBackend, int x, int y) {
     if (rgba == nullptr || w <= 0 || h <= 0) {
         return ES_ERR_ARGUMENT;
     }
@@ -2455,6 +2455,13 @@ int Engine::executeImportImage(const std::uint8_t* rgba, int w, int h, int mode,
         return ES_ERR_ARGUMENT;
     }
     if (layerId == 0 || layerId > 0xFFFFu || findLayerIndex(layerId) >= 0) {
+        return ES_ERR_ARGUMENT;
+    }
+
+    const int cw = static_cast<int>(cfg_.canvas_w);
+    const int ch = static_cast<int>(cfg_.canvas_h);
+    const bool positioned = x >= 0 && y >= 0;
+    if (positioned && (w > cw || h > ch || x > cw - w || y > ch - h)) {
         return ES_ERR_ARGUMENT;
     }
 
@@ -2500,14 +2507,12 @@ int Engine::executeImportImage(const std::uint8_t* rgba, int w, int h, int mode,
     normalizeLayerTree(layers_);
     nextLayerId_ = std::max(nextLayerId_, layerId + 1u);
 
-    const int cw = static_cast<int>(cfg_.canvas_w);
-    const int ch = static_cast<int>(cfg_.canvas_h);
     const double scale = std::min(static_cast<double>(cw) / static_cast<double>(w),
                                   static_cast<double>(ch) / static_cast<double>(h));
-    const int dstW = std::clamp(static_cast<int>(std::lround(static_cast<double>(w) * scale)), 1, cw);
-    const int dstH = std::clamp(static_cast<int>(std::lround(static_cast<double>(h) * scale)), 1, ch);
-    const int offX = (cw - dstW) / 2;
-    const int offY = (ch - dstH) / 2;
+    const int dstW = positioned ? w : std::clamp(static_cast<int>(std::lround(static_cast<double>(w) * scale)), 1, cw);
+    const int dstH = positioned ? h : std::clamp(static_cast<int>(std::lround(static_cast<double>(h) * scale)), 1, ch);
+    const int offX = positioned ? x : (cw - dstW) / 2;
+    const int offY = positioned ? y : (ch - dstH) / 2;
 
     const int tx0 = offX / kTileSize;
     const int ty0 = offY / kTileSize;
@@ -2601,10 +2606,10 @@ int Engine::replayImportRecord(const ImportPayload& imp) {
         return formatErrorToEs(st.error);
     }
 
-    return executeImportImage(rgba.data(), w, h, imp.mode, imp.layerId, imp.insertIndex, backendReady());
+    return executeImportImage(rgba.data(), w, h, imp.mode, imp.layerId, imp.insertIndex, backendReady(), imp.x, imp.y);
 }
 
-int Engine::importImage(const std::uint8_t* rgba, int w, int h, int mode) {
+int Engine::importImage(const std::uint8_t* rgba, int w, int h, int mode, int x, int y) {
     if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
@@ -2612,6 +2617,10 @@ int Engine::importImage(const std::uint8_t* rgba, int w, int h, int mode) {
         static_cast<std::uint32_t>(w) > formats::kMaxImageDimension ||
         static_cast<std::uint32_t>(h) > formats::kMaxImageDimension ||
         (mode != ES_IMPORT_NORMAL && mode != ES_IMPORT_EXTRACT_LINE)) {
+        return ES_ERR_ARGUMENT;
+    }
+    if ((x >= 0) != (y >= 0) ||
+        (x >= 0 && (x > static_cast<int>(cfg_.canvas_w) - w || y > static_cast<int>(cfg_.canvas_h) - h))) {
         return ES_ERR_ARGUMENT;
     }
     if (pixelLayerCount() >= static_cast<int>(limits_.max_layers)) {
@@ -2667,6 +2676,8 @@ int Engine::importImage(const std::uint8_t* rgba, int w, int h, int mode) {
     imp.insertIndex = insertIndex;
     imp.mode = static_cast<std::uint8_t>(mode);
     imp.assetPath = relPath;
+    imp.x = x;
+    imp.y = y;
 
     std::uint64_t writtenSeq = 0;
     const int jrc = appendJournal(RecordType::IMPORT, encodeImport(imp), &writtenSeq);
@@ -2674,7 +2685,7 @@ int Engine::importImage(const std::uint8_t* rgba, int w, int h, int mode) {
         return jrc;
     }
 
-    const int rc = executeImportImage(rgba, w, h, mode, newId, insertIndex, true);
+    const int rc = executeImportImage(rgba, w, h, mode, newId, insertIndex, true, x, y);
     if (rc != ES_OK) {
         return rc;
     }

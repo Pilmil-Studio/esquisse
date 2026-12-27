@@ -724,6 +724,19 @@ TEST(EngineV2Test, GuidedFlatsUsesInkAndSelection) {
     EXPECT_EQ(labels[3], 1);
     EXPECT_EQ(labels[4], 0);
     EXPECT_EQ(labels[5], 2);
+    std::array<std::uint32_t, 256> palette{};
+    palette[1] = 0xFFFF0000u;
+    palette[2] = 0xFF0000FFu;
+    ASSERT_GT(engine.generateGuidedFlats(1, seeds, palette, 1024 * 1024), 1);
+    ASSERT_EQ(engine.closeDocument(), ES_OK);
+    ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
+    ASSERT_EQ(engine.layerCount(), 2);
+    std::array<std::uint8_t, 256 * 4> row{};
+    ASSERT_EQ(engine.exportBand(1.f, 11, 1, row.data()), ES_OK);
+    EXPECT_EQ(row[11 * 4], 255);
+    EXPECT_EQ(row[11 * 4 + 2], 0);
+    EXPECT_EQ(row[18 * 4], 0);
+    EXPECT_EQ(row[18 * 4 + 2], 255);
     ASSERT_EQ(engine.closeDocument(), ES_OK);
 }
 

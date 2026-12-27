@@ -195,6 +195,8 @@ struct ImportPayload {
     std::int32_t insertIndex = 0;
     std::uint8_t mode = 0;
     std::string assetPath;
+    int x = -1;
+    int y = -1;
 };
 
 struct SelectionEraseRecord {

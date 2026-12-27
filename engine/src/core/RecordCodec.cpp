@@ -667,19 +667,24 @@ bool decodeFill(const std::vector<std::uint8_t>& buf, FillPayload& out) {
 std::vector<std::uint8_t> encodeImport(const ImportPayload& in) {
     std::vector<std::uint8_t> buf;
     buf.reserve(14 + in.assetPath.size());
-    detail::appendU8(buf, kRecordPayloadVersion);
+    const bool positioned = in.x >= 0 && in.y >= 0;
+    detail::appendU8(buf, positioned ? 3u : kRecordPayloadVersion);
     detail::appendU32Le(buf, in.layerId);
     detail::appendU32Le(buf, static_cast<std::uint32_t>(in.insertIndex));
     detail::appendU8(buf, in.mode);
     detail::appendU32Le(buf, static_cast<std::uint32_t>(in.assetPath.size()));
     buf.insert(buf.end(), in.assetPath.begin(), in.assetPath.end());
+    if (positioned) {
+        detail::appendU32Le(buf, static_cast<std::uint32_t>(in.x));
+        detail::appendU32Le(buf, static_cast<std::uint32_t>(in.y));
+    }
     return buf;
 }
 
 bool decodeImport(const std::vector<std::uint8_t>& buf, ImportPayload& out) {
     detail::ByteCursor cursor(buf.data(), buf.size());
     std::uint8_t version = 0;
-    if (!cursor.readU8(version) || !isSupportedVersion(version)) {
+    if (!cursor.readU8(version) || !(isSupportedVersion(version) || version == 3u)) {
         return false;
     }
 
@@ -690,7 +695,7 @@ bool decodeImport(const std::vector<std::uint8_t>& buf, ImportPayload& out) {
         !cursor.readU32Le(rawIdx) ||
         !cursor.readU8(parsed.mode) ||
         !cursor.readU32Le(pathLen) ||
-        cursor.remaining() != pathLen) {
+        cursor.remaining() != static_cast<std::size_t>(pathLen) + (version == 3u ? 8u : 0u)) {
         return false;
     }
     parsed.insertIndex = static_cast<std::int32_t>(rawIdx);
@@ -700,6 +705,16 @@ bool decodeImport(const std::vector<std::uint8_t>& buf, ImportPayload& out) {
     parsed.assetPath.resize(pathLen);
     if (!cursor.readBytes(&parsed.assetPath[0], pathLen)) {
         return false;
+    }
+    if (version == 3u) {
+        std::uint32_t x = 0;
+        std::uint32_t y = 0;
+        if (!cursor.readU32Le(x) || !cursor.readU32Le(y) ||
+            x > 65535u || y > 65535u) {
+            return false;
+        }
+        parsed.x = static_cast<int>(x);
+        parsed.y = static_cast<int>(y);
     }
     out = std::move(parsed);
     return true;

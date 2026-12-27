@@ -88,4 +88,28 @@ int Engine::prepareGuidedFlats(
     return ES_OK;
 }
 
+int Engine::generateGuidedFlats(
+    int referenceId, const std::vector<FlatSeed>& seeds,
+    const std::array<std::uint32_t, 256>& palette, std::size_t workingBytes) {
+    CanvasRect region{};
+    std::vector<std::uint8_t> labels;
+    // L'import garde simultanément les pixels droits et prémultipliés.
+    const std::size_t preparationBudget = workingBytes / 3u * 2u;
+    const int result = prepareGuidedFlats(referenceId, seeds, preparationBudget, region, labels);
+    if (result != ES_OK) {
+        return result;
+    }
+
+    std::vector<std::uint8_t> rgba(labels.size() * 4u);
+    for (std::size_t i = 0; i < labels.size(); ++i) {
+        const auto color = labels[i] == 0 ? 0u : palette[labels[i]];
+        rgba[i * 4u] = static_cast<std::uint8_t>(color >> 16);
+        rgba[i * 4u + 1u] = static_cast<std::uint8_t>(color >> 8);
+        rgba[i * 4u + 2u] = static_cast<std::uint8_t>(color);
+        rgba[i * 4u + 3u] = static_cast<std::uint8_t>(color >> 24);
+    }
+    return importImage(rgba.data(), region.x1 - region.x0, region.y1 - region.y0,
+                       ES_IMPORT_NORMAL, region.x0, region.y0);
+}
+
 } // namespace esquisse

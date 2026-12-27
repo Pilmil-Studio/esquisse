@@ -127,7 +127,7 @@ public:
     int pickColorLayer(float cx, float cy, int layerId, std::uint32_t* outArgb);
     int readCompositePatch(int x, int y, int w, int h, std::uint8_t* out);
     int fill(float cx, float cy, std::uint32_t argb, float tolerance, int gapPx, bool referenceAll);
-    int importImage(const std::uint8_t* rgba, int w, int h, int mode);
+    int importImage(const std::uint8_t* rgba, int w, int h, int mode, int x = -1, int y = -1);
 
     // --- Sélection et transformation (v3, voir esquisse_engine.h) ---
     int selectionLasso(const float* xy, int nPoints, int mode);
@@ -137,6 +137,8 @@ public:
     int selectionAll();
     int selectionInvert();
     int selectionClear();
+    int generateGuidedFlats(int referenceId, const std::vector<FlatSeed>& seeds,
+                            const std::array<std::uint32_t, 256>& palette, std::size_t workingBytes);
     int prepareGuidedFlats(int referenceId, const std::vector<FlatSeed>& canvasSeeds,
                            std::size_t workingBytes, CanvasRect& region, std::vector<std::uint8_t>& labels);
     int saveNamedSelection(std::vector<std::uint8_t>& bytes) const;
@@ -671,7 +673,7 @@ private:
                     float tolerance, int gapPx, bool referenceAll,
                     bool recordUndo, bool updateBackend, const SelectionDesc& sel, bool targetMask = false);
     int executeImportImage(const std::uint8_t* rgba, int w, int h, int mode,
-                           std::uint32_t layerId, std::int32_t insertIndex, bool updateBackend);
+                           std::uint32_t layerId, std::int32_t insertIndex, bool updateBackend, int x, int y);
     int replayImportRecord(const ImportPayload& imp);
 
     // --- v3 : sélection et transformation (EngineSelection.cpp) ---
