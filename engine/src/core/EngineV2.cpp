@@ -2891,7 +2891,7 @@ int Engine::exportPng(const char* path, bool withPaper) {
                                             static_cast<int>(cfg_.canvas_h)});
 }
 
-int Engine::exportPngRegion(const char* path, bool withPaper, CanvasRect region) {
+int Engine::exportPngRegion(const char* path, bool withPaper, CanvasRect region, int outputWidth, int outputHeight) {
     if (!docOpen_ || !tileStore_ || strokeActive_ || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
@@ -2907,7 +2907,14 @@ int Engine::exportPngRegion(const char* path, bool withPaper, CanvasRect region)
     if (region.empty() || region.x0 < 0 || region.y0 < 0 || region.x1 > cw || region.y1 > ch) {
         return ES_ERR_ARGUMENT;
     }
-    const int width = region.x1 - region.x0;
+    const int sourceWidth = region.x1 - region.x0;
+    const int sourceHeight = region.y1 - region.y0;
+    const int width = outputWidth == 0 ? sourceWidth : outputWidth;
+    const int height = outputHeight == 0 ? sourceHeight : outputHeight;
+    if (width <= 0 || height <= 0 || static_cast<std::uint32_t>(width) > formats::kMaxImageDimension ||
+        static_cast<std::uint32_t>(height) > formats::kMaxImageDimension) {
+        return ES_ERR_ARGUMENT;
+    }
 
     formats::FileByteSink sink(path);
     if (!sink.isOpen()) {
@@ -2915,7 +2922,7 @@ int Engine::exportPngRegion(const char* path, bool withPaper, CanvasRect region)
     }
 
     formats::PngStreamWriter writer;
-    formats::FormatStatus st = writer.begin(width, region.y1 - region.y0, sink, !withPaper);
+    formats::FormatStatus st = writer.begin(width, height, sink, !withPaper);
     if (!st.ok) {
         return formatErrorToEs(st.error);
     }
@@ -2928,30 +2935,34 @@ int Engine::exportPngRegion(const char* path, bool withPaper, CanvasRect region)
     std::vector<std::uint8_t> layerTile(kTileBytes);
     std::vector<std::uint8_t> clipTile;
 
-    for (int cy0 = region.y0; cy0 < region.y1; cy0 += kStripRows) {
-        const int rows = std::min(kStripRows, region.y1 - cy0);
-        composeStripRows(cy0, rows, withPaper, stripPremul.data(), compTile, layerTile, clipTile);
-
-        for (int sy = 0; sy < rows; ++sy) {
-            const std::uint8_t* srcRow = stripPremul.data() + (static_cast<std::size_t>(sy) * cw + region.x0) * 4u;
-            if (withPaper) {
-                for (int x = 0; x < width; ++x) {
-                    rowOut[static_cast<std::size_t>(x) * 3u + 0u] = srcRow[static_cast<std::size_t>(x) * 4u + 0u];
-                    rowOut[static_cast<std::size_t>(x) * 3u + 1u] = srcRow[static_cast<std::size_t>(x) * 4u + 1u];
-                    rowOut[static_cast<std::size_t>(x) * 3u + 2u] = srcRow[static_cast<std::size_t>(x) * 4u + 2u];
-                }
-            } else {
-                for (int x = 0; x < width; ++x) {
-                    formats::premulToStraight(
-                        srcRow + static_cast<std::size_t>(x) * 4u,
-                        rowOut.data() + static_cast<std::size_t>(x) * 4u);
-                }
+    const auto sampleIndex = [](int coordinate, int sourceSize, int targetSize) {
+        return static_cast<int>((2LL * coordinate + 1) * sourceSize / (2LL * targetSize));
+    };
+    std::vector<std::size_t> columnOffset(static_cast<std::size_t>(width));
+    for (int x = 0; x < width; ++x) {
+        columnOffset[x] = static_cast<std::size_t>(sampleIndex(x, sourceWidth, width)) * 4u;
+    }
+    int stripTop = -1;
+    for (int y = 0; y < height; ++y) {
+        const int cy = region.y0 + sampleIndex(y, sourceHeight, height);
+        if (stripTop < 0 || cy >= stripTop + kStripRows) {
+            stripTop = cy;
+            composeStripRows(cy, std::min(kStripRows, region.y1 - cy), withPaper,
+                             stripPremul.data(), compTile, layerTile, clipTile);
+        }
+        const auto* srcRow = stripPremul.data() +
+            (static_cast<std::size_t>(cy - stripTop) * cw + region.x0) * 4u;
+        if (withPaper) {
+            for (int x = 0; x < width; ++x) {
+                std::memcpy(rowOut.data() + static_cast<std::size_t>(x) * 3u, srcRow + columnOffset[x], 3u);
             }
-            st = writer.writeRow(rowOut.data());
-            if (!st.ok) {
-                return formatErrorToEs(st.error);
+        } else {
+            for (int x = 0; x < width; ++x) {
+                formats::premulToStraight(srcRow + columnOffset[x], rowOut.data() + static_cast<std::size_t>(x) * 4u);
             }
         }
+        st = writer.writeRow(rowOut.data());
+        if (!st.ok) return formatErrorToEs(st.error);
     }
 
     st = writer.finish();

@@ -238,6 +238,8 @@ int  es_import_image(es_engine* e, const uint8_t* rgba, int w, int h, int mode);
 /* --- Fichiers ------------------------------------------------------------------------------------ */
 int  es_export_ora(es_engine* e, const char* path);
 int  es_export_psd(es_engine* e, const char* path);
+int es_export_png_region_scaled(es_engine* e, const char* path, int left, int top, int right, int bottom,
+                                int output_width, int output_height);
 int  es_export_png_region(es_engine* e, const char* path, int left, int top, int right, int bottom);
 int  es_export_png(es_engine* e, const char* path, int with_paper);   /* image aplatie, en flux */
 int  es_export_jpg(es_engine* e, const char* path, int quality);      /* aplatie sur le papier */

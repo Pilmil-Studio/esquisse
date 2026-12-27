@@ -972,6 +972,13 @@ TEST(EngineV2Test, PngRegionExportsTransparentCompositeWithRequestedDimensions) 
     EXPECT_EQ(header[19], 2);
     EXPECT_EQ(header[23], 3);
     EXPECT_EQ(header[25], 6);
+    const auto resized = out.file("resized.png");
+    ASSERT_EQ(es_export_png_region_scaled(e, resized.c_str(), 255, 255, 257, 258, 8, 5), ES_OK);
+    std::ifstream resizedPng(resized, std::ios::binary);
+    ASSERT_TRUE(resizedPng.read(reinterpret_cast<char*>(header.data()), header.size()));
+    EXPECT_EQ(header[19], 8);
+    EXPECT_EQ(header[23], 5);
+    EXPECT_EQ(header[25], 6);
 
     ASSERT_EQ(es_doc_close(e), ES_OK);
     es_engine_destroy(e);

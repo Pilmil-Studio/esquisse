@@ -444,6 +444,14 @@ int es_export_png(es_engine* e, const char* path, int with_paper) {
     return guardCall(e, [=](esquisse::Engine& eng) { return eng.exportPng(path, with_paper != 0); });
 }
 
+int es_export_png_region_scaled(es_engine* e, const char* path, int left, int top, int right, int bottom,
+                                int output_width, int output_height) {
+    return guardCall(e, [&](esquisse::Engine& eng) -> int {
+        if (output_width <= 0 || output_height <= 0) return ES_ERR_ARGUMENT;
+        return eng.exportPngRegion(path, false, {left, top, right, bottom}, output_width, output_height);
+    });
+}
+
 int es_export_png_region(es_engine* e, const char* path, int left, int top, int right, int bottom) {
     return guardCall(e, [=](esquisse::Engine& eng) {
         return eng.exportPngRegion(path, false, {left, top, right, bottom});
