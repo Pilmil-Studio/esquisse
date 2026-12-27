@@ -702,6 +702,30 @@ TEST(EngineV2Test, ExportBandMatchesRenderThumbnail) {
     es_engine_destroy(e);
 }
 
+TEST(EngineV2Test, NamedSelectionRoundTripsAfterReopening) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    const auto cfg = makeCfg(256, 256);
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+    const float polygon[] = {12, 16, 42, 16, 42, 64, 12, 64};
+    ASSERT_EQ(es_selection_lasso(e, polygon, 4, 0), ES_OK);
+    const int size = es_selection_save_named(e, nullptr, 0);
+    ASSERT_GT(size, 0);
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
+    ASSERT_EQ(es_selection_save_named(e, bytes.data(), size), size);
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+    ASSERT_EQ(es_selection_restore_named(e, bytes.data(), size), ES_OK);
+    float bounds[4]{};
+    ASSERT_EQ(es_selection_bounds(e, bounds), 1);
+    EXPECT_FLOAT_EQ(bounds[0], 12.f);
+    EXPECT_FLOAT_EQ(bounds[3], 48.f);
+
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
+}
+
 TEST(EngineV2Test, VisibilityBatchPersistsAfterReopening) {
     test::TempDir dir;
     test::FakeBackend backend(0);

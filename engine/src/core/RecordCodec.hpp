@@ -389,6 +389,8 @@ struct VectorOpRecord {
     VectorLayerData layerData{};
 };
 
+std::vector<std::uint8_t> encodeNamedSelection(const SelectionDesc& selection);
+bool decodeNamedSelection(const std::vector<std::uint8_t>& bytes, SelectionDesc& selection);
 std::vector<std::uint8_t> encodeSelectionErase(const SelectionEraseRecord& in);
 bool decodeSelectionErase(const std::vector<std::uint8_t>& buf, SelectionEraseRecord& out);
 std::vector<std::uint8_t> encodeSelectionToLayer(const SelectionToLayerRecord& in);

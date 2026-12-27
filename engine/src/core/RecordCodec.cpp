@@ -782,6 +782,24 @@ bool readSelection(detail::ByteCursor& cursor, SelectionDesc& out) {
 
 } // namespace
 
+std::vector<std::uint8_t> encodeNamedSelection(const SelectionDesc& selection) {
+    std::vector<std::uint8_t> bytes{1u};
+    appendSelection(bytes, selection);
+    return bytes;
+}
+
+bool decodeNamedSelection(const std::vector<std::uint8_t>& bytes, SelectionDesc& selection) {
+    detail::ByteCursor cursor(bytes.data(), bytes.size());
+    std::uint8_t version = 0;
+    SelectionDesc parsed;
+    if (!cursor.readU8(version) || version != 1u || !readSelection(cursor, parsed) ||
+        cursor.remaining() != 0 || parsed.whole) {
+        return false;
+    }
+    selection = std::move(parsed);
+    return true;
+}
+
 std::vector<std::uint8_t> encodeSelectionErase(const SelectionEraseRecord& in) {
     std::vector<std::uint8_t> buf;
     detail::appendU8(buf, in.targetMask ? kSelectionRecordVersionMask : kSelectionRecordVersion);

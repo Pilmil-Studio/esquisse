@@ -970,6 +970,30 @@ int Engine::selectionClear() {
     return ES_OK;
 }
 
+int Engine::saveNamedSelection(std::vector<std::uint8_t>& bytes) const {
+    if (!docOpen_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    if (selection_.whole) {
+        return ES_ERR_ARGUMENT;
+    }
+    bytes = encodeNamedSelection(selection_);
+    return ES_OK;
+}
+
+int Engine::restoreNamedSelection(const std::vector<std::uint8_t>& bytes) {
+    if (!docOpen_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    SelectionDesc parsed;
+    if (!decodeNamedSelection(bytes, parsed)) {
+        return ES_ERR_ARGUMENT;
+    }
+    selection_ = std::move(parsed);
+    refreshSelectionVeil();
+    return ES_OK;
+}
+
 int Engine::selectionFeather(float radiusPx) {
     if (!docOpen_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;

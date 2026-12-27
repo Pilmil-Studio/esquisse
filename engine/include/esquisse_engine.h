@@ -388,6 +388,9 @@ int  es_selection_magic_wand(es_engine* e, float cx, float cy, float tolerance,
 int  es_selection_feather(es_engine* e, float radius_px);
 int  es_selection_all(es_engine* e);
 int  es_selection_invert(es_engine* e);                      /* sans sélection : sélection vide */
+/* Sérialisation d'une sélection active. Sans tampon, renvoie la taille nécessaire. */
+int es_selection_save_named(es_engine* e, uint8_t* out, int capacity);
+int es_selection_restore_named(es_engine* e, const uint8_t* data, int size);
 int  es_selection_clear(es_engine* e);                       /* désélectionner */
 /* 1 et out_xywh = boîte englobante (x, y, largeur, hauteur) si la sélection est non vide, 0 sinon (pas de sélection
    ou sélection vide). Boîte conservatrice : toute la toile pour une sélection inversée. */

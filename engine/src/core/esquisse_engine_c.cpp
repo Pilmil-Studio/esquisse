@@ -725,6 +725,34 @@ int es_selection_invert(es_engine* e) {
     return guardCall(e, [](esquisse::Engine& eng) { return eng.selectionInvert(); });
 }
 
+int es_selection_save_named(es_engine* e, uint8_t* out, int capacity) {
+    return guardCall(e, [&](esquisse::Engine& eng) -> int {
+        std::vector<std::uint8_t> bytes;
+        const int result = eng.saveNamedSelection(bytes);
+        if (result != ES_OK) {
+            return result;
+        }
+        const int count = static_cast<int>(bytes.size());
+        if (out != nullptr) {
+            if (capacity < count) {
+                return ES_ERR_ARGUMENT;
+            }
+            std::memcpy(out, bytes.data(), bytes.size());
+        }
+        return count;
+    });
+}
+
+int es_selection_restore_named(es_engine* e, const uint8_t* data, int size) {
+    return guardCall(e, [&](esquisse::Engine& eng) -> int {
+        constexpr int maxSelectionBytes = 2 * 1024 * 1024;
+        if (data == nullptr || size <= 0 || size > maxSelectionBytes) {
+            return ES_ERR_ARGUMENT;
+        }
+        return eng.restoreNamedSelection(std::vector<std::uint8_t>(data, data + size));
+    });
+}
+
 int es_selection_clear(es_engine* e) {
     return guardCall(e, [](esquisse::Engine& eng) { return eng.selectionClear(); });
 }

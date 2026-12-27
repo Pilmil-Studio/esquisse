@@ -135,6 +135,8 @@ public:
     int selectionAll();
     int selectionInvert();
     int selectionClear();
+    int saveNamedSelection(std::vector<std::uint8_t>& bytes) const;
+    int restoreNamedSelection(const std::vector<std::uint8_t>& bytes);
     int selectionBounds(float outXywh[4]) const;
     int selectionErase();
     int setLayerMask(int id, bool fromSelection);
