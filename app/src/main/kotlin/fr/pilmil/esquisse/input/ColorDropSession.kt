@@ -2,11 +2,8 @@ package fr.pilmil.esquisse.input
 
 /** Ce dont la session ColorDrop a besoin du moteur ; appelé sur le thread moteur seulement. */
 interface ColorDropEngine {
-    /** Change à chaque opération journalisée (trait, annulation, remplissage, calque…) ; 0 ou moins : illisible. */
-    fun revision(): Long
-
-    /** Contenu du calque visé, ou null s'il est illisible. */
-    fun snapshot(): ByteArray?
+    /** Identifiant de l'étape au sommet de l'historique, 0 si rien à annuler. */
+    fun topStep(): Long
 
     /** Code retour du moteur, [OK] si accepté. Un remplissage accepté n'ajoute pas forcément d'étape. */
     fun fill(): Int
@@ -25,9 +22,8 @@ interface ColorDropEngine {
  */
 class ColorDropSession {
     private var key: Any? = null
-    private var revision = 0L
+    private var topStep = 0L
     private var stepAdded = false
-    private var baseline: ByteArray? = null
 
     /**
      * Remplit, en remplaçant l'aperçu précédent si ce n'est pas le [first] du geste.
@@ -37,17 +33,15 @@ class ColorDropSession {
         if (first) {
             this.key = key
             stepAdded = false
-            baseline = engine.snapshot()
         } else if (!isCurrent(engine, key) || !removeStep(engine)) {
             close()
             return null
         }
+        val before = engine.topStep()
         val rc = engine.fill()
-        // Le moteur répond OK même sans rien écrire (interstice, hors sélection) : seul le contenu fait foi.
-        val before = baseline
-        val after = if (rc == ColorDropEngine.OK) engine.snapshot() else null
-        stepAdded = before != null && after != null && !before.contentEquals(after)
-        revision = engine.revision()
+        // Le moteur répond OK sans forcément ajouter d'étape (interstice, hors sélection) : le sommet le dit.
+        topStep = engine.topStep()
+        stepAdded = topStep != before
         return rc
     }
 
@@ -60,11 +54,10 @@ class ColorDropSession {
     fun close() {
         key = null
         stepAdded = false
-        baseline = null
     }
 
     private fun isCurrent(engine: ColorDropEngine, key: Any): Boolean =
-        this.key == key && revision > 0L && engine.revision() == revision
+        this.key == key && engine.topStep() == topStep
 
     private fun removeStep(engine: ColorDropEngine): Boolean {
         if (!stepAdded) return true

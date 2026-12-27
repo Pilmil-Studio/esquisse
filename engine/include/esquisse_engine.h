@@ -157,6 +157,9 @@ int  es_redo(es_engine* e);
 #define ES_HISTORY_CAN_REDO 2
 /* Masque ES_HISTORY_* des actions disponibles (>= 0), ou une erreur. Ne modifie rien. */
 int  es_history_state(es_engine* e);
+/* Identifiant de l'étape au sommet de l'historique (> 0, propre à chaque étape), 0 si rien à annuler. Sert à savoir
+   si une opération a ajouté une étape, et si elle est toujours la prochaine qu'es_undo retirerait. Ne relit rien. */
+int64_t es_history_top_id(es_engine* e);
 
 /* --- Rendu (contexte GL courant sur Android) ------------------------------------------------ */
 int  es_gl_init(es_engine* e);                      /* (re)crée les ressources du rendu et y recharge le document */

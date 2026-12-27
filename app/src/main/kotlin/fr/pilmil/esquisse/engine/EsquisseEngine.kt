@@ -234,6 +234,13 @@ class EsquisseEngine(
         return if (h != 0L) nativeHistoryState(h) else EsquisseConstants.ES_ERR_STATE
     }
 
+    /** Étape que [undo] retirerait, propre à chaque étape ; 0 si rien à annuler. */
+    fun historyTopId(): Long {
+        assertGlThread()
+        val h = handle
+        return if (h != 0L) nativeHistoryTopId(h) else 0L
+    }
+
     fun glInit(): Int {
         assertGlThread()
         val h = handle
@@ -1087,6 +1094,7 @@ class EsquisseEngine(
     private external fun nativeUndo(handle: Long): Int
     private external fun nativeRedo(handle: Long): Int
     private external fun nativeHistoryState(handle: Long): Int
+    private external fun nativeHistoryTopId(handle: Long): Long
     private external fun nativeGlInit(handle: Long): Int
     private external fun nativeGlRelease(handle: Long)
     private external fun nativeRenderFront(

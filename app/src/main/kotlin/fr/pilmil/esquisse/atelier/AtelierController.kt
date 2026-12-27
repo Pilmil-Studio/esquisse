@@ -13,7 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.backup.JournalArchiveException
-import fr.pilmil.esquisse.backup.JournalArchiveFormat
 import fr.pilmil.esquisse.backup.JournalArchiveWriter
 import fr.pilmil.esquisse.backup.journalArchiveErrorRes
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
@@ -1128,7 +1127,7 @@ class AtelierController(
     private fun runColorDrop(request: ColorDropRequest, done: () -> Unit) {
         view.runOnEngine(redraw = true) { e ->
             val key = colorDropKey(e, request.layerId)
-            val rc = colorDropSession.fill(colorDropEngine(e, key, request), key, request.first)
+            val rc = colorDropSession.fill(colorDropEngine(e, request), key, request.first)
             postMain {
                 if (rc != null && rc != EsquisseConstants.ES_OK) report(rc)
                 request.onDone(rc == EsquisseConstants.ES_OK)
@@ -1144,7 +1143,7 @@ class AtelierController(
         val layerId = activeLayerId
         view.runOnEngine(redraw = true) { e ->
             val key = colorDropKey(e, layerId)
-            colorDropSession.cancel(colorDropEngine(e, key), key)
+            colorDropSession.cancel(colorDropEngine(e), key)
         }
         refreshLayers()
     }
@@ -1158,21 +1157,9 @@ class AtelierController(
     private fun colorDropKey(e: EsquisseEngine, layerId: Int) =
         ColorDropKey(feuillet.dir.absolutePath, layerId, e.editTargetGet() == EsquisseConstants.TARGET_MASK)
 
-    private fun colorDropEngine(e: EsquisseEngine, key: ColorDropKey, request: ColorDropRequest? = null) =
+    private fun colorDropEngine(e: EsquisseEngine, request: ColorDropRequest? = null) =
         object : ColorDropEngine {
-            // Le journal est écrit de façon synchrone : sa taille sert de révision sans le relire.
-            override fun revision(): Long = File(feuillet.dir, JournalArchiveFormat.JOURNAL_ENTRY).length()
-
-            override fun snapshot(): ByteArray? {
-                val channels = if (key.maskTarget) 1 else 4
-                val out = ByteArray(COLOR_DROP_SNAPSHOT_SIDE * COLOR_DROP_SNAPSHOT_SIDE * channels)
-                val dims = if (key.maskTarget) {
-                    e.maskThumbnail(key.layerId, COLOR_DROP_SNAPSHOT_SIDE, out)
-                } else {
-                    e.layerThumbnail(key.layerId, COLOR_DROP_SNAPSHOT_SIDE, out)
-                }
-                return out.takeIf { dims != null }
-            }
+            override fun topStep(): Long = e.historyTopId()
 
             override fun fill(): Int = request?.let {
                 val s = it.settings
@@ -1829,7 +1816,6 @@ class AtelierController(
 
     companion object {
         private const val THUMB_SIDE = 64
-        private const val COLOR_DROP_SNAPSHOT_SIDE = 256
         private const val TIMELAPSE_SIDE = 720
         private const val TIMELAPSE_TARGET_SECONDS = 10
         private const val HEADLESS_BUDGET = 24L * 1024L * 1024L

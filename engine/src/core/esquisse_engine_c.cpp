@@ -165,6 +165,10 @@ int es_history_state(es_engine* e) {
     return guardCall(e, [](esquisse::Engine& eng) { return eng.historyState(); });
 }
 
+int64_t es_history_top_id(es_engine* e) {
+    return (e != nullptr && e->impl) ? static_cast<int64_t>(e->impl->historyTopId()) : 0;
+}
+
 int es_gl_init(es_engine* e) {
     return guardCall(e, [](esquisse::Engine& eng) { return eng.glInit(); });
 }

@@ -286,6 +286,8 @@ public:
     int undo();
     int redo();
     int historyState() const noexcept;
+    /// Identifiant de l'étape que undo() retirerait, 0 si la pile est vide. Ne relit ni n'alloue rien.
+    std::uint64_t historyTopId() const noexcept;
 
     // --- Rendu et mémoire ---
     int glInit();
@@ -380,7 +382,14 @@ private:
         std::uint32_t activeAfterId = 0;
     };
 
+    static std::uint64_t nextStepId() noexcept {
+        static std::atomic<std::uint64_t> last{0};
+        return last.fetch_add(1, std::memory_order_relaxed) + 1;
+    }
+
     struct UndoEntry {
+        // Suit l'entrée dans ses déplacements (attente de relecture, pile, échange GPU) : voir historyTopId().
+        std::uint64_t stepId = nextStepId();
         std::vector<UndoTileSnapshot> tiles;
         bool spilled = false;
         std::size_t ramBytes = 0;

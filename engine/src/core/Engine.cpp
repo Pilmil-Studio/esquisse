@@ -4601,6 +4601,17 @@ int Engine::historyState() const noexcept {
     return state;
 }
 
+std::uint64_t Engine::historyTopId() const noexcept {
+    if (!docOpen_) {
+        return 0;
+    }
+    // Une entrée encore en relecture passera au sommet de la pile : c'est déjà elle que undo() retirerait.
+    if (!pendingUndoEntries_.empty()) {
+        return pendingUndoEntries_.back().entry.stepId;
+    }
+    return undoStack_.empty() ? 0 : undoStack_.back().stepId;
+}
+
 int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::vector<StrokeSample>& samples) {
     const ReplayScope replayScope(replaying_);
     const int layerIdx = findLayerIndex(beginData.layerId);

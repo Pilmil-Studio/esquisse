@@ -6,36 +6,33 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ColorDropSessionTest {
-    /** Historique et journal du moteur réduits à l'essentiel : le calque est la suite des étapes appliquées. */
+    /** Historique du moteur réduit à l'essentiel : chaque étape porte un identifiant jamais réutilisé. */
     private class FakeEngine : ColorDropEngine {
-        val history = mutableListOf("trait 1", "trait 2")
-        private var journal = 10L
+        private var lastId = 2L
+        private val steps = mutableListOf(1L to "trait 1", 2L to "trait 2")
+        val history get() = steps.map { it.second }
 
-        /** Faux : remplissage accepté sans étape (interstice, hors sélection), mais journalisé quand même. */
+        /** Faux : remplissage accepté sans étape (interstice, hors sélection). */
         var fillWrites = true
 
-        /** Code non nul : remplissage refusé, rien n'est écrit ni journalisé. */
+        /** Code non nul : remplissage refusé, rien n'est écrit. */
         var refusal = ColorDropEngine.OK
 
-        override fun revision() = journal
-
-        override fun snapshot() = history.joinToString().toByteArray()
+        override fun topStep() = steps.lastOrNull()?.first ?: 0L
 
         override fun fill(): Int {
             if (refusal != ColorDropEngine.OK) return refusal
-            journal++
-            if (fillWrites) history.add("remplissage $journal")
+            if (fillWrites) push("remplissage")
             return ColorDropEngine.OK
         }
 
-        override fun undo(): Boolean {
-            journal++
-            return history.removeLastOrNull() != null
-        }
+        override fun undo() = steps.removeLastOrNull() != null
 
-        fun userStroke() {
-            journal++
-            history.add("trait $journal")
+        fun userStroke() = push("trait")
+
+        private fun push(name: String) {
+            lastId++
+            steps.add(lastId to "$name $lastId")
         }
     }
 

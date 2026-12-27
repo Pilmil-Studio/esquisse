@@ -515,6 +515,12 @@ Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeHistoryState(JNIEnv*, jobjec
     return (h != nullptr && h->engine != nullptr) ? es_history_state(h->engine) : ES_ERR_ARGUMENT;
 }
 
+JNIEXPORT jlong JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeHistoryTopId(JNIEnv*, jobject, jlong handle) {
+    auto* h = fromJlong(handle);
+    return (h != nullptr && h->engine != nullptr) ? static_cast<jlong>(es_history_top_id(h->engine)) : 0;
+}
+
 JNIEXPORT jint JNICALL
 Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeGlInit(JNIEnv*, jobject, jlong handle) {
     auto* h = fromJlong(handle);
