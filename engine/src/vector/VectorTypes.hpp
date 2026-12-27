@@ -11,6 +11,8 @@ namespace esquisse {
 
 inline constexpr std::uint32_t kMaxVectorPathsPerLayer = 8192u;
 inline constexpr std::uint32_t kMaxVectorNodesPerPath = 4096u;
+/// Borne des coordonnées acceptées en entrée (import, API) : très au-delà de toute toile, loin des débordements.
+inline constexpr float kMaxVectorCoord = 1.0e7f;
 
 /// Nœud d'une courbe de Bézier cubique vectorielle (coordonnées absolues en px de toile).
 struct VectorNode {
@@ -129,6 +131,15 @@ inline bool isValidPath(const VectorPath& p) noexcept {
     if (!std::isfinite(p.opacity) || p.opacity < 0.0f || p.opacity > 1.0f) return false;
     if (p.cap > 2u || p.join > 2u) return false;
     return std::all_of(p.nodes.begin(), p.nodes.end(), isFiniteNode);
+}
+
+inline bool isWithinCoordRange(const VectorPath& p) noexcept {
+    return std::all_of(p.nodes.begin(), p.nodes.end(), [](const VectorNode& n) {
+        for (const float v : {n.x, n.y, n.in_x, n.in_y, n.out_x, n.out_y}) {
+            if (!(std::fabs(v) <= kMaxVectorCoord)) return false;
+        }
+        return true;
+    });
 }
 
 inline void appendPath(std::vector<std::uint8_t>& out, const VectorPath& p) {

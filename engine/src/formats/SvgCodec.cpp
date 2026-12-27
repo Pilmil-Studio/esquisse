@@ -47,8 +47,10 @@ std::string xmlDecodeEntities(const std::string& in) {
             out.push_back(in[i]);
             continue;
         }
-        const std::size_t semi = in.find(';', i + 1u);
-        if (semi == std::string::npos || semi - i > 12u) {
+        // Recherche bornée : sur une suite de « & », chercher jusqu'au bout serait quadratique.
+        std::size_t semi = i + 1u;
+        while (semi < in.size() && semi - i <= 12u && in[semi] != ';') ++semi;
+        if (semi >= in.size() || semi - i > 12u) {
             out.push_back('&');
             continue;
         }
@@ -339,6 +341,7 @@ struct SvgStyle {
     float opacity = 1.0f;
     float fillOpacity = 1.0f;
     float strokeOpacity = 1.0f;
+    bool hidden = false;   // contenu de <defs>, <clipPath>... : jamais dessiné
     std::uint8_t cap = 0;
     std::uint8_t join = 0;
     Affine2D xform{};
@@ -395,7 +398,7 @@ bool parseColor(const std::string& raw, bool& isNone, std::uint32_t& outRgb) {
                 if (pos >= inner.size()) break;
                 char* endp = nullptr;
                 float val = std::strtof(inner.c_str() + pos, &endp);
-                if (endp == inner.c_str() + pos) break;
+                if (endp == inner.c_str() + pos || !std::isfinite(val)) break;   // strtof accepte « nan »
                 pos = static_cast<std::size_t>(endp - inner.c_str());
                 if (pos < inner.size() && inner[pos] == '%') { val = val * 2.55f; ++pos; }
                 comps[n++] = val;
@@ -635,6 +638,12 @@ void appendSvgArc(VectorPath& p, float x1, float y1, float rxIn, float ryIn, flo
     if (!sweep && dTheta > 0.0f) dTheta -= 2.0f * kPi;
     else if (sweep && dTheta < 0.0f) dTheta += 2.0f * kPi;
 
+    // Des valeurs démesurées débordent en NaN : l'arc devient un segment (écarté ensuite s'il est hors bornes).
+    if (!std::isfinite(cx) || !std::isfinite(cy) || !std::isfinite(theta1) || !std::isfinite(dTheta)) {
+        if (p.nodes.size() < kMaxVectorNodesPerPath) p.nodes.push_back(VectorNode{x2, y2, x2, y2, x2, y2, w});
+        return;
+    }
+
     const int segs = std::clamp(static_cast<int>(std::ceil(std::fabs(dTheta) / (0.5f * kPi))), 1, 4);
     const float step = dTheta / static_cast<float>(segs);
     const float alpha = std::sin(step) * (std::sqrt(4.0f + 3.0f * std::pow(std::tan(step * 0.5f), 2.0f)) - 1.0f) / 3.0f;
@@ -681,10 +690,12 @@ void parsePathData(const std::string& d, const SvgStyle& st, std::vector<VectorP
 
     VectorPath cur;
     bool hasCur = false;
+    std::size_t addedNodes = 0;
     auto flushSub = [&]() {
         if (hasCur && !cur.nodes.empty() && outPaths.size() < kMaxVectorPathsPerLayer) {
             if (cur.hasStroke() || cur.hasFill()) {
                 transformPathNodes(cur, st.xform);
+                addedNodes += cur.nodes.size();
                 outPaths.push_back(std::move(cur));
             }
         }
@@ -692,7 +703,7 @@ void parsePathData(const std::string& d, const SvgStyle& st, std::vector<VectorP
         hasCur = false;
     };
 
-    while (pos < len) {
+    while (pos < len && addedNodes <= kMaxSvgTotalNodes) {
         while (pos < len && (std::isspace(static_cast<unsigned char>(s[pos])) || s[pos] == ',')) ++pos;
         if (pos >= len) break;
         if (std::isalpha(static_cast<unsigned char>(s[pos]))) {
@@ -930,7 +941,8 @@ void parseTagAttributes(const char* data, std::size_t size, std::size_t& pos,
         std::string key = trimLower(std::string(data + kStart, pos - kStart));
         while (pos < size && std::isspace(static_cast<unsigned char>(data[pos]))) ++pos;
         if (pos >= size || data[pos] != '=') {
-            if (pos < size && data[pos] != '>' && data[pos] != '/') ++pos;
+            // Un « / » isolé donne une clé vide : il faut le dépasser, sinon la boucle n'avance plus.
+            if (pos == kStart && pos < size) ++pos;
             continue;
         }
         ++pos; // '='
@@ -950,6 +962,16 @@ void parseTagAttributes(const char* data, std::size_t size, std::size_t& pos,
         }
         if (!key.empty()) attrs[std::move(key)] = std::move(val);
     }
+}
+
+// Un transform hostile peut déborder en infini : un tel chemin rendrait state.bin illisible.
+void dropOutOfRangePaths(SvgImportResult& res) {
+    const auto unusable = [](const VectorPath& p) {
+        return !vector_io::isValidPath(p) || !vector_io::isWithinCoordRange(p);
+    };
+    const auto end = std::remove_if(res.paths.begin(), res.paths.end(), unusable);
+    res.skippedElements += static_cast<std::size_t>(res.paths.end() - end);
+    res.paths.erase(end, res.paths.end());
 }
 
 void fitResultToCanvas(SvgImportResult& res, int targetW, int targetH) {
@@ -1048,6 +1070,7 @@ FormatStatus parseSvgBuffer(const char* data, std::size_t size,
     bool sawSvgRoot = false;
     std::size_t pos = 0;
     float vbMinX = 0.0f, vbMinY = 0.0f;
+    std::size_t totalNodes = 0;
 
     while (pos < size) {
         const void* lt = std::memchr(data + pos, '<', size - pos);
@@ -1101,6 +1124,12 @@ FormatStatus parseSvgBuffer(const char* data, std::size_t size,
         SvgStyle curStyle = styleStack.back();
         applyStyleAttrs(curStyle, attrs);
 
+        if (tag == "defs" || tag == "clippath" || tag == "mask" || tag == "pattern" || tag == "symbol" ||
+            tag == "marker") {
+            curStyle.hidden = true;
+        }
+
+        const std::size_t pathsBefore = out.paths.size();
         if (tag == "svg") {
             sawSvgRoot = true;
             const auto vbIt = attrs.find("viewbox");
@@ -1125,6 +1154,8 @@ FormatStatus parseSvgBuffer(const char* data, std::size_t size,
                 if (wIt != attrs.end()) out.viewBoxWidth = parseLength(wIt->second, 0.0f);
                 if (hIt != attrs.end()) out.viewBoxHeight = parseLength(hIt->second, 0.0f);
             }
+        } else if (curStyle.hidden) {
+            // Définitions réutilisables : rien à dessiner.
         } else if (tag == "path") {
             const auto dIt = attrs.find("d");
             if (dIt != attrs.end()) parsePathData(dIt->second, curStyle, out.paths);
@@ -1156,6 +1187,11 @@ FormatStatus parseSvgBuffer(const char* data, std::size_t size,
             ++out.skippedElements;
         }
 
+        for (std::size_t i = pathsBefore; i < out.paths.size(); ++i) totalNodes += out.paths[i].nodes.size();
+        if (totalNodes > kMaxSvgTotalNodes) {
+            return FormatStatus::fail(FormatError::LimitExceeded, "SVG trop détaillé (> 262 144 nœuds)");
+        }
+
         if (!selfClosing) {
             tagStack.push_back(tag);
             styleStack.push_back(curStyle);
@@ -1165,7 +1201,9 @@ FormatStatus parseSvgBuffer(const char* data, std::size_t size,
     if (!sawSvgRoot) {
         return FormatStatus::fail(FormatError::Corrupted, "Élément racine <svg> introuvable");
     }
+    dropOutOfRangePaths(out);
     fitResultToCanvas(out, targetCanvasW, targetCanvasH);
+    dropOutOfRangePaths(out);
     for (std::size_t i = 0; i < out.paths.size(); ++i) {
         out.paths[i].id = static_cast<std::uint32_t>(i + 1u);
     }

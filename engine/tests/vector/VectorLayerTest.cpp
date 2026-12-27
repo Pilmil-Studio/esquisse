@@ -274,4 +274,154 @@ TEST(VectorLayerTest, DuplicateInGroupClearFlipAndMergeDownUndoRedo) {
     std::filesystem::remove_all(dir);
 }
 
+struct VecFixture {
+    std::filesystem::path dir;
+    es_config cfg{32u * 1024u * 1024u, 256u, 256u, 1.0f};
+    esquisse::CpuRenderBackend cpu;
+    es_engine* e = nullptr;
+
+    explicit VecFixture(const char* tag) : dir(makeTempDir(tag)) { open(); }
+    ~VecFixture() {
+        close();
+        std::filesystem::remove_all(dir);
+    }
+    void open() {
+        e = es_engine_create(&cfg, &cpu);
+        EXPECT_EQ(es_doc_open(e, dir.c_str()), ES_OK);
+        EXPECT_EQ(es_gl_init(e), ES_OK);
+    }
+    void close() {
+        es_doc_close(e);
+        es_engine_destroy(e);
+        e = nullptr;
+    }
+    std::uint32_t pick(int layer, float x, float y) {
+        std::uint32_t argb = 0;
+        EXPECT_EQ(es_pick_color_layer(e, x, y, layer, &argb), ES_OK);
+        return argb >> 24;
+    }
+};
+
+es_vector_path_header redHeader() {
+    es_vector_path_header h{};
+    h.struct_size = sizeof(h);
+    h.stroke_argb = 0xFFFF0000u;
+    h.stroke_width = 8.0f;
+    h.opacity = 1.0f;
+    return h;
+}
+
+int addLine(es_engine* e, int layer, float x0, float y0, float x1, float y1) {
+    const es_vector_path_header h = redHeader();
+    const es_vector_node n[2] = {{x0, y0, x0, y0, x0, y0, 8}, {x1, y1, x1, y1, x1, y1, 8}};
+    return es_vector_path_add(e, layer, &h, n, 2);
+}
+
+TEST(VectorLayerTest, CanvasResizeHistoryStaysConsistentAfterReopen) {
+    VecFixture f("resize_reopen");
+    const int vec = es_vector_layer_add(f.e, 0, -1);
+    ASSERT_EQ(addLine(f.e, vec, 20, 60, 100, 60), ES_OK);
+    ASSERT_EQ(es_canvas_resize(f.e, 512, 512, 4, 1), ES_OK);
+    f.close();
+    f.open();
+    (void)es_undo(f.e);
+    // Annulée ou non, l'étape laisse la géométrie et les tuiles d'accord.
+    int w = 0, h = 0;
+    ASSERT_EQ(es_canvas_size(f.e, &w, &h), ES_OK);
+    const float k = w == 512 ? 2.0f : 1.0f;
+    EXPECT_EQ(es_vector_path_hit(f.e, vec, 60 * k, 60 * k, 3.0f), 0);
+    EXPECT_GT(f.pick(vec, 60 * k, 60 * k), 0u);
+}
+
+TEST(VectorLayerTest, GroupMergeDownOntoVectorLayerKeepsContent) {
+    VecFixture f("group_merge");
+    const int vec = es_vector_layer_add(f.e, 0, -1);
+    ASSERT_EQ(addLine(f.e, vec, 20, 60, 200, 60), ES_OK);
+    const int group = es_group_add(f.e, 0, -1);
+    ASSERT_GT(group, 0);
+    const int child = es_vector_layer_add(f.e, group, -1);
+    ASSERT_EQ(addLine(f.e, child, 20, 160, 200, 160), ES_OK);
+    ASSERT_EQ(es_layer_merge_down(f.e, group), ES_OK);
+    // La cible devient un calque pixel : un chemin vectoriel ne peut plus effacer le contenu fusionné.
+    EXPECT_EQ(es_vector_path_count(f.e, vec), ES_ERR_ARGUMENT);
+    EXPECT_GT(f.pick(vec, 100, 160), 0u);
+    ASSERT_EQ(es_undo(f.e), 1);
+    EXPECT_EQ(es_vector_path_count(f.e, vec), 1);
+    EXPECT_EQ(f.pick(vec, 100, 160), 0u);
+    ASSERT_EQ(es_redo(f.e), 1);
+    EXPECT_EQ(es_vector_path_count(f.e, vec), ES_ERR_ARGUMENT);
+    EXPECT_GT(f.pick(vec, 100, 160), 0u);
+}
+
+TEST(VectorLayerTest, OutOfRangeCoordinatesAreRefusedAndDocumentReopens) {
+    VecFixture f("range");
+    const int vec = es_vector_layer_add(f.e, 0, -1);
+    ASSERT_EQ(addLine(f.e, vec, 20, 60, 200, 60), ES_OK);
+    EXPECT_EQ(addLine(f.e, vec, 0, 0, 3e38f, 0), ES_ERR_ARGUMENT);
+    EXPECT_EQ(es_vector_path_translate(f.e, vec, 0, 3e38f, 0), ES_ERR_ARGUMENT);
+    EXPECT_EQ(es_vector_path_translate(f.e, vec, 0, 3e38f, 0), ES_ERR_ARGUMENT);
+    f.close();
+    f.open();
+    EXPECT_EQ(es_vector_path_count(f.e, vec), 1);
+}
+
+TEST(VectorLayerTest, UndoHistoryOfLargeVectorLayerIsBounded) {
+    VecFixture f("undo_budget");
+    std::string svg = "<svg viewBox=\"0 0 256 256\">";
+    std::string d = "M0 0";
+    for (int i = 0; i < 4000; ++i) d += "h0.01";
+    for (int i = 0; i < 50; ++i) svg += "<path stroke=\"red\" fill=\"none\" d=\"" + d + "\"/>";
+    svg += "</svg>";
+    const auto src = f.dir / "big.svg";
+    {
+        std::ofstream out(src, std::ios::binary);
+        out << svg;
+    }
+    const int vec = es_import_svg_layer(f.e, src.c_str());
+    ASSERT_GT(vec, 0);
+    // 200 000 nœuds de 28 octets : cinq copies remplissent déjà les 32 Mio réservés à l'historique vectoriel.
+    for (int i = 0; i < 12; ++i) {
+        ASSERT_EQ(es_vector_path_translate(f.e, vec, 0, 1.0f, 0.0f), ES_OK);
+    }
+    int undone = 0;
+    while (es_undo(f.e) == 1) ++undone;
+    EXPECT_GE(undone, 1);
+    EXPECT_LE(undone, 6);
+}
+
+TEST(VectorLayerTest, SelectiveUndoIsRefusedOnVectorLayer) {
+    VecFixture f("selective");
+    const int vec = es_vector_layer_add(f.e, 0, -1);
+    drawSampleStroke(f.e, 20.0f, 60.0f, 200.0f, 60.0f, 0xFFFF0000u);
+    drawSampleStroke(f.e, 20.0f, 160.0f, 200.0f, 160.0f, 0xFF00FF00u);
+    const int steps = es_history_count(f.e);
+    ASSERT_GE(steps, 3);
+    EXPECT_EQ(es_history_can_selective_undo(f.e, steps - 1), 0);
+    EXPECT_NE(es_history_selective_undo(f.e, steps - 1), ES_OK);
+    EXPECT_EQ(es_vector_path_count(f.e, vec), 2);
+}
+
+TEST(VectorLayerTest, JournalReplayWithoutCheckpointRestoresVectorOps) {
+    VecFixture f("journal_only");
+    const int vec = es_vector_layer_add(f.e, 0, -1);
+    ASSERT_EQ(addLine(f.e, vec, 20, 60, 200, 60), ES_OK);
+    drawSampleStroke(f.e, 20.0f, 160.0f, 200.0f, 160.0f, 0xFF00FF00u);
+    ASSERT_EQ(es_vector_path_translate(f.e, vec, 0, 0.0f, 20.0f), ES_OK);
+    ASSERT_EQ(es_undo(f.e), 1);
+    ASSERT_EQ(es_redo(f.e), 1);
+    // Copie prise document ouvert : comme après une appli tuée, seul le journal porte les opérations.
+    const auto crash = makeTempDir("journal_only_copy");
+    std::filesystem::copy(f.dir, crash, std::filesystem::copy_options::recursive |
+                                            std::filesystem::copy_options::overwrite_existing);
+    esquisse::CpuRenderBackend cpu;
+    es_engine* e = es_engine_create(&f.cfg, &cpu);
+    ASSERT_EQ(es_doc_open(e, crash.c_str()), ES_OK);
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+    EXPECT_EQ(es_vector_path_count(e, vec), 2);
+    EXPECT_EQ(es_vector_path_hit(e, vec, 100.0f, 80.0f, 3.0f), 0);
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
+    std::filesystem::remove_all(crash);
+}
+
 } // namespace

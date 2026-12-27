@@ -7115,6 +7115,10 @@ int Engine::executeGroupMergeDown(int index, bool updateBackend) {
             dst.id, static_cast<std::uint8_t>(dst.group_flags & (kNodeFlagHasMask | kNodeFlagMaskEnabled)),
             dst.mask_default});
     }
+    if (dst.isVector()) {
+        entry.canvasVectorMetas.push_back(
+            UndoEntry::VectorLayerBackup{dst.id, dst.kind, dst.has_vector, dst.vector_data});
+    }
     bool activeInside = false;
     for (const LayerState& node : entry.tree.nodes) {
         activeInside = activeInside || node.id == activeLayerId_;
@@ -7162,6 +7166,11 @@ int Engine::executeGroupMergeDown(int index, bool updateBackend) {
     LayerState& merged = layers_[static_cast<std::size_t>(index - 1)];
     merged.group_flags = static_cast<std::uint8_t>(merged.group_flags & ~(kNodeFlagHasMask | kNodeFlagMaskEnabled));
     merged.mask_default = 255;
+    if (merged.isVector()) {
+        merged.kind = kNodeLayer;
+        merged.has_vector = false;
+        merged.vector_data = VectorLayerData{};
+    }
     layers_.erase(layers_.begin() + index, layers_.begin() + end);
     renumberLayers();
     if (activeInside) {

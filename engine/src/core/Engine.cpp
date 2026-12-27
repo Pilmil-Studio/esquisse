@@ -1261,6 +1261,27 @@ void Engine::enforceUndoLimits() {
     while (redoStack_.size() > kMaxUndoSteps) {
         redoStack_.pop_front();
     }
+
+    const auto layerBytes = [](const VectorLayerData& data) {
+        std::size_t bytes = data.paths.size() * sizeof(VectorPath);
+        for (const VectorPath& p : data.paths) bytes += p.nodes.size() * sizeof(VectorNode);
+        return bytes;
+    };
+    const auto entryBytes = [&layerBytes](const UndoEntry& e) {
+        std::size_t bytes = layerBytes(e.layerState.vector_data);
+        for (const auto& vb : e.canvasVectorMetas) bytes += layerBytes(vb.data);
+        for (const LayerState& node : e.tree.nodes) bytes += layerBytes(node.vector_data);
+        return bytes;
+    };
+    std::size_t vectorBytes = 0;
+    for (const auto& e : undoStack_) vectorBytes += entryBytes(e);
+    for (const auto& e : redoStack_) vectorBytes += entryBytes(e);
+    for (auto* stack : {&undoStack_, &redoStack_}) {
+        while (vectorBytes > kMaxUndoVectorBytes && stack->size() > 1u) {
+            vectorBytes -= entryBytes(stack->front());
+            stack->pop_front();
+        }
+    }
     recomputeUndoRamBytes();
 
     if (undoRamBytesCur_ > undoRamBytesMax_) {
@@ -5227,8 +5248,9 @@ int Engine::runCheckpointInternal() {
     for (std::size_t i = undoStack_.size(); i > 0; --i) {
         const UndoEntry& e = undoStack_[i - 1];
         const LayerChange change = e.layerChange;
-        // Les étapes de texte et de réglage (layerState sans changement) ne sont pas non plus portées par state.bin.
-        if ((change != LayerChange::None && change != LayerChange::Mask) ||
+        // Les étapes de texte et de réglage (layerState sans changement) ne sont pas non plus portées par state.bin,
+        // ni la géométrie d'avant d'une opération de toile sur un calque vectoriel.
+        if (!e.canvasVectorMetas.empty() || (change != LayerChange::None && change != LayerChange::Mask) ||
             (change == LayerChange::None && e.layerState.id != 0)) {
             undoStack_.erase(undoStack_.begin(), undoStack_.begin() + static_cast<std::ptrdiff_t>(i));
             break;

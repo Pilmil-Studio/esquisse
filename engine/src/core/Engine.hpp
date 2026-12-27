@@ -46,6 +46,9 @@ class Engine {
 public:
     static constexpr std::size_t kMaxUndoRamBytes = 8u * 1024u * 1024u;
     static constexpr std::size_t kMaxUndoSteps = 200u;
+    // Géométrie vectorielle gardée par l'historique : elle ne se déverse pas sur disque. Valeur fixe, pour que le rejeu
+    // du journal abandonne les mêmes étapes que le direct.
+    static constexpr std::size_t kMaxUndoVectorBytes = 32u * 1024u * 1024u;
     static constexpr std::uint32_t kCheckpointStrokeInterval = 50u;
     // Relectures rangées dans l'historique par image (dessin) ; le reste passe par es_idle.
     static constexpr std::size_t kMaxReadbackTilesPerFrame = 2u;
@@ -932,6 +935,7 @@ private:
     void rasterizeVectorLayerTiles(std::uint32_t layerId, const void* dirtyBoundsPtr,
                                    UndoEntry* undoEntry, bool updateBackend);
     void commitVectorStroke(const CanvasRect& clearRect);
+    bool pathsCoverLayerPixels(std::uint32_t layerId, const std::vector<VectorPath>& paths) const;
     void applyVectorStroke(std::uint32_t layerId, const std::vector<BrushSample>& samples,
                            int preset, const BrushParams& params, std::uint32_t color,
                            float opacity, const SymmetryOptions& sym,

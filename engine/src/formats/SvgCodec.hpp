@@ -13,6 +13,8 @@ namespace esquisse::formats {
 
 inline constexpr std::size_t kMaxSvgInputBytes = 8u * 1024u * 1024u;
 inline constexpr int kMaxSvgNestingDepth = 16;
+// Environ 7 Mio de nœuds : au-delà, un calque importé ne tient plus sur une tablette de 2 Go.
+inline constexpr std::size_t kMaxSvgTotalNodes = 256u * 1024u;
 
 struct SvgTextElement {
     float x = 0.0f;

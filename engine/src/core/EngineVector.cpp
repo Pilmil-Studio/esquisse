@@ -62,7 +62,7 @@ bool readPathFromC(const es_vector_path_header* header,
         p.nodes[static_cast<std::size_t>(i)] =
             VectorNode{sn.x, sn.y, sn.in_x, sn.in_y, sn.out_x, sn.out_y, sn.width};
     }
-    if (!vector_io::isValidPath(p)) return false;
+    if (!vector_io::isValidPath(p) || !vector_io::isWithinCoordRange(p)) return false;
     out = std::move(p);
     return true;
 }
@@ -354,6 +354,13 @@ int Engine::vectorPathTranslate(int layerId, int pathIndex, float dx, float dy) 
     if (idx < 0 || !layers_[static_cast<std::size_t>(idx)].isVector()) return ES_ERR_ARGUMENT;
     const auto& paths = layers_[static_cast<std::size_t>(idx)].vector_data.paths;
     if (pathIndex < 0 || pathIndex >= static_cast<int>(paths.size())) return ES_ERR_ARGUMENT;
+    VectorPath moved = paths[static_cast<std::size_t>(pathIndex)];
+    for (VectorNode& n : moved.nodes) {
+        n.x += dx; n.y += dy;
+        n.in_x += dx; n.in_y += dy;
+        n.out_x += dx; n.out_y += dy;
+    }
+    if (!vector_io::isWithinCoordRange(moved)) return ES_ERR_ARGUMENT;
 
     VectorOpRecord rec{};
     rec.op = 5u;
@@ -662,6 +669,44 @@ void Engine::applyVectorStroke(std::uint32_t layerId,
 
 // --- Export SVG hybride (Options B + A) ---
 
+// Garde-fou de l'option A : un pixel hors de toute boîte de trait (import ORA/PSD...) n'a pas de <path> pour le porter.
+bool Engine::pathsCoverLayerPixels(std::uint32_t layerId, const std::vector<VectorPath>& paths) const {
+    std::vector<VectorBounds> boxes;
+    boxes.reserve(paths.size());
+    for (const VectorPath& p : paths) {
+        VectorBounds b = vectorPathBounds(p);
+        const float margin = p.stroke_width + 4.0f;   // le tampon de la brosse peut dépasser la largeur ajustée
+        boxes.push_back(VectorBounds{b.x0 - margin, b.y0 - margin, b.x1 + margin, b.y1 + margin});
+    }
+    std::vector<std::uint8_t> tile(kTileBytes);
+    std::vector<std::uint8_t> covered(kTilePixels);
+    const auto clampLocal = [](float v) { return static_cast<int>(std::clamp(v, 0.0f, static_cast<float>(kTile))); };
+    for (int ty = 0; ty < static_cast<int>(tilesY_); ++ty) {
+        for (int tx = 0; tx < static_cast<int>(tilesX_); ++tx) {
+            const TileKey key = makeTileKey(static_cast<std::uint16_t>(layerId), static_cast<std::uint16_t>(tx),
+                                            static_cast<std::uint16_t>(ty));
+            if (tileStore_->state(key) == TileState::Empty) continue;
+            tileStore_->read(key, tile.data());
+            std::fill(covered.begin(), covered.end(), 0u);
+            const float ox = static_cast<float>(tx * kTile);
+            const float oy = static_cast<float>(ty * kTile);
+            for (const VectorBounds& b : boxes) {
+                const int x0 = clampLocal(std::floor(b.x0 - ox));
+                const int x1 = clampLocal(std::ceil(b.x1 - ox));
+                const int y1 = clampLocal(std::ceil(b.y1 - oy));
+                for (int y = clampLocal(std::floor(b.y0 - oy)); y < y1 && x0 < x1; ++y) {
+                    std::memset(covered.data() + static_cast<std::size_t>(y * kTile + x0), 1,
+                                static_cast<std::size_t>(x1 - x0));
+                }
+            }
+            for (std::size_t i = 0; i < kTilePixels; ++i) {
+                if (tile[i * 4u + 3u] != 0u && covered[i] == 0u) return false;
+            }
+        }
+    }
+    return true;
+}
+
 int Engine::exportSvg(const char* path, int flags) {
     if (path == nullptr || path[0] == '\0') return ES_ERR_ARGUMENT;
     if (!docOpen_ || !tileStore_) return ES_ERR_STATE;
@@ -732,6 +777,7 @@ int Engine::exportSvg(const char* path, int flags) {
                 case RecordType::TRANSFORM:
                 case RecordType::TRANSFORM_MESH:
                 case RecordType::LIQUIFY:
+                case RecordType::SELECTION_TO_LAYER:
                     // Opérations non triviales : repli sûr vers PNG pour tous les calques pixels.
                     for (const LayerState& l : layers_) {
                         if (!l.isGroup() && !l.isVector()) taintedLayers.insert(l.id);
@@ -784,6 +830,13 @@ int Engine::exportSvg(const char* path, int flags) {
                             journalPathsByLayer.erase(op.layerId);
                             taintedLayers.insert(op.layerId);
                             break;
+                        case LayerOpKind::SetProps:
+                            // Verrou de transparence : les traits suivants ne débordent pas, un <path> si.
+                            if (op.alphaLock) taintedLayers.insert(op.layerId);
+                            break;
+                        case LayerOpKind::GroupFlatten:
+                            taintedLayers.insert(op.newLayerId);
+                            break;
                         case LayerOpKind::Duplicate:
                             for (const std::uint32_t nid : op.ids) {
                                 taintedLayers.insert(nid);
@@ -798,7 +851,12 @@ int Engine::exportSvg(const char* path, int flags) {
                 case RecordType::LAYER_EXTRA: {
                     LayerExtraRecord ler{};
                     if (decodeLayerExtra(rec.payload, ler)) {
-                        if (ler.op == 2u) {
+                        if (ler.op == 1u || ler.op == 7u) {
+                            // Fusion vers le bas : l'enregistrement ne nomme pas la cible, qui reçoit des pixels.
+                            for (const LayerState& l : layers_) {
+                                if (!l.isGroup() && !l.isVector()) taintedLayers.insert(l.id);
+                            }
+                        } else if (ler.op == 2u) {
                             journalPathsByLayer.erase(ler.layerId);
                             taintedLayers.erase(ler.layerId);
                         } else {
@@ -829,6 +887,12 @@ int Engine::exportSvg(const char* path, int flags) {
                     }
                     break;
                 }
+                case RecordType::VECTOR_OP: {
+                    VectorOpRecord vor{};
+                    // Calque vectoriel rastérisé : les chemins ajoutés ne sont pas des traits du journal.
+                    if (decodeVectorOp(rec.payload, vor) && vor.op == 6u) taintedLayers.insert(vor.layerId);
+                    break;
+                }
                 case RecordType::IMPORT:
                     for (const LayerState& l : layers_) {
                         if (!l.isGroup() && !l.isVector()) taintedLayers.insert(l.id);
@@ -852,10 +916,12 @@ int Engine::exportSvg(const char* path, int flags) {
         node.opacity = layer.opacity;
         node.blendMode = layer.blend_mode;
         node.name = layer.name;
-        if (layer.isVector() && layer.has_vector) {
+        // Masque actif : seul le repli PNG sait cacher ce que le masque cache.
+        const bool maskedRaster = embedRaster && !layer.isGroup() && hasActiveMask(layer);
+        if (!maskedRaster && layer.isVector() && layer.has_vector) {
             node.hasVector = true;
             node.vectorData = layer.vector_data;
-        } else if (layer.has_text) {
+        } else if (!maskedRaster && layer.has_text) {
             node.hasText = true;
             node.text = formats::SvgTextElement{
                 layer.text.x, layer.text.y, layer.text.font_px, layer.text.angle_deg,
@@ -863,8 +929,9 @@ int Engine::exportSvg(const char* path, int flags) {
             };
         } else if (!layer.isGroup()) {
             const auto jit = journalPathsByLayer.find(layer.id);
-            if (vectorizeJournal && taintedLayers.count(layer.id) == 0u &&
-                jit != journalPathsByLayer.end() && !jit->second.empty()) {
+            if (!maskedRaster && vectorizeJournal && taintedLayers.count(layer.id) == 0u &&
+                jit != journalPathsByLayer.end() && !jit->second.empty() &&
+                pathsCoverLayerPixels(layer.id, jit->second)) {
                 node.hasJournalPaths = true;
                 node.journalPaths = jit->second;
             } else if (embedRaster) {
@@ -905,6 +972,7 @@ int Engine::exportSvg(const char* path, int flags) {
                                             static_cast<std::size_t>(copyW) * 4u);
                             } else {
                                 tileStore_->read(key, tile.data());
+                                applyLayerMask(key, tile.data());
                                 const std::uint8_t* srcRow = tile.data() + static_cast<std::size_t>(ly) * static_cast<std::size_t>(kTile) * 4u;
                                 std::uint8_t* dstRow = row.data() + static_cast<std::size_t>(copyX0) * 4u;
                                 for (int i = 0; i < copyW; ++i) {
