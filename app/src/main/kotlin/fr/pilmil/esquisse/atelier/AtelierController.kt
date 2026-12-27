@@ -1261,6 +1261,35 @@ class AtelierController(
     private fun safeName(): String =
         feuillet.meta.title.replace(Regex("[^A-Za-z0-9_-]"), "_").take(40).ifEmpty { "esquisse" }
 
+    fun exportSelectedRegion() {
+        if (busyLabel != null) return
+        val out = File(exportDir(), "${safeName()}_zone_${System.currentTimeMillis()}.png")
+        busyLabel = str(R.string.busy_export)
+        view.runOnEngine { engine ->
+            val bounds = FloatArray(4)
+            val rc = if (engine.selectionBounds(bounds)) {
+                engine.exportPngRegion(
+                    out.absolutePath,
+                    kotlin.math.floor(bounds[0]).toInt().coerceIn(0, engine.canvasWidth),
+                    kotlin.math.floor(bounds[1]).toInt().coerceIn(0, engine.canvasHeight),
+                    kotlin.math.ceil(bounds[0] + bounds[2]).toInt().coerceIn(0, engine.canvasWidth),
+                    kotlin.math.ceil(bounds[1] + bounds[3]).toInt().coerceIn(0, engine.canvasHeight),
+                )
+            } else {
+                EsquisseConstants.ES_ERR_ARGUMENT
+            }
+            postMain {
+                busyLabel = null
+                if (rc == EsquisseConstants.ES_OK && out.isFile) {
+                    offer(out, ExportFormat.PNG.mime)
+                } else {
+                    out.delete()
+                    report(if (rc >= 0) EsquisseConstants.ES_ERR_IO else rc)
+                }
+            }
+        }
+    }
+
     fun export(format: ExportFormat, withPaper: Boolean = true) {
         val out = File(exportDir(), "${safeName()}_${System.currentTimeMillis() % 100000}.${format.ext}")
         busyLabel = str(R.string.busy_export)

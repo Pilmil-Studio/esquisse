@@ -2548,6 +2548,9 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
             controller.export(ExportFormat.JPG)
         }
     }
+    AtelierChip(stringResource(R.string.export_selection_png), false) {
+        controller.exportSelectedRegion()
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
