@@ -1,0 +1,9 @@
+<resources>
+    <string name="legibility_title">判別しやすさ</string>
+    <string name="legibility_sample">プレビューの推定 · 低コントラスト %1$d 組</string>
+    <string name="legibility_trial">色を試す</string>
+    <string name="legibility_normal">元の色</string>
+    <string name="legibility_protanopia">1型色覚</string>
+    <string name="legibility_deuteranopia">2型色覚</string>
+    <string name="legibility_tritanopia">3型色覚</string>
+</resources>

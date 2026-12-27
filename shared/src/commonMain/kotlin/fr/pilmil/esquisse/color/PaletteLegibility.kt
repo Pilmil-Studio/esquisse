@@ -2,7 +2,6 @@ package fr.pilmil.esquisse.color
 
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.pow
 
 data class PaletteBoundary(val first: Int, val second: Int, val contrast: Double)
 
@@ -45,11 +44,8 @@ object PaletteLegibility {
         return warnings.sortedBy { it.contrast }
     }
 
-    private fun relativeLuminance(argb: Int): Double {
-        fun channel(shift: Int): Double {
-            val value = ((argb ushr shift) and 0xFF) / 255.0
-            return if (value <= 0.04045) value / 12.92 else ((value + 0.055) / 1.055).pow(2.4)
-        }
-        return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
-    }
+    private fun relativeLuminance(argb: Int): Double =
+        0.2126 * linearSrgb((argb ushr 16) and 255) +
+            0.7152 * linearSrgb((argb ushr 8) and 255) +
+            0.0722 * linearSrgb(argb and 255)
 }

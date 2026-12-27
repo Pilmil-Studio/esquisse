@@ -1,0 +1,9 @@
+<resources>
+    <string name="legibility_title">Legibilidade</string>
+    <string name="legibility_sample">Prévia · %1$d pares de baixo contraste</string>
+    <string name="legibility_trial">Testar cor</string>
+    <string name="legibility_normal">Original</string>
+    <string name="legibility_protanopia">Protanopia</string>
+    <string name="legibility_deuteranopia">Deuteranopia</string>
+    <string name="legibility_tritanopia">Tritanopia</string>
+</resources>

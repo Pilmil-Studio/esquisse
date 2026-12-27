@@ -1,0 +1,9 @@
+<resources>
+    <string name="legibility_title">Keterbacaan</string>
+    <string name="legibility_sample">Pratinjau · %1$d pasangan berkontras rendah</string>
+    <string name="legibility_trial">Coba warna</string>
+    <string name="legibility_normal">Asli</string>
+    <string name="legibility_protanopia">Protanopia</string>
+    <string name="legibility_deuteranopia">Deuteranopia</string>
+    <string name="legibility_tritanopia">Tritanopia</string>
+</resources>

@@ -389,6 +389,8 @@ fun HistoryStrip(
     var rangeStart by remember(count) { mutableIntStateOf(0) }
     var rangeEnd by remember(count) { mutableIntStateOf(count) }
     var big by remember(count) { mutableStateOf<Bitmap?>(null) }
+    var bigStep by remember(count) { mutableIntStateOf(-1) }
+    var legibility by remember(count) { mutableStateOf<Bitmap?>(null) }
 
     // Fermeture de la frise : libère le moteur d'aperçu persistant.
     DisposableEffect(controller) {
@@ -419,7 +421,7 @@ fun HistoryStrip(
         while (isPlaying && step < count) {
             val next = (step + speed).coerceAtMost(count)
             val bmp = suspendCoroutine<Bitmap?> { k -> controller.requestPreview(next, 192) { k.resume(it) } }
-            if (bmp != null) big = bmp
+            if (bmp != null) { big = bmp; bigStep = next }
             step = next
             kotlinx.coroutines.delay(140L)
         }
@@ -436,12 +438,13 @@ fun HistoryStrip(
     }
     LaunchedEffect(step, count) {
         if (count <= 0) return@LaunchedEffect
+        val requestedStep = step
         // Basse résolution pendant le glissement, résolution finale quand le curseur s'arrête.
-        val low = suspendCoroutine<Bitmap?> { k -> controller.requestPreview(step, 128) { k.resume(it) } }
-        if (low != null) big = low
+        val low = suspendCoroutine<Bitmap?> { k -> controller.requestPreview(requestedStep, 128) { k.resume(it) } }
+        if (low != null) { big = low; bigStep = requestedStep }
         kotlinx.coroutines.delay(300)
-        val bmp = suspendCoroutine<Bitmap?> { k -> controller.requestPreview(step, 192) { k.resume(it) } }
-        if (bmp != null) big = bmp
+        val bmp = suspendCoroutine<Bitmap?> { k -> controller.requestPreview(requestedStep, 192) { k.resume(it) } }
+        if (bmp != null) { big = bmp; bigStep = requestedStep }
     }
 
     Surface(
@@ -595,6 +598,12 @@ fun HistoryStrip(
                         AtelierChip("-1", false) { isPlaying = false; step = (step - 1).coerceAtLeast(1) }
                         AtelierChip("+1", false) { isPlaying = false; step = (step + 1).coerceAtMost(count) }
                     }
+                    big?.takeIf { bigStep == step }?.let { preview ->
+                        AtelierChip(stringResource(R.string.legibility_title), false) {
+                            isPlaying = false
+                            legibility = preview
+                        }
+                    }
                     AtelierChip(stringResource(R.string.history_fork), true) { isPlaying = false; onFork(step) }
                     if (controller.activeLayerId > 0) {
                         AtelierChip(stringResource(R.string.history_fork_layer), false) {
@@ -630,6 +639,7 @@ fun HistoryStrip(
             }
         }
     }
+    legibility?.let { preview -> LegibilityDialog(preview) { legibility = null } }
     if (helpOpen) HistoryHelpDialog(onDismiss = { helpOpen = false })
 }
 
