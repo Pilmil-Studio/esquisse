@@ -81,6 +81,8 @@ public:
     int addLayer(int index);
     int removeLayer(int id);
     int setActiveLayer(int id);
+    int setLayerRasterAffine(int id, const std::array<float, 6>& matrix);
+    int layerRasterAffine(int id, std::array<float, 6>& matrix) const;
     int setLayerVisibility(const std::map<std::uint32_t, bool>& visibility);
     int setLayerProps(int id, float opacity, int blendMode, bool visible, bool alphaLock, bool clip);
     int setLayerOpacityPreview(std::uint32_t layerId, float opacity);

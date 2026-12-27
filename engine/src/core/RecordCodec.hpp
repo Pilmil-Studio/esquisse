@@ -155,7 +155,8 @@ enum class LayerOpKind : std::uint8_t {
     MaskInvert = 16,
     MaskEnable = 17,   // maskFlag = activé
     Duplicate = 18,    // calque masqué ou groupe : layerId = source, ids = nouveaux ids du sous-arbre
-    SetVisibility = 19
+    SetVisibility = 19,
+    SetRasterAffine = 20
 };
 
 struct LayerOpPayload {
@@ -169,6 +170,7 @@ struct LayerOpPayload {
     bool clip = false;
     std::string name;
     std::map<std::uint32_t, bool> visibility;
+    std::array<float, 6> rasterAffine{1.f, 0.f, 0.f, 1.f, 0.f, 0.f};
     SelectionDesc mask{}; // whole retire le masque, autrement la sélection donne la couverture à conserver
     // Groupes : layerId désigne le nœud (ou le groupe créé) ; index est un rang parmi les frères (-1 = au-dessus).
     std::uint32_t parentId = 0;

@@ -1041,6 +1041,7 @@ void HistoryPreviewCache::rebuildStrokeIndex() {
             case LayerOpKind::SetName:
             case LayerOpKind::Add:
             case LayerOpKind::Move:
+            case LayerOpKind::SetRasterAffine:
             case LayerOpKind::SetVisibility:
             case LayerOpKind::SetProps:   // visibilité, opacité, mode : aucun pixel ne change
             case LayerOpKind::GroupAdd:

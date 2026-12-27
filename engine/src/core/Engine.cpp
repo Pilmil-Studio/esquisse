@@ -2731,6 +2731,19 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
         }
         return ES_OK;
     }
+    case LayerOpKind::SetRasterAffine: {
+        const int index = findLayerIndex(op.layerId);
+        if (index < 0) return ES_ERR_ARGUMENT;
+        auto& layer = layers_[static_cast<std::size_t>(index)];
+        if (layer.kind != kNodeLayer || layer.has_text || layer.has_adjust || layer.has_vector ||
+            !isUsableAffine(affineFromFloats(op.rasterAffine.data()))) {
+            return ES_ERR_ARGUMENT;
+        }
+        layer.raster_affine = op.rasterAffine;
+        layer.has_raster_affine = !affineFromFloats(op.rasterAffine.data()).isIdentity();
+        if (updateBackend && backendReady()) syncBackendLayersAndComposites();
+        return ES_OK;
+    }
     case LayerOpKind::SetVisibility:
         for (auto& layer : layers_) {
             const auto saved = op.visibility.find(layer.id);
@@ -2956,6 +2969,39 @@ int Engine::setActiveLayer(int id) {
     }
     lastCompletedSeq_ = seq;
     return ES_OK;
+}
+
+int Engine::layerRasterAffine(int id, std::array<float, 6>& matrix) const {
+    if (!docOpen_) return ES_ERR_STATE;
+    const int index = id > 0 ? findLayerIndex(static_cast<std::uint32_t>(id)) : -1;
+    if (index < 0) return ES_ERR_ARGUMENT;
+    const auto& layer = layers_[static_cast<std::size_t>(index)];
+    if (layer.kind != kNodeLayer || layer.has_text || layer.has_adjust || layer.has_vector) {
+        return ES_ERR_ARGUMENT;
+    }
+    matrix = layer.raster_affine;
+    return ES_OK;
+}
+
+int Engine::setLayerRasterAffine(int id, const std::array<float, 6>& matrix) {
+    if (!docOpen_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) return ES_ERR_STATE;
+    std::array<float, 6> current{};
+    const int rc = layerRasterAffine(id, current);
+    if (rc != ES_OK) return rc;
+    if (!isUsableAffine(affineFromFloats(matrix.data()))) return ES_ERR_ARGUMENT;
+    if (current == matrix) return ES_OK;
+
+    flushAndCollectReadbacks();
+    LayerOpPayload op{};
+    op.op = LayerOpKind::SetRasterAffine;
+    op.layerId = static_cast<std::uint32_t>(id);
+    op.rasterAffine = matrix;
+    std::uint64_t seq = 0;
+    const int journalResult = appendJournal(RecordType::LAYER_OP, encodeLayerOp(op), &seq);
+    if (journalResult != ES_OK) return journalResult;
+    const int applied = applyLayerOp(op, true);
+    if (applied == ES_OK) lastCompletedSeq_ = seq;
+    return applied;
 }
 
 int Engine::setLayerVisibility(const std::map<std::uint32_t, bool>& visibility) {

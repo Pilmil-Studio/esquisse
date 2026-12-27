@@ -703,6 +703,28 @@ TEST(EngineV2Test, ExportBandMatchesRenderThumbnail) {
     es_engine_destroy(e);
 }
 
+TEST(EngineV2Test, RasterAffineParametersCanBeReeditedAfterReopen) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    esquisse::Engine engine(makeCfg(256, 256), &backend);
+    ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
+    const std::array<float, 6> initial{1.f, 0.f, 0.f, 1.f, 12.f, 8.f};
+    ASSERT_EQ(engine.setLayerRasterAffine(1, initial), ES_OK);
+    ASSERT_EQ(engine.closeDocument(), ES_OK);
+    ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
+
+    std::array<float, 6> current{};
+    ASSERT_EQ(engine.layerRasterAffine(1, current), ES_OK);
+    EXPECT_EQ(current, initial);
+    EXPECT_EQ(engine.setLayerRasterAffine(1, {}), ES_ERR_ARGUMENT);
+    current[4] = 24.f;
+    EXPECT_EQ(engine.setLayerRasterAffine(1, current), ES_OK);
+    std::array<float, 6> updated{};
+    ASSERT_EQ(engine.layerRasterAffine(1, updated), ES_OK);
+    EXPECT_EQ(updated, current);
+    ASSERT_EQ(engine.closeDocument(), ES_OK);
+}
+
 TEST(EngineV2Test, GuidedFlatsUsesInkAndSelection) {
     test::TempDir dir;
     test::FakeBackend backend(0);

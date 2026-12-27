@@ -1,4 +1,5 @@
 #include "core/RecordCodec.hpp"
+#include "selection/TransformSampler.hpp"
 
 #include "doc/posix_io.hpp"
 
@@ -379,6 +380,9 @@ std::vector<std::uint8_t> encodeLayerOp(const LayerOpPayload& in) {
         detail::appendU8(buf, flags);
         break;
     }
+    case LayerOpKind::SetRasterAffine:
+        for (float value : in.rasterAffine) detail::appendF32Le(buf, value);
+        break;
     case LayerOpKind::SetVisibility:
         for (const auto& [id, visible] : in.visibility) {
             detail::appendU32Le(buf, id);
@@ -541,6 +545,15 @@ bool decodeLayerOp(const std::vector<std::uint8_t>& buf, LayerOpPayload& out) {
         parsed.clip = (flags & 4u) != 0u;
         break;
     }
+    case static_cast<std::uint8_t>(LayerOpKind::SetRasterAffine):
+        parsed.op = LayerOpKind::SetRasterAffine;
+        for (float& value : parsed.rasterAffine) {
+            if (!cursor.readF32Le(value) || !isFiniteF32(value)) return false;
+        }
+        if (cursor.remaining() != 0 || !isUsableAffine(affineFromFloats(parsed.rasterAffine.data()))) {
+            return false;
+        }
+        break;
     case static_cast<std::uint8_t>(LayerOpKind::SetVisibility): {
         parsed.op = LayerOpKind::SetVisibility;
         if (cursor.remaining() == 0 || cursor.remaining() % 5u != 0 ||
