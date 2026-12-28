@@ -1,0 +1,320 @@
+import SwiftUI
+
+struct LayersPanel: View {
+    @ObservedObject var tools: ToolModel
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                ForEach(tools.nodes.reversed()) { node in
+                    row(node)
+                    Divider()
+                }
+            }
+        }
+        .frame(maxHeight: 220)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Button(L("layers.newGroup")) { tools.addGroup() }
+                Button(L("layers.group")) { tools.groupSelected() }.disabled(tools.selectedNodes.isEmpty)
+                Button(L("layers.up")) { tools.moveFocused(by: 1) }.disabled(tools.focusedNode == nil)
+                Button(L("layers.down")) { tools.moveFocused(by: -1) }.disabled(tools.focusedNode == nil)
+                if tools.focusedNode?.isGroup == true {
+                    Button(L("layers.ungroup")) { tools.ungroupFocused() }
+                    Button(L("action.delete")) { tools.removeFocusedGroup() }
+                }
+            }
+            .buttonStyle(FlatButtonStyle())
+            .padding(1)
+        }
+        if let node = tools.focusedNode {
+            properties(node)
+        }
+    }
+
+    private func row(_ node: LayerNode) -> some View {
+        let selected = tools.selectedNodes.contains(node.id)
+        let name = node.name.isEmpty ? "\(L(node.isGroup ? "layers.isGroup" : "tool.layers")) \(node.id)" : node.name
+        return HStack(spacing: 8) {
+            Button { tools.toggleSelected(node) } label: {
+                Image(systemName: selected ? "checkmark.square" : "square").frame(width: 48, height: 48)
+            }
+            .accessibilityLabel("\(L("layers.select")) \(name)")
+            Button { tools.focus(node) } label: {
+                HStack {
+                    if node.isGroup { Image(systemName: "folder") }
+                    Text(name).fontWeight(node.id == tools.activeLayerId ? .bold : .regular)
+                    Spacer()
+                    if node.hasMask { Image(systemName: "circle.lefthalf.filled") }
+                    if !node.visible { Image(systemName: "eye.slash") }
+                }
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, CGFloat(node.depth) * 24)
+        .background(selected ? Ink.accent.opacity(0.1) : Color.clear)
+    }
+
+    @ViewBuilder private func properties(_ node: LayerNode) -> some View {
+        ValueSlider(
+            title: L("layers.opacity"),
+            value: Binding(
+                get: { node.opacity },
+                set: { var next = node; next.opacity = $0; tools.updateNode(next) }
+            ),
+            range: 0...1,
+            display: "\(Int((node.opacity * 100).rounded())) %"
+        )
+        HStack(spacing: 8) {
+            Menu {
+                ForEach(blendModes(for: node), id: \.self) { mode in
+                    Button(L("blend.\(mode)")) { var next = node; next.blendMode = mode; tools.updateNode(next) }
+                }
+            } label: {
+                Text("\(L("layers.blend")) : \(L("blend.\(node.blendMode)"))").frame(minHeight: 48)
+            }
+            Spacer()
+            Button(L("layers.visible")) { var next = node; next.visible.toggle(); tools.updateNode(next) }
+                .buttonStyle(FlatButtonStyle(active: node.visible))
+            if !node.isGroup {
+                Button(L("layers.clip")) { var next = node; next.clip.toggle(); tools.updateNode(next) }
+                    .buttonStyle(FlatButtonStyle(active: node.clip))
+                Button(L("layers.alphaLock")) { var next = node; next.alphaLock.toggle(); tools.updateNode(next) }
+                    .buttonStyle(FlatButtonStyle(active: node.alphaLock))
+            }
+        }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                if node.hasMask {
+                    Button(L("mask.paint")) { tools.setPaintingMask(!tools.paintingMask) }
+                        .buttonStyle(FlatButtonStyle(active: tools.paintingMask))
+                    Button(L("mask.enabled")) { tools.setMaskEnabled(!node.maskEnabled) }
+                        .buttonStyle(FlatButtonStyle(active: node.maskEnabled))
+                    Button(L("mask.invert")) { tools.invertMask() }
+                    if !node.isGroup {
+                        Button(L("mask.apply")) { tools.removeMask(apply: true) }
+                    }
+                    Button(L("mask.remove")) { tools.removeMask(apply: false) }
+                } else {
+                    Button(L("mask.reveal")) { tools.addMask(0) }
+                    Button(L("mask.hide")) { tools.addMask(1) }
+                    Button(L("mask.fromSelection")) { tools.addMask(2) }.disabled(!tools.hasSelection)
+                }
+            }
+            .buttonStyle(FlatButtonStyle())
+            .padding(1)
+        }
+    }
+
+    private func blendModes(for node: LayerNode) -> [Int32] {
+        Array(0...16) + (node.isGroup ? [32] : [])
+    }
+}
+
+struct TextPanel: View {
+    @ObservedObject var tools: ToolModel
+    private static let fonts = ["sans.ttf", "serif.ttf", "mono.ttf"]
+
+    var body: some View {
+        Text(L("text.hint")).font(.footnote)
+        TextField(L("text.content"), text: $tools.textDraft.text, axis: .vertical)
+            .lineLimit(1...3)
+            .padding(8)
+            .frame(minHeight: 48)
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Ink.border, lineWidth: 1))
+        ChoiceRow(
+            values: Self.fonts,
+            selection: tools.textDraft.fontId,
+            title: { L("text.font.\($0)") },
+            pick: { tools.textDraft.fontId = $0 }
+        )
+        ChoiceRow(
+            values: [0, 1, 2],
+            selection: tools.textDraft.align,
+            title: { L("text.align.\($0)") },
+            pick: { tools.textDraft.align = $0 }
+        )
+        ValueSlider(
+            title: L("text.size"),
+            value: $tools.textDraft.fontPx,
+            range: 16...400,
+            display: "\(Int(tools.textDraft.fontPx)) px"
+        )
+        ValueSlider(
+            title: L("text.angle"),
+            value: $tools.textDraft.angleDeg,
+            range: -180...180,
+            display: "\(Int(tools.textDraft.angleDeg))°"
+        )
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Button(L(tools.textDraft.id == 0 ? "text.place" : "text.update")) { tools.saveText() }
+                    .buttonStyle(FlatButtonStyle(active: true))
+                    .disabled(tools.textDraft.text.isEmpty)
+                Button(L("text.new")) { tools.newText() }.buttonStyle(FlatButtonStyle())
+                ForEach(tools.textLayers) { layer in
+                    Button(String(layer.text.prefix(16))) { tools.textDraft = layer }
+                        .buttonStyle(FlatButtonStyle(active: tools.textDraft.id == layer.id))
+                }
+            }
+            .padding(1)
+        }
+    }
+}
+
+struct VariantsPanel: View {
+    @ObservedObject var tools: ToolModel
+    let coordinator: EsquisseIosCoordinator
+    @State private var name = ""
+    @State private var step: Float = 0
+    @State private var family: [IosFeuilletMeta] = []
+
+    var body: some View {
+        if tools.historyCount > 0 {
+            ValueSlider(
+                title: L("variants.step"),
+                value: Binding(get: { step }, set: { step = $0.rounded() }),
+                range: 0...Float(tools.historyCount),
+                display: "\(Int(step))/\(tools.historyCount)"
+            )
+        }
+        HStack(spacing: 8) {
+            TextField(L("variants.name"), text: $name)
+                .padding(8)
+                .frame(minHeight: 48)
+                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Ink.border, lineWidth: 1))
+            Button(L("action.create")) {
+                coordinator.createVariant(step: Int(step), name: name)
+                name = ""
+                family = coordinator.variantFamily()
+            }
+            .buttonStyle(FlatButtonStyle(active: true))
+        }
+        .onAppear {
+            step = Float(tools.historyCount)
+            family = coordinator.variantFamily()
+        }
+        if family.count > 1 {
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(family, id: \.id) { sheet in
+                        HStack {
+                            Text(sheet.title)
+                            Spacer()
+                            if sheet.id == coordinator.activeFeuilletId {
+                                SectionLabel(text: L("variants.current"))
+                            } else {
+                                Button(L("action.open")) {
+                                    coordinator.openFeuillet(feuilletId: sheet.id)
+                                    tools.select(nil)
+                                }
+                                .buttonStyle(FlatButtonStyle())
+                            }
+                        }
+                        .frame(minHeight: 48)
+                        Divider()
+                    }
+                }
+            }
+            .frame(maxHeight: 200)
+        } else {
+            Text(L("variants.empty"))
+        }
+    }
+}
+
+struct CarnetsView: View {
+    let coordinator: EsquisseIosCoordinator
+    @Environment(\.dismiss) private var dismiss
+    @State private var carnets: [IosCarnetMeta] = []
+    @State private var newName = ""
+    @State private var renaming: IosCarnetMeta?
+    @State private var deleting: IosCarnetMeta?
+    @State private var renameText = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(L("carnets.title")).font(.system(.title, design: .serif))
+                Spacer()
+                Button(L("action.done")) { dismiss() }.buttonStyle(FlatButtonStyle())
+            }
+            .padding(16)
+            Divider()
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(carnets) { carnet in
+                        row(carnet)
+                        Divider()
+                    }
+                }
+            }
+            HStack(spacing: 8) {
+                TextField(L("carnets.name"), text: $newName)
+                    .padding(8)
+                    .frame(minHeight: 48)
+                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(Ink.border, lineWidth: 1))
+                Button(L("action.create")) {
+                    coordinator.createCarnet(title: newName)
+                    newName = ""
+                    dismiss()
+                }
+                .buttonStyle(FlatButtonStyle(active: true))
+                .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            .padding(16)
+        }
+        .foregroundStyle(Ink.text)
+        .tint(Ink.accent)
+        .background(Ink.paper)
+        .onAppear { carnets = coordinator.listCarnets() }
+        .alert(L("action.rename"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField(L("carnets.name"), text: $renameText)
+            Button(L("action.save")) {
+                if let carnet = renaming { coordinator.renameCarnet(id: carnet.id, title: renameText) }
+                carnets = coordinator.listCarnets()
+            }
+            Button(L("action.cancel"), role: .cancel) {}
+        }
+        .confirmationDialog(
+            L("carnets.deleteConfirm"),
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button(L("action.delete"), role: .destructive) {
+                if let carnet = deleting { coordinator.deleteCarnet(id: carnet.id) }
+                carnets = coordinator.listCarnets()
+            }
+        }
+    }
+
+    private func row(_ carnet: IosCarnetMeta) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                coordinator.selectCarnet(id: carnet.id)
+                dismiss()
+            } label: {
+                VStack(alignment: .leading) {
+                    Text(carnet.title)
+                        .fontWeight(carnet.id == coordinator.currentCarnetId ? .bold : .regular)
+                    Text("\(carnet.sheetCount) \(L("carnets.sheets"))").font(.system(.caption, design: .monospaced))
+                }
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button(L("action.rename")) {
+                renameText = carnet.title
+                renaming = carnet
+            }
+            .buttonStyle(FlatButtonStyle())
+            if carnet.id != NotebookRepository.defaultCarnetId {
+                Button(L("action.delete")) { deleting = carnet }.buttonStyle(FlatButtonStyle())
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
+    }
+}

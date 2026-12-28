@@ -671,8 +671,9 @@ private fun CanvasWorkspaceScreen(
                 shape = RoundedCornerShape(4.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier
+                    // Au-dessus de la barre d'outils SwiftUI.
                     .align(Alignment.BottomCenter)
-                    .padding(24.dp)
+                    .padding(start = 24.dp, end = 24.dp, bottom = 96.dp)
                     .sizeIn(minHeight = 48.dp)
                     .clickable { state.statusMessage = null },
             ) {

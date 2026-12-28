@@ -1,0 +1,192 @@
+import EsquisseEngine
+import XCTest
+
+/// Outils de l'écran de dessin sur un moteur sans écran, avec des images fabriquées.
+final class ToolsTests: XCTestCase {
+    private var root: URL!
+    private var backend: UnsafeMutableRawPointer!
+    private var engine: OpaquePointer!
+
+    private let side = 64
+    private let black: UInt32 = 0xFF00_0000
+    private let red: UInt32 = 0xFFFF_0000
+    private let paper: UInt32 = 0xFFF7_F4EE
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        backend = try XCTUnwrap(es_metal_backend_create(nil))
+        var cfg = es_config(budget_bytes: 64 * 1024 * 1024, canvas_w: UInt32(side), canvas_h: UInt32(side), dp_per_px: 1)
+        engine = try XCTUnwrap(es_engine_create(&cfg, backend))
+        XCTAssertEqual(root.appendingPathComponent("doc").path.withCString { es_doc_open(engine, $0) }, 0)
+        XCTAssertEqual(es_layer_set_active(engine, try XCTUnwrap(EngineTools.nodes(engine).last).id), 0)
+    }
+
+    override func tearDownWithError() throws {
+        _ = es_doc_close(engine)
+        es_engine_destroy(engine)
+        es_metal_backend_destroy(backend)
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    /// Importe un carré noir opaque [x0, x1) × [y0, y1) en nouveau calque et le rend actif.
+    @discardableResult
+    private func importSquare(_ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int) -> Int32 {
+        var rgba = [UInt8](repeating: 0, count: side * side * 4)
+        for y in y0..<y1 {
+            for x in x0..<x1 {
+                rgba[(y * side + x) * 4 + 3] = 255
+            }
+        }
+        let id = rgba.withUnsafeBufferPointer { es_import_image(engine, $0.baseAddress, Int32(side), Int32(side), 0) }
+        XCTAssertGreaterThan(id, 0)
+        XCTAssertEqual(es_layer_set_active(engine, id), 0)
+        return id
+    }
+
+    private func color(_ x: Int, _ y: Int) -> UInt32? {
+        EngineTools.pickColor(engine, at: CGPoint(x: x, y: y))
+    }
+
+    func testPickColorReadsLayersAndPaper() {
+        importSquare(8, 8, 24, 24)
+        XCTAssertTrue(EngineTools.applyPaper(engine, PaperSettings()))
+        XCTAssertEqual(color(16, 16), black)
+        XCTAssertEqual(color(48, 48), paper)
+    }
+
+    func testFillWritesTheSeededRegionOnly() {
+        importSquare(8, 8, 24, 24)
+        _ = EngineTools.applyPaper(engine, PaperSettings())
+        XCTAssertTrue(EngineTools.fill(engine, at: CGPoint(x: 16, y: 16), argb: red, options: FillOptions(gapPx: 0)))
+        XCTAssertEqual(color(16, 16), red)
+        XCTAssertEqual(color(48, 48), paper)
+        XCTAssertEqual(es_undo(engine), 1)
+        XCTAssertEqual(color(16, 16), black)
+    }
+
+    func testRectangleSelectionErasesOnlyInside() {
+        importSquare(0, 0, 64, 64)
+        _ = EngineTools.applyPaper(engine, PaperSettings())
+        let points = EngineTools.rectangle(from: CGPoint(x: 0, y: 0), to: CGPoint(x: 32, y: 32))
+        XCTAssertTrue(EngineTools.selectPolygon(engine, points: points, mode: .replace))
+        XCTAssertEqual(EngineTools.selectionBounds(engine), CGRect(x: 0, y: 0, width: 32, height: 32))
+        XCTAssertEqual(es_selection_erase(engine), 0)
+        XCTAssertEqual(color(16, 16), paper)
+        XCTAssertEqual(color(48, 48), black)
+    }
+
+    func testSelectionNeedsThreePoints() {
+        XCTAssertFalse(EngineTools.selectPolygon(engine, points: [.zero, CGPoint(x: 4, y: 4)], mode: .replace))
+        XCTAssertNil(EngineTools.selectionBounds(engine))
+    }
+
+    func testTransformMovesTheSelection() {
+        importSquare(0, 0, 16, 16)
+        _ = EngineTools.applyPaper(engine, PaperSettings())
+        XCTAssertEqual(es_transform_begin(engine), 0)
+        var state = TransformState(pivot: CGPoint(x: 8, y: 8))
+        state.offset = CGSize(width: 32, height: 32)
+        XCTAssertEqual(state.matrix.withUnsafeBufferPointer { es_transform_update(engine, $0.baseAddress) }, 0)
+        XCTAssertEqual(es_transform_commit(engine), 0)
+        XCTAssertEqual(color(8, 8), paper)
+        XCTAssertEqual(color(40, 40), black)
+    }
+
+    func testTransformMatrixKeepsThePivot() {
+        var state = TransformState(pivot: CGPoint(x: 10, y: 20), scale: 2, angleDeg: 90)
+        let apply = { (m: [Float], x: Float, y: Float) in (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]) }
+        let pivot = apply(state.matrix, 10, 20)
+        XCTAssertEqual(pivot.0, 10, accuracy: 0.001)
+        XCTAssertEqual(pivot.1, 20, accuracy: 0.001)
+        // Un point à droite du pivot passe dessous (y vers le bas), deux fois plus loin.
+        let right = apply(state.matrix, 11, 20)
+        XCTAssertEqual(right.0, 10, accuracy: 0.001)
+        XCTAssertEqual(right.1, 22, accuracy: 0.001)
+        state = TransformState(pivot: CGPoint(x: 10, y: 20), flipped: true)
+        XCTAssertEqual(apply(state.matrix, 11, 20).0, 9, accuracy: 0.001)
+    }
+
+    func testSymmetryModesAreAccepted() {
+        for mode in SymmetryMode.allCases {
+            XCTAssertTrue(
+                EngineTools.setSymmetry(engine, Symmetry(mode: mode, radialCount: 40), canvasWidth: side, canvasHeight: side),
+                "\(mode)"
+            )
+        }
+    }
+
+    func testStrokeWithDefaultAndCustomTuning() {
+        XCTAssertEqual(es_gl_init(engine), 0)
+        let identity: [Float] = [1, 0, 0, 0, 1, 0, 0, 0, 1]
+        for tuning in [BrushTuning(), BrushTuning(hardness: 1, grain: 0, spacing: 0.1, scatter: 0)] {
+            var first = es_raw_sample(
+                sx: 8, sy: 8, t_ms: 0, pressure: 1, touch_major: -1, tilt: 0, orientation: 0
+            )
+            let rc = identity.withUnsafeBufferPointer {
+                EngineTools.strokeBegin(
+                    engine, brush: 1, radius: 4, argb: black, opacity: 1, seed: 1,
+                    screenToCanvas: $0.baseAddress!, first: &first, tuning: tuning
+                )
+            }
+            XCTAssertEqual(rc, 0)
+            XCTAssertEqual(es_stroke_end(engine), 0)
+        }
+        es_gl_release(engine)
+    }
+
+    func testGroupsAndMasks() throws {
+        let layer = importSquare(0, 0, 64, 64)
+        _ = EngineTools.applyPaper(engine, PaperSettings())
+        let group = [layer].withUnsafeBufferPointer { es_group_wrap(engine, $0.baseAddress, 1) }
+        XCTAssertGreaterThan(group, 0)
+        let child = try XCTUnwrap(EngineTools.nodes(engine).first { $0.id == layer })
+        XCTAssertEqual(child.parentId, group)
+        XCTAssertEqual(child.depth, 1)
+
+        XCTAssertEqual(es_layer_mask_add(engine, group, 1), 0)
+        XCTAssertEqual(color(16, 16), paper)
+        XCTAssertEqual(es_layer_mask_invert(engine, group), 0)
+        XCTAssertEqual(color(16, 16), black)
+        XCTAssertEqual(es_layer_mask_remove(engine, group, 0), 0)
+        XCTAssertEqual(es_group_ungroup(engine, group), 0)
+        XCTAssertFalse(EngineTools.nodes(engine).contains { $0.isGroup })
+    }
+
+    func testMoveNodeAmongSiblings() throws {
+        let first = importSquare(0, 0, 8, 8)
+        let second = importSquare(8, 8, 16, 16)
+        XCTAssertTrue(EngineTools.moveNode(engine, id: second, by: -1))
+        let ids = EngineTools.nodes(engine).map(\.id)
+        XCTAssertLessThan(try XCTUnwrap(ids.firstIndex(of: second)), try XCTUnwrap(ids.firstIndex(of: first)))
+        XCTAssertFalse(EngineTools.moveNode(engine, id: first, by: 5))
+    }
+
+    func testTextLayerIsStoredAndEditable() throws {
+        let font = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("../../app/src/main/assets/fonts/sans.ttf")
+            .standardizedFileURL
+        let dir = root.appendingPathComponent("doc").path
+        var layer = TextLayer(text: "Été", fontPx: 32, origin: CGPoint(x: 2, y: 40), argb: black)
+        layer.id = try XCTUnwrap(EngineTools.saveText(engine, layer, documentDir: dir, fontSource: font))
+        XCTAssertEqual(EngineTools.textLayers(engine), [layer])
+        layer.text = "Hiver"
+        XCTAssertEqual(EngineTools.saveText(engine, layer, documentDir: dir, fontSource: font), layer.id)
+        XCTAssertEqual(EngineTools.textLayer(engine, id: layer.id)?.text, "Hiver")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir + "/fonts/sans.ttf"))
+    }
+
+    func testTooLongTextIsRefused() {
+        var buffer: (UInt8, UInt8, UInt8, UInt8) = (0, 0, 0, 0)
+        XCTAssertTrue(EngineTools.setCString("abc", into: &buffer))
+        XCTAssertFalse(EngineTools.setCString("abcd", into: &buffer))
+    }
+
+    func testPaperSettingsReadAndroidAndOldIosColours() {
+        XCTAssertEqual(PaperSettings(meta: ["paperColorArgb": -526610]).colorArgb, 0xFFF7_F6EE)
+        XCTAssertEqual(PaperSettings(meta: ["paperColorArgb": Int64(0xFFF7_F4EE)]).colorArgb, paper)
+        let settings = PaperSettings(colorArgb: paper, grain: 0.5, gridType: 2)
+        XCTAssertEqual(PaperSettings(meta: settings.metaValues), settings)
+    }
+}

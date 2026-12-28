@@ -16,6 +16,14 @@ struct IosFeuilletMeta {
     var physicalPaperMm: (width: Double, height: Double)? = nil
 }
 
+/// Carnet (dossier `<carnetId>/meta.json`), mêmes clés qu'Android.
+struct IosCarnetMeta: Identifiable, Equatable {
+    let id: String
+    var title: String
+    let createdAtMs: Int64
+    var sheetCount: Int
+}
+
 /// Gestionnaire hors ligne des carnets et feuillets sous `<Documents>/carnets/<carnet>/<feuillet>/`.
 final class NotebookRepository {
     private let fileManager = FileManager.default
@@ -49,6 +57,164 @@ final class NotebookRepository {
         if listFeuillets().isEmpty {
             _ = createFeuillet(carnetId: "carnet-defaut", title: "Feuillet 1", widthPx: 2048, heightPx: 2048)
         }
+    }
+
+    // MARK: - Carnets
+
+    static let defaultCarnetId = "carnet-defaut"
+
+    /// Carnets dans l'ordre de création.
+    func listCarnets() -> [IosCarnetMeta] {
+        directories(in: carnetsRootURL).map { dir in
+            let dict = readJson(dir.appendingPathComponent("meta.json")) ?? [:]
+            return IosCarnetMeta(
+                id: dir.lastPathComponent,
+                title: (dict["title"] as? String) ?? dir.lastPathComponent,
+                createdAtMs: (dict["createdAtMs"] as? NSNumber)?.int64Value ?? 0,
+                sheetCount: directories(in: dir).count
+            )
+        }
+        .sorted { ($0.createdAtMs, $0.id) < ($1.createdAtMs, $1.id) }
+    }
+
+    /// Crée un carnet et son premier feuillet. Renvoie l'identifiant du carnet.
+    func createCarnet(title: String, firstSheetTitle: String) -> String? {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let id = "carnet-\(UUID().uuidString.prefix(8).lowercased())"
+        let dir = carnetsRootURL.appendingPathComponent(id, isDirectory: true)
+        do {
+            try fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
+        } catch {
+            return nil
+        }
+        let now = nowMs()
+        writeJson(
+            ["id": id, "title": trimmed, "coverColorArgb": 0xFFD9CDBA, "createdAtMs": now, "updatedAtMs": now],
+            to: dir.appendingPathComponent("meta.json")
+        )
+        _ = createFeuillet(carnetId: id, title: firstSheetTitle)
+        return id
+    }
+
+    @discardableResult
+    func renameCarnet(id: String, newTitle: String) -> Bool {
+        let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let url = carnetsRootURL.appendingPathComponent(id, isDirectory: true).appendingPathComponent("meta.json")
+        guard !trimmed.isEmpty, var dict = readJson(url) else { return false }
+        dict["title"] = trimmed
+        dict["updatedAtMs"] = nowMs()
+        writeJson(dict, to: url)
+        return true
+    }
+
+    /// Supprime le carnet et ses feuillets. Le carnet par défaut est recréé au lancement : il n'est pas supprimable.
+    @discardableResult
+    func deleteCarnet(id: String) -> Bool {
+        guard id != Self.defaultCarnetId, listCarnets().contains(where: { $0.id == id }) else { return false }
+        do {
+            try fileManager.removeItem(at: carnetsRootURL.appendingPathComponent(id, isDirectory: true))
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    // MARK: - Feuillets
+
+    /// Clés libres de `meta.json` (variantes, grain du papier…), lues et fusionnées sans toucher aux autres.
+    func metaValues(feuilletId: String) -> [String: Any] {
+        guard let meta = findFeuillet(id: feuilletId) else { return [:] }
+        return readJson(meta.dirURL.appendingPathComponent("meta.json")) ?? [:]
+    }
+
+    @discardableResult
+    func setMetaValues(feuilletId: String, _ values: [String: Any]) -> Bool {
+        guard var meta = findFeuillet(id: feuilletId) else { return false }
+        if let color = (values["paperColorArgb"] as? NSNumber)?.int64Value { meta.paperColorArgb = color }
+        if let grid = (values["gridType"] as? NSNumber)?.intValue { meta.gridType = grid }
+        meta.updatedAtMs = nowMs()
+        var extra = values
+        extra["paperColorArgb"] = nil
+        extra["gridType"] = nil
+        writeFeuilletMeta(meta, extra: extra)
+        return true
+    }
+
+    // MARK: - Variantes
+
+    /// Variante du feuillet à l'étape `step`. `write` produit le document dans un dossier masqué, publié seulement
+    /// s'il est complet. Clés `parentId`, `forkStep`, `branchName` comme Android.
+    func createVariant(
+        of sourceId: String,
+        step: Int,
+        name: String,
+        write: (URL) -> Bool
+    ) -> IosFeuilletMeta? {
+        guard let source = findFeuillet(id: sourceId) else { return nil }
+        let carnetDir = source.dirURL.deletingLastPathComponent()
+        let id = "feuillet-\(UUID().uuidString.prefix(8).lowercased())"
+        let draft = carnetDir.appendingPathComponent(".brouillon-\(id)", isDirectory: true)
+        let target = carnetDir.appendingPathComponent(id, isDirectory: true)
+        defer { try? fileManager.removeItem(at: draft) }
+        do {
+            try fileManager.createDirectory(at: draft, withIntermediateDirectories: true)
+            guard write(draft) else { return nil }
+            var dict = readJson(source.dirURL.appendingPathComponent("meta.json")) ?? [:]
+            let now = nowMs()
+            let branch = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+            dict["id"] = id
+            dict["title"] = branch.isEmpty ? source.title : "\(source.title) · \(branch)"
+            dict["widthPx"] = source.widthPx
+            dict["heightPx"] = source.heightPx
+            dict["createdAtMs"] = now
+            dict["updatedAtMs"] = now
+            dict["parentId"] = sourceId
+            dict["forkStep"] = max(0, step)
+            dict["branchName"] = branch.isEmpty ? nil : branch
+            writeJson(dict, to: draft.appendingPathComponent("meta.json"))
+            try fileManager.moveItem(at: draft, to: target)
+        } catch {
+            return nil
+        }
+        return findFeuillet(id: id)
+    }
+
+    /// Feuillet d'origine et variantes (et variantes de variantes) de la même famille, par date de création.
+    func variantFamily(of feuilletId: String) -> [IosFeuilletMeta] {
+        guard let start = findFeuillet(id: feuilletId) else { return [] }
+        let sheets = feuillets(carnetId: start.carnetId)
+        var parents: [String: String] = [:]
+        for sheet in sheets {
+            if let parent = readJson(sheet.dirURL.appendingPathComponent("meta.json"))?["parentId"] as? String {
+                parents[sheet.id] = parent
+            }
+        }
+        let known = Set(sheets.map(\.id))
+        func root(_ id: String) -> String {
+            var current = id
+            var seen: Set<String> = [id]
+            while let parent = parents[current], known.contains(parent), seen.insert(parent).inserted {
+                current = parent
+            }
+            return current
+        }
+        let family = root(feuilletId)
+        return sheets.filter { root($0.id) == family }
+    }
+
+    private func directories(in url: URL) -> [URL] {
+        let items = (try? fileManager.contentsOfDirectory(
+            at: url,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        )) ?? []
+        return items.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+    }
+
+    private func readJson(_ url: URL) -> [String: Any]? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 
     func listFeuillets() -> [IosFeuilletMeta] {
@@ -142,8 +308,16 @@ final class NotebookRepository {
     @discardableResult
     func deleteFeuillet(id: String) -> Bool {
         guard let meta = findFeuillet(id: id) else { return false }
+        let removed = readJson(meta.dirURL.appendingPathComponent("meta.json")) ?? [:]
         do {
             try fileManager.removeItem(at: meta.dirURL)
+            for sheet in feuillets(carnetId: meta.carnetId) {
+                let url = sheet.dirURL.appendingPathComponent("meta.json")
+                guard var dict = readJson(url), dict["parentId"] as? String == id else { continue }
+                dict["parentId"] = removed["parentId"]
+                dict["forkStep"] = removed["parentId"] == nil ? 0 : (removed["forkStep"] ?? 0)
+                writeJson(dict, to: url)
+            }
             if listFeuillets().isEmpty {
                 _ = createFeuillet(carnetId: "carnet-defaut", title: "Feuillet 1", widthPx: 2048, heightPx: 2048)
             }

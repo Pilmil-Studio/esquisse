@@ -9,8 +9,11 @@ struct EsquisseApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ComposeRootView(coordinator: coordinator)
-                .ignoresSafeArea()
+            ZStack {
+                ComposeRootView(coordinator: coordinator)
+                    .ignoresSafeArea()
+                ToolOverlay(tools: coordinator.tools, coordinator: coordinator)
+            }
                 .onOpenURL { coordinator.openExternal($0) }
         }
     }
@@ -30,6 +33,10 @@ private struct ComposeRootView: UIViewControllerRepresentable {
 /// (`PlatformIos.sharedNotebook`) et la vue de toile Metal (`MetalCanvasView`).
 final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
     let state = IosUiState()
+    let tools = ToolModel()
+    private(set) var currentCarnetId = UserDefaults.standard.string(forKey: EsquisseIosCoordinator.carnetKey)
+        ?? NotebookRepository.defaultCarnetId
+    private static let carnetKey = "carnet.current"
     private weak var canvasView: MetalCanvasView?
     private let repo = PlatformIos.sharedNotebook
     /// Import ou export de pages en cours sur des feuillets fermés : la toile ne doit pas les ouvrir entre-temps.
@@ -46,11 +53,101 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
         refreshFeuillets()
         if let first = state.feuillets.first {
             state.activeFeuillet = first
+            loadPaper(feuilletId: first.id)
+        }
+        wireTools()
+    }
+
+    private func wireTools() {
+        tools.onColorPicked = { [weak self] argb in
+            guard let self else { return }
+            self.state.brushColorArgb = Int32(bitPattern: argb | 0xFF00_0000)
+            self.setBrush(
+                brushId: self.state.activeBrushId,
+                radiusPx: self.state.brushRadiusPx,
+                opacity: self.state.brushOpacity,
+                colorArgb: self.state.brushColorArgb
+            )
+        }
+        tools.onBrushPicked = { [weak self] id in
+            guard let self else { return }
+            self.state.activeBrushId = id
+            self.setBrush(
+                brushId: id,
+                radiusPx: self.state.brushRadiusPx,
+                opacity: self.state.brushOpacity,
+                colorArgb: self.state.brushColorArgb
+            )
+        }
+        tools.onPaperChanged = { [weak self] paper in
+            guard let self, let active = self.state.activeFeuillet else { return }
+            self.repo.setMetaValues(feuilletId: active.id, paper.metaValues)
+        }
+        tools.onMessage = { [weak self] message in
+            self?.state.statusMessage = message
         }
     }
 
+    private func loadPaper(feuilletId: String) {
+        tools.loadPaper(PaperSettings(meta: repo.metaValues(feuilletId: feuilletId)))
+    }
+
+    // MARK: - Carnets
+
+    func listCarnets() -> [IosCarnetMeta] {
+        repo.listCarnets()
+    }
+
+    func selectCarnet(id: String) {
+        currentCarnetId = id
+        UserDefaults.standard.set(id, forKey: Self.carnetKey)
+        refreshFeuillets()
+    }
+
+    func createCarnet(title: String) {
+        if let id = repo.createCarnet(title: title, firstSheetTitle: L("sheet.default")) {
+            selectCarnet(id: id)
+        }
+    }
+
+    func renameCarnet(id: String, title: String) {
+        repo.renameCarnet(id: id, newTitle: title)
+    }
+
+    func deleteCarnet(id: String) {
+        guard !busy else { return }
+        pendingImports.removeAll { item in repo.findFeuillet(id: item.feuilletId)?.carnetId == id }
+        if repo.deleteCarnet(id: id), currentCarnetId == id {
+            selectCarnet(id: NotebookRepository.defaultCarnetId)
+        }
+        refreshFeuillets()
+    }
+
+    // MARK: - Variantes
+
+    var activeFeuilletId: String? { state.activeFeuillet?.id }
+
+    func variantFamily() -> [IosFeuilletMeta] {
+        guard let id = activeFeuilletId else { return [] }
+        return repo.variantFamily(of: id)
+    }
+
+    func createVariant(step: Int, name: String) {
+        guard !busy, let id = activeFeuilletId else { return }
+        let created = repo.createVariant(of: id, step: step, name: name) { dir in
+            tools.fork(step: step, into: dir)
+        }
+        if created == nil {
+            state.statusMessage = L("error.variant")
+        }
+        refreshFeuillets()
+    }
+
     private func refreshFeuillets() {
-        state.feuillets = repo.listFeuillets().map { meta in
+        if !repo.listCarnets().contains(where: { $0.id == currentCarnetId }) {
+            currentCarnetId = NotebookRepository.defaultCarnetId
+        }
+        state.feuillets = repo.listFeuillets().filter { $0.carnetId == currentCarnetId }.map { meta in
             IosFeuilletItem(
                 id: meta.id,
                 carnetId: meta.carnetId,
@@ -76,6 +173,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
             colorArgb: state.brushColorArgb
         )
         applyPencilSettings(to: view)
+        tools.attach(view)
         view.onHistoryChanged = { [weak self] canUndo, canRedo in
             self?.state.canUndo = canUndo
             self?.state.canRedo = canRedo
@@ -111,6 +209,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
 
     func createFeuillet(title: String, widthPx: Int32, heightPx: Int32) -> IosFeuilletItem? {
         guard let created = repo.createFeuillet(
+            carnetId: currentCarnetId,
             title: title,
             widthPx: Int(widthPx),
             heightPx: Int(heightPx)
@@ -155,6 +254,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
             dirPath: meta.dirURL.path
         )
         state.activeFeuillet = item
+        loadPaper(feuilletId: meta.id)
         canvasView?.openDocument(dir: meta.dirURL.path, widthPx: meta.widthPx, heightPx: meta.heightPx)
     }
 
@@ -293,7 +393,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
         if let active = state.activeFeuillet {
             targetId = active.id
         } else {
-            guard let created = repo.createFeuillet(title: title, widthPx: image.width, heightPx: image.height) else {
+            guard let created = repo.createFeuillet(carnetId: currentCarnetId, title: title, widthPx: image.width, heightPx: image.height) else {
                 state.statusMessage = "Import impossible."
                 return
             }
@@ -368,7 +468,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
         let title = url.deletingPathExtension().lastPathComponent
         switch ext {
         case "ora", "psd":
-            guard let created = repo.createFeuillet(title: title, widthPx: 2048, heightPx: 2048) else {
+            guard let created = repo.createFeuillet(carnetId: currentCarnetId, title: title, widthPx: 2048, heightPx: 2048) else {
                 state.statusMessage = "Import impossible."
                 return
             }
@@ -401,7 +501,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
 
     private func importImage(title: String, image: (width: Int, height: Int, rgba: [UInt8]), asNewSheet: Bool) {
         if asNewSheet {
-            guard let created = repo.createFeuillet(title: title, widthPx: image.width, heightPx: image.height) else {
+            guard let created = repo.createFeuillet(carnetId: currentCarnetId, title: title, widthPx: image.width, heightPx: image.height) else {
                 state.statusMessage = "Import impossible."
                 return
             }
@@ -432,6 +532,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
             return
         }
         busy = true
+        let carnetId = currentCarnetId
         let count = min(total, PdfPages.maxImportedPages)
         state.statusMessage = "Import PDF : \(count) pages en cours."
         let repo = self.repo
@@ -443,6 +544,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
                     guard let page = PdfPages.render(document, pageIndex: index) else { return false }
                     let created = DispatchQueue.main.sync {
                         repo.createFeuillet(
+                            carnetId: carnetId,
                             title: "\(title) p. \(index + 1)",
                             widthPx: page.width,
                             heightPx: page.height,

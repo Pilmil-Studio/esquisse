@@ -25,6 +25,10 @@ targets:
       - path: Esquisse
       - path: ../engine/render_metal/host
         group: Hote
+      # Polices du texte rééditable, les mêmes fichiers qu'Android (copiées dans `fonts/` du document).
+      - path: ../app/src/main/assets/fonts
+        type: folder
+        buildPhase: resources
     info:
       path: ../build/ios/generated/Info.plist
       properties:
@@ -32,6 +36,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: fr
+        CFBundleLocalizations: [fr, en]
         UILaunchScreen: {}
         CADisableMinimumFrameDurationOnPhone: true   # 120 Hz sur iPhone ProMotion
         ITSAppUsesNonExemptEncryption: false
@@ -148,6 +153,8 @@ targets:
       - path: Esquisse/HeadlessSheet.swift
         group: Tests
       - path: Esquisse/PdfPages.swift
+        group: Tests
+      - path: Esquisse/EngineTools.swift
         group: Tests
       - path: EsquisseTests
         group: Tests
