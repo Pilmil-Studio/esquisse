@@ -8,6 +8,26 @@ Esquisse is a free, offline drawing and sketching app for Android phones and tab
 
 Developed by **Pilmil Studio** (France). The app interface and detailed project documentation are currently in French; this README provides an English overview.
 
+<p align="center">
+  <a href="https://play.google.com/store/apps/details?id=fr.esquisse.app">Google Play</a> ·
+  <a href="https://github.com/Pilmil-Studio/esquisse/releases/latest">APK</a> ·
+  <a href="https://esquisse.pilmil.org/en/">Website</a>
+</p>
+
+<p align="center">
+  <img src="docs/marketing/out/en/tablet_01_drawing.png" alt="Esquisse on a tablet" width="32%">
+  <img src="docs/marketing/out/en/tablet_02_brushes.png" alt="Brush picker" width="32%">
+  <img src="docs/marketing/out/en/tablet_04_studio.png" alt="Studio mode with layers" width="32%">
+</p>
+
+## Why Esquisse
+
+- Built for low-end tablets: tiled C++17 / OpenGL ES engine, stroke latency measured before and after each change, memory budget tested on a 2 GB RAM, 32-bit tablet.
+- Finger first: adaptive stabilisation, simulated pressure and tilt, palm rejection. Full pressure, tilt and eraser support with a stylus.
+- Branch a variant from any earlier step of a drawing through the history timeline.
+- Open formats: OpenRaster and PSD, PNG, JPEG, PDF, MP4 timelapse.
+- No network permission, no tracker, no account, no generative AI.
+
 ## Project status
 
 Esquisse is pre-1.0. Notebook and Studio modes are implemented in the app, using a C++17 / OpenGL ES 3.0 engine and a Compose interface. Wider real-device testing is still needed.
