@@ -1,6 +1,7 @@
 package fr.pilmil.esquisse.engine
 
 import fr.pilmil.esquisse.BuildConfig
+import fr.pilmil.esquisse.prefs.CalibrationMeasure
 
 /**
  * Enveloppe JNI du moteur C++ Esquisse.
@@ -521,6 +522,10 @@ class EsquisseEngine(
 
     /** Lissage des tremblements : un seul curseur [0, 1] (filtre, suppression des tremblements, corde tirée). */
     fun setStabilization(amount: Float): Int = callInt { nativeSetStabilization(it, amount) }
+
+    /** Plage de vitesse (dp/ms) de la pression simulée au doigt ; (0, 0) = valeurs par défaut. */
+    fun setSimSpeed(minDpPerMs: Float, rangeDpPerMs: Float): Int =
+        callInt { nativeSetSimSpeed(it, minDpPerMs, rangeDpPerMs) }
 
     /**
      * Budgets du travail de fond (évolution 17, phase 1). À appeler avant [glInit] : ES_ERR_STATE sinon.
@@ -1390,6 +1395,7 @@ class EsquisseEngine(
     private external fun nativeSetInputOptions(handle: Long, pullDp: Float, quickShape: Int): Int
     private external fun nativeSetShading(handle: Long, on: Int, tiltRad: Float): Int
     private external fun nativeSetStabilization(handle: Long, amount: Float): Int
+    private external fun nativeSetSimSpeed(handle: Long, minDpPerMs: Float, rangeDpPerMs: Float): Int
     private external fun nativeSetPerfProfile(
         handle: Long, pboRing: Int, readbackPerFrame: Int, readbackHighWater: Int, undoRamBytes: Int,
         workerBuffers: Int, gpuUndoTiles: Int,
@@ -1779,6 +1785,32 @@ class EsquisseEngine(
         private const val VECTOR_HEADER_INT_COUNT = 7
         private const val VECTOR_HEADER_FLOAT_COUNT = 2
         private const val VECTOR_NODE_FLOAT_STRIDE = 7
+
+        /**
+         * Calibration sur deux gestes d'un contact, sans moteur ni document. Renvoie les réglages à appliquer et le
+         * tremblement mesuré sans lissage (dp, < 0 : non mesuré).
+         */
+        fun calibrate(steady: RawSampleBuffer, varied: RawSampleBuffer, dpPerPx: Float): Pair<CalibrationMeasure, Float> {
+            System.loadLibrary("esquisse")
+            val v = FloatArray(10)
+            val rc = nativeCalibrate(
+                steady.floats, steady.timestamps, steady.count,
+                varied.floats, varied.timestamps, varied.count, dpPerPx, v,
+            )
+            if (rc != EsquisseConstants.ES_OK) return CalibrationMeasure() to -1f
+            val measure = CalibrationMeasure(
+                stabilizationPct = if (v[0] > 0f) v[1].toInt() else null,
+                pressureBounds = if (v[4] > 0f) v[5] to v[6] else null,
+                simSpeed = if (v[7] > 0f) v[8] to v[9] else null,
+            )
+            return measure to v[2]
+        }
+
+        @JvmStatic
+        private external fun nativeCalibrate(
+            steadyFloats: FloatArray, steadyTimes: DoubleArray, steadyCount: Int,
+            variedFloats: FloatArray, variedTimes: DoubleArray, variedCount: Int, dpPerPx: Float, out: FloatArray,
+        ): Int
 
         const val PROVENANCE_LEGACY_UNCHAINED = 0
         const val PROVENANCE_CHAINED = 1

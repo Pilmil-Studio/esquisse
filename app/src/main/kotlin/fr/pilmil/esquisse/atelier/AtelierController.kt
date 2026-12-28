@@ -270,6 +270,7 @@ class AtelierController(
         )
         e.setInputOptions(stringPullDp, quickShape)
         e.setStabilization(stabilizationPct / 100f)
+        e.setSimSpeed(simSpeedMin, simSpeedRange)
         e.setShading(shadingOn, UserPrefsData.shadingAngleRad(shadingAngleDeg))
     }
 
@@ -360,6 +361,17 @@ class AtelierController(
     }
 
     fun hasStabilization(pct: Float): Boolean = stabilizationPct == pct
+
+    private var simSpeedMin = 0f
+    private var simSpeedRange = 0f
+
+    /** Calibration au doigt du profil de l'outil ; sans effet si rien ne change. */
+    fun setSimSpeed(minDpPerMs: Float, rangeDpPerMs: Float) {
+        if (simSpeedMin == minDpPerMs && simSpeedRange == rangeDpPerMs) return
+        simSpeedMin = minDpPerMs
+        simSpeedRange = rangeDpPerMs
+        view.runOnEngine { it.setSimSpeed(minDpPerMs, rangeDpPerMs) }
+    }
 
     fun setInputOptions(pullDp: Float, quick: Boolean, stabilization: Float) {
         stringPullDp = pullDp

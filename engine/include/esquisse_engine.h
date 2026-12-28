@@ -380,6 +380,27 @@ int  es_fill_pattern(es_engine* e, int pattern_id, float scale, float angle_deg,
    stabilisation »). Enregistré dans STROKE_BEGIN pour un rejeu exact. */
 int  es_set_stabilization(es_engine* e, float amount);
 
+/* --- Calibration (au doigt) ------------------------------------------------------------------------ */
+/* Plage de vitesse (dp d'écran par ms) qui module la pression simulée sans stylet. (0, 0) = valeurs par défaut.
+   Prend effet au trait suivant ; le journal enregistre les pressions obtenues, le rejeu n'en dépend pas. */
+int  es_set_sim_speed(es_engine* e, float min_dp_per_ms, float range_dp_per_ms);
+
+typedef struct {
+    int   has_stabilization;        /* 0 : pas de mesure, ou aucun niveau ne suffit (voir residual_raw_dp) */
+    int   stabilization_pct;        /* 0..60 */
+    float residual_raw_dp;          /* tremblement sans lissage (95e centile) ; < 0 : non mesuré */
+    float residual_chosen_dp;       /* au lissage retenu */
+    int   has_pressure;             /* stylet : bornes de pression normalisée */
+    float pressure_min, pressure_max;
+    int   has_speed;                /* doigt : voir es_set_sim_speed */
+    float speed_min_dp_per_ms, speed_range_dp_per_ms;
+} es_calibration;
+
+/* Sans moteur ni document. steady : un trait lent ; varied : un gribouillis qui varie appui et vitesse (un contact
+   chacun, coordonnées d'écran, pression < 0 au doigt). Voir engine/src/input/Calibration.hpp. */
+int  es_calibrate_input(const es_raw_sample* steady, int n_steady, const es_raw_sample* varied, int n_varied,
+                        float dp_per_px, es_calibration* out);
+
 /* QuickShape (v2.2) : pendant l'appui maintenu qui a redressé la forme, les échantillons suivants l'éditent
    (déplacer l'extrémité d'une ligne, rayon/orientation d'une ellipse) au lieu de tracer ; un second doigt posé
    pendant ce maintien contraint la forme (ligne à 15°, cercle parfait, carré). Le second doigt est signalé par : */

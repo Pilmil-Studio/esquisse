@@ -8,15 +8,43 @@ import java.net.URLEncoder
 data class DrawingSettings(
     val stabilizationPct: Float,
     val pressureCurve: PressureCurve,
+    /** Plage de vitesse (dp/ms) de la pression simulée au doigt, issue de la calibration ; 0 = moteur par défaut. */
+    val simSpeedMin: Float = 0f,
+    val simSpeedRange: Float = 0f,
 )
+
+/** Calibration appliquée à un profil : réglages d'avant (pour rétablir) et plage de vitesse mesurée. */
+data class Calibration(
+    val previousStabilizationPct: Float,
+    val previousMinP: Float,
+    val previousMaxP: Float,
+    val simSpeedMin: Float = 0f,
+    val simSpeedRange: Float = 0f,
+)
+
+/** Mesures d'une calibration ; null = non mesuré ou rien à changer. */
+data class CalibrationMeasure(
+    val stabilizationPct: Int? = null,
+    val pressureBounds: Pair<Float, Float>? = null,
+    val simSpeed: Pair<Float, Float>? = null,
+) {
+    val isEmpty: Boolean get() = stabilizationPct == null && pressureBounds == null && simSpeed == null
+}
 
 data class GestureProfile(
     val id: String,
     val name: String,
     val stabilizationPct: Float,
     val pressureCurve: PressureCurve,
+    val calibration: Calibration? = null,
 ) {
-    val settings: DrawingSettings get() = DrawingSettings(stabilizationPct, pressureCurve)
+    val settings: DrawingSettings
+        get() = DrawingSettings(
+            stabilizationPct,
+            pressureCurve,
+            calibration?.simSpeedMin ?: 0f,
+            calibration?.simSpeedRange ?: 0f,
+        )
 }
 
 /**
@@ -49,6 +77,42 @@ data class GestureProfiles(
             } else {
                 it
             }
+        },
+    )
+
+    /** Applique les mesures au profil [id] ; les réglages d'avant la première calibration restent rétablissables. */
+    fun calibrated(id: String, measure: CalibrationMeasure): GestureProfiles {
+        if (measure.isEmpty) return this
+        return copy(
+            profiles = profiles.map { p ->
+                if (p.id != id) return@map p
+                val before = p.calibration ?: Calibration(
+                    p.stabilizationPct,
+                    p.pressureCurve.minP,
+                    p.pressureCurve.maxP,
+                )
+                p.copy(
+                    stabilizationPct = measure.stabilizationPct?.toFloat() ?: p.stabilizationPct,
+                    pressureCurve = measure.pressureBounds?.let { (lo, hi) -> p.pressureCurve.withBounds(lo, hi) }
+                        ?: p.pressureCurve,
+                    calibration = measure.simSpeed?.let { (min, range) ->
+                        before.copy(simSpeedMin = min, simSpeedRange = range)
+                    } ?: before,
+                )
+            },
+        )
+    }
+
+    /** Annule la calibration : lissage et bornes d'avant, pression simulée par défaut. */
+    fun restored(id: String): GestureProfiles = copy(
+        profiles = profiles.map { p ->
+            val before = p.calibration
+            if (p.id != id || before == null) return@map p
+            p.copy(
+                stabilizationPct = before.previousStabilizationPct,
+                pressureCurve = p.pressureCurve.withBounds(before.previousMinP, before.previousMaxP),
+                calibration = null,
+            )
         },
     )
 
@@ -94,6 +158,13 @@ data class GestureProfiles(
                 .append(p.pressureCurve.x).append(',').append(p.pressureCurve.y).append(',')
                 .append(p.pressureCurve.minP).append(',').append(p.pressureCurve.maxP)
         }
+        // Segment à part : une version antérieure l'ignore et garde les profils.
+        profiles.forEach { p ->
+            val c = p.calibration ?: return@forEach
+            append(";C=").append(p.id).append(',').append(c.previousStabilizationPct).append(',')
+                .append(c.previousMinP).append(',').append(c.previousMaxP).append(',')
+                .append(c.simSpeedMin).append(',').append(c.simSpeedRange)
+        }
     }
 
     companion object {
@@ -130,6 +201,7 @@ data class GestureProfiles(
             var finger = ""
             var stylus = ""
             val list = mutableListOf<GestureProfile>()
+            val calibrations = mutableMapOf<String, Calibration>()
             for (part in parts.drop(1)) {
                 when {
                     part.startsWith("F=") -> finger = part.substring(2)
@@ -137,14 +209,28 @@ data class GestureProfiles(
                     part.startsWith("P=") -> decodeProfile(part.substring(2))
                         ?.takeIf { p -> list.none { it.id == p.id } }
                         ?.let(list::add)
+                    part.startsWith("C=") -> decodeCalibration(part.substring(2))?.let { calibrations += it }
                 }
             }
             if (list.isEmpty()) return fallback
             val first = list.first().id
             return GestureProfiles(
-                list.take(MAX_PROFILES),
+                list.take(MAX_PROFILES).map { it.copy(calibration = calibrations[it.id]) },
                 finger.takeIf { id -> list.any { it.id == id } } ?: first,
                 stylus.takeIf { id -> list.any { it.id == id } } ?: first,
+            )
+        }
+
+        private fun decodeCalibration(raw: String): Pair<String, Calibration>? {
+            val f = raw.split(',')
+            if (f.size != 6) return null
+            val n = f.drop(1).map { it.toFloatOrNull()?.takeIf(Float::isFinite) ?: return null }
+            return f[0] to Calibration(
+                previousStabilizationPct = n[0].coerceIn(0f, 100f),
+                previousMinP = n[1],
+                previousMaxP = n[2],
+                simSpeedMin = n[3].coerceAtLeast(0f),
+                simSpeedRange = n[4].coerceAtLeast(0f),
             )
         }
 

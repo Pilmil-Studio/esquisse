@@ -686,6 +686,7 @@ private fun SketchScreenContent(
         val e = p.effectiveFor(stylus)
         // Rien à envoyer au moteur quand le profil de l'outil ne diffère pas du réglage en place.
         if (canvasView.pressureCurve != e.pressureCurve) canvasView.pressureCurve = e.pressureCurve
+        controller.setSimSpeed(e.simSpeedMin, e.simSpeedRange)
         if (!controller.hasStabilization(e.stabilizationPct)) {
             controller.setInputOptions(p.stringPullDp, p.quickShape, e.stabilizationPct)
         }

@@ -837,6 +837,36 @@ ES_JNI(jint, nativeSetStabilization)(JNIEnv*, jobject, jlong handle, jfloat amou
     return e != nullptr ? es_set_stabilization(e, amount) : ES_ERR_ARGUMENT;
 }
 
+ES_JNI(jint, nativeSetSimSpeed)(JNIEnv*, jobject, jlong handle, jfloat minSpeed, jfloat range) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_set_sim_speed(e, minSpeed, range) : ES_ERR_ARGUMENT;
+}
+
+// Sans moteur : appelée depuis l'interface. out : 10 flottants dans l'ordre de es_calibration.
+ES_JNI(jint, nativeCalibrate)(
+    JNIEnv* env, jobject, jfloatArray steadyFloats, jdoubleArray steadyTimes, jint steadyCount,
+    jfloatArray variedFloats, jdoubleArray variedTimes, jint variedCount, jfloat dpPerPx, jfloatArray out
+) {
+    if (out == nullptr || env->GetArrayLength(out) < 10) {
+        return ES_ERR_ARGUMENT;
+    }
+    NativeHandle steady;
+    NativeHandle varied;
+    const es_raw_sample* a = unpackSamples(env, &steady, steadyFloats, steadyTimes, steadyCount);
+    const es_raw_sample* b = unpackSamples(env, &varied, variedFloats, variedTimes, variedCount);
+    es_calibration c{};
+    const int rc = es_calibrate_input(a, a != nullptr ? steadyCount : 0, b, b != nullptr ? variedCount : 0,
+                                      dpPerPx, &c);
+    if (rc == ES_OK) {
+        const jfloat values[10] = {
+            static_cast<jfloat>(c.has_stabilization), static_cast<jfloat>(c.stabilization_pct),
+            c.residual_raw_dp, c.residual_chosen_dp, static_cast<jfloat>(c.has_pressure), c.pressure_min,
+            c.pressure_max, static_cast<jfloat>(c.has_speed), c.speed_min_dp_per_ms, c.speed_range_dp_per_ms};
+        env->SetFloatArrayRegion(out, 0, 10, values);
+    }
+    return rc;
+}
+
 ES_JNI(jint, nativeStrokeConstrain)(JNIEnv*, jobject, jlong handle, jint constrained) {
     es_engine* e = engineOf(handle);
     return e != nullptr ? es_stroke_constrain(e, constrained) : ES_ERR_ARGUMENT;

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calib_start">校准</string>
+    <string name="calib_restore">恢复</string>
+    <string name="calib_title">校准</string>
+    <string name="calib_step_slow">不抬笔，慢慢画一条线。</string>
+    <string name="calib_step_free">随意涂画，改变力度和速度。</string>
+    <string name="calib_too_short">请持续接触至少 2 秒。</string>
+    <string name="calib_retry">重做</string>
+    <string name="calib_apply">应用</string>
+    <string name="calib_profile_fmt">配置：%1$s</string>
+    <string name="calib_tremor_fmt">抖动：%1$s dp</string>
+    <string name="calib_smoothing_fmt">平滑：%1$s</string>
+    <string name="calib_unchanged">不变</string>
+    <string name="calib_pressure_fmt">压力：%1$s – %2$s</string>
+    <string name="calib_speed_fmt">速度：%1$s – %2$s dp/ms</string>
+</resources>

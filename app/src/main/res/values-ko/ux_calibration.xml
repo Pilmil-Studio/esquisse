@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calib_start">보정</string>
+    <string name="calib_restore">복원</string>
+    <string name="calib_title">보정</string>
+    <string name="calib_step_slow">손을 떼지 말고 천천히 선을 그으세요.</string>
+    <string name="calib_step_free">누르는 힘과 속도를 바꾸며 낙서하세요.</string>
+    <string name="calib_too_short">최소 2초 동안 대고 있으세요.</string>
+    <string name="calib_retry">다시 하기</string>
+    <string name="calib_apply">적용</string>
+    <string name="calib_profile_fmt">프로필: %1$s</string>
+    <string name="calib_tremor_fmt">떨림: %1$s dp</string>
+    <string name="calib_smoothing_fmt">보정 강도: %1$s</string>
+    <string name="calib_unchanged">변경 없음</string>
+    <string name="calib_pressure_fmt">필압: %1$s – %2$s</string>
+    <string name="calib_speed_fmt">속도: %1$s – %2$s dp/ms</string>
+</resources>

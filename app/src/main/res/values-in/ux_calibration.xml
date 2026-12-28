@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calib_start">Kalibrasi</string>
+    <string name="calib_restore">Pulihkan</string>
+    <string name="calib_title">Kalibrasi</string>
+    <string name="calib_step_slow">Tarik satu garis pelan tanpa mengangkat.</string>
+    <string name="calib_step_free">Corat-coret sambil mengubah tekanan dan kecepatan.</string>
+    <string name="calib_too_short">Tahan sentuhan minimal 2 detik.</string>
+    <string name="calib_retry">Ulangi</string>
+    <string name="calib_apply">Terapkan</string>
+    <string name="calib_profile_fmt">Profil: %1$s</string>
+    <string name="calib_tremor_fmt">Getaran: %1$s dp</string>
+    <string name="calib_smoothing_fmt">Penghalusan: %1$s</string>
+    <string name="calib_unchanged">tidak berubah</string>
+    <string name="calib_pressure_fmt">Tekanan: %1$s – %2$s</string>
+    <string name="calib_speed_fmt">Kecepatan: %1$s – %2$s dp/ms</string>
+</resources>

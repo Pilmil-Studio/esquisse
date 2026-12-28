@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "core/Engine.hpp"
+#include "input/Calibration.hpp"
 #include "selection/GuidedFlats.hpp"
 #include "core/RenderBackend.hpp"
 #include "doc/SheetRasterSource.hpp"
@@ -473,6 +474,49 @@ int es_set_stabilization(es_engine* e, float amount) {
     return guardCall(e, [=](esquisse::Engine& eng) {
         return eng.setStabilization(amount);
     });
+}
+
+int es_set_sim_speed(es_engine* e, float min_dp_per_ms, float range_dp_per_ms) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.setSimSpeed(min_dp_per_ms, range_dp_per_ms);
+    });
+}
+
+int es_calibrate_input(const es_raw_sample* steady, int n_steady, const es_raw_sample* varied, int n_varied,
+                       float dp_per_px, es_calibration* out) {
+    if (out == nullptr || n_steady < 0 || n_varied < 0 || (n_steady > 0 && steady == nullptr) ||
+        (n_varied > 0 && varied == nullptr) || !(dp_per_px > 0.0f)) {
+        return ES_ERR_ARGUMENT;
+    }
+    *out = es_calibration{};
+    try {
+        const auto convert = [](const es_raw_sample* s, int n) {
+            std::vector<esquisse::RawSample> v;
+            v.reserve(static_cast<std::size_t>(n));
+            for (int i = 0; i < n; ++i) {
+                v.push_back({s[i].sx, s[i].sy, s[i].t_ms, s[i].pressure, s[i].touch_major, s[i].tilt,
+                             s[i].orientation});
+            }
+            return v;
+        };
+        const esquisse::CalibrationResult r =
+            esquisse::calibrateInput(convert(steady, n_steady), convert(varied, n_varied), dp_per_px);
+        out->has_stabilization = r.hasStabilization ? 1 : 0;
+        out->stabilization_pct = r.stabilizationPct;
+        out->residual_raw_dp = r.residualRawDp;
+        out->residual_chosen_dp = r.residualChosenDp;
+        out->has_pressure = r.hasPressure ? 1 : 0;
+        out->pressure_min = r.pressureMin;
+        out->pressure_max = r.pressureMax;
+        out->has_speed = r.hasSpeed ? 1 : 0;
+        out->speed_min_dp_per_ms = r.speedMinDpPerMs;
+        out->speed_range_dp_per_ms = r.speedRangeDpPerMs;
+    } catch (const std::bad_alloc&) {
+        return ES_ERR_MEMORY;
+    } catch (...) {
+        return ES_ERR_ARGUMENT;
+    }
+    return ES_OK;
 }
 
 int es_stroke_constrain(es_engine* e, int constrained) {
