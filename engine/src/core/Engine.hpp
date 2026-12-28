@@ -971,6 +971,12 @@ private:
     void evictOldestWetTileIfNeeded();
     void importWetTileEntries(const std::vector<WetTileEntry>& tiles);
     bool strokeDepositsMoisture_ = false;
+    float strokeWetPickup_ = 0.0f;
+    std::vector<WetSpot> strokeWetMap_;   // non vide : mélange évolutif (specs/evolutions/22)
+    std::vector<WetSpot> wetSpotsOf(int layerId, double timestampMs) const;
+    // Copies des tampons dont le flow porte la part de mélange locale : à passer à stampDirect avec une force de 1.
+    std::vector<Dab> evolvingMixDabs(const std::vector<Dab>& dabs, const std::vector<WetSpot>& map, int branches,
+                                     const BrushParams& params, float pickup, int tileableMode) const;
     RawSample strokeFirstRaw_{};
     float strokeWetSampleX_ = 0.0f;
     float strokeWetSampleY_ = 0.0f;

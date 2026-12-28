@@ -5,4 +5,5 @@
     <string name="sym_organic_fmt">유기적: %1$d%%</string>
     <string name="brush_spectral_mix">안료 혼색</string>
     <string name="brush_dry_build_up">마른 덧칠</string>
+    <string name="brush_wet_evolve">변화하는 습식 혼색</string>
 </resources>

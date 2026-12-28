@@ -57,8 +57,9 @@ constexpr std::uint32_t kStudioOrganic = 1u << 1;
 constexpr std::uint32_t kStudioGrainLift = 1u << 2;
 constexpr std::uint32_t kStudioSpectral = 1u << 3;
 constexpr std::uint32_t kStudioDry = 1u << 4;
+constexpr std::uint32_t kStudioWet = 1u << 5;
 constexpr std::uint32_t kStudioKnown =
-    kStudioLiftTaper | kStudioOrganic | kStudioGrainLift | kStudioSpectral | kStudioDry;
+    kStudioLiftTaper | kStudioOrganic | kStudioGrainLift | kStudioSpectral | kStudioDry | kStudioWet;
 
 std::uint32_t studioMask(const StrokeBeginPayload& in) {
     std::uint32_t m = 0;
@@ -67,6 +68,7 @@ std::uint32_t studioMask(const StrokeBeginPayload& in) {
     if (in.params.grainLift) m |= kStudioGrainLift;
     if (in.params.spectralMix) m |= kStudioSpectral;
     if (in.params.dryAccumulation) m |= kStudioDry;
+    if (!in.wetMap.empty()) m |= kStudioWet;
     return m;
 }
 
@@ -74,6 +76,19 @@ void appendStudio(std::vector<std::uint8_t>& buf, const StrokeBeginPayload& in, 
     detail::appendU32Le(buf, m);
     if ((m & kStudioLiftTaper) != 0u) detail::appendF32Le(buf, in.params.liftTaper);
     if ((m & kStudioOrganic) != 0u) detail::appendF32Le(buf, in.symmetryOrganic);
+    if ((m & kStudioWet) != 0u) {
+        const std::size_t n = std::min(in.wetMap.size(), kMaxWetSpots);
+        const auto u16 = [&](std::uint16_t v) {
+            detail::appendU8(buf, static_cast<std::uint8_t>(v & 0xFFu));
+            detail::appendU8(buf, static_cast<std::uint8_t>(v >> 8));
+        };
+        u16(static_cast<std::uint16_t>(n));
+        for (std::size_t i = 0; i < n; ++i) {
+            u16(in.wetMap[i].tx);
+            u16(in.wetMap[i].ty);
+            detail::appendU8(buf, in.wetMap[i].wetness);
+        }
+    }
 }
 
 bool readStudio(detail::ByteCursor& cursor, StrokeBeginPayload& out) {
@@ -85,6 +100,20 @@ bool readStudio(detail::ByteCursor& cursor, StrokeBeginPayload& out) {
     out.params.grainLift = (m & kStudioGrainLift) != 0u;
     out.params.spectralMix = (m & kStudioSpectral) != 0u;
     out.params.dryAccumulation = (m & kStudioDry) != 0u;
+    if ((m & kStudioWet) != 0u) {
+        const auto u16 = [&](std::uint16_t& v) {
+            std::uint8_t lo = 0, hi = 0;
+            if (!cursor.readU8(lo) || !cursor.readU8(hi)) return false;
+            v = static_cast<std::uint16_t>(lo | (hi << 8));
+            return true;
+        };
+        std::uint16_t n = 0;
+        if (!u16(n) || n == 0 || n > kMaxWetSpots) return false;
+        out.wetMap.resize(n);
+        for (WetSpot& s : out.wetMap) {
+            if (!u16(s.tx) || !u16(s.ty) || !cursor.readU8(s.wetness)) return false;
+        }
+    }
     return true;
 }
 

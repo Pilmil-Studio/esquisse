@@ -221,7 +221,7 @@ Pour chaque changement moteur, vérifier les anciens feuillets, l’annulation, 
 ### Mélange humide
 
 - [x] Le prototype reprend du pigment encore humide au début d’un nouveau trait, dans la zone de départ et sur le même calque. L’effet décroît en trois secondes. [PR #37](https://github.com/Pilmil-Studio/esquisse/pull/37)
-- [ ] Faire évoluer le mélange pendant le geste. Borner l’état d’humidité par tuiles, décider comment le retrouver après réouverture et garantir la concordance entre direct, annulation, rejeu et timelapse. Vérifier avec deux pigments et plusieurs délais entre traits sur la tablette témoin. [Spécification des brosses](specs/evolutions/04-brosses.md)
+- [ ] Faire évoluer le mélange pendant le geste. Livré : réglage de brosse « Mélange évolutif », état par tuiles écrit dans le trait, concordance direct, annulation et rejeu testée hors ligne ([spec 22](specs/evolutions/22-melange-humide-evolutif.md), déc. 2026). Reste la vérification avec deux pigments et plusieurs délais sur la tablette témoin. [Spécification des brosses](specs/evolutions/04-brosses.md)
 
 ### Évolutions à arbitrer après le socle
 

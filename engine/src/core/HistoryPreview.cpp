@@ -1166,7 +1166,7 @@ void HistoryPreviewCache::rebuildStrokeIndex() {
                 }
             }
             const bool modifiesPixels = stroke.params.erase || stroke.preset == ES_BRUSH_SMUDGE ||
-                stroke.preset == ES_BRUSH_WATERCOLOR || stroke.params.mixRatio > 0.f ||
+                stroke.preset == ES_BRUSH_WATERCOLOR || stroke.params.mixRatio > 0.f || !stroke.wetMap.empty() ||
                 stroke.preset == ES_BRUSH_CLONE || cloneActiveAt(begin);
             entry.tileableMode = stroke.tileableMode;
             entry.kind = modifiesPixels ? IndexKind::Blocker : IndexKind::Stroke;

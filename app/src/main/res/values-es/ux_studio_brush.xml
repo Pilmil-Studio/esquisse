@@ -5,4 +5,5 @@
     <string name="sym_organic_fmt">Orgánica: %1$d %%</string>
     <string name="brush_spectral_mix">Mezcla pigmentaria</string>
     <string name="brush_dry_build_up">Acumulación seca</string>
+    <string name="brush_wet_evolve">Mezcla húmeda evolutiva</string>
 </resources>

@@ -5,4 +5,5 @@
     <string name="sym_organic_fmt">Органічність: %1$d%%</string>
     <string name="brush_spectral_mix">Пігментне змішування</string>
     <string name="brush_dry_build_up">Сухе накладання</string>
+    <string name="brush_wet_evolve">Мінливе мокре змішування</string>
 </resources>

@@ -986,6 +986,64 @@ float Engine::sampleWetPickupAt(int layerId, float x, float y, float radius, dou
     return effectiveWet;
 }
 
+std::vector<WetSpot> Engine::wetSpotsOf(int layerId, double timestampMs) const {
+    std::vector<WetSpot> spots;
+    for (int ty = 0; ty < static_cast<int>(tilesY_); ++ty) {
+        for (int tx = 0; tx < static_cast<int>(tilesX_); ++tx) {
+            const auto it = wetTiles_.find(makeWetTileKey(layerId, tx, ty));
+            if (it == wetTiles_.end()) continue;
+            float wet = it->second.wetness;
+            const double elapsed = timestampMs - it->second.depositedMs;
+            if (it->second.hasTimestamp && elapsed >= 0.0 && elapsed < kWetDryTimeMs) {
+                wet = std::max(wet, static_cast<float>(1.0 - elapsed / kWetDryTimeMs));   // comme sampleWetPickupAt
+            }
+            const long level = std::lround(std::clamp(wet, 0.0f, 1.0f) * 255.0f);
+            if (level > 0 && spots.size() < kMaxWetSpots) {
+                spots.push_back(WetSpot{static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty),
+                                        static_cast<std::uint8_t>(level)});
+            }
+        }
+    }
+    return spots;
+}
+
+std::vector<Dab> Engine::evolvingMixDabs(const std::vector<Dab>& dabs, const std::vector<WetSpot>& map, int branches,
+                                         const BrushParams& params, float pickup, int tileableMode) const {
+    const int cw = static_cast<int>(cfg_.canvas_w);
+    const int ch = static_cast<int>(cfg_.canvas_h);
+    const bool wrapX = (tileableMode == 1 || tileableMode == 2);
+    const bool wrapY = (tileableMode == 1 || tileableMode == 3);
+    const auto pixel = [](float v, int size, bool wraps) {
+        const int i = static_cast<int>(std::floor(v));
+        return wraps ? ((i % size) + size) % size : std::clamp(i, 0, size - 1);
+    };
+    struct Branch {
+        float x = 0.0f, y = 0.0f, load = 0.0f;
+        bool started = false;
+    };
+    std::vector<Branch> state(static_cast<std::size_t>(std::max(1, branches)));
+    const float half = 6.0f * std::max(1.0f, params.baseRadius);
+    std::vector<Dab> out = dabs;
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        Dab& d = out[i];
+        Branch& b = state[i % state.size()];
+        if (b.started) b.load *= std::exp2(-std::hypot(d.x - b.x, d.y - b.y) / half);
+        b.x = d.x;
+        b.y = d.y;
+        b.started = true;
+        const int tx = pixel(d.x, cw, wrapX) / static_cast<int>(kTileWidth);
+        const int ty = pixel(d.y, ch, wrapY) / static_cast<int>(kTileHeight);
+        for (const WetSpot& s : map) {
+            if (s.tx == tx && s.ty == ty) {
+                b.load = std::max(b.load, static_cast<float>(s.wetness) / 255.0f);
+                break;
+            }
+        }
+        d.flow *= std::clamp(std::max(params.mixRatio, pickup * b.load), 0.0f, 1.0f);
+    }
+    return out;
+}
+
 void Engine::dryWetTiles(float decayFactor) {
     const float f = std::clamp(decayFactor, 0.0f, 1.0f);
     for (auto it = wetTiles_.begin(); it != wetTiles_.end();) {
@@ -2414,7 +2472,7 @@ void Engine::composeActiveTileWithWet(int tx, int ty, const std::uint8_t* active
 
 bool Engine::strokePreviewIsApproximate() const noexcept {
     const BrushParams& p = strokeParams_;
-    return strokeBrush_ == ES_BRUSH_CLONE || p.mixRatio > 0.0f || p.grainStrength > 0.0f || p.bitmapTipId >= 0 ||
+    return strokeBrush_ == ES_BRUSH_CLONE || p.mixRatio > 0.0f || !strokeWetMap_.empty() || p.grainStrength > 0.0f || p.bitmapTipId >= 0 ||
            p.contourNoise > 0.0f || (p.dualTipShape >= 0 && p.dualTipStrength > 0.0f);
 }
 
@@ -3892,10 +3950,15 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     float wetSampleY = 0.0f;
     transformPoint(viewScreenToCanvas, first->sx, first->sy, wetSampleX, wetSampleY);
     const bool wetStroke = std::isfinite(wetPickup) && wetPickup > 0.f && !bp.erase && !isDirect && !maskStroke;
+    std::vector<WetSpot> wetMap;
+    if (wetStroke && dynamics != nullptr && dynamics->struct_size >= sizeof(es_brush_dynamics) &&
+        dynamics->wet_evolve > 0 && !isVectorLayer(carrier)) {
+        wetMap = wetSpotsOf(static_cast<int>(activeLayerId_), first->t_ms);
+    }
     if (wetStroke) {
         const float sampledWet = sampleWetPickupAt(
             static_cast<int>(activeLayerId_), wetSampleX, wetSampleY, bp.baseRadius, first->t_ms, nullptr);
-        if (sampledWet > 0.0f) {
+        if (sampledWet > 0.0f && wetMap.empty()) {   // évolutif : la charge remplace la prise au départ
             bp.mixRatio = std::max(bp.mixRatio, std::min(wetPickup, 1.0f) * sampledWet);
         }
     }
@@ -3926,6 +3989,7 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     payload.wetSampleX = wetSampleX;
     payload.wetSampleY = wetSampleY;
     payload.hasWetSamplePos = true;
+    payload.wetMap = wetMap;
     strokeMeta_ = nextStrokeMeta_;
     nextStrokeMeta_ = StrokeInputMeta{};
     if (!journal_.hasProvenanceChain()) {
@@ -3971,6 +4035,8 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     strokeIsDirect_ = isDirect;
     strokeReadsTexture_ = false;
     strokeDepositsMoisture_ = wetStroke;
+    strokeWetPickup_ = payload.wetPickup;
+    strokeWetMap_ = std::move(wetMap);
     strokeParams_ = bp;
     strokeSmudgeStrength_ = payload.smudgeStrength;
     strokeColor_ = color;
@@ -4045,11 +4111,12 @@ bool Engine::tryApplyQuickShape() {
     payload.symmetryCy = strokeSymmetry_.cy;
     payload.symmetryRadialCount = strokeSymmetry_.radialCount;
     payload.symmetryOrganic = strokeSymmetry_.organic;
+    payload.wetMap = strokeWetMap_;
     payload.stabilization = strokeStabilization_;
     payload.selection = strokeSelection_;
     payload.targetMask = strokeTargetMask_;
     payload.tileableMode = static_cast<std::uint8_t>(tileableMode_);
-    payload.wetPickup = strokeDepositsMoisture_ ? 1.0f : 0.0f;
+    payload.wetPickup = strokeDepositsMoisture_ ? strokeWetPickup_ : 0.0f;
     payload.smudgeStrength = strokeSmudgeStrength_;
     payload.timestampMs = strokeFirstRaw_.tMs;
     payload.wetSampleX = strokeWetSampleX_;
@@ -4472,11 +4539,12 @@ int Engine::endStroke() {
         payload.symmetryCy = strokeSymmetry_.cy;
         payload.symmetryRadialCount = strokeSymmetry_.radialCount;
         payload.symmetryOrganic = strokeSymmetry_.organic;
+        payload.wetMap = strokeWetMap_;
         payload.stabilization = strokeStabilization_;
         payload.selection = strokeSelection_;
         payload.targetMask = strokeTargetMask_;
         payload.tileableMode = static_cast<std::uint8_t>(tileableMode_);
-        payload.wetPickup = strokeDepositsMoisture_ ? 1.0f : 0.0f;
+        payload.wetPickup = strokeDepositsMoisture_ ? strokeWetPickup_ : 0.0f;
         payload.smudgeStrength = strokeSmudgeStrength_;
         payload.timestampMs = strokeFirstRaw_.tMs;
         payload.wetSampleX = strokeWetSampleX_;
@@ -4613,7 +4681,11 @@ int Engine::endStroke() {
                 strokeWetDabs_ = scratchSymDabs_;
             }
             backend_->commitWet(allBounds);
-            if (strokeParams_.mixRatio > 0.0f) {
+            if (!strokeWetMap_.empty()) {
+                const auto mixed = evolvingMixDabs(scratchSymDabs_, strokeWetMap_, symmetryBranchCount(strokeSymmetry_),
+                                                   strokeParams_, strokeWetPickup_, tileableMode_);
+                backend_->stampDirect(mixed.data(), static_cast<int>(mixed.size()), DirectParams{1.0f});
+            } else if (strokeParams_.mixRatio > 0.0f) {
                 backend_->stampDirect(scratchSymDabs_.data(), static_cast<int>(scratchSymDabs_.size()),
                                       DirectParams{strokeParams_.mixRatio});
             }
@@ -5221,7 +5293,11 @@ int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::v
             backend_->beginStroke(style);
             backend_->stampWet(symDabs.data(), static_cast<int>(symDabs.size()));
             backend_->commitWet(allBounds);
-            if (beginData.params.mixRatio > 0.0f) {
+            if (!beginData.wetMap.empty()) {
+                const auto mixed = evolvingMixDabs(symDabs, beginData.wetMap, symmetryBranchCount(sym), beginData.params,
+                                                   beginData.wetPickup, beginData.tileableMode);
+                backend_->stampDirect(mixed.data(), static_cast<int>(mixed.size()), DirectParams{1.0f});
+            } else if (beginData.params.mixRatio > 0.0f) {
                 backend_->stampDirect(symDabs.data(), static_cast<int>(symDabs.size()),
                                       DirectParams{beginData.params.mixRatio});
             }

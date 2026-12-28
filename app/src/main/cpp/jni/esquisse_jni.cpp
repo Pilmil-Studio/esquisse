@@ -1687,10 +1687,10 @@ ES_JNI(jint, nativeStrokeBeginDynamics)(
     float of[6];
     float df[26];
     jint oi[3];
-    jint di[5];
+    jint di[6];
     if (!readMatrix9(env, viewScreenToCanvas, view) || !readFloats(env, overrideFloats, of, 6) ||
         !readInts(env, overrideInts, oi, 3) || !readFloats(env, dynamicsFloats, df, 26) ||
-        !readInts(env, dynamicsInts, di, 5)) {
+        !readInts(env, dynamicsInts, di, 6)) {
         return ES_ERR_ARGUMENT;
     }
     es_raw_sample first{};
@@ -1741,6 +1741,7 @@ ES_JNI(jint, nativeStrokeBeginDynamics)(
     dyn.bitmap_tip_id = di[2];
     dyn.spectral_mix = di[3];
     dyn.dry_accumulation = di[4];
+    dyn.wet_evolve = di[5];
 
     return es_stroke_begin_dynamics(
         h->engine, brush, baseRadius, static_cast<uint32_t>(color), opacity,

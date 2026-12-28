@@ -124,12 +124,21 @@ inline constexpr std::uint8_t kSelectionRecordVersion = 1;
  *    champs de la version 5 + input_source_flags:u8 (0 permis) + réglages:u32 (masque de bits, non nul) + données dans
  *    l'ordre des bits + bloc sélection (toujours présent) + target:u8 + la même fin étendue facultative.
  *    - bit 0 : liftTaper:f32 (finition de pointe à la levée, ]0, 1])
+ *    - bit 5 : n:u16 (1..256), n × (tx:u16, ty:u16, humidité:u8) — mélange humide évolutif (évolution 22)
  *    - bit 4 : dryAccumulation (aucune donnée)
  *    - bit 3 : spectralMix (aucune donnée : mélange pigmentaire spectral à la fusion)
  *    - bit 2 : grainLift (aucune donnée : gomme « mie de pain » grainée à la fusion)
  *    - bit 1 : symmetryOrganic:f32 (symétrie organique, ]0, 1] ; graine = celle du trait)
  */
 
+
+// Tuile encore humide du calque au départ d'un trait à mélange évolutif (humidité effective sur 255).
+struct WetSpot {
+    std::uint16_t tx = 0;
+    std::uint16_t ty = 0;
+    std::uint8_t wetness = 0;
+};
+inline constexpr std::size_t kMaxWetSpots = 256;
 
 struct StrokeBeginPayload {
     std::uint32_t layerId = 0;
@@ -152,6 +161,7 @@ struct StrokeBeginPayload {
     float wetSampleX = 0.0f;    // point d'échantillonnage humide exact (coordonnées de toile)
     float wetSampleY = 0.0f;
     bool hasWetSamplePos = false;
+    std::vector<WetSpot> wetMap; // v11 : non vide = le mélange évolue le long du geste
     float smudgeStrength = 0.6f;
     std::uint8_t inputSourceFlags = 0; // v9 : source et intégrité de l'entrée, sans effet sur les pixels
 };

@@ -5,4 +5,5 @@
     <string name="sym_organic_fmt">Organic: %1$d%%</string>
     <string name="brush_spectral_mix">Pigment mixing</string>
     <string name="brush_dry_build_up">Dry build-up</string>
+    <string name="brush_wet_evolve">Evolving wet mix</string>
 </resources>

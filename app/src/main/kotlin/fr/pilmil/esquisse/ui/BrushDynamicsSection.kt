@@ -80,6 +80,7 @@ internal fun BrushDynamicsSection(dynamics: BrushDynamics, onChange: (BrushDynam
         PercentBrushSlider(R.string.brush_lift_taper, dynamics.liftTaper) { onChange(dynamics.copy(liftTaper = it)) }
         BrushToggle(R.string.brush_spectral_mix, dynamics.spectralMix) { onChange(dynamics.copy(spectralMix = it)) }
         BrushToggle(R.string.brush_dry_build_up, dynamics.dryAccumulation) { onChange(dynamics.copy(dryAccumulation = it)) }
+        BrushToggle(R.string.brush_wet_evolve, dynamics.wetEvolve) { onChange(dynamics.copy(wetEvolve = it)) }
         Text(stringResource(R.string.brush_dual_tip), color = EsquisseColors.StudioPaperDefault, fontSize = 13.sp)
         DUAL_TIP_CHOICES.chunked(3).forEach { choices ->
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -163,6 +163,7 @@ typedef struct {
     float lift_taper;           /* 0..1, finition de pointe à la levée */
     int   spectral_mix;         /* 1 = mélange pigmentaire spectral à la fusion */
     int   dry_accumulation;     /* 1 = brosse sèche : les passages s'accumulent sur le grain */
+    int   wet_evolve;           /* 1 = le mélange humide se charge et se vide le long du geste (avec wet_pickup) */
 } es_brush_dynamics;
 
 /* --- Trait -------------------------------------------------------------------------------------- */

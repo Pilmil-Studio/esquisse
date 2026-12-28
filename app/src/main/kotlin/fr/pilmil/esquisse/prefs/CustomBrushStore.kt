@@ -292,6 +292,7 @@ class CustomBrushStore(private val file: File) {
             if (d.liftTaper != n.liftTaper) out["leveePointe"] = d.liftTaper
             if (d.spectralMix) out["melangeSpectral"] = true
             if (d.dryAccumulation) out["brosseSeche"] = true
+            if (d.wetEvolve) out["melangeEvolutif"] = true
             if (includeTip && d.bitmapTipId >= 0) out["pointeBitmap"] = d.bitmapTipId
             return out
         }
@@ -345,6 +346,7 @@ class CustomBrushStore(private val file: File) {
                 liftTaper = lift.value ?: n.liftTaper,
                 spectralMix = map["melangeSpectral"] == true,
                 dryAccumulation = map["brosseSeche"] == true,
+                wetEvolve = map["melangeEvolutif"] == true,
             )
         }
 
