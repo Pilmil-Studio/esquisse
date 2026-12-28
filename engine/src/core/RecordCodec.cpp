@@ -49,11 +49,40 @@ bool isGroupOp(LayerOpKind op) noexcept {
 
 } // namespace
 
+namespace {
+
+// Réglages facultatifs de la version 11 : un masque, puis les données des seuls réglages utilisés, dans l'ordre des bits.
+constexpr std::uint32_t kStudioLiftTaper = 1u << 0;
+constexpr std::uint32_t kStudioKnown = kStudioLiftTaper;
+
+std::uint32_t studioMask(const StrokeBeginPayload& in) {
+    std::uint32_t m = 0;
+    if (in.params.liftTaper > 0.0f) m |= kStudioLiftTaper;
+    return m;
+}
+
+void appendStudio(std::vector<std::uint8_t>& buf, const StrokeBeginPayload& in, std::uint32_t m) {
+    detail::appendU32Le(buf, m);
+    if ((m & kStudioLiftTaper) != 0u) detail::appendF32Le(buf, in.params.liftTaper);
+}
+
+bool readStudio(detail::ByteCursor& cursor, StrokeBeginPayload& out) {
+    std::uint32_t m = 0;
+    if (!cursor.readU32Le(m) || m == 0u || (m & ~kStudioKnown) != 0u) return false;
+    const auto unit = [&](float& v) { return cursor.readF32Le(v) && v > 0.0f && v <= 1.0f; };
+    if ((m & kStudioLiftTaper) != 0u && !unit(out.params.liftTaper)) return false;
+    return true;
+}
+
+}  // namespace
+
 std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
     std::vector<std::uint8_t> buf;
     buf.reserve(192);
     const bool withInput = in.inputSourceFlags != 0u;
-    detail::appendU8(buf, withInput              ? kStrokeBeginVersionInput
+    const std::uint32_t studio = studioMask(in);
+    detail::appendU8(buf, studio != 0u           ? kStrokeBeginVersionStudio
+                          : withInput            ? kStrokeBeginVersionInput
                           : in.targetMask        ? kStrokeBeginVersionMask
                           : in.selection.whole   ? kStrokeBeginVersion
                                                  : kStrokeBeginVersionSelection);
@@ -86,10 +115,13 @@ std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
     detail::appendU8(buf, static_cast<std::uint8_t>(in.params.startStyle));
     detail::appendU8(buf, static_cast<std::uint8_t>(in.params.endStyle));
     detail::appendF32Le(buf, in.params.tiltResponse);
-    if (withInput) {
+    if (withInput || studio != 0u) {
         detail::appendU8(buf, in.inputSourceFlags);
     }
-    if (in.targetMask || withInput) {
+    if (studio != 0u) {
+        appendStudio(buf, in, studio);
+    }
+    if (in.targetMask || withInput || studio != 0u) {
         appendSelection(buf, in.selection);
         detail::appendU8(buf, in.targetMask ? 1u : 0u);
     } else if (!in.selection.whole) {
@@ -172,7 +204,8 @@ bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload&
                                                                    version == kStrokeBeginVersionV4 || version == kStrokeBeginVersion ||
                                                                    version == kStrokeBeginVersionSelection ||
                                                                    version == kStrokeBeginVersionMask ||
-                                                                   version == kStrokeBeginVersionInput)) {
+                                                                   version == kStrokeBeginVersionInput ||
+                                                                   version == kStrokeBeginVersionStudio)) {
         return false;
     }
 
@@ -241,7 +274,11 @@ bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload&
         }
         parsed.params.tiltResponse = std::clamp(parsed.params.tiltResponse, 0.0f, 1.0f);
     }
-    if (version == kStrokeBeginVersionInput && !cursor.readU8(parsed.inputSourceFlags)) {
+    if ((version == kStrokeBeginVersionInput || version == kStrokeBeginVersionStudio) &&
+        !cursor.readU8(parsed.inputSourceFlags)) {
+        return false;
+    }
+    if (version == kStrokeBeginVersionStudio && !readStudio(cursor, parsed)) {
         return false;
     }
     if (version >= kStrokeBeginVersionSelection) {

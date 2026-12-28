@@ -159,6 +159,8 @@ typedef struct {
     float speed_color[3];       /* -1..1, geste rapide */
     float dual_grain;           /* 0..1, grain dans la seconde pointe */
     float dual_grain_scale;     /* > 0, taille de ce grain */
+    /* Réglages suivants : lus seulement si struct_size les couvre tous. Zéro = inactif. */
+    float lift_taper;           /* 0..1, finition de pointe à la levée */
 } es_brush_dynamics;
 
 /* --- Trait -------------------------------------------------------------------------------------- */

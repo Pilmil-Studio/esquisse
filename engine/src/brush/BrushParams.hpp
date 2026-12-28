@@ -118,6 +118,7 @@ struct BrushParams {
     std::array<float, 3> speedColour{};
     float dualGrain = 0.0f;         // grain du papier dans la seconde pointe (0..1)
     float dualGrainScale = 1.0f;    // taille de ce grain (1 = celui de la feuille)
+    float liftTaper = 0.0f;         // finition de pointe à la levée (0..1, 0 = aucune)
 };
 
 // Vrai si la couleur dépend d'autre chose que du tirage par tampon.

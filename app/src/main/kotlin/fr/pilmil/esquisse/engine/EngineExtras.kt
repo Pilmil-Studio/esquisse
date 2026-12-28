@@ -255,6 +255,8 @@ data class BrushDynamics(
     /** Grain du papier dans la seconde pointe (0..1) et sa taille. */
     val dualGrain: Float = 0f,
     val dualGrainScale: Float = 1f,
+    /** Finition de pointe à la levée (0..1). */
+    val liftTaper: Float = 0f,
 ) {
     /** Vrai quand le moteur recevrait exactement ce que donne un trait sans dynamique. */
     val isNeutral: Boolean get() = this == NEUTRAL
@@ -267,7 +269,7 @@ data class BrushDynamics(
         pressureColor.hue, pressureColor.sat, pressureColor.light,
         tiltColor.hue, tiltColor.sat, tiltColor.light,
         speedColor.hue, speedColor.sat, speedColor.light,
-        dualGrain, dualGrainScale,
+        dualGrain, dualGrainScale, liftTaper,
     )
 
     fun ints(): IntArray = intArrayOf(grainAnchor, dualTipShape, bitmapTipId)

@@ -77,6 +77,7 @@ internal fun BrushDynamicsSection(dynamics: BrushDynamics, onChange: (BrushDynam
             onChange(dynamics.copy(opacityJitter = it))
         }
         PercentBrushSlider(R.string.brush_contour_noise, dynamics.contourNoise) { onChange(dynamics.copy(contourNoise = it)) }
+        PercentBrushSlider(R.string.brush_lift_taper, dynamics.liftTaper) { onChange(dynamics.copy(liftTaper = it)) }
         Text(stringResource(R.string.brush_dual_tip), color = EsquisseColors.StudioPaperDefault, fontSize = 13.sp)
         DUAL_TIP_CHOICES.chunked(3).forEach { choices ->
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

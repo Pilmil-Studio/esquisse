@@ -3786,6 +3786,11 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
         }
         bp.bitmapTipId = (dynamics->bitmap_tip_id >= 0) ? dynamics->bitmap_tip_id : -1;
         if (dynamics->struct_size >= sizeof(es_brush_dynamics)) {
+            if (std::isfinite(dynamics->lift_taper) && dynamics->lift_taper > 0.0f) {
+                bp.liftTaper = std::min(dynamics->lift_taper, 1.0f);
+            }
+        }
+        if (dynamics->struct_size >= offsetof(es_brush_dynamics, lift_taper)) {
             const auto read = [](float v, float lo, float fallback) {
                 return std::isfinite(v) ? std::clamp(v, lo, 1.0f) : fallback;
             };
@@ -3800,6 +3805,11 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
                 bp.dualGrainScale = std::clamp(dynamics->dual_grain_scale, 0.25f, 8.0f);
             }
         }
+    }
+
+    // Un calque vectoriel ne conserve pas ces réglages dans ses chemins ; l'estompe dépose au fil du geste.
+    if (isDirect || (!maskStroke && isVectorLayer(carrier))) {
+        bp.liftTaper = 0.0f;
     }
 
     backend_->setActiveLayerId(static_cast<int>(carrier));
@@ -3953,6 +3963,7 @@ bool Engine::tryApplyQuickShape() {
     }
 
     strokeQuickShapeApplied_ = true;
+    strokeParams_.liftTaper = 0.0f;   // une forme redressée n'a pas de levée
 
     std::vector<StrokeSample> genSamples;
     genSamples.reserve(gen.size());

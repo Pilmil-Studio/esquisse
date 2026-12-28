@@ -1,5 +1,7 @@
 #include "brush/StrokeBuilder.hpp"
 
+#include "innovations/PcStudioTools.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -534,6 +536,30 @@ void StrokeBuilder::preview(const BrushSample* extra, int n,
     }
 }
 
+// Effile la toute fin d'un geste levé en mouvement. Borné à ce qui a été tracé dans les 80 dernières ms (à peine
+// affiché : pas de saut visible) et à 6 rayons ; un doigt immobile avant la levée ne garde aucun tampon dans la fenêtre.
+void StrokeBuilder::applyLiftTaper(std::vector<InternalDab>& dabs) const {
+    if (dabs.empty()) {
+        return;
+    }
+    const float since = samples_.back().t - 80.0f;
+    const float from = dabs.back().arcPos - 6.0f * params_.baseRadius;
+    std::size_t first = dabs.size();
+    while (first > 0 && dabs[first - 1].timeMs >= since && dabs[first - 1].arcPos >= from) {
+        --first;
+    }
+    const std::size_t count = dabs.size() - first;
+    if (count < 2) {
+        return;
+    }
+    std::vector<InkPoint> ramp(count);
+    LiftOffTaper::applyTailTaper(ramp, static_cast<int>(count), 1.0f - 0.9f * std::min(params_.liftTaper, 1.0f));
+    for (std::size_t i = 0; i < count; ++i) {
+        float& r = dabs[first + i].dab.radius;
+        r = std::max(std::min(r, 0.75f), r * ramp[i].pressure);
+    }
+}
+
 void StrokeBuilder::finish(std::vector<Dab>& all) {
     all.clear();
     if (samples_.empty()) {
@@ -646,6 +672,10 @@ void StrokeBuilder::finish(std::vector<Dab>& all) {
                 idab.dab.flow = std::clamp(baseF * (0.20f + 0.80f * taper), 0.03f, 1.0f);
             }
         }
+    }
+
+    if (params_.liftTaper > 0.0f) {
+        applyLiftTaper(finalDabs);
     }
 
     all.reserve(finalDabs.size());

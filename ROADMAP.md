@@ -291,7 +291,7 @@ Une case n'est cochée que si la fonction est utilisable dans l'appli. Les modul
 - [ ] **18. Mode mosaïque plein écran.** `WrapAroundPreview` testé, non affiché ; l'aperçu de motif raccordable existant est indépendant.
 - [ ] **19. Règles parallèles et lignes de vitesse.** `RulerConstraints` testé ; reste à le relier aux règles de l'Atelier.
 - [ ] **20. Aide à l'ombrage par direction de lumière.** `ShadingAssist::computeShadowPass` testé ; aucun accès dans l'appli.
-- [ ] **21. Finition de pointe à la levée.** `LiftOffTaper::applyTailTaper` testé, non utilisé par le tracé ; l'effilement réglable des brosses est indépendant.
+- [x] **21. Finition de pointe à la levée.** Réglage de brosse « Pointe à la levée » : `LiftOffTaper` effile ce qui a été tracé dans les 80 dernières ms (6 rayons au plus) quand le trait est levé en mouvement ; journalisé (`STROKE_BEGIN` v11). Essai au doigt sur tablette à faire (déc. 2026).
 - [ ] **22. Mini-planche multi-références.** `MultiReferenceBoard` testé dans `:shared` ; la fenêtre de référence reste à une image.
 
 ---

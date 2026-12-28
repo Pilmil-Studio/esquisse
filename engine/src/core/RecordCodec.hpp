@@ -119,6 +119,11 @@ inline constexpr std::uint8_t kSelectionRecordVersion = 1;
  *      qu'aux versions 5 à 7. Écrite seulement si input_source_flags est non nul (0 = source inconnue).
  *    - STROKE_END v3 : voir StrokeEndPayload (doc/journal.hpp).
  *    - PROVENANCE_GENESIS (28) et PROVENANCE_SESSION (29) : doc/journal.hpp.
+ *
+ * 10. STROKE_BEGIN v11, réglages facultatifs (écrite seulement si l'un d'eux sert ; la version 10 est réservée) :
+ *    champs de la version 5 + input_source_flags:u8 (0 permis) + réglages:u32 (masque de bits, non nul) + données dans
+ *    l'ordre des bits + bloc sélection (toujours présent) + target:u8 + la même fin étendue facultative.
+ *    - bit 0 : liftTaper:f32 (finition de pointe à la levée, ]0, 1])
  */
 
 
