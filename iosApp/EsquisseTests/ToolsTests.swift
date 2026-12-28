@@ -164,14 +164,20 @@ final class ToolsTests: XCTestCase {
         importSquare(8, 8, 24, 24)
         let step = Int(es_history_count(engine))
         importSquare(40, 40, 56, 56)
+        let before = es_history_count(engine)
         let dir = root.appendingPathComponent("variante", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         XCTAssertTrue(EngineTools.fork(engine, step: step, into: dir))
+        XCTAssertEqual(es_history_count(engine), before, "le document d'origine ne change pas")
 
-        let png = root.appendingPathComponent("variante.png").path
-        XCTAssertTrue(HeadlessSheet.exportPng(dir: dir.path, width: side, height: side, to: png))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: png))
-        XCTAssertEqual(es_history_count(engine), Int32(step + 1), "le document d'origine ne change pas")
+        var cfg = es_config(budget_bytes: 64 * 1024 * 1024, canvas_w: UInt32(side), canvas_h: UInt32(side), dp_per_px: 1)
+        let other = try XCTUnwrap(es_engine_create(&cfg, backend))
+        defer { es_engine_destroy(other) }
+        XCTAssertEqual(dir.path.withCString { es_doc_open(other, $0) }, 0)
+        defer { _ = es_doc_close(other) }
+        _ = EngineTools.applyPaper(other, PaperSettings())
+        XCTAssertEqual(EngineTools.pickColor(other, at: CGPoint(x: 16, y: 16)), black, "présent à l'étape")
+        XCTAssertEqual(EngineTools.pickColor(other, at: CGPoint(x: 48, y: 48)), paper, "ajouté après l'étape")
     }
 
     func testGroupsAndMasks() throws {
