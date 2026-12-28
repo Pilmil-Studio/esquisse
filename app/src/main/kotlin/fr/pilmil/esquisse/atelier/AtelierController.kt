@@ -2589,6 +2589,19 @@ class AtelierController(
     }
 
     companion object {
+        /** État laissé sur ce feuillet ; lu avant la création de la vue, donc avant celle du contrôleur. */
+        fun restoreSession(
+            sheetDir: File,
+            presetIds: Set<Int>,
+            customIds: Set<String>,
+            extendedIds: Set<String>,
+        ): SheetSession? = SheetSessionStore.read(sheetDir)?.withKnownBrushes(presetIds, customIds, extendedIds)
+
+        /** Sans blocage : l'écriture se fait en arrière-plan et survit à la sortie de l'écran. */
+        fun saveSession(sheetDir: File, session: SheetSession) {
+            SheetSessionStore.save(sheetDir, session)
+        }
+
         private const val THUMB_SIDE = 64
         private val IDENTITY_MATRIX = floatArrayOf(1f, 0f, 0f, 1f, 0f, 0f)
         private const val TIMELAPSE_SIDE = 720
