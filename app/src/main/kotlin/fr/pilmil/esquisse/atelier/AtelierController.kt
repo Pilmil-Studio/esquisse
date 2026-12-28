@@ -736,8 +736,8 @@ class AtelierController(
     }
 
     /**
-     * Fixe l'opacité d'un calque ou d'un groupe, en une étape d'annulation. Termine l'aperçu de
-     * [previewLayerOpacity] ; une valeur inchangée le retire sans créer d'étape.
+     * Fixe l'opacité d'un calque ou d'un groupe (sans étape d'annulation). Termine l'aperçu de
+     * [previewLayerOpacity] ; une valeur inchangée le retire sans rien écrire.
      */
     fun setLayerOpacity(id: Int, opacity: Float) {
         pendingOpacity.set(null)
