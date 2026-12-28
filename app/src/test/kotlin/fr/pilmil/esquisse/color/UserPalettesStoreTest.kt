@@ -16,6 +16,23 @@ class UserPalettesStoreTest {
     val tempFolder = TemporaryFolder()
 
     @Test
+    fun swatchIdentitySurvivesLegacyLoadReorderReplacementAndRemoval() {
+        val file = File(tempFolder.root, "palettes.json")
+        file.writeText("""{"version":1,"palettes":[{"id":"p","name":"Carnet","colors":[1,2,3]}]}""")
+        val store = UserPalettesStore(file)
+        val target = store.load().single().swatchIds[1]
+        store.arrange("p", PaletteArrange.REVERSE)
+        store.moveColor("p", 1, 0)
+        store.replaceColor("p", target, 4)
+        store.removeColor("p", 1)
+        val palette = store.load().single()
+        assertEquals(listOf(4, 1), palette.colors)
+        assertEquals(target, palette.swatchIds.first())
+        store.addColor("p", 2)
+        assertFalse(store.load().single().swatchIds.last() == target)
+    }
+
+    @Test
     fun roundTripSaveAndLoad() {
         val file = File(tempFolder.root, "palettes.json")
         val store = UserPalettesStore(file)

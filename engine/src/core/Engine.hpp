@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <map>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -22,6 +23,7 @@
 #include "core/SnapshotWorker.hpp"
 #include "doc/async_tile_pack.hpp"
 #include "doc/doc_state.hpp"
+#include "doc/SheetRasterSource.hpp"
 #include "doc/io_worker.hpp"
 #include "doc/journal.hpp"
 #include "esquisse_engine.h"
@@ -33,8 +35,13 @@
 
 namespace esquisse {
 
+struct FlatIndexHeader;
+
+struct FlatSeed;
 namespace formats {
 struct PngProvenanceDigest;
+struct OraLayerExport;
+class TileSource;
 }
 
 int inspectPngProvenanceJson(const char* path, std::string& outJson);
@@ -86,8 +93,17 @@ public:
 
     // --- Calques ---
     int addLayer(int index);
+    int addLinkedRasterLayer(int sourceId, int index);
+    int addSheetRasterLink(const std::string& sheet, int sourceId, int index);
+    int sheetRasterLink(int id, std::string& sheet, bool& readable) const;
+    int linkedRasterSource(int id) const;
+    int detachLinkedRasterLayer(int id);
+    int recolorFlat(int id, std::uint8_t label, std::uint32_t from, std::uint32_t to);
     int removeLayer(int id);
     int setActiveLayer(int id);
+    int setLayerRasterAffine(int id, const std::array<float, 6>& matrix);
+    int layerRasterAffine(int id, std::array<float, 6>& matrix) const;
+    int setLayerVisibility(const std::map<std::uint32_t, bool>& visibility);
     int setLayerProps(int id, float opacity, int blendMode, bool visible, bool alphaLock, bool clip);
     int setLayerOpacityPreview(std::uint32_t layerId, float opacity);
     int setGroupHiddenLayers(const std::int32_t* ids, int count);
@@ -133,7 +149,9 @@ public:
     int pickColorLayer(float cx, float cy, int layerId, std::uint32_t* outArgb);
     int readCompositePatch(int x, int y, int w, int h, std::uint8_t* out);
     int fill(float cx, float cy, std::uint32_t argb, float tolerance, int gapPx, bool referenceAll);
-    int importImage(const std::uint8_t* rgba, int w, int h, int mode);
+    int importImage(const std::uint8_t* rgba, int w, int h, int mode, int x = -1, int y = -1,
+                    const FlatIndexHeader* indexHeader = nullptr,
+                    const std::vector<std::uint8_t>* labels = nullptr);
 
     // --- Sélection et transformation (v3, voir esquisse_engine.h) ---
     int selectionLasso(const float* xy, int nPoints, int mode);
@@ -143,6 +161,12 @@ public:
     int selectionAll();
     int selectionInvert();
     int selectionClear();
+    int generateGuidedFlats(int referenceId, const std::vector<FlatSeed>& seeds,
+                            const std::array<std::uint32_t, 256>& palette, std::size_t workingBytes, int gapPx = 0);
+    int prepareGuidedFlats(int referenceId, const std::vector<FlatSeed>& canvasSeeds,
+                           std::size_t workingBytes, CanvasRect& region, std::vector<std::uint8_t>& labels, int gapPx = 0);
+    int saveNamedSelection(std::vector<std::uint8_t>& bytes) const;
+    int restoreNamedSelection(const std::vector<std::uint8_t>& bytes);
     int selectionBounds(float outXywh[4]) const;
     int selectionErase();
     int setLayerMask(int id, bool fromSelection);
@@ -175,6 +199,7 @@ public:
     int exportOra(const char* path);
     int exportPsd(const char* path);
     int exportPng(const char* path, bool withPaper);
+    int exportPngRegion(const char* path, bool withPaper, CanvasRect region, int outputWidth = 0, int outputHeight = 0);
     int exportJpg(const char* path, int quality);
     static int importDocument(const char* srcPath, const char* destDir, int canvasMaxSide,
                               char* warnings, int warningsSize);
@@ -491,6 +516,11 @@ private:
     // --- Arbre des calques (évolution 19, EngineV2.cpp) ---
     bool hasGroups() const noexcept;
     int subtreeEnd(int index) const noexcept;
+    bool hasRasterLinkOutsideRange(int first, int end) const noexcept;
+    // Calque lié ou transformé : ses tuiles locales ne sont pas ce qui est affiché, aucune écriture de pixels.
+    bool isProjectedLayer(std::uint32_t id) const noexcept;
+    // Pixels d'un calque modifiés : si des calques liés le reflètent, l'affichage sera recomposé au prochain rendu.
+    void noteSourceEdit(std::uint32_t layerId) noexcept;
     int ancestorCount(int index) const noexcept;
     int groupLevels(int index) const noexcept;       // niveaux de groupes dans le sous-arbre, lui compris
     int maxGroupDepthInDocument() const noexcept;
@@ -638,6 +668,12 @@ private:
     void uploadActiveLayerToBackend(bool clearEmptyTiles);
     // only : tuiles (ty << 16 | tx) à renvoyer quand seule leur découpe a changé ; nullptr = toutes.
     void syncActiveClipBase(const std::vector<std::uint32_t>* only = nullptr);
+    int detachSheetRasterLink(std::uint32_t id);
+    int applySheetRasterDetach(const LayerOpPayload& op, bool updateBackend);
+    SheetRasterSource* sheetRasterSource(const std::string& sheet, std::uint32_t id) const;
+    void projectRasterLayerTile(const LayerState& layer, int tx, int ty, std::uint8_t* output) const;
+    std::function<void(int, int, std::uint8_t*)> exportProjection(const LayerState* layer) const;
+    std::vector<formats::OraLayerExport> buildOraLayers(std::vector<std::unique_ptr<formats::TileSource>>& sources);
     void applyLayerMask(TileKey colorKey, std::uint8_t* pixels) const;
     // Rejeu de l'ancien LAYER_OP SetMask : même étape d'historique qu'à l'époque, masque 8 bits.
     int executeLayerMask(std::uint32_t layerId, const SelectionDesc& desc, bool updateBackend);
@@ -693,8 +729,10 @@ private:
                     float tolerance, int gapPx, bool referenceAll,
                     bool recordUndo, bool updateBackend, const SelectionDesc& sel, bool targetMask = false);
     int executeImportImage(const std::uint8_t* rgba, int w, int h, int mode,
-                           std::uint32_t layerId, std::int32_t insertIndex, bool updateBackend);
-    int replayImportRecord(const ImportPayload& imp);
+                           std::uint32_t layerId, std::int32_t insertIndex, bool updateBackend, int x, int y,
+                           std::uint64_t flatIndexSeq = 0);
+    int applyFlatRecolor(const LayerOpPayload& op, bool updateBackend, bool record = false);
+    int replayImportRecord(const ImportPayload& imp, std::uint64_t seq);
 
     // --- v3 : sélection et transformation (EngineSelection.cpp) ---
     int executeSelectionErase(std::uint32_t layerId, const SelectionDesc& desc, bool updateBackend,
@@ -765,6 +803,7 @@ private:
 
     bool docOpen_ = false;
     std::string docDir_;
+    mutable std::map<std::pair<std::string, std::uint32_t>, std::unique_ptr<SheetRasterSource>> sheetRasterSources_;
     // Un seul thread d'écriture par document, un seul écrivain par fichier (checkpoint compris).
     IoWorker ioWorker_;
     AsyncTilePack tilesPack_{ioWorker_};
@@ -850,6 +889,7 @@ private:
     AnimationOptions animationOptions_{};
     bool shouldComposeLayer(std::uint32_t layerId, std::uint32_t& outTintRgb, float& outOpacityMul) const noexcept;
     bool finalMode_ = false;
+    bool linkedDisplayStale_ = false;
     bool groupedFinal_ = false;
     bool groupedFinalFallback_ = false;   // rendu groupé refusé par le backend : composition depuis le magasin
     bool replaying_ = false;              // rejeu du journal : l'écran est resynchronisé en bloc ensuite
@@ -882,6 +922,7 @@ private:
     std::uint32_t strokeLayerId_ = 0;
     int strokeBrush_ = ES_BRUSH_PENCIL;
     bool strokeIsDirect_ = false;
+    float strokeSmudgeStrength_ = 0.6f;
     bool strokeReadsTexture_ = false;   // trait fusionné dont la texture active fait foi (voir readStrokeTileNow)
     BrushParams strokeParams_{};
     std::uint32_t strokeColor_ = 0xFF000000u;
@@ -990,6 +1031,7 @@ private:
     int executeAdjustV2(const AdjustV2Record& rec, bool recordUndo, bool updateBackend);
     int executeAdjustLayer(const AdjustLayerRecord& rec, bool recordUndo, bool updateBackend);
     int executeCanvasOp(const CanvasOpRecord& rec, bool recordUndo, bool updateBackend);
+    bool hasUnmovableLayer() const noexcept;
     int executeTextLayer(const TextLayerRecord& rec, bool recordUndo, bool updateBackend);
     int executeVectorOp(const VectorOpRecord& rec, bool recordUndo, bool updateBackend);
     void rasterizeVectorLayerTiles(std::uint32_t layerId, const void* dirtyBoundsPtr,

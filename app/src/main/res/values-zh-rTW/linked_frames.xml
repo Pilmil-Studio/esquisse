@@ -1,0 +1,4 @@
+<resources>
+    <string name="anim_link_frame">連結影格</string>
+    <string name="anim_detach_frame">解除連結</string>
+</resources>

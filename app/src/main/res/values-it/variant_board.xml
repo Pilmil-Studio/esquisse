@@ -1,0 +1,5 @@
+<resources>
+    <string name="variant_board">Tavola delle varianti</string>
+    <string name="variant_board_note">Nota</string>
+    <string name="palette_replace_swatch">Usa colore attivo</string>
+</resources>

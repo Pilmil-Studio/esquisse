@@ -66,14 +66,23 @@ object CarnetArchivePaths {
         "tiles.pack",
         "journal.bin",
         "undo.pack",
+        "flat-swatches.json",
+        "reference.jpg",
+        "export-regions.json",
+        "visibility-compositions.json",
+        "variant-board.json",
     )
+    val KNOWN_CARNET_FILES: Set<String> = setOf("export-recipes.json")
+    private const val SELECTIONS_DIR = "named-selections"
+    /** Nom écrit par `Uri.encode` suivi de `.sel`. */
+    private val SELECTION_FILE_REGEX = Regex("^[A-Za-z0-9_.!~'()*%-]{1,251}\\.sel$")
     const val ASSETS_DIR: String = "assets"
     const val PROOF_RECEIPTS_DIR: String = "proof_receipts"
     private val FEUILLET_ID_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
     private val FORBIDDEN_RECEIPT_EXTENSIONS = setOf("p12", "pfx", "jks", "keystore", "pem", "key")
 
     /**
-     * Valide un chemin relatif `<feuillet>/<fichier relatif>` issu d'une archive.
+     * Valide un chemin relatif `<feuillet>/<fichier relatif>` (ou un fichier connu du carnet) issu d'une archive.
      * Rejette `..`, `.`, chemins absolus, séparateurs Windows, fichiers cachés/temporaires
      * et tout fichier hors liste connue.
      */
@@ -83,11 +92,14 @@ object CarnetArchivePaths {
         if (rawPath.contains('\\') || rawPath.contains('\u0000')) return false
         if (rawPath.length >= 2 && rawPath[1] == ':') return false
 
+        if (rawPath in KNOWN_CARNET_FILES) return true
         val segments = rawPath.split('/')
         if (segments.size < 2) return false
-        for (segment in segments) {
+        // Une sélection peut porter un nom qui commence par un point.
+        val selection = segments.size == 3 && segments[1] == SELECTIONS_DIR && SELECTION_FILE_REGEX.matches(segments[2])
+        for ((index, segment) in segments.withIndex()) {
             if (segment.isEmpty() || segment == "." || segment == "..") return false
-            if (segment.startsWith(".")) return false
+            if (segment.startsWith(".") && !(selection && index == 2)) return false
         }
         val last = segments.last()
         if (last.endsWith(".tmp")) return false
@@ -103,7 +115,7 @@ object CarnetArchivePaths {
             val ext = last.substringAfterLast('.', "").lowercase()
             ext !in FORBIDDEN_RECEIPT_EXTENSIONS
         } else {
-            false
+            selection
         }
     }
 }
@@ -459,6 +471,10 @@ class CarnetBackupVault(
             ?.sortedBy { it.name }
             ?: return emptyList()
 
+        for (name in CarnetArchivePaths.KNOWN_CARNET_FILES.sorted()) {
+            val f = File(carnetDir, name)
+            if (f.isFile) result.add(ArchivedSourceFile(relativePath = name, file = f))
+        }
         for (feuilletDir in feuilletDirs) {
             val feuilletId = feuilletDir.name
             for (knownName in CarnetArchivePaths.KNOWN_FEUILLET_FILES.sorted()) {
@@ -468,6 +484,12 @@ class CarnetBackupVault(
                     if (CarnetArchivePaths.isValidRelativePath(rel)) {
                         result.add(ArchivedSourceFile(relativePath = rel, file = f))
                     }
+                }
+            }
+            File(feuilletDir, "named-selections").listFiles()?.sortedBy { it.name }?.forEach { f ->
+                val rel = "$feuilletId/named-selections/${f.name}"
+                if (f.isFile && CarnetArchivePaths.isValidRelativePath(rel)) {
+                    result.add(ArchivedSourceFile(relativePath = rel, file = f))
                 }
             }
             val assetsDir = File(feuilletDir, CarnetArchivePaths.ASSETS_DIR)

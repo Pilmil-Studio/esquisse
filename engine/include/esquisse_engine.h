@@ -94,6 +94,29 @@ int  es_layer_add(es_engine* e, int index);         /* renvoie l'id (>= 1) ou un
 int  es_layer_remove(es_engine* e, int id);
 int  es_layer_set_active(es_engine* e, int id);
 /* ES_ERR_UNSUPPORTED si un calque non Normal se retrouverait AU-DESSUS du calque actif (§6.1, repli à venir). */
+/* Matrice affine [a, b, c, d, tx, ty] du calque raster. */
+int es_layer_add_linked_raster(es_engine* e, int source_id, int index);
+int es_layer_get_linked_raster_source(es_engine* e, int id);
+int es_layer_detach_linked_raster(es_engine* e, int id);
+/* Lien vers un calque de pixels d'un autre feuillet du carnet (dossier frère) ; renvoie l'id du calque lié.
+   Détachement : es_layer_detach_linked_raster. */
+int es_layer_add_sheet_link(es_engine* e, const char* sheet_dir_name, int source_layer_id, int index);
+/* Renvoie l'id du calque source (0 : pas de lien entre feuillets) ; sheet reçoit le dossier du feuillet source. */
+int es_layer_get_sheet_link(es_engine* e, int id, char* sheet, int capacity, int* readable);
+
+/* Lecture du dernier point de reprise d'un feuillet, sans moteur ni chargement des tuiles. */
+typedef struct {
+    int id;
+    int rank;                   /* 1 = calque du bas, groupes exclus */
+    char name[64];              /* UTF-8, terminé par 0 */
+} es_linkable_layer;
+/* Renvoie le nombre de calques liables écrits dans out, du bas vers le haut. */
+int es_sheet_linkable_layers(const char* dir, es_linkable_layer* out, int capacity);
+/* Dossiers des feuillets dont dépend un lien actif, séparés par '\n' ; renvoie leur nombre. */
+int es_sheet_dependencies(const char* dir, char* out, int capacity);
+int es_layer_set_raster_affine(es_engine* e, int id, const float matrix[6]);
+int es_layer_get_raster_affine(es_engine* e, int id, float matrix[6]);
+int es_layer_set_visibility(es_engine* e, const uint32_t* ids, const uint8_t* visible, int count);
 int  es_layer_set_props(es_engine* e, int id, float opacity, int blend_mode, int visible, int alpha_lock, int clip);
 /* Affecte le rendu des dossiers du document ouvert sans modifier la visibilité individuelle des calques. */
 int  es_layer_set_group_hidden(es_engine* e, const int32_t* layer_ids, int count);
@@ -218,6 +241,9 @@ int  es_read_composite_patch(es_engine* e, int x, int y, int w, int h, uint8_t* 
 /* --- Remplissage --------------------------------------------------------------------------------- */
 /* tolerance 0..1 ; gap_px : fermeture des petits interstices ; reference_all : référence = image composée
    (sinon calque actif). Écrit dans le calque actif, entrée d'historique et FILL au journal. */
+/* Marques successives : x, y, ARGB. Renvoie l'identifiant du calque généré. */
+int es_generate_guided_flats(es_engine* e, int reference_id, const int32_t* marks, int count, int gap_px);
+int es_recolor_flat(es_engine* e, int id, int label, uint32_t from_argb, uint32_t to_argb);
 int  es_fill(es_engine* e, float cx, float cy, uint32_t argb, float tolerance, int gap_px, int reference_all);
 
 /* --- Import d'image ------------------------------------------------------------------------------ */
@@ -229,6 +255,9 @@ int  es_import_image(es_engine* e, const uint8_t* rgba, int w, int h, int mode);
 /* --- Fichiers ------------------------------------------------------------------------------------ */
 int  es_export_ora(es_engine* e, const char* path);
 int  es_export_psd(es_engine* e, const char* path);
+int es_export_png_region_scaled(es_engine* e, const char* path, int left, int top, int right, int bottom,
+                                int output_width, int output_height);
+int  es_export_png_region(es_engine* e, const char* path, int left, int top, int right, int bottom);
 int  es_export_png(es_engine* e, const char* path, int with_paper);   /* image aplatie, en flux */
 int  es_export_jpg(es_engine* e, const char* path, int quality);      /* aplatie sur le papier */
 /* Crée un nouveau document dans dest_dir à partir d'un fichier ; avertissements séparés par '\n'. */
@@ -387,6 +416,9 @@ int  es_selection_magic_wand(es_engine* e, float cx, float cy, float tolerance,
 int  es_selection_feather(es_engine* e, float radius_px);
 int  es_selection_all(es_engine* e);
 int  es_selection_invert(es_engine* e);                      /* sans sélection : sélection vide */
+/* Sérialisation d'une sélection active. Sans tampon, renvoie la taille nécessaire. */
+int es_selection_save_named(es_engine* e, uint8_t* out, int capacity);
+int es_selection_restore_named(es_engine* e, const uint8_t* data, int size);
 int  es_selection_clear(es_engine* e);                       /* désélectionner */
 /* 1 et out_xywh = boîte englobante (x, y, largeur, hauteur) si la sélection est non vide, 0 sinon (pas de sélection
    ou sélection vide). Boîte conservatrice : toute la toile pour une sélection inversée. */

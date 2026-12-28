@@ -1,0 +1,5 @@
+<resources>
+    <string name="variant_board">Дошка варіантів</string>
+    <string name="variant_board_note">Нотатка</string>
+    <string name="palette_replace_swatch">Використати активний колір</string>
+</resources>

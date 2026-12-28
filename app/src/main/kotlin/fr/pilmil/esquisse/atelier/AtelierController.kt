@@ -9,6 +9,7 @@ import android.os.Build
 import android.provider.DocumentsContract
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
@@ -17,6 +18,9 @@ import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.backup.CarnetArchivePaths
 import fr.pilmil.esquisse.backup.JournalArchiveException
 import fr.pilmil.esquisse.backup.JournalArchiveWriter
+import fr.pilmil.esquisse.engine.EsquisseFiles
+import fr.pilmil.esquisse.engine.LinkableLayer
+import fr.pilmil.esquisse.engine.SheetLink
 import fr.pilmil.esquisse.backup.journalArchiveErrorRes
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
 import fr.pilmil.esquisse.engine.DeviceProfile
@@ -98,6 +102,9 @@ class PendingExport(val file: File, val mime: String)
 /** Limite de l'appareil visée par une action : choisit le message affiché sur ES_ERR_LIMIT. */
 private enum class DeviceLimit { LAYERS, GROUP_DEPTH }
 
+/** Titre du feuillet source d'un calque lié ; [readable] faux : la source ne se lit plus. */
+data class LayerSheetLink(val sheetTitle: String, val readable: Boolean)
+
 /**
  * Passerelle entre l'interface Atelier et le moteur. Tous les appels au moteur passent par le thread de rendu
  * ([EsquisseCanvasView.runOnEngine]) ; les résultats reviennent sur le thread principal.
@@ -125,6 +132,10 @@ class AtelierController(
         private set
 
     var activeLayerId by mutableStateOf(-1)
+        private set
+
+    /** Calques liés à un autre feuillet du carnet, par identifiant de calque. */
+    var sheetLinks by mutableStateOf<Map<Int, LayerSheetLink>>(emptyMap())
         private set
 
     var referenceLayerId by mutableStateOf(-1)
@@ -189,6 +200,17 @@ class AtelierController(
 
     private fun str(id: Int) = context.getString(id)
 
+    /** Calques liés ou transformés : le moteur y refuse toute écriture de pixels. */
+    var projectedLayers by mutableStateOf<Set<Int>>(emptySet())
+        private set
+
+    val activeLayerProjected: Boolean get() = activeLayerId in projectedLayers
+
+    /** Message d'un refus du moteur sur l'un des calques [ids], 0 sinon (voir `layerOp`). */
+    private fun projectedFailure(vararg ids: Int): (Int) -> Int = { rc ->
+        if (rc == EsquisseConstants.ES_ERR_UNSUPPORTED && ids.any { it in projectedLayers }) R.string.msg_layer_projected else 0
+    }
+
     private fun report(rc: Int, limit: DeviceLimit = DeviceLimit.LAYERS) {
         when {
             rc >= 0 -> Unit
@@ -198,7 +220,9 @@ class AtelierController(
                     DeviceLimit.GROUP_DEPTH -> context.getString(R.string.ux_groupes_limit_depth, maxGroupDepth)
                 },
             )
-            rc == EsquisseConstants.ES_ERR_UNSUPPORTED -> onMessage(str(unsupportedMessage()))
+            rc == EsquisseConstants.ES_ERR_UNSUPPORTED -> onMessage(
+                str(if (activeLayerProjected) R.string.msg_layer_projected else unsupportedMessage()),
+            )
             else -> onMessage(str(R.string.msg_action_failed))
         }
     }
@@ -364,6 +388,12 @@ class AtelierController(
             val tree = e.nodes()
             val list = tree.filterNot { it.isGroup }.map { it.toLayer() }
             val count = e.historyCount()
+            val links = list.mapNotNull { l -> e.sheetLink(l.id)?.let { l.id to describeSheetLink(it) } }.toMap()
+            val matrix = FloatArray(6)
+            val projected = list.map { it.id }.filter { id ->
+                id in links || e.linkedRasterSource(id) > 0 ||
+                    (e.getRasterAffine(id, matrix) == EsquisseConstants.ES_OK && !matrix.contentEquals(IDENTITY_MATRIX))
+            }.toSet()
             val bufs = HashMap<Int, Bitmap>()
             // La cible revient aux pixels d'elle-même (calque actif changé, masque retiré, annulation) : on relit.
             val editing = MaskModel.editingNode(tree, e.editTargetGet(), maskCarrier)
@@ -392,6 +422,8 @@ class AtelierController(
             postMain {
                 nodes = tree
                 layers = list
+                sheetLinks = links
+                projectedLayers = projected
                 historyCount = max(count, 0)
                 if (activeLayerId !in list.map { it.id }) activeLayerId = list.lastOrNull()?.id ?: -1
                 thumbs.keys.retainAll(list.map { it.id }.toSet())
@@ -576,6 +608,37 @@ class AtelierController(
         }
     }
 
+    // ---- Calques liés à un autre feuillet ----
+
+    private fun describeSheetLink(link: SheetLink): LayerSheetLink {
+        val dir = File(feuillet.dir.parentFile, link.sheetId)
+        return LayerSheetLink(if (dir.isDirectory) repo.readFeuilletMeta(dir).title else "", link.readable)
+    }
+
+    suspend fun linkableSheets(): List<FeuilletEntry> =
+        sheetOps.listSheets(feuillet.carnetId).filter { it.meta.id != feuillet.meta.id }
+
+    suspend fun linkableLayers(sheet: FeuilletEntry): List<LinkableLayer> =
+        withContext(Dispatchers.IO) { EsquisseFiles.linkableLayers(sheet.dir.absolutePath) }
+
+    fun addSheetLink(sheet: FeuilletEntry, layerId: Int) {
+        val activeId = activeLayerId
+        layerOp(success = R.string.sheet_link_added, undoable = false) { e ->
+            applyLimits(e)
+            val index = LayerListModel.insertionAbove(e.nodes(), activeId).rootIndex
+            val id = e.addSheetLink(sheet.dir.name, layerId, index)
+            // Le point de reprise inscrit la dépendance, lue avant toute suppression de feuillet.
+            if (id > 0) e.docCheckpoint() else id
+        }
+    }
+
+    fun detachSheetLink(id: Int) {
+        layerOp(success = R.string.sheet_link_detached, undoable = false) { e ->
+            val rc = e.detachLinkedRaster(id)
+            if (rc == EsquisseConstants.ES_OK) e.docCheckpoint() else rc
+        }
+    }
+
     fun removeLayer(id: Int) {
         if (layers.size <= 1 || layers.none { it.id == id }) return
         val activeId = activeLayerId
@@ -603,6 +666,58 @@ class AtelierController(
         activeLayerId = id
         showPixels(id)
     }
+
+    internal val namedSelectionDirectory get() = File(feuillet.dir, "named-selections")
+
+    var visibilityCompositionNames by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    fun loadVisibilityCompositions() {
+        view.runOnEngine {
+            postVisibilityCompositions(runCatching { VisibilityCompositions.read(feuillet.dir) })
+        }
+    }
+
+    fun saveVisibilityComposition(name: String) {
+        if (name.isBlank()) return
+        view.runOnEngine { engine ->
+            postVisibilityCompositions(runCatching {
+                val compositions = VisibilityCompositions.read(feuillet.dir)
+                compositions[name.trim()] = engine.nodes().associate { it.id to it.visible }
+                VisibilityCompositions.write(feuillet.dir, compositions)
+                compositions
+            })
+        }
+    }
+
+    private fun postVisibilityCompositions(result: Result<Map<String, Map<Int, Boolean>>>) {
+        postMain {
+            result.onSuccess { visibilityCompositionNames = it.keys.toList() }
+                .onFailure { report(EsquisseConstants.ES_ERR_IO) }
+        }
+    }
+
+    fun applyVisibilityComposition(name: String) = layerOp { engine ->
+        runCatching {
+            val composition = VisibilityCompositions.read(feuillet.dir)[name]
+            if (composition == null) EsquisseConstants.ES_ERR_ARGUMENT else engine.layerSetVisibility(composition)
+        }.getOrDefault(EsquisseConstants.ES_ERR_IO)
+    }
+
+    val canvasWidthPx: Int get() = view.canvasWidthPx
+    val canvasHeightPx: Int get() = view.canvasHeightPx
+
+    fun readRasterTransform(id: Int, onRead: (FloatArray) -> Unit) {
+        view.runOnEngine { engine ->
+            val matrix = FloatArray(6)
+            val rc = engine.getRasterAffine(id, matrix)
+            postMain {
+                if (rc == EsquisseConstants.ES_OK) onRead(matrix) else report(rc)
+            }
+        }
+    }
+
+    fun setRasterTransform(id: Int, matrix: FloatArray) = layerOp { it.setRasterAffine(id, matrix) }
 
     fun updateLayer(layer: EngineLayer) {
         patchNode(layer.id) {
@@ -827,7 +942,10 @@ class AtelierController(
             onWarning(str(R.string.ux_vector_err_pixels))
             return
         }
-        layerOp(success = if (apply) R.string.ux_masques_fb_applied else R.string.ux_masques_fb_removed) {
+        layerOp(
+            success = if (apply) R.string.ux_masques_fb_applied else R.string.ux_masques_fb_removed,
+            failure = projectedFailure(id),
+        ) {
             it.maskRemove(id, apply)
         }
     }
@@ -886,7 +1004,7 @@ class AtelierController(
             onWarning(str(R.string.fb_layer_is_locked))
             return
         }
-        layerOp(success = R.string.fb_layer_merged) { e ->
+        layerOp(success = R.string.fb_layer_merged, failure = projectedFailure(id, below?.id ?: id)) { e ->
             val target = LayerListModel.mergeDownTarget(e.nodes(), id)
             val rc = e.layerMergeDown(id)
             if (rc >= 0 && (maskCarrier == id || (target != null && maskCarrier == target.id))) {
@@ -903,11 +1021,11 @@ class AtelierController(
             onWarning(str(R.string.fb_layer_is_locked))
             return
         }
-        layerOp(success = R.string.fb_layer_cleared) { it.layerClear(id) }
+        layerOp(success = R.string.fb_layer_cleared, failure = projectedFailure(id)) { it.layerClear(id) }
     }
 
     fun flipLayer(id: Int, horizontal: Boolean) {
-        layerOp(success = R.string.fb_layer_flipped) { it.layerFlip(id, horizontal) }
+        layerOp(success = R.string.fb_layer_flipped, failure = projectedFailure(id)) { it.layerFlip(id, horizontal) }
     }
 
     fun toggleReferenceLayer(id: Int) {
@@ -1005,10 +1123,13 @@ class AtelierController(
         onSuccess(str(if (hide) R.string.fb_layer_timelapse_hidden else R.string.fb_layer_timelapse_shown), false)
     }
 
-    /** Refus d'une action sur le calque actif verrouillé : avertit et renvoie true. */
+    /** Refus d'une écriture sur le calque actif verrouillé, lié ou transformé : avertit et renvoie true. */
     fun refuseIfLocked(): Boolean {
-        if (!activeLayerLocked) return false
-        onWarning(str(R.string.fb_layer_is_locked))
+        when {
+            activeLayerLocked -> onWarning(str(R.string.fb_layer_is_locked))
+            activeLayerProjected -> onWarning(str(R.string.msg_layer_projected))
+            else -> return false
+        }
         return true
     }
 
@@ -1095,13 +1216,94 @@ class AtelierController(
     fun deleteVariant(entry: FeuilletEntry, scope: CoroutineScope) {
         if (entry.meta.id == feuillet.meta.id) return
         scope.launch {
-            sheetOps.discardSheet(entry)
+            val deleted = sheetOps.discardSheet(entry)
+            val dependents = if (deleted) emptyList() else sheetOps.dependentSheets(entry)
             variantTree = sheetOps.variantTree(feuillet)
-            onSuccess(str(R.string.fb_variant_deleted), false)
+            when {
+                deleted -> onSuccess(str(R.string.fb_variant_deleted), false)
+                dependents.isEmpty() -> onWarning(str(R.string.msg_action_failed))
+                else -> onWarning(
+                    context.getString(R.string.sheet_link_delete_refused, dependents.joinToString { it.meta.title }),
+                )
+            }
         }
     }
 
     // ---- Remplissage ----
+
+    var guidedFlatsActive by mutableStateOf(false)
+        private set
+    internal data class GuidedFlatMark(val x: Int, val y: Int, val argb: Int, val swatch: FlatSwatch?)
+    private val flatSwatchLinks = FlatSwatchLinks(feuillet.dir)
+
+    private val mutableGuidedFlatMarks = mutableStateListOf<GuidedFlatMark>()
+    internal val guidedFlatMarks: List<GuidedFlatMark> get() = mutableGuidedFlatMarks
+    val guidedFlatMarkCount: Int get() = mutableGuidedFlatMarks.size
+
+    fun setGuidedFlats(active: Boolean) {
+        guidedFlatsActive = active
+        mutableGuidedFlatMarks.clear()
+    }
+
+    internal fun addGuidedFlatMark(x: Float, y: Float, argb: Int, swatch: FlatSwatch? = null) {
+        if (!guidedFlatsActive || guidedFlatMarkCount >= 255 || x < 0f || y < 0f) return
+        mutableGuidedFlatMarks.add(GuidedFlatMark(x.toInt(), y.toInt(), argb or 0xFF000000.toInt(), swatch))
+    }
+
+    fun generateGuidedFlats(gapPx: Int, onSuccess: () -> Unit) {
+        if (guidedFlatMarks.isEmpty()) return
+        val snapshot = guidedFlatMarks.toList()
+        val marks = IntArray(snapshot.size * 3)
+        snapshot.forEachIndexed { index, mark ->
+            marks[3 * index] = mark.x
+            marks[3 * index + 1] = mark.y
+            marks[3 * index + 2] = mark.argb
+        }
+        val reference = if (referenceLayerId > 0) referenceLayerId else activeLayerId
+        layerOp(failure = { if (it == EsquisseConstants.ES_ERR_MEMORY) R.string.guided_flats_too_large else 0 }) { engine ->
+            val rc = engine.generateGuidedFlats(reference, marks, gapPx)
+            if (rc > 0) {
+                val links = snapshot.mapIndexedNotNull { index, mark ->
+                    mark.swatch?.let { FlatSwatchLink(rc, index + 1, it, mark.argb) }
+                }
+                if (links.isNotEmpty()) updateFlatSwatchLinks { it + links }
+            }
+            if (rc >= 0) postMain {
+                setGuidedFlats(false)
+                onSuccess()
+            }
+            rc
+        }
+    }
+
+    internal fun refreshFlatSwatches(palettes: List<fr.pilmil.esquisse.color.UserPalette>) {
+        val colors = palettes.flatMap { palette ->
+            palette.swatchIds.zip(palette.colors).map { (id, argb) ->
+                FlatSwatch(palette.id, id) to (argb or 0xFF000000.toInt())
+            }
+        }.toMap()
+        if (colors.isEmpty()) return
+        view.runOnEngine(redraw = true) { engine ->
+            val changed = updateFlatSwatchLinks { links ->
+                links.map { link ->
+                    val color = colors[link.swatch] ?: return@map link
+                    link.follow(color) { from, to -> engine.recolorFlat(link.layer, link.label, from, to) }
+                }
+            }
+            if (changed) postMain { refreshLayers() }
+        }
+    }
+
+    private fun updateFlatSwatchLinks(update: (List<FlatSwatchLink>) -> List<FlatSwatchLink>): Boolean =
+        runCatching {
+            val current = flatSwatchLinks.read()
+            val updated = update(current)
+            if (updated != current) flatSwatchLinks.write(updated)
+            updated != current
+        }.getOrElse {
+            postMain { onWarning(str(R.string.msg_save_failed)) }
+            false
+        }
 
     fun fillAt(cx: Float, cy: Float, argb: Int, settings: FillSettings) {
         if (refuseIfLocked()) return
@@ -1288,6 +1490,100 @@ class AtelierController(
 
     private fun safeName(): String =
         feuillet.meta.title.replace(Regex("[^A-Za-z0-9_-]"), "_").take(40).ifEmpty { "esquisse" }
+
+    fun saveExportRegion(name: String) {
+        if (busyLabel != null || name.isBlank()) return
+        busyLabel = str(R.string.busy_export)
+        view.runOnEngine { engine ->
+            val bounds = FloatArray(4)
+            val ok = engine.selectionBounds(bounds) && runCatching {
+                val regions = ExportRegions.read(feuillet.dir)
+                regions[name.trim()] = ExportRegion(
+                    bounds[0].toInt(), bounds[1].toInt(),
+                    (bounds[0] + bounds[2]).toInt(), (bounds[1] + bounds[3]).toInt(),
+                )
+                ExportRegions.write(feuillet.dir, regions)
+            }.isSuccess
+            postMain {
+                busyLabel = null
+                if (!ok) report(EsquisseConstants.ES_ERR_ARGUMENT)
+            }
+        }
+    }
+
+    fun exportSavedRegions() {
+        if (busyLabel != null) return
+        busyLabel = str(R.string.busy_export)
+        val stamp = System.currentTimeMillis()
+        val destination = exportDir()
+        view.runOnEngine { engine ->
+            val files = mutableListOf<File>()
+            val rc = runCatching {
+                val regions = ExportRegions.read(feuillet.dir)
+                var status = if (regions.isEmpty()) EsquisseConstants.ES_ERR_ARGUMENT else EsquisseConstants.ES_OK
+                for ((index, entry) in regions.entries.withIndex()) {
+                    val (name, region) = entry
+                    val label = name.replace(Regex("[^\\p{L}\\p{N}_-]"), "_").take(40)
+                    val file = File(destination, "${safeName()}_${stamp}_${index + 1}_$label.png")
+                    files.add(file)
+                    status = engine.exportPngRegion(file.absolutePath, region.left, region.top, region.right, region.bottom)
+                    if (status != EsquisseConstants.ES_OK) break
+                }
+                status
+            }.getOrDefault(EsquisseConstants.ES_ERR_IO)
+            postMain {
+                busyLabel = null
+                if (rc == EsquisseConstants.ES_OK && files.all { it.isFile }) {
+                    shareRegions(files)
+                } else {
+                    files.forEach { it.delete() }
+                    report(if (rc >= 0) EsquisseConstants.ES_ERR_IO else rc)
+                }
+            }
+        }
+    }
+
+    private fun shareRegions(files: List<File>) {
+        val authority = "${context.packageName}.fileprovider"
+        val uris = ArrayList(files.map { FileProvider.getUriForFile(context, authority, it) })
+        val send = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = ExportFormat.PNG.mime
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(
+            Intent.createChooser(send, str(R.string.atelier_export_share)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+
+    fun exportSelectedRegion() {
+        if (busyLabel != null) return
+        val out = File(exportDir(), "${safeName()}_zone_${System.currentTimeMillis()}.png")
+        busyLabel = str(R.string.busy_export)
+        view.runOnEngine { engine ->
+            val bounds = FloatArray(4)
+            val rc = if (engine.selectionBounds(bounds)) {
+                engine.exportPngRegion(
+                    out.absolutePath,
+                    kotlin.math.floor(bounds[0]).toInt().coerceIn(0, engine.canvasWidth),
+                    kotlin.math.floor(bounds[1]).toInt().coerceIn(0, engine.canvasHeight),
+                    kotlin.math.ceil(bounds[0] + bounds[2]).toInt().coerceIn(0, engine.canvasWidth),
+                    kotlin.math.ceil(bounds[1] + bounds[3]).toInt().coerceIn(0, engine.canvasHeight),
+                )
+            } else {
+                EsquisseConstants.ES_ERR_ARGUMENT
+            }
+            postMain {
+                busyLabel = null
+                if (rc == EsquisseConstants.ES_OK && out.isFile) {
+                    offer(out, ExportFormat.PNG.mime)
+                } else {
+                    out.delete()
+                    report(if (rc >= 0) EsquisseConstants.ES_ERR_IO else rc)
+                }
+            }
+        }
+    }
 
     fun export(format: ExportFormat, withPaper: Boolean = true) {
         val out = File(exportDir(), "${safeName()}_${System.currentTimeMillis() % 100000}.${format.ext}")
@@ -2152,6 +2448,8 @@ class AtelierController(
     fun reportError(rc: Int) = report(rc)
     fun offerExport(file: File, mime: String) = offer(file, mime)
 
+    fun shareVariantBoard(file: File) = share(file, "application/pdf")
+
     fun exportTimelapse(
         scope: kotlinx.coroutines.CoroutineScope,
         startStep: Int = 0,
@@ -2213,21 +2511,27 @@ class AtelierController(
         busyLabel = str(R.string.busy_journal_archive)
         val width = view.canvasWidthPx
         val height = view.canvasHeightPx
-        scope.launch(Dispatchers.IO) {
-            var failure: Throwable? = null
-            try {
-                val meta = LibraryRepository(context.filesDir).readFeuilletMeta(feuillet.dir)
-                val out = context.contentResolver.openOutputStream(uri)
-                    ?: throw JournalArchiveException(JournalArchiveException.Reason.IO, "Flux de sortie indisponible")
-                out.use { JournalArchiveWriter.export(feuillet.dir, meta, width, height, it) }
-            } catch (t: Throwable) {
-                failure = t
-                runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
-            }
-            withContext(Dispatchers.Main) {
-                busyLabel = null
-                val error = failure
-                onMessage(str(if (error == null) R.string.msg_journal_archived else journalArchiveErrorRes(error)))
+        // Les liens actifs viennent du moteur : `state.bin` peut précéder les dernières actions.
+        view.runOnEngine(redraw = false) { e ->
+            val linked = e.layers().mapNotNull { e.sheetLink(it.id)?.sheetId }.toSet()
+            scope.launch(Dispatchers.IO) {
+                var failure: Throwable? = null
+                try {
+                    val meta = LibraryRepository(context.filesDir).readFeuilletMeta(feuillet.dir)
+                    val out = context.contentResolver.openOutputStream(uri)
+                        ?: throw JournalArchiveException(JournalArchiveException.Reason.IO, "Flux de sortie indisponible")
+                    out.use {
+                        JournalArchiveWriter.export(feuillet.dir, meta, width, height, it, sheetDependencies = { linked })
+                    }
+                } catch (t: Throwable) {
+                    failure = t
+                    runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                }
+                withContext(Dispatchers.Main) {
+                    busyLabel = null
+                    val error = failure
+                    onMessage(str(if (error == null) R.string.msg_journal_archived else journalArchiveErrorRes(error)))
+                }
             }
         }
     }
@@ -2286,6 +2590,7 @@ class AtelierController(
 
     companion object {
         private const val THUMB_SIDE = 64
+        private val IDENTITY_MATRIX = floatArrayOf(1f, 0f, 0f, 1f, 0f, 0f)
         private const val TIMELAPSE_SIDE = 720
         private const val TIMELAPSE_TARGET_SECONDS = 10
         private const val HEADLESS_BUDGET = 24L * 1024L * 1024L

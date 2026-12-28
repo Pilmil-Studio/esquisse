@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guided_flats_too_large">Selezione troppo grande</string>
+    <string name="canvas_op_blocked">Scollega i livelli e reimposta le trasformazioni</string>
+</resources>

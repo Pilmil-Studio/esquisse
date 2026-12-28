@@ -1,4 +1,6 @@
 #include "core/RecordCodec.hpp"
+#include "doc/doc_state.hpp"
+#include "selection/TransformSampler.hpp"
 
 #include "doc/posix_io.hpp"
 
@@ -113,7 +115,7 @@ std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
         in.tileableMode != 0u ||
         in.wetPickup != 0.0f ||
         in.timestampMs != 0.0 ||
-        in.hasWetSamplePos;
+        in.hasWetSamplePos || in.smudgeStrength != 0.6f;
     if (hasExtended || hasV8Tail) {
         detail::appendU8(buf, static_cast<std::uint8_t>(in.params.grainAnchor));
         detail::appendF32Le(buf, in.params.fixedAspect);
@@ -134,7 +136,7 @@ std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
         detail::appendU32Le(buf, static_cast<std::uint32_t>(in.params.bitmapTipId));
         detail::appendU8(buf, in.tileableMode);
         detail::appendF32Le(buf, in.wetPickup);
-        if (in.timestampMs != 0.0 || in.hasWetSamplePos) {
+        if (in.timestampMs != 0.0 || in.hasWetSamplePos || in.smudgeStrength != 0.6f) {
             std::uint64_t tsBits = 0;
             std::memcpy(&tsBits, &in.timestampMs, sizeof(tsBits));
             detail::appendU64Le(buf, tsBits);
@@ -142,6 +144,9 @@ std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
             if (in.hasWetSamplePos) {
                 detail::appendF32Le(buf, in.wetSampleX);
                 detail::appendF32Le(buf, in.wetSampleY);
+            }
+            if (in.smudgeStrength != 0.6f) {
+                detail::appendF32Le(buf, in.smudgeStrength);
             }
         }
     }
@@ -293,6 +298,12 @@ bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload&
                         return false;
                     }
                 }
+                if (cursor.remaining() > 0u &&
+                    (!cursor.readF32Le(parsed.smudgeStrength) ||
+                     !isFiniteF32(parsed.smudgeStrength) ||
+                     parsed.smudgeStrength < 0.f || parsed.smudgeStrength > 1.f)) {
+                    return false;
+                }
             }
         }
     }
@@ -408,6 +419,36 @@ std::vector<std::uint8_t> encodeLayerOp(const LayerOpPayload& in) {
         detail::appendU8(buf, flags);
         break;
     }
+    case LayerOpKind::RecolorFlat:
+        detail::appendU8(buf, in.flatLabel);
+        detail::appendU32Le(buf, in.flatFrom);
+        detail::appendU32Le(buf, in.flatTo);
+        break;
+    case LayerOpKind::DetachRasterLink:
+        break;
+    case LayerOpKind::DetachSheetRasterLink:
+        detail::appendU8(buf, static_cast<std::uint8_t>(in.name.size()));
+        buf.insert(buf.end(), in.name.begin(), in.name.end());
+        break;
+    case LayerOpKind::AddSheetRasterLink:
+        detail::appendU32Le(buf, in.parentId);
+        detail::appendU32Le(buf, static_cast<std::uint32_t>(in.index));
+        detail::appendU8(buf, static_cast<std::uint8_t>(in.name.size()));
+        buf.insert(buf.end(), in.name.begin(), in.name.end());
+        break;
+    case LayerOpKind::AddRasterLink:
+        detail::appendU32Le(buf, in.parentId);
+        detail::appendU32Le(buf, static_cast<std::uint32_t>(in.index));
+        break;
+    case LayerOpKind::SetRasterAffine:
+        for (float value : in.rasterAffine) detail::appendF32Le(buf, value);
+        break;
+    case LayerOpKind::SetVisibility:
+        for (const auto& [id, visible] : in.visibility) {
+            detail::appendU32Le(buf, id);
+            detail::appendU8(buf, visible ? 1u : 0u);
+        }
+        break;
     case LayerOpKind::SetMask:
         appendSelection(buf, in.mask);
         break;
@@ -564,6 +605,72 @@ bool decodeLayerOp(const std::vector<std::uint8_t>& buf, LayerOpPayload& out) {
         parsed.clip = (flags & 4u) != 0u;
         break;
     }
+    case static_cast<std::uint8_t>(LayerOpKind::RecolorFlat):
+        parsed.op = LayerOpKind::RecolorFlat;
+        if (!cursor.readU8(parsed.flatLabel) || parsed.flatLabel == 0 ||
+            !cursor.readU32Le(parsed.flatFrom) || !cursor.readU32Le(parsed.flatTo) ||
+            cursor.remaining() != 0) return false;
+        break;
+    case static_cast<std::uint8_t>(LayerOpKind::DetachRasterLink):
+        if (cursor.remaining() != 0) return false;
+        parsed.op = LayerOpKind::DetachRasterLink;
+        break;
+    case static_cast<std::uint8_t>(LayerOpKind::DetachSheetRasterLink): {
+        parsed.op = LayerOpKind::DetachSheetRasterLink;
+        std::uint8_t length = 0;
+        if (!cursor.readU8(length) || length == 0 || length > 20 || cursor.remaining() != length) return false;
+        parsed.name.resize(length);
+        if (!cursor.readBytes(parsed.name.data(), length) ||
+            parsed.name.find_first_not_of("0123456789") != std::string::npos) return false;
+        break;
+    }
+    case static_cast<std::uint8_t>(LayerOpKind::AddSheetRasterLink): {
+        parsed.op = LayerOpKind::AddSheetRasterLink;
+        std::uint32_t index = 0;
+        std::uint8_t length = 0;
+        if (!cursor.readU32Le(parsed.parentId) || parsed.parentId == 0 || parsed.parentId > 0xFFFFu ||
+            !cursor.readU32Le(index) || index > 0xFFFFu || !cursor.readU8(length) ||
+            length == 0 || length > 128 || cursor.remaining() != length) return false;
+        parsed.name.resize(length);
+        if (!cursor.readBytes(parsed.name.data(), length) || !validLinkedSheetId(parsed.name)) return false;
+        parsed.index = static_cast<std::int32_t>(index);
+        break;
+    }
+    case static_cast<std::uint8_t>(LayerOpKind::AddRasterLink): {
+        parsed.op = LayerOpKind::AddRasterLink;
+        std::uint32_t index = 0;
+        if (!cursor.readU32Le(parsed.parentId) || !cursor.readU32Le(index) || cursor.remaining() != 0 ||
+            parsed.parentId == 0 || parsed.parentId > 0xFFFFu || index > 0xFFFFu) {
+            return false;
+        }
+        parsed.index = static_cast<std::int32_t>(index);
+        break;
+    }
+    case static_cast<std::uint8_t>(LayerOpKind::SetRasterAffine):
+        parsed.op = LayerOpKind::SetRasterAffine;
+        for (float& value : parsed.rasterAffine) {
+            if (!cursor.readF32Le(value) || !isFiniteF32(value)) return false;
+        }
+        if (cursor.remaining() != 0 || !isUsableAffine(affineFromFloats(parsed.rasterAffine.data()))) {
+            return false;
+        }
+        break;
+    case static_cast<std::uint8_t>(LayerOpKind::SetVisibility): {
+        parsed.op = LayerOpKind::SetVisibility;
+        if (cursor.remaining() == 0 || cursor.remaining() % 5u != 0 ||
+            cursor.remaining() / 5u > 65535u) {
+            return false;
+        }
+        while (cursor.remaining() > 0) {
+            std::uint32_t id = 0;
+            std::uint8_t visible = 0;
+            if (!cursor.readU32Le(id) || !cursor.readU8(visible) || id == 0 || visible > 1u ||
+                !parsed.visibility.emplace(id, visible != 0).second) {
+                return false;
+            }
+        }
+        break;
+    }
     case static_cast<std::uint8_t>(LayerOpKind::Move): {
         if (version < 2u) {
             return false;
@@ -674,19 +781,24 @@ bool decodeFill(const std::vector<std::uint8_t>& buf, FillPayload& out) {
 std::vector<std::uint8_t> encodeImport(const ImportPayload& in) {
     std::vector<std::uint8_t> buf;
     buf.reserve(14 + in.assetPath.size());
-    detail::appendU8(buf, kRecordPayloadVersion);
+    const bool positioned = in.x >= 0 && in.y >= 0;
+    detail::appendU8(buf, positioned ? 3u : kRecordPayloadVersion);
     detail::appendU32Le(buf, in.layerId);
     detail::appendU32Le(buf, static_cast<std::uint32_t>(in.insertIndex));
     detail::appendU8(buf, in.mode);
     detail::appendU32Le(buf, static_cast<std::uint32_t>(in.assetPath.size()));
     buf.insert(buf.end(), in.assetPath.begin(), in.assetPath.end());
+    if (positioned) {
+        detail::appendU32Le(buf, static_cast<std::uint32_t>(in.x));
+        detail::appendU32Le(buf, static_cast<std::uint32_t>(in.y));
+    }
     return buf;
 }
 
 bool decodeImport(const std::vector<std::uint8_t>& buf, ImportPayload& out) {
     detail::ByteCursor cursor(buf.data(), buf.size());
     std::uint8_t version = 0;
-    if (!cursor.readU8(version) || !isSupportedVersion(version)) {
+    if (!cursor.readU8(version) || !(isSupportedVersion(version) || version == 3u)) {
         return false;
     }
 
@@ -697,7 +809,7 @@ bool decodeImport(const std::vector<std::uint8_t>& buf, ImportPayload& out) {
         !cursor.readU32Le(rawIdx) ||
         !cursor.readU8(parsed.mode) ||
         !cursor.readU32Le(pathLen) ||
-        cursor.remaining() != pathLen) {
+        cursor.remaining() != static_cast<std::size_t>(pathLen) + (version == 3u ? 8u : 0u)) {
         return false;
     }
     parsed.insertIndex = static_cast<std::int32_t>(rawIdx);
@@ -707,6 +819,16 @@ bool decodeImport(const std::vector<std::uint8_t>& buf, ImportPayload& out) {
     parsed.assetPath.resize(pathLen);
     if (!cursor.readBytes(&parsed.assetPath[0], pathLen)) {
         return false;
+    }
+    if (version == 3u) {
+        std::uint32_t x = 0;
+        std::uint32_t y = 0;
+        if (!cursor.readU32Le(x) || !cursor.readU32Le(y) ||
+            x > 65535u || y > 65535u) {
+            return false;
+        }
+        parsed.x = static_cast<int>(x);
+        parsed.y = static_cast<int>(y);
     }
     out = std::move(parsed);
     return true;
@@ -788,6 +910,24 @@ bool readSelection(detail::ByteCursor& cursor, SelectionDesc& out) {
 }
 
 } // namespace
+
+std::vector<std::uint8_t> encodeNamedSelection(const SelectionDesc& selection) {
+    std::vector<std::uint8_t> bytes{1u};
+    appendSelection(bytes, selection);
+    return bytes;
+}
+
+bool decodeNamedSelection(const std::vector<std::uint8_t>& bytes, SelectionDesc& selection) {
+    detail::ByteCursor cursor(bytes.data(), bytes.size());
+    std::uint8_t version = 0;
+    SelectionDesc parsed;
+    if (!cursor.readU8(version) || version != 1u || !readSelection(cursor, parsed) ||
+        cursor.remaining() != 0 || parsed.whole) {
+        return false;
+    }
+    selection = std::move(parsed);
+    return true;
+}
 
 std::vector<std::uint8_t> encodeSelectionErase(const SelectionEraseRecord& in) {
     std::vector<std::uint8_t> buf;

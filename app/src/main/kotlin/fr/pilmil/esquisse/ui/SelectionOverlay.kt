@@ -331,10 +331,50 @@ fun SelectionBar(controller: SelectionController, modifier: Modifier = Modifier)
     val hasSelection = controller.modelVersion >= 0 && controller.model.hasSelection
     val mode = controller.mode
     val autoAction = controller.autoAction
+    var showSaved by remember { mutableStateOf(false) }
+    if (showSaved) {
+        var name by remember { mutableStateOf("") }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showSaved = false },
+            shape = RoundedCornerShape(4.dp),
+            tonalElevation = 0.dp,
+            title = { Text(stringResource(R.string.named_selections)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    controller.savedSelectionNames.forEach { saved ->
+                        androidx.compose.material3.TextButton(onClick = {
+                            controller.recallSelection(saved)
+                            showSaved = false
+                        }) { Text(saved) }
+                    }
+                    if (hasSelection) {
+                        androidx.compose.material3.TextField(
+                            value = name, onValueChange = { name = it.take(20) }, singleLine = true,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(enabled = hasSelection && name.isNotBlank(), onClick = {
+                    controller.saveSelection(name)
+                    showSaved = false
+                }) { Text(stringResource(R.string.action_save)) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showSaved = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
     FloatingBar(modifier) {
         SelectionStatus(controller, hasSelection)
         if (controller.shape == SelectionShape.WAND) WandToleranceSlider(controller)
         SelectionControls {
+            BarButton(Icons.Default.Check, stringResource(R.string.named_selections)) {
+                controller.loadSavedSelections()
+                showSaved = true
+            }
             val (shapeIcon, shapeLabel) = when (controller.shape) {
                 SelectionShape.LASSO -> Icons.Default.Gesture to R.string.sel_shape_lasso
                 SelectionShape.RECT -> Icons.Default.CropSquare to R.string.sel_shape_rect

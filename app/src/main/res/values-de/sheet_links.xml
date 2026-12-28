@@ -1,0 +1,16 @@
+<resources>
+    <string name="sheet_link_action">Verknüpfen</string>
+    <string name="sheet_link_pick_sheet">Blatt</string>
+    <string name="sheet_link_pick_layer">Ebene</string>
+    <string name="sheet_link_no_sheet">Dieses Heft enthält kein anderes Blatt.</string>
+    <string name="sheet_link_no_layer">Dieses Blatt enthält keine verknüpfbare Ebene.</string>
+    <string name="sheet_link_back">Zurück</string>
+    <string name="sheet_link_label">Verknüpft · %1$s</string>
+    <string name="sheet_link_missing">Quelle fehlt</string>
+    <string name="sheet_link_detach">Lösen</string>
+    <string name="sheet_link_added">Verknüpfte Ebene hinzugefügt</string>
+    <string name="sheet_link_detached">Ebene gelöst</string>
+    <string name="sheet_link_delete_refused">Blatt wird von einer verknüpften Ebene verwendet: %1$s</string>
+    <string name="journal_error_linked">Verknüpfte Ebenen vor dem Export lösen.</string>
+    <string name="msg_layer_projected">Verknüpfte oder transformierte Ebene: zum Bearbeiten lösen oder Transformation zurücksetzen.</string>
+</resources>

@@ -548,6 +548,7 @@ public:
              static_cast<std::size_t>(x)) * 4u;
         return {buf[idx], buf[idx + 1], buf[idx + 2], buf[idx + 3]};
     }
+    std::array<std::uint8_t, 4> readClipBasePixel(int x, int y) const { return readPixel(clipBase_, x, y); }
     std::array<std::uint8_t, 4> readActivePixel(int x, int y) const { return readPixel(active_, x, y); }
     std::array<std::uint8_t, 4> readBelowPixel(int x, int y) const { return readPixel(below_, x, y); }
     std::array<std::uint8_t, 4> readAbovePixel(int x, int y) const { return readPixel(above_, x, y); }

@@ -304,6 +304,7 @@ CanvasRect Engine::computeLiftBox(std::uint32_t layerId, const SelectionDesc& de
 
 int Engine::executeSelectionErase(std::uint32_t layerId, const SelectionDesc& desc, bool updateBackend,
                                   bool targetMask) {
+    noteSourceEdit(layerId);
     const int nodeIdx = findLayerIndex(layerId);
     if (nodeIdx < 0 || (targetMask && !hasMask(layers_[static_cast<std::size_t>(nodeIdx)]))) {
         return ES_ERR_CORRUPTED;
@@ -391,6 +392,7 @@ int Engine::executeSelectionErase(std::uint32_t layerId, const SelectionDesc& de
 
 int Engine::executeSelectionToLayer(std::uint32_t layerId, std::uint32_t newLayerId, bool cut,
                                     const SelectionDesc& desc, bool updateBackend) {
+    noteSourceEdit(layerId);
     const int srcIdx = findLayerIndex(layerId);
     if (srcIdx < 0) {
         return ES_ERR_CORRUPTED;
@@ -609,6 +611,7 @@ void Engine::transformMaskTiles(std::uint32_t nodeId, Renderer& renderer, Select
 
 int Engine::executeTransform(std::uint32_t layerId, const Affine& m, const SelectionDesc& desc, bool updateBackend,
                              std::vector<std::uint32_t>* outTouched, bool withMask) {
+    noteSourceEdit(layerId);
     if (findLayerIndex(layerId) < 0) {
         return ES_ERR_CORRUPTED;
     }
@@ -754,6 +757,7 @@ int Engine::executeTransform(std::uint32_t layerId, const Affine& m, const Selec
 int Engine::executeTransformMesh(std::uint32_t layerId, const MeshGrid3x3& mesh, const SelectionDesc& desc,
                                  bool updateBackend, std::vector<std::uint32_t>* outTouched, bool preview,
                                  bool withMask) {
+    noteSourceEdit(layerId);
     if (findLayerIndex(layerId) < 0) {
         return ES_ERR_CORRUPTED;
     }
@@ -970,6 +974,30 @@ int Engine::selectionClear() {
     return ES_OK;
 }
 
+int Engine::saveNamedSelection(std::vector<std::uint8_t>& bytes) const {
+    if (!docOpen_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    if (selection_.whole) {
+        return ES_ERR_ARGUMENT;
+    }
+    bytes = encodeNamedSelection(selection_);
+    return ES_OK;
+}
+
+int Engine::restoreNamedSelection(const std::vector<std::uint8_t>& bytes) {
+    if (!docOpen_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    SelectionDesc parsed;
+    if (!decodeNamedSelection(bytes, parsed)) {
+        return ES_ERR_ARGUMENT;
+    }
+    selection_ = std::move(parsed);
+    refreshSelectionVeil();
+    return ES_OK;
+}
+
 int Engine::selectionFeather(float radiusPx) {
     if (!docOpen_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
@@ -1026,6 +1054,7 @@ int Engine::selectionErase() {
     }
     const bool maskTarget = editingMask();
     const std::uint32_t carrier = maskTarget ? editCarrier() : activeLayerId_;
+    if (isProjectedLayer(carrier)) return ES_ERR_UNSUPPORTED;
     const int idx = findLayerIndex(carrier);
     // Le verrou alpha ne s'applique pas au masque.
     if (idx < 0 || (!maskTarget && layers_[static_cast<std::size_t>(idx)].alpha_lock)) {
@@ -1062,6 +1091,7 @@ int Engine::selectionToNewLayer(bool cut) {
     if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
+    if (isProjectedLayer(activeLayerId_)) return ES_ERR_UNSUPPORTED;
     const int idx = findLayerIndex(activeLayerId_);
     if (idx < 0 || (cut && layers_[static_cast<std::size_t>(idx)].alpha_lock)) {
         return ES_ERR_STATE;
@@ -1265,6 +1295,7 @@ int Engine::transformBegin() {
     if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
+    if (isProjectedLayer(activeLayerId_)) return ES_ERR_UNSUPPORTED;
     const int idx = findLayerIndex(activeLayerId_);
     if (idx < 0 || layers_[static_cast<std::size_t>(idx)].alpha_lock) {
         return ES_ERR_STATE;
@@ -1382,6 +1413,7 @@ int Engine::transformCommit() {
     if (!docOpen_ || !transform_.active) {
         return ES_ERR_STATE;
     }
+    noteSourceEdit(transform_.layerId);
     const LayerState* node = findNode(transform_.layerId);
     const bool withMask = node != nullptr && hasMask(*node);
     if ((!transform_.isMesh && transform_.m.isIdentity()) || (transform_.liftBox.empty() && !withMask)) {

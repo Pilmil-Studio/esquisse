@@ -82,6 +82,59 @@ TEST(TilePackTest, PutGetAppendAndCorruptionDetection) {
     EXPECT_EQ(out, b3);
 }
 
+TEST(DocStateTest, RoundTripsRasterLinksAndRejectsBrokenReferences) {
+    DocState state;
+    state.canvas_width = 256;
+    state.canvas_height = 256;
+    state.pack_filename = "tiles.pack";
+    LayerState source;
+    source.id = 1;
+    LayerState linked;
+    linked.id = 2;
+    linked.order = 1;
+    linked.linked_raster_id = source.id;
+    state.layers = {source, linked};
+
+    auto bytes = serializeDocState(state);
+    DocState decoded;
+    ASSERT_EQ(deserializeDocState(bytes.data(), bytes.size(), decoded), DocStatus::Ok);
+    EXPECT_EQ(decoded.layers, state.layers);
+
+    state.layers[1].linked_raster_id = 3;
+    bytes = serializeDocState(state);
+    EXPECT_EQ(deserializeDocState(bytes.data(), bytes.size(), decoded), DocStatus::Corrupted);
+
+    state.layers[0].linked_raster_id = 2;
+    state.layers[1].linked_raster_id = 1;
+    bytes = serializeDocState(state);
+    EXPECT_EQ(deserializeDocState(bytes.data(), bytes.size(), decoded), DocStatus::Corrupted);
+}
+
+TEST(DocStateTest, RoundTripsRasterAffineAndRejectsSingularMatrices) {
+    DocState state;
+    state.canvas_width = 256;
+    state.canvas_height = 256;
+    state.pack_filename = "tiles.pack";
+    LayerState layer;
+    layer.id = 1;
+    layer.has_raster_affine = true;
+    layer.raster_affine = {0.f, 1.f, -1.f, 0.f, 120.f, 8.f};
+    state.layers.push_back(layer);
+
+    auto bytes = serializeDocState(state);
+    DocState decoded;
+    ASSERT_EQ(deserializeDocState(bytes.data(), bytes.size(), decoded), DocStatus::Ok);
+    EXPECT_EQ(decoded.layers, state.layers);
+    EXPECT_EQ(
+        deserializeDocState(bytes.data(), bytes.size(), decoded, kDocStateVersionWithVector),
+        DocStatus::UnsupportedVersion
+    );
+
+    state.layers[0].raster_affine.fill(0.f);
+    bytes = serializeDocState(state);
+    EXPECT_EQ(deserializeDocState(bytes.data(), bytes.size(), decoded), DocStatus::Corrupted);
+}
+
 TEST(DocStateTest, FullRoundTripAndInvalidCrcRejected) {
     test::TempDir dir;
 

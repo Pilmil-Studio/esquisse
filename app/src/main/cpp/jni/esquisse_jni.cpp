@@ -947,6 +947,101 @@ ES_JNI(jint, nativeExportPng)(JNIEnv* env, jobject, jlong handle, jstring path, 
     return (e != nullptr && readString(env, path, p)) ? es_export_png(e, p.c_str(), withPaper) : ES_ERR_ARGUMENT;
 }
 
+ES_JNI(jint, nativeGenerateGuidedFlats)(JNIEnv* env, jobject, jlong handle,
+                                       jint referenceId, jintArray marks, jint gapPx) {
+    if (marks == nullptr) return ES_ERR_ARGUMENT;
+    const auto size = env->GetArrayLength(marks);
+    if (size <= 0 || size > 255 * 3 || size % 3 != 0) return ES_ERR_ARGUMENT;
+    std::vector<jint> values(size);
+    env->GetIntArrayRegion(marks, 0, size, values.data());
+    if (env->ExceptionCheck()) return ES_ERR_ARGUMENT;
+    return es_generate_guided_flats(engineOf(handle), referenceId, values.data(), size / 3, gapPx);
+}
+
+ES_JNI(jint, nativeRecolorFlat)(JNIEnv*, jobject, jlong handle, jint id, jint label, jint from, jint to) {
+    return es_recolor_flat(engineOf(handle), id, label, static_cast<std::uint32_t>(from),
+                           static_cast<std::uint32_t>(to));
+}
+
+ES_JNI(jint, nativeAddLinkedRaster)(JNIEnv*, jobject, jlong handle, jint source, jint index) {
+    return es_layer_add_linked_raster(engineOf(handle), source, index);
+}
+
+ES_JNI(jint, nativeLinkedRasterSource)(JNIEnv*, jobject, jlong handle, jint id) {
+    return es_layer_get_linked_raster_source(engineOf(handle), id);
+}
+
+ES_JNI(jint, nativeDetachLinkedRaster)(JNIEnv*, jobject, jlong handle, jint id) {
+    return es_layer_detach_linked_raster(engineOf(handle), id);
+}
+
+ES_JNI(jint, nativeAddSheetLink)(JNIEnv* env, jobject, jlong handle, jstring sheet, jint source, jint index) {
+    std::string name;
+    if (!readString(env, sheet, name)) return ES_ERR_ARGUMENT;
+    return es_layer_add_sheet_link(engineOf(handle), name.c_str(), source, index);
+}
+
+// out = [calque source, lisible]. Renvoie le dossier du feuillet source, ou null sans lien.
+ES_JNI(jstring, nativeSheetLink)(JNIEnv* env, jobject, jlong handle, jint id, jintArray out) {
+    if (out == nullptr || env->GetArrayLength(out) != 2) return nullptr;
+    char sheet[129]{};
+    int readable = 0;
+    const int source = es_layer_get_sheet_link(engineOf(handle), id, sheet, sizeof(sheet), &readable);
+    if (source <= 0) return nullptr;
+    const jint values[2] = {source, readable};
+    env->SetIntArrayRegion(out, 0, 2, values);
+    return env->NewStringUTF(sheet);
+}
+
+ES_JNI(jint, nativeLayerGetRasterAffine)(JNIEnv* env, jobject, jlong handle, jint id, jfloatArray matrix) {
+    if (matrix == nullptr || env->GetArrayLength(matrix) != 6) return ES_ERR_ARGUMENT;
+    float values[6]{};
+    const int result = es_layer_get_raster_affine(engineOf(handle), id, values);
+    if (result == ES_OK) env->SetFloatArrayRegion(matrix, 0, 6, values);
+    return result;
+}
+
+ES_JNI(jint, nativeLayerSetRasterAffine)(JNIEnv* env, jobject, jlong handle, jint id, jfloatArray matrix) {
+    if (matrix == nullptr || env->GetArrayLength(matrix) != 6) return ES_ERR_ARGUMENT;
+    float values[6]{};
+    env->GetFloatArrayRegion(matrix, 0, 6, values);
+    if (env->ExceptionCheck()) return ES_ERR_ARGUMENT;
+    return es_layer_set_raster_affine(engineOf(handle), id, values);
+}
+
+ES_JNI(jint, nativeLayerSetVisibility)(JNIEnv* env, jobject, jlong handle,
+                                      jintArray ids, jbyteArray flags) {
+    auto* e = engineOf(handle);
+    if (e == nullptr || ids == nullptr || flags == nullptr) return ES_ERR_ARGUMENT;
+    const auto count = env->GetArrayLength(ids);
+    if (count != env->GetArrayLength(flags) || count > 65535) return ES_ERR_ARGUMENT;
+    std::vector<jint> javaIds(count);
+    std::vector<jbyte> javaFlags(count);
+    env->GetIntArrayRegion(ids, 0, count, javaIds.data());
+    env->GetByteArrayRegion(flags, 0, count, javaFlags.data());
+    if (env->ExceptionCheck()) return ES_ERR_ARGUMENT;
+    const std::vector<std::uint32_t> nativeIds(javaIds.begin(), javaIds.end());
+    const std::vector<std::uint8_t> nativeFlags(javaFlags.begin(), javaFlags.end());
+    return es_layer_set_visibility(e, nativeIds.data(), nativeFlags.data(), count);
+}
+
+ES_JNI(jint, nativeExportPngRegionScaled)(JNIEnv* env, jobject, jlong handle, jstring path,
+                                             jint left, jint top, jint right, jint bottom,
+                                             jint width, jint height) {
+    auto* e = engineOf(handle);
+    std::string file;
+    if (e == nullptr || !readString(env, path, file)) return ES_ERR_ARGUMENT;
+    return es_export_png_region_scaled(e, file.c_str(), left, top, right, bottom, width, height);
+}
+
+ES_JNI(jint, nativeExportPngRegion)(JNIEnv* env, jobject, jlong handle, jstring path,
+                                       jint left, jint top, jint right, jint bottom) {
+    es_engine* e = engineOf(handle);
+    std::string p;
+    return (e != nullptr && readString(env, path, p))
+        ? es_export_png_region(e, p.c_str(), left, top, right, bottom) : ES_ERR_ARGUMENT;
+}
+
 ES_JNI(jint, nativeExportJpg)(JNIEnv* env, jobject, jlong handle, jstring path, jint quality) {
     es_engine* e = engineOf(handle);
     std::string p;
@@ -1846,6 +1941,29 @@ ES_JNI(jint, nativeSelectionInvert)(JNIEnv*, jobject, jlong handle) {
     return e != nullptr ? es_selection_invert(e) : ES_ERR_ARGUMENT;
 }
 
+ES_JNI(jbyteArray, nativeSaveNamedSelection)(JNIEnv* env, jobject, jlong handle) {
+    auto* e = engineOf(handle);
+    const int size = es_selection_save_named(e, nullptr, 0);
+    if (size <= 0) return nullptr;
+    std::vector<std::uint8_t> bytes(size);
+    if (es_selection_save_named(e, bytes.data(), size) != size) return nullptr;
+    auto result = env->NewByteArray(size);
+    if (result != nullptr) {
+        env->SetByteArrayRegion(result, 0, size, reinterpret_cast<const jbyte*>(bytes.data()));
+    }
+    return result;
+}
+
+ES_JNI(jint, nativeRestoreNamedSelection)(JNIEnv* env, jobject, jlong handle, jbyteArray contents) {
+    if (contents == nullptr) return ES_ERR_ARGUMENT;
+    const auto size = env->GetArrayLength(contents);
+    if (size <= 0 || size > 2 * 1024 * 1024) return ES_ERR_ARGUMENT;
+    std::vector<std::uint8_t> bytes(size);
+    env->GetByteArrayRegion(contents, 0, size, reinterpret_cast<jbyte*>(bytes.data()));
+    if (env->ExceptionCheck()) return ES_ERR_ARGUMENT;
+    return es_selection_restore_named(engineOf(handle), bytes.data(), size);
+}
+
 ES_JNI(jint, nativeSelectionClear)(JNIEnv*, jobject, jlong handle) {
     es_engine* e = engineOf(handle);
     return e != nullptr ? es_selection_clear(e) : ES_ERR_ARGUMENT;
@@ -1975,6 +2093,42 @@ Java_fr_pilmil_esquisse_engine_EsquisseFiles_nativeReadDocSize(JNIEnv* env, jcla
     }
     writeDims(env, dims, static_cast<int>(st.canvas_width), static_cast<int>(st.canvas_height));
     return ES_OK;
+}
+
+// Une entrée « id\trang\tnom » par calque liable, ou null si le feuillet est illisible.
+JNIEXPORT jobject JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseFiles_nativeLinkableLayers(JNIEnv* env, jclass, jstring dir) {
+    std::string d;
+    if (!readString(env, dir, d)) {
+        return nullptr;
+    }
+    std::vector<es_linkable_layer> layers(512);
+    const int count = es_sheet_linkable_layers(d.c_str(), layers.data(), static_cast<int>(layers.size()));
+    if (count < 0) {
+        return nullptr;
+    }
+    jobjectArray result = env->NewObjectArray(count, env->FindClass("java/lang/String"), nullptr);
+    for (int i = 0; result != nullptr && i < count; ++i) {
+        const auto entry = std::to_string(layers[i].id) + '\t' + std::to_string(layers[i].rank) + '\t' + layers[i].name;
+        jstring text = env->NewStringUTF(entry.c_str());
+        env->SetObjectArrayElement(result, i, text);
+        env->DeleteLocalRef(text);
+    }
+    return result;
+}
+
+// Dossiers séparés par des sauts de ligne, ou null si le feuillet est illisible.
+JNIEXPORT jstring JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseFiles_nativeSheetDependencies(JNIEnv* env, jclass, jstring dir) {
+    std::string d;
+    if (!readString(env, dir, d)) {
+        return nullptr;
+    }
+    std::vector<char> out(65536, '\0');
+    if (es_sheet_dependencies(d.c_str(), out.data(), static_cast<int>(out.size())) < 0) {
+        return nullptr;
+    }
+    return env->NewStringUTF(out.data());
 }
 
 // Conversion RGBA8 -> YUV 4:2:0 (BT.601, plage limitée), mêmes formules entières que

@@ -3,6 +3,7 @@
 #include "doc/crc32.hpp"
 #include "doc/posix_io.hpp"
 #include "esquisse_engine.h"
+#include "selection/TransformSampler.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -215,7 +216,23 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
     // plus écrite : elle reste lue, et son plan de masque est migré à l'ouverture (Engine::openDocument). Des
     // instantanés d'historique hérités peuvent subsister dans une version 4.
     std::uint8_t version = kDocStateVersion;
-    if (state.provenance.active) {
+    if (std::any_of(state.layers.begin(), state.layers.end(), [](const LayerState& layer) {
+            return layer.linked_sheet_layer != 0;
+        })) {
+        version = kDocStateVersionWithSheetLinks;
+    } else if (std::any_of(state.layers.begin(), state.layers.end(), [](const LayerState& layer) {
+            return layer.flat_index_seq != 0;
+        })) {
+        version = kDocStateVersionWithFlatIndices;
+    } else if (std::any_of(state.layers.begin(), state.layers.end(), [](const LayerState& layer) {
+            return layer.linked_raster_id != 0;
+        })) {
+        version = kDocStateVersionWithRasterLinks;
+    } else if (std::any_of(state.layers.begin(), state.layers.end(), [](const LayerState& layer) {
+            return layer.has_raster_affine;
+        })) {
+        version = kDocStateVersionWithRasterAffine;
+    } else if (state.provenance.active) {
         version = kDocStateVersionWithProvenance;
     } else if (usesVectorVersion(state)) {
         version = kDocStateVersionWithVector;
@@ -259,7 +276,11 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
             const std::uint8_t extFlags =
                 (layer.has_adjust ? 1u : 0u) |
                 (layer.has_text ? 2u : 0u) |
-                ((version >= kDocStateVersionWithVector && layer.has_vector) ? 4u : 0u);
+                ((version >= kDocStateVersionWithVector && layer.has_vector) ? 4u : 0u) |
+                ((version >= kDocStateVersionWithRasterAffine && layer.has_raster_affine) ? 8u : 0u) |
+                ((version >= kDocStateVersionWithRasterLinks && layer.linked_raster_id != 0) ? 16u : 0u) |
+                ((version >= kDocStateVersionWithFlatIndices && layer.flat_index_seq != 0) ? 32u : 0u) |
+                ((version >= kDocStateVersionWithSheetLinks && layer.linked_sheet_layer != 0) ? 64u : 0u);
             detail::appendU8(buf, extFlags);
             if (layer.has_adjust) {
                 detail::appendF32Le(buf, layer.adjust.hue_deg);
@@ -305,6 +326,20 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
             }
             if (version >= kDocStateVersionWithVector && layer.has_vector) {
                 vector_io::appendLayerData(buf, layer.vector_data);
+            }
+            if (version >= kDocStateVersionWithRasterAffine && layer.has_raster_affine) {
+                for (float value : layer.raster_affine) detail::appendF32Le(buf, value);
+            }
+            if (version >= kDocStateVersionWithRasterLinks && layer.linked_raster_id != 0) {
+                detail::appendU32Le(buf, layer.linked_raster_id);
+            }
+            if (version >= kDocStateVersionWithFlatIndices && layer.flat_index_seq != 0) {
+                detail::appendU64Le(buf, layer.flat_index_seq);
+            }
+            if (version >= kDocStateVersionWithSheetLinks && layer.linked_sheet_layer != 0) {
+                detail::appendU32Le(buf, layer.linked_sheet_layer);
+                detail::appendU8(buf, static_cast<std::uint8_t>(layer.linked_sheet_id.size()));
+                buf.insert(buf.end(), layer.linked_sheet_id.begin(), layer.linked_sheet_id.end());
             }
         }
     }
@@ -415,7 +450,7 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
 
     if (version >= kDocStateVersionWithProvenance) {
         std::vector<std::uint8_t> block;
-        state.provenance.serialize(block);
+        if (state.provenance.active) state.provenance.serialize(block);
         detail::appendU32Le(buf, static_cast<std::uint32_t>(block.size()));
         buf.insert(buf.end(), block.begin(), block.end());
     }
@@ -443,7 +478,7 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
     if (!cursor.readU8(version)) {
         return DocStatus::Corrupted;
     }
-    if (version < kDocStateVersionV1 || version > std::min(maxVersion, kDocStateVersionWithProvenance)) {
+    if (version < kDocStateVersionV1 || version > std::min(maxVersion, kDocStateVersionWithSheetLinks)) {
         return DocStatus::UnsupportedVersion;
     }
 
@@ -513,13 +548,18 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
         }
         if (version >= kDocStateVersionWithExtended) {
             std::uint8_t extFlags = 0;
-            const std::uint8_t validExtMask = (version >= kDocStateVersionWithVector) ? 0x07u : 0x03u;
+            const std::uint8_t validExtMask = version >= kDocStateVersionWithSheetLinks ? 0x7Fu :
+                version >= kDocStateVersionWithFlatIndices ? 0x3Fu :
+                version >= kDocStateVersionWithRasterLinks ? 0x1Fu :
+                version >= kDocStateVersionWithRasterAffine ? 0x0Fu :
+                (version >= kDocStateVersionWithVector ? 0x07u : 0x03u);
             if (!cursor.readU8(extFlags) || (extFlags & ~validExtMask) != 0u) {
                 return DocStatus::Corrupted;
             }
             layer.has_adjust = (extFlags & 1u) != 0u;
             layer.has_text = (extFlags & 2u) != 0u;
             layer.has_vector = (extFlags & 4u) != 0u;
+            layer.has_raster_affine = (extFlags & 8u) != 0u;
             if (layer.has_adjust) {
                 std::uint8_t gradFlag = 0;
                 if (!cursor.readF32Le(layer.adjust.hue_deg) ||
@@ -597,6 +637,54 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
                 if (consumed > 0 && !cursor.readBytes(skip.data(), consumed)) {
                     return DocStatus::Corrupted;
                 }
+            }
+            if (layer.has_raster_affine) {
+                if (layer.kind != kNodeLayer || layer.has_adjust || layer.has_text || layer.has_vector) {
+                    return DocStatus::Corrupted;
+                }
+                for (float& value : layer.raster_affine) {
+                    if (!cursor.readF32Le(value)) return DocStatus::Corrupted;
+                }
+                if (!isUsableAffine(affineFromFloats(layer.raster_affine.data()))) {
+                    return DocStatus::Corrupted;
+                }
+            }
+            if ((extFlags & 16u) != 0u &&
+                (!cursor.readU32Le(layer.linked_raster_id) || layer.linked_raster_id == 0)) {
+                return DocStatus::Corrupted;
+            }
+            if ((extFlags & 32u) != 0u &&
+                (!cursor.readU64Le(layer.flat_index_seq) || layer.flat_index_seq == 0 || layer.kind != kNodeLayer)) {
+                return DocStatus::Corrupted;
+            }
+            if ((extFlags & 64u) != 0u) {
+                std::uint8_t nameSize = 0;
+                if (!cursor.readU32Le(layer.linked_sheet_layer) || layer.linked_sheet_layer == 0 ||
+                    layer.linked_sheet_layer > 0xFFFFu || !cursor.readU8(nameSize) ||
+                    nameSize == 0 || nameSize > 128 || layer.linked_raster_id != 0 ||
+                    layer.kind != kNodeLayer || layer.has_adjust || layer.has_text || layer.has_vector) {
+                    return DocStatus::Corrupted;
+                }
+                layer.linked_sheet_id.resize(nameSize);
+                if (!cursor.readBytes(layer.linked_sheet_id.data(), nameSize) ||
+                    !validLinkedSheetId(layer.linked_sheet_id)) return DocStatus::Corrupted;
+            }
+
+        }
+    }
+
+    if (version >= kDocStateVersionWithRasterLinks) {
+        const auto plainRaster = [](const LayerState& layer) {
+            return layer.kind == kNodeLayer && !layer.has_adjust && !layer.has_text && !layer.has_vector;
+        };
+        std::unordered_set<std::uint32_t> sources;
+        for (const auto& layer : parsed.layers) {
+            if (plainRaster(layer) && layer.linked_raster_id == 0) sources.insert(layer.id);
+        }
+        for (const auto& layer : parsed.layers) {
+            if (layer.linked_raster_id != 0 &&
+                (!plainRaster(layer) || sources.count(layer.linked_raster_id) == 0)) {
+                return DocStatus::Corrupted;
             }
         }
     }
@@ -773,8 +861,10 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
             return DocStatus::Corrupted;
         }
         std::vector<std::uint8_t> block(blockLen);
+        // Un bloc vide n'existe qu'au-delà de la version 8 : dessin sans chaîne portant un champ de l'atelier.
+        const bool noChain = blockLen == 0 && version > kDocStateVersionWithProvenance;
         if (!cursor.readBytes(block.data(), block.size()) ||
-            !parsed.provenance.deserialize(block.data(), block.size())) {
+            (!noChain && !parsed.provenance.deserialize(block.data(), block.size()))) {
             return DocStatus::Corrupted;
         }
     }

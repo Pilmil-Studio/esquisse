@@ -1,0 +1,5 @@
+<resources>
+    <string name="export_recipes">导出方案</string>
+    <string name="export_recipe_error">导出失败</string>
+    <string name="export_recipe_missing">缺少区域</string>
+</resources>

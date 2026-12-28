@@ -1,0 +1,9 @@
+<resources>
+    <string name="legibility_title">辨识度</string>
+    <string name="legibility_sample">预览估算 · %1$d 对低对比色</string>
+    <string name="legibility_trial">试用颜色</string>
+    <string name="legibility_normal">原始</string>
+    <string name="legibility_protanopia">红色盲</string>
+    <string name="legibility_deuteranopia">绿色盲</string>
+    <string name="legibility_tritanopia">蓝色盲</string>
+</resources>

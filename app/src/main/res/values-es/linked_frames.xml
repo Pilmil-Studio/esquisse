@@ -1,0 +1,4 @@
+<resources>
+    <string name="anim_link_frame">Vincular fotograma</string>
+    <string name="anim_detach_frame">Desvincular</string>
+</resources>

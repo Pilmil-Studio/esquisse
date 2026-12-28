@@ -1,0 +1,5 @@
+<resources>
+    <string name="export_recipes">내보내기 레시피</string>
+    <string name="export_recipe_error">내보내기 실패</string>
+    <string name="export_recipe_missing">누락된 영역</string>
+</resources>

@@ -1,0 +1,9 @@
+<resources>
+    <string name="legibility_title">Розбірливість</string>
+    <string name="legibility_sample">Перегляд · %1$d пар із низьким контрастом</string>
+    <string name="legibility_trial">Спробувати колір</string>
+    <string name="legibility_normal">Оригінал</string>
+    <string name="legibility_protanopia">Протанопія</string>
+    <string name="legibility_deuteranopia">Дейтеранопія</string>
+    <string name="legibility_tritanopia">Тританопія</string>
+</resources>

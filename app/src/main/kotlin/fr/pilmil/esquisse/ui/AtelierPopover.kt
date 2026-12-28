@@ -383,6 +383,8 @@ private fun LayersTab(
 
     val advisedLayers = capabilities?.advisedLayerCount ?: AtelierCapabilities.ADVISED_LAYERS_MODEST
     val newVectorCd = stringResource(R.string.ux_vector_new_layer_cd)
+    LayerExtraActions(controller)
+
     Row(verticalAlignment = Alignment.CenterVertically) {
         // En grands caractères, l'onglet sélectionné suffit à titrer.
         if (largeText()) Spacer(Modifier.weight(1f)) else SectionTitle(stringResource(R.string.atelier_tab_layers), Modifier.weight(1f))
@@ -568,6 +570,7 @@ private fun LayersTab(
                 } else {
                     val layer = node.toLayer()
                     LayerRow(
+                        linkLabel = controller.sheetLinks[layer.id]?.let { sheetLinkLabel(it) },
                         layer = layer,
                         // Sans nom donné, le rang affiché aussi par la palette flottante.
                         displayName = layer.name.ifBlank {
@@ -647,7 +650,10 @@ private fun LayersTab(
                             onToggleLock = { controller.toggleLayerLock(layer.id) },
                             hiddenInTimelapse = layer.id in controller.timelapseHiddenLayers,
                             onToggleTimelapse = { controller.toggleTimelapseHidden(layer.id) },
-                            studioActions = { StudioLayerActions(controller, layer.id) },
+                            studioActions = {
+                                SheetLinkDetails(controller, layer.id)
+                                StudioLayerActions(controller, layer.id)
+                            },
                             onEditVector = if (layer.isVector) ({ onEditVector(layer.id) }) else null,
                             onRasterizeVector = if (layer.isVector) ({ controller.rasterizeVectorLayer(layer.id) }) else null,
                             onDelete = { toDelete = layer },
@@ -1241,6 +1247,7 @@ private fun LayerRow(
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
+    linkLabel: String? = null,
 ) {
     val moveActions = moves.map { move -> CustomAccessibilityAction(move.label) { move.run(); true } }
     val shape = RoundedCornerShape(12.dp)
@@ -1367,18 +1374,20 @@ private fun LayerRow(
                         modifier = Modifier.padding(start = 4.dp).size(16.dp),
                     )
                 }
-                Text(
-                    displayName,
-                    color = if (layer.visible && !hiddenByGroup) {
-                        EsquisseColors.StudioPaperDefault
-                    } else {
-                        EsquisseColors.StudioMutedLight
-                    },
-                    fontSize = 13.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
-                )
+                Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                    Text(
+                        displayName,
+                        color = if (layer.visible && !hiddenByGroup) {
+                            EsquisseColors.StudioPaperDefault
+                        } else {
+                            EsquisseColors.StudioMutedLight
+                        },
+                        fontSize = 13.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (linkLabel != null) SheetLinkLabel(linkLabel)
+                }
                 LayerEyeButton(displayName, eyeState, hiddenByGroup, onToggleVisible)
                 IconButton(onClick = onMore, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.MoreVert, stringResource(R.string.layer_more), tint = EsquisseColors.StudioMutedLight)
@@ -2113,6 +2122,11 @@ private fun ToolsTab(
         }
     }
 
+    AtelierChip(stringResource(R.string.guided_flats), controller.guidedFlatsActive) {
+        val enable = !controller.guidedFlatsActive
+        controller.setGuidedFlats(enable)
+        onFillActive(enable)
+    }
     val fillExpanded = fillActive || showFillSettings
     val fillState = stringResource(if (fillExpanded) R.string.section_state_open else R.string.section_state_closed)
     Row(
@@ -2569,6 +2583,31 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
             controller.export(ExportFormat.JPG)
         }
     }
+    AtelierChip(stringResource(R.string.export_selection_png), false) {
+        controller.exportSelectedRegion()
+    }
+    var namingRegion by remember { mutableStateOf(false) }
+    AtelierChip(stringResource(R.string.export_region_save), false) { namingRegion = true }
+    AtelierChip(stringResource(R.string.export_regions_all), false) { controller.exportSavedRegions() }
+    if (namingRegion) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { namingRegion = false },
+            shape = RoundedCornerShape(4.dp),
+            tonalElevation = 0.dp,
+            title = { Text(stringResource(R.string.export_region_save)) },
+            text = { TextField(value = name, onValueChange = { name = it.take(80) }, singleLine = true) },
+            confirmButton = {
+                TextButton(enabled = name.isNotBlank(), onClick = {
+                    controller.saveExportRegion(name)
+                    namingRegion = false
+                }) { Text(stringResource(R.string.action_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { namingRegion = false }) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2759,13 +2798,83 @@ internal fun SwitchRow(label: String, checked: Boolean, enabled: Boolean = true,
     }
 }
 
+/** Transformer, lier et compositions, sur une seule rangée. */
+@Composable
+private fun LayerExtraActions(controller: AtelierController) {
+    var affineEdit by remember { mutableStateOf<Pair<Int, FloatArray>?>(null) }
+    var showCompositions by remember { mutableStateOf(false) }
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    ) {
+        if (controller.activeLayerId > 0) {
+            AtelierChip(stringResource(R.string.sel_transform), false) {
+                val id = controller.activeLayerId
+                controller.readRasterTransform(id) { affineEdit = id to it }
+            }
+        }
+        SheetLinkAction(controller)
+        AtelierChip(stringResource(R.string.visibility_compositions), false) {
+            controller.loadVisibilityCompositions()
+            showCompositions = true
+        }
+    }
+    affineEdit?.let { (id, matrix) ->
+        RasterTransformDialog(
+            matrix = matrix,
+            canvasWidth = controller.canvasWidthPx,
+            canvasHeight = controller.canvasHeightPx,
+            onDismiss = { affineEdit = null },
+            onSave = {
+                controller.setRasterTransform(id, it)
+                affineEdit = null
+            },
+        )
+    }
+    if (showCompositions) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showCompositions = false },
+            shape = RoundedCornerShape(4.dp),
+            tonalElevation = 0.dp,
+            title = { Text(stringResource(R.string.visibility_compositions)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    controller.visibilityCompositionNames.forEach { saved ->
+                        TextButton(onClick = {
+                            controller.applyVisibilityComposition(saved)
+                            showCompositions = false
+                        }) { Text(saved) }
+                    }
+                    TextField(
+                        value = name,
+                        onValueChange = { name = it.take(80) },
+                        label = { Text(stringResource(R.string.field_name)) },
+                        singleLine = true,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = name.isNotBlank(), onClick = {
+                    controller.saveVisibilityComposition(name)
+                    showCompositions = false
+                }) { Text(stringResource(R.string.action_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCompositions = false }) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
+    }
+}
+
 @Composable
 internal fun AtelierChip(
     label: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onClick: () -> Unit,
-) = AtelierChipContent(label, selected, modifier, isChoice = false, onClick = onClick)
+) = AtelierChipContent(label, selected, modifier, isChoice = false, enabled = enabled, onClick = onClick)
 
 @Composable
 internal fun AtelierChoiceChip(

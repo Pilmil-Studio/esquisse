@@ -1,0 +1,5 @@
+<resources>
+    <string name="variant_board">Variantenbord</string>
+    <string name="variant_board_note">Notitie</string>
+    <string name="palette_replace_swatch">Actieve kleur gebruiken</string>
+</resources>

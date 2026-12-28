@@ -4,6 +4,9 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -151,6 +154,42 @@ TEST(CpuTileableTest, EachModeWrapsOnlyItsAxes) {
         g.stroke(style(), {Dab{100.0f - 2.0f * kW, 100.0f, 12.0f, 1.0f, 0.0f}});
         EXPECT_EQ(g.alpha(100, 100) > 0, x) << mode;
     }
+}
+
+// Banc volontairement hors CI : comparer sur la même machine et le même scénario.
+TEST(CpuTileableTest, DISABLED_SmudgeTiming) {
+    constexpr int repetitions = 40;
+    const auto source = pattern(1);
+    const auto dabs = path(120.f, 130.f);
+    std::array<double, repetitions> timings{};
+    Fixture fixture;
+    for (double& elapsed : timings) {
+        uploadActive(fixture.b, source);
+        fixture.b.beginStroke(style(0.8f));
+        const auto start = std::chrono::steady_clock::now();
+        fixture.b.stampDirect(dabs.data(), static_cast<int>(dabs.size()), DirectParams{0.7f});
+        elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    }
+    std::sort(timings.begin(), timings.end());
+    std::printf("Estompe CPU, %d tampons : médiane %.3f ms, p95 %.3f ms\n",
+                static_cast<int>(dabs.size()), timings[repetitions / 2], timings[37]);
+    EXPECT_NE(fixture.cpu.active(), source);
+}
+
+TEST(CpuTileableTest, SmudgeAtRestLeavesPixelsUnchanged) {
+    Fixture fixture;
+    const auto source = pattern(1);
+    uploadActive(fixture.b, source);
+    fixture.b.beginStroke(style(0.8f));
+    std::array<Dab, 64> dabs;
+    dabs.fill(Dab{120.f, 130.f, 25.f, 1.f, 0.f});
+    const auto start = std::chrono::steady_clock::now();
+    fixture.b.stampDirect(dabs.data(), static_cast<int>(dabs.size()), DirectParams{0.7f});
+    if (std::getenv("ESQUISSE_BENCH_SMUDGE") != nullptr) {
+        const auto elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start);
+        std::printf("Estompe CPU au repos, 64 tampons : %.3f ms\n", elapsed.count());
+    }
+    EXPECT_EQ(fixture.cpu.active(), source);
 }
 
 // Motif sans couture : décaler le trait et la toile d'un nombre entier de pixels décale le résultat, au bit près.

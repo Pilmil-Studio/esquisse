@@ -1,0 +1,4 @@
+<resources>
+    <string name="anim_link_frame">Bild verknüpfen</string>
+    <string name="anim_detach_frame">Verknüpfung lösen</string>
+</resources>

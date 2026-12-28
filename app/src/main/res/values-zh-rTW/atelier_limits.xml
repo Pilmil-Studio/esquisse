@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guided_flats_too_large">選取範圍過大</string>
+    <string name="canvas_op_blocked">請解除連結圖層並重設變形</string>
+</resources>

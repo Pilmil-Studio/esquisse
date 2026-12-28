@@ -415,6 +415,14 @@ int Engine::canvasSize(int* outWidth, int* outHeight) const noexcept {
     return ES_OK;
 }
 
+// Une opération de toile déplace les tuiles locales : ni la matrice d'un calque transformé ni les pixels lus dans un
+// autre feuillet ne suivraient.
+bool Engine::hasUnmovableLayer() const noexcept {
+    return std::any_of(layers_.begin(), layers_.end(), [](const LayerState& layer) {
+        return layer.has_raster_affine || layer.linked_sheet_layer != 0;
+    });
+}
+
 int Engine::canvasCrop(int x, int y, int width, int height) {
     if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
@@ -432,6 +440,9 @@ int Engine::canvasCrop(int x, int y, int width, int height) {
     }
     if (identity) {
         return ES_OK;
+    }
+    if (hasUnmovableLayer()) {
+        return ES_ERR_UNSUPPORTED;
     }
     flushAndCollectReadbacks();
     std::uint64_t seq = 0;
@@ -466,6 +477,9 @@ int Engine::canvasResize(int newWidth, int newHeight, int anchor, int resample) 
     if (identity) {
         return ES_OK;
     }
+    if (hasUnmovableLayer()) {
+        return ES_ERR_UNSUPPORTED;
+    }
     flushAndCollectReadbacks();
     std::uint64_t seq = 0;
     const int jrc = appendJournal(RecordType::CANVAS_OP, encodeCanvasOp(rec), &seq);
@@ -490,6 +504,9 @@ int Engine::canvasTransform(int op) {
     bool identity = false;
     if (const int rc = planGeometry(rec, cfg_.canvas_w, cfg_.canvas_h, cfg_.budget_bytes, g, identity); rc != ES_OK) {
         return rc;
+    }
+    if (hasUnmovableLayer()) {
+        return ES_ERR_UNSUPPORTED;
     }
     flushAndCollectReadbacks();
     std::uint64_t seq = 0;

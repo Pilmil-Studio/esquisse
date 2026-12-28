@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guided_flats_too_large">選択範囲が大きすぎます</string>
+    <string name="canvas_op_blocked">リンクレイヤーを解除し、変形をリセットしてください</string>
+</resources>

@@ -7,6 +7,7 @@
 #include "vector/VectorTypes.hpp"
 
 #include <array>
+#include <map>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -141,6 +142,7 @@ struct StrokeBeginPayload {
     float wetSampleX = 0.0f;    // point d'échantillonnage humide exact (coordonnées de toile)
     float wetSampleY = 0.0f;
     bool hasWetSamplePos = false;
+    float smudgeStrength = 0.6f;
     std::uint8_t inputSourceFlags = 0; // v9 : source et intégrité de l'entrée, sans effet sur les pixels
 };
 
@@ -163,7 +165,14 @@ enum class LayerOpKind : std::uint8_t {
     MaskRemove = 15,   // maskFlag = appliquer aux pixels
     MaskInvert = 16,
     MaskEnable = 17,   // maskFlag = activé
-    Duplicate = 18     // calque masqué ou groupe : layerId = source, ids = nouveaux ids du sous-arbre
+    Duplicate = 18,    // calque masqué ou groupe : layerId = source, ids = nouveaux ids du sous-arbre
+    SetVisibility = 19,
+    SetRasterAffine = 20,
+    AddRasterLink = 21,
+    DetachRasterLink = 22,
+    RecolorFlat = 23,
+    AddSheetRasterLink = 24,
+    DetachSheetRasterLink = 25
 };
 
 struct LayerOpPayload {
@@ -176,6 +185,11 @@ struct LayerOpPayload {
     bool alphaLock = false;
     bool clip = false;
     std::string name;
+    std::map<std::uint32_t, bool> visibility;
+    std::uint8_t flatLabel = 0;
+    std::uint32_t flatFrom = 0;
+    std::uint32_t flatTo = 0;
+    std::array<float, 6> rasterAffine{1.f, 0.f, 0.f, 1.f, 0.f, 0.f};
     SelectionDesc mask{}; // whole retire le masque, autrement la sélection donne la couverture à conserver
     // Groupes : layerId désigne le nœud (ou le groupe créé) ; index est un rang parmi les frères (-1 = au-dessus).
     std::uint32_t parentId = 0;
@@ -202,6 +216,8 @@ struct ImportPayload {
     std::int32_t insertIndex = 0;
     std::uint8_t mode = 0;
     std::string assetPath;
+    int x = -1;
+    int y = -1;
 };
 
 struct SelectionEraseRecord {
@@ -396,6 +412,8 @@ struct VectorOpRecord {
     VectorLayerData layerData{};
 };
 
+std::vector<std::uint8_t> encodeNamedSelection(const SelectionDesc& selection);
+bool decodeNamedSelection(const std::vector<std::uint8_t>& bytes, SelectionDesc& selection);
 std::vector<std::uint8_t> encodeSelectionErase(const SelectionEraseRecord& in);
 bool decodeSelectionErase(const std::vector<std::uint8_t>& buf, SelectionEraseRecord& out);
 std::vector<std::uint8_t> encodeSelectionToLayer(const SelectionToLayerRecord& in);

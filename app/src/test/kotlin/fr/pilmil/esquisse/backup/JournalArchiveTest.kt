@@ -242,21 +242,37 @@ class JournalArchiveTest {
             widthPx = 1200,
             heightPx = 1920,
         )!!
-        val journal = sampleJournal()
+        val positioned = importPayload("assets/import_4.png").apply { this[0] = 3 } + ByteArray(8)
+        val detach = byteArrayOf(1, 25, 2, 0, 0, 0, 1, '5'.code.toByte())
+        val journal = record(9, 4, positioned) + record(7, 5, detach)
         val torn = journal + record(1, 6) + record(2, 7) // trait en cours : exclu de l'archive
         File(sheet.dir, "journal.bin").writeBytes(torn)
         val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3)
         File(sheet.dir, "assets").mkdirs()
         File(sheet.dir, "assets/import_4.png").writeBytes(png)
+        val indices = ByteBuffer.allocate(1045).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("EFI1".toByteArray())
+            putInt(0)
+            putInt(0)
+            putInt(1)
+            putInt(1)
+            position(1044)
+            put(1)
+        }.array()
+        File(sheet.dir, "assets/import_4.png.indices").writeBytes(indices)
+        File(sheet.dir, "assets/detach_5.tiles").writeBytes(byteArrayOf())
         File(sheet.dir, "tiles.pack").writeBytes(byteArrayOf(9, 9, 9)) // ne doit pas être archivé
         File(sheet.dir, "state.bin").writeBytes(byteArrayOf(8, 8))
 
         val out = ByteArrayOutputStream()
         val manifest = JournalArchiveWriter.export(sheet.dir, repo.readFeuilletMeta(sheet.dir), 1200, 1920, out, nowMs = 77L)
-        assertEquals(JournalManifest(1200, 1920, 3, 77L), manifest)
+        assertEquals(JournalManifest(1200, 1920, 2, 77L), manifest)
 
         val names = zipEntryNames(out.toByteArray())
-        assertEquals(listOf("manifest.json", "meta.json", "journal.bin", "assets/import_4.png"), names)
+        assertEquals(listOf(
+            "manifest.json", "meta.json", "journal.bin", "assets/detach_5.tiles",
+            "assets/import_4.png", "assets/import_4.png.indices",
+        ), names)
 
         val target = repo.createCarnet("Cible")
         val imported = JournalArchiveReader(repo).importInto(
@@ -274,7 +290,9 @@ class JournalArchiveTest {
         assertEquals(1920, imported.meta.heightPx)
         assertArrayEquals(journal, File(imported.dir, "journal.bin").readBytes())
         assertArrayEquals(png, File(imported.dir, "assets/import_4.png").readBytes())
+        assertArrayEquals(indices, File(imported.dir, "assets/import_4.png.indices").readBytes())
         assertArrayEquals(InitialDocState.bytes(1200, 1920), File(imported.dir, "state.bin").readBytes())
+        assertTrue(File(imported.dir, "assets/detach_5.tiles").isFile)
         assertFalse(File(imported.dir, "tiles.pack").exists())
         // Pas de dossier temporaire résiduel dans le carnet cible.
         assertEquals(listOf(imported.dir.name), target.dir.listFiles()!!.filter { it.isDirectory }.map { it.name })
@@ -292,6 +310,22 @@ class JournalArchiveTest {
         assertReason(JournalArchiveException.Reason.BASE_NOT_IN_JOURNAL) {
             JournalArchiveWriter.export(sheet.dir, repo.readFeuilletMeta(sheet.dir), 800, 600, ByteArrayOutputStream())
         }
+    }
+
+    @Test
+    fun exportRefusesSheetsWithAnActiveLink() {
+        val repo = LibraryRepository(tempFolder.root)
+        val carnet = repo.createCarnet("Source")
+        val sheet = repo.createFeuillet(carnet.meta.id, "Lié", widthPx = 800, heightPx = 600)!!
+        File(sheet.dir, "journal.bin").writeBytes(sampleJournal())
+        val output = ByteArrayOutputStream()
+        assertReason(JournalArchiveException.Reason.LINKED_LAYERS) {
+            JournalArchiveWriter.export(
+                sheet.dir, repo.readFeuilletMeta(sheet.dir), 800, 600, output,
+                sheetDependencies = { setOf("feuillet-source") },
+            )
+        }
+        assertEquals(0, output.size())
     }
 
     @Test

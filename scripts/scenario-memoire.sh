@@ -71,8 +71,27 @@ adb shell dumpsys meminfo "$PAQUET_APPLI" > "$BASE.txt" || true
 
 echo
 echo "Relevé : $BASE.csv"
-awk -F, -v budget="$BUDGET_KO" 'NR > 1 && $2 + 0 > max { max = $2 + 0; etape = $1 }
-    END { printf "PSS max : %d ko (%.1f Mo) à l'\''étape %s ; budget %d ko (%.0f Mo)\n", max, max / 1024, etape, budget, budget / 1024 }' "$BASE.csv"
+awk -F, -v budget="$BUDGET_KO" '
+    NR > 1 {
+        if ($2 !~ /^[0-9]+$/ || $2 + 0 <= 0) {
+            invalid = 1
+        } else if ($2 + 0 > max) {
+            max = $2 + 0
+            etape = $1
+        }
+    }
+    END {
+        if (invalid || max == 0) {
+            print "Relevé PSS absent ou invalide." > "/dev/stderr"
+            exit 1
+        }
+        printf "PSS max : %d Kio (%.1f Mio), étape %s. Plafond : %d Kio (%.0f Mio).\n", max, max / 1024, etape, budget, budget / 1024
+        if (max > budget) {
+            print "Plafond PSS dépassé." > "/dev/stderr"
+            exit 1
+        }
+    }
+' "$BASE.csv"
 
 if grep -q "^OK (" "$SORTIE" && [[ "$STATUT" -eq 0 ]]; then
     echo "Test : OK"

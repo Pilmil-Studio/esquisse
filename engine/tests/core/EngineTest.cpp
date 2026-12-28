@@ -1893,6 +1893,36 @@ TEST(EngineTest, SmudgeMovesColorAndCancelRestoresExactTiles) {
     es_engine_destroy(e);
 }
 
+TEST(EngineTest, SmudgePickupControlsTransferAndReplays) {
+    auto run = [](float pickup) {
+        test::TempDir dir;
+        test::FakeBackend backend(0);
+        const es_config cfg = makeConfig(256, 256);
+        es_engine* e = es_engine_create(&cfg, &backend);
+        EXPECT_NE(e, nullptr);
+        EXPECT_EQ(es_gl_init(e), ES_OK);
+        EXPECT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+        drawSimpleStroke(e, ES_BRUSH_MARKER, 40.f, 128.f, 68.f, 128.f, 0xFF0000FFu, 14.f, 1.f, 1u, 0.0);
+        const auto first = makeRaw(55.f, 128.f, 500.0, 0.9f);
+        EXPECT_EQ(es_stroke_begin_wet(e, ES_BRUSH_SMUDGE, 16.f, 0xFF000000u, 1.f,
+                                      3u, kIdentityView, &first, nullptr, pickup), ES_OK);
+        for (int i = 1; i <= 20; ++i) {
+            const auto next = makeRaw(55.f + i * 3.f, 128.f, 500.0 + i * 10.0, 0.9f);
+            EXPECT_EQ(es_stroke_add(e, &next, 1), ES_OK);
+        }
+        EXPECT_EQ(es_stroke_end(e), ES_OK);
+        const auto tile = backend.readActiveTile(0, 0);
+        const auto blue = backend.readActivePixel(86, 128)[2];
+        EXPECT_EQ(es_undo(e), 1);
+        EXPECT_EQ(es_redo(e), 1);
+        EXPECT_EQ(backend.readActiveTile(0, 0), tile);
+        EXPECT_EQ(es_doc_close(e), ES_OK);
+        es_engine_destroy(e);
+        return blue;
+    };
+    EXPECT_LT(run(0.25f), run(0.95f));
+}
+
 TEST(EngineTest, PresentOptionsReappliedAfterGlInitAndNewBrushesAccepted) {
     test::TempDir dir;
     test::FakeBackend backend(0);

@@ -1,0 +1,5 @@
+<resources>
+    <string name="export_recipes">Szablony eksportu</string>
+    <string name="export_recipe_error">Eksport nieudany</string>
+    <string name="export_recipe_missing">Brakujące obszary</string>
+</resources>

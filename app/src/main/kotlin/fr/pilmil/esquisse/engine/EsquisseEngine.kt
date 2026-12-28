@@ -87,6 +87,57 @@ class EsquisseEngine(
         return if (h != 0L) nativeLayerSetActive(h, id) else EsquisseConstants.ES_ERR_STATE
     }
 
+    fun generateGuidedFlats(referenceId: Int, marks: IntArray, gapPx: Int): Int =
+        callInt { nativeGenerateGuidedFlats(it, referenceId, marks, gapPx) }
+
+    private external fun nativeGenerateGuidedFlats(handle: Long, referenceId: Int, marks: IntArray, gapPx: Int): Int
+
+    fun recolorFlat(id: Int, label: Int, from: Int, to: Int): Int =
+        callInt { nativeRecolorFlat(it, id, label, from, to) }
+
+    private external fun nativeRecolorFlat(handle: Long, id: Int, label: Int, from: Int, to: Int): Int
+
+    fun addLinkedRaster(source: Int, index: Int): Int = callInt { nativeAddLinkedRaster(it, source, index) }
+    fun linkedRasterSource(id: Int): Int = callInt { nativeLinkedRasterSource(it, id) }
+    fun detachLinkedRaster(id: Int): Int = callInt { nativeDetachLinkedRaster(it, id) }
+    fun addSheetLink(sheetId: String, layerId: Int, index: Int): Int =
+        callInt { nativeAddSheetLink(it, sheetId, layerId, index) }
+
+    /** Lien du calque [id] vers un autre feuillet, ou null. */
+    fun sheetLink(id: Int): SheetLink? {
+        assertGlThread()
+        val h = handle
+        if (h == 0L) return null
+        val out = IntArray(2)
+        val sheetId = nativeSheetLink(h, id, out) ?: return null
+        return SheetLink(sheetId, out[0], out[1] != 0)
+    }
+
+    private external fun nativeAddLinkedRaster(handle: Long, source: Int, index: Int): Int
+    private external fun nativeLinkedRasterSource(handle: Long, id: Int): Int
+    private external fun nativeDetachLinkedRaster(handle: Long, id: Int): Int
+    private external fun nativeAddSheetLink(handle: Long, sheetId: String, layerId: Int, index: Int): Int
+    private external fun nativeSheetLink(handle: Long, id: Int, out: IntArray): String?
+
+    fun getRasterAffine(id: Int, matrix: FloatArray): Int = callInt { nativeLayerGetRasterAffine(it, id, matrix) }
+
+    fun setRasterAffine(id: Int, matrix: FloatArray): Int = callInt { nativeLayerSetRasterAffine(it, id, matrix) }
+
+    private external fun nativeLayerGetRasterAffine(handle: Long, id: Int, matrix: FloatArray): Int
+    private external fun nativeLayerSetRasterAffine(handle: Long, id: Int, matrix: FloatArray): Int
+
+    fun layerSetVisibility(visibility: Map<Int, Boolean>): Int {
+        val entries = visibility.entries.toList()
+        return callInt { handle ->
+            nativeLayerSetVisibility(
+                handle, IntArray(entries.size) { entries[it].key },
+                ByteArray(entries.size) { if (entries[it].value) 1 else 0 },
+            )
+        }
+    }
+
+    private external fun nativeLayerSetVisibility(handle: Long, ids: IntArray, flags: ByteArray): Int
+
     override fun layerSetProps(
         id: Int,
         opacity: Float,
@@ -557,6 +608,16 @@ class EsquisseEngine(
 
     override fun selectionAll(): Int = callInt { nativeSelectionAll(it) }
     override fun selectionInvert(): Int = callInt { nativeSelectionInvert(it) }
+    fun saveNamedSelection(): ByteArray? {
+        assertGlThread()
+        val h = handle
+        return if (h == 0L) null else nativeSaveNamedSelection(h)
+    }
+    fun restoreNamedSelection(bytes: ByteArray): Int = callInt { nativeRestoreNamedSelection(it, bytes) }
+
+    private external fun nativeSaveNamedSelection(handle: Long): ByteArray?
+    private external fun nativeRestoreNamedSelection(handle: Long, bytes: ByteArray): Int
+
     override fun selectionClear(): Int = callInt { nativeSelectionClear(it) }
 
     /** Remplit [out] (x, y, largeur, hauteur) et renvoie true si la sélection est non vide. */
@@ -614,6 +675,17 @@ class EsquisseEngine(
 
     fun exportOra(path: String): Int = callInt { nativeExportOra(it, path) }
     fun exportPsd(path: String): Int = callInt { nativeExportPsd(it, path) }
+    fun exportPngRegionScaled(
+        path: String, left: Int, top: Int, right: Int, bottom: Int, width: Int, height: Int,
+    ): Int = callInt { nativeExportPngRegionScaled(it, path, left, top, right, bottom, width, height) }
+
+    private external fun nativeExportPngRegionScaled(
+        handle: Long, path: String, left: Int, top: Int, right: Int, bottom: Int, width: Int, height: Int,
+    ): Int
+
+    fun exportPngRegion(path: String, left: Int, top: Int, right: Int, bottom: Int): Int =
+        callInt { nativeExportPngRegion(it, path, left, top, right, bottom) }
+
     fun exportPng(path: String, withPaper: Boolean): Int =
         callInt { nativeExportPng(it, path, if (withPaper) 1 else 0) }
 
@@ -1351,6 +1423,9 @@ class EsquisseEngine(
 
     private external fun nativeExportOra(handle: Long, path: String): Int
     private external fun nativeExportPsd(handle: Long, path: String): Int
+    private external fun nativeExportPngRegion(
+        handle: Long, path: String, left: Int, top: Int, right: Int, bottom: Int,
+    ): Int
     private external fun nativeExportPng(handle: Long, path: String, withPaper: Int): Int
     private external fun nativeExportSvg(handle: Long, path: String, flags: Int): Int
     private external fun nativeImportSvgLayer(handle: Long, path: String): Int
@@ -1730,6 +1805,12 @@ class EsquisseEngine(
     }
 }
 
+/** Lien d'un calque vers le calque [layerId] du feuillet [sheetId] du même carnet. */
+data class SheetLink(val sheetId: String, val layerId: Int, val readable: Boolean)
+
+/** Calque d'un feuillet fermé qu'un autre feuillet peut lier ; [rank] : 1 = calque du bas. */
+data class LinkableLayer(val id: Int, val rank: Int, val name: String)
+
 /** Callback appelé par le moteur C++ lors de l'export PNG/ORA signé. */
 fun interface ProvenanceManifestSigner {
     fun signManifest(manifestUtf8: ByteArray): ByteArray?
@@ -1986,6 +2067,16 @@ object EsquisseFiles {
         return if (nativeReadDocSize(docDir, dims) == EsquisseConstants.ES_OK) dims[0] to dims[1] else null
     }
 
+    /** Calques liables du dernier point de reprise de [docDir] ; vide si le feuillet est illisible. */
+    fun linkableLayers(docDir: String): List<LinkableLayer> = nativeLinkableLayers(docDir).orEmpty().map { entry ->
+        val (id, rank, name) = entry.split('\t', limit = 3)
+        LinkableLayer(id.toInt(), rank.toInt(), name)
+    }
+
+    /** Dossiers des feuillets dont [docDir] dépend par un lien actif. */
+    fun sheetDependencies(docDir: String): Set<String> =
+        nativeSheetDependencies(docDir)?.split('\n')?.filter { it.isNotEmpty() }?.toSet().orEmpty()
+
     /**
      * Conversion RGBA8 -> YUV 4:2:0 en C++ dans des plans à tampons directs (mêmes formules que
      * `RgbaToYuvConverter`). Renvoie `false` si les plans ne conviennent pas : l'appelant utilise Kotlin.
@@ -2016,4 +2107,10 @@ object EsquisseFiles {
 
     @JvmStatic
     private external fun nativeReadDocSize(dir: String, dims: IntArray): Int
+
+    @JvmStatic
+    private external fun nativeLinkableLayers(dir: String): Array<String>?
+
+    @JvmStatic
+    private external fun nativeSheetDependencies(dir: String): String?
 }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="export_selection_png">선택 영역 PNG</string>
+    <string name="export_region_save">영역 이름 지정</string>
+    <string name="export_regions_all">영역 내보내기</string>
+</resources>

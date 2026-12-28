@@ -1,0 +1,5 @@
+<resources>
+    <string name="export_recipes">Resep ekspor</string>
+    <string name="export_recipe_error">Ekspor gagal</string>
+    <string name="export_recipe_missing">Area tidak ditemukan</string>
+</resources>

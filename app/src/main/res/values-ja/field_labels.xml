@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="field_name">名前</string>
+    <string name="export_recipe_no_zone">このノートには領域が保存されていません。</string>
+    <string name="transform_rotation">回転 (°)</string>
+    <string name="transform_scale">拡大率 (%)</string>
+</resources>

@@ -1,0 +1,16 @@
+<resources>
+    <string name="sheet_link_action">Tautkan</string>
+    <string name="sheet_link_pick_sheet">Lembar</string>
+    <string name="sheet_link_pick_layer">Lapisan</string>
+    <string name="sheet_link_no_sheet">Buku ini tidak memiliki lembar lain.</string>
+    <string name="sheet_link_no_layer">Lembar ini tidak memiliki lapisan yang dapat ditautkan.</string>
+    <string name="sheet_link_back">Kembali</string>
+    <string name="sheet_link_label">Tertaut · %1$s</string>
+    <string name="sheet_link_missing">Sumber tidak ada</string>
+    <string name="sheet_link_detach">Lepas</string>
+    <string name="sheet_link_added">Lapisan tertaut ditambahkan</string>
+    <string name="sheet_link_detached">Lapisan dilepas</string>
+    <string name="sheet_link_delete_refused">Lembar dipakai oleh lapisan tertaut: %1$s</string>
+    <string name="journal_error_linked">Lepas lapisan tertaut sebelum mengekspor.</string>
+    <string name="msg_layer_projected">Lapisan tertaut atau ditransformasi: lepaskan atau atur ulang transformasinya untuk mengedit.</string>
+</resources>

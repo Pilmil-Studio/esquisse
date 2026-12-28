@@ -137,6 +137,17 @@ object ReferenceGeometry {
         return Triple(z1, clampPan(nx, z1), clampPan(ny, z1))
     }
 
+    /** Paliers de résolution pour éviter un décodage à chaque redimensionnement. */
+    fun previewSide(windowWidthPx: Float, zoom: Float): Int {
+        val target = windowWidthPx * zoom
+        return when {
+            target <= 256f -> 256
+            target <= 512f -> 512
+            target <= 1024f -> 1024
+            else -> 2048
+        }
+    }
+
     /** Taille de décodage : puissance de 2 telle que le plus grand côté ne dépasse pas [maxSide]. */
     fun sampleSizeFor(width: Int, height: Int, maxSide: Int): Int {
         var sample = 1

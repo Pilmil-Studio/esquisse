@@ -1,0 +1,4 @@
+<resources>
+    <string name="anim_link_frame">Зв’язати кадр</string>
+    <string name="anim_detach_frame">Від’єднати</string>
+</resources>

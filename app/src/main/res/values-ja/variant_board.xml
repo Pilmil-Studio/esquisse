@@ -1,0 +1,5 @@
+<resources>
+    <string name="variant_board">バリエーションボード</string>
+    <string name="variant_board_note">メモ</string>
+    <string name="palette_replace_swatch">使用中の色に置換</string>
+</resources>

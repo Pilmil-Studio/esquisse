@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="field_name">Nama</string>
+    <string name="export_recipe_no_zone">Tidak ada area yang disimpan di buku ini.</string>
+    <string name="transform_rotation">Rotasi (°)</string>
+    <string name="transform_scale">Skala (%)</string>
+</resources>

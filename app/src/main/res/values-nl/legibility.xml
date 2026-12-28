@@ -1,0 +1,9 @@
+<resources>
+    <string name="legibility_title">Leesbaarheid</string>
+    <string name="legibility_sample">Voorbeeld · %1$d paren met weinig contrast</string>
+    <string name="legibility_trial">Kleur testen</string>
+    <string name="legibility_normal">Origineel</string>
+    <string name="legibility_protanopia">Protanopie</string>
+    <string name="legibility_deuteranopia">Deuteranopie</string>
+    <string name="legibility_tritanopia">Tritanopie</string>
+</resources>

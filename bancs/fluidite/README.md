@@ -18,3 +18,9 @@ Construire les deux APK depuis des branches qui intègrent cette instrumentation
 Les compteurs `esq.tipX` et `esq.tipY` suivent le centre du dernier tampon soumis au rendu front pendant un trait libre, prédiction comprise. `esq.firstTipDelayUs` mesure le délai entre le toucher et la première pointe soumise au rendu front pendant que le trait est encore actif. Ce relevé exclut les appuis terminés avant le premier rendu front et les pointes émises par le rendu multi-tampon. Dans Perfetto, rapprocher les reprises lentes des sections `esq.commit`, `esq.drawMulti` et `esq.idle`. Filmer l'écran au ralenti pour vérifier l'affichage effectif, les reculs de la pointe et la traîne aux arrêts.
 
 Vérifier aussi QuickShape, l'annulation et le refus sur calque verrouillé avec le réglage de vibration au toucher actif puis désactivé.
+
+## Plafond physique de 50 ms
+
+Filmer à cadence constante le doigt ou le stylet et l’écran dans le même plan. Garder les fonctions sollicitées actives. À l’attaque, relever la première image du geste puis celle où la pointe apparaît. En mouvement continu, relever le passage du doigt ou du stylet puis celui de la pointe au même repère. Répéter sur toile simple et chargée.
+
+Noter les images en CSV avec l’en-tête `outil,toile,phase,geste,pointe`. Utiliser `doigt` ou `stylet`, `simple` ou `chargee`, `attaque` ou `continu`. Les deux derniers champs sont les numéros d’images de la même vidéo. Pour un relevé à 240 images/s, lancer `python3 scripts/verifier-retard-trait.py releve.csv --images-par-seconde 240`. Le contrôle compare le maximum de chaque scénario, majoré d’une image, au plafond strict de 50 ms. Un scénario manquant empêche la validation. Le contrôle porte sur les événements relevés.

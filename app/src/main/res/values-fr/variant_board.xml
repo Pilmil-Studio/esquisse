@@ -1,0 +1,5 @@
+<resources>
+    <string name="variant_board">Planche de variantes</string>
+    <string name="variant_board_note">Note</string>
+    <string name="palette_replace_swatch">Utiliser la couleur active</string>
+</resources>

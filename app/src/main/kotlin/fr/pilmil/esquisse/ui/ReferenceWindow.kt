@@ -89,7 +89,7 @@ internal fun ReferenceOverlay(
     screenH: Float,
     drawingFade: () -> Float,
     onCommit: (ReferenceState) -> Unit,
-    onColorPicked: (Int) -> Unit,
+    onColorPicked: (Float, Float, Int) -> Unit,
     onClose: () -> Unit,
 ) {
     if (screenW <= 0f || screenH <= 0f) return
@@ -225,7 +225,11 @@ internal fun ReferenceOverlay(
                                     if (pressed.isEmpty()) {
                                         val l = loupe
                                         if (picking && l != null && bitmap != null) {
-                                            picked(bitmap.getPixel(l.second.x, l.second.y) or 0xFF000000.toInt())
+                                            picked(
+                                                (l.second.x + 0.5f) / bitmap.width,
+                                                (l.second.y + 0.5f) / bitmap.height,
+                                                bitmap.getPixel(l.second.x, l.second.y) or 0xFF000000.toInt(),
+                                            )
                                         }
                                         loupe = null
                                         event.changes.forEach { it.consume() }

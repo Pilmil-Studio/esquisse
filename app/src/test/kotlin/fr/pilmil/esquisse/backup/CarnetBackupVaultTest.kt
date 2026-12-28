@@ -8,6 +8,7 @@ import fr.pilmil.esquisse.library.PaperTint
 import fr.pilmil.esquisse.library.SimpleJson
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -245,5 +246,50 @@ class CarnetBackupVaultTest {
             // Attendu
         }
         assertTrue(okPass.all { it == '\u0000' })
+    }
+
+    @Test
+    fun roundTripKeepsEveryStudioFile() {
+        val repo = LibraryRepository(tempFolder.root) { 1000L }
+        val backupVault = CarnetBackupVault(repo, AndroidBackupVault(iterations = 1_000))
+        val carnet = repo.createCarnet("Atelier")
+        val sheet = repo.createFeuillet(carnet.meta.id, "Feuille")!!
+        val sheetFiles = listOf(
+            "export-regions.json",
+            "visibility-compositions.json",
+            "variant-board.json",
+            "flat-swatches.json",
+            "reference.jpg",
+            "named-selections/Ciel%20haut.sel",
+            "named-selections/.brouillon.sel",
+            "assets/import_3.png.indices",
+            "assets/detach_12.tiles",
+        )
+        for (path in sheetFiles) {
+            File(sheet.dir, path).apply { parentFile?.mkdirs() }.writeText(path)
+        }
+        File(carnet.dir, "export-recipes.json").writeText("recettes")
+
+        val container = backupVault.exportCarnetToBytes(carnet.dir, "phrase-secrete".toCharArray())
+        val restored = backupVault.restoreCarnetFromBytes(container, "phrase-secrete".toCharArray(), "restauré")
+
+        val dir = restored.feuillets.single().dir
+        for (path in sheetFiles) assertEquals(path, File(dir, path).readText())
+        assertEquals("recettes", File(restored.dir, "export-recipes.json").readText())
+    }
+
+    @Test
+    fun newBackupPathsStayStrict() {
+        assertTrue(CarnetArchivePaths.isValidRelativePath("export-recipes.json"))
+        listOf(
+            "state.bin",
+            "../export-recipes.json",
+            "f/named-selections/../meta.json",
+            "f/named-selections/a/b.sel",
+            "f/named-selections/a.json",
+            "f/named-selections/a b.sel",
+            "f/export-recipes.json",
+            "f/autre/a.sel",
+        ).forEach { assertFalse(it, CarnetArchivePaths.isValidRelativePath(it)) }
     }
 }

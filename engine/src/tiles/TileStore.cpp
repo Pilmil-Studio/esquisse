@@ -293,6 +293,55 @@ void TileStore::erase(TileKey key) {
     publishMemoryStats();
 }
 
+bool TileStore::shareSnapshot(TileKey source, TileKey destination) {
+    if (source == destination || tileBytes(source) != tileBytes(destination)) {
+        return false;
+    }
+    const auto src = findEntry(source);
+    auto dst = findEntry(destination);
+    if (dst != kInvalidIndex && entries_[dst].gpuPending) return false;
+    if (src == kInvalidIndex) {
+        erase(destination);
+        return true;
+    }
+    if (entries_[src].gpuPending || entries_[src].pinCount != 0) return false;
+
+    const auto backing = entries_[src].backingState;
+    if (backing == TileState::Empty) {
+        erase(destination);
+        return true;
+    }
+    if (backing != TileState::Uniform && (coldStorage_ == nullptr || !coldStorage_->keepsOldHandles())) {
+        return false;
+    }
+    if (backing == TileState::Hot || backing == TileState::Warm) {
+        if (backing == TileState::Hot) demoteHotEntryToWarm(src);
+        if (!demoteWarmEntryToCold(src)) {
+            publishMemoryStats();
+            return false;
+        }
+    }
+
+    const TileState state = entries_[src].backingState;
+    const auto color = entries_[src].uniformColor;
+    const auto handle = entries_[src].coldHandle;
+    if (dst == kInvalidIndex) dst = createEntry(destination);
+    else releaseBacking(dst);
+
+    auto& entry = entries_[dst];
+    const auto before = effectiveState(entry);
+    entry.backingState = state;
+    entry.uniformColor = color;
+    entry.coldHandle = handle;
+    const auto after = effectiveState(entry);
+    if (before != after) {
+        adjustStateCount(before, -1);
+        adjustStateCount(after, +1);
+    }
+    publishMemoryStats();
+    return true;
+}
+
 void TileStore::write(TileKey key, const std::uint8_t* pixels) {
     assert(pixels != nullptr);
 
@@ -551,9 +600,9 @@ bool TileStore::demoteWarmEntryToCold(std::uint32_t idx) {
     assert(e.backingState == TileState::Warm);
 
     const TileState oldEff = effectiveState(e);
-    removeLru(warmLru_, idx);
     arena_.exportPayload(e.warmBlock, coldWriteScratch_);
     const ColdHandle handle = coldStorage_->put(e.key, coldWriteScratch_);
+    removeLru(warmLru_, idx);
     arena_.release(e.warmBlock);
     e.coldHandle = handle;
     e.backingState = TileState::Cold;

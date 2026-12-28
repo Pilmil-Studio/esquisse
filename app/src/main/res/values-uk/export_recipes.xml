@@ -1,0 +1,5 @@
+<resources>
+    <string name="export_recipes">Рецепти експорту</string>
+    <string name="export_recipe_error">Не вдалося експортувати</string>
+    <string name="export_recipe_missing">Відсутні області</string>
+</resources>

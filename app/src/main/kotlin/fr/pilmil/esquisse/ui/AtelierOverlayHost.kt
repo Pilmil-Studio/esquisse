@@ -1,9 +1,11 @@
 package fr.pilmil.esquisse.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -20,9 +22,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import fr.pilmil.core.designsystem.PilmilSpacing
@@ -73,6 +78,10 @@ fun AtelierOverlayHost(
                 controller.refreshLayers(withThumbs = popoverOpen)
             }
         }
+    }
+
+    if (controller.guidedFlatsActive) {
+        GuidedFlatMarks(controller, viewTransform, display.mirror)
     }
 
     PerspectiveOverlay(
@@ -219,5 +228,25 @@ internal fun ExitAtelierButton(onClick: () -> Unit) {
         )
         Spacer(modifier = Modifier.width(PilmilSpacing.xs))
         Text(text = stringResource(R.string.atelier_exit_to_carnet), color = EsquisseColors.StudioPaperDefault)
+    }
+}
+
+
+@Composable
+private fun GuidedFlatMarks(controller: AtelierController, transform: ViewTransform, mirror: Boolean) {
+    val matrix = remember { FloatArray(9) }
+    Canvas(Modifier.fillMaxSize()) {
+        transform.writeCanvasToScreenMatrix(matrix, if (mirror) size.width else null)
+        controller.guidedFlatMarks.forEach { mark ->
+            val x = mark.x + 0.5f
+            val y = mark.y + 0.5f
+            val center = Offset(
+                matrix[0] * x + matrix[1] * y + matrix[2],
+                matrix[3] * x + matrix[4] * y + matrix[5],
+            )
+            drawCircle(Color.Black, radius = 7.dp.toPx(), center = center)
+            drawCircle(Color.White, radius = 6.dp.toPx(), center = center)
+            drawCircle(Color(mark.argb), radius = 4.dp.toPx(), center = center)
+        }
     }
 }

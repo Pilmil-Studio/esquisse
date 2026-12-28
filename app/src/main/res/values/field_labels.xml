@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="field_name">Name</string>
+    <string name="export_recipe_no_zone">No region is saved in this notebook.</string>
+    <string name="transform_rotation">Rotation (°)</string>
+    <string name="transform_scale">Scale (%)</string>
+</resources>

@@ -4,6 +4,7 @@ import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.library.FeuilletMeta
 import fr.pilmil.esquisse.library.GridType
 import fr.pilmil.esquisse.library.LibraryRepository
+import fr.pilmil.esquisse.library.readSheetDependencies
 import fr.pilmil.esquisse.library.PaperTint
 import fr.pilmil.esquisse.library.SimpleJson
 import java.io.BufferedInputStream
@@ -46,6 +47,7 @@ class JournalArchiveException(
 
         /** Le dessin de départ n'est pas dans le journal (feuillet issu d'un ORA / PSD). */
         BASE_NOT_IN_JOURNAL,
+        LINKED_LAYERS,
         TOO_LARGE,
         UNSUPPORTED_VERSION,
         CORRUPTED,
@@ -84,9 +86,14 @@ object JournalArchiveFormat {
     /** Chemin d'asset tel que l'écrit le moteur (`assets/import_<seq>.png`) : jamais de `..`, de `/` initial ni de `\`. */
     fun isAssetPath(path: String): Boolean = ASSET_PATH.matches(path)
 
+    private val DETACHED_TILE_PATH = Regex("assets/detach_[0-9]{1,20}\\.tiles")
+
+    fun isDetachedTilePath(path: String): Boolean = DETACHED_TILE_PATH.matches(path)
+
     /** Liste blanche des noms d'entrées zip : tout le reste est refusé (anti zip slip). */
     fun isValidEntryName(name: String): Boolean =
-        name == MANIFEST_ENTRY || name == META_ENTRY || name == JOURNAL_ENTRY || isAssetPath(name)
+        name == MANIFEST_ENTRY || name == META_ENTRY || name == JOURNAL_ENTRY ||
+            isAssetPath(name) || isDetachedTilePath(name) || (name.endsWith(".indices") && isAssetPath(name.removeSuffix(".indices")))
 
     fun isValidCanvas(width: Int, height: Int): Boolean =
         width in MIN_CANVAS_SIDE..MAX_CANVAS_SIDE && height in MIN_CANVAS_SIDE..MAX_CANVAS_SIDE
@@ -244,6 +251,7 @@ object JournalScanner {
                 TYPE_UNDO, TYPE_REDO, TYPE_LAYER_OP, TYPE_FILL -> {
                     inStroke = false
                     steps++
+                    if (type == TYPE_LAYER_OP) detachedTileAssetPath(body)?.let(assets::add)
                 }
                 // Comme `isCompletedStepRecord` du moteur : 22 à 26 ne terminent pas d'étape.
                 in TYPE_TRANSFORM..TYPE_LIQUIFY, TYPE_VECTOR_OP -> {
@@ -270,12 +278,26 @@ object JournalScanner {
     }
 
     /** Charge utile IMPORT : `version u8, layerId u32, insertIndex u32, mode u8, pathLen u32, path`. */
+    private fun detachedTileAssetPath(body: ByteArray): String? {
+        val start = RECORD_MIN_BODY
+        if (body.size <= start + 1 || body[start + 1].toInt() != 25) return null
+        val lengthOffset = start + 6
+        if (body.size <= lengthOffset) throw badImport()
+        val length = body[lengthOffset].toInt() and 0xFF
+        if (length != body.size - lengthOffset - 1) throw badImport()
+        val id = String(body, lengthOffset + 1, length, Charsets.US_ASCII)
+        val path = "assets/detach_$id.tiles"
+        if (!JournalArchiveFormat.isDetachedTilePath(path)) throw badImport()
+        return path
+    }
+
     private fun importAssetPath(body: ByteArray): String {
         val payloadStart = RECORD_MIN_BODY
         val payloadLen = body.size - payloadStart
         if (payloadLen < 14) throw badImport()
         val pathLen = u32(body, payloadStart + 10)
-        if (pathLen <= 0L || pathLen != (payloadLen - 14).toLong()) throw badImport()
+        val positionBytes = if (body[payloadStart].toInt() == 3) 8 else 0
+        if (pathLen <= 0L || pathLen != (payloadLen - 14 - positionBytes).toLong()) throw badImport()
         val path = String(body, payloadStart + 14, pathLen.toInt(), Charsets.UTF_8)
         if (!JournalArchiveFormat.isAssetPath(path)) throw badImport()
         return path
@@ -316,7 +338,15 @@ object JournalArchiveWriter {
         canvasHeight: Int,
         output: OutputStream,
         nowMs: Long = System.currentTimeMillis(),
+        sheetDependencies: (File) -> Set<String> = ::readSheetDependencies,
     ): JournalManifest {
+        // L'archive n'emporte qu'un feuillet : la source d'un lien actif manquerait.
+        if (sheetDependencies(feuilletDir).isNotEmpty()) {
+            throw JournalArchiveException(
+                JournalArchiveException.Reason.LINKED_LAYERS,
+                "Un calque est lié à un autre feuillet",
+            )
+        }
         if (meta.importedBase) {
             throw JournalArchiveException(
                 JournalArchiveException.Reason.BASE_NOT_IN_JOURNAL,
@@ -345,7 +375,14 @@ object JournalArchiveWriter {
             throw JournalArchiveException(JournalArchiveException.Reason.TOO_LARGE, "Journal trop volumineux")
         }
 
-        val assets = scan.assetPaths.sorted().map { path ->
+        val assetPaths = scan.assetPaths.sorted().flatMap { path ->
+            val indices = "$path.indices"
+            listOf(path, indices).filter { it == path || File(feuilletDir, it).isFile }
+        }
+        if (assetPaths.size + 3 > JournalArchiveFormat.MAX_ENTRIES) {
+            throw JournalArchiveException(JournalArchiveException.Reason.TOO_LARGE, "Trop d’entrées")
+        }
+        val assets = assetPaths.map { path ->
             val f = File(feuilletDir, path)
             if (!f.isFile) {
                 throw JournalArchiveException(
@@ -540,7 +577,7 @@ class JournalArchiveReader(
         for (path in scan.assetPaths) {
             val asset = File(staging, path)
             if (!asset.isFile) throw corrupted("Image importée absente : $path")
-            if (!hasPngSignature(asset)) throw corrupted("Image importée invalide : $path")
+            if (JournalArchiveFormat.isAssetPath(path) && !hasPngSignature(asset)) throw corrupted("Image importée invalide : $path")
         }
 
         val metaMap = SimpleJson.parseObjectOrNull(metaFile.readText(Charsets.UTF_8))
@@ -573,6 +610,8 @@ class JournalArchiveReader(
                 val dst = File(sheet.dir, path)
                 dst.parentFile?.mkdirs()
                 moveFile(File(staging, path), dst)
+                val indices = File(staging, "$path.indices")
+                if (indices.isFile) moveFile(indices, File(sheet.dir, "$path.indices"))
             }
             // En dernier : sans state.bin, le moteur ne rejoue rien (voir InitialDocState).
             LibraryRepository.atomicWriteBytes(

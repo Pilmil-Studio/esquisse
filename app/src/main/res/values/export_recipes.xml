@@ -1,0 +1,5 @@
+<resources>
+    <string name="export_recipes">Export recipes</string>
+    <string name="export_recipe_error">Export failed</string>
+    <string name="export_recipe_missing">Missing regions</string>
+</resources>

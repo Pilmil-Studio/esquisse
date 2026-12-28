@@ -1,0 +1,9 @@
+<resources>
+    <string name="legibility_title">색상 구별</string>
+    <string name="legibility_sample">미리보기 추정 · 저대비 %1$d쌍</string>
+    <string name="legibility_trial">색상 시험</string>
+    <string name="legibility_normal">원본</string>
+    <string name="legibility_protanopia">적색맹</string>
+    <string name="legibility_deuteranopia">녹색맹</string>
+    <string name="legibility_tritanopia">청색맹</string>
+</resources>

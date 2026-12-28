@@ -469,6 +469,7 @@ int Engine::maskRemove(int nodeId, bool apply) {
     if (apply && node->isVector()) {
         return ES_ERR_UNSUPPORTED;   // le masque cuit dans les pixels reviendrait à la re-rastérisation
     }
+    if (apply && node->requiresRasterProjection()) return ES_ERR_UNSUPPORTED;
     LayerOpPayload op{};
     op.op = LayerOpKind::MaskRemove;
     op.layerId = static_cast<std::uint32_t>(nodeId);

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="field_name">Nome</string>
+    <string name="export_recipe_no_zone">Nenhuma área está salva neste caderno.</string>
+    <string name="transform_rotation">Rotação (°)</string>
+    <string name="transform_scale">Escala (%)</string>
+</resources>

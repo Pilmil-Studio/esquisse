@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="export_selection_png">選択範囲のPNG</string>
+    <string name="export_region_save">領域に名前を付ける</string>
+    <string name="export_regions_all">領域を書き出す</string>
+</resources>

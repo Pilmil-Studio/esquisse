@@ -1,0 +1,16 @@
+<resources>
+    <string name="sheet_link_action">Lier</string>
+    <string name="sheet_link_pick_sheet">Feuillet</string>
+    <string name="sheet_link_pick_layer">Calque</string>
+    <string name="sheet_link_no_sheet">Ce carnet ne contient aucun autre feuillet.</string>
+    <string name="sheet_link_no_layer">Ce feuillet ne contient aucun calque liable.</string>
+    <string name="sheet_link_back">Retour</string>
+    <string name="sheet_link_label">Lié · %1$s</string>
+    <string name="sheet_link_missing">Source absente</string>
+    <string name="sheet_link_detach">Détacher</string>
+    <string name="sheet_link_added">Calque lié ajouté</string>
+    <string name="sheet_link_detached">Calque détaché</string>
+    <string name="sheet_link_delete_refused">Feuillet utilisé par un calque lié : %1$s</string>
+    <string name="journal_error_linked">Détacher les calques liés avant l’export.</string>
+    <string name="msg_layer_projected">Calque lié ou transformé : détachez-le ou réinitialisez sa transformation pour modifier ses pixels.</string>
+</resources>

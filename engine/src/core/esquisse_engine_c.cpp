@@ -5,12 +5,16 @@
 #include <cstring>
 #include <memory>
 #include <new>
+#include <set>
+#include <string>
 
 #include <chrono>
 #include <vector>
 
 #include "core/Engine.hpp"
+#include "selection/GuidedFlats.hpp"
 #include "core/RenderBackend.hpp"
+#include "doc/SheetRasterSource.hpp"
 #include "lz4/lz4.h"
 #include "tiles/TileConstants.hpp"
 
@@ -130,6 +134,125 @@ int es_layer_set_mask(es_engine* e, int id, int from_selection) {
 
 int es_layer_has_mask(es_engine* e, int id) {
     return guardCall(e, [&](esquisse::Engine& eng) { return eng.hasLayerMask(id); });
+}
+
+int es_layer_add_linked_raster(es_engine* e, int source_id, int index) {
+    return guardCall(e, [&](esquisse::Engine& eng) { return eng.addLinkedRasterLayer(source_id, index); });
+}
+
+int es_layer_get_linked_raster_source(es_engine* e, int id) {
+    return guardCall(e, [&](esquisse::Engine& eng) { return eng.linkedRasterSource(id); });
+}
+
+int es_layer_detach_linked_raster(es_engine* e, int id) {
+    return guardCall(e, [&](esquisse::Engine& eng) { return eng.detachLinkedRasterLayer(id); });
+}
+
+int es_layer_add_sheet_link(es_engine* e, const char* sheet_dir_name, int source_layer_id, int index) {
+    if (sheet_dir_name == nullptr) return ES_ERR_ARGUMENT;
+    return guardCall(e, [&](esquisse::Engine& eng) {
+        return eng.addSheetRasterLink(sheet_dir_name, source_layer_id, index);
+    });
+}
+
+int es_layer_get_sheet_link(es_engine* e, int id, char* sheet, int capacity, int* readable) {
+    if (sheet == nullptr || capacity <= 0 || readable == nullptr) return ES_ERR_ARGUMENT;
+    return guardCall(e, [&](esquisse::Engine& eng) -> int {
+        std::string name;
+        bool ok = false;
+        const int source = eng.sheetRasterLink(id, name, ok);
+        if (source < 0) return source;
+        if (name.size() >= static_cast<std::size_t>(capacity)) return ES_ERR_ARGUMENT;
+        std::memcpy(sheet, name.c_str(), name.size() + 1);
+        *readable = ok ? 1 : 0;
+        return source;
+    });
+}
+
+int es_sheet_linkable_layers(const char* dir, es_linkable_layer* out, int capacity) {
+    if (dir == nullptr || out == nullptr || capacity < 0) return ES_ERR_ARGUMENT;
+    try {
+        esquisse::DocState state;
+        if (esquisse::loadDocState(dir, state) != esquisse::DocStatus::Ok) return ES_ERR_IO;
+        int count = 0;
+        int rank = 0;
+        for (const auto& layer : state.layers) {
+            if (layer.isGroup()) continue;
+            ++rank;
+            if (!esquisse::SheetRasterSource::linkable(layer) || count >= capacity) continue;
+            auto& entry = out[count++];
+            entry.id = static_cast<int>(layer.id);
+            entry.rank = rank;
+            std::size_t length = std::min(layer.name.size(), sizeof(entry.name) - 1);
+            // Pas de caractère UTF-8 coupé.
+            while (length > 0 && length < layer.name.size() && (layer.name[length] & 0xC0) == 0x80) --length;
+            std::memcpy(entry.name, layer.name.data(), length);
+            entry.name[length] = '\0';
+        }
+        return count;
+    } catch (const std::bad_alloc&) {
+        return ES_ERR_MEMORY;
+    } catch (...) {
+        return ES_ERR_STATE;
+    }
+}
+
+int es_sheet_dependencies(const char* dir, char* out, int capacity) {
+    if (dir == nullptr || out == nullptr || capacity <= 0) return ES_ERR_ARGUMENT;
+    try {
+        esquisse::DocState state;
+        if (esquisse::loadDocState(dir, state) != esquisse::DocStatus::Ok) return ES_ERR_IO;
+        std::set<std::string> sheets;
+        for (const auto& layer : state.layers) {
+            if (layer.linked_sheet_layer != 0) sheets.insert(layer.linked_sheet_id);
+        }
+        std::string joined;
+        for (const auto& sheet : sheets) {
+            if (!joined.empty()) joined += '\n';
+            joined += sheet;
+        }
+        if (joined.size() >= static_cast<std::size_t>(capacity)) return ES_ERR_LIMIT;
+        std::memcpy(out, joined.c_str(), joined.size() + 1);
+        return static_cast<int>(sheets.size());
+    } catch (const std::bad_alloc&) {
+        return ES_ERR_MEMORY;
+    } catch (...) {
+        return ES_ERR_STATE;
+    }
+}
+
+int es_layer_set_raster_affine(es_engine* e, int id, const float matrix[6]) {
+    return guardCall(e, [&](esquisse::Engine& eng) -> int {
+        if (matrix == nullptr) return ES_ERR_ARGUMENT;
+        std::array<float, 6> values{};
+        std::copy_n(matrix, values.size(), values.begin());
+        return eng.setLayerRasterAffine(id, values);
+    });
+}
+
+int es_layer_get_raster_affine(es_engine* e, int id, float matrix[6]) {
+    return guardCall(e, [&](esquisse::Engine& eng) -> int {
+        if (matrix == nullptr) return ES_ERR_ARGUMENT;
+        std::array<float, 6> values{};
+        const int result = eng.layerRasterAffine(id, values);
+        if (result == ES_OK) std::copy(values.begin(), values.end(), matrix);
+        return result;
+    });
+}
+
+int es_layer_set_visibility(es_engine* e, const uint32_t* ids, const uint8_t* visible, int count) {
+    return guardCall(e, [=](esquisse::Engine& eng) -> int {
+        if (count < 0 || count > 65535 || (count > 0 && (ids == nullptr || visible == nullptr))) {
+            return ES_ERR_ARGUMENT;
+        }
+        std::map<std::uint32_t, bool> values;
+        for (int i = 0; i < count; ++i) {
+            if (ids[i] == 0 || visible[i] > 1 || !values.emplace(ids[i], visible[i] != 0).second) {
+                return ES_ERR_ARGUMENT;
+            }
+        }
+        return eng.setLayerVisibility(values);
+    });
 }
 
 int es_layer_set_props(es_engine* e, int id, float opacity, int blend_mode,
@@ -378,6 +501,35 @@ int es_read_composite_patch(es_engine* e, int x, int y, int w, int h, uint8_t* o
     return guardCall(e, [=](esquisse::Engine& eng) { return eng.readCompositePatch(x, y, w, h, out); });
 }
 
+int es_generate_guided_flats(es_engine* e, int reference_id, const int32_t* marks, int count, int gapPx) {
+    return guardCall(e, [&](esquisse::Engine& eng) -> int {
+        if (marks == nullptr || count <= 0 || count > 255) {
+            return ES_ERR_ARGUMENT;
+        }
+        std::vector<esquisse::FlatSeed> seeds;
+        seeds.reserve(static_cast<std::size_t>(count));
+        std::array<std::uint32_t, 256> palette{};
+        for (int i = 0; i < count; ++i) {
+            if (marks[3 * i] < 0 || marks[3 * i + 1] < 0) {
+                return ES_ERR_ARGUMENT;
+            }
+            const auto label = static_cast<std::uint8_t>(i + 1);
+            seeds.push_back({static_cast<std::uint32_t>(marks[3 * i]),
+                             static_cast<std::uint32_t>(marks[3 * i + 1]), label});
+            palette[label] = static_cast<std::uint32_t>(marks[3 * i + 2]);
+        }
+        constexpr std::size_t workingBytes = 4u * 1024u * 1024u;
+        return eng.generateGuidedFlats(reference_id, seeds, palette, workingBytes, gapPx);
+    });
+}
+
+int es_recolor_flat(es_engine* e, int id, int label, uint32_t from_argb, uint32_t to_argb) {
+    if (label < 1 || label > 255) return ES_ERR_ARGUMENT;
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.recolorFlat(id, static_cast<std::uint8_t>(label), from_argb, to_argb);
+    });
+}
+
 int es_fill(es_engine* e, float cx, float cy, uint32_t argb, float tolerance, int gap_px, int reference_all) {
     return guardCall(e, [=](esquisse::Engine& eng) {
         return eng.fill(cx, cy, argb, tolerance, gap_px, reference_all != 0);
@@ -398,6 +550,20 @@ int es_export_psd(es_engine* e, const char* path) {
 
 int es_export_png(es_engine* e, const char* path, int with_paper) {
     return guardCall(e, [=](esquisse::Engine& eng) { return eng.exportPng(path, with_paper != 0); });
+}
+
+int es_export_png_region_scaled(es_engine* e, const char* path, int left, int top, int right, int bottom,
+                                int output_width, int output_height) {
+    return guardCall(e, [&](esquisse::Engine& eng) -> int {
+        if (output_width <= 0 || output_height <= 0) return ES_ERR_ARGUMENT;
+        return eng.exportPngRegion(path, false, {left, top, right, bottom}, output_width, output_height);
+    });
+}
+
+int es_export_png_region(es_engine* e, const char* path, int left, int top, int right, int bottom) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.exportPngRegion(path, false, {left, top, right, bottom});
+    });
 }
 
 int es_export_jpg(es_engine* e, const char* path, int quality) {
@@ -731,6 +897,34 @@ int es_selection_all(es_engine* e) {
 
 int es_selection_invert(es_engine* e) {
     return guardCall(e, [](esquisse::Engine& eng) { return eng.selectionInvert(); });
+}
+
+int es_selection_save_named(es_engine* e, uint8_t* out, int capacity) {
+    return guardCall(e, [&](esquisse::Engine& eng) -> int {
+        std::vector<std::uint8_t> bytes;
+        const int result = eng.saveNamedSelection(bytes);
+        if (result != ES_OK) {
+            return result;
+        }
+        const int count = static_cast<int>(bytes.size());
+        if (out != nullptr) {
+            if (capacity < count) {
+                return ES_ERR_ARGUMENT;
+            }
+            std::memcpy(out, bytes.data(), bytes.size());
+        }
+        return count;
+    });
+}
+
+int es_selection_restore_named(es_engine* e, const uint8_t* data, int size) {
+    return guardCall(e, [&](esquisse::Engine& eng) -> int {
+        constexpr int maxSelectionBytes = 2 * 1024 * 1024;
+        if (data == nullptr || size <= 0 || size > maxSelectionBytes) {
+            return ES_ERR_ARGUMENT;
+        }
+        return eng.restoreNamedSelection(std::vector<std::uint8_t>(data, data + size));
+    });
 }
 
 int es_selection_clear(es_engine* e) {

@@ -1,0 +1,9 @@
+<resources>
+    <string name="legibility_title">Lesbarkeit</string>
+    <string name="legibility_sample">Vorschau · %1$d kontrastarme Paare</string>
+    <string name="legibility_trial">Farbe testen</string>
+    <string name="legibility_normal">Original</string>
+    <string name="legibility_protanopia">Protanopie</string>
+    <string name="legibility_deuteranopia">Deuteranopie</string>
+    <string name="legibility_tritanopia">Tritanopie</string>
+</resources>

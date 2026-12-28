@@ -326,6 +326,9 @@ bool Engine::needsFinalMode(int activeIdx, bool previewOpacity) const noexcept {
     if (activeIdx < 0) {
         return false;
     }
+    if (layers_[static_cast<std::size_t>(activeIdx)].requiresRasterProjection()) {
+        return true;
+    }
     for (int i = activeIdx + 1; i < static_cast<int>(layers_.size()); ++i) {
         const LayerState& l = layers_[static_cast<std::size_t>(i)];
         if (!layerVisible(l) || effectiveLayerOpacity(l, previewOpacity) <= 0.0f) {
@@ -378,6 +381,7 @@ void Engine::renumberLayers() noexcept {
 }
 
 void Engine::resetDocumentState(bool resetBackend) noexcept {
+    sheetRasterSources_.clear();
     if (resetBackend && transform_.active && backendReady()) {
         backend_->liftedEnd();
     }
@@ -1381,6 +1385,19 @@ void Engine::enforceUndoLimits() {
 }
 
 void Engine::purgeLayerHistory(std::uint32_t layerId) {
+    std::vector<std::uint32_t> dependents;
+    const auto collect = [&](const LayerState& node) {
+        if (node.linked_raster_id == layerId && findLayerIndex(node.id) < 0) dependents.push_back(node.id);
+    };
+    for (const auto* stack : {&undoStack_, &redoStack_}) {
+        for (const auto& entry : *stack) {
+            for (const auto& node : entry.tree.nodes) collect(node);
+            if (entry.layerChange == LayerChange::Insert) collect(entry.layerState);
+        }
+    }
+    std::sort(dependents.begin(), dependents.end());
+    dependents.erase(std::unique(dependents.begin(), dependents.end()), dependents.end());
+    for (const std::uint32_t dependent : dependents) purgeLayerHistory(dependent);
     scrubLayerFromStructureHistory(undoStack_, layerId);
     scrubLayerFromStructureHistory(redoStack_, layerId);
     auto touchesLayer = [layerId](const UndoEntry& e) {
@@ -1740,6 +1757,7 @@ int Engine::tryGpuUndoRedo(bool isUndo) {
     // Échange sur le GPU : après l'échange, l'emplacement garde l'état quitté, qui sert à l'opération inverse.
     for (const auto& snap : entry.tiles) {
         backend_->gpuSwapTile(snap.gpuSlot, keyTx(snap.key), keyTy(snap.key));
+        noteSourceEdit(keyLayerId(snap.key));
         gpuDirtyKeys_.insert(snap.key);
     }
     dstStack.push_back(std::move(entry));
@@ -2002,6 +2020,9 @@ void Engine::syncActiveClipBase(const std::vector<std::uint32_t>* only) {
             if (!wanted(tx, ty)) continue;
             if (base == nullptr) {
                 std::memset(scratchTileA_.data(), 255, kTileBytes);
+            } else if (baseVisible && base->requiresRasterProjection()) {
+                // Base liée ou transformée : ses tuiles brutes sont vides ou mal placées.
+                projectRasterLayerTile(*base, tx, ty, scratchTileA_.data());
             } else {
                 const TileKey baseKey = makeTileKey(static_cast<std::uint16_t>(base->id), tx, ty);
                 if (!baseVisible || tileStore_->state(baseKey) == TileState::Empty) {
@@ -2148,21 +2169,30 @@ void Engine::rebuildComposite(RenderBackend::Composite which) {
         for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
             for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
                 const TileKey k = makeTileKey(lid, tx, ty);
-                if (tileStore_->state(k) == TileState::Empty) {
+                if (!layer.requiresRasterProjection() && tileStore_->state(k) == TileState::Empty) {
                     continue;
                 }
                 const std::uint8_t* clipBasePtr = nullptr;
                 if (isClipped) {
                     const TileKey bk = makeTileKey(baseLid, tx, ty);
-                    if (tileStore_->state(bk) == TileState::Empty) {
+                    const auto& base = layers_[static_cast<std::size_t>(baseIdx)];
+                    if (!base.requiresRasterProjection() && tileStore_->state(bk) == TileState::Empty) {
                         continue;
                     }
-                    tileStore_->read(bk, scratchTileB_.data());
-                    applyLayerMask(bk, scratchTileB_.data());
+                    if (base.requiresRasterProjection()) {
+                        projectRasterLayerTile(base, tx, ty, scratchTileB_.data());
+                    } else {
+                        tileStore_->read(bk, scratchTileB_.data());
+                        applyLayerMask(bk, scratchTileB_.data());
+                    }
                     clipBasePtr = scratchTileB_.data();
                 }
-                tileStore_->read(k, scratchTileA_.data());
-                applyLayerMask(k, scratchTileA_.data());
+                if (layer.requiresRasterProjection()) {
+                    projectRasterLayerTile(layer, tx, ty, scratchTileA_.data());
+                } else {
+                    tileStore_->read(k, scratchTileA_.data());
+                    applyLayerMask(k, scratchTileA_.data());
+                }
                 if (tintRgb != 0u) {
                     applyPremulTint(scratchTileA_.data(), kTileBytes, tintRgb);
                 }
@@ -2386,12 +2416,13 @@ bool Engine::readStrokeTileNow(int tx, int ty, std::uint8_t* out) {
 void Engine::composeFinalTileFromStore(int tx, int ty, int activeIdx, const std::uint8_t* activePreviewTile) {
     groupLayerScratch_.resize(kTileBytes);
     groupClipScratch_.resize(kTileBytes);
-    std::vector<std::uint8_t> active(kTileBytes);
-    if (activePreviewTile != nullptr || !readStrokeTileNow(tx, ty, active.data())) {
+    const bool projected = activeIdx >= 0 && layers_[static_cast<std::size_t>(activeIdx)].requiresRasterProjection();
+    std::vector<std::uint8_t> active(projected ? 0u : kTileBytes);
+    if (!projected && (activePreviewTile != nullptr || !readStrokeTileNow(tx, ty, active.data()))) {
         composeActiveTileWithWet(tx, ty, activePreviewTile, active.data());
     }
     composeTileRowsWithScratch(tx, ty, 0, static_cast<int>(kTileHeight), groupLayerScratch_.data(), true,
-                               scratchTileA_, scratchTileB_, 0, -1, activeIdx, active.data(), true);
+                               scratchTileA_, scratchTileB_, 0, -1, activeIdx, projected ? nullptr : active.data(), true);
     backend_->finalTileBegin(tx, ty);
     backend_->finalTileApply(groupLayerScratch_.data(), 1.0f, BlendMode::Normal, nullptr);
     backend_->finalTileEnd();
@@ -2408,7 +2439,7 @@ void Engine::updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTi
     if (activeIdx < 0) {
         return;
     }
-    if (hasVisibleAdjustAbove(activeIdx)) {
+    if (layers_[static_cast<std::size_t>(activeIdx)].requiresRasterProjection() || hasVisibleAdjustAbove(activeIdx)) {
         composeFinalTileFromStore(tx, ty, activeIdx, activePreviewTile);
         return;
     }
@@ -2441,7 +2472,7 @@ void Engine::updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTi
         if (!shouldComposeLayer(layer.id, tintRgb, animationOpacity)) continue;
         const std::uint16_t lid = static_cast<std::uint16_t>(layer.id);
         const TileKey k = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
-        if (tileStore_->state(k) == TileState::Empty) {
+        if (!layer.requiresRasterProjection() && tileStore_->state(k) == TileState::Empty) {
             continue;
         }
         const std::uint8_t* clipBasePtr = nullptr;
@@ -2462,16 +2493,24 @@ void Engine::updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTi
                     clipBasePtr = scratchTileB_.data();
                 }
             } else {
-                if (tileStore_->state(baseKey) == TileState::Empty) {
+                if (!baseLayer.requiresRasterProjection() && tileStore_->state(baseKey) == TileState::Empty) {
                     continue;
                 }
-                tileStore_->read(baseKey, scratchTileB_.data());
-                applyLayerMask(baseKey, scratchTileB_.data());
+                if (baseLayer.requiresRasterProjection()) {
+                    projectRasterLayerTile(baseLayer, tx, ty, scratchTileB_.data());
+                } else {
+                    tileStore_->read(baseKey, scratchTileB_.data());
+                    applyLayerMask(baseKey, scratchTileB_.data());
+                }
                 clipBasePtr = scratchTileB_.data();
             }
         }
-        tileStore_->read(k, scratchTileA_.data());
-        applyLayerMask(k, scratchTileA_.data());
+        if (layer.requiresRasterProjection()) {
+            projectRasterLayerTile(layer, tx, ty, scratchTileA_.data());
+        } else {
+            tileStore_->read(k, scratchTileA_.data());
+            applyLayerMask(k, scratchTileA_.data());
+        }
         if (tintRgb != 0u) applyPremulTint(scratchTileA_.data(), kTileBytes, tintRgb);
         backend_->finalTileApply(scratchTileA_.data(), layerOp * animationOpacity,
                                  toBlendMode(layer.blend_mode), clipBasePtr);
@@ -2726,7 +2765,17 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
         ~Refresh() { e->refreshEditTarget(); }
     } refresh{this};
     switch (op.op) {
-    case LayerOpKind::Add: {
+    case LayerOpKind::Add:
+    case LayerOpKind::AddRasterLink:
+    case LayerOpKind::AddSheetRasterLink: {
+        const bool linked = op.op == LayerOpKind::AddRasterLink;
+        if (linked) {
+            const int sourceIndex = findLayerIndex(op.parentId);
+            if (sourceIndex < 0) return ES_ERR_ARGUMENT;
+            const auto& source = layers_[static_cast<std::size_t>(sourceIndex)];
+            if (source.kind != kNodeLayer || source.linked_raster_id != 0 || source.linked_sheet_layer != 0 ||
+                source.has_text || source.has_adjust || source.has_vector) return ES_ERR_ARGUMENT;
+        }
         const int rootCount = static_cast<int>(childIndices(0).size());
         if (op.index < 0 || op.index > rootCount) {
             return ES_ERR_ARGUMENT;
@@ -2736,6 +2785,12 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
         }
         LayerState ls;
         ls.id = op.layerId;
+        ls.linked_raster_id = linked ? op.parentId : 0u;
+        if (op.op == LayerOpKind::AddSheetRasterLink) {
+            if (!validLinkedSheetId(op.name) || op.parentId == 0 || op.parentId > 0xFFFFu) return ES_ERR_ARGUMENT;
+            ls.linked_sheet_id = op.name;
+            ls.linked_sheet_layer = op.parentId;
+        }
         ls.order = op.index;
         ls.opacity = 1.0f;
         ls.blend_mode = ES_BLEND_NORMAL;
@@ -2745,6 +2800,15 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
         layers_.insert(layers_.begin() + flatPositionForChild(0, op.index), ls);
         renumberLayers();
         nextLayerId_ = std::max(nextLayerId_, op.layerId + 1u);
+        if (op.op != LayerOpKind::Add) {
+            // Annulable : sinon annuler la création de la source laisserait un lien sans calque.
+            UndoEntry entry;
+            entry.layerChange = LayerChange::Remove;
+            entry.layerState.id = op.layerId;
+            undoStack_.push_back(std::move(entry));
+            redoStack_.clear();
+            enforceUndoLimits();
+        }
         if (updateBackend && backendReady()) {
             syncBackendLayersAndComposites();
         }
@@ -2806,6 +2870,71 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
         }
         return ES_OK;
     }
+    case LayerOpKind::RecolorFlat:
+        return applyFlatRecolor(op, updateBackend);
+    case LayerOpKind::DetachSheetRasterLink:
+        return applySheetRasterDetach(op, updateBackend);
+    case LayerOpKind::DetachRasterLink: {
+        const int index = findLayerIndex(op.layerId);
+        if (index < 0 || !tileStore_) return ES_ERR_ARGUMENT;
+        auto& layer = layers_[static_cast<std::size_t>(index)];
+        if (layer.linked_raster_id == 0) return ES_ERR_ARGUMENT;
+        const auto sourceId = static_cast<std::uint16_t>(layer.linked_raster_id);
+        const int sourceIndex = findLayerIndex(sourceId);
+        if (sourceIndex < 0) return ES_ERR_ARGUMENT;
+        const auto& original = layers_[static_cast<std::size_t>(sourceIndex)];
+        const bool bakeSource = original.has_raster_affine || hasActiveMask(original);
+        for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
+            for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
+                const auto source = makeTileKey(sourceId, tx, ty);
+                const auto destination = makeTileKey(static_cast<std::uint16_t>(layer.id), tx, ty);
+                if (bakeSource) {
+                    if (original.has_raster_affine) {
+                        projectRasterLayerTile(original, tx, ty, scratchTileA_.data());
+                    } else {
+                        if (!tileStore_->read(source, scratchTileA_.data())) return ES_ERR_IO;
+                        applyLayerMask(source, scratchTileA_.data());
+                    }
+                    tileStore_->write(destination, scratchTileA_.data());
+                } else {
+                    if (tileStore_->state(source) == TileState::Empty &&
+                        tileStore_->state(destination) == TileState::Empty) continue;
+                    if (!tileStore_->shareSnapshot(source, destination)) return ES_ERR_IO;
+                }
+                dirtyKeys_.insert(destination);
+            }
+        }
+        layer.linked_raster_id = 0;
+        if (updateBackend && backendReady()) {
+            if (layer.id == activeLayerId_) uploadActiveLayerToBackend(true);
+            syncBackendLayersAndComposites();
+        }
+        return ES_OK;
+    }
+    case LayerOpKind::SetRasterAffine: {
+        const int index = findLayerIndex(op.layerId);
+        if (index < 0) return ES_ERR_ARGUMENT;
+        auto& layer = layers_[static_cast<std::size_t>(index)];
+        if (layer.kind != kNodeLayer || layer.has_text || layer.has_adjust || layer.has_vector ||
+            !isUsableAffine(affineFromFloats(op.rasterAffine.data()))) {
+            return ES_ERR_ARGUMENT;
+        }
+        layer.raster_affine = op.rasterAffine;
+        layer.has_raster_affine = !affineFromFloats(op.rasterAffine.data()).isIdentity();
+        if (updateBackend && backendReady()) syncBackendLayersAndComposites();
+        return ES_OK;
+    }
+    case LayerOpKind::SetVisibility:
+        for (auto& layer : layers_) {
+            const auto saved = op.visibility.find(layer.id);
+            if (saved != op.visibility.end()) {
+                layer.visible = saved->second;
+            }
+        }
+        if (updateBackend && backendReady()) {
+            syncBackendLayersAndComposites();
+        }
+        return ES_OK;
     case LayerOpKind::SetProps: {
         const int idx = findLayerIndex(op.layerId);
         if (idx < 0) {
@@ -2912,6 +3041,64 @@ int Engine::addLayer(int index) {
     return static_cast<int>(newId);
 }
 
+int Engine::linkedRasterSource(int id) const {
+    if (!docOpen_) return ES_ERR_STATE;
+    const int index = id > 0 ? findLayerIndex(static_cast<std::uint32_t>(id)) : -1;
+    return index < 0 ? ES_ERR_ARGUMENT :
+        static_cast<int>(layers_[static_cast<std::size_t>(index)].linked_raster_id);
+}
+
+int Engine::addLinkedRasterLayer(int sourceId, int index) {
+    if (!docOpen_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) return ES_ERR_STATE;
+    const int sourceIndex = sourceId > 0 ? findLayerIndex(static_cast<std::uint32_t>(sourceId)) : -1;
+    if (sourceIndex < 0 || index < 0 || index > static_cast<int>(childIndices(0).size())) {
+        return ES_ERR_ARGUMENT;
+    }
+    const auto& source = layers_[static_cast<std::size_t>(sourceIndex)];
+    if (source.kind != kNodeLayer || source.has_text || source.has_adjust || source.has_vector || source.linked_sheet_layer != 0) {
+        return ES_ERR_ARGUMENT;
+    }
+    if (pixelLayerCount() >= static_cast<int>(limits_.max_layers)) return ES_ERR_LIMIT;
+    if (nextLayerId_ > 0xFFFFu) return ES_ERR_MEMORY;
+    flushAndCollectReadbacks();
+
+    LayerOpPayload op{};
+    op.op = LayerOpKind::AddRasterLink;
+    op.layerId = nextLayerId_;
+    op.parentId = source.linked_raster_id != 0 ? source.linked_raster_id : source.id;
+    op.index = index;
+    std::uint64_t seq = 0;
+    const int journalResult = appendJournal(RecordType::LAYER_OP, encodeLayerOp(op), &seq);
+    if (journalResult != ES_OK) return journalResult;
+    const int rc = applyLayerOp(op, true);
+    if (rc != ES_OK) return rc;
+    lastCompletedSeq_ = seq;
+    return static_cast<int>(op.layerId);
+}
+
+int Engine::detachLinkedRasterLayer(int id) {
+    if (!docOpen_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) return ES_ERR_STATE;
+    const int index = id > 0 ? findLayerIndex(static_cast<std::uint32_t>(id)) : -1;
+    if (index >= 0 && layers_[index].linked_sheet_layer != 0) {
+        return detachSheetRasterLink(static_cast<std::uint32_t>(id));
+    }
+    const int source = linkedRasterSource(id);
+    if (source <= 0) return ES_ERR_ARGUMENT;
+    const int sourceIndex = findLayerIndex(static_cast<std::uint32_t>(source));
+    if (sourceIndex < 0) return ES_ERR_ARGUMENT;
+
+    flushAndCollectReadbacks();
+    LayerOpPayload op{};
+    op.op = LayerOpKind::DetachRasterLink;
+    op.layerId = static_cast<std::uint32_t>(id);
+    std::uint64_t seq = 0;
+    const int journalResult = appendJournal(RecordType::LAYER_OP, encodeLayerOp(op), &seq);
+    if (journalResult != ES_OK) return journalResult;
+    const int rc = applyLayerOp(op, true);
+    if (rc == ES_OK) lastCompletedSeq_ = seq;
+    return rc;
+}
+
 int Engine::removeLayer(int id) {
     if (!docOpen_) {
         return ES_ERR_STATE;
@@ -2926,6 +3113,12 @@ int Engine::removeLayer(int id) {
         return ES_ERR_ARGUMENT;
     }
     if (pixelLayerCount() <= 1) {
+        return ES_ERR_STATE;
+    }
+
+    if (std::any_of(layers_.begin(), layers_.end(), [id](const LayerState& layer) {
+            return layer.linked_raster_id == static_cast<std::uint32_t>(id);
+        })) {
         return ES_ERR_STATE;
     }
 
@@ -3020,6 +3213,67 @@ int Engine::setActiveLayer(int id) {
     }
     lastCompletedSeq_ = seq;
     return ES_OK;
+}
+
+int Engine::layerRasterAffine(int id, std::array<float, 6>& matrix) const {
+    if (!docOpen_) return ES_ERR_STATE;
+    const int index = id > 0 ? findLayerIndex(static_cast<std::uint32_t>(id)) : -1;
+    if (index < 0) return ES_ERR_ARGUMENT;
+    const auto& layer = layers_[static_cast<std::size_t>(index)];
+    if (layer.kind != kNodeLayer || layer.has_text || layer.has_adjust || layer.has_vector) {
+        return ES_ERR_ARGUMENT;
+    }
+    matrix = layer.raster_affine;
+    return ES_OK;
+}
+
+int Engine::setLayerRasterAffine(int id, const std::array<float, 6>& matrix) {
+    if (!docOpen_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) return ES_ERR_STATE;
+    std::array<float, 6> current{};
+    const int rc = layerRasterAffine(id, current);
+    if (rc != ES_OK) return rc;
+    if (!isUsableAffine(affineFromFloats(matrix.data()))) return ES_ERR_ARGUMENT;
+    if (current == matrix) return ES_OK;
+
+    flushAndCollectReadbacks();
+    LayerOpPayload op{};
+    op.op = LayerOpKind::SetRasterAffine;
+    op.layerId = static_cast<std::uint32_t>(id);
+    op.rasterAffine = matrix;
+    std::uint64_t seq = 0;
+    const int journalResult = appendJournal(RecordType::LAYER_OP, encodeLayerOp(op), &seq);
+    if (journalResult != ES_OK) return journalResult;
+    const int applied = applyLayerOp(op, true);
+    if (applied == ES_OK) lastCompletedSeq_ = seq;
+    return applied;
+}
+
+int Engine::setLayerVisibility(const std::map<std::uint32_t, bool>& visibility) {
+    if (!docOpen_ || strokeActive_ || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    LayerOpPayload op{};
+    op.op = LayerOpKind::SetVisibility;
+    for (const auto& layer : layers_) {
+        const auto saved = visibility.find(layer.id);
+        if (saved != visibility.end() && layer.visible != saved->second) {
+            op.visibility.emplace(layer.id, saved->second);
+        }
+    }
+    if (op.visibility.empty()) {
+        return ES_OK;
+    }
+    flushAndCollectReadbacks();
+    std::uint64_t seq = 0;
+    const int journalResult = appendJournal(RecordType::LAYER_OP, encodeLayerOp(op), &seq);
+    if (journalResult != ES_OK) {
+        return journalResult;
+    }
+    const int result = applyLayerOp(op, true);
+    if (result == ES_OK) {
+        lastCompletedSeq_ = seq;
+    }
+    return result;
 }
 
 int Engine::setLayerProps(int id, float opacity, int blendMode, bool visible, bool alphaLock, bool clip) {
@@ -3200,7 +3454,8 @@ int Engine::layerThumbnail(int id, int maxSide, std::uint8_t* out, int* outW, in
     if (nodeIdx < 0) {
         return ES_ERR_ARGUMENT;
     }
-    const bool isGroup = layers_[static_cast<std::size_t>(nodeIdx)].isGroup();
+    const auto& node = layers_[static_cast<std::size_t>(nodeIdx)];
+    const bool isGroup = node.isGroup();
 
     if (backendReady() && !readbackQueue_.empty()) {
         flushAndCollectReadbacks();
@@ -3249,6 +3504,9 @@ int Engine::layerThumbnail(int id, int maxSide, std::uint8_t* out, int* outW, in
                 if (!isEmpty) {
                     composeGroupContent(job, nodeIdx, scratchTileA_.data());
                 }
+            } else if (node.requiresRasterProjection()) {
+                projectRasterLayerTile(node, tx, ty, scratchTileA_.data());
+                isEmpty = false;
             } else if (!isEmpty) {
                 tileStore_->read(k, scratchTileA_.data());
                 applyLayerMask(k, scratchTileA_.data());
@@ -3419,6 +3677,11 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
         }
     }
 
+    const int projectedLayer = findLayerIndex(activeLayerId_);
+    if (projectedLayer >= 0 && layers_[static_cast<std::size_t>(projectedLayer)].requiresRasterProjection()) {
+        return ES_ERR_UNSUPPORTED;
+    }
+
     const bool isDirect = (brush == ES_BRUSH_SMUDGE);
     const bool maskStroke = editingMask();
     if (maskStroke && isDirect) {
@@ -3584,6 +3847,9 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
         strokeMeta_ = StrokeInputMeta{};   // sans chaîne : STROKE_BEGIN d'avant l'évolution 20
     }
     payload.inputSourceFlags = strokeMeta_.flags;
+    if (isDirect && std::isfinite(wetPickup) && wetPickup > 0.f) {
+        payload.smudgeStrength = std::min(wetPickup, 1.f);
+    }
 
     const int jrc = appendJournal(RecordType::STROKE_BEGIN, encodeStrokeBegin(payload));
     if (jrc != ES_OK) {
@@ -3621,6 +3887,7 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     strokeReadsTexture_ = false;
     strokeDepositsMoisture_ = wetStroke;
     strokeParams_ = bp;
+    strokeSmudgeStrength_ = payload.smudgeStrength;
     strokeColor_ = color;
     strokeOpacity_ = opacity;
     strokeSeed_ = seed;
@@ -3696,6 +3963,7 @@ bool Engine::tryApplyQuickShape() {
     payload.targetMask = strokeTargetMask_;
     payload.tileableMode = static_cast<std::uint8_t>(tileableMode_);
     payload.wetPickup = strokeDepositsMoisture_ ? 1.0f : 0.0f;
+    payload.smudgeStrength = strokeSmudgeStrength_;
     payload.timestampMs = strokeFirstRaw_.tMs;
     payload.wetSampleX = strokeWetSampleX_;
     payload.wetSampleY = strokeWetSampleY_;
@@ -3757,7 +4025,7 @@ void Engine::renderQuickShapeSamples(const std::vector<BrushSample>& gen) {
     if (!fullDabs.empty()) {
         if (strokeIsDirect_) {
             ensureSelectionTilesForDabs(fullDabs.data(), static_cast<int>(fullDabs.size()));
-            backend_->stampDirect(fullDabs.data(), static_cast<int>(fullDabs.size()), DirectParams{0.6f});
+            backend_->stampDirect(fullDabs.data(), static_cast<int>(fullDabs.size()), DirectParams{strokeSmudgeStrength_});
             directStampedCount_ = fullDabs.size();
             const CanvasRect addedRect = computeDabBounds(fullDabs.data(), static_cast<int>(fullDabs.size()));
             strokeBounds_ = addedRect;
@@ -3902,7 +4170,7 @@ int Engine::addStrokeSamples(const es_raw_sample* samples, int n) {
         if (!scratchCommitted_.empty()) {
             if (strokeIsDirect_) {
                 ensureSelectionTilesForDabs(scratchCommitted_.data(), static_cast<int>(scratchCommitted_.size()));
-                backend_->stampDirect(scratchCommitted_.data(), static_cast<int>(scratchCommitted_.size()), DirectParams{0.6f});
+                backend_->stampDirect(scratchCommitted_.data(), static_cast<int>(scratchCommitted_.size()), DirectParams{strokeSmudgeStrength_});
                 directStampedCount_ += scratchCommitted_.size();
                 const CanvasRect addedRect = computeDabBounds(scratchCommitted_.data(), static_cast<int>(scratchCommitted_.size()));
                 strokeBounds_ = unionRect(strokeBounds_, addedRect);
@@ -4096,6 +4364,7 @@ int Engine::endStroke() {
     }
 
     input_.end();
+    noteSourceEdit(strokeLayerId_);
 
     // Forme éditée : la forme finale (après édition et contrainte) est ce qui est journalisé, pour un rejeu exact.
     if (strokeQuickShapeApplied_ && !strokeEditedShapeSamples_.empty()) {
@@ -4120,6 +4389,7 @@ int Engine::endStroke() {
         payload.targetMask = strokeTargetMask_;
         payload.tileableMode = static_cast<std::uint8_t>(tileableMode_);
         payload.wetPickup = strokeDepositsMoisture_ ? 1.0f : 0.0f;
+        payload.smudgeStrength = strokeSmudgeStrength_;
         payload.timestampMs = strokeFirstRaw_.tMs;
         payload.wetSampleX = strokeWetSampleX_;
         payload.wetSampleY = strokeWetSampleY_;
@@ -4225,7 +4495,7 @@ int Engine::endStroke() {
             if (scratchEndAllDabs_.size() > directStampedCount_) {
                 backend_->stampDirect(scratchEndAllDabs_.data() + directStampedCount_,
                                       static_cast<int>(scratchEndAllDabs_.size() - directStampedCount_),
-                                      DirectParams{0.6f});
+                                      DirectParams{strokeSmudgeStrength_});
             }
         } else {
             restoreActiveTilesInRect(strokeBounds_);
@@ -4241,7 +4511,7 @@ int Engine::endStroke() {
                     branchDabs.push_back(transformDabForBranch(d, strokeSymmetry_, b));
                 }
                 backend_->beginStroke(style);
-                backend_->stampDirect(branchDabs.data(), static_cast<int>(branchDabs.size()), DirectParams{0.6f});
+                backend_->stampDirect(branchDabs.data(), static_cast<int>(branchDabs.size()), DirectParams{strokeSmudgeStrength_});
             }
         }
     } else {
@@ -4513,6 +4783,7 @@ int Engine::applyUndoRedo(bool isUndo) {
     std::vector<std::uint8_t> restoredPixels;
     for (const auto& snap : entry.tiles) {
         const std::uint16_t lid = keyLayerId(snap.key);
+        noteSourceEdit(lid);
         const std::uint16_t tx = keyTx(snap.key);
         const std::uint16_t ty = keyTy(snap.key);
         const int layerIdx = findLayerIndex(lid);
@@ -4572,7 +4843,8 @@ int Engine::applyUndoRedo(bool isUndo) {
         }
     }
 
-    if (entry.layerChange == LayerChange::Remove) {
+    // Les autres calques ont pu être supprimés depuis : le dernier calque de pixels reste.
+    if (entry.layerChange == LayerChange::Remove && pixelLayerCount() > 1) {
         const int rIdx = findLayerIndex(changedLayerId);
         if (rIdx < 0) {
             recomputeUndoRamBytes();
@@ -4666,7 +4938,12 @@ int Engine::applyUndoRedo(bool isUndo) {
         }
     }
 
-    dstStack.push_back(std::move(inverse));
+    // Retrait d'un calque devenu le dernier : rien n'a changé, il n'y a rien à rétablir.
+    const bool keptLastLayer = entry.layerChange == LayerChange::Remove && inverse.layerChange == LayerChange::None &&
+                               inverse.tiles.empty() && inverse.maskProps.empty();
+    if (!keptLastLayer) {
+        dstStack.push_back(std::move(inverse));
+    }
     enforceUndoLimits();
     return 1;
 }
@@ -4842,7 +5119,7 @@ int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::v
         } else if (beginData.preset == ES_BRUSH_SMUDGE) {
             if (sym.mode == ES_SYM_NONE) {
                 backend_->beginStroke(style);
-                backend_->stampDirect(allDabs.data(), static_cast<int>(allDabs.size()), DirectParams{0.6f});
+                backend_->stampDirect(allDabs.data(), static_cast<int>(allDabs.size()), DirectParams{beginData.smudgeStrength});
             } else {
                 const int branches = symmetryBranchCount(sym);
                 std::vector<Dab> branchDabs;
@@ -4853,7 +5130,7 @@ int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::v
                         branchDabs.push_back(transformDabForBranch(d, sym, b));
                     }
                     backend_->beginStroke(style);
-                    backend_->stampDirect(branchDabs.data(), static_cast<int>(branchDabs.size()), DirectParams{0.6f});
+                    backend_->stampDirect(branchDabs.data(), static_cast<int>(branchDabs.size()), DirectParams{beginData.smudgeStrength});
                 }
             }
         } else {
@@ -5334,7 +5611,7 @@ int Engine::replaySingleRecord(const JournalRecord& rec, bool& inStroke,
         }
         discardOpenStroke();
         flushAndCollectReadbacks();
-        const int rc = replayImportRecord(imp);
+        const int rc = replayImportRecord(imp, rec.seq);
         if (rc != ES_OK) {
             return rc;
         }
@@ -5783,6 +6060,11 @@ void Engine::renderFull(const float viewCanvasToScreen[9]) {
 
     collectFrameReadbacks();
     flushPendingWetDabs();
+    if (linkedDisplayStale_ && !strokeActive_ && !transform_.active) {
+        flushAndCollectReadbacks();
+        syncBackendLayersAndComposites();
+        linkedDisplayStale_ = false;
+    }
     if (finalMode_ && !finalDirtyRect_.empty()) {
         updateFinalTilesForRect(finalDirtyRect_);
         finalDirtyRect_ = CanvasRect{};

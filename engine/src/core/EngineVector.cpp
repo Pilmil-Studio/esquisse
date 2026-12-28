@@ -934,14 +934,19 @@ int Engine::exportSvg(const char* path, int flags) {
             };
         } else if (!layer.isGroup()) {
             const auto jit = journalPathsByLayer.find(layer.id);
-            if (!maskedRaster && vectorizeJournal && taintedLayers.count(layer.id) == 0u &&
+            if (!maskedRaster && !layer.requiresRasterProjection() && vectorizeJournal &&
+                taintedLayers.count(layer.id) == 0u &&
                 jit != journalPathsByLayer.end() && !jit->second.empty() &&
                 pathsCoverLayerPixels(layer.id, jit->second)) {
                 node.hasJournalPaths = true;
                 node.journalPaths = jit->second;
             } else if (embedRaster) {
                 const std::uint16_t lid = static_cast<std::uint16_t>(layer.id);
-                node.fetchRasterPng = [this, lid](formats::SvgRasterImage& outImg) -> bool {
+                const auto projection = exportProjection(&layer);
+                // Le SVG n'a pas d'écrêtage : le repli PNG le cuit dans les pixels, comme l'ORA.
+                int baseIdx = findClipBaseIndex(static_cast<int>(&layer - layers_.data()));
+                const LayerState* base = baseIdx < 0 ? nullptr : &layers_[static_cast<std::size_t>(baseIdx)];
+                node.fetchRasterPng = [this, lid, projection, base, baseIdx](formats::SvgRasterImage& outImg) -> bool {
                     int minTx = static_cast<int>(tilesX_), maxTx = -1;
                     int minTy = static_cast<int>(tilesY_), maxTy = -1;
                     for (int ty = 0; ty < static_cast<int>(tilesY_); ++ty) {
@@ -953,6 +958,12 @@ int Engine::exportSvg(const char* path, int flags) {
                             }
                         }
                     }
+                    if (projection) {
+                        minTx = 0;
+                        minTy = 0;
+                        maxTx = static_cast<int>(tilesX_) - 1;
+                        maxTy = static_cast<int>(tilesY_) - 1;
+                    }
                     if (maxTx < minTx || maxTy < minTy) return false;
                     const int ox = minTx * kTile;
                     const int oy = minTy * kTile;
@@ -963,27 +974,67 @@ int Engine::exportSvg(const char* path, int flags) {
                     formats::PngStreamWriter writer;
                     if (!writer.begin(w, h, mem, true).ok) return false;
                     std::vector<std::uint8_t> row(static_cast<std::size_t>(w) * 4u);
-                    std::vector<std::uint8_t> tile(kTileBytes);
+                    // Une rangée de tuiles préparée à la fois : projeter ou décompresser par ligne coûterait 256 fois plus.
+                    const int columns = maxTx - minTx + 1;
+                    std::vector<std::uint8_t> band(static_cast<std::size_t>(columns) * kTileBytes);
+                    std::vector<std::uint8_t> clipTile(base != nullptr ? kTileBytes : 0u);
+                    int bandTy = -1;
+                    const auto readTile = [this](const LayerState* node, std::uint16_t id, int tx, int ty,
+                                                 const std::function<void(int, int, std::uint8_t*)>& project,
+                                                 std::uint8_t* out) {
+                        if (project) {
+                            project(tx, ty, out);
+                            return;
+                        }
+                        const TileKey key = makeTileKey(id, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
+                        if ((node != nullptr && !node->visible) || tileStore_->state(key) == TileState::Empty) {
+                            std::memset(out, 0, kTileBytes);
+                            return;
+                        }
+                        tileStore_->read(key, out);
+                        applyLayerMask(key, out);
+                    };
+                    // Base groupe isolé : sa forme est le contenu composé du sous-arbre, comme à l'écran.
+                    std::function<void(int, int, std::uint8_t*)> baseProjection = exportProjection(base);
+                    std::vector<std::uint8_t> groupLayer, groupClip;
+                    if (base != nullptr && base->isGroup()) {
+                        groupLayer.resize(kTileBytes);
+                        groupClip.resize(kTileBytes);
+                        baseProjection = [&](int tx, int ty, std::uint8_t* out) {
+                            ComposeJob job{tx, ty, 0, kTileBytes, 0, static_cast<int>(layers_.size()), false,
+                                           groupLayer.data(), groupClip.data(), false};
+                            composeGroupContent(job, baseIdx, out);
+                        };
+                    }
                     for (int y = 0; y < h; ++y) {
                         const int ty = (oy + y) / kTile;
                         const int ly = (oy + y) % kTile;
+                        if (ty != bandTy) {
+                            bandTy = ty;
+                            for (int tx = minTx; tx <= maxTx; ++tx) {
+                                std::uint8_t* out = band.data() + static_cast<std::size_t>(tx - minTx) * kTileBytes;
+                                readTile(nullptr, lid, tx, ty, projection, out);
+                                if (base == nullptr) continue;
+                                readTile(base, static_cast<std::uint16_t>(base->id), tx, ty,
+                                         base->visible ? baseProjection : std::function<void(int, int, std::uint8_t*)>{},
+                                         clipTile.data());
+                                for (std::size_t i = 0; i < kTileBytes; i += 4u) {
+                                    for (std::size_t c = 0; c < 4u; ++c) {
+                                        out[i + c] = pixel_math::mul255(out[i + c], clipTile[i + 3u]);
+                                    }
+                                }
+                            }
+                        }
                         for (int tx = minTx; tx <= maxTx; ++tx) {
-                            const TileKey key = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
                             const int copyX0 = std::max(0, tx * kTile - ox);
                             const int copyW = std::min(kTile, w - copyX0);
                             if (copyW <= 0) continue;
-                            if (tileStore_->state(key) == TileState::Empty) {
-                                std::memset(row.data() + static_cast<std::size_t>(copyX0) * 4u, 0,
-                                            static_cast<std::size_t>(copyW) * 4u);
-                            } else {
-                                tileStore_->read(key, tile.data());
-                                applyLayerMask(key, tile.data());
-                                const std::uint8_t* srcRow = tile.data() + static_cast<std::size_t>(ly) * static_cast<std::size_t>(kTile) * 4u;
-                                std::uint8_t* dstRow = row.data() + static_cast<std::size_t>(copyX0) * 4u;
-                                for (int i = 0; i < copyW; ++i) {
-                                    formats::premulToStraight(srcRow + static_cast<std::size_t>(i) * 4u,
-                                                              dstRow + static_cast<std::size_t>(i) * 4u);
-                                }
+                            const std::uint8_t* srcRow = band.data() + static_cast<std::size_t>(tx - minTx) * kTileBytes +
+                                                         static_cast<std::size_t>(ly) * static_cast<std::size_t>(kTile) * 4u;
+                            std::uint8_t* dstRow = row.data() + static_cast<std::size_t>(copyX0) * 4u;
+                            for (int i = 0; i < copyW; ++i) {
+                                formats::premulToStraight(srcRow + static_cast<std::size_t>(i) * 4u,
+                                                          dstRow + static_cast<std::size_t>(i) * 4u);
                             }
                         }
                         if (!writer.writeRow(row.data()).ok) return false;

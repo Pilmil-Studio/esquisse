@@ -144,6 +144,15 @@ struct WetTileEntry {
     bool operator!=(const WetTileEntry& other) const { return !(*this == other); }
 };
 
+inline bool validLinkedSheetId(const std::string& id) noexcept {
+    if (id.empty() || id.size() > 128) return false;
+    for (const char c : id) {
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+              (c >= '0' && c <= '9') || c == '_' || c == '-')) return false;
+    }
+    return true;
+}
+
 /// État persisté d'un nœud (calque ou groupe) dans `state.bin`. Liste plate du bas vers le haut ; le sous-arbre
 /// d'un groupe est contigu et commence au groupe lui-même.
 struct LayerState {
@@ -168,6 +177,14 @@ struct LayerState {
     // Version 7 (évolution 21) : calques vectoriels natifs éditables.
     bool has_vector = false;
     VectorLayerData vector_data{};
+    std::array<float, 6> raster_affine{1.f, 0.f, 0.f, 1.f, 0.f, 0.f};
+    bool has_raster_affine = false;
+    std::uint32_t linked_raster_id = 0;
+    std::uint64_t flat_index_seq = 0;
+    std::string linked_sheet_id;
+    std::uint32_t linked_sheet_layer = 0;
+
+    bool requiresRasterProjection() const noexcept { return has_raster_affine || linked_raster_id != 0 || linked_sheet_layer != 0; }
 
     bool isGroup() const noexcept { return kind == kNodeGroup; }
     bool isVector() const noexcept { return kind == kNodeVector; }
@@ -190,7 +207,12 @@ struct LayerState {
                has_text == other.has_text &&
                text == other.text &&
                has_vector == other.has_vector &&
-               (!has_vector || vector_data == other.vector_data);
+               (!has_vector || vector_data == other.vector_data) &&
+               linked_raster_id == other.linked_raster_id &&
+               flat_index_seq == other.flat_index_seq &&
+               linked_sheet_id == other.linked_sheet_id && linked_sheet_layer == other.linked_sheet_layer &&
+               has_raster_affine == other.has_raster_affine &&
+               (!has_raster_affine || raster_affine == other.raster_affine);
     }
     bool operator!=(const LayerState& other) const { return !(*this == other); }
 };
@@ -288,6 +310,12 @@ inline constexpr std::uint8_t kDocStateVersionWithVector = 7;
 // `provenance.active` ; les versions 1 à 7 restent lues et réécrites telles quelles.
 inline constexpr std::uint8_t kDocStateVersionWithProvenance = 8;
 inline constexpr std::size_t kMaxProvenanceBlockBytes = 64u * 1024u;
+// Versions 9 à 12 (atelier avancé) : contenu de la version 8, bloc de provenance compris (longueur 0 sans chaîne),
+// plus les champs de calque désignés par leur nom.
+inline constexpr std::uint8_t kDocStateVersionWithRasterAffine = 9;
+inline constexpr std::uint8_t kDocStateVersionWithRasterLinks = 10;
+inline constexpr std::uint8_t kDocStateVersionWithFlatIndices = 11;
+inline constexpr std::uint8_t kDocStateVersionWithSheetLinks = 12;
 inline constexpr std::size_t kMaxPersistedWetTiles = 512;
 inline constexpr const char* kStateFileName = "state.bin";
 inline constexpr const char* kStateTmpFileName = "state.tmp";
@@ -301,7 +329,7 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state);
 /// `maxVersion` plafonne les versions acceptées (tests de compatibilité : lecteur antérieur à la version 4).
 /// En version 4+, un arbre invalide est réparé (voir repairLayerTree), jamais refusé.
 DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocState& out,
-                              std::uint8_t maxVersion = kDocStateVersionWithProvenance);
+                              std::uint8_t maxVersion = kDocStateVersionWithSheetLinks);
 
 /// Sérialise / désérialise et persiste atomiquement `wet_tiles.bin` (borné à `kMaxPersistedWetTiles`).
 std::vector<std::uint8_t> serializeWetTiles(const std::vector<WetTileEntry>& tiles);

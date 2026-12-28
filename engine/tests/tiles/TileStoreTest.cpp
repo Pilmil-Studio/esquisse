@@ -11,6 +11,8 @@
 
 #include <gtest/gtest.h>
 
+#include "../doc/test_temp_dir.hpp"
+#include "doc/tile_pack.hpp"
 #include "lz4/lz4.h"
 #include "tiles/ColdStorage.hpp"
 #include "tiles/CompressedArena.hpp"
@@ -235,6 +237,29 @@ TEST(CompressedArenaTest, CompressionClassesReuseAndRatios) {
     arena.release(reused);
     arena.release(noiseBlk);
     EXPECT_EQ(arena.usedBytes(), 0u);
+}
+
+TEST(TileStoreTest, SharesColdSnapshotAndRewritesIndependently) {
+    esquisse::test::TempDir dir;
+    TilePack cold;
+    ASSERT_EQ(cold.open(dir.file("shared.pack")), DocStatus::Ok);
+    TileStore store(4, 1024 * 1024, &cold);
+    const auto source = makeTileKey(1, 0, 0);
+    const auto copy = makeTileKey(2, 0, 0);
+    const auto first = makeNoiseTile(41);
+    const auto second = makeNoiseTile(52);
+    store.write(source, first.data());
+    ASSERT_TRUE(store.shareSnapshot(source, copy));
+    EXPECT_EQ(store.state(source), TileState::Cold);
+    EXPECT_EQ(store.state(copy), TileState::Cold);
+
+    store.write(source, second.data());
+    store.trim(2);
+    std::vector<std::uint8_t> pixels(kTileBytes);
+    ASSERT_TRUE(store.read(copy, pixels.data()));
+    EXPECT_EQ(pixels, first);
+    ASSERT_TRUE(store.read(source, pixels.data()));
+    EXPECT_EQ(pixels, second);
 }
 
 TEST(TileStoreTest, ExactRoundTripAllTileKinds) {

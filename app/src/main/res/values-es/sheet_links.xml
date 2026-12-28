@@ -1,0 +1,16 @@
+<resources>
+    <string name="sheet_link_action">Vincular</string>
+    <string name="sheet_link_pick_sheet">Hoja</string>
+    <string name="sheet_link_pick_layer">Capa</string>
+    <string name="sheet_link_no_sheet">Este cuaderno no tiene otras hojas.</string>
+    <string name="sheet_link_no_layer">Esta hoja no tiene capas que se puedan vincular.</string>
+    <string name="sheet_link_back">Atrás</string>
+    <string name="sheet_link_label">Vinculada · %1$s</string>
+    <string name="sheet_link_missing">Falta el origen</string>
+    <string name="sheet_link_detach">Desvincular</string>
+    <string name="sheet_link_added">Capa vinculada añadida</string>
+    <string name="sheet_link_detached">Capa desvinculada</string>
+    <string name="sheet_link_delete_refused">Hoja usada por una capa vinculada: %1$s</string>
+    <string name="journal_error_linked">Desvincula las capas antes de exportar.</string>
+    <string name="msg_layer_projected">Capa vinculada o transformada: desvincúlela o restablezca la transformación para editarla.</string>
+</resources>

@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -53,6 +54,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun AnimationStrip(
     anim: AnimationController,
+    changeTick: () -> Int,
     onExportGif: () -> Unit,
     onExportMp4: () -> Unit,
     onClose: () -> Unit,
@@ -65,10 +67,15 @@ fun AnimationStrip(
         onDispose { anim.isPlaying = false }
     }
 
+    LaunchedEffect(anim, changeTick) {
+        snapshotFlow(changeTick).collect { anim.invalidateCache() }
+    }
+
     val frameIds = frames.map { it.id }
     val holds = frameIds.map(anim::holdForFrame)
     LaunchedEffect(anim.isPlaying, anim.fps, frameIds, holds) {
         if (!anim.isPlaying || frames.size <= 1) {
+            anim.invalidateCache()
             previewBmp = null
             return@LaunchedEffect
         }
@@ -189,6 +196,18 @@ fun AnimationStrip(
                     ) { anim.isPlaying = !anim.isPlaying }
                 }
                 AtelierChip(stringResource(R.string.anim_add_frame), false) { anim.isPlaying = false; anim.addFrame() }
+                if (frames.getOrNull(anim.currentIndex)?.isGroup == false) {
+                    AtelierChip(stringResource(R.string.anim_link_frame), false) {
+                        anim.isPlaying = false
+                        anim.addFrame(linked = true)
+                    }
+                }
+                if (anim.currentFrameLinked) {
+                    AtelierChip(stringResource(R.string.anim_detach_frame), false) {
+                        anim.isPlaying = false
+                        anim.detachCurrentFrame()
+                    }
+                }
                 if (frames.size > 1) {
                     AtelierChip(stringResource(R.string.anim_del_frame), false) { anim.isPlaying = false; anim.deleteCurrentFrame() }
                 }

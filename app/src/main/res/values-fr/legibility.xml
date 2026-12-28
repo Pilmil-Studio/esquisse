@@ -1,0 +1,9 @@
+<resources>
+    <string name="legibility_title">Lisibilité</string>
+    <string name="legibility_sample">Estimation sur vignette · %1$d paires peu contrastées</string>
+    <string name="legibility_trial">Tester une couleur</string>
+    <string name="legibility_normal">Original</string>
+    <string name="legibility_protanopia">Protanopie</string>
+    <string name="legibility_deuteranopia">Deutéranopie</string>
+    <string name="legibility_tritanopia">Tritanopie</string>
+</resources>

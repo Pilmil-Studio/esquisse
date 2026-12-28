@@ -1,0 +1,4 @@
+<resources>
+    <string name="anim_link_frame">フレームをリンク</string>
+    <string name="anim_detach_frame">リンク解除</string>
+</resources>

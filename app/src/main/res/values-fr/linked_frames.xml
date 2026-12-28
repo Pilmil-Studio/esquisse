@@ -1,0 +1,4 @@
+<resources>
+    <string name="anim_link_frame">Lier image</string>
+    <string name="anim_detach_frame">Détacher</string>
+</resources>
