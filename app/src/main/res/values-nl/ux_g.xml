@@ -1,5 +1,5 @@
 <resources>
-    <string name="ux_g_entry_title">Indelingstest (prototype)</string>
+    <string name="ux_g_entry_title">Alternatieve indeling</string>
     <string name="ux_g_entry_desc">Favorietenbalk en een vastgezet paneel. Standaard uit, om te vergelijken met de huidige interface.</string>
     <string name="ux_g_panel_brushes">Penselen</string>
     <string name="ux_g_panel_color">Kleur</string>

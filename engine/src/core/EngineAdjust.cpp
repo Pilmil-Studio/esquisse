@@ -218,6 +218,9 @@ int Engine::adjustPreview(const es_adjust_v2* adj) {
         layers_[static_cast<std::size_t>(idx)].kind == ES_NODE_ADJUSTMENT) {
         return ES_ERR_STATE;
     }
+    if (isVectorLayer(activeLayerId_)) {
+        return ES_ERR_UNSUPPORTED;
+    }
     flushAndCollectReadbacks();
     adjustPreview_ = *adj;
     adjustPreviewActive_ = true;
@@ -287,6 +290,9 @@ int Engine::adjustV2Commit(const es_adjust_v2* adj) {
     if (idx < 0 || layers_[static_cast<std::size_t>(idx)].isGroup() ||
         layers_[static_cast<std::size_t>(idx)].kind == ES_NODE_ADJUSTMENT) {
         return ES_ERR_STATE;
+    }
+    if (isVectorLayer(activeLayerId_)) {
+        return ES_ERR_UNSUPPORTED;
     }
     if (isAdjustV2Identity(*adj)) {
         return ES_OK;

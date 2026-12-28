@@ -152,6 +152,12 @@ fun UserGuideDialog(
                                 }
                                 HorizontalDivider(color = EsquisseColors.StudioBorder)
                             }
+                            Text(
+                                text = stringResource(R.string.guide_manual_url_note),
+                                color = EsquisseColors.StudioMutedLight,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
                             if (onAbout != null) {
                                 TextButton(onClick = onAbout) {
                                     Text(stringResource(R.string.about_button), color = EsquisseColors.StudioAccent)
@@ -195,6 +201,14 @@ private fun GesturesAndShapesTopic() {
         }
     }
     GuideInstructions(R.string.guide_gestures_list)
+    HorizontalDivider(color = EsquisseColors.StudioBorder)
+    Text(
+        text = stringResource(R.string.ux_plaisir_shortcuts_title),
+        color = EsquisseColors.StudioAccent,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
+    GuideInstructions(R.string.ux_plaisir_shortcuts_body)
 }
 
 private sealed class GuideShape {

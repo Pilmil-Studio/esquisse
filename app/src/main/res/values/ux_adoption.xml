@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="demo_carnet_title">First notebook</string>
+    <string name="demo_feuillet_title">Sample sheet</string>
+    <string name="demo_layer_colors">Colors</string>
+    <string name="demo_layer_sketch">Sketch</string>
+    <string name="demo_layer_ink">Ink</string>
+    <string name="external_import_title">Imported image</string>
+    <string name="about_copy_diagnostics">Copy technical info</string>
+    <string name="about_diagnostics_copied">Technical info copied</string>
+</resources>

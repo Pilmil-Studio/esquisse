@@ -1,5 +1,5 @@
 <resources>
-    <string name="ux_g_entry_title">Essai de disposition (prototype)</string>
+    <string name="ux_g_entry_title">Disposition alternative</string>
     <string name="ux_g_entry_desc">Bande de favoris et un panneau épinglé. Éteint par défaut, pour comparer avec l\'interface actuelle.</string>
     <string name="ux_g_panel_brushes">Brosses</string>
     <string name="ux_g_panel_color">Couleur</string>

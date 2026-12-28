@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="demo_carnet_title">Buku catatan pertama</string>
+    <string name="demo_feuillet_title">Lembar contoh</string>
+    <string name="demo_layer_colors">Warna</string>
+    <string name="demo_layer_sketch">Sketsa</string>
+    <string name="demo_layer_ink">Tinta</string>
+    <string name="external_import_title">Gambar impor</string>
+    <string name="about_copy_diagnostics">Salin info teknis</string>
+    <string name="about_diagnostics_copied">Info teknis disalin</string>
+</resources>

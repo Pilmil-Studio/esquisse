@@ -1085,5 +1085,116 @@ TEST(InputStageTest, ArcLengthSmoothReducesSlowJitterWithoutRoundingCorners) {
     EXPECT_LT(minDistanceToPolyline(180.0f, 20.0f, cornerOut), 2.0f);
 }
 
+TEST(InputStageTest, PreviewMatchesLiveTailAtZeroAdvanceAndPreservesPredictedLead) {
+    const InputProfile profile = InputProfile::fromStabilization(0.5f);
+    InputStage stage;
+    const double dt = 1000.0 / 120.0;
+    stage.begin(makeRaw(20.0f, 100.0f, 0.0), profile, kIdentityView, kSmT510DpPerPx);
+    std::vector<StrokeSample> realOut;
+    RawSample lastRaw = makeRaw(20.0f, 100.0f, 0.0);
+    for (int i = 1; i <= 30; ++i) {
+        lastRaw = makeRaw(20.0f + static_cast<float>(i) * 8.0f, 100.0f, static_cast<double>(i) * dt);
+        stage.add(lastRaw, realOut);
+    }
+
+    float esx = 0.0f, esy = 0.0f;
+    stage.lastEmittedScreen(esx, esy);
+    const float dead = stage.stillRadiusPx();
+    const float d = std::hypot(lastRaw.sx - esx, lastRaw.sy - esy);
+    ASSERT_GT(d, dead);
+    const float tailX = esx + (lastRaw.sx - esx) * ((d - dead) / d);
+
+    // 1. Point prédit à avance nulle (lastRaw + epsilon) : doit coïncider avec la queue vive sans recul.
+    const RawSample zeroLead = makeRaw(lastRaw.sx + 0.05f, lastRaw.sy, lastRaw.tMs + 1.0);
+    std::vector<StrokeSample> previewZero;
+    stage.preview(&zeroLead, 1, previewZero);
+    ASSERT_EQ(previewZero.size(), 1u);
+    EXPECT_NEAR(previewZero[0].x, tailX, 0.1f);
+    EXPECT_GE(previewZero[0].x, esx);
+
+    // 2. Point prédit +20 px en avant : toute l'avance est restituée (plus mangée par le filtre 1€).
+    const RawSample lead20 = makeRaw(lastRaw.sx + 20.0f, lastRaw.sy, lastRaw.tMs + 16.0);
+    std::vector<StrokeSample> previewLead;
+    stage.preview(&lead20, 1, previewLead);
+    ASSERT_EQ(previewLead.size(), 1u);
+    EXPECT_NEAR(previewLead[0].x, tailX + 20.0f, 0.25f);
+
+    // 3. Respect d'une règle horizontale en y = 100.
+    InputStage::ShapeGuide ruler;
+    ruler.type = 1;
+    ruler.cx = 0.0f;
+    ruler.cy = 100.0f;
+    ruler.angleDeg = 0.0f;
+    ruler.snap = true;
+    stage.setShapeGuide(ruler);
+    const RawSample offRuler = makeRaw(lastRaw.sx + 20.0f, 130.0f, lastRaw.tMs + 16.0);
+    std::vector<StrokeSample> previewRuler;
+    stage.preview(&offRuler, 1, previewRuler);
+    ASSERT_EQ(previewRuler.size(), 1u);
+    EXPECT_NEAR(previewRuler[0].y, 100.0f, 0.01f);
+
+    // 4. Aucune mutation du trait réel.
+    stage.setShapeGuide(InputStage::ShapeGuide{});
+    std::vector<StrokeSample> realAfter;
+    const RawSample next = makeRaw(lastRaw.sx + 8.0f, 100.0f, lastRaw.tMs + dt);
+    InputStage clean = stage;
+    clean.add(next, realAfter);
+    stage.preview(&lead20, 1, previewLead);
+    std::vector<StrokeSample> actualAfter;
+    stage.add(next, actualAfter);
+    ASSERT_EQ(actualAfter.size(), realAfter.size());
+    for (std::size_t i = 0; i < actualAfter.size(); ++i) {
+        EXPECT_FLOAT_EQ(actualAfter[i].x, realAfter[i].x);
+        EXPECT_FLOAT_EQ(actualAfter[i].y, realAfter[i].y);
+    }
+    stage.end();
+}
+
+TEST(InputStageTest, ChordCornerDetectionWorksAt240HzWithoutTremorFalsePositives) {
+    const double dt = 1000.0 / 240.0;
+    const float pxPerDp = 1.5f;
+    const InputProfile profile = InputProfile::fromStabilization(0.5f);
+
+    // Angle droit à 100 dp/s à 240 Hz (segments bruts de 0,42 dp << cornerMinSegmentDp = 3 dp).
+    InputStage corner;
+    const float speedPxPerS = 100.0f * pxPerDp;
+    const float vx = 60.0f * pxPerDp;
+    const float vy = 10.0f * pxPerDp;
+    corner.begin(makeRaw(10.0f * pxPerDp, vy, 0.0), profile, kIdentityView, pxPerDp);
+    std::vector<StrokeSample> out;
+    double t = dt;
+    for (int i = 1; i <= 120; ++i, t += dt) {
+        const float x = 10.0f * pxPerDp + speedPxPerS * static_cast<float>(i * dt * 0.001);
+        corner.add(makeRaw(x, vy, t), out);
+    }
+    for (int i = 1; i <= 120; ++i, t += dt) {
+        const float y = vy + speedPxPerS * static_cast<float>(i * dt * 0.001);
+        corner.add(makeRaw(vx, y, t), out);
+    }
+    corner.flushPending(out);
+    corner.end();
+    EXPECT_LT(minDistanceToPolyline(vx, vy, out) / pxPerDp, 1.5f);
+
+    // Diagonale lente tremblée à 240 Hz : aucun faux coin qui injecterait le bruit brut.
+    InputStage tremor;
+    tremor.begin(makeRaw(20.0f, 20.0f, 0.0), profile, kIdentityView, pxPerDp);
+    std::vector<StrokeSample> tOut;
+    double maxPerp = 0.0;
+    for (int i = 1; i <= 360; ++i) {
+        const double tMs = i * dt;
+        const float s = 0.45f * std::sin(2.0f * 3.14159265f * 8.0f * static_cast<float>(tMs * 0.001));
+        const float bx = 20.0f + 45.0f * static_cast<float>(tMs * 0.001);
+        const float by = 20.0f + 45.0f * static_cast<float>(tMs * 0.001);
+        tremor.add(makeRaw(bx - s * 0.7071f, by + s * 0.7071f, tMs), tOut);
+    }
+    tremor.end();
+    ASSERT_GT(tOut.size(), 15u);
+    for (std::size_t i = tOut.size() / 4u; i < tOut.size(); ++i) {
+        const double perp = std::fabs((tOut[i].y - tOut[i].x)) * 0.70710678;
+        maxPerp = std::max(maxPerp, perp);
+    }
+    EXPECT_LT(maxPerp, 0.25);
+}
+
 } // namespace
 } // namespace esquisse
