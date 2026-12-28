@@ -10,4 +10,6 @@
     <string name="brush_pack_export">Paket exportieren</string>
     <string name="brush_pack_exported">Pinselpaket exportiert</string>
     <string name="brush_pack_failed">Pinselpaket nicht exportiert</string>
+    <string name="journal_error_font">Eine Schrift einer Textebene fehlt in diesem Blatt</string>
+    <string name="brush_pack_missing_tip">Spitze fehlt, Paket nicht exportiert: %1$s</string>
 </resources>

@@ -10,4 +10,6 @@
     <string name="brush_pack_export">Експортувати пакет</string>
     <string name="brush_pack_exported">Пакет пензлів експортовано</string>
     <string name="brush_pack_failed">Не вдалося експортувати пакет</string>
+    <string name="journal_error_font">У цьому аркуші бракує шрифту текстового шару</string>
+    <string name="brush_pack_missing_tip">Немає наконечника, пакет не експортовано: %1$s</string>
 </resources>

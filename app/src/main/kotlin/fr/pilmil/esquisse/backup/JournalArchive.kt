@@ -52,6 +52,9 @@ class JournalArchiveException(
         /** Le dessin de départ n'est pas dans le journal (feuillet issu d'un ORA / PSD). */
         BASE_NOT_IN_JOURNAL,
         LINKED_LAYERS,
+
+        /** Un calque texte attend une police absente du feuillet : l'archive le restaurerait vide. */
+        MISSING_FONT,
         TOO_LARGE,
         UNSUPPORTED_VERSION,
         CORRUPTED,
@@ -129,6 +132,8 @@ data class JournalManifest(
     val steps: Int,
     val createdAtMs: Long = 0L,
     val formatVersion: Int = JournalArchiveFormat.FORMAT_VERSION,
+    /** Polices que l'archive doit contenir ; vide pour un dessin sans texte et pour les archives d'avant. */
+    val fonts: List<String> = emptyList(),
 ) {
     fun toJson(): String = SimpleJson.formatObject(
         linkedMapOf<String, Any?>(
@@ -137,7 +142,7 @@ data class JournalManifest(
             "canvas" to linkedMapOf<String, Any?>("width" to canvasWidth, "height" to canvasHeight),
             "steps" to steps,
             "createdAtMs" to createdAtMs,
-        ),
+        ).apply { if (fonts.isNotEmpty()) put("fonts", fonts) },
     )
 
     companion object {
@@ -164,11 +169,20 @@ data class JournalManifest(
             }
             val steps = intOf(root["steps"]) ?: throw corrupted("Nombre d'étapes invalide")
             if (steps < 0 || steps > JournalArchiveFormat.MAX_STEPS) throw corrupted("Nombre d'étapes hors limites")
-            if (steps == 0) {
+            val fonts = when (val raw = root["fonts"]) {
+                null -> emptyList()
+                is List<*> -> raw.map { entry ->
+                    (entry as? String)?.takeIf(JournalArchiveFormat::isFontPath) ?: throw corrupted("Police annoncée invalide")
+                }
+                else -> throw corrupted("Liste des polices invalide")
+            }
+            if (fonts.size > JournalArchiveFormat.MAX_FONTS) throw corrupted("Trop de polices annoncées")
+            // Le moteur ne compte pas les calques texte comme des étapes : un dessin fait de texte seul en a zéro.
+            if (steps == 0 && fonts.isEmpty()) {
                 throw JournalArchiveException(JournalArchiveException.Reason.EMPTY, "Archive sans étape")
             }
             val created = (root["createdAtMs"] as? Number)?.toLong() ?: 0L
-            return JournalManifest(w, h, steps, created, version)
+            return JournalManifest(w, h, steps, created, version, fonts)
         }
 
         private fun intOf(v: Any?): Int? = when (v) {
@@ -402,7 +416,7 @@ object JournalArchiveWriter {
         } catch (e: IOException) {
             throw JournalArchiveException(JournalArchiveException.Reason.IO, "Lecture du journal impossible", e)
         }
-        if (scan.steps <= 0 || scan.cleanEnd <= 0L) {
+        if ((scan.steps <= 0 && scan.fontPaths.isEmpty()) || scan.cleanEnd <= 0L) {
             throw JournalArchiveException(JournalArchiveException.Reason.EMPTY, "Aucune étape à archiver")
         }
         if (scan.cleanEnd > JournalArchiveFormat.MAX_JOURNAL_BYTES) {
@@ -413,8 +427,10 @@ object JournalArchiveWriter {
             val indices = "$path.indices"
             listOf(path, indices).filter { it == path || File(feuilletDir, it).isFile }
         }
-        // Une police absente du feuillet laisse déjà son calque vide ici : l'export n'est pas bloqué pour autant.
-        val fonts = scan.fontPaths.sorted().map { it to File(feuilletDir, it) }.filter { it.second.isFile }
+        val fonts = scan.fontPaths.sorted().map { it to File(feuilletDir, it) }
+        fonts.firstOrNull { !it.second.isFile }?.let { (path, _) ->
+            throw JournalArchiveException(JournalArchiveException.Reason.MISSING_FONT, "Police absente : $path")
+        }
         if (fonts.any { it.second.length() > JournalArchiveFormat.MAX_FONT_BYTES }) {
             throw JournalArchiveException(JournalArchiveException.Reason.TOO_LARGE, "Police trop grosse")
         }
@@ -439,7 +455,7 @@ object JournalArchiveWriter {
             throw JournalArchiveException(JournalArchiveException.Reason.TOO_LARGE, "Archive trop volumineuse")
         }
 
-        val manifest = JournalManifest(canvasWidth, canvasHeight, scan.steps, nowMs)
+        val manifest = JournalManifest(canvasWidth, canvasHeight, scan.steps, nowMs, fonts = fonts.map { it.first })
         val metaJson = SimpleJson.formatObject(
             linkedMapOf<String, Any?>(
                 "title" to meta.title,
@@ -550,8 +566,10 @@ class JournalArchiveReader(
             val entry = zip.nextEntry ?: break
             val name = entry.name
             if (entry.isDirectory) {
-                if (name == "${JournalArchiveFormat.ASSETS_DIR}/" || name == "${JournalArchiveFormat.FONTS_DIR}/") continue
-                throw corrupted("Entrée non autorisée")
+                val known = name == "${JournalArchiveFormat.ASSETS_DIR}/" || name == "${JournalArchiveFormat.FONTS_DIR}/"
+                // Des données sous un nom de dossier seraient décompressées hors de tout quota au passage à la suite.
+                if (!known || !seen.add(name) || zip.read() >= 0) throw corrupted("Entrée non autorisée")
+                continue
             }
             if (!JournalArchiveFormat.isValidEntryName(name)) {
                 throw corrupted("Entrée non autorisée : ${name.take(80)}")
@@ -611,7 +629,7 @@ class JournalArchiveReader(
         if (scan.validEnd != journalFile.length() || scan.cleanEnd != scan.validEnd) {
             throw corrupted("Journal tronqué ou corrompu")
         }
-        if (scan.steps <= 0) {
+        if (scan.steps <= 0 && scan.fontPaths.isEmpty()) {
             throw JournalArchiveException(JournalArchiveException.Reason.EMPTY, "Archive sans étape")
         }
         if (scan.steps != manifest.steps) throw corrupted("Nombre d'étapes incohérent")
@@ -621,6 +639,11 @@ class JournalArchiveReader(
             if (JournalArchiveFormat.isAssetPath(path) && !hasPngSignature(asset)) throw corrupted("Image importée invalide : $path")
         }
 
+        if (manifest.fonts.isNotEmpty()) {
+            if (manifest.fonts.toSet() != scan.fontPaths) throw corrupted("Polices annoncées incohérentes")
+            manifest.fonts.firstOrNull { !File(staging, it).isFile }?.let { throw corrupted("Police absente : $it") }
+        }
+        // Sans annonce (archive d'avant), une police absente laisse son calque vide, comme à l'époque.
         val fonts = scan.fontPaths.filter { File(staging, it).isFile }
         // `stb_truetype` ne vérifie pas les bornes : une police venue d'ailleurs passe le même contrôle qu'à l'import.
         for (path in fonts) {

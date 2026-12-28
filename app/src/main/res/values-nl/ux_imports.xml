@@ -10,4 +10,6 @@
     <string name="brush_pack_export">Pakket exporteren</string>
     <string name="brush_pack_exported">Kwastenpakket geëxporteerd</string>
     <string name="brush_pack_failed">Pakket exporteren mislukt</string>
+    <string name="journal_error_font">Een lettertype van een tekstlaag ontbreekt in dit blad</string>
+    <string name="brush_pack_missing_tip">Punt ontbreekt, pakket niet geëxporteerd: %1$s</string>
 </resources>

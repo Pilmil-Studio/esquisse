@@ -5,6 +5,7 @@ import fr.pilmil.esquisse.engine.BrushTipBitmap
 import fr.pilmil.esquisse.library.SimpleJson
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -75,7 +76,9 @@ object BrushPack {
         val files = ArrayList<Pair<String, ByteArray>>()
         val entries = brushes.mapIndexed { index, brush ->
             val map = checkNotNull(SimpleJson.parseObjectOrNull(CustomBrushStore.encodeEsqBrush(brush))).toMutableMap()
-            brush.adjustment.dynamics?.bitmapTipId?.let(tips::load)?.let { tip ->
+            val tipId = brush.adjustment.dynamics?.bitmapTipId ?: -1
+            if (tipId >= 0) {
+                val tip = checkNotNull(tips.load(tipId)) { "Pointe introuvable : ${brush.name}" }
                 val name = "tips/$index.tip"
                 files += name to BrushTipStore.encode(tip)
                 map[TIP_KEY] = name
@@ -113,7 +116,8 @@ object BrushPack {
         val brush = CustomBrushStore.decodeEsqBrush(SimpleJson.formatObject(map)) ?: return null
         // Un identifiant de pointe n'a de sens que sur l'appareil qui l'a écrit.
         val dynamics = brush.adjustment.dynamics?.copy(bitmapTipId = -1)
-        val local = brush.copy(adjustment = brush.adjustment.copy(dynamics = dynamics))
+        // L'identifiant du fichier est ignoré : deux entrées pareilles seraient supprimées ensemble.
+        val local = brush.copy(id = UUID.randomUUID().toString(), adjustment = brush.adjustment.copy(dynamics = dynamics))
         val name = map[TIP_KEY] ?: return BrushCandidate(local, null)
         val tip = files[name]?.let { BrushTipStore.decode(-1, it) } ?: return null
         return BrushCandidate(local, tip)

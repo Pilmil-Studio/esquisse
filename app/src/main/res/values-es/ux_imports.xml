@@ -10,4 +10,6 @@
     <string name="brush_pack_export">Exportar paquete</string>
     <string name="brush_pack_exported">Paquete de pinceles exportado</string>
     <string name="brush_pack_failed">No se pudo exportar el paquete</string>
+    <string name="journal_error_font">Falta en esta hoja la fuente de una capa de texto</string>
+    <string name="brush_pack_missing_tip">Falta una punta, paquete no exportado: %1$s</string>
 </resources>

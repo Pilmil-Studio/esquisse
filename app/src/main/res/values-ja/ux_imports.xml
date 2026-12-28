@@ -10,4 +10,6 @@
     <string name="brush_pack_export">パックを書き出す</string>
     <string name="brush_pack_exported">ブラシパックを書き出しました</string>
     <string name="brush_pack_failed">パックを書き出せませんでした</string>
+    <string name="journal_error_font">このシートのテキストレイヤーのフォントがありません</string>
+    <string name="brush_pack_missing_tip">先端が見つからないため書き出しできません: %1$s</string>
 </resources>

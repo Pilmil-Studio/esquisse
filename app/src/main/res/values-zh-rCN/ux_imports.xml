@@ -10,4 +10,6 @@
     <string name="brush_pack_export">导出笔刷包</string>
     <string name="brush_pack_exported">笔刷包已导出</string>
     <string name="brush_pack_failed">无法导出笔刷包</string>
+    <string name="journal_error_font">此页缺少某个文字图层的字体</string>
+    <string name="brush_pack_missing_tip">笔尖缺失，笔刷包未导出：%1$s</string>
 </resources>

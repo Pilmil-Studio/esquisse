@@ -10,4 +10,6 @@
     <string name="brush_pack_export">Exporter un pack</string>
     <string name="brush_pack_exported">Pack de brosses exporté</string>
     <string name="brush_pack_failed">Export du pack impossible</string>
+    <string name="journal_error_font">Une police d’un calque texte manque dans ce feuillet</string>
+    <string name="brush_pack_missing_tip">Pointe introuvable, pack non exporté : %1$s</string>
 </resources>

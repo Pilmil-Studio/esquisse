@@ -164,5 +164,15 @@ TEST(TextSpacingTest, StateVersionThirteenOnlyWithSpacing) {
     }
 }
 
+TEST(TextSpacingTest, StateRefusesSpacingTheJournalWouldRefuse) {
+    for (const bool inHistory : {false, true}) {
+        for (const float bad : {3.0f, -0.5f}) {
+            const std::vector<std::uint8_t> bytes = serializeDocState(textState(bad, inHistory));
+            DocState back;
+            EXPECT_EQ(deserializeDocState(bytes.data(), bytes.size(), back), DocStatus::Corrupted);
+        }
+    }
+}
+
 }  // namespace
 }  // namespace esquisse::test

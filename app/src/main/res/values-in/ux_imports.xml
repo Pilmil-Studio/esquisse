@@ -10,4 +10,6 @@
     <string name="brush_pack_export">Ekspor paket</string>
     <string name="brush_pack_exported">Paket kuas diekspor</string>
     <string name="brush_pack_failed">Ekspor paket gagal</string>
+    <string name="journal_error_font">Font pada lapisan teks tidak ada di lembar ini</string>
+    <string name="brush_pack_missing_tip">Ujung kuas hilang, paket tidak diekspor: %1$s</string>
 </resources>

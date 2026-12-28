@@ -10,4 +10,6 @@
     <string name="brush_pack_export">Export pack</string>
     <string name="brush_pack_exported">Brush pack exported</string>
     <string name="brush_pack_failed">Brush pack export failed</string>
+    <string name="journal_error_font">A font used by a text layer is missing from this sheet</string>
+    <string name="brush_pack_missing_tip">Missing tip, pack not exported: %1$s</string>
 </resources>

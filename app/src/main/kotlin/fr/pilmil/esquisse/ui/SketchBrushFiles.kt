@@ -143,8 +143,15 @@ internal fun rememberSketchBrushFiles(
                 candidates = candidates,
                 room = candidates.size,
             ) { chosen ->
-                pendingPack = chosen.map { it.brush }
-                exportPackLauncher.launch("brosses${BrushPack.EXTENSION}")
+                // Une brosse qui a perdu sa pointe reviendrait différente : le pack n'est pas écrit.
+                val incomplete = chosen.filter { it.tip == null && (it.brush.adjustment.dynamics?.bitmapTipId ?: -1) >= 0 }
+                if (incomplete.isEmpty()) {
+                    pendingPack = chosen.map { it.brush }
+                    exportPackLauncher.launch("brosses${BrushPack.EXTENSION}")
+                } else {
+                    val names = incomplete.joinToString(", ") { it.brush.name }
+                    feedback.show(context.getString(R.string.brush_pack_missing_tip, names), FeedbackKind.WARNING)
+                }
             }
         }
     }

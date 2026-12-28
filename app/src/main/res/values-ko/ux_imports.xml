@@ -10,4 +10,6 @@
     <string name="brush_pack_export">팩 내보내기</string>
     <string name="brush_pack_exported">브러시 팩을 내보냈습니다</string>
     <string name="brush_pack_failed">팩을 내보내지 못했습니다</string>
+    <string name="journal_error_font">이 시트에 텍스트 레이어의 글꼴이 없습니다</string>
+    <string name="brush_pack_missing_tip">브러시 팁이 없어 팩을 내보내지 않았습니다: %1$s</string>
 </resources>

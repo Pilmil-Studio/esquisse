@@ -10,4 +10,6 @@
     <string name="brush_pack_export">Esporta pacchetto</string>
     <string name="brush_pack_exported">Pacchetto di pennelli esportato</string>
     <string name="brush_pack_failed">Esportazione del pacchetto non riuscita</string>
+    <string name="journal_error_font">In questo foglio manca il font di un livello di testo</string>
+    <string name="brush_pack_missing_tip">Punta mancante, pacchetto non esportato: %1$s</string>
 </resources>

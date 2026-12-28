@@ -10,4 +10,6 @@
     <string name="brush_pack_export">Eksportuj pakiet</string>
     <string name="brush_pack_exported">Pakiet pędzli wyeksportowany</string>
     <string name="brush_pack_failed">Nie udało się wyeksportować pakietu</string>
+    <string name="journal_error_font">W tym arkuszu brakuje czcionki warstwy tekstu</string>
+    <string name="brush_pack_missing_tip">Brak końcówki, pakiet niewyeksportowany: %1$s</string>
 </resources>

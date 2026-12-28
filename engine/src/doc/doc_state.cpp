@@ -1,5 +1,7 @@
 #include "doc/doc_state.hpp"
 
+#include "core/RecordCodec.hpp"
+
 #include "doc/crc32.hpp"
 #include "doc/posix_io.hpp"
 #include "esquisse_engine.h"
@@ -60,6 +62,11 @@ bool usesExtendedFields(const DocState& state) noexcept {
     return std::any_of(state.layers.begin(), state.layers.end(), [](const LayerState& l) {
         return l.has_adjust || l.has_text;
     });
+}
+
+// Mêmes bornes que le journal (RecordCodec) : NaN est refusé aussi.
+bool validLetterSpacing(float v) noexcept {
+    return v >= kMinLetterSpacing && v <= kMaxLetterSpacing;
 }
 
 bool usesTextSpacing(const DocState& state) noexcept {
@@ -644,7 +651,7 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
                     return DocStatus::Corrupted;
                 }
                 if (version >= kDocStateVersionWithTextSpacing &&
-                    (!cursor.readF32Le(layer.text.letter_spacing) || !std::isfinite(layer.text.letter_spacing))) {
+                    (!cursor.readF32Le(layer.text.letter_spacing) || !validLetterSpacing(layer.text.letter_spacing))) {
                     return DocStatus::Corrupted;
                 }
             }
@@ -853,7 +860,7 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
                             return DocStatus::Corrupted;
                         }
                         if (version >= kDocStateVersionWithTextSpacing &&
-                            (!cursor.readF32Le(tm.letter_spacing) || !std::isfinite(tm.letter_spacing))) {
+                            (!cursor.readF32Le(tm.letter_spacing) || !validLetterSpacing(tm.letter_spacing))) {
                             return DocStatus::Corrupted;
                         }
                     }

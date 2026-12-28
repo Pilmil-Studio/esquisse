@@ -79,6 +79,27 @@ class BrushPackTest {
     }
 
     @Test
+    fun entriesSharingAnIdBecomeDistinctBrushes() {
+        val entry = """{"version":1,"id":"meme","nom":"A","base":0}"""
+        val json = """{"format":"esquisse-brush-pack","version":1,"brosses":[$entry,$entry]}"""
+        val result = BrushInstaller.install(checkNotNull(BrushPack.decode(zip("pack.json" to json.toByteArray()))), tips, store)
+
+        assertEquals(2, result.added.map { it.id }.toSet().size)
+        assertEquals(1, store.delete(result.added[0].id).size)
+    }
+
+    @Test
+    fun aDeeplyNestedManifestIsRefusedWithoutCrashing() {
+        val json = """{"a":""" + "[".repeat(60_000)
+        assertNull(BrushPack.decode(zip("pack.json" to json.toByteArray())))
+    }
+
+    @Test(expected = IllegalStateException::class)
+    fun aBrushWhoseTipIsGoneIsNotExportedWithoutIt() {
+        BrushPack.encode(listOf(brush("Encre", tipId = 7)), tips)
+    }
+
+    @Test
     fun aFullLibraryKeepsNoOrphanTip() {
         store.saveAll(List(CustomBrushStore.MAX_CUSTOM_BRUSHES - 1) { brush("vieille$it") })
         val source = BrushTipStore(File(folder.root, "source"))
