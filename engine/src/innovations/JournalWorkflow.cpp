@@ -1,5 +1,7 @@
 #include "innovations/JournalWorkflow.hpp"
 
+#include "core/RecordCodec.hpp"
+
 #include <algorithm>
 #include <cstring>
 #include <unordered_set>
@@ -89,10 +91,10 @@ LivingStrokeEditResult JournalLivingOps::removeStepBySeq(const std::vector<Journ
             continue;
         }
         if (skipping) {
-            if (rec.type == RecordType::STROKE_END || rec.type == RecordType::STROKE_CANCEL) {
-                skipping = false;
-            }
-            continue;
+            if (rec.type == RecordType::STROKE_SAMPLES) continue;
+            skipping = false;
+            if (rec.type == RecordType::STROKE_END || rec.type == RecordType::STROKE_CANCEL) continue;
+            // Trait inachevé (arrêt pendant le tracé) : l'enregistrement suivant n'en fait pas partie.
         }
         res.records.push_back(rec);
     }
@@ -112,7 +114,7 @@ bool JournalLivingOps::decodeBranchRef(const std::vector<std::uint8_t>& bytes, J
     if (bytes.size() < 6 || std::memcmp(bytes.data(), "ESQBR1", 6) != 0) return false;
     std::size_t off = 6;
     std::uint32_t len = 0;
-    if (!readU32(bytes, off, len) || off + len > bytes.size()) return false;
+    if (!readU32(bytes, off, len) || len > bytes.size() - off) return false;
     out.name.assign(reinterpret_cast<const char*>(bytes.data() + off), len);
     off += len;
     return readU64(bytes, off, out.forkSeq) && readU64(bytes, off, out.headSeq);
@@ -131,15 +133,20 @@ WorkshopCameraPlan WorkshopCamera::planFixedFrame(int canvasW, int canvasH,
         if (r.type == RecordType::STROKE_END || r.type == RecordType::FILL) {
             stepEndSeqs.push_back(r.seq);
         }
-        if ((r.type == RecordType::STROKE_BEGIN || r.type == RecordType::FILL) && r.payload.size() >= 4) {
-            std::uint32_t argb = static_cast<std::uint32_t>(r.payload[0]) |
-                                 (static_cast<std::uint32_t>(r.payload[1]) << 8) |
-                                 (static_cast<std::uint32_t>(r.payload[2]) << 16) |
-                                 (static_cast<std::uint32_t>(r.payload[3]) << 24);
-            if (seenColors.insert(argb).second && plan.paletteArgb.size() < 8) {
-                plan.paletteArgb.push_back(argb);
-            }
+        if (plan.paletteArgb.size() >= 8) continue;
+        std::uint32_t argb = 0;
+        if (r.type == RecordType::STROKE_BEGIN) {
+            StrokeBeginPayload stroke;
+            if (!decodeStrokeBegin(r.payload, stroke) || stroke.params.erase || stroke.targetMask) continue;
+            argb = stroke.color;
+        } else if (r.type == RecordType::FILL) {
+            FillPayload fill;
+            if (!decodeFill(r.payload, fill) || fill.targetMask) continue;
+            argb = fill.argb;
+        } else {
+            continue;
         }
+        if (seenColors.insert(argb).second) plan.paletteArgb.push_back(argb);
     }
 
     if (!stepEndSeqs.empty() && maxKeyframes > 0) {
@@ -193,7 +200,7 @@ bool TandemSession::decodeDeltaPatch(const std::vector<std::uint8_t>& bytes, Tan
         JournalRecord rec;
         rec.type = static_cast<RecordType>(rawType);
         std::uint32_t pLen = 0;
-        if (!readU64(bytes, off, rec.seq) || !readU32(bytes, off, pLen) || off + pLen > bodyLen) {
+        if (!readU64(bytes, off, rec.seq) || !readU32(bytes, off, pLen) || off > bodyLen || pLen > bodyLen - off) {
             return false;
         }
         rec.payload.assign(bytes.begin() + static_cast<std::ptrdiff_t>(off),

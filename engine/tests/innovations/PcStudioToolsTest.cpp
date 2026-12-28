@@ -22,6 +22,11 @@ TEST(PcStudioToolsTest, ParallelRulerAndLiftOffTaper) {
     EXPECT_NEAR(snapped.x, 10.0f, 1e-4f);
     EXPECT_NEAR(snapped.y, 0.0f, 1e-4f);
 
+    // Foyer à l'origine, trait commencé sur la diagonale : le point y est ramené.
+    InkPoint radial = RulerConstraints::snapRadial({10.0f, 6.0f, 0.8f}, 0.0f, 0.0f, 3.0f, 3.0f);
+    EXPECT_NEAR(radial.x, 8.0f, 1e-4f);
+    EXPECT_NEAR(radial.y, 8.0f, 1e-4f);
+
     std::vector<InkPoint> pts(6, {0.0f, 0.0f, 0.8f});
     LiftOffTaper::applyTailTaper(pts, 3, 0.1f);
     EXPECT_FLOAT_EQ(pts[0].pressure, 0.8f);

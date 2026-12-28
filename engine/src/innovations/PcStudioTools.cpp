@@ -128,12 +128,11 @@ InkPoint RulerConstraints::snapParallel(const InkPoint& p, float anchorX, float 
     return {anchorX + proj * ux, anchorY + proj * uy, p.pressure};
 }
 
-InkPoint RulerConstraints::snapRadial(const InkPoint& p, float focusX, float focusY) {
-    float dx = p.x - focusX;
-    float dy = p.y - focusY;
-    float len = std::sqrt(dx * dx + dy * dy);
-    if (len < 1e-4f) return p;
-    return {focusX + dx, focusY + dy, p.pressure};
+InkPoint RulerConstraints::snapRadial(const InkPoint& p, float focusX, float focusY, float startX, float startY) {
+    float dx = startX - focusX;
+    float dy = startY - focusY;
+    if (dx * dx + dy * dy < 1e-8f) return p;
+    return snapParallel(p, focusX, focusY, std::atan2(dy, dx));
 }
 
 std::vector<std::uint8_t> ShadingAssist::computeShadowPass(const std::uint8_t* lineartRgba, int w, int h,

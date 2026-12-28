@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include "innovations/JournalWorkflow.hpp"
+#include "core/RecordCodec.hpp"
 
 namespace esquisse {
 namespace {
@@ -30,18 +31,60 @@ TEST(JournalWorkflowTest, LivingJournalRestylesAndRemovesStrokeDeterministically
 }
 
 TEST(JournalWorkflowTest, WorkshopCameraPlansFixedFrameAndPalette) {
+    StrokeBeginPayload red;
+    red.layerId = 7;
+    red.color = 0xFFCC2211u;
+    StrokeBeginPayload eraser = red;
+    eraser.color = 0xFF00FF00u;
+    eraser.params.erase = true;
+    FillPayload fill;
+    fill.layerId = 7;
+    fill.argb = 0xFF1144AAu;
     std::vector<JournalRecord> recs = {
-        {RecordType::STROKE_BEGIN, 1, {0x11, 0x22, 0x33, 0xFF}},
+        {RecordType::STROKE_BEGIN, 1, encodeStrokeBegin(red)},
         {RecordType::STROKE_END, 2, {}},
-        {RecordType::STROKE_BEGIN, 3, {0x44, 0x55, 0x66, 0xFF}},
+        {RecordType::STROKE_BEGIN, 3, encodeStrokeBegin(eraser)},
         {RecordType::STROKE_END, 4, {}},
-        {RecordType::FILL, 5, {0x77, 0x88, 0x99, 0xFF}},
+        {RecordType::FILL, 5, encodeFill(fill)},
+        {RecordType::FILL, 6, {0x77}},
     };
     auto plan = WorkshopCamera::planFixedFrame(1200, 1920, recs, 3);
     EXPECT_EQ(plan.frameWidth, 1200);
     EXPECT_EQ(plan.frameHeight, 1920);
     ASSERT_EQ(plan.keyframeSeqs.size(), 3u);
-    EXPECT_EQ(plan.paletteArgb.size(), 3u);
+    // Les couleurs peintes, lues par le codec du journal : ni la gomme, ni un enregistrement illisible.
+    EXPECT_EQ(plan.paletteArgb, (std::vector<std::uint32_t>{0xFFCC2211u, 0xFF1144AAu}));
+}
+
+TEST(JournalWorkflowTest, RemovingUnfinishedStrokeKeepsTheRestOfTheDrawing) {
+    // Arrêt brutal pendant le trait 1 : pas de STROKE_END, le trait suivant commence directement.
+    std::vector<JournalRecord> recs = {
+        {RecordType::STROKE_BEGIN, 1, {1}},
+        {RecordType::STROKE_SAMPLES, 2, {1}},
+        {RecordType::STROKE_BEGIN, 3, {1}},
+        {RecordType::STROKE_END, 4, {}},
+        {RecordType::FILL, 5, {1}},
+    };
+    auto removed = JournalLivingOps::removeStepBySeq(recs, 1);
+    ASSERT_TRUE(removed.applied);
+    ASSERT_EQ(removed.records.size(), 3u);
+    EXPECT_EQ(removed.records.front().seq, 3u);
+}
+
+TEST(JournalWorkflowTest, DecodersRejectOversizedLengths) {
+    std::vector<std::uint8_t> branch = {'E', 'S', 'Q', 'B', 'R', '1', 0xFF, 0xFF, 0xFF, 0xFF, 'a'};
+    JournalBranchRef ref;
+    EXPECT_FALSE(JournalLivingOps::decodeBranchRef(branch, ref));
+
+    auto patch = TandemSession::encodeDeltaPatch(1, 1, {{RecordType::FILL, 3, {9, 8}}});
+    // Longueur de charge utile démesurée, somme de contrôle recalculée : seul le contrôle de borne peut refuser.
+    const std::size_t lenOff = 8 + 4 + 8 + 4 + 1 + 8;
+    for (std::size_t i = 0; i < 4; ++i) patch[lenOff + i] = 0xFF;
+    std::uint32_t h = 2166136261u;
+    for (std::size_t i = 0; i + 4 < patch.size(); ++i) h = (h ^ patch[i]) * 16777619u;
+    for (std::size_t i = 0; i < 4; ++i) patch[patch.size() - 4 + i] = static_cast<std::uint8_t>(h >> (8 * i));
+    TandemPatch out;
+    EXPECT_FALSE(TandemSession::decodeDeltaPatch(patch, out));
 }
 
 TEST(JournalWorkflowTest, TandemDeltaPatchRoundtripDeduplicatesAndDetectsCorruption) {
