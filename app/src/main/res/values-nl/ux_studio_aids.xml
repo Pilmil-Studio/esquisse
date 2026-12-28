@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="aids_vector_eraser">Gum</string>
+    <string name="aids_vector_eraser_hint">Tik op een lijn om die tot de snijpunten te wissen</string>
+    <string name="aids_vector_erased">Deel gewist</string>
+    <string name="aids_vector_color">Kleur</string>
+    <string name="aids_vector_point_add">Punt +</string>
+    <string name="aids_vector_point_remove">Punt −</string>
+    <string name="aids_vector_simplify">Vereenvoudigen</string>
+    <string name="aids_comic_title">Strippagina’s</string>
+    <string name="aids_comic_show">Kaderindeling</string>
+    <string name="aids_comic_cols">Kolommen</string>
+    <string name="aids_comic_rows">Rijen</string>
+    <string name="aids_comic_bleed">Afloop</string>
+    <string name="aids_comic_gutter">Tussenruimte</string>
+    <string name="aids_comic_manga">Manga-volgorde</string>
+    <string name="aids_mm">%1$d mm</string>
+    <string name="aids_shadow_title">Schaduw</string>
+    <string name="aids_shadow_light">Licht</string>
+    <string name="aids_shadow_distance">Bereik</string>
+    <string name="aids_shadow_apply">Arceren</string>
+    <string name="aids_shadow_done">Schaduwlaag toegevoegd</string>
+    <string name="aids_px">%1$d px</string>
+    <string name="aids_book_title">Procesboek</string>
+    <string name="aids_book_export">Exporteren</string>
+    <string name="aids_book_palette">Palet</string>
+    <string name="aids_book_step">Stap %1$d</string>
+    <string name="aids_book_done">Procesboek opgeslagen</string>
+</resources>

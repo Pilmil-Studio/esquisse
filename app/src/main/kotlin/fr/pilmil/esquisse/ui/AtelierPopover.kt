@@ -2470,6 +2470,7 @@ private fun CanvasTab(
         )
     }
     CanvasStudioSection(controller.studio)
+    StudioAidsSection(controller)
 }
 
 @Composable

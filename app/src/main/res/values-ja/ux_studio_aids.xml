@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="aids_vector_eraser">消しゴム</string>
+    <string name="aids_vector_eraser_hint">線をタップすると交点まで消去します</string>
+    <string name="aids_vector_erased">区間を消去しました</string>
+    <string name="aids_vector_color">色</string>
+    <string name="aids_vector_point_add">点を追加</string>
+    <string name="aids_vector_point_remove">点を削除</string>
+    <string name="aids_vector_simplify">単純化</string>
+    <string name="aids_comic_title">マンガ原稿</string>
+    <string name="aids_comic_show">コマ割り</string>
+    <string name="aids_comic_cols">列</string>
+    <string name="aids_comic_rows">行</string>
+    <string name="aids_comic_bleed">裁ち落とし</string>
+    <string name="aids_comic_gutter">コマ間隔</string>
+    <string name="aids_comic_manga">右から左へ読む</string>
+    <string name="aids_mm">%1$d mm</string>
+    <string name="aids_shadow_title">陰影</string>
+    <string name="aids_shadow_light">光源</string>
+    <string name="aids_shadow_distance">距離</string>
+    <string name="aids_shadow_apply">影を付ける</string>
+    <string name="aids_shadow_done">影レイヤーを追加しました</string>
+    <string name="aids_px">%1$d px</string>
+    <string name="aids_book_title">制作記録</string>
+    <string name="aids_book_export">書き出し</string>
+    <string name="aids_book_palette">パレット</string>
+    <string name="aids_book_step">ステップ %1$d</string>
+    <string name="aids_book_done">制作記録を保存しました</string>
+</resources>

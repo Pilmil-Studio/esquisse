@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="aids_vector_eraser">Radieren</string>
+    <string name="aids_vector_eraser_hint">Linie antippen, um sie bis zu den Schnittpunkten zu löschen</string>
+    <string name="aids_vector_erased">Abschnitt gelöscht</string>
+    <string name="aids_vector_color">Farbe</string>
+    <string name="aids_vector_point_add">Punkt +</string>
+    <string name="aids_vector_point_remove">Punkt −</string>
+    <string name="aids_vector_simplify">Glätten</string>
+    <string name="aids_comic_title">Comicseiten</string>
+    <string name="aids_comic_show">Panelraster</string>
+    <string name="aids_comic_cols">Spalten</string>
+    <string name="aids_comic_rows">Reihen</string>
+    <string name="aids_comic_bleed">Beschnitt</string>
+    <string name="aids_comic_gutter">Steg</string>
+    <string name="aids_comic_manga">Manga-Leserichtung</string>
+    <string name="aids_mm">%1$d mm</string>
+    <string name="aids_shadow_title">Schattierung</string>
+    <string name="aids_shadow_light">Licht</string>
+    <string name="aids_shadow_distance">Reichweite</string>
+    <string name="aids_shadow_apply">Schattieren</string>
+    <string name="aids_shadow_done">Schattenebene hinzugefügt</string>
+    <string name="aids_px">%1$d px</string>
+    <string name="aids_book_title">Prozessbuch</string>
+    <string name="aids_book_export">Exportieren</string>
+    <string name="aids_book_palette">Palette</string>
+    <string name="aids_book_step">Schritt %1$d</string>
+    <string name="aids_book_done">Prozessbuch gespeichert</string>
+</resources>

@@ -188,6 +188,7 @@ class AtelierController(
 
     /** Réglages, calques de réglage et texte, tampon de clonage, aperçu motif, opérations sur la toile. */
     val studio = StudioOps(this, view, context, feuillet)
+    val aids = StudioAids(this, view, context, feuillet)
 
     private val cancelFlag = AtomicBoolean(false)
     private val refreshQueued = AtomicBoolean(false)
@@ -584,6 +585,27 @@ class AtelierController(
             } else {
                 postMain { report(rc) }
             }
+        }
+    }
+
+    /** Gomme d'intersection au point touché ; la sélection est abandonnée, les indices de chemins changent. */
+    fun eraseVectorIntersection(cx: Float, cy: Float, tolerancePx: Float, onErased: () -> Unit) {
+        val lid = vectorEdit.layerId
+        if (!vectorEdit.active || lid <= 0) return
+        view.runOnEngine(redraw = true) { e ->
+            val rc = e.vectorEraseIntersection(lid, cx, cy, tolerancePx)
+            postMain {
+                if (rc > 0) {
+                    if (vectorEdit.active && vectorEdit.layerId == lid) {
+                        vectorEdit = VectorEditState(active = true, layerId = lid)
+                    }
+                    onErased()
+                    onSuccess(str(R.string.aids_vector_erased), true)
+                } else if (rc < 0) {
+                    report(rc)
+                }
+            }
+            if (rc > 0) refreshLayers()
         }
     }
 

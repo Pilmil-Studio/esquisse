@@ -768,6 +768,12 @@ class EsquisseEngine(
     fun vectorLayerRasterize(layerId: Int): Int =
         callInt { nativeVectorLayerRasterize(it, layerId) }
 
+    fun vectorEraseIntersection(layerId: Int, cx: Float, cy: Float, tolerancePx: Float): Int =
+        callInt { nativeVectorEraseIntersection(it, layerId, cx, cy, tolerancePx) }
+
+    fun shadingPass(sourceId: Int, lightX: Float, lightY: Float, distancePx: Int, argb: Int): Int =
+        callInt { nativeShadingPass(it, sourceId, lightX, lightY, distancePx, argb) }
+
     private fun vectorHeaderInts(p: VectorPathData): IntArray = intArrayOf(
         p.id, p.strokeArgb, p.fillArgb, p.cap, p.join, if (p.closed) 1 else 0, if (p.variableWidth) 1 else 0,
     )
@@ -1472,6 +1478,10 @@ class EsquisseEngine(
         dy: Float,
     ): Int
     private external fun nativeVectorLayerRasterize(handle: Long, layerId: Int): Int
+    private external fun nativeVectorEraseIntersection(handle: Long, layerId: Int, cx: Float, cy: Float, tol: Float): Int
+    private external fun nativeShadingPass(
+        handle: Long, sourceId: Int, lightX: Float, lightY: Float, distancePx: Int, argb: Int,
+    ): Int
     private external fun nativeExportJpg(handle: Long, path: String, quality: Int): Int
     private external fun nativeExportBand(
         handle: Long,

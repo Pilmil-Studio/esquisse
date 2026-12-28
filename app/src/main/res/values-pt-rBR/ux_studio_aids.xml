@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="aids_vector_eraser">Borracha</string>
+    <string name="aids_vector_eraser_hint">Toque em um traço para apagá-lo até as interseções</string>
+    <string name="aids_vector_erased">Trecho apagado</string>
+    <string name="aids_vector_color">Cor</string>
+    <string name="aids_vector_point_add">Ponto +</string>
+    <string name="aids_vector_point_remove">Ponto −</string>
+    <string name="aids_vector_simplify">Simplificar</string>
+    <string name="aids_comic_title">Páginas de HQ</string>
+    <string name="aids_comic_show">Quadros</string>
+    <string name="aids_comic_cols">Colunas</string>
+    <string name="aids_comic_rows">Linhas</string>
+    <string name="aids_comic_bleed">Sangria</string>
+    <string name="aids_comic_gutter">Calha</string>
+    <string name="aids_comic_manga">Ordem mangá</string>
+    <string name="aids_mm">%1$d mm</string>
+    <string name="aids_shadow_title">Sombreamento</string>
+    <string name="aids_shadow_light">Luz</string>
+    <string name="aids_shadow_distance">Alcance</string>
+    <string name="aids_shadow_apply">Sombrear</string>
+    <string name="aids_shadow_done">Camada de sombra adicionada</string>
+    <string name="aids_px">%1$d px</string>
+    <string name="aids_book_title">Livro de processo</string>
+    <string name="aids_book_export">Exportar</string>
+    <string name="aids_book_palette">Paleta</string>
+    <string name="aids_book_step">Etapa %1$d</string>
+    <string name="aids_book_done">Livro de processo salvo</string>
+</resources>

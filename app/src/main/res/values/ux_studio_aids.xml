@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="aids_vector_eraser">Eraser</string>
+    <string name="aids_vector_eraser_hint">Tap a line to erase it up to its intersections</string>
+    <string name="aids_vector_erased">Segment erased</string>
+    <string name="aids_vector_color">Color</string>
+    <string name="aids_vector_point_add">Point +</string>
+    <string name="aids_vector_point_remove">Point −</string>
+    <string name="aids_vector_simplify">Simplify</string>
+    <string name="aids_comic_title">Comic pages</string>
+    <string name="aids_comic_show">Panel layout</string>
+    <string name="aids_comic_cols">Columns</string>
+    <string name="aids_comic_rows">Rows</string>
+    <string name="aids_comic_bleed">Bleed</string>
+    <string name="aids_comic_gutter">Gutter</string>
+    <string name="aids_comic_manga">Manga order</string>
+    <string name="aids_mm">%1$d mm</string>
+    <string name="aids_shadow_title">Shading</string>
+    <string name="aids_shadow_light">Light</string>
+    <string name="aids_shadow_distance">Reach</string>
+    <string name="aids_shadow_apply">Shade</string>
+    <string name="aids_shadow_done">Shadow layer added</string>
+    <string name="aids_px">%1$d px</string>
+    <string name="aids_book_title">Process book</string>
+    <string name="aids_book_export">Export</string>
+    <string name="aids_book_palette">Palette</string>
+    <string name="aids_book_step">Step %1$d</string>
+    <string name="aids_book_done">Process book saved</string>
+</resources>
