@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guided_flats_too_large">Selection too large</string>
+    <string name="canvas_op_blocked">Detach linked layers and reset transforms</string>
+</resources>

@@ -1031,6 +1031,7 @@ private:
     int executeAdjustV2(const AdjustV2Record& rec, bool recordUndo, bool updateBackend);
     int executeAdjustLayer(const AdjustLayerRecord& rec, bool recordUndo, bool updateBackend);
     int executeCanvasOp(const CanvasOpRecord& rec, bool recordUndo, bool updateBackend);
+    bool hasUnmovableLayer() const noexcept;
     int executeTextLayer(const TextLayerRecord& rec, bool recordUndo, bool updateBackend);
     int executeVectorOp(const VectorOpRecord& rec, bool recordUndo, bool updateBackend);
     void rasterizeVectorLayerTiles(std::uint32_t layerId, const void* dirtyBoundsPtr,

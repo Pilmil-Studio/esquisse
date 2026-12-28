@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guided_flats_too_large">Auswahl zu groß</string>
+    <string name="canvas_op_blocked">Verknüpfte Ebenen lösen und Transformationen zurücksetzen</string>
+</resources>

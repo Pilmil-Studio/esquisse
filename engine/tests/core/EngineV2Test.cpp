@@ -772,6 +772,7 @@ TEST(EngineV2Test, CreatingALinkIsUndoable) {
     ASSERT_EQ(engine.removeLayer(1), ES_OK);
     EXPECT_EQ(engine.undo(), 1);
     EXPECT_EQ(engine.layerCount(), 1);
+    EXPECT_EQ(engine.redo(), 0);
     ASSERT_EQ(engine.closeDocument(), ES_OK);
 }
 
@@ -2584,6 +2585,21 @@ TEST(EngineV2Test, SvgRasterFallbackAppliesClippingToLinkedCopies) {
 
 TEST(EngineV2Test, SvgRasterFallbackClipsOnAnIsolatedGroup) {
     checkSvgClipping(true);
+}
+
+TEST(EngineV2Test, CanvasOperationsRefuseLayersThatWouldStayBehind) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    esquisse::Engine engine(makeCfg(256, 256), &backend);
+    ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
+    const int moved = engine.addLayer(1);
+    ASSERT_EQ(engine.setLayerRasterAffine(moved, {1.f, 0.f, 0.f, 1.f, 20.f, 0.f}), ES_OK);
+    EXPECT_EQ(engine.canvasCrop(0, 0, 128, 128), ES_ERR_UNSUPPORTED);
+    EXPECT_EQ(engine.canvasResize(512, 512, 4, 0), ES_ERR_UNSUPPORTED);
+    EXPECT_EQ(engine.canvasTransform(0), ES_ERR_UNSUPPORTED);
+    ASSERT_EQ(engine.setLayerRasterAffine(moved, {1.f, 0.f, 0.f, 1.f, 0.f, 0.f}), ES_OK);
+    EXPECT_EQ(engine.canvasCrop(0, 0, 128, 128), ES_OK);
+    ASSERT_EQ(engine.closeDocument(), ES_OK);
 }
 
 } // namespace

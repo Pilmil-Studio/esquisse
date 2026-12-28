@@ -1260,7 +1260,7 @@ class AtelierController(
             marks[3 * index + 2] = mark.argb
         }
         val reference = if (referenceLayerId > 0) referenceLayerId else activeLayerId
-        layerOp { engine ->
+        layerOp(failure = { if (it == EsquisseConstants.ES_ERR_MEMORY) R.string.guided_flats_too_large else 0 }) { engine ->
             val rc = engine.generateGuidedFlats(reference, marks, gapPx)
             if (rc > 0) {
                 val links = snapshot.mapIndexedNotNull { index, mark ->

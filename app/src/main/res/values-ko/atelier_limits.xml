@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guided_flats_too_large">선택 영역이 너무 큽니다</string>
+    <string name="canvas_op_blocked">연결된 레이어를 분리하고 변형을 초기화하세요</string>
+</resources>

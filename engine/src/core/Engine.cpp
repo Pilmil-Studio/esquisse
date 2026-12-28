@@ -4938,7 +4938,12 @@ int Engine::applyUndoRedo(bool isUndo) {
         }
     }
 
-    dstStack.push_back(std::move(inverse));
+    // Retrait d'un calque devenu le dernier : rien n'a changé, il n'y a rien à rétablir.
+    const bool keptLastLayer = entry.layerChange == LayerChange::Remove && inverse.layerChange == LayerChange::None &&
+                               inverse.tiles.empty() && inverse.maskProps.empty();
+    if (!keptLastLayer) {
+        dstStack.push_back(std::move(inverse));
+    }
     enforceUndoLimits();
     return 1;
 }

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guided_flats_too_large">选区过大</string>
+    <string name="canvas_op_blocked">请解除链接图层并重置变换</string>
+</resources>

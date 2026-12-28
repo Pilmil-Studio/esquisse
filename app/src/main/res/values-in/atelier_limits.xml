@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guided_flats_too_large">Seleksi terlalu besar</string>
+    <string name="canvas_op_blocked">Lepaskan lapisan tertaut dan atur ulang transformasi</string>
+</resources>
