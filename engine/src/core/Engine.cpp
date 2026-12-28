@@ -1044,6 +1044,25 @@ std::vector<Dab> Engine::evolvingMixDabs(const std::vector<Dab>& dabs, const std
     return out;
 }
 
+// En symétrie les tampons sont entrelacés (A0, B0, A1, B1) : l'estompe tire depuis le tampon précédent, donc chaque
+// branche passe à part, comme pour l'estompe symétrique, sinon elle prélèverait la peinture de l'autre côté.
+void Engine::stampEvolvingMix(const std::vector<Dab>& mixed, int branches, const StrokeStyle& style) {
+    if (branches <= 1) {
+        backend_->stampDirect(mixed.data(), static_cast<int>(mixed.size()), DirectParams{1.0f});
+        return;
+    }
+    std::vector<Dab> one;
+    one.reserve(mixed.size() / static_cast<std::size_t>(branches));
+    for (int b = 0; b < branches; ++b) {
+        one.clear();
+        for (std::size_t i = static_cast<std::size_t>(b); i < mixed.size(); i += static_cast<std::size_t>(branches)) {
+            one.push_back(mixed[i]);
+        }
+        backend_->beginStroke(style);   // oublie le tampon précédent
+        backend_->stampDirect(one.data(), static_cast<int>(one.size()), DirectParams{1.0f});
+    }
+}
+
 void Engine::dryWetTiles(float decayFactor) {
     const float f = std::clamp(decayFactor, 0.0f, 1.0f);
     for (auto it = wetTiles_.begin(); it != wetTiles_.end();) {
@@ -4690,9 +4709,12 @@ int Engine::endStroke() {
             }
             backend_->commitWet(allBounds);
             if (!strokeWetMap_.empty()) {
-                const auto mixed = evolvingMixDabs(scratchSymDabs_, strokeWetMap_, symmetryBranchCount(strokeSymmetry_),
-                                                   strokeParams_, strokeWetPickup_, tileableMode_);
-                backend_->stampDirect(mixed.data(), static_cast<int>(mixed.size()), DirectParams{1.0f});
+                const int activeIdx = findLayerIndex(strokeLayerId_);
+                const bool alphaLock = activeIdx >= 0 && layers_[static_cast<std::size_t>(activeIdx)].alpha_lock;
+                stampEvolvingMix(evolvingMixDabs(scratchSymDabs_, strokeWetMap_, symmetryBranchCount(strokeSymmetry_),
+                                                 strokeParams_, strokeWetPickup_, tileableMode_),
+                                 symmetryBranchCount(strokeSymmetry_),
+                                 makeStrokeStyle(strokeBrush_, strokeParams_, strokeColor_, strokeOpacity_, alphaLock));
             } else if (strokeParams_.mixRatio > 0.0f) {
                 backend_->stampDirect(scratchSymDabs_.data(), static_cast<int>(scratchSymDabs_.size()),
                                       DirectParams{strokeParams_.mixRatio});
@@ -5302,9 +5324,9 @@ int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::v
             backend_->stampWet(symDabs.data(), static_cast<int>(symDabs.size()));
             backend_->commitWet(allBounds);
             if (!beginData.wetMap.empty()) {
-                const auto mixed = evolvingMixDabs(symDabs, beginData.wetMap, symmetryBranchCount(sym), beginData.params,
-                                                   beginData.wetPickup, beginData.tileableMode);
-                backend_->stampDirect(mixed.data(), static_cast<int>(mixed.size()), DirectParams{1.0f});
+                stampEvolvingMix(evolvingMixDabs(symDabs, beginData.wetMap, symmetryBranchCount(sym), beginData.params,
+                                                 beginData.wetPickup, beginData.tileableMode),
+                                 symmetryBranchCount(sym), style);
             } else if (beginData.params.mixRatio > 0.0f) {
                 backend_->stampDirect(symDabs.data(), static_cast<int>(symDabs.size()),
                                       DirectParams{beginData.params.mixRatio});

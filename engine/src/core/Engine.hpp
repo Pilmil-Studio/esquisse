@@ -980,6 +980,7 @@ private:
     // Copies des tampons dont le flow porte la part de mélange locale : à passer à stampDirect avec une force de 1.
     std::vector<Dab> evolvingMixDabs(const std::vector<Dab>& dabs, const std::vector<WetSpot>& map, int branches,
                                      const BrushParams& params, float pickup, int tileableMode) const;
+    void stampEvolvingMix(const std::vector<Dab>& mixed, int branches, const StrokeStyle& style);
     RawSample strokeFirstRaw_{};
     float strokeWetSampleX_ = 0.0f;
     float strokeWetSampleY_ = 0.0f;
