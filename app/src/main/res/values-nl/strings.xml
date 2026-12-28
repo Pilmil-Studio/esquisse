@@ -1012,4 +1012,16 @@ Contact: contact@pilmil.org</string>
     <string name="layer_default_name">Laag %1$d</string>
     <string name="layer_rows_hint">Sleep een handvat om te herordenen of tik erop voor dezelfde keuzes. Veeg een regel voor snelle acties.</string>
     <string name="text_discard">Sluiten zonder tekst te plaatsen</string>
+    <string name="canvas_screen">Scherm</string>
+    <string name="canvas_print">Afdruk</string>
+    <string name="canvas_rotate">Draaien</string>
+    <string name="canvas_phone">Telefoon</string>
+    <string name="canvas_tablet">Tablet</string>
+    <string name="canvas_width_mm">Breedte (mm)</string>
+    <string name="canvas_height_mm">Hoogte (mm)</string>
+    <string name="canvas_dpi">DPI</string>
+    <string name="canvas_invalid">Ongeldige afmetingen</string>
+    <string name="canvas_capacity">Profieladvies: %1$d lagen</string>
+    <string name="canvas_over_budget">Formaat overschrijdt de capaciteit van dit apparaat. Verklein de afmetingen of DPI.</string>
+    <string name="canvas_adapt_dpi">Resolutie aanpassen</string>
 </resources>

@@ -860,6 +860,18 @@
     <string name="palette_mask_badge">M</string>
     <string name="palette_size_value_px">%1$d px</string>
     <string name="palette_opacity_value_pct">%1$d%%</string>
+    <string name="canvas_screen">Screen</string>
+    <string name="canvas_print">Print</string>
+    <string name="canvas_rotate">Rotate</string>
+    <string name="canvas_phone">Phone</string>
+    <string name="canvas_tablet">Tablet</string>
+    <string name="canvas_width_mm">Width (mm)</string>
+    <string name="canvas_height_mm">Height (mm)</string>
+    <string name="canvas_dpi">DPI</string>
+    <string name="canvas_invalid">Invalid dimensions</string>
+    <string name="canvas_capacity">Profile recommendation: %1$d layers</string>
+    <string name="canvas_over_budget">Size exceeds this device’s capacity. Reduce dimensions or DPI.</string>
+    <string name="canvas_adapt_dpi">Adjust resolution</string>
     <!-- Studio theme, phone layout, Sketchbook / Studio -->
     <string name="section_state_open">Expanded</string>
     <string name="section_state_closed">Collapsed</string>

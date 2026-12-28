@@ -1028,4 +1028,16 @@ Kontakt: contact@pilmil.org</string>
     <string name="layer_default_name">Warstwa %1$d</string>
     <string name="layer_rows_hint">Przeciągnij uchwyt, aby zmienić kolejność, lub stuknij go, aby otworzyć te same opcje. Przesuń wiersz dla szybkich akcji.</string>
     <string name="text_discard">Zamknij bez umieszczania tekstu</string>
+    <string name="canvas_screen">Ekran</string>
+    <string name="canvas_print">Druk</string>
+    <string name="canvas_rotate">Obróć</string>
+    <string name="canvas_phone">Telefon</string>
+    <string name="canvas_tablet">Tablet</string>
+    <string name="canvas_width_mm">Szerokość (mm)</string>
+    <string name="canvas_height_mm">Wysokość (mm)</string>
+    <string name="canvas_dpi">DPI</string>
+    <string name="canvas_invalid">Nieprawidłowe wymiary</string>
+    <string name="canvas_capacity">Zalecenie profilu: %1$d warstw</string>
+    <string name="canvas_over_budget">Rozmiar przekracza możliwości tego urządzenia. Zmniejsz wymiary lub DPI.</string>
+    <string name="canvas_adapt_dpi">Dostosuj rozdzielczość</string>
 </resources>

@@ -1004,4 +1004,16 @@
     <string name="layer_default_name">圖層 %1$d</string>
     <string name="layer_rows_hint">拖曳握把重新排序，或輕點握把查看相同選項。滑動某一列可快速操作。</string>
     <string name="text_discard">關閉且不放置文字</string>
+    <string name="canvas_screen">螢幕</string>
+    <string name="canvas_print">印刷</string>
+    <string name="canvas_rotate">旋轉</string>
+    <string name="canvas_phone">手機</string>
+    <string name="canvas_tablet">平板</string>
+    <string name="canvas_width_mm">寬度 (mm)</string>
+    <string name="canvas_height_mm">高度 (mm)</string>
+    <string name="canvas_dpi">DPI</string>
+    <string name="canvas_invalid">尺寸無效</string>
+    <string name="canvas_capacity">設定建議：%1$d 個圖層</string>
+    <string name="canvas_over_budget">尺寸超出此裝置的容量。請縮小尺寸或 DPI。</string>
+    <string name="canvas_adapt_dpi">調整解析度</string>
 </resources>

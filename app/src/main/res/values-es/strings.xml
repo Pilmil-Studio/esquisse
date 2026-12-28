@@ -1013,4 +1013,16 @@ Contacto: contact@pilmil.org</string>
     <string name="layer_default_name">Capa %1$d</string>
     <string name="layer_rows_hint">Arrastra un tirador para reordenar o tócalo para las mismas opciones. Desliza una fila para acciones rápidas.</string>
     <string name="text_discard">Cerrar sin colocar el texto</string>
+    <string name="canvas_screen">Pantalla</string>
+    <string name="canvas_print">Impresión</string>
+    <string name="canvas_rotate">Girar</string>
+    <string name="canvas_phone">Teléfono</string>
+    <string name="canvas_tablet">Tableta</string>
+    <string name="canvas_width_mm">Ancho (mm)</string>
+    <string name="canvas_height_mm">Alto (mm)</string>
+    <string name="canvas_dpi">PPP</string>
+    <string name="canvas_invalid">Dimensiones no válidas</string>
+    <string name="canvas_capacity">Recomendación del perfil: %1$d capas</string>
+    <string name="canvas_over_budget">El tamaño supera la capacidad de este dispositivo. Reduce las dimensiones o los PPP.</string>
+    <string name="canvas_adapt_dpi">Ajustar resolución</string>
 </resources>

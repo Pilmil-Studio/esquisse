@@ -1004,4 +1004,16 @@
     <string name="layer_default_name">레이어 %1$d</string>
     <string name="layer_rows_hint">손잡이를 드래그해 순서를 바꾸거나, 탭해서 같은 선택지를 여세요. 줄을 쓸면 빠른 작업이 나옵니다.</string>
     <string name="text_discard">텍스트를 넣지 않고 닫기</string>
+    <string name="canvas_screen">화면</string>
+    <string name="canvas_print">인쇄</string>
+    <string name="canvas_rotate">회전</string>
+    <string name="canvas_phone">휴대폰</string>
+    <string name="canvas_tablet">태블릿</string>
+    <string name="canvas_width_mm">너비 (mm)</string>
+    <string name="canvas_height_mm">높이 (mm)</string>
+    <string name="canvas_dpi">DPI</string>
+    <string name="canvas_invalid">잘못된 크기</string>
+    <string name="canvas_capacity">권장 레이어: %1$d개</string>
+    <string name="canvas_over_budget">크기가 이 기기의 용량을 초과합니다. 치수 또는 DPI를 줄이세요.</string>
+    <string name="canvas_adapt_dpi">해상도 조정</string>
 </resources>

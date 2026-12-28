@@ -148,6 +148,7 @@ data class FeuilletMeta(
     val layerFolders: List<LayerFolder> = emptyList(),
     /** Dernier mode d'espace de travail actif pour ce feuillet (Carnet par défaut). */
     val workspaceMode: fr.pilmil.esquisse.atelier.WorkspaceMode = fr.pilmil.esquisse.atelier.WorkspaceMode.CARNET,
+    val physicalPaper: fr.pilmil.esquisse.engine.PaperFormat? = null,
 ) {
     val isVariant: Boolean get() = parentId != null
 }

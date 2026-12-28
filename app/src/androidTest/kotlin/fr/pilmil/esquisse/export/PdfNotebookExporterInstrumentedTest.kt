@@ -48,8 +48,10 @@ class PdfNotebookExporterInstrumentedTest {
         }
 
         val sheets = listOf(
-            syntheticSheet("Portrait 1", w = 700, h = 1000, red = 45, green = 90, blue = 160),
-            syntheticSheet("Paysage 2", w = 1000, h = 700, red = 180, green = 80, blue = 50),
+            syntheticSheet("Portrait 1", w = 700, h = 1000, red = 45, green = 90, blue = 160)
+                .copy(physicalPaper = fr.pilmil.esquisse.engine.PaperFormat(88.9, 127.0, 200)),
+            syntheticSheet("Paysage 2", w = 1000, h = 700, red = 180, green = 80, blue = 50)
+                .copy(physicalPaper = fr.pilmil.esquisse.engine.PaperFormat(127.0, 88.9, 200)),
             syntheticSheet("Portrait 3", w = 400, h = 600, red = 60, green = 130, blue = 80),
         )
 
@@ -75,7 +77,8 @@ class PdfNotebookExporterInstrumentedTest {
 
                     // Page 0 : portrait
                     renderer.openPage(0).use { page0 ->
-                        assertTrue(page0.height > page0.width)
+                        assertEquals(252, page0.width)
+                        assertEquals(360, page0.height)
                         val bmp = Bitmap.createBitmap(page0.width, page0.height, Bitmap.Config.ARGB_8888)
                         try {
                             bmp.eraseColor(android.graphics.Color.WHITE)
@@ -89,12 +92,14 @@ class PdfNotebookExporterInstrumentedTest {
 
                     // Page 1 : paysage
                     renderer.openPage(1).use { page1 ->
-                        assertTrue(page1.width > page1.height)
+                        assertEquals(360, page1.width)
+                        assertEquals(252, page1.height)
                     }
 
                     // Page 2 : portrait
                     renderer.openPage(2).use { page2 ->
-                        assertTrue(page2.height > page2.width)
+                        assertEquals(595, page2.width)
+                        assertEquals(842, page2.height)
                     }
                 }
             }
