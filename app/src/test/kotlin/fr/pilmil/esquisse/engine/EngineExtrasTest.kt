@@ -98,10 +98,10 @@ class EngineExtrasTest {
         assertTrue(d.isNeutral)
         assertFalse(d.copy(hueJitter = 0.2f).isNeutral)
         assertFalse(d.copy(bitmapTipId = 0).isNeutral)
-        assertEquals(25, d.floats().size)
+        assertEquals(26, d.floats().size)
         assertEquals(1f, d.floats()[8], 0f)
         assertEquals(1f, d.floats()[10], 0f)
-        assertArrayEquals(intArrayOf(-1, -1, -1), d.ints())
+        assertArrayEquals(intArrayOf(-1, -1, -1, 0, 0, 0), d.ints())
     }
 
     @Test
@@ -110,7 +110,10 @@ class EngineExtrasTest {
         assertEquals(0.1f, d.floats()[3], 0f)
         assertEquals(0.7f, d.floats()[7], 0f)
         assertEquals(0.5f, d.floats()[10], 0f)
-        assertArrayEquals(intArrayOf(-1, 2, 4), d.ints())
+        assertArrayEquals(intArrayOf(-1, 2, 4, 0, 0, 0), d.ints())
+        val studio = BrushDynamics(liftTaper = 0.4f, spectralMix = true, wetEvolve = true)
+        assertEquals(0.4f, studio.floats()[25], 0f)
+        assertArrayEquals(intArrayOf(-1, -1, -1, 1, 0, 1), studio.ints())
     }
 
     @Test
