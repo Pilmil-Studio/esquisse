@@ -1937,7 +1937,8 @@ int Engine::idle(int budgetUs) {
     }
     const bool checkpointPending = checkpointDue_ && !strokeActive_ && deferredReplay_.empty();
     const bool syncPending = !gpuDirtyKeys_.empty() && !strokeActive_;
-    return (!readbackQueue_.empty() || workerBusy || checkpointPending || syncPending) ? 1 : 0;
+    const bool compressionPending = compressInactiveLayers(t0 + std::chrono::microseconds(budgetUs));
+    return (!readbackQueue_.empty() || workerBusy || checkpointPending || syncPending || compressionPending) ? 1 : 0;
 }
 
 void Engine::flushAndCollectReadbacks() {
@@ -6006,11 +6007,17 @@ bool Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
 
     const CanvasRect curScreenOnlyBounds =
         computeDabBounds(scratchScreenOnly_.data(), static_cast<int>(scratchScreenOnly_.size()));
-    const CanvasRect dirty = clipToCanvas(
+    CanvasRect dirty = clipToCanvas(
         unionRect(postStrokeDirty_,
                   unionRect(strokeFrameDirty_,
                             unionRect(strokePrevScreenOnlyBounds_, curScreenOnlyBounds))));
     postStrokeDirty_ = CanvasRect{};
+
+    // Lever après un aperçu allégé : la zone est redessinée en pleine qualité.
+    if (!strokeActive_ && !lodDirty_.empty()) {
+        dirty = clipToCanvas(unionRect(dirty, lodDirty_));
+        lodDirty_ = CanvasRect{};
+    }
 
     if (dirty.empty()) {
         return false; // CRUCIAL : empêche present(dirty={}) = recomposition plein écran !
@@ -6027,9 +6034,9 @@ bool Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
     }
 
     ensureSelectionTiles(curScreenOnlyBounds);
-    backend_->present(viewCanvasToScreen, dirty,
-                      scratchScreenOnly_.empty() ? nullptr : scratchScreenOnly_.data(),
-                      static_cast<int>(scratchScreenOnly_.size()));
+    presentFront(viewCanvasToScreen, dirty,
+                 scratchScreenOnly_.empty() ? nullptr : scratchScreenOnly_.data(),
+                 static_cast<int>(scratchScreenOnly_.size()));
     strokePresentedAnyFrame_ = true;
 
     if (strokeActive_) {

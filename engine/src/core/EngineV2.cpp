@@ -2869,6 +2869,15 @@ int Engine::exportPsd(const char* path) {
     std::vector<formats::PsdLayerExport> psdLayers;
     psdLayers.reserve(layers_.size());
 
+    // Rangée de tuiles projetées : le PSD relit chaque bande par canal, sans ce cache 16 projections par tuile
+    // (4 canaux x 4 bandes), contre 4 avec. Partagée entre calques : une seule rangée en mémoire.
+    struct ProjectedRow {
+        int layer = -1;
+        int ty = -1;
+        std::vector<std::uint8_t> pixels;
+    };
+    auto projectedRow = std::make_shared<ProjectedRow>();
+
     for (int i = 0; i < static_cast<int>(layers_.size()); ++i) {
         const LayerState& layer = layers_[static_cast<std::size_t>(i)];
         formats::PsdLayerExport entry;
@@ -2917,7 +2926,7 @@ int Engine::exportPsd(const char* path) {
             entry.bottom = std::min(ch, (maxTy + 1) * kTileSize);
             const int lw = entry.right - entry.left;
             const int lLeft = entry.left;
-            entry.readBand = [this, lid, lLeft, lw, projection](int y0, int rows, std::uint8_t* outRgba) -> bool {
+            entry.readBand = [this, lid, lLeft, lw, projection, projectedRow, i](int y0, int rows, std::uint8_t* outRgba) -> bool {
                 std::memset(outRgba, 0, static_cast<std::size_t>(lw) * static_cast<std::size_t>(rows) * 4u);
                 std::vector<std::uint8_t> tpx(kTileBytes);
                 const int ty0 = y0 / kTileSize;
@@ -2927,10 +2936,19 @@ int Engine::exportPsd(const char* path) {
                 for (int ty = ty0; ty <= ty1; ++ty) {
                     const int ry0 = std::max(y0, ty * kTileSize);
                     const int ry1 = std::min(y0 + rows, (ty + 1) * kTileSize);
+                    if (projection && (projectedRow->layer != i || projectedRow->ty != ty)) {
+                        projectedRow->pixels.resize(static_cast<std::size_t>(tx1 - tx0 + 1) * kTileBytes);
+                        for (int tx = tx0; tx <= tx1; ++tx) {
+                            projection(tx, ty, projectedRow->pixels.data() + static_cast<std::size_t>(tx - tx0) * kTileBytes);
+                        }
+                        projectedRow->layer = i;
+                        projectedRow->ty = ty;
+                    }
                     for (int tx = tx0; tx <= tx1; ++tx) {
                         const TileKey k = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
+                        const std::uint8_t* tile = tpx.data();
                         if (projection) {
-                            projection(tx, ty, tpx.data());
+                            tile = projectedRow->pixels.data() + static_cast<std::size_t>(tx - tx0) * kTileBytes;
                         } else {
                             if (tileStore_->state(k) == TileState::Empty) continue;
                             tileStore_->read(k, tpx.data());
@@ -2941,7 +2959,7 @@ int Engine::exportPsd(const char* path) {
                             const int ly = cy - ty * kTileSize;
                             for (int cx = rx0; cx < rx1; ++cx) {
                                 const int lx = cx - tx * kTileSize;
-                                const std::uint8_t* sp = tpx.data() + (static_cast<std::size_t>(ly) * kTileSize + lx) * 4u;
+                                const std::uint8_t* sp = tile + (static_cast<std::size_t>(ly) * kTileSize + lx) * 4u;
                                 std::uint8_t* dp = outRgba + (static_cast<std::size_t>(cy - y0) * lw + (cx - lLeft)) * 4u;
                                 formats::premulToStraight(sp, dp);
                             }
@@ -2955,12 +2973,27 @@ int Engine::exportPsd(const char* path) {
     }
 
     std::vector<std::uint8_t> compTile(kTileBytes), layerTile(kTileBytes), clipTile(kTileBytes);
+    // Composite : même principe, une rangée de tuiles composée par canal au lieu d'une recomposition par bande.
+    std::vector<std::uint8_t> compRow;
+    int compTy = -1;
     auto composeBand = [&](int y0, int rows, std::uint8_t* outRgba) -> bool {
-        std::vector<std::uint8_t> stripPremul(static_cast<std::size_t>(cw) * static_cast<std::size_t>(rows) * 4u);
-        composeStripRows(y0, rows, true, stripPremul.data(), compTile, layerTile, clipTile);
-        const std::size_t total = static_cast<std::size_t>(cw) * static_cast<std::size_t>(rows);
-        for (std::size_t p = 0; p < total; ++p) {
-            formats::premulToStraight(stripPremul.data() + p * 4u, outRgba + p * 4u);
+        const std::size_t stride = static_cast<std::size_t>(cw) * 4u;
+        for (int y = y0; y < y0 + rows;) {
+            const int ty = y / kTileSize;
+            const int top = ty * kTileSize;
+            const int end = std::min(y0 + rows, top + kTileSize);
+            if (ty != compTy) {
+                compRow.resize(stride * static_cast<std::size_t>(kTileSize));
+                composeStripRows(top, std::min(kTileSize, ch - top), true, compRow.data(), compTile, layerTile, clipTile);
+                compTy = ty;
+            }
+            for (; y < end; ++y) {
+                const std::uint8_t* src = compRow.data() + static_cast<std::size_t>(y - top) * stride;
+                std::uint8_t* dst = outRgba + static_cast<std::size_t>(y - y0) * stride;
+                for (std::size_t x = 0; x < stride; x += 4u) {
+                    formats::premulToStraight(src + x, dst + x);
+                }
+            }
         }
         return true;
     };

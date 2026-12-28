@@ -970,6 +970,7 @@ class EsquisseCanvasView(
             if (engine.glInit() == EsquisseConstants.ES_OK) {
                 glInitialized = true
                 engine.setGridSnap(gridSnap)
+                if (BuildConfig.DIAGNOSTIC_LOGS) engine.setExperiments(DiagExperiments.flagsFrom(diagSwitches))
                 engineSetup?.invoke(engine)
                 // Après glInit : la reprise éventuelle de traits du journal est faite.
                 refreshHistoryState()

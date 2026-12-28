@@ -391,6 +391,12 @@ int  es_stroke_constrain(es_engine* e, int constrained);
    dépasser budget_us microsecondes. Renvoie 1 s'il reste du travail, 0 sinon. */
 int  es_idle(es_engine* e, int budget_us);
 
+/* Expérimentations A/B (variante « mesure » de l'appli). Aucune n'est active par défaut. */
+#define ES_EXPERIMENT_LZ4_INACTIVE 1u /* es_idle compresse en LZ4 les tuiles des calques inactifs (sans perte) */
+#define ES_EXPERIMENT_TIP_MIPMAPS  2u /* mipmaps des pointes bitmap (GLES) ; change les pixels déposés */
+#define ES_EXPERIMENT_LOD_GESTURE  4u /* grain du papier omis à l'affichage pendant le trait, rétabli au lever */
+int  es_set_experiments(es_engine* e, uint32_t flags);
+
 /* --- QuickShape en direct (v2.4) ------------------------------------------------------------------ */
 /* Immobilité (ms) après avoir tracé pour que la forme soit reconnue : une seule valeur pour le moteur et l'appli. */
 enum { ES_QUICKSHAPE_HOLD_MS = 350 };

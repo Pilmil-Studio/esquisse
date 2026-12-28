@@ -111,6 +111,7 @@ inline constexpr const char* kGlslDabDynamics = R"(
 uniform float uContourNoise;
 uniform int uHasTip;
 uniform sampler2D uTipTex;        // alpha de la pointe, R8, 256×256 au plus
+uniform int uTipMip;              // expérimentation : niveau choisi d'après le rayon du tampon
 uniform int uDualShape;           // < 0 : pas de seconde pointe
 uniform float uDualScale;
 uniform float uDualStrength;
@@ -139,7 +140,8 @@ float fullCoverage(int shape, vec3 frame, float radius, float hardness, vec2 p) 
             return 0.0;
         }
         vec2 sz = vec2(textureSize(uTipTex, 0));
-        cov *= textureLod(uTipTex, ((q * 0.5 + 0.5) * (sz - 1.0) + 0.5) / sz, 0.0).r;
+        float lod = (uTipMip != 0) ? max(0.0, log2(sz.x / max(2.0 * radius, 1.0))) : 0.0;
+        cov *= textureLod(uTipTex, ((q * 0.5 + 0.5) * (sz - 1.0) + 0.5) / sz, lod).r;
     }
     if (uDualShape >= 0) {
         float r2 = max(0.5, radius * uDualScale);

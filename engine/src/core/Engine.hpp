@@ -388,7 +388,18 @@ public:
     AsyncTilePack& tilesPack() noexcept { return tilesPack_; }
     AsyncTilePack& undoPack() noexcept { return undoPack_; }
 
+    /// Expérimentations A/B (ES_EXPERIMENT_*), voir EngineExperiments.cpp.
+    int setExperiments(std::uint32_t flags);
+    /// Tuiles de calques projetés (liés ou transformés) calculées depuis la création : sert aux tests d'export.
+    std::uint64_t rasterProjectionCount() const noexcept { return rasterProjectionCount_; }
+
 private:
+    bool compressInactiveLayers(std::chrono::steady_clock::time_point deadline);
+    void presentFront(const float view[9], CanvasRect dirty, const Dab* screenOnly, int count);
+
+    std::uint32_t experiments_ = 0;
+    mutable std::uint64_t rasterProjectionCount_ = 0;
+    CanvasRect lodDirty_{}; // zone affichée sans grain, à redessiner au lever
     struct UndoTileSnapshot {
         // Gpu (évolution 17, phase 4) : contenu gardé dans l'emplacement gpuSlot de l'atlas du rendu.
         enum class Kind : std::uint8_t { Empty, Uniform, Compressed, Raw, Spilled, Gpu };

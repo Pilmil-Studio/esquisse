@@ -1874,6 +1874,11 @@ ES_JNI(jint, nativeIdle)(JNIEnv*, jobject, jlong handle, jint budgetUs) {
     return e != nullptr ? es_idle(e, budgetUs) : 0;
 }
 
+ES_JNI(jint, nativeSetExperiments)(JNIEnv*, jobject, jlong handle, jint flags) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_set_experiments(e, static_cast<uint32_t>(flags)) : ES_ERR_STATE;
+}
+
 // p : pbo_ring, readback_per_frame, readback_high_water, undo_ram_bytes, worker_buffers, gpu_undo_tiles.
 ES_JNI(jint, nativeSetPerfProfile)(JNIEnv*, jobject, jlong handle, jint pboRing, jint readbackPerFrame,
                                    jint readbackHighWater, jint undoRamBytes, jint workerBuffers,

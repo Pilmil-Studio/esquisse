@@ -98,6 +98,10 @@ public:
     // level 2 : en plus, WARM non épinglées/non GPU_PENDING -> COLD.
     void trim(int level);
 
+    // Passe en WARM (LZ4) jusqu'à maxTiles tuiles HOT d'autres calques que activeLayer, les plus anciennes d'abord,
+    // puis rend les blocs du pool devenus vides. Renvoie le nombre de tuiles compressées.
+    std::size_t compressInactive(std::uint16_t activeLayer, std::size_t maxTiles);
+
     // Passage en arrière-plan : trim(2) puis libération des blocs de 4 Mo vides du pool.
     // Renvoie le nombre d'octets rendus au système par le pool.
     std::size_t releaseMemory();
