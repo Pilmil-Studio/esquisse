@@ -1,5 +1,5 @@
 <resources>
-    <string name="ux_g_entry_title">布局试验(原型)</string>
+    <string name="ux_g_entry_title">备选布局</string>
     <string name="ux_g_entry_desc">收藏栏和固定面板。默认关闭,用于与当前界面比较。</string>
     <string name="ux_g_panel_brushes">画笔</string>
     <string name="ux_g_panel_color">颜色</string>
