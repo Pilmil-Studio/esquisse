@@ -1,5 +1,5 @@
 <resources>
-    <string name="ux_g_entry_title">版面試驗(原型)</string>
+    <string name="ux_g_entry_title">備選版面</string>
     <string name="ux_g_entry_desc">我的最愛列與固定面板。預設關閉,用於與目前介面比較。</string>
     <string name="ux_g_panel_brushes">筆刷</string>
     <string name="ux_g_panel_color">顏色</string>
