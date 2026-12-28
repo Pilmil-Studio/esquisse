@@ -15,6 +15,7 @@ import java.nio.ByteBuffer
  */
 class HeadlessPageWriter(
     private val engineBudgetBytes: Long = PdfImportMemory.PAGE_ENGINE_BUDGET_BYTES,
+    private val layerName: String = PAGE_LAYER_NAME,
 ) : PageDocumentWriter<Bitmap> {
     /** Gardé d'une page à l'autre : la mémoire d'un tampon direct n'est rendue qu'au passage du ramasse-miettes. */
     private var pixels: ByteBuffer? = null
@@ -27,7 +28,7 @@ class HeadlessPageWriter(
             val page = check("image", engine.importImage(copy(image), image.width, image.height, EsquisseConstants.IMPORT_NORMAL))
             // À l'ouverture, le moteur active le calque du haut : la page doit être dessous.
             check("ordre des calques", engine.layerMove(page, 0))
-            check("nom du calque", engine.layerSetName(page, PAGE_LAYER_NAME))
+            check("nom du calque", engine.layerSetName(page, layerName))
             check("enregistrement", engine.docClose())
         } finally {
             engine.destroy()
