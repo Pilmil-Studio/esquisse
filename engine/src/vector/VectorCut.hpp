@@ -17,7 +17,8 @@ constexpr std::size_t kMaxEraserTests = 40'000'000;
 /// TooComplex : le budget ou [maxPieces] serait dépassé ; le chemin doit rester tel quel et l'utilisateur prévenu.
 enum class EraserCut : std::uint8_t { Untouched, Cut, TooComplex };
 
-/// Trait de gomme indexé en grille : une position ne se compare qu'aux segments voisins.
+/// Trait de gomme : l'union des capsules de ses segments, indexés en grille. La coupe est calculée exactement sur le
+/// chemin aplati ; elle ne dépend ni du sens du geste, ni de son découpage en points.
 class EraserStroke {
 public:
     explicit EraserStroke(const std::vector<std::pair<float, float>>& points);
@@ -27,15 +28,24 @@ public:
     EraserCut cut(const VectorPath& path, float radiusPx, std::vector<VectorPath>& pieces,
                   std::size_t maxPieces = kMaxVectorPathsPerLayer, std::size_t maxTests = kMaxEraserTests) const;
 
+    /// Portions gommées du chemin, en « indice de segment + paramètre », triées et disjointes. Faux si [maxTests] ou
+    /// [maxIntervals] est dépassé.
+    bool erasedIntervals(const VectorPath& path, float radiusPx, std::vector<std::pair<double, double>>& out,
+                         std::size_t maxIntervals = kMaxVectorPathsPerLayer,
+                         std::size_t maxTests = kMaxEraserTests) const;
+
 private:
     struct Segment {
         float ax, ay, bx, by;
     };
-    template <typename Visit>
-    bool anyNear(float x0, float y0, float x1, float y1, std::size_t& tests, Visit visit) const;
+    /// Met dans [found_] les segments proches de la boîte, chacun une fois.
+    void collect(float x0, float y0, float x1, float y1, std::size_t& tests) const;
 
     std::vector<Segment> segments_;
     std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> cells_;
+    mutable std::vector<std::uint32_t> found_;
+    mutable std::vector<std::uint32_t> seen_;
+    mutable std::uint32_t query_ = 0;
     float cell_ = 16.0f;
     float minX_ = 0.0f, minY_ = 0.0f, maxX_ = 0.0f, maxY_ = 0.0f;
 };

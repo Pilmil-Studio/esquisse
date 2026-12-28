@@ -4,7 +4,9 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "vector/VectorRasterizer.hpp"
 
@@ -25,6 +27,8 @@ struct Sample {
 
 constexpr float kSamplesPerPathTarget = 65536.0f;
 constexpr int kMaxSubdivisionDepth = 24;
+/// Écart admis entre une corde et la courbe, à paramètre égal.
+constexpr float kFlatTolerancePx = 0.05f;
 constexpr float kMinPieceLengthPx = 1.0f;
 
 std::size_t segmentCount(const VectorPath& p) noexcept {
@@ -212,15 +216,13 @@ std::int32_t cellIndex(float v, float cell) noexcept { return static_cast<std::i
 } // namespace
 
 EraserStroke::EraserStroke(const std::vector<std::pair<float, float>>& points) {
-    // Les points à moins de 0,25 px du précédent n'ajoutent rien à la surface gommée (stylet immobile).
     std::vector<std::pair<float, float>> kept;
     double length = 0.0;
     for (const auto& p : points) {
         if (!std::isfinite(p.first) || !std::isfinite(p.second)) continue;
         if (!kept.empty()) {
-            const float step = std::hypot(p.first - kept.back().first, p.second - kept.back().second);
-            if (step < 0.25f) continue;
-            length += step;
+            if (p == kept.back()) continue;   // seul un déplacement nul ne change rien à la surface gommée
+            length += std::hypot(p.first - kept.back().first, p.second - kept.back().second);
         }
         kept.push_back(p);
     }
@@ -228,173 +230,228 @@ EraserStroke::EraserStroke(const std::vector<std::pair<float, float>>& points) {
     cell_ = std::max(cell_, static_cast<float>(length / 200'000.0));
     minX_ = maxX_ = kept[0].first;
     minY_ = maxY_ = kept[0].second;
-    const auto add = [this](float ax, float ay, float bx, float by) {
+    // Un segment déjà vu (dans un sens ou l'autre, stylet qui tremble) couvre la même capsule.
+    std::unordered_set<std::string> known;
+    const auto add = [&](std::pair<float, float> a, std::pair<float, float> b) {
+        if (b < a) std::swap(a, b);
+        const Segment segment{a.first, a.second, b.first, b.second};
+        if (!known.emplace(reinterpret_cast<const char*>(&segment), sizeof(segment)).second) return;
         const auto index = static_cast<std::uint32_t>(segments_.size());
-        segments_.push_back({ax, ay, bx, by});
-        for (auto y = cellIndex(std::min(ay, by), cell_); y <= cellIndex(std::max(ay, by), cell_); ++y) {
-            for (auto x = cellIndex(std::min(ax, bx), cell_); x <= cellIndex(std::max(ax, bx), cell_); ++x) {
-                cells_[cellKey(x, y)].push_back(index);
-            }
-        }
-    };
-    if (kept.size() == 1u) add(minX_, minY_, minX_, minY_);
-    for (std::size_t i = 1; i < kept.size(); ++i) {
-        const auto [ax, ay] = kept[i - 1u];
-        const auto [bx, by] = kept[i];
-        minX_ = std::min(minX_, bx);
-        maxX_ = std::max(maxX_, bx);
-        minY_ = std::min(minY_, by);
-        maxY_ = std::max(maxY_, by);
-        // Un long segment est partagé en portions d'une case : chacune n'en occupe que quatre.
-        const int parts = std::max(1, static_cast<int>(std::ceil(std::hypot(bx - ax, by - ay) / cell_)));
+        segments_.push_back(segment);
+        // Le segment est rangé dans les cases de ses portions, sans que sa géométrie soit découpée.
+        const float dx = segment.bx - segment.ax, dy = segment.by - segment.ay;
+        const int parts = std::max(1, static_cast<int>(std::ceil(std::hypot(dx, dy) / cell_)));
         for (int k = 0; k < parts; ++k) {
             const float t0 = static_cast<float>(k) / static_cast<float>(parts);
             const float t1 = static_cast<float>(k + 1) / static_cast<float>(parts);
-            add(ax + (bx - ax) * t0, ay + (by - ay) * t0, ax + (bx - ax) * t1, ay + (by - ay) * t1);
+            const float x0 = segment.ax + dx * t0, x1 = segment.ax + dx * t1;
+            const float y0 = segment.ay + dy * t0, y1 = segment.ay + dy * t1;
+            for (auto y = cellIndex(std::min(y0, y1), cell_); y <= cellIndex(std::max(y0, y1), cell_); ++y) {
+                for (auto x = cellIndex(std::min(x0, x1), cell_); x <= cellIndex(std::max(x0, x1), cell_); ++x) {
+                    auto& list = cells_[cellKey(x, y)];
+                    if (list.empty() || list.back() != index) list.push_back(index);
+                }
+            }
         }
+    };
+    if (kept.size() == 1u) add(kept[0], kept[0]);
+    for (std::size_t i = 0; i < kept.size(); ++i) {
+        minX_ = std::min(minX_, kept[i].first);
+        maxX_ = std::max(maxX_, kept[i].first);
+        minY_ = std::min(minY_, kept[i].second);
+        maxY_ = std::max(maxY_, kept[i].second);
+        if (i > 0u) add(kept[i - 1u], kept[i]);
     }
+    seen_.assign(segments_.size(), 0u);
 }
 
-/// Vrai dès qu'un segment proche de la boîte satisfait [visit]. [tests] compte les cases et les segments examinés.
-template <typename Visit>
-bool EraserStroke::anyNear(float x0, float y0, float x1, float y1, std::size_t& tests, Visit visit) const {
-    x0 = std::max(x0, minX_ - cell_);
-    y0 = std::max(y0, minY_ - cell_);
-    x1 = std::min(x1, maxX_ + cell_);
-    y1 = std::min(y1, maxY_ + cell_);
-    if (x0 > x1 || y0 > y1) return false;
-    const auto all = [&](const std::vector<std::uint32_t>& list) {
-        for (const std::uint32_t index : list) {
-            ++tests;
-            if (visit(segments_[index])) return true;
+void EraserStroke::collect(float x0, float y0, float x1, float y1, std::size_t& tests) const {
+    found_.clear();
+    ++tests;
+    if (x1 < minX_ || x0 > maxX_ || y1 < minY_ || y0 > maxY_) return;
+    ++query_;
+    const auto take = [&](std::uint32_t index) {
+        ++tests;
+        if (seen_[index] == query_) return;
+        seen_[index] = query_;
+        const Segment& e = segments_[index];
+        if (std::max(e.ax, e.bx) >= x0 && std::min(e.ax, e.bx) <= x1 && std::max(e.ay, e.by) >= y0 &&
+            std::min(e.ay, e.by) <= y1) {
+            found_.push_back(index);
         }
-        return false;
     };
-    const std::int32_t cx0 = cellIndex(x0, cell_), cx1 = cellIndex(x1, cell_);
-    const std::int32_t cy0 = cellIndex(y0, cell_), cy1 = cellIndex(y1, cell_);
+    const std::int32_t cx0 = cellIndex(std::max(x0, minX_), cell_), cx1 = cellIndex(std::min(x1, maxX_), cell_);
+    const std::int32_t cy0 = cellIndex(std::max(y0, minY_), cell_), cy1 = cellIndex(std::min(y1, maxY_), cell_);
     const auto wanted = static_cast<std::uint64_t>(cx1 - cx0 + 1) * static_cast<std::uint64_t>(cy1 - cy0 + 1);
     if (wanted > cells_.size()) {
-        for (const Segment& segment : segments_) {
-            ++tests;
-            if (visit(segment)) return true;
-        }
-        return false;
+        for (std::uint32_t index = 0; index < segments_.size(); ++index) take(index);
+        return;
     }
     for (std::int32_t y = cy0; y <= cy1; ++y) {
         for (std::int32_t x = cx0; x <= cx1; ++x) {
             ++tests;
-            const auto found = cells_.find(cellKey(x, y));
-            if (found != cells_.end() && all(found->second)) return true;
+            const auto cell = cells_.find(cellKey(x, y));
+            if (cell == cells_.end()) continue;
+            for (const std::uint32_t index : cell->second) take(index);
         }
     }
-    return false;
+}
+
+namespace {
+
+/// Intervalle de s dans [0, 1] où `value0 + s * slope <= 0`, intersecté avec [lo, hi].
+void clip(double value0, double slope, double& lo, double& hi) noexcept {
+    if (std::fabs(slope) < 1e-12) {
+        if (value0 > 0.0) hi = lo - 1.0;
+    } else if (slope > 0.0) {
+        hi = std::min(hi, -value0 / slope);
+    } else {
+        lo = std::max(lo, -value0 / slope);
+    }
+}
+
+/// Portion de la corde P(s) = a + s (b - a) à moins de reach(s) = r0 + s dr du segment [c, d]. La distance à un
+/// segment est convexe et la portée linéaire : c'est un seul intervalle, enveloppe de ceux des deux disques et de la
+/// bande. Faux s'il est vide.
+bool capsuleInterval(double ax, double ay, double bx, double by, double r0, double dr, double cx, double cy,
+                     double dx, double dy, double& outLo, double& outHi) noexcept {
+    outLo = 2.0;
+    outHi = -1.0;
+    const double vx = bx - ax, vy = by - ay;
+    const auto merge = [&](double lo, double hi) {
+        lo = std::max(lo, 0.0);
+        hi = std::min(hi, 1.0);
+        if (lo > hi) return;
+        outLo = std::min(outLo, lo);
+        outHi = std::max(outHi, hi);
+    };
+    const auto disc = [&](double px, double py) {
+        const double wx = ax - px, wy = ay - py;
+        const double a = vx * vx + vy * vy - dr * dr;
+        const double b = 2.0 * (wx * vx + wy * vy - r0 * dr);
+        const double c = wx * wx + wy * wy - r0 * r0;
+        const double end = a + b + c;
+        if (std::fabs(a) < 1e-12) {
+            double lo = 0.0, hi = 1.0;
+            clip(c, b, lo, hi);
+            merge(lo, hi);
+            return;
+        }
+        const double delta = b * b - 4.0 * a * c;
+        if (a > 0.0) {
+            if (delta < 0.0) return;
+            const double root = std::sqrt(delta);
+            merge((-b - root) / (2.0 * a), (-b + root) / (2.0 * a));
+        } else {   // la portée croît plus vite que la distance : couvert aux extrémités
+            if (c <= 0.0) merge(0.0, delta < 0.0 ? 1.0 : (-b + std::sqrt(delta)) / (2.0 * a));
+            if (end <= 0.0) merge(delta < 0.0 ? 0.0 : (-b - std::sqrt(delta)) / (2.0 * a), 1.0);
+        }
+    };
+    disc(cx, cy);
+    const double ex = dx - cx, ey = dy - cy;
+    const double squared = ex * ex + ey * ey;
+    if (squared > 1e-12) {
+        disc(dx, dy);
+        const double norm = std::sqrt(squared);
+        const double along0 = (ax - cx) * ex + (ay - cy) * ey, along = vx * ex + vy * ey;
+        const double across0 = ((ax - cx) * ey - (ay - cy) * ex) / norm, across = (vx * ey - vy * ex) / norm;
+        double lo = 0.0, hi = 1.0;
+        clip(-along0, -along, lo, hi);                 // projection après c
+        clip(along0 - squared, along, lo, hi);         // et avant d
+        clip(across0 - r0, across - dr, lo, hi);       // écart <= portée
+        clip(-across0 - r0, -across - dr, lo, hi);     // des deux côtés
+        merge(lo, hi);
+    }
+    return outLo <= outHi;
+}
+
+} // namespace
+
+bool EraserStroke::erasedIntervals(const VectorPath& path, float radiusPx,
+                                   std::vector<std::pair<double, double>>& out, std::size_t maxIntervals,
+                                   std::size_t maxTests) const {
+    out.clear();
+    const std::size_t count = segmentCount(path);
+    if (count == 0u || segments_.empty()) return true;
+    const VectorBounds bounds = vectorPathBounds(path);
+    const float radius = std::max(1.0f, radiusPx);
+    if (maxX_ + radius < bounds.x0 || minX_ - radius > bounds.x1 || maxY_ + radius < bounds.y0 ||
+        minY_ - radius > bounds.y1) {
+        return true;
+    }
+
+    std::size_t tests = 0;
+    bool aborted = false;
+    std::vector<std::pair<double, double>> here;
+    const auto append = [&](double lo, double hi) {
+        if (!out.empty() && lo <= out.back().second + 1e-7) {
+            out.back().second = std::max(out.back().second, hi);
+        } else {
+            out.emplace_back(lo, hi);
+            aborted = aborted || out.size() > maxIntervals;
+        }
+    };
+    // La courbe est partagée en deux jusqu'à se confondre avec sa corde, seulement là où la gomme peut l'atteindre.
+    const auto walk = [&](const auto& self, const Cubic& c, double u0, double u1, int depth) -> void {
+        aborted = aborted || tests > maxTests;
+        if (aborted) return;
+        const float reach = radius + 0.5f * std::max(c.w0, c.w1);
+        collect(std::min({c.p0.x, c.p1.x, c.p2.x, c.p3.x}) - reach,
+                std::min({c.p0.y, c.p1.y, c.p2.y, c.p3.y}) - reach,
+                std::max({c.p0.x, c.p1.x, c.p2.x, c.p3.x}) + reach,
+                std::max({c.p0.y, c.p1.y, c.p2.y, c.p3.y}) + reach, tests);
+        if (found_.empty()) return;
+        const Pt third = lerp(c.p0, c.p3, 1.0f / 3.0f), twoThirds = lerp(c.p0, c.p3, 2.0f / 3.0f);
+        const bool flat = std::hypot(c.p1.x - third.x, c.p1.y - third.y) <= kFlatTolerancePx &&
+                          std::hypot(c.p2.x - twoThirds.x, c.p2.y - twoThirds.y) <= kFlatTolerancePx;
+        if (!flat && depth < kMaxSubdivisionDepth) {
+            const Pt a = lerp(c.p0, c.p1, 0.5f), b = lerp(c.p1, c.p2, 0.5f), d = lerp(c.p2, c.p3, 0.5f);
+            const Pt e = lerp(a, b, 0.5f), f = lerp(b, d, 0.5f), m = lerp(e, f, 0.5f);
+            const float w = 0.5f * (c.w0 + c.w1);
+            const double middle = 0.5 * (u0 + u1);
+            self(self, Cubic{c.p0, a, e, m, c.w0, w}, u0, middle, depth + 1);
+            self(self, Cubic{m, f, d, c.p3, w, c.w1}, middle, u1, depth + 1);
+            return;
+        }
+        here.clear();
+        for (const std::uint32_t index : found_) {
+            ++tests;
+            const Segment& e = segments_[index];
+            double lo = 0.0, hi = 0.0;
+            if (!capsuleInterval(c.p0.x, c.p0.y, c.p3.x, c.p3.y, radius + 0.5 * c.w0, 0.5 * (c.w1 - c.w0), e.ax, e.ay,
+                                 e.bx, e.by, lo, hi)) {
+                continue;
+            }
+            here.emplace_back(lo, hi);
+            if (lo <= 0.0 && hi >= 1.0) break;   // corde entièrement gommée
+        }
+        std::sort(here.begin(), here.end());
+        for (const auto& [lo, hi] : here) append(u0 + (u1 - u0) * lo, u0 + (u1 - u0) * hi);
+    };
+    for (std::size_t i = 0; i < count && !aborted; ++i) {
+        walk(walk, segment(path, i), static_cast<double>(i), static_cast<double>(i + 1u), 0);
+    }
+    // Un simple contact tangent ne gomme rien.
+    out.erase(std::remove_if(out.begin(), out.end(), [](const auto& i) { return i.second - i.first < 1e-7; }),
+              out.end());
+    return !aborted && tests <= maxTests;
 }
 
 EraserCut EraserStroke::cut(const VectorPath& path, float radiusPx, std::vector<VectorPath>& pieces,
                             std::size_t maxPieces, std::size_t maxTests) const {
     pieces.clear();
-    const std::size_t count = segmentCount(path);
-    if (count == 0u || segments_.empty()) return EraserCut::Untouched;
-    const VectorBounds bounds = vectorPathBounds(path);
-    const float radius = std::max(1.0f, radiusPx);
-    if (maxX_ + radius < bounds.x0 || minX_ - radius > bounds.x1 || maxY_ + radius < bounds.y0 ||
-        minY_ - radius > bounds.y1) {
-        return EraserCut::Untouched;
-    }
+    std::vector<std::pair<double, double>> erased;
+    if (!erasedIntervals(path, radiusPx, erased, maxPieces + 1u, maxTests)) return EraserCut::TooComplex;
+    if (erased.empty()) return EraserCut::Untouched;
 
-    std::size_t tests = 0;
-    const auto erased = [&](double u) {
-        const auto k = std::min(static_cast<std::size_t>(u), count - 1u);
-        const Cubic c = segment(path, k);
-        const auto t = static_cast<float>(u - static_cast<double>(k));
-        const Pt p = evaluate(c, t);
-        const float reach = radius + 0.5f * (c.w0 + (c.w1 - c.w0) * t);
-        return anyNear(p.x - reach, p.y - reach, p.x + reach, p.y + reach, tests, [&](const Segment& e) {
-            return distanceSqToSegment(p.x, p.y, e.ax, e.ay, e.bx, e.by) <= reach * reach;
-        });
-    };
-    const auto boundary = [&](double outside, double inside) {
-        for (int i = 0; i < 16; ++i) {
-            const double middle = 0.5 * (outside + inside);
-            (erased(middle) ? inside : outside) = middle;
-        }
-        return outside;
-    };
-
+    const auto end = static_cast<double>(segmentCount(path));
     std::vector<std::pair<double, double>> kept;
-    bool anyErased = false;
-    bool keeping = false;
-    bool aborted = false;
-    double start = 0.0;
-    double previous = 0.0;
-    const auto visit = [&](double u, bool inside) {
-        anyErased = anyErased || inside;
-        if (!inside && !keeping) {
-            start = u > 0.0 ? boundary(u, previous) : 0.0;
-            keeping = true;
-        } else if (inside && keeping) {
-            kept.emplace_back(start, boundary(previous, u));
-            keeping = false;
-            aborted = aborted || kept.size() > maxPieces;
-        }
-        previous = u;
-    };
-
-    // Chaque portion est découpée en deux tant qu'elle peut toucher la gomme et dépasse 1 px : aucune traversée ne
-    // passe entre deux points. Une portion entièrement sous la gomme n'est pas subdivisée.
-    const auto mayTouch = [&](const Cubic& c) {
-        const float reach = radius + 0.5f * std::max(c.w0, c.w1);
-        const float x0 = std::min({c.p0.x, c.p1.x, c.p2.x, c.p3.x}) - reach;
-        const float x1 = std::max({c.p0.x, c.p1.x, c.p2.x, c.p3.x}) + reach;
-        const float y0 = std::min({c.p0.y, c.p1.y, c.p2.y, c.p3.y}) - reach;
-        const float y1 = std::max({c.p0.y, c.p1.y, c.p2.y, c.p3.y}) + reach;
-        return anyNear(x0, y0, x1, y1, tests, [&](const Segment& e) {
-            return std::max(e.ax, e.bx) >= x0 && std::min(e.ax, e.bx) <= x1 && std::max(e.ay, e.by) >= y0 &&
-                   std::min(e.ay, e.by) <= y1;
-        });
-    };
-    // La gomme autour d'un segment est convexe : quatre contrôles dedans, toute la courbe dedans.
-    const auto covered = [&](const Cubic& c) {
-        const float reach = radius + 0.5f * std::min(c.w0, c.w1);
-        return anyNear(c.p0.x - reach, c.p0.y - reach, c.p0.x + reach, c.p0.y + reach, tests, [&](const Segment& e) {
-            for (const Pt& p : {c.p0, c.p1, c.p2, c.p3}) {
-                if (distanceSqToSegment(p.x, p.y, e.ax, e.ay, e.bx, e.by) > reach * reach) return false;
-            }
-            return true;
-        });
-    };
-    const auto walk = [&](const auto& self, const Cubic& c, double u0, double u1, int depth) -> void {
-        aborted = aborted || tests > maxTests;
-        if (aborted) return;
-        if (!mayTouch(c)) {
-            visit(u1, false);
-            return;
-        }
-        if (covered(c)) {
-            visit(u1, true);
-            return;
-        }
-        const float width = std::max({c.p0.x, c.p1.x, c.p2.x, c.p3.x}) - std::min({c.p0.x, c.p1.x, c.p2.x, c.p3.x});
-        const float height = std::max({c.p0.y, c.p1.y, c.p2.y, c.p3.y}) - std::min({c.p0.y, c.p1.y, c.p2.y, c.p3.y});
-        if ((width <= 1.0f && height <= 1.0f) || depth >= kMaxSubdivisionDepth) {
-            visit(u1, erased(u1));
-            return;
-        }
-        const Pt a = lerp(c.p0, c.p1, 0.5f), b = lerp(c.p1, c.p2, 0.5f), d = lerp(c.p2, c.p3, 0.5f);
-        const Pt e = lerp(a, b, 0.5f), f = lerp(b, d, 0.5f), m = lerp(e, f, 0.5f);
-        const float w = 0.5f * (c.w0 + c.w1);
-        const double middle = 0.5 * (u0 + u1);
-        self(self, Cubic{c.p0, a, e, m, c.w0, w}, u0, middle, depth + 1);
-        self(self, Cubic{m, f, d, c.p3, w, c.w1}, middle, u1, depth + 1);
-    };
-    visit(0.0, erased(0.0));
-    for (std::size_t i = 0; i < count && !aborted; ++i) {
-        walk(walk, segment(path, i), static_cast<double>(i), static_cast<double>(i + 1u), 0);
+    double from = 0.0;
+    for (const auto& [lo, hi] : erased) {
+        if (lo - from > 1e-7) kept.emplace_back(from, lo);
+        from = hi;
     }
-    if (aborted || tests > maxTests) return EraserCut::TooComplex;
-    if (!anyErased) return EraserCut::Untouched;
-    const auto end = static_cast<double>(count);
-    if (keeping) kept.emplace_back(start, end);
+    if (end - from > 1e-7) kept.emplace_back(from, end);
     // Chemin fermé : le morceau qui finit au point de départ prolonge celui qui en repart.
     if (path.closed && kept.size() > 1u && kept.front().first <= 0.0 && kept.back().second >= end) {
         kept.back().second = end + kept.front().second;

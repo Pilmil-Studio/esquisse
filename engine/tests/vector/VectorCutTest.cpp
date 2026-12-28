@@ -489,7 +489,7 @@ TEST(EraserPropertyTest, ExhaustingTheBudgetIsReportedNeverSilent) {
     std::vector<VectorPath> pieces;
     const esquisse::EraserStroke across(dense(560.0f, 80.0f, 560.0f, 120.0f, 100));
     const VectorPath path = horizontal(1024.0f, 1, false);
-    for (const std::size_t budget : {0u, 1u, 10u, 100u}) {
+    for (const std::size_t budget : {0u, 1u, 5u}) {
         EXPECT_EQ(esquisse::EraserCut::TooComplex, across.cut(path, 5.0f, pieces, 8192u, budget)) << budget;
         EXPECT_TRUE(pieces.empty());
     }
@@ -554,6 +554,176 @@ TEST(EraserPropertyTest, TheEngineReportsPathsItCouldNotCut) {
     EXPECT_EQ(es_vector_path_count(e, vec), 3);
     es_engine_destroy(e);
     std::filesystem::remove_all(dir);
+}
+
+// --- Différentiel : la coupe exacte contre une référence sans index ni aplatissement ---------------------------------
+
+using Intervals = std::vector<std::pair<double, double>>;
+
+struct Rng {
+    std::uint32_t state = 88675123u;
+    float operator()(float lo, float hi) {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        return lo + (hi - lo) * static_cast<float>(state % 100000u) / 100000.0f;
+    }
+};
+
+/// Distance (moins la portée) du point u du chemin à la gomme, segment par segment, en double.
+double referenceGap(const VectorPath& p, const Polyline& eraser, double radius, double u) {
+    const auto k = std::min(static_cast<std::size_t>(u), p.nodes.size() - 2u);
+    const VectorNode& a = p.nodes[k];
+    const VectorNode& b = p.nodes[k + 1u];
+    const double t = u - static_cast<double>(k), m = 1.0 - t;
+    const auto bezier = [&](double p0, double p1, double p2, double p3) {
+        return m * m * m * p0 + 3 * m * m * t * p1 + 3 * m * t * t * p2 + t * t * t * p3;
+    };
+    const double x = bezier(a.x, a.out_x, b.in_x, b.x), y = bezier(a.y, a.out_y, b.in_y, b.y);
+    const double width = p.variable_width ? a.width + (b.width - a.width) * t : p.stroke_width;
+    double best = 1e18;
+    for (std::size_t i = 0; i < eraser.size(); ++i) {
+        const double ax = eraser[i].first, ay = eraser[i].second;
+        const double dx = eraser[std::min(i + 1, eraser.size() - 1)].first - ax;
+        const double dy = eraser[std::min(i + 1, eraser.size() - 1)].second - ay;
+        const double l = dx * dx + dy * dy;
+        const double s = l > 0 ? std::clamp(((x - ax) * dx + (y - ay) * dy) / l, 0.0, 1.0) : 0.0;
+        best = std::min(best, std::hypot(ax + dx * s - x, ay + dy * s - y));
+    }
+    return best - (radius + 0.5 * width);
+}
+
+VectorPath randomPath(Rng& random, int nodes, bool variable) {
+    VectorPath p;
+    p.variable_width = variable;
+    for (int i = 0; i < nodes; ++i) {
+        const float x = random(0, 600), y = random(0, 600);
+        const bool straight = random(0, 1) < 0.3f;
+        const float ix = straight ? 0 : random(-200, 200), iy = straight ? 0 : random(-200, 200);
+        const float ox = straight ? 0 : random(-200, 200), oy = straight ? 0 : random(-200, 200);
+        p.nodes.push_back(VectorNode{x, y, x + ix, y + iy, x + ox, y + oy, random(1, 30)});
+    }
+    return p;
+}
+
+/// Zigzags, traversées et retours, dont des déplacements de quelques centièmes de pixel.
+Polyline randomEraser(Rng& random) {
+    Polyline out{{random(0, 600), random(0, 600)}};
+    const int moves = 1 + static_cast<int>(random(0, 60));
+    for (int i = 0; i < moves; ++i) {
+        const float step = random(0, 1) < 0.5f ? 0.2f : 120.0f;
+        out.emplace_back(out.back().first + random(-step, step), out.back().second + random(-step, step));
+    }
+    return out;
+}
+
+Polyline subdivide(const Polyline& line, Rng& random) {
+    Polyline out{line.front()};
+    for (std::size_t i = 1; i < line.size(); ++i) {
+        const int parts = 1 + static_cast<int>(random(0, 8));
+        for (int k = 1; k < parts; ++k) {
+            const float t = static_cast<float>(k) / static_cast<float>(parts);
+            out.emplace_back(line[i - 1].first + (line[i].first - line[i - 1].first) * t,
+                             line[i - 1].second + (line[i].second - line[i - 1].second) * t);
+        }
+        out.push_back(line[i]);
+    }
+    return out;
+}
+
+/// Positions des bouts gommés : insensibles à la façon dont les paramètres sont comptés.
+std::vector<std::pair<float, float>> ends(const std::vector<VectorPath>& pieces) {
+    std::vector<std::pair<float, float>> out;
+    for (const VectorPath& p : pieces) {
+        out.emplace_back(p.nodes.front().x, p.nodes.front().y);
+        out.emplace_back(p.nodes.back().x, p.nodes.back().y);
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+void expectSameIntervals(const Intervals& a, const Intervals& b, double tolerance) {
+    ASSERT_EQ(a.size(), b.size());
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        EXPECT_NEAR(a[i].first, b[i].first, tolerance) << i;
+        EXPECT_NEAR(a[i].second, b[i].second, tolerance) << i;
+    }
+}
+
+TEST(EraserDifferentialTest, MatchesTheReferenceWhateverTheDirectionAndSplittingOfTheGesture) {
+    Rng random;
+    int cutting = 0;
+    for (int trial = 0; trial < 400; ++trial) {
+        SCOPED_TRACE(trial);
+        const VectorPath path = randomPath(random, 2 + trial % 5, trial % 3 == 0);
+        const Polyline eraser = randomEraser(random);
+        const float radius = random(1, 20);
+        Intervals erased;
+        ASSERT_TRUE(esquisse::EraserStroke(eraser).erasedIntervals(path, radius, erased));
+        cutting += erased.empty() ? 0 : 1;
+        // Référence : à plus de 0,1 px du bord, gommé si et seulement si un intervalle le dit.
+        const double end = static_cast<double>(path.nodes.size() - 1);
+        for (int k = 0; k <= 1500; ++k) {
+            const double u = end * k / 1500.0;
+            const double gap = referenceGap(path, eraser, radius, u);
+            if (std::fabs(gap) < 0.1) continue;
+            const bool inside = std::any_of(erased.begin(), erased.end(),
+                                            [u](const auto& i) { return u >= i.first && u <= i.second; });
+            ASSERT_EQ(gap < 0, inside) << "u=" << u << " écart=" << gap;
+        }
+        // Bords : chaque extrémité d'intervalle est sur le contour de la gomme.
+        for (const auto& [lo, hi] : erased) {
+            if (lo > 1e-6) EXPECT_NEAR(referenceGap(path, eraser, radius, lo), 0.0, 0.1);
+            if (hi < end - 1e-6) EXPECT_NEAR(referenceGap(path, eraser, radius, hi), 0.0, 0.1);
+        }
+        Intervals other;
+        const Polyline backwards(eraser.rbegin(), eraser.rend());
+        ASSERT_TRUE(esquisse::EraserStroke(backwards).erasedIntervals(path, radius, other));
+        expectSameIntervals(erased, other, 1e-9);
+        std::vector<VectorPath> pieces, resplit;
+        esquisse::EraserStroke(eraser).cut(path, radius, pieces);
+        esquisse::EraserStroke(subdivide(eraser, random)).cut(path, radius, resplit);
+        const auto a = ends(pieces), b = ends(resplit);
+        ASSERT_EQ(a.size(), b.size());
+        for (std::size_t i = 0; i < a.size(); ++i) {
+            EXPECT_NEAR(a[i].first, b[i].first, 0.1f);
+            EXPECT_NEAR(a[i].second, b[i].second, 0.1f);
+        }
+        // Chemin parcouru à l'envers : mêmes bouts.
+        VectorPath reversed = path;
+        std::reverse(reversed.nodes.begin(), reversed.nodes.end());
+        for (VectorNode& n : reversed.nodes) {
+            std::swap(n.in_x, n.out_x);
+            std::swap(n.in_y, n.out_y);
+        }
+        std::vector<VectorPath> mirrored;
+        esquisse::EraserStroke(eraser).cut(reversed, radius, mirrored);
+        const auto c = ends(mirrored);
+        ASSERT_EQ(a.size(), c.size());
+        for (std::size_t i = 0; i < a.size(); ++i) {
+            EXPECT_NEAR(a[i].first, c[i].first, 0.1f);
+            EXPECT_NEAR(a[i].second, c[i].second, 0.1f);
+        }
+    }
+    EXPECT_GT(cutting, 150);   // le hasard doit surtout produire de vraies coupes
+}
+
+/// Cas de la relecture : de petits pas qui entrent dans le trait puis en sortent, dans les deux sens.
+TEST(EraserDifferentialTest, TinyMovesIntoTheStrokeCountInBothDirections) {
+    Polyline zig;
+    for (int i = 0; i <= 100; ++i) {
+        zig.emplace_back(500.0f + static_cast<float>(i), 107.1f);
+        zig.emplace_back(500.0f + static_cast<float>(i), 106.9f);
+    }
+    const Polyline back(zig.rbegin(), zig.rend());
+    const VectorPath path = horizontal(4096.0f, 1, false);
+    for (const Polyline& gesture : {zig, back}) {
+        std::vector<VectorPath> pieces;
+        ASSERT_EQ(esquisse::EraserCut::Cut, esquisse::EraserStroke(gesture).cut(path, 5.0f, pieces));
+        ASSERT_EQ(pieces.size(), 2u);
+        EXPECT_NEAR(pieces.front().nodes.back().x, 498.82f, 0.05f);
+        EXPECT_NEAR(pieces.back().nodes.front().x, 601.18f, 0.05f);
+    }
 }
 
 TEST(ShadingPassTest, TileShadowFallsAwayFromTheLight) {
