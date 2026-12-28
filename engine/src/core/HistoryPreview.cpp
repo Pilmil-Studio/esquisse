@@ -430,6 +430,7 @@ int HistoryPreviewCache::rebuildTempEngine() {
     backend_ = std::make_unique<CpuRenderBackend>();
     engine_ = std::make_unique<Engine>(tempCfg, backend_.get());
     engine_->assetSourceDir_ = owner_.docDir_;
+    engine_->copySuffix_ = owner_.copySuffix_;
     engine_->brushTips_ = owner_.brushTips_;
     int rc = engine_->glInit();
     if (rc == ES_OK) {
