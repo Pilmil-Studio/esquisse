@@ -1,6 +1,7 @@
 package fr.pilmil.esquisse.prefs
 
 import fr.pilmil.esquisse.engine.BrushDynamics
+import fr.pilmil.esquisse.engine.BrushTipBitmap
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.UUID
@@ -119,10 +120,13 @@ object AbrBrushImporter {
             brush.copy(id = "${brush.id}_$index")
         }
 
-    /**
-     * Ajoute à la bibliothèque une brosse par pointe lisible, chacune liée à sa pointe bitmap. Les brosses existantes ne
-     * changent pas ; les pointes écrites sont retirées si la bibliothèque ne peut pas être enregistrée.
-     */
+    /** Une brosse par pointe lisible, à choisir puis à ajouter par [BrushInstaller]. */
+    fun candidates(source: AbrImportResult): List<BrushCandidate> = source.tips.map { tip ->
+        val mask = tip.mask
+        BrushCandidate(brushFor(tip), BrushTipBitmap(-1, mask.width, mask.height, mask.alpha))
+    }
+
+    /** Ajoute à la bibliothèque une brosse par pointe lisible, chacune liée à sa pointe bitmap. */
     fun importIntoLibrary(
         bytes: ByteArray,
         fallbackName: String,
@@ -130,25 +134,11 @@ object AbrBrushImporter {
         brushes: CustomBrushStore,
     ): AbrLibraryImport {
         val source = parse(bytes, fallbackName)
-        val current = brushes.loadAll()
-        val room = (CustomBrushStore.MAX_CUSTOM_BRUSHES - current.size).coerceAtLeast(0)
-        val added = ArrayList<CustomBrush>()
-        for (tip in source.tips.take(room)) {
-            val tipId = tips.save(tip.mask.width, tip.mask.height, tip.mask.alpha) ?: break
-            added += brushFor(tip, tipId)
-        }
-        val saved = added.isEmpty() || brushes.saveAll(current + added)
-        if (!saved) added.forEach { brush -> brush.adjustment.dynamics?.let { tips.delete(it.bitmapTipId) } }
-        return AbrLibraryImport(
-            added = if (saved) added else emptyList(),
-            brushes = if (saved) current + added else current,
-            source = source,
-            libraryFull = added.size < source.tips.size,
-            saveFailed = !saved,
-        )
+        val install = BrushInstaller.install(candidates(source), tips, brushes)
+        return AbrLibraryImport(install.added, install.brushes, source, install.libraryFull, install.saveFailed)
     }
 
-    private fun brushFor(tip: AbrTip, tipId: Int): CustomBrush {
+    private fun brushFor(tip: AbrTip): CustomBrush {
         val brush = BrushTipImporter.buildCustomBrush(tip.mask)
         // Photoshop compte en % du diamètre, le moteur en part du rayon.
         val spacing = tip.spacingPercent?.takeIf { it > 0 }
@@ -156,10 +146,7 @@ object AbrBrushImporter {
         return brush.copy(
             id = UUID.randomUUID().toString(),
             adjustment = brush.adjustment.copy(
-                dynamics = BrushDynamics(
-                    spacingRatio = spacing ?: BrushDynamics.NEUTRAL.spacingRatio,
-                    bitmapTipId = tipId,
-                ),
+                dynamics = BrushDynamics(spacingRatio = spacing ?: BrushDynamics.NEUTRAL.spacingRatio),
             ),
         )
     }
