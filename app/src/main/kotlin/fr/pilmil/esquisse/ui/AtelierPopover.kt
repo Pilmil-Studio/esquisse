@@ -145,7 +145,7 @@ class AtelierActions(
     val onOpenTextTool: () -> Unit = {},
     /** PDF de ce feuillet seul (le PDF du carnet entier reste à côté, et dans le menu du carnet de la galerie). */
     val onExportSheetPdf: () -> Unit = {},
-    /** Ouvre le panneau des innovations Atelier (rétroviseur, menu radial, étude, BD, matière). */
+    /** Ouvre le panneau des innovations Atelier (rétroviseur, menu radial, étude chronométrée, palette). */
     val onOpenInnovations: () -> Unit = {},
     /** Importe un fichier SVG comme nouveau calque vectoriel dans ce feuillet. */
     val onImportSvgLayer: () -> Unit = {},

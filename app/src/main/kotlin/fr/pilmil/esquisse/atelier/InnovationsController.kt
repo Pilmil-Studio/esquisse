@@ -1,9 +1,6 @@
 package fr.pilmil.esquisse.atelier
 
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.ColorMatrix
-import android.graphics.Paint
 import fr.pilmil.esquisse.ui.HarmonyChoice
 import kotlin.math.abs
 import kotlin.math.max
@@ -11,7 +8,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Aides pures pour les innovations Atelier côté Android (palette vivante, filtres rétroviseur, planche contact).
+ * Aides pures pour les innovations Atelier côté Android (palette vivante).
  */
 object InnovationsController {
 
@@ -42,6 +39,10 @@ object InnovationsController {
             .map { it.key }
     }
 
+    /** Couleurs relevées sur la toile, puis toutes celles de l'harmonie choisie. */
+    fun livePalette(canvasColors: List<Int>, seedArgb: Int, choice: HarmonyChoice): List<Int> =
+        (canvasColors + harmonySwatches(seedArgb, choice)).distinct()
+
     /** Génère une harmonie contrainte autour de [seedArgb] (Zorn, triade, complémentaire, analogue). */
     fun harmonySwatches(seedArgb: Int, choice: HarmonyChoice): List<Int> {
         val hsl = rgbToHsl(seedArgb)
@@ -69,59 +70,6 @@ object InnovationsController {
                 hslToRgb((hsl[0] + 30f) % 360f, hsl[1], hsl[2]),
             )
         }
-    }
-
-    /** Matrice d'affichage non destructive pour rétroviseur négatif et pré-contrôle impression doux. */
-    fun displayColorMatrix(negative: Boolean, softProofPrint: Boolean): ColorMatrix? {
-        if (!negative && !softProofPrint) return null
-        val matrix = ColorMatrix()
-        if (softProofPrint) {
-            // Simulation douce gamut papier mat : légère compression du contraste et des hautes lumières.
-            matrix.postConcat(
-                ColorMatrix(
-                    floatArrayOf(
-                        0.92f, 0.03f, 0.02f, 0f, 10f,
-                        0.02f, 0.91f, 0.03f, 0f, 10f,
-                        0.02f, 0.03f, 0.88f, 0f, 12f,
-                        0f, 0f, 0f, 1f, 0f,
-                    ),
-                ),
-            )
-        }
-        if (negative) {
-            matrix.postConcat(
-                ColorMatrix(
-                    floatArrayOf(
-                        -1f, 0f, 0f, 0f, 255f,
-                        0f, -1f, 0f, 0f, 255f,
-                        0f, 0f, -1f, 0f, 255f,
-                        0f, 0f, 0f, 1f, 0f,
-                    ),
-                ),
-            )
-        }
-        return matrix
-    }
-
-    /** Assemble une planche contact hors ligne pour les études chronométrées (Piste 14). */
-    fun buildContactSheet(poses: List<Bitmap>, cols: Int = 3, cellPx: Int = 256, gapPx: Int = 12): Bitmap? {
-        if (poses.isEmpty() || cols <= 0 || cellPx <= 0) return null
-        val rows = (poses.size + cols - 1) / cols
-        val w = cols * cellPx + (cols + 1) * gapPx
-        val h = rows * cellPx + (rows + 1) * gapPx
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        canvas.drawColor(0xFFF4EFE6.toInt())
-        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-        poses.forEachIndexed { idx, bmp ->
-            val r = idx / cols
-            val c = idx % cols
-            val left = gapPx + c * (cellPx + gapPx)
-            val top = gapPx + r * (cellPx + gapPx)
-            val dst = android.graphics.Rect(left, top, left + cellPx, top + cellPx)
-            canvas.drawBitmap(bmp, null, dst, paint)
-        }
-        return out
     }
 
     private fun rgbToHsl(argb: Int): FloatArray {

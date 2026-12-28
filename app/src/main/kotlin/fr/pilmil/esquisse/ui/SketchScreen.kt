@@ -32,7 +32,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -99,7 +98,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush as ComposeBrush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.TransformOrigin
@@ -484,17 +482,7 @@ private fun SketchScreenContent(
     }
     var previousColor by rememberSaveable { mutableIntStateOf(selectedColor) }
     var activePopover by remember { mutableStateOf(ActivePopover.NONE) }
-    var innovationsState by remember { mutableStateOf(AtelierInnovationsState()) }
-    var innovationsOpen by remember { mutableStateOf(false) }
-    var radialMenuOpen by remember { mutableStateOf(false) }
-    var liveThumbBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
-    var liveSwatches by remember { mutableStateOf<List<Int>>(emptyList()) }
-    var studyActive by remember { mutableStateOf(false) }
-    var studyPaused by remember { mutableStateOf(false) }
-    var studyPoseIndex by remember { mutableIntStateOf(0) }
-    var studyPoseTotal by remember { mutableIntStateOf(5) }
-    var studyPoseDurationSec by remember { mutableIntStateOf(60) }
-    var studyRemainingSec by remember { mutableIntStateOf(60) }
+    val innovations = rememberInnovationsHostState()
     // Fondu des barres : piloté hors composition, lu seulement en phase de dessin (voir ChromeFade).
     val chromeFade = remember { ChromeFade() }
     // Trait en cours : lu seulement par [DrawingRefresh].
@@ -1301,16 +1289,7 @@ private fun SketchScreenContent(
         },
         onOpenInnovations = {
             activePopover = ActivePopover.NONE
-            canvasView.captureThumbnail(maxSide = 128) { bmp ->
-                liveThumbBitmap = bmp
-                val extracted = fr.pilmil.esquisse.atelier.InnovationsController.extractSwatchesFromBitmap(bmp, 6)
-                liveSwatches = if (extracted.isNotEmpty()) {
-                    extracted
-                } else {
-                    fr.pilmil.esquisse.atelier.InnovationsController.harmonySwatches(selectedColor, innovationsState.selectedHarmony)
-                }
-            }
-            innovationsOpen = true
+            innovations.open(selectedColor, canvasView)
         },
     )
 
@@ -2568,6 +2547,7 @@ private fun SketchScreenContent(
             }
             ShortcutAction.NEW_LAYER -> controller.addLayer()
             ShortcutAction.ESCAPE -> when {
+                innovations.radialOpen -> innovations.radialOpen = false
                 quickMenuOpen -> quickMenuOpen = false
                 activePopover != ActivePopover.NONE -> activePopover = ActivePopover.NONE
                 sizePresetsOpen -> sizePresetsOpen = false
@@ -2612,12 +2592,6 @@ private fun SketchScreenContent(
             view = canvasView,
             modifier = Modifier.fillMaxSize(),
         )
-        StudioProportionAndComicOverlay(
-            proportionGrid = innovationsState.proportionGrid,
-            comicGridEnabled = innovationsState.comicGridEnabled,
-            comicMangaOrder = innovationsState.comicMangaOrder,
-            comicShowBleed = innovationsState.comicShowBleed,
-        )
         HoverCursorOverlay(
             state = canvasView.hoverCursorState,
             brushRadiusPxProvider = { radiusPx },
@@ -2627,6 +2601,13 @@ private fun SketchScreenContent(
 
         // Axes de symétrie et guides de perspective en surimpression (hors document)
         if (!isFreeSketch) {
+            ProportionGridOverlay(
+                mode = innovations.panel.proportionGrid,
+                transform = currentViewTransform,
+                mirror = display.mirror,
+                canvasW = canvasView.canvasWidthPx,
+                canvasH = canvasView.canvasHeightPx,
+            )
             SymmetryOverlay(
                 display = display,
                 transform = currentViewTransform,
@@ -2679,113 +2660,20 @@ private fun SketchScreenContent(
                     onClose = { liquifyActive = false },
                 )
             }
-            val gType = gradientType
-            if (gType != null) {
-                val gEndColor = if (gradientUseSecondColor) {
-                    preferences.recentColors.getOrElse(1) { 0xFFFFFFFF.toInt() }
-                } else {
-                    0x00000000
-                }
-                var dragStart by remember(gType) { mutableStateOf<Offset?>(null) }
-                var dragEnd by remember(gType) { mutableStateOf<Offset?>(null) }
-                var activeHandle by remember { mutableStateOf(-1) }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(gType, selectedColor, gEndColor, display.mirror) {
-                            detectDragGestures(
-                                onDragStart = { pos ->
-                                    val s = dragStart
-                                    val e = dragEnd
-                                    if (s != null && e != null) {
-                                        val hitR = 40.dp.toPx()
-                                        activeHandle = when {
-                                            (pos - s).getDistance() <= hitR -> 0
-                                            (pos - e).getDistance() <= hitR -> 1
-                                            else -> 2
-                                        }
-                                    } else {
-                                        activeHandle = 2
-                                    }
-                                    if (activeHandle == 2) {
-                                        dragStart = pos
-                                        dragEnd = pos
-                                    }
-                                },
-                                onDrag = { change, _ ->
-                                    change.consume()
-                                    when (activeHandle) {
-                                        0 -> dragStart = change.position
-                                        else -> dragEnd = change.position
-                                    }
-                                },
-                                onDragEnd = { activeHandle = -1 },
-                                onDragCancel = { activeHandle = -1 },
-                            )
-                        },
-                ) {
-                    val s = dragStart
-                    val e = dragEnd
-                    if (s != null && e != null) {
-                        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                            val previewColors = listOf(
-                                Color(selectedColor).copy(alpha = 0.45f),
-                                Color(gEndColor).copy(alpha = if (gradientUseSecondColor) 0.45f else 0f),
-                            )
-                            val dist = (e - s).getDistance().coerceAtLeast(1f)
-                            val brush = if (gType == 0) {
-                                ComposeBrush.linearGradient(previewColors, start = s, end = e)
-                            } else {
-                                ComposeBrush.radialGradient(previewColors, center = s, radius = dist)
-                            }
-                            drawRect(brush = brush)
-                            drawLine(Color(0xCCFFD580), s, e, strokeWidth = 2.dp.toPx())
-                            drawCircle(Color(selectedColor), radius = 10.dp.toPx(), center = s)
-                            drawCircle(Color.White, radius = 10.dp.toPx(), center = s, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
-                            drawCircle(Color(gEndColor), radius = 10.dp.toPx(), center = e)
-                            drawCircle(Color(0xCCFFD580), radius = 10.dp.toPx(), center = e, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
-                        }
-                    }
-                    Surface(
-                        color = EsquisseColors.StudioFloatingBg,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .padding(start = 12.dp, end = 12.dp, bottom = 16.dp + phoneBarInset)
-                            .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(16.dp)),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        ) {
-                            Text(
-                                stringResource(R.string.gradient_hint),
-                                color = EsquisseColors.StudioMutedLight,
-                                fontSize = 12.sp,
-                            )
-                            TextButton(onClick = { gradientType = null }) {
-                                Text(stringResource(R.string.action_cancel), color = EsquisseColors.StudioMutedLight)
-                            }
-                            TextButton(
-                                enabled = s != null && e != null && (e - s).getDistance() > 2f,
-                                onClick = {
-                                    if (s != null && e != null) {
-                                        val sx0 = if (display.mirror) canvasView.width - s.x else s.x
-                                        val sx1 = if (display.mirror) canvasView.width - e.x else e.x
-                                        val c0 = currentViewTransform.screenToCanvas(sx0, s.y)
-                                        val c1 = currentViewTransform.screenToCanvas(sx1, e.y)
-                                        controller.fillGradient(c0.x, c0.y, c1.x, c1.y, selectedColor, gEndColor, gType)
-                                    }
-                                    gradientType = null
-                                },
-                            ) {
-                                Text(stringResource(R.string.xf_apply), color = EsquisseColors.StudioAccent)
-                            }
-                        }
-                    }
-                }
+            gradientType?.let { gType ->
+                GradientToolOverlay(
+                    type = gType,
+                    startColor = selectedColor,
+                    endColor = if (gradientUseSecondColor) preferences.recentColors.getOrElse(1) { 0xFFFFFFFF.toInt() } else 0x00000000,
+                    transform = currentViewTransform,
+                    mirror = display.mirror,
+                    bottomInset = phoneBarInset,
+                    onCancel = { gradientType = null },
+                    onApply = { x0, y0, x1, y1, endColor ->
+                        controller.fillGradient(x0, y0, x1, y1, selectedColor, endColor, gType)
+                        gradientType = null
+                    },
+                )
             }
         }
 
@@ -3896,124 +3784,20 @@ private fun SketchScreenContent(
             )
         }
 
-        if (innovationsState.liveThumbnailEnabled && liveThumbBitmap != null && !isFreeSketch) {
-            LiveThumbnailPip(
-                bitmap = liveThumbBitmap,
-                grayscale = innovationsState.liveThumbnailBw,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(top = 60.dp, end = 12.dp),
-            )
-        }
-        if (studyActive) {
-            LaunchedEffect(studyActive, studyPaused, studyPoseIndex) {
-                while (studyActive && !studyPaused) {
-                    delay(1000L)
-                    if (studyRemainingSec > 1) {
-                        studyRemainingSec -= 1
-                    } else if (studyPoseIndex + 1 < studyPoseTotal) {
-                        studyPoseIndex += 1
-                        studyRemainingSec = studyPoseDurationSec
-                    } else {
-                        studyActive = false
-                    }
-                }
-            }
-            TimedStudyBanner(
-                poseIndex = studyPoseIndex,
-                totalPoses = studyPoseTotal,
-                remainingSec = studyRemainingSec,
-                paused = studyPaused,
-                onTogglePause = { studyPaused = !studyPaused },
-                onNextPose = {
-                    if (studyPoseIndex + 1 < studyPoseTotal) {
-                        studyPoseIndex += 1
-                        studyRemainingSec = studyPoseDurationSec
-                    } else {
-                        studyActive = false
-                    }
-                },
-                onStop = { studyActive = false },
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(top = statusTop),
-            )
-        }
-        if (radialMenuOpen) {
-            val radialLabels = listOf(
-                stringResource(R.string.tool_brush),
-                stringResource(R.string.tool_eraser),
-                stringResource(quickMenuLabelRes(QuickMenuAction.EYEDROPPER)),
-                stringResource(quickMenuLabelRes(QuickMenuAction.UNDO)),
-                stringResource(quickMenuLabelRes(QuickMenuAction.REDO)),
-                stringResource(R.string.innov_mirror_flip),
-                stringResource(R.string.innov_mirror_bw),
-                stringResource(quickMenuLabelRes(QuickMenuAction.LAYERS)),
-            )
-            BlindRadialOverlay(
-                sectorLabels = radialLabels,
-                onSelectSector = { idx ->
-                    when (idx) {
-                        0 -> selectDrawingTool(useEraser = false)
-                        1 -> selectDrawingTool(useEraser = true)
-                        2 -> runQuickAction(QuickMenuAction.EYEDROPPER)
-                        3 -> runQuickAction(QuickMenuAction.UNDO)
-                        4 -> runQuickAction(QuickMenuAction.REDO)
-                        5 -> updateDisplay(controller.display.toggleMirror())
-                        6 -> updateDisplay(controller.display.toggleGrayscale())
-                        7 -> runQuickAction(QuickMenuAction.LAYERS)
-                    }
-                },
-                onDismiss = { radialMenuOpen = false },
-            )
-        }
-        if (innovationsOpen) {
-            InnovationsPanelDialog(
-                state = innovationsState,
-                swatches = liveSwatches,
-                onStateChange = { next ->
-                    if (next.studioMirrorBw != innovationsState.studioMirrorBw) {
-                        updateDisplay(controller.display.copy(grayscale = next.studioMirrorBw))
-                    }
-                    if (next.selectedHarmony != innovationsState.selectedHarmony) {
-                        val extracted = fr.pilmil.esquisse.atelier.InnovationsController.extractSwatchesFromBitmap(liveThumbBitmap, 6)
-                        liveSwatches = (extracted + fr.pilmil.esquisse.atelier.InnovationsController.harmonySwatches(selectedColor, next.selectedHarmony)).distinct().take(8)
-                    }
-                    if (next.liveThumbnailEnabled && liveThumbBitmap == null) {
-                        canvasView.captureThumbnail(maxSide = 128) { bmp -> liveThumbBitmap = bmp }
-                    }
-                    innovationsState = next
-                },
+        if (!isFreeSketch) {
+            InnovationsOverlays(
+                state = innovations,
+                display = display,
+                topPadding = statusTop,
+                onSelectTool = { useEraser -> selectDrawingTool(useEraser) },
+                onQuickAction = { act -> runQuickAction(act) },
                 onPickSwatch = { argb ->
-                    previousColor = selectedColor
+                    if (argb != selectedColor) previousColor = selectedColor
                     selectedColor = argb
                     isEraserSelected = false
+                    callbacks.onCommitColor(argb)
                 },
-                onQuickFlip = { updateDisplay(controller.display.toggleMirror()) },
-                onOpenRadialMenu = { radialMenuOpen = true },
-                onPickStudyImages = {
-                    referencePicker.launch(arrayOf("image/*"))
-                },
-                onStartStudy = { sec ->
-                    studyPoseDurationSec = sec
-                    studyRemainingSec = sec
-                    studyPoseIndex = 0
-                    studyPaused = false
-                    studyActive = true
-                },
-                onExportTandemPatch = {
-                    activePopover = ActivePopover.NONE
-                    journalSaver.launch("${feuillet.meta.title.ifBlank { "atelier" }}.esqpatch")
-                },
-                onImportTandemPatch = {
-                    documentPicker.launch(arrayOf("*/*"))
-                },
-                onExportWorkshopTimelapse = {
-                    controller.exportTimelapse(scope)
-                },
-                onDismiss = { innovationsOpen = false },
+                onPickStudyImages = { referencePicker.launch(arrayOf("image/*")) },
             )
         }
 

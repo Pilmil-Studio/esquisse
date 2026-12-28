@@ -2,8 +2,6 @@ package fr.pilmil.esquisse.atelier
 
 import fr.pilmil.esquisse.ui.HarmonyChoice
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -34,9 +32,12 @@ class InnovationsControllerTest {
     }
 
     @Test
-    fun displayColorMatrixReturnsNullWhenDisabled() {
-        assertNull(InnovationsController.displayColorMatrix(negative = false, softProofPrint = false))
-        assertNotNull(InnovationsController.displayColorMatrix(negative = true, softProofPrint = false))
-        assertNotNull(InnovationsController.displayColorMatrix(negative = false, softProofPrint = true))
+    fun livePaletteKeepsEveryHarmonyColour() {
+        val canvas = (1..6).map { 0xFF000000.toInt() or (it shl 3) }
+        val zorn = InnovationsController.harmonySwatches(0xFF336699.toInt(), HarmonyChoice.ZORN)
+        val palette = InnovationsController.livePalette(canvas, 0xFF336699.toInt(), HarmonyChoice.ZORN)
+        assertEquals(canvas, palette.take(6))
+        assertTrue(palette.containsAll(zorn))
+        assertEquals(palette.distinct(), palette)
     }
 }

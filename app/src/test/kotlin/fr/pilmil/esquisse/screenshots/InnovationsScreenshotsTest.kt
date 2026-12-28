@@ -34,20 +34,17 @@ class InnovationsScreenshotsTest {
         paparazzi.snapshot {
             EsquisseStationeryTheme {
                 InnovationsPanelDialog(
-                    state = AtelierInnovationsState(
-                        spectralMix = true,
-                        proportionGrid = ProportionGridMode.THIRDS,
-                    ),
+                    state = AtelierInnovationsState(proportionGrid = ProportionGridMode.THIRDS),
+                    grayscale = false,
+                    mirror = false,
                     swatches = sampleSwatches,
                     onStateChange = {},
+                    onGrayscaleChange = {},
+                    onMirrorChange = {},
                     onPickSwatch = {},
-                    onQuickFlip = {},
                     onOpenRadialMenu = {},
                     onPickStudyImages = {},
                     onStartStudy = {},
-                    onExportTandemPatch = {},
-                    onImportTandemPatch = {},
-                    onExportWorkshopTimelapse = {},
                     onDismiss = {},
                 )
             }
@@ -61,20 +58,17 @@ class InnovationsScreenshotsTest {
         paparazzi.snapshot {
             EsquisseStudioTheme {
                 InnovationsPanelDialog(
-                    state = AtelierInnovationsState(
-                        impastoRelief = true,
-                        comicGridEnabled = true,
-                    ),
+                    state = AtelierInnovationsState(),
+                    grayscale = false,
+                    mirror = false,
                     swatches = sampleSwatches,
                     onStateChange = {},
+                    onGrayscaleChange = {},
+                    onMirrorChange = {},
                     onPickSwatch = {},
-                    onQuickFlip = {},
                     onOpenRadialMenu = {},
                     onPickStudyImages = {},
                     onStartStudy = {},
-                    onExportTandemPatch = {},
-                    onImportTandemPatch = {},
-                    onExportWorkshopTimelapse = {},
                     onDismiss = {},
                 )
             }
@@ -88,17 +82,17 @@ class InnovationsScreenshotsTest {
         paparazzi.snapshot {
             EsquisseStudioTheme {
                 InnovationsPanelDialog(
-                    state = AtelierInnovationsState(studioMirrorBw = true),
+                    state = AtelierInnovationsState(),
+                    grayscale = true,
+                    mirror = false,
                     swatches = sampleSwatches,
                     onStateChange = {},
+                    onGrayscaleChange = {},
+                    onMirrorChange = {},
                     onPickSwatch = {},
-                    onQuickFlip = {},
                     onOpenRadialMenu = {},
                     onPickStudyImages = {},
                     onStartStudy = {},
-                    onExportTandemPatch = {},
-                    onImportTandemPatch = {},
-                    onExportWorkshopTimelapse = {},
                     onDismiss = {},
                 )
             }
@@ -132,6 +126,7 @@ class InnovationsScreenshotsTest {
                     poseIndex = 1,
                     totalPoses = 5,
                     remainingSec = 42,
+                    secondsPerPose = 60,
                     paused = false,
                     onTogglePause = {},
                     onNextPose = {},
