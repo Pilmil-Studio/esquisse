@@ -29,6 +29,7 @@
 #include "doc/doc_state.hpp"
 #include "esquisse_engine.h"
 #include "formats/OraCodec.hpp"
+#include "formats/PngCodec.hpp"
 #include "render_cpu/CpuRenderBackend.hpp"
 #include "tiles/TileConstants.hpp"
 
@@ -2533,6 +2534,42 @@ TEST(EngineV2Test, LayeredExportsAndPipetteReadProjectedLayers) {
         EXPECT_EQ(row[25 * 4 + 1], 0) << file;
         ASSERT_EQ(reopened.closeDocument(), ES_OK);
     }
+}
+
+TEST(EngineV2Test, SvgRasterFallbackAppliesClippingToLinkedCopies) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    esquisse::Engine engine(makeCfg(256, 256), &backend);
+    ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
+    ASSERT_EQ(engine.fill(15.f, 15.f, 0xFFFF0000u, 0.f, 0, false), ES_OK);
+    const std::uint8_t blue[] = {0, 0, 255, 255};
+    ASSERT_GT(engine.importImage(blue, 1, 1, ES_IMPORT_NORMAL, 5, 6), 0);
+    const int linked = engine.addLinkedRasterLayer(1, 2);
+    ASSERT_GT(linked, 0);
+    ASSERT_EQ(engine.setLayerProps(linked, 1.f, ES_BLEND_NORMAL, true, false, true), ES_OK);
+    const std::string path = dir.file("out.svg");
+    ASSERT_EQ(engine.exportSvg(path.c_str(), ES_SVG_EXPORT_EMBED_RASTER), ES_OK);
+
+    std::ifstream file(path, std::ios::binary);
+    const std::string svg((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    const std::size_t start = svg.rfind("base64,");
+    ASSERT_NE(start, std::string::npos);
+    const std::string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::vector<std::uint8_t> png;
+    std::uint32_t bits = 0;
+    int count = 0;
+    for (std::size_t i = start + 7; alphabet.find(svg[i]) != std::string::npos; ++i) {
+        bits = (bits << 6) | static_cast<std::uint32_t>(alphabet.find(svg[i]));
+        if ((count += 6) >= 8) png.push_back(static_cast<std::uint8_t>(bits >> (count -= 8)));
+    }
+    formats::MemoryByteSource source(png);
+    formats::PngStreamReader reader;
+    ASSERT_TRUE(reader.begin(source).ok);
+    std::vector<std::uint8_t> row(static_cast<std::size_t>(reader.width()) * 4u);
+    for (int y = 0; y <= 6; ++y) ASSERT_TRUE(reader.readRow(row.data()).ok);
+    EXPECT_EQ(row[5 * 4 + 3], 255);
+    EXPECT_EQ(row[20 * 4 + 3], 0);
+    ASSERT_EQ(engine.closeDocument(), ES_OK);
 }
 
 } // namespace
