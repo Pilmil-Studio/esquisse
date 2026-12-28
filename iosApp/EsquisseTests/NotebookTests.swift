@@ -73,6 +73,65 @@ final class NotebookTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: url), "{\"title\":")
     }
 
+    private func makeFile(_ folder: URL) throws -> URL {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent("dessin.png")
+        try Data("fabriqué".utf8).write(to: url)
+        return url
+    }
+
+    /// Un dossier de l'utilisateur nommé « Inbox » n'est pas celui de l'appli.
+    func testUserInboxFolderIsNeverDeleted() throws {
+        let documents = root.appendingPathComponent("Documents", isDirectory: true)
+        for folder in [root.appendingPathComponent("Ailleurs/Inbox"), documents.appendingPathComponent("Projet/Inbox")] {
+            let original = try makeFile(folder)
+            let received = try ReceivedFile(original, documents: documents)
+            received.finish(imported: true)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: original.path), folder.path)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: received.copy.path))
+        }
+    }
+
+    func testAppInboxIsClearedOnlyAfterSuccess() throws {
+        let documents = root.appendingPathComponent("Documents", isDirectory: true)
+        let original = try makeFile(documents.appendingPathComponent("Inbox"))
+
+        let refused = try ReceivedFile(original, documents: documents)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: refused.copy.path))
+        refused.finish(imported: false)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: original.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: refused.copy.path))
+
+        try ReceivedFile(original, documents: documents).finish(imported: true)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: original.path))
+    }
+
+    func testAbsurdCanvasSizeFallsBackToDefault() throws {
+        let repo = NotebookRepository(rootURL: root)
+        let dir = repo.carnetsRootURL.appendingPathComponent("carnet-defaut/feuillet-enorme", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data("{\"id\":\"feuillet-enorme\",\"widthPx\":2147483648,\"heightPx\":-4}".utf8)
+            .write(to: dir.appendingPathComponent("meta.json"))
+
+        let sheet = try XCTUnwrap(repo.findFeuillet(id: "feuillet-enorme"))
+
+        XCTAssertEqual(sheet.widthPx, 2048)
+        XCTAssertEqual(sheet.heightPx, 2048)
+    }
+
+    /// Page plafonnée par la taille : les pixels redonnent exactement le format papier.
+    func testCappedPdfPageKeepsItsPaperFormat() throws {
+        let source = root.appendingPathComponent("grand.pdf")
+        try UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 864, height: 1296)).writePDF(to: source) {
+            $0.beginPage()
+        }
+        let page = try XCTUnwrap(PdfPages.render(try XCTUnwrap(PDFDocument(url: source)), pageIndex: 0))
+        XCTAssertEqual(page.dpi, 170)
+        XCTAssertEqual(page.width, 2040)
+        XCTAssertEqual(page.height, 3060)
+        XCTAssertNotNil(page.paper)
+    }
+
     /// Deux pages : import en feuillets sans écran, puis export en un PDF au format papier d'origine.
     func testPdfPagesBecomeSheetsAndBack() throws {
         let source = root.appendingPathComponent("source.pdf")
@@ -92,7 +151,7 @@ final class NotebookTests: XCTestCase {
             XCTAssertEqual(page.width, 1653)
             let sheet = try XCTUnwrap(repo.createFeuillet(
                 title: "p. \(index + 1)", widthPx: page.width, heightPx: page.height,
-                physicalPaper: (page.widthMm, page.heightMm, page.dpi)
+                physicalPaper: page.paper
             ))
             XCTAssertTrue(HeadlessSheet.importImage(
                 dir: sheet.dirURL.path, rgba: page.rgba, width: page.width, height: page.height

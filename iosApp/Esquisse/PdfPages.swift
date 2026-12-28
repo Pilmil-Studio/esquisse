@@ -10,6 +10,13 @@ struct PdfPageImage {
     let widthMm: Double
     let heightMm: Double
     let dpi: Int
+
+    /// Format papier à enregistrer, seulement s'il redonne exactement les pixels (règle d'Android).
+    var paper: (widthMm: Double, heightMm: Double, dpi: Int)? {
+        let matches = Int((widthMm * Double(dpi) / 25.4).rounded()) == width
+            && Int((heightMm * Double(dpi) / 25.4).rounded()) == height
+        return matches ? (widthMm, heightMm, dpi) : nil
+    }
 }
 
 /// Lecture et écriture PDF page par page : une seule page en mémoire à la fois.
@@ -25,9 +32,12 @@ enum PdfPages {
         let widthPt = sideways ? box.height : box.width
         let heightPt = sideways ? box.width : box.height
         guard widthPt > 0, heightPt > 0 else { return nil }
-        let scale = min(importDpi / 72, maxImportSide / max(widthPt, heightPt))
-        let w = max(64, Int((widthPt * scale).rounded()))
-        let h = max(64, Int((heightPt * scale).rounded()))
+        // Résolution entière d'abord, puis les pixels : les deux restent cohérents avec le format papier.
+        let dpi = max(1, Int(min(importDpi, maxImportSide * 72 / max(widthPt, heightPt)).rounded(.down)))
+        let widthMm = Double(widthPt) * 25.4 / 72
+        let heightMm = Double(heightPt) * 25.4 / 72
+        let w = max(64, Int((widthMm * Double(dpi) / 25.4).rounded()))
+        let h = max(64, Int((heightMm * Double(dpi) / 25.4).rounded()))
         var rgba = [UInt8](repeating: 0, count: w * h * 4)
         let ok: Bool = rgba.withUnsafeMutableBytes { raw in
             guard let ctx = CGContext(
@@ -52,9 +62,9 @@ enum PdfPages {
             width: w,
             height: h,
             rgba: rgba,
-            widthMm: Double(widthPt) * 25.4 / 72,
-            heightMm: Double(heightPt) * 25.4 / 72,
-            dpi: max(1, Int((CGFloat(w) * 72 / widthPt).rounded()))
+            widthMm: widthMm,
+            heightMm: heightMm,
+            dpi: dpi
         )
     }
 

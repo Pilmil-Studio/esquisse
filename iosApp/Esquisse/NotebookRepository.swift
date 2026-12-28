@@ -195,13 +195,19 @@ final class NotebookRepository {
             title: (dict["title"] as? String) ?? id,
             paperColorArgb: (dict["paperColorArgb"] as? NSNumber)?.int64Value ?? 0xFFF7F4EE,
             gridType: (dict["gridType"] as? NSNumber)?.intValue ?? 0,
-            widthPx: (dict["widthPx"] as? NSNumber)?.intValue ?? 2048,
-            heightPx: (dict["heightPx"] as? NSNumber)?.intValue ?? 2048,
+            widthPx: Self.side(dict["widthPx"]),
+            heightPx: Self.side(dict["heightPx"]),
             createdAtMs: (dict["createdAtMs"] as? NSNumber)?.int64Value ?? fallbackNow,
             updatedAtMs: (dict["updatedAtMs"] as? NSNumber)?.int64Value ?? fallbackNow,
             dirURL: dirURL,
             physicalPaperMm: Self.physicalPaperMm(dict)
         )
+    }
+
+    /// Côté de toile lu sur disque : une valeur absurde ferait échouer la conversion en `Int32`.
+    private static func side(_ value: Any?) -> Int {
+        guard let side = (value as? NSNumber)?.intValue, (1...32_768).contains(side) else { return 2048 }
+        return side
     }
 
     private static func physicalPaperMm(_ dict: [String: Any]) -> (width: Double, height: Double)? {
@@ -242,5 +248,40 @@ final class NotebookRepository {
             return
         }
         try? data.write(to: url, options: .atomic)
+    }
+}
+
+/// Fichier reçu d'une autre appli : lu depuis une copie temporaire, libérée par `finish`.
+struct ReceivedFile {
+    let copy: URL
+    private let folder: URL
+    /// Original déposé par le système dans l'Inbox privée de l'appli ; `nil` pour un fichier de l'utilisateur.
+    private let inboxOriginal: URL?
+
+    init(_ url: URL, documents: URL? = nil) throws {
+        let fileManager = FileManager.default
+        let root = documents ?? fileManager.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        // Chemin complet : un dossier de l'utilisateur nommé « Inbox » ne doit jamais être vidé.
+        let inbox = root.appendingPathComponent("Inbox", isDirectory: true).resolvingSymlinksInPath().path
+        let parent = url.resolvingSymlinksInPath().deletingLastPathComponent().path
+        inboxOriginal = parent == inbox ? url : nil
+        folder = fileManager.temporaryDirectory
+            .appendingPathComponent("ouverture-\(UUID().uuidString)", isDirectory: true)
+        copy = folder.appendingPathComponent(url.lastPathComponent)
+        do {
+            try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+            try fileManager.copyItem(at: url, to: copy)
+        } catch {
+            try? fileManager.removeItem(at: folder)
+            throw error
+        }
+    }
+
+    /// À appeler une fois la lecture terminée. L'original n'est retiré de l'Inbox que si l'import a réussi.
+    func finish(imported: Bool) {
+        try? FileManager.default.removeItem(at: folder)
+        if imported, let original = inboxOriginal {
+            try? FileManager.default.removeItem(at: original)
+        }
     }
 }
