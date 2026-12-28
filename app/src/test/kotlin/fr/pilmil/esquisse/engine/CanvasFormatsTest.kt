@@ -35,7 +35,10 @@ class CanvasFormatsTest {
     }
 
     @Test fun screenOrientations() {
-        assertEquals(900 to 1950, CanvasFormats.screenRatio(900, false, false))
-        assertEquals(1200 to 900, CanvasFormats.screenRatio(900, true, true))
+        assertEquals(900 to 1950, CanvasFormats.screenRatio(900, false, false, budget))
+        assertEquals(1200 to 900, CanvasFormats.screenRatio(900, true, true, budget))
+        val (w, h) = CanvasFormats.screenRatio(1200, false, false, budget)
+        assertTrue(CanvasFormats.fits(w, h, budget))
+        assertEquals(h to w, CanvasFormats.screenRatio(1200, false, true, budget))
     }
 }

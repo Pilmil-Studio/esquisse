@@ -1687,7 +1687,6 @@ private fun CustomFeuilletDialog(
     var isVector by remember { mutableStateOf(false) }
 
     var printMode by remember { mutableStateOf(false) }
-    var landscape by remember { mutableStateOf(false) }
     var widthMm by remember { mutableStateOf("210") }
     var heightMm by remember { mutableStateOf("297") }
     var dpi by remember { mutableStateOf("150") }
@@ -1724,7 +1723,6 @@ private fun CustomFeuilletDialog(
                     FormatPresetChip(stringResource(R.string.canvas_screen)) { printMode = false }
                     FormatPresetChip(stringResource(R.string.canvas_print)) { printMode = true }
                     FormatPresetChip(stringResource(R.string.canvas_rotate)) {
-                        landscape = !landscape
                         if (printMode) {
                             val old = widthMm
                             widthMm = heightMm
@@ -1743,6 +1741,7 @@ private fun CustomFeuilletDialog(
                     if (printMode) {
                         CanvasFormats.paperSizes.forEachIndexed { index, size ->
                             FormatPresetChip("A${5 - index}") {
+                                val landscape = paper.widthMm > paper.heightMm
                                 widthMm = (if (landscape) size.second else size.first).toString()
                                 heightMm = (if (landscape) size.first else size.second).toString()
                                 val compatible = (listOfNotNull(dpi.toIntOrNull()) + listOf(300, 200, 150, 100, 72)).firstOrNull { candidate ->
@@ -1756,7 +1755,10 @@ private fun CustomFeuilletDialog(
                     } else {
                         listOf(false, true).forEach { tablet ->
                             FormatPresetChip(stringResource(if (tablet) R.string.canvas_tablet else R.string.canvas_phone)) {
-                                val size = CanvasFormats.screenRatio(minOf(screenPortraitSize.first, screenPortraitSize.second), tablet, landscape)
+                                val size = CanvasFormats.screenRatio(
+                                    minOf(screenPortraitSize.first, screenPortraitSize.second), tablet,
+                                    (widthText.toIntOrNull() ?: 0) > (heightText.toIntOrNull() ?: 0), budget,
+                                )
                                 widthText = size.first.toString()
                                 heightText = size.second.toString()
                             }

@@ -43,8 +43,11 @@ object CanvasFormats {
         return null
     }
 
-    fun screenRatio(shortSide: Int, tablet: Boolean, landscape: Boolean): Pair<Int, Int> {
-        val longSide = (shortSide * if (tablet) 4.0 / 3.0 else 19.5 / 9.0).roundToInt()
-        return if (landscape) longSide to shortSide else shortSide to longSide
+    fun screenRatio(shortSide: Int, tablet: Boolean, landscape: Boolean, budget: MemoryBudgetResult): Pair<Int, Int> {
+        val ratio = if (tablet) 4.0 / 3.0 else 19.5 / 9.0
+        var short = minOf(shortSide, 4096)
+        while (short > 256 && !fits(short, (short * ratio).roundToInt(), budget)) short--
+        val long = (short * ratio).roundToInt()
+        return if (landscape) long to short else short to long
     }
 }
