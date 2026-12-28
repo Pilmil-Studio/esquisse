@@ -478,6 +478,70 @@ class JournalArchiveTest {
 
     // ---- Utilitaires ----
 
+    // ---- Polices des calques texte ----
+
+    @Test
+    fun fontsOfTextLayersTravelWithTheArchive() {
+        val font = File("src/main/assets/fonts/mono.ttf").readBytes()
+        val repo = LibraryRepository(tempFolder.root)
+        val carnet = repo.createCarnet("Source")
+        val sheet = repo.createFeuillet(carnet.meta.id, "Titre", widthPx = 1200, heightPx = 1920)!!
+        File(sheet.dir, "journal.bin").writeBytes(record(23, 1, textLayerPayload("user-a-0123456789abcdef.ttf")) + record(5, 2))
+        File(sheet.dir, "fonts").mkdirs()
+        File(sheet.dir, "fonts/user-a-0123456789abcdef.ttf").writeBytes(font)
+        File(sheet.dir, "fonts/unused.ttf").writeBytes(font)
+
+        val out = ByteArrayOutputStream()
+        JournalArchiveWriter.export(sheet.dir, repo.readFeuilletMeta(sheet.dir), 1200, 1920, out)
+        assertTrue("fonts/user-a-0123456789abcdef.ttf" in zipEntryNames(out.toByteArray()))
+        assertFalse("fonts/unused.ttf" in zipEntryNames(out.toByteArray()))
+
+        val imported = JournalArchiveReader(repo).importInto(
+            repo.createCarnet("Cible").meta.id, ByteArrayInputStream(out.toByteArray()), "archive",
+        ) { _, _ -> true }
+        assertArrayEquals(font, File(imported.dir, "fonts/user-a-0123456789abcdef.ttf").readBytes())
+    }
+
+    @Test
+    fun fontEntryNamesAreStrict() {
+        assertTrue(JournalArchiveFormat.isValidEntryName("fonts/sans.ttf"))
+        assertTrue(JournalArchiveFormat.isValidEntryName("fonts/user-a-0123.otf"))
+        for (name in listOf("fonts/../a.ttf", "fonts/a..ttf", "fonts/sub/a.ttf", "fonts/a.exe", "fonts/.ttf", "fonts/a.ttf/",
+            "fonts/" + "a".repeat(64) + ".ttf")) {
+            assertFalse(name, JournalArchiveFormat.isValidEntryName(name))
+        }
+    }
+
+    @Test
+    fun importRejectsDamagedAndOversizedFonts() {
+        val repo = LibraryRepository(tempFolder.root)
+        val carnet = repo.createCarnet("Cible")
+        val journal = record(23, 1, textLayerPayload("a.ttf")) + record(5, 2)
+        fun archive(font: ByteArray) = buildZip(
+            "manifest.json" to JournalManifest(1200, 1920, 1).toJson().toByteArray(),
+            "meta.json" to "{}".toByteArray(),
+            "journal.bin" to journal,
+            "fonts/a.ttf" to font,
+        )
+        assertReason(JournalArchiveException.Reason.CORRUPTED) {
+            JournalArchiveReader(repo).importInto(carnet.meta.id, ByteArrayInputStream(archive(byteArrayOf(1, 2, 3))), "a") { _, _ -> true }
+        }
+        assertReason(JournalArchiveException.Reason.TOO_LARGE) {
+            val big = ByteArray((JournalArchiveFormat.MAX_FONT_BYTES + 1L).toInt())
+            JournalArchiveReader(repo).importInto(carnet.meta.id, ByteArrayInputStream(archive(big)), "a") { _, _ -> true }
+        }
+        assertEquals(emptyList<File>(), carnet.dir.listFiles()!!.filter { it.isDirectory })
+    }
+
+    private fun textLayerPayload(fontId: String): ByteArray {
+        val f = fontId.toByteArray(Charsets.UTF_8)
+        val buf = ByteBuffer.allocate(48 + f.size).order(ByteOrder.LITTLE_ENDIAN)
+        buf.put(1.toByte()).put(1.toByte()).putInt(2).putInt(0).putInt(-1)
+        buf.putFloat(0f).putFloat(0f).putFloat(72f).putFloat(0f).putInt(-1).putInt(0)
+        buf.putInt(f.size).put(f).putInt(2).put("ab".toByteArray())
+        return buf.array()
+    }
+
     private fun assertReason(expected: JournalArchiveException.Reason, block: () -> Unit) {
         try {
             block()
