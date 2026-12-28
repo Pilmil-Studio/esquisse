@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="planche_add">이미지 추가</string>
+    <string name="planche_board">모두 보기</string>
+    <string name="planche_single">한 장 보기</string>
+    <string name="planche_remove">이 이미지 삭제</string>
+    <string name="planche_image">이미지 %1$d</string>
+    <string name="planche_full">보드에는 이미지를 %1$d장까지 담습니다</string>
+    <string name="planche_contact">밀착 인화지</string>
+    <string name="planche_vignette">가독성 미리보기</string>
+</resources>

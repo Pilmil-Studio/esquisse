@@ -260,6 +260,8 @@ class CarnetBackupVaultTest {
             "variant-board.json",
             "flat-swatches.json",
             "reference.jpg",
+            "reference-2.jpg",
+            "reference-6.jpg",
             "named-selections/Ciel%20haut.sel",
             "named-selections/.brouillon.sel",
             "assets/import_3.png.indices",

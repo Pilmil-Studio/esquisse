@@ -91,6 +91,10 @@ internal fun ReferenceOverlay(
     onCommit: (ReferenceState) -> Unit,
     onColorPicked: (Float, Float, Int) -> Unit,
     onClose: () -> Unit,
+    onAddImages: () -> Unit = {},
+    onRemoveImage: () -> Unit = {},
+    /** Contenu de la zone d'image quand la planche entière est demandée. */
+    boardContent: @Composable () -> Unit = {},
 ) {
     if (screenW <= 0f || screenH <= 0f) return
     val density = LocalDensity.current
@@ -185,6 +189,11 @@ internal fun ReferenceOverlay(
                     snapAndCommit(live.copy(xFrac = if (onLeft) 1f else 0f))
                 },
                 onClose = onClose,
+                imageCount = live.images.size,
+                board = live.board,
+                onAddImages = onAddImages,
+                onToggleBoard = { snapAndCommit(live.copy(board = !live.board)) },
+                onRemoveImage = onRemoveImage,
             )
             Box(
                 modifier = Modifier
@@ -194,7 +203,7 @@ internal fun ReferenceOverlay(
                     .background(EsquisseColors.StudioWorkspaceBg),
             ) {
                 val viewConfig = LocalViewConfiguration.current
-                Canvas(
+                if (live.board) boardContent() else Canvas(
                     modifier = Modifier
                         .fillMaxSize()
                         .pointerInput(bitmap, wPx, imageHPx, screenW, screenH) {
@@ -329,6 +338,11 @@ private fun ReferenceTitleBar(
     onResize: (factor: Float) -> Unit,
     onOtherSide: () -> Unit,
     onClose: () -> Unit,
+    imageCount: Int,
+    board: Boolean,
+    onAddImages: () -> Unit,
+    onToggleBoard: () -> Unit,
+    onRemoveImage: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Row(
@@ -383,6 +397,20 @@ private fun ReferenceTitleBar(
                 DropdownMenuItem(text = { Text(stringResource(R.string.reference_bigger)) }, onClick = { onResize(1.25f) })
                 DropdownMenuItem(text = { Text(stringResource(R.string.reference_smaller)) }, onClick = { onResize(0.8f) })
                 DropdownMenuItem(text = { Text(stringResource(R.string.reference_other_side)) }, onClick = onOtherSide)
+                fun item(action: () -> Unit): () -> Unit = {
+                    menuOpen = false
+                    action()
+                }
+                DropdownMenuItem(text = { Text(stringResource(R.string.planche_add)) }, onClick = item(onAddImages))
+                if (imageCount > 1) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(if (board) R.string.planche_single else R.string.planche_board)) },
+                        onClick = item(onToggleBoard),
+                    )
+                    if (!board) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.planche_remove)) }, onClick = item(onRemoveImage))
+                    }
+                }
             }
         }
         IconButton(onClick = onMinimize, modifier = Modifier.size(48.dp)) {

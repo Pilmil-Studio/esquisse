@@ -9,7 +9,7 @@ import android.net.Uri
 import java.io.File
 
 /**
- * Fichier de l'image de référence d'un feuillet. L'image choisie est copiée dans le dossier du feuillet (pas de
+ * Fichiers des images de référence d'un feuillet. L'image choisie est copiée dans le dossier du feuillet (pas de
  * permission persistante à garder), recompressée en JPEG si elle dépasse [MAX_SIDE] px de côté. En mémoire, elle
  * n'a jamais plus de [MAX_SIDE] px de côté (environ 16 Mo au pire). Appels hors du thread UI.
  */
@@ -17,12 +17,17 @@ object ReferenceImageStore {
     const val MAX_SIDE = 2048
     private const val JPEG_QUALITY = 90
 
-    fun file(feuilletDir: File): File = File(feuilletDir, ReferenceState.FILE_NAME)
+    fun file(feuilletDir: File, name: String = ReferenceState.FILE_NAME): File = File(feuilletDir, name)
 
-    fun exists(feuilletDir: File): Boolean = file(feuilletDir).isFile
+    fun exists(feuilletDir: File, name: String = ReferenceState.FILE_NAME): Boolean = file(feuilletDir, name).isFile
 
     /** Copie l'image de [uri] dans le feuillet. Renvoie (largeur, hauteur) de l'image gardée, ou null si illisible. */
-    fun import(context: Context, uri: Uri, feuilletDir: File): Pair<Int, Int>? = runCatching {
+    fun import(
+        context: Context,
+        uri: Uri,
+        feuilletDir: File,
+        name: String = ReferenceState.FILE_NAME,
+    ): Pair<Int, Int>? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
@@ -35,8 +40,8 @@ object ReferenceImageStore {
         // inSampleSize ne divise que par des puissances de 2 : on finit à MAX_SIDE exactement si besoin.
         val bmp = fitToMaxSide(decoded)
         try {
-            val target = file(feuilletDir)
-            val tmp = File(feuilletDir, ReferenceState.FILE_NAME + ".tmp")
+            val target = file(feuilletDir, name)
+            val tmp = File(feuilletDir, "$name.tmp")
             tmp.outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out) }
             if (!tmp.renameTo(target)) {
                 tmp.delete()
@@ -49,8 +54,8 @@ object ReferenceImageStore {
     }.getOrNull()
 
     /** Image du feuillet, prête à afficher, ou null. */
-    fun load(feuilletDir: File, previewSide: Int): Bitmap? = runCatching {
-        val f = file(feuilletDir)
+    fun load(feuilletDir: File, previewSide: Int, name: String = ReferenceState.FILE_NAME): Bitmap? = runCatching {
+        val f = file(feuilletDir, name)
         if (!f.isFile) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(f.absolutePath, bounds)
@@ -63,8 +68,13 @@ object ReferenceImageStore {
 
     /** Prélève un pixel dans la référence locale à sa résolution conservée. */
     @Suppress("DEPRECATION")
-    fun sampleColor(feuilletDir: File, fractionX: Float, fractionY: Float): Int? = runCatching {
-        val decoder = BitmapRegionDecoder.newInstance(file(feuilletDir).absolutePath, false) ?: return null
+    fun sampleColor(
+        feuilletDir: File,
+        fractionX: Float,
+        fractionY: Float,
+        name: String = ReferenceState.FILE_NAME,
+    ): Int? = runCatching {
+        val decoder = BitmapRegionDecoder.newInstance(file(feuilletDir, name).absolutePath, false) ?: return null
         try {
             val x = (fractionX * decoder.width).toInt().coerceIn(0, decoder.width - 1)
             val y = (fractionY * decoder.height).toInt().coerceIn(0, decoder.height - 1)
@@ -79,8 +89,9 @@ object ReferenceImageStore {
         }
     }.getOrNull()
 
-    fun delete(feuilletDir: File) {
-        runCatching { file(feuilletDir).delete() }
+    /** Efface les images du feuillet qui ne sont plus dans [keep]. */
+    fun deleteUnused(feuilletDir: File, keep: List<String>) {
+        ReferenceBoard.FILES.filterNot { it in keep }.forEach { runCatching { file(feuilletDir, it).delete() } }
     }
 
     private fun fitToMaxSide(bmp: Bitmap): Bitmap {

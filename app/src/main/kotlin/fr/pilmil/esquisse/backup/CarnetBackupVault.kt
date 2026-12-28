@@ -67,7 +67,7 @@ object CarnetArchivePaths {
         "journal.bin",
         "undo.pack",
         "flat-swatches.json",
-        "reference.jpg",
+        *fr.pilmil.esquisse.reference.ReferenceBoard.FILES.toTypedArray(),
         "export-regions.json",
         "visibility-compositions.json",
         "variant-board.json",

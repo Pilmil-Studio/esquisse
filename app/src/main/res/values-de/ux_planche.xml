@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="planche_add">Bilder hinzufügen</string>
+    <string name="planche_board">Alle zeigen</string>
+    <string name="planche_single">Ein Bild</string>
+    <string name="planche_remove">Dieses Bild entfernen</string>
+    <string name="planche_image">Bild %1$d</string>
+    <string name="planche_full">Die Tafel fasst %1$d Bilder</string>
+    <string name="planche_contact">Kontaktbogen</string>
+    <string name="planche_vignette">Vorschaubild zur Lesbarkeit</string>
+</resources>
