@@ -452,6 +452,8 @@ private:
         LayerPropsStep props;
         // Rejeu seulement : rétablissement abandonné par un réglage, gardé pour un REDO écrit par une ancienne appli.
         bool replayOnlyRedo = false;
+        // Rejeu seulement : évincée de l'historique en direct, gardée pour les commandes d'une ancienne appli.
+        bool evicted = false;
         std::vector<MaskProps> maskProps;
         bool hasCanvasResize = false;
         std::uint32_t prevCanvasW = 0;

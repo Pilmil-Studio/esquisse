@@ -1339,8 +1339,8 @@ void Engine::recomputeUndoRamBytes() noexcept {
     undoRamBytesAtomic_.store(static_cast<std::uint32_t>(total), std::memory_order_relaxed);
 }
 
-// Au rejeu, traits et réglages sont comptés à part : une ancienne appli ignore les réglages, et son UNDO peut viser
-// un trait que 200 réglages auraient évincé. finishReplay() rétablit ensuite la limite commune.
+// Au rejeu, ce que l'historique en direct évince est marqué et non jeté : une ancienne appli ignore les réglages, et
+// son UNDO peut viser un trait que 200 réglages avaient évincé. finishReplay() retire ensuite ces entrées.
 void Engine::enforceStepLimit(std::deque<UndoEntry>& stack) const {
     if (!replaying_) {
         while (stack.size() > kMaxUndoSteps) {
@@ -1348,14 +1348,27 @@ void Engine::enforceStepLimit(std::deque<UndoEntry>& stack) const {
         }
         return;
     }
-    const auto props = static_cast<std::size_t>(std::count_if(
-        stack.begin(), stack.end(), [](const UndoEntry& e) { return e.layerChange == LayerChange::Props; }));
-    std::size_t excessProps = props > kMaxUndoSteps ? props - kMaxUndoSteps : 0u;
-    std::size_t excessOthers = stack.size() - props > kMaxUndoSteps ? stack.size() - props - kMaxUndoSteps : 0u;
-    for (auto it = stack.begin(); excessProps + excessOthers > 0u && it != stack.end();) {
-        std::size_t& excess = it->layerChange == LayerChange::Props ? excessProps : excessOthers;
-        if (excess > 0u) {
-            --excess;
+    const auto live = [](const UndoEntry& e) { return !e.evicted && !e.replayOnlyRedo; };
+    auto liveCount = static_cast<std::size_t>(std::count_if(stack.begin(), stack.end(), live));
+    for (auto it = stack.begin(); liveCount > kMaxUndoSteps && it != stack.end();) {
+        if (!live(*it)) {
+            ++it;
+            continue;
+        }
+        --liveCount;
+        if (it->layerChange == LayerChange::Props) {
+            it = stack.erase(it);   // une ancienne appli n'a pas cette étape
+        } else {
+            it->evicted = true;
+            ++it;
+        }
+    }
+    // Borne propre à l'ancienne appli : 200 étapes, réglages non comptés.
+    const auto isStroke = [](const UndoEntry& e) { return e.layerChange != LayerChange::Props; };
+    auto strokes = static_cast<std::size_t>(std::count_if(stack.begin(), stack.end(), isStroke));
+    for (auto it = stack.begin(); strokes > kMaxUndoSteps && it != stack.end();) {
+        if (isStroke(*it)) {
+            --strokes;
             it = stack.erase(it);
         } else {
             ++it;
@@ -3382,11 +3395,13 @@ void Engine::appendPropsEntry(const LayerPropsStep& step) {
 
 // Fin du rejeu à l'ouverture : en direct, un réglage a bien désactivé « Rétablir », et l'historique est borné.
 void Engine::finishReplay() {
-    redoStack_.erase(std::remove_if(redoStack_.begin(), redoStack_.end(),
-                                    [](const UndoEntry& e) { return e.replayOnlyRedo; }),
-                     redoStack_.end());
-    while (!undoStack_.empty() && undoStack_.size() + redoStack_.size() > kMaxUndoSteps) {
-        undoStack_.pop_front();
+    const auto hidden = [](const UndoEntry& e) { return e.evicted || e.replayOnlyRedo; };
+    for (auto* stack : {&undoStack_, &redoStack_}) {
+        stack->erase(std::remove_if(stack->begin(), stack->end(), hidden), stack->end());
+    }
+    // Un REDO d'ancienne appli peut avoir rendu un trait abandonné : la limite commune vaut pour les deux piles.
+    while (undoStack_.size() + redoStack_.size() > kMaxUndoSteps) {
+        (undoStack_.empty() ? redoStack_ : undoStack_).pop_front();
     }
     recomputeUndoRamBytes();
 }
@@ -4819,6 +4834,7 @@ int Engine::applyUndoRedo(bool isUndo) {
     UndoEntry inverse;
     inverse.spilled = false;
     inverse.ramBytes = 0;
+    inverse.evicted = entry.evicted;
     inverse.tiles.reserve(entry.tiles.size());
 
     if (entry.hasCanvasResize) {
@@ -5899,6 +5915,7 @@ int Engine::runCheckpointInternal() {
     nextBase.undo_history.clear();
     nextBase.undo_history.reserve(undoStack_.size());
     for (const auto& entry : undoStack_) {
+        if (entry.evicted) continue;   // moteur d'aperçu : une variante ne reprend pas ce que le direct a évincé
         UndoEntryIndex idx;
         idx.tiles.reserve(entry.tiles.size());
         for (const auto& t : entry.tiles) {

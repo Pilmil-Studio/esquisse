@@ -395,6 +395,66 @@ TEST(LayerPropsHistoryTest, ReopeningKeepsTheStepLimit) {
     }
 }
 
+// Un trait évincé en direct le reste à la réouverture, même si un nouveau réglage a ensuite raccourci l'historique.
+TEST(LayerPropsHistoryTest, ReopeningDoesNotBringBackAnEvictedStroke) {
+    for (const bool fork : {false, true}) {
+        test::TempDir dest;   // détruit après le document qui l'occupe
+        Doc doc;
+        doc.stroke(40.f);
+        const Image drawn = doc.compose();
+        for (int i = 0; i < 200; ++i) ASSERT_EQ(doc.set(i % 2 == 0 ? 0.25f : 0.5f), ES_OK);
+        ASSERT_EQ(es_undo(doc.e()), 1);
+        ASSERT_EQ(es_undo(doc.e()), 1);
+        ASSERT_EQ(doc.set(0.75f), ES_OK);
+        doc.stop(false);
+        doc.start();
+        if (fork) {
+            ASSERT_EQ(es_history_fork(doc.e(), es_history_count(doc.e()), dest.path().c_str()), ES_OK);
+            ASSERT_EQ(es_doc_close(doc.e()), ES_OK);
+            ASSERT_EQ(es_doc_open(doc.e(), dest.path().c_str()), ES_OK);
+        }
+        for (int i = 0; i < 199; ++i) ASSERT_EQ(es_undo(doc.e()), 1) << fork;
+        EXPECT_EQ(es_undo(doc.e()), 0) << fork;
+        EXPECT_EQ(doc.compose(), drawn) << fork;
+    }
+}
+
+// L'UNDO d'une ancienne appli annule bien le trait évincé, sans l'ajouter aux 200 rétablissements.
+TEST(LayerPropsHistoryTest, AnOldUndoDoesNotGrowTheRedoStackPastTheLimit) {
+    Doc doc;
+    doc.stroke(40.f);
+    for (int i = 0; i < 200; ++i) ASSERT_EQ(doc.set(i % 2 == 0 ? 0.25f : 0.5f), ES_OK);
+    for (int i = 0; i < 200; ++i) ASSERT_EQ(es_undo(doc.e()), 1);
+    std::vector<JournalRecord> records = doc.journal();
+    records.push_back(JournalRecord{RecordType::UNDO, records.back().seq + 1u, {2u}});
+    Doc replay;
+    replay.stop(false);
+    replay.rewriteJournal(records);
+    replay.start();
+    Doc empty;
+    EXPECT_EQ(replay.compose(), empty.compose());
+    for (int i = 0; i < 200; ++i) ASSERT_EQ(es_redo(replay.e()), 1);
+    EXPECT_EQ(es_redo(replay.e()), 0);
+}
+
+// Annulé puis rétabli par une ancienne appli : le trait revient à l'image, pas dans l'historique d'où il était sorti.
+TEST(LayerPropsHistoryTest, AnOldUndoRedoLeavesAnEvictedStrokeEvicted) {
+    Doc doc;
+    doc.stroke(40.f);
+    const Image drawn = doc.compose();
+    for (int i = 0; i < 200; ++i) ASSERT_EQ(doc.set(i % 2 == 0 ? 0.25f : 0.5f), ES_OK);
+    std::vector<JournalRecord> records = doc.journal();
+    records.push_back(JournalRecord{RecordType::UNDO, records.back().seq + 1u, {2u}});
+    records.push_back(JournalRecord{RecordType::REDO, records.back().seq + 1u, {2u}});
+    Doc replay;
+    replay.stop(false);
+    replay.rewriteJournal(records);
+    replay.start();
+    for (int i = 0; i < 200; ++i) ASSERT_EQ(es_undo(replay.e()), 1);
+    EXPECT_EQ(es_undo(replay.e()), 0);
+    EXPECT_EQ(replay.compose(), drawn);
+}
+
 TEST(LayerPropsHistoryTest, OnlyAHistoryWithASettingStepNeedsVersion14) {
     for (const bool withStep : {false, true}) {
         Doc doc;
