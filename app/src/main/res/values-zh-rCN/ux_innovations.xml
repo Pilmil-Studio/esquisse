@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="innov_panel_title">工坊创新功能</string>
+    <string name="innov_mirror_title">工坊镜像检查</string>
+    <string name="innov_mirror_bw">感知黑白</string>
+    <string name="innov_mirror_flip">快速翻转</string>
+    <string name="innov_mirror_grid_none">无比例网格</string>
+    <string name="innov_mirror_grid_thirds">三分法网格</string>
+    <string name="innov_mirror_grid_golden">黄金比例</string>
+
+    <string name="innov_radial_title">盲操作轮盘菜单</string>
+    <string name="innov_radial_hint">视线不离笔触，点击扇区或从中心滑动。</string>
+    <string name="innov_radial_close">关闭轮盘菜单</string>
+
+    <string name="innov_study_title">限时速写练习</string>
+    <string name="innov_study_start">开始练习</string>
+    <string name="innov_study_pause">暂停</string>
+    <string name="innov_study_resume">继续</string>
+    <string name="innov_study_next">下一张</string>
+    <string name="innov_study_stop">结束练习</string>
+    <string name="innov_study_pose_progress">第 %1$d / %2$d 组 — 剩余 %3$d秒</string>
+
+    <string name="innov_palette_live">画布实时提取色板</string>
+    <string name="innov_harmony_zorn">佐恩四色</string>
+    <string name="innov_harmony_triad">三色组</string>
+    <string name="innov_harmony_comp">互补色</string>
+    <string name="innov_harmony_analog">邻近色</string>
+</resources>

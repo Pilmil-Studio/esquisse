@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="innov_panel_title">Innowacje Pracowni</string>
+    <string name="innov_mirror_title">Lustro pracowni</string>
+    <string name="innov_mirror_bw">Percepcyjna czerń i biel</string>
+    <string name="innov_mirror_flip">Szybkie odbicie</string>
+    <string name="innov_mirror_grid_none">Bez siatki proporcji</string>
+    <string name="innov_mirror_grid_thirds">Reguła trójpodziału</string>
+    <string name="innov_mirror_grid_golden">Złoty podział</string>
+
+    <string name="innov_radial_title">Ślepe menu kołowe</string>
+    <string name="innov_radial_hint">Stuknij sektor lub przesuń od środka bez odrywania wzroku od kreski.</string>
+    <string name="innov_radial_close">Zamknij menu kołowe</string>
+
+    <string name="innov_study_title">Studium na czas</string>
+    <string name="innov_study_start">Rozpocznij studium</string>
+    <string name="innov_study_pause">Wstrzymaj</string>
+    <string name="innov_study_resume">Wznów</string>
+    <string name="innov_study_next">Następna poza</string>
+    <string name="innov_study_stop">Zakończ studium</string>
+    <string name="innov_study_pose_progress">Poza %1$d z %2$d — pozostało %3$ds</string>
+
+    <string name="innov_palette_live">Żywa paleta płótna</string>
+    <string name="innov_harmony_zorn">Zorn</string>
+    <string name="innov_harmony_triad">Triada</string>
+    <string name="innov_harmony_comp">Dopełniające</string>
+    <string name="innov_harmony_analog">Analogiczne</string>
+</resources>
