@@ -266,7 +266,7 @@ class AtelierController(
         e.setSymmetry(display.symmetryMode, cx, cy, display.radialCount)
         e.setPresentOptions(
             paperArgb, paperGrain, display.grayscale, display.gridType, display.gridSpacing,
-            DisplayOptions.GRID_COLOR_ARGB,
+            DisplayOptions.GRID_COLOR_ARGB, display.negative,
         )
         e.setInputOptions(stringPullDp, quickShape)
         e.setStabilization(stabilizationPct / 100f)

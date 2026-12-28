@@ -766,6 +766,7 @@ uniform int uFinalMode;
 uniform int uMaskTarget;          // cible Masque : le calque affiché est multiplié par le niveau du masque (R)
 uniform sampler2D uMaskedLayerTex;
 uniform int uGrayscale;
+uniform int uNegative;
 uniform int uGridType;
 uniform float uGridSpacing;
 uniform vec4 uGridColor;
@@ -944,6 +945,9 @@ void main() {
         float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
         col = vec3(lum);
     }
+    if (uNegative != 0) {
+        col = 1.0 - col;
+    }
 
     fragColor = vec4(col, 1.0);
 }
@@ -1023,6 +1027,7 @@ uniform sampler2D uClipBaseTex;
 uniform int uActiveClipped;
 uniform int uHasClipBaseTex;
 uniform int uGrayscale;
+uniform int uNegative;
 uniform vec2 uCanvasSize;      // hors de la feuille, rien n'est peint (sinon la gomme blanchissait l'espace de travail)
 
 in vec2 vLocal;
@@ -1067,6 +1072,9 @@ void main() {
     vec4 col = (uClone != 0) ? cloneAt(floor(vCanvasPos) + 0.5) : vec4(vColour, 1.0);
     if (uGrayscale != 0) {
         col.rgb = vec3(dot(col.rgb, vec3(0.2126, 0.7152, 0.0722)));
+    }
+    if (uNegative != 0) {
+        col.rgb = col.a - col.rgb;
     }
     fragColor = col * a;
 }

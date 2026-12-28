@@ -1,5 +1,7 @@
 #include "render_cpu/CpuRenderBackend.hpp"
 
+#include "core/Mosaic.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -1222,6 +1224,11 @@ void CpuRenderBackend::drawScreenOnlyDab(const Dab& dab, const double invView[9]
                 sampleClonePixel(static_cast<float>(ix) + 0.5f + cloneOffsetX_,
                                  static_cast<float>(iy) + 0.5f + cloneOffsetY_, src);
             }
+            if (options_.negative) {
+                for (int c = 0; c < 3; ++c) {
+                    src[c] = static_cast<std::uint8_t>(src[3] - std::min(src[c], src[3]));
+                }
+            }
             std::uint8_t* dst = screen_.data() + (rowIdx + static_cast<std::size_t>(sx)) * kTileChannels;
             pixel_math::blendSourceOver(dst, pixel_math::mul255(src[0], a), pixel_math::mul255(src[1], a),
                                         pixel_math::mul255(src[2], a), pixel_math::mul255(src[3], a));
@@ -1343,17 +1350,32 @@ void CpuRenderBackend::present(const float view[9], const CanvasRect& dirty,
         return;
     }
 
+    // Motif raccordable : la feuille et ses voisines. Le redessin partiel couvre le rectangle sale de chaque copie.
+    const MosaicCopies mosaic = mosaicCopies(tileMode_, canvasW_, canvasH_);
+    const bool wrapX = pixel_math::tileWrapsX(tileMode_);
+    const bool wrapY = pixel_math::tileWrapsY(tileMode_);
     int sx0 = 0;
     int sy0 = 0;
     int sx1 = screenW_;
     int sy1 = screenH_;
     if (!dirty.empty()) {
-        computeScreenBounds(viewMat,
-                            static_cast<double>(dirty.x0),
-                            static_cast<double>(dirty.y0),
-                            static_cast<double>(dirty.x1),
-                            static_cast<double>(dirty.y1),
-                            screenW_, screenH_, sx0, sy0, sx1, sy1);
+        sx0 = screenW_;
+        sy0 = screenH_;
+        sx1 = 0;
+        sy1 = 0;
+        for (int i = 0; i < mosaic.count; ++i) {
+            const auto [dx, dy] = mosaic.offsets[static_cast<std::size_t>(i)];
+            int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+            computeScreenBounds(viewMat, static_cast<double>(dirty.x0 + dx), static_cast<double>(dirty.y0 + dy),
+                                static_cast<double>(dirty.x1 + dx), static_cast<double>(dirty.y1 + dy),
+                                screenW_, screenH_, x0, y0, x1, y1);
+            if (x0 < x1 && y0 < y1) {
+                sx0 = std::min(sx0, x0);
+                sy0 = std::min(sy0, y0);
+                sx1 = std::max(sx1, x1);
+                sy1 = std::max(sy1, y1);
+            }
+        }
     }
     if (sx0 >= sx1 || sy0 >= sy1) {
         return;
@@ -1380,6 +1402,13 @@ void CpuRenderBackend::present(const float view[9], const CanvasRect& dirty,
             double cx = 0.0;
             double cy = 0.0;
             transformPoint(invView, sxCenter, syCenter, cx, cy);
+            // Une copie voisine montre le même point de toile que la feuille.
+            if (wrapX && cx >= -canvasW_ && cx < 2.0 * canvasW_) {
+                cx -= std::floor(cx / canvasW_) * canvasW_;
+            }
+            if (wrapY && cy >= -canvasH_ && cy < 2.0 * canvasH_) {
+                cy -= std::floor(cy / canvasH_) * canvasH_;
+            }
             const int ix = static_cast<int>(std::floor(cx));
             const int iy = static_cast<int>(std::floor(cy));
 
@@ -1473,6 +1502,11 @@ void CpuRenderBackend::present(const float view[9], const CanvasRect& dirty,
                         pixel[c] = pixel_math::floatToByte(static_cast<float>(pixel[c]) / 255.0f * k);
                     }
                 }
+                if (options_.negative) {
+                    for (int c = 0; c < 3; ++c) {
+                        pixel[c] = static_cast<std::uint8_t>(255 - pixel[c]);
+                    }
+                }
             }
 
             std::uint8_t* out = screen_.data() + (dstRow + static_cast<std::size_t>(sx)) * kTileChannels;
@@ -1490,11 +1524,18 @@ void CpuRenderBackend::present(const float view[9], const CanvasRect& dirty,
         std::vector<Dab> copies;
         std::vector<std::uint32_t> indices;
         for (int i = 0; i < nScreenOnly; ++i) {
-            copies.clear();
-            indices.clear();
             pixel_math::appendWrappedDabs(screenOnlyDabs[i], 0u, canvasW_, canvasH_, tileMode_, copies, indices);
-            for (const Dab& copy : copies) {
-                drawScreenOnlyDab(copy, invView, viewMat, sx0, sy0, sx1, sy1);
+        }
+        for (int i = 0; i < mosaic.count; ++i) {
+            const auto [dx, dy] = mosaic.offsets[static_cast<std::size_t>(i)];
+            double copyView[9]{};
+            double copyInv[9]{};
+            mosaicView(viewMat, dx, dy, copyView);
+            if (!invertMat3(copyView, copyInv)) {
+                continue;
+            }
+            for (const Dab& dab : copies) {
+                drawScreenOnlyDab(dab, copyInv, copyView, sx0, sy0, sx1, sy1);
             }
         }
         cloneOffsetX_ = savedX;

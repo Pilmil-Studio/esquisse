@@ -914,6 +914,9 @@ fragment float4 esq_present_canvas_fs(CanvasVarying in [[stage_in]],
     if (u.grayscale != 0) {
         col = float3(dot(col, float3(0.2126f, 0.7152f, 0.0722f)));
     }
+    if (u.negative != 0) {
+        col = 1.0f - col;
+    }
 
     return float4(col, 1.0f);
 }
@@ -973,6 +976,9 @@ fragment float4 esq_present_dabs_fs(DabVarying in [[stage_in]],
     float3 col = u.color.rgb;
     if (u.grayscale != 0) {
         col = float3(dot(col, float3(0.2126f, 0.7152f, 0.0722f)));
+    }
+    if (u.negative != 0) {
+        col = 1.0f - col;
     }
     return float4(col * a, a);
 }

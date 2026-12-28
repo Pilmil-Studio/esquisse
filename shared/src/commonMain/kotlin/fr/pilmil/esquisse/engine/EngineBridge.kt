@@ -94,6 +94,7 @@ interface EngineBridge {
         grid: Int,
         gridSpacing: Float,
         gridColorArgb: Int,
+        negative: Boolean = false,
     ): Int
 
     fun pickColor(cx: Float, cy: Float): Long

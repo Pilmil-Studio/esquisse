@@ -247,8 +247,10 @@ TEST(CpuTileableTest, ProvisionalDabsWrapAndNeverPaintTheWorkspace) {
         const Dab d{2.0f, 100.0f, 15.0f, 1.0f, 0.0f};
         f.b.present(view, CanvasRect{}, &d, 1);
         EXPECT_NE(screen(3, 100), paper);
-        EXPECT_EQ(screen(-3, 100), workspace) << "débord sur l'espace de travail, mode " << mode;
-        EXPECT_EQ(screen(kW - 3, 100) != paper, mode == 1 || mode == 2) << mode;
+        const bool wrapsX = mode == 1 || mode == 2;
+        // Sur X raccordé, ce point est la copie voisine du bord droit ; sinon l'espace de travail reste intact.
+        EXPECT_EQ(screen(-3, 100), wrapsX ? screen(kW - 3, 100) : workspace) << mode;
+        EXPECT_EQ(screen(kW - 3, 100) != paper, wrapsX) << mode;
     }
 }
 

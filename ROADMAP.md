@@ -276,7 +276,7 @@ Une case n'est cochée que si la fonction est utilisable dans l'appli. Les modul
 - [ ] **3. Timelapse à cadrage fixe et *process-book*.** `WorkshopCamera::planFixedFrame` testé ; l'export de timelapse ne s'en sert pas.
 - [ ] **4. Guides inférés du geste.** `GestureGuideInference` testé dans `:shared` ; reste à le relier aux guides de perspective.
 - [ ] **5. Papier actif et gomme mie-de-pain.** `ActivePaper` testé ; reste à l'utiliser dans le rendu des brosses et de la gomme.
-- [ ] **6. Rétroviseur d'atelier.** Noir et blanc, miroir, tiers et nombre d'or calés sur la feuille livrés dans le panneau Atelier ; reste l'affichage en négatif.
+- [x] **6. Rétroviseur d'atelier.** Noir et blanc, miroir, négatif, tiers et nombre d'or calés sur la feuille dans le panneau Atelier. Le document et les exports ne changent pas.
 - [x] **7. Menu radial.** Huit actions placées chacune dans la direction du geste qui la choisit, avec un appui comme équivalent (`BlindRadialOverlay`, panneau Atelier). Essai au doigt sur tablette à faire.
 - [x] **8. Palette de la toile et harmonies.** Couleurs dominantes de la toile suivies d'une harmonie Zorn, triade, complémentaire ou analogue (`InnovationsController`).
 - [ ] **9. Remplissage « sous le trait » tolérant les brèches.** `GapTolerantFloodFill` testé dans `:shared` ; l'outil Remplir ne s'en sert pas (il a sa propre tolérance aux brèches, `gap_px`).
@@ -288,7 +288,7 @@ Une case n'est cochée que si la fonction est utilisable dans l'appli. Les modul
 - [ ] **15. Symétrie organique.** `OrganicSymmetry::branchVariation` testé ; le tracé en symétrie ne s'en sert pas.
 - [ ] **16. Vignette de lisibilité en direct.** À faire : l'aperçu doit suivre le dessin sans ralentir le trait.
 - [ ] **17. Gomme d'intersection d'encrage.** `InkIntersectionEraser` testé ; aucun outil ne l'utilise.
-- [ ] **18. Mode mosaïque plein écran.** `WrapAroundPreview` testé, non affiché ; l'aperçu de motif raccordable existant est indépendant.
+- [x] **18. Mode mosaïque plein écran.** Avec l'aperçu de motif raccordable, la feuille est répétée à l'écran (3 × 3 en X+Y, 3 × 1 en X, 1 × 3 en Y). Fluidité à mesurer sur tablette.
 - [ ] **19. Règles parallèles et lignes de vitesse.** `RulerConstraints` testé ; reste à le relier aux règles de l'Atelier.
 - [ ] **20. Aide à l'ombrage par direction de lumière.** `ShadingAssist::computeShadowPass` testé ; aucun accès dans l'appli.
 - [ ] **21. Finition de pointe à la levée.** `LiftOffTaper::applyTailTaper` testé, non utilisé par le tracé ; l'effilement réglable des brosses est indépendant.

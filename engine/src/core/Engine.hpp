@@ -138,7 +138,7 @@ public:
     // Affichage seul : queue vive dès le début du trait, avant l'émission du premier point (défaut : activée).
     void setTailFromPendingStart(bool on) noexcept { tailFromPendingStart_ = on; }
     int setPresentOptions(std::uint32_t paperColor, float paperGrain, bool grayscale,
-                          int grid, float gridSpacing, std::uint32_t gridColor);
+                          int grid, float gridSpacing, std::uint32_t gridColor, bool negative = false);
     int setGridSnap(bool enabled, int gridType, float spacingPx);
     void setImportedPaper(std::uint32_t argb, float strength, const std::string& grainId);
     int getImportedPaper(std::uint32_t* outArgb, float* outStrength, char* outGrainId,

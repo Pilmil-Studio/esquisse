@@ -220,6 +220,35 @@ struct ScopedEngine {
     }
 }
 
+// Mosaïque du motif raccordable et négatif : présentation seule, complète puis partielle.
+- (void)testMosaicAndNegativePresentation {
+    // Au quart, les neuf feuilles tombent sur des pixels entiers : papier uni, aucun écart d'échantillonnage.
+    const float quarter[9] = {0.25f, 0.0f, kW * 0.375f, 0.0f, 0.25f, kH * 0.375f, 0.0f, 0.0f, 1.0f};
+    const Dab predicted{40.0f, 8.0f, 5.0f, 1.0f, 0.0f, 1.0f, 0, {}};
+    PresentOptions options;
+    options.paperGrain = 0.0f;
+    options.negative = true;
+    for (int mode = 1; mode <= 3; ++mode) {
+        for (RenderBackend* r : {static_cast<RenderBackend*>(_metal.get()), static_cast<RenderBackend*>(_cpu.get())}) {
+            r->setPresentOptions(options);
+            r->setTileableMode(mode);
+            r->beginStroke(StrokeStyle{});
+        }
+        for (const bool zoomedOut : {true, false}) {
+            const float* view = zoomedOut ? quarter : kIdentity;
+            const Dab* dabs = zoomedOut ? nullptr : &predicted;
+            for (const CanvasRect dirty : {CanvasRect{}, CanvasRect{0, 0, kW, 32}}) {
+                _metal->present(view, dirty, dabs, zoomedOut ? 0 : 1);
+                _cpu->present(view, dirty, dabs, zoomedOut ? 0 : 1);
+                std::vector<std::uint8_t> screen(static_cast<std::size_t>(kW) * kH * 4);
+                XCTAssertTrue(_metal->readSurface(screen.data()));
+                XCTAssertLessThanOrEqual(maxDifference(screen.data(), _cpu->screen().data(), screen.size()),
+                                         kTolerance, @"mosaïque, mode %d, vue réduite %d", mode, zoomedOut);
+            }
+        }
+    }
+}
+
 - (void)testStrokeStyles {
     const auto dabs = strokeDabs();
     for (int variant = 0; variant < 4; ++variant) {
