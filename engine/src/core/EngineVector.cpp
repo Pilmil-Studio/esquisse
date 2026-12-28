@@ -669,6 +669,7 @@ void Engine::applyVectorStroke(std::uint32_t layerId,
     bool changed = false;
 
     if (isEraser) {
+        vectorEraserSkipped_ = 0;
         const int branches = symBranchCountLocal(sym.mode, sym.radialCount);
         std::vector<std::pair<float, float>> poly;
         poly.reserve(samples.size());
@@ -681,10 +682,13 @@ void Engine::applyVectorStroke(std::uint32_t layerId,
             }
             const float r = std::max(1.0f, params.baseRadius * 0.85f);
             std::vector<VectorPath> pieces;
+            const EraserStroke shape(vectorCut ? poly : std::vector<std::pair<float, float>>{});
             for (auto it = layer.vector_data.paths.begin(); it != layer.vector_data.paths.end();) {
                 if (vectorCut && it->hasStroke() && it->nodes.size() >= 2u) {
-                    if (!cutPathByEraser(*it, poly, r, pieces,
-                                         kMaxVectorPathsPerLayer + 1u - layer.vector_data.paths.size())) {
+                    const EraserCut outcome = shape.cut(
+                        *it, r, pieces, kMaxVectorPathsPerLayer + 1u - layer.vector_data.paths.size());
+                    if (outcome != EraserCut::Cut) {
+                        if (outcome == EraserCut::TooComplex) ++vectorEraserSkipped_;
                         ++it;
                         continue;
                     }

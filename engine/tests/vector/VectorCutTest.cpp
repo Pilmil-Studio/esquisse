@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <climits>
 #include <cmath>
 #include <cstdint>
@@ -284,7 +285,8 @@ TEST(ShadingPassTest, AReadFailureLeavesTheDocumentUntouched) {
 
 TEST(VectorCutTest, CutsAreBoundedInPiecesAndComparisons) {
     std::vector<VectorPath> pieces;
-    EXPECT_FALSE(esquisse::cutPathByEraser(zigzag(64), {{-10.0f, 100.0f}, {1400.0f, 100.0f}}, 4.0f, pieces, 8u));
+    const esquisse::EraserStroke along({{-10.0f, 100.0f}, {1400.0f, 100.0f}});
+    EXPECT_EQ(esquisse::EraserCut::TooComplex, along.cut(zigzag(64), 4.0f, pieces, 8u));
     EXPECT_TRUE(pieces.empty());
 
     VectorLayerData layer;
@@ -332,6 +334,218 @@ TEST(VectorCutTest, IntersectionEraserFollowsALongCurveOfADensePath) {
     const float y = 3000.0f * t * (1.0f - t);
     esquisse::VectorPathCut cut;
     EXPECT_EQ(esquisse::IntersectionErase::Cut, esquisse::eraseBetweenIntersections(layer, x, y, 0.2f, cut));
+}
+
+// --- Propriétés de la gomme : le résultat ne dépend ni du nombre de points, ni des longueurs de segments ----------
+
+using Polyline = std::vector<std::pair<float, float>>;
+
+/// [count] points également répartis de a à b.
+Polyline dense(float ax, float ay, float bx, float by, int count) {
+    Polyline out;
+    for (int i = 0; i < count; ++i) {
+        const float t = count == 1 ? 0.0f : static_cast<float>(i) / static_cast<float>(count - 1);
+        out.emplace_back(ax + (bx - ax) * t, ay + (by - ay) * t);
+    }
+    return out;
+}
+
+/// Trait horizontal de 0 à [length] en [segments] morceaux ; [uneven] : un long segment puis tous les autres courts.
+VectorPath horizontal(float length, int segments, bool uneven) {
+    VectorPath p;
+    p.nodes.push_back(corner(0.0f, 100.0f));
+    for (int i = 1; i <= segments; ++i) {
+        const float x = !uneven || segments == 1
+                            ? length * static_cast<float>(i) / static_cast<float>(segments)
+                            : 0.75f * length + 0.25f * length * static_cast<float>(i - 1) / static_cast<float>(segments - 1);
+        p.nodes.push_back(corner(x, 100.0f));
+    }
+    return p;
+}
+
+TEST(EraserPropertyTest, AnyDensityOfEraserAndPathPointsCutsAtTheSamePlaces) {
+    const float length = 4096.0f;
+    const float reach = 7.0f;   // rayon 5 + demi-largeur 2
+    std::vector<VectorPath> pieces;
+    for (const int segments : {1, 2, 64, 4095}) {
+        for (const bool uneven : {false, true}) {
+            const VectorPath path = horizontal(length, segments, uneven);
+            for (const int points : {2, 3, 500, 2048, 4096, 20000}) {
+                SCOPED_TRACE(testing::Message() << segments << " segments, " << points << " points, " << uneven);
+                // Le long du trait.
+                const esquisse::EraserStroke along(dense(48.0f, 100.0f, 4048.0f, 100.0f, points));
+                ASSERT_EQ(esquisse::EraserCut::Cut, along.cut(path, 5.0f, pieces));
+                ASSERT_EQ(pieces.size(), 2u);
+                EXPECT_NEAR(pieces.front().nodes.back().x, 48.0f - reach, 0.2f);
+                EXPECT_NEAR(pieces.back().nodes.front().x, 4048.0f + reach, 0.2f);
+                // En travers.
+                for (const float x : {17.3f, 560.0f, 3071.9f}) {
+                    const esquisse::EraserStroke across(dense(x, 80.0f, x, 120.0f, points));
+                    ASSERT_EQ(esquisse::EraserCut::Cut, across.cut(path, 5.0f, pieces));
+                    ASSERT_EQ(pieces.size(), 2u) << x;
+                    EXPECT_NEAR(pieces.front().nodes.back().x, x - reach, 0.2f);
+                    EXPECT_NEAR(pieces.back().nodes.front().x, x + reach, 0.2f);
+                }
+            }
+        }
+    }
+}
+
+TEST(EraserPropertyTest, AStylusHeldStillWithManySamplesStillCuts) {
+    Polyline still;
+    for (int i = 0; i < 50000; ++i) still.emplace_back(560.0f + 0.01f * static_cast<float>(i % 7), 100.0f);
+    std::vector<VectorPath> pieces;
+    ASSERT_EQ(esquisse::EraserCut::Cut,
+              esquisse::EraserStroke(still).cut(horizontal(1024.0f, 1, false), 5.0f, pieces));
+    EXPECT_EQ(pieces.size(), 2u);
+}
+
+/// Courbes et gommes tirées au hasard, comparées à la force brute : rien ne reste sous la gomme, rien ne part hors
+/// d'elle.
+TEST(EraserPropertyTest, RandomCurvesMatchABruteForceOracle) {
+    std::uint32_t seed = 2463534242u;
+    const auto random = [&seed](float lo, float hi) {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        return lo + (hi - lo) * static_cast<float>(seed % 10000u) / 10000.0f;
+    };
+    const auto distance = [](float px, float py, const Polyline& line) {
+        float best = 1e12f;
+        for (std::size_t i = 0; i < line.size(); ++i) {
+            const auto [ax, ay] = line[i];
+            const auto [bx, by] = line[std::min(i + 1, line.size() - 1)];
+            const float dx = bx - ax, dy = by - ay;
+            const float l = dx * dx + dy * dy;
+            const float t = l > 0.0f ? std::clamp(((px - ax) * dx + (py - ay) * dy) / l, 0.0f, 1.0f) : 0.0f;
+            best = std::min(best, std::hypot(ax + dx * t - px, ay + dy * t - py));
+        }
+        return best;
+    };
+    const auto points = [](const VectorPath& p, int perSegment) {
+        Polyline out;
+        for (std::size_t i = 0; i + 1 < p.nodes.size(); ++i) {
+            const VectorNode& a = p.nodes[i];
+            const VectorNode& b = p.nodes[i + 1];
+            for (int k = 0; k <= perSegment; ++k) {
+                const float t = static_cast<float>(k) / static_cast<float>(perSegment), u = 1.0f - t;
+                out.emplace_back(u * u * u * a.x + 3 * u * u * t * a.out_x + 3 * u * t * t * b.in_x + t * t * t * b.x,
+                                 u * u * u * a.y + 3 * u * u * t * a.out_y + 3 * u * t * t * b.in_y + t * t * t * b.y);
+            }
+        }
+        return out;
+    };
+    for (int trial = 0; trial < 40; ++trial) {
+        SCOPED_TRACE(trial);
+        VectorPath path;
+        const int nodes = 2 + trial % 6;
+        for (int i = 0; i < nodes; ++i) {
+            const float x = random(0, 600), y = random(0, 600);
+            path.nodes.push_back(VectorNode{x, y, x + random(-150, 150), y + random(-150, 150),
+                                            x + random(-150, 150), y + random(-150, 150), 4});
+        }
+        Polyline eraser;
+        const int corners = 1 + trial % 4;
+        float x = random(100, 500), y = random(100, 500);
+        for (int i = 0; i < corners; ++i) {
+            const float nx = random(0, 600), ny = random(0, 600);
+            const Polyline part = dense(x, y, nx, ny, 2 + trial * 37 % 900);
+            eraser.insert(eraser.end(), part.begin(), part.end());
+            x = nx;
+            y = ny;
+        }
+        const float radius = random(1, 20);
+        std::vector<VectorPath> pieces;
+        const esquisse::EraserCut outcome = esquisse::EraserStroke(eraser).cut(path, radius, pieces);
+        ASSERT_NE(outcome, esquisse::EraserCut::TooComplex);
+        if (outcome == esquisse::EraserCut::Untouched) pieces = {path};
+        std::vector<Polyline> kept;
+        for (const VectorPath& piece : pieces) kept.push_back(points(piece, 2000));
+        for (const auto& [px, py] : points(path, 400)) {
+            const float d = distance(px, py, eraser);
+            const float reach = radius + 2.0f;
+            if (std::fabs(d - reach) < 1.0f) continue;   // bord : arrondi d'échantillonnage
+            float left = 1e12f;
+            for (const Polyline& piece : kept) left = std::min(left, distance(px, py, piece));
+            if (d > reach) {
+                ASSERT_LT(left, 0.5f) << "effacé hors de la gomme : " << px << ", " << py;
+            } else {
+                // Un autre brin de la courbe, hors gomme, peut passer tout près.
+                ASSERT_TRUE(left > 0.5f || d > reach - 1.5f) << "resté sous la gomme : " << px << ", " << py;
+            }
+        }
+    }
+}
+
+TEST(EraserPropertyTest, ExhaustingTheBudgetIsReportedNeverSilent) {
+    std::vector<VectorPath> pieces;
+    const esquisse::EraserStroke across(dense(560.0f, 80.0f, 560.0f, 120.0f, 100));
+    const VectorPath path = horizontal(1024.0f, 1, false);
+    for (const std::size_t budget : {0u, 1u, 10u, 100u}) {
+        EXPECT_EQ(esquisse::EraserCut::TooComplex, across.cut(path, 5.0f, pieces, 8192u, budget)) << budget;
+        EXPECT_TRUE(pieces.empty());
+    }
+    EXPECT_EQ(esquisse::EraserCut::Cut, across.cut(path, 5.0f, pieces));
+}
+
+/// Cas dégénéré réel : un trait replié 4 095 fois sur lui-même juste au bord d'une gomme qui repasse sans cesse.
+TEST(EraserPropertyTest, TheEngineReportsPathsItCouldNotCut) {
+    const auto dir = tempDir("skipped");
+    es_config cfg{32u * 1024u * 1024u, 512u, 512u, 1.0f};
+    const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    esquisse::CpuRenderBackend cpu;
+    es_engine* e = es_engine_create(&cfg, &cpu);
+    ASSERT_EQ(es_doc_open(e, dir.c_str()), ES_OK);
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+    const int vec = es_vector_layer_add(e, 0, -1);
+    addLine(e, vec, 40, 40, 460, 40);
+    es_vector_path_header h{};
+    h.struct_size = sizeof(h);
+    h.stroke_argb = 0xFF000000u;
+    h.stroke_width = 1.0f;
+    h.opacity = 1.0f;
+    std::vector<es_vector_node> nodes;
+    for (int i = 0; i < 4096; ++i) {
+        const float x = i % 2 == 0 ? 50.0f : 450.0f;
+        const float y = i % 2 == 0 ? 150.0f : 350.0f;
+        nodes.push_back({x, y, x, y, x, y, 1});
+    }
+    ASSERT_EQ(es_vector_path_add(e, vec, &h, nodes.data(), static_cast<int>(nodes.size())), ES_OK);
+
+    // Gomme parallèle au trait, à 8,3 px (rayon 6,8 + demi-largeur 0,5 + 1) : elle le frôle partout sans le couvrir.
+    const float nx = -0.4472136f * 8.3f, ny = 0.8944272f * 8.3f;
+    const auto at = [&](float t, double ms) {
+        return es_raw_sample{50.0f + 400.0f * t + nx, 150.0f + 200.0f * t + ny, ms, 1.0f, -1.0f, 0.0f, 0.0f};
+    };
+    es_raw_sample first = at(0.0f, 0.0);
+    ASSERT_EQ(es_stroke_begin(e, ES_BRUSH_ERASER, 8.0f, 0xFF000000u, 1.0f, 7ull, identity, &first), ES_OK);
+    std::vector<es_raw_sample> samples;
+    for (int i = 1; i <= 4000; ++i) {
+        const int phase = i % 800;
+        samples.push_back(at(static_cast<float>(phase < 400 ? phase : 800 - phase) / 400.0f, i));
+    }
+    ASSERT_EQ(es_stroke_add(e, samples.data(), static_cast<int>(samples.size())), ES_OK);
+    ASSERT_EQ(es_stroke_end(e), ES_OK);
+    EXPECT_EQ(es_vector_eraser_skipped(e), 1);
+    EXPECT_EQ(es_vector_path_count(e, vec), 2);
+
+    // Le trait suivant, quel qu'il soit, repart de zéro : pas de second avertissement.
+    es_raw_sample pen{100.0f, 480.0f, 0.0, 1.0f, -1.0f, 0.0f, 0.0f};
+    ASSERT_EQ(es_stroke_begin(e, ES_BRUSH_PEN, 4.0f, 0xFF000000u, 1.0f, 9ull, identity, &pen), ES_OK);
+    ASSERT_EQ(es_stroke_end(e), ES_OK);
+    EXPECT_EQ(es_vector_eraser_skipped(e), 0);
+    ASSERT_EQ(es_undo(e), 1);
+
+    // Un coup ordinaire ensuite : coupe faite, plus rien à signaler.
+    es_raw_sample from{250.0f, 20.0f, 0.0, 1.0f, -1.0f, 0.0f, 0.0f};
+    const es_raw_sample to{250.0f, 60.0f, 50.0, 1.0f, -1.0f, 0.0f, 0.0f};
+    ASSERT_EQ(es_stroke_begin(e, ES_BRUSH_ERASER, 8.0f, 0xFF000000u, 1.0f, 8ull, identity, &from), ES_OK);
+    ASSERT_EQ(es_stroke_add(e, &to, 1), ES_OK);
+    ASSERT_EQ(es_stroke_end(e), ES_OK);
+    EXPECT_EQ(es_vector_eraser_skipped(e), 0);
+    EXPECT_EQ(es_vector_path_count(e, vec), 3);
+    es_engine_destroy(e);
+    std::filesystem::remove_all(dir);
 }
 
 TEST(ShadingPassTest, TileShadowFallsAwayFromTheLight) {

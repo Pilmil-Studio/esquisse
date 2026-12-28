@@ -25,8 +25,6 @@ struct Sample {
 
 constexpr float kSamplesPerPathTarget = 65536.0f;
 constexpr int kMaxSubdivisionDepth = 24;
-/// Budget d'une coupe à la gomme (tests de boîte et de distance contre ses segments), pour les cas dégénérés.
-constexpr std::size_t kMaxEraserTests = 40'000'000;
 constexpr float kMinPieceLengthPx = 1.0f;
 
 std::size_t segmentCount(const VectorPath& p) noexcept {
@@ -203,43 +201,117 @@ private:
 
 } // namespace
 
-bool cutPathByEraser(const VectorPath& path, const std::vector<std::pair<float, float>>& eraser, float radiusPx,
-                     std::vector<VectorPath>& pieces, std::size_t maxPieces) {
-    pieces.clear();
-    const std::size_t count = segmentCount(path);
-    if (count == 0u || eraser.empty()) return false;
-    float minX = eraser[0].first, maxX = minX, minY = eraser[0].second, maxY = minY;
-    for (const auto& [x, y] : eraser) {
-        minX = std::min(minX, x);
-        maxX = std::max(maxX, x);
-        minY = std::min(minY, y);
-        maxY = std::max(maxY, y);
+namespace {
+
+std::uint64_t cellKey(std::int32_t x, std::int32_t y) noexcept {
+    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(y)) << 32) | static_cast<std::uint32_t>(x);
+}
+
+std::int32_t cellIndex(float v, float cell) noexcept { return static_cast<std::int32_t>(std::floor(v / cell)); }
+
+} // namespace
+
+EraserStroke::EraserStroke(const std::vector<std::pair<float, float>>& points) {
+    // Les points à moins de 0,25 px du précédent n'ajoutent rien à la surface gommée (stylet immobile).
+    std::vector<std::pair<float, float>> kept;
+    double length = 0.0;
+    for (const auto& p : points) {
+        if (!std::isfinite(p.first) || !std::isfinite(p.second)) continue;
+        if (!kept.empty()) {
+            const float step = std::hypot(p.first - kept.back().first, p.second - kept.back().second);
+            if (step < 0.25f) continue;
+            length += step;
+        }
+        kept.push_back(p);
     }
-    const VectorBounds bounds = vectorPathBounds(path);
-    const float radius = std::max(1.0f, radiusPx);
-    if (maxX + radius < bounds.x0 || minX - radius > bounds.x1 || maxY + radius < bounds.y0 ||
-        minY - radius > bounds.y1) {
+    if (kept.empty()) return;
+    cell_ = std::max(cell_, static_cast<float>(length / 200'000.0));
+    minX_ = maxX_ = kept[0].first;
+    minY_ = maxY_ = kept[0].second;
+    const auto add = [this](float ax, float ay, float bx, float by) {
+        const auto index = static_cast<std::uint32_t>(segments_.size());
+        segments_.push_back({ax, ay, bx, by});
+        for (auto y = cellIndex(std::min(ay, by), cell_); y <= cellIndex(std::max(ay, by), cell_); ++y) {
+            for (auto x = cellIndex(std::min(ax, bx), cell_); x <= cellIndex(std::max(ax, bx), cell_); ++x) {
+                cells_[cellKey(x, y)].push_back(index);
+            }
+        }
+    };
+    if (kept.size() == 1u) add(minX_, minY_, minX_, minY_);
+    for (std::size_t i = 1; i < kept.size(); ++i) {
+        const auto [ax, ay] = kept[i - 1u];
+        const auto [bx, by] = kept[i];
+        minX_ = std::min(minX_, bx);
+        maxX_ = std::max(maxX_, bx);
+        minY_ = std::min(minY_, by);
+        maxY_ = std::max(maxY_, by);
+        // Un long segment est partagé en portions d'une case : chacune n'en occupe que quatre.
+        const int parts = std::max(1, static_cast<int>(std::ceil(std::hypot(bx - ax, by - ay) / cell_)));
+        for (int k = 0; k < parts; ++k) {
+            const float t0 = static_cast<float>(k) / static_cast<float>(parts);
+            const float t1 = static_cast<float>(k + 1) / static_cast<float>(parts);
+            add(ax + (bx - ax) * t0, ay + (by - ay) * t0, ax + (bx - ax) * t1, ay + (by - ay) * t1);
+        }
+    }
+}
+
+/// Vrai dès qu'un segment proche de la boîte satisfait [visit]. [tests] compte les cases et les segments examinés.
+template <typename Visit>
+bool EraserStroke::anyNear(float x0, float y0, float x1, float y1, std::size_t& tests, Visit visit) const {
+    x0 = std::max(x0, minX_ - cell_);
+    y0 = std::max(y0, minY_ - cell_);
+    x1 = std::min(x1, maxX_ + cell_);
+    y1 = std::min(y1, maxY_ + cell_);
+    if (x0 > x1 || y0 > y1) return false;
+    const auto all = [&](const std::vector<std::uint32_t>& list) {
+        for (const std::uint32_t index : list) {
+            ++tests;
+            if (visit(segments_[index])) return true;
+        }
+        return false;
+    };
+    const std::int32_t cx0 = cellIndex(x0, cell_), cx1 = cellIndex(x1, cell_);
+    const std::int32_t cy0 = cellIndex(y0, cell_), cy1 = cellIndex(y1, cell_);
+    const auto wanted = static_cast<std::uint64_t>(cx1 - cx0 + 1) * static_cast<std::uint64_t>(cy1 - cy0 + 1);
+    if (wanted > cells_.size()) {
+        for (const Segment& segment : segments_) {
+            ++tests;
+            if (visit(segment)) return true;
+        }
         return false;
     }
+    for (std::int32_t y = cy0; y <= cy1; ++y) {
+        for (std::int32_t x = cx0; x <= cx1; ++x) {
+            ++tests;
+            const auto found = cells_.find(cellKey(x, y));
+            if (found != cells_.end() && all(found->second)) return true;
+        }
+    }
+    return false;
+}
 
+EraserCut EraserStroke::cut(const VectorPath& path, float radiusPx, std::vector<VectorPath>& pieces,
+                            std::size_t maxPieces, std::size_t maxTests) const {
+    pieces.clear();
+    const std::size_t count = segmentCount(path);
+    if (count == 0u || segments_.empty()) return EraserCut::Untouched;
+    const VectorBounds bounds = vectorPathBounds(path);
+    const float radius = std::max(1.0f, radiusPx);
+    if (maxX_ + radius < bounds.x0 || minX_ - radius > bounds.x1 || maxY_ + radius < bounds.y0 ||
+        minY_ - radius > bounds.y1) {
+        return EraserCut::Untouched;
+    }
+
+    std::size_t tests = 0;
     const auto erased = [&](double u) {
         const auto k = std::min(static_cast<std::size_t>(u), count - 1u);
         const Cubic c = segment(path, k);
         const auto t = static_cast<float>(u - static_cast<double>(k));
         const Pt p = evaluate(c, t);
         const float reach = radius + 0.5f * (c.w0 + (c.w1 - c.w0) * t);
-        if (p.x < minX - reach || p.x > maxX + reach || p.y < minY - reach || p.y > maxY + reach) return false;
-        const float reachSq = reach * reach;
-        if (eraser.size() == 1u) {
-            return distanceSqToSegment(p.x, p.y, minX, minY, minX, minY) <= reachSq;
-        }
-        for (std::size_t i = 0; i + 1u < eraser.size(); ++i) {
-            if (distanceSqToSegment(p.x, p.y, eraser[i].first, eraser[i].second, eraser[i + 1u].first,
-                                    eraser[i + 1u].second) <= reachSq) {
-                return true;
-            }
-        }
-        return false;
+        return anyNear(p.x - reach, p.y - reach, p.x + reach, p.y + reach, tests, [&](const Segment& e) {
+            return distanceSqToSegment(p.x, p.y, e.ax, e.ay, e.bx, e.by) <= reach * reach;
+        });
     };
     const auto boundary = [&](double outside, double inside) {
         for (int i = 0; i < 16; ++i) {
@@ -269,38 +341,42 @@ bool cutPathByEraser(const VectorPath& path, const std::vector<std::pair<float, 
     };
 
     // Chaque portion est découpée en deux tant qu'elle peut toucher la gomme et dépasse 1 px : aucune traversée ne
-    // passe entre deux points, et rien n'est gardé en mémoire ailleurs.
-    std::size_t tests = 0;
-    const std::size_t costPerNode = eraser.size();
+    // passe entre deux points. Une portion entièrement sous la gomme n'est pas subdivisée.
     const auto mayTouch = [&](const Cubic& c) {
         const float reach = radius + 0.5f * std::max(c.w0, c.w1);
         const float x0 = std::min({c.p0.x, c.p1.x, c.p2.x, c.p3.x}) - reach;
         const float x1 = std::max({c.p0.x, c.p1.x, c.p2.x, c.p3.x}) + reach;
         const float y0 = std::min({c.p0.y, c.p1.y, c.p2.y, c.p3.y}) - reach;
         const float y1 = std::max({c.p0.y, c.p1.y, c.p2.y, c.p3.y}) + reach;
-        if (x1 < minX || x0 > maxX || y1 < minY || y0 > maxY) return false;
-        tests += costPerNode;
-        for (std::size_t i = 0; i < eraser.size(); ++i) {
-            const auto& from = eraser[i];
-            const auto& to = eraser[std::min(i + 1u, eraser.size() - 1u)];
-            if (std::max(from.first, to.first) >= x0 && std::min(from.first, to.first) <= x1 &&
-                std::max(from.second, to.second) >= y0 && std::min(from.second, to.second) <= y1) {
-                return true;
+        return anyNear(x0, y0, x1, y1, tests, [&](const Segment& e) {
+            return std::max(e.ax, e.bx) >= x0 && std::min(e.ax, e.bx) <= x1 && std::max(e.ay, e.by) >= y0 &&
+                   std::min(e.ay, e.by) <= y1;
+        });
+    };
+    // La gomme autour d'un segment est convexe : quatre contrôles dedans, toute la courbe dedans.
+    const auto covered = [&](const Cubic& c) {
+        const float reach = radius + 0.5f * std::min(c.w0, c.w1);
+        return anyNear(c.p0.x - reach, c.p0.y - reach, c.p0.x + reach, c.p0.y + reach, tests, [&](const Segment& e) {
+            for (const Pt& p : {c.p0, c.p1, c.p2, c.p3}) {
+                if (distanceSqToSegment(p.x, p.y, e.ax, e.ay, e.bx, e.by) > reach * reach) return false;
             }
-        }
-        return false;
+            return true;
+        });
     };
     const auto walk = [&](const auto& self, const Cubic& c, double u0, double u1, int depth) -> void {
-        aborted = aborted || tests > kMaxEraserTests;
+        aborted = aborted || tests > maxTests;
         if (aborted) return;
         if (!mayTouch(c)) {
             visit(u1, false);
             return;
         }
+        if (covered(c)) {
+            visit(u1, true);
+            return;
+        }
         const float width = std::max({c.p0.x, c.p1.x, c.p2.x, c.p3.x}) - std::min({c.p0.x, c.p1.x, c.p2.x, c.p3.x});
         const float height = std::max({c.p0.y, c.p1.y, c.p2.y, c.p3.y}) - std::min({c.p0.y, c.p1.y, c.p2.y, c.p3.y});
         if ((width <= 1.0f && height <= 1.0f) || depth >= kMaxSubdivisionDepth) {
-            tests += costPerNode;
             visit(u1, erased(u1));
             return;
         }
@@ -315,8 +391,8 @@ bool cutPathByEraser(const VectorPath& path, const std::vector<std::pair<float, 
     for (std::size_t i = 0; i < count && !aborted; ++i) {
         walk(walk, segment(path, i), static_cast<double>(i), static_cast<double>(i + 1u), 0);
     }
-    if (aborted) return false;
-    if (!anyErased) return false;
+    if (aborted || tests > maxTests) return EraserCut::TooComplex;
+    if (!anyErased) return EraserCut::Untouched;
     const auto end = static_cast<double>(count);
     if (keeping) kept.emplace_back(start, end);
     // Chemin fermé : le morceau qui finit au point de départ prolonge celui qui en repart.
@@ -328,10 +404,15 @@ bool cutPathByEraser(const VectorPath& path, const std::vector<std::pair<float, 
         extractPieces(path, a, b, pieces);
         if (pieces.size() > maxPieces) {
             pieces.clear();
-            return false;
+            return EraserCut::TooComplex;
         }
     }
-    return true;
+    return EraserCut::Cut;
+}
+
+bool cutPathByEraser(const VectorPath& path, const std::vector<std::pair<float, float>>& eraser, float radiusPx,
+                     std::vector<VectorPath>& pieces) {
+    return EraserStroke(eraser).cut(path, radiusPx, pieces) == EraserCut::Cut;
 }
 
 IntersectionErase eraseBetweenIntersections(const VectorLayerData& layer, float x, float y, float tolerancePx,

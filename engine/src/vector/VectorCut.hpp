@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -9,12 +10,39 @@
 
 namespace esquisse {
 
-/// Coupe d'un chemin par la gomme : [pieces] reçoit les morceaux conservés (ouverts, sans remplissage). Un morceau
-/// trop long pour un chemin est scindé en morceaux jointifs.
-/// Faux si la gomme ne touche pas le contour, ou si la coupe dépasserait [maxPieces] morceaux (chemin laissé tel
-/// quel) ; [pieces] vide et vrai : tout le chemin est effacé.
+/// Budget d'une coupe (candidats examinés), pour les seuls cas dégénérés : il ne dépend pas de la densité des points
+/// de la gomme sur un geste ordinaire.
+constexpr std::size_t kMaxEraserTests = 40'000'000;
+
+/// TooComplex : le budget ou [maxPieces] serait dépassé ; le chemin doit rester tel quel et l'utilisateur prévenu.
+enum class EraserCut : std::uint8_t { Untouched, Cut, TooComplex };
+
+/// Trait de gomme indexé en grille : une position ne se compare qu'aux segments voisins.
+class EraserStroke {
+public:
+    explicit EraserStroke(const std::vector<std::pair<float, float>>& points);
+
+    /// [pieces] reçoit les morceaux conservés (ouverts, sans remplissage), un morceau trop long pour un chemin étant
+    /// scindé en morceaux jointifs. Cut avec [pieces] vide : tout le chemin est effacé.
+    EraserCut cut(const VectorPath& path, float radiusPx, std::vector<VectorPath>& pieces,
+                  std::size_t maxPieces = kMaxVectorPathsPerLayer, std::size_t maxTests = kMaxEraserTests) const;
+
+private:
+    struct Segment {
+        float ax, ay, bx, by;
+    };
+    template <typename Visit>
+    bool anyNear(float x0, float y0, float x1, float y1, std::size_t& tests, Visit visit) const;
+
+    std::vector<Segment> segments_;
+    std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> cells_;
+    float cell_ = 16.0f;
+    float minX_ = 0.0f, minY_ = 0.0f, maxX_ = 0.0f, maxY_ = 0.0f;
+};
+
+/// Raccourci d'une coupe isolée : vrai si le chemin a été coupé.
 bool cutPathByEraser(const VectorPath& path, const std::vector<std::pair<float, float>>& eraser, float radiusPx,
-                     std::vector<VectorPath>& pieces, std::size_t maxPieces = kMaxVectorPathsPerLayer);
+                     std::vector<VectorPath>& pieces);
 
 struct VectorPathCut {
     int pathIndex = -1;

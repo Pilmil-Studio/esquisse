@@ -286,6 +286,8 @@ public:
     int vectorPathRemove(int layerId, int pathIndex);
     int vectorPathTranslate(int layerId, int pathIndex, float dx, float dy);
     int vectorLayerRasterize(int layerId);
+    /// Chemins que la dernière gomme vectorielle n'a pas pu couper (calcul trop lourd) : à signaler.
+    int vectorEraserSkipped() const noexcept { return vectorEraserSkipped_; }
     int vectorEraseIntersection(int layerId, float cx, float cy, float tolerancePx);
     int shadingPass(int sourceId, float lightDirX, float lightDirY, int distancePx, std::uint32_t argb);
     int exportSvg(const char* path, int flags);
@@ -1046,6 +1048,7 @@ private:
                            int preset, const BrushParams& params, std::uint32_t color,
                            float opacity, const SymmetryOptions& sym,
                            bool vectorCut, bool recordUndo, bool updateBackend);
+    int vectorEraserSkipped_ = 0;
     bool cutsVectorPaths(std::uint32_t layerId, int brush, bool mask) const noexcept;
     int applyShadePass(const LayerOpPayload& op, bool updateBackend);
     int renderShadow(const LayerOpPayload& op, std::vector<TileKey>& written);

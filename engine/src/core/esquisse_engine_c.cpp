@@ -1215,6 +1215,10 @@ int es_vector_path_translate(es_engine* e, int layer_id, int path_index, float d
     return guardCall(e, [=](esquisse::Engine& eng) { return eng.vectorPathTranslate(layer_id, path_index, dx, dy); });
 }
 
+int es_vector_eraser_skipped(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.vectorEraserSkipped(); });
+}
+
 int es_vector_erase_intersection(es_engine* e, int layer_id, float cx, float cy, float tolerance_px) {
     return guardCall(e, [=](esquisse::Engine& eng) {
         return eng.vectorEraseIntersection(layer_id, cx, cy, tolerance_px);

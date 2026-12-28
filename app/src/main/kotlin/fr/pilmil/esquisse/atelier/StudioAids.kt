@@ -36,6 +36,10 @@ class StudioAids(
     var exportingBook by mutableStateOf(false)
         private set
 
+    init {
+        view.onVectorEraserIncomplete = { controller.onWarning(context.getString(R.string.aids_vector_eraser_incomplete)) }
+    }
+
     val paperDpi: Int? get() = meta.physicalPaper?.dpi
 
     fun setComicPanels(settings: ComicPanelSettings?) {

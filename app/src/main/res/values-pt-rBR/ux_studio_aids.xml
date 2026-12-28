@@ -27,4 +27,5 @@
     <string name="aids_book_step">Etapa %1$d</string>
     <string name="aids_book_done">Livro de processo salvo</string>
     <string name="aids_vector_too_dense">Traços demais aqui para a borracha de interseção</string>
+    <string name="aids_vector_eraser_incomplete">Alguns traços densos demais não foram cortados</string>
 </resources>

@@ -1216,6 +1216,11 @@ ES_JNI(jint, nativeVectorLayerRasterize)(JNIEnv*, jobject, jlong handle, jint la
     return e != nullptr ? es_vector_layer_rasterize(e, layerId) : ES_ERR_ARGUMENT;
 }
 
+ES_JNI(jint, nativeVectorEraserSkipped)(JNIEnv*, jobject, jlong handle) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_vector_eraser_skipped(e) : 0;
+}
+
 ES_JNI(jint, nativeVectorEraseIntersection)(JNIEnv*, jobject, jlong handle, jint layerId, jfloat cx, jfloat cy,
                                             jfloat tolerance) {
     es_engine* e = engineOf(handle);

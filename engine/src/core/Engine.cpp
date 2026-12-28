@@ -3850,6 +3850,7 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     }
     payload.inputSourceFlags = strokeMeta_.flags;
     payload.vectorCut = cutsVectorPaths(carrier, brush, maskStroke);
+    vectorEraserSkipped_ = 0;
     if (isDirect && std::isfinite(wetPickup) && wetPickup > 0.f) {
         payload.smudgeStrength = std::min(wetPickup, 1.f);
     }

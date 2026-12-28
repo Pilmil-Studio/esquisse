@@ -27,4 +27,5 @@
     <string name="aids_book_step">Step %1$d</string>
     <string name="aids_book_done">Process book saved</string>
     <string name="aids_vector_too_dense">Too many strokes here for the intersection eraser</string>
+    <string name="aids_vector_eraser_incomplete">Some strokes were too dense to cut</string>
 </resources>

@@ -768,6 +768,8 @@ class EsquisseEngine(
     fun vectorLayerRasterize(layerId: Int): Int =
         callInt { nativeVectorLayerRasterize(it, layerId) }
 
+    fun vectorEraserSkipped(): Int = callInt { nativeVectorEraserSkipped(it) }
+
     fun vectorEraseIntersection(layerId: Int, cx: Float, cy: Float, tolerancePx: Float): Int =
         callInt { nativeVectorEraseIntersection(it, layerId, cx, cy, tolerancePx) }
 
@@ -1478,6 +1480,7 @@ class EsquisseEngine(
         dy: Float,
     ): Int
     private external fun nativeVectorLayerRasterize(handle: Long, layerId: Int): Int
+    private external fun nativeVectorEraserSkipped(handle: Long): Int
     private external fun nativeVectorEraseIntersection(handle: Long, layerId: Int, cx: Float, cy: Float, tol: Float): Int
     private external fun nativeShadingPass(
         handle: Long, sourceId: Int, lightX: Float, lightY: Float, distancePx: Int, argb: Int,

@@ -884,6 +884,9 @@ int  es_vector_path_update(es_engine* e, int layer_id, int path_index,
 int  es_vector_path_remove(es_engine* e, int layer_id, int path_index);
 int  es_vector_path_translate(es_engine* e, int layer_id, int path_index, float dx, float dy);
 int  es_vector_layer_rasterize(es_engine* e, int layer_id);
+/* Nombre de chemins que la dernière gomme sur calque vectoriel a laissés entiers parce que leur coupe dépassait le
+ * budget de calcul ou le nombre de chemins. À lire après es_stroke_end pour prévenir. */
+int  es_vector_eraser_skipped(es_engine* e);
 /* Gomme d'intersection : efface la portion du chemin touché comprise entre les deux intersections voisines (le
  * chemin entier sans intersection). 1 : effacé, 0 : rien à cet endroit, < 0 : erreur (ES_ERR_LIMIT : dessin trop dense
  * pour le calcul). Une étape d'historique. */
