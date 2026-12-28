@@ -1,0 +1,86 @@
+<resources>
+    <string name="ux_preflight_title">匯出預檢</string>
+    <string name="ux_preflight_action_export">匯出</string>
+    <string name="ux_preflight_action_cancel">取消</string>
+    <string name="ux_preflight_paper_toggle">紙張背景</string>
+    <string name="ux_preflight_section_format">格式</string>
+    <string name="ux_preflight_section_output">尺寸與背景</string>
+    <string name="ux_preflight_section_structure">圖層與限制</string>
+    <string name="ux_preflight_label_dimensions">最終尺寸</string>
+    <string name="ux_preflight_dim_rescaled">由 %1$d × %2$d px 縮放</string>
+    <string name="ux_preflight_dim_print">%1$d × %2$d mm · %3$d dpi</string>
+    <plurals name="ux_preflight_pages">
+        <item quantity="other">%1$d 頁</item>
+    </plurals>
+    <string name="ux_preflight_label_background">透明度</string>
+    <string name="ux_preflight_paper_opaque_grain">不透明紙張背景（%1$s，保留紋理）</string>
+    <string name="ux_preflight_paper_opaque_smooth">不透明紙張背景（%1$s，無紋理）</string>
+    <string name="ux_preflight_paper_transparent">透明背景，省略紙張底色與紋理</string>
+    <string name="ux_preflight_paper_psd">透明圖層；紙張僅保留於合併預覽</string>
+    <string name="ux_preflight_paper_ora">透明圖層；為 Esquisse 保留紙張設定（%1$s）</string>
+    <string name="ux_preflight_paper_svg_fill">純色紙張背景（%1$s），不含紙張紋理</string>
+    <string name="ux_preflight_impact_limited">受限</string>
+    <string name="ux_preflight_impact_flattened">合併</string>
+    <string name="ux_preflight_impact_preserved">保留</string>
+    <plurals name="ux_preflight_summary_layers">
+        <item quantity="other">%1$d 個可見圖層</item>
+    </plurals>
+    <string name="ux_preflight_no_change">單一平面圖層，無結構損失。</string>
+    <plurals name="ux_preflight_all_layers_flattened">
+        <item quantity="other">%1$d 個可見圖層合併為單張影像</item>
+    </plurals>
+    <plurals name="ux_preflight_vector_rasterized">
+        <item quantity="other">%1$d 個向量圖層轉換為像素</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_preserved">
+        <item quantity="other">%1$d 個遮罩保持可編輯</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_flattened">
+        <item quantity="other">%1$d 個啟用遮罩已合併至影像中</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_baked_ora">
+        <item quantity="other">%1$d 個啟用遮罩已套用至圖層像素</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_rasterized_svg">
+        <item quantity="other">%1$d 個帶遮罩圖層已點陣化為內嵌 PNG</item>
+    </plurals>
+    <plurals name="ux_preflight_group_masks_dropped_svg">
+        <item quantity="other">SVG 忽略 %1$d 個群組遮罩</item>
+    </plurals>
+    <plurals name="ux_preflight_disabled_masks_dropped">
+        <item quantity="other">%1$d 個已停用遮罩不會儲存</item>
+    </plurals>
+    <plurals name="ux_preflight_clipping_baked">
+        <item quantity="other">%1$d 個剪裁遮罩已套用至像素</item>
+    </plurals>
+    <plurals name="ux_preflight_groups_preserved">
+        <item quantity="other">保留 %1$d 個群組（最大深度 %2$d）</item>
+    </plurals>
+    <plurals name="ux_preflight_groups_flattened">
+        <item quantity="other">合併 %1$d 個群組（最大深度 %2$d）</item>
+    </plurals>
+    <plurals name="ux_preflight_pass_through_ora">
+        <item quantity="other">%1$d 個降低不透明度的穿透群組在其他軟體中顯示可能不同</item>
+    </plurals>
+    <plurals name="ux_preflight_svg_depth_exceeded">
+        <item quantity="other">SVG 省略超過深度 %2$d 的 %1$d 個元素</item>
+    </plurals>
+    <plurals name="ux_preflight_hidden_omitted">
+        <item quantity="other">檔案不包含 %1$d 個隱藏圖層</item>
+    </plurals>
+    <plurals name="ux_preflight_hidden_included">
+        <item quantity="other">檔案包含 %1$d 個隱藏圖層</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_preserved">
+        <item quantity="other">保留 %1$d 個混合模式</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_flattened">
+        <item quantity="other">%1$d 個混合模式已合成至平面影像</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_no_paper">
+        <item quantity="other">%1$d 個混合模式將在無紙張底色下算繪</item>
+    </plurals>
+    <plurals name="ux_preflight_blend_add_svg">
+        <item quantity="other">SVG 中 %1$d 個相加混合模式將替換為正常</item>
+    </plurals>
+</resources>

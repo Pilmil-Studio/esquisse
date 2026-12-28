@@ -1,0 +1,110 @@
+<resources>
+    <string name="ux_preflight_title">Export preflight</string>
+    <string name="ux_preflight_action_export">Export</string>
+    <string name="ux_preflight_action_cancel">Cancel</string>
+    <string name="ux_preflight_paper_toggle">Paper background</string>
+    <string name="ux_preflight_section_format">Format</string>
+    <string name="ux_preflight_section_output">Dimensions and background</string>
+    <string name="ux_preflight_section_structure">Layers and limits</string>
+    <string name="ux_preflight_label_dimensions">Final size</string>
+    <string name="ux_preflight_dim_px" translatable="false">%1$d × %2$d px</string>
+    <string name="ux_preflight_dim_pdf_pt" translatable="false">%1$d × %2$d px · %3$d × %4$d pt</string>
+    <string name="ux_preflight_dim_rescaled">Scaled from %1$d × %2$d px</string>
+    <string name="ux_preflight_dim_print">%1$d × %2$d mm · %3$d dpi</string>
+    <plurals name="ux_preflight_pages">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
+    <string name="ux_preflight_label_background">Transparency</string>
+    <string name="ux_preflight_paper_opaque_grain">Opaque paper background (%1$s, grain kept)</string>
+    <string name="ux_preflight_paper_opaque_smooth">Opaque paper background (%1$s, smooth)</string>
+    <string name="ux_preflight_paper_transparent">Transparent background, paper and grain omitted</string>
+    <string name="ux_preflight_paper_psd">Transparent layers; paper only in composite preview</string>
+    <string name="ux_preflight_paper_ora">Transparent layers; paper kept for Esquisse (%1$s)</string>
+    <string name="ux_preflight_paper_svg_fill">Solid paper rectangle (%1$s), without paper grain</string>
+    <string name="ux_preflight_impact_limited">Limited</string>
+    <string name="ux_preflight_impact_flattened">Flattened</string>
+    <string name="ux_preflight_impact_preserved">Kept</string>
+    <plurals name="ux_preflight_summary_layers">
+        <item quantity="one">%1$d visible layer</item>
+        <item quantity="other">%1$d visible layers</item>
+    </plurals>
+    <string name="ux_preflight_no_change">Single flat layer, no structural loss.</string>
+    <string name="ux_preflight_names_more" translatable="false">%1$s (+%2$d)</string>
+    <plurals name="ux_preflight_all_layers_flattened">
+        <item quantity="one">%1$d visible layer merged into one image</item>
+        <item quantity="other">%1$d visible layers merged into one image</item>
+    </plurals>
+    <plurals name="ux_preflight_vector_rasterized">
+        <item quantity="one">%1$d vector layer converted to pixels</item>
+        <item quantity="other">%1$d vector layers converted to pixels</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_preserved">
+        <item quantity="one">%1$d mask kept editable</item>
+        <item quantity="other">%1$d masks kept editable</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_flattened">
+        <item quantity="one">%1$d active mask flattened into the image</item>
+        <item quantity="other">%1$d active masks flattened into the image</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_baked_ora">
+        <item quantity="one">%1$d active mask baked into layer pixels</item>
+        <item quantity="other">%1$d active masks baked into layer pixels</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_rasterized_svg">
+        <item quantity="one">%1$d masked layer rasterized as embedded PNG</item>
+        <item quantity="other">%1$d masked layers rasterized as embedded PNG</item>
+    </plurals>
+    <plurals name="ux_preflight_group_masks_dropped_svg">
+        <item quantity="one">%1$d group mask ignored in SVG</item>
+        <item quantity="other">%1$d group masks ignored in SVG</item>
+    </plurals>
+    <plurals name="ux_preflight_disabled_masks_dropped">
+        <item quantity="one">%1$d disabled mask not saved</item>
+        <item quantity="other">%1$d disabled masks not saved</item>
+    </plurals>
+    <plurals name="ux_preflight_clipping_baked">
+        <item quantity="one">%1$d clipping mask baked into pixels</item>
+        <item quantity="other">%1$d clipping masks baked into pixels</item>
+    </plurals>
+    <plurals name="ux_preflight_groups_preserved">
+        <item quantity="one">%1$d group kept (max depth %2$d)</item>
+        <item quantity="other">%1$d groups kept (max depth %2$d)</item>
+    </plurals>
+    <plurals name="ux_preflight_groups_flattened">
+        <item quantity="one">%1$d group flattened (max depth %2$d)</item>
+        <item quantity="other">%1$d groups flattened (max depth %2$d)</item>
+    </plurals>
+    <plurals name="ux_preflight_pass_through_ora">
+        <item quantity="one">%1$d pass-through group with reduced opacity may differ in other apps</item>
+        <item quantity="other">%1$d pass-through groups with reduced opacity may differ in other apps</item>
+    </plurals>
+    <plurals name="ux_preflight_svg_depth_exceeded">
+        <item quantity="one">%1$d element beyond depth %2$d omitted in SVG</item>
+        <item quantity="other">%1$d elements beyond depth %2$d omitted in SVG</item>
+    </plurals>
+    <plurals name="ux_preflight_hidden_omitted">
+        <item quantity="one">%1$d hidden layer excluded from file</item>
+        <item quantity="other">%1$d hidden layers excluded from file</item>
+    </plurals>
+    <plurals name="ux_preflight_hidden_included">
+        <item quantity="one">%1$d hidden layer included in file</item>
+        <item quantity="other">%1$d hidden layers included in file</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_preserved">
+        <item quantity="one">%1$d blend mode kept</item>
+        <item quantity="other">%1$d blend modes kept</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_flattened">
+        <item quantity="one">%1$d blend mode composited into flat image</item>
+        <item quantity="other">%1$d blend modes composited into flat image</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_no_paper">
+        <item quantity="one">%1$d blend mode rendered without paper backdrop</item>
+        <item quantity="other">%1$d blend modes rendered without paper backdrop</item>
+    </plurals>
+    <plurals name="ux_preflight_blend_add_svg">
+        <item quantity="one">%1$d Add blend mode replaced by Normal in SVG</item>
+        <item quantity="other">%1$d Add blend modes replaced by Normal in SVG</item>
+    </plurals>
+</resources>

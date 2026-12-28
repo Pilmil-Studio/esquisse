@@ -1,0 +1,107 @@
+<resources>
+    <string name="ux_preflight_title">Exportcontrole</string>
+    <string name="ux_preflight_action_export">Exporteren</string>
+    <string name="ux_preflight_action_cancel">Annuleren</string>
+    <string name="ux_preflight_paper_toggle">Papierachtergrond</string>
+    <string name="ux_preflight_section_format">Formaat</string>
+    <string name="ux_preflight_section_output">Afmetingen en achtergrond</string>
+    <string name="ux_preflight_section_structure">Lagen en beperkingen</string>
+    <string name="ux_preflight_label_dimensions">Eindformaat</string>
+    <string name="ux_preflight_dim_rescaled">Geschaald vanaf %1$d × %2$d px</string>
+    <string name="ux_preflight_dim_print">%1$d × %2$d mm · %3$d dpi</string>
+    <plurals name="ux_preflight_pages">
+        <item quantity="one">%1$d pagina</item>
+        <item quantity="other">%1$d pagina’s</item>
+    </plurals>
+    <string name="ux_preflight_label_background">Transparantie</string>
+    <string name="ux_preflight_paper_opaque_grain">Dekkende papierachtergrond (%1$s, korrel behouden)</string>
+    <string name="ux_preflight_paper_opaque_smooth">Dekkende papierachtergrond (%1$s, glad)</string>
+    <string name="ux_preflight_paper_transparent">Transparante achtergrond, papierkleur en korrel weggelaten</string>
+    <string name="ux_preflight_paper_psd">Transparante lagen; papier alleen in samengesteld voorbeeld</string>
+    <string name="ux_preflight_paper_ora">Transparante lagen; papier bewaard voor Esquisse (%1$s)</string>
+    <string name="ux_preflight_paper_svg_fill">Effen papierrechthoek (%1$s), zonder papierkorrel</string>
+    <string name="ux_preflight_impact_limited">Beperkt</string>
+    <string name="ux_preflight_impact_flattened">Samengevoegd</string>
+    <string name="ux_preflight_impact_preserved">Behouden</string>
+    <plurals name="ux_preflight_summary_layers">
+        <item quantity="one">%1$d zichtbare laag</item>
+        <item quantity="other">%1$d zichtbare lagen</item>
+    </plurals>
+    <string name="ux_preflight_no_change">Enkele laag zonder structuurverlies.</string>
+    <plurals name="ux_preflight_all_layers_flattened">
+        <item quantity="one">%1$d zichtbare laag samengevoegd tot één afbeelding</item>
+        <item quantity="other">%1$d zichtbare lagen samengevoegd tot één afbeelding</item>
+    </plurals>
+    <plurals name="ux_preflight_vector_rasterized">
+        <item quantity="one">%1$d vectorlaag omgezet naar pixels</item>
+        <item quantity="other">%1$d vectorlagen omgezet naar pixels</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_preserved">
+        <item quantity="one">%1$d masker bewerkbaar behouden</item>
+        <item quantity="other">%1$d maskers bewerkbaar behouden</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_flattened">
+        <item quantity="one">%1$d actief masker samengevoegd in de afbeelding</item>
+        <item quantity="other">%1$d actieve maskers samengevoegd in de afbeelding</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_baked_ora">
+        <item quantity="one">%1$d actief masker toegepast op laagpixels</item>
+        <item quantity="other">%1$d actieve maskers toegepast op laagpixels</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_rasterized_svg">
+        <item quantity="one">%1$d gemaskeerde laag gerasterd als ingesloten PNG</item>
+        <item quantity="other">%1$d gemaskeerde lagen gerasterd als ingesloten PNG</item>
+    </plurals>
+    <plurals name="ux_preflight_group_masks_dropped_svg">
+        <item quantity="one">%1$d groepsmasker genegeerd in SVG</item>
+        <item quantity="other">%1$d groepsmaskers genegeerd in SVG</item>
+    </plurals>
+    <plurals name="ux_preflight_disabled_masks_dropped">
+        <item quantity="one">%1$d uitgeschakeld masker niet opgeslagen</item>
+        <item quantity="other">%1$d uitgeschakelde maskers niet opgeslagen</item>
+    </plurals>
+    <plurals name="ux_preflight_clipping_baked">
+        <item quantity="one">%1$d uitknipmasker vastgezet in pixels</item>
+        <item quantity="other">%1$d uitknipmaskers vastgezet in pixels</item>
+    </plurals>
+    <plurals name="ux_preflight_groups_preserved">
+        <item quantity="one">%1$d groep behouden (max. diepte %2$d)</item>
+        <item quantity="other">%1$d groepen behouden (max. diepte %2$d)</item>
+    </plurals>
+    <plurals name="ux_preflight_groups_flattened">
+        <item quantity="one">%1$d groep samengevoegd (max. diepte %2$d)</item>
+        <item quantity="other">%1$d groepen samengevoegd (max. diepte %2$d)</item>
+    </plurals>
+    <plurals name="ux_preflight_pass_through_ora">
+        <item quantity="one">%1$d Doorgeven-groep met lagere dekking kan in andere apps afwijken</item>
+        <item quantity="other">%1$d Doorgeven-groepen met lagere dekking kunnen in andere apps afwijken</item>
+    </plurals>
+    <plurals name="ux_preflight_svg_depth_exceeded">
+        <item quantity="one">%1$d element voorbij diepte %2$d weggelaten in SVG</item>
+        <item quantity="other">%1$d elementen voorbij diepte %2$d weggelaten in SVG</item>
+    </plurals>
+    <plurals name="ux_preflight_hidden_omitted">
+        <item quantity="one">%1$d verborgen laag weggelaten uit bestand</item>
+        <item quantity="other">%1$d verborgen lagen weggelaten uit bestand</item>
+    </plurals>
+    <plurals name="ux_preflight_hidden_included">
+        <item quantity="one">%1$d verborgen laag opgenomen in bestand</item>
+        <item quantity="other">%1$d verborgen lagen opgenomen in bestand</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_preserved">
+        <item quantity="one">%1$d overvloeimodus behouden</item>
+        <item quantity="other">%1$d overvloeimodi behouden</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_flattened">
+        <item quantity="one">%1$d overvloeimodus samengevoegd in de afbeelding</item>
+        <item quantity="other">%1$d overvloeimodi samengevoegd in de afbeelding</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_no_paper">
+        <item quantity="one">%1$d overvloeimodus berekend zonder papierachtergrond</item>
+        <item quantity="other">%1$d overvloeimodi berekend zonder papierachtergrond</item>
+    </plurals>
+    <plurals name="ux_preflight_blend_add_svg">
+        <item quantity="one">%1$d modus Toevoegen vervangen door Normaal in SVG</item>
+        <item quantity="other">%1$d modi Toevoegen vervangen door Normaal in SVG</item>
+    </plurals>
+</resources>

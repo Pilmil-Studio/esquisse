@@ -1,0 +1,86 @@
+<resources>
+    <string name="ux_preflight_title">내보내기 사전 점검</string>
+    <string name="ux_preflight_action_export">내보내기</string>
+    <string name="ux_preflight_action_cancel">취소</string>
+    <string name="ux_preflight_paper_toggle">종이 배경</string>
+    <string name="ux_preflight_section_format">형식</string>
+    <string name="ux_preflight_section_output">크기 및 배경</string>
+    <string name="ux_preflight_section_structure">레이어 및 제한</string>
+    <string name="ux_preflight_label_dimensions">최종 크기</string>
+    <string name="ux_preflight_dim_rescaled">%1$d × %2$d px에서 축소됨</string>
+    <string name="ux_preflight_dim_print">%1$d × %2$d mm · %3$d dpi</string>
+    <plurals name="ux_preflight_pages">
+        <item quantity="other">%1$d페이지</item>
+    </plurals>
+    <string name="ux_preflight_label_background">투명도</string>
+    <string name="ux_preflight_paper_opaque_grain">불투명 종이 배경(%1$s, 질감 유지)</string>
+    <string name="ux_preflight_paper_opaque_smooth">불투명 종이 배경(%1$s, 매끄러움)</string>
+    <string name="ux_preflight_paper_transparent">투명 배경, 종이 색상 및 질감 제외</string>
+    <string name="ux_preflight_paper_psd">투명 레이어; 종이는 병합 미리보기에만 포함</string>
+    <string name="ux_preflight_paper_ora">투명 레이어; Esquisse용 종이 유지(%1$s)</string>
+    <string name="ux_preflight_paper_svg_fill">단색 종이 배경(%1$s), 종이 질감 없음</string>
+    <string name="ux_preflight_impact_limited">제한됨</string>
+    <string name="ux_preflight_impact_flattened">병합됨</string>
+    <string name="ux_preflight_impact_preserved">유지됨</string>
+    <plurals name="ux_preflight_summary_layers">
+        <item quantity="other">보이는 레이어 %1$d개</item>
+    </plurals>
+    <string name="ux_preflight_no_change">구조 손실 없는 단일 레이어입니다.</string>
+    <plurals name="ux_preflight_all_layers_flattened">
+        <item quantity="other">보이는 레이어 %1$d개가 단일 이미지로 병합됨</item>
+    </plurals>
+    <plurals name="ux_preflight_vector_rasterized">
+        <item quantity="other">벡터 레이어 %1$d개가 픽셀로 변환됨</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_preserved">
+        <item quantity="other">마스크 %1$d개 편집 가능 상태로 유지</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_flattened">
+        <item quantity="other">활성 마스크 %1$d개가 이미지에 병합됨</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_baked_ora">
+        <item quantity="other">활성 마스크 %1$d개가 레이어 픽셀에 적용됨</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_rasterized_svg">
+        <item quantity="other">마스크된 레이어 %1$d개가 내장 PNG로 래스터화됨</item>
+    </plurals>
+    <plurals name="ux_preflight_group_masks_dropped_svg">
+        <item quantity="other">그룹 마스크 %1$d개가 SVG에서 제외됨</item>
+    </plurals>
+    <plurals name="ux_preflight_disabled_masks_dropped">
+        <item quantity="other">비활성 마스크 %1$d개가 저장되지 않음</item>
+    </plurals>
+    <plurals name="ux_preflight_clipping_baked">
+        <item quantity="other">클리핑 마스크 %1$d개가 픽셀에 적용됨</item>
+    </plurals>
+    <plurals name="ux_preflight_groups_preserved">
+        <item quantity="other">그룹 %1$d개 유지(최대 깊이 %2$d)</item>
+    </plurals>
+    <plurals name="ux_preflight_groups_flattened">
+        <item quantity="other">그룹 %1$d개 병합(최대 깊이 %2$d)</item>
+    </plurals>
+    <plurals name="ux_preflight_pass_through_ora">
+        <item quantity="other">불투명도가 낮아진 통과 그룹 %1$d개는 다른 앱에서 다르게 보일 수 있음</item>
+    </plurals>
+    <plurals name="ux_preflight_svg_depth_exceeded">
+        <item quantity="other">깊이 %2$d를 초과한 요소 %1$d개가 SVG에서 생략됨</item>
+    </plurals>
+    <plurals name="ux_preflight_hidden_omitted">
+        <item quantity="other">숨긴 레이어 %1$d개가 파일에서 제외됨</item>
+    </plurals>
+    <plurals name="ux_preflight_hidden_included">
+        <item quantity="other">숨긴 레이어 %1$d개가 파일에 포함됨</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_preserved">
+        <item quantity="other">혼합 모드 %1$d개 유지</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_flattened">
+        <item quantity="other">혼합 모드 %1$d개가 이미지에 합성됨</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_no_paper">
+        <item quantity="other">혼합 모드 %1$d개가 종이 배경 없이 합성됨</item>
+    </plurals>
+    <plurals name="ux_preflight_blend_add_svg">
+        <item quantity="other">더하기 혼합 모드 %1$d개가 SVG에서 표준으로 대체됨</item>
+    </plurals>
+</resources>
