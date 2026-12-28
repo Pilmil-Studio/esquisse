@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stroke_keep_label">Opacità mantenuta</string>
+    <string name="stroke_keep_none">Nessuna</string>
+    <string name="stroke_remove">Rimuovi</string>
+    <string name="stroke_fade">Attenua</string>
+    <string name="stroke_alpha_locked">L’alfa di questo livello è bloccato: la sua trasparenza cambierebbe.</string>
+    <string name="fb_step_faded_fmt">Tratto del passaggio %1$d attenuato</string>
+    <string name="variant_name_title">Nuova variante</string>
+    <string name="variant_name_label">Nome</string>
+    <string name="variant_name_create">Crea</string>
+    <string name="variants_compare_explain">Confronta sovrappone l’altra versione in trasparenza, solo sullo schermo. Nulla viene modificato.</string>
+    <string name="variants_size_total_fmt">Tutte le versioni: %1$s</string>
+</resources>

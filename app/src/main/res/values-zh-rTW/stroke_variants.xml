@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stroke_keep_label">保留的不透明度</string>
+    <string name="stroke_keep_none">無</string>
+    <string name="stroke_remove">刪除</string>
+    <string name="stroke_fade">淡化</string>
+    <string name="stroke_alpha_locked">此圖層已鎖定透明度：此操作會改變透明區域。</string>
+    <string name="fb_step_faded_fmt">已淡化第 %1$d 步的筆畫</string>
+    <string name="variant_name_title">新增變體</string>
+    <string name="variant_name_label">名稱</string>
+    <string name="variant_name_create">建立</string>
+    <string name="variants_compare_explain">「比較」僅在螢幕上將另一版本半透明疊加顯示，不會修改任何內容。</string>
+    <string name="variants_size_total_fmt">所有版本：%1$s</string>
+</resources>

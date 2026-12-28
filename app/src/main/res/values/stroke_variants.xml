@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stroke_keep_label">Opacity kept</string>
+    <string name="stroke_keep_none">None</string>
+    <string name="stroke_remove">Remove</string>
+    <string name="stroke_fade">Fade</string>
+    <string name="stroke_alpha_locked">Alpha is locked on this layer: this would change its transparency.</string>
+    <string name="fb_step_faded_fmt">Stroke from step %1$d faded</string>
+    <string name="variant_name_title">New variant</string>
+    <string name="variant_name_label">Name</string>
+    <string name="variant_name_create">Create</string>
+    <string name="variants_compare_explain">Compare lays the other version over this one, on screen only. Nothing is changed.</string>
+    <string name="variants_size_total_fmt">All versions: %1$s</string>
+</resources>

@@ -1342,6 +1342,31 @@ ES_JNI(jint, nativeHistorySelectiveUndo)(JNIEnv*, jobject, jlong handle, jint st
     return e != nullptr ? es_history_selective_undo(e, step) : ES_ERR_ARGUMENT;
 }
 
+ES_JNI(jint, nativeHistorySelectiveFade)(JNIEnv*, jobject, jlong handle, jint step, jfloat keep) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_history_selective_fade(e, step, keep) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeHistorySelectivePreview)(
+    JNIEnv* env, jobject, jlong handle, jint step, jfloat keep, jint maxSide, jbyteArray out, jintArray dims
+) {
+    auto* h = fromJlong(handle);
+    if (h == nullptr || h->engine == nullptr || maxSide <= 0 || maxSide > 1024) {
+        return ES_ERR_ARGUMENT;
+    }
+    std::uint8_t* buf = scratchBytes(h, static_cast<std::size_t>(maxSide) * maxSide * 4u);
+    int w = 0, hh = 0;
+    const int rc = es_history_selective_preview(h->engine, step, keep, maxSide, buf, &w, &hh);
+    if (rc != ES_OK) {
+        return rc;
+    }
+    if (!copyOut(env, out, buf, static_cast<std::size_t>(w) * hh * 4u)) {
+        return ES_ERR_ARGUMENT;
+    }
+    writeDims(env, dims, w, hh);
+    return ES_OK;
+}
+
 ES_JNI(jint, nativeTimelapseSetHiddenLayers)(JNIEnv* env, jobject, jlong handle, jintArray ids) {
     es_engine* e = engineOf(handle);
     if (e == nullptr) {

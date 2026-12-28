@@ -792,7 +792,7 @@ private fun SketchScreenContent(
     }
     val variantActions = VariantActions(
         onOpen = { e -> variantsOpen = false; controller.openVariant(e, scope) },
-        onNewHere = { variantsOpen = false; controller.createVariant(controller.historyCount, scope) },
+        onNewHere = { variantsOpen = false; controller.variantNameStep = controller.historyCount },
         onRename = { e, name -> controller.renameBranch(e, name, scope) },
         onAdopt = { e -> controller.adoptVariant(e, scope) },
         onDelete = { e -> controller.deleteVariant(e, scope) },
@@ -2691,9 +2691,9 @@ private fun SketchScreenContent(
                 controller = controller,
                 target = target,
                 onClose = { strokeTarget = null },
-                onConfirm = {
+                onConfirm = { keep ->
                     strokeTarget = null
-                    controller.removeStroke(target.x, target.y, target.tolerance, target.step, target.layerId) {}
+                    controller.removeStroke(target, keep)
                 },
             )
         }
@@ -3094,52 +3094,6 @@ internal const val TIP_HISTORY = "history_intro"
 internal const val TIP_VARIANT = "variant_arrival"
 internal const val TIP_SLIDER_DOCK = "slider_dock"
 private const val TRACE_MAX_SIDE = 1280
-
-@Composable
-private fun StrokeRemovalDialog(
-    controller: AtelierController,
-    target: StrokeRemovalTarget,
-    onClose: () -> Unit,
-    onConfirm: () -> Unit,
-) {
-    // Avant et après le trait : on voit ce que le retrait enlève. Deux tailles distinctes pour deux demandes simultanées.
-    var before by remember(target) { mutableStateOf<Bitmap?>(null) }
-    var after by remember(target) { mutableStateOf<Bitmap?>(null) }
-    DisposableEffect(target) {
-        var open = true
-        controller.requestPreview(target.step - 1, PREVIEW_BEFORE_SIDE) { if (open) before = it }
-        controller.requestPreview(target.step, PREVIEW_AFTER_SIDE) { if (open) after = it }
-        onDispose {
-            open = false
-            controller.endPreview()
-        }
-    }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text(stringResource(R.string.stroke_picker_confirm, target.step)) },
-        text = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(before to R.string.stroke_picker_before, after to R.string.stroke_picker_after).forEach { (bitmap, label) ->
-                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        bitmap?.let { Image(it.asImageBitmap(), stringResource(label), modifier = Modifier.fillMaxWidth()) }
-                        Text(stringResource(label))
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onConfirm) { Text(stringResource(R.string.history_selective_undo)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onClose) { Text(stringResource(R.string.action_cancel)) }
-        },
-    )
-}
-
-private const val PREVIEW_BEFORE_SIDE = 223
-private const val PREVIEW_AFTER_SIDE = 224
-
-internal data class StrokeRemovalTarget(val x: Float, val y: Float, val tolerance: Float, val step: Int, val layerId: Int)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

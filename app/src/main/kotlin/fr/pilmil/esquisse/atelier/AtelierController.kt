@@ -42,6 +42,7 @@ import fr.pilmil.esquisse.input.ColorDropEngine
 import fr.pilmil.esquisse.input.ColorDropSession
 import fr.pilmil.esquisse.input.LatestOnly
 import fr.pilmil.esquisse.library.FeuilletEntry
+import fr.pilmil.esquisse.ui.StrokeRemovalTarget
 import fr.pilmil.esquisse.library.LibraryRepository
 import fr.pilmil.esquisse.library.LayerFolder
 import fr.pilmil.esquisse.library.PaperTexture
@@ -2275,8 +2276,11 @@ class AtelierController(
         }
     }
 
+    /** Calque actif verrouillé, lui-même ou par l'un de ses dossiers. */
+    private val strokeEraserLocked: Boolean get() = lockedInTree(activeLayerId, lockedLayers, nodes)
+
     fun findStroke(x: Float, y: Float, tolerance: Float, onResult: (Int) -> Unit) {
-        if (activeLayerLocked) {
+        if (strokeEraserLocked) {
             onWarning(str(R.string.fb_layer_is_locked))
             onResult(0)
             return
@@ -2287,26 +2291,42 @@ class AtelierController(
         }
     }
 
-    fun removeStroke(x: Float, y: Float, tolerance: Float, expectedStep: Int, expectedLayer: Int, onDone: () -> Unit) {
-        if (isLocked(expectedLayer) || expectedLayer != activeLayerId) {
-            onDone()
-            return
+    /** Vignette du document à sa dernière étape, demandée au moteur : [historyCount] peut retarder d'un trait. */
+    fun requestCurrentPreview(maxSide: Int, onReady: (Bitmap?) -> Unit) {
+        view.runOnEngine { e ->
+            val step = e.historyCount()
+            postMain { requestPreview(step, maxSide, onReady) }
         }
-        view.runOnEngine(redraw = true) { e ->
-            val current = e.historyStrokeAt(x, y, tolerance)
-            val rc = if (current == expectedStep) {
-                e.historySelectiveUndo(current)
-            } else {
-                EsquisseConstants.ES_ERR_STATE
+    }
+
+    /** Vignette du document tel qu'il serait après [removeStroke] ; rien n'est écrit. */
+    fun previewStrokeRemoval(step: Int, keep: Float, maxSide: Int, onReady: (Int, Bitmap?) -> Unit) {
+        view.runOnEngine { e ->
+            val raw = ByteArray(maxSide * maxSide * 4)
+            val (rc, dims) = e.historySelectivePreview(step, keep, maxSide, raw)
+            val bmp = dims?.let { (w, h) ->
+                Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
+                    it.copyPixelsFromBuffer(ByteBuffer.wrap(raw, 0, w * h * 4))
+                    it.setHasAlpha(false)
+                }
             }
+            postMain { onReady(rc, bmp) }
+        }
+    }
+
+    fun removeStroke(target: StrokeRemovalTarget, keep: Float) {
+        if (lockedInTree(target.layerId, lockedLayers, nodes) || target.layerId != activeLayerId) return
+        view.runOnEngine(redraw = true) { e ->
+            val current = e.historyStrokeAt(target.x, target.y, target.tolerance)
+            val rc = if (current == target.step) e.historySelectiveFade(current, keep) else EsquisseConstants.ES_ERR_STATE
             if (rc == EsquisseConstants.ES_OK) refreshLayers()
             postMain {
                 if (rc == EsquisseConstants.ES_OK) {
-                    onSuccess(context.getString(R.string.fb_step_removed_fmt, expectedStep), true)
+                    val message = if (keep > 0f) R.string.fb_step_faded_fmt else R.string.fb_step_removed_fmt
+                    onSuccess(context.getString(message, target.step), true)
                 } else {
                     report(rc)
                 }
-                onDone()
             }
         }
     }
@@ -2337,7 +2357,10 @@ class AtelierController(
         }
     }
 
-    fun createVariant(step: Int, scope: kotlinx.coroutines.CoroutineScope) {
+    /** Étape dont on est en train de nommer la nouvelle variante, null hors dialogue. */
+    var variantNameStep by mutableStateOf<Int?>(null)
+
+    fun createVariant(step: Int, name: String, scope: kotlinx.coroutines.CoroutineScope) {
         busyLabel = str(R.string.busy_variant)
         scope.launch {
             val title = str(R.string.variant_title_fmt).format(feuillet.meta.title)
@@ -2350,13 +2373,14 @@ class AtelierController(
                 report(EsquisseConstants.ES_ERR_IO)
                 return@launch
             }
+            val named = draft.copy(meta = draft.meta.copy(branchName = variantName(name, draft.meta.branchName)))
             view.runOnEngine { e ->
                 val rc = e.historyFork(step, draft.dir.absolutePath)
                 postMain {
                     scope.launch variantResult@{
                         var published: FeuilletEntry? = null
                         try {
-                            if (rc >= 0) published = sheetOps.publishVariant(draft)
+                            if (rc >= 0) published = sheetOps.publishVariant(named)
                         } catch (_: java.io.IOException) {
                             report(EsquisseConstants.ES_ERR_IO)
                             return@variantResult
