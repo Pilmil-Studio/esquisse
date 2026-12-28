@@ -43,6 +43,7 @@ internal fun BoxScope.SketchCanvasAids(
     liquifyActiveState: MutableState<Boolean>,
     liquifySettingsState: MutableState<LiquifySettings>,
     phoneBarInset: Dp,
+    proportionGrid: ProportionGridMode,
 ) {
     val traceBitmap by traceBitmapState
     val traceOpacity by traceOpacityState
@@ -56,6 +57,13 @@ internal fun BoxScope.SketchCanvasAids(
     var historyOpen by historyOpenState
     var liquifyActive by liquifyActiveState
     var liquifySettings by liquifySettingsState
+    ProportionGridOverlay(
+        mode = proportionGrid,
+        transform = currentViewTransform,
+        mirror = display.mirror,
+        canvasW = canvasView.canvasWidthPx,
+        canvasH = canvasView.canvasHeightPx,
+    )
     SymmetryOverlay(
         display = display,
         transform = currentViewTransform,

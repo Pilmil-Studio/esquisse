@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="innov_panel_title">アトリエ新機能</string>
+    <string name="innov_mirror_title">アトリエミラー</string>
+    <string name="innov_mirror_bw">知覚グレースケール</string>
+    <string name="innov_mirror_flip">クイック反転</string>
+    <string name="innov_mirror_grid_none">比率グリッドなし</string>
+    <string name="innov_mirror_grid_thirds">三分割法</string>
+    <string name="innov_mirror_grid_golden">黄金比</string>
+
+    <string name="innov_radial_title">ブラインドラジアルメニュー</string>
+    <string name="innov_radial_hint">描画から目を離さず中央からスライドまたはタップします。</string>
+    <string name="innov_radial_close">ラジアルメニューを閉じる</string>
+
+    <string name="innov_study_title">タイムドクロッキー</string>
+    <string name="innov_study_start">クロッキー開始</string>
+    <string name="innov_study_pause">一時停止</string>
+    <string name="innov_study_resume">再開</string>
+    <string name="innov_study_next">次のポーズ</string>
+    <string name="innov_study_stop">終了</string>
+    <string name="innov_study_pose_progress">ポーズ %1$d / %2$d — 残り %3$d秒</string>
+
+    <string name="innov_palette_live">ライブキャンバスパレット</string>
+    <string name="innov_harmony_zorn">ツォルン</string>
+    <string name="innov_harmony_triad">トライアド</string>
+    <string name="innov_harmony_comp">補色</string>
+    <string name="innov_harmony_analog">類似色</string>
+</resources>

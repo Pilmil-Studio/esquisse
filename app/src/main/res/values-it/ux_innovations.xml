@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="innov_panel_title">Innovazioni Atelier</string>
+    <string name="innov_mirror_title">Specchio da studio</string>
+    <string name="innov_mirror_bw">B/N percettivo</string>
+    <string name="innov_mirror_flip">Ribalta rapido</string>
+    <string name="innov_mirror_grid_none">Nessuna griglia proporzioni</string>
+    <string name="innov_mirror_grid_thirds">Regola dei terzi</string>
+    <string name="innov_mirror_grid_golden">Sezione aurea</string>
+
+    <string name="innov_radial_title">Menu radiale cieco</string>
+    <string name="innov_radial_hint">Tocca un settore o scorri dal centro senza staccare gli occhi dal tratto.</string>
+    <string name="innov_radial_close">Chiudi menu radiale</string>
+
+    <string name="innov_study_title">Studio a tempo</string>
+    <string name="innov_study_start">Avvia studio</string>
+    <string name="innov_study_pause">Pausa</string>
+    <string name="innov_study_resume">Riprendi</string>
+    <string name="innov_study_next">Posa successiva</string>
+    <string name="innov_study_stop">Termina studio</string>
+    <string name="innov_study_pose_progress">Posa %1$d di %2$d — %3$ds rimasti</string>
+
+    <string name="innov_palette_live">Tavolozza viva della tela</string>
+    <string name="innov_harmony_zorn">Zorn</string>
+    <string name="innov_harmony_triad">Triade</string>
+    <string name="innov_harmony_comp">Complementare</string>
+    <string name="innov_harmony_analog">Analoga</string>
+</resources>

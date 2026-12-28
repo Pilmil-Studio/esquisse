@@ -1,11 +1,8 @@
 package fr.pilmil.esquisse.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
@@ -24,16 +21,10 @@ import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush as ComposeBrush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -49,7 +40,6 @@ import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.atelier.AtelierController
 import fr.pilmil.esquisse.atelier.DisplayOptions
 import fr.pilmil.esquisse.atelier.SelectionController
-import fr.pilmil.esquisse.canvas.EsquisseCanvasView
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.input.ViewTransform
 import fr.pilmil.esquisse.prefs.UserPrefsData
@@ -64,119 +54,25 @@ internal fun BoxScope.SketchGradientOverlay(
     selectedColorState: MutableIntState,
     display: DisplayOptions,
     phoneBarInset: Dp,
-    canvasView: EsquisseCanvasView,
     currentViewTransform: ViewTransform,
     controller: AtelierController,
 ) {
     var gradientType by gradientTypeState
     val selectedColor by selectedColorState
-    val gType = gradientType
-    if (gType != null) {
-        val gEndColor = if (gradientUseSecondColor) {
-            preferences.recentColors.getOrElse(1) { 0xFFFFFFFF.toInt() }
-        } else {
-            0x00000000
-        }
-        var dragStart by remember(gType) { mutableStateOf<Offset?>(null) }
-        var dragEnd by remember(gType) { mutableStateOf<Offset?>(null) }
-        var activeHandle by remember { mutableStateOf(-1) }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(gType, selectedColor, gEndColor, display.mirror) {
-                    detectDragGestures(
-                        onDragStart = { pos ->
-                            val s = dragStart
-                            val e = dragEnd
-                            if (s != null && e != null) {
-                                val hitR = 40.dp.toPx()
-                                activeHandle = when {
-                                    (pos - s).getDistance() <= hitR -> 0
-                                    (pos - e).getDistance() <= hitR -> 1
-                                    else -> 2
-                                }
-                            } else {
-                                activeHandle = 2
-                            }
-                            if (activeHandle == 2) {
-                                dragStart = pos
-                                dragEnd = pos
-                            }
-                        },
-                        onDrag = { change, _ ->
-                            change.consume()
-                            when (activeHandle) {
-                                0 -> dragStart = change.position
-                                else -> dragEnd = change.position
-                            }
-                        },
-                        onDragEnd = { activeHandle = -1 },
-                        onDragCancel = { activeHandle = -1 },
-                    )
-                },
-        ) {
-            val s = dragStart
-            val e = dragEnd
-            if (s != null && e != null) {
-                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                    val previewColors = listOf(
-                        Color(selectedColor).copy(alpha = 0.45f),
-                        Color(gEndColor).copy(alpha = if (gradientUseSecondColor) 0.45f else 0f),
-                    )
-                    val dist = (e - s).getDistance().coerceAtLeast(1f)
-                    val brush = if (gType == 0) {
-                        ComposeBrush.linearGradient(previewColors, start = s, end = e)
-                    } else {
-                        ComposeBrush.radialGradient(previewColors, center = s, radius = dist)
-                    }
-                    drawRect(brush = brush)
-                    drawLine(Color(0xCCFFD580), s, e, strokeWidth = 2.dp.toPx())
-                    drawCircle(Color(selectedColor), radius = 10.dp.toPx(), center = s)
-                    drawCircle(Color.White, radius = 10.dp.toPx(), center = s, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
-                    drawCircle(Color(gEndColor), radius = 10.dp.toPx(), center = e)
-                    drawCircle(Color(0xCCFFD580), radius = 10.dp.toPx(), center = e, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
-                }
-            }
-            Surface(
-                color = EsquisseColors.StudioFloatingBg,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(start = 12.dp, end = 12.dp, bottom = 16.dp + phoneBarInset)
-                    .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(16.dp)),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    Text(
-                        stringResource(R.string.gradient_hint),
-                        color = EsquisseColors.StudioMutedLight,
-                        fontSize = 12.sp,
-                    )
-                    TextButton(onClick = { gradientType = null }) {
-                        Text(stringResource(R.string.action_cancel), color = EsquisseColors.StudioMutedLight)
-                    }
-                    TextButton(
-                        enabled = s != null && e != null && (e - s).getDistance() > 2f,
-                        onClick = {
-                            if (s != null && e != null) {
-                                val sx0 = if (display.mirror) canvasView.width - s.x else s.x
-                                val sx1 = if (display.mirror) canvasView.width - e.x else e.x
-                                val c0 = currentViewTransform.screenToCanvas(sx0, s.y)
-                                val c1 = currentViewTransform.screenToCanvas(sx1, e.y)
-                                controller.fillGradient(c0.x, c0.y, c1.x, c1.y, selectedColor, gEndColor, gType)
-                            }
-                            gradientType = null
-                        },
-                    ) {
-                        Text(stringResource(R.string.xf_apply), color = EsquisseColors.StudioAccent)
-                    }
-                }
-            }
-        }
+    gradientType?.let { gType ->
+        GradientToolOverlay(
+            type = gType,
+            startColor = selectedColor,
+            endColor = if (gradientUseSecondColor) preferences.recentColors.getOrElse(1) { 0xFFFFFFFF.toInt() } else 0x00000000,
+            transform = currentViewTransform,
+            mirror = display.mirror,
+            bottomInset = phoneBarInset,
+            onCancel = { gradientType = null },
+            onApply = { x0, y0, x1, y1, endColor ->
+                controller.fillGradient(x0, y0, x1, y1, selectedColor, endColor, gType)
+                gradientType = null
+            },
+        )
     }
 }
 

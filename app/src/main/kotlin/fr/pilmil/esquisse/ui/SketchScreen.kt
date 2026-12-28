@@ -19,6 +19,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -470,6 +472,7 @@ private fun SketchScreenContent(
     var previousColor by previousColorState
     val activePopoverState = remember { mutableStateOf(ActivePopover.NONE) }
     var activePopover by activePopoverState
+    val innovations = rememberInnovationsHostState()
     // Fondu des barres : piloté hors composition, lu seulement en phase de dessin (voir ChromeFade).
     val chromeFade = remember { ChromeFade() }
     // Trait en cours : lu seulement par [DrawingRefresh].
@@ -1065,6 +1068,7 @@ private fun SketchScreenContent(
         textToolState = textToolState,
         isEraserSelectedState = isEraserSelectedState,
         freeSketchRemainingSecState = freeSketchRemainingSecState,
+        openInnovations = { innovations.open(selectedColor, canvasView) },
     )
 
     val isStartedState = remember { mutableStateOf(false) }
@@ -2278,6 +2282,7 @@ private fun SketchScreenContent(
             }
             ShortcutAction.NEW_LAYER -> controller.addLayer()
             ShortcutAction.ESCAPE -> when {
+                innovations.radialOpen -> innovations.radialOpen = false
                 quickMenuOpen -> quickMenuOpen = false
                 activePopover != ActivePopover.NONE -> activePopover = ActivePopover.NONE
                 sizePresetsOpen -> sizePresetsOpen = false
@@ -2332,6 +2337,7 @@ private fun SketchScreenContent(
         // Axes de symétrie et guides de perspective en surimpression (hors document)
         if (!isFreeSketch) {
             SketchCanvasAids(
+                proportionGrid = innovations.panel.proportionGrid,
                 display = display,
                 currentViewTransform = currentViewTransform,
                 canvasView = canvasView,
@@ -2361,7 +2367,6 @@ private fun SketchScreenContent(
                 selectedColorState = selectedColorState,
                 display = display,
                 phoneBarInset = phoneBarInset,
-                canvasView = canvasView,
                 currentViewTransform = currentViewTransform,
                 controller = controller,
             )
@@ -2766,6 +2771,23 @@ private fun SketchScreenContent(
             selectionVersion = selectionVersion,
             chromeFade = chromeFade,
         )
+
+        if (!isFreeSketch) {
+            InnovationsOverlays(
+                state = innovations,
+                display = display,
+                topPadding = statusTop,
+                onSelectTool = { useEraser -> selectDrawingTool(useEraser) },
+                onQuickAction = { act -> runQuickAction(act) },
+                onPickSwatch = { argb ->
+                    if (argb != selectedColor) previousColor = selectedColor
+                    selectedColor = argb
+                    isEraserSelected = false
+                    callbacks.onCommitColor(argb)
+                },
+                onPickStudyImages = { referencePicker.launch(arrayOf("image/*")) },
+            )
+        }
 
         SketchDialogs(
             onboardingState = onboardingState,

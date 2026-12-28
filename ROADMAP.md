@@ -267,6 +267,33 @@ Reste à valider pour atteindre le niveau pro en usage réel :
 - [ ] [Images d’animation liées](specs/evolutions/atelier-avance/SPEC.md) dans la frise d’animation. Vérifier la modification de la source, le détachement et la réouverture sur appareil.
 - [ ] **Oracle CI de parité CPU / GLES / Metal.** Étendre les tests de parité existants (CPU/GLES Mesa et CPU/Metal XCTest) vers une comparaison automatisée de scènes de stress pixel à pixel à seuil strict.
 
+### Pistes d'innovation (Atelier & moteur)
+
+Une case n'est cochée que si la fonction est utilisable dans l'appli. Les modules de `engine/src/innovations/` et `shared/.../innovations/` sont testés seuls ; aucun n'écrit dans le journal ni dans `state.bin`.
+
+- [ ] **1. Mélange pigmentaire spectral (Kubelka-Munk 4 bandes).** Modèle `SpectralMix` testé ; reste à l'utiliser dans le mélange des brosses, avec mesure de la latence du trait.
+- [ ] **2. Journal vivant et historique non linéaire.** `JournalLivingOps` (changer ou retirer un trait par `seq`, références de branches) testé ; aucun accès depuis l'API C ni l'interface.
+- [ ] **3. Timelapse à cadrage fixe et *process-book*.** `WorkshopCamera::planFixedFrame` testé ; l'export de timelapse ne s'en sert pas.
+- [ ] **4. Guides inférés du geste.** `GestureGuideInference` testé dans `:shared` ; reste à le relier aux guides de perspective.
+- [ ] **5. Papier actif et gomme mie-de-pain.** `ActivePaper` testé ; reste à l'utiliser dans le rendu des brosses et de la gomme.
+- [ ] **6. Rétroviseur d'atelier.** Noir et blanc, miroir, tiers et nombre d'or calés sur la feuille livrés dans le panneau Atelier ; reste l'affichage en négatif.
+- [x] **7. Menu radial.** Huit actions placées chacune dans la direction du geste qui la choisit, avec un appui comme équivalent (`BlindRadialOverlay`, panneau Atelier). Essai au doigt sur tablette à faire.
+- [x] **8. Palette de la toile et harmonies.** Couleurs dominantes de la toile suivies d'une harmonie Zorn, triade, complémentaire ou analogue (`InnovationsController`).
+- [ ] **9. Remplissage « sous le trait » tolérant les brèches.** `GapTolerantFloodFill` testé dans `:shared` ; l'outil Remplir ne s'en sert pas (il a sa propre tolérance aux brèches, `gap_px`).
+- [ ] **10. Brosses à accumulation sèche et grattage.** `DryAccumulation::applyPass` testé ; aucune brosse ne l'utilise.
+- [ ] **11. Planches de bande dessinée et pré-contrôle d'impression.** `ComicPanelLayout` testé ; restent l'affichage calé sur la feuille, le sens de lecture, un fond perdu en millimètres et la simulation papier.
+- [ ] **12. Relief d'empâtement 2,5D.** `ImpastoTile` et `ImpastoLighting` testés ; restent le stockage par calque, le rendu et la mesure de mémoire sur l'appareil à 2 Go.
+- [ ] **13. Atelier à deux hors ligne (`.esqpatch`).** Codec `ESQPTCH1` testé, non exposé. À résoudre avant tout raccordement : deux copies dessinées séparément réutilisent les mêmes numéros `seq` et la fusion écarte alors le travail distant.
+- [ ] **14. Séances de croquis chronométrés.** Minuteur de cinq poses et image de référence livrés (`TimedStudy`) ; restent l'enchaînement de plusieurs références et la planche contact.
+- [ ] **15. Symétrie organique.** `OrganicSymmetry::branchVariation` testé ; le tracé en symétrie ne s'en sert pas.
+- [ ] **16. Vignette de lisibilité en direct.** À faire : l'aperçu doit suivre le dessin sans ralentir le trait.
+- [ ] **17. Gomme d'intersection d'encrage.** `InkIntersectionEraser` testé ; aucun outil ne l'utilise.
+- [ ] **18. Mode mosaïque plein écran.** `WrapAroundPreview` testé, non affiché ; l'aperçu de motif raccordable existant est indépendant.
+- [ ] **19. Règles parallèles et lignes de vitesse.** `RulerConstraints` testé ; reste à le relier aux règles de l'Atelier.
+- [ ] **20. Aide à l'ombrage par direction de lumière.** `ShadingAssist::computeShadowPass` testé ; aucun accès dans l'appli.
+- [ ] **21. Finition de pointe à la levée.** `LiftOffTaper::applyTailTaper` testé, non utilisé par le tracé ; l'effilement réglable des brosses est indépendant.
+- [ ] **22. Mini-planche multi-références.** `MultiReferenceBoard` testé dans `:shared` ; la fenêtre de référence reste à une image.
+
 ---
 
 ## Phase 7 — Portage iOS (KMP + Compose Multiplatform)

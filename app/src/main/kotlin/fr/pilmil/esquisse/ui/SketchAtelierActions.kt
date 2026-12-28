@@ -37,6 +37,7 @@ internal fun rememberSketchAtelierActions(
     textToolState: MutableState<TextToolState>,
     isEraserSelectedState: MutableState<Boolean>,
     freeSketchRemainingSecState: MutableState<Int?>,
+    openInnovations: () -> Unit,
 ): AtelierActions {
     var activePopover by activePopoverState
     var fillActive by fillActiveState
@@ -146,6 +147,10 @@ internal fun rememberSketchAtelierActions(
                 historyOpen = false
                 selection.enter()
             }
+        },
+        onOpenInnovations = {
+            activePopover = ActivePopover.NONE
+            openInnovations()
         },
     )
     return atelierActions
