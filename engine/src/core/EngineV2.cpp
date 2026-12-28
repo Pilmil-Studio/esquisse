@@ -494,7 +494,11 @@ std::size_t findEndIndexForStep(const std::vector<JournalRecord>& records, int s
         if (isCompletedStepRecord(records[i].type, inStroke)) {
             ++count;
             if (count == step) {
-                return i + 1;
+                // La marque d'un réglage de calque suit son LAYER_OP : elle appartient à la même étape.
+                PropsMarkRecord mark;
+                const bool marked = i + 1 < records.size() && records[i + 1].type == RecordType::STROKE_SAMPLES &&
+                                    decodePropsMark(records[i + 1].payload, mark);
+                return i + (marked ? 2 : 1);
             }
         }
     }

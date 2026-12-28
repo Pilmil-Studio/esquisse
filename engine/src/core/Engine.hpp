@@ -418,7 +418,8 @@ private:
     // Structure : opération de groupe (évolution 19), décrite par TreeChange et les images de tuiles d'avant.
     // Mask : seuls les drapeaux d'un masque (et ses tuiles) changent ; persistée (kMaskPropsPlane), contrairement aux
     // autres changements.
-    enum class LayerChange : std::uint8_t { None, Remove, Insert, Structure, Mask };
+    // Props : seuls les réglages d'un calque changent (UndoEntry::props) ; persistée (state.bin v14).
+    enum class LayerChange : std::uint8_t { None, Remove, Insert, Structure, Mask, Props };
 
     // Retour à l'arbre d'avant une opération : retirer les nœuds de `takeOut` et de `nodes`, puis replacer `nodes`
     // après `anchorId`. Les propriétés courantes d'un nœud toujours présent sont conservées (seul son parent et sa
@@ -448,6 +449,7 @@ private:
         LayerState layerState;
         std::int32_t layerIndex = 0;
         TreeChange tree;
+        LayerPropsStep props;
         std::vector<MaskProps> maskProps;
         bool hasCanvasResize = false;
         std::uint32_t prevCanvasW = 0;
@@ -650,6 +652,13 @@ private:
     bool gpuHistoryUsable() const;
     bool gpuFreeSlots(std::size_t want, std::vector<int>& out);
     void syncGpuDirtyToStore(std::size_t maxTiles = static_cast<std::size_t>(-1));
+    // Historique des réglages de calque (journal : voir RecordCodec.hpp, section 10).
+    static LayerSettings layerSettings(const LayerState& node) noexcept;
+    void pushPropsStep(const LayerPropsStep& step);
+    void movePropsStep(bool isUndo, std::uint32_t layerId);
+    int undoRedoProps(bool isUndo);
+    void dropStalePropsSteps(bool isUndo);
+    void applyPropsMark(const PropsMarkRecord& mark);
     bool materializeGpuEntry(UndoEntry& entry);
     bool materializeAllGpuHistory();
     static bool entryHasGpu(const UndoEntry& entry) noexcept;
