@@ -54,6 +54,44 @@ final class CarnetVaultTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: restored.appendingPathComponent("inconnu.txt").path))
     }
 
+    func testRestoredSheetsNeverShareAnIdWithPresentOnes() throws {
+        let repo = NotebookRepository(rootURL: root)
+        let original = try XCTUnwrap(repo.createFeuillet(title: "Original", widthPx: 64, heightPx: 64))
+        let variant = try XCTUnwrap(repo.createVariant(of: original.id, step: 0, name: "Variante") { _ in true })
+        let board = original.dirURL.appendingPathComponent("variant-board.json")
+        try Data(#"[{"id":"\#(variant.id)","note":""}]"#.utf8).write(to: board)
+        let carnet = original.dirURL.deletingLastPathComponent()
+        let container = try CarnetVault.export(carnetDir: carnet, passphrase: "assez longue", iterations: 1_000)
+        XCTAssertTrue(repo.renameFeuillet(id: original.id, newTitle: "Modifié"))
+
+        let restoredId = try CarnetVault.restore(
+            container, passphrase: "assez longue", into: repo.carnetsRootURL, suffix: "r"
+        )
+        let sheets = repo.listFeuillets()
+        XCTAssertEqual(Set(sheets.map(\.id)).count, sheets.count, "aucun identifiant en double")
+        let restored = repo.feuillets(carnetId: restoredId)
+        let copy = try XCTUnwrap(restored.first { $0.title == "Original" })
+        let copiedVariant = try XCTUnwrap(restored.first { $0.title == "Original · Variante" })
+        XCTAssertNotEqual(copy.id, original.id)
+        XCTAssertEqual(repo.metaValues(feuilletId: copiedVariant.id)["parentId"] as? String, copy.id)
+        let copiedBoard = try String(contentsOf: copy.dirURL.appendingPathComponent("variant-board.json"), encoding: .utf8)
+        XCTAssertTrue(copiedBoard.contains(copiedVariant.id))
+        XCTAssertFalse(copiedBoard.contains(variant.id))
+
+        XCTAssertTrue(repo.deleteFeuillet(id: copy.id))
+        XCTAssertEqual(repo.findFeuillet(id: original.id)?.title, "Modifié")
+    }
+
+    func testOutOfRangeGridInRestoredMetadataFallsBackToNone() throws {
+        let repo = NotebookRepository(rootURL: root)
+        let sheet = try XCTUnwrap(repo.createFeuillet(title: "Grille", widthPx: 64, heightPx: 64))
+        for value in [Int64(Int32.max) + 1, -1, 5] {
+            repo.setMetaValues(feuilletId: sheet.id, ["gridType": value])
+            XCTAssertEqual(repo.findFeuillet(id: sheet.id)?.gridType, 0)
+            XCTAssertEqual(PaperSettings(meta: repo.metaValues(feuilletId: sheet.id)).gridType, 0)
+        }
+    }
+
     func testPathsOutsideTheWhitelistAreRefused() {
         for path in ["../x/state.bin", "/etc/passwd", "a/../state.bin", "a/inconnu", "a/.cache", "a/proof_receipts/k.pem"] {
             XCTAssertFalse(CarnetVault.isAllowed(path), path)

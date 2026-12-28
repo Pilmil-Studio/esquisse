@@ -1,19 +1,12 @@
 import SwiftUI
 
-enum Ink {
-    static let text = Color(red: 0.078, green: 0.078, blue: 0.075)
-    static let paper = Color(red: 0.976, green: 0.973, blue: 0.965)
-    static let border = Color(red: 0.078, green: 0.078, blue: 0.075).opacity(0.18)
-    static let accent = Color(red: 0.184, green: 0.282, blue: 0.345)
-}
-
 struct FlatButtonStyle: ButtonStyle {
     var active = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.body)
+            .font(PilmilFont.body)
             .lineLimit(1)
             .padding(.horizontal, 12)
             .frame(minWidth: 48, minHeight: 48)
@@ -29,8 +22,8 @@ struct SectionLabel: View {
     let text: String
     var body: some View {
         Text(text.uppercased())
-            .font(.system(size: 11, design: .monospaced))
-            .tracking(0.9)
+            .font(PilmilFont.label)
+            .tracking(0.88)
     }
 }
 
@@ -45,7 +38,7 @@ struct ValueSlider: View {
         HStack(spacing: 12) {
             Text(title).frame(width: 110, alignment: .leading)
             Slider(value: value, in: range).frame(minHeight: 48)
-            Text(display).font(.system(.body, design: .monospaced)).frame(width: 64, alignment: .trailing)
+            Text(display).font(PilmilFont.value).frame(width: 64, alignment: .trailing)
         }
     }
 }
@@ -84,12 +77,11 @@ struct ToolOverlay: View {
             }
         }
         .padding(12)
+        .font(PilmilFont.body)
         .foregroundStyle(Ink.text)
         .tint(Ink.accent)
-        .environment(\.colorScheme, .light)
         .sheet(isPresented: $showCarnets) {
             CarnetsView(coordinator: coordinator)
-                .environment(\.colorScheme, .light)
         }
     }
 }
@@ -102,7 +94,7 @@ private struct ToolPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(tool.title).font(.system(.title3, design: .serif))
+                Text(tool.title).font(PilmilFont.sectionTitle)
                 Spacer()
                 Button(L("action.done")) { tools.select(nil) }.buttonStyle(FlatButtonStyle())
             }

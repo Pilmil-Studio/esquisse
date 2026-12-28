@@ -33,8 +33,7 @@ final class ToolModel: ObservableObject {
     @Published private(set) var nodes: [LayerNode] = []
     @Published var selectedNodes: Set<Int32> = []
     @Published private(set) var paintingMask = false
-    @Published var textDraft = TextLayer()
-    @Published private(set) var textLayers: [TextLayer] = []
+    @Published var text = TextEditing()
     @Published private(set) var historyCount = 0
     @Published private(set) var animation = AnimationSettings()
     @Published private(set) var frames: [LayerNode] = []
@@ -100,9 +99,21 @@ final class ToolModel: ObservableObject {
         currentFrame = -1
         vectorLayer = nil
         selectedPath = nil
+        nodes = []
+        historyCount = 0
+        text.open(documentDir: view?.documentDir ?? "")
         _ = EngineTools.applyPaper(engine, paper)
         if let size = view?.documentSize {
             _ = EngineTools.setSymmetry(engine, symmetry, canvasWidth: size.width, canvasHeight: size.height)
+        }
+        // Un panneau resté ouvert montre le nouveau document.
+        switch tool {
+        case .layers: reloadNodes()
+        case .text: reloadTexts()
+        case .variants: reloadHistory()
+        case .vector: reloadVector()
+        case .animation: openAnimation()
+        default: break
         }
     }
 
@@ -154,7 +165,7 @@ final class ToolModel: ObservableObject {
         case .selection:
             trackSelection(touch)
         case .text:
-            if touch.phase == .ended { textDraft.origin = touch.canvas }
+            if touch.phase == .ended { text.draft.origin = touch.canvas }
         case .vector:
             trackVector(touch)
         default:
@@ -418,16 +429,15 @@ final class ToolModel: ObservableObject {
     // MARK: - Texte
 
     func reloadTexts() {
-        textLayers = view?.query { EngineTools.textLayers($0) } ?? []
-        if textDraft.id != 0, !textLayers.contains(where: { $0.id == textDraft.id }) { textDraft.id = 0 }
-        if textDraft.origin == .zero, let size = view?.documentSize {
-            textDraft.origin = CGPoint(x: size.width / 4, y: size.height / 3)
+        text.reload(view?.query { EngineTools.textLayers($0) } ?? [])
+        if text.draft.origin == .zero, let size = view?.documentSize {
+            text.draft.origin = CGPoint(x: size.width / 4, y: size.height / 3)
         }
     }
 
     func saveText() {
-        guard let view, !textDraft.text.isEmpty else { return }
-        var layer = textDraft
+        guard let view, !text.draft.text.isEmpty else { return }
+        var layer = text.draft
         layer.argb = view.currentBrush.argb
         guard let source = Bundle.main.url(forResource: layer.fontId, withExtension: nil, subdirectory: "fonts") else {
             onMessage?(L("error.text"))
@@ -436,7 +446,7 @@ final class ToolModel: ObservableObject {
         let dir = view.documentDir
         let id = view.perform { EngineTools.saveText($0, layer, documentDir: dir, fontSource: source) } ?? nil
         if let id {
-            textDraft.id = id
+            text.draft.id = id
         } else {
             onMessage?(L("error.text"))
         }
@@ -444,7 +454,7 @@ final class ToolModel: ObservableObject {
     }
 
     func newText() {
-        textDraft = TextLayer()
+        text.draft = TextLayer()
         reloadTexts()
     }
 

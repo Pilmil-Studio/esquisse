@@ -361,6 +361,7 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
             return
         }
 
+        EngineTools.installFonts(documentDir: documentDir)
         let openRc = documentDir.withCString { cStr in
             es_doc_open(e, cStr)
         }

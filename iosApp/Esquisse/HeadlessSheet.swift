@@ -16,6 +16,7 @@ enum HeadlessSheet {
         defer { es_metal_backend_destroy(backend) }
         guard let engine = es_engine_create(&cfg, backend) else { return nil }
         defer { es_engine_destroy(engine) }
+        EngineTools.installFonts(documentDir: dir)
         guard dir.withCString({ es_doc_open(engine, $0) }) == 0 else { return nil }
         let result = body(engine)
         guard es_doc_close(engine) == 0 else { return nil }

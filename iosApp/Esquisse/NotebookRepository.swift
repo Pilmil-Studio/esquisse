@@ -368,7 +368,7 @@ final class NotebookRepository {
             carnetId: carnetId,
             title: (dict["title"] as? String) ?? id,
             paperColorArgb: (dict["paperColorArgb"] as? NSNumber)?.int64Value ?? 0xFFF7F4EE,
-            gridType: (dict["gridType"] as? NSNumber)?.intValue ?? 0,
+            gridType: PaperSettings.gridType(dict["gridType"]),
             widthPx: Self.side(dict["widthPx"]),
             heightPx: Self.side(dict["heightPx"]),
             createdAtMs: (dict["createdAtMs"] as? NSNumber)?.int64Value ?? fallbackNow,

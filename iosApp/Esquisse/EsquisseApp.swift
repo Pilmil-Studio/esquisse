@@ -15,6 +15,9 @@ struct EsquisseApp: App {
                 ToolOverlay(tools: coordinator.tools, coordinator: coordinator)
             }
                 .onOpenURL { coordinator.openExternal($0) }
+                #if DEBUG
+                .onAppear { coordinator.prepareCapture(ProcessInfo.processInfo.arguments) }
+                #endif
         }
     }
 }
@@ -98,6 +101,18 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
     private func loadSheet(feuilletId: String) {
         tools.loadSheet(meta: repo.metaValues(feuilletId: feuilletId))
     }
+
+    #if DEBUG
+    /// Captures de la CI : `-capture gallery` montre la galerie, `-capture <outil>` la toile avec ce panneau.
+    func prepareCapture(_ arguments: [String]) {
+        guard let flag = arguments.firstIndex(of: "-capture"), arguments.indices.contains(flag + 1) else { return }
+        guard let tool = CanvasTool(rawValue: arguments[flag + 1]) else {
+            state.activeFeuillet = nil
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.tools.select(tool) }
+    }
+    #endif
 
     // MARK: - Carnets
 

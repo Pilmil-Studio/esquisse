@@ -44,7 +44,7 @@ struct LayersPanel: View {
             Button { tools.focus(node) } label: {
                 HStack {
                     if node.isGroup { Image(systemName: "folder") }
-                    Text(name).fontWeight(node.id == tools.activeLayerId ? .bold : .regular)
+                    Text(name).font(node.id == tools.activeLayerId ? PilmilFont.bodyBold : PilmilFont.body)
                     Spacer()
                     if node.hasMask { Image(systemName: "circle.lefthalf.filled") }
                     if !node.visible { Image(systemName: "eye.slash") }
@@ -119,45 +119,45 @@ struct TextPanel: View {
     private static let fonts = ["sans.ttf", "serif.ttf", "mono.ttf"]
 
     var body: some View {
-        Text(L("text.hint")).font(.footnote)
-        TextField(L("text.content"), text: $tools.textDraft.text, axis: .vertical)
+        Text(L("text.hint")).font(PilmilFont.note)
+        TextField(L("text.content"), text: $tools.text.draft.text, axis: .vertical)
             .lineLimit(1...3)
             .padding(8)
             .frame(minHeight: 48)
             .overlay(RoundedRectangle(cornerRadius: 4).stroke(Ink.border, lineWidth: 1))
         ChoiceRow(
             values: Self.fonts,
-            selection: tools.textDraft.fontId,
+            selection: tools.text.draft.fontId,
             title: { L("text.font.\($0)") },
-            pick: { tools.textDraft.fontId = $0 }
+            pick: { tools.text.draft.fontId = $0 }
         )
         ChoiceRow(
             values: [0, 1, 2],
-            selection: tools.textDraft.align,
+            selection: tools.text.draft.align,
             title: { L("text.align.\($0)") },
-            pick: { tools.textDraft.align = $0 }
+            pick: { tools.text.draft.align = $0 }
         )
         ValueSlider(
             title: L("text.size"),
-            value: $tools.textDraft.fontPx,
+            value: $tools.text.draft.fontPx,
             range: 16...400,
-            display: "\(Int(tools.textDraft.fontPx)) px"
+            display: "\(Int(tools.text.draft.fontPx)) px"
         )
         ValueSlider(
             title: L("text.angle"),
-            value: $tools.textDraft.angleDeg,
+            value: $tools.text.draft.angleDeg,
             range: -180...180,
-            display: "\(Int(tools.textDraft.angleDeg))°"
+            display: "\(Int(tools.text.draft.angleDeg))°"
         )
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                Button(L(tools.textDraft.id == 0 ? "text.place" : "text.update")) { tools.saveText() }
+                Button(L(tools.text.draft.id == 0 ? "text.place" : "text.update")) { tools.saveText() }
                     .buttonStyle(FlatButtonStyle(active: true))
-                    .disabled(tools.textDraft.text.isEmpty)
+                    .disabled(tools.text.draft.text.isEmpty)
                 Button(L("text.new")) { tools.newText() }.buttonStyle(FlatButtonStyle())
-                ForEach(tools.textLayers) { layer in
-                    Button(String(layer.text.prefix(16))) { tools.textDraft = layer }
-                        .buttonStyle(FlatButtonStyle(active: tools.textDraft.id == layer.id))
+                ForEach(tools.text.layers) { layer in
+                    Button(String(layer.text.prefix(16))) { tools.text.draft = layer }
+                        .buttonStyle(FlatButtonStyle(active: tools.text.draft.id == layer.id))
                 }
             }
             .padding(1)
@@ -242,7 +242,7 @@ struct CarnetsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(L("carnets.title")).font(.system(.title, design: .serif))
+                Text(L("carnets.title")).font(PilmilFont.screenTitle)
                 Spacer()
                 Button(L("vault.restore")) { picking = true }.buttonStyle(FlatButtonStyle())
                 Button(L("action.done")) { dismiss() }.buttonStyle(FlatButtonStyle())
@@ -272,6 +272,7 @@ struct CarnetsView: View {
             }
             .padding(16)
         }
+        .font(PilmilFont.body)
         .foregroundStyle(Ink.text)
         .tint(Ink.accent)
         .background(Ink.paper)
@@ -338,8 +339,8 @@ struct CarnetsView: View {
             } label: {
                 VStack(alignment: .leading) {
                     Text(carnet.title)
-                        .fontWeight(carnet.id == coordinator.currentCarnetId ? .bold : .regular)
-                    Text("\(carnet.sheetCount) \(L("carnets.sheets"))").font(.system(.caption, design: .monospaced))
+                        .font(carnet.id == coordinator.currentCarnetId ? PilmilFont.bodyBold : PilmilFont.body)
+                    Text("\(carnet.sheetCount) \(L("carnets.sheets"))").font(PilmilFont.count)
                 }
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                 .contentShape(Rectangle())

@@ -207,6 +207,8 @@ enum CarnetVault {
             files[path] = data
         }
 
+        files = reassigningTakenIds(files, root: root)
+
         let manager = FileManager.default
         let id = "carnet-\(UUID().uuidString.prefix(8).lowercased())"
         let staging = root.appendingPathComponent(".restore-\(UUID().uuidString)", isDirectory: true)
@@ -233,5 +235,60 @@ enum CarnetVault {
             throw CarnetVaultError.io
         }
         return id
+    }
+
+    /// Les feuillets se retrouvent par leur seul identifiant : une copie qui garderait celui d'un feuillet présent
+    /// pourrait être ouverte ou supprimée à sa place. Les liens de variantes suivent les nouveaux identifiants.
+    private static func reassigningTakenIds(_ files: [String: Data], root: URL) -> [String: Data] {
+        let manager = FileManager.default
+        var taken: Set<String> = []
+        for carnet in (try? manager.contentsOfDirectory(atPath: root.path)) ?? [] where !carnet.hasPrefix(".") {
+            let path = root.appendingPathComponent(carnet).path
+            // Casse ignorée : deux noms qui ne diffèrent que par elle désignent le même dossier sur certains volumes.
+            for name in (try? manager.contentsOfDirectory(atPath: path)) ?? [] { taken.insert(name.lowercased()) }
+        }
+        var renamed: [String: String] = [:]
+        for path in files.keys {
+            let parts = path.split(separator: "/")
+            guard parts.count > 1, taken.contains(parts[0].lowercased()) else { continue }
+            let old = String(parts[0])
+            if renamed[old] == nil { renamed[old] = "feuillet-\(UUID().uuidString.prefix(8).lowercased())" }
+        }
+        guard !renamed.isEmpty else { return files }
+
+        var result: [String: Data] = [:]
+        for (path, data) in files {
+            var parts = path.split(separator: "/").map(String.init)
+            var content = data
+            if parts.count == 2, parts[1] == "meta.json" {
+                content = rewritingIds(data, renamed: renamed, keys: ["id", "parentId"])
+            } else if parts.count == 2, parts[1] == "variant-board.json" {
+                content = rewritingIds(data, renamed: renamed, keys: ["id"])
+            }
+            if parts.count > 1, let new = renamed[parts[0]] { parts[0] = new }
+            result[parts.joined(separator: "/")] = content
+        }
+        return result
+    }
+
+    /// Objet ou tableau d'objets JSON ; illisible, il est rendu tel quel.
+    private static func rewritingIds(_ data: Data, renamed: [String: String], keys: [String]) -> Data {
+        func rewrite(_ object: [String: Any]) -> [String: Any] {
+            var object = object
+            for key in keys {
+                if let old = object[key] as? String, let new = renamed[old] { object[key] = new }
+            }
+            return object
+        }
+        let json = try? JSONSerialization.jsonObject(with: data)
+        let updated: Any
+        if let object = json as? [String: Any] {
+            updated = rewrite(object)
+        } else if let list = json as? [[String: Any]] {
+            updated = list.map(rewrite)
+        } else {
+            return data
+        }
+        return (try? JSONSerialization.data(withJSONObject: updated, options: [.withoutEscapingSlashes])) ?? data
     }
 }

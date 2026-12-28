@@ -38,6 +38,7 @@ targets:
         CFBundleDevelopmentRegion: fr
         CFBundleLocalizations: [fr, en]
         UILaunchScreen: {}
+        UIAppFonts: [Fraunces-SemiBold.ttf, IBMPlexSans-Regular.ttf, IBMPlexSans-SemiBold.ttf, IBMPlexMono-Regular.ttf]
         CADisableMinimumFrameDurationOnPhone: true   # 120 Hz sur iPhone ProMotion
         ITSAppUsesNonExemptEncryption: false
         LSSupportsOpeningDocumentsInPlace: true
@@ -159,6 +160,8 @@ targets:
       - path: Esquisse/AnimationVectorTools.swift
         group: Tests
       - path: Esquisse/CarnetVault.swift
+        group: Tests
+      - path: Esquisse/Theme.swift
         group: Tests
       - path: EsquisseTests
         group: Tests

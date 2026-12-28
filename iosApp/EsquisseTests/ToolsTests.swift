@@ -1,3 +1,4 @@
+import CoreText
 import EsquisseEngine
 import XCTest
 
@@ -222,6 +223,104 @@ final class ToolsTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: dir + "/fonts/sans.ttf"))
     }
 
+    private var fontsSource: URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("../../app/src/main/assets/fonts")
+            .standardizedFileURL
+    }
+
+    private func inked(_ engine: OpaquePointer) -> Int {
+        var count = 0
+        for y in 0..<side {
+            for x in 0..<side where EngineTools.pickColor(engine, at: CGPoint(x: x, y: y)) != paper { count += 1 }
+        }
+        return count
+    }
+
+    private func withEngine(_ dir: URL, _ body: (OpaquePointer) throws -> Void) throws {
+        var cfg = es_config(budget_bytes: 64 * 1024 * 1024, canvas_w: UInt32(side), canvas_h: UInt32(side), dp_per_px: 1)
+        let other = try XCTUnwrap(es_engine_create(&cfg, backend))
+        defer { es_engine_destroy(other) }
+        XCTAssertEqual(dir.path.withCString { es_doc_open(other, $0) }, 0)
+        defer { _ = es_doc_close(other) }
+        _ = EngineTools.applyPaper(other, PaperSettings())
+        try body(other)
+    }
+
+    func testTextSurvivesVaultRestoreAndReplay() throws {
+        let carnet = root.appendingPathComponent("carnet-source", isDirectory: true)
+        let sheet = carnet.appendingPathComponent("feuillet-texte", isDirectory: true)
+        try FileManager.default.createDirectory(at: sheet, withIntermediateDirectories: true)
+        try withEngine(sheet) { engine in
+            _ = es_layer_set_active(engine, try XCTUnwrap(EngineTools.nodes(engine).last).id)
+            let layer = TextLayer(text: "AB", fontPx: 32, origin: CGPoint(x: 2, y: 40), argb: black)
+            XCTAssertNotNil(EngineTools.saveText(
+                engine, layer, documentDir: sheet.path, fontSource: fontsSource.appendingPathComponent("sans.ttf")
+            ))
+            XCTAssertEqual(es_doc_checkpoint(engine), 0)
+        }
+        let container = try CarnetVault.export(carnetDir: carnet, passphrase: "assez longue", iterations: 1_000)
+        let id = try CarnetVault.restore(container, passphrase: "assez longue", into: root, suffix: "r")
+        let restored = root.appendingPathComponent(id).appendingPathComponent("feuillet-texte")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: restored.appendingPathComponent("fonts/sans.ttf").path))
+
+        EngineTools.installFonts(documentDir: restored.path, from: fontsSource)
+        let replay = root.appendingPathComponent("rejeu", isDirectory: true)
+        try FileManager.default.createDirectory(at: replay, withIntermediateDirectories: true)
+        try withEngine(restored) { engine in
+            XCTAssertGreaterThan(inked(engine), 0)
+            // Nouveau rendu depuis la police : sans elle, le moteur viderait le calque.
+            let id = try XCTUnwrap(EngineTools.textLayers(engine).first).id
+            var info = es_text_layer_info()
+            info.struct_size = UInt32(MemoryLayout<es_text_layer_info>.stride)
+            XCTAssertEqual(es_text_layer_get(engine, id, &info), 0)
+            XCTAssertEqual(es_text_layer_update(engine, id, &info), 0)
+            XCTAssertGreaterThan(inked(engine), 0)
+            XCTAssertTrue(EngineTools.fork(engine, step: Int(es_history_count(engine)), into: replay))
+        }
+        EngineTools.installFonts(documentDir: replay.path, from: fontsSource)
+        try withEngine(replay) { XCTAssertGreaterThan(inked($0), 0) }
+    }
+
+    func testTextDraftDoesNotFollowToAnotherDocument() throws {
+        let font = fontsSource.appendingPathComponent("sans.ttf")
+        var editing = TextEditing()
+        var ids: [Int32] = []
+        for (name, content) in [("a", "Texte A"), ("b", "Texte B")] {
+            let dir = root.appendingPathComponent(name, isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try withEngine(dir) { engine in
+                let layer = TextLayer(text: content, fontPx: 16, origin: CGPoint(x: 2, y: 20), argb: black)
+                ids.append(try XCTUnwrap(EngineTools.saveText(engine, layer, documentDir: dir.path, fontSource: font)))
+                editing.open(documentDir: dir.path)
+                XCTAssertEqual(editing.draft, TextLayer(), "rien du document précédent")
+                XCTAssertTrue(editing.layers.isEmpty)
+                editing.reload(EngineTools.textLayers(engine))
+                editing.draft = try XCTUnwrap(editing.layers.first)
+            }
+        }
+        XCTAssertEqual(ids[0], ids[1])
+    }
+
+    func testBundledPilmilFontsExist() throws {
+        let folder = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("../Esquisse/Polices")
+            .standardizedFileURL
+        var names: Set<String> = []
+        for file in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        where file.pathExtension == "ttf" {
+            let descriptors = CTFontManagerCreateFontDescriptorsFromURL(file as CFURL) as? [CTFontDescriptor] ?? []
+            for descriptor in descriptors {
+                if let name = CTFontDescriptorCopyAttribute(descriptor, kCTFontNameAttribute) as? String {
+                    names.insert(name)
+                }
+            }
+        }
+        XCTAssertTrue(names.isSuperset(of: PilmilFont.allNames), "\(names)")
+    }
+
     func testTooLongTextIsRefused() {
         var buffer: (UInt8, UInt8, UInt8, UInt8) = (0, 0, 0, 0)
         XCTAssertTrue(EngineTools.setCString("abc", into: &buffer))
@@ -231,7 +330,7 @@ final class ToolsTests: XCTestCase {
     func testPaperSettingsReadAndroidAndOldIosColours() {
         XCTAssertEqual(PaperSettings(meta: ["paperColorArgb": -526610]).colorArgb, 0xFFF7_F6EE)
         XCTAssertEqual(PaperSettings(meta: ["paperColorArgb": Int64(0xFFF7_F4EE)]).colorArgb, paper)
-        let settings = PaperSettings(colorArgb: paper, grain: 0.5, gridType: 2)
+        let settings = PaperSettings(colorArgb: paper, grain: 0.5, gridType: 2, grayscale: true)
         XCTAssertEqual(PaperSettings(meta: settings.metaValues), settings)
     }
 }

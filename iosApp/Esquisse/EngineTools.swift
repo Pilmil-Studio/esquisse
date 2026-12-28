@@ -68,7 +68,7 @@ enum EngineTools {
     static func applyPaper(_ engine: OpaquePointer, _ paper: PaperSettings) -> Bool {
         es_set_present_options(
             engine, paper.colorArgb, paper.grain, paper.grayscale ? 1 : 0,
-            Int32(paper.gridType), 64, 0x3314_1413
+            Int32(clamping: paper.gridType), 64, 0x3314_1413
         ) == 0
     }
 
@@ -229,6 +229,28 @@ enum EngineTools {
         return es_text_layer_update(engine, layer.id, &info) == 0 ? layer.id : nil
     }
 
+    /// Recopie les polices livrées dans `fonts/` du document : le coffre ne les emporte pas, et le moteur efface
+    /// au rejeu un texte dont la police manque. À appeler avant d'ouvrir le document.
+    static func installFonts(documentDir: String, from source: URL? = EngineTools.bundledFontsURL) {
+        let manager = FileManager.default
+        guard !documentDir.isEmpty, let source,
+              let names = try? manager.contentsOfDirectory(atPath: source.path) else { return }
+        let fonts = URL(fileURLWithPath: documentDir, isDirectory: true)
+            .appendingPathComponent("fonts", isDirectory: true)
+        try? manager.createDirectory(at: fonts, withIntermediateDirectories: true)
+        for name in names where name.hasSuffix(".ttf") {
+            let target = fonts.appendingPathComponent(name)
+            let size = (try? manager.attributesOfItem(atPath: target.path))?[.size] as? Int ?? 0
+            if size > 0 { continue }
+            try? manager.removeItem(at: target)
+            try? manager.copyItem(at: source.appendingPathComponent(name), to: target)
+        }
+    }
+
+    static var bundledFontsURL: URL? {
+        Bundle.main.resourceURL?.appendingPathComponent("fonts", isDirectory: true)
+    }
+
     // MARK: - Chaînes C à taille fixe
 
     static func cString<T>(_ tuple: T) -> String {
@@ -288,7 +310,14 @@ struct PaperSettings: Equatable {
             colorArgb = UInt32(truncatingIfNeeded: color)
         }
         grain = min(1, max(0, (meta["paperGrain"] as? NSNumber)?.floatValue ?? 0))
-        gridType = (meta["gridType"] as? NSNumber)?.intValue ?? 0
+        gridType = Self.gridType(meta["gridType"])
+        grayscale = meta["grayscale"] as? Bool ?? false
+    }
+
+    /// Valeur lue sur disque ou dans un coffre : hors domaine, sa conversion en `Int32` arrêterait l'appli.
+    static func gridType(_ value: Any?) -> Int {
+        guard let raw = (value as? NSNumber)?.int64Value, (0...4).contains(raw) else { return 0 }
+        return Int(raw)
     }
 
     var metaValues: [String: Any] {
@@ -296,6 +325,7 @@ struct PaperSettings: Equatable {
             "paperColorArgb": Int64(Int32(bitPattern: colorArgb)),
             "paperGrain": Double(grain),
             "gridType": gridType,
+            "grayscale": grayscale,
         ]
     }
 }
@@ -335,6 +365,26 @@ struct TextLayer: Identifiable, Equatable {
     var argb: UInt32 = 0xFF14_1413
     var align = 0
     var angleDeg: Float = 0
+}
+
+/// Brouillon et calques du panneau Texte. Les identifiants de calque ne valent que dans leur document.
+struct TextEditing: Equatable {
+    var draft = TextLayer()
+    var layers: [TextLayer] = []
+    private var documentDir: String?
+
+    mutating func open(documentDir: String) {
+        if documentDir != self.documentDir { self = TextEditing(documentDir: documentDir) }
+    }
+
+    init(documentDir: String? = nil) {
+        self.documentDir = documentDir
+    }
+
+    mutating func reload(_ layers: [TextLayer]) {
+        self.layers = layers
+        if draft.id != 0, !layers.contains(where: { $0.id == draft.id }) { draft.id = 0 }
+    }
 }
 
 /// Transformation de la sélection : échelle et rotation autour d'un pivot, puis déplacement (pixels de toile).
