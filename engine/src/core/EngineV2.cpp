@@ -3616,6 +3616,29 @@ int Engine::renderThumbnail(int maxSide, std::uint8_t* out, int* outW, int* outH
     return renderScaledBand(thumbW, thumbH, 0, thumbH, out);
 }
 
+int Engine::renderThumbnailBand(int maxSide, int y0, int rows, std::uint8_t* out, int* outW, int* outH) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    if (maxSide <= 0 || y0 < 0 || rows <= 0 || out == nullptr || outW == nullptr || outH == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    int thumbW = 0;
+    int thumbH = 0;
+    computeScaledDimensions(static_cast<int>(cfg_.canvas_w), static_cast<int>(cfg_.canvas_h), maxSide, thumbW,
+                            thumbH);
+    if (y0 >= thumbH) {
+        return ES_ERR_ARGUMENT;
+    }
+    // Les relectures GPU ne sont collectées qu'à la première bande : rien ne peint entre deux bandes.
+    if (y0 == 0 && backendReady()) {
+        flushAndCollectReadbacks();
+    }
+    *outW = thumbW;
+    *outH = thumbH;
+    return renderScaledBand(thumbW, thumbH, y0, std::min(rows, thumbH - y0), out);
+}
+
 // --- Historique non linéaire et timelapse --------------------------------------------------------
 
 int Engine::historyCount() {

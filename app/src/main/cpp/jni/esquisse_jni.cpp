@@ -1264,6 +1264,26 @@ ES_JNI(jint, nativeRenderThumbnail)(JNIEnv* env, jobject, jlong handle, jint max
     return ES_OK;
 }
 
+ES_JNI(jint, nativeRenderThumbnailBand)(JNIEnv* env, jobject, jlong handle, jint maxSide, jint y0, jint rows,
+                                        jbyteArray out, jintArray dims) {
+    auto* h = fromJlong(handle);
+    if (h == nullptr || h->engine == nullptr || maxSide <= 0 || maxSide > 512 || rows <= 0 || rows > maxSide) {
+        return ES_ERR_ARGUMENT;
+    }
+    std::uint8_t* buf = scratchBytes(h, static_cast<std::size_t>(maxSide) * rows * 4u);
+    int w = 0, hh = 0;
+    const int rc = es_render_thumbnail_band(h->engine, maxSide, y0, rows, buf, &w, &hh);
+    if (rc != ES_OK) {
+        return rc;
+    }
+    const int written = rows < hh - y0 ? rows : hh - y0;
+    if (!copyOut(env, out, buf, static_cast<std::size_t>(w) * written * 4u)) {
+        return ES_ERR_ARGUMENT;
+    }
+    writeDims(env, dims, w, hh);
+    return ES_OK;
+}
+
 ES_JNI(jint, nativeHistoryCount)(JNIEnv*, jobject, jlong handle) {
     es_engine* e = engineOf(handle);
     return e != nullptr ? es_history_count(e) : ES_ERR_ARGUMENT;

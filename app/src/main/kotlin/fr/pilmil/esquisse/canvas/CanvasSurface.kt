@@ -1946,6 +1946,28 @@ class EsquisseCanvasView(
         }
     }
 
+    /**
+     * Une bande de la miniature en direct. Rien n'est calculé si un trait est en cours ou attend : le résultat est
+     * alors null et l'appelant abandonne l'image. Thread UI.
+     */
+    internal fun captureThumbnailBand(
+        maxSide: Int,
+        y0: Int,
+        rows: Int,
+        out: ByteArray,
+        onResult: (Pair<Int, Int>?) -> Unit,
+    ) {
+        if (destroyed || activeStrokeTrack) {
+            onResult(null)
+            return
+        }
+        frontBufferedRenderer.execute {
+            val idle = docOpened && glInitialized && !activeStrokeTrack && commandQueue.isEmpty()
+            val dims = if (idle) runCatching { engine.renderThumbnailBand(maxSide, y0, rows, out) }.getOrNull() else null
+            post { onResult(dims) }
+        }
+    }
+
     private fun saveThumbnailDirect(engine: EsquisseEngine, target: File, maxSide: Int = 512) {
         val side = maxSide.coerceIn(1, 512)
         val raw = ByteArray(side * side * 4)

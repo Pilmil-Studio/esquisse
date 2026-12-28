@@ -268,6 +268,10 @@ int  es_import_document(const char* src_path, const char* dest_dir, int canvas_m
 /* Bande de l'image aplatie sur le papier, à l'échelle scale, lignes [y0, y0 + h) de l'image mise à l'échelle. */
 int  es_export_band(es_engine* e, float scale, int y0, int h, uint8_t* out_rgba);
 int  es_render_thumbnail(es_engine* e, int max_side, uint8_t* out, int* out_w, int* out_h);
+/* Même image, rendue par bandes pour rendre la main entre deux : écrit les lignes [y0, y0 + rows) (bornées à la
+   hauteur) dans out ; out_w et out_h donnent les dimensions de l'image entière. Recommencer à y0 = 0 après tout
+   changement du document. */
+int  es_render_thumbnail_band(es_engine* e, int max_side, int y0, int rows, uint8_t* out, int* out_w, int* out_h);
 
 /* --- Historique non linéaire et timelapse -------------------------------------------------------- */
 int  es_history_count(es_engine* e);                       /* nombre d'étapes rejouables du journal */

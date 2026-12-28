@@ -798,6 +798,12 @@ class EsquisseEngine(
         return if (rc == EsquisseConstants.ES_OK) dims[0] to dims[1] else null
     }
 
+    /** Lignes [y0, y0 + rows) de la miniature ; renvoie ses dimensions entières. [out] : maxSide × rows × 4. */
+    fun renderThumbnailBand(maxSide: Int, y0: Int, rows: Int, out: ByteArray): Pair<Int, Int>? {
+        val rc = callInt { nativeRenderThumbnailBand(it, maxSide, y0, rows, out, dims) }
+        return if (rc == EsquisseConstants.ES_OK) dims[0] to dims[1] else null
+    }
+
     fun renderAnimationFrame(frameId: Int, bgLayerId: Int, maxSide: Int, out: ByteArray): Pair<Int, Int>? {
         val rc = callInt { nativeRenderThumbnail(it, maxSide, out, dims, frameId, bgLayerId) }
         return if (rc == EsquisseConstants.ES_OK) dims[0] to dims[1] else null
@@ -1484,6 +1490,9 @@ class EsquisseEngine(
 
     private external fun nativeRenderThumbnail(
         handle: Long, maxSide: Int, out: ByteArray, dims: IntArray, frameId: Int, bgLayerId: Int,
+    ): Int
+    private external fun nativeRenderThumbnailBand(
+        handle: Long, maxSide: Int, y0: Int, rows: Int, out: ByteArray, dims: IntArray,
     ): Int
     private external fun nativeHistoryCount(handle: Long): Int
     private external fun nativeHistoryFork(handle: Long, step: Int, destDir: String): Int

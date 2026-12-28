@@ -205,6 +205,7 @@ public:
                               char* warnings, int warningsSize);
     int exportBand(float scale, int y0, int h, std::uint8_t* outRgba);
     int renderThumbnail(int maxSide, std::uint8_t* out, int* outW, int* outH);
+    int renderThumbnailBand(int maxSide, int y0, int rows, std::uint8_t* out, int* outW, int* outH);
 
     // --- Historique non linéaire et timelapse (v2) ---
     int historyCount();

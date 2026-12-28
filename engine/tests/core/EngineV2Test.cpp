@@ -704,6 +704,18 @@ TEST(EngineV2Test, ExportBandMatchesRenderThumbnail) {
 
     EXPECT_EQ(std::memcmp(thumb.data(), stitched.data(), static_cast<std::size_t>(tw) * th * 4u), 0);
 
+    // La miniature par bandes (24 lignes, dernière tronquée) donne la même image.
+    std::vector<std::uint8_t> banded(stitched.size(), 0u);
+    for (int y = 0; y < th; y += 24) {
+        int bw = 0, bh = 0;
+        ASSERT_EQ(es_render_thumbnail_band(e, 128, y, 24, banded.data() + static_cast<std::size_t>(y) * tw * 4u,
+                                           &bw, &bh), ES_OK);
+        ASSERT_EQ(bw, tw);
+        ASSERT_EQ(bh, th);
+    }
+    EXPECT_EQ(std::memcmp(thumb.data(), banded.data(), banded.size()), 0);
+    EXPECT_EQ(es_render_thumbnail_band(e, 128, th, 24, banded.data(), &tw, &th), ES_ERR_ARGUMENT);
+
     ASSERT_EQ(es_doc_close(e), ES_OK);
     es_engine_destroy(e);
 }
