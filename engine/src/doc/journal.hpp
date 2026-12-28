@@ -81,8 +81,9 @@ struct ProvenanceSessionPayload {
 };
 
 /// Évolution 24 : déclare qu'un enregistrement antérieur a été modifié. Écrite dans un PROVENANCE_SESSION en version 2
-/// (version:u8 = 2, seq:u64) et non sous un type neuf : les applis publiées tronquent le journal au premier type
-/// inconnu, mais ignorent une version de session qu'elles ne lisent pas.
+/// (version:u8 = 2, seq:u64) et non sous un type neuf : un lecteur tronque le journal au premier type inconnu, mais ceux
+/// qui connaissent les types 28 et 29 ignorent une version de session qu'ils ne lisent pas. La v1.3.1 publiée ne les
+/// connaît pas.
 std::vector<std::uint8_t> encodeHistoryRewrite(std::uint64_t targetSeq);
 bool decodeHistoryRewrite(const std::uint8_t* data, std::size_t size, std::uint64_t& targetSeq);
 std::vector<std::uint8_t> encodeProvenanceGenesis(const ProvenanceGenesisPayload& in);

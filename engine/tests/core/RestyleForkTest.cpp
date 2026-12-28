@@ -111,7 +111,8 @@ TEST(RestyleForkTest, AVariantOfTheRestyledVariantStillDeclaresTheRewrite) {
     EXPECT_EQ(summary.selective_undo_count, 1u);
 }
 
-// Les applis publiées arrêtent la lecture au premier type supérieur à 29 puis tronquent le journal à cet endroit.
+// Un lecteur tronque le journal au premier type inconnu : la retouche n'ajoute aucun type au-delà de 29. Cela ne vaut
+// que pour les lecteurs qui connaissent les types 28 et 29 (pas la v1.3.1).
 TEST(RestyleForkTest, ARestyledJournalHoldsNoRecordTypeUnknownToReleasedReaders) {
     test::TempDir original, out;
     Doc d(original.path());
