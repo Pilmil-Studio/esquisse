@@ -268,6 +268,7 @@ Reste à valider pour atteindre le niveau pro en usage réel :
 - [ ] **Oracle CI de parité CPU / GLES / Metal.** Catalogue commun dans `engine/tests/parity/`, rendu CPU en référence, joué par GLES (étape dédiée de `ci.yml`) et par Metal (`ios.yml`), seuil par scène avec son motif. Divergences relevées le 28 déc. 2026, annoncées et plafonnées par le catalogue, à corriger :
   - calque actif en mode autre que Normal : affiché en Normal tant qu'il reste actif (`Engine::needsFinalMode` ignore son mode), alors que l'export applique le mode ; jusqu'à 141 niveaux sur GLES ;
   - mélange pigmentaire sur une frange presque transparente : la couleur du dessous pèse autant quel que soit son alpha, CPU et GPU donnent des teintes différentes ; jusqu'à 131 niveaux ;
+  - Metal seulement : l'estompe ignore le motif raccordable (`stampDirect`), jusqu'à 119 niveaux au bord de la toile ;
   - masque humide : accumulation R16F sur GLES contre 16 bits entiers sur CPU, 17 niveaux après 500 tampons superposés ;
   - piles de calques à opacité partielle (11 niveaux) et gigue de couleur en pigment (7 niveaux) : cumul d'arrondis sur 8 bits.
 

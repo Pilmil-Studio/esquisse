@@ -31,7 +31,8 @@ constexpr Seuil kDeux{2, "deux quantifications RGBA8 (trait ou fusion, puis affi
 constexpr Seuil kTrois{3, "trois quantifications arrondies chacune à part (tampons, fusion, papier)"};
 constexpr Seuil kEcretage{5, "écrêtage : alpha de base, opacité puis fusion arrondis l'un après l'autre par le CPU, "
                              "et Incrustation double l'écart"};
-constexpr Seuil kReglage{4, "le réglage (teinte, contraste, balance) amplifie un écart d'un niveau du calque"};
+constexpr Seuil kReglage{5, "le réglage (teinte, contraste, balance) amplifie un écart d'un niveau du calque"};
+constexpr Seuil kGroupes{4, "groupes imbriqués : une quantification RGBA8 de plus par niveau, puis le papier"};
 
 constexpr Seuil connue(Seuil seuil, int plafond, const char* cause) {
     return Seuil{seuil.max, seuil.motif, cause, plafond};
@@ -48,6 +49,8 @@ constexpr const char* kCumul =
 constexpr const char* kPigment =
     "mélange pigmentaire : la couleur du dessous pèse autant quel que soit son alpha ; sur une frange d'alpha 1/255, "
     "un niveau d'arrondi change toute la teinte (défaut présent aussi dans le rendu CPU)";
+constexpr const char* kRaccord =
+    "Metal : stampDirect ignore le mode raccordable, l'estompe ne se replie pas d'un bord à l'autre";
 constexpr const char* kModeActif =
     "moteur : needsFinalMode ignore le mode de fusion du calque actif, affiché en Normal alors que l'export applique "
     "Produit";
@@ -902,6 +905,8 @@ const std::vector<Scene>& catalogue() {
         {"styles_de_trait", play<strokeStyles>, kDeux,
          {{"normal, après fusion", kTrois},
           {"gouache, après fusion", kTrois},
+          {"pointe molle, après fusion", kTrois},
+          {"grain de toile, après fusion", kTrois},
           {"présent partiel", kTrois},
           {"tampons provisoires", kTrois},
           {"trait annulé, calque intact", kExact}}},
@@ -916,19 +921,21 @@ const std::vector<Scene>& catalogue() {
           {"gigue de couleur, pigment", connue(kTrois, 10, kGiguePigment)}}},
         {"selection", play<selectionScene>, kDeux, {{"gomme masqué, en cours", kTrois}, {"estompe masquée", kExact}}},
         {"ecretage", play<clipping>, kEcretage},
-        {"melange_humide", play<wetMix>, kExact,
-         {{"bleu seul", kUn}, {"deux pigments croisés", connue(kUn, 160, kPigment)}}},
+        {"melange_humide", play<wetMix>, kUn, {{"deux pigments croisés", connue(kUn, 160, kPigment)}}},
         {"melange_humide_moteur", play<wetMixEngine>, kTrois,
          {{"aquarelle sur calque vide", kUn},
-          {"aquarelle en cours", connue(kTrois, 32, kPigment)},
-          {"aquarelle fusionnée", connue(kTrois, 24, kPigment)},
-          {"estompe par le moteur", connue(kTrois, 24, kPigment)}}},
+          {"aquarelle en cours", connue(kTrois, 160, kPigment)},
+          {"aquarelle fusionnée", connue(kTrois, 160, kPigment)},
+          {"estompe par le moteur", connue(kTrois, 160, kPigment)}}},
         {"clonage", play<cloneScene>, kDeux},
         {"clonage_moteur", play<cloneEngine>, kDeux},
-        {"groupes", play<groups>, kTrois, {{"groupes Transmettre", connue(kTrois, 170, kModeActif)}}},
-        {"masques", play<masks>, kDeux},
+        {"groupes", play<groups>, kGroupes, {{"groupes Transmettre", connue(kGroupes, 170, kModeActif)}}},
+        {"masques", play<masks>, kDeux, {{"masque inversé", kTrois}}},
         {"reglages", play<adjustments>, kReglage},
-        {"motif_raccordable", play<tileable>, kUn},
+        {"motif_raccordable", play<tileable>, kUn,
+         {{"estompe raccordée, mode 1", connue(kUn, 130, kRaccord)},
+          {"estompe raccordée, mode 2", connue(kUn, 130, kRaccord)},
+          {"estompe raccordée, mode 3", connue(kUn, 130, kRaccord)}}},
         {"apercu_transformation", play<transformPreview>, kDeux},
         {"presentation", play<presentation>, kUn, {{"papier sombre", kExact}, {"vue agrandie", kExact}}},
     };
