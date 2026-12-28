@@ -311,6 +311,13 @@ int  es_history_can_selective_undo(es_engine* e, int step);
 /* Retire sélectivement l'étape step en rejouant depuis l'instantané le plus proche puis en appliquant
    le différentiel de tuiles comme une entrée Undo normale. Retourne ES_OK ou <0. */
 int  es_history_selective_undo(es_engine* e, int step);
+/* Atténue le trait de l'étape step : rejoué avec keep fois son opacité (0 = retrait ; 0 <= keep < 1). Même entrée
+   Undo que le retrait. ES_ERR_UNSUPPORTED si l'étape n'est pas un trait, ou si le calque a l'alpha verrouillé et que
+   sa transparence changerait (retrait compris). */
+int  es_history_selective_fade(es_engine* e, int step, float keep);
+/* Vignette du document tel qu'il serait après es_history_selective_fade, sans rien écrire. */
+int  es_history_selective_preview(es_engine* e, int step, float keep, int max_side, uint8_t* out, int* out_w,
+                                  int* out_h);
 /* Variante bornée de es_timelapse_open sur [start_step, end_step] (end_step < 0 = jusqu'à la fin). */
 int  es_timelapse_open_range(es_engine* e, int max_side, int strokes_per_frame, int start_step, int end_step);
 /* v2.7 : calques masqués dans les timelapse ouverts ensuite (identifiants de calque, count = 0 : aucun). */

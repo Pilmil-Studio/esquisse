@@ -8,6 +8,7 @@
 #include <deque>
 #include <dirent.h>
 #include <functional>
+#include <map>
 #include <set>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -491,7 +492,7 @@ int HistoryPreviewCache::reloadJournalIfChanged() {
         const bool undone = !redoLater && s + 1 < stepEnd_.size() && stepEnd_[s + 1] == stepEnd_[s] + 1 &&
                             records_[stepEnd_[s]].type == RecordType::UNDO;
         selectiveSteps_.push_back(
-            {static_cast<int>(s + 1), static_cast<int>(sur.targetStep), sur.layerId, undone});
+            {static_cast<int>(s + 1), static_cast<int>(sur.targetStep), sur.layerId, undone, sur.keep});
     }
     journalSize_ = size;
     journalLoaded_ = true;
@@ -834,38 +835,50 @@ bool HistoryPreviewCache::stepHead(int step, std::size_t& startIdx) const {
 
 bool HistoryPreviewCache::isTargetOfSelectiveUndo(int step, std::uint32_t layerId) const {
     return std::any_of(selectiveSteps_.begin(), selectiveSteps_.end(), [&](const SelectiveStep& s) {
-        return s.target == step && s.layerId == layerId && !s.undone;
+        return s.target == step && s.layerId == layerId && !s.undone && s.keep <= 0.f;
     });
 }
 
-bool HistoryPreviewCache::planSelectiveReplay(int step, std::uint32_t layerId, SelectiveReplay& plan) const {
+bool HistoryPreviewCache::planSelectiveReplay(int step, std::uint32_t layerId, float keep, SelectiveReplay& plan) const {
     if (isTargetOfSelectiveUndo(step, layerId)) return false;
-    std::set<int> skipped{step};
-    // Sauter un retrait oblige à sauter sa cible, donc à repartir de plus tôt et à revoir les retraits qui suivent.
+    // Étape -> part d'opacité conservée au rejeu (0 = sautée).
+    std::map<int, float> altered{{step, keep}};
+    std::set<int> patches;
+    // Sauter un correctif antérieur oblige à réécrire sa cible, donc à repartir de plus tôt et à revoir les correctifs
+    // qui suivent. Les atténuations d'un même trait se multiplient.
     for (bool grew = true; grew;) {
         grew = false;
         for (const SelectiveStep& s : selectiveSteps_) {
-            if (s.undone || s.layerId != layerId || s.step <= *skipped.begin() || skipped.count(s.step) != 0) continue;
+            if (s.undone || s.layerId != layerId || s.step <= altered.begin()->first || patches.count(s.step) != 0) continue;
             if (s.target <= 0 || s.target >= s.step) return false;
-            skipped.insert(s.step);
-            skipped.insert(s.target);
+            patches.insert(s.step);
+            altered[s.step] = 0.f;
+            const auto target = altered.emplace(s.target, s.keep);
+            if (!target.second) target.first->second *= s.keep;
             grew = true;
         }
     }
-    plan.firstStep = *skipped.begin();
+    plan.firstStep = altered.begin()->first;
     plan.skips.clear();
-    for (const int s : skipped) {
+    plan.fades.clear();
+    for (const auto& [s, factor] : altered) {
         std::size_t begin = 0;
         if (!stepHead(s, begin)) return false;
-        plan.skips.emplace_back(begin, stepEnd_[static_cast<std::size_t>(s - 1)]);
+        if (factor <= 0.f) {
+            plan.skips.emplace_back(begin, stepEnd_[static_cast<std::size_t>(s - 1)]);
+        } else if (records_[begin].type == RecordType::STROKE_BEGIN) {
+            plan.fades.emplace_back(begin, factor);
+        } else {
+            return false;
+        }
     }
-    if (skipped.size() == 1) return true;
+    if (altered.size() == 1 && keep <= 0.f) return true;
     // Annuler ou rétablir dépile une étape que le rejeu n'aurait plus : on ne sait pas laquelle.
     for (int s = plan.firstStep + 1; s <= static_cast<int>(stepEnd_.size()); ++s) {
         const RecordType t = records_[stepEnd_[static_cast<std::size_t>(s - 1)] - 1].type;
         const bool undoesSelective = std::any_of(selectiveSteps_.begin(), selectiveSteps_.end(),
             [s](const SelectiveStep& sel) { return sel.undone && sel.step == s - 1; });
-        if ((t == RecordType::UNDO && !undoesSelective) || t == RecordType::REDO) return false;
+        if (altered.size() > 1 && ((t == RecordType::UNDO && !undoesSelective) || t == RecordType::REDO)) return false;
     }
     return true;
 }
@@ -1359,13 +1372,22 @@ int HistoryPreviewCache::strokeAt(float x, float y, float tolerance) {
     const int activeIndex = owner_.findLayerIndex(activeId);
     if (activeIndex < 0) return 0;
     const auto& layer = owner_.layers_[static_cast<std::size_t>(activeIndex)];
-    // Visibilité effective (dossier parent compris), opacité, verrouillage de l'alpha et écrêtage.
-    if (!owner_.layerVisible(layer) || layer.opacity <= 0.f || owner_.ancestorOpacity(activeIndex) <= 0.f ||
-        layer.alpha_lock || layer.clip) {
-        return 0;
-    }
+    // Visibilité effective (dossier parent compris) et opacité.
+    if (!owner_.layerVisible(layer) || layer.opacity <= 0.f || owner_.ancestorOpacity(activeIndex) <= 0.f) return 0;
     bool visible = false;   // un pixel du calque se voit-il sous le toucher (un pixel de marge pour l'anticrénelage) ?
     if (hiddenByMask(activeId, x, y, tolerance + 1.f, visible)) return 0;
+    // Calque écrêté : rien ne se voit hors de sa base. Un groupe ou un calque lié servant de base n'a pas de tuiles
+    // propres à interroger : on s'en tient alors au calque lui-même.
+    const int baseIndex = owner_.findClipBaseIndex(activeIndex);
+    if (baseIndex >= 0) {
+        const auto& base = owner_.layers_[static_cast<std::size_t>(baseIndex)];
+        if (!owner_.layerVisible(base) || base.opacity <= 0.f) return 0;
+        bool baseShows = false;
+        if (!base.isGroup() && !base.requiresRasterProjection() &&
+            (hiddenByMask(base.id, x, y, tolerance + 1.f, baseShows) || !baseShows)) {
+            return 0;
+        }
+    }
 
     rebuildStrokeIndex();
     const StrokeIndex& idx = strokeIndex_;
@@ -1430,7 +1452,7 @@ int HistoryPreviewCache::strokeAt(float x, float y, float tolerance) {
             // Sans pixel visible, le trait n'a rien déposé ici (grain, pointe image) : chercher dessous.
             SelectiveReplay plan;
             if (visible) {
-                return planSelectiveReplay(static_cast<int>(entry.step), activeId, plan)
+                return planSelectiveReplay(static_cast<int>(entry.step), activeId, 0.f, plan)
                     ? static_cast<int>(entry.step) : ES_ERR_UNSUPPORTED;
             }
         }
@@ -1443,15 +1465,21 @@ int HistoryPreviewCache::canSelectiveUndo(int step) {
     std::size_t startIdx = 0;
     const std::uint32_t layerId = selectiveUndoTarget(step, startIdx);
     SelectiveReplay plan;
-    return layerId != 0 && planSelectiveReplay(step, layerId, plan) ? 1 : 0;
+    return layerId != 0 && planSelectiveReplay(step, layerId, 0.f, plan) ? 1 : 0;
 }
 
-int HistoryPreviewCache::selectiveUndo(int step) {
+int HistoryPreviewCache::prepareSelective(int step, float keep, std::uint32_t& layerId, SelectiveReplay& plan) {
+    if (!std::isfinite(keep) || keep < 0.f || keep >= 1.f) return ES_ERR_ARGUMENT;
     std::size_t startIdx = 0;
-    const auto targetLayer = selectiveUndoTarget(step, startIdx);
-    SelectiveReplay plan;
-    if (targetLayer == 0 || !planSelectiveReplay(step, targetLayer, plan)) return ES_ERR_STATE;
+    layerId = selectiveUndoTarget(step, startIdx);
+    if (layerId == 0 || !planSelectiveReplay(step, layerId, keep, plan)) return ES_ERR_STATE;
+    // Seul un trait a une opacité que le rejeu sait réduire.
+    return keep > 0.f && records_[startIdx].type != RecordType::STROKE_BEGIN ? ES_ERR_UNSUPPORTED : ES_OK;
+}
 
+int HistoryPreviewCache::replayAltered(const SelectiveReplay& plan, std::uint32_t layerId,
+                                       std::vector<TilePatchEntry>& tiles) {
+    tiles.clear();
     int rc = ES_OK;
     if (!engine_) {
         rc = rebuildTempEngine();
@@ -1461,7 +1489,7 @@ int HistoryPreviewCache::selectiveUndo(int step) {
         takeSnapshot(0, 0);
     }
 
-    // Repartir de l'instantané immédiatement antérieur à la première étape sautée, rejouer tout le reste.
+    // Repartir de l'instantané immédiatement antérieur à la première étape modifiée, rejouer tout le reste.
     const Snapshot* best = nullptr;
     for (const auto& sp : snapshots_) {
         if (sp->step <= plan.firstStep - 1) {
@@ -1476,25 +1504,39 @@ int HistoryPreviewCache::selectiveUndo(int step) {
         }
         takeSnapshot(0, 0);
     }
-    std::size_t from = cursorIdx_;
-    plan.skips.emplace_back(records_.size(), records_.size());
-    for (const auto& [skipBegin, skipEnd] : plan.skips) {
-        rc = engine_->replayRecords(records_, from, skipBegin);
-        if (rc != ES_OK) {
-            destroyTempEngine();
-            return rc;
+
+    // Traits atténués : leur opacité est réduite le temps du rejeu, puis le journal chargé est rendu tel quel.
+    std::vector<std::pair<std::size_t, std::vector<std::uint8_t>>> originals;
+    for (const auto& [index, factor] : plan.fades) {
+        StrokeBeginPayload stroke{};
+        if (!decodeStrokeBegin(records_[index].payload, stroke)) {
+            rc = ES_ERR_CORRUPTED;
+            break;
         }
+        stroke.opacity *= factor;
+        originals.emplace_back(index, records_[index].payload);
+        records_[index].payload = encodeStrokeBegin(stroke);
+    }
+    std::size_t from = cursorIdx_;
+    auto skips = plan.skips;
+    skips.emplace_back(records_.size(), records_.size());
+    for (const auto& [skipBegin, skipEnd] : skips) {
+        if (rc != ES_OK) break;
+        rc = engine_->replayRecords(records_, from, skipBegin);
         from = skipEnd;
     }
-    // L'état du moteur temporaire ne correspond plus à la frise : on le libère après extraction.
-    SelectiveUndoRecord sur;
-    sur.targetStep = static_cast<std::uint32_t>(step);
-    sur.layerId = targetLayer;
+    for (auto& [index, payload] : originals) records_[index].payload = std::move(payload);
+    if (rc != ES_OK) {
+        destroyTempEngine();
+        return rc;
+    }
 
+    const int index = owner_.findLayerIndex(layerId);
+    const bool alphaLocked = index >= 0 && owner_.layers_[static_cast<std::size_t>(index)].alpha_lock;
     std::vector<std::uint8_t> newPx(kTileBytes);
     std::vector<std::uint8_t> curPx(kTileBytes);
     std::vector<std::uint8_t> packed(kTileBytes);
-    const std::uint16_t lid = static_cast<std::uint16_t>(targetLayer);
+    const std::uint16_t lid = static_cast<std::uint16_t>(layerId);
     for (std::uint16_t ty = 0; ty < engine_->tilesY_; ++ty) {
         for (std::uint16_t tx = 0; tx < engine_->tilesX_; ++tx) {
             const TileKey key = makeTileKey(lid, tx, ty);
@@ -1515,6 +1557,14 @@ int HistoryPreviewCache::selectiveUndo(int step) {
             }
             if (std::memcmp(newPx.data(), curPx.data(), kTileBytes) == 0) {
                 continue;
+            }
+            if (alphaLocked) {
+                for (std::size_t i = 3; i < kTileBytes; i += 4) {
+                    if (newPx[i] != curPx[i]) {
+                        destroyTempEngine();
+                        return ES_ERR_UNSUPPORTED;
+                    }
+                }
             }
             TilePatchEntry te;
             te.tx = tx;
@@ -1542,10 +1592,37 @@ int HistoryPreviewCache::selectiveUndo(int step) {
                     te.data = newPx;
                 }
             }
-            sur.tiles.push_back(std::move(te));
+            tiles.push_back(std::move(te));
         }
     }
-    destroyTempEngine();
+    return ES_OK;
+}
+
+int HistoryPreviewCache::selectivePreview(int step, float keep, int maxSide, std::uint8_t* out, int* outW, int* outH) {
+    std::uint32_t layerId = 0;
+    SelectiveReplay plan;
+    int rc = prepareSelective(step, keep, layerId, plan);
+    if (rc != ES_OK) return rc;
+    std::vector<TilePatchEntry> tiles;
+    rc = replayAltered(plan, layerId, tiles);
+    if (rc != ES_OK) return rc;
+    rc = engine_->renderThumbnail(maxSide, out, outW, outH);
+    destroyTempEngine();   // son état n'est celui d'aucune étape de la frise
+    return rc;
+}
+
+int HistoryPreviewCache::selectiveUndo(int step, float keep) {
+    std::uint32_t layerId = 0;
+    SelectiveReplay plan;
+    int rc = prepareSelective(step, keep, layerId, plan);
+    if (rc != ES_OK) return rc;
+    SelectiveUndoRecord sur;
+    sur.targetStep = static_cast<std::uint32_t>(step);
+    sur.layerId = layerId;
+    sur.keep = keep;
+    rc = replayAltered(plan, layerId, sur.tiles);
+    if (rc != ES_OK) return rc;
+    destroyTempEngine();   // l'état du moteur temporaire ne correspond plus à la frise
     return owner_.commitSelectiveUndo(sur);
 }
 

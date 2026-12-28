@@ -227,7 +227,8 @@ public:
     int historyForkLayer(int step, int layerId);
     int historyStrokeAt(float x, float y, float tolerance);
     int historyCanSelectiveUndo(int step);
-    int historySelectiveUndo(int step);
+    int historySelectiveUndo(int step, float keep = 0.f);
+    int historySelectivePreview(int step, float keep, int maxSide, std::uint8_t* out, int* outW, int* outH);
 
     // --- Animation image par image (v2.6) ---
     struct AnimationOptions {

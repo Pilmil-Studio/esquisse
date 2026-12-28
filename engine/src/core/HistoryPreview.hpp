@@ -45,7 +45,8 @@ public:
     int forkLayer(int step, int layerId);
     int strokeAt(float x, float y, float tolerance);
     int canSelectiveUndo(int step);
-    int selectiveUndo(int step);
+    int selectiveUndo(int step, float keep);
+    int selectivePreview(int step, float keep, int maxSide, std::uint8_t* out, int* outW, int* outH);
 
     static constexpr std::size_t kMaxThumbs = 32;
     static constexpr std::size_t kMaxThumbBytes = 8u * 1024u * 1024u;
@@ -80,8 +81,8 @@ private:
     // Index borné des traits récents (gomme de traits sur la toile). Construit à partir du journal chargé, invalidé
     // dès que celui-ci change. Au plus kStrokeIndexSteps étapes ; chaque entrée est rangée par calque et par tuile de
     // toile (liste d'indices, au plus kStrokeIndexMaxTilesPerEntry tuiles par entrée, au-delà : liste « large »).
-    // Mémoire : quelques dizaines d'entrées de 64 octets plus au plus 64 × 64 indices de 2 octets.
-    static constexpr std::size_t kStrokeIndexSteps = 64;
+    // Mémoire : au plus 512 entrées de 64 octets plus 512 × 64 indices de 2 octets (environ 100 Ko).
+    static constexpr std::size_t kStrokeIndexSteps = 512;
     static constexpr int kStrokeIndexMaxTilesPerEntry = 64;
     static constexpr float kStrokeIndexMaxTolerance = 24.f;
 
@@ -121,15 +122,21 @@ private:
         int target = 0;
         std::uint32_t layerId = 0;
         bool undone = false;             // annulé à l'étape suivante : les deux se compensent au rejeu
+        float keep = 0.f;                // part d'opacité conservée (0 = retiré)
     };
     // Enregistrements à sauter pour rejouer l'histoire comme si une étape n'avait pas eu lieu.
     struct SelectiveReplay {
-        int firstStep = 0;                                          // première étape sautée
+        int firstStep = 0;                                          // première étape sautée ou réécrite
         std::vector<std::pair<std::size_t, std::size_t>> skips;     // intervalles [début, fin) croissants
+        std::vector<std::pair<std::size_t, float>> fades;           // (STROKE_BEGIN, part d'opacité conservée)
     };
     // Un retrait antérieur est un correctif de tuiles calculé AVEC l'étape visée : le rejouer la ferait réapparaître.
     // Il est donc sauté avec sa propre cible. Faux si l'étape est déjà retirée ou si un annuler/rétablir s'intercale.
-    bool planSelectiveReplay(int step, std::uint32_t layerId, SelectiveReplay& plan) const;
+    bool planSelectiveReplay(int step, std::uint32_t layerId, float keep, SelectiveReplay& plan) const;
+    // Rejoue dans le moteur temporaire l'histoire modifiée par `plan`, puis relève les tuiles du calque qui diffèrent
+    // du document. ES_ERR_UNSUPPORTED si l'alpha du calque est verrouillé et que la transparence changerait.
+    int replayAltered(const SelectiveReplay& plan, std::uint32_t layerId, std::vector<TilePatchEntry>& tiles);
+    int prepareSelective(int step, float keep, std::uint32_t& layerId, SelectiveReplay& plan);
     // Indice du premier enregistrement propre à l'étape (STROKE_BEGIN pour un trait) ; faux si le journal est incohérent.
     bool stepHead(int step, std::size_t& startIdx) const;
     bool isTargetOfSelectiveUndo(int step, std::uint32_t layerId) const;

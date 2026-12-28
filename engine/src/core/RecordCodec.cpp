@@ -1074,11 +1074,14 @@ bool readTilePatches(detail::ByteCursor& cursor, std::vector<TilePatchEntry>& ou
 
 } // namespace
 
+constexpr std::uint8_t kAttenuationRecordVersion = 2;
+
 std::vector<std::uint8_t> encodeSelectiveUndo(const SelectiveUndoRecord& in) {
     std::vector<std::uint8_t> buf;
-    detail::appendU8(buf, kSelectionRecordVersion);
+    detail::appendU8(buf, in.keep > 0.f ? kAttenuationRecordVersion : kSelectionRecordVersion);
     detail::appendU32Le(buf, in.targetStep);
     detail::appendU32Le(buf, in.layerId);
+    if (in.keep > 0.f) detail::appendF32Le(buf, in.keep);
     appendTilePatches(buf, in.tiles);
     return buf;
 }
@@ -1087,8 +1090,10 @@ bool decodeSelectiveUndo(const std::vector<std::uint8_t>& buf, SelectiveUndoReco
     detail::ByteCursor cursor(buf.data(), buf.size());
     std::uint8_t v = 0;
     SelectiveUndoRecord parsed;
-    if (!cursor.readU8(v) || v != kSelectionRecordVersion ||
+    if (!cursor.readU8(v) || (v != kSelectionRecordVersion && v != kAttenuationRecordVersion) ||
         !cursor.readU32Le(parsed.targetStep) || !cursor.readU32Le(parsed.layerId) ||
+        (v == kAttenuationRecordVersion &&
+         (!cursor.readF32Le(parsed.keep) || !(parsed.keep > 0.f && parsed.keep < 1.f))) ||
         !readTilePatches(cursor, parsed.tiles) || cursor.remaining() != 0u) {
         return false;
     }

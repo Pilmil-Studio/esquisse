@@ -251,6 +251,7 @@ struct TilePatchEntry {
 struct SelectiveUndoRecord {
     std::uint32_t targetStep = 0;
     std::uint32_t layerId = 0;
+    float keep = 0.f;   // part d'opacité conservée ; 0 = trait retiré (format d'origine, version 1)
     std::vector<TilePatchEntry> tiles;
 };
 
