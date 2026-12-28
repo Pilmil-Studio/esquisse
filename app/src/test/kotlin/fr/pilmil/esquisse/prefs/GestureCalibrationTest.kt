@@ -36,6 +36,13 @@ class GestureCalibrationTest {
     }
 
     @Test
+    fun shownPressureBoundsAreTheSavedOnes() {
+        val measure = CalibrationMeasure(pressureBounds = 0.10f to 0.45f)
+        val saved = start.calibrated(id, measure).byId(id)!!.pressureCurve
+        assertEquals(saved.minP to saved.maxP, measure.effectivePressureBounds)
+    }
+
+    @Test
     fun emptyMeasureChangesNothing() {
         assertEquals(start, start.calibrated(id, CalibrationMeasure()))
         assertNull(start.byId(id)!!.calibration)

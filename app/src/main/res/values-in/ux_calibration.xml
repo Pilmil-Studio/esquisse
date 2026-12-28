@@ -14,4 +14,5 @@
     <string name="calib_unchanged">tidak berubah</string>
     <string name="calib_pressure_fmt">Tekanan: %1$s – %2$s</string>
     <string name="calib_speed_fmt">Kecepatan: %1$s – %2$s dp/ms</string>
+    <string name="calib_same_tool">Gunakan alat yang sama untuk kedua gerakan.</string>
 </resources>

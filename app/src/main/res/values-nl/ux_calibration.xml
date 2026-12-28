@@ -14,4 +14,5 @@
     <string name="calib_unchanged">ongewijzigd</string>
     <string name="calib_pressure_fmt">Druk: %1$s – %2$s</string>
     <string name="calib_speed_fmt">Snelheid: %1$s – %2$s dp/ms</string>
+    <string name="calib_same_tool">Gebruik voor beide gebaren hetzelfde gereedschap.</string>
 </resources>

@@ -14,4 +14,5 @@
     <string name="calib_unchanged">sin cambios</string>
     <string name="calib_pressure_fmt">Presión: %1$s – %2$s</string>
     <string name="calib_speed_fmt">Velocidad: %1$s – %2$s dp/ms</string>
+    <string name="calib_same_tool">Usa la misma herramienta en los dos gestos.</string>
 </resources>

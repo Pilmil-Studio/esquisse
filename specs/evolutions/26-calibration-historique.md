@@ -10,7 +10,7 @@ Réglages → Dessin → « Calibrer ». Deux gestes de 5 secondes, chacun d'un 
 | Pression du gribouillis (stylet), 5e et 95e centiles | Bornes de la courbe de pression | Ignorée si les deux centiles sont à moins de 0,1 l'un de l'autre. |
 | Vitesse du gribouillis (doigt), 5e et 95e centiles | Plage de vitesse de la pression simulée (`es_set_sim_speed`) | Ignorée si la plage mesurée est sous le quart de la plage par défaut. |
 
-La fenêtre, les centiles, le plafond de 60 % (au-delà, la corde tirée s'ajoute) et les deux garde-fous sont des choix de conception, pas des mesures. Le résultat est affiché avant « Appliquer » ; « Rétablir » rend les réglages d'avant la première calibration. Le profil modifié est celui de l'outil employé : s'il sert aux deux outils, le lissage vaut pour les deux.
+La fenêtre, les centiles, le plafond de 60 % (au-delà, la corde tirée s'ajoute) et les deux garde-fous sont des choix de conception, pas des mesures. Le type d'outil du premier geste (doigt ou stylet) désigne le profil, et le second doit employer le même ; la présence d'une pression choisit seulement la mesure. La plage de vitesse part avec le lot de début de chaque trait, pour valoir dès le premier. Les bornes affichées sont celles qui seront enregistrées. Le résultat est affiché avant « Appliquer » ; « Rétablir » rend les réglages d'avant la première calibration. Le profil modifié est celui de l'outil employé : s'il sert aux deux outils, le lissage vaut pour les deux.
 
 Sur des traits synthétiques, le lissage ne réduit presque pas les zigzags marqués : l'étage d'entrée les prend pour des sommets et les préserve. Sur un tel geste, la calibration ne propose donc pas de lissage.
 

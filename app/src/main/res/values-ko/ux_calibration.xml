@@ -14,4 +14,5 @@
     <string name="calib_unchanged">변경 없음</string>
     <string name="calib_pressure_fmt">필압: %1$s – %2$s</string>
     <string name="calib_speed_fmt">속도: %1$s – %2$s dp/ms</string>
+    <string name="calib_same_tool">두 번 모두 같은 도구를 사용하세요.</string>
 </resources>

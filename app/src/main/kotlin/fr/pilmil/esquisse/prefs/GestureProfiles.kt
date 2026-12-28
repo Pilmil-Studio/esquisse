@@ -29,6 +29,12 @@ data class CalibrationMeasure(
     val simSpeed: Pair<Float, Float>? = null,
 ) {
     val isEmpty: Boolean get() = stabilizationPct == null && pressureBounds == null && simSpeed == null
+
+    /** Bornes telles qu'elles seront enregistrées : [PressureCurve] les ramène dans sa plage. */
+    val effectivePressureBounds: Pair<Float, Float>?
+        get() = pressureBounds?.let { (lo, hi) ->
+            PressureCurve.LINEAR.withBounds(lo, hi).let { it.minP to it.maxP }
+        }
 }
 
 data class GestureProfile(

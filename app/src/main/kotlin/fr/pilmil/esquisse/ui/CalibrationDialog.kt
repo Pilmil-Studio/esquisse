@@ -42,6 +42,7 @@ import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.engine.EsquisseEngine
 import fr.pilmil.esquisse.engine.RawSampleBuffer
+import fr.pilmil.esquisse.input.CalibrationTool
 import fr.pilmil.esquisse.input.MotionEventConverter
 import fr.pilmil.esquisse.prefs.CalibrationMeasure
 import fr.pilmil.esquisse.prefs.GestureProfiles
@@ -64,17 +65,19 @@ private class CalibrationCapture {
     var frame by mutableIntStateOf(0)
     var touching by mutableStateOf(false)
     var tooShort by mutableStateOf(false)
-    var stylus = false
+    var wrongTool by mutableStateOf(false)
+    val tool = CalibrationTool()
 
     fun onTouch(event: MotionEvent, onPhaseDone: () -> Unit) {
         if (phase > 1) return
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                wrongTool = !tool.accept(phase, MotionEventConverter.toPointerTool(event, 0))
+                if (wrongTool) return
                 buffers[phase].clear()
                 path.reset()
                 path.moveTo(event.x, event.y)
                 append(event)
-                stylus = batch.count > 0 && buffers[phase].floats[2] >= 0f
                 tooShort = false
                 touching = true
                 contact++
@@ -115,6 +118,7 @@ private class CalibrationCapture {
         buffers.forEach { it.clear() }
         path.reset()
         tooShort = false
+        wrongTool = false
         phase = 0
     }
 }
@@ -156,7 +160,7 @@ internal fun CalibrationDialog(
         }
     }
 
-    val target = if (capture.stylus) profiles.activeForStylus else profiles.activeForFinger
+    val target = if (capture.tool.isStylus) profiles.activeForStylus else profiles.activeForFinger
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             color = EsquisseColors.StudioInk,
@@ -175,6 +179,9 @@ internal fun CalibrationDialog(
                     Text(instruction, color = ink, fontSize = 14.sp)
                     if (capture.tooShort) {
                         Text(stringResource(R.string.calib_too_short), color = EsquisseColors.StudioDanger, fontSize = 12.sp)
+                    }
+                    if (capture.wrongTool) {
+                        Text(stringResource(R.string.calib_same_tool), color = EsquisseColors.StudioDanger, fontSize = 12.sp)
                     }
                     val muted = EsquisseColors.StudioBorder
                     Canvas(
@@ -231,7 +238,7 @@ private fun CalibrationSummary(measure: CalibrationMeasure, residualDp: Float, p
             R.string.calib_smoothing_fmt,
             measure.stabilizationPct?.let { stringResource(R.string.settings_stabilization_fmt, it) } ?: unmeasured,
         ),
-        measure.pressureBounds?.let { (lo, hi) ->
+        measure.effectivePressureBounds?.let { (lo, hi) ->
             stringResource(R.string.calib_pressure_fmt, "%.2f".format(lo), "%.2f".format(hi))
         },
         measure.simSpeed?.let { (min, range) ->

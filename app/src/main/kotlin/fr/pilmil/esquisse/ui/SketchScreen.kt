@@ -671,6 +671,7 @@ private fun SketchScreenContent(
     canvasView.allowUndoRedoGestures = !isFreeSketch
     canvasView.allowQuickPinchReset = preferences.quickPinchReset
     if (!strokeTool[1]) canvasView.pressureCurve = preferences.pressureCurve
+    canvasView.gestureProfiles = preferences.gestureProfiles
 
     // Écriture regroupée : 500 ms après la dernière transformation (et à ON_STOP / sortie).
     LaunchedEffect(viewSaveTick) {
@@ -686,7 +687,6 @@ private fun SketchScreenContent(
         val e = p.effectiveFor(stylus)
         // Rien à envoyer au moteur quand le profil de l'outil ne diffère pas du réglage en place.
         if (canvasView.pressureCurve != e.pressureCurve) canvasView.pressureCurve = e.pressureCurve
-        controller.setSimSpeed(e.simSpeedMin, e.simSpeedRange)
         if (!controller.hasStabilization(e.stabilizationPct)) {
             controller.setInputOptions(p.stringPullDp, p.quickShape, e.stabilizationPct)
         }

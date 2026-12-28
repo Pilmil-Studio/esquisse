@@ -14,4 +14,5 @@
     <string name="calib_unchanged">変更なし</string>
     <string name="calib_pressure_fmt">筆圧: %1$s – %2$s</string>
     <string name="calib_speed_fmt">速さ: %1$s – %2$s dp/ms</string>
+    <string name="calib_same_tool">2回とも同じ道具を使ってください。</string>
 </resources>
