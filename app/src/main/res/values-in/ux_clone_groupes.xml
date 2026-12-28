@@ -1,10 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="clone_layer_reference">Gambar referensi</string>
-    <string name="clone_reference_layer">Referensi (klon)</string>
-    <string name="clone_hint_reference">Tekan lama gambar referensi untuk memilih sumber.</string>
-    <string name="clone_reference_added">Referensi disalin ke lapisan tersembunyi</string>
-    <string name="clone_reference_missing">Tidak ada gambar referensi. Tambahkan dulu.</string>
     <string name="clone_source_marker">Sumber klon</string>
     <string name="fb_group_locked">Grup dikunci</string>
     <string name="fb_group_unlocked">Kunci grup dibuka</string>

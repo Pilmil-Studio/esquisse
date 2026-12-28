@@ -222,9 +222,6 @@ class EsquisseCanvasView(
     var cloneSource: CloneSourceMode? by mutableStateOf(null)
     var onCloneSourceSet: (rc: Int) -> Unit = {}
 
-    /** Appui long sur la toile alors que la source se choisit dans l'image de référence. */
-    var onCloneNeedsReference: () -> Unit = {}
-
     /** Point de la dernière source acceptée par le moteur, pour son repère. */
     var cloneSourcePoint: Pair<Float, Float>? by mutableStateOf(null)
         private set
@@ -714,7 +711,7 @@ class EsquisseCanvasView(
                 if (c.x < 0f || c.y < 0f || c.x >= engine.canvasWidth || c.y >= engine.canvasHeight) return
                 val clone = cloneSource
                 if (clone != null) {
-                    if (clone.fromReference) post { onCloneNeedsReference() } else placeCloneSource(c.x, c.y, clone)
+                    placeCloneSource(c.x, c.y, clone)
                     return
                 }
                 runOnEngine { e ->

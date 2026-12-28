@@ -11,6 +11,10 @@ object GroupLocks {
     fun isLocked(nodes: List<EngineNode>, locked: Set<Int>, id: Int): Boolean =
         id in locked || LayerListModel.ancestors(nodes, id).any { it.id in locked }
 
+    /** Un trait est refusé : il écrit dans le masque en édition, sinon dans le calque actif. */
+    fun strokeRefused(nodes: List<EngineNode>, locked: Set<Int>, activeId: Int, maskNodeId: Int): Boolean =
+        isLocked(nodes, locked, if (maskNodeId != 0) maskNodeId else activeId)
+
     /** Un groupe parent porte le verrou : celui du nœud ne se règle pas séparément. */
     fun inherited(nodes: List<EngineNode>, locked: Set<Int>, id: Int): Boolean =
         LayerListModel.ancestors(nodes, id).any { it.id in locked }

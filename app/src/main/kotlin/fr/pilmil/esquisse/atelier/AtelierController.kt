@@ -1131,6 +1131,9 @@ class AtelierController(
     val activeLayerLocked: Boolean
         get() = isLocked(activeLayerId) || (maskEditNodeId != 0 && isLocked(maskEditNodeId))
 
+    /** Verrou de la cible d'un trait : le masque en édition, sinon le calque actif. */
+    val strokeLocked: Boolean get() = GroupLocks.strokeRefused(nodes, lockedLayers, activeLayerId, maskEditNodeId)
+
     fun isLocked(id: Int): Boolean = GroupLocks.isLocked(nodes, lockedLayers, id)
 
     /** Refus d'une modification de [id] verrouillé : avertit et renvoie true. */

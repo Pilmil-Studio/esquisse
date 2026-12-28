@@ -736,7 +736,7 @@ private fun SketchScreenContent(
         ArrivalMessages.take()?.let { feedback.show(it, FeedbackKind.SUCCESS) }
     }
     LaunchedEffect(controller) {
-        snapshotFlow { controller.activeLayerLocked || controller.activeLayerProjected }.collect { canvasView.drawBlocked = it }
+        snapshotFlow { controller.strokeLocked || controller.activeLayerProjected }.collect { canvasView.drawBlocked = it }
     }
     canvasView.onDrawBlocked = { controller.refuseIfLocked() }
     canvasView.onStrokeRefused = { controller.reportError(EsquisseConstants.ES_ERR_UNSUPPORTED) }
@@ -2448,7 +2448,6 @@ private fun SketchScreenContent(
             isEraserSelectedState = isEraserSelectedState,
             callbacks = callbacks,
             haptic = haptic,
-            studio = controller.studio,
         )
 
         // Interface normale (masquée pendant le mode Croquis libre et le plein écran)

@@ -21,6 +21,15 @@ class GroupLocksTest {
     }
 
     @Test
+    fun strokesFollowTheMaskBeingEdited() {
+        // Calque 4 verrouillé et actif, masque du groupe 10 (libre) en édition : le trait va dans le masque.
+        assertFalse(GroupLocks.strokeRefused(tree, setOf(4), 4, 10))
+        assertTrue(GroupLocks.strokeRefused(tree, setOf(10), 4, 10))
+        assertTrue(GroupLocks.strokeRefused(tree, setOf(4), 4, 0))
+        assertFalse(GroupLocks.strokeRefused(tree, setOf(10), 4, 0))
+    }
+
+    @Test
     fun childLockIsKeptApartFromTheGroupLock() {
         assertTrue(GroupLocks.inherited(tree, setOf(10), 3))
         assertFalse(GroupLocks.inherited(tree, setOf(3), 3))

@@ -1,10 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="clone_layer_reference">Image de référence</string>
-    <string name="clone_reference_layer">Référence (clonage)</string>
-    <string name="clone_hint_reference">Appui long dans l’image de référence pour choisir la source.</string>
-    <string name="clone_reference_added">Référence copiée dans un calque masqué</string>
-    <string name="clone_reference_missing">Aucune image de référence. Ajoutez-en une.</string>
     <string name="clone_source_marker">Source du clonage</string>
     <string name="fb_group_locked">Groupe verrouillé</string>
     <string name="fb_group_unlocked">Groupe déverrouillé</string>

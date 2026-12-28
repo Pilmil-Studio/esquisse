@@ -257,7 +257,6 @@ internal fun BoxScope.SketchReferenceWindow(
     isEraserSelectedState: MutableState<Boolean>,
     callbacks: SketchCallbacks,
     haptic: HapticFeedback,
-    studio: fr.pilmil.esquisse.atelier.StudioOps,
 ) {
     var referenceState by referenceStateState
     val referenceBitmap by referenceBitmapState
@@ -280,13 +279,7 @@ internal fun BoxScope.SketchReferenceWindow(
                 referenceState = s
                 persistReference(s)
             },
-            cloneSource = studio.cloneSourceInReference(),
-            onCloneSourceMove = { x, y -> studio.pickCloneFromReference(x, y) },
-            onColorPicked = picked@{ x, y, fallback ->
-                if (studio.pickCloneFromReference(x, y)) {
-                    haptic.pulseClick()
-                    return@picked
-                }
+            onColorPicked = { x, y, fallback ->
                 val dir = feuillet.dir
                 val revision = referenceRevision
                 scope.launch {

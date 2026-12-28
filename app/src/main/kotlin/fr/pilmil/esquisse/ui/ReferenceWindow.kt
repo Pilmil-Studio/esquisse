@@ -91,8 +91,6 @@ internal fun ReferenceOverlay(
     onCommit: (ReferenceState) -> Unit,
     onColorPicked: (Float, Float, Int) -> Unit,
     onClose: () -> Unit,
-    cloneSource: Offset? = null,
-    onCloneSourceMove: (Float, Float) -> Unit = { _, _ -> },
 ) {
     if (screenW <= 0f || screenH <= 0f) return
     val density = LocalDensity.current
@@ -270,7 +268,6 @@ internal fun ReferenceOverlay(
                         filterQuality = FilterQuality.Low,
                     )
                 }
-                CloneReferenceMarker(cloneSource, wPx, imageHPx, imgW, imgH, live, onCloneSourceMove)
                 // Poignée d'angle : redimensionne (20 à 70 % de la largeur de l'écran).
                 val resizeCd = stringResource(R.string.reference_resize)
                 Box(
