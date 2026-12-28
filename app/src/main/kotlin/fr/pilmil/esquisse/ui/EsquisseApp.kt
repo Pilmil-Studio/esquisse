@@ -112,6 +112,7 @@ fun EsquisseApp(
             return@LaunchedEffect
         }
 
+        var demoCarnetId: String? = null
         val initialData = withContext(Dispatchers.IO) {
             val existing = repository.listCarnets()
             if (launchNewSketch) {
@@ -124,38 +125,17 @@ fun EsquisseApp(
                 )!!
                 Triple(repository.listCarnets(), sheet, AppRoute.CANVAS)
             } else if (!prefs.onboardingCompleted) {
-                val demo = if (existing.isEmpty()) {
-                    runCatching {
-                        fr.pilmil.esquisse.export.DemoFeuilletCreator.ensureDemoIfLibraryEmpty(
-                            repository = repository,
-                            writer = fr.pilmil.esquisse.export.HeadlessDemoWriter(memoryBudget.totalCeilingBytes),
-                            carnetTitle = context.getString(R.string.demo_carnet_title),
-                            feuilletTitle = context.getString(R.string.demo_feuillet_title),
-                            layerColorsName = context.getString(R.string.demo_layer_colors),
-                            layerSketchName = context.getString(R.string.demo_layer_sketch),
-                            layerInkName = context.getString(R.string.demo_layer_ink),
-                            widthPx = defaultPortraitSize.first,
-                            heightPx = defaultPortraitSize.second,
-                        )
-                    }.getOrNull()
-                } else {
-                    null
+                val first = repository.ensureInitialFeuillet(
+                    defaultCarnetTitle = if (existing.isEmpty()) context.getString(R.string.demo_carnet_title) else defaultCarnetName,
+                    defaultFeuilletTitle = defaultFeuilletName,
+                    widthPx = defaultPortraitSize.first,
+                    heightPx = defaultPortraitSize.second,
+                )
+                if (existing.isEmpty()) {
+                    // L'accueil fait dessiner sur cette feuille vierge ; l'exemple la rejoint dans la galerie.
+                    repository.setActiveFeuillet(first.carnetId, first.meta.id)
+                    demoCarnetId = first.carnetId
                 }
-                // L'accueil fait dessiner sur une feuille vierge en mode Carnet : l'exemple reste intact dans la galerie.
-                val first = demo?.let {
-                    repository.createFeuillet(
-                        carnetId = it.carnetId,
-                        title = defaultFeuilletName,
-                        widthPx = defaultPortraitSize.first,
-                        heightPx = defaultPortraitSize.second,
-                    )
-                }?.also { repository.setActiveFeuillet(it.carnetId, it.meta.id) }
-                    ?: repository.ensureInitialFeuillet(
-                        defaultCarnetTitle = defaultCarnetName,
-                        defaultFeuilletTitle = defaultFeuilletName,
-                        widthPx = defaultPortraitSize.first,
-                        heightPx = defaultPortraitSize.second,
-                    )
                 Triple(repository.listCarnets(), first, AppRoute.WELCOME)
             } else {
                 // Démarrage à froid : toujours l'accueil (galerie). Reprendre la dernière feuille
@@ -192,6 +172,26 @@ fun EsquisseApp(
             )
         }
         route = initialData.third
+        demoCarnetId?.let { carnetId ->
+            scope.launch {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        fr.pilmil.esquisse.export.DemoFeuilletCreator.addDemo(
+                            repository = repository,
+                            writer = fr.pilmil.esquisse.export.HeadlessDemoWriter(),
+                            carnetId = carnetId,
+                            feuilletTitle = context.getString(R.string.demo_feuillet_title),
+                            layerColorsName = context.getString(R.string.demo_layer_colors),
+                            layerSketchName = context.getString(R.string.demo_layer_sketch),
+                            layerInkName = context.getString(R.string.demo_layer_ink),
+                            widthPx = defaultPortraitSize.first,
+                            heightPx = defaultPortraitSize.second,
+                        )
+                    }
+                }
+                reloadLibrary()
+            }
+        }
     }
 
     LaunchedEffect(externalImageUri, route) {

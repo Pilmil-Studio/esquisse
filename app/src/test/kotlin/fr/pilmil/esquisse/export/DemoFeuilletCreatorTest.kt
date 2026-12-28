@@ -18,18 +18,20 @@ class DemoFeuilletCreatorTest {
     val tempFolder = TemporaryFolder()
 
     @Test
-    fun createsThreeLayerDemoOnlyWhenLibraryIsEmpty() {
+    fun addsThreeLayerDemoBesideTheBlankSheet() {
         val repo = LibraryRepository(tempFolder.newFolder("lib"))
+        val blank = repo.ensureInitialFeuillet()
+        repo.setActiveFeuillet(blank.carnetId, blank.meta.id)
         var recordedLayers: List<DemoLayerSpec> = emptyList()
         val writer = DemoDocumentWriter { dir, _, _, layers ->
             recordedLayers = layers
             File(dir, "state.bin").writeText("document fabriqué")
         }
 
-        val demo = DemoFeuilletCreator.ensureDemoIfLibraryEmpty(
+        val demo = DemoFeuilletCreator.addDemo(
             repository = repo,
             writer = writer,
-            carnetTitle = "Découverte",
+            carnetId = blank.carnetId,
             feuilletTitle = "Exemple",
             layerColorsName = "Couleurs",
             layerSketchName = "Croquis",
@@ -43,29 +45,20 @@ class DemoFeuilletCreatorTest {
         assertEquals(0.6f, recordedLayers[1].opacity, 0.001f)
         assertEquals("Encrage", recordedLayers[2].name)
         assertEquals(WorkspaceMode.ATELIER, demo!!.meta.workspaceMode)
-
-        // Ne doit jamais écraser ni ajouter si un carnet existe déjà.
-        val second = DemoFeuilletCreator.ensureDemoIfLibraryEmpty(
-            repository = repo,
-            writer = writer,
-            carnetTitle = "Découverte",
-            feuilletTitle = "Exemple 2",
-            layerColorsName = "Couleurs",
-            layerSketchName = "Croquis",
-            layerInkName = "Encrage",
-        )
-        assertNull(second)
-        assertEquals(1, repo.listCarnets().size)
+        // La feuille vierge reste celle que le carnet rouvre.
+        assertEquals(setOf(blank.meta.id, demo.meta.id), repo.listFeuillets(blank.carnetId).map { it.meta.id }.toSet())
+        assertEquals(blank.meta.id, repo.activeFeuillet(blank.carnetId)?.meta?.id)
     }
 
     @Test
     fun failedDemoLeavesNoEmptySheet() {
         val repo = LibraryRepository(tempFolder.newFolder("lib"))
+        val blank = repo.ensureInitialFeuillet()
         val failure = runCatching {
-            DemoFeuilletCreator.ensureDemoIfLibraryEmpty(
+            DemoFeuilletCreator.addDemo(
                 repository = repo,
                 writer = { _, _, _, _ -> throw IOException("disque plein") },
-                carnetTitle = "Découverte",
+                carnetId = blank.carnetId,
                 feuilletTitle = "Exemple",
                 layerColorsName = "Couleurs",
                 layerSketchName = "Croquis",
@@ -74,6 +67,6 @@ class DemoFeuilletCreatorTest {
         }
 
         assertTrue(failure.isFailure)
-        assertTrue(repo.listCarnets().single().feuillets.isEmpty())
+        assertEquals(listOf(blank.meta.id), repo.listCarnets().single().feuillets.map { it.meta.id })
     }
 }

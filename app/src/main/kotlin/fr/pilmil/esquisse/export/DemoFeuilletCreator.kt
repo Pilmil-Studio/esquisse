@@ -10,6 +10,7 @@ import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.engine.EsquisseEngine
 import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.library.LibraryRepository
+import fr.pilmil.esquisse.library.PdfImportMemory
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -27,17 +28,17 @@ fun interface DemoDocumentWriter {
 }
 
 /**
- * Crée un feuillet d'exemple à 3 calques (Couleurs, Croquis, Encrage) lors du premier lancement
- * si la bibliothèque est vide, sans jamais écraser des carnets existants.
+ * Crée un feuillet d'exemple à 3 calques (Couleurs, Croquis, Encrage) lors du premier lancement,
+ * à côté de la feuille vierge du premier carnet. Trop long pour retenir l'accueil : à appeler en arrière-plan.
  */
 object DemoFeuilletCreator {
     const val DEFAULT_WIDTH_PX = 1200
     const val DEFAULT_HEIGHT_PX = 1600
 
-    fun ensureDemoIfLibraryEmpty(
+    fun addDemo(
         repository: LibraryRepository,
         writer: DemoDocumentWriter,
-        carnetTitle: String,
+        carnetId: String,
         feuilletTitle: String,
         layerColorsName: String,
         layerSketchName: String,
@@ -45,10 +46,8 @@ object DemoFeuilletCreator {
         widthPx: Int = DEFAULT_WIDTH_PX,
         heightPx: Int = DEFAULT_HEIGHT_PX,
     ): FeuilletEntry? {
-        if (repository.listCarnets().isNotEmpty()) return null
-        val carnet = repository.createCarnet(carnetTitle)
         // Brouillon masqué : un échec ou un arrêt brutal ne laisse pas d'exemple vide dans la galerie.
-        val draft = repository.prepareImportedPage(carnet.meta.id, feuilletTitle, widthPx, heightPx) ?: return null
+        val draft = repository.prepareImportedPage(carnetId, feuilletTitle, widthPx, heightPx) ?: return null
 
         val specs = listOf(
             DemoLayerSpec(name = layerColorsName, opacity = 1f),
@@ -70,7 +69,7 @@ object DemoFeuilletCreator {
 
 /** Implémentation headless via [EsquisseEngine] : 3 calques en pixels, sous le calque vide que le moteur crée à l'ouverture. */
 class HeadlessDemoWriter(
-    private val engineBudgetBytes: Long,
+    private val engineBudgetBytes: Long = PdfImportMemory.PAGE_ENGINE_BUDGET_BYTES,
 ) : DemoDocumentWriter {
     override fun write(dir: File, widthPx: Int, heightPx: Int, layers: List<DemoLayerSpec>) {
         val w = widthPx.coerceAtLeast(1)
