@@ -1,6 +1,7 @@
 #pragma once
 
 #include "doc/doc_types.hpp"
+#include "doc/provenance_chain.hpp"
 #include "tiles/ColdStorage.hpp"
 #include "vector/VectorTypes.hpp"
 
@@ -268,6 +269,8 @@ struct DocState {
     float clone_offset_x = 0.0f;
     float clone_offset_y = 0.0f;
     std::uint32_t next_layer_id = 0;   // 0 = pas de valeur persistée
+    // Version 8 : chaîne du journal au moment du checkpoint. Inactive pour un document antérieur (PROVENANCE_LEGACY_UNCHAINED).
+    ProvenanceChain provenance;
     // Diagnostic (non persisté, hors comparaison) : nœuds réparés à la lecture d'un arbre invalide.
     std::uint32_t tree_repairs = 0;
 
@@ -287,7 +290,8 @@ struct DocState {
                                       clone_offset_set == other.clone_offset_set &&
                                       (!clone_offset_set || (clone_offset_x == other.clone_offset_x &&
                                                              clone_offset_y == other.clone_offset_y)))) &&
-               next_layer_id == other.next_layer_id;
+               next_layer_id == other.next_layer_id &&
+               provenance == other.provenance;
     }
     bool operator!=(const DocState& other) const { return !(*this == other); }
 };
@@ -302,10 +306,16 @@ inline constexpr std::uint8_t kDocStateVersionWithExtended = 5;
 inline constexpr std::uint8_t kDocStateVersionWithAdjustFull = 6;
 // Version 7 (évolution 21) : calques vectoriels (écrite uniquement si un calque vectoriel est présent).
 inline constexpr std::uint8_t kDocStateVersionWithVector = 7;
-inline constexpr std::uint8_t kDocStateVersionWithRasterAffine = 8;
-inline constexpr std::uint8_t kDocStateVersionWithRasterLinks = 9;
-inline constexpr std::uint8_t kDocStateVersionWithFlatIndices = 10;
-inline constexpr std::uint8_t kDocStateVersionWithSheetLinks = 11;
+// Version 8 : tout le contenu de la version 7, puis le bloc de provenance (longueur:u32, octets). Écrite seulement si
+// `provenance.active` ; les versions 1 à 7 restent lues et réécrites telles quelles.
+inline constexpr std::uint8_t kDocStateVersionWithProvenance = 8;
+inline constexpr std::size_t kMaxProvenanceBlockBytes = 64u * 1024u;
+// Versions 9 à 12 (atelier avancé) : contenu de la version 8, bloc de provenance compris (longueur 0 sans chaîne),
+// plus les champs de calque désignés par leur nom.
+inline constexpr std::uint8_t kDocStateVersionWithRasterAffine = 9;
+inline constexpr std::uint8_t kDocStateVersionWithRasterLinks = 10;
+inline constexpr std::uint8_t kDocStateVersionWithFlatIndices = 11;
+inline constexpr std::uint8_t kDocStateVersionWithSheetLinks = 12;
 inline constexpr std::size_t kMaxPersistedWetTiles = 512;
 inline constexpr const char* kStateFileName = "state.bin";
 inline constexpr const char* kStateTmpFileName = "state.tmp";

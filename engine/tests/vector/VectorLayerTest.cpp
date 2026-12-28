@@ -109,18 +109,18 @@ TEST(VectorLayerTest, CreateDrawEditEraseUndoRedoAndReopen) {
     ASSERT_EQ(es_undo(e), 1);
     EXPECT_EQ(es_vector_path_count(e, vecId), 1);
 
-    // Checkpoint + réouverture (state.bin v7).
+    // Checkpoint + réouverture (state.bin v8 avec provenance active, contenu vectoriel v7 conservé).
     ASSERT_EQ(es_doc_checkpoint(e), ES_OK);
     ASSERT_EQ(es_doc_close(e), ES_OK);
     es_engine_destroy(e);
 
-    // Vérifier octet de version == 7 dans state.bin.
+    // Vérifier octet de version == 8 dans state.bin (ou 7 sans chaîne de provenance).
     {
         std::ifstream sf(dir / "state.bin", std::ios::binary);
         ASSERT_TRUE(sf.is_open());
         char ver = 0;
         sf.read(&ver, 1);
-        EXPECT_EQ(static_cast<unsigned char>(ver), 7u);
+        EXPECT_EQ(static_cast<unsigned char>(ver), 8u);
     }
 
     esquisse::CpuRenderBackend cpu2;
@@ -145,7 +145,7 @@ TEST(VectorLayerTest, CreateDrawEditEraseUndoRedoAndReopen) {
     std::filesystem::remove_all(dir);
 }
 
-TEST(VectorLayerTest, PixelOnlyDocumentKeepsStateVersionBelowSeven) {
+TEST(VectorLayerTest, PixelOnlyDocumentNeverWritesVectorStateVersion) {
     const auto dir = makeTempDir("pixel_ver");
     es_config cfg{16u * 1024u * 1024u, 256u, 256u, 1.0f};
     esquisse::CpuRenderBackend cpu;
@@ -161,7 +161,8 @@ TEST(VectorLayerTest, PixelOnlyDocumentKeepsStateVersionBelowSeven) {
     ASSERT_TRUE(sf.is_open());
     unsigned char ver = 0;
     sf.read(reinterpret_cast<char*>(&ver), 1);
-    EXPECT_LE(ver, 6u);
+    EXPECT_NE(ver, 7u);   // 8 avec une chaîne de provenance (tout nouveau document), 6 au plus sans
+    EXPECT_EQ(ver, 8u);
     std::filesystem::remove_all(dir);
 }
 

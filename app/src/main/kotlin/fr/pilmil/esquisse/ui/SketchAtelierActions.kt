@@ -38,6 +38,7 @@ internal fun rememberSketchAtelierActions(
     isEraserSelectedState: MutableState<Boolean>,
     freeSketchRemainingSecState: MutableState<Int?>,
     openInnovations: () -> Unit,
+    proof: ProvenanceLaunchersState,
 ): AtelierActions {
     var activePopover by activePopoverState
     var fillActive by fillActiveState
@@ -101,6 +102,7 @@ internal fun rememberSketchAtelierActions(
             activePopover = ActivePopover.NONE
             journalSaver.launch(JournalArchiveFormat.fileName(feuillet.meta.title, System.currentTimeMillis()))
         },
+        proof = proof,
         onToggleHistory = {
             historyOpen = !historyOpen
             if (historyOpen) animController.close()

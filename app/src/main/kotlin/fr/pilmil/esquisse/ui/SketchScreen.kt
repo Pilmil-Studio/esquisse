@@ -248,6 +248,8 @@ data class SketchCallbacks(
     val onQuickMenuTipChange: (Boolean) -> Unit = {},
     val onSliderDockChange: (encoded: String, handedness: Handedness?) -> Unit = { _, _ -> },
     val onQuickGestureChange: (QuickGesture, QuickMenuAction?) -> Unit = { _, _ -> },
+    val onOpenArtistIdentity: () -> Unit = {},
+    val onOpenVerifyArtwork: () -> Unit = {},
     val onColorDropToleranceChange: (Float) -> Unit = {},
     val onShowHoverCursorChange: (Boolean) -> Unit = {},
     val onSizePresetsChange: (List<Float>) -> Unit = {},
@@ -1051,6 +1053,10 @@ private fun SketchScreenContent(
         }
     }
 
+    val provenanceLaunchers = rememberProvenanceExportLaunchers(controller, feuillet.meta.title) {
+        activePopover = ActivePopover.NONE
+    }
+
     val atelierActions = rememberSketchAtelierActions(
         controller = controller,
         scope = scope,
@@ -1069,6 +1075,7 @@ private fun SketchScreenContent(
         isEraserSelectedState = isEraserSelectedState,
         freeSketchRemainingSecState = freeSketchRemainingSecState,
         openInnovations = { innovations.open(selectedColor, canvasView) },
+        proof = provenanceLaunchers,
     )
 
     val isStartedState = remember { mutableStateOf(false) }
@@ -2007,6 +2014,14 @@ private fun SketchScreenContent(
                         onShowAbout = {
                             activePopover = ActivePopover.NONE
                             showAboutDialog = true
+                        },
+                        onShowArtistIdentity = {
+                            activePopover = ActivePopover.NONE
+                            callbacks.onOpenArtistIdentity()
+                        },
+                        onShowVerifyArtwork = {
+                            activePopover = ActivePopover.NONE
+                            callbacks.onOpenVerifyArtwork()
                         },
                     )
                 }

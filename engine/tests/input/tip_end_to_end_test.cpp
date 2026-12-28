@@ -340,16 +340,24 @@ TEST(TipEndToEnd, RegularityAndLagWithDisplayResampler) {
 
 namespace {
 
-std::vector<std::uint8_t> readJournalBytes(const std::string& dirPath) {
+// Journal hors identité du document et horloge murale, qui changent à chaque exécution : tout ce qui dessine est comparé.
+std::vector<std::uint8_t> readJournalBytes(const std::string& dir) {
     std::vector<std::uint8_t> out;
-    for (const auto& entry : std::filesystem::directory_iterator(dirPath)) {
-        const std::string name = entry.path().filename().string();
-        if (name.find("journal") != std::string::npos && entry.is_regular_file()) {
-            std::ifstream f(entry.path(), std::ios::binary);
-            std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-            out.insert(out.end(), bytes.begin(), bytes.end());
+    JournalReader::forEach(dir + "/journal.bin", [&](const JournalRecord& rec) {
+        if (rec.type == RecordType::PROVENANCE_GENESIS || rec.type == RecordType::PROVENANCE_SESSION) {
+            return;
         }
-    }
+        std::vector<std::uint8_t> payload = rec.payload;
+        if (rec.type == RecordType::STROKE_END) {
+            StrokeEndPayload end;
+            EXPECT_TRUE(decodeStrokeEnd(rec.payload, end));
+            end.monoDurationMs = 0;
+            end.interStrokePauseMs = 0;
+            payload = encodeStrokeEnd(end);
+        }
+        out.push_back(static_cast<std::uint8_t>(rec.type));
+        out.insert(out.end(), payload.begin(), payload.end());
+    });
     return out;
 }
 

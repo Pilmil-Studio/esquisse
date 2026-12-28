@@ -232,6 +232,8 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
             return layer.has_raster_affine;
         })) {
         version = kDocStateVersionWithRasterAffine;
+    } else if (state.provenance.active) {
+        version = kDocStateVersionWithProvenance;
     } else if (usesVectorVersion(state)) {
         version = kDocStateVersionWithVector;
     } else if (needsAdjustFullVersion(state)) {
@@ -399,7 +401,7 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
         const bool hasWetTimestamps = std::any_of(state.wet_tiles.begin(),
                                                   state.wet_tiles.begin() + static_cast<std::ptrdiff_t>(wetCount),
                                                   [](const WetTileEntry& w) { return w.has_timestamp; });
-        if (hasTextMetas || hasWetTimestamps) {
+        if (hasTextMetas || hasWetTimestamps || version >= kDocStateVersionWithProvenance) {
             const std::uint8_t tailFlags = (hasTextMetas ? 1u : 0u) | (hasWetTimestamps ? 2u : 0u);
             detail::appendU8(buf, tailFlags);
             if (hasTextMetas) {
@@ -444,6 +446,13 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
                 }
             }
         }
+    }
+
+    if (version >= kDocStateVersionWithProvenance) {
+        std::vector<std::uint8_t> block;
+        if (state.provenance.active) state.provenance.serialize(block);
+        detail::appendU32Le(buf, static_cast<std::uint32_t>(block.size()));
+        buf.insert(buf.end(), block.begin(), block.end());
     }
 
     const std::uint32_t crc = crc32(buf.data(), buf.size());
@@ -778,9 +787,11 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
         if (!cursor.readU32Le(parsed.next_layer_id)) {
             return DocStatus::Corrupted;
         }
-        if (cursor.remaining() > 0) {
+        // En version 6/7, la fin n'existe que si elle sert ; en version 8, ses drapeaux sont toujours écrits.
+        const bool withProvenance = version >= kDocStateVersionWithProvenance;
+        if (withProvenance || cursor.remaining() > 0) {
             std::uint8_t tailFlags = 0;
-            if (!cursor.readU8(tailFlags) || tailFlags == 0u || (tailFlags & ~0x03u) != 0u) {
+            if (!cursor.readU8(tailFlags) || (tailFlags == 0u && !withProvenance) || (tailFlags & ~0x03u) != 0u) {
                 return DocStatus::Corrupted;
             }
             if ((tailFlags & 1u) != 0u) {
@@ -841,6 +852,20 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
                     }
                 }
             }
+        }
+    }
+
+    if (version >= kDocStateVersionWithProvenance) {
+        std::uint32_t blockLen = 0;
+        if (!cursor.readU32Le(blockLen) || blockLen > kMaxProvenanceBlockBytes || cursor.remaining() < blockLen) {
+            return DocStatus::Corrupted;
+        }
+        std::vector<std::uint8_t> block(blockLen);
+        // Un bloc vide n'existe qu'au-delà de la version 8 : dessin sans chaîne portant un champ de l'atelier.
+        const bool noChain = blockLen == 0 && version > kDocStateVersionWithProvenance;
+        if (!cursor.readBytes(block.data(), block.size()) ||
+            (!noChain && !parsed.provenance.deserialize(block.data(), block.size()))) {
+            return DocStatus::Corrupted;
         }
     }
 
