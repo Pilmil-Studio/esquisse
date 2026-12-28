@@ -19,7 +19,7 @@ enum PilmilContainer {
     private static let magic = Array("PILMIL".utf8)
     private static let header = 6 + 1 + 16 + 4 + 12
 
-    static func seal(_ payload: Data, passphrase: String, iterations: UInt32 = iterations) throws -> Data {
+    static func seal(_ payload: Data, passphrase: String, iterations: UInt32 = PilmilContainer.iterations) throws -> Data {
         let salt = randomBytes(16)
         let key = try deriveKey(passphrase, salt: salt, iterations: iterations)
         let nonce = AES.GCM.Nonce()
