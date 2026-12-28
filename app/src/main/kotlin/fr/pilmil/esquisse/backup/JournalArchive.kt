@@ -195,7 +195,12 @@ object JournalScanner {
     private const val TYPE_LAYER_OP = 7
     private const val TYPE_FILL = 8
     private const val TYPE_IMPORT = 9
-    private const val TYPE_MAX = 10 // TRANSFORM
+    private const val TYPE_TRANSFORM = 10
+    private const val TYPE_LIQUIFY = 21
+    private const val TYPE_VECTOR_OP = 27
+    private const val TYPE_PROVENANCE_GENESIS = 28
+    private const val TYPE_PROVENANCE_SESSION = 29
+    private const val TYPE_MAX = TYPE_PROVENANCE_SESSION
 
     @Throws(IOException::class)
     fun scan(file: File): JournalScan = FileInputStream(file).use { scan(it, file.length()) }
@@ -240,6 +245,11 @@ object JournalScanner {
                     inStroke = false
                     steps++
                 }
+                // Comme `isCompletedStepRecord` du moteur : 22 à 26 ne terminent pas d'étape.
+                in TYPE_TRANSFORM..TYPE_LIQUIFY, TYPE_VECTOR_OP -> {
+                    inStroke = false
+                    steps++
+                }
                 TYPE_IMPORT -> {
                     inStroke = false
                     steps++
@@ -247,6 +257,9 @@ object JournalScanner {
                     if (assets.size > JournalArchiveFormat.MAX_ENTRIES) {
                         throw JournalArchiveException(JournalArchiveException.Reason.TOO_LARGE, "Trop d'images importées")
                     }
+                }
+                TYPE_PROVENANCE_GENESIS, TYPE_PROVENANCE_SESSION -> {
+                    // No-op graphiques : n'interrompent pas inStroke et ne comptent pas comme étapes.
                 }
             }
             offset += 8L + len

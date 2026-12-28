@@ -184,6 +184,8 @@ fun GalleryScreen(
     onImportPdf: PdfImporter? = null,
     /** Ce que l'appareil permet, tenu à jour pendant la première session. */
     capabilities: AtelierCapabilities? = null,
+    onOpenArtistIdentity: () -> Unit = {},
+    onOpenVerifyArtwork: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val window = LocalConfiguration.current
@@ -495,6 +497,20 @@ fun GalleryScreen(
                                 onClick = {
                                     showImportMenu = false
                                     openJournalLauncher.launch(arrayOf("*/*"))
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.prov_menu_artist_signature), color = EsquisseColors.StationeryInk) },
+                                onClick = {
+                                    showImportMenu = false
+                                    onOpenArtistIdentity()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.prov_menu_verify_artwork), color = EsquisseColors.StationeryInk) },
+                                onClick = {
+                                    showImportMenu = false
+                                    onOpenVerifyArtwork()
                                 },
                             )
                         }

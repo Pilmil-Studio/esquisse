@@ -145,6 +145,8 @@ class AtelierActions(
     val onOpenTextTool: () -> Unit = {},
     /** PDF de ce feuillet seul (le PDF du carnet entier reste à côté, et dans le menu du carnet de la galerie). */
     val onExportSheetPdf: () -> Unit = {},
+    /** Exports de preuve d'authenticité ; chacun referme le popover. */
+    val proof: ProvenanceLaunchersState? = null,
     /** Ouvre le panneau des innovations Atelier (rétroviseur, menu radial, étude chronométrée, palette). */
     val onOpenInnovations: () -> Unit = {},
     /** Importe un fichier SVG comme nouveau calque vectoriel dans ce feuillet. */
@@ -2529,6 +2531,11 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
 
     HorizontalDivider(color = EsquisseColors.StudioBorder)
     SectionTitle(stringResource(R.string.files_export))
+    var includeProof by rememberSaveable { mutableStateOf(false) }
+    var embedXmp by rememberSaveable { mutableStateOf(false) }
+    var hardwareAttestation by rememberSaveable { mutableStateOf(false) }
+    var includeJournal by rememberSaveable { mutableStateOf(true) }
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2547,7 +2554,16 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
             modifier = Modifier.widthIn(min = 48.dp, max = 84.dp),
         )
         AtelierChip(stringResource(R.string.export_png), false, modifier = Modifier.weight(1f)) {
-            controller.export(ExportFormat.PNG)
+            if (includeProof) {
+                controller.exportWithProvenance(
+                    format = ExportFormat.PNG,
+                    withPaper = true,
+                    embedXmp = embedXmp,
+                    hardwareAttestation = hardwareAttestation,
+                )
+            } else {
+                controller.export(ExportFormat.PNG)
+            }
         }
         AtelierChip(stringResource(R.string.export_jpg), false, modifier = Modifier.weight(1f)) {
             controller.export(ExportFormat.JPG)
@@ -2571,12 +2587,83 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
             modifier = Modifier.widthIn(min = 48.dp, max = 84.dp),
         )
         AtelierChip(stringResource(R.string.export_ora), false, modifier = Modifier.weight(1f)) {
-            controller.export(ExportFormat.ORA)
+            if (includeProof) {
+                controller.exportWithProvenance(
+                    format = ExportFormat.ORA,
+                    withPaper = true,
+                    embedXmp = false,
+                    hardwareAttestation = hardwareAttestation,
+                )
+            } else {
+                controller.export(ExportFormat.ORA)
+            }
         }
         AtelierChip(stringResource(R.string.export_psd), false, modifier = Modifier.weight(1f)) {
             controller.export(ExportFormat.PSD)
         }
     }
+
+    HorizontalDivider(color = EsquisseColors.StudioBorder)
+    SectionTitle(stringResource(R.string.prov_export_section_title))
+    SwitchRow(
+        label = stringResource(R.string.prov_include_proof_switch),
+        checked = includeProof,
+        onChange = { includeProof = it },
+    )
+    Text(
+        text = stringResource(R.string.prov_include_proof_note),
+        color = EsquisseColors.StudioMutedLight,
+        fontSize = 11.sp,
+    )
+    if (includeProof) {
+        SwitchRow(
+            label = stringResource(R.string.prov_embed_xmp_switch),
+            checked = embedXmp,
+            onChange = { embedXmp = it },
+        )
+        SwitchRow(
+            label = stringResource(R.string.prov_hardware_attestation_switch),
+            checked = hardwareAttestation,
+            onChange = { hardwareAttestation = it },
+        )
+        Text(
+            text = stringResource(R.string.prov_hardware_attestation_note),
+            color = EsquisseColors.StudioMutedLight,
+            fontSize = 11.sp,
+        )
+        SwitchRow(
+            label = stringResource(R.string.prov_include_journal_switch),
+            checked = includeJournal,
+            onChange = { includeJournal = it },
+        )
+        FileActionRow(
+            icon = Icons.Default.Archive,
+            label = stringResource(R.string.prov_action_export_bundle),
+            onClick = { actions.proof?.launchExportBundle?.invoke(includeJournal, hardwareAttestation) },
+        )
+        FileActionRow(
+            icon = Icons.Default.Description,
+            label = stringResource(R.string.prov_action_export_json),
+            onClick = { actions.proof?.launchExportProofJson?.invoke(hardwareAttestation) },
+        )
+        FileActionRow(
+            icon = Icons.Default.Archive,
+            label = stringResource(R.string.prov_action_export_log),
+            onClick = { actions.proof?.launchExportRawJournal?.invoke() },
+        )
+        FileActionRow(
+            icon = Icons.Default.Description,
+            label = stringResource(R.string.prov_action_export_tsq),
+            onClick = { actions.proof?.launchExportTsq?.invoke(hardwareAttestation) },
+        )
+        FileActionRow(
+            icon = Icons.Default.Description,
+            label = stringResource(R.string.prov_action_import_receipt),
+            onClick = { actions.proof?.launchImportReceipt?.invoke() },
+        )
+    }
+
+    HorizontalDivider(color = EsquisseColors.StudioBorder)
     FileActionRow(
         icon = Icons.Default.Layers,
         label = stringResource(R.string.ux_vector_mode_svg),

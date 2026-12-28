@@ -1,9 +1,11 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
+#include "doc/sha256.hpp"
 #include "formats/FormatTypes.hpp"
 
 namespace esquisse::formats {
@@ -71,11 +73,39 @@ struct OraDocument {
     OraPaper paper;
 };
 
+/// Résumé cryptographique et perceptuel calculé lors de l'export OpenRaster.
+struct OraProvenanceDigest {
+    int width = 0;
+    int height = 0;
+    Digest256 canonicalPixelsSha256{};
+    std::uint64_t phash64 = 0;
+    std::uint64_t dhash64 = 0;
+    std::string isccStyleVisualId;
+    Digest256 oraEntriesSha256{};
+};
+
 /// Options d'export OpenRaster.
 struct OraExportOptions {
     /// Compose `mergedimage.png` et la miniature sur le papier (couleur et grain d'Esquisse, comme l'export PNG avec
     /// papier) au lieu d'un fond transparent. Sans effet si `OraPaper::present` est faux.
     bool paperInMergedImage = false;
+    /// Optionnel : appelé avant la fermeture de l'archive ZIP. Si la chaîne retournée est non vide,
+    /// elle est écrite dans l'entrée ZIP `META-INF/esquisse-proof.json`.
+    std::function<std::string(const OraProvenanceDigest&)> provenanceCallback;
+};
+
+/// Résultat d'inspection d'une archive OpenRaster (.ora) avec ou sans preuve embarquée.
+struct OraProvenanceInspection {
+    FormatStatus status;
+    int width = 0;
+    int height = 0;
+    Digest256 canonicalPixelsSha256{};
+    Digest256 oraEntriesSha256{};
+    std::uint64_t phash64 = 0;
+    std::uint64_t dhash64 = 0;
+    std::string isccStyleVisualId;
+    bool hasProof = false;
+    std::string proofJson;
 };
 
 /// Récepteur en flux des calques lors de l'import OpenRaster.
@@ -121,5 +151,13 @@ inline FormatStatus exportOra(const OraDocument& doc,
 /// groupes (voir OraLayerReceiver::maxGroupDepth).
 FormatStatus importOra(ByteSource& source, OraLayerReceiver& receiver,
                        OraDocument* outDoc = nullptr);
+
+/// Inspecte une archive OpenRaster sur disque : contrôle ZIP, entrées triées (`oraEntriesSha256`),
+/// décode `mergedimage.png` (`canonicalPixelsSha256`, `phash64`, `dhash64`) et extrait
+/// `META-INF/esquisse-proof.json` si présent.
+OraProvenanceInspection inspectOraProvenance(const std::string& path);
+
+/// Surcharge flux aléatoire de `inspectOraProvenance`.
+OraProvenanceInspection inspectOraProvenance(ByteSource& source);
 
 } // namespace esquisse::formats

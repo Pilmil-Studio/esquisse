@@ -68,7 +68,9 @@ object CarnetArchivePaths {
         "undo.pack",
     )
     const val ASSETS_DIR: String = "assets"
+    const val PROOF_RECEIPTS_DIR: String = "proof_receipts"
     private val FEUILLET_ID_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
+    private val FORBIDDEN_RECEIPT_EXTENSIONS = setOf("p12", "pfx", "jks", "keystore", "pem", "key")
 
     /**
      * Valide un chemin relatif `<feuillet>/<fichier relatif>` issu d'une archive.
@@ -95,8 +97,13 @@ object CarnetArchivePaths {
 
         return if (segments.size == 2) {
             segments[1] in KNOWN_FEUILLET_FILES
+        } else if (segments[1] == ASSETS_DIR) {
+            true
+        } else if (segments[1] == PROOF_RECEIPTS_DIR) {
+            val ext = last.substringAfterLast('.', "").lowercase()
+            ext !in FORBIDDEN_RECEIPT_EXTENSIONS
         } else {
-            segments[1] == ASSETS_DIR
+            false
         }
     }
 }
@@ -465,15 +472,20 @@ class CarnetBackupVault(
             }
             val assetsDir = File(feuilletDir, CarnetArchivePaths.ASSETS_DIR)
             if (assetsDir.isDirectory) {
-                collectAssetsRecursively(feuilletId, assetsDir, assetsDir, result)
+                collectSubdirRecursively(feuilletId, CarnetArchivePaths.ASSETS_DIR, assetsDir, assetsDir, result)
+            }
+            val receiptsDir = File(feuilletDir, CarnetArchivePaths.PROOF_RECEIPTS_DIR)
+            if (receiptsDir.isDirectory) {
+                collectSubdirRecursively(feuilletId, CarnetArchivePaths.PROOF_RECEIPTS_DIR, receiptsDir, receiptsDir, result)
             }
         }
         return result
     }
 
-    private fun collectAssetsRecursively(
+    private fun collectSubdirRecursively(
         feuilletId: String,
-        assetsRoot: File,
+        subDirName: String,
+        rootDir: File,
         current: File,
         out: MutableList<ArchivedSourceFile>,
     ) {
@@ -481,10 +493,10 @@ class CarnetBackupVault(
         for (child in children) {
             if (child.name.startsWith(".") || child.name.endsWith(".tmp")) continue
             if (child.isDirectory) {
-                collectAssetsRecursively(feuilletId, assetsRoot, child, out)
+                collectSubdirRecursively(feuilletId, subDirName, rootDir, child, out)
             } else if (child.isFile) {
-                val relInsideAssets = child.relativeTo(assetsRoot).invariantSeparatorsPath
-                val rel = "$feuilletId/${CarnetArchivePaths.ASSETS_DIR}/$relInsideAssets"
+                val relInside = child.relativeTo(rootDir).invariantSeparatorsPath
+                val rel = "$feuilletId/$subDirName/$relInside"
                 if (CarnetArchivePaths.isValidRelativePath(rel)) {
                     out.add(ArchivedSourceFile(relativePath = rel, file = child))
                 }

@@ -274,6 +274,8 @@ data class SketchCallbacks(
     val onQuickMenuTipChange: (Boolean) -> Unit = {},
     val onSliderDockChange: (encoded: String, handedness: Handedness?) -> Unit = { _, _ -> },
     val onQuickGestureChange: (QuickGesture, QuickMenuAction?) -> Unit = { _, _ -> },
+    val onOpenArtistIdentity: () -> Unit = {},
+    val onOpenVerifyArtwork: () -> Unit = {},
     val onColorDropToleranceChange: (Float) -> Unit = {},
     val onShowHoverCursorChange: (Boolean) -> Unit = {},
     val onSizePresetsChange: (List<Float>) -> Unit = {},
@@ -1204,6 +1206,10 @@ private fun SketchScreenContent(
         }
     }
 
+    val provenanceLaunchers = rememberProvenanceExportLaunchers(controller, feuillet.meta.title) {
+        activePopover = ActivePopover.NONE
+    }
+
     val atelierActions = AtelierActions(
         onPickPhoto = { extract ->
             pendingPhotoExtract = extract
@@ -1240,6 +1246,7 @@ private fun SketchScreenContent(
             activePopover = ActivePopover.NONE
             journalSaver.launch(JournalArchiveFormat.fileName(feuillet.meta.title, System.currentTimeMillis()))
         },
+        proof = provenanceLaunchers,
         onToggleHistory = {
             historyOpen = !historyOpen
             if (historyOpen) animController.close()
@@ -2272,6 +2279,14 @@ private fun SketchScreenContent(
                         onShowAbout = {
                             activePopover = ActivePopover.NONE
                             showAboutDialog = true
+                        },
+                        onShowArtistIdentity = {
+                            activePopover = ActivePopover.NONE
+                            callbacks.onOpenArtistIdentity()
+                        },
+                        onShowVerifyArtwork = {
+                            activePopover = ActivePopover.NONE
+                            callbacks.onOpenVerifyArtwork()
                         },
                     )
                 }

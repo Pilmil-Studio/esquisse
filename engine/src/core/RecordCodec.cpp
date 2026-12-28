@@ -49,10 +49,12 @@ bool isGroupOp(LayerOpKind op) noexcept {
 
 std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
     std::vector<std::uint8_t> buf;
-    buf.reserve(98);
-    detail::appendU8(buf, in.targetMask        ? kStrokeBeginVersionMask
-                          : in.selection.whole ? kStrokeBeginVersion
-                                               : kStrokeBeginVersionSelection);
+    buf.reserve(192);
+    const bool withInput = in.inputSourceFlags != 0u;
+    detail::appendU8(buf, withInput              ? kStrokeBeginVersionInput
+                          : in.targetMask        ? kStrokeBeginVersionMask
+                          : in.selection.whole   ? kStrokeBeginVersion
+                                                 : kStrokeBeginVersionSelection);
     detail::appendU32Le(buf, in.layerId);
     detail::appendU8(buf, in.preset);
     detail::appendU32Le(buf, in.color);
@@ -82,9 +84,12 @@ std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
     detail::appendU8(buf, static_cast<std::uint8_t>(in.params.startStyle));
     detail::appendU8(buf, static_cast<std::uint8_t>(in.params.endStyle));
     detail::appendF32Le(buf, in.params.tiltResponse);
-    if (in.targetMask) {
+    if (withInput) {
+        detail::appendU8(buf, in.inputSourceFlags);
+    }
+    if (in.targetMask || withInput) {
         appendSelection(buf, in.selection);
-        detail::appendU8(buf, 1u);
+        detail::appendU8(buf, in.targetMask ? 1u : 0u);
     } else if (!in.selection.whole) {
         appendSelection(buf, in.selection);
     }
@@ -149,7 +154,8 @@ bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload&
     if (!cursor.readU8(version) || !(isSupportedVersion(version) || version == kStrokeBeginVersionV3 ||
                                                                    version == kStrokeBeginVersionV4 || version == kStrokeBeginVersion ||
                                                                    version == kStrokeBeginVersionSelection ||
-                                                                   version == kStrokeBeginVersionMask)) {
+                                                                   version == kStrokeBeginVersionMask ||
+                                                                   version == kStrokeBeginVersionInput)) {
         return false;
     }
 
@@ -218,12 +224,15 @@ bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload&
         }
         parsed.params.tiltResponse = std::clamp(parsed.params.tiltResponse, 0.0f, 1.0f);
     }
+    if (version == kStrokeBeginVersionInput && !cursor.readU8(parsed.inputSourceFlags)) {
+        return false;
+    }
     if (version >= kStrokeBeginVersionSelection) {
         if (!readSelection(cursor, parsed.selection)) {
             return false;
         }
     }
-    if (version == kStrokeBeginVersionMask) {
+    if (version >= kStrokeBeginVersionMask) {
         std::uint8_t target = 0;
         if (!cursor.readU8(target) || target > 1u) {
             return false;
@@ -351,6 +360,26 @@ std::vector<std::uint8_t> encodeEmptyRecordPayload() {
 
 bool decodeEmptyRecordPayload(const std::vector<std::uint8_t>& buf) {
     return buf.size() == 1 && isSupportedVersion(buf[0]);
+}
+
+std::vector<std::uint8_t> encodeStrokeEnd(const StrokeEndPayload& in) {
+    if (in.isEmpty()) {
+        return encodeEmptyRecordPayload();
+    }
+    std::vector<std::uint8_t> buf;
+    buf.reserve(19);
+    detail::appendU8(buf, kStrokeEndVersionKinematics);
+    detail::appendU32Le(buf, in.monoDurationMs);
+    detail::appendU8(buf, static_cast<std::uint8_t>(in.pressureMeanMilli & 0xFFu));
+    detail::appendU8(buf, static_cast<std::uint8_t>(in.pressureMeanMilli >> 8));
+    detail::appendU32Le(buf, in.pressureM2Scaled);
+    detail::appendU32Le(buf, in.speedMeanPxS);
+    detail::appendU32Le(buf, in.interStrokePauseMs);
+    return buf;
+}
+
+bool decodeStrokeEnd(const std::vector<std::uint8_t>& buf, StrokeEndPayload& out) {
+    return decodeStrokeEndPayload(buf.data(), buf.size(), out);
 }
 
 std::vector<std::uint8_t> encodeLayerOp(const LayerOpPayload& in) {

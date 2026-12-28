@@ -63,8 +63,16 @@ class CarnetBackupVaultTest {
             parentFile?.mkdirs()
             writeBytes(assetBytes)
         }
-        // Fichier temporaire et fichier inconnu qui ne doivent pas être inclus
+        val tsrBytes = byteArrayOf(0x30, 0x05, 0x02, 0x01, 0x00)
+        val otsBytes = byteArrayOf(0x00, 0x4f, 0x70, 0x65, 0x6e)
+        File(sheet.dir, "proof_receipts/sample.tsr").apply {
+            parentFile?.mkdirs()
+            writeBytes(tsrBytes)
+        }
+        File(sheet.dir, "proof_receipts/sample.ots").writeBytes(otsBytes)
+        // Fichier temporaire et clé privée interdite qui ne doivent pas être inclus
         File(sheet.dir, "state.tmp").writeBytes(byteArrayOf(99))
+        File(sheet.dir, "proof_receipts/leak.key").writeBytes(byteArrayOf(77))
 
         val exportPass = "phrase-secrete-esquisse".toCharArray()
         val container = backupVault.exportCarnetToBytes(carnet.dir, exportPass)
@@ -107,6 +115,11 @@ class CarnetBackupVaultTest {
         assertArrayEquals(undoBytes, File(restoredSheet.dir, "undo.pack").readBytes())
         assertArrayEquals(thumbBytes, File(restoredSheet.dir, "thumb.png").readBytes())
         assertArrayEquals(assetBytes, File(restoredSheet.dir, "assets/photo.png").readBytes())
+        assertArrayEquals(tsrBytes, File(restoredSheet.dir, "proof_receipts/sample.tsr").readBytes())
+        assertArrayEquals(otsBytes, File(restoredSheet.dir, "proof_receipts/sample.ots").readBytes())
+        assertTrue(!File(restoredSheet.dir, "proof_receipts/leak.key").exists())
+        assertTrue(!CarnetArchivePaths.isValidRelativePath("feuillet-1/proof_receipts/private.pem"))
+        assertTrue(!CarnetArchivePaths.isValidRelativePath("feuillet-1/proof_receipts/../state.bin"))
     }
 
     @Test
