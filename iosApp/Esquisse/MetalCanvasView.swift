@@ -121,6 +121,11 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
     /// Document ouvert et rendu prêt : dossier et taille réelle de la toile (celle du fichier, pas celle demandée).
     var onDocumentReady: ((String, Int, Int) -> Void)?
 
+    /// Courbe de réponse à la pression, appliquée au stylet seulement.
+    var pressureCurve: (Float) -> Float = { $0 }
+    private var stabilization: Float = 0
+    private let hoverRing = CAShapeLayer()
+
     private var engine: OpaquePointer?
     private var backend: UnsafeMutableRawPointer?
     private var displayLink: CADisplayLink?
@@ -219,6 +224,13 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
         let pencilInteraction = UIPencilInteraction()
         pencilInteraction.delegate = self
         addInteraction(pencilInteraction)
+
+        hoverRing.fillColor = nil
+        hoverRing.strokeColor = UIColor(white: 0.08, alpha: 0.7).cgColor
+        hoverRing.lineWidth = 1
+        hoverRing.isHidden = true
+        layer.addSublayer(hoverRing)
+        addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(onHover(_:))))
 
         let nc = NotificationCenter.default
         observers.append(
@@ -335,6 +347,7 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
             return
         }
         engine = e
+        _ = es_set_stabilization(e, stabilization)
 
         var realWidth: Int32 = 0
         var realHeight: Int32 = 0
@@ -523,6 +536,40 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
         self.baseRadius = max(1.0, radiusPx)
         self.opacity = min(1.0, max(0.01, opacity))
         self.colorArgb = UInt32(bitPattern: colorArgb)
+    }
+
+    /// 0 = trait brut, 1 = très lissé.
+    func setStabilization(_ amount: Float) {
+        stabilization = min(1, max(0, amount))
+        if let e = engine {
+            _ = es_set_stabilization(e, stabilization)
+        }
+    }
+
+    // MARK: - Survol du stylet
+
+    /// Cercle à la taille de la pointe sous le stylet qui survole (iPad compatibles) ou sous le pointeur.
+    @objc private func onHover(_ recognizer: UIHoverGestureRecognizer) {
+        guard recognizer.state == .began || recognizer.state == .changed, activeStrokeTouch == nil else {
+            setHoverRing(nil)
+            return
+        }
+        setHoverRing(recognizer.location(in: self))
+    }
+
+    private func setHoverRing(_ point: CGPoint?) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        guard let point else {
+            hoverRing.isHidden = true
+            return
+        }
+        let radius = max(2, CGFloat(baseRadius * viewTransform.zoom) / contentScaleFactor)
+        hoverRing.path = UIBezierPath(
+            ovalIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)
+        ).cgPath
+        hoverRing.isHidden = false
     }
 
     private func toggleEraser() {
@@ -1038,6 +1085,7 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
         }
         guard rc == 0 else { return }
 
+        setHoverRing(nil)
         touchMode = .stroke
         activeStrokeTouch = touch
         activeStrokeIsPencil = (touch.type == .pencil)
@@ -1139,7 +1187,7 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
         let orientation: Float
         if touch.type == .pencil {
             let maxForce = touch.maximumPossibleForce
-            pressure = maxForce > 0 ? min(1.0, max(0.0, Float(touch.force / maxForce))) : -1.0
+            pressure = maxForce > 0 ? pressureCurve(min(1.0, max(0.0, Float(touch.force / maxForce)))) : -1.0
             tilt = max(0.0, min(Float.pi * 0.5, Float(Double.pi * 0.5 - touch.altitudeAngle)))
             orientation = Float(touch.azimuthAngle(in: self))
         } else {

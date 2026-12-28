@@ -1,0 +1,126 @@
+import PDFKit
+import UIKit
+import XCTest
+
+final class NotebookTests: XCTestCase {
+    private var root: URL!
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    private func readJson(_ url: URL) throws -> NSDictionary {
+        try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? NSDictionary)
+    }
+
+    /// Feuillet fabriqué comme l'écrit Android, avec des clés qu'iOS ne connaît pas.
+    func testUnknownMetaKeysSurviveEveryRewrite() throws {
+        let repo = NotebookRepository(rootURL: root)
+        let dir = repo.carnetsRootURL.appendingPathComponent("carnet-defaut/feuillet-android", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let foreign: [String: Any] = [
+            "physicalPaper": ["widthMm": 210.0, "heightMm": 297.0, "dpi": 150] as [String: Any],
+            "parentId": "feuillet-origine",
+            "forkStep": 12,
+            "branchName": "essai / encre",
+            "lockedLayers": [2, 3],
+            "layerFolders": [["id": 1, "name": "Décor", "layers": [2], "hidden": false] as [String: Any]],
+            "animationMode": true,
+            "animationHolds": ["2": 3],
+            "paperGrain": 0.35,
+            "clePlusTard": NSNull(),
+        ]
+        var meta: [String: Any] = [
+            "id": "feuillet-android", "title": "Avant", "paperColorArgb": -526610, "gridType": 1,
+            "widthPx": 1240, "heightPx": 1754, "createdAtMs": 1_000, "updatedAtMs": 1_000,
+        ]
+        meta.merge(foreign) { old, _ in old }
+        let url = dir.appendingPathComponent("meta.json")
+        try JSONSerialization.data(withJSONObject: meta).write(to: url)
+
+        let before = try readJson(url)
+
+        repo.touchFeuillet(id: "feuillet-android")
+        XCTAssertTrue(repo.renameFeuillet(id: "feuillet-android", newTitle: "Après"))
+        XCTAssertTrue(repo.updateFeuilletSize(id: "feuillet-android", widthPx: 1200, heightPx: 1700))
+
+        let written = try readJson(url)
+        for key in foreign.keys {
+            XCTAssertNotNil(written[key], key)
+            XCTAssertEqual(written[key] as? NSObject, before[key] as? NSObject, key)
+        }
+        XCTAssertEqual(written["title"] as? String, "Après")
+        XCTAssertEqual(written["widthPx"] as? Int, 1200)
+        XCTAssertEqual(written["paperColorArgb"] as? Int, -526610)
+        XCTAssertEqual(written["gridType"] as? Int, 1)
+        XCTAssertEqual(written["createdAtMs"] as? Int, 1_000)
+    }
+
+    func testUnreadableMetaIsNotOverwritten() throws {
+        let repo = NotebookRepository(rootURL: root)
+        let dir = repo.carnetsRootURL.appendingPathComponent("carnet-defaut/feuillet-abime", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("meta.json")
+        try Data("{\"title\":".utf8).write(to: url)
+
+        repo.touchFeuillet(id: "feuillet-abime")
+
+        XCTAssertEqual(try String(contentsOf: url), "{\"title\":")
+    }
+
+    /// Deux pages : import en feuillets sans écran, puis export en un PDF au format papier d'origine.
+    func testPdfPagesBecomeSheetsAndBack() throws {
+        let source = root.appendingPathComponent("source.pdf")
+        let a4 = CGRect(x: 0, y: 0, width: 595, height: 842)
+        try UIGraphicsPDFRenderer(bounds: a4).writePDF(to: source) { ctx in
+            for _ in 0..<2 {
+                ctx.beginPage()
+                UIColor.black.setFill()
+                ctx.fill(CGRect(x: 50, y: 50, width: 200, height: 100))
+            }
+        }
+        let document = try XCTUnwrap(PDFDocument(url: source))
+        let repo = NotebookRepository(rootURL: root)
+        var sources: [PdfPages.Source] = []
+        for index in 0..<document.pageCount {
+            let page = try XCTUnwrap(PdfPages.render(document, pageIndex: index))
+            XCTAssertEqual(page.width, 1653)
+            let sheet = try XCTUnwrap(repo.createFeuillet(
+                title: "p. \(index + 1)", widthPx: page.width, heightPx: page.height,
+                physicalPaper: (page.widthMm, page.heightMm, page.dpi)
+            ))
+            XCTAssertTrue(HeadlessSheet.importImage(
+                dir: sheet.dirURL.path, rgba: page.rgba, width: page.width, height: page.height
+            ))
+            let png = root.appendingPathComponent("p\(index).png").path
+            XCTAssertTrue(HeadlessSheet.exportPng(
+                dir: sheet.dirURL.path, width: sheet.widthPx, height: sheet.heightPx, to: png
+            ))
+            let image = try XCTUnwrap(UIImage(contentsOfFile: png)?.cgImage)
+            XCTAssertEqual(image.width, page.width)
+            XCTAssertEqual(image.height, page.height)
+            sources.append(PdfPages.Source(pngPath: png, paperMm: sheet.physicalPaperMm))
+        }
+
+        let output = root.appendingPathComponent("sortie.pdf")
+        XCTAssertTrue(PdfPages.write(sources, to: output))
+        let written = try XCTUnwrap(PDFDocument(url: output))
+        XCTAssertEqual(written.pageCount, 2)
+        let box = try XCTUnwrap(written.page(at: 1)).bounds(for: .mediaBox)
+        XCTAssertEqual(box.width, 595, accuracy: 1)
+        XCTAssertEqual(box.height, 842, accuracy: 1)
+
+        // Le rectangle noir est toujours en haut à gauche après l'aller-retour.
+        let back = try XCTUnwrap(PdfPages.render(written, pageIndex: 0))
+        func red(_ x: Int, _ y: Int) -> UInt8 {
+            back.rgba[(y * back.width + x) * 4]
+        }
+        XCTAssertLessThan(red(back.width / 5, back.height * 100 / 842), 40)
+        XCTAssertGreaterThan(red(back.width / 5, back.height * 700 / 842), 215)
+    }
+}

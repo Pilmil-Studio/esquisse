@@ -53,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.interop.UIKitView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ComposeUIViewController
@@ -98,6 +99,9 @@ class IosUiState {
     var brushOpacity by mutableStateOf(0.95f)
     var brushColorArgb by mutableStateOf(0xFF1E1E20.toInt())
     var statusMessage by mutableStateOf<String?>(null)
+    /** Réponse à la pression : 0,5 linéaire, au-dessus plus souple, au-dessous plus ferme. */
+    var pressureResponse by mutableStateOf(0.5f)
+    var smoothing by mutableStateOf(0f)
 }
 
 /** Contrat d'actions exécutées côté Swift/Metal sur le thread principal. */
@@ -120,6 +124,7 @@ interface IosCanvasActions {
     fun exportCurrent(format: String)
     fun presentImportPicker()
     fun checkpoint()
+    fun setPencilSettings(pressureResponse: Float, smoothing: Float)
 }
 
 private class NoOpIosCanvasActions(
@@ -143,6 +148,7 @@ private class NoOpIosCanvasActions(
     override fun exportCurrent(format: String) = Unit
     override fun presentImportPicker() = Unit
     override fun checkpoint() = Unit
+    override fun setPencilSettings(pressureResponse: Float, smoothing: Float) = Unit
 }
 
 /**
@@ -223,6 +229,9 @@ private data class IosStrings(
     val emptyGallery = if (isFrench) "Aucun feuillet local. Créez-en un pour dessiner." else "No local sheets yet. Create one to start drawing."
     val visibleLabel = if (isFrench) "Visible" else "Show"
     val hiddenLabel = if (isFrench) "Masqué" else "Hide"
+    val notebookPdf = if (isFrench) "PDF du carnet" else "Notebook PDF"
+    val pressureLabel = if (isFrench) "Souplesse du stylet" else "Pencil softness"
+    val smoothingLabel = if (isFrench) "Lissage" else "Smoothing"
     val defaultSheetPrefix = if (isFrench) "Feuillet" else "Sheet"
 
     fun brushLabel(id: Int): String = when (id) {
@@ -326,9 +335,9 @@ private fun GalleryScreen(
         state.statusMessage?.let { msg ->
             Spacer(modifier = Modifier.height(12.dp))
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(4.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().clickable { state.statusMessage = null },
             ) {
                 Text(
                     text = msg,
@@ -632,7 +641,7 @@ private fun CanvasWorkspaceScreen(
                         expanded = showExportMenu,
                         onDismissRequest = { showExportMenu = false },
                     ) {
-                        listOf("png" to "PNG", "jpg" to "JPG", "ora" to "ORA", "psd" to "PSD", "pdf" to "PDF", "mp4" to "Timelapse MP4")
+                        listOf("png" to "PNG", "jpg" to "JPG", "ora" to "ORA", "psd" to "PSD", "pdf" to "PDF", "pdf-carnet" to strings.notebookPdf, "mp4" to "Timelapse MP4")
                             .forEach { (fmt, label) ->
                                 DropdownMenuItem(
                                     text = { Text(label) },
@@ -654,6 +663,24 @@ private fun CanvasWorkspaceScreen(
                         )
                     }
                 }
+            }
+        }
+
+        state.statusMessage?.let { msg ->
+            Surface(
+                shape = RoundedCornerShape(4.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(24.dp)
+                    .sizeIn(minHeight = 48.dp)
+                    .clickable { state.statusMessage = null },
+            ) {
+                Text(
+                    text = msg,
+                    modifier = Modifier.padding(12.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
             }
         }
 
@@ -689,6 +716,28 @@ private fun CanvasWorkspaceScreen(
                             actions.setBrush(state.activeBrushId, state.brushRadiusPx, op, state.brushColorArgb)
                         },
                         valueRange = 0.05f..1f,
+                        modifier = Modifier.sizeIn(minHeight = 48.dp),
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        "${strings.pressureLabel} : ${(state.pressureResponse * 100f).roundToInt()} %",
+                        fontFamily = FontFamily.Monospace,
+                    )
+                    Slider(
+                        value = state.pressureResponse,
+                        onValueChange = { actions.setPencilSettings(it, state.smoothing) },
+                        valueRange = 0.2f..0.8f,
+                        modifier = Modifier.sizeIn(minHeight = 48.dp),
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        "${strings.smoothingLabel} : ${(state.smoothing * 100f).roundToInt()} %",
+                        fontFamily = FontFamily.Monospace,
+                    )
+                    Slider(
+                        value = state.smoothing,
+                        onValueChange = { actions.setPencilSettings(state.pressureResponse, it) },
+                        valueRange = 0f..1f,
                         modifier = Modifier.sizeIn(minHeight = 48.dp),
                     )
                 }
