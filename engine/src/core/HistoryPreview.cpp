@@ -430,6 +430,7 @@ int HistoryPreviewCache::rebuildTempEngine() {
     backend_ = std::make_unique<CpuRenderBackend>();
     engine_ = std::make_unique<Engine>(tempCfg, backend_.get());
     engine_->assetSourceDir_ = owner_.docDir_;
+    engine_->copySuffix_ = owner_.copySuffix_;
     engine_->brushTips_ = owner_.brushTips_;
     int rc = engine_->glInit();
     if (rc == ES_OK) {
@@ -761,7 +762,7 @@ int HistoryPreviewCache::forkLayer(int step, int layerId) {
     rec.flags = static_cast<std::uint8_t>((srcLayer.visible ? 1u : 0u) |
                                           (srcLayer.alpha_lock ? 2u : 0u) |
                                           (srcLayer.clip ? 4u : 0u));
-    rec.name = srcLayer.name + " (copie)";
+    rec.name = srcLayer.name + " (" + owner_.copySuffix_ + ")";
 
     std::vector<std::uint8_t> px(kTileBytes);
     std::vector<std::uint8_t> packed(kTileBytes);

@@ -980,10 +980,13 @@ class AtelierController(
             return
         }
         layerOp(success = R.string.fb_layer_merged, failure = projectedFailure(id, below?.id ?: id)) { e ->
+            val target = LayerListModel.mergeDownTarget(e.nodes(), id)
             val rc = e.layerMergeDown(id)
-            if (rc >= 0 && (maskCarrier == id || (below != null && maskCarrier == below.id))) {
+            if (rc >= 0 && (maskCarrier == id || (target != null && maskCarrier == target.id))) {
                 maskCarrier = 0
             }
+            // Le calque fusionné disparaît : le moteur rend actif celui qui l'a reçu, le contrôleur doit suivre.
+            if (rc >= 0 && target != null) postMain { if (activeLayerId == id) activeLayerId = target.id }
             rc
         }
     }

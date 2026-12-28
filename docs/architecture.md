@@ -1,8 +1,6 @@
 # Architecture du moteur — Esquisse
 
-Ce document fixe les choix techniques du noyau graphique (Phases 0 et 1 de la `ROADMAP.md`) et les contrats entre modules, pour que les tâches d'implémentation puissent avancer en parallèle sans se contredire.
-
-Statut : **décisions de conception, à confirmer par le test de faisabilité sur l'appareil témoin `SM-T510`** (critères en section 10). Toute valeur marquée *(à mesurer)* est une hypothèse.
+Ce document fixe les choix techniques du noyau graphique C++17 / OpenGL ES 3.0 et les contrats entre modules.
 
 ---
 
@@ -17,7 +15,7 @@ Statut : **décisions de conception, à confirmer par le test de faisabilité su
 | D5 | **Deux étages dans le moteur C++** : `engine/src/input` décide *ce que la main a voulu tracer* (1€ Filter, préservation des sommets, pression réelle ou simulée) ; `engine/src/brush` décide *comment l'encre se dépose* (courbe, rééchantillonnage, dynamique, effilements, tampons). Kotlin ne fait que convertir les `MotionEvent` et arbitrer trait / geste. *(Révisé le 28 nov. 2026 : le prototype de ressenti a tout écrit en C++, et ses réglages se reprennent tels quels.)* | Le journal enregistre la **sortie de l'étage `input`** : le rejeu ne dépend ni du filtre ni de ses réglages. Les deux étages se testent sur PC et resteront communs à un futur portage iOS | Filtrage et pression en Kotlin : obligerait à réécrire le prototype et à dupliquer la logique pour iOS |
 | D6 | **Le GPU est un cache, jamais la source de vérité** | Tout contenu GPU doit pouvoir être reconstruit à partir du magasin de tuiles. Permet de libérer le contexte GL en arrière-plan et de survivre à sa perte | — |
 | D7 | **8 bits par canal, alpha prémultiplié, mélange en espace sRGB** (v1) | Budget mémoire ; c'est le comportement attendu par la plupart des dessinateurs | Espace linéaire ou flottant : double la mémoire |
-| D8 | **minSdk 29** *(à confirmer en tâche T1 : `GLFrontBufferedRenderer` est-il annoté `@RequiresApi(29)` ?)* | Couvre l'appareil témoin (Android 11) et les tablettes livrées sous Android 10 | minSdk 26 des autres applis : sans intérêt si l'API de rendu ne le permet pas |
+| D8 | **minSdk 29** | Couvre l'appareil témoin (Android 11) et les tablettes livrées sous Android 10 | minSdk 26 des autres applis : sans intérêt si l'API de rendu ne le permet pas |
 
 Bibliothèques tierces prévues, toutes compatibles avec la MPL-2.0 : **LZ4** (BSD-2, fichiers `lz4.c`/`lz4.h` embarqués avec leur licence dans `licences/`), **zlib** du NDK (export PNG), **GoogleTest** (BSD-3, tests sur PC uniquement). Aucun code repris de Krita, MyPaint (moteur), Drawpile ni GIMP (licences GPL).
 

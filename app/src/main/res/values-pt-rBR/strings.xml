@@ -54,7 +54,7 @@
     <string name="brush_tip_flat">Cerdas chatas</string>
     <string name="brush_tip_square">Pastel quadrado</string>
     <string name="brush_editor_dry_tip">Seco</string>
-    <string name="brush_editor_wet_pickup">Mistura úmida (experimental)</string>
+    <string name="brush_editor_wet_pickup">Mistura úmida</string>
     <string name="brush_editor_aspect">Achatamento</string>
     <string name="brush_editor_reset">Valores originais</string>
     <string name="brush_action_edit">Editar</string>
