@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ux_gabarits_title">Templat</string>
+    <string name="ux_gabarits_name">Nama templat</string>
+    <string name="ux_gabarits_save">Simpan</string>
+    <string name="ux_gabarits_empty">Tidak ada templat tersimpan.</string>
+    <string name="ux_gabarits_apply">Terapkan</string>
+    <string name="ux_gabarits_apply_cd">Terapkan %1$s</string>
+    <string name="ux_gabarits_delete">Hapus</string>
+    <string name="ux_gabarits_delete_cd">Hapus %1$s</string>
+    <string name="ux_gabarits_delete_title">Hapus templat?</string>
+    <string name="ux_gabarits_cancel">Batal</string>
+    <string name="ux_gabarits_limit_canvas">Kanvas terlalu besar untuk perangkat ini.</string>
+    <string name="ux_gabarits_limit_layers">Terlalu banyak lapisan untuk perangkat ini.</string>
+    <plurals name="ux_gabarits_layers">
+        <item quantity="other">%d lapisan</item>
+    </plurals>
+</resources>

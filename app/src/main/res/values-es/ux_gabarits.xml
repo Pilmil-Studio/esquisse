@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ux_gabarits_title">Plantillas</string>
+    <string name="ux_gabarits_name">Nombre de la plantilla</string>
+    <string name="ux_gabarits_save">Guardar</string>
+    <string name="ux_gabarits_empty">No hay plantillas guardadas.</string>
+    <string name="ux_gabarits_apply">Aplicar</string>
+    <string name="ux_gabarits_apply_cd">Aplicar %1$s</string>
+    <string name="ux_gabarits_delete">Eliminar</string>
+    <string name="ux_gabarits_delete_cd">Eliminar %1$s</string>
+    <string name="ux_gabarits_delete_title">¿Eliminar la plantilla?</string>
+    <string name="ux_gabarits_cancel">Cancelar</string>
+    <string name="ux_gabarits_limit_canvas">Lienzo demasiado grande para este dispositivo.</string>
+    <string name="ux_gabarits_limit_layers">Demasiadas capas para este dispositivo.</string>
+    <plurals name="ux_gabarits_layers">
+        <item quantity="one">%d capa</item>
+        <item quantity="other">%d capas</item>
+    </plurals>
+</resources>

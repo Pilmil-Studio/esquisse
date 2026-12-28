@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ux_gabarits_title">Vorlagen</string>
+    <string name="ux_gabarits_name">Name der Vorlage</string>
+    <string name="ux_gabarits_save">Speichern</string>
+    <string name="ux_gabarits_empty">Keine gespeicherten Vorlagen.</string>
+    <string name="ux_gabarits_apply">Anwenden</string>
+    <string name="ux_gabarits_apply_cd">%1$s anwenden</string>
+    <string name="ux_gabarits_delete">Löschen</string>
+    <string name="ux_gabarits_delete_cd">%1$s löschen</string>
+    <string name="ux_gabarits_delete_title">Vorlage löschen?</string>
+    <string name="ux_gabarits_cancel">Abbrechen</string>
+    <string name="ux_gabarits_limit_canvas">Leinwand zu groß für dieses Gerät.</string>
+    <string name="ux_gabarits_limit_layers">Zu viele Ebenen für dieses Gerät.</string>
+    <plurals name="ux_gabarits_layers">
+        <item quantity="one">%d Ebene</item>
+        <item quantity="other">%d Ebenen</item>
+    </plurals>
+</resources>

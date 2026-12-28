@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ux_gabarits_title">テンプレート</string>
+    <string name="ux_gabarits_name">テンプレート名</string>
+    <string name="ux_gabarits_save">保存</string>
+    <string name="ux_gabarits_empty">保存したテンプレートはありません。</string>
+    <string name="ux_gabarits_apply">適用</string>
+    <string name="ux_gabarits_apply_cd">%1$s を適用</string>
+    <string name="ux_gabarits_delete">削除</string>
+    <string name="ux_gabarits_delete_cd">%1$s を削除</string>
+    <string name="ux_gabarits_delete_title">テンプレートを削除しますか？</string>
+    <string name="ux_gabarits_cancel">キャンセル</string>
+    <string name="ux_gabarits_limit_canvas">このデバイスには大きすぎるキャンバスです。</string>
+    <string name="ux_gabarits_limit_layers">このデバイスにはレイヤーが多すぎます。</string>
+    <plurals name="ux_gabarits_layers">
+        <item quantity="other">レイヤー %d 枚</item>
+    </plurals>
+</resources>

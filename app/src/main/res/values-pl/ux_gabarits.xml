@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ux_gabarits_title">Szablony</string>
+    <string name="ux_gabarits_name">Nazwa szablonu</string>
+    <string name="ux_gabarits_save">Zapisz</string>
+    <string name="ux_gabarits_empty">Brak zapisanych szablonów.</string>
+    <string name="ux_gabarits_apply">Zastosuj</string>
+    <string name="ux_gabarits_apply_cd">Zastosuj %1$s</string>
+    <string name="ux_gabarits_delete">Usuń</string>
+    <string name="ux_gabarits_delete_cd">Usuń %1$s</string>
+    <string name="ux_gabarits_delete_title">Usunąć szablon?</string>
+    <string name="ux_gabarits_cancel">Anuluj</string>
+    <string name="ux_gabarits_limit_canvas">Płótno za duże dla tego urządzenia.</string>
+    <string name="ux_gabarits_limit_layers">Za dużo warstw dla tego urządzenia.</string>
+    <plurals name="ux_gabarits_layers">
+        <item quantity="one">%d warstwa</item>
+        <item quantity="few">%d warstwy</item>
+        <item quantity="many">%d warstw</item>
+        <item quantity="other">%d warstwy</item>
+    </plurals>
+</resources>

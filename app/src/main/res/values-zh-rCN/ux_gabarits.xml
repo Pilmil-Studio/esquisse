@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ux_gabarits_title">模板</string>
+    <string name="ux_gabarits_name">模板名称</string>
+    <string name="ux_gabarits_save">保存</string>
+    <string name="ux_gabarits_empty">没有已保存的模板。</string>
+    <string name="ux_gabarits_apply">应用</string>
+    <string name="ux_gabarits_apply_cd">应用 %1$s</string>
+    <string name="ux_gabarits_delete">删除</string>
+    <string name="ux_gabarits_delete_cd">删除 %1$s</string>
+    <string name="ux_gabarits_delete_title">删除模板？</string>
+    <string name="ux_gabarits_cancel">取消</string>
+    <string name="ux_gabarits_limit_canvas">画布对此设备而言过大。</string>
+    <string name="ux_gabarits_limit_layers">图层对此设备而言过多。</string>
+    <plurals name="ux_gabarits_layers">
+        <item quantity="other">%d 个图层</item>
+    </plurals>
+</resources>

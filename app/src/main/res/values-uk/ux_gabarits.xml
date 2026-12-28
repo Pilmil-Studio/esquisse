@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ux_gabarits_title">Шаблони</string>
+    <string name="ux_gabarits_name">Назва шаблону</string>
+    <string name="ux_gabarits_save">Зберегти</string>
+    <string name="ux_gabarits_empty">Немає збережених шаблонів.</string>
+    <string name="ux_gabarits_apply">Застосувати</string>
+    <string name="ux_gabarits_apply_cd">Застосувати %1$s</string>
+    <string name="ux_gabarits_delete">Видалити</string>
+    <string name="ux_gabarits_delete_cd">Видалити %1$s</string>
+    <string name="ux_gabarits_delete_title">Видалити шаблон?</string>
+    <string name="ux_gabarits_cancel">Скасувати</string>
+    <string name="ux_gabarits_limit_canvas">Полотно завелике для цього пристрою.</string>
+    <string name="ux_gabarits_limit_layers">Забагато шарів для цього пристрою.</string>
+    <plurals name="ux_gabarits_layers">
+        <item quantity="one">%d шар</item>
+        <item quantity="few">%d шари</item>
+        <item quantity="many">%d шарів</item>
+        <item quantity="other">%d шару</item>
+    </plurals>
+</resources>
