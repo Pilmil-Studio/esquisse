@@ -1,0 +1,15 @@
+<resources>
+    <string name="ux_corbeille_title">Lixeira</string>
+    <string name="ux_corbeille_kind_carnet">Caderno</string>
+    <string name="ux_corbeille_carnet_message">O caderno «%s» será movido para a lixeira.</string>
+    <string name="ux_corbeille_sheet_message">A folha «%s» será movida para a lixeira.</string>
+    <string name="ux_corbeille_empty_state">A lixeira está vazia.</string>
+    <string name="ux_corbeille_empty_action">Esvaziar</string>
+    <string name="ux_corbeille_restore">Restaurar</string>
+    <string name="ux_corbeille_restore_cd">Restaurar %1$s</string>
+    <string name="ux_corbeille_delete_cd">Excluir permanentemente %1$s</string>
+    <string name="ux_corbeille_delete_title">Excluir permanentemente?</string>
+    <string name="ux_corbeille_delete_message">Não será possível recuperar «%s».</string>
+    <string name="ux_corbeille_empty_title">Esvaziar a lixeira?</string>
+    <string name="ux_corbeille_empty_message">Não será possível recuperar o conteúdo.</string>
+</resources>

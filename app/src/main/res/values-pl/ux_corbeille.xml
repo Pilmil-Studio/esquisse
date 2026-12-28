@@ -1,0 +1,15 @@
+<resources>
+    <string name="ux_corbeille_title">Kosz</string>
+    <string name="ux_corbeille_kind_carnet">Szkicownik</string>
+    <string name="ux_corbeille_carnet_message">Szkicownik „%s” zostanie przeniesiony do kosza.</string>
+    <string name="ux_corbeille_sheet_message">Kartka „%s” zostanie przeniesiona do kosza.</string>
+    <string name="ux_corbeille_empty_state">Kosz jest pusty.</string>
+    <string name="ux_corbeille_empty_action">Opróżnij</string>
+    <string name="ux_corbeille_restore">Przywróć</string>
+    <string name="ux_corbeille_restore_cd">Przywróć: %1$s</string>
+    <string name="ux_corbeille_delete_cd">Usuń trwale: %1$s</string>
+    <string name="ux_corbeille_delete_title">Usunąć trwale?</string>
+    <string name="ux_corbeille_delete_message">Nie będzie można odzyskać „%s”.</string>
+    <string name="ux_corbeille_empty_title">Opróżnić kosz?</string>
+    <string name="ux_corbeille_empty_message">Zawartości nie będzie można odzyskać.</string>
+</resources>

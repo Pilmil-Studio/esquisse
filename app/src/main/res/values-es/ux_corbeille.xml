@@ -1,0 +1,15 @@
+<resources>
+    <string name="ux_corbeille_title">Papelera</string>
+    <string name="ux_corbeille_kind_carnet">Cuaderno</string>
+    <string name="ux_corbeille_carnet_message">El cuaderno «%s» se moverá a la papelera.</string>
+    <string name="ux_corbeille_sheet_message">La hoja «%s» se moverá a la papelera.</string>
+    <string name="ux_corbeille_empty_state">La papelera está vacía.</string>
+    <string name="ux_corbeille_empty_action">Vaciar</string>
+    <string name="ux_corbeille_restore">Restaurar</string>
+    <string name="ux_corbeille_restore_cd">Restaurar %1$s</string>
+    <string name="ux_corbeille_delete_cd">Eliminar definitivamente %1$s</string>
+    <string name="ux_corbeille_delete_title">¿Eliminar definitivamente?</string>
+    <string name="ux_corbeille_delete_message">No se podrá recuperar «%s».</string>
+    <string name="ux_corbeille_empty_title">¿Vaciar la papelera?</string>
+    <string name="ux_corbeille_empty_message">No se podrá recuperar su contenido.</string>
+</resources>

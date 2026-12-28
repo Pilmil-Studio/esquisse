@@ -1,0 +1,15 @@
+<resources>
+    <string name="ux_corbeille_title">Кошик</string>
+    <string name="ux_corbeille_kind_carnet">Альбом</string>
+    <string name="ux_corbeille_carnet_message">Альбом «%s» буде переміщено до кошика.</string>
+    <string name="ux_corbeille_sheet_message">Аркуш «%s» буде переміщено до кошика.</string>
+    <string name="ux_corbeille_empty_state">Кошик порожній.</string>
+    <string name="ux_corbeille_empty_action">Очистити</string>
+    <string name="ux_corbeille_restore">Відновити</string>
+    <string name="ux_corbeille_restore_cd">Відновити %1$s</string>
+    <string name="ux_corbeille_delete_cd">Видалити назавжди %1$s</string>
+    <string name="ux_corbeille_delete_title">Видалити назавжди?</string>
+    <string name="ux_corbeille_delete_message">«%s» неможливо буде відновити.</string>
+    <string name="ux_corbeille_empty_title">Очистити кошик?</string>
+    <string name="ux_corbeille_empty_message">Вміст неможливо буде відновити.</string>
+</resources>

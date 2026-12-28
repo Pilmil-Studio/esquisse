@@ -139,6 +139,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Date
+import java.text.DateFormat
+import fr.pilmil.esquisse.library.TrashKind
+import fr.pilmil.esquisse.library.TrashEntry
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.HorizontalDivider
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -193,6 +202,11 @@ fun GalleryScreen(
     capabilities: AtelierCapabilities? = null,
     onOpenArtistIdentity: () -> Unit = {},
     onOpenVerifyArtwork: () -> Unit = {},
+    trash: List<TrashEntry> = emptyList(),
+    onOpenTrash: () -> Unit = {},
+    onRestoreTrash: (entryId: String) -> Unit = {},
+    onDeleteTrash: (entryId: String) -> Unit = {},
+    onEmptyTrash: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val window = LocalConfiguration.current
@@ -232,6 +246,20 @@ fun GalleryScreen(
     var vaultProgressMessage by remember { mutableStateOf<String?>(null) }
     var vaultResultDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var showTrash by rememberSaveable { mutableStateOf(false) }
+    fun openTrash() {
+        onOpenTrash()
+        showTrash = true
+    }
+    if (showTrash) {
+        TrashDialog(
+            entries = trash,
+            onRestore = onRestoreTrash,
+            onDelete = onDeleteTrash,
+            onEmpty = onEmptyTrash,
+            onDismiss = { showTrash = false },
+        )
+    }
     var recipeCarnet by remember { mutableStateOf<CarnetEntry?>(null) }
     recipeCarnet?.let { carnet ->
         NotebookRecipeDialog(carnet, onDismiss = { recipeCarnet = null })
@@ -443,6 +471,11 @@ fun GalleryScreen(
                             )
                         }
                     }
+                    if (!compact) {
+                        TextButton(onClick = ::openTrash, shape = RoundedCornerShape(4.dp)) {
+                            Text(stringResource(R.string.ux_corbeille_title), color = EsquisseColors.StationeryInk, maxLines = 1)
+                        }
+                    }
                     Box {
                         if (compact) {
                             IconButton(onClick = { showImportMenu = true }, modifier = Modifier.size(48.dp)) {
@@ -524,6 +557,16 @@ fun GalleryScreen(
                                     onOpenVerifyArtwork()
                                 },
                             )
+                            if (compact) {
+                                HorizontalDivider(thickness = 1.dp, color = EsquisseColors.StationeryBorder)
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.ux_corbeille_title), color = EsquisseColors.StationeryInk) },
+                                    onClick = {
+                                        showImportMenu = false
+                                        openTrash()
+                                    },
+                                )
+                            }
                         }
                     }
                     if (compact) {
@@ -976,7 +1019,7 @@ fun GalleryScreen(
     carnetToDelete?.let { carnet ->
         ConfirmDeleteDialog(
             title = stringResource(R.string.carnet_delete_title),
-            message = stringResource(R.string.carnet_delete_message, carnet.meta.title),
+            message = stringResource(R.string.ux_corbeille_carnet_message, carnet.meta.title),
             onDismiss = { carnetToDelete = null },
             onConfirm = {
                 onDeleteCarnet(carnet.meta.id)
@@ -1012,7 +1055,7 @@ fun GalleryScreen(
     feuilletToDelete?.let { feuillet ->
         ConfirmDeleteDialog(
             title = stringResource(R.string.feuillet_delete_title),
-            message = stringResource(R.string.feuillet_delete_message, feuillet.meta.title),
+            message = stringResource(R.string.ux_corbeille_sheet_message, feuillet.meta.title),
             onDismiss = { feuilletToDelete = null },
             onConfirm = {
                 onDeleteFeuillet(feuillet.carnetId, feuillet.meta.id)
@@ -1688,6 +1731,117 @@ private fun RenameDialog(
             }
         },
     )
+}
+
+@Composable
+private fun TrashDialog(
+    entries: List<TrashEntry>,
+    onRestore: (String) -> Unit,
+    onDelete: (String) -> Unit,
+    onEmpty: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var toDelete by remember { mutableStateOf<TrashEntry?>(null) }
+    var confirmEmpty by remember { mutableStateOf(false) }
+    val dates = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
+    val shape = RoundedCornerShape(4.dp)
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(EsquisseColors.StationeryBg)
+                .safeDrawingPadding(),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.ux_corbeille_title),
+                    color = EsquisseColors.StationeryInk,
+                    fontFamily = FontFamily.Serif,
+                    fontSize = 22.sp,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
+                if (entries.isNotEmpty()) {
+                    TextButton(onClick = { confirmEmpty = true }, shape = shape) {
+                        Text(stringResource(R.string.ux_corbeille_empty_action), color = EsquisseColors.StationeryDanger)
+                    }
+                    TextButton(onClick = onDismiss, shape = shape) {
+                        Text(stringResource(R.string.action_close), color = EsquisseColors.StationeryInk)
+                    }
+                }
+            }
+            HorizontalDivider(thickness = 1.dp, color = EsquisseColors.StationeryBorder)
+            if (entries.isEmpty()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.ux_corbeille_empty_state), color = EsquisseColors.StationeryInk)
+                    TextButton(onClick = onDismiss, shape = shape) {
+                        Text(stringResource(R.string.action_close), color = EsquisseColors.StationeryInk)
+                    }
+                }
+            }
+            LazyColumn(Modifier.weight(1f)) {
+                items(entries, key = { it.id }) { entry ->
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Text(entry.title, color = EsquisseColors.StationeryInk, fontSize = 16.sp)
+                        val origin = if (entry.kind == TrashKind.CARNET) {
+                            stringResource(R.string.ux_corbeille_kind_carnet)
+                        } else {
+                            entry.carnetTitle
+                        }
+                        Text(
+                            text = "$origin · ${dates.format(Date(entry.deletedAtMs))}",
+                            color = EsquisseColors.StationeryMuted,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val restoreLabel = stringResource(R.string.ux_corbeille_restore_cd, entry.title)
+                            TextButton(
+                                onClick = { onRestore(entry.id) },
+                                shape = shape,
+                                modifier = Modifier.semantics { contentDescription = restoreLabel },
+                            ) {
+                                Text(stringResource(R.string.ux_corbeille_restore), color = EsquisseColors.StationeryAccentInk)
+                            }
+                            val deleteLabel = stringResource(R.string.ux_corbeille_delete_cd, entry.title)
+                            TextButton(
+                                onClick = { toDelete = entry },
+                                shape = shape,
+                                modifier = Modifier.semantics { contentDescription = deleteLabel },
+                            ) {
+                                Text(stringResource(R.string.action_delete), color = EsquisseColors.StationeryDanger)
+                            }
+                        }
+                    }
+                    HorizontalDivider(thickness = 1.dp, color = EsquisseColors.StationeryBorder)
+                }
+            }
+        }
+    }
+    toDelete?.let { entry ->
+        ConfirmDeleteDialog(
+            title = stringResource(R.string.ux_corbeille_delete_title),
+            message = stringResource(R.string.ux_corbeille_delete_message, entry.title),
+            onDismiss = { toDelete = null },
+            onConfirm = {
+                onDelete(entry.id)
+                toDelete = null
+            },
+        )
+    }
+    if (confirmEmpty) {
+        ConfirmDeleteDialog(
+            title = stringResource(R.string.ux_corbeille_empty_title),
+            message = stringResource(R.string.ux_corbeille_empty_message),
+            onDismiss = { confirmEmpty = false },
+            onConfirm = {
+                onEmpty()
+                confirmEmpty = false
+            },
+        )
+    }
 }
 
 @Composable
