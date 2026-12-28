@@ -179,10 +179,10 @@
     <string name="prov_report_perceptual_dist_fmt">Visual hash distance: pHash=%1$d, dHash=%2$d</string>
 
     <string name="prov_report_disclosures_heading">Composition disclosures</string>
-    <string name="prov_report_disclosures_none">No raster imports, selective undo, or forked layers recorded.</string>
+    <string name="prov_report_disclosures_none">No image imports, selective undo, or forked layers recorded.</string>
     <plurals name="prov_disclosure_imports">
-        <item quantity="one">%1$d raster image import</item>
-        <item quantity="other">%1$d raster image imports</item>
+        <item quantity="one">%1$d image import</item>
+        <item quantity="other">%1$d image imports</item>
     </plurals>
     <plurals name="prov_disclosure_selective_undo">
         <item quantity="one">%1$d selective undo patch</item>

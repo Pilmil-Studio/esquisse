@@ -179,10 +179,10 @@
     <string name="prov_report_perceptual_dist_fmt">Distância de hash visual: pHash=%1$d, dHash=%2$d</string>
 
     <string name="prov_report_disclosures_heading">Declarações de composição</string>
-    <string name="prov_report_disclosures_none">Nenhuma importação raster, desfazer seletivo ou camada bifurcada registrada.</string>
+    <string name="prov_report_disclosures_none">Nenhuma importação de imagem, desfazer seletivo ou camada bifurcada registrada.</string>
     <plurals name="prov_disclosure_imports">
-        <item quantity="one">%1$d importação de imagem raster</item>
-        <item quantity="other">%1$d importações de imagens raster</item>
+        <item quantity="one">%1$d importação de imagem</item>
+        <item quantity="other">%1$d importações de imagens</item>
     </plurals>
     <plurals name="prov_disclosure_selective_undo">
         <item quantity="one">%1$d remoção seletiva de traço</item>

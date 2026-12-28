@@ -189,12 +189,12 @@
     <string name="prov_report_perceptual_dist_fmt">Відстань візуального хешу: pHash=%1$d, dHash=%2$d</string>
 
     <string name="prov_report_disclosures_heading">Відомості про композицію</string>
-    <string name="prov_report_disclosures_none">Імпорт растрових зображень, вибіркове скасування чи розгалужені шари не зафіксовано.</string>
+    <string name="prov_report_disclosures_none">Імпорт зображень, вибіркове скасування чи розгалужені шари не зафіксовано.</string>
     <plurals name="prov_disclosure_imports">
-        <item quantity="one">%1$d імпорт растрового зображення</item>
-        <item quantity="few">%1$d імпорти растрових зображень</item>
-        <item quantity="many">%1$d імпортів растрових зображень</item>
-        <item quantity="other">%1$d імпорту растрового зображення</item>
+        <item quantity="one">%1$d імпорт зображення</item>
+        <item quantity="few">%1$d імпорти зображень</item>
+        <item quantity="many">%1$d імпортів зображень</item>
+        <item quantity="other">%1$d імпорту зображення</item>
     </plurals>
     <plurals name="prov_disclosure_selective_undo">
         <item quantity="one">%1$d вибіркове вилучення штриха</item>

@@ -516,7 +516,7 @@ Chaque lot est livrable, testable et vérifiable indépendamment sur une branche
   - Tests unitaires gtest SHA-256 contre vecteurs officiels NIST CAVP (messages vides, courts, multi-blocs, alignements).
   - Test de cohérence chaîne incrémentale vs re-hachage complet de `journal.bin` sur 500 opérations variées (traits, gomme, remplissage, calques, annuler/rétablir, transformations).
   - Test de panne simulée : écriture interrompue au milieu d'un enregistrement, réouverture via `openDocument`, vérification que `chain_head` après reprise égale exactement le hachage du préfixe sain.
-  - Test de rétrocompatibilité : ouverture et édition d'anciens feuillets `state.bin` v1–v6 sans `PROVENANCE_GENESIS`.
+  - Test de rétrocompatibilité : ouverture et édition d'anciens feuillets `state.bin` v1–v7 sans `PROVENANCE_GENESIS`.
   - Test d'invariance temporelle : injection de sauts d'horloge murale (recul de 10 ans, changement de fuseau, passage heure d'été) vérifiant que la chaîne et les durées monotones restent intègres.
 
 ### Lot 2 — Empreinte en flux (PNG `esQp`, ORA, `pHash`/`dHash`), API C et vérificateur CLI `esquisse-verify`

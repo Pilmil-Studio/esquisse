@@ -174,9 +174,9 @@
     <string name="prov_report_perceptual_dist_fmt">Jarak hash visual: pHash=%1$d, dHash=%2$d</string>
 
     <string name="prov_report_disclosures_heading">Catatan komposisi</string>
-    <string name="prov_report_disclosures_none">Tidak ada impor gambar raster, urungkan selektif, atau lapisan bercabang.</string>
+    <string name="prov_report_disclosures_none">Tidak ada impor gambar, urungkan selektif, atau lapisan bercabang.</string>
     <plurals name="prov_disclosure_imports">
-        <item quantity="other">%1$d impor gambar raster</item>
+        <item quantity="other">%1$d impor gambar</item>
     </plurals>
     <plurals name="prov_disclosure_selective_undo">
         <item quantity="other">%1$d penghapusan goresan selektif</item>

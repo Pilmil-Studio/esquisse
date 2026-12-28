@@ -179,10 +179,10 @@
     <string name="prov_report_perceptual_dist_fmt">Distancia visual: pHash=%1$d, dHash=%2$d</string>
 
     <string name="prov_report_disclosures_heading">Declaraciones de composición</string>
-    <string name="prov_report_disclosures_none">Sin importaciones ráster, deshacer selectivo ni capas bifurcadas.</string>
+    <string name="prov_report_disclosures_none">Sin importaciones de imágenes, deshacer selectivo ni capas bifurcadas.</string>
     <plurals name="prov_disclosure_imports">
-        <item quantity="one">%1$d importación de imagen ráster</item>
-        <item quantity="other">%1$d importaciones de imágenes ráster</item>
+        <item quantity="one">%1$d importación de imagen</item>
+        <item quantity="other">%1$d importaciones de imágenes</item>
     </plurals>
     <plurals name="prov_disclosure_selective_undo">
         <item quantity="one">%1$d eliminación selectiva de trazo</item>

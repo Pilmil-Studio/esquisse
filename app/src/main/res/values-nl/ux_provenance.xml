@@ -179,10 +179,10 @@
     <string name="prov_report_perceptual_dist_fmt">Visuele hash-afstand: pHash=%1$d, dHash=%2$d</string>
 
     <string name="prov_report_disclosures_heading">Samenstellingsmeldingen</string>
-    <string name="prov_report_disclosures_none">Geen rasterimports, selectief ongedaan maken of vertakte lagen geregistreerd.</string>
+    <string name="prov_report_disclosures_none">Geen afbeeldingsimports, selectief ongedaan maken of vertakte lagen geregistreerd.</string>
     <plurals name="prov_disclosure_imports">
-        <item quantity="one">%1$d import van rasterafbeelding</item>
-        <item quantity="other">%1$d imports van rasterafbeeldingen</item>
+        <item quantity="one">%1$d import van afbeelding</item>
+        <item quantity="other">%1$d imports van afbeeldingen</item>
     </plurals>
     <plurals name="prov_disclosure_selective_undo">
         <item quantity="one">%1$d selectieve streekverwijdering</item>

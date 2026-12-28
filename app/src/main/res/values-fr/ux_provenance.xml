@@ -181,8 +181,8 @@
     <string name="prov_report_disclosures_heading">Mentions de composition</string>
     <string name="prov_report_disclosures_none">Aucun import d\'image, aucune retouche sélective ni calque bifurqué.</string>
     <plurals name="prov_disclosure_imports">
-        <item quantity="one">%1$d import d\'image raster</item>
-        <item quantity="other">%1$d imports d\'image raster</item>
+        <item quantity="one">%1$d import d\'image</item>
+        <item quantity="other">%1$d imports d\'image</item>
     </plurals>
     <plurals name="prov_disclosure_selective_undo">
         <item quantity="one">%1$d suppression sélective de trait</item>

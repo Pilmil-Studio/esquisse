@@ -210,6 +210,38 @@ TEST(ProvenanceIntegrationTest, ReplayVerifyMatchesExactAndDetectsTampering) {
     EXPECT_EQ(rr.verdict, ES_REPLAY_ERR_INVALID_JOURNAL);
 }
 
+TEST(ProvenanceIntegrationTest, ReplayOfAnHonestDrawingWithAnImportedImageSucceeds) {
+    test::TempDir tmp;
+    const std::string docDir = tmp.file("doc");
+    CpuRenderBackend backend;
+    es_config cfg{};
+    cfg.canvas_w = kW; cfg.canvas_h = kH; cfg.budget_bytes = 24u * 1024u * 1024u; cfg.dp_per_px = 1.0f;
+    Engine eng(cfg, &backend);
+    ASSERT_EQ(eng.glInit(), ES_OK);
+    ASSERT_EQ(eng.openDocument(docDir.c_str()), ES_OK);
+    const std::vector<std::uint8_t> image(16 * 16 * 4, 200);
+    ASSERT_GT(eng.importImage(image.data(), 16, 16, ES_IMPORT_NORMAL), 0);
+    drawSimpleStroke(eng);
+    formats::PngProvenanceDigest digest{};
+    ASSERT_EQ(eng.computeProvenanceDigest(true, digest), ES_OK);
+    ASSERT_EQ(eng.closeDocument(), ES_OK);
+
+    const std::string jPath = docDir + "/journal.bin";
+    es_provenance_replay_params rp{};
+    rp.struct_size = sizeof(rp);
+    rp.journal_path = jPath.c_str();
+    rp.assets_dir = docDir.c_str();
+    rp.with_paper = 1;
+    rp.paper_tint_argb = 0xFFF7F4EEu;
+    rp.paper_grain = 0.03f;
+    rp.has_expected_pixels_sha256 = 1;
+    std::memcpy(rp.expected_pixels_sha256, digest.canonicalPixelsSha256.data(), 32u);
+    es_provenance_replay_result rr{};
+    rr.struct_size = sizeof(rr);
+    ASSERT_EQ(es_provenance_replay_verify(&rp, &rr), ES_OK);
+    EXPECT_EQ(rr.verdict, ES_REPLAY_VERIFIED_FULL);
+}
+
 TEST(ProvenanceIntegrationTest, LegacyDocWithoutChainReturnsUnsupported) {
     test::TempDir tmp;
     const std::string docDir = tmp.file("legacy");

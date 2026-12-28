@@ -174,9 +174,9 @@
     <string name="prov_report_perceptual_dist_fmt">시각 해시 거리: pHash=%1$d, dHash=%2$d</string>
 
     <string name="prov_report_disclosures_heading">구성 기록</string>
-    <string name="prov_report_disclosures_none">래스터 이미지 가져오기, 선택적 실행 취소 또는 분기 레이어가 기록되지 않았습니다.</string>
+    <string name="prov_report_disclosures_none">이미지 가져오기, 선택적 실행 취소 또는 분기 레이어가 기록되지 않았습니다.</string>
     <plurals name="prov_disclosure_imports">
-        <item quantity="other">래스터 이미지 가져오기 %1$d건</item>
+        <item quantity="other">이미지 가져오기 %1$d건</item>
     </plurals>
     <plurals name="prov_disclosure_selective_undo">
         <item quantity="other">선택적 획 삭제 %1$d건</item>

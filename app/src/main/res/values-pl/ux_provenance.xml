@@ -189,12 +189,12 @@
     <string name="prov_report_perceptual_dist_fmt">Odległość skrótu wizualnego: pHash=%1$d, dHash=%2$d</string>
 
     <string name="prov_report_disclosures_heading">Informacje o kompozycji</string>
-    <string name="prov_report_disclosures_none">Nie zarejestrowano importów rastrowych, wybiórczego cofania ani rozgałęzionych warstw.</string>
+    <string name="prov_report_disclosures_none">Nie zarejestrowano importów obrazów, wybiórczego cofania ani rozgałęzionych warstw.</string>
     <plurals name="prov_disclosure_imports">
-        <item quantity="one">%1$d import obrazu rastrowego</item>
-        <item quantity="few">%1$d importy obrazów rastrowych</item>
-        <item quantity="many">%1$d importów obrazów rastrowych</item>
-        <item quantity="other">%1$d importu obrazu rastrowego</item>
+        <item quantity="one">%1$d import obrazu</item>
+        <item quantity="few">%1$d importy obrazów</item>
+        <item quantity="many">%1$d importów obrazów</item>
+        <item quantity="other">%1$d importu obrazu</item>
     </plurals>
     <plurals name="prov_disclosure_selective_undo">
         <item quantity="one">%1$d wybiórcze cofnięcie pociągnięcia</item>

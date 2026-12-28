@@ -174,9 +174,9 @@
     <string name="prov_report_perceptual_dist_fmt">视觉哈希距离：pHash=%1$d, dHash=%2$d</string>
 
     <string name="prov_report_disclosures_heading">构成记录</string>
-    <string name="prov_report_disclosures_none">未记录位图导入、选择性撤销或分叉图层。</string>
+    <string name="prov_report_disclosures_none">未记录图像导入、选择性撤销或分叉图层。</string>
     <plurals name="prov_disclosure_imports">
-        <item quantity="other">%1$d 次位图导入</item>
+        <item quantity="other">%1$d 次图像导入</item>
     </plurals>
     <plurals name="prov_disclosure_selective_undo">
         <item quantity="other">%1$d 次选择性笔触删除</item>

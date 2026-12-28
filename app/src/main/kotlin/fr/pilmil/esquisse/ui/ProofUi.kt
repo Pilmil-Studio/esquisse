@@ -2605,7 +2605,8 @@ private fun VerificationReportView(
 
     // Mentions (disclosures)
     ReportCard(title = stringResource(R.string.prov_report_disclosures_heading), palette = palette) {
-        val imports = (disclosures?.get("import_record_seqs") as? List<*>)?.size ?: 0
+        val imports = (disclosures?.get("import_record_count") as? Number)?.toInt()
+            ?: (disclosures?.get("import_record_seqs") as? List<*>)?.size ?: 0
         val selUndo = (disclosures?.get("selective_undo_count") as? Number)?.toInt() ?: 0
         val forkLayer = (disclosures?.get("fork_layer_count") as? Number)?.toInt() ?: 0
         val textRecs = (disclosures?.get("text_record_count") as? Number)?.toInt() ?: 0

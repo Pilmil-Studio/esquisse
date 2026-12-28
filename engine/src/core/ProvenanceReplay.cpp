@@ -255,6 +255,7 @@ int replayVerifyProvenance(const es_provenance_replay_params* params, es_provena
     }
     if (params->assets_dir != nullptr && params->assets_dir[0] != '\0') {
         const fs::path assetsRoot(params->assets_dir);
+        copySafeSubdir(assetsRoot, workDir.path, "assets");   // images des enregistrements IMPORT
         copySafeSubdir(assetsRoot, workDir.path, "imports");
         copySafeSubdir(assetsRoot, workDir.path, "fonts");
         copySafeSubdir(assetsRoot, workDir.path, "tips");

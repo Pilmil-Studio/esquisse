@@ -677,6 +677,7 @@ int main(int argc, char** argv) {
                     const auto& e = zr.entries()[i];
                     if (!isSafeZipPath(e.name) || e.name.back() == '/') continue;
                     if (e.name == "journal.bin" ||
+                        e.name.rfind("assets/", 0) == 0 ||
                         e.name.rfind("imports/", 0) == 0 ||
                         e.name.rfind("fonts/", 0) == 0 ||
                         e.name.rfind("tips/", 0) == 0) {
@@ -749,7 +750,7 @@ int main(int argc, char** argv) {
                 for (std::size_t i = 0; i < zr.entries().size(); ++i) {
                     const auto& e = zr.entries()[i];
                     if (!isSafeZipPath(e.name) || e.name.back() == '/') continue;
-                    if (e.name == "journal.bin" || e.name.rfind("imports/", 0) == 0 ||
+                    if (e.name == "journal.bin" || e.name.rfind("assets/", 0) == 0 || e.name.rfind("imports/", 0) == 0 ||
                         e.name.rfind("fonts/", 0) == 0 || e.name.rfind("tips/", 0) == 0) {
                         std::vector<std::uint8_t> data;
                         if (zr.readEntryToMemory(i, data, kMaxZipEntryBytes).ok) {

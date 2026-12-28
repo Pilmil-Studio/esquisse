@@ -174,9 +174,9 @@
     <string name="prov_report_perceptual_dist_fmt">視覺雜湊距離：pHash=%1$d, dHash=%2$d</string>
 
     <string name="prov_report_disclosures_heading">構成紀錄</string>
-    <string name="prov_report_disclosures_none">未記錄點陣影像匯入、選擇性復原或分岔圖層。</string>
+    <string name="prov_report_disclosures_none">未記錄影像匯入、選擇性復原或分岔圖層。</string>
     <plurals name="prov_disclosure_imports">
-        <item quantity="other">%1$d 次點陣影像匯入</item>
+        <item quantity="other">%1$d 次影像匯入</item>
     </plurals>
     <plurals name="prov_disclosure_selective_undo">
         <item quantity="other">%1$d 次選擇性筆觸移除</item>

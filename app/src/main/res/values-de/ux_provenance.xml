@@ -179,10 +179,10 @@
     <string name="prov_report_perceptual_dist_fmt">Visueller Hash-Abstand: pHash=%1$d, dHash=%2$d</string>
 
     <string name="prov_report_disclosures_heading">Kompositionshinweise</string>
-    <string name="prov_report_disclosures_none">Keine Rasterimporte, selektiven Rücknahmen oder abgezweigten Ebenen vermerkt.</string>
+    <string name="prov_report_disclosures_none">Keine Bildimporte, selektiven Rücknahmen oder abgezweigten Ebenen vermerkt.</string>
     <plurals name="prov_disclosure_imports">
-        <item quantity="one">%1$d Rasterbild-Import</item>
-        <item quantity="other">%1$d Rasterbild-Importe</item>
+        <item quantity="one">%1$d Bildimport</item>
+        <item quantity="other">%1$d Bildimporte</item>
     </plurals>
     <plurals name="prov_disclosure_selective_undo">
         <item quantity="one">%1$d selektive Strich-Rücknahme</item>

@@ -367,7 +367,25 @@ TEST(ProvenanceStateTest, OlderVersionsStayUnchainedAndUnchanged) {
     }
 }
 
-TEST(ProvenanceStateTest, Version7RoundTripsWithEveryOptionalBlock) {
+TEST(ProvenanceStateTest, VectorDocumentWithoutChainStaysInVersion7) {
+    DocState st;
+    st.canvas_width = 64;
+    st.canvas_height = 64;
+    LayerState layer{1u, 0, 1.0f, 0, true, false, false, ""};
+    layer.kind = kNodeVector;
+    layer.has_vector = true;
+    st.layers = {layer};
+    const std::vector<std::uint8_t> bytes = serializeDocState(st);
+    ASSERT_FALSE(bytes.empty());
+    EXPECT_EQ(bytes[0], kDocStateVersionWithVector);
+    DocState back;
+    ASSERT_EQ(deserializeDocState(bytes.data(), bytes.size(), back), DocStatus::Ok);
+    EXPECT_FALSE(back.provenance.active);
+    EXPECT_TRUE(back.layers[0].isVector());
+    EXPECT_EQ(serializeDocState(back), bytes);
+}
+
+TEST(ProvenanceStateTest, Version8RoundTripsWithEveryOptionalBlock) {
     DocState plain = sampleState();
     plain.provenance = chainOf(makeOperations(120));
     DocState full = plain;
