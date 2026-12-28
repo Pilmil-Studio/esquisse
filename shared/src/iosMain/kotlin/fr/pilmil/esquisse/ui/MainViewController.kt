@@ -56,7 +56,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.interop.UIKitView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ComposeUIViewController
@@ -298,7 +297,11 @@ private fun EsquisseIosApp(
 ) {
     val strings = remember { IosStrings() }
 
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors, shapes = AppShapes) {
+    MaterialTheme(
+        colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors,
+        shapes = AppShapes,
+        typography = PilmilTypography,
+    ) {
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.surface,
@@ -340,7 +343,6 @@ private fun GalleryScreen(
             Text(
                 text = strings.appTitle,
                 style = MaterialTheme.typography.headlineMedium,
-                fontFamily = FontFamily.Serif,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(
@@ -422,7 +424,7 @@ private fun GalleryScreen(
                             Text(
                                 text = "${item.widthPx} × ${item.heightPx} px",
                                 style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = PilmilMono,
                             )
                         }
                         Button(
@@ -749,7 +751,7 @@ private fun CanvasWorkspaceScreen(
                     .widthIn(min = 260.dp, max = 320.dp),
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("${strings.sizeLabel} : ${state.brushRadiusPx.roundToInt()} px", fontFamily = FontFamily.Monospace)
+                    Text("${strings.sizeLabel} : ${state.brushRadiusPx.roundToInt()} px", fontFamily = PilmilMono)
                     Slider(
                         value = BrushSizeScale.sizeToFraction(state.brushRadiusPx, 2f, 96f),
                         onValueChange = { frac ->
@@ -760,7 +762,7 @@ private fun CanvasWorkspaceScreen(
                         modifier = Modifier.sizeIn(minHeight = 48.dp),
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("${strings.opacityLabel} : ${(state.brushOpacity * 100f).roundToInt()} %", fontFamily = FontFamily.Monospace)
+                    Text("${strings.opacityLabel} : ${(state.brushOpacity * 100f).roundToInt()} %", fontFamily = PilmilMono)
                     Slider(
                         value = state.brushOpacity,
                         onValueChange = { op ->
@@ -773,7 +775,7 @@ private fun CanvasWorkspaceScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         "${strings.pressureLabel} : ${(state.pressureResponse * 100f).roundToInt()} %",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = PilmilMono,
                     )
                     Slider(
                         value = state.pressureResponse,
@@ -784,7 +786,7 @@ private fun CanvasWorkspaceScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         "${strings.smoothingLabel} : ${(state.smoothing * 100f).roundToInt()} %",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = PilmilMono,
                     )
                     Slider(
                         value = state.smoothing,
@@ -912,6 +914,8 @@ private fun CanvasWorkspaceScreen(
                                         Text(
                                             text = layer.name.ifBlank { "${strings.layers} ${layer.id}" },
                                             style = MaterialTheme.typography.bodyMedium,
+                                            // Nom de secours : il porte le numéro du calque.
+                                            fontFamily = if (layer.name.isBlank()) PilmilMono else null,
                                             modifier = Modifier.weight(1f),
                                         )
                                         TextButton(
