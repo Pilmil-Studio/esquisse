@@ -1945,6 +1945,9 @@ void Engine::syncActiveClipBase(const std::vector<std::uint32_t>* only) {
             if (!wanted(tx, ty)) continue;
             if (base == nullptr) {
                 std::memset(scratchTileA_.data(), 255, kTileBytes);
+            } else if (baseVisible && base->requiresRasterProjection()) {
+                // Base liée ou transformée : ses tuiles brutes sont vides ou mal placées.
+                projectRasterLayerTile(*base, tx, ty, scratchTileA_.data());
             } else {
                 const TileKey baseKey = makeTileKey(static_cast<std::uint16_t>(base->id), tx, ty);
                 if (!baseVisible || tileStore_->state(baseKey) == TileState::Empty) {

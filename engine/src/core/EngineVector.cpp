@@ -934,14 +934,16 @@ int Engine::exportSvg(const char* path, int flags) {
             };
         } else if (!layer.isGroup()) {
             const auto jit = journalPathsByLayer.find(layer.id);
-            if (!maskedRaster && vectorizeJournal && taintedLayers.count(layer.id) == 0u &&
+            if (!maskedRaster && !layer.requiresRasterProjection() && vectorizeJournal &&
+                taintedLayers.count(layer.id) == 0u &&
                 jit != journalPathsByLayer.end() && !jit->second.empty() &&
                 pathsCoverLayerPixels(layer.id, jit->second)) {
                 node.hasJournalPaths = true;
                 node.journalPaths = jit->second;
             } else if (embedRaster) {
                 const std::uint16_t lid = static_cast<std::uint16_t>(layer.id);
-                node.fetchRasterPng = [this, lid](formats::SvgRasterImage& outImg) -> bool {
+                const auto projection = exportProjection(&layer);
+                node.fetchRasterPng = [this, lid, projection](formats::SvgRasterImage& outImg) -> bool {
                     int minTx = static_cast<int>(tilesX_), maxTx = -1;
                     int minTy = static_cast<int>(tilesY_), maxTy = -1;
                     for (int ty = 0; ty < static_cast<int>(tilesY_); ++ty) {
@@ -952,6 +954,12 @@ int Engine::exportSvg(const char* path, int flags) {
                                 minTy = std::min(minTy, ty); maxTy = std::max(maxTy, ty);
                             }
                         }
+                    }
+                    if (projection) {
+                        minTx = 0;
+                        minTy = 0;
+                        maxTx = static_cast<int>(tilesX_) - 1;
+                        maxTy = static_cast<int>(tilesY_) - 1;
                     }
                     if (maxTx < minTx || maxTy < minTy) return false;
                     const int ox = minTx * kTile;
@@ -972,12 +980,16 @@ int Engine::exportSvg(const char* path, int flags) {
                             const int copyX0 = std::max(0, tx * kTile - ox);
                             const int copyW = std::min(kTile, w - copyX0);
                             if (copyW <= 0) continue;
-                            if (tileStore_->state(key) == TileState::Empty) {
+                            if (!projection && tileStore_->state(key) == TileState::Empty) {
                                 std::memset(row.data() + static_cast<std::size_t>(copyX0) * 4u, 0,
                                             static_cast<std::size_t>(copyW) * 4u);
                             } else {
-                                tileStore_->read(key, tile.data());
-                                applyLayerMask(key, tile.data());
+                                if (projection) {
+                                    projection(tx, ty, tile.data());
+                                } else {
+                                    tileStore_->read(key, tile.data());
+                                    applyLayerMask(key, tile.data());
+                                }
                                 const std::uint8_t* srcRow = tile.data() + static_cast<std::size_t>(ly) * static_cast<std::size_t>(kTile) * 4u;
                                 std::uint8_t* dstRow = row.data() + static_cast<std::size_t>(copyX0) * 4u;
                                 for (int i = 0; i < copyW; ++i) {

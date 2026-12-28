@@ -540,8 +540,10 @@ class EngineLayerTileSource final : public formats::TileSource {
 public:
     EngineLayerTileSource(int cw, int ch, TileStore& store, std::uint16_t lid,
                           bool clipped, bool baseVisible, std::uint16_t baseLid,
-                          std::function<void(TileKey, std::uint8_t*)> baseMask)
-        : cw_(cw), ch_(ch), store_(store), lid_(lid),
+                          std::function<void(TileKey, std::uint8_t*)> baseMask,
+                          std::function<void(int, int, std::uint8_t*)> projectLayer = {},
+                          std::function<void(int, int, std::uint8_t*)> projectBase = {})
+        : projectLayer_(std::move(projectLayer)), projectBase_(std::move(projectBase)), cw_(cw), ch_(ch), store_(store), lid_(lid),
           clipped_(clipped), baseVisible_(baseVisible), baseLid_(baseLid),
           clipScratch_(clipped ? kTileBytes : 0u), baseMask_(std::move(baseMask)) {}
 
@@ -554,19 +556,30 @@ public:
             return true;
         }
         const TileKey key = makeTileKey(lid_, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
-        if (store_.state(key) == TileState::Empty) {
+        if (!projectLayer_ && store_.state(key) == TileState::Empty) {
             std::memset(rgbaPremul256x256, 0, kTileBytes);
             return true;
         }
+        const auto readLayer = [&] {
+            if (projectLayer_) {
+                projectLayer_(tx, ty, rgbaPremul256x256);
+            } else {
+                store_.read(key, rgbaPremul256x256);
+            }
+        };
         if (clipped_) {
             const TileKey bKey = makeTileKey(baseLid_, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
-            if (store_.state(bKey) == TileState::Empty) {
+            if (!projectBase_ && store_.state(bKey) == TileState::Empty) {
                 std::memset(rgbaPremul256x256, 0, kTileBytes);
                 return true;
             }
-            store_.read(key, rgbaPremul256x256);
-            store_.read(bKey, clipScratch_.data());
-            baseMask_(bKey, clipScratch_.data());
+            readLayer();
+            if (projectBase_) {
+                projectBase_(tx, ty, clipScratch_.data());
+            } else {
+                store_.read(bKey, clipScratch_.data());
+                baseMask_(bKey, clipScratch_.data());
+            }
             for (std::size_t i = 0; i < kTileBytes; i += 4u) {
                 const std::uint8_t ba = clipScratch_[i + 3u];
                 if (ba == 0u) {
@@ -583,11 +596,13 @@ public:
             }
             return true;
         }
-        store_.read(key, rgbaPremul256x256);
+        readLayer();
         return true;
     }
 
 private:
+    std::function<void(int, int, std::uint8_t*)> projectLayer_;
+    std::function<void(int, int, std::uint8_t*)> projectBase_;
     int cw_ = 0;
     int ch_ = 0;
     TileStore& store_;
@@ -1206,14 +1221,20 @@ int Engine::pickColorLayer(float cx, float cy, int layerId, std::uint32_t* outAr
     const TileKey key = makeTileKey(static_cast<std::uint16_t>(targetId),
                                     static_cast<std::uint16_t>(tx),
                                     static_cast<std::uint16_t>(ty));
-    if (tileStore_->state(key) == TileState::Empty) {
+    const int targetIdx = findLayerIndex(static_cast<std::uint32_t>(targetId));
+    const auto projection = exportProjection(targetIdx < 0 ? nullptr : &layers_[static_cast<std::size_t>(targetIdx)]);
+    if (!projection && tileStore_->state(key) == TileState::Empty) {
         *outArgb = 0u;
         return ES_OK;
     }
     const int lx = ix - tx * kTileSize;
     const int ly = iy - ty * kTileSize;
     const std::size_t pxOff = (static_cast<std::size_t>(ly) * kTileSize + static_cast<std::size_t>(lx)) * 4u;
-    tileStore_->read(key, scratchTileA_.data());
+    if (projection) {
+        projection(tx, ty, scratchTileA_.data());
+    } else {
+        tileStore_->read(key, scratchTileA_.data());
+    }
     std::uint8_t straight[4]{};
     formats::premulToStraight(scratchTileA_.data() + pxOff, straight);
     *outArgb = (static_cast<std::uint32_t>(straight[3]) << 24) |
@@ -2746,6 +2767,12 @@ int Engine::importImage(const std::uint8_t* rgba, int w, int h, int mode, int x,
 
 // --- Fichiers (export ORA, PNG, JPG ; import ORA/PSD) ------------------------------------------
 
+// Vide pour un calque à tuiles propres ; sinon rend la tuile liée ou transformée, masque compris.
+std::function<void(int, int, std::uint8_t*)> Engine::exportProjection(const LayerState* layer) const {
+    if (layer == nullptr || !layer->requiresRasterProjection()) return {};
+    return [this, layer](int tx, int ty, std::uint8_t* out) { projectRasterLayerTile(*layer, tx, ty, out); };
+}
+
 int Engine::exportOra(const char* path) {
     if (!docOpen_ || !tileStore_ || strokeActive_ || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
@@ -2774,7 +2801,8 @@ int Engine::exportOra(const char* path) {
         entry.blendMode = toFileBlendMode(layer.blend_mode);
         entry.isGroup = layer.isGroup();
         entry.parentIndex = layer.parent_id == 0 ? -1 : findLayerIndex(layer.parent_id);
-        entry.mask = makeFileMask(*tileStore_, layer, cw, ch);
+        // La projection applique déjà le masque : l'écrire en plus le compterait deux fois.
+        if (!layer.requiresRasterProjection()) entry.mask = makeFileMask(*tileStore_, layer, cw, ch);
 
         if (!entry.isGroup) {
             int baseIdx = findClipBaseIndex(i);
@@ -2786,7 +2814,8 @@ int Engine::exportOra(const char* path) {
                 cw, ch, *tileStore_, static_cast<std::uint16_t>(layer.id),
                 base != nullptr, base == nullptr || base->visible,
                 base == nullptr ? 0u : static_cast<std::uint16_t>(base->id),
-                [this](TileKey key, std::uint8_t* pixels) { applyLayerMask(key, pixels); });
+                [this](TileKey key, std::uint8_t* pixels) { applyLayerMask(key, pixels); },
+                exportProjection(&layer), exportProjection(base));
             entry.source = src.get();
             sources.push_back(std::move(src));
         }
@@ -2840,7 +2869,8 @@ int Engine::exportPsd(const char* path) {
         entry.isGroup = layer.isGroup();
         entry.parentIndex = layer.parent_id == 0 ? -1 : findLayerIndex(layer.parent_id);
         entry.collapsed = (layer.group_flags & kNodeFlagCollapsed) != 0;
-        entry.mask = makeFileMask(*tileStore_, layer, cw, ch);
+        const auto projection = exportProjection(&layer);
+        if (!projection) entry.mask = makeFileMask(*tileStore_, layer, cw, ch);
         if (entry.isGroup) {
             psdLayers.push_back(std::move(entry));
             continue;
@@ -2861,6 +2891,13 @@ int Engine::exportPsd(const char* path) {
             }
         }
 
+        if (projection) {
+            minTx = 0;
+            minTy = 0;
+            maxTx = static_cast<int>(tilesX_) - 1;
+            maxTy = static_cast<int>(tilesY_) - 1;
+        }
+
         if (maxTx >= minTx && maxTy >= minTy) {
             entry.left = minTx * kTileSize;
             entry.top = minTy * kTileSize;
@@ -2868,7 +2905,7 @@ int Engine::exportPsd(const char* path) {
             entry.bottom = std::min(ch, (maxTy + 1) * kTileSize);
             const int lw = entry.right - entry.left;
             const int lLeft = entry.left;
-            entry.readBand = [this, lid, lLeft, lw](int y0, int rows, std::uint8_t* outRgba) -> bool {
+            entry.readBand = [this, lid, lLeft, lw, projection](int y0, int rows, std::uint8_t* outRgba) -> bool {
                 std::memset(outRgba, 0, static_cast<std::size_t>(lw) * static_cast<std::size_t>(rows) * 4u);
                 std::vector<std::uint8_t> tpx(kTileBytes);
                 const int ty0 = y0 / kTileSize;
@@ -2880,8 +2917,12 @@ int Engine::exportPsd(const char* path) {
                     const int ry1 = std::min(y0 + rows, (ty + 1) * kTileSize);
                     for (int tx = tx0; tx <= tx1; ++tx) {
                         const TileKey k = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
-                        if (tileStore_->state(k) == TileState::Empty) continue;
-                        tileStore_->read(k, tpx.data());
+                        if (projection) {
+                            projection(tx, ty, tpx.data());
+                        } else {
+                            if (tileStore_->state(k) == TileState::Empty) continue;
+                            tileStore_->read(k, tpx.data());
+                        }
                         const int rx0 = std::max(lLeft, tx * kTileSize);
                         const int rx1 = std::min(lLeft + lw, (tx + 1) * kTileSize);
                         for (int cy = ry0; cy < ry1; ++cy) {

@@ -2474,5 +2474,66 @@ TEST(EngineV2Test, GridSnapPsdClippingAndOraPaperRoundTripThroughEngine) {
     }
 }
 
+TEST(EngineV2Test, LayerClippedOnAProjectedBaseStaysVisible) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    esquisse::Engine engine(makeCfg(256, 256), &backend);
+    ASSERT_EQ(engine.glInit(), ES_OK);
+    ASSERT_EQ(engine.openDocument(dir.path().c_str()), ES_OK);
+    ASSERT_EQ(engine.fill(15.f, 15.f, 0xFFFF0000u, 0.f, 0, false), ES_OK);
+    ASSERT_GT(engine.addLinkedRasterLayer(1, 1), 0);
+    const int clipped = engine.addLayer(2);
+    ASSERT_GT(clipped, 0);
+    ASSERT_EQ(engine.setActiveLayer(clipped), ES_OK);
+    ASSERT_EQ(engine.fill(15.f, 15.f, 0xFF00FF00u, 0.f, 0, false), ES_OK);
+    ASSERT_EQ(engine.setLayerProps(clipped, 1.f, ES_BLEND_NORMAL, true, false, true), ES_OK);
+    ASSERT_EQ(engine.setLayerVisibility({{1, false}}), ES_OK);
+    EXPECT_TRUE(backend.activeClipped());
+    EXPECT_EQ(backend.readClipBasePixel(15, 15)[3], 255);
+    ASSERT_EQ(engine.closeDocument(), ES_OK);
+}
+
+TEST(EngineV2Test, LayeredExportsAndPipetteReadProjectedLayers) {
+    test::TempDir root;
+    const auto dir = root.file("doc");
+    std::filesystem::create_directory(dir);
+    test::FakeBackend backend(0);
+    esquisse::Engine engine(makeCfg(256, 256), &backend);
+    ASSERT_EQ(engine.openDocument(dir.c_str()), ES_OK);
+    const std::uint8_t red[] = {255, 0, 0, 255};
+    const int source = engine.importImage(red, 1, 1, ES_IMPORT_NORMAL, 5, 6);
+    ASSERT_GT(source, 0);
+    const int linked = engine.addLinkedRasterLayer(source, 2);
+    ASSERT_GT(linked, 0);
+    ASSERT_EQ(engine.setLayerRasterAffine(linked, {1.f, 0.f, 0.f, 1.f, 20.f, 0.f}), ES_OK);
+    ASSERT_EQ(engine.setLayerVisibility({{source, false}}), ES_OK);
+    std::uint32_t argb = 0;
+    ASSERT_EQ(engine.pickColorLayer(25.f, 6.f, linked, &argb), ES_OK);
+    EXPECT_EQ(argb, 0xFFFF0000u);
+    ASSERT_EQ(engine.setLayerProps(source, 1.f, ES_BLEND_NORMAL, false, false, false), ES_OK);
+
+    const std::string ora = root.file("out.ora");
+    const std::string psd = root.file("out.psd");
+    ASSERT_EQ(engine.exportOra(ora.c_str()), ES_OK);
+    ASSERT_EQ(engine.exportPsd(psd.c_str()), ES_OK);
+    ASSERT_EQ(engine.closeDocument(), ES_OK);
+
+    int n = 0;
+    for (const auto& file : {ora, psd}) {
+        const auto imported = root.file("imported" + std::to_string(n++));
+        std::filesystem::create_directory(imported);
+        char warnings[256]{};
+        ASSERT_EQ(esquisse::Engine::importDocument(file.c_str(), imported.c_str(), 256, warnings, sizeof(warnings)), ES_OK);
+        test::FakeBackend other(0);
+        esquisse::Engine reopened(makeCfg(256, 256), &other);
+        ASSERT_EQ(reopened.openDocument(imported.c_str()), ES_OK);
+        std::array<std::uint8_t, 256 * 4> row{};
+        ASSERT_EQ(reopened.exportBand(1.f, 6, 1, row.data()), ES_OK);
+        EXPECT_EQ(row[25 * 4], 255) << file;
+        EXPECT_EQ(row[25 * 4 + 1], 0) << file;
+        ASSERT_EQ(reopened.closeDocument(), ES_OK);
+    }
+}
+
 } // namespace
 } // namespace esquisse

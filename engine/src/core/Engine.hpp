@@ -642,6 +642,7 @@ private:
     int applySheetRasterDetach(const LayerOpPayload& op, bool updateBackend);
     SheetRasterSource* sheetRasterSource(const std::string& sheet, std::uint32_t id) const;
     void projectRasterLayerTile(const LayerState& layer, int tx, int ty, std::uint8_t* output) const;
+    std::function<void(int, int, std::uint8_t*)> exportProjection(const LayerState* layer) const;
     void applyLayerMask(TileKey colorKey, std::uint8_t* pixels) const;
     // Rejeu de l'ancien LAYER_OP SetMask : même étape d'historique qu'à l'époque, masque 8 bits.
     int executeLayerMask(std::uint32_t layerId, const SelectionDesc& desc, bool updateBackend);
