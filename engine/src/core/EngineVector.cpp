@@ -393,7 +393,9 @@ int Engine::vectorEraseIntersection(int layerId, float cx, float cy, float toler
     if (idx < 0 || !layers_[static_cast<std::size_t>(idx)].isVector()) return ES_ERR_ARGUMENT;
     const VectorLayerData& data = layers_[static_cast<std::size_t>(idx)].vector_data;
     VectorPathCut cut;
-    if (!eraseBetweenIntersections(data, cx, cy, tolerancePx, cut)) return 0;
+    const IntersectionErase found = eraseBetweenIntersections(data, cx, cy, tolerancePx, cut);
+    if (found == IntersectionErase::Miss) return 0;
+    if (found == IntersectionErase::TooComplex) return ES_ERR_LIMIT;
     if (data.paths.size() + cut.pieces.size() > kMaxVectorPathsPerLayer + 1u) return ES_ERR_LIMIT;
 
     VectorOpRecord rec{};
@@ -681,8 +683,8 @@ void Engine::applyVectorStroke(std::uint32_t layerId,
             std::vector<VectorPath> pieces;
             for (auto it = layer.vector_data.paths.begin(); it != layer.vector_data.paths.end();) {
                 if (vectorCut && it->hasStroke() && it->nodes.size() >= 2u) {
-                    if (!cutPathByEraser(*it, poly, r, pieces) ||
-                        layer.vector_data.paths.size() + pieces.size() > kMaxVectorPathsPerLayer) {
+                    if (!cutPathByEraser(*it, poly, r, pieces,
+                                         kMaxVectorPathsPerLayer + 1u - layer.vector_data.paths.size())) {
                         ++it;
                         continue;
                     }

@@ -26,4 +26,5 @@
     <string name="aids_book_palette">Palet</string>
     <string name="aids_book_step">Langkah %1$d</string>
     <string name="aids_book_done">Buku proses disimpan</string>
+    <string name="aids_vector_too_dense">Terlalu banyak garis untuk penghapus titik potong</string>
 </resources>

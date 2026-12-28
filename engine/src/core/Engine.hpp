@@ -1048,6 +1048,8 @@ private:
                            bool vectorCut, bool recordUndo, bool updateBackend);
     bool cutsVectorPaths(std::uint32_t layerId, int brush, bool mask) const noexcept;
     int applyShadePass(const LayerOpPayload& op, bool updateBackend);
+    int renderShadow(const LayerOpPayload& op, std::vector<TileKey>& written);
+    void commitShadow(const LayerOpPayload& op, const std::vector<TileKey>& written, bool updateBackend);
     void rasterizeTextLayerToTiles(std::uint32_t layerId, const TextLayerMeta& meta, UndoEntry* undoEntry);
     void clearLayerPixelTiles(std::uint32_t layerId, UndoEntry* undoEntry);
     void applyAdjustLayerToTileRange(const LayerState& adjLayer, int tx, int ty, std::size_t pStart, std::size_t pEnd,

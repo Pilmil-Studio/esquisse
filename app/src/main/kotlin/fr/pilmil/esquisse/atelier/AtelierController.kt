@@ -601,6 +601,8 @@ class AtelierController(
                     }
                     onErased()
                     onSuccess(str(R.string.aids_vector_erased), true)
+                } else if (rc == EsquisseConstants.ES_ERR_LIMIT) {
+                    onWarning(str(R.string.aids_vector_too_dense))
                 } else if (rc < 0) {
                     report(rc)
                 }

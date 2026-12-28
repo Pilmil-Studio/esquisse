@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <unordered_map>
 
 #include "vector/VectorRasterizer.hpp"
 
@@ -23,6 +24,7 @@ struct Sample {
 };
 
 constexpr int kMaxSamplesPerSegment = 1024;
+constexpr std::size_t kSamplesPerPathTarget = 65536;
 constexpr float kMinPieceLengthPx = 1.0f;
 
 std::size_t segmentCount(const VectorPath& p) noexcept {
@@ -59,12 +61,14 @@ Pt blossom(const Cubic& c, float r, float s, float t) noexcept {
 std::vector<Sample> samplePath(const VectorPath& path, float spacingPx) {
     std::vector<Sample> out;
     const std::size_t count = segmentCount(path);
+    const auto limit = static_cast<int>(std::clamp<std::size_t>(
+        count == 0u ? 4u : kSamplesPerPathTarget / count, 4u, kMaxSamplesPerSegment));
     for (std::size_t i = 0; i < count; ++i) {
         const Cubic c = segment(path, i);
         const float length = std::hypot(c.p1.x - c.p0.x, c.p1.y - c.p0.y) +
                              std::hypot(c.p2.x - c.p1.x, c.p2.y - c.p1.y) +
                              std::hypot(c.p3.x - c.p2.x, c.p3.y - c.p2.y);
-        const float wanted = std::min(length / spacingPx, static_cast<float>(kMaxSamplesPerSegment));
+        const float wanted = std::min(length / spacingPx, static_cast<float>(limit));
         const int steps = std::max(4, static_cast<int>(std::ceil(wanted)));
         for (int k = (i == 0 ? 0 : 1); k <= steps; ++k) {
             const float t = static_cast<float>(k) / static_cast<float>(steps);
@@ -84,13 +88,20 @@ float distanceSqToSegment(float px, float py, float ax, float ay, float bx, floa
     return qx * qx + qy * qy;
 }
 
-/// Portion [u0, u1] du chemin, en chemin ouvert. u1 peut dépasser le nombre de segments (chemin fermé).
-bool extractPiece(const VectorPath& path, double u0, double u1, VectorPath& out) {
+/// Ajoute à [out] la portion [u0, u1] du chemin, en chemins ouverts jointifs de taille admise. u1 peut dépasser le
+/// nombre de segments (chemin fermé). Seul le style du chemin est recopié, pas ses points.
+void extractPieces(const VectorPath& path, double u0, double u1, std::vector<VectorPath>& out) {
     const std::size_t count = segmentCount(path);
-    out = path;
-    out.nodes.clear();
-    out.closed = false;
-    if (out.hasStroke()) out.fill_argb = 0u;
+    VectorPath style;
+    style.stroke_argb = path.stroke_argb;
+    style.fill_argb = path.hasStroke() ? 0u : path.fill_argb;
+    style.stroke_width = path.stroke_width;
+    style.opacity = path.opacity;
+    style.cap = path.cap;
+    style.join = path.join;
+    style.variable_width = path.variable_width;
+
+    std::vector<VectorPath> chunks;
     float length = 0.0f;
     for (auto k = static_cast<long>(std::floor(u0)); static_cast<double>(k) < u1; ++k) {
         const auto t0 = static_cast<float>(std::max(u0 - static_cast<double>(k), 0.0));
@@ -102,13 +113,17 @@ bool extractPiece(const VectorPath& path, double u0, double u1, VectorPath& out)
         const float wa = c.w0 + (c.w1 - c.w0) * t0, wb = c.w0 + (c.w1 - c.w0) * t1;
         length += std::hypot(c1.x - a.x, c1.y - a.y) + std::hypot(c2.x - c1.x, c2.y - c1.y) +
                   std::hypot(b.x - c2.x, b.y - c2.y);
-        if (out.nodes.empty()) out.nodes.push_back(VectorNode{a.x, a.y, a.x, a.y, a.x, a.y, wa});
-        out.nodes.back().out_x = c1.x;
-        out.nodes.back().out_y = c1.y;
-        out.nodes.push_back(VectorNode{b.x, b.y, c2.x, c2.y, b.x, b.y, wb});
-        if (out.nodes.size() >= kMaxVectorNodesPerPath) break;
+        if (chunks.empty() || chunks.back().nodes.size() >= kMaxVectorNodesPerPath) {
+            chunks.push_back(style);
+            chunks.back().nodes.push_back(VectorNode{a.x, a.y, a.x, a.y, a.x, a.y, wa});
+        }
+        auto& nodes = chunks.back().nodes;
+        nodes.back().out_x = c1.x;
+        nodes.back().out_y = c1.y;
+        nodes.push_back(VectorNode{b.x, b.y, c2.x, c2.y, b.x, b.y, wb});
     }
-    return out.nodes.size() >= 2u && length >= kMinPieceLengthPx;
+    if (length < kMinPieceLengthPx) return;
+    for (VectorPath& chunk : chunks) out.push_back(std::move(chunk));
 }
 
 bool crossing(const Sample& a, const Sample& b, const Sample& c, const Sample& d, double& u) noexcept {
@@ -128,10 +143,61 @@ bool boxesOverlap(const Sample& a, const Sample& b, float x0, float y0, float x1
            std::min(a.y, b.y) <= y1;
 }
 
+/// Index en grille des segments du chemin touché. Une case fait au moins la longueur du plus grand segment :
+/// chacun n'en occupe que quatre.
+class SegmentGrid {
+public:
+    explicit SegmentGrid(const std::vector<Sample>& samples) {
+        for (std::size_t k = 0; k + 1u < samples.size(); ++k) {
+            cell_ = std::max({cell_, std::fabs(samples[k + 1u].x - samples[k].x),
+                              std::fabs(samples[k + 1u].y - samples[k].y)});
+        }
+        for (std::size_t k = 0; k + 1u < samples.size(); ++k) {
+            forCells(samples[k], samples[k + 1u], [&](std::uint64_t key) { cells_[key].push_back(k); return true; });
+        }
+    }
+
+    /// Appelle [visit] pour les segments proches de [a, b] (un segment peut revenir plusieurs fois). Faux dès que
+    /// [budget] est épuisé.
+    template <typename Visit>
+    bool near(const Sample& a, const Sample& b, std::size_t& budget, Visit visit) const {
+        return forCells(a, b, [&](std::uint64_t key) {
+            if (budget == 0u) return false;
+            --budget;
+            const auto found = cells_.find(key);
+            if (found == cells_.end()) return true;
+            for (const std::size_t k : found->second) {
+                if (budget == 0u) return false;
+                --budget;
+                visit(k);
+            }
+            return true;
+        });
+    }
+
+private:
+    template <typename Visit>
+    bool forCells(const Sample& a, const Sample& b, Visit visit) const {
+        const auto cell = [this](float v) { return static_cast<std::int32_t>(std::floor(v / cell_)); };
+        const std::int32_t x1 = cell(std::max(a.x, b.x)), y1 = cell(std::max(a.y, b.y));
+        for (std::int32_t y = cell(std::min(a.y, b.y)); y <= y1; ++y) {
+            for (std::int32_t x = cell(std::min(a.x, b.x)); x <= x1; ++x) {
+                const auto key = (static_cast<std::uint64_t>(static_cast<std::uint32_t>(y)) << 32) |
+                                 static_cast<std::uint32_t>(x);
+                if (!visit(key)) return false;
+            }
+        }
+        return true;
+    }
+
+    float cell_ = 32.0f;
+    std::unordered_map<std::uint64_t, std::vector<std::size_t>> cells_;
+};
+
 } // namespace
 
 bool cutPathByEraser(const VectorPath& path, const std::vector<std::pair<float, float>>& eraser, float radiusPx,
-                     std::vector<VectorPath>& pieces) {
+                     std::vector<VectorPath>& pieces, std::size_t maxPieces) {
     pieces.clear();
     const std::size_t count = segmentCount(path);
     if (count == 0u || eraser.empty()) return false;
@@ -191,6 +257,7 @@ bool cutPathByEraser(const VectorPath& path, const std::vector<std::pair<float, 
         } else if (inside && keeping) {
             kept.emplace_back(start, boundary(previous, s.u));
             keeping = false;
+            if (kept.size() > maxPieces) return false;
         }
         previous = s.u;
     }
@@ -203,16 +270,19 @@ bool cutPathByEraser(const VectorPath& path, const std::vector<std::pair<float, 
         kept.erase(kept.begin());
     }
     for (const auto& [a, b] : kept) {
-        VectorPath piece;
-        if (extractPiece(path, a, b, piece)) pieces.push_back(std::move(piece));
+        extractPieces(path, a, b, pieces);
+        if (pieces.size() > maxPieces) {
+            pieces.clear();
+            return false;
+        }
     }
     return true;
 }
 
-bool eraseBetweenIntersections(const VectorLayerData& layer, float x, float y, float tolerancePx,
-                               VectorPathCut& out) {
+IntersectionErase eraseBetweenIntersections(const VectorLayerData& layer, float x, float y, float tolerancePx,
+                                            VectorPathCut& out, std::size_t maxComparisons) {
     out = VectorPathCut{};
-    if (!std::isfinite(x) || !std::isfinite(y) || !(tolerancePx >= 0.0f)) return false;
+    if (!std::isfinite(x) || !std::isfinite(y) || !(tolerancePx >= 0.0f)) return IntersectionErase::Miss;
     constexpr float kSpacing = 2.0f;
     double touched = 0.0;
     std::vector<Sample> target;
@@ -242,11 +312,28 @@ bool eraseBetweenIntersections(const VectorLayerData& layer, float x, float y, f
         }
         if (out.pathIndex == i) target = std::move(samples);
     }
-    if (out.pathIndex < 0) return false;
+    if (out.pathIndex < 0) return IntersectionErase::Miss;
 
     const VectorPath& path = layer.paths[static_cast<std::size_t>(out.pathIndex)];
     const auto count = static_cast<double>(segmentCount(path));
-    std::vector<double> cuts;
+    // Seuls comptent les croisements qui encadrent le point touché (et les extrêmes, pour un chemin fermé) :
+    // aucun besoin de tous les garder.
+    double lo = -1.0;
+    double hi = -1.0;
+    double first = std::numeric_limits<double>::max();
+    double last = -1.0;
+    const auto note = [&](double u) {
+        if (u < touched) lo = std::max(lo, u);
+        if (u > touched && (hi < 0.0 || u < hi)) hi = u;
+        first = std::min(first, u);
+        last = std::max(last, u);
+    };
+    const SegmentGrid grid(target);
+    std::size_t budget = maxComparisons;
+    const auto tooComplex = [&] {
+        out = VectorPathCut{};
+        return IntersectionErase::TooComplex;
+    };
     const VectorBounds mine = vectorPathBounds(path);
     for (int i = 0; i < static_cast<int>(layer.paths.size()); ++i) {
         const VectorPath& other = layer.paths[static_cast<std::size_t>(i)];
@@ -254,51 +341,44 @@ bool eraseBetweenIntersections(const VectorLayerData& layer, float x, float y, f
         const VectorBounds b = vectorPathBounds(other);
         if (b.x1 < mine.x0 || b.x0 > mine.x1 || b.y1 < mine.y0 || b.y0 > mine.y1) continue;
         const std::vector<Sample> samples = samplePath(other, kSpacing);
-        for (std::size_t k = 0; k + 1u < target.size(); ++k) {
-            if (!boxesOverlap(target[k], target[k + 1u], b.x0, b.y0, b.x1, b.y1)) continue;
-            for (std::size_t j = 0; j + 1u < samples.size(); ++j) {
+        for (std::size_t j = 0; j + 1u < samples.size(); ++j) {
+            if (!boxesOverlap(samples[j], samples[j + 1u], mine.x0, mine.y0, mine.x1, mine.y1)) continue;
+            const bool done = grid.near(samples[j], samples[j + 1u], budget, [&](std::size_t k) {
                 double u = 0.0;
-                if (crossing(target[k], target[k + 1u], samples[j], samples[j + 1u], u)) cuts.push_back(u);
-            }
+                if (crossing(target[k], target[k + 1u], samples[j], samples[j + 1u], u)) note(u);
+            });
+            if (!done) return tooComplex();
         }
     }
     // Intersections du chemin avec lui-même (segments non voisins).
     for (std::size_t k = 0; k + 1u < target.size(); ++k) {
-        for (std::size_t j = k + 2u; j + 1u < target.size(); ++j) {
-            if (path.closed && k == 0u && j + 2u == target.size()) continue;
+        const bool done = grid.near(target[k], target[k + 1u], budget, [&](std::size_t j) {
+            if (j < k + 2u || (path.closed && k == 0u && j + 2u == target.size())) return;
             double u = 0.0;
             double v = 0.0;
             if (crossing(target[k], target[k + 1u], target[j], target[j + 1u], u) &&
                 crossing(target[j], target[j + 1u], target[k], target[k + 1u], v)) {
-                cuts.push_back(u);
-                cuts.push_back(v);
+                note(u);
+                note(v);
             }
-        }
+        });
+        if (!done) return tooComplex();
     }
-    std::sort(cuts.begin(), cuts.end());
-    cuts.erase(std::unique(cuts.begin(), cuts.end(), [](double a, double b) { return b - a < 1e-3; }), cuts.end());
 
-    double lo = -1.0;
-    double hi = -1.0;
-    for (const double u : cuts) {
-        if (u < touched) lo = u;
-        if (u > touched && hi < 0.0) hi = u;
-    }
     const auto keep = [&](double a, double b) {
-        VectorPath piece;
-        if (b - a > 1e-4 && extractPiece(path, a, b, piece)) out.pieces.push_back(std::move(piece));
+        if (b - a > 1e-4) extractPieces(path, a, b, out.pieces);
     };
     if (path.closed) {
-        if (cuts.size() >= 2u) {
-            if (lo < 0.0) lo = cuts.back();
-            if (hi < 0.0) hi = cuts.front();
+        if (last - first >= 1e-3) {
+            if (lo < 0.0) lo = last;
+            if (hi < 0.0) hi = first;
             keep(hi, lo > hi ? lo : lo + count);
         }
     } else {
         if (lo >= 0.0) keep(0.0, lo);
         if (hi >= 0.0) keep(hi, count);
     }
-    return true;
+    return IntersectionErase::Cut;
 }
 
 } // namespace esquisse

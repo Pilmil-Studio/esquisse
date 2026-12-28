@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -57,29 +58,29 @@ TEST(VectorCutTest, IntersectionEraserRemovesOnlyTheTouchedSpan) {
     VectorLayerData layer;
     layer.paths = {line(0, 50, 200, 50), line(50, 0, 50, 100), line(150, 0, 150, 100)};
     esquisse::VectorPathCut cut;
-    ASSERT_TRUE(esquisse::eraseBetweenIntersections(layer, 100.0f, 50.0f, 3.0f, cut));
+    ASSERT_EQ(esquisse::IntersectionErase::Cut, esquisse::eraseBetweenIntersections(layer, 100.0f, 50.0f, 3.0f, cut));
     EXPECT_EQ(cut.pathIndex, 0);
     ASSERT_EQ(cut.pieces.size(), 2u);
     EXPECT_NEAR(cut.pieces[0].nodes.back().x, 50.0f, 0.05f);
     EXPECT_NEAR(cut.pieces[1].nodes.front().x, 150.0f, 0.05f);
     // Bout dépassant : seul le morceau après la dernière intersection disparaît.
-    ASSERT_TRUE(esquisse::eraseBetweenIntersections(layer, 180.0f, 50.0f, 3.0f, cut));
+    ASSERT_EQ(esquisse::IntersectionErase::Cut, esquisse::eraseBetweenIntersections(layer, 180.0f, 50.0f, 3.0f, cut));
     ASSERT_EQ(cut.pieces.size(), 1u);
     EXPECT_NEAR(cut.pieces[0].nodes.back().x, 150.0f, 0.05f);
-    EXPECT_FALSE(esquisse::eraseBetweenIntersections(layer, 100.0f, 90.0f, 3.0f, cut));
+    EXPECT_EQ(esquisse::IntersectionErase::Miss, esquisse::eraseBetweenIntersections(layer, 100.0f, 90.0f, 3.0f, cut));
 }
 
 TEST(VectorCutTest, IntersectionEraserRemovesAnIsolatedPathAndCutsCurves) {
     VectorLayerData layer;
     layer.paths = {line(0, 0, 100, 0)};
     esquisse::VectorPathCut cut;
-    ASSERT_TRUE(esquisse::eraseBetweenIntersections(layer, 40.0f, 0.0f, 3.0f, cut));
+    ASSERT_EQ(esquisse::IntersectionErase::Cut, esquisse::eraseBetweenIntersections(layer, 40.0f, 0.0f, 3.0f, cut));
     EXPECT_TRUE(cut.pieces.empty());
 
     VectorPath arc;
     arc.nodes = {VectorNode{0, 0, 0, 0, 0, 100, 4}, VectorNode{100, 0, 100, 100, 100, 0, 4}};
     layer.paths = {arc, line(50, 0, 50, 200)};
-    ASSERT_TRUE(esquisse::eraseBetweenIntersections(layer, 90.0f, 45.0f, 8.0f, cut));
+    ASSERT_EQ(esquisse::IntersectionErase::Cut, esquisse::eraseBetweenIntersections(layer, 90.0f, 45.0f, 8.0f, cut));
     ASSERT_EQ(cut.pieces.size(), 1u);
     // La moitié conservée reste une courbe de Bézier et finit à l'intersection (t = 0,5).
     EXPECT_NEAR(cut.pieces[0].nodes.back().x, 50.0f, 0.1f);
@@ -166,6 +167,134 @@ TEST(VectorCutTest, EngineIntersectionEraseIsUndoableAndReplayed) {
     EXPECT_EQ(alphaAt(again, vec, 400, 200), 0u);
     es_engine_destroy(again);
     std::filesystem::remove_all(dir);
+}
+
+VectorPath zigzag(int nodes) {
+    VectorPath p;
+    for (int i = 0; i < nodes; ++i) p.nodes.push_back(corner(20.0f * static_cast<float>(i), i % 2 == 0 ? 0.0f : 200.0f));
+    return p;
+}
+
+TEST(VectorCutTest, PiecesDoNotKeepTheCapacityOfTheWholePath) {
+    std::vector<VectorPath> pieces;
+    ASSERT_TRUE(esquisse::cutPathByEraser(zigzag(512), {{-10.0f, 100.0f}, {11000.0f, 100.0f}}, 4.0f, pieces));
+    ASSERT_GT(pieces.size(), 500u);
+    for (const VectorPath& piece : pieces) EXPECT_LE(piece.nodes.capacity(), 8u);
+}
+
+TEST(VectorCutTest, CuttingAFullClosedContourSplitsItInsteadOfTruncating) {
+    const std::size_t count = esquisse::kMaxVectorNodesPerPath;
+    VectorPath ring;
+    ring.closed = true;
+    const float radius = 20.0f * static_cast<float>(count) / 6.2831853f;
+    for (std::size_t i = 0; i < count; ++i) {
+        const float a = 6.2831853f * static_cast<float>(i) / static_cast<float>(count);
+        ring.nodes.push_back(corner(radius * std::cos(a), radius * std::sin(a)));
+    }
+    const float midX = 0.5f * (ring.nodes[0].x + ring.nodes[1].x);
+    const float midY = 0.5f * (ring.nodes[0].y + ring.nodes[1].y);
+    std::vector<VectorPath> pieces;
+    ASSERT_TRUE(esquisse::cutPathByEraser(ring, {{midX, midY}}, 2.0f, pieces));
+    std::size_t segments = 0;
+    for (std::size_t i = 0; i < pieces.size(); ++i) {
+        EXPECT_LE(pieces[i].nodes.size(), count);
+        segments += pieces[i].nodes.size() - 1u;
+        if (i == 0u) continue;
+        EXPECT_FLOAT_EQ(pieces[i].nodes.front().x, pieces[i - 1].nodes.back().x);
+        EXPECT_FLOAT_EQ(pieces[i].nodes.front().y, pieces[i - 1].nodes.back().y);
+    }
+    EXPECT_EQ(segments, count + 1u);   // le segment entamé compte pour ses deux bouts
+}
+
+TEST(VectorCutTest, RedoAfterAnEmptyEraserStrokeReplaysLikeLive) {
+    const auto dir = tempDir("redo");
+    es_config cfg{32u * 1024u * 1024u, 512u, 512u, 1.0f};
+    const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    const auto stroke = [&](es_engine* e, int brush, float y) {
+        es_raw_sample from{100.0f, y, 0.0, 0.6f, -1.0f, 0.0f, 0.0f};
+        const es_raw_sample to{300.0f, y, 100.0, 0.6f, -1.0f, 0.0f, 0.0f};
+        ASSERT_EQ(es_stroke_begin(e, brush, 8.0f, 0xFF000000u, 1.0f, 7ull, identity, &from), ES_OK);
+        ASSERT_EQ(es_stroke_add(e, &to, 1), ES_OK);
+        ASSERT_EQ(es_stroke_end(e), ES_OK);
+    };
+    esquisse::CpuRenderBackend cpu;
+    es_engine* e = es_engine_create(&cfg, &cpu);
+    ASSERT_EQ(es_doc_open(e, dir.c_str()), ES_OK);
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+    const int vec = es_vector_layer_add(e, 0, -1);
+    stroke(e, ES_BRUSH_PEN, 100.0f);
+    ASSERT_EQ(es_undo(e), 1);
+    stroke(e, ES_BRUSH_ERASER, 400.0f);
+    ASSERT_EQ(es_redo(e), 1);
+    ASSERT_EQ(es_vector_path_count(e, vec), 1);
+    const uint32_t live = alphaAt(e, vec, 200.0f, 100.0f);
+    ASSERT_GT(live, 0u);
+    es_engine_destroy(e);
+
+    esquisse::CpuRenderBackend cpu2;
+    es_engine* again = es_engine_create(&cfg, &cpu2);
+    ASSERT_EQ(es_doc_open(again, dir.c_str()), ES_OK);
+    ASSERT_EQ(es_gl_init(again), ES_OK);
+    EXPECT_EQ(es_vector_path_count(again, vec), 1);
+    EXPECT_EQ(alphaAt(again, vec, 200.0f, 100.0f), live);
+    es_engine_destroy(again);
+    std::filesystem::remove_all(dir);
+}
+
+TEST(ShadingPassTest, OutOfRangeStepsAreRejectedByTheDecoder) {
+    esquisse::LayerOpPayload op{};
+    op.op = esquisse::LayerOpKind::ShadePass;
+    op.layerId = 1u;
+    op.newLayerId = 2u;
+    op.shadeDistance = 96u;
+    op.shadeArgb = 0x80000000u;
+    op.shadeStepX = -65536;
+    op.shadeStepY = 65536;
+    esquisse::LayerOpPayload out{};
+    EXPECT_TRUE(esquisse::decodeLayerOp(esquisse::encodeLayerOp(op), out));
+    for (const std::int32_t bad : {65537, -65537, 1 << 24, INT32_MIN}) {
+        op.shadeStepX = bad;
+        op.shadeStepY = 0;
+        EXPECT_FALSE(esquisse::decodeLayerOp(esquisse::encodeLayerOp(op), out)) << bad;
+        op.shadeStepX = 0;
+        op.shadeStepY = bad;
+        EXPECT_FALSE(esquisse::decodeLayerOp(esquisse::encodeLayerOp(op), out)) << bad;
+    }
+}
+
+TEST(ShadingPassTest, AReadFailureLeavesTheDocumentUntouched) {
+    const auto dir = tempDir("shade_io");
+    es_config cfg{32u * 1024u * 1024u, 512u, 512u, 1.0f};
+    esquisse::CpuRenderBackend cpu;
+    es_engine* e = es_engine_create(&cfg, &cpu);
+    ASSERT_EQ(es_doc_open(e, dir.c_str()), ES_OK);
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+    const int vec = es_vector_layer_add(e, 0, -1);
+    addLine(e, vec, 40, 50, 460, 470);
+    es_trim(e, 2);   // toutes les tuiles passent sur disque
+    std::filesystem::resize_file(dir / "tiles.pack", 0);
+    const int nodes = es_node_count(e);
+    const int steps = es_history_count(e);
+    EXPECT_EQ(es_shading_pass(e, vec, -1.0f, 0.0f, 32, 0x80000000u), ES_ERR_IO);
+    EXPECT_EQ(es_node_count(e), nodes);
+    EXPECT_EQ(es_history_count(e), steps);
+    es_engine_destroy(e);
+    std::filesystem::remove_all(dir);
+}
+
+TEST(VectorCutTest, CutsAreBoundedInPiecesAndComparisons) {
+    std::vector<VectorPath> pieces;
+    EXPECT_FALSE(esquisse::cutPathByEraser(zigzag(64), {{-10.0f, 100.0f}, {1400.0f, 100.0f}}, 4.0f, pieces, 8u));
+    EXPECT_TRUE(pieces.empty());
+
+    VectorLayerData layer;
+    layer.paths = {zigzag(64), line(-10.0f, 100.0f, 1400.0f, 100.0f)};
+    esquisse::VectorPathCut cut;
+    EXPECT_EQ(esquisse::IntersectionErase::TooComplex,
+              esquisse::eraseBetweenIntersections(layer, 10.0f, 100.0f, 3.0f, cut, 50u));
+    EXPECT_TRUE(cut.pieces.empty());
+    EXPECT_EQ(esquisse::IntersectionErase::Cut,
+              esquisse::eraseBetweenIntersections(layer, 10.0f, 100.0f, 3.0f, cut));
 }
 
 TEST(ShadingPassTest, TileShadowFallsAwayFromTheLight) {

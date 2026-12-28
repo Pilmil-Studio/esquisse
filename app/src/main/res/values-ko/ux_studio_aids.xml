@@ -26,4 +26,5 @@
     <string name="aids_book_palette">팔레트</string>
     <string name="aids_book_step">%1$d단계</string>
     <string name="aids_book_done">작업 기록을 저장했습니다</string>
+    <string name="aids_vector_too_dense">선이 너무 많아 교차점 지우기를 할 수 없습니다</string>
 </resources>

@@ -32,9 +32,6 @@ constexpr std::uint8_t kFillVersionSelection = 3;
 constexpr std::uint8_t kStrokeBeginVersionMask = 7;
 constexpr std::uint8_t kFillVersionMask = 4;
 constexpr std::uint8_t kSelectionRecordVersionMask = 2;
-// Gomme qui coupe les chemins vectoriels : même charge utile que la version « entrée » (source, sélection, cible),
-// seul le numéro de version la distingue. Écrite uniquement pour ces traits de gomme.
-constexpr std::uint8_t kStrokeBeginVersionVectorCut = 10;
 
 void appendSelection(std::vector<std::uint8_t>& buf, const SelectionDesc& sel);
 bool readSelection(detail::ByteCursor& cursor, SelectionDesc& out);
@@ -236,7 +233,7 @@ bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload&
         parsed.params.tiltResponse = std::clamp(parsed.params.tiltResponse, 0.0f, 1.0f);
     }
     parsed.vectorCut = version == kStrokeBeginVersionVectorCut;
-    if ((version == kStrokeBeginVersionInput || parsed.vectorCut) && !cursor.readU8(parsed.inputSourceFlags)) {
+    if (strokeBeginHasInputFlags(version) && !cursor.readU8(parsed.inputSourceFlags)) {
         return false;
     }
     if (version >= kStrokeBeginVersionSelection) {
@@ -636,6 +633,10 @@ bool decodeLayerOp(const std::vector<std::uint8_t>& buf, LayerOpPayload& out) {
         }
         parsed.shadeStepX = static_cast<std::int32_t>(stepX);
         parsed.shadeStepY = static_cast<std::int32_t>(stepY);
+        // Un pas unitaire : au-delà, la tuile ombrée lirait hors de son voisinage.
+        for (const std::int32_t step : {parsed.shadeStepX, parsed.shadeStepY}) {
+            if (step < -65536 || step > 65536) return false;
+        }
         break;
     }
     case static_cast<std::uint8_t>(LayerOpKind::DetachRasterLink):

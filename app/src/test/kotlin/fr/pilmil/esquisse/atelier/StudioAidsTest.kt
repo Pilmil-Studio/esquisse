@@ -4,6 +4,7 @@ import fr.pilmil.esquisse.engine.VectorNodeData
 import fr.pilmil.esquisse.engine.VectorPathData
 import fr.pilmil.esquisse.export.ProcessBook
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -74,6 +75,13 @@ class StudioAidsTest {
         assertEquals(settings, ComicPanelSettings.fromJson(settings.toJson()))
         assertNull(ComicPanelSettings.fromJson(null))
         assertEquals(ComicPanelSettings.MAX_COLS, ComicPanelSettings.fromJson(mapOf("cols" to 99))?.cols)
+    }
+
+    @Test
+    fun processBookWithAMissingStepIsNotASuccess() {
+        assertTrue(ProcessBook.isComplete(listOf(1, 2, 3), listOf(1, 2, 3)))
+        assertFalse(ProcessBook.isComplete(listOf(1, 2, 3), listOf(1, 2)))
+        assertFalse(ProcessBook.isComplete(emptyList(), emptyList()))
     }
 
     @Test

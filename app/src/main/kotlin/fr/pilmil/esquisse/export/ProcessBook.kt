@@ -23,6 +23,9 @@ object ProcessBook {
         return (1..n).map { ((it.toLong() * total + n - 1) / n).toInt() }.distinct()
     }
 
+    /** Vrai si chaque étape demandée a été rendue : sinon le dessin courant ou sa palette manqueraient. */
+    fun isComplete(requested: List<Int>, rendered: List<Int>): Boolean = requested.isNotEmpty() && requested == rendered
+
     fun hex(argb: Int): String = "#%06X".format(argb and 0xFFFFFF)
 
     fun write(

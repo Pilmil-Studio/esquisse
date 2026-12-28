@@ -26,4 +26,5 @@
     <string name="aids_book_palette">Paleta</string>
     <string name="aids_book_step">Paso %1$d</string>
     <string name="aids_book_done">Libro de proceso guardado</string>
+    <string name="aids_vector_too_dense">Demasiados trazos para la goma de intersección</string>
 </resources>

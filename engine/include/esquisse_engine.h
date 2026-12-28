@@ -885,7 +885,8 @@ int  es_vector_path_remove(es_engine* e, int layer_id, int path_index);
 int  es_vector_path_translate(es_engine* e, int layer_id, int path_index, float dx, float dy);
 int  es_vector_layer_rasterize(es_engine* e, int layer_id);
 /* Gomme d'intersection : efface la portion du chemin touché comprise entre les deux intersections voisines (le
- * chemin entier sans intersection). 1 : effacé, 0 : rien à cet endroit, < 0 : erreur. Une étape d'historique. */
+ * chemin entier sans intersection). 1 : effacé, 0 : rien à cet endroit, < 0 : erreur (ES_ERR_LIMIT : dessin trop dense
+ * pour le calcul). Une étape d'historique. */
 int  es_vector_erase_intersection(es_engine* e, int layer_id, float cx, float cy, float tolerance_px);
 /* Aide à l'ombrage : nouveau calque en mode produit, au-dessus de source_layer_id, portant l'ombre de son encrage
  * pour une lumière venant de (light_dir_x, light_dir_y) en pixels de toile. distance_px : 1 à 96. argb : couleur

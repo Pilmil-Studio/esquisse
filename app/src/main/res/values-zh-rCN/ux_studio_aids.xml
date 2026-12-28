@@ -26,4 +26,5 @@
     <string name="aids_book_palette">色板</string>
     <string name="aids_book_step">步骤 %1$d</string>
     <string name="aids_book_done">创作过程册已保存</string>
+    <string name="aids_vector_too_dense">线条过多，无法按交点擦除</string>
 </resources>

@@ -26,4 +26,5 @@
     <string name="aids_book_palette">Палітра</string>
     <string name="aids_book_step">Крок %1$d</string>
     <string name="aids_book_done">Книгу процесу збережено</string>
+    <string name="aids_vector_too_dense">Тут забагато ліній для стирання до перетинів</string>
 </resources>

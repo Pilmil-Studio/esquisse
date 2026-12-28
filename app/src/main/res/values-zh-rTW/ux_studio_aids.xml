@@ -26,4 +26,5 @@
     <string name="aids_book_palette">色票</string>
     <string name="aids_book_step">步驟 %1$d</string>
     <string name="aids_book_done">創作過程冊已儲存</string>
+    <string name="aids_vector_too_dense">線條過多，無法按交點擦除</string>
 </resources>

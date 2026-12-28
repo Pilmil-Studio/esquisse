@@ -39,33 +39,35 @@ int Engine::shadingPass(int sourceId, float lightDirX, float lightDirY, int dist
     op.shadeArgb = argb;
 
     flushAndCollectReadbacks();
+    // Les tuiles sont calculées d'abord : si une lecture échoue, ni journal, ni calque, ni identifiant consommé.
+    std::vector<TileKey> written;
+    if (const int rc = renderShadow(op, written); rc != ES_OK) return rc;
     std::uint64_t seq = 0;
     const int jrc = appendJournal(RecordType::LAYER_OP, encodeLayerOp(op), &seq);
-    if (jrc != ES_OK) return jrc;
-    const int rc = applyShadePass(op, backendReady());
-    if (rc != ES_OK) return rc;
+    if (jrc != ES_OK) {
+        for (const TileKey key : written) storeTile(key, nullptr);
+        return jrc;
+    }
+    commitShadow(op, written, backendReady());
     lastCompletedSeq_ = seq;
     return static_cast<int>(op.newLayerId);
 }
 
 int Engine::applyShadePass(const LayerOpPayload& op, bool updateBackend) {
+    std::vector<TileKey> written;
+    if (const int rc = renderShadow(op, written); rc != ES_OK) return rc;
+    commitShadow(op, written, updateBackend);
+    return ES_OK;
+}
+
+// Écrit les tuiles du futur calque d'ombre ; en cas d'échec, les retire toutes.
+int Engine::renderShadow(const LayerOpPayload& op, std::vector<TileKey>& written) {
     const int source = findLayerIndex(op.layerId);
     if (source < 0 || findLayerIndex(op.newLayerId) >= 0 || op.shadeDistance < 1u ||
         op.shadeDistance > static_cast<std::uint32_t>(ShadingAssist::kMaxDistancePx)) {
         return ES_ERR_CORRUPTED;
     }
     const LayerState ink = layers_[static_cast<std::size_t>(source)];
-    LayerState shadow;
-    shadow.id = op.newLayerId;
-    shadow.parent_id = ink.parent_id;
-    shadow.opacity = 1.0f;
-    shadow.blend_mode = ES_BLEND_MULTIPLY;
-    shadow.visible = true;
-    shadow.name = "Ombre " + std::to_string(op.newLayerId);
-    layers_.insert(layers_.begin() + source + 1, shadow);
-    normalizeLayerTree(layers_);
-    nextLayerId_ = std::max(nextLayerId_, op.newLayerId + 1u);
-
     const auto inkId = static_cast<std::uint16_t>(ink.id);
     const auto shadowId = static_cast<std::uint16_t>(op.newLayerId);
     std::vector<std::uint8_t> tile(kTileBytes), out(kTileBytes);
@@ -85,7 +87,10 @@ int Engine::applyShadePass(const LayerOpPayload& op, bool updateBackend) {
                     projectRasterLayerTile(ink, nx, ny, tile.data());
                 } else {
                     if (tileStore_->state(key) == TileState::Empty) continue;
-                    if (!tileStore_->read(key, tile.data())) return ES_ERR_IO;
+                    if (!tileStore_->read(key, tile.data())) {
+                        for (const TileKey done : written) storeTile(done, nullptr);
+                        return ES_ERR_IO;
+                    }
                     applyLayerMask(key, tile.data());
                 }
                 std::uint8_t* plane = alpha.data() + static_cast<std::size_t>(n) * kSide * kSide;
@@ -99,10 +104,26 @@ int Engine::applyShadePass(const LayerOpPayload& op, bool updateBackend) {
             const int height = std::min(kSide, static_cast<int>(cfg_.canvas_h) - ty * kSide);
             if (!ShadingAssist::shadeTile(alpha.data(), width, height, params, out.data())) continue;
             const TileKey key = makeTileKey(shadowId, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
-            tileStore_->write(key, out.data());
-            dirtyKeys_.insert(key);
+            storeTile(key, out.data());
+            written.push_back(key);
         }
     }
+    return ES_OK;
+}
+
+void Engine::commitShadow(const LayerOpPayload& op, const std::vector<TileKey>& written, bool updateBackend) {
+    const int source = findLayerIndex(op.layerId);
+    LayerState shadow;
+    shadow.id = op.newLayerId;
+    shadow.parent_id = layers_[static_cast<std::size_t>(source)].parent_id;
+    shadow.opacity = 1.0f;
+    shadow.blend_mode = ES_BLEND_MULTIPLY;
+    shadow.visible = true;
+    shadow.name = "Ombre " + std::to_string(op.newLayerId);
+    layers_.insert(layers_.begin() + source + 1, shadow);
+    normalizeLayerTree(layers_);
+    nextLayerId_ = std::max(nextLayerId_, op.newLayerId + 1u);
+    dirtyKeys_.insert(written.begin(), written.end());
 
     UndoEntry entry;
     entry.layerChange = LayerChange::Remove;
@@ -111,7 +132,6 @@ int Engine::applyShadePass(const LayerOpPayload& op, bool updateBackend) {
     redoStack_.clear();
     enforceUndoLimits();
     if (updateBackend && backendReady()) syncBackendLayersAndComposites();
-    return ES_OK;
 }
 
 } // namespace esquisse

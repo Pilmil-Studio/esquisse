@@ -5091,7 +5091,6 @@ int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::v
         applyVectorStroke(beginData.layerId, brushSamples, beginData.preset, beginData.params,
                           beginData.color, beginData.opacity, sym, beginData.vectorCut, true, backendReady());
         backend_->setTileableMode(prevTileableMode);
-        redoStack_.clear();
         recomputeUndoRamBytes();
         ++strokesSinceCheckpoint_;
         return ES_OK;

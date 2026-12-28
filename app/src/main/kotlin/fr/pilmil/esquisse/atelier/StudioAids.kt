@@ -85,13 +85,13 @@ class StudioAids(
                 view.post { renderStep(uri, title, steps, index + 1, frames) }
             } else {
                 e.historyPreviewEnd()
-                io.execute { writeBook(uri, title, frames) }
+                io.execute { writeBook(uri, title, steps, frames) }
             }
         }
     }
 
-    private fun writeBook(uri: Uri, title: String, frames: List<Pair<Int, Bitmap>>) {
-        val written = frames.isNotEmpty() && runCatching {
+    private fun writeBook(uri: Uri, title: String, steps: List<Int>, frames: List<Pair<Int, Bitmap>>) {
+        val written = ProcessBook.isComplete(steps, frames.map { it.first }) && runCatching {
             val palette = InnovationsController.extractSwatchesFromBitmap(frames.last().second, PALETTE_SIZE)
             checkNotNull(context.contentResolver.openOutputStream(uri)).use { out ->
                 ProcessBook.write(
