@@ -450,25 +450,13 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
     /// Images choisies avant que la toile de leur feuillet ne soit prête (import depuis la galerie, démarrage).
     private var pendingImports: [PendingImport] = []
 
-    private func importIntoActiveFeuillet(title: String, image: (width: Int, height: Int, rgba: [UInt8])) {
-        let targetId: String
-        if let active = state.activeFeuillet {
-            targetId = active.id
-        } else {
-            guard let created = repo.createFeuillet(carnetId: currentCarnetId, title: title, widthPx: image.width, heightPx: image.height) else {
-                state.statusMessage = L("import.failed")
-                return
-            }
-            targetId = created.id
-        }
+    private func importIntoActiveFeuillet(title: String, image: (width: Int, height: Int, rgba: [UInt8])) -> Bool {
+        guard let active = state.activeFeuillet else { return false }
         pendingImports.append(
-            PendingImport(feuilletId: targetId, width: image.width, height: image.height, rgba: image.rgba)
+            PendingImport(feuilletId: active.id, width: image.width, height: image.height, rgba: image.rgba)
         )
-        if state.activeFeuillet == nil {
-            refreshFeuillets()
-            openFeuillet(feuilletId: targetId)
-        }
         runPendingImports()
+        return true
     }
 
     private func runPendingImports() {
@@ -501,96 +489,107 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
     /// Fichier reçu de l'app Fichiers ou d'une autre appli : toujours dans un nouveau feuillet.
     func openExternal(_ url: URL) {
         guard url.isFileURL else { return }
+        guard !busy else {
+            state.statusMessage = Self.busyMessage
+            return
+        }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ouverture-\(UUID().uuidString)", isDirectory: true)
-        let copy = folder.appendingPathComponent(url.lastPathComponent)
-        do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try FileManager.default.copyItem(at: url, to: copy)
-        } catch {
+        guard let received = try? ReceivedFile(url) else {
             state.statusMessage = String(format: L("import.cannotOpen"), url.lastPathComponent)
             return
         }
-        // Copie déposée par le système dans Documents/Inbox : elle n'est plus utile.
-        if url.deletingLastPathComponent().lastPathComponent == "Inbox" {
-            try? FileManager.default.removeItem(at: url)
-        }
-        importFile(copy, asNewSheet: true)
+        importFile(received.copy, asNewSheet: true) { received.finish(imported: $0) }
     }
 
-    private func importFile(_ url: URL, asNewSheet: Bool) {
+    private static var busyMessage: String { L("import.busy") }
+
+    /// `completion` est appelé une fois le fichier entièrement lu, avec vrai si un feuillet l'a reçu.
+    private func importFile(_ url: URL, asNewSheet: Bool, completion: @escaping (Bool) -> Void = { _ in }) {
         guard !busy else {
-            state.statusMessage = L("import.busy")
+            state.statusMessage = Self.busyMessage
+            completion(false)
             return
         }
         state.statusMessage = nil
         let ext = url.pathExtension.lowercased()
         let title = url.deletingPathExtension().lastPathComponent
+        var imported = false
         switch ext {
         case "ora", "psd":
-            guard let created = repo.createFeuillet(carnetId: currentCarnetId, title: title, widthPx: 2048, heightPx: 2048) else {
-                state.statusMessage = L("import.failed")
-                return
-            }
-            let rc = IosEngineFiles.shared.importDocument(
-                srcPath: url.path,
-                destDir: created.dirURL.path,
-                canvasMaxSide: 4096
-            )
-            if rc == 0 {
-                refreshFeuillets()
-                openFeuillet(feuilletId: created.id)
+            if let created = repo.createFeuillet(carnetId: currentCarnetId, title: title, widthPx: 2048, heightPx: 2048) {
+                let rc = IosEngineFiles.shared.importDocument(
+                    srcPath: url.path,
+                    destDir: created.dirURL.path,
+                    canvasMaxSide: 4096
+                )
+                if rc == 0 {
+                    refreshFeuillets()
+                    openFeuillet(feuilletId: created.id)
+                    imported = true
+                } else {
+                    _ = repo.deleteFeuillet(id: created.id)
+                    state.statusMessage = String(format: L("import.failedFormat"), ext.uppercased())
+                }
             } else {
-                _ = repo.deleteFeuillet(id: created.id)
-                state.statusMessage = String(format: L("import.failedFormat"), ext.uppercased())
+                state.statusMessage = L("import.failed")
             }
         case "pdf":
-            importPdf(url, title: title, asNewSheet: asNewSheet)
+            importPdf(url, title: title, asNewSheet: asNewSheet, completion: completion)
+            return
         case "png", "jpg", "jpeg":
-            guard let decoded = PlatformIos.decodeImageRgba(at: url, maxSide: 4096) else {
+            if let decoded = PlatformIos.decodeImageRgba(at: url, maxSide: 4096) {
+                imported = importImage(title: title, image: decoded, asNewSheet: asNewSheet)
+            } else {
                 state.statusMessage = String(format: L("import.badImage"), url.lastPathComponent)
-                return
             }
-            importImage(title: title, image: decoded, asNewSheet: asNewSheet)
         case "abr":
             state.statusMessage = L("import.abr")
         default:
             state.statusMessage = String(format: L("import.unsupported"), url.lastPathComponent)
         }
+        completion(imported)
     }
 
-    private func importImage(title: String, image: (width: Int, height: Int, rgba: [UInt8]), asNewSheet: Bool) {
-        if asNewSheet {
-            guard let created = repo.createFeuillet(carnetId: currentCarnetId, title: title, widthPx: image.width, heightPx: image.height) else {
-                state.statusMessage = L("import.failed")
-                return
-            }
-            pendingImports.append(
-                PendingImport(feuilletId: created.id, width: image.width, height: image.height, rgba: image.rgba)
-            )
-            refreshFeuillets()
-            openFeuillet(feuilletId: created.id)
-            runPendingImports()
-        } else {
-            importIntoActiveFeuillet(title: title, image: image)
+    /// Nouveau feuillet : l'image y est insérée tout de suite, le résultat rendu est celui de l'insertion (il décide
+    /// du sort du fichier reçu). Ajout au feuillet ouvert (sélecteur de l'appli seulement) : mis en file pour la toile.
+    private func importImage(
+        title: String,
+        image: (width: Int, height: Int, rgba: [UInt8]),
+        asNewSheet: Bool,
+        paper: (widthMm: Double, heightMm: Double, dpi: Int)? = nil
+    ) -> Bool {
+        if !asNewSheet, state.activeFeuillet != nil {
+            return importIntoActiveFeuillet(title: title, image: image)
         }
+        guard let created = HeadlessSheet.createSheet(
+            in: repo, carnetId: currentCarnetId, title: title, image: image, paper: paper
+        ) else {
+            state.statusMessage = L("import.failed")
+            return false
+        }
+        refreshFeuillets()
+        openFeuillet(feuilletId: created.id)
+        return true
     }
 
     /// Une page : comme une image. Plusieurs pages : un feuillet par page, puis ouverture de la première.
-    private func importPdf(_ url: URL, title: String, asNewSheet: Bool) {
+    private func importPdf(_ url: URL, title: String, asNewSheet: Bool, completion: @escaping (Bool) -> Void) {
         guard let document = PDFDocument(url: url), !document.isLocked, document.pageCount > 0 else {
             state.statusMessage = String(format: L("pdf.protected"), url.lastPathComponent)
+            completion(false)
             return
         }
         let total = document.pageCount
         if total == 1 {
             guard let page = PdfPages.render(document, pageIndex: 0) else {
                 state.statusMessage = String(format: L("pdf.unreadable"), url.lastPathComponent)
+                completion(false)
                 return
             }
-            importImage(title: title, image: (page.width, page.height, page.rgba), asNewSheet: asNewSheet)
+            completion(importImage(
+                title: title, image: (page.width, page.height, page.rgba), asNewSheet: asNewSheet, paper: page.paper
+            ))
             return
         }
         busy = true
@@ -610,7 +609,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
                             title: String(format: L("pdf.pageTitle"), title, index + 1),
                             widthPx: page.width,
                             heightPx: page.height,
-                            physicalPaper: (page.widthMm, page.heightMm, page.dpi)
+                            physicalPaper: page.paper
                         )
                     }
                     guard let sheet = created else { return false }
@@ -626,6 +625,8 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
                 if ok { imported += 1 }
             }
             DispatchQueue.main.async {
+                // L'original n'est retiré que si toutes les pages ont été importées.
+                completion(imported == total)
                 guard let self else { return }
                 self.busy = false
                 self.refreshFeuillets()

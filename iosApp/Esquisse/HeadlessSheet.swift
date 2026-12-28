@@ -32,6 +32,24 @@ enum HeadlessSheet {
         } ?? false
     }
 
+    /// Nouveau feuillet contenant l'image ; `nil` sans rien laisser derrière si l'insertion échoue.
+    static func createSheet(
+        in repo: NotebookRepository,
+        carnetId: String = NotebookRepository.defaultCarnetId,
+        title: String,
+        image: (width: Int, height: Int, rgba: [UInt8]),
+        paper: (widthMm: Double, heightMm: Double, dpi: Int)? = nil
+    ) -> IosFeuilletMeta? {
+        guard let sheet = repo.createFeuillet(
+            carnetId: carnetId, title: title, widthPx: image.width, heightPx: image.height, physicalPaper: paper
+        ) else { return nil }
+        guard importImage(dir: sheet.dirURL.path, rgba: image.rgba, width: image.width, height: image.height) else {
+            _ = repo.deleteFeuillet(id: sheet.id)
+            return nil
+        }
+        return sheet
+    }
+
     /// PNG aplati sur le papier, à la taille réelle de la toile.
     static func exportPng(dir: String, width: Int, height: Int, to path: String) -> Bool {
         withDocument(dir: dir, width: width, height: height) { engine in
