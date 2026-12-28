@@ -460,7 +460,7 @@ void InputStage::snapToGuides(float& cx, float& cy) const noexcept {
         cy = axisOriginY_ + proj * axisDirY_;
     }
     if (ruled_) {
-        const InkPoint q = RulerConstraints::snapParallel({cx, cy}, ruledX_, ruledY_, ruledAngle_);
+        const InkPoint q = RulerConstraints::snapAlong({cx, cy}, ruledX_, ruledY_, ruledDirX_, ruledDirY_);
         cx = q.x;
         cy = q.y;
     } else if (shapeSnapActive() && shapeGuide_.type <= 2) {
@@ -491,14 +491,18 @@ void InputStage::anchorRuled(float startX, float startY) noexcept {
     ruledX_ = startX;
     ruledY_ = startY;
     if (shapeGuide_.type == 3) {
-        ruledAngle_ = shapeGuide_.angleDeg * kPi / 180.0f;
+        const float rad = shapeGuide_.angleDeg * kPi / 180.0f;
+        ruledDirX_ = std::cos(rad);
+        ruledDirY_ = std::sin(rad);
     } else {
         // Posé sur le foyer, le trait n'a pas de direction : il reste libre.
         constexpr float kFocusDeadPx = 4.0f;
         const float dx = startX - shapeGuide_.cx;
         const float dy = startY - shapeGuide_.cy;
-        if (std::hypot(dx, dy) < kFocusDeadPx) return;
-        ruledAngle_ = std::atan2(dy, dx);
+        const float len = std::hypot(dx, dy);
+        if (len < kFocusDeadPx) return;
+        ruledDirX_ = dx / len;
+        ruledDirY_ = dy / len;
     }
     ruled_ = true;
 }
@@ -695,7 +699,8 @@ InputStage InputStage::cloneForPreview() const noexcept {
     copy.ruled_ = ruled_;
     copy.ruledX_ = ruledX_;
     copy.ruledY_ = ruledY_;
-    copy.ruledAngle_ = ruledAngle_;
+    copy.ruledDirX_ = ruledDirX_;
+    copy.ruledDirY_ = ruledDirY_;
     copy.axisSource_ = axisSource_;
     copy.axisState_ = axisState_;
     copy.axisOriginX_ = axisOriginX_;

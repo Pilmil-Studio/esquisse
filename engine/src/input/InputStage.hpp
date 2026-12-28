@@ -294,7 +294,8 @@ private:
     bool ruled_ = false;
     float ruledX_ = 0.0f;
     float ruledY_ = 0.0f;
-    float ruledAngle_ = 0.0f;
+    float ruledDirX_ = 1.0f;
+    float ruledDirY_ = 0.0f;
     AxisSource axisSource_ = AxisSource::None;
     AxisState axisState_ = AxisState::Free;
     float axisOriginX_ = 0.0f;
