@@ -358,6 +358,9 @@ object JournalArchiveWriter {
                 "gridType" to meta.gridType.engineCode,
                 "widthPx" to canvasWidth,
                 "heightPx" to canvasHeight,
+                "physicalPaper" to meta.physicalPaper?.let {
+                    mapOf("widthMm" to it.widthMm, "heightMm" to it.heightMm, "dpi" to it.dpi)
+                },
             ),
         )
         try {
@@ -542,6 +545,13 @@ class JournalArchiveReader(
             gridType = grid,
             widthPx = manifest.canvasWidth,
             heightPx = manifest.canvasHeight,
+            physicalPaper = (metaMap["physicalPaper"] as? Map<*, *>)?.let {
+                fr.pilmil.esquisse.engine.PaperFormat(
+                    (it["widthMm"] as? Number)?.toDouble() ?: return@let null,
+                    (it["heightMm"] as? Number)?.toDouble() ?: return@let null,
+                    (it["dpi"] as? Number)?.toInt() ?: return@let null,
+                )
+            },
         ) ?: throw JournalArchiveException(JournalArchiveException.Reason.IO, "Création du feuillet impossible")
 
         try {

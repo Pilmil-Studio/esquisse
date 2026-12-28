@@ -213,6 +213,7 @@ class JournalArchiveTest {
             title = "Phare",
             paperColorArgb = PaperTint.MIST_BLUE.argb,
             gridType = GridType.DOTS,
+            physicalPaper = fr.pilmil.esquisse.engine.PaperFormat(120.0, 192.0, 254),
             widthPx = 1200,
             heightPx = 1920,
         )!!
@@ -243,6 +244,7 @@ class JournalArchiveTest {
         assertEquals("Phare (archive)", imported.meta.title)
         assertEquals(PaperTint.MIST_BLUE.argb, imported.meta.paperColorArgb)
         assertEquals(GridType.DOTS, imported.meta.gridType)
+        assertEquals(fr.pilmil.esquisse.engine.PaperFormat(120.0, 192.0, 254), imported.meta.physicalPaper)
         assertEquals(1200, imported.meta.widthPx)
         assertEquals(1920, imported.meta.heightPx)
         assertArrayEquals(journal, File(imported.dir, "journal.bin").readBytes())

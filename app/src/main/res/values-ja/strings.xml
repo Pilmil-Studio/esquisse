@@ -1004,4 +1004,16 @@
     <string name="layer_default_name">レイヤー %1$d</string>
     <string name="layer_rows_hint">ハンドルをドラッグして並べ替えます。タップしても同じ選択肢を表示できます。行をスワイプするとクイック操作です。</string>
     <string name="text_discard">テキストを配置せずに閉じる</string>
+    <string name="canvas_screen">画面</string>
+    <string name="canvas_print">印刷</string>
+    <string name="canvas_rotate">回転</string>
+    <string name="canvas_phone">スマートフォン</string>
+    <string name="canvas_tablet">タブレット</string>
+    <string name="canvas_width_mm">幅 (mm)</string>
+    <string name="canvas_height_mm">高さ (mm)</string>
+    <string name="canvas_dpi">DPI</string>
+    <string name="canvas_invalid">無効なサイズ</string>
+    <string name="canvas_capacity">推奨レイヤー数: %1$d</string>
+    <string name="canvas_over_budget">サイズがこの端末の容量を超えています。寸法またはDPIを下げてください。</string>
+    <string name="canvas_adapt_dpi">解像度を調整</string>
 </resources>

@@ -32,6 +32,7 @@ interface BandSource {
 data class PdfSheetInput(
     val title: String,
     val source: BandSource,
+    val physicalPaper: fr.pilmil.esquisse.engine.PaperFormat? = null,
 )
 
 data class PdfExportProgress(
@@ -102,8 +103,10 @@ class PdfNotebookExporter {
                 }
 
                 val landscape = src.width > src.height
-                val pageWidthPt = if (landscape) A4_LONG_PT else A4_SHORT_PT
-                val pageHeightPt = if (landscape) A4_SHORT_PT else A4_LONG_PT
+                val physical = sheet.physicalPaper?.takeIf { it.pixels() == (src.width to src.height) }
+                val points = physical?.points()
+                val pageWidthPt = points?.first ?: if (landscape) A4_LONG_PT else A4_SHORT_PT
+                val pageHeightPt = points?.second ?: if (landscape) A4_SHORT_PT else A4_LONG_PT
 
                 val pageInfo = PdfDocument.PageInfo.Builder(
                     pageWidthPt,
@@ -113,7 +116,7 @@ class PdfNotebookExporter {
                 val page = document.startPage(pageInfo)
 
                 try {
-                    val hasFooter = pageIndex == 0 && carnetTitle.isNotBlank()
+                    val hasFooter = physical == null && pageIndex == 0 && carnetTitle.isNotBlank()
                     val footerReservePt = if (hasFooter) FOOTER_RESERVE_PT else 0f
                     val availW = pageWidthPt - 2f * PAGE_MARGIN_PT
                     val availH = pageHeightPt - 2f * PAGE_MARGIN_PT - footerReservePt
@@ -122,10 +125,10 @@ class PdfNotebookExporter {
                         availW / src.width.toFloat(),
                         availH / src.height.toFloat(),
                     )
-                    val destW = src.width * fitRatio
-                    val destH = src.height * fitRatio
-                    val destLeft = PAGE_MARGIN_PT + (availW - destW) / 2f
-                    val destTop = PAGE_MARGIN_PT + (availH - destH) / 2f
+                    val destW = if (physical != null) pageWidthPt.toFloat() else src.width * fitRatio
+                    val destH = if (physical != null) pageHeightPt.toFloat() else src.height * fitRatio
+                    val destLeft = if (physical != null) 0f else PAGE_MARGIN_PT + (availW - destW) / 2f
+                    val destTop = if (physical != null) 0f else PAGE_MARGIN_PT + (availH - destH) / 2f
 
                     drawSheetByBands(
                         canvas = page.canvas,
@@ -138,6 +141,7 @@ class PdfNotebookExporter {
                         dstRect = dstRect,
                         paint = bitmapPaint,
                         isCancelled = isCancelled,
+                        fullResolution = physical != null,
                     )
 
                     if (hasFooter) {
@@ -177,9 +181,10 @@ class PdfNotebookExporter {
         dstRect: RectF,
         paint: Paint,
         isCancelled: () -> Boolean,
+        fullResolution: Boolean,
     ) {
         val longestSide = max(source.width, source.height).toFloat()
-        val renderScale = min(1f, TARGET_RENDER_LONG_PX.toFloat() / longestSide)
+        val renderScale = if (fullResolution) 1f else min(1f, TARGET_RENDER_LONG_PX.toFloat() / longestSide)
         val scaledW = (source.width * renderScale).roundToInt().coerceAtLeast(1)
         val scaledH = (source.height * renderScale).roundToInt().coerceAtLeast(1)
 

@@ -112,6 +112,9 @@ import fr.pilmil.esquisse.atelier.HighDefPreset
 import fr.pilmil.esquisse.backup.CarnetBackupException
 import fr.pilmil.esquisse.backup.CarnetBackupVault
 import fr.pilmil.esquisse.backup.journalArchiveErrorRes
+import fr.pilmil.esquisse.engine.CanvasFormats
+import fr.pilmil.esquisse.engine.PaperFormat
+import fr.pilmil.esquisse.engine.DeviceProfile
 import fr.pilmil.esquisse.engine.MemoryBudget
 import fr.pilmil.esquisse.library.CarnetEntry
 import fr.pilmil.esquisse.library.CarnetMeta
@@ -151,6 +154,7 @@ fun GalleryScreen(
         gridType: GridType,
         widthPx: Int,
         heightPx: Int,
+        physicalPaper: PaperFormat?,
         isVector: Boolean,
     ) -> Unit,
     onRenameFeuillet: (carnetId: String, feuilletId: String, newTitle: String) -> Unit,
@@ -989,9 +993,9 @@ fun GalleryScreen(
             budget = budget,
             capabilities = capabilities,
             onDismiss = { showCustomFeuilletDialog = false },
-            onConfirm = { title, paperArgb, gridType, w, h, isVector ->
+            onConfirm = { title, paperArgb, gridType, w, h, physicalPaper, isVector ->
                 showCustomFeuilletDialog = false
-                onCreateCustomFeuillet(activeCarnetId, title, paperArgb, gridType, w, h, isVector)
+                onCreateCustomFeuillet(activeCarnetId, title, paperArgb, gridType, w, h, physicalPaper, isVector)
             },
         )
     }
@@ -1671,6 +1675,7 @@ private fun CustomFeuilletDialog(
         gridType: GridType,
         widthPx: Int,
         heightPx: Int,
+        physicalPaper: PaperFormat?,
         isVector: Boolean,
     ) -> Unit,
 ) {
@@ -1681,8 +1686,21 @@ private fun CustomFeuilletDialog(
     var heightText by remember { mutableStateOf(screenPortraitSize.second.toString()) }
     var isVector by remember { mutableStateOf(false) }
 
-    val squareSize = MemoryBudget.clampDimensionsToBudget(2048, 2048, budget)
-    val a4Size = MemoryBudget.clampDimensionsToBudget(1448, 2048, budget)
+    var printMode by remember { mutableStateOf(false) }
+    var widthMm by remember { mutableStateOf("210") }
+    var heightMm by remember { mutableStateOf("297") }
+    var dpi by remember { mutableStateOf("150") }
+    val paper = PaperFormat(widthMm.toDoubleOrNull() ?: 0.0, heightMm.toDoubleOrNull() ?: 0.0, dpi.toIntOrNull() ?: 0)
+    val dimensions = if (printMode) paper.pixels() else {
+        val w = widthText.toIntOrNull()
+        val h = heightText.toIntOrNull()
+        if (w != null && h != null) w to h else null
+    }
+    val fits = dimensions?.let { CanvasFormats.fits(it.first, it.second, budget) } == true
+    val adaptedDpi = remember(printMode, fits, paper, budget) {
+        if (printMode && !fits && dimensions != null) CanvasFormats.lowerCompatibleDpi(paper, budget) else null
+    }
+    val advisedLayers = AtelierCapabilities.of(DeviceProfile.sessionClass(), budget).advisedLayerCount
     val highDefPresets = capabilities?.highDefPresets.orEmpty()
 
     AlertDialog(
@@ -1692,7 +1710,7 @@ private fun CustomFeuilletDialog(
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.widthIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                modifier = Modifier.widthIn(max = 420.dp).heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
             ) {
                 OutlinedTextField(
                     value = title,
@@ -1701,61 +1719,93 @@ private fun CustomFeuilletDialog(
                     label = { Text(stringResource(R.string.field_title)) },
                 )
 
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FormatPresetChip(stringResource(R.string.canvas_screen)) { printMode = false }
+                    FormatPresetChip(stringResource(R.string.canvas_print)) { printMode = true }
+                    FormatPresetChip(stringResource(R.string.canvas_rotate)) {
+                        if (printMode) {
+                            val old = widthMm
+                            widthMm = heightMm
+                            heightMm = old
+                        } else {
+                            val old = widthText
+                            widthText = heightText
+                            heightText = old
+                        }
+                    }
+                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                 ) {
-                    FormatPresetChip(
-                        label = stringResource(R.string.format_portrait),
-                        onClick = {
-                            widthText = screenPortraitSize.first.toString()
-                            heightText = screenPortraitSize.second.toString()
-                        },
+                    if (printMode) {
+                        CanvasFormats.paperSizes.forEachIndexed { index, size ->
+                            FormatPresetChip("A${5 - index}") {
+                                val landscape = paper.widthMm > paper.heightMm
+                                widthMm = (if (landscape) size.second else size.first).toString()
+                                heightMm = (if (landscape) size.first else size.second).toString()
+                                val compatible = (listOfNotNull(dpi.toIntOrNull()) + listOf(300, 200, 150, 100, 72)).firstOrNull { candidate ->
+                                    PaperFormat(widthMm.toDouble(), heightMm.toDouble(), candidate).pixels()?.let {
+                                        CanvasFormats.fits(it.first, it.second, budget)
+                                    } == true
+                                }
+                                if (compatible != null) dpi = compatible.toString()
+                            }
+                        }
+                    } else {
+                        listOf(false, true).forEach { tablet ->
+                            FormatPresetChip(stringResource(if (tablet) R.string.canvas_tablet else R.string.canvas_phone)) {
+                                val size = CanvasFormats.screenRatio(
+                                    minOf(screenPortraitSize.first, screenPortraitSize.second), tablet,
+                                    (widthText.toIntOrNull() ?: 0) > (heightText.toIntOrNull() ?: 0), budget,
+                                )
+                                widthText = size.first.toString()
+                                heightText = size.second.toString()
+                            }
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = if (printMode) widthMm else widthText,
+                        onValueChange = { if (printMode) widthMm = it.filter(Char::isDigit).take(4) else widthText = it.filter(Char::isDigit).take(4) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        label = { Text(stringResource(if (printMode) R.string.canvas_width_mm else R.string.format_width_px)) },
+                        modifier = Modifier.weight(1f),
                     )
-                    FormatPresetChip(
-                        label = stringResource(R.string.format_square),
-                        onClick = {
-                            widthText = squareSize.first.toString()
-                            heightText = squareSize.second.toString()
-                        },
+                    OutlinedTextField(
+                        value = if (printMode) heightMm else heightText,
+                        onValueChange = { if (printMode) heightMm = it.filter(Char::isDigit).take(4) else heightText = it.filter(Char::isDigit).take(4) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        label = { Text(stringResource(if (printMode) R.string.canvas_height_mm else R.string.format_height_px)) },
+                        modifier = Modifier.weight(1f),
                     )
-                    FormatPresetChip(
-                        label = stringResource(R.string.format_a4),
-                        onClick = {
-                            widthText = a4Size.first.toString()
-                            heightText = a4Size.second.toString()
-                        },
-                    )
-                    highDefPresets.forEach { preset ->
-                        FormatPresetChip(
-                            label = stringResource(
-                                if (preset == HighDefPreset.A4_300DPI) R.string.format_a4_300 else R.string.format_square_4096,
-                            ),
-                            onClick = {
-                                widthText = preset.width.toString()
-                                heightText = preset.height.toString()
-                            },
+                    if (printMode) {
+                        OutlinedTextField(
+                            value = dpi,
+                            onValueChange = { dpi = it.filter(Char::isDigit).take(4) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            label = { Text(stringResource(R.string.canvas_dpi)) },
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
+                Text(
+                    text = dimensions?.let { "${it.first} × ${it.second} px" } ?: stringResource(R.string.canvas_invalid),
+                    color = EsquisseColors.StationeryInk,
+                )
+                Text(
+                    text = if (fits) stringResource(R.string.canvas_capacity, advisedLayers) else stringResource(R.string.canvas_over_budget),
+                    color = EsquisseColors.StationeryMuted,
+                )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = widthText,
-                        onValueChange = { widthText = it.filter(Char::isDigit).take(4) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        label = { Text(stringResource(R.string.format_width_px)) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    OutlinedTextField(
-                        value = heightText,
-                        onValueChange = { heightText = it.filter(Char::isDigit).take(4) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        label = { Text(stringResource(R.string.format_height_px)) },
-                        modifier = Modifier.weight(1f),
-                    )
+                if (adaptedDpi != null) {
+                    TextButton(onClick = { dpi = adaptedDpi.toString() }) {
+                        Text(stringResource(R.string.canvas_adapt_dpi))
+                    }
                 }
 
                 PaperAndGridSelector(
@@ -1790,11 +1840,9 @@ private fun CustomFeuilletDialog(
         },
         confirmButton = {
             Button(
+                enabled = fits,
                 onClick = {
-                    val reqW = widthText.toIntOrNull() ?: screenPortraitSize.first
-                    val reqH = heightText.toIntOrNull() ?: screenPortraitSize.second
-                    val clamped = MemoryBudget.clampDimensionsToBudget(reqW, reqH, budget)
-                    onConfirm(title, paperArgb, gridType, clamped.first, clamped.second, isVector)
+                    dimensions?.let { onConfirm(title, paperArgb, gridType, it.first, it.second, if (printMode) paper else null, isVector) }
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = EsquisseColors.StationeryInk,
@@ -1852,11 +1900,11 @@ private fun FormatPresetChip(
 ) {
     Surface(
         color = EsquisseColors.StationerySurface,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(4.dp),
         modifier = Modifier
             .heightIn(min = 48.dp)
-            .border(1.dp, EsquisseColors.StationeryBorder, RoundedCornerShape(10.dp))
-            .clip(RoundedCornerShape(10.dp))
+            .border(1.dp, EsquisseColors.StationeryBorder, RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(4.dp))
             .clickable(role = Role.Button, onClick = onClick),
     ) {
         Box(

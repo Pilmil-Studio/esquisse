@@ -1028,4 +1028,16 @@
     <string name="layer_default_name">Шар %1$d</string>
     <string name="layer_rows_hint">Тягніть маркер, щоб змінити порядок, або торкніться його, щоб відкрити ті самі варіанти. Проведіть по рядку для швидких дій.</string>
     <string name="text_discard">Закрити, не розміщуючи текст</string>
+    <string name="canvas_screen">Екран</string>
+    <string name="canvas_print">Друк</string>
+    <string name="canvas_rotate">Повернути</string>
+    <string name="canvas_phone">Телефон</string>
+    <string name="canvas_tablet">Планшет</string>
+    <string name="canvas_width_mm">Ширина (mm)</string>
+    <string name="canvas_height_mm">Висота (mm)</string>
+    <string name="canvas_dpi">DPI</string>
+    <string name="canvas_invalid">Неправильні розміри</string>
+    <string name="canvas_capacity">Рекомендація профілю: %1$d шарів</string>
+    <string name="canvas_over_budget">Розмір перевищує можливості цього пристрою. Зменште розміри або DPI.</string>
+    <string name="canvas_adapt_dpi">Налаштувати роздільність</string>
 </resources>

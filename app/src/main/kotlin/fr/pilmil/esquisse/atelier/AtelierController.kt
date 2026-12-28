@@ -1651,14 +1651,14 @@ class AtelierController(
         scope.launch(Dispatchers.IO) {
             var rc = EsquisseConstants.ES_OK
             try {
-                val ordered = if (onlyThisSheet) listOf(feuillet) else HeadlessSheetBands.orderedSheets(repo, feuillet.carnetId)
+                val ordered = if (onlyThisSheet) listOf(repo.findFeuillet(feuillet.carnetId, feuillet.meta.id) ?: feuillet) else HeadlessSheetBands.orderedSheets(repo, feuillet.carnetId)
                 val sheets = ordered.map { sheet ->
                     val source: BandSource = if (sheet.meta.id == feuillet.meta.id) {
                         MainEngineBands(view.canvasWidthPx, view.canvasHeightPx)
                     } else {
                         HeadlessSheetBands(sheet)
                     }
-                    PdfSheetInput(sheet.meta.title, source)
+                    PdfSheetInput(sheet.meta.title, source, sheet.meta.physicalPaper)
                 }.filter { it.source.width > 0 }
                 val title = if (onlyThisSheet) feuillet.meta.title else carnetTitle
                 PdfNotebookExporter().exportToUri(context, uri, title, sheets, isCancelled = { cancelFlag.get() })
