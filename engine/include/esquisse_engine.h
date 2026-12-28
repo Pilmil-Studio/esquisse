@@ -270,8 +270,8 @@ int  es_export_band(es_engine* e, float scale, int y0, int h, uint8_t* out_rgba)
 int  es_render_thumbnail(es_engine* e, int max_side, uint8_t* out, int* out_w, int* out_h);
 /* Même image, calculée par tranches d'environ budget_us (au moins une tuile) pour rendre la main au trait. N'attend
    jamais le GPU : ES_ERR_STATE tant que des relectures sont en attente (es_idle les range). restart != 0 à la première
-   tranche et après tout changement du document. 1 = à poursuivre, ES_OK = image écrite dans out (max_side² × 4 au
-   plus), dimensions dans out_w et out_h. */
+   tranche et après tout changement du document ; poursuivre avec un autre max_side rend ES_ERR_STATE sans rien écrire.
+   1 = à poursuivre, ES_OK = image écrite dans out (max_side² × 4 au plus), dimensions dans out_w et out_h. */
 int  es_thumbnail_step(es_engine* e, int max_side, int restart, int budget_us, uint8_t* out, int* out_w, int* out_h);
 
 /* --- Historique non linéaire et timelapse -------------------------------------------------------- */

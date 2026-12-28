@@ -1041,6 +1041,7 @@ private fun SketchScreenContent(
         },
         persist = { persistReference(it) },
         onMessage = { showToast(it) },
+        onReuse = innovations::imageReplaced,
     )
 
     val provenanceLaunchers = rememberProvenanceExportLaunchers(controller, feuillet.meta.title) {

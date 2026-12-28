@@ -89,6 +89,8 @@ internal fun rememberReferenceImporter(
     newState: () -> ReferenceState,
     persist: (ReferenceState?) -> Unit,
     onMessage: (String) -> Unit,
+    /** Appelé avant qu'un nom de fichier, libre ou libéré, reçoive une nouvelle image. */
+    onReuse: (String) -> Unit,
 ): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -105,6 +107,7 @@ internal fun rememberReferenceImporter(
                     message = msgFull
                     break
                 }
+                onReuse(file)
                 try {
                     val ok = withContext(Dispatchers.IO) {
                         ReferenceImageStore.import(context, uri, feuilletDir, file) != null

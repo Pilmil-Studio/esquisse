@@ -147,6 +147,13 @@ class InnovationsHostState(
         return image
     }
 
+    /** [file] va recevoir une autre image : ce qui a été vu sous ce nom n'est plus là. Les poses gardent leur rang. */
+    fun imageReplaced(file: String) {
+        studyImages = studyImages.map { if (it == file) "" else it }
+        seenImages = seenImages - file
+        contactImages = contactImages - file
+    }
+
     fun closeContactSheet() {
         contactImages = emptyList()
     }

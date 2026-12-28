@@ -3633,6 +3633,7 @@ int Engine::thumbnailStep(int maxSide, bool restart, int budgetUs, std::uint8_t*
     if (restart) {
         liveThumbnail_ = std::make_unique<LiveThumbnail>();
         LiveThumbnail& fresh = *liveThumbnail_;
+        fresh.maxSide = maxSide;
         computeScaledDimensions(cw, ch, maxSide, fresh.width, fresh.height);
         fresh.canvasW = cw;
         fresh.canvasH = ch;
@@ -3640,7 +3641,8 @@ int Engine::thumbnailStep(int maxSide, bool restart, int budgetUs, std::uint8_t*
         fresh.compTile.resize(kTileBytes);
         fresh.layerTile.resize(kTileBytes);
     }
-    if (!liveThumbnail_ || liveThumbnail_->canvasW != cw || liveThumbnail_->canvasH != ch) {
+    if (!liveThumbnail_ || liveThumbnail_->maxSide != maxSide || liveThumbnail_->canvasW != cw ||
+        liveThumbnail_->canvasH != ch) {
         liveThumbnail_.reset();
         return ES_ERR_STATE;
     }

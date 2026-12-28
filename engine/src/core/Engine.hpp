@@ -724,6 +724,7 @@ private:
                           std::vector<std::uint8_t>& layerTile,
                           std::vector<std::uint8_t>& clipTile) const;
     struct LiveThumbnail {
+        int maxSide = 0;   // côté demandé au départ : le tampon de l'appelant est dimensionné sur lui
         int width = 0;
         int height = 0;
         int canvasW = 0;

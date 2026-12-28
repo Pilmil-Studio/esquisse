@@ -32,6 +32,21 @@ class StudyBoardTest {
         assertEquals(listOf("b", "c"), state.contactImages)
     }
 
+    // « a » vue puis retirée, et « d » importée sous le même nom de fichier avant la pose suivante.
+    @Test
+    fun aReusedFileNameIsNotReportedAsSeen() {
+        val state = InnovationsHostState()
+        state.startStudy(60)
+        state.showPose(0, abc)
+
+        state.imageReplaced("a")
+
+        assertEquals("b", state.showPose(1, listOf("b", "c", "a")))
+        assertNull(state.showPose(3, listOf("b", "c", "a")))
+        state.endStudy(listOf("b", "c", "a"))
+        assertEquals(listOf("b"), state.contactImages)
+    }
+
     @Test
     fun aSingleImageStudyHasNoContactSheet() {
         val state = InnovationsHostState()
