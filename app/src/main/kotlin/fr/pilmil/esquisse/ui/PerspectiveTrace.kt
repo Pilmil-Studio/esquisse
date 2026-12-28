@@ -48,15 +48,24 @@ import fr.pilmil.esquisse.input.ViewTransform
 /** Point réglé par défaut : le premier encore libre, puis de nouveau le premier. */
 internal fun defaultTraceSlot(vpCount: Int): Int = if (vpCount >= 3) 0 else vpCount.coerceAtLeast(0)
 
-/** Pose le point de fuite déduit des deux fuyantes ; null si elles sont trop courtes ou presque parallèles. */
+/**
+ * Pose le point de fuite déduit des deux fuyantes (coordonnées de toile) ; null si elles sont presque parallèles.
+ * L'intersection se calcule à l'écran : les longueurs sont alors celles du geste, quel que soit le zoom.
+ */
 internal fun withTracedPoint(
     state: PerspectiveGuideState,
     slot: Int,
-    first: List<Point2D>,
-    second: List<Point2D>,
+    first: Pair<Offset, Offset>,
+    second: Pair<Offset, Offset>,
+    transform: ViewTransform,
 ): PerspectiveGuideState? {
-    val point = GestureGuideInference.inferVanishingPoint(first, second)?.point ?: return null
-    return state.withPoint(slot, point.x, point.y).copy(vpCount = maxOf(state.vpCount, slot + 1), snap = true)
+    fun onScreen(line: Pair<Offset, Offset>): List<Point2D> = listOf(line.first, line.second).map {
+        val p = transform.canvasToScreen(it.x, it.y)
+        Point2D(p.x, p.y)
+    }
+    val point = GestureGuideInference.inferVanishingPoint(onScreen(first), onScreen(second))?.point ?: return null
+    val canvas = transform.screenToCanvas(point.x, point.y)
+    return state.withPoint(slot, canvas.x, canvas.y).copy(vpCount = maxOf(state.vpCount, slot + 1), snap = true)
 }
 
 /**
@@ -96,7 +105,7 @@ internal fun PerspectiveTraceOverlay(
             parallel = false
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         } else {
-            val next = withTracedPoint(state, slot, kept.points(), line.points())
+            val next = withTracedPoint(state, slot, kept, line, transform)
             if (next == null) {
                 parallel = true
             } else {
@@ -156,9 +165,9 @@ internal fun PerspectiveTraceOverlay(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     for (i in 0..2) {
-                        AtelierChoiceChip("${i + 1}", slot == i) { slot = i }
+                        AtelierChoiceChip("${i + 1}", slot == i, corner = 4.dp) { slot = i }
                     }
-                    TextButton(onClick = { onChange(state.copy(tracing = false)) }) {
+                    TextButton(onClick = { onChange(state.copy(tracing = false)) }, shape = RoundedCornerShape(4.dp)) {
                         Text(stringResource(R.string.action_cancel), color = EsquisseColors.StudioPaperDefault)
                     }
                 }
@@ -166,6 +175,3 @@ internal fun PerspectiveTraceOverlay(
         }
     }
 }
-
-private fun Pair<Offset, Offset>.points(): List<Point2D> =
-    listOf(Point2D(first.x, first.y), Point2D(second.x, second.y))

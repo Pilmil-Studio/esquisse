@@ -23,7 +23,7 @@ internal fun ShapeGuideSection(guide: ShapeGuideState, onChange: (ShapeGuideStat
     )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         types.forEachIndexed { type, label ->
-            AtelierChoiceChip(stringResource(label), guide.type == type) { onChange(guide.copy(type = type)) }
+            AtelierChoiceChip(stringResource(label), guide.type == type, corner = 4.dp) { onChange(guide.copy(type = type)) }
         }
     }
     if (guide.type == 0) return

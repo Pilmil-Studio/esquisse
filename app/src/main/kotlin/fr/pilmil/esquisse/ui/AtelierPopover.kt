@@ -2355,7 +2355,7 @@ private fun CanvasTab(
         }
         AtelierChip(stringResource(R.string.persp_reset), false, onClick = onResetPerspective)
     }
-    AtelierChip(stringResource(R.string.persp_trace), false) { onPerspectiveChange(perspective.copy(tracing = true)) }
+    AtelierChip(stringResource(R.string.persp_trace), false, corner = 4.dp) { onPerspectiveChange(perspective.copy(tracing = true)) }
 
     ShapeGuideSection(shapeGuide, onShapeGuideChange)
 
@@ -2835,8 +2835,9 @@ internal fun AtelierChip(
     selected: Boolean,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    corner: Dp = 10.dp,
     onClick: () -> Unit,
-) = AtelierChipContent(label, selected, modifier, isChoice = false, enabled = enabled, onClick = onClick)
+) = AtelierChipContent(label, selected, modifier, isChoice = false, enabled = enabled, corner = corner, onClick = onClick)
 
 @Composable
 internal fun AtelierChoiceChip(
@@ -2844,8 +2845,9 @@ internal fun AtelierChoiceChip(
     selected: Boolean,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    corner: Dp = 10.dp,
     onClick: () -> Unit,
-) = AtelierChipContent(label, selected, modifier, isChoice = true, enabled = enabled, onClick = onClick)
+) = AtelierChipContent(label, selected, modifier, isChoice = true, enabled = enabled, corner = corner, onClick = onClick)
 
 @Composable
 private fun AtelierChipContent(
@@ -2854,6 +2856,7 @@ private fun AtelierChipContent(
     modifier: Modifier,
     isChoice: Boolean,
     enabled: Boolean = true,
+    corner: Dp,
     onClick: () -> Unit,
 ) {
     Row(
@@ -2861,12 +2864,12 @@ private fun AtelierChipContent(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(corner))
             .background(if (selected) EsquisseColors.StudioSelectedBg else EsquisseColors.StudioFloatingElevated)
             .border(
                 width = if (selected) 1.dp else 0.dp,
                 color = if (selected) EsquisseColors.StudioAccent else Color.Transparent,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(corner),
             )
             .then(if (isChoice) Modifier.semantics { this.selected = selected } else Modifier)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)

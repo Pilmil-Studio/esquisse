@@ -1,7 +1,8 @@
 package fr.pilmil.esquisse.ui
 
 import fr.pilmil.esquisse.atelier.PerspectiveGuideState
-import fr.pilmil.esquisse.innovations.Point2D
+import androidx.compose.ui.geometry.Offset
+import fr.pilmil.esquisse.input.ViewTransform
 import kotlin.math.abs
 import kotlin.math.atan2
 import org.junit.Assert.assertEquals
@@ -10,13 +11,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GuideLinesTest {
-    private val across = listOf(Point2D(0f, 0f), Point2D(100f, 100f))
-    private val level = listOf(Point2D(0f, 300f), Point2D(100f, 300f))
+    private val across = Offset(0f, 0f) to Offset(100f, 100f)
+    private val level = Offset(0f, 300f) to Offset(100f, 300f)
+    private val plain = ViewTransform()
 
     @Test
     fun `deux fuyantes posent le point vise et activent l'aimant`() {
         val state = PerspectiveGuideState(snap = false, tracing = true)
-        val next = withTracedPoint(state, 1, across, level)!!
+        val next = withTracedPoint(state, 1, across, level, plain)!!
         assertEquals(300f, next.vp2X, 0.01f)
         assertEquals(300f, next.vp2Y, 0.01f)
         assertEquals(2, next.vpCount)
@@ -26,7 +28,7 @@ class GuideLinesTest {
     @Test
     fun `regler le premier point garde les autres`() {
         val state = PerspectiveGuideState(vpCount = 3, vp3X = 7f)
-        val next = withTracedPoint(state, defaultTraceSlot(state.vpCount), across, level)!!
+        val next = withTracedPoint(state, defaultTraceSlot(state.vpCount), across, level, plain)!!
         assertEquals(3, next.vpCount)
         assertEquals(7f, next.vp3X, 0f)
         assertEquals(300f, next.vp1X, 0.01f)
@@ -34,8 +36,19 @@ class GuideLinesTest {
 
     @Test
     fun `fuyantes paralleles refusees`() {
-        val other = listOf(Point2D(0f, 50f), Point2D(100f, 150f))
-        assertNull(withTracedPoint(PerspectiveGuideState(), 0, across, other))
+        val other = Offset(0f, 50f) to Offset(100f, 150f)
+        assertNull(withTracedPoint(PerspectiveGuideState(), 0, across, other, plain))
+    }
+
+    @Test
+    fun `a fort zoom des fuyantes courtes sur la toile restent valides`() {
+        val zoomed = ViewTransform(panX = 30f, panY = -20f, zoom = 12f, rotationRad = 0.4f)
+        // 60 px d'écran, soit 5 px de toile : sous le seuil si l'inférence se faisait sur la toile.
+        val first = Offset(100f, 100f) to Offset(105f, 100f)
+        val second = Offset(110f, 90f) to Offset(110f, 95f)
+        val next = withTracedPoint(PerspectiveGuideState(), 0, first, second, zoomed)!!
+        assertEquals(110f, next.vp1X, 0.01f)
+        assertEquals(100f, next.vp1Y, 0.01f)
     }
 
     @Test
