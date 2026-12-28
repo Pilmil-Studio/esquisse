@@ -136,6 +136,8 @@ targets:
     sources:
       - path: ../engine/render_metal/tests
         group: Tests
+      - path: ../engine/tests/parity/ParityCatalogue.cpp
+        group: Tests
       - path: Esquisse/ProvenanceIos.swift
         group: Tests
       - path: EsquisseTests

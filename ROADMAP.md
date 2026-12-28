@@ -265,7 +265,11 @@ Reste à valider pour atteindre le niveau pro en usage réel :
 - [ ] [Planche de variantes commentée](specs/evolutions/atelier-differenciation/SPEC.md) accessible depuis Frise → Variantes. Vérifier la réouverture, l’ordre et le PDF sur appareil.
 - [ ] [Calques liés entre feuillets](specs/evolutions/atelier-avance/SPEC.md) depuis le panneau Calques. Pont natif vérifié sur émulateur ; restent le parcours tactile, la vignette de galerie après modification de la source et les mesures sur SM-T510.
 - [ ] [Images d’animation liées](specs/evolutions/atelier-avance/SPEC.md) dans la frise d’animation. Vérifier la modification de la source, le détachement et la réouverture sur appareil.
-- [ ] **Oracle CI de parité CPU / GLES / Metal.** Étendre les tests de parité existants (CPU/GLES Mesa et CPU/Metal XCTest) vers une comparaison automatisée de scènes de stress pixel à pixel à seuil strict.
+- [ ] **Oracle CI de parité CPU / GLES / Metal.** Catalogue commun dans `engine/tests/parity/`, rendu CPU en référence, joué par GLES (étape dédiée de `ci.yml`) et par Metal (`ios.yml`), seuil par scène avec son motif. Divergences relevées le 28 déc. 2026, annoncées et plafonnées par le catalogue, à corriger :
+  - calque actif en mode autre que Normal : affiché en Normal tant qu'il reste actif (`Engine::needsFinalMode` ignore son mode), alors que l'export applique le mode ; jusqu'à 141 niveaux sur GLES ;
+  - mélange pigmentaire sur une frange presque transparente : la couleur du dessous pèse autant quel que soit son alpha, CPU et GPU donnent des teintes différentes ; jusqu'à 131 niveaux ;
+  - masque humide : accumulation R16F sur GLES contre 16 bits entiers sur CPU, 17 niveaux après 500 tampons superposés ;
+  - piles de calques à opacité partielle (11 niveaux) et gigue de couleur en pigment (7 niveaux) : cumul d'arrondis sur 8 bits.
 
 ### Pistes d'innovation (Atelier & moteur)
 
