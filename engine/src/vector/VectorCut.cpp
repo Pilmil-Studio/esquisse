@@ -23,8 +23,10 @@ struct Sample {
     double u; // indice de segment + paramètre de Bézier
 };
 
-constexpr int kMaxSamplesPerSegment = 1024;
-constexpr std::size_t kSamplesPerPathTarget = 65536;
+constexpr float kSamplesPerPathTarget = 65536.0f;
+constexpr int kMaxSubdivisionDepth = 24;
+/// Budget d'une coupe à la gomme (tests de boîte et de distance contre ses segments), pour les cas dégénérés.
+constexpr std::size_t kMaxEraserTests = 40'000'000;
 constexpr float kMinPieceLengthPx = 1.0f;
 
 std::size_t segmentCount(const VectorPath& p) noexcept {
@@ -58,18 +60,23 @@ Pt blossom(const Cubic& c, float r, float s, float t) noexcept {
     return lerp(lerp(a, b, s), lerp(b, d, s), t);
 }
 
+float controlLength(const Cubic& c) noexcept {
+    return std::hypot(c.p1.x - c.p0.x, c.p1.y - c.p0.y) + std::hypot(c.p2.x - c.p1.x, c.p2.y - c.p1.y) +
+           std::hypot(c.p3.x - c.p2.x, c.p3.y - c.p2.y);
+}
+
+/// Échantillons répartis selon la longueur : sur un très long chemin le pas s'élargit, au même titre pour tous les
+/// segments, quel que soit leur nombre.
 std::vector<Sample> samplePath(const VectorPath& path, float spacingPx) {
     std::vector<Sample> out;
     const std::size_t count = segmentCount(path);
-    const auto limit = static_cast<int>(std::clamp<std::size_t>(
-        count == 0u ? 4u : kSamplesPerPathTarget / count, 4u, kMaxSamplesPerSegment));
+    double total = 0.0;
+    for (std::size_t i = 0; i < count; ++i) total += controlLength(segment(path, i));
+    const float spacing = std::max(spacingPx, static_cast<float>(total) / kSamplesPerPathTarget);
     for (std::size_t i = 0; i < count; ++i) {
         const Cubic c = segment(path, i);
-        const float length = std::hypot(c.p1.x - c.p0.x, c.p1.y - c.p0.y) +
-                             std::hypot(c.p2.x - c.p1.x, c.p2.y - c.p1.y) +
-                             std::hypot(c.p3.x - c.p2.x, c.p3.y - c.p2.y);
-        const float wanted = std::min(length / spacingPx, static_cast<float>(limit));
-        const int steps = std::max(4, static_cast<int>(std::ceil(wanted)));
+        const float wanted = std::min(controlLength(c) / spacing, kSamplesPerPathTarget);
+        const int steps = std::max(1, static_cast<int>(std::ceil(wanted)));
         for (int k = (i == 0 ? 0 : 1); k <= steps; ++k) {
             const float t = static_cast<float>(k) / static_cast<float>(steps);
             const Pt p = evaluate(c, t);
@@ -244,23 +251,71 @@ bool cutPathByEraser(const VectorPath& path, const std::vector<std::pair<float, 
 
     std::vector<std::pair<double, double>> kept;
     bool anyErased = false;
-    bool inside = true;
+    bool keeping = false;
+    bool aborted = false;
     double start = 0.0;
     double previous = 0.0;
-    bool keeping = false;
-    for (const Sample& s : samplePath(path, 1.0f)) {
-        inside = erased(s.u);
+    const auto visit = [&](double u, bool inside) {
         anyErased = anyErased || inside;
         if (!inside && !keeping) {
-            start = s.u > 0.0 ? boundary(s.u, previous) : 0.0;
+            start = u > 0.0 ? boundary(u, previous) : 0.0;
             keeping = true;
         } else if (inside && keeping) {
-            kept.emplace_back(start, boundary(previous, s.u));
+            kept.emplace_back(start, boundary(previous, u));
             keeping = false;
-            if (kept.size() > maxPieces) return false;
+            aborted = aborted || kept.size() > maxPieces;
         }
-        previous = s.u;
+        previous = u;
+    };
+
+    // Chaque portion est découpée en deux tant qu'elle peut toucher la gomme et dépasse 1 px : aucune traversée ne
+    // passe entre deux points, et rien n'est gardé en mémoire ailleurs.
+    std::size_t tests = 0;
+    const std::size_t costPerNode = eraser.size();
+    const auto mayTouch = [&](const Cubic& c) {
+        const float reach = radius + 0.5f * std::max(c.w0, c.w1);
+        const float x0 = std::min({c.p0.x, c.p1.x, c.p2.x, c.p3.x}) - reach;
+        const float x1 = std::max({c.p0.x, c.p1.x, c.p2.x, c.p3.x}) + reach;
+        const float y0 = std::min({c.p0.y, c.p1.y, c.p2.y, c.p3.y}) - reach;
+        const float y1 = std::max({c.p0.y, c.p1.y, c.p2.y, c.p3.y}) + reach;
+        if (x1 < minX || x0 > maxX || y1 < minY || y0 > maxY) return false;
+        tests += costPerNode;
+        for (std::size_t i = 0; i < eraser.size(); ++i) {
+            const auto& from = eraser[i];
+            const auto& to = eraser[std::min(i + 1u, eraser.size() - 1u)];
+            if (std::max(from.first, to.first) >= x0 && std::min(from.first, to.first) <= x1 &&
+                std::max(from.second, to.second) >= y0 && std::min(from.second, to.second) <= y1) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const auto walk = [&](const auto& self, const Cubic& c, double u0, double u1, int depth) -> void {
+        aborted = aborted || tests > kMaxEraserTests;
+        if (aborted) return;
+        if (!mayTouch(c)) {
+            visit(u1, false);
+            return;
+        }
+        const float width = std::max({c.p0.x, c.p1.x, c.p2.x, c.p3.x}) - std::min({c.p0.x, c.p1.x, c.p2.x, c.p3.x});
+        const float height = std::max({c.p0.y, c.p1.y, c.p2.y, c.p3.y}) - std::min({c.p0.y, c.p1.y, c.p2.y, c.p3.y});
+        if ((width <= 1.0f && height <= 1.0f) || depth >= kMaxSubdivisionDepth) {
+            tests += costPerNode;
+            visit(u1, erased(u1));
+            return;
+        }
+        const Pt a = lerp(c.p0, c.p1, 0.5f), b = lerp(c.p1, c.p2, 0.5f), d = lerp(c.p2, c.p3, 0.5f);
+        const Pt e = lerp(a, b, 0.5f), f = lerp(b, d, 0.5f), m = lerp(e, f, 0.5f);
+        const float w = 0.5f * (c.w0 + c.w1);
+        const double middle = 0.5 * (u0 + u1);
+        self(self, Cubic{c.p0, a, e, m, c.w0, w}, u0, middle, depth + 1);
+        self(self, Cubic{m, f, d, c.p3, w, c.w1}, middle, u1, depth + 1);
+    };
+    visit(0.0, erased(0.0));
+    for (std::size_t i = 0; i < count && !aborted; ++i) {
+        walk(walk, segment(path, i), static_cast<double>(i), static_cast<double>(i + 1u), 0);
     }
+    if (aborted) return false;
     if (!anyErased) return false;
     const auto end = static_cast<double>(count);
     if (keeping) kept.emplace_back(start, end);

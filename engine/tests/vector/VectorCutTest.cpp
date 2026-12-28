@@ -297,6 +297,43 @@ TEST(VectorCutTest, CutsAreBoundedInPiecesAndComparisons) {
               esquisse::eraseBetweenIntersections(layer, 10.0f, 100.0f, 3.0f, cut));
 }
 
+/// Un long premier segment suivi de 4 094 segments minuscules : le nombre de points ne doit pas réduire la finesse
+/// de la découpe sur le premier.
+VectorPath manyNodesAfter(VectorNode from, VectorNode to) {
+    VectorPath p;
+    p.nodes = {from, to};
+    for (int i = 0; i < 4095; ++i) {
+        const float y = to.y + 0.25f * static_cast<float>(i);
+        if (i > 0) p.nodes.push_back(corner(to.x, y));
+    }
+    return p;
+}
+
+TEST(VectorCutTest, EraserDoesNotPassThroughALongSegmentOfADensePath) {
+    const VectorPath p = manyNodesAfter(corner(0.0f, 100.0f), corner(1024.0f, 100.0f));
+    std::vector<VectorPath> pieces;
+    ASSERT_TRUE(esquisse::cutPathByEraser(p, {{560.0f, 80.0f}, {560.0f, 120.0f}}, 5.0f, pieces));
+    ASSERT_EQ(pieces.size(), 2u);
+    EXPECT_NEAR(pieces[0].nodes.back().x, 553.0f, 0.1f);
+    EXPECT_NEAR(pieces[1].nodes.front().x, 567.0f, 0.1f);
+    // Un simple appui, entre deux échantillons d'un pas grossier.
+    ASSERT_TRUE(esquisse::cutPathByEraser(p, {{700.0f, 101.0f}}, 1.0f, pieces));
+    EXPECT_EQ(pieces.size(), 2u);
+}
+
+TEST(VectorCutTest, IntersectionEraserFollowsALongCurveOfADensePath) {
+    VectorPath p = manyNodesAfter(VectorNode{0, 0, 0, 0, 0, 1000, 1}, VectorNode{1000, 0, 1000, 1000, 1000, 0, 1});
+    p.stroke_width = 1.0f;
+    VectorLayerData layer;
+    layer.paths = {p};
+    // Point de la courbe au paramètre 3/32 : au milieu d'une corde quand le segment n'a que seize pas.
+    const float t = 3.0f / 32.0f;
+    const float x = 1000.0f * t * t * (3.0f - 2.0f * t);
+    const float y = 3000.0f * t * (1.0f - t);
+    esquisse::VectorPathCut cut;
+    EXPECT_EQ(esquisse::IntersectionErase::Cut, esquisse::eraseBetweenIntersections(layer, x, y, 0.2f, cut));
+}
+
 TEST(ShadingPassTest, TileShadowFallsAwayFromTheLight) {
     std::vector<std::uint8_t> alpha(9u * 256u * 256u, 0u);
     // Trait vertical en x = 100 dans la tuile centrale.
