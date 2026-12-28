@@ -475,6 +475,8 @@ private:
     std::int32_t dualTipShape_ = -1;
     float dualTipScale_ = 1.0f;
     float dualTipStrength_ = 0.0f;
+    float dualGrain_ = 0.0f;
+    float dualGrainScale_ = 1.0f;
     std::uint64_t strokeSeed_ = 0;
     std::uint32_t strokeDabCounter_ = 0;
     bool colourJitter_ = false;
@@ -1395,10 +1397,13 @@ void MetalRenderBackendImpl::setExtendedBrushDynamics(const BrushParams& params,
     dualTipScale_ = std::clamp(params.dualTipScale, 0.1f, 4.0f);
     dualTipStrength_ = std::clamp(params.dualTipStrength, 0.0f, 1.0f);
     strokeSeed_ = seed;
-    jitterAmp_[0] = std::clamp(params.hueJitter, 0.0f, 1.0f);
-    jitterAmp_[1] = std::clamp(params.satJitter, 0.0f, 1.0f);
-    jitterAmp_[2] = std::clamp(params.lightJitter, 0.0f, 1.0f);
-    colourJitter_ = params.hueJitter > 0.0f || params.satJitter > 0.0f || params.lightJitter > 0.0f;
+    const BrushParams amp = colourAmplitudes(params);
+    jitterAmp_[0] = std::clamp(amp.hueJitter, 0.0f, 1.0f);
+    jitterAmp_[1] = std::clamp(amp.satJitter, 0.0f, 1.0f);
+    jitterAmp_[2] = std::clamp(amp.lightJitter, 0.0f, 1.0f);
+    colourJitter_ = jitterAmp_[0] > 0.0f || jitterAmp_[1] > 0.0f || jitterAmp_[2] > 0.0f;
+    dualGrain_ = std::clamp(params.dualGrain, 0.0f, 1.0f);
+    dualGrainScale_ = std::clamp(params.dualGrainScale, 0.25f, 8.0f);
     if (!colourJitter_ && ready_) {
         @autoreleasepool {
             if (encoding_ == Encoding::Wet && wetPassHasJitter_) {
@@ -1567,6 +1572,8 @@ void MetalRenderBackendImpl::stampWet(const Dab* dabs, int n) {
         u.dualTipShape = dualTipShape_;
         u.dualTipScale = dualTipScale_;
         u.dualTipStrength = dualTipStrength_;
+        u.dualGrain = dualGrain_;
+        u.dualGrainScale = dualGrainScale_;
         u.contourNoise = contourNoise_;
         u.bitmapTipOn = (tipTex != nil) ? 1 : 0;
         u.strokeSeed16 = static_cast<unsigned int>(strokeSeed_ & 0xFFFFu);
@@ -1755,6 +1762,8 @@ void MetalRenderBackendImpl::stampClone(const Dab* dabs, int n) {
                     u.contourNoise = contourNoise_;
                     u.dualTipScale = dualTipScale_;
                     u.dualTipStrength = dualTipStrength_;
+                    u.dualGrain = dualGrain_;
+                    u.dualGrainScale = dualGrainScale_;
                     u.dualTipShape = dualTipShape_;
                     u.tipShape = dab.tipShape;
                     u.isElliptical = (dab.aspect < 1.0f) ? 1 : 0;
@@ -1772,6 +1781,7 @@ void MetalRenderBackendImpl::stampClone(const Dab* dabs, int n) {
                     [enc setTexture:(selectionOn() ? sel_ : dummy_) atIndex:2];
                     [enc setTexture:active_ atIndex:3];
                     [enc setTexture:(tipTex != nil ? tipTex : dummy_) atIndex:4];
+                    [enc setTexture:paper_ atIndex:5];
                     [enc setBytes:&u length:sizeof(u) atIndex:0];
                     dispatch(enc, stampClonePso_, subW, subH);
                 }
@@ -3122,6 +3132,8 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
             du.contourNoise = contourNoise_;
             du.dualTipScale = dualTipScale_;
             du.dualTipStrength = dualTipStrength_;
+            du.dualGrain = dualGrain_;
+            du.dualGrainScale = dualGrainScale_;
             du.dualTipShape = dualTipShape_;
             du.bitmapTipOn = (tipTex != nil) ? 1 : 0;
             du.strokeSeed16 = static_cast<unsigned int>(strokeSeed_ & 0xFFFFu);

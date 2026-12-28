@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="brush_colour_source">Kolor zależy od</string>
+    <string name="brush_colour_per_stroke">Każdego pociągnięcia</string>
+    <string name="brush_colour_pressure">Nacisku</string>
+    <string name="brush_colour_tilt">Nachylenia</string>
+    <string name="brush_colour_speed">Prędkości</string>
+    <string name="brush_colour_hue">Przesunięcie barwy</string>
+    <string name="brush_colour_sat">Przesunięcie nasycenia</string>
+    <string name="brush_colour_light">Przesunięcie jasności</string>
+    <string name="brush_dual_grain">Ziarno drugiej końcówki</string>
+    <string name="brush_dual_grain_scale">Wielkość ziarna</string>
+</resources>

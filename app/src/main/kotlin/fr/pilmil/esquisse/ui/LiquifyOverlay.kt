@@ -1,5 +1,6 @@
 package fr.pilmil.esquisse.ui
 
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -33,7 +34,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -45,9 +48,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.atelier.AtelierController
+import fr.pilmil.esquisse.atelier.LiquifyGesture
+import fr.pilmil.esquisse.atelier.PreviewThrottle
 import fr.pilmil.esquisse.engine.LiquifyMode
 import fr.pilmil.esquisse.input.ViewTransform
 import kotlin.math.roundToInt
+
+private const val PREVIEW_INTERVAL_MS = 16L
 
 /** Réglages de l'outil Fluidité, gardés tant que l'écran de dessin est ouvert. */
 data class LiquifySettings(
@@ -100,39 +107,71 @@ internal fun LiquifyOverlay(
         if (allowed != settings) onSettings(allowed)
     }
     var finger by remember { mutableStateOf<Offset?>(null) }
-    val trace = remember { ArrayList<Float>(128) }
+    val gesture = remember { LiquifyGesture() }
     val current = rememberUpdatedState(settings)
     val view = rememberUpdatedState(transform)
+    val host = LocalView.current
+    val preview = remember(controller) {
+        PreviewThrottle(
+            minIntervalMs = PREVIEW_INTERVAL_MS,
+            now = SystemClock::uptimeMillis,
+            schedule = { delay, action -> host.postDelayed({ action() }, delay) },
+            run = { done ->
+                val s = current.value
+                controller.liquifyPreview(s.mode.engineCode, s.radiusPx, s.strength, gesture, done)
+            },
+        )
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
             .pointerInput(mirror) {
-                fun add(pos: Offset) {
-                    finger = pos
+                fun add(pos: Offset, pressure: Float) {
                     val c = view.value.screenToCanvas(if (mirror) size.width - pos.x else pos.x, pos.y)
-                    trace.add(c.x)
-                    trace.add(c.y)
+                    gesture.add(c.x, c.y, pressure)
                 }
+                // La pose ne porte pas de pression : elle prend celle du premier déplacement.
+                var start: Offset? = null
                 detectDragGestures(
                     onDragStart = { pos ->
-                        trace.clear()
-                        add(pos)
+                        preview.reset()
+                        gesture.clear()
+                        start = pos
+                        finger = pos
                     },
                     onDrag = { change, _ ->
                         change.consume()
-                        add(change.position)
+                        val pressure = if (change.type == PointerType.Stylus) {
+                            controller.studio.pressureCurve.apply(change.pressure)
+                        } else {
+                            1f
+                        }
+                        start?.let { add(it, pressure) }
+                        start = null
+                        add(change.position, pressure)
+                        finger = change.position
+                        preview.request()
                     },
                     onDragEnd = {
                         finger = null
-                        if (trace.size >= 2) {
+                        preview.reset()
+                        start?.let { add(it, 1f) }
+                        start = null
+                        if (gesture.count > 0) {
                             val s = current.value
-                            controller.liquifyStroke(s.mode.engineCode, s.radiusPx, s.strength, trace.toFloatArray(), trace.size / 2)
+                            controller.liquifyStroke(
+                                s.mode.engineCode, s.radiusPx, s.strength,
+                                gesture.xy(), gesture.count, gesture.pressures(),
+                            )
                         }
-                        trace.clear()
+                        gesture.clear()
                     },
                     onDragCancel = {
                         finger = null
-                        trace.clear()
+                        preview.reset()
+                        start = null
+                        gesture.clear()
+                        controller.studio.cancelLiquifyPreview()
                     },
                 )
             },

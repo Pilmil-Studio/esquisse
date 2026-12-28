@@ -114,6 +114,8 @@ uniform sampler2D uTipTex;        // alpha de la pointe, R8, 256×256 au plus
 uniform int uDualShape;           // < 0 : pas de seconde pointe
 uniform float uDualScale;
 uniform float uDualStrength;
+uniform float uDualGrain;         // grain du papier dans la seconde pointe (0 : aucun)
+uniform float uDualGrainScale;
 flat in vec3 vTipFrame;
 flat in float vNoisePhase;
 #endif
@@ -144,6 +146,10 @@ float fullCoverage(int shape, vec3 frame, float radius, float hardness, vec2 p) 
     if (uDualShape >= 0) {
         float r2 = max(0.5, radius * uDualScale);
         float dualCov = dabCoverage(dabDistance(uDualShape, vTipFrame, r2, p), r2, hardness);
+        if (uDualGrain > 0.0) {
+            float grain = textureLod(uPaperTex, vCanvasPos / (256.0 * uDualGrainScale), 0.0).r;
+            dualCov *= (1.0 - uDualGrain) + uDualGrain * grain;
+        }
         cov *= (1.0 - uDualStrength) + uDualStrength * dualCov;
     }
 #endif

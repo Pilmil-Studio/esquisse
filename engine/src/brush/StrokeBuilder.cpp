@@ -225,6 +225,30 @@ void StrokeBuilder::colourJitterBytes(const BrushParams& params, Rng& rng, std::
     }
 }
 
+void StrokeBuilder::dabColour(Rng& rng, float pressure, float tilt, float speed,
+                              std::uint8_t out[3]) const noexcept {
+    if (!colourDynamics_) {
+        colourJitterBytes(params_, rng, out);
+        return;
+    }
+    const float jitter[3] = {params_.hueJitter, params_.satJitter, params_.lightJitter};
+    // Ne tire que si la gigue par tampon tirait déjà : les réglages de couleur ne déplacent aucun tampon.
+    float dab[3] = {0.0f, 0.0f, 0.0f};
+    if (jitter[0] > 0.0f || jitter[1] > 0.0f || jitter[2] > 0.0f) {
+        for (float& v : dab) v = rng.nextSigned();
+    }
+    const float p = std::clamp(pressure, 0.0f, 1.0f);
+    const float t = std::clamp(tilt / (0.5f * kPi), 0.0f, 1.0f);
+    const BrushParams amp = colourAmplitudes(params_);
+    const float amps[3] = {amp.hueJitter, amp.satJitter, amp.lightJitter};
+    for (std::size_t c = 0; c < 3; ++c) {
+        const float shift = jitter[c] * dab[c] + strokeShift_[c] * params_.strokeColour[c] +
+                            params_.pressureColour[c] * p + params_.tiltColour[c] * t + params_.speedColour[c] * speed;
+        const float v = amps[c] > 0.0f ? std::clamp(shift / amps[c], -1.0f, 1.0f) : 0.0f;
+        out[c] = static_cast<std::uint8_t>(static_cast<std::int8_t>(std::lround(v * 127.0f)));
+    }
+}
+
 std::uint32_t StrokeBuilder::shiftColour(std::uint32_t baseArgb, const BrushParams& params,
                                          float rH, float rS, float rL) noexcept {
     const std::uint8_t a = static_cast<std::uint8_t>((baseArgb >> 24) & 0xFFu);
@@ -314,6 +338,11 @@ void StrokeBuilder::begin(const BrushParams& params, std::uint64_t seed) {
     committedDabs_.clear();
     state_ = SegmentState{};
     state_.rng = Rng(seed);
+    colourDynamics_ = hasColourDynamics(params);
+    if (colourDynamics_) {
+        Rng stroke(seed ^ 0x5354524f4b45434cULL);
+        for (float& v : strokeShift_) v = stroke.nextSigned();
+    }
     nextSegmentToCommit_ = 0;
     attack_ = Attack{};
     attack_.lenPx = params.taperLengthPx * 1.5f;   // provisoire (= départ lent) tant que la vitesse n'est pas connue
@@ -329,7 +358,7 @@ Dab StrokeBuilder::firstDab(const BrushSample& s0, const Attack& attack, Rng& rn
     float angle = (aspect < 1.0f && params_.tiltResponse <= 0.0f) ? params_.fixedAngle : s0.orientation;
     applyJitter(params_, rng, radius, flow, x, y, angle);
     Dab dab{x, y, radius, flow, angle, aspect, static_cast<std::uint8_t>(params_.tipShape), {0, 0, 0}};
-    colourJitterBytes(params_, rng, dab.colourJitter);
+    dabColour(rng, s0.pressure, s0.tilt, 0.0f, dab.colourJitter);
     tiltK = tiltFactor(params_, s0.tilt);
     return dab;
 }
@@ -357,16 +386,20 @@ void StrokeBuilder::evaluateSegment(const SampleView& samples, const Attack& att
 
     const float fixedAspect = std::clamp(params_.fixedAspect, 0.05f, 1.0f);
     const bool useFixedAngle = (fixedAspect < 1.0f && params_.tiltResponse <= 0.0f);
+    // Même échelle que l'attaque du trait : 0,15 à 1,5 px de toile par ms.
+    const float speed = !colourDynamics_
+        ? 0.0f
+        : std::clamp((chord / std::max(1.0f, s2.t - s1.t) - 0.15f) / (1.5f - 0.15f), 0.0f, 1.0f);
 
     auto emit = [&](float x, float y, float radius, float flow, float angle,
-                    float arcPos, float timeMs, float tiltK) {
+                    float arcPos, float timeMs, float tiltK, float pressure, float tilt) {
         if (useFixedAngle) {
             angle = params_.fixedAngle;
         }
         applyJitter(params_, state.rng, radius, flow, x, y, angle);
         Dab dab{x, y, radius, flow, angle, fixedAspect,
                 static_cast<std::uint8_t>(params_.tipShape), {0, 0, 0}};
-        colourJitterBytes(params_, state.rng, dab.colourJitter);
+        dabColour(state.rng, pressure, tilt, speed, dab.colourJitter);
         if (outInternal != nullptr) {
             outInternal->push_back(InternalDab{dab, arcPos, timeMs, tiltK});
         }
@@ -412,9 +445,10 @@ void StrokeBuilder::evaluateSegment(const SampleView& samples, const Attack& att
                 const float dabAngle = lerpAngle(prevAngle, angle, alpha);
                 const float dabX = prevX + (pt.x - prevX) * alpha;
                 const float dabY = prevY + (pt.y - prevY) * alpha;
-                const float dabTiltK = tiltFactor(params_, prevTilt + (tilt - prevTilt) * alpha);
+                const float dabTilt = prevTilt + (tilt - prevTilt) * alpha;
+                const float dabTiltK = tiltFactor(params_, dabTilt);
 
-                emit(dabX, dabY, dabR, dabFlow, dabAngle, dabArc, dabTime, dabTiltK);
+                emit(dabX, dabY, dabR, dabFlow, dabAngle, dabArc, dabTime, dabTiltK, dabP, dabTilt);
 
                 remainingPhase -= needPhase;
                 baseAlpha = alpha;

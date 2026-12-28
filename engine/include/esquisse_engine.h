@@ -152,6 +152,13 @@ typedef struct {
     float dual_tip_strength;    /* 0..1 */
     float pressure_gamma;       /* > 0 (défaut 1.0) */
     int   bitmap_tip_id;        /* < 0 = aucun */
+    /* Champs ajoutés ensuite : lus seulement si struct_size les couvre tous. {teinte, saturation, luminosité}. */
+    float stroke_color[3];      /* 0..1, tirage commun à tout le trait */
+    float pressure_color[3];    /* -1..1, à pleine pression */
+    float tilt_color[3];        /* -1..1, stylet couché */
+    float speed_color[3];       /* -1..1, geste rapide */
+    float dual_grain;           /* 0..1, grain dans la seconde pointe */
+    float dual_grain_scale;     /* > 0, taille de ce grain */
 } es_brush_dynamics;
 
 /* --- Trait -------------------------------------------------------------------------------------- */
@@ -454,6 +461,14 @@ int  es_liquify_begin_session(es_engine* e);
 int  es_liquify_end_session(es_engine* e);
 int  es_liquify_stroke(es_engine* e, int mode, float radius_px, float strength,
                        const float* xy, int n_points);
+/* Comme es_liquify_stroke, avec la pression 0..1 de chaque point (NULL = 1 partout). */
+int  es_liquify_stroke_pressure(es_engine* e, int mode, float radius_px, float strength,
+                                const float* xy, const float* pressure, int n_points);
+/* Aperçu du geste en cours, sans écriture ni historique : xy tient tout le geste depuis son début, seuls les points
+   ajoutés depuis l'appel précédent sont calculés. Le trait validé avec les mêmes points donne la même image. */
+int  es_liquify_preview(es_engine* e, int mode, float radius_px, float strength,
+                        const float* xy, const float* pressure, int n_points);
+int  es_liquify_preview_cancel(es_engine* e);
 int  es_transform_commit(es_engine* e);
 int  es_transform_cancel(es_engine* e);
 int  es_transform_active(es_engine* e);                      /* 1 si une transformation est en cours, sinon 0 */

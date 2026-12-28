@@ -3,6 +3,7 @@ package fr.pilmil.esquisse.brush
 import androidx.annotation.StringRes
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.engine.BrushDynamics
+import fr.pilmil.esquisse.engine.ColorShift
 import fr.pilmil.esquisse.engine.DeviceClass
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.prefs.BrushAdjustment
@@ -38,8 +39,11 @@ data class BrushDynamicsProfile(
     val lightnessJitter: Float,
     val contourNoise: Float,
     val dualTip: DualTip?,
+    /** La couleur varie d'un trait à l'autre ou suit la pression, l'inclinaison ou la vitesse. */
+    val hasColorShift: Boolean = false,
 ) {
-    val hasColorJitter: Boolean get() = hueJitter > 0f || saturationJitter > 0f || lightnessJitter > 0f
+    val hasColorJitter: Boolean
+        get() = hasColorShift || hueJitter > 0f || saturationJitter > 0f || lightnessJitter > 0f
 
     companion object {
         fun of(adjustment: BrushAdjustment, base: BrushDescriptor): BrushDynamicsProfile {
@@ -54,6 +58,8 @@ data class BrushDynamicsProfile(
                 contourNoise = d.contourNoise,
                 dualTip = BrushTipShape.entries.firstOrNull { it.engineValue == d.dualTipShape && d.dualTipStrength > 0f }
                     ?.let { DualTip(it, d.dualTipScale, d.dualTipStrength) },
+                hasColorShift = listOf(d.strokeColor, d.pressureColor, d.tiltColor, d.speedColor)
+                    .any { it != ColorShift.NONE },
             )
         }
     }

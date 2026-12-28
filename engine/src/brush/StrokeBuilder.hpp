@@ -91,6 +91,10 @@ private:
     static Dab applyTilt(const Dab& dab, float tiltK) noexcept;
     // Tire les trois octets de gigue de couleur dans le même flux que applyJitter ; ne tire rien sans gigue H/S/L.
     static void colourJitterBytes(const BrushParams& params, Rng& rng, std::uint8_t out[3]) noexcept;
+    // Octets de couleur d'un tampon ; sans dynamique (hasColourDynamics), exactement colourJitterBytes.
+    void dabColour(Rng& rng, float pressure, float tilt, float speed, std::uint8_t out[3]) const noexcept;
+    bool colourDynamics_ = false;
+    std::array<float, 3> strokeShift_{};   // tirage du trait, fixé à begin()
     static void applyJitter(const BrushParams& params, Rng& rng, float& radius, float& flow,
                             float& x, float& y, float& angle) noexcept;
     void evaluateSegment(const SampleView& samples, const Attack& attack, std::size_t segIndex,

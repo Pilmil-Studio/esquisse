@@ -243,6 +243,8 @@ private:
     std::int32_t dualTipShape_ = -1;
     float dualTipScale_ = 1.0f;
     float dualTipStrength_ = 0.0f;
+    float dualGrain_ = 0.0f;
+    float dualGrainScale_ = 1.0f;
     std::uint64_t strokeSeed_ = 0;
     // Gigue de couleur H/S/L : couleur moyenne pondérée du masque humide, RVB par pixel (alloué seulement avec gigue).
     BrushParams colourJitterParams_{};

@@ -3114,6 +3114,21 @@ TEST_F(GlesParityTest, DualTipAndContourNoiseMatchCpu) {
     }
 }
 
+TEST_F(GlesParityTest, DualTipGrainMatchesCpu) {
+    open(300, 200);
+    for (const float scale : {0.5f, 1.0f, 3.0f}) {
+        clearActive();
+        BrushParams p{};
+        p.dualTipShape = 0;
+        p.dualTipStrength = 0.9f;
+        p.dualGrain = 1.0f;
+        p.dualGrainScale = scale;
+        both([&](RenderBackend& b) { b.setExtendedBrushDynamics(p, 7u); });
+        strokeAndCompare(parityStyle(), parityPath(8, 40.0f, 60.0f, 30.0f, 10.0f, 30.0f), kCommitTolerance,
+                         "Grain de seconde pointe x" + std::to_string(scale));
+    }
+}
+
 TEST_F(GlesParityTest, ContourNoiseFollowsTheDabIndexAcrossBatchesAndRestamps) {
     open(300, 200);
     BrushParams p{};

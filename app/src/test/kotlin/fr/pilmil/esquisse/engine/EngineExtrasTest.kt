@@ -98,7 +98,7 @@ class EngineExtrasTest {
         assertTrue(d.isNeutral)
         assertFalse(d.copy(hueJitter = 0.2f).isNeutral)
         assertFalse(d.copy(bitmapTipId = 0).isNeutral)
-        assertEquals(11, d.floats().size)
+        assertEquals(25, d.floats().size)
         assertEquals(1f, d.floats()[8], 0f)
         assertEquals(1f, d.floats()[10], 0f)
         assertArrayEquals(intArrayOf(-1, -1, -1), d.ints())

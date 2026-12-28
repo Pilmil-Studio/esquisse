@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="brush_colour_source">Color follows</string>
+    <string name="brush_colour_per_stroke">Each stroke</string>
+    <string name="brush_colour_pressure">Pressure</string>
+    <string name="brush_colour_tilt">Tilt</string>
+    <string name="brush_colour_speed">Speed</string>
+    <string name="brush_colour_hue">Hue shift</string>
+    <string name="brush_colour_sat">Saturation shift</string>
+    <string name="brush_colour_light">Lightness shift</string>
+    <string name="brush_dual_grain">Second tip grain</string>
+    <string name="brush_dual_grain_scale">Grain size</string>
+</resources>

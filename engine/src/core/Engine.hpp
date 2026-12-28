@@ -306,7 +306,11 @@ public:
                    std::uint32_t argb, int align, float angleDeg);
     int liquifyBeginSession();
     int liquifyEndSession();
-    int liquifyStroke(int mode, float radiusPx, float strength, const float* xy, int nPoints);
+    int liquifyStroke(int mode, float radiusPx, float strength, const float* xy, int nPoints,
+                      const float* pressure = nullptr);
+    // Aperçu du geste en cours : rien n'est écrit. [xy] tient tout le geste ; seuls les points nouveaux sont calculés.
+    int liquifyPreview(int mode, float radiusPx, float strength, const float* xy, const float* pressure, int nPoints);
+    int liquifyPreviewCancel();
 
     // --- Trait ---
     int beginStroke(int brush, float baseRadius, std::uint32_t color, float opacity,
@@ -1064,6 +1068,24 @@ private:
     std::uint32_t liquifyLayerId_ = 0;
     std::unordered_map<TileKey, UndoTileSnapshot> liquifyRefTiles_;
     std::size_t liquifyRefBytes_ = 0;
+
+    struct LiquifyPreview {
+        struct Tile {
+            std::vector<std::uint8_t> pixels;
+            std::uint64_t used = 0;
+        };
+        std::uint32_t layerId = 0;
+        int mode = -1;
+        float radius = 0.0f;
+        float strength = 0.0f;
+        int done = 0;
+        std::uint64_t clock = 0;
+        std::unordered_map<TileKey, Tile> tiles;
+        std::unordered_set<std::uint32_t> shown;   // (ty << 16) | tx envoyées au rendu
+    } liquifyPreview_;
+    int checkLiquify(int mode, float radiusPx, float strength, const float* xy, const float* pressure,
+                     int nPoints) const;
+    void discardLiquifyPreview() noexcept;
 
     // Aperçu d'opacité de calque (P3.1)
     std::uint32_t opacityPreviewLayerId_ = 0;

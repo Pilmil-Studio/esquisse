@@ -1,5 +1,8 @@
 #pragma once
 
+#include <array>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 
 namespace esquisse {
@@ -107,7 +110,34 @@ struct BrushParams {
     float dualTipStrength = 0.0f;
     float pressureGamma = 1.0f;
     std::int32_t bitmapTipId = -1;  // < 0 = aucun
+    // Décalages {teinte, saturation, luminosité}, neutres par défaut. strokeColour : tirage commun à tout le trait
+    // (0..1) ; les trois autres : -1..1, à pleine pression, stylet couché ou geste rapide.
+    std::array<float, 3> strokeColour{};
+    std::array<float, 3> pressureColour{};
+    std::array<float, 3> tiltColour{};
+    std::array<float, 3> speedColour{};
+    float dualGrain = 0.0f;         // grain du papier dans la seconde pointe (0..1)
+    float dualGrainScale = 1.0f;    // taille de ce grain (1 = celui de la feuille)
 };
+
+// Vrai si la couleur dépend d'autre chose que du tirage par tampon.
+inline bool hasColourDynamics(const BrushParams& p) noexcept {
+    constexpr std::array<float, 3> none{};
+    return p.strokeColour != none || p.pressureColour != none || p.tiltColour != none || p.speedColour != none;
+}
+
+// Amplitude totale par canal, dans hue/sat/lightJitter : c'est à elle que les octets des tampons sont rapportés.
+inline BrushParams colourAmplitudes(const BrushParams& p) noexcept {
+    BrushParams out = p;
+    if (!hasColourDynamics(p)) return out;
+    float* amp[3] = {&out.hueJitter, &out.satJitter, &out.lightJitter};
+    for (std::size_t c = 0; c < 3; ++c) {
+        const float sum = *amp[c] + p.strokeColour[c] + std::abs(p.pressureColour[c]) + std::abs(p.tiltColour[c]) +
+                          std::abs(p.speedColour[c]);
+        *amp[c] = sum < 1.0f ? sum : 1.0f;
+    }
+    return out;
+}
 
 enum class BrushPreset {
     Pencil = 0,
