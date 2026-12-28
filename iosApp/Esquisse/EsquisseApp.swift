@@ -98,6 +98,10 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
         repo.listCarnets()
     }
 
+    var currentCarnetTitle: String {
+        repo.listCarnets().first { $0.id == currentCarnetId }?.title ?? ""
+    }
+
     func selectCarnet(id: String) {
         currentCarnetId = id
         UserDefaults.standard.set(id, forKey: Self.carnetKey)

@@ -72,6 +72,14 @@ enum EngineTools {
         ) == 0
     }
 
+    // MARK: - Variantes
+
+    /// Écrit dans `dir` le document tel qu'à l'étape `step` de l'historique.
+    static func fork(_ engine: OpaquePointer, step: Int, into dir: URL) -> Bool {
+        _ = es_doc_checkpoint(engine)
+        return dir.path.withCString { es_history_fork(engine, Int32(step), $0) } >= 0
+    }
+
     // MARK: - Brosse
 
     /// Début de trait avec des réglages de brosse. Les valeurs négatives gardent le preset du moteur.

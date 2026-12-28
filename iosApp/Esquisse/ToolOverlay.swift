@@ -77,7 +77,7 @@ struct ToolOverlay: View {
                 .overlay(Rectangle().stroke(Ink.border, lineWidth: 1))
             } else {
                 HStack {
-                    Button(L("carnets.title")) { showCarnets = true }
+                    Button("\(L("carnets.title")) · \(coordinator.currentCarnetTitle)") { showCarnets = true }
                         .buttonStyle(FlatButtonStyle())
                     Spacer()
                 }

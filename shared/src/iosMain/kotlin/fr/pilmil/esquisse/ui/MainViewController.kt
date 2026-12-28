@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -350,6 +351,7 @@ private fun GalleryScreen(
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 240.dp),
+                contentPadding = PaddingValues(bottom = 72.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.fillMaxSize(),
@@ -798,7 +800,8 @@ private fun CanvasWorkspaceScreen(
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .padding(top = 84.dp, end = 16.dp, bottom = 16.dp)
+                    // La barre d'outils SwiftUI occupe le bas de l'écran.
+                    .padding(top = 84.dp, end = 16.dp, bottom = 96.dp)
                     .width(280.dp)
                     .fillMaxHeight(0.75f),
             ) {

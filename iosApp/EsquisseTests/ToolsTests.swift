@@ -135,6 +135,45 @@ final class ToolsTests: XCTestCase {
         es_gl_release(engine)
     }
 
+    func testMirroredStrokePaintsBothSides() {
+        XCTAssertEqual(es_gl_init(engine), 0)
+        _ = EngineTools.applyPaper(engine, PaperSettings())
+        XCTAssertTrue(
+            EngineTools.setSymmetry(engine, Symmetry(mode: .vertical), canvasWidth: side, canvasHeight: side)
+        )
+        let identity: [Float] = [1, 0, 0, 0, 1, 0, 0, 0, 1]
+        var first = es_raw_sample(sx: 12, sy: 32, t_ms: 0, pressure: 1, touch_major: -1, tilt: 0, orientation: 0)
+        XCTAssertEqual(
+            identity.withUnsafeBufferPointer {
+                EngineTools.strokeBegin(
+                    engine, brush: 1, radius: 6, argb: black, opacity: 1, seed: 1,
+                    screenToCanvas: $0.baseAddress!, first: &first, tuning: BrushTuning()
+                )
+            },
+            0
+        )
+        XCTAssertEqual(es_stroke_end(engine), 0)
+        for _ in 0..<200 where es_idle(engine, 10_000) != 0 {}
+        XCTAssertNotEqual(color(12, 32), paper)
+        XCTAssertNotEqual(color(52, 32), paper)
+        XCTAssertEqual(color(32, 8), paper)
+        es_gl_release(engine)
+    }
+
+    func testForkKeepsTheStateOfAStep() throws {
+        importSquare(8, 8, 24, 24)
+        let step = Int(es_history_count(engine))
+        importSquare(40, 40, 56, 56)
+        let dir = root.appendingPathComponent("variante", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        XCTAssertTrue(EngineTools.fork(engine, step: step, into: dir))
+
+        let png = root.appendingPathComponent("variante.png").path
+        XCTAssertTrue(HeadlessSheet.exportPng(dir: dir.path, width: side, height: side, to: png))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: png))
+        XCTAssertEqual(es_history_count(engine), Int32(step + 1), "le document d'origine ne change pas")
+    }
+
     func testGroupsAndMasks() throws {
         let layer = importSquare(0, 0, 64, 64)
         _ = EngineTools.applyPaper(engine, PaperSettings())

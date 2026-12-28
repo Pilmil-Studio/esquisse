@@ -431,9 +431,6 @@ final class ToolModel: ObservableObject {
 
     /// Écrit dans `dir` le document tel qu'à l'étape `step`.
     func fork(step: Int, into dir: URL) -> Bool {
-        view?.query { engine -> Bool in
-            _ = es_doc_checkpoint(engine)
-            return dir.path.withCString { es_history_fork(engine, Int32(step), $0) } >= 0
-        } ?? false
+        view?.query { EngineTools.fork($0, step: step, into: dir) } ?? false
     }
 }
