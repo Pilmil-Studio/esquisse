@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="innov_panel_title">Інновації Майстерні</string>
+    <string name="innov_mirror_title">Дзеркало майстерні</string>
+    <string name="innov_mirror_bw">Перцептивне Ч/Б</string>
+    <string name="innov_mirror_flip">Швидке віддзеркалення</string>
+    <string name="innov_mirror_grid_none">Без сітки пропорцій</string>
+    <string name="innov_mirror_grid_thirds">Правило третин</string>
+    <string name="innov_mirror_grid_golden">Золотий перетин</string>
+
+    <string name="innov_radial_title">Сліпе радіальне меню</string>
+    <string name="innov_radial_hint">Торкніться сектора або проведіть від центру, не відриваючи погляду від штриха.</string>
+    <string name="innov_radial_close">Закрити радіальне меню</string>
+
+    <string name="innov_study_title">Начерки з таймером</string>
+    <string name="innov_study_start">Почати сеанс</string>
+    <string name="innov_study_pause">Пауза</string>
+    <string name="innov_study_resume">Продовжити</string>
+    <string name="innov_study_next">Наступна поза</string>
+    <string name="innov_study_stop">Завершити</string>
+    <string name="innov_study_pose_progress">Поза %1$d з %2$d — лишилося %3$dс</string>
+
+    <string name="innov_palette_live">Жива палітра полотна</string>
+    <string name="innov_harmony_zorn">Цорн</string>
+    <string name="innov_harmony_triad">Тріада</string>
+    <string name="innov_harmony_comp">Комплементарна</string>
+    <string name="innov_harmony_analog">Аналогова</string>
+</resources>
