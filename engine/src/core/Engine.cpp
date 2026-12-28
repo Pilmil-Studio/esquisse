@@ -5148,11 +5148,12 @@ int Engine::applyUndoRedo(bool isUndo) {
         }
     }
     refreshEditTarget();
+    const bool reliefClamped = clampReliefBudget();
 
     if (isTreeChange && backendReady()) {
         uploadActiveLayerToBackend(true);
     }
-    if (backendReady() && (entry.hasCanvasResize || layerStructureChanged || propertiesSwapped || maskChanged || !entry.maskProps.empty() || hasGroups())) {
+    if (backendReady() && (entry.hasCanvasResize || layerStructureChanged || propertiesSwapped || maskChanged || !entry.maskProps.empty() || reliefClamped || hasGroups())) {
         if (entry.hasCanvasResize) {
             uploadActiveLayerToBackend(true);
         }

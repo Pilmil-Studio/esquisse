@@ -439,6 +439,9 @@ int Engine::canvasCrop(int x, int y, int width, int height) {
     if (const int rc = planGeometry(rec, cfg_.canvas_w, cfg_.canvas_h, cfg_.budget_bytes, g, identity); rc != ES_OK) {
         return rc;
     }
+    if (!reliefAllowsCanvas(g.dstW, g.dstH)) {
+        return ES_ERR_MEMORY;   // avant le journal : le rejeu n'a rien à refuser
+    }
     if (identity) {
         return ES_OK;
     }
@@ -474,6 +477,9 @@ int Engine::canvasResize(int newWidth, int newHeight, int anchor, int resample) 
     bool identity = false;
     if (const int rc = planGeometry(rec, cfg_.canvas_w, cfg_.canvas_h, cfg_.budget_bytes, g, identity); rc != ES_OK) {
         return rc;
+    }
+    if (!reliefAllowsCanvas(g.dstW, g.dstH)) {
+        return ES_ERR_MEMORY;   // avant le journal : le rejeu n'a rien à refuser
     }
     if (identity) {
         return ES_OK;

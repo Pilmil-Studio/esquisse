@@ -524,6 +524,12 @@ private:
     bool activeReliefShown() const noexcept;
     void refreshReliefTiles(const std::vector<Dab>& dabs);   // mode final, après le lever
     bool reliefFits(std::uint32_t ignoredId) const noexcept;
+    // Faux si une toile width × height, plus grande en tuiles, porterait les reliefs actifs au-delà du budget.
+    bool reliefAllowsCanvas(int width, int height) const noexcept;
+    // Après annuler / rétablir (toile ou calques revenus) : éteint les reliefs du haut qui dépassent le budget.
+    bool clampReliefBudget() noexcept;
+    // Hauteurs présentes, que le relief soit affiché ou non.
+    bool layerHasHeights(std::uint32_t layerId) const;
     // Vrai si la tuile porte un éclairage (hauteur dans la tuile ou au bord d'une voisine) ; écrit alors 256 × 256 parts.
     bool reliefFactors(std::uint32_t layerId, int tx, int ty, std::int16_t* out) const;
     // Éclaire les octets [pStart, pEnd) de la tuile RGBA d'un calque. Sans effet si le calque n'a pas de relief.

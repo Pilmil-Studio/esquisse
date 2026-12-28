@@ -1436,7 +1436,7 @@ int HistoryPreviewCache::canSelectiveUndo(int step) {
     std::size_t startIdx = 0;
     const std::uint32_t layerId = selectiveUndoTarget(step, startIdx);
     SelectiveReplay plan;
-    return layerId != 0 && owner_.layerRelief(static_cast<int>(layerId)) != 1 &&
+    return layerId != 0 && !owner_.layerHasHeights(layerId) &&
                    planSelectiveReplay(step, layerId, plan)
                ? 1
                : 0;
@@ -1446,8 +1446,8 @@ int HistoryPreviewCache::selectiveUndo(int step) {
     std::size_t startIdx = 0;
     const auto targetLayer = selectiveUndoTarget(step, startIdx);
     SelectiveReplay plan;
-    // Calque en relief : le correctif ne porte que les pixels, l'épaisseur du trait retiré resterait.
-    if (targetLayer == 0 || owner_.layerRelief(static_cast<int>(targetLayer)) == 1 ||
+    // Le correctif ne porte que les pixels : l'épaisseur du trait retiré resterait, relief affiché ou non.
+    if (targetLayer == 0 || owner_.layerHasHeights(targetLayer) ||
         !planSelectiveReplay(step, targetLayer, plan)) {
         return ES_ERR_STATE;
     }

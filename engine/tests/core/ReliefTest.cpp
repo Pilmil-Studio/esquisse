@@ -172,6 +172,57 @@ TEST(ReliefTest, BudgetRefusesBeyondThirtyTwoMebibytes) {
     EXPECT_EQ(refused, 1);
 }
 
+TEST(ReliefTest, SelectiveUndoIsRefusedWhileHiddenHeightsRemain) {
+    FxDoc doc(kW, kH);
+    const int id = paintLayer(doc, false);
+    stroke(doc.e(), 150.0f, ES_BRUSH_PEN, 60.0f);
+    ASSERT_EQ(es_layer_set_relief(doc.e(), id, 1), ES_OK);
+    stroke(doc.e(), 150.0f);
+    const int step = es_history_count(doc.e());
+    ASSERT_EQ(es_layer_set_relief(doc.e(), id, 0), ES_OK);
+    // Retirer le trait rendrait les pixels, pas l'épaisseur : son empreinte reviendrait avec le relief.
+    EXPECT_EQ(es_history_can_selective_undo(doc.e(), step), 0);
+    EXPECT_NE(es_history_selective_undo(doc.e(), step), ES_OK);
+}
+
+// Nombre de calques en relief, pour vérifier le plafond (32 Mio : 8 calques en 2048², 5 en 2560²).
+int reliefCount(es_engine* e, const std::vector<int>& ids) {
+    int n = 0;
+    for (const int id : ids) n += es_layer_get_relief(e, id) == 1 ? 1 : 0;
+    return n;
+}
+
+std::vector<int> reliefLayers(FxDoc& doc, int count) {
+    std::vector<int> ids;
+    for (int i = 0; i < count; ++i) {
+        ids.push_back(es_layer_add(doc.e(), i + 1));
+        EXPECT_EQ(es_layer_set_relief(doc.e(), ids.back(), 1), ES_OK);
+    }
+    return ids;
+}
+
+TEST(ReliefTest, CanvasGrowthBeyondTheHeightBudgetIsRefused) {
+    FxDoc doc(2048, 2048, 64u * 1024u * 1024u);
+    const std::vector<int> ids = reliefLayers(doc, 8);
+    EXPECT_EQ(es_canvas_resize(doc.e(), 2560, 2560, 0, 0), ES_ERR_MEMORY);
+    EXPECT_EQ(doc.width(), 1024) << "miniature : la toile reste carrée";
+    EXPECT_EQ(reliefCount(doc.e(), ids), 8);
+    // Sans changer le nombre de tuiles, rien n'est refusé.
+    EXPECT_EQ(es_canvas_resize(doc.e(), 2040, 2040, 0, 0), ES_OK);
+    for (std::size_t i = 5; i < ids.size(); ++i) ASSERT_EQ(es_layer_set_relief(doc.e(), ids[i], 0), ES_OK);
+    EXPECT_EQ(es_canvas_resize(doc.e(), 2560, 2560, 0, 0), ES_OK);
+}
+
+TEST(ReliefTest, UndoNeverRestoresMoreHeightsThanTheBudget) {
+    FxDoc doc(2560, 2560, 64u * 1024u * 1024u);
+    ASSERT_EQ(es_canvas_resize(doc.e(), 2048, 2048, 0, 0), ES_OK);
+    const std::vector<int> ids = reliefLayers(doc, 8);
+    ASSERT_EQ(es_undo(doc.e()), 1);   // la toile redevient 2560²
+    EXPECT_LE(reliefCount(doc.e(), ids), 5);
+    doc.restart(false);
+    EXPECT_LE(reliefCount(doc.e(), ids), 5);
+}
+
 TEST(ReliefTest, DuplicateMergeAndCanvasOpsCarryTheHeight) {
     FxDoc doc(kW, kH);
     paintLayer(doc, false);

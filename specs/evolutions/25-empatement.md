@@ -28,14 +28,14 @@ L'éclairage est cuit dans les pixels : PNG, JPEG, ORA, PSD, SVG, timelapse, min
 
 ## Mémoire et coût
 
-Une tuile de hauteur fait 64 Kio (16 Mio pour un calque 4096² entièrement couvert). Elles partagent le budget du magasin, donc évinçables et compressées. L'activation est refusée (`ES_ERR_MEMORY`) au-delà de 32 Mio en pire cas : deux calques en 4096², huit en 2048². Une copie de calque au-delà du budget est créée relief désactivé.
+Une tuile de hauteur fait 64 Kio (16 Mio pour un calque 4096² entièrement couvert). Elles partagent le budget du magasin, donc évinçables et compressées. L'activation est refusée (`ES_ERR_MEMORY`) au-delà de 32 Mio en pire cas : deux calques en 4096², huit en 2048². Une copie de calque au-delà du budget est créée relief désactivé. Agrandir la toile est refusé (`ES_ERR_MEMORY`) si les reliefs actifs n’y tiennent plus. Après annuler ou rétablir (toile ou calque revenu), les reliefs du haut de pile en trop sont désactivés, hauteurs gardées. Les hauteurs masquées (relief désactivé, copies) ne comptent pas dans ce plafond.
 
 Sans relief, rien n'est alloué ni calculé. Avec relief : rien pendant le tracé hors le mode final (un voile par tuile touchée, gardé le temps du trait) ; au lever, une relecture bloquante, le dépôt et la recomposition des tuiles touchées. Mesuré sur PC (rendu CPU, toile 2048², trait de 1 700 px, moyenne de 5) : levée de 5 à 14 ms au rayon 12, de 13 à 27 ms au rayon 48, de 36 à 66 ms au rayon 150. À mesurer sur la SM-T510, avec le pic mémoire.
 
 ## Limites
 
 - Transformations, déplacement de sélection et liquéfaction déplacent les pixels sans la hauteur. Les opérations de toile (recadrage, rotation, miroir, taille) la suivent.
-- La frise d'historique montre les calques plats. L'annulation sélective d'un trait est refusée sur un calque en relief.
+- La frise d'historique montre les calques plats. L'annulation sélective d'un trait est refusée sur un calque qui porte des hauteurs, affichées ou non.
 - Le remplissage « toutes les couches » lit les couleurs éclairées.
 - Calques vectoriels, texte, liés ou déformés par transformation affine : pas de relief. Un calque lié à un calque en relief le montre plat.
 - Bascule absente de l'interface iPad (l'API C est là).

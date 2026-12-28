@@ -45,6 +45,41 @@ bool Engine::reliefFits(std::uint32_t ignoredId) const noexcept {
     return count * tilesX_ * tilesY_ * kMaskTileBytes <= kReliefBudgetBytes;
 }
 
+bool Engine::reliefAllowsCanvas(int width, int height) const noexcept {
+    const auto tiles = [](int w, int h) {
+        return static_cast<std::size_t>((w + kSide - 1) / kSide) * static_cast<std::size_t>((h + kSide - 1) / kSide);
+    };
+    std::size_t count = 0;
+    for (const LayerState& l : layers_) count += l.relief ? 1u : 0u;
+    const std::size_t after = tiles(width, height);
+    return after <= static_cast<std::size_t>(tilesX_) * tilesY_ || count * after * kMaskTileBytes <= kReliefBudgetBytes;
+}
+
+bool Engine::clampReliefBudget() noexcept {
+    const std::size_t perLayer = static_cast<std::size_t>(tilesX_) * tilesY_ * kMaskTileBytes;
+    std::size_t used = 0;
+    bool changed = false;
+    for (LayerState& l : layers_) {
+        if (!l.relief) continue;
+        if (used + perLayer > kReliefBudgetBytes) {
+            l.relief = false;   // les hauteurs restent : réactivable quand la place revient
+            changed = true;
+        } else {
+            used += perLayer;
+        }
+    }
+    return changed;
+}
+
+bool Engine::layerHasHeights(std::uint32_t layerId) const {
+    for (int ty = 0; ty < static_cast<int>(tilesY_); ++ty) {
+        for (int tx = 0; tx < static_cast<int>(tilesX_); ++tx) {
+            if (tileStore_->state(heightKey(layerId, tx, ty)) != TileState::Empty) return true;
+        }
+    }
+    return false;
+}
+
 int Engine::setLayerRelief(int id, bool enabled) {
     if (!docOpen_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
