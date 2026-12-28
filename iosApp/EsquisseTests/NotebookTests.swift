@@ -106,6 +106,40 @@ final class NotebookTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: original.path))
     }
 
+    /// Chaîne complète d'un fichier reçu : une insertion refusée par le moteur garde l'original et ne laisse rien.
+    func testFailedInsertionKeepsReceivedFileAndLeavesNoSheet() throws {
+        let documents = root.appendingPathComponent("Documents", isDirectory: true)
+        let original = try makeFile(documents.appendingPathComponent("Inbox"))
+        let repo = NotebookRepository(rootURL: root)
+        let count = repo.listFeuillets().count
+
+        let received = try ReceivedFile(original, documents: documents)
+        // Tampon trop court pour la taille annoncée : l'insertion échoue.
+        let refused = HeadlessSheet.createSheet(in: repo, title: "reçu", image: (64, 64, [0, 0, 0, 255]))
+        received.finish(imported: refused != nil)
+
+        XCTAssertNil(refused)
+        XCTAssertEqual(repo.listFeuillets().count, count)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: original.path))
+
+        let retry = try ReceivedFile(original, documents: documents)
+        let created = HeadlessSheet.createSheet(
+            in: repo, title: "reçu", image: (64, 64, [UInt8](repeating: 255, count: 64 * 64 * 4))
+        )
+        retry.finish(imported: created != nil)
+
+        XCTAssertNotNil(created)
+        XCTAssertEqual(repo.listFeuillets().count, count + 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: original.path))
+    }
+
+    func testOversizedPdfPageIsRefused() {
+        XCTAssertEqual(PdfPages.dpi(widthPt: 595, heightPt: 842), 200)
+        XCTAssertEqual(PdfPages.dpi(widthPt: 221_184, heightPt: 100), 1)
+        XCTAssertNil(PdfPages.dpi(widthPt: 221_185, heightPt: 100))
+        XCTAssertNil(PdfPages.dpi(widthPt: 100, heightPt: 288_000))
+    }
+
     func testAbsurdCanvasSizeFallsBackToDefault() throws {
         let repo = NotebookRepository(rootURL: root)
         let dir = repo.carnetsRootURL.appendingPathComponent("carnet-defaut/feuillet-enorme", isDirectory: true)

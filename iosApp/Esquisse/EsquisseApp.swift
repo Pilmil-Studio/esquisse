@@ -389,6 +389,8 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
         completion(imported)
     }
 
+    /// Nouveau feuillet : l'image y est insérée tout de suite, le résultat rendu est celui de l'insertion (il décide
+    /// du sort du fichier reçu). Ajout au feuillet ouvert (sélecteur de l'appli seulement) : mis en file pour la toile.
     private func importImage(
         title: String,
         image: (width: Int, height: Int, rgba: [UInt8]),
@@ -398,18 +400,12 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
         if !asNewSheet, state.activeFeuillet != nil {
             return importIntoActiveFeuillet(title: title, image: image)
         }
-        guard let created = repo.createFeuillet(
-            title: title, widthPx: image.width, heightPx: image.height, physicalPaper: paper
-        ) else {
+        guard let created = HeadlessSheet.createSheet(in: repo, title: title, image: image, paper: paper) else {
             state.statusMessage = "Import impossible."
             return false
         }
-        pendingImports.append(
-            PendingImport(feuilletId: created.id, width: image.width, height: image.height, rgba: image.rgba)
-        )
         refreshFeuillets()
         openFeuillet(feuilletId: created.id)
-        runPendingImports()
         return true
     }
 

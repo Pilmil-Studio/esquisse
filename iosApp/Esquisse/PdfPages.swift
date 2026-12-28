@@ -25,15 +25,22 @@ enum PdfPages {
     static let importDpi: CGFloat = 200
     static let maxImportSide: CGFloat = 3072
 
+    /// Résolution entière qui tient dans le plafond ; `nil` si la page dépasse le plafond même à 1 dpi.
+    static func dpi(widthPt: CGFloat, heightPt: CGFloat) -> Int? {
+        let longest = max(widthPt, heightPt)
+        guard widthPt > 0, heightPt > 0, longest.isFinite else { return nil }
+        let dpi = min(importDpi, maxImportSide * 72 / longest).rounded(.down)
+        return dpi >= 1 ? Int(dpi) : nil
+    }
+
     static func render(_ document: PDFDocument, pageIndex: Int) -> PdfPageImage? {
         guard let page = document.page(at: pageIndex) else { return nil }
         let box = page.bounds(for: .cropBox)
         let sideways = page.rotation % 180 != 0
         let widthPt = sideways ? box.height : box.width
         let heightPt = sideways ? box.width : box.height
-        guard widthPt > 0, heightPt > 0 else { return nil }
         // Résolution entière d'abord, puis les pixels : les deux restent cohérents avec le format papier.
-        let dpi = max(1, Int(min(importDpi, maxImportSide * 72 / max(widthPt, heightPt)).rounded(.down)))
+        guard let dpi = dpi(widthPt: widthPt, heightPt: heightPt) else { return nil }
         let widthMm = Double(widthPt) * 25.4 / 72
         let heightMm = Double(heightPt) * 25.4 / 72
         let w = max(64, Int((widthMm * Double(dpi) / 25.4).rounded()))
