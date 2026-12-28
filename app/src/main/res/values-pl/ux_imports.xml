@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="text_spacing_label">Odstępy między literami</string>
+    <string name="text_spacing">%1$d %%</string>
+    <string name="brush_choose_import">Importuj</string>
+    <string name="brush_choose_export">Eksportuj</string>
+    <string name="brush_choose_all">Wszystkie</string>
+    <string name="brush_choose_none">Żadne</string>
+    <string name="brush_choose_count">Wybrano %1$d · maks. %2$d</string>
+    <string name="brush_pack_export">Eksportuj pakiet</string>
+    <string name="brush_pack_exported">Pakiet pędzli wyeksportowany</string>
+    <string name="brush_pack_failed">Nie udało się wyeksportować pakietu</string>
+</resources>

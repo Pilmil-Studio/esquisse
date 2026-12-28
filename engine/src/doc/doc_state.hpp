@@ -110,6 +110,7 @@ struct TextLayerMeta {
     std::int32_t align = 0;
     std::string font_id;
     std::string utf8_text;
+    float letter_spacing = 0.0f;   // fraction de font_px (state.bin version 13)
 
     bool operator==(const TextLayerMeta& other) const {
         return x == other.x &&
@@ -119,7 +120,8 @@ struct TextLayerMeta {
                argb == other.argb &&
                align == other.align &&
                font_id == other.font_id &&
-               utf8_text == other.utf8_text;
+               utf8_text == other.utf8_text &&
+               letter_spacing == other.letter_spacing;
     }
     bool operator!=(const TextLayerMeta& other) const { return !(*this == other); }
 };
@@ -316,6 +318,8 @@ inline constexpr std::uint8_t kDocStateVersionWithRasterAffine = 9;
 inline constexpr std::uint8_t kDocStateVersionWithRasterLinks = 10;
 inline constexpr std::uint8_t kDocStateVersionWithFlatIndices = 11;
 inline constexpr std::uint8_t kDocStateVersionWithSheetLinks = 12;
+// Version 13 : espacement des lettres des calques texte, écrite seulement si l'un d'eux en a un.
+inline constexpr std::uint8_t kDocStateVersionWithTextSpacing = 13;
 inline constexpr std::size_t kMaxPersistedWetTiles = 512;
 inline constexpr const char* kStateFileName = "state.bin";
 inline constexpr const char* kStateTmpFileName = "state.tmp";
@@ -329,7 +333,7 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state);
 /// `maxVersion` plafonne les versions acceptées (tests de compatibilité : lecteur antérieur à la version 4).
 /// En version 4+, un arbre invalide est réparé (voir repairLayerTree), jamais refusé.
 DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocState& out,
-                              std::uint8_t maxVersion = kDocStateVersionWithSheetLinks);
+                              std::uint8_t maxVersion = kDocStateVersionWithTextSpacing);
 
 /// Sérialise / désérialise et persiste atomiquement `wet_tiles.bin` (borné à `kMaxPersistedWetTiles`).
 std::vector<std::uint8_t> serializeWetTiles(const std::vector<WetTileEntry>& tiles);

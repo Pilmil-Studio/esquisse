@@ -1512,6 +1512,10 @@ std::vector<std::uint8_t> encodeTextLayer(const TextLayerRecord& in) {
     buf.insert(buf.end(), in.fontId.begin(), in.fontId.end());
     detail::appendU32Le(buf, static_cast<std::uint32_t>(in.utf8Text.size()));
     buf.insert(buf.end(), in.utf8Text.begin(), in.utf8Text.end());
+    // Absent quand il vaut zéro : un journal sans espacement reste identique octet pour octet.
+    if (in.letterSpacing != 0.0f) {
+        detail::appendF32Le(buf, in.letterSpacing);
+    }
     return buf;
 }
 
@@ -1545,6 +1549,11 @@ bool decodeTextLayer(const std::vector<std::uint8_t>& buf, TextLayerRecord& out)
     }
     parsed.utf8Text.resize(textLen);
     if (textLen > 0u && !cursor.readBytes(reinterpret_cast<std::uint8_t*>(parsed.utf8Text.data()), textLen)) {
+        return false;
+    }
+    if (cursor.remaining() == 4u &&
+        (!cursor.readF32Le(parsed.letterSpacing) || !isFiniteF32(parsed.letterSpacing) ||
+         parsed.letterSpacing < kMinLetterSpacing || parsed.letterSpacing > kMaxLetterSpacing)) {
         return false;
     }
     if (cursor.remaining() != 0u) {

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="text_spacing_label">Letterafstand</string>
+    <string name="text_spacing">%1$d %%</string>
+    <string name="brush_choose_import">Importeren</string>
+    <string name="brush_choose_export">Exporteren</string>
+    <string name="brush_choose_all">Alles</string>
+    <string name="brush_choose_none">Geen</string>
+    <string name="brush_choose_count">%1$d geselecteerd · max. %2$d</string>
+    <string name="brush_pack_export">Pakket exporteren</string>
+    <string name="brush_pack_exported">Kwastenpakket geëxporteerd</string>
+    <string name="brush_pack_failed">Pakket exporteren mislukt</string>
+</resources>

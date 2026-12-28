@@ -62,6 +62,16 @@ bool usesExtendedFields(const DocState& state) noexcept {
     });
 }
 
+bool usesTextSpacing(const DocState& state) noexcept {
+    return std::any_of(state.layers.begin(), state.layers.end(), [](const LayerState& l) {
+               return l.has_text && l.text.letter_spacing != 0.0f;
+           }) ||
+           std::any_of(state.undo_history.begin(), state.undo_history.end(), [](const UndoEntryIndex& e) {
+               return std::any_of(e.canvas_text_metas.begin(), e.canvas_text_metas.end(),
+                                  [](const auto& meta) { return meta.second.letter_spacing != 0.0f; });
+           });
+}
+
 // La version 6 n'est écrite que si un calque de réglage porte un champ étendu, si l'historique garde une étape de
 // toile ou si l'état porte la source de clonage ou le compteur d'identifiants : les autres documents restent octet pour octet en version 5 ou antérieure.
 bool needsAdjustFullVersion(const DocState& state) noexcept {
@@ -216,7 +226,9 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
     // plus écrite : elle reste lue, et son plan de masque est migré à l'ouverture (Engine::openDocument). Des
     // instantanés d'historique hérités peuvent subsister dans une version 4.
     std::uint8_t version = kDocStateVersion;
-    if (std::any_of(state.layers.begin(), state.layers.end(), [](const LayerState& layer) {
+    if (usesTextSpacing(state)) {
+        version = kDocStateVersionWithTextSpacing;
+    } else if (std::any_of(state.layers.begin(), state.layers.end(), [](const LayerState& layer) {
             return layer.linked_sheet_layer != 0;
         })) {
         version = kDocStateVersionWithSheetLinks;
@@ -323,6 +335,9 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
                 buf.insert(buf.end(), layer.text.font_id.begin(), layer.text.font_id.end());
                 detail::appendU32Le(buf, static_cast<std::uint32_t>(layer.text.utf8_text.size()));
                 buf.insert(buf.end(), layer.text.utf8_text.begin(), layer.text.utf8_text.end());
+                if (version >= kDocStateVersionWithTextSpacing) {
+                    detail::appendF32Le(buf, layer.text.letter_spacing);
+                }
             }
             if (version >= kDocStateVersionWithVector && layer.has_vector) {
                 vector_io::appendLayerData(buf, layer.vector_data);
@@ -431,6 +446,9 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
                         buf.insert(buf.end(), tm.font_id.begin(), tm.font_id.end());
                         detail::appendU32Le(buf, static_cast<std::uint32_t>(tm.utf8_text.size()));
                         buf.insert(buf.end(), tm.utf8_text.begin(), tm.utf8_text.end());
+                        if (version >= kDocStateVersionWithTextSpacing) {
+                            detail::appendF32Le(buf, tm.letter_spacing);
+                        }
                     }
                 }
             }
@@ -478,7 +496,7 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
     if (!cursor.readU8(version)) {
         return DocStatus::Corrupted;
     }
-    if (version < kDocStateVersionV1 || version > std::min(maxVersion, kDocStateVersionWithSheetLinks)) {
+    if (version < kDocStateVersionV1 || version > std::min(maxVersion, kDocStateVersionWithTextSpacing)) {
         return DocStatus::UnsupportedVersion;
     }
 
@@ -623,6 +641,10 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
                 }
                 layer.text.utf8_text.resize(textLen);
                 if (textLen > 0 && !cursor.readBytes(&layer.text.utf8_text[0], textLen)) {
+                    return DocStatus::Corrupted;
+                }
+                if (version >= kDocStateVersionWithTextSpacing &&
+                    (!cursor.readF32Le(layer.text.letter_spacing) || !std::isfinite(layer.text.letter_spacing))) {
                     return DocStatus::Corrupted;
                 }
             }
@@ -828,6 +850,10 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
                         }
                         tm.utf8_text.resize(textLen);
                         if (textLen > 0 && !cursor.readBytes(&tm.utf8_text[0], textLen)) {
+                            return DocStatus::Corrupted;
+                        }
+                        if (version >= kDocStateVersionWithTextSpacing &&
+                            (!cursor.readF32Le(tm.letter_spacing) || !std::isfinite(tm.letter_spacing))) {
                             return DocStatus::Corrupted;
                         }
                     }

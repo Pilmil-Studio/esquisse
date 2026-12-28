@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="text_spacing_label">Espacement des lettres</string>
+    <string name="text_spacing">%1$d %%</string>
+    <string name="brush_choose_import">Importer</string>
+    <string name="brush_choose_export">Exporter</string>
+    <string name="brush_choose_all">Tout</string>
+    <string name="brush_choose_none">Aucune</string>
+    <string name="brush_choose_count">%1$d sur %2$d possibles</string>
+    <string name="brush_pack_export">Exporter un pack</string>
+    <string name="brush_pack_exported">Pack de brosses exporté</string>
+    <string name="brush_pack_failed">Export du pack impossible</string>
+</resources>

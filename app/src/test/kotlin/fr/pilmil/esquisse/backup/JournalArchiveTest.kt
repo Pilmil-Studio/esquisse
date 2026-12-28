@@ -503,6 +503,14 @@ class JournalArchiveTest {
     }
 
     @Test
+    fun everyShippedFontPassesTheImportCheck() {
+        for (name in listOf("sans", "serif", "mono", "display")) {
+            val check = fr.pilmil.esquisse.prefs.SfntValidator.check(File("src/main/assets/fonts/$name.ttf"))
+            assertTrue(name, check is fr.pilmil.esquisse.prefs.SfntCheck.Valid)
+        }
+    }
+
+    @Test
     fun fontEntryNamesAreStrict() {
         assertTrue(JournalArchiveFormat.isValidEntryName("fonts/sans.ttf"))
         assertTrue(JournalArchiveFormat.isValidEntryName("fonts/user-a-0123.otf"))

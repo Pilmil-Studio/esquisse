@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="text_spacing_label">Міжлітерний інтервал</string>
+    <string name="text_spacing">%1$d %%</string>
+    <string name="brush_choose_import">Імпортувати</string>
+    <string name="brush_choose_export">Експортувати</string>
+    <string name="brush_choose_all">Усі</string>
+    <string name="brush_choose_none">Жодного</string>
+    <string name="brush_choose_count">Вибрано %1$d · макс. %2$d</string>
+    <string name="brush_pack_export">Експортувати пакет</string>
+    <string name="brush_pack_exported">Пакет пензлів експортовано</string>
+    <string name="brush_pack_failed">Не вдалося експортувати пакет</string>
+</resources>

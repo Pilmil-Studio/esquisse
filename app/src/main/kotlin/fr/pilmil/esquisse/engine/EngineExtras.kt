@@ -346,6 +346,8 @@ data class TextLayerInfo(
     val align: Int,
     val fontId: String,
     val text: String,
+    /** Espacement ajouté entre les lettres, en fraction de [fontPx]. */
+    val letterSpacing: Float = 0f,
 )
 
 object TextLayerRules {

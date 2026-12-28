@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="text_spacing_label">Espaciado entre letras</string>
+    <string name="text_spacing">%1$d %%</string>
+    <string name="brush_choose_import">Importar</string>
+    <string name="brush_choose_export">Exportar</string>
+    <string name="brush_choose_all">Todos</string>
+    <string name="brush_choose_none">Ninguno</string>
+    <string name="brush_choose_count">%1$d seleccionados · máx. %2$d</string>
+    <string name="brush_pack_export">Exportar paquete</string>
+    <string name="brush_pack_exported">Paquete de pinceles exportado</string>
+    <string name="brush_pack_failed">No se pudo exportar el paquete</string>
+</resources>

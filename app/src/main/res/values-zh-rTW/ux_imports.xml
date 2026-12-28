@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="text_spacing_label">字距</string>
+    <string name="text_spacing">%1$d %%</string>
+    <string name="brush_choose_import">匯入</string>
+    <string name="brush_choose_export">匯出</string>
+    <string name="brush_choose_all">全選</string>
+    <string name="brush_choose_none">全不選</string>
+    <string name="brush_choose_count">已選 %1$d · 最多 %2$d</string>
+    <string name="brush_pack_export">匯出筆刷包</string>
+    <string name="brush_pack_exported">筆刷包已匯出</string>
+    <string name="brush_pack_failed">無法匯出筆刷包</string>
+</resources>

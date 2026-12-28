@@ -22,6 +22,7 @@ bool rasterizeUtf8Text(
     int align,
     float angleDeg,
     int canvasW, int canvasH,
-    RasterizedText& out);
+    RasterizedText& out,
+    float letterSpacingPx = 0.0f);
 
 }  // namespace esquisse

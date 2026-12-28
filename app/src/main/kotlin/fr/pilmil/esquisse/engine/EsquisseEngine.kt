@@ -970,13 +970,13 @@ class EsquisseEngine(
 
     /** Texte d'un calque texte ; `null` si [id] n'en est pas un. */
     fun textLayerGet(id: Int): TextLayerInfo? {
-        val f = FloatArray(4)
+        val f = FloatArray(5)
         val n = IntArray(2)
         val font = ByteArray(EngineExtras.TEXT_FONT_ID_BYTES)
         val text = ByteArray(EngineExtras.TEXT_UTF8_BYTES)
         val rc = callInt { nativeTextLayerGet(it, id, f, n, font, text) }
         if (rc != EsquisseConstants.ES_OK) return null
-        return TextLayerInfo(f[0], f[1], f[2], f[3], n[0], n[1], cString(font), cString(text))
+        return TextLayerInfo(f[0], f[1], f[2], f[3], n[0], n[1], cString(font), cString(text), f[4])
     }
 
     // ---- Authenticité hors ligne (Lot P2A) ----
@@ -1135,7 +1135,7 @@ class EsquisseEngine(
         )
     }
 
-    private fun textFloats(i: TextLayerInfo) = floatArrayOf(i.x, i.y, i.fontPx, i.angleDeg)
+    private fun textFloats(i: TextLayerInfo) = floatArrayOf(i.x, i.y, i.fontPx, i.angleDeg, i.letterSpacing)
     private fun textInts(i: TextLayerInfo) = intArrayOf(i.argb, i.align)
 
     private fun cString(bytes: ByteArray): String {

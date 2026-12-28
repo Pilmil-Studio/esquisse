@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="text_spacing_label">字間</string>
+    <string name="text_spacing">%1$d %%</string>
+    <string name="brush_choose_import">読み込む</string>
+    <string name="brush_choose_export">書き出す</string>
+    <string name="brush_choose_all">すべて</string>
+    <string name="brush_choose_none">解除</string>
+    <string name="brush_choose_count">%1$d 件選択 · 最大 %2$d</string>
+    <string name="brush_pack_export">パックを書き出す</string>
+    <string name="brush_pack_exported">ブラシパックを書き出しました</string>
+    <string name="brush_pack_failed">パックを書き出せませんでした</string>
+</resources>
