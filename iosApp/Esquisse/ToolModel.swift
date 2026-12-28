@@ -2,7 +2,7 @@ import EsquisseEngine
 import UIKit
 
 enum CanvasTool: String, CaseIterable, Identifiable {
-    case pipette, fill, selection, symmetry, brush, layers, text, variants, document
+    case pipette, fill, selection, symmetry, brush, layers, text, vector, animation, variants, document
     var id: String { rawValue }
     var title: String { L("tool.\(rawValue)") }
 }
@@ -36,12 +36,26 @@ final class ToolModel: ObservableObject {
     @Published var textDraft = TextLayer()
     @Published private(set) var textLayers: [TextLayer] = []
     @Published private(set) var historyCount = 0
+    @Published private(set) var animation = AnimationSettings()
+    @Published private(set) var frames: [LayerNode] = []
+    @Published private(set) var currentFrame: Int32 = -1
+    @Published var onionPrevious = true { didSet { syncAnimation() } }
+    @Published var onionNext = true { didSet { syncAnimation() } }
+    /// Faux : un geste trace ; vrai : il choisit et déplace un tracé.
+    @Published var vectorMoving = false
+    @Published var vectorWidth: Float = 8
+    @Published var vectorClosed = false
+    @Published var vectorFilled = false
+    @Published private(set) var vectorLayer: Int32?
+    @Published private(set) var selectedPath: Int32?
 
     /// Couleur prélevée : l'hôte la donne à la brosse.
     var onColorPicked: ((UInt32) -> Void)?
     var onBrushPicked: ((Int32) -> Void)?
     var onPaperChanged: ((PaperSettings) -> Void)?
     var onMessage: ((String) -> Void)?
+    var onAnimationChanged: ((AnimationSettings) -> Void)?
+    var onShare: ((URL) -> Void)?
 
     private weak var view: MetalCanvasView?
     private var path: [(canvas: CGPoint, view: CGPoint)] = []
@@ -71,9 +85,10 @@ final class ToolModel: ObservableObject {
         }
     }
 
-    /// Réglages de la feuille ouverte, appliqués à la prochaine ouverture du moteur.
-    func loadPaper(_ paper: PaperSettings) {
-        self.paper = paper
+    /// Réglages du feuillet ouvert, appliqués à la prochaine ouverture du moteur.
+    func loadSheet(meta: [String: Any]) {
+        paper = PaperSettings(meta: meta)
+        animation = AnimationSettings(meta: meta)
     }
 
     private func engineReady(_ engine: OpaquePointer) {
@@ -81,6 +96,10 @@ final class ToolModel: ObservableObject {
         hasSelection = false
         paintingMask = false
         selectedNodes = []
+        frames = []
+        currentFrame = -1
+        vectorLayer = nil
+        selectedPath = nil
         _ = EngineTools.applyPaper(engine, paper)
         if let size = view?.documentSize {
             _ = EngineTools.setSymmetry(engine, symmetry, canvasWidth: size.width, canvasHeight: size.height)
@@ -94,6 +113,8 @@ final class ToolModel: ObservableObject {
         path = []
         view?.showToolPath([], closed: false)
         let next = newTool == tool ? nil : newTool
+        if tool == .animation, next != .animation { closeAnimation() }
+        selectedPath = nil
         if paintingMask, next != .layers { setPaintingMask(false) }
         // La sélection reste utile au panneau des calques (masque depuis la sélection).
         if hasSelection, next != .selection, next != .layers { clearSelection() }
@@ -104,6 +125,8 @@ final class ToolModel: ObservableObject {
         case .text: reloadTexts()
         case .variants: reloadHistory()
         case .brush: brushId = view?.currentBrush.id ?? 0
+        case .vector: reloadVector()
+        case .animation: openAnimation()
         default: break
         }
     }
@@ -111,7 +134,7 @@ final class ToolModel: ObservableObject {
     private func installHandler() {
         // Peindre un masque se fait à la brosse : le panneau des calques laisse dessiner.
         switch tool {
-        case .pipette, .fill, .selection, .text:
+        case .pipette, .fill, .selection, .text, .vector:
             view?.toolHandler = { [weak self] touch in self?.handle(touch) }
         default:
             view?.toolHandler = nil
@@ -132,6 +155,8 @@ final class ToolModel: ObservableObject {
             trackSelection(touch)
         case .text:
             if touch.phase == .ended { textDraft.origin = touch.canvas }
+        case .vector:
+            trackVector(touch)
         default:
             break
         }
@@ -432,5 +457,258 @@ final class ToolModel: ObservableObject {
     /// Écrit dans `dir` le document tel qu'à l'étape `step`.
     func fork(step: Int, into dir: URL) -> Bool {
         view?.query { EngineTools.fork($0, step: step, into: dir) } ?? false
+    }
+
+    // MARK: - Animation
+
+    private func openAnimation() {
+        refreshFrames()
+        guard !frames.isEmpty else { return }
+        let active = view?.activeLayer ?? -1
+        let all = view?.query { EngineTools.nodes($0) } ?? []
+        currentFrame = frames.first { EngineTools.drawingLayer(all, frame: $0.id, active: active) == active }?.id
+            ?? frames[0].id
+        setAnimation { $0.active = true }
+        syncAnimation()
+    }
+
+    private func closeAnimation() {
+        let background = animation.backgroundId
+        view?.perform {
+            _ = EngineTools.setAnimation($0, frame: -1, previous: -1, next: -1, background: background, enabled: false)
+        }
+        setAnimation { $0.active = false }
+    }
+
+    private func refreshFrames() {
+        let all = view?.query { EngineTools.nodes($0) } ?? []
+        if animation.backgroundId >= 0, !all.contains(where: { $0.id == animation.backgroundId }) {
+            animation.backgroundId = -1
+        }
+        frames = EngineTools.frames(all, background: animation.backgroundId)
+        if !frames.contains(where: { $0.id == currentFrame }) {
+            currentFrame = frames.first?.id ?? -1
+        }
+    }
+
+    func setAnimation(_ change: (inout AnimationSettings) -> Void) {
+        var next = animation
+        change(&next)
+        next.fps = min(AnimationSettings.fpsRange.upperBound, max(AnimationSettings.fpsRange.lowerBound, next.fps))
+        guard next != animation else { return }
+        animation = next
+        onAnimationChanged?(next)
+    }
+
+    private func syncAnimation() {
+        guard tool == .animation, let index = frames.firstIndex(where: { $0.id == currentFrame }) else { return }
+        let frame = currentFrame
+        let previous = onionPrevious && index > 0 ? frames[index - 1].id : -1
+        let next = onionNext && index + 1 < frames.count ? frames[index + 1].id : -1
+        let background = animation.backgroundId
+        let all = view?.query { EngineTools.nodes($0) } ?? []
+        if let layer = EngineTools.drawingLayer(all, frame: frame, active: view?.activeLayer ?? -1) {
+            view?.adoptActiveLayer(layer)
+        }
+        view?.perform {
+            _ = EngineTools.setAnimation(
+                $0, frame: frame, previous: previous, next: next, background: background, enabled: true
+            )
+        }
+    }
+
+    func selectFrame(_ id: Int32) {
+        currentFrame = id
+        syncAnimation()
+    }
+
+    /// La première image devient un fond vu sous toutes les autres.
+    func setSharedBackground(_ shared: Bool) {
+        refreshFrames()
+        let first = frames.first?.id
+        setAnimation { $0.backgroundId = shared && frames.count >= 2 ? first ?? -1 : -1 }
+        refreshFrames()
+        syncAnimation()
+    }
+
+    private func frameCommand(_ command: (OpaquePointer) -> Int32) {
+        let id = view?.perform(command) ?? -1
+        if id < 0 {
+            onMessage?(L("error.layer"))
+            return
+        }
+        refreshFrames()
+        if frames.contains(where: { $0.id == id }) { currentFrame = id }
+        syncAnimation()
+    }
+
+    func addFrame() { frameCommand { es_layer_add($0, es_layer_count($0)) } }
+
+    func duplicateFrame() {
+        let id = currentFrame
+        frameCommand { es_layer_duplicate($0, id) }
+    }
+
+    func deleteFrame() {
+        guard frames.count > 1, let node = frames.first(where: { $0.id == currentFrame }) else { return }
+        frameCommand { node.isGroup ? es_group_remove($0, node.id) : es_layer_remove($0, node.id) }
+    }
+
+    func setHold(_ ticks: Int) {
+        let id = currentFrame
+        setAnimation { $0.holds[id] = ticks <= 1 ? nil : min(AnimationSettings.maxHold, ticks) }
+    }
+
+    func frameImages(maxSide: Int = 384) -> [(image: CGImage, hold: Int)] {
+        let background = animation.backgroundId
+        return frames.compactMap { frame in
+            let image = view?.query {
+                EngineTools.frameImage($0, frame: frame.id, background: background, maxSide: maxSide)
+            } ?? nil
+            return image.map { ($0, animation.hold(frame.id)) }
+        }
+    }
+
+    func exportGif() {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("animation.gif")
+        let ids = frames.map(\.id)
+        let settings = animation
+        if view?.query({ EngineTools.exportGif($0, to: url.path, frames: ids, settings: settings) }) == true {
+            onShare?(url)
+        } else {
+            onMessage?(L("error.gif"))
+        }
+    }
+
+    // MARK: - Vectoriel
+
+    private func reloadVector() {
+        let active = view?.activeLayer ?? -1
+        let isVector = view?.query { EngineTools.isVectorLayer($0, id: active) } ?? false
+        vectorLayer = isVector ? active : nil
+        selectedPath = nil
+        view?.showToolPath([], closed: false)
+    }
+
+    func addVectorLayer() {
+        let id = view?.perform { es_vector_layer_add($0, 0, -1) } ?? -1
+        guard id > 0 else {
+            onMessage?(L("error.layer"))
+            return
+        }
+        view?.adoptActiveLayer(id)
+        reloadVector()
+    }
+
+    private func trackVector(_ touch: ToolTouch) {
+        guard let view else { return }
+        if vectorLayer != view.activeLayer { reloadVector() }
+        guard let layer = vectorLayer else {
+            if touch.phase == .ended { onMessage?(L("vector.needLayer")) }
+            return
+        }
+        switch touch.phase {
+        case .began:
+            path = [(touch.canvas, touch.view)]
+            if vectorMoving {
+                let hit = view.query {
+                    es_vector_path_hit($0, layer, Float(touch.canvas.x), Float(touch.canvas.y), 24)
+                } ?? -1
+                selectedPath = hit >= 0 ? hit : nil
+                showSelectedPath()
+            }
+        case .moved:
+            path.append((touch.canvas, touch.view))
+            if !vectorMoving { view.showToolPath(path.map(\.view), closed: false) }
+        case .cancelled:
+            path = []
+            view.showToolPath([], closed: false)
+        case .ended:
+            path.append((touch.canvas, touch.view))
+            if vectorMoving {
+                moveSelectedPath(from: path[0].canvas, to: touch.canvas)
+            } else {
+                addPath(layer: layer, points: path.map(\.canvas))
+                view.showToolPath([], closed: false)
+            }
+            path = []
+        }
+    }
+
+    private func addPath(layer: Int32, points: [CGPoint]) {
+        guard let argb = view?.currentBrush.argb else { return }
+        let vector = VectorPath(
+            strokeArgb: argb,
+            fillArgb: vectorFilled ? argb : 0,
+            width: vectorWidth,
+            closed: vectorClosed || vectorFilled,
+            nodes: EngineTools.simplify(points, tolerance: 2)
+        )
+        guard vector.nodes.count >= 2 else { return }
+        if view?.perform({ EngineTools.addPath($0, layer: layer, vector) }) != true {
+            onMessage?(L("error.layer"))
+        }
+    }
+
+    private func showSelectedPath() {
+        guard let view, let layer = vectorLayer, let index = selectedPath,
+              let vector = view.query({ EngineTools.path($0, layer: layer, index: index) }) ?? nil else {
+            view?.showToolPath([], closed: false)
+            return
+        }
+        view.showToolPath(vector.nodes.map { view.viewPoint($0) }, closed: vector.closed)
+    }
+
+    private func moveSelectedPath(from start: CGPoint, to end: CGPoint) {
+        guard let layer = vectorLayer, let index = selectedPath, start != end else { return }
+        view?.perform {
+            _ = es_vector_path_translate($0, layer, index, Float(end.x - start.x), Float(end.y - start.y))
+        }
+        showSelectedPath()
+    }
+
+    /// Applique la couleur de la brosse et l'épaisseur au tracé choisi.
+    func restyleSelectedPath() {
+        guard let view, let layer = vectorLayer, let index = selectedPath else { return }
+        let argb = view.currentBrush.argb
+        let width = vectorWidth
+        if view.perform({ EngineTools.restylePath($0, layer: layer, index: index, argb: argb, width: width) }) != true {
+            onMessage?(L("error.layer"))
+        }
+        showSelectedPath()
+    }
+
+    func removeSelectedPath() {
+        guard let layer = vectorLayer, let index = selectedPath else { return }
+        view?.perform { _ = es_vector_path_remove($0, layer, index) }
+        selectedPath = nil
+        showSelectedPath()
+    }
+
+    func rasterizeVectorLayer() {
+        guard let layer = vectorLayer else { return }
+        view?.perform { _ = es_vector_layer_rasterize($0, layer) }
+        reloadVector()
+    }
+
+    func exportSvg() {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("esquisse.svg")
+        if view?.query({ EngineTools.exportSvg($0, to: url.path) }) == true {
+            onShare?(url)
+        } else {
+            onMessage?(L("error.svg"))
+        }
+    }
+
+    func importSvg(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let id = view?.perform { engine in url.path.withCString { es_import_svg_layer(engine, $0) } } ?? -1
+        if id > 0 {
+            view?.adoptActiveLayer(id)
+        } else {
+            onMessage?(L("error.svg"))
+        }
+        reloadVector()
     }
 }

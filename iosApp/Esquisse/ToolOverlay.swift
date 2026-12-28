@@ -124,6 +124,8 @@ private struct ToolPanel: View {
         case .brush: BrushPanel(tools: tools)
         case .layers: LayersPanel(tools: tools)
         case .text: TextPanel(tools: tools)
+        case .vector: VectorPanel(tools: tools)
+        case .animation: AnimationPanel(tools: tools)
         case .variants: VariantsPanel(tools: tools, coordinator: coordinator)
         case .document: DocumentPanel(tools: tools)
         }

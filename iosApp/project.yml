@@ -156,6 +156,8 @@ targets:
         group: Tests
       - path: Esquisse/EngineTools.swift
         group: Tests
+      - path: Esquisse/AnimationVectorTools.swift
+        group: Tests
       - path: Esquisse/CarnetVault.swift
         group: Tests
       - path: EsquisseTests

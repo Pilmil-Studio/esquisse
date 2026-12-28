@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct LayersPanel: View {
     @ObservedObject var tools: ToolModel
@@ -360,5 +361,133 @@ struct CarnetsView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
+    }
+}
+
+struct AnimationPanel: View {
+    @ObservedObject var tools: ToolModel
+    /// Non vide : lecture en cours, une entrée par pulsation.
+    @State private var playback: [CGImage] = []
+    @State private var tick = 0
+
+    var body: some View {
+        if !playback.isEmpty {
+            Image(decorative: playback[tick % playback.count], scale: 1)
+                .resizable()
+                .scaledToFit()
+                .frame(maxHeight: 260)
+                .frame(maxWidth: .infinity)
+                .overlay(Rectangle().stroke(Ink.border, lineWidth: 1))
+                .task(id: tools.animation.fps) {
+                    while !Task.isCancelled {
+                        try? await Task.sleep(nanoseconds: 1_000_000_000 / UInt64(tools.animation.fps))
+                        tick += 1
+                    }
+                }
+        }
+        ChoiceRow(
+            values: tools.frames.map(\.id),
+            selection: tools.currentFrame,
+            title: { id in "\((tools.frames.firstIndex { $0.id == id } ?? 0) + 1)" },
+            pick: { tools.selectFrame($0) }
+        )
+        ValueSlider(
+            title: L("animation.hold"),
+            value: Binding(
+                get: { Float(tools.animation.hold(tools.currentFrame)) },
+                set: { tools.setHold(Int($0.rounded())) }
+            ),
+            range: 1...24,
+            display: "\(tools.animation.hold(tools.currentFrame))"
+        )
+        ValueSlider(
+            title: L("animation.fps"),
+            value: Binding(
+                get: { Float(tools.animation.fps) },
+                set: { value in tools.setAnimation { $0.fps = Int(value.rounded()) } }
+            ),
+            range: 4...24,
+            display: "\(tools.animation.fps)"
+        )
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Button(L(playback.isEmpty ? "animation.play" : "animation.stop")) { togglePlayback() }
+                    .buttonStyle(FlatButtonStyle(active: !playback.isEmpty))
+                Button(L("action.add")) { stop(); tools.addFrame() }
+                Button(L("animation.duplicate")) { stop(); tools.duplicateFrame() }
+                Button(L("action.delete")) { stop(); tools.deleteFrame() }.disabled(tools.frames.count < 2)
+                Button(L("animation.onionPrevious")) { tools.onionPrevious.toggle() }
+                    .buttonStyle(FlatButtonStyle(active: tools.onionPrevious))
+                Button(L("animation.onionNext")) { tools.onionNext.toggle() }
+                    .buttonStyle(FlatButtonStyle(active: tools.onionNext))
+                Button(L("animation.background")) {
+                    stop()
+                    tools.setSharedBackground(tools.animation.backgroundId < 0)
+                }
+                .buttonStyle(FlatButtonStyle(active: tools.animation.backgroundId >= 0))
+                Button("GIF") { tools.exportGif() }
+            }
+            .buttonStyle(FlatButtonStyle())
+            .padding(1)
+        }
+    }
+
+    private func stop() {
+        playback = []
+        tick = 0
+    }
+
+    private func togglePlayback() {
+        if playback.isEmpty {
+            tick = 0
+            playback = tools.frameImages().flatMap { Array(repeating: $0.image, count: $0.hold) }
+        } else {
+            stop()
+        }
+    }
+}
+
+struct VectorPanel: View {
+    @ObservedObject var tools: ToolModel
+    @State private var importing = false
+
+    var body: some View {
+        if tools.vectorLayer == nil {
+            Text(L("vector.needLayer"))
+        } else {
+            ChoiceRow(
+                values: [false, true],
+                selection: tools.vectorMoving,
+                title: { L($0 ? "vector.move" : "vector.draw") },
+                pick: { tools.vectorMoving = $0 }
+            )
+            ValueSlider(
+                title: L("vector.width"),
+                value: $tools.vectorWidth,
+                range: 1...96,
+                display: "\(Int(tools.vectorWidth)) px"
+            )
+        }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Button(L("vector.newLayer")) { tools.addVectorLayer() }
+                if tools.vectorLayer != nil {
+                    Button(L("vector.closed")) { tools.vectorClosed.toggle() }
+                        .buttonStyle(FlatButtonStyle(active: tools.vectorClosed))
+                    Button(L("vector.filled")) { tools.vectorFilled.toggle() }
+                        .buttonStyle(FlatButtonStyle(active: tools.vectorFilled))
+                    Button(L("vector.restyle")) { tools.restyleSelectedPath() }.disabled(tools.selectedPath == nil)
+                    Button(L("action.delete")) { tools.removeSelectedPath() }.disabled(tools.selectedPath == nil)
+                    Button(L("vector.rasterize")) { tools.rasterizeVectorLayer() }
+                }
+                Button(L("vector.importSvg")) { importing = true }
+                Button(L("vector.exportSvg")) { tools.exportSvg() }
+            }
+            .buttonStyle(FlatButtonStyle())
+            .padding(1)
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.svg]) { result in
+            if case .success(let url) = result { tools.importSvg(url) }
+        }
     }
 }

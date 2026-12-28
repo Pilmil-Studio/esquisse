@@ -149,7 +149,8 @@ enum EngineTools {
                     alphaLock: info.alpha_lock != 0,
                     clip: info.clip != 0,
                     hasMask: info.has_mask != 0,
-                    maskEnabled: info.mask_enabled != 0
+                    maskEnabled: info.mask_enabled != 0,
+                    isVector: info.kind == 3
                 )
             )
         }
@@ -322,6 +323,7 @@ struct LayerNode: Identifiable, Equatable {
     var clip: Bool
     var hasMask: Bool
     var maskEnabled: Bool
+    var isVector = false
 }
 
 struct TextLayer: Identifiable, Equatable {

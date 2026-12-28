@@ -623,6 +623,18 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
         toolPathLayer.path = path.cgPath
     }
 
+    /// Point de vue correspondant à un point de toile.
+    func viewPoint(_ canvas: CGPoint) -> CGPoint {
+        syncMatrices()
+        let m = viewCanvasToScreen
+        let x = Float(canvas.x)
+        let y = Float(canvas.y)
+        return CGPoint(
+            x: CGFloat(m[0] * x + m[1] * y + m[2]) / contentScaleFactor,
+            y: CGFloat(m[3] * x + m[4] * y + m[5]) / contentScaleFactor
+        )
+    }
+
     private func sendTool(_ phase: ToolTouch.Phase, _ touch: UITouch) {
         let pixel = touchPixelLocation(touch)
         let canvas = viewTransform.screenToCanvas(sx: pixel.x, sy: pixel.y)

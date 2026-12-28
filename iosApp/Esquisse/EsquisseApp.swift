@@ -53,7 +53,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
         refreshFeuillets()
         if let first = state.feuillets.first {
             state.activeFeuillet = first
-            loadPaper(feuilletId: first.id)
+            loadSheet(feuilletId: first.id)
         }
         wireTools()
     }
@@ -83,13 +83,20 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
             guard let self, let active = self.state.activeFeuillet else { return }
             self.repo.setMetaValues(feuilletId: active.id, paper.metaValues)
         }
+        tools.onAnimationChanged = { [weak self] settings in
+            guard let self, let active = self.state.activeFeuillet else { return }
+            self.repo.setMetaValues(feuilletId: active.id, settings.metaValues)
+        }
+        tools.onShare = { url in
+            PlatformIos.presentShareSheet(url: url)
+        }
         tools.onMessage = { [weak self] message in
             self?.state.statusMessage = message
         }
     }
 
-    private func loadPaper(feuilletId: String) {
-        tools.loadPaper(PaperSettings(meta: repo.metaValues(feuilletId: feuilletId)))
+    private func loadSheet(feuilletId: String) {
+        tools.loadSheet(meta: repo.metaValues(feuilletId: feuilletId))
     }
 
     // MARK: - Carnets
@@ -316,7 +323,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
             dirPath: meta.dirURL.path
         )
         state.activeFeuillet = item
-        loadPaper(feuilletId: meta.id)
+        loadSheet(feuilletId: meta.id)
         canvasView?.openDocument(dir: meta.dirURL.path, widthPx: meta.widthPx, heightPx: meta.heightPx)
     }
 
