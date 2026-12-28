@@ -1215,6 +1215,19 @@ int es_vector_path_translate(es_engine* e, int layer_id, int path_index, float d
     return guardCall(e, [=](esquisse::Engine& eng) { return eng.vectorPathTranslate(layer_id, path_index, dx, dy); });
 }
 
+int es_vector_erase_intersection(es_engine* e, int layer_id, float cx, float cy, float tolerance_px) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.vectorEraseIntersection(layer_id, cx, cy, tolerance_px);
+    });
+}
+
+int es_shading_pass(es_engine* e, int source_layer_id, float light_dir_x, float light_dir_y, int distance_px,
+                    uint32_t argb) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.shadingPass(source_layer_id, light_dir_x, light_dir_y, distance_px, argb);
+    });
+}
+
 int es_vector_layer_rasterize(es_engine* e, int layer_id) {
     return guardCall(e, [=](esquisse::Engine& eng) { return eng.vectorLayerRasterize(layer_id); });
 }

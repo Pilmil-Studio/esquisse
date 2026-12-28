@@ -1061,6 +1061,10 @@ void HistoryPreviewCache::rebuildStrokeIndex() {
             case LayerOpKind::MaskInvert:
             case LayerOpKind::MaskEnable:
                 break;
+            case LayerOpKind::ShadePass:   // lit l'encrage et crée le calque d'ombre
+                raise(op.layerId, step);
+                raise(op.newLayerId, step);
+                break;
             case LayerOpKind::MaskRemove:
                 if (op.maskFlag) raise(op.layerId, step);   // appliqué aux pixels
                 break;

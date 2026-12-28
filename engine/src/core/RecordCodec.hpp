@@ -144,6 +144,7 @@ struct StrokeBeginPayload {
     bool hasWetSamplePos = false;
     float smudgeStrength = 0.6f;
     std::uint8_t inputSourceFlags = 0; // v9 : source et intégrité de l'entrée, sans effet sur les pixels
+    bool vectorCut = false;            // gomme sur calque vectoriel : couper au lieu de supprimer les chemins
 };
 
 enum class LayerOpKind : std::uint8_t {
@@ -172,7 +173,8 @@ enum class LayerOpKind : std::uint8_t {
     DetachRasterLink = 22,
     RecolorFlat = 23,
     AddSheetRasterLink = 24,
-    DetachSheetRasterLink = 25
+    DetachSheetRasterLink = 25,
+    ShadePass = 26   // layerId = encrage, newLayerId = calque d'ombre créé au-dessus
 };
 
 struct LayerOpPayload {
@@ -197,6 +199,10 @@ struct LayerOpPayload {
     std::vector<std::uint32_t> ids;      // GroupWrap : nœuds rangés dans le groupe ; Duplicate : nouveaux ids
     std::uint8_t maskMode = 0;           // MaskAdd : ES_MASK_*
     bool maskFlag = false;               // MaskRemove : appliquer ; MaskEnable : activé
+    std::int32_t shadeStepX = 0;         // ShadePass : pas unitaire vers la lumière (Q16)
+    std::int32_t shadeStepY = 0;
+    std::uint32_t shadeDistance = 0;     // portée en pixels
+    std::uint32_t shadeArgb = 0;
 };
 
 struct FillPayload {
@@ -410,6 +416,7 @@ struct VectorOpRecord {
     float dy = 0.0f;
     VectorPath path{};
     VectorLayerData layerData{};
+    std::vector<VectorPath> pieces{};   // op 8 : morceaux qui remplacent le chemin pathIndex
 };
 
 std::vector<std::uint8_t> encodeNamedSelection(const SelectionDesc& selection);

@@ -286,6 +286,8 @@ public:
     int vectorPathRemove(int layerId, int pathIndex);
     int vectorPathTranslate(int layerId, int pathIndex, float dx, float dy);
     int vectorLayerRasterize(int layerId);
+    int vectorEraseIntersection(int layerId, float cx, float cy, float tolerancePx);
+    int shadingPass(int sourceId, float lightDirX, float lightDirY, int distancePx, std::uint32_t argb);
     int exportSvg(const char* path, int flags);
     int importSvgLayer(const char* path);
     static int importSvgDocument(const char* srcPath, const char* destDir, int canvasMaxSide);
@@ -1043,7 +1045,9 @@ private:
     void applyVectorStroke(std::uint32_t layerId, const std::vector<BrushSample>& samples,
                            int preset, const BrushParams& params, std::uint32_t color,
                            float opacity, const SymmetryOptions& sym,
-                           bool recordUndo, bool updateBackend);
+                           bool vectorCut, bool recordUndo, bool updateBackend);
+    bool cutsVectorPaths(std::uint32_t layerId, int brush, bool mask) const noexcept;
+    int applyShadePass(const LayerOpPayload& op, bool updateBackend);
     void rasterizeTextLayerToTiles(std::uint32_t layerId, const TextLayerMeta& meta, UndoEntry* undoEntry);
     void clearLayerPixelTiles(std::uint32_t layerId, UndoEntry* undoEntry);
     void applyAdjustLayerToTileRange(const LayerState& adjLayer, int tx, int ty, std::size_t pStart, std::size_t pEnd,
