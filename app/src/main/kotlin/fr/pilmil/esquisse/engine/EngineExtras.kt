@@ -259,6 +259,8 @@ data class BrushDynamics(
     val liftTaper: Float = 0f,
     /** Mélange pigmentaire spectral avec la peinture du dessous. */
     val spectralMix: Boolean = false,
+    /** Brosse sèche : les passages lents s'accumulent sur le grain. */
+    val dryAccumulation: Boolean = false,
 ) {
     /** Vrai quand le moteur recevrait exactement ce que donne un trait sans dynamique. */
     val isNeutral: Boolean get() = this == NEUTRAL
@@ -274,7 +276,7 @@ data class BrushDynamics(
         dualGrain, dualGrainScale, liftTaper,
     )
 
-    fun ints(): IntArray = intArrayOf(grainAnchor, dualTipShape, bitmapTipId, if (spectralMix) 1 else 0)
+    fun ints(): IntArray = intArrayOf(grainAnchor, dualTipShape, bitmapTipId, if (spectralMix) 1 else 0, if (dryAccumulation) 1 else 0)
 
     companion object {
         val NEUTRAL = BrushDynamics()

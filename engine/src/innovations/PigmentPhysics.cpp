@@ -51,6 +51,10 @@ float ActivePaper::capillaryBleed(float ink, float grain, float fiberBias) {
     return clamp01(base * (1.0f + clamp01(fiberBias) * 0.45f * valley));
 }
 
+float DryAccumulation::dwellFactor(std::uint32_t dwellMs) noexcept {
+    return clamp01(0.35f + static_cast<float>(std::min<std::uint32_t>(dwellMs, 800u)) / 800.0f * 0.65f);
+}
+
 std::uint8_t DryAccumulation::applyPass(std::uint8_t currentAlpha, float coverage,
                                         std::uint32_t dwellMs, float grain, bool scratchMode) {
     float cur = static_cast<float>(currentAlpha) / 255.0f;
@@ -61,8 +65,7 @@ std::uint8_t DryAccumulation::applyPass(std::uint8_t currentAlpha, float coverag
         float remove = cov * (0.35f + 0.65f * g);
         return static_cast<std::uint8_t>(std::lround(clamp01(cur * (1.0f - remove)) * 255.0f));
     }
-    float dwellFactor = clamp01(0.35f + static_cast<float>(std::min<std::uint32_t>(dwellMs, 800u)) / 800.0f * 0.65f);
-    float deposit = cov * dwellFactor * (0.4f + 0.6f * g);
+    float deposit = cov * dwellFactor(dwellMs) * (0.4f + 0.6f * g);
     float next = clamp01(cur + (1.0f - cur) * deposit);
     return static_cast<std::uint8_t>(std::lround(next * 255.0f));
 }

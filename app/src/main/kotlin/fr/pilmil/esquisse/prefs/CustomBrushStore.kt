@@ -291,6 +291,7 @@ class CustomBrushStore(private val file: File) {
             if (d.pressureGamma != n.pressureGamma) out["gammaPression"] = d.pressureGamma
             if (d.liftTaper != n.liftTaper) out["leveePointe"] = d.liftTaper
             if (d.spectralMix) out["melangeSpectral"] = true
+            if (d.dryAccumulation) out["brosseSeche"] = true
             if (includeTip && d.bitmapTipId >= 0) out["pointeBitmap"] = d.bitmapTipId
             return out
         }
@@ -343,6 +344,7 @@ class CustomBrushStore(private val file: File) {
                 dualGrainScale = grainScale.value ?: n.dualGrainScale,
                 liftTaper = lift.value ?: n.liftTaper,
                 spectralMix = map["melangeSpectral"] == true,
+                dryAccumulation = map["brosseSeche"] == true,
             )
         }
 

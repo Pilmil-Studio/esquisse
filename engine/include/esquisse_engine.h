@@ -162,6 +162,7 @@ typedef struct {
     /* Réglages suivants : lus seulement si struct_size les couvre tous. Zéro = inactif. */
     float lift_taper;           /* 0..1, finition de pointe à la levée */
     int   spectral_mix;         /* 1 = mélange pigmentaire spectral à la fusion */
+    int   dry_accumulation;     /* 1 = brosse sèche : les passages s'accumulent sur le grain */
 } es_brush_dynamics;
 
 /* --- Trait -------------------------------------------------------------------------------------- */

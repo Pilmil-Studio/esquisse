@@ -280,7 +280,7 @@ Une case n'est cochée que si la fonction est utilisable dans l'appli. Les modul
 - [x] **7. Menu radial.** Huit actions placées chacune dans la direction du geste qui la choisit, avec un appui comme équivalent (`BlindRadialOverlay`, panneau Atelier). Essai au doigt sur tablette à faire.
 - [x] **8. Palette de la toile et harmonies.** Couleurs dominantes de la toile suivies d'une harmonie Zorn, triade, complémentaire ou analogue (`InnovationsController`).
 - [ ] **9. Remplissage « sous le trait » tolérant les brèches.** `GapTolerantFloodFill` testé dans `:shared` ; l'outil Remplir ne s'en sert pas (il a sa propre tolérance aux brèches, `gap_px`).
-- [ ] **10. Brosses à accumulation sèche et grattage.** `DryAccumulation::applyPass` testé ; aucune brosse ne l'utilise.
+- [x] **10. Brosses à accumulation sèche et grattage.** Réglage de brosse « Accumulation sèche » : le dépôt suit le temps passé sur place (`DryAccumulation::dwellFactor`) et le grain de la feuille ; les passages s’accumulent. Le grattage n’est pas ajouté : la gomme à grain en tient lieu. Essai sur tablette à faire (déc. 2026).
 - [ ] **11. Planches de bande dessinée et pré-contrôle d'impression.** `ComicPanelLayout` testé ; restent l'affichage calé sur la feuille, le sens de lecture, un fond perdu en millimètres et la simulation papier.
 - [ ] **12. Relief d'empâtement 2,5D.** `ImpastoTile` et `ImpastoLighting` testés ; restent le stockage par calque, le rendu et la mesure de mémoire sur l'appareil à 2 Go.
 - [ ] **13. Atelier à deux hors ligne (`.esqpatch`).** Codec `ESQPTCH1` testé, non exposé. À résoudre avant tout raccordement : deux copies dessinées séparément réutilisent les mêmes numéros `seq` et la fusion écarte alors le travail distant.

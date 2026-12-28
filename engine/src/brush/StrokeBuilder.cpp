@@ -1,6 +1,7 @@
 #include "brush/StrokeBuilder.hpp"
 
 #include "innovations/PcStudioTools.hpp"
+#include "innovations/PigmentPhysics.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -134,6 +135,11 @@ Vec2 evalCentripetalCatmullRom(Vec2 p0, Vec2 p1, Vec2 p2, Vec2 p3, float u) noex
     const Vec2 b2 = lerpPt(a2, a3, t1, t3, t);
 
     return lerpPt(b1, b2, t1, t2, t);
+}
+
+// Temps mis à parcourir un diamètre : ce que le tampon « reste » sur place.
+std::uint32_t dwellMs(float radius, float pxPerMs) noexcept {
+    return static_cast<std::uint32_t>(std::min(800.0f, 2.0f * radius / std::max(pxPerMs, 0.001f)));
 }
 
 template <class Samples>
@@ -358,6 +364,9 @@ Dab StrokeBuilder::firstDab(const BrushSample& s0, const Attack& attack, Rng& rn
     float flow = mapFlow(params_, s0.pressure);
     const float aspect = std::clamp(params_.fixedAspect, 0.05f, 1.0f);
     float angle = (aspect < 1.0f && params_.tiltResponse <= 0.0f) ? params_.fixedAngle : s0.orientation;
+    if (params_.dryAccumulation) {
+        flow *= DryAccumulation::dwellFactor(0);
+    }
     applyJitter(params_, rng, radius, flow, x, y, angle);
     Dab dab{x, y, radius, flow, angle, aspect, static_cast<std::uint8_t>(params_.tipShape), {0, 0, 0}};
     dabColour(rng, s0.pressure, s0.tilt, 0.0f, dab.colourJitter);
@@ -393,10 +402,15 @@ void StrokeBuilder::evaluateSegment(const SampleView& samples, const Attack& att
         ? 0.0f
         : std::clamp((chord / std::max(1.0f, s2.t - s1.t) - 0.15f) / (1.5f - 0.15f), 0.0f, 1.0f);
 
+    const float pxPerMs = chord / std::max(1.0f, s2.t - s1.t);
+
     auto emit = [&](float x, float y, float radius, float flow, float angle,
                     float arcPos, float timeMs, float tiltK, float pressure, float tilt) {
         if (useFixedAngle) {
             angle = params_.fixedAngle;
+        }
+        if (params_.dryAccumulation) {
+            flow *= DryAccumulation::dwellFactor(dwellMs(radius, pxPerMs));
         }
         applyJitter(params_, state.rng, radius, flow, x, y, angle);
         Dab dab{x, y, radius, flow, angle, fixedAspect,

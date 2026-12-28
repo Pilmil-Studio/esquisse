@@ -56,7 +56,9 @@ constexpr std::uint32_t kStudioLiftTaper = 1u << 0;
 constexpr std::uint32_t kStudioOrganic = 1u << 1;
 constexpr std::uint32_t kStudioGrainLift = 1u << 2;
 constexpr std::uint32_t kStudioSpectral = 1u << 3;
-constexpr std::uint32_t kStudioKnown = kStudioLiftTaper | kStudioOrganic | kStudioGrainLift | kStudioSpectral;
+constexpr std::uint32_t kStudioDry = 1u << 4;
+constexpr std::uint32_t kStudioKnown =
+    kStudioLiftTaper | kStudioOrganic | kStudioGrainLift | kStudioSpectral | kStudioDry;
 
 std::uint32_t studioMask(const StrokeBeginPayload& in) {
     std::uint32_t m = 0;
@@ -64,6 +66,7 @@ std::uint32_t studioMask(const StrokeBeginPayload& in) {
     if (in.symmetryOrganic > 0.0f) m |= kStudioOrganic;
     if (in.params.grainLift) m |= kStudioGrainLift;
     if (in.params.spectralMix) m |= kStudioSpectral;
+    if (in.params.dryAccumulation) m |= kStudioDry;
     return m;
 }
 
@@ -81,6 +84,7 @@ bool readStudio(detail::ByteCursor& cursor, StrokeBeginPayload& out) {
     if ((m & kStudioOrganic) != 0u && !unit(out.symmetryOrganic)) return false;
     out.params.grainLift = (m & kStudioGrainLift) != 0u;
     out.params.spectralMix = (m & kStudioSpectral) != 0u;
+    out.params.dryAccumulation = (m & kStudioDry) != 0u;
     return true;
 }
 

@@ -120,6 +120,7 @@ struct BrushParams {
     float dualGrainScale = 1.0f;    // taille de ce grain (1 = celui de la feuille)
     float liftTaper = 0.0f;         // finition de pointe à la levée (0..1, 0 = aucune)
     bool spectralMix = false;       // mélange pigmentaire spectral à la fusion (pixel_math::spectralMix)
+    bool dryAccumulation = false;   // dépôt selon le temps passé sur place, sur le grain de la feuille
     bool grainLift = false;         // gomme : à la fusion, les sommets du grain de la feuille partent d'abord
 };
 

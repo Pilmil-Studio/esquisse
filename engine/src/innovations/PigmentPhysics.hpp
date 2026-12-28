@@ -19,6 +19,8 @@ struct ActivePaper {
 
 /// Piste 10 : Brosses à accumulation sèche et grattage multi-passages.
 struct DryAccumulation {
+    // Part du dépôt selon le temps passé sur place : 0,35 en passant vite, 1 à partir de 800 ms.
+    static float dwellFactor(std::uint32_t dwellMs) noexcept;
     static std::uint8_t applyPass(std::uint8_t currentAlpha, float coverage,
                                   std::uint32_t dwellMs, float grain, bool scratchMode);
 };

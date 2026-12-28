@@ -3827,6 +3827,7 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
         bp.bitmapTipId = (dynamics->bitmap_tip_id >= 0) ? dynamics->bitmap_tip_id : -1;
         if (dynamics->struct_size >= sizeof(es_brush_dynamics)) {
             bp.spectralMix = dynamics->spectral_mix > 0 && !bp.erase;
+            bp.dryAccumulation = dynamics->dry_accumulation > 0;
             if (std::isfinite(dynamics->lift_taper) && dynamics->lift_taper > 0.0f) {
                 bp.liftTaper = std::min(dynamics->lift_taper, 1.0f);
             }
@@ -3852,6 +3853,12 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     if (isDirect || (!maskStroke && isVectorLayer(carrier))) {
         bp.liftTaper = 0.0f;
         bp.spectralMix = false;
+        bp.dryAccumulation = false;
+    }
+    if (bp.dryAccumulation) {
+        // Le même grain de feuille que les autres brosses, ancré à la toile.
+        bp.grainAnchor = GrainAnchor::Canvas;
+        bp.grainStrength = std::max(bp.grainStrength, 0.6f);
     }
     if (maskStroke) {
         bp.spectralMix = false;
