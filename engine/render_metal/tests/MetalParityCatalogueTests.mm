@@ -63,7 +63,7 @@ private:
             continue;
         }
         for (std::size_t i = 0; i < expected.captures.size(); ++i) {
-            const parity::Difference d = parity::compare(scene.name, expected.captures[i], actual.captures[i]);
+            const parity::Difference d = parity::compare(scene.name, expected.captures[i], actual.captures[i], parity::Rendu::Metal);
             std::printf("%s\n", d.report.c_str());
             XCTAssertTrue(d.ok, @"%@", [NSString stringWithUTF8String:d.report.c_str()]);
         }

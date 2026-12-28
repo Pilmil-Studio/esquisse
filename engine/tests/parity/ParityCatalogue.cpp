@@ -34,9 +34,10 @@ constexpr Seuil kEcretage{5, "écrêtage : alpha de base, opacité puis fusion a
 constexpr Seuil kReglage{5, "le réglage (teinte, contraste, balance) amplifie un écart d'un niveau du calque"};
 constexpr Seuil kGroupes{4, "groupes imbriqués : une quantification RGBA8 de plus par niveau, puis le papier"};
 
-constexpr Seuil connue(Seuil seuil, int plafond, const char* cause) {
-    return Seuil{seuil.max, seuil.motif, cause, plafond};
+constexpr Seuil connue(Seuil seuil, const char* cause, Borne gles, Borne metal) {
+    return Seuil{seuil.max, seuil.motif, cause, gles, metal};
 }
+constexpr Borne kNon{};
 
 constexpr const char* kMasqueHumide =
     "accumulation du masque humide : R16F (demi-flottant) sur GPU, entier 16 bits sur CPU ; au bord d'un tampon répété "
@@ -418,6 +419,15 @@ void blendModes(Ctx& c) {
 void layerStack(Ctx& c) {
     if (!c.open()) return;
     using Composite = RenderBackend::Composite;
+    // Témoin au seuil strict : un seul calque Normal au-dessus, sans cumul.
+    c.fillActive(5);
+    c.screen("calque actif seul");
+    c.r().beginComposite(Composite::Above);
+    c.composite(Composite::Above, 6, 0.6f);
+    c.r().endComposite(Composite::Above);
+    c.screen("un calque au-dessus");
+    c.r().beginComposite(Composite::Above);
+    c.r().endComposite(Composite::Above);
     c.r().beginComposite(Composite::Below);
     c.composite(Composite::Below, 1);
     c.composite(Composite::Below, 2, 0.7f, BlendMode::Multiply);
@@ -425,6 +435,7 @@ void layerStack(Ctx& c) {
     c.composite(Composite::Below, 4, 0.33f, BlendMode::Hue);
     c.r().endComposite(Composite::Below);
     c.fillActive(5);
+    c.screen("sans les calques du dessus");
     c.r().setActiveOpacity(0.75f);
     c.r().beginComposite(Composite::Above);
     c.composite(Composite::Above, 6, 0.6f);
@@ -468,6 +479,9 @@ void strokeStyles(Ctx& c) {
     variants.back().s.grainAnchor = GrainAnchor::Canvas;
 
     c.rebuild(RenderBackend::Composite::Below, 11);
+    c.fillActive(3);
+    c.active("calque initial");
+    c.screen("écran initial");
     for (const Variant& v : variants) {
         c.fillActive(3);
         c.r().beginStroke(v.s);
@@ -483,6 +497,7 @@ void strokeStyles(Ctx& c) {
     c.screen("avant le présent partiel");
     c.r().stampWet(dabs.data(), static_cast<int>(dabs.size()));
     c.screen("présent partiel", kIdentity, CanvasRect{100, 100, 200, 180});
+    c.screen("sans tampons provisoires");
     // Tampons provisoires : à l'écran seulement.
     const auto tip = path(5, 200.0f, 40.0f, 9.0f, 4.0f, 14.0f);
     c.screen("tampons provisoires", kIdentity, {}, tip.data(), static_cast<int>(tip.size()));
@@ -493,6 +508,12 @@ void strokeStyles(Ctx& c) {
 
 void lowFlowStack(Ctx& c) {
     if (!c.open(256, 256)) return;
+    c.clearActive();
+    c.active("calque vide");
+    // Témoin au seuil strict : un seul tampon, sans accumulation.
+    const Dab single{128.3f, 127.6f, 60.0f, 0.3f};
+    c.stroke(style(0xFF000000u, 1.0f, 0.3f), {single});
+    c.active("un tampon à flux 30 %");
     for (const float flow : {0.02f, 0.05f, 0.3f}) {
         c.clearActive();
         const std::vector<Dab> dabs(500, Dab{128.3f, 127.6f, 60.0f, flow});
@@ -511,6 +532,8 @@ void brushDynamics(Ctx& c) {
         c.r().commitWet(CanvasRect{0, 0, kW, kH});
         c.active(name);
     };
+    c.fillActive(2);
+    c.active("calque initial");
     for (std::uint8_t shape = 0; shape < 4; ++shape) {
         run("forme " + std::to_string(shape), style(), path(20, 30.0f, 80.0f, 13.0f, 7.0f, 24.0f, 0.7f, 0.45f, shape));
     }
@@ -521,6 +544,10 @@ void brushDynamics(Ctx& c) {
     jitter.lightJitter = 0.35f;
     jitter.opacityJitter = 0.45f;
     for (const bool pigment : {false, true}) {
+        StrokeStyle plain = style(0xFFCC4422u, 0.85f, 0.55f);
+        plain.pigment = pigment;
+        c.r().setExtendedBrushDynamics(BrushParams{}, 0u);
+        run(pigment ? "sans gigue, pigment" : "sans gigue", plain, path(30, 30.0f, 90.0f, 9.0f, 4.0f, 14.0f));
         c.r().setExtendedBrushDynamics(jitter, 424242u);
         StrokeStyle s = style(0xFFCC4422u, 0.85f, 0.55f);
         s.pigment = pigment;
@@ -532,9 +559,13 @@ void brushDynamics(Ctx& c) {
     dual.dualTipShape = static_cast<std::int32_t>(TipShape::DryBrush);
     dual.dualTipScale = 0.85f;
     dual.dualTipStrength = 0.6f;
+    c.r().setExtendedBrushDynamics(BrushParams{}, 0u);
+    run("pointe simple", style(0xFF7030A0u), path(24, 40.0f, 60.0f, 11.0f, 9.0f, 22.0f));
     c.r().setExtendedBrushDynamics(dual, 0xCAFE1234u);
     run("double brosse et bruit de contour", style(0xFF7030A0u), path(24, 40.0f, 60.0f, 11.0f, 9.0f, 22.0f));
 
+    c.r().setExtendedBrushDynamics(BrushParams{}, 0u);
+    run("pointe ronde", style(0xFF205090u, 0.9f, 0.8f), path(7, 50.0f, 120.0f, 34.0f, 0.0f, 28.0f, 0.75f, 0.65f));
     const int sizes[3][2] = {{64, 64}, {33, 21}, {512, 384}};
     for (int i = 0; i < 3; ++i) {
         const auto tip = bitmapTip(sizes[i][0], sizes[i][1]);
@@ -551,6 +582,10 @@ void brushDynamics(Ctx& c) {
 
 void selectionScene(Ctx& c) {
     if (!c.open()) return;
+    c.fillActive(4);
+    c.active("calque initial");
+    c.stroke(style(0xFF2060C0u, 0.85f), path(24, 40.0f, 60.0f, 11.0f, 9.0f, 30.0f));
+    c.active("trait sans sélection");
     c.r().setSelectionActive(true);
     for (const int ty : {0, 1}) {
         // La tuile (1, 1) n'est pas fournie : couverture 0.
@@ -575,12 +610,14 @@ void selectionScene(Ctx& c) {
         c.active(name + " masqué, fusionné");
     }
     c.fillActive(5);
+    c.active("avant estompe");
     c.r().beginStroke(style());
     c.r().stampDirect(dabs.data(), static_cast<int>(dabs.size()), DirectParams{});
     c.active("estompe masquée");
     c.r().setSelectionActive(false);
 
     // Voile hors sélection, puis le même suivant une transformation affine.
+    c.screen("sans voile");
     c.r().setSelectionVeil(0.55f);
     for (const int ty : {0, 1}) {
         const auto cov = coverageTile(0, ty);
@@ -600,6 +637,12 @@ void clipping(Ctx& c) {
     using Composite = RenderBackend::Composite;
     c.r().beginComposite(Composite::Below);
     c.composite(Composite::Below, 1);
+    c.composite(Composite::Below, 2, 0.8f, BlendMode::Multiply);
+    c.composite(Composite::Below, 4, 1.0f, BlendMode::Screen);
+    c.r().endComposite(Composite::Below);
+    c.screen("calques sans écrêtage");
+    c.r().beginComposite(Composite::Below);
+    c.composite(Composite::Below, 1);
     c.composite(Composite::Below, 2, 0.8f, BlendMode::Multiply, 3);
     c.composite(Composite::Below, 4, 1.0f, BlendMode::Screen, 3);
     c.r().endComposite(Composite::Below);
@@ -611,6 +654,7 @@ void clipping(Ctx& c) {
         }
     }
     c.fillActive(5);
+    c.screen("calque actif non écrêté");
     c.r().setActiveClipped(true);
     c.r().setActiveOpacity(0.8f);
     c.screen("calque actif écrêté");
@@ -634,6 +678,8 @@ void clipping(Ctx& c) {
 void wetMix(Ctx& c) {
     if (!c.open()) return;
     const auto dabs = path(24, 40.0f, 60.0f, 11.0f, 9.0f, 26.0f);
+    c.fillActive(5);
+    c.active("calque initial");
     for (const float strength : {0.2f, 0.6f, 1.0f}) {
         c.fillActive(5);
         c.r().beginStroke(style());
@@ -654,11 +700,13 @@ void wetMix(Ctx& c) {
 void wetMixEngine(Ctx& c) {
     {
         Doc empty(c);
+        empty.screen("calque vide");
         empty.draw(ES_BRUSH_WATERCOLOR, 24.0f, 0xFFD02040u, 20.0f, 120.0f, 0.6f);
         empty.screen("aquarelle sur calque vide");
     }
     Doc doc(c);
     doc.draw(ES_BRUSH_MARKER, 30.0f, 0xFF2040D0u, 30.0f, 100.0f);
+    doc.screen("feutre seul");
     doc.draw(ES_BRUSH_GOUACHE, 20.0f, 0xFFF0D010u, 40.0f, 80.0f, 0.8f);
     doc.screen("gouache qui reprend");
     doc.begin(ES_BRUSH_WATERCOLOR, 24.0f, 0xFFD02040u, 20.0f, 120.0f, 0.6f);
@@ -673,6 +721,11 @@ void cloneScene(Ctx& c) {
     if (!c.open()) return;
     const auto dabs = path(6, 160.0f, 140.0f, 8.0f, 5.0f, 18.0f, 0.8f);
     const StrokeStyle s = style(0xFF000000u, 0.85f, 0.5f);
+    // Second trait, parti ailleurs et sans redéfinir la source : c'est là que l'alignement se voit.
+    const auto next = path(6, 60.0f, 200.0f, 8.0f, 5.0f, 18.0f, 0.8f);
+    c.fillActive(1, 90);
+    c.active("calque initial");
+    c.screen("écran initial");
     for (const bool aligned : {false, true}) {
         c.fillActive(1, 90);
         c.r().setCloneSource(30.5f, 40.25f, -1, aligned);
@@ -682,6 +735,8 @@ void cloneScene(Ctx& c) {
         c.screen("clonage " + name + ", en cours");
         c.r().commitWet(CanvasRect{0, 0, kW, kH});
         c.active("clonage " + name);
+        c.stroke(s, next);
+        c.active("second trait " + name);
     }
     c.fillActive(1, 90);
     c.r().setCloneOffset(-80.0f, -70.0f);
@@ -710,6 +765,7 @@ void cloneEngine(Ctx& c) {
     PARITY_CHECK(c, es_fill(doc.e, 60.0f, 100.0f, 0xFF2030CCu, 0.0f, 0, 0) == ES_OK);
     doc.props(upper, 0.5f, ES_BLEND_NORMAL);
     PARITY_CHECK(c, es_selection_clear(doc.e) == ES_OK);
+    doc.screen("avant clonage");
     float y = 50.0f;
     for (const int source : {-1, 0, lower}) {
         const std::string name = source < 0 ? "calque actif" : source == 0 ? "image composée" : "calque désigné";
@@ -726,6 +782,7 @@ void cloneEngine(Ctx& c) {
 void groups(Ctx& c) {
     Doc doc(c);
     PARITY_CHECK(c, es_fill(doc.e, 5.0f, 5.0f, 0xFF66AA88u, 0.0f, 0, 0) == ES_OK);
+    doc.document("fond seul");
     const int outer = es_group_add(doc.e, 0, -1);
     PARITY_CHECK(c, outer > 0);
     const int low = doc.layer(1);
@@ -749,11 +806,12 @@ void groups(Ctx& c) {
         doc.props(outer, 0.85f, ES_BLEND_NORMAL);
         doc.document("groupe intérieur en mode " + std::to_string(mode));
     }
+    doc.props(inner, 0.9f, ES_BLEND_SCREEN);
+    doc.document("avant masque");
     doc.lasso(30.0f, 20.0f, 230.0f, 190.0f);
     PARITY_CHECK(c, es_selection_feather(doc.e, 14.0f) == ES_OK);
     PARITY_CHECK(c, es_layer_mask_add(doc.e, inner, ES_MASK_FROM_SELECTION) == ES_OK);
     PARITY_CHECK(c, es_selection_clear(doc.e) == ES_OK);
-    doc.props(inner, 0.9f, ES_BLEND_SCREEN);
     doc.document("masque de groupe");
     PARITY_CHECK(c, es_layer_mask_invert(doc.e, inner) == ES_OK);
     doc.document("masque de groupe inversé");
@@ -764,6 +822,7 @@ void masks(Ctx& c) {
     PARITY_CHECK(c, es_fill(doc.e, 5.0f, 5.0f, 0xFF4488CCu, 0.0f, 0, 0) == ES_OK);
     const int top = doc.layer(1);
     doc.draw(ES_BRUSH_MARKER, 60.0f, 0xFFE08020u, 30.0f, 90.0f);
+    doc.screen("sans masque");
     doc.lasso(40.0f, 40.0f, 240.0f, 220.0f);
     PARITY_CHECK(c, es_selection_feather(doc.e, 20.0f) == ES_OK);
     PARITY_CHECK(c, es_layer_mask_add(doc.e, top, ES_MASK_FROM_SELECTION) == ES_OK);
@@ -832,6 +891,10 @@ void adjustments(Ctx& c) {
 void tileable(Ctx& c) {
     if (!c.open()) return;
     const std::vector<Dab> corner{{4.0f, 4.0f, 30.0f, 0.9f}, {315.0f, 283.0f, 24.0f, 0.7f}, {160.0f, 2.0f, 20.0f, 0.8f}};
+    // Estompe loin des bords : le raccord n'intervient pas, elle doit agir à l'identique dans tous les modes.
+    const auto inner = path(12, 80.0f, 110.0f, 12.0f, 6.0f, 30.0f, 0.9f);
+    c.clearActive();
+    c.active("calque vide");
     for (const int mode : {1, 2, 3}) {
         c.clearActive();
         c.r().setTileableMode(mode);
@@ -840,6 +903,11 @@ void tileable(Ctx& c) {
         c.r().beginStroke(style());
         c.r().stampDirect(corner.data(), static_cast<int>(corner.size()), DirectParams{});
         c.active("estompe raccordée, mode " + std::to_string(mode));
+        c.fillActive(6);
+        c.active("avant estompe intérieure, mode " + std::to_string(mode));
+        c.r().beginStroke(style());
+        c.r().stampDirect(inner.data(), static_cast<int>(inner.size()), DirectParams{});
+        c.active("estompe intérieure, mode " + std::to_string(mode));
     }
 }
 
@@ -847,6 +915,7 @@ void tileable(Ctx& c) {
 void transformPreview(Ctx& c) {
     Doc doc(c);
     doc.draw(ES_BRUSH_MARKER, 30.0f, 0xFF204080u, 30.0f, 110.0f);
+    doc.screen("sans sélection");
     doc.lasso(60.0f, 60.0f, 240.0f, 200.0f);
     PARITY_CHECK(c, es_selection_set_veil(doc.e, 0.5f) == ES_OK);
     doc.screen("sélection voilée");
@@ -864,6 +933,7 @@ void transformPreview(Ctx& c) {
 void presentation(Ctx& c) {
     if (!c.open()) return;
     c.fillActive(2);
+    c.screen("papier clair");
     PresentOptions o{};
     o.paperGrain = 0.0f;
     o.paperColor = 0xFF203040u;
@@ -876,6 +946,8 @@ void presentation(Ctx& c) {
     o.paperColor = 0xFFF7F4EEu;
     o.gridColor = 0x80204060u;
     o.gridSpacing = 40.0f;
+    c.r().setPresentOptions(o);
+    c.screen("sans grille");
     for (const GridType grid : {GridType::Dots, GridType::Squares, GridType::Isometric, GridType::Thirds}) {
         o.grid = grid;
         c.r().setPresentOptions(o);
@@ -897,11 +969,134 @@ void play(Target& target, Run& run) {
 
 } // namespace
 
+namespace {
+
+using Effets = std::vector<std::pair<std::string, std::string>>;
+
+Effets effets(const std::string& scene) {
+    Effets e;
+    const auto add = [&e](const std::string& after, const std::string& before) { e.emplace_back(after, before); };
+    if (scene == "modes_de_fusion") {
+        for (int m = 1; m <= static_cast<int>(BlendMode::Luminosity); ++m) {
+            add("mode " + std::to_string(m) + " dessous", "mode 0 dessous");
+            add("mode " + std::to_string(m) + " final", "mode 0 final");
+        }
+    } else if (scene == "pile_de_calques") {
+        add("un calque au-dessus", "calque actif seul");
+        add("sans les calques du dessus", "calque actif seul");
+        add("pile pré-fusionnée", "sans les calques du dessus");
+        add("mode final à trois calques", "pile pré-fusionnée");
+    } else if (scene == "styles_de_trait") {
+        for (const char* v : {"normal", "gomme", "pigment", "verrou alpha", "pointe molle", "pointe dure", "gouache",
+                              "grain de toile"}) {
+            add(std::string(v) + ", trait en cours", "écran initial");
+            add(std::string(v) + ", fusionné", "calque initial");
+            add(std::string(v) + ", après fusion", "écran initial");
+        }
+        add("pointe dure, fusionné", "pointe molle, fusionné");
+        add("tampons provisoires", "sans tampons provisoires");
+    } else if (scene == "accumulation_faible_flux") {
+        add("un tampon à flux 30 %", "calque vide");
+        for (const char* pct : {"2", "5", "30"}) add(std::string("500 tampons à flux ") + pct + " %", "calque vide");
+    } else if (scene == "dynamique_de_brosse") {
+        add("forme 0", "calque initial");
+        for (const char* shape : {"forme 1", "forme 2", "forme 3"}) add(shape, "forme 0");
+        add("gigue de couleur", "sans gigue");
+        add("gigue de couleur, trait en cours", "sans gigue, trait en cours");
+        add("gigue de couleur, pigment", "sans gigue, pigment");
+        add("double brosse et bruit de contour", "pointe simple");
+        for (const char* tip : {"64x64", "33x21", "512x384"}) {
+            add(std::string("pointe bitmap ") + tip, "pointe ronde");
+            add(std::string("pointe bitmap ") + tip + ", trait en cours", "pointe ronde, trait en cours");
+        }
+    } else if (scene == "selection") {
+        add("trait sans sélection", "calque initial");
+        add("trait masqué, fusionné", "trait sans sélection");
+        for (const char* v : {"trait", "gomme", "pigment"}) add(std::string(v) + " masqué, fusionné", "calque initial");
+        add("estompe masquée", "avant estompe");
+        add("voile", "sans voile");
+        add("voile transformé", "voile");
+        add("voile, matrice non inversible", "voile transformé");
+    } else if (scene == "ecretage") {
+        add("calques écrêtés sous le calque actif", "calques sans écrêtage");
+        add("calque actif écrêté", "calque actif non écrêté");
+        add("trait sur calque écrêté", "calque actif écrêté");
+        add("mode final écrêté", "trait sur calque écrêté");
+    } else if (scene == "melange_humide") {
+        for (const char* pct : {"20", "60", "100"}) add(std::string("estompe ") + pct + " %", "calque initial");
+        add("deux pigments croisés", "bleu seul");
+    } else if (scene == "melange_humide_moteur") {
+        add("aquarelle sur calque vide", "calque vide");
+        add("gouache qui reprend", "feutre seul");
+        add("aquarelle en cours", "gouache qui reprend");
+        add("aquarelle fusionnée", "gouache qui reprend");
+        add("estompe par le moteur", "aquarelle fusionnée");
+    } else if (scene == "clonage") {
+        for (const char* v : {"aligné", "non aligné"}) {
+            add(std::string("clonage ") + v, "calque initial");
+            add(std::string("clonage ") + v + ", en cours", "écran initial");
+        }
+        add("second trait aligné", "second trait non aligné");
+        add("stampClone direct", "calque initial");
+        add("clonage depuis des tuiles fournies", "stampClone direct");
+    } else if (scene == "clonage_moteur") {
+        add("calque actif, en cours", "avant clonage");
+        add("calque actif, fusionné", "avant clonage");
+        add("image composée, en cours", "calque actif, fusionné");
+        add("image composée, fusionné", "calque actif, fusionné");
+        add("calque désigné, en cours", "image composée, fusionné");
+        add("calque désigné, fusionné", "image composée, fusionné");
+    } else if (scene == "groupes") {
+        add("groupes Transmettre", "fond seul");
+        add("groupe intérieur en mode 1", "groupe intérieur en mode 0");
+        add("groupe intérieur en mode 13", "groupe intérieur en mode 0");
+        add("masque de groupe", "avant masque");
+        add("masque de groupe inversé", "masque de groupe");
+    } else if (scene == "masques") {
+        add("masque depuis une sélection au contour progressif", "sans masque");
+        add("masque peint", "masque depuis une sélection au contour progressif");
+        add("masque inversé", "masque peint");
+        add("masque désactivé", "masque inversé");
+    } else if (scene == "reglages") {
+        for (const char* p : {"teinte et contraste", "courbes", "balance", "carte de dégradé"}) {
+            add(std::string("aperçu ") + p, "aperçu retiré");
+        }
+        add("calque de réglage sur un trait en cours", "aperçu retiré");
+        add("calque de réglage sur le trait fusionné", "aperçu retiré");
+        for (const char* p : {"courbes", "balance", "carte de dégradé"}) {
+            add(std::string("calque de réglage ") + p, "calque de réglage teinte et contraste");
+        }
+    } else if (scene == "motif_raccordable") {
+        for (const char* m : {"1", "2", "3"}) {
+            const std::string mode = std::string(", mode ") + m;
+            add("trait raccordé" + mode, "calque vide");
+            add("estompe raccordée" + mode, "trait raccordé" + mode);
+            add("estompe intérieure" + mode, "avant estompe intérieure" + mode);
+        }
+    } else if (scene == "apercu_transformation") {
+        add("sélection voilée", "sans sélection");
+        add("translation entière", "sélection voilée");
+        add("rotation et réduction", "translation entière");
+        add("transformation validée", "sélection voilée");
+    } else if (scene == "presentation") {
+        add("papier sombre", "papier clair");
+        add("niveaux de gris", "papier sombre");
+        for (const char* g : {"1", "2", "3", "4"}) add(std::string("grille ") + g, "sans grille");
+        add("vue agrandie", "sans grille");
+        add("vue tournée", "sans grille");
+    }
+    return e;
+}
+
+} // namespace
+
 const std::vector<Scene>& catalogue() {
-    static const std::vector<Scene> scenes{
+    static std::vector<Scene> scenes{
         {"modes_de_fusion", play<blendModes>, kUn},
         {"pile_de_calques", play<layerStack>, kDeux,
-         {{"pile pré-fusionnée", connue(kDeux, 10, kCumul)}, {"mode final à trois calques", connue(kDeux, 14, kCumul)}}},
+         {{"sans les calques du dessus", connue(kDeux, kCumul, {13, 660}, {13, 660})},
+          {"pile pré-fusionnée", connue(kDeux, kCumul, {10, 120}, {5, 5})},
+          {"mode final à trois calques", connue(kDeux, kCumul, {13, 2700}, {8, 650})}}},
         {"styles_de_trait", play<strokeStyles>, kDeux,
          {{"normal, après fusion", kTrois},
           {"gouache, après fusion", kTrois},
@@ -911,34 +1106,39 @@ const std::vector<Scene>& catalogue() {
           {"tampons provisoires", kTrois},
           {"trait annulé, calque intact", kExact}}},
         {"accumulation_faible_flux", play<lowFlowStack>, kDeux,
-         {{"500 tampons à flux 2 %", connue(kDeux, 20, kMasqueHumide)},
-          {"500 tampons à flux 5 %", connue(kDeux, 20, kMasqueHumide)},
-          {"500 tampons à flux 30 %", connue(kDeux, 20, kMasqueHumide)}}},
+         {{"500 tampons à flux 2 %", connue(kDeux, kMasqueHumide, {20, 11400}, {20, 11400})},
+          {"500 tampons à flux 5 %", connue(kDeux, kMasqueHumide, {20, 9900}, {20, 9900})},
+          {"500 tampons à flux 30 %", connue(kDeux, kMasqueHumide, {20, 3800}, {20, 3800})}}},
         {"dynamique_de_brosse", play<brushDynamics>, kDeux,
          {{"forme 1, trait en cours", kTrois},
           {"gigue de couleur, trait en cours", kTrois},
-          {"gigue de couleur, pigment, trait en cours", connue(kTrois, 10, kGiguePigment)},
-          {"gigue de couleur, pigment", connue(kTrois, 10, kGiguePigment)}}},
+          {"gigue de couleur, pigment, trait en cours", connue(kTrois, kGiguePigment, {9, 5}, {9, 5})},
+          {"gigue de couleur, pigment", connue(kTrois, kGiguePigment, {9, 5}, {9, 5})}}},
         {"selection", play<selectionScene>, kDeux, {{"gomme masqué, en cours", kTrois}, {"estompe masquée", kExact}}},
         {"ecretage", play<clipping>, kEcretage},
-        {"melange_humide", play<wetMix>, kUn, {{"deux pigments croisés", connue(kUn, 160, kPigment)}}},
+        {"melange_humide", play<wetMix>, kUn, {{"deux pigments croisés", connue(kUn, kPigment, {140, 260}, {140, 260})}}},
         {"melange_humide_moteur", play<wetMixEngine>, kTrois,
          {{"aquarelle sur calque vide", kUn},
-          {"aquarelle en cours", connue(kTrois, 160, kPigment)},
-          {"aquarelle fusionnée", connue(kTrois, 160, kPigment)},
-          {"estompe par le moteur", connue(kTrois, 160, kPigment)}}},
+          {"aquarelle en cours", connue(kTrois, kPigment, {31, 20}, {150, 20})},
+          {"aquarelle fusionnée", connue(kTrois, kPigment, {22, 20}, {95, 25})},
+          {"estompe par le moteur", connue(kTrois, kPigment, {22, 20}, {95, 25})}}},
         {"clonage", play<cloneScene>, kDeux},
         {"clonage_moteur", play<cloneEngine>, kDeux},
-        {"groupes", play<groups>, kGroupes, {{"groupes Transmettre", connue(kGroupes, 170, kModeActif)}}},
+        {"groupes", play<groups>, kGroupes, {{"groupes Transmettre", connue(kGroupes, kModeActif, {150, 11300}, {150, 11300})}}},
         {"masques", play<masks>, kDeux, {{"masque inversé", kTrois}}},
         {"reglages", play<adjustments>, kReglage},
         {"motif_raccordable", play<tileable>, kUn,
-         {{"estompe raccordée, mode 1", connue(kUn, 130, kRaccord)},
-          {"estompe raccordée, mode 2", connue(kUn, 130, kRaccord)},
-          {"estompe raccordée, mode 3", connue(kUn, 130, kRaccord)}}},
+         {{"estompe raccordée, mode 1", connue(kUn, kRaccord, kNon, {125, 2650})},
+          {"estompe raccordée, mode 2", connue(kUn, kRaccord, kNon, {105, 820})},
+          {"estompe raccordée, mode 3", connue(kUn, kRaccord, kNon, {105, 1400})}}},
         {"apercu_transformation", play<transformPreview>, kDeux},
         {"presentation", play<presentation>, kUn, {{"papier sombre", kExact}, {"vue agrandie", kExact}}},
     };
+    static const bool declared = [] {
+        for (Scene& scene : scenes) scene.effets = effets(scene.name);
+        return true;
+    }();
+    (void)declared;
     return scenes;
 }
 
@@ -956,7 +1156,7 @@ Run playScene(const Scene& scene, Target& target) {
     return run;
 }
 
-Difference compare(const std::string& scene, const Capture& reference, const Capture& actual) {
+Difference compare(const std::string& scene, const Capture& reference, const Capture& actual, Rendu rendu) {
     Difference d;
     const std::string head = "PARITE " + scene + " / " + reference.label + " : ";
     const std::size_t expected =
@@ -988,8 +1188,9 @@ Difference compare(const std::string& scene, const Capture& reference, const Cap
         }
     }
     const bool justified = reference.seuil.max == 0 || reference.seuil.motif[0] != '\0';
-    const bool known = reference.seuil.connue != nullptr && d.pixelsOver > 0;
-    d.ok = justified && (d.pixelsOver == 0 || (known && d.maxDiff <= reference.seuil.plafond));
+    const Borne borne = rendu == Rendu::Gles ? reference.seuil.gles : reference.seuil.metal;
+    const bool known = reference.seuil.connue != nullptr && borne.pixels > 0 && d.pixelsOver > 0;
+    d.ok = justified && (d.pixelsOver == 0 || (known && d.maxDiff <= borne.ecart && d.pixelsOver <= borne.pixels));
     d.report = head + "écart " + std::to_string(d.maxDiff) + ", seuil " + std::to_string(reference.seuil.max);
     if (d.maxDiff > 0) {
         auto rgba = [worstAt](const std::vector<std::uint8_t>& v) {
@@ -1007,8 +1208,8 @@ Difference compare(const std::string& scene, const Capture& reference, const Cap
                     ", " + std::to_string(firstY) + ")";
     }
     if (known) {
-        d.report += " : DIVERGENCE CONNUE (plafond " + std::to_string(reference.seuil.plafond) + ") " +
-                    reference.seuil.connue;
+        d.report += " : DIVERGENCE CONNUE (au plus " + std::to_string(borne.ecart) + " sur " +
+                    std::to_string(borne.pixels) + " pixels) " + reference.seuil.connue;
     }
     return d;
 }

@@ -7,7 +7,11 @@
 // échouer la capture.
 //
 // Divergence connue (Seuil::connue) : écart réel entre rendus, analysé et pas encore corrigé. Le seuil strict ne change
-// pas ; l'écart est annoncé à chaque passage avec sa cause et reste borné par Seuil::plafond.
+// pas ; l'écart est annoncé à chaque passage avec sa cause. Il n'est admis que sur les rendus où il a été mesuré, borné
+// en hauteur et en étendue (Borne).
+//
+// Effets (Scene::effets) : paires « capture, la même sans l'effet testé ». engine_tests vérifie qu'un rendu qui rendrait
+// la seconde à la place de la première serait rejeté : une capture identique avec et sans l'effet ne prouve rien.
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -47,11 +51,20 @@ private:
     CpuRenderBackend cpu_;
 };
 
+enum class Rendu { Gles, Metal };
+
+// Bornes d'une divergence connue sur un rendu : écart maximal et nombre de pixels au-delà du seuil. 0 = non concerné.
+struct Borne {
+    int ecart = 0;
+    int pixels = 0;
+};
+
 struct Seuil {
     int max = 0;
     const char* motif = "";
     const char* connue = nullptr;
-    int plafond = 0;
+    Borne gles{};
+    Borne metal{};
 };
 
 struct Capture {
@@ -72,6 +85,7 @@ struct Scene {
     void (*play)(Target&, Run&);
     Seuil seuil;                                                  // de toutes les captures de la scène...
     std::vector<std::pair<const char*, Seuil>> exceptions{};      // ...sauf celles nommées ici
+    std::vector<std::pair<std::string, std::string>> effets{};    // {capture, la même sans l'effet}
 };
 
 const std::vector<Scene>& catalogue();
@@ -85,6 +99,6 @@ struct Difference {
     std::string report;   // toujours rempli : une ligne « PARITE ... » avec l'écart mesuré
 };
 
-Difference compare(const std::string& scene, const Capture& reference, const Capture& actual);
+Difference compare(const std::string& scene, const Capture& reference, const Capture& actual, Rendu rendu);
 
 } // namespace esquisse::parity

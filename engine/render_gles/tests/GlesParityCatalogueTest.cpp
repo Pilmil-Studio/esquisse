@@ -135,7 +135,7 @@ TEST_P(GlesParity, MatchesCpu) {
     for (const std::string& error : actual.errors) ADD_FAILURE() << "GLES, " << error;
     ASSERT_EQ(expected.captures.size(), actual.captures.size());
     for (std::size_t i = 0; i < expected.captures.size(); ++i) {
-        const Difference d = compare(GetParam().name, expected.captures[i], actual.captures[i]);
+        const Difference d = compare(GetParam().name, expected.captures[i], actual.captures[i], Rendu::Gles);
         std::printf("%s\n", d.report.c_str());
         EXPECT_TRUE(d.ok) << GetParam().name << " / " << expected.captures[i].label;
     }
