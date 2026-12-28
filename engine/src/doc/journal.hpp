@@ -45,9 +45,10 @@ enum class RecordType : std::uint8_t {
     CANVAS_OP = 24,
     CLONE_SOURCE = 25,
     ADJUST_LAYER = 26,
+    VECTOR_OP = 27,
     // Authenticité (évolution 20) : sans effet sur les pixels ni sur le nombre d'étapes.
-    PROVENANCE_GENESIS = 27,
-    PROVENANCE_SESSION = 28,
+    PROVENANCE_GENESIS = 28,
+    PROVENANCE_SESSION = 29,
 };
 
 bool isValidRecordType(std::uint8_t raw);

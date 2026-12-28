@@ -466,6 +466,9 @@ int Engine::maskRemove(int nodeId, bool apply) {
     if (apply && node->isGroup()) {
         return ES_ERR_UNSUPPORTED;   // appliquer un masque de groupe : aplatir d'abord
     }
+    if (apply && node->isVector()) {
+        return ES_ERR_UNSUPPORTED;   // le masque cuit dans les pixels reviendrait à la re-rastérisation
+    }
     LayerOpPayload op{};
     op.op = LayerOpKind::MaskRemove;
     op.layerId = static_cast<std::uint32_t>(nodeId);

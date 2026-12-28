@@ -54,7 +54,7 @@
     <string name="brush_tip_flat">Płaskie włosie</string>
     <string name="brush_tip_square">Kwadratowy pastel</string>
     <string name="brush_editor_dry_tip">Suchy</string>
-    <string name="brush_editor_wet_pickup">Mokra mieszanka (eksperymentalne)</string>
+    <string name="brush_editor_wet_pickup">Mokra mieszanka</string>
     <string name="brush_editor_aspect">Spłaszczenie</string>
     <string name="brush_editor_reset">Przywróć domyślne</string>
     <string name="brush_action_edit">Edytuj</string>

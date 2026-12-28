@@ -1,5 +1,5 @@
 <resources>
-    <string name="ux_g_entry_title">Layout trial (prototype)</string>
+    <string name="ux_g_entry_title">Alternative layout</string>
     <string name="ux_g_entry_desc">Favorites strip and a pinned panel. Off by default, to compare with the current interface.</string>
     <string name="ux_g_panel_brushes">Brushes</string>
     <string name="ux_g_panel_color">Color</string>

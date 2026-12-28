@@ -155,12 +155,12 @@ class JournalArchiveTest {
 
     @Test
     fun scannerSkipsProvenanceRecordsWithoutBreakingStepCount() {
-        val bytes = record(27, 1, ByteArray(16)) +
-            record(28, 2, ByteArray(8)) +
+        val bytes = record(28, 1, ByteArray(16)) +
+            record(29, 2, ByteArray(8)) +
             record(1, 3) +
             record(2, 4, byteArrayOf(1, 2, 3)) +
             record(3, 5) +
-            record(28, 6, ByteArray(8))
+            record(29, 6, ByteArray(8))
         val scan = JournalScanner.scan(ByteArrayInputStream(bytes), bytes.size.toLong())
         assertEquals(1, scan.steps)
         assertEquals(6, scan.records)

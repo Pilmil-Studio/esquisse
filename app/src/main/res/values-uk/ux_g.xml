@@ -1,5 +1,5 @@
 <resources>
-    <string name="ux_g_entry_title">Тест розкладки (прототип)</string>
+    <string name="ux_g_entry_title">Альтернативна розкладка</string>
     <string name="ux_g_entry_desc">Панель обраного та закріплена панель. За замовчуванням вимкнено, для порівняння з поточним інтерфейсом.</string>
     <string name="ux_g_panel_brushes">Пензлі</string>
     <string name="ux_g_panel_color">Колір</string>

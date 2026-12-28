@@ -9,6 +9,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +61,8 @@ private enum class AppRoute {
 fun EsquisseApp(
     launchNewSketch: Boolean,
     onCanvasCreated: (EsquisseCanvasView?) -> Unit,
+    externalImageUri: android.net.Uri? = null,
+    onExternalImageConsumed: () -> Unit = {},
     showOpeningVeil: Boolean = true,
     externalSplashActive: Boolean = false,
     onInitialScreenReady: () -> Unit = {},
@@ -122,6 +125,21 @@ fun EsquisseApp(
                 )!!
                 Triple(repository.listCarnets(), sheet, AppRoute.CANVAS)
             } else if (!prefs.onboardingCompleted) {
+                if (existing.isEmpty()) {
+                    runCatching {
+                        fr.pilmil.esquisse.export.DemoFeuilletCreator.ensureDemoIfLibraryEmpty(
+                            repository = repository,
+                            writer = fr.pilmil.esquisse.export.HeadlessDemoWriter(memoryBudget.totalCeilingBytes),
+                            carnetTitle = context.getString(R.string.demo_carnet_title),
+                            feuilletTitle = context.getString(R.string.demo_feuillet_title),
+                            layerColorsName = context.getString(R.string.demo_layer_colors),
+                            layerSketchName = context.getString(R.string.demo_layer_sketch),
+                            layerInkName = context.getString(R.string.demo_layer_ink),
+                            widthPx = defaultPortraitSize.first,
+                            heightPx = defaultPortraitSize.second,
+                        )
+                    }
+                }
                 val first = repository.ensureInitialFeuillet(
                     defaultCarnetTitle = defaultCarnetName,
                     defaultFeuilletTitle = defaultFeuilletName,
@@ -164,6 +182,33 @@ fun EsquisseApp(
             )
         }
         route = initialData.third
+    }
+
+    LaunchedEffect(externalImageUri, route) {
+        val uri = externalImageUri ?: return@LaunchedEffect
+        if (route == null) return@LaunchedEffect
+        val importTitle = context.getString(R.string.external_import_title)
+        val imported = withContext(Dispatchers.IO) {
+            runCatching {
+                fr.pilmil.esquisse.export.ExternalImageImporter.importIntoNewFeuillet(
+                    context = context,
+                    repository = repository,
+                    memoryBudget = memoryBudget,
+                    uri = uri,
+                    defaultCarnetTitle = defaultCarnetName,
+                    importTitle = importTitle,
+                    preferredCarnetId = activeCarnetId,
+                )
+            }.getOrNull()
+        }
+        onExternalImageConsumed()
+        if (imported != null) {
+            reloadLibrary()
+            activeCarnetId = imported.carnetId
+            activeFeuilletId = imported.meta.id
+            prefsStore.setLastOpenedFeuillet(imported.carnetId, imported.meta.id)
+            route = AppRoute.CANVAS
+        }
     }
 
     val prefs = prefsOrNull
@@ -307,10 +352,10 @@ fun EsquisseApp(
                         if (sheet != null) openFeuillet(sheet)
                     }
                 },
-                onCreateCustomFeuillet = { carnetId, title, paperArgb, gridType, w, h ->
+                onCreateCustomFeuillet = { carnetId, title, paperArgb, gridType, w, h, isVector ->
                     scope.launch {
-                        val sheet = withContext(Dispatchers.IO) {
-                            repository.createFeuillet(
+                        val sheet = if (isVector) {
+                            sheetOps.createVectorFeuillet(
                                 carnetId = carnetId,
                                 title = title,
                                 paperColorArgb = paperArgb,
@@ -318,6 +363,17 @@ fun EsquisseApp(
                                 widthPx = w,
                                 heightPx = h,
                             )
+                        } else {
+                            withContext(Dispatchers.IO) {
+                                repository.createFeuillet(
+                                    carnetId = carnetId,
+                                    title = title,
+                                    paperColorArgb = paperArgb,
+                                    gridType = gridType,
+                                    widthPx = w,
+                                    heightPx = h,
+                                )
+                            }
                         }
                         reloadLibrary()
                         if (sheet != null) openFeuillet(sheet)
@@ -567,6 +623,7 @@ fun EsquisseApp(
                 }
             }
 
+            key(activeFeuillet.dir.absolutePath) {
             SketchScreen(
                 feuillet = activeFeuillet,
                 preferences = prefs,
@@ -680,6 +737,9 @@ fun EsquisseApp(
                     onResetTips = { scope.launch { prefsStore.resetTips() } },
                     onSliderDockChange = { encoded, hand -> scope.launch { prefsStore.setSliderDock(encoded, hand) } },
                     onQuickGestureChange = { g, a -> scope.launch { prefsStore.setQuickGesture(g, a) } },
+                    onColorDropToleranceChange = { tol -> scope.launch { prefsStore.setColorDropTolerance(tol) } },
+                    onShowHoverCursorChange = { on -> scope.launch { prefsStore.setShowHoverCursor(on) } },
+                    onSizePresetsChange = { presets -> scope.launch { prefsStore.setSizePresets(presets) } },
                     onFeuilletStyleChanged = { paperArgb, grid ->
                         scope.launch {
                             withContext(Dispatchers.IO) {
@@ -706,6 +766,7 @@ fun EsquisseApp(
                     onOpenVerifyArtwork = { showVerifyArtworkDialog = true },
                 ),
             )
+            }
         }
         }
         }

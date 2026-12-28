@@ -92,8 +92,8 @@ Chaque entrée hachée est préfixée par un séparateur de domaine terminé par
 #### Genèse de la chaîne (`H_0`) et nouveaux enregistrements de journal
 Deux nouveaux types d'enregistrements sont ajoutés à `RecordType` (`engine/src/doc/journal.hpp`) :
 
-- `RecordType::PROVENANCE_GENESIS = 27` : écrit une unique fois en `seq = 1` à la création d'un nouveau feuillet. Charge utile petit-boutiste : `version:u8 (= 1)`, `document_id:u8[16]` (aléa CSPRNG formaté ensuite en UUID v4), `canvas_w:u32`, `canvas_h:u32`, `genesis_mode:u8` (`0 = blank`, `1 = imported_ora`, `2 = imported_psd`, `3 = forked_variant`), `initial_state_hash:u8[32]` (tous zéros si `blank`, SHA-256 des pixels initiaux si import ORA/PSD, ou `parent_chain_head` au point de bifurcation si variante), `created_utc_epoch_s:i64` (indicatif UTC).
-- `RecordType::PROVENANCE_SESSION = 28` : écrit à l'ouverture et à la fermeture propre d'une session (hors tracé). Charge utile : `version:u8 (= 1)`, `session_index:u32`, `event:u8` (`1 = open`, `2 = close`), `active_session_ms:u64` (mesuré par horloge monotone), `wall_utc_epoch_s:i64` (indicatif UTC), `engine_version_len:u16`, `engine_version_utf8`, `platform_len:u16`, `platform_utf8` (ex. `android-armv7`, `android-arm64`, `ipados-arm64`).
+- `RecordType::PROVENANCE_GENESIS = 28` : écrit une unique fois en `seq = 1` à la création d'un nouveau feuillet. Charge utile petit-boutiste : `version:u8 (= 1)`, `document_id:u8[16]` (aléa CSPRNG formaté ensuite en UUID v4), `canvas_w:u32`, `canvas_h:u32`, `genesis_mode:u8` (`0 = blank`, `1 = imported_ora`, `2 = imported_psd`, `3 = forked_variant`), `initial_state_hash:u8[32]` (tous zéros si `blank`, SHA-256 des pixels initiaux si import ORA/PSD, ou `parent_chain_head` au point de bifurcation si variante), `created_utc_epoch_s:i64` (indicatif UTC).
+- `RecordType::PROVENANCE_SESSION = 29` : écrit à l'ouverture et à la fermeture propre d'une session (hors tracé). Charge utile : `version:u8 (= 1)`, `session_index:u32`, `event:u8` (`1 = open`, `2 = close`), `active_session_ms:u64` (mesuré par horloge monotone), `wall_utc_epoch_s:i64` (indicatif UTC), `engine_version_len:u16`, `engine_version_utf8`, `platform_len:u16`, `platform_utf8` (ex. `android-armv7`, `android-arm64`, `ipados-arm64`).
 
 Ces deux enregistrements sont des **no-op graphiques** : le rejeu pixel (`Engine::replayRecord`, `HistoryPreviewCache`, `es_timelapse_open`) les ignore pour le rendu et ne les compte pas dans `es_history_count`. Les anciens journaux dépourvus de `PROVENANCE_GENESIS` restent 100 % lisibles et éditables ; ils exposent un état `PROVENANCE_LEGACY_UNCHAINED` (l'application ne prétend pas créer rétroactivement une chaîne de création pour un ancien dessin).
 
@@ -131,7 +131,7 @@ L'objectif critique sur SM-T510 est **zéro microseconde ajoutée sur le chemin 
 
 #### Persistance au checkpoint et reprise après arrêt brutal
 
-- `state.bin` passe en **version 7** (`kDocStateVersionWithProvenance = 7`, écrite uniquement si le document possède une chaîne active ; les versions 1 à 6 restent lues sans migration forcée).
+- `state.bin` passe en **version 8** (`kDocStateVersionWithProvenance = 8`, écrite uniquement si le document possède une chaîne active ; les versions 1 à 7 restent lues sans migration forcée, la v7 étant réservée aux calques vectoriels).
 - Le bloc persisté (128 octets environ) contient : `document_id[16]`, `genesis_mode:u8`, `initial_state_hash[32]`, `chain_head[32]`, `chain_seq:u64`, `chain_record_count:u64`, et les compteurs cumulés `ProvenanceStats`.
 - À la réouverture (`openDocument`), si un arrêt brutal a laissé des enregistrements `seq > state.seq` dans `journal.bin`, `Engine` tronque l'éventuel enregistrement final corrompu (`JournalWriter::openAt(path, valid_end_offset)`), rejoue les enregistrements valides et avance `ProvenanceChain` exactement sur ces enregistrements. Ainsi, `chain_head` après reprise est **strictement identique** au résultat d'un hachage complet de `journal.bin` depuis `seq = 1`.
 
@@ -469,9 +469,9 @@ Un décalage ou une inversion de `declarative_utc` (saut NTP, changement de fuse
   - `engine/tools/esquisse_verify.cpp` : exécutable CLI hôte (cible CMake optionnelle `ESQUISSE_BUILD_VERIFY_CLI`, désactivée en cross-compilation Android/iOS).
   - `docs/verifier.html` : vérificateur web statique 100 % local (WebCrypto `ECDSA` P-256 + `SHA-256`, CSP `connect-src 'none'`, zéro serveur).
 - **Fichiers existants modifiés** :
-  - `engine/src/doc/journal.hpp` / `journal.cpp` : `RecordType::PROVENANCE_GENESIS = 27`, `PROVENANCE_SESSION = 28` ; tampon circulaire pré-alloué (64 Ko) et mise à jour de `ProvenanceChain` dans `syncWorkerLoop()`.
-  - `engine/src/core/RecordCodec.hpp` / `RecordCodec.cpp` : encodage/décodage des types 27–28, `STROKE_BEGIN` v9 (`input_source_flags`) et `STROKE_END` v3 (`stroke_mono_duration_ms`), avec lecture intacte des versions v1–v8.
-  - `engine/src/doc/doc_state.hpp` / `doc_state.cpp` : `state.bin` version 7 (bloc provenance optionnel).
+  - `engine/src/doc/journal.hpp` / `journal.cpp` : `RecordType::PROVENANCE_GENESIS = 28`, `PROVENANCE_SESSION = 29` (`VECTOR_OP = 27`) ; tampon circulaire pré-alloué (64 Ko) et mise à jour de `ProvenanceChain` dans `syncWorkerLoop()`.
+  - `engine/src/core/RecordCodec.hpp` / `RecordCodec.cpp` : encodage/décodage des types 28–29, `STROKE_BEGIN` v9 (`input_source_flags`) et `STROKE_END` v3 (`stroke_mono_duration_ms`), avec lecture intacte des versions v1–v8.
+  - `engine/src/doc/doc_state.hpp` / `doc_state.cpp` : `state.bin` version 8 (bloc provenance optionnel après v7 vectorielle).
   - `engine/src/formats/PngCodec.hpp` / `PngCodec.cpp` : double hachage en flux (`canonical_pixels_sha256` et `artifact_sha256`) + écriture d'un chunk ancillaire `esQp` (et `iTXt` XMP optionnel) juste avant `IEND`.
   - `engine/src/formats/OraCodec.hpp` / `OraCodec.cpp` : hachage par entrée ZIP et écriture optionnelle de `META-INF/esquisse-proof.json`.
   - `engine/include/esquisse_engine.h` et `engine/src/core/esquisse_engine_c.cpp` : nouvelle section datée exposant `es_provenance_get_summary`, `es_provenance_record_session`, `es_provenance_export_png`, `es_provenance_export_ora`, `es_provenance_prepare_manifest`, `es_provenance_build_tsq` et `es_provenance_inspect_receipt`.
@@ -509,8 +509,8 @@ Les valeurs ci-dessous sont des ordres de grandeur d'architecture à confirmer p
 
 Chaque lot est livrable, testable et vérifiable indépendamment sur une branche dédiée, sans casser les anciens feuillets ni la CI existante.
 
-### Lot 1 — Socle SHA-256, chaînage incrémental et `state.bin` v7 (C++17)
-- **Périmètre** : `sha256.{hpp,cpp}`, `provenance_chain.{hpp,cpp}`, `RecordType` 27–28, `RecordCodec` (`STROKE_BEGIN` v9, `STROKE_END` v3), intégration `JournalWriter` worker, `state.bin` v7, reprise après crash.
+### Lot 1 — Socle SHA-256, chaînage incrémental et `state.bin` v8 (C++17)
+- **Périmètre** : `sha256.{hpp,cpp}`, `provenance_chain.{hpp,cpp}`, `RecordType` 28–29, `RecordCodec` (`STROKE_BEGIN` v9, `STROKE_END` v3), intégration `JournalWriter` worker, `state.bin` v8, reprise après crash.
 - **Vérification** :
   - Tests unitaires gtest SHA-256 contre vecteurs officiels NIST CAVP (messages vides, courts, multi-blocs, alignements).
   - Test de cohérence chaîne incrémentale vs re-hachage complet de `journal.bin` sur 500 opérations variées (traits, gomme, remplissage, calques, annuler/rétablir, transformations).

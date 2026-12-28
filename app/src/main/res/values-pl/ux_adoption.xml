@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="demo_carnet_title">Pierwszy szkicownik</string>
+    <string name="demo_feuillet_title">Przykładowy arkusz</string>
+    <string name="demo_layer_colors">Kolory</string>
+    <string name="demo_layer_sketch">Szkic</string>
+    <string name="demo_layer_ink">Tusz</string>
+    <string name="external_import_title">Zaimportowany obraz</string>
+    <string name="about_copy_diagnostics">Kopiuj informacje techniczne</string>
+    <string name="about_diagnostics_copied">Skopiowano informacje techniczne</string>
+</resources>

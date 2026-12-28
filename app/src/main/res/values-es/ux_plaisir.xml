@@ -1,0 +1,20 @@
+<resources>
+    <string name="ux_plaisir_colordrop_hint">Soltar para rellenar</string>
+    <string name="ux_plaisir_colordrop_threshold_fmt">Umbral %1$d %%</string>
+    <string name="ux_plaisir_colordrop_done">Listo</string>
+    <string name="ux_plaisir_colordrop_outside">Fuera del lienzo</string>
+    <string name="ux_plaisir_colordrop_action_cd">Relleno por arrastre de color</string>
+    <string name="ux_plaisir_hover_cursor_label">Cursor flotante del lápiz</string>
+    <string name="ux_plaisir_hover_cursor_desc">Muestra un anillo del tamaño del pincel al acercar el lápiz.</string>
+    <string name="ux_plaisir_fullscreen_enter">Pantalla completa</string>
+    <string name="ux_plaisir_fullscreen_exit">Salir de pantalla completa</string>
+    <string name="ux_plaisir_lasso_fill">Rellenar con lazo</string>
+    <string name="ux_plaisir_presets_title">Tamaños guardados</string>
+    <string name="ux_plaisir_presets_add">Guardar %1$d px</string>
+    <string name="ux_plaisir_presets_remove_cd">Quitar el tamaño %1$d px</string>
+    <string name="ux_plaisir_presets_cycle">Siguiente tamaño guardado</string>
+    <string name="ux_plaisir_presets_empty">Toca Guardar para fijar hasta 4 tamaños.</string>
+    <string name="ux_plaisir_presets_open_cd">Tamaños guardados, %1$d px</string>
+    <string name="ux_plaisir_shortcuts_title">Atajos de teclado</string>
+    <string name="ux_plaisir_shortcuts_body">Ctrl/Cmd+Z: Deshacer\nCtrl/Cmd+Mayús+Z o Y: Rehacer\nB: Pincel · E: Borrador · I: Color\nG: Rellenar · L: Lazo · Mayús+L: Rellenar con lazo · T: Texto\n[ / ]: Tamaño · + / -: Zoom · 0: Restablecer vista\nM: Espejo · V: Escala de grises · F / F11: Pantalla completa\nCtrl/Cmd+Mayús+N: Nueva capa · Esc: Cerrar / Cancelar</string>
+</resources>

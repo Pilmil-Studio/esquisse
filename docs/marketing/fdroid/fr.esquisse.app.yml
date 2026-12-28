@@ -1,0 +1,31 @@
+# Brouillon pour fdroiddata/metadata/fr.esquisse.app.yml (à vérifier avec `fdroid lint` et `fdroid build` avant la demande).
+Categories:
+  - Graphics
+License: MPL-2.0
+WebSite: https://esquisse.pilmil.org/en/
+SourceCode: https://github.com/Pilmil-Studio/esquisse
+IssueTracker: https://github.com/Pilmil-Studio/esquisse/issues
+
+AutoName: Esquisse
+
+RepoType: git
+Repo: https://github.com/Pilmil-Studio/esquisse.git
+
+Builds:
+  - versionName: 1.3.1
+    versionCode: 10301
+    commit: v1.3.1
+    subdir: app
+    submodules: true
+    sudo:
+      - apt-get update
+      - apt-get install -y ninja-build
+    prebuild: sdkmanager "cmake;4.1.2"   # à valider : le CMake épinglé par app/build.gradle.kts doit venir du SDK
+    gradle:
+      - yes
+    ndk: 28.2.13676358
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 1.3.1
+CurrentVersionCode: 10301

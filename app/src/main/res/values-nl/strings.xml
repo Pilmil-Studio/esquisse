@@ -54,7 +54,7 @@
     <string name="brush_tip_flat">Platte haren</string>
     <string name="brush_tip_square">Vierkant pastel</string>
     <string name="brush_editor_dry_tip">Droog</string>
-    <string name="brush_editor_wet_pickup">Natte opname (experimenteel)</string>
+    <string name="brush_editor_wet_pickup">Natte opname</string>
     <string name="brush_editor_aspect">Afplatting</string>
     <string name="brush_editor_reset">Standaardwaarden</string>
     <string name="brush_action_edit">Bewerken</string>

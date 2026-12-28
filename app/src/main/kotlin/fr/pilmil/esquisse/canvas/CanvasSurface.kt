@@ -14,9 +14,11 @@ import android.os.SystemClock
 import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.PixelCopy
+import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.graphics.lowlatency.BufferInfo
@@ -321,6 +323,9 @@ class EsquisseCanvasView(
      */
     @Volatile var drawBlocked: Boolean = false
     var onDrawBlocked: () -> Unit = {}
+
+    /** Trait refusé par le moteur au départ (estompe ou tampon sur un calque vectoriel) : rien n'est dessiné. */
+    var onStrokeRefused: () -> Unit = {}
     private var blockedStroke = false
 
     /** Dernier point touché, en pixels de la vue (pour situer les retours visuels, ex. QuickShape validé). */
@@ -332,7 +337,7 @@ class EsquisseCanvasView(
     @Volatile private var pickerX = 0f
     @Volatile var pickerLayerOnly = false
     @Volatile private var pickerY = 0f
-    private val longPressRunnable = Runnable { arbiter.onLongPressTimeout(android.os.SystemClock.uptimeMillis().toDouble()) }
+    private val longPressRunnable = Runnable { arbiter.onLongPressTimeout(System.nanoTime() / 1_000_000.0) }
 
     /** Exécute [block] sur le thread de rendu, document ouvert et rendu prêt. */
     fun runOnEngine(redraw: Boolean = false, block: (EsquisseEngine) -> Unit) {
@@ -433,8 +438,15 @@ class EsquisseCanvasView(
     val useDrawingRefresh = diagSwitches["voile"] ?: true
     private val diagFrontDraws = java.util.concurrent.atomic.AtomicInteger(0)
     private var diagLastMs = 0.0
-    private val tipPredictor = TipPredictor()
+    private val usePredictionV1 = BuildConfig.DIAGNOSTIC_LOGS && diagSwitches["prediction_v1"] == true
+    private val tipPredictor = TipPredictor(
+        dpPerPx = dpPerPx,
+        legacyMode = usePredictionV1,
+    )
+    private var highRefreshActive = false
     private val moveScratch = RawSampleBuffer(64)
+    private val upScratch = RawSampleBuffer(16)
+    private var lastPredictPushMs = Double.NEGATIVE_INFINITY
     private var uiHadPredicted = false
 
     /**
@@ -520,6 +532,7 @@ class EsquisseCanvasView(
                 idleHandler.postDelayed(longPressRunnable, GestureArbiter.DEFAULT_LONG_PRESS_MS.toLong())
                 if (drawBlocked) {
                     blockedStroke = true
+                    setDrawingFrameRate(false)
                     post { onDrawBlocked() }
                     return
                 }
@@ -530,10 +543,13 @@ class EsquisseCanvasView(
                     fillDownRawX = lastRawX
                     fillDownRawY = lastRawY
                     fillPending = true
+                    setDrawingFrameRate(false)
                     return
                 }
                 activeStrokeTrack = true
                 uiHadPredicted = false
+                lastPredictPushMs = Double.NEGATIVE_INFINITY
+                setDrawingFrameRate(true)
                 lastStrokeSx = sx
                 lastStrokeSy = sy
                 lastStrokePressure = pressure
@@ -596,6 +612,7 @@ class EsquisseCanvasView(
 
             override fun onLassoBegin(sx: Float, sy: Float) {
                 cancelIdleCommit()
+                setDrawingFrameRate(true)
                 val c = activeTransform.screenToCanvas(sx, sy)
                 post { onStrokeDrawingChanged(true) }
                 selectionHost?.lassoBegin(c.x, c.y)
@@ -607,11 +624,13 @@ class EsquisseCanvasView(
             }
 
             override fun onLassoEnd() {
+                setDrawingFrameRate(false)
                 post { onStrokeDrawingChanged(false) }
                 selectionHost?.lassoEnd()
             }
 
             override fun onLassoCancel() {
+                setDrawingFrameRate(false)
                 post { onStrokeDrawingChanged(false) }
                 selectionHost?.lassoCancel()
             }
@@ -712,7 +731,20 @@ class EsquisseCanvasView(
                 val durationMs = if (strokeStartMonoMs > 0L) (nowMonoMs - strokeStartMonoMs).coerceAtLeast(1L) else 0L
                 strokeStartMonoMs = 0L
                 lastStrokeEndMonoMs = nowMonoMs
+                lastPredictPushMs = Double.NEGATIVE_INFINITY
                 post { onStrokeDrawingChanged(false) }
+                // Derniers points livrés avec ACTION_UP / ACTION_POINTER_UP actif avant la fin du trait.
+                if (upScratch.count > 0) {
+                    if (useResampling) {
+                        resampler.push(upScratch)
+                        if (useTipPrediction) tipPredictor.add(upScratch)
+                    } else {
+                        val upBatch = acquireBatch()
+                        upBatch.samples.copyFrom(upScratch)
+                        commandQueue.add(upBatch)
+                    }
+                    upScratch.clear()
+                }
                 // Tout le tampon part avant la fin du trait, dans l'ordre.
                 flushResampler()
                 resampler.reset()
@@ -741,10 +773,13 @@ class EsquisseCanvasView(
                 uiHadPredicted = false
                 strokeStartMonoMs = 0L
                 lastStrokeEndMonoMs = SystemClock.elapsedRealtime()
+                lastPredictPushMs = Double.NEGATIVE_INFINITY
+                upScratch.clear()
                 resampler.reset()
                 post { onStrokeDrawingChanged(false) }
                 frontBufferedRenderer.cancel()
                 frontRequested.set(false)
+                setDrawingFrameRate(false)
                 commandQueue.add(acquireBatch().apply { isCancel = true })
                 requestMulti("L432")
             }
@@ -812,7 +847,36 @@ class EsquisseCanvasView(
             requestMulti("L495")
         }
 
-        override fun surfaceDestroyed(holder: SurfaceHolder) = Unit
+        override fun surfaceDestroyed(holder: SurfaceHolder) {
+            highRefreshActive = false
+        }
+    }
+
+    private fun setDrawingFrameRate(active: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || highRefreshActive == active) return
+        val surface = holder.surface ?: return
+        if (!surface.isValid) return
+        if (active) {
+            val maxHz = display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: display?.refreshRate ?: 60f
+            if (maxHz <= 61f) return
+            runCatching {
+                surface.setFrameRate(
+                    maxHz,
+                    Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
+                    Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS,
+                )
+            }
+            highRefreshActive = true
+        } else {
+            runCatching {
+                surface.setFrameRate(
+                    0f,
+                    Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
+                    Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS,
+                )
+            }
+            highRefreshActive = false
+        }
     }
 
     init {
@@ -969,6 +1033,7 @@ class EsquisseCanvasView(
         android.os.Trace.beginSection("esq.commit")
         frontBufferedRenderer.commit()
         android.os.Trace.endSection()
+        setDrawingFrameRate(false)
         scheduleEngineIdle()
     }
     private val idleWork = Runnable {
@@ -1068,7 +1133,7 @@ class EsquisseCanvasView(
                         // Pas de prédiction doigt posé en mode « forme tenue » ou hors tracé : le moteur filtre aussi.
                         var clearStalePrediction = false
                         if (useTipPrediction) {
-                            tipPredictor.predict(frameMs, resampler.lastSentMs, batch.predicted)
+                            tipPredictor.predict(frameMs, resampler.lastSentMs, batch.predicted, nominalFrameMs())
                             batch.hasPredictionUpdate = true
                             clearStalePrediction = uiHadPredicted && batch.predicted.count == 0
                             uiHadPredicted = batch.predicted.count > 0
@@ -1092,6 +1157,8 @@ class EsquisseCanvasView(
                             )
                         }
                     } else {
+                        val frameMs = frameTimeNanos / 1_000_000.0
+                        val periodMs = nominalFrameMs()
                         var tick: StrokeRenderBatch? = null
                         if (nowMs - lastStrokeTMs >= HOLD_TICK_MIN_GAP_MS) {
                             arbiter.onHoldTick(nowMs)
@@ -1102,18 +1169,23 @@ class EsquisseCanvasView(
                             )
                         }
                         if (useTipPrediction) {
-                            // Pointe prédite recalculée à chaque image (affichage seul) : les réels sont partis.
-                            val b = tick ?: acquireBatch()
-                            tipPredictor.predict(frameTimeNanos / 1_000_000.0, lastStrokeTMs, b.predicted)
-                            b.hasPredictionUpdate = true
-                            val clearStale = uiHadPredicted && b.predicted.count == 0
-                            uiHadPredicted = b.predicted.count > 0
-                            if (tick != null || b.predicted.count > 0 || clearStale) tick = b else recycleBatch(b)
+                            // Ne pas redécouper un intervalle déjà servi par ACTION_MOVE il y a moins de 0,45 période
+                            // (hors prediction_v1=1, qui isole TipPredictor v1 sur le pont d'aperçu actuel).
+                            if (usePredictionV1 || tick != null || frameMs - lastPredictPushMs >= periodMs * 0.45) {
+                                val b = tick ?: acquireBatch()
+                                val predMs = max(frameMs, lastPredictPushMs)
+                                tipPredictor.predict(predMs, lastStrokeTMs, b.predicted, periodMs)
+                                lastPredictPushMs = predMs
+                                b.hasPredictionUpdate = true
+                                val clearStale = uiHadPredicted && b.predicted.count == 0
+                                uiHadPredicted = b.predicted.count > 0
+                                if (tick != null || b.predicted.count > 0 || clearStale) tick = b else recycleBatch(b)
+                            }
                         }
                         if (tick != null) commandQueue.add(tick)
                     }
                 }
-                requestFrontFrame()
+                if (!commandQueue.isEmpty()) requestFrontFrame()
                 choreographer.postFrameCallback(this)
             } else {
                 frameCallbackPosted = false
@@ -1185,9 +1257,10 @@ class EsquisseCanvasView(
             frontBufferedRenderer.renderFrontBufferedLayer(frameToken)
             android.os.Trace.endSection()
         } else {
-            // Un drapeau resté levé plus de 35 ms sans rappel (image abandonnée) ne doit plus bloquer les suivantes.
+            // Un drapeau resté levé plus de ~2,1 périodes sans rappel (image abandonnée) ne bloque plus les suivantes.
             val now = System.nanoTime()
-            if (frontRequested.compareAndSet(false, true) || now - frontRequestNs > FRONT_REQUEST_STALE_NS) {
+            val staleNs = max(20_000_000L, (nominalFrameMs() * 2.1 * 1_000_000.0).toLong())
+            if (frontRequested.compareAndSet(false, true) || now - frontRequestNs > staleNs) {
                 frontRequestNs = now
                 traceSection("esq.reqFront") { "esq.reqFront q=" + commandQueue.size }
                 frontBufferedRenderer.renderFrontBufferedLayer(frameToken)
@@ -1206,7 +1279,7 @@ class EsquisseCanvasView(
         }
         val overrides = batch.brushOverrides
         val dynamics = batch.brushDynamics
-        if (dynamics != null) {
+        val rc = if (dynamics != null) {
             batch.brushTip?.let(::registerTip)
             engine.strokeBeginDynamics(
                 brush = batch.brush,
@@ -1259,6 +1332,7 @@ class EsquisseCanvasView(
                 orientation = batch.firstOrientation,
             )
         }
+        if (rc == EsquisseConstants.ES_ERR_UNSUPPORTED) post { onStrokeRefused() }
     }
 
     /** Vide toute la file de commandes, dans l'ordre. Renvoie true si un trait a été terminé. */
@@ -1463,7 +1537,7 @@ class EsquisseCanvasView(
         onGesture = { g -> post { onQuickGesture(g) } },
     ).apply { isEnabled = { quickGestureEnabled(it) } }
 
-    private val quickGestureTick = Runnable { quickGestures.tick(android.os.SystemClock.uptimeMillis().toDouble()) }
+    private val quickGestureTick = Runnable { quickGestures.tick(System.nanoTime() / 1_000_000.0) }
 
     private fun observeQuickGesture(event: MotionEvent) {
         val masked = event.actionMasked
@@ -1497,14 +1571,48 @@ class EsquisseCanvasView(
             val second = if (liftIdx == 2 || liftIdx == -1) 1 else 2
             kotlin.math.hypot(event.getX(first) - event.getX(second), event.getY(first) - event.getY(second))
         } else 0f
-        quickGestures.onEvent(event.eventTime.toDouble(), count, cx, cy, allUp, span)
+        quickGestures.onEvent(MotionEventConverter.eventTimeMs(event), count, cx, cy, allUp, span)
         if (masked == MotionEvent.ACTION_POINTER_DOWN && count == 2 || lifting && count == 2) {
             removeCallbacks(quickGestureTick)
             postDelayed(quickGestureTick, (fr.pilmil.esquisse.input.QuickGestureDetector.HOLD_MS + 20).toLong())
         }
     }
 
+    /** État du curseur de survol stylet (`ACTION_HOVER_*`), observé uniquement en phase Draw. */
+    val hoverCursorState = fr.pilmil.esquisse.input.HoverCursorState()
+    var hoverCursorEnabled: Boolean = true
+        set(value) {
+            field = value
+            if (!value) hoverCursorState.hide()
+        }
+
+    override fun onHoverEvent(event: MotionEvent): Boolean {
+        if (!hoverCursorEnabled) {
+            hoverCursorState.hide()
+            return super.onHoverEvent(event)
+        }
+        val toolType = event.getToolType(0)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_HOVER_ENTER,
+            MotionEvent.ACTION_HOVER_MOVE,
+            -> {
+                hoverCursorState.update(
+                    x = event.x,
+                    y = event.y,
+                    toolType = toolType,
+                    tilt = MotionEventConverter.sanitizeAngle(event.getAxisValue(MotionEvent.AXIS_TILT, 0)),
+                    orientation = MotionEventConverter.sanitizeAngle(event.getOrientation(0)),
+                )
+            }
+            MotionEvent.ACTION_HOVER_EXIT -> hoverCursorState.hide()
+        }
+        return super.onHoverEvent(event)
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            hoverCursorState.hide()
+        }
         val action = MotionEventConverter.toTouchAction(event, activePointerId) ?: return super.onTouchEvent(event)
         InputProbe.onTouch(event, display)
         observeQuickGesture(event)
@@ -1551,7 +1659,7 @@ class EsquisseCanvasView(
             0
         }
         val primaryTool = MotionEventConverter.toPointerTool(event, trackedIdx)
-        val pressure0 = MotionEventConverter.normalizePressure(event, trackedIdx, event.getPressure(trackedIdx))
+        val pressure0 = MotionEventConverter.normalizePressure(event, trackedIdx, event.getPressure(trackedIdx), pressureCurve)
         val touchMajor0 = MotionEventConverter.sanitizeTouchMajor(event.getTouchMajor(trackedIdx))
         val tilt0 = MotionEventConverter.sanitizeAngle(event.getAxisValue(MotionEvent.AXIS_TILT, trackedIdx))
         val ori0 = MotionEventConverter.sanitizeAngle(event.getOrientation(trackedIdx))
@@ -1562,6 +1670,21 @@ class EsquisseCanvasView(
         }
         val isActivePointerUp = action == TouchAction.POINTER_UP &&
             event.getPointerId(event.actionIndex) == activePointerId
+
+        upScratch.clear()
+        if (activeStrokeTrack && !fillPending && !arbiter.isPicking && !blockedStroke &&
+            (action == TouchAction.UP || isActivePointerUp) &&
+            !MotionEventConverter.isCanceled(event.flags) &&
+            primaryTool != PointerTool.UNKNOWN
+        ) {
+            MotionEventConverter.extractSamplesInto(event, upScratch, trackedIdx, pressureCurve)
+            if (mirrorW >= 0f) {
+                for (i in 0 until upScratch.count) {
+                    upScratch.floats[i * EsquisseConstants.SAMPLE_FLOAT_STRIDE] =
+                        mirrorW - upScratch.floats[i * EsquisseConstants.SAMPLE_FLOAT_STRIDE]
+                }
+            }
+        }
 
         // Lasso : Android regroupe plusieurs positions dans un MOVE ; les points historiques passent avant le point
         // courant (le pas minimal de 2,5 px d'écran est appliqué par la sélection).
@@ -1579,7 +1702,7 @@ class EsquisseCanvasView(
         arbiter.onTouchEvent(
             action = action,
             pointerCount = event.pointerCount,
-            tMs = event.eventTime.toDouble(),
+            tMs = MotionEventConverter.eventTimeMs(event),
             primaryTool = primaryTool,
             sx0 = if (activeStrokeTrack && activeToolIsStylus) {
                 if (mirrorW >= 0f) mirrorW - event.getX(trackedIdx) else event.getX(trackedIdx)
@@ -1599,6 +1722,7 @@ class EsquisseCanvasView(
             reserveForEdgeSwipe = reserveForEdgeSwipe,
             quickGestureConsumed = quickGestures.consumed,
         )
+        upScratch.clear()
 
         if (action == TouchAction.MOVE && activeStrokeTrack &&
             (event.pointerCount == 1 || activeToolIsStylus || arbiter.isConstraining) &&
@@ -1638,9 +1762,9 @@ class EsquisseCanvasView(
                     // lot effacerait la prédiction posée par doFrame jusqu'à l'image suivante.
                     tipPredictor.add(batch.samples)
                     if (n > 0) {
-                        tipPredictor.predict(
-                            android.os.SystemClock.uptimeMillis().toDouble(), lastStrokeTMs, batch.predicted,
-                        )
+                        val nowMs = System.nanoTime() / 1_000_000.0
+                        tipPredictor.predict(nowMs, lastStrokeTMs, batch.predicted, nominalFrameMs())
+                        lastPredictPushMs = nowMs
                     }
                     batch.hasPredictionUpdate = true
                     uiHadPredicted = batch.predicted.count > 0
@@ -1722,6 +1846,26 @@ class EsquisseCanvasView(
         requestMulti("L1028")
     }
 
+    /** Zoome autour du centre de la vue (raccourcis clavier +/-). */
+    fun scaleViewBy(factor: Float) {
+        if (width <= 0 || height <= 0 || !factor.isFinite() || factor <= 0f) return
+        val cur = activeTransform
+        val cx = width * 0.5f
+        val cy = height * 0.5f
+        val nextZoom = (cur.zoom * factor).coerceIn(ViewTransform.MIN_ZOOM, ViewTransform.MAX_ZOOM)
+        val ratio = nextZoom / cur.zoom.coerceAtLeast(1e-4f)
+        val next = cur.copy(
+            zoom = nextZoom,
+            panX = cx - (cx - cur.panX) * ratio,
+            panY = cy - (cy - cur.panY) * ratio,
+        ).clamped()
+        activeTransform = next
+        arbiter.transform = next
+        hasUserTransform = true
+        onTransformChanged(next)
+        requestMulti("scaleViewBy")
+    }
+
     fun onHostStart() {
         frontBufferedRenderer.execute {
             ensureDocumentAndGlOnGlThread()
@@ -1731,6 +1875,7 @@ class EsquisseCanvasView(
 
     fun onHostStop(thumbFile: File? = null) {
         cancelIdleCommit()
+        setDrawingFrameRate(false)
         stopFrameCallback()
         val latch = CountDownLatch(1)
         frontBufferedRenderer.execute {
@@ -1840,6 +1985,7 @@ class EsquisseCanvasView(
 
     fun releaseAll(thumbFile: File? = null) {
         cancelIdleCommit()
+        setDrawingFrameRate(false)
         stopFrameCallback()
         if (destroyed) return
         destroyed = true
@@ -1922,9 +2068,6 @@ private fun readDiagFile(context: android.content.Context): Map<String, String> 
 /** Écart minimal sans événement tactile avant que le battement relance le dernier point (le 120 Hz envoie toutes les 8 ms). */
 private const val HOLD_TICK_MIN_GAP_MS = 12.0
 
-/** Une demande d'image front restée sans rappel plus longtemps est considérée perdue. */
-private const val FRONT_REQUEST_STALE_NS = 35_000_000L
-
 /**
  * Délai de calme avant de reporter le front buffer dans la couche multi-tampon. Mesuré sur SM-T510 : un trait commencé
  * pendant ce report attend 250 à 700 ms sa première image (et plus la feuille est chargée, plus c'est long). À 400 ms,
@@ -1947,8 +2090,11 @@ fun CanvasSurface(
     view: EsquisseCanvasView,
     modifier: Modifier = Modifier,
 ) {
-    AndroidView(
-        factory = { view },
-        modifier = modifier,
-    )
+    // Recrée l'AndroidView si l'instance change (ex. ouverture directe d'une variante).
+    key(view) {
+        AndroidView(
+            factory = { view },
+            modifier = modifier,
+        )
+    }
 }

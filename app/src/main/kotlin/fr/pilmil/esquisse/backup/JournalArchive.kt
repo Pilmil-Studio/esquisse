@@ -197,8 +197,9 @@ object JournalScanner {
     private const val TYPE_IMPORT = 9
     private const val TYPE_TRANSFORM = 10
     private const val TYPE_LIQUIFY = 21
-    private const val TYPE_PROVENANCE_GENESIS = 27
-    private const val TYPE_PROVENANCE_SESSION = 28
+    private const val TYPE_VECTOR_OP = 27
+    private const val TYPE_PROVENANCE_GENESIS = 28
+    private const val TYPE_PROVENANCE_SESSION = 29
     private const val TYPE_MAX = TYPE_PROVENANCE_SESSION
 
     @Throws(IOException::class)
@@ -244,7 +245,7 @@ object JournalScanner {
                     inStroke = false
                     steps++
                 }
-                TYPE_TRANSFORM, in 11..TYPE_LIQUIFY -> {
+                TYPE_TRANSFORM, in 11..TYPE_VECTOR_OP -> {
                     inStroke = false
                     steps++
                 }

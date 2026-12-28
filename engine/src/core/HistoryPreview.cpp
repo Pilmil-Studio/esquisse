@@ -58,6 +58,7 @@ bool completesStep(RecordType t, bool& inStroke) noexcept {
     case RecordType::TRANSFORM_MESH:
     case RecordType::TEXT:
     case RecordType::LIQUIFY:
+    case RecordType::VECTOR_OP:
         inStroke = false;
         return true;
     default:
@@ -910,7 +911,9 @@ std::uint32_t HistoryPreviewCache::selectiveUndoTarget(int step, std::size_t& st
     default:
         return 0;
     }
-    return owner_.findLayerIndex(targetLayer) >= 0 ? targetLayer : 0;
+    const int idx = owner_.findLayerIndex(targetLayer);
+    // Calque vectoriel : un différentiel de tuiles laisserait la géométrie, qui redessinerait le trait retiré.
+    return idx >= 0 && !owner_.layers_[static_cast<std::size_t>(idx)].isVector() ? targetLayer : 0;
 }
 
 namespace {

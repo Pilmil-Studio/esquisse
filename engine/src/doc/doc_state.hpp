@@ -3,6 +3,7 @@
 #include "doc/doc_types.hpp"
 #include "doc/provenance_chain.hpp"
 #include "tiles/ColdStorage.hpp"
+#include "vector/VectorTypes.hpp"
 
 #include <array>
 #include <cstdint>
@@ -15,6 +16,7 @@ namespace esquisse {
 /// Nature d'un nœud de l'arbre des calques (`LayerState::kind`).
 inline constexpr std::uint8_t kNodeLayer = 0;
 inline constexpr std::uint8_t kNodeGroup = 1;
+inline constexpr std::uint8_t kNodeVector = 3;
 
 /// Bits de `LayerState::group_flags`.
 inline constexpr std::uint8_t kNodeFlagCollapsed = 1u;     // groupe replié dans le panneau
@@ -163,8 +165,12 @@ struct LayerState {
     AdjustLayerParams adjust{};
     bool has_text = false;
     TextLayerMeta text{};
+    // Version 7 (évolution 21) : calques vectoriels natifs éditables.
+    bool has_vector = false;
+    VectorLayerData vector_data{};
 
     bool isGroup() const noexcept { return kind == kNodeGroup; }
+    bool isVector() const noexcept { return kind == kNodeVector; }
 
     bool operator==(const LayerState& other) const {
         return id == other.id &&
@@ -182,7 +188,9 @@ struct LayerState {
                has_adjust == other.has_adjust &&
                adjust == other.adjust &&
                has_text == other.has_text &&
-               text == other.text;
+               text == other.text &&
+               has_vector == other.has_vector &&
+               (!has_vector || vector_data == other.vector_data);
     }
     bool operator!=(const LayerState& other) const { return !(*this == other); }
 };
@@ -274,9 +282,11 @@ inline constexpr std::uint8_t kDocStateVersionWithExtended = 5;
 // Version 6 : calques de réglage complets (courbes, balance, flous directionnel et radial) et toile redimensionnée
 // dans l'index d'historique. Écrite seulement si le document en a besoin ; la version 5 reste lue.
 inline constexpr std::uint8_t kDocStateVersionWithAdjustFull = 6;
-// Version 7 : tout le contenu de la version 6, puis le bloc de provenance (longueur:u32, octets). Écrite seulement si
-// `provenance.active` ; les versions 1 à 6 restent lues et réécrites telles quelles.
-inline constexpr std::uint8_t kDocStateVersionWithProvenance = 7;
+// Version 7 (évolution 21) : calques vectoriels (écrite uniquement si un calque vectoriel est présent).
+inline constexpr std::uint8_t kDocStateVersionWithVector = 7;
+// Version 8 : tout le contenu de la version 7, puis le bloc de provenance (longueur:u32, octets). Écrite seulement si
+// `provenance.active` ; les versions 1 à 7 restent lues et réécrites telles quelles.
+inline constexpr std::uint8_t kDocStateVersionWithProvenance = 8;
 inline constexpr std::size_t kMaxProvenanceBlockBytes = 64u * 1024u;
 inline constexpr std::size_t kMaxPersistedWetTiles = 512;
 inline constexpr const char* kStateFileName = "state.bin";
