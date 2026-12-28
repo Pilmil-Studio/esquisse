@@ -103,7 +103,13 @@ data class AtelierInnovationsState(
 
 /** État du panneau, du menu radial et de la séance, tenu hors de l'écran de dessin. Seule la séance survit à une rotation. */
 @Stable
-class InnovationsHostState(studyPoseSec: Int = 0, studySession: Int = 0, vignette: Boolean = false) {
+class InnovationsHostState(
+    studyPoseSec: Int = 0,
+    studySession: Int = 0,
+    vignette: Boolean = false,
+    studyImages: List<String> = emptyList(),
+    seenImages: List<String> = emptyList(),
+) {
     var panel by mutableStateOf(AtelierInnovationsState())
     var panelOpen by mutableStateOf(false)
     var radialOpen by mutableStateOf(false)
@@ -118,19 +124,31 @@ class InnovationsHostState(studyPoseSec: Int = 0, studySession: Int = 0, vignett
 
     var vignette by mutableStateOf(vignette)
 
-    /** Planche contact à montrer : nombre de références vues (0 : aucune) et durée de la pose. */
-    var contactCount by mutableIntStateOf(0)
+    /** Images de la séance, figées à sa première pose : un ajout ou un retrait ne décale pas les suivantes. */
+    var studyImages by mutableStateOf(studyImages)
+        private set
+
+    /** Images réellement affichées pendant la séance, dans l'ordre. */
+    private var seenImages = seenImages
+
+    /** Planche contact à montrer (vide : aucune) et durée de la pose. */
+    var contactImages by mutableStateOf<List<String>>(emptyList())
         private set
     var contactPoseSec = 0
         private set
-    private var posesSeen = 0
 
-    fun poseShown(index: Int) {
-        posesSeen = maxOf(posesSeen, index + 1)
+    /** Fige la liste à la première pose et renvoie l'image à afficher, ou null (moins de deux images, ou retirée). */
+    fun showPose(pose: Int, current: List<String>): String? {
+        if (studyImages.isEmpty()) studyImages = current
+        if (studyImages.size < 2) return null
+        val image = studyImages[pose % studyImages.size]
+        if (image !in current) return null
+        if (image !in seenImages) seenImages = seenImages + image
+        return image
     }
 
     fun closeContactSheet() {
-        contactCount = 0
+        contactImages = emptyList()
     }
 
     // Couleurs relevées sur la toile et couleur de départ des harmonies, figées à l'ouverture du panneau.
@@ -149,22 +167,38 @@ class InnovationsHostState(studyPoseSec: Int = 0, studySession: Int = 0, vignett
     fun startStudy(secondsPerPose: Int) {
         studyPoseSec = secondsPerPose
         studySession += 1
-        posesSeen = 0
-        contactCount = 0
+        studyImages = emptyList()
+        seenImages = emptyList()
+        contactImages = emptyList()
     }
 
-    fun endStudy(imageCount: Int = 0) {
-        if (imageCount >= 2) {
-            contactPoseSec = studyPoseSec
-            contactCount = minOf(posesSeen, imageCount)
-        }
+    /** Fin de séance : planche contact des images vues et encore présentes. */
+    fun endStudy(current: List<String> = emptyList()) {
+        contactPoseSec = studyPoseSec
+        contactImages = seenImages.filter { it in current }
         studyPoseSec = 0
     }
 
     companion object {
-        val Saver = listSaver<InnovationsHostState, Int>(
-            save = { listOf(it.studyPoseSec, it.studySession, if (it.vignette) 1 else 0) },
-            restore = { InnovationsHostState(it[0], it[1], it[2] == 1) },
+        val Saver = listSaver<InnovationsHostState, Any>(
+            save = {
+                listOf(
+                    it.studyPoseSec,
+                    it.studySession,
+                    if (it.vignette) 1 else 0,
+                    ArrayList(it.studyImages),
+                    ArrayList(it.seenImages),
+                )
+            },
+            restore = { saved ->
+                InnovationsHostState(
+                    saved[0] as Int,
+                    saved[1] as Int,
+                    saved[2] == 1,
+                    (saved[3] as List<*>).filterIsInstance<String>(),
+                    (saved[4] as List<*>).filterIsInstance<String>(),
+                )
+            },
         )
     }
 }
@@ -196,7 +230,6 @@ fun BoxScope.InnovationsOverlays(
     onPickStudyImages: () -> Unit,
     live: InnovationsLive,
 ) {
-    val imageCount = live.images.size
     if (state.vignette) {
         LegibilityVignette(
             canvasView = live.canvasView,
@@ -207,13 +240,13 @@ fun BoxScope.InnovationsOverlays(
             onClose = { state.vignette = false },
         )
     }
-    if (state.contactCount > 0 && imageCount > 0) {
+    if (state.contactImages.isNotEmpty()) {
         ContactSheetDialog(
             feuilletDir = live.feuilletDir,
-            images = live.images.take(state.contactCount),
+            images = state.contactImages,
             secondsPerPose = state.contactPoseSec,
             onPick = { index ->
-                live.showReference(index)
+                live.showReference(live.images.indexOf(state.contactImages[index]))
                 state.closeContactSheet()
             },
             onClose = state::closeContactSheet,
@@ -223,11 +256,10 @@ fun BoxScope.InnovationsOverlays(
         key(state.studySession) {
             TimedStudy(
                 secondsPerPose = state.studyPoseSec,
-                onEnd = { state.endStudy(imageCount) },
-                totalPoses = ReferenceBoard.studyPoses(imageCount),
+                onEnd = { state.endStudy(live.images) },
+                totalPoses = ReferenceBoard.studyPoses(state.studyImages.ifEmpty { live.images }.size),
                 onPose = { pose ->
-                    state.poseShown(pose)
-                    if (imageCount >= 2) live.showReference(pose % imageCount)
+                    state.showPose(pose, live.images)?.let { live.showReference(live.images.indexOf(it)) }
                 },
                 modifier = Modifier
                     .align(Alignment.TopCenter)

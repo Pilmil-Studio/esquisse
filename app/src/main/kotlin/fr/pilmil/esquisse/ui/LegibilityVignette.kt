@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
+import fr.pilmil.esquisse.engine.EsquisseConstants
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -51,19 +52,18 @@ import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 
 private const val SIDE = 192
-private const val BAND_ROWS = 24
-private const val BAND_GAP_MS = 16L
+private const val STEP_GAP_MS = 8L
 
 /** Repos demandé après la levée du trait avant de recalculer. */
 private const val SETTLE_MS = 1_200L
 
-/** Un calcul lent espace les suivants. */
-private const val COOLDOWN_FACTOR = 4
+/** Un calcul lent espace les suivants, dans cette limite. */
+private const val MAX_COOLDOWN_MS = 6_000L
 private const val TRIES = 5
 
 /**
- * Vignette du dessin entier, recalculée après la levée du trait. Un nouveau trait annule l'attente ou les bandes
- * restantes ; la bande déjà commencée se termine. [drawing] et [revision] ne sont lus que hors composition : un trait
+ * Vignette du dessin entier, recalculée après la levée du trait. Un nouveau trait annule l'attente ou les tranches
+ * restantes ; la tranche déjà commencée se termine. [drawing] et [revision] ne sont lus que hors composition : un trait
  * ne recompose rien. Toucher la vignette ouvre l'étude de lisibilité.
  */
 @Composable
@@ -88,9 +88,9 @@ internal fun BoxScope.LegibilityVignette(
             repeat(TRIES) {
                 delay(maxOf(SETTLE_MS, cooldown))
                 val start = SystemClock.elapsedRealtime()
-                val next = captureByBands(canvasView)
+                val next = captureBySteps(canvasView)
                 if (next != null) {
-                    cooldown = (SystemClock.elapsedRealtime() - start) * COOLDOWN_FACTOR
+                    cooldown = minOf(SystemClock.elapsedRealtime() - start, MAX_COOLDOWN_MS)
                     image = next
                     return@collectLatest
                 }
@@ -136,22 +136,21 @@ internal fun BoxScope.LegibilityVignette(
     study?.let { LegibilityDialog(it) { study = null } }
 }
 
-/** Image entière, une bande par passage sur le thread de rendu ; null si le dessin a repris. */
-private suspend fun captureByBands(canvasView: EsquisseCanvasView): Bitmap? {
-    val band = ByteArray(SIDE * BAND_ROWS * 4)
-    val full = ByteArray(SIDE * SIDE * 4)
-    var y = 0
+/** Image entière, une tranche par passage sur le thread de rendu ; null si le dessin a repris. */
+private suspend fun captureBySteps(canvasView: EsquisseCanvasView): Bitmap? {
+    val pixels = ByteArray(SIDE * SIDE * 4)
+    var restart = true
     while (true) {
-        val (w, h) = suspendCancellableCoroutine<Pair<Int, Int>?> { continuation ->
-            canvasView.captureThumbnailBand(SIDE, y, BAND_ROWS, band) { continuation.resume(it) }
-        } ?: return null
-        if (w <= 0 || h <= 0 || w > SIDE || h > SIDE) return null
-        band.copyInto(full, y * w * 4, 0, minOf(BAND_ROWS, h - y) * w * 4)
-        y += BAND_ROWS
-        if (y >= h) {
-            return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                .apply { copyPixelsFromBuffer(ByteBuffer.wrap(full, 0, w * h * 4)) }
+        val (rc, w, h) = suspendCancellableCoroutine<Triple<Int, Int, Int>> { continuation ->
+            canvasView.captureThumbnailStep(SIDE, restart, pixels) { rc, w, h -> continuation.resume(Triple(rc, w, h)) }
         }
-        delay(BAND_GAP_MS)
+        if (rc < 0) return null
+        if (rc == EsquisseConstants.ES_OK) {
+            if (w <= 0 || h <= 0 || w > SIDE || h > SIDE) return null
+            return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                .apply { copyPixelsFromBuffer(ByteBuffer.wrap(pixels, 0, w * h * 4)) }
+        }
+        restart = false
+        delay(STEP_GAP_MS)
     }
 }

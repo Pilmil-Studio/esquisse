@@ -42,8 +42,8 @@ object ReferenceImageStore {
         try {
             val target = file(feuilletDir, name)
             val tmp = File(feuilletDir, "$name.tmp")
-            tmp.outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out) }
-            if (!tmp.renameTo(target)) {
+            val written = tmp.outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out) }
+            if (!written || !tmp.renameTo(target)) {
                 tmp.delete()
                 return null
             }

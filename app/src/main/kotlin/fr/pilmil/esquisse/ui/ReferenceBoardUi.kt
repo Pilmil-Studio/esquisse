@@ -1,5 +1,9 @@
 package fr.pilmil.esquisse.ui
 
+import kotlinx.coroutines.delay
+import fr.pilmil.esquisse.reference.ReferenceFiles
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.LaunchedEffect
 import android.graphics.Bitmap
 import android.icu.text.MeasureFormat
 import android.net.Uri
@@ -72,8 +76,8 @@ internal fun applyReference(
 }
 
 /**
- * Sélecteur d'images de la planche, copiées une par une dans le feuillet. Planche pleine : une image choisie seule
- * remplace celle affichée, les autres sont laissées. Renvoie l'action qui l'ouvre.
+ * Sélecteur d'images de la planche, copiées une par une dans le feuillet et ajoutées aussitôt. Planche pleine : rien
+ * n'est remplacé. Renvoie l'action qui l'ouvre.
  */
 @Composable
 internal fun rememberReferenceImporter(
@@ -91,41 +95,61 @@ internal fun rememberReferenceImporter(
     val msgError = stringResource(R.string.reference_error)
     val msgFull = stringResource(R.string.planche_full, ReferenceBoard.MAX_IMAGES)
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
-            var next = state.value
             var message: String? = null
             for (uri in uris) {
-                val current = next
-                val file = ReferenceBoard.freeFile(current?.images.orEmpty())
-                    ?: current?.activeFile?.takeIf { uris.size == 1 }
+                // L'annulation d'un retrait tombe avant qu'un emplacement libéré ne soit réécrit.
+                removed.value = null
+                val file = ReferenceFiles.reserve(feuilletDir, state.value?.images.orEmpty())
                 if (file == null) {
                     message = msgFull
                     break
                 }
-                val ok = withContext(Dispatchers.IO) { ReferenceImageStore.import(context, uri, feuilletDir, file) != null }
-                if (!ok) {
-                    message = msgError
-                    continue
-                }
-                next = if (current == null) {
-                    // Planche neuve : les images d'une fermeture encore annulable sont abandonnées.
-                    withContext(Dispatchers.IO) { ReferenceImageStore.deleteUnused(feuilletDir, listOf(file)) }
-                    newState().copy(images = listOf(file))
-                } else {
-                    ReferenceBoard.add(current, file)
+                try {
+                    val ok = withContext(Dispatchers.IO) {
+                        ReferenceImageStore.import(context, uri, feuilletDir, file) != null
+                    }
+                    if (!ok) {
+                        message = msgError
+                        continue
+                    }
+                    removed.value = null
+                    val next = state.value?.let { ReferenceBoard.add(it, file) } ?: newState().copy(images = listOf(file))
+                    applyReference(next, state, bitmap, revision, persist)
+                } finally {
+                    ReferenceFiles.release(feuilletDir, file)
                 }
             }
             message?.let(onMessage)
-            val result = next ?: return@launch
-            removed.value = null
-            bitmap.value = null
-            revision.intValue++
-            state.value = result
-            persist(result)
         }
     }
-    return remember(launcher) { { launcher.launch(arrayOf("image/*")) } }
+    val full = rememberUpdatedState(onMessage)
+    return remember(launcher) {
+        {
+            if ((state.value?.images?.size ?: 0) >= ReferenceBoard.MAX_IMAGES) {
+                full.value(msgFull)
+            } else {
+                launcher.launch(arrayOf("image/*"))
+            }
+        }
+    }
+}
+
+/**
+ * Nettoyage des images retirées : à l'ouverture du feuillet (retrait interrompu), et après chaque retrait, une fois
+ * passé le délai d'annulation, même si l'écran a été quitté entre-temps.
+ */
+@Composable
+internal fun ReferenceCleanupEffects(feuilletDir: File, removed: MutableState<ReferenceState?>, undoMs: Long) {
+    LaunchedEffect(feuilletDir) { ReferenceFiles.cleanupLater(feuilletDir, 0L) }
+    LaunchedEffect(removed.value) {
+        if (removed.value != null) {
+            // Marge d'une seconde : une annulation au dernier instant doit précéder l'effacement.
+            ReferenceFiles.cleanupLater(feuilletDir, undoMs + 1_000L)
+            delay(undoMs)
+            removed.value = null
+        }
+    }
 }
 
 /** Vignettes des images, décodées une à la fois à [ReferenceBoard.THUMB_SIDE] px au plus. */

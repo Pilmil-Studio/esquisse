@@ -1264,20 +1264,19 @@ ES_JNI(jint, nativeRenderThumbnail)(JNIEnv* env, jobject, jlong handle, jint max
     return ES_OK;
 }
 
-ES_JNI(jint, nativeRenderThumbnailBand)(JNIEnv* env, jobject, jlong handle, jint maxSide, jint y0, jint rows,
-                                        jbyteArray out, jintArray dims) {
+ES_JNI(jint, nativeThumbnailStep)(JNIEnv* env, jobject, jlong handle, jint maxSide, jboolean restart, jint budgetUs,
+                                  jbyteArray out, jintArray dims) {
     auto* h = fromJlong(handle);
-    if (h == nullptr || h->engine == nullptr || maxSide <= 0 || maxSide > 512 || rows <= 0 || rows > maxSide) {
+    if (h == nullptr || h->engine == nullptr || maxSide <= 0 || maxSide > 512) {
         return ES_ERR_ARGUMENT;
     }
-    std::uint8_t* buf = scratchBytes(h, static_cast<std::size_t>(maxSide) * rows * 4u);
+    std::uint8_t* buf = scratchBytes(h, static_cast<std::size_t>(maxSide) * maxSide * 4u);
     int w = 0, hh = 0;
-    const int rc = es_render_thumbnail_band(h->engine, maxSide, y0, rows, buf, &w, &hh);
+    const int rc = es_thumbnail_step(h->engine, maxSide, restart == JNI_TRUE ? 1 : 0, budgetUs, buf, &w, &hh);
     if (rc != ES_OK) {
         return rc;
     }
-    const int written = rows < hh - y0 ? rows : hh - y0;
-    if (!copyOut(env, out, buf, static_cast<std::size_t>(w) * written * 4u)) {
+    if (!copyOut(env, out, buf, static_cast<std::size_t>(w) * hh * 4u)) {
         return ES_ERR_ARGUMENT;
     }
     writeDims(env, dims, w, hh);

@@ -1020,10 +1020,9 @@ private fun SketchScreenContent(
     var referenceRevision by referenceRevisionState
     // Référence fermée, encore récupérable quelques secondes (message annulable).
     val referenceRemovedState = remember(docDir) { mutableStateOf<fr.pilmil.esquisse.reference.ReferenceState?>(null) }
-    var referenceRemoved by referenceRemovedState
     fun persistReference(s: fr.pilmil.esquisse.reference.ReferenceState?) {
         val dir = feuillet.dir
-        ioScope.launch { runCatching { libraryRepo.saveFeuilletReference(dir, s) } }
+        fr.pilmil.esquisse.reference.ReferenceFiles.persist { libraryRepo.saveFeuilletReference(dir, s) }
     }
     val pickReferences = rememberReferenceImporter(
         feuilletDir = feuillet.dir,
@@ -1090,16 +1089,7 @@ private fun SketchScreenContent(
             referenceBitmap = null
         }
     }
-    // Fermeture annulable : le fichier n'est effacé qu'après le délai du message.
-    LaunchedEffect(referenceRemoved) {
-        if (referenceRemoved != null) {
-            delay(REFERENCE_UNDO_MS)
-            val dir = feuillet.dir
-            val keep = referenceState?.images.orEmpty()
-            withContext(Dispatchers.IO) { fr.pilmil.esquisse.reference.ReferenceImageStore.deleteUnused(dir, keep) }
-            referenceRemoved = null
-        }
-    }
+    ReferenceCleanupEffects(feuillet.dir, referenceRemovedState, REFERENCE_UNDO_MS)
 
     SketchSessionEffects(
         lifecycleOwner = lifecycleOwner,

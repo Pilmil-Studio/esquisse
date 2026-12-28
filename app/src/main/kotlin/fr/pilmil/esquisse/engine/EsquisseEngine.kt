@@ -798,11 +798,12 @@ class EsquisseEngine(
         return if (rc == EsquisseConstants.ES_OK) dims[0] to dims[1] else null
     }
 
-    /** Lignes [y0, y0 + rows) de la miniature ; renvoie ses dimensions entières. [out] : maxSide × rows × 4. */
-    fun renderThumbnailBand(maxSide: Int, y0: Int, rows: Int, out: ByteArray): Pair<Int, Int>? {
-        val rc = callInt { nativeRenderThumbnailBand(it, maxSide, y0, rows, out, dims) }
-        return if (rc == EsquisseConstants.ES_OK) dims[0] to dims[1] else null
-    }
+    /**
+     * Une tranche de la miniature en direct : 1 à poursuivre, ES_OK quand [out] (maxSide² × 4) est écrit et
+     * [lastWidth] / [lastHeight] à jour, négatif si le moteur ne peut pas sans attendre.
+     */
+    fun thumbnailStep(maxSide: Int, restart: Boolean, budgetUs: Int, out: ByteArray): Int =
+        callInt { nativeThumbnailStep(it, maxSide, restart, budgetUs, out, dims) }
 
     fun renderAnimationFrame(frameId: Int, bgLayerId: Int, maxSide: Int, out: ByteArray): Pair<Int, Int>? {
         val rc = callInt { nativeRenderThumbnail(it, maxSide, out, dims, frameId, bgLayerId) }
@@ -1491,8 +1492,8 @@ class EsquisseEngine(
     private external fun nativeRenderThumbnail(
         handle: Long, maxSide: Int, out: ByteArray, dims: IntArray, frameId: Int, bgLayerId: Int,
     ): Int
-    private external fun nativeRenderThumbnailBand(
-        handle: Long, maxSide: Int, y0: Int, rows: Int, out: ByteArray, dims: IntArray,
+    private external fun nativeThumbnailStep(
+        handle: Long, maxSide: Int, restart: Boolean, budgetUs: Int, out: ByteArray, dims: IntArray,
     ): Int
     private external fun nativeHistoryCount(handle: Long): Int
     private external fun nativeHistoryFork(handle: Long, step: Int, destDir: String): Int

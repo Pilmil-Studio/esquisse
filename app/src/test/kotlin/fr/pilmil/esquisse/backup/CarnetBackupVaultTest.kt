@@ -4,6 +4,7 @@ import fr.pilmil.core.platform.backup.AndroidBackupVault
 import fr.pilmil.core.platform.backup.BackupVault
 import fr.pilmil.esquisse.library.GridType
 import fr.pilmil.esquisse.library.LibraryRepository
+import fr.pilmil.esquisse.reference.ReferenceState
 import fr.pilmil.esquisse.library.PaperTint
 import fr.pilmil.esquisse.library.SimpleJson
 import org.junit.Assert.assertArrayEquals
@@ -270,6 +271,10 @@ class CarnetBackupVaultTest {
         for (path in sheetFiles) {
             File(sheet.dir, path).apply { parentFile?.mkdirs() }.writeText(path)
         }
+        repo.saveFeuilletReference(
+            sheet.dir,
+            ReferenceState(0f, 0f, 0.3f, images = listOf("reference.jpg", "reference-2.jpg", "reference-6.jpg")),
+        )
         File(carnet.dir, "export-recipes.json").writeText("recettes")
 
         val container = backupVault.exportCarnetToBytes(carnet.dir, "phrase-secrete".toCharArray())
@@ -278,6 +283,29 @@ class CarnetBackupVaultTest {
         val dir = restored.feuillets.single().dir
         for (path in sheetFiles) assertEquals(path, File(dir, path).readText())
         assertEquals("recettes", File(restored.dir, "export-recipes.json").readText())
+    }
+
+    @Test
+    fun removedReferenceImagesStayOutOfTheBackup() {
+        val repo = LibraryRepository(tempFolder.root) { 1000L }
+        val backupVault = CarnetBackupVault(repo, AndroidBackupVault(iterations = 1_000))
+        val carnet = repo.createCarnet("Atelier")
+        val kept = repo.createFeuillet(carnet.meta.id, "Gardée")!!
+        val closed = repo.createFeuillet(carnet.meta.id, "Fermée")!!
+        for (sheet in listOf(kept, closed)) {
+            File(sheet.dir, "reference.jpg").writeText("a")
+            File(sheet.dir, "reference-2.jpg").writeText("b")
+        }
+        // Métadonnées d'avant la planche : une image, sans liste. L'autre feuille n'a plus de référence du tout.
+        repo.saveFeuilletReference(kept.dir, ReferenceState(0f, 0f, 0.3f))
+
+        val container = backupVault.exportCarnetToBytes(carnet.dir, "phrase-secrete".toCharArray())
+        val restored = backupVault.restoreCarnetFromBytes(container, "phrase-secrete".toCharArray(), "restauré")
+
+        val names = restored.feuillets.flatMap { sheet ->
+            sheet.dir.list().orEmpty().filter { it.startsWith("reference") }
+        }
+        assertEquals(listOf("reference.jpg"), names)
     }
 
     @Test

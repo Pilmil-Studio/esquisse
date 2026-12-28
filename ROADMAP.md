@@ -287,7 +287,7 @@ Une case n'est cochée que si la fonction est utilisable dans l'appli. Les modul
 - [x] **14. Séances de croquis chronométrés.** Minuteur, une pose par image de la planche (cinq poses avec une seule image ou aucune) et planche contact des références en fin de séance (28 décembre 2026).
   - [ ] Essai d'une séance sur appareil.
 - [ ] **15. Symétrie organique.** `OrganicSymmetry::branchVariation` testé ; le tracé en symétrie ne s'en sert pas.
-- [ ] **16. Vignette de lisibilité en direct.** Vignette codée : recalculée par bandes après la levée du trait, abandonnée dès qu'on redessine. Restent à mesurer son effet sur le trait suivant et sa durée sur tablette.
+- [ ] **16. Vignette de lisibilité en direct.** Vignette codée, désactivée par défaut : calculée par tranches après la levée du trait, différée tant que le GPU a des relectures en attente, abandonnée dès qu’on redessine. Restent à mesurer son effet sur le trait suivant et sa durée sur tablette.
 - [ ] **17. Gomme d'intersection d'encrage.** `InkIntersectionEraser` testé ; aucun outil ne l'utilise.
 - [ ] **18. Mode mosaïque plein écran.** `WrapAroundPreview` testé, non affiché ; l'aperçu de motif raccordable existant est indépendant.
 - [ ] **19. Règles parallèles et lignes de vitesse.** `RulerConstraints` testé ; reste à le relier aux règles de l'Atelier.
