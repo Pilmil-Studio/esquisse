@@ -3,7 +3,7 @@ import XCTest
 final class CarnetVaultTests: XCTestCase {
     private var root: URL!
     /// Coffre fabriqué avec le JDK selon le format d'Android (PBKDF2 100 000 itérations, contenu fictif).
-    private let androidContainer = "UElMTUlMAQABAgMEBQYHCAkKCwwNDg8AAYagZGVmZ2hpamtsbW5vsA/a1Xg3w807U3k7yblzUbG83PZNvVMA+HsldchePUplz3oiDAXykBdhNl0eXMH/T65sU7oUQTCw+r0pWtVbzlgh0k2rcKKiDnut5YnBgAfuPzjbi7yaBysUHaVxRD90lLqvk5wkyA2hHOk6Hgn/5O04dfpkzqfv47NPruHfP3f0FSYVpMBi15jlSm9ceb7jEVo13v9me3c+m5nEJc4FfJ5mTUPAqJkFm7dFrszLGkstQQwbIb++sLEYisHDcp6SpZDcTnNqNnBdE1bbw1JAXPc1hgIF8Pdq1Q=="
+    private let androidContainer = "UElMTUlMAQABAgMEBQYHCAkKCwwNDg8AAYagZGVmZ2hpamtsbW5vc6L6KT6mI9NA6WqcAbwIDIvKyzWnC57CCCDM3IV0JvCHNqhDc4P0jfRfz/jlhFmOL1VNRqJO7SXXWZi0ZkMQuVGG0UVkzlRKQ3lm5tN6jvbL7P3PzCFQ3jc0G0XlizCsCBBV79J8NJncks4PJyy9ymz2z2cz3EZymSVfYIzRSAkQDa/jfZTrO3OV0xUThtJDUUEQfXZnltR5sU2j0eV161MZGRLWBVzgnyVNmeAgr9zM+QNxz1l7GRUgo70FkTHA2taKEf411YbhmrQiomgdLbEHvOcmwEs="
 
     override func setUpWithError() throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
