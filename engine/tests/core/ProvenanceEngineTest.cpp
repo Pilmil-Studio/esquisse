@@ -159,6 +159,42 @@ TEST(ProvenanceEngineTest, LinkedLayerKeepsTheChainAcrossReopening) {
     EXPECT_EQ(again->provenanceChain(), rehash(dir.path()));
 }
 
+TEST(ProvenanceEngineTest, SealedOraKeepsLinkedLayerPixels) {
+    test::TempDir dir;
+    Doc d(dir.path());
+    ASSERT_EQ(d->fill(15.f, 15.f, 0xFFFF0000u, 0.f, 0, false), ES_OK);
+    const int linked = d->addLinkedRasterLayer(1, 1);
+    ASSERT_GT(linked, 0);
+    ASSERT_EQ(d->setLayerVisibility({{1, false}}), ES_OK);
+    ASSERT_EQ(d->setLayerProps(1, 1.f, ES_BLEND_NORMAL, false, false, false), ES_OK);
+    es_provenance_export_params params{};
+    params.struct_size = sizeof(params);
+    params.engine_version = "1.5.0";
+    params.platform = "test-x86_64";
+    params.with_paper = 1;
+    params.sealed_utc_epoch_s = kNoon;
+    params.sign_fn = [](const std::uint8_t*, std::size_t, std::uint8_t* out, std::size_t capacity,
+                        std::size_t* length, void*) -> int {
+        const char envelope[] = "{}";
+        *length = sizeof(envelope) - 1;
+        if (capacity < *length) return ES_ERR_LIMIT;
+        std::memcpy(out, envelope, *length);
+        return ES_OK;
+    };
+    const std::string ora = dir.file("sealed.ora");
+    ASSERT_EQ(d->exportOraWithProvenance(ora.c_str(), &params), ES_OK);
+
+    test::TempDir imported;
+    char warnings[256];
+    ASSERT_EQ(Engine::importDocument(ora.c_str(), imported.path().c_str(), 4096, warnings, sizeof(warnings)), ES_OK);
+    Doc copy(imported.path());
+    std::uint32_t argb = 0;
+    es_layer_info top{};
+    ASSERT_EQ(copy->getLayerInfo(copy->layerCount() - 1, &top), ES_OK);
+    ASSERT_EQ(copy->pickColorLayer(15.f, 15.f, static_cast<int>(top.id), &argb), ES_OK);
+    EXPECT_EQ(argb, 0xFFFF0000u);
+}
+
 TEST(ProvenanceEngineTest, InterruptedCreationIsRestarted) {
     test::TempDir dir;
     { Doc d(dir.path()); }

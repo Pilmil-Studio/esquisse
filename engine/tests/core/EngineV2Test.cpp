@@ -2536,7 +2536,7 @@ TEST(EngineV2Test, LayeredExportsAndPipetteReadProjectedLayers) {
     }
 }
 
-TEST(EngineV2Test, SvgRasterFallbackAppliesClippingToLinkedCopies) {
+void checkSvgClipping(bool grouped) {
     test::TempDir dir;
     test::FakeBackend backend(0);
     esquisse::Engine engine(makeCfg(256, 256), &backend);
@@ -2547,6 +2547,12 @@ TEST(EngineV2Test, SvgRasterFallbackAppliesClippingToLinkedCopies) {
     const int linked = engine.addLinkedRasterLayer(1, 2);
     ASSERT_GT(linked, 0);
     ASSERT_EQ(engine.setLayerProps(linked, 1.f, ES_BLEND_NORMAL, true, false, true), ES_OK);
+    if (grouped) {
+        const int group = engine.groupAdd(0, 1);
+        ASSERT_GT(group, 0);
+        ASSERT_EQ(engine.reparentLayer(2, group, 0), ES_OK);
+        ASSERT_EQ(engine.setLayerProps(group, 1.f, ES_BLEND_NORMAL, true, false, false), ES_OK);
+    }
     const std::string path = dir.file("out.svg");
     ASSERT_EQ(engine.exportSvg(path.c_str(), ES_SVG_EXPORT_EMBED_RASTER), ES_OK);
 
@@ -2570,6 +2576,14 @@ TEST(EngineV2Test, SvgRasterFallbackAppliesClippingToLinkedCopies) {
     EXPECT_EQ(row[5 * 4 + 3], 255);
     EXPECT_EQ(row[20 * 4 + 3], 0);
     ASSERT_EQ(engine.closeDocument(), ES_OK);
+}
+
+TEST(EngineV2Test, SvgRasterFallbackAppliesClippingToLinkedCopies) {
+    checkSvgClipping(false);
+}
+
+TEST(EngineV2Test, SvgRasterFallbackClipsOnAnIsolatedGroup) {
+    checkSvgClipping(true);
 }
 
 } // namespace

@@ -945,9 +945,8 @@ int Engine::exportSvg(const char* path, int flags) {
                 const auto projection = exportProjection(&layer);
                 // Le SVG n'a pas d'écrêtage : le repli PNG le cuit dans les pixels, comme l'ORA.
                 int baseIdx = findClipBaseIndex(static_cast<int>(&layer - layers_.data()));
-                if (baseIdx >= 0 && layers_[static_cast<std::size_t>(baseIdx)].isGroup()) baseIdx = -1;
                 const LayerState* base = baseIdx < 0 ? nullptr : &layers_[static_cast<std::size_t>(baseIdx)];
-                node.fetchRasterPng = [this, lid, projection, base](formats::SvgRasterImage& outImg) -> bool {
+                node.fetchRasterPng = [this, lid, projection, base, baseIdx](formats::SvgRasterImage& outImg) -> bool {
                     int minTx = static_cast<int>(tilesX_), maxTx = -1;
                     int minTy = static_cast<int>(tilesY_), maxTy = -1;
                     for (int ty = 0; ty < static_cast<int>(tilesY_); ++ty) {
@@ -995,7 +994,18 @@ int Engine::exportSvg(const char* path, int flags) {
                         tileStore_->read(key, out);
                         applyLayerMask(key, out);
                     };
-                    const auto baseProjection = exportProjection(base);
+                    // Base groupe isolé : sa forme est le contenu composé du sous-arbre, comme à l'écran.
+                    std::function<void(int, int, std::uint8_t*)> baseProjection = exportProjection(base);
+                    std::vector<std::uint8_t> groupLayer, groupClip;
+                    if (base != nullptr && base->isGroup()) {
+                        groupLayer.resize(kTileBytes);
+                        groupClip.resize(kTileBytes);
+                        baseProjection = [&](int tx, int ty, std::uint8_t* out) {
+                            ComposeJob job{tx, ty, 0, kTileBytes, 0, static_cast<int>(layers_.size()), false,
+                                           groupLayer.data(), groupClip.data(), false};
+                            composeGroupContent(job, baseIdx, out);
+                        };
+                    }
                     for (int y = 0; y < h; ++y) {
                         const int ty = (oy + y) / kTile;
                         const int ly = (oy + y) % kTile;

@@ -2776,22 +2776,12 @@ std::function<void(int, int, std::uint8_t*)> Engine::exportProjection(const Laye
     return [this, layer](int tx, int ty, std::uint8_t* out) { projectRasterLayerTile(*layer, tx, ty, out); };
 }
 
-int Engine::exportOra(const char* path) {
-    if (!docOpen_ || !tileStore_ || strokeActive_ || !deferredReplay_.empty()) {
-        return ES_ERR_STATE;
-    }
-    if (path == nullptr || path[0] == '\0') {
-        return ES_ERR_ARGUMENT;
-    }
-    if (backendReady()) {
-        flushAndCollectReadbacks();
-    }
-
+// Calques d'une archive ORA, avec ou sans preuve ; `sources` doit survivre à l'écriture.
+std::vector<formats::OraLayerExport> Engine::buildOraLayers(
+    std::vector<std::unique_ptr<formats::TileSource>>& sources) {
     const int cw = static_cast<int>(cfg_.canvas_w);
     const int ch = static_cast<int>(cfg_.canvas_h);
-
-    std::vector<std::unique_ptr<EngineLayerTileSource>> sources;
-    std::vector<formats::OraLayerExport> oraLayers;
+        std::vector<formats::OraLayerExport> oraLayers;
     sources.reserve(layers_.size());
     oraLayers.reserve(layers_.size());
 
@@ -2824,6 +2814,25 @@ int Engine::exportOra(const char* path) {
         }
         oraLayers.push_back(std::move(entry));
     }
+    return oraLayers;
+}
+
+int Engine::exportOra(const char* path) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    if (path == nullptr || path[0] == '\0') {
+        return ES_ERR_ARGUMENT;
+    }
+    if (backendReady()) {
+        flushAndCollectReadbacks();
+    }
+
+    const int cw = static_cast<int>(cfg_.canvas_w);
+    const int ch = static_cast<int>(cfg_.canvas_h);
+
+    std::vector<std::unique_ptr<formats::TileSource>> sources;
+    const std::vector<formats::OraLayerExport> oraLayers = buildOraLayers(sources);
 
     formats::FileByteSink sink(path);
     if (!sink.isOpen()) {
@@ -8019,38 +8028,8 @@ int Engine::exportOraWithProvenance(const char* path, const es_provenance_export
     const int ch = static_cast<int>(cfg_.canvas_h);
     const bool withPaper = params->with_paper != 0;
 
-    std::vector<std::unique_ptr<EngineLayerTileSource>> sources;
-    std::vector<formats::OraLayerExport> oraLayers;
-    sources.reserve(layers_.size());
-    oraLayers.reserve(layers_.size());
-
-    for (int i = 0; i < static_cast<int>(layers_.size()); ++i) {
-        const LayerState& layer = layers_[static_cast<std::size_t>(i)];
-        formats::OraLayerExport entry;
-        entry.name = layer.name.empty() ? ("Layer " + std::to_string(oraLayers.size() + 1u)) : layer.name;
-        entry.opacity = layer.opacity;
-        entry.visible = layer.visible;
-        entry.blendMode = toFileBlendMode(layer.blend_mode);
-        entry.isGroup = layer.isGroup();
-        entry.parentIndex = layer.parent_id == 0 ? -1 : findLayerIndex(layer.parent_id);
-        entry.mask = makeFileMask(*tileStore_, layer, cw, ch);
-
-        if (!entry.isGroup) {
-            int baseIdx = findClipBaseIndex(i);
-            if (baseIdx >= 0 && layers_[static_cast<std::size_t>(baseIdx)].isGroup()) {
-                baseIdx = -1;
-            }
-            const LayerState* base = baseIdx < 0 ? nullptr : &layers_[static_cast<std::size_t>(baseIdx)];
-            auto src = std::make_unique<EngineLayerTileSource>(
-                cw, ch, *tileStore_, static_cast<std::uint16_t>(layer.id),
-                base != nullptr, base == nullptr || base->visible,
-                base == nullptr ? 0u : static_cast<std::uint16_t>(base->id),
-                [this](TileKey key, std::uint8_t* pixels) { applyLayerMask(key, pixels); });
-            entry.source = src.get();
-            sources.push_back(std::move(src));
-        }
-        oraLayers.push_back(std::move(entry));
-    }
+    std::vector<std::unique_ptr<formats::TileSource>> sources;
+    const std::vector<formats::OraLayerExport> oraLayers = buildOraLayers(sources);
 
     formats::FileByteSink sink(path);
     if (!sink.isOpen()) {
