@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://esquisse.pilmil.org/</loc></url>
+  <url><loc>https://esquisse.pilmil.org/en/</loc></url>
+  <url><loc>https://esquisse.pilmil.org/en/privacy.html</loc></url>
   <url><loc>https://esquisse.pilmil.org/sources.html</loc></url>
   <url><loc>https://esquisse.pilmil.org/confidentialite.html</loc></url>
   <url><loc>https://esquisse.pilmil.org/manuel/</loc></url>
@@ -14,4 +16,5 @@
   <url><loc>https://esquisse.pilmil.org/manuel/texte-bd-animation.html</loc></url>
   <url><loc>https://esquisse.pilmil.org/manuel/atelier-historique.html</loc></url>
   <url><loc>https://esquisse.pilmil.org/manuel/exports-authenticite.html</loc></url>
+  <url><loc>https://esquisse.pilmil.org/premier-dessin.html</loc></url>
 </urlset>

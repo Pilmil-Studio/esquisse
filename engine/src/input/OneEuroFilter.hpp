@@ -11,8 +11,8 @@ namespace esquisse {
  */
 class OneEuroFilter {
 public:
-    OneEuroFilter(float minCutoffHz = 1.2f, float beta = 0.015f, float dCutoffHz = 1.0f) noexcept
-        : minCutoffHz_(minCutoffHz), beta_(beta), dCutoffHz_(dCutoffHz) {}
+    OneEuroFilter(float minCutoffHz = 1.2f, float beta = 0.015f, float dCutoffHz = 1.0f, float speedScale = 1.0f) noexcept
+        : minCutoffHz_(minCutoffHz), beta_(beta), dCutoffHz_(dCutoffHz), speedScale_(speedScale) {}
 
     void reset() noexcept {
         initialized_ = false;
@@ -37,10 +37,11 @@ public:
         prevTimestampMs_ = timestampMs;
     }
 
-    void setParams(float minCutoffHz, float beta, float dCutoffHz = 1.0f) noexcept {
+    void setParams(float minCutoffHz, float beta, float dCutoffHz = 1.0f, float speedScale = 1.0f) noexcept {
         minCutoffHz_ = minCutoffHz;
         beta_ = beta;
         dCutoffHz_ = dCutoffHz;
+        speedScale_ = speedScale;
     }
 
     std::pair<float, float> filter(float x, float y, double timestampMs) noexcept {
@@ -53,7 +54,7 @@ public:
         if (dtSec <= 1e-4) {
             dtSec = 1.0 / 120.0;
         }
-        prevTimestampMs_ = timestampMs;
+        prevTimestampMs_ = prevTimestampMs_ > timestampMs ? prevTimestampMs_ : timestampMs;
 
         // Dérivée discrète sur les entrées brutes (Casiez et al. 2012).
         const float dx = (x - prevRawX_) / static_cast<float>(dtSec);
@@ -67,7 +68,7 @@ public:
         prevDx_ = edx;
         prevDy_ = edy;
 
-        const float speed = std::sqrt(edx * edx + edy * edy);
+        const float speed = std::sqrt(edx * edx + edy * edy) * speedScale_;
         const float cutoff = minCutoffHz_ + beta_ * speed;
         const float a = alpha(dtSec, cutoff);
 
@@ -99,6 +100,7 @@ private:
     float minCutoffHz_;
     float beta_;
     float dCutoffHz_;
+    float speedScale_ = 1.0f;
     bool initialized_ = false;
     float prevX_ = 0.0f;
     float prevY_ = 0.0f;

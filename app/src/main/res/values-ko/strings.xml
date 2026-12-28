@@ -483,7 +483,7 @@
     <string name="brush_tip_flat">납작한 붓털</string>
     <string name="brush_tip_square">사각 파스텔</string>
     <string name="brush_editor_dry_tip">건식</string>
-    <string name="brush_editor_wet_pickup">젖은 색 끌어오기 (실험적)</string>
+    <string name="brush_editor_wet_pickup">젖은 색 끌어오기</string>
     <string name="atelier_workspace_label">스튜디오</string>
     <string name="atelier_exit_to_carnet">스케치북으로 돌아가기</string>
     <string name="sandbox_help">제스처 도움말</string>

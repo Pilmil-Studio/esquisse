@@ -486,7 +486,7 @@
     <string name="brush_tip_flat">Плаский ворс</string>
     <string name="brush_tip_square">Квадратна пастель</string>
     <string name="brush_editor_dry_tip">Сухий</string>
-    <string name="brush_editor_wet_pickup">Підхоплення вологої фарби (експериментально)</string>
+    <string name="brush_editor_wet_pickup">Підхоплення вологої фарби</string>
     <string name="atelier_workspace_label">Студія</string>
     <string name="atelier_exit_to_carnet">Назад до скетчбука</string>
     <string name="sandbox_help">Довідка щодо жестів</string>

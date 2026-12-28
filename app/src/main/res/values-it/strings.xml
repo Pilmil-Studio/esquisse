@@ -54,7 +54,7 @@
     <string name="brush_tip_flat">Setole piatte</string>
     <string name="brush_tip_square">Pastello quadrato</string>
     <string name="brush_editor_dry_tip">Asciutto</string>
-    <string name="brush_editor_wet_pickup">Ripresa umida (sperimentale)</string>
+    <string name="brush_editor_wet_pickup">Ripresa umida</string>
     <string name="brush_editor_aspect">Schiacciamento</string>
     <string name="brush_editor_reset">Valori predefiniti</string>
     <string name="brush_action_edit">Modifica</string>

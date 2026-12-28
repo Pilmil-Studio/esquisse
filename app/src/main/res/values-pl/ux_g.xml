@@ -1,5 +1,5 @@
 <resources>
-    <string name="ux_g_entry_title">Test układu (prototyp)</string>
+    <string name="ux_g_entry_title">Układ alternatywny</string>
     <string name="ux_g_entry_desc">Pasek ulubionych i przypięty panel. Domyślnie wyłączone, do porównania z obecnym interfejsem.</string>
     <string name="ux_g_panel_brushes">Pędzle</string>
     <string name="ux_g_panel_color">Kolor</string>

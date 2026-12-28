@@ -1,0 +1,20 @@
+<resources>
+    <string name="ux_plaisir_colordrop_hint">놓아서 채우기</string>
+    <string name="ux_plaisir_colordrop_threshold_fmt">임계값 %1$d%%</string>
+    <string name="ux_plaisir_colordrop_done">완료</string>
+    <string name="ux_plaisir_colordrop_outside">캔버스 밖</string>
+    <string name="ux_plaisir_colordrop_action_cd">색상 끌어다 채우기</string>
+    <string name="ux_plaisir_hover_cursor_label">스타일러스 호버 커서</string>
+    <string name="ux_plaisir_hover_cursor_desc">스타일러스를 가까이 대면 브러시 크기의 링을 표시합니다.</string>
+    <string name="ux_plaisir_fullscreen_enter">전체 화면</string>
+    <string name="ux_plaisir_fullscreen_exit">전체 화면 종료</string>
+    <string name="ux_plaisir_lasso_fill">올가미 채우기</string>
+    <string name="ux_plaisir_presets_title">크기 프리셋</string>
+    <string name="ux_plaisir_presets_add">%1$d px 저장</string>
+    <string name="ux_plaisir_presets_remove_cd">%1$d px 프리셋 삭제</string>
+    <string name="ux_plaisir_presets_cycle">다음 크기 프리셋</string>
+    <string name="ux_plaisir_presets_empty">저장을 눌러 최대 4개의 브러시 크기를 고정하세요.</string>
+    <string name="ux_plaisir_presets_open_cd">크기 프리셋, %1$d px</string>
+    <string name="ux_plaisir_shortcuts_title">키보드 단축키</string>
+    <string name="ux_plaisir_shortcuts_body">Ctrl/Cmd+Z: 실행 취소\nCtrl/Cmd+Shift+Z 또는 Y: 다시 실행\nB: 브러시 · E: 지우개 · I: 색상\nG: 채우기 · L: 올가미 · Shift+L: 올가미 채우기 · T: 텍스트\n[ / ]: 크기 · + / -: 확대/축소 · 0: 보기 초기화\nM: 좌우 반전 · V: 회색조 · F / F11: 전체 화면\nCtrl/Cmd+Shift+N: 새 레이어 · Esc: 닫기 / 취소</string>
+</resources>
