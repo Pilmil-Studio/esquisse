@@ -793,6 +793,7 @@ private:
     GLint presCanActiveClippedLoc_ = -1;
     GLint presCanHasClipBaseTexLoc_ = -1;
     GLint presCanFinalModeLoc_ = -1;
+    GLint presCanActiveBlendLoc_ = -1;
     StrokeSourceLocs presCanStrokeSrc_;
     GLint presCanMaskTargetLoc_ = -1;
     GLint presCanMaskedTexLoc_ = -1;
@@ -1058,6 +1059,7 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     presCanActiveClippedLoc_ = glGetUniformLocation(presentCanvasProg_, "uActiveClipped");
     presCanHasClipBaseTexLoc_ = glGetUniformLocation(presentCanvasProg_, "uHasClipBaseTex");
     presCanFinalModeLoc_ = glGetUniformLocation(presentCanvasProg_, "uFinalMode");
+    presCanActiveBlendLoc_ = glGetUniformLocation(presentCanvasProg_, "uActiveBlendMode");
     presCanMaskTargetLoc_ = glGetUniformLocation(presentCanvasProg_, "uMaskTarget");
     presCanMaskedTexLoc_ = glGetUniformLocation(presentCanvasProg_, "uMaskedLayerTex");
     presCanGrayscaleLoc_ = glGetUniformLocation(presentCanvasProg_, "uGrayscale");
@@ -3993,6 +3995,7 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
     glUniform1i(presCanActiveClippedLoc_, activeClipped_ ? 1 : 0);
     glUniform1i(presCanHasClipBaseTexLoc_, clipBaseTex_ != 0 ? 1 : 0);
     glUniform1i(presCanFinalModeLoc_, finalMode_ ? 1 : 0);
+    glUniform1i(presCanActiveBlendLoc_, static_cast<GLint>(activeBlendMode_));
     const bool presentMaskTarget = maskTargetLive();
     glUniform1i(presCanMaskTargetLoc_, presentMaskTarget ? 1 : 0);
     glUniform1i(presCanMaskedTexLoc_, 9);

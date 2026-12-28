@@ -326,13 +326,7 @@ bool Engine::needsFinalMode(int activeIdx, bool previewOpacity) const noexcept {
     if (activeIdx < 0) {
         return false;
     }
-    const LayerState& active = layers_[static_cast<std::size_t>(activeIdx)];
-    if (active.requiresRasterProjection()) {
-        return true;
-    }
-    // Mode de fusion du calque actif. Tout en bas de la pile, il n'a rien avec quoi fusionner.
-    if (activeIdx > 0 && active.blend_mode != ES_BLEND_NORMAL && layerVisible(active) &&
-        effectiveLayerOpacity(active, previewOpacity) > 0.0f) {
+    if (layers_[static_cast<std::size_t>(activeIdx)].requiresRasterProjection()) {
         return true;
     }
     for (int i = activeIdx + 1; i < static_cast<int>(layers_.size()); ++i) {
@@ -3177,7 +3171,7 @@ int Engine::setLayerOpacityPreview(std::uint32_t layerId, float opacity) {
     opacityPreviewLayerId_ = layerId;
     opacityPreviewValue_ = opacity;
     if (backendReady()) {
-        if (layerId == activeLayerId_ && !finalMode_ && !hasGroups() && !needsFinalMode(idx, true)) {
+        if (layerId == activeLayerId_ && !finalMode_ && !hasGroups()) {
             const LayerState& active = layers_[static_cast<std::size_t>(idx)];
             backend_->setActiveOpacity(layerVisible(active) ? opacity * ancestorOpacity(idx, true) : 0.0f);
         } else {

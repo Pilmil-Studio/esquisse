@@ -3070,6 +3070,7 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
         u.activeClipped = activeClipped_ ? 1 : 0;
         u.hasClipBase = clipBase_ != nil ? 1 : 0;
         u.finalMode = finalMode_ ? 1 : 0;
+        u.activeBlendMode = static_cast<int>(activeBlendMode_);
         u.grayscale = options_.grayscale ? 1 : 0;
         u.gridType = static_cast<int>(options_.grid);
         u.hasSel = selectionOn() ? 1 : 0;
