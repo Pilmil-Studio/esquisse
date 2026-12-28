@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="field_name">Naam</string>
+    <string name="export_recipe_no_zone">In dit schetsboek is geen gebied opgeslagen.</string>
+    <string name="transform_rotation">Rotatie (°)</string>
+    <string name="transform_scale">Schaal (%)</string>
+</resources>

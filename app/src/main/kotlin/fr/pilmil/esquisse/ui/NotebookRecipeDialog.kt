@@ -46,6 +46,7 @@ internal fun NotebookRecipeDialog(carnet: CarnetEntry, onDismiss: () -> Unit) {
     var height by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var loaded by remember(carnet.dir) { mutableStateOf(false) }
     var result by remember { mutableStateOf<NotebookRecipeResult?>(null) }
     LaunchedEffect(carnet.dir) {
         runCatching {
@@ -56,6 +57,7 @@ internal fun NotebookRecipeDialog(carnet: CarnetEntry, onDismiss: () -> Unit) {
         }.onSuccess { (stored, zones) ->
             recipes = stored
             available = zones
+            loaded = true
         }.onFailure { failed = true }
     }
 
@@ -104,12 +106,13 @@ internal fun NotebookRecipeDialog(carnet: CarnetEntry, onDismiss: () -> Unit) {
                         }) { Text(stringResource(R.string.atelier_export_share)) }
                     }
                 }
+                if (loaded && available.isEmpty()) Text(stringResource(R.string.export_recipe_no_zone))
                 available.forEach { zone ->
                     AtelierChip(zone, zone in selected) {
                         selected = if (zone in selected) selected - zone else selected + zone
                     }
                 }
-                OutlinedTextField(name, { name = it.take(80) }, label = { Text(stringResource(R.string.export_recipes)) }, singleLine = true)
+                OutlinedTextField(name, { name = it.take(80) }, label = { Text(stringResource(R.string.field_name)) }, singleLine = true)
                 OutlinedTextField(width, { width = it.take(5) }, label = { Text(stringResource(R.string.format_width_px)) }, singleLine = true)
                 OutlinedTextField(height, { height = it.take(5) }, label = { Text(stringResource(R.string.format_height_px)) }, singleLine = true)
             }

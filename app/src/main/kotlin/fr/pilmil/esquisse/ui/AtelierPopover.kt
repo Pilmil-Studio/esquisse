@@ -379,60 +379,7 @@ private fun LayersTab(
 
     val advisedLayers = capabilities?.advisedLayerCount ?: AtelierCapabilities.ADVISED_LAYERS_MODEST
     val newVectorCd = stringResource(R.string.ux_vector_new_layer_cd)
-    var affineEdit by remember { mutableStateOf<Pair<Int, FloatArray>?>(null) }
-    if (controller.activeLayerId > 0) {
-        AtelierChip(stringResource(R.string.sel_transform), false) {
-            val id = controller.activeLayerId
-            controller.readRasterTransform(id) { affineEdit = id to it }
-        }
-    }
-    affineEdit?.let { (id, matrix) ->
-        RasterTransformDialog(
-            matrix = matrix,
-            canvasWidth = controller.canvasWidthPx,
-            canvasHeight = controller.canvasHeightPx,
-            onDismiss = { affineEdit = null },
-            onSave = {
-                controller.setRasterTransform(id, it)
-                affineEdit = null
-            },
-        )
-    }
-    SheetLinkAction(controller)
-    var showCompositions by remember { mutableStateOf(false) }
-    AtelierChip(stringResource(R.string.visibility_compositions), false) {
-        controller.loadVisibilityCompositions()
-        showCompositions = true
-    }
-    if (showCompositions) {
-        var name by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showCompositions = false },
-            shape = RoundedCornerShape(4.dp),
-            tonalElevation = 0.dp,
-            title = { Text(stringResource(R.string.visibility_compositions)) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    controller.visibilityCompositionNames.forEach { saved ->
-                        TextButton(onClick = {
-                            controller.applyVisibilityComposition(saved)
-                            showCompositions = false
-                        }) { Text(saved) }
-                    }
-                    TextField(value = name, onValueChange = { name = it.take(80) }, singleLine = true)
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = name.isNotBlank(), onClick = {
-                    controller.saveVisibilityComposition(name)
-                    showCompositions = false
-                }) { Text(stringResource(R.string.action_save)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCompositions = false }) { Text(stringResource(R.string.action_cancel)) }
-            },
-        )
-    }
+    LayerExtraActions(controller)
 
     Row(verticalAlignment = Alignment.CenterVertically) {
         // En grands caractères, l'onglet sélectionné suffit à titrer.
@@ -2759,13 +2706,83 @@ internal fun SwitchRow(label: String, checked: Boolean, enabled: Boolean = true,
     }
 }
 
+/** Transformer, lier et compositions, sur une seule rangée. */
+@Composable
+private fun LayerExtraActions(controller: AtelierController) {
+    var affineEdit by remember { mutableStateOf<Pair<Int, FloatArray>?>(null) }
+    var showCompositions by remember { mutableStateOf(false) }
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    ) {
+        if (controller.activeLayerId > 0) {
+            AtelierChip(stringResource(R.string.sel_transform), false) {
+                val id = controller.activeLayerId
+                controller.readRasterTransform(id) { affineEdit = id to it }
+            }
+        }
+        SheetLinkAction(controller)
+        AtelierChip(stringResource(R.string.visibility_compositions), false) {
+            controller.loadVisibilityCompositions()
+            showCompositions = true
+        }
+    }
+    affineEdit?.let { (id, matrix) ->
+        RasterTransformDialog(
+            matrix = matrix,
+            canvasWidth = controller.canvasWidthPx,
+            canvasHeight = controller.canvasHeightPx,
+            onDismiss = { affineEdit = null },
+            onSave = {
+                controller.setRasterTransform(id, it)
+                affineEdit = null
+            },
+        )
+    }
+    if (showCompositions) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showCompositions = false },
+            shape = RoundedCornerShape(4.dp),
+            tonalElevation = 0.dp,
+            title = { Text(stringResource(R.string.visibility_compositions)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    controller.visibilityCompositionNames.forEach { saved ->
+                        TextButton(onClick = {
+                            controller.applyVisibilityComposition(saved)
+                            showCompositions = false
+                        }) { Text(saved) }
+                    }
+                    TextField(
+                        value = name,
+                        onValueChange = { name = it.take(80) },
+                        label = { Text(stringResource(R.string.field_name)) },
+                        singleLine = true,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = name.isNotBlank(), onClick = {
+                    controller.saveVisibilityComposition(name)
+                    showCompositions = false
+                }) { Text(stringResource(R.string.action_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCompositions = false }) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
+    }
+}
+
 @Composable
 internal fun AtelierChip(
     label: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onClick: () -> Unit,
-) = AtelierChipContent(label, selected, modifier, isChoice = false, onClick = onClick)
+) = AtelierChipContent(label, selected, modifier, isChoice = false, enabled = enabled, onClick = onClick)
 
 @Composable
 internal fun AtelierChoiceChip(

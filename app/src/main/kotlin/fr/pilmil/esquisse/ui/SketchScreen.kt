@@ -1151,7 +1151,7 @@ private fun SketchScreenContent(
     val toolbarHeightPxState = remember { mutableIntStateOf(0) }
     var toolbarHeightPx by toolbarHeightPxState
     val toolbarHeight = with(LocalDensity.current) { toolbarHeightPx.toDp() }.coerceAtLeast(56.dp)
-    val statusTop = toolbarHeight + if (badgeVisible) 68.dp else 24.dp
+    val statusTop = toolbarHeight + statusOffset(badgeVisible, !isFreeSketch && controller.hasVariantChip(feuillet))
 
     // Contenu de la barre de curseurs, en colonne (bords gauche et droit) ou en ligne (haut et bas).
     @Composable
@@ -3235,17 +3235,35 @@ internal fun FillToolStatus(controller: AtelierController, gapPx: Int, stopFill:
     if (busy != null) {
         StatusPill(busy, stringResource(R.string.busy_cancel), { controller.cancelBusy() }, modifier)
     } else if (controller.guidedFlatsActive) {
-        Row(modifier) {
-            TextButton(
-                enabled = controller.guidedFlatMarkCount > 0,
-                onClick = { controller.generateGuidedFlats(gapPx, stopFill) },
-            ) { Text(stringResource(R.string.guided_flats)) }
-            TextButton(onClick = {
-                controller.setGuidedFlats(false)
-                stopFill()
-            }) { Text(stringResource(R.string.action_cancel)) }
-        }
+        GuidedFlatsPill(controller, gapPx, stopFill, modifier)
     } else {
         StatusPill(stringResource(R.string.fill_active_hint), stringResource(R.string.fill_stop), stopFill, modifier)
     }
 }
+
+@Composable
+private fun GuidedFlatsPill(controller: AtelierController, gapPx: Int, stopFill: () -> Unit, modifier: Modifier) {
+    StatusPillContainer(modifier, hasAction = true) {
+        Text(
+            stringResource(R.string.guided_flats),
+            color = EsquisseColors.StudioPaperDefault,
+            fontSize = 13.sp,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        AtelierChip(stringResource(R.string.action_create), false, enabled = controller.guidedFlatMarkCount > 0) {
+            controller.generateGuidedFlats(gapPx, stopFill)
+        }
+        AtelierChip(stringResource(R.string.action_cancel), false) {
+            controller.setGuidedFlats(false)
+            stopFill()
+        }
+    }
+}
+
+/** Même condition d'affichage que la pastille de variante de SketchTopBanners. */
+private fun AtelierController.hasVariantChip(feuillet: FeuilletEntry): Boolean =
+    variantTree.size > 1 && variantTree.any { it.entry.meta.id == feuillet.meta.id }
+
+/** Place les pastilles d'état sous le badge de sélection et la pastille de variante. */
+private fun statusOffset(badgeVisible: Boolean, variantVisible: Boolean): Dp =
+    24.dp + (if (badgeVisible) 44.dp else 0.dp) + (if (variantVisible) 56.dp else 0.dp)

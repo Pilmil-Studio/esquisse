@@ -144,8 +144,11 @@ internal fun VariantBoardDialog(
             }
         },
         dismissButton = {
-            TextButton(enabled = ready && !busy, onClick = { finish(false) }) {
-                Text(stringResource(R.string.action_save))
+            Row {
+                TextButton(enabled = !busy, onClick = onClose) { Text(stringResource(R.string.action_cancel)) }
+                TextButton(enabled = ready && !busy, onClick = { finish(false) }) {
+                    Text(stringResource(R.string.action_save))
+                }
             }
         },
     )

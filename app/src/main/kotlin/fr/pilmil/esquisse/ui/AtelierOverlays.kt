@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -737,6 +738,14 @@ fun TipBubble(text: String, onDismiss: () -> Unit, onMore: (() -> Unit)? = null,
 /** Pastille d'état : travail en cours (avec annulation) ou outil de remplissage actif. */
 @Composable
 fun StatusPill(text: String, actionLabel: String?, onAction: () -> Unit, modifier: Modifier = Modifier) {
+    StatusPillContainer(modifier, hasAction = actionLabel != null) {
+        Text(text, color = EsquisseColors.StudioPaperDefault, fontSize = 13.sp, modifier = Modifier.weight(1f, fill = false))
+        if (actionLabel != null) AtelierChip(actionLabel, false, onClick = onAction)
+    }
+}
+
+@Composable
+internal fun StatusPillContainer(modifier: Modifier, hasAction: Boolean, content: @Composable RowScope.() -> Unit) {
     Surface(
         color = EsquisseColors.StudioFloatingBg,
         shape = RoundedCornerShape(18.dp),
@@ -745,14 +754,12 @@ fun StatusPill(text: String, actionLabel: String?, onAction: () -> Unit, modifie
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = if (actionLabel == null) {
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-            } else {
+            modifier = if (hasAction) {
                 Modifier.padding(start = 16.dp, end = 6.dp)
+            } else {
+                Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             },
-        ) {
-            Text(text, color = EsquisseColors.StudioPaperDefault, fontSize = 13.sp, modifier = Modifier.weight(1f, fill = false))
-            if (actionLabel != null) AtelierChip(actionLabel, false, onClick = onAction)
-        }
+            content = content,
+        )
     }
 }

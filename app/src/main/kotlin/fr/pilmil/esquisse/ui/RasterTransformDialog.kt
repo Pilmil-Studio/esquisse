@@ -47,8 +47,8 @@ internal fun RasterTransformDialog(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 TextField(x, { x = it.take(20) }, label = { Text("X (px)") }, singleLine = true)
                 TextField(y, { y = it.take(20) }, label = { Text("Y (px)") }, singleLine = true)
-                TextField(angle, { angle = it.take(20) }, label = { Text("θ (°)") }, singleLine = true)
-                TextField(scale, { scale = it.take(20) }, label = { Text("× (%)") }, singleLine = true)
+                TextField(angle, { angle = it.take(20) }, label = { Text(stringResource(R.string.transform_rotation)) }, singleLine = true)
+                TextField(scale, { scale = it.take(20) }, label = { Text(stringResource(R.string.transform_scale)) }, singleLine = true)
             }
         },
         confirmButton = {

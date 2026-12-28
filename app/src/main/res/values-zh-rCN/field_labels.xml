@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="field_name">名称</string>
+    <string name="export_recipe_no_zone">此画本中未保存任何区域。</string>
+    <string name="transform_rotation">旋转 (°)</string>
+    <string name="transform_scale">缩放 (%)</string>
+</resources>

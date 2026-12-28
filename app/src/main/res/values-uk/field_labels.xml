@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="field_name">Назва</string>
+    <string name="export_recipe_no_zone">У цьому альбомі не збережено жодної області.</string>
+    <string name="transform_rotation">Поворот (°)</string>
+    <string name="transform_scale">Масштаб (%)</string>
+</resources>

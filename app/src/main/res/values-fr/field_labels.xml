@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="field_name">Nom</string>
+    <string name="export_recipe_no_zone">Aucune zone n’est enregistrée dans ce carnet.</string>
+    <string name="transform_rotation">Rotation (°)</string>
+    <string name="transform_scale">Échelle (%)</string>
+</resources>

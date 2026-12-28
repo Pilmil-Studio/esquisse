@@ -72,7 +72,7 @@ internal fun SheetLinkDetails(controller: AtelierController, layerId: Int) {
 @Composable
 internal fun SheetLinkAction(controller: AtelierController) {
     var open by remember { mutableStateOf(false) }
-    LinkButton(stringResource(R.string.sheet_link_action)) { open = true }
+    AtelierChip(stringResource(R.string.sheet_link_action), false) { open = true }
     if (open) SheetLinkDialog(controller) { open = false }
 }
 

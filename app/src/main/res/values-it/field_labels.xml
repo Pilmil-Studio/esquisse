@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="field_name">Nome</string>
+    <string name="export_recipe_no_zone">Nessuna area è salvata in questo taccuino.</string>
+    <string name="transform_rotation">Rotazione (°)</string>
+    <string name="transform_scale">Scala (%)</string>
+</resources>

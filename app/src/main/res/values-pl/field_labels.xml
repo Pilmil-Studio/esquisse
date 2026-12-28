@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="field_name">Nazwa</string>
+    <string name="export_recipe_no_zone">W tym szkicowniku nie zapisano żadnego obszaru.</string>
+    <string name="transform_rotation">Obrót (°)</string>
+    <string name="transform_scale">Skala (%)</string>
+</resources>
