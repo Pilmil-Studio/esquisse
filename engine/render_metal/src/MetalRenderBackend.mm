@@ -2410,7 +2410,12 @@ void MetalRenderBackendImpl::finalTileBegin(int tx, int ty) {
         return;
     }
     @autoreleasepool {
-        dispatchFinalBegin(0, final_[static_cast<std::size_t>(finalCurrent_)], t);
+        const bool blendActive = activeBlendMode_ != BlendMode::Normal && ensureGroupWork();
+        dispatchFinalBegin(blendActive ? 1 : 0, final_[static_cast<std::size_t>(finalCurrent_)], t);
+        if (blendActive) {
+            dispatchFinalBegin(2, activeSrc_, t);
+            blendIntoTarget(t, activeSrc_, false, nil, 1.0f, activeBlendMode_);
+        }
     }
 }
 

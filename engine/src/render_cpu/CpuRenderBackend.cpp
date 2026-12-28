@@ -133,6 +133,7 @@ bool CpuRenderBackend::init(int canvasW, int canvasH) {
     activeClipped_ = false;
     clipBaseAlpha_.clear();
     finalMode_ = false;
+    activeBlendMode_ = BlendMode::Normal;
     finalTx_ = 0;
     finalTy_ = 0;
     finalTileBuf_.clear();
@@ -190,6 +191,7 @@ void CpuRenderBackend::release() {
     activeOpacity_ = 255;
     activeClipped_ = false;
     finalMode_ = false;
+    activeBlendMode_ = BlendMode::Normal;
     finalTx_ = 0;
     finalTy_ = 0;
     hasPrevDirectDab_ = false;
@@ -846,6 +848,8 @@ void CpuRenderBackend::finalTileBegin(int tx, int ty) {
     if (clipped.empty()) {
         return;
     }
+    const bool blendActive = activeBlendMode_ != BlendMode::Normal;
+    std::vector<std::uint8_t> activeTile(blendActive ? kTileBytes : 0u, 0u);
     for (int y = clipped.y0; y < clipped.y1; ++y) {
         const int localY = y - baseY;
         for (int x = clipped.x0; x < clipped.x1; ++x) {
@@ -880,11 +884,17 @@ void CpuRenderBackend::finalTileBegin(int tx, int ty) {
                 }
             }
             for (auto& channel : act) channel = pixel_math::mul255(channel, activeOpacity_);
-            if (act[0] || act[1] || act[2] || act[3]) {
+            if (blendActive) {
+                std::memcpy(activeTile.data() + dstIdx, act, kTileChannels);
+            } else if (act[0] || act[1] || act[2] || act[3]) {
                 pixel_math::blendSourceOver(px, act[0], act[1], act[2], act[3]);
             }
             std::memcpy(finalTileBuf_.data() + dstIdx, px, kTileChannels);
         }
+    }
+    if (blendActive) {
+        blendTileIntoRect(finalTileBuf_.data(), kTileSize, baseX, baseY, clipped, baseX, baseY, activeTile.data(),
+                          1.0f, activeBlendMode_, nullptr);
     }
 }
 

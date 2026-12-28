@@ -501,6 +501,7 @@ private:
     GLuint currentFinalFbo() const noexcept;
     bool ensureGroupLevel(int depth) noexcept;
     bool ensureActiveSrcTarget() noexcept;
+    void blendActiveOntoFinal(int copyW, int copyH, const CanvasRect& clipped) noexcept;
     bool ensureGroupMaskTex() noexcept;
     bool uploadGroupMask(const std::uint8_t* maskTile) noexcept;
     void freeGroupLevels(int fromDepth) noexcept;
@@ -3213,7 +3214,12 @@ void GlesRenderBackendImpl::finalTileBegin(int tx, int ty) {
     if (!ensureFinalTileTarget()) {
         return;
     }
-    drawFinalBegin(0, finalTileFbo_, copyW, copyH, clipped);
+    if (activeBlendMode_ != BlendMode::Normal && ensureActiveSrcTarget()) {
+        drawFinalBegin(1, finalTileFbo_, copyW, copyH, clipped);
+        blendActiveOntoFinal(copyW, copyH, clipped);
+    } else {
+        drawFinalBegin(0, finalTileFbo_, copyW, copyH, clipped);
+    }
     checkGlError("finalTileBegin");
 }
 
@@ -3495,11 +3501,15 @@ void GlesRenderBackendImpl::finalApplyActive() {
     if (!finalTileRect(clipped, copyW, copyH)) {
         return;
     }
-    // Source du calque actif (+ masque humide, cible Masque, écrêtage, opacité) dans une tuile, puis fusion avec son mode.
+    blendActiveOntoFinal(copyW, copyH, clipped);
+    checkGlError("finalApplyActive");
+}
+
+// Source du calque actif (+ masque humide, cible Masque, écrêtage, opacité) dans une tuile, puis fusion avec son mode.
+void GlesRenderBackendImpl::blendActiveOntoFinal(int copyW, int copyH, const CanvasRect& clipped) noexcept {
     drawFinalBegin(2, activeSrcFbo_, copyW, copyH, clipped);
     blendTexOntoFbo(currentFinalFbo(), kTileSize, kTileSize, 0, 0, copyW, copyH, activeSrcTex_, 1.0f,
                     activeBlendMode_, false, false);
-    checkGlError("finalApplyActive");
 }
 
 void GlesRenderBackendImpl::finalGroupPop(float opacity, BlendMode mode, const std::uint8_t* clipBase,

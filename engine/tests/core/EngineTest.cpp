@@ -1080,6 +1080,38 @@ TEST(EngineTest, GlReleaseAndInitPreservesContentAndHistory) {
     es_engine_destroy(e);
 }
 
+TEST(EngineTest, ActiveLayerBlendModeEnablesFinalModeOnlyWhenNeeded) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    const es_config cfg = makeConfig(256, 256);
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_NE(e, nullptr);
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+
+    // Calque du bas : rien avec quoi fusionner.
+    ASSERT_EQ(es_layer_set_props(e, 1, 1.0f, ES_BLEND_MULTIPLY, 1, 0, 0), ES_OK);
+    EXPECT_FALSE(backend.finalModeEnabled());
+
+    const int upper = es_layer_add(e, 1);
+    ASSERT_GT(upper, 1);
+    ASSERT_EQ(es_layer_set_active(e, upper), ES_OK);
+    EXPECT_FALSE(backend.finalModeEnabled());
+    ASSERT_EQ(es_layer_set_props(e, upper, 1.0f, ES_BLEND_MULTIPLY, 1, 0, 0), ES_OK);
+    EXPECT_TRUE(backend.finalModeEnabled());
+    ASSERT_EQ(es_layer_set_props(e, upper, 1.0f, ES_BLEND_MULTIPLY, 0, 0, 0), ES_OK);
+    EXPECT_FALSE(backend.finalModeEnabled());
+
+    // Aperçu d'opacité parti de zéro : le mode final doit revenir avec le calque.
+    ASSERT_EQ(es_layer_set_props(e, upper, 0.0f, ES_BLEND_MULTIPLY, 1, 0, 0), ES_OK);
+    EXPECT_FALSE(backend.finalModeEnabled());
+    ASSERT_EQ(es_layer_set_opacity_preview(e, upper, 0.5f), ES_OK);
+    EXPECT_TRUE(backend.finalModeEnabled());
+
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
+}
+
 TEST(EngineTest, AllBlendModesAndMultiplyAboveActiveEnablesFinalMode) {
     test::TempDir dir;
     test::FakeBackend backend(0);
