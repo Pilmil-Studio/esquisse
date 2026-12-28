@@ -452,7 +452,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
             targetId = active.id
         } else {
             guard let created = repo.createFeuillet(carnetId: currentCarnetId, title: title, widthPx: image.width, heightPx: image.height) else {
-                state.statusMessage = "Import impossible."
+                state.statusMessage = L("import.failed")
                 return
             }
             targetId = created.id
@@ -473,7 +473,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
         let ready = pendingImports.filter { $0.feuilletId == active.id }
         pendingImports.removeAll { $0.feuilletId == active.id }
         for item in ready where !view.importImageRgba(item.rgba, width: item.width, height: item.height) {
-            state.statusMessage = "Import impossible."
+            state.statusMessage = L("import.failed")
         }
     }
 
@@ -506,7 +506,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try FileManager.default.copyItem(at: url, to: copy)
         } catch {
-            state.statusMessage = "Ouverture impossible : \(url.lastPathComponent)"
+            state.statusMessage = String(format: L("import.cannotOpen"), url.lastPathComponent)
             return
         }
         // Copie déposée par le système dans Documents/Inbox : elle n'est plus utile.
@@ -518,7 +518,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
 
     private func importFile(_ url: URL, asNewSheet: Bool) {
         guard !busy else {
-            state.statusMessage = "Un import ou un export est déjà en cours."
+            state.statusMessage = L("import.busy")
             return
         }
         state.statusMessage = nil
@@ -527,7 +527,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
         switch ext {
         case "ora", "psd":
             guard let created = repo.createFeuillet(carnetId: currentCarnetId, title: title, widthPx: 2048, heightPx: 2048) else {
-                state.statusMessage = "Import impossible."
+                state.statusMessage = L("import.failed")
                 return
             }
             let rc = IosEngineFiles.shared.importDocument(
@@ -540,27 +540,27 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
                 openFeuillet(feuilletId: created.id)
             } else {
                 _ = repo.deleteFeuillet(id: created.id)
-                state.statusMessage = "Import impossible (\(ext.uppercased()))."
+                state.statusMessage = String(format: L("import.failedFormat"), ext.uppercased())
             }
         case "pdf":
             importPdf(url, title: title, asNewSheet: asNewSheet)
         case "png", "jpg", "jpeg":
             guard let decoded = PlatformIos.decodeImageRgba(at: url, maxSide: 4096) else {
-                state.statusMessage = "Image illisible : \(url.lastPathComponent)"
+                state.statusMessage = String(format: L("import.badImage"), url.lastPathComponent)
                 return
             }
             importImage(title: title, image: decoded, asNewSheet: asNewSheet)
         case "abr":
-            state.statusMessage = "Les brosses .abr ne sont pas prises en charge sur iPad. Rien n'a été importé."
+            state.statusMessage = L("import.abr")
         default:
-            state.statusMessage = "Format non pris en charge : \(url.lastPathComponent)"
+            state.statusMessage = String(format: L("import.unsupported"), url.lastPathComponent)
         }
     }
 
     private func importImage(title: String, image: (width: Int, height: Int, rgba: [UInt8]), asNewSheet: Bool) {
         if asNewSheet {
             guard let created = repo.createFeuillet(carnetId: currentCarnetId, title: title, widthPx: image.width, heightPx: image.height) else {
-                state.statusMessage = "Import impossible."
+                state.statusMessage = L("import.failed")
                 return
             }
             pendingImports.append(
@@ -577,13 +577,13 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
     /// Une page : comme une image. Plusieurs pages : un feuillet par page, puis ouverture de la première.
     private func importPdf(_ url: URL, title: String, asNewSheet: Bool) {
         guard let document = PDFDocument(url: url), !document.isLocked, document.pageCount > 0 else {
-            state.statusMessage = "PDF illisible ou protégé : \(url.lastPathComponent)"
+            state.statusMessage = String(format: L("pdf.protected"), url.lastPathComponent)
             return
         }
         let total = document.pageCount
         if total == 1 {
             guard let page = PdfPages.render(document, pageIndex: 0) else {
-                state.statusMessage = "PDF illisible : \(url.lastPathComponent)"
+                state.statusMessage = String(format: L("pdf.unreadable"), url.lastPathComponent)
                 return
             }
             importImage(title: title, image: (page.width, page.height, page.rgba), asNewSheet: asNewSheet)
@@ -592,7 +592,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
         busy = true
         let carnetId = currentCarnetId
         let count = min(total, PdfPages.maxImportedPages)
-        state.statusMessage = "Import PDF : \(count) pages en cours."
+        state.statusMessage = String(format: L("pdf.importing"), count)
         let repo = self.repo
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var firstId: String?
@@ -603,7 +603,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
                     let created = DispatchQueue.main.sync {
                         repo.createFeuillet(
                             carnetId: carnetId,
-                            title: "\(title) p. \(index + 1)",
+                            title: String(format: L("pdf.pageTitle"), title, index + 1),
                             widthPx: page.width,
                             heightPx: page.height,
                             physicalPaper: (page.widthMm, page.heightMm, page.dpi)
@@ -629,9 +629,9 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
                     self.openFeuillet(feuilletId: firstId)
                 }
                 if imported == total {
-                    self.state.statusMessage = "\(imported) pages importées."
+                    self.state.statusMessage = String(format: L("pdf.imported"), imported)
                 } else {
-                    self.state.statusMessage = "\(imported) pages importées sur \(total)."
+                    self.state.statusMessage = String(format: L("pdf.importedOf"), imported, total)
                 }
             }
         }
@@ -644,7 +644,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let activePng = folder.appendingPathComponent("toile.png").path
         guard view.exportPng(to: activePng, withPaper: true) else {
-            state.statusMessage = "Export PDF impossible."
+            state.statusMessage = L("pdf.exportFailed")
             return
         }
         var sheets = repo.feuillets(carnetId: active.carnetId)
@@ -676,7 +676,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
                 if written {
                     PlatformIos.presentShareSheet(url: output)
                 } else {
-                    self.state.statusMessage = "Export PDF impossible."
+                    self.state.statusMessage = L("pdf.exportFailed")
                 }
             }
         }

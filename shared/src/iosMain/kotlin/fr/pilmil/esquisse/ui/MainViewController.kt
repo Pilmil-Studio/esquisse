@@ -59,8 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ComposeUIViewController
 import fr.pilmil.esquisse.color.BuiltInPalettes
 import fr.pilmil.esquisse.engine.EsquisseConstants
-import platform.Foundation.NSLocale
-import platform.Foundation.preferredLanguages
+import platform.Foundation.NSBundle
 import platform.UIKit.UIView
 import platform.UIKit.UIViewController
 import kotlin.math.roundToInt
@@ -202,50 +201,41 @@ fun EsquisseIosRoot(
     EsquisseIosApp(actions = actions, state = state)
 }
 
-private data class IosStrings(
-    val isFrench: Boolean,
-) {
+/** Textes lus dans les `Localizable.strings` de l'application hôte (fr, en). */
+private class IosStrings {
     val appTitle = "Esquisse"
-    val offlineBadge = if (isFrench) "Hors ligne" else "Offline"
-    val newSheet = if (isFrench) "Nouveau feuillet" else "New sheet"
-    val importFile = if (isFrench) "Importer" else "Import"
-    val backGallery = if (isFrench) "Galerie" else "Gallery"
-    val open = if (isFrench) "Ouvrir" else "Open"
-    val rename = if (isFrench) "Renommer" else "Rename"
-    val delete = if (isFrench) "Supprimer" else "Delete"
-    val cancel = if (isFrench) "Annuler" else "Cancel"
-    val create = if (isFrench) "Créer" else "Create"
-    val save = if (isFrench) "Enregistrer" else "Save"
-    val sheetTitle = if (isFrench) "Titre du feuillet" else "Sheet title"
-    val undo = if (isFrench) "Annuler" else "Undo"
-    val redo = if (isFrench) "Rétablir" else "Redo"
-    val layers = if (isFrench) "Calques" else "Layers"
-    val addLayer = if (isFrench) "+ Calque" else "+ Layer"
-    val export = if (isFrench) "Exporter" else "Export"
-    val resetView = if (isFrench) "Recentrer" else "Reset view"
-    val sizeLabel = if (isFrench) "Taille" else "Size"
-    val opacityLabel = if (isFrench) "Opacité" else "Opacity"
-    val colorLabel = if (isFrench) "Couleur" else "Color"
-    val emptyGallery = if (isFrench) "Aucun feuillet local. Créez-en un pour dessiner." else "No local sheets yet. Create one to start drawing."
-    val visibleLabel = if (isFrench) "Visible" else "Show"
-    val hiddenLabel = if (isFrench) "Masqué" else "Hide"
-    val notebookPdf = if (isFrench) "PDF du carnet" else "Notebook PDF"
-    val pressureLabel = if (isFrench) "Souplesse du stylet" else "Pencil softness"
-    val smoothingLabel = if (isFrench) "Lissage" else "Smoothing"
-    val defaultSheetPrefix = if (isFrench) "Feuillet" else "Sheet"
+    val offlineBadge = localized("compose.offlineBadge")
+    val newSheet = localized("compose.newSheet")
+    val importFile = localized("compose.importFile")
+    val backGallery = localized("compose.backGallery")
+    val open = localized("compose.open")
+    val rename = localized("compose.rename")
+    val delete = localized("compose.delete")
+    val cancel = localized("compose.cancel")
+    val create = localized("compose.create")
+    val save = localized("compose.save")
+    val sheetTitle = localized("compose.sheetTitle")
+    val undo = localized("compose.undo")
+    val redo = localized("compose.redo")
+    val layers = localized("compose.layers")
+    val addLayer = localized("compose.addLayer")
+    val export = localized("compose.export")
+    val resetView = localized("compose.resetView")
+    val sizeLabel = localized("compose.sizeLabel")
+    val opacityLabel = localized("compose.opacityLabel")
+    val colorLabel = localized("compose.colorLabel")
+    val emptyGallery = localized("compose.emptyGallery")
+    val visibleLabel = localized("compose.visibleLabel")
+    val hiddenLabel = localized("compose.hiddenLabel")
+    val notebookPdf = localized("compose.notebookPdf")
+    val pressureLabel = localized("compose.pressureLabel")
+    val smoothingLabel = localized("compose.smoothingLabel")
+    val defaultSheetPrefix = localized("compose.defaultSheetPrefix")
 
-    fun brushLabel(id: Int): String = when (id) {
-        EsquisseConstants.BRUSH_PENCIL -> if (isFrench) "Crayon" else "Pencil"
-        EsquisseConstants.BRUSH_PEN -> if (isFrench) "Stylo" else "Pen"
-        EsquisseConstants.BRUSH_BRUSH -> if (isFrench) "Pinceau" else "Brush"
-        EsquisseConstants.BRUSH_MARKER -> if (isFrench) "Feutre" else "Marker"
-        EsquisseConstants.BRUSH_SOFT -> if (isFrench) "Doux" else "Soft"
-        EsquisseConstants.BRUSH_WATERCOLOR -> if (isFrench) "Aquarelle" else "Watercolor"
-        EsquisseConstants.BRUSH_SMUDGE -> if (isFrench) "Estompe" else "Smudge"
-        EsquisseConstants.BRUSH_ERASER -> if (isFrench) "Gomme" else "Eraser"
-        else -> if (isFrench) "Outil" else "Tool"
-    }
+    fun brushLabel(id: Int): String = localized("brush.$id")
 }
+
+private fun localized(key: String): String = NSBundle.mainBundle.localizedStringForKey(key, value = null, table = null)
 
 private val EsquisseColorScheme = lightColorScheme(
     primary = Color(0xFF2F4858),
@@ -261,10 +251,7 @@ private fun EsquisseIosApp(
     actions: IosCanvasActions,
     state: IosUiState,
 ) {
-    val strings = remember {
-        val lang = (NSLocale.preferredLanguages.firstOrNull() as? String)?.lowercase().orEmpty()
-        IosStrings(isFrench = lang.isEmpty() || lang.startsWith("fr"))
-    }
+    val strings = remember { IosStrings() }
 
     MaterialTheme(colorScheme = EsquisseColorScheme) {
         Surface(

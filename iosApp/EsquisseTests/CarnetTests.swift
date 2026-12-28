@@ -76,6 +76,22 @@ final class StringsTests: XCTestCase {
         XCTAssertFalse(english.values.contains { $0.isEmpty })
     }
 
+    /// Clés lues par l'interface Compose du module partagé.
+    func testComposeKeysExist() throws {
+        let french = try table("fr")
+        let file = sources.appendingPathComponent(
+            "../../shared/src/iosMain/kotlin/fr/pilmil/esquisse/ui/MainViewController.kt"
+        ).standardizedFileURL
+        let text = try String(contentsOf: file, encoding: .utf8)
+        let pattern = try NSRegularExpression(pattern: #"localized\("([a-zA-Z0-9.]+)"\)"#)
+        let matches = pattern.matches(in: text, range: NSRange(text.startIndex..., in: text))
+        XCTAssertGreaterThan(matches.count, 20)
+        for match in matches {
+            let key = String(text[try XCTUnwrap(Range(match.range(at: 1), in: text))])
+            XCTAssertNotNil(french[key], key)
+        }
+    }
+
     func testEveryLiteralKeyExists() throws {
         let french = try table("fr")
         let pattern = try NSRegularExpression(pattern: #"\bL\("([a-zA-Z0-9.]+)"\)"#)
