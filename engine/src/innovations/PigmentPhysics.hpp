@@ -5,7 +5,7 @@
 
 namespace esquisse {
 
-/// Piste 1 : Mélange pigmentaire spectral Kubelka-Munk 4 bandes (sRGB <-> 4 bandes spectrales).
+/// Piste 1 : Mélange pigmentaire spectral Kubelka-Munk 4 bandes (pixel_math::spectralMix).
 struct SpectralMix {
     static std::uint32_t mixRgba(std::uint32_t rgbaA, std::uint32_t rgbaB, float weight);
 };

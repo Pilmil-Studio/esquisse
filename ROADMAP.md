@@ -271,7 +271,7 @@ Reste à valider pour atteindre le niveau pro en usage réel :
 
 Une case n'est cochée que si la fonction est utilisable dans l'appli. Les modules de `engine/src/innovations/` et `shared/.../innovations/` sont testés seuls ; aucun n'écrit dans le journal ni dans `state.bin`.
 
-- [ ] **1. Mélange pigmentaire spectral (Kubelka-Munk 4 bandes).** Modèle `SpectralMix` testé ; reste à l'utiliser dans le mélange des brosses, avec mesure de la latence du trait.
+- [x] **1. Mélange pigmentaire spectral (Kubelka-Munk 4 bandes).** Modèle corrigé (une couleur mêlée à elle-même ne change plus) et proposé par brosse (« Mélange pigmentaire »), à la fusion, en CPU, GLES et Metal. La latence reste à mesurer sur tablette (déc. 2026).
 - [ ] **2. Journal vivant et historique non linéaire.** `JournalLivingOps` (changer ou retirer un trait par `seq`, références de branches) testé ; aucun accès depuis l'API C ni l'interface.
 - [ ] **3. Timelapse à cadrage fixe et *process-book*.** `WorkshopCamera::planFixedFrame` testé ; l'export de timelapse ne s'en sert pas.
 - [ ] **4. Guides inférés du geste.** `GestureGuideInference` testé dans `:shared` ; reste à le relier aux guides de perspective.

@@ -1204,7 +1204,7 @@ EsqStroke MetalRenderBackendImpl::strokeUniforms() const noexcept {
     s.opacity = std::clamp(style_.opacity, 0.0f, 1.0f);
     s.erase = style_.erase ? (style_.grainLift ? 2 : 1) : 0;
     s.alphaLock = style_.alphaLock ? 1 : 0;
-    s.pigment = style_.pigment ? 1 : 0;
+    s.pigment = style_.spectral ? 2 : (style_.pigment ? 1 : 0);
     return s;
 }
 
@@ -1649,7 +1649,7 @@ void MetalRenderBackendImpl::commitWet(const CanvasRect& r) {
         id<MTLTexture> scratch = (commitScratch_ != nil) ? commitScratch_ : workDst_;
         const int stepX = static_cast<int>(scratch.width);
         const int stepY = static_cast<int>(scratch.height);
-        const bool pigment = !style_.erase && style_.pigment && !useClone;
+        const bool pigment = !style_.erase && (style_.pigment || style_.spectral) && !useClone;
 
         for (int y0 = clipped.y0; y0 < clipped.y1; y0 += stepY) {
             const int subH = std::min(stepY, clipped.y1 - y0);

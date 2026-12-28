@@ -198,6 +198,30 @@ float grainLift(float a, vec2 c) {
 }
 )";
 
+// Mélange pigmentaire spectral (cf. pixel_math::spectralMix), sRGB 0..1.
+inline constexpr const char* kGlslSpectral = R"(
+vec3 spectralLin(vec3 x) {
+    return mix(x / 12.92, pow((x + 0.055) / 1.055, vec3(2.4)), vec3(greaterThan(x, vec3(0.04045))));
+}
+vec4 spectralUp(vec3 c) {
+    return vec4(c.b, 0.6 * c.g + 0.4 * c.b, 0.6 * c.g + 0.4 * c.r, c.r);
+}
+vec3 spectralDown(vec4 s) {
+    return vec3(s.w, 0.5 * (s.y - 0.4 * s.x) / 0.6 + 0.5 * (s.z - 0.4 * s.w) / 0.6, s.x);
+}
+vec3 spectralMix(vec3 a, vec3 b, float t) {
+    vec3 la = spectralLin(clamp(a, 0.0, 1.0));
+    vec3 lb = spectralLin(clamp(b, 0.0, 1.0));
+    vec4 sa = clamp(spectralUp(la), 0.02, 1.0);
+    vec4 sb = clamp(spectralUp(lb), 0.02, 1.0);
+    vec4 ks = mix((1.0 - sa) * (1.0 - sa) / (2.0 * sa), (1.0 - sb) * (1.0 - sb) / (2.0 * sb), t);
+    vec4 sm = 1.0 / (1.0 + ks + sqrt(ks * ks + 2.0 * ks));
+    vec3 km = spectralDown(sm) + (1.0 - t) * (la - spectralDown(sa)) + t * (lb - spectralDown(sb));
+    vec3 v = clamp(0.3 * mix(la, lb, t) + 0.7 * km, 0.0, 1.0);
+    return mix(v * 12.92, 1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, vec3(greaterThan(v, vec3(0.0031308))));
+}
+)";
+
 inline constexpr const char* kGlslApplyWet = R"(
 uniform vec3 uStrokeColor;
 uniform float uStrokeOpacity;
@@ -246,6 +270,10 @@ vec4 applyWetToActive(vec4 act, float w, vec2 c) {
         float snapE = 0.75 / (255.0 * act.a);
         vec3 dstRaw = clamp(act.rgb / act.a, 0.0, 1.0);
         vec3 dstSrgb = mix(dstRaw, strokeCol, vec3(lessThanEqual(abs(dstRaw - strokeCol), vec3(snapE))));
+        if (uStrokePigment == 2) {
+            float alpha = (uStrokeAlphaLock != 0) ? act.a : (act.a + wa * (1.0 - act.a));
+            return vec4(spectralMix(dstSrgb, strokeCol, wa) * alpha, alpha);
+        }
         vec3 rd = clamp(pow(dstSrgb, vec3(2.2)), vec3(0.001), vec3(1.0));
         vec3 rs = clamp(pow(clamp(strokeCol, 0.0, 1.0), vec3(2.2)), vec3(0.001), vec3(1.0));
         vec3 ksd = (1.0 - rd) * (1.0 - rd) / (2.0 * rd);
@@ -433,11 +461,12 @@ uniform float uOpacity;
 uniform int uAlphaLock;
 uniform sampler2D uWetColTex;  // voir kCommitWetFrag
 uniform int uHasWetCol;
+uniform int uSpectral;
 
 in vec2 vUv;
 
 out vec4 fragColor;
-
+)", kGlslSpectral, R"(
 void main() {
     vec3 col = uColor;
     if (uHasWetCol != 0) {
@@ -464,6 +493,11 @@ void main() {
     float snapE = 0.75 / (255.0 * d.a);
     vec3 dstRaw = clamp(d.rgb / d.a, 0.0, 1.0);
     vec3 dstSrgb = mix(dstRaw, col, vec3(lessThanEqual(abs(dstRaw - col), vec3(snapE))));
+    if (uSpectral != 0) {
+        float alpha = (uAlphaLock != 0) ? d.a : (d.a + t * (1.0 - d.a));
+        fragColor = vec4(spectralMix(dstSrgb, col, t) * alpha, alpha);
+        return;
+    }
     vec3 rd = clamp(pow(dstSrgb, vec3(2.2)), vec3(0.001), vec3(1.0));
     vec3 rs = clamp(pow(clamp(col, 0.0, 1.0), vec3(2.2)), vec3(0.001), vec3(1.0));
     vec3 ksd = (1.0 - rd) * (1.0 - rd) / (2.0 * rd);
@@ -655,7 +689,7 @@ float wetAt(vec2 uv) {
     return w;
 }
 
-)", kGlslCloneFetch, kGlslGrainLift, kGlslApplyWet, R"(
+)", kGlslCloneFetch, kGlslGrainLift, kGlslSpectral, kGlslApplyWet, R"(
 void main() {
     if (uStage == 3) {
         fragColor = vec4(0.0);
@@ -814,7 +848,7 @@ float wetAt(vec2 uv) {
     return w;
 }
 
-)", kGlslCloneFetch, kGlslGrainLift, kGlslApplyWet, R"(
+)", kGlslCloneFetch, kGlslGrainLift, kGlslSpectral, kGlslApplyWet, R"(
 vec4 liftFetch(ivec2 p) {
     if (p.x < 0 || p.y < 0 || p.x >= int(uLiftTexSize.x) || p.y >= int(uLiftTexSize.y)) {
         return vec4(0.0);

@@ -3,7 +3,6 @@
 #include "render_cpu/PixelMath.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 
 namespace esquisse {
@@ -12,66 +11,20 @@ namespace {
 
 float clamp01(float v) { return std::max(0.0f, std::min(1.0f, v)); }
 
-float srgbToLinear(std::uint8_t c) {
-    float x = static_cast<float>(c) / 255.0f;
-    return (x <= 0.04045f) ? (x / 12.92f) : std::pow((x + 0.055f) / 1.055f, 2.4f);
-}
-
-std::uint8_t linearToSrgb(float x) {
-    float v = clamp01(x);
-    float s = (v <= 0.0031308f) ? (v * 12.92f) : (1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f);
-    return static_cast<std::uint8_t>(std::lround(clamp01(s) * 255.0f));
-}
-
-// Reconstitution spectrale 4 bandes [bleu, cyan-vert, jaune-ambre, rouge].
-// Le recouvrement bleu/jaune dans la bande cyan-vert produit un vert lumineux au lieu d'un gris terne.
-std::array<float, 4> rgbToSpectrum4(float r, float g, float b) {
-    float b0 = std::max(0.002f, 0.90f * b + 0.10f * g);
-    float b1 = std::max(0.002f, 0.55f * g + 0.35f * b + 0.30f * r);
-    float b2 = std::max(0.002f, 0.55f * g + 0.55f * r + 0.05f * b);
-    float b3 = std::max(0.002f, 0.90f * r + 0.10f * g);
-    return {clamp01(b0), clamp01(b1), clamp01(b2), clamp01(b3)};
-}
-
-std::array<float, 3> spectrum4ToRgb(const std::array<float, 4>& sp) {
-    float b = clamp01(sp[0] * 1.02f - sp[2] * 0.05f);
-    float r = clamp01(sp[3] * 1.02f - sp[0] * 0.05f);
-    float g = clamp01(0.65f * sp[1] + 0.55f * sp[2] - 0.15f * sp[0] - 0.15f * sp[3]);
-    return {r, g, b};
-}
-
 } // namespace
 
 std::uint32_t SpectralMix::mixRgba(std::uint32_t rgbaA, std::uint32_t rgbaB, float weight) {
-    float t = clamp01(weight);
-    float aA = static_cast<float>((rgbaA >> 24) & 0xFFu) / 255.0f;
-    float aB = static_cast<float>((rgbaB >> 24) & 0xFFu) / 255.0f;
-
-    auto spA = rgbToSpectrum4(
-        srgbToLinear(static_cast<std::uint8_t>((rgbaA >> 16) & 0xFFu)),
-        srgbToLinear(static_cast<std::uint8_t>((rgbaA >> 8) & 0xFFu)),
-        srgbToLinear(static_cast<std::uint8_t>(rgbaA & 0xFFu)));
-    auto spB = rgbToSpectrum4(
-        srgbToLinear(static_cast<std::uint8_t>((rgbaB >> 16) & 0xFFu)),
-        srgbToLinear(static_cast<std::uint8_t>((rgbaB >> 8) & 0xFFu)),
-        srgbToLinear(static_cast<std::uint8_t>(rgbaB & 0xFFu)));
-
-    std::array<float, 4> spOut{};
-    for (int i = 0; i < 4; ++i) {
-        float ra = std::max(0.002f, spA[i]);
-        float rb = std::max(0.002f, spB[i]);
-        float ksA = ((1.0f - ra) * (1.0f - ra)) / (2.0f * ra);
-        float ksB = ((1.0f - rb) * (1.0f - rb)) / (2.0f * rb);
-        float ks = (1.0f - t) * ksA + t * ksB;
-        spOut[i] = clamp01(1.0f + ks - std::sqrt(ks * ks + 2.0f * ks));
+    const float t = clamp01(weight);
+    float a[3], b[3], out[3];
+    for (int i = 0; i < 3; ++i) {
+        a[i] = static_cast<float>((rgbaA >> (16 - 8 * i)) & 0xFFu) / 255.0f;
+        b[i] = static_cast<float>((rgbaB >> (16 - 8 * i)) & 0xFFu) / 255.0f;
     }
-
-    auto rgb = spectrum4ToRgb(spOut);
-    std::uint8_t aOut = static_cast<std::uint8_t>(std::lround(clamp01((1.0f - t) * aA + t * aB) * 255.0f));
-    return (static_cast<std::uint32_t>(aOut) << 24) |
-           (static_cast<std::uint32_t>(linearToSrgb(rgb[0])) << 16) |
-           (static_cast<std::uint32_t>(linearToSrgb(rgb[1])) << 8) |
-           static_cast<std::uint32_t>(linearToSrgb(rgb[2]));
+    pixel_math::spectralMix(a, b, t, out);
+    const float alpha = (1.0f - t) * static_cast<float>(rgbaA >> 24) + t * static_cast<float>(rgbaB >> 24);
+    std::uint32_t result = static_cast<std::uint32_t>(std::lround(alpha)) << 24;
+    for (int i = 0; i < 3; ++i) result |= static_cast<std::uint32_t>(pixel_math::floatToByte(out[i])) << (16 - 8 * i);
+    return result;
 }
 
 float ActivePaper::grainHeight(int x, int y, std::uint32_t seed, float scale) {

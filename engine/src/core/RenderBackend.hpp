@@ -78,6 +78,8 @@ struct StrokeStyle {
     // K/S mélangé = (1 − t) × K/S(dessous) + t × K/S(couleur), t = wet × opacité ;
     // R = 1 + K/S − sqrt(K/S² + 2 K/S) ; alpha = a + t(1 − a). Si le dessous est transparent : source-over.
     bool pigment = false;
+    // Mélange spectral (pixel_math::blendSpectral) à la place du pigment simple ; prime sur pigment.
+    bool spectral = false;
     // Gomme « mie de pain » : à la fusion, l'opacité de gommage a devient pixel_math::grainLift(grain, a), lu dans le
     // grain de la feuille au pixel de toile. Les tampons n'appliquent alors aucun grain.
     bool grainLift = false;

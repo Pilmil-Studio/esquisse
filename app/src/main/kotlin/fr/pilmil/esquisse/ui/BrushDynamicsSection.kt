@@ -78,6 +78,7 @@ internal fun BrushDynamicsSection(dynamics: BrushDynamics, onChange: (BrushDynam
         }
         PercentBrushSlider(R.string.brush_contour_noise, dynamics.contourNoise) { onChange(dynamics.copy(contourNoise = it)) }
         PercentBrushSlider(R.string.brush_lift_taper, dynamics.liftTaper) { onChange(dynamics.copy(liftTaper = it)) }
+        BrushToggle(R.string.brush_spectral_mix, dynamics.spectralMix) { onChange(dynamics.copy(spectralMix = it)) }
         Text(stringResource(R.string.brush_dual_tip), color = EsquisseColors.StudioPaperDefault, fontSize = 13.sp)
         DUAL_TIP_CHOICES.chunked(3).forEach { choices ->
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -116,6 +117,17 @@ internal fun BrushDynamicsSection(dynamics: BrushDynamics, onChange: (BrushDynam
             Text(stringResource(R.string.brush_bitmap_tip_note), color = EsquisseColors.StudioMutedLight, fontSize = 12.sp)
         }
     }
+}
+
+@Composable
+private fun BrushToggle(label: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
+    FilterChip(
+        selected = checked,
+        onClick = { onChange(!checked) },
+        label = { Text(stringResource(label)) },
+        colors = studioFilterChipColors(),
+        modifier = Modifier.heightIn(min = 48.dp),
+    )
 }
 
 @Composable

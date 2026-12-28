@@ -257,6 +257,8 @@ data class BrushDynamics(
     val dualGrainScale: Float = 1f,
     /** Finition de pointe à la levée (0..1). */
     val liftTaper: Float = 0f,
+    /** Mélange pigmentaire spectral avec la peinture du dessous. */
+    val spectralMix: Boolean = false,
 ) {
     /** Vrai quand le moteur recevrait exactement ce que donne un trait sans dynamique. */
     val isNeutral: Boolean get() = this == NEUTRAL
@@ -272,7 +274,7 @@ data class BrushDynamics(
         dualGrain, dualGrainScale, liftTaper,
     )
 
-    fun ints(): IntArray = intArrayOf(grainAnchor, dualTipShape, bitmapTipId)
+    fun ints(): IntArray = intArrayOf(grainAnchor, dualTipShape, bitmapTipId, if (spectralMix) 1 else 0)
 
     companion object {
         val NEUTRAL = BrushDynamics()

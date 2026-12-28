@@ -161,6 +161,7 @@ typedef struct {
     float dual_grain_scale;     /* > 0, taille de ce grain */
     /* Réglages suivants : lus seulement si struct_size les couvre tous. Zéro = inactif. */
     float lift_taper;           /* 0..1, finition de pointe à la levée */
+    int   spectral_mix;         /* 1 = mélange pigmentaire spectral à la fusion */
 } es_brush_dynamics;
 
 /* --- Trait -------------------------------------------------------------------------------------- */

@@ -417,7 +417,7 @@ void CpuRenderBackend::applyWetToPixel(std::uint8_t* rgba, int x, int y, std::ui
     if (wetU16 == 0) {
         return;
     }
-    if (!style_.erase && style_.pigment) {
+    if (!style_.erase && (style_.pigment || style_.spectral)) {
         const float wetNorm = static_cast<float>(wetU16) / 65535.0f;
         const float t = wetNorm * std::clamp(style_.opacity, 0.0f, 1.0f);
         if (t <= 0.0f) {
@@ -427,7 +427,7 @@ void CpuRenderBackend::applyWetToPixel(std::uint8_t* rgba, int x, int y, std::ui
         std::uint8_t sg = 0;
         std::uint8_t sb = 0;
         unpackColorRgb(argb != nullptr ? *argb : style_.rgba, sr, sg, sb);
-        pixel_math::blendPigment(rgba, sr, sg, sb, t, style_.alphaLock);
+        (style_.spectral ? pixel_math::blendSpectral : pixel_math::blendPigment)(rgba, sr, sg, sb, t, style_.alphaLock);
         return;
     }
     const std::uint8_t wetValue = pixel_math::wetToByte(wetU16);

@@ -285,11 +285,8 @@ fragment WetJitterOut esq_stamp_wet_jitter_fs(DabVarying in [[stage_in]],
 // Trait : masque humide appliqué au calque actif
 // ---------------------------------------------------------------------------------------------
 
-static float3 pigmentMix(float3 dst, float da, float3 color, float t) {
-    // Recalage sur la couleur du trait dans le bruit de quantification du dessous (cf. PixelMath.hpp).
-    float snapE = 0.75f / (255.0f * da);
-    float3 dstRaw = clamp(dst / da, 0.0f, 1.0f);
-    float3 dstSrgb = select(dstRaw, color, abs(dstRaw - color) <= float3(snapE));
+// Le dessous arrive recalé sur la couleur du trait dans son bruit de quantification (cf. PixelMath.hpp).
+static float3 pigmentChannels(float3 dstSrgb, float3 color, float t) {
     float3 rd = clamp(pow(dstSrgb, float3(2.2f)), float3(0.001f), float3(1.0f));
     float3 rs = clamp(pow(clamp(color, 0.0f, 1.0f), float3(2.2f)), float3(0.001f), float3(1.0f));
     float3 ksd = (1.0f - rd) * (1.0f - rd) / (2.0f * rd);
@@ -304,6 +301,36 @@ static float grainLift(float a, float g) {
     float over = max(0.0f, g - clamp(1.0f - a * 1.15f, 0.0f, 1.0f) + 0.15f);
     float peaks = over * (0.5f + a) * clamp(over / 0.15f, 0.0f, 1.0f);
     return clamp(max(0.2f * a * g, peaks) * min(1.0f, a * 10.0f), 0.0f, 1.0f);
+}
+
+// Mélange pigmentaire spectral (cf. pixel_math::spectralMix), sRGB 0..1.
+static float3 spectralLin(float3 x) {
+    return select(x / 12.92f, pow((x + 0.055f) / 1.055f, float3(2.4f)), x > float3(0.04045f));
+}
+static float4 spectralUp(float3 c) {
+    return float4(c.b, 0.6f * c.g + 0.4f * c.b, 0.6f * c.g + 0.4f * c.r, c.r);
+}
+static float3 spectralDown(float4 s) {
+    return float3(s.w, 0.5f * (s.y - 0.4f * s.x) / 0.6f + 0.5f * (s.z - 0.4f * s.w) / 0.6f, s.x);
+}
+static float3 spectralMix(float3 a, float3 b, float t) {
+    float3 la = spectralLin(clamp(a, 0.0f, 1.0f));
+    float3 lb = spectralLin(clamp(b, 0.0f, 1.0f));
+    float4 sa = clamp(spectralUp(la), 0.02f, 1.0f);
+    float4 sb = clamp(spectralUp(lb), 0.02f, 1.0f);
+    float4 ks = mix((1.0f - sa) * (1.0f - sa) / (2.0f * sa), (1.0f - sb) * (1.0f - sb) / (2.0f * sb), t);
+    float4 sm = 1.0f / (1.0f + ks + sqrt(ks * ks + 2.0f * ks));
+    float3 km = spectralDown(sm) + (1.0f - t) * (la - spectralDown(sa)) + t * (lb - spectralDown(sb));
+    float3 v = clamp(0.3f * mix(la, lb, t) + 0.7f * km, 0.0f, 1.0f);
+    return select(v * 12.92f, 1.055f * pow(v, float3(1.0f / 2.4f)) - 0.055f, v > float3(0.0031308f));
+}
+
+// Couleur d'un pigment (mode 1) ou spectrale (mode 2) sur un dessous non transparent.
+static float3 pigmentMix(float3 dst, float da, float3 color, float t, int mode) {
+    float snapE = 0.75f / (255.0f * da);
+    float3 dstRaw = clamp(dst / da, 0.0f, 1.0f);
+    float3 under = select(dstRaw, color, abs(dstRaw - color) <= float3(snapE));
+    return mode == 2 ? spectralMix(under, color, t) : pigmentChannels(under, color, t);
 }
 
 static float4 applyWetToActive(float4 act, float w, constant EsqStroke& s, float grain) {
@@ -325,7 +352,7 @@ static float4 applyWetToActive(float4 act, float w, constant EsqStroke& s, float
             }
             return float4(color * wa, wa);
         }
-        float3 rSrgb = pigmentMix(act.rgb, act.a, color, wa);
+        float3 rSrgb = pigmentMix(act.rgb, act.a, color, wa, s.pigment);
         float outA = (s.alphaLock != 0) ? act.a : (act.a + wa * (1.0f - act.a));
         return float4(rSrgb * outA, outA);
     }
@@ -454,7 +481,7 @@ kernel void esq_commit_pigment(texture2d<float, access::read> dstCopy [[texture(
         active.write(float4(color * t, t), p);
         return;
     }
-    float3 rSrgb = pigmentMix(d.rgb, d.a, color, t);
+    float3 rSrgb = pigmentMix(d.rgb, d.a, color, t, u.stroke.pigment);
     float outA = (u.stroke.alphaLock != 0) ? d.a : (d.a + t * (1.0f - d.a));
     active.write(float4(rSrgb * outA, outA), p);
 }

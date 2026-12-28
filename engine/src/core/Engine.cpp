@@ -208,6 +208,7 @@ StrokeStyle makeStrokeStyle(int brush, const BrushParams& params, std::uint32_t 
     style.mixRatio = params.mixRatio;
     style.alphaLock = alphaLock;
     style.pigment = (brush == ES_BRUSH_WATERCOLOR);
+    style.spectral = params.spectralMix && !params.erase;
     style.grainLift = params.grainLift && params.erase;
     if (style.grainLift) {
         style.grainStrength = 0.0f;
@@ -2372,10 +2373,11 @@ void Engine::composeActiveTileWithWet(int tx, int ty, const std::uint8_t* active
             const std::uint8_t sr0 = jitterColour ? wetRgb[pIdx * 3u + 0u] : baseR;
             const std::uint8_t sg0 = jitterColour ? wetRgb[pIdx * 3u + 1u] : baseG;
             const std::uint8_t sb0 = jitterColour ? wetRgb[pIdx * 3u + 2u] : baseB;
-            if (!style.erase && style.pigment) {
+            if (!style.erase && (style.pigment || style.spectral)) {
                 const float t = (static_cast<float>(w) / 65535.0f) * std::clamp(style.opacity, 0.0f, 1.0f);
                 if (t > 0.0f) {
-                    pixel_math::blendPigment(dst, sr0, sg0, sb0, t, style.alphaLock);
+                    (style.spectral ? pixel_math::blendSpectral : pixel_math::blendPigment)(dst, sr0, sg0, sb0, t,
+                                                                                           style.alphaLock);
                 }
                 continue;
             }
@@ -3824,6 +3826,7 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
         }
         bp.bitmapTipId = (dynamics->bitmap_tip_id >= 0) ? dynamics->bitmap_tip_id : -1;
         if (dynamics->struct_size >= sizeof(es_brush_dynamics)) {
+            bp.spectralMix = dynamics->spectral_mix > 0 && !bp.erase;
             if (std::isfinite(dynamics->lift_taper) && dynamics->lift_taper > 0.0f) {
                 bp.liftTaper = std::min(dynamics->lift_taper, 1.0f);
             }
@@ -3848,6 +3851,10 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     // Un calque vectoriel ne conserve pas ces réglages dans ses chemins ; l'estompe dépose au fil du geste.
     if (isDirect || (!maskStroke && isVectorLayer(carrier))) {
         bp.liftTaper = 0.0f;
+        bp.spectralMix = false;
+    }
+    if (maskStroke) {
+        bp.spectralMix = false;
     }
 
     backend_->setActiveLayerId(static_cast<int>(carrier));

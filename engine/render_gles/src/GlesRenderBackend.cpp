@@ -689,6 +689,9 @@ private:
     GLint commitWetOpacityLoc_ = -1;
     GLint commitWetEraseLoc_ = -1;
     GLint commitWetPaperLoc_ = -1;
+    GLint commitPigSpectralLoc_ = -1;
+    // 0 : fusion simple ; 1 : pigment ; 2 : spectral. La gomme n'en a pas.
+    int pigmentMode() const noexcept { return style_.erase ? 0 : style_.spectral ? 2 : (style_.pigment ? 1 : 0); }
     GLint finBegPaperLoc_ = -1;
     // 0 : peinture ; 1 : gomme ; 2 : gomme grainée « mie de pain ».
     int eraseMode() const noexcept { return style_.erase ? (style_.grainLift ? 2 : 1) : 0; }
@@ -986,6 +989,7 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     commitPigColorLoc_ = glGetUniformLocation(commitWetPigmentProg_, "uColor");
     commitPigOpacityLoc_ = glGetUniformLocation(commitWetPigmentProg_, "uOpacity");
     commitPigAlphaLockLoc_ = glGetUniformLocation(commitWetPigmentProg_, "uAlphaLock");
+    commitPigSpectralLoc_ = glGetUniformLocation(commitWetPigmentProg_, "uSpectral");
 
     compNormDstRectLoc_ = glGetUniformLocation(compositeNormalProg_, "uDstRect");
     compNormCanvasSizeLoc_ = glGetUniformLocation(compositeNormalProg_, "uCanvasSize");
@@ -2214,7 +2218,7 @@ void GlesRenderBackendImpl::commitWet(const CanvasRect& r) {
     const bool useJitter = strokeSource() == 1;
 
     // Le clonage prime sur le pigment, comme dans le rendu CPU.
-    if (!style_.erase && style_.pigment && !useClone) {
+    if (pigmentMode() != 0 && !useClone) {
         ScopedFboViewport scoped;
         if (commitPingTex_ == 0) {
             commitPingW_ = std::min(kCommitChunk, canvasW_);
@@ -2259,6 +2263,7 @@ void GlesRenderBackendImpl::commitWet(const CanvasRect& r) {
                 glUniform3fv(commitPigColorLoc_, 1, color);
                 glUniform1f(commitPigOpacityLoc_, opacity);
                 glUniform1i(commitPigAlphaLockLoc_, style_.alphaLock ? 1 : 0);
+                glUniform1i(commitPigSpectralLoc_, style_.spectral ? 1 : 0);
                 bindSelection(commitPigHasSelLoc_, commitPigSelTexLoc_);
 
                 glActiveTexture(GL_TEXTURE0);
@@ -3176,7 +3181,7 @@ void GlesRenderBackendImpl::drawFinalBegin(int stage, GLuint targetFbo, int copy
     glBindTexture(GL_TEXTURE_2D, paperTex_);
     glUniform1i(finBegPaperLoc_, 4);
     glUniform1i(finBegStrokeAlphaLockLoc_, style_.alphaLock ? 1 : 0);
-    glUniform1i(finBegStrokePigmentLoc_, style_.pigment ? 1 : 0);
+    glUniform1i(finBegStrokePigmentLoc_, pigmentMode());
     glUniform1f(finBegActiveOpacityLoc_, activeOpacity_);
     glUniform1i(finBegActiveClippedLoc_, activeClipped_ ? 1 : 0);
     glUniform1i(finBegHasClipBaseTexLoc_, clipBaseTex_ != 0 ? 1 : 0);
@@ -4002,7 +4007,7 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
     glUniform1f(presCanStrokeOpacityLoc_, strokeOpacity);
     glUniform1i(presCanStrokeEraseLoc_, eraseMode());
     glUniform1i(presCanStrokeAlphaLockLoc_, style_.alphaLock ? 1 : 0);
-    glUniform1i(presCanStrokePigmentLoc_, style_.pigment ? 1 : 0);
+    glUniform1i(presCanStrokePigmentLoc_, pigmentMode());
     glUniform1f(presCanActiveOpacityLoc_, activeOpacity_);
     glUniform1i(presCanActiveClippedLoc_, activeClipped_ ? 1 : 0);
     glUniform1i(presCanHasClipBaseTexLoc_, clipBaseTex_ != 0 ? 1 : 0);

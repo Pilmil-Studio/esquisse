@@ -124,6 +124,7 @@ inline constexpr std::uint8_t kSelectionRecordVersion = 1;
  *    champs de la version 5 + input_source_flags:u8 (0 permis) + réglages:u32 (masque de bits, non nul) + données dans
  *    l'ordre des bits + bloc sélection (toujours présent) + target:u8 + la même fin étendue facultative.
  *    - bit 0 : liftTaper:f32 (finition de pointe à la levée, ]0, 1])
+ *    - bit 3 : spectralMix (aucune donnée : mélange pigmentaire spectral à la fusion)
  *    - bit 2 : grainLift (aucune donnée : gomme « mie de pain » grainée à la fusion)
  *    - bit 1 : symmetryOrganic:f32 (symétrie organique, ]0, 1] ; graine = celle du trait)
  */
