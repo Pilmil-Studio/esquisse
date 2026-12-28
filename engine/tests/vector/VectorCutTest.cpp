@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <vector>
 
+#include "core/Engine.hpp"
 #include "core/RecordCodec.hpp"
 #include "esquisse_engine.h"
 #include "innovations/PcStudioTools.hpp"
@@ -267,19 +268,26 @@ TEST(ShadingPassTest, AReadFailureLeavesTheDocumentUntouched) {
     const auto dir = tempDir("shade_io");
     es_config cfg{32u * 1024u * 1024u, 512u, 512u, 1.0f};
     esquisse::CpuRenderBackend cpu;
-    es_engine* e = es_engine_create(&cfg, &cpu);
-    ASSERT_EQ(es_doc_open(e, dir.c_str()), ES_OK);
-    ASSERT_EQ(es_gl_init(e), ES_OK);
-    const int vec = es_vector_layer_add(e, 0, -1);
-    addLine(e, vec, 40, 50, 460, 470);
-    es_trim(e, 2);   // toutes les tuiles passent sur disque
+    esquisse::Engine e(cfg, &cpu);
+    ASSERT_EQ(e.glInit(), ES_OK);
+    ASSERT_EQ(e.openDocument(dir.c_str()), ES_OK);
+    const int vec = e.vectorLayerAdd(0, -1);
+    es_vector_path_header h{};
+    h.struct_size = sizeof(h);
+    h.stroke_argb = 0xFF000000u;
+    h.stroke_width = 6.0f;
+    h.opacity = 1.0f;
+    const es_vector_node nodes[2] = {{40, 50, 40, 50, 40, 50, 6}, {460, 470, 460, 470, 460, 470, 6}};
+    ASSERT_EQ(e.vectorPathAdd(vec, &h, nodes, 2), ES_OK);
+    e.trim(2);   // toutes les tuiles passent sur disque
+    // L'écriture est faite par un fil en arrière-plan : sans l'attendre, la lecture pourrait encore venir de la file.
+    ASSERT_EQ(e.tilesPack().flush(), esquisse::DocStatus::Ok);
     std::filesystem::resize_file(dir / "tiles.pack", 0);
-    const int nodes = es_node_count(e);
-    const int steps = es_history_count(e);
-    EXPECT_EQ(es_shading_pass(e, vec, -1.0f, 0.0f, 32, 0x80000000u), ES_ERR_IO);
-    EXPECT_EQ(es_node_count(e), nodes);
-    EXPECT_EQ(es_history_count(e), steps);
-    es_engine_destroy(e);
+    const int count = e.nodeCount();
+    const int steps = e.historyCount();
+    EXPECT_EQ(e.shadingPass(vec, -1.0f, 0.0f, 32, 0x80000000u), ES_ERR_IO);
+    EXPECT_EQ(e.nodeCount(), count);
+    EXPECT_EQ(e.historyCount(), steps);
     std::filesystem::remove_all(dir);
 }
 
