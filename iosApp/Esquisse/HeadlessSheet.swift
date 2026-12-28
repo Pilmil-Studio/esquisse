@@ -1,7 +1,7 @@
 import EsquisseEngine
 import Foundation
 
-/// Moteur sans écran (ni rendu GPU) pour les feuillets qui ne sont pas ouverts dans la toile : import et export de pages.
+/// Moteur sans écran (rendu jamais initialisé, tout se calcule sur le CPU) pour les feuillets qui ne sont pas ouverts dans la toile : import et export de pages.
 /// Ne jamais l'appliquer au feuillet ouvert dans la toile : un document n'est pas ouvert par deux moteurs.
 enum HeadlessSheet {
     private static func withDocument<T>(dir: String, width: Int, height: Int, _ body: (OpaquePointer) -> T) -> T? {
@@ -11,7 +11,10 @@ enum HeadlessSheet {
             canvas_h: UInt32(max(64, height)),
             dp_per_px: 2
         )
-        guard let engine = es_engine_create(&cfg, nil) else { return nil }
+        // Le moteur exige un rendu ; sans couche ni es_gl_init, il ne s'en sert pas.
+        guard let backend = es_metal_backend_create(nil) else { return nil }
+        defer { es_metal_backend_destroy(backend) }
+        guard let engine = es_engine_create(&cfg, backend) else { return nil }
         defer { es_engine_destroy(engine) }
         guard dir.withCString({ es_doc_open(engine, $0) }) == 0 else { return nil }
         let result = body(engine)
