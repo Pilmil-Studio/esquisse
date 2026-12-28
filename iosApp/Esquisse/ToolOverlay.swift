@@ -2,11 +2,12 @@ import SwiftUI
 
 struct FlatButtonStyle: ButtonStyle {
     var active = false
+    var font = PilmilFont.body
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(PilmilFont.body)
+            .font(font)
             .lineLimit(1)
             .padding(.horizontal, 12)
             .frame(minWidth: 48, minHeight: 48)
@@ -130,13 +131,15 @@ struct ChoiceRow<Value: Hashable>: View {
     let selection: Value
     let title: (Value) -> String
     let pick: (Value) -> Void
+    /// Mono pour des choix chiffrés.
+    var font = PilmilFont.body
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(values, id: \.self) { value in
                     Button(title(value)) { pick(value) }
-                        .buttonStyle(FlatButtonStyle(active: value == selection))
+                        .buttonStyle(FlatButtonStyle(active: value == selection, font: font))
                 }
             }
             .padding(1)

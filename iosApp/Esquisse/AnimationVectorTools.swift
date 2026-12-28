@@ -73,6 +73,15 @@ extension EngineTools {
         return (leaves.first { $0.id == active } ?? leaves.last { $0.visible } ?? leaves.last)?.id
     }
 
+    /// Nœud racine qui contient `id`, ou `id` lui-même.
+    static func rootNode(_ nodes: [LayerNode], of id: Int32) -> Int32? {
+        guard var node = nodes.first(where: { $0.id == id }) else { return nil }
+        while node.parentId != 0, let parent = nodes.first(where: { $0.id == node.parentId }) {
+            node = parent
+        }
+        return node.id
+    }
+
     static func setAnimation(
         _ engine: OpaquePointer,
         frame: Int32,
@@ -135,19 +144,19 @@ extension EngineTools {
 
     // MARK: - Vectoriel
 
-    /// Simplification de Douglas-Peucker : écart maximal `tolerance`, extrémités conservées.
+    /// Simplification de Douglas-Peucker : écart maximal `tolerance` au segment, extrémités conservées.
     static func simplify(_ points: [CGPoint], tolerance: CGFloat) -> [CGPoint] {
         guard points.count > 2, let first = points.first, let last = points.last else { return points }
         var worst: CGFloat = 0
         var index = 0
         let dx = last.x - first.x
         let dy = last.y - first.y
-        let length = hypot(dx, dy)
+        let squared = dx * dx + dy * dy
         for i in 1..<(points.count - 1) {
             let p = points[i]
-            let distance = length > 0
-                ? abs(dy * (p.x - first.x) - dx * (p.y - first.y)) / length
-                : hypot(p.x - first.x, p.y - first.y)
+            // Projection bornée au segment : un retour en arrière dépasse une extrémité et doit rester.
+            let t = squared > 0 ? min(1, max(0, ((p.x - first.x) * dx + (p.y - first.y) * dy) / squared)) : 0
+            let distance = hypot(p.x - first.x - t * dx, p.y - first.y - t * dy)
             if distance > worst {
                 worst = distance
                 index = i

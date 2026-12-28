@@ -163,6 +163,12 @@ targets:
         group: Tests
       - path: Esquisse/Theme.swift
         group: Tests
+      - path: Esquisse/MetalCanvasView.swift
+        group: Tests
+      - path: Esquisse/ToolModel.swift
+        group: Tests
+      - path: Esquisse/PlatformIos.swift
+        group: Tests
       - path: EsquisseTests
         group: Tests
     settings:

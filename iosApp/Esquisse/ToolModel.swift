@@ -59,6 +59,8 @@ final class ToolModel: ObservableObject {
     private weak var view: MetalCanvasView?
     private var path: [(canvas: CGPoint, view: CGPoint)] = []
     private var transformStart = CGSize.zero
+    /// Vrai pendant qu'un outil modifie lui-même les calques : il ne réagit pas à ses propres notifications.
+    private var muted = false
     private static let tuningKey = "brush.tunings"
 
     init() {
@@ -74,6 +76,8 @@ final class ToolModel: ObservableObject {
         self.view = view
         view.brushTuning = { [weak self] brush in self?.tunings[brush] ?? BrushTuning() }
         view.onEngineReady = { [weak self] engine in self?.engineReady(engine) }
+        view.onToolLayersChanged = { [weak self] in self?.layersChanged() }
+        view.onHistoryJump = { [weak self] in self?.deselectPath() }
         view.onVisibilityChanged = { [weak self, weak view] visible in
             // Différé : la vue change de fenêtre pendant une mise à jour de l'interface.
             DispatchQueue.main.async {
@@ -115,6 +119,22 @@ final class ToolModel: ObservableObject {
         case .animation: openAnimation()
         default: break
         }
+    }
+
+    private func layersChanged() {
+        guard !muted else { return }
+        switch tool {
+        case .vector: _ = keepVectorLayer()
+        case .animation: followActiveLayer()
+        default: break
+        }
+    }
+
+    private func muting(_ body: () -> Void) {
+        let previous = muted
+        muted = true
+        body()
+        muted = previous
     }
 
     // MARK: - Choix de l'outil
@@ -484,8 +504,12 @@ final class ToolModel: ObservableObject {
 
     private func closeAnimation() {
         let background = animation.backgroundId
-        view?.perform {
-            _ = EngineTools.setAnimation($0, frame: -1, previous: -1, next: -1, background: background, enabled: false)
+        muting {
+            view?.perform {
+                _ = EngineTools.setAnimation(
+                    $0, frame: -1, previous: -1, next: -1, background: background, enabled: false
+                )
+            }
         }
         setAnimation { $0.active = false }
     }
@@ -510,20 +534,32 @@ final class ToolModel: ObservableObject {
         onAnimationChanged?(next)
     }
 
-    private func syncAnimation() {
+    /// Le calque actif a changé hors de l'outil : l'image affichée devient celle qui le contient.
+    private func followActiveLayer() {
+        refreshFrames()
+        let all = view?.query { EngineTools.nodes($0) } ?? []
+        let root = EngineTools.rootNode(all, of: view?.activeLayer ?? -1)
+        if let root, frames.contains(where: { $0.id == root }) { currentFrame = root }
+        // Le fond partagé, visible sous toutes les images, reste dessinable.
+        syncAnimation(adopting: root == nil || root != animation.backgroundId)
+    }
+
+    private func syncAnimation(adopting: Bool = true) {
         guard tool == .animation, let index = frames.firstIndex(where: { $0.id == currentFrame }) else { return }
         let frame = currentFrame
         let previous = onionPrevious && index > 0 ? frames[index - 1].id : -1
         let next = onionNext && index + 1 < frames.count ? frames[index + 1].id : -1
         let background = animation.backgroundId
         let all = view?.query { EngineTools.nodes($0) } ?? []
-        if let layer = EngineTools.drawingLayer(all, frame: frame, active: view?.activeLayer ?? -1) {
-            view?.adoptActiveLayer(layer)
-        }
-        view?.perform {
-            _ = EngineTools.setAnimation(
-                $0, frame: frame, previous: previous, next: next, background: background, enabled: true
-            )
+        muting {
+            if adopting, let layer = EngineTools.drawingLayer(all, frame: frame, active: view?.activeLayer ?? -1) {
+                view?.adoptActiveLayer(layer)
+            }
+            view?.perform {
+                _ = EngineTools.setAnimation(
+                    $0, frame: frame, previous: previous, next: next, background: background, enabled: true
+                )
+            }
         }
     }
 
@@ -542,7 +578,8 @@ final class ToolModel: ObservableObject {
     }
 
     private func frameCommand(_ command: (OpaquePointer) -> Int32) {
-        let id = view?.perform(command) ?? -1
+        var id: Int32 = -1
+        muting { id = view?.perform(command) ?? -1 }
         if id < 0 {
             onMessage?(L("error.layer"))
             return
@@ -596,8 +633,23 @@ final class ToolModel: ObservableObject {
         let active = view?.activeLayer ?? -1
         let isVector = view?.query { EngineTools.isVectorLayer($0, id: active) } ?? false
         vectorLayer = isVector ? active : nil
+        deselectPath()
+    }
+
+    private func deselectPath() {
         selectedPath = nil
-        view?.showToolPath([], closed: false)
+        if tool == .vector { view?.showToolPath([], closed: false) }
+    }
+
+    /// Faux si le calque vectoriel montré n'est plus le calque actif : la sélection est alors abandonnée, et
+    /// l'action demandée ne doit rien modifier.
+    private func keepVectorLayer() -> Bool {
+        guard let view else { return false }
+        let active = view.activeLayer
+        let isVector = view.query { EngineTools.isVectorLayer($0, id: active) } ?? false
+        if vectorLayer == (isVector ? active : nil) { return true }
+        reloadVector()
+        return false
     }
 
     func addVectorLayer() {
@@ -612,7 +664,7 @@ final class ToolModel: ObservableObject {
 
     private func trackVector(_ touch: ToolTouch) {
         guard let view else { return }
-        if vectorLayer != view.activeLayer { reloadVector() }
+        _ = keepVectorLayer()
         guard let layer = vectorLayer else {
             if touch.phase == .ended { onMessage?(L("vector.needLayer")) }
             return
@@ -670,7 +722,7 @@ final class ToolModel: ObservableObject {
     }
 
     private func moveSelectedPath(from start: CGPoint, to end: CGPoint) {
-        guard let layer = vectorLayer, let index = selectedPath, start != end else { return }
+        guard keepVectorLayer(), let layer = vectorLayer, let index = selectedPath, start != end else { return }
         view?.perform {
             _ = es_vector_path_translate($0, layer, index, Float(end.x - start.x), Float(end.y - start.y))
         }
@@ -679,7 +731,7 @@ final class ToolModel: ObservableObject {
 
     /// Applique la couleur de la brosse et l'épaisseur au tracé choisi.
     func restyleSelectedPath() {
-        guard let view, let layer = vectorLayer, let index = selectedPath else { return }
+        guard let view, keepVectorLayer(), let layer = vectorLayer, let index = selectedPath else { return }
         let argb = view.currentBrush.argb
         let width = vectorWidth
         if view.perform({ EngineTools.restylePath($0, layer: layer, index: index, argb: argb, width: width) }) != true {
@@ -689,14 +741,14 @@ final class ToolModel: ObservableObject {
     }
 
     func removeSelectedPath() {
-        guard let layer = vectorLayer, let index = selectedPath else { return }
+        guard keepVectorLayer(), let layer = vectorLayer, let index = selectedPath else { return }
         view?.perform { _ = es_vector_path_remove($0, layer, index) }
         selectedPath = nil
         showSelectedPath()
     }
 
     func rasterizeVectorLayer() {
-        guard let layer = vectorLayer else { return }
+        guard keepVectorLayer(), let layer = vectorLayer else { return }
         view?.perform { _ = es_vector_layer_rasterize($0, layer) }
         reloadVector()
     }

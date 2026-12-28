@@ -73,6 +73,69 @@ final class AnimationVectorTests: XCTestCase {
             EngineTools.simplify(corner, tolerance: 1),
             [CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 0), CGPoint(x: 10, y: 10)]
         )
+        let back = [CGPoint(x: 0, y: 0), CGPoint(x: 100, y: 0), CGPoint(x: 1, y: 0)]
+        XCTAssertEqual(EngineTools.simplify(back, tolerance: 2), back)
+    }
+
+    func testLayerChangeOutsideTheToolDropsThePathSelection() throws {
+        let (view, tools) = try canvas()
+        defer { view.retire() }
+        tools.select(.vector)
+        tools.addVectorLayer()
+        let first = view.activeLayer
+        drag(tools, from: CGPoint(x: 8, y: 32), to: CGPoint(x: 56, y: 32))
+        tools.addVectorLayer()
+        let second = view.activeLayer
+        drag(tools, from: CGPoint(x: 8, y: 16), to: CGPoint(x: 56, y: 16))
+        view.setActiveLayer(id: first)
+        tools.vectorMoving = true
+        drag(tools, from: CGPoint(x: 32, y: 32), to: CGPoint(x: 32, y: 32))
+        XCTAssertEqual(tools.selectedPath, 0)
+
+        // Ce que fait le panneau Calques, sans retoucher la toile.
+        view.setActiveLayer(id: second)
+        XCTAssertNil(tools.selectedPath)
+        XCTAssertEqual(tools.vectorLayer, second)
+        tools.removeSelectedPath()
+        XCTAssertEqual(view.query { es_vector_path_count($0, first) }, 1)
+        XCTAssertEqual(view.query { es_vector_path_count($0, second) }, 1)
+    }
+
+    func testAnimationFollowsTheActiveLayer() throws {
+        let (view, tools) = try canvas()
+        defer { view.retire() }
+        view.addLayer()
+        tools.select(.animation)
+        XCTAssertEqual(tools.frames.count, 2)
+        let ids = tools.frames.map(\.id)
+
+        view.setActiveLayer(id: ids[0])
+        XCTAssertEqual(tools.currentFrame, ids[0])
+        view.addLayer()
+        XCTAssertEqual(tools.frames.count, 3)
+        XCTAssertEqual(tools.currentFrame, view.activeLayer)
+        view.removeLayer(id: view.activeLayer)
+        XCTAssertEqual(tools.currentFrame, view.activeLayer)
+    }
+
+    /// Toile hors fenêtre : le moteur s'ouvre à la mise en page.
+    private func canvas() throws -> (MetalCanvasView, ToolModel) {
+        let view = MetalCanvasView(
+            frame: CGRect(x: 0, y: 0, width: side, height: side),
+            documentDir: root.appendingPathComponent("toile").path,
+            canvasWidth: side,
+            canvasHeight: side
+        )
+        let tools = ToolModel()
+        tools.attach(view)
+        view.layoutSubviews()
+        _ = try XCTUnwrap(view.query { $0 })
+        return (view, tools)
+    }
+
+    private func drag(_ tools: ToolModel, from start: CGPoint, to end: CGPoint) {
+        tools.handle(ToolTouch(phase: .began, canvas: start, view: start))
+        tools.handle(ToolTouch(phase: .ended, canvas: end, view: end))
     }
 
     func testVectorPathsAreDrawnRestyledAndExported() throws {

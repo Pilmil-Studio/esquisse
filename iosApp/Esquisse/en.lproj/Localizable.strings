@@ -162,7 +162,6 @@
 "pdf.imported" = "%d pages imported.";
 "pdf.importedOf" = "%d of %d pages imported.";
 "pdf.exportFailed" = "PDF export failed.";
-"compose.offlineBadge" = "Offline";
 "compose.newSheet" = "New sheet";
 "compose.importFile" = "Import";
 "compose.backGallery" = "Gallery";

@@ -126,6 +126,10 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
     var onHistoryChanged: ((Bool, Bool) -> Void)?
     var onLayersChanged: (([EngineLayerSnapshot], Int32) -> Void)?
     var onBrushChanged: ((Int32) -> Void)?
+    /// Calques ou calque actif modifiés, quelle qu'en soit l'origine (outil, panneau Calques, historique).
+    var onToolLayersChanged: (() -> Void)?
+    /// Annuler ou rétablir : les index désignés par les outils ne valent plus.
+    var onHistoryJump: (() -> Void)?
     /// Document ouvert et rendu prêt : dossier et taille réelle de la toile (celle du fichier, pas celle demandée).
     var onDocumentReady: ((String, Int, Int) -> Void)?
 
@@ -695,6 +699,7 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
     func undo() {
         guard let e = engine, activeStrokeTouch == nil else { return }
         if es_undo(e) > 0 {
+            onHistoryJump?()
             needsFullRender = true
             requestFrame()
             notifyHistoryState()
@@ -705,6 +710,7 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
     func redo() {
         guard let e = engine, activeStrokeTouch == nil else { return }
         if es_redo(e) > 0 {
+            onHistoryJump?()
             needsFullRender = true
             requestFrame()
             notifyHistoryState()
@@ -843,6 +849,7 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
             activateTopLayer()
         }
         onLayersChanged?(layers, activeLayerId)
+        onToolLayersChanged?()
     }
 
     /// Rend actif le calque du dessus dans le moteur et dans la vue : les deux désignent toujours le même calque.

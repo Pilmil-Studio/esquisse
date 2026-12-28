@@ -390,7 +390,8 @@ struct AnimationPanel: View {
             values: tools.frames.map(\.id),
             selection: tools.currentFrame,
             title: { id in "\((tools.frames.firstIndex { $0.id == id } ?? 0) + 1)" },
-            pick: { tools.selectFrame($0) }
+            pick: { tools.selectFrame($0) },
+            font: PilmilFont.value
         )
         ValueSlider(
             title: L("animation.hold"),
