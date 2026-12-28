@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.os.BundleCompat
 import fr.pilmil.esquisse.canvas.EsquisseCanvasView
 import fr.pilmil.esquisse.engine.DeviceProfile
 import fr.pilmil.esquisse.library.ExternalImageIntent
@@ -62,7 +63,13 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = lightBar, navigationBarStyle = lightBar)
 
         val launchNewSketch = intent?.action == ACTION_NEW_SKETCH
-        pendingExternalImageUri = ExternalImageIntent.extractImageUri(intent)
+        // L'intention survit à la recréation de l'activité et à la réouverture depuis les applis récentes : ne pas réimporter.
+        val fromHistory = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        pendingExternalImageUri = when {
+            savedInstanceState != null -> BundleCompat.getParcelable(savedInstanceState, STATE_EXTERNAL_IMAGE, Uri::class.java)
+            fromHistory -> null
+            else -> ExternalImageIntent.extractImageUri(intent)
+        }
         splashDone = savedInstanceState?.getBoolean(STATE_SPLASH_DONE) == true
         externalSplashActive = !splashDone
 
@@ -154,6 +161,7 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_SPLASH_DONE, splashDone)
+        outState.putParcelable(STATE_EXTERNAL_IMAGE, pendingExternalImageUri)
     }
 
     override fun onDestroy() {
@@ -169,5 +177,6 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val ACTION_NEW_SKETCH = "fr.pilmil.esquisse.ACTION_NEW_SKETCH"
         private const val STATE_SPLASH_DONE = "esquisse_splash_done"
+        private const val STATE_EXTERNAL_IMAGE = "esquisse_external_image"
     }
 }
