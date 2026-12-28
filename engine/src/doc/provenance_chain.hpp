@@ -213,7 +213,7 @@ public:
     /// couvert est ignoré. Renvoie vrai si la chaîne a avancé.
     bool advance(RecordType type, std::uint64_t seq, const std::uint8_t* payload, std::size_t len);
 
-    /// Bloc de `state.bin` v7, taille bornée. `deserialize` refuse toute longueur ou valeur hors bornes sans modifier
+    /// Bloc de `state.bin` v8, taille bornée. `deserialize` refuse toute longueur ou valeur hors bornes sans modifier
     /// la chaîne.
     void serialize(std::vector<std::uint8_t>& out) const;
     bool deserialize(const std::uint8_t* data, std::size_t size);
@@ -230,6 +230,7 @@ private:
     void hashRecord(Sha256& h, RecordType type, std::uint64_t seq, const std::uint8_t* payload, std::size_t len) const;
     void updateStats(RecordType type, std::uint64_t seq, const std::uint8_t* payload, std::size_t len);
     void onStrokeEnd(const std::uint8_t* payload, std::size_t len);
+    void onImport(std::uint64_t seq);
     void onSession(const std::uint8_t* payload, std::size_t len);
 
     std::array<std::uint8_t, 16> docId_{};

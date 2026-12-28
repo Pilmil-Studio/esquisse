@@ -777,6 +777,26 @@ TEST(GroupApiTest, DuplicatingAGroupCopiesItsSubtreePixelsAndMasks) {
     EXPECT_EQ(doc.ids(), ids);
 }
 
+TEST(GroupTest, CopySuffixRejectsEmptyAndDefaultsToCopie) {
+    Doc doc(4, 24);
+    const Scene s = fill(doc);
+    EXPECT_EQ(es_set_copy_suffix(doc.e(), ""), ES_ERR_ARGUMENT);
+    EXPECT_EQ(es_set_copy_suffix(doc.e(), nullptr), ES_ERR_ARGUMENT);
+    const int copy = es_layer_duplicate(doc.e(), s.mid);
+    ASSERT_GT(copy, 0);
+    EXPECT_STREQ(doc.info(copy).name, " (copie)");
+}
+
+TEST(GroupTest, CopySuffixIsConfigurable) {
+    Doc doc(4, 24);
+    const Scene s = fill(doc);
+    ASSERT_EQ(es_layer_set_name(doc.e(), s.mid, "Encrage"), ES_OK);
+    ASSERT_EQ(es_set_copy_suffix(doc.e(), "copy"), ES_OK);
+    const int copy = es_layer_duplicate(doc.e(), s.mid);
+    ASSERT_GT(copy, 0);
+    EXPECT_STREQ(doc.info(copy).name, "Encrage (copy)");
+}
+
 TEST(GroupApiTest, DuplicatingAGroupRespectsTheDeviceLimits) {
     Doc doc(4, 5);
     const Scene s = fill(doc);

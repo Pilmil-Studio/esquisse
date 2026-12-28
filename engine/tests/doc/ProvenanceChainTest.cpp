@@ -167,7 +167,7 @@ TEST(ProvenanceChainTest, RecurrenceMatchesTheSpecification) {
     h1.updateU32Le(480);
     h1.updateU8(0);
     h1.update(p.initialStateHash.data(), 32);
-    h1.updateU8(27);
+    h1.updateU8(28);
     h1.updateU64Le(1);
     h1.updateU32Le(66);
     h1.update(g.payload.data(), g.payload.size());

@@ -247,7 +247,7 @@ struct DocState {
     float clone_offset_x = 0.0f;
     float clone_offset_y = 0.0f;
     std::uint32_t next_layer_id = 0;   // 0 = pas de valeur persistée
-    // Version 7 : chaîne du journal au moment du checkpoint. Inactive pour un document antérieur (PROVENANCE_LEGACY_UNCHAINED).
+    // Version 8 : chaîne du journal au moment du checkpoint. Inactive pour un document antérieur (PROVENANCE_LEGACY_UNCHAINED).
     ProvenanceChain provenance;
     // Diagnostic (non persisté, hors comparaison) : nœuds réparés à la lecture d'un arbre invalide.
     std::uint32_t tree_repairs = 0;

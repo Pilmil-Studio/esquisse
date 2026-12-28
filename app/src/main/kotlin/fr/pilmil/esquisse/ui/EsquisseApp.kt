@@ -1,6 +1,7 @@
 package fr.pilmil.esquisse.ui
 
 import android.provider.DocumentsContract
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -113,6 +114,7 @@ fun EsquisseApp(
             return@LaunchedEffect
         }
 
+        var demoCarnetId: String? = null
         val initialData = withContext(Dispatchers.IO) {
             val existing = repository.listCarnets()
             if (launchNewSketch) {
@@ -125,27 +127,17 @@ fun EsquisseApp(
                 )!!
                 Triple(repository.listCarnets(), sheet, AppRoute.CANVAS)
             } else if (!prefs.onboardingCompleted) {
-                if (existing.isEmpty()) {
-                    runCatching {
-                        fr.pilmil.esquisse.export.DemoFeuilletCreator.ensureDemoIfLibraryEmpty(
-                            repository = repository,
-                            writer = fr.pilmil.esquisse.export.HeadlessDemoWriter(memoryBudget.totalCeilingBytes),
-                            carnetTitle = context.getString(R.string.demo_carnet_title),
-                            feuilletTitle = context.getString(R.string.demo_feuillet_title),
-                            layerColorsName = context.getString(R.string.demo_layer_colors),
-                            layerSketchName = context.getString(R.string.demo_layer_sketch),
-                            layerInkName = context.getString(R.string.demo_layer_ink),
-                            widthPx = defaultPortraitSize.first,
-                            heightPx = defaultPortraitSize.second,
-                        )
-                    }
-                }
                 val first = repository.ensureInitialFeuillet(
-                    defaultCarnetTitle = defaultCarnetName,
+                    defaultCarnetTitle = if (existing.isEmpty()) context.getString(R.string.demo_carnet_title) else defaultCarnetName,
                     defaultFeuilletTitle = defaultFeuilletName,
                     widthPx = defaultPortraitSize.first,
                     heightPx = defaultPortraitSize.second,
                 )
+                if (existing.isEmpty()) {
+                    // L'accueil fait dessiner sur cette feuille vierge ; l'exemple la rejoint dans la galerie.
+                    repository.setActiveFeuillet(first.carnetId, first.meta.id)
+                    demoCarnetId = first.carnetId
+                }
                 Triple(repository.listCarnets(), first, AppRoute.WELCOME)
             } else {
                 // Démarrage à froid : toujours l'accueil (galerie). Reprendre la dernière feuille
@@ -182,30 +174,57 @@ fun EsquisseApp(
             )
         }
         route = initialData.third
+        demoCarnetId?.let { carnetId ->
+            scope.launch {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        fr.pilmil.esquisse.export.DemoFeuilletCreator.addDemo(
+                            repository = repository,
+                            writer = fr.pilmil.esquisse.export.HeadlessDemoWriter(),
+                            carnetId = carnetId,
+                            feuilletTitle = context.getString(R.string.demo_feuillet_title),
+                            layerColorsName = context.getString(R.string.demo_layer_colors),
+                            layerSketchName = context.getString(R.string.demo_layer_sketch),
+                            layerInkName = context.getString(R.string.demo_layer_ink),
+                            widthPx = defaultPortraitSize.first,
+                            heightPx = defaultPortraitSize.second,
+                        )
+                    }
+                }
+                reloadLibrary()
+            }
+        }
     }
 
     LaunchedEffect(externalImageUri, route) {
         val uri = externalImageUri ?: return@LaunchedEffect
         if (route == null) return@LaunchedEffect
-        val importTitle = context.getString(R.string.external_import_title)
-        val imported = withContext(Dispatchers.IO) {
-            runCatching {
-                fr.pilmil.esquisse.export.ExternalImageImporter.importIntoNewFeuillet(
-                    context = context,
-                    repository = repository,
-                    memoryBudget = memoryBudget,
-                    uri = uri,
-                    defaultCarnetTitle = defaultCarnetName,
-                    importTitle = importTitle,
-                    preferredCarnetId = activeCarnetId,
-                )
-            }.getOrNull()
-        }
+        // Consommée avant l'import, qui sort de cet effet : changer d'écran ou recréer l'activité ne le relance pas.
         onExternalImageConsumed()
-        if (imported != null) {
+        val importTitle = context.getString(R.string.external_import_title)
+        val carnetId = activeCarnetId
+        scope.launch {
+            val imported = withContext(Dispatchers.IO) {
+                runCatching {
+                    fr.pilmil.esquisse.export.ExternalImageImporter.importIntoNewFeuillet(
+                        context = context,
+                        repository = repository,
+                        memoryBudget = memoryBudget,
+                        uri = uri,
+                        defaultCarnetTitle = defaultCarnetName,
+                        importTitle = importTitle,
+                        preferredCarnetId = carnetId,
+                    )
+                }.getOrNull()
+            }
             reloadLibrary()
+            if (imported == null) {
+                Toast.makeText(context, R.string.journal_import_error_title, Toast.LENGTH_LONG).show()
+                return@launch
+            }
             activeCarnetId = imported.carnetId
             activeFeuilletId = imported.meta.id
+            activePromptBanner = null
             prefsStore.setLastOpenedFeuillet(imported.carnetId, imported.meta.id)
             route = AppRoute.CANVAS
         }

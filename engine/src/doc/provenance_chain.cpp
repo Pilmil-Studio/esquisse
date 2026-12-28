@@ -18,6 +18,7 @@ namespace {
 constexpr std::uint8_t kProvenanceBlockVersion = 1;
 constexpr std::size_t kStrokeBeginFlagsOffset = 98;   // STROKE_BEGIN v9 : juste après les champs de la version 5
 constexpr std::size_t kStrokeSampleBytes = 24;
+constexpr std::uint8_t kVectorOpImportSvg = 7;   // VECTOR_OP : version:u8, op:u8 (voir VectorOpRecord)
 
 std::uint64_t satAdd(std::uint64_t a, std::uint64_t b) noexcept {
     return a > std::numeric_limits<std::uint64_t>::max() - b ? std::numeric_limits<std::uint64_t>::max() : a + b;
@@ -668,14 +669,25 @@ void ProvenanceChain::updateStats(RecordType type, std::uint64_t seq, const std:
     case RecordType::SELECTIVE_UNDO: bump(s.disclosures.selectiveUndoCount); break;
     case RecordType::FORK_LAYER: bump(s.disclosures.forkLayerCount); break;
     case RecordType::IMPORT:
-        bump(s.disclosures.importRecordCount);
-        if (s.disclosures.importRecordSeqs.size() < ProvenanceDisclosures::kMaxImportSeqs) {
-            s.disclosures.importRecordSeqs.push_back(seq);
+        onImport(seq);
+        break;
+    case RecordType::VECTOR_OP:
+        // Un SVG importé est un contenu venu d'ailleurs, au même titre qu'une image : version:u8, op:u8.
+        if (len >= 2 && payload[1] == kVectorOpImportSvg) {
+            onImport(seq);
         }
         break;
     default: break;
     }
     strokeOpen_ = false;   // comme au rejeu : toute autre opération abandonne un trait ouvert
+}
+
+void ProvenanceChain::onImport(std::uint64_t seq) {
+    ProvenanceDisclosures& d = stats_.disclosures;
+    bump(d.importRecordCount);
+    if (d.importRecordSeqs.size() < ProvenanceDisclosures::kMaxImportSeqs) {
+        d.importRecordSeqs.push_back(seq);
+    }
 }
 
 void ProvenanceChain::onStrokeEnd(const std::uint8_t* payload, std::size_t len) {

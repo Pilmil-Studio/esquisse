@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="innov_panel_title">Inovações do Ateliê</string>
+    <string name="innov_mirror_title">Espelho de ateliê</string>
+    <string name="innov_mirror_bw">P&amp;B perceptivo</string>
+    <string name="innov_mirror_flip">Espelhamento rápido</string>
+    <string name="innov_mirror_grid_none">Sem grade de proporção</string>
+    <string name="innov_mirror_grid_thirds">Regra dos terços</string>
+    <string name="innov_mirror_grid_golden">Proporção áurea</string>
+
+    <string name="innov_radial_title">Menu radial cego</string>
+    <string name="innov_radial_hint">Toque em um setor ou deslize do centro sem tirar o foco do traço.</string>
+    <string name="innov_radial_close">Fechar menu radial</string>
+
+    <string name="innov_study_title">Estudo cronometrado</string>
+    <string name="innov_study_start">Iniciar estudo</string>
+    <string name="innov_study_pause">Pausar</string>
+    <string name="innov_study_resume">Retomar</string>
+    <string name="innov_study_next">Próxima pose</string>
+    <string name="innov_study_stop">Encerrar estudo</string>
+    <string name="innov_study_pose_progress">Pose %1$d de %2$d — %3$ds restantes</string>
+
+    <string name="innov_palette_live">Paleta viva da tela</string>
+    <string name="innov_harmony_zorn">Zorn</string>
+    <string name="innov_harmony_triad">Tríade</string>
+    <string name="innov_harmony_comp">Complementar</string>
+    <string name="innov_harmony_analog">Análoga</string>
+</resources>

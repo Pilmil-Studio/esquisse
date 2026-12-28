@@ -145,7 +145,7 @@ TEST(VectorLayerTest, CreateDrawEditEraseUndoRedoAndReopen) {
     std::filesystem::remove_all(dir);
 }
 
-TEST(VectorLayerTest, PixelOnlyDocumentKeepsStateVersionBelowSeven) {
+TEST(VectorLayerTest, PixelOnlyDocumentNeverWritesVectorStateVersion) {
     const auto dir = makeTempDir("pixel_ver");
     es_config cfg{16u * 1024u * 1024u, 256u, 256u, 1.0f};
     esquisse::CpuRenderBackend cpu;
@@ -161,7 +161,8 @@ TEST(VectorLayerTest, PixelOnlyDocumentKeepsStateVersionBelowSeven) {
     ASSERT_TRUE(sf.is_open());
     unsigned char ver = 0;
     sf.read(reinterpret_cast<char*>(&ver), 1);
-    EXPECT_LE(ver, 6u);
+    EXPECT_NE(ver, 7u);   // 8 avec une chaîne de provenance (tout nouveau document), 6 au plus sans
+    EXPECT_EQ(ver, 8u);
     std::filesystem::remove_all(dir);
 }
 

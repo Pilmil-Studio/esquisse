@@ -426,6 +426,23 @@ TEST(ProvenanceEngineTest, ImportedDocumentsSealTheirInitialState) {
     EXPECT_EQ(importOf(psd, t4).genesisMode(), GenesisMode::ImportedPsd);
 }
 
+TEST(ProvenanceEngineTest, SvgImportIsDisclosedButHandDrawnVectorsAreNot) {
+    test::TempDir dir;
+    Doc d(dir.path());
+    const std::string svg = dir.file("source.svg");
+    std::ofstream(svg) << R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="M4 4L60 60" stroke="#000"/></svg>)";
+    ASSERT_GT(d->vectorLayerAdd(0, -1), 0);
+    EXPECT_EQ(d->provenanceChain().stats().disclosures.importRecordCount, 0u);
+
+    ASSERT_GT(d->importSvgLayer(svg.c_str()), 0);
+    const std::uint64_t importSeq = journalOf(dir.path()).back().seq;
+    EXPECT_EQ(d->provenanceChain().stats().disclosures.importRecordSeqs, std::vector<std::uint64_t>{importSeq});
+    es_provenance_manifest_params p = manifestParams();
+    std::string m;
+    ASSERT_EQ(d->prepareProvenanceManifest(&p, m), ES_OK);
+    EXPECT_NE(m.find("digitalsourcetype/composite"), std::string::npos) << m;
+}
+
 TEST(ProvenanceEngineTest, ManifestDisclosesImportsAndRefusesAnAlteredJournal) {
     test::TempDir dir;
     Doc d(dir.path());

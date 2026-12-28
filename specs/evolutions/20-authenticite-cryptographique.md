@@ -23,6 +23,7 @@ Esquisse dispose déjà d'un socle technique favorable à la preuve de provenanc
 Certaines opérations déjà présentes dans Esquisse empêchent de réduire la preuve au seul slogan « rejouer le journal = preuve de création humaine » :
 
 - **Import d'image raster (`RecordType::IMPORT`)** : une photo importée (« Extraire le trait » ou calque image) référence un chemin `assetPath` local. Un tiers ne possède pas ce fichier, et un attaquant ne doit pas pouvoir dissimuler une image générée par IA dans un `IMPORT` sans que la preuve le signale clairement.
+- **Import SVG (`RecordType::VECTOR_OP`, opération 7)** : compté comme un `IMPORT` dans les divulgations. Sa géométrie est entièrement dans le journal, donc sans ressource externe à citer.
 - **Feuillet issu d'un import ORA ou PSD (`importedInitialState`)** : les pixels initiaux proviennent d'un fichier externe et ne figurent pas dans `journal.bin`.
 - **Opérations par patchs de tuiles (`SELECTIVE_UNDO`, `FORK_LAYER`)** : ces enregistrements transportent des `TilePatchEntry` (tuiles compressées LZ4). Un vérificateur doit les comptabiliser et les distinguer des traits tracés pour empêcher l'injection déguisée d'une image arbitraire via un faux patch.
 - **Ressources externes au rejeu** : les pointes bitmap personnalisées (`bitmapTipId` dans `StrokeBeginPayload`) et les polices système (`TEXT_LAYER.font_id`) doivent être identifiées par empreinte (et embarquables si l'artiste exporte un paquet rejouable autonome) afin que le rejeu chez un tiers reste exact.

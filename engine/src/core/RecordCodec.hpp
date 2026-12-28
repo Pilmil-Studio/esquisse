@@ -117,7 +117,7 @@ inline constexpr std::uint8_t kSelectionRecordVersion = 1;
  *      doc/provenance_chain.hpp) + bloc sélection (toujours présent) + target:u8 + la même fin étendue facultative
  *      qu'aux versions 5 à 7. Écrite seulement si input_source_flags est non nul (0 = source inconnue).
  *    - STROKE_END v3 : voir StrokeEndPayload (doc/journal.hpp).
- *    - PROVENANCE_GENESIS (27) et PROVENANCE_SESSION (28) : doc/journal.hpp.
+ *    - PROVENANCE_GENESIS (28) et PROVENANCE_SESSION (29) : doc/journal.hpp.
  */
 
 

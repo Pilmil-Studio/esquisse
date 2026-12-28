@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <string>
 #include <vector>
 
 #include "../doc/test_temp_dir.hpp"
@@ -314,6 +315,38 @@ TEST(HistoryPreviewTest, SelectiveUndoKeepsTheStrokeAfterAnUncountedCancelledGes
     ASSERT_EQ(e.renderThumbnail(128, expected.data(), &w, &h), ES_OK);
     EXPECT_NE(actual, expected);
     ASSERT_EQ(e.closeDocument(), ES_OK);
+}
+
+// Le moteur temporaire de la frise rejoue la duplication d'un calque masqué : il doit la nommer avec le même suffixe.
+TEST(HistoryPreviewTest, ForkedCopyKeepsTheConfiguredCopySuffix) {
+    esquisse::test::TempDir dir;
+    es_config cfg{};
+    cfg.canvas_w = 512;
+    cfg.canvas_h = 512;
+    cfg.budget_bytes = 32u * 1024u * 1024u;
+    CpuRenderBackend backend;
+    Engine e(cfg, &backend);
+    ASSERT_EQ(e.setCopySuffix("copy"), ES_OK);
+    ASSERT_EQ(e.glInit(), ES_OK);
+    ASSERT_EQ(e.openDocument(dir.path().c_str()), ES_OK);
+
+    const int layer = e.addLayer(1);
+    ASSERT_GT(layer, 0);
+    ASSERT_EQ(e.setLayerName(layer, "Encrage"), ES_OK);
+    stroke(e, 0);
+    ASSERT_GE(e.maskAdd(layer, ES_MASK_REVEAL_ALL), 0);
+    const int copy = e.duplicateLayer(layer);
+    ASSERT_GT(copy, 0);
+
+    const int forked = e.historyForkLayer(e.historyCount(), copy);
+    ASSERT_GT(forked, 0);
+    std::string name;
+    for (int i = 0; i < e.layerCount(); ++i) {
+        es_layer_info info{};
+        ASSERT_EQ(e.getLayerInfo(i, &info), ES_OK);
+        if (info.id == forked) name = info.name;
+    }
+    EXPECT_EQ(name, "Encrage (copy) (copy)");
 }
 
 TEST(HistoryPreviewTest, MarkersForkLayerSelectiveUndoAndTimelapseRange) {

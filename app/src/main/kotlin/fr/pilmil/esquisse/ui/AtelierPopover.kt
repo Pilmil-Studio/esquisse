@@ -145,11 +145,10 @@ class AtelierActions(
     val onOpenTextTool: () -> Unit = {},
     /** PDF de ce feuillet seul (le PDF du carnet entier reste à côté, et dans le menu du carnet de la galerie). */
     val onExportSheetPdf: () -> Unit = {},
-    val onExportProofBundle: (includeJournal: Boolean, hardwareAttestation: Boolean) -> Unit = { _, _ -> },
-    val onExportProofJson: (hardwareAttestation: Boolean) -> Unit = {},
-    val onExportRawJournal: () -> Unit = {},
-    val onExportTsq: (hardwareAttestation: Boolean) -> Unit = {},
-    val onImportTimestampReceipt: () -> Unit = {},
+    /** Exports de preuve d'authenticité ; chacun referme le popover. */
+    val proof: ProvenanceLaunchersState? = null,
+    /** Ouvre le panneau des innovations Atelier (rétroviseur, menu radial, étude chronométrée, palette). */
+    val onOpenInnovations: () -> Unit = {},
     /** Importe un fichier SVG comme nouveau calque vectoriel dans ce feuillet. */
     val onImportSvgLayer: () -> Unit = {},
     /** Ouvre l'éditeur de courbes Bézier sur un calque vectoriel et referme le popover. */
@@ -2052,6 +2051,9 @@ private fun ToolsTab(
     AtelierChip(stringResource(R.string.liquify_title), liquifyActive, modifier = Modifier.fillMaxWidth()) {
         onToggleLiquify()
     }
+    AtelierChip(stringResource(R.string.innov_panel_title), false, modifier = Modifier.fillMaxWidth()) {
+        actions.onOpenInnovations()
+    }
     CloneToolSection(controller)
     HorizontalDivider(color = EsquisseColors.StudioBorder)
     SectionTitle(stringResource(R.string.picker_source_title))
@@ -2637,27 +2639,27 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
         FileActionRow(
             icon = Icons.Default.Archive,
             label = stringResource(R.string.prov_action_export_bundle),
-            onClick = { actions.onExportProofBundle(includeJournal, hardwareAttestation) },
+            onClick = { actions.proof?.launchExportBundle?.invoke(includeJournal, hardwareAttestation) },
         )
         FileActionRow(
             icon = Icons.Default.Description,
             label = stringResource(R.string.prov_action_export_json),
-            onClick = { actions.onExportProofJson(hardwareAttestation) },
+            onClick = { actions.proof?.launchExportProofJson?.invoke(hardwareAttestation) },
         )
         FileActionRow(
             icon = Icons.Default.Archive,
             label = stringResource(R.string.prov_action_export_log),
-            onClick = actions.onExportRawJournal,
+            onClick = { actions.proof?.launchExportRawJournal?.invoke() },
         )
         FileActionRow(
             icon = Icons.Default.Description,
             label = stringResource(R.string.prov_action_export_tsq),
-            onClick = { actions.onExportTsq(hardwareAttestation) },
+            onClick = { actions.proof?.launchExportTsq?.invoke(hardwareAttestation) },
         )
         FileActionRow(
             icon = Icons.Default.Description,
             label = stringResource(R.string.prov_action_import_receipt),
-            onClick = actions.onImportTimestampReceipt,
+            onClick = { actions.proof?.launchImportReceipt?.invoke() },
         )
     }
 

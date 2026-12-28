@@ -62,6 +62,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -200,7 +201,7 @@ private fun proofTextFieldColors(palette: ProofPalette) = OutlinedTextFieldDefau
 // Launchers SAF isolés pour les exports opt-in de l'Atelier
 // ---------------------------------------------------------------------------
 
-internal class ProvenanceLaunchersState(
+class ProvenanceLaunchersState(
     val launchExportBundle: (includeJournal: Boolean, hardwareAttestation: Boolean) -> Unit,
     val launchExportProofJson: (hardwareAttestation: Boolean) -> Unit,
     val launchExportRawJournal: () -> Unit,
@@ -212,7 +213,9 @@ internal class ProvenanceLaunchersState(
 internal fun rememberProvenanceExportLaunchers(
     controller: AtelierController,
     sheetTitle: String,
+    onLaunch: () -> Unit,
 ): ProvenanceLaunchersState {
+    val beforeLaunch by rememberUpdatedState(onLaunch)
     val context = LocalContext.current
     var pendingIncludeJournal by remember { mutableStateOf(true) }
     var pendingHardwareAttestation by remember { mutableStateOf(false) }
@@ -278,22 +281,27 @@ internal fun rememberProvenanceExportLaunchers(
     return remember(controller, safeBase) {
         ProvenanceLaunchersState(
             launchExportBundle = { includeJournal, hwAttestation ->
+                beforeLaunch()
                 pendingIncludeJournal = includeJournal
                 pendingHardwareAttestation = hwAttestation
                 bundleLauncher.launch("$safeBase.esqproof")
             },
             launchExportProofJson = { hwAttestation ->
+                beforeLaunch()
                 pendingHardwareAttestation = hwAttestation
                 jsonLauncher.launch("$safeBase.esqproof.json")
             },
             launchExportRawJournal = {
+                beforeLaunch()
                 logLauncher.launch("$safeBase.esqlog")
             },
             launchExportTsq = { hwAttestation ->
+                beforeLaunch()
                 pendingHardwareAttestation = hwAttestation
                 tsqLauncher.launch("$safeBase.tsq")
             },
             launchImportReceipt = {
+                beforeLaunch()
                 receiptLauncher.launch(arrayOf("*/*"))
             },
         )
