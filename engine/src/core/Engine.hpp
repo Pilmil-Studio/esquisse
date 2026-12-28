@@ -311,6 +311,8 @@ public:
     // Aperçu du geste en cours : rien n'est écrit. [xy] tient tout le geste ; seuls les points nouveaux sont calculés.
     int liquifyPreview(int mode, float radiusPx, float strength, const float* xy, const float* pressure, int nPoints);
     int liquifyPreviewCancel();
+    // Pic des tampons de tuiles de l'aperçu (sorties et sources), pour vérifier sa borne.
+    std::size_t liquifyPreviewPeakBytes() const noexcept { return liquifyPreviewPeak_; }
 
     // --- Trait ---
     int beginStroke(int brush, float baseRadius, std::uint32_t color, float opacity,
@@ -1083,6 +1085,7 @@ private:
         std::unordered_map<TileKey, Tile> tiles;
         std::unordered_set<std::uint32_t> shown;   // (ty << 16) | tx envoyées au rendu
     } liquifyPreview_;
+    std::size_t liquifyPreviewPeak_ = 0;
     int checkLiquify(int mode, float radiusPx, float strength, const float* xy, const float* pressure,
                      int nPoints) const;
     void discardLiquifyPreview() noexcept;

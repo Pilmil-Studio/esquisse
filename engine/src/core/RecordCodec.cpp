@@ -101,7 +101,8 @@ std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
         in.params.fixedAngle != 0.0f ||
         in.params.mixRatio != 0.0f ||
         in.params.tipShape != TipShape::Circle;
-    // Bloc ajouté après smudgeStrength : absent tant qu'aucun de ces réglages ne sert.
+    // Bloc ajouté après smudgeStrength : absent tant qu'aucun de ces réglages ne sert. La version de l'enregistrement ne
+    // change pas : une version antérieure de l'appli refuse les traits qui portent ce bloc.
     const bool hasColourBlock = hasColourDynamics(in.params) || in.params.dualGrain != 0.0f ||
                                 in.params.dualGrainScale != 1.0f;
     const bool hasV8Tail = hasColourBlock ||

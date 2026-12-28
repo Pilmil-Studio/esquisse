@@ -2,6 +2,7 @@
 // tuiles, au journal ni à l'historique. Seuls les disques des points ajoutés sont recalculés : ailleurs rien ne change.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <unordered_map>
 #include <unordered_set>
@@ -14,8 +15,9 @@
 namespace esquisse {
 namespace {
 
-// Tuiles d'aperçu gardées en RAM (16 Mio) ; une tuile évincée reste affichée et se recalcule entière au besoin.
-constexpr std::size_t kMaxPreviewTiles = 64;
+// 16 Mio en tout. Une sortie évincée reste affichée et se recalcule entière au besoin ; une source se relit.
+constexpr std::size_t kMaxPreviewTiles = 48;
+constexpr std::size_t kMaxSourceTiles = 16;
 constexpr int kTileSize = static_cast<int>(kTileWidth);
 
 }  // namespace
@@ -84,25 +86,44 @@ int Engine::liquifyPreview(int mode, float radiusPx, float strength, const float
     auto keyOf = [lid](int tx, int ty) {
         return makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
     };
-    // Lecture paresseuse : un tampon vide = tuile vide.
-    std::unordered_map<TileKey, std::vector<std::uint8_t>> sources;
+    // Sources lues à la demande, la plus anciennement choisie remplacée d'abord. Un tampon vide = tuile vide.
+    struct Source {
+        TileKey key{};
+        std::uint64_t used = 0;
+        std::vector<std::uint8_t> pixels;
+    };
+    std::array<Source, kMaxSourceTiles> sources;
+    std::uint64_t sourceClock = 0;
+    std::size_t lastSource = 0;
     auto source = [&](int tx, int ty) -> const std::uint8_t* {
         const TileKey k = keyOf(tx, ty);
-        auto [it, added] = sources.try_emplace(k);
-        if (added) {
-            if (mode == 4) {
-                const auto ref = liquifyRefTiles_.find(k);
-                bool isEmpty = false;
-                if (ref != liquifyRefTiles_.end() &&
-                    (!decodeSnapshotToPixels(ref->second, it->second, isEmpty) || isEmpty)) {
-                    it->second.clear();
+        auto holds = [k](const Source& s) { return s.used != 0 && s.key == k; };
+        if (!holds(sources[lastSource])) {
+            const auto found = std::find_if(sources.begin(), sources.end(), holds);
+            const auto slot = found != sources.end()
+                ? found
+                : std::min_element(sources.begin(), sources.end(),
+                                   [](const Source& a, const Source& b) { return a.used < b.used; });
+            if (found == sources.end()) {
+                slot->key = k;
+                slot->pixels.clear();
+                if (mode == 4) {
+                    const auto ref = liquifyRefTiles_.find(k);
+                    bool isEmpty = false;
+                    if (ref != liquifyRefTiles_.end() &&
+                        (!decodeSnapshotToPixels(ref->second, slot->pixels, isEmpty) || isEmpty)) {
+                        slot->pixels.clear();
+                    }
+                } else if (tileStore_->state(k) != TileState::Empty) {
+                    slot->pixels.resize(kTileBytes);
+                    tileStore_->read(k, slot->pixels.data());
                 }
-            } else if (tileStore_->state(k) != TileState::Empty) {
-                it->second.resize(kTileBytes);
-                tileStore_->read(k, it->second.data());
             }
+            slot->used = ++sourceClock;
+            lastSource = static_cast<std::size_t>(slot - sources.begin());
         }
-        return it->second.empty() ? nullptr : it->second.data();
+        const std::vector<std::uint8_t>& px = sources[lastSource].pixels;
+        return px.empty() ? nullptr : px.data();
     };
 
     SelectionMaskCache selCache(selection_);
@@ -119,6 +140,12 @@ int Engine::liquifyPreview(int mode, float radiusPx, float strength, const float
             std::fill(current.begin(), current.end(), std::uint8_t{0});
         } else {
             tileStore_->read(key, current.data());
+        }
+        // L'éviction précède l'allocation : le pic ne dépasse jamais la borne.
+        if (pv.tiles.size() >= kMaxPreviewTiles && pv.tiles.find(key) == pv.tiles.end()) {
+            pv.tiles.erase(std::min_element(pv.tiles.begin(), pv.tiles.end(), [](const auto& a, const auto& b) {
+                return a.second.used < b.second.used;
+            }));
         }
         auto [it, added] = pv.tiles.try_emplace(key);
         LiquifyPreview::Tile& tile = it->second;
@@ -153,14 +180,13 @@ int Engine::liquifyPreview(int mode, float radiusPx, float strength, const float
                                ref != nullptr ? ref + i * 4u : kClear, sm, source, tile.pixels.data() + i * 4u);
             }
         }
+        std::size_t held = pv.tiles.size() * kTileBytes;
+        for (const Source& src : sources) held += src.pixels.capacity();
+        liquifyPreviewPeak_ = std::max(liquifyPreviewPeak_, held);
         pv.shown.insert(packed);
         backend_->uploadActiveTile(tx, ty, tile.pixels.data());
-        if (finalMode_) updateFinalTile(tx, ty);
-    }
-    while (pv.tiles.size() > kMaxPreviewTiles) {
-        pv.tiles.erase(std::min_element(pv.tiles.begin(), pv.tiles.end(), [](const auto& a, const auto& b) {
-            return a.second.used < b.second.used;
-        }));
+        // Les pixels d'aperçu passent au composite : sinon un réglage ou un écrêtage relirait le magasin intact.
+        if (finalMode_) updateFinalTile(tx, ty, tile.pixels.data());
     }
     return ES_OK;
 }

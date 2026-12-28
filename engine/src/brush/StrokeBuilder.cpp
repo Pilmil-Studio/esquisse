@@ -239,12 +239,10 @@ void StrokeBuilder::dabColour(Rng& rng, float pressure, float tilt, float speed,
     }
     const float p = std::clamp(pressure, 0.0f, 1.0f);
     const float t = std::clamp(tilt / (0.5f * kPi), 0.0f, 1.0f);
-    const BrushParams amp = colourAmplitudes(params_);
-    const float amps[3] = {amp.hueJitter, amp.satJitter, amp.lightJitter};
     for (std::size_t c = 0; c < 3; ++c) {
         const float shift = jitter[c] * dab[c] + strokeShift_[c] * params_.strokeColour[c] +
                             params_.pressureColour[c] * p + params_.tiltColour[c] * t + params_.speedColour[c] * speed;
-        const float v = amps[c] > 0.0f ? std::clamp(shift / amps[c], -1.0f, 1.0f) : 0.0f;
+        const float v = colourAmps_[c] > 0.0f ? std::clamp(shift / colourAmps_[c], -1.0f, 1.0f) : 0.0f;
         out[c] = static_cast<std::uint8_t>(static_cast<std::int8_t>(std::lround(v * 127.0f)));
     }
 }
@@ -342,6 +340,8 @@ void StrokeBuilder::begin(const BrushParams& params, std::uint64_t seed) {
     if (colourDynamics_) {
         Rng stroke(seed ^ 0x5354524f4b45434cULL);
         for (float& v : strokeShift_) v = stroke.nextSigned();
+        const BrushParams amp = colourAmplitudes(params);
+        colourAmps_ = {amp.hueJitter, amp.satJitter, amp.lightJitter};
     }
     nextSegmentToCommit_ = 0;
     attack_ = Attack{};

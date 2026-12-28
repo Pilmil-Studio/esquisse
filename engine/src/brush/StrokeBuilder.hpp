@@ -95,6 +95,7 @@ private:
     void dabColour(Rng& rng, float pressure, float tilt, float speed, std::uint8_t out[3]) const noexcept;
     bool colourDynamics_ = false;
     std::array<float, 3> strokeShift_{};   // tirage du trait, fixé à begin()
+    std::array<float, 3> colourAmps_{};    // voir colourAmplitudes, fixé à begin()
     static void applyJitter(const BrushParams& params, Rng& rng, float& radius, float& flow,
                             float& x, float& y, float& angle) noexcept;
     void evaluateSegment(const SampleView& samples, const Attack& attack, std::size_t segIndex,

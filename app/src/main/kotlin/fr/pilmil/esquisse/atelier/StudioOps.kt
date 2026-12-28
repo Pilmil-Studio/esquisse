@@ -259,9 +259,10 @@ class StudioOps(
         pressure: FloatArray,
         done: () -> Unit,
     ) {
-        val inSession = liquifySessionActive
+        // Outil fermé : plus rien ne doit réapparaître sur le calque.
+        if (!liquifySessionActive) return done()
         view.runOnEngine(redraw = true) { e ->
-            if (inSession) ensureLiquifySession(e)
+            ensureLiquifySession(e)
             e.liquifyPreview(mode, radiusPx, strength, xy, nPoints, pressure)
             view.post { done() }
         }

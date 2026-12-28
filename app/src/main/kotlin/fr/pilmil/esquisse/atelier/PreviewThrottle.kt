@@ -15,8 +15,10 @@ internal class PreviewThrottle(
     private var waiting = false
     private var busy = false
     private var generation = 0
+    private var closed = false
 
     fun request() {
+        if (closed) return
         pending = true
         pump()
     }
@@ -27,6 +29,12 @@ internal class PreviewThrottle(
         pending = false
         waiting = false
         busy = false
+    }
+
+    /** L'outil se ferme : plus aucun départ, même demandé par un glissement encore en cours. */
+    fun close() {
+        closed = true
+        reset()
     }
 
     private fun pump() {

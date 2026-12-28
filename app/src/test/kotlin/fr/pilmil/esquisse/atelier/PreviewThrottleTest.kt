@@ -45,6 +45,19 @@ class PreviewThrottleTest {
     }
 
     @Test
+    fun nothingLeavesAfterTheToolIsClosed() {
+        throttle.request()
+        now += 3
+        throttle.request()
+        running.removeAt(0).invoke()
+        throttle.close()
+        now += 40
+        later.removeAt(0).second.invoke()
+        throttle.request()
+        assertEquals("ni le rappel différé ni un glissement en cours ne relancent l'aperçu", 1, sent)
+    }
+
+    @Test
     fun resetForgetsThePendingWorkAndALostCompletion() {
         throttle.request()
         throttle.request()

@@ -97,10 +97,6 @@ internal fun LiquifyOverlay(
     onClose: () -> Unit,
 ) {
     val studio = controller.studio
-    DisposableEffect(studio) {
-        studio.beginLiquifySession()
-        onDispose { studio.endLiquifySession() }
-    }
     val canReconstruct = studio.liquifyCanReconstruct
     LaunchedEffect(canReconstruct, settings) {
         val allowed = settings.allowed(canReconstruct)
@@ -121,6 +117,14 @@ internal fun LiquifyOverlay(
                 controller.liquifyPreview(s.mode.engineCode, s.radiusPx, s.strength, gesture, done)
             },
         )
+    }
+    DisposableEffect(studio, preview) {
+        studio.beginLiquifySession()
+        onDispose {
+            // Avant de fermer la session : un rappel différé relancerait l'aperçu après elle.
+            preview.close()
+            studio.endLiquifySession()
+        }
     }
     Box(
         modifier = Modifier
