@@ -124,6 +124,22 @@ TEST(CloneSourceTest, ClearWithoutSourceIsANoOpAndClearAfterSetIsReplayed) {
     EXPECT_EQ(doc.compose(), expected);
 }
 
+// La copie de l'image de référence vit dans un calque masqué : le clonage doit la lire quand même, et le rejouer.
+TEST(CloneSourceTest, CopiesFromAHiddenLayerAndReplaysIt) {
+    FxDoc doc(kW, kH);
+    const int target = doc.layer(FxImage(static_cast<std::size_t>(kW) * kH * 4u, 0), kW, kH);
+    const int source = doc.layer(leftHalfPattern(), kW, kH);
+    ASSERT_EQ(es_layer_set_props(doc.e(), static_cast<std::uint32_t>(source), 1.0f, 0, 0, 0, 0), ES_OK);
+    ASSERT_EQ(es_layer_set_active(doc.e(), static_cast<std::uint32_t>(target)), ES_OK);
+    const FxImage before = doc.compose();
+    ASSERT_EQ(es_clone_set_source(doc.e(), 50.0f, 100.0f, source, 1), ES_OK);
+    ASSERT_EQ(doc.stroke(ES_BRUSH_CLONE, 0xFF000000u, 200.0f, 260.0f, 100.0f, 14.0f, 3), ES_OK);
+    const FxImage expected = doc.compose();
+    EXPECT_GT(changedBytes(before, expected, 150, kW), 0);
+    doc.restart(false);
+    EXPECT_EQ(doc.compose(), expected);
+}
+
 TEST(CloneSourceTest, RefusesUnknownLayersAndCallsDuringAStroke) {
     FxDoc doc(kW, kH);
     const int id = doc.layer(leftHalfPattern(), kW, kH);

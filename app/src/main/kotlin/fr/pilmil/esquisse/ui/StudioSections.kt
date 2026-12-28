@@ -72,6 +72,10 @@ internal fun CloneToolSection(controller: AtelierController) {
                 stringResource(R.string.clone_layer_all),
                 studio.cloneLayerId == CloneSourceMode.VISIBLE_COMPOSITE,
             ) { studio.selectCloneLayer(CloneSourceMode.VISIBLE_COMPOSITE) }
+            AtelierChoiceChip(
+                stringResource(R.string.clone_layer_reference),
+                studio.cloneFromReference,
+            ) { studio.selectCloneReference() }
             Box {
                 AtelierChoiceChip(
                     if (picked == null) {
@@ -79,7 +83,7 @@ internal fun CloneToolSection(controller: AtelierController) {
                     } else {
                         stringResource(R.string.clone_layer_named, picked.name.ifBlank { unnamed })
                     },
-                    picked != null,
+                    picked != null && !studio.cloneFromReference,
                 ) { choosing = true }
                 DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
                     layers.asReversed().forEach { layer ->
@@ -95,7 +99,13 @@ internal fun CloneToolSection(controller: AtelierController) {
             }
         }
         Text(
-            stringResource(if (studio.cloneSourceSet) R.string.clone_hint_ready else R.string.clone_hint_pick),
+            stringResource(
+                when {
+                    studio.cloneSourceSet -> R.string.clone_hint_ready
+                    studio.cloneFromReference -> R.string.clone_hint_reference
+                    else -> R.string.clone_hint_pick
+                },
+            ),
             color = EsquisseColors.StudioMutedLight,
             fontSize = 12.sp,
         )

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clone_layer_reference">参考图</string>
+    <string name="clone_reference_layer">参考图(仿制)</string>
+    <string name="clone_hint_reference">长按参考图选取仿制源。</string>
+    <string name="clone_reference_added">已将参考图复制到隐藏图层</string>
+    <string name="clone_reference_missing">没有参考图。请先添加。</string>
+    <string name="clone_source_marker">仿制源</string>
+    <string name="fb_group_locked">组已锁定</string>
+    <string name="fb_group_unlocked">组已解锁</string>
+    <string name="fb_layer_locked_by_group">已被所在组锁定。</string>
+</resources>

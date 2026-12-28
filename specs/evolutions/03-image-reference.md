@@ -2,7 +2,7 @@
 
 > Besoin : « Je dessine d'après une photo, et je ne veux pas passer d'une appli à l'autre sans arrêt. »
 
-Lire d'abord les [règles communes](README.md). Cette fonctionnalité est **entièrement côté appli** : la référence n'est jamais un calque, elle n'entre pas dans l'export, le journal ou le timelapse.
+Lire d'abord les [règles communes](README.md). Cette fonctionnalité est **entièrement côté appli** : la référence n'est jamais un calque, elle n'entre pas dans l'export, le journal ou le timelapse. Seule exception, demandée par l'utilisateur : choisie comme source du tampon de clonage (issue #46), elle est copiée dans un calque masqué en haut de la pile, journalisé comme un import. Ce calque reste dans le document et dans les exports ORA et PSD (masqué) tant qu'il n'est pas supprimé.
 
 ## Comportement
 

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clone_layer_reference">Referenzbild</string>
+    <string name="clone_reference_layer">Referenz (Stempel)</string>
+    <string name="clone_hint_reference">Im Referenzbild lang drücken, um die Quelle zu wählen.</string>
+    <string name="clone_reference_added">Referenz in eine ausgeblendete Ebene kopiert</string>
+    <string name="clone_reference_missing">Kein Referenzbild. Füge zuerst eines hinzu.</string>
+    <string name="clone_source_marker">Kopierquelle</string>
+    <string name="fb_group_locked">Gruppe gesperrt</string>
+    <string name="fb_group_unlocked">Gruppe entsperrt</string>
+    <string name="fb_layer_locked_by_group">Durch die Gruppe gesperrt.</string>
+</resources>

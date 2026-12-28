@@ -273,7 +273,7 @@ class BrushTipBitmap(val id: Int, val width: Int, val height: Int, val alpha: By
  * Source du tampon de clonage : calque échantillonné ([ACTIVE_LAYER], [VISIBLE_COMPOSITE] ou un identifiant de nœud)
  * et mode aligné (la source suit le déplacement du trait).
  */
-data class CloneSourceMode(val layerId: Int, val aligned: Boolean) {
+data class CloneSourceMode(val layerId: Int, val aligned: Boolean, val fromReference: Boolean = false) {
     companion object {
         /** Le calque actif au moment du trait. */
         const val ACTIVE_LAYER = -1

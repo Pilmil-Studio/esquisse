@@ -27,6 +27,9 @@ import androidx.graphics.opengl.GLRenderer
 import androidx.graphics.opengl.egl.EGLManager
 import androidx.graphics.opengl.egl.EGLSpec
 import androidx.input.motionprediction.MotionEventPredictor
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import fr.pilmil.esquisse.BuildConfig
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.engine.BrushDynamics
@@ -184,6 +187,8 @@ interface SelectionTouchHost {
     fun transformCancelRequested()
 }
 
+private const val SELECTION_VEIL_ALPHA = 0.18f
+
 /**
  * Surface de dessin basse latence basée sur [SurfaceView] et [GLFrontBufferedRenderer].
  * Tous les appels au moteur C++ sont exécutés sur le thread GL du [GLRenderer].
@@ -214,11 +219,17 @@ class EsquisseCanvasView(
     var brushTip: BrushTipBitmap? = null
 
     /** Non nul avec le tampon de clonage : l'appui long pose la source au lieu de prélever une couleur. */
-    @Volatile var cloneSource: CloneSourceMode? = null
+    var cloneSource: CloneSourceMode? by mutableStateOf(null)
     var onCloneSourceSet: (rc: Int) -> Unit = {}
 
-    /** Dernière source acceptée par le moteur : point et réglage (thread GL). */
-    private var clonePoint: FloatArray? = null
+    /** Appui long sur la toile alors que la source se choisit dans l'image de référence. */
+    var onCloneNeedsReference: () -> Unit = {}
+
+    /** Point de la dernière source acceptée par le moteur, pour son repère. */
+    var cloneSourcePoint: Pair<Float, Float>? by mutableStateOf(null)
+        private set
+
+    /** Dernier réglage accepté (thread GL). */
     private var cloneMode = CloneSourceMode(CloneSourceMode.ACTIVE_LAYER, aligned = true)
 
     /** Pointes déjà données au moteur ; un identifiant libéré peut resservir pour une autre pointe. */
@@ -238,8 +249,8 @@ class EsquisseCanvasView(
     /** Change le calque ou le mode aligné (null : inchangé) sans reposer la source ; sans source posée, ne fait rien. */
     fun reapplyCloneSource(layerId: Int? = null, aligned: Boolean? = null, onResult: (rc: Int) -> Unit = {}) {
         runOnEngine { e ->
-            val p = clonePoint ?: return@runOnEngine
-            val rc = setCloneSource(e, p[0], p[1], CloneSourceMode(layerId ?: cloneMode.layerId, aligned ?: cloneMode.aligned))
+            val (x, y) = cloneSourcePoint ?: return@runOnEngine
+            val rc = setCloneSource(e, x, y, CloneSourceMode(layerId ?: cloneMode.layerId, aligned ?: cloneMode.aligned))
             post { onResult(rc) }
         }
     }
@@ -247,15 +258,23 @@ class EsquisseCanvasView(
     private fun setCloneSource(e: EsquisseEngine, x: Float, y: Float, mode: CloneSourceMode): Int {
         val rc = e.cloneSetSource(x, y, mode.layerId, mode.aligned)
         if (rc >= 0) {
-            clonePoint = floatArrayOf(x, y)
+            cloneSourcePoint = x to y
             cloneMode = mode
         }
         return rc
     }
 
+    /** Pose ou déplace la source ; le mode aligné repart de ce point. */
+    fun placeCloneSource(x: Float, y: Float, mode: CloneSourceMode) {
+        runOnEngine { e ->
+            val rc = setCloneSource(e, x, y, mode)
+            post { onCloneSourceSet(rc) }
+        }
+    }
+
     fun clearCloneSource() {
         runOnEngine { e ->
-            clonePoint = null
+            cloneSourcePoint = null
             e.cloneClearSource()
         }
     }
@@ -695,10 +714,7 @@ class EsquisseCanvasView(
                 if (c.x < 0f || c.y < 0f || c.x >= engine.canvasWidth || c.y >= engine.canvasHeight) return
                 val clone = cloneSource
                 if (clone != null) {
-                    runOnEngine { e ->
-                        val rc = setCloneSource(e, c.x, c.y, clone)
-                        post { onCloneSourceSet(rc) }
-                    }
+                    if (clone.fromReference) post { onCloneNeedsReference() } else placeCloneSource(c.x, c.y, clone)
                     return
                 }
                 runOnEngine { e ->
@@ -970,6 +986,7 @@ class EsquisseCanvasView(
             if (engine.glInit() == EsquisseConstants.ES_OK) {
                 glInitialized = true
                 engine.setGridSnap(gridSnap)
+                engine.selectionSetVeil(SELECTION_VEIL_ALPHA)
                 engineSetup?.invoke(engine)
                 // Après glInit : la reprise éventuelle de traits du journal est faite.
                 refreshHistoryState()

@@ -550,6 +550,7 @@ private fun LayersTab(
                         maskEditing = controller.maskEditNodeId == node.id,
                         onEditMask = { controller.editMask(node.id) },
                         dropInto = hint?.into == true && hint.valid,
+                        locked = controller.isLocked(node.id),
                         dragging = dragging,
                         rowFocus = rowFocus,
                         moves = moves,
@@ -870,6 +871,7 @@ private fun GroupRow(
     maskEditing: Boolean,
     onEditMask: () -> Unit,
     dropInto: Boolean,
+    locked: Boolean,
     dragging: Boolean,
     rowFocus: FocusRequester,
     moves: List<HandleAction>,
@@ -991,6 +993,14 @@ private fun GroupRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
                 )
+                if (locked) {
+                    Icon(
+                        Icons.Default.Lock,
+                        stringResource(R.string.layer_locked_badge),
+                        tint = EsquisseColors.StudioMutedLight,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
                 LayerEyeButton(
                     name = spokenName,
                     eyeState = if (group.visible) LayerEyeState.VISIBLE else LayerEyeState.HIDDEN,
@@ -1128,6 +1138,12 @@ private fun GroupDetails(
         LayerBlendMenu(group.blendMode, showLabel = true, isGroup = true) {
             controller.updateGroup(group.copy(blendMode = it))
         }
+        ToggleChip(
+            stringResource(R.string.layer_lock),
+            controller.isLocked(group.id),
+            Icons.Default.Lock,
+            Icons.Default.LockOpen,
+        ) { controller.toggleLayerLock(group.id) }
         NodeTreeActions(controller, group)
         MaskActions(controller, group)
         Row(

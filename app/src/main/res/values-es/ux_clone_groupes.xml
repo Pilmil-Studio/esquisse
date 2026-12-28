@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clone_layer_reference">Imagen de referencia</string>
+    <string name="clone_reference_layer">Referencia (clonado)</string>
+    <string name="clone_hint_reference">Mantén pulsada la imagen de referencia para elegir el origen.</string>
+    <string name="clone_reference_added">Referencia copiada en una capa oculta</string>
+    <string name="clone_reference_missing">No hay imagen de referencia. Añade una.</string>
+    <string name="clone_source_marker">Origen del clonado</string>
+    <string name="fb_group_locked">Grupo bloqueado</string>
+    <string name="fb_group_unlocked">Grupo desbloqueado</string>
+    <string name="fb_layer_locked_by_group">Bloqueada por su grupo.</string>
+</resources>

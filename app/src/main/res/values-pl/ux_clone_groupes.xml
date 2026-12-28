@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clone_layer_reference">Obraz referencyjny</string>
+    <string name="clone_reference_layer">Referencja (klonowanie)</string>
+    <string name="clone_hint_reference">Przytrzymaj obraz referencyjny, aby wskazać źródło.</string>
+    <string name="clone_reference_added">Referencję skopiowano na ukrytą warstwę</string>
+    <string name="clone_reference_missing">Brak obrazu referencyjnego. Najpierw go dodaj.</string>
+    <string name="clone_source_marker">Źródło klonowania</string>
+    <string name="fb_group_locked">Zablokowano grupę</string>
+    <string name="fb_group_unlocked">Odblokowano grupę</string>
+    <string name="fb_layer_locked_by_group">Zablokowana przez grupę.</string>
+</resources>

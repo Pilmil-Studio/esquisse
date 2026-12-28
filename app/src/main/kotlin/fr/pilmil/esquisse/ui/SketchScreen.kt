@@ -2448,6 +2448,7 @@ private fun SketchScreenContent(
             isEraserSelectedState = isEraserSelectedState,
             callbacks = callbacks,
             haptic = haptic,
+            studio = controller.studio,
         )
 
         // Interface normale (masquée pendant le mode Croquis libre et le plein écran)

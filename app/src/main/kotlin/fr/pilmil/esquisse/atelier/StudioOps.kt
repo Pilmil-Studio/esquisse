@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import fr.pilmil.esquisse.R
@@ -51,6 +52,9 @@ class StudioOps(
     var cloneLayerId by mutableStateOf(CloneSourceMode.ACTIVE_LAYER)
         private set
 
+    /** L'image de référence comme source : sa copie masquée et sa place sur la toile. */
+    val cloneReference = CloneReference(ctl, view, context, feuillet)
+
     var tileableMode by mutableStateOf(TileableMode.OFF)
         private set
     val tileablePreview: Boolean get() = tileableMode != TileableMode.OFF
@@ -93,6 +97,10 @@ class StudioOps(
     }
 
     fun commitAdjust(a: AdjustV2) {
+        if (ctl.refuseLocked(ctl.activeLayerId)) {
+            previewAdjust(null)
+            return
+        }
         adjustPreviewing = false
         ctl.engineOp(success = R.string.fb_adjust_applied) { it.adjustV2Commit(a) }
     }
@@ -101,6 +109,7 @@ class StudioOps(
     fun addAdjustLayer(a: AdjustV2, onCreated: (Int) -> Unit) {
         adjustPreviewing = false
         val active = ctl.activeLayerId
+        if (ctl.refuseInLockedGroup(active)) return
         view.runOnEngine(redraw = true) { e ->
             e.adjustPreview(null)
             val spot = LayerListModel.insertionAbove(e.nodes(), active).spot
@@ -118,6 +127,7 @@ class StudioOps(
     }
 
     fun setAdjustLayer(id: Int, a: AdjustV2) {
+        if (ctl.refuseLocked(id)) return
         view.runOnEngine(redraw = true) { e ->
             val rc = e.adjustLayerSet(id, a)
             if (rc < 0) view.post { ctl.reportError(rc) }
@@ -193,6 +203,7 @@ class StudioOps(
 
     fun addTextLayer(info: TextLayerInfo) {
         val active = ctl.activeLayerId
+        if (ctl.refuseInLockedGroup(active)) return
         withFont({ ensureFont(info.fontId) }) {
             ctl.engineOp { e ->
                 val spot = LayerListModel.insertionAbove(e.nodes(), active).spot
@@ -202,6 +213,7 @@ class StudioOps(
     }
 
     fun updateTextLayer(id: Int, info: TextLayerInfo) {
+        if (ctl.refuseLocked(id)) return
         withFont({ ensureFont(info.fontId) }) { ctl.engineOp { it.textLayerUpdate(id, info) } }
     }
 
@@ -259,8 +271,44 @@ class StudioOps(
     }
 
     /** Réglage à donner à `EsquisseCanvasView.cloneSource`. */
-    fun cloneSourceMode(): CloneSourceMode =
-        CloneSourceMode(CloneSourceMode.resolveLayerId(cloneLayerId, ctl.nodes.map { it.id }), cloneAligned)
+    fun cloneSourceMode(): CloneSourceMode = CloneSourceMode(
+        CloneSourceMode.resolveLayerId(cloneLayerId, ctl.nodes.map { it.id }),
+        cloneAligned,
+        fromReference = cloneFromReference,
+    )
+
+    val cloneFromReference: Boolean get() = cloneReference.layerId > 0 && cloneLayerId == cloneReference.layerId
+
+    /** La source suivante se choisit dans l'image de référence. */
+    fun selectCloneReference() {
+        view.onCloneNeedsReference = { ctl.onMessage(str(R.string.clone_hint_reference)) }
+        cloneReference.prepare { id ->
+            clearCloneSource()
+            cloneLayerId = id
+        }
+    }
+
+    /** Le repère de la source a été déplacé : bornée à la toile. */
+    fun moveCloneSource(x: Float, y: Float) {
+        val inside = x.coerceIn(0f, view.canvasWidthPx - 1f) to y.coerceIn(0f, view.canvasHeightPx - 1f)
+        view.placeCloneSource(inside.first, inside.second, cloneSourceMode())
+    }
+
+    /** Position du repère dans l'image de référence, ou null si la source est ailleurs. */
+    fun cloneSourceInReference(): Offset? {
+        if (view.cloneSource?.fromReference != true) return null
+        val (x, y) = view.cloneSourcePoint ?: return null
+        val (fx, fy) = cloneReference.rect?.toFraction(x, y) ?: return null
+        return Offset(fx, fy)
+    }
+
+    /** Appui long dans l'image de référence, en fractions de l'image ; faux s'il reste à la pipette. */
+    fun pickCloneFromReference(fx: Float, fy: Float): Boolean {
+        if (view.cloneSource?.fromReference != true) return false
+        val (x, y) = cloneReference.rect?.toCanvas(fx, fy) ?: return false
+        view.placeCloneSource(x, y, cloneSourceMode())
+        return true
+    }
 
     /** Une source déjà posée garde son point et prend le nouveau réglage. */
     private fun reapplyCloneSource(layerId: Int? = null, aligned: Boolean? = null) {
