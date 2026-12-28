@@ -233,12 +233,17 @@ struct CarnetsView: View {
     @State private var renaming: IosCarnetMeta?
     @State private var deleting: IosCarnetMeta?
     @State private var renameText = ""
+    @State private var saving: IosCarnetMeta?
+    @State private var restoring: URL?
+    @State private var picking = false
+    @State private var passphrase = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(L("carnets.title")).font(.system(.title, design: .serif))
                 Spacer()
+                Button(L("vault.restore")) { picking = true }.buttonStyle(FlatButtonStyle())
                 Button(L("action.done")) { dismiss() }.buttonStyle(FlatButtonStyle())
             }
             .padding(16)
@@ -270,6 +275,40 @@ struct CarnetsView: View {
         .tint(Ink.accent)
         .background(Ink.paper)
         .onAppear { carnets = coordinator.listCarnets() }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.data]) { result in
+            if case .success(let url) = result {
+                passphrase = ""
+                restoring = url
+            }
+        }
+        .alert(L("vault.restore"), isPresented: Binding(get: { restoring != nil }, set: { if !$0 { restoring = nil } })) {
+            SecureField(L("vault.passphrase"), text: $passphrase)
+            Button(L("action.open")) {
+                if let url = restoring { coordinator.restoreVault(url: url, passphrase: passphrase) }
+                passphrase = ""
+                dismiss()
+            }
+            Button(L("action.cancel"), role: .cancel) { passphrase = "" }
+        }
+        .alert(L("vault.save"), isPresented: Binding(get: { saving != nil }, set: { if !$0 { saving = nil } })) {
+            SecureField(L("vault.passphrase"), text: $passphrase)
+            Button(L("action.save")) {
+                let carnet = saving
+                let secret = passphrase
+                passphrase = ""
+                dismiss()
+                if let carnet {
+                    // La feuille de partage s'ouvre depuis la galerie, une fois ce panneau fermé.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                        coordinator.exportVault(carnet: carnet, passphrase: secret)
+                    }
+                }
+            }
+            .disabled(passphrase.count < CarnetVault.minPassphrase)
+            Button(L("action.cancel"), role: .cancel) { passphrase = "" }
+        } message: {
+            Text(L("vault.hint"))
+        }
         .alert(L("action.rename"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField(L("carnets.name"), text: $renameText)
             Button(L("action.save")) {
@@ -305,6 +344,11 @@ struct CarnetsView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            Button(L("vault.save")) {
+                passphrase = ""
+                saving = carnet
+            }
+            .buttonStyle(FlatButtonStyle())
             Button(L("action.rename")) {
                 renameText = carnet.title
                 renaming = carnet

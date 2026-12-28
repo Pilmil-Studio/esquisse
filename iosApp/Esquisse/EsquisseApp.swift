@@ -123,6 +123,64 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
         refreshFeuillets()
     }
 
+    // MARK: - Coffre
+
+    /// Chiffre le carnet sur une file de fond (la dérivation de clé prend du temps), puis propose de partager le coffre.
+    func exportVault(carnet: IosCarnetMeta, passphrase: String) {
+        guard !busy else { return }
+        busy = true
+        canvasView?.checkpointDocument()
+        let dir = repo.carnetsRootURL.appendingPathComponent(carnet.id, isDirectory: true)
+        let name = carnet.title.replacingOccurrences(of: "/", with: "-")
+        let output = PlatformIos.temporaryExportURL(fileName: "\(name).pilmil")
+        runVault {
+            try CarnetVault.export(carnetDir: dir, passphrase: passphrase).write(to: output, options: .atomic)
+        } success: { _ in
+            PlatformIos.presentShareSheet(url: output)
+        }
+    }
+
+    func restoreVault(url: URL, passphrase: String) {
+        guard !busy else { return }
+        busy = true
+        let root = repo.carnetsRootURL
+        let suffix = L("vault.restored")
+        runVault { () -> String in
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            guard size <= CarnetVault.maxContainerBytes else { throw CarnetVaultError.tooLarge }
+            return try CarnetVault.restore(Data(contentsOf: url), passphrase: passphrase, into: root, suffix: suffix)
+        } success: { [weak self] id in
+            self?.selectCarnet(id: id)
+        }
+    }
+
+    private func runVault<T>(_ work: @escaping () throws -> T, success: @escaping (T) -> Void) {
+        state.statusMessage = L("vault.working")
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = Result { try work() }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.busy = false
+                switch result {
+                case .success(let value):
+                    self.state.statusMessage = nil
+                    success(value)
+                case .failure(let error):
+                    let key: String
+                    switch error as? CarnetVaultError {
+                    case .wrongPassphrase: key = "vault.wrong"
+                    case .tooLarge: key = "vault.tooLarge"
+                    case .corrupted: key = "vault.corrupted"
+                    default: key = "vault.failed"
+                    }
+                    self.state.statusMessage = L(key)
+                }
+            }
+        }
+    }
+
     // MARK: - Variantes
 
     var activeFeuilletId: String? { state.activeFeuillet?.id }

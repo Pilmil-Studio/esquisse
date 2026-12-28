@@ -138,3 +138,13 @@
 "error.layer" = "This layer cannot be changed.";
 "error.text" = "The text could not be written.";
 "error.variant" = "The variant could not be created.";
+"vault.save" = "Vault";
+"vault.restore" = "Restore";
+"vault.passphrase" = "Passphrase";
+"vault.hint" = "At least 8 characters. Without it, the vault cannot be read.";
+"vault.restored" = "restored";
+"vault.working" = "Working on the vault.";
+"vault.wrong" = "Wrong passphrase or altered file.";
+"vault.tooLarge" = "The notebook exceeds the vault limit (35 MiB).";
+"vault.corrupted" = "Unreadable .pilmil file.";
+"vault.failed" = "The vault operation failed.";

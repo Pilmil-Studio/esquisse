@@ -138,3 +138,13 @@
 "error.layer" = "Opération impossible sur ce calque.";
 "error.text" = "Texte impossible à écrire.";
 "error.variant" = "Variante impossible à créer.";
+"vault.save" = "Coffre";
+"vault.restore" = "Restaurer";
+"vault.passphrase" = "Phrase secrète";
+"vault.hint" = "8 caractères au moins. Sans cette phrase, le coffre est illisible.";
+"vault.restored" = "restauré";
+"vault.working" = "Coffre en cours.";
+"vault.wrong" = "Phrase secrète incorrecte ou fichier altéré.";
+"vault.tooLarge" = "Le carnet dépasse la limite d'un coffre (35 Mio).";
+"vault.corrupted" = "Fichier .pilmil illisible.";
+"vault.failed" = "Coffre impossible.";
