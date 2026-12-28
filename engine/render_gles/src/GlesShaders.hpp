@@ -1067,7 +1067,7 @@ uniform float uHardness;
 uniform float uOpacity;
 uniform int uClone;            // 1 : couleur prise dans la source du clonage
 uniform float uGrainStrength;
-uniform sampler2D uPaperTex;
+uniform float uGrainLift;      // < 0 : non ; sinon gomme « mie de pain », opacité du calque (uOpacity = celle du trait)
 uniform sampler2D uSelTex;     // couverture de sélection R8, pleine toile (peindre dans la sélection)
 uniform int uHasSel;
 uniform sampler2D uClipBaseTex;
@@ -1086,7 +1086,7 @@ in vec3 vFrame;
 
 out vec4 fragColor;
 
-)", kGlslDabCoverage, kGlslDabDynamics, kGlslCloneFetch, R"(
+)", kGlslGrainLift, kGlslDabCoverage, kGlslDabDynamics, kGlslCloneFetch, R"(
 void main() {
     if (vCanvasPos.x < 0.0 || vCanvasPos.y < 0.0 || vCanvasPos.x >= uCanvasSize.x || vCanvasPos.y >= uCanvasSize.y) {
         discard;
@@ -1112,6 +1112,9 @@ void main() {
     }
     float c = clamp(cov * vFlow, 0.0, 1.0);
     float a = clamp(c * uOpacity, 0.0, 1.0);
+    if (uGrainLift >= 0.0) {
+        a = grainLift(a, vCanvasPos) * uGrainLift;
+    }
     if (a <= 0.0) {
         discard;
     }

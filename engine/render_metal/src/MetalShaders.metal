@@ -1015,6 +1015,9 @@ fragment float4 esq_present_dabs_fs(DabVarying in [[stage_in]],
     }
     float c = clamp(cov * in.flow, 0.0f, 1.0f);
     float a = clamp(c * u.opacity, 0.0f, 1.0f);
+    if (u.grainLift >= 0.0f) {
+        a = grainLift(a, paper.sample(kPaperSampler, (floor(in.canvasPos) + 0.5f) / 256.0f).r) * u.grainLift;
+    }
     if (a <= 0.0f) {
         discard_fragment();
     }

@@ -3939,6 +3939,7 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
         bp.liftTaper = 0.0f;
         bp.spectralMix = false;
         bp.dryAccumulation = false;
+        bp.grainLift = false;
     }
     if (bp.dryAccumulation) {
         // Le même grain de feuille que les autres brosses, ancré à la toile.

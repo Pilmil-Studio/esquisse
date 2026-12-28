@@ -402,7 +402,7 @@ void StrokeBuilder::evaluateSegment(const SampleView& samples, const Attack& att
         ? 0.0f
         : std::clamp((chord / std::max(1.0f, s2.t - s1.t) - 0.15f) / (1.5f - 0.15f), 0.0f, 1.0f);
 
-    const float pxPerMs = chord / std::max(1.0f, s2.t - s1.t);
+    const float pxPerMs = params_.dryAccumulation ? chord / std::max(1.0f, s2.t - s1.t) : 0.0f;
 
     auto emit = [&](float x, float y, float radius, float flow, float angle,
                     float arcPos, float timeMs, float tiltK, float pressure, float tilt) {

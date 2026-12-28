@@ -3129,7 +3129,9 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
             du.color = simd_make_float4(color[0], color[1], color[2], 1.0f);
             du.canvasSize = vu.canvasSize;
             du.hardness = style_.hardness;
-            du.opacity = screenStrokeOpacity;
+            const bool lift = style_.erase && style_.grainLift;
+            du.opacity = lift ? std::clamp(style_.opacity, 0.0f, 1.0f) : screenStrokeOpacity;
+            du.grainLift = lift ? activeOpacity_ : -1.0f;
             du.grainStrength = std::max(0.0f, style_.grainStrength);
             du.contourNoise = contourNoise_;
             du.dualTipScale = dualTipScale_;

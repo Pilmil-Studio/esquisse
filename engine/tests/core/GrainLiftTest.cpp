@@ -2,11 +2,14 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <vector>
 
 #include "FxDoc.hpp"
 #include "brush/BrushParams.hpp"
 #include "core/RecordCodec.hpp"
 #include "esquisse_engine.h"
+#include "render_cpu/CpuRenderBackend.hpp"
+#include "tiles/TileConstants.hpp"
 #include "render_cpu/PixelMath.hpp"
 
 namespace esquisse::test {
@@ -52,6 +55,30 @@ TEST(GrainLiftEngineTest, ErasingLeavesGrainAnchoredToTheSheetAndReplays) {
     EXPECT_GT(lightest - darkest, 60);
     doc.restart(false);
     EXPECT_EQ(doc.compose(), after);
+}
+
+// La pointe prédite (tampons à l'écran seulement) montre le même grain que la fusion.
+TEST(GrainLiftRenderTest, ThePredictedTipShowsTheGrain) {
+    CpuRenderBackend rb;
+    ASSERT_TRUE(rb.init(64, 64));
+    std::vector<std::uint8_t> black(kTileBytes, 0);
+    for (std::size_t i = 3; i < black.size(); i += 4) black[i] = 255;
+    rb.uploadActiveTile(0, 0, black.data());
+    StrokeStyle style{};
+    style.erase = true;
+    style.grainLift = true;
+    style.hardness = 1.0f;
+    rb.beginStroke(style);
+    Dab predicted{32.0f, 32.0f, 24.0f, 0.4f, 0.0f};
+    const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    rb.present(identity, CanvasRect{}, &predicted, 1);
+    int lightest = 0, darkest = 255;
+    for (int x = 20; x < 44; ++x) {
+        const int v = rb.screen()[(32u * 64u + static_cast<std::size_t>(x)) * 4u];
+        lightest = std::max(lightest, v);
+        darkest = std::min(darkest, v);
+    }
+    EXPECT_GT(lightest - darkest, 25);   // 0 sans grain
 }
 
 }  // namespace

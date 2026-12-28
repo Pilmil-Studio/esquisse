@@ -1220,7 +1220,14 @@ void CpuRenderBackend::drawScreenOnlyDab(const Dab& dab, const double invView[9]
                 const auto idx = static_cast<std::size_t>(iy) * canvasW_ + ix;
                 cFlow = pixel_math::mul255(cFlow, clipBaseAlpha_.empty() ? 0u : clipBaseAlpha_[idx]);
             }
-            const std::uint8_t a = pixel_math::mul255(cFlow, opByte);
+            std::uint8_t a = pixel_math::mul255(cFlow, opByte);
+            if (style_.erase && style_.grainLift && !paperGrain_.empty()) {   // comme à la fusion
+                const auto g = paperGrain_[static_cast<std::size_t>(iy & 255) * 256u + static_cast<std::size_t>(ix & 255)];
+                const auto removed = pixel_math::mul255(cFlow, pixel_math::floatToByte(style_.opacity));
+                a = pixel_math::mul255(pixel_math::floatToByte(pixel_math::grainLift(
+                                           static_cast<float>(g) / 255.0f, static_cast<float>(removed) / 255.0f)),
+                                       activeOpacity_);
+            }
             if (a == 0) {
                 continue;
             }

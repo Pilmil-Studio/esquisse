@@ -167,6 +167,7 @@ typedef struct {
     float hardness;
     float opacity;
     float grainStrength;
+    float grainLift;        // < 0 : non ; sinon gomme « mie de pain », opacité du calque
     float contourNoise;
     float dualTipScale;
     float dualTipStrength;

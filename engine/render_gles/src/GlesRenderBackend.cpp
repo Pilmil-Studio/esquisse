@@ -396,7 +396,7 @@ private:
     };
     struct DabsProgram {
         GLuint prog = 0;
-        GLint canvasSize = -1, view = -1, viewportSize = -1, hardness = -1, opacity = -1, grainStrength = -1;
+        GLint canvasSize = -1, view = -1, viewportSize = -1, hardness = -1, opacity = -1, grainStrength = -1, grainLift = -1;
         GLint paperTex = -1, grayscale = -1, clipBaseTex = -1, activeClipped = -1, hasClipBaseTex = -1;
         GLint hasSel = -1, selTex = -1, jitterOn = -1, baseColour = -1, jitterAmp = -1, clone = -1;
         CloneLocs cloneLocs;
@@ -917,6 +917,7 @@ bool GlesRenderBackendImpl::linkDabsProgram(DabsProgram& p, const char* defines)
     p.hardness = glGetUniformLocation(p.prog, "uHardness");
     p.opacity = glGetUniformLocation(p.prog, "uOpacity");
     p.grainStrength = glGetUniformLocation(p.prog, "uGrainStrength");
+    p.grainLift = glGetUniformLocation(p.prog, "uGrainLift");
     p.paperTex = glGetUniformLocation(p.prog, "uPaperTex");
     p.grayscale = glGetUniformLocation(p.prog, "uGrayscale");
     p.clipBaseTex = glGetUniformLocation(p.prog, "uClipBaseTex");
@@ -3177,8 +3178,10 @@ void GlesRenderBackendImpl::drawFinalBegin(int stage, GLuint targetFbo, int copy
     glUniform3fv(finBegStrokeColorLoc_, 1, strokeColor);
     glUniform1f(finBegStrokeOpacityLoc_, cloneSourceMissing() ? 0.0f : std::clamp(style_.opacity, 0.0f, 1.0f));
     glUniform1i(finBegStrokeEraseLoc_, eraseMode());
-    glActiveTexture(GL_TEXTURE4);
-    glBindTexture(GL_TEXTURE_2D, paperTex_);
+    if (style_.erase && style_.grainLift) {
+        glActiveTexture(GL_TEXTURE4);
+        glBindTexture(GL_TEXTURE_2D, paperTex_);
+    }
     glUniform1i(finBegPaperLoc_, 4);
     glUniform1i(finBegStrokeAlphaLockLoc_, style_.alphaLock ? 1 : 0);
     glUniform1i(finBegStrokePigmentLoc_, pigmentMode());
@@ -4094,7 +4097,9 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
         glUniformMatrix3fv(p.view, 1, GL_FALSE, viewCol);
         glUniform2f(p.viewportSize, static_cast<float>(vp[2]), static_cast<float>(vp[3]));
         glUniform1f(p.hardness, style_.hardness);
-        glUniform1f(p.opacity, screenStrokeOpacity);
+        const bool lift = style_.erase && style_.grainLift;
+        glUniform1f(p.opacity, lift ? strokeOpacity : screenStrokeOpacity);
+        glUniform1f(p.grainLift, lift ? activeOpacity_ : -1.0f);
         glUniform3fv(p.baseColour, 1, style_.erase ? paperColor : strokeColor);
         glUniform1i(p.jitterOn, (colourJitter_ && !style_.erase) ? 1 : 0);
         glUniform3fv(p.jitterAmp, 1, jitterAmp_);
