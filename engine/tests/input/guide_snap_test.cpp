@@ -322,4 +322,61 @@ TEST(InputGridSnapTest, DisplayPointsFollowTheLockedAxis) {
 }
 
 } // namespace
+TEST(InputGuideSnapTest, ParallelRulerFollowsItsOwnStart) {
+    InputStage stage;
+    InputStage::ShapeGuide g;
+    g.type = 3;
+    g.cy = 500.0f;          // l'ancre du guide ne compte pas : chaque trait a sa parallèle
+    g.snap = true;
+    stage.setShapeGuide(g);
+    for (const float y : {40.0f, 120.0f}) {
+        const auto pts = drag(stage, 20.0f, y, 220.0f, y + 25.0f);
+        ASSERT_GE(pts.size(), 10u);
+        EXPECT_LT(maxOffset(pts, 0.0f, 1.0f, y), 1e-3f);
+        EXPECT_NEAR(pts.back().x, 220.0f, 0.5f);
+    }
+}
+
+TEST(InputGuideSnapTest, SpeedLinesPointAtTheFocus) {
+    InputStage stage;
+    InputStage::ShapeGuide g;
+    g.type = 4;
+    g.cx = 100.0f;
+    g.cy = 100.0f;
+    g.snap = true;
+    stage.setShapeGuide(g);
+    const auto pts = drag(stage, 200.0f, 200.0f, 300.0f, 260.0f);
+    ASSERT_GE(pts.size(), 10u);
+    EXPECT_LT(maxOffset(pts, 0.7071068f, -0.7071068f, 0.0f), 1e-2f);
+
+    // Posé sur le foyer : pas de direction, trait libre.
+    const auto loose = drag(stage, 100.0f, 100.0f, 250.0f, 130.0f);
+    ASSERT_GE(loose.size(), 5u);
+    EXPECT_GT(loose.back().x - loose.back().y, 50.0f);
+}
+
+TEST(InputGuideSnapTest, PredictedPointsFollowParallelRulersAndSpeedLines) {
+    for (const int type : {3, 4}) {
+        InputStage stage;
+        InputStage::ShapeGuide g;
+        g.type = type;
+        g.snap = true;
+        stage.setShapeGuide(g);
+        std::vector<StrokeSample> out;
+        stage.begin(raw(50.0f, 10.0f, 0.0), InputProfile{}, kView, kDpPerPx);
+        for (int i = 1; i <= 8; ++i) stage.add(raw(50.0f + i * 6.0f, 10.0f + i * 2.0f, i * 8.0), out);
+        std::vector<RawSample> next;
+        for (int i = 9; i <= 14; ++i) next.push_back(raw(50.0f + i * 6.0f, 10.0f + i * 2.0f, i * 8.0));
+        std::vector<StrokeSample> tail;
+        stage.preview(next.data(), static_cast<int>(next.size()), tail);
+        std::vector<StrokeSample> real;
+        for (const RawSample& r : next) stage.add(r, real);
+        ASSERT_EQ(tail.size(), real.size());
+        for (std::size_t k = 0; k < tail.size(); ++k) {
+            EXPECT_FLOAT_EQ(tail[k].x, real[k].x);
+            EXPECT_FLOAT_EQ(tail[k].y, real[k].y);
+        }
+    }
+}
+
 } // namespace esquisse

@@ -1,4 +1,5 @@
 #include "input/InputStage.hpp"
+#include "innovations/PcStudioTools.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -458,7 +459,11 @@ void InputStage::snapToGuides(float& cx, float& cy) const noexcept {
         cx = axisOriginX_ + proj * axisDirX_;
         cy = axisOriginY_ + proj * axisDirY_;
     }
-    if (shapeSnapActive()) {
+    if (ruled_) {
+        const InkPoint q = RulerConstraints::snapParallel({cx, cy}, ruledX_, ruledY_, ruledAngle_);
+        cx = q.x;
+        cy = q.y;
+    } else if (shapeSnapActive() && shapeGuide_.type <= 2) {
         const float rad = shapeGuide_.angleDeg * kPi / 180.0f;
         const float cs = std::cos(rad);
         const float sn = std::sin(rad);
@@ -478,6 +483,24 @@ void InputStage::snapToGuides(float& cx, float& cy) const noexcept {
         cx = shapeGuide_.cx + cs * sx - sn * sy;
         cy = shapeGuide_.cy + sn * sx + cs * sy;
     }
+}
+
+void InputStage::anchorRuled(float startX, float startY) noexcept {
+    ruled_ = false;
+    if (!shapeSnapActive() || shapeGuide_.type < 3) return;
+    ruledX_ = startX;
+    ruledY_ = startY;
+    if (shapeGuide_.type == 3) {
+        ruledAngle_ = shapeGuide_.angleDeg * kPi / 180.0f;
+    } else {
+        // Posé sur le foyer, le trait n'a pas de direction : il reste libre.
+        constexpr float kFocusDeadPx = 4.0f;
+        const float dx = startX - shapeGuide_.cx;
+        const float dy = startY - shapeGuide_.cy;
+        if (std::hypot(dx, dy) < kFocusDeadPx) return;
+        ruledAngle_ = std::atan2(dy, dx);
+    }
+    ruled_ = true;
 }
 
 void InputStage::releaseHeld(std::vector<StrokeSample>& out) noexcept {
@@ -544,6 +567,7 @@ void InputStage::begin(const RawSample& s, const InputProfile& p, const float vi
     axisState_ = axisSource_ == AxisSource::None ? AxisState::Free : AxisState::Deciding;
     heldCount_ = 0;
     screenToCanvas(s.sx, s.sy, axisOriginX_, axisOriginY_);
+    anchorRuled(axisOriginX_, axisOriginY_);
     dpPerPx_ = (dpPerPx > 1e-4f) ? dpPerPx : 1.5f;
 
     filter_.setParams(profile_.minCutoffHz, profile_.beta, profile_.dCutoffHz, speedScale());
@@ -668,6 +692,10 @@ InputStage InputStage::cloneForPreview() const noexcept {
     copy.persp_ = persp_;
     copy.shapeGuide_ = shapeGuide_;
     copy.gridSnap_ = gridSnap_;
+    copy.ruled_ = ruled_;
+    copy.ruledX_ = ruledX_;
+    copy.ruledY_ = ruledY_;
+    copy.ruledAngle_ = ruledAngle_;
     copy.axisSource_ = axisSource_;
     copy.axisState_ = axisState_;
     copy.axisOriginX_ = axisOriginX_;

@@ -5613,7 +5613,7 @@ int Engine::setPerspectiveGuides(int vpCount, const float* vpXy, bool snap) {
 }
 
 int Engine::setShapeGuide(int type, float cx, float cy, float rx, float ry, float angleDeg, bool snap) {
-    if (type < 0 || type > 2 || !std::isfinite(cx) || !std::isfinite(cy) ||
+    if (type < 0 || type > 4 || !std::isfinite(cx) || !std::isfinite(cy) ||
         !std::isfinite(rx) || !std::isfinite(ry) || !std::isfinite(angleDeg)) {
         return ES_ERR_ARGUMENT;
     }
