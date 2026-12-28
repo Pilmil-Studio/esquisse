@@ -264,6 +264,7 @@ struct ForkLayerRecord {
     std::uint8_t flags = 1u;   // visible=1
     std::string name;
     std::vector<TilePatchEntry> tiles;
+    bool external = false;   // version 2 : contenu venu d'un pair (specs/evolutions/23)
 };
 
 struct LayerExtraRecord {

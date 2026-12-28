@@ -225,6 +225,8 @@ public:
     // --- Frise enrichie & annulation sélective (v2.6) ---
     int historyMarkers(es_history_marker* out, int maxCount);
     int historyForkLayer(int step, int layerId);
+    int historyRestyleFork(int step, std::uint32_t argb, float baseRadius, float opacity, const char* destDir);
+    int mergePeerDocument(const char* peerDir, const char* label, es_peer_merge_report* out);
     int historyStrokeAt(float x, float y, float tolerance);
     int historyCanSelectiveUndo(int step);
     int historySelectiveUndo(int step);
@@ -704,6 +706,7 @@ private:
     int applyUndoRedo(bool isUndo);
     int replayJournal(const std::vector<JournalRecord>& records);
     // Rejeu incrémental de records[begin, end) sans réinitialiser (fin sur une frontière d'étape).
+    int writeVariant(std::vector<JournalRecord> records, const Digest256& parentHead, const char* destDir);
     int replayRecords(const std::vector<JournalRecord>& records, std::size_t begin, std::size_t end);
     int replaySingleStroke(const StrokeBeginPayload& beginData, const std::vector<StrokeSample>& samples);
     int replaySingleRecord(const JournalRecord& rec, bool& inStroke, StrokeBeginPayload& strokeBegin,

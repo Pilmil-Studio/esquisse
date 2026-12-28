@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="peer_merge_action">Mesclar cópia</string>
+    <string name="peer_merge_added_fmt">Camadas adicionadas: %1$d</string>
+    <string name="peer_merge_versions_fmt">Versões para comparar (ocultas): %1$d</string>
+    <string name="peer_merge_conflicts_fmt">Conflitos (ocultos): %1$d</string>
+    <string name="peer_merge_removed_fmt">Remoções não aplicadas: %1$d</string>
+    <string name="peer_merge_skipped_fmt">Não incorporados: %1$d</string>
+    <string name="peer_merge_nothing">A cópia não traz nada novo.</string>
+    <string name="peer_merge_unrelated">Este arquivo não é uma cópia deste desenho.</string>
+    <string name="peer_merge_canvas">Os dois desenhos não têm o mesmo tamanho de tela.</string>
+    <string name="peer_merge_layers">Camadas demais para mesclar esta cópia.</string>
+</resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="restyle_color">Herkleuren</string>
+    <string name="restyle_size">Schalen</string>
+    <string name="restyle_done_fmt">Variant gemaakt. Herberekende bewerkingen: %1$d</string>
+    <string name="restyle_not_stroke">Deze stap is geen lijn.</string>
+    <string name="restyle_frozen">Een latere verwijdering of laagkopie houdt de oude lijn vast.</string>
+</resources>

@@ -48,6 +48,7 @@ internal fun BoxScope.SketchTimePanels(
         HistoryStrip(
             controller = controller,
             onFork = { step -> historyOpen = false; controller.createVariant(step, scope) },
+            onRestyle = { step, recolor -> historyOpen = false; controller.restyleStroke(step, recolor, scope) },
             onExportRange = { startStep, endStep ->
                 historyOpen = false
                 controller.exportTimelapse(scope, startStep, endStep)

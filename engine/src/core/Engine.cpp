@@ -5621,6 +5621,7 @@ int Engine::replaySingleRecord(const JournalRecord& rec, bool& inStroke,
     }
     case RecordType::PROVENANCE_GENESIS:
     case RecordType::PROVENANCE_SESSION:
+    case RecordType::HISTORY_REWRITE:
         // Aucun effet sur les pixels ni sur les étapes. Jamais écrits pendant un trait : celui qui serait encore ouvert
         // a été abandonné par un arrêt brutal.
         discardOpenStroke();

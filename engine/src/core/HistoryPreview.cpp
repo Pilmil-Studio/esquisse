@@ -462,7 +462,8 @@ int HistoryPreviewCache::reloadJournalIfChanged() {
     // Genèse et sessions n'ont aucun effet graphique : retirées ici, elles ne s'intercalent pas entre deux étapes que
     // l'analyse ci-dessous suppose voisines.
     jr.records.erase(std::remove_if(jr.records.begin(), jr.records.end(), [](const JournalRecord& rec) {
-        return rec.type == RecordType::PROVENANCE_GENESIS || rec.type == RecordType::PROVENANCE_SESSION;
+        return rec.type == RecordType::PROVENANCE_GENESIS || rec.type == RecordType::PROVENANCE_SESSION ||
+               rec.type == RecordType::HISTORY_REWRITE;
     }), jr.records.end());
     // Le journal ne fait que croître : un préfixe inchangé garde curseur et vignettes. S'il a rétréci
     // (ou si le préfixe diffère), tout est invalidé.

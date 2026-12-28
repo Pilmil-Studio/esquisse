@@ -887,6 +887,27 @@ int  es_vector_layer_rasterize(es_engine* e, int layer_id);
 int  es_export_svg(es_engine* e, const char* path, int flags);
 int  es_import_svg_layer(es_engine* e, const char* path);
 
+/* 2026-12-28, atelier à deux hors ligne (specs/evolutions/23). `peer_dir` : dossier de document d'une copie du dessin
+   ouvert (archive extraite). Ce que le pair a changé depuis la séparation arrive en calques ajoutés ; aucun calque
+   local n'est modifié. ES_ERR_ARGUMENT : dessins non apparentés ; ES_ERR_UNSUPPORTED : tailles de toile différentes ;
+   ES_ERR_LIMIT : trop de calques (rien n'est écrit). `label` distingue les calques reçus (UTF-8, facultatif). */
+typedef struct es_peer_merge_report {
+    int32_t added;             /* nouveaux calques du pair */
+    int32_t versions;          /* calques qu'il a modifiés, intacts en local : sa version, masquée */
+    int32_t conflicts;         /* calques modifiés des deux côtés : sa version, masquée */
+    int32_t removed_by_peer;   /* retraits non appliqués */
+    int32_t skipped;           /* non repris (réglage, lien, masque, dossier, calque trop lourd) */
+} es_peer_merge_report;
+int es_doc_merge_peer(es_engine* e, const char* peer_dir, const char* label, es_peer_merge_report* out);
+
+/* 2026-12-28, retoucher un trait passé (specs/evolutions/24). Écrit dans `dest_dir` une variante rejouée où le trait
+   de l'étape `step` a sa couleur (`argb`, 0 = inchangée), son rayon (`base_radius` <= 0 = inchangé) ou son opacité
+   (`opacity` < 0 = inchangée) modifiés ; le document ouvert ne change pas. Renvoie le nombre d'opérations suivantes
+   qui dépendent des pixels et ont été recalculées (>= 0). ES_ERR_ARGUMENT : l'étape n'est pas un trait ;
+   ES_ERR_UNSUPPORTED : un retrait après coup ou une reprise de ce calque fige l'ancien trait. */
+int es_history_restyle_fork(es_engine* e, int step, uint32_t argb, float base_radius, float opacity,
+                            const char* dest_dir);
+
 #ifdef __cplusplus
 }
 #endif

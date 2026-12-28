@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="peer_merge_action">사본 병합</string>
+    <string name="peer_merge_added_fmt">추가한 레이어: %1$d</string>
+    <string name="peer_merge_versions_fmt">비교할 버전(숨김): %1$d</string>
+    <string name="peer_merge_conflicts_fmt">충돌(숨김): %1$d</string>
+    <string name="peer_merge_removed_fmt">적용하지 않은 삭제: %1$d</string>
+    <string name="peer_merge_skipped_fmt">가져오지 않은 항목: %1$d</string>
+    <string name="peer_merge_nothing">사본에 새로운 내용이 없습니다.</string>
+    <string name="peer_merge_unrelated">이 파일은 이 그림의 사본이 아닙니다.</string>
+    <string name="peer_merge_canvas">두 그림의 캔버스 크기가 다릅니다.</string>
+    <string name="peer_merge_layers">레이어가 너무 많아 병합할 수 없습니다.</string>
+</resources>

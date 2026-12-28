@@ -120,6 +120,12 @@ class SheetOps(
             }
         }
 
+    /** Extrait une archive reçue dans un dossier temporaire ; [onUnpacked] le supprime après usage. */
+    suspend fun unpackPeerArchive(input: InputStream, staging: File, width: Int, height: Int): String =
+        withContext(Dispatchers.IO) {
+            JournalArchiveReader(repository).unpackPeer(input, staging) { w, h -> w == width && h == height }
+        }
+
     suspend fun prepareVariantSheet(
         from: FeuilletEntry,
         title: String,

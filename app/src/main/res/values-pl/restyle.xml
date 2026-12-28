@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="restyle_color">Zmień kolor</string>
+    <string name="restyle_size">Zmień rozmiar</string>
+    <string name="restyle_done_fmt">Utworzono wariant. Przeliczone operacje: %1$d</string>
+    <string name="restyle_not_stroke">Ten krok nie jest kreską.</string>
+    <string name="restyle_frozen">Późniejsze usunięcie lub kopia warstwy zachowuje starą kreskę.</string>
+</resources>

@@ -272,7 +272,7 @@ Reste à valider pour atteindre le niveau pro en usage réel :
 Une case n'est cochée que si la fonction est utilisable dans l'appli. Les modules de `engine/src/innovations/` et `shared/.../innovations/` sont testés seuls ; aucun n'écrit dans le journal ni dans `state.bin`.
 
 - [ ] **1. Mélange pigmentaire spectral (Kubelka-Munk 4 bandes).** Modèle `SpectralMix` testé ; reste à l'utiliser dans le mélange des brosses, avec mesure de la latence du trait.
-- [ ] **2. Journal vivant et historique non linéaire.** `JournalLivingOps` (changer ou retirer un trait par `seq`, références de branches) testé ; aucun accès depuis l'API C ni l'interface.
+- [ ] **2. Journal vivant et historique non linéaire.** Recolorer ou retailler un trait passé depuis la frise crée une variante rejouée ([spec 24](specs/evolutions/24-retoucher-un-trait.md)) ; le retrait relève de la gomme de traits. Essai sur tablette à faire ; restent le changement d'outil et les références de branches.
 - [ ] **3. Timelapse à cadrage fixe et *process-book*.** `WorkshopCamera::planFixedFrame` testé ; l'export de timelapse ne s'en sert pas.
 - [ ] **4. Guides inférés du geste.** `GestureGuideInference` testé dans `:shared` ; reste à le relier aux guides de perspective.
 - [ ] **5. Papier actif et gomme mie-de-pain.** `ActivePaper` testé ; reste à l'utiliser dans le rendu des brosses et de la gomme.
@@ -283,7 +283,7 @@ Une case n'est cochée que si la fonction est utilisable dans l'appli. Les modul
 - [ ] **10. Brosses à accumulation sèche et grattage.** `DryAccumulation::applyPass` testé ; aucune brosse ne l'utilise.
 - [ ] **11. Planches de bande dessinée et pré-contrôle d'impression.** `ComicPanelLayout` testé ; restent l'affichage calé sur la feuille, le sens de lecture, un fond perdu en millimètres et la simulation papier.
 - [ ] **12. Relief d'empâtement 2,5D.** `ImpastoTile` et `ImpastoLighting` testés ; restent le stockage par calque, le rendu et la mesure de mémoire sur l'appareil à 2 Go.
-- [ ] **13. Atelier à deux hors ligne (`.esqpatch`).** Codec `ESQPTCH1` testé, non exposé. À résoudre avant tout raccordement : deux copies dessinées séparément réutilisent les mêmes numéros `seq` et la fusion écarte alors le travail distant.
+- [ ] **13. Atelier à deux hors ligne.** « Fusionner copie » reprend d'une archive `.esqj` ce que l'autre copie a changé, en calques ajoutés ([spec 23](specs/evolutions/23-atelier-a-deux.md)). Essai sur tablette avec deux appareils à faire.
 - [ ] **14. Séances de croquis chronométrés.** Minuteur de cinq poses et image de référence livrés (`TimedStudy`) ; restent l'enchaînement de plusieurs références et la planche contact.
 - [ ] **15. Symétrie organique.** `OrganicSymmetry::branchVariation` testé ; le tracé en symétrie ne s'en sert pas.
 - [ ] **16. Vignette de lisibilité en direct.** À faire : l'aperçu doit suivre le dessin sans ralentir le trait.

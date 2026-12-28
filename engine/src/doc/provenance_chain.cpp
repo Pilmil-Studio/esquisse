@@ -667,7 +667,18 @@ void ProvenanceChain::updateStats(RecordType type, std::uint64_t seq, const std:
     case RecordType::TEXT:
     case RecordType::TEXT_LAYER: bump(s.disclosures.textRecordCount); break;
     case RecordType::SELECTIVE_UNDO: bump(s.disclosures.selectiveUndoCount); break;
-    case RecordType::FORK_LAYER: bump(s.disclosures.forkLayerCount); break;
+    case RecordType::HISTORY_REWRITE:
+        // Un trait retouché après coup se déclare avec les retraits après coup.
+        bump(s.disclosures.selectiveUndoCount);
+        break;
+    case RecordType::FORK_LAYER:
+        // Version 2 : calque reçu d'un pair, déclaré comme un contenu venu d'ailleurs.
+        if (len >= 1 && payload[0] == 2u) {
+            onImport(seq);
+        } else {
+            bump(s.disclosures.forkLayerCount);
+        }
+        break;
     case RecordType::IMPORT:
         onImport(seq);
         break;

@@ -54,6 +54,9 @@ internal fun rememberSketchAtelierActions(
     val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) controller.importDocument(uri, scope)
     }
+    val peerPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) controller.mergePeerCopy(uri, scope)
+    }
     val svgLayerPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) controller.importSvgLayer(uri, scope)
     }
@@ -79,6 +82,10 @@ internal fun rememberSketchAtelierActions(
         onImportSvgLayer = {
             activePopover = ActivePopover.NONE
             svgLayerPicker.launch(arrayOf("image/svg+xml", "*/*"))
+        },
+        onMergePeer = {
+            activePopover = ActivePopover.NONE
+            peerPicker.launch(arrayOf("*/*"))
         },
         onEditVector = { layerId ->
             activePopover = ActivePopover.NONE

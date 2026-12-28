@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="restyle_color">色を変更</string>
+    <string name="restyle_size">太さを変更</string>
+    <string name="restyle_done_fmt">別案を作成しました。再計算した操作: %1$d</string>
+    <string name="restyle_not_stroke">この手順は線ではありません。</string>
+    <string name="restyle_frozen">後で行った削除またはレイヤー複製に元の線が残っています。</string>
+</resources>

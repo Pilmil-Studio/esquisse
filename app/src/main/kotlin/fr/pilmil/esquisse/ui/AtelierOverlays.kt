@@ -372,6 +372,7 @@ fun ShapeGuideOverlay(
 fun HistoryStrip(
     controller: AtelierController,
     onFork: (step: Int) -> Unit,
+    onRestyle: (step: Int, recolor: Boolean) -> Unit = { _, _ -> },
     onExportRange: (startStep: Int, endStep: Int) -> Unit = { _, _ -> },
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -606,6 +607,8 @@ fun HistoryStrip(
                         }
                     }
                     AtelierChip(stringResource(R.string.history_fork), true) { isPlaying = false; onFork(step) }
+                    AtelierChip(stringResource(R.string.restyle_color), false) { isPlaying = false; onRestyle(step, true) }
+                    AtelierChip(stringResource(R.string.restyle_size), false) { isPlaying = false; onRestyle(step, false) }
                     if (controller.activeLayerId > 0) {
                         AtelierChip(stringResource(R.string.history_fork_layer), false) {
                             isPlaying = false

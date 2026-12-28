@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="peer_merge_action">Fusionner copie</string>
+    <string name="peer_merge_added_fmt">Calques ajoutés : %1$d</string>
+    <string name="peer_merge_versions_fmt">Versions à comparer (masquées) : %1$d</string>
+    <string name="peer_merge_conflicts_fmt">Conflits (masqués) : %1$d</string>
+    <string name="peer_merge_removed_fmt">Retraits non appliqués : %1$d</string>
+    <string name="peer_merge_skipped_fmt">Non repris : %1$d</string>
+    <string name="peer_merge_nothing">La copie n\'apporte rien de nouveau.</string>
+    <string name="peer_merge_unrelated">Ce fichier n\'est pas une copie de ce dessin.</string>
+    <string name="peer_merge_canvas">Les deux dessins n\'ont pas la même taille de toile.</string>
+    <string name="peer_merge_layers">Trop de calques pour fusionner cette copie.</string>
+</resources>
