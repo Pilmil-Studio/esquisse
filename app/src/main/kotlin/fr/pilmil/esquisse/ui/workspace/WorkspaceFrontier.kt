@@ -30,6 +30,7 @@ enum class WorkspaceTool(val feature: WorkspaceFeature?) {
     ANIMATION(null),
     FULLSCREEN(null),
     FREE_SKETCH(null),
+    GUIDE(null),
     ;
 
     fun availableIn(mode: WorkspaceMode): Boolean = feature?.availableIn(mode) ?: true
