@@ -1004,4 +1004,16 @@ Kontak: contact@pilmil.org</string>
     <string name="layer_default_name">Lapisan %1$d</string>
     <string name="layer_rows_hint">Seret pegangan untuk mengurutkan, atau ketuk untuk pilihan yang sama. Usap baris untuk aksi cepat.</string>
     <string name="text_discard">Tutup tanpa menempatkan teks</string>
+    <string name="canvas_screen">Layar</string>
+    <string name="canvas_print">Cetak</string>
+    <string name="canvas_rotate">Putar</string>
+    <string name="canvas_phone">Ponsel</string>
+    <string name="canvas_tablet">Tablet</string>
+    <string name="canvas_width_mm">Lebar (mm)</string>
+    <string name="canvas_height_mm">Tinggi (mm)</string>
+    <string name="canvas_dpi">DPI</string>
+    <string name="canvas_invalid">Dimensi tidak valid</string>
+    <string name="canvas_capacity">Saran profil: %1$d lapisan</string>
+    <string name="canvas_over_budget">Ukuran melebihi kapasitas perangkat ini. Kurangi dimensi atau DPI.</string>
+    <string name="canvas_adapt_dpi">Sesuaikan resolusi</string>
 </resources>

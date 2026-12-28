@@ -369,7 +369,7 @@ fun EsquisseApp(
                         if (sheet != null) openFeuillet(sheet)
                     }
                 },
-                onCreateCustomFeuillet = { carnetId, title, paperArgb, gridType, w, h, isVector ->
+                onCreateCustomFeuillet = { carnetId, title, paperArgb, gridType, w, h, physicalPaper, isVector ->
                     scope.launch {
                         val sheet = if (isVector) {
                             sheetOps.createVectorFeuillet(
@@ -379,6 +379,7 @@ fun EsquisseApp(
                                 gridType = gridType,
                                 widthPx = w,
                                 heightPx = h,
+                                physicalPaper = physicalPaper,
                             )
                         } else {
                             withContext(Dispatchers.IO) {
@@ -389,6 +390,7 @@ fun EsquisseApp(
                                     gridType = gridType,
                                     widthPx = w,
                                     heightPx = h,
+                                    physicalPaper = physicalPaper,
                                 )
                             }
                         }
@@ -562,7 +564,7 @@ fun EsquisseApp(
                 onExportCarnetPdf = { carnet, uri ->
                     withContext(Dispatchers.IO) {
                         val bands = HeadlessSheetBands.orderedSheets(repository, carnet.meta.id).map { sheet ->
-                            HeadlessSheetBands(sheet).let { PdfSheetInput(sheet.meta.title, it) }
+                            HeadlessSheetBands(sheet).let { PdfSheetInput(sheet.meta.title, it, sheet.meta.physicalPaper) }
                         }.filter { it.source.width > 0 }
                         runCatching { PdfNotebookExporter().exportToUri(context, uri, carnet.meta.title, bands) }.isSuccess
                     }

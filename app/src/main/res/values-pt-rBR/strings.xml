@@ -1013,4 +1013,16 @@ Contato: contact@pilmil.org</string>
     <string name="layer_default_name">Camada %1$d</string>
     <string name="layer_rows_hint">Arraste uma alça para reordenar ou toque nela para as mesmas opções. Deslize uma linha para ações rápidas.</string>
     <string name="text_discard">Fechar sem posicionar o texto</string>
+    <string name="canvas_screen">Tela</string>
+    <string name="canvas_print">Impressão</string>
+    <string name="canvas_rotate">Girar</string>
+    <string name="canvas_phone">Celular</string>
+    <string name="canvas_tablet">Tablet</string>
+    <string name="canvas_width_mm">Largura (mm)</string>
+    <string name="canvas_height_mm">Altura (mm)</string>
+    <string name="canvas_dpi">DPI</string>
+    <string name="canvas_invalid">Dimensões inválidas</string>
+    <string name="canvas_capacity">Recomendação do perfil: %1$d camadas</string>
+    <string name="canvas_over_budget">O tamanho excede a capacidade deste dispositivo. Reduza as dimensões ou o DPI.</string>
+    <string name="canvas_adapt_dpi">Ajustar resolução</string>
 </resources>

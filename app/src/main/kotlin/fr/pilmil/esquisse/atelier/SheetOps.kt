@@ -191,6 +191,7 @@ class SheetOps(
         gridType: GridType,
         widthPx: Int,
         heightPx: Int,
+        physicalPaper: fr.pilmil.esquisse.engine.PaperFormat? = null,
     ): FeuilletEntry? = withContext(Dispatchers.IO) {
         val sheet = repository.createFeuillet(
             carnetId = carnetId,
@@ -199,6 +200,7 @@ class SheetOps(
             gridType = gridType,
             widthPx = widthPx,
             heightPx = heightPx,
+            physicalPaper = physicalPaper,
         ) ?: return@withContext null
         val engine = EsquisseEngine(HeadlessSheetBands.HEADLESS_BUDGET, widthPx, heightPx, 1f, headless = true)
         val ok = try {

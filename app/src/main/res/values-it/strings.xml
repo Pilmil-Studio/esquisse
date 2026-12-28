@@ -1013,4 +1013,16 @@ Contatto: contact@pilmil.org</string>
     <string name="layer_default_name">Livello %1$d</string>
     <string name="layer_rows_hint">Trascina una maniglia per riordinare o toccala per le stesse scelte. Scorri una riga per le azioni rapide.</string>
     <string name="text_discard">Chiudi senza posizionare il testo</string>
+    <string name="canvas_screen">Schermo</string>
+    <string name="canvas_print">Stampa</string>
+    <string name="canvas_rotate">Ruota</string>
+    <string name="canvas_phone">Telefono</string>
+    <string name="canvas_tablet">Tablet</string>
+    <string name="canvas_width_mm">Larghezza (mm)</string>
+    <string name="canvas_height_mm">Altezza (mm)</string>
+    <string name="canvas_dpi">DPI</string>
+    <string name="canvas_invalid">Dimensioni non valide</string>
+    <string name="canvas_capacity">Consiglio del profilo: %1$d livelli</string>
+    <string name="canvas_over_budget">Le dimensioni superano la capacità del dispositivo. Riduci dimensioni o DPI.</string>
+    <string name="canvas_adapt_dpi">Adatta risoluzione</string>
 </resources>
