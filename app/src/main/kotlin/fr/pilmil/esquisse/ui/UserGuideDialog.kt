@@ -152,6 +152,12 @@ fun UserGuideDialog(
                                 }
                                 HorizontalDivider(color = EsquisseColors.StudioBorder)
                             }
+                            Text(
+                                text = stringResource(R.string.guide_manual_url_note),
+                                color = EsquisseColors.StudioMutedLight,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
                             if (onAbout != null) {
                                 TextButton(onClick = onAbout) {
                                     Text(stringResource(R.string.about_button), color = EsquisseColors.StudioAccent)
