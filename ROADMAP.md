@@ -275,7 +275,7 @@ Une case n'est cochée que si la fonction est utilisable dans l'appli. Les modul
 - [ ] **2. Journal vivant et historique non linéaire.** `JournalLivingOps` (changer ou retirer un trait par `seq`, références de branches) testé ; aucun accès depuis l'API C ni l'interface.
 - [ ] **3. Timelapse à cadrage fixe et *process-book*.** `WorkshopCamera::planFixedFrame` testé ; l'export de timelapse ne s'en sert pas.
 - [ ] **4. Guides inférés du geste.** `GestureGuideInference` testé dans `:shared` ; reste à le relier aux guides de perspective.
-- [ ] **5. Papier actif et gomme mie-de-pain.** `ActivePaper` testé ; reste à l'utiliser dans le rendu des brosses et de la gomme.
+- [x] **5. Papier actif et gomme mie-de-pain.** La gomme mie de pain applique à la fusion la courbe de `ActivePaper::kneadedErase` (rendue continue) sur le grain de la feuille, ancré à la toile : les sommets partent d’abord, les creux quand on appuie. Aucun second grain ; `ActivePaper::grainHeight` et `capillaryBleed` ne sont pas utilisés. Anciens dessins inchangés. Essai sur tablette à faire (déc. 2026).
 - [ ] **6. Rétroviseur d'atelier.** Noir et blanc, miroir, tiers et nombre d'or calés sur la feuille livrés dans le panneau Atelier ; reste l'affichage en négatif.
 - [x] **7. Menu radial.** Huit actions placées chacune dans la direction du geste qui la choisit, avec un appui comme équivalent (`BlindRadialOverlay`, panneau Atelier). Essai au doigt sur tablette à faire.
 - [x] **8. Palette de la toile et harmonies.** Couleurs dominantes de la toile suivies d'une harmonie Zorn, triade, complémentaire ou analogue (`InnovationsController`).

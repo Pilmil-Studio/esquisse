@@ -228,6 +228,16 @@ inline void blendPigment(std::uint8_t* dst, std::uint8_t srcR, std::uint8_t srcG
     dst[3] = alphaLock ? daByte : floatToByte(outA);
 }
 
+/// Gomme « mie de pain » (ActivePaper::kneadedErase, rendue continue) : part retirée pour un grain g et une opacité de
+/// gommage p. Les sommets du grain partent d'abord ; les creux ne partent qu'en appuyant.
+inline float grainLift(float g, float p) noexcept {
+    const float press = std::clamp(p, 0.0f, 1.0f);
+    const float grain = std::clamp(g, 0.0f, 1.0f);
+    const float over = std::max(0.0f, grain - std::clamp(1.0f - press * 1.15f, 0.0f, 1.0f) + 0.15f);
+    const float peaks = over * (0.5f + press) * std::clamp(over / 0.15f, 0.0f, 1.0f);
+    return std::clamp(std::max(0.2f * press * grain, peaks) * std::min(1.0f, press * 10.0f), 0.0f, 1.0f);
+}
+
 /// Luminance Rec. 709 sur un pixel RGBA8 prémultiplié (alpha inchangé).
 inline void toGrayscaleRec709(std::uint8_t* rgba) noexcept {
     const float y = 0.2126f * static_cast<float>(rgba[0]) +

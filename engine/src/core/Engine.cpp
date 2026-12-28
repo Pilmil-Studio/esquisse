@@ -208,6 +208,10 @@ StrokeStyle makeStrokeStyle(int brush, const BrushParams& params, std::uint32_t 
     style.mixRatio = params.mixRatio;
     style.alphaLock = alphaLock;
     style.pigment = (brush == ES_BRUSH_WATERCOLOR);
+    style.grainLift = params.grainLift && params.erase;
+    if (style.grainLift) {
+        style.grainStrength = 0.0f;
+    }
     return style;
 }
 
@@ -2382,7 +2386,15 @@ void Engine::composeActiveTileWithWet(int tx, int ty, const std::uint8_t* active
             }
             if (style.erase) {
                 if (!style.alphaLock) {
-                    pixel_math::blendErase(dst, a);
+                    std::uint8_t removed = a;
+                    if (style.grainLift) {
+                        static const auto paper = pixel_math::buildPaperGrainTexture();
+                        const auto g = paper[static_cast<std::size_t>((oy + ly) & 255) * 256u +
+                                             static_cast<std::size_t>((ox + lx) & 255)];
+                        removed = pixel_math::floatToByte(pixel_math::grainLift(
+                            static_cast<float>(g) / 255.0f, static_cast<float>(a) / 255.0f));
+                    }
+                    pixel_math::blendErase(dst, removed);
                 }
                 continue;
             }

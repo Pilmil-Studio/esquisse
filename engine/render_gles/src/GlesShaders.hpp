@@ -186,6 +186,18 @@ vec4 cloneAt(vec2 pixelCentre) {
 }
 )";
 
+// Gomme « mie de pain » (cf. pixel_math::grainLift) : part retirée pour une opacité de gommage a au pixel de toile c.
+inline constexpr const char* kGlslGrainLift = R"(
+uniform sampler2D uPaperTex;
+
+float grainLift(float a, vec2 c) {
+    float g = texelFetch(uPaperTex, ivec2(floor(c)) & 255, 0).r;
+    float over = max(0.0, g - clamp(1.0 - a * 1.15, 0.0, 1.0) + 0.15);
+    float peaks = over * (0.5 + a) * clamp(over / 0.15, 0.0, 1.0);
+    return clamp(max(0.2 * a * g, peaks) * min(1.0, a * 10.0), 0.0, 1.0);
+}
+)";
+
 inline constexpr const char* kGlslApplyWet = R"(
 uniform vec3 uStrokeColor;
 uniform float uStrokeOpacity;
@@ -205,7 +217,7 @@ vec4 applyWetToActive(vec4 act, float w, vec2 c) {
         if (uStrokeAlphaLock != 0) {
             return act;
         }
-        return act * (1.0 - wa);
+        return act * (1.0 - (uStrokeErase == 2 ? grainLift(wa, c) : wa));
     }
     if (uStrokeSource == 2) {
         vec4 src = cloneAt(floor(c) + 0.5) * wa;
@@ -384,7 +396,7 @@ uniform int uClone;            // 1 : le trait reprend les pixels de la source d
 in vec2 vUv;
 
 out vec4 fragColor;
-)", kGlslCloneFetch, R"(
+)", kGlslCloneFetch, kGlslGrainLift, R"(
 void main() {
     float w = texture(uWetTex, vUv).r;
     if (uHasSel != 0) {
@@ -395,7 +407,7 @@ void main() {
         discard;
     }
     if (uErase != 0) {
-        fragColor = vec4(0.0, 0.0, 0.0, a);
+        fragColor = vec4(0.0, 0.0, 0.0, uErase == 2 ? grainLift(a, gl_FragCoord.xy) : a);
     } else if (uClone != 0) {
         fragColor = cloneAt(gl_FragCoord.xy) * a;
     } else if (uHasWetCol != 0) {
@@ -643,7 +655,7 @@ float wetAt(vec2 uv) {
     return w;
 }
 
-)", kGlslCloneFetch, kGlslApplyWet, R"(
+)", kGlslCloneFetch, kGlslGrainLift, kGlslApplyWet, R"(
 void main() {
     if (uStage == 3) {
         fragColor = vec4(0.0);
@@ -760,7 +772,6 @@ uniform sampler2D uWetTex;
 uniform sampler2D uSelTex;     // couverture de sélection R8, pleine toile (peindre dans la sélection)
 uniform int uHasSel;
 uniform sampler2D uAboveTex;
-uniform sampler2D uPaperTex;
 uniform sampler2D uClipBaseTex;
 uniform vec2 uCanvasSize;
 uniform vec3 uPaperColor;
@@ -803,7 +814,7 @@ float wetAt(vec2 uv) {
     return w;
 }
 
-)", kGlslCloneFetch, kGlslApplyWet, R"(
+)", kGlslCloneFetch, kGlslGrainLift, kGlslApplyWet, R"(
 vec4 liftFetch(ivec2 p) {
     if (p.x < 0 || p.y < 0 || p.x >= int(uLiftTexSize.x) || p.y >= int(uLiftTexSize.y)) {
         return vec4(0.0);

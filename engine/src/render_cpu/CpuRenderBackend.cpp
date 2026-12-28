@@ -412,7 +412,8 @@ void CpuRenderBackend::clearWet(const CanvasRect& r) {
     }
 }
 
-void CpuRenderBackend::applyWetToPixel(std::uint8_t* rgba, std::uint16_t wetU16, const std::uint32_t* argb) const noexcept {
+void CpuRenderBackend::applyWetToPixel(std::uint8_t* rgba, int x, int y, std::uint16_t wetU16,
+                                       const std::uint32_t* argb) const noexcept {
     if (wetU16 == 0) {
         return;
     }
@@ -441,7 +442,13 @@ void CpuRenderBackend::applyWetToPixel(std::uint8_t* rgba, std::uint16_t wetU16,
     if (style_.erase) {
         // Gomme verrouillée en alpha : sans effet sur l'alpha (ni sur le RVB prémultiplié).
         if (!style_.alphaLock) {
-            pixel_math::blendErase(rgba, a);
+            if (style_.grainLift && !paperGrain_.empty()) {
+                const auto g = paperGrain_[static_cast<std::size_t>(y & 255) * 256u + static_cast<std::size_t>(x & 255)];
+                pixel_math::blendErase(rgba, pixel_math::floatToByte(pixel_math::grainLift(
+                    static_cast<float>(g) / 255.0f, static_cast<float>(a) / 255.0f)));
+            } else {
+                pixel_math::blendErase(rgba, a);
+            }
         }
         return;
     }
@@ -472,10 +479,10 @@ void CpuRenderBackend::applyStrokeToPixel(std::uint8_t* rgba, int x, int y, std:
                                                     static_cast<std::size_t>(x)) * 3u;
         const std::uint32_t argb = 0xFF000000u | (static_cast<std::uint32_t>(rgb[0]) << 16) |
                                    (static_cast<std::uint32_t>(rgb[1]) << 8) | rgb[2];
-        applyWetToPixel(rgba, wetU16, &argb);
+        applyWetToPixel(rgba, x, y, wetU16, &argb);
         return;
     }
-    applyWetToPixel(rgba, wetU16);
+    applyWetToPixel(rgba, x, y, wetU16);
 }
 
 void CpuRenderBackend::setSelectionActive(bool active) {

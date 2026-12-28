@@ -299,7 +299,14 @@ static float3 pigmentMix(float3 dst, float da, float3 color, float t) {
     return pow(rLin, float3(1.0f / 2.2f));
 }
 
-static float4 applyWetToActive(float4 act, float w, constant EsqStroke& s) {
+// Gomme « mie de pain » (cf. pixel_math::grainLift).
+static float grainLift(float a, float g) {
+    float over = max(0.0f, g - clamp(1.0f - a * 1.15f, 0.0f, 1.0f) + 0.15f);
+    float peaks = over * (0.5f + a) * clamp(over / 0.15f, 0.0f, 1.0f);
+    return clamp(max(0.2f * a * g, peaks) * min(1.0f, a * 10.0f), 0.0f, 1.0f);
+}
+
+static float4 applyWetToActive(float4 act, float w, constant EsqStroke& s, float grain) {
     float wa = clamp(w * s.opacity, 0.0f, 1.0f);
     if (wa <= 0.0f) {
         return act;
@@ -309,7 +316,7 @@ static float4 applyWetToActive(float4 act, float w, constant EsqStroke& s) {
         if (s.alphaLock != 0) {
             return act;
         }
-        return act * (1.0f - wa);
+        return act * (1.0f - (s.erase == 2 ? grainLift(wa, grain) : wa));
     }
     if (s.pigment != 0) {
         if (act.a <= 0.0f) {
@@ -368,6 +375,7 @@ kernel void esq_commit_wet(texture2d<float, access::read> dstCopy [[texture(0)]]
                            texture2d<float, access::write> active [[texture(3)]],
                            texture2d<float, access::read> wetCol [[texture(4)]],
                            texture2d<float, access::read> cloneTex [[texture(5)]],
+                           texture2d<float, access::read> paper [[texture(6)]],
                            constant EsqCommitUniforms& u [[buffer(0)]],
                            uint2 gid [[thread_position_in_grid]]) {
     if (int(gid.x) >= u.size.x || int(gid.y) >= u.size.y) {
@@ -385,7 +393,7 @@ kernel void esq_commit_wet(texture2d<float, access::read> dstCopy [[texture(0)]]
         if (u.stroke.alphaLock != 0) {
             return;
         }
-        result = d * (1.0f - a);
+        result = d * (1.0f - (u.stroke.erase == 2 ? grainLift(a, paper.read(p & 255u).r) : a));
     } else if (u.useClone != 0) {
         float4 src = sampleCloneTex(cloneTex, u.hasCloneTex, u.canvasSize, u.tileableMode,
                                     float2(p) + 0.5f + u.cloneOffset);
@@ -652,6 +660,7 @@ kernel void esq_final_begin(texture2d<float, access::read> below [[texture(0)]],
                             texture2d<float, access::read> clipBase [[texture(4)]],
                             texture2d<float, access::write> dstOut [[texture(5)]],
                             texture2d<float, access::read> maskedLayer [[texture(6)]],
+                            texture2d<float, access::read> paper [[texture(7)]],
                             constant EsqFinalUniforms& u [[buffer(0)]],
                             uint2 gid [[thread_position_in_grid]]) {
     if (int(gid.x) >= u.size.x || int(gid.y) >= u.size.y) {
@@ -667,7 +676,8 @@ kernel void esq_final_begin(texture2d<float, access::read> below [[texture(0)]],
         return;
     }
     float4 col = (u.stage == 2) ? float4(0.0f) : below.read(p);
-    float4 act = applyWetToActive(active.read(p), wetAt(wet, sel, u.hasSel, p), u.stroke);
+    float4 act = applyWetToActive(active.read(p), wetAt(wet, sel, u.hasSel, p), u.stroke,
+                                 paper.read(p & 255u).r);
     if (u.maskTarget != 0) {
         act = maskedLayer.read(p) * act.r;
     }
@@ -890,7 +900,8 @@ fragment float4 esq_present_canvas_fs(CanvasVarying in [[stage_in]],
         if (u.hasSel != 0) {
             w *= sel.sample(kSelSampler, in.uv).r;
         }
-        float4 act = applyWetToActive(active.sample(canvasSampler, in.uv), w, u.stroke);
+        float4 act = applyWetToActive(active.sample(canvasSampler, in.uv), w, u.stroke,
+                                     paper.sample(kPaperSampler, (floor(canvasPos) + 0.5f) / 256.0f).r);
         if (u.maskTarget != 0) {
             act = maskedLayer.sample(canvasSampler, in.uv) * act.r;
         }

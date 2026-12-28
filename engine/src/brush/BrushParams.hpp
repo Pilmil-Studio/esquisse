@@ -119,6 +119,7 @@ struct BrushParams {
     float dualGrain = 0.0f;         // grain du papier dans la seconde pointe (0..1)
     float dualGrainScale = 1.0f;    // taille de ce grain (1 = celui de la feuille)
     float liftTaper = 0.0f;         // finition de pointe à la levée (0..1, 0 = aucune)
+    bool grainLift = false;         // gomme : à la fusion, les sommets du grain de la feuille partent d'abord
 };
 
 // Vrai si la couleur dépend d'autre chose que du tirage par tampon.

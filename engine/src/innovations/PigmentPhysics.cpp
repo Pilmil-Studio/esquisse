@@ -1,5 +1,7 @@
 #include "innovations/PigmentPhysics.hpp"
 
+#include "render_cpu/PixelMath.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -86,12 +88,7 @@ float ActivePaper::grainHeight(int x, int y, std::uint32_t seed, float scale) {
 }
 
 std::uint8_t ActivePaper::kneadedErase(std::uint8_t pixelAlpha, float grain, float pressure) {
-    float p = clamp01(pressure);
-    float g = clamp01(grain);
-    // Les sommets du grain (g élevé) sont allégés avant les creux.
-    float threshold = clamp01(1.0f - p * 1.15f);
-    float lift = (g >= threshold) ? clamp01((g - threshold + 0.15f) * (0.5f + p)) : (p * 0.2f * g);
-    float kept = static_cast<float>(pixelAlpha) * (1.0f - clamp01(lift));
+    const float kept = static_cast<float>(pixelAlpha) * (1.0f - pixel_math::grainLift(grain, pressure));
     return static_cast<std::uint8_t>(std::lround(std::max(0.0f, std::min(255.0f, kept))));
 }
 

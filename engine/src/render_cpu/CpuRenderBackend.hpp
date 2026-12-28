@@ -172,7 +172,7 @@ private:
     bool sampleLifted(double cx, double cy, std::uint8_t out[4]) const noexcept;
     std::vector<std::uint8_t>& compositeBuffer(Composite which) noexcept;
     // argb non nul : couleur du pixel à la place de celle du style (gigue de couleur).
-    void applyWetToPixel(std::uint8_t* rgba, std::uint16_t wetU16, const std::uint32_t* argb = nullptr) const noexcept;
+    void applyWetToPixel(std::uint8_t* rgba, int x, int y, std::uint16_t wetU16, const std::uint32_t* argb = nullptr) const noexcept;
     // Applique le trait en cours au pixel (x, y) : clonage, couleur de gigue ou couleur unie. Même calcul à la fusion et
     // à l'affichage, pour que rien ne change au lever.
     void applyStrokeToPixel(std::uint8_t* rgba, int x, int y, std::uint16_t wetU16) const noexcept;

@@ -1202,7 +1202,7 @@ EsqStroke MetalRenderBackendImpl::strokeUniforms() const noexcept {
     EsqStroke s{};
     s.color = simd_make_float4(color[0], color[1], color[2], 1.0f);
     s.opacity = std::clamp(style_.opacity, 0.0f, 1.0f);
-    s.erase = style_.erase ? 1 : 0;
+    s.erase = style_.erase ? (style_.grainLift ? 2 : 1) : 0;
     s.alphaLock = style_.alphaLock ? 1 : 0;
     s.pigment = style_.pigment ? 1 : 0;
     return s;
@@ -1677,6 +1677,7 @@ void MetalRenderBackendImpl::commitWet(const CanvasRect& r) {
                 [enc setTexture:(useJitter ? wetCol_ : dummy_) atIndex:4];
                 if (!pigment) {
                     [enc setTexture:((useClone && cloneTex_ != nil) ? cloneTex_ : dummy_) atIndex:5];
+                    [enc setTexture:paper_ atIndex:6];
                 }
                 [enc setBytes:&u length:sizeof(u) atIndex:0];
                 dispatch(enc, pigment ? commitPigmentPso_ : commitWetPso_, subW, subH);
@@ -2403,6 +2404,7 @@ void MetalRenderBackendImpl::dispatchFinalBegin(int stage, id<MTLTexture> out, c
     [enc setTexture:(clipBase_ != nil ? clipBase_ : dummy_) atIndex:4];
     [enc setTexture:out atIndex:5];
     [enc setTexture:(u.maskTarget != 0 ? maskedLayer_ : dummy_) atIndex:6];
+    [enc setTexture:paper_ atIndex:7];
     [enc setBytes:&u length:sizeof(u) atIndex:0];
     dispatch(enc, finalBeginPso_, t.w, t.h);
 }
