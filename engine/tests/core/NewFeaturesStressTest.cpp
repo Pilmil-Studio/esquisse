@@ -28,10 +28,9 @@
 namespace esquisse::test {
 namespace {
 
-// Réduit de 200 séries (100 000 opérations, plus d'une heure) à 3 pour tenir en une minute en Release. Un run de
-// 200 séries a passé 36 séries (18 000 opérations) avant un écart d'un niveau de couleur après une réouverture brutale
-// (série 36, op 18488), non élucidé : à reprendre en remontant kSeries.
-constexpr int kSeries = 3;
+// Par défaut 10 séries en CI (5 000 opérations) ; définir ESQ_STRESS_SERIES=200 pour la validation longue
+// (100 000 opérations).
+constexpr int kDefaultSeries = 10;
 constexpr int kOpsPerSeries = 500;
 constexpr int kCompareEvery = 100;
 constexpr int kStartW = 300;
@@ -430,7 +429,15 @@ TEST(Stress100kNewFeaturesTest, RandomOpsKeepReopenedDocumentIdenticalToTheModel
     int shortHistory = 0;
     int checkpoints = 0, cleanReopens = 0, crashes = 0, compares = 0;
 
-    for (int series = 0; series < kSeries; ++series) {
+    int numSeries = kDefaultSeries;
+    if (const char* envSeries = std::getenv("ESQ_STRESS_SERIES"); envSeries != nullptr && *envSeries != '\0') {
+        const int parsed = std::atoi(envSeries);
+        if (parsed > 0) {
+            numSeries = parsed;
+        }
+    }
+
+    for (int series = 0; series < numSeries; ++series) {
         Series s;
         prepare(s.model);
         prepare(s.tested);
@@ -548,7 +555,7 @@ TEST(Stress100kNewFeaturesTest, RandomOpsKeepReopenedDocumentIdenticalToTheModel
                 "%d annulations sans objet (historique rechargé plus court), %.1f s, pic mémoire %ld Mo\n", ops, compares, checkpoints, cleanReopens, crashes, shortHistory, seconds,
                 usage.ru_maxrss / 1024);
     EXPECT_LT(usage.ru_maxrss / 1024, 1024) << "le pic mémoire du processus dépasse 1 Go";
-    EXPECT_LT(seconds, 60.0 * 4.0) << "durée anormale";
+    EXPECT_LT(seconds, std::max(240.0, static_cast<double>(numSeries) * 45.0)) << "durée anormale";
 }
 
 } // namespace

@@ -79,6 +79,27 @@ void InputStage::resetNotch(float sx, float sy) noexcept {
     notchIc2Y_ = sy;
 }
 
+void InputStage::pushRawHistory(const RawSample& s, float cx, float cy, float pressure) noexcept {
+    if (rawHistCount_ > 0) {
+        const RawHistSample& prev = rawHist_[rawHistHead_];
+        if (std::fabs(s.tMs - prev.tMs) <= 1e-4 &&
+            std::hypot(s.sx - prev.sx, s.sy - prev.sy) <= 1e-4f) {
+            return;
+        }
+    }
+    rawHistHead_ = (rawHistHead_ + 1) % kRawHistCap;
+    rawHist_[rawHistHead_] = {s.sx, s.sy, cx, cy, s.tMs, pressure, s.tilt, s.orientation};
+    if (rawHistCount_ < kRawHistCap) {
+        ++rawHistCount_;
+    }
+}
+
+void InputStage::resetRawHistory(const RawSample& s, float cx, float cy, float pressure) noexcept {
+    rawHistHead_ = 0;
+    rawHistCount_ = 1;
+    rawHist_[0] = {s.sx, s.sy, cx, cy, s.tMs, pressure, s.tilt, s.orientation};
+}
+
 void InputStage::filterTremorNotch(float rawSx, float rawSy, double dtSec, float& outSx, float& outSy) noexcept {
     const float blend = std::clamp(profile_.tremorNotchBlend, 0.0f, 1.0f);
     if (blend <= 0.0f) {
@@ -87,7 +108,7 @@ void InputStage::filterTremorNotch(float rawSx, float rawSy, double dtSec, float
         return;
     }
     const double fs = std::clamp(1.0 / std::max(dtSec, 1e-4), 30.0, 500.0);
-    const float spdEst = std::hypot(filter_.smoothedDx(), filter_.smoothedDy());
+    const float spdEst = std::hypot(filter_.smoothedDx(), filter_.smoothedDy()) * speedScale();
     const float tSpd = std::clamp((spdEst - 300.0f) / 1200.0f, 0.0f, 1.0f);
     const double q = std::max(0.2, static_cast<double>(profile_.tremorNotchQMin + tSpd * (profile_.tremorNotchQMax - profile_.tremorNotchQMin)));
     const double f0 = std::min(static_cast<double>(profile_.tremorNotchFreqHz), 0.42 * fs);
@@ -249,6 +270,14 @@ void InputStage::emitPendingFirst(float rawSx, float rawSy, double tMs, std::vec
         pendingFirst_.pressure = p;
         lastSimPressure_ = p;
     }
+    if (axisState_ == AxisState::Deciding) {
+        held_[0] = pendingFirst_;
+        heldCount_ = 1;
+        return;
+    }
+    snapToGuides(pendingFirst_.x, pendingFirst_.y);
+    lastEmittedX_ = pendingFirst_.x;
+    lastEmittedY_ = pendingFirst_.y;
     out.push_back(pendingFirst_);
 }
 
@@ -259,8 +288,16 @@ void InputStage::flushPending(std::vector<StrokeSample>& out) {
             // Sans mouvement, la pression initiale (0,78) donnait un point plus gros qu'un début de trait.
             pendingFirst_.pressure = std::min(pendingFirst_.pressure, profile_.simStartPressureMax);
         }
+        axisState_ = AxisState::Free;
+        snapToGuides(pendingFirst_.x, pendingFirst_.y);
+        lastEmittedX_ = pendingFirst_.x;
+        lastEmittedY_ = pendingFirst_.y;
         out.push_back(pendingFirst_);
         return;
+    }
+    if (heldCount_ > 0) {
+        axisState_ = AxisState::Free;           // trait trop court pour avoir une direction
+        releaseHeld(out);
     }
 
     // Au lever, le trait rejoint le doigt (sauf si la corde tirée est active).
@@ -286,7 +323,7 @@ void InputStage::flushPending(std::vector<StrokeSample>& out) {
         for (const auto& w : stillWindow_) {
             maxDist = std::max(maxDist, std::hypot(w.sx - meanSx, w.sy - meanSy));
         }
-        const float stillR = std::max(2.0f, profile_.stillCatchUpRadiusDp * dpPerPx_);
+        const float stillR = std::max(1.0f, profile_.stillCatchUpRadiusDp * dpPerPx_);
         if (maxDist <= stillR) {
             targetSx = meanSx;
             targetSy = meanSy;
@@ -295,6 +332,7 @@ void InputStage::flushPending(std::vector<StrokeSample>& out) {
 
     float cx = 0.0f, cy = 0.0f;
     screenToCanvas(targetSx, targetSy, cx, cy);
+    snapToGuides(cx, cy);
     if (std::hypot(cx - lastEmittedX_, cy - lastEmittedY_) > 0.25f) {
         const float p = (prevRaw_.pressure >= 0.0f)
             ? applyStylusCurve(prevRaw_.pressure, profile_)
@@ -321,57 +359,111 @@ StrokeSample InputStage::makeSample(
     return out;
 }
 
-bool InputStage::tryEmitSample(const StrokeSample& sampleIn, std::vector<StrokeSample>& out) noexcept {
-    StrokeSample sample = sampleIn;
-    if (persp_.snap && persp_.vpCount > 0) {
-        if (perspState_ == PerspSnapState::Deciding) {
-            const float dx = sample.x - perspOriginX_;
-            const float dy = sample.y - perspOriginY_;
-            const float dist = std::hypot(dx, dy);
-            if (dist >= 12.0f) {
-                const float ux = dx / dist;
-                const float uy = dy / dist;
-                float bestDot = 0.0f;
-                float bestX = 1.0f, bestY = 0.0f;
-                auto checkDir = [&](float cx, float cy) {
-                    const float len = std::hypot(cx, cy);
-                    if (len <= 1e-4f) return;
-                    const float nx = cx / len;
-                    const float ny = cy / len;
-                    const float d = std::abs(ux * nx + uy * ny);
-                    if (d > bestDot) {
-                        bestDot = d;
-                        bestX = nx;
-                        bestY = ny;
-                    }
-                };
-                checkDir(1.0f, 0.0f);
-                checkDir(0.0f, 1.0f);
-                for (int i = 0; i < std::min(persp_.vpCount, 3); ++i) {
-                    checkDir(persp_.vpX[i] - perspOriginX_, persp_.vpY[i] - perspOriginY_);
-                }
-                constexpr float kCos20Deg = 0.9396926f;
-                if (bestDot >= kCos20Deg) {
-                    perspState_ = PerspSnapState::Locked;
-                    perspDirX_ = bestX;
-                    perspDirY_ = bestY;
-                } else {
-                    perspState_ = PerspSnapState::Free;
-                }
-            }
+bool InputStage::gridSnapActive() const noexcept {
+    if (!gridSnap_.enabled) {
+        return false;
+    }
+    switch (gridSnap_.gridType) {
+    case GridSnapType::Dots:
+    case GridSnapType::Squares:
+    case GridSnapType::Isometric:
+        return std::isfinite(gridSnap_.spacingPx) && gridSnap_.spacingPx > 0.0f;
+    case GridSnapType::Thirds:
+        return true;
+    case GridSnapType::None:
+        break;
+    }
+    return false;
+}
+
+void InputStage::decideAxis(float cx, float cy) noexcept {
+    constexpr float kPerspectiveObservePx = 12.0f;
+    constexpr float kGridObservePx = 4.0f;
+    constexpr float kCos20Deg = 0.9396926f;     // au-delà de 20° d'écart, le trait reste libre
+    constexpr float kCos30Deg = 0.8660254f;
+
+    const float dx = cx - axisOriginX_;
+    const float dy = cy - axisOriginY_;
+    const float dist = std::hypot(dx, dy);
+    // Grille : 4 px de toile, et jamais moins de 4 px d'écran (toile dézoomée), où l'angle ne serait que du bruit.
+    const float canvasPerScreen = std::hypot(view_[0], view_[3]);
+    const float observe = axisSource_ == AxisSource::Perspective
+        ? kPerspectiveObservePx
+        : kGridObservePx * std::max(1.0f, canvasPerScreen);
+    if (dist < observe) {
+        return;
+    }
+
+    float bestDot = 0.0f;
+    const auto checkDir = [&](float ax, float ay) {
+        const float len = std::hypot(ax, ay);
+        if (len <= 1e-4f) {
+            return;
         }
-        if (perspState_ == PerspSnapState::Locked) {
-            const float proj = (sample.x - perspOriginX_) * perspDirX_ + (sample.y - perspOriginY_) * perspDirY_;
-            sample.x = perspOriginX_ + proj * perspDirX_;
-            sample.y = perspOriginY_ + proj * perspDirY_;
+        const float d = std::abs(dx * ax + dy * ay) / (dist * len);
+        if (d > bestDot) {
+            bestDot = d;
+            axisDirX_ = ax / len;
+            axisDirY_ = ay / len;
+        }
+    };
+    checkDir(0.0f, 1.0f);
+    if (axisSource_ == AxisSource::Grid && gridSnap_.gridType == GridSnapType::Isometric) {
+        checkDir(kCos30Deg, 0.5f);
+        checkDir(kCos30Deg, -0.5f);
+    } else {
+        checkDir(1.0f, 0.0f);
+    }
+    if (axisSource_ == AxisSource::Perspective) {
+        for (int i = 0; i < std::min(persp_.vpCount, 3); ++i) {
+            checkDir(persp_.vpX[i] - axisOriginX_, persp_.vpY[i] - axisOriginY_);
         }
     }
-    if (shapeGuide_.snap && shapeGuide_.type != 0) {
-        const float rad = shapeGuide_.angleDeg * 3.14159265358979323846f / 180.0f;
+    axisState_ = bestDot >= kCos20Deg ? AxisState::Locked : AxisState::Free;
+    if (axisState_ == AxisState::Locked && axisSource_ == AxisSource::Grid) {
+        alignOriginToGrid();
+    }
+}
+
+void InputStage::alignOriginToGrid() noexcept {
+    // Cote de l'origine sur la normale à l'axe : les lignes de la grille y sont les multiples du pas.
+    const float nx = -axisDirY_;
+    const float ny = axisDirX_;
+    const float offset = nx * axisOriginX_ + ny * axisOriginY_;
+    float target = offset;
+    if (gridSnap_.gridType == GridSnapType::Thirds) {
+        // Lignes très espacées : on ne rejoint un tiers que si le trait part à côté.
+        constexpr float kThirdsCatchPx = 24.0f;
+        const float size = std::abs(nx) > 0.5f ? gridSnap_.canvasW : gridSnap_.canvasH;
+        const float sign = (nx + ny) < 0.0f ? -1.0f : 1.0f;
+        float best = kThirdsCatchPx;
+        for (int k = 1; k <= 2 && size > 0.0f; ++k) {
+            const float line = sign * size * static_cast<float>(k) / 3.0f;
+            if (std::abs(line - offset) <= best) {
+                best = std::abs(line - offset);
+                target = line;
+            }
+        }
+    } else {
+        const float spacing = std::max(1.0f, gridSnap_.spacingPx);   // même plancher que l'affichage
+        target = std::round(offset / spacing) * spacing;
+    }
+    axisOriginX_ += nx * (target - offset);
+    axisOriginY_ += ny * (target - offset);
+}
+
+void InputStage::snapToGuides(float& cx, float& cy) const noexcept {
+    if (axisState_ == AxisState::Locked) {
+        const float proj = (cx - axisOriginX_) * axisDirX_ + (cy - axisOriginY_) * axisDirY_;
+        cx = axisOriginX_ + proj * axisDirX_;
+        cy = axisOriginY_ + proj * axisDirY_;
+    }
+    if (shapeSnapActive()) {
+        const float rad = shapeGuide_.angleDeg * kPi / 180.0f;
         const float cs = std::cos(rad);
         const float sn = std::sin(rad);
-        const float dx = sample.x - shapeGuide_.cx;
-        const float dy = sample.y - shapeGuide_.cy;
+        const float dx = cx - shapeGuide_.cx;
+        const float dy = cy - shapeGuide_.cy;
         const float lx = cs * dx + sn * dy;
         const float ly = -sn * dx + cs * dy;
         float sx = lx;
@@ -383,9 +475,29 @@ bool InputStage::tryEmitSample(const StrokeSample& sampleIn, std::vector<StrokeS
             sx = shapeGuide_.rx * std::cos(ang);
             sy = shapeGuide_.ry * std::sin(ang);
         }
-        sample.x = shapeGuide_.cx + cs * sx - sn * sy;
-        sample.y = shapeGuide_.cy + sn * sx + cs * sy;
+        cx = shapeGuide_.cx + cs * sx - sn * sy;
+        cy = shapeGuide_.cy + sn * sx + cs * sy;
     }
+}
+
+void InputStage::releaseHeld(std::vector<StrokeSample>& out) noexcept {
+    const int count = heldCount_;
+    heldCount_ = 0;
+    for (int i = 0; i < count; ++i) {
+        StrokeSample s = held_[i];
+        snapToGuides(s.x, s.y);
+        if (i > 0 && std::hypot(s.x - lastEmittedX_, s.y - lastEmittedY_) < profile_.minCanvasStepPx) {
+            continue;
+        }
+        lastEmittedX_ = s.x;
+        lastEmittedY_ = s.y;
+        out.push_back(s);
+    }
+}
+
+bool InputStage::tryEmitSample(const StrokeSample& sampleIn, std::vector<StrokeSample>& out) noexcept {
+    StrokeSample sample = sampleIn;
+    snapToGuides(sample.x, sample.y);
     if (hasLastEmitted_) {
         const float dx = sample.x - lastEmittedX_;
         const float dy = sample.y - lastEmittedY_;
@@ -396,6 +508,17 @@ bool InputStage::tryEmitSample(const StrokeSample& sampleIn, std::vector<StrokeS
     hasLastEmitted_ = true;
     lastEmittedX_ = sample.x;
     lastEmittedY_ = sample.y;
+    if (axisState_ == AxisState::Deciding) {
+        held_[heldCount_++] = sampleIn;
+        decideAxis(sampleIn.x, sampleIn.y);
+        if (axisState_ == AxisState::Deciding && heldCount_ == kHeldCap) {
+            axisState_ = AxisState::Free;
+        }
+        if (axisState_ != AxisState::Deciding) {
+            releaseHeld(out);
+        }
+        return true;
+    }
     out.push_back(sample);
     return true;
 }
@@ -416,11 +539,14 @@ void InputStage::begin(const RawSample& s, const InputProfile& p, const float vi
         view_[3] = 0.0f; view_[4] = 1.0f; view_[5] = 0.0f;
         view_[6] = 0.0f; view_[7] = 0.0f; view_[8] = 1.0f;
     }
-    perspState_ = PerspSnapState::Deciding;
-    screenToCanvas(s.sx, s.sy, perspOriginX_, perspOriginY_);
+    axisSource_ = perspectiveSnapActive() ? AxisSource::Perspective
+        : (!shapeSnapActive() && gridSnapActive()) ? AxisSource::Grid : AxisSource::None;
+    axisState_ = axisSource_ == AxisSource::None ? AxisState::Free : AxisState::Deciding;
+    heldCount_ = 0;
+    screenToCanvas(s.sx, s.sy, axisOriginX_, axisOriginY_);
     dpPerPx_ = (dpPerPx > 1e-4f) ? dpPerPx : 1.5f;
 
-    filter_.setParams(profile_.minCutoffHz, profile_.beta, profile_.dCutoffHz);
+    filter_.setParams(profile_.minCutoffHz, profile_.beta, profile_.dCutoffHz, speedScale());
     prevRawSegLenPx_ = 0.0f;
     derivativeSeeded_ = false;
     filter_.reset();
@@ -473,6 +599,7 @@ void InputStage::begin(const RawSample& s, const InputProfile& p, const float vi
     prevRawPressure_ = effP;
     prevRawCanvasX_ = cx;
     prevRawCanvasY_ = cy;
+    resetRawHistory(s, cx, cy, effP);
 }
 
 InputStage InputStage::cloneForPreview() const noexcept {
@@ -518,6 +645,11 @@ InputStage InputStage::cloneForPreview() const noexcept {
     for (int i = 0; i < kArcWindowCap; ++i) {
         copy.arcWindow_[i] = arcWindow_[i];
     }
+    copy.rawHistHead_ = rawHistHead_;
+    copy.rawHistCount_ = rawHistCount_;
+    for (int i = 0; i < kRawHistCap; ++i) {
+        copy.rawHist_[i] = rawHist_[i];
+    }
     copy.caughtUpInHold_ = caughtUpInHold_;
     copy.holdAnchorSx_ = holdAnchorSx_;
     copy.holdAnchorSy_ = holdAnchorSy_;
@@ -533,6 +665,17 @@ InputStage InputStage::cloneForPreview() const noexcept {
     copy.hasTouchMajorRange_ = hasTouchMajorRange_;
     copy.touchMajorMin_ = touchMajorMin_;
     copy.touchMajorMax_ = touchMajorMax_;
+    copy.persp_ = persp_;
+    copy.shapeGuide_ = shapeGuide_;
+    copy.gridSnap_ = gridSnap_;
+    copy.axisSource_ = axisSource_;
+    copy.axisState_ = axisState_;
+    copy.axisOriginX_ = axisOriginX_;
+    copy.axisOriginY_ = axisOriginY_;
+    copy.axisDirX_ = axisDirX_;
+    copy.axisDirY_ = axisDirY_;
+    copy.heldCount_ = heldCount_;
+    std::copy_n(held_, heldCount_, copy.held_);
     return copy;
 }
 
@@ -541,9 +684,88 @@ void InputStage::preview(const RawSample* samples, int n, std::vector<StrokeSamp
     if (!active_ || samples == nullptr || n <= 0) {
         return;
     }
+    // Avec un guide aimanté, l'aperçu doit donner exactement les points que le trait réel posera.
+    if (profile_.stringPullDp > 0.0f || perspectiveSnapActive() || shapeSnapActive() || gridSnapActive()) {
+        InputStage tmp = cloneForPreview();
+        for (int i = 0; i < n; ++i) {
+            tmp.addStep(samples[i], false, out);
+        }
+        return;
+    }
+
+    // Pont d'aperçu direct sans retard de phase du filtre 1€ : cohérent avec la queue vive à avance nulle
+    // (même recul de zone morte), sans muter l'état réel ni le journal.
     InputStage tmp = cloneForPreview();
+    const float dead = std::max(0.0f, tmp.profile_.stillRadiusDp) * tmp.dpPerPx_;
+    const float stillR = std::max(1.0f, tmp.profile_.stillCatchUpRadiusDp * tmp.dpPerPx_);
+    const float holdExitR = std::max(stillR * 1.35f, 5.0f * tmp.dpPerPx_);
+    bool emittedAny = false;
+    float prevPredSx = 0.0f;
+    float prevPredSy = 0.0f;
+
     for (int i = 0; i < n; ++i) {
-        tmp.addStep(samples[i], false, out);
+        const RawSample& s = samples[i];
+        if (tmp.caughtUpInHold_) {
+            if (std::hypot(s.sx - tmp.holdAnchorSx_, s.sy - tmp.holdAnchorSy_) <= holdExitR) {
+                continue;
+            }
+            tmp.caughtUpInHold_ = false;
+        }
+
+        float targetSx = s.sx;
+        float targetSy = s.sy;
+        if (!emittedAny) {
+            const float d = std::hypot(s.sx - tmp.lastEmittedSx_, s.sy - tmp.lastEmittedSy_);
+            if (d <= dead || d <= 1e-4f) {
+                prevPredSx = s.sx;
+                prevPredSy = s.sy;
+                continue;
+            }
+            const float r = (d - dead) / d;
+            targetSx = tmp.lastEmittedSx_ + (s.sx - tmp.lastEmittedSx_) * r;
+            targetSy = tmp.lastEmittedSy_ + (s.sy - tmp.lastEmittedSy_) * r;
+        } else {
+            const float dx = s.sx - prevPredSx;
+            const float dy = s.sy - prevPredSy;
+            const float seg = std::hypot(dx, dy);
+            if (seg <= 1e-4f) {
+                continue;
+            }
+            const float candSx = s.sx - dead * (dx / seg);
+            const float candSy = s.sy - dead * (dy / seg);
+            if ((candSx - tmp.lastEmittedSx_) * dx + (candSy - tmp.lastEmittedSy_) * dy > 0.0f) {
+                targetSx = candSx;
+                targetSy = candSy;
+            } else {
+                targetSx = tmp.lastEmittedSx_ + dx;
+                targetSy = tmp.lastEmittedSy_ + dy;
+            }
+        }
+        prevPredSx = s.sx;
+        prevPredSy = s.sy;
+
+        float cx = 0.0f;
+        float cy = 0.0f;
+        tmp.screenToCanvas(targetSx, targetSy, cx, cy);
+        const float stepDx = cx - tmp.lastEmittedX_;
+        const float stepDy = cy - tmp.lastEmittedY_;
+        if (tmp.hasLastEmitted_ &&
+            stepDx * stepDx + stepDy * stepDy < tmp.profile_.minCanvasStepPx * tmp.profile_.minCanvasStepPx) {
+            continue;
+        }
+
+        const double tMs = std::max(s.tMs, tmp.lastEmittedTimeMs_ + 1.0);
+        const double pTimeMs = std::max(tMs, tmp.lastPressureTimeMs_ + static_cast<double>(tmp.profile_.simMinDtMs));
+        const float distDp = std::hypot(targetSx - tmp.lastEmittedSx_, targetSy - tmp.lastEmittedSy_) / tmp.dpPerPx_;
+        tmp.emitPendingFirst(s.sx, s.sy, tMs, out);
+        const float effP = tmp.computeEffectivePressure(targetSx, targetSy, distDp, false, pTimeMs, s.pressure, s.touchMajor);
+        const StrokeSample emitted = tmp.makeSample(cx, cy, tMs, effP, s.tilt, s.orientation);
+        if (tmp.tryEmitSample(emitted, out)) {
+            emittedAny = true;
+            tmp.lastEmittedSx_ = targetSx;
+            tmp.lastEmittedSy_ = targetSy;
+            tmp.lastEmittedTimeMs_ = tMs;
+        }
     }
 }
 
@@ -575,7 +797,8 @@ void InputStage::addStep(const RawSample& s, bool allowHoldCatchUp, std::vector<
         updateStillWindow(s);
     }
 
-    const float stillR = std::max(2.0f, profile_.stillCatchUpRadiusDp * dpPerPx_);
+    const float sc = speedScale();
+    const float stillR = std::max(1.0f, profile_.stillCatchUpRadiusDp * dpPerPx_);
     if (!caughtUpInHold_ && std::hypot(s.sx - rawStillAnchorSx_, s.sy - rawStillAnchorSy_) > stillR) {
         rawStillAnchorSx_ = s.sx;
         rawStillAnchorSy_ = s.sy;
@@ -591,7 +814,7 @@ void InputStage::addStep(const RawSample& s, bool allowHoldCatchUp, std::vector<
     // Rattrapage d'immobilité (après que le trait a démarré) : après ~85-95 ms dans le rayon de tremblement,
     // on émet un unique point vers la moyenne lissée du doigt (pas le point brut) sans attendre la sortie
     // de la zone morte, puis on ignore les oscillations suivantes tant que le doigt reste immobile.
-    if (allowHoldCatchUp && !hasPendingFirst_ && hasLastEmitted_) {
+    if (allowHoldCatchUp && !hasPendingFirst() && hasLastEmitted_) {
         if (caughtUpInHold_) {
             const float holdExitR = std::max(stillR * 1.35f, 5.0f * dpPerPx_);
             if (std::hypot(s.sx - holdAnchorSx_, s.sy - holdAnchorSy_) <= holdExitR) {
@@ -600,6 +823,7 @@ void InputStage::addStep(const RawSample& s, bool allowHoldCatchUp, std::vector<
                 prevRaw_ = s;
                 prevRawCanvasX_ = rawCx;
                 prevRawCanvasY_ = rawCy;
+                pushRawHistory(s, rawCx, rawCy, prevRawPressure_);
                 return;
             }
             caughtUpInHold_ = false;
@@ -615,6 +839,7 @@ void InputStage::addStep(const RawSample& s, bool allowHoldCatchUp, std::vector<
             arcCount_ = 1;
             arcTotal_ = 0.0f;
             arcWindow_[0] = {holdAnchorSx_, holdAnchorSy_, 0.0f};
+            rawHistCount_ = 0;
         } else {
             // Vérifie si le doigt est resté dans un rayon fixe (anchor) et faible dispersion sur la fenêtre.
             bool windowStill = false;
@@ -649,7 +874,7 @@ void InputStage::addStep(const RawSample& s, bool allowHoldCatchUp, std::vector<
                 const float driftSpeedHalfToHalf = (spanSec > 1e-4) ? (driftDist / static_cast<float>(spanSec)) : 0.0f;
                 windowStill = (maxDist <= stillR) &&
                               (std::hypot(s.sx - meanSx, s.sy - meanSy) <= stillR) &&
-                              (driftSpeedHalfToHalf <= profile_.stillMaxDriftPxPerSec);
+                              (driftSpeedHalfToHalf * sc <= profile_.stillMaxDriftPxPerSec);
             }
 
             if (windowStill) {
@@ -663,6 +888,7 @@ void InputStage::addStep(const RawSample& s, bool allowHoldCatchUp, std::vector<
                 arcCount_ = 1;
                 arcTotal_ = 0.0f;
                 arcWindow_[0] = {meanSx, meanSy, 0.0f};
+                resetRawHistory(s, rawCx, rawCy, prevRawPressure_);
 
                 float targetSx = meanSx;
                 float targetSy = meanSy;
@@ -682,6 +908,7 @@ void InputStage::addStep(const RawSample& s, bool allowHoldCatchUp, std::vector<
 
                 float catchCx = 0.0f, catchCy = 0.0f;
                 screenToCanvas(targetSx, targetSy, catchCx, catchCy);
+                snapToGuides(catchCx, catchCy);
                 if (std::hypot(catchCx - lastEmittedX_, catchCy - lastEmittedY_) > 0.25f) {
                     const float p = (s.pressure >= 0.0f)
                         ? applyStylusCurve(s.pressure, profile_)
@@ -728,21 +955,121 @@ void InputStage::addStep(const RawSample& s, bool allowHoldCatchUp, std::vector<
 
     const float prevDx = filter_.smoothedDx();
     const float prevDy = filter_.smoothedDy();
-    const float prevSpeedSq = prevDx * prevDx + prevDy * prevDy;
+    const float prevSpeedSq = (prevDx * prevDx + prevDy * prevDy) * sc * sc;
+    const float scaledRawSpeedSq = rawSpeedSq * sc * sc;
 
     const float minPrevSq = profile_.cornerMinPrevSpeedPxPerSec * profile_.cornerMinPrevSpeedPxPerSec;
     const float minCurSq = profile_.cornerMinCurSpeedPxPerSec * profile_.cornerMinCurSpeedPxPerSec;
     const float microStopSq = profile_.microStopSpeedPxPerSec * profile_.microStopSpeedPxPerSec;
 
     bool cornerDetected = false;
+    RawHistSample cornerVertex{};
+    float cornerInX = 0.0f;
+    float cornerInY = 0.0f;
+    float cornerOutVx = rawDx;
+    float cornerOutVy = rawDy;
     const float minSegPx = std::max(0.0f, profile_.cornerMinSegmentDp) * dpPerPx_;
-    if (prevSpeedSq > minPrevSq && rawSpeedSq > minCurSq &&
-        curSegLenPx >= minSegPx && prevRawSegLenPx_ >= minSegPx) {
+    if (prevSpeedSq > minPrevSq && rawHistCount_ >= 2 && minSegPx > 0.0f) {
+        int mBack = -1;
+        RawHistSample mPt{};
+        float px = s.sx;
+        float py = s.sy;
+        float arcOut = 0.0f;
+        for (int back = 0; back < rawHistCount_; ++back) {
+            const int idx = (rawHistHead_ - back + kRawHistCap) % kRawHistCap;
+            const RawHistSample& pt = rawHist_[idx];
+            arcOut += std::hypot(px - pt.sx, py - pt.sy);
+            px = pt.sx;
+            py = pt.sy;
+            const double dtOut = (s.tMs - pt.tMs) * 0.001;
+            if (dtOut > 0.14) {
+                break;
+            }
+            const float distOut = std::hypot(s.sx - pt.sx, s.sy - pt.sy);
+            if (distOut >= minSegPx) {
+                if (dtOut > 1e-4 && arcOut <= 1.50f * distOut &&
+                    (distOut / static_cast<float>(dtOut)) * sc >= profile_.cornerMinCurSpeedPxPerSec) {
+                    mBack = back;
+                    mPt = pt;
+                }
+                break;
+            }
+        }
+        if (mBack >= 0) {
+            int aBack = -1;
+            RawHistSample aPt{};
+            float axPrev = mPt.sx;
+            float ayPrev = mPt.sy;
+            float arcIn = 0.0f;
+            for (int back = mBack + 1; back < rawHistCount_; ++back) {
+                const int idx = (rawHistHead_ - back + kRawHistCap) % kRawHistCap;
+                const RawHistSample& pt = rawHist_[idx];
+                arcIn += std::hypot(axPrev - pt.sx, ayPrev - pt.sy);
+                axPrev = pt.sx;
+                ayPrev = pt.sy;
+                const double dtIn = (mPt.tMs - pt.tMs) * 0.001;
+                if (dtIn > 0.14) {
+                    break;
+                }
+                const float distIn = std::hypot(mPt.sx - pt.sx, mPt.sy - pt.sy);
+                if (distIn >= minSegPx) {
+                    if (dtIn > 1e-4 && arcIn <= 1.50f * distIn &&
+                        (distIn / static_cast<float>(dtIn)) * sc >= profile_.cornerMinPrevSpeedPxPerSec) {
+                        aBack = back;
+                        aPt = pt;
+                    }
+                    break;
+                }
+            }
+            if (aBack >= 0) {
+                const float vInX = mPt.sx - aPt.sx;
+                const float vInY = mPt.sy - aPt.sy;
+                const float vOutX = s.sx - mPt.sx;
+                const float vOutY = s.sy - mPt.sy;
+                const float dIn = std::hypot(vInX, vInY);
+                const float dOut = std::hypot(vOutX, vOutY);
+                const float dot = (vInX * vOutX + vInY * vOutY) / std::max(1e-6f, dIn * dOut);
+                const float cosThreshold = std::cos(profile_.cornerAngleDeg * kPi / 180.0f);
+                if (dot < cosThreshold) {
+                    cornerDetected = true;
+                    cornerVertex = mPt;
+                    // Raffiner le sommet exact : point de la fenêtre [A..s] le plus éloigné de la corde A → s.
+                    const float chordX = s.sx - aPt.sx;
+                    const float chordY = s.sy - aPt.sy;
+                    const float chordLen = std::hypot(chordX, chordY);
+                    if (chordLen > 1e-4f) {
+                        float bestDist = -1.0f;
+                        for (int back = 0; back < aBack; ++back) {
+                            const int idx = (rawHistHead_ - back + kRawHistCap) % kRawHistCap;
+                            const RawHistSample& cand = rawHist_[idx];
+                            const float perp = std::fabs((cand.sx - aPt.sx) * chordY - (cand.sy - aPt.sy) * chordX);
+                            if (perp > bestDist) {
+                                bestDist = perp;
+                                cornerVertex = cand;
+                            }
+                        }
+                    }
+                    cornerInX = cornerVertex.sx - aPt.sx;
+                    cornerInY = cornerVertex.sy - aPt.sy;
+                    const double vDtOut = (s.tMs - cornerVertex.tMs) * 0.001;
+                    if (vDtOut > 1e-4) {
+                        cornerOutVx = (s.sx - cornerVertex.sx) / static_cast<float>(vDtOut);
+                        cornerOutVy = (s.sy - cornerVertex.sy) / static_cast<float>(vDtOut);
+                    }
+                }
+            }
+        }
+    } else if (prevSpeedSq > minPrevSq && scaledRawSpeedSq > minCurSq &&
+               curSegLenPx >= minSegPx && prevRawSegLenPx_ >= minSegPx) {
         const float dot = (prevDx * rawDx + prevDy * rawDy) /
-                          (std::sqrt(prevSpeedSq) * std::sqrt(rawSpeedSq));
+                          std::max(1e-6f, std::hypot(prevDx, prevDy) * std::hypot(rawDx, rawDy));
         const float cosThreshold = std::cos(profile_.cornerAngleDeg * kPi / 180.0f);
         if (dot < cosThreshold) {
             cornerDetected = true;
+            cornerVertex = {prevRaw_.sx, prevRaw_.sy, prevRawCanvasX_, prevRawCanvasY_,
+                            prevRaw_.tMs, prevRawPressure_, prevRaw_.tilt, prevRaw_.orientation};
+            cornerInX = prevDx;
+            cornerInY = prevDy;
         }
     }
 
@@ -750,28 +1077,33 @@ void InputStage::addStep(const RawSample& s, bool allowHoldCatchUp, std::vector<
     float fy = s.sy;
     if (cornerDetected) {
         if (!useStringPull) {
-            // Émettre le sommet brut précédent si distinct, puis recaler le filtre sur le point courant.
-            const StrokeSample vertexSample = makeSample(
-                prevRawCanvasX_, prevRawCanvasY_, prevRaw_.tMs,
-                prevRawPressure_, prevRaw_.tilt, prevRaw_.orientation);
-            emitPendingFirst(prevRaw_.sx, prevRaw_.sy, prevRaw_.tMs, out);
-            if (tryEmitSample(vertexSample, out)) {
-                lastEmittedSx_ = prevRaw_.sx;
-                lastEmittedSy_ = prevRaw_.sy;
-                lastEmittedTimeMs_ = std::max(lastEmittedTimeMs_, prevRaw_.tMs);
-                prevPressureScreenX_ = prevRaw_.sx;
-                prevPressureScreenY_ = prevRaw_.sy;
-                lastPressureTimeMs_ = prevRaw_.tMs;
+            // Émettre le sommet brut précédent s'il est en avant du dernier point émis (aucun retour arrière).
+            if ((cornerVertex.sx - lastEmittedSx_) * cornerInX +
+                (cornerVertex.sy - lastEmittedSy_) * cornerInY >= 0.0f) {
+                const double vertexTimeMs = std::max(cornerVertex.tMs, lastEmittedTimeMs_);
+                const StrokeSample vertexSample = makeSample(
+                    cornerVertex.cx, cornerVertex.cy, vertexTimeMs,
+                    cornerVertex.pressure, cornerVertex.tilt, cornerVertex.orientation);
+                emitPendingFirst(cornerVertex.sx, cornerVertex.sy, vertexTimeMs, out);
+                if (tryEmitSample(vertexSample, out)) {
+                    lastEmittedSx_ = cornerVertex.sx;
+                    lastEmittedSy_ = cornerVertex.sy;
+                    lastEmittedTimeMs_ = std::max(lastEmittedTimeMs_, vertexTimeMs);
+                    prevPressureScreenX_ = cornerVertex.sx;
+                    prevPressureScreenY_ = cornerVertex.sy;
+                    lastPressureTimeMs_ = vertexTimeMs;
+                }
             }
         }
-        // Après un sommet, le filtre repart à la vitesse réelle du doigt (et non de zéro, ce qui recréait le retard).
-        filter_.resetTo(s.sx, s.sy, rawDx, rawDy, s.tMs);
+        // Après un sommet, le filtre repart à la vitesse réelle sortante du doigt.
+        filter_.resetTo(s.sx, s.sy, cornerOutVx, cornerOutVy, s.tMs);
         resetNotch(s.sx, s.sy);
         arcHead_ = 0;
         arcCount_ = 1;
         arcTotal_ = 0.0f;
         arcWindow_[0] = {s.sx, s.sy, 0.0f};
-    } else if (rawDtSec * 1000.0 >= profile_.microStopMinGapMs && rawSpeedSq < microStopSq) {
+        rawHistCount_ = 0;
+    } else if (rawDtSec * 1000.0 >= profile_.microStopMinGapMs && scaledRawSpeedSq < microStopSq) {
         // Micro-arrêt : recaler l'état du filtre sur le point brut pour supprimer le retard accumulé.
         filter_.resetTo(s.sx, s.sy, 0.0f, 0.0f, s.tMs);
         resetNotch(s.sx, s.sy);
@@ -779,6 +1111,7 @@ void InputStage::addStep(const RawSample& s, bool allowHoldCatchUp, std::vector<
         arcCount_ = 1;
         arcTotal_ = 0.0f;
         arcWindow_[0] = {s.sx, s.sy, 0.0f};
+        rawHistCount_ = 0;
     } else {
         float notchSx = s.sx;
         float notchSy = s.sy;
@@ -827,6 +1160,7 @@ void InputStage::addStep(const RawSample& s, bool allowHoldCatchUp, std::vector<
         prevRaw_ = s;
         prevRawCanvasX_ = rawCx;
         prevRawCanvasY_ = rawCy;
+        pushRawHistory(s, rawCx, rawCy, prevRawPressure_);
         return;
     }
 
@@ -849,12 +1183,15 @@ void InputStage::addStep(const RawSample& s, bool allowHoldCatchUp, std::vector<
     prevRawPressure_ = effP;
     prevRawCanvasX_ = rawCx;
     prevRawCanvasY_ = rawCy;
+    pushRawHistory(s, rawCx, rawCy, effP);
 }
 
 void InputStage::end() {
     active_ = false;
     hasPendingFirst_ = false;
     hasLastEmitted_ = false;
+    heldCount_ = 0;
+    axisState_ = AxisState::Free;
     pullSx_ = 0.0f;
     pullSy_ = 0.0f;
     lastEmittedTimeMs_ = 0.0;
@@ -868,6 +1205,8 @@ void InputStage::end() {
     arcHead_ = 0;
     arcCount_ = 0;
     arcTotal_ = 0.0f;
+    rawHistHead_ = 0;
+    rawHistCount_ = 0;
     filter_.reset();
 }
 
@@ -877,7 +1216,12 @@ void InputStage::filterArcLength(float sx, float sy, float& outSx, float& outSy)
         outSy = sy;
         return;
     }
-    const float windowPx = profile_.arcSmoothDp * dpPerPx_;
+    // Réduction progressive de la fenêtre à haute vitesse (hachures, boucles rapides) pour éviter la lourdeur.
+    const float filterSpeedDpPerSec = std::hypot(filter_.smoothedDx(), filter_.smoothedDy()) / dpPerPx_;
+    const float u = std::clamp((filterSpeedDpPerSec - 100.0f) / 280.0f, 0.0f, 1.0f);
+    const float smooth = u * u * (3.0f - 2.0f * u);
+    const float effectiveArcDp = profile_.arcSmoothDp * (1.0f - 0.85f * smooth);
+    const float windowPx = effectiveArcDp * dpPerPx_;
     if (windowPx <= 1e-4f) {
         outSx = sx;
         outSy = sy;
@@ -901,21 +1245,45 @@ void InputStage::filterArcLength(float sx, float sy, float& outSx, float& outSy)
         arcWindow_[0] = {sx, sy, 0.0f};
     }
 
+    if (arcCount_ <= 1) {
+        outSx = sx;
+        outSy = sy;
+        return;
+    }
+
+    // Intégration par longueur de segment (point milieu) : invariante face à la cadence 60/120/240 Hz.
     double sumW = 0.0;
     double sumX = 0.0;
     double sumY = 0.0;
-    for (int back = 0; back < arcCount_; ++back) {
-        const int idx = (arcHead_ - back + kArcWindowCap) % kArcWindowCap;
-        const ArcSample& pt = arcWindow_[idx];
-        const float dist = arcTotal_ - pt.arc;
-        if (dist > windowPx) {
+    for (int back = 0; back + 1 < arcCount_; ++back) {
+        const int idxA = (arcHead_ - back + kArcWindowCap) % kArcWindowCap;
+        const int idxB = (arcHead_ - (back + 1) + kArcWindowCap) % kArcWindowCap;
+        const ArcSample& a = arcWindow_[idxA];
+        const ArcSample& b = arcWindow_[idxB];
+        const float distA = arcTotal_ - a.arc;
+        if (distA >= windowPx) {
             break;
         }
-        // Pondération décroissante triangulaire : max au point courant, nul au bord de la fenêtre.
-        const double w = 1.0 - static_cast<double>(dist / windowPx);
-        sumW += w;
-        sumX += w * static_cast<double>(pt.sx);
-        sumY += w * static_cast<double>(pt.sy);
+        const float segLen = a.arc - b.arc;
+        if (segLen <= 1e-5f) {
+            continue;
+        }
+        const float distB = arcTotal_ - b.arc;
+        float tClip = 1.0f;
+        if (distB > windowPx) {
+            tClip = std::clamp((windowPx - distA) / (distB - distA), 0.0f, 1.0f);
+        }
+        const float effLen = segLen * tClip;
+        const float endX = a.sx + (b.sx - a.sx) * tClip;
+        const float endY = a.sy + (b.sy - a.sy) * tClip;
+        const float midDist = distA + 0.5f * effLen;
+        const double q = 1.0 - static_cast<double>(midDist / windowPx);
+        const double w = static_cast<double>(effLen) * q * q;
+        if (w > 0.0) {
+            sumW += w;
+            sumX += w * 0.5 * static_cast<double>(a.sx + endX);
+            sumY += w * 0.5 * static_cast<double>(a.sy + endY);
+        }
     }
     if (sumW > 1e-6) {
         outSx = static_cast<float>(sumX / sumW);

@@ -15,6 +15,7 @@ struct PsdLayerImport {
     int bottom = 0;
     float opacity = 1.0f;
     bool visible = true;
+    bool clip = false;  ///< Écrêté sur le calque du dessous (« clipping mask »).
     FileBlendMode blendMode = FileBlendMode::Normal;
 };
 
@@ -61,7 +62,8 @@ public:
 };
 
 /// Importe un fichier PSD en flux (8 bits RGB/RGBA uniquement).
-/// - Calques raster bruts ou RLE (PackBits), opacité, visibilité, modes de fusion.
+/// - Calques raster bruts ou RLE (PackBits), opacité, visibilité, écrêtage, modes de fusion.
+/// - Écrêtage d'un groupe entier ignoré avec avertissement (sans équivalent dans Esquisse).
 /// - Groupes (`lsct`, imbriqués, mode `pass`) et masques utilisateur 8 bits (canal -2) de calques et
 ///   de groupes, selon ce qu'accepte le récepteur. Masque vectoriel (-3) ignoré avec avertissement.
 /// - 16/32 bits, CMYK, Lab -> FormatError::Unsupported clair.

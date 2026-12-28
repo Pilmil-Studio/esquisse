@@ -1,0 +1,20 @@
+<resources>
+    <string name="ux_plaisir_colordrop_hint">Solte para preencher</string>
+    <string name="ux_plaisir_colordrop_threshold_fmt">Limiar %1$d%%</string>
+    <string name="ux_plaisir_colordrop_done">Pronto</string>
+    <string name="ux_plaisir_colordrop_outside">Fora da tela</string>
+    <string name="ux_plaisir_colordrop_action_cd">Preenchimento por arrasto de cor</string>
+    <string name="ux_plaisir_hover_cursor_label">Cursor flutuante da caneta</string>
+    <string name="ux_plaisir_hover_cursor_desc">Mostra um anel no tamanho do pincel ao pairar a caneta.</string>
+    <string name="ux_plaisir_fullscreen_enter">Tela cheia</string>
+    <string name="ux_plaisir_fullscreen_exit">Sair da tela cheia</string>
+    <string name="ux_plaisir_lasso_fill">Preencher com laço</string>
+    <string name="ux_plaisir_presets_title">Tamanhos salvos</string>
+    <string name="ux_plaisir_presets_add">Salvar %1$d px</string>
+    <string name="ux_plaisir_presets_remove_cd">Remover tamanho %1$d px</string>
+    <string name="ux_plaisir_presets_cycle">Próximo tamanho salvo</string>
+    <string name="ux_plaisir_presets_empty">Toque em Salvar para fixar até 4 tamanhos.</string>
+    <string name="ux_plaisir_presets_open_cd">Tamanhos salvos, %1$d px</string>
+    <string name="ux_plaisir_shortcuts_title">Atalhos de teclado</string>
+    <string name="ux_plaisir_shortcuts_body">Ctrl/Cmd+Z: Desfazer\nCtrl/Cmd+Shift+Z ou Y: Refazer\nB: Pincel · E: Borracha · I: Cor\nG: Preencher · L: Laço · Shift+L: Preencher com laço · T: Texto\n[ / ]: Tamanho · + / -: Zoom · 0: Redefinir visão\nM: Espelhar · V: Tons de cinza · F / F11: Tela cheia\nCtrl/Cmd+Shift+N: Nova camada · Esc: Fechar / Cancelar</string>
+</resources>

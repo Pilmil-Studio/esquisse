@@ -2021,4 +2021,187 @@ TEST(EngineTest, RenderFrontFallsBackToLiveTailWhenPredictionProducesNothing) {
 }
 
 } // namespace
+
+struct EngineTileableTestAccess {
+    static CanvasRect computeBounds(const Engine& eng, const Dab* dabs, int n, int mode) {
+        return eng.computeDabBoundsForMode(dabs, n, mode);
+    }
+    static void touchedTiles(const std::vector<Dab>& dabs, std::uint32_t w, std::uint32_t h,
+                             std::vector<std::uint32_t>& out, int mode) {
+        Engine::collectTouchedTiles(dabs, w, h, out, mode);
+    }
+};
+
+namespace {
+
+class TileModeTrackingBackend final : public test::FakeBackend {
+public:
+    using test::FakeBackend::FakeBackend;
+    void setTileableMode(int mode) noexcept override {
+        lastMode = mode;
+        test::FakeBackend::setTileablePreview(mode != 0);
+    }
+    int tileableMode() const noexcept override { return lastMode; }
+    int lastMode = 0;
+};
+
+TEST(EngineTest, TileableModesWrapDabBoundsAndTilesPerAxis) {
+    test::TempDir dir;
+    const es_config cfg = makeConfig(300, 200);
+    TileModeTrackingBackend backend(0);
+    Engine eng(cfg, &backend);
+    ASSERT_EQ(eng.glInit(), ES_OK);
+    ASSERT_EQ(eng.openDocument(dir.path().c_str()), ES_OK);
+
+    // 1) Dab négatif en X mais dans [0, H) en Y : x = [-15..-5], y = [95..105].
+    const Dab leftOut{-10.0f, 100.0f, 5.0f, 1.0f, 0.0f, 1.0f};
+    EXPECT_TRUE(EngineTileableTestAccess::computeBounds(eng, &leftOut, 1, 0).empty());
+    EXPECT_FALSE(EngineTileableTestAccess::computeBounds(eng, &leftOut, 1, 1).empty());
+    EXPECT_FALSE(EngineTileableTestAccess::computeBounds(eng, &leftOut, 1, 2).empty());
+    EXPECT_TRUE(EngineTileableTestAccess::computeBounds(eng, &leftOut, 1, 3).empty());
+
+    // 2) Dab négatif en Y mais dans [0, W) en X : x = [95..105], y = [-15..-5].
+    const Dab topOut{100.0f, -10.0f, 5.0f, 1.0f, 0.0f, 1.0f};
+    EXPECT_TRUE(EngineTileableTestAccess::computeBounds(eng, &topOut, 1, 0).empty());
+    EXPECT_FALSE(EngineTileableTestAccess::computeBounds(eng, &topOut, 1, 1).empty());
+    EXPECT_TRUE(EngineTileableTestAccess::computeBounds(eng, &topOut, 1, 2).empty());
+    EXPECT_FALSE(EngineTileableTestAccess::computeBounds(eng, &topOut, 1, 3).empty());
+
+    // 3) Tuiles touchées pour leftOut en mode 2 (X seul -> tuile tx=1, ty=0 sur toile 300x200) vs mode 3 (vide).
+    std::vector<std::uint32_t> tilesX, tilesY;
+    EngineTileableTestAccess::touchedTiles({leftOut}, 300, 200, tilesX, 2);
+    EngineTileableTestAccess::touchedTiles({leftOut}, 300, 200, tilesY, 3);
+    ASSERT_EQ(tilesX.size(), 1u);
+    EXPECT_EQ(tilesX[0], (0u << 16) | 1u);
+    EXPECT_TRUE(tilesY.empty());
+
+    // 4) Mode transmis au backend en direct et au rejeu.
+    ASSERT_EQ(eng.setTileablePreview(2), ES_OK);
+    const es_raw_sample s0 = makeRaw(20.0f, 30.0f, 0.0, 0.8f);
+    ASSERT_EQ(eng.beginStroke(ES_BRUSH_PEN, 6.0f, 0xFF000000u, 1.0f, 1u, kIdentityView, &s0), ES_OK);
+    EXPECT_EQ(backend.lastMode, 2);
+    ASSERT_EQ(eng.endStroke(), ES_OK);
+    ASSERT_EQ(eng.closeDocument(), ES_OK);
+
+    TileModeTrackingBackend replayBackend(0);
+    Engine eng2(cfg, &replayBackend);
+    ASSERT_EQ(eng2.glInit(), ES_OK);
+    ASSERT_EQ(eng2.openDocument(dir.path().c_str()), ES_OK);
+    EXPECT_EQ(replayBackend.lastMode, 0);   // restauré après le rejeu du trait
+    ASSERT_EQ(eng2.closeDocument(), ES_OK);
+}
+
+// Identifiant du sommet de l'historique : ce que l'appli compare pour ne défaire que sa propre étape (ColorDrop).
+struct TopStepDoc {
+    test::TempDir dir;
+    test::FakeBackend backend;
+    es_engine* e = nullptr;
+
+    explicit TopStepDoc(int latency = 0, std::uint32_t gpuTiles = 0u) : backend(latency) {
+        const es_config cfg = makeConfig(512, 512);
+        e = es_engine_create(&cfg, &backend);
+        const es_perf_profile prof = gpuProfile(gpuTiles);
+        EXPECT_EQ(es_set_perf_profile(e, &prof), ES_OK);
+        EXPECT_EQ(es_gl_init(e), ES_OK);
+        EXPECT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+    }
+    ~TopStepDoc() {
+        es_doc_close(e);
+        es_engine_destroy(e);
+    }
+    std::int64_t top() { return es_history_top_id(e); }
+    int fill(float x, float y, std::uint32_t argb = 0xFF2266AAu, int gapPx = 0) {
+        return es_fill(e, x, y, argb, 0.1f, gapPx, 0);
+    }
+};
+
+TEST(HistoryTopTest, EmptyHistoryIsZeroAndUndoRevealsThePreviousStep) {
+    TopStepDoc d;
+    EXPECT_EQ(d.top(), 0);
+    ASSERT_EQ(d.fill(100, 100), ES_OK);
+    const std::int64_t first = d.top();
+    EXPECT_GT(first, 0);
+    ASSERT_EQ(d.fill(100, 100, 0xFFAA0000u), ES_OK);
+    EXPECT_NE(d.top(), first);
+    ASSERT_EQ(es_undo(d.e), 1);
+    EXPECT_EQ(d.top(), first);
+    ASSERT_EQ(es_undo(d.e), 1);
+    EXPECT_EQ(d.top(), 0);
+}
+
+// Le contrat utile à l'appli, quel que soit le choix du moteur d'empiler ou non une étape sans effet : si le sommet
+// change, un seul undo ramène à l'ancien sommet ; sinon rien n'a été ajouté.
+void expectTopTracksSteps(TopStepDoc& d, int (*op)(TopStepDoc&)) {
+    const std::int64_t before = d.top();
+    ASSERT_EQ(op(d), ES_OK);
+    if (d.top() != before) {
+        ASSERT_EQ(es_undo(d.e), 1);
+        EXPECT_EQ(d.top(), before);
+    }
+}
+
+TEST(HistoryTopTest, SameColorAgainIsItsOwnStep) {
+    TopStepDoc d;
+    ASSERT_EQ(d.fill(100, 100), ES_OK);
+    const std::int64_t first = d.top();
+    ASSERT_EQ(d.fill(100, 100), ES_OK);
+    EXPECT_NE(d.top(), first);
+    ASSERT_EQ(es_undo(d.e), 1);
+    EXPECT_EQ(d.top(), first);
+}
+
+TEST(HistoryTopTest, GapAndOutsideSelectionKeepTheTopWhenNothingIsAdded) {
+    TopStepDoc d;
+    drawSimpleStroke(d.e, ES_BRUSH_PEN, 100.0f, 20.0f, 100.0f, 490.0f, 0xFF000000u, 4.0f);
+    drawSimpleStroke(d.e, ES_BRUSH_PEN, 110.0f, 20.0f, 110.0f, 490.0f, 0xFF000000u, 4.0f);
+    expectTopTracksSteps(d, [](TopStepDoc& doc) { return doc.fill(105, 250, 0xFF2266AAu, 32); });
+
+    const float square[8] = {300, 300, 400, 300, 400, 400, 300, 400};
+    ASSERT_EQ(es_selection_lasso(d.e, square, 4, 0), ES_OK);
+    // Mur à x = 200 : la zone partie de la graine ne touche pas la sélection, rien n'est écrit.
+    drawSimpleStroke(d.e, ES_BRUSH_PEN, 200.0f, -60.0f, 200.0f, 570.0f, 0xFF000000u, 12.0f);
+    const std::int64_t before = d.top();
+    ASSERT_EQ(d.fill(30, 30), ES_OK);
+    EXPECT_EQ(d.top(), before);
+}
+
+TEST(HistoryTopTest, FillHiddenByLayerOrGroupMaskStillChangesTheTop) {
+    TopStepDoc d;
+    ASSERT_EQ(es_layer_mask_add(d.e, 1, ES_MASK_HIDE_ALL), ES_OK);
+    std::int64_t before = d.top();
+    ASSERT_EQ(d.fill(100, 100), ES_OK);
+    EXPECT_NE(d.top(), before);
+
+    const int group = es_group_add(d.e, 0, -1);
+    ASSERT_GT(group, 0);
+    ASSERT_EQ(es_layer_reparent(d.e, 1, group, -1), ES_OK);
+    ASSERT_EQ(es_layer_mask_add(d.e, group, ES_MASK_HIDE_ALL), ES_OK);
+    before = d.top();
+    ASSERT_EQ(d.fill(100, 100, 0xFFAA0000u), ES_OK);
+    EXPECT_NE(d.top(), before);
+}
+
+// Étape encore en relecture ou gardée sur le GPU : déjà au sommet, avec le même identifiant une fois rangée.
+TEST(HistoryTopTest, PendingAndGpuStepsKeepTheirIdWithoutForcingReadbacks) {
+    for (const std::uint32_t gpuTiles : {0u, 64u}) {
+        TopStepDoc d(3, gpuTiles);
+        drawSimpleStroke(d.e, ES_BRUSH_PEN, 20.0f, 20.0f, 490.0f, 490.0f, 0xFF224466u, 12.0f);
+        const int reads = d.backend.requestReadbackCalls();
+        const std::int64_t first = d.top();
+        EXPECT_GT(first, 0) << "atlas " << gpuTiles;
+        drawSimpleStroke(d.e, ES_BRUSH_PEN, 490.0f, 20.0f, 20.0f, 490.0f, 0xFFAA3311u, 12.0f);
+        const std::int64_t second = d.top();
+        EXPECT_NE(second, first);
+        if (gpuTiles == 0u) {
+            EXPECT_GT(d.backend.requestReadbackCalls(), reads);
+        }
+        const int readsAfter = d.backend.requestReadbackCalls();
+        EXPECT_EQ(d.top(), second);
+        EXPECT_EQ(d.backend.requestReadbackCalls(), readsAfter);
+        ASSERT_EQ(es_undo(d.e), 1);
+        EXPECT_EQ(d.top(), first) << "atlas " << gpuTiles;
+    }
+}
+
+} // namespace
 } // namespace esquisse

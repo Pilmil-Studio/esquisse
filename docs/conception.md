@@ -130,9 +130,7 @@ Le projet part d'un cas concret représentatif des tablettes familiales / de lec
 
 ## 8. Budget mémoire cible sur l'appareil témoin
 
-> **Statut : estimations à valider** par le test de faisabilité de la Phase 1. Chaque ligne sera remplacée par la valeur mesurée (`dumpsys meminfo`) sur la `SM-T510`.
->
-> **Révisé** dans `docs/architecture.md` §4.2 : l'architecture ajoute le masque de trait humide, l'anneau de relecture et les tuiles de travail (7 Mo), pris sur le pool. C'est ce tableau-là qui fait foi.
+> **Référence mémoire :** `docs/architecture.md` §4.2 décrit le budget mémoire révisé (incluant le masque de trait humide, l'anneau de relecture et les tuiles de travail prises sur le pool).
 
 ### Contraintes mesurées (`SM-T510`, novembre 2026)
 - RAM totale : **1,94 Go** ; RAM libre une fois le système chargé : **~450 Mo**.

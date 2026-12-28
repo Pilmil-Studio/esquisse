@@ -1,5 +1,5 @@
 <resources>
-    <string name="ux_g_entry_title">レイアウト試験(試作)</string>
+    <string name="ux_g_entry_title">代替レイアウト</string>
     <string name="ux_g_entry_desc">お気に入りバーと固定パネル。初期設定はオフで、現在の画面との比較用です。</string>
     <string name="ux_g_panel_brushes">ブラシ</string>
     <string name="ux_g_panel_color">色</string>

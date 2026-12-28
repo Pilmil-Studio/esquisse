@@ -13,7 +13,7 @@ class EsquisseEngine(
     override val canvasHeight: Int,
     dpPerPx: Float,
     headless: Boolean = false,
-) : EngineBridge {
+) : EngineBridge, SelectionEngine {
     @Volatile
     private var handle: Long = 0L
 
@@ -49,6 +49,7 @@ class EsquisseEngine(
     override fun docOpen(dir: String): Int {
         assertGlThread()
         val h = handle
+        liquifySessionCurrent = false
         return if (h != 0L) nativeDocOpen(h, dir) else EsquisseConstants.ES_ERR_STATE
     }
 
@@ -73,12 +74,16 @@ class EsquisseEngine(
     override fun layerRemove(id: Int): Int {
         assertGlThread()
         val h = handle
+        liquifySessionCurrent = false
         return if (h != 0L) nativeLayerRemove(h, id) else EsquisseConstants.ES_ERR_STATE
     }
 
     override fun layerSetActive(id: Int): Int {
         assertGlThread()
         val h = handle
+        // Le même calque choisi de nouveau garde sa référence dans le moteur.
+        if (id != selectedLayer) liquifySessionCurrent = false
+        selectedLayer = id
         return if (h != 0L) nativeLayerSetActive(h, id) else EsquisseConstants.ES_ERR_STATE
     }
 
@@ -211,12 +216,14 @@ class EsquisseEngine(
     override fun undo(): Int {
         assertGlThread()
         val h = handle
+        liquifySessionCurrent = false
         return if (h != 0L) nativeUndo(h) else EsquisseConstants.ES_ERR_STATE
     }
 
     override fun redo(): Int {
         assertGlThread()
         val h = handle
+        liquifySessionCurrent = false
         return if (h != 0L) nativeRedo(h) else EsquisseConstants.ES_ERR_STATE
     }
 
@@ -225,6 +232,13 @@ class EsquisseEngine(
         assertGlThread()
         val h = handle
         return if (h != 0L) nativeHistoryState(h) else EsquisseConstants.ES_ERR_STATE
+    }
+
+    /** Étape que [undo] retirerait, propre à chaque étape ; 0 si rien à annuler. */
+    fun historyTopId(): Long {
+        assertGlThread()
+        val h = handle
+        return if (h != 0L) nativeHistoryTopId(h) else 0L
     }
 
     fun glInit(): Int {
@@ -270,6 +284,7 @@ class EsquisseEngine(
     override fun trim(level: Int) {
         assertGlThread()
         val h = handle
+        if (level >= EsquisseConstants.TRIM_RUNNING_CRITICAL) liquifySessionCurrent = false
         if (h != 0L) {
             nativeTrim(h, level)
         }
@@ -359,6 +374,7 @@ class EsquisseEngine(
             hasMask = nodeInts[9] != 0,
             maskEnabled = nodeInts[10] != 0,
             maskDefault = nodeInts[11],
+            isVector = nodeInts[1] == EsquisseConstants.NODE_VECTOR,
         )
     }
 
@@ -421,6 +437,16 @@ class EsquisseEngine(
 
     fun layerMove(id: Int, newIndex: Int): Int = callInt { nativeLayerMove(it, id, newIndex) }
 
+    /**
+     * Aperçu d'opacité, sans journal ni étape d'annulation. Il cesse avec [layerClearOpacityPreview] ou avec
+     * [layerSetProps] sur le même calque. `ES_ERR_STATE` pendant un trait.
+     */
+    fun layerSetOpacityPreview(id: Int, opacity: Float): Int =
+        callInt { nativeLayerSetOpacityPreview(it, id, opacity.coerceIn(0f, 1f)) }
+
+    fun layerClearOpacityPreview(): Int =
+        callInt { nativeLayerSetOpacityPreview(it, 0, EngineExtras.OPACITY_PREVIEW_CLEAR) }
+
     fun layerSetName(id: Int, name: String): Int = callInt { nativeLayerSetName(it, id, name) }
 
     /** Miniature RGBA8 du calque dans [out] ; renvoie (largeur, hauteur) ou null en cas d'erreur. */
@@ -472,6 +498,20 @@ class EsquisseEngine(
         nativeSetPresentOptions(it, paperArgb, paperGrain, if (grayscale) 1 else 0, grid, gridSpacing, gridColorArgb)
     }
 
+    /** Aimantation des traits à la grille ; à renvoyer après chaque ouverture de document. */
+    fun setGridSnap(snap: GridSnap): Int =
+        callInt { nativeSetGridSnap(it, if (snap.isActive) 1 else 0, snap.gridType, snap.spacingPx) }
+
+    /** Papier du fichier ORA d'où vient le document ouvert ; `null` s'il n'en portait pas. */
+    fun docImportedPaper(): ImportedPaper? {
+        val ints = IntArray(2)
+        val floats = FloatArray(1)
+        val grainId = ByteArray(EngineExtras.PAPER_GRAIN_ID_BYTES)
+        val rc = callInt { nativeDocImportedPaper(it, ints, floats, grainId) }
+        if (rc != EsquisseConstants.ES_OK || ints[0] == 0) return null
+        return ImportedPaper(argb = ints[1], strength = floats[0], grainId = cString(grainId))
+    }
+
     /** Couleur affichée en un point de toile (0xAARRGGBB, entre 0 et 2^32-1), ou un code d'erreur négatif. */
     override fun pickColor(cx: Float, cy: Float): Long {
         assertGlThread()
@@ -498,10 +538,10 @@ class EsquisseEngine(
     // ---- API v3 : sélection et transformation (coordonnées en pixels de toile) ----
 
     /** [xy] : x0, y0, x1, y1... ; [mode] : [EsquisseConstants.SELECTION_REPLACE], `_ADD` ou `_SUBTRACT`. */
-    fun selectionLasso(xy: FloatArray, nPoints: Int, mode: Int): Int =
+    override fun selectionLasso(xy: FloatArray, nPoints: Int, mode: Int): Int =
         callInt { nativeSelectionLasso(it, xy, nPoints, mode) }
 
-    fun selectionMagicWand(
+    override fun selectionMagicWand(
         cx: Float,
         cy: Float,
         tolerance: Float,
@@ -512,20 +552,20 @@ class EsquisseEngine(
         nativeSelectionMagicWand(it, cx, cy, tolerance, gapPx, if (referenceAll) 1 else 0, mode)
     }
 
-    fun selectionFeather(radiusPx: Float): Int =
+    override fun selectionFeather(radiusPx: Float): Int =
         callInt { nativeSelectionFeather(it, radiusPx) }
 
-    fun selectionAll(): Int = callInt { nativeSelectionAll(it) }
-    fun selectionInvert(): Int = callInt { nativeSelectionInvert(it) }
-    fun selectionClear(): Int = callInt { nativeSelectionClear(it) }
+    override fun selectionAll(): Int = callInt { nativeSelectionAll(it) }
+    override fun selectionInvert(): Int = callInt { nativeSelectionInvert(it) }
+    override fun selectionClear(): Int = callInt { nativeSelectionClear(it) }
 
     /** Remplit [out] (x, y, largeur, hauteur) et renvoie true si la sélection est non vide. */
-    fun selectionBounds(out: FloatArray): Boolean {
+    override fun selectionBounds(out: FloatArray): Boolean {
         require(out.size >= 4)
         return callInt { nativeSelectionBounds(it, out) } == 1
     }
 
-    fun selectionErase(): Int = callInt { nativeSelectionErase(it) }
+    override fun selectionErase(): Int = callInt { nativeSelectionErase(it) }
 
     /** Renvoie l'id du nouveau calque (non activé) ou un code d'erreur négatif. */
     fun selectionToNewLayer(cut: Boolean): Int = callInt { nativeSelectionToNewLayer(it, if (cut) 1 else 0) }
@@ -543,6 +583,28 @@ class EsquisseEngine(
         return callInt { nativeTransformUpdateMesh(it, xy18) }
     }
 
+    /** Garde l'état du calque actif comme référence de [LiquifyMode.RECONSTRUCT] ; `ES_ERR_MEMORY` s'il est trop lourd. */
+    fun liquifyBeginSession(): Int {
+        val rc = callInt { nativeLiquifyBeginSession(it) }
+        // Un refus (calque trop lourd) vaut pour tout le calque : ne pas le relire à chaque trait.
+        liquifySessionCurrent = true
+        return rc
+    }
+
+    fun liquifyEndSession(): Int {
+        liquifySessionCurrent = false
+        return callInt { nativeLiquifyEndSession(it) }
+    }
+
+    /**
+     * Faux quand la session est à (re)prendre : le moteur l'oublie en changeant de calque actif, en annulant, en
+     * rétablissant, en modifiant la toile et sous mémoire critique, sans le signaler.
+     */
+    var liquifySessionCurrent = false
+        private set
+    private var selectedLayer = -1
+
+    /** [mode] : code d'un [LiquifyMode]. */
     fun liquifyStroke(mode: Int, radiusPx: Float, strength: Float, xy: FloatArray, nPoints: Int): Int =
         callInt { nativeLiquifyStroke(it, mode, radiusPx, strength, xy, nPoints) }
 
@@ -554,6 +616,106 @@ class EsquisseEngine(
     fun exportPsd(path: String): Int = callInt { nativeExportPsd(it, path) }
     fun exportPng(path: String, withPaper: Boolean): Int =
         callInt { nativeExportPng(it, path, if (withPaper) 1 else 0) }
+
+    fun exportSvg(path: String, flags: Int): Int =
+        callInt { nativeExportSvg(it, path, flags) }
+
+    fun importSvgLayer(path: String): Int =
+        callInt { nativeImportSvgLayer(it, path) }
+
+    fun vectorLayerAdd(parentId: Int, indexInParent: Int): Int =
+        callInt { nativeVectorLayerAdd(it, parentId, indexInParent) }
+
+    fun vectorPathCount(layerId: Int): Int =
+        callInt { nativeVectorPathCount(it, layerId) }
+
+    fun vectorPathGet(layerId: Int, pathIndex: Int): VectorPathData? {
+        assertGlThread()
+        val h = handle
+        if (h == 0L) return null
+        val hi = IntArray(VECTOR_HEADER_INT_COUNT)
+        val hf = FloatArray(VECTOR_HEADER_FLOAT_COUNT)
+        val nodeCount = nativeVectorPathGet(h, layerId, pathIndex, hi, hf, null)
+        if (nodeCount < 0) return null
+        val packed = if (nodeCount > 0) FloatArray(nodeCount * VECTOR_NODE_FLOAT_STRIDE) else null
+        if (packed != null) {
+            val got = nativeVectorPathGet(h, layerId, pathIndex, hi, hf, packed)
+            if (got < 0) return null
+        }
+        val nodes = if (packed != null) {
+            List(nodeCount) { i ->
+                val b = i * VECTOR_NODE_FLOAT_STRIDE
+                VectorNodeData(
+                    x = packed[b],
+                    y = packed[b + 1],
+                    inX = packed[b + 2],
+                    inY = packed[b + 3],
+                    outX = packed[b + 4],
+                    outY = packed[b + 5],
+                    width = packed[b + 6],
+                )
+            }
+        } else {
+            emptyList()
+        }
+        return VectorPathData(
+            id = hi[0],
+            strokeArgb = hi[1],
+            fillArgb = hi[2],
+            strokeWidth = hf[0],
+            opacity = hf[1],
+            cap = hi[3],
+            join = hi[4],
+            closed = hi[5] != 0,
+            variableWidth = hi[6] != 0,
+            nodes = nodes,
+        )
+    }
+
+    fun vectorPathHit(layerId: Int, cx: Float, cy: Float, tolerancePx: Float): Int =
+        callInt { nativeVectorPathHit(it, layerId, cx, cy, tolerancePx) }
+
+    fun vectorPathAdd(layerId: Int, path: VectorPathData): Int = callInt { h ->
+        val packed = packVectorNodes(path.nodes)
+        nativeVectorPathAdd(h, layerId, vectorHeaderInts(path), vectorHeaderFloats(path), packed, path.nodes.size)
+    }
+
+    fun vectorPathUpdate(layerId: Int, pathIndex: Int, path: VectorPathData): Int = callInt { h ->
+        val packed = packVectorNodes(path.nodes)
+        nativeVectorPathUpdate(
+            h, layerId, pathIndex, vectorHeaderInts(path), vectorHeaderFloats(path), packed, path.nodes.size,
+        )
+    }
+
+    fun vectorPathRemove(layerId: Int, pathIndex: Int): Int =
+        callInt { nativeVectorPathRemove(it, layerId, pathIndex) }
+
+    fun vectorPathTranslate(layerId: Int, pathIndex: Int, dx: Float, dy: Float): Int =
+        callInt { nativeVectorPathTranslate(it, layerId, pathIndex, dx, dy) }
+
+    fun vectorLayerRasterize(layerId: Int): Int =
+        callInt { nativeVectorLayerRasterize(it, layerId) }
+
+    private fun vectorHeaderInts(p: VectorPathData): IntArray = intArrayOf(
+        p.id, p.strokeArgb, p.fillArgb, p.cap, p.join, if (p.closed) 1 else 0, if (p.variableWidth) 1 else 0,
+    )
+
+    private fun vectorHeaderFloats(p: VectorPathData): FloatArray = floatArrayOf(p.strokeWidth, p.opacity)
+
+    private fun packVectorNodes(nodes: List<VectorNodeData>): FloatArray {
+        val out = FloatArray(nodes.size * VECTOR_NODE_FLOAT_STRIDE)
+        nodes.forEachIndexed { i, n ->
+            val b = i * VECTOR_NODE_FLOAT_STRIDE
+            out[b] = n.x
+            out[b + 1] = n.y
+            out[b + 2] = n.inX
+            out[b + 3] = n.inY
+            out[b + 4] = n.outX
+            out[b + 5] = n.outY
+            out[b + 6] = n.width
+        }
+        return out
+    }
     fun exportJpg(path: String, quality: Int): Int = callInt { nativeExportJpg(it, path, quality) }
 
     fun exportBand(scale: Float, y0: Int, rows: Int, out: ByteArray): Int =
@@ -688,25 +850,33 @@ class EsquisseEngine(
         return if (rc == EsquisseConstants.ES_OK) AdjustV2.unpack(p) else null
     }
 
+    /** [layerId] : voir [CloneSourceMode]. */
     fun cloneSetSource(srcX: Float, srcY: Float, layerId: Int, aligned: Boolean): Int =
         callInt { nativeCloneSetSource(it, srcX, srcY, layerId, if (aligned) 1 else 0) }
 
     fun cloneClearSource(): Int = callInt { nativeCloneClearSource(it) }
 
-    fun setTileablePreview(enabled: Boolean): Int =
-        callInt { nativeSetTileablePreview(it, if (enabled) 1 else 0) }
+    fun setTileablePreview(enabled: Boolean): Int = setTileablePreview(TileableMode.of(enabled))
+
+    fun setTileablePreview(mode: TileableMode): Int = callInt { nativeSetTileablePreview(it, mode.engineCode) }
 
     fun canvasCrop(x: Int, y: Int, width: Int, height: Int): Int =
-        callInt { nativeCanvasCrop(it, x, y, width, height) }
+        canvasChange { nativeCanvasCrop(it, x, y, width, height) }
+
+    private inline fun canvasChange(block: (Long) -> Int): Int {
+        liquifySessionCurrent = false
+        return callInt(block)
+    }
 
     /** [anchor] : grille 3 x 3 (4 = centre) ; [resample] : le contenu suit la taille au lieu de rester à l'échelle 1:1. */
     fun canvasResize(newWidth: Int, newHeight: Int, anchor: Int, resample: Boolean): Int =
-        callInt { nativeCanvasResize(it, newWidth, newHeight, anchor, if (resample) 1 else 0) }
+        canvasChange { nativeCanvasResize(it, newWidth, newHeight, anchor, if (resample) 1 else 0) }
 
     /** [op] : `EngineExtras.CANVAS_*`. */
-    fun canvasTransform(op: Int): Int = callInt { nativeCanvasTransform(it, op) }
+    fun canvasTransform(op: Int): Int = canvasChange { nativeCanvasTransform(it, op) }
 
-    fun selectionExpand(deltaPx: Float): Int = callInt { nativeSelectionExpand(it, deltaPx) }
+    /** Valeur absolue, bornée à ±20 px par le moteur : un second appel remplace le premier. */
+    override fun selectionExpand(deltaPx: Float): Int = callInt { nativeSelectionExpand(it, deltaPx) }
 
     fun textLayerAdd(parentId: Int, indexInParent: Int, info: TextLayerInfo): Int = callInt { h ->
         nativeTextLayerAdd(
@@ -789,7 +959,7 @@ class EsquisseEngine(
         snap: Boolean,
     ): Int = callInt { nativeSetShapeGuide(it, type, cx, cy, rx, ry, angleDeg, if (snap) 1 else 0) }
 
-    fun fillGradient(
+    override fun fillGradient(
         x0: Float,
         y0: Float,
         x1: Float,
@@ -924,6 +1094,7 @@ class EsquisseEngine(
     private external fun nativeUndo(handle: Long): Int
     private external fun nativeRedo(handle: Long): Int
     private external fun nativeHistoryState(handle: Long): Int
+    private external fun nativeHistoryTopId(handle: Long): Long
     private external fun nativeGlInit(handle: Long): Int
     private external fun nativeGlRelease(handle: Long)
     private external fun nativeRenderFront(
@@ -1021,6 +1192,51 @@ class EsquisseEngine(
     private external fun nativeExportOra(handle: Long, path: String): Int
     private external fun nativeExportPsd(handle: Long, path: String): Int
     private external fun nativeExportPng(handle: Long, path: String, withPaper: Int): Int
+    private external fun nativeExportSvg(handle: Long, path: String, flags: Int): Int
+    private external fun nativeImportSvgLayer(handle: Long, path: String): Int
+    private external fun nativeVectorLayerAdd(handle: Long, parentId: Int, indexInParent: Int): Int
+    private external fun nativeVectorPathCount(handle: Long, layerId: Int): Int
+    private external fun nativeVectorPathGet(
+        handle: Long,
+        layerId: Int,
+        pathIndex: Int,
+        outHeaderInts: IntArray,
+        outHeaderFloats: FloatArray,
+        outNodes: FloatArray?,
+    ): Int
+    private external fun nativeVectorPathHit(
+        handle: Long,
+        layerId: Int,
+        cx: Float,
+        cy: Float,
+        tolerancePx: Float,
+    ): Int
+    private external fun nativeVectorPathAdd(
+        handle: Long,
+        layerId: Int,
+        headerInts: IntArray,
+        headerFloats: FloatArray,
+        nodesArr: FloatArray,
+        nodeCount: Int,
+    ): Int
+    private external fun nativeVectorPathUpdate(
+        handle: Long,
+        layerId: Int,
+        pathIndex: Int,
+        headerInts: IntArray,
+        headerFloats: FloatArray,
+        nodesArr: FloatArray,
+        nodeCount: Int,
+    ): Int
+    private external fun nativeVectorPathRemove(handle: Long, layerId: Int, pathIndex: Int): Int
+    private external fun nativeVectorPathTranslate(
+        handle: Long,
+        layerId: Int,
+        pathIndex: Int,
+        dx: Float,
+        dy: Float,
+    ): Int
+    private external fun nativeVectorLayerRasterize(handle: Long, layerId: Int): Int
     private external fun nativeExportJpg(handle: Long, path: String, quality: Int): Int
     private external fun nativeExportBand(
         handle: Long,
@@ -1100,7 +1316,17 @@ class EsquisseEngine(
     ): Int
     private external fun nativeCloneSetSource(handle: Long, srcX: Float, srcY: Float, layerId: Int, aligned: Int): Int
     private external fun nativeCloneClearSource(handle: Long): Int
-    private external fun nativeSetTileablePreview(handle: Long, enabled: Int): Int
+    private external fun nativeSetTileablePreview(handle: Long, mode: Int): Int
+    private external fun nativeLayerSetOpacityPreview(handle: Long, id: Int, opacity: Float): Int
+    private external fun nativeSetGridSnap(handle: Long, enabled: Int, gridType: Int, spacingPx: Float): Int
+    private external fun nativeDocImportedPaper(
+        handle: Long,
+        outInts: IntArray,
+        outFloats: FloatArray,
+        grainIdOut: ByteArray,
+    ): Int
+    private external fun nativeLiquifyBeginSession(handle: Long): Int
+    private external fun nativeLiquifyEndSession(handle: Long): Int
     private external fun nativeCanvasCrop(handle: Long, x: Int, y: Int, width: Int, height: Int): Int
     private external fun nativeCanvasResize(handle: Long, newWidth: Int, newHeight: Int, anchor: Int, resample: Int): Int
     private external fun nativeCanvasTransform(handle: Long, op: Int): Int
@@ -1246,6 +1472,9 @@ class EsquisseEngine(
     companion object {
         /** Taille du tableau rempli par `nativeNodeGet`. */
         private const val NODE_INT_COUNT = 12
+        private const val VECTOR_HEADER_INT_COUNT = 7
+        private const val VECTOR_HEADER_FLOAT_COUNT = 2
+        private const val VECTOR_NODE_FLOAT_STRIDE = 7
 
         init {
             System.loadLibrary("esquisse")

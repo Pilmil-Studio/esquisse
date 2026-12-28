@@ -3,6 +3,7 @@
 #include "brush/BrushParams.hpp"
 #include "selection/SelectionMask.hpp"
 #include "input/InputStage.hpp"
+#include "vector/VectorTypes.hpp"
 
 #include <array>
 #include <cstdint>
@@ -125,8 +126,12 @@ struct StrokeBeginPayload {
     float stabilization = 0.0f; // v3 : niveau de stabilisation [0,1] (0 pour les anciens journaux)
     SelectionDesc selection{};  // v6 : sélection active pendant le trait (whole = pas de sélection : charge utile v5)
     bool targetMask = false;    // v7 : trait dans le masque du nœud layerId (absent = pixels)
-    bool tileable = false;      // v8 : répétition sans couture sur la toile
+    std::uint8_t tileableMode = 0; // v8 : 0=off, 1=X+Y, 2=X seul, 3=Y seul
     float wetPickup = 0.0f;     // v8 : reprise de peinture humide (0..1)
+    double timestampMs = 0.0;   // horodatage du début du trait (mélange humide déterministe)
+    float wetSampleX = 0.0f;    // point d'échantillonnage humide exact (coordonnées de toile)
+    float wetSampleY = 0.0f;
+    bool hasWetSamplePos = false;
 };
 
 enum class LayerOpKind : std::uint8_t {
@@ -289,11 +294,12 @@ struct TextRecord {
 
 struct LiquifyRecord {
     std::uint32_t layerId = 0;
-    std::uint8_t mode = 0; // 0=Push, 1=Bloat, 2=Pinch, 3=Swirl
+    std::uint8_t mode = 0; // 0=Push, 1=Bloat, 2=Pinch, 3=Swirl, 4=Reconstruct
     float radiusPx = 60.0f;
     float strength = 0.5f;
     std::vector<float> xy;
     SelectionDesc selection;
+    std::vector<TilePatchEntry> refTiles; // v2 (mode == 4) : tuiles de référence pour rejeu déterministe
 };
 
 struct AdjustV2Record {
@@ -366,6 +372,20 @@ struct AdjustLayerRecord {
     AdjustV2Record adjust{};
 };
 
+/// Opérations vectorielles persistées dans `journal.bin` (`RecordType::VECTOR_OP = 27`).
+/// op : 1=AddLayer, 2=AddPath, 3=UpdatePath, 4=RemovePath, 5=TranslatePath, 6=Rasterize, 7=ReplaceLayerData.
+struct VectorOpRecord {
+    std::uint8_t op = 0;
+    std::uint32_t layerId = 0;
+    std::uint32_t parentId = 0;
+    std::int32_t indexInParent = -1;
+    std::int32_t pathIndex = -1;
+    float dx = 0.0f;
+    float dy = 0.0f;
+    VectorPath path{};
+    VectorLayerData layerData{};
+};
+
 std::vector<std::uint8_t> encodeSelectionErase(const SelectionEraseRecord& in);
 bool decodeSelectionErase(const std::vector<std::uint8_t>& buf, SelectionEraseRecord& out);
 std::vector<std::uint8_t> encodeSelectionToLayer(const SelectionToLayerRecord& in);
@@ -400,6 +420,8 @@ std::vector<std::uint8_t> encodeCloneSource(const CloneSourceRecord& in);
 bool decodeCloneSource(const std::vector<std::uint8_t>& buf, CloneSourceRecord& out);
 std::vector<std::uint8_t> encodeAdjustLayer(const AdjustLayerRecord& in);
 bool decodeAdjustLayer(const std::vector<std::uint8_t>& buf, AdjustLayerRecord& out);
+std::vector<std::uint8_t> encodeVectorOp(const VectorOpRecord& in);
+bool decodeVectorOp(const std::vector<std::uint8_t>& buf, VectorOpRecord& out);
 
 std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in);
 bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload& out);

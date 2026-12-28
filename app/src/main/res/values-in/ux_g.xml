@@ -1,5 +1,5 @@
 <resources>
-    <string name="ux_g_entry_title">Uji tata letak (prototipe)</string>
+    <string name="ux_g_entry_title">Tata letak alternatif</string>
     <string name="ux_g_entry_desc">Bilah favorit dan satu panel yang disematkan. Mati secara bawaan, untuk dibandingkan dengan antarmuka saat ini.</string>
     <string name="ux_g_panel_brushes">Kuas</string>
     <string name="ux_g_panel_color">Warna</string>

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -32,14 +31,19 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.atelier.WorkspaceMode
+import fr.pilmil.esquisse.ui.workspace.WorkspaceTool
 
 class ToolEntry(
+    val tool: WorkspaceTool,
     val icon: ImageVector,
     val label: Int,
     val active: Boolean,
@@ -50,6 +54,11 @@ class ToolEntry(
 /** Section du menu Outils (Dessiner, Guider, Revoir…). */
 class ToolSection(val title: Int, val tools: List<ToolEntry>)
 
+/** Garde ce que [mode] propose selon [WorkspaceTool] ; une section vidée disparaît. */
+internal fun List<ToolSection>.availableIn(mode: WorkspaceMode): List<ToolSection> =
+    map { section -> ToolSection(section.title, section.tools.filter { it.tool.availableIn(mode) }) }
+        .filter { it.tools.isNotEmpty() }
+
 @Composable
 fun ToolsMenu(
     sections: List<ToolSection>,
@@ -58,47 +67,49 @@ fun ToolsMenu(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(20.dp)
+    val columns = if (largeText()) 1 else 2
     Surface(
         color = EsquisseColors.StudioFloatingBg,
         shape = shape,
         tonalElevation = 6.dp,
-        modifier = modifier
-            .width(360.dp)
-            .border(1.dp, EsquisseColors.StudioBorder, shape),
+        modifier = modifier.studioPanel(360.dp, shape),
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .padding(12.dp)
-                .heightIn(max = 520.dp)
+                .studioPanelHeight(520.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    stringResource(R.string.tools_menu_title),
-                    color = EsquisseColors.StudioPaperDefault,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                )
-                AtelierChip(stringResource(R.string.quick_menu_title), false, onClick = onQuickMenu)
-                AtelierChip(stringResource(R.string.action_close), false, onClick = onClose)
+            // Dans la feuille basse, le titre et la fermeture sont déjà dans son en-tête.
+            if (!LocalPanelInSheet.current) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.tools_menu_title),
+                        color = EsquisseColors.StudioPaperDefault,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f).semantics { heading() },
+                    )
+                    AtelierChip(stringResource(R.string.quick_menu_title), false, onClick = onQuickMenu)
+                    AtelierChip(stringResource(R.string.action_close), false, onClick = onClose)
+                }
             }
             sections.forEach { section ->
                 Text(
                     stringResource(section.title),
                     color = EsquisseColors.StudioMutedLight,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.padding(top = 4.dp).semantics { heading() },
                 )
-                section.tools.chunked(2).forEach { pair ->
+                section.tools.chunked(columns).forEach { pair ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         pair.forEach { tool -> ToolCard(tool, Modifier.weight(1f)) }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        if (pair.size < columns) Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -123,7 +134,7 @@ private fun ToolCard(tool: ToolEntry, modifier: Modifier) {
             }
             .heightIn(min = 48.dp)
             .clip(shape)
-            .background(if (tool.active) Color(0x33FFD580) else EsquisseColors.StudioFloatingElevated)
+            .background(if (tool.active) EsquisseColors.StudioSelectedBg else EsquisseColors.StudioFloatingElevated)
             .border(if (tool.active) 1.dp else 0.dp, if (tool.active) EsquisseColors.StudioAccent else Color.Transparent, shape)
             .semantics { selected = tool.active }
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = tool.onClick)
@@ -180,8 +191,8 @@ fun TracePickerDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable { onPick(e) }
-                            .heightIn(min = 44.dp)
+                            .clickable(role = Role.Button) { onPick(e) }
+                            .heightIn(min = 48.dp)
                             .padding(vertical = 12.dp, horizontal = 8.dp),
                     )
                 }

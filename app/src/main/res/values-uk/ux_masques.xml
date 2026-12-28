@@ -1,0 +1,25 @@
+<resources>
+    <string name="ux_masques_title">Маска шару</string>
+    <string name="ux_masques_add_reveal">Додати маску (усе видно)</string>
+    <string name="ux_masques_add_hide">Додати маску (усе приховано)</string>
+    <string name="ux_masques_add_selection">Маска з виділення</string>
+    <string name="ux_masques_edit_pixels">Редагувати пікселі</string>
+    <string name="ux_masques_edit_mask">Редагувати маску</string>
+    <string name="ux_masques_enabled">Маску увімкнено</string>
+    <string name="ux_masques_invert">Інвертувати маску</string>
+    <string name="ux_masques_apply">Застосувати маску</string>
+    <string name="ux_masques_apply_unavailable_group">Щоб застосувати маску групи, спершу зведіть групу.</string>
+    <string name="ux_masques_merge_applies">Об’єднання застосовує маски.</string>
+    <string name="ux_masques_hint">Чорне ховає, біле показує. Гумка показує.</string>
+    <string name="ux_masques_thumb_mask">Маска: %1$s</string>
+    <string name="ux_masques_state_editing">редагується</string>
+    <string name="ux_masques_state_off">вимкнено</string>
+    <string name="ux_masques_need_selection">Спершу виділіть область або виберіть інший тип маски.</string>
+    <string name="ux_masques_already">Цей елемент уже має маску.</string>
+    <string name="ux_masques_fb_added">Маску додано</string>
+    <string name="ux_masques_fb_inverted">Маску інвертовано</string>
+    <string name="ux_masques_fb_enabled">Маску увімкнено</string>
+    <string name="ux_masques_fb_disabled">Маску вимкнено</string>
+    <string name="ux_masques_fb_applied">Маску застосовано до пікселів</string>
+    <string name="ux_masques_fb_removed">Маску видалено</string>
+</resources>

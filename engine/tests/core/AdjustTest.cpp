@@ -6,6 +6,7 @@
 #include <cstring>
 #include <vector>
 
+#include "FakeBackend.hpp"
 #include "FxDoc.hpp"
 #include "esquisse_engine.h"
 
@@ -426,6 +427,259 @@ TEST(AdjustReplayTest, UndoHistoryIsCutAtTheLastStructureStepWhenCheckpointedWit
         EXPECT_EQ(depthAfter(true, clean), 1) << mode;
         EXPECT_GT(depthAfter(false, clean), 1) << mode;
     }
+}
+
+TEST(AdjustLayerTest, LiveWetStrokeUnderAdjustmentLayerStaysVisible) {
+    FxDoc doc(kW, kH);
+    const int baseId = doc.layer(FxImage(static_cast<std::size_t>(kW) * kH * 4u, 0), kW, kH);
+    // Calque de réglage fort : assombrit fortement ce qui est dessous.
+    es_adjust_v2 adj = fxIdentityAdjust();
+    adj.lightness = -55.0f;
+    const int adjId = es_adjust_layer_add(doc.e(), 0, -1, &adj);
+    ASSERT_GT(adjId, 0);
+    ASSERT_EQ(es_layer_set_active(doc.e(), baseId), ES_OK);
+    es_render_full(doc.e(), kFxIdentity);
+    const FxImage screenBefore = doc.backend().screen();
+
+    // Début et milieu d'un trait vif (avant es_stroke_end) : le rendu live doit montrer le trait réglé.
+    es_raw_sample s0{20.0f, 100.0f, 0.0, 0.9f, -1.f, 0.f, 0.f};
+    ASSERT_EQ(es_stroke_begin(doc.e(), ES_BRUSH_MARKER, 18.0f, 0xFF20C020u, 1.0f, 1u, kFxIdentity, &s0), ES_OK);
+    const es_raw_sample pts[6] = {
+        {40.0f, 100.0f, 12.0, 0.9f, -1.f, 0.f, 0.f},
+        {60.0f, 100.0f, 24.0, 0.9f, -1.f, 0.f, 0.f},
+        {80.0f, 100.0f, 36.0, 0.9f, -1.f, 0.f, 0.f},
+        {100.0f, 100.0f, 48.0, 0.9f, -1.f, 0.f, 0.f},
+        {120.0f, 100.0f, 60.0, 0.9f, -1.f, 0.f, 0.f},
+        {140.0f, 100.0f, 72.0, 0.9f, -1.f, 0.f, 0.f},
+    };
+    ASSERT_EQ(es_stroke_add(doc.e(), pts, 6), ES_OK);
+    es_render_front(doc.e(), kFxIdentity, nullptr, 0);
+    es_render_full(doc.e(), kFxIdentity);
+    const FxImage screenLive = doc.backend().screen();
+    ASSERT_EQ(screenLive.size(), screenBefore.size());
+
+    const std::size_t mid = (static_cast<std::size_t>(100) * kW + 80) * 4u;
+    // Le pixel au centre du trait en cours change nettement par rapport au fond déjà assombri, et subit le réglage
+    // (canal vert assombri en dessous de 180 par l'assombrissement du calque de réglage).
+    EXPECT_NE(screenLive[mid + 0u], screenBefore[mid + 0u]);
+    EXPECT_GT(screenLive[mid + 1u], screenLive[mid + 0u] + 20);
+    EXPECT_LT(screenLive[mid + 1u], 180);
+
+    ASSERT_EQ(es_stroke_end(doc.e()), ES_OK);
+    es_render_full(doc.e(), kFxIdentity);
+    const FxImage screenAfter = doc.backend().screen();
+    EXPECT_GT(screenAfter[mid + 1u], screenAfter[mid + 0u] + 20);
+}
+
+// Document : motif opaque actif sous un calque de réglage qui l'assombrit. L'écran est comparé à l'image composée depuis
+// le magasin, qui fait foi.
+struct UnderAdjustDoc : FxDoc {
+    UnderAdjustDoc() : FxDoc(kW, kH) {
+        const int baseId = patternLayer();
+        es_adjust_v2 adj = fxIdentityAdjust();
+        adj.lightness = -30.0f;
+        EXPECT_GT(es_adjust_layer_add(e(), 0, -1, &adj), 0);
+        EXPECT_EQ(es_layer_set_active(e(), baseId), ES_OK);
+    }
+    FxImage show() {
+        es_render_full(e(), kFxIdentity);
+        return backend().screen();
+    }
+    void drainIdle() {
+        for (int i = 0; i < 1000 && es_idle(e(), 100000) == 1; ++i) {
+        }
+    }
+};
+
+constexpr int kScreenTolerance = 2;
+
+TEST(AdjustLayerTest, SmudgeUnderAdjustmentLayerStaysVisibleAfterTheStroke) {
+    UnderAdjustDoc doc;
+    doc.backend().setReadbackLatency(4);
+    const FxImage before = doc.show();
+
+    const es_raw_sample first{40.0f, 100.0f, 0.0, 0.9f, -1.f, 0.f, 0.f};
+    ASSERT_EQ(es_stroke_begin(doc.e(), ES_BRUSH_SMUDGE, 20.0f, 0xFF000000u, 1.0f, 5u, kFxIdentity, &first), ES_OK);
+    std::vector<es_raw_sample> pts;
+    for (int i = 1; i <= 30; ++i) {
+        pts.push_back({40.0f + 5.0f * static_cast<float>(i), 100.0f, 12.0 * i, 0.9f, -1.f, 0.f, 0.f});
+    }
+    ASSERT_EQ(es_stroke_add(doc.e(), pts.data(), static_cast<int>(pts.size())), ES_OK);
+    const FxImage live = doc.show();
+    EXPECT_GT(fxMaxDiff(live, before), 20) << "l'estompe doit se voir pendant le trait";
+
+    ASSERT_EQ(es_stroke_end(doc.e()), ES_OK);
+    const FxImage lifted = doc.show();   // les relectures ne sont pas encore arrivées
+    doc.drainIdle();
+    const FxImage settled = doc.show();
+    const FxImage expected = doc.compose();
+    EXPECT_GT(fxMaxDiff(expected, before), 20);
+    EXPECT_LE(fxMaxDiff(lifted, expected), kScreenTolerance);
+    EXPECT_LE(fxMaxDiff(settled, expected), kScreenTolerance);
+
+    // Un trait annulé rend l'écran d'avant.
+    ASSERT_EQ(es_stroke_begin(doc.e(), ES_BRUSH_SMUDGE, 20.0f, 0xFF000000u, 1.0f, 6u, kFxIdentity, &first), ES_OK);
+    ASSERT_EQ(es_stroke_add(doc.e(), pts.data(), static_cast<int>(pts.size())), ES_OK);
+    (void)doc.show();
+    ASSERT_EQ(es_stroke_cancel(doc.e()), ES_OK);
+    EXPECT_EQ(doc.show(), settled);
+}
+
+TEST(AdjustLayerTest, BitmapTipStrokeUnderAdjustmentLayerShowsTheRealTipAfterTheStroke) {
+    UnderAdjustDoc doc;
+    const std::vector<std::uint8_t> tip = fxCrossTip();
+    ASSERT_EQ(es_brush_tip_register(doc.e(), 3, tip.data(), 33, 33), ES_OK);
+    doc.backend().setReadbackLatency(4);
+    const FxImage before = doc.show();
+    es_brush_dynamics dyn = fxTipDynamics(3);
+    dyn.spacing_ratio = 2.0f;   // pointes séparées : la croix ne se confond pas avec un disque
+
+    ASSERT_EQ(doc.stroke(ES_BRUSH_MARKER, 0xFFE0E0E0u, 40.0f, 240.0f, 60.0f, 24.0f, 9u, 0.0, 1.0f, nullptr, 0.0f, &dyn),
+              ES_OK);
+    const FxImage lifted = doc.show();
+    doc.drainIdle();
+    const FxImage settled = doc.show();
+    const FxImage expected = doc.compose();
+    EXPECT_GT(fxMaxDiff(expected, before), 20);
+    EXPECT_LE(fxMaxDiff(lifted, expected), kScreenTolerance);
+    EXPECT_LE(fxMaxDiff(settled, expected), kScreenTolerance);
+}
+
+TEST(AdjustLayerTest, AQuickSecondStrokeUnderAdjustmentLayerKeepsTheFirstOnScreen) {
+    UnderAdjustDoc doc;
+    doc.backend().setReadbackLatency(1000);   // le premier trait n'est jamais relu avant le second
+    const FxImage before = doc.show();
+    ASSERT_EQ(doc.stroke(ES_BRUSH_MARKER, 0xFFE0E0E0u, 40.0f, 200.0f, 60.0f, 14.0f, 9u), ES_OK);
+
+    const es_raw_sample first{40.0f, 140.0f, 0.0, 0.9f, -1.f, 0.f, 0.f};
+    ASSERT_EQ(es_stroke_begin(doc.e(), ES_BRUSH_MARKER, 14.0f, 0xFF202020u, 1.0f, 10u, kFxIdentity, &first), ES_OK);
+    std::vector<es_raw_sample> pts;
+    for (int i = 1; i <= 20; ++i) {
+        pts.push_back({40.0f + 6.0f * static_cast<float>(i), 140.0f, 12.0 * i, 0.9f, -1.f, 0.f, 0.f});
+    }
+    ASSERT_EQ(es_stroke_add(doc.e(), pts.data(), static_cast<int>(pts.size())), ES_OK);
+    const FxImage live = doc.show();
+    const std::size_t onFirst = (static_cast<std::size_t>(60) * kW + 120) * 4u;
+    const std::size_t onSecond = (static_cast<std::size_t>(140) * kW + 100) * 4u;
+    EXPECT_GT(std::abs(static_cast<int>(live[onFirst]) - static_cast<int>(before[onFirst])), 20);
+    EXPECT_GT(std::abs(static_cast<int>(live[onSecond]) - static_cast<int>(before[onSecond])), 20);
+    ASSERT_EQ(es_stroke_end(doc.e()), ES_OK);
+}
+
+// Rendu qui annonce les groupes mais refuse chaque tuile (mémoire GPU insuffisante) : le moteur compose depuis le magasin.
+class RefusingGroupBackend : public FakeBackend {
+public:
+    using FakeBackend::FakeBackend;
+    bool supportsGroupedFinal() const override { return true; }
+};
+
+TEST(AdjustLayerTest, StrokesStayVisibleWhenTheBackendRefusesGroupedTiles) {
+    for (const int brush : {static_cast<int>(ES_BRUSH_SMUDGE), static_cast<int>(ES_BRUSH_PENCIL)}) {
+        TempDir dir;
+        RefusingGroupBackend backend(4);
+        es_config cfg{};
+        cfg.budget_bytes = 32u * 1024u * 1024u;
+        cfg.canvas_w = kW;
+        cfg.canvas_h = kH;
+        cfg.dp_per_px = 1.5f;
+        es_engine* e = es_engine_create(&cfg, &backend);
+        ASSERT_NE(e, nullptr);
+        ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+        ASSERT_EQ(es_gl_init(e), ES_OK);
+        ASSERT_EQ(es_set_present_options(e, 0xFFF7F4EEu, 0.0f, 0, ES_GRID_NONE, 64.0f, 0u), ES_OK);
+        const int id = es_import_image(e, fxPattern(kW, kH).data(), kW, kH, ES_IMPORT_NORMAL);
+        ASSERT_GT(id, 0);
+        ASSERT_EQ(es_layer_set_active(e, id), ES_OK);
+        const int32_t ids[1] = {id};
+        const int group = es_group_wrap(e, ids, 1);
+        ASSERT_GT(group, 0);
+        ASSERT_EQ(es_layer_set_props(e, group, 0.7f, ES_BLEND_NORMAL, 1, 0, 0), ES_OK);
+
+        const es_raw_sample first{40.0f, 100.0f, 0.0, 0.9f, -1.f, 0.f, 0.f};
+        ASSERT_EQ(es_stroke_begin(e, brush, 20.0f, 0xFFFFFFFFu, 1.0f, 5u, kFxIdentity, &first), ES_OK);
+        std::vector<es_raw_sample> pts;
+        for (int i = 1; i <= 30; ++i) {
+            pts.push_back({40.0f + 5.0f * static_cast<float>(i), 100.0f, 12.0 * i, 0.9f, -1.f, 0.f, 0.f});
+        }
+        ASSERT_EQ(es_stroke_add(e, pts.data(), static_cast<int>(pts.size())), ES_OK);
+        ASSERT_EQ(es_stroke_end(e), ES_OK);
+        es_render_full(e, kFxIdentity);
+        const std::vector<std::uint8_t> screen = backend.readDisplayTile(0, 0);
+
+        FxImage expected(static_cast<std::size_t>(kW) * kH * 4u);
+        ASSERT_EQ(es_export_band(e, 1.0f, 0, kH, expected.data()), ES_OK);
+        int worst = 0;
+        for (int y = 0; y < kH; ++y) {
+            for (int x = 0; x < 256; ++x) {
+                for (int c = 0; c < 3; ++c) {
+                    const int a = screen[(static_cast<std::size_t>(y) * 256u + static_cast<std::size_t>(x)) * 4u + c];
+                    const int b = expected[(static_cast<std::size_t>(y) * kW + static_cast<std::size_t>(x)) * 4u + c];
+                    worst = std::max(worst, std::abs(a - b));
+                }
+            }
+        }
+        EXPECT_LE(worst, kScreenTolerance) << "brosse " << brush;
+        EXPECT_EQ(es_doc_close(e), ES_OK);
+        es_engine_destroy(e);
+    }
+}
+
+TEST(AdjustLayerTest, AdjustmentLayerInsideGroupModifiesGroupPixels) {
+    FxDoc doc(kW, kH);
+    const int patChild = doc.patternLayer();
+    const std::int32_t gIds[1] = {patChild};
+    const int g = es_group_wrap(doc.e(), gIds, 1);
+    ASSERT_GT(g, 0);
+
+    FxDoc plainDoc(kW, kH);
+    const int patPlain = plainDoc.patternLayer();
+    const std::int32_t gpIds[1] = {patPlain};
+    const int gp = es_group_wrap(plainDoc.e(), gpIds, 1);
+    ASSERT_GT(gp, 0);
+
+    const es_adjust_v2 adj = pointwise();
+    const int adjId = es_adjust_layer_add(doc.e(), g, -1, &adj);
+    ASSERT_GT(adjId, 0);
+
+    const FxImage withAdj = doc.compose();
+    const FxImage withoutAdj = plainDoc.compose();
+    EXPECT_NE(fxHash(withAdj), fxHash(withoutAdj));
+    doc.restart(false);
+    EXPECT_EQ(doc.compose(), withAdj);
+}
+
+TEST(AdjustLayerTest, LiveOpacityPreviewUpdatesScreenWithoutAddingHistory) {
+    FxDoc doc(kW, kH);
+    FxImage solidBlue(static_cast<std::size_t>(kW) * kH * 4u, 0);
+    for (std::size_t i = 0; i < solidBlue.size(); i += 4u) {
+        solidBlue[i + 0u] = 10;
+        solidBlue[i + 1u] = 40;
+        solidBlue[i + 2u] = 240;
+        solidBlue[i + 3u] = 255;
+    }
+    const int topId = doc.layer(solidBlue, kW, kH);
+    es_render_full(doc.e(), kFxIdentity);
+    const FxImage screenFull = doc.backend().screen();
+    const int histBefore = es_history_count(doc.e());
+
+    ASSERT_EQ(es_layer_set_opacity_preview(doc.e(), static_cast<std::uint32_t>(topId), 0.25f), ES_OK);
+    EXPECT_EQ(es_history_count(doc.e()), histBefore);
+    es_render_full(doc.e(), kFxIdentity);
+    const FxImage screenPreview = doc.backend().screen();
+
+    const std::size_t p = (static_cast<std::size_t>(50) * kW + 50) * 4u;
+    // Avec papier clair (R ~247) et bleu à 25%, le canal rouge remonte nettement au-dessus de 150.
+    EXPECT_LT(screenFull[p + 0u], 25);
+    EXPECT_GT(screenPreview[p + 0u], 150);
+
+    // L'export/composition documentaire n'est pas altéré par l'aperçu, et opacity < 0 annule l'aperçu.
+    es_layer_info info{};
+    ASSERT_EQ(es_layer_get(doc.e(), 1, &info), ES_OK);
+    EXPECT_FLOAT_EQ(info.opacity, 1.0f);
+
+    ASSERT_EQ(es_layer_set_opacity_preview(doc.e(), static_cast<std::uint32_t>(topId), -1.0f), ES_OK);
+    es_render_full(doc.e(), kFxIdentity);
+    EXPECT_EQ(doc.backend().screen(), screenFull);
 }
 
 } // namespace

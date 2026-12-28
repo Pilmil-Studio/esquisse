@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,6 +18,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import fr.pilmil.core.designsystem.PilmilSpacing
 import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.atelier.AtelierCapabilities
 import fr.pilmil.esquisse.atelier.AtelierController
 import fr.pilmil.esquisse.atelier.DisplayOptions
 import fr.pilmil.esquisse.atelier.FillSettings
@@ -31,6 +35,7 @@ import fr.pilmil.esquisse.atelier.PerspectiveGuideState
 import fr.pilmil.esquisse.atelier.SelectionController
 import fr.pilmil.esquisse.input.ViewTransform
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 
 private const val LAYER_REFRESH_DEBOUNCE_MS = 350L
@@ -85,8 +90,8 @@ fun AtelierOverlayHost(
         mirror = display.mirror,
         canvasW = canvasWidthPx,
         canvasH = canvasHeightPx,
-        showHandles = popoverOpen,
         onMoveCenter = { x, y -> onShapeGuideChange(shapeGuide.copy(cx = x, cy = y)) },
+        onRotate = { onShapeGuideChange(shapeGuide.copy(angleDeg = it)) },
     )
     GuidesOverlay(
         guidesX = guidesX,
@@ -145,37 +150,27 @@ fun AtelierPopoverHost(
     onGradientMode: (Int?) -> Unit,
     liquifyActive: Boolean,
     onToggleLiquify: () -> Unit,
+    capabilities: Flow<AtelierCapabilities>,
     onExitAtelier: () -> Unit,
 ) {
+    // Suivi seulement panneau ouvert : le Carnet ne paie rien.
+    val atelierCapabilities by capabilities.collectAsState(initial = null)
+
     Column(horizontalAlignment = Alignment.End) {
         Spacer(modifier = Modifier.height(PilmilSpacing.sm))
-        Surface(
-            color = EsquisseColors.StudioFloatingBg,
-            shape = RoundedCornerShape(14.dp),
-            tonalElevation = 4.dp,
-            modifier = Modifier
-                .width(340.dp)
-                .padding(bottom = PilmilSpacing.xs),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = PilmilSpacing.sm),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
+        // Dans la feuille basse, le retour au Carnet est dans l'en-tête.
+        if (!LocalPanelInSheet.current) {
+            Surface(
+                color = EsquisseColors.StudioFloatingBg,
+                shape = RoundedCornerShape(14.dp),
+                tonalElevation = 4.dp,
+                modifier = Modifier.width(340.dp).padding(bottom = PilmilSpacing.xs),
             ) {
-                TextButton(onClick = onExitAtelier) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = null,
-                        tint = EsquisseColors.StudioPaperDefault,
-                    )
-                    Spacer(modifier = Modifier.width(PilmilSpacing.xs))
-                    Text(
-                        text = stringResource(R.string.atelier_exit_to_carnet),
-                        color = EsquisseColors.StudioPaperDefault,
-                    )
-                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = PilmilSpacing.sm),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) { ExitAtelierButton(onExitAtelier) }
             }
         }
         AtelierPopover(
@@ -209,6 +204,20 @@ fun AtelierPopoverHost(
             onGradientMode = onGradientMode,
             liquifyActive = liquifyActive,
             onToggleLiquify = onToggleLiquify,
+            capabilities = atelierCapabilities,
         )
+    }
+}
+
+@Composable
+internal fun ExitAtelierButton(onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp)) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = null,
+            tint = EsquisseColors.StudioPaperDefault,
+        )
+        Spacer(modifier = Modifier.width(PilmilSpacing.xs))
+        Text(text = stringResource(R.string.atelier_exit_to_carnet), color = EsquisseColors.StudioPaperDefault)
     }
 }

@@ -273,6 +273,11 @@ public:
         (void)srcX; (void)srcY; (void)layerId; (void)aligned;
     }
     virtual void clearCloneSource() {}
+    virtual void setCloneSourceTile(int tx, int ty, const std::uint8_t* pixels) {
+        (void)tx; (void)ty; (void)pixels;
+    }
+    virtual void clearCloneSourceTiles() {}
+    virtual void setCloneActiveBrush(bool active) noexcept { (void)active; }
     // Décalage source - tampon d'un clonage aligné (fixé au premier tampon qui suit la source) : lu pour être persisté,
     // rendu après la réouverture. Rendu sans clonage : false / sans effet.
     virtual bool cloneOffset(float& x, float& y) const noexcept { (void)x; (void)y; return false; }
@@ -281,6 +286,8 @@ public:
     virtual void stampClone(const Dab* dabs, int n) { (void)dabs; (void)n; }
     virtual void setTileablePreview(bool enabled) noexcept { (void)enabled; }
     virtual bool tileablePreview() const noexcept { return false; }
+    virtual void setTileableMode(int mode) noexcept { setTileablePreview(mode != 0); }
+    virtual int tileableMode() const noexcept { return tileablePreview() ? 1 : 0; }
     virtual void setActiveLayerId(int layerId) noexcept { (void)layerId; }
     virtual float sampleWetPickup(int layerId, float x, float y, float radius,
                                   std::uint32_t* outPickedArgb = nullptr) {

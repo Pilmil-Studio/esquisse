@@ -36,6 +36,7 @@ internal fun StudioLayerActions(controller: AtelierController, layerId: Int) {
             text = t
         }
     }
+    if (kind == LayerKind.VECTOR) return
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         if (kind == LayerKind.TEXT) {
             AtelierChip(stringResource(R.string.text_edit_layer), false) {

@@ -1,0 +1,25 @@
+<resources>
+    <string name="ux_masques_title">圖層遮色片</string>
+    <string name="ux_masques_add_reveal">新增遮色片（全部顯示）</string>
+    <string name="ux_masques_add_hide">新增遮色片（全部隱藏）</string>
+    <string name="ux_masques_add_selection">從選取範圍建立遮色片</string>
+    <string name="ux_masques_edit_pixels">編輯像素</string>
+    <string name="ux_masques_edit_mask">編輯遮色片</string>
+    <string name="ux_masques_enabled">啟用遮色片</string>
+    <string name="ux_masques_invert">反轉遮色片</string>
+    <string name="ux_masques_apply">套用遮色片</string>
+    <string name="ux_masques_apply_unavailable_group">請先平面化群組，再套用其遮色片。</string>
+    <string name="ux_masques_merge_applies">合併時會套用遮色片。</string>
+    <string name="ux_masques_hint">黑色隱藏，白色顯示。橡皮擦用於顯示。</string>
+    <string name="ux_masques_thumb_mask">%1$s的遮色片</string>
+    <string name="ux_masques_state_editing">正在編輯</string>
+    <string name="ux_masques_state_off">已停用</string>
+    <string name="ux_masques_need_selection">請先選取一個區域，或選擇其他遮色片類型。</string>
+    <string name="ux_masques_already">此項目已有遮色片。</string>
+    <string name="ux_masques_fb_added">已新增遮色片</string>
+    <string name="ux_masques_fb_inverted">已反轉遮色片</string>
+    <string name="ux_masques_fb_enabled">已啟用遮色片</string>
+    <string name="ux_masques_fb_disabled">已停用遮色片</string>
+    <string name="ux_masques_fb_applied">已將遮色片套用至像素</string>
+    <string name="ux_masques_fb_removed">已刪除遮色片</string>
+</resources>

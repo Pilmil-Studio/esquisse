@@ -2,6 +2,7 @@
 
 #include "doc/doc_types.hpp"
 #include "tiles/ColdStorage.hpp"
+#include "vector/VectorTypes.hpp"
 
 #include <array>
 #include <cstdint>
@@ -14,6 +15,7 @@ namespace esquisse {
 /// Nature d'un nœud de l'arbre des calques (`LayerState::kind`).
 inline constexpr std::uint8_t kNodeLayer = 0;
 inline constexpr std::uint8_t kNodeGroup = 1;
+inline constexpr std::uint8_t kNodeVector = 3;
 
 /// Bits de `LayerState::group_flags`.
 inline constexpr std::uint8_t kNodeFlagCollapsed = 1u;     // groupe replié dans le panneau
@@ -127,12 +129,16 @@ struct WetTileEntry {
     float wetness = 0.0f;
     std::uint32_t pigment_argb = 0;
     std::uint64_t last_touch_seq = 0;
+    double deposited_ms = 0.0;
+    bool has_timestamp = false;
 
     bool operator==(const WetTileEntry& other) const {
         return tile_key == other.tile_key &&
                wetness == other.wetness &&
                pigment_argb == other.pigment_argb &&
-               last_touch_seq == other.last_touch_seq;
+               last_touch_seq == other.last_touch_seq &&
+               has_timestamp == other.has_timestamp &&
+               (!has_timestamp || deposited_ms == other.deposited_ms);
     }
     bool operator!=(const WetTileEntry& other) const { return !(*this == other); }
 };
@@ -158,8 +164,12 @@ struct LayerState {
     AdjustLayerParams adjust{};
     bool has_text = false;
     TextLayerMeta text{};
+    // Version 7 (évolution 21) : calques vectoriels natifs éditables.
+    bool has_vector = false;
+    VectorLayerData vector_data{};
 
     bool isGroup() const noexcept { return kind == kNodeGroup; }
+    bool isVector() const noexcept { return kind == kNodeVector; }
 
     bool operator==(const LayerState& other) const {
         return id == other.id &&
@@ -177,7 +187,9 @@ struct LayerState {
                has_adjust == other.has_adjust &&
                adjust == other.adjust &&
                has_text == other.has_text &&
-               text == other.text;
+               text == other.text &&
+               has_vector == other.has_vector &&
+               (!has_vector || vector_data == other.vector_data);
     }
     bool operator!=(const LayerState& other) const { return !(*this == other); }
 };
@@ -196,17 +208,19 @@ struct UndoTileRef {
 /// Entrée d'historique persistée : liste de couples `(TileKey, ColdHandle)` dans `undo.pack`.
 struct UndoEntryIndex {
     std::vector<UndoTileRef> tiles;
-    // Version 6 : étape de redimensionnement de la toile (tailles avant / après).
+    // Version 6 : étape de redimensionnement de la toile (tailles avant / après) et métadonnées texte.
     bool has_canvas_resize = false;
     std::uint32_t prev_canvas_w = 0;
     std::uint32_t prev_canvas_h = 0;
     std::uint32_t next_canvas_w = 0;
     std::uint32_t next_canvas_h = 0;
+    std::vector<std::pair<std::uint32_t, TextLayerMeta>> canvas_text_metas;
 
     bool operator==(const UndoEntryIndex& other) const {
         return tiles == other.tiles && has_canvas_resize == other.has_canvas_resize &&
                prev_canvas_w == other.prev_canvas_w && prev_canvas_h == other.prev_canvas_h &&
-               next_canvas_w == other.next_canvas_w && next_canvas_h == other.next_canvas_h;
+               next_canvas_w == other.next_canvas_w && next_canvas_h == other.next_canvas_h &&
+               canvas_text_metas == other.canvas_text_metas;
     }
     bool operator!=(const UndoEntryIndex& other) const { return !(*this == other); }
 };
@@ -264,6 +278,8 @@ inline constexpr std::uint8_t kDocStateVersionWithExtended = 5;
 // Version 6 : calques de réglage complets (courbes, balance, flous directionnel et radial) et toile redimensionnée
 // dans l'index d'historique. Écrite seulement si le document en a besoin ; la version 5 reste lue.
 inline constexpr std::uint8_t kDocStateVersionWithAdjustFull = 6;
+// Version 7 (évolution 21) : calques vectoriels (écrite uniquement si un calque vectoriel est présent).
+inline constexpr std::uint8_t kDocStateVersionWithVector = 7;
 inline constexpr std::size_t kMaxPersistedWetTiles = 512;
 inline constexpr const char* kStateFileName = "state.bin";
 inline constexpr const char* kStateTmpFileName = "state.tmp";
@@ -277,7 +293,7 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state);
 /// `maxVersion` plafonne les versions acceptées (tests de compatibilité : lecteur antérieur à la version 4).
 /// En version 4+, un arbre invalide est réparé (voir repairLayerTree), jamais refusé.
 DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocState& out,
-                              std::uint8_t maxVersion = kDocStateVersionWithAdjustFull);
+                              std::uint8_t maxVersion = kDocStateVersionWithVector);
 
 /// Sérialise / désérialise et persiste atomiquement `wet_tiles.bin` (borné à `kMaxPersistedWetTiles`).
 std::vector<std::uint8_t> serializeWetTiles(const std::vector<WetTileEntry>& tiles);

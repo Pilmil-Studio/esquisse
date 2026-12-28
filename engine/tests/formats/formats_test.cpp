@@ -1403,5 +1403,222 @@ TEST(FormatsMemoryTest, ExportPng4096x4096MemoryPeakUnder2MBPlusOneTileRow) {
     EXPECT_GT(sink.totalBytes, 1024u);
 }
 
+// --- Fidélité des échanges : écrêtage PSD, papier ORA, luminance ----------------------------------
+
+TEST(FormatsPsdTest, ClippingFlagRoundtrip) {
+    constexpr int W = 16, H = 16;
+    std::vector<PsdLayerExport> nodes;
+    nodes.push_back(psdLayer("base", -1, 1.0f, FileBlendMode::Normal, 200, W, H));
+    nodes.push_back(psdLayer("écrêté", -1, 0.5f, FileBlendMode::Multiply, 90, W, H));
+    nodes.back().clip = true;
+    nodes.push_back(psdGroup("G", -1, 1.0f, FileBlendMode::PassThrough));
+    nodes.push_back(psdLayer("base G", 2, 1.0f, FileBlendMode::Normal, 50, W, H));
+    nodes.push_back(psdLayer("écrêté G", 2, 1.0f, FileBlendMode::Normal, 60, W, H));
+    nodes.back().clip = true;
+
+    esquisse::test::TempDir tmp;
+    const auto white = [](int, int rows, std::uint8_t* out) {
+        std::memset(out, 255, static_cast<std::size_t>(rows) * W * 4u);
+        return true;
+    };
+    class ClipReceiver final : public PsdLayerReceiver {
+    public:
+        TileSink* beginLayer(const PsdLayerImport& meta) override {
+            metas.push_back(meta);
+            return nullptr;
+        }
+        int maxGroupDepth() const override { return 4; }
+        std::vector<PsdLayerImport> metas;
+    };
+
+    const std::string path = tmp.file("clip.psd");
+    ASSERT_TRUE(exportPsd(path.c_str(), W, H, nodes, white).ok);
+    ClipReceiver rec;
+    FileByteSource src(path);
+    const FormatStatus st = importPsd(src, rec);
+    ASSERT_TRUE(st.ok) << st.message;
+    EXPECT_TRUE(st.warnings.empty());
+    ASSERT_EQ(rec.metas.size(), 4u);
+    const bool expected[4] = {false, true, false, true};
+    for (std::size_t i = 0; i < 4u; ++i) EXPECT_EQ(rec.metas[i].clip, expected[i]) << rec.metas[i].name;
+
+    // Second aller-retour depuis ce qui a été lu : l'écrêtage ne dérive pas.
+    std::vector<PsdLayerExport> again;
+    for (const PsdLayerImport& m : rec.metas) {
+        again.push_back(psdLayer(m.name, -1, m.opacity, m.blendMode, 10, W, H));
+        again.back().clip = m.clip;
+    }
+    const std::string path2 = tmp.file("clip2.psd");
+    ASSERT_TRUE(exportPsd(path2.c_str(), W, H, again, white).ok);
+    ClipReceiver rec2;
+    FileByteSource src2(path2);
+    ASSERT_TRUE(importPsd(src2, rec2).ok);
+    ASSERT_EQ(rec2.metas.size(), 4u);
+    for (std::size_t i = 0; i < 4u; ++i) EXPECT_EQ(rec2.metas[i].clip, expected[i]);
+}
+
+TEST(FormatsPsdTest, WriteFailuresAreReported) {
+    std::vector<PsdLayerExport> nodes = {psdLayer("a", -1, 1.0f, FileBlendMode::Normal, 200, 64, 64)};
+    const auto white = [](int, int rows, std::uint8_t* out) {
+        std::memset(out, 255, static_cast<std::size_t>(rows) * 64u * 4u);
+        return true;
+    };
+    esquisse::test::TempDir tmp;
+    const FormatStatus missing = exportPsd((tmp.path() + "/absent/x.psd").c_str(), 64, 64, nodes, white);
+    EXPECT_FALSE(missing.ok);
+    EXPECT_TRUE(missing.error == FormatError::IoError);
+    if (std::filesystem::exists("/dev/full")) {   // disque plein
+        const FormatStatus full = exportPsd("/dev/full", 64, 64, nodes, white);
+        EXPECT_FALSE(full.ok);
+        EXPECT_TRUE(full.error == FormatError::IoError);
+    }
+    nodes[0].readBand = [](int, int, std::uint8_t*) { return false; };
+    const FormatStatus unread = exportPsd(tmp.file("x.psd").c_str(), 64, 64, nodes, white);
+    EXPECT_FALSE(unread.ok);
+    EXPECT_TRUE(unread.error == FormatError::IoError);
+}
+
+/// Papier lu dans une archive dont la pile racine porte `attrs`.
+OraDocument importPaper(const std::string& attrs, FormatStatus& st) {
+    MemoryByteSink sink;
+    ZipWriter zip;
+    EXPECT_TRUE(zip.begin(sink).ok);
+    EXPECT_TRUE(zip.writeEntry("mimetype", "image/openraster", 16, false).ok);
+    const std::string xml = "<image w=\"8\" h=\"8\"><stack " + attrs + "/></image>";
+    EXPECT_TRUE(zip.writeEntry("stack.xml", xml.data(), xml.size(), true).ok);
+    EXPECT_TRUE(zip.finish().ok);
+    TreeReceiver rec(4);
+    OraDocument doc;
+    MemoryByteSource src(sink.data());
+    st = importOra(src, static_cast<OraLayerReceiver&>(rec), &doc);
+    return doc;
+}
+
+TEST(FormatsOraTest, PaperGrainIdRoundtripAndBounds) {
+    MemoryTileCanvas img(8, 8);
+    OraDocument doc;
+    doc.canvasWidth = doc.canvasHeight = 8;
+    doc.paper.present = true;
+    doc.paper.colorArgb = 0xFF102030u;
+    doc.paper.grainStrength = 0.25f;
+    doc.paper.grainId = "aquarelle <300 g> & \"torchon\"";
+    std::vector<OraLayerExport> layers = {oraLayer("a", &img)};
+    MemoryByteSink sink;
+    ASSERT_TRUE(exportOra(doc, layers, sink).ok);
+    OraDocument read;
+    TreeReceiver rec(4);
+    MemoryByteSource src(sink.data());
+    ASSERT_TRUE(importOra(src, static_cast<OraLayerReceiver&>(rec), &read).ok);
+    EXPECT_EQ(read.paper.grainId, doc.paper.grainId);
+    EXPECT_EQ(read.paper.colorArgb, doc.paper.colorArgb);
+    EXPECT_FLOAT_EQ(read.paper.grainStrength, 0.25f);
+
+    // Grain seul : le papier est bien signalé, avec la couleur par défaut.
+    FormatStatus st;
+    const OraDocument alone = importPaper("esquisse:paper-grain=\"kraft\"", st);
+    ASSERT_TRUE(st.ok) << st.message;
+    EXPECT_TRUE(alone.paper.present);
+    EXPECT_EQ(alone.paper.grainId, "kraft");
+    EXPECT_EQ(alone.paper.colorArgb & 0xFFFFFFu, kDefaultPaperRgb);
+
+    // Identifiant démesuré : ignoré à la lecture comme à l'écriture.
+    const std::string huge(5000, 'g');
+    const OraDocument bounded = importPaper("esquisse:paper-grain=\"" + huge + "\"", st);
+    ASSERT_TRUE(st.ok);
+    EXPECT_TRUE(bounded.paper.grainId.empty());
+    EXPECT_FALSE(bounded.paper.present);
+    EXPECT_FALSE(st.warnings.empty());
+    doc.paper.grainId = huge;
+    MemoryByteSink hugeSink;
+    st = exportOra(doc, layers, hugeSink);
+    ASSERT_TRUE(st.ok);
+    EXPECT_TRUE(hasWarning(st, "trop long"));
+    EXPECT_EQ(readOraText(hugeSink.data(), "stack.xml").find("esquisse:paper-grain"), std::string::npos);
+}
+
+TEST(FormatsOraTest, PaperIsComposedIntoMergedImageOnlyOnRequest) {
+    constexpr int W = 300, H = 40;             // deux tuiles de large : le motif doit se répéter
+    MemoryTileCanvas img(W, H);
+    img.fillRectStraight(0, 0, 100, H, 100, 150, 200, 255);
+    img.fillRectStraight(100, 0, 200, H, 100, 150, 200, 128);
+    OraPaper paper;
+    paper.present = true;
+    paper.colorArgb = 0xFF806040u;
+    paper.grainStrength = 0.0f;
+    std::vector<OraLayerExport> layers = {oraLayer("a", &img)};
+
+    MemoryByteSink plain;
+    ASSERT_TRUE(exportOra(W, H, layers, plain, paper).ok);
+    const auto transparent = readOraPng(plain.data(), "mergedimage.png", W, H);
+    EXPECT_EQ(transparent->getPremulPixel(290, 5)[3], 0);
+
+    OraExportOptions options;
+    options.paperInMergedImage = true;
+    MemoryByteSink onPaper;
+    ASSERT_TRUE(exportOra(W, H, layers, onPaper, paper, options).ok);
+    using Px = std::array<std::uint8_t, 4>;
+    const auto merged = readOraPng(onPaper.data(), "mergedimage.png", W, H);
+    EXPECT_EQ(merged->getPremulPixel(290, 5), (Px{0x80, 0x60, 0x40, 255}));
+    EXPECT_EQ(merged->getPremulPixel(50, 5), (Px{100, 150, 200, 255}));
+    const Px half = merged->getPremulPixel(150, 5);
+    EXPECT_NEAR(half[0], (100 + 0x80) / 2, 1);
+    EXPECT_NEAR(half[2], (200 + 0x40) / 2, 1);
+    EXPECT_EQ(half[3], 255);
+    const auto thumb = readOraPng(onPaper.data(), "Thumbnails/thumbnail.png", 256, 34);
+    EXPECT_EQ(thumb->getPremulPixel(250, 5), (Px{0x80, 0x60, 0x40, 255}));
+    // Les calques eux-mêmes restent sans papier.
+    EXPECT_EQ(readOraPng(onPaper.data(), "data/layer0.png", W, H)->getPremulPixel(290, 5)[3], 0);
+
+    // Avec grain : même formule que l'affichage, motif répété toutes les 256 px.
+    paper.grainStrength = 0.5f;
+    MemoryByteSink grained;
+    ASSERT_TRUE(exportOra(W, H, layers, grained, paper, options).ok);
+    const auto textured = readOraPng(grained.data(), "mergedimage.png", W, H);
+    const auto pattern = pixel_math::buildPaperGrainTexture();
+    bool varies = false;
+    for (int x = 200; x < W; ++x) {
+        const float delta = (static_cast<float>(pattern[static_cast<std::size_t>(5 * 256 + x % 256)]) / 255.0f - 0.5f) * 0.5f;
+        const Px got = textured->getPremulPixel(x, 5);
+        ASSERT_EQ(got[0], pixel_math::floatToByte(0x80 / 255.0f + delta)) << x;
+        varies = varies || got[0] != 0x80;
+    }
+    EXPECT_TRUE(varies);
+
+    // Sans papier renseigné, l'option ne fabrique pas de fond.
+    MemoryByteSink noPaper;
+    ASSERT_TRUE(exportOra(W, H, layers, noPaper, OraPaper{}, options).ok);
+    EXPECT_EQ(readOraPng(noPaper.data(), "mergedimage.png", W, H)->getPremulPixel(290, 5)[3], 0);
+}
+
+TEST(FormatsBlendTest, LuminanceMatchesTheDisplay) {
+    using Blend = void (*)(std::uint8_t*, std::uint8_t, std::uint8_t, std::uint8_t, std::uint8_t);
+    const std::pair<FileBlendMode, Blend> modes[] = {
+        {FileBlendMode::Hue, [](std::uint8_t* d, std::uint8_t r, std::uint8_t g, std::uint8_t b, std::uint8_t a) { pixel_math::blendHue(d, r, g, b, a); }},
+        {FileBlendMode::Color, [](std::uint8_t* d, std::uint8_t r, std::uint8_t g, std::uint8_t b, std::uint8_t a) { pixel_math::blendColor(d, r, g, b, a); }},
+        {FileBlendMode::Saturation, [](std::uint8_t* d, std::uint8_t r, std::uint8_t g, std::uint8_t b, std::uint8_t a) { pixel_math::blendSaturation(d, r, g, b, a); }},
+        {FileBlendMode::Luminosity, [](std::uint8_t* d, std::uint8_t r, std::uint8_t g, std::uint8_t b, std::uint8_t a) { pixel_math::blendLuminosity(d, r, g, b, a); }},
+    };
+    const int v[] = {0, 40, 128, 200, 255};
+    EXPECT_FLOAT_EQ(detail::lum(1, 0, 0), pixel_math::blendLum(1, 0, 0));
+    EXPECT_FLOAT_EQ(detail::lum(0, 1, 0), pixel_math::blendLum(0, 1, 0));
+    EXPECT_FLOAT_EQ(detail::lum(0, 0, 1), pixel_math::blendLum(0, 0, 1));
+    int worst = 0;
+    for (const auto& [mode, display] : modes) {
+        for (int i = 0; i < 125 * 125; i += 7) {
+            const int s = i % 125, d = i / 125;
+            const std::uint8_t src[4] = {static_cast<std::uint8_t>(v[s % 5]), static_cast<std::uint8_t>(v[s / 5 % 5]),
+                                         static_cast<std::uint8_t>(v[s / 25]), 255};
+            std::uint8_t file[4] = {static_cast<std::uint8_t>(v[d % 5]), static_cast<std::uint8_t>(v[d / 5 % 5]),
+                                    static_cast<std::uint8_t>(v[d / 25]), 255};
+            std::uint8_t screen[4];
+            std::memcpy(screen, file, 4);
+            blendPremulPixel(file, src, 1.0f, mode);
+            display(screen, src[0], src[1], src[2], src[3]);
+            for (int c = 0; c < 4; ++c) worst = std::max(worst, std::abs(file[c] - screen[c]));
+        }
+    }
+    EXPECT_LE(worst, 1);
+}
+
 } // namespace
 } // namespace esquisse::formats::test

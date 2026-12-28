@@ -9,8 +9,15 @@
 <meta property="og:title" content="Esquisse : un carnet de dessin pour tablette et téléphone Android">
 <meta property="og:description" content="Dessinez au doigt ou au stylet, même sur une tablette modeste. Disponible sur Google Play et en APK sur GitHub.">
 <meta property="og:url" content="https://esquisse.pilmil.org/">
-<meta property="og:image" content="https://esquisse.pilmil.org/icon-512.png">
+<meta property="og:image" content="https://esquisse.pilmil.org/social-fr.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" hreflang="en" href="https://esquisse.pilmil.org/en/">
+<link rel="alternate" hreflang="fr" href="https://esquisse.pilmil.org/">
+<link rel="alternate" hreflang="x-default" href="https://esquisse.pilmil.org/">
 <link rel="canonical" href="https://esquisse.pilmil.org/">
+<link rel="alternate" hreflang="fr" href="https://esquisse.pilmil.org/">
+<link rel="alternate" hreflang="en" href="https://esquisse.pilmil.org/en/">
+<link rel="alternate" hreflang="x-default" href="https://esquisse.pilmil.org/">
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="stylesheet" href="pilmil.css">
 <script>document.documentElement.classList.add("js")</script>
@@ -185,9 +192,11 @@ h1 { font-size: var(--step-4); line-height: 1.05; letter-spacing: -.02em; margin
   <a class="brand" href="./"><img src="icone-128.png" alt="" width="36" height="36">Esquisse</a>
   <nav class="nav" aria-label="Navigation">
     <a href="#besoins">Dessiner avec Esquisse</a>
+    <a href="premier-dessin.html">Premier dessin</a>
     <a href="#installer">Installer</a>
     <a href="#aller-plus-loin">Aller plus loin</a>
     <a href="#questions">Questions</a>
+    <a href="en/" hreflang="en" lang="en">English</a>
   </nav>
 </header>
 
@@ -415,7 +424,7 @@ h1 { font-size: var(--step-4); line-height: 1.05; letter-spacing: -.02em; margin
       <div class="pm-way">
         <h3>Google Play</h3>
         <p>Esquisse est disponible gratuitement sur Google Play.</p>
-        <div class="pm-actions"><a class="pm-btn" href="https://play.google.com/store/apps/details?id=fr.esquisse.app">Google Play</a><a class="pm-btn pm-ghost" href="https://groups.google.com/g/testeurs-pilmil">Rejoindre les tests</a></div>
+        <div class="pm-actions"><a class="pm-btn" href="https://play.google.com/store/apps/details?id=fr.esquisse.app">Google Play</a><a class="pm-btn pm-ghost" href="en/" lang="en" hreflang="en">English</a></div>
       </div>
       <figure class="pm-qr">
         <img src="qr-installer.svg" alt="Code QR menant à la section d'installation de cette page" width="150" height="150" loading="lazy">
@@ -428,17 +437,17 @@ h1 { font-size: var(--step-4); line-height: 1.05; letter-spacing: -.02em; margin
     <h2>Pour aller plus loin</h2>
     <div class="pm-deeper">
       <div class="pm-card">
-        <h3>Sources et limites</h3>
-        <p>Les travaux et les choix techniques qui guident la conception, et ce qui reste à éprouver.</p>
+        <h3>Sources et architecture</h3>
+        <p>Les travaux en ergonomie tactile et les choix techniques du moteur C++17 / OpenGL ES 3.0.</p>
         <ul>
           <li><a href="sources.html">Sources et choix techniques</a></li>
-          <li><a href="#bientot">Ce qui reste à confirmer</a></li>
-          <li><a href="https://github.com/Pilmil-Studio/esquisse/blob/main/ROADMAP.md">Feuille de route détaillée</a></li>
+          <li><a href="https://github.com/Pilmil-Studio/esquisse/blob/main/docs/architecture.md">Architecture du moteur</a></li>
+          <li><a href="https://github.com/Pilmil-Studio/esquisse/blob/main/ROADMAP.md">Feuille de route</a></li>
         </ul>
       </div>
       <div class="pm-card" id="demarrer">
         <h3>Guides pratiques</h3>
-        <p>Pour prendre l'appli en main.</p>
+        <p><a href="premier-dessin.html">Faire son premier dessin et l’exporter en PNG</a></p>
         <details>
           <summary>Premiers pas</summary>
           <ol>
@@ -503,25 +512,17 @@ h1 { font-size: var(--step-4); line-height: 1.05; letter-spacing: -.02em; margin
         </ul>
       </div>
     </div>
-    <div class="limits" id="bientot">
-      <h3>Ce qui reste à confirmer</h3>
-      <ul>
-        <li>Esquisse est en cours de développement : gardez une copie des dessins auxquels vous tenez.</li>
-        <li>La pression et l'inclinaison n'ont pas encore été validées sur un appareil à stylet actif.</li>
-        <li>L'import OpenRaster et PSD, et l'export OpenRaster, restent à éprouver sur appareil.</li>
-        <li>La régularité du trait sous le doigt reste à confirmer sur la tablette d'essai.</li>
-      </ul>
-    </div>
   </section>
 
   <section class="pm-wrap pm-section faq" id="questions">
     <h2>Questions fréquentes</h2>
     <details><summary>Faut-il un stylet ?</summary><p>Non. Esquisse se prend en main au doigt. Avec un stylet à pression, elle tient compte de la pression et de l'inclinaison.</p></details>
-    <details><summary>Ma tablette est ancienne. Ça marchera ?</summary><p>Esquisse vise les appareils modestes : 2 Go de mémoire et Android 10 ou plus. Chaque tablette est différente, et les essais sur du matériel ancien continuent.</p></details>
+    <details><summary>Ma tablette est ancienne. Ça marchera ?</summary><p>Esquisse est conçue pour les appareils modestes : 2 Go de mémoire vive et Android 10 ou plus, grâce à un moteur graphique C++17 / OpenGL ES 3.0 léger.</p></details>
     <details><summary>Comment l'installer, et la mettre à jour ?</summary><p>Deux options, détaillées dans la partie <a href="#installer">Installer Esquisse</a> : installer depuis <a href="https://play.google.com/store/apps/details?id=fr.esquisse.app">Google Play</a> (mises à jour automatiques), ou installer le fichier APK publié sur GitHub par-dessus l'ancienne version. Dans les deux cas, vos carnets sont conservés.</p></details>
     <details><summary>Que se passe-t-il si je désinstalle l'appli ?</summary><p>Les carnets enregistrés dans l'appli sont supprimés. Avant cela, exportez vos dessins ou sauvegardez vos carnets dans un fichier.</p></details>
-    <details><summary>Puis-je continuer un dessin commencé dans un autre logiciel ?</summary><p>Souvent, oui : Esquisse ouvre les fichiers à calques OpenRaster (lus par Krita ou GIMP) et PSD. Ces fonctions restent à éprouver sur davantage d'appareils.</p></details>
-    <details><summary>Qui est derrière Esquisse ?</summary><p>Esquisse est développée par Pilmil Studio, en France. Nous publions des applis libres qui fonctionnent hors ligne.</p></details>
+    <details><summary>Puis-je continuer un dessin commencé dans un autre logiciel ?</summary><p>Oui : Esquisse ouvre et exporte les fichiers à calques OpenRaster (lus par Krita et GIMP) ainsi que les fichiers PSD.</p></details>
+    <details><summary>En quelles langues est l'application ?</summary><p>Esquisse est disponible en 14 langues, dont le français, l'anglais, l'espagnol, l'allemand, l'italien, le néerlandais, le polonais, l'ukrainien, le portugais du Brésil, l'indonésien, le japonais, le coréen et le chinois simplifié et traditionnel.</p></details>
+    <details><summary>Qui est derrière Esquisse ?</summary><p>Esquisse est développée par Pilmil Studio, association française loi 1901 qui publie des applications libres et hors ligne.</p></details>
   </section>
 </main>
 

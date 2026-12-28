@@ -22,6 +22,7 @@ namespace {
 constexpr std::uint64_t kMaxXmlBytes = 4u * 1024u * 1024u;
 constexpr int kMaxXmlDepth = 64;
 constexpr std::size_t kMaxOraLayers = 2048;
+constexpr std::size_t kMaxPaperGrainIdBytes = 256;
 
 std::string xmlEscape(std::string_view s) {
     std::string out;
@@ -456,7 +457,9 @@ private:
             }
         }
         const auto grainAttr = findAttr(attrs, "esquisse:paper-grain");
-        if (!grainAttr.empty()) {
+        if (grainAttr.size() > kMaxPaperGrainIdBytes) {
+            status_.addWarning("Identifiant de grain de papier OpenRaster trop long, ignoré");
+        } else if (!grainAttr.empty()) {
             paper_.grainId = std::string(grainAttr);
             paper_.present = true;
         }
@@ -736,6 +739,21 @@ private:
     int rows_ = 0;
 };
 
+/// Tuile de papier opaque : même motif et même teinte que l'affichage et l'export PNG avec papier.
+std::vector<std::uint8_t> buildPaperTile(std::uint32_t argb, float grainStrength) {
+    const auto pattern = pixel_math::buildPaperGrainTexture();
+    std::vector<std::uint8_t> tile(kTileBytes);
+    for (std::size_t p = 0; p < kTilePixels; ++p) {
+        const float delta = (static_cast<float>(pattern[p]) / 255.0f - 0.5f) * grainStrength;
+        for (std::size_t c = 0; c < 3u; ++c) {
+            const auto base = static_cast<std::uint8_t>((argb >> (16u - 8u * c)) & 0xFFu);
+            tile[p * 4u + c] = pixel_math::floatToByte(base / 255.0f + delta);
+        }
+        tile[p * 4u + 3u] = 255u;
+    }
+    return tile;
+}
+
 /// Écrit les éléments <layer> et <stack> d'une fratrie, du haut vers le bas.
 void writeStackNodes(std::ostringstream& xml, const std::vector<OraLayerExport>& layers,
                      const NodeTree& tree, const std::vector<int>& nodes, std::size_t indent) {
@@ -771,7 +789,8 @@ void writeStackNodes(std::ostringstream& xml, const std::vector<OraLayerExport>&
 FormatStatus exportOra(int canvasWidth, int canvasHeight,
                        const std::vector<OraLayerExport>& layersBottomToTop,
                        ByteSink& sink,
-                       const OraPaper& paper) {
+                       const OraPaper& paper,
+                       const OraExportOptions& options) {
     if (canvasWidth <= 0 || canvasHeight <= 0 ||
         static_cast<std::uint32_t>(canvasWidth) > kMaxImageDimension ||
         static_cast<std::uint32_t>(canvasHeight) > kMaxImageDimension) {
@@ -853,12 +872,14 @@ FormatStatus exportOra(int canvasWidth, int canvasHeight,
     }
     xml << ">\n";
     xml << "  <stack";
+    const float strength = std::isfinite(paper.grainStrength)
+        ? std::clamp(paper.grainStrength, 0.0f, 1.0f)
+        : 0.0f;
     if (paper.present) {
-        const float strength = std::isfinite(paper.grainStrength)
-            ? std::clamp(paper.grainStrength, 0.0f, 1.0f)
-            : 0.0f;
         xml << " esquisse:paper-color=\"" << formatHexArgb(paper.colorArgb) << "\"";
-        if (!paper.grainId.empty()) {
+        if (paper.grainId.size() > kMaxPaperGrainIdBytes) {
+            result.addWarning("Identifiant de grain de papier trop long, non exporté");
+        } else if (!paper.grainId.empty()) {
             xml << " esquisse:paper-grain=\"" << xmlEscape(paper.grainId) << "\"";
         }
         xml << " esquisse:paper-strength=\"" << strength << "\"";
@@ -913,8 +934,14 @@ FormatStatus exportOra(int canvasWidth, int canvasHeight,
     std::vector<std::uint8_t> mergedRowBuf(composer.stripBytes(), 0);
     std::vector<std::uint8_t> straightRow(static_cast<std::size_t>(canvasWidth) * 4u);
 
+    const std::vector<std::uint8_t> paperTile = options.paperInMergedImage && paper.present
+        ? buildPaperTile(paper.colorArgb, strength)
+        : std::vector<std::uint8_t>(kTileBytes, 0);
+
     for (int ty = 0; ty < tilesY; ++ty) {
-        std::fill(mergedRowBuf.begin(), mergedRowBuf.end(), std::uint8_t{0});
+        for (int tx = 0; tx < tilesX; ++tx) {
+            std::memcpy(mergedRowBuf.data() + static_cast<std::size_t>(tx) * kTileBytes, paperTile.data(), kTileBytes);
+        }
         const int cy0 = ty * static_cast<int>(kTileHeight);
         const int rowsInStrip = std::min(static_cast<int>(kTileHeight), canvasHeight - cy0);
 

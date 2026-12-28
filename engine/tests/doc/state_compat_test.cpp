@@ -401,8 +401,8 @@ TEST(StateCompatTest, CloneSourceAndLayerCounterForceVersion6AndRoundTrip) {
 TEST(StateCompatTest, VersionAboveTheSupportedOneIsRefusedWithoutPartialRead) {
     std::vector<std::uint8_t> bytes = readFile(fixtureDir("doc_v3_masque") + "/state.bin");
     ASSERT_GT(bytes.size(), 8u);
-    // Version 7 (la plus haute lue est la 6) avec un CRC valide : refusée comme version non gérée, et l'état de sortie reste intact.
-    bytes[0] = 7;
+    // Version 8 (la plus haute lue est la 7) avec un CRC valide : refusée comme version non gérée, et l'état de sortie reste intact.
+    bytes[0] = 8;
     detail::encodeU32Le(bytes.data() + bytes.size() - 4, crc32(bytes.data(), bytes.size() - 4));
     DocState out;
     out.seq = 424242;

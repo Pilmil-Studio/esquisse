@@ -7,7 +7,9 @@
 #include <jni.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -459,7 +461,7 @@ Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeStrokeBeginCustom(
     overrides.tilt_response = tiltResponse;
     overrides.fixed_aspect = fixedAspect;
     overrides.tip_shape = tipShape;
-    overrides.wetness = -1.0f;
+    overrides.wetness = -1.0f;   // réglage de la brosse : wetPickup n'agit que sur une zone encore humide
 
     return es_stroke_begin_wet(
         h->engine, brush, baseRadius, static_cast<uint32_t>(color), opacity,
@@ -511,6 +513,12 @@ JNIEXPORT jint JNICALL
 Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeHistoryState(JNIEnv*, jobject, jlong handle) {
     auto* h = fromJlong(handle);
     return (h != nullptr && h->engine != nullptr) ? es_history_state(h->engine) : ES_ERR_ARGUMENT;
+}
+
+JNIEXPORT jlong JNICALL
+Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeHistoryTopId(JNIEnv*, jobject, jlong handle) {
+    auto* h = fromJlong(handle);
+    return (h != nullptr && h->engine != nullptr) ? static_cast<jlong>(es_history_top_id(h->engine)) : 0;
 }
 
 JNIEXPORT jint JNICALL
@@ -945,6 +953,186 @@ ES_JNI(jint, nativeExportJpg)(JNIEnv* env, jobject, jlong handle, jstring path, 
     return (e != nullptr && readString(env, path, p)) ? es_export_jpg(e, p.c_str(), quality) : ES_ERR_ARGUMENT;
 }
 
+ES_JNI(jint, nativeVectorLayerAdd)(JNIEnv*, jobject, jlong handle, jint parentId, jint indexInParent) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_vector_layer_add(e, parentId, indexInParent) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeVectorPathCount)(JNIEnv*, jobject, jlong handle, jint layerId) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_vector_path_count(e, layerId) : ES_ERR_ARGUMENT;
+}
+
+// outHeaderInts = [id, strokeArgb, fillArgb, cap, join, closed, variableWidth] (7),
+// outHeaderFloats = [strokeWidth, opacity] (2),
+// outNodes = [x, y, inX, inY, outX, outY, width] * maxNodes (ou null). Retourne node_count ou erreur négative.
+ES_JNI(jint, nativeVectorPathGet)(
+    JNIEnv* env, jobject, jlong handle, jint layerId, jint pathIndex,
+    jintArray outHeaderInts, jfloatArray outHeaderFloats, jfloatArray outNodes
+) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr || outHeaderInts == nullptr || outHeaderFloats == nullptr ||
+        env->GetArrayLength(outHeaderInts) < 7 || env->GetArrayLength(outHeaderFloats) < 2) {
+        return ES_ERR_ARGUMENT;
+    }
+    const int maxNodes = (outNodes != nullptr) ? (env->GetArrayLength(outNodes) / 7) : 0;
+    std::vector<es_vector_node> nodes(static_cast<std::size_t>(std::max(0, maxNodes)));
+    es_vector_path_header hdr{};
+    hdr.struct_size = sizeof(es_vector_path_header);
+    const int rc = es_vector_path_get(
+        e, layerId, pathIndex, &hdr, maxNodes > 0 ? nodes.data() : nullptr, maxNodes);
+    if (rc != ES_OK) {
+        return rc;
+    }
+    const jint hi[7] = {
+        static_cast<jint>(hdr.id),
+        static_cast<jint>(hdr.stroke_argb),
+        static_cast<jint>(hdr.fill_argb),
+        hdr.cap,
+        hdr.join,
+        hdr.closed,
+        hdr.variable_width,
+    };
+    const jfloat hf[2] = {hdr.stroke_width, hdr.opacity};
+    env->SetIntArrayRegion(outHeaderInts, 0, 7, hi);
+    env->SetFloatArrayRegion(outHeaderFloats, 0, 2, hf);
+    const int copyN = std::min(maxNodes, hdr.node_count);
+    if (outNodes != nullptr && copyN > 0) {
+        std::vector<jfloat> packed(static_cast<std::size_t>(copyN) * 7u);
+        for (int i = 0; i < copyN; ++i) {
+            const es_vector_node& n = nodes[static_cast<std::size_t>(i)];
+            const std::size_t base = static_cast<std::size_t>(i) * 7u;
+            packed[base] = n.x;
+            packed[base + 1] = n.y;
+            packed[base + 2] = n.in_x;
+            packed[base + 3] = n.in_y;
+            packed[base + 4] = n.out_x;
+            packed[base + 5] = n.out_y;
+            packed[base + 6] = n.width;
+        }
+        env->SetFloatArrayRegion(outNodes, 0, copyN * 7, packed.data());
+    }
+    return hdr.node_count;
+}
+
+ES_JNI(jint, nativeVectorPathHit)(
+    JNIEnv*, jobject, jlong handle, jint layerId, jfloat cx, jfloat cy, jfloat tolerancePx
+) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_vector_path_hit(e, layerId, cx, cy, tolerancePx) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeVectorPathAdd)(
+    JNIEnv* env, jobject, jlong handle, jint layerId,
+    jintArray headerInts, jfloatArray headerFloats, jfloatArray nodesArr, jint nodeCount
+) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr || headerInts == nullptr || headerFloats == nullptr ||
+        env->GetArrayLength(headerInts) < 7 || env->GetArrayLength(headerFloats) < 2 ||
+        nodeCount < 0 || (nodeCount > 0 && (nodesArr == nullptr || env->GetArrayLength(nodesArr) < nodeCount * 7))) {
+        return ES_ERR_ARGUMENT;
+    }
+    jint hi[7]{};
+    jfloat hf[2]{};
+    env->GetIntArrayRegion(headerInts, 0, 7, hi);
+    env->GetFloatArrayRegion(headerFloats, 0, 2, hf);
+    std::vector<es_vector_node> nodes(static_cast<std::size_t>(nodeCount));
+    if (nodeCount > 0) {
+        std::vector<jfloat> packed(static_cast<std::size_t>(nodeCount) * 7u);
+        env->GetFloatArrayRegion(nodesArr, 0, nodeCount * 7, packed.data());
+        for (int i = 0; i < nodeCount; ++i) {
+            const std::size_t base = static_cast<std::size_t>(i) * 7u;
+            nodes[static_cast<std::size_t>(i)] = es_vector_node{
+                packed[base], packed[base + 1], packed[base + 2], packed[base + 3],
+                packed[base + 4], packed[base + 5], packed[base + 6],
+            };
+        }
+    }
+    es_vector_path_header hdr{};
+    hdr.struct_size = sizeof(es_vector_path_header);
+    hdr.id = static_cast<uint32_t>(hi[0]);
+    hdr.stroke_argb = static_cast<uint32_t>(hi[1]);
+    hdr.fill_argb = static_cast<uint32_t>(hi[2]);
+    hdr.stroke_width = hf[0];
+    hdr.opacity = hf[1];
+    hdr.cap = hi[3];
+    hdr.join = hi[4];
+    hdr.closed = hi[5];
+    hdr.variable_width = hi[6];
+    hdr.node_count = nodeCount;
+    return es_vector_path_add(e, layerId, &hdr, nodeCount > 0 ? nodes.data() : nullptr, nodeCount);
+}
+
+ES_JNI(jint, nativeVectorPathUpdate)(
+    JNIEnv* env, jobject, jlong handle, jint layerId, jint pathIndex,
+    jintArray headerInts, jfloatArray headerFloats, jfloatArray nodesArr, jint nodeCount
+) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr || headerInts == nullptr || headerFloats == nullptr ||
+        env->GetArrayLength(headerInts) < 7 || env->GetArrayLength(headerFloats) < 2 ||
+        nodeCount < 0 || (nodeCount > 0 && (nodesArr == nullptr || env->GetArrayLength(nodesArr) < nodeCount * 7))) {
+        return ES_ERR_ARGUMENT;
+    }
+    jint hi[7]{};
+    jfloat hf[2]{};
+    env->GetIntArrayRegion(headerInts, 0, 7, hi);
+    env->GetFloatArrayRegion(headerFloats, 0, 2, hf);
+    std::vector<es_vector_node> nodes(static_cast<std::size_t>(nodeCount));
+    if (nodeCount > 0) {
+        std::vector<jfloat> packed(static_cast<std::size_t>(nodeCount) * 7u);
+        env->GetFloatArrayRegion(nodesArr, 0, nodeCount * 7, packed.data());
+        for (int i = 0; i < nodeCount; ++i) {
+            const std::size_t base = static_cast<std::size_t>(i) * 7u;
+            nodes[static_cast<std::size_t>(i)] = es_vector_node{
+                packed[base], packed[base + 1], packed[base + 2], packed[base + 3],
+                packed[base + 4], packed[base + 5], packed[base + 6],
+            };
+        }
+    }
+    es_vector_path_header hdr{};
+    hdr.struct_size = sizeof(es_vector_path_header);
+    hdr.id = static_cast<uint32_t>(hi[0]);
+    hdr.stroke_argb = static_cast<uint32_t>(hi[1]);
+    hdr.fill_argb = static_cast<uint32_t>(hi[2]);
+    hdr.stroke_width = hf[0];
+    hdr.opacity = hf[1];
+    hdr.cap = hi[3];
+    hdr.join = hi[4];
+    hdr.closed = hi[5];
+    hdr.variable_width = hi[6];
+    hdr.node_count = nodeCount;
+    return es_vector_path_update(e, layerId, pathIndex, &hdr, nodeCount > 0 ? nodes.data() : nullptr, nodeCount);
+}
+
+ES_JNI(jint, nativeVectorPathRemove)(JNIEnv*, jobject, jlong handle, jint layerId, jint pathIndex) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_vector_path_remove(e, layerId, pathIndex) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeVectorPathTranslate)(
+    JNIEnv*, jobject, jlong handle, jint layerId, jint pathIndex, jfloat dx, jfloat dy
+) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_vector_path_translate(e, layerId, pathIndex, dx, dy) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeVectorLayerRasterize)(JNIEnv*, jobject, jlong handle, jint layerId) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_vector_layer_rasterize(e, layerId) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeExportSvg)(JNIEnv* env, jobject, jlong handle, jstring path, jint flags) {
+    es_engine* e = engineOf(handle);
+    std::string p;
+    return (e != nullptr && readString(env, path, p)) ? es_export_svg(e, p.c_str(), flags) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeImportSvgLayer)(JNIEnv* env, jobject, jlong handle, jstring path) {
+    es_engine* e = engineOf(handle);
+    std::string p;
+    return (e != nullptr && readString(env, path, p)) ? es_import_svg_layer(e, p.c_str()) : ES_ERR_ARGUMENT;
+}
+
 ES_JNI(jint, nativeExportBand)(
     JNIEnv* env, jobject, jlong handle, jfloat scale, jint y0, jint rows, jbyteArray out, jint outSize
 ) {
@@ -1252,6 +1440,51 @@ ES_JNI(jint, nativeSetTileablePreview)(JNIEnv*, jobject, jlong handle, jint enab
     return e != nullptr ? es_set_tileable_preview(e, enabled) : ES_ERR_ARGUMENT;
 }
 
+ES_JNI(jint, nativeLayerSetOpacityPreview)(JNIEnv*, jobject, jlong handle, jint id, jfloat opacity) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_layer_set_opacity_preview(e, static_cast<std::uint32_t>(id), opacity) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeSetGridSnap)(JNIEnv*, jobject, jlong handle, jint enabled, jint gridType, jfloat spacingPx) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_set_grid_snap(e, enabled, gridType, spacingPx) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeDocImportedPaper)(
+    JNIEnv* env, jobject, jlong handle, jintArray outInts, jfloatArray outFloats, jbyteArray grainIdOut
+) {
+    es_engine* e = engineOf(handle);
+    if (e == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    std::uint32_t argb = 0u;
+    float strength = 0.0f;
+    int hasPaper = 0;
+    char grainId[64]{};
+    const int rc = es_doc_imported_paper(e, &argb, &strength, grainId, sizeof(grainId), &hasPaper);
+    if (rc != ES_OK) {
+        return rc;
+    }
+    if (outInts != nullptr && env->GetArrayLength(outInts) >= 2) {
+        const jint ints[2] = {hasPaper, static_cast<jint>(argb)};
+        env->SetIntArrayRegion(outInts, 0, 2, ints);
+    }
+    if (outFloats != nullptr && env->GetArrayLength(outFloats) >= 1) {
+        const jfloat floats[1] = {strength};
+        env->SetFloatArrayRegion(outFloats, 0, 1, floats);
+    }
+    if (grainIdOut != nullptr && env->GetArrayLength(grainIdOut) > 0) {
+        const jsize cap = env->GetArrayLength(grainIdOut);
+        std::vector<jbyte> buf(static_cast<std::size_t>(cap), 0);
+        const std::size_t n = std::min(std::strlen(grainId), static_cast<std::size_t>(cap - 1));
+        if (n > 0u) {
+            std::memcpy(buf.data(), grainId, n);
+        }
+        env->SetByteArrayRegion(grainIdOut, 0, cap, buf.data());
+    }
+    return ES_OK;
+}
+
 ES_JNI(jint, nativeCanvasCrop)(JNIEnv*, jobject, jlong handle, jint x, jint y, jint width, jint height) {
     es_engine* e = engineOf(handle);
     return e != nullptr ? es_canvas_crop(e, x, y, width, height) : ES_ERR_ARGUMENT;
@@ -1369,7 +1602,7 @@ ES_JNI(jint, nativeStrokeBeginDynamics)(
     overrides.start_style = oi[0];
     overrides.end_style = oi[1];
     overrides.tip_shape = oi[2];
-    overrides.wetness = -1.0f;
+    overrides.wetness = -1.0f;   // réglage de la brosse : wetPickup n'agit que sur une zone encore humide
 
     es_brush_dynamics dyn{};
     dyn.struct_size = sizeof(es_brush_dynamics);
@@ -1410,6 +1643,34 @@ ES_JNI(jint, nativeBrushTipRegister)(
     env->GetByteArrayRegion(alpha, 0, static_cast<jsize>(size), reinterpret_cast<jbyte*>(buf));
     if (env->ExceptionCheck()) {
         return ES_ERR_ARGUMENT;
+    }
+    if (w > 256 || hh > 256) {
+        const float scale = 256.0f / static_cast<float>(std::max(w, hh));
+        const int dw = std::clamp(static_cast<int>(std::lround(static_cast<float>(w) * scale)), 1, 256);
+        const int dh = std::clamp(static_cast<int>(std::lround(static_cast<float>(hh) * scale)), 1, 256);
+        std::vector<std::uint8_t> resized(static_cast<std::size_t>(dw) * static_cast<std::size_t>(dh));
+        for (int dy = 0; dy < dh; ++dy) {
+            const float sy = ((static_cast<float>(dy) + 0.5f) * static_cast<float>(hh) / static_cast<float>(dh)) - 0.5f;
+            const int y0 = std::clamp(static_cast<int>(std::floor(sy)), 0, hh - 1);
+            const int y1 = std::min(y0 + 1, hh - 1);
+            const float fy = std::clamp(sy - static_cast<float>(y0), 0.0f, 1.0f);
+            for (int dx = 0; dx < dw; ++dx) {
+                const float sx = ((static_cast<float>(dx) + 0.5f) * static_cast<float>(w) / static_cast<float>(dw)) - 0.5f;
+                const int x0 = std::clamp(static_cast<int>(std::floor(sx)), 0, w - 1);
+                const int x1 = std::min(x0 + 1, w - 1);
+                const float fx = std::clamp(sx - static_cast<float>(x0), 0.0f, 1.0f);
+                const float a00 = buf[static_cast<std::size_t>(y0) * w + x0];
+                const float a10 = buf[static_cast<std::size_t>(y0) * w + x1];
+                const float a01 = buf[static_cast<std::size_t>(y1) * w + x0];
+                const float a11 = buf[static_cast<std::size_t>(y1) * w + x1];
+                const float v0 = a00 + (a10 - a00) * fx;
+                const float v1 = a01 + (a11 - a01) * fx;
+                const float v = v0 + (v1 - v0) * fy;
+                resized[static_cast<std::size_t>(dy) * dw + dx] =
+                    static_cast<std::uint8_t>(std::clamp(static_cast<int>(std::lround(v)), 0, 255));
+            }
+        }
+        return es_brush_tip_register(h->engine, tipId, resized.data(), dw, dh);
     }
     return es_brush_tip_register(h->engine, tipId, buf, w, hh);
 }
@@ -1647,6 +1908,16 @@ ES_JNI(jint, nativeLiquifyStroke)(
         : es_liquify_stroke(h->engine, mode, radiusPx, strength, h->floatScratch.data(), nPoints);
 }
 
+ES_JNI(jint, nativeLiquifyBeginSession)(JNIEnv*, jobject, jlong handle) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_liquify_begin_session(e) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeLiquifyEndSession)(JNIEnv*, jobject, jlong handle) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_liquify_end_session(e) : ES_ERR_ARGUMENT;
+}
+
 ES_JNI(jint, nativeTransformCommit)(JNIEnv*, jobject, jlong handle) {
     es_engine* e = engineOf(handle);
     return e != nullptr ? es_transform_commit(e) : ES_ERR_ARGUMENT;
@@ -1837,18 +2108,23 @@ JNIEXPORT jint JNICALL
 Java_fr_pilmil_esquisse_engine_EsquisseEngine_nativeRenderText(
     JNIEnv* env, jclass, jlong handle, jbyteArray fontTtf, jstring text,
     jfloat x, jfloat y, jfloat fontPx, jint argb, jint align, jfloat angleDeg) {
-    if (!fontTtf || !text) return ES_ERR_ARGUMENT;
+    es_engine* e = engineOf(handle);
+    if (e == nullptr || !fontTtf || !text) return ES_ERR_ARGUMENT;
     const jsize fontLen = env->GetArrayLength(fontTtf);
+    if (fontLen <= 0) return ES_ERR_ARGUMENT;
     jbyte* fontPtr = env->GetByteArrayElements(fontTtf, nullptr);
     const char* utf8 = env->GetStringUTFChars(text, nullptr);
-    const jint rc = es_render_text(
-        reinterpret_cast<es_engine*>(handle),
-        reinterpret_cast<const std::uint8_t*>(fontPtr),
-        static_cast<std::uint32_t>(fontLen),
-        utf8, x, y, fontPx,
-        static_cast<std::uint32_t>(argb), align, angleDeg);
-    env->ReleaseStringUTFChars(text, utf8);
-    env->ReleaseByteArrayElements(fontTtf, fontPtr, JNI_ABORT);
+    jint rc = ES_ERR_MEMORY;
+    if (fontPtr != nullptr && utf8 != nullptr) {
+        rc = es_render_text(
+            e,
+            reinterpret_cast<const std::uint8_t*>(fontPtr),
+            static_cast<std::uint32_t>(fontLen),
+            utf8, x, y, fontPx,
+            static_cast<std::uint32_t>(argb), align, angleDeg);
+    }
+    if (utf8 != nullptr) env->ReleaseStringUTFChars(text, utf8);
+    if (fontPtr != nullptr) env->ReleaseByteArrayElements(fontTtf, fontPtr, JNI_ABORT);
     return rc;
 }
 

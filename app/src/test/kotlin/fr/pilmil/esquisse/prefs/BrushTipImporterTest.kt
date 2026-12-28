@@ -3,6 +3,7 @@ package fr.pilmil.esquisse.prefs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -35,6 +36,7 @@ class BrushTipImporterTest {
         assertEquals(h, mask.height)
 
         val brush = BrushTipImporter.importFromBytes(buf.array(), "fallback.gbr")
+        assertTrue(CustomBrushStore.isValidBasePreset(checkNotNull(brush).basePresetId))
         assertNotNull(brush)
         assertEquals("Fusain Test", brush!!.name)
         assertEquals(0.5f, brush.adjustment.fixedAspect!!, 0.05f)

@@ -1,5 +1,5 @@
 <resources>
-    <string name="ux_g_entry_title">Prova di disposizione (prototipo)</string>
+    <string name="ux_g_entry_title">Disposizione alternativa</string>
     <string name="ux_g_entry_desc">Barra dei preferiti e un pannello fissato. Disattivato per impostazione predefinita, per confrontarlo con l\'interfaccia attuale.</string>
     <string name="ux_g_panel_brushes">Pennelli</string>
     <string name="ux_g_panel_color">Colore</string>

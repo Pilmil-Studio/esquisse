@@ -4,9 +4,23 @@
 #include <simd/simd.h>
 
 typedef struct {
+    simd_float4 baseColor;
+    simd_float4 jitterAmp;
     simd_float2 canvasSize;
     float hardness;
     float grainStrength;
+    int grainAnchor;        // 0 : Stroke, 1 : Canvas
+    int jitterOn;
+    int dualTipShape;       // < 0 = aucun
+    float dualTipScale;
+    float dualTipStrength;
+    float contourNoise;
+    int bitmapTipOn;
+    unsigned int strokeSeed16;
+    unsigned int dabBaseIndex;
+    int hasDabIndices;
+    int pad0_;
+    int pad1_;
 } EsqStampUniforms;
 
 typedef struct {
@@ -21,9 +35,44 @@ typedef struct {
     EsqStroke stroke;
     simd_int2 origin;       // coin de la zone dans la toile (pixels)
     simd_int2 size;         // zone à écrire
+    simd_float2 cloneOffset;
+    simd_int2 canvasSize;
     int hasSel;
-    int pad_;
+    int hasWetCol;
+    int useClone;
+    int hasCloneTex;
+    int tileableMode;       // 0 = off, 1 = X+Y, 2 = X seul, 3 = Y seul
+    int pad0_;
+    int pad1_;
+    int pad2_;
 } EsqCommitUniforms;
+
+typedef struct {
+    simd_float4 frame;      // cos, sin, invAspect, useFrame
+    simd_int2 dstOrigin;
+    simd_int2 size;
+    simd_int2 canvasSize;
+    simd_float2 dabCenter;
+    simd_float2 cloneOffset;
+    float radius;
+    float hardness;
+    float flow;
+    float opacity;
+    float contourNoise;
+    float dualTipScale;
+    float dualTipStrength;
+    int dualTipShape;
+    int tipShape;
+    int isElliptical;
+    int bitmapTipOn;
+    int hasSel;
+    int hasCloneTex;
+    int alphaLock;
+    int tileableMode;
+    unsigned int strokeSeed16;
+    unsigned int dabIndex;
+    int pad_;
+} EsqCloneUniforms;
 
 typedef struct {
     simd_int2 readOrigin;   // origine dans la texture de destination lue
@@ -114,6 +163,12 @@ typedef struct {
     float hardness;
     float opacity;
     float grainStrength;
+    float contourNoise;
+    float dualTipScale;
+    float dualTipStrength;
+    int dualTipShape;
+    int bitmapTipOn;
+    unsigned int strokeSeed16;
     int hasSel;
     int activeClipped;
     int hasClipBase;

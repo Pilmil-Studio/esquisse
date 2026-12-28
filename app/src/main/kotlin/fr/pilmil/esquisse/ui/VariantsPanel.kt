@@ -1,5 +1,7 @@
 package fr.pilmil.esquisse.ui
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.semantics.heading
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,7 +48,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -116,7 +121,7 @@ fun VariantsPanel(
                     color = EsquisseColors.StudioPaperDefault,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f).padding(start = 8.dp),
+                    modifier = Modifier.weight(1f).padding(start = 8.dp).semantics { heading() },
                 )
                 AtelierChip(stringResource(R.string.history_close), false, onClick = onClose)
             }
@@ -127,7 +132,9 @@ fun VariantsPanel(
             )
             Column(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                modifier = Modifier
+                    .heightIn(max = minOf(420f, LocalConfiguration.current.screenHeightDp * 0.5f).dp)
+                    .verticalScroll(rememberScrollState()),
             ) {
                 tree.forEach { node ->
                     val e = node.entry
@@ -137,14 +144,14 @@ fun VariantsPanel(
                     SwipeRevealRow(
                         open = if (openSwipe?.first == e.meta.id) openSwipe?.second else null,
                         onOpenChange = { side -> openSwipe = side?.let { e.meta.id to it } },
-                        height = 60.dp,
+                        minHeight = 60.dp,
                         startActions = if (isCurrent) emptyList() else listOf(
                             SwipeRowAction(Icons.Default.Compare, stringResource(R.string.variants_compare), EsquisseColors.StudioAccent) {
                                 actions.onTrace(e)
                             },
                         ),
                         endActions = if (isCurrent || !e.meta.isVariant) emptyList() else listOf(
-                            SwipeRowAction(Icons.Default.Delete, stringResource(R.string.variants_delete), Color(0xFFE57373)) {
+                            SwipeRowAction(Icons.Default.Delete, stringResource(R.string.variants_delete), EsquisseColors.StudioDanger) {
                                 deleting = e
                             },
                         ),
@@ -218,7 +225,7 @@ fun VariantsPanel(
             title = { Text(stringResource(R.string.variants_delete)) },
             text = { Text(stringResource(R.string.variants_delete_body, branchLabel(e))) },
             confirmButton = {
-                TextButton(onClick = { actions.onDelete(e); deleting = null }) { Text(stringResource(R.string.action_delete)) }
+                TextButton(onClick = { actions.onDelete(e); deleting = null }) { Text(stringResource(R.string.variants_delete)) }
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.action_cancel)) } },
         )
@@ -245,12 +252,13 @@ private fun VariantRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 60.dp)
+            .height(IntrinsicSize.Min)
             .clip(shape)
             .background(if (isCurrent) Color(0xFF3A372E) else EsquisseColors.StudioFloatingBg)
             .border(if (isCurrent) 1.dp else 0.dp, if (isCurrent) accent else Color.Transparent, shape)
             .semantics { selected = isCurrent }
-            .clickable(onClick = onOpen)
+            .clickable(role = Role.Button, onClick = onOpen)
             .padding(end = 8.dp),
     ) {
         // Trait de l'arbre façon `git log --graph` : └ vers le point de la branche.
@@ -269,7 +277,7 @@ private fun VariantRow(
             modifier = Modifier
                 .size(44.dp)
                 .clip(RoundedCornerShape(6.dp))
-                .background(Color(0xFFF7F4EE)),
+                .background(EsquisseColors.StudioPaperDefault),
         ) {
             if (thumb != null) {
                 Image(thumb.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.size(44.dp))
@@ -289,7 +297,7 @@ private fun VariantRow(
                 parentTitle != null -> stringResource(R.string.variants_from_fmt, node.entry.meta.forkStep, parentTitle)
                 else -> stringResource(R.string.variants_main_line)
             }
-            Text(sub, color = EsquisseColors.StudioMutedLight, fontSize = 11.sp, maxLines = 2)
+            Text(sub, color = EsquisseColors.StudioMutedLight, fontSize = 12.sp, maxLines = 2)
         }
     }
 }
@@ -305,12 +313,12 @@ fun VariantChip(label: String, count: Int, onClick: () -> Unit, modifier: Modifi
         modifier = modifier
             .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
+            .clickable(role = Role.Button, onClick = onClick),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.heightIn(min = 36.dp).padding(horizontal = 12.dp),
+            modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp),
         ) {
             Icon(Icons.Default.CallSplit, null, tint = EsquisseColors.StudioAccent, modifier = Modifier.size(16.dp))
             Text(label, color = EsquisseColors.StudioPaperDefault, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -318,7 +326,7 @@ fun VariantChip(label: String, count: Int, onClick: () -> Unit, modifier: Modifi
                 Text(
                     stringResource(R.string.variants_count_fmt, count + 1),
                     color = EsquisseColors.StudioMutedLight,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                 )
             }
         }

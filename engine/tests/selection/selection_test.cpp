@@ -164,7 +164,6 @@ public:
     CpuRenderBackend& cpu() { return cpuBackend_; }
 
     test::TempDir dir;
-    std::unique_ptr<Engine> eng;
     es_config cfg_{};
 
 private:
@@ -172,6 +171,9 @@ private:
     test::FakeBackend fakeBackend_{0};
     CpuRenderBackend cpuBackend_;
     RenderBackend* backend_ = nullptr;
+
+public:
+    std::unique_ptr<Engine> eng;
 };
 
 // --- Masque ---------------------------------------------------------------------------------------------

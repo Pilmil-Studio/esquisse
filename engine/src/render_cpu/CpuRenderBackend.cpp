@@ -93,6 +93,23 @@ void unpackColorArgb(std::uint32_t argb, std::uint8_t& r, std::uint8_t& g,
     b = static_cast<std::uint8_t>(argb & 0xFFu);
 }
 
+// Échelle locale de la vue au centre de la toile (la plus petite des deux directions), comme le rendu GLES.
+double viewZoom(const double view[9], int canvasW, int canvasH) noexcept {
+    const double cx = canvasW * 0.5;
+    const double cy = canvasH * 0.5;
+    double p0x = 0.0, p0y = 0.0, pxx = 0.0, pxy = 0.0, pyx = 0.0, pyy = 0.0;
+    transformPoint(view, cx, cy, p0x, p0y);
+    transformPoint(view, cx + 1.0, cy, pxx, pxy);
+    transformPoint(view, cx, cy + 1.0, pyx, pyy);
+    return std::min(std::hypot(pxx - p0x, pxy - p0y), std::hypot(pyx - p0x, pyy - p0y));
+}
+
+std::uint32_t jitteredColour(const Dab& dab, std::uint32_t rgba, const BrushParams& params) noexcept {
+    const auto q = [](std::uint8_t b) noexcept { return static_cast<float>(static_cast<std::int8_t>(b)) / 127.0f; };
+    return StrokeBuilder::shiftColour(rgba, params, q(dab.colourJitter[0]), q(dab.colourJitter[1]),
+                                      q(dab.colourJitter[2]));
+}
+
 } // namespace
 
 bool CpuRenderBackend::init(int canvasW, int canvasH) {
@@ -123,6 +140,12 @@ bool CpuRenderBackend::init(int canvasW, int canvasH) {
     selActive_ = false;
     selTilesX_ = (canvasW_ + kTileSize - 1) / kTileSize;
     selTiles_.clear();
+    veilAlpha_ = 0.0f;
+    veilXform_ = false;
+    veilTiles_.clear();
+    cloneStroke_ = false;
+    cloneSnapshot_.clear();
+    clearCloneSourceTiles();
 
     if (!customScreenSize_ || screenW_ <= 0 || screenH_ <= 0) {
         screenW_ = canvasW_;
@@ -172,6 +195,13 @@ void CpuRenderBackend::release() {
     hasPrevDirectDab_ = false;
     selActive_ = false;
     selTiles_.clear();
+    veilAlpha_ = 0.0f;
+    veilXform_ = false;
+    veilTiles_.clear();
+    cloneStroke_ = false;
+    cloneSnapshot_.clear();
+    cloneSnapshot_.shrink_to_fit();
+    clearCloneSourceTiles();
     pendingReadbacks_.clear();
     style_ = StrokeStyle{};
 }
@@ -201,6 +231,21 @@ CanvasRect CpuRenderBackend::clipToCanvas(const CanvasRect& r) const noexcept {
         std::min(canvasW_, r.x1),
         std::min(canvasH_, r.y1),
     };
+}
+
+CanvasRect CpuRenderBackend::dabRect(const Dab& dab) const noexcept {
+    const float reach = dabBoundsRadius(dab);
+    CanvasRect r{static_cast<int>(std::floor(dab.x - reach)), static_cast<int>(std::floor(dab.y - reach)),
+                 static_cast<int>(std::ceil(dab.x + reach)), static_cast<int>(std::ceil(dab.y + reach))};
+    if (!wrapX()) {
+        r.x0 = std::max(0, r.x0);
+        r.x1 = std::min(canvasW_, r.x1);
+    }
+    if (!wrapY()) {
+        r.y0 = std::max(0, r.y0);
+        r.y1 = std::min(canvasH_, r.y1);
+    }
+    return r;
 }
 
 std::vector<std::uint8_t>& CpuRenderBackend::compositeBuffer(Composite which) noexcept {
@@ -243,20 +288,26 @@ void CpuRenderBackend::beginStroke(const StrokeStyle& style) {
     style_ = style;
     hasPrevDirectDab_ = false;
     strokeDabCounter_ = 0;
-    if (cloneActive_) {
+    cloneStroke_ = cloneActive_ && cloneBrush_ && !style.erase;
+    cloneSnapshot_.clear();
+    if (cloneStroke_) {
         if (!cloneAligned_) {
             cloneOffsetSet_ = false;
         }
-        if (ready_) {
+        if (ready_ && !cloneTilesProvided_) {
             cloneSnapshot_ = active_;
-        } else {
-            cloneSnapshot_.clear();
         }
-    } else {
-        cloneSnapshot_.clear();
     }
     if (ready_) {
         std::fill(wet_.begin(), wet_.end(), 0);
+    }
+}
+
+void CpuRenderBackend::latchCloneOffset(const Dab& first) noexcept {
+    if (!cloneOffsetSet_) {
+        cloneOffsetX_ = cloneSrcX_ - first.x;
+        cloneOffsetY_ = cloneSrcY_ - first.y;
+        cloneOffsetSet_ = true;
     }
 }
 
@@ -264,10 +315,8 @@ void CpuRenderBackend::stampWet(const Dab* dabs, int n) {
     if (!ready_ || dabs == nullptr || n <= 0) {
         return;
     }
-    if (cloneActive_ && !cloneOffsetSet_) {
-        cloneOffsetX_ = cloneSrcX_ - dabs[0].x;
-        cloneOffsetY_ = cloneSrcY_ - dabs[0].y;
-        cloneOffsetSet_ = true;
+    if (cloneStroke_) {
+        latchCloneOffset(dabs[0]);
     }
     // grainStrength est ignoré en ancrage Stroke dans le rendu CPU de référence, mais appliqué en ancrage Canvas.
     const bool useCanvasGrain = (style_.grainAnchor == GrainAnchor::Canvas &&
@@ -285,41 +334,30 @@ void CpuRenderBackend::stampWet(const Dab* dabs, int n) {
         std::uint8_t dabG = 0;
         std::uint8_t dabB = 0;
         if (jitterColour) {
-            const auto q = [](std::uint8_t b) noexcept { return static_cast<float>(static_cast<std::int8_t>(b)) / 127.0f; };
-            unpackColorRgb(StrokeBuilder::shiftColour(style_.rgba, colourJitterParams_, q(dab.colourJitter[0]),
-                                                      q(dab.colourJitter[1]), q(dab.colourJitter[2])),
-                           dabR, dabG, dabB);
+            unpackColorRgb(jitteredColour(dab, style_.rgba, colourJitterParams_), dabR, dabG, dabB);
         }
         if (dab.radius <= 0.0f || dab.flow <= 0.0f) {
             continue;
         }
         const float clampedFlow = std::clamp(dab.flow, 0.0f, 1.0f);
-        const float reach = dabBoundsRadius(dab);
-        const int rawX0 = static_cast<int>(std::floor(dab.x - reach));
-        const int rawY0 = static_cast<int>(std::floor(dab.y - reach));
-        const int rawX1 = static_cast<int>(std::ceil(dab.x + reach));
-        const int rawY1 = static_cast<int>(std::ceil(dab.y + reach));
-        const int x0 = tileable_ ? rawX0 : std::max(0, rawX0);
-        const int y0 = tileable_ ? rawY0 : std::max(0, rawY0);
-        const int x1 = tileable_ ? rawX1 : std::min(canvasW_, rawX1);
-        const int y1 = tileable_ ? rawY1 : std::min(canvasH_, rawY1);
-        if (x0 >= x1 || y0 >= y1) {
+        const CanvasRect rect = dabRect(dab);
+        if (rect.empty()) {
             continue;
         }
 
         const pixel_math::DabFrame frame = pixel_math::makeDabFrame(dab);
-        for (int y = y0; y < y1; ++y) {
+        for (int y = rect.y0; y < rect.y1; ++y) {
             const float dy = static_cast<float>(y) + 0.5f - dab.y;
-            const int wy = tileable_ ? (((y % canvasH_) + canvasH_) % canvasH_) : y;
+            const int wy = canvasY(y);
             const std::size_t rowOffset = static_cast<std::size_t>(wy) * static_cast<std::size_t>(canvasW_);
             const std::size_t grainRow = static_cast<std::size_t>(wy & 255) * 256u;
-            for (int x = x0; x < x1; ++x) {
+            for (int x = rect.x0; x < rect.x1; ++x) {
                 const float dx = static_cast<float>(x) + 0.5f - dab.x;
                 float cov = computeDabCoverage(dab, frame, dx, dy, dabIdx);
                 if (cov <= 0.0f) {
                     continue;
                 }
-                const int wx = tileable_ ? (((x % canvasW_) + canvasW_) % canvasW_) : x;
+                const int wx = canvasX(x);
                 if (useCanvasGrain) {
                     const float g = static_cast<float>(paperGrain_[grainRow + static_cast<std::size_t>(wx & 255)]) / 255.0f;
                     cov *= (1.0f - gs) + gs * g;
@@ -350,10 +388,8 @@ void CpuRenderBackend::stampWet(const Dab* dabs, int n) {
             }
         }
         if (activeLayerId_ >= 0 && style_.mixRatio > 0.0f) {
-            const int cx = tileable_ ? (((static_cast<int>(std::floor(dab.x)) % canvasW_) + canvasW_) % canvasW_)
-                                     : std::clamp(static_cast<int>(std::floor(dab.x)), 0, canvasW_ - 1);
-            const int cy = tileable_ ? (((static_cast<int>(std::floor(dab.y)) % canvasH_) + canvasH_) % canvasH_)
-                                     : std::clamp(static_cast<int>(std::floor(dab.y)), 0, canvasH_ - 1);
+            const int cx = std::clamp(canvasX(static_cast<int>(std::floor(dab.x))), 0, canvasW_ - 1);
+            const int cy = std::clamp(canvasY(static_cast<int>(std::floor(dab.y))), 0, canvasH_ - 1);
             touchWetTile(activeLayerId_, cx / kTileSize, cy / kTileSize, style_.mixRatio, style_.rgba);
         }
     }
@@ -423,6 +459,25 @@ void CpuRenderBackend::applyWetToPixel(std::uint8_t* rgba, std::uint16_t wetU16,
     }
 }
 
+void CpuRenderBackend::applyStrokeToPixel(std::uint8_t* rgba, int x, int y, std::uint16_t wetU16) const noexcept {
+    if (wetU16 == 0) {
+        return;
+    }
+    if (cloneStroke_) {
+        applyCloneToPixel(rgba, x, y, wetU16);
+        return;
+    }
+    if (colourJitter_ && !style_.erase && wetRgb_.size() == wet_.size() * 3u) {
+        const std::uint8_t* rgb = wetRgb_.data() + (static_cast<std::size_t>(y) * static_cast<std::size_t>(canvasW_) +
+                                                    static_cast<std::size_t>(x)) * 3u;
+        const std::uint32_t argb = 0xFF000000u | (static_cast<std::uint32_t>(rgb[0]) << 16) |
+                                   (static_cast<std::uint32_t>(rgb[1]) << 8) | rgb[2];
+        applyWetToPixel(rgba, wetU16, &argb);
+        return;
+    }
+    applyWetToPixel(rgba, wetU16);
+}
+
 void CpuRenderBackend::setSelectionActive(bool active) {
     selActive_ = active;
     if (!active) {
@@ -466,36 +521,114 @@ std::uint16_t CpuRenderBackend::maskWet(std::uint16_t w, int x, int y) const noe
     return static_cast<std::uint16_t>((static_cast<std::uint32_t>(w) * c + 127u) / 255u);
 }
 
+void CpuRenderBackend::setSelectionVeil(float alpha) {
+    if (!ready_) {
+        return;
+    }
+    if (!(alpha > 0.0f)) {   // inclut NaN
+        veilAlpha_ = 0.0f;
+        veilXform_ = false;
+        veilTiles_.clear();
+        return;
+    }
+    veilAlpha_ = std::min(alpha, 1.0f);
+}
+
+void CpuRenderBackend::setVeilTile(int tx, int ty, const std::uint8_t* cov) {
+    if (!ready_ || veilAlpha_ <= 0.0f || tx < 0 || ty < 0 || tx >= selTilesX_) {
+        return;
+    }
+    const int key = ty * selTilesX_ + tx;
+    if (cov == nullptr) {
+        veilTiles_.erase(key);
+        return;
+    }
+    veilTiles_[key].assign(cov, cov + kTileSize * kTileSize);
+}
+
+void CpuRenderBackend::setVeilTransform(const float m[6]) {
+    if (m == nullptr) {
+        veilXform_ = false;
+        return;
+    }
+    veilXform_ = true;
+    const double a = m[0], b = m[1], c = m[2], d = m[3], tx = m[4], ty = m[5];
+    const double det = a * d - b * c;
+    if (!std::isfinite(det) || std::abs(det) < 1e-12) {
+        // Matrice non inversible : le contenu est masqué, donc rien n'est « dans » la sélection.
+        veilInv_[0] = veilInv_[1] = veilInv_[2] = veilInv_[3] = 0.0;
+        veilInv_[4] = veilInv_[5] = -1.0e6;
+        return;
+    }
+    veilInv_[0] = d / det;
+    veilInv_[1] = -b / det;
+    veilInv_[2] = -c / det;
+    veilInv_[3] = a / det;
+    veilInv_[4] = -(veilInv_[0] * tx + veilInv_[2] * ty);
+    veilInv_[5] = -(veilInv_[1] * tx + veilInv_[3] * ty);
+}
+
+float CpuRenderBackend::veilCoverage(double cx, double cy, bool bilinear) const noexcept {
+    const auto fetch = [this](double fx, double fy) noexcept {
+        if (!(fx >= 0.0) || !(fy >= 0.0) || fx >= canvasW_ || fy >= canvasH_) {
+            return 0.0f;
+        }
+        const int x = static_cast<int>(fx);
+        const int y = static_cast<int>(fy);
+        const auto it = veilTiles_.find((y / kTileSize) * selTilesX_ + x / kTileSize);
+        if (it == veilTiles_.end()) {
+            return 0.0f;
+        }
+        return static_cast<float>(it->second[static_cast<std::size_t>(y % kTileSize) * kTileSize +
+                                             static_cast<std::size_t>(x % kTileSize)]) / 255.0f;
+    };
+    if (veilXform_) {
+        const double ox = veilInv_[0] * cx + veilInv_[2] * cy + veilInv_[4];
+        const double oy = veilInv_[1] * cx + veilInv_[3] * cy + veilInv_[5];
+        cx = ox;
+        cy = oy;
+    } else if (!bilinear) {
+        return fetch(std::floor(cx), std::floor(cy));
+    }
+    const double u = cx - 0.5;
+    const double v = cy - 0.5;
+    const double fu = std::floor(u);
+    const double fv = std::floor(v);
+    const float tx = static_cast<float>(u - fu);
+    const float ty = static_cast<float>(v - fv);
+    const float c00 = fetch(fu, fv);
+    const float c10 = fetch(fu + 1.0, fv);
+    const float c01 = fetch(fu, fv + 1.0);
+    const float c11 = fetch(fu + 1.0, fv + 1.0);
+    const float top = c00 + (c10 - c00) * tx;
+    const float bot = c01 + (c11 - c01) * tx;
+    return top + (bot - top) * ty;
+}
+
 void CpuRenderBackend::commitWet(const CanvasRect& r) {
     if (!ready_) {
         return;
     }
-    const CanvasRect clipped = tileable_ ? CanvasRect{0, 0, canvasW_, canvasH_} : clipToCanvas(r);
+    // Axe raccordé : les tampons ont pu déborder de l'autre côté de la toile, hors du rectangle.
+    CanvasRect clipped = clipToCanvas(r);
+    if (wrapX()) {
+        clipped.x0 = 0;
+        clipped.x1 = canvasW_;
+    }
+    if (wrapY()) {
+        clipped.y0 = 0;
+        clipped.y1 = canvasH_;
+    }
     if (clipped.empty()) {
         return;
     }
-    const bool useClone = cloneActive_ && !cloneSnapshot_.empty() && !style_.erase;
-    const bool useJitter = colourJitter_ && !style_.erase && wetRgb_.size() == wet_.size() * 3u;
     for (int y = clipped.y0; y < clipped.y1; ++y) {
         const std::size_t rowIdx = static_cast<std::size_t>(y) * static_cast<std::size_t>(canvasW_);
         for (int x = clipped.x0; x < clipped.x1; ++x) {
             const std::size_t pixelIdx = rowIdx + static_cast<std::size_t>(x);
             std::uint16_t& w = wet_[pixelIdx];
             if (w != 0) {
-                const std::uint16_t eff = maskWet(w, x, y);
-                if (eff != 0) {
-                    if (useClone) {
-                        applyCloneToPixel(active_.data() + pixelIdx * kTileChannels, x, y, eff);
-                    } else {
-                        std::uint32_t jittered = 0;
-                        if (useJitter) {
-                            const std::uint8_t* rgb = wetRgb_.data() + pixelIdx * 3u;
-                            jittered = 0xFF000000u | (static_cast<std::uint32_t>(rgb[0]) << 16) |
-                                       (static_cast<std::uint32_t>(rgb[1]) << 8) | rgb[2];
-                        }
-                        applyWetToPixel(active_.data() + pixelIdx * kTileChannels, eff, useJitter ? &jittered : nullptr);
-                    }
-                }
+                applyStrokeToPixel(active_.data() + pixelIdx * kTileChannels, x, y, maskWet(w, x, y));
                 w = 0;
             }
         }
@@ -738,14 +871,7 @@ void CpuRenderBackend::finalTileBegin(int tx, int ty) {
                 active_[rgbaIdx + 2],
                 active_[rgbaIdx + 3],
             };
-            std::uint16_t w = wet_[canvasIdx];
-            if (w != 0 && selActive_) {
-                w = maskWet(w, static_cast<int>(canvasIdx % static_cast<std::size_t>(canvasW_)),
-                            static_cast<int>(canvasIdx / static_cast<std::size_t>(canvasW_)));
-            }
-            if (w != 0) {
-                applyWetToPixel(act, w);
-            }
+            applyStrokeToPixel(act, x, y, maskWet(wet_[canvasIdx], x, y));
             if (activeClipped_) {
                 const std::uint8_t baseA =
                     clipBaseAlpha_.empty() ? 0 : clipBaseAlpha_[canvasIdx];
@@ -825,37 +951,43 @@ void CpuRenderBackend::stampDirect(const Dab* dabs, int n, const DirectParams& p
             continue;
         }
         const float clampedFlow = std::clamp(dab.flow, 0.0f, 1.0f);
-        const float reach = dabBoundsRadius(dab);
-        const int x0 = std::max(0, static_cast<int>(std::floor(dab.x - reach)));
-        const int y0 = std::max(0, static_cast<int>(std::floor(dab.y - reach)));
-        const int x1 = std::min(canvasW_, static_cast<int>(std::ceil(dab.x + reach)));
-        const int y1 = std::min(canvasH_, static_cast<int>(std::ceil(dab.y + reach)));
-        if (x0 >= x1 || y0 >= y1) {
+        const CanvasRect rect = dabRect(dab);
+        if (rect.empty()) {
             continue;
         }
+        const int x0 = rect.x0;
+        const int y0 = rect.y0;
+        const int x1 = rect.x1;
+        const int y1 = rect.y1;
 
-        // Copier active_avant sur la zone source nécessaire pour ce tampon.
+        // Copier active_avant sur la zone source nécessaire pour ce tampon (coordonnées brutes sur un axe raccordé).
         const int minSrcX = static_cast<int>(std::floor(static_cast<float>(x0) - dx));
         const int maxSrcX = static_cast<int>(std::floor(static_cast<float>(x1 - 1) - dx)) + 2;
         const int minSrcY = static_cast<int>(std::floor(static_cast<float>(y0) - dy));
         const int maxSrcY = static_cast<int>(std::floor(static_cast<float>(y1 - 1) - dy)) + 2;
-        const int sx0 = std::max(0, minSrcX);
-        const int sy0 = std::max(0, minSrcY);
-        const int sx1 = std::min(canvasW_, maxSrcX);
-        const int sy1 = std::min(canvasH_, maxSrcY);
+        const int sx0 = wrapX() ? minSrcX : std::max(0, minSrcX);
+        const int sy0 = wrapY() ? minSrcY : std::max(0, minSrcY);
+        const int sx1 = wrapX() ? maxSrcX : std::min(canvasW_, maxSrcX);
+        const int sy1 = wrapY() ? maxSrcY : std::min(canvasH_, maxSrcY);
         const int srcW = std::max(0, sx1 - sx0);
         const int srcH = std::max(0, sy1 - sy0);
         if (srcW > 0 && srcH > 0) {
             srcSnap.resize(static_cast<std::size_t>(srcW) * static_cast<std::size_t>(srcH) * kTileChannels);
             const std::size_t rowBytes = static_cast<std::size_t>(srcW) * kTileChannels;
             for (int sy = sy0; sy < sy1; ++sy) {
-                const std::size_t activeOff =
-                    (static_cast<std::size_t>(sy) * static_cast<std::size_t>(canvasW_) +
-                     static_cast<std::size_t>(sx0)) *
-                    kTileChannels;
-                const std::size_t snapOff =
-                    static_cast<std::size_t>(sy - sy0) * rowBytes;
-                std::memcpy(srcSnap.data() + snapOff, active_.data() + activeOff, rowBytes);
+                const std::size_t activeRow =
+                    static_cast<std::size_t>(canvasY(sy)) * static_cast<std::size_t>(canvasW_);
+                std::uint8_t* snapRow = srcSnap.data() + static_cast<std::size_t>(sy - sy0) * rowBytes;
+                if (!wrapX()) {
+                    std::memcpy(snapRow, active_.data() + (activeRow + static_cast<std::size_t>(sx0)) * kTileChannels,
+                                rowBytes);
+                    continue;
+                }
+                for (int sx = sx0; sx < sx1; ++sx) {
+                    std::memcpy(snapRow + static_cast<std::size_t>(sx - sx0) * kTileChannels,
+                                active_.data() + (activeRow + static_cast<std::size_t>(canvasX(sx))) * kTileChannels,
+                                kTileChannels);
+                }
             }
         }
 
@@ -876,8 +1008,10 @@ void CpuRenderBackend::stampDirect(const Dab* dabs, int n, const DirectParams& p
         const pixel_math::DabFrame frame = pixel_math::makeDabFrame(dab);
         for (int y = y0; y < y1; ++y) {
             const float py = static_cast<float>(y) + 0.5f - dab.y;
-            const std::size_t rowOff = static_cast<std::size_t>(y) * static_cast<std::size_t>(canvasW_);
+            const int wy = canvasY(y);
+            const std::size_t rowOff = static_cast<std::size_t>(wy) * static_cast<std::size_t>(canvasW_);
             for (int x = x0; x < x1; ++x) {
+                const int wx = canvasX(x);
                 const float px = static_cast<float>(x) + 0.5f - dab.x;
                 const float dist = pixel_math::dabDistance(frame, px, py);
                 const float cov = pixel_math::dabCoverage(dist, dab.radius, style_.hardness);
@@ -886,7 +1020,7 @@ void CpuRenderBackend::stampDirect(const Dab* dabs, int n, const DirectParams& p
                 }
                 float k = std::clamp(cov * clampedFlow * strength, 0.0f, 1.0f);
                 if (selActive_) {
-                    k *= static_cast<float>(selectionCoverage(x, y)) / 255.0f;
+                    k *= static_cast<float>(selectionCoverage(wx, wy)) / 255.0f;
                 }
                 if (k <= 0.0f) {
                     continue;
@@ -905,7 +1039,7 @@ void CpuRenderBackend::stampDirect(const Dab* dabs, int n, const DirectParams& p
                 sampleSnap(ix0, iy0 + 1, s01);
                 sampleSnap(ix0 + 1, iy0 + 1, s11);
 
-                std::uint8_t* dst = active_.data() + (rowOff + static_cast<std::size_t>(x)) * kTileChannels;
+                std::uint8_t* dst = active_.data() + (rowOff + static_cast<std::size_t>(wx)) * kTileChannels;
                 for (int c = 0; c < 4; ++c) {
                     const float top = s00[c] + (s10[c] - s00[c]) * tx;
                     const float bot = s01[c] + (s11[c] - s01[c]) * tx;
@@ -1040,8 +1174,11 @@ void CpuRenderBackend::drawScreenOnlyDab(const Dab& dab, const double invView[9]
     if (style_.erase) {
         unpackColorRgb(options_.paperColor, colR, colG, colB);
     } else {
-        unpackColorRgb(style_.rgba, colR, colG, colB);
+        unpackColorRgb(colourJitter_ ? jitteredColour(dab, style_.rgba, colourJitterParams_) : style_.rgba,
+                       colR, colG, colB);
     }
+    const bool canvasGrain = style_.grainAnchor == GrainAnchor::Canvas && style_.grainStrength > 0.0f;
+    const float gs = std::clamp(style_.grainStrength, 0.0f, 1.0f);
 
     const pixel_math::DabFrame frame = pixel_math::makeDabFrame(dab);
     for (int sy = by0; sy < by1; ++sy) {
@@ -1054,33 +1191,40 @@ void CpuRenderBackend::drawScreenOnlyDab(const Dab& dab, const double invView[9]
             transformPoint(invView, sxCenter, syCenter, cx, cy);
             const float dx = static_cast<float>(cx) - dab.x;
             const float dy = static_cast<float>(cy) - dab.y;
-            const float cov = computeDabCoverage(dab, frame, dx, dy, 0u);
+            // Hors de la feuille, rien n'est peint.
+            const int ix = static_cast<int>(std::floor(cx));
+            const int iy = static_cast<int>(std::floor(cy));
+            if (ix < 0 || iy < 0 || ix >= canvasW_ || iy >= canvasH_) {
+                continue;
+            }
+            float cov = computeDabCoverage(dab, frame, dx, dy, 0u);
             if (cov <= 0.0f) {
                 continue;
             }
+            if (canvasGrain) {
+                cov *= (1.0f - gs) + gs * samplePaperGrain(cx, cy);
+            }
             std::uint8_t cFlow = pixel_math::floatToByte(cov * clampedFlow);
-            if (selActive_ || activeClipped_) {
-                // Le tampon provisoire est limité à la sélection comme le sera le trait fusionné.
-                const int ix = static_cast<int>(std::floor(cx));
-                const int iy = static_cast<int>(std::floor(cy));
-                if (ix < 0 || iy < 0 || ix >= canvasW_ || iy >= canvasH_) {
-                    continue;
-                }
-                if (selActive_) cFlow = pixel_math::mul255(cFlow, selectionCoverage(ix, iy));
-                if (activeClipped_) {
-                    const auto idx = static_cast<std::size_t>(iy) * canvasW_ + ix;
-                    cFlow = pixel_math::mul255(cFlow, clipBaseAlpha_.empty() ? 0u : clipBaseAlpha_[idx]);
-                }
+            // Le tampon provisoire est limité à la sélection et à l'écrêtage comme le sera le trait fusionné.
+            if (selActive_) {
+                cFlow = pixel_math::mul255(cFlow, selectionCoverage(ix, iy));
+            }
+            if (activeClipped_) {
+                const auto idx = static_cast<std::size_t>(iy) * canvasW_ + ix;
+                cFlow = pixel_math::mul255(cFlow, clipBaseAlpha_.empty() ? 0u : clipBaseAlpha_[idx]);
             }
             const std::uint8_t a = pixel_math::mul255(cFlow, opByte);
             if (a == 0) {
                 continue;
             }
-            const std::uint8_t sr = pixel_math::mul255(colR, a);
-            const std::uint8_t sg = pixel_math::mul255(colG, a);
-            const std::uint8_t sb = pixel_math::mul255(colB, a);
+            std::uint8_t src[4] = {colR, colG, colB, 255u};
+            if (cloneStroke_) {
+                sampleClonePixel(static_cast<float>(ix) + 0.5f + cloneOffsetX_,
+                                 static_cast<float>(iy) + 0.5f + cloneOffsetY_, src);
+            }
             std::uint8_t* dst = screen_.data() + (rowIdx + static_cast<std::size_t>(sx)) * kTileChannels;
-            pixel_math::blendSourceOver(dst, sr, sg, sb, a);
+            pixel_math::blendSourceOver(dst, pixel_math::mul255(src[0], a), pixel_math::mul255(src[1], a),
+                                        pixel_math::mul255(src[2], a), pixel_math::mul255(src[3], a));
         }
     }
 }
@@ -1225,6 +1369,8 @@ void CpuRenderBackend::present(const float view[9], const CanvasRect& dirty,
     const float paperRf = static_cast<float>(paperR) / 255.0f;
     const float paperGf = static_cast<float>(paperG) / 255.0f;
     const float paperBf = static_cast<float>(paperB) / 255.0f;
+    // Couverture nette au pixel de toile à l'échelle 1 ou plus, bilinéaire en vue réduite (pas de crénelage).
+    const bool veilBilinear = veilAlpha_ > 0.0f && viewZoom(viewMat, canvasW_, canvasH_) < 1.0 - 1e-4;
 
     for (int sy = sy0; sy < sy1; ++sy) {
         const double syCenter = static_cast<double>(sy) + 0.5;
@@ -1281,14 +1427,7 @@ void CpuRenderBackend::present(const float view[9], const CanvasRect& dirty,
                         active_[rgbaIdx + 2],
                         active_[rgbaIdx + 3],
                     };
-                    std::uint16_t w = wet_[canvasIdx];
-                    if (w != 0 && selActive_) {
-                        w = maskWet(w, static_cast<int>(canvasIdx % static_cast<std::size_t>(canvasW_)),
-                                    static_cast<int>(canvasIdx / static_cast<std::size_t>(canvasW_)));
-                    }
-                    if (w != 0) {
-                        applyWetToPixel(act, w);
-                    }
+                    applyStrokeToPixel(act, ix, iy, maskWet(wet_[canvasIdx], ix, iy));
                     std::uint8_t lp[4];
                     if (sampleLifted(cx, cy, lp)) {
                         pixel_math::blendSourceOver(act, lp[0], lp[1], lp[2], lp[3]);
@@ -1328,6 +1467,12 @@ void CpuRenderBackend::present(const float view[9], const CanvasRect& dirty,
                             (static_cast<float>(gridB) / 255.0f) * ga);
                     }
                 }
+                if (veilAlpha_ > 0.0f) {
+                    const float k = 1.0f - veilAlpha_ * (1.0f - veilCoverage(cx, cy, veilBilinear));
+                    for (int c = 0; c < 3; ++c) {
+                        pixel[c] = pixel_math::floatToByte(static_cast<float>(pixel[c]) / 255.0f * k);
+                    }
+                }
             }
 
             std::uint8_t* out = screen_.data() + (dstRow + static_cast<std::size_t>(sx)) * kTileChannels;
@@ -1336,9 +1481,25 @@ void CpuRenderBackend::present(const float view[9], const CanvasRect& dirty,
     }
 
     if (activeOpacity_ != 0 && screenOnlyDabs != nullptr && nScreenOnly > 0) {
-        for (int i = 0; i < nScreenOnly; ++i) {
-            drawScreenOnlyDab(screenOnlyDabs[i], invView, viewMat, sx0, sy0, sx1, sy1);
+        const float savedX = cloneOffsetX_, savedY = cloneOffsetY_;
+        const bool savedSet = cloneOffsetSet_;
+        if (cloneStroke_) {
+            // Avant le premier tampon posé : décalage du premier tampon provisoire, pour cette image seulement.
+            latchCloneOffset(screenOnlyDabs[0]);
         }
+        std::vector<Dab> copies;
+        std::vector<std::uint32_t> indices;
+        for (int i = 0; i < nScreenOnly; ++i) {
+            copies.clear();
+            indices.clear();
+            pixel_math::appendWrappedDabs(screenOnlyDabs[i], 0u, canvasW_, canvasH_, tileMode_, copies, indices);
+            for (const Dab& copy : copies) {
+                drawScreenOnlyDab(copy, invView, viewMat, sx0, sy0, sx1, sy1);
+            }
+        }
+        cloneOffsetX_ = savedX;
+        cloneOffsetY_ = savedY;
+        cloneOffsetSet_ = savedSet;
     }
 
     if (options_.grayscale) {
@@ -1353,14 +1514,13 @@ void CpuRenderBackend::present(const float view[9], const CanvasRect& dirty,
 }
 
 bool CpuRenderBackend::registerBitmapTip(std::int32_t id, const std::uint8_t* alpha, int w, int h) {
-    if (id < 0 || alpha == nullptr || w <= 0 || h <= 0 || w > 1024 || h > 1024) {
+    if (id < 0) {
         return false;
     }
-    BitmapTip tip;
-    tip.w = w;
-    tip.h = h;
-    const std::size_t count = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
-    tip.alpha.assign(alpha, alpha + count);
+    pixel_math::BitmapTip tip = pixel_math::makeBitmapTip(alpha, w, h);
+    if (tip.alpha.empty()) {
+        return false;
+    }
     bitmapTips_[id] = std::move(tip);
     return true;
 }
@@ -1389,7 +1549,7 @@ float CpuRenderBackend::sampleBitmapTip(std::int32_t id, const Dab& dab, float d
     if (it == bitmapTips_.end() || it->second.w <= 0 || it->second.h <= 0 || dab.radius <= 0.0f) {
         return 1.0f;
     }
-    const BitmapTip& tip = it->second;
+    const pixel_math::BitmapTip& tip = it->second;
     const float c = std::cos(dab.angle);
     const float s = std::sin(dab.angle);
     const float invAspect = (dab.aspect < 1.0f) ? (1.0f / std::max(dab.aspect, 0.05f)) : 1.0f;
@@ -1457,30 +1617,54 @@ void CpuRenderBackend::setCloneSource(float srcX, float srcY, int layerId, bool 
 
 void CpuRenderBackend::clearCloneSource() {
     cloneActive_ = false;
+    cloneStroke_ = false;
     cloneOffsetSet_ = false;
     cloneSnapshot_.clear();
+    clearCloneSourceTiles();
+}
+
+void CpuRenderBackend::setCloneSourceTile(int tx, int ty, const std::uint8_t* pixels) {
+    if (!ready_ || tx < 0 || ty < 0 || tx >= selTilesX_ || ty * kTileSize >= canvasH_) {
+        return;
+    }
+    cloneTilesProvided_ = true;
+    const int key = ty * selTilesX_ + tx;
+    if (pixels == nullptr) {
+        cloneTiles_.erase(key);
+        return;
+    }
+    cloneTiles_[key].assign(pixels, pixels + kTileBytes);
+}
+
+void CpuRenderBackend::clearCloneSourceTiles() {
+    cloneTilesProvided_ = false;
+    cloneTiles_.clear();
 }
 
 void CpuRenderBackend::sampleClonePixel(float sx, float sy, std::uint8_t out[4]) const noexcept {
-    if (cloneSnapshot_.empty() || canvasW_ <= 0 || canvasH_ <= 0) {
-        out[0] = out[1] = out[2] = out[3] = 0;
+    out[0] = out[1] = out[2] = out[3] = 0;
+    if (canvasW_ <= 0 || canvasH_ <= 0) {
         return;
     }
-    int ix = static_cast<int>(std::floor(sx));
-    int iy = static_cast<int>(std::floor(sy));
-    if (tileable_) {
-        ix = ((ix % canvasW_) + canvasW_) % canvasW_;
-        iy = ((iy % canvasH_) + canvasH_) % canvasH_;
-    } else if (ix < 0 || iy < 0 || ix >= canvasW_ || iy >= canvasH_) {
-        out[0] = out[1] = out[2] = out[3] = 0;
+    const int ix = canvasX(static_cast<int>(std::floor(sx)));
+    const int iy = canvasY(static_cast<int>(std::floor(sy)));
+    if (ix < 0 || iy < 0 || ix >= canvasW_ || iy >= canvasH_) {
         return;
     }
-    const std::size_t idx = (static_cast<std::size_t>(iy) * static_cast<std::size_t>(canvasW_) +
-                             static_cast<std::size_t>(ix)) * kTileChannels;
-    out[0] = cloneSnapshot_[idx];
-    out[1] = cloneSnapshot_[idx + 1];
-    out[2] = cloneSnapshot_[idx + 2];
-    out[3] = cloneSnapshot_[idx + 3];
+    const std::uint8_t* src = nullptr;
+    if (cloneTilesProvided_) {
+        const auto it = cloneTiles_.find((iy / kTileSize) * selTilesX_ + ix / kTileSize);
+        if (it != cloneTiles_.end()) {
+            src = it->second.data() + (static_cast<std::size_t>(iy % kTileSize) * kTileSize +
+                                       static_cast<std::size_t>(ix % kTileSize)) * kTileChannels;
+        }
+    } else if (!cloneSnapshot_.empty()) {
+        src = cloneSnapshot_.data() + (static_cast<std::size_t>(iy) * static_cast<std::size_t>(canvasW_) +
+                                       static_cast<std::size_t>(ix)) * kTileChannels;
+    }
+    if (src != nullptr) {
+        std::memcpy(out, src, kTileChannels);
+    }
 }
 
 void CpuRenderBackend::applyCloneToPixel(std::uint8_t* dstRgba, int x, int y, std::uint16_t wetU16) const noexcept {
@@ -1508,17 +1692,13 @@ void CpuRenderBackend::applyCloneToPixel(std::uint8_t* dstRgba, int x, int y, st
 }
 
 void CpuRenderBackend::stampClone(const Dab* dabs, int n) {
-    if (!ready_ || !cloneActive_ || dabs == nullptr || n <= 0) {
+    if (!ready_ || !cloneActive_ || !cloneBrush_ || dabs == nullptr || n <= 0) {
         return;
     }
-    if (cloneSnapshot_.empty()) {
+    if (cloneSnapshot_.empty() && !cloneTilesProvided_) {
         cloneSnapshot_ = active_;
     }
-    if (!cloneOffsetSet_) {
-        cloneOffsetX_ = cloneSrcX_ - dabs[0].x;
-        cloneOffsetY_ = cloneSrcY_ - dabs[0].y;
-        cloneOffsetSet_ = true;
-    }
+    latchCloneOffset(dabs[0]);
     for (int i = 0; i < n; ++i) {
         const Dab& dab = dabs[i];
         const std::uint32_t dabIdx = strokeDabCounter_++;
@@ -1526,26 +1706,18 @@ void CpuRenderBackend::stampClone(const Dab* dabs, int n) {
             continue;
         }
         const float clampedFlow = std::clamp(dab.flow, 0.0f, 1.0f);
-        const float reach = dabBoundsRadius(dab);
-        const int rawX0 = static_cast<int>(std::floor(dab.x - reach));
-        const int rawY0 = static_cast<int>(std::floor(dab.y - reach));
-        const int rawX1 = static_cast<int>(std::ceil(dab.x + reach));
-        const int rawY1 = static_cast<int>(std::ceil(dab.y + reach));
-        const int x0 = tileable_ ? rawX0 : std::max(0, rawX0);
-        const int y0 = tileable_ ? rawY0 : std::max(0, rawY0);
-        const int x1 = tileable_ ? rawX1 : std::min(canvasW_, rawX1);
-        const int y1 = tileable_ ? rawY1 : std::min(canvasH_, rawY1);
+        const CanvasRect rect = dabRect(dab);
         const pixel_math::DabFrame frame = pixel_math::makeDabFrame(dab);
-        for (int y = y0; y < y1; ++y) {
+        for (int y = rect.y0; y < rect.y1; ++y) {
             const float dy = static_cast<float>(y) + 0.5f - dab.y;
-            const int wy = tileable_ ? (((y % canvasH_) + canvasH_) % canvasH_) : y;
-            for (int x = x0; x < x1; ++x) {
+            const int wy = canvasY(y);
+            for (int x = rect.x0; x < rect.x1; ++x) {
                 const float dx = static_cast<float>(x) + 0.5f - dab.x;
                 const float cov = computeDabCoverage(dab, frame, dx, dy, dabIdx);
                 if (cov <= 0.0f) {
                     continue;
                 }
-                const int wx = tileable_ ? (((x % canvasW_) + canvasW_) % canvasW_) : x;
+                const int wx = canvasX(x);
                 const std::uint16_t u16 = maskWet(pixel_math::floatToU16(cov * clampedFlow), wx, wy);
                 if (u16 != 0) {
                     const std::size_t idx = (static_cast<std::size_t>(wy) * static_cast<std::size_t>(canvasW_) +
@@ -1612,12 +1784,9 @@ float CpuRenderBackend::sampleWetPickup(int layerId, float x, float y, float rad
             if (static_cast<float>(dx * dx + dy * dy) > r2) {
                 continue;
             }
-            int px = cx + dx;
-            int py = cy + dy;
-            if (tileable_) {
-                px = ((px % canvasW_) + canvasW_) % canvasW_;
-                py = ((py % canvasH_) + canvasH_) % canvasH_;
-            } else if (px < 0 || py < 0 || px >= canvasW_ || py >= canvasH_) {
+            const int px = canvasX(cx + dx);
+            const int py = canvasY(cy + dy);
+            if (px < 0 || py < 0 || px >= canvasW_ || py >= canvasH_) {
                 continue;
             }
             const std::size_t idx = (static_cast<std::size_t>(py) * static_cast<std::size_t>(canvasW_) +
@@ -1631,8 +1800,8 @@ float CpuRenderBackend::sampleWetPickup(int layerId, float x, float y, float rad
     }
     // Ne dépend pas du style courant (celui du trait précédent, ou de rien après une réouverture) : le rejeu doit
     // retrouver le même état humide que le direct.
-    const int wx = tileable_ ? (((cx % canvasW_) + canvasW_) % canvasW_) : std::clamp(cx, 0, canvasW_ - 1);
-    const int wy = tileable_ ? (((cy % canvasH_) + canvasH_) % canvasH_) : std::clamp(cy, 0, canvasH_ - 1);
+    const int wx = std::clamp(canvasX(cx), 0, canvasW_ - 1);
+    const int wy = std::clamp(canvasY(cy), 0, canvasH_ - 1);
     const int tx = wx / kTileSize;
     const int ty = wy / kTileSize;
     const std::uint64_t key = makeWetTileKey(layerId, tx, ty);

@@ -214,7 +214,7 @@ inline float blendSeparable(float cb, float cs, FileBlendMode mode) noexcept {
 }
 
 inline float lum(float r, float g, float b) noexcept {
-    return 0.3f * r + 0.59f * g + 0.11f * b;
+    return 0.299f * r + 0.587f * g + 0.114f * b;   // mêmes coefficients que pixel_math::blendLum et les shaders
 }
 
 inline void clipColor(float& r, float& g, float& b) noexcept {

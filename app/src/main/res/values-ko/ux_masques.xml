@@ -1,0 +1,25 @@
+<resources>
+    <string name="ux_masques_title">레이어 마스크</string>
+    <string name="ux_masques_add_reveal">마스크 추가 (모두 표시)</string>
+    <string name="ux_masques_add_hide">마스크 추가 (모두 숨김)</string>
+    <string name="ux_masques_add_selection">선택 영역으로 마스크</string>
+    <string name="ux_masques_edit_pixels">픽셀 편집</string>
+    <string name="ux_masques_edit_mask">마스크 편집</string>
+    <string name="ux_masques_enabled">마스크 사용</string>
+    <string name="ux_masques_invert">마스크 반전</string>
+    <string name="ux_masques_apply">마스크 적용</string>
+    <string name="ux_masques_apply_unavailable_group">마스크를 적용하려면 먼저 그룹을 병합하세요.</string>
+    <string name="ux_masques_merge_applies">병합하면 마스크가 적용됩니다.</string>
+    <string name="ux_masques_hint">검정은 가리고 흰색은 보여 줍니다. 지우개는 보여 줍니다.</string>
+    <string name="ux_masques_thumb_mask">%1$s의 마스크</string>
+    <string name="ux_masques_state_editing">편집 중</string>
+    <string name="ux_masques_state_off">꺼짐</string>
+    <string name="ux_masques_need_selection">먼저 영역을 선택하거나 다른 종류의 마스크를 고르세요.</string>
+    <string name="ux_masques_already">이 항목에는 이미 마스크가 있습니다.</string>
+    <string name="ux_masques_fb_added">마스크를 추가했습니다</string>
+    <string name="ux_masques_fb_inverted">마스크를 반전했습니다</string>
+    <string name="ux_masques_fb_enabled">마스크를 켰습니다</string>
+    <string name="ux_masques_fb_disabled">마스크를 껐습니다</string>
+    <string name="ux_masques_fb_applied">마스크를 픽셀에 적용했습니다</string>
+    <string name="ux_masques_fb_removed">마스크를 삭제했습니다</string>
+</resources>
