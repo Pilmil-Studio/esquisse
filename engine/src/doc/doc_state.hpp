@@ -184,6 +184,9 @@ struct LayerState {
     std::string linked_sheet_id;
     std::uint32_t linked_sheet_layer = 0;
 
+    // Version 14 (évolution 25) : relief d'empâtement affiché et déposé sur ce calque.
+    bool relief = false;
+
     bool requiresRasterProjection() const noexcept { return has_raster_affine || linked_raster_id != 0 || linked_sheet_layer != 0; }
 
     bool isGroup() const noexcept { return kind == kNodeGroup; }
@@ -197,6 +200,7 @@ struct LayerState {
                visible == other.visible &&
                alpha_lock == other.alpha_lock &&
                clip == other.clip &&
+               relief == other.relief &&
                name == other.name &&
                kind == other.kind &&
                parent_id == other.parent_id &&
@@ -316,6 +320,8 @@ inline constexpr std::uint8_t kDocStateVersionWithRasterAffine = 9;
 inline constexpr std::uint8_t kDocStateVersionWithRasterLinks = 10;
 inline constexpr std::uint8_t kDocStateVersionWithFlatIndices = 11;
 inline constexpr std::uint8_t kDocStateVersionWithSheetLinks = 12;
+// 13 est réservé à un autre chantier.
+inline constexpr std::uint8_t kDocStateVersionWithRelief = 14;
 inline constexpr std::size_t kMaxPersistedWetTiles = 512;
 inline constexpr const char* kStateFileName = "state.bin";
 inline constexpr const char* kStateTmpFileName = "state.tmp";
@@ -329,7 +335,7 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state);
 /// `maxVersion` plafonne les versions acceptées (tests de compatibilité : lecteur antérieur à la version 4).
 /// En version 4+, un arbre invalide est réparé (voir repairLayerTree), jamais refusé.
 DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocState& out,
-                              std::uint8_t maxVersion = kDocStateVersionWithSheetLinks);
+                              std::uint8_t maxVersion = kDocStateVersionWithRelief);
 
 /// Sérialise / désérialise et persiste atomiquement `wet_tiles.bin` (borné à `kMaxPersistedWetTiles`).
 std::vector<std::uint8_t> serializeWetTiles(const std::vector<WetTileEntry>& tiles);

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 namespace esquisse {
 
@@ -70,60 +71,55 @@ std::uint8_t DryAccumulation::applyPass(std::uint8_t currentAlpha, float coverag
     return static_cast<std::uint8_t>(std::lround(next * 255.0f));
 }
 
-std::uint8_t ImpastoTile::get(int x, int y) const noexcept {
-    if (x < 0 || x >= kTileSize || y < 0 || y >= kTileSize) return 0;
-    if (data_.empty()) return uniform_;
-    return data_[static_cast<std::size_t>(y) * kTileSize + static_cast<std::size_t>(x)];
-}
-
-void ImpastoTile::set(int x, int y, std::uint8_t height) {
-    if (x < 0 || x >= kTileSize || y < 0 || y >= kTileSize) return;
-    if (data_.empty()) {
-        if (height == uniform_) return;
-        data_.assign(static_cast<std::size_t>(kTileSize) * kTileSize, uniform_);
-    }
-    data_[static_cast<std::size_t>(y) * kTileSize + static_cast<std::size_t>(x)] = height;
-}
-
-void ImpastoTile::fill(std::uint8_t height) {
-    uniform_ = height;
-    data_.clear();
-    data_.shrink_to_fit();
-}
-
-void ImpastoLighting::shadeBuffer(std::uint8_t* rgba, const std::uint8_t* heights, int w, int h,
-                                  float azimuthRad, float elevationRad, float strength) {
-    if (!rgba || !heights || w <= 2 || h <= 2 || strength <= 0.0f) return;
-    float lx = std::cos(elevationRad) * std::cos(azimuthRad);
-    float ly = std::cos(elevationRad) * std::sin(azimuthRad);
-    float lz = std::sin(elevationRad);
-    float s = clamp01(strength);
-
-    auto hAt = [&](int x, int y) -> float {
-        int cx = std::max(0, std::min(w - 1, x));
-        int cy = std::max(0, std::min(h - 1, y));
-        return static_cast<float>(heights[cy * w + cx]) / 255.0f;
-    };
-
-    for (int y = 0; y < h; ++y) {
-        for (int x = 0; x < w; ++x) {
-            std::size_t o = (static_cast<std::size_t>(y) * w + static_cast<std::size_t>(x)) * 4u;
-            if (rgba[o + 3] == 0) continue;
-            float gx = (hAt(x + 1, y - 1) + 2.0f * hAt(x + 1, y) + hAt(x + 1, y + 1)) -
-                       (hAt(x - 1, y - 1) + 2.0f * hAt(x - 1, y) + hAt(x - 1, y + 1));
-            float gy = (hAt(x - 1, y + 1) + 2.0f * hAt(x, y + 1) + hAt(x + 1, y + 1)) -
-                       (hAt(x - 1, y - 1) + 2.0f * hAt(x, y - 1) + hAt(x + 1, y - 1));
-            float nx = -gx * 2.5f * s;
-            float ny = -gy * 2.5f * s;
-            float nz = 1.0f;
-            float invLen = 1.0f / std::sqrt(nx * nx + ny * ny + nz * nz);
-            float ndotl = (nx * lx + ny * ly + nz * lz) * invLen;
-            float delta = (ndotl - lz) * 56.0f * s;
-            for (int c = 0; c < 3; ++c) {
-                int v = static_cast<int>(std::lround(static_cast<float>(rgba[o + c]) + delta));
-                rgba[o + c] = static_cast<std::uint8_t>(std::max(0, std::min(255, v)));
+void ImpastoLighting::factors(const std::uint8_t* window, std::int16_t* k) {
+    constexpr float kFlat = 0.70710678f;            // lumière à 45°
+    constexpr float kSlope = 1.0f / (8.0f * 24.0f); // Sobel (8 px de poids) ; 24 niveaux par pixel = pente à 45°
+    for (int y = 0; y < kSide; ++y) {
+        const std::uint8_t* up = window + y * kWindow;
+        const std::uint8_t* mid = up + kWindow;
+        const std::uint8_t* down = mid + kWindow;
+        for (int x = 0; x < kSide; ++x) {
+            const int gx = (up[x + 2] + 2 * mid[x + 2] + down[x + 2]) - (up[x] + 2 * mid[x] + down[x]);
+            const int gy = (down[x] + 2 * down[x + 1] + down[x + 2]) - (up[x] + 2 * up[x + 1] + up[x + 2]);
+            std::int16_t v = 0;
+            if (gx != 0 || gy != 0) {
+                float sx = static_cast<float>(gx) * kSlope;
+                float sy = static_cast<float>(gy) * kSlope;
+                // Pente bornée à 45° : au-delà, la face tournée vers la lumière se rassombrirait.
+                const float slope = std::sqrt(sx * sx + sy * sy);
+                if (slope > 1.0f) {
+                    sx /= slope;
+                    sy /= slope;
+                }
+                const float lit = (0.5f * sx + 0.5f * sy + kFlat) / std::sqrt(sx * sx + sy * sy + 1.0f);
+                v = static_cast<std::int16_t>(std::lround(std::clamp((lit - kFlat) * 0.8f, -0.5f, 0.5f) * 256.0f));
             }
+            k[y * kSide + x] = v;
         }
+    }
+}
+
+void ImpastoLighting::shade(std::uint8_t* rgba, const std::int16_t* k, std::size_t first, std::size_t end) {
+    for (std::size_t p = first; p < end; ++p) {
+        const int f = k[p];
+        std::uint8_t* px = rgba + p * 4u;
+        const int a = px[3];
+        if (f == 0 || a == 0) continue;
+        for (int c = 0; c < 3; ++c) {
+            const int v = px[c];
+            const int room = f > 0 ? std::max(0, a - v) : v;
+            px[c] = static_cast<std::uint8_t>(v + (room * f + (f > 0 ? 128 : -128)) / 256);
+        }
+    }
+}
+
+void ImpastoLighting::overlay(const std::uint8_t* rgba, const std::int16_t* k, std::uint8_t* out) {
+    for (std::size_t p = 0; p < static_cast<std::size_t>(kSide) * kSide; ++p) {
+        const int f = k[p];
+        const int a = (std::abs(f) * rgba[p * 4u + 3u] + 128) / 256;
+        const auto light = static_cast<std::uint8_t>(f > 0 ? a : 0);
+        out[p * 4u] = out[p * 4u + 1u] = out[p * 4u + 2u] = light;
+        out[p * 4u + 3u] = static_cast<std::uint8_t>(a);
     }
 }
 

@@ -26,9 +26,10 @@ constexpr int kMaxCoord = 1 << 20;
 constexpr std::uint16_t kScratchLayer = 0;
 constexpr std::size_t kMaxFontBytes = 16u * 1024u * 1024u;
 
-TileKey planeKey(std::uint16_t lid, int tx, int ty, bool mask) noexcept {
+// mask : plan à un octet par pixel ; height : parmi eux, la hauteur d'empâtement.
+TileKey planeKey(std::uint16_t lid, int tx, int ty, bool mask, bool height = false) noexcept {
     return makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty)) |
-           (mask ? kLayerMask8Plane : TileKey{0});
+           (height ? kLayerHeightPlane : mask ? kLayerMask8Plane : TileKey{0});
 }
 
 // --- Géométrie des opérations de toile ------------------------------------------------------------------
@@ -150,7 +151,7 @@ bool isAllFill(const std::uint8_t* p, std::size_t n, std::uint8_t fill) noexcept
 
 // Tuile d'arrivée (dtx, dty) d'un plan, par copie de pixels. out : tileBytes ; renvoie faux si elle ne vaut que `fill`.
 bool computeIntegerTile(TileStore& store, const CanvasGeom& g, std::uint16_t lid, bool mask, std::uint8_t fill,
-                        int dtx, int dty, std::uint8_t* out, std::uint8_t* srcBuf) {
+                        int dtx, int dty, std::uint8_t* out, std::uint8_t* srcBuf, bool height = false) {
     const int bpp = mask ? 1 : 4;
     const std::size_t bytes = mask ? kMaskTileBytes : kTileBytes;
     std::memset(out, fill, bytes);
@@ -171,7 +172,7 @@ bool computeIntegerTile(TileStore& store, const CanvasGeom& g, std::uint16_t lid
     }
     for (int sty = syMin / kTile; sty <= syMax / kTile; ++sty) {
         for (int stx = sxMin / kTile; stx <= sxMax / kTile; ++stx) {
-            const TileKey key = planeKey(lid, stx, sty, mask);
+            const TileKey key = planeKey(lid, stx, sty, mask, height);
             if (store.state(key) == TileState::Empty) {
                 continue;   // vaut `fill` partout : déjà dans out
             }
@@ -228,7 +229,7 @@ void buildAxis(int srcN, int dstN, int first, int count, std::vector<AxisSpan>& 
 
 bool computeScaledTile(TileStore& store, const CanvasGeom& g, std::uint16_t lid, bool mask, std::uint8_t fill,
                        int dtx, int dty, std::uint8_t* out, std::uint8_t* srcBuf, std::vector<float>& acc,
-                       std::vector<AxisSpan>& axX, std::vector<AxisSpan>& axY) {
+                       std::vector<AxisSpan>& axX, std::vector<AxisSpan>& axY, bool height = false) {
     const int bpp = mask ? 1 : 4;
     const std::size_t bytes = mask ? kMaskTileBytes : kTileBytes;
     std::memset(out, fill, bytes);
@@ -241,7 +242,7 @@ bool computeScaledTile(TileStore& store, const CanvasGeom& g, std::uint16_t lid,
     bool any = false;
     for (int sty = axY.front().lo / kTile; sty <= axY.back().hi / kTile; ++sty) {
         for (int stx = axX.front().lo / kTile; stx <= axX.back().hi / kTile; ++stx) {
-            const TileKey key = planeKey(lid, stx, sty, mask);
+            const TileKey key = planeKey(lid, stx, sty, mask, height);
             if (store.state(key) == TileState::Empty) {
                 if (!mask) {
                     continue;
@@ -548,14 +549,16 @@ int Engine::executeCanvasOp(const CanvasOpRecord& rec, bool recordUndo, bool upd
         std::uint32_t id;
         bool mask;
         std::uint8_t fill;
+        bool height;
     };
     std::vector<PlaneRef> planes;
     for (const LayerState& node : layers_) {
         if (!node.isGroup()) {
-            planes.push_back(PlaneRef{node.id, false, 0u});
+            planes.push_back(PlaneRef{node.id, false, 0u, false});
+            if (node.kind == kNodeLayer) planes.push_back(PlaneRef{node.id, true, 0u, true});
         }
         if (hasMask(node)) {
-            planes.push_back(PlaneRef{node.id, true, node.mask_default});
+            planes.push_back(PlaneRef{node.id, true, node.mask_default, false});
         }
     }
 
@@ -582,7 +585,7 @@ int Engine::executeCanvasOp(const CanvasOpRecord& rec, bool recordUndo, bool upd
         std::vector<TileKey> oldKeys;
         for (int ty = 0; ty < oldTy; ++ty) {
             for (int tx = 0; tx < oldTx; ++tx) {
-                const TileKey key = planeKey(lid, tx, ty, plane.mask);
+                const TileKey key = planeKey(lid, tx, ty, plane.mask, plane.height);
                 if (tileStore_->state(key) != TileState::Empty) {
                     oldKeys.push_back(key);
                 }
@@ -604,13 +607,13 @@ int Engine::executeCanvasOp(const CanvasOpRecord& rec, bool recordUndo, bool upd
                 const bool filled =
                     g.kind == GeomKind::Scale
                         ? computeScaledTile(*tileStore_, g, lid, plane.mask, plane.fill, dtx, dty, tileBuf.data(),
-                                            srcBuf.data(), acc, axX, axY)
+                                            srcBuf.data(), acc, axX, axY, plane.height)
                         : computeIntegerTile(*tileStore_, g, lid, plane.mask, plane.fill, dtx, dty, tileBuf.data(),
-                                             srcBuf.data());
+                                             srcBuf.data(), plane.height);
                 if (!filled) {
                     continue;
                 }
-                tileStore_->write(planeKey(kScratchLayer, dtx, dty, plane.mask), tileBuf.data());
+                tileStore_->write(planeKey(kScratchLayer, dtx, dty, plane.mask, plane.height), tileBuf.data());
                 made.push_back((static_cast<std::uint32_t>(dty) << 16) | static_cast<std::uint32_t>(dtx));
             }
         }
@@ -623,8 +626,8 @@ int Engine::executeCanvasOp(const CanvasOpRecord& rec, bool recordUndo, bool upd
         for (const std::uint32_t packed : made) {
             const int dtx = static_cast<int>(packed & 0xFFFFu);
             const int dty = static_cast<int>(packed >> 16);
-            const TileKey scratch = planeKey(kScratchLayer, dtx, dty, plane.mask);
-            const TileKey dst = planeKey(lid, dtx, dty, plane.mask);
+            const TileKey scratch = planeKey(kScratchLayer, dtx, dty, plane.mask, plane.height);
+            const TileKey dst = planeKey(lid, dtx, dty, plane.mask, plane.height);
             if (recordUndo && had.count(dst) == 0u) {
                 captureInto(entry, dst);   // tuile vide avant : l'annulation la retire
                 spillGrowingEntry(entry);

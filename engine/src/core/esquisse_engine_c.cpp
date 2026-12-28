@@ -459,6 +459,14 @@ int es_set_symmetry_organic(es_engine* e, float amount) {
     });
 }
 
+int es_layer_set_relief(es_engine* e, int id, int enabled) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.setLayerRelief(id, enabled != 0); });
+}
+
+int es_layer_get_relief(es_engine* e, int id) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.layerRelief(id); });
+}
+
 int es_set_fill_under(es_engine* e, int px) {
     return guardCall(e, [=](esquisse::Engine& eng) {
         return eng.setFillUnder(px);

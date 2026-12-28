@@ -918,6 +918,16 @@ ES_JNI(jint, nativeSetFillUnder)(JNIEnv*, jobject, jlong handle, jint px) {
     return e != nullptr ? es_set_fill_under(e, px) : ES_ERR_ARGUMENT;
 }
 
+ES_JNI(jint, nativeLayerSetRelief)(JNIEnv*, jobject, jlong handle, jint id, jboolean enabled) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_layer_set_relief(e, id, enabled == JNI_TRUE ? 1 : 0) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeLayerGetRelief)(JNIEnv*, jobject, jlong handle, jint id) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_layer_get_relief(e, id) : ES_ERR_ARGUMENT;
+}
+
 ES_JNI(jint, nativeFill)(
     JNIEnv*, jobject, jlong handle, jfloat cx, jfloat cy, jint argb, jfloat tol, jint gapPx, jint refAll
 ) {

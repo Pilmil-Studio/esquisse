@@ -724,6 +724,13 @@ class AtelierController(
 
     fun setRasterTransform(id: Int, matrix: FloatArray) = layerOp { it.setRasterAffine(id, matrix) }
 
+    fun setLayerRelief(id: Int, enabled: Boolean) {
+        patchNode(id) { it.copy(relief = enabled) }
+        layerOp(failure = { if (it == EsquisseConstants.ES_ERR_MEMORY) R.string.layer_relief_budget else 0 }) { e ->
+            e.setLayerRelief(id, enabled)
+        }
+    }
+
     fun updateLayer(layer: EngineLayer) {
         patchNode(layer.id) {
             it.copy(

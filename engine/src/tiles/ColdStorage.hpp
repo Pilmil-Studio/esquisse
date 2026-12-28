@@ -21,6 +21,9 @@ inline constexpr bool isLayerMaskKey(TileKey key) noexcept { return (key & kLaye
 // Distinct du plan hérité ci-dessus (RGBA, 256 Ko) : isLayerMaskKey() ne le reconnaît pas.
 inline constexpr TileKey kLayerMask8Plane = TileKey{1} << 49;
 inline constexpr bool isLayerMask8Key(TileKey key) noexcept { return (key & kLayerMask8Plane) != 0; }
+// Hauteur d'empâtement (évolution 25) : plan 8 bits, au même format que le masque (bit 49) et distingué par le
+// bit 51. Le bit 50 est pris par les drapeaux de masque de l'historique.
+inline constexpr TileKey kLayerHeightPlane = kLayerMask8Plane | (TileKey{1} << 51);
 
 // Stockage froid des tuiles déjà compressées (blocs opaques pour lui).
 class ColdStorage {

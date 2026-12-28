@@ -402,7 +402,7 @@ TEST(StateCompatTest, VersionAboveTheSupportedOneIsRefusedWithoutPartialRead) {
     std::vector<std::uint8_t> bytes = readFile(fixtureDir("doc_v3_masque") + "/state.bin");
     ASSERT_GT(bytes.size(), 8u);
     // Version suivant la plus haute lue, avec un CRC valide : refusée comme version non gérée, et l'état de sortie reste intact.
-    bytes[0] = kDocStateVersionWithSheetLinks + 1;
+    bytes[0] = kDocStateVersionWithRelief + 1;
     detail::encodeU32Le(bytes.data() + bytes.size() - 4, crc32(bytes.data(), bytes.size() - 4));
     DocState out;
     out.seq = 424242;

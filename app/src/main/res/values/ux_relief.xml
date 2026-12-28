@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="layer_relief">Relief</string>
+    <string name="layer_relief_budget">Relief is limited to a few layers. Turn it off on another layer first.</string>
+</resources>

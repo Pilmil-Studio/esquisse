@@ -194,7 +194,9 @@ enum class LayerOpKind : std::uint8_t {
     DetachRasterLink = 22,
     RecolorFlat = 23,
     AddSheetRasterLink = 24,
-    DetachSheetRasterLink = 25
+    DetachSheetRasterLink = 25,
+    // 26 est réservé à un autre chantier.
+    SetRelief = 27             // évolution 25 : maskFlag = relief activé
 };
 
 struct LayerOpPayload {
