@@ -31,6 +31,7 @@ constexpr std::uint8_t kFillVersionSelection = 3;
 // Cible Masque (évolution 19) : écrite seulement pour le masque.
 constexpr std::uint8_t kStrokeBeginVersionMask = 7;
 constexpr std::uint8_t kFillVersionMask = 4;
+constexpr std::uint8_t kFillVersionUnder = 5;
 constexpr std::uint8_t kSelectionRecordVersionMask = 2;
 
 void appendSelection(std::vector<std::uint8_t>& buf, const SelectionDesc& sel);
@@ -822,7 +823,8 @@ bool decodeLayerOp(const std::vector<std::uint8_t>& buf, LayerOpPayload& out) {
 std::vector<std::uint8_t> encodeFill(const FillPayload& in) {
     std::vector<std::uint8_t> buf;
     buf.reserve(26);
-    detail::appendU8(buf, in.targetMask        ? kFillVersionMask
+    detail::appendU8(buf, in.underPx != 0      ? kFillVersionUnder
+                          : in.targetMask      ? kFillVersionMask
                           : in.selection.whole ? kRecordPayloadVersion
                                                : kFillVersionSelection);
     detail::appendU32Le(buf, in.layerId);
@@ -832,7 +834,11 @@ std::vector<std::uint8_t> encodeFill(const FillPayload& in) {
     detail::appendF32Le(buf, in.tolerance);
     detail::appendU32Le(buf, static_cast<std::uint32_t>(in.gapPx));
     detail::appendU8(buf, in.referenceAll ? 1u : 0u);
-    if (in.targetMask) {
+    if (in.underPx != 0) {
+        detail::appendU8(buf, in.underPx);
+        appendSelection(buf, in.selection);
+        detail::appendU8(buf, in.targetMask ? 1u : 0u);
+    } else if (in.targetMask) {
         appendSelection(buf, in.selection);
         detail::appendU8(buf, 1u);
     } else if (!in.selection.whole) {
@@ -845,7 +851,8 @@ bool decodeFill(const std::vector<std::uint8_t>& buf, FillPayload& out) {
     detail::ByteCursor cursor(buf.data(), buf.size());
     std::uint8_t version = 0;
     if (!cursor.readU8(version) ||
-        !(isSupportedVersion(version) || version == kFillVersionSelection || version == kFillVersionMask)) {
+        !(isSupportedVersion(version) || version == kFillVersionSelection || version == kFillVersionMask ||
+          version == kFillVersionUnder)) {
         return false;
     }
 
@@ -861,10 +868,14 @@ bool decodeFill(const std::vector<std::uint8_t>& buf, FillPayload& out) {
         !cursor.readU8(refFlag)) {
         return false;
     }
+    if (version == kFillVersionUnder &&
+        (!cursor.readU8(parsed.underPx) || parsed.underPx < 1u || parsed.underPx > 8u)) {
+        return false;
+    }
     if (version >= kFillVersionSelection && !readSelection(cursor, parsed.selection)) {
         return false;
     }
-    if (version == kFillVersionMask) {
+    if (version >= kFillVersionMask) {
         std::uint8_t target = 0;
         if (!cursor.readU8(target) || target > 1u) {
             return false;

@@ -913,6 +913,11 @@ ES_JNI(jint, nativeReadCompositePatch)(
     return copyOut(env, out, buf, size) ? ES_OK : ES_ERR_ARGUMENT;
 }
 
+ES_JNI(jint, nativeSetFillUnder)(JNIEnv*, jobject, jlong handle, jint px) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_set_fill_under(e, px) : ES_ERR_ARGUMENT;
+}
+
 ES_JNI(jint, nativeFill)(
     JNIEnv*, jobject, jlong handle, jfloat cx, jfloat cy, jint argb, jfloat tol, jint gapPx, jint refAll
 ) {

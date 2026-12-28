@@ -6,4 +6,5 @@
     <string name="brush_spectral_mix">顏料混合</string>
     <string name="brush_dry_build_up">乾筆疊色</string>
     <string name="brush_wet_evolve">漸變濕混</string>
+    <string name="fill_under_line">墊到線下</string>
 </resources>

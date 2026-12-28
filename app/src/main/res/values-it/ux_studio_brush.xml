@@ -6,4 +6,5 @@
     <string name="brush_spectral_mix">Miscela pigmentaria</string>
     <string name="brush_dry_build_up">Accumulo a secco</string>
     <string name="brush_wet_evolve">Miscela umida progressiva</string>
+    <string name="fill_under_line">Sotto la linea</string>
 </resources>

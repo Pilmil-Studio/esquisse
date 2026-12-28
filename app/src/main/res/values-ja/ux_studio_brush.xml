@@ -6,4 +6,5 @@
     <string name="brush_spectral_mix">顔料混色</string>
     <string name="brush_dry_build_up">ドライ重ね</string>
     <string name="brush_wet_evolve">変化する混色</string>
+    <string name="fill_under_line">線の下へ</string>
 </resources>

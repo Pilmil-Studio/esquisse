@@ -84,6 +84,8 @@ inline constexpr std::uint8_t kSelectionRecordVersion = 1;
  *    - v3 uniquement : bloc « sélection » (voir 7) : la sélection active ; le remplissage est multiplié par sa couverture.
  *      Écrite seulement si une sélection existe : sans sélection la charge utile reste en v2, octet pour octet.
  *
+ *    - v5 : v2 + under_px:u8 (1..8) + bloc sélection (toujours présent) + target:u8 ; écrite seulement si under_px > 0.
+ *
  * 6. IMPORT (14 + path_len octets) :
  *    - version:u8 (= 2)
  *    - layer_id:u32, insert_index:i32 (u32), mode:u8, path_len:u32, utf8[path_len]
@@ -229,6 +231,7 @@ struct FillPayload {
     bool referenceAll = false;
     SelectionDesc selection{};  // v3 : sélection active pendant le remplissage (whole = pas de sélection : charge utile v2)
     bool targetMask = false;    // v4 : remplissage du masque du nœud layerId
+    std::uint8_t underPx = 0;   // v5 : débordement glissé sous le trait (destination-over), 0 = aucun
 };
 
 struct ImportPayload {

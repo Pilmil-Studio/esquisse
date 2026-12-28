@@ -582,6 +582,9 @@ class EsquisseEngine(
     fun readCompositePatch(x: Int, y: Int, w: Int, h: Int, out: ByteArray): Int =
         callInt { nativeReadCompositePatch(it, x, y, w, h, out) }
 
+    /** Débordement des prochains remplissages sous le bord du trait (0 = aucun). */
+    fun setFillUnder(px: Int): Int = callInt { nativeSetFillUnder(it, px) }
+
     override fun fill(cx: Float, cy: Float, argb: Int, tolerance: Float, gapPx: Int, referenceAll: Boolean): Int =
         callInt { nativeFill(it, cx, cy, argb, tolerance, gapPx, if (referenceAll) 1 else 0) }
 
@@ -1403,6 +1406,7 @@ class EsquisseEngine(
 
     private external fun nativeSetSymmetry(handle: Long, mode: Int, cx: Float, cy: Float, count: Int): Int
     private external fun nativeSetSymmetryOrganic(handle: Long, amount: Float): Int
+    private external fun nativeSetFillUnder(handle: Long, px: Int): Int
     private external fun nativeSetInputOptions(handle: Long, pullDp: Float, quickShape: Int): Int
     private external fun nativeSetShading(handle: Long, on: Int, tiltRad: Float): Int
     private external fun nativeSetStabilization(handle: Long, amount: Float): Int

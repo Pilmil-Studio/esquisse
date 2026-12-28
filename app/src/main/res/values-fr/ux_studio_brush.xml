@@ -6,4 +6,5 @@
     <string name="brush_spectral_mix">Mélange pigmentaire</string>
     <string name="brush_dry_build_up">Accumulation sèche</string>
     <string name="brush_wet_evolve">Mélange évolutif</string>
+    <string name="fill_under_line">Sous le trait</string>
 </resources>

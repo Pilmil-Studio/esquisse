@@ -6,4 +6,5 @@
     <string name="brush_spectral_mix">Pigmentmischung</string>
     <string name="brush_dry_build_up">Trockener Auftrag</string>
     <string name="brush_wet_evolve">Fortlaufendes Nassmischen</string>
+    <string name="fill_under_line">Unter die Linie</string>
 </resources>

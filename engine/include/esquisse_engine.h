@@ -259,6 +259,8 @@ int  es_read_composite_patch(es_engine* e, int x, int y, int w, int h, uint8_t* 
 /* Marques successives : x, y, ARGB. Renvoie l'identifiant du calque généré. */
 int es_generate_guided_flats(es_engine* e, int reference_id, const int32_t* marks, int count, int gap_px);
 int es_recolor_flat(es_engine* e, int id, int label, uint32_t from_argb, uint32_t to_argb);
+/* « Sous le trait » : les prochains es_fill débordent de px (0..8, 0 = non) sous le bord du trait, sans le repeindre. */
+int  es_set_fill_under(es_engine* e, int px);
 int  es_fill(es_engine* e, float cx, float cy, uint32_t argb, float tolerance, int gap_px, int reference_all);
 
 /* --- Import d'image ------------------------------------------------------------------------------ */

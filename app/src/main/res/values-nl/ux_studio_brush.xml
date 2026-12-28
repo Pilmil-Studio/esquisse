@@ -6,4 +6,5 @@
     <string name="brush_spectral_mix">Pigmentmenging</string>
     <string name="brush_dry_build_up">Droge opbouw</string>
     <string name="brush_wet_evolve">Meelopend nat mengen</string>
+    <string name="fill_under_line">Onder de lijn</string>
 </resources>

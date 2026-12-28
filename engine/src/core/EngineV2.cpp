@@ -1321,7 +1321,8 @@ int Engine::readCompositePatch(int x, int y, int w, int h, std::uint8_t* out) {
 
 int Engine::executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t argb,
                         float tolerance, int gapPx, bool referenceAll,
-                        bool recordUndo, bool updateBackend, const SelectionDesc& sel, bool targetMask) {
+                        bool recordUndo, bool updateBackend, const SelectionDesc& sel, bool targetMask,
+                        int underPx) {
     noteSourceEdit(layerId);
     const int layerIdx = findLayerIndex(layerId);
     if (layerIdx < 0 || (targetMask && !hasMask(layers_[static_cast<std::size_t>(layerIdx)]))) {
@@ -1636,6 +1637,44 @@ int Engine::executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t
         outputMask = dilatedMask.get();
     }
 
+    // « Sous le trait » : pas à pas depuis le bord de la zone, à travers les seuls pixels de barrière (le trait et son
+    // lissage), peints derrière eux. Jamais dans un masque ni sous un verrou alpha.
+    std::unique_ptr<SparseTileBitmask> underMask;
+    if (underPx > 0 && !targetMask && !layers_[static_cast<std::size_t>(layerIdx)].alpha_lock) {
+        underMask = std::make_unique<SparseTileBitmask>(txCount, tyCount);
+        std::vector<std::pair<int, int>> front;
+        for (int ty = 0; ty < tyCount; ++ty) {
+            for (int tx = 0; tx < txCount; ++tx) {
+                const TileBits* bits = outputMask->getTile(tx, ty);
+                if (bits == nullptr) continue;
+                for (int y = ty * kTileSize; y < std::min(ch, (ty + 1) * kTileSize); ++y) {
+                    for (int x = tx * kTileSize; x < std::min(cw, (tx + 1) * kTileSize); ++x) {
+                        if (bits->get(x - tx * kTileSize, y - ty * kTileSize) &&
+                            ((x > 0 && !outputMask->get(x - 1, y)) || (x + 1 < cw && !outputMask->get(x + 1, y)) ||
+                             (y > 0 && !outputMask->get(x, y - 1)) || (y + 1 < ch && !outputMask->get(x, y + 1)))) {
+                            front.emplace_back(x, y);
+                        }
+                    }
+                }
+            }
+        }
+        for (int step = 0; step < underPx && !front.empty(); ++step) {
+            std::vector<std::pair<int, int>> next;
+            for (const auto& [x, y] : front) {
+                const std::pair<int, int> around[4] = {{x - 1, y}, {x + 1, y}, {x, y - 1}, {x, y + 1}};
+                for (const auto& [nx, ny] : around) {
+                    if (nx < 0 || ny < 0 || nx >= cw || ny >= ch || outputMask->get(nx, ny) || underMask->get(nx, ny) ||
+                        pixelMatchesAt(nx, ny)) {
+                        continue;
+                    }
+                    underMask->set(nx, ny);
+                    next.emplace_back(nx, ny);
+                }
+            }
+            front.swap(next);
+        }
+    }
+
     const std::uint8_t fillA = static_cast<std::uint8_t>((argb >> 24) & 0xFFu);
     const std::uint8_t rawR = static_cast<std::uint8_t>((argb >> 16) & 0xFFu);
     const std::uint8_t rawG = static_cast<std::uint8_t>((argb >> 8) & 0xFFu);
@@ -1696,7 +1735,8 @@ int Engine::executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t
         const int y1 = std::min(ch, y0 + kTileSize);
         for (int tx = 0; tx < txCount; ++tx) {
             const TileBits* bits = outputMask->getTile(tx, ty);
-            if (bits == nullptr) {
+            const TileBits* under = underMask ? underMask->getTile(tx, ty) : nullptr;
+            if (bits == nullptr && under == nullptr) {
                 continue;
             }
             const std::uint8_t* selMask = nullptr;
@@ -1722,7 +1762,8 @@ int Engine::executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t
                 const int ly = y - y0;
                 for (int x = x0; x < x1; ++x) {
                     const int lx = x - x0;
-                    if (!bits->get(lx, ly)) {
+                    const bool inside = bits != nullptr && bits->get(lx, ly);
+                    if (!inside && (under == nullptr || !under->get(lx, ly))) {
                         continue;
                     }
                     std::uint8_t* dst = scratchTileA_.data() +
@@ -1744,7 +1785,14 @@ int Engine::executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t
                             pb = pixel_math::mul255(rawB, pa);
                         }
                     }
-                    if (alphaLock) {
+                    if (!inside) {   // derrière le trait : il garde sa couleur
+                        const auto room = static_cast<std::uint8_t>(255u - dst[3]);
+                        const std::uint8_t behind[4] = {pr, pg, pb, pa};
+                        for (int c = 0; c < 4; ++c) {
+                            dst[c] = static_cast<std::uint8_t>(
+                                std::min(255, dst[c] + pixel_math::mul255(behind[c], room)));
+                        }
+                    } else if (alphaLock) {
                         pixel_math::blendSourceOverAlphaLock(dst, pr, pg, pb, pa);
                     } else {
                         pixel_math::blendSourceOver(dst, pr, pg, pb, pa);
@@ -1830,6 +1878,7 @@ int Engine::fill(float cx, float cy, std::uint32_t argb, float tolerance, int ga
     fp.gapPx = gapPx;
     fp.referenceAll = referenceAll;
     fp.selection = selection_;   // peindre dans la sélection : v3 du FILL si une sélection existe
+    fp.underPx = maskTarget ? 0 : static_cast<std::uint8_t>(fillUnderPx_);
 
     std::uint64_t seq = 0;
     const int jrc = appendJournal(RecordType::FILL, encodeFill(fp), &seq);
@@ -1838,7 +1887,7 @@ int Engine::fill(float cx, float cy, std::uint32_t argb, float tolerance, int ga
     }
 
     const int rc = executeFill(carrier, cx, cy, argb, tolerance, gapPx, referenceAll, true, true, selection_,
-                               maskTarget);
+                               maskTarget, fp.underPx);
     if (rc != ES_OK) {
         return rc;
     }

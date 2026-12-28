@@ -131,6 +131,7 @@ public:
     // --- Options de trait et d'affichage ---
     int setSymmetry(int mode, float cx, float cy, int radialCount);
     int setSymmetryOrganic(float amount);
+    int setFillUnder(int px) noexcept;
     int setInputOptions(float stringPullDp, bool quickshape);
     int setStabilization(float amount);
     // Mode ombrage : au doigt (sans inclinaison réelle), le tampon reçoit une inclinaison virtuelle `tiltRad`
@@ -737,7 +738,8 @@ private:
                          std::uint64_t* outDownscaleNs = nullptr) const;
     int executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t argb,
                     float tolerance, int gapPx, bool referenceAll,
-                    bool recordUndo, bool updateBackend, const SelectionDesc& sel, bool targetMask = false);
+                    bool recordUndo, bool updateBackend, const SelectionDesc& sel, bool targetMask = false,
+                    int underPx = 0);
     int executeImportImage(const std::uint8_t* rgba, int w, int h, int mode,
                            std::uint32_t layerId, std::int32_t insertIndex, bool updateBackend, int x, int y,
                            std::uint64_t flatIndexSeq = 0);
@@ -972,6 +974,7 @@ private:
     void importWetTileEntries(const std::vector<WetTileEntry>& tiles);
     bool strokeDepositsMoisture_ = false;
     float strokeWetPickup_ = 0.0f;
+    int fillUnderPx_ = 0;
     std::vector<WetSpot> strokeWetMap_;   // non vide : mélange évolutif (specs/evolutions/22)
     std::vector<WetSpot> wetSpotsOf(int layerId, double timestampMs) const;
     // Copies des tampons dont le flow porte la part de mélange locale : à passer à stampDirect avec une force de 1.

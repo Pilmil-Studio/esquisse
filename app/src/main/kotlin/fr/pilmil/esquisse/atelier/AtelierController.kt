@@ -86,7 +86,11 @@ data class FillSettings(
     val tolerance: Float = 0.15f,
     val gapPx: Int = 0,
     val referenceAll: Boolean = false,
-)
+    /** Le remplissage se glisse sous le bord du trait. */
+    val underLine: Boolean = false,
+) {
+    val underPx: Int get() = if (underLine) 2 else 0
+}
 
 enum class ExportFormat(val ext: String, val mime: String) {
     ORA("ora", "image/openraster"),
@@ -1309,6 +1313,7 @@ class AtelierController(
     fun fillAt(cx: Float, cy: Float, argb: Int, settings: FillSettings) {
         if (refuseIfLocked()) return
         view.runOnEngine(redraw = true) { e ->
+            e.setFillUnder(settings.underPx)
             val rc = e.fill(cx, cy, argb or 0xFF000000.toInt(), settings.tolerance, settings.gapPx, settings.referenceAll)
             postMain { report(rc) }
         }
@@ -1394,6 +1399,7 @@ class AtelierController(
 
             override fun fill(): Int = request?.let {
                 val s = it.settings
+                e.setFillUnder(s.underPx)
                 e.fill(it.cx, it.cy, it.argb or 0xFF000000.toInt(), s.tolerance, s.gapPx, s.referenceAll)
             } ?: EsquisseConstants.ES_ERR_STATE
 

@@ -2197,6 +2197,9 @@ private fun ToolsTab(
                     modifier = Modifier.weight(1f),
                 ) { onFill(fill.copy(referenceAll = true)) }
             }
+            AtelierChoiceChip(stringResource(R.string.fill_under_line), fill.underLine) {
+                onFill(fill.copy(underLine = !fill.underLine))
+            }
         }
     }
 

@@ -3679,6 +3679,14 @@ int Engine::setSymmetryOrganic(float amount) {
     return ES_OK;
 }
 
+int Engine::setFillUnder(int px) noexcept {
+    if (px < 0 || px > 8) {
+        return ES_ERR_ARGUMENT;
+    }
+    fillUnderPx_ = px;
+    return ES_OK;
+}
+
 int Engine::setInputOptions(float stringPullDp, bool quickshape) {
     if (!std::isfinite(stringPullDp) || stringPullDp < 0.0f) {
         return ES_ERR_ARGUMENT;
@@ -5471,7 +5479,8 @@ int Engine::replaySingleRecord(const JournalRecord& rec, bool& inStroke,
         discardOpenStroke();
         flushAndCollectReadbacks();
         const int rc = executeFill(fp.layerId, fp.cx, fp.cy, fp.argb, fp.tolerance,
-                                   fp.gapPx, fp.referenceAll, true, backendReady(), fp.selection, fp.targetMask);
+                                   fp.gapPx, fp.referenceAll, true, backendReady(), fp.selection, fp.targetMask,
+                                   fp.underPx);
         if (rc != ES_OK) {
             return rc;
         }
