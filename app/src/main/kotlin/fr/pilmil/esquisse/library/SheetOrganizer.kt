@@ -16,10 +16,22 @@ data class VariantNode(
  */
 object SheetOrganizer {
 
-    fun order(sheets: List<FeuilletEntry>, sort: SheetSort, manualOrder: List<String> = emptyList()): List<FeuilletEntry> {
+    fun order(
+        sheets: List<FeuilletEntry>,
+        sort: SheetSort,
+        manualOrder: List<String> = emptyList(),
+        pinnedIds: Set<String> = emptySet(),
+    ): List<FeuilletEntry> {
         val byId = sheets.associateBy { it.meta.id }
         val roots = sheets.filter { rootIdOf(it.meta.id, byId) == it.meta.id }
         val sortedRoots = sortRoots(roots, sort, manualOrder)
+        val pinnedRoots = pinnedRootIds(pinnedIds, byId)
+        val orderedRoots = if (pinnedRoots.isEmpty()) {
+            sortedRoots
+        } else {
+            val (pinned, unpinned) = sortedRoots.partition { it.meta.id in pinnedRoots }
+            pinned + unpinned
+        }
         val children = childrenMap(sheets, byId)
         val out = ArrayList<FeuilletEntry>(sheets.size)
         val seen = HashSet<String>()
@@ -28,10 +40,46 @@ object SheetOrganizer {
             out += e
             children[e.meta.id].orEmpty().forEach { visit(it) }
         }
-        sortedRoots.forEach { visit(it) }
+        orderedRoots.forEach { visit(it) }
         // Sécurité : un cycle dans les métadonnées ne doit jamais faire disparaître un feuillet.
         sheets.filter { it.meta.id !in seen }.forEach { out += it }
         return out
+    }
+
+    /** Racines des familles désignées par [pinnedIds] parmi [sheets] ; les identifiants absents sont ignorés. */
+    fun pinnedRootIds(sheets: List<FeuilletEntry>, pinnedIds: Set<String>): Set<String> {
+        if (pinnedIds.isEmpty() || sheets.isEmpty()) return emptySet()
+        return pinnedRootIds(pinnedIds, sheets.associateBy { it.meta.id })
+    }
+
+    /** Indique si la famille de [anyId] fait partie des familles épinglées [pinnedIds]. */
+    fun isFamilyPinned(sheets: List<FeuilletEntry>, anyId: String, pinnedIds: Set<String>): Boolean {
+        if (pinnedIds.isEmpty() || sheets.isEmpty()) return false
+        val byId = sheets.associateBy { it.meta.id }
+        if (anyId !in byId) return false
+        return rootIdOf(anyId, byId) in pinnedRootIds(pinnedIds, byId)
+    }
+
+    /** Identifiants de tous les feuillets (racines et variantes) appartenant aux familles épinglées [pinnedIds]. */
+    fun pinnedMemberIds(sheets: List<FeuilletEntry>, pinnedIds: Set<String>): Set<String> {
+        if (pinnedIds.isEmpty() || sheets.isEmpty()) return emptySet()
+        val byId = sheets.associateBy { it.meta.id }
+        val roots = pinnedRootIds(pinnedIds, byId)
+        if (roots.isEmpty()) return emptySet()
+        return sheets.mapNotNullTo(LinkedHashSet()) { entry ->
+            entry.meta.id.takeIf { rootIdOf(it, byId) in roots }
+        }
+    }
+
+    private fun pinnedRootIds(pinnedIds: Set<String>, byId: Map<String, FeuilletEntry>): Set<String> {
+        if (pinnedIds.isEmpty()) return emptySet()
+        val resolved = LinkedHashSet<String>()
+        for (id in pinnedIds) {
+            if (id in byId) {
+                resolved += rootIdOf(id, byId)
+            }
+        }
+        return resolved
     }
 
     /** Ordre des originaux seuls (sans les variantes), utile pour l'export PDF et l'ordre manuel. */

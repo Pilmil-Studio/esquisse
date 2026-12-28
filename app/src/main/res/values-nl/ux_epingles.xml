@@ -1,0 +1,7 @@
+<resources>
+    <string name="ux_epingles_pin">Vastzetten</string>
+    <string name="ux_epingles_unpin">Losmaken</string>
+    <string name="ux_epingles_badge">Vastgezet</string>
+    <string name="ux_epingles_pin_cd">%1$s vastzetten</string>
+    <string name="ux_epingles_unpin_cd">%1$s losmaken</string>
+</resources>

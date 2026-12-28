@@ -91,6 +91,7 @@ fun EsquisseApp(
     var activePromptBanner by rememberSaveable { mutableStateOf<String?>(null) }
 
     var carnets by remember { mutableStateOf<List<CarnetEntry>>(emptyList()) }
+    var pinnedByCarnet by remember { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
     var thumbVersion by remember { mutableIntStateOf(0) }
     var onboardingState by remember { mutableStateOf(OnboardingState(step = OnboardingStep.COMPLETED)) }
     var splashVisible by rememberSaveable(showOpeningVeil) { mutableStateOf(showOpeningVeil) }
@@ -104,7 +105,12 @@ fun EsquisseApp(
     val copySuffix = context.getString(R.string.copy_suffix)
 
     suspend fun reloadLibrary() {
-        carnets = withContext(Dispatchers.IO) { repository.listCarnets() }
+        val (loadedCarnets, loadedPins) = withContext(Dispatchers.IO) {
+            val list = repository.listCarnets()
+            list to repository.readPinnedByCarnet(list)
+        }
+        carnets = loadedCarnets
+        pinnedByCarnet = loadedPins
     }
 
     LaunchedEffect(prefsOrNull) {
@@ -115,9 +121,9 @@ fun EsquisseApp(
         }
 
         var demoCarnetId: String? = null
-        val initialData = withContext(Dispatchers.IO) {
+        val (initialData, initialPins) = withContext(Dispatchers.IO) {
             val existing = repository.listCarnets()
-            if (launchNewSketch) {
+            val triple = if (launchNewSketch) {
                 val carnet = existing.firstOrNull() ?: repository.createCarnet(defaultCarnetName)
                 val sheet = repository.createFeuillet(
                     carnetId = carnet.meta.id,
@@ -144,9 +150,11 @@ fun EsquisseApp(
                 // n'a lieu qu'après un arrêt du système, via la route sauvegardée (rememberSaveable).
                 Triple(existing, null, AppRoute.GALLERY)
             }
+            triple to repository.readPinnedByCarnet(triple.first)
         }
 
         carnets = initialData.first
+        pinnedByCarnet = initialPins
         val targetSheet = initialData.second
         if (targetSheet != null) {
             activeCarnetId = targetSheet.carnetId
@@ -344,6 +352,7 @@ fun EsquisseApp(
                 GalleryScreen(
                 carnets = carnets,
                 selectedCarnetId = activeCarnetId,
+                pinnedByCarnet = pinnedByCarnet,
                 thumbVersion = thumbVersion,
                 onThumbnailGenerated = { thumbVersion++ },
                 onSelectCarnet = { id -> activeCarnetId = id },
@@ -625,6 +634,18 @@ fun EsquisseApp(
                     scope.launch {
                         withContext(Dispatchers.IO) { repository.setSheetOrder(carnetId, order) }
                         reloadLibrary()
+                    }
+                },
+                onSetSheetPinned = { carnetId, feuilletId, pinned ->
+                    scope.launch {
+                        val updatedPins = withContext(Dispatchers.IO) {
+                            runCatching { repository.setFeuilletPinned(carnetId, feuilletId, pinned) }.getOrNull()
+                        }
+                        if (updatedPins != null) {
+                            pinnedByCarnet = pinnedByCarnet + (carnetId to updatedPins)
+                        } else {
+                            Toast.makeText(context, R.string.msg_action_failed, Toast.LENGTH_SHORT).show()
+                        }
                     }
                 },
                 onOpenArtistIdentity = { showArtistIdentityDialog = true },

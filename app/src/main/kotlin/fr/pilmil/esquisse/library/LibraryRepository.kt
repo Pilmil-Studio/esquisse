@@ -42,6 +42,10 @@ class LibraryRepository(
 
     private fun listFeuillets(carnetDir: File): List<FeuilletEntry> {
         recoverPendingAdoption(carnetDir)
+        return listFeuilletsRaw(carnetDir)
+    }
+
+    private fun listFeuilletsRaw(carnetDir: File): List<FeuilletEntry> {
         val dirs = carnetDir.listFiles { f -> f.isDirectory && !f.name.startsWith(".") }
             ?: return emptyList()
         return dirs.map { feuilletDir ->
@@ -336,6 +340,12 @@ class LibraryRepository(
         }
         val ok = dir.deleteRecursively()
         if (ok) {
+            synchronized(VIEW_LOCK) {
+                if (File(carnetDir, PINNED_SHEETS_FILE).isFile) {
+                    val cleaned = readRawPinnedIds(carnetDir).filterNot { it == feuilletId }
+                    writePinnedSheetIds(carnetDir, resolvePinnedRoots(cleaned, listFeuillets(carnetDir)))
+                }
+            }
             touchCarnet(carnetDir, clockMs())
             if (wasActive) {
                 // Repli vers l'original : le parent de la variante supprimée, sinon on laisse `resolveActiveSheet` choisir.
@@ -556,6 +566,9 @@ class LibraryRepository(
         if (!vDir.isDirectory || !pDir.isDirectory) return
         writeFeuilletMeta(vDir, plan.variant.applyTo(readFeuilletMeta(vDir)).copy(updatedAtMs = plan.nowMs))
         writeFeuilletMeta(pDir, plan.parent.applyTo(readFeuilletMeta(pDir)))
+        if (File(carnetDir, PINNED_SHEETS_FILE).isFile) {
+            writePinnedSheetIds(carnetDir, resolvePinnedRoots(readRawPinnedIds(carnetDir), listFeuilletsRaw(carnetDir)))
+        }
         touchCarnet(carnetDir, plan.nowMs)
         setActiveFeuillet(carnetDir.name, plan.variantId)
     }
@@ -577,7 +590,84 @@ class LibraryRepository(
     fun saveFeuilletTrace(feuilletDir: File, traceSheetId: String?, opacity: Float) =
         editFeuilletDir(feuilletDir) { it.copy(traceSheetId = traceSheetId, traceOpacity = opacity.coerceIn(0.05f, 1f)) }
 
-    // ---- Ordre des feuillets ----
+    // ---- Ordre et épingles des feuillets ----
+
+    /**
+     * Identifiants des feuillets racines épinglés dans [carnetId].
+     * Un carnet existant sans fichier d'épingles (ou fichier illisible) démarre sans épingle ;
+     * les identifiants absents sont ignorés et une variante remonte à la racine de sa famille.
+     */
+    fun readPinnedSheetIds(carnetId: String): Set<String> {
+        if (carnetId.isBlank()) return emptySet()
+        val carnetDir = File(carnetsRoot, carnetId)
+        if (!carnetDir.isDirectory) return emptySet()
+        return resolvePinnedRoots(readRawPinnedIds(carnetDir), listFeuillets(carnetDir))
+    }
+
+    /** Lit les racines épinglées d'un [carnet] déjà chargé sans relister ses feuillets sur disque. */
+    fun readPinnedSheetIds(carnet: CarnetEntry): Set<String> =
+        if (carnet.dir.isDirectory) resolvePinnedRoots(readRawPinnedIds(carnet.dir), carnet.feuillets) else emptySet()
+
+    /** Table des racines épinglées par identifiant de carnet pour une liste de [carnets]. */
+    fun readPinnedByCarnet(carnets: List<CarnetEntry>): Map<String, Set<String>> =
+        carnets.associate { it.meta.id to readPinnedSheetIds(it) }
+
+    /**
+     * Épingle ou désépingle la famille de [feuilletId] dans [carnetId] par écriture atomique dans un fichier
+     * compagnon du carnet, sans modifier `updatedAtMs` afin que le désépinglage rende sa place initiale au feuillet.
+     * Renvoie l'ensemble mis à jour des racines épinglées, ou `null` si le carnet ou le feuillet est introuvable.
+     */
+    fun setFeuilletPinned(carnetId: String, feuilletId: String, pinned: Boolean): Set<String>? = synchronized(VIEW_LOCK) {
+        if (carnetId.isBlank() || feuilletId.isBlank()) return@synchronized null
+        val carnetDir = File(carnetsRoot, carnetId)
+        if (!carnetDir.isDirectory) return@synchronized null
+        val sheets = listFeuillets(carnetDir)
+        val byId = sheets.associateBy { it.meta.id }
+        if (feuilletId !in byId) return@synchronized null
+        val rootId = SheetOrganizer.rootIdOf(feuilletId, byId)
+        val updated = LinkedHashSet(resolvePinnedRoots(readRawPinnedIds(carnetDir), sheets))
+        if (pinned) {
+            updated += rootId
+        } else {
+            updated -= rootId
+        }
+        writePinnedSheetIds(carnetDir, updated)
+        updated
+    }
+
+    private fun readRawPinnedIds(carnetDir: File): List<String> {
+        val file = File(carnetDir, PINNED_SHEETS_FILE)
+        if (!file.isFile) return emptyList()
+        val map = runCatching { SimpleJson.parseObjectOrNull(file.readText(Charsets.UTF_8)) }.getOrNull()
+        return (map?.get("pinnedSheetIds") as? List<*>)
+            ?.mapNotNull { (it as? String)?.takeIf(String::isNotBlank) }
+            ?.distinct()
+            .orEmpty()
+    }
+
+    private fun resolvePinnedRoots(rawIds: List<String>, sheets: List<FeuilletEntry>): Set<String> {
+        if (rawIds.isEmpty() || sheets.isEmpty()) return emptySet()
+        val byId = sheets.associateBy { it.meta.id }
+        val resolved = LinkedHashSet<String>()
+        for (id in rawIds) {
+            if (id in byId) {
+                resolved += SheetOrganizer.rootIdOf(id, byId)
+            }
+        }
+        return resolved
+    }
+
+    private fun writePinnedSheetIds(carnetDir: File, rootIds: Set<String>) {
+        val file = File(carnetDir, PINNED_SHEETS_FILE)
+        if (rootIds.isEmpty()) {
+            file.delete()
+        } else {
+            val content = SimpleJson.formatObject(
+                linkedMapOf<String, Any?>("pinnedSheetIds" to rootIds.toList()),
+            )
+            atomicWriteText(file, content)
+        }
+    }
 
     fun setSheetSort(carnetId: String, sort: SheetSort): CarnetMeta? = editCarnet(carnetId) { it.copy(sheetSort = sort) }
 
@@ -867,6 +957,7 @@ class LibraryRepository(
         private const val IMPORT_DRAFT_PREFIX = ".import-"
         private const val ADOPTION_JOURNAL = ".adoption.json"
         private const val ACTIVE_SHEET_FILE = ".active-sheet"
+        const val PINNED_SHEETS_FILE = "pinned-sheets.json"
         private const val MAX_BRANCH_NAME = 60
         const val META_FILE = "meta.json"
         const val THUMB_FILE = "thumb.png"

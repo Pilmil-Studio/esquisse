@@ -83,8 +83,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -95,6 +98,7 @@ import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -104,6 +108,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import fr.pilmil.esquisse.R
@@ -141,6 +146,7 @@ fun GalleryScreen(
     carnets: List<CarnetEntry>,
     selectedCarnetId: String,
     thumbVersion: Int,
+    pinnedByCarnet: Map<String, Set<String>> = emptyMap(),
     onThumbnailGenerated: () -> Unit = {},
     onSelectCarnet: (String) -> Unit,
     /** Second appui sur le carnet déjà choisi : rouvrir son feuillet actif (dernier ouvert, repli vers l'original). */
@@ -178,6 +184,7 @@ fun GalleryScreen(
     onExportCarnetPdf: suspend (carnet: CarnetEntry, uri: Uri) -> Boolean = { _, _ -> false },
     onSetSheetSort: (carnetId: String, sort: SheetSort) -> Unit = { _, _ -> },
     onSetSheetOrder: (carnetId: String, order: List<String>) -> Unit = { _, _ -> },
+    onSetSheetPinned: (carnetId: String, feuilletId: String, pinned: Boolean) -> Unit = { _, _, _ -> },
     /** Feuillet ouvert directement dans l'Atelier ; il peut toujours revenir au Carnet. */
     onCreateIllustration: (carnetId: String, widthPx: Int, heightPx: Int) -> Unit = { _, _, _ -> },
     /** Import d'une tranche de PDF ; null retire l'entrée du menu. */
@@ -732,13 +739,19 @@ fun GalleryScreen(
 
             // Grille des feuillets (du carnet actif ou résultats de recherche multi-carnets)
             val isSearching = searchQuery.isNotBlank()
+            val activePinnedIds = pinnedByCarnet[activeCarnetId].orEmpty()
+            val pinnedMembersByCarnet = remember(carnets, pinnedByCarnet) {
+                carnets.associate { c ->
+                    c.meta.id to SheetOrganizer.pinnedMemberIds(c.feuillets, pinnedByCarnet[c.meta.id].orEmpty())
+                }
+            }
             val searchResults = remember(carnets, searchQuery) {
                 if (isSearching) searchFeuillets(carnets, searchQuery) else emptyList()
             }
             val displayedResults: List<FeuilletSearchResult> = if (isSearching) {
                 searchResults
             } else {
-                activeCarnet?.let { c -> SheetOrganizer.order(c.feuillets, c.meta.sheetSort, c.meta.sheetOrder) }
+                activeCarnet?.let { c -> SheetOrganizer.order(c.feuillets, c.meta.sheetSort, c.meta.sheetOrder, activePinnedIds) }
                     .orEmpty().map { FeuilletSearchResult(it, "") }
             }
             if (displayedResults.isEmpty()) {
@@ -779,22 +792,26 @@ fun GalleryScreen(
                         key = { "${it.feuillet.carnetId}/${it.feuillet.meta.id}" },
                     ) { item ->
                         val feuillet = item.feuillet
-                        val allSheets = activeCarnet?.feuillets.orEmpty()
+                        val carnetSheets = carnets.firstOrNull { it.meta.id == feuillet.carnetId }?.feuillets
+                            ?: activeCarnet?.feuillets.orEmpty()
+                        val isPinned = feuillet.meta.id in pinnedMembersByCarnet[feuillet.carnetId].orEmpty()
                         FeuilletCard(
                             feuillet = feuillet,
+                            isPinned = isPinned,
                             branchLabel = when {
                                 feuillet.meta.isVariant -> stringResource(
                                     R.string.gallery_variant_of_fmt,
                                     feuillet.meta.branchName ?: "",
-                                    allSheets.firstOrNull { it.meta.id == feuillet.meta.parentId }?.meta?.title ?: "",
+                                    carnetSheets.firstOrNull { it.meta.id == feuillet.meta.parentId }?.meta?.title ?: "",
                                 )
-                                else -> SheetOrganizer.variantCount(allSheets, feuillet.meta.id).takeIf { it > 0 }?.let {
+                                else -> SheetOrganizer.variantCount(carnetSheets, feuillet.meta.id).takeIf { it > 0 }?.let {
                                     pluralStringResource(R.plurals.gallery_variant_count, it, it)
                                 }
                             },
                             carnetLabel = item.carnetTitle.takeIf { isSearching && it.isNotBlank() },
                             thumbVersion = thumbVersion,
                             onOpen = { onOpenFeuillet(feuillet) },
+                            onTogglePin = { onSetSheetPinned(feuillet.carnetId, feuillet.meta.id, !isPinned) },
                             onRename = { feuilletToRename = feuillet },
                             onEditStyle = { feuilletToStyle = feuillet },
                             onDuplicate = {
@@ -1280,10 +1297,12 @@ private fun CarnetCoverCard(
 @Composable
 private fun FeuilletCard(
     feuillet: FeuilletEntry,
+    isPinned: Boolean = false,
     branchLabel: String? = null,
     carnetLabel: String? = null,
     thumbVersion: Int,
     onOpen: () -> Unit,
+    onTogglePin: () -> Unit = {},
     onRename: () -> Unit,
     onEditStyle: () -> Unit,
     onDuplicate: () -> Unit,
@@ -1298,6 +1317,11 @@ private fun FeuilletCard(
     ) {
         value = loadThumbnailAsync(feuillet.thumbFile)
     }
+    val pinActionCd = stringResource(
+        if (isPinned) R.string.ux_epingles_unpin_cd else R.string.ux_epingles_pin_cd,
+        feuillet.meta.title,
+    )
+    val borderColor = if (isPinned) EsquisseColors.StationeryAccentInk else EsquisseColors.StationeryBorder
 
     Surface(
         color = EsquisseColors.StationeryCard,
@@ -1305,8 +1329,16 @@ private fun FeuilletCard(
         shadowElevation = 2.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, EsquisseColors.StationeryBorder, RoundedCornerShape(18.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(18.dp))
             .clip(RoundedCornerShape(18.dp))
+            .semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction(pinActionCd) {
+                        onTogglePin()
+                        true
+                    },
+                )
+            }
             .clickable(role = Role.Button, onClick = onOpen),
     ) {
         Column {
@@ -1346,6 +1378,33 @@ private fun FeuilletCard(
                         maxLines = if (largeText()) 2 else 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (isPinned) {
+                        val pinBadgeLabel = stringResource(R.string.ux_epingles_badge)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.clearAndSetSemantics {
+                                contentDescription = pinBadgeLabel
+                            },
+                        ) {
+                            Icon(
+                                imageVector = PushPinIcon,
+                                contentDescription = null,
+                                tint = EsquisseColors.StationeryAccentInk,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                text = pinBadgeLabel.uppercase(),
+                                color = EsquisseColors.StationeryAccentInk,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 0.08.em,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                     if (branchLabel != null) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
@@ -1396,6 +1455,18 @@ private fun FeuilletCard(
                         onDismissRequest = { menuExpanded = false },
                         containerColor = EsquisseColors.StationeryCard,
                     ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = stringResource(if (isPinned) R.string.ux_epingles_unpin else R.string.ux_epingles_pin),
+                                    color = EsquisseColors.StationeryInk,
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onTogglePin()
+                            },
+                        )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.action_rename)) },
                             onClick = {
@@ -2004,6 +2075,39 @@ private fun PaperAndGridSelector(
             }
         }
     }
+}
+
+private val PushPinIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "PushPin",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).addPath(
+        pathData = PathBuilder().apply {
+            moveTo(16f, 9f)
+            verticalLineTo(4f)
+            horizontalLineToRelative(1f)
+            verticalLineTo(2f)
+            horizontalLineTo(7f)
+            verticalLineToRelative(2f)
+            horizontalLineToRelative(1f)
+            verticalLineToRelative(5f)
+            lineTo(5f, 12f)
+            verticalLineToRelative(2f)
+            horizontalLineToRelative(6f)
+            verticalLineToRelative(7f)
+            lineToRelative(1f, 1f)
+            lineToRelative(1f, -1f)
+            verticalLineToRelative(-7f)
+            horizontalLineToRelative(6f)
+            verticalLineToRelative(-2f)
+            lineToRelative(-3f, -3f)
+            close()
+        }.nodes,
+        fill = SolidColor(Color.Black),
+    ).build()
 }
 
 private fun sortLabel(sort: SheetSort): Int = when (sort) {
