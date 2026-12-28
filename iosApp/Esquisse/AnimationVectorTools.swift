@@ -198,7 +198,9 @@ extension EngineTools {
     }
 
     static func path(_ engine: OpaquePointer, layer: Int32, index: Int32) -> VectorPath? {
-        guard let (header, nodes) = rawPath(engine, layer: layer, index: index) else { return nil }
+        guard let raw = rawPath(engine, layer: layer, index: index) else { return nil }
+        let header = raw.header
+        let nodes = raw.nodes
         return VectorPath(
             strokeArgb: header.stroke_argb,
             fillArgb: header.fill_argb,
@@ -210,7 +212,9 @@ extension EngineTools {
 
     /// Change couleur et épaisseur sans toucher aux nœuds (leurs points de contrôle sont conservés).
     static func restylePath(_ engine: OpaquePointer, layer: Int32, index: Int32, argb: UInt32, width: Float) -> Bool {
-        guard var (header, nodes) = rawPath(engine, layer: layer, index: index) else { return false }
+        guard let raw = rawPath(engine, layer: layer, index: index) else { return false }
+        var header = raw.header
+        var nodes = raw.nodes
         if header.stroke_argb != 0 { header.stroke_argb = argb }
         if header.fill_argb != 0 { header.fill_argb = argb }
         header.stroke_width = width
@@ -230,7 +234,7 @@ extension EngineTools {
         _ engine: OpaquePointer,
         layer: Int32,
         index: Int32
-    ) -> (es_vector_path_header, [es_vector_node])? {
+    ) -> (header: es_vector_path_header, nodes: [es_vector_node])? {
         var header = es_vector_path_header()
         header.struct_size = UInt32(MemoryLayout<es_vector_path_header>.stride)
         guard es_vector_path_get(engine, layer, index, &header, nil, 0) >= 0, header.node_count > 0 else { return nil }
