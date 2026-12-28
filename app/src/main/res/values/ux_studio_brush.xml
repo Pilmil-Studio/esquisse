@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="brush_lift_taper">Lift-off point</string>
+    <string name="sym_organic">Organic symmetry</string>
+    <string name="sym_organic_fmt">Organic: %1$d%%</string>
 </resources>

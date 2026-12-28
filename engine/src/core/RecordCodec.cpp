@@ -53,17 +53,20 @@ namespace {
 
 // Réglages facultatifs de la version 11 : un masque, puis les données des seuls réglages utilisés, dans l'ordre des bits.
 constexpr std::uint32_t kStudioLiftTaper = 1u << 0;
-constexpr std::uint32_t kStudioKnown = kStudioLiftTaper;
+constexpr std::uint32_t kStudioOrganic = 1u << 1;
+constexpr std::uint32_t kStudioKnown = kStudioLiftTaper | kStudioOrganic;
 
 std::uint32_t studioMask(const StrokeBeginPayload& in) {
     std::uint32_t m = 0;
     if (in.params.liftTaper > 0.0f) m |= kStudioLiftTaper;
+    if (in.symmetryOrganic > 0.0f) m |= kStudioOrganic;
     return m;
 }
 
 void appendStudio(std::vector<std::uint8_t>& buf, const StrokeBeginPayload& in, std::uint32_t m) {
     detail::appendU32Le(buf, m);
     if ((m & kStudioLiftTaper) != 0u) detail::appendF32Le(buf, in.params.liftTaper);
+    if ((m & kStudioOrganic) != 0u) detail::appendF32Le(buf, in.symmetryOrganic);
 }
 
 bool readStudio(detail::ByteCursor& cursor, StrokeBeginPayload& out) {
@@ -71,6 +74,7 @@ bool readStudio(detail::ByteCursor& cursor, StrokeBeginPayload& out) {
     if (!cursor.readU32Le(m) || m == 0u || (m & ~kStudioKnown) != 0u) return false;
     const auto unit = [&](float& v) { return cursor.readF32Le(v) && v > 0.0f && v <= 1.0f; };
     if ((m & kStudioLiftTaper) != 0u && !unit(out.params.liftTaper)) return false;
+    if ((m & kStudioOrganic) != 0u && !unit(out.symmetryOrganic)) return false;
     return true;
 }
 

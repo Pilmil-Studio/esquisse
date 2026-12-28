@@ -124,6 +124,7 @@ inline constexpr std::uint8_t kSelectionRecordVersion = 1;
  *    champs de la version 5 + input_source_flags:u8 (0 permis) + réglages:u32 (masque de bits, non nul) + données dans
  *    l'ordre des bits + bloc sélection (toujours présent) + target:u8 + la même fin étendue facultative.
  *    - bit 0 : liftTaper:f32 (finition de pointe à la levée, ]0, 1])
+ *    - bit 1 : symmetryOrganic:f32 (symétrie organique, ]0, 1] ; graine = celle du trait)
  */
 
 
@@ -138,6 +139,7 @@ struct StrokeBeginPayload {
     float symmetryCx = 0.0f;
     float symmetryCy = 0.0f;
     std::int32_t symmetryRadialCount = 0;
+    float symmetryOrganic = 0.0f; // v11 : variation des branches reflétées (0..1)
     float stabilization = 0.0f; // v3 : niveau de stabilisation [0,1] (0 pour les anciens journaux)
     SelectionDesc selection{};  // v6 : sélection active pendant le trait (whole = pas de sélection : charge utile v5)
     bool targetMask = false;    // v7 : trait dans le masque du nœud layerId (absent = pixels)

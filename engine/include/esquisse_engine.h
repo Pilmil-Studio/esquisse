@@ -229,6 +229,9 @@ int  es_layer_thumbnail(es_engine* e, int id, int max_side, uint8_t* out, int* o
 
 /* --- Options de trait --------------------------------------------------------------------------- */
 int  es_set_symmetry(es_engine* e, int mode, float cx, float cy, int radial_count);  /* centre en px de toile */
+/* Symétrie organique : les branches reflétées varient un peu en largeur et en dépôt, selon la graine du trait.
+ * amount : 0 (copies exactes) .. 1. Sans effet sans symétrie ni sur un calque vectoriel. */
+int  es_set_symmetry_organic(es_engine* e, float amount);
 /* string_pull_dp : corde tirée (0 = désactivée) ; quickshape : redresser ligne/arc/ellipse après 450 ms d'appui */
 int  es_set_input_options(es_engine* e, float string_pull_dp, int quickshape);
 /* Mode ombrage : au doigt (sans inclinaison réelle), les échantillons reçoivent l'inclinaison virtuelle tilt_rad

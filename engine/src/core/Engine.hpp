@@ -130,6 +130,7 @@ public:
 
     // --- Options de trait et d'affichage ---
     int setSymmetry(int mode, float cx, float cy, int radialCount);
+    int setSymmetryOrganic(float amount);
     int setInputOptions(float stringPullDp, bool quickshape);
     int setStabilization(float amount);
     // Mode ombrage : au doigt (sans inclinaison réelle), le tampon reçoit une inclinaison virtuelle `tiltRad`
@@ -506,6 +507,8 @@ private:
         float cx = 0.0f;
         float cy = 0.0f;
         int radialCount = 0;
+        float organic = 0.0f;      // variation des branches reflétées (0 = copies exactes)
+        std::uint64_t seed = 0;    // graine du trait : mêmes variations en direct, en prédiction et au rejeu
     };
 
     // --- Helpers internes ---
@@ -696,6 +699,7 @@ private:
     void restoreActiveTilesInRect(const CanvasRect& r);
 
     static int symmetryBranchCount(const SymmetryOptions& sym) noexcept;
+    static SymmetryOptions symmetryOf(const StrokeBeginPayload& stroke) noexcept;
     static Dab transformDabForBranch(const Dab& d, const SymmetryOptions& sym, int branch) noexcept;
     static void expandSymmetryDabs(const std::vector<Dab>& in, const SymmetryOptions& sym, std::vector<Dab>& out);
     static void collectTouchedTiles(const std::vector<Dab>& dabs, std::uint32_t canvasW, std::uint32_t canvasH,

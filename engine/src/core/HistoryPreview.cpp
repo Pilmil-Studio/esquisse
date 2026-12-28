@@ -1150,11 +1150,7 @@ void HistoryPreviewCache::rebuildStrokeIndex() {
             if (samples.empty()) break;
             entry.arc = arc;
 
-            Engine::SymmetryOptions sym;
-            sym.mode = stroke.symmetryMode;
-            sym.cx = stroke.symmetryCx;
-            sym.cy = stroke.symmetryCy;
-            sym.radialCount = stroke.symmetryRadialCount;
+            const Engine::SymmetryOptions sym = Engine::symmetryOf(stroke);
             const int branches = Engine::symmetryBranchCount(sym);
             float minX = samples[0].x, maxX = samples[0].x, minY = samples[0].y, maxY = samples[0].y;
             for (const BrushSample& p : samples) {
@@ -1238,11 +1234,7 @@ bool HistoryPreviewCache::strokeHitsPoint(const IndexEntry& entry, float x, floa
     }
     if (samples.empty()) return false;
     const auto dabs = buildStroke(stroke.params, stroke.seed, samples.data(), static_cast<int>(samples.size()));
-    Engine::SymmetryOptions sym;
-    sym.mode = stroke.symmetryMode;
-    sym.cx = stroke.symmetryCx;
-    sym.cy = stroke.symmetryCy;
-    sym.radialCount = stroke.symmetryRadialCount;
+    const Engine::SymmetryOptions sym = Engine::symmetryOf(stroke);
     const int branches = Engine::symmetryBranchCount(sym);
 
     const int cw = static_cast<int>(owner_.cfg_.canvas_w);

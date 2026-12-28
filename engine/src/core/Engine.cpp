@@ -1,4 +1,5 @@
 #include "core/Engine.hpp"
+#include "innovations/JournalWorkflow.hpp"
 #include "core/Effects.hpp"
 #include "core/HistoryPreview.hpp"
 #include "render_cpu/CpuRenderBackend.hpp"
@@ -2649,7 +2650,24 @@ Dab Engine::transformDabForBranch(const Dab& d, const SymmetryOptions& sym, int 
     default:
         break;
     }
+    if (sym.organic > 0.0f) {
+        const float jitter = 0.35f * sym.organic;
+        const BranchVariation v = OrganicSymmetry::branchVariation(branch, sym.seed, jitter, jitter, 0.0f);
+        out.radius = std::max(std::min(out.radius, 0.75f), out.radius * v.widthMult);
+        out.flow = std::clamp(out.flow * v.pressureMult, 0.0f, 1.0f);
+    }
     return out;
+}
+
+Engine::SymmetryOptions Engine::symmetryOf(const StrokeBeginPayload& stroke) noexcept {
+    SymmetryOptions sym;
+    sym.mode = static_cast<int>(stroke.symmetryMode);
+    sym.cx = stroke.symmetryCx;
+    sym.cy = stroke.symmetryCy;
+    sym.radialCount = stroke.symmetryRadialCount;
+    sym.organic = stroke.symmetryOrganic;
+    sym.seed = stroke.seed;
+    return sym;
 }
 
 void Engine::expandSymmetryDabs(const std::vector<Dab>& in, const SymmetryOptions& sym,
@@ -3581,6 +3599,14 @@ int Engine::setSymmetry(int mode, float cx, float cy, int radialCount) {
     return ES_OK;
 }
 
+int Engine::setSymmetryOrganic(float amount) {
+    if (!std::isfinite(amount) || amount < 0.0f || amount > 1.0f) {
+        return ES_ERR_ARGUMENT;
+    }
+    symmetry_.organic = amount;
+    return ES_OK;
+}
+
 int Engine::setInputOptions(float stringPullDp, bool quickshape) {
     if (!std::isfinite(stringPullDp) || stringPullDp < 0.0f) {
         return ES_ERR_ARGUMENT;
@@ -3860,6 +3886,12 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     payload.symmetryCx = symmetry_.cx;
     payload.symmetryCy = symmetry_.cy;
     payload.symmetryRadialCount = symmetry_.radialCount;
+    SymmetryOptions strokeSym = symmetry_;
+    strokeSym.seed = seed;
+    if (strokeSym.mode == ES_SYM_NONE || (!maskStroke && isVectorLayer(carrier))) {
+        strokeSym.organic = 0.0f;
+    }
+    payload.symmetryOrganic = strokeSym.organic;
     payload.stabilization = stabilization_;
     payload.selection = selection_;   // peindre dans la sélection : v6 du STROKE_BEGIN si une sélection existe
     payload.tileableMode = static_cast<std::uint8_t>(tileableMode_);
@@ -3918,7 +3950,7 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     strokeColor_ = color;
     strokeOpacity_ = opacity;
     strokeSeed_ = seed;
-    strokeSymmetry_ = symmetry_;
+    strokeSymmetry_ = strokeSym;
     strokeQuickShapeEnabled_ = quickShapeEnabled_;
     strokeQuickShapeApplied_ = false;
     strokeQuickShapeTriedCount_ = 0;
@@ -3986,6 +4018,7 @@ bool Engine::tryApplyQuickShape() {
     payload.symmetryCx = strokeSymmetry_.cx;
     payload.symmetryCy = strokeSymmetry_.cy;
     payload.symmetryRadialCount = strokeSymmetry_.radialCount;
+    payload.symmetryOrganic = strokeSymmetry_.organic;
     payload.stabilization = strokeStabilization_;
     payload.selection = strokeSelection_;
     payload.targetMask = strokeTargetMask_;
@@ -4412,6 +4445,7 @@ int Engine::endStroke() {
         payload.symmetryCx = strokeSymmetry_.cx;
         payload.symmetryCy = strokeSymmetry_.cy;
         payload.symmetryRadialCount = strokeSymmetry_.radialCount;
+        payload.symmetryOrganic = strokeSymmetry_.organic;
         payload.stabilization = strokeStabilization_;
         payload.selection = strokeSelection_;
         payload.targetMask = strokeTargetMask_;
@@ -5104,11 +5138,7 @@ int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::v
                           beginData.params.baseRadius, beginData.timestampMs, nullptr);
     }
 
-    SymmetryOptions sym{};
-    sym.mode = static_cast<int>(beginData.symmetryMode);
-    sym.cx = beginData.symmetryCx;
-    sym.cy = beginData.symmetryCy;
-    sym.radialCount = beginData.symmetryRadialCount;
+    const SymmetryOptions sym = symmetryOf(beginData);
 
     if (!beginData.targetMask && layers_[static_cast<std::size_t>(layerIdx)].isVector()) {
         applyVectorStroke(beginData.layerId, brushSamples, beginData.preset, beginData.params,

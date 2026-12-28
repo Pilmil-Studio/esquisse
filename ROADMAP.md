@@ -285,7 +285,7 @@ Une case n'est cochée que si la fonction est utilisable dans l'appli. Les modul
 - [ ] **12. Relief d'empâtement 2,5D.** `ImpastoTile` et `ImpastoLighting` testés ; restent le stockage par calque, le rendu et la mesure de mémoire sur l'appareil à 2 Go.
 - [ ] **13. Atelier à deux hors ligne (`.esqpatch`).** Codec `ESQPTCH1` testé, non exposé. À résoudre avant tout raccordement : deux copies dessinées séparément réutilisent les mêmes numéros `seq` et la fusion écarte alors le travail distant.
 - [ ] **14. Séances de croquis chronométrés.** Minuteur de cinq poses et image de référence livrés (`TimedStudy`) ; restent l'enchaînement de plusieurs références et la planche contact.
-- [ ] **15. Symétrie organique.** `OrganicSymmetry::branchVariation` testé ; le tracé en symétrie ne s'en sert pas.
+- [x] **15. Symétrie organique.** Curseur dans le panneau des guides : les branches reflétées varient en largeur et en dépôt (`OrganicSymmetry`, graine du trait, identique en direct, en prédiction et au rejeu) ; la branche sous le doigt ne change pas. Sans effet sur un calque vectoriel (déc. 2026).
 - [ ] **16. Vignette de lisibilité en direct.** À faire : l'aperçu doit suivre le dessin sans ralentir le trait.
 - [ ] **17. Gomme d'intersection d'encrage.** `InkIntersectionEraser` testé ; aucun outil ne l'utilise.
 - [ ] **18. Mode mosaïque plein écran.** `WrapAroundPreview` testé, non affiché ; l'aperçu de motif raccordable existant est indépendant.

@@ -827,6 +827,11 @@ ES_JNI(jint, nativeLayerThumbnail)(
     return ES_OK;
 }
 
+ES_JNI(jint, nativeSetSymmetryOrganic)(JNIEnv*, jobject, jlong handle, jfloat amount) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_set_symmetry_organic(e, amount) : ES_ERR_ARGUMENT;
+}
+
 ES_JNI(jint, nativeSetSymmetry)(JNIEnv*, jobject, jlong handle, jint mode, jfloat cx, jfloat cy, jint count) {
     es_engine* e = engineOf(handle);
     return e != nullptr ? es_set_symmetry(e, mode, cx, cy, count) : ES_ERR_ARGUMENT;

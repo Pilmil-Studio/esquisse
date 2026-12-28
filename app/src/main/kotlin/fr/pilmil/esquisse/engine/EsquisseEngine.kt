@@ -509,6 +509,9 @@ class EsquisseEngine(
     override fun setSymmetry(mode: Int, cx: Float, cy: Float, radialCount: Int): Int =
         callInt { nativeSetSymmetry(it, mode, cx, cy, radialCount) }
 
+    /** Variation des branches reflétées (0 = copies exactes). */
+    fun setSymmetryOrganic(amount: Float): Int = callInt { nativeSetSymmetryOrganic(it, amount) }
+
     override fun setInputOptions(stringPullDp: Float, quickShape: Boolean): Int =
         callInt { nativeSetInputOptions(it, stringPullDp, if (quickShape) 1 else 0) }
 
@@ -1399,6 +1402,7 @@ class EsquisseEngine(
     ): Int
 
     private external fun nativeSetSymmetry(handle: Long, mode: Int, cx: Float, cy: Float, count: Int): Int
+    private external fun nativeSetSymmetryOrganic(handle: Long, amount: Float): Int
     private external fun nativeSetInputOptions(handle: Long, pullDp: Float, quickShape: Int): Int
     private external fun nativeSetShading(handle: Long, on: Int, tiltRad: Float): Int
     private external fun nativeSetStabilization(handle: Long, amount: Float): Int

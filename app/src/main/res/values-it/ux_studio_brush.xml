@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="brush_lift_taper">Punta al sollevamento</string>
+    <string name="sym_organic">Simmetria organica</string>
+    <string name="sym_organic_fmt">Organica: %1$d%%</string>
 </resources>

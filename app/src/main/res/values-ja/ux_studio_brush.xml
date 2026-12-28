@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="brush_lift_taper">離す時の先細り</string>
+    <string name="sym_organic">有機的な対称</string>
+    <string name="sym_organic_fmt">ゆらぎ: %1$d%%</string>
 </resources>

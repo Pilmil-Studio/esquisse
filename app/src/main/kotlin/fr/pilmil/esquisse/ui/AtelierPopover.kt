@@ -2301,6 +2301,18 @@ private fun CanvasTab(
         )
     }
     if (d.hasSymmetry) {
+        Text(
+            stringResource(R.string.sym_organic_fmt, (d.organic * 100f).roundToInt()),
+            color = EsquisseColors.StudioPaperDefault,
+            fontSize = 12.sp,
+        )
+        val organicLabel = stringResource(R.string.sym_organic)
+        Slider(
+            value = d.organic,
+            onValueChange = { controller.applyDisplay(d.copy(organic = if (it < 0.03f) 0f else it)) },
+            colors = studioSliderColors(),
+            modifier = Modifier.semantics { contentDescription = organicLabel },
+        )
         AtelierChip(stringResource(R.string.sym_center_reset), false) { controller.applyDisplay(d.copy(centerX = null, centerY = null)) }
     }
 

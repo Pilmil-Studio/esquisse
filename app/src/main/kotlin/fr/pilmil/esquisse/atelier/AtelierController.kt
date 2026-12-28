@@ -264,6 +264,7 @@ class AtelierController(
     private fun applyTo(e: EsquisseEngine) {
         val (cx, cy) = display.resolvedCenter(e.canvasWidth, e.canvasHeight)
         e.setSymmetry(display.symmetryMode, cx, cy, display.radialCount)
+        e.setSymmetryOrganic(display.organic)
         e.setPresentOptions(
             paperArgb, paperGrain, display.grayscale, display.gridType, display.gridSpacing,
             DisplayOptions.GRID_COLOR_ARGB,
