@@ -334,7 +334,10 @@ class EsquisseCanvasView(
         if (destroyed) return
         frontBufferedRenderer.execute {
             ensureDocumentAndGlOnGlThread()
-            if (docOpened && glInitialized) block(engine)
+            if (docOpened && glInitialized) {
+                block(engine)
+                if (redraw) refreshHistoryState(onlyIfChanged = true)
+            }
         }
         if (redraw) requestMulti("L191")
     }
@@ -903,11 +906,12 @@ class EsquisseCanvasView(
     }
 
     /** Aligne les boutons Annuler / Rétablir sur l'historique réel du moteur ; thread GL uniquement. */
-    private fun refreshHistoryState() {
+    private fun refreshHistoryState(onlyIfChanged: Boolean = false) {
         val state = engine.historyState()
         if (state < 0) return
         val u = state and EsquisseConstants.HISTORY_CAN_UNDO != 0
         val r = state and EsquisseConstants.HISTORY_CAN_REDO != 0
+        if (onlyIfChanged && u == canUndoState && r == canRedoState) return
         canUndoState = u
         canRedoState = r
         post { onHistoryChanged(u, r) }

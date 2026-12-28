@@ -1899,10 +1899,17 @@ private fun SketchScreenContent(
                         fillSettings = fillSettings,
                         selectionActive = selection.active,
                         onFillActive = {
-                            fillActive = it
-                            if (it) {
-                                selection.finish()
+                            if (it && controller.guidedFlatsActive && !selection.model.hasSelection) {
+                                controller.setGuidedFlats(false)
+                                fillActive = false
                                 activePopover = ActivePopover.NONE
+                                selection.enter()
+                            } else {
+                                fillActive = it
+                                if (it) {
+                                    selection.finish()
+                                    activePopover = ActivePopover.NONE
+                                }
                             }
                         },
                         onFillSettings = { f ->
