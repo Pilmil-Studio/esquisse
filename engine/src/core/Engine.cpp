@@ -848,7 +848,7 @@ int Engine::openDocument(const char* dir) {
                 resetDocumentState();
                 return replayRc;
             }
-            dropReplayOnlyRedo();
+            finishReplay();
             uploadActiveLayerToBackend(true);
             syncBackendLayersAndComposites();
         }
@@ -1339,13 +1339,33 @@ void Engine::recomputeUndoRamBytes() noexcept {
     undoRamBytesAtomic_.store(static_cast<std::uint32_t>(total), std::memory_order_relaxed);
 }
 
+// Au rejeu, traits et réglages sont comptés à part : une ancienne appli ignore les réglages, et son UNDO peut viser
+// un trait que 200 réglages auraient évincé. finishReplay() rétablit ensuite la limite commune.
+void Engine::enforceStepLimit(std::deque<UndoEntry>& stack) const {
+    if (!replaying_) {
+        while (stack.size() > kMaxUndoSteps) {
+            stack.pop_front();
+        }
+        return;
+    }
+    const auto props = static_cast<std::size_t>(std::count_if(
+        stack.begin(), stack.end(), [](const UndoEntry& e) { return e.layerChange == LayerChange::Props; }));
+    std::size_t excessProps = props > kMaxUndoSteps ? props - kMaxUndoSteps : 0u;
+    std::size_t excessOthers = stack.size() - props > kMaxUndoSteps ? stack.size() - props - kMaxUndoSteps : 0u;
+    for (auto it = stack.begin(); excessProps + excessOthers > 0u && it != stack.end();) {
+        std::size_t& excess = it->layerChange == LayerChange::Props ? excessProps : excessOthers;
+        if (excess > 0u) {
+            --excess;
+            it = stack.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
 void Engine::enforceUndoLimits() {
-    while (undoStack_.size() > kMaxUndoSteps) {
-        undoStack_.pop_front();
-    }
-    while (redoStack_.size() > kMaxUndoSteps) {
-        redoStack_.pop_front();
-    }
+    enforceStepLimit(undoStack_);
+    enforceStepLimit(redoStack_);
 
     const auto layerBytes = [](const VectorLayerData& data) {
         std::size_t bytes = data.paths.size() * sizeof(VectorPath);
@@ -3360,11 +3380,14 @@ void Engine::appendPropsEntry(const LayerPropsStep& step) {
     enforceUndoLimits();
 }
 
-// Fin du rejeu à l'ouverture : en direct, un réglage a bien désactivé « Rétablir ».
-void Engine::dropReplayOnlyRedo() {
+// Fin du rejeu à l'ouverture : en direct, un réglage a bien désactivé « Rétablir », et l'historique est borné.
+void Engine::finishReplay() {
     redoStack_.erase(std::remove_if(redoStack_.begin(), redoStack_.end(),
                                     [](const UndoEntry& e) { return e.replayOnlyRedo; }),
                      redoStack_.end());
+    while (!undoStack_.empty() && undoStack_.size() + redoStack_.size() > kMaxUndoSteps) {
+        undoStack_.pop_front();
+    }
     recomputeUndoRamBytes();
 }
 
@@ -6022,7 +6045,7 @@ int Engine::glInit() {
             if (rc != ES_OK) {
                 return rc;
             }
-            dropReplayOnlyRedo();
+            finishReplay();
             uploadActiveLayerToBackend(true);
             syncBackendLayersAndComposites();
         }

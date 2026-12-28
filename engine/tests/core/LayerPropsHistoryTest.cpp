@@ -357,6 +357,44 @@ TEST(LayerPropsHistoryTest, ReopeningDoesNotBringBackAnAbandonedRedo) {
     EXPECT_EQ(es_redo(doc.e()), 0);
 }
 
+// Une appli publiée ne compte pas les réglages dans sa limite de 200 étapes : son UNDO doit encore retrouver le trait.
+TEST(LayerPropsHistoryTest, AnOldUndoStillFindsTheStrokeAtTheStepLimit) {
+    for (const int settings : {199, 200, 201}) {
+        Doc doc;
+        doc.stroke(40.f);
+        for (int i = 0; i < settings; ++i) ASSERT_EQ(doc.set(i % 2 == 0 ? 0.25f : 0.5f), ES_OK);
+        std::vector<JournalRecord> records = doc.journal();
+        records.push_back(JournalRecord{RecordType::UNDO, records.back().seq + 1u, {2u}});
+        Image images[2];
+        for (const bool old : {false, true}) {
+            Doc replay;
+            replay.stop(false);
+            replay.rewriteJournal(old ? asOldReader(records) : records);
+            replay.start();
+            images[old ? 1 : 0] = replay.compose();
+        }
+        Doc empty;
+        EXPECT_EQ(images[0], images[1]) << settings;
+        EXPECT_EQ(images[0], empty.compose()) << settings;
+    }
+}
+
+// Après le rejeu, l'historique exposé revient à la limite de 200 étapes, comme en direct.
+TEST(LayerPropsHistoryTest, ReopeningKeepsTheStepLimit) {
+    for (const int undone : {0, 1}) {
+        Doc doc;
+        doc.stroke(40.f);
+        for (int i = 0; i < 200; ++i) ASSERT_EQ(doc.set(i % 2 == 0 ? 0.25f : 0.5f), ES_OK);
+        for (int i = 0; i < undone; ++i) ASSERT_EQ(es_undo(doc.e()), 1);
+        const Image before = doc.compose();
+        doc.stop(false);
+        doc.start();
+        EXPECT_EQ(doc.compose(), before) << undone;
+        for (int i = undone; i < 200; ++i) ASSERT_EQ(es_undo(doc.e()), 1) << undone;
+        EXPECT_EQ(es_undo(doc.e()), 0) << undone;
+    }
+}
+
 TEST(LayerPropsHistoryTest, OnlyAHistoryWithASettingStepNeedsVersion14) {
     for (const bool withStep : {false, true}) {
         Doc doc;

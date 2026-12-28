@@ -659,7 +659,7 @@ private:
     void pushPropsStep(const LayerPropsStep& step);
     void appendPropsEntry(const LayerPropsStep& step);
     bool movePropsStep(bool isUndo, std::uint32_t layerId);
-    void dropReplayOnlyRedo();
+    void finishReplay();
     int undoRedoProps(bool isUndo);
     void dropStalePropsSteps(bool isUndo);
     void applyPropsMark(const PropsMarkRecord& mark);
@@ -672,6 +672,7 @@ private:
     int tryGpuUndoRedo(bool isUndo);   // -1 : non applicable (chemin de référence)
     void snapshotFromPixels(const std::uint8_t* pixels, UndoTileSnapshot& snap);
     bool decodeSnapshotToPixels(const UndoTileSnapshot& snap, std::vector<std::uint8_t>& outPixels, bool& outIsEmpty);
+    void enforceStepLimit(std::deque<UndoEntry>& stack) const;
     void enforceUndoLimits();
     bool spillUndoEntry(UndoEntry& entry);
     void spillAllUndoToDisk();
