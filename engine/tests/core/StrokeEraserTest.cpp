@@ -769,5 +769,77 @@ TEST(StrokeEraserTest, AlphaLockedLayerAllowsOnlyChangesThatKeepTransparency) {
     ASSERT_EQ(e.closeDocument(), ES_OK);
 }
 
+TEST(StrokeEraserTest, RemovalIsRefusedWhenALaterUndoCouldPopAnotherStroke) {
+    Fixture f;
+    ASSERT_TRUE(f.open());
+    Engine& e = f.engine;
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 100.f, 200.f, 100.f, 1u), ES_OK);
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 200.f, 200.f, 200.f, 2u), ES_OK);
+    const int second = e.historyCount();
+    ASSERT_EQ(e.undo(), 1);
+    const auto before = composed(e);
+    // Sans le trait visé, « annuler » dépilerait le premier trait.
+    EXPECT_EQ(e.historyCanSelectiveUndo(second), 0);
+    EXPECT_EQ(e.historySelectiveUndo(second), ES_ERR_STATE);
+    EXPECT_EQ(composed(e), before);
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+}
+
+TEST(StrokeEraserTest, RemovalStaysAllowedWhenLaterUndosTargetNewerStrokes) {
+    Fixture f;
+    ASSERT_TRUE(f.open());
+    Engine& e = f.engine;
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 100.f, 200.f, 100.f, 1u), ES_OK);
+    const int first = e.historyCount();
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 200.f, 200.f, 200.f, 2u), ES_OK);
+    ASSERT_EQ(e.undo(), 1);
+    ASSERT_EQ(e.redo(), 1);
+    ASSERT_EQ(e.undo(), 1);
+    ASSERT_EQ(e.historySelectiveUndo(first), ES_OK);
+    Fixture blank;
+    ASSERT_TRUE(blank.open());
+    EXPECT_EQ(composed(e), composed(blank.engine));
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+}
+
+TEST(StrokeEraserTest, AStepReportsTheLayerItWouldChangeEvenWhenAnotherIsActive) {
+    Fixture f;
+    ASSERT_TRUE(f.open());
+    Engine& e = f.engine;
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 100.f, 200.f, 100.f), ES_OK);
+    const int step = e.historyCount();
+    const int other = e.addLayer(e.layerCount());
+    ASSERT_GT(other, 0);
+    ASSERT_EQ(e.setActiveLayer(other), ES_OK);
+    EXPECT_EQ(e.historyStepLayer(step), f.layerId);
+    EXPECT_EQ(e.historyStepLayer(e.historyCount()), 0);   // ajout de calque : rien à retirer
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+}
+
+TEST(StrokeEraserTest, PreviewKeepsTheCopiesClonedOnOtherLayers) {
+    Fixture f;
+    ASSERT_TRUE(f.open());
+    Engine& e = f.engine;
+    ASSERT_EQ(line(e, ES_BRUSH_PEN, 40.f, 100.f, 200.f, 100.f, 1u), ES_OK);
+    const int target = e.historyCount();
+    const int copy = e.addLayer(e.layerCount());
+    ASSERT_GT(copy, 0);
+    ASSERT_EQ(e.setActiveLayer(copy), ES_OK);
+    ASSERT_EQ(e.setCloneSource(40.f, 100.f, f.layerId, true), ES_OK);
+    ASSERT_EQ(line(e, ES_BRUSH_CLONE, 40.f, 250.f, 200.f, 250.f, 2u), ES_OK);
+    ASSERT_EQ(e.setActiveLayer(f.layerId), ES_OK);
+
+    std::vector<std::uint8_t> preview(512u * 512u * 4u);
+    int w = 0, h = 0;
+    ASSERT_EQ(e.historySelectivePreview(target, 0.f, 512, preview.data(), &w, &h), ES_OK);
+    preview.resize(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4u);
+    ASSERT_EQ(e.historySelectiveUndo(target), ES_OK);
+    EXPECT_EQ(preview, composed(e));
+    Fixture blank;
+    ASSERT_TRUE(blank.open());
+    EXPECT_NE(composed(e), composed(blank.engine));   // la copie est restée
+    ASSERT_EQ(e.closeDocument(), ES_OK);
+}
+
 }  // namespace
 }  // namespace esquisse

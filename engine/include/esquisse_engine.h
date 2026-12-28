@@ -315,6 +315,8 @@ int  es_history_selective_undo(es_engine* e, int step);
    Undo que le retrait. ES_ERR_UNSUPPORTED si l'étape n'est pas un trait, ou si le calque a l'alpha verrouillé et que
    sa transparence changerait (retrait compris). */
 int  es_history_selective_fade(es_engine* e, int step, float keep);
+/* Calque que le retrait de l'étape modifierait (pour vérifier son verrou), 0 si elle ne peut pas être retirée. */
+int  es_history_step_layer(es_engine* e, int step);
 /* Vignette du document tel qu'il serait après es_history_selective_fade, sans rien écrire. */
 int  es_history_selective_preview(es_engine* e, int step, float keep, int max_side, uint8_t* out, int* out_w,
                                   int* out_h);

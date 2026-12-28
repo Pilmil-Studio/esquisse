@@ -31,4 +31,25 @@ class StrokeEraserLockTest {
         assertEquals(60, variantName("x".repeat(80), null)?.length)
         assertEquals(null, variantName("", null))
     }
+
+    @Test
+    fun removalFromTheTimelineIsRefusedWhenTheStepLayerIsLockedEvenIfAnotherIsActive() {
+        var commits = 0
+        // L'étape porte sur le calque 3, dans le dossier 1 ; le calque actif (4) n'intervient pas.
+        assertEquals(null, unlessLocked(3, setOf(1), parents) { ++commits })
+        assertEquals(null, unlessLocked(3, setOf(3), parents) { ++commits })
+        assertEquals(0, commits)
+        assertEquals(1, unlessLocked(3, setOf(4), parents) { ++commits })
+    }
+
+    @Test
+    fun pendingPreviewRequestsCollapseIntoTheLatestOne() {
+        val latest = LatestRequest<Int>()
+        listOf(25, 50, 75).forEach { latest.put(it) }
+        assertEquals(75, latest.take())
+        assertEquals(null, latest.take())
+        latest.put(50)
+        latest.clear()
+        assertEquals(null, latest.take())
+    }
 }

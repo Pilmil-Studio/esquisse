@@ -1342,6 +1342,11 @@ ES_JNI(jint, nativeHistorySelectiveUndo)(JNIEnv*, jobject, jlong handle, jint st
     return e != nullptr ? es_history_selective_undo(e, step) : ES_ERR_ARGUMENT;
 }
 
+ES_JNI(jint, nativeHistoryStepLayer)(JNIEnv*, jobject, jlong handle, jint step) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_history_step_layer(e, step) : 0;
+}
+
 ES_JNI(jint, nativeHistorySelectiveFade)(JNIEnv*, jobject, jlong handle, jint step, jfloat keep) {
     es_engine* e = engineOf(handle);
     return e != nullptr ? es_history_selective_fade(e, step, keep) : ES_ERR_ARGUMENT;

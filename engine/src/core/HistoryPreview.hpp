@@ -45,6 +45,8 @@ public:
     int forkLayer(int step, int layerId);
     int strokeAt(float x, float y, float tolerance);
     int canSelectiveUndo(int step);
+    // Calque que le retrait de l'étape modifierait, 0 si elle ne peut pas être retirée.
+    int stepLayer(int step);
     int selectiveUndo(int step, float keep);
     int selectivePreview(int step, float keep, int maxSide, std::uint8_t* out, int* outW, int* outH);
 
@@ -135,7 +137,10 @@ private:
     bool planSelectiveReplay(int step, std::uint32_t layerId, float keep, SelectiveReplay& plan) const;
     // Rejoue dans le moteur temporaire l'histoire modifiée par `plan`, puis relève les tuiles du calque qui diffèrent
     // du document. ES_ERR_UNSUPPORTED si l'alpha du calque est verrouillé et que la transparence changerait.
-    int replayAltered(const SelectiveReplay& plan, std::uint32_t layerId, std::vector<TilePatchEntry>& tiles);
+    // `tiles` nul : aperçu, les correctifs ne sont pas gardés.
+    int replayAltered(const SelectiveReplay& plan, std::uint32_t layerId, std::vector<TilePatchEntry>* tiles);
+    void restoreOtherLayers(std::uint32_t layerId);
+    bool undoTargetsStayKnown(const SelectiveReplay& plan) const;
     int prepareSelective(int step, float keep, std::uint32_t& layerId, SelectiveReplay& plan);
     // Indice du premier enregistrement propre à l'étape (STROKE_BEGIN pour un trait) ; faux si le journal est incohérent.
     bool stepHead(int step, std::size_t& startIdx) const;

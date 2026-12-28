@@ -6,7 +6,7 @@ La gomme de traits retire un trait passé, ou réduit son opacité, en rejouant 
 
 La recherche porte sur les 512 dernières étapes et sur le calque actif. L’index est rangé par calque et par tuile ; des traits superposés sont départagés du plus récent au plus ancien.
 
-Un trait n’est proposé que s’il se voit : calque et dossiers visibles, opacité non nulle, pixel non masqué et, pour un calque écrêté, pixel présent sur sa base (la base n’est pas interrogée si c’est un groupe ou un calque lié). Un calque verrouillé, ou placé dans un dossier verrouillé, est refusé par l’appli.
+Un trait n’est proposé que s’il se voit : calque et dossiers visibles, opacité non nulle, pixel non masqué et, pour un calque écrêté, pixel présent sur sa base (la base n’est pas interrogée si c’est un groupe ou un calque lié). Un calque verrouillé, ou placé dans un dossier verrouillé, est refusé par l’appli, sur la toile comme depuis la frise.
 
 ## Rejeu
 
@@ -15,7 +15,8 @@ Un trait n’est proposé que s’il se voit : calque et dossiers visibles, opac
 | Trait avec symétrie, sélection ou raccord de tuile | pris en charge | pris en charge |
 | Gomme, estompe, aquarelle, mélange humide ou clonage plus récents sous le toucher | refusé avec message | pris en charge, ces opérations sont rejouées |
 | Remplissage, transformation, maillage, fluidité, effacement de sélection ou import plus récents sur le calque | refusé avec message (la fluidité seulement sous son emprise) | pris en charge, ces opérations sont rejouées |
-| Annulation, rétablissement, dégradé, texte, effet ou opération de toile plus récents | refusé avec message | retrait possible ; atténuation refusée si un autre correctif antérieur doit aussi être réécrit |
+| Annulation ou rétablissement plus récents | refusé avec message | retrait permis seulement s’ils visent des traits peints (ou des copies de calque) après l’étape retirée, sans autre opération entre eux ; atténuation permise. Si un correctif antérieur doit aussi être réécrit, tout est refusé |
+| Dégradé, texte, effet ou opération de toile plus récents | refusé avec message | pris en charge, ces opérations sont rejouées |
 | Trait dans un masque, calque vectoriel, import raster | non proposé | refusé |
 | Calque à alpha verrouillé | permis seulement si la transparence ne change pas | même règle |
 

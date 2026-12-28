@@ -2299,9 +2299,22 @@ class AtelierController(
         }
     }
 
+    private class RemovalPreview(val step: Int, val keep: Float, val maxSide: Int, val onReady: (Int, Bitmap?) -> Unit)
+
+    // Chaque aperçu rejoue le journal : seul le dernier choix en attente est calculé.
+    private val removalPreview = LatestRequest<RemovalPreview>()
+
+    fun cancelStrokeRemovalPreview() = removalPreview.clear()
+
     /** Vignette du document tel qu'il serait après [removeStroke] ; rien n'est écrit. */
     fun previewStrokeRemoval(step: Int, keep: Float, maxSide: Int, onReady: (Int, Bitmap?) -> Unit) {
-        view.runOnEngine { e ->
+        val request = RemovalPreview(step, keep, maxSide, onReady)
+        removalPreview.put(request)
+        view.runOnEngine { e -> removalPreview.take()?.let { serveRemovalPreview(e, it) } }
+    }
+
+    private fun serveRemovalPreview(e: EsquisseEngine, request: RemovalPreview) {
+        with(request) {
             val raw = ByteArray(maxSide * maxSide * 4)
             val (rc, dims) = e.historySelectivePreview(step, keep, maxSide, raw)
             val bmp = dims?.let { (w, h) ->
@@ -2332,13 +2345,20 @@ class AtelierController(
     }
 
     fun selectiveUndo(step: Int, onDone: (Boolean) -> Unit) {
+        // Le verrou porte sur le calque de l'étape, qui n'est pas forcément le calque actif.
+        val locked = lockedLayers
+        val parents = nodes.associate { it.id to it.parentId }
         view.runOnEngine(redraw = true) { e ->
-            val rc = e.historySelectiveUndo(step)
+            val rc = unlessLocked(e.historyStepLayer(step), locked, parents) { e.historySelectiveUndo(step) }
             if (rc == EsquisseConstants.ES_OK) {
                 refreshLayers()
             }
             postMain {
-                if (rc != EsquisseConstants.ES_OK) report(rc) else onSuccess(context.getString(R.string.fb_step_removed_fmt, step), true)
+                when (rc) {
+                    null -> onWarning(str(R.string.fb_layer_is_locked))
+                    EsquisseConstants.ES_OK -> onSuccess(context.getString(R.string.fb_step_removed_fmt, step), true)
+                    else -> report(rc)
+                }
                 onDone(rc == EsquisseConstants.ES_OK)
             }
         }

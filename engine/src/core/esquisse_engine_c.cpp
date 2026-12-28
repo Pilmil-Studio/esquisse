@@ -637,6 +637,10 @@ int es_history_selective_undo(es_engine* e, int step) {
     });
 }
 
+int es_history_step_layer(es_engine* e, int step) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.historyStepLayer(step); });
+}
+
 int es_history_selective_fade(es_engine* e, int step, float keep) {
     return guardCall(e, [=](esquisse::Engine& eng) { return eng.historySelectiveUndo(step, keep); });
 }

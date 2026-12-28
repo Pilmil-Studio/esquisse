@@ -68,7 +68,10 @@ internal fun StrokeRemovalDialog(
                 result = bitmap
             }
         }
-        onDispose { open = false }
+        onDispose {
+            open = false
+            controller.cancelStrokeRemovalPreview()
+        }
     }
     AlertDialog(
         onDismissRequest = onClose,

@@ -4368,6 +4368,12 @@ int Engine::historyCanSelectiveUndo(int step) {
     return historyPreview_->canSelectiveUndo(step);
 }
 
+int Engine::historyStepLayer(int step) {
+    if (!docOpen_ || !tileStore_) return 0;
+    if (!historyPreview_) historyPreview_ = std::make_unique<HistoryPreviewCache>(*this);
+    return historyPreview_->stepLayer(step);
+}
+
 int Engine::historySelectivePreview(int step, float keep, int maxSide, std::uint8_t* out, int* outW, int* outH) {
     if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;

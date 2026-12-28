@@ -826,6 +826,9 @@ class EsquisseEngine(
     fun historyCanSelectiveUndo(step: Int): Boolean = callInt { nativeHistoryCanSelectiveUndo(it, step) } == 1
     fun historySelectiveUndo(step: Int): Int = callInt { nativeHistorySelectiveUndo(it, step) }
 
+    /** Calque que le retrait de l'étape modifierait, 0 si elle ne peut pas être retirée. */
+    fun historyStepLayer(step: Int): Int = callInt { nativeHistoryStepLayer(it, step) }
+
     /** Atténue (keep > 0) ou retire (keep = 0) le trait de l'étape. */
     fun historySelectiveFade(step: Int, keep: Float): Int = callInt { nativeHistorySelectiveFade(it, step, keep) }
 
@@ -1677,6 +1680,7 @@ class EsquisseEngine(
         dims: IntArray,
     ): Int
 
+    private external fun nativeHistoryStepLayer(handle: Long, step: Int): Int
     private external fun nativeHistorySelectiveFade(handle: Long, step: Int, keep: Float): Int
     private external fun nativeHistorySelectivePreview(
         handle: Long,
