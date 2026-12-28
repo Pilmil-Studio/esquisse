@@ -1021,7 +1021,7 @@ private:
     friend class HistoryPreviewCache;
     friend struct EngineTileableTestAccess;
     std::unique_ptr<HistoryPreviewCache> historyPreview_;
-    int commitForkLayer(const ForkLayerRecord& rec);
+    int commitForkLayer(ForkLayerRecord& rec);
     int commitSelectiveUndo(const SelectiveUndoRecord& rec);
     int executeForkLayer(const ForkLayerRecord& rec, bool updateBackend);
     int executeSelectiveUndo(const SelectiveUndoRecord& rec, bool updateBackend);

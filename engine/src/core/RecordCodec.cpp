@@ -1122,7 +1122,7 @@ bool decodeForkLayer(const std::vector<std::uint8_t>& buf, ForkLayerRecord& out)
         !cursor.readU32Le(parsed.newLayerId) || !cursor.readU32Le(idx) ||
         !cursor.readF32Le(parsed.opacity) || !std::isfinite(parsed.opacity) ||
         !cursor.readU32Le(bm) || !cursor.readU8(parsed.flags) ||
-        !cursor.readU32Le(nameLen) || nameLen > 4096u || nameLen > cursor.remaining()) {
+        !cursor.readU32Le(nameLen) || nameLen > kMaxForkLayerNameBytes || nameLen > cursor.remaining()) {
         return false;
     }
     parsed.insertIndex = static_cast<std::int32_t>(idx);

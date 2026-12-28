@@ -257,5 +257,70 @@ TEST(PeerMergeTest, UnrelatedDrawingsAndDifferentCanvasSizesAreRefused) {
     EXPECT_EQ(d->layerCount(), 1);
 }
 
+TEST(PeerMergeTest, ALongReceivedLayerNameStaysReadableFromTheJournal) {
+    Pair p;
+    std::string name;
+    for (int i = 0; i < 2048; ++i) name += "\xC3\xA9";   // 4096 octets
+    {
+        Doc d(p.peer);
+        ASSERT_EQ(d->setLayerName(1, name.c_str()), ES_OK);
+        d.stroke(100.f, 100.f, 0xFFFF0000u, 2u);
+        ASSERT_EQ(d->closeDocument(), ES_OK);
+    }
+    Doc d(p.mine);
+    es_peer_merge_report report{};
+    ASSERT_EQ(d->mergePeerDocument(p.peer.c_str(), "Lou", &report), ES_OK);
+    ASSERT_EQ(report.versions, 1);
+    const auto merged = d.thumb();
+    const std::string replay = p.root.file("replay");
+    ASSERT_EQ(d->historyFork(d->historyCount(), replay.c_str()), ES_OK);
+    Doc replayed(replay);
+    EXPECT_EQ(replayed.thumb(), merged);
+}
+
+TEST(PeerMergeTest, AHiddenVersionNeverBecomesTheBaseOfAClippedLayer) {
+    Pair p;
+    {
+        Doc d(p.mine);
+        ASSERT_EQ(d->addLayer(1), 2);
+        ASSERT_EQ(d->setActiveLayer(2), ES_OK);
+        ASSERT_EQ(d->setLayerProps(2, 1.f, ES_BLEND_NORMAL, true, false, true), ES_OK);
+        d.stroke(20.f, 40.f, 0xFF00FF00u, 3u);   // visible seulement là où la base a des pixels
+        ASSERT_EQ(d->closeDocument(), ES_OK);
+    }
+    std::filesystem::remove_all(p.peer);
+    std::filesystem::copy(p.mine, p.peer, std::filesystem::copy_options::recursive);
+    {
+        Doc d(p.peer);
+        ASSERT_EQ(d->setActiveLayer(1), ES_OK);
+        d.stroke(300.f, 300.f, 0xFFFF0000u, 4u);
+        ASSERT_EQ(d->closeDocument(), ES_OK);
+    }
+    Doc d(p.mine);
+    const auto before = d.thumb();
+    es_peer_merge_report report{};
+    ASSERT_EQ(d->mergePeerDocument(p.peer.c_str(), "Lou", &report), ES_OK);
+    ASSERT_EQ(report.versions, 1);
+    EXPECT_EQ(d.thumb(), before);
+}
+
+TEST(PeerMergeTest, DifferentImportedImagesDoNotMakeDrawingsRelated) {
+    test::TempDir root;
+    const std::string mine = root.file("mine");
+    const std::string peer = root.file("peer");
+    const auto import = [](const std::string& dir, std::uint8_t red) {
+        Doc d(dir);
+        std::vector<std::uint8_t> rgba(32u * 32u * 4u, 255u);
+        for (std::size_t i = 0; i < rgba.size(); i += 4) rgba[i] = red;
+        EXPECT_GE(d->importImage(rgba.data(), 32, 32, 0), 0);
+        EXPECT_EQ(d->closeDocument(), ES_OK);
+    };
+    import(mine, 10);
+    import(peer, 200);
+    Doc d(mine);
+    es_peer_merge_report report{};
+    EXPECT_EQ(d->mergePeerDocument(peer.c_str(), "Lou", &report), ES_ERR_ARGUMENT);
+}
+
 } // namespace
 } // namespace esquisse

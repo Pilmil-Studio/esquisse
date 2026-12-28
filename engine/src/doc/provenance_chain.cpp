@@ -620,9 +620,16 @@ void ProvenanceChain::updateStats(RecordType type, std::uint64_t seq, const std:
     switch (type) {
     case RecordType::PROVENANCE_GENESIS:
         return;
-    case RecordType::PROVENANCE_SESSION:
-        onSession(payload, len);
+    case RecordType::PROVENANCE_SESSION: {
+        // Un trait retouché après coup se déclare avec les retraits après coup (évolution 24).
+        std::uint64_t rewritten = 0;
+        if (decodeHistoryRewrite(payload, len, rewritten)) {
+            bump(s.disclosures.selectiveUndoCount);
+        } else {
+            onSession(payload, len);
+        }
         return;
+    }
     case RecordType::STROKE_BEGIN:
         strokeOpen_ = true;
         strokeFlags_ = len > kStrokeBeginFlagsOffset && payload[0] == kStrokeBeginVersionInput
@@ -667,10 +674,6 @@ void ProvenanceChain::updateStats(RecordType type, std::uint64_t seq, const std:
     case RecordType::TEXT:
     case RecordType::TEXT_LAYER: bump(s.disclosures.textRecordCount); break;
     case RecordType::SELECTIVE_UNDO: bump(s.disclosures.selectiveUndoCount); break;
-    case RecordType::HISTORY_REWRITE:
-        // Un trait retouché après coup se déclare avec les retraits après coup.
-        bump(s.disclosures.selectiveUndoCount);
-        break;
     case RecordType::FORK_LAYER:
         // Version 2 : calque reçu d'un pair, déclaré comme un contenu venu d'ailleurs.
         if (len >= 1 && payload[0] == 2u) {

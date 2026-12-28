@@ -93,5 +93,51 @@ TEST(RestyleForkTest, RefusesStepsThatAreNotStrokesAndEmptyRequests) {
     EXPECT_EQ(d->historyRestyleFork(9, 0xFF0000FFu, 0.f, -1.f, variant.c_str()), ES_ERR_ARGUMENT);
 }
 
+TEST(RestyleForkTest, AVariantOfTheRestyledVariantStillDeclaresTheRewrite) {
+    test::TempDir original, out;
+    Doc d(original.path());
+    d.stroke(100.f, 0xFF112233u);
+    const std::string first = out.file("first");
+    const std::string second = out.file("second");
+    ASSERT_EQ(d->historyRestyleFork(1, 0xFF0000FFu, 0.f, -1.f, first.c_str()), 0);
+    {
+        Doc v(first);
+        ASSERT_EQ(v->historyFork(1, second.c_str()), ES_OK);
+    }
+    Doc v(second);
+    es_provenance_summary summary{};
+    summary.struct_size = sizeof(summary);
+    ASSERT_EQ(v->getProvenanceSummary(&summary), ES_OK);
+    EXPECT_EQ(summary.selective_undo_count, 1u);
+}
+
+// Les applis publiées arrêtent la lecture au premier type supérieur à 29 puis tronquent le journal à cet endroit.
+TEST(RestyleForkTest, ARestyledJournalHoldsNoRecordTypeUnknownToReleasedReaders) {
+    test::TempDir original, out;
+    Doc d(original.path());
+    d.stroke(100.f, 0xFF112233u);
+    const std::string variant = out.file("variant");
+    ASSERT_EQ(d->historyRestyleFork(1, 0xFF0000FFu, 0.f, -1.f, variant.c_str()), 0);
+    const auto journal = JournalReader::readFrom(variant + "/journal.bin", 0);
+    ASSERT_EQ(journal.status, DocStatus::Ok);
+    for (const auto& record : journal.records) {
+        EXPECT_LE(static_cast<int>(record.type), static_cast<int>(RecordType::PROVENANCE_SESSION));
+    }
+}
+
+TEST(RestyleForkTest, RefusesWhenAFlattenedCopyOfSeveralLayersHoldsTheOldStroke) {
+    test::TempDir original, out;
+    Doc d(original.path());
+    d.stroke(60.f, 0xFF445566u);
+    ASSERT_EQ(d->addLayer(1), 2);
+    ASSERT_EQ(d->setActiveLayer(2), ES_OK);
+    d.stroke(100.f, 0xFF112233u);
+    const int step = d->historyCount();
+    const std::int32_t ids[2] = {1, 2};
+    ASSERT_GT(d->copyLayerGroup(ids, 2, "copie", 1.f, ES_BLEND_NORMAL), 0);
+    const std::string variant = out.file("variant");
+    EXPECT_EQ(d->historyRestyleFork(step, 0xFF0000FFu, 0.f, -1.f, variant.c_str()), ES_ERR_UNSUPPORTED);
+}
+
 } // namespace
 } // namespace esquisse

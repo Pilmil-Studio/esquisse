@@ -49,8 +49,6 @@ enum class RecordType : std::uint8_t {
     // Authenticité (évolution 20) : sans effet sur les pixels ni sur le nombre d'étapes.
     PROVENANCE_GENESIS = 28,
     PROVENANCE_SESSION = 29,
-    // Évolution 24 : déclare qu'un enregistrement antérieur a été modifié (version:u8 = 1, seq:u64). Sans pixels.
-    HISTORY_REWRITE = 30,
 };
 
 bool isValidRecordType(std::uint8_t raw);
@@ -82,7 +80,11 @@ struct ProvenanceSessionPayload {
     std::string platform;
 };
 
+/// Évolution 24 : déclare qu'un enregistrement antérieur a été modifié. Écrite dans un PROVENANCE_SESSION en version 2
+/// (version:u8 = 2, seq:u64) et non sous un type neuf : les applis publiées tronquent le journal au premier type
+/// inconnu, mais ignorent une version de session qu'elles ne lisent pas.
 std::vector<std::uint8_t> encodeHistoryRewrite(std::uint64_t targetSeq);
+bool decodeHistoryRewrite(const std::uint8_t* data, std::size_t size, std::uint64_t& targetSeq);
 std::vector<std::uint8_t> encodeProvenanceGenesis(const ProvenanceGenesisPayload& in);
 bool decodeProvenanceGenesis(const std::uint8_t* data, std::size_t size, ProvenanceGenesisPayload& out);
 /// Vide si une chaîne dépasse `kMaxProvenanceStringBytes`.

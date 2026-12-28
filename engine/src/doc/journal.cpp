@@ -253,16 +253,24 @@ bool decodeStrokeEndPayload(const std::uint8_t* data, std::size_t size, StrokeEn
 }
 
 std::vector<std::uint8_t> encodeHistoryRewrite(std::uint64_t targetSeq) {
-    std::vector<std::uint8_t> out{1};
+    std::vector<std::uint8_t> out{2};
     for (int i = 0; i < 8; ++i) {
         out.push_back(static_cast<std::uint8_t>(targetSeq >> (i * 8)));
     }
     return out;
 }
 
+bool decodeHistoryRewrite(const std::uint8_t* data, std::size_t size, std::uint64_t& targetSeq) {
+    if (size != 9u || data[0] != 2u) {
+        return false;
+    }
+    targetSeq = detail::decodeU64Le(data + 1);
+    return true;
+}
+
 bool isValidRecordType(std::uint8_t raw) {
     return raw >= static_cast<std::uint8_t>(RecordType::STROKE_BEGIN) &&
-           raw <= static_cast<std::uint8_t>(RecordType::HISTORY_REWRITE);
+           raw <= static_cast<std::uint8_t>(RecordType::PROVENANCE_SESSION);
 }
 
 JournalWriter::~JournalWriter() {

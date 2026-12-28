@@ -24,6 +24,8 @@ Le prototype `TandemSession::mergePatches` unissait les enregistrements par `seq
 | Calque commun retiré | rien n'est retiré | `removed_by_peer` |
 | Calque de réglage, lié, transformé ou porteur d'un masque changé, dossier réglé | non repris | `skipped` |
 
+Un calque reçu se range après la chaîne écrêtée de son voisin, pour ne jamais devenir la base d'un calque local. Un calque écrêté neuf rejoint sa base ; faute de base, il arrive masqué. Une image importée ne compte dans l'ancêtre que si les deux dossiers ont le même fichier.
+
 Les calques de texte et vectoriels arrivent en pixels. Toile de taille différente : refus. Nombre de calques dépassé : refus avant toute écriture.
 
 ## Identité du pair et provenance

@@ -254,6 +254,20 @@ struct SelectiveUndoRecord {
     std::vector<TilePatchEntry> tiles;
 };
 
+inline constexpr std::size_t kMaxForkLayerNameBytes = 4096;
+
+/// Plus long préfixe de `text` d'au plus `maxBytes` octets qui ne coupe pas un caractère UTF-8.
+inline std::string utf8Prefix(const std::string& text, std::size_t maxBytes) {
+    if (text.size() <= maxBytes) {
+        return text;
+    }
+    std::size_t end = maxBytes;
+    while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0u) == 0x80u) {
+        --end;
+    }
+    return text.substr(0, end);
+}
+
 struct ForkLayerRecord {
     std::uint32_t step = 0;
     std::uint32_t sourceLayerId = 0;

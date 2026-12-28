@@ -10,6 +10,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <map>
 
 // Atelier à deux hors ligne (specs/evolutions/23) : fusion à trois, calque par calque.
 
@@ -35,10 +37,29 @@ struct ScopedDir {
 
 std::vector<JournalRecord> drawingRecords(std::vector<JournalRecord> records) {
     records.erase(std::remove_if(records.begin(), records.end(), [](const JournalRecord& r) {
-        return r.type == RecordType::PROVENANCE_GENESIS || r.type == RecordType::PROVENANCE_SESSION ||
-               r.type == RecordType::HISTORY_REWRITE;
+        return r.type == RecordType::PROVENANCE_GENESIS || r.type == RecordType::PROVENANCE_SESSION;
     }), records.end());
     return records;
+}
+
+// Un IMPORT ne porte que le chemin de son image, qui vient de la séquence : deux dessins sans rapport peuvent écrire le
+// même enregistrement. Il n'est commun que si les images le sont.
+bool sameImportedImage(const JournalRecord& rec, const std::string& dirA, const std::string& dirB) {
+    ImportPayload imp{};
+    if (!decodeImport(rec.payload, imp)) return false;
+    std::ifstream a(detail::joinPath(dirA, imp.assetPath), std::ios::binary);
+    std::ifstream b(detail::joinPath(dirB, imp.assetPath), std::ios::binary);
+    if (!a || !b) return false;
+    std::vector<char> ba(64u * 1024u), bb(64u * 1024u);
+    while (a && b) {
+        a.read(ba.data(), static_cast<std::streamsize>(ba.size()));
+        b.read(bb.data(), static_cast<std::streamsize>(bb.size()));
+        if (a.gcount() != b.gcount() ||
+            std::memcmp(ba.data(), bb.data(), static_cast<std::size_t>(a.gcount())) != 0) {
+            return false;
+        }
+    }
+    return a.eof() && b.eof();
 }
 
 const JournalRecord* genesisOf(const std::vector<JournalRecord>& records) {
@@ -150,6 +171,7 @@ int Engine::mergePeerDocument(const char* peerDir, const char* label, es_peer_me
     for (std::size_t i = 0; i < myDrawing.size() && i < theirDrawing.size(); ++i) {
         if (myDrawing[i].type != theirDrawing[i].type || myDrawing[i].payload != theirDrawing[i].payload) break;
         const RecordType t = myDrawing[i].type;
+        if (t == RecordType::IMPORT && !sameImportedImage(myDrawing[i], docDir_, peerDir)) break;
         related = related || t == RecordType::STROKE_END || t == RecordType::FILL || t == RecordType::IMPORT;
         common.push_back(myDrawing[i]);
     }
@@ -278,25 +300,65 @@ int Engine::mergePeerDocument(const char* peerDir, const char* label, es_peer_me
         return ES_ERR_LIMIT;
     }
 
-    const std::string suffix = label != nullptr && label[0] != '\0' ? std::string(label) : copySuffix_;
+    const std::string suffix = utf8Prefix(label != nullptr && label[0] != '\0' ? std::string(label) : copySuffix_, 256u);
+    std::map<std::uint32_t, std::uint32_t> received;   // identifiant chez le pair → identifiant du calque reçu
+    // Position juste après `anchor` et les frères écrêtés sur lui : un calque glissé plus bas deviendrait leur base,
+    // même masqué.
+    const auto afterClipChain = [this](int anchor) {
+        const std::uint32_t parent = layers_[static_cast<std::size_t>(anchor)].parent_id;
+        const auto within = [this](int index, std::uint32_t group) {
+            std::uint32_t up = layers_[static_cast<std::size_t>(index)].parent_id;
+            while (up != 0u && up != group) {
+                const int next = findLayerIndex(up);
+                up = next < 0 ? 0u : layers_[static_cast<std::size_t>(next)].parent_id;
+            }
+            return up == group;
+        };
+        const int count = static_cast<int>(layers_.size());
+        int i = anchor + 1;
+        while (i < count && layers_[static_cast<std::size_t>(i)].parent_id == parent &&
+               layers_[static_cast<std::size_t>(i)].clip) {
+            const std::uint32_t id = layers_[static_cast<std::size_t>(i)].id;
+            const bool group = layers_[static_cast<std::size_t>(i)].isGroup();
+            ++i;
+            while (group && i < count && within(i, id)) ++i;
+        }
+        return i;
+    };
     for (const Incoming& in : incoming) {
-        const LayerState layer = peer.layers_[static_cast<std::size_t>(peer.findLayerIndex(in.peerId))];
+        const int peerIdx = peer.findLayerIndex(in.peerId);
+        const LayerState layer = peer.layers_[static_cast<std::size_t>(peerIdx)];
+        std::uint32_t anchor = in.above;
+        bool visible = in.visible && layer.visible;
+        if (anchor == 0u && layer.clip) {
+            // Calque écrêté neuf : il rejoint sa base (reçue ou commune). Sans elle, il reste masqué.
+            const int baseIdx = peer.findClipBaseIndex(peerIdx);
+            if (baseIdx >= 0) {
+                const std::uint32_t baseId = peer.layers_[static_cast<std::size_t>(baseIdx)].id;
+                const auto found = received.find(baseId);
+                if (found != received.end()) anchor = found->second;
+                else if (ancestor.findLayerIndex(baseId) >= 0) anchor = baseId;
+            }
+            if (anchor == 0u || findLayerIndex(anchor) < 0) visible = false;
+        }
         ForkLayerRecord rec;
         rec.external = true;
         rec.newLayerId = nextLayerId_;
-        const int aboveIdx = in.above != 0u ? findLayerIndex(in.above) : -1;
-        rec.sourceLayerId = aboveIdx >= 0 ? in.above : 0u;
-        rec.insertIndex = static_cast<std::int32_t>(aboveIdx >= 0 ? aboveIdx + 1 : static_cast<int>(layers_.size()));
+        const int anchorIdx = anchor != 0u ? findLayerIndex(anchor) : -1;
+        rec.sourceLayerId = anchorIdx >= 0 ? anchor : 0u;
+        rec.insertIndex = anchorIdx >= 0 ? afterClipChain(anchorIdx) : static_cast<int>(layers_.size());
         rec.opacity = layer.opacity;
         rec.blendMode = layer.blend_mode;
-        rec.flags = static_cast<std::uint8_t>((in.visible && layer.visible ? 1u : 0u) | (layer.clip ? 4u : 0u));
-        rec.name = layer.name.empty() ? suffix : layer.name + " (" + suffix + ")";
+        rec.flags = static_cast<std::uint8_t>((visible ? 1u : 0u) | (layer.clip ? 4u : 0u));
+        const std::string tail = " (" + suffix + ")";
+        rec.name = layer.name.empty() ? suffix : utf8Prefix(layer.name, kMaxForkLayerNameBytes - tail.size()) + tail;
         if (!packLayer(*peer.tileStore_, layer.id, tx, ty, rec.tiles)) {
             ++out->skipped;
             continue;
         }
         const int committed = commitForkLayer(rec);
         if (committed < 0) return committed;
+        received.emplace(in.peerId, static_cast<std::uint32_t>(committed));
         ++(out->*(in.counter));
     }
     return ES_OK;

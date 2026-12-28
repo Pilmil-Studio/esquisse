@@ -207,8 +207,7 @@ object JournalScanner {
     private const val TYPE_VECTOR_OP = 27
     private const val TYPE_PROVENANCE_GENESIS = 28
     private const val TYPE_PROVENANCE_SESSION = 29
-    private const val TYPE_HISTORY_REWRITE = 30
-    private const val TYPE_MAX = TYPE_HISTORY_REWRITE
+    private const val TYPE_MAX = TYPE_PROVENANCE_SESSION
 
     @Throws(IOException::class)
     fun scan(file: File): JournalScan = FileInputStream(file).use { scan(it, file.length()) }
