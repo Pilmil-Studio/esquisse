@@ -245,7 +245,8 @@ object JournalScanner {
                     inStroke = false
                     steps++
                 }
-                TYPE_TRANSFORM, in 11..TYPE_VECTOR_OP -> {
+                // Comme `isCompletedStepRecord` du moteur : 22 à 26 ne terminent pas d'étape.
+                in TYPE_TRANSFORM..TYPE_LIQUIFY, TYPE_VECTOR_OP -> {
                     inStroke = false
                     steps++
                 }

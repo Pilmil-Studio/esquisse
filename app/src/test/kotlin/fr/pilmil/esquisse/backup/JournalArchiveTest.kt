@@ -169,6 +169,16 @@ class JournalArchiveTest {
     }
 
     @Test
+    fun scannerReadsEveryRecordTypeAndCountsStepsLikeTheEngine() {
+        val types = (5..8) + (10..27)
+        val bytes = types.mapIndexed { i, type -> record(type, i + 1L) }.reduce(ByteArray::plus)
+        val scan = JournalScanner.scan(ByteArrayInputStream(bytes), bytes.size.toLong())
+        assertEquals(types.size, scan.records)
+        assertEquals(types.count { it !in 22..26 }, scan.steps)
+        assertEquals(bytes.size.toLong(), scan.cleanEnd)
+    }
+
+    @Test
     fun scannerStopsOnBadCrcAndNonIncreasingSeq() {
         val first = record(1, 1) + record(3, 2)
         val corrupted = record(5, 3).also { it[it.size - 1] = (it[it.size - 1].toInt() xor 0x55).toByte() }
