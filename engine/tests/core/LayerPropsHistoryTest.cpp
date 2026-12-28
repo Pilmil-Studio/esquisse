@@ -4,11 +4,14 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "../doc/test_temp_dir.hpp"
+#include "doc/doc_state.hpp"
 #include "doc/journal.hpp"
 #include "esquisse_engine.h"
 #include "render_cpu/CpuRenderBackend.hpp"
@@ -27,6 +30,10 @@ public:
     ~Doc() { stop(true); }
     es_engine* e() const { return engine_; }
     std::string journalPath() const { return dir_.path() + "/journal.bin"; }
+    std::vector<std::uint8_t> state() const {
+        std::ifstream in(dir_.path() + "/" + kStateFileName, std::ios::binary);
+        return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    }
 
     void stop(bool close) {
         if (engine_ == nullptr) return;
@@ -281,6 +288,87 @@ TEST(LayerPropsHistoryTest, AForkKeepsTheSettingStep) {
             ASSERT_EQ(es_undo(doc.e()), 1);
             EXPECT_FLOAT_EQ(doc.layer().opacity, 1.f);
         }
+    }
+}
+
+}  // namespace
+}  // namespace esquisse
+
+namespace esquisse {
+namespace {
+
+// Le point de reprise ne garde pas le rétablissement : sa marque doit suffire à refaire l'étape après un arrêt brutal.
+TEST(LayerPropsHistoryTest, ARedoAfterACheckpointStaysUndoableAfterAKill) {
+    for (const int steps : {1, 2}) {
+        Doc doc;
+        doc.stroke(40.f);
+        const Image drawn = doc.compose();
+        ASSERT_EQ(doc.set(0.5f), ES_OK);
+        if (steps == 2) ASSERT_EQ(doc.set(0.25f, ES_BLEND_SCREEN), ES_OK);
+        for (int i = 0; i < steps; ++i) ASSERT_EQ(es_undo(doc.e()), 1);
+        ASSERT_EQ(es_doc_checkpoint(doc.e()), ES_OK);
+        for (int i = 0; i < steps; ++i) ASSERT_EQ(es_redo(doc.e()), 1);
+        doc.stop(false);
+        doc.start();
+        EXPECT_FLOAT_EQ(doc.layer().opacity, steps == 2 ? 0.25f : 0.5f);
+        if (steps == 2) {
+            ASSERT_EQ(es_undo(doc.e()), 1);
+            EXPECT_FLOAT_EQ(doc.layer().opacity, 0.5f);
+            EXPECT_EQ(doc.layer().blend_mode, ES_BLEND_NORMAL);
+        }
+        ASSERT_EQ(es_undo(doc.e()), 1);
+        EXPECT_FLOAT_EQ(doc.layer().opacity, 1.f) << steps;
+        EXPECT_EQ(doc.compose(), drawn) << steps;
+    }
+}
+
+// Une appli publiée garde son rétablissement après un réglage : son REDO doit encore retrouver le trait.
+TEST(LayerPropsHistoryTest, ARedoWrittenByAnOldAppStillRestoresTheStroke) {
+    Doc doc;
+    doc.stroke(40.f);
+    ASSERT_EQ(es_undo(doc.e()), 1);
+    ASSERT_EQ(doc.set(0.5f), ES_OK);
+    EXPECT_EQ(es_redo(doc.e()), 0);
+    std::vector<JournalRecord> records = doc.journal();
+    records.push_back(JournalRecord{RecordType::REDO, records.back().seq + 1u, {2u}});
+    Image images[2];
+    for (const bool old : {false, true}) {
+        Doc replay;
+        replay.stop(false);
+        replay.rewriteJournal(old ? asOldReader(records) : records);
+        replay.start();
+        images[old ? 1 : 0] = replay.compose();
+        EXPECT_FLOAT_EQ(replay.layer().opacity, 0.5f);
+    }
+    EXPECT_EQ(images[0], images[1]);
+    Doc empty;
+    EXPECT_NE(images[0], empty.compose());
+}
+
+// Sans REDO d'une ancienne appli, rouvrir ne rend pas le rétablissement abandonné par le réglage.
+TEST(LayerPropsHistoryTest, ReopeningDoesNotBringBackAnAbandonedRedo) {
+    Doc doc;
+    doc.stroke(40.f);
+    ASSERT_EQ(es_undo(doc.e()), 1);
+    ASSERT_EQ(doc.set(0.5f), ES_OK);
+    doc.stop(false);
+    doc.start();
+    EXPECT_EQ(es_history_state(doc.e()) & ES_HISTORY_CAN_REDO, 0);
+    EXPECT_EQ(es_redo(doc.e()), 0);
+}
+
+TEST(LayerPropsHistoryTest, OnlyAHistoryWithASettingStepNeedsVersion14) {
+    for (const bool withStep : {false, true}) {
+        Doc doc;
+        doc.stroke(40.f);
+        if (withStep) ASSERT_EQ(doc.set(0.5f), ES_OK);
+        ASSERT_EQ(es_doc_checkpoint(doc.e()), ES_OK);
+        const std::vector<std::uint8_t> bytes = doc.state();
+        ASSERT_FALSE(bytes.empty());
+        EXPECT_EQ(bytes[0] == kDocStateVersionWithPropsHistory, withStep) << static_cast<int>(bytes[0]);
+        DocState out;
+        EXPECT_EQ(deserializeDocState(bytes.data(), bytes.size(), out, kDocStateVersionWithSheetLinks),
+                  withStep ? DocStatus::UnsupportedVersion : DocStatus::Ok);
     }
 }
 

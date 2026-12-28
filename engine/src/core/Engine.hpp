@@ -450,6 +450,8 @@ private:
         std::int32_t layerIndex = 0;
         TreeChange tree;
         LayerPropsStep props;
+        // Rejeu seulement : rétablissement abandonné par un réglage, gardé pour un REDO écrit par une ancienne appli.
+        bool replayOnlyRedo = false;
         std::vector<MaskProps> maskProps;
         bool hasCanvasResize = false;
         std::uint32_t prevCanvasW = 0;
@@ -655,7 +657,9 @@ private:
     // Historique des réglages de calque (journal : voir RecordCodec.hpp, section 10).
     static LayerSettings layerSettings(const LayerState& node) noexcept;
     void pushPropsStep(const LayerPropsStep& step);
-    void movePropsStep(bool isUndo, std::uint32_t layerId);
+    void appendPropsEntry(const LayerPropsStep& step);
+    bool movePropsStep(bool isUndo, std::uint32_t layerId);
+    void dropReplayOnlyRedo();
     int undoRedoProps(bool isUndo);
     void dropStalePropsSteps(bool isUndo);
     void applyPropsMark(const PropsMarkRecord& mark);

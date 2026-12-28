@@ -123,8 +123,9 @@ inline constexpr std::uint8_t kSelectionRecordVersion = 1;
  * 10. Historique des réglages de calque : un enregistrement STROKE_SAMPLES écrit HORS de tout trait, juste après le
  *    LAYER_OP SetProps qu'il qualifie. Tous les lecteurs publiés ignorent un tel enregistrement sans le décoder (et la
  *    v1.3.1 tronque les types au-delà de 26). Charge utile : marque:u8 (= 0x50), sorte:u8 (1 = étape, 2 = annulation,
- *    3 = rétablissement), layer_id:u32, puis pour une étape les valeurs d'avant : opacity:f32, blend_mode:i32,
- *    flags:u8. Sans marque, un SetProps n'est pas une étape (anciens journaux). Annuler ou rétablir un réglage
+ *    3 = rétablissement), layer_id:u32, puis les réglages (opacity:f32, blend_mode:i32, flags:u8) : ceux d'avant
+ *    pour une étape, ceux d'avant puis d'après pour un rétablissement (le point de reprise ne garde pas la pile de
+ *    rétablissement : la marque doit suffire à refaire l'étape). Sans marque, un SetProps n'est pas une étape (anciens journaux). Annuler ou rétablir un réglage
  *    n'écrit jamais UNDO / REDO, seulement un SetProps et sa marque : la pile d'un ancien lecteur, qui ne connaît pas
  *    ces étapes, reste alignée.
  */
@@ -158,7 +159,8 @@ struct PropsMarkRecord {
     enum class Kind : std::uint8_t { Step = 1, Undo = 2, Redo = 3 };
     Kind kind = Kind::Step;
     std::uint32_t layerId = 0;
-    LayerSettings before; // Step seulement
+    LayerSettings before; // Step et Redo
+    LayerSettings after;  // Redo seulement
 };
 
 enum class LayerOpKind : std::uint8_t {
