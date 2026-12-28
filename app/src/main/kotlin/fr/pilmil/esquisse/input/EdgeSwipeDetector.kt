@@ -11,7 +11,7 @@ internal class EdgeSwipeDetector(
 ) {
     private enum class Edge { LEFT, RIGHT, BOTTOM }
 
-    private val band = 24f * dpToPx
+    private val band = BAND_DP * dpToPx
     private val threshold = 56f * dpToPx
     private var edge: Edge? = null
     private var gesture: QuickGesture? = null
@@ -61,5 +61,9 @@ internal class EdgeSwipeDetector(
     fun cancel() {
         edge = null
         gesture = null
+    }
+
+    companion object {
+        const val BAND_DP = 24f
     }
 }
