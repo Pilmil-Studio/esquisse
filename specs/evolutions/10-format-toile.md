@@ -20,6 +20,21 @@ int es_canvas_transform(es_engine* e, int op);                       /* 0 miroir
 - Recadrer : confirmation indiquant que le contenu hors cadre sera supprimé (annulable).
 - Vue (`SavedView`), symétrie, guides, sélection : remis à l'échelle ou réinitialisés, à documenter.
 
+## C. Formats écran et impression — proposition à valider
+
+Séparer les préréglages de création en Écran et Impression. Écran propose des ratios téléphone et tablette en portrait et paysage, ainsi que les dimensions personnalisées en pixels. Proposer 9:19,5 pour le téléphone et 4:3 pour la tablette comme points de départ. Le feuillet garde ses dimensions lorsqu’on change d’appareil ou qu’on tourne l’écran. La présentation de l’Atelier s’adapte à l’espace disponible et conserve le cadrage, le zoom et l’outil courant.
+
+Impression propose A5, A4, A3 et une affiche A2, dans les deux orientations, avec une taille personnalisable en mm. Afficher la résolution choisie et les dimensions raster correspondantes avant création. Proposer une résolution compatible avec l’appareil, conserver la résolution choisie si elle est autorisée et expliquer les options disponibles lorsqu’une limite est atteinte. Par exemple, A2 à 150 ppp doit être proposé uniquement si la toile calculée respecte le budget. Le plafond moteur existant et le budget par profil s’appliquent à tous les points d’entrée.
+
+Conserver avec le feuillet les dimensions physiques et la résolution lorsque le format est choisi à la création. Garder les dimensions en pixels et le comportement PDF historique des anciens feuillets. Le PDF utilise les dimensions physiques du nouveau feuillet, y compris dans un carnet mélangeant différentes tailles de page. Garder l’export par bandes et vérifier le comportement après retouche de la taille de toile, reprise, duplication et création de variante.
+
+### Lots et preuves
+
+- [ ] **Catalogue et limites.** Couvrir les correspondances mm/ppp/pixels, les orientations, les entrées invalides et le refus hors budget par des tests JVM ciblés. Afficher la résolution réalisable et la capacité estimée avant création.
+- [ ] **Création et interface.** Réutiliser la création de feuillet depuis la galerie. Capturer sur émulateur téléphone et tablette en portrait et paysage, en clair et sombre, puis vérifier un changement d’orientation en cours de dessin et une réouverture depuis la galerie.
+- [ ] **Persistance et PDF.** Vérifier les feuillets anciens, la duplication et les variantes. Contrôler les dimensions des pages d’un carnet à formats mixtes. Mesurer l’export avec une affiche autorisée et vérifier le refus explicite d’une taille hors budget.
+- [ ] **Appareils réels.** Refaire les parcours sur téléphone et tablette, dont la SM-T510. Mesurer les pics PSS sur la création, la reprise et l’export, puis comparer au budget de l’appareil.
+
 ## Tests
 Recadrage et agrandissement au pixel près, rotation quatre fois = identité, miroir deux fois = identité, rééchantillonnage borné, annuler, rejeu après réouverture, refus au-delà du budget mémoire.
 
