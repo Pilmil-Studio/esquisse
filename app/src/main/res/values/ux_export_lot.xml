@@ -1,0 +1,15 @@
+<resources>
+    <string name="ux_export_lot_title">Batch export</string>
+    <string name="ux_export_lot_select_all">Select all</string>
+    <string name="ux_export_lot_clear_all">Clear all</string>
+    <string name="ux_export_lot_format_pdf">PDF</string>
+    <string name="ux_export_lot_format_png">Separate PNGs</string>
+    <string name="ux_export_lot_move_up">Move up</string>
+    <string name="ux_export_lot_move_down">Move down</string>
+    <string name="ux_export_lot_empty">Select at least one sheet.</string>
+    <string name="ux_export_lot_progress">Exporting %1$d / %2$d…</string>
+    <string name="ux_export_lot_done">%1$d sheet(s) exported.</string>
+    <string name="ux_export_lot_partial">%1$d exported, %2$d failed.</string>
+    <string name="ux_export_lot_cancelled">Export cancelled.</string>
+    <string name="ux_export_lot_unavailable">Destination unavailable.</string>
+</resources>

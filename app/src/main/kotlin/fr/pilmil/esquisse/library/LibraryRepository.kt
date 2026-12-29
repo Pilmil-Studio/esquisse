@@ -186,6 +186,30 @@ class LibraryRepository(
         )
     }
 
+    /** Crée un feuillet en reprenant le format, le papier et les calques d'un [SheetTemplate]. */
+    fun createFeuilletFromTemplate(
+        carnetId: String,
+        template: SheetTemplate,
+        title: String,
+    ): FeuilletEntry? {
+        val entry = createFeuillet(
+            carnetId = carnetId,
+            title = title,
+            paperColorArgb = template.paperColorArgb,
+            gridType = GridType.NONE,
+            widthPx = template.widthPx,
+            heightPx = template.heightPx,
+            physicalPaper = template.physicalPaper,
+        ) ?: return null
+        val updated = entry.meta.copy(
+            paperTexture = template.paperTexture,
+            paperGrain = template.paperGrain,
+        )
+        editFeuilletDir(entry.dir) { updated }
+        SheetTemplateStore.writePendingLayers(entry.dir, template.layers)
+        return entry.copy(meta = updated)
+    }
+
     fun renameFeuillet(carnetId: String, feuilletId: String, newTitle: String): FeuilletMeta? {
         val carnetDir = File(carnetsRoot, carnetId)
         val dir = File(carnetDir, feuilletId)

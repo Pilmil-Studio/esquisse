@@ -2549,6 +2549,159 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
     var embedXmp by rememberSaveable { mutableStateOf(false) }
     var hardwareAttestation by rememberSaveable { mutableStateOf(false) }
     var includeJournal by rememberSaveable { mutableStateOf(true) }
+    var pendingPreflightFormat by remember { mutableStateOf<fr.pilmil.esquisse.export.ExportPreflightFormat?>(null) }
+    var preflightWithPaper by rememberSaveable { mutableStateOf(true) }
+    var showTemplatesDialog by remember { mutableStateOf(false) }
+    var showComicBoardDialog by remember { mutableStateOf(false) }
+
+    pendingPreflightFormat?.let { preflightFmt ->
+        val input = controller.exportPreflightInput(withPaper = preflightWithPaper)
+        val report = remember(preflightFmt, input) {
+            fr.pilmil.esquisse.export.ExportPreflight.evaluate(preflightFmt, input)
+        }
+        ExportPreflightDialog(
+            report = report,
+            formats = fr.pilmil.esquisse.export.ExportPreflightFormat.entries,
+            onSelectFormat = { pendingPreflightFormat = it },
+            withPaper = preflightWithPaper,
+            onWithPaperChange = { preflightWithPaper = it },
+            onDismiss = { pendingPreflightFormat = null },
+            onConfirm = {
+                pendingPreflightFormat = null
+                when (preflightFmt) {
+                    fr.pilmil.esquisse.export.ExportPreflightFormat.PDF -> actions.onExportSheetPdf()
+                    else -> {
+                        val fmt = preflightFmt.toAtelierFormat() ?: return@ExportPreflightDialog
+                        if (includeProof && (fmt == ExportFormat.PNG || fmt == ExportFormat.ORA)) {
+                            controller.exportWithProvenance(
+                                format = fmt,
+                                withPaper = preflightWithPaper,
+                                embedXmp = if (fmt == ExportFormat.PNG) embedXmp else false,
+                                hardwareAttestation = hardwareAttestation,
+                            )
+                        } else {
+                            controller.export(fmt, withPaper = preflightWithPaper)
+                        }
+                    }
+                }
+            },
+        )
+    }
+
+    if (showComicBoardDialog) {
+        val cfg = controller.comicBoard
+        val (pdfW, pdfH) = fr.pilmil.esquisse.atelier.ComicBoardConfig.pdfPagePoints(
+            controller.physicalPaper,
+            controller.canvasWidthPx,
+            controller.canvasHeightPx,
+        )
+        AlertDialog(
+            onDismissRequest = { showComicBoardDialog = false },
+            shape = RoundedCornerShape(4.dp),
+            tonalElevation = 0.dp,
+            title = { Text(stringResource(R.string.ux_bd_title)) },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                ) {
+                    SwitchRow(
+                        label = stringResource(R.string.ux_bd_enable),
+                        checked = cfg.enabled,
+                        onChange = { controller.comicBoard = cfg.copy(enabled = it) },
+                    )
+                    Text(
+                        text = stringResource(R.string.ux_bd_pdf_dims, pdfW, pdfH),
+                        fontSize = 12.sp,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    )
+                    Text(stringResource(R.string.ux_bd_cols, cfg.cols), fontSize = 12.sp)
+                    Slider(
+                        value = cfg.cols.toFloat(),
+                        onValueChange = { controller.comicBoard = cfg.copy(cols = kotlin.math.round(it).toInt()).normalized() },
+                        valueRange = 1f..fr.pilmil.esquisse.atelier.ComicBoardConfig.MAX_COLS.toFloat(),
+                        steps = fr.pilmil.esquisse.atelier.ComicBoardConfig.MAX_COLS - 2,
+                    )
+                    Text(stringResource(R.string.ux_bd_rows, cfg.rows), fontSize = 12.sp)
+                    Slider(
+                        value = cfg.rows.toFloat(),
+                        onValueChange = { controller.comicBoard = cfg.copy(rows = kotlin.math.round(it).toInt()).normalized() },
+                        valueRange = 1f..fr.pilmil.esquisse.atelier.ComicBoardConfig.MAX_ROWS.toFloat(),
+                        steps = fr.pilmil.esquisse.atelier.ComicBoardConfig.MAX_ROWS - 2,
+                    )
+                    Text(stringResource(R.string.ux_bd_bleed, cfg.bleedMm), fontSize = 12.sp)
+                    Slider(
+                        value = cfg.bleedMm.toFloat(),
+                        onValueChange = { controller.comicBoard = cfg.copy(bleedMm = kotlin.math.round(it).toInt()).normalized() },
+                        valueRange = 0f..fr.pilmil.esquisse.atelier.ComicBoardConfig.MAX_BLEED_MM.toFloat(),
+                    )
+                    Text(stringResource(R.string.ux_bd_gutter, cfg.gutterMm), fontSize = 12.sp)
+                    Slider(
+                        value = cfg.gutterMm.toFloat(),
+                        onValueChange = { controller.comicBoard = cfg.copy(gutterMm = kotlin.math.round(it).toInt()).normalized() },
+                        valueRange = 0f..fr.pilmil.esquisse.atelier.ComicBoardConfig.MAX_GUTTER_MM.toFloat(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        AtelierChip(
+                            label = stringResource(R.string.ux_bd_ltr),
+                            selected = cfg.direction == fr.pilmil.esquisse.atelier.ReadingDirection.LEFT_TO_RIGHT,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            controller.comicBoard = cfg.copy(direction = fr.pilmil.esquisse.atelier.ReadingDirection.LEFT_TO_RIGHT)
+                        }
+                        AtelierChip(
+                            label = stringResource(R.string.ux_bd_rtl),
+                            selected = cfg.direction == fr.pilmil.esquisse.atelier.ReadingDirection.RIGHT_TO_LEFT,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            controller.comicBoard = cfg.copy(direction = fr.pilmil.esquisse.atelier.ReadingDirection.RIGHT_TO_LEFT)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showComicBoardDialog = false }) {
+                    Text(stringResource(R.string.action_close))
+                }
+            },
+        )
+    }
+
+    if (showTemplatesDialog) {
+        val appContext = androidx.compose.ui.platform.LocalContext.current
+        val store = remember(appContext) {
+            fr.pilmil.esquisse.library.SheetTemplateStore(
+                java.io.File(appContext.filesDir, fr.pilmil.esquisse.library.SheetTemplateStore.DIRECTORY),
+            )
+        }
+        var templates by remember { mutableStateOf(store.list()) }
+        AlertDialog(
+            onDismissRequest = { showTemplatesDialog = false },
+            shape = RoundedCornerShape(4.dp),
+            tonalElevation = 0.dp,
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    SheetTemplatesPanel(
+                        templates = templates,
+                        onSave = { name ->
+                            store.save(controller.buildSheetTemplate(name))
+                            templates = store.list()
+                        },
+                        onApply = { showTemplatesDialog = false },
+                        onDelete = { t ->
+                            store.delete(t.id)
+                            templates = store.list()
+                        },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTemplatesDialog = false }) {
+                    Text(stringResource(R.string.action_close))
+                }
+            },
+        )
+    }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -2568,19 +2721,10 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
             modifier = Modifier.widthIn(min = 48.dp, max = 84.dp),
         )
         AtelierChip(stringResource(R.string.export_png), false, modifier = Modifier.weight(1f)) {
-            if (includeProof) {
-                controller.exportWithProvenance(
-                    format = ExportFormat.PNG,
-                    withPaper = true,
-                    embedXmp = embedXmp,
-                    hardwareAttestation = hardwareAttestation,
-                )
-            } else {
-                controller.export(ExportFormat.PNG)
-            }
+            pendingPreflightFormat = fr.pilmil.esquisse.export.ExportPreflightFormat.PNG
         }
         AtelierChip(stringResource(R.string.export_jpg), false, modifier = Modifier.weight(1f)) {
-            controller.export(ExportFormat.JPG)
+            pendingPreflightFormat = fr.pilmil.esquisse.export.ExportPreflightFormat.JPG
         }
     }
     AtelierChip(stringResource(R.string.export_selection_png), false) {
@@ -2626,19 +2770,10 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
             modifier = Modifier.widthIn(min = 48.dp, max = 84.dp),
         )
         AtelierChip(stringResource(R.string.export_ora), false, modifier = Modifier.weight(1f)) {
-            if (includeProof) {
-                controller.exportWithProvenance(
-                    format = ExportFormat.ORA,
-                    withPaper = true,
-                    embedXmp = false,
-                    hardwareAttestation = hardwareAttestation,
-                )
-            } else {
-                controller.export(ExportFormat.ORA)
-            }
+            pendingPreflightFormat = fr.pilmil.esquisse.export.ExportPreflightFormat.ORA
         }
         AtelierChip(stringResource(R.string.export_psd), false, modifier = Modifier.weight(1f)) {
-            controller.export(ExportFormat.PSD)
+            pendingPreflightFormat = fr.pilmil.esquisse.export.ExportPreflightFormat.PSD
         }
     }
 
@@ -2705,13 +2840,23 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
     HorizontalDivider(color = EsquisseColors.StudioBorder)
     FileActionRow(
         icon = Icons.Default.Layers,
+        label = stringResource(R.string.ux_gabarits_title),
+        onClick = { showTemplatesDialog = true },
+    )
+    FileActionRow(
+        icon = Icons.Default.Layers,
+        label = stringResource(R.string.ux_bd_title),
+        onClick = { showComicBoardDialog = true },
+    )
+    FileActionRow(
+        icon = Icons.Default.Layers,
         label = stringResource(R.string.ux_vector_mode_svg),
-        onClick = { controller.export(ExportFormat.SVG) },
+        onClick = { pendingPreflightFormat = fr.pilmil.esquisse.export.ExportPreflightFormat.SVG },
     )
     FileActionRow(
         icon = Icons.Default.PictureAsPdf,
         label = stringResource(R.string.export_pdf_sheet),
-        onClick = actions.onExportSheetPdf,
+        onClick = { pendingPreflightFormat = fr.pilmil.esquisse.export.ExportPreflightFormat.PDF },
     )
     FileActionRow(
         icon = Icons.Default.PictureAsPdf,

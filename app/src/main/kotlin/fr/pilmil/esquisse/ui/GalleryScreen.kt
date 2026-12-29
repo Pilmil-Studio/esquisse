@@ -156,6 +156,9 @@ fun GalleryScreen(
     selectedCarnetId: String,
     thumbVersion: Int,
     pinnedByCarnet: Map<String, Set<String>> = emptyMap(),
+    templates: List<fr.pilmil.esquisse.library.SheetTemplate> = emptyList(),
+    onCreateFromTemplate: (carnetId: String, fr.pilmil.esquisse.library.SheetTemplate) -> Unit = { _, _ -> },
+    onDeleteTemplate: (String) -> Unit = {},
     onThumbnailGenerated: () -> Unit = {},
     onSelectCarnet: (String) -> Unit,
     /** Second appui sur le carnet déjà choisi : rouvrir son feuillet actif (dernier ouvert, repli vers l'original). */
@@ -234,6 +237,7 @@ fun GalleryScreen(
     var showAboutDialog by remember { mutableStateOf(false) }
     var showNewCarnetDialog by remember { mutableStateOf(false) }
     var showCustomFeuilletDialog by remember { mutableStateOf(false) }
+    var showTemplatesDialog by remember { mutableStateOf(false) }
     var carnetToRename by remember { mutableStateOf<CarnetEntry?>(null) }
     var carnetToDelete by remember { mutableStateOf<CarnetEntry?>(null) }
     var feuilletToRename by remember { mutableStateOf<FeuilletEntry?>(null) }
@@ -266,6 +270,14 @@ fun GalleryScreen(
     }
     var pdfCarnet by remember { mutableStateOf<CarnetEntry?>(null) }
     var pdfBusy by remember { mutableStateOf(false) }
+    var batchExportCarnet by remember { mutableStateOf<CarnetEntry?>(null) }
+    var pendingBatchSheets by remember { mutableStateOf<List<FeuilletEntry>>(emptyList()) }
+    var batchBusy by remember { mutableStateOf(false) }
+    var batchProgressText by remember { mutableStateOf<String?>(null) }
+    val batchCancelled = remember { AtomicBoolean(false) }
+    var pendingStorageWarning by remember {
+        mutableStateOf<Triple<fr.pilmil.esquisse.export.StorageCheckResult, List<FeuilletEntry>, fr.pilmil.esquisse.export.BatchExportFormat>?>(null)
+    }
     var reorderOpen by remember { mutableStateOf(false) }
     var sortMenuOpen by remember { mutableStateOf(false) }
     val msgPdfDone = stringResource(R.string.msg_pdf_done)
@@ -279,6 +291,75 @@ fun GalleryScreen(
                 val ok = onExportCarnetPdf(carnet, uri)
                 pdfBusy = false
                 vaultResultDialog = carnet.meta.title to (if (ok) msgPdfDone else msgPdfFailed)
+            }
+        }
+    }
+
+    fun finishBatchExport(title: String, summary: fr.pilmil.esquisse.export.BatchExportSummary) {
+        fr.pilmil.esquisse.export.StoragePreflight.cleanTempFiles(context.cacheDir)
+        batchBusy = false
+        batchProgressText = null
+        batchExportCarnet = null
+        val msg = when {
+            summary.cancelled -> context.getString(R.string.ux_export_lot_cancelled)
+            summary.exportedCount == 0 && summary.failedCount > 0 ->
+                context.getString(R.string.ux_export_lot_unavailable)
+            summary.failedCount > 0 ->
+                context.getString(R.string.ux_export_lot_partial, summary.exportedCount, summary.failedCount)
+            else -> context.getString(R.string.ux_export_lot_done, summary.exportedCount)
+        }
+        vaultResultDialog = title to msg
+    }
+
+    val batchPdfSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val carnet = batchExportCarnet
+        val sheets = pendingBatchSheets
+        pendingBatchSheets = emptyList()
+        if (uri != null && carnet != null && sheets.isNotEmpty()) {
+            batchCancelled.set(false)
+            batchBusy = true
+            scope.launch {
+                val summary = withContext(Dispatchers.IO) {
+                    fr.pilmil.esquisse.export.BatchExporter.exportPdf(
+                        context = context,
+                        uri = uri,
+                        title = carnet.meta.title,
+                        sheets = sheets,
+                        isCancelled = batchCancelled::get,
+                        onProgress = { cur, tot ->
+                            scope.launch {
+                                batchProgressText = context.getString(R.string.ux_export_lot_progress, cur, tot)
+                            }
+                        },
+                    )
+                }
+                finishBatchExport(carnet.meta.title, summary)
+            }
+        }
+    }
+
+    val batchPngTreePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
+        val carnet = batchExportCarnet
+        val sheets = pendingBatchSheets
+        pendingBatchSheets = emptyList()
+        if (treeUri != null && carnet != null && sheets.isNotEmpty()) {
+            batchCancelled.set(false)
+            batchBusy = true
+            scope.launch {
+                val summary = withContext(Dispatchers.IO) {
+                    fr.pilmil.esquisse.export.BatchExporter.exportPngsToTree(
+                        context = context,
+                        treeUri = treeUri,
+                        sheets = sheets,
+                        isCancelled = batchCancelled::get,
+                        onProgress = { cur, tot ->
+                            scope.launch {
+                                batchProgressText = context.getString(R.string.ux_export_lot_progress, cur, tot)
+                            }
+                        },
+                    )
+                }
+                finishBatchExport(carnet.meta.title, summary)
             }
         }
     }
@@ -740,6 +821,32 @@ fun GalleryScreen(
                         fontWeight = FontWeight.Medium,
                     )
                 }
+                if (templates.isNotEmpty() && activeCarnetId.isNotEmpty()) {
+                    TextButton(
+                        onClick = { showTemplatesDialog = true },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.ux_gabarits_title),
+                            color = EsquisseColors.StationeryInk,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+                if (activeCarnet != null && activeCarnet.feuillets.isNotEmpty()) {
+                    TextButton(
+                        onClick = { batchExportCarnet = activeCarnet },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.ux_export_lot_title),
+                            color = EsquisseColors.StationeryInk,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
             }
 
             // Barre de recherche multi-carnets
@@ -1077,6 +1184,98 @@ fun GalleryScreen(
             onConfirm = { title, paperArgb, gridType, w, h, physicalPaper, isVector ->
                 showCustomFeuilletDialog = false
                 onCreateCustomFeuillet(activeCarnetId, title, paperArgb, gridType, w, h, physicalPaper, isVector)
+            },
+        )
+    }
+
+    batchExportCarnet?.let { carnet ->
+        val ordered = remember(carnet) { SheetOrganizer.order(carnet.feuillets, carnet.meta.sheetSort) }
+        fun launchBatchPicker(
+            selectedOrdered: List<FeuilletEntry>,
+            format: fr.pilmil.esquisse.export.BatchExportFormat,
+        ) {
+            pendingBatchSheets = selectedOrdered
+            when (format) {
+                fr.pilmil.esquisse.export.BatchExportFormat.PDF ->
+                    batchPdfSaver.launch("${carnet.meta.title.ifBlank { "carnet" }}_lot.pdf")
+                fr.pilmil.esquisse.export.BatchExportFormat.PNG ->
+                    batchPngTreePicker.launch(null)
+            }
+        }
+        BatchExportDialog(
+            sheets = ordered,
+            busy = batchBusy,
+            progressText = batchProgressText,
+            onExport = { selectedOrdered, format ->
+                val maxW = selectedOrdered.maxOfOrNull { it.meta.widthPx } ?: 2048
+                val maxH = selectedOrdered.maxOfOrNull { it.meta.heightPx } ?: 2048
+                val required = fr.pilmil.esquisse.export.StoragePreflight.estimateExportBytes(
+                    widthPx = maxW,
+                    heightPx = maxH,
+                    pageCount = selectedOrdered.size,
+                )
+                val check = fr.pilmil.esquisse.export.StoragePreflight.evaluate(
+                    availableBytes = fr.pilmil.esquisse.export.StoragePreflight.availableBytesForDir(context.cacheDir),
+                    requiredBytes = required,
+                )
+                if (check.status != fr.pilmil.esquisse.export.StorageCheckStatus.OK) {
+                    pendingStorageWarning = Triple(check, selectedOrdered, format)
+                } else {
+                    launchBatchPicker(selectedOrdered, format)
+                }
+            },
+            onCancelExport = {
+                batchCancelled.set(true)
+                fr.pilmil.esquisse.export.StoragePreflight.cleanTempFiles(context.cacheDir)
+            },
+            onDismiss = { batchExportCarnet = null },
+        )
+        pendingStorageWarning?.let { (check, selectedOrdered, format) ->
+            StorageWarningDialog(
+                check = check,
+                onContinue = {
+                    pendingStorageWarning = null
+                    launchBatchPicker(selectedOrdered, format)
+                },
+                onChooseOtherLocation = {
+                    pendingStorageWarning = null
+                    launchBatchPicker(selectedOrdered, format)
+                },
+                onDismiss = { pendingStorageWarning = null },
+            )
+        }
+    }
+
+    if (showTemplatesDialog && activeCarnetId.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { showTemplatesDialog = false },
+            shape = RoundedCornerShape(4.dp),
+            tonalElevation = 0.dp,
+            containerColor = EsquisseColors.StationeryBg,
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    SheetTemplatesPanel(
+                        templates = templates,
+                        onSave = {},
+                        onApply = { template ->
+                            showTemplatesDialog = false
+                            onCreateFromTemplate(activeCarnetId, template)
+                        },
+                        onDelete = { template -> onDeleteTemplate(template.id) },
+                        limitFor = { template ->
+                            template.limitExceeded(
+                                maxSide = budget.tier.maxCanvasSide,
+                                maxArea = budget.tier.maxCanvasSide.toLong() * budget.tier.maxCanvasSide.toLong(),
+                                maxLayers = budget.tier.maxLayers,
+                            )
+                        },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTemplatesDialog = false }) {
+                    Text(stringResource(R.string.action_close), color = EsquisseColors.StationeryInk)
+                }
             },
         )
     }

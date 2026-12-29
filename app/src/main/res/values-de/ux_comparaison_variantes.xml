@@ -1,0 +1,7 @@
+<resources>
+    <string name="ux_compare_title">Split comparison</string>
+    <string name="ux_compare_action">Split</string>
+    <string name="ux_compare_reset">Reset</string>
+    <string name="ux_compare_left">Left: %1$s</string>
+    <string name="ux_compare_right">Right: %1$s</string>
+</resources>

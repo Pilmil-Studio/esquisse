@@ -2414,6 +2414,56 @@ private fun SketchScreenContent(
                 liquifySettingsState = liquifySettingsState,
                 phoneBarInset = phoneBarInset,
             )
+            val comicBoard = controller.comicBoard
+            if (comicBoard.enabled) {
+                val dpi = fr.pilmil.esquisse.atelier.ComicBoardConfig.dpiFor(
+                    controller.physicalPaper,
+                    controller.canvasWidthPx,
+                )
+                val panels = comicBoard.panels(controller.canvasWidthPx, controller.canvasHeightPx, dpi)
+                val bleedPx = comicBoard.bleedPx(dpi)
+                androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                    val vt = currentViewTransform
+                    val cx = size.width * 0.5f + vt.panX
+                    val cy = size.height * 0.5f + vt.panY
+                    val halfW = controller.canvasWidthPx * 0.5f
+                    val halfH = controller.canvasHeightPx * 0.5f
+                    fun toScreen(px: Float, py: Float): androidx.compose.ui.geometry.Offset {
+                        val dx = (px - halfW) * vt.zoom
+                        val dy = (py - halfH) * vt.zoom
+                        val rad = vt.rotationRad.toDouble()
+                        val cos = kotlin.math.cos(rad).toFloat()
+                        val sin = kotlin.math.sin(rad).toFloat()
+                        return androidx.compose.ui.geometry.Offset(
+                            cx + dx * cos - dy * sin,
+                            cy + dx * sin + dy * cos,
+                        )
+                    }
+                    if (bleedPx > 0f) {
+                        val tl = toScreen(bleedPx, bleedPx)
+                        val br = toScreen(
+                            controller.canvasWidthPx - bleedPx,
+                            controller.canvasHeightPx - bleedPx,
+                        )
+                        drawRect(
+                            color = Color(0x88E53935),
+                            topLeft = tl,
+                            size = androidx.compose.ui.geometry.Size(br.x - tl.x, br.y - tl.y),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5f),
+                        )
+                    }
+                    panels.forEach { panel ->
+                        val tl = toScreen(panel.leftPx, panel.topPx)
+                        val br = toScreen(panel.rightPx, panel.bottomPx)
+                        drawRect(
+                            color = Color(0xAA1976D2),
+                            topLeft = tl,
+                            size = androidx.compose.ui.geometry.Size(br.x - tl.x, br.y - tl.y),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f),
+                        )
+                    }
+                }
+            }
             SketchGradientOverlay(
                 gradientTypeState = gradientTypeState,
                 gradientUseSecondColor = gradientUseSecondColor,

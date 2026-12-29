@@ -107,9 +107,17 @@ fun VariantsPanel(
     var adopting by remember { mutableStateOf<FeuilletEntry?>(null) }
     val byId = remember(tree) { tree.associate { it.entry.meta.id to it.entry } }
     var boardOpen by remember { mutableStateOf(false) }
+    var splitCompareOpen by remember { mutableStateOf(false) }
     val root = tree.firstOrNull()?.entry
     if (boardOpen && root != null && onBoardExport != null) {
         VariantBoardDialog(root, tree.map { it.entry }, onBoardExport) { boardOpen = false }
+    }
+    if (splitCompareOpen && tree.size > 1) {
+        VariantCompareDialog(
+            variants = tree.map { it.entry },
+            initialLeftId = currentId,
+            onDismiss = { splitCompareOpen = false },
+        )
     }
 
 
@@ -130,6 +138,9 @@ fun VariantsPanel(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f).padding(start = 8.dp).semantics { heading() },
                 )
+                if (tree.size > 1) {
+                    AtelierChip(stringResource(R.string.ux_compare_action), splitCompareOpen, onClick = { splitCompareOpen = true })
+                }
                 if (onBoardExport != null && tree.size > 1) {
                     AtelierChip(stringResource(R.string.variant_board), boardOpen, onClick = { boardOpen = true })
                 }

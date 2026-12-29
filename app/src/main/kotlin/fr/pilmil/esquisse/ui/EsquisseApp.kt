@@ -93,6 +93,12 @@ fun EsquisseApp(
 
     var carnets by remember { mutableStateOf<List<CarnetEntry>>(emptyList()) }
     var pinnedByCarnet by remember { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
+    val templateStore = remember(context) {
+        fr.pilmil.esquisse.library.SheetTemplateStore(
+            java.io.File(context.filesDir, fr.pilmil.esquisse.library.SheetTemplateStore.DIRECTORY),
+        )
+    }
+    var templates by remember { mutableStateOf<List<fr.pilmil.esquisse.library.SheetTemplate>>(emptyList()) }
     var thumbVersion by remember { mutableIntStateOf(0) }
     var trash by remember { mutableStateOf<List<TrashEntry>>(emptyList()) }
     var onboardingState by remember { mutableStateOf(OnboardingState(step = OnboardingStep.COMPLETED)) }
@@ -114,6 +120,7 @@ fun EsquisseApp(
         carnets = loadedCarnets
         pinnedByCarnet = loadedPins
         trash = withContext(Dispatchers.IO) { repository.listTrash() }
+        templates = withContext(Dispatchers.IO) { templateStore.list() }
     }
 
     fun trashAction(action: () -> Boolean) {
@@ -364,6 +371,27 @@ fun EsquisseApp(
                 carnets = carnets,
                 selectedCarnetId = activeCarnetId,
                 pinnedByCarnet = pinnedByCarnet,
+                templates = templates,
+                onCreateFromTemplate = { carnetId, template ->
+                    scope.launch {
+                        val sheet = withContext(Dispatchers.IO) {
+                            val existingCount = repository.listFeuillets(carnetId).size
+                            repository.createFeuilletFromTemplate(
+                                carnetId = carnetId,
+                                template = template,
+                                title = context.getString(R.string.feuillet_default_title, existingCount + 1),
+                            )
+                        }
+                        reloadLibrary()
+                        if (sheet != null) openFeuillet(sheet)
+                    }
+                },
+                onDeleteTemplate = { templateId ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) { templateStore.delete(templateId) }
+                        templates = withContext(Dispatchers.IO) { templateStore.list() }
+                    }
+                },
                 thumbVersion = thumbVersion,
                 onThumbnailGenerated = { thumbVersion++ },
                 onSelectCarnet = { id -> activeCarnetId = id },

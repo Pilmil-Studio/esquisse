@@ -1,0 +1,11 @@
+<resources>
+    <string name="ux_bd_title">Guides de planche BD</string>
+    <string name="ux_bd_enable">Afficher les cases</string>
+    <string name="ux_bd_cols">Colonnes : %1$d</string>
+    <string name="ux_bd_rows">Lignes : %1$d</string>
+    <string name="ux_bd_bleed">Fond perdu : %1$d mm</string>
+    <string name="ux_bd_gutter">Gouttière : %1$d mm</string>
+    <string name="ux_bd_ltr">Gauche à droite</string>
+    <string name="ux_bd_rtl">Droite à gauche (manga)</string>
+    <string name="ux_bd_pdf_dims">PDF : %1$d × %2$d pt</string>
+</resources>

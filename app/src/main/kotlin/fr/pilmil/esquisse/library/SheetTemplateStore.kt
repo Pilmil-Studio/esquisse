@@ -175,6 +175,7 @@ class SheetTemplateStore(private val dir: File) {
     companion object {
         const val DIRECTORY = "sheet-templates"
         const val MAX_NAME_LENGTH = 40
+        private const val PENDING_LAYERS_FILE = "template_layers.json"
 
         private const val FORMAT_VERSION = 1
         private const val SUFFIX = ".json"
@@ -184,5 +185,51 @@ class SheetTemplateStore(private val dir: File) {
         private val ID_PATTERN = Regex("[A-Za-z0-9_-]{1,64}")
 
         fun cleanName(name: String): String = name.trim().take(MAX_NAME_LENGTH).trim()
+
+        /** Enregistre les calques d'un gabarit dans le dossier du feuillet pour application à la première ouverture. */
+        fun writePendingLayers(feuilletDir: File, layers: List<SheetTemplateLayer>) {
+            if (layers.isEmpty()) return
+            val payload = mapOf(
+                "layers" to layers.map {
+                    mapOf(
+                        "name" to it.name,
+                        "opacity" to it.opacity.toDouble(),
+                        "blendMode" to it.blendMode,
+                        "visible" to it.visible,
+                    )
+                },
+            )
+            try {
+                File(feuilletDir, PENDING_LAYERS_FILE).writeText(SimpleJson.formatObject(payload), Charsets.UTF_8)
+            } catch (_: IOException) {
+                // Ignorer si l'écriture échoue : le feuillet restera utilisable avec un calque par défaut.
+            }
+        }
+
+        /** Lit puis supprime les calques en attente d'un feuillet créé depuis un gabarit. */
+        fun readAndClearPendingLayers(feuilletDir: File): List<SheetTemplateLayer>? {
+            val file = File(feuilletDir, PENDING_LAYERS_FILE)
+            if (!file.isFile) return null
+            val raw = try {
+                file.readText(Charsets.UTF_8)
+            } catch (_: IOException) {
+                null
+            } finally {
+                file.delete()
+            }
+            val map = raw?.let(SimpleJson::parseObjectOrNull) ?: return null
+            val items = map["layers"] as? List<*> ?: return null
+            return items.mapNotNull { item ->
+                val m = item as? Map<*, *> ?: return@mapNotNull null
+                val name = m["name"] as? String ?: return@mapNotNull null
+                val opacity = (m["opacity"] as? Number)?.toFloat()?.takeIf { it.isFinite() } ?: return@mapNotNull null
+                SheetTemplateLayer(
+                    name = name,
+                    opacity = opacity.coerceIn(0f, 1f),
+                    blendMode = (m["blendMode"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0,
+                    visible = m["visible"] as? Boolean ?: true,
+                )
+            }.takeIf { it.isNotEmpty() }
+        }
     }
 }
