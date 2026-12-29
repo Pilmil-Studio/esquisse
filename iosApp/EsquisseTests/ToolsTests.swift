@@ -261,6 +261,8 @@ final class ToolsTests: XCTestCase {
             XCTAssertEqual(es_doc_checkpoint(engine), 0)
         }
         let container = try CarnetVault.export(carnetDir: carnet, passphrase: "assez longue", iterations: 1_000)
+        // Original retiré : un identifiant encore présent serait réattribué.
+        try FileManager.default.removeItem(at: carnet)
         let id = try CarnetVault.restore(container, passphrase: "assez longue", into: root, suffix: "r")
         let restored = root.appendingPathComponent(id).appendingPathComponent("feuillet-texte")
         XCTAssertFalse(FileManager.default.fileExists(atPath: restored.appendingPathComponent("fonts/sans.ttf").path))

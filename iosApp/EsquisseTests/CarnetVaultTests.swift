@@ -48,6 +48,8 @@ final class CarnetVaultTests: XCTestCase {
         XCTAssertThrowsError(try CarnetVault.restore(Data("rien".utf8), passphrase: "assez longue", into: root, suffix: "r")) {
             XCTAssertEqual($0 as? CarnetVaultError, .corrupted)
         }
+        // Original retiré : un identifiant encore présent serait réattribué.
+        try FileManager.default.removeItem(at: source)
         let id = try CarnetVault.restore(container, passphrase: "assez longue", into: root, suffix: "r")
         let restored = root.appendingPathComponent(id).appendingPathComponent("feuillet-a")
         XCTAssertEqual(try Data(contentsOf: restored.appendingPathComponent("assets/imports/1.png")), Data("image".utf8))
