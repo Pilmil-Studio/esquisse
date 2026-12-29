@@ -464,6 +464,7 @@ bool isCompletedStepRecord(RecordType t, bool& inStroke) noexcept {
     case RecordType::PATTERN:
     case RecordType::TRANSFORM_MESH:
     case RecordType::TEXT:
+    case RecordType::TEXT_LAYER:
     case RecordType::LIQUIFY:   // même liste que HistoryPreview::completesStep
     case RecordType::VECTOR_OP:
         inStroke = false;
@@ -3681,7 +3682,8 @@ int Engine::historyFork(int step, const char* destDir) {
                    prefix[i].type == RecordType::ADJUST_COLOR ||
                    prefix[i].type == RecordType::GRADIENT ||
                    prefix[i].type == RecordType::PATTERN ||
-                   prefix[i].type == RecordType::TRANSFORM_MESH) {
+                   prefix[i].type == RecordType::TRANSFORM_MESH ||
+                   prefix[i].type == RecordType::TEXT_LAYER) {
             inStroke = false;
         }
     }
@@ -3728,6 +3730,19 @@ int Engine::historyFork(int step, const char* destDir) {
                     !copyFileBinary(detail::joinPath(docDir_, asset), detail::joinPath(destDir, asset))) {
                     return ES_ERR_IO;
                 }
+            }
+        }
+        // Le rejeu redessine les calques de texte depuis leur police : la variante emporte les siennes.
+        if (rec.type == RecordType::TEXT_LAYER) {
+            TextLayerRecord text{};
+            if (!decodeTextLayer(rec.payload, text)) return ES_ERR_CORRUPTED;
+            const std::string font = "fonts/" + text.fontId;
+            struct stat fontInfo {};
+            // Identifiant non sûr ou police absente : rien à copier, le calque reste vide comme dans le parent.
+            if (isSafeFontId(text.fontId) && ::stat(detail::joinPath(docDir_, font).c_str(), &fontInfo) == 0 &&
+                (!ensureDirRecursiveLocal(detail::joinPath(destDir, "fonts")) ||
+                 !copyFileBinary(detail::joinPath(docDir_, font), detail::joinPath(destDir, font)))) {
+                return ES_ERR_IO;
             }
         }
         if (rec.type != RecordType::IMPORT) {
