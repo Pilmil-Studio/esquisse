@@ -2896,7 +2896,7 @@ private fun AtelierChipContent(
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val chipShape = RoundedCornerShape(4.dp)
+    val chipShape = RoundedCornerShape(corner.coerceAtMost(4.dp))
     Row(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
