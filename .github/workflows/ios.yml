@@ -145,6 +145,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Compiler pour appareil (sans signature)
+        run: |
+          ./gradlew --no-daemon :shared:linkDebugFrameworkIosArm64
+          xcodebuild build \
+            -project iosApp/Esquisse.xcodeproj -scheme Esquisse -configuration Debug \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/ios/derived-device \
+            CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO
+
       - name: XCFramework
         uses: actions/upload-artifact@v4
         with:
