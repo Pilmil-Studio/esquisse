@@ -33,6 +33,15 @@ typedef struct {
     int pigment;
 } EsqStroke;
 
+// Ce que l'affichage et le mode final doivent savoir en plus pour montrer le trait en cours comme il sera fusionné.
+typedef struct {
+    simd_float2 cloneOffset;
+    int useClone;
+    int useWetCol;          // couleur par pixel (gigue)
+    int tileableMode;
+    int pad_;
+} EsqLive;
+
 typedef struct {
     EsqStroke stroke;
     simd_int2 origin;       // coin de la zone dans la toile (pixels)

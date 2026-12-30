@@ -299,12 +299,11 @@ static float3 pigmentMix(float3 dst, float da, float3 color, float t) {
     return pow(rLin, float3(1.0f / 2.2f));
 }
 
-static float4 applyWetToActive(float4 act, float w, constant EsqStroke& s) {
+static float4 applyWetToActive(float4 act, float w, constant EsqStroke& s, float3 color) {
     float wa = clamp(w * s.opacity, 0.0f, 1.0f);
     if (wa <= 0.0f) {
         return act;
     }
-    float3 color = s.color.rgb;
     if (s.erase != 0) {
         if (s.alphaLock != 0) {
             return act;
@@ -359,6 +358,33 @@ static float4 sampleCloneTex(texture2d<float, access::read> cloneTex, int hasClo
         return float4(0.0f);
     }
     return cloneTex.read(uint2(sp));
+}
+
+// Trait en cours au pixel de toile p : même choix de source que la fusion (esq_commit_wet, esq_commit_pigment).
+static float4 applyStrokeToActive(float4 act, float w, uint2 p, int2 canvasSize,
+                                  constant EsqStroke& s, constant EsqLive& live,
+                                  texture2d<float, access::read> wetCol,
+                                  texture2d<float, access::read> cloneTex) {
+    if (live.useClone != 0) {
+        float a = clamp(w * s.opacity, 0.0f, 1.0f);
+        if (a <= 0.0f) {
+            return act;
+        }
+        float4 sr = a * sampleCloneTex(cloneTex, 1, canvasSize, live.tileableMode,
+                                       float2(p) + 0.5f + live.cloneOffset);
+        if (s.alphaLock != 0) {
+            return (act.a <= 0.0f) ? act : float4(sr.rgb * act.a + act.rgb * (1.0f - sr.a), act.a);
+        }
+        return sr + act * (1.0f - sr.a);
+    }
+    float3 color = s.color.rgb;
+    if (live.useWetCol != 0) {
+        float4 wc = wetCol.read(p);
+        if (wc.a > 1e-6f) {
+            color = clamp(wc.rgb / wc.a, 0.0f, 1.0f);
+        }
+    }
+    return applyWetToActive(act, w, s, color);
 }
 
 // Fusion normale, gomme et clonage : mêmes résultats que le rendu CPU de référence.
@@ -652,7 +678,10 @@ kernel void esq_final_begin(texture2d<float, access::read> below [[texture(0)]],
                             texture2d<float, access::read> clipBase [[texture(4)]],
                             texture2d<float, access::write> dstOut [[texture(5)]],
                             texture2d<float, access::read> maskedLayer [[texture(6)]],
+                            texture2d<float, access::read> wetCol [[texture(7)]],
+                            texture2d<float, access::read> cloneTex [[texture(8)]],
                             constant EsqFinalUniforms& u [[buffer(0)]],
+                            constant EsqLive& live [[buffer(1)]],
                             uint2 gid [[thread_position_in_grid]]) {
     if (int(gid.x) >= u.size.x || int(gid.y) >= u.size.y) {
         return;
@@ -667,7 +696,9 @@ kernel void esq_final_begin(texture2d<float, access::read> below [[texture(0)]],
         return;
     }
     float4 col = (u.stage == 2) ? float4(0.0f) : below.read(p);
-    float4 act = applyWetToActive(active.read(p), wetAt(wet, sel, u.hasSel, p), u.stroke);
+    float4 act = applyStrokeToActive(active.read(p), wetAt(wet, sel, u.hasSel, p), p,
+                                     int2(active.get_width(), active.get_height()), u.stroke, live,
+                                     wetCol, cloneTex);
     if (u.maskTarget != 0) {
         act = maskedLayer.read(p) * act.r;
     }
@@ -867,7 +898,10 @@ fragment float4 esq_present_canvas_fs(CanvasVarying in [[stage_in]],
                                       texture2d<float, access::read> lift [[texture(6)]],
                                       texture2d<float> sel [[texture(7)]],
                                       texture2d<float, access::read> veil [[texture(8)]],
-                                      texture2d<float> maskedLayer [[texture(9)]]) {
+                                      texture2d<float> maskedLayer [[texture(9)]],
+                                      texture2d<float, access::read> wetCol [[texture(10)]],
+                                      texture2d<float, access::read> cloneTex [[texture(11)]],
+                                      constant EsqLive& live [[buffer(1)]]) {
     float2 canvasPos = in.uv * u.canvasSize;
     float3 col = u.paperColor.rgb;
     if (u.paperGrain > 0.0f) {
@@ -892,7 +926,10 @@ fragment float4 esq_present_canvas_fs(CanvasVarying in [[stage_in]],
         if (u.hasSel != 0) {
             w *= sel.sample(kSelSampler, in.uv).r;
         }
-        float4 act = applyWetToActive(active.sample(canvasSampler, in.uv), w, u.stroke);
+        int2 canvasSize = int2(u.canvasSize);
+        uint2 p = uint2(clamp(int2(floor(canvasPos)), int2(0), canvasSize - 1));
+        float4 act = applyStrokeToActive(active.sample(canvasSampler, in.uv), w, p, canvasSize, u.stroke, live,
+                                         wetCol, cloneTex);
         if (u.maskTarget != 0) {
             act = maskedLayer.sample(canvasSampler, in.uv) * act.r;
         }
