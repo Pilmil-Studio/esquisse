@@ -1,9 +1,14 @@
 package fr.pilmil.esquisse.ui
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicInteger
 
 class VariantSideBySideModelTest {
     @Test
@@ -30,5 +35,52 @@ class VariantSideBySideModelTest {
         assertTrue(VariantSideBySideModel.crossedCenter(0.55f, 0.50f))
         assertFalse(VariantSideBySideModel.crossedCenter(0.20f, 0.40f))
         assertFalse(VariantSideBySideModel.crossedCenter(0.60f, 0.80f))
+    }
+
+    @Test
+    fun previewLoaderNeverCallsClosedRendererForCurrentSheet() = runBlocking {
+        val loader = VariantPreviewLoader<String>()
+        var currentCalls = 0
+        var closedCalls = 0
+        val result = loader.load(
+            entryId = "open-sheet",
+            currentId = "open-sheet",
+            renderCurrent = {
+                currentCalls++
+                "active"
+            },
+            renderClosed = {
+                closedCalls++
+                "headless"
+            },
+        )
+        assertEquals("active", result)
+        assertEquals(1, currentCalls)
+        assertEquals(0, closedCalls)
+    }
+
+    @Test
+    fun previewLoaderSerializesConcurrentClosedSheetRenders() = runBlocking {
+        val loader = VariantPreviewLoader<String>()
+        val active = AtomicInteger(0)
+        val maxActive = AtomicInteger(0)
+        val results = listOf("a", "b").map { id ->
+            async {
+                loader.load(
+                    entryId = id,
+                    currentId = "open-sheet",
+                    renderCurrent = { "active" },
+                    renderClosed = {
+                        val now = active.incrementAndGet()
+                        maxActive.accumulateAndGet(now, Math::max)
+                        delay(40)
+                        active.decrementAndGet()
+                        id
+                    },
+                )
+            }
+        }.awaitAll()
+        assertEquals(listOf("a", "b"), results)
+        assertEquals(1, maxActive.get())
     }
 }

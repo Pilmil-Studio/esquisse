@@ -30,17 +30,22 @@ class VariantLayerTransferTest {
     fun formatsAndCapsTransferredLayerName() {
         assertEquals(
             "Encrage (V2)",
-            VariantLayerTransfer.formatTransferredLayerName(LinkableLayer(2, 2, "Encrage"), "V2"),
+            VariantLayerTransfer.formatTransferredLayerName(LinkableLayer(2, 2, "Encrage"), "V2", "Layer 2"),
         )
         assertEquals(
-            "Calque 3 (Orig)",
-            VariantLayerTransfer.formatTransferredLayerName(LinkableLayer(3, 3, "   "), "Orig"),
+            "Ebene 3 (Orig)",
+            VariantLayerTransfer.formatTransferredLayerName(LinkableLayer(3, 3, "   "), "Orig", "Ebene 3"),
         )
         val longName = VariantLayerTransfer.formatTransferredLayerName(
             LinkableLayer(4, 1, "A".repeat(80)),
             "Branche",
+            "Layer 1",
         )
         assertEquals(VariantLayerTransfer.MAX_LAYER_NAME_LEN, longName.length)
+        val emojiBoundary = "A".repeat(59) + "\uD83C\uDFA8"
+        val safe = VariantLayerTransfer.truncateCodeUnitsSafely(emojiBoundary, 60)
+        assertEquals(59, safe.length)
+        assertFalse(Character.isHighSurrogate(safe.last()))
     }
 
     @Test

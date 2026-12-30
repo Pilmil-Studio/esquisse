@@ -2,8 +2,7 @@
 <resources>
     <string name="hardware_cache">Кеш історії</string>
     <string name="hardware_cache_value">%1$d МіБ</string>
-    <string name="hardware_refresh">Цільова частота</string>
-    <string name="hardware_refresh_value">%1$d Гц</string>
+
 
     <string name="settings_section_stylus_palm">Стилус і долоня</string>
     <string name="settings_section_gestures_aids">Жести і помічники</string>
@@ -60,4 +59,6 @@
     <string name="export_audit_blend_add_ora">Режим Додавання (svg:plus) різниться у переглядачах (%1$d)</string>
     <string name="export_audit_blend_add_psd">Режим Додавання переведено у Лінійне освітлення (%1$d)</string>
     <string name="export_audit_blend_fallback">Непідтримувані режими переведено у Звичайний (%1$d)</string>
+    <string name="variants_zoom_out">Зменш. −</string>
+    <string name="variants_zoom_in">Збільш. +</string>
 </resources>

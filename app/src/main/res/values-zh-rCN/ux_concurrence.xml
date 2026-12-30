@@ -2,8 +2,7 @@
 <resources>
     <string name="hardware_cache">历史缓存</string>
     <string name="hardware_cache_value">%1$d MiB</string>
-    <string name="hardware_refresh">目标刷新率</string>
-    <string name="hardware_refresh_value">%1$d Hz</string>
+
 
     <string name="settings_section_stylus_palm">手写笔与手掌</string>
     <string name="settings_section_gestures_aids">手势与辅助</string>
@@ -60,4 +59,6 @@
     <string name="export_audit_blend_add_ora">叠加相加 (svg:plus) 在不同查看器中有差异 (%1$d)</string>
     <string name="export_audit_blend_add_psd">相加模式将映射为线性减淡 (%1$d)</string>
     <string name="export_audit_blend_fallback">非原生模式将映射为正常 (%1$d)</string>
+    <string name="variants_zoom_out">缩小 −</string>
+    <string name="variants_zoom_in">放大 +</string>
 </resources>

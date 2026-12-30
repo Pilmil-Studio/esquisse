@@ -374,5 +374,32 @@ TEST(BrutalReopenRegressionTest, VariantLayerTransferUndoRedoAndBrutalReopen) {
     }
 }
 
+TEST(BrutalReopenRegressionTest, StructuralRedoAfterCheckpointPreservesUndoHistory) {
+    auto runSequence = [](bool checkpointBeforeRedo) -> int {
+        FxDoc d(kW, kH, kBudget);
+        EXPECT_EQ(d.stroke(ES_BRUSH_PEN, 0xFF141413u, 20.0f, 120.0f, 40.0f, 8.0f, 1u, 100.0, 0.9f, nullptr, 1.0f, nullptr), ES_OK);
+        EXPECT_EQ(d.stroke(ES_BRUSH_PEN, 0xFF141413u, 20.0f, 120.0f, 90.0f, 8.0f, 2u, 200.0, 0.9f, nullptr, 1.0f, nullptr), ES_OK);
+
+        const int dupId = es_layer_duplicate(d.e(), 1);
+        EXPECT_GT(dupId, 0);
+        EXPECT_EQ(es_undo(d.e()), 1);
+        if (checkpointBeforeRedo) {
+            EXPECT_EQ(es_doc_checkpoint(d.e()), ES_OK);
+        }
+        EXPECT_EQ(es_redo(d.e()), 1);
+
+        int undoCount = 0;
+        while (es_undo(d.e()) == 1) {
+            ++undoCount;
+        }
+        return undoCount;
+    };
+
+    const int withoutCheckpoint = runSequence(false);
+    const int withCheckpoint = runSequence(true);
+    EXPECT_EQ(withoutCheckpoint, 3);
+    EXPECT_EQ(withCheckpoint, withoutCheckpoint);
+}
+
 } // namespace
 } // namespace esquisse::test

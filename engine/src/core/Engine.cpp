@@ -1727,6 +1727,12 @@ std::size_t Engine::evictGpuHistory(bool all, std::size_t maxTiles) {
     return requested;
 }
 
+bool Engine::isUndoEntryPersistableInState(const UndoEntry& e) noexcept {
+    // state.bin ne sait pas porter les changements structurels de calques, le texte, les réglages ni le vectoriel.
+    return e.canvasVectorMetas.empty() && (e.layerChange == LayerChange::None || e.layerChange == LayerChange::Mask) &&
+           !(e.layerChange == LayerChange::None && e.layerState.id != 0);
+}
+
 int Engine::tryGpuUndoRedo(bool isUndo) {
     if (!gpuHistoryUsable() || !pendingUndoEntries_.empty()) {
         return -1;
@@ -1737,7 +1743,7 @@ int Engine::tryGpuUndoRedo(bool isUndo) {
         return -1;
     }
     const UndoEntry& top = srcStack.back();
-    if (!isUndo && top.persistedBeforeCheckpoint) {
+    if (!isUndo && top.persistedBeforeCheckpoint && isUndoEntryPersistableInState(top)) {
         return -1;
     }
     if (top.layerChange != LayerChange::None || top.layerState.id != 0 || top.tiles.empty()) {
@@ -4990,7 +4996,8 @@ int Engine::redo() {
     if (redoStack_.empty()) {
         return 0;
     }
-    const bool needsCheckpoint = redoStack_.back().persistedBeforeCheckpoint;
+    const bool needsCheckpoint =
+        redoStack_.back().persistedBeforeCheckpoint && isUndoEntryPersistableInState(redoStack_.back());
 
     std::uint64_t seq = 0;
     const int jrc = appendJournal(RecordType::REDO, encodeEmptyRecordPayload(), &seq);
@@ -5003,11 +5010,15 @@ int Engine::redo() {
         return rc;
     }
     lastCompletedSeq_ = seq;
-    // state.bin ne persiste pas redoStack_ : sans point de reprise immédiat, un arrêt brutal rejouerait REDO à vide.
+    if (rc == 1 && !undoStack_.empty()) {
+        undoStack_.back().persistedBeforeCheckpoint = false;
+    }
+    // Pour les étapes de pixels/masque représentables dans state.bin, un point de reprise immédiat évite qu'un arrêt
+    // brutal ne rejoue REDO à vide. Les étapes structurelles (calques, texte, réglage, vectoriel) ne le déclenchent
+    // pas : sinon runCheckpointInternal() tronquerait l'historique d'annulation (suivi à part).
     if (rc == 1 && needsCheckpoint) {
-        const int ckRc = runCheckpointInternal();
-        if (ckRc != ES_OK) {
-            return ckRc;
+        if (runCheckpointInternal() != ES_OK) {
+            checkpointDue_ = true;
         }
     }
     return rc;
@@ -5696,12 +5707,7 @@ int Engine::runCheckpointInternal() {
     // state.bin ne sait pas porter un changement de calque : l'historique jusqu'à la dernière étape « vers un nouveau
     // calque » est abandonné (en mémoire aussi, pour que le direct et la reprise annulent la même chose).
     for (std::size_t i = undoStack_.size(); i > 0; --i) {
-        const UndoEntry& e = undoStack_[i - 1];
-        const LayerChange change = e.layerChange;
-        // Les étapes de texte et de réglage (layerState sans changement) ne sont pas non plus portées par state.bin,
-        // ni la géométrie d'avant d'une opération de toile sur un calque vectoriel.
-        if (!e.canvasVectorMetas.empty() || (change != LayerChange::None && change != LayerChange::Mask) ||
-            (change == LayerChange::None && e.layerState.id != 0)) {
+        if (!isUndoEntryPersistableInState(undoStack_[i - 1])) {
             undoStack_.erase(undoStack_.begin(), undoStack_.begin() + static_cast<std::ptrdiff_t>(i));
             break;
         }

@@ -66,6 +66,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import fr.pilmil.esquisse.ui.VariantPreviewLoader
+import fr.pilmil.esquisse.ui.VariantSideBySideModel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -639,6 +641,63 @@ class AtelierController(
         }
     }
 
+    private val variantPreviewLoader = VariantPreviewLoader<Bitmap>()
+
+    /**
+     * Rend l'aperçu d'une variante sans jamais ouvrir un second moteur sur le feuillet courant :
+     * - feuillet ouvert : export depuis le moteur actif (`callOnEngine` + `exportBand`) ;
+     * - autre feuillet : `HeadlessSheetBands` sérialisé sous `Mutex`.
+     */
+    suspend fun renderVariantPreview(
+        entry: FeuilletEntry,
+        maxSide: Int = VariantSideBySideModel.MAX_PREVIEW_SIDE,
+    ): Bitmap? = variantPreviewLoader.load(
+        entryId = entry.meta.id,
+        currentId = feuillet.meta.id,
+        renderCurrent = {
+            withContext(Dispatchers.Default) {
+                val (outW, outH) = VariantSideBySideModel.previewSize(
+                    view.canvasWidthPx,
+                    view.canvasHeightPx,
+                    maxSide,
+                )
+                if (outW <= 0 || outH <= 0) return@withContext null
+                val scale = outW.toFloat() / view.canvasWidthPx.toFloat()
+                val raw = ByteArray(outW * outH * 4)
+                val rc = callOnEngine { e -> e.exportBand(scale, 0, outH, raw) }
+                if (rc == null || rc < 0) return@withContext null
+                bitmapFromRawRgba(raw, outW, outH)
+            }
+        },
+        renderClosed = {
+            withContext(Dispatchers.IO) {
+                val bands = HeadlessSheetBands(entry)
+                try {
+                    val (outW, outH) = VariantSideBySideModel.previewSize(bands.width, bands.height, maxSide)
+                    if (outW <= 0 || outH <= 0) return@withContext null
+                    val scale = outW.toFloat() / bands.width.toFloat()
+                    val raw = ByteArray(outW * outH * 4)
+                    bands.readBand(scale, 0, outH, raw)
+                    bitmapFromRawRgba(raw, outW, outH)
+                } catch (_: Exception) {
+                    null
+                } catch (_: OutOfMemoryError) {
+                    null
+                } finally {
+                    bands.close()
+                }
+            }
+        },
+    )
+
+    private fun bitmapFromRawRgba(raw: ByteArray, width: Int, height: Int): Bitmap? = try {
+        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+            copyPixelsFromBuffer(ByteBuffer.wrap(raw))
+        }
+    } catch (_: OutOfMemoryError) {
+        null
+    }
+
     /**
      * Transfère une copie autonome d'un calque depuis une autre variante vers le feuillet ouvert,
      * sans checkpoint forcé afin que l'opération reste immédiatement annulable et rétablissable.
@@ -654,7 +713,11 @@ class AtelierController(
             return
         }
         val activeId = activeLayerId
-        val targetName = VariantLayerTransfer.formatTransferredLayerName(layer, branchName)
+        val targetName = VariantLayerTransfer.formatTransferredLayerName(
+            layer = layer,
+            sourceLabel = branchName,
+            defaultLayerName = context.getString(R.string.layer_default_name, layer.rank),
+        )
         view.runOnEngine(redraw = true) { e ->
             applyLimits(e)
             val index = LayerListModel.insertionAbove(e.nodes(), activeId).rootIndex

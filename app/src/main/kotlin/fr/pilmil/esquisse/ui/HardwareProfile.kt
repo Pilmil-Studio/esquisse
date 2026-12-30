@@ -25,7 +25,6 @@ import fr.pilmil.esquisse.engine.DeviceClassifier
 import fr.pilmil.esquisse.engine.DeviceProfile
 import fr.pilmil.esquisse.engine.MemoryBudget
 import fr.pilmil.esquisse.engine.MemoryBudgetResult
-import kotlin.math.roundToInt
 
 /** Valeurs montrées par le bloc « Profil matériel » ; [deviceClass] vaut null tant que le classement n'est pas fini. */
 internal data class HardwareSummary(
@@ -37,7 +36,6 @@ internal data class HardwareSummary(
     val maxLayers: Int,
     val budgetMib: Int,
     val cacheBudgetMib: Int = 8,
-    val maxDrawingHz: Int = 60,
 ) {
     companion object {
         fun of(deviceClass: DeviceClass?, capacity: CapacityProfile, budget: MemoryBudgetResult): HardwareSummary {
@@ -51,7 +49,6 @@ internal data class HardwareSummary(
                 maxLayers = capacity.maxLayers,
                 budgetMib = (budget.totalCeilingBytes / MemoryBudget.MIB).toInt(),
                 cacheBudgetMib = (perf.undoRamBytes / MemoryBudget.MIB).toInt(),
-                maxDrawingHz = perf.maxDrawingHz.roundToInt(),
             )
         }
     }
@@ -119,12 +116,6 @@ internal fun HardwareProfileBlock(
         HardwareRow(
             stringResource(R.string.hardware_memory),
             stringResource(R.string.hardware_memory_value, summary.budgetMib),
-            labelColor,
-            valueColor,
-        )
-        HardwareRow(
-            stringResource(R.string.hardware_refresh),
-            stringResource(R.string.hardware_refresh_value, summary.maxDrawingHz),
             labelColor,
             valueColor,
         )

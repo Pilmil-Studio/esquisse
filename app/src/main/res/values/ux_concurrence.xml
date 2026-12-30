@@ -2,8 +2,7 @@
 <resources>
     <string name="hardware_cache">History cache</string>
     <string name="hardware_cache_value">%1$d MiB</string>
-    <string name="hardware_refresh">Target refresh</string>
-    <string name="hardware_refresh_value">%1$d Hz</string>
+
 
     <string name="settings_section_stylus_palm">Stylus &amp; palm</string>
     <string name="settings_section_gestures_aids">Gestures &amp; aids</string>
@@ -60,4 +59,6 @@
     <string name="export_audit_blend_add_ora">Add mode (svg:plus) varies by viewer (%1$d)</string>
     <string name="export_audit_blend_add_psd">Add mode mapped to Linear Dodge (%1$d)</string>
     <string name="export_audit_blend_fallback">Non-native modes mapped to Normal (%1$d)</string>
+    <string name="variants_zoom_out">Zoom −</string>
+    <string name="variants_zoom_in">Zoom +</string>
 </resources>

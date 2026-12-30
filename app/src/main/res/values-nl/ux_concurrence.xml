@@ -2,8 +2,7 @@
 <resources>
     <string name="hardware_cache">Geschiedeniscache</string>
     <string name="hardware_cache_value">%1$d MiB</string>
-    <string name="hardware_refresh">Doelsnelheid</string>
-    <string name="hardware_refresh_value">%1$d Hz</string>
+
 
     <string name="settings_section_stylus_palm">Stylus &amp; handpalm</string>
     <string name="settings_section_gestures_aids">Gebaren &amp; hulpen</string>
@@ -60,4 +59,6 @@
     <string name="export_audit_blend_add_ora">Modus Toevoegen (svg:plus) verschilt per viewer (%1$d)</string>
     <string name="export_audit_blend_add_psd">Modus Toevoegen omgezet naar Lineair tegenhouden (%1$d)</string>
     <string name="export_audit_blend_fallback">Niet-ondersteunde modi omgezet naar Normaal (%1$d)</string>
+    <string name="variants_zoom_out">Zoom −</string>
+    <string name="variants_zoom_in">Zoom +</string>
 </resources>

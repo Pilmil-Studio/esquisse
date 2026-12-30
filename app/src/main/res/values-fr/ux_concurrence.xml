@@ -2,8 +2,7 @@
 <resources>
     <string name="hardware_cache">Cache d\'historique</string>
     <string name="hardware_cache_value">%1$d Mio</string>
-    <string name="hardware_refresh">Cadence cible</string>
-    <string name="hardware_refresh_value">%1$d Hz</string>
+
 
     <string name="settings_section_stylus_palm">Stylet &amp; paume</string>
     <string name="settings_section_gestures_aids">Gestes &amp; aides</string>
@@ -60,4 +59,6 @@
     <string name="export_audit_blend_add_ora">Mode Addition (svg:plus) variable selon lecteur (%1$d)</string>
     <string name="export_audit_blend_add_psd">Mode Addition converti en Densité linéaire + (%1$d)</string>
     <string name="export_audit_blend_fallback">Modes non natifs convertis en Normal (%1$d)</string>
+    <string name="variants_zoom_out">Zoom −</string>
+    <string name="variants_zoom_in">Zoom +</string>
 </resources>

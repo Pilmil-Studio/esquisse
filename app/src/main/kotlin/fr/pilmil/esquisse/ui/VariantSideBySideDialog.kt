@@ -39,6 +39,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -52,7 +53,9 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -65,12 +68,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.atelier.VariantLayerTransfer
 import fr.pilmil.esquisse.engine.LinkableLayer
-import fr.pilmil.esquisse.export.HeadlessSheetBands
 import fr.pilmil.esquisse.library.FeuilletEntry
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.nio.ByteBuffer
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -107,6 +109,25 @@ object VariantSideBySideModel {
         (prev < 0.5f && next >= 0.5f) || (prev > 0.5f && next <= 0.5f)
 }
 
+/**
+ * Chargeur d'aperçus de variantes : le feuillet ouvert passe exclusivement par le moteur actif ([renderCurrent])
+ * et jamais par un second moteur sans écran ; les feuillets fermés sont sérialisés sous [Mutex].
+ */
+internal class VariantPreviewLoader<T> {
+    private val closedMutex = Mutex()
+
+    suspend fun load(
+        entryId: String,
+        currentId: String,
+        renderCurrent: suspend () -> T?,
+        renderClosed: suspend () -> T?,
+    ): T? = if (entryId == currentId) {
+        renderCurrent()
+    } else {
+        closedMutex.withLock { renderClosed() }
+    }
+}
+
 private val COMPARE_SHAPE = RoundedCornerShape(4.dp)
 
 /**
@@ -119,6 +140,7 @@ fun VariantSideBySideDialog(
     variants: List<FeuilletEntry>,
     currentId: String,
     onDismiss: () -> Unit,
+    onRenderPreview: (suspend (FeuilletEntry) -> Bitmap?)? = null,
     onLoadLayers: (suspend (FeuilletEntry) -> List<LinkableLayer>)? = null,
     onTransferLayer: ((FeuilletEntry, LinkableLayer, String) -> Unit)? = null,
 ) {
@@ -140,25 +162,23 @@ fun VariantSideBySideDialog(
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     var transferTarget by remember { mutableStateOf<FeuilletEntry?>(null) }
 
-    LaunchedEffect(leftEntry.meta.id) {
-        val loaded = withContext(Dispatchers.IO) { renderSheetPreviewBitmap(leftEntry) }
-        leftBitmap?.recycle()
-        leftBitmap = loaded
+    LaunchedEffect(leftEntry.meta.id, onRenderPreview) {
+        leftBitmap = onRenderPreview?.invoke(leftEntry)
     }
-    LaunchedEffect(rightEntry.meta.id) {
-        val loaded = withContext(Dispatchers.IO) { renderSheetPreviewBitmap(rightEntry) }
-        rightBitmap?.recycle()
-        rightBitmap = loaded
+    LaunchedEffect(rightEntry.meta.id, onRenderPreview) {
+        rightBitmap = onRenderPreview?.invoke(rightEntry)
     }
     DisposableEffect(Unit) {
         onDispose {
-            leftBitmap?.recycle()
-            rightBitmap?.recycle()
+            leftBitmap = null
+            rightBitmap = null
         }
     }
 
-    val transferableSource = rightEntry.takeIf { it.meta.id != currentId }
-        ?: leftEntry.takeIf { it.meta.id != currentId }
+    val transferableSource = VariantLayerTransfer.transferableSources(
+        listOf(rightEntry, leftEntry),
+        currentSheetId = currentId,
+    ).firstOrNull()
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
@@ -193,6 +213,9 @@ fun VariantSideBySideDialog(
                         label = stringResource(R.string.variants_mode_curtain),
                         selected = mode == SideBySideMode.CURTAIN,
                     ) { mode = SideBySideMode.CURTAIN }
+                    CompareActionChip(stringResource(R.string.variants_zoom_out)) {
+                        zoom = VariantSideBySideModel.clampZoom(zoom / 1.25f)
+                    }
                     Text(
                         text = "${(zoom * 100f).roundToInt()} %",
                         color = colors.onSurfaceVariant,
@@ -200,17 +223,20 @@ fun VariantSideBySideDialog(
                         fontSize = 11.sp,
                         modifier = Modifier.align(Alignment.CenterVertically).padding(horizontal = 4.dp),
                     )
-                    CompareActionChip(stringResource(R.string.variants_compare_reset), selected = false) {
+                    CompareActionChip(stringResource(R.string.variants_zoom_in)) {
+                        zoom = VariantSideBySideModel.clampZoom(zoom * 1.25f)
+                    }
+                    CompareActionChip(stringResource(R.string.variants_compare_reset)) {
                         zoom = 1f
                         pan = Offset.Zero
                         curtainRatio = 0.5f
                     }
                     if (transferableSource != null && onLoadLayers != null && onTransferLayer != null) {
-                        CompareActionChip(stringResource(R.string.variants_transfer_layer), selected = false) {
+                        CompareActionChip(stringResource(R.string.variants_transfer_layer)) {
                             transferTarget = transferableSource
                         }
                     }
-                    CompareActionChip(stringResource(R.string.action_close), selected = false, onClick = onDismiss)
+                    CompareActionChip(stringResource(R.string.action_close), onClick = onDismiss)
                 }
 
                 HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant)
@@ -254,38 +280,70 @@ fun VariantSideBySideDialog(
                 ) {
                     val lBmp = leftBitmap
                     val rBmp = rightBitmap
+                    val leftLabel = branchLabel(leftEntry)
+                    val rightLabel = branchLabel(rightEntry)
                     if (mode == SideBySideMode.SIDE_BY_SIDE) {
                         if (maxWidth >= 560.dp) {
                             Row(modifier = Modifier.fillMaxSize()) {
-                                Canvas(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                Canvas(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .semantics { contentDescription = leftLabel },
+                                ) {
                                     if (lBmp != null) drawFittedVariant(lBmp, zoom, pan)
                                 }
                                 Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(colors.outlineVariant))
-                                Canvas(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                Canvas(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .semantics { contentDescription = rightLabel },
+                                ) {
                                     if (rBmp != null) drawFittedVariant(rBmp, zoom, pan)
                                 }
                             }
                         } else {
                             Column(modifier = Modifier.fillMaxSize()) {
-                                Canvas(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                Canvas(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f)
+                                        .semantics { contentDescription = leftLabel },
+                                ) {
                                     if (lBmp != null) drawFittedVariant(lBmp, zoom, pan)
                                 }
                                 HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant)
-                                Canvas(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                Canvas(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f)
+                                        .semantics { contentDescription = rightLabel },
+                                ) {
                                     if (rBmp != null) drawFittedVariant(rBmp, zoom, pan)
                                 }
                             }
                         }
                     } else {
+                        val curtainHitHalfPx = with(LocalDensity.current) { 28.dp.toPx() }
+                        val curtainDesc = "${branchLabel(leftEntry)} / ${branchLabel(rightEntry)}"
                         Canvas(
                             modifier = Modifier
                                 .fillMaxSize()
+                                .semantics { contentDescription = curtainDesc }
                                 .onSizeChanged { viewportSize = it }
-                                .pointerInput(viewportSize) {
-                                    detectHorizontalDragGestures { change, dragAmount ->
-                                        if (viewportSize.width > 0) {
+                                .pointerInput(viewportSize, curtainHitHalfPx) {
+                                    var draggingCurtain = false
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { start ->
                                             val splitX = viewportSize.width * curtainRatio
-                                            if (abs(change.position.x - splitX) <= 72f) {
+                                            draggingCurtain = viewportSize.width > 0 &&
+                                                abs(start.x - splitX) <= curtainHitHalfPx
+                                        },
+                                        onDragEnd = { draggingCurtain = false },
+                                        onDragCancel = { draggingCurtain = false },
+                                        onHorizontalDrag = { change, dragAmount ->
+                                            if (draggingCurtain && viewportSize.width > 0) {
                                                 change.consume()
                                                 val next = VariantSideBySideModel.clampCurtain(
                                                     curtainRatio + dragAmount / viewportSize.width.toFloat(),
@@ -295,8 +353,8 @@ fun VariantSideBySideDialog(
                                                 }
                                                 curtainRatio = next
                                             }
-                                        }
-                                    }
+                                        },
+                                    )
                                 },
                         ) {
                             val splitX = size.width * curtainRatio
@@ -327,7 +385,7 @@ fun VariantSideBySideDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                     ) {
-                        CompareActionChip(stringResource(R.string.variants_curtain_minus), selected = false) {
+                        CompareActionChip(stringResource(R.string.variants_curtain_minus)) {
                             curtainRatio = VariantSideBySideModel.clampCurtain(
                                 curtainRatio - VariantSideBySideModel.CURTAIN_STEP,
                             )
@@ -339,7 +397,7 @@ fun VariantSideBySideDialog(
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             curtainRatio = 0.5f
                         }
-                        CompareActionChip(stringResource(R.string.variants_curtain_plus), selected = false) {
+                        CompareActionChip(stringResource(R.string.variants_curtain_plus)) {
                             curtainRatio = VariantSideBySideModel.clampCurtain(
                                 curtainRatio + VariantSideBySideModel.CURTAIN_STEP,
                             )
@@ -456,12 +514,13 @@ internal fun VariantTransferLayerDialog(
 @Composable
 private fun CompareActionChip(
     label: String,
-    selected: Boolean,
+    selected: Boolean? = null,
     onClick: () -> Unit,
 ) {
+    val isSelected = selected == true
     val colors = MaterialTheme.colorScheme
     Surface(
-        color = if (selected) colors.primaryContainer else colors.surfaceVariant,
+        color = if (isSelected) colors.primaryContainer else colors.surfaceVariant,
         shape = COMPARE_SHAPE,
         shadowElevation = 0.dp,
         tonalElevation = 0.dp,
@@ -469,17 +528,18 @@ private fun CompareActionChip(
             .heightIn(min = 48.dp)
             .border(
                 width = 1.dp,
-                color = if (selected) colors.primary else colors.outlineVariant,
+                color = if (isSelected) colors.primary else colors.outlineVariant,
                 shape = COMPARE_SHAPE,
             )
+            .then(if (selected != null) Modifier.semantics { this.selected = isSelected } else Modifier)
             .clickable(role = Role.Button, onClick = onClick),
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
             Text(
                 text = label,
-                color = if (selected) colors.onPrimaryContainer else colors.onSurface,
+                color = if (isSelected) colors.onPrimaryContainer else colors.onSurface,
                 fontSize = 12.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
             )
         }
@@ -529,22 +589,4 @@ private fun DrawScope.drawFittedVariant(bmp: Bitmap, zoom: Float, pan: Offset) {
         dstOffset = IntOffset(dstX, dstY),
         dstSize = IntSize(drawW, drawH),
     )
-}
-
-private fun renderSheetPreviewBitmap(entry: FeuilletEntry): Bitmap? {
-    val bands = HeadlessSheetBands(entry)
-    return try {
-        val (outW, outH) = VariantSideBySideModel.previewSize(bands.width, bands.height)
-        if (outW <= 0 || outH <= 0) return null
-        val scale = outW.toFloat() / bands.width.toFloat()
-        val raw = ByteArray(outW * outH * 4)
-        bands.readBand(scale, 0, outH, raw)
-        Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888).apply {
-            copyPixelsFromBuffer(ByteBuffer.wrap(raw))
-        }
-    } catch (_: Throwable) {
-        null
-    } finally {
-        bands.close()
-    }
 }

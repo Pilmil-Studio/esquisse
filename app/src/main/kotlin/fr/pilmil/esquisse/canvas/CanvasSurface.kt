@@ -864,16 +864,11 @@ class EsquisseCanvasView(
         val surface = holder.surface ?: return
         if (!surface.isValid) return
         if (active) {
-            val supported = display?.supportedModes?.map { it.refreshRate }
-                ?: listOf(display?.refreshRate ?: 60f)
-            val targetHz = DeviceClassifier.selectDrawingFrameRateHz(
-                DeviceProfile.sessionClass(forcedDeviceClass),
-                supported,
-            )
-            if (targetHz <= 61f) return
+            val maxHz = display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: display?.refreshRate ?: 60f
+            if (maxHz <= 61f) return
             runCatching {
                 surface.setFrameRate(
-                    targetHz,
+                    maxHz,
                     Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
                     Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS,
                 )

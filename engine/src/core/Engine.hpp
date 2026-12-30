@@ -468,6 +468,8 @@ private:
         std::vector<VectorLayerBackup> canvasVectorMetas;
     };
 
+    static bool isUndoEntryPersistableInState(const UndoEntry& e) noexcept;
+
     // Transformation en cours (aperçu GPU, rien n'est écrit dans le magasin avant commit).
     struct TransformSession {
         bool active = false;

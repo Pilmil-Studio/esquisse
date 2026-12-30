@@ -2,8 +2,7 @@
 <resources>
     <string name="hardware_cache">실행 취소 캐시</string>
     <string name="hardware_cache_value">%1$d MiB</string>
-    <string name="hardware_refresh">목표 주사율</string>
-    <string name="hardware_refresh_value">%1$d Hz</string>
+
 
     <string name="settings_section_stylus_palm">스타일러스 및 손바닥</string>
     <string name="settings_section_gestures_aids">제스처 및 보조</string>
@@ -60,4 +59,6 @@
     <string name="export_audit_blend_add_ora">추가 (svg:plus) 모드는 뷰어마다 다를 수 있음 (%1$d)</string>
     <string name="export_audit_blend_add_psd">추가 모드를 선형 닷지로 변환 (%1$d)</string>
     <string name="export_audit_blend_fallback">비지원 모드를 보통으로 변환 (%1$d)</string>
+    <string name="variants_zoom_out">축소 −</string>
+    <string name="variants_zoom_in">확대 +</string>
 </resources>

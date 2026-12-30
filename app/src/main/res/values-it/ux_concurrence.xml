@@ -2,8 +2,7 @@
 <resources>
     <string name="hardware_cache">Cache cronologia</string>
     <string name="hardware_cache_value">%1$d MiB</string>
-    <string name="hardware_refresh">Frequenza target</string>
-    <string name="hardware_refresh_value">%1$d Hz</string>
+
 
     <string name="settings_section_stylus_palm">Stilo e palmo</string>
     <string name="settings_section_gestures_aids">Gesti e aiuti</string>
@@ -60,4 +59,6 @@
     <string name="export_audit_blend_add_ora">Metodo Aggiungi (svg:plus) variabile (%1$d)</string>
     <string name="export_audit_blend_add_psd">Metodo Aggiungi mappato su Scherma lineare (%1$d)</string>
     <string name="export_audit_blend_fallback">Metodi non nativi mappati su Normale (%1$d)</string>
+    <string name="variants_zoom_out">Zoom −</string>
+    <string name="variants_zoom_in">Zoom +</string>
 </resources>

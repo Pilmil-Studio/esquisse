@@ -87,6 +87,7 @@ fun VariantsPanel(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     onBoardExport: ((java.io.File) -> Unit)? = null,
+    onRenderPreview: (suspend (FeuilletEntry) -> Bitmap?)? = null,
     onLoadLayers: (suspend (FeuilletEntry) -> List<LinkableLayer>)? = null,
     onTransferLayer: ((FeuilletEntry, LinkableLayer, String) -> Unit)? = null,
 ) {
@@ -121,6 +122,7 @@ fun VariantsPanel(
             variants = tree.map { it.entry },
             currentId = currentId,
             onDismiss = { sideBySideOpen = false },
+            onRenderPreview = onRenderPreview,
             onLoadLayers = onLoadLayers,
             onTransferLayer = onTransferLayer,
         )

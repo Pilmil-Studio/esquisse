@@ -55,6 +55,7 @@ import fr.pilmil.esquisse.prefs.Handedness
 import fr.pilmil.esquisse.prefs.QuickGesture
 import fr.pilmil.esquisse.prefs.QuickMenuAction
 import fr.pilmil.esquisse.prefs.UserPrefsData
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /** États résumés dans les en-têtes fermés des 3 sections de réglages (issue #55). */
@@ -62,26 +63,33 @@ internal object SettingsSummary {
     fun activeGestures(bindings: Map<QuickGesture, QuickMenuAction?>): Int =
         QuickGesture.entries.count { bindings[it] != null }
 
-    fun palmMm(thresholdMm: Float): String = ((thresholdMm * 10f).roundToInt() / 10f).toString()
+    fun palmMm(thresholdMm: Float, locale: Locale = Locale.getDefault()): String =
+        String.format(locale, "%.1f", (thresholdMm * 10f).roundToInt() / 10f)
 
-    fun pullLabel(stringPullDp: Float): String {
-        val pull = stringPullDp.roundToInt()
-        return if (pull <= 0) "0" else "$pull dp"
-    }
-
-    fun stylusSection(stylusOnly: Boolean, thresholdMm: Float, onText: String, offText: String): String =
-        "${if (stylusOnly) onText else offText} · ${palmMm(thresholdMm)} mm"
+    fun stylusSection(
+        stylusOnly: Boolean,
+        palmText: String,
+        onText: String,
+        offText: String,
+        fmt: (String, String) -> String = { state, palm -> "$state · $palm" },
+    ): String = fmt(if (stylusOnly) onText else offText, palmText)
 
     fun gesturesAidsSection(
-        stringPullDp: Float,
+        pullText: String,
         quickShape: Boolean,
         bindings: Map<QuickGesture, QuickMenuAction?>,
         onText: String,
         offText: String,
-    ): String = "${pullLabel(stringPullDp)} · ${if (quickShape) onText else offText} · " +
-        "${activeGestures(bindings)}/${QuickGesture.entries.size}"
+        fmt: (String, String, Int, Int) -> String = { pull, shape, active, total ->
+            "$pull · $shape · $active/$total"
+        },
+    ): String = fmt(pullText, if (quickShape) onText else offText, activeGestures(bindings), QuickGesture.entries.size)
 
-    fun interfaceSection(handLabel: String, deviceLabel: String): String = "$handLabel · $deviceLabel"
+    fun interfaceSection(
+        handLabel: String,
+        deviceLabel: String,
+        fmt: (String, String) -> String = { hand, device -> "$hand · $device" },
+    ): String = fmt(handLabel, deviceLabel)
 }
 
 private val SETTINGS_CONTROL_SHAPE = RoundedCornerShape(4.dp)
@@ -163,12 +171,15 @@ fun SettingsPopover(
             }
 
             // 1. Stylet & paume (inclut profils et courbe de pression)
+            val stylusSummaryFmt = stringResource(R.string.settings_stylus_summary_fmt)
             CollapsibleSection(
                 title = stringResource(R.string.settings_section_stylus_palm),
-                summary = stringResource(
-                    R.string.settings_stylus_summary_fmt,
-                    if (stylusOnlyMode) on else off,
-                    palmText,
+                summary = SettingsSummary.stylusSection(
+                    stylusOnly = stylusOnlyMode,
+                    palmText = palmText,
+                    onText = on,
+                    offText = off,
+                    fmt = { state, palm -> String.format(Locale.getDefault(), stylusSummaryFmt, state, palm) },
                 ),
                 stateKey = "settings-stylus-palm",
             ) {
@@ -188,14 +199,16 @@ fun SettingsPopover(
             }
 
             // 2. Gestes & aides (corde tirée, formes, ombrage, gestes rapides, astuces)
+            val gesturesSummaryFmt = stringResource(R.string.settings_gestures_aids_summary_fmt)
             CollapsibleSection(
                 title = stringResource(R.string.settings_section_gestures_aids),
-                summary = stringResource(
-                    R.string.settings_gestures_aids_summary_fmt,
-                    pullText,
-                    if (quickShape) on else off,
-                    SettingsSummary.activeGestures(quickGestures),
-                    QuickGesture.entries.size,
+                summary = SettingsSummary.gesturesAidsSection(
+                    pullText = pullText,
+                    quickShape = quickShape,
+                    bindings = quickGestures,
+                    onText = on,
+                    offText = off,
+                    fmt = { p, q, a, t -> String.format(Locale.getDefault(), gesturesSummaryFmt, p, q, a, t) },
                 ),
                 stateKey = "settings-gestures-aids",
             ) {
@@ -228,9 +241,14 @@ fun SettingsPopover(
             }
 
             // 3. Interface & matériel (latéralité, langue, profil matériel adaptatif)
+            val interfaceSummaryFmt = stringResource(R.string.settings_interface_hw_summary_fmt)
             CollapsibleSection(
                 title = stringResource(R.string.settings_section_interface_hw),
-                summary = stringResource(R.string.settings_interface_hw_summary_fmt, handLabel, deviceLabel),
+                summary = SettingsSummary.interfaceSection(
+                    handLabel = handLabel,
+                    deviceLabel = deviceLabel,
+                    fmt = { hand, device -> String.format(Locale.getDefault(), interfaceSummaryFmt, hand, device) },
+                ),
                 stateKey = "settings-interface-hw",
             ) {
                 Text(stringResource(R.string.sliders_side_label), color = colors.onSurface, fontSize = 12.sp)

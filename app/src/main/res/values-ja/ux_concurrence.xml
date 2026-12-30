@@ -2,8 +2,7 @@
 <resources>
     <string name="hardware_cache">履歴キャッシュ</string>
     <string name="hardware_cache_value">%1$d MiB</string>
-    <string name="hardware_refresh">目標リフレッシュ</string>
-    <string name="hardware_refresh_value">%1$d Hz</string>
+
 
     <string name="settings_section_stylus_palm">ペンと手のひら</string>
     <string name="settings_section_gestures_aids">ジェスチャーと補助</string>
@@ -60,4 +59,6 @@
     <string name="export_audit_blend_add_ora">加算 (svg:plus) は閲覧アプリで差が出る場合あり (%1$d)</string>
     <string name="export_audit_blend_add_psd">加算を覆い焼き (リニア) に変換 (%1$d)</string>
     <string name="export_audit_blend_fallback">非対応モードを通常に変換 (%1$d)</string>
+    <string name="variants_zoom_out">縮小 −</string>
+    <string name="variants_zoom_in">拡大 +</string>
 </resources>

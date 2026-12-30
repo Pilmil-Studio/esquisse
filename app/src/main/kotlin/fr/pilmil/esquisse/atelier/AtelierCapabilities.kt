@@ -9,7 +9,6 @@ import fr.pilmil.esquisse.engine.RamTier
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlin.math.roundToInt
 
 /** Préréglage de toile haute définition ; [id] sert de clé stable côté interface. */
 enum class HighDefPreset(val id: String, val width: Int, val height: Int) {
@@ -29,8 +28,6 @@ data class AtelierCapabilities(
     val highDefPresets: List<HighDefPreset>,
     /** Budget du cache d'historique en Mio pour cette classe. */
     val cacheBudgetMib: Int = (DeviceClassifier.profileFor(deviceClass).undoRamBytes / MemoryBudget.MIB).toInt(),
-    /** Cadence maximale cible (Hz) pendant le tracé. */
-    val maxDrawingHz: Int = DeviceClassifier.profileFor(deviceClass).maxDrawingHz.roundToInt(),
 ) {
     val isModestDevice: Boolean get() = deviceClass == DeviceClass.MODEST
 
@@ -62,7 +59,6 @@ data class AtelierCapabilities(
                     deviceClass != DeviceClass.MODEST && fitsBudget(it.width, it.height, budget)
                 },
                 cacheBudgetMib = (perf.undoRamBytes / MemoryBudget.MIB).toInt(),
-                maxDrawingHz = perf.maxDrawingHz.roundToInt(),
             )
         }
 

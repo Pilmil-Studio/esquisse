@@ -2,8 +2,7 @@
 <resources>
     <string name="hardware_cache">Cache do histórico</string>
     <string name="hardware_cache_value">%1$d MiB</string>
-    <string name="hardware_refresh">Taxa alvo</string>
-    <string name="hardware_refresh_value">%1$d Hz</string>
+
 
     <string name="settings_section_stylus_palm">Caneta e palma</string>
     <string name="settings_section_gestures_aids">Gestos e auxílios</string>
@@ -60,4 +59,6 @@
     <string name="export_audit_blend_add_ora">Modo Adicionar (svg:plus) varia por leitor (%1$d)</string>
     <string name="export_audit_blend_add_psd">Modo Adicionar mapeado para Subexposição linear (%1$d)</string>
     <string name="export_audit_blend_fallback">Modos não nativos mapeados para Normal (%1$d)</string>
+    <string name="variants_zoom_out">Zoom −</string>
+    <string name="variants_zoom_in">Zoom +</string>
 </resources>

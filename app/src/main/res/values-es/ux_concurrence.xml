@@ -2,8 +2,7 @@
 <resources>
     <string name="hardware_cache">Caché de historial</string>
     <string name="hardware_cache_value">%1$d MiB</string>
-    <string name="hardware_refresh">Tasa objetivo</string>
-    <string name="hardware_refresh_value">%1$d Hz</string>
+
 
     <string name="settings_section_stylus_palm">Lápiz y palma</string>
     <string name="settings_section_gestures_aids">Gestos y ayudas</string>
@@ -60,4 +59,6 @@
     <string name="export_audit_blend_add_ora">Modo Añadir (svg:plus) variable según visor (%1$d)</string>
     <string name="export_audit_blend_add_psd">Modo Añadir convertido en Sobreexponer lineal (%1$d)</string>
     <string name="export_audit_blend_fallback">Modos no nativos convertidos a Normal (%1$d)</string>
+    <string name="variants_zoom_out">Zoom −</string>
+    <string name="variants_zoom_in">Zoom +</string>
 </resources>

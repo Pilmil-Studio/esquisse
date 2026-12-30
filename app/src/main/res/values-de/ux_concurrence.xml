@@ -2,8 +2,7 @@
 <resources>
     <string name="hardware_cache">Verlaufscache</string>
     <string name="hardware_cache_value">%1$d MiB</string>
-    <string name="hardware_refresh">Zielrate</string>
-    <string name="hardware_refresh_value">%1$d Hz</string>
+
 
     <string name="settings_section_stylus_palm">Stift &amp; Handballen</string>
     <string name="settings_section_gestures_aids">Gesten &amp; Hilfen</string>
@@ -60,4 +59,6 @@
     <string name="export_audit_blend_add_ora">Modus Addition (svg:plus) je nach Betrachter unterschiedlich (%1$d)</string>
     <string name="export_audit_blend_add_psd">Modus Addition als Linear abwedeln (%1$d)</string>
     <string name="export_audit_blend_fallback">Nicht native Modi auf Normal (%1$d)</string>
+    <string name="variants_zoom_out">Zoom −</string>
+    <string name="variants_zoom_in">Zoom +</string>
 </resources>

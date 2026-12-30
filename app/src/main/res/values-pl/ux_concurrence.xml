@@ -2,8 +2,7 @@
 <resources>
     <string name="hardware_cache">Pamięć historii</string>
     <string name="hardware_cache_value">%1$d MiB</string>
-    <string name="hardware_refresh">Docelowe Hz</string>
-    <string name="hardware_refresh_value">%1$d Hz</string>
+
 
     <string name="settings_section_stylus_palm">Rysik i dłoń</string>
     <string name="settings_section_gestures_aids">Gesty i pomoce</string>
@@ -60,4 +59,6 @@
     <string name="export_audit_blend_add_ora">Tryb Dodawanie (svg:plus) zależy od przeglądarki (%1$d)</string>
     <string name="export_audit_blend_add_psd">Tryb Dodawanie zmapowany na Rozjaśnianie liniowe (%1$d)</string>
     <string name="export_audit_blend_fallback">Tryby nienatywne zmapowane na Zwykły (%1$d)</string>
+    <string name="variants_zoom_out">Pomn. −</string>
+    <string name="variants_zoom_in">Powiększ +</string>
 </resources>
