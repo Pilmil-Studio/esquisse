@@ -9,9 +9,15 @@ struct EsquisseApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ComposeRootView(coordinator: coordinator)
-                .ignoresSafeArea()
+            ZStack {
+                ComposeRootView(coordinator: coordinator)
+                    .ignoresSafeArea()
+                ToolOverlay(tools: coordinator.tools, coordinator: coordinator)
+            }
                 .onOpenURL { coordinator.openExternal($0) }
+                #if DEBUG
+                .onAppear { coordinator.prepareCapture(ProcessInfo.processInfo.arguments) }
+                #endif
         }
     }
 }
@@ -30,6 +36,10 @@ private struct ComposeRootView: UIViewControllerRepresentable {
 /// (`PlatformIos.sharedNotebook`) et la vue de toile Metal (`MetalCanvasView`).
 final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
     let state = IosUiState()
+    let tools = ToolModel()
+    private(set) var currentCarnetId = UserDefaults.standard.string(forKey: EsquisseIosCoordinator.carnetKey)
+        ?? NotebookRepository.defaultCarnetId
+    private static let carnetKey = "carnet.current"
     private weak var canvasView: MetalCanvasView?
     private let repo = PlatformIos.sharedNotebook
     /// Import ou export de pages en cours sur des feuillets fermés : la toile ne doit pas les ouvrir entre-temps.
@@ -46,11 +56,182 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
         refreshFeuillets()
         if let first = state.feuillets.first {
             state.activeFeuillet = first
+            loadSheet(feuilletId: first.id)
+        }
+        wireTools()
+    }
+
+    private func wireTools() {
+        tools.onColorPicked = { [weak self] argb in
+            guard let self else { return }
+            self.state.brushColorArgb = Int32(bitPattern: argb | 0xFF00_0000)
+            self.setBrush(
+                brushId: self.state.activeBrushId,
+                radiusPx: self.state.brushRadiusPx,
+                opacity: self.state.brushOpacity,
+                colorArgb: self.state.brushColorArgb
+            )
+        }
+        tools.onBrushPicked = { [weak self] id in
+            guard let self else { return }
+            self.state.activeBrushId = id
+            self.setBrush(
+                brushId: id,
+                radiusPx: self.state.brushRadiusPx,
+                opacity: self.state.brushOpacity,
+                colorArgb: self.state.brushColorArgb
+            )
+        }
+        tools.onPaperChanged = { [weak self] paper in
+            guard let self, let active = self.state.activeFeuillet else { return }
+            self.repo.setMetaValues(feuilletId: active.id, paper.metaValues)
+        }
+        tools.onAnimationChanged = { [weak self] settings in
+            guard let self, let active = self.state.activeFeuillet else { return }
+            self.repo.setMetaValues(feuilletId: active.id, settings.metaValues)
+        }
+        tools.onShare = { url in
+            PlatformIos.presentShareSheet(url: url)
+        }
+        tools.onMessage = { [weak self] message in
+            self?.state.statusMessage = message
         }
     }
 
+    private func loadSheet(feuilletId: String) {
+        tools.loadSheet(meta: repo.metaValues(feuilletId: feuilletId))
+    }
+
+    #if DEBUG
+    /// Captures de la CI : `-capture gallery` montre la galerie, `-capture <outil>` la toile avec ce panneau.
+    func prepareCapture(_ arguments: [String]) {
+        guard let flag = arguments.firstIndex(of: "-capture"), arguments.indices.contains(flag + 1) else { return }
+        guard let tool = CanvasTool(rawValue: arguments[flag + 1]) else {
+            state.activeFeuillet = nil
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.tools.select(tool) }
+    }
+    #endif
+
+    // MARK: - Carnets
+
+    func listCarnets() -> [IosCarnetMeta] {
+        repo.listCarnets()
+    }
+
+    var currentCarnetTitle: String {
+        repo.listCarnets().first { $0.id == currentCarnetId }?.title ?? ""
+    }
+
+    func selectCarnet(id: String) {
+        currentCarnetId = id
+        UserDefaults.standard.set(id, forKey: Self.carnetKey)
+        refreshFeuillets()
+    }
+
+    func createCarnet(title: String) {
+        if let id = repo.createCarnet(title: title, firstSheetTitle: L("sheet.default")) {
+            selectCarnet(id: id)
+        }
+    }
+
+    func renameCarnet(id: String, title: String) {
+        repo.renameCarnet(id: id, newTitle: title)
+    }
+
+    func deleteCarnet(id: String) {
+        guard !busy else { return }
+        pendingImports.removeAll { item in repo.findFeuillet(id: item.feuilletId)?.carnetId == id }
+        if repo.deleteCarnet(id: id), currentCarnetId == id {
+            selectCarnet(id: NotebookRepository.defaultCarnetId)
+        }
+        refreshFeuillets()
+    }
+
+    // MARK: - Coffre
+
+    /// Chiffre le carnet sur une file de fond (la dérivation de clé prend du temps), puis propose de partager le coffre.
+    func exportVault(carnet: IosCarnetMeta, passphrase: String) {
+        guard !busy else { return }
+        busy = true
+        canvasView?.checkpointDocument()
+        let dir = repo.carnetsRootURL.appendingPathComponent(carnet.id, isDirectory: true)
+        let name = carnet.title.replacingOccurrences(of: "/", with: "-")
+        let output = PlatformIos.temporaryExportURL(fileName: "\(name).pilmil")
+        runVault {
+            try CarnetVault.export(carnetDir: dir, passphrase: passphrase).write(to: output, options: .atomic)
+        } success: { _ in
+            PlatformIos.presentShareSheet(url: output)
+        }
+    }
+
+    func restoreVault(url: URL, passphrase: String) {
+        guard !busy else { return }
+        busy = true
+        let root = repo.carnetsRootURL
+        let suffix = L("vault.restored")
+        runVault { () -> String in
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            guard size <= CarnetVault.maxContainerBytes else { throw CarnetVaultError.tooLarge }
+            return try CarnetVault.restore(Data(contentsOf: url), passphrase: passphrase, into: root, suffix: suffix)
+        } success: { [weak self] id in
+            self?.selectCarnet(id: id)
+        }
+    }
+
+    private func runVault<T>(_ work: @escaping () throws -> T, success: @escaping (T) -> Void) {
+        state.statusMessage = L("vault.working")
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = Result { try work() }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.busy = false
+                switch result {
+                case .success(let value):
+                    self.state.statusMessage = nil
+                    success(value)
+                case .failure(let error):
+                    let key: String
+                    switch error as? CarnetVaultError {
+                    case .wrongPassphrase: key = "vault.wrong"
+                    case .tooLarge: key = "vault.tooLarge"
+                    case .corrupted: key = "vault.corrupted"
+                    default: key = "vault.failed"
+                    }
+                    self.state.statusMessage = L(key)
+                }
+            }
+        }
+    }
+
+    // MARK: - Variantes
+
+    var activeFeuilletId: String? { state.activeFeuillet?.id }
+
+    func variantFamily() -> [IosFeuilletMeta] {
+        guard let id = activeFeuilletId else { return [] }
+        return repo.variantFamily(of: id)
+    }
+
+    func createVariant(step: Int, name: String) {
+        guard !busy, let id = activeFeuilletId else { return }
+        let created = repo.createVariant(of: id, step: step, name: name) { dir in
+            tools.fork(step: step, into: dir)
+        }
+        if created == nil {
+            state.statusMessage = L("error.variant")
+        }
+        refreshFeuillets()
+    }
+
     private func refreshFeuillets() {
-        state.feuillets = repo.listFeuillets().map { meta in
+        if !repo.listCarnets().contains(where: { $0.id == currentCarnetId }) {
+            currentCarnetId = NotebookRepository.defaultCarnetId
+        }
+        state.feuillets = repo.listFeuillets().filter { $0.carnetId == currentCarnetId }.map { meta in
             IosFeuilletItem(
                 id: meta.id,
                 carnetId: meta.carnetId,
@@ -76,6 +257,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
             colorArgb: state.brushColorArgb
         )
         applyPencilSettings(to: view)
+        tools.attach(view)
         view.onHistoryChanged = { [weak self] canUndo, canRedo in
             self?.state.canUndo = canUndo
             self?.state.canRedo = canRedo
@@ -111,6 +293,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
 
     func createFeuillet(title: String, widthPx: Int32, heightPx: Int32) -> IosFeuilletItem? {
         guard let created = repo.createFeuillet(
+            carnetId: currentCarnetId,
             title: title,
             widthPx: Int(widthPx),
             heightPx: Int(heightPx)
@@ -155,6 +338,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
             dirPath: meta.dirURL.path
         )
         state.activeFeuillet = item
+        loadSheet(feuilletId: meta.id)
         canvasView?.openDocument(dir: meta.dirURL.path, widthPx: meta.widthPx, heightPx: meta.heightPx)
     }
 
@@ -303,7 +487,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
         let ready = pendingImports.filter { $0.feuilletId == active.id }
         pendingImports.removeAll { $0.feuilletId == active.id }
         for item in ready where !view.importImageRgba(item.rgba, width: item.width, height: item.height) {
-            state.statusMessage = "Import impossible."
+            state.statusMessage = L("import.failed")
         }
     }
 
@@ -334,13 +518,13 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard let received = try? ReceivedFile(url) else {
-            state.statusMessage = "Ouverture impossible : \(url.lastPathComponent)"
+            state.statusMessage = String(format: L("import.cannotOpen"), url.lastPathComponent)
             return
         }
         importFile(received.copy, asNewSheet: true) { received.finish(imported: $0) }
     }
 
-    private static let busyMessage = "Un import ou un export est déjà en cours."
+    private static var busyMessage: String { L("import.busy") }
 
     /// `completion` est appelé une fois le fichier entièrement lu, avec vrai si un feuillet l'a reçu.
     private func importFile(_ url: URL, asNewSheet: Bool, completion: @escaping (Bool) -> Void = { _ in }) {
@@ -355,7 +539,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
         var imported = false
         switch ext {
         case "ora", "psd":
-            if let created = repo.createFeuillet(title: title, widthPx: 2048, heightPx: 2048) {
+            if let created = repo.createFeuillet(carnetId: currentCarnetId, title: title, widthPx: 2048, heightPx: 2048) {
                 let rc = IosEngineFiles.shared.importDocument(
                     srcPath: url.path,
                     destDir: created.dirURL.path,
@@ -367,10 +551,10 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
                     imported = true
                 } else {
                     _ = repo.deleteFeuillet(id: created.id)
-                    state.statusMessage = "Import impossible (\(ext.uppercased()))."
+                    state.statusMessage = String(format: L("import.failedFormat"), ext.uppercased())
                 }
             } else {
-                state.statusMessage = "Import impossible."
+                state.statusMessage = L("import.failed")
             }
         case "pdf":
             importPdf(url, title: title, asNewSheet: asNewSheet, completion: completion)
@@ -379,12 +563,12 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
             if let decoded = PlatformIos.decodeImageRgba(at: url, maxSide: 4096) {
                 imported = importImage(title: title, image: decoded, asNewSheet: asNewSheet)
             } else {
-                state.statusMessage = "Image illisible : \(url.lastPathComponent)"
+                state.statusMessage = String(format: L("import.badImage"), url.lastPathComponent)
             }
         case "abr":
-            state.statusMessage = "Les brosses .abr ne sont pas prises en charge sur iPad. Rien n'a été importé."
+            state.statusMessage = L("import.abr")
         default:
-            state.statusMessage = "Format non pris en charge : \(url.lastPathComponent)"
+            state.statusMessage = String(format: L("import.unsupported"), url.lastPathComponent)
         }
         completion(imported)
     }
@@ -400,8 +584,10 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
         if !asNewSheet, state.activeFeuillet != nil {
             return importIntoActiveFeuillet(title: title, image: image)
         }
-        guard let created = HeadlessSheet.createSheet(in: repo, title: title, image: image, paper: paper) else {
-            state.statusMessage = "Import impossible."
+        guard let created = HeadlessSheet.createSheet(
+            in: repo, carnetId: currentCarnetId, title: title, image: image, paper: paper
+        ) else {
+            state.statusMessage = L("import.failed")
             return false
         }
         refreshFeuillets()
@@ -412,14 +598,14 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
     /// Une page : comme une image. Plusieurs pages : un feuillet par page, puis ouverture de la première.
     private func importPdf(_ url: URL, title: String, asNewSheet: Bool, completion: @escaping (Bool) -> Void) {
         guard let document = PDFDocument(url: url), !document.isLocked, document.pageCount > 0 else {
-            state.statusMessage = "PDF illisible ou protégé : \(url.lastPathComponent)"
+            state.statusMessage = String(format: L("pdf.protected"), url.lastPathComponent)
             completion(false)
             return
         }
         let total = document.pageCount
         if total == 1 {
             guard let page = PdfPages.render(document, pageIndex: 0) else {
-                state.statusMessage = "PDF illisible : \(url.lastPathComponent)"
+                state.statusMessage = String(format: L("pdf.unreadable"), url.lastPathComponent)
                 completion(false)
                 return
             }
@@ -429,8 +615,9 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
             return
         }
         busy = true
+        let carnetId = currentCarnetId
         let count = min(total, PdfPages.maxImportedPages)
-        state.statusMessage = "Import PDF : \(count) pages en cours."
+        state.statusMessage = String(format: L("pdf.importing"), count)
         let repo = self.repo
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var firstId: String?
@@ -440,7 +627,8 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
                     guard let page = PdfPages.render(document, pageIndex: index) else { return false }
                     let created = DispatchQueue.main.sync {
                         repo.createFeuillet(
-                            title: "\(title) p. \(index + 1)",
+                            carnetId: carnetId,
+                            title: String(format: L("pdf.pageTitle"), title, index + 1),
                             widthPx: page.width,
                             heightPx: page.height,
                             physicalPaper: page.paper
@@ -468,9 +656,9 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
                     self.openFeuillet(feuilletId: firstId)
                 }
                 if imported == total {
-                    self.state.statusMessage = "\(imported) pages importées."
+                    self.state.statusMessage = String(format: L("pdf.imported"), imported)
                 } else {
-                    self.state.statusMessage = "\(imported) pages importées sur \(total)."
+                    self.state.statusMessage = String(format: L("pdf.importedOf"), imported, total)
                 }
             }
         }
@@ -483,7 +671,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let activePng = folder.appendingPathComponent("toile.png").path
         guard view.exportPng(to: activePng, withPaper: true) else {
-            state.statusMessage = "Export PDF impossible."
+            state.statusMessage = L("pdf.exportFailed")
             return
         }
         var sheets = repo.feuillets(carnetId: active.carnetId)
@@ -515,7 +703,7 @@ final class EsquisseIosCoordinator: ObservableObject, IosCanvasActions {
                 if written {
                     PlatformIos.presentShareSheet(url: output)
                 } else {
-                    self.state.statusMessage = "Export PDF impossible."
+                    self.state.statusMessage = L("pdf.exportFailed")
                 }
             }
         }

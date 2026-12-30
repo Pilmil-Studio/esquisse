@@ -102,6 +102,14 @@ struct CanvasViewTransform {
     }
 }
 
+/// Geste d'un outil (pipette, remplissage, sélection…) : un doigt ou le stylet, en pixels de toile et en points de vue.
+struct ToolTouch {
+    enum Phase { case began, moved, ended, cancelled }
+    let phase: Phase
+    let canvas: CGPoint
+    let view: CGPoint
+}
+
 /// Vue de toile Metal haute fréquence (jusqu'à 120 Hz ProMotion) avec caméra 2D complète,
 /// gestes multi-touch (pan/zoom/rotation, annuler 2 doigts, rétablir 3 doigts), rejet de paume
 /// et prise en charge complète de l'Apple Pencil (tap, squeeze, inclinaison, azimut, prédiction).
@@ -118,8 +126,22 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
     var onHistoryChanged: ((Bool, Bool) -> Void)?
     var onLayersChanged: (([EngineLayerSnapshot], Int32) -> Void)?
     var onBrushChanged: ((Int32) -> Void)?
+    /// Calques ou calque actif modifiés, quelle qu'en soit l'origine (outil, panneau Calques, historique).
+    var onToolLayersChanged: (() -> Void)?
+    /// Annuler ou rétablir : les index désignés par les outils ne valent plus.
+    var onHistoryJump: (() -> Void)?
     /// Document ouvert et rendu prêt : dossier et taille réelle de la toile (celle du fichier, pas celle demandée).
     var onDocumentReady: ((String, Int, Int) -> Void)?
+
+    /// Non nil : un doigt ou le stylet pilote l'outil au lieu de tracer. La navigation à deux doigts reste active.
+    var toolHandler: ((ToolTouch) -> Void)?
+    /// Moteur prêt (ouverture ou réouverture d'un document) : réglages de session à réappliquer.
+    var onEngineReady: ((OpaquePointer) -> Void)?
+    /// La vue entre dans une fenêtre ou en sort : l'écran de dessin apparaît ou disparaît.
+    var onVisibilityChanged: ((Bool) -> Void)?
+    var brushTuning: (Int32) -> BrushTuning = { _ in BrushTuning() }
+    private let toolPathLayer = CAShapeLayer()
+    private var toolTouch: UITouch?
 
     /// Courbe de réponse à la pression, appliquée au stylet seulement.
     var pressureCurve: (Float) -> Float = { $0 }
@@ -149,6 +171,7 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
     private enum TouchSessionMode {
         case idle
         case stroke
+        case tool
         case multitouch
     }
 
@@ -230,6 +253,11 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
         hoverRing.lineWidth = 1
         hoverRing.isHidden = true
         layer.addSublayer(hoverRing)
+        toolPathLayer.fillColor = nil
+        toolPathLayer.strokeColor = UIColor(red: 0.18, green: 0.28, blue: 0.35, alpha: 1).cgColor
+        toolPathLayer.lineWidth = 1.5
+        toolPathLayer.lineDashPattern = [6, 4]
+        layer.addSublayer(toolPathLayer)
         addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(onHover(_:))))
 
         let nc = NotificationCenter.default
@@ -310,6 +338,7 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        onVisibilityChanged?(window != nil)
         if let win = window, !retired {
             startDisplayLink(screen: win.screen)
         } else {
@@ -336,6 +365,7 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
             return
         }
 
+        EngineTools.installFonts(documentDir: documentDir)
         let openRc = documentDir.withCString { cStr in
             es_doc_open(e, cStr)
         }
@@ -348,6 +378,7 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
         }
         engine = e
         _ = es_set_stabilization(e, stabilization)
+        _ = es_selection_set_veil(e, 0.3)
 
         var realWidth: Int32 = 0
         var realHeight: Int32 = 0
@@ -367,6 +398,7 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
         }
 
         activateTopLayer()
+        onEngineReady?(e)
         notifyHistoryState()
         notifyLayersState()
         needsFullRender = true
@@ -389,6 +421,9 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
                 activeStrokeTouch = nil
                 activeStrokeIsPencil = false
                 touchMode = .idle
+            }
+            if es_transform_active(e) == 1 {
+                _ = es_transform_cancel(e)
             }
             es_gl_release(e)
             _ = es_doc_close(e)
@@ -546,6 +581,84 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
         }
     }
 
+    // MARK: - Outils
+
+    var documentSize: (width: Int, height: Int) { (canvasWidth, canvasHeight) }
+    var currentBrush: (id: Int32, radius: Float, argb: UInt32) { (brushId, baseRadius, colorArgb) }
+    var activeLayer: Int32 { activeLayerId }
+
+    /// Exécute une opération d'outil sur le moteur, hors trait, puis rafraîchit la toile, l'historique et les calques.
+    @discardableResult
+    func perform<T>(_ body: (OpaquePointer) -> T) -> T? {
+        guard let e = engine, activeStrokeTouch == nil else { return nil }
+        let result = body(e)
+        needsFullRender = true
+        requestFrame()
+        notifyHistoryState()
+        notifyLayersState()
+        return result
+    }
+
+    /// Lecture seule : ni rendu, ni notification.
+    func query<T>(_ body: (OpaquePointer) -> T) -> T? {
+        guard let e = engine else { return nil }
+        return body(e)
+    }
+
+    /// Rend actif un calque désigné par un outil (calque ajouté, copie de sélection).
+    func adoptActiveLayer(_ id: Int32) {
+        guard let e = engine, es_layer_set_active(e, id) == 0 else { return }
+        activeLayerId = id
+        notifyLayersState()
+    }
+
+    /// Tracé provisoire d'un outil (lasso, rectangle), en points de vue.
+    func showToolPath(_ points: [CGPoint], closed: Bool) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        guard let first = points.first else {
+            toolPathLayer.path = nil
+            return
+        }
+        let path = UIBezierPath()
+        path.move(to: first)
+        points.dropFirst().forEach { path.addLine(to: $0) }
+        if closed { path.close() }
+        toolPathLayer.path = path.cgPath
+    }
+
+    /// Point de vue correspondant à un point de toile.
+    func viewPoint(_ canvas: CGPoint) -> CGPoint {
+        syncMatrices()
+        let m = viewCanvasToScreen
+        let x = Float(canvas.x)
+        let y = Float(canvas.y)
+        return CGPoint(
+            x: CGFloat(m[0] * x + m[1] * y + m[2]) / contentScaleFactor,
+            y: CGFloat(m[3] * x + m[4] * y + m[5]) / contentScaleFactor
+        )
+    }
+
+    private func sendTool(_ phase: ToolTouch.Phase, _ touch: UITouch) {
+        let pixel = touchPixelLocation(touch)
+        let canvas = viewTransform.screenToCanvas(sx: pixel.x, sy: pixel.y)
+        toolHandler?(
+            ToolTouch(
+                phase: phase,
+                canvas: CGPoint(x: CGFloat(canvas.x), y: CGFloat(canvas.y)),
+                view: touch.preciseLocation(in: self)
+            )
+        )
+    }
+
+    private func beginTool(with touch: UITouch) {
+        setHoverRing(nil)
+        touchMode = .tool
+        toolTouch = touch
+        sendTool(.began, touch)
+    }
+
     // MARK: - Survol du stylet
 
     /// Cercle à la taille de la pointe sous le stylet qui survole (iPad compatibles) ou sous le pointeur.
@@ -586,6 +699,7 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
     func undo() {
         guard let e = engine, activeStrokeTouch == nil else { return }
         if es_undo(e) > 0 {
+            onHistoryJump?()
             needsFullRender = true
             requestFrame()
             notifyHistoryState()
@@ -596,6 +710,7 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
     func redo() {
         guard let e = engine, activeStrokeTouch == nil else { return }
         if es_redo(e) > 0 {
+            onHistoryJump?()
             needsFullRender = true
             requestFrame()
             notifyHistoryState()
@@ -734,6 +849,7 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
             activateTopLayer()
         }
         onLayersChanged?(layers, activeLayerId)
+        onToolLayersChanged?()
     }
 
     /// Rend actif le calque du dessus dans le moteur et dans la vue : les deux désignent toujours le même calque.
@@ -897,6 +1013,17 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
             return
         }
 
+        if touchMode == .tool {
+            // Un second doigt transforme le geste d'outil en navigation ; rien ne l'interrompt pendant un geste au stylet.
+            let others = touches.filter { $0.type != .pencil && !isPalmTouch($0) }
+            guard let current = toolTouch, current.type != .pencil, !others.isEmpty else { return }
+            sendTool(.cancelled, current)
+            toolTouch = nil
+            trackedFingerTouches = [current] + others
+            enterMultitouchMode(timestampSec: others.first?.timestamp ?? CACurrentMediaTime())
+            return
+        }
+
         if touchMode == .multitouch {
             for touch in touches where touch.type != .pencil && !isPalmTouch(touch) && !trackedFingerTouches.contains(touch) {
                 trackedFingerTouches.append(touch)
@@ -910,14 +1037,22 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
 
         // État idle : si le stylet touche en premier, démarre le trait immédiatement.
         if let pencil = touches.first(where: { $0.type == .pencil }) {
-            beginStroke(with: pencil, event: event)
+            if toolHandler != nil {
+                beginTool(with: pencil)
+            } else {
+                beginStroke(with: pencil, event: event)
+            }
             return
         }
 
         let validFingers = touches.filter { !isPalmTouch($0) }
         guard !validFingers.isEmpty else { return }
         if validFingers.count == 1, let single = validFingers.first {
-            beginStroke(with: single, event: event)
+            if toolHandler != nil {
+                beginTool(with: single)
+            } else {
+                beginStroke(with: single, event: event)
+            }
         } else {
             trackedFingerTouches = Array(validFingers)
             enterMultitouchMode(timestampSec: validFingers.first?.timestamp ?? CACurrentMediaTime())
@@ -925,6 +1060,12 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if touchMode == .tool {
+            if let current = toolTouch, touches.contains(current) {
+                sendTool(.moved, current)
+            }
+            return
+        }
         if touchMode == .stroke, let active = activeStrokeTouch, touches.contains(active), let e = engine {
             if !activeStrokeIsPencil && isPalmTouch(active) {
                 cancelActiveStroke()
@@ -993,6 +1134,14 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if touchMode == .tool {
+            if let current = toolTouch, touches.contains(current) {
+                toolTouch = nil
+                touchMode = .idle
+                sendTool(.ended, current)
+            }
+            return
+        }
         if touchMode == .stroke, let active = activeStrokeTouch, touches.contains(active) {
             if let e = engine {
                 let coalesced = event?.coalescedTouches(for: active) ?? [active]
@@ -1042,6 +1191,14 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if touchMode == .tool {
+            if let current = toolTouch, touches.contains(current) {
+                toolTouch = nil
+                touchMode = .idle
+                sendTool(.cancelled, current)
+            }
+            return
+        }
         if touchMode == .stroke, let active = activeStrokeTouch, touches.contains(active) {
             cancelActiveStroke()
             return
@@ -1071,16 +1228,18 @@ final class MetalCanvasView: UIView, UIPencilInteractionDelegate {
         guard var first = rawSamples.first else { return }
 
         strokeSeed &+= 1
+        let tuning = brushTuning(brushId)
         let rc = viewScreenToCanvas.withUnsafeBufferPointer { mat in
-            es_stroke_begin(
+            EngineTools.strokeBegin(
                 e,
-                brushId,
-                baseRadius,
-                colorArgb,
-                opacity,
-                strokeSeed,
-                mat.baseAddress,
-                &first
+                brush: brushId,
+                radius: baseRadius,
+                argb: colorArgb,
+                opacity: opacity,
+                seed: strokeSeed,
+                screenToCanvas: mat.baseAddress!,
+                first: &first,
+                tuning: tuning
             )
         }
         guard rc == 0 else { return }

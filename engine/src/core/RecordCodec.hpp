@@ -356,6 +356,21 @@ struct AdjustV2Record {
     SelectionDesc selection{};
 };
 
+/** Identifiant de police utilisable comme nom de fichier sous `fonts/` : sans chemin ni remontée. */
+inline bool isSafeFontId(const std::string& id) noexcept {
+    if (id.empty() || id.size() > 63u || id.find("..") != std::string::npos) {
+        return false;
+    }
+    for (const char c : id) {
+        const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                        c == '.' || c == '_' || c == '-';
+        if (!ok) {
+            return false;
+        }
+    }
+    return true;
+}
+
 struct TextLayerRecord {
     std::uint8_t op = 0; // 1=Add, 2=Update
     std::uint32_t layerId = 0;
