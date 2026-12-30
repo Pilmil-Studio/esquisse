@@ -311,7 +311,7 @@ private fun SketchScreenContent(
     val lifecycleOwner = LocalLifecycleOwner.current
     val view = LocalView.current
     val haptic = remember(view) { ViewHapticFeedback(view) }
-    val phone = workspaceFormFactor(LocalConfiguration.current.screenWidthDp) == WorkspaceFormFactor.PHONE
+    val phone = LocalConfiguration.current.run { workspaceFormFactor(screenWidthDp, screenHeightDp) } == WorkspaceFormFactor.PHONE
     // Curseurs du téléphone : repliés tant qu'on ne les demande pas.
     val slidersOpenState = remember { mutableStateOf(false) }
     var slidersOpen by slidersOpenState

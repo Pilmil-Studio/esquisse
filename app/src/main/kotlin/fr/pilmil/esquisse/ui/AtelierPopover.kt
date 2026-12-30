@@ -385,7 +385,7 @@ private fun LayersTab(
     val newVectorCd = stringResource(R.string.ux_vector_new_layer_cd)
     LayerExtraActions(controller)
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         // En grands caractères, l'onglet sélectionné suffit à titrer.
         if (largeText()) Spacer(Modifier.weight(1f)) else SectionTitle(stringResource(R.string.atelier_tab_layers), Modifier.weight(1f))
         if (folder == null) {
@@ -752,7 +752,7 @@ private fun rowDescription(row: LayerTreeRow, rank: Int): String {
     }
 }
 
-/** Suite d'un réglage d'opacité en direct : aperçu sans étape d'annulation, puis une seule étape, ou retour en arrière. */
+/** Suite d'un réglage d'opacité en direct : aperçu, puis enregistrement, ou retour en arrière. */
 private class OpacityActions(val preview: (Float) -> Unit, val commit: (Float) -> Unit, val cancel: () -> Unit)
 
 private fun opacityActions(controller: AtelierController, id: Int) = OpacityActions(
@@ -1559,8 +1559,8 @@ private fun familyLabel(family: BlendFamily): Int? = when (family) {
 }
 
 /**
- * Pilule d'opacité : la glisser montre le résultat sur la toile, la relâcher crée une seule étape d'annulation. Un
- * simple toucher ouvre des valeurs et des pas de 5 % ; le lecteur d'écran la traite comme un curseur.
+ * Pilule d'opacité : la glisser montre le résultat sur la toile, la relâcher l'enregistre (le moteur n'annule pas
+ * les propriétés de calque). Un simple toucher ouvre des valeurs et des pas de 5 % ; le lecteur d'écran la traite comme un curseur.
  */
 @Composable
 private fun LayerOpacityPill(opacity: Float, actions: OpacityActions, modifier: Modifier = Modifier) {
@@ -1728,7 +1728,8 @@ private fun LayerBlendMenu(
                     if (showLabel) description else modeLabel,
                     color = EsquisseColors.StudioAccent,
                     fontSize = 12.sp,
-                    maxLines = if (showLabel) 2 else 1,
+                    maxLines = 2,
+                    textAlign = if (showLabel) TextAlign.Start else TextAlign.Center,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
