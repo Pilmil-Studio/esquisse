@@ -968,6 +968,24 @@ int es_liquify_stroke(es_engine* e, int mode, float radius_px, float strength,
     });
 }
 
+int es_liquify_stroke_pressure(es_engine* e, int mode, float radius_px, float strength,
+                               const float* xy, const float* pressure, int n_points) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.liquifyStroke(mode, radius_px, strength, xy, n_points, pressure);
+    });
+}
+
+int es_liquify_preview(es_engine* e, int mode, float radius_px, float strength,
+                       const float* xy, const float* pressure, int n_points) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.liquifyPreview(mode, radius_px, strength, xy, pressure, n_points);
+    });
+}
+
+int es_liquify_preview_cancel(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.liquifyPreviewCancel(); });
+}
+
 int es_transform_commit(es_engine* e) {
     return guardCall(e, [](esquisse::Engine& eng) { return eng.transformCommit(); });
 }

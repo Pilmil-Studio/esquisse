@@ -237,14 +237,47 @@ class StudioOps(
     }
 
     /** [mode] : code d'un [LiquifyMode]. Hors session, Reconstruire ne ferait rien : l'appel est ignoré. */
-    internal fun liquifyStroke(mode: Int, radiusPx: Float, strength: Float, xy: FloatArray, nPoints: Int) {
+    internal fun liquifyStroke(
+        mode: Int,
+        radiusPx: Float,
+        strength: Float,
+        xy: FloatArray,
+        nPoints: Int,
+        pressure: FloatArray? = null,
+    ) {
         val known = LiquifyMode.fromCode(mode) ?: return ctl.reportError(EsquisseConstants.ES_ERR_ARGUMENT)
         val inSession = liquifySessionActive
         if (known.needsSession && !inSession) return
         ctl.engineOp { e ->
             if (inSession) ensureLiquifySession(e)
-            e.liquifyStroke(mode, radiusPx, strength, xy, nPoints)
+            e.liquifyStroke(mode, radiusPx, strength, xy, nPoints, pressure)
         }
+    }
+
+    /** Courbe de pression du stylet réglée pour le dessin, appliquée aussi à la fluidité. */
+    val pressureCurve get() = view.pressureCurve
+
+    /** Affiche le geste en cours sans rien écrire ; [done] revient sur le thread principal. */
+    internal fun liquifyPreview(
+        mode: Int,
+        radiusPx: Float,
+        strength: Float,
+        xy: FloatArray,
+        nPoints: Int,
+        pressure: FloatArray,
+        done: () -> Unit,
+    ) {
+        // Outil fermé : plus rien ne doit réapparaître sur le calque.
+        if (!liquifySessionActive) return done()
+        view.runOnEngine(redraw = true) { e ->
+            ensureLiquifySession(e)
+            e.liquifyPreview(mode, radiusPx, strength, xy, nPoints, pressure)
+            view.post { done() }
+        }
+    }
+
+    fun cancelLiquifyPreview() {
+        view.runOnEngine(redraw = true) { it.liquifyPreviewCancel() }
     }
 
     // ---- Tampon de clonage ----

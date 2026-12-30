@@ -72,6 +72,7 @@ internal fun BrushDynamicsSection(dynamics: BrushDynamics, onChange: (BrushDynam
         PercentBrushSlider(R.string.brush_jitter_hue, dynamics.hueJitter) { onChange(dynamics.copy(hueJitter = it)) }
         PercentBrushSlider(R.string.brush_jitter_sat, dynamics.satJitter) { onChange(dynamics.copy(satJitter = it)) }
         PercentBrushSlider(R.string.brush_jitter_light, dynamics.lightJitter) { onChange(dynamics.copy(lightJitter = it)) }
+        BrushColourSection(dynamics, onChange)
         PercentBrushSlider(R.string.brush_jitter_opacity, dynamics.opacityJitter) {
             onChange(dynamics.copy(opacityJitter = it))
         }
@@ -101,6 +102,7 @@ internal fun BrushDynamicsSection(dynamics: BrushDynamics, onChange: (BrushDynam
             PercentBrushSlider(R.string.brush_dual_tip_strength, dynamics.dualTipStrength) {
                 onChange(dynamics.copy(dualTipStrength = it))
             }
+            DualGrainSliders(dynamics, onChange)
         }
         LabeledBrushSlider(
             label = stringResource(R.string.brush_pressure_gamma),
@@ -116,7 +118,7 @@ internal fun BrushDynamicsSection(dynamics: BrushDynamics, onChange: (BrushDynam
 }
 
 @Composable
-private fun PercentBrushSlider(label: Int, value: Float, onChange: (Float) -> Unit) {
+internal fun PercentBrushSlider(label: Int, value: Float, onChange: (Float) -> Unit) {
     LabeledBrushSlider(
         label = stringResource(label),
         valueText = "${(value * 100f).roundToInt()} %",

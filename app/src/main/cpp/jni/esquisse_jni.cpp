@@ -1683,7 +1683,8 @@ ES_JNI(jint, nativeTextLayerGet)(
 
 // overrides : floats [grain, dureté, vitesse, dispersion, inclinaison, aplatissement], ints [début, fin, pointe] ;
 // dynamique : floats [pas, jitter d'angle, maintien, teinte, saturation, clarté, opacité, contour, échelle double,
-// force double, gamma], ints [ancrage du grain, forme double, pointe bitmap]. Même ordre que BrushDynamics.kt.
+// force double, gamma, puis couleur {teinte, saturation, clarté} par trait, pression, inclinaison, vitesse, grain de la
+// seconde pointe et sa taille], ints [ancrage du grain, forme double, pointe bitmap]. Même ordre que BrushDynamics.kt.
 ES_JNI(jint, nativeStrokeBeginDynamics)(
     JNIEnv* env, jobject, jlong handle,
     jint brush, jfloat baseRadius, jint color, jfloat opacity, jlong seed,
@@ -1698,11 +1699,11 @@ ES_JNI(jint, nativeStrokeBeginDynamics)(
     }
     float view[9];
     float of[6];
-    float df[11];
+    float df[25];
     jint oi[3];
     jint di[3];
     if (!readMatrix9(env, viewScreenToCanvas, view) || !readFloats(env, overrideFloats, of, 6) ||
-        !readInts(env, overrideInts, oi, 3) || !readFloats(env, dynamicsFloats, df, 11) ||
+        !readInts(env, overrideInts, oi, 3) || !readFloats(env, dynamicsFloats, df, 25) ||
         !readInts(env, dynamicsInts, di, 3)) {
         return ES_ERR_ARGUMENT;
     }
@@ -1740,6 +1741,14 @@ ES_JNI(jint, nativeStrokeBeginDynamics)(
     dyn.dual_tip_scale = df[8];
     dyn.dual_tip_strength = df[9];
     dyn.pressure_gamma = df[10];
+    for (int c = 0; c < 3; ++c) {
+        dyn.stroke_color[c] = df[11 + c];
+        dyn.pressure_color[c] = df[14 + c];
+        dyn.tilt_color[c] = df[17 + c];
+        dyn.speed_color[c] = df[20 + c];
+    }
+    dyn.dual_grain = df[23];
+    dyn.dual_grain_scale = df[24];
     dyn.grain_anchor = di[0];
     dyn.dual_tip_shape = di[1];
     dyn.bitmap_tip_id = di[2];
@@ -2042,21 +2051,50 @@ ES_JNI(jint, nativeTransformUpdateMesh)(JNIEnv* env, jobject, jlong handle, jflo
     return env->ExceptionCheck() ? ES_ERR_ARGUMENT : es_transform_update_mesh(e, pts);
 }
 
+// Points d'un geste de fluidité dans le tampon du pont : xy puis, s'il y en a une, la pression.
+static bool readLiquifyPoints(JNIEnv* env, decltype(fromJlong(0)) h, jfloatArray xy, jfloatArray pressure,
+                              jint nPoints, const float*& pts, const float*& press) {
+    if (h == nullptr || h->engine == nullptr || xy == nullptr || nPoints <= 0 || nPoints > 20000 ||
+        env->GetArrayLength(xy) < nPoints * 2 || (pressure != nullptr && env->GetArrayLength(pressure) < nPoints)) {
+        return false;
+    }
+    h->floatScratch.resize(static_cast<std::size_t>(nPoints) * 3u);
+    env->GetFloatArrayRegion(xy, 0, nPoints * 2, h->floatScratch.data());
+    pts = h->floatScratch.data();
+    press = nullptr;
+    if (pressure != nullptr) {
+        float* out = h->floatScratch.data() + static_cast<std::size_t>(nPoints) * 2u;
+        env->GetFloatArrayRegion(pressure, 0, nPoints, out);
+        press = out;
+    }
+    return !env->ExceptionCheck();
+}
+
 ES_JNI(jint, nativeLiquifyStroke)(
     JNIEnv* env, jobject, jlong handle, jint mode, jfloat radiusPx, jfloat strength,
-    jfloatArray xy, jint nPoints
+    jfloatArray xy, jfloatArray pressure, jint nPoints
 ) {
     auto* h = fromJlong(handle);
-    if (h == nullptr || h->engine == nullptr || xy == nullptr || nPoints <= 0) {
-        return ES_ERR_ARGUMENT;
-    }
-    const jsize len = env->GetArrayLength(xy);
-    if (len < nPoints * 2) return ES_ERR_ARGUMENT;
-    h->floatScratch.resize(static_cast<std::size_t>(nPoints) * 2u);
-    env->GetFloatArrayRegion(xy, 0, nPoints * 2, h->floatScratch.data());
-    return env->ExceptionCheck()
-        ? ES_ERR_ARGUMENT
-        : es_liquify_stroke(h->engine, mode, radiusPx, strength, h->floatScratch.data(), nPoints);
+    const float* pts = nullptr;
+    const float* press = nullptr;
+    if (!readLiquifyPoints(env, h, xy, pressure, nPoints, pts, press)) return ES_ERR_ARGUMENT;
+    return es_liquify_stroke_pressure(h->engine, mode, radiusPx, strength, pts, press, nPoints);
+}
+
+ES_JNI(jint, nativeLiquifyPreview)(
+    JNIEnv* env, jobject, jlong handle, jint mode, jfloat radiusPx, jfloat strength,
+    jfloatArray xy, jfloatArray pressure, jint nPoints
+) {
+    auto* h = fromJlong(handle);
+    const float* pts = nullptr;
+    const float* press = nullptr;
+    if (!readLiquifyPoints(env, h, xy, pressure, nPoints, pts, press)) return ES_ERR_ARGUMENT;
+    return es_liquify_preview(h->engine, mode, radiusPx, strength, pts, press, nPoints);
+}
+
+ES_JNI(jint, nativeLiquifyPreviewCancel)(JNIEnv*, jobject, jlong handle) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_liquify_preview_cancel(e) : ES_ERR_ARGUMENT;
 }
 
 ES_JNI(jint, nativeLiquifyBeginSession)(JNIEnv*, jobject, jlong handle) {

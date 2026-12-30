@@ -14,6 +14,8 @@ typedef struct {
     int dualTipShape;       // < 0 = aucun
     float dualTipScale;
     float dualTipStrength;
+    float dualGrain;
+    float dualGrainScale;
     float contourNoise;
     int bitmapTipOn;
     unsigned int strokeSeed16;
@@ -61,6 +63,8 @@ typedef struct {
     float contourNoise;
     float dualTipScale;
     float dualTipStrength;
+    float dualGrain;
+    float dualGrainScale;
     int dualTipShape;
     int tipShape;
     int isElliptical;
@@ -167,6 +171,8 @@ typedef struct {
     float contourNoise;
     float dualTipScale;
     float dualTipStrength;
+    float dualGrain;
+    float dualGrainScale;
     int dualTipShape;
     int bitmapTipOn;
     unsigned int strokeSeed16;

@@ -1462,9 +1462,22 @@ class AtelierController(
         layerOp { it.fillPattern(patternId, scale, angleDeg, argb) }
     }
 
-    fun liquifyStroke(mode: Int, radiusPx: Float, strength: Float, xy: FloatArray, nPoints: Int) {
-        if (refuseIfLocked()) return
-        studio.liquifyStroke(mode, radiusPx, strength, xy, nPoints)
+    fun liquifyStroke(
+        mode: Int,
+        radiusPx: Float,
+        strength: Float,
+        xy: FloatArray,
+        nPoints: Int,
+        pressure: FloatArray? = null,
+    ) {
+        if (refuseIfLocked()) return studio.cancelLiquifyPreview()
+        studio.liquifyStroke(mode, radiusPx, strength, xy, nPoints, pressure)
+    }
+
+    /** Aperçu du geste en cours ; muet sur un calque verrouillé, le refus est dit au lever. */
+    fun liquifyPreview(mode: Int, radiusPx: Float, strength: Float, gesture: LiquifyGesture, done: () -> Unit) {
+        if (activeLayerLocked || activeLayerProjected) return done()
+        studio.liquifyPreview(mode, radiusPx, strength, gesture.xy(), gesture.count, gesture.pressures(), done)
     }
 
     /** [fontAssetName] : police livrée ou identifiant d'une police importée (voir `FontCatalog`). */

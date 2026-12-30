@@ -1549,8 +1549,11 @@ void CpuRenderBackend::setExtendedBrushDynamics(const BrushParams& params, std::
     dualTipScale_ = std::clamp(params.dualTipScale, 0.1f, 4.0f);
     dualTipStrength_ = std::clamp(params.dualTipStrength, 0.0f, 1.0f);
     strokeSeed_ = seed;
-    colourJitterParams_ = params;
-    colourJitter_ = params.hueJitter > 0.0f || params.satJitter > 0.0f || params.lightJitter > 0.0f;
+    dualGrain_ = std::clamp(params.dualGrain, 0.0f, 1.0f);
+    dualGrainScale_ = std::clamp(params.dualGrainScale, 0.25f, 8.0f);
+    colourJitterParams_ = colourAmplitudes(params);
+    colourJitter_ = colourJitterParams_.hueJitter > 0.0f || colourJitterParams_.satJitter > 0.0f ||
+                    colourJitterParams_.lightJitter > 0.0f;
 }
 
 float CpuRenderBackend::sampleBitmapTip(std::int32_t id, const Dab& dab, float dx, float dy) const noexcept {
@@ -1609,7 +1612,12 @@ float CpuRenderBackend::computeDabCoverage(const Dab& dab, const pixel_math::Dab
         dual.radius = std::max(0.5f, dab.radius * dualTipScale_);
         const pixel_math::DabFrame dualFrame = pixel_math::makeDabFrame(dual);
         const float dualDist = pixel_math::dabDistance(dualFrame, dx, dy);
-        const float dualCov = pixel_math::dabCoverage(dualDist, dual.radius, style_.hardness);
+        float dualCov = pixel_math::dabCoverage(dualDist, dual.radius, style_.hardness);
+        if (dualGrain_ > 0.0f) {
+            const float grain = samplePaperGrain(static_cast<double>(dab.x + dx) / dualGrainScale_,
+                                                 static_cast<double>(dab.y + dy) / dualGrainScale_);
+            dualCov *= (1.0f - dualGrain_) + dualGrain_ * grain;
+        }
         cov *= (1.0f - dualTipStrength_) + dualTipStrength_ * dualCov;
     }
     return cov;

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="brush_colour_source">Kleur volgt</string>
+    <string name="brush_colour_per_stroke">Elke streek</string>
+    <string name="brush_colour_pressure">Druk</string>
+    <string name="brush_colour_tilt">Kanteling</string>
+    <string name="brush_colour_speed">Snelheid</string>
+    <string name="brush_colour_hue">Tintverschuiving</string>
+    <string name="brush_colour_sat">Verzadigingsverschuiving</string>
+    <string name="brush_colour_light">Helderheidsverschuiving</string>
+    <string name="brush_dual_grain">Korrel van tweede punt</string>
+    <string name="brush_dual_grain_scale">Korrelgrootte</string>
+</resources>
