@@ -1851,6 +1851,12 @@ std::size_t Engine::evictGpuHistory(bool all, std::size_t maxTiles) {
     return requested;
 }
 
+bool Engine::isUndoEntryPersistableInState(const UndoEntry& e) noexcept {
+    // state.bin ne sait pas porter les changements structurels de calques, le texte, les réglages ni le vectoriel.
+    return e.canvasVectorMetas.empty() && (e.layerChange == LayerChange::None || e.layerChange == LayerChange::Mask) &&
+           !(e.layerChange == LayerChange::None && e.layerState.id != 0);
+}
+
 int Engine::tryGpuUndoRedo(bool isUndo) {
     if (!gpuHistoryUsable() || !pendingUndoEntries_.empty()) {
         return -1;
@@ -1861,6 +1867,9 @@ int Engine::tryGpuUndoRedo(bool isUndo) {
         return -1;
     }
     const UndoEntry& top = srcStack.back();
+    if (!isUndo && top.persistedBeforeCheckpoint && isUndoEntryPersistableInState(top)) {
+        return -1;
+    }
     if (top.layerChange != LayerChange::None || top.layerState.id != 0 || top.tiles.empty()) {
         return -1;
     }
@@ -2062,7 +2071,8 @@ int Engine::idle(int budgetUs) {
     }
     const bool checkpointPending = checkpointDue_ && !strokeActive_ && deferredReplay_.empty();
     const bool syncPending = !gpuDirtyKeys_.empty() && !strokeActive_;
-    return (!readbackQueue_.empty() || workerBusy || checkpointPending || syncPending) ? 1 : 0;
+    const bool compressionPending = compressInactiveLayers(t0 + std::chrono::microseconds(budgetUs));
+    return (!readbackQueue_.empty() || workerBusy || checkpointPending || syncPending || compressionPending) ? 1 : 0;
 }
 
 void Engine::flushAndCollectReadbacks() {
@@ -3175,6 +3185,8 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
         return applyMaskOp(op, updateBackend);
     case LayerOpKind::Duplicate:
         return executeDuplicate(op, updateBackend);
+    case LayerOpKind::ShadePass:
+        return applyShadePass(op, updateBackend);
     }
     return ES_ERR_ARGUMENT;
 }
@@ -3942,6 +3954,15 @@ int Engine::setStabilization(float amount) {
     return ES_OK;
 }
 
+int Engine::setSimSpeed(float minDpPerMs, float rangeDpPerMs) {
+    if (!std::isfinite(minDpPerMs) || !std::isfinite(rangeDpPerMs) || minDpPerMs < 0.0f || rangeDpPerMs < 0.0f) {
+        return ES_ERR_ARGUMENT;
+    }
+    simSpeedMin_ = minDpPerMs;
+    simSpeedRange_ = rangeDpPerMs;
+    return ES_OK;
+}
+
 int Engine::setPresentOptions(std::uint32_t paperColor, float paperGrain, bool grayscale,
                               int grid, float gridSpacing, std::uint32_t gridColor) {
     if (!std::isfinite(paperGrain) || paperGrain < 0.0f || paperGrain > 1.0f) {
@@ -4223,6 +4244,8 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
         strokeMeta_ = StrokeInputMeta{};   // sans chaîne : STROKE_BEGIN d'avant l'évolution 20
     }
     payload.inputSourceFlags = strokeMeta_.flags;
+    payload.vectorCut = cutsVectorPaths(carrier, brush, maskStroke);
+    vectorEraserSkipped_ = 0;
     if (isDirect && std::isfinite(wetPickup) && wetPickup > 0.f) {
         payload.smudgeStrength = std::min(wetPickup, 1.f);
     }
@@ -4247,6 +4270,10 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     // reste un plancher (la plus grande des deux s'applique).
     InputProfile profile = InputProfile::fromStabilization(stabilization_);
     profile.stringPullDp = std::max(profile.stringPullDp, inputStringPullDp_);
+    if (simSpeedRange_ > 0.0f) {
+        profile.simSpeedMinDpPerMs = simSpeedMin_;
+        profile.simSpeedRangeDpPerMs = simSpeedRange_;
+    }
     strokeStabilization_ = stabilization_;
     input_.begin(rawFirst, profile, viewScreenToCanvas, cfg_.dp_per_px);
     strokeBuilder_.begin(bp, seed);
@@ -4350,6 +4377,7 @@ bool Engine::tryApplyQuickShape() {
     payload.wetSampleY = strokeWetSampleY_;
     payload.hasWetSamplePos = true;
     payload.inputSourceFlags = strokeMeta_.flags;
+    payload.vectorCut = cutsVectorPaths(strokeLayerId_, strokeBrush_, strokeTargetMask_);
 
     if (appendJournal(RecordType::STROKE_BEGIN, encodeStrokeBegin(payload)) != ES_OK) {
         return false;
@@ -4778,6 +4806,7 @@ int Engine::endStroke() {
         payload.wetSampleY = strokeWetSampleY_;
         payload.hasWetSamplePos = true;
         payload.inputSourceFlags = strokeMeta_.flags;
+        payload.vectorCut = cutsVectorPaths(strokeLayerId_, strokeBrush_, strokeTargetMask_);
         strokeBrushSamples_ = strokeEditedShapeSamples_;
         int rc = appendJournal(RecordType::STROKE_CANCEL, encodeEmptyRecordPayload());
         if (rc == ES_OK) rc = appendJournal(RecordType::STROKE_BEGIN, encodeStrokeBegin(payload));
@@ -5415,6 +5444,8 @@ int Engine::redo() {
     if (redoStack_.back().layerChange == LayerChange::Props) {
         return undoRedoProps(false);
     }
+    const bool needsCheckpoint =
+        redoStack_.back().persistedBeforeCheckpoint && isUndoEntryPersistableInState(redoStack_.back());
 
     std::uint64_t seq = 0;
     const int jrc = appendJournal(RecordType::REDO, encodeEmptyRecordPayload(), &seq);
@@ -5427,6 +5458,17 @@ int Engine::redo() {
         return rc;
     }
     lastCompletedSeq_ = seq;
+    if (rc == 1 && !undoStack_.empty()) {
+        undoStack_.back().persistedBeforeCheckpoint = false;
+    }
+    // Pour les étapes de pixels/masque représentables dans state.bin, un point de reprise immédiat évite qu'un arrêt
+    // brutal ne rejoue REDO à vide. Les étapes structurelles (calques, texte, réglage, vectoriel) ne le déclenchent
+    // pas : sinon runCheckpointInternal() tronquerait l'historique d'annulation (suivi à part).
+    if (rc == 1 && needsCheckpoint) {
+        if (runCheckpointInternal() != ES_OK) {
+            checkpointDue_ = true;
+        }
+    }
     return rc;
 }
 
@@ -5508,9 +5550,8 @@ int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::v
 
     if (!beginData.targetMask && layers_[static_cast<std::size_t>(layerIdx)].isVector()) {
         applyVectorStroke(beginData.layerId, brushSamples, beginData.preset, beginData.params,
-                          beginData.color, beginData.opacity, sym, true, backendReady());
+                          beginData.color, beginData.opacity, sym, beginData.vectorCut, true, backendReady());
         backend_->setTileableMode(prevTileableMode);
-        redoStack_.clear();
         recomputeUndoRamBytes();
         ++strokesSinceCheckpoint_;
         return ES_OK;
@@ -6138,13 +6179,8 @@ int Engine::runCheckpointInternal() {
     // state.bin ne sait pas porter un changement de calque : l'historique jusqu'à la dernière étape « vers un nouveau
     // calque » est abandonné (en mémoire aussi, pour que le direct et la reprise annulent la même chose).
     for (std::size_t i = undoStack_.size(); i > 0; --i) {
-        const UndoEntry& e = undoStack_[i - 1];
-        const LayerChange change = e.layerChange;
-        // Les étapes de texte et de réglage (layerState sans changement) ne sont pas non plus portées par state.bin,
-        // ni la géométrie d'avant d'une opération de toile sur un calque vectoriel.
-        if (!e.canvasVectorMetas.empty() ||
-            (change != LayerChange::None && change != LayerChange::Mask && change != LayerChange::Props) ||
-            (change == LayerChange::None && e.layerState.id != 0)) {
+        const UndoEntry& entry = undoStack_[i - 1];
+        if (entry.layerChange != LayerChange::Props && !isUndoEntryPersistableInState(entry)) {
             undoStack_.erase(undoStack_.begin(), undoStack_.begin() + static_cast<std::ptrdiff_t>(i));
             break;
         }
@@ -6241,6 +6277,9 @@ int Engine::runCheckpointInternal() {
     }
 
     committedState_ = std::move(newCommitted);
+    for (auto& entry : redoStack_) {
+        entry.persistedBeforeCheckpoint = true;
+    }
     ::unlink(detail::joinPath(docDir_, kWetTilesFileName).c_str());
     checkpointDue_ = false;
     dirtyKeys_.clear();
@@ -6465,11 +6504,17 @@ bool Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
 
     const CanvasRect curScreenOnlyBounds =
         computeDabBounds(scratchScreenOnly_.data(), static_cast<int>(scratchScreenOnly_.size()));
-    const CanvasRect dirty = clipToCanvas(
+    CanvasRect dirty = clipToCanvas(
         unionRect(postStrokeDirty_,
                   unionRect(strokeFrameDirty_,
                             unionRect(strokePrevScreenOnlyBounds_, curScreenOnlyBounds))));
     postStrokeDirty_ = CanvasRect{};
+
+    // Lever après un aperçu allégé : la zone est redessinée en pleine qualité.
+    if (!strokeActive_ && !lodDirty_.empty()) {
+        dirty = clipToCanvas(unionRect(dirty, lodDirty_));
+        lodDirty_ = CanvasRect{};
+    }
 
     if (dirty.empty()) {
         return false; // CRUCIAL : empêche present(dirty={}) = recomposition plein écran !
@@ -6486,9 +6531,9 @@ bool Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
     }
 
     ensureSelectionTiles(curScreenOnlyBounds);
-    backend_->present(viewCanvasToScreen, dirty,
-                      scratchScreenOnly_.empty() ? nullptr : scratchScreenOnly_.data(),
-                      static_cast<int>(scratchScreenOnly_.size()));
+    presentFront(viewCanvasToScreen, dirty,
+                 scratchScreenOnly_.empty() ? nullptr : scratchScreenOnly_.data(),
+                 static_cast<int>(scratchScreenOnly_.size()));
     strokePresentedAnyFrame_ = true;
 
     if (strokeActive_) {

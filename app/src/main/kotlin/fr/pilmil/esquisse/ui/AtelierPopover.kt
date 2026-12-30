@@ -47,6 +47,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -2477,6 +2478,7 @@ private fun CanvasTab(
         )
     }
     CanvasStudioSection(controller.studio)
+    StudioAidsSection(controller)
 }
 
 @Composable
@@ -2615,6 +2617,29 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
             },
         )
     }
+    var pendingAuditReport by remember { mutableStateOf<fr.pilmil.esquisse.export.ExchangeExportAuditReport?>(null) }
+    val executeExchangeExport: (ExportFormat) -> Unit = { format ->
+        if (format == ExportFormat.ORA && includeProof) {
+            controller.exportWithProvenance(
+                format = ExportFormat.ORA,
+                withPaper = true,
+                embedXmp = false,
+                hardwareAttestation = hardwareAttestation,
+            )
+        } else {
+            controller.export(format)
+        }
+    }
+    pendingAuditReport?.let { report ->
+        ExchangeExportWarningDialog(
+            report = report,
+            onDismiss = { pendingAuditReport = null },
+            onProceed = {
+                pendingAuditReport = null
+                executeExchangeExport(report.format)
+            },
+        )
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2633,19 +2658,14 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
             modifier = Modifier.widthIn(min = 48.dp, max = 84.dp),
         )
         AtelierChip(stringResource(R.string.export_ora), false, modifier = Modifier.weight(1f)) {
-            if (includeProof) {
-                controller.exportWithProvenance(
-                    format = ExportFormat.ORA,
-                    withPaper = true,
-                    embedXmp = false,
-                    hardwareAttestation = hardwareAttestation,
-                )
-            } else {
-                controller.export(ExportFormat.ORA)
+            controller.prepareExchangeExportAudit(ExportFormat.ORA) { report ->
+                if (report.hasWarnings) pendingAuditReport = report else executeExchangeExport(ExportFormat.ORA)
             }
         }
         AtelierChip(stringResource(R.string.export_psd), false, modifier = Modifier.weight(1f)) {
-            controller.export(ExportFormat.PSD)
+            controller.prepareExchangeExportAudit(ExportFormat.PSD) { report ->
+                if (report.hasWarnings) pendingAuditReport = report else executeExchangeExport(ExportFormat.PSD)
+            }
         }
     }
 
@@ -2904,17 +2924,19 @@ private fun AtelierChipContent(
     corner: Dp,
     onClick: () -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val chipShape = RoundedCornerShape(corner.coerceAtMost(4.dp))
     Row(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(corner))
-            .background(if (selected) EsquisseColors.StudioSelectedBg else EsquisseColors.StudioFloatingElevated)
+            .clip(chipShape)
+            .background(if (selected) colors.primaryContainer else colors.surfaceVariant)
             .border(
                 width = if (selected) 1.dp else 0.dp,
-                color = if (selected) EsquisseColors.StudioAccent else Color.Transparent,
-                shape = RoundedCornerShape(corner),
+                color = if (selected) colors.primary else Color.Transparent,
+                shape = chipShape,
             )
             .then(if (isChoice) Modifier.semantics { this.selected = selected } else Modifier)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
@@ -2924,16 +2946,16 @@ private fun AtelierChipContent(
             Icon(
                 Icons.Default.Check,
                 contentDescription = null,
-                tint = EsquisseColors.StudioAccent,
+                tint = colors.onPrimaryContainer,
                 modifier = Modifier.padding(end = 4.dp).size(12.dp),
             )
         }
         Text(
             text = label,
             color = when {
-                !enabled -> EsquisseColors.StudioDimmed
-                selected -> EsquisseColors.StudioAccent
-                else -> EsquisseColors.StudioPaperDefault
+                !enabled -> colors.onSurfaceVariant.copy(alpha = 0.6f)
+                selected -> colors.onPrimaryContainer
+                else -> colors.onSurface
             },
             fontSize = 12.sp,
             maxLines = 2,

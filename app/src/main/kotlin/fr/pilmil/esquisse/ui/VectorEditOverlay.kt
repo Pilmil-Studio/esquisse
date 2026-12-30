@@ -2,29 +2,11 @@ package fr.pilmil.esquisse.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,33 +16,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.atelier.AtelierController
 import fr.pilmil.esquisse.atelier.VectorEditState
+import fr.pilmil.esquisse.atelier.VectorPathOps
 import fr.pilmil.esquisse.engine.VectorPathData
 import fr.pilmil.esquisse.input.ViewTransform
 import kotlin.math.hypot
-import kotlin.math.roundToInt
 
 private sealed interface VectorDragTarget {
     data class Node(val index: Int) : VectorDragTarget
     data class InHandle(val index: Int) : VectorDragTarget
     data class OutHandle(val index: Int) : VectorDragTarget
     data object WholePath : VectorDragTarget
+    data object Resize : VectorDragTarget
 }
 
 /**
@@ -91,6 +70,12 @@ fun VectorEditOverlay(
     }
     var dragTarget by remember { mutableStateOf<VectorDragTarget?>(null) }
     var lastCanvasPt by remember { mutableStateOf<Offset?>(null) }
+    var dragBase by remember { mutableStateOf<VectorPathData?>(null) }
+    var eraser by remember(editState.layerId) { mutableStateOf(false) }
+    var selectedNode by remember(editState.layerId, editState.pathIndex) { mutableStateOf(-1) }
+    val currentEraser by rememberUpdatedState(eraser)
+    val haptics = LocalHapticFeedback.current
+    val resizeOffsetPx = with(density) { 24.dp.toPx() }
 
     val displayed = localDraft ?: path
 
@@ -118,12 +103,29 @@ fun VectorEditOverlay(
                         val c = toCanvas(offset.x, offset.y)
                         val tolCanvas = (hitRadiusPx / currentTransform.zoom.coerceAtLeast(0.05f)).coerceAtLeast(8f)
                         localDraft = null
-                        controller.selectVectorPathAt(c.x, c.y, tolCanvas)
+                        if (currentEraser) {
+                            controller.eraseVectorIntersection(c.x, c.y, tolCanvas / 2f) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
+                            return@detectTapGestures
+                        }
+                        // Un appui sur un point du chemin choisi le désigne (retrait, ajout après lui).
+                        val node = currentPath?.nodes?.indexOfFirst { n ->
+                            val s = toScreen(n.x, n.y)
+                            hypot(offset.x - s.x, offset.y - s.y) < hitRadiusPx / 2f
+                        } ?: -1
+                        if (node >= 0) {
+                            selectedNode = node
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        } else {
+                            controller.selectVectorPathAt(c.x, c.y, tolCanvas)
+                        }
                     }
                 }
                 .pointerInput(editState.layerId, editState.pathIndex, editState.originalPath) {
                     detectDragGestures(
                         onDragStart = { start ->
+                            if (currentEraser) return@detectDragGestures
                             val p = localDraft ?: currentPath ?: return@detectDragGestures
                             var bestTarget: VectorDragTarget? = null
                             var bestDist = hitRadiusPx
@@ -151,7 +153,13 @@ fun VectorEditOverlay(
                                     }
                                 }
                             }
+                            VectorPathOps.bounds(p)?.let { b ->
+                                val corner = toScreen(b.right, b.bottom)
+                                val d = hypot(start.x - corner.x - resizeOffsetPx, start.y - corner.y - resizeOffsetPx)
+                                if (d < bestDist) bestTarget = VectorDragTarget.Resize
+                            }
                             dragTarget = bestTarget ?: VectorDragTarget.WholePath
+                            dragBase = p
                             lastCanvasPt = toCanvas(start.x, start.y)
                             localDraft = p
                         },
@@ -166,6 +174,13 @@ fun VectorEditOverlay(
                                 is VectorDragTarget.InHandle -> VectorEditState.moveInHandle(base, target.index, c.x, c.y)
                                 is VectorDragTarget.OutHandle -> VectorEditState.moveOutHandle(base, target.index, c.x, c.y)
                                 VectorDragTarget.WholePath -> VectorEditState.translatePath(base, c.x - prev.x, c.y - prev.y)
+                                VectorDragTarget.Resize -> {
+                                    val corner = toCanvas(
+                                        change.position.x - resizeOffsetPx,
+                                        change.position.y - resizeOffsetPx,
+                                    )
+                                    VectorPathOps.resize(dragBase ?: base, corner.x, corner.y)
+                                }
                             }
                             lastCanvasPt = c
                         },
@@ -221,7 +236,16 @@ fun VectorEditOverlay(
                     style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
             }
-            nodes.forEach { n ->
+            VectorPathOps.bounds(activePath)?.let { b ->
+                val corner = toScreen(b.right, b.bottom)
+                val handle = Offset(corner.x + resizeOffsetPx, corner.y + resizeOffsetPx)
+                val side = 14.dp.toPx()
+                val topLeft = Offset(handle.x - side / 2f, handle.y - side / 2f)
+                drawLine(EsquisseColors.StudioAccent.copy(alpha = 0.7f), corner, handle, strokeWidth = 1.5.dp.toPx())
+                drawRect(Color(0xFF1E1E20), topLeft, Size(side, side), style = Stroke(width = 5.dp.toPx()))
+                drawRect(EsquisseColors.StudioAccent, topLeft, Size(side, side), style = Stroke(width = 2.dp.toPx()))
+            }
+            nodes.forEachIndexed { index, n ->
                 val anchor = toScreen(n.x, n.y)
                 val hIn = toScreen(n.inX, n.inY)
                 val hOut = toScreen(n.outX, n.outY)
@@ -236,120 +260,25 @@ fun VectorEditOverlay(
                     drawCircle(EsquisseColors.StudioPaperDefault, radius = 4.dp.toPx(), center = hOut)
                 }
                 drawCircle(Color(0xFF1E1E20), radius = 8.dp.toPx(), center = anchor)
-                drawCircle(EsquisseColors.StudioAccent, radius = 5.5.dp.toPx(), center = anchor)
+                drawCircle(
+                    if (index == selectedNode) EsquisseColors.StudioPaperDefault else EsquisseColors.StudioAccent,
+                    radius = 5.5.dp.toPx(),
+                    center = anchor,
+                )
             }
         }
 
-        // Barre compacte d'actions vectorielles en haut de l'écran.
-        val barShape = RoundedCornerShape(18.dp)
-        Surface(
-            color = EsquisseColors.StudioFloatingBg,
-            shape = barShape,
-            tonalElevation = 6.dp,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = topPaddingDp + 8.dp, start = 12.dp, end = 12.dp)
-                .border(1.dp, EsquisseColors.StudioBorder, barShape),
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            ) {
-                if (displayed == null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            stringResource(R.string.ux_vector_hint),
-                            color = EsquisseColors.StudioPaperDefault,
-                            fontSize = 12.sp,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        TextButton(onClick = onDone, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text(
-                                stringResource(R.string.ux_vector_done),
-                                color = EsquisseColors.StudioAccent,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
-                } else {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    ) {
-                        val widthDownCd = stringResource(R.string.ux_vector_width_down)
-                        val widthUpCd = stringResource(R.string.ux_vector_width_up)
-                        val fillCd = stringResource(R.string.ux_vector_toggle_fill)
-                        val deleteCd = stringResource(R.string.ux_vector_delete_path)
-                        IconButton(
-                            onClick = {
-                                controller.commitVectorPathUpdate(
-                                    VectorEditState.setStrokeWidth(displayed, (displayed.strokeWidth - 2f)),
-                                )
-                            },
-                            modifier = Modifier.size(48.dp).semantics { contentDescription = widthDownCd },
-                        ) {
-                            Icon(Icons.Default.Remove, null, tint = EsquisseColors.StudioPaperDefault)
-                        }
-                        Text(
-                            stringResource(R.string.ux_vector_width_fmt, displayed.strokeWidth.roundToInt()),
-                            color = EsquisseColors.StudioPaperDefault,
-                            fontSize = 12.sp,
-                        )
-                        IconButton(
-                            onClick = {
-                                controller.commitVectorPathUpdate(
-                                    VectorEditState.setStrokeWidth(displayed, (displayed.strokeWidth + 2f)),
-                                )
-                            },
-                            modifier = Modifier.size(48.dp).semantics { contentDescription = widthUpCd },
-                        ) {
-                            Icon(Icons.Default.Add, null, tint = EsquisseColors.StudioPaperDefault)
-                        }
-                        if (displayed.nodes.size >= VectorEditState.MIN_NODE_COUNT_CLOSED) {
-                            AtelierChip(
-                                stringResource(if (displayed.closed) R.string.ux_vector_open_path else R.string.ux_vector_close_path),
-                                displayed.closed,
-                            ) {
-                                controller.commitVectorPathUpdate(VectorEditState.toggleClosed(displayed))
-                            }
-                            IconButton(
-                                onClick = {
-                                    controller.commitVectorPathUpdate(
-                                        VectorEditState.toggleFill(displayed, activeColorArgb),
-                                    )
-                                },
-                                modifier = Modifier.size(48.dp).semantics {
-                                    contentDescription = fillCd
-                                    selected = displayed.fillArgb != 0
-                                },
-                            ) {
-                                Icon(
-                                    Icons.Default.FormatColorFill,
-                                    null,
-                                    tint = if (displayed.fillArgb != 0) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = { controller.removeSelectedVectorPath() },
-                            modifier = Modifier.size(48.dp).semantics { contentDescription = deleteCd },
-                        ) {
-                            Icon(Icons.Default.Delete, null, tint = EsquisseColors.StudioDanger)
-                        }
-                        TextButton(onClick = onDone, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text(
-                                stringResource(R.string.ux_vector_done),
-                                color = EsquisseColors.StudioAccent,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        VectorEditBar(
+            controller = controller,
+            path = displayed,
+            selectedNode = selectedNode,
+            eraserActive = eraser,
+            activeColorArgb = activeColorArgb,
+            simplifyTolerancePx = with(density) { 3.dp.toPx() } / currentTransform.zoom.coerceAtLeast(0.05f),
+            onEraserChange = { eraser = it },
+            onNodeChange = { selectedNode = it },
+            onDone = onDone,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = topPaddingDp + 8.dp, start = 12.dp, end = 12.dp),
+        )
     }
 }

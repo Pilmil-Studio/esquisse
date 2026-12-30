@@ -149,6 +149,8 @@ data class FeuilletMeta(
     /** Dernier mode d'espace de travail actif pour ce feuillet (Carnet par défaut). */
     val workspaceMode: fr.pilmil.esquisse.atelier.WorkspaceMode = fr.pilmil.esquisse.atelier.WorkspaceMode.CARNET,
     val physicalPaper: fr.pilmil.esquisse.engine.PaperFormat? = null,
+    /** Planche de bande dessinée affichée sur la feuille ; null : aucune. */
+    val comicPanels: fr.pilmil.esquisse.atelier.ComicPanelSettings? = null,
 ) {
     val isVariant: Boolean get() = parentId != null
 }

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calib_start">Calibrar</string>
+    <string name="calib_restore">Restaurar</string>
+    <string name="calib_title">Calibração</string>
+    <string name="calib_step_slow">Faça uma linha lenta sem levantar.</string>
+    <string name="calib_step_free">Rabisque variando pressão e velocidade.</string>
+    <string name="calib_too_short">Mantenha o contato por pelo menos 2 segundos.</string>
+    <string name="calib_retry">Refazer</string>
+    <string name="calib_apply">Aplicar</string>
+    <string name="calib_profile_fmt">Perfil: %1$s</string>
+    <string name="calib_tremor_fmt">Tremor: %1$s dp</string>
+    <string name="calib_smoothing_fmt">Suavização: %1$s</string>
+    <string name="calib_unchanged">sem mudança</string>
+    <string name="calib_pressure_fmt">Pressão: %1$s – %2$s</string>
+    <string name="calib_speed_fmt">Velocidade: %1$s – %2$s dp/ms</string>
+    <string name="calib_same_tool">Use a mesma ferramenta nos dois gestos.</string>
+</resources>

@@ -20,7 +20,8 @@ TEST(StudioJournalTest, AVectorLayerStrokeNeverUsesTheOptionalVersion) {
     for (const auto& r : read.records) {
         if (r.type != RecordType::STROKE_BEGIN) continue;
         ++begins;
-        EXPECT_EQ(r.payload.at(0), 5u);
+        // Gomme sur calque vectoriel : coupe (v10), jamais les réglages facultatifs (v11).
+        EXPECT_EQ(r.payload.at(0), kStrokeBeginVersionVectorCut);
     }
     EXPECT_EQ(begins, 1);
 }

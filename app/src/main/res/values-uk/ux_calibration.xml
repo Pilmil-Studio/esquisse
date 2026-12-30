@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calib_start">Калібрувати</string>
+    <string name="calib_restore">Відновити</string>
+    <string name="calib_title">Калібрування</string>
+    <string name="calib_step_slow">Проведіть повільну лінію, не відриваючи.</string>
+    <string name="calib_step_free">Малюйте, змінюючи натиск і швидкість.</string>
+    <string name="calib_too_short">Тримайте дотик щонайменше 2 секунди.</string>
+    <string name="calib_retry">Повторити</string>
+    <string name="calib_apply">Застосувати</string>
+    <string name="calib_profile_fmt">Профіль: %1$s</string>
+    <string name="calib_tremor_fmt">Тремтіння: %1$s dp</string>
+    <string name="calib_smoothing_fmt">Згладжування: %1$s</string>
+    <string name="calib_unchanged">без змін</string>
+    <string name="calib_pressure_fmt">Натиск: %1$s – %2$s</string>
+    <string name="calib_speed_fmt">Швидкість: %1$s – %2$s dp/ms</string>
+    <string name="calib_same_tool">Використовуйте той самий інструмент для обох жестів.</string>
+</resources>

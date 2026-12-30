@@ -123,6 +123,55 @@ class GestureArbiterTest {
     }
 
     @Test
+    fun stationaryContactThatSpreadsDuringProvisionalStrokeIsCanceled() {
+        val listener = RecordingListener()
+        val arbiter = GestureArbiter(listener, palmTouchMajorPx = 120f, usePalmContactGrowth = true)
+        arbiter.onTouchEvent(TouchAction.DOWN, 1, 0.0, PointerTool.FINGER, 50f, 50f, touchMajor0 = 66f)
+        arbiter.onTouchEvent(TouchAction.MOVE, 1, 16.0, PointerTool.FINGER, 52f, 50f, touchMajor0 = 104f)
+        arbiter.onTouchEvent(TouchAction.UP, 1, 30.0, PointerTool.FINGER, 52f, 50f)
+
+        assertEquals(listOf("begin:false", "cancel"), listener.events)
+        assertFalse(arbiter.isDrawingStroke)
+    }
+
+    @Test
+    fun movingFingerCanReturnToItsOriginWithALargerContact() {
+        val listener = RecordingListener()
+        val arbiter = GestureArbiter(listener, palmTouchMajorPx = 120f, usePalmContactGrowth = true)
+        arbiter.onTouchEvent(TouchAction.DOWN, 1, 0.0, PointerTool.FINGER, 50f, 50f, touchMajor0 = 66f)
+        arbiter.onTouchEvent(TouchAction.MOVE, 1, 12.0, PointerTool.FINGER, 70f, 50f)
+        arbiter.onTouchEvent(TouchAction.MOVE, 1, 24.0, PointerTool.FINGER, 50f, 50f, touchMajor0 = 104f)
+        arbiter.onTouchEvent(TouchAction.UP, 1, 36.0, PointerTool.FINGER, 50f, 50f)
+
+        assertEquals(listOf("begin:false", "move", "move", "end"), listener.events)
+    }
+
+    @Test
+    fun baselineKeepsDotWithContactGrowthBelowThreshold() {
+        val listener = RecordingListener()
+        val arbiter = GestureArbiter(listener, palmTouchMajorPx = 120f)
+        arbiter.onTouchEvent(TouchAction.DOWN, 1, 0.0, PointerTool.FINGER, 50f, 50f, touchMajor0 = 66f)
+        arbiter.onTouchEvent(TouchAction.MOVE, 1, 16.0, PointerTool.FINGER, 52f, 50f, touchMajor0 = 104f)
+        arbiter.onTouchEvent(TouchAction.UP, 1, 30.0, PointerTool.FINGER, 52f, 50f)
+
+        assertEquals(listOf("begin:false", "move", "end"), listener.events)
+    }
+
+    @Test
+    fun contactAboveThresholdStillTriggersRejectionWhileMoving() {
+        val listener = RecordingListener()
+        val arbiter = GestureArbiter(listener, palmTouchMajorPx = 120f, usePalmContactGrowth = true)
+        arbiter.onTouchEvent(TouchAction.DOWN, 1, 0.0, PointerTool.FINGER, 50f, 50f, touchMajor0 = 66f)
+        arbiter.onTouchEvent(TouchAction.MOVE, 1, 16.0, PointerTool.FINGER, 75f, 50f, touchMajor0 = 200f)
+        arbiter.onTouchEvent(TouchAction.UP, 1, 30.0, PointerTool.FINGER, 75f, 50f)
+        arbiter.onTouchEvent(TouchAction.DOWN, 1, 60.0, PointerTool.FINGER, 50f, 50f, touchMajor0 = 66f)
+        arbiter.onTouchEvent(TouchAction.MOVE, 1, 110.0, PointerTool.FINGER, 95f, 50f, touchMajor0 = 200f)
+        arbiter.onTouchEvent(TouchAction.UP, 1, 125.0, PointerTool.FINGER, 95f, 50f)
+
+        assertEquals(listOf("begin:false", "cancel", "begin:false", "end"), listener.events)
+    }
+
+    @Test
     fun longPressTriggersPickerAndSelectModeDrawsLasso() {
         val listener = RecordingListener()
         val arbiter = GestureArbiter(listener)

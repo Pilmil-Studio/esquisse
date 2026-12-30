@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calib_start">Kalibreren</string>
+    <string name="calib_restore">Herstellen</string>
+    <string name="calib_title">Kalibratie</string>
+    <string name="calib_step_slow">Trek een langzame lijn zonder los te laten.</string>
+    <string name="calib_step_free">Krabbel met wisselende druk en snelheid.</string>
+    <string name="calib_too_short">Houd minstens 2 seconden contact.</string>
+    <string name="calib_retry">Opnieuw</string>
+    <string name="calib_apply">Toepassen</string>
+    <string name="calib_profile_fmt">Profiel: %1$s</string>
+    <string name="calib_tremor_fmt">Trilling: %1$s dp</string>
+    <string name="calib_smoothing_fmt">Gladstrijken: %1$s</string>
+    <string name="calib_unchanged">ongewijzigd</string>
+    <string name="calib_pressure_fmt">Druk: %1$s – %2$s</string>
+    <string name="calib_speed_fmt">Snelheid: %1$s – %2$s dp/ms</string>
+    <string name="calib_same_tool">Gebruik voor beide gebaren hetzelfde gereedschap.</string>
+</resources>

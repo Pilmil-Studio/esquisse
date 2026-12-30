@@ -625,7 +625,7 @@ void ProvenanceChain::updateStats(RecordType type, std::uint64_t seq, const std:
         return;
     case RecordType::STROKE_BEGIN:
         strokeOpen_ = true;
-        strokeFlags_ = len > kStrokeBeginFlagsOffset && (payload[0] == kStrokeBeginVersionInput || payload[0] == kStrokeBeginVersionStudio)
+        strokeFlags_ = len > kStrokeBeginFlagsOffset && strokeBeginHasInputFlags(payload[0])
                            ? payload[kStrokeBeginFlagsOffset] : std::uint8_t{0};
         strokeSamples_ = 0;
         return;
