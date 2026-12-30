@@ -144,15 +144,85 @@ TEST_F(JournalVectorPathsTest, DestructiveOperationsAreRejected) {
     expectRefused(ES_ERR_UNSUPPORTED);
 }
 
-TEST_F(JournalVectorPathsTest, UndoAndRedoAreRejected) {
+TEST_F(JournalVectorPathsTest, UndoIsRejected) {
     write([&](JournalWriter& w) {
         genesis(w);
         stroke(w, pen());
         record(w, RecordType::UNDO, encodeEmptyRecordPayload());
     });
     expectRefused(ES_ERR_UNSUPPORTED);
-    write([&](JournalWriter& w) { record(w, RecordType::REDO, encodeEmptyRecordPayload()); });
+}
+
+TEST_F(JournalVectorPathsTest, RedoAloneIsRejected) {
+    write([&](JournalWriter& w) {
+        genesis(w);
+        stroke(w, pen());
+        record(w, RecordType::REDO, encodeEmptyRecordPayload());
+    });
     expectRefused(ES_ERR_UNSUPPORTED);
+}
+
+TEST_F(JournalVectorPathsTest, CompletedEraserIsRejected) {
+    write([&](JournalWriter& w) {
+        genesis(w);
+        auto p = pen();
+        p.params.erase = true;
+        stroke(w, p);
+    });
+    expectRefused(ES_ERR_UNSUPPORTED);
+}
+
+TEST_F(JournalVectorPathsTest, ClearOnSourceIsRejected) {
+    write([&](JournalWriter& w) {
+        genesis(w);
+        stroke(w, pen());
+        LayerExtraRecord clear{2, source.id};
+        record(w, RecordType::LAYER_EXTRA, encodeLayerExtra(clear));
+    });
+    expectRefused(ES_ERR_UNSUPPORTED);
+}
+
+TEST_F(JournalVectorPathsTest, ExcessiveSpacingIsRejected) {
+    write([&](JournalWriter& w) {
+        genesis(w);
+        auto p = pen();
+        p.params.spacingRatio = 4.0f;
+        stroke(w, p);
+    });
+    expectRefused(ES_ERR_UNSUPPORTED);
+}
+
+TEST_F(JournalVectorPathsTest, LowHardnessIsRejected) {
+    write([&](JournalWriter& w) {
+        genesis(w);
+        auto p = pen();
+        p.params.hardness = 0.0f;
+        stroke(w, p);
+    });
+    expectRefused(ES_ERR_UNSUPPORTED);
+}
+
+TEST_F(JournalVectorPathsTest, MarkerLowPressurePreservesMinRadius) {
+    write([&](JournalWriter& w) {
+        genesis(w);
+        StrokeBeginPayload m = pen();
+        m.preset = ES_BRUSH_MARKER;
+        m.params = presetParams(BrushPreset::Marker);
+        m.params.baseRadius = 8.0f;
+        std::vector<StrokeSample> samples;
+        for (std::size_t i = 0; i < 6; ++i) {
+            samples.push_back(StrokeSample{10.0f + static_cast<float>(i) * 4.0f, 20.0f,
+                                           static_cast<float>(i), 0.2f, 0.0f, 0.0f});
+        }
+        record(w, RecordType::STROKE_BEGIN, encodeStrokeBegin(m));
+        record(w, RecordType::STROKE_SAMPLES, encodeStrokeSamples(samples));
+        record(w, RecordType::STROKE_END, encodeEmptyRecordPayload());
+    });
+    VectorLayerData out;
+    ASSERT_EQ(reconstructJournalVectorLayer(dir.path(), seq, source, out), ES_OK);
+    ASSERT_EQ(out.paths.size(), 1u);
+    ASSERT_FALSE(out.paths[0].nodes.empty());
+    EXPECT_NEAR(out.paths[0].nodes.front().width, 12.8f, 0.1f);
 }
 
 TEST_F(JournalVectorPathsTest, CustomBitmapTipIsRejected) {

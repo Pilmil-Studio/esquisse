@@ -162,8 +162,16 @@ bool appendJournalSamples(const JournalRecord& record, std::vector<BrushSample>&
 }
 
 VectorPath fitJournalStroke(const StrokeBeginPayload& begin, const std::vector<BrushSample>& samples) {
-    const float widthPx = std::max(0.5f, begin.params.baseRadius * 2.0f);
-    return fitSamplesToVectorPath(samples, begin.color | 0xFF000000u, widthPx, begin.opacity, false);
+    const float maxFactor = std::max({1.0f, begin.params.minRadiusFactor, begin.params.maxRadiusFactor});
+    const float widthPx = std::max(0.5f, begin.params.baseRadius * 2.0f * maxFactor);
+    std::vector<BrushSample> adjusted = samples;
+    for (BrushSample& s : adjusted) {
+        const float p = std::clamp(std::isfinite(s.pressure) ? s.pressure : 1.0f, 0.0f, 1.0f);
+        const float factor = begin.params.minRadiusFactor +
+                             (begin.params.maxRadiusFactor - begin.params.minRadiusFactor) * p;
+        s.pressure = factor / maxFactor;
+    }
+    return fitSamplesToVectorPath(adjusted, begin.color | 0xFF000000u, widthPx, begin.opacity, false);
 }
 
 VectorPath journalStrokeBranch(const VectorPath& base, const StrokeBeginPayload& begin, int branch) {
@@ -188,13 +196,17 @@ bool canCopyJournalStroke(const StrokeBeginPayload& begin) {
     default:
         return false;
     }
+    const BrushParams preset = presetParams(static_cast<BrushPreset>(begin.preset));
     return !begin.targetMask && begin.selection.whole && begin.tileableMode == 0 && begin.wetPickup == 0.0f &&
            begin.opacity >= 0.0f && begin.opacity <= 1.0f &&
            begin.symmetryMode <= ES_SYM_RADIAL &&
            (begin.symmetryMode != ES_SYM_RADIAL || (begin.symmetryRadialCount >= 2 && begin.symmetryRadialCount <= 16)) &&
            !p.erase && p.baseRadius >= 0.25f && p.baseRadius <= 2048.0f && p.mixRatio == 0.0f &&
+           p.minRadiusFactor >= 0.0f && p.minRadiusFactor <= p.maxRadiusFactor && p.maxRadiusFactor <= 2.0f &&
            p.tipShape == TipShape::Circle && p.fixedAspect == 1.0f && p.tiltResponse == 0.0f &&
-           p.grainStrength >= 0.0f && p.grainStrength <= presetParams(static_cast<BrushPreset>(begin.preset)).grainStrength &&
+           p.grainStrength >= 0.0f && p.grainStrength <= preset.grainStrength &&
+           p.spacingRatio > 0.0f && p.spacingRatio <= preset.spacingRatio &&
+           p.hardness >= preset.hardness && p.hardness <= 1.0f &&
            p.scatter == 0.0f && p.angleJitter == 0.0f && p.contourNoise == 0.0f && p.pressureGamma == 1.0f &&
            p.dualTipShape < 0 && p.bitmapTipId < 0 && p.hueJitter == 0.0f && p.satJitter == 0.0f &&
            p.lightJitter == 0.0f && p.opacityJitter == 0.0f;
