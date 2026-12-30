@@ -317,6 +317,7 @@ private:
     TileRect tileRect(int tx, int ty) const noexcept;
     bool selectionOn() const noexcept { return selActive_ && sel_ != nil; }
     EsqStroke strokeUniforms() const noexcept;
+    EsqLive liveUniforms() const noexcept;
     void uploadMaskTile(id<MTLTexture> tex, int tx, int ty, const std::uint8_t* cov);
     bool ensureWetColour();
     bool ensureCloneTexture();
@@ -1208,6 +1209,18 @@ EsqStroke MetalRenderBackendImpl::strokeUniforms() const noexcept {
     return s;
 }
 
+// Mêmes conditions que commitWet : rien ne doit changer au lever.
+EsqLive MetalRenderBackendImpl::liveUniforms() const noexcept {
+    const bool useClone = cloneActive_ && cloneActiveBrush_ &&
+                          (cloneSnapshotValid_ || cloneSourceTilesPopulated_) && !style_.erase;
+    EsqLive live{};
+    live.cloneOffset = simd_make_float2(cloneOffsetX_, cloneOffsetY_);
+    live.useClone = (useClone && cloneTex_ != nil) ? 1 : 0;
+    live.useWetCol = (colourJitter_ && !style_.erase && !useClone && wetCol_ != nil) ? 1 : 0;
+    live.tileableMode = tileableMode_;
+    return live;
+}
+
 // ------------------------------------------------------------------------------------------------
 // Calque actif et trait
 // ------------------------------------------------------------------------------------------------
@@ -1341,37 +1354,13 @@ bool MetalRenderBackendImpl::registerBitmapTip(std::int32_t id, const std::uint8
     if (id < 0 || alpha == nullptr || w <= 0 || h <= 0 || w > 4096 || h > 4096) {
         return false;
     }
+    // Même réduction que les rendus CPU et GLES (chaque côté borné à part), pour que la pointe ne change pas d'un
+    // rendu à l'autre.
+    pixel_math::BitmapTip reduced = pixel_math::makeBitmapTip(alpha, w, h);
     BitmapTip tip;
-    if (w <= 256 && h <= 256) {
-        tip.w = w;
-        tip.h = h;
-        const std::size_t count = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
-        tip.alpha.assign(alpha, alpha + count);
-    } else {
-        const double scale = std::min(256.0 / static_cast<double>(w), 256.0 / static_cast<double>(h));
-        tip.w = std::clamp(static_cast<int>(std::lround(static_cast<double>(w) * scale)), 1, 256);
-        tip.h = std::clamp(static_cast<int>(std::lround(static_cast<double>(h) * scale)), 1, 256);
-        tip.alpha.resize(static_cast<std::size_t>(tip.w) * static_cast<std::size_t>(tip.h));
-        for (int dy = 0; dy < tip.h; ++dy) {
-            const int sy0 = static_cast<int>((static_cast<std::int64_t>(dy) * h) / tip.h);
-            const int sy1 = std::max(sy0 + 1, static_cast<int>((static_cast<std::int64_t>(dy + 1) * h + tip.h - 1) / tip.h));
-            for (int dx = 0; dx < tip.w; ++dx) {
-                const int sx0 = static_cast<int>((static_cast<std::int64_t>(dx) * w) / tip.w);
-                const int sx1 = std::max(sx0 + 1, static_cast<int>((static_cast<std::int64_t>(dx + 1) * w + tip.w - 1) / tip.w));
-                std::uint32_t sum = 0;
-                std::uint32_t cnt = 0;
-                for (int sy = sy0; sy < std::min(sy1, h); ++sy) {
-                    const std::size_t rowOff = static_cast<std::size_t>(sy) * static_cast<std::size_t>(w);
-                    for (int sx = sx0; sx < std::min(sx1, w); ++sx) {
-                        sum += alpha[rowOff + static_cast<std::size_t>(sx)];
-                        ++cnt;
-                    }
-                }
-                tip.alpha[static_cast<std::size_t>(dy) * static_cast<std::size_t>(tip.w) + static_cast<std::size_t>(dx)] =
-                    static_cast<std::uint8_t>(cnt > 0 ? (sum + cnt / 2u) / cnt : 0u);
-            }
-        }
-    }
+    tip.w = reduced.w;
+    tip.h = reduced.h;
+    tip.alpha = std::move(reduced.alpha);
     @autoreleasepool {
         bitmapTips_[id] = std::move(tip);
     }
@@ -2404,8 +2393,12 @@ void MetalRenderBackendImpl::dispatchFinalBegin(int stage, id<MTLTexture> out, c
     [enc setTexture:(clipBase_ != nil ? clipBase_ : dummy_) atIndex:4];
     [enc setTexture:out atIndex:5];
     [enc setTexture:(u.maskTarget != 0 ? maskedLayer_ : dummy_) atIndex:6];
-    [enc setTexture:paper_ atIndex:7];
+    const EsqLive live = liveUniforms();
+    [enc setTexture:(live.useWetCol != 0 ? wetCol_ : dummy_) atIndex:7];
+    [enc setTexture:(live.useClone != 0 ? cloneTex_ : dummy_) atIndex:8];
+    [enc setTexture:paper_ atIndex:9];
     [enc setBytes:&u length:sizeof(u) atIndex:0];
+    [enc setBytes:&live length:sizeof(live) atIndex:1];
     dispatch(enc, finalBeginPso_, t.w, t.h);
 }
 
@@ -3126,6 +3119,10 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
         [enc setFragmentTexture:(selectionOn() ? sel_ : dummy_) atIndex:7];
         [enc setFragmentTexture:(drawVeil ? veil_ : dummy_) atIndex:8];
         [enc setFragmentTexture:(presentMaskTarget ? maskedLayer_ : dummy_) atIndex:9];
+        const EsqLive live = liveUniforms();
+        [enc setFragmentTexture:(live.useWetCol != 0 ? wetCol_ : dummy_) atIndex:10];
+        [enc setFragmentTexture:(live.useClone != 0 ? cloneTex_ : dummy_) atIndex:11];
+        [enc setFragmentBytes:&live length:sizeof(live) atIndex:1];
         [enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
 
         // 3. Tampons provisoires/prédits à l'écran uniquement (sans toucher wet ni active).

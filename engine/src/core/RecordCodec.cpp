@@ -124,9 +124,12 @@ std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
     std::vector<std::uint8_t> buf;
     buf.reserve(192);
     const bool withInput = in.inputSourceFlags != 0u;
-    const std::uint32_t studio = studioMask(in);
-    detail::appendU8(buf, studio != 0u           ? kStrokeBeginVersionStudio
-                          : withInput            ? kStrokeBeginVersionInput
+    // Un calque vectoriel neutralise les réglages facultatifs : une coupe (v10) n'en porte jamais.
+    const std::uint32_t studio = in.vectorCut ? 0u : studioMask(in);
+    const bool fullTail = withInput || in.vectorCut || studio != 0u;
+    detail::appendU8(buf, in.vectorCut            ? kStrokeBeginVersionVectorCut
+                          : studio != 0u          ? kStrokeBeginVersionStudio
+                          : withInput             ? kStrokeBeginVersionInput
                           : in.targetMask        ? kStrokeBeginVersionMask
                           : in.selection.whole   ? kStrokeBeginVersion
                                                  : kStrokeBeginVersionSelection);
@@ -159,13 +162,13 @@ std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
     detail::appendU8(buf, static_cast<std::uint8_t>(in.params.startStyle));
     detail::appendU8(buf, static_cast<std::uint8_t>(in.params.endStyle));
     detail::appendF32Le(buf, in.params.tiltResponse);
-    if (withInput || studio != 0u) {
+    if (fullTail) {
         detail::appendU8(buf, in.inputSourceFlags);
     }
     if (studio != 0u) {
         appendStudio(buf, in, studio);
     }
-    if (in.targetMask || withInput || studio != 0u) {
+    if (in.targetMask || fullTail) {
         appendSelection(buf, in.selection);
         detail::appendU8(buf, in.targetMask ? 1u : 0u);
     } else if (!in.selection.whole) {
@@ -249,6 +252,7 @@ bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload&
                                                                    version == kStrokeBeginVersionSelection ||
                                                                    version == kStrokeBeginVersionMask ||
                                                                    version == kStrokeBeginVersionInput ||
+                                                                   version == kStrokeBeginVersionVectorCut ||
                                                                    version == kStrokeBeginVersionStudio)) {
         return false;
     }
@@ -318,8 +322,8 @@ bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload&
         }
         parsed.params.tiltResponse = std::clamp(parsed.params.tiltResponse, 0.0f, 1.0f);
     }
-    if ((version == kStrokeBeginVersionInput || version == kStrokeBeginVersionStudio) &&
-        !cursor.readU8(parsed.inputSourceFlags)) {
+    parsed.vectorCut = version == kStrokeBeginVersionVectorCut;
+    if (strokeBeginHasInputFlags(version) && !cursor.readU8(parsed.inputSourceFlags)) {
         return false;
     }
     if (version == kStrokeBeginVersionStudio && !readStudio(cursor, parsed)) {
@@ -593,6 +597,13 @@ std::vector<std::uint8_t> encodeLayerOp(const LayerOpPayload& in) {
         break;
     case LayerOpKind::DetachRasterLink:
         break;
+    case LayerOpKind::ShadePass:
+        detail::appendU32Le(buf, in.newLayerId);
+        detail::appendU32Le(buf, static_cast<std::uint32_t>(in.shadeStepX));
+        detail::appendU32Le(buf, static_cast<std::uint32_t>(in.shadeStepY));
+        detail::appendU32Le(buf, in.shadeDistance);
+        detail::appendU32Le(buf, in.shadeArgb);
+        break;
     case LayerOpKind::DetachSheetRasterLink:
         detail::appendU8(buf, static_cast<std::uint8_t>(in.name.size()));
         buf.insert(buf.end(), in.name.begin(), in.name.end());
@@ -778,6 +789,23 @@ bool decodeLayerOp(const std::vector<std::uint8_t>& buf, LayerOpPayload& out) {
             !cursor.readU32Le(parsed.flatFrom) || !cursor.readU32Le(parsed.flatTo) ||
             cursor.remaining() != 0) return false;
         break;
+    case static_cast<std::uint8_t>(LayerOpKind::ShadePass): {
+        parsed.op = LayerOpKind::ShadePass;
+        std::uint32_t stepX = 0;
+        std::uint32_t stepY = 0;
+        if (!cursor.readU32Le(parsed.newLayerId) || parsed.newLayerId == 0 || parsed.newLayerId > 0xFFFFu ||
+            !cursor.readU32Le(stepX) || !cursor.readU32Le(stepY) || !cursor.readU32Le(parsed.shadeDistance) ||
+            !cursor.readU32Le(parsed.shadeArgb) || cursor.remaining() != 0) {
+            return false;
+        }
+        parsed.shadeStepX = static_cast<std::int32_t>(stepX);
+        parsed.shadeStepY = static_cast<std::int32_t>(stepY);
+        // Un pas unitaire : au-delà, la tuile ombrée lirait hors de son voisinage.
+        for (const std::int32_t step : {parsed.shadeStepX, parsed.shadeStepY}) {
+            if (step < -65536 || step > 65536) return false;
+        }
+        break;
+    }
     case static_cast<std::uint8_t>(LayerOpKind::DetachRasterLink):
         if (cursor.remaining() != 0) return false;
         parsed.op = LayerOpKind::DetachRasterLink;
@@ -1859,6 +1887,9 @@ std::vector<std::uint8_t> encodeVectorOp(const VectorOpRecord& in) {
         vector_io::appendPath(buf, in.path);
     } else if (in.op == 7u) {
         vector_io::appendLayerData(buf, in.layerData);
+    } else if (in.op == 8u) {
+        vector_io::appendU32Le(buf, static_cast<std::uint32_t>(in.pieces.size()));
+        for (const VectorPath& piece : in.pieces) vector_io::appendPath(buf, piece);
     }
     return buf;
 }
@@ -1871,7 +1902,7 @@ bool decodeVectorOp(const std::vector<std::uint8_t>& buf, VectorOpRecord& out) {
     std::uint32_t rawPathIdx = 0;
     VectorOpRecord parsed;
     if (!vector_io::readU8(cur, rem, v) || v != kSelectionRecordVersion ||
-        !vector_io::readU8(cur, rem, parsed.op) || parsed.op < 1u || parsed.op > 7u ||
+        !vector_io::readU8(cur, rem, parsed.op) || parsed.op < 1u || parsed.op > 8u ||
         !vector_io::readU32Le(cur, rem, parsed.layerId) ||
         !vector_io::readU32Le(cur, rem, parsed.parentId) ||
         !vector_io::readU32Le(cur, rem, rawParentIdx) ||
@@ -1886,6 +1917,14 @@ bool decodeVectorOp(const std::vector<std::uint8_t>& buf, VectorOpRecord& out) {
         if (!vector_io::readPath(cur, rem, parsed.path)) return false;
     } else if (parsed.op == 7u) {
         if (!vector_io::readLayerData(cur, rem, parsed.layerData)) return false;
+    } else if (parsed.op == 8u) {
+        std::uint32_t count = 0;
+        if (!vector_io::readU32Le(cur, rem, count) || count > kMaxVectorPathsPerLayer) return false;
+        for (std::uint32_t i = 0; i < count; ++i) {
+            VectorPath piece;
+            if (!vector_io::readPath(cur, rem, piece)) return false;
+            parsed.pieces.push_back(std::move(piece));
+        }
     }
     if (rem != 0u) return false;
     out = std::move(parsed);

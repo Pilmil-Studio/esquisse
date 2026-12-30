@@ -169,6 +169,9 @@ class SelectionController(
     /** Message court affiché par l'écran (toast). */
     var onMessage: (String) -> Unit = {}
 
+    /** Notifié lorsqu'un lasso remplir/effacer en un geste a réussi. */
+    var onAutoActionCommitted: (SelectionAutoAction) -> Unit = {}
+
     /** Retour haptique quand la mise à l'échelle libre s'active. */
     var onFreeScale: () -> Unit = {}
 
@@ -338,7 +341,12 @@ class SelectionController(
             when (val result = session.isolated(e, xy, op)) {
                 IsolatedResult.Refused -> view.post { onMessage(str(R.string.sel_msg_too_complex)) }
                 is IsolatedResult.Done -> publish(e) {
-                    if (result.rc >= 0) afterOperation() else reportOp(result.rc)
+                    if (result.rc >= 0) {
+                        afterOperation()
+                        onAutoActionCommitted(action)
+                    } else {
+                        reportOp(result.rc)
+                    }
                 }
             }
         }

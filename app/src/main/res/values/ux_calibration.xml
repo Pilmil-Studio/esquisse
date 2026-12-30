@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calib_start">Calibrate</string>
+    <string name="calib_restore">Restore</string>
+    <string name="calib_title">Calibration</string>
+    <string name="calib_step_slow">Draw one slow line without lifting.</string>
+    <string name="calib_step_free">Scribble, varying pressure and speed.</string>
+    <string name="calib_too_short">Keep contact for at least 2 seconds.</string>
+    <string name="calib_retry">Redo</string>
+    <string name="calib_apply">Apply</string>
+    <string name="calib_profile_fmt">Profile: %1$s</string>
+    <string name="calib_tremor_fmt">Tremor: %1$s dp</string>
+    <string name="calib_smoothing_fmt">Smoothing: %1$s</string>
+    <string name="calib_unchanged">unchanged</string>
+    <string name="calib_pressure_fmt">Pressure: %1$s – %2$s</string>
+    <string name="calib_speed_fmt">Speed: %1$s – %2$s dp/ms</string>
+    <string name="calib_same_tool">Use the same tool for both gestures.</string>
+</resources>

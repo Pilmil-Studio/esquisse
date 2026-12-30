@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calib_start">Calibrer</string>
+    <string name="calib_restore">Rétablir</string>
+    <string name="calib_title">Calibration</string>
+    <string name="calib_step_slow">Tracez un trait lent, sans lever.</string>
+    <string name="calib_step_free">Gribouillez en variant appui et vitesse.</string>
+    <string name="calib_too_short">Gardez le contact au moins 2 secondes.</string>
+    <string name="calib_retry">Refaire</string>
+    <string name="calib_apply">Appliquer</string>
+    <string name="calib_profile_fmt">Profil : %1$s</string>
+    <string name="calib_tremor_fmt">Tremblement : %1$s dp</string>
+    <string name="calib_smoothing_fmt">Lissage : %1$s</string>
+    <string name="calib_unchanged">inchangé</string>
+    <string name="calib_pressure_fmt">Appui : %1$s – %2$s</string>
+    <string name="calib_speed_fmt">Vitesse : %1$s – %2$s dp/ms</string>
+    <string name="calib_same_tool">Employez le même outil pour les deux gestes.</string>
+</resources>

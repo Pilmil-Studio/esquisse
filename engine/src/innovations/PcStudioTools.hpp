@@ -31,6 +31,19 @@ struct RulerConstraints {
 
 /// Piste 20 : Aide à l'ombrage par direction de lumière (façon CSP Shading Assist).
 struct ShadingAssist {
+    static constexpr int kMaxDistancePx = 96;
+    static constexpr std::uint8_t kInkAlpha = 128;
+    struct Params {
+        std::int32_t stepX;   // pas unitaire vers la lumière, en Q16 (entiers : rejeu identique)
+        std::int32_t stepY;
+        int distancePx;
+        std::uint32_t argb;
+    };
+    /// Ombre d'une tuile 256×256 (RGBA prémultiplié). [alpha] : neuf plans 256×256 de l'alpha de l'encrage, la tuile
+    /// au centre. Faux si la tuile reste vide.
+    static bool shadeTile(const std::uint8_t* alpha, int width, int height, const Params& params,
+                          std::uint8_t* outRgba);
+
     /// Génère un calque d'ombre douce RGBA8 à partir d'un calque de contour/encrage.
     static std::vector<std::uint8_t> computeShadowPass(const std::uint8_t* lineartRgba, int w, int h,
                                                        float lightDirX, float lightDirY,

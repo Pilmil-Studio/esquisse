@@ -282,6 +282,7 @@ public:
     void unregisterBitmapTip(std::int32_t id) override;
     void clearBitmapTips() override;
     void setExtendedBrushDynamics(const BrushParams& params, std::uint64_t seed) override;
+    void setTipMipmaps(bool enabled) override;
 
     void setTileablePreview(bool enabled) noexcept override { tileMode_ = enabled ? 1 : 0; }
     bool tileablePreview() const noexcept override { return tileMode_ != 0; }
@@ -383,7 +384,8 @@ private:
 
     // Emplacements d'uniformes de la dynamique étendue (programmes compilés avec ESQ_EXTENDED seulement).
     struct DynamicsLocs {
-        GLint seed16 = -1, contourNoise = -1, hasTip = -1, tipTex = -1, dualShape = -1, dualScale = -1, dualStrength = -1, dualGrain = -1, dualGrainScale = -1;
+        GLint seed16 = -1, contourNoise = -1, hasTip = -1, tipTex = -1, tipMip = -1, dualShape = -1, dualScale = -1, dualStrength = -1;
+        GLint dualGrain = -1, dualGrainScale = -1;
     };
     struct CloneLocs {
         GLint tex = -1, offset = -1, wrap = -1;
@@ -543,6 +545,7 @@ private:
     std::unordered_map<std::int32_t, TipEntry> tips_;
     std::vector<GLuint> retiredTips_;   // textures remplacées, supprimées au prochain tracé (contexte GL courant)
     std::uint64_t tipUseSeq_ = 0;
+    bool tipMipmaps_ = false;
     std::int32_t bitmapTipId_ = -1;
     float contourNoise_ = 0.0f;
     std::int32_t dualTipShape_ = -1;
@@ -867,6 +870,7 @@ GlesRenderBackendImpl::DynamicsLocs GlesRenderBackendImpl::dynamicsLocs(GLuint p
     l.contourNoise = glGetUniformLocation(prog, "uContourNoise");
     l.hasTip = glGetUniformLocation(prog, "uHasTip");
     l.tipTex = glGetUniformLocation(prog, "uTipTex");
+    l.tipMip = glGetUniformLocation(prog, "uTipMip");
     l.dualShape = glGetUniformLocation(prog, "uDualShape");
     l.dualScale = glGetUniformLocation(prog, "uDualScale");
     l.dualStrength = glGetUniformLocation(prog, "uDualStrength");
@@ -1776,6 +1780,20 @@ bool GlesRenderBackendImpl::registerBitmapTip(std::int32_t id, const std::uint8_
     return true;
 }
 
+void GlesRenderBackendImpl::setTipMipmaps(bool enabled) {
+    if (enabled == tipMipmaps_) {
+        return;
+    }
+    tipMipmaps_ = enabled;
+    for (auto& [id, entry] : tips_) {
+        (void)id;
+        if (entry.tex != 0) {
+            retiredTips_.push_back(entry.tex);
+            entry.tex = 0; // recréée au prochain tracé
+        }
+    }
+}
+
 // L'enregistrement peut se faire sans contexte GL (avant init) : les textures ne sont touchées qu'au tracé.
 void GlesRenderBackendImpl::unregisterBitmapTip(std::int32_t id) {
     const auto it = tips_.find(id);
@@ -1833,7 +1851,7 @@ GLuint GlesRenderBackendImpl::tipTexture(std::int32_t id) noexcept {
     GLuint tex = 0;
     glGenTextures(1, &tex);
     glBindTexture(GL_TEXTURE_2D, tex);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, tipMipmaps_ ? GL_LINEAR_MIPMAP_NEAREST : GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
@@ -1841,6 +1859,9 @@ GLuint GlesRenderBackendImpl::tipTexture(std::int32_t id) noexcept {
     const pixel_math::BitmapTip& tip = it->second.tip;
     glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, tip.w, tip.h, 0, GL_RED, GL_UNSIGNED_BYTE, tip.alpha.data());
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    if (tipMipmaps_) {
+        glGenerateMipmap(GL_TEXTURE_2D);
+    }
     glBindTexture(GL_TEXTURE_2D, 0);
     it->second.tex = tex;
     return tex;
@@ -1859,6 +1880,7 @@ void GlesRenderBackendImpl::applyDynamics(const DynamicsLocs& locs, int tipUnit)
     glUniform1i(locs.dualShape, dualTipOn() ? dualTipShape_ : -1);
     glUniform1f(locs.dualScale, dualTipScale_);
     glUniform1f(locs.dualStrength, dualTipStrength_);
+    glUniform1i(locs.tipMip, tipMipmaps_ ? 1 : 0);
     glUniform1f(locs.dualGrain, dualGrain_);
     glUniform1f(locs.dualGrainScale, dualGrainScale_);
 }

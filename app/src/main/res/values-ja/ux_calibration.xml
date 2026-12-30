@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calib_start">調整</string>
+    <string name="calib_restore">元に戻す</string>
+    <string name="calib_title">キャリブレーション</string>
+    <string name="calib_step_slow">指を離さずにゆっくり線を引いてください。</string>
+    <string name="calib_step_free">筆圧と速さを変えながら落書きしてください。</string>
+    <string name="calib_too_short">2秒以上触れたままにしてください。</string>
+    <string name="calib_retry">やり直す</string>
+    <string name="calib_apply">適用</string>
+    <string name="calib_profile_fmt">プロファイル: %1$s</string>
+    <string name="calib_tremor_fmt">手ぶれ: %1$s dp</string>
+    <string name="calib_smoothing_fmt">補正: %1$s</string>
+    <string name="calib_unchanged">変更なし</string>
+    <string name="calib_pressure_fmt">筆圧: %1$s – %2$s</string>
+    <string name="calib_speed_fmt">速さ: %1$s – %2$s dp/ms</string>
+    <string name="calib_same_tool">2回とも同じ道具を使ってください。</string>
+</resources>

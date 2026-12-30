@@ -206,6 +206,8 @@ public:
 
     // --- Affichage (v2) -----------------------------------------------------------------------------
     virtual void setPresentOptions(const PresentOptions& options) = 0;
+    /// Expérimentation : mipmaps des pointes bitmap (ignoré par les rendus qui ne l'implémentent pas).
+    virtual void setTipMipmaps(bool) {}
 
     // --- Aperçu de transformation (v3) --------------------------------------------------------------
     // Contenu soulevé d'une transformation : texture réduite (au plus 2048 px de côté) couvrant la boîte de toile

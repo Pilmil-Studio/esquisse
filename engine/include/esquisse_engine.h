@@ -181,6 +181,12 @@ int  es_stroke_begin_dynamics(es_engine* e, int brush, float base_radius, uint32
                               const es_brush_overrides* overrides, float wet_pickup,
                               const es_brush_dynamics* dynamics);
 int  es_brush_tip_register(es_engine* e, int tip_id, const uint8_t* alpha, int w, int h);
+/* Rendu hors-écran suréchantillonné (2×) d'un aperçu de trait de brosse avec le vrai moteur CPU.
+   `e` peut être NULL (sans pointe bitmap enregistrée). `out_rgba` reçoit out_w * out_h * 4 octets en RGBA
+   prémultiplié (ordre mémoire R, G, B, A). Retourne ES_OK ou un code d'erreur. */
+int  es_brush_render_preview(es_engine* e, int brush, float base_radius, uint32_t color_argb, float opacity,
+                             const es_brush_overrides* overrides, const es_brush_dynamics* dynamics,
+                             int out_w, int out_h, uint8_t* out_rgba);
 int  es_stroke_add(es_engine* e, const es_raw_sample* samples, int n);
 int  es_stroke_cancel(es_engine* e);                /* annulation provisoire : aucune entrée d'historique */
 int  es_stroke_end(es_engine* e);
@@ -402,6 +408,27 @@ int  es_fill_pattern(es_engine* e, int pattern_id, float scale, float angle_deg,
    stabilisation »). Enregistré dans STROKE_BEGIN pour un rejeu exact. */
 int  es_set_stabilization(es_engine* e, float amount);
 
+/* --- Calibration (au doigt) ------------------------------------------------------------------------ */
+/* Plage de vitesse (dp d'écran par ms) qui module la pression simulée sans stylet. (0, 0) = valeurs par défaut.
+   Prend effet au trait suivant ; le journal enregistre les pressions obtenues, le rejeu n'en dépend pas. */
+int  es_set_sim_speed(es_engine* e, float min_dp_per_ms, float range_dp_per_ms);
+
+typedef struct {
+    int   has_stabilization;        /* 0 : pas de mesure, ou aucun niveau ne suffit (voir residual_raw_dp) */
+    int   stabilization_pct;        /* 0..60 */
+    float residual_raw_dp;          /* tremblement sans lissage (95e centile) ; < 0 : non mesuré */
+    float residual_chosen_dp;       /* au lissage retenu */
+    int   has_pressure;             /* stylet : bornes de pression normalisée */
+    float pressure_min, pressure_max;
+    int   has_speed;                /* doigt : voir es_set_sim_speed */
+    float speed_min_dp_per_ms, speed_range_dp_per_ms;
+} es_calibration;
+
+/* Sans moteur ni document. steady : un trait lent ; varied : un gribouillis qui varie appui et vitesse (un contact
+   chacun, coordonnées d'écran, pression < 0 au doigt). Voir engine/src/input/Calibration.hpp. */
+int  es_calibrate_input(const es_raw_sample* steady, int n_steady, const es_raw_sample* varied, int n_varied,
+                        float dp_per_px, es_calibration* out);
+
 /* QuickShape (v2.2) : pendant l'appui maintenu qui a redressé la forme, les échantillons suivants l'éditent
    (déplacer l'extrémité d'une ligne, rayon/orientation d'une ellipse) au lieu de tracer ; un second doigt posé
    pendant ce maintien contraint la forme (ligne à 15°, cercle parfait, carré). Le second doigt est signalé par : */
@@ -412,6 +439,12 @@ int  es_stroke_constrain(es_engine* e, int constrained);
    prêtes, range les tuiles dans l'historique, compresse et écrit ce qui doit l'être, par petites tranches, sans
    dépasser budget_us microsecondes. Renvoie 1 s'il reste du travail, 0 sinon. */
 int  es_idle(es_engine* e, int budget_us);
+
+/* Expérimentations A/B (variante « mesure » de l'appli). Aucune n'est active par défaut. */
+#define ES_EXPERIMENT_LZ4_INACTIVE 1u /* es_idle compresse en LZ4 les tuiles des calques inactifs (sans perte) */
+#define ES_EXPERIMENT_TIP_MIPMAPS  2u /* mipmaps des pointes bitmap (GLES) ; change les pixels déposés */
+#define ES_EXPERIMENT_LOD_GESTURE  4u /* grain du papier omis à l'affichage pendant le trait, rétabli au lever */
+int  es_set_experiments(es_engine* e, uint32_t flags);
 
 /* --- QuickShape en direct (v2.4) ------------------------------------------------------------------ */
 /* Immobilité (ms) après avoir tracé pour que la forme soit reconnue : une seule valeur pour le moteur et l'appli. */
@@ -916,6 +949,18 @@ int  es_vector_path_update(es_engine* e, int layer_id, int path_index,
 int  es_vector_path_remove(es_engine* e, int layer_id, int path_index);
 int  es_vector_path_translate(es_engine* e, int layer_id, int path_index, float dx, float dy);
 int  es_vector_layer_rasterize(es_engine* e, int layer_id);
+/* Nombre de chemins que la dernière gomme sur calque vectoriel a laissés entiers parce que leur coupe dépassait le
+ * budget de calcul ou le nombre de chemins. À lire après es_stroke_end pour prévenir. */
+int  es_vector_eraser_skipped(es_engine* e);
+/* Gomme d'intersection : efface la portion du chemin touché comprise entre les deux intersections voisines (le
+ * chemin entier sans intersection). 1 : effacé, 0 : rien à cet endroit, < 0 : erreur (ES_ERR_LIMIT : dessin trop dense
+ * pour le calcul). Une étape d'historique. */
+int  es_vector_erase_intersection(es_engine* e, int layer_id, float cx, float cy, float tolerance_px);
+/* Aide à l'ombrage : nouveau calque en mode produit, au-dessus de source_layer_id, portant l'ombre de son encrage
+ * pour une lumière venant de (light_dir_x, light_dir_y) en pixels de toile. distance_px : 1 à 96. argb : couleur
+ * droite, alpha = force. Renvoie l'identifiant du calque créé ou une erreur négative. */
+int  es_shading_pass(es_engine* e, int source_layer_id, float light_dir_x, float light_dir_y, int distance_px,
+                     uint32_t argb);
 int  es_export_svg(es_engine* e, const char* path, int flags);
 int  es_import_svg_layer(es_engine* e, const char* path);
 

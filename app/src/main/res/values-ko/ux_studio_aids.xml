@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="aids_vector_eraser">지우개</string>
+    <string name="aids_vector_eraser_hint">선을 탭하면 교차점까지 지웁니다</string>
+    <string name="aids_vector_erased">구간을 지웠습니다</string>
+    <string name="aids_vector_color">색</string>
+    <string name="aids_vector_point_add">점 +</string>
+    <string name="aids_vector_point_remove">점 −</string>
+    <string name="aids_vector_simplify">단순화</string>
+    <string name="aids_comic_title">만화 원고</string>
+    <string name="aids_comic_show">칸 나누기</string>
+    <string name="aids_comic_cols">열</string>
+    <string name="aids_comic_rows">행</string>
+    <string name="aids_comic_bleed">도련</string>
+    <string name="aids_comic_gutter">칸 간격</string>
+    <string name="aids_comic_manga">일본 만화 순서</string>
+    <string name="aids_mm">%1$d mm</string>
+    <string name="aids_shadow_title">음영</string>
+    <string name="aids_shadow_light">광원</string>
+    <string name="aids_shadow_distance">거리</string>
+    <string name="aids_shadow_apply">음영 넣기</string>
+    <string name="aids_shadow_done">그림자 레이어를 추가했습니다</string>
+    <string name="aids_px">%1$d px</string>
+    <string name="aids_book_title">작업 기록</string>
+    <string name="aids_book_export">내보내기</string>
+    <string name="aids_book_palette">팔레트</string>
+    <string name="aids_book_step">%1$d단계</string>
+    <string name="aids_book_done">작업 기록을 저장했습니다</string>
+    <string name="aids_vector_too_dense">선이 너무 많아 교차점 지우기를 할 수 없습니다</string>
+    <string name="aids_vector_eraser_incomplete">너무 복잡한 선은 자르지 못했습니다</string>
+</resources>

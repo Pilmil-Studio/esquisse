@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hardware_cache">履歴キャッシュ</string>
+    <string name="hardware_cache_value">%1$d MiB</string>
+
+
+    <string name="settings_section_stylus_palm">ペンと手のひら</string>
+    <string name="settings_section_gestures_aids">ジェスチャーと補助</string>
+    <string name="settings_section_interface_hw">画面とハードウェア</string>
+    <string name="settings_stylus_summary_fmt">%1$s · %2$s</string>
+    <string name="settings_gestures_aids_summary_fmt">%1$s · %2$s · %3$d/%4$d</string>
+    <string name="settings_interface_hw_summary_fmt">%1$s · %2$s</string>
+
+    <string name="brush_section_other_essentials">その他のブラシ</string>
+    <string name="brush_count_fmt">%1$d</string>
+    <string name="tool_atelier_graphite_6b">6B 鉛筆</string>
+    <string name="tool_atelier_technical_pen">製図ペン</string>
+    <string name="tool_atelier_dry_ink_brush">かすれインク筆</string>
+    <string name="tool_atelier_impasto_gouache">厚塗りガッシュ</string>
+    <string name="tool_atelier_sponge_texture">スポンジ質感</string>
+
+    <string name="color_recent_header">履歴</string>
+    <string name="color_recent_count_fmt">%1$d/%2$d</string>
+
+    <string name="ux_lasso_erase_tool">投げ縄消去</string>
+
+    <string name="variants_side_by_side">並べて比較</string>
+    <string name="variants_mode_split">分割</string>
+    <string name="variants_mode_curtain">カーテン</string>
+    <string name="variants_transfer_layer">転送</string>
+    <string name="variants_transfer_title">レイヤーを転送</string>
+    <string name="variants_transfer_empty">転送できるピクセルレイヤーがありません。</string>
+    <string name="variants_transfer_done">レイヤーを転送しました。取り消し可能です。</string>
+    <string name="variants_transfer_failed">レイヤー転送に失敗しました。</string>
+    <string name="variants_transfer_pick_left">左</string>
+    <string name="variants_transfer_pick_right">右</string>
+    <string name="variants_compare_reset">リセット</string>
+    <string name="variants_curtain_minus">-10%</string>
+    <string name="variants_curtain_center">50%</string>
+    <string name="variants_curtain_plus">+10%</string>
+
+    <string name="export_audit_title_psd">PSD書き出し</string>
+    <string name="export_audit_title_ora">OpenRaster書き出し</string>
+    <string name="export_audit_intro">書き出し前に変更または統合される項目:</string>
+    <string name="export_audit_badge_flattened">統合</string>
+    <string name="export_audit_badge_lost">破棄</string>
+    <string name="export_audit_badge_adapted">変換</string>
+    <string name="export_audit_proceed">書き出し</string>
+    <string name="export_audit_vectors">ベクターレイヤーをラスタライズ (%1$d)</string>
+    <string name="export_audit_adjustments">調整レイヤーは破棄されます (%1$d)</string>
+    <string name="export_audit_texts">テキストレイヤーをラスタライズ (%1$d)</string>
+    <string name="export_audit_linked">リンクレイヤーを統合 (%1$d)</string>
+    <string name="export_audit_ora_masks">マスクをアルファに焼き込み (%1$d)</string>
+    <string name="export_audit_ora_group_masks">グループマスクを子に適用 (%1$d)</string>
+    <string name="export_audit_psd_projected_masks">リンクレイヤーのマスクを焼き込み (%1$d)</string>
+    <string name="export_audit_clipping">クリッピングマスクを焼き込み (%1$d)</string>
+    <string name="export_audit_disabled_masks">無効なマスクを破棄 (%1$d)</string>
+    <string name="export_audit_ora_passthrough">不透明度が低い通過グループ (%1$d)</string>
+    <string name="export_audit_blend_add_ora">加算 (svg:plus) は閲覧アプリで差が出る場合あり (%1$d)</string>
+    <string name="export_audit_blend_add_psd">加算を覆い焼き (リニア) に変換 (%1$d)</string>
+    <string name="export_audit_blend_fallback">非対応モードを通常に変換 (%1$d)</string>
+    <string name="variants_zoom_out">縮小 −</string>
+    <string name="variants_zoom_in">拡大 +</string>
+</resources>

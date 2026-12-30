@@ -10,6 +10,7 @@ import fr.pilmil.esquisse.atelier.WorkspaceMode
 enum class WorkspaceTool(val feature: WorkspaceFeature?) {
     SELECTION(WorkspaceFeature.SELECTION_AND_LASSO),
     LASSO_FILL(WorkspaceFeature.SELECTION_AND_LASSO),
+    LASSO_ERASE(WorkspaceFeature.SELECTION_AND_LASSO),
     FILL(WorkspaceFeature.SELECTION_AND_LASSO),
     GRADIENT(WorkspaceFeature.SELECTION_AND_LASSO),
     STROKE_PICKER(WorkspaceFeature.UNDO_REDO_GESTURES),

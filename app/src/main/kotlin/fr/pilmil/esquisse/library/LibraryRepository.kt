@@ -571,6 +571,9 @@ class LibraryRepository(
     fun saveFeuilletPaper(feuilletDir: File, paperGrain: Float, paperTexture: Int) =
         editFeuilletDir(feuilletDir) { it.copy(paperGrain = paperGrain, paperTexture = paperTexture) }
 
+    fun saveFeuilletComicPanels(feuilletDir: File, panels: fr.pilmil.esquisse.atelier.ComicPanelSettings?) =
+        editFeuilletDir(feuilletDir) { it.copy(comicPanels = panels) }
+
     fun saveFeuilletGuides(feuilletDir: File, guidesX: List<Float>, guidesY: List<Float>) =
         editFeuilletDir(feuilletDir) { it.copy(guidesX = guidesX, guidesY = guidesY) }
 
@@ -691,6 +694,7 @@ class LibraryRepository(
             paperTexture = ((map?.get("paperTexture") as? Number)?.toInt() ?: 0).coerceAtLeast(0),
             paperGrainId = (map?.get("paperGrainId") as? String)?.takeIf { it.isNotBlank() },
             guidesX = floatList(map?.get("guidesX")),
+            comicPanels = fr.pilmil.esquisse.atelier.ComicPanelSettings.fromJson(map?.get("comicPanels")),
             guidesY = floatList(map?.get("guidesY")),
             traceSheetId = (map?.get("traceSheetId") as? String)?.takeIf { it.isNotBlank() && it != feuilletDir.name },
             traceOpacity = ((map?.get("traceOpacity") as? Number)?.toFloat() ?: 0.35f).coerceIn(0.05f, 1f),
@@ -834,6 +838,7 @@ class LibraryRepository(
                 meta.paperGrainId?.let { put("paperGrainId", it) }
                 if (meta.guidesX.isNotEmpty()) put("guidesX", meta.guidesX.map { it.toDouble() })
                 if (meta.guidesY.isNotEmpty()) put("guidesY", meta.guidesY.map { it.toDouble() })
+                meta.comicPanels?.let { put("comicPanels", it.toJson()) }
                 meta.traceSheetId?.let {
                     put("traceSheetId", it)
                     put("traceOpacity", meta.traceOpacity.toDouble())

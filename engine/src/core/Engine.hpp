@@ -134,6 +134,7 @@ public:
     int setFillUnder(int px) noexcept;
     int setInputOptions(float stringPullDp, bool quickshape);
     int setStabilization(float amount);
+    int setSimSpeed(float minDpPerMs, float rangeDpPerMs);
     // Mode ombrage : au doigt (sans inclinaison réelle), le tampon reçoit une inclinaison virtuelle `tiltRad`
     // (0 < tiltRad <= pi/2) et un azimut simulé le long du trait. Sans effet sur les brosses à tiltResponse = 0.
     int setShading(bool on, float tiltRad);
@@ -289,11 +290,16 @@ public:
     int vectorPathRemove(int layerId, int pathIndex);
     int vectorPathTranslate(int layerId, int pathIndex, float dx, float dy);
     int vectorLayerRasterize(int layerId);
+    /// Chemins que la dernière gomme vectorielle n'a pas pu couper (calcul trop lourd) : à signaler.
+    int vectorEraserSkipped() const noexcept { return vectorEraserSkipped_; }
+    int vectorEraseIntersection(int layerId, float cx, float cy, float tolerancePx);
+    int shadingPass(int sourceId, float lightDirX, float lightDirY, int distancePx, std::uint32_t argb);
     int exportSvg(const char* path, int flags);
     int importSvgLayer(const char* path);
     static int importSvgDocument(const char* srcPath, const char* destDir, int canvasMaxSide);
     // La pointe est gardée par le moteur : rendue à chaque glInit et transmise aux moteurs temporaires de rejeu.
     int registerBrushTip(int tipId, const std::uint8_t* alpha, int w, int h);
+    bool findBrushTip(int tipId, const std::uint8_t*& outAlpha, int& outW, int& outH) const noexcept;
 
     // --- Guides de perspective (v2.6, spec 08-A) ---
     int setPerspectiveGuides(int vpCount, const float* vpXy, bool snap);
@@ -397,7 +403,18 @@ public:
     AsyncTilePack& tilesPack() noexcept { return tilesPack_; }
     AsyncTilePack& undoPack() noexcept { return undoPack_; }
 
+    /// Expérimentations A/B (ES_EXPERIMENT_*), voir EngineExperiments.cpp.
+    int setExperiments(std::uint32_t flags);
+    /// Tuiles de calques projetés (liés ou transformés) calculées depuis la création : sert aux tests d'export.
+    std::uint64_t rasterProjectionCount() const noexcept { return rasterProjectionCount_; }
+
 private:
+    bool compressInactiveLayers(std::chrono::steady_clock::time_point deadline);
+    void presentFront(const float view[9], CanvasRect dirty, const Dab* screenOnly, int count);
+
+    std::uint32_t experiments_ = 0;
+    mutable std::uint64_t rasterProjectionCount_ = 0;
+    CanvasRect lodDirty_{}; // zone affichée sans grain, à redessiner au lever
     struct UndoTileSnapshot {
         // Gpu (évolution 17, phase 4) : contenu gardé dans l'emplacement gpuSlot de l'atlas du rendu.
         enum class Kind : std::uint8_t { Empty, Uniform, Compressed, Raw, Spilled, Gpu };
@@ -453,6 +470,7 @@ private:
         std::uint64_t stepId = nextStepId();
         std::vector<UndoTileSnapshot> tiles;
         bool spilled = false;
+        bool persistedBeforeCheckpoint = false;
         std::size_t ramBytes = 0;
         LayerChange layerChange = LayerChange::None;
         LayerState layerState;
@@ -481,6 +499,8 @@ private:
         // Calques vectoriels modifiés par une opération de toile ou fusion vers le bas : état d'avant pour annulation exacte.
         std::vector<VectorLayerBackup> canvasVectorMetas;
     };
+
+    static bool isUndoEntryPersistableInState(const UndoEntry& e) noexcept;
 
     // Transformation en cours (aperçu GPU, rien n'est écrit dans le magasin avant commit).
     struct TransformSession {
@@ -916,6 +936,7 @@ private:
     float inputStringPullDp_ = 0.0f;
     bool tailFromPendingStart_ = true;
     float stabilization_ = 0.0f;
+    float simSpeedMin_ = 0.0f, simSpeedRange_ = 0.0f;   // 0 : valeurs de InputProfile
     ShadingStage shading_{};
     bool quickShapeEnabled_ = false;
     PresentOptions presentOptions_{};
@@ -1094,7 +1115,12 @@ private:
     void applyVectorStroke(std::uint32_t layerId, const std::vector<BrushSample>& samples,
                            int preset, const BrushParams& params, std::uint32_t color,
                            float opacity, const SymmetryOptions& sym,
-                           bool recordUndo, bool updateBackend);
+                           bool vectorCut, bool recordUndo, bool updateBackend);
+    int vectorEraserSkipped_ = 0;
+    bool cutsVectorPaths(std::uint32_t layerId, int brush, bool mask) const noexcept;
+    int applyShadePass(const LayerOpPayload& op, bool updateBackend);
+    int renderShadow(const LayerOpPayload& op, std::vector<TileKey>& written);
+    void commitShadow(const LayerOpPayload& op, const std::vector<TileKey>& written, bool updateBackend);
     void rasterizeTextLayerToTiles(std::uint32_t layerId, const TextLayerMeta& meta, UndoEntry* undoEntry);
     void clearLayerPixelTiles(std::uint32_t layerId, UndoEntry* undoEntry);
     void applyAdjustLayerToTileRange(const LayerState& adjLayer, int tx, int ty, std::size_t pStart, std::size_t pEnd,

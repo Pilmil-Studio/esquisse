@@ -200,6 +200,7 @@ void Engine::noteSourceEdit(std::uint32_t layerId) noexcept {
 }
 
 void Engine::projectRasterLayerTile(const LayerState& layer, int tx, int ty, std::uint8_t* output) const {
+    ++rasterProjectionCount_;
     const CanvasRect sourceBounds{0, 0, static_cast<int>(cfg_.canvas_w), static_cast<int>(cfg_.canvas_h)};
     const auto readSourceTile = [&](int sx, int sy, std::uint8_t* pixels) {
         const auto key = makeTileKey(static_cast<std::uint16_t>(layer.id), sx, sy);
