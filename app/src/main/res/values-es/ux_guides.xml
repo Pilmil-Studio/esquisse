@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shape_guide_parallel">Paralelas</string>
+    <string name="shape_guide_speed">Velocidad</string>
+    <string name="shape_guide_focus_handle">Mover el foco</string>
+    <string name="persp_trace">Dos líneas</string>
+    <string name="persp_trace_hint">Punto %1$d: trazar la línea %2$d de 2.</string>
+    <string name="persp_trace_parallel">Las líneas son casi paralelas. Trazar de nuevo la segunda.</string>
+    <string name="shape_guide_section">Guías de trazo</string>
+</resources>

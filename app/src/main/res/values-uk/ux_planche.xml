@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="planche_add">Додати зображення</string>
+    <string name="planche_board">Показати всі</string>
+    <string name="planche_single">Одне зображення</string>
+    <string name="planche_remove">Прибрати це зображення</string>
+    <string name="planche_image">Зображення %1$d</string>
+    <string name="planche_full">Дошка вміщує зображень: %1$d</string>
+    <string name="planche_contact">Контактний аркуш</string>
+    <string name="planche_vignette">Мініатюра читабельності</string>
+</resources>

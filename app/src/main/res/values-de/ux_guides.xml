@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shape_guide_parallel">Parallelen</string>
+    <string name="shape_guide_speed">Speedlines</string>
+    <string name="shape_guide_focus_handle">Fluchtzentrum verschieben</string>
+    <string name="persp_trace">Zwei Linien</string>
+    <string name="persp_trace_hint">Punkt %1$d: Linie %2$d von 2 ziehen.</string>
+    <string name="persp_trace_parallel">Die Linien sind fast parallel. Die zweite neu ziehen.</string>
+    <string name="shape_guide_section">Zeichenhilfen</string>
+</resources>
