@@ -94,6 +94,47 @@ TEST(GuidedFlats, DiagonalClosureIncludesBothPixelsAtGridCorners) {
     EXPECT_EQ(blocked, expected);
 }
 
+TEST(GuidedFlats, PreviewFlagsOpenRegionUntilItsGapIsClosed) {
+    constexpr std::uint32_t side = 7;
+    constexpr auto budget = side * side * kGuidedFlatsBytesPerPixel;
+    const std::vector<FlatSeed> marks{{3, 3, 1}};
+    const auto selectionIsWholeRect = [](auto, auto) { return false; };
+    bool gapClosed = false;
+    const auto blocked = [&](auto x, auto y) {
+        if (x < 2 || x > 4 || y < 2 || y > 4) return false;
+        if (x == 3 && y == 2) return gapClosed;
+        return x != 3 || y != 3;
+    };
+
+    const auto open = previewGuidedFlats(side, side, marks, budget, blocked, selectionIsWholeRect);
+    ASSERT_TRUE(open);
+    EXPECT_TRUE(open->reachingSelectionEdge[1]);
+    EXPECT_EQ(open->reachingSelectionEdge.count(), 1u);
+    EXPECT_EQ(open->labels[0], 1u);
+
+    gapClosed = true;
+    const auto closed = previewGuidedFlats(side, side, marks, budget, blocked, selectionIsWholeRect);
+    ASSERT_TRUE(closed);
+    EXPECT_TRUE(closed->reachingSelectionEdge.none());
+    EXPECT_EQ(closed->labels, guidedFlats(side, side, marks, budget, blocked).value());
+}
+
+TEST(GuidedFlats, PreviewDistinguishesSelectionCutoutFromInk) {
+    constexpr auto budget = 25 * kGuidedFlatsBytesPerPixel;
+    const auto blocked = [](auto x, auto y) { return !(x == 2 && y == 2); };
+    const auto cutout = [](auto x, auto y) { return x == 2 && y == 3; };
+    const auto inkOnly = [](auto, auto) { return false; };
+
+    const auto withCutout = previewGuidedFlats(5, 5, {{2, 2, 255}}, budget, blocked, cutout);
+    const auto withoutCutout = previewGuidedFlats(5, 5, {{2, 2, 255}}, budget, blocked, inkOnly);
+    ASSERT_TRUE(withCutout);
+    ASSERT_TRUE(withoutCutout);
+    EXPECT_TRUE(withCutout->reachingSelectionEdge[255]);
+    EXPECT_TRUE(withoutCutout->reachingSelectionEdge.none());
+    EXPECT_EQ(withCutout->labels, withoutCutout->labels);
+    EXPECT_FALSE(previewGuidedFlats(5, 5, {{2, 2, 255}}, budget - 1, blocked, cutout));
+}
+
 TEST(GuidedFlats, CropKeepsTheOriginalSegmentFootprint) {
     constexpr FlatClosure closure{-3, 4, 5, 0};
     std::vector<std::uint8_t> full(9 * 5);
