@@ -46,6 +46,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -83,7 +84,9 @@ import fr.pilmil.esquisse.canvas.EsquisseCanvasView
 import fr.pilmil.esquisse.innovations.BlindRadialHitTest
 import fr.pilmil.esquisse.input.ViewTransform
 import fr.pilmil.esquisse.prefs.QuickMenuAction
+import fr.pilmil.esquisse.reference.ReferenceBoard
 import kotlinx.coroutines.delay
+import java.io.File
 
 enum class ProportionGridMode(internal val fractions: List<Float>) {
     NONE(emptyList()),
@@ -100,7 +103,13 @@ data class AtelierInnovationsState(
 
 /** État du panneau, du menu radial et de la séance, tenu hors de l'écran de dessin. Seule la séance survit à une rotation. */
 @Stable
-class InnovationsHostState(studyPoseSec: Int = 0, studySession: Int = 0) {
+class InnovationsHostState(
+    studyPoseSec: Int = 0,
+    studySession: Int = 0,
+    vignette: Boolean = false,
+    studyImages: List<String> = emptyList(),
+    seenImages: List<String> = emptyList(),
+) {
     var panel by mutableStateOf(AtelierInnovationsState())
     var panelOpen by mutableStateOf(false)
     var radialOpen by mutableStateOf(false)
@@ -112,6 +121,42 @@ class InnovationsHostState(studyPoseSec: Int = 0, studySession: Int = 0) {
     /** Distingue deux séances lancées de suite. */
     var studySession by mutableIntStateOf(studySession)
         private set
+
+    var vignette by mutableStateOf(vignette)
+
+    /** Images de la séance, figées à sa première pose : un ajout ou un retrait ne décale pas les suivantes. */
+    var studyImages by mutableStateOf(studyImages)
+        private set
+
+    /** Images réellement affichées pendant la séance, dans l'ordre. */
+    private var seenImages = seenImages
+
+    /** Planche contact à montrer (vide : aucune) et durée de la pose. */
+    var contactImages by mutableStateOf<List<String>>(emptyList())
+        private set
+    var contactPoseSec = 0
+        private set
+
+    /** Fige la liste à la première pose et renvoie l'image à afficher, ou null (moins de deux images, ou retirée). */
+    fun showPose(pose: Int, current: List<String>): String? {
+        if (studyImages.isEmpty()) studyImages = current
+        if (studyImages.size < 2) return null
+        val image = studyImages[pose % studyImages.size]
+        if (image !in current) return null
+        if (image !in seenImages) seenImages = seenImages + image
+        return image
+    }
+
+    /** [file] va recevoir une autre image : ce qui a été vu sous ce nom n'est plus là. Les poses gardent leur rang. */
+    fun imageReplaced(file: String) {
+        studyImages = studyImages.map { if (it == file) "" else it }
+        seenImages = seenImages - file
+        contactImages = contactImages - file
+    }
+
+    fun closeContactSheet() {
+        contactImages = emptyList()
+    }
 
     // Couleurs relevées sur la toile et couleur de départ des harmonies, figées à l'ouverture du panneau.
     private var canvasColors by mutableStateOf<List<Int>>(emptyList())
@@ -129,16 +174,38 @@ class InnovationsHostState(studyPoseSec: Int = 0, studySession: Int = 0) {
     fun startStudy(secondsPerPose: Int) {
         studyPoseSec = secondsPerPose
         studySession += 1
+        studyImages = emptyList()
+        seenImages = emptyList()
+        contactImages = emptyList()
     }
 
-    fun endStudy() {
+    /** Fin de séance : planche contact des images vues et encore présentes. */
+    fun endStudy(current: List<String> = emptyList()) {
+        contactPoseSec = studyPoseSec
+        contactImages = seenImages.filter { it in current }
         studyPoseSec = 0
     }
 
     companion object {
-        val Saver = listSaver<InnovationsHostState, Int>(
-            save = { listOf(it.studyPoseSec, it.studySession) },
-            restore = { InnovationsHostState(it[0], it[1]) },
+        val Saver = listSaver<InnovationsHostState, Any>(
+            save = {
+                listOf(
+                    it.studyPoseSec,
+                    it.studySession,
+                    if (it.vignette) 1 else 0,
+                    ArrayList(it.studyImages),
+                    ArrayList(it.seenImages),
+                )
+            },
+            restore = { saved ->
+                InnovationsHostState(
+                    saved[0] as Int,
+                    saved[1] as Int,
+                    saved[2] == 1,
+                    (saved[3] as List<*>).filterIsInstance<String>(),
+                    (saved[4] as List<*>).filterIsInstance<String>(),
+                )
+            },
         )
     }
 }
@@ -147,7 +214,18 @@ class InnovationsHostState(studyPoseSec: Int = 0, studySession: Int = 0) {
 fun rememberInnovationsHostState(): InnovationsHostState =
     rememberSaveable(saver = InnovationsHostState.Saver) { InnovationsHostState() }
 
-/** Séance chronométrée, menu radial et panneau, posés par-dessus la toile. */
+/** Ce que l'écran de dessin prête à la vignette et à la séance. */
+class InnovationsLive(
+    val canvasView: EsquisseCanvasView,
+    val drawing: State<Boolean>,
+    val revision: () -> Int,
+    val fade: () -> Float,
+    val feuilletDir: File,
+    val images: List<String>,
+    val showReference: (Int) -> Unit,
+)
+
+/** Séance chronométrée, vignette, menu radial et panneau, posés par-dessus la toile. */
 @Composable
 fun BoxScope.InnovationsOverlays(
     state: InnovationsHostState,
@@ -157,13 +235,40 @@ fun BoxScope.InnovationsOverlays(
     onQuickAction: (QuickMenuAction) -> Unit,
     onPickSwatch: (Int) -> Unit,
     onPickStudyImages: () -> Unit,
+    live: InnovationsLive,
     onToggleNegative: () -> Unit = {},
 ) {
+    if (state.vignette) {
+        LegibilityVignette(
+            canvasView = live.canvasView,
+            drawing = live.drawing,
+            revision = live.revision,
+            topPadding = topPadding,
+            fade = live.fade,
+            onClose = { state.vignette = false },
+        )
+    }
+    if (state.contactImages.isNotEmpty()) {
+        ContactSheetDialog(
+            feuilletDir = live.feuilletDir,
+            images = state.contactImages,
+            secondsPerPose = state.contactPoseSec,
+            onPick = { index ->
+                live.showReference(live.images.indexOf(state.contactImages[index]))
+                state.closeContactSheet()
+            },
+            onClose = state::closeContactSheet,
+        )
+    }
     if (state.studyPoseSec > 0) {
         key(state.studySession) {
             TimedStudy(
                 secondsPerPose = state.studyPoseSec,
-                onEnd = state::endStudy,
+                onEnd = { state.endStudy(live.images) },
+                totalPoses = ReferenceBoard.studyPoses(state.studyImages.ifEmpty { live.images }.size),
+                onPose = { pose ->
+                    state.showPose(pose, live.images)?.let { live.showReference(live.images.indexOf(it)) }
+                },
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
@@ -204,6 +309,8 @@ fun BoxScope.InnovationsOverlays(
             negative = display.negative,
             onNegativeChange = { onToggleNegative() },
             onStartStudy = state::startStudy,
+            vignette = state.vignette,
+            onVignetteChange = { state.vignette = it },
             onDismiss = { state.panelOpen = false },
         )
     }
@@ -225,6 +332,8 @@ fun InnovationsPanelDialog(
     onPickStudyImages: () -> Unit,
     onStartStudy: (secondsPerPose: Int) -> Unit,
     onDismiss: () -> Unit,
+    vignette: Boolean = false,
+    onVignetteChange: (Boolean) -> Unit = {},
     negative: Boolean = false,
     onNegativeChange: (Boolean) -> Unit = {},
 ) {
@@ -249,6 +358,7 @@ fun InnovationsPanelDialog(
                 SectionHeader(stringResource(R.string.innov_mirror_title))
                 ToggleRow(stringResource(R.string.innov_mirror_bw), grayscale, onGrayscaleChange)
                 ToggleRow(stringResource(R.string.innov_mirror_flip), mirror, onMirrorChange)
+                ToggleRow(stringResource(R.string.planche_vignette), vignette, onVignetteChange)
                 ToggleRow(stringResource(R.string.innov_mirror_negative), negative, onNegativeChange)
                 FlowRow(
                     modifier = Modifier.selectableGroup(),
@@ -409,7 +519,7 @@ private fun ToggleRow(
     }
 }
 
-private fun poseMeasure(seconds: Int): Measure =
+internal fun poseMeasure(seconds: Int): Measure =
     if (seconds >= 60 && seconds % 60 == 0) Measure(seconds / 60, MeasureUnit.MINUTE) else Measure(seconds, MeasureUnit.SECOND)
 
 /** Lignes de proportion de la feuille : elles suivent son zoom, sa rotation et le miroir. Affichage seulement. */
@@ -583,11 +693,14 @@ fun TimedStudy(
     onEnd: () -> Unit,
     modifier: Modifier = Modifier,
     totalPoses: Int = 5,
+    onPose: (Int) -> Unit = {},
 ) {
     var poseIndex by rememberSaveable { mutableIntStateOf(0) }
     var remainingSec by rememberSaveable { mutableIntStateOf(secondsPerPose) }
     var paused by rememberSaveable { mutableStateOf(false) }
     val end = rememberUpdatedState(onEnd)
+    val pose = rememberUpdatedState(onPose)
+    LaunchedEffect(poseIndex) { pose.value(poseIndex) }
     fun apply(next: StudyProgress?) {
         if (next == null) {
             end.value()
@@ -610,7 +723,7 @@ fun TimedStudy(
         paused = paused,
         onTogglePause = { paused = !paused },
         onNextPose = { apply(StudyProgress(poseIndex, remainingSec).nextPose(totalPoses, secondsPerPose)) },
-        onStop = onEnd,
+        onStop = { end.value() },
         modifier = modifier,
     )
 }

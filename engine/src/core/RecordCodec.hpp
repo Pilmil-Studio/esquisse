@@ -119,6 +119,15 @@ inline constexpr std::uint8_t kSelectionRecordVersion = 1;
  *      qu'aux versions 5 à 7. Écrite seulement si input_source_flags est non nul (0 = source inconnue).
  *    - STROKE_END v3 : voir StrokeEndPayload (doc/journal.hpp).
  *    - PROVENANCE_GENESIS (28) et PROVENANCE_SESSION (29) : doc/journal.hpp.
+ *
+ * 10. Historique des réglages de calque : un enregistrement STROKE_SAMPLES écrit HORS de tout trait, juste après le
+ *    LAYER_OP SetProps qu'il qualifie. Tous les lecteurs publiés ignorent un tel enregistrement sans le décoder (et la
+ *    v1.3.1 tronque les types au-delà de 26). Charge utile : marque:u8 (= 0x50), sorte:u8 (1 = étape, 2 = annulation,
+ *    3 = rétablissement), layer_id:u32, puis les réglages (opacity:f32, blend_mode:i32, flags:u8) : ceux d'avant
+ *    pour une étape, ceux d'avant puis d'après pour un rétablissement (le point de reprise ne garde pas la pile de
+ *    rétablissement : la marque doit suffire à refaire l'étape). Sans marque, un SetProps n'est pas une étape (anciens journaux). Annuler ou rétablir un réglage
+ *    n'écrit jamais UNDO / REDO, seulement un SetProps et sa marque : la pile d'un ancien lecteur, qui ne connaît pas
+ *    ces étapes, reste alignée.
  */
 
 
@@ -144,6 +153,14 @@ struct StrokeBeginPayload {
     bool hasWetSamplePos = false;
     float smudgeStrength = 0.6f;
     std::uint8_t inputSourceFlags = 0; // v9 : source et intégrité de l'entrée, sans effet sur les pixels
+};
+
+struct PropsMarkRecord {
+    enum class Kind : std::uint8_t { Step = 1, Undo = 2, Redo = 3 };
+    Kind kind = Kind::Step;
+    std::uint32_t layerId = 0;
+    LayerSettings before; // Step et Redo
+    LayerSettings after;  // Redo seulement
 };
 
 enum class LayerOpKind : std::uint8_t {
@@ -356,6 +373,21 @@ struct AdjustV2Record {
     SelectionDesc selection{};
 };
 
+/** Identifiant de police utilisable comme nom de fichier sous `fonts/` : sans chemin ni remontée. */
+inline bool isSafeFontId(const std::string& id) noexcept {
+    if (id.empty() || id.size() > 63u || id.find("..") != std::string::npos) {
+        return false;
+    }
+    for (const char c : id) {
+        const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                        c == '.' || c == '_' || c == '-';
+        if (!ok) {
+            return false;
+        }
+    }
+    return true;
+}
+
 struct TextLayerRecord {
     std::uint8_t op = 0; // 1=Add, 2=Update
     std::uint32_t layerId = 0;
@@ -466,6 +498,9 @@ bool decodeStrokeEnd(const std::vector<std::uint8_t>& buf, StrokeEndPayload& out
 
 std::vector<std::uint8_t> encodeLayerOp(const LayerOpPayload& in);
 bool decodeLayerOp(const std::vector<std::uint8_t>& buf, LayerOpPayload& out);
+std::vector<std::uint8_t> encodePropsMark(const PropsMarkRecord& in);
+/// Faux pour tout autre contenu, dont de vrais échantillons (leur premier octet vaut 1 ou 2).
+bool decodePropsMark(const std::vector<std::uint8_t>& buf, PropsMarkRecord& out);
 
 std::vector<std::uint8_t> encodeFill(const FillPayload& in);
 bool decodeFill(const std::vector<std::uint8_t>& buf, FillPayload& out);

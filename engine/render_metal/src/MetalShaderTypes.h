@@ -149,6 +149,7 @@ typedef struct {
     int activeClipped;
     int hasClipBase;
     int finalMode;
+    int activeBlendMode;   // hors mode final
     int grayscale;
     int negative;
     int gridType;

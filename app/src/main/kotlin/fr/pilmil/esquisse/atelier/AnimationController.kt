@@ -189,6 +189,7 @@ class AnimationController(
         if (frames.size <= 1) return
         val index = currentIndex
         val target = frames[index]
+        if (atelier.refuseStructure(target.id)) return
         val nextId = (frames.getOrNull(index + 1) ?: frames[index - 1]).id
         view.runOnEngine(redraw = true) { e ->
             val rc = if (target.isGroup) e.groupRemove(target.id) else e.layerRemove(target.id)

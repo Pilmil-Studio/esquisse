@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shape_guide_parallel">平行线</string>
+    <string name="shape_guide_speed">速度线</string>
+    <string name="shape_guide_focus_handle">移动焦点</string>
+    <string name="persp_trace">两条线</string>
+    <string name="persp_trace_hint">点 %1$d：画第 %2$d 条线（共 2 条）。</string>
+    <string name="persp_trace_parallel">两条线几乎平行。请重画第二条。</string>
+    <string name="shape_guide_section">绘图参考线</string>
+</resources>

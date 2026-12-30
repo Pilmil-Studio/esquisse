@@ -53,7 +53,7 @@ Objectif : valider d'abord la **fluidité du trait sur matériel modeste** avant
 - [x] Symétrie axiale / radiale, règle droite / ellipse simple, miroir horizontal instantané (*Flip Canvas*) et aperçu niveaux de gris *(symétries, miroir de la vue, niveaux de gris ; règle simple encore à fiabiliser)*
 - [x] Remplissage intelligent (*Flood Fill* avec tolérance, *gap closing* et référence de calque) + import photo « Extraire le trait » par shader
 - [x] Historique non linéaire léger : curseur de frise pour forker une variante depuis n'importe quelle étape du journal de commandes *(aperçus incrémentaux et points de reprise : reculer vers une étape donnée, puis créer une variante sans toucher à l'original)*
-- [x] Import et export **OpenRaster (`.ora`)** et **PSD** avec les calques pris en charge, depuis l’Atelier. Les imports de fichiers avec groupes les aplatissent. La conservation de la hiérarchie suit le chantier des groupes en phase 6.
+- [x] Import et export **OpenRaster (`.ora`)** et **PSD** avec les calques et les groupes imbriqués pris en charge, depuis l’Atelier et la bibliothèque. L’arborescence, les noms, les réglages et les masques des groupes sont repris à l’import ; le moteur signale par un drapeau ce qu’il a dû modifier.
 - [x] Budget mémoire adaptatif selon la RAM disponible de l'appareil, réaction à `onTrimMemory` et export en flux bande par bande *(export PNG 4096×4096 sous 4 Mo de pic dans le moteur ; PDF par vignettes et feuillets, sans grande image intermédiaire)*
 
 ## Phase 5 — Finitions & écosystème Pilmil Studio
@@ -117,10 +117,12 @@ Objectif : rendre les fonctions existantes faciles à découvrir sans alourdir l
 
 - [ ] Rendre le calque ciblé lisible au premier regard et rapprocher ses actions courantes. Montrer les réglages de l'outil actif, l'état de la symétrie et les commandes utiles pendant une transformation. Garder l'annulation accessible pour les actions réversibles.
 - [x] Voile léger hors sélection à contour net, limité à la feuille et visible pendant la transformation affine. [PR #35](https://github.com/Pilmil-Studio/esquisse/pull/35)
-- [ ] Utiliser la couverture réelle du masque pour afficher le voile avec un contour progressif, puis le déformer avec le maillage. Ces deux cas affichent aujourd’hui le contour seul.
+- [ ] Utiliser la couverture réelle du masque pour afficher le voile avec un contour progressif, puis le déformer avec le maillage. Branché le 28 décembre 2026 (voile dessiné par le moteur sur Android) ; à vérifier sur tablette.
 - [ ] Vérifier lasso, baguette, inversion, ajouts et retraits, zones disjointes, petits contours et désélection sur des dessins clairs et sombres, avec zoom, rotation et miroir. Comparer les exports avec et sans sélection active et mesurer le coût du voile sur tablette.
 - [ ] Vérifier les parcours de calque et traiter en priorité les opérations peu visibles ou manquantes : ajouter, renommer, dupliquer, réordonner, régler l'opacité, masquer, verrouiller, écrêter, vider et fusionner vers le bas. Vérifier le calque ciblé après chaque opération et l'annulation après modification. Garder les groupes et masques de fusion dans les évolutions avancées.
 - [ ] Ajouter des contrôles directs sur chaque ligne de calque : pilule d'opacité glissable horizontalement avec aperçu en direct (un geste vaut une étape d'annulation), puce cliquable sur le mode de fusion, poignée explicite de réorganisation immédiate (sans attente d'appui long) et icône œil atténuée lorsqu'un dossier ou groupe parent est masqué.
+
+**Vérification sur émulateur — 28 déc. 2026** (AVD API 35, formats forcés 393 × 851 dp et 851 × 393 dp). Lignes de calques : aperçu d'opacité en direct, mode de fusion depuis la puce, réorganisation immédiate par la poignée et œil atténué sous un groupe masqué fonctionnent. La case des contrôles directs reste ouverte : le moteur ne crée pas d'étape d'annulation pour les propriétés de calque (opacité, fusion, visibilité). Un doigt immobile plus de 500 ms sur la pilule déclenche le déplacement de la ligne. Mode téléphone : portrait, paysage, main droite et gauche, texte à 200 %. Restent ouverts : la feuille des calques en paysage (plafonnée à 55 %, une ligne n'y tient pas sans défiler), le recadrage de la toile après rotation, la tablette et un appareil réel.
 
 ### P3.2 — Découverte des fonctions de l’Atelier
 
@@ -274,7 +276,7 @@ Une case n'est cochée que si la fonction est utilisable dans l'appli. Les modul
 - [ ] **1. Mélange pigmentaire spectral (Kubelka-Munk 4 bandes).** Modèle `SpectralMix` testé ; reste à l'utiliser dans le mélange des brosses, avec mesure de la latence du trait.
 - [ ] **2. Journal vivant et historique non linéaire.** `JournalLivingOps` (changer ou retirer un trait par `seq`, références de branches) testé ; aucun accès depuis l'API C ni l'interface.
 - [ ] **3. Timelapse à cadrage fixe et *process-book*.** `WorkshopCamera::planFixedFrame` testé ; l'export de timelapse ne s'en sert pas.
-- [ ] **4. Guides inférés du geste.** `GestureGuideInference` testé dans `:shared` ; reste à le relier aux guides de perspective.
+- [x] **4. Guides inférés du geste.** (2026-12-28) Deux fuyantes tracées en surimpression (hors document) règlent un point de fuite des guides de perspective, depuis Atelier → Toile. L'inférence d'ellipse, fausse pour une ellipse inclinée et non utilisée, a été retirée. Essai au doigt et au stylet sur tablette à faire.
 - [ ] **5. Papier actif et gomme mie-de-pain.** `ActivePaper` testé ; reste à l'utiliser dans le rendu des brosses et de la gomme.
 - [x] **6. Rétroviseur d'atelier.** Noir et blanc, miroir, négatif, tiers et nombre d'or calés sur la feuille dans le panneau Atelier. Le document et les exports ne changent pas.
 - [x] **7. Menu radial.** Huit actions placées chacune dans la direction du geste qui la choisit, avec un appui comme équivalent (`BlindRadialOverlay`, panneau Atelier). Essai au doigt sur tablette à faire.
@@ -284,15 +286,17 @@ Une case n'est cochée que si la fonction est utilisable dans l'appli. Les modul
 - [ ] **11. Planches de bande dessinée et pré-contrôle d'impression.** `ComicPanelLayout` testé ; restent l'affichage calé sur la feuille, le sens de lecture, un fond perdu en millimètres et la simulation papier.
 - [ ] **12. Relief d'empâtement 2,5D.** `ImpastoTile` et `ImpastoLighting` testés ; restent le stockage par calque, le rendu et la mesure de mémoire sur l'appareil à 2 Go.
 - [ ] **13. Atelier à deux hors ligne (`.esqpatch`).** Codec `ESQPTCH1` testé, non exposé. À résoudre avant tout raccordement : deux copies dessinées séparément réutilisent les mêmes numéros `seq` et la fusion écarte alors le travail distant.
-- [ ] **14. Séances de croquis chronométrés.** Minuteur de cinq poses et image de référence livrés (`TimedStudy`) ; restent l'enchaînement de plusieurs références et la planche contact.
+- [x] **14. Séances de croquis chronométrés.** Minuteur, une pose par image de la planche (cinq poses avec une seule image ou aucune) et planche contact des références en fin de séance (28 décembre 2026).
+  - [ ] Essai d'une séance sur appareil.
 - [ ] **15. Symétrie organique.** `OrganicSymmetry::branchVariation` testé ; le tracé en symétrie ne s'en sert pas.
-- [ ] **16. Vignette de lisibilité en direct.** À faire : l'aperçu doit suivre le dessin sans ralentir le trait.
+- [ ] **16. Vignette de lisibilité en direct.** Vignette codée, désactivée par défaut : calculée par tranches après la levée du trait, différée tant que le GPU a des relectures en attente, abandonnée dès qu’on redessine. Restent à mesurer son effet sur le trait suivant et sa durée sur tablette.
 - [ ] **17. Gomme d'intersection d'encrage.** `InkIntersectionEraser` testé ; aucun outil ne l'utilise.
 - [x] **18. Mode mosaïque plein écran.** Avec l'aperçu de motif raccordable, la feuille est répétée à l'écran (3 × 3 en X+Y, 3 × 1 en X, 1 × 3 en Y). Fluidité à mesurer sur tablette.
-- [ ] **19. Règles parallèles et lignes de vitesse.** `RulerConstraints` testé ; reste à le relier aux règles de l'Atelier.
+- [x] **19. Règles parallèles et lignes de vitesse.** (2026-12-28) Deux guides aimantés de plus dans Atelier → Toile, branchés sur `RulerConstraints` : chaque trait suit sa parallèle, ou le rayon depuis un foyer déplaçable. Essai sur tablette à faire.
 - [ ] **20. Aide à l'ombrage par direction de lumière.** `ShadingAssist::computeShadowPass` testé ; aucun accès dans l'appli.
 - [ ] **21. Finition de pointe à la levée.** `LiftOffTaper::applyTailTaper` testé, non utilisé par le tracé ; l'effilement réglable des brosses est indépendant.
-- [ ] **22. Mini-planche multi-références.** `MultiReferenceBoard` testé dans `:shared` ; la fenêtre de référence reste à une image.
+- [x] **22. Mini-planche multi-références.** Jusqu'à six images par feuillet dans la fenêtre de référence, affichées une par une ou en grille ; incluses dans la sauvegarde de carnet (28 décembre 2026).
+  - [ ] Essai du choix d'images, de la grille et de la reprise d'un ancien feuillet sur appareil.
 
 ---
 
@@ -301,6 +305,8 @@ Une case n'est cochée que si la fonction est utilisable dans l'appli. Les modul
 La première cible est l’iPad avec Apple Pencil. Partager la logique et l’interface via Kotlin Multiplatform et Compose Multiplatform, avec le moteur C++17 et Metal pour la toile. Les documents Android et iPad doivent circuler hors ligne. Valider le parcours sur iPad avant d’étendre la distribution à l’iPhone.
 
 **Validation CI — 26 déc. 2026.** Le contrôle macOS de la [PR #92](https://github.com/Pilmil-Studio/esquisse/pull/92) passe sur `9afc459` pour Metal, le XCFramework, le module partagé et le simulateur iPad. Restent les essais sur iPad avec Apple Pencil, l’ouverture des mêmes feuillets sur les deux plateformes, la récupération après interruption, les exports et la diffusion TestFlight sur demande. [Résultat CI iOS](https://github.com/Pilmil-Studio/esquisse/actions/runs/51750513368/job/160690343765)
+
+**Écrans iPad — 28 déc. 2026.** La [PR #119](https://github.com/Pilmil-Studio/esquisse/pull/119) ajoute en SwiftUI, sur l’API C : carnets multiples, pipette, remplissage, sélection et transformation, symétrie, réglages de brosse, masques et groupes, texte rééditable, variantes, réglages de la feuille, coffre `.pilmil` et chaînes fr/en. Restent le vectoriel, l’animation, la preuve, les réglages de couleur, l’image de référence, la comparaison de variantes, et les essais sur iPad.
 
 - [ ] **Lot 1 — Backend Metal et XCFramework.** Compiler le socle sur macOS et vérifier la parité avec le CPU pour les modes de fusion, les groupes, les masques, la sélection et le mélange pigmentaire. Vérifier la relecture asynchrone et le coût des tampons par tuile.
 - [ ] **Lot 2 — Module partagé et interopérabilité C.** Extraire d’abord la logique pure vers `:shared`, puis partager les écrans. Relier le moteur via `cinterop` et brancher le stockage, le sélecteur de fichiers, PDFKit et l’export vidéo sur iPadOS. Vérifier l’ouverture des mêmes feuillets sur les deux plateformes.

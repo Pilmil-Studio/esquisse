@@ -608,6 +608,9 @@ class EsquisseEngine(
     override fun selectionFeather(radiusPx: Float): Int =
         callInt { nativeSelectionFeather(it, radiusPx) }
 
+    /** Voile hors sélection dessiné par le moteur (contour progressif et maillage compris) ; 0 = sans voile. */
+    fun selectionSetVeil(alpha: Float): Int = callInt { nativeSelectionSetVeil(it, alpha) }
+
     override fun selectionAll(): Int = callInt { nativeSelectionAll(it) }
     override fun selectionInvert(): Int = callInt { nativeSelectionInvert(it) }
     fun saveNamedSelection(): ByteArray? {
@@ -799,6 +802,13 @@ class EsquisseEngine(
         val rc = callInt { nativeRenderThumbnail(it, maxSide, out, dims, 0, -1) }
         return if (rc == EsquisseConstants.ES_OK) dims[0] to dims[1] else null
     }
+
+    /**
+     * Une tranche de la miniature en direct : 1 à poursuivre, ES_OK quand [out] (maxSide² × 4) est écrit et
+     * [lastWidth] / [lastHeight] à jour, négatif si le moteur ne peut pas sans attendre.
+     */
+    fun thumbnailStep(maxSide: Int, restart: Boolean, budgetUs: Int, out: ByteArray): Int =
+        callInt { nativeThumbnailStep(it, maxSide, restart, budgetUs, out, dims) }
 
     fun renderAnimationFrame(frameId: Int, bgLayerId: Int, maxSide: Int, out: ByteArray): Pair<Int, Int>? {
         val rc = callInt { nativeRenderThumbnail(it, maxSide, out, dims, frameId, bgLayerId) }
@@ -1487,6 +1497,9 @@ class EsquisseEngine(
     private external fun nativeRenderThumbnail(
         handle: Long, maxSide: Int, out: ByteArray, dims: IntArray, frameId: Int, bgLayerId: Int,
     ): Int
+    private external fun nativeThumbnailStep(
+        handle: Long, maxSide: Int, restart: Boolean, budgetUs: Int, out: ByteArray, dims: IntArray,
+    ): Int
     private external fun nativeHistoryCount(handle: Long): Int
     private external fun nativeHistoryFork(handle: Long, step: Int, destDir: String): Int
     private external fun nativeHistoryMarkers(handle: Long): IntArray
@@ -1681,6 +1694,7 @@ class EsquisseEngine(
         mode: Int,
     ): Int
     private external fun nativeSelectionFeather(handle: Long, radiusPx: Float): Int
+    private external fun nativeSelectionSetVeil(handle: Long, alpha: Float): Int
     private external fun nativeSelectionAll(handle: Long): Int
     private external fun nativeSelectionInvert(handle: Long): Int
     private external fun nativeSelectionClear(handle: Long): Int

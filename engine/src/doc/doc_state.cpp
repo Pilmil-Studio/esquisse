@@ -245,6 +245,11 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
                anyTileKey(state, isLayerMaskKey) || anyTileKey(state, isMaskPropsKey)) {
         version = kDocStateVersionWithGroups;
     }
+    const auto propsCount = static_cast<std::uint32_t>(std::count_if(
+        state.undo_history.begin(), state.undo_history.end(), [](const UndoEntryIndex& e) { return e.has_props; }));
+    if (propsCount != 0) {
+        version = kDocStateVersionWithPropsHistory;
+    }
     detail::appendU8(buf, version);
     detail::appendU32Le(buf, state.canvas_width);
     detail::appendU32Le(buf, state.canvas_height);
@@ -455,6 +460,21 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
         buf.insert(buf.end(), block.begin(), block.end());
     }
 
+    if (version >= kDocStateVersionWithPropsHistory) {
+        detail::appendU32Le(buf, propsCount);
+        for (std::size_t idx = 0; idx < state.undo_history.size(); ++idx) {
+            const UndoEntryIndex& entry = state.undo_history[idx];
+            if (!entry.has_props) continue;
+            detail::appendU32Le(buf, static_cast<std::uint32_t>(idx));
+            detail::appendU32Le(buf, entry.props.layerId);
+            for (const LayerSettings* s : {&entry.props.before, &entry.props.after}) {
+                detail::appendF32Le(buf, s->opacity);
+                detail::appendU32Le(buf, static_cast<std::uint32_t>(s->blendMode));
+                detail::appendU8(buf, s->flags());
+            }
+        }
+    }
+
     const std::uint32_t crc = crc32(buf.data(), buf.size());
     detail::appendU32Le(buf, crc);
     return buf;
@@ -478,7 +498,8 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
     if (!cursor.readU8(version)) {
         return DocStatus::Corrupted;
     }
-    if (version < kDocStateVersionV1 || version > std::min(maxVersion, kDocStateVersionWithSheetLinks)) {
+    if (version < kDocStateVersionV1 || version > std::min(maxVersion, kDocStateVersionWithPropsHistory) ||
+        (version > kDocStateVersionWithSheetLinks && version < kDocStateVersionWithPropsHistory)) {
         return DocStatus::UnsupportedVersion;
     }
 
@@ -866,6 +887,32 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
         if (!cursor.readBytes(block.data(), block.size()) ||
             (!noChain && !parsed.provenance.deserialize(block.data(), block.size()))) {
             return DocStatus::Corrupted;
+        }
+    }
+
+    if (version >= kDocStateVersionWithPropsHistory) {
+        std::uint32_t count = 0;
+        if (!cursor.readU32Le(count) || count > parsed.undo_history.size()) {
+            return DocStatus::Corrupted;
+        }
+        for (std::uint32_t i = 0; i < count; ++i) {
+            std::uint32_t idx = 0;
+            std::uint32_t layerId = 0;
+            if (!cursor.readU32Le(idx) || idx >= parsed.undo_history.size() || !cursor.readU32Le(layerId)) {
+                return DocStatus::Corrupted;
+            }
+            UndoEntryIndex& entry = parsed.undo_history[idx];
+            entry.has_props = true;
+            entry.props.layerId = layerId;
+            for (LayerSettings* s : {&entry.props.before, &entry.props.after}) {
+                std::uint32_t blend = 0;
+                std::uint8_t flags = 0;
+                if (!cursor.readF32Le(s->opacity) || !cursor.readU32Le(blend) || !cursor.readU8(flags)) {
+                    return DocStatus::Corrupted;
+                }
+                s->blendMode = static_cast<std::int32_t>(blend);
+                s->setFlags(flags);
+            }
         }
     }
 
