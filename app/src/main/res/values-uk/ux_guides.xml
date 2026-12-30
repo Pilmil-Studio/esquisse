@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shape_guide_parallel">Паралельні</string>
+    <string name="shape_guide_speed">Лінії руху</string>
+    <string name="shape_guide_focus_handle">Перемістити фокус</string>
+    <string name="persp_trace">Дві лінії</string>
+    <string name="persp_trace_hint">Точка %1$d: проведіть лінію %2$d з 2.</string>
+    <string name="persp_trace_parallel">Лінії майже паралельні. Проведіть другу ще раз.</string>
+    <string name="shape_guide_section">Напрямні лінії</string>
+</resources>

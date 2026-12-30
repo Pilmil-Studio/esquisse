@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shape_guide_parallel">Parallèles</string>
+    <string name="shape_guide_speed">Vitesse</string>
+    <string name="shape_guide_focus_handle">Déplacer le foyer</string>
+    <string name="persp_trace">Deux fuyantes</string>
+    <string name="persp_trace_hint">Point %1$d : tracer la fuyante %2$d sur 2.</string>
+    <string name="persp_trace_parallel">Les fuyantes sont presque parallèles. Retracer la seconde.</string>
+    <string name="shape_guide_section">Guides de tracé</string>
+</resources>

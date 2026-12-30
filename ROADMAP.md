@@ -274,7 +274,7 @@ Une case n'est cochée que si la fonction est utilisable dans l'appli. Les modul
 - [ ] **1. Mélange pigmentaire spectral (Kubelka-Munk 4 bandes).** Modèle `SpectralMix` testé ; reste à l'utiliser dans le mélange des brosses, avec mesure de la latence du trait.
 - [ ] **2. Journal vivant et historique non linéaire.** `JournalLivingOps` (changer ou retirer un trait par `seq`, références de branches) testé ; aucun accès depuis l'API C ni l'interface.
 - [ ] **3. Timelapse à cadrage fixe et *process-book*.** `WorkshopCamera::planFixedFrame` testé ; l'export de timelapse ne s'en sert pas.
-- [ ] **4. Guides inférés du geste.** `GestureGuideInference` testé dans `:shared` ; reste à le relier aux guides de perspective.
+- [x] **4. Guides inférés du geste.** (2026-12-28) Deux fuyantes tracées en surimpression (hors document) règlent un point de fuite des guides de perspective, depuis Atelier → Toile. L'inférence d'ellipse, fausse pour une ellipse inclinée et non utilisée, a été retirée. Essai au doigt et au stylet sur tablette à faire.
 - [ ] **5. Papier actif et gomme mie-de-pain.** `ActivePaper` testé ; reste à l'utiliser dans le rendu des brosses et de la gomme.
 - [ ] **6. Rétroviseur d'atelier.** Noir et blanc, miroir, tiers et nombre d'or calés sur la feuille livrés dans le panneau Atelier ; reste l'affichage en négatif.
 - [x] **7. Menu radial.** Huit actions placées chacune dans la direction du geste qui la choisit, avec un appui comme équivalent (`BlindRadialOverlay`, panneau Atelier). Essai au doigt sur tablette à faire.
@@ -289,7 +289,7 @@ Une case n'est cochée que si la fonction est utilisable dans l'appli. Les modul
 - [ ] **16. Vignette de lisibilité en direct.** À faire : l'aperçu doit suivre le dessin sans ralentir le trait.
 - [ ] **17. Gomme d'intersection d'encrage.** `InkIntersectionEraser` testé ; aucun outil ne l'utilise.
 - [ ] **18. Mode mosaïque plein écran.** `WrapAroundPreview` testé, non affiché ; l'aperçu de motif raccordable existant est indépendant.
-- [ ] **19. Règles parallèles et lignes de vitesse.** `RulerConstraints` testé ; reste à le relier aux règles de l'Atelier.
+- [x] **19. Règles parallèles et lignes de vitesse.** (2026-12-28) Deux guides aimantés de plus dans Atelier → Toile, branchés sur `RulerConstraints` : chaque trait suit sa parallèle, ou le rayon depuis un foyer déplaçable. Essai sur tablette à faire.
 - [ ] **20. Aide à l'ombrage par direction de lumière.** `ShadingAssist::computeShadowPass` testé ; aucun accès dans l'appli.
 - [ ] **21. Finition de pointe à la levée.** `LiftOffTaper::applyTailTaper` testé, non utilisé par le tracé ; l'effilement réglable des brosses est indépendant.
 - [ ] **22. Mini-planche multi-références.** `MultiReferenceBoard` testé dans `:shared` ; la fenêtre de référence reste à une image.

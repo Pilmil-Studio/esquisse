@@ -44,7 +44,9 @@ import fr.pilmil.esquisse.engine.ProvenanceSummary
 import fr.pilmil.esquisse.engine.RawSampleBuffer
 import fr.pilmil.esquisse.input.GestureArbiter
 import fr.pilmil.esquisse.input.GestureEvent
+import fr.pilmil.esquisse.input.EdgeRect
 import fr.pilmil.esquisse.input.EdgeSwipeDetector
+import fr.pilmil.esquisse.input.edgeExclusionRects
 import fr.pilmil.esquisse.input.InteractionMode
 import fr.pilmil.esquisse.input.DisplayResampler
 import fr.pilmil.esquisse.input.TipPredictor
@@ -1533,7 +1535,38 @@ class EsquisseCanvasView(
     /** L'écran associe les gestes rapides à des actions configurables. */
     var onQuickGesture: (QuickGesture) -> Unit = {}
     var quickGestureEnabled: (QuickGesture) -> Boolean = { false }
+        set(value) {
+            field = value
+            updateGestureExclusion()
+        }
     var quickGesturesLeftHanded: Boolean = false
+        set(value) {
+            field = value
+            updateGestureExclusion()
+        }
+
+    private var excludedEdges: List<EdgeRect> = emptyList()
+
+    /** Sans exclusion, le retour Android capte les glissers partis d'un bord. */
+    private fun updateGestureExclusion() {
+        val layers = quickGestureEnabled(QuickGesture.SWIPE_FROM_LAYERS_EDGE)
+        val tools = quickGestureEnabled(QuickGesture.SWIPE_FROM_TOOLS_EDGE)
+        val rects = edgeExclusionRects(
+            width,
+            height,
+            resources.displayMetrics.density,
+            left = if (quickGesturesLeftHanded) layers else tools,
+            right = if (quickGesturesLeftHanded) tools else layers,
+        )
+        if (rects == excludedEdges) return
+        excludedEdges = rects
+        systemGestureExclusionRects = rects.map { android.graphics.Rect(it.left, it.top, it.right, it.bottom) }
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        updateGestureExclusion()
+    }
     private val edgeSwipe = EdgeSwipeDetector(
         dpToPx = context.resources.displayMetrics.density,
         isEnabled = { quickGestureEnabled(it) },

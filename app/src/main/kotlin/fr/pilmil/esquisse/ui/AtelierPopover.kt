@@ -2355,47 +2355,9 @@ private fun CanvasTab(
         }
         AtelierChip(stringResource(R.string.persp_reset), false, onClick = onResetPerspective)
     }
+    AtelierChip(stringResource(R.string.persp_trace), false, corner = 4.dp) { onPerspectiveChange(perspective.copy(tracing = true)) }
 
-    SectionTitle(stringResource(R.string.shape_guide_title))
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-        AtelierChoiceChip(stringResource(R.string.persp_off), shapeGuide.type == 0, modifier = Modifier.weight(1f)) {
-            onShapeGuideChange(shapeGuide.copy(type = 0))
-        }
-        AtelierChoiceChip(stringResource(R.string.shape_guide_ruler), shapeGuide.type == 1, modifier = Modifier.weight(1f)) {
-            onShapeGuideChange(shapeGuide.copy(type = 1))
-        }
-        AtelierChoiceChip(stringResource(R.string.shape_guide_ellipse), shapeGuide.type == 2, modifier = Modifier.weight(1f)) {
-            onShapeGuideChange(shapeGuide.copy(type = 2))
-        }
-    }
-    if (shapeGuide.type != 0) {
-        SwitchRow(stringResource(R.string.persp_snap), shapeGuide.snap) {
-            onShapeGuideChange(shapeGuide.copy(snap = it))
-        }
-        SectionTitle(stringResource(R.string.shape_guide_angle, GuideGeometry.displayDegrees(shapeGuide.angleDeg)))
-        Slider(
-            value = GuideGeometry.halfTurn(shapeGuide.angleDeg),
-            onValueChange = { onShapeGuideChange(shapeGuide.copy(angleDeg = it)) },
-            valueRange = -90f..90f,
-            colors = studioSliderColors(),
-        )
-        if (shapeGuide.type == 2) {
-            SectionTitle(stringResource(R.string.shape_guide_rx, shapeGuide.rx.toInt()))
-            Slider(
-                value = shapeGuide.rx,
-                onValueChange = { onShapeGuideChange(shapeGuide.copy(rx = it)) },
-                valueRange = 40f..800f,
-                colors = studioSliderColors(),
-            )
-            SectionTitle(stringResource(R.string.shape_guide_ry, shapeGuide.ry.toInt()))
-            Slider(
-                value = shapeGuide.ry,
-                onValueChange = { onShapeGuideChange(shapeGuide.copy(ry = it)) },
-                valueRange = 40f..800f,
-                colors = studioSliderColors(),
-            )
-        }
-    }
+    ShapeGuideSection(shapeGuide, onShapeGuideChange)
 
     HorizontalDivider(color = EsquisseColors.StudioBorder)
     SectionTitle(stringResource(R.string.guides_paper))
@@ -2873,8 +2835,9 @@ internal fun AtelierChip(
     selected: Boolean,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    corner: Dp = 10.dp,
     onClick: () -> Unit,
-) = AtelierChipContent(label, selected, modifier, isChoice = false, enabled = enabled, onClick = onClick)
+) = AtelierChipContent(label, selected, modifier, isChoice = false, enabled = enabled, corner = corner, onClick = onClick)
 
 @Composable
 internal fun AtelierChoiceChip(
@@ -2882,8 +2845,9 @@ internal fun AtelierChoiceChip(
     selected: Boolean,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    corner: Dp = 10.dp,
     onClick: () -> Unit,
-) = AtelierChipContent(label, selected, modifier, isChoice = true, enabled = enabled, onClick = onClick)
+) = AtelierChipContent(label, selected, modifier, isChoice = true, enabled = enabled, corner = corner, onClick = onClick)
 
 @Composable
 private fun AtelierChipContent(
@@ -2892,6 +2856,7 @@ private fun AtelierChipContent(
     modifier: Modifier,
     isChoice: Boolean,
     enabled: Boolean = true,
+    corner: Dp,
     onClick: () -> Unit,
 ) {
     Row(
@@ -2899,12 +2864,12 @@ private fun AtelierChipContent(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(corner))
             .background(if (selected) EsquisseColors.StudioSelectedBg else EsquisseColors.StudioFloatingElevated)
             .border(
                 width = if (selected) 1.dp else 0.dp,
                 color = if (selected) EsquisseColors.StudioAccent else Color.Transparent,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(corner),
             )
             .then(if (isChoice) Modifier.semantics { this.selected = selected } else Modifier)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)

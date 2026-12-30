@@ -466,7 +466,9 @@ int  es_render_text(es_engine* e, const uint8_t* font_ttf, uint32_t font_size,
                     uint32_t argb, int align, float angle_deg);
 
 /* --- Guide Règle / Ellipse (v2.6, spec 07) ------------------------------------------------------- */
-/* type : 0 = off, 1 = règle (angle_deg autour de (cx, cy)), 2 = ellipse (demi-axes rx, ry, angle_deg). */
+/* type : 0 = off, 1 = règle (angle_deg autour de (cx, cy)), 2 = ellipse (demi-axes rx, ry, angle_deg),
+   3 = règles parallèles (chaque trait suit la parallèle à angle_deg passant par son début),
+   4 = lignes de vitesse (chaque trait suit la droite qui relie le foyer (cx, cy) à son début). */
 int  es_set_shape_guide(es_engine* e, int type, float cx, float cy, float rx, float ry, float angle_deg, int snap);
 
 /* --- Profil d'appareil (évolution 17) ---------------------------------------------------------------- */
