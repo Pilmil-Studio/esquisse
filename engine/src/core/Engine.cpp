@@ -2552,6 +2552,7 @@ void Engine::syncBackendLayersAndComposites() {
     const auto* active = activeIdx >= 0 ? &layers_[static_cast<std::size_t>(activeIdx)] : nullptr;
     backend_->setActiveOpacity(
         active != nullptr && layerVisible(*active) ? effectiveLayerOpacity(*active, true) * ancestorOpacity(activeIdx, true) : 0.0f);
+    backend_->setActiveBlendMode(active != nullptr ? toBlendMode(active->blend_mode) : BlendMode::Normal);
     syncActiveClipBase();
     rebuildComposite(RenderBackend::Composite::Below);
     backend_->setFinalMode(finalMode_);
