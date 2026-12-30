@@ -393,6 +393,65 @@ bool decodeStrokeEnd(const std::vector<std::uint8_t>& buf, StrokeEndPayload& out
     return decodeStrokeEndPayload(buf.data(), buf.size(), out);
 }
 
+namespace {
+constexpr std::uint8_t kPropsMarkTag = 0x50;
+
+void appendSettings(std::vector<std::uint8_t>& buf, const LayerSettings& s) {
+    detail::appendF32Le(buf, s.opacity);
+    detail::appendU32Le(buf, static_cast<std::uint32_t>(s.blendMode));
+    detail::appendU8(buf, s.flags());
+}
+
+bool readSettings(detail::ByteCursor& cursor, LayerSettings& s) {
+    std::uint32_t blend = 0;
+    std::uint8_t flags = 0;
+    if (!cursor.readF32Le(s.opacity) || !isFiniteF32(s.opacity) || !cursor.readU32Le(blend) || !cursor.readU8(flags) ||
+        (flags & ~0x07u) != 0u) {
+        return false;
+    }
+    s.blendMode = static_cast<std::int32_t>(blend);
+    s.setFlags(flags);
+    return true;
+}
+}  // namespace
+
+std::vector<std::uint8_t> encodePropsMark(const PropsMarkRecord& in) {
+    std::vector<std::uint8_t> buf;
+    detail::appendU8(buf, kPropsMarkTag);
+    detail::appendU8(buf, static_cast<std::uint8_t>(in.kind));
+    detail::appendU32Le(buf, in.layerId);
+    if (in.kind != PropsMarkRecord::Kind::Undo) {
+        appendSettings(buf, in.before);
+    }
+    if (in.kind == PropsMarkRecord::Kind::Redo) {
+        appendSettings(buf, in.after);
+    }
+    return buf;
+}
+
+bool decodePropsMark(const std::vector<std::uint8_t>& buf, PropsMarkRecord& out) {
+    detail::ByteCursor cursor(buf.data(), buf.size());
+    std::uint8_t tag = 0;
+    std::uint8_t kind = 0;
+    PropsMarkRecord parsed;
+    if (!cursor.readU8(tag) || tag != kPropsMarkTag || !cursor.readU8(kind) || kind < 1u || kind > 3u ||
+        !cursor.readU32Le(parsed.layerId)) {
+        return false;
+    }
+    parsed.kind = static_cast<PropsMarkRecord::Kind>(kind);
+    if (parsed.kind != PropsMarkRecord::Kind::Undo && !readSettings(cursor, parsed.before)) {
+        return false;
+    }
+    if (parsed.kind == PropsMarkRecord::Kind::Redo && !readSettings(cursor, parsed.after)) {
+        return false;
+    }
+    if (cursor.remaining() != 0) {
+        return false;
+    }
+    out = parsed;
+    return true;
+}
+
 std::vector<std::uint8_t> encodeLayerOp(const LayerOpPayload& in) {
     std::vector<std::uint8_t> buf;
     buf.reserve(19 + in.name.size() + in.ids.size() * 4u);

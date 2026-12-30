@@ -6,9 +6,15 @@ import fr.pilmil.esquisse.prefs.PanelSide
 enum class WorkspaceFormFactor { PHONE, TABLET }
 
 internal const val TABLET_MIN_WIDTH_DP = 600
+internal const val TABLET_MIN_HEIGHT_DP = 480
 
-internal fun workspaceFormFactor(widthDp: Int): WorkspaceFormFactor =
-    if (widthDp >= TABLET_MIN_WIDTH_DP) WorkspaceFormFactor.TABLET else WorkspaceFormFactor.PHONE
+/** Un téléphone en paysage dépasse 600 dp de large mais n'a pas la hauteur des barres de la tablette. */
+internal fun workspaceFormFactor(widthDp: Int, heightDp: Int = TABLET_MIN_HEIGHT_DP): WorkspaceFormFactor =
+    if (widthDp >= TABLET_MIN_WIDTH_DP && heightDp >= TABLET_MIN_HEIGHT_DP) {
+        WorkspaceFormFactor.TABLET
+    } else {
+        WorkspaceFormFactor.PHONE
+    }
 
 /** Éteint, l'hôte n'est pas composé : l'écran de dessin ne paie rien. */
 internal fun shouldComposeWorkspaceHost(enabled: Boolean, freeSketch: Boolean): Boolean = enabled && !freeSketch

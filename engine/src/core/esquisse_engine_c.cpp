@@ -591,6 +591,12 @@ int es_render_thumbnail(es_engine* e, int max_side, uint8_t* out, int* out_w, in
     });
 }
 
+int es_thumbnail_step(es_engine* e, int max_side, int restart, int budget_us, uint8_t* out, int* out_w, int* out_h) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.thumbnailStep(max_side, restart != 0, budget_us, out, out_w, out_h);
+    });
+}
+
 int es_history_count(es_engine* e) {
     return guardCall(e, [](esquisse::Engine& eng) { return eng.historyCount(); });
 }
