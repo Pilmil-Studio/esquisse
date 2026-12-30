@@ -1983,6 +1983,11 @@ ES_JNI(jint, nativeRestoreNamedSelection)(JNIEnv* env, jobject, jlong handle, jb
     return es_selection_restore_named(engineOf(handle), bytes.data(), size);
 }
 
+ES_JNI(jint, nativeSelectionSetVeil)(JNIEnv*, jobject, jlong handle, jfloat alpha) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_selection_set_veil(e, alpha) : ES_ERR_ARGUMENT;
+}
+
 ES_JNI(jint, nativeSelectionClear)(JNIEnv*, jobject, jlong handle) {
     es_engine* e = engineOf(handle);
     return e != nullptr ? es_selection_clear(e) : ES_ERR_ARGUMENT;

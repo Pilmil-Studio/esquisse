@@ -93,6 +93,10 @@ class StudioOps(
     }
 
     fun commitAdjust(a: AdjustV2) {
+        if (ctl.refuseLocked(ctl.activeLayerId)) {
+            previewAdjust(null)
+            return
+        }
         adjustPreviewing = false
         ctl.engineOp(success = R.string.fb_adjust_applied) { it.adjustV2Commit(a) }
     }
@@ -101,6 +105,7 @@ class StudioOps(
     fun addAdjustLayer(a: AdjustV2, onCreated: (Int) -> Unit) {
         adjustPreviewing = false
         val active = ctl.activeLayerId
+        if (ctl.refuseInLockedGroup(active)) return
         view.runOnEngine(redraw = true) { e ->
             e.adjustPreview(null)
             val spot = LayerListModel.insertionAbove(e.nodes(), active).spot
@@ -118,6 +123,7 @@ class StudioOps(
     }
 
     fun setAdjustLayer(id: Int, a: AdjustV2) {
+        if (ctl.refuseLocked(id)) return
         view.runOnEngine(redraw = true) { e ->
             val rc = e.adjustLayerSet(id, a)
             if (rc < 0) view.post { ctl.reportError(rc) }
@@ -193,6 +199,7 @@ class StudioOps(
 
     fun addTextLayer(info: TextLayerInfo) {
         val active = ctl.activeLayerId
+        if (ctl.refuseInLockedGroup(active)) return
         withFont({ ensureFont(info.fontId) }) {
             ctl.engineOp { e ->
                 val spot = LayerListModel.insertionAbove(e.nodes(), active).spot
@@ -202,6 +209,7 @@ class StudioOps(
     }
 
     fun updateTextLayer(id: Int, info: TextLayerInfo) {
+        if (ctl.refuseLocked(id)) return
         withFont({ ensureFont(info.fontId) }) { ctl.engineOp { it.textLayerUpdate(id, info) } }
     }
 
@@ -261,6 +269,12 @@ class StudioOps(
     /** Réglage à donner à `EsquisseCanvasView.cloneSource`. */
     fun cloneSourceMode(): CloneSourceMode =
         CloneSourceMode(CloneSourceMode.resolveLayerId(cloneLayerId, ctl.nodes.map { it.id }), cloneAligned)
+
+    /** Le repère de la source a été déplacé : bornée à la toile. */
+    fun moveCloneSource(x: Float, y: Float) {
+        val inside = x.coerceIn(0f, view.canvasWidthPx - 1f) to y.coerceIn(0f, view.canvasHeightPx - 1f)
+        view.placeCloneSource(inside.first, inside.second, cloneSourceMode())
+    }
 
     /** Une source déjà posée garde son point et prend le nouveau réglage. */
     private fun reapplyCloneSource(layerId: Int? = null, aligned: Boolean? = null) {

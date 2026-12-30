@@ -53,7 +53,7 @@ Objectif : valider d'abord la **fluidité du trait sur matériel modeste** avant
 - [x] Symétrie axiale / radiale, règle droite / ellipse simple, miroir horizontal instantané (*Flip Canvas*) et aperçu niveaux de gris *(symétries, miroir de la vue, niveaux de gris ; règle simple encore à fiabiliser)*
 - [x] Remplissage intelligent (*Flood Fill* avec tolérance, *gap closing* et référence de calque) + import photo « Extraire le trait » par shader
 - [x] Historique non linéaire léger : curseur de frise pour forker une variante depuis n'importe quelle étape du journal de commandes *(aperçus incrémentaux et points de reprise : reculer vers une étape donnée, puis créer une variante sans toucher à l'original)*
-- [x] Import et export **OpenRaster (`.ora`)** et **PSD** avec les calques pris en charge, depuis l’Atelier. Les imports de fichiers avec groupes les aplatissent. La conservation de la hiérarchie suit le chantier des groupes en phase 6.
+- [x] Import et export **OpenRaster (`.ora`)** et **PSD** avec les calques et les groupes imbriqués pris en charge, depuis l’Atelier et la bibliothèque. L’arborescence, les noms, les réglages et les masques des groupes sont repris à l’import ; le moteur signale par un drapeau ce qu’il a dû modifier.
 - [x] Budget mémoire adaptatif selon la RAM disponible de l'appareil, réaction à `onTrimMemory` et export en flux bande par bande *(export PNG 4096×4096 sous 4 Mo de pic dans le moteur ; PDF par vignettes et feuillets, sans grande image intermédiaire)*
 
 ## Phase 5 — Finitions & écosystème Pilmil Studio
@@ -117,7 +117,7 @@ Objectif : rendre les fonctions existantes faciles à découvrir sans alourdir l
 
 - [ ] Rendre le calque ciblé lisible au premier regard et rapprocher ses actions courantes. Montrer les réglages de l'outil actif, l'état de la symétrie et les commandes utiles pendant une transformation. Garder l'annulation accessible pour les actions réversibles.
 - [x] Voile léger hors sélection à contour net, limité à la feuille et visible pendant la transformation affine. [PR #35](https://github.com/Pilmil-Studio/esquisse/pull/35)
-- [ ] Utiliser la couverture réelle du masque pour afficher le voile avec un contour progressif, puis le déformer avec le maillage. Ces deux cas affichent aujourd’hui le contour seul.
+- [ ] Utiliser la couverture réelle du masque pour afficher le voile avec un contour progressif, puis le déformer avec le maillage. Branché le 28 décembre 2026 (voile dessiné par le moteur sur Android) ; à vérifier sur tablette.
 - [ ] Vérifier lasso, baguette, inversion, ajouts et retraits, zones disjointes, petits contours et désélection sur des dessins clairs et sombres, avec zoom, rotation et miroir. Comparer les exports avec et sans sélection active et mesurer le coût du voile sur tablette.
 - [ ] Vérifier les parcours de calque et traiter en priorité les opérations peu visibles ou manquantes : ajouter, renommer, dupliquer, réordonner, régler l'opacité, masquer, verrouiller, écrêter, vider et fusionner vers le bas. Vérifier le calque ciblé après chaque opération et l'annulation après modification. Garder les groupes et masques de fusion dans les évolutions avancées.
 - [ ] Ajouter des contrôles directs sur chaque ligne de calque : pilule d'opacité glissable horizontalement avec aperçu en direct (un geste vaut une étape d'annulation), puce cliquable sur le mode de fusion, poignée explicite de réorganisation immédiate (sans attente d'appui long) et icône œil atténuée lorsqu'un dossier ou groupe parent est masqué.

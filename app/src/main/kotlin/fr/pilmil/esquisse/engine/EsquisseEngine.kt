@@ -606,6 +606,9 @@ class EsquisseEngine(
     override fun selectionFeather(radiusPx: Float): Int =
         callInt { nativeSelectionFeather(it, radiusPx) }
 
+    /** Voile hors sélection dessiné par le moteur (contour progressif et maillage compris) ; 0 = sans voile. */
+    fun selectionSetVeil(alpha: Float): Int = callInt { nativeSelectionSetVeil(it, alpha) }
+
     override fun selectionAll(): Int = callInt { nativeSelectionAll(it) }
     override fun selectionInvert(): Int = callInt { nativeSelectionInvert(it) }
     fun saveNamedSelection(): ByteArray? {
@@ -1689,6 +1692,7 @@ class EsquisseEngine(
         mode: Int,
     ): Int
     private external fun nativeSelectionFeather(handle: Long, radiusPx: Float): Int
+    private external fun nativeSelectionSetVeil(handle: Long, alpha: Float): Int
     private external fun nativeSelectionAll(handle: Long): Int
     private external fun nativeSelectionInvert(handle: Long): Int
     private external fun nativeSelectionClear(handle: Long): Int
