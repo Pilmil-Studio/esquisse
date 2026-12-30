@@ -179,22 +179,24 @@ fun BrushEditorDialog(
                     )
                 }
 
-                // Aperçu de trait en direct
+                // Aperçu de trait en direct (rendu moteur C++ suréchantillonné avec debounce)
                 Surface(
                     color = Color(0xFF1E1E22),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(4.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp),
+                        .height(60.dp),
                 ) {
-                    Canvas(
+                    BrushStrokePreview(
+                        base = base,
+                        adjustment = currentAdjustment,
+                        color = strokeColor,
+                        debounceMs = 45L,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                    ) {
-                        drawEffectiveBrushPreview(base, currentAdjustment, strokeColor)
-                    }
+                            .height(60.dp)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
                 }
 
                 BrushDynamicsSummary(BrushDynamicsProfile.of(currentAdjustment, base))

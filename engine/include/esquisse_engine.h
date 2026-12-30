@@ -169,6 +169,12 @@ int  es_stroke_begin_dynamics(es_engine* e, int brush, float base_radius, uint32
                               const es_brush_overrides* overrides, float wet_pickup,
                               const es_brush_dynamics* dynamics);
 int  es_brush_tip_register(es_engine* e, int tip_id, const uint8_t* alpha, int w, int h);
+/* Rendu hors-écran suréchantillonné (2×) d'un aperçu de trait de brosse avec le vrai moteur CPU.
+   `e` peut être NULL (sans pointe bitmap enregistrée). `out_rgba` reçoit out_w * out_h * 4 octets en RGBA
+   prémultiplié (ordre mémoire R, G, B, A). Retourne ES_OK ou un code d'erreur. */
+int  es_brush_render_preview(es_engine* e, int brush, float base_radius, uint32_t color_argb, float opacity,
+                             const es_brush_overrides* overrides, const es_brush_dynamics* dynamics,
+                             int out_w, int out_h, uint8_t* out_rgba);
 int  es_stroke_add(es_engine* e, const es_raw_sample* samples, int n);
 int  es_stroke_cancel(es_engine* e);                /* annulation provisoire : aucune entrée d'historique */
 int  es_stroke_end(es_engine* e);

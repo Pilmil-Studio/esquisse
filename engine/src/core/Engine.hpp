@@ -291,6 +291,7 @@ public:
     static int importSvgDocument(const char* srcPath, const char* destDir, int canvasMaxSide);
     // La pointe est gardée par le moteur : rendue à chaque glInit et transmise aux moteurs temporaires de rejeu.
     int registerBrushTip(int tipId, const std::uint8_t* alpha, int w, int h);
+    bool findBrushTip(int tipId, const std::uint8_t*& outAlpha, int& outW, int& outH) const noexcept;
 
     // --- Guides de perspective (v2.6, spec 08-A) ---
     int setPerspectiveGuides(int vpCount, const float* vpXy, bool snap);
