@@ -162,6 +162,11 @@ bool appendJournalSamples(const JournalRecord& record, std::vector<BrushSample>&
 }
 
 VectorPath fitJournalStroke(const StrokeBeginPayload& begin, const std::vector<BrushSample>& samples) {
+    const float widthPx = std::max(0.5f, begin.params.baseRadius * 2.0f);
+    return fitSamplesToVectorPath(samples, begin.color | 0xFF000000u, widthPx, begin.opacity, false);
+}
+
+VectorPath fitJournalStrokeForCopy(const StrokeBeginPayload& begin, const std::vector<BrushSample>& samples) {
     const float maxFactor = std::max({1.0f, begin.params.minRadiusFactor, begin.params.maxRadiusFactor});
     const float widthPx = std::max(0.5f, begin.params.baseRadius * 2.0f * maxFactor);
     std::vector<BrushSample> adjusted = samples;
@@ -288,7 +293,7 @@ int JournalLayerCopy::finishStroke() {
     if (!startsEmpty || !canCopyJournalStroke(begin) || samples.empty()) return ES_ERR_UNSUPPORTED;
     if (begin.opacity == 0.0f) return ES_OK;
 
-    const VectorPath base = fitJournalStroke(begin, samples);
+    const VectorPath base = fitJournalStrokeForCopy(begin, samples);
     const auto branches = static_cast<std::size_t>(symBranchCountLocal(begin.symmetryMode, begin.symmetryRadialCount));
     if (base.nodes.empty()) return ES_ERR_UNSUPPORTED;
     if (branches > kMaxVectorPathsPerLayer - data.paths.size() ||
