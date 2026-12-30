@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="text_spacing_label">Spaziatura lettere</string>
+    <string name="text_spacing">%1$d %%</string>
+    <string name="brush_choose_import">Importa</string>
+    <string name="brush_choose_export">Esporta</string>
+    <string name="brush_choose_all">Tutti</string>
+    <string name="brush_choose_none">Nessuno</string>
+    <string name="brush_choose_count">%1$d selezionati · max %2$d</string>
+    <string name="brush_pack_export">Esporta pacchetto</string>
+    <string name="brush_pack_exported">Pacchetto di pennelli esportato</string>
+    <string name="brush_pack_failed">Esportazione del pacchetto non riuscita</string>
+    <string name="journal_error_font">In questo foglio manca il font di un livello di testo</string>
+    <string name="brush_pack_missing_tip">Punta mancante, pacchetto non esportato: %1$s</string>
+</resources>

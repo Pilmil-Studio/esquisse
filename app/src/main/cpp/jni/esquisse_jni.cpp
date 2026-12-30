@@ -237,13 +237,13 @@ bool readUtf8(JNIEnv* env, jbyteArray arr, char (&dst)[N]) {
     return !env->ExceptionCheck();
 }
 
-// Texte : floats = [x, y, taille, angle], ints = [argb, alignement], octets UTF-8 de la police et du texte.
+// Texte : floats = [x, y, taille, angle, espacement], ints = [argb, alignement], octets UTF-8 de la police et du texte.
 bool fillText(
     JNIEnv* env, jfloatArray floats, jintArray ints, jbyteArray fontId, jbyteArray text, es_text_layer_info& t
 ) {
-    float f[4];
+    float f[5];
     jint n[2];
-    if (!readFloats(env, floats, f, 4) || !readInts(env, ints, n, 2)) {
+    if (!readFloats(env, floats, f, 5) || !readInts(env, ints, n, 2)) {
         return false;
     }
     t = es_text_layer_info{};
@@ -252,6 +252,7 @@ bool fillText(
     t.y = f[1];
     t.font_px = f[2];
     t.angle_deg = f[3];
+    t.letter_spacing = f[4];
     t.argb = static_cast<std::uint32_t>(n[0]);
     t.align = n[1];
     return readUtf8(env, fontId, t.font_id) && readUtf8(env, text, t.utf8_text);
@@ -1710,7 +1711,7 @@ ES_JNI(jint, nativeTextLayerGet)(
 ) {
     es_engine* e = engineOf(handle);
     if (e == nullptr || floats == nullptr || ints == nullptr || fontOut == nullptr || textOut == nullptr ||
-        env->GetArrayLength(floats) < 4 || env->GetArrayLength(ints) < 2 ||
+        env->GetArrayLength(floats) < 5 || env->GetArrayLength(ints) < 2 ||
         env->GetArrayLength(fontOut) < static_cast<jsize>(sizeof(es_text_layer_info::font_id)) ||
         env->GetArrayLength(textOut) < static_cast<jsize>(sizeof(es_text_layer_info::utf8_text))) {
         return ES_ERR_ARGUMENT;
@@ -1721,9 +1722,9 @@ ES_JNI(jint, nativeTextLayerGet)(
     if (rc != ES_OK) {
         return rc;
     }
-    const float f[4] = {t.x, t.y, t.font_px, t.angle_deg};
+    const float f[5] = {t.x, t.y, t.font_px, t.angle_deg, t.letter_spacing};
     const jint n[2] = {static_cast<jint>(t.argb), t.align};
-    env->SetFloatArrayRegion(floats, 0, 4, f);
+    env->SetFloatArrayRegion(floats, 0, 5, f);
     env->SetIntArrayRegion(ints, 0, 2, n);
     env->SetByteArrayRegion(fontOut, 0, sizeof(t.font_id), reinterpret_cast<const jbyte*>(t.font_id));
     env->SetByteArrayRegion(textOut, 0, sizeof(t.utf8_text), reinterpret_cast<const jbyte*>(t.utf8_text));

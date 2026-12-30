@@ -334,6 +334,7 @@ fun BrushPopover(
     onExportCustomBrush: (CustomBrush) -> Unit,
     onDeleteCustomBrush: (CustomBrush) -> Unit,
     onImportCustomBrush: () -> Unit,
+    onExportBrushPack: () -> Unit,
     modifier: Modifier = Modifier,
     isAtelierMode: Boolean = false,
     deviceClass: DeviceClass = DeviceClass.MODEST,
@@ -492,6 +493,7 @@ fun BrushPopover(
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                     )
                 }
+                if (customBrushes.isNotEmpty()) BrushPackExportButton(onExportBrushPack)
             }
 
             HorizontalDivider(
