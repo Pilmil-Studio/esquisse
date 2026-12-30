@@ -14,6 +14,8 @@ struct FlatSeed {
     std::uint8_t label;
 };
 
+inline constexpr std::size_t kGuidedFlatsBytesPerPixel = sizeof(std::uint32_t) + sizeof(std::uint8_t);
+
 // Zero denotes an unfilled pixel. Labels 1–255 index the caller's palette.
 // The barrier predicate receives coordinates relative to the selected region.
 template <typename IsBlocked>
@@ -21,10 +23,9 @@ std::optional<std::vector<std::uint8_t>> guidedFlats(
     std::uint32_t width, std::uint32_t height,
     const std::vector<FlatSeed>& seeds, std::size_t workingBytes,
     IsBlocked isBlocked) {
-    constexpr std::size_t bytesPerPixel = sizeof(std::uint32_t) + sizeof(std::uint8_t);
     const auto area = static_cast<std::uint64_t>(width) * height;
     if (area == 0 || area > std::numeric_limits<std::uint32_t>::max() ||
-        area > workingBytes / bytesPerPixel) {
+        area > workingBytes / kGuidedFlatsBytesPerPixel) {
         return std::nullopt;
     }
 
