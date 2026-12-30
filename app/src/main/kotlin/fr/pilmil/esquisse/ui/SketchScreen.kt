@@ -1020,38 +1020,29 @@ private fun SketchScreenContent(
     var referenceRevision by referenceRevisionState
     // Référence fermée, encore récupérable quelques secondes (message annulable).
     val referenceRemovedState = remember(docDir) { mutableStateOf<fr.pilmil.esquisse.reference.ReferenceState?>(null) }
-    var referenceRemoved by referenceRemovedState
-    val msgReferenceError = stringResource(R.string.reference_error)
     fun persistReference(s: fr.pilmil.esquisse.reference.ReferenceState?) {
         val dir = feuillet.dir
-        ioScope.launch { runCatching { libraryRepo.saveFeuilletReference(dir, s) } }
+        fr.pilmil.esquisse.reference.ReferenceFiles.persist { libraryRepo.saveFeuilletReference(dir, s) }
     }
-    val referencePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val dir = feuillet.dir
-            val imported = withContext(Dispatchers.IO) {
-                fr.pilmil.esquisse.reference.ReferenceImageStore.import(context, uri, dir)
-            }
-            if (imported == null) {
-                showToast(msgReferenceError)
-                return@launch
-            }
-            referenceRemoved = null
-            referenceBitmap = null
-            referenceRevision++
-            val base = referenceState ?: fr.pilmil.esquisse.reference.ReferenceGeometry.defaultState(
+    val pickReferences = rememberReferenceImporter(
+        feuilletDir = feuillet.dir,
+        state = referenceStateState,
+        bitmap = referenceBitmapState,
+        revision = referenceRevisionState,
+        removed = referenceRemovedState,
+        newState = {
+            fr.pilmil.esquisse.reference.ReferenceGeometry.defaultState(
                 rightHanded = preferences.handedness == Handedness.RIGHT_HANDED,
                 screenW = rootSize.width.toFloat(),
                 screenH = rootSize.height.toFloat(),
                 marginPx = 16f * context.resources.displayMetrics.density,
                 topPx = 96f * context.resources.displayMetrics.density,
             )
-            val next = base.copy(minimized = false, zoom = 1f, panX = 0f, panY = 0f).sanitized()
-            referenceState = next
-            persistReference(next)
-        }
-    }
+        },
+        persist = { persistReference(it) },
+        onMessage = { showToast(it) },
+        onReuse = innovations::imageReplaced,
+    )
 
     val provenanceLaunchers = rememberProvenanceExportLaunchers(controller, feuillet.meta.title) {
         activePopover = ActivePopover.NONE
@@ -1067,7 +1058,7 @@ private fun SketchScreenContent(
         animController = animController,
         showToast = { showToast(it) },
         msgViewReset = msgViewReset,
-        openReference = { referencePicker.launch(arrayOf("image/*")) },
+        openReference = pickReferences,
         activePopoverState = activePopoverState,
         fillActiveState = fillActiveState,
         historyOpenState = historyOpenState,
@@ -1084,26 +1075,22 @@ private fun SketchScreenContent(
     val referencePreviewSide = referenceState?.takeUnless { it.minimized }?.let {
         fr.pilmil.esquisse.reference.ReferenceGeometry.previewSide(rootSize.width * it.widthFrac, it.zoom)
     }
-    LaunchedEffect(docDir, isStarted, referencePreviewSide, referenceRevision) {
-        if (isStarted && referencePreviewSide != null) {
+    LaunchedEffect(docDir, isStarted, referencePreviewSide, referenceRevision, referenceState?.activeFile) {
+        val name = referenceState?.activeFile
+        if (isStarted && referencePreviewSide != null && name != null) {
             val dir = feuillet.dir
             referenceBitmap = withContext(Dispatchers.IO) {
-                fr.pilmil.esquisse.reference.ReferenceImageStore.load(dir, referencePreviewSide)
+                fr.pilmil.esquisse.reference.ReferenceImageStore.load(dir, referencePreviewSide, name)
             }
-            if (referenceBitmap == null) referenceState = null
+            // Fichier disparu ou illisible : l'image sort de la planche, la fenêtre se ferme s'il n'en reste pas.
+            if (referenceBitmap == null) {
+                referenceState = referenceState?.let { fr.pilmil.esquisse.reference.ReferenceBoard.removeActive(it) }
+            }
         } else {
             referenceBitmap = null
         }
     }
-    // Fermeture annulable : le fichier n'est effacé qu'après le délai du message.
-    LaunchedEffect(referenceRemoved) {
-        if (referenceRemoved != null) {
-            delay(REFERENCE_UNDO_MS)
-            val dir = feuillet.dir
-            withContext(Dispatchers.IO) { fr.pilmil.esquisse.reference.ReferenceImageStore.delete(dir) }
-            referenceRemoved = null
-        }
-    }
+    ReferenceCleanupEffects(feuillet.dir, referenceRemovedState, REFERENCE_UNDO_MS)
 
     SketchSessionEffects(
         lifecycleOwner = lifecycleOwner,
@@ -2448,6 +2435,7 @@ private fun SketchScreenContent(
             isEraserSelectedState = isEraserSelectedState,
             callbacks = callbacks,
             haptic = haptic,
+            onAddImages = pickReferences,
         )
 
         // Interface normale (masquée pendant le mode Croquis libre et le plein écran)
@@ -2800,7 +2788,23 @@ private fun SketchScreenContent(
                     isEraserSelected = false
                     callbacks.onCommitColor(argb)
                 },
-                onPickStudyImages = { referencePicker.launch(arrayOf("image/*")) },
+                onPickStudyImages = pickReferences,
+                live = InnovationsLive(
+                    canvasView = canvasView,
+                    drawing = strokeDrawing,
+                    revision = { historyTick },
+                    fade = { chromeFade.alpha.value },
+                    feuilletDir = feuillet.dir,
+                    images = referenceState?.images.orEmpty(),
+                    showReference = { index ->
+                        referenceState?.let {
+                            val next = fr.pilmil.esquisse.reference.ReferenceBoard.select(it, index)
+                            applyReference(
+                                next, referenceStateState, referenceBitmapState, referenceRevisionState,
+                            ) { s -> persistReference(s) }
+                        }
+                    },
+                ),
             )
         }
 

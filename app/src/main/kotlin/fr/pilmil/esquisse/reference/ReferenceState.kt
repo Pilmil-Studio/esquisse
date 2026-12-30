@@ -18,7 +18,15 @@ data class ReferenceState(
     val panX: Float = 0f,
     val panY: Float = 0f,
     val opacity: Float = 1f,
+    /** Fichiers de la planche, dans le dossier du feuillet (voir [ReferenceBoard]). */
+    val images: List<String> = listOf(FILE_NAME),
+    /** Image affichée en grand. */
+    val active: Int = 0,
+    /** Toutes les images côte à côte. */
+    val board: Boolean = false,
 ) {
+    val activeFile: String get() = images.getOrElse(active) { FILE_NAME }
+
     fun sanitized(): ReferenceState = copy(
         xFrac = xFrac.coerceIn(0f, 1f),
         yFrac = yFrac.coerceIn(0f, 1f),
@@ -27,9 +35,10 @@ data class ReferenceState(
         panX = panX.coerceIn(-0.5f, 0.5f),
         panY = panY.coerceIn(-0.5f, 0.5f),
         opacity = opacity.coerceIn(MIN_OPACITY, 1f),
-    )
+        images = images.filter { it in ReferenceBoard.FILES }.distinct().ifEmpty { listOf(FILE_NAME) },
+    ).let { it.copy(active = it.active.coerceIn(0, it.images.lastIndex)) }
 
-    fun toJsonFields(): Map<String, Any?> = linkedMapOf(
+    fun toJsonFields(): Map<String, Any?> = linkedMapOf<String, Any?>(
         "refX" to xFrac.toDouble(),
         "refY" to yFrac.toDouble(),
         "refWidth" to widthFrac.toDouble(),
@@ -38,7 +47,12 @@ data class ReferenceState(
         "refPanX" to panX.toDouble(),
         "refPanY" to panY.toDouble(),
         "refOpacity" to opacity.toDouble(),
-    )
+    ).apply {
+        // Image unique : mêmes champs qu'avant la planche.
+        if (images != listOf(FILE_NAME)) put("refImages", images)
+        if (active != 0) put("refActive", active)
+        if (board) put("refBoard", true)
+    }
 
     companion object {
         const val FILE_NAME = "reference.jpg"
@@ -49,7 +63,8 @@ data class ReferenceState(
         const val MIN_OPACITY = 0.30f
 
         /** Clés de `meta.json` écrites par [toJsonFields] (pour les retirer quand la référence est fermée). */
-        val JSON_KEYS = listOf("refX", "refY", "refWidth", "refMinimized", "refZoom", "refPanX", "refPanY", "refOpacity")
+        val JSON_KEYS = listOf("refX", "refY", "refWidth", "refMinimized", "refZoom", "refPanX", "refPanY", "refOpacity",
+            "refImages", "refActive", "refBoard")
 
         /** Anciens fichiers sans référence, ou valeurs illisibles : `null`. */
         fun fromJson(map: Map<String, Any?>?): ReferenceState? {
@@ -65,6 +80,9 @@ data class ReferenceState(
                 panX = f("refPanX") ?: 0f,
                 panY = f("refPanY") ?: 0f,
                 opacity = f("refOpacity") ?: 1f,
+                images = (map["refImages"] as? List<*>)?.filterIsInstance<String>() ?: listOf(FILE_NAME),
+                active = (map["refActive"] as? Number)?.toInt() ?: 0,
+                board = map["refBoard"] == true,
             ).sanitized()
         }
     }

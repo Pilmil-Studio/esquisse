@@ -284,15 +284,17 @@ Une case n'est cochée que si la fonction est utilisable dans l'appli. Les modul
 - [ ] **11. Planches de bande dessinée et pré-contrôle d'impression.** `ComicPanelLayout` testé ; restent l'affichage calé sur la feuille, le sens de lecture, un fond perdu en millimètres et la simulation papier.
 - [ ] **12. Relief d'empâtement 2,5D.** `ImpastoTile` et `ImpastoLighting` testés ; restent le stockage par calque, le rendu et la mesure de mémoire sur l'appareil à 2 Go.
 - [ ] **13. Atelier à deux hors ligne (`.esqpatch`).** Codec `ESQPTCH1` testé, non exposé. À résoudre avant tout raccordement : deux copies dessinées séparément réutilisent les mêmes numéros `seq` et la fusion écarte alors le travail distant.
-- [ ] **14. Séances de croquis chronométrés.** Minuteur de cinq poses et image de référence livrés (`TimedStudy`) ; restent l'enchaînement de plusieurs références et la planche contact.
+- [x] **14. Séances de croquis chronométrés.** Minuteur, une pose par image de la planche (cinq poses avec une seule image ou aucune) et planche contact des références en fin de séance (28 décembre 2026).
+  - [ ] Essai d'une séance sur appareil.
 - [ ] **15. Symétrie organique.** `OrganicSymmetry::branchVariation` testé ; le tracé en symétrie ne s'en sert pas.
-- [ ] **16. Vignette de lisibilité en direct.** À faire : l'aperçu doit suivre le dessin sans ralentir le trait.
+- [ ] **16. Vignette de lisibilité en direct.** Vignette codée, désactivée par défaut : calculée par tranches après la levée du trait, différée tant que le GPU a des relectures en attente, abandonnée dès qu’on redessine. Restent à mesurer son effet sur le trait suivant et sa durée sur tablette.
 - [ ] **17. Gomme d'intersection d'encrage.** `InkIntersectionEraser` testé ; aucun outil ne l'utilise.
 - [ ] **18. Mode mosaïque plein écran.** `WrapAroundPreview` testé, non affiché ; l'aperçu de motif raccordable existant est indépendant.
 - [x] **19. Règles parallèles et lignes de vitesse.** (2026-12-28) Deux guides aimantés de plus dans Atelier → Toile, branchés sur `RulerConstraints` : chaque trait suit sa parallèle, ou le rayon depuis un foyer déplaçable. Essai sur tablette à faire.
 - [ ] **20. Aide à l'ombrage par direction de lumière.** `ShadingAssist::computeShadowPass` testé ; aucun accès dans l'appli.
 - [ ] **21. Finition de pointe à la levée.** `LiftOffTaper::applyTailTaper` testé, non utilisé par le tracé ; l'effilement réglable des brosses est indépendant.
-- [ ] **22. Mini-planche multi-références.** `MultiReferenceBoard` testé dans `:shared` ; la fenêtre de référence reste à une image.
+- [x] **22. Mini-planche multi-références.** Jusqu'à six images par feuillet dans la fenêtre de référence, affichées une par une ou en grille ; incluses dans la sauvegarde de carnet (28 décembre 2026).
+  - [ ] Essai du choix d'images, de la grille et de la reprise d'un ancien feuillet sur appareil.
 
 ---
 

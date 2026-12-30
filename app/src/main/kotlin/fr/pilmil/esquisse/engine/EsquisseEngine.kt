@@ -798,6 +798,13 @@ class EsquisseEngine(
         return if (rc == EsquisseConstants.ES_OK) dims[0] to dims[1] else null
     }
 
+    /**
+     * Une tranche de la miniature en direct : 1 à poursuivre, ES_OK quand [out] (maxSide² × 4) est écrit et
+     * [lastWidth] / [lastHeight] à jour, négatif si le moteur ne peut pas sans attendre.
+     */
+    fun thumbnailStep(maxSide: Int, restart: Boolean, budgetUs: Int, out: ByteArray): Int =
+        callInt { nativeThumbnailStep(it, maxSide, restart, budgetUs, out, dims) }
+
     fun renderAnimationFrame(frameId: Int, bgLayerId: Int, maxSide: Int, out: ByteArray): Pair<Int, Int>? {
         val rc = callInt { nativeRenderThumbnail(it, maxSide, out, dims, frameId, bgLayerId) }
         return if (rc == EsquisseConstants.ES_OK) dims[0] to dims[1] else null
@@ -1484,6 +1491,9 @@ class EsquisseEngine(
 
     private external fun nativeRenderThumbnail(
         handle: Long, maxSide: Int, out: ByteArray, dims: IntArray, frameId: Int, bgLayerId: Int,
+    ): Int
+    private external fun nativeThumbnailStep(
+        handle: Long, maxSide: Int, restart: Boolean, budgetUs: Int, out: ByteArray, dims: IntArray,
     ): Int
     private external fun nativeHistoryCount(handle: Long): Int
     private external fun nativeHistoryFork(handle: Long, step: Int, destDir: String): Int

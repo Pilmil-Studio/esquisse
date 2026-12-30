@@ -205,6 +205,7 @@ public:
                               char* warnings, int warningsSize);
     int exportBand(float scale, int y0, int h, std::uint8_t* outRgba);
     int renderThumbnail(int maxSide, std::uint8_t* out, int* outW, int* outH);
+    int thumbnailStep(int maxSide, bool restart, int budgetUs, std::uint8_t* out, int* outW, int* outH);
 
     // --- Historique non linéaire et timelapse (v2) ---
     int historyCount();
@@ -722,6 +723,20 @@ private:
                           std::vector<std::uint8_t>& compTile,
                           std::vector<std::uint8_t>& layerTile,
                           std::vector<std::uint8_t>& clipTile) const;
+    struct LiveThumbnail {
+        int maxSide = 0;   // côté demandé au départ : le tampon de l'appelant est dimensionné sur lui
+        int width = 0;
+        int height = 0;
+        int canvasW = 0;
+        int canvasH = 0;
+        int nextTile = 0;
+        std::vector<std::uint64_t> acc;
+        std::vector<std::uint8_t> compTile, layerTile, clipTile;
+    };
+    std::unique_ptr<LiveThumbnail> liveThumbnail_;
+    void accumulateScaledTile(const std::uint8_t* compTile, int tx, int ty, int rStart, int rEnd, int scaledW,
+                              int scaledH, int y0, int h, std::uint64_t* acc) const;
+    static void resolveScaledPixels(const std::uint64_t* acc, std::size_t pixels, std::uint8_t* outRgba);
     int renderScaledBand(int scaledW, int scaledH, int y0, int h, std::uint8_t* outRgba,
                          std::uint64_t* outComposeNs = nullptr,
                          std::uint64_t* outDownscaleNs = nullptr) const;

@@ -1827,6 +1827,8 @@ class EsquisseCanvasView(
         return true
     }
 
+    /** Lu aussi par le thread de rendu entre deux tâches. */
+    @Volatile
     private var activeStrokeTrack = false
     private var downProvenanceInputFlags = 0
     private var downProvenancePauseMs = 0L
@@ -1979,6 +1981,39 @@ class EsquisseCanvasView(
         }
     }
 
+    /**
+     * Une tranche de la miniature en direct, d'environ [LIVE_THUMBNAIL_BUDGET_US] : un trait posé pendant ce temps
+     * attend au plus sa fin. Rien n'est calculé si un trait est en cours ou attend, ni s'il faudrait attendre le GPU
+     * (le travail de fond est alors relancé). Résultat : voir [EsquisseEngine.thumbnailStep], avec les dimensions
+     * quand l'image est finie ; thread UI.
+     */
+    internal fun captureThumbnailStep(
+        maxSide: Int,
+        restart: Boolean,
+        out: ByteArray,
+        onResult: (rc: Int, width: Int, height: Int) -> Unit,
+    ) {
+        if (destroyed || activeStrokeTrack) {
+            onResult(EsquisseConstants.ES_ERR_STATE, 0, 0)
+            return
+        }
+        frontBufferedRenderer.execute {
+            val idle = docOpened && glInitialized && !activeStrokeTrack && commandQueue.isEmpty()
+            val rc = if (idle) {
+                runCatching { engine.thumbnailStep(maxSide, restart, LIVE_THUMBNAIL_BUDGET_US, out) }
+                    .getOrDefault(EsquisseConstants.ES_ERR_STATE)
+            } else {
+                EsquisseConstants.ES_ERR_STATE
+            }
+            val width = if (rc == EsquisseConstants.ES_OK) engine.lastWidth else 0
+            val height = if (rc == EsquisseConstants.ES_OK) engine.lastHeight else 0
+            post {
+                if (rc < 0 && !activeStrokeTrack) scheduleIdleWork()
+                onResult(rc, width, height)
+            }
+        }
+    }
+
     private fun saveThumbnailDirect(engine: EsquisseEngine, target: File, maxSide: Int = 512) {
         val side = maxSide.coerceIn(1, 512)
         val raw = ByteArray(side * side * 4)
@@ -2115,6 +2150,7 @@ private const val HOLD_TICK_MIN_GAP_MS = 12.0
  * le report tombait pile au moment où l'on repose le doigt pour le trait suivant ; 2,5 s le renvoie aux vraies pauses.
  */
 private const val IDLE_WORK_DELAY_MS = 120L
+private const val LIVE_THUMBNAIL_BUDGET_US = 2_000
 
 private const val IDLE_COMMIT_DELAY_MS = 2500L
 
