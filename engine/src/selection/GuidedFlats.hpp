@@ -1,9 +1,11 @@
 #pragma once
 
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace esquisse {
@@ -14,17 +16,22 @@ struct FlatSeed {
     std::uint8_t label;
 };
 
+inline constexpr std::size_t kGuidedFlatsBytesPerPixel = sizeof(std::uint32_t) + sizeof(std::uint8_t);
+
+struct IgnoreFlatPixel {
+    void operator()(std::uint32_t, std::uint32_t, std::uint8_t) const {}
+};
+
 // Zero denotes an unfilled pixel. Labels 1–255 index the caller's palette.
 // The barrier predicate receives coordinates relative to the selected region.
-template <typename IsBlocked>
+template <typename IsBlocked, typename OnFill = IgnoreFlatPixel>
 std::optional<std::vector<std::uint8_t>> guidedFlats(
     std::uint32_t width, std::uint32_t height,
     const std::vector<FlatSeed>& seeds, std::size_t workingBytes,
-    IsBlocked isBlocked) {
-    constexpr std::size_t bytesPerPixel = sizeof(std::uint32_t) + sizeof(std::uint8_t);
+    IsBlocked isBlocked, OnFill onFill = {}) {
     const auto area = static_cast<std::uint64_t>(width) * height;
     if (area == 0 || area > std::numeric_limits<std::uint32_t>::max() ||
-        area > workingBytes / bytesPerPixel) {
+        area > workingBytes / kGuidedFlatsBytesPerPixel) {
         return std::nullopt;
     }
 
@@ -39,6 +46,7 @@ std::optional<std::vector<std::uint8_t>> guidedFlats(
         }
         labels[index] = label;
         pending.push_back(index);
+        onFill(x, y, label);
     };
 
     for (const auto& seed : seeds) {
@@ -61,6 +69,30 @@ std::optional<std::vector<std::uint8_t>> guidedFlats(
     }
 
     return labels;
+}
+
+struct GuidedFlatsPreview {
+    std::vector<std::uint8_t> labels;
+    std::bitset<256> reachingSelectionEdge;
+};
+
+template <typename IsBlocked, typename IsOutsideSelection>
+std::optional<GuidedFlatsPreview> previewGuidedFlats(
+    std::uint32_t width, std::uint32_t height,
+    const std::vector<FlatSeed>& seeds, std::size_t workingBytes,
+    IsBlocked isBlocked, IsOutsideSelection isOutsideSelection) {
+    std::bitset<256> reachingSelectionEdge;
+    auto labels = guidedFlats(width, height, seeds, workingBytes, isBlocked,
+        [&](std::uint32_t x, std::uint32_t y, std::uint8_t label) {
+            if (reachingSelectionEdge[label]) return;
+            if (x == 0 || y == 0 || x + 1 == width || y + 1 == height ||
+                isOutsideSelection(x - 1, y) || isOutsideSelection(x + 1, y) ||
+                isOutsideSelection(x, y - 1) || isOutsideSelection(x, y + 1)) {
+                reachingSelectionEdge[label] = true;
+            }
+        });
+    if (!labels) return std::nullopt;
+    return GuidedFlatsPreview{std::move(*labels), reachingSelectionEdge};
 }
 
 } // namespace esquisse
