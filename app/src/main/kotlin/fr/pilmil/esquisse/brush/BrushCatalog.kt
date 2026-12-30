@@ -145,8 +145,37 @@ sealed interface BrushCatalogItem {
 
 object BrushCatalog {
 
+    /** Jeu léger affiché directement en mode Carnet (les autres brosses essentielles restent repliées). */
+    val CARNET_CORE_BRUSH_IDS: Set<Int> = linkedSetOf(
+        EsquisseConstants.BRUSH_PENCIL,
+        EsquisseConstants.BRUSH_PEN,
+        EsquisseConstants.BRUSH_BRUSH,
+        EsquisseConstants.BRUSH_MARKER,
+        EsquisseConstants.BRUSH_SOFT,
+        EsquisseConstants.BRUSH_WATERCOLOR,
+        EsquisseConstants.BRUSH_SMUDGE,
+    )
+
     val ATELIER_EXTENDED_BRUSHES: List<AtelierBrushPreset> = listOf(
-        // Croquis & fusain
+        // Croquis & fusain (4)
+        AtelierBrushPreset(
+            id = "atelier_graphite_6b",
+            nameRes = R.string.tool_atelier_graphite_6b,
+            family = BrushFamily.SKETCH_CHARCOAL,
+            basePresetId = EsquisseConstants.BRUSH_PENCIL,
+            adjustment = BrushAdjustment(
+                grain = 0.90f,
+                hardness = 0.52f,
+                edgeStyle = BrushEdgeStyle.SOFT,
+                tiltResponse = 0.95f,
+                fixedAspect = 0.78f,
+                dynamics = BrushDynamics(contourNoise = 0.14f, pressureGamma = 0.85f),
+            ),
+            minSizePx = 2f,
+            maxSizePx = 48f,
+            defaultSizePx = 12f,
+            defaultOpacity = 0.92f,
+        ),
         AtelierBrushPreset(
             id = "atelier_pastel",
             nameRes = R.string.tool_atelier_pastel,
@@ -202,7 +231,45 @@ object BrushCatalog {
             defaultSizePx = 20f,
             defaultOpacity = 0.82f,
         ),
-        // Encrage
+        // Encrage (4)
+        AtelierBrushPreset(
+            id = "atelier_technical_pen",
+            nameRes = R.string.tool_atelier_technical_pen,
+            family = BrushFamily.INKING,
+            basePresetId = EsquisseConstants.BRUSH_PEN,
+            adjustment = BrushAdjustment(
+                grain = 0.0f,
+                hardness = 0.98f,
+                speedSensitivity = 0.20f,
+                edgeStyle = BrushEdgeStyle.ROUND,
+            ),
+            minSizePx = 1f,
+            maxSizePx = 24f,
+            defaultSizePx = 3f,
+            defaultOpacity = 1.0f,
+        ),
+        AtelierBrushPreset(
+            id = "atelier_dry_ink_brush",
+            nameRes = R.string.tool_atelier_dry_ink_brush,
+            family = BrushFamily.INKING,
+            basePresetId = EsquisseConstants.BRUSH_BRUSH_PEN,
+            adjustment = BrushAdjustment(
+                grain = 0.55f,
+                hardness = 0.86f,
+                edgeStyle = BrushEdgeStyle.TAPERED,
+                tipShape = BrushTipShape.DRY,
+                dynamics = BrushDynamics(
+                    contourNoise = 0.24f,
+                    dualTipShape = BrushTipShape.DRY.engineValue,
+                    dualTipScale = 1.35f,
+                    dualTipStrength = 0.35f,
+                ),
+            ),
+            minSizePx = 2f,
+            maxSizePx = 48f,
+            defaultSizePx = 14f,
+            defaultOpacity = 0.96f,
+        ),
         AtelierBrushPreset(
             id = "atelier_reed_pen",
             nameRes = R.string.tool_atelier_reed_pen,
@@ -237,7 +304,26 @@ object BrushCatalog {
             defaultSizePx = 18f,
             defaultOpacity = 0.95f,
         ),
-        // Aquarelle & gouache
+        // Aquarelle & gouache (4)
+        AtelierBrushPreset(
+            id = "atelier_impasto_gouache",
+            nameRes = R.string.tool_atelier_impasto_gouache,
+            family = BrushFamily.PAINT_WASH,
+            basePresetId = EsquisseConstants.BRUSH_GOUACHE,
+            adjustment = BrushAdjustment(
+                grain = 0.42f,
+                hardness = 0.78f,
+                edgeStyle = BrushEdgeStyle.SOFT,
+                fixedAspect = 0.52f,
+                tipShape = BrushTipShape.FLAT,
+                wetPickup = 0.40f,
+                dynamics = BrushDynamics(lightJitter = 0.05f, satJitter = 0.03f, contourNoise = 0.10f),
+            ),
+            minSizePx = 6f,
+            maxSizePx = 128f,
+            defaultSizePx = 30f,
+            defaultOpacity = 0.98f,
+        ),
         AtelierBrushPreset(
             id = "atelier_flat_bristle",
             nameRes = R.string.tool_atelier_flat_bristle,
@@ -290,7 +376,31 @@ object BrushCatalog {
             defaultSizePx = 44f,
             defaultOpacity = 0.58f,
         ),
-        // Textures & tampons
+        // Textures & tampons (4)
+        AtelierBrushPreset(
+            id = "atelier_sponge_texture",
+            nameRes = R.string.tool_atelier_sponge_texture,
+            family = BrushFamily.TEXTURES_STAMPS,
+            basePresetId = EsquisseConstants.BRUSH_SPLATTER,
+            adjustment = BrushAdjustment(
+                grain = 0.78f,
+                hardness = 0.50f,
+                edgeStyle = BrushEdgeStyle.SOFT,
+                scatter = 1.85f,
+                tipShape = BrushTipShape.DRY,
+                dynamics = BrushDynamics(
+                    lightJitter = 0.08f,
+                    opacityJitter = 0.30f,
+                    dualTipShape = BrushTipShape.DRY.engineValue,
+                    dualTipScale = 1.75f,
+                    dualTipStrength = 0.45f,
+                ),
+            ),
+            minSizePx = 8f,
+            maxSizePx = 128f,
+            defaultSizePx = 36f,
+            defaultOpacity = 0.72f,
+        ),
         AtelierBrushPreset(
             id = "atelier_mist_spray",
             nameRes = R.string.tool_atelier_mist_spray,
