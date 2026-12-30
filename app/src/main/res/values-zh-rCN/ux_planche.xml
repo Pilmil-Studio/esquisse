@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="planche_add">添加图片</string>
+    <string name="planche_board">显示全部</string>
+    <string name="planche_single">单张图片</string>
+    <string name="planche_remove">移除此图片</string>
+    <string name="planche_image">图片 %1$d</string>
+    <string name="planche_full">画板最多放 %1$d 张图片</string>
+    <string name="planche_contact">联系表</string>
+    <string name="planche_vignette">可读性缩略图</string>
+</resources>

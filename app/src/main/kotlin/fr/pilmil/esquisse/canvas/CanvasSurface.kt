@@ -27,6 +27,9 @@ import androidx.graphics.opengl.GLRenderer
 import androidx.graphics.opengl.egl.EGLManager
 import androidx.graphics.opengl.egl.EGLSpec
 import androidx.input.motionprediction.MotionEventPredictor
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import fr.pilmil.esquisse.BuildConfig
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.engine.BrushDynamics
@@ -44,7 +47,9 @@ import fr.pilmil.esquisse.engine.ProvenanceSummary
 import fr.pilmil.esquisse.engine.RawSampleBuffer
 import fr.pilmil.esquisse.input.GestureArbiter
 import fr.pilmil.esquisse.input.GestureEvent
+import fr.pilmil.esquisse.input.EdgeRect
 import fr.pilmil.esquisse.input.EdgeSwipeDetector
+import fr.pilmil.esquisse.input.edgeExclusionRects
 import fr.pilmil.esquisse.input.InteractionMode
 import fr.pilmil.esquisse.input.DisplayResampler
 import fr.pilmil.esquisse.input.TipPredictor
@@ -184,6 +189,8 @@ interface SelectionTouchHost {
     fun transformCancelRequested()
 }
 
+private const val SELECTION_VEIL_ALPHA = 0.18f
+
 /**
  * Surface de dessin basse latence basée sur [SurfaceView] et [GLFrontBufferedRenderer].
  * Tous les appels au moteur C++ sont exécutés sur le thread GL du [GLRenderer].
@@ -214,11 +221,14 @@ class EsquisseCanvasView(
     var brushTip: BrushTipBitmap? = null
 
     /** Non nul avec le tampon de clonage : l'appui long pose la source au lieu de prélever une couleur. */
-    @Volatile var cloneSource: CloneSourceMode? = null
+    var cloneSource: CloneSourceMode? by mutableStateOf(null)
     var onCloneSourceSet: (rc: Int) -> Unit = {}
 
-    /** Dernière source acceptée par le moteur : point et réglage (thread GL). */
-    private var clonePoint: FloatArray? = null
+    /** Point de la dernière source acceptée par le moteur, pour son repère. */
+    var cloneSourcePoint: Pair<Float, Float>? by mutableStateOf(null)
+        private set
+
+    /** Dernier réglage accepté (thread GL). */
     private var cloneMode = CloneSourceMode(CloneSourceMode.ACTIVE_LAYER, aligned = true)
 
     /** Pointes déjà données au moteur ; un identifiant libéré peut resservir pour une autre pointe. */
@@ -238,8 +248,8 @@ class EsquisseCanvasView(
     /** Change le calque ou le mode aligné (null : inchangé) sans reposer la source ; sans source posée, ne fait rien. */
     fun reapplyCloneSource(layerId: Int? = null, aligned: Boolean? = null, onResult: (rc: Int) -> Unit = {}) {
         runOnEngine { e ->
-            val p = clonePoint ?: return@runOnEngine
-            val rc = setCloneSource(e, p[0], p[1], CloneSourceMode(layerId ?: cloneMode.layerId, aligned ?: cloneMode.aligned))
+            val (x, y) = cloneSourcePoint ?: return@runOnEngine
+            val rc = setCloneSource(e, x, y, CloneSourceMode(layerId ?: cloneMode.layerId, aligned ?: cloneMode.aligned))
             post { onResult(rc) }
         }
     }
@@ -247,15 +257,23 @@ class EsquisseCanvasView(
     private fun setCloneSource(e: EsquisseEngine, x: Float, y: Float, mode: CloneSourceMode): Int {
         val rc = e.cloneSetSource(x, y, mode.layerId, mode.aligned)
         if (rc >= 0) {
-            clonePoint = floatArrayOf(x, y)
+            cloneSourcePoint = x to y
             cloneMode = mode
         }
         return rc
     }
 
+    /** Pose ou déplace la source ; le mode aligné repart de ce point. */
+    fun placeCloneSource(x: Float, y: Float, mode: CloneSourceMode) {
+        runOnEngine { e ->
+            val rc = setCloneSource(e, x, y, mode)
+            post { onCloneSourceSet(rc) }
+        }
+    }
+
     fun clearCloneSource() {
         runOnEngine { e ->
-            clonePoint = null
+            cloneSourcePoint = null
             e.cloneClearSource()
         }
     }
@@ -695,10 +713,7 @@ class EsquisseCanvasView(
                 if (c.x < 0f || c.y < 0f || c.x >= engine.canvasWidth || c.y >= engine.canvasHeight) return
                 val clone = cloneSource
                 if (clone != null) {
-                    runOnEngine { e ->
-                        val rc = setCloneSource(e, c.x, c.y, clone)
-                        post { onCloneSourceSet(rc) }
-                    }
+                    placeCloneSource(c.x, c.y, clone)
                     return
                 }
                 runOnEngine { e ->
@@ -970,6 +985,7 @@ class EsquisseCanvasView(
             if (engine.glInit() == EsquisseConstants.ES_OK) {
                 glInitialized = true
                 engine.setGridSnap(gridSnap)
+                engine.selectionSetVeil(SELECTION_VEIL_ALPHA)
                 engineSetup?.invoke(engine)
                 // Après glInit : la reprise éventuelle de traits du journal est faite.
                 refreshHistoryState()
@@ -1533,7 +1549,38 @@ class EsquisseCanvasView(
     /** L'écran associe les gestes rapides à des actions configurables. */
     var onQuickGesture: (QuickGesture) -> Unit = {}
     var quickGestureEnabled: (QuickGesture) -> Boolean = { false }
+        set(value) {
+            field = value
+            updateGestureExclusion()
+        }
     var quickGesturesLeftHanded: Boolean = false
+        set(value) {
+            field = value
+            updateGestureExclusion()
+        }
+
+    private var excludedEdges: List<EdgeRect> = emptyList()
+
+    /** Sans exclusion, le retour Android capte les glissers partis d'un bord. */
+    private fun updateGestureExclusion() {
+        val layers = quickGestureEnabled(QuickGesture.SWIPE_FROM_LAYERS_EDGE)
+        val tools = quickGestureEnabled(QuickGesture.SWIPE_FROM_TOOLS_EDGE)
+        val rects = edgeExclusionRects(
+            width,
+            height,
+            resources.displayMetrics.density,
+            left = if (quickGesturesLeftHanded) layers else tools,
+            right = if (quickGesturesLeftHanded) tools else layers,
+        )
+        if (rects == excludedEdges) return
+        excludedEdges = rects
+        systemGestureExclusionRects = rects.map { android.graphics.Rect(it.left, it.top, it.right, it.bottom) }
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        updateGestureExclusion()
+    }
     private val edgeSwipe = EdgeSwipeDetector(
         dpToPx = context.resources.displayMetrics.density,
         isEnabled = { quickGestureEnabled(it) },
@@ -1794,6 +1841,8 @@ class EsquisseCanvasView(
         return true
     }
 
+    /** Lu aussi par le thread de rendu entre deux tâches. */
+    @Volatile
     private var activeStrokeTrack = false
     private var downProvenanceInputFlags = 0
     private var downProvenancePauseMs = 0L
@@ -1946,6 +1995,39 @@ class EsquisseCanvasView(
         }
     }
 
+    /**
+     * Une tranche de la miniature en direct, d'environ [LIVE_THUMBNAIL_BUDGET_US] : un trait posé pendant ce temps
+     * attend au plus sa fin. Rien n'est calculé si un trait est en cours ou attend, ni s'il faudrait attendre le GPU
+     * (le travail de fond est alors relancé). Résultat : voir [EsquisseEngine.thumbnailStep], avec les dimensions
+     * quand l'image est finie ; thread UI.
+     */
+    internal fun captureThumbnailStep(
+        maxSide: Int,
+        restart: Boolean,
+        out: ByteArray,
+        onResult: (rc: Int, width: Int, height: Int) -> Unit,
+    ) {
+        if (destroyed || activeStrokeTrack) {
+            onResult(EsquisseConstants.ES_ERR_STATE, 0, 0)
+            return
+        }
+        frontBufferedRenderer.execute {
+            val idle = docOpened && glInitialized && !activeStrokeTrack && commandQueue.isEmpty()
+            val rc = if (idle) {
+                runCatching { engine.thumbnailStep(maxSide, restart, LIVE_THUMBNAIL_BUDGET_US, out) }
+                    .getOrDefault(EsquisseConstants.ES_ERR_STATE)
+            } else {
+                EsquisseConstants.ES_ERR_STATE
+            }
+            val width = if (rc == EsquisseConstants.ES_OK) engine.lastWidth else 0
+            val height = if (rc == EsquisseConstants.ES_OK) engine.lastHeight else 0
+            post {
+                if (rc < 0 && !activeStrokeTrack) scheduleIdleWork()
+                onResult(rc, width, height)
+            }
+        }
+    }
+
     private fun saveThumbnailDirect(engine: EsquisseEngine, target: File, maxSide: Int = 512) {
         val side = maxSide.coerceIn(1, 512)
         val raw = ByteArray(side * side * 4)
@@ -2082,6 +2164,7 @@ private const val HOLD_TICK_MIN_GAP_MS = 12.0
  * le report tombait pile au moment où l'on repose le doigt pour le trait suivant ; 2,5 s le renvoie aux vraies pauses.
  */
 private const val IDLE_WORK_DELAY_MS = 120L
+private const val LIVE_THUMBNAIL_BUDGET_US = 2_000
 
 private const val IDLE_COMMIT_DELAY_MS = 2500L
 

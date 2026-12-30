@@ -533,23 +533,8 @@ void main() {
 }
 )", nullptr};
 
-inline constexpr const char* kCompositeBlendFrag[] = {R"(#version 300 es
-precision highp float;
-precision highp sampler2D;
-
-uniform sampler2D uSrcTex;
-uniform sampler2D uDstTex;
-uniform sampler2D uClipTex;
-uniform sampler2D uMaskTex;    // masque de groupe R8 256×256 (pop d'un groupe isolé)
-uniform int uHasMask;
-uniform float uOpacity;
-uniform int uBlendMode;
-uniform int uHasClipBase;
-
-in vec2 vUv;
-
-out vec4 fragColor;
-
+// Fusion de deux pixels prémultipliés, partagée par la composition et l'affichage direct du calque actif.
+inline constexpr const char* kGlslBlend = R"(
 // Fonctions W3C Compositing Level 1 (couleurs non prémultipliées) : mêmes formules que PixelMath.hpp.
 float blendLum(vec3 c) {
     return dot(c, vec3(0.299, 0.587, 0.114));
@@ -619,6 +604,54 @@ vec3 blendFunc(int mode, vec3 cb, vec3 cs) {
     return blendSetLum(cb, blendLum(cs)); // 16 : Luminosité
 }
 
+vec4 blendOver(vec4 s, vec4 d, int mode) {
+    vec3 rgb;
+    if (mode == 0) {
+        rgb = s.rgb + d.rgb * (1.0 - s.a);
+    } else if (mode == 1) {
+        rgb = s.rgb * d.rgb + s.rgb * (1.0 - d.a) + d.rgb * (1.0 - s.a);
+    } else if (mode == 2) {
+        rgb = s.rgb + d.rgb - s.rgb * d.rgb;
+    } else if (mode == 3) {
+        vec3 lo = 2.0 * s.rgb * d.rgb;
+        vec3 hi = vec3(s.a * d.a) - 2.0 * (vec3(d.a) - d.rgb) * (vec3(s.a) - s.rgb);
+        vec3 b = mix(hi, lo, lessThanEqual(2.0 * d.rgb, vec3(d.a)));
+        rgb = b + s.rgb * (1.0 - d.a) + d.rgb * (1.0 - s.a);
+    } else if (mode == 4) {
+        rgb = min(d.rgb * s.a, s.rgb * d.a) + s.rgb * (1.0 - d.a) + d.rgb * (1.0 - s.a);
+    } else if (mode == 5) {
+        rgb = max(d.rgb * s.a, s.rgb * d.a) + s.rgb * (1.0 - d.a) + d.rgb * (1.0 - s.a);
+    } else if (mode == 7) {
+        rgb = s.rgb + d.rgb;
+    } else {
+        // co = as (1 - ab) Cs + ab (1 - as) Cb + as ab B(Cb, Cs), couleurs dé-prémultipliées (cf. blendNonSep).
+        vec3 cb = (d.a > 0.0) ? clamp(d.rgb / d.a, 0.0, 1.0) : vec3(0.0);
+        vec3 cs = (s.a > 0.0) ? clamp(s.rgb / s.a, 0.0, 1.0) : vec3(0.0);
+        rgb = s.a * d.a * blendFunc(mode, cb, cs) + s.rgb * (1.0 - d.a) + d.rgb * (1.0 - s.a);
+    }
+    float a = s.a + d.a - s.a * d.a;
+    return vec4(clamp(rgb, 0.0, 1.0), clamp(a, 0.0, 1.0));
+}
+)";
+
+inline constexpr const char* kCompositeBlendFrag[] = {R"(#version 300 es
+precision highp float;
+precision highp sampler2D;
+
+uniform sampler2D uSrcTex;
+uniform sampler2D uDstTex;
+uniform sampler2D uClipTex;
+uniform sampler2D uMaskTex;    // masque de groupe R8 256×256 (pop d'un groupe isolé)
+uniform int uHasMask;
+uniform float uOpacity;
+uniform int uBlendMode;
+uniform int uHasClipBase;
+
+in vec2 vUv;
+
+out vec4 fragColor;
+
+)", kGlslBlend, R"(
 void main() {
     vec4 s = texture(uSrcTex, vUv);
     if (uHasMask != 0) {
@@ -630,32 +663,7 @@ void main() {
     s *= uOpacity;
     vec4 d = texture(uDstTex, vUv);
 
-    vec3 rgb;
-    if (uBlendMode == 0) {
-        rgb = s.rgb + d.rgb * (1.0 - s.a);
-    } else if (uBlendMode == 1) {
-        rgb = s.rgb * d.rgb + s.rgb * (1.0 - d.a) + d.rgb * (1.0 - s.a);
-    } else if (uBlendMode == 2) {
-        rgb = s.rgb + d.rgb - s.rgb * d.rgb;
-    } else if (uBlendMode == 3) {
-        vec3 lo = 2.0 * s.rgb * d.rgb;
-        vec3 hi = vec3(s.a * d.a) - 2.0 * (vec3(d.a) - d.rgb) * (vec3(s.a) - s.rgb);
-        vec3 b = mix(hi, lo, lessThanEqual(2.0 * d.rgb, vec3(d.a)));
-        rgb = b + s.rgb * (1.0 - d.a) + d.rgb * (1.0 - s.a);
-    } else if (uBlendMode == 4) {
-        rgb = min(d.rgb * s.a, s.rgb * d.a) + s.rgb * (1.0 - d.a) + d.rgb * (1.0 - s.a);
-    } else if (uBlendMode == 5) {
-        rgb = max(d.rgb * s.a, s.rgb * d.a) + s.rgb * (1.0 - d.a) + d.rgb * (1.0 - s.a);
-    } else if (uBlendMode == 7) {
-        rgb = s.rgb + d.rgb;
-    } else {
-        // co = as (1 - ab) Cs + ab (1 - as) Cb + as ab B(Cb, Cs), couleurs dé-prémultipliées (cf. blendNonSep).
-        vec3 cb = (d.a > 0.0) ? clamp(d.rgb / d.a, 0.0, 1.0) : vec3(0.0);
-        vec3 cs = (s.a > 0.0) ? clamp(s.rgb / s.a, 0.0, 1.0) : vec3(0.0);
-        rgb = s.a * d.a * blendFunc(uBlendMode, cb, cs) + s.rgb * (1.0 - d.a) + d.rgb * (1.0 - s.a);
-    }
-    float a = s.a + d.a - s.a * d.a;
-    fragColor = vec4(clamp(rgb, 0.0, 1.0), clamp(a, 0.0, 1.0));
+    fragColor = blendOver(s, d, uBlendMode);
 }
 )", nullptr};
 
@@ -814,6 +822,7 @@ uniform float uActiveOpacity;
 uniform int uActiveClipped;
 uniform int uHasClipBaseTex;
 uniform int uFinalMode;
+uniform int uActiveBlendMode;     // mode de fusion du calque actif, hors mode final
 uniform int uMaskTarget;          // cible Masque : le calque affiché est multiplié par le niveau du masque (R)
 uniform sampler2D uMaskedLayerTex;
 uniform int uGrayscale;
@@ -848,7 +857,7 @@ float wetAt(vec2 uv) {
     return w;
 }
 
-)", kGlslCloneFetch, kGlslGrainLift, kGlslSpectral, kGlslApplyWet, R"(
+)", kGlslCloneFetch, kGlslGrainLift, kGlslSpectral, kGlslApplyWet, kGlslBlend, R"(
 vec4 liftFetch(ivec2 p) {
     if (p.x < 0 || p.y < 0 || p.x >= int(uLiftTexSize.x) || p.y >= int(uLiftTexSize.y)) {
         return vec4(0.0);
@@ -959,7 +968,9 @@ void main() {
         }
     } else {
         vec4 b = texture(uBelowTex, vUv);
-        col = b.rgb + col * (1.0 - b.a);
+        if (uActiveBlendMode == 0) {
+            col = b.rgb + col * (1.0 - b.a);
+        }
 
         vec4 act = applyWetToActive(texture(uActiveTex, vUv), wetAt(vUv), canvasPos);
         if (uMaskTarget != 0) {
@@ -974,6 +985,10 @@ void main() {
             act *= baseA;
         }
         act *= uActiveOpacity;
+        if (uActiveBlendMode != 0) {
+            // Source arrondie à 8 bits comme pour le mode final : sinon Teinte ou Densité amplifient l'écart.
+            act = blendOver(floor(act * 255.0 + 0.5) / 255.0, b, uActiveBlendMode);   // sur below seul, puis le papier
+        }
         col = act.rgb + col * (1.0 - act.a);
 
         vec4 ab = texture(uAboveTex, vUv);

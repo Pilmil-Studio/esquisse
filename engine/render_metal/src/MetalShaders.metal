@@ -921,7 +921,9 @@ fragment float4 esq_present_canvas_fs(CanvasVarying in [[stage_in]],
         }
     } else {
         float4 b = below.sample(canvasSampler, in.uv);
-        col = b.rgb + col * (1.0f - b.a);
+        if (u.activeBlendMode == 0) {
+            col = b.rgb + col * (1.0f - b.a);
+        }
 
         float w = wet.sample(canvasSampler, in.uv).r;
         if (u.hasSel != 0) {
@@ -941,6 +943,9 @@ fragment float4 esq_present_canvas_fs(CanvasVarying in [[stage_in]],
             act *= baseA;
         }
         act *= u.activeOpacity;
+        if (u.activeBlendMode != 0) {
+            act = compositePixel(floor(act * 255.0f + 0.5f) / 255.0f, b, u.activeBlendMode);   // sur below, puis le papier
+        }
         col = act.rgb + col * (1.0f - act.a);
 
         float4 ab = above.sample(canvasSampler, in.uv);

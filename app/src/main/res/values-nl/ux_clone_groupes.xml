@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clone_source_marker">Kloonbron</string>
+    <string name="fb_group_locked">Groep vergrendeld</string>
+    <string name="fb_group_unlocked">Groep ontgrendeld</string>
+    <string name="fb_layer_locked_by_group">Vergrendeld door de groep.</string>
+</resources>

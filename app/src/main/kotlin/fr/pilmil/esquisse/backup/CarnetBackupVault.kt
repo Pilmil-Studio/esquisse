@@ -67,7 +67,7 @@ object CarnetArchivePaths {
         "journal.bin",
         "undo.pack",
         "flat-swatches.json",
-        "reference.jpg",
+        *fr.pilmil.esquisse.reference.ReferenceBoard.FILES.toTypedArray(),
         "export-regions.json",
         "visibility-compositions.json",
         "variant-board.json",
@@ -477,7 +477,12 @@ class CarnetBackupVault(
         }
         for (feuilletDir in feuilletDirs) {
             val feuilletId = feuilletDir.name
+            // Une image de référence retirée mais pas encore effacée ne part pas dans la sauvegarde.
+            val cited = fr.pilmil.esquisse.reference.ReferenceFiles.citedImages(feuilletDir)
             for (knownName in CarnetArchivePaths.KNOWN_FEUILLET_FILES.sorted()) {
+                val retired = cited != null && knownName in fr.pilmil.esquisse.reference.ReferenceBoard.FILES &&
+                    knownName !in cited
+                if (retired) continue
                 val f = File(feuilletDir, knownName)
                 if (f.isFile) {
                     val rel = "$feuilletId/$knownName"
