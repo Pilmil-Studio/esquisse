@@ -419,7 +419,8 @@ private:
     // Structure : opération de groupe (évolution 19), décrite par TreeChange et les images de tuiles d'avant.
     // Mask : seuls les drapeaux d'un masque (et ses tuiles) changent ; persistée (kMaskPropsPlane), contrairement aux
     // autres changements.
-    enum class LayerChange : std::uint8_t { None, Remove, Insert, Structure, Mask };
+    // Props : seuls les réglages d'un calque changent (UndoEntry::props) ; persistée (state.bin v14).
+    enum class LayerChange : std::uint8_t { None, Remove, Insert, Structure, Mask, Props };
 
     // Retour à l'arbre d'avant une opération : retirer les nœuds de `takeOut` et de `nodes`, puis replacer `nodes`
     // après `anchorId`. Les propriétés courantes d'un nœud toujours présent sont conservées (seul son parent et sa
@@ -449,6 +450,11 @@ private:
         LayerState layerState;
         std::int32_t layerIndex = 0;
         TreeChange tree;
+        LayerPropsStep props;
+        // Rejeu seulement : rétablissement abandonné par un réglage, gardé pour un REDO écrit par une ancienne appli.
+        bool replayOnlyRedo = false;
+        // Rejeu seulement : évincée de l'historique en direct, gardée pour les commandes d'une ancienne appli.
+        bool evicted = false;
         std::vector<MaskProps> maskProps;
         bool hasCanvasResize = false;
         std::uint32_t prevCanvasW = 0;
@@ -651,6 +657,15 @@ private:
     bool gpuHistoryUsable() const;
     bool gpuFreeSlots(std::size_t want, std::vector<int>& out);
     void syncGpuDirtyToStore(std::size_t maxTiles = static_cast<std::size_t>(-1));
+    // Historique des réglages de calque (journal : voir RecordCodec.hpp, section 10).
+    static LayerSettings layerSettings(const LayerState& node) noexcept;
+    void pushPropsStep(const LayerPropsStep& step);
+    void appendPropsEntry(const LayerPropsStep& step);
+    bool movePropsStep(bool isUndo, std::uint32_t layerId);
+    void finishReplay();
+    int undoRedoProps(bool isUndo);
+    void dropStalePropsSteps(bool isUndo);
+    void applyPropsMark(const PropsMarkRecord& mark);
     bool materializeGpuEntry(UndoEntry& entry);
     bool materializeAllGpuHistory();
     static bool entryHasGpu(const UndoEntry& entry) noexcept;
@@ -660,6 +675,7 @@ private:
     int tryGpuUndoRedo(bool isUndo);   // -1 : non applicable (chemin de référence)
     void snapshotFromPixels(const std::uint8_t* pixels, UndoTileSnapshot& snap);
     bool decodeSnapshotToPixels(const UndoTileSnapshot& snap, std::vector<std::uint8_t>& outPixels, bool& outIsEmpty);
+    void enforceStepLimit(std::deque<UndoEntry>& stack) const;
     void enforceUndoLimits();
     bool spillUndoEntry(UndoEntry& entry);
     void spillAllUndoToDisk();

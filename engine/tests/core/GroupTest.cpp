@@ -204,6 +204,7 @@ TEST(GroupCompositionTest, NormalGroupWithOneLayerEqualsTheLayerAloneInEveryMode
         ASSERT_EQ(es_group_ungroup(doc.e(), group), ES_OK);
         doc.props(s.top, 0.7f, mode);
         const Image alone = doc.compose();
+        ASSERT_EQ(es_undo(doc.e()), 1);   // le réglage du calque
         ASSERT_EQ(es_undo(doc.e()), 1);   // le groupe revient
         doc.props(s.top, 1.0f, ES_BLEND_NORMAL);
         doc.props(group, 0.7f, mode);     // le mode et l'opacité passent au groupe
@@ -679,10 +680,12 @@ TEST(GroupHistoryTest, UndoKeepsSettingsChangedSinceAndNeverRevivesARemovedLayer
     EXPECT_EQ(doc.ids(), (std::vector<int>{1, s.mid, group, s.low, s.top}));
     ASSERT_EQ(es_layer_set_name(doc.e(), s.top, "Ombre"), ES_OK);
     doc.props(s.low, 0.25f, ES_BLEND_DARKEN);
-    ASSERT_EQ(es_undo(doc.e()), 1);
+    ASSERT_EQ(es_undo(doc.e()), 1);   // le réglage seul
+    EXPECT_EQ(doc.info(s.low).opacity, 1.f);
+    EXPECT_EQ(doc.info(s.low).parent_id, group);
+    ASSERT_EQ(es_undo(doc.e()), 1);   // puis le regroupement ; le nom, lui, n'est pas annulable
     EXPECT_EQ(doc.ids(), (std::vector<int>{1, s.low, s.mid, s.top}));
     EXPECT_STREQ(doc.info(s.top).name, "Ombre");
-    EXPECT_EQ(doc.info(s.low).opacity, 0.25f);
 
     const int holder = es_group_add(doc.e(), 0, -1);
     ASSERT_EQ(es_layer_reparent(doc.e(), s.mid, holder, -1), ES_OK);
