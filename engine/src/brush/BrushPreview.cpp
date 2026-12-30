@@ -311,12 +311,10 @@ bool renderBrushPreview(const BrushPreviewRequest& req, std::uint8_t* outRgba) n
 
         BrushParams params = req.params;
         params.erase = false;
-        // Pour un aperçu régulier et symétrique façon Procreate, l'effilement est piloté par la courbe
-        // de pression synthétique plutôt que par l'attaque/fin asynchrone liée à la vitesse du doigt.
-        params.startStyle = EdgeStyle::Round;
-        params.endStyle = EdgeStyle::Round;
         params.baseRadius = std::max(0.8f, req.params.baseRadius) * static_cast<float>(kSupersample);
-        params.taperLengthPx = 0.0f;
+        // Une longueur fixe à l'échelle de l'aperçu garde le style lisible même pour les petites vignettes.
+        params.taperLengthPx = std::clamp(req.params.taperLengthPx * kSupersample,
+                                          ssW * 0.04f, ssW * 0.10f);
         // Garde un espacement fin pour les traits continus, mais respecte les brosses à projection/dispersion.
         if (params.scatter < 0.25f) {
             params.spacingRatio = std::min(params.spacingRatio, 0.18f);

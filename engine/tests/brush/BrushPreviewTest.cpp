@@ -94,6 +94,29 @@ TEST(BrushPreviewTest, GrainAndHardnessAffectOutput) {
     EXPECT_NE(soft, hard);
 }
 
+TEST(BrushPreviewTest, StartAndEndStylesAffectOutput) {
+    constexpr int kW = 192;
+    constexpr int kH = 48;
+    std::vector<std::uint8_t> round(kW * kH * 4);
+    std::vector<std::uint8_t> styled(kW * kH * 4);
+    esquisse::BrushPreviewRequest req{};
+    req.outWidth = kW;
+    req.outHeight = kH;
+    req.params.startStyle = esquisse::EdgeStyle::Round;
+    req.params.endStyle = esquisse::EdgeStyle::Round;
+    ASSERT_TRUE(esquisse::renderBrushPreview(req, round.data()));
+    ASSERT_GT(countVisiblePixels(round), 200);
+
+    req.params.startStyle = esquisse::EdgeStyle::Tapered;
+    ASSERT_TRUE(esquisse::renderBrushPreview(req, styled.data()));
+    EXPECT_NE(round, styled);
+
+    req.params.startStyle = esquisse::EdgeStyle::Round;
+    req.params.endStyle = esquisse::EdgeStyle::Tapered;
+    ASSERT_TRUE(esquisse::renderBrushPreview(req, styled.data()));
+    EXPECT_NE(round, styled);
+}
+
 TEST(BrushPreviewTest, ColorJitterProducesColorVariation) {
     constexpr int kW = 192;
     constexpr int kH = 48;
