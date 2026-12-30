@@ -37,6 +37,8 @@ class WorkspaceFrontierTest {
         assertFalse(AtelierTab.CANVAS in carnet)
         assertFalse(AtelierTab.FILES in carnet)
         assertFalse(WorkspaceFeature.EXTENDED_BRUSHES.availableIn(WorkspaceMode.CARNET))
+        assertEquals(WorkspaceFeature.SELECTION_AND_LASSO, WorkspaceTool.LASSO_FILL.feature)
+        assertEquals(WorkspaceFeature.SELECTION_AND_LASSO, WorkspaceTool.LASSO_ERASE.feature)
     }
 
     @Test

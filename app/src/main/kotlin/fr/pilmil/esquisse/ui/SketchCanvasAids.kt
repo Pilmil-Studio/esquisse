@@ -103,6 +103,7 @@ internal fun BoxScope.SketchCanvasAids(
             display = display,
             canvasWidthPx = canvasView.canvasWidthPx,
             canvasHeightPx = canvasView.canvasHeightPx,
+            activeColorArgb = canvasView.brushColorArgb,
         )
     }
     if (liquifyActive) {

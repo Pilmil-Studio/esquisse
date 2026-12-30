@@ -101,6 +101,7 @@ fun SelectionOverlay(
     mirror: Boolean,
     canvasW: Int,
     canvasH: Int,
+    fillPreviewColorArgb: Int? = null,
 ) {
     val context = LocalContext.current
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
@@ -220,8 +221,24 @@ fun SelectionOverlay(
                     val p = project(lasso.x(i), lasso.y(i))
                     if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
                 }
+                val previewFill = when (controller.autoAction) {
+                    SelectionAutoAction.FILL -> fillPreviewColorArgb?.let { Color(it).copy(alpha = 0.35f) }
+                    SelectionAutoAction.ERASE -> EsquisseColors.StudioDanger.copy(alpha = 0.30f)
+                    SelectionAutoAction.SELECT -> null
+                }
+                if (previewFill != null && lasso.count > 2) {
+                    val closed = Path().apply {
+                        addPath(path)
+                        close()
+                    }
+                    drawPath(closed, previewFill)
+                }
                 // Fermeture indiquée par le trait pointillé vers le point de départ.
-                drawAnts(path, dash, 0f)
+                if (controller.autoAction == SelectionAutoAction.FILL && fillPreviewColorArgb != null) {
+                    drawPath(path, Color(fillPreviewColorArgb), style = Stroke(width = 2.dp.toPx()))
+                } else {
+                    drawAnts(path, dash, 0f)
+                }
                 val first = project(lasso.x(0), lasso.y(0))
                 val last = project(lasso.x(lasso.count - 1), lasso.y(lasso.count - 1))
                 drawLine(Color(0x99FFFFFF), last, first, strokeWidth = 1.dp.toPx())
