@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shape_guide_parallel">Równoległe</string>
+    <string name="shape_guide_speed">Linie ruchu</string>
+    <string name="shape_guide_focus_handle">Przesuń ognisko</string>
+    <string name="persp_trace">Dwie linie</string>
+    <string name="persp_trace_hint">Punkt %1$d: narysuj linię %2$d z 2.</string>
+    <string name="persp_trace_parallel">Linie są prawie równoległe. Narysuj drugą ponownie.</string>
+    <string name="shape_guide_section">Prowadnice kreski</string>
+</resources>

@@ -398,6 +398,26 @@ TEST(StateCompatTest, CloneSourceAndLayerCounterForceVersion6AndRoundTrip) {
     EXPECT_EQ(back.next_layer_id, 41u);
 }
 
+TEST(StateCompatTest, ReliefKeepsLayerSettingsHistoryWithoutChangingVersion14) {
+    DocState state = loadFixtureState("doc_v3_masque");
+    LayerState& layer = state.layers.back();
+    UndoEntryIndex step{};
+    step.has_props = true;
+    step.props.layerId = layer.id;
+    step.props.after.opacity = 0.5f;
+    state.undo_history = {step};
+
+    for (bool relief : {false, true}) {
+        layer.relief = relief;
+        const auto bytes = serializeDocState(state);
+        ASSERT_FALSE(bytes.empty());
+        EXPECT_EQ(bytes.front(), relief ? kDocStateVersionWithRelief : kDocStateVersionWithPropsHistory);
+        DocState restored;
+        ASSERT_EQ(deserializeDocState(bytes.data(), bytes.size(), restored), DocStatus::Ok);
+        EXPECT_EQ(restored, state);
+    }
+}
+
 TEST(StateCompatTest, VersionAboveTheSupportedOneIsRefusedWithoutPartialRead) {
     std::vector<std::uint8_t> bytes = readFile(fixtureDir("doc_v3_masque") + "/state.bin");
     ASSERT_GT(bytes.size(), 8u);

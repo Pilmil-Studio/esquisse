@@ -704,6 +704,72 @@ TEST(EngineV2Test, ExportBandMatchesRenderThumbnail) {
 
     EXPECT_EQ(std::memcmp(thumb.data(), stitched.data(), static_cast<std::size_t>(tw) * th * 4u), 0);
 
+    // La miniature par tranches (budget nul : une tuile par appel) donne la même image.
+    std::vector<std::uint8_t> stepped(stitched.size(), 0u);
+    int rc = es_thumbnail_step(e, 128, 1, 0, stepped.data(), &tw, &th);
+    int calls = 1;
+    for (; rc == 1; ++calls) {
+        rc = es_thumbnail_step(e, 128, 0, 0, stepped.data(), &tw, &th);
+    }
+    ASSERT_EQ(rc, ES_OK);
+    EXPECT_EQ(calls, 2);   // 512 × 256 : deux tuiles
+    EXPECT_EQ(std::memcmp(thumb.data(), stepped.data(), stepped.size()), 0);
+    // Sans reprise à zéro après une image finie, rien à poursuivre.
+    EXPECT_EQ(es_thumbnail_step(e, 128, 0, 0, stepped.data(), &tw, &th), ES_ERR_STATE);
+
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
+}
+
+// La miniature en direct n'attend jamais le GPU : elle est différée jusqu'à ce que le travail de fond ait tout rangé.
+TEST(EngineV2Test, ThumbnailStepDefersWhileReadbacksArePending) {
+    test::TempDir dir;
+    test::FakeBackend backend(1000);
+    const es_config cfg = makeCfg(512, 256);
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+    drawLineStroke(e, ES_BRUSH_MARKER, 20.0f, 30.0f, 480.0f, 220.0f, 0xFFCC3311u, 14.0f, 1.0f, 1u, 0.0);
+
+    std::vector<std::uint8_t> out(128u * 128u * 4u, 0u);
+    int tw = 0, th = 0;
+    EXPECT_EQ(es_thumbnail_step(e, 128, 1, 1000000, out.data(), &tw, &th), ES_ERR_STATE);
+
+    backend.setReadbackLatency(0);
+    int rc = ES_ERR_STATE;
+    for (int i = 0; i < 2000 && rc != ES_OK; ++i) {
+        es_idle(e, 100000);
+        rc = es_thumbnail_step(e, 128, 1, 1000000, out.data(), &tw, &th);
+    }
+    ASSERT_EQ(rc, ES_OK);
+    std::vector<std::uint8_t> full(out.size(), 0u);
+    ASSERT_EQ(es_render_thumbnail(e, 128, full.data(), &tw, &th), ES_OK);
+    EXPECT_EQ(std::memcmp(full.data(), out.data(), static_cast<std::size_t>(tw) * th * 4u), 0);
+
+    ASSERT_EQ(es_doc_close(e), ES_OK);
+    es_engine_destroy(e);
+}
+
+// Une reprise avec un côté plus petit écrirait l'image du côté de départ dans le tampon réduit : refusée.
+TEST(EngineV2Test, ThumbnailStepRefusesAnotherSizeWithoutRestart) {
+    test::TempDir dir;
+    test::FakeBackend backend(0);
+    const es_config cfg = makeCfg(512, 512);
+    es_engine* e = es_engine_create(&cfg, &backend);
+    ASSERT_EQ(es_gl_init(e), ES_OK);
+    ASSERT_EQ(es_doc_open(e, dir.path().c_str()), ES_OK);
+
+    // Tampon témoin à la taille du côté de départ : un débordement du côté réduit se lit sans corrompre la mémoire.
+    std::vector<std::uint8_t> out(192u * 192u * 4u, 0xABu);
+    int tw = 0, th = 0;
+    ASSERT_EQ(es_thumbnail_step(e, 192, 1, 0, out.data(), &tw, &th), 1);
+    int rc = 1;
+    while (rc == 1) {
+        rc = es_thumbnail_step(e, 96, 0, 0, out.data(), &tw, &th);
+    }
+    EXPECT_EQ(rc, ES_ERR_STATE);
+    EXPECT_TRUE(std::all_of(out.begin(), out.end(), [](std::uint8_t v) { return v == 0xABu; }));
+
     ASSERT_EQ(es_doc_close(e), ES_OK);
     es_engine_destroy(e);
 }

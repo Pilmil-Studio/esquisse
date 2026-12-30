@@ -153,7 +153,9 @@ public:
     // passe alors en mode final : il recompose lui-même, tuile par tuile, l'image finale dans la texture `above`
     // (below + active + wet + pile du dessus) pour les tuiles touchées, et present() affiche `above` seule.
     virtual void setFinalMode(bool enabled) = 0;
-    virtual void finalTileBegin(int tx, int ty) = 0;   // copie below + active (+ wet, écrêtage) de la tuile
+    // below, puis l'actif (+ wet, écrêtage, opacité) fusionné avec le mode donné à setActiveBlendMode. present() hors
+    // mode final applique le même mode.
+    virtual void finalTileBegin(int tx, int ty) = 0;
     virtual void finalTileApply(const std::uint8_t* pixels, float opacity, BlendMode mode,
                                 const std::uint8_t* clipBase) = 0;
     virtual void finalTileEnd() = 0;                   // écrit le résultat dans `above` à (tx, ty)

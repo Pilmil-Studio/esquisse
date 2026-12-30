@@ -86,6 +86,8 @@ data class PerspectiveGuideState(
     val vp2Y: Float = 0f,
     val vp3X: Float = 0f,
     val vp3Y: Float = 0f,
+    /** Mode « deux fuyantes » ouvert ; transitoire, jamais enregistré. */
+    val tracing: Boolean = false,
 ) {
     fun toFloatArray(): FloatArray = floatArrayOf(vp1X, vp1Y, vp2X, vp2Y, vp3X, vp3Y)
 

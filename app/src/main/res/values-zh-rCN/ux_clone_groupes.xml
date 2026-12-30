@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clone_source_marker">仿制源</string>
+    <string name="fb_group_locked">组已锁定</string>
+    <string name="fb_group_unlocked">组已解锁</string>
+    <string name="fb_layer_locked_by_group">已被所在组锁定。</string>
+</resources>

@@ -465,6 +465,7 @@ bool isCompletedStepRecord(RecordType t, bool& inStroke) noexcept {
     case RecordType::PATTERN:
     case RecordType::TRANSFORM_MESH:
     case RecordType::TEXT:
+    case RecordType::TEXT_LAYER:
     case RecordType::LIQUIFY:   // même liste que HistoryPreview::completesStep
     case RecordType::VECTOR_OP:
         inStroke = false;
@@ -495,7 +496,11 @@ std::size_t findEndIndexForStep(const std::vector<JournalRecord>& records, int s
         if (isCompletedStepRecord(records[i].type, inStroke)) {
             ++count;
             if (count == step) {
-                return i + 1;
+                // La marque d'un réglage de calque suit son LAYER_OP : elle appartient à la même étape.
+                PropsMarkRecord mark;
+                const bool marked = i + 1 < records.size() && records[i + 1].type == RecordType::STROKE_SAMPLES &&
+                                    decodePropsMark(records[i + 1].payload, mark);
+                return i + (marked ? 2 : 1);
             }
         }
     }
@@ -3430,6 +3435,53 @@ int Engine::importDocument(const char* srcPath, const char* destDir, int canvasM
 
 // --- Bandes et miniature ------------------------------------------------------------------------
 
+void Engine::accumulateScaledTile(const std::uint8_t* compTile, int tx, int ty, int rStart, int rEnd, int scaledW,
+                                  int scaledH, int y0, int h, std::uint64_t* acc) const {
+    const int cw = static_cast<int>(cfg_.canvas_w);
+    const int ch = static_cast<int>(cfg_.canvas_h);
+    const int cStart = tx * kTileSize;
+    const int cEnd = std::min(cw, cStart + kTileSize);
+    for (int cy = rStart; cy < rEnd; ++cy) {
+        const int dstY = static_cast<int>(
+            (static_cast<std::uint64_t>(cy) * static_cast<std::uint64_t>(scaledH)) / static_cast<std::uint64_t>(ch));
+        if (dstY < y0 || dstY >= y0 + h) {
+            continue;
+        }
+        const int ly = cy - ty * kTileSize;
+        const int localDstY = dstY - y0;
+        for (int cx = cStart; cx < cEnd; ++cx) {
+            const int dstX = static_cast<int>((static_cast<std::uint64_t>(cx) * static_cast<std::uint64_t>(scaledW)) /
+                                              static_cast<std::uint64_t>(cw));
+            const std::size_t pxIdx =
+                (static_cast<std::size_t>(ly) * kTileSize + static_cast<std::size_t>(cx - cStart)) * 4u;
+            const std::size_t accIdx =
+                (static_cast<std::size_t>(localDstY) * static_cast<std::size_t>(scaledW) +
+                 static_cast<std::size_t>(dstX)) * 5u;
+            for (std::size_t c = 0; c < 4u; ++c) {
+                acc[accIdx + c] += compTile[pxIdx + c];
+            }
+            acc[accIdx + 4u] += 1u;
+        }
+    }
+}
+
+void Engine::resolveScaledPixels(const std::uint64_t* acc, std::size_t pixels, std::uint8_t* outRgba) {
+    for (std::size_t idx = 0; idx < pixels; ++idx) {
+        const std::size_t accIdx = idx * 5u;
+        const std::uint64_t cnt = acc[accIdx + 4u];
+        std::uint8_t* dst = outRgba + idx * 4u;
+        if (cnt == 0u) {
+            std::memset(dst, 0, 4u);
+            continue;
+        }
+        std::uint8_t premul[4];
+        for (std::size_t c = 0; c < 4u; ++c) {
+            premul[c] = static_cast<std::uint8_t>(std::min<std::uint64_t>(255u, (acc[accIdx + c] + cnt / 2u) / cnt));
+        }
+        formats::premulToStraight(premul, dst);
+    }
+}
+
 int Engine::renderScaledBand(int scaledW, int scaledH, int y0, int h, std::uint8_t* outRgba,
                              std::uint64_t* outComposeNs, std::uint64_t* outDownscaleNs) const {
     const int cw = static_cast<int>(cfg_.canvas_w);
@@ -3462,65 +3514,18 @@ int Engine::renderScaledBand(int scaledW, int scaledH, int y0, int h, std::uint8
             const int rStart = std::max(cyStart, ty * kTileSize);
             const int rEnd = std::min(cyEnd, (ty + 1) * kTileSize);
             for (int tx = 0; tx < static_cast<int>(tilesX_); ++tx) {
-                const int cStart = tx * kTileSize;
-                const int cEnd = std::min(cw, cStart + kTileSize);
                 const std::uint64_t tComp0 = (outComposeNs != nullptr) ? steadyNowNs() : 0u;
                 composeTileRowsWithScratch(tx, ty, rStart - ty * kTileSize, rEnd - ty * kTileSize,
                                            compTile.data(), true, layerTile, clipTile);
                 if (outComposeNs != nullptr) {
                     composeSumNs += (steadyNowNs() - tComp0);
                 }
-
-                for (int cy = rStart; cy < rEnd; ++cy) {
-                    const int dstY = static_cast<int>(
-                        (static_cast<std::uint64_t>(cy) * static_cast<std::uint64_t>(scaledH)) /
-                        static_cast<std::uint64_t>(ch));
-                    if (dstY < y0 || dstY >= y0 + h) {
-                        continue;
-                    }
-                    const int ly = cy - ty * kTileSize;
-                    const int localDstY = dstY - y0;
-                    for (int cx = cStart; cx < cEnd; ++cx) {
-                        const int dstX = static_cast<int>(
-                            (static_cast<std::uint64_t>(cx) * static_cast<std::uint64_t>(scaledW)) /
-                            static_cast<std::uint64_t>(cw));
-                        const int lx = cx - cStart;
-                        const std::size_t pxIdx =
-                            (static_cast<std::size_t>(ly) * kTileSize + static_cast<std::size_t>(lx)) * 4u;
-                        const std::size_t accIdx =
-                            (static_cast<std::size_t>(localDstY) * static_cast<std::size_t>(scaledW) +
-                             static_cast<std::size_t>(dstX)) * 5u;
-                        acc[accIdx + 0u] += compTile[pxIdx + 0u];
-                        acc[accIdx + 1u] += compTile[pxIdx + 1u];
-                        acc[accIdx + 2u] += compTile[pxIdx + 2u];
-                        acc[accIdx + 3u] += compTile[pxIdx + 3u];
-                        acc[accIdx + 4u] += 1u;
-                    }
-                }
+                accumulateScaledTile(compTile.data(), tx, ty, rStart, rEnd, scaledW, scaledH, y0, h, acc.data());
             }
         }
     }
 
-    for (int y = 0; y < h; ++y) {
-        for (int x = 0; x < scaledW; ++x) {
-            const std::size_t idx =
-                static_cast<std::size_t>(y) * static_cast<std::size_t>(scaledW) + static_cast<std::size_t>(x);
-            const std::size_t accIdx = idx * 5u;
-            const std::uint64_t cnt = acc[accIdx + 4u];
-            std::uint8_t* dst = outRgba + idx * 4u;
-            if (cnt == 0u) {
-                std::memset(dst, 0, 4u);
-            } else {
-                const std::uint8_t premul[4] = {
-                    static_cast<std::uint8_t>(std::min<std::uint64_t>(255u, (acc[accIdx + 0u] + cnt / 2u) / cnt)),
-                    static_cast<std::uint8_t>(std::min<std::uint64_t>(255u, (acc[accIdx + 1u] + cnt / 2u) / cnt)),
-                    static_cast<std::uint8_t>(std::min<std::uint64_t>(255u, (acc[accIdx + 2u] + cnt / 2u) / cnt)),
-                    static_cast<std::uint8_t>(std::min<std::uint64_t>(255u, (acc[accIdx + 3u] + cnt / 2u) / cnt))
-                };
-                formats::premulToStraight(premul, dst);
-            }
-        }
-    }
+    resolveScaledPixels(acc.data(), static_cast<std::size_t>(scaledW) * static_cast<std::size_t>(h), outRgba);
     if (outComposeNs != nullptr) {
         *outComposeNs += composeSumNs;
     }
@@ -3575,6 +3580,62 @@ int Engine::renderThumbnail(int maxSide, std::uint8_t* out, int* outW, int* outH
     *outH = thumbH;
 
     return renderScaledBand(thumbW, thumbH, 0, thumbH, out);
+}
+
+int Engine::thumbnailStep(int maxSide, bool restart, int budgetUs, std::uint8_t* out, int* outW, int* outH) {
+    // Jamais de flushAndCollectReadbacks ici : attendre le GPU ou les compressions retarderait le trait suivant.
+    // Tant qu'une relecture manque au magasin, l'image est différée (es_idle les range).
+    if (!docOpen_ || !tileStore_ || strokeActive_ || !deferredReplay_.empty() || !gpuDirtyKeys_.empty() ||
+        !readbackQueue_.empty()) {
+        liveThumbnail_.reset();
+        return ES_ERR_STATE;
+    }
+    if (maxSide <= 0 || maxSide > 512 || out == nullptr || outW == nullptr || outH == nullptr) {
+        return ES_ERR_ARGUMENT;
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    const int cw = static_cast<int>(cfg_.canvas_w);
+    const int ch = static_cast<int>(cfg_.canvas_h);
+    if (restart) {
+        liveThumbnail_ = std::make_unique<LiveThumbnail>();
+        LiveThumbnail& fresh = *liveThumbnail_;
+        fresh.maxSide = maxSide;
+        computeScaledDimensions(cw, ch, maxSide, fresh.width, fresh.height);
+        fresh.canvasW = cw;
+        fresh.canvasH = ch;
+        fresh.acc.assign(static_cast<std::size_t>(fresh.width) * static_cast<std::size_t>(fresh.height) * 5u, 0u);
+        fresh.compTile.resize(kTileBytes);
+        fresh.layerTile.resize(kTileBytes);
+    }
+    if (!liveThumbnail_ || liveThumbnail_->maxSide != maxSide || liveThumbnail_->canvasW != cw ||
+        liveThumbnail_->canvasH != ch) {
+        liveThumbnail_.reset();
+        return ES_ERR_STATE;
+    }
+    LiveThumbnail& t = *liveThumbnail_;
+    *outW = t.width;
+    *outH = t.height;
+    const int total = static_cast<int>(tilesX_) * static_cast<int>(tilesY_);
+    // Au moins une tuile par appel, pour toujours avancer.
+    while (t.nextTile < total) {
+        const int tx = t.nextTile % static_cast<int>(tilesX_);
+        const int ty = t.nextTile / static_cast<int>(tilesX_);
+        const int rStart = ty * kTileSize;
+        const int rEnd = std::min(ch, rStart + kTileSize);
+        composeTileRowsWithScratch(tx, ty, 0, rEnd - rStart, t.compTile.data(), true, t.layerTile, t.clipTile);
+        accumulateScaledTile(t.compTile.data(), tx, ty, rStart, rEnd, t.width, t.height, 0, t.height, t.acc.data());
+        ++t.nextTile;
+        const auto spent = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0);
+        if (spent.count() >= budgetUs) {
+            break;
+        }
+    }
+    if (t.nextTile < total) {
+        return 1;
+    }
+    resolveScaledPixels(t.acc.data(), static_cast<std::size_t>(t.width) * static_cast<std::size_t>(t.height), out);
+    liveThumbnail_.reset();
+    return ES_OK;
 }
 
 // --- Historique non linéaire et timelapse --------------------------------------------------------
@@ -3642,7 +3703,8 @@ int Engine::historyFork(int step, const char* destDir) {
                    prefix[i].type == RecordType::ADJUST_COLOR ||
                    prefix[i].type == RecordType::GRADIENT ||
                    prefix[i].type == RecordType::PATTERN ||
-                   prefix[i].type == RecordType::TRANSFORM_MESH) {
+                   prefix[i].type == RecordType::TRANSFORM_MESH ||
+                   prefix[i].type == RecordType::TEXT_LAYER) {
             inStroke = false;
         }
     }
@@ -3689,6 +3751,19 @@ int Engine::historyFork(int step, const char* destDir) {
                     !copyFileBinary(detail::joinPath(docDir_, asset), detail::joinPath(destDir, asset))) {
                     return ES_ERR_IO;
                 }
+            }
+        }
+        // Le rejeu redessine les calques de texte depuis leur police : la variante emporte les siennes.
+        if (rec.type == RecordType::TEXT_LAYER) {
+            TextLayerRecord text{};
+            if (!decodeTextLayer(rec.payload, text)) return ES_ERR_CORRUPTED;
+            const std::string font = "fonts/" + text.fontId;
+            struct stat fontInfo {};
+            // Identifiant non sûr ou police absente : rien à copier, le calque reste vide comme dans le parent.
+            if (isSafeFontId(text.fontId) && ::stat(detail::joinPath(docDir_, font).c_str(), &fontInfo) == 0 &&
+                (!ensureDirRecursiveLocal(detail::joinPath(destDir, "fonts")) ||
+                 !copyFileBinary(detail::joinPath(docDir_, font), detail::joinPath(destDir, font)))) {
+                return ES_ERR_IO;
             }
         }
         if (rec.type != RecordType::IMPORT) {
@@ -5591,7 +5666,7 @@ int Engine::setPerspectiveGuides(int vpCount, const float* vpXy, bool snap) {
 }
 
 int Engine::setShapeGuide(int type, float cx, float cy, float rx, float ry, float angleDeg, bool snap) {
-    if (type < 0 || type > 2 || !std::isfinite(cx) || !std::isfinite(cy) ||
+    if (type < 0 || type > 4 || !std::isfinite(cx) || !std::isfinite(cy) ||
         !std::isfinite(rx) || !std::isfinite(ry) || !std::isfinite(angleDeg)) {
         return ES_ERR_ARGUMENT;
     }

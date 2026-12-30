@@ -184,7 +184,7 @@ struct LayerState {
     std::string linked_sheet_id;
     std::uint32_t linked_sheet_layer = 0;
 
-    // Version 14 (évolution 25) : relief d'empâtement affiché et déposé sur ce calque.
+    // Version 16 (évolution 25) : relief d'empâtement affiché et déposé sur ce calque.
     bool relief = false;
 
     bool requiresRasterProjection() const noexcept { return has_raster_affine || linked_raster_id != 0 || linked_sheet_layer != 0; }
@@ -242,12 +242,16 @@ struct UndoEntryIndex {
     std::uint32_t next_canvas_w = 0;
     std::uint32_t next_canvas_h = 0;
     std::vector<std::pair<std::uint32_t, TextLayerMeta>> canvas_text_metas;
+    // Version 14 : étape de réglages de calque (sans tuile).
+    bool has_props = false;
+    LayerPropsStep props;
 
     bool operator==(const UndoEntryIndex& other) const {
         return tiles == other.tiles && has_canvas_resize == other.has_canvas_resize &&
                prev_canvas_w == other.prev_canvas_w && prev_canvas_h == other.prev_canvas_h &&
                next_canvas_w == other.next_canvas_w && next_canvas_h == other.next_canvas_h &&
-               canvas_text_metas == other.canvas_text_metas;
+               canvas_text_metas == other.canvas_text_metas &&
+               has_props == other.has_props && (!has_props || props == other.props);
     }
     bool operator!=(const UndoEntryIndex& other) const { return !(*this == other); }
 };
@@ -320,8 +324,10 @@ inline constexpr std::uint8_t kDocStateVersionWithRasterAffine = 9;
 inline constexpr std::uint8_t kDocStateVersionWithRasterLinks = 10;
 inline constexpr std::uint8_t kDocStateVersionWithFlatIndices = 11;
 inline constexpr std::uint8_t kDocStateVersionWithSheetLinks = 12;
-// 13 est réservé à un autre chantier.
-inline constexpr std::uint8_t kDocStateVersionWithRelief = 14;
+// 14 : historique des réglages de calque. 13 est réservée par une autre évolution, pas encore lue ici.
+inline constexpr std::uint8_t kDocStateVersionWithPropsHistory = 14;
+// 15 est réservée à l’espacement du texte avec l’historique des réglages.
+inline constexpr std::uint8_t kDocStateVersionWithRelief = 16;
 inline constexpr std::size_t kMaxPersistedWetTiles = 512;
 inline constexpr const char* kStateFileName = "state.bin";
 inline constexpr const char* kStateTmpFileName = "state.tmp";

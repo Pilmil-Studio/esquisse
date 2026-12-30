@@ -24,7 +24,7 @@ L'éclairage est cuit dans les pixels : PNG, JPEG, ORA, PSD, SVG, timelapse, min
 
 ## Format
 
-`LAYER_OP` 27 `SetRelief` (`u8` activé). Aucun changement de `STROKE_BEGIN`. `state.bin` version 14, écrite seulement si un calque est en relief ou porte des hauteurs : bit 3 des drapeaux du calque, tuiles de hauteur dans l'index ordinaire (clés portant les bits 49 et 51). Les dessins sans relief gardent leurs octets et leurs pixels.
+`LAYER_OP` 27 `SetRelief` (`u8` activé). Aucun changement de `STROKE_BEGIN`. `state.bin` version 16, écrite seulement si un calque est en relief ou porte des hauteurs : bit 3 des drapeaux du calque, tuiles de hauteur dans l'index ordinaire (clés portant les bits 49 et 51). Cette version inclut le bloc d’historique des réglages de la v14. Les dessins sans relief gardent leurs octets et leurs pixels.
 
 ## Mémoire et coût
 
