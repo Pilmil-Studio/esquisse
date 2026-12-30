@@ -2,13 +2,16 @@
 
 package fr.pilmil.esquisse.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -20,17 +23,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -38,10 +38,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -52,14 +54,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.interop.UIKitView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ComposeUIViewController
 import fr.pilmil.esquisse.color.BuiltInPalettes
 import fr.pilmil.esquisse.engine.EsquisseConstants
-import platform.Foundation.NSLocale
-import platform.Foundation.preferredLanguages
+import platform.Foundation.NSBundle
 import platform.UIKit.UIView
 import platform.UIKit.UIViewController
 import kotlin.math.roundToInt
@@ -98,6 +100,9 @@ class IosUiState {
     var brushOpacity by mutableStateOf(0.95f)
     var brushColorArgb by mutableStateOf(0xFF1E1E20.toInt())
     var statusMessage by mutableStateOf<String?>(null)
+    /** Réponse à la pression : 0,5 linéaire, au-dessus plus souple, au-dessous plus ferme. */
+    var pressureResponse by mutableStateOf(0.5f)
+    var smoothing by mutableStateOf(0f)
 }
 
 /** Contrat d'actions exécutées côté Swift/Metal sur le thread principal. */
@@ -120,6 +125,7 @@ interface IosCanvasActions {
     fun exportCurrent(format: String)
     fun presentImportPicker()
     fun checkpoint()
+    fun setPencilSettings(pressureResponse: Float, smoothing: Float)
 }
 
 private class NoOpIosCanvasActions(
@@ -143,6 +149,7 @@ private class NoOpIosCanvasActions(
     override fun exportCurrent(format: String) = Unit
     override fun presentImportPicker() = Unit
     override fun checkpoint() = Unit
+    override fun setPencilSettings(pressureResponse: Float, smoothing: Float) = Unit
 }
 
 /**
@@ -196,68 +203,105 @@ fun EsquisseIosRoot(
     EsquisseIosApp(actions = actions, state = state)
 }
 
-private data class IosStrings(
-    val isFrench: Boolean,
-) {
+/** Textes lus dans les `Localizable.strings` de l'application hôte (fr, en). */
+private class IosStrings {
     val appTitle = "Esquisse"
-    val offlineBadge = if (isFrench) "Hors ligne" else "Offline"
-    val newSheet = if (isFrench) "Nouveau feuillet" else "New sheet"
-    val importFile = if (isFrench) "Importer" else "Import"
-    val backGallery = if (isFrench) "Galerie" else "Gallery"
-    val open = if (isFrench) "Ouvrir" else "Open"
-    val rename = if (isFrench) "Renommer" else "Rename"
-    val delete = if (isFrench) "Supprimer" else "Delete"
-    val cancel = if (isFrench) "Annuler" else "Cancel"
-    val create = if (isFrench) "Créer" else "Create"
-    val save = if (isFrench) "Enregistrer" else "Save"
-    val sheetTitle = if (isFrench) "Titre du feuillet" else "Sheet title"
-    val undo = if (isFrench) "Annuler" else "Undo"
-    val redo = if (isFrench) "Rétablir" else "Redo"
-    val layers = if (isFrench) "Calques" else "Layers"
-    val addLayer = if (isFrench) "+ Calque" else "+ Layer"
-    val export = if (isFrench) "Exporter" else "Export"
-    val resetView = if (isFrench) "Recentrer" else "Reset view"
-    val sizeLabel = if (isFrench) "Taille" else "Size"
-    val opacityLabel = if (isFrench) "Opacité" else "Opacity"
-    val colorLabel = if (isFrench) "Couleur" else "Color"
-    val emptyGallery = if (isFrench) "Aucun feuillet local. Créez-en un pour dessiner." else "No local sheets yet. Create one to start drawing."
-    val visibleLabel = if (isFrench) "Visible" else "Show"
-    val hiddenLabel = if (isFrench) "Masqué" else "Hide"
-    val defaultSheetPrefix = if (isFrench) "Feuillet" else "Sheet"
+    val newSheet = localized("compose.newSheet")
+    val importFile = localized("compose.importFile")
+    val backGallery = localized("compose.backGallery")
+    val open = localized("compose.open")
+    val rename = localized("compose.rename")
+    val delete = localized("compose.delete")
+    val cancel = localized("compose.cancel")
+    val create = localized("compose.create")
+    val save = localized("compose.save")
+    val sheetTitle = localized("compose.sheetTitle")
+    val undo = localized("compose.undo")
+    val redo = localized("compose.redo")
+    val layers = localized("compose.layers")
+    val addLayer = localized("compose.addLayer")
+    val export = localized("compose.export")
+    val resetView = localized("compose.resetView")
+    val sizeLabel = localized("compose.sizeLabel")
+    val opacityLabel = localized("compose.opacityLabel")
+    val colorLabel = localized("compose.colorLabel")
+    val emptyGallery = localized("compose.emptyGallery")
+    val visibleLabel = localized("compose.visibleLabel")
+    val hiddenLabel = localized("compose.hiddenLabel")
+    val notebookPdf = localized("compose.notebookPdf")
+    val pressureLabel = localized("compose.pressureLabel")
+    val smoothingLabel = localized("compose.smoothingLabel")
+    val defaultSheetPrefix = localized("compose.defaultSheetPrefix")
 
-    fun brushLabel(id: Int): String = when (id) {
-        EsquisseConstants.BRUSH_PENCIL -> if (isFrench) "Crayon" else "Pencil"
-        EsquisseConstants.BRUSH_PEN -> if (isFrench) "Stylo" else "Pen"
-        EsquisseConstants.BRUSH_BRUSH -> if (isFrench) "Pinceau" else "Brush"
-        EsquisseConstants.BRUSH_MARKER -> if (isFrench) "Feutre" else "Marker"
-        EsquisseConstants.BRUSH_SOFT -> if (isFrench) "Doux" else "Soft"
-        EsquisseConstants.BRUSH_WATERCOLOR -> if (isFrench) "Aquarelle" else "Watercolor"
-        EsquisseConstants.BRUSH_SMUDGE -> if (isFrench) "Estompe" else "Smudge"
-        EsquisseConstants.BRUSH_ERASER -> if (isFrench) "Gomme" else "Eraser"
-        else -> if (isFrench) "Outil" else "Tool"
-    }
+    fun brushLabel(id: Int): String = localized("brush.$id")
 }
 
-private val EsquisseColorScheme = lightColorScheme(
-    primary = Color(0xFF2F4858),
-    onPrimary = Color(0xFFFFFFFF),
-    surface = Color(0xFFF7F4EE),
-    onSurface = Color(0xFF1E1E20),
-    surfaceVariant = Color(0xFFECE7DD),
-    onSurfaceVariant = Color(0xFF4B4742),
+private fun localized(key: String): String = NSBundle.mainBundle.localizedStringForKey(key, value = null, table = null)
+
+/** Encre sur papier, inversées en apparence sombre ; mêmes valeurs que `Theme.swift`. */
+private val Ink = Color(0xFF141413)
+private val Paper = Color(0xFFF9F8F6)
+private val InkDark = Color(0xFFF2F0EB)
+private val PaperDark = Color(0xFF111110)
+private val Accent = Color(0xFF2F4858)
+private val AccentDark = Color(0xFF9DB8C9)
+
+private val LightColors = lightColorScheme(
+    primary = Accent,
+    onPrimary = Paper,
+    secondaryContainer = Accent,
+    onSecondaryContainer = Paper,
+    surface = Paper,
+    onSurface = Ink,
+    surfaceVariant = Paper,
+    onSurfaceVariant = Ink,
+    surfaceContainer = Paper,
+    surfaceContainerHigh = Paper,
+    surfaceContainerHighest = Paper,
+    outline = Ink.copy(alpha = 0.18f),
+    outlineVariant = Ink.copy(alpha = 0.18f),
 )
+
+private val DarkColors = darkColorScheme(
+    primary = AccentDark,
+    onPrimary = PaperDark,
+    secondaryContainer = AccentDark,
+    onSecondaryContainer = PaperDark,
+    surface = PaperDark,
+    onSurface = InkDark,
+    surfaceVariant = PaperDark,
+    onSurfaceVariant = InkDark,
+    surfaceContainer = PaperDark,
+    surfaceContainerHigh = PaperDark,
+    surfaceContainerHighest = PaperDark,
+    outline = InkDark.copy(alpha = 0.18f),
+    outlineVariant = InkDark.copy(alpha = 0.18f),
+)
+
+private val ControlShape = RoundedCornerShape(4.dp)
+private val AppShapes = Shapes(
+    extraSmall = ControlShape,
+    small = ControlShape,
+    medium = ControlShape,
+    large = ControlShape,
+    extraLarge = ControlShape,
+)
+
+@Composable
+private fun panelBorder() = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
 
 @Composable
 private fun EsquisseIosApp(
     actions: IosCanvasActions,
     state: IosUiState,
 ) {
-    val strings = remember {
-        val lang = (NSLocale.preferredLanguages.firstOrNull() as? String)?.lowercase().orEmpty()
-        IosStrings(isFrench = lang.isEmpty() || lang.startsWith("fr"))
-    }
+    val strings = remember { IosStrings() }
 
-    MaterialTheme(colorScheme = EsquisseColorScheme) {
+    MaterialTheme(
+        colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors,
+        shapes = AppShapes,
+        typography = PilmilTypography,
+    ) {
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.surface,
@@ -296,25 +340,20 @@ private fun GalleryScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column {
-                Text(
-                    text = strings.appTitle,
-                    style = MaterialTheme.typography.headlineMedium,
-                )
-                Text(
-                    text = strings.offlineBadge,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                text = strings.appTitle,
+                style = MaterialTheme.typography.headlineMedium,
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(
+                    shape = ControlShape,
                     onClick = { actions.presentImportPicker() },
                     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                 ) {
                     Text(strings.importFile)
                 }
                 Button(
+                    shape = ControlShape,
                     onClick = { showCreateDialog = true },
                     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                 ) {
@@ -326,9 +365,10 @@ private fun GalleryScreen(
         state.statusMessage?.let { msg ->
             Spacer(modifier = Modifier.height(12.dp))
             Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.fillMaxWidth(),
+                shape = ControlShape,
+                color = MaterialTheme.colorScheme.surface,
+                border = panelBorder(),
+                modifier = Modifier.fillMaxWidth().clickable { state.statusMessage = null },
             ) {
                 Text(
                     text = msg,
@@ -345,65 +385,71 @@ private fun GalleryScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = strings.emptyGallery,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = strings.emptyGallery,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    OutlinedButton(
+                        onClick = { showCreateDialog = true },
+                        shape = ControlShape,
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Text(strings.newSheet)
+                    }
+                }
             }
         } else {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 240.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            LazyColumn(
+                contentPadding = PaddingValues(bottom = 72.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 items(state.feuillets, key = { it.id }) { item ->
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        ),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { actions.openFeuillet(item.id) },
+                            .clickable { actions.openFeuillet(item.id) }
+                            .padding(vertical = 12.dp),
                     ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = item.title,
                                 style = MaterialTheme.typography.titleMedium,
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = "${item.widthPx} × ${item.heightPx} px",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontFamily = PilmilMono,
                             )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Button(
-                                    onClick = { actions.openFeuillet(item.id) },
-                                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                                ) {
-                                    Text(strings.open)
-                                }
-                                OutlinedButton(
-                                    onClick = { renameTarget = item },
-                                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                                ) {
-                                    Text(strings.rename)
-                                }
-                                TextButton(
-                                    onClick = { actions.deleteFeuillet(item.id) },
-                                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                                ) {
-                                    Text(strings.delete)
-                                }
-                            }
+                        }
+                        Button(
+                            onClick = { actions.openFeuillet(item.id) },
+                            shape = ControlShape,
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Text(strings.open)
+                        }
+                        OutlinedButton(
+                            onClick = { renameTarget = item },
+                            shape = ControlShape,
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Text(strings.rename)
+                        }
+                        TextButton(
+                            onClick = { actions.deleteFeuillet(item.id) },
+                            shape = ControlShape,
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Text(strings.delete)
                         }
                     }
+                    HorizontalDivider(thickness = 1.dp)
                 }
             }
         }
@@ -424,6 +470,7 @@ private fun GalleryScreen(
             },
             confirmButton = {
                 Button(
+                    shape = ControlShape,
                     onClick = {
                         showCreateDialog = false
                         val created = actions.createFeuillet(title.trim().ifEmpty { strings.defaultSheetPrefix }, 2048, 2048)
@@ -438,6 +485,7 @@ private fun GalleryScreen(
             },
             dismissButton = {
                 TextButton(
+                    shape = ControlShape,
                     onClick = { showCreateDialog = false },
                     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                 ) {
@@ -462,6 +510,7 @@ private fun GalleryScreen(
             },
             confirmButton = {
                 Button(
+                    shape = ControlShape,
                     onClick = {
                         val trimmed = newTitle.trim()
                         if (trimmed.isNotEmpty()) {
@@ -476,6 +525,7 @@ private fun GalleryScreen(
             },
             dismissButton = {
                 TextButton(
+                    shape = ControlShape,
                     onClick = { renameTarget = null },
                     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                 ) {
@@ -519,10 +569,11 @@ private fun CanvasWorkspaceScreen(
 
         // Barre d'outils supérieure sobre (cibles tactiles >= 48 pt).
         Surface(
-            tonalElevation = 3.dp,
-            shadowElevation = 4.dp,
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+            shape = RectangleShape,
+            color = MaterialTheme.colorScheme.surface,
+            border = panelBorder(),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -535,6 +586,7 @@ private fun CanvasWorkspaceScreen(
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             ) {
                 OutlinedButton(
+                    shape = ControlShape,
                     onClick = {
                         actions.checkpoint()
                         state.activeFeuillet = null
@@ -592,6 +644,7 @@ private fun CanvasWorkspaceScreen(
                 }
 
                 OutlinedButton(
+                    shape = ControlShape,
                     onClick = { actions.undo() },
                     enabled = state.canUndo,
                     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
@@ -600,6 +653,7 @@ private fun CanvasWorkspaceScreen(
                 }
 
                 OutlinedButton(
+                    shape = ControlShape,
                     onClick = { actions.redo() },
                     enabled = state.canRedo,
                     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
@@ -608,6 +662,7 @@ private fun CanvasWorkspaceScreen(
                 }
 
                 OutlinedButton(
+                    shape = ControlShape,
                     onClick = { actions.resetView() },
                     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                 ) {
@@ -623,6 +678,7 @@ private fun CanvasWorkspaceScreen(
 
                 Box {
                     Button(
+                        shape = ControlShape,
                         onClick = { showExportMenu = true },
                         modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
@@ -631,8 +687,12 @@ private fun CanvasWorkspaceScreen(
                     DropdownMenu(
                         expanded = showExportMenu,
                         onDismissRequest = { showExportMenu = false },
+                        shape = RectangleShape,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp,
+                        border = panelBorder(),
                     ) {
-                        listOf("png" to "PNG", "jpg" to "JPG", "ora" to "ORA", "psd" to "PSD", "pdf" to "PDF", "mp4" to "Timelapse MP4")
+                        listOf("png" to "PNG", "jpg" to "JPG", "ora" to "ORA", "psd" to "PSD", "pdf" to "PDF", "pdf-carnet" to strings.notebookPdf, "mp4" to "Timelapse MP4")
                             .forEach { (fmt, label) ->
                                 DropdownMenuItem(
                                     text = { Text(label) },
@@ -657,20 +717,41 @@ private fun CanvasWorkspaceScreen(
             }
         }
 
+        state.statusMessage?.let { msg ->
+            Surface(
+                shape = ControlShape,
+                color = MaterialTheme.colorScheme.surface,
+                border = panelBorder(),
+                modifier = Modifier
+                    // Au-dessus de la barre d'outils SwiftUI.
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 24.dp, end = 24.dp, bottom = 96.dp)
+                    .sizeIn(minHeight = 48.dp)
+                    .clickable { state.statusMessage = null },
+            ) {
+                Text(
+                    text = msg,
+                    modifier = Modifier.padding(12.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+
         // Réglages taille / opacité de brosse
         if (showBrushPopover) {
             Surface(
-                tonalElevation = 4.dp,
-                shadowElevation = 6.dp,
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
+                shape = RectangleShape,
+                color = MaterialTheme.colorScheme.surface,
+                border = panelBorder(),
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(start = 24.dp, top = 84.dp)
                     .widthIn(min = 260.dp, max = 320.dp),
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("${strings.sizeLabel} : ${state.brushRadiusPx.roundToInt()} px")
+                    Text("${strings.sizeLabel} : ${state.brushRadiusPx.roundToInt()} px", fontFamily = PilmilMono)
                     Slider(
                         value = BrushSizeScale.sizeToFraction(state.brushRadiusPx, 2f, 96f),
                         onValueChange = { frac ->
@@ -681,7 +762,7 @@ private fun CanvasWorkspaceScreen(
                         modifier = Modifier.sizeIn(minHeight = 48.dp),
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("${strings.opacityLabel} : ${(state.brushOpacity * 100f).roundToInt()} %")
+                    Text("${strings.opacityLabel} : ${(state.brushOpacity * 100f).roundToInt()} %", fontFamily = PilmilMono)
                     Slider(
                         value = state.brushOpacity,
                         onValueChange = { op ->
@@ -691,6 +772,28 @@ private fun CanvasWorkspaceScreen(
                         valueRange = 0.05f..1f,
                         modifier = Modifier.sizeIn(minHeight = 48.dp),
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        "${strings.pressureLabel} : ${(state.pressureResponse * 100f).roundToInt()} %",
+                        fontFamily = PilmilMono,
+                    )
+                    Slider(
+                        value = state.pressureResponse,
+                        onValueChange = { actions.setPencilSettings(it, state.smoothing) },
+                        valueRange = 0.2f..0.8f,
+                        modifier = Modifier.sizeIn(minHeight = 48.dp),
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        "${strings.smoothingLabel} : ${(state.smoothing * 100f).roundToInt()} %",
+                        fontFamily = PilmilMono,
+                    )
+                    Slider(
+                        value = state.smoothing,
+                        onValueChange = { actions.setPencilSettings(state.pressureResponse, it) },
+                        valueRange = 0f..1f,
+                        modifier = Modifier.sizeIn(minHeight = 48.dp),
+                    )
                 }
             }
         }
@@ -698,10 +801,11 @@ private fun CanvasWorkspaceScreen(
         // Sélecteur de couleurs hors ligne (palettes intégrées)
         if (showColorPopover) {
             Surface(
-                tonalElevation = 4.dp,
-                shadowElevation = 6.dp,
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
+                shape = RectangleShape,
+                color = MaterialTheme.colorScheme.surface,
+                border = panelBorder(),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(end = 24.dp, top = 84.dp)
@@ -755,13 +859,15 @@ private fun CanvasWorkspaceScreen(
         // Panneau latéral Calques
         if (showLayersPanel) {
             Surface(
-                tonalElevation = 4.dp,
-                shadowElevation = 6.dp,
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
+                shape = RectangleShape,
+                color = MaterialTheme.colorScheme.surface,
+                border = panelBorder(),
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .padding(top = 84.dp, end = 16.dp, bottom = 16.dp)
+                    // La barre d'outils SwiftUI occupe le bas de l'écran.
+                    .padding(top = 84.dp, end = 16.dp, bottom = 96.dp)
                     .width(280.dp)
                     .fillMaxHeight(0.75f),
             ) {
@@ -773,6 +879,7 @@ private fun CanvasWorkspaceScreen(
                     ) {
                         Text(strings.layers, style = MaterialTheme.typography.titleMedium)
                         Button(
+                            shape = ControlShape,
                             onClick = { actions.addLayer() },
                             modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                         ) {
@@ -780,8 +887,8 @@ private fun CanvasWorkspaceScreen(
                         }
                     }
                     Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(thickness = 1.dp)
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .weight(1f)
                             .verticalScroll(rememberScrollState()),
@@ -789,11 +896,10 @@ private fun CanvasWorkspaceScreen(
                         state.layers.asReversed().forEach { layer ->
                             val isActive = layer.active || layer.id == state.activeLayerId
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
                                 color = if (isActive) {
                                     MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
                                 } else {
-                                    MaterialTheme.colorScheme.surfaceVariant
+                                    MaterialTheme.colorScheme.surface
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -808,9 +914,12 @@ private fun CanvasWorkspaceScreen(
                                         Text(
                                             text = layer.name.ifBlank { "${strings.layers} ${layer.id}" },
                                             style = MaterialTheme.typography.bodyMedium,
+                                            // Nom de secours : il porte le numéro du calque.
+                                            fontFamily = if (layer.name.isBlank()) PilmilMono else null,
                                             modifier = Modifier.weight(1f),
                                         )
                                         TextButton(
+                                            shape = ControlShape,
                                             onClick = { actions.setLayerVisible(layer.id, !layer.visible) },
                                             modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                                         ) {
@@ -818,6 +927,7 @@ private fun CanvasWorkspaceScreen(
                                         }
                                         if (state.layers.size > 1) {
                                             TextButton(
+                                                shape = ControlShape,
                                                 onClick = { actions.removeLayer(layer.id) },
                                                 modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                                             ) {
@@ -833,6 +943,7 @@ private fun CanvasWorkspaceScreen(
                                     )
                                 }
                             }
+                            HorizontalDivider(thickness = 1.dp)
                         }
                     }
                 }

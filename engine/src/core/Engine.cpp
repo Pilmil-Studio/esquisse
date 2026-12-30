@@ -732,6 +732,11 @@ int Engine::openDocument(const char* dir) {
         entry.nextCanvasW = idxEntry.next_canvas_w;
         entry.nextCanvasH = idxEntry.next_canvas_h;
         entry.canvasTextMetas = idxEntry.canvas_text_metas;
+        if (idxEntry.has_props) {
+            entry.layerChange = LayerChange::Props;
+            entry.layerState.id = idxEntry.props.layerId;
+            entry.props = idxEntry.props;
+        }
         for (const auto& ref : idxEntry.tiles) {
             if ((ref.key & kMaskPropsPlane) != 0) {
                 const std::uint32_t id = keyLayerId(ref.key);
@@ -843,6 +848,7 @@ int Engine::openDocument(const char* dir) {
                 resetDocumentState();
                 return replayRc;
             }
+            finishReplay();
             uploadActiveLayerToBackend(true);
             syncBackendLayersAndComposites();
         }
@@ -1333,13 +1339,46 @@ void Engine::recomputeUndoRamBytes() noexcept {
     undoRamBytesAtomic_.store(static_cast<std::uint32_t>(total), std::memory_order_relaxed);
 }
 
+// Au rejeu, ce que l'historique en direct évince est marqué et non jeté : une ancienne appli ignore les réglages, et
+// son UNDO peut viser un trait que 200 réglages avaient évincé. finishReplay() retire ensuite ces entrées.
+void Engine::enforceStepLimit(std::deque<UndoEntry>& stack) const {
+    if (!replaying_) {
+        while (stack.size() > kMaxUndoSteps) {
+            stack.pop_front();
+        }
+        return;
+    }
+    const auto live = [](const UndoEntry& e) { return !e.evicted && !e.replayOnlyRedo; };
+    auto liveCount = static_cast<std::size_t>(std::count_if(stack.begin(), stack.end(), live));
+    for (auto it = stack.begin(); liveCount > kMaxUndoSteps && it != stack.end();) {
+        if (!live(*it)) {
+            ++it;
+            continue;
+        }
+        --liveCount;
+        if (it->layerChange == LayerChange::Props) {
+            it = stack.erase(it);   // une ancienne appli n'a pas cette étape
+        } else {
+            it->evicted = true;
+            ++it;
+        }
+    }
+    // Borne propre à l'ancienne appli : 200 étapes, réglages non comptés.
+    const auto isStroke = [](const UndoEntry& e) { return e.layerChange != LayerChange::Props; };
+    auto strokes = static_cast<std::size_t>(std::count_if(stack.begin(), stack.end(), isStroke));
+    for (auto it = stack.begin(); strokes > kMaxUndoSteps && it != stack.end();) {
+        if (isStroke(*it)) {
+            --strokes;
+            it = stack.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
 void Engine::enforceUndoLimits() {
-    while (undoStack_.size() > kMaxUndoSteps) {
-        undoStack_.pop_front();
-    }
-    while (redoStack_.size() > kMaxUndoSteps) {
-        redoStack_.pop_front();
-    }
+    enforceStepLimit(undoStack_);
+    enforceStepLimit(redoStack_);
 
     const auto layerBytes = [](const VectorLayerData& data) {
         std::size_t bytes = data.paths.size() * sizeof(VectorPath);
@@ -2561,6 +2600,7 @@ void Engine::syncBackendLayersAndComposites() {
     const auto* active = activeIdx >= 0 ? &layers_[static_cast<std::size_t>(activeIdx)] : nullptr;
     backend_->setActiveOpacity(
         active != nullptr && layerVisible(*active) ? effectiveLayerOpacity(*active, true) * ancestorOpacity(activeIdx, true) : 0.0f);
+    backend_->setActiveBlendMode(active != nullptr ? toBlendMode(active->blend_mode) : BlendMode::Normal);
     syncActiveClipBase();
     rebuildComposite(RenderBackend::Composite::Below);
     backend_->setFinalMode(finalMode_);
@@ -3309,6 +3349,7 @@ int Engine::setLayerProps(int id, float opacity, int blendMode, bool visible, bo
         opacityPreviewValue_ = -1.0f;
     }
 
+    const LayerSettings before = layerSettings(layers_[static_cast<std::size_t>(idx)]);
     LayerOpPayload op{};
     op.op = LayerOpKind::SetProps;
     op.layerId = static_cast<std::uint32_t>(id);
@@ -3329,7 +3370,137 @@ int Engine::setLayerProps(int id, float opacity, int blendMode, bool visible, bo
         return rc;
     }
     lastCompletedSeq_ = seq;
+
+    const LayerSettings after = layerSettings(layers_[static_cast<std::size_t>(findLayerIndex(op.layerId))]);
+    if (after == before) {
+        return ES_OK;
+    }
+    const PropsMarkRecord mark{PropsMarkRecord::Kind::Step, op.layerId, before, {}};
+    const int mrc = appendJournal(RecordType::STROKE_SAMPLES, encodePropsMark(mark), &seq);
+    if (mrc != ES_OK) {
+        return mrc;
+    }
+    pushPropsStep(LayerPropsStep{op.layerId, before, after});
+    lastCompletedSeq_ = seq;
     return ES_OK;
+}
+
+LayerSettings Engine::layerSettings(const LayerState& node) noexcept {
+    return LayerSettings{node.opacity, node.blend_mode, node.visible, node.alpha_lock, node.clip};
+}
+
+void Engine::pushPropsStep(const LayerPropsStep& step) {
+    redoStack_.clear();
+    appendPropsEntry(step);
+}
+
+void Engine::appendPropsEntry(const LayerPropsStep& step) {
+    UndoEntry entry;
+    entry.layerChange = LayerChange::Props;
+    entry.layerState.id = step.layerId;
+    entry.props = step;
+    undoStack_.push_back(std::move(entry));
+    enforceUndoLimits();
+}
+
+// Fin du rejeu à l'ouverture : en direct, un réglage a bien désactivé « Rétablir », et l'historique est borné.
+void Engine::finishReplay() {
+    const auto hidden = [](const UndoEntry& e) { return e.evicted || e.replayOnlyRedo; };
+    for (auto* stack : {&undoStack_, &redoStack_}) {
+        stack->erase(std::remove_if(stack->begin(), stack->end(), hidden), stack->end());
+    }
+    // Un REDO d'ancienne appli peut avoir rendu un trait abandonné : la limite commune vaut pour les deux piles.
+    while (undoStack_.size() + redoStack_.size() > kMaxUndoSteps) {
+        (undoStack_.empty() ? redoStack_ : undoStack_).pop_front();
+    }
+    recomputeUndoRamBytes();
+}
+
+bool Engine::movePropsStep(bool isUndo, std::uint32_t layerId) {
+    auto& src = isUndo ? undoStack_ : redoStack_;
+    auto& dst = isUndo ? redoStack_ : undoStack_;
+    for (auto it = src.rbegin(); it != src.rend(); ++it) {
+        if (it->layerChange == LayerChange::Props && it->props.layerId == layerId) {
+            UndoEntry entry = std::move(*it);
+            src.erase(std::next(it).base());
+            dst.push_back(std::move(entry));
+            enforceUndoLimits();
+            return true;
+        }
+    }
+    return false;
+}
+
+// Réglages d'un calque disparu sans retour possible : rien à restaurer, l'étape suivante prend sa place.
+void Engine::dropStalePropsSteps(bool isUndo) {
+    auto& src = isUndo ? undoStack_ : redoStack_;
+    while (!src.empty() && src.back().layerChange == LayerChange::Props &&
+           findLayerIndex(src.back().props.layerId) < 0) {
+        src.pop_back();
+    }
+}
+
+int Engine::undoRedoProps(bool isUndo) {
+    const LayerPropsStep step = (isUndo ? undoStack_ : redoStack_).back().props;
+    const LayerSettings& from = isUndo ? step.after : step.before;
+    const LayerSettings& to = isUndo ? step.before : step.after;
+    // Seuls les champs que l'étape avait changés reviennent : un autre réglage fait depuis reste.
+    LayerSettings s = layerSettings(layers_[static_cast<std::size_t>(findLayerIndex(step.layerId))]);
+    if (from.opacity != to.opacity) s.opacity = to.opacity;
+    if (from.blendMode != to.blendMode) s.blendMode = to.blendMode;
+    if (from.visible != to.visible) s.visible = to.visible;
+    if (from.alphaLock != to.alphaLock) s.alphaLock = to.alphaLock;
+    if (from.clip != to.clip) s.clip = to.clip;
+
+    LayerOpPayload op{};
+    op.op = LayerOpKind::SetProps;
+    op.layerId = step.layerId;
+    op.opacity = s.opacity;
+    op.blendMode = s.blendMode;
+    op.visible = s.visible;
+    op.alphaLock = s.alphaLock;
+    op.clip = s.clip;
+    std::uint64_t seq = 0;
+    int rc = appendJournal(RecordType::LAYER_OP, encodeLayerOp(op), &seq);
+    if (rc != ES_OK) return rc;
+    rc = applyLayerOp(op, true);
+    if (rc != ES_OK) return rc;
+    lastCompletedSeq_ = seq;
+    PropsMarkRecord mark{PropsMarkRecord::Kind::Undo, step.layerId, {}, {}};
+    if (!isUndo) {
+        mark = PropsMarkRecord{PropsMarkRecord::Kind::Redo, step.layerId, step.before, step.after};
+    }
+    rc = appendJournal(RecordType::STROKE_SAMPLES, encodePropsMark(mark), &seq);
+    if (rc != ES_OK) return rc;
+    movePropsStep(isUndo, step.layerId);
+    lastCompletedSeq_ = seq;
+    return 1;
+}
+
+void Engine::applyPropsMark(const PropsMarkRecord& mark) {
+    if (mark.kind == PropsMarkRecord::Kind::Undo) {
+        movePropsStep(true, mark.layerId);
+        return;
+    }
+    if (mark.kind == PropsMarkRecord::Kind::Redo) {
+        // Étape annulée avant le point de reprise : absente de la pile, la marque la reconstruit.
+        if (!movePropsStep(false, mark.layerId) && findLayerIndex(mark.layerId) >= 0) {
+            appendPropsEntry(LayerPropsStep{mark.layerId, mark.before, mark.after});
+        }
+        return;
+    }
+    const int idx = findLayerIndex(mark.layerId);
+    if (idx < 0) {
+        return;
+    }
+    // Une ancienne appli ignore la marque et peut encore rétablir un trait : son REDO doit le retrouver au rejeu.
+    redoStack_.erase(std::remove_if(redoStack_.begin(), redoStack_.end(),
+                                    [](const UndoEntry& e) { return e.layerChange == LayerChange::Props; }),
+                     redoStack_.end());
+    for (UndoEntry& entry : redoStack_) {
+        entry.replayOnlyRedo = true;
+    }
+    appendPropsEntry(LayerPropsStep{mark.layerId, mark.before, layerSettings(layers_[static_cast<std::size_t>(idx)])});
 }
 
 int Engine::layerCount() const noexcept {
@@ -4651,8 +4822,15 @@ int Engine::endStroke() {
 int Engine::applyUndoRedo(bool isUndo) {
     auto& srcStack = isUndo ? undoStack_ : redoStack_;
     auto& dstStack = isUndo ? redoStack_ : undoStack_;
-    if (srcStack.empty()) {
+    // UNDO / REDO ne visent jamais un réglage de calque : une appli qui les ignore peut les avoir écrits.
+    const auto top = std::find_if(srcStack.rbegin(), srcStack.rend(), [](const UndoEntry& e) {
+        return e.layerChange != LayerChange::Props;
+    });
+    if (top == srcStack.rend()) {
         return 0;
+    }
+    if (top != srcStack.rbegin()) {
+        std::rotate(std::prev(top.base()), top.base(), srcStack.end());
     }
 
     UndoEntry entry = std::move(srcStack.back());
@@ -4666,6 +4844,7 @@ int Engine::applyUndoRedo(bool isUndo) {
     UndoEntry inverse;
     inverse.spilled = false;
     inverse.ramBytes = 0;
+    inverse.evicted = entry.evicted;
     inverse.tiles.reserve(entry.tiles.size());
 
     if (entry.hasCanvasResize) {
@@ -4966,8 +5145,12 @@ int Engine::undo() {
         return fast;
     }
     flushAndCollectReadbacks();
+    dropStalePropsSteps(true);
     if (undoStack_.empty()) {
         return 0;
+    }
+    if (undoStack_.back().layerChange == LayerChange::Props) {
+        return undoRedoProps(true);
     }
 
     std::uint64_t seq = 0;
@@ -4993,8 +5176,12 @@ int Engine::redo() {
         return fast;
     }
     flushAndCollectReadbacks();
+    dropStalePropsSteps(false);
     if (redoStack_.empty()) {
         return 0;
+    }
+    if (redoStack_.back().layerChange == LayerChange::Props) {
+        return undoRedoProps(false);
     }
     const bool needsCheckpoint =
         redoStack_.back().persistedBeforeCheckpoint && isUndoEntryPersistableInState(redoStack_.back());
@@ -5244,6 +5431,12 @@ int Engine::replaySingleRecord(const JournalRecord& rec, bool& inStroke,
     }
     case RecordType::STROKE_SAMPLES: {
         if (!inStroke) {
+            PropsMarkRecord mark;
+            if (decodePropsMark(rec.payload, mark)) {
+                flushAndCollectReadbacks();
+                applyPropsMark(mark);
+                lastCompletedSeq_ = rec.seq;
+            }
             break;
         }
         std::vector<StrokeSample> chunk;
@@ -5707,7 +5900,8 @@ int Engine::runCheckpointInternal() {
     // state.bin ne sait pas porter un changement de calque : l'historique jusqu'à la dernière étape « vers un nouveau
     // calque » est abandonné (en mémoire aussi, pour que le direct et la reprise annulent la même chose).
     for (std::size_t i = undoStack_.size(); i > 0; --i) {
-        if (!isUndoEntryPersistableInState(undoStack_[i - 1])) {
+        const UndoEntry& entry = undoStack_[i - 1];
+        if (entry.layerChange != LayerChange::Props && !isUndoEntryPersistableInState(entry)) {
             undoStack_.erase(undoStack_.begin(), undoStack_.begin() + static_cast<std::ptrdiff_t>(i));
             break;
         }
@@ -5739,6 +5933,7 @@ int Engine::runCheckpointInternal() {
     nextBase.undo_history.clear();
     nextBase.undo_history.reserve(undoStack_.size());
     for (const auto& entry : undoStack_) {
+        if (entry.evicted) continue;   // moteur d'aperçu : une variante ne reprend pas ce que le direct a évincé
         UndoEntryIndex idx;
         idx.tiles.reserve(entry.tiles.size());
         for (const auto& t : entry.tiles) {
@@ -5755,6 +5950,8 @@ int Engine::runCheckpointInternal() {
         idx.next_canvas_w = entry.nextCanvasW;
         idx.next_canvas_h = entry.nextCanvasH;
         idx.canvas_text_metas = entry.canvasTextMetas;
+        idx.has_props = entry.layerChange == LayerChange::Props;
+        idx.props = entry.props;
         nextBase.undo_history.push_back(std::move(idx));
     }
 
@@ -5886,6 +6083,7 @@ int Engine::glInit() {
             if (rc != ES_OK) {
                 return rc;
             }
+            finishReplay();
             uploadActiveLayerToBackend(true);
             syncBackendLayersAndComposites();
         }

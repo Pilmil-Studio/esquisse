@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clone_source_marker">Clone source</string>
+    <string name="fb_group_locked">Group locked</string>
+    <string name="fb_group_unlocked">Group unlocked</string>
+    <string name="fb_layer_locked_by_group">Locked by its group.</string>
+</resources>

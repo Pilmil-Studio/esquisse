@@ -315,15 +315,8 @@ bool computeScaledTile(TileStore& store, const CanvasGeom& g, std::uint16_t lid,
 
 // Les polices sont des fichiers `fonts/<identifiant>` sous le dossier du document (ou des ressources du rejeu).
 bool readFontFile(const std::string& baseDir, const std::string& fontId, std::vector<std::uint8_t>& out) {
-    if (fontId.empty() || fontId.size() > 63u || fontId.find("..") != std::string::npos) {
+    if (!isSafeFontId(fontId)) {
         return false;
-    }
-    for (const char c : fontId) {
-        const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-                        c == '.' || c == '_' || c == '-';
-        if (!ok) {
-            return false;
-        }
     }
     std::ifstream f(detail::joinPath(detail::joinPath(baseDir, "fonts"), fontId), std::ios::binary | std::ios::ate);
     if (!f) {

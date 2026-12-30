@@ -352,6 +352,25 @@ TEST(TextLayerTest, LayerIdsOfUndoneLayersAreNotReusedAfterCleanReopen) {
     EXPECT_NE(second, first);
 }
 
+TEST(TextLayerPixelsTest, ForkedDocumentKeepsItsFontAndPixels) {
+    FxDoc doc(kW, kH);
+    if (!installRealFont(doc, "reelle.ttf")) {
+        GTEST_SKIP() << "aucune police de test disponible (ESQUISSE_TEST_FONT)";
+    }
+    const es_text_layer_info in = info("Variante", "reelle.ttf", 20.0f, 30.0f, 48.0f);
+    ASSERT_GT(es_text_layer_add(doc.e(), 0, -1, &in), 0);
+    const FxImage expected = doc.compose();
+    EXPECT_EQ(es_history_count(doc.e()), 1);
+
+    const std::string fork = doc.path() + "/variante";
+    ASSERT_EQ(es_history_fork(doc.e(), es_history_count(doc.e()), fork.c_str()), ES_OK);
+    EXPECT_TRUE(static_cast<bool>(std::ifstream(fork + "/fonts/reelle.ttf")));
+
+    ASSERT_EQ(es_doc_close(doc.e()), ES_OK);
+    ASSERT_EQ(es_doc_open(doc.e(), fork.c_str()), ES_OK);
+    EXPECT_EQ(doc.compose(), expected);
+}
+
 TEST(TextLayerTest, CheckpointAndUndoOfCanvasOperationRestoresTextMetadata) {
     for (const bool cleanClose : {true, false}) {
         FxDoc doc(kW, kH);
