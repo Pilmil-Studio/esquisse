@@ -1737,6 +1737,9 @@ int Engine::tryGpuUndoRedo(bool isUndo) {
         return -1;
     }
     const UndoEntry& top = srcStack.back();
+    if (!isUndo && top.persistedBeforeCheckpoint) {
+        return -1;
+    }
     if (top.layerChange != LayerChange::None || top.layerState.id != 0 || top.tiles.empty()) {
         return -1;
     }
@@ -4987,6 +4990,7 @@ int Engine::redo() {
     if (redoStack_.empty()) {
         return 0;
     }
+    const bool needsCheckpoint = redoStack_.back().persistedBeforeCheckpoint;
 
     std::uint64_t seq = 0;
     const int jrc = appendJournal(RecordType::REDO, encodeEmptyRecordPayload(), &seq);
@@ -4999,6 +5003,13 @@ int Engine::redo() {
         return rc;
     }
     lastCompletedSeq_ = seq;
+    // state.bin ne persiste pas redoStack_ : sans point de reprise immédiat, un arrêt brutal rejouerait REDO à vide.
+    if (rc == 1 && needsCheckpoint) {
+        const int ckRc = runCheckpointInternal();
+        if (ckRc != ES_OK) {
+            return ckRc;
+        }
+    }
     return rc;
 }
 
@@ -5784,6 +5795,9 @@ int Engine::runCheckpointInternal() {
     }
 
     committedState_ = std::move(newCommitted);
+    for (auto& entry : redoStack_) {
+        entry.persistedBeforeCheckpoint = true;
+    }
     ::unlink(detail::joinPath(docDir_, kWetTilesFileName).c_str());
     checkpointDue_ = false;
     dirtyKeys_.clear();

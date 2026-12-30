@@ -443,6 +443,7 @@ private:
         std::uint64_t stepId = nextStepId();
         std::vector<UndoTileSnapshot> tiles;
         bool spilled = false;
+        bool persistedBeforeCheckpoint = false;
         std::size_t ramBytes = 0;
         LayerChange layerChange = LayerChange::None;
         LayerState layerState;
