@@ -671,6 +671,7 @@ private fun SketchScreenContent(
     canvasView.allowUndoRedoGestures = !isFreeSketch
     canvasView.allowQuickPinchReset = preferences.quickPinchReset
     if (!strokeTool[1]) canvasView.pressureCurve = preferences.pressureCurve
+    canvasView.gestureProfiles = preferences.gestureProfiles
 
     // Écriture regroupée : 500 ms après la dernière transformation (et à ON_STOP / sortie).
     LaunchedEffect(viewSaveTick) {

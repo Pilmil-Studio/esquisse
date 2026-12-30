@@ -3791,6 +3791,15 @@ int Engine::setStabilization(float amount) {
     return ES_OK;
 }
 
+int Engine::setSimSpeed(float minDpPerMs, float rangeDpPerMs) {
+    if (!std::isfinite(minDpPerMs) || !std::isfinite(rangeDpPerMs) || minDpPerMs < 0.0f || rangeDpPerMs < 0.0f) {
+        return ES_ERR_ARGUMENT;
+    }
+    simSpeedMin_ = minDpPerMs;
+    simSpeedRange_ = rangeDpPerMs;
+    return ES_OK;
+}
+
 int Engine::setPresentOptions(std::uint32_t paperColor, float paperGrain, bool grayscale,
                               int grid, float gridSpacing, std::uint32_t gridColor) {
     if (!std::isfinite(paperGrain) || paperGrain < 0.0f || paperGrain > 1.0f) {
@@ -4060,6 +4069,10 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     // reste un plancher (la plus grande des deux s'applique).
     InputProfile profile = InputProfile::fromStabilization(stabilization_);
     profile.stringPullDp = std::max(profile.stringPullDp, inputStringPullDp_);
+    if (simSpeedRange_ > 0.0f) {
+        profile.simSpeedMinDpPerMs = simSpeedMin_;
+        profile.simSpeedRangeDpPerMs = simSpeedRange_;
+    }
     strokeStabilization_ = stabilization_;
     input_.begin(rawFirst, profile, viewScreenToCanvas, cfg_.dp_per_px);
     strokeBuilder_.begin(bp, seed);

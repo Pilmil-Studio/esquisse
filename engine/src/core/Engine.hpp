@@ -132,6 +132,7 @@ public:
     int setSymmetry(int mode, float cx, float cy, int radialCount);
     int setInputOptions(float stringPullDp, bool quickshape);
     int setStabilization(float amount);
+    int setSimSpeed(float minDpPerMs, float rangeDpPerMs);
     // Mode ombrage : au doigt (sans inclinaison réelle), le tampon reçoit une inclinaison virtuelle `tiltRad`
     // (0 < tiltRad <= pi/2) et un azimut simulé le long du trait. Sans effet sur les brosses à tiltResponse = 0.
     int setShading(bool on, float tiltRad);
@@ -921,6 +922,7 @@ private:
     float inputStringPullDp_ = 0.0f;
     bool tailFromPendingStart_ = true;
     float stabilization_ = 0.0f;
+    float simSpeedMin_ = 0.0f, simSpeedRange_ = 0.0f;   // 0 : valeurs de InputProfile
     ShadingStage shading_{};
     bool quickShapeEnabled_ = false;
     PresentOptions presentOptions_{};
