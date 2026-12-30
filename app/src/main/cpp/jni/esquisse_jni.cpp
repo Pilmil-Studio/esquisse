@@ -1246,6 +1246,25 @@ ES_JNI(jint, nativeVectorLayerRasterize)(JNIEnv*, jobject, jlong handle, jint la
     return e != nullptr ? es_vector_layer_rasterize(e, layerId) : ES_ERR_ARGUMENT;
 }
 
+ES_JNI(jint, nativeVectorEraserSkipped)(JNIEnv*, jobject, jlong handle) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_vector_eraser_skipped(e) : 0;
+}
+
+ES_JNI(jint, nativeVectorEraseIntersection)(JNIEnv*, jobject, jlong handle, jint layerId, jfloat cx, jfloat cy,
+                                            jfloat tolerance) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_vector_erase_intersection(e, layerId, cx, cy, tolerance) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeShadingPass)(JNIEnv*, jobject, jlong handle, jint sourceId, jfloat lightX, jfloat lightY,
+                                jint distancePx, jint argb) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr
+               ? es_shading_pass(e, sourceId, lightX, lightY, distancePx, static_cast<uint32_t>(argb))
+               : ES_ERR_ARGUMENT;
+}
+
 ES_JNI(jint, nativeExportSvg)(JNIEnv* env, jobject, jlong handle, jstring path, jint flags) {
     es_engine* e = engineOf(handle);
     std::string p;

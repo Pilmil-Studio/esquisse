@@ -14,6 +14,7 @@
 #include "formats/SvgCodec.hpp"
 #include "render_cpu/CpuRenderBackend.hpp"
 #include "tiles/TileConstants.hpp"
+#include "vector/VectorCut.hpp"
 #include "vector/VectorFitting.hpp"
 #include "vector/VectorRasterizer.hpp"
 
@@ -205,6 +206,10 @@ bool Engine::isVectorLayer(std::uint32_t layerId) const noexcept {
     return idx >= 0 && layers_[static_cast<std::size_t>(idx)].isVector();
 }
 
+bool Engine::cutsVectorPaths(std::uint32_t layerId, int brush, bool mask) const noexcept {
+    return !mask && isVectorLayer(layerId) && (brush == ES_BRUSH_ERASER || brush == ES_BRUSH_KNEADED_ERASER);
+}
+
 int Engine::vectorLayerAdd(int parentId, int indexInParent) {
     if (const int state = checkGroupOpState(); state != ES_OK) return state;
     if (parentId < 0 || (parentId > 0 && !isGroupNode(parentId))) return ES_ERR_ARGUMENT;
@@ -380,6 +385,32 @@ int Engine::vectorPathTranslate(int layerId, int pathIndex, float dx, float dy) 
     const int rc = executeVectorOp(rec, true, backendReady());
     if (rc == ES_OK) lastCompletedSeq_ = seq;
     return rc;
+}
+
+int Engine::vectorEraseIntersection(int layerId, float cx, float cy, float tolerancePx) {
+    if (const int state = checkGroupOpState(); state != ES_OK) return state;
+    const int idx = layerId > 0 ? findLayerIndex(static_cast<std::uint32_t>(layerId)) : -1;
+    if (idx < 0 || !layers_[static_cast<std::size_t>(idx)].isVector()) return ES_ERR_ARGUMENT;
+    const VectorLayerData& data = layers_[static_cast<std::size_t>(idx)].vector_data;
+    VectorPathCut cut;
+    const IntersectionErase found = eraseBetweenIntersections(data, cx, cy, tolerancePx, cut);
+    if (found == IntersectionErase::Miss) return 0;
+    if (found == IntersectionErase::TooComplex) return ES_ERR_LIMIT;
+    if (data.paths.size() + cut.pieces.size() > kMaxVectorPathsPerLayer + 1u) return ES_ERR_LIMIT;
+
+    VectorOpRecord rec{};
+    rec.op = 8u;
+    rec.layerId = static_cast<std::uint32_t>(layerId);
+    rec.pathIndex = cut.pathIndex;
+    rec.pieces = std::move(cut.pieces);
+    flushAndCollectReadbacks();
+    std::uint64_t seq = 0;
+    const int jrc = appendJournal(RecordType::VECTOR_OP, encodeVectorOp(rec), &seq);
+    if (jrc != ES_OK) return jrc;
+    const int rc = executeVectorOp(rec, true, backendReady());
+    if (rc != ES_OK) return rc;
+    lastCompletedSeq_ = seq;
+    return 1;
 }
 
 int Engine::vectorLayerRasterize(int layerId) {
@@ -567,6 +598,19 @@ int Engine::executeVectorOp(const VectorOpRecord& rec, bool recordUndo, bool upd
         if (updateBackend && backendReady()) syncBackendLayersAndComposites();
         return ES_OK;
     }
+    case 8u: { // SplitPath
+        auto& paths = layer.vector_data.paths;
+        if (rec.pathIndex < 0 || rec.pathIndex >= static_cast<int>(paths.size())) return ES_ERR_CORRUPTED;
+        dirty = vectorPathBounds(paths[static_cast<std::size_t>(rec.pathIndex)]);
+        auto at = paths.erase(paths.begin() + rec.pathIndex);
+        for (const VectorPath& piece : rec.pieces) {
+            VectorPath p = piece;
+            p.id = layer.vector_data.next_path_id++;
+            dirty = unionVecBounds(dirty, vectorPathBounds(p));
+            at = paths.insert(at, std::move(p)) + 1;
+        }
+        break;
+    }
     case 7u: { // ReplaceLayerData
         layer.vector_data = rec.layerData;
         needFullRaster = true;
@@ -593,7 +637,7 @@ void Engine::commitVectorStroke(const CanvasRect& clearRect) {
         backend_->clearWet(clearRect);
     }
     applyVectorStroke(strokeLayerId_, strokeBrushSamples_, strokeBrush_, strokeParams_,
-                      strokeColor_, strokeOpacity_, strokeSymmetry_, true, backendReady());
+                      strokeColor_, strokeOpacity_, strokeSymmetry_, true, true, backendReady());
 }
 
 void Engine::applyVectorStroke(std::uint32_t layerId,
@@ -603,6 +647,7 @@ void Engine::applyVectorStroke(std::uint32_t layerId,
                                std::uint32_t color,
                                float opacity,
                                const SymmetryOptions& sym,
+                               bool vectorCut,
                                bool recordUndo,
                                bool updateBackend) {
     const int idx = findLayerIndex(layerId);
@@ -624,6 +669,7 @@ void Engine::applyVectorStroke(std::uint32_t layerId,
     bool changed = false;
 
     if (isEraser) {
+        vectorEraserSkipped_ = 0;
         const int branches = symBranchCountLocal(sym.mode, sym.radialCount);
         std::vector<std::pair<float, float>> poly;
         poly.reserve(samples.size());
@@ -635,8 +681,25 @@ void Engine::applyVectorStroke(std::uint32_t layerId,
                 poly.emplace_back(ox, oy);
             }
             const float r = std::max(1.0f, params.baseRadius * 0.85f);
+            std::vector<VectorPath> pieces;
+            const EraserStroke shape(vectorCut ? poly : std::vector<std::pair<float, float>>{});
             for (auto it = layer.vector_data.paths.begin(); it != layer.vector_data.paths.end();) {
-                if (doesPolylineIntersectPath(poly, r, *it)) {
+                if (vectorCut && it->hasStroke() && it->nodes.size() >= 2u) {
+                    const EraserCut outcome = shape.cut(
+                        *it, r, pieces, kMaxVectorPathsPerLayer + 1u - layer.vector_data.paths.size());
+                    if (outcome != EraserCut::Cut) {
+                        if (outcome == EraserCut::TooComplex) ++vectorEraserSkipped_;
+                        ++it;
+                        continue;
+                    }
+                    dirty = unionVecBounds(dirty, vectorPathBounds(*it));
+                    it = layer.vector_data.paths.erase(it);
+                    for (VectorPath& piece : pieces) {
+                        piece.id = layer.vector_data.next_path_id++;
+                        it = layer.vector_data.paths.insert(it, std::move(piece)) + 1;
+                    }
+                    changed = true;
+                } else if (doesPolylineIntersectPath(poly, r, *it)) {
                     dirty = unionVecBounds(dirty, vectorPathBounds(*it));
                     it = layer.vector_data.paths.erase(it);
                     changed = true;

@@ -3050,6 +3050,8 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
         return applyMaskOp(op, updateBackend);
     case LayerOpKind::Duplicate:
         return executeDuplicate(op, updateBackend);
+    case LayerOpKind::ShadePass:
+        return applyShadePass(op, updateBackend);
     }
     return ES_ERR_ARGUMENT;
 }
@@ -4054,6 +4056,8 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
         strokeMeta_ = StrokeInputMeta{};   // sans chaîne : STROKE_BEGIN d'avant l'évolution 20
     }
     payload.inputSourceFlags = strokeMeta_.flags;
+    payload.vectorCut = cutsVectorPaths(carrier, brush, maskStroke);
+    vectorEraserSkipped_ = 0;
     if (isDirect && std::isfinite(wetPickup) && wetPickup > 0.f) {
         payload.smudgeStrength = std::min(wetPickup, 1.f);
     }
@@ -4180,6 +4184,7 @@ bool Engine::tryApplyQuickShape() {
     payload.wetSampleY = strokeWetSampleY_;
     payload.hasWetSamplePos = true;
     payload.inputSourceFlags = strokeMeta_.flags;
+    payload.vectorCut = cutsVectorPaths(strokeLayerId_, strokeBrush_, strokeTargetMask_);
 
     if (appendJournal(RecordType::STROKE_BEGIN, encodeStrokeBegin(payload)) != ES_OK) {
         return false;
@@ -4606,6 +4611,7 @@ int Engine::endStroke() {
         payload.wetSampleY = strokeWetSampleY_;
         payload.hasWetSamplePos = true;
         payload.inputSourceFlags = strokeMeta_.flags;
+        payload.vectorCut = cutsVectorPaths(strokeLayerId_, strokeBrush_, strokeTargetMask_);
         strokeBrushSamples_ = strokeEditedShapeSamples_;
         int rc = appendJournal(RecordType::STROKE_CANCEL, encodeEmptyRecordPayload());
         if (rc == ES_OK) rc = appendJournal(RecordType::STROKE_BEGIN, encodeStrokeBegin(payload));
@@ -5324,9 +5330,8 @@ int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::v
 
     if (!beginData.targetMask && layers_[static_cast<std::size_t>(layerIdx)].isVector()) {
         applyVectorStroke(beginData.layerId, brushSamples, beginData.preset, beginData.params,
-                          beginData.color, beginData.opacity, sym, true, backendReady());
+                          beginData.color, beginData.opacity, sym, beginData.vectorCut, true, backendReady());
         backend_->setTileableMode(prevTileableMode);
-        redoStack_.clear();
         recomputeUndoRamBytes();
         ++strokesSinceCheckpoint_;
         return ES_OK;

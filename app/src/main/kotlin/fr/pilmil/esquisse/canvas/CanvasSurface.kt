@@ -350,6 +350,9 @@ class EsquisseCanvasView(
 
     /** Trait refusé par le moteur au départ (estompe ou tampon sur un calque vectoriel) : rien n'est dessiné. */
     var onStrokeRefused: () -> Unit = {}
+
+    /** La gomme vectorielle a laissé des traits entiers : coupe trop lourde. */
+    var onVectorEraserIncomplete: () -> Unit = {}
     private var blockedStroke = false
 
     /** Dernier point touché, en pixels de la vue (pour situer les retours visuels, ex. QuickShape validé). */
@@ -1413,6 +1416,7 @@ class EsquisseCanvasView(
                         if (engine.strokeEnd() == EsquisseConstants.ES_OK) {
                             endedStroke = true
                             glPredicted.clear()
+                            if (engine.vectorEraserSkipped() > 0) post { onVectorEraserIncomplete() }
                         }
                     }
                 }

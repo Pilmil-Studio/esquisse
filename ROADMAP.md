@@ -274,11 +274,11 @@ Reste à valider pour atteindre le niveau pro en usage réel :
 
 ### Pistes d'innovation (Atelier & moteur)
 
-Une case n'est cochée que si la fonction est utilisable dans l'appli. Les modules de `engine/src/innovations/` et `shared/.../innovations/` sont testés seuls ; aucun n'écrit dans le journal ni dans `state.bin`.
+Une case n'est cochée que si la fonction est utilisable dans l'appli. Les modules de `engine/src/innovations/` et `shared/.../innovations/` sont testés seuls ; seules la gomme d'intersection et l'aide à l'ombrage écrivent dans le journal (28 décembre 2026), aucune ne change `state.bin`.
 
 - [ ] **1. Mélange pigmentaire spectral (Kubelka-Munk 4 bandes).** Modèle `SpectralMix` testé ; reste à l'utiliser dans le mélange des brosses, avec mesure de la latence du trait.
 - [ ] **2. Journal vivant et historique non linéaire.** `JournalLivingOps` (changer ou retirer un trait par `seq`, références de branches) testé ; aucun accès depuis l'API C ni l'interface.
-- [ ] **3. Timelapse à cadrage fixe et *process-book*.** `WorkshopCamera::planFixedFrame` testé ; l'export de timelapse ne s'en sert pas.
+- [ ] **3. Timelapse à cadrage fixe et *process-book*.** Process-book en PDF (étapes clés rejouées et palette) livré dans le panneau Atelier ; l'export de timelapse ne se sert pas encore de `WorkshopCamera::planFixedFrame`.
 - [x] **4. Guides inférés du geste.** (2026-12-28) Deux fuyantes tracées en surimpression (hors document) règlent un point de fuite des guides de perspective, depuis Atelier → Toile. L'inférence d'ellipse, fausse pour une ellipse inclinée et non utilisée, a été retirée. Essai au doigt et au stylet sur tablette à faire.
 - [ ] **5. Papier actif et gomme mie-de-pain.** `ActivePaper` testé ; reste à l'utiliser dans le rendu des brosses et de la gomme.
 - [ ] **6. Rétroviseur d'atelier.** Noir et blanc, miroir, tiers et nombre d'or calés sur la feuille livrés dans le panneau Atelier ; reste l'affichage en négatif.
@@ -286,17 +286,17 @@ Une case n'est cochée que si la fonction est utilisable dans l'appli. Les modul
 - [x] **8. Palette de la toile et harmonies.** Couleurs dominantes de la toile suivies d'une harmonie Zorn, triade, complémentaire ou analogue (`InnovationsController`).
 - [ ] **9. Remplissage « sous le trait » tolérant les brèches.** `GapTolerantFloodFill` testé dans `:shared` ; l'outil Remplir ne s'en sert pas (il a sa propre tolérance aux brèches, `gap_px`).
 - [ ] **10. Brosses à accumulation sèche et grattage.** `DryAccumulation::applyPass` testé ; aucune brosse ne l'utilise.
-- [ ] **11. Planches de bande dessinée et pré-contrôle d'impression.** `ComicPanelLayout` testé ; restent l'affichage calé sur la feuille, le sens de lecture, un fond perdu en millimètres et la simulation papier.
+- [ ] **11. Planches de bande dessinée et pré-contrôle d'impression.** Planche calée sur la feuille (cases numérotées dans le sens de lecture, occidental ou manga, fond perdu et gouttière en millimètres), enregistrée avec le feuillet ; reste la simulation papier.
 - [ ] **12. Relief d'empâtement 2,5D.** `ImpastoTile` et `ImpastoLighting` testés ; restent le stockage par calque, le rendu et la mesure de mémoire sur l'appareil à 2 Go.
 - [ ] **13. Atelier à deux hors ligne (`.esqpatch`).** Codec `ESQPTCH1` testé, non exposé. À résoudre avant tout raccordement : deux copies dessinées séparément réutilisent les mêmes numéros `seq` et la fusion écarte alors le travail distant.
 - [x] **14. Séances de croquis chronométrés.** Minuteur, une pose par image de la planche (cinq poses avec une seule image ou aucune) et planche contact des références en fin de séance (28 décembre 2026).
   - [ ] Essai d'une séance sur appareil.
 - [ ] **15. Symétrie organique.** `OrganicSymmetry::branchVariation` testé ; le tracé en symétrie ne s'en sert pas.
 - [ ] **16. Vignette de lisibilité en direct.** Vignette codée, désactivée par défaut : calculée par tranches après la levée du trait, différée tant que le GPU a des relectures en attente, abandonnée dès qu’on redessine. Restent à mesurer son effet sur le trait suivant et sa durée sur tablette.
-- [ ] **17. Gomme d'intersection d'encrage.** `InkIntersectionEraser` testé ; aucun outil ne l'utilise.
+- [x] **17. Gomme d'intersection d'encrage.** Sur calque vectoriel : un appui efface la portion comprise entre les deux intersections voisines, courbes de Bézier découpées, annulable et rejouée. Essai au doigt sur tablette à faire.
 - [ ] **18. Mode mosaïque plein écran.** `WrapAroundPreview` testé, non affiché ; l'aperçu de motif raccordable existant est indépendant.
 - [x] **19. Règles parallèles et lignes de vitesse.** (2026-12-28) Deux guides aimantés de plus dans Atelier → Toile, branchés sur `RulerConstraints` : chaque trait suit sa parallèle, ou le rayon depuis un foyer déplaçable. Essai sur tablette à faire.
-- [ ] **20. Aide à l'ombrage par direction de lumière.** `ShadingAssist::computeShadowPass` testé ; aucun accès dans l'appli.
+- [x] **20. Aide à l'ombrage par direction de lumière.** Cadran de lumière et portée dans le panneau Atelier ; l'ombre portée de l'encrage est calculée tuile par tuile sur un nouveau calque en mode produit. Essai sur l'appareil à 2 Go à faire.
 - [ ] **21. Finition de pointe à la levée.** `LiftOffTaper::applyTailTaper` testé, non utilisé par le tracé ; l'effilement réglable des brosses est indépendant.
 - [x] **22. Mini-planche multi-références.** Jusqu'à six images par feuillet dans la fenêtre de référence, affichées une par une ou en grille ; incluses dans la sauvegarde de carnet (28 décembre 2026).
   - [ ] Essai du choix d'images, de la grille et de la reprise d'un ancien feuillet sur appareil.

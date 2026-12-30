@@ -87,6 +87,7 @@ fun AtelierOverlayHost(
         GuidedFlatMarks(controller, viewTransform, display.mirror)
     }
 
+    ComicPanelOverlay(controller.aids, viewTransform, display.mirror, canvasWidthPx, canvasHeightPx)
     PerspectiveOverlay(
         state = perspectiveState,
         transform = viewTransform,
