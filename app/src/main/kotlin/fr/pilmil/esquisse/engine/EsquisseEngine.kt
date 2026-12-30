@@ -1252,6 +1252,12 @@ class EsquisseEngine(
         if (h != 0L) nativeTimelapseClose(h)
     }
 
+    /** Expérimentations A/B (variante « mesure »), voir es_set_experiments. */
+    fun setExperiments(flags: Int): Int {
+        assertGlThread()
+        return callInt { nativeSetExperiments(it, flags) }
+    }
+
     /** Travail de fond par tranches : 1 s'il en reste, 0 sinon. */
     fun idle(budgetUs: Int): Int {
         assertGlThread()
@@ -1747,6 +1753,7 @@ class EsquisseEngine(
     private external fun nativeTimelapseClose(handle: Long)
     private external fun nativeHistoryPreviewEnd(handle: Long)
     private external fun nativeIdle(handle: Long, budgetUs: Int): Int
+    private external fun nativeSetExperiments(handle: Long, flags: Int): Int
     private external fun nativeProvenanceSetStrokeInputMeta(
         handle: Long,
         inputSourceFlags: Int,

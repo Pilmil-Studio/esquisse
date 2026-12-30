@@ -362,6 +362,10 @@ int es_idle(es_engine* e, int budget_us) {
     return guardCall(e, [budget_us](esquisse::Engine& eng) { return eng.idle(budget_us); });
 }
 
+int es_set_experiments(es_engine* e, uint32_t flags) {
+    return guardCall(e, [flags](esquisse::Engine& eng) { return eng.setExperiments(flags); });
+}
+
 int es_set_perf_profile(es_engine* e, const es_perf_profile* p) {
     if (p == nullptr) {
         return ES_ERR_ARGUMENT;
