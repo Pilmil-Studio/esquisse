@@ -12,8 +12,11 @@ import java.io.IOException
 
 /** Écrit l'image d'une page dans un document neuf ; [close] libère ce qui sert d'une page à l'autre. */
 interface PageDocumentWriter<B : Any> : Closeable {
-    /** Lève [IOException] si le document ne peut pas être écrit en entier dans [dir]. */
-    fun write(dir: File, image: B, plan: PdfPagePlan)
+    /**
+     * Renvoie les calques à verrouiller : celui qui porte l'image, à annoter par-dessus sans le modifier.
+     * Lève [IOException] si le document ne peut pas être écrit en entier dans [dir].
+     */
+    fun write(dir: File, image: B, plan: PdfPagePlan): List<Int>
 
     override fun close() = Unit
 }
@@ -48,8 +51,8 @@ internal class CarnetPageSink<B : Any>(
             ?: throw IOException("Feuillet impossible à créer")
         var published: FeuilletEntry? = null
         try {
-            writer.write(draft.dir, image, plan)
-            published = repository.publishImportedPage(draft)
+            val locked = writer.write(draft.dir, image, plan)
+            published = repository.publishImportedPage(draft.copy(meta = draft.meta.copy(lockedLayers = locked)))
         } finally {
             if (published == null) repository.discardImportedPage(draft)
         }

@@ -987,7 +987,7 @@ private fun SketchScreenContent(
     }
 
 
-    val (exportBrushLauncher, importBrushLauncher) = rememberSketchBrushFiles(
+    val (exportBrushLauncher, importBrushLauncher, exportBrushPack) = rememberSketchBrushFiles(
         context = context,
         scope = scope,
         brushTipStore = brushTipStore,
@@ -1815,6 +1815,7 @@ private fun SketchScreenContent(
                         onImportCustomBrush = {
                             importBrushLauncher.launch(arrayOf("*/*"))
                         },
+                        onExportBrushPack = exportBrushPack,
                         isAtelierMode = WorkspaceFeature.EXTENDED_BRUSHES.availableIn(workspaceMode),
                         deviceClass = deviceClass ?: DeviceClass.MODEST,
                         selectedExtendedBrushId = activeExtendedBrushId,

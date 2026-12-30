@@ -29,6 +29,12 @@ class TextToolFontTest {
     }
 
     @Test
+    fun reopeningALayerKeepsItsLetterSpacing() {
+        val state = TextToolState.editing(7, layer("mono.ttf").copy(letterSpacing = 0.2f))
+        assertEquals(0.2f, state.toLayerInfo(0).letterSpacing, 0f)
+    }
+
+    @Test
     fun choosingABuiltInFontReplacesTheImportedOne() {
         val state = TextToolState().withImportedFont(imported).withBuiltInFont(1)
         assertEquals("serif.ttf", state.fontId)

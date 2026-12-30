@@ -430,7 +430,11 @@ struct TextLayerRecord {
     std::int32_t align = 0;
     std::string fontId;
     std::string utf8Text;
+    float letterSpacing = 0.0f; // en fraction de fontPx ; écrit après le texte seulement s'il est non nul
 };
+
+inline constexpr float kMinLetterSpacing = -0.25f;
+inline constexpr float kMaxLetterSpacing = 2.0f;
 
 struct CanvasOpRecord {
     std::uint8_t op = 0; // 1=Crop, 2=Resize, 3=Transform
