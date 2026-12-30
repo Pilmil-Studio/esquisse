@@ -639,6 +639,85 @@ class AtelierController(
         }
     }
 
+    /**
+     * Transfère une copie autonome d'un calque depuis une autre variante vers le feuillet ouvert,
+     * sans checkpoint forcé afin que l'opération reste immédiatement annulable et rétablissable.
+     */
+    fun transferLayerFromVariant(
+        sourceSheet: FeuilletEntry,
+        layer: LinkableLayer,
+        branchName: String,
+        onDone: (Boolean) -> Unit = {},
+    ) {
+        if (!VariantLayerTransfer.isValidSourceLayer(layer) || sourceSheet.meta.id == feuillet.meta.id) {
+            onDone(false)
+            return
+        }
+        val activeId = activeLayerId
+        val targetName = VariantLayerTransfer.formatTransferredLayerName(layer, branchName)
+        view.runOnEngine(redraw = true) { e ->
+            applyLimits(e)
+            val index = LayerListModel.insertionAbove(e.nodes(), activeId).rootIndex
+            val newId = e.addSheetLink(sourceSheet.dir.name, layer.id, index)
+            if (newId <= 0) {
+                postMain {
+                    report(newId)
+                    onDone(false)
+                }
+                return@runOnEngine
+            }
+            val detachRc = e.detachLinkedRaster(newId)
+            if (detachRc != EsquisseConstants.ES_OK) {
+                e.undo()
+                postMain {
+                    onMessage(str(R.string.variants_transfer_failed))
+                    onDone(false)
+                }
+                return@runOnEngine
+            }
+            e.layerSetName(newId, targetName)
+            e.layerSetActive(newId)
+            postMain {
+                activeLayerId = newId
+                view.notifyHistoryExtended()
+                refreshLayers()
+                onSuccess(str(R.string.variants_transfer_done), true)
+                onDone(true)
+            }
+        }
+    }
+
+    /** Audit structurel pré-export PSD/ORA exécuté sur le thread du moteur sans rien écrire. */
+    fun prepareExchangeExportAudit(
+        format: ExportFormat,
+        onReady: (fr.pilmil.esquisse.export.ExchangeExportAuditReport) -> Unit,
+    ) {
+        if (format != ExportFormat.PSD && format != ExportFormat.ORA) {
+            onReady(fr.pilmil.esquisse.export.ExchangeExportAuditReport(format, emptyList()))
+            return
+        }
+        view.runOnEngine { e ->
+            val tree = e.nodes()
+            val adjustIds = mutableSetOf<Int>()
+            val textIds = mutableSetOf<Int>()
+            val linkedIds = mutableSetOf<Int>()
+            for (node in tree) {
+                if (node.isGroup) continue
+                if (e.adjustLayerGet(node.id) != null) adjustIds.add(node.id)
+                else if (e.textLayerGet(node.id) != null) textIds.add(node.id)
+                if (e.sheetLink(node.id) != null) linkedIds.add(node.id)
+            }
+            val report = fr.pilmil.esquisse.export.ExchangeExportAudit.evaluate(
+                format = format,
+                nodes = tree,
+                adjustLayerIds = adjustIds,
+                textLayerIds = textIds,
+                linkedLayerIds = linkedIds,
+            )
+            postMain { onReady(report) }
+        }
+    }
+
     fun removeLayer(id: Int) {
         if (layers.size <= 1 || layers.none { it.id == id }) return
         val activeId = activeLayerId
