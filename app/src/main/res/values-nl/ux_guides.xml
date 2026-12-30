@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shape_guide_parallel">Parallel</string>
+    <string name="shape_guide_speed">Snelheidslijnen</string>
+    <string name="shape_guide_focus_handle">Brandpunt verplaatsen</string>
+    <string name="persp_trace">Twee lijnen</string>
+    <string name="persp_trace_hint">Punt %1$d: teken lijn %2$d van 2.</string>
+    <string name="persp_trace_parallel">De lijnen zijn bijna evenwijdig. Teken de tweede opnieuw.</string>
+    <string name="shape_guide_section">Tekengeleiders</string>
+</resources>

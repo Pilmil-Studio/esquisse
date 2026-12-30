@@ -205,6 +205,7 @@ public:
                               char* warnings, int warningsSize);
     int exportBand(float scale, int y0, int h, std::uint8_t* outRgba);
     int renderThumbnail(int maxSide, std::uint8_t* out, int* outW, int* outH);
+    int thumbnailStep(int maxSide, bool restart, int budgetUs, std::uint8_t* out, int* outW, int* outH);
 
     // --- Historique non linéaire et timelapse (v2) ---
     int historyCount();
@@ -422,7 +423,8 @@ private:
     // Structure : opération de groupe (évolution 19), décrite par TreeChange et les images de tuiles d'avant.
     // Mask : seuls les drapeaux d'un masque (et ses tuiles) changent ; persistée (kMaskPropsPlane), contrairement aux
     // autres changements.
-    enum class LayerChange : std::uint8_t { None, Remove, Insert, Structure, Mask };
+    // Props : seuls les réglages d'un calque changent (UndoEntry::props) ; persistée (state.bin v14).
+    enum class LayerChange : std::uint8_t { None, Remove, Insert, Structure, Mask, Props };
 
     // Retour à l'arbre d'avant une opération : retirer les nœuds de `takeOut` et de `nodes`, puis replacer `nodes`
     // après `anchorId`. Les propriétés courantes d'un nœud toujours présent sont conservées (seul son parent et sa
@@ -452,6 +454,11 @@ private:
         LayerState layerState;
         std::int32_t layerIndex = 0;
         TreeChange tree;
+        LayerPropsStep props;
+        // Rejeu seulement : rétablissement abandonné par un réglage, gardé pour un REDO écrit par une ancienne appli.
+        bool replayOnlyRedo = false;
+        // Rejeu seulement : évincée de l'historique en direct, gardée pour les commandes d'une ancienne appli.
+        bool evicted = false;
         std::vector<MaskProps> maskProps;
         bool hasCanvasResize = false;
         std::uint32_t prevCanvasW = 0;
@@ -654,6 +661,15 @@ private:
     bool gpuHistoryUsable() const;
     bool gpuFreeSlots(std::size_t want, std::vector<int>& out);
     void syncGpuDirtyToStore(std::size_t maxTiles = static_cast<std::size_t>(-1));
+    // Historique des réglages de calque (journal : voir RecordCodec.hpp, section 10).
+    static LayerSettings layerSettings(const LayerState& node) noexcept;
+    void pushPropsStep(const LayerPropsStep& step);
+    void appendPropsEntry(const LayerPropsStep& step);
+    bool movePropsStep(bool isUndo, std::uint32_t layerId);
+    void finishReplay();
+    int undoRedoProps(bool isUndo);
+    void dropStalePropsSteps(bool isUndo);
+    void applyPropsMark(const PropsMarkRecord& mark);
     bool materializeGpuEntry(UndoEntry& entry);
     bool materializeAllGpuHistory();
     static bool entryHasGpu(const UndoEntry& entry) noexcept;
@@ -663,6 +679,7 @@ private:
     int tryGpuUndoRedo(bool isUndo);   // -1 : non applicable (chemin de référence)
     void snapshotFromPixels(const std::uint8_t* pixels, UndoTileSnapshot& snap);
     bool decodeSnapshotToPixels(const UndoTileSnapshot& snap, std::vector<std::uint8_t>& outPixels, bool& outIsEmpty);
+    void enforceStepLimit(std::deque<UndoEntry>& stack) const;
     void enforceUndoLimits();
     bool spillUndoEntry(UndoEntry& entry);
     void spillAllUndoToDisk();
@@ -726,6 +743,20 @@ private:
                           std::vector<std::uint8_t>& compTile,
                           std::vector<std::uint8_t>& layerTile,
                           std::vector<std::uint8_t>& clipTile) const;
+    struct LiveThumbnail {
+        int maxSide = 0;   // côté demandé au départ : le tampon de l'appelant est dimensionné sur lui
+        int width = 0;
+        int height = 0;
+        int canvasW = 0;
+        int canvasH = 0;
+        int nextTile = 0;
+        std::vector<std::uint64_t> acc;
+        std::vector<std::uint8_t> compTile, layerTile, clipTile;
+    };
+    std::unique_ptr<LiveThumbnail> liveThumbnail_;
+    void accumulateScaledTile(const std::uint8_t* compTile, int tx, int ty, int rStart, int rEnd, int scaledW,
+                              int scaledH, int y0, int h, std::uint64_t* acc) const;
+    static void resolveScaledPixels(const std::uint64_t* acc, std::size_t pixels, std::uint8_t* outRgba);
     int renderScaledBand(int scaledW, int scaledH, int y0, int h, std::uint8_t* outRgba,
                          std::uint64_t* outComposeNs = nullptr,
                          std::uint64_t* outDownscaleNs = nullptr) const;

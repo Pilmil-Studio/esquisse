@@ -122,8 +122,10 @@ bool InkIntersectionEraser::eraseTailToNearestIntersection(std::vector<InkPolyli
 }
 
 InkPoint RulerConstraints::snapParallel(const InkPoint& p, float anchorX, float anchorY, float angleRad) {
-    float ux = std::cos(angleRad);
-    float uy = std::sin(angleRad);
+    return snapAlong(p, anchorX, anchorY, std::cos(angleRad), std::sin(angleRad));
+}
+
+InkPoint RulerConstraints::snapAlong(const InkPoint& p, float anchorX, float anchorY, float ux, float uy) {
     float proj = (p.x - anchorX) * ux + (p.y - anchorY) * uy;
     return {anchorX + proj * ux, anchorY + proj * uy, p.pressure};
 }

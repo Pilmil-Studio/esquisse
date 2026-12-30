@@ -133,6 +133,7 @@ bool CpuRenderBackend::init(int canvasW, int canvasH) {
     activeClipped_ = false;
     clipBaseAlpha_.clear();
     finalMode_ = false;
+    activeBlendMode_ = BlendMode::Normal;
     finalTx_ = 0;
     finalTy_ = 0;
     finalTileBuf_.clear();
@@ -190,6 +191,7 @@ void CpuRenderBackend::release() {
     activeOpacity_ = 255;
     activeClipped_ = false;
     finalMode_ = false;
+    activeBlendMode_ = BlendMode::Normal;
     finalTx_ = 0;
     finalTy_ = 0;
     hasPrevDirectDab_ = false;
@@ -881,7 +883,7 @@ void CpuRenderBackend::finalTileBegin(int tx, int ty) {
             }
             for (auto& channel : act) channel = pixel_math::mul255(channel, activeOpacity_);
             if (act[0] || act[1] || act[2] || act[3]) {
-                pixel_math::blendSourceOver(px, act[0], act[1], act[2], act[3]);
+                pixel_math::blendMode(activeBlendMode_, px, act[0], act[1], act[2], act[3]);
             }
             std::memcpy(finalTileBuf_.data() + dstIdx, px, kTileChannels);
         }
@@ -1414,9 +1416,10 @@ void CpuRenderBackend::present(const float view[9], const CanvasRect& dirty,
                         pixel_math::blendSourceOver(pixel, lp[0], lp[1], lp[2], lp[3]);
                     }
                 } else {
-                    // below
+                    // below (posé avec l'actif quand celui-ci a un mode de fusion : il se fusionne sur below seul)
                     const std::uint8_t* bPx = below_.data() + rgbaIdx;
-                    if (bPx[0] || bPx[1] || bPx[2] || bPx[3]) {
+                    const bool blendActive = activeBlendMode_ != BlendMode::Normal;
+                    if (!blendActive && (bPx[0] || bPx[1] || bPx[2] || bPx[3])) {
                         pixel_math::blendSourceOver(pixel, bPx[0], bPx[1], bPx[2], bPx[3]);
                     }
 
@@ -1440,7 +1443,13 @@ void CpuRenderBackend::present(const float view[9], const CanvasRect& dirty,
                         }
                     }
                     for (auto& channel : act) channel = pixel_math::mul255(channel, activeOpacity_);
-                    if (act[0] || act[1] || act[2] || act[3]) {
+                    if (blendActive) {
+                        std::uint8_t merged[4] = {bPx[0], bPx[1], bPx[2], bPx[3]};
+                        if (act[0] || act[1] || act[2] || act[3]) {
+                            pixel_math::blendMode(activeBlendMode_, merged, act[0], act[1], act[2], act[3]);
+                        }
+                        pixel_math::blendSourceOver(pixel, merged[0], merged[1], merged[2], merged[3]);
+                    } else if (act[0] || act[1] || act[2] || act[3]) {
                         pixel_math::blendSourceOver(pixel, act[0], act[1], act[2], act[3]);
                     }
 

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clone_source_marker">Źródło klonowania</string>
+    <string name="fb_group_locked">Zablokowano grupę</string>
+    <string name="fb_group_unlocked">Odblokowano grupę</string>
+    <string name="fb_layer_locked_by_group">Zablokowana przez grupę.</string>
+</resources>

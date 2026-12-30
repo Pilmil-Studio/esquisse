@@ -22,6 +22,8 @@ struct InkIntersectionEraser {
 
 /// Piste 19 : Règles parallèles et lignes de vitesse radiales (façon SAI / CSP).
 struct RulerConstraints {
+    /// Projection sur la droite de vecteur unitaire (ux, uy), sans trigonométrie : pour le chemin du trait.
+    static InkPoint snapAlong(const InkPoint& p, float anchorX, float anchorY, float ux, float uy);
     static InkPoint snapParallel(const InkPoint& p, float anchorX, float anchorY, float angleRad);
     /// Ramène [p] sur la droite qui relie le foyer au début du trait.
     static InkPoint snapRadial(const InkPoint& p, float focusX, float focusY, float startX, float startY);

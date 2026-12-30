@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clone_source_marker">コピー元</string>
+    <string name="fb_group_locked">グループをロックしました</string>
+    <string name="fb_group_unlocked">グループのロックを解除しました</string>
+    <string name="fb_layer_locked_by_group">グループによりロックされています。</string>
+</resources>

@@ -114,7 +114,7 @@ data class FeuilletMeta(
     val updatedAtMs: Long,
     /** Dernière vue (zoom, déplacement, rotation), pour la reprise exacte après arrêt forcé. */
     val view: SavedView? = null,
-    /** Fenêtre d'image de référence (évolution 3) ; l'image est `reference.jpg` dans le dossier du feuillet. */
+    /** Fenêtre d'image de référence (évolution 3) ; ses images sont dans le dossier du feuillet. */
     val reference: fr.pilmil.esquisse.reference.ReferenceState? = null,
     /**
      * `true` si le dessin de départ vient d'une importation ORA / PSD : cet état initial est dans les tuiles et non

@@ -114,6 +114,8 @@ fun AtelierOverlayHost(
         onChange = onGuidesChange,
     )
 
+    CloneSourceMarker(controller, viewTransform, display.mirror)
+
     if (selection.active || selection.transforming || selection.model.hasSelection) {
         SelectionOverlay(
             controller = selection,
