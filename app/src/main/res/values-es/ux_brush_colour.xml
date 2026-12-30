@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="brush_colour_source">El color sigue</string>
+    <string name="brush_colour_per_stroke">Cada trazo</string>
+    <string name="brush_colour_pressure">Presión</string>
+    <string name="brush_colour_tilt">Inclinación</string>
+    <string name="brush_colour_speed">Velocidad</string>
+    <string name="brush_colour_hue">Cambio de tono</string>
+    <string name="brush_colour_sat">Cambio de saturación</string>
+    <string name="brush_colour_light">Cambio de luminosidad</string>
+    <string name="brush_dual_grain">Grano de la segunda punta</string>
+    <string name="brush_dual_grain_scale">Tamaño del grano</string>
+</resources>

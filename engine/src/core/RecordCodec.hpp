@@ -341,6 +341,7 @@ struct LiquifyRecord {
     float radiusPx = 60.0f;
     float strength = 0.5f;
     std::vector<float> xy;
+    std::vector<float> pressure; // v3 : une valeur 0..1 par point ; vide = 1 partout (v1/v2)
     SelectionDesc selection;
     std::vector<TilePatchEntry> refTiles; // v2 (mode == 4) : tuiles de référence pour rejeu déterministe
 };

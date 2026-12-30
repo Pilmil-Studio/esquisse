@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cerrno>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <ctime>
 #include <limits>
@@ -2273,8 +2274,9 @@ void Engine::composeActiveTileWithWet(int tx, int ty, const std::uint8_t* active
     const int activeIdx = findLayerIndex(activeLayerId_);
     const bool alphaLock = activeIdx >= 0 && layers_[static_cast<std::size_t>(activeIdx)].alpha_lock;
     const StrokeStyle style = makeStrokeStyle(strokeBrush_, strokeParams_, strokeColor_, strokeOpacity_, alphaLock);
-    const bool jitterColour = (strokeParams_.hueJitter > 0.0f || strokeParams_.satJitter > 0.0f ||
-                               strokeParams_.lightJitter > 0.0f) && !style.erase;
+    const BrushParams colour = colourAmplitudes(strokeParams_);
+    const bool jitterColour = (colour.hueJitter > 0.0f || colour.satJitter > 0.0f || colour.lightJitter > 0.0f) &&
+                              !style.erase;
     const bool wrapX = (tileableMode_ == 1 || tileableMode_ == 2);
     const bool wrapY = (tileableMode_ == 1 || tileableMode_ == 3);
 
@@ -2308,7 +2310,7 @@ void Engine::composeActiveTileWithWet(int tx, int ty, const std::uint8_t* active
                 return static_cast<float>(static_cast<std::int8_t>(b)) / 127.0f;
             };
             const std::uint32_t shifted = StrokeBuilder::shiftColour(
-                style.rgba, strokeParams_, q(dab.colourJitter[0]), q(dab.colourJitter[1]), q(dab.colourJitter[2]));
+                style.rgba, colour, q(dab.colourJitter[0]), q(dab.colourJitter[1]), q(dab.colourJitter[2]));
             dabR = static_cast<std::uint8_t>((shifted >> 16) & 0xFFu);
             dabG = static_cast<std::uint8_t>((shifted >> 8) & 0xFFu);
             dabB = static_cast<std::uint8_t>(shifted & 0xFFu);
@@ -3913,7 +3915,7 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
         }
     }
     if (dynamics != nullptr) {
-        if (dynamics->struct_size < sizeof(es_brush_dynamics)) {
+        if (dynamics->struct_size < offsetof(es_brush_dynamics, stroke_color)) {
             return ES_ERR_ARGUMENT;
         }
         if (std::isfinite(dynamics->spacing_ratio) && dynamics->spacing_ratio >= 0.0f) {
@@ -3955,6 +3957,21 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
             bp.pressureGamma = std::clamp(dynamics->pressure_gamma, 0.1f, 5.0f);
         }
         bp.bitmapTipId = (dynamics->bitmap_tip_id >= 0) ? dynamics->bitmap_tip_id : -1;
+        if (dynamics->struct_size >= sizeof(es_brush_dynamics)) {
+            const auto read = [](float v, float lo, float fallback) {
+                return std::isfinite(v) ? std::clamp(v, lo, 1.0f) : fallback;
+            };
+            for (std::size_t c = 0; c < 3; ++c) {
+                bp.strokeColour[c] = read(dynamics->stroke_color[c], 0.0f, 0.0f);
+                bp.pressureColour[c] = read(dynamics->pressure_color[c], -1.0f, 0.0f);
+                bp.tiltColour[c] = read(dynamics->tilt_color[c], -1.0f, 0.0f);
+                bp.speedColour[c] = read(dynamics->speed_color[c], -1.0f, 0.0f);
+            }
+            bp.dualGrain = read(dynamics->dual_grain, 0.0f, 0.0f);
+            if (std::isfinite(dynamics->dual_grain_scale) && dynamics->dual_grain_scale > 0.0f) {
+                bp.dualGrainScale = std::clamp(dynamics->dual_grain_scale, 0.25f, 8.0f);
+            }
+        }
     }
 
     backend_->setActiveLayerId(static_cast<int>(carrier));
@@ -6090,6 +6107,7 @@ void Engine::glRelease() {
         if (strokeActive_) {
             abortProvisionalStroke(true);
         }
+        discardLiquifyPreview();
         if (backendReady()) {
             flushAndCollectReadbacks();
             leaveMaskSurface();

@@ -141,7 +141,9 @@ static float computeDabCoverage(float2 local, float3 frame, int useFrame, int is
                                 int tipShape, float radius, float hardness,
                                 float contourNoise, float contourPhase,
                                 int dualTipShape, float dualTipScale, float dualTipStrength,
-                                int bitmapTipOn, texture2d<float> bitmapTip) {
+                                int bitmapTipOn, texture2d<float> bitmapTip,
+                                float2 canvasPos, float dualGrain, float dualGrainScale,
+                                texture2d<float> paper) {
     float dist = dabDistance(local, frame, useFrame, tipShape, radius);
     if (contourNoise > 0.0f) {
         float theta = (abs(local.x) < 1e-6f && abs(local.y) < 1e-6f) ? 0.0f : atan2(local.y, local.x);
@@ -163,6 +165,10 @@ static float computeDabCoverage(float2 local, float3 frame, int useFrame, int is
         int dualUseFrame = (isElliptical != 0 || dualTipShape != 0) ? 1 : 0;
         float dualDist = dabDistance(local, frame, dualUseFrame, dualTipShape, dualRadius);
         float dualCov = dabCoverage(dualDist, dualRadius, hardness);
+        if (dualGrain > 0.0f) {
+            float grain = paper.sample(kPaperSampler, canvasPos / (256.0f * dualGrainScale), level(0.0f)).r;
+            dualCov *= (1.0f - dualGrain) + dualGrain * grain;
+        }
         cov *= (1.0f - dualTipStrength) + dualTipStrength * dualCov;
     }
     return cov;
@@ -228,7 +234,8 @@ static float stampWetCov(DabVarying in, constant EsqStampUniforms& u,
                                    in.tipShape, in.radius, u.hardness,
                                    u.contourNoise, in.contourPhase,
                                    u.dualTipShape, u.dualTipScale, u.dualTipStrength,
-                                   u.bitmapTipOn, bitmapTip);
+                                   u.bitmapTipOn, bitmapTip,
+                                   in.canvasPos, u.dualGrain, u.dualGrainScale, paper);
     if (cov <= 0.0f) {
         return 0.0f;
     }
@@ -449,6 +456,7 @@ kernel void esq_stamp_clone(texture2d<float, access::read> dstCopy [[texture(0)]
                             texture2d<float, access::read> sel [[texture(2)]],
                             texture2d<float, access::write> active [[texture(3)]],
                             texture2d<float> bitmapTip [[texture(4)]],
+                            texture2d<float> paper [[texture(5)]],
                             constant EsqCloneUniforms& u [[buffer(0)]],
                             uint2 gid [[thread_position_in_grid]]) {
     if (int(gid.x) >= u.size.x || int(gid.y) >= u.size.y) {
@@ -461,7 +469,8 @@ kernel void esq_stamp_clone(texture2d<float, access::read> dstCopy [[texture(0)]
                                    u.tipShape, u.radius, u.hardness,
                                    u.contourNoise, contourPhase,
                                    u.dualTipShape, u.dualTipScale, u.dualTipStrength,
-                                   u.bitmapTipOn, bitmapTip);
+                                   u.bitmapTipOn, bitmapTip,
+                                   float2(p) + 0.5f, u.dualGrain, u.dualGrainScale, paper);
     if (cov <= 0.0f) {
         return;
     }
@@ -951,7 +960,8 @@ fragment float4 esq_present_dabs_fs(DabVarying in [[stage_in]],
                                    in.tipShape, in.radius, u.hardness,
                                    u.contourNoise, phase,
                                    u.dualTipShape, u.dualTipScale, u.dualTipStrength,
-                                   u.bitmapTipOn, bitmapTip);
+                                   u.bitmapTipOn, bitmapTip,
+                                   in.canvasPos, u.dualGrain, u.dualGrainScale, paper);
     if (cov <= 0.0f) {
         discard_fragment();
     }

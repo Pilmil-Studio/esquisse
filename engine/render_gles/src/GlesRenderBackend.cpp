@@ -385,6 +385,7 @@ private:
     // Emplacements d'uniformes de la dynamique étendue (programmes compilés avec ESQ_EXTENDED seulement).
     struct DynamicsLocs {
         GLint seed16 = -1, contourNoise = -1, hasTip = -1, tipTex = -1, tipMip = -1, dualShape = -1, dualScale = -1, dualStrength = -1;
+        GLint dualGrain = -1, dualGrainScale = -1;
     };
     struct CloneLocs {
         GLint tex = -1, offset = -1, wrap = -1;
@@ -550,6 +551,8 @@ private:
     std::int32_t dualTipShape_ = -1;
     float dualTipScale_ = 1.0f;
     float dualTipStrength_ = 0.0f;
+    float dualGrain_ = 0.0f;
+    float dualGrainScale_ = 1.0f;
     std::uint32_t strokeSeed16_ = 0;
     std::uint32_t strokeDabCounter_ = 0;
     bool extendedFailed_ = false;       // variante refusée par le pilote : trait sans dynamique étendue
@@ -864,6 +867,8 @@ GlesRenderBackendImpl::DynamicsLocs GlesRenderBackendImpl::dynamicsLocs(GLuint p
     l.dualShape = glGetUniformLocation(prog, "uDualShape");
     l.dualScale = glGetUniformLocation(prog, "uDualScale");
     l.dualStrength = glGetUniformLocation(prog, "uDualStrength");
+    l.dualGrain = glGetUniformLocation(prog, "uDualGrain");
+    l.dualGrainScale = glGetUniformLocation(prog, "uDualGrainScale");
     return l;
 }
 
@@ -1733,10 +1738,13 @@ void GlesRenderBackendImpl::beginStroke(const StrokeStyle& style) {
 }
 
 void GlesRenderBackendImpl::setExtendedBrushDynamics(const BrushParams& params, std::uint64_t seed) {
-    jitterAmp_[0] = std::clamp(params.hueJitter, 0.0f, 1.0f);
-    jitterAmp_[1] = std::clamp(params.satJitter, 0.0f, 1.0f);
-    jitterAmp_[2] = std::clamp(params.lightJitter, 0.0f, 1.0f);
-    colourJitter_ = params.hueJitter > 0.0f || params.satJitter > 0.0f || params.lightJitter > 0.0f;
+    const BrushParams amp = colourAmplitudes(params);
+    jitterAmp_[0] = std::clamp(amp.hueJitter, 0.0f, 1.0f);
+    jitterAmp_[1] = std::clamp(amp.satJitter, 0.0f, 1.0f);
+    jitterAmp_[2] = std::clamp(amp.lightJitter, 0.0f, 1.0f);
+    colourJitter_ = jitterAmp_[0] > 0.0f || jitterAmp_[1] > 0.0f || jitterAmp_[2] > 0.0f;
+    dualGrain_ = std::clamp(params.dualGrain, 0.0f, 1.0f);
+    dualGrainScale_ = std::clamp(params.dualGrainScale, 0.25f, 8.0f);
     if (!colourJitter_ && ready_) {
         freeWetColour();
     }
@@ -1862,6 +1870,8 @@ void GlesRenderBackendImpl::applyDynamics(const DynamicsLocs& locs, int tipUnit)
     glUniform1f(locs.dualScale, dualTipScale_);
     glUniform1f(locs.dualStrength, dualTipStrength_);
     glUniform1i(locs.tipMip, tipMipmaps_ ? 1 : 0);
+    glUniform1f(locs.dualGrain, dualGrain_);
+    glUniform1f(locs.dualGrainScale, dualGrainScale_);
 }
 
 void GlesRenderBackendImpl::setCloneSource(float srcX, float srcY, int, bool aligned) {

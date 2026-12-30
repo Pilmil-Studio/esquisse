@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="brush_colour_source">Колір залежить від</string>
+    <string name="brush_colour_per_stroke">Кожного штриха</string>
+    <string name="brush_colour_pressure">Натиску</string>
+    <string name="brush_colour_tilt">Нахилу</string>
+    <string name="brush_colour_speed">Швидкості</string>
+    <string name="brush_colour_hue">Зсув відтінку</string>
+    <string name="brush_colour_sat">Зсув насиченості</string>
+    <string name="brush_colour_light">Зсув яскравості</string>
+    <string name="brush_dual_grain">Зерно другого наконечника</string>
+    <string name="brush_dual_grain_scale">Розмір зерна</string>
+</resources>

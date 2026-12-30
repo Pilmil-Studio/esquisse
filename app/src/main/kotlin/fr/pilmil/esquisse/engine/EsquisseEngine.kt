@@ -668,9 +668,27 @@ class EsquisseEngine(
         private set
     private var selectedLayer = -1
 
-    /** [mode] : code d'un [LiquifyMode]. */
-    fun liquifyStroke(mode: Int, radiusPx: Float, strength: Float, xy: FloatArray, nPoints: Int): Int =
-        callInt { nativeLiquifyStroke(it, mode, radiusPx, strength, xy, nPoints) }
+    /** [mode] : code d'un [LiquifyMode] ; [pressure] : une valeur par point, `null` = 1 partout. */
+    fun liquifyStroke(
+        mode: Int,
+        radiusPx: Float,
+        strength: Float,
+        xy: FloatArray,
+        nPoints: Int,
+        pressure: FloatArray? = null,
+    ): Int = callInt { nativeLiquifyStroke(it, mode, radiusPx, strength, xy, pressure, nPoints) }
+
+    /** Aperçu du geste en cours, sans écriture ni historique ; [xy] tient tout le geste depuis son début. */
+    fun liquifyPreview(
+        mode: Int,
+        radiusPx: Float,
+        strength: Float,
+        xy: FloatArray,
+        nPoints: Int,
+        pressure: FloatArray?,
+    ): Int = callInt { nativeLiquifyPreview(it, mode, radiusPx, strength, xy, pressure, nPoints) }
+
+    fun liquifyPreviewCancel(): Int = callInt { nativeLiquifyPreviewCancel(it) }
 
     fun transformCommit(): Int = callInt { nativeTransformCommit(it) }
     fun transformCancel(): Int = callInt { nativeTransformCancel(it) }
@@ -1714,8 +1732,19 @@ class EsquisseEngine(
         radiusPx: Float,
         strength: Float,
         xy: FloatArray,
+        pressure: FloatArray?,
         nPoints: Int,
     ): Int
+    private external fun nativeLiquifyPreview(
+        handle: Long,
+        mode: Int,
+        radiusPx: Float,
+        strength: Float,
+        xy: FloatArray,
+        pressure: FloatArray?,
+        nPoints: Int,
+    ): Int
+    private external fun nativeLiquifyPreviewCancel(handle: Long): Int
     private external fun nativeTransformCommit(handle: Long): Int
     private external fun nativeTransformCancel(handle: Long): Int
     private external fun nativeTransformActive(handle: Long): Int
