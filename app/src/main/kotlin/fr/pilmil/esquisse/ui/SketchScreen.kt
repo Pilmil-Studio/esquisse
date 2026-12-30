@@ -2422,45 +2422,44 @@ private fun SketchScreenContent(
                 )
                 val panels = comicBoard.panels(controller.canvasWidthPx, controller.canvasHeightPx, dpi)
                 val bleedPx = comicBoard.bleedPx(dpi)
-                androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
-                    val vt = currentViewTransform
-                    val cx = size.width * 0.5f + vt.panX
-                    val cy = size.height * 0.5f + vt.panY
-                    val halfW = controller.canvasWidthPx * 0.5f
-                    val halfH = controller.canvasHeightPx * 0.5f
-                    fun toScreen(px: Float, py: Float): androidx.compose.ui.geometry.Offset {
-                        val dx = (px - halfW) * vt.zoom
-                        val dy = (py - halfH) * vt.zoom
-                        val rad = vt.rotationRad.toDouble()
-                        val cos = kotlin.math.cos(rad).toFloat()
-                        val sin = kotlin.math.sin(rad).toFloat()
-                        return androidx.compose.ui.geometry.Offset(
-                            cx + dx * cos - dy * sin,
-                            cy + dx * sin + dy * cos,
-                        )
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val transform = currentViewTransform
+                    val mirror = currentDisplayMirror.value
+                    val accent = EsquisseColors.StudioAccent
+
+                    fun toScreen(x: Float, y: Float): Offset {
+                        val point = transform.canvasToScreen(x, y)
+                        return Offset(if (mirror) size.width - point.x else point.x, point.y)
                     }
+
+                    fun drawGuide(left: Float, top: Float, right: Float, bottom: Float, alpha: Float) {
+                        val corners = listOf(
+                            toScreen(left, top),
+                            toScreen(right, top),
+                            toScreen(right, bottom),
+                            toScreen(left, bottom),
+                        )
+                        corners.forEachIndexed { index, corner ->
+                            drawLine(
+                                color = accent.copy(alpha = alpha),
+                                start = corner,
+                                end = corners[(index + 1) % corners.size],
+                                strokeWidth = 1.dp.toPx(),
+                            )
+                        }
+                    }
+
                     if (bleedPx > 0f) {
-                        val tl = toScreen(bleedPx, bleedPx)
-                        val br = toScreen(
+                        drawGuide(
+                            bleedPx,
+                            bleedPx,
                             controller.canvasWidthPx - bleedPx,
                             controller.canvasHeightPx - bleedPx,
-                        )
-                        drawRect(
-                            color = Color(0x88E53935),
-                            topLeft = tl,
-                            size = androidx.compose.ui.geometry.Size(br.x - tl.x, br.y - tl.y),
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5f),
+                            alpha = 0.55f,
                         )
                     }
                     panels.forEach { panel ->
-                        val tl = toScreen(panel.leftPx, panel.topPx)
-                        val br = toScreen(panel.rightPx, panel.bottomPx)
-                        drawRect(
-                            color = Color(0xAA1976D2),
-                            topLeft = tl,
-                            size = androidx.compose.ui.geometry.Size(br.x - tl.x, br.y - tl.y),
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f),
-                        )
+                        drawGuide(panel.leftPx, panel.topPx, panel.rightPx, panel.bottomPx, alpha = 0.9f)
                     }
                 }
             }
