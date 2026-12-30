@@ -11,6 +11,7 @@
 #include <chrono>
 #include <vector>
 
+#include "brush/BrushPreview.hpp"
 #include "core/Engine.hpp"
 #include "input/Calibration.hpp"
 #include "selection/GuidedFlats.hpp"
@@ -792,6 +793,66 @@ int es_stroke_begin_dynamics(es_engine* e, int brush, float base_radius, uint32_
 
 int es_brush_tip_register(es_engine* e, int tip_id, const uint8_t* alpha, int w, int h) {
     return guardCall(e, [=](esquisse::Engine& eng) { return eng.registerBrushTip(tip_id, alpha, w, h); });
+}
+
+int es_brush_render_preview(es_engine* e, int brush, float base_radius, uint32_t color_argb, float opacity,
+                            const es_brush_overrides* overrides, const es_brush_dynamics* dynamics,
+                            int out_w, int out_h, uint8_t* out_rgba) {
+    if (out_rgba == nullptr || out_w < 16 || out_w > 1024 || out_h < 8 || out_h > 512) {
+        return ES_ERR_ARGUMENT;
+    }
+    if (brush < 0 || brush > static_cast<int>(esquisse::BrushPreset::Clone)) {
+        return ES_ERR_ARGUMENT;
+    }
+    const auto preset = static_cast<esquisse::BrushPreset>(brush);
+    const bool hasDyn = (dynamics != nullptr && dynamics->struct_size >= sizeof(es_brush_dynamics));
+    const auto params = esquisse::effectivePreviewBrushParams(
+        preset,
+        base_radius,
+        out_h,
+        overrides ? &overrides->grain_strength : nullptr,
+        overrides ? &overrides->hardness : nullptr,
+        overrides ? &overrides->speed_sensitivity : nullptr,
+        overrides ? &overrides->start_style : nullptr,
+        overrides ? &overrides->end_style : nullptr,
+        overrides ? &overrides->scatter : nullptr,
+        overrides ? &overrides->tilt_response : nullptr,
+        overrides ? &overrides->fixed_aspect : nullptr,
+        overrides ? &overrides->tip_shape : nullptr,
+        overrides ? &overrides->wetness : nullptr,
+        hasDyn ? &dynamics->spacing_ratio : nullptr,
+        hasDyn ? &dynamics->angle_jitter : nullptr,
+        hasDyn ? &dynamics->dwell_boost : nullptr,
+        hasDyn ? &dynamics->grain_anchor : nullptr,
+        hasDyn ? &dynamics->hue_jitter : nullptr,
+        hasDyn ? &dynamics->sat_jitter : nullptr,
+        hasDyn ? &dynamics->light_jitter : nullptr,
+        hasDyn ? &dynamics->opacity_jitter : nullptr,
+        hasDyn ? &dynamics->contour_noise : nullptr,
+        hasDyn ? &dynamics->dual_tip_shape : nullptr,
+        hasDyn ? &dynamics->dual_tip_scale : nullptr,
+        hasDyn ? &dynamics->dual_tip_strength : nullptr,
+        hasDyn ? &dynamics->pressure_gamma : nullptr,
+        hasDyn ? &dynamics->bitmap_tip_id : nullptr);
+
+    esquisse::BrushPreviewRequest req;
+    req.preset = preset;
+    req.params = params;
+    req.opacity = opacity;
+    req.colorArgb = color_argb;
+    req.outWidth = out_w;
+    req.outHeight = out_h;
+    req.baseRadiusPx = base_radius;
+
+    if (e != nullptr && e->impl != nullptr && params.bitmapTipId >= 0) {
+        const std::uint8_t* tipAlpha = nullptr;
+        int tipW = 0;
+        int tipH = 0;
+        if (e->impl->findBrushTip(params.bitmapTipId, tipAlpha, tipW, tipH)) {
+            req.bitmapTip = {tipAlpha, tipW, tipH};
+        }
+    }
+    return esquisse::renderBrushPreview(req, out_rgba) ? ES_OK : ES_ERR_STATE;
 }
 
 int es_adjust_preview(es_engine* e, const es_adjust_v2* a) {

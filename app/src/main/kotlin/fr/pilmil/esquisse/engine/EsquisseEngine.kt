@@ -1216,6 +1216,32 @@ class EsquisseEngine(
     fun brushTipRegister(tipId: Int, alpha: ByteArray, w: Int, h: Int): Int =
         callInt { nativeBrushTipRegister(it, tipId, alpha, w, h) }
 
+    /**
+     * Rend un aperçu de trait suréchantillonné (2×) en RGBA prémultiplié via le moteur CPU **avec** accès aux
+     * pointes bitmap enregistrées sur cette session. Doit être appelé sur le thread du moteur.
+     */
+    fun renderBrushPreview(
+        brush: Int,
+        baseRadius: Float,
+        colorArgb: Int,
+        opacity: Float,
+        overrides: BrushOverrides?,
+        dynamics: BrushDynamics?,
+        outW: Int,
+        outH: Int,
+        outRgba: ByteArray,
+    ): Int = callInt { h ->
+        val of = overrides?.let {
+            floatArrayOf(it.grainStrength, it.hardness, it.speedSensitivity, it.scatter, it.tiltResponse, it.fixedAspect)
+        }
+        val oi = overrides?.let { intArrayOf(it.startStyle, it.endStyle, it.tipShape) }
+        nativeRenderBrushPreview(
+            h, brush, baseRadius, colorArgb, opacity,
+            of, oi, dynamics?.floats(), dynamics?.ints(),
+            outW, outH, outRgba,
+        )
+    }
+
     fun setPerspectiveGuides(vpCount: Int, vpXy: FloatArray, snap: Boolean): Int =
         callInt { nativeSetPerspectiveGuides(it, vpCount, vpXy, if (snap) 1 else 0) }
 
@@ -1893,6 +1919,55 @@ class EsquisseEngine(
         const val RECEIPT_STATUS_UNSUPPORTED_ALGORITHM = 4
         const val RECEIPT_STATUS_DIGEST_MISMATCH = 5
         const val RECEIPT_STATUS_REFUSED = 6
+
+        /**
+         * Rend un aperçu de trait suréchantillonné (2×) hors du thread GL, sans verrou ni instance ouverte
+         * (n'affecte jamais la latence du tracé). Ne lit pas les pointes bitmap de session.
+         */
+        fun renderBrushPreviewStateless(
+            brush: Int,
+            baseRadius: Float,
+            colorArgb: Int,
+            opacity: Float,
+            overrides: BrushOverrides?,
+            dynamics: BrushDynamics?,
+            outW: Int,
+            outH: Int,
+            outRgba: ByteArray,
+        ): Int {
+            val of = overrides?.let {
+                floatArrayOf(
+                    it.grainStrength,
+                    it.hardness,
+                    it.speedSensitivity,
+                    it.scatter,
+                    it.tiltResponse,
+                    it.fixedAspect,
+                )
+            }
+            val oi = overrides?.let { intArrayOf(it.startStyle, it.endStyle, it.tipShape) }
+            return nativeRenderBrushPreview(
+                0L, brush, baseRadius, colorArgb, opacity,
+                of, oi, dynamics?.floats(), dynamics?.ints(),
+                outW, outH, outRgba,
+            )
+        }
+
+        @JvmStatic
+        private external fun nativeRenderBrushPreview(
+            handle: Long,
+            brush: Int,
+            baseRadius: Float,
+            colorArgb: Int,
+            opacity: Float,
+            overrideFloats: FloatArray?,
+            overrideInts: IntArray?,
+            dynFloats: FloatArray?,
+            dynInts: IntArray?,
+            outW: Int,
+            outH: Int,
+            outRgba: ByteArray,
+        ): Int
 
         init {
             System.loadLibrary("esquisse")

@@ -394,8 +394,8 @@ fun BrushPopover(
                                 onClick = { onSelectCustomBrush(custom) },
                                 onLongClick = { menuOpen = true },
                                 modifier = Modifier.weight(1f),
-                            ) {
-                                drawEffectiveBrushPreview(base, custom.adjustment, strokeColor)
+                            ) { previewModifier ->
+                                BrushStrokePreview(base, custom.adjustment, strokeColor, previewModifier)
                             }
                             IconButton(onClick = { menuOpen = true }) {
                                 Icon(
@@ -511,8 +511,8 @@ fun BrushPopover(
                     isSelected = isSelected,
                     onClick = { onSelectBrush(brush.id) },
                     onEdit = { onEditPreset(brush) },
-                ) {
-                    drawEffectiveBrushPreview(brush, adjustment, strokeColor)
+                ) { previewModifier ->
+                    BrushStrokePreview(brush, adjustment, strokeColor, previewModifier)
                 }
             }
             if (!byFamily) {
@@ -604,8 +604,8 @@ private fun ExtendedBrushRow(
         badge = stringResource(R.string.brush_badge_atelier),
         onClick = { onSelect(preset) },
         onEdit = { onEdit(preset) },
-    ) {
-        drawEffectiveBrushPreview(desc, preset.adjustment, strokeColor)
+    ) { previewModifier ->
+        BrushStrokePreview(desc, preset.adjustment, strokeColor, previewModifier)
     }
 }
 
@@ -654,7 +654,7 @@ private fun BrushRowItem(
     onEdit: (() -> Unit)? = null,
     badge: String? = null,
     modifier: Modifier = Modifier,
-    previewContent: DrawScope.() -> Unit,
+    previewContent: @Composable (Modifier) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val rowShape = RoundedCornerShape(4.dp)
@@ -689,12 +689,7 @@ private fun BrushRowItem(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Canvas(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(28.dp),
-                    onDraw = previewContent,
-                )
+                previewContent(Modifier.weight(1f).height(34.dp))
                 if (onEdit != null) {
                     BrushEditButton(name = name, onEdit = onEdit)
                 }
@@ -709,12 +704,7 @@ private fun BrushRowItem(
                 BrushRowLabel(name = name, isSelected = isSelected, badge = badge)
             }
             Spacer(modifier = Modifier.width(8.dp))
-            Canvas(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(28.dp),
-                onDraw = previewContent,
-            )
+            previewContent(Modifier.weight(1f).height(34.dp))
             if (onEdit != null) {
                 BrushEditButton(name = name, onEdit = onEdit)
             }
@@ -774,26 +764,43 @@ internal fun DrawScope.drawEffectiveBrushPreview(
 
     val w = size.width
     val h = size.height
-    val midY = h * 0.5f
-    val amp = h * 0.28f
-    fun waveY(t: Float): Float = midY - sin(t * 2f * PI).toFloat() * amp
+    val p0x = w * 0.06f
+    val p0y = h * 0.62f
+    val p1x = w * 0.30f
+    val p1y = h * -0.14f
+    val p2x = w * 0.70f
+    val p2y = h * 1.18f
+    val p3x = w * 0.94f
+    val p3y = h * 0.38f
+    fun bezier(t: Float): Offset {
+        val u = 1f - t
+        val u2 = u * u
+        val t2 = t * t
+        val w0 = u2 * u
+        val w1 = 3f * u2 * t
+        val w2 = 3f * u * t2
+        val w3 = t2 * t
+        return Offset(
+            w0 * p0x + w1 * p1x + w2 * p2x + w3 * p3x,
+            w0 * p0y + w1 * p1y + w2 * p2y + w3 * p3y,
+        )
+    }
 
     if (base.id == EsquisseConstants.BRUSH_SMUDGE) {
-        val steps = 24
+        val steps = (w / 2.5f).toInt().coerceIn(48, 140)
         for (i in 0..steps) {
             val t = i / steps.toFloat()
-            val cx = w * 0.08f + w * 0.84f * t
-            val cy = waveY(t)
-            val fade = (1f - t * 0.78f).coerceIn(0.1f, 1f)
-            val r = 6.5.dp.toPx() * (1f - 0.25f * t)
+            val pos = bezier(t)
+            val fade = (1f - t * 0.82f).coerceIn(0.08f, 1f)
+            val r = (h * 0.23f) * (1f - 0.25f * t)
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(color.copy(alpha = 0.42f * fade), Color.Transparent),
-                    center = Offset(cx, cy),
+                    colors = listOf(color.copy(alpha = 0.24f * fade), Color.Transparent),
+                    center = pos,
                     radius = r,
                 ),
                 radius = r,
-                center = Offset(cx, cy),
+                center = pos,
             )
         }
         return
@@ -801,34 +808,35 @@ internal fun DrawScope.drawEffectiveBrushPreview(
 
     if (base.id == EsquisseConstants.BRUSH_WATERCOLOR && adjustment.tipShape == null) {
         val path = Path().apply {
-            moveTo(w * 0.06f, waveY(0f))
-            for (i in 1..24) {
-                val t = i / 24f
-                lineTo(w * 0.06f + w * 0.88f * t, waveY(t))
-            }
+            moveTo(p0x, p0y)
+            cubicTo(p1x, p1y, p2x, p2y, p3x, p3y)
         }
         drawPath(
             path = path,
-            color = color.copy(alpha = 0.28f),
-            style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+            color = color.copy(alpha = 0.24f),
+            style = Stroke(width = (h * 0.34f).coerceAtLeast(4f), cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
         drawPath(
             path = path,
-            color = color.copy(alpha = 0.42f),
-            style = Stroke(width = 5.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+            color = color.copy(alpha = 0.38f),
+            style = Stroke(width = (h * 0.20f).coerceAtLeast(2f), cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
         return
     }
 
-    val steps = if (scatter > 0.2f) 26 else 36
     val maxR = when (base.id) {
-        EsquisseConstants.BRUSH_AIRBRUSH -> 8.5.dp.toPx()
-        EsquisseConstants.BRUSH_SOFT -> 7.5.dp.toPx()
-        EsquisseConstants.BRUSH_CHARCOAL -> 5.0.dp.toPx()
-        EsquisseConstants.BRUSH_GOUACHE -> 4.6.dp.toPx()
-        EsquisseConstants.BRUSH_MECHANICAL_PENCIL -> 1.5.dp.toPx()
-        else -> 3.4.dp.toPx()
-    }
+        EsquisseConstants.BRUSH_AIRBRUSH -> h * 0.26f
+        EsquisseConstants.BRUSH_SOFT -> h * 0.24f
+        EsquisseConstants.BRUSH_CHARCOAL -> h * 0.19f
+        EsquisseConstants.BRUSH_GOUACHE -> h * 0.18f
+        EsquisseConstants.BRUSH_MECHANICAL_PENCIL -> h * 0.08f
+        else -> h * 0.14f
+    }.coerceAtLeast(1.0.dp.toPx())
+
+    // Espacement adaptatif proportionnel au rayon pour éliminer l'effet de perles.
+    val stepPx = (maxR * 0.22f).coerceIn(1.0f, 2.2f)
+    val approxLen = (w * 1.15f).coerceAtLeast(24f)
+    val steps = if (scatter > 0.2f) 48 else (approxLen / stepPx).toInt().coerceIn(56, 220)
 
     for (i in 0..steps) {
         val t = i / steps.toFloat()
@@ -837,15 +845,20 @@ internal fun DrawScope.drawEffectiveBrushPreview(
             BrushEdgeStyle.SOFT -> sin(t * PI).toFloat().coerceIn(0.45f, 1f)
             BrushEdgeStyle.TAPERED -> sin(t * PI).toFloat().coerceIn(0.12f, 1f)
         }
-        val jx = if (scatter > 0.05f) cos(i * 2.3f) * scatter * 2.4.dp.toPx() else 0f
-        val jy = if (scatter > 0.05f) sin(i * 3.1f) * scatter * 2.0.dp.toPx()
-        else if (grain > 0.4f) (if (i % 2 == 0) 0.6f else -0.6f) else 0f
-        val cx = w * 0.07f + w * 0.86f * t + jx
-        val cy = (waveY(t) + jy).coerceIn(2f, h - 2f)
-        val tipScale = if (dryTip) 0.85f + 0.15f * sin(i * 2.3f) else 1f
-        val r = (maxR * taper * tipScale).coerceAtLeast(1.0.dp.toPx())
-        val grainAlpha = if (grain > 0.1f && i % 3 == 0) 1f - grain * 0.55f else 1f
-        val baseAlpha = (base.defaultOpacity * grainAlpha).coerceIn(0.15f, 1f)
+        val pos = bezier(t)
+        val jx = if (scatter > 0.05f) cos(i * 2.3f) * scatter * maxR * 0.8f else 0f
+        val jy = if (scatter > 0.05f) sin(i * 3.1f) * scatter * maxR * 0.7f else 0f
+        val cx = pos.x + jx
+        val cy = (pos.y + jy).coerceIn(1.5f, h - 1.5f)
+        val tipScale = if (dryTip) 0.86f + 0.14f * sin(i * 1.9f) else 1f
+        val r = (maxR * taper * tipScale).coerceAtLeast(0.8f)
+        val grainNoise = if (grain > 0.08f) {
+            0.5f + 0.5f * sin(i * 0.9f + cos(i * 1.7f) * 1.5f)
+        } else {
+            1f
+        }
+        val grainAlpha = if (grain > 0.08f) 1f - grain * 0.35f * (1f - grainNoise) else 1f
+        val baseAlpha = (base.defaultOpacity * grainAlpha * if (steps > 60) 0.65f else 0.85f).coerceIn(0.12f, 1f)
 
         if (adjustment.tipShape == BrushTipShape.FLAT || adjustment.tipShape == BrushTipShape.SQUARE) {
             val halfHeight = (r * aspect).coerceAtLeast(0.75f)
@@ -853,7 +866,7 @@ internal fun DrawScope.drawEffectiveBrushPreview(
                 if (adjustment.tipShape == BrushTipShape.FLAT) {
                     for (stripe in -1..1) {
                         drawRect(
-                            color = color.copy(alpha = baseAlpha * 0.8f),
+                            color = color.copy(alpha = baseAlpha * 0.65f),
                             topLeft = Offset(cx - r, cy + stripe * halfHeight * 0.55f - halfHeight * 0.15f),
                             size = Size(r * 2f, halfHeight * 0.3f),
                         )
@@ -871,14 +884,14 @@ internal fun DrawScope.drawEffectiveBrushPreview(
                 drawOval(
                     color = color.copy(alpha = baseAlpha),
                     topLeft = Offset(cx - r, cy - r * aspect),
-                    size = Size(r * 2f, (r * 2f * aspect).coerceAtLeast(1.5f)),
+                    size = Size(r * 2f, (r * 2f * aspect).coerceAtLeast(1.2f)),
                 )
             }
         } else if (hardness < 0.35f) {
-            val haloR = r * (1.45f - hardness)
+            val haloR = r * (1.35f - hardness)
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(color.copy(alpha = baseAlpha * 0.50f), Color.Transparent),
+                    colors = listOf(color.copy(alpha = baseAlpha * 0.32f), Color.Transparent),
                     center = Offset(cx, cy),
                     radius = haloR,
                 ),

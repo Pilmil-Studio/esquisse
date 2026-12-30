@@ -1736,7 +1736,8 @@ private fun SketchScreenContent(
             ActivePopover.BRUSHES -> {
                 Column {
                     Spacer(modifier = Modifier.height(PilmilSpacing.sm))
-                    BrushPopover(
+                    ProvideBrushPreviewRenderer {
+                        BrushPopover(
                         selectedBrushId = activeBrush,
                         selectedCustomBrushId = activeCustomBrushId,
                         isEraserActive = isEraserSelected,
@@ -1835,6 +1836,7 @@ private fun SketchScreenContent(
                             haptic.pulseClick()
                         },
                     )
+                    }
                 }
             }
             ActivePopover.ERASER -> {
@@ -2579,23 +2581,25 @@ private fun SketchScreenContent(
                         PopoverContent(popover)
                     }
 
-                    SketchBrushEditor(
-                        brushEditorTargetState = brushEditorTargetState,
-                        activeBrushState = activeBrushState,
-                        activeCustomBrushIdState = activeCustomBrushIdState,
-                        activeExtendedBrushIdState = activeExtendedBrushIdState,
-                        isEraserSelectedState = isEraserSelectedState,
-                        activePopoverState = activePopoverState,
-                        radiusPxState = radiusPxState,
-                        opacityState = opacityState,
-                        selectedColorState = selectedColorState,
-                        customBrushesState = customBrushesState,
-                        localBrushAdjustments = localBrushAdjustments,
-                        customBrushStore = customBrushStore,
-                        msgLimitReached = msgLimitReached,
-                        showToast = { showToast(it) },
-                        callbacks = callbacks,
-                    )
+                    ProvideBrushPreviewRenderer {
+                        SketchBrushEditor(
+                            brushEditorTargetState = brushEditorTargetState,
+                            activeBrushState = activeBrushState,
+                            activeCustomBrushIdState = activeCustomBrushIdState,
+                            activeExtendedBrushIdState = activeExtendedBrushIdState,
+                            isEraserSelectedState = isEraserSelectedState,
+                            activePopoverState = activePopoverState,
+                            radiusPxState = radiusPxState,
+                            opacityState = opacityState,
+                            selectedColorState = selectedColorState,
+                            customBrushesState = customBrushesState,
+                            localBrushAdjustments = localBrushAdjustments,
+                            customBrushStore = customBrushStore,
+                            msgLimitReached = msgLimitReached,
+                            showToast = { showToast(it) },
+                            callbacks = callbacks,
+                        )
+                    }
 
                     SketchSandboxPills(
                         onboardingState = onboardingState,
