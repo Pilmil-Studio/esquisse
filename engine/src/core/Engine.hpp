@@ -463,6 +463,7 @@ private:
         std::uint64_t stepId = nextStepId();
         std::vector<UndoTileSnapshot> tiles;
         bool spilled = false;
+        bool persistedBeforeCheckpoint = false;
         std::size_t ramBytes = 0;
         LayerChange layerChange = LayerChange::None;
         LayerState layerState;
@@ -491,6 +492,8 @@ private:
         // Calques vectoriels modifiés par une opération de toile ou fusion vers le bas : état d'avant pour annulation exacte.
         std::vector<VectorLayerBackup> canvasVectorMetas;
     };
+
+    static bool isUndoEntryPersistableInState(const UndoEntry& e) noexcept;
 
     // Transformation en cours (aperçu GPU, rien n'est écrit dans le magasin avant commit).
     struct TransformSession {

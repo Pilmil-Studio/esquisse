@@ -34,6 +34,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -61,9 +62,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.atelier.WorkspaceFeature
@@ -338,21 +341,30 @@ fun BrushPopover(
     onSelectExtendedBrush: (AtelierBrushPreset) -> Unit = {},
     onEditExtendedBrush: (AtelierBrushPreset) -> Unit = {},
 ) {
+    val colors = MaterialTheme.colorScheme
     val rawColor = Color(previewColorArgb)
-    val strokeColor = if (rawColor.luminance() < 0.16f) EsquisseColors.StudioPaperDefault else rawColor
+    val strokeColor = if (rawColor.luminance() < 0.16f && colors.surface.luminance() < 0.5f) {
+        EsquisseColors.StudioPaperDefault
+    } else if (rawColor.luminance() > 0.84f && colors.surface.luminance() >= 0.5f) {
+        EsquisseColors.StationeryInk
+    } else {
+        rawColor
+    }
     val scrollState = rememberScrollState()
     val workspace = if (isAtelierMode) WorkspaceMode.ATELIER else WorkspaceMode.CARNET
     val byFamily = WorkspaceFeature.EXTENDED_BRUSHES.availableIn(workspace)
     val sections = remember(byFamily, deviceClass) { BrushCatalog.familySections(byFamily, deviceClass) }
     var familyFilter by rememberSaveable { mutableStateOf<BrushFamily?>(null) }
+    val panelShape = RoundedCornerShape(4.dp)
 
     Surface(
-        color = EsquisseColors.StudioFloatingBg,
-        shape = RoundedCornerShape(20.dp),
-        tonalElevation = 6.dp,
+        color = colors.surface,
+        shape = panelShape,
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
         modifier = modifier
-            .studioPanel(292.dp, RoundedCornerShape(20.dp))
-            .studioPanelHeight(460.dp),
+            .studioPanel(296.dp, panelShape)
+            .studioPanelHeight(480.dp),
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -442,16 +454,18 @@ fun BrushPopover(
                     .padding(horizontal = 2.dp, vertical = 2.dp),
             ) {
                 Surface(
-                    color = EsquisseColors.StudioSelectedBg,
-                    shape = RoundedCornerShape(10.dp),
+                    color = colors.primaryContainer,
+                    shape = panelShape,
+                    shadowElevation = 0.dp,
+                    tonalElevation = 0.dp,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(panelShape)
                         .clickable(role = Role.Button, onClick = onCreateCustomBrush),
                 ) {
                     Text(
                         text = stringResource(R.string.brush_new),
-                        color = EsquisseColors.StudioAccent,
+                        color = colors.onPrimaryContainer,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
@@ -460,16 +474,18 @@ fun BrushPopover(
                     )
                 }
                 Surface(
-                    color = Color(0x18FFFFFF),
-                    shape = RoundedCornerShape(10.dp),
+                    color = colors.surfaceVariant,
+                    shape = panelShape,
+                    shadowElevation = 0.dp,
+                    tonalElevation = 0.dp,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(panelShape)
                         .clickable(role = Role.Button, onClick = onImportCustomBrush),
                 ) {
                     Text(
                         text = stringResource(R.string.brush_import_batch),
-                        color = EsquisseColors.StudioPaperDefault,
+                        color = colors.onSurface,
                         fontSize = 12.sp,
                         modifier = Modifier
                             .wrapContentHeight(Alignment.CenterVertically)
@@ -479,7 +495,8 @@ fun BrushPopover(
             }
 
             HorizontalDivider(
-                color = EsquisseColors.StudioBorder,
+                thickness = 1.dp,
+                color = colors.outlineVariant,
                 modifier = Modifier.padding(vertical = 4.dp),
             )
 
@@ -499,7 +516,18 @@ fun BrushPopover(
                 }
             }
             if (!byFamily) {
-                ALL_BRUSHES.forEach { essentialRow(it) }
+                val core = remember { ALL_BRUSHES.filter { it.id in BrushCatalog.CARNET_CORE_BRUSH_IDS } }
+                val others = remember { ALL_BRUSHES.filterNot { it.id in BrushCatalog.CARNET_CORE_BRUSH_IDS } }
+                core.forEach { essentialRow(it) }
+                if (others.isNotEmpty()) {
+                    CollapsibleSection(
+                        title = stringResource(R.string.brush_section_other_essentials),
+                        summary = stringResource(R.string.brush_count_fmt, others.size),
+                        stateKey = "carnet-other-brushes",
+                    ) {
+                        others.forEach { essentialRow(it) }
+                    }
+                }
             } else {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -524,13 +552,13 @@ fun BrushPopover(
                 if (!BrushCatalog.isExtendedCatalogEnabled(byFamily, deviceClass)) {
                     Text(
                         stringResource(R.string.brush_extended_unavailable),
-                        color = EsquisseColors.StudioMutedLight,
+                        color = colors.onSurfaceVariant,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 8.dp),
                     )
                 }
                 sections.filter { familyFilter == null || it.family == familyFilter }.forEach { section ->
-                    BrushListHeading(stringResource(section.family.labelRes), EsquisseColors.StudioAccent)
+                    BrushListHeading(stringResource(section.family.labelRes), colors.primary)
                     section.essentials.forEach { essentialRow(it) }
                     section.extended.forEach { preset ->
                         ExtendedBrushRow(
@@ -541,6 +569,7 @@ fun BrushPopover(
                             onEdit = onEditExtendedBrush,
                         )
                     }
+                    HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant)
                 }
             }
         }
@@ -548,13 +577,15 @@ fun BrushPopover(
 }
 
 @Composable
-private fun BrushListHeading(text: String, color: Color = EsquisseColors.StudioMutedLight) {
+private fun BrushListHeading(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
     Text(
-        text = text,
+        text = text.uppercase(),
         color = color,
-        fontSize = 12.sp,
+        fontFamily = FontFamily.Monospace,
+        fontSize = 11.sp,
+        letterSpacing = 0.08.em,
         fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp).semantics { heading() },
+        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp).semantics { heading() },
     )
 }
 
@@ -584,22 +615,26 @@ private fun FamilyFilterChip(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(4.dp)
     Surface(
-        color = if (selected) EsquisseColors.StudioSelectedBg else Color(0x14FFFFFF),
-        shape = RoundedCornerShape(10.dp),
+        color = if (selected) colors.primaryContainer else colors.surfaceVariant,
+        shape = shape,
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
         modifier = Modifier
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(shape)
             .border(
                 width = if (selected) 1.dp else 0.dp,
-                color = if (selected) EsquisseColors.StudioAccent else Color.Transparent,
-                shape = RoundedCornerShape(10.dp),
+                color = if (selected) colors.primary else Color.Transparent,
+                shape = shape,
             )
             .selectable(selected, role = Role.Tab, onClick = onClick),
     ) {
         Text(
             text = label,
-            color = if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
+            color = if (selected) colors.onPrimaryContainer else colors.onSurface,
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
@@ -621,16 +656,18 @@ private fun BrushRowItem(
     modifier: Modifier = Modifier,
     previewContent: DrawScope.() -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val rowShape = RoundedCornerShape(4.dp)
     val rowModifier = modifier
         .fillMaxWidth()
         .heightIn(min = 48.dp)
         .semantics { selected = isSelected }
-        .clip(RoundedCornerShape(14.dp))
-        .background(if (isSelected) Color(0x28FFD580) else Color.Transparent)
+        .clip(rowShape)
+        .background(if (isSelected) colors.primaryContainer else Color.Transparent)
         .border(
-            width = if (isSelected) 1.5.dp else 0.dp,
-            color = if (isSelected) EsquisseColors.StudioAccent else Color.Transparent,
-            shape = RoundedCornerShape(14.dp),
+            width = if (isSelected) 1.dp else 0.dp,
+            color = if (isSelected) colors.primary else Color.Transparent,
+            shape = rowShape,
         )
         .combinedClickable(
             role = Role.Button,
@@ -691,9 +728,10 @@ private fun BrushRowLabel(
     isSelected: Boolean,
     badge: String?,
 ) {
+    val colors = MaterialTheme.colorScheme
     Text(
         text = name,
-        color = if (isSelected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
+        color = if (isSelected) colors.onPrimaryContainer else colors.onSurface,
         fontSize = 13.sp,
         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
         maxLines = 2,
@@ -701,9 +739,11 @@ private fun BrushRowLabel(
     )
     if (badge != null) {
         Text(
-            text = badge,
-            color = EsquisseColors.StudioAccent,
+            text = badge.uppercase(),
+            color = if (isSelected) colors.onPrimaryContainer else colors.primary,
+            fontFamily = FontFamily.Monospace,
             fontSize = 11.sp,
+            letterSpacing = 0.08.em,
         )
     }
 }
@@ -714,7 +754,7 @@ private fun BrushEditButton(name: String, onEdit: () -> Unit) {
         Icon(
             Icons.Default.Tune,
             contentDescription = stringResource(R.string.brush_edit_named, name),
-            tint = EsquisseColors.StudioMutedLight,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp),
         )
     }

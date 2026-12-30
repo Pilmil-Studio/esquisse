@@ -912,6 +912,7 @@ private fun SketchScreenContent(
         haptic.snap()
         showToast(if (selection.shape == SelectionShape.RECT) msgSelSquare else msgSelCircle)
     }
+    selection.onAutoActionCommitted = { haptic.pulseClick() }
     // Lecture pour que l'écran se recompose quand la sélection change (conseil affiché tant qu'il n'y en a pas).
     val selectionVersion = selection.modelVersion
     controller.onOpenSheet = { sheet ->
@@ -1478,6 +1479,13 @@ private fun SketchScreenContent(
                 workspaceMode = WorkspaceMode.ATELIER
                 selection.enterLasso(SelectionAutoAction.FILL)
             }
+            QuickMenuAction.LASSO_ERASE -> {
+                activePopover = ActivePopover.NONE
+                fillActive = false
+                historyOpen = false
+                workspaceMode = WorkspaceMode.ATELIER
+                selection.enterLasso(SelectionAutoAction.ERASE)
+            }
         }
     }
     canvasView.quickGesturesLeftHanded = preferences.handedness == Handedness.LEFT_HANDED
@@ -1517,6 +1525,14 @@ private fun SketchScreenContent(
                     selection.active && selection.shape == SelectionShape.LASSO && selection.autoAction == SelectionAutoAction.FILL,
                 ) {
                     closeTools { runQuickAction(QuickMenuAction.LASSO_FILL) }
+                },
+                ToolEntry(
+                    WorkspaceTool.LASSO_ERASE,
+                    Icons.Default.AutoFixNormal,
+                    R.string.ux_lasso_erase_tool,
+                    selection.active && selection.shape == SelectionShape.LASSO && selection.autoAction == SelectionAutoAction.ERASE,
+                ) {
+                    closeTools { runQuickAction(QuickMenuAction.LASSO_ERASE) }
                 },
                 ToolEntry(WorkspaceTool.FILL, Icons.Default.FormatColorFill, R.string.actions_fill, fillActive) {
                     closeTools {
@@ -2263,6 +2279,7 @@ private fun SketchScreenContent(
                 selection.enterLasso(SelectionAutoAction.SELECT)
             }
             ShortcutAction.TOOL_LASSO_FILL -> runQuickAction(QuickMenuAction.LASSO_FILL)
+            ShortcutAction.TOOL_LASSO_ERASE -> runQuickAction(QuickMenuAction.LASSO_ERASE)
             ShortcutAction.TOOL_TEXT -> atelierActions.onOpenTextTool()
             ShortcutAction.BRUSH_SMALLER -> {
                 radiusPx = KeyboardShortcuts.stepBrushSize(

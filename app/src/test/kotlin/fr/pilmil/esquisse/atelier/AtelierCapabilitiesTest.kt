@@ -2,13 +2,15 @@ package fr.pilmil.esquisse.atelier
 
 import fr.pilmil.esquisse.engine.DeviceClass
 import fr.pilmil.esquisse.engine.MemoryBudgetResult
+import fr.pilmil.esquisse.engine.RamTier
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AtelierCapabilitiesTest {
-    private fun budget(w: Int, h: Int) = MemoryBudgetResult(200L shl 20, 100L shl 20, w, h)
+    private fun budget(w: Int, h: Int, tier: RamTier = RamTier.RAM_2G) =
+        MemoryBudgetResult(tier.maxBudgetBytes, 100L shl 20, w, h, tier)
 
     @Test
     fun modestDeviceHasNoHighDefPresetEvenWithLargeBudget() {
@@ -16,6 +18,7 @@ class AtelierCapabilitiesTest {
         assertTrue(caps.isModestDevice)
         assertTrue(caps.highDefPresets.isEmpty())
         assertEquals(AtelierCapabilities.ADVISED_LAYERS_MODEST, caps.advisedLayerCount)
+        assertEquals(8, caps.cacheBudgetMib)
     }
 
     @Test
@@ -25,9 +28,18 @@ class AtelierCapabilitiesTest {
 
     @Test
     fun largeBudgetOffersBothPresetsOnCapableDevice() {
-        val caps = AtelierCapabilities.of(DeviceClass.POWERFUL, budget(4096, 4096))
+        val caps = AtelierCapabilities.of(DeviceClass.POWERFUL, budget(4096, 4096, RamTier.RAM_6_8G))
         assertFalse(caps.isModestDevice)
         assertEquals(listOf(HighDefPreset.A4_300DPI, HighDefPreset.SQUARE_4096), caps.highDefPresets)
+        assertEquals(AtelierCapabilities.ADVISED_LAYERS_POWERFUL, caps.advisedLayerCount)
+        assertEquals(64, caps.cacheBudgetMib)
+    }
+
+    @Test
+    fun ultraRamTierUnlocks64AdvisedLayersOnPowerfulDevice() {
+        val caps = AtelierCapabilities.of(DeviceClass.POWERFUL, budget(4096, 4096, RamTier.RAM_12G))
+        assertEquals(AtelierCapabilities.ADVISED_LAYERS_ULTRA, caps.advisedLayerCount)
+        assertEquals(64, caps.advisedLayerCount)
     }
 
     @Test

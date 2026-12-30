@@ -66,6 +66,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import fr.pilmil.esquisse.ui.VariantPreviewLoader
+import fr.pilmil.esquisse.ui.VariantSideBySideModel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -639,6 +641,146 @@ class AtelierController(
         layerOp(success = R.string.sheet_link_detached, undoable = false) { e ->
             val rc = e.detachLinkedRaster(id)
             if (rc == EsquisseConstants.ES_OK) e.docCheckpoint() else rc
+        }
+    }
+
+    private val variantPreviewLoader = VariantPreviewLoader<Bitmap>()
+
+    /**
+     * Rend l'aperçu d'une variante sans jamais ouvrir un second moteur sur le feuillet courant :
+     * - feuillet ouvert : export depuis le moteur actif (`callOnEngine` + `exportBand`) ;
+     * - autre feuillet : `HeadlessSheetBands` sérialisé sous `Mutex`.
+     */
+    suspend fun renderVariantPreview(
+        entry: FeuilletEntry,
+        maxSide: Int = VariantSideBySideModel.MAX_PREVIEW_SIDE,
+    ): Bitmap? = variantPreviewLoader.load(
+        entryId = entry.meta.id,
+        currentId = feuillet.meta.id,
+        renderCurrent = {
+            withContext(Dispatchers.Default) {
+                val (outW, outH) = VariantSideBySideModel.previewSize(
+                    view.canvasWidthPx,
+                    view.canvasHeightPx,
+                    maxSide,
+                )
+                if (outW <= 0 || outH <= 0) return@withContext null
+                val scale = outW.toFloat() / view.canvasWidthPx.toFloat()
+                val raw = ByteArray(outW * outH * 4)
+                val rc = callOnEngine { e -> e.exportBand(scale, 0, outH, raw) }
+                if (rc == null || rc < 0) return@withContext null
+                bitmapFromRawRgba(raw, outW, outH)
+            }
+        },
+        renderClosed = {
+            withContext(Dispatchers.IO) {
+                val bands = HeadlessSheetBands(entry)
+                try {
+                    val (outW, outH) = VariantSideBySideModel.previewSize(bands.width, bands.height, maxSide)
+                    if (outW <= 0 || outH <= 0) return@withContext null
+                    val scale = outW.toFloat() / bands.width.toFloat()
+                    val raw = ByteArray(outW * outH * 4)
+                    bands.readBand(scale, 0, outH, raw)
+                    bitmapFromRawRgba(raw, outW, outH)
+                } catch (_: Exception) {
+                    null
+                } catch (_: OutOfMemoryError) {
+                    null
+                } finally {
+                    bands.close()
+                }
+            }
+        },
+    )
+
+    private fun bitmapFromRawRgba(raw: ByteArray, width: Int, height: Int): Bitmap? = try {
+        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+            copyPixelsFromBuffer(ByteBuffer.wrap(raw))
+        }
+    } catch (_: OutOfMemoryError) {
+        null
+    }
+
+    /**
+     * Transfère une copie autonome d'un calque depuis une autre variante vers le feuillet ouvert,
+     * sans checkpoint forcé afin que l'opération reste immédiatement annulable et rétablissable.
+     */
+    fun transferLayerFromVariant(
+        sourceSheet: FeuilletEntry,
+        layer: LinkableLayer,
+        branchName: String,
+        onDone: (Boolean) -> Unit = {},
+    ) {
+        if (!VariantLayerTransfer.isValidSourceLayer(layer) || sourceSheet.meta.id == feuillet.meta.id) {
+            onDone(false)
+            return
+        }
+        val activeId = activeLayerId
+        val targetName = VariantLayerTransfer.formatTransferredLayerName(
+            layer = layer,
+            sourceLabel = branchName,
+            defaultLayerName = context.getString(R.string.layer_default_name, layer.rank),
+        )
+        view.runOnEngine(redraw = true) { e ->
+            applyLimits(e)
+            val index = LayerListModel.insertionAbove(e.nodes(), activeId).rootIndex
+            val newId = e.addSheetLink(sourceSheet.dir.name, layer.id, index)
+            if (newId <= 0) {
+                postMain {
+                    report(newId)
+                    onDone(false)
+                }
+                return@runOnEngine
+            }
+            val detachRc = e.detachLinkedRaster(newId)
+            if (detachRc != EsquisseConstants.ES_OK) {
+                e.undo()
+                postMain {
+                    onMessage(str(R.string.variants_transfer_failed))
+                    onDone(false)
+                }
+                return@runOnEngine
+            }
+            e.layerSetName(newId, targetName)
+            e.layerSetActive(newId)
+            postMain {
+                activeLayerId = newId
+                view.notifyHistoryExtended()
+                refreshLayers()
+                onSuccess(str(R.string.variants_transfer_done), true)
+                onDone(true)
+            }
+        }
+    }
+
+    /** Audit structurel pré-export PSD/ORA exécuté sur le thread du moteur sans rien écrire. */
+    fun prepareExchangeExportAudit(
+        format: ExportFormat,
+        onReady: (fr.pilmil.esquisse.export.ExchangeExportAuditReport) -> Unit,
+    ) {
+        if (format != ExportFormat.PSD && format != ExportFormat.ORA) {
+            onReady(fr.pilmil.esquisse.export.ExchangeExportAuditReport(format, emptyList()))
+            return
+        }
+        view.runOnEngine { e ->
+            val tree = e.nodes()
+            val adjustIds = mutableSetOf<Int>()
+            val textIds = mutableSetOf<Int>()
+            val linkedIds = mutableSetOf<Int>()
+            for (node in tree) {
+                if (node.isGroup) continue
+                if (e.adjustLayerGet(node.id) != null) adjustIds.add(node.id)
+                else if (e.textLayerGet(node.id) != null) textIds.add(node.id)
+                if (e.sheetLink(node.id) != null) linkedIds.add(node.id)
+            }
+            val report = fr.pilmil.esquisse.export.ExchangeExportAudit.evaluate(
+                format = format,
+                nodes = tree,
+                adjustLayerIds = adjustIds,
+                textLayerIds = textIds,
+                linkedLayerIds = linkedIds,
+            )
+            postMain { onReady(report) }
         }
     }
 
