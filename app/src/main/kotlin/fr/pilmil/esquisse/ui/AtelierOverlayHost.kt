@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -69,6 +71,7 @@ fun AtelierOverlayHost(
     display: DisplayOptions,
     canvasWidthPx: Int,
     canvasHeightPx: Int,
+    activeColorArgb: Int? = null,
 ) {
     // historyTickProvider est lu dans snapshotFlow : la fin d'un trait ne recompose pas l'écran.
     LaunchedEffect(popoverOpen, historyOpen) {
@@ -120,6 +123,7 @@ fun AtelierOverlayHost(
             mirror = display.mirror,
             canvasW = canvasWidthPx,
             canvasH = canvasHeightPx,
+            fillPreviewColorArgb = activeColorArgb,
         )
     }
 }
@@ -170,16 +174,20 @@ fun AtelierPopoverHost(
         // Dans la feuille basse, le retour au Carnet est dans l'en-tête.
         if (!LocalPanelInSheet.current) {
             Surface(
-                color = EsquisseColors.StudioFloatingBg,
-                shape = RoundedCornerShape(14.dp),
-                tonalElevation = 4.dp,
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(4.dp),
+                shadowElevation = 0.dp,
+                tonalElevation = 0.dp,
                 modifier = Modifier.width(340.dp).padding(bottom = PilmilSpacing.xs),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = PilmilSpacing.sm),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) { ExitAtelierButton(onExitAtelier) }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = PilmilSpacing.sm),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) { ExitAtelierButton(onExitAtelier) }
+                    HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                }
             }
         }
         AtelierPopover(

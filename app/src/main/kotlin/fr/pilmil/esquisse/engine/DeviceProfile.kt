@@ -39,6 +39,7 @@ data class PerfProfile(
     val workerBuffers: Int,
     val gpuUndoTiles: Int,
     val idleSliceUs: Int,
+    val maxDrawingHz: Float = 60f,
 )
 
 /** Mesures d'entrée du classement ; une valeur absente (lecture impossible) vaut « modeste ». */
@@ -83,16 +84,25 @@ object DeviceClassifier {
     fun profileFor(deviceClass: DeviceClass): PerfProfile = when (deviceClass) {
         DeviceClass.MODEST -> PerfProfile(
             pboRing = 8, readbackPerFrame = 1, readbackHighWater = 64, undoRamBytes = (8L * MIB).toInt(),
-            workerBuffers = 4, gpuUndoTiles = 32, idleSliceUs = 3000,
+            workerBuffers = 4, gpuUndoTiles = 32, idleSliceUs = 3000, maxDrawingHz = 60f,
         )
         DeviceClass.STANDARD -> PerfProfile(
             pboRing = 16, readbackPerFrame = 2, readbackHighWater = 128, undoRamBytes = (24L * MIB).toInt(),
-            workerBuffers = 8, gpuUndoTiles = 128, idleSliceUs = 4000,
+            workerBuffers = 8, gpuUndoTiles = 128, idleSliceUs = 4000, maxDrawingHz = 90f,
         )
         DeviceClass.POWERFUL -> PerfProfile(
             pboRing = 32, readbackPerFrame = 4, readbackHighWater = 256, undoRamBytes = (64L * MIB).toInt(),
-            workerBuffers = 16, gpuUndoTiles = 512, idleSliceUs = 6000,
+            workerBuffers = 16, gpuUndoTiles = 512, idleSliceUs = 6000, maxDrawingHz = 144f,
         )
+    }
+
+    /** Cadence cible pendant le tracé, plafonnée selon la classe d'appareil (60 Hz sur 2 Go). */
+    fun selectDrawingFrameRateHz(deviceClass: DeviceClass, supportedRatesHz: List<Float>): Float {
+        val cap = profileFor(deviceClass).maxDrawingHz
+        if (cap <= 61f) return 60f
+        return supportedRatesHz
+            .filter { it.isFinite() && it > 1f && it <= cap + 1f }
+            .maxOrNull() ?: 60f
     }
 
     /** Plus grande fréquence lue (kHz, une valeur par cœur, null si illisible), en MHz ; null si aucune n'est valide. */
