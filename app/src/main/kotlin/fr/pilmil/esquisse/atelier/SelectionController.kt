@@ -250,7 +250,7 @@ class SelectionController(
 
     // ---- Modifier la sélection ----
 
-    private fun selectionOp(redraw: Boolean = false, op: SelectionSession.(EsquisseEngine) -> Int) {
+    private fun selectionOp(redraw: Boolean = true, op: SelectionSession.(EsquisseEngine) -> Int) {
         if (!editable()) return
         view.runOnEngine(redraw) { e ->
             val rc = session.op(e)
@@ -376,6 +376,7 @@ class SelectionController(
         if (!idle()) return
         if (model.whole) return onMessage(str(R.string.sel_msg_empty))
         if (locked()) return onMessage(str(R.string.sel_msg_locked))
+        if (atelier.refuseLocked(atelier.activeLayerId)) return
         view.runOnEngine(redraw = true) { e ->
             val rc = e.selectionErase()
             view.post { if (rc >= 0) afterOperation() else reportOp(rc) }
@@ -387,6 +388,7 @@ class SelectionController(
         if (!idle()) return
         if (cut && model.whole) return onMessage(str(R.string.sel_msg_empty))
         if (cut && locked()) return onMessage(str(R.string.sel_msg_locked))
+        if (cut && atelier.refuseLocked(atelier.activeLayerId)) return
         view.runOnEngine(redraw = true) { e ->
             val rc = e.selectionToNewLayer(cut)
             view.post {
@@ -405,6 +407,7 @@ class SelectionController(
     fun beginTransform() {
         if (!idle()) return
         if (locked()) return onMessage(str(R.string.sel_msg_locked))
+        if (atelier.refuseLocked(atelier.activeLayerId)) return
         beginPending = true
         updateMode()
         view.runOnEngine { e ->

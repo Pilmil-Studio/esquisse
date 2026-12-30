@@ -49,6 +49,7 @@ public:
     void uploadClipBaseTile(int tx, int ty, const std::uint8_t* pixels) override;
 
     void setFinalMode(bool enabled) override;
+    void setActiveBlendMode(BlendMode mode) override { activeBlendMode_ = mode; }
     void finalTileBegin(int tx, int ty) override;
     void finalTileApply(const std::uint8_t* pixels, float opacity, BlendMode mode,
                         const std::uint8_t* clipBase) override;
@@ -215,6 +216,7 @@ private:
     std::vector<std::uint8_t> clipBaseAlpha_;
 
     bool finalMode_ = false;
+    BlendMode activeBlendMode_ = BlendMode::Normal;
     int finalTx_ = 0;
     int finalTy_ = 0;
     std::vector<std::uint8_t> finalTileBuf_;

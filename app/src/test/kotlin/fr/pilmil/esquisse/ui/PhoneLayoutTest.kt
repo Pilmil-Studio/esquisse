@@ -8,6 +8,13 @@ import org.junit.Test
 
 class PhoneLayoutTest {
     @Test
+    fun telephoneEnPaysageResteEnInterfaceTelephone() {
+        assertEquals(WorkspaceFormFactor.PHONE, workspaceFormFactor(851, 393))
+        assertEquals(WorkspaceFormFactor.TABLET, workspaceFormFactor(960, 600))
+        assertEquals(WorkspaceFormFactor.TABLET, workspaceFormFactor(600, 480))
+    }
+
+    @Test
     fun tabletLayoutStartsAt600Dp() {
         assertEquals(WorkspaceFormFactor.PHONE, workspaceFormFactor(599))
         assertEquals(WorkspaceFormFactor.TABLET, workspaceFormFactor(600))

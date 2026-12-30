@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="planche_add">Añadir imágenes</string>
+    <string name="planche_board">Ver todas</string>
+    <string name="planche_single">Una imagen</string>
+    <string name="planche_remove">Quitar esta imagen</string>
+    <string name="planche_image">Imagen %1$d</string>
+    <string name="planche_full">El tablero admite %1$d imágenes</string>
+    <string name="planche_contact">Hoja de contactos</string>
+    <string name="planche_vignette">Miniatura de legibilidad</string>
+</resources>

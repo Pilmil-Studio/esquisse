@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="planche_add">Dodaj obrazy</string>
+    <string name="planche_board">Pokaż wszystkie</string>
+    <string name="planche_single">Jeden obraz</string>
+    <string name="planche_remove">Usuń ten obraz</string>
+    <string name="planche_image">Obraz %1$d</string>
+    <string name="planche_full">Tablica mieści %1$d obrazów</string>
+    <string name="planche_contact">Odbitka stykowa</string>
+    <string name="planche_vignette">Miniatura czytelności</string>
+</resources>
