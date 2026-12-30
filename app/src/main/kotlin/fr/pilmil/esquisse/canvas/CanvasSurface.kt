@@ -519,6 +519,7 @@ class EsquisseCanvasView(
 
     private val arbiter: GestureArbiter = GestureArbiter(
         initialTransform = initialTransform,
+        usePalmContactGrowth = BuildConfig.DIAGNOSTIC_LOGS && diagSwitches["paume_contact"] == true,
         palmTouchMajorPx = GestureArbiter.mmToPx(
             GestureArbiter.DEFAULT_PALM_THRESHOLD_MM,
             context.resources.displayMetrics.xdpi,
