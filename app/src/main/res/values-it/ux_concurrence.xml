@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hardware_cache">Cache cronologia</string>
+    <string name="hardware_cache_value">%1$d MiB</string>
+    <string name="hardware_refresh">Frequenza target</string>
+    <string name="hardware_refresh_value">%1$d Hz</string>
+
+    <string name="settings_section_stylus_palm">Stilo e palmo</string>
+    <string name="settings_section_gestures_aids">Gesti e aiuti</string>
+    <string name="settings_section_interface_hw">Interfaccia e hardware</string>
+    <string name="settings_stylus_summary_fmt">%1$s · %2$s</string>
+    <string name="settings_gestures_aids_summary_fmt">%1$s · %2$s · %3$d/%4$d</string>
+    <string name="settings_interface_hw_summary_fmt">%1$s · %2$s</string>
+
+    <string name="brush_section_other_essentials">Altri pennelli</string>
+    <string name="brush_count_fmt">%1$d</string>
+    <string name="tool_atelier_graphite_6b">Grafite 6B</string>
+    <string name="tool_atelier_technical_pen">Penna tecnica</string>
+    <string name="tool_atelier_dry_ink_brush">Pennello inchiostro secco</string>
+    <string name="tool_atelier_impasto_gouache">Gouache materica</string>
+    <string name="tool_atelier_sponge_texture">Texture spugna</string>
+
+    <string name="color_recent_header">RECENTI</string>
+    <string name="color_recent_count_fmt">%1$d/%2$d</string>
+
+    <string name="ux_lasso_erase_tool">Lazo cancella</string>
+
+    <string name="variants_side_by_side">Affiancato</string>
+    <string name="variants_mode_split">Diviso</string>
+    <string name="variants_mode_curtain">Tendina</string>
+    <string name="variants_transfer_layer">Trasferisci</string>
+    <string name="variants_transfer_title">Trasferisci livello</string>
+    <string name="variants_transfer_empty">Nessun livello pixel da trasferire.</string>
+    <string name="variants_transfer_done">Livello trasferito. Annullamento disponibile.</string>
+    <string name="variants_transfer_failed">Trasferimento non riuscito.</string>
+    <string name="variants_transfer_pick_left">Sinistra</string>
+    <string name="variants_transfer_pick_right">Destra</string>
+    <string name="variants_compare_reset">Reimposta</string>
+    <string name="variants_curtain_minus">-10%</string>
+    <string name="variants_curtain_center">50%</string>
+    <string name="variants_curtain_plus">+10%</string>
+
+    <string name="export_audit_title_psd">Esporta PSD</string>
+    <string name="export_audit_title_ora">Esporta OpenRaster</string>
+    <string name="export_audit_intro">Elementi modificati o uniti prima della scrittura:</string>
+    <string name="export_audit_badge_flattened">UNITO</string>
+    <string name="export_audit_badge_lost">PERSO</string>
+    <string name="export_audit_badge_adapted">ADATTATO</string>
+    <string name="export_audit_proceed">Esporta</string>
+    <string name="export_audit_vectors">Livelli vettoriali rasterizzati (%1$d)</string>
+    <string name="export_audit_adjustments">Livelli di regolazione persi (%1$d)</string>
+    <string name="export_audit_texts">Livelli di testo rasterizzati (%1$d)</string>
+    <string name="export_audit_linked">Livelli collegati uniti (%1$d)</string>
+    <string name="export_audit_ora_masks">Maschere applicate all\'alfa (%1$d)</string>
+    <string name="export_audit_ora_group_masks">Maschere di gruppo applicate ai figli (%1$d)</string>
+    <string name="export_audit_psd_projected_masks">Maschere su livelli collegati applicate (%1$d)</string>
+    <string name="export_audit_clipping">Maschere di ritaglio applicate (%1$d)</string>
+    <string name="export_audit_disabled_masks">Maschere disattivate scartate (%1$d)</string>
+    <string name="export_audit_ora_passthrough">Gruppi Attraversa con opacità ridotta (%1$d)</string>
+    <string name="export_audit_blend_add_ora">Metodo Aggiungi (svg:plus) variabile (%1$d)</string>
+    <string name="export_audit_blend_add_psd">Metodo Aggiungi mappato su Scherma lineare (%1$d)</string>
+    <string name="export_audit_blend_fallback">Metodi non nativi mappati su Normale (%1$d)</string>
+</resources>

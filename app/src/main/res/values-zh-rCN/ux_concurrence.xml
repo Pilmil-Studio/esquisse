@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hardware_cache">历史缓存</string>
+    <string name="hardware_cache_value">%1$d MiB</string>
+    <string name="hardware_refresh">目标刷新率</string>
+    <string name="hardware_refresh_value">%1$d Hz</string>
+
+    <string name="settings_section_stylus_palm">手写笔与手掌</string>
+    <string name="settings_section_gestures_aids">手势与辅助</string>
+    <string name="settings_section_interface_hw">界面与硬件</string>
+    <string name="settings_stylus_summary_fmt">%1$s · %2$s</string>
+    <string name="settings_gestures_aids_summary_fmt">%1$s · %2$s · %3$d/%4$d</string>
+    <string name="settings_interface_hw_summary_fmt">%1$s · %2$s</string>
+
+    <string name="brush_section_other_essentials">更多画笔</string>
+    <string name="brush_count_fmt">%1$d</string>
+    <string name="tool_atelier_graphite_6b">6B 铅笔</string>
+    <string name="tool_atelier_technical_pen">针管笔</string>
+    <string name="tool_atelier_dry_ink_brush">枯墨毛笔</string>
+    <string name="tool_atelier_impasto_gouache">厚涂水粉</string>
+    <string name="tool_atelier_sponge_texture">海绵纹理</string>
+
+    <string name="color_recent_header">最近</string>
+    <string name="color_recent_count_fmt">%1$d/%2$d</string>
+
+    <string name="ux_lasso_erase_tool">套索擦除</string>
+
+    <string name="variants_side_by_side">并排对比</string>
+    <string name="variants_mode_split">分屏</string>
+    <string name="variants_mode_curtain">卷帘</string>
+    <string name="variants_transfer_layer">转移</string>
+    <string name="variants_transfer_title">转移图层</string>
+    <string name="variants_transfer_empty">没有可转移的像素图层。</string>
+    <string name="variants_transfer_done">图层已转移，可撤销。</string>
+    <string name="variants_transfer_failed">图层转移失败。</string>
+    <string name="variants_transfer_pick_left">左侧</string>
+    <string name="variants_transfer_pick_right">右侧</string>
+    <string name="variants_compare_reset">重置</string>
+    <string name="variants_curtain_minus">-10%</string>
+    <string name="variants_curtain_center">50%</string>
+    <string name="variants_curtain_plus">+10%</string>
+
+    <string name="export_audit_title_psd">导出 PSD</string>
+    <string name="export_audit_title_ora">导出 OpenRaster</string>
+    <string name="export_audit_intro">写入前将被修改或拼合的内容：</string>
+    <string name="export_audit_badge_flattened">拼合</string>
+    <string name="export_audit_badge_lost">丢失</string>
+    <string name="export_audit_badge_adapted">转换</string>
+    <string name="export_audit_proceed">导出</string>
+    <string name="export_audit_vectors">矢量图层将栅格化 (%1$d)</string>
+    <string name="export_audit_adjustments">调整图层将丢失 (%1$d)</string>
+    <string name="export_audit_texts">文字图层将栅格化 (%1$d)</string>
+    <string name="export_audit_linked">链接图层将拼合 (%1$d)</string>
+    <string name="export_audit_ora_masks">蒙版将烘焙至透明通道 (%1$d)</string>
+    <string name="export_audit_ora_group_masks">组蒙版将应用至子图层 (%1$d)</string>
+    <string name="export_audit_psd_projected_masks">链接图层蒙版将烘焙 (%1$d)</string>
+    <string name="export_audit_clipping">剪贴蒙版将烘焙 (%1$d)</string>
+    <string name="export_audit_disabled_masks">已停用蒙版将丢弃 (%1$d)</string>
+    <string name="export_audit_ora_passthrough">降低不透明度的穿透组 (%1$d)</string>
+    <string name="export_audit_blend_add_ora">叠加相加 (svg:plus) 在不同查看器中有差异 (%1$d)</string>
+    <string name="export_audit_blend_add_psd">相加模式将映射为线性减淡 (%1$d)</string>
+    <string name="export_audit_blend_fallback">非原生模式将映射为正常 (%1$d)</string>
+</resources>

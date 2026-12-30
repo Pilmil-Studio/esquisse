@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hardware_cache">History cache</string>
+    <string name="hardware_cache_value">%1$d MiB</string>
+    <string name="hardware_refresh">Target refresh</string>
+    <string name="hardware_refresh_value">%1$d Hz</string>
+
+    <string name="settings_section_stylus_palm">Stylus &amp; palm</string>
+    <string name="settings_section_gestures_aids">Gestures &amp; aids</string>
+    <string name="settings_section_interface_hw">Interface &amp; hardware</string>
+    <string name="settings_stylus_summary_fmt">%1$s · %2$s</string>
+    <string name="settings_gestures_aids_summary_fmt">%1$s · %2$s · %3$d/%4$d</string>
+    <string name="settings_interface_hw_summary_fmt">%1$s · %2$s</string>
+
+    <string name="brush_section_other_essentials">More brushes</string>
+    <string name="brush_count_fmt">%1$d</string>
+    <string name="tool_atelier_graphite_6b">6B graphite</string>
+    <string name="tool_atelier_technical_pen">Technical pen</string>
+    <string name="tool_atelier_dry_ink_brush">Dry ink brush</string>
+    <string name="tool_atelier_impasto_gouache">Impasto gouache</string>
+    <string name="tool_atelier_sponge_texture">Sponge texture</string>
+
+    <string name="color_recent_header">RECENT</string>
+    <string name="color_recent_count_fmt">%1$d/%2$d</string>
+
+    <string name="ux_lasso_erase_tool">Lasso erase</string>
+
+    <string name="variants_side_by_side">Side by side</string>
+    <string name="variants_mode_split">Split</string>
+    <string name="variants_mode_curtain">Curtain</string>
+    <string name="variants_transfer_layer">Transfer</string>
+    <string name="variants_transfer_title">Transfer layer</string>
+    <string name="variants_transfer_empty">No pixel layers available to transfer.</string>
+    <string name="variants_transfer_done">Layer transferred. Undo is available.</string>
+    <string name="variants_transfer_failed">Layer transfer failed.</string>
+    <string name="variants_transfer_pick_left">Left</string>
+    <string name="variants_transfer_pick_right">Right</string>
+    <string name="variants_compare_reset">Reset</string>
+    <string name="variants_curtain_minus">-10%</string>
+    <string name="variants_curtain_center">50%</string>
+    <string name="variants_curtain_plus">+10%</string>
+
+    <string name="export_audit_title_psd">PSD export</string>
+    <string name="export_audit_title_ora">OpenRaster export</string>
+    <string name="export_audit_intro">Items modified or flattened before writing:</string>
+    <string name="export_audit_badge_flattened">FLATTENED</string>
+    <string name="export_audit_badge_lost">LOST</string>
+    <string name="export_audit_badge_adapted">ADAPTED</string>
+    <string name="export_audit_proceed">Export</string>
+    <string name="export_audit_vectors">Vector layers rasterized (%1$d)</string>
+    <string name="export_audit_adjustments">Adjustment layers lost (%1$d)</string>
+    <string name="export_audit_texts">Text layers rasterized (%1$d)</string>
+    <string name="export_audit_linked">Linked layers flattened (%1$d)</string>
+    <string name="export_audit_ora_masks">Masks baked into alpha (%1$d)</string>
+    <string name="export_audit_ora_group_masks">Group masks applied to children (%1$d)</string>
+    <string name="export_audit_psd_projected_masks">Masks on linked layers baked (%1$d)</string>
+    <string name="export_audit_clipping">Clipping masks baked (%1$d)</string>
+    <string name="export_audit_disabled_masks">Disabled masks dropped (%1$d)</string>
+    <string name="export_audit_ora_passthrough">Pass-through groups with reduced opacity (%1$d)</string>
+    <string name="export_audit_blend_add_ora">Add mode (svg:plus) varies by viewer (%1$d)</string>
+    <string name="export_audit_blend_add_psd">Add mode mapped to Linear Dodge (%1$d)</string>
+    <string name="export_audit_blend_fallback">Non-native modes mapped to Normal (%1$d)</string>
+</resources>

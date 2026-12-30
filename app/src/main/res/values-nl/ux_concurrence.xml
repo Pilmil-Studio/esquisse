@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hardware_cache">Geschiedeniscache</string>
+    <string name="hardware_cache_value">%1$d MiB</string>
+    <string name="hardware_refresh">Doelsnelheid</string>
+    <string name="hardware_refresh_value">%1$d Hz</string>
+
+    <string name="settings_section_stylus_palm">Stylus &amp; handpalm</string>
+    <string name="settings_section_gestures_aids">Gebaren &amp; hulpen</string>
+    <string name="settings_section_interface_hw">Interface &amp; hardware</string>
+    <string name="settings_stylus_summary_fmt">%1$s · %2$s</string>
+    <string name="settings_gestures_aids_summary_fmt">%1$s · %2$s · %3$d/%4$d</string>
+    <string name="settings_interface_hw_summary_fmt">%1$s · %2$s</string>
+
+    <string name="brush_section_other_essentials">Meer penselen</string>
+    <string name="brush_count_fmt">%1$d</string>
+    <string name="tool_atelier_graphite_6b">Grafiet 6B</string>
+    <string name="tool_atelier_technical_pen">Technische pen</string>
+    <string name="tool_atelier_dry_ink_brush">Droog inktpenseel</string>
+    <string name="tool_atelier_impasto_gouache">Impasto gouache</string>
+    <string name="tool_atelier_sponge_texture">Sponstextuur</string>
+
+    <string name="color_recent_header">RECENT</string>
+    <string name="color_recent_count_fmt">%1$d/%2$d</string>
+
+    <string name="ux_lasso_erase_tool">Lasso wissen</string>
+
+    <string name="variants_side_by_side">Naast elkaar</string>
+    <string name="variants_mode_split">Gesplitst</string>
+    <string name="variants_mode_curtain">Gordijn</string>
+    <string name="variants_transfer_layer">Overzetten</string>
+    <string name="variants_transfer_title">Laag overzetten</string>
+    <string name="variants_transfer_empty">Geen pixellagen om over te zetten.</string>
+    <string name="variants_transfer_done">Laag overgezet. Ongedaan maken beschikbaar.</string>
+    <string name="variants_transfer_failed">Overzetten mislukt.</string>
+    <string name="variants_transfer_pick_left">Links</string>
+    <string name="variants_transfer_pick_right">Rechts</string>
+    <string name="variants_compare_reset">Herstellen</string>
+    <string name="variants_curtain_minus">-10%</string>
+    <string name="variants_curtain_center">50%</string>
+    <string name="variants_curtain_plus">+10%</string>
+
+    <string name="export_audit_title_psd">PSD-export</string>
+    <string name="export_audit_title_ora">OpenRaster-export</string>
+    <string name="export_audit_intro">Onderdelen die worden gewijzigd of afgevlakt:</string>
+    <string name="export_audit_badge_flattened">AFGEVLAKT</string>
+    <string name="export_audit_badge_lost">VERLOREN</string>
+    <string name="export_audit_badge_adapted">AANGEPAST</string>
+    <string name="export_audit_proceed">Exporteren</string>
+    <string name="export_audit_vectors">Vectorlagen gerasterd (%1$d)</string>
+    <string name="export_audit_adjustments">Aanpassingslagen verloren (%1$d)</string>
+    <string name="export_audit_texts">Tekstlagen gerasterd (%1$d)</string>
+    <string name="export_audit_linked">Gekoppelde lagen afgevlakt (%1$d)</string>
+    <string name="export_audit_ora_masks">Maskers verwerkt in alfa (%1$d)</string>
+    <string name="export_audit_ora_group_masks">Groepsmaskers toegepast op kinderen (%1$d)</string>
+    <string name="export_audit_psd_projected_masks">Maskers op gekoppelde lagen verwerkt (%1$d)</string>
+    <string name="export_audit_clipping">Uitknipmaskers verwerkt (%1$d)</string>
+    <string name="export_audit_disabled_masks">Uitgeschakelde maskers weggelaten (%1$d)</string>
+    <string name="export_audit_ora_passthrough">Doorlaatgroepen met lagere dekking (%1$d)</string>
+    <string name="export_audit_blend_add_ora">Modus Toevoegen (svg:plus) verschilt per viewer (%1$d)</string>
+    <string name="export_audit_blend_add_psd">Modus Toevoegen omgezet naar Lineair tegenhouden (%1$d)</string>
+    <string name="export_audit_blend_fallback">Niet-ondersteunde modi omgezet naar Normaal (%1$d)</string>
+</resources>

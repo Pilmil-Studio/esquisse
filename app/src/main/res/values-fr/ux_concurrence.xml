@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hardware_cache">Cache d\'historique</string>
+    <string name="hardware_cache_value">%1$d Mio</string>
+    <string name="hardware_refresh">Cadence cible</string>
+    <string name="hardware_refresh_value">%1$d Hz</string>
+
+    <string name="settings_section_stylus_palm">Stylet &amp; paume</string>
+    <string name="settings_section_gestures_aids">Gestes &amp; aides</string>
+    <string name="settings_section_interface_hw">Interface &amp; matériel</string>
+    <string name="settings_stylus_summary_fmt">%1$s · %2$s</string>
+    <string name="settings_gestures_aids_summary_fmt">%1$s · %2$s · %3$d/%4$d</string>
+    <string name="settings_interface_hw_summary_fmt">%1$s · %2$s</string>
+
+    <string name="brush_section_other_essentials">Autres brosses</string>
+    <string name="brush_count_fmt">%1$d</string>
+    <string name="tool_atelier_graphite_6b">Crayon 6B</string>
+    <string name="tool_atelier_technical_pen">Plume technique</string>
+    <string name="tool_atelier_dry_ink_brush">Pinceau encre sec</string>
+    <string name="tool_atelier_impasto_gouache">Gouache empâtée</string>
+    <string name="tool_atelier_sponge_texture">Éponge texturée</string>
+
+    <string name="color_recent_header">RÉCENTES</string>
+    <string name="color_recent_count_fmt">%1$d/%2$d</string>
+
+    <string name="ux_lasso_erase_tool">Lasso effacer</string>
+
+    <string name="variants_side_by_side">Côte à côte</string>
+    <string name="variants_mode_split">Volets</string>
+    <string name="variants_mode_curtain">Rideau</string>
+    <string name="variants_transfer_layer">Transférer</string>
+    <string name="variants_transfer_title">Transférer un calque</string>
+    <string name="variants_transfer_empty">Aucun calque de pixels à transférer.</string>
+    <string name="variants_transfer_done">Calque transféré. Annulation disponible.</string>
+    <string name="variants_transfer_failed">Transfert impossible.</string>
+    <string name="variants_transfer_pick_left">Gauche</string>
+    <string name="variants_transfer_pick_right">Droite</string>
+    <string name="variants_compare_reset">Réinitialiser</string>
+    <string name="variants_curtain_minus">-10 %</string>
+    <string name="variants_curtain_center">50 %</string>
+    <string name="variants_curtain_plus">+10 %</string>
+
+    <string name="export_audit_title_psd">Export PSD</string>
+    <string name="export_audit_title_ora">Export OpenRaster</string>
+    <string name="export_audit_intro">Éléments modifiés ou aplatis avant écriture :</string>
+    <string name="export_audit_badge_flattened">APLATI</string>
+    <string name="export_audit_badge_lost">PERDU</string>
+    <string name="export_audit_badge_adapted">ADAPTÉ</string>
+    <string name="export_audit_proceed">Exporter</string>
+    <string name="export_audit_vectors">Calques vectoriels rastérisés (%1$d)</string>
+    <string name="export_audit_adjustments">Calques de réglage perdus (%1$d)</string>
+    <string name="export_audit_texts">Textes rastérisés (%1$d)</string>
+    <string name="export_audit_linked">Calques liés aplatis (%1$d)</string>
+    <string name="export_audit_ora_masks">Masques cuits dans l\'alpha (%1$d)</string>
+    <string name="export_audit_ora_group_masks">Masques de groupe appliqués aux enfants (%1$d)</string>
+    <string name="export_audit_psd_projected_masks">Masques sur calques liés cuits (%1$d)</string>
+    <string name="export_audit_clipping">Masques d\'écrêtage cuits (%1$d)</string>
+    <string name="export_audit_disabled_masks">Masques désactivés perdus (%1$d)</string>
+    <string name="export_audit_ora_passthrough">Groupes Transmettre à opacité réduite (%1$d)</string>
+    <string name="export_audit_blend_add_ora">Mode Addition (svg:plus) variable selon lecteur (%1$d)</string>
+    <string name="export_audit_blend_add_psd">Mode Addition converti en Densité linéaire + (%1$d)</string>
+    <string name="export_audit_blend_fallback">Modes non natifs convertis en Normal (%1$d)</string>
+</resources>

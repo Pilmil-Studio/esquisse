@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hardware_cache">Verlaufscache</string>
+    <string name="hardware_cache_value">%1$d MiB</string>
+    <string name="hardware_refresh">Zielrate</string>
+    <string name="hardware_refresh_value">%1$d Hz</string>
+
+    <string name="settings_section_stylus_palm">Stift &amp; Handballen</string>
+    <string name="settings_section_gestures_aids">Gesten &amp; Hilfen</string>
+    <string name="settings_section_interface_hw">Oberfläche &amp; Hardware</string>
+    <string name="settings_stylus_summary_fmt">%1$s · %2$s</string>
+    <string name="settings_gestures_aids_summary_fmt">%1$s · %2$s · %3$d/%4$d</string>
+    <string name="settings_interface_hw_summary_fmt">%1$s · %2$s</string>
+
+    <string name="brush_section_other_essentials">Weitere Pinsel</string>
+    <string name="brush_count_fmt">%1$d</string>
+    <string name="tool_atelier_graphite_6b">Graphit 6B</string>
+    <string name="tool_atelier_technical_pen">Tuschestift</string>
+    <string name="tool_atelier_dry_ink_brush">Trockenpinsel</string>
+    <string name="tool_atelier_impasto_gouache">Gouache Impasto</string>
+    <string name="tool_atelier_sponge_texture">Schwammtextur</string>
+
+    <string name="color_recent_header">ZULETZT</string>
+    <string name="color_recent_count_fmt">%1$d/%2$d</string>
+
+    <string name="ux_lasso_erase_tool">Lasso radieren</string>
+
+    <string name="variants_side_by_side">Nebeneinander</string>
+    <string name="variants_mode_split">Geteilt</string>
+    <string name="variants_mode_curtain">Vorhang</string>
+    <string name="variants_transfer_layer">Übertragen</string>
+    <string name="variants_transfer_title">Ebene übertragen</string>
+    <string name="variants_transfer_empty">Keine Pixelebenen zum Übertragen.</string>
+    <string name="variants_transfer_done">Ebene übertragen. Rückgängig möglich.</string>
+    <string name="variants_transfer_failed">Übertragung fehlgeschlagen.</string>
+    <string name="variants_transfer_pick_left">Links</string>
+    <string name="variants_transfer_pick_right">Rechts</string>
+    <string name="variants_compare_reset">Zurücksetzen</string>
+    <string name="variants_curtain_minus">-10 %</string>
+    <string name="variants_curtain_center">50 %</string>
+    <string name="variants_curtain_plus">+10 %</string>
+
+    <string name="export_audit_title_psd">PSD-Export</string>
+    <string name="export_audit_title_ora">OpenRaster-Export</string>
+    <string name="export_audit_intro">Vor dem Schreiben geänderte oder reduzierte Elemente:</string>
+    <string name="export_audit_badge_flattened">REDUZIERT</string>
+    <string name="export_audit_badge_lost">VERLOREN</string>
+    <string name="export_audit_badge_adapted">ANGEPASST</string>
+    <string name="export_audit_proceed">Exportieren</string>
+    <string name="export_audit_vectors">Vektorebenen gerastert (%1$d)</string>
+    <string name="export_audit_adjustments">Einstellungsebenen verloren (%1$d)</string>
+    <string name="export_audit_texts">Textebenen gerastert (%1$d)</string>
+    <string name="export_audit_linked">Verknüpfte Ebenen reduziert (%1$d)</string>
+    <string name="export_audit_ora_masks">Masken in Alpha eingerechnet (%1$d)</string>
+    <string name="export_audit_ora_group_masks">Gruppenmasken auf Kinder angewendet (%1$d)</string>
+    <string name="export_audit_psd_projected_masks">Masken verknüpfter Ebenen eingerechnet (%1$d)</string>
+    <string name="export_audit_clipping">Schnittmasken eingerechnet (%1$d)</string>
+    <string name="export_audit_disabled_masks">Deaktivierte Masken verworfen (%1$d)</string>
+    <string name="export_audit_ora_passthrough">Durchreichen-Gruppen mit Deckkraft unter 100 %% (%1$d)</string>
+    <string name="export_audit_blend_add_ora">Modus Addition (svg:plus) je nach Betrachter unterschiedlich (%1$d)</string>
+    <string name="export_audit_blend_add_psd">Modus Addition als Linear abwedeln (%1$d)</string>
+    <string name="export_audit_blend_fallback">Nicht native Modi auf Normal (%1$d)</string>
+</resources>
